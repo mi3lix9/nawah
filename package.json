@@ -1,0 +1,7 @@
+{
+  "name": "nawah",
+  "private": true,
+  "scripts": {
+    "prototype": "pnpm --dir prototypes/nawah-ux-prototype dev"
+  }
+}
