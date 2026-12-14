@@ -1,0 +1,22 @@
+import { Config, Effect } from "effect"
+
+/** Environment config with local-dev defaults (SPEC §19: Config instead of varlock). */
+export const ServerConfig = Effect.gen(function* () {
+  const port = yield* Config.Int("PORT").pipe(Config.withDefault(4410))
+  const databaseUrl = yield* Config.String("DATABASE_URL").pipe(
+    Config.withDefault("postgres://nawah:nawah@localhost:5433/nawah"),
+  )
+  const webOrigins = yield* Config.String("WEB_ORIGINS").pipe(Config.withDefault("http://localhost:4411"))
+  return {
+    port,
+    databaseUrl,
+    /** CORS allow-list: the configured web origins plus the T3 desktop custom frontend. */
+    corsOrigins: [
+      ...webOrigins
+        .split(",")
+        .map((o) => o.trim())
+        .filter(Boolean),
+      "t3code://app",
+    ],
+  }
+})

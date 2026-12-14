@@ -12,7 +12,8 @@
       "@effect/sql-pg": "4.2.0",
       "@effect/vitest": "4.2.0",
       "vitest": "5.1.2",
-      "typescript": "5.9.3"
+      "typescript": "5.9.3",
+      "@testcontainers/postgresql": "12.2.2"
     }
   },
   "scripts": {

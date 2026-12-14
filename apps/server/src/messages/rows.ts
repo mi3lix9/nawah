@@ -1,0 +1,65 @@
+import type { ConversationId, MemberId, Mention, Message, MessageId, TurnId } from "@nawah/contracts"
+import { Effect } from "effect"
+import type { SqlClient } from "effect/sql"
+
+export interface MessageRow {
+  readonly id: string
+  readonly conversationId: string
+  readonly seq: number
+  readonly authorId: string
+  readonly kind: string
+  readonly body: string
+  readonly threadRootId: string | null
+  readonly alsoSentToRoom: boolean
+  readonly mentions: ReadonlyArray<Mention>
+  readonly replyCount: number
+  readonly lastReplyAt: number | null
+  readonly botTurnId: string | null
+  readonly ref: string | null
+  readonly streaming: boolean
+  readonly editedAt: number | null
+  readonly deletedAt: number | null
+  readonly createdAt: number
+}
+
+export const MESSAGE_COLUMNS =
+  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.mentions, m.reply_count, m.last_reply_at, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at"
+
+/** Rows to wire Messages, with their reactions loaded in one query. */
+export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<MessageRow>) =>
+  Effect.gen(function* () {
+    if (rows.length === 0) return [] as Array<Message>
+    const reactions = yield* sql<{ messageId: string; emoji: string; memberIds: Array<string> }>`
+      SELECT message_id, emoji, array_agg(member_id ORDER BY created_at) AS member_ids
+      FROM reactions WHERE ${sql.in(
+        "message_id",
+        rows.map((r) => r.id),
+      )}
+      GROUP BY message_id, emoji ORDER BY min(created_at), emoji`
+    const byMessage = new Map<string, Array<{ emoji: string; memberIds: ReadonlyArray<MemberId> }>>()
+    for (const r of reactions) {
+      const list = byMessage.get(r.messageId) ?? []
+      list.push({ emoji: r.emoji, memberIds: r.memberIds as Array<MemberId> })
+      byMessage.set(r.messageId, list)
+    }
+    return rows.map((r): Message => ({
+      id: r.id as MessageId,
+      conversationId: r.conversationId as ConversationId,
+      seq: r.seq,
+      authorId: r.authorId as MemberId,
+      kind: r.kind as Message["kind"],
+      body: r.body,
+      threadRootId: r.threadRootId as MessageId | null,
+      alsoSentToRoom: r.alsoSentToRoom,
+      mentions: r.mentions,
+      reactions: byMessage.get(r.id) ?? [],
+      replyCount: r.replyCount,
+      lastReplyAt: r.lastReplyAt,
+      botTurnId: r.botTurnId as TurnId | null,
+      ref: r.ref,
+      streaming: r.streaming,
+      editedAt: r.editedAt,
+      deletedAt: r.deletedAt,
+      createdAt: r.createdAt,
+    }))
+  })

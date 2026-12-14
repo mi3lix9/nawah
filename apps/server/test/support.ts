@@ -1,0 +1,113 @@
+import { PgClient } from "@effect/sql-pg"
+import type { ConversationId, LiveEvent, Message, MessageId, Person, PersonId } from "@nawah/contracts"
+import { Effect, Layer, Redacted, Stream } from "effect"
+import { SqlClient } from "effect/sql"
+import { inject } from "vitest"
+import { makeAppLayer } from "../src/AppLayer.ts"
+import { AuthService } from "../src/auth/AuthService.ts"
+import { Conversation } from "../src/conversations/Conversation.ts"
+import { dbLayer } from "../src/db/Db.ts"
+import { ConversationService } from "../src/conversations/ConversationService.ts"
+import { LiveEvents } from "../src/events/LiveEvents.ts"
+import { GroupService } from "../src/groups/GroupService.ts"
+
+/** A fresh database in the shared container, so test files never see each other's rows or cluster state. */
+const freshDatabaseUrl = Effect.gen(function* () {
+  const uri = new URL(inject("pgUri"))
+  const name = `t_${Math.random().toString(36).slice(2, 10)}`
+  const admin = yield* SqlClient.SqlClient
+  yield* admin.unsafe(`CREATE DATABASE ${name}`)
+  uri.pathname = `/${name}`
+  return uri.toString()
+}).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(inject("pgUri")), maxConnections: 1 })))
+
+/** The whole app (services, entities, single-runner cluster) on a fresh database. */
+export const TestApp = Layer.unwrap(
+  Effect.map(freshDatabaseUrl, (url) =>
+    makeAppLayer(dbLayer(url), {
+      // Tests move the TestClock by minutes; the cluster must not think its shard locks expired meanwhile.
+      shardingConfig: { shardLockRefreshInterval: "1 hour", shardLockExpiration: "7 days" },
+    }),
+  ),
+)
+
+let counter = 0
+/** Signs up a person; handles are unique per call. */
+export const person = (name: string) =>
+  Effect.gen(function* () {
+    const auth = yield* AuthService
+    const handle = `${name}_${(counter++).toString(36)}${Math.random().toString(36).slice(2, 5)}`
+    const session = yield* auth.signUp({
+      email: `${handle}@test.dev`,
+      password: "correct horse",
+      handle,
+      displayName: name,
+    })
+    return session.person as Person
+  })
+
+/** Sends through the Conversation entity, like the RPC handler does. */
+export const send = (
+  author: PersonId,
+  conversationId: ConversationId,
+  body: string,
+  opts: { clientId?: string; threadRootId?: MessageId | null; alsoSentToRoom?: boolean } = {},
+) =>
+  Effect.gen(function* () {
+    const client = yield* Conversation.client
+    return (yield* client(conversationId).Send({
+      conversationId,
+      authorId: author,
+      body,
+      clientId: opts.clientId ?? null,
+      threadRootId: opts.threadRootId ?? null,
+      alsoSentToRoom: opts.alsoSentToRoom ?? false,
+    })) as Message
+  })
+
+/** A Group with `names` people in it (the first is the owner) and the given room names. */
+export const groupWith = (names: ReadonlyArray<string>, rooms: ReadonlyArray<string> = ["general"]) =>
+  Effect.gen(function* () {
+    const groups = yield* GroupService
+    const people = yield* Effect.forEach(names, person)
+    const owner = people[0]!
+    const { group, room } = yield* groups.create(owner.id, "Team", rooms[0]!)
+    const extra = yield* Effect.forEach(rooms.slice(1), (r) => groups.createRoom(owner.id, group.id, r, null, null))
+    for (const other of people.slice(1)) {
+      const invite = yield* groups.createInvite(owner.id, group.id, 3_600_000, null)
+      yield* groups.join(other.id, invite.code)
+    }
+    return { people, owner, group, rooms: [room, ...extra] }
+  })
+
+export { ConversationService }
+
+/** Lets forked fibers (event listeners) run. Tests run on a frozen TestClock, so sleeping is not an option. */
+export const flush = Effect.forEach(Array.from({ length: 20 }), () => Effect.yieldNow, { discard: true })
+
+/** Collects everything the person's live stream delivers from now on. */
+export const listen = (personId: PersonId) =>
+  Effect.gen(function* () {
+    const events = yield* LiveEvents
+    const seen: Array<LiveEvent> = []
+    yield* events.subscribe(personId).pipe(
+      Stream.runForEach((e) => Effect.sync(() => void seen.push(e))),
+      Effect.forkScoped,
+    )
+    yield* flush
+    return seen
+  })
+
+/**
+ * Polls in real time until `check` holds (up to 5 s). Needed after `TestClock.adjust`: the fibers it wakes
+ * (the Presence sweeper) do real database work that finishes a moment later.
+ */
+export const eventually = <A, E, R>(read: Effect.Effect<A, E, R>, ok: (a: A) => boolean) =>
+  Effect.gen(function* () {
+    let last = yield* read
+    for (let i = 0; i < 250 && !ok(last); i++) {
+      yield* Effect.promise(() => Bun.sleep(20))
+      last = yield* read
+    }
+    return last
+  })

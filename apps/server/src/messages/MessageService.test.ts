@@ -1,0 +1,297 @@
+import { it } from "@effect/vitest"
+import { Effect } from "effect"
+import { TestClock } from "effect/testing"
+import { expect } from "vitest"
+import { groupWith, person, send, TestApp } from "../../test/support.ts"
+import { GroupService } from "../groups/GroupService.ts"
+import { InboxService } from "../inbox/InboxService.ts"
+import { MessageService, rateCheck, RATE_LIMIT } from "./MessageService.ts"
+
+it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
+  it.effect("send, edit, delete and react", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const conversationId = room!.conversationId
+
+      const m = yield* send(ann!.id, conversationId, "hello", { clientId: "client-0001" })
+      expect(m).toMatchObject({
+        seq: 1,
+        body: "hello",
+        authorId: ann!.id,
+        kind: "text",
+        editedAt: null,
+        deletedAt: null,
+      })
+
+      const edited = yield* messages.edit(ann!.id, m.id, "hello world")
+      expect(edited.body).toBe("hello world")
+      expect(edited.editedAt).not.toBeNull()
+
+      const r1 = yield* messages.react(ben!.id, m.id, "👍", true)
+      yield* messages.react(ann!.id, m.id, "👍", true)
+      yield* messages.react(ann!.id, m.id, "🎉", true)
+      expect(r1.reactions).toEqual([{ emoji: "👍", memberIds: [ben!.id] }])
+      const r2 = yield* messages.react(ben!.id, m.id, "👍", false)
+      expect(r2.reactions.map((r) => [r.emoji, r.memberIds.length]).sort()).toEqual([
+        ["🎉", 1],
+        ["👍", 1],
+      ])
+
+      yield* messages.delete(ann!.id, m.id)
+      const [gone] = yield* messages.list(ben!.id, conversationId, null, 10)
+      expect(gone).toMatchObject({ body: "", deletedAt: expect.any(Number) })
+      // A deleted message can be neither edited nor reacted to.
+      expect((yield* Effect.flip(messages.edit(ann!.id, m.id, "again")))._tag).toBe("Invalid")
+      expect((yield* Effect.flip(messages.react(ben!.id, m.id, "👍", true)))._tag).toBe("Invalid")
+    }),
+  )
+
+  it.effect("a Group admin can delete someone else's message; a plain member can't", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [owner, ben, cy],
+        rooms: [room],
+      } = yield* groupWith(["own", "ben", "cy"])
+      const byBen = yield* send(ben!.id, room!.conversationId, "from ben")
+      expect((yield* Effect.flip(messages.delete(cy!.id, byBen.id)))._tag).toBe("Forbidden")
+      yield* messages.delete(owner!.id, byBen.id)
+      const [after] = yield* messages.list(cy!.id, room!.conversationId, null, 10)
+      expect(after!.deletedAt).not.toBeNull()
+    }),
+  )
+
+  it.effect("50 concurrent sends get gapless seqs 1..50", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people,
+        rooms: [room],
+      } = yield* groupWith(["a", "b", "c", "d", "e"])
+      // 5 people x 10 messages: stays under the per-person rate limit.
+      const sent = yield* Effect.all(
+        Array.from({ length: 50 }, (_, i) => send(people[i % 5]!.id, room!.conversationId, `m${i}`)),
+        { concurrency: "unbounded" },
+      )
+      expect(sent.map((m) => m.seq).sort((x, y) => x - y)).toEqual(Array.from({ length: 50 }, (_, i) => i + 1))
+      const page = yield* messages.list(people[0]!.id, room!.conversationId, null, 100)
+      expect(page.map((m) => m.seq)).toEqual(Array.from({ length: 50 }, (_, i) => i + 1))
+    }),
+  )
+
+  it.effect("sends are idempotent by clientId", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const first = yield* send(ann!.id, room!.conversationId, "once", { clientId: "same-key-1" })
+      const again = yield* send(ann!.id, room!.conversationId, "once", { clientId: "same-key-1" })
+      expect(again.id).toBe(first.id)
+      // Sent in parallel, still one message.
+      const [p1, p2] = yield* Effect.all(
+        [
+          send(ann!.id, room!.conversationId, "twice", { clientId: "same-key-2" }),
+          send(ann!.id, room!.conversationId, "twice", { clientId: "same-key-2" }),
+        ],
+        { concurrency: "unbounded" },
+      )
+      expect(p1.id).toBe(p2.id)
+      // The key belongs to its author.
+      const other = yield* send(ben!.id, room!.conversationId, "mine", { clientId: "same-key-1" })
+      expect(other.id).not.toBe(first.id)
+      const all = yield* messages.list(ann!.id, room!.conversationId, null, 50)
+      expect(all.map((m) => m.seq)).toEqual([1, 2, 3])
+    }),
+  )
+
+  it.effect("rate limit: 21st message in 10 s is refused, and allowed again after the window", () =>
+    Effect.gen(function* () {
+      const {
+        people: [ann],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      for (let i = 0; i < RATE_LIMIT.messages; i++) yield* send(ann!.id, room!.conversationId, `m${i}`)
+      const refused = yield* Effect.flip(send(ann!.id, room!.conversationId, "too many"))
+      expect(refused).toMatchObject({ _tag: "RateLimited" })
+      yield* TestClock.adjust(RATE_LIMIT.windowMs + 1)
+      expect((yield* send(ann!.id, room!.conversationId, "fine again")).seq).toBe(RATE_LIMIT.messages + 1)
+    }),
+  )
+
+  it("rateCheck is a sliding window", () => {
+    const full = Array.from({ length: RATE_LIMIT.messages }, (_, i) => i)
+    expect(rateCheck(full, 5).ok).toBe(false)
+    expect(rateCheck(full, RATE_LIMIT.windowMs + 5).ok).toBe(true)
+  })
+
+  it.effect("thread counters, and Also send to room shows in the main flow", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const c = room!.conversationId
+      const root = yield* send(ann!.id, c, "root")
+      const r1 = yield* send(ben!.id, c, "thread only", { threadRootId: root.id })
+      const r2 = yield* send(ben!.id, c, "also in room", { threadRootId: root.id, alsoSentToRoom: true })
+      expect(r1).toMatchObject({ threadRootId: root.id, alsoSentToRoom: false })
+      expect(r2.alsoSentToRoom).toBe(true)
+
+      const main = yield* messages.list(ann!.id, c, null, 50)
+      expect(main.map((m) => m.body)).toEqual(["root", "also in room"])
+      expect(main[0]).toMatchObject({ replyCount: 2, lastReplyAt: expect.any(Number) })
+
+      const thread = yield* messages.thread(ann!.id, root.id, null, 50)
+      expect(thread.root.replyCount).toBe(2)
+      expect(thread.replies.map((m) => m.body)).toEqual(["thread only", "also in room"])
+
+      // Deleting a reply lowers the count.
+      yield* messages.delete(ben!.id, r1.id)
+      expect((yield* messages.thread(ann!.id, root.id, null, 50)).root.replyCount).toBe(1)
+    }),
+  )
+
+  it.effect("threads can't be nested or cross conversations", () =>
+    Effect.gen(function* () {
+      const {
+        people: [ann],
+        rooms: [r1, r2],
+      } = yield* groupWith(["ann", "ben"], ["one", "two"])
+      const root = yield* send(ann!.id, r1!.conversationId, "root")
+      const reply = yield* send(ann!.id, r1!.conversationId, "reply", { threadRootId: root.id })
+      expect((yield* Effect.flip(send(ann!.id, r1!.conversationId, "nested", { threadRootId: reply.id })))._tag).toBe(
+        "Invalid",
+      )
+      expect((yield* Effect.flip(send(ann!.id, r2!.conversationId, "elsewhere", { threadRootId: root.id })))._tag).toBe(
+        "NotFound",
+      )
+    }),
+  )
+
+  it.effect("mentions create inbox items, never for yourself or for non-members", () =>
+    Effect.gen(function* () {
+      const inbox = yield* InboxService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const outsider = yield* person("out")
+      const m = yield* send(
+        ann!.id,
+        room!.conversationId,
+        `hi @${ben!.handle} and @${ann!.handle} and @${outsider.handle} and @nobody_here`,
+      )
+      expect(m.mentions.map((x) => x.memberId)).toEqual([ben!.id, ann!.id])
+      expect(m.mentions[0]).toMatchObject({ start: 3, end: 3 + 1 + ben!.handle.length })
+
+      const benItems = yield* inbox.list(ben!.id, null, 20)
+      expect(benItems).toHaveLength(1)
+      expect(benItems[0]).toMatchObject({
+        kind: "mention",
+        actorId: ann!.id,
+        messageId: m.id,
+        conversationId: room!.conversationId,
+      })
+      expect(yield* inbox.list(ann!.id, null, 20)).toHaveLength(0)
+      expect(yield* inbox.list(outsider.id, null, 20)).toHaveLength(0)
+
+      // Only the owner of an item can mark it read.
+      yield* inbox.markRead(ann!.id, [benItems[0]!.id])
+      expect((yield* inbox.list(ben!.id, null, 20))[0]!.readAt).toBeNull()
+      yield* inbox.markRead(ben!.id, [benItems[0]!.id])
+      expect((yield* inbox.list(ben!.id, null, 20))[0]!.readAt).not.toBeNull()
+    }),
+  )
+
+  it.effect("a reply to my message creates one reply item; a mention in it wins over the reply", () =>
+    Effect.gen(function* () {
+      const inbox = yield* InboxService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const root = yield* send(ann!.id, room!.conversationId, "question")
+      yield* send(ben!.id, room!.conversationId, "answer", { threadRootId: root.id })
+      yield* send(ben!.id, room!.conversationId, `@${ann!.handle} more`, { threadRootId: root.id })
+      yield* send(ann!.id, room!.conversationId, "own reply", { threadRootId: root.id })
+      const items = yield* inbox.list(ann!.id, null, 20)
+      expect(items.map((i) => i.kind).sort()).toEqual(["mention", "reply"])
+      // The root's author is notified, not the other repliers.
+      expect(yield* inbox.list(ben!.id, null, 20)).toHaveLength(0)
+    }),
+  )
+
+  it.effect("deny: a non-member can't read, send, edit, react or open a thread", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const eve = yield* person("eve")
+      const m = yield* send(ann!.id, room!.conversationId, "secret")
+      const c = room!.conversationId
+      const tags = yield* Effect.all([
+        Effect.flip(messages.list(eve.id, c, null, 10)),
+        Effect.flip(send(eve.id, c, "let me in")),
+        Effect.flip(messages.edit(eve.id, m.id, "hacked")),
+        Effect.flip(messages.delete(eve.id, m.id)),
+        Effect.flip(messages.react(eve.id, m.id, "👍", true)),
+        Effect.flip(messages.thread(eve.id, m.id, null, 10)),
+      ])
+      expect(tags.map((e) => e._tag)).toEqual(Array(6).fill("Forbidden"))
+      const [still] = yield* messages.list(ann!.id, c, null, 10)
+      expect(still).toMatchObject({ body: "secret", editedAt: null, deletedAt: null, reactions: [] })
+    }),
+  )
+
+  it.effect("deny: a member can't edit someone else's message", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const m = yield* send(ann!.id, room!.conversationId, "mine")
+      expect((yield* Effect.flip(messages.edit(ben!.id, m.id, "not yours")))._tag).toBe("Forbidden")
+      expect((yield* messages.list(ann!.id, room!.conversationId, null, 10))[0]!.body).toBe("mine")
+    }),
+  )
+
+  it.effect("a member who left can no longer read", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const messages = yield* MessageService
+      const {
+        people: [, ben],
+        group,
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      expect(yield* messages.list(ben!.id, room!.conversationId, null, 10)).toEqual([])
+      yield* groups.leave(ben!.id, group.id)
+      expect((yield* Effect.flip(messages.list(ben!.id, room!.conversationId, null, 10)))._tag).toBe("Forbidden")
+    }),
+  )
+
+  it.effect("lists are paged by seq", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann, ben, cy],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben", "cy"])
+      for (let i = 0; i < 9; i++) yield* send([ann, ben, cy][i % 3]!.id, room!.conversationId, `m${i}`)
+      const newest = yield* messages.list(ann!.id, room!.conversationId, null, 4)
+      expect(newest.map((m) => m.seq)).toEqual([6, 7, 8, 9])
+      const older = yield* messages.list(ann!.id, room!.conversationId, 6, 4)
+      expect(older.map((m) => m.seq)).toEqual([2, 3, 4, 5])
+    }),
+  )
+})
