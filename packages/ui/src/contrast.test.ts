@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { assert, describe, it } from "@effect/vitest"
-import { buttonClass } from "./primitives.ts"
+import { buttonClass, colorFor } from "./primitives.ts"
 
 const lum = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => {
@@ -31,5 +31,16 @@ describe("contrast (WCAG AA 4.5:1 for text)", () => {
       const r = contrast(t["warn-ink"]!, t["warn"]!)
       assert.isAtLeast(r, 4.5, `${name}: ${t["warn-ink"]} on ${t["warn"]} is ${r.toFixed(2)}`)
     }
+  })
+
+  it("--muted on --surface-2 in light (E11)", () => {
+    const r = contrast(light["muted"]!, light["surface-2"]!)
+    assert.isAtLeast(r, 4.5, `${light["muted"]} on ${light["surface-2"]} is ${r.toFixed(2)}`)
+  })
+
+  it("white avatar initials on every palette color (E11)", () => {
+    const palette = new Set(Array.from({ length: 400 }, (_, i) => colorFor(`seed ${i}`)))
+    assert.strictEqual(palette.size, 8)
+    for (const c of palette) assert.isAtLeast(contrast("#ffffff", c), 4.5, `white on ${c} is ${contrast("#ffffff", c).toFixed(2)}`)
   })
 })
