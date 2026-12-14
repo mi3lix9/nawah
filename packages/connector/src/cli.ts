@@ -75,6 +75,13 @@ export const startLink = (revoke: typeof revokeSession = revokeSession) =>
     if (end === "revoked") {
       // The T3 session is only findable through the config, so revoke it first.
       if (config.t3SessionId !== undefined) yield* revokeOrTell(revoke, config.t3SessionId)
+      // A newer `connect` may have replaced the file while this process ran: that link is not ours to delete.
+      const current = yield* loadConfig().pipe(Effect.orElseSucceed(() => Option.none<ConnectorConfig>()))
+      if (Option.isSome(current) && current.value.connectorToken !== config.connectorToken)
+        return yield* new CliError({
+          message: "This process's link was removed in Nawah, but a newer link exists in the config; kept it.",
+          exitCode: EXIT_NOT_LINKED,
+        })
       yield* deleteConfig()
       return yield* new CliError({
         message: "This computer was removed in Nawah. Deleted the local link; run `connect` again to re-link.",
