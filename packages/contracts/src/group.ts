@@ -3,6 +3,7 @@ import { ConversationId, GroupId, MemberId, Millis, PersonId, RoomId, SectionId 
 
 export const GroupName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80))
 export const RoomName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/))
+export const RoomTopic = Schema.String.check(Schema.isMaxLength(250))
 export const SectionName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40))
 
 export const Group = Schema.Struct({
@@ -28,7 +29,7 @@ export const Room = Schema.Struct({
   /** The room's conversation; every room has exactly one. */
   conversationId: ConversationId,
   name: RoomName,
-  topic: Schema.NullOr(Schema.String.check(Schema.isMaxLength(250))),
+  topic: Schema.NullOr(RoomTopic),
   position: Schema.Number,
   kind: Schema.Literal("chat"),
 })

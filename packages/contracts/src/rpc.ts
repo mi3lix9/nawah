@@ -13,6 +13,7 @@ import {
   InvitePreview,
   Room,
   RoomName,
+  RoomTopic,
   RoomWithUnread,
   Section,
   SectionName,
@@ -86,10 +87,10 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("groups.createSection", { groupId: GroupId, name: SectionName }, Section),
   rpc(
     "groups.createRoom",
-    { groupId: GroupId, name: RoomName, sectionId: Schema.NullOr(SectionId), topic: Schema.NullOr(Schema.String) },
+    { groupId: GroupId, name: RoomName, sectionId: Schema.NullOr(SectionId), topic: Schema.NullOr(RoomTopic) },
     Room,
   ),
-  rpc("groups.updateRoom", { roomId: RoomId, name: RoomName, topic: Schema.NullOr(Schema.String) }, Room),
+  rpc("groups.updateRoom", { roomId: RoomId, name: RoomName, topic: Schema.NullOr(RoomTopic) }, Room),
   rpc("groups.moveRoom", { roomId: RoomId, sectionId: Schema.NullOr(SectionId), position: Schema.Number }, Room),
   rpc(
     "groups.createInvite",
