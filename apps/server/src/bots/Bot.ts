@@ -49,6 +49,9 @@ export const Bot = Entity.make("Bot", [
   Rpc.make("TurnEvent", { payload: { event: TurnEvent } }),
 ])
 
+/** Triggers a Bot keeps waiting; one more gets "busy" instead of a turn. */
+export const MAX_QUEUE = 50
+
 interface Queued {
   readonly turnId: TurnId
   readonly conversationId: ConversationId
@@ -423,13 +426,18 @@ export const BotEntityLayer = Bot.toLayer(
       if (turn.replyMessageId)
         yield* messages.setBody(turn.replyMessageId as MessageId, "Interrupted: the server restarted.", false)
     }
+    // A queue past the cap (older versions, or rows added behind our back) is failed, not run.
+    yield* sql`
+      UPDATE bot_turns SET state = 'failed', ended_at = ${t0}
+      WHERE bot_id = ${botId} AND state = 'queued' AND id NOT IN (
+        SELECT id FROM bot_turns WHERE bot_id = ${botId} AND state = 'queued' ORDER BY id LIMIT ${MAX_QUEUE})`
     for (const q of yield* sql<{
       id: string
       conversationId: string
       triggerMessageId: string
       replyMessageId: string | null
     }>`SELECT id, conversation_id, trigger_message_id, reply_message_id FROM bot_turns
-       WHERE bot_id = ${botId} AND state = 'queued' ORDER BY id LIMIT 500`)
+       WHERE bot_id = ${botId} AND state = 'queued' ORDER BY id`)
       queue.push({
         turnId: q.id as TurnId,
         conversationId: q.conversationId as ConversationId,
@@ -444,7 +452,18 @@ export const BotEntityLayer = Bot.toLayer(
       Trigger: ({ payload }) =>
         locked(
           Effect.gen(function* () {
-            if (!(yield* bots.load(botId))) return
+            const bot = yield* bots.load(botId)
+            if (!bot) return
+            if (queue.length >= MAX_QUEUE)
+              return yield* messages.send({
+                conversationId: payload.conversationId,
+                authorId: botId,
+                body: `${bot.displayName} is busy; try again later`,
+                clientId: null,
+                threadRootId: null,
+                alsoSentToRoom: false,
+                kind: "system",
+              })
             const turnId = newId("t") as TurnId
             const t = yield* now
             yield* sql`
@@ -458,7 +477,7 @@ export const BotEntityLayer = Bot.toLayer(
             })
             yield* pump
           }),
-        ).pipe(Effect.orDie),
+        ).pipe(Effect.orDie, Effect.asVoid),
 
       ConnectorUp: () =>
         locked(

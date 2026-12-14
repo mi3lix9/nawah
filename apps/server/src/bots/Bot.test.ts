@@ -3,12 +3,14 @@ import type { LiveEvent, T3RequestId, TurnEvent, TurnId } from "@nawah/contracts
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
-import { as, botStatus, botWorld, fakeConnector, history, turnStates, until, waitFor } from "../../test/bots.ts"
+import { as, botStatus, botWorld, fakeConnector, history, makeConnector, turnStates, until, waitFor } from "../../test/bots.ts"
 import { listen, person, send, TestApp } from "../../test/support.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { ApprovalService } from "./ApprovalService.ts"
+import { Bot, MAX_QUEUE } from "./Bot.ts"
+import { BotService } from "./BotService.ts"
 
 const req = (n: number) => `req-${n}` as T3RequestId
 const text =
@@ -592,6 +594,49 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* fake.emit(bot.id, () => ({ _tag: "Text", turnId: "t_unknown" as TurnId, text: "x" }))
       yield* settle
       expect((yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!.body).toBe("ok")
+    }),
+  )
+
+  it.effect("a full queue answers 'busy' with a system message and starts no turn", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake } = yield* botWorld()
+      yield* fake.drop
+      yield* waitFor(botStatus(bot.id), (s) => s.state === "off")
+      const trigger = yield* send(owner.id, chat.id, "ping")
+      const client = (yield* Bot.client)(bot.id)
+      // `ping` already queued one turn.
+      for (let i = 1; i < MAX_QUEUE + 3; i++) yield* client.Trigger({ conversationId: chat.id, messageId: trigger.id })
+      expect(yield* turnStates(bot.id)).toHaveLength(MAX_QUEUE)
+      const busy = (yield* history(owner, chat.id)).filter((m) => m.kind === "system")
+      expect(busy.map((m) => m.body)).toEqual(Array(3).fill("Pony is busy; try again later"))
+      expect(busy[0]!.authorId).toBe(bot.id)
+    }),
+  )
+
+  it.effect("on activation, queued turns past the cap are failed and the rest wait", () =>
+    Effect.gen(function* () {
+      const owner = yield* person("ann")
+      const { connectorId } = yield* makeConnector(owner)
+      const fake = yield* fakeConnector(connectorId)
+      const bots = yield* BotService
+      const bot = yield* bots.create(owner.id, {
+        connectorId,
+        t3ProjectId: "proj-1" as never,
+        handle: `cap${Math.random().toString(36).slice(2, 8)}`,
+        displayName: "Cap",
+        replyIn: "mention",
+      })
+      const chat = yield* bots.openChat(owner.id, bot.id)
+      const sql = yield* SqlClient.SqlClient
+      for (let i = 0; i < MAX_QUEUE + 10; i++)
+        yield* sql`INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, started_at)
+                   VALUES (${`t_${String(i).padStart(3, "0")}`}, ${bot.id}, ${chat.id}, 'm_x', 'queued', ${i})`
+      // The computer going away is the first message to the Bot: it activates its entity, offline.
+      yield* fake.drop
+      const states = yield* turnStates(bot.id)
+      expect(states.filter((s) => s === "queued")).toHaveLength(MAX_QUEUE)
+      expect(states.filter((s) => s === "failed")).toHaveLength(10)
+      expect(states.slice(0, MAX_QUEUE).every((s) => s === "queued")).toBe(true)
     }),
   )
 })
