@@ -770,4 +770,23 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(fake.commands.find((c) => c._tag === "Stop")).toMatchObject({ t3ThreadId: "t3-late" })
     }),
   )
+
+  it.effect("deleting a Bot finalizes its running reply in a Group room", () =>
+    Effect.gen(function* () {
+      const { owner, bot, fake } = yield* botWorld()
+      const groups = yield* GroupService
+      const { group, room } = yield* groups.create(owner.id, "Team", "general")
+      yield* groups.addBot(owner.id, group.id, bot.id)
+      const handle = (yield* (yield* BotService).load(bot.id))!.handle
+      yield* send(owner.id, room.conversationId, `@${handle} hi`)
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      yield* fake.emit(bot.id, text("working"))
+      yield* (yield* as(owner.id))["bots.delete"]({ botId: bot.id })
+      const reply = (yield* history(owner, room.conversationId)).find((m) => m.authorId === String(bot.id))
+      expect(reply).toMatchObject({ body: "working\n\nStopped: the Bot was deleted.", streaming: false })
+    }),
+  )
 })

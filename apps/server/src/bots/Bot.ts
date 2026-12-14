@@ -507,6 +507,12 @@ export const BotEntityLayer = Bot.toLayer(
             if (!bot) return
             retiredOn = bot.connectorId
             if (!run) return
+            if (run.replyId !== null)
+              yield* messages.setBody(
+                run.replyId,
+                [run.text, "Stopped: the Bot was deleted."].filter((x) => x).join("\n\n"),
+                false,
+              )
             if (run.t3ThreadId === null) return
             const t3ThreadId = run.t3ThreadId
             // Not awaited: a hung computer must not hold up the delete.
