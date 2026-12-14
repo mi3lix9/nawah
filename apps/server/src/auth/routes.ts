@@ -43,8 +43,7 @@ const wsTicket = Effect.gen(function* () {
   const auth = yield* AuthService
   const token = yield* bearer
   if (!token) return fail(401, "Unauthenticated", "Missing session")
-  const personId = yield* auth.authenticate(token)
-  return yield* HttpServerResponse.schemaJson(TicketResponse)({ ticket: yield* auth.issueTicket(personId) })
+  return yield* HttpServerResponse.schemaJson(TicketResponse)({ ticket: yield* auth.issueTicket(token) })
 }).pipe(
   Effect.catchTag("Unauthenticated", () => Effect.succeed(fail(401, "Unauthenticated", "Invalid or expired session"))),
 )

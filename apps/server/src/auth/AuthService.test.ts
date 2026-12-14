@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
-import { person, TestApp } from "../../test/support.ts"
+import { person, signedUp, TestApp } from "../../test/support.ts"
 import { AuthService, SESSION_TTL_MS, TICKET_TTL_MS } from "./AuthService.ts"
 
 it.layer(TestApp, { timeout: 120_000 })("AuthService", (it) => {
@@ -73,23 +73,40 @@ it.layer(TestApp, { timeout: 120_000 })("AuthService", (it) => {
   it.effect("a ticket works once; a reused or expired ticket is refused", () =>
     Effect.gen(function* () {
       const auth = yield* AuthService
-      const p = yield* person("tic")
-      const t1 = yield* auth.issueTicket(p.id)
-      expect(yield* auth.redeemTicket(t1)).toBe(p.id)
+      const p = yield* signedUp("tic")
+      const t1 = yield* auth.issueTicket(p.token)
+      expect((yield* auth.redeemTicket(t1)).personId).toBe(p.person.id)
       expect((yield* Effect.flip(auth.redeemTicket(t1)))._tag).toBe("Unauthenticated")
 
-      const t2 = yield* auth.issueTicket(p.id)
+      const t2 = yield* auth.issueTicket(p.token)
       yield* TestClock.adjust(TICKET_TTL_MS + 1)
       expect((yield* Effect.flip(auth.redeemTicket(t2)))._tag).toBe("Unauthenticated")
       expect((yield* Effect.flip(auth.redeemTicket("made-up")))._tag).toBe("Unauthenticated")
+      expect((yield* Effect.flip(auth.issueTicket("not-a-token")))._tag).toBe("Unauthenticated")
+    }),
+  )
+
+  it.effect("a ticket issued before sign-out, or for an expired session, is refused", () =>
+    Effect.gen(function* () {
+      const auth = yield* AuthService
+      const sql = yield* SqlClient.SqlClient
+      const a = yield* signedUp("out")
+      const ticket = yield* auth.issueTicket(a.token)
+      yield* auth.signOut(a.token)
+      expect((yield* Effect.flip(auth.redeemTicket(ticket)))._tag).toBe("Unauthenticated")
+
+      const b = yield* signedUp("exp")
+      const ticketB = yield* auth.issueTicket(b.token)
+      yield* sql`UPDATE sessions SET expires_at = 0 WHERE person_id = ${b.person.id}`
+      expect((yield* Effect.flip(auth.redeemTicket(ticketB)))._tag).toBe("Unauthenticated")
     }),
   )
 
   it.effect("of many racing redeems of one ticket, exactly one wins", () =>
     Effect.gen(function* () {
       const auth = yield* AuthService
-      const p = yield* person("race")
-      const ticket = yield* auth.issueTicket(p.id)
+      const p = yield* signedUp("race")
+      const ticket = yield* auth.issueTicket(p.token)
       const results = yield* Effect.all(
         Array.from({ length: 10 }, () => Effect.result(auth.redeemTicket(ticket))),
         { concurrency: "unbounded" },

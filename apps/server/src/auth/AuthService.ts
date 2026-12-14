@@ -6,13 +6,14 @@ import {
   type SignInRequest,
   type SignUpRequest,
 } from "@nawah/contracts"
-import { Context, Effect, Layer, type Schema } from "effect"
+import { Context, Deferred, Effect, Layer, type Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { toPerson, type PersonRow } from "../people/rows.ts"
 import { avatarColor, newId, now, randomToken, sha256 } from "../util.ts"
 
 export const SESSION_TTL_MS = 30 * 86_400_000
 export const TICKET_TTL_MS = 60_000
+const SESSION_CHECK_EVERY = "30 seconds"
 
 type Session = typeof SessionResponse.Type
 
@@ -27,10 +28,15 @@ export class AuthService extends Context.Service<
     signOut(token: string): Effect.Effect<void>
     /** The person behind a session token; fails when it is unknown or expired. */
     authenticate(token: string): Effect.Effect<PersonId, Unauthenticated>
-    /** A one-use ticket, valid 60 s, for `GET /rpc?ticket=`. */
-    issueTicket(personId: PersonId): Effect.Effect<string>
-    /** Consumes a ticket. Exactly one caller wins; unknown, used and expired tickets fail. */
-    redeemTicket(ticket: string): Effect.Effect<PersonId, Unauthenticated>
+    /** A one-use ticket, valid 60 s, for `GET /rpc?ticket=`. It belongs to the session `token` names. */
+    issueTicket(token: string): Effect.Effect<string, Unauthenticated>
+    /**
+     * Consumes a ticket. Exactly one caller wins; unknown, used and expired tickets fail, and so does a
+     * ticket whose session was signed out or expired.
+     */
+    redeemTicket(ticket: string): Effect.Effect<{ personId: PersonId; sessionHash: string }, Unauthenticated>
+    /** Completes once the session is signed out or expired (checked every 30 s); an open socket ends then. */
+    sessionEnded(sessionHash: string): Effect.Effect<void>
   }
 >()("@nawah/server/auth/AuthService") {
   static readonly layer = Layer.effect(
@@ -39,6 +45,9 @@ export class AuthService extends Context.Service<
       const sql = yield* SqlClient.SqlClient
       // Verified for unknown emails too, so a wrong email costs the same as a wrong password.
       const dummyHash = yield* hash("nawah-dummy-password")
+
+      /** Sockets waiting on a session, by session hash: sign-out wakes them at once. */
+      const watchers = new Map<string, Set<Deferred.Deferred<void>>>()
 
       const startSession = Effect.fnUntraced(function* (personId: PersonId) {
         const token = randomToken()
@@ -84,8 +93,11 @@ export class AuthService extends Context.Service<
         Effect.catchTag("SqlError", Effect.die),
       )
 
-      const signOut = (token: string) =>
-        sql`DELETE FROM sessions WHERE token_hash = ${sha256(token)}`.pipe(Effect.asVoid, Effect.orDie)
+      const signOut = Effect.fn("AuthService.signOut")(function* (token: string) {
+        const hash = sha256(token)
+        yield* sql`DELETE FROM sessions WHERE token_hash = ${hash}`
+        for (const d of watchers.get(hash) ?? []) yield* Deferred.succeed(d, undefined)
+      }, Effect.orDie)
 
       const authenticate = Effect.fn("AuthService.authenticate")(
         function* (token: string) {
@@ -102,30 +114,60 @@ export class AuthService extends Context.Service<
         Effect.catchTag("SqlError", Effect.die),
       )
 
-      const issueTicket = Effect.fn("AuthService.issueTicket")(function* (personId: PersonId) {
-        const ticket = randomToken()
-        const t = yield* now
-        yield* sql`INSERT INTO ws_tickets (ticket_hash, person_id, expires_at) VALUES (${sha256(ticket)}, ${personId}, ${t + TICKET_TTL_MS})`
-        // Housekeeping: tickets are useless after a minute.
-        yield* sql`DELETE FROM ws_tickets WHERE expires_at < ${t - TICKET_TTL_MS}`
-        return ticket
-      }, Effect.orDie)
-
-      const redeemTicket = Effect.fn("AuthService.redeemTicket")(
-        function* (ticket: string) {
+      const issueTicket = Effect.fn("AuthService.issueTicket")(
+        function* (token: string) {
+          const personId = yield* authenticate(token)
+          const ticket = randomToken()
           const t = yield* now
-          // One statement: of two racing redeems exactly one sees `used_at IS NULL`.
-          const [row] = yield* sql<{ personId: string }>`
-          UPDATE ws_tickets SET used_at = ${t}
-          WHERE ticket_hash = ${sha256(ticket)} AND used_at IS NULL AND expires_at > ${t}
-          RETURNING person_id`
-          if (!row) return yield* new Unauthenticated({})
-          return row.personId as PersonId
+          yield* sql`INSERT INTO ws_tickets (ticket_hash, person_id, session_hash, expires_at)
+                     VALUES (${sha256(ticket)}, ${personId}, ${sha256(token)}, ${t + TICKET_TTL_MS})`
+          // Housekeeping: tickets are useless after a minute.
+          yield* sql`DELETE FROM ws_tickets WHERE expires_at < ${t - TICKET_TTL_MS}`
+          return ticket
         },
         Effect.catchTag("SqlError", Effect.die),
       )
 
-      return AuthService.of({ signUp, signIn, signOut, authenticate, issueTicket, redeemTicket })
+      const redeemTicket = Effect.fn("AuthService.redeemTicket")(
+        function* (ticket: string) {
+          const t = yield* now
+          // One statement: of two racing redeems exactly one sees `used_at IS NULL`; the session must still be alive.
+          const [row] = yield* sql<{ personId: string; sessionHash: string }>`
+          UPDATE ws_tickets SET used_at = ${t}
+          WHERE ticket_hash = ${sha256(ticket)} AND used_at IS NULL AND expires_at > ${t}
+            AND session_hash IN (SELECT token_hash FROM sessions WHERE expires_at > ${t})
+          RETURNING person_id, session_hash`
+          if (!row) return yield* new Unauthenticated({})
+          return { personId: row.personId as PersonId, sessionHash: row.sessionHash }
+        },
+        Effect.catchTag("SqlError", Effect.die),
+      )
+
+      const sessionEnded = (sessionHash: string): Effect.Effect<void> =>
+        Effect.suspend(() => {
+          const signedOut = Deferred.makeUnsafe<void>()
+          const set = watchers.get(sessionHash) ?? new Set()
+          set.add(signedOut)
+          watchers.set(sessionHash, set)
+          const expired = Effect.gen(function* () {
+            while (true) {
+              yield* Effect.sleep(SESSION_CHECK_EVERY)
+              const t = yield* now
+              const rows = yield* sql`SELECT 1 FROM sessions WHERE token_hash = ${sessionHash} AND expires_at > ${t}`
+              if (rows.length === 0) return
+            }
+          }).pipe(Effect.orDie)
+          return Effect.raceFirst(Deferred.await(signedOut), expired).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                set.delete(signedOut)
+                if (set.size === 0) watchers.delete(sessionHash)
+              }),
+            ),
+          )
+        })
+
+      return AuthService.of({ signUp, signIn, signOut, authenticate, issueTicket, redeemTicket, sessionEnded })
     }),
   )
 }

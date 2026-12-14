@@ -33,18 +33,19 @@ export const TestApp = Layer.unwrap(
 
 let counter = 0
 /** Signs up a person; handles are unique per call. */
-export const person = (name: string) =>
+export const signedUp = (name: string) =>
   Effect.gen(function* () {
     const auth = yield* AuthService
     const handle = `${name}_${(counter++).toString(36)}${Math.random().toString(36).slice(2, 5)}`
-    const session = yield* auth.signUp({
+    return yield* auth.signUp({
       email: `${handle}@test.dev`,
       password: "correct horse",
       handle,
       displayName: name,
     })
-    return session.person as Person
   })
+
+export const person = (name: string) => Effect.map(signedUp(name), (session) => session.person as Person)
 
 /** Sends through the Conversation entity, like the RPC handler does. */
 export const send = (

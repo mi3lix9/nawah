@@ -14,14 +14,17 @@ const rpcSocket = Effect.gen(function* () {
   const auth = yield* AuthService
   const request = yield* HttpServerRequest.HttpServerRequest
   const ticket = new URL(request.url, "http://localhost").searchParams.get("ticket")
-  const personId = ticket ? yield* auth.redeemTicket(ticket).pipe(Effect.option) : null
-  if (!personId || personId._tag === "None") return HttpServerResponse.empty({ status: 401 })
+  const redeemed = ticket ? yield* auth.redeemTicket(ticket).pipe(Effect.option) : null
+  if (!redeemed || redeemed._tag === "None") return HttpServerResponse.empty({ status: 401 })
+  const { personId, sessionHash } = redeemed.value
 
   // A server and a handler set per socket: the handlers close over this socket's CurrentPerson.
-  const person = Layer.succeed(CurrentPerson, { personId: personId.value })
+  const person = Layer.succeed(CurrentPerson, { personId })
   return yield* Effect.scoped(Effect.flatMap(RpcServer.toHttpEffectWebsocket(NawahRpcs), (upgrade) => upgrade)).pipe(
     Effect.provide(NawahRpcs.toLayer(handlers).pipe(Layer.provide(person))),
     Effect.provide(RpcSerialization.layerJson),
+    // The socket lives as long as the session: signing out (or expiry) closes it.
+    Effect.raceFirst(auth.sessionEnded(sessionHash).pipe(Effect.as(HttpServerResponse.empty({ status: 401 })))),
   )
 })
 
