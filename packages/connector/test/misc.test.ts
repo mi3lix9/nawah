@@ -149,6 +149,17 @@ describe("service files", () => {
     expect(unit).toContain("Restart=always")
     expect(unit).toContain("WantedBy=default.target")
   })
+  const odd = { bun: "/Users/a b/bin/bun", script: "/opt/x & y/bin.ts", path: "/home/a b/bin:/opt/100%/bin" }
+  it("systemd unit quotes a PATH and arguments with spaces and escapes %", () => {
+    const unit = systemdUnit(odd)
+    expect(unit).toContain('Environment="PATH=/home/a b/bin:/opt/100%%/bin"')
+    expect(unit).toContain('ExecStart="/Users/a b/bin/bun" "/opt/x & y/bin.ts" start')
+  })
+  it("launchd plist escapes XML in every string", () => {
+    const plist = launchdPlist(odd)
+    expect(plist).toContain("<string>/opt/x &amp; y/bin.ts</string>")
+    expect(plist).not.toContain("x & y")
+  })
   it("launchd plist runs at load and keeps alive", () => {
     const plist = launchdPlist(spec)
     expect(plist).toContain("<string>app.nawah.connector</string>")
