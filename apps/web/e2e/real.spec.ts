@@ -56,6 +56,17 @@ test("two people meet in a new Group and talk live", async ({ browser }) => {
   await shot(a, "real-conversation-a")
   await shot(b, "real-conversation-b")
 
+  // SPEC §8.3: the open app keeps A online, for B and on A's own Me page.
+  await b.getByRole("button", { name: "Group menu" }).click()
+  await b.getByRole("menuitem", { name: "Members" }).click()
+  const amal = b.getByRole("dialog").getByRole("listitem").filter({ hasText: "Amal" })
+  // The avatar is aria-hidden, so the dot is found by its label, not its role.
+  await expect(amal.locator('[aria-label="Online"]')).toBeVisible()
+  await b.getByRole("button", { name: "Close" }).click()
+  await a.goto(`${base}/#/me`)
+  await expect(a.getByText(/· Online$/)).toBeVisible()
+  await shot(a, "real-me-online")
+
   await b.reload()
   await expect(b.getByRole("list", { name: "Messages" }).getByText("Welcome, Badr")).toBeVisible()
   await expect(b.getByRole("form", { name: "Sign in" })).toBeHidden()

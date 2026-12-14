@@ -1,5 +1,8 @@
+import { MAX_BODY } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
+import { Effect } from "effect"
 import { Story } from "effect/ui/testing"
+import { NawahClient } from "../client/NawahClient.ts"
 import { App, routeLoads } from "./App.ts"
 import * as C from "./commands.ts"
 import { Message } from "./messages.ts"
@@ -156,6 +159,31 @@ describe("editing", () => {
     assert.deepStrictEqual(s.model.ui.editing, { messageId: "m1", body: "fixed typo" })
     assert.strictEqual(s.model.ui.toast?.text, "Offline")
   })
+
+  it("Enter over the length limit neither saves nor sends", () => {
+    const long = "x".repeat(MAX_BODY + 1)
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c1" } }), (m) => ({
+      ...m,
+      ui: { ...m.ui, editing: { messageId: "m1", body: long }, drafts: { c1: long } },
+    }))
+    s.send(Message.SubmittedEdit()).expectNone()
+    assert.strictEqual(s.model.ui.editing?.body, long)
+    s.send(Message.SubmittedDraft({ draftKey: "c1" })).expectNone()
+    assert.strictEqual(s.model.ui.drafts["c1"], long)
+  })
+
+  it.effect("an edit whose call dies with a defect ends in Failed and keeps the text", () =>
+    Effect.gen(function* () {
+      const dying = { ...NawahClient.defaultValue(), call: () => Effect.die(new Error("payload encode failed")) }
+      const result = yield* C.Edit.make({ messageId: "m1", body: "long text" }).effect.pipe(
+        Effect.provideService(NawahClient, dying),
+      )
+      const editing = (m: Model): Model => ({ ...m, ui: { ...m.ui, editing: { messageId: "m1", body: "long text" } } })
+      const s = signedIn(AppRoute.Home(), editing).send(Message.SubmittedEdit()).resolve(C.Edit, result)
+      assert.deepStrictEqual(s.model.ui.editing, { messageId: "m1", body: "long text" })
+      assert.strictEqual(s.model.ui.toast?.text, "Something went wrong")
+    }),
+  )
 })
 
 describe("inbox", () => {
@@ -213,5 +241,39 @@ describe("My computers link (D16)", () => {
     assert.isFalse(s.model.ui.linkExpired)
     s.resolve(C.ExpireLink, Message.ExpiredLink({ code: "A" }))
     assert.isFalse(s.model.ui.linkExpired, "a stale timer doesn't expire the new link")
+  })
+})
+
+describe("presence heartbeat (SPEC §8.3)", () => {
+  const beat = (s: ReturnType<typeof signedIn>) =>
+    s.pending.filter((p) => p.command.name === "Heartbeat").map((p) => p.command.args)
+
+  it("connecting beats right away, and every 25 s tick beats again", () => {
+    const s = signedIn().given((m) => ({ ...m, connection: "connecting" }))
+    assert.notInclude(s.subscriptions, "heartbeat")
+    s.send(Message.Connected()).expectHas(C.Heartbeat)
+    assert.deepStrictEqual(beat(s), [{ clientId: "s1", idle: false }])
+    assert.include(s.subscriptions, "heartbeat")
+    s.resolve(C.Heartbeat, Message.Ignored()).keepPending(C.Bootstrap)
+    s.send(Message.TickedHeartbeat()).expectHas(C.Heartbeat)
+    assert.deepStrictEqual(beat(s), [{ clientId: "s1", idle: false }])
+  })
+
+  it("stops beating when the socket drops or I sign out", () => {
+    const s = signedIn().send(Message.Disconnected())
+    assert.notInclude(s.subscriptions, "heartbeat")
+    assert.notInclude(signedIn().send(Message.SignedOut()).subscriptions, "heartbeat")
+  })
+
+  it("goes idle after 10 minutes without input, and back at once on input", () => {
+    const s = signedIn()
+    for (let i = 0; i < 23; i++) s.send(Message.TickedHeartbeat()).resolve(C.Heartbeat, Message.Ignored())
+    s.send(Message.TickedHeartbeat()).expectExact(C.Heartbeat)
+    assert.deepStrictEqual(beat(s), [{ clientId: "s1", idle: true }])
+    s.resolve(C.Heartbeat, Message.Ignored())
+    s.send(Message.Interacted()).expectExact(C.Heartbeat)
+    assert.deepStrictEqual(beat(s), [{ clientId: "s1", idle: false }])
+    s.resolve(C.Heartbeat, Message.Ignored())
+    s.send(Message.Interacted()).expectNone()
   })
 })

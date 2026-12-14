@@ -1,9 +1,12 @@
 // Pure logic for drafts, @mentions and sending. The App's handlers call these
 // and add the Commands; tests call them directly.
-import type { Message } from "@nawah/contracts"
+import { MAX_BODY, type Message } from "@nawah/contracts"
 import { applyLive } from "../../client/live.ts"
 import type { Model, Pending } from "../../app/model.ts"
 import { directory, openConversationId, type Who, whoOf } from "../../app/select.ts"
+
+/** Longer than the server takes (`MessageBody`), counted the way it is sent: trimmed. */
+export const overLimit = (text: string) => text.trim().length > MAX_BODY
 
 export const threadKey = (rootId: string) => `t:${rootId}`
 
@@ -52,7 +55,7 @@ export const submitDraft = (
   target: { readonly conversationId: string; readonly threadRootId: string | null },
 ): { readonly model: Model; readonly send: SendArgs | null } => {
   const body = (model.ui.drafts[key] ?? "").trim()
-  if (body === "") return { model, send: null }
+  if (body === "" || overLimit(body)) return { model, send: null }
   const clientId = `${model.ui.sessionId}-${model.ui.nextClient}`
   const send: SendArgs = {
     clientId,
