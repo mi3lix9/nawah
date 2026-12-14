@@ -290,7 +290,7 @@ export const MessageRow = (
               .children(
                 h.span
                   .class("text-[15px] font-semibold", who.bot && "text-[var(--bot)]")
-                  .children(mine ? `${who.name}` : who.name),
+                  .children(who.name),
                 who.bot ? BotBadge(h) : null,
                 h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),
               ),
