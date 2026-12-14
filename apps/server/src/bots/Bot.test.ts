@@ -367,7 +367,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
           () => fake.starts().length,
           (n) => n === 2,
         )
-        yield* fake.emit(bot.id, ask(2, "pnpm  test"))
+        yield* fake.emit(bot.id, ask(2, " pnpm test\n"))
         const responds = () => fake.commands.filter((c) => c._tag === "Respond")
         yield* until(
           () => responds().length,
@@ -378,7 +378,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         expect(yield* approvals.pending(owner.id)).toEqual([])
         const reply = (yield* history(owner, chat.id)).filter((m) => m.kind === "bot-reply")[1]!
         const thread = yield* (yield* MessageService).thread(owner.id, reply.id, null, 10)
-        expect(thread.replies.map((m) => m.body)).toEqual(["Allowed by your rule\npnpm  test"])
+        expect(thread.replies.map((m) => m.body)).toEqual(["Allowed by your rule\n pnpm test\n"])
         expect(yield* botStatus(bot.id)).toEqual({ state: "working", detail: null })
 
         // A different request is still asked.
@@ -798,6 +798,16 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(yield* approvals.isAllowed(bot.id, "command", "cmd 500")).toBe(true)
       expect(yield* approvals.isAllowed(bot.id, "command", "cmd 0")).toBe(true)
       expect(yield* approvals.isAllowed(bot.id, "command", "cmd 501")).toBe(false)
+    }),
+  )
+
+  it.effect("a rule for one command does not allow the same words split by a newline", () =>
+    Effect.gen(function* () {
+      const { owner, bot } = yield* botWorld()
+      const approvals = yield* ApprovalService
+      yield* approvals.addRule(bot.id, "command", "echo hi rm -rf ~", owner.id)
+      expect(yield* approvals.isAllowed(bot.id, "command", "  echo hi rm -rf ~\n")).toBe(true)
+      expect(yield* approvals.isAllowed(bot.id, "command", "echo hi\nrm -rf ~")).toBe(false)
     }),
   )
 })
