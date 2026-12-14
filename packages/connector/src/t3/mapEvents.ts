@@ -37,7 +37,6 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
   let lastError: string | null = null
   const texts = new Map<string, string>()
   const seen = new Set<string>()
-  const items = new Map<string, T3TurnItem>()
 
   const joined = () => [...texts.values()].filter((t) => t.length > 0).join("\n\n")
 
@@ -82,7 +81,6 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
   }
 
   const onItem = (item: T3TurnItem): ReadonlyArray<TurnEvent> => {
-    items.set(item.id, item)
     if (runId === null || item.runId !== runId) return []
     switch (item.type) {
       case "command_execution":
