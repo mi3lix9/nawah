@@ -315,10 +315,11 @@ export const LoadInbox = Command.make("LoadInbox", {}, () =>
 )
 
 export const MarkInboxRead = Command.make("MarkInboxRead", { args: { ids: Schema.Array(Id) } }, ({ ids }) =>
-  orFailed(call("inbox.markRead", { ids: ids as never }), () => Message.LoadedInbox({ items: [] })).pipe(
-    Effect.andThen(
-      orFailed(call("inbox.list", { beforeCreatedAt: null, limit: 50 }), (items) => Message.LoadedInbox({ items })),
+  orFailed(
+    call("inbox.markRead", { ids: ids as never }).pipe(
+      Effect.andThen(call("inbox.list", { beforeCreatedAt: null, limit: 50 })),
     ),
+    (items) => Message.LoadedInbox({ items }),
   ),
 )
 

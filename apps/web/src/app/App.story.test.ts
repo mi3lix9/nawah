@@ -140,3 +140,9 @@ describe("editing", () => {
     assert.strictEqual(s.model.ui.toast?.text, "Offline")
   })
 })
+
+describe("inbox", () => {
+  it("Mark all read with nothing unread calls nothing", () => {
+    signedIn(AppRoute.Inbox()).send(Message.ClickedMarkAllRead()).expectNone()
+  })
+})

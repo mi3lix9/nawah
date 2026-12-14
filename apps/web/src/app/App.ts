@@ -493,8 +493,10 @@ export const App = Html.component({
         go(Nav.Conversation.push({ params: { conversationId: item.conversationId } })),
       )
     },
-    ClickedMarkAllRead: ($) =>
-      $.run(C.MarkInboxRead.make({ ids: $.model.store.inbox.filter((i) => i.readAt === null).map((i) => i.id) })),
+    ClickedMarkAllRead: ($) => {
+      const ids = $.model.store.inbox.filter((i) => i.readAt === null).map((i) => i.id)
+      return ids.length === 0 ? $.model : $.run(C.MarkInboxRead.make({ ids }))
+    },
 
     // ---- me ----------------------------------------------------------------------------
     ChangedStatusField: ($, { field, value }) =>
