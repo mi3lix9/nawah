@@ -40,6 +40,8 @@ import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, Status } f
 const Limit = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
 /** One browser tab or app instance; bounded so a client can't grow the presence table. */
 export const ClientId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64))
+/** A message `seq` is a Postgres int4; anything else would reach SQL and fail there. */
+export const BeforeSeq = Schema.NullOr(Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })))
 const Emoji = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))
 
 const rpc = <const Tag extends string, Payload extends Schema.Struct.Fields, Success extends Schema.Top>(
@@ -129,7 +131,7 @@ export class NawahRpcs extends RpcGroup.make(
   // messages and threads
   rpc(
     "messages.list",
-    { conversationId: ConversationId, beforeSeq: Schema.NullOr(Schema.Number), limit: Limit },
+    { conversationId: ConversationId, beforeSeq: BeforeSeq, limit: Limit },
     Schema.Array(Message),
   ),
   rpc(
@@ -149,7 +151,7 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("messages.react", { messageId: MessageId, emoji: Emoji, on: Schema.Boolean }, Message),
   rpc(
     "threads.list",
-    { rootMessageId: MessageId, beforeSeq: Schema.NullOr(Schema.Number), limit: Limit },
+    { rootMessageId: MessageId, beforeSeq: BeforeSeq, limit: Limit },
     Schema.Struct({ root: Message, replies: Schema.Array(Message) }),
   ),
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
-import { ClientId, findMentionTokens, Handle, LiveEvent, MessageBody, NawahRpcs, ConnectorRpcs } from "../src/index.ts"
+import { BeforeSeq, ClientId, findMentionTokens, Handle, LiveEvent, MessageBody, NawahRpcs, ConnectorRpcs } from "../src/index.ts"
 
 describe("contracts", () => {
   it("finds mentions at word starts only", () => {
@@ -22,6 +22,14 @@ describe("contracts", () => {
       for (const bad of ["", "c".repeat(65)])
         expect((yield* Effect.exit(Schema.decodeUnknownEffect(ClientId)(bad)))._tag).toBe("Failure")
       expect((yield* Effect.exit(Schema.decodeUnknownEffect(ClientId)("c".repeat(64))))._tag).toBe("Success")
+    }),
+  )
+  it.effect("keeps beforeSeq inside Postgres int4", () =>
+    Effect.gen(function* () {
+      for (const bad of [1e10, 2_147_483_648, -1, 1.5])
+        expect((yield* Effect.exit(Schema.decodeUnknownEffect(BeforeSeq)(bad)))._tag, String(bad)).toBe("Failure")
+      for (const ok of [null, 0, 2_147_483_647])
+        expect((yield* Effect.exit(Schema.decodeUnknownEffect(BeforeSeq)(ok)))._tag, String(ok)).toBe("Success")
     }),
   )
   it.effect("round-trips a live event", () =>
