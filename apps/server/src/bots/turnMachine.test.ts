@@ -205,34 +205,27 @@ describe("statusOf", () => {
 describe("rules", () => {
   it("normalizes whitespace", () => expect(normalize("  echo   hi\n")).toBe("echo hi"))
 
-  it("stores the whole request when it is short, else the first word", () => {
-    expect(patternFor("echo hi > a.txt")).toBe("echo hi > a.txt")
-    expect(patternFor(`pnpm test ${"x".repeat(80)}`)).toBe("pnpm")
+  it("stores the whole normalized request, however long", () => {
+    expect(patternFor("echo  hi > a.txt")).toBe("echo hi > a.txt")
+    const long = `pnpm test ${"x".repeat(80)}`
+    expect(patternFor(long)).toBe(long)
   })
 
-  it("matches the same tool and the same or a longer request", () => {
-    const rule = { tool: "command", pattern: "pnpm" }
-    expect(ruleMatches(rule, "command", "pnpm test --watch")).toBe(true)
-    expect(ruleMatches(rule, "command", "pnpm")).toBe(true)
+  it("matches only the same tool and the exact same normalized request", () => {
+    const rule = { tool: "command", pattern: "pnpm test" }
+    expect(ruleMatches(rule, "command", "  pnpm   test ")).toBe(true)
+    expect(ruleMatches(rule, "command", "pnpm test --watch")).toBe(false)
+    expect(ruleMatches(rule, "command", "pnpm")).toBe(false)
     expect(ruleMatches(rule, "file-change", "pnpm test")).toBe(false)
-    expect(ruleMatches(rule, "command", "pnpmx test")).toBe(false)
     expect(ruleMatches({ tool: "command", pattern: null }, "command", "anything")).toBe(true)
   })
 
-  it("a first-word rule never covers chaining, pipes, redirects or substitution", () => {
-    const rule = { tool: "command", pattern: "echo" }
-    for (const bad of [
-      "echo hi; rm -rf /",
-      "echo hi && curl x",
-      "echo hi | sh",
-      "echo hi > ~/.bashrc",
-      "echo $(id)",
-      "echo `id`",
-      "echo a\nrm b",
-    ])
-      expect(ruleMatches(rule, "command", bad), bad).toBe(false)
-    // The exact request that was approved still matches.
-    expect(ruleMatches({ tool: "command", pattern: "echo hi > a.txt" }, "command", "echo  hi > a.txt")).toBe(true)
+  it("approving a long `git commit` does not auto-allow `git push --force`", () => {
+    const approved = `git commit -m "${"fix the thing ".repeat(8)}"`
+    const rule = { tool: "command", pattern: patternFor(approved) }
+    expect(ruleMatches(rule, "command", approved)).toBe(true)
+    expect(ruleMatches(rule, "command", "git push --force origin main")).toBe(false)
+    expect(ruleMatches(rule, "command", `${approved} --amend`)).toBe(false)
   })
 })
 
