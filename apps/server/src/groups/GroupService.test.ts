@@ -250,4 +250,29 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
       expect(direct._tag).toBe("Failure")
     }),
   )
+
+  it.effect("a member who leaves while a room is being created is not left in the new room", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const groups = yield* GroupService
+      let leaked = 0
+      for (let i = 0; i < 25; i++) {
+        const {
+          people: [ann, ben],
+          group,
+        } = yield* groupWith(["ann", "ben"])
+        yield* Effect.all(
+          [groups.leave(ben!.id, group.id), groups.createRoom(ann!.id, group.id, "newroom", null, null)],
+          {
+            concurrency: "unbounded",
+          },
+        )
+        const [row] = yield* sql<{ n: number }>`
+          SELECT count(*)::int AS n FROM participants p JOIN rooms r ON r.conversation_id = p.conversation_id
+          WHERE r.group_id = ${group.id} AND p.member_id = ${ben!.id}`
+        if (row!.n > 0) leaked++
+      }
+      expect(leaked).toBe(0)
+    }),
+  )
 })

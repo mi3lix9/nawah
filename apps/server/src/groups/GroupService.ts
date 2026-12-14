@@ -468,6 +468,8 @@ export class GroupService extends Context.Service<
       const dropMember = Effect.fnUntraced(function* (groupId: GroupId, memberId: string) {
         yield* sql.withTransaction(
           Effect.gen(function* () {
+            // Waits for a room being created (it holds FOR UPDATE), so that room's participants are deleted below too.
+            yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR SHARE`
             yield* sql`DELETE FROM group_members WHERE group_id = ${groupId} AND member_id = ${memberId}`
             yield* sql`DELETE FROM participants WHERE member_id = ${memberId}
                        AND conversation_id IN (SELECT conversation_id FROM rooms WHERE group_id = ${groupId})`
