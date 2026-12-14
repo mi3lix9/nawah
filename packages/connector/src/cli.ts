@@ -4,7 +4,14 @@ import { dirname, join } from "node:path"
 import { Console, Effect, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { claim, keepLinked } from "./nawah.ts"
-import { type ConnectorConfig, defaultConfigPath, deleteConfig, loadConfig, saveConfig } from "./config.ts"
+import {
+  type ConnectorConfig,
+  defaultConfigPath,
+  deleteConfig,
+  EXIT_NOT_LINKED,
+  loadConfig,
+  saveConfig,
+} from "./config.ts"
 import { DiscoverError, exchangePairingCode, findT3, issueSession, machineName, revokeSession } from "./discover.ts"
 import { launchdPlist, SERVICE_NAME, systemdUnit } from "./service.ts"
 import { T3Client } from "./t3/T3Client.ts"
@@ -12,9 +19,6 @@ import { T3Environment } from "./t3/schema.ts"
 import pkg from "../package.json" with { type: "json" }
 
 const VERSION = pkg.version
-
-/** Exit code for "nothing to run until the user links again" (EX_CONFIG); service managers must not respawn on it. */
-export const EXIT_NOT_LINKED = 78
 
 export class CliError extends Schema.TaggedError<CliError>()("CliError", {
   message: Schema.String,

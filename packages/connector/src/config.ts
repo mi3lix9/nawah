@@ -13,15 +13,21 @@ export const ConnectorConfig = Schema.Struct({
 })
 export type ConnectorConfig = typeof ConnectorConfig.Type
 
-export class ConfigError extends Schema.TaggedError<ConfigError>()("ConfigError", { message: Schema.String }) {}
+/** Exit code for "nothing to run until the user links again" (EX_CONFIG); service managers must not respawn on it. */
+export const EXIT_NOT_LINKED = 78
+
+export class ConfigError extends Schema.TaggedError<ConfigError>()("ConfigError", {
+  message: Schema.String,
+  exitCode: Schema.optional(Schema.Number),
+}) {}
 
 /** `NAWAH_CONNECTOR_CONFIG` overrides the default `~/.config/nawah/connector.json`. */
 export const defaultConfigPath = () =>
   process.env.NAWAH_CONNECTOR_CONFIG ??
   join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "nawah", "connector.json")
 
-const fail = (what: string) => (cause: unknown) =>
-  new ConfigError({ message: `${what}: ${cause instanceof Error ? cause.message : String(cause)}` })
+const fail = (what: string, exitCode?: number) => (cause: unknown) =>
+  new ConfigError({ message: `${what}: ${cause instanceof Error ? cause.message : String(cause)}`, exitCode })
 
 export const loadConfig = (path = defaultConfigPath()) =>
   Effect.tryPromise({
@@ -38,10 +44,13 @@ export const loadConfig = (path = defaultConfigPath()) =>
       Option.match({
         onNone: () => Effect.succeed(Option.none<ConnectorConfig>()),
         onSome: (text) =>
-          Effect.try({ try: () => JSON.parse(text) as unknown, catch: fail(`${path} is not valid JSON`) }).pipe(
+          Effect.try({
+            try: () => JSON.parse(text) as unknown,
+            catch: fail(`${path} is not valid JSON`, EXIT_NOT_LINKED),
+          }).pipe(
             Effect.flatMap((json) =>
               Schema.decodeUnknownEffect(ConnectorConfig)(json).pipe(
-                Effect.mapError(fail(`${path} is not a valid connector config`)),
+                Effect.mapError(fail(`${path} is not a valid connector config`, EXIT_NOT_LINKED)),
               ),
             ),
             Effect.map(Option.some),

@@ -246,6 +246,23 @@ describe("exit code when there is no link", () => {
   )
 })
 
+describe("exit code for a corrupt config", () => {
+  it.live("`start` with an unreadable connector.json exits 78, so the service manager does not respawn it", () =>
+    Effect.gen(function* () {
+      const file = join(yield* tmp(), "connector.json")
+      yield* Effect.promise(() => writeFile(file, "{nope"))
+      const proc = Bun.spawn([process.execPath, join(import.meta.dirname, "../src/bin.ts"), "start"], {
+        env: { ...process.env, NAWAH_CONNECTOR_CONFIG: file },
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      const [code, err] = yield* Effect.promise(() => Promise.all([proc.exited, new Response(proc.stderr).text()]))
+      expect(err).toContain("is not valid JSON")
+      expect(code).toBe(78)
+    }),
+  )
+})
+
 describe("Nawah socket", () => {
   it.live("sends the connector token as a Bearer header on the upgrade", () =>
     Effect.scoped(
