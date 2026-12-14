@@ -1,0 +1,114 @@
+import { Schema } from "effect"
+import { Rpc, RpcGroup } from "effect/rpc"
+import { TurnStep } from "./bot.ts"
+import { CommandId, ConnectorId, Millis, PersonId, T3ProjectId, T3RequestId, T3ThreadId, TurnId } from "./ids.ts"
+
+export const Connector = Schema.Struct({
+  id: ConnectorId,
+  ownerId: PersonId,
+  /** The machine's hostname, editable later. */
+  name: Schema.String,
+  t3Version: Schema.String,
+  online: Schema.Boolean,
+  lastSeenAt: Schema.NullOr(Millis),
+  createdAt: Millis,
+})
+export type Connector = typeof Connector.Type
+
+export const ConnectorLink = Schema.Struct({
+  code: Schema.String,
+  /** Ready to paste, e.g. `bunx nawah-connector connect http://localhost:3000 ABCD-1234`. */
+  command: Schema.String,
+  expiresAt: Millis,
+})
+export type ConnectorLink = typeof ConnectorLink.Type
+
+export const T3Project = Schema.Struct({
+  id: T3ProjectId,
+  name: Schema.String,
+  path: Schema.String,
+})
+export type T3Project = typeof T3Project.Type
+
+/** T3's ProviderApprovalDecision values the connector sends. */
+export const T3Decision = Schema.Literals(["accept", "acceptAlways", "decline"])
+export type T3Decision = typeof T3Decision.Type
+
+// ---- server -> connector -------------------------------------------------
+
+export const ConnectorCommand = Schema.Union([
+  Schema.TaggedStruct("ListProjects", { commandId: CommandId }),
+  Schema.TaggedStruct("StartTurn", {
+    commandId: CommandId,
+    turnId: TurnId,
+    projectId: T3ProjectId,
+    /** null: create a T3 thread first and report its id in the result. */
+    t3ThreadId: Schema.NullOr(T3ThreadId),
+    title: Schema.String,
+    text: Schema.String,
+  }),
+  Schema.TaggedStruct("Respond", {
+    commandId: CommandId,
+    turnId: TurnId,
+    t3ThreadId: T3ThreadId,
+    requestId: T3RequestId,
+    decision: T3Decision,
+  }),
+  Schema.TaggedStruct("Stop", { commandId: CommandId, turnId: TurnId, t3ThreadId: T3ThreadId }),
+])
+export type ConnectorCommand = typeof ConnectorCommand.Type
+
+// ---- connector -> server -------------------------------------------------
+
+export const CommandResult = Schema.Struct({
+  commandId: CommandId,
+  ok: Schema.Boolean,
+  error: Schema.NullOr(Schema.String),
+  /** ListProjects */
+  projects: Schema.optionalKey(Schema.Array(T3Project)),
+  /** StartTurn */
+  t3ThreadId: Schema.optionalKey(T3ThreadId),
+})
+export type CommandResult = typeof CommandResult.Type
+
+export const TurnEvent = Schema.Union([
+  /** Full reply text so far. Full text, not a delta, so a lost event costs nothing. */
+  Schema.TaggedStruct("Text", { turnId: TurnId, text: Schema.String }),
+  Schema.TaggedStruct("Step", { turnId: TurnId, step: TurnStep }),
+  Schema.TaggedStruct("ApprovalRequested", {
+    turnId: TurnId,
+    requestId: T3RequestId,
+    tool: Schema.String,
+    summary: Schema.String,
+    detail: Schema.NullOr(Schema.String),
+  }),
+  Schema.TaggedStruct("Completed", { turnId: TurnId, text: Schema.String }),
+  Schema.TaggedStruct("Failed", { turnId: TurnId, reason: Schema.String }),
+  Schema.TaggedStruct("Stopped", { turnId: TurnId }),
+])
+export type TurnEvent = typeof TurnEvent.Type
+
+export class ConnectorRevoked extends Schema.TaggedError<ConnectorRevoked>()("ConnectorRevoked", {}) {}
+
+/**
+ * Served on `GET /connector` (WebSocket). The socket is authenticated by the
+ * connector token in `Authorization: Bearer`, so no payload carries it.
+ */
+export class ConnectorRpcs extends RpcGroup.make(
+  Rpc.make("connector.hello", {
+    payload: { machineName: Schema.String, t3Version: Schema.String, connectorVersion: Schema.String },
+    success: Schema.Struct({ connectorId: ConnectorId }),
+    error: ConnectorRevoked,
+  }),
+  Rpc.make("connector.commands", {
+    success: ConnectorCommand,
+    error: ConnectorRevoked,
+    stream: true,
+  }),
+  Rpc.make("connector.result", { payload: CommandResult, error: ConnectorRevoked }),
+  Rpc.make("connector.turnEvent", { payload: { event: TurnEvent }, error: ConnectorRevoked }),
+) {}
+
+/** `POST /api/connectors/claim` body and response. */
+export const ClaimRequest = Schema.Struct({ code: Schema.String, machineName: Schema.String })
+export const ClaimResponse = Schema.Struct({ connectorId: ConnectorId, token: Schema.String })

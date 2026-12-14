@@ -1,0 +1,205 @@
+import { Schema } from "effect"
+import { Rpc, RpcGroup } from "effect/rpc"
+import { Approval, ApprovalDecision, ApprovalRule, Bot, BotWithStatus, ReplyIn } from "./bot.ts"
+import { Connector, ConnectorLink, T3Project } from "./connector.ts"
+import { Conversation, ConversationMembers, GroupChatTitle, HomeRow } from "./conversation.ts"
+import { ApiError } from "./errors.ts"
+import { LiveEvent } from "./events.ts"
+import {
+  Group,
+  GroupMember,
+  GroupName,
+  Invite,
+  InvitePreview,
+  Room,
+  RoomName,
+  RoomWithUnread,
+  Section,
+  SectionName,
+} from "./group.ts"
+import {
+  ApprovalId,
+  ApprovalRuleId,
+  BotId,
+  ConnectorId,
+  ConversationId,
+  GroupId,
+  InboxItemId,
+  MemberId,
+  MessageId,
+  PersonId,
+  RoomId,
+  SectionId,
+  T3ProjectId,
+  TurnId,
+} from "./ids.ts"
+import { InboxItem } from "./inbox.ts"
+import { Message, MessageBody } from "./message.ts"
+import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, Status } from "./person.ts"
+
+const Limit = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
+const Emoji = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))
+
+const rpc = <const Tag extends string, Payload extends Schema.Struct.Fields, Success extends Schema.Top>(
+  tag: Tag,
+  payload: Payload,
+  success: Success,
+) => Rpc.make(tag, { payload, success, error: ApiError })
+
+/**
+ * The client API, served on `GET /rpc` (WebSocket). The socket is opened with a
+ * one-use ticket (`/rpc?ticket=…` from `POST /api/auth/ws-ticket`), so every
+ * handler runs as `CurrentPerson`. Every handler checks membership.
+ */
+export class NawahRpcs extends RpcGroup.make(
+  // me and people
+  rpc("me.get", {}, PersonWithStatus),
+  rpc("me.setStatus", { custom: Schema.NullOr(CustomStatus), dnd: Schema.Boolean }, Status),
+  rpc("me.heartbeat", { clientId: Schema.String, idle: Schema.Boolean }, Schema.Void),
+  rpc(
+    "people.search",
+    { query: Schema.String.check(Schema.isMinLength(2)), limit: Limit },
+    Schema.Array(PersonWithStatus),
+  ),
+
+  // home
+  rpc("home.list", {}, Schema.Array(HomeRow)),
+
+  // groups
+  rpc("groups.create", { name: GroupName, firstRoomName: RoomName }, Schema.Struct({ group: Group, room: Room })),
+  rpc(
+    "groups.get",
+    { groupId: GroupId },
+    Schema.Struct({
+      group: Group,
+      sections: Schema.Array(Section),
+      rooms: Schema.Array(RoomWithUnread),
+      members: Schema.Array(GroupMember),
+      me: GroupMember,
+    }),
+  ),
+  rpc("groups.members", { groupId: GroupId }, ConversationMembers),
+  rpc("groups.createSection", { groupId: GroupId, name: SectionName }, Section),
+  rpc(
+    "groups.createRoom",
+    { groupId: GroupId, name: RoomName, sectionId: Schema.NullOr(SectionId), topic: Schema.NullOr(Schema.String) },
+    Room,
+  ),
+  rpc("groups.updateRoom", { roomId: RoomId, name: RoomName, topic: Schema.NullOr(Schema.String) }, Room),
+  rpc("groups.moveRoom", { roomId: RoomId, sectionId: Schema.NullOr(SectionId), position: Schema.Number }, Room),
+  rpc(
+    "groups.createInvite",
+    {
+      groupId: GroupId,
+      expiresInMs: Schema.Number.check(Schema.isBetween({ minimum: 60_000, maximum: 30 * 86_400_000 })),
+      maxUses: Schema.NullOr(Schema.Number.check(Schema.isInt(), Schema.isGreaterThan(0))),
+    },
+    Invite,
+  ),
+  rpc("groups.previewInvite", { code: Schema.String }, InvitePreview),
+  rpc("groups.join", { code: Schema.String }, Group),
+  rpc("groups.addBot", { groupId: GroupId, botId: BotId }, GroupMember),
+  rpc("groups.removeMember", { groupId: GroupId, memberId: MemberId }, Schema.Void),
+  rpc("groups.leave", { groupId: GroupId }, Schema.Void),
+
+  // conversations
+  rpc(
+    "conversations.get",
+    { conversationId: ConversationId },
+    Schema.Struct({
+      conversation: Conversation,
+      members: ConversationMembers,
+      lastReadSeq: Schema.Number,
+    }),
+  ),
+  rpc("chats.open", { personId: PersonId }, Conversation),
+  rpc(
+    "groupChats.create",
+    {
+      personIds: Schema.Array(PersonId).check(Schema.isMinLength(2), Schema.isMaxLength(49)),
+      title: Schema.NullOr(GroupChatTitle),
+    },
+    Conversation,
+  ),
+  rpc("conversations.markRead", { conversationId: ConversationId, seq: Schema.Number }, Schema.Void),
+  rpc("conversations.typing", { conversationId: ConversationId }, Schema.Void),
+
+  // messages and threads
+  rpc(
+    "messages.list",
+    { conversationId: ConversationId, beforeSeq: Schema.NullOr(Schema.Number), limit: Limit },
+    Schema.Array(Message),
+  ),
+  rpc(
+    "messages.send",
+    {
+      conversationId: ConversationId,
+      body: MessageBody,
+      /** Idempotency key; a resend with the same key returns the first message. */
+      clientId: Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(64)),
+      threadRootId: Schema.NullOr(MessageId),
+      alsoSentToRoom: Schema.Boolean,
+    },
+    Message,
+  ),
+  rpc("messages.edit", { messageId: MessageId, body: MessageBody }, Message),
+  rpc("messages.delete", { messageId: MessageId }, Schema.Void),
+  rpc("messages.react", { messageId: MessageId, emoji: Emoji, on: Schema.Boolean }, Message),
+  rpc(
+    "threads.list",
+    { rootMessageId: MessageId, beforeSeq: Schema.NullOr(Schema.Number), limit: Limit },
+    Schema.Struct({ root: Message, replies: Schema.Array(Message) }),
+  ),
+
+  // inbox
+  rpc("inbox.list", { beforeCreatedAt: Schema.NullOr(Schema.Number), limit: Limit }, Schema.Array(InboxItem)),
+  rpc("inbox.markRead", { ids: Schema.Array(InboxItemId) }, Schema.Void),
+
+  // connectors
+  rpc("connectors.list", {}, Schema.Array(Connector)),
+  rpc("connectors.createLink", {}, ConnectorLink),
+  rpc("connectors.revoke", { connectorId: ConnectorId }, Schema.Void),
+  rpc("connectors.projects", { connectorId: ConnectorId }, Schema.Array(T3Project)),
+
+  // bots
+  rpc("bots.list", {}, Schema.Array(BotWithStatus)),
+  rpc(
+    "bots.create",
+    { connectorId: ConnectorId, t3ProjectId: T3ProjectId, handle: Handle, displayName: DisplayName, replyIn: ReplyIn },
+    Bot,
+  ),
+  rpc("bots.update", { botId: BotId, displayName: DisplayName, replyIn: ReplyIn }, Bot),
+  rpc("bots.delete", { botId: BotId }, Schema.Void),
+  rpc("bots.openChat", { botId: BotId }, Conversation),
+  rpc("bots.stop", { botId: BotId, turnId: TurnId }, Schema.Void),
+
+  // approvals
+  rpc("approvals.get", { approvalId: ApprovalId }, Approval),
+  rpc("approvals.pending", {}, Schema.Array(Approval)),
+  rpc("approvals.decide", { approvalId: ApprovalId, decision: ApprovalDecision }, Approval),
+  rpc("approvals.rules", { botId: BotId }, Schema.Array(ApprovalRule)),
+  rpc("approvals.removeRule", { ruleId: ApprovalRuleId }, Schema.Void),
+
+  // live
+  Rpc.make("events.subscribe", { success: LiveEvent, error: ApiError, stream: true }),
+) {}
+
+// ---- HTTP auth (outside RPC, so the socket can be authenticated) ----------
+
+export const Password = Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(200))
+export const Email = Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/), Schema.isMaxLength(254))
+
+/** `POST /api/auth/sign-up` */
+export const SignUpRequest = Schema.Struct({
+  email: Email,
+  password: Password,
+  handle: Handle,
+  displayName: DisplayName,
+})
+/** `POST /api/auth/sign-in` */
+export const SignInRequest = Schema.Struct({ email: Email, password: Password })
+/** Both return a session token; the client sends it as `Authorization: Bearer`. */
+export const SessionResponse = Schema.Struct({ token: Schema.String, person: Person, expiresAt: Schema.Number })
+/** `POST /api/auth/ws-ticket` (Bearer) → one-use ticket valid 60 s for `/rpc?ticket=`. */
+export const TicketResponse = Schema.Struct({ ticket: Schema.String })
+/** `POST /api/auth/sign-out` (Bearer) → 204. */

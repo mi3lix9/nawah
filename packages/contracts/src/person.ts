@@ -1,0 +1,36 @@
+import { Schema } from "effect"
+import { Millis, PersonId } from "./ids.ts"
+
+export const Handle = Schema.String.check(Schema.isPattern(/^[a-z0-9_]{3,30}$/))
+export const DisplayName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60))
+
+export const Person = Schema.Struct({
+  id: PersonId,
+  handle: Handle,
+  displayName: DisplayName,
+  avatarColor: Schema.String,
+  createdAt: Millis,
+})
+export type Person = typeof Person.Type
+
+export const Presence = Schema.Literals(["online", "away", "dnd", "offline"])
+export type Presence = typeof Presence.Type
+
+export const CustomStatus = Schema.Struct({
+  emoji: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(16))),
+  text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
+  /** Clears itself at this time. */
+  until: Schema.optionalKey(Millis),
+})
+export type CustomStatus = typeof CustomStatus.Type
+
+export const Status = Schema.Struct({
+  personId: PersonId,
+  presence: Presence,
+  dnd: Schema.Boolean,
+  custom: Schema.NullOr(CustomStatus),
+})
+export type Status = typeof Status.Type
+
+export const PersonWithStatus = Schema.Struct({ person: Person, status: Status })
+export type PersonWithStatus = typeof PersonWithStatus.Type

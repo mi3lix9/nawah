@@ -1,0 +1,36 @@
+import { describe, expect, it } from "@effect/vitest"
+import { Effect, Schema } from "effect"
+import { findMentionTokens, Handle, LiveEvent, MessageBody, NawahRpcs, ConnectorRpcs } from "../src/index.ts"
+
+describe("contracts", () => {
+  it("finds mentions at word starts only", () => {
+    expect(findMentionTokens("@ali hi (@bot_1) mail@x.io @no")).toEqual([
+      { handle: "ali", start: 0, end: 4 },
+      { handle: "bot_1", start: 9, end: 15 },
+    ])
+  })
+  it.effect("rejects bad handles and empty or oversize bodies", () =>
+    Effect.gen(function* () {
+      for (const bad of ["Al", "ali!", "a".repeat(31)])
+        expect((yield* Effect.exit(Schema.decodeUnknownEffect(Handle)(bad)))._tag).toBe("Failure")
+      expect((yield* Effect.exit(Schema.decodeUnknownEffect(MessageBody)("")))._tag).toBe("Failure")
+      expect((yield* Effect.exit(Schema.decodeUnknownEffect(MessageBody)("x".repeat(8001))))._tag).toBe("Failure")
+    }),
+  )
+  it.effect("round-trips a live event", () =>
+    Effect.gen(function* () {
+      const ev = { _tag: "Typing", conversationId: "c_1", memberId: "p_1" }
+      const decoded = yield* Schema.decodeUnknownEffect(LiveEvent)(ev)
+      expect(yield* Schema.encodeEffect(LiveEvent)(decoded)).toEqual(ev)
+    }),
+  )
+  it("declares every rpc once", () => {
+    expect(NawahRpcs.requests.size).toBeGreaterThan(40)
+    expect([...ConnectorRpcs.requests.keys()]).toEqual([
+      "connector.hello",
+      "connector.commands",
+      "connector.result",
+      "connector.turnEvent",
+    ])
+  })
+})

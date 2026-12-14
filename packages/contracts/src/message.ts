@@ -1,0 +1,49 @@
+import { Schema } from "effect"
+import { ConversationId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
+
+export const MAX_BODY = 8000
+
+export const MessageBody = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_BODY))
+
+/** A mention resolved at send time: `@handle` at [start, end) in the body. */
+export const Mention = Schema.Struct({
+  memberId: MemberId,
+  start: Schema.Number,
+  end: Schema.Number,
+})
+export type Mention = typeof Mention.Type
+
+export const Reaction = Schema.Struct({
+  emoji: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16)),
+  memberIds: Schema.Array(MemberId),
+})
+export type Reaction = typeof Reaction.Type
+
+export const MessageKind = Schema.Literals(["text", "bot-reply", "bot-step", "approval", "system"])
+export type MessageKind = typeof MessageKind.Type
+
+export const Message = Schema.Struct({
+  id: MessageId,
+  conversationId: ConversationId,
+  /** Gapless per conversation, starting at 1. */
+  seq: Schema.Number,
+  authorId: MemberId,
+  kind: MessageKind,
+  /** Empty while a Bot reply is still streaming, and after delete. */
+  body: Schema.String,
+  threadRootId: Schema.NullOr(MessageId),
+  alsoSentToRoom: Schema.Boolean,
+  mentions: Schema.Array(Mention),
+  reactions: Schema.Array(Reaction),
+  /** For a thread root: replies and the last reply time. */
+  replyCount: Schema.Number,
+  lastReplyAt: Schema.NullOr(Millis),
+  /** Set on kind "bot-reply" and "bot-step"; "approval" messages carry an ApprovalId in `ref`. */
+  botTurnId: Schema.NullOr(TurnId),
+  ref: Schema.NullOr(Schema.String),
+  streaming: Schema.Boolean,
+  editedAt: Schema.NullOr(Millis),
+  deletedAt: Schema.NullOr(Millis),
+  createdAt: Millis,
+})
+export type Message = typeof Message.Type

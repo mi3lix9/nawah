@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: nawah
+      POSTGRES_PASSWORD: nawah
+      POSTGRES_DB: nawah
+    ports: ["5433:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nawah"]
+      interval: 2s
+      retries: 30
+    volumes: [nawah-pg:/var/lib/postgresql/data]
+volumes:
+  nawah-pg:

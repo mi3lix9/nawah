@@ -1,0 +1,43 @@
+import { Schema } from "effect"
+import { Approval, BotStatus, TurnStep } from "./bot.ts"
+import { HomeRow, ReadMarker } from "./conversation.ts"
+import { Group, GroupMember, Room, Section } from "./group.ts"
+import { BotId, ConversationId, GroupId, MemberId, MessageId, TurnId } from "./ids.ts"
+import { InboxItem } from "./inbox.ts"
+import { Message } from "./message.ts"
+import { CustomStatus, Presence } from "./person.ts"
+
+/**
+ * What the server pushes on `events.subscribe`. A person only gets events for
+ * conversations, Groups, Bots and inbox items they can see.
+ */
+export const LiveEvent = Schema.Union([
+  /** Created, edited, deleted (body emptied), reacted, streamed, or thread counters changed. */
+  Schema.TaggedStruct("MessageUpserted", { message: Message }),
+  Schema.TaggedStruct("Read", { marker: ReadMarker }),
+  /** A conversation or Group appeared in, or changed on, this person's home list. */
+  Schema.TaggedStruct("HomeRowUpserted", { row: HomeRow }),
+  Schema.TaggedStruct("HomeRowRemoved", {
+    conversationId: Schema.NullOr(ConversationId),
+    groupId: Schema.NullOr(GroupId),
+  }),
+  Schema.TaggedStruct("GroupChanged", {
+    group: Group,
+    sections: Schema.Array(Section),
+    rooms: Schema.Array(Room),
+  }),
+  Schema.TaggedStruct("MemberChanged", { member: GroupMember, removed: Schema.Boolean }),
+  Schema.TaggedStruct("PresenceChanged", {
+    memberId: MemberId,
+    presence: Presence,
+    dnd: Schema.Boolean,
+    custom: Schema.NullOr(CustomStatus),
+  }),
+  Schema.TaggedStruct("Typing", { conversationId: ConversationId, memberId: MemberId }),
+  Schema.TaggedStruct("BotStatusChanged", { status: BotStatus }),
+  /** A step of a Bot turn; also stored as a "bot-step" message in the Task thread. */
+  Schema.TaggedStruct("BotStep", { botId: BotId, turnId: TurnId, replyMessageId: MessageId, step: TurnStep }),
+  Schema.TaggedStruct("ApprovalUpserted", { approval: Approval }),
+  Schema.TaggedStruct("InboxCreated", { item: InboxItem }),
+])
+export type LiveEvent = typeof LiveEvent.Type

@@ -1,7 +1,35 @@
 {
   "name": "nawah",
   "private": true,
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "bun@1.4.5",
+  "workspaces": {
+    "packages": ["apps/*", "packages/*"],
+    "catalog": {
+      "effect": "4.2.0",
+      "@effect/platform-bun": "4.2.0",
+      "@effect/sql-pg": "4.2.0",
+      "@effect/vitest": "4.2.0",
+      "vitest": "5.1.2",
+      "typescript": "5.9.3"
+    }
+  },
   "scripts": {
-    "prototype": "pnpm --dir prototypes/nawah-ux-prototype dev"
+    "dev": "turbo run dev --filter=@nawah/server --filter=@nawah/web",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "lint": "oxlint . && oxfmt --check .",
+    "fix": "oxlint --fix . && oxfmt .",
+    "check": "bun run lint && turbo run typecheck test build",
+    "db:up": "docker compose up -d --wait"
+  },
+  "devDependencies": {
+    "@effect/language-service": "0.87.5",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.96.0",
+    "turbo": "2.11.14",
+    "typescript": "catalog:"
   }
 }

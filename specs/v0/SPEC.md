@@ -1,0 +1,457 @@
+# Nawah v0 spec: an open-source, agentic Slack where every Bot is a T3 agent
+
+Status: draft for owner review · 2026-12-13 · branch `feat/agentic-slack-t3-bots`
+
+Sources: UX prototype `prototypes/nawah-ux-prototype/PROTOTYPE.md` (vocabulary and shell), research `research/` (bot API, agent model), Rat Stack (`https://github.com/joelhooks/rat-stack`, `AGENTS.md`), T3 Code (`/workspace/t3code`), opencode (Effect code style reference).
+
+## 1. Goal
+
+A minimal chat app, built daily, where people and Bots talk in chats, group chats and Group rooms. A Bot is a T3 Code agent that runs on its owner's machine through the **Nawah connector**. The same web build runs in a browser and inside T3 desktop as a custom frontend.
+
+**Done for v0** means a developer can:
+
+1. Sign up, create a Group with two rooms, invite a second person and chat live with them, including threads, @mentions and status.
+2. Connect their own T3 with one command and make a Bot from one of their T3 projects.
+3. DM the Bot or @mention it in a room, watch the reply stream in, approve a tool request from Nawah, and see the Bot's status change.
+4. Do all of the above in a browser and inside T3 desktop (**View → Use Custom Frontend…**).
+
+## 2. Scope
+
+| In v0 | Later (one slice per day) |
+|---|---|
+| Chats (1:1), group chats (≤ 50) | Voice rooms, stages, calls |
+| Groups → Sections → chat Rooms | Forums, Announcements, Channels tab |
+| Threads (side replies, "Also send to room") | Folders, Archive, Saved |
+| @person and @bot mentions, Inbox (mentions, replies, approvals) | Roles beyond Owner/Admin/Member, Safety, Changes log |
+| Status: people (online/away/DND/custom), Bots (idle/working/needs you/off) | Kid accounts, Family, guest access |
+| Bots on My computer via the connector + T3 | Cloud sandboxes, Linked services, Routines, Memory |
+| Approvals: Allow once / Always allow / Deny, owner only | Bot sharing in Groups (`Group.botSharing`), approvals to admins/asker |
+| Edit, delete, reactions | Files and images, search, translation, read aloud |
+| English, light + dark theme | Arabic/RTL, accessibility settings |
+
+Vocabulary is the prototype's §1 table, unchanged: Chat, Group chat, Group, Room, Section, Thread, Reply, Bot (بوت), Member, Task, Approval, Inbox. UI copy uses only these words.
+
+## 3. Stack
+
+Rat Stack, with Cloudflare swapped out for Effect Cluster on Node.
+
+| Area | Choice | Note |
+|---|---|---|
+| Runtime | **Bun 1.4.5** (runtime, package manager, workspaces with catalog), Turborepo | owner decision 2026-12-14: Bun instead of pnpm and Node |
+| Effect | `effect` `4.2.0` + `@effect/platform-bun` `4.2.0`, one runtime | pin exact; `effect/rpc`, `effect/cluster`, `effect/sql`, `effect/http`, `effect/ui` |
+| Durable actors | `effect/cluster` (Entity, `SingleRunner`, `SqlMessageStorage`) | replaces Durable Objects |
+| Database | Postgres 17 in Docker, `@effect/sql-pg` | replaces D1; also holds Cluster messages and runners |
+| RPC | `effect/rpc` over WebSocket (`RpcServer`, `RpcClient`, JSON serialization) | `NawahRpcs` and `ConnectorRpcs` in contracts |
+| Auth | Email + password (`Bun.password`, argon2id), opaque session tokens stored hashed, one-use 60 s WebSocket tickets; `CurrentPerson` per socket | see §19 |
+| Lifecycles | XState `6` + `@xstate/effect` for the Bot turn and connector session | as Rat Stack |
+| UI | Effect UI (`effect/ui`, `effect/ui/html`, `effect/ui/kit`) on Vite, Tailwind 4 on CSS tokens | unstable API; pin exact |
+| Tests | `@effect/vitest` (`it.effect`, `it.layer`), Testcontainers Postgres for integration | |
+| Lint and types | effect-tsrs strict, oxlint (+ anti-slop, landmines), oxfmt, lefthook | copy Rat Stack config |
+| Infra | `docker-compose.yml` (Postgres). No Alchemy in v0 | |
+| License | MIT | |
+
+Removed from Rat Stack: Cloudflare Workers, Durable Objects, D1, KV, R2, Alchemy, and the catalog, events, flags, og, lore, learn, crash, subscriber-delivery and turbo-cache cartridges.
+
+## 4. Architecture
+
+```
+ Browser ─┐                                    ┌─ Postgres (app tables, cluster storage)
+          ├─ WebSocket RPC ─▶ Nawah server ────┤
+ T3 desktop (custom frontend) ┘   (Node)       └─ Cluster entities: Conversation, Bot, Presence
+                                     ▲
+                                     │ outbound WebSocket RPC (connector token)
+                                     │
+                         developer machine: nawah connector ── localhost ──▶ T3 server
+```
+
+- The **Nawah server** is the only thing clients talk to. It owns people, groups, rooms, messages and Bots.
+- The **connector** runs on the Bot owner's machine. It dials out to the Nawah server, so the machine needs no open port, Tailscale or T3 Connect. It talks to the local T3 server over `localhost`.
+- **Cluster entities** serialize all writes per conversation and per Bot, and survive restarts. The Nawah server runs as a single Cluster runner in v0. More runners only need more processes.
+
+## 5. Repository layout
+
+Modeled on T3 Code (`apps/*`, `packages/*`, `src/<domain>/` folders, `Context.Service` + Layer per service) and Rat Stack (contracts → capabilities → projections).
+
+```
+nawah/
+├─ apps/
+│  ├─ server/               Nawah server (Node)
+│  │  └─ src/
+│  │     ├─ main.ts         composition root: layers, HTTP, RPC, cluster runner
+│  │     ├─ config/         Config (varlock .env.schema)
+│  │     ├─ db/             SqlClient layer, migrations/
+│  │     ├─ auth/           Better Auth, CurrentPerson middleware
+│  │     ├─ people/         PeopleService
+│  │     ├─ groups/         GroupService (groups, sections, rooms, members, invites)
+│  │     ├─ conversations/  ConversationService + Conversation entity
+│  │     ├─ messages/       MessageStore, mentions parser, threads
+│  │     ├─ inbox/          InboxService
+│  │     ├─ presence/       Presence entity, status
+│  │     ├─ bots/           BotService, Bot entity, turn machine, approval rules
+│  │     ├─ connectors/     ConnectorRegistry, connector RPC handlers, tokens
+│  │     ├─ events/         LiveEvents (per-person event stream fan-out)
+│  │     └─ rpc/            handlers binding contracts to services
+│  └─ web/                  Effect UI app
+│     └─ src/
+│        ├─ main.ts
+│        ├─ platform/       env detection: browser vs T3 desktop bridge
+│        ├─ client/         RpcClient, LiveEvents subscription, session
+│        ├─ shell/          list | rooms | conversation layout, mobile stack
+│        └─ features/       chats, groups, conversation, threads, inbox, bots, approvals, status, settings, onboarding
+├─ packages/
+│  ├─ contracts/            schemas + RpcGroups (client API and connector API). Only shared code
+│  ├─ connector/            `nawah-connector` CLI: T3 client + Nawah connector RPC client
+│  └─ ui/                   tokens, primitives (Avatar, Badge, StatusDot, Button, Sheet) for Effect UI
+├─ docker-compose.yml
+├─ specs/v0/SPEC.md         this file
+└─ prototypes/, research/   existing, untouched
+```
+
+Rules:
+- `packages/contracts` imports only `effect`. Server, web and connector import contracts, never each other.
+- `packages/connector` is the only code that speaks T3's protocol, through its vendored schemas (§19).
+- One service per file, `export class X extends Context.Service<X, {...}>()("@nawah/server/<domain>/X")`, a `layer` export, and a `<X>.test.ts` beside it.
+- Errors are `Schema.TaggedError` classes in contracts when they cross the wire, local otherwise.
+
+## 6. Domain model
+
+All ids are branded strings (`Schema.String.pipe(Schema.brand("PersonId"))`), UUID v7 so they sort by time.
+
+| Entity | Fields (v0) |
+|---|---|
+| **Person** | id, handle (unique, `a-z0-9_`, 3–30), displayName, avatarColor, createdAt |
+| **Status** | personId, presence `online \| away \| dnd \| offline` (derived), custom `{ emoji?, text?, until? }` |
+| **Group** | id, name, ownerId, createdAt |
+| **Section** | id, groupId, name, position |
+| **Room** | id, groupId, sectionId?, name (`a-z0-9-`), topic?, position, kind `chat` |
+| **GroupMember** | groupId, memberId (PersonId or BotId), role `owner \| admin \| member`, joinedAt |
+| **Invite** | code (random 10 chars), groupId, createdBy, expiresAt, maxUses?, uses |
+| **Conversation** | id, kind `chat \| group-chat \| room \| bot-chat`, roomId?, title? (group chat), createdAt |
+| **Participant** | conversationId, memberId, lastReadSeq, mutedUntil? |
+| **Message** | id, conversationId, seq (per conversation, gapless), authorId, body (text ≤ 8,000 chars), threadRootId?, alsoSentToRoom, mentions[], editedAt?, deletedAt?, createdAt, botTurnId? |
+| **Reaction** | messageId, memberId, emoji |
+| **Thread** | rootMessageId, replyCount, lastReplyAt, participantIds (derived) |
+| **InboxItem** | id, personId, kind `mention \| reply \| approval \| invite`, refs, createdAt, readAt? |
+| **Connector** | id, ownerId, name (machine name), t3Version, lastSeenAt, revokedAt? |
+| **Bot** | id, ownerId, handle, displayName, connectorId, t3ProjectId, t3ProjectName, provider?, model?, replyIn `mention \| mention-or-reply`, createdAt |
+| **BotStatus** | botId, state `idle \| working \| needs-you \| off`, detail? |
+| **BotTurn** | id, botId, conversationId, triggerMessageId, t3ThreadId, state, startedAt, endedAt? |
+| **Approval** | id, botId, turnId, t3RequestId, summary, detail (tool, command or path), state `pending \| allowed \| denied \| expired`, decidedBy?, decidedAt? |
+| **ApprovalRule** | id, botId, match (tool name + normalized command prefix or path glob), createdBy, createdAt |
+
+Conversation rules:
+- A **chat** has exactly 2 people. Opening a chat with someone reuses the existing one.
+- A **bot-chat** is the 1:1 between a person and a Bot. Only the Bot owner can open one in v0.
+- A **room** conversation is created with its Room, and its participants are all Group members.
+- A Group with one room opens straight into that room. The rooms sidebar shows from the second room on.
+
+Unread rules (prototype decision 5): unread counts conversations, not messages. A Group row's badge is the number of its rooms with unread messages. An `@` marker shows when any room mentions me.
+
+## 7. Contracts (`packages/contracts`)
+
+### 7.1 Files
+
+```
+src/
+  ids.ts          branded ids
+  person.ts       Person, Status, Presence
+  group.ts        Group, Section, Room, GroupMember, Invite
+  conversation.ts Conversation, Participant, ConversationSummary (with unread, mention flag)
+  message.ts      Message, Reaction, Mention, Thread, MessageBody limits
+  inbox.ts        InboxItem
+  bot.ts          Bot, BotStatus, BotTurn, Approval, ApprovalRule, ApprovalDecision
+  connector.ts    Connector, connector RPC group, T3 project and turn event payloads
+  events.ts       LiveEvent union (what the server pushes to a person)
+  errors.ts       NotFound, Forbidden, Invalid, Unauthenticated, ConnectorOffline, Conflict
+  rpc.ts          NawahRpcs (client API)
+  index.ts
+```
+
+### 7.2 Client API (`NawahRpcs`)
+
+**Source of truth: `packages/contracts/src/rpc.ts`.** The table is the summary; where they differ, the code wins. Auth is HTTP, not RPC: `POST /api/auth/sign-up`, `/sign-in`, `/sign-out`, `/ws-ticket`.
+
+Every RPC except `auth.*` requires a session; the middleware provides `CurrentPerson`. Every handler checks membership and returns `Forbidden` otherwise.
+
+| Method | Input | Output |
+|---|---|---|
+| `auth.signUp` / `auth.signIn` / `auth.signOut` | email, password, handle, displayName | session (cookie set by HTTP route) |
+| `me.get` | – | Person, Status |
+| `me.setStatus` | custom `{ emoji?, text?, until? }`, dnd? | Status |
+| `people.search` | query (≥ 2 chars), limit ≤ 20 | Person[] |
+| `home.list` | – | ConversationSummary[] (chats, group chats, Groups, bot-chats) |
+| `groups.create` | name, firstRoomName = "general" | Group, Room |
+| `groups.get` | groupId | Group, Section[], Room[], members (with status), per-room unread |
+| `groups.createSection` / `groups.createRoom` / `groups.renameRoom` / `groups.moveRoom` | … | Section / Room |
+| `groups.createInvite` | groupId, expiresIn ≤ 30 days, maxUses? | Invite |
+| `groups.join` | inviteCode | Group |
+| `groups.addBot` | groupId, botId (owner only) | GroupMember |
+| `groups.leave` / `groups.removeMember` | … | void |
+| `chats.open` | personId | Conversation |
+| `groupChats.create` | personIds (2–49), title? | Conversation |
+| `messages.list` | conversationId, before? seq, limit ≤ 100 | Message[] (main flow only: no thread replies unless `alsoSentToRoom`) |
+| `messages.send` | conversationId, body, clientId (idempotency), threadRootId?, alsoSentToRoom? | Message |
+| `messages.edit` | messageId, body (author only) | Message |
+| `messages.delete` | messageId (author or Group admin) | void |
+| `messages.react` / `messages.unreact` | messageId, emoji | void |
+| `threads.list` | rootMessageId, before?, limit | Message[] |
+| `conversations.markRead` | conversationId, seq | void |
+| `inbox.list` | before?, limit | InboxItem[] |
+| `inbox.markRead` | ids | void |
+| `connectors.list` | – | Connector[] (mine) |
+| `connectors.createLink` | – | `{ code, command, expiresAt }` (10 min, one use) |
+| `connectors.revoke` | connectorId | void |
+| `connectors.projects` | connectorId | `{ id, name, path }[]` from T3 (live) |
+| `bots.create` | connectorId, t3ProjectId, handle, displayName, replyIn | Bot |
+| `bots.update` / `bots.delete` | … (owner only) | Bot / void |
+| `bots.openChat` | botId | Conversation |
+| `bots.stop` | botId, turnId | void |
+| `approvals.decide` | approvalId, decision `allow-once \| always-allow \| deny`, rule? | Approval |
+| `approvals.rules` / `approvals.removeRule` | botId / ruleId | ApprovalRule[] / void |
+| `events.subscribe` | – | **stream** of LiveEvent |
+
+`events.subscribe` is the single live stream for a client. The server sends only events for conversations, Groups, Bots and inbox items the person can see.
+
+### 7.3 LiveEvent
+
+```
+message.created | message.updated | message.deleted | reaction.changed
+thread.updated (rootId, replyCount, lastReplyAt)
+conversation.read (conversationId, personId, seq)
+conversation.added | conversation.removed
+group.updated | room.created | room.updated | member.joined | member.left
+presence.changed (memberId, presence, custom)
+typing (conversationId, memberId)        // v0 optional
+bot.status (botId, state, detail)
+bot.stream (turnId, messageId, delta)    // streamed reply text
+bot.step (turnId, step)                  // tool call / output summary for the Task thread
+approval.created | approval.decided
+inbox.created
+```
+
+On reconnect, the client calls `home.list` and `messages.list` for the open conversation again. v0 has no event replay.
+
+## 8. Cluster entities
+
+Every entity is an `Entity.make(name, [Rpc...])` with handlers in a Layer. Messages are persisted (SQL message storage), so a crash replays unacknowledged ones.
+
+### 8.1 `Conversation` (key: conversationId)
+
+- `Send`, `Edit`, `Delete`, `React`, `MarkRead`.
+- Serializes writes: assigns `seq`, writes the row, parses mentions, updates the thread counters, then publishes LiveEvents and InboxItems.
+- After a write it notifies `Bot` entities: every Bot mentioned, plus the Bot of a bot-chat, plus Bots with `replyIn = mention-or-reply` when the message replies to the Bot.
+
+### 8.2 `Bot` (key: botId)
+
+- `Trigger(conversationId, messageId)`, `Stop(turnId)`, `Decide(approvalId, decision)`, `ConnectorUp`, `ConnectorDown`, `TurnEvent(event)`.
+- Holds a FIFO queue of triggers. One turn runs at a time per Bot in v0. Later triggers wait and show "queued".
+- Turn lifecycle (XState machine `bot-turn-machine.ts`):
+
+```
+queued → starting → running ⇄ awaiting-approval → completed
+                        ↘ failed      ↘ stopped
+offline (connector down): queued triggers wait; status "off, messages wait"
+```
+
+- Maps each Nawah conversation to one T3 thread: the first turn creates it (`thread.create` with the Bot's project), and later turns send `message.dispatch` to that thread.
+- Prompt sent to T3: the trigger message, plus context. In a bot-chat, nothing else is needed (T3 keeps the history). In a room, the turn includes the last 20 main-flow messages since the Bot's previous turn in that room, as `name: text` lines, so the Bot sees what it missed.
+- The reply is a Nawah Message authored by the Bot, created when the turn starts (empty body, `botTurnId` set). `bot.stream` deltas fill it, and it is finalized at the end. Tool steps go to the Task thread under that message (`threadRootId` = reply message) as compact step messages.
+- Status: `working` while a turn runs, `needs-you` while any approval is pending, `off` while no connector is up, `idle` otherwise.
+
+### 8.3 `Presence` (key: personId)
+
+- `Heartbeat(clientId)`, `Disconnect(clientId)`, `SetCustom`, `SetDnd`.
+- Online while any client sent a heartbeat in the last 60 s (heartbeat every 25 s). Away after 10 min without input (the client sends `idle: true`). DND and custom status are stored. A custom status with `until` clears itself on a timer.
+- Publishes `presence.changed` only on a real change.
+
+## 9. Nawah connector (`packages/connector`)
+
+### 9.1 What it is
+
+A Node CLI, published as `nawah-connector` (run with `bunx nawah-connector`). It holds two connections: an outbound WebSocket to the Nawah server, and a localhost connection to the T3 server on the same machine.
+
+### 9.2 Connect flow
+
+1. In Nawah: **Settings → My computers → Connect this computer** calls `connectors.createLink` and shows:
+   `bunx nawah-connector connect https://<nawah-host> <code>`
+2. The connector:
+   1. Finds the local T3 server: `T3_URL` env var, else `t3 environment` / the T3 CLI's default local address. It fails with a clear message if T3 isn't running ("Start T3 Code or run `t3 serve`").
+   2. Gets its own T3 session on the same machine: `t3 auth session issue --scope orchestration:read --scope orchestration:operate` (label `Nawah connector`). It never asks the user to copy a T3 code. It verifies the exact CLI flags against the pinned T3 version.
+   3. Exchanges the Nawah link code for a long-lived **connector token** (`POST /api/connectors/claim`). The token is random 32 bytes, stored hashed on the server, and bound to one person and one machine.
+   4. Saves both credentials in `~/.config/nawah/connector.json` (file mode 0600).
+3. `bunx nawah-connector start` (or `connect` keeps running) opens the WebSocket and registers the machine name and T3 version. It reconnects with backoff (1 s → 30 s, jitter).
+4. `bunx nawah-connector install-service` writes a systemd user unit / launchd agent, so Bots work after logout. Optional in v0; document it.
+
+Revoking: `connectors.revoke` in Nawah kills the token and closes the socket. The T3 session can be revoked in T3 under **Settings → Sharing & access** (`t3 auth session revoke`). The connector deletes its file when it gets `Revoked`.
+
+### 9.3 T3 calls the connector makes
+
+From `@t3tools/contracts` (pinned). Names checked in `/workspace/t3code/packages/contracts/src/orchestrationV2.ts`:
+
+| Purpose | T3 call |
+|---|---|
+| WebSocket auth | `POST /api/auth/websocket-ticket/rpc` with the bearer session → short-lived ticket for the socket URL |
+| List projects | `orchestration.subscribeShell` (first snapshot) or `GET /api/orchestration/shell` |
+| New T3 thread for a conversation | `orchestration.dispatchCommand` with `{ type: "thread.create", projectId, title: "Nawah · <conversation>" , … }` |
+| Run a turn | `orchestration.dispatchCommand` with `{ type: "message.dispatch", threadId, runId, text }` |
+| Follow a turn | `orchestration.subscribeThread` → `message.updated`, `turn-item.updated`, `provider-turn.updated`, `runtime-request.updated` |
+| Answer an approval | `orchestration.dispatchCommand` with `{ type: "runtime-request.respond", threadId, requestId, decision }` |
+| Stop | `orchestration.dispatchCommand` with `{ type: "thread.stop", threadId }` |
+
+T3's MCP endpoint is **not** used, because it cannot approve permission requests (`apps/server/src/mcp/toolkits/thread/tools.ts:152`: "this cannot approve a permission request").
+
+### 9.4 Connector API (`ConnectorRpcs`, server ⇄ connector)
+
+The connector is the RPC client and the Nawah server is the server. Commands flow server → connector through one long-lived stream.
+
+| Method | Direction | Payload |
+|---|---|---|
+| `connector.hello` | C → S | machineName, t3Version, connectorVersion → `{ connectorId }` |
+| `connector.commands` | S → C stream | `ListProjects`, `StartTurn { turnId, t3ThreadId?, projectId, text, title }`, `Respond { turnId, t3ThreadId, requestId, decision }`, `Stop { turnId, t3ThreadId }` |
+| `connector.result` | C → S | `{ commandId, ok, data? , error? }` (e.g. `t3ThreadId` after create, project list) |
+| `connector.turnEvent` | C → S | `TextDelta`, `Step { kind, title, detail? }`, `ApprovalRequested { requestId, tool, summary, detail }`, `Completed { finalText }`, `Failed { reason }`, `Stopped` |
+
+Each command has an id. The connector answers each command exactly once. When the socket drops, the Bot entity marks open turns `interrupted` and replays `StartTurn` only for turns that never got a `t3ThreadId` result.
+
+### 9.5 Approval mapping
+
+| Nawah button | T3 `ProviderApprovalDecision` | Nawah side effect |
+|---|---|---|
+| Allow once | `accept` | none |
+| Always allow | `acceptAlways` | also store an `ApprovalRule` for this Bot (tool + command prefix or path), shown under Bot settings with a remove button |
+| Deny | `decline` | none |
+
+- Before showing an approval, the Bot entity checks its `ApprovalRule`s and answers `accept` automatically on a match (and posts a one-line "Allowed by your rule …" step).
+- Approval cards go only to the Bot owner: in the conversation where the Bot runs, the card shows to the owner, and other members see "Waiting for Ali to approve". Approvals also land in the owner's Inbox.
+- A pending approval expires when the turn ends or is stopped.
+
+## 10. Web app (`apps/web`)
+
+### 10.1 Platform modes
+
+| Mode | Detection | Behaviour |
+|---|---|---|
+| Browser | default | Talks to the Nawah server set by `VITE_NAWAH_URL` (default same origin) |
+| Inside T3 desktop | `window.desktopBridge` (T3 preload) present and origin `t3code://app` | Same app. Adds a **Connect this T3** shortcut in Settings → My computers that shows the connector command prefilled for this machine. Uses hash routing, absolute asset URLs (`/assets/…`), and never sets `VITE_HTTP_URL` / `VITE_WS_URL` |
+
+How the owner uses it inside T3: build `apps/web` (`pnpm --filter @nawah/web build`), then **View → Use Custom Frontend…** → pick `apps/web/dist` → **Trust and Use**. For live edits, paste the Vite URL (requires T3's Vite plugin, so v0 documents the build-folder route). **View → Restore Bundled Frontend** goes back to T3's own UI.
+
+Routing is hash-based in both modes (`#/c/<conversationId>`, `#/g/<groupId>/r/<roomId>`, `#/inbox`, `#/me`) so the same build works in both.
+
+### 10.2 Effect UI structure
+
+Per Rat Stack: each feature owns a Model, Messages, `update`, and named Commands. Commands call the `RpcClient`. Views read the Model and send Messages. One app-level store holds the session, home list, open conversation, LiveEvents reducer and presence.
+
+### 10.3 Screens (from the prototype shell, prototype §2)
+
+| Screen | Content |
+|---|---|
+| Sign in / sign up | email, password, handle, display name |
+| Shell (desktop) | **list** (chats, group chats, Groups, Bots; unread badges, @ marker, status dots) · **rooms sidebar** (Group header + menu: Invite, Members, Add room, Add Bot, Leave; Sections with rooms) · **conversation** · optional **thread panel** on the right. Resizable list (collapse below 240 px is "later") |
+| Shell (mobile ≤ 767 px) | stacked: list → rooms → conversation, with Back. Bottom bar: Chats, Inbox, Me |
+| Conversation | message list (day dividers, grouped by author, edit/delete/react menu, thread reply count), composer with @mention picker (people and Bots in this conversation), "Also send to room" in threads |
+| Bot chat | header with avatar-as-status, state in words, "Runs on: <machine> · <project>"; a "needs you" strip while approvals are pending; reply streams in; Task thread with steps beside the chat; Stop button while working |
+| Approval card | Bot, what it wants to do (tool, command or path), **Allow once · Always allow · Deny**; others see "Waiting for <owner>" |
+| Inbox | mentions, replies to me, approvals, invites; click opens the message |
+| Me | status (online/away/DND + custom with emoji and "clear after"), theme, My computers (connectors list, Connect this computer, Revoke), My Bots (create, settings, Always-allow rules) |
+| New | chat with a person, group chat, Group, Bot |
+| Join | `#/join/<code>` → Group preview → Join |
+
+## 11. Server HTTP surface
+
+| Route | Purpose |
+|---|---|
+| `GET /rpc?ticket=` (WebSocket) | `NawahRpcs`, one-use ticket from `/api/auth/ws-ticket` |
+| `GET /connector` (WebSocket) | `ConnectorRpcs`, connector token in `Authorization: Bearer` |
+| `POST /api/auth/*` | Better Auth routes |
+| `POST /api/connectors/claim` | link code → connector token (one use, 10 min) |
+| `GET /healthz` | liveness |
+| `GET /*` | serves `apps/web/dist` in production |
+
+CORS allows the configured web origin and `t3code://app`.
+
+## 12. Storage
+
+Postgres schema in `apps/server/src/db/migrations/` (Effect SQL migrator, one file per change). Tables follow §6 one to one, plus Better Auth's own tables and the Cluster's message and runner tables.
+
+Indexes v0 needs:
+- `messages (conversation_id, seq)` unique; `messages (thread_root_id, seq)` partial where not null.
+- `participants (member_id)`, `group_members (member_id)`.
+- `inbox_items (person_id, created_at desc)` partial where `read_at is null`.
+- `bot_turns (bot_id, state)`; `approvals (bot_id, state)`.
+
+Every list query is paged (limit ≤ 100) and scoped by the caller's membership. No query reads a whole table.
+
+## 13. Security
+
+- Every RPC checks the caller's membership of the conversation, Group or Bot. Deny tests cover: a non-member reading or sending, a member editing someone else's message, a non-owner deciding an approval, a non-owner creating a Bot on someone else's connector, a revoked or expired connector token, a used or expired link code and invite.
+- The connector token can only call `ConnectorRpcs`, and only for its own Bots' turns. A session cookie can't call `ConnectorRpcs`.
+- Message bodies are rendered as text with autolinks, never as HTML.
+- Bot replies from T3 are untrusted text. The Bot entity never executes anything from them.
+- A Bot only runs on its owner's connector. A Bot in a Group answers only when someone mentions it. Any member may trigger it in v0 (§18.3).
+- Rate limits: 20 messages / 10 s per person per conversation; 5 connector link codes per hour per person.
+
+## 14. Testing
+
+| Layer | Tests |
+|---|---|
+| contracts | schema round-trips, limits (body length, handle pattern) |
+| server services | `it.effect` with Testcontainers Postgres: send/edit/delete/react, seq is gapless under 50 concurrent sends, thread counters, mention parsing, unread and @ marker, inbox items, invites (expired, used up), presence timeouts, all deny tests from §13 |
+| Bot entity | with a fake connector: queue order, one turn at a time, room context, streaming into one message, approval → decide → T3 decision mapping, Always-allow rule auto-accept, connector down → "off" and resume, stop |
+| connector | against a fake T3 RPC server built from `@t3tools/contracts`: create thread, dispatch, map events, respond, reconnect; one opt-in e2e against a real local T3 (`NAWAH_E2E_T3=1`) |
+| web | Effect UI update functions as pure tests; one Playwright run: two people chat, thread, mention, Bot reply with approval |
+
+Gate: `pnpm turbo run check test build --summarize`.
+
+## 15. Acceptance checklist (v0)
+
+- [ ] `docker compose up -d --wait && pnpm dev` starts the server and web app on a clean clone.
+- [ ] Two browsers: sign up two people, create a Group, invite, join, chat live in two rooms.
+- [ ] Thread reply with "Also send to room" shows in both places, reply count updates live.
+- [ ] `@person` puts an item in their Inbox and an @ marker on the room; `@bot` triggers the Bot.
+- [ ] Status: closing the second browser turns the person away/offline in ≤ 90 s; a custom status with "clear after 1 min" clears itself.
+- [ ] `bunx nawah-connector connect …` on a machine with T3 running shows the machine under My computers within 5 s.
+- [ ] Create a Bot from a T3 project; DM it; the reply streams in; the T3 thread exists in T3.
+- [ ] A Bot turn that needs a tool approval shows the card to the owner only; Allow once continues; Always allow stores a rule and the next identical request is auto-allowed; Deny ends with the Bot reporting the denial.
+- [ ] Stop the connector: the Bot shows "off, messages wait"; a message sent meanwhile runs once it reconnects.
+- [ ] The same `apps/web/dist` loads in T3 desktop via **Use Custom Frontend…**, and everything above works there.
+- [ ] Gate passes; screenshots of desktop, mobile and the T3 window attached to the PR.
+
+## 16. Build plan
+
+| Round | Who | Work |
+|---|---|---|
+| 0 | lead | Bun workspace and tooling, `docker-compose.yml`, all of `packages/contracts` (done, tested) |
+| 1 (parallel) | **S1 server core** | `apps/server`: skeleton (Bun HTTP, `/rpc`, auth, Postgres, migrations, Cluster `SingleRunner`), people, status and Presence entity, groups, conversations, messages, threads, mentions, inbox, LiveEvents; bot RPCs answer `Invalid("not yet")` |
+| | **S2 connector** | `packages/connector`: CLI, T3 client over T3's WebSocket RPC, `ConnectorRpcs` client, fake-T3 tests, opt-in e2e against the local T3 |
+| | **W1 web** | `apps/web` + `packages/ui`: every screen in §10 on Effect UI, against an in-memory fake of `NawahRpcs` so it runs without the server |
+| 2 | **S3 server bots** | on S1: `/connector` socket, claim, connector registry, Bot entity and turn machine, approvals and rules, bot and connector RPCs |
+| 3 | lead + reviewers | integrate, run end to end in a browser and in T3, Qannas review and QA, fix |
+
+After v0, one slice per day: voice rooms, forums, Bot permissions, files, search, Arabic/RTL.
+
+## 17. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Effect UI API changes (unstable export) | pin exact; keep views thin; logic lives in update functions with tests |
+| T3 internal RPC changes between releases | only the connector imports `@t3tools/contracts`; pin the version; connector reports `t3Version` and refuses unknown majors with a clear message |
+| `t3 auth session issue` flags differ by version | connector checks `t3 --version` and falls back to asking the user to run `t3 auth pairing create` and paste the code |
+| Effect Cluster is unstable too | single runner in v0; entity code behind services so it can move to plain Effect + SQL if needed |
+| A custom frontend replaces T3's whole window | documented; **View → Restore Bundled Frontend** switches back |
+
+## 18. Owner decisions (2026-12-14)
+
+1. **Repo:** build in this repo on a clean branch `feat/nawah-v0` from `main`. The earlier rat-stack clone (`chore/clone-ratstack-template`) and the prototype branch stay as they are; the prototype is read with `git show prototype/nawah-ux:<path>`.
+2. **Hosting:** everything runs on this machine for now: Postgres in Docker, the Nawah server, the web app, the connector and the local T3 (`t3` v0.1.16).
+3. **Bot permissions:** no permission system in v0. Any member of a conversation the Bot is in can trigger it with an @mention. Approvals still go to the Bot owner. A permission system (who may use a Bot, `Group.botSharing`) is a later day. This replaces the owner-only rule in §13.
+
+## 19. Drift from the stack contract (recorded, not silent)
+
+| Rat Stack says | v0 does | Why |
+|---|---|---|
+| effect-tsrs strict, tsgo patch, anti-slop and landmines lint rules, lefthook fence | `tsc --noEmit` with `@effect/language-service`, oxlint, oxfmt | Keep day 1 small; the full fence lands as its own day |
+| varlock `.env.schema` | `Config` from `effect` with defaults for local dev | same |
+| Better Auth cartridge | own email + password auth (§3) | Better Auth's cookie sessions don't fit a cross-origin socket from `t3code://app`; ours is ~150 lines with tests |
+| pnpm + Node | Bun | owner decision |
+| `@t3tools/contracts` import | `packages/connector/src/t3/schema.ts` vendors only the T3 schemas the connector calls, decoded leniently | `@t3tools/contracts` is private and not on npm |
