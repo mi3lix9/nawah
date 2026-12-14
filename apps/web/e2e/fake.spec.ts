@@ -180,3 +180,13 @@ test("a plain member gets no admin actions in someone else's Group", async ({ pa
   await expect(menu.getByRole("menuitem", { name: "Add room" })).toHaveCount(0)
   await expect(menu.getByRole("menuitem", { name: "Leave Group" })).toBeVisible()
 })
+
+test("desktop: no bottom bar; Inbox and Me are in the list header (SPEC §10.3)", async ({ page }) => {
+  await open(page)
+  await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden()
+  const header = page.getByRole("complementary", { name: "Chats" })
+  await header.getByRole("link", { name: /^Inbox, 1 unread$/ }).click()
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible()
+  await header.getByRole("link", { name: "Me", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Ali Al-Shaikh" })).toBeVisible()
+})

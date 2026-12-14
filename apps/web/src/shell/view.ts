@@ -95,7 +95,7 @@ export const view = (h: H, model: Model) => {
           .attrs({ "aria-label": "Chats", "data-pane": "list" })
           .class("flex min-h-0 shrink-0 flex-col border-r border-[var(--rule)] bg-[var(--bg)]")
           .style({ width: `${model.ui.listWidth}px` })
-          .children(HomeList(h, model), BottomBar(h, model, unread)),
+          .children(HomeList(h, model), h.div.class("md:hidden").children(BottomBar(h, model, unread))),
         h.div
           .attrs({
             role: "separator",
