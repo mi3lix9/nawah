@@ -106,3 +106,28 @@ describe("ApprovalCard access (D14)", () => {
     }),
   )
 })
+
+describe("ApprovalCard without the approval (not the owner, real server)", () => {
+  const withBody = (me: PersonWithStatus, body: string): Model => {
+    const m = signedInAs(me)
+    return { ...m, store: { ...m.store, approvals: {}, messages: { c1: [{ ...card, body }] } } }
+  }
+  const unknownGroup = HtmlLocator.role("group", { name: "Approval: from Reviewer" })
+
+  it.effect("an open request says who it waits for", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      s.given(withBody(ali, "Needs approval"))
+      s.expect(unknownGroup).toHaveText(/Waiting for Hussein/)
+      s.expect(allow).toBeAbsent()
+    }),
+  )
+
+  it.effect("a closed request reads as closed, not pending", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      s.given(withBody(ali, "Denied"))
+      s.expect(unknownGroup).toHaveText(/Denied/)
+    }),
+  )
+})

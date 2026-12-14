@@ -81,8 +81,10 @@ test("others see whose approval it is, and no buttons", async ({ page }) => {
   await open(page, "/g/g_team")
   await page.getByRole("link", { name: /^#releases/ }).click()
   // Like the server, the fake shows an approval's state only to the Bot's owner.
-  const card = page.getByRole("group", { name: "Approval: Merge PR #412 into main" })
-  await expect(card.getByText("Hussein's approval")).toBeVisible()
+  // Like the server, only the owner can read the approval; others read the card message.
+  const card = page.getByRole("group", { name: "Approval: from Codex Reviewer" })
+  await expect(card.getByText("needs Hussein's OK")).toBeVisible()
+  await expect(card.getByText("Waiting for Hussein")).toBeVisible()
   await expect(card.getByRole("button")).toHaveCount(0)
 })
 

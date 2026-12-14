@@ -460,7 +460,7 @@ export class FakeDb {
     const card = this.insertMessage({
       conversationId: turn.conversationId,
       authorId: turn.botId,
-      body: summary,
+      body: "Needs approval", // like the server: the command is for the owner only
       kind: "approval",
       ref: approval.id,
       botTurnId: turn.id,
@@ -512,6 +512,14 @@ export class FakeDb {
     }
     this.approvals.set(a.id, next)
     this.emit({ _tag: "ApprovalUpserted", approval: next })
+    // Like the server: the card message says how it closed, so everyone can see it.
+    for (const list of this.messages.values())
+      for (const m of list)
+        if (m.kind === "approval" && m.ref === a.id)
+          this.replace({
+            ...m,
+            body: decision === "deny" ? "Denied" : decision === "always-allow" ? "Always allowed" : "Allowed",
+          })
     if (decision === "always-allow") {
       this.rules.push({
         id: id(this.nextId("r")),
@@ -1071,7 +1079,7 @@ export class FakeDb {
     }
     this.approvals.set(pending.id, pending)
     this.botStatus.set(reviewer, { botId: id(reviewer), state: "needs-you", detail: "1 waiting" })
-    say(rel, reviewer, pending.summary, 67 * MIN, { kind: "approval", ref: pending.id })
+    say(rel, reviewer, "Needs approval", 67 * MIN, { kind: "approval", ref: pending.id })
     void review
 
     const bugs = rBugs.conversationId
@@ -1151,7 +1159,7 @@ export class FakeDb {
       createdAt: at(2 * DAY - 3 * MIN),
     }
     this.approvals.set(allowed.id, allowed)
-    say(atlasChat.id, atlas, allowed.summary, 2 * DAY - 3 * MIN, { kind: "approval", ref: allowed.id })
+    say(atlasChat.id, atlas, "Allowed", 2 * DAY - 3 * MIN, { kind: "approval", ref: allowed.id })
     readAll(atlasChat.id, ali)
 
     const mention = this.mainFlow(g).at(-1)!

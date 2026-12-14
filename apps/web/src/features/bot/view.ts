@@ -105,8 +105,10 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
   const ownerId = botInfo?.bot.ownerId ?? null
   const mine = ownerId !== null && sameId(ownerId, model.store.me?.person.id)
   const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0] : "the owner"
-  // Unknown until loaded (or never, for someone else's Bot): neutral, never "pending".
-  const state = approval?.state ?? null
+  // Only the owner can read an approval. Everyone else reads the card message, which the
+  // server rewrites from "Needs approval" to "Allowed" / "Denied" / "Expired" once it closes.
+  const openForOthers = approval === undefined && !mine && m.body === "Needs approval"
+  const state = approval?.state ?? (openForOthers ? "pending" : null)
   const pending = state === "pending"
   const deciding = approval !== undefined && model.ui.busy.includes(Busy.decide(approval.id))
   const decidedWords =
@@ -116,9 +118,13 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
         ? "Denied"
         : state === "expired"
           ? "Expired: the task ended"
-          : ""
+          : m.body
   return h.div
-    .attrs({ id: `approval-${m.ref ?? m.id}`, role: "group", "aria-label": `Approval: ${m.body}` })
+    .attrs({
+      id: `approval-${m.ref ?? m.id}`,
+      role: "group",
+      "aria-label": `Approval: ${approval?.summary ?? `from ${bot.name}`}`,
+    })
     .class(
       "mt-1 max-w-xl rounded-2xl border p-4",
       pending ? "border-[var(--warn)] bg-[var(--warn-soft)]" : "border-[var(--rule)] bg-[var(--surface)]",
@@ -132,13 +138,19 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
             ? mine
               ? "needs your OK"
               : `needs ${owner}'s OK`
-            : state === null
+            : state === null && (mine || m.body === "Needs approval")
               ? mine
                 ? "Approval"
                 : `${owner}'s approval`
               : decidedWords,
         ),
-      h.p.class("mt-1.5 text-[15px] font-semibold").children(`${bot.name} wants to: ${approval?.summary ?? m.body}`),
+      h.p
+        .class("mt-1.5 text-[15px] font-semibold")
+        .children(
+          approval
+            ? `${bot.name} wants to: ${approval.summary}`
+            : `${bot.name} asked to run something on ${mine ? "your" : `${owner}'s`} computer`,
+        ),
       approval
         ? h.div
             .class("mt-2 flex flex-col gap-1")
@@ -153,8 +165,8 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
                 : null,
             )
         : null,
-      pending && approval
-        ? mine
+      pending && (approval || !mine)
+        ? mine && approval
           ? h.div.class("mt-3 flex flex-wrap gap-2").children(
               Button(h, "primary")
                 .disabled(deciding)
