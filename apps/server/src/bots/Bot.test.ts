@@ -704,4 +704,36 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect((yield* history(owner, chat.id)).filter((m) => m.kind === "bot-reply")).toHaveLength(1)
     }),
   )
+
+  it.effect("Always allow sends acceptAlways for the pending request and the same turn keeps running", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake } = yield* botWorld()
+      const approvals = yield* ApprovalService
+      yield* send(owner.id, chat.id, "write the file")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      yield* fake.emit(bot.id, ask(1, "echo hi > qa-always.txt"))
+      const [approval] = yield* waitFor(approvals.pending(owner.id), (p) => p.length === 1)
+      yield* (yield* as(owner.id))["approvals.decide"]({ approvalId: approval!.id, decision: "always-allow" })
+      const turnId = fake.starts()[0]!.turnId
+      const responds = fake.commands.filter((c) => c._tag === "Respond")
+      // Exactly one answer, for this request, on this turn's T3 thread: the server doesn't end or restart the turn.
+      expect(responds).toHaveLength(1)
+      expect(responds[0]).toMatchObject({
+        decision: "acceptAlways",
+        requestId: "req-1",
+        turnId,
+        t3ThreadId: "t3-thread-1",
+      })
+      expect(fake.commands.some((c) => c._tag === "Stop")).toBe(false)
+      expect(yield* turnStates(bot.id)).toEqual(["running"])
+      expect(yield* botStatus(bot.id)).toEqual({ state: "working", detail: null })
+      // The turn goes on: its later text and completion are taken as before.
+      yield* fake.emit(bot.id, text("writing"))
+      yield* fake.emit(bot.id, done("wrote it"))
+      yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
+    }),
+  )
 })
