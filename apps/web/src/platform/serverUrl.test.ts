@@ -3,7 +3,10 @@ import { serverUrl } from "./serverUrl.ts"
 
 describe("serverUrl (SPEC §10.1)", () => {
   it("is the page's own origin in a browser", () => {
-    assert.strictEqual(serverUrl({ env: undefined, origin: "https://nawah.example", t3: false }), "https://nawah.example")
+    assert.strictEqual(
+      serverUrl({ env: undefined, origin: "https://nawah.example", t3: false }),
+      "https://nawah.example",
+    )
   })
   it("is the local server inside T3 desktop", () => {
     assert.strictEqual(serverUrl({ env: undefined, origin: "t3code://app", t3: true }), "http://localhost:4410")

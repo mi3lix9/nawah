@@ -308,9 +308,9 @@ export const App = Html.component({
       return $.set(r.model).run(...r.cmds)
     },
     CreatedRoom: ($, { room }) =>
-      $.set(done($.model, Busy.createRoom)).evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(
-        go(Nav.Room.push({ params: { groupId: room.groupId, roomId: room.id } })),
-      ),
+      $.set(done($.model, Busy.createRoom))
+        .evolve({ ui: (u) => ({ ...u, sheet: null }) })
+        .run(go(Nav.Room.push({ params: { groupId: room.groupId, roomId: room.id } }))),
     ClickedAddBot: ($, { groupId }) =>
       $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: Sheet.AddBot({ groupId }) }) }).run(C.LoadMePage.make()),
     ClickedAddBotTo: ($, { groupId, botId }) => {
@@ -470,9 +470,9 @@ export const App = Html.component({
     ClickedOpenChat: ($, { personId }) => $.run(C.OpenChat.make({ personId })),
     ClickedOpenBotChat: ($, { botId }) => $.run(C.OpenBotChat.make({ botId })),
     OpenedConversation: ($, { conversationId }) =>
-      $.set(done($.model, Busy.createGroupChat, Busy.createBot)).evolve({ ui: (u) => ({ ...u, newQuery: "", newResults: [], newPicked: [], newTitle: "" }) }).run(
-        go(Nav.Conversation.push({ params: { conversationId } })),
-      ),
+      $.set(done($.model, Busy.createGroupChat, Busy.createBot))
+        .evolve({ ui: (u) => ({ ...u, newQuery: "", newResults: [], newPicked: [], newTitle: "" }) })
+        .run(go(Nav.Conversation.push({ params: { conversationId } }))),
 
     // ---- bots and approvals ---------------------------------------------------------------
     ClickedDecide: ($, { approvalId, decision }) => {
@@ -659,7 +659,9 @@ export const App = Html.component({
       return $.set(r.model).run(...r.cmds)
     },
     OpenedGroup: ($, { groupId }) =>
-      $.set(done($.model, Busy.createGroup, Busy.join)).evolve({ ui: (u) => ({ ...u, newGroupName: "" }) }).run(go(Nav.Group.push({ params: { groupId } }))),
+      $.set(done($.model, Busy.createGroup, Busy.join))
+        .evolve({ ui: (u) => ({ ...u, newGroupName: "" }) })
+        .run(go(Nav.Group.push({ params: { groupId } }))),
     ChangedBotField: ($, { field, value }) => {
       const v =
         field === "handle"

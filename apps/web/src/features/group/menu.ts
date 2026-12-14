@@ -21,7 +21,10 @@ export const GroupMenu = (h: H, model: Model, view: GroupView) =>
             "click",
             Message.ClickedInvite({ groupId: view.group.id }),
           ),
-          MenuItem(h, { label: "Members", icon: "users" }).on("click", Message.ClickedMembers({ groupId: view.group.id })),
+          MenuItem(h, { label: "Members", icon: "users" }).on(
+            "click",
+            Message.ClickedMembers({ groupId: view.group.id }),
+          ),
           view.me.role !== "member"
             ? MenuItem(h, { label: "Add room", icon: "plus" }).on(
                 "click",

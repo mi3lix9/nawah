@@ -43,10 +43,12 @@ export const CommandBox = (h: H, model: Model, command: string) =>
 /** The connector command, until it expires; then a way to get a new one. */
 const LinkBox = (h: H, model: Model, link: ConnectorLink, lead: string) =>
   model.ui.linkExpired
-    ? h.div.class("mt-3 flex items-center gap-3").children(
-        h.p.attr("role", "status").class("text-sm text-[var(--ink-2)]").children("That command expired."),
-        Button(h, "secondary").class("h-8 px-3").on("click", Message.ClickedConnect()).children("New command"),
-      )
+    ? h.div
+        .class("mt-3 flex items-center gap-3")
+        .children(
+          h.p.attr("role", "status").class("text-sm text-[var(--ink-2)]").children("That command expired."),
+          Button(h, "secondary").class("h-8 px-3").on("click", Message.ClickedConnect()).children("New command"),
+        )
     : h.div.children(
         h.p
           .class("text-sm text-[var(--ink-2)]")

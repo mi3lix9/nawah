@@ -27,7 +27,13 @@ describe("FakeDb refusals", () => {
   it("edit, delete and react need the conversation; deleted messages can't be edited or reacted to", () => {
     const d = db()
     const general = d.groupInfo("g_team").rooms.find((r) => r.room.name === "general")!.room.conversationId
-    const mine = d.send({ conversationId: general, body: "hi", clientId: "c1", threadRootId: null, alsoSentToRoom: false })
+    const mine = d.send({
+      conversationId: general,
+      body: "hi",
+      clientId: "c1",
+      threadRootId: null,
+      alsoSentToRoom: false,
+    })
     d.delete(mine.id)
     refuses(() => d.edit(mine.id, "again"), "Invalid", /deleted/)
     refuses(() => d.reactTo(mine.id, "👍", true), "Invalid", /deleted/)
@@ -44,7 +50,13 @@ describe("FakeDb refusals", () => {
     const a = rooms[0]!.room.conversationId
     const b = rooms[1]!.room.conversationId
     const root = d.send({ conversationId: a, body: "root", clientId: "r", threadRootId: null, alsoSentToRoom: false })
-    const reply = d.send({ conversationId: a, body: "re", clientId: "re", threadRootId: root.id, alsoSentToRoom: false })
+    const reply = d.send({
+      conversationId: a,
+      body: "re",
+      clientId: "re",
+      threadRootId: root.id,
+      alsoSentToRoom: false,
+    })
     refuses(
       () => d.send({ conversationId: a, body: "x", clientId: "n", threadRootId: reply.id, alsoSentToRoom: false }),
       "Invalid",

@@ -93,7 +93,11 @@ describe("in-flight guard (D8)", () => {
 
   it("a second Create Group while the first runs does nothing", () => {
     const s = signedIn(AppRoute.New(), withName)
-    s.send(Message.SubmittedGroup()).expectExact(C.CreateGroup).keepPending(C.CreateGroup).send(Message.SubmittedGroup()).expectExact(C.CreateGroup)
+    s.send(Message.SubmittedGroup())
+      .expectExact(C.CreateGroup)
+      .keepPending(C.CreateGroup)
+      .send(Message.SubmittedGroup())
+      .expectExact(C.CreateGroup)
     // a failure frees it for a retry
     s.resolve(C.CreateGroup, Message.Failed({ reason: "Offline", busy: "create-group" }))
     s.expectExact(C.ExpireToast).keepPending(C.ExpireToast)
@@ -111,7 +115,12 @@ describe("in-flight guard (D8)", () => {
       ...m,
       ui: { ...m.ui, sheet: { _tag: "AddRoom", groupId: "g1", name: "dev", sectionId: "" } },
     })
-    signedIn(AppRoute.Home(), room).send(Message.SubmittedRoom()).expectExact(C.CreateRoom).keepPending(C.CreateRoom).send(Message.SubmittedRoom()).expectExact(C.CreateRoom)
+    signedIn(AppRoute.Home(), room)
+      .send(Message.SubmittedRoom())
+      .expectExact(C.CreateRoom)
+      .keepPending(C.CreateRoom)
+      .send(Message.SubmittedRoom())
+      .expectExact(C.CreateRoom)
     const picked = (m: Model): Model => ({
       ...m,
       ui: { ...m.ui, newPicked: [{} as never, {} as never].map((_, i) => ({ person: { id: `p${i}` } }) as never) },
@@ -125,9 +134,17 @@ describe("in-flight guard (D8)", () => {
     const bot = (m: Model): Model => ({
       ...m,
       store: { ...m.store, projects: { k1: [{ id: "pr1" } as never] } },
-      ui: { ...m.ui, bot: { connectorId: "k1", projectId: "", handle: "atlas", displayName: "Atlas", replyIn: "mention" } },
+      ui: {
+        ...m.ui,
+        bot: { connectorId: "k1", projectId: "", handle: "atlas", displayName: "Atlas", replyIn: "mention" },
+      },
     })
-    signedIn(AppRoute.New(), bot).send(Message.SubmittedBot()).expectExact(C.CreateBot).keepPending(C.CreateBot).send(Message.SubmittedBot()).expectExact(C.CreateBot)
+    signedIn(AppRoute.New(), bot)
+      .send(Message.SubmittedBot())
+      .expectExact(C.CreateBot)
+      .keepPending(C.CreateBot)
+      .send(Message.SubmittedBot())
+      .expectExact(C.CreateBot)
   })
 })
 
@@ -149,7 +166,10 @@ describe("inbox", () => {
 
 describe("approvals after a reload (D12)", () => {
   it("loads approvals that messages point at but the store doesn't have", () => {
-    const view = { ...roomView("c_bot"), conversation: { ...roomView("c_bot").conversation, kind: "bot-chat" as const } }
+    const view = {
+      ...roomView("c_bot"),
+      conversation: { ...roomView("c_bot").conversation, kind: "bot-chat" as const },
+    }
     const m = { id: "m1", conversationId: "c_bot", seq: 1, kind: "approval", ref: "a_old", authorId: "b1" } as never
     const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_bot" } }))
     s.send(Message.LoadedConversation({ view, messages: [m] })).expectHas(C.LoadApprovals)

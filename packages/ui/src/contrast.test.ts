@@ -27,7 +27,11 @@ const system = block(':root[data-theme="system"] {')
 describe("contrast (WCAG AA 4.5:1 for text)", () => {
   it("warn button text: --warn-ink on --warn in both themes (E10)", () => {
     assert.include(buttonClass("warn"), "text-[var(--warn-ink)]")
-    for (const [name, t] of [["light", light], ["dark", dark], ["system dark", system]] as const) {
+    for (const [name, t] of [
+      ["light", light],
+      ["dark", dark],
+      ["system dark", system],
+    ] as const) {
       const r = contrast(t["warn-ink"]!, t["warn"]!)
       assert.isAtLeast(r, 4.5, `${name}: ${t["warn-ink"]} on ${t["warn"]} is ${r.toFixed(2)}`)
     }
@@ -41,6 +45,7 @@ describe("contrast (WCAG AA 4.5:1 for text)", () => {
   it("white avatar initials on every palette color (E11)", () => {
     const palette = new Set(Array.from({ length: 400 }, (_, i) => colorFor(`seed ${i}`)))
     assert.strictEqual(palette.size, 8)
-    for (const c of palette) assert.isAtLeast(contrast("#ffffff", c), 4.5, `white on ${c} is ${contrast("#ffffff", c).toFixed(2)}`)
+    for (const c of palette)
+      assert.isAtLeast(contrast("#ffffff", c), 4.5, `white on ${c} is ${contrast("#ffffff", c).toFixed(2)}`)
   })
 })

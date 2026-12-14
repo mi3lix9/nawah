@@ -1,10 +1,31 @@
 // The real backend: email + password over HTTP, then NawahRpcs over a WebSocket
 // opened with a one-use ticket. A fresh ticket is fetched for every (re)connect.
 import { ApiError, NawahRpcs, SessionResponse, TicketResponse, Unauthenticated } from "@nawah/contracts"
-import { Deferred, Duration, Effect, Exit, Layer, Option, Ref, Schedule, Schema, Scope, Stream, SynchronizedRef } from "effect"
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Ref,
+  Schedule,
+  Schema,
+  Scope,
+  Stream,
+  SynchronizedRef,
+} from "effect"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import { Socket } from "effect/socket"
-import { AuthFailed, type Call, type ClientFailure, NawahClient, type NawahClientShape, Offline, type LiveSignal } from "./NawahClient.ts"
+import {
+  AuthFailed,
+  type Call,
+  type ClientFailure,
+  NawahClient,
+  type NawahClientShape,
+  Offline,
+  type LiveSignal,
+} from "./NawahClient.ts"
 import { readToken, writeToken } from "./session.ts"
 
 const ErrorBody = Schema.Struct({ message: Schema.optional(Schema.String) })

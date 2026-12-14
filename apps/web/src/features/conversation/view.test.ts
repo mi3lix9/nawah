@@ -16,7 +16,12 @@ describe("segments", () => {
   })
 
   it("never makes a javascript: or data: link (D14)", () => {
-    for (const body of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,<b>x</b>", "see javascript://x"]) {
+    for (const body of [
+      "javascript:alert(1)",
+      "JaVaScRiPt:alert(1)",
+      "data:text/html,<b>x</b>",
+      "see javascript://x",
+    ]) {
       assert.isFalse(
         segments(body, []).some((s) => s.kind === "link"),
         body,

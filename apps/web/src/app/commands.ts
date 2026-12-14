@@ -3,7 +3,13 @@
 import { ApprovalDecision, ReplyIn } from "@nawah/contracts"
 import { Clock, Effect, Schema } from "effect"
 import { Command } from "effect/ui"
-import { type ApiPayload, type ApiTag, type ClientFailure, describeFailure, NawahClient } from "../client/NawahClient.ts"
+import {
+  type ApiPayload,
+  type ApiTag,
+  type ClientFailure,
+  describeFailure,
+  NawahClient,
+} from "../client/NawahClient.ts"
 import { writePref } from "../client/session.ts"
 import { Message } from "./messages.ts"
 import { Busy, ClearAfter, Theme } from "./model.ts"
@@ -302,7 +308,9 @@ export const LoadApprovals = Command.make("LoadApprovals", { args: { ids: Schema
   Effect.forEach(ids, (id) => call("approvals.get", { approvalId: id as never }).pipe(Effect.option), {
     concurrency: 4,
   }).pipe(
-    Effect.map((found) => Message.LoadedApprovals({ approvals: found.flatMap((o) => (o._tag === "Some" ? [o.value] : [])) })),
+    Effect.map((found) =>
+      Message.LoadedApprovals({ approvals: found.flatMap((o) => (o._tag === "Some" ? [o.value] : [])) }),
+    ),
   ),
 )
 

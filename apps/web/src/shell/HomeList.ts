@@ -192,7 +192,9 @@ export const HomeList = (h: H, model: Model) => {
         href: AppRoute.Me.href(),
         label: "Me",
         active: model.route._tag === "Me",
-        icon: me ? Avatar(h, { name: me.person.displayName, color: me.person.avatarColor, size: 24 }) : Icon(h, "user", 19),
+        icon: me
+          ? Avatar(h, { name: me.person.displayName, color: me.person.avatarColor, size: 24 })
+          : Icon(h, "user", 19),
         badge: 0,
       }),
       h.a

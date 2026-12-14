@@ -19,7 +19,10 @@ const listWidth = Number(readPref("listWidth")) || 340
 const backend: Promise<Layer.Layer<never>> = fake
   ? import("./fake/backend.ts").then((m) => m.layerFake() as Layer.Layer<never>)
   : import("./client/real.ts").then(
-      (m) => m.layerReal(serverUrl({ env: import.meta.env["VITE_NAWAH_URL"], origin: location.origin, t3: isT3Desktop() })) as Layer.Layer<never>,
+      (m) =>
+        m.layerReal(
+          serverUrl({ env: import.meta.env["VITE_NAWAH_URL"], origin: location.origin, t3: isT3Desktop() }),
+        ) as Layer.Layer<never>,
     )
 
 const props = Router.props(AppRoute).pipe(

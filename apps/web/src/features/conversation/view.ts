@@ -77,32 +77,30 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
     const group = c.groupId ? model.store.groups[c.groupId] : undefined
     const room = group?.rooms.find((r) => r.room.conversationId === c.id)?.room
     const single = group?.rooms.length === 1
-    return h.header
-      .class("relative flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3")
-      .children(
-        back(single || !group ? AppRoute.Home.href() : groupHref(group.group.id)),
-        single && group
-          ? Avatar(h, { name: group.group.name, color: colorFor(group.group.name), shape: "square", size: 40 })
-          : h.span
-              .class("flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--surface-2)] text-[var(--muted)]")
-              .children(Icon(h, "hash", 20)),
-        h.div
-          .class("min-w-0")
-          .children(
-            h.h2
-              .class("truncate text-[17px] font-semibold")
-              .children(single && group ? group.group.name : (room?.name ?? "room")),
-            h.p
-              .class("truncate text-xs text-[var(--muted)]")
-              .children(
-                single
-                  ? `${view.members.people.length} members`
-                  : [group?.group.name, room?.topic].filter(Boolean).join(" · "),
-              ),
-          ),
-        // A one-room Group has no rooms sidebar, so its menu lives here.
-        single && group ? [h.span.class("flex-1"), GroupMenuButton(h, model), GroupMenu(h, model, group)] : null,
-      )
+    return h.header.class("relative flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3").children(
+      back(single || !group ? AppRoute.Home.href() : groupHref(group.group.id)),
+      single && group
+        ? Avatar(h, { name: group.group.name, color: colorFor(group.group.name), shape: "square", size: 40 })
+        : h.span
+            .class("flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--surface-2)] text-[var(--muted)]")
+            .children(Icon(h, "hash", 20)),
+      h.div
+        .class("min-w-0")
+        .children(
+          h.h2
+            .class("truncate text-[17px] font-semibold")
+            .children(single && group ? group.group.name : (room?.name ?? "room")),
+          h.p
+            .class("truncate text-xs text-[var(--muted)]")
+            .children(
+              single
+                ? `${view.members.people.length} members`
+                : [group?.group.name, room?.topic].filter(Boolean).join(" · "),
+            ),
+        ),
+      // A one-room Group has no rooms sidebar, so its menu lives here.
+      single && group ? [h.span.class("flex-1"), GroupMenuButton(h, model), GroupMenu(h, model, group)] : null,
+    )
   }
   if (c.kind === "chat") {
     const other = view.members.people.find((p) => !sameId(p.person.id, model.store.me?.person.id))
@@ -287,9 +285,7 @@ export const MessageRow = (
           : h.div
               .class("flex items-baseline gap-2")
               .children(
-                h.span
-                  .class("text-[15px] font-semibold", who.bot && "text-[var(--bot)]")
-                  .children(who.name),
+                h.span.class("text-[15px] font-semibold", who.bot && "text-[var(--bot)]").children(who.name),
                 who.bot ? BotBadge(h) : null,
                 h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),
               ),
