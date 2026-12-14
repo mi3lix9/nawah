@@ -226,6 +226,18 @@ describe("connector ⇄ Nawah", () => {
         })
         nawah.send(start1)
         yield* until("first result", () => nawah.results.length === 1)
+        const threadId = nawah.results[0]?.t3ThreadId as string
+        const dispatched = t3.of("message.dispatch", threadId)[0]
+        const messageId = dispatched && "messageId" in dispatched ? dispatched.messageId : ""
+        t3.emit(threadId, "run.updated", { id: "run-1", userMessageId: messageId, status: "running" })
+        t3.emit(threadId, "turn-item.updated", {
+          id: "cmd-1",
+          runId: "run-1",
+          status: "running",
+          type: "command_execution",
+          input: "ls",
+        })
+        yield* until("first Step", () => nawah.events.some((e) => e._tag === "Step"))
         proxy.dropAll()
         yield* until("second hello", () => nawah.hellos.length === 2)
         nawah.send(cmd({ ...start1, commandId: "c2" }))
@@ -233,11 +245,10 @@ describe("connector ⇄ Nawah", () => {
         expect(nawah.results[1]?.t3ThreadId).toBe(nawah.results[0]?.t3ThreadId)
         expect(t3.commands.filter((c) => c.type === "message.dispatch")).toHaveLength(1)
         // The first socket's follower died with it; the replay follows the turn again.
-        const threadId = nawah.results[0]?.t3ThreadId as string
-        const dispatched = t3.of("message.dispatch", threadId)[0]
-        const messageId = dispatched && "messageId" in dispatched ? dispatched.messageId : ""
         t3.emit(threadId, "run.updated", { id: "run-1", userMessageId: messageId, status: "completed" })
         yield* until("Completed", () => nawah.events.some((e) => e._tag === "Completed"))
+        // T3 replays the whole thread to the resumed follower; the Step already sent must not go out again.
+        expect(nawah.events.filter((e) => e._tag === "Step")).toHaveLength(1)
       }),
     ),
   )
