@@ -144,6 +144,8 @@ const MeMessages = {
   CreatedLink: { link: ConnectorLink },
   ClickedCopy: { text: Schema.String },
   Copied: {},
+  ResetCopied: {},
+  ExpiredLink: { code: Schema.String },
   ClickedRevoke: { connectorId: Schema.String },
   Revoked: {},
   ClickedBotSettings: { botId: Schema.String },

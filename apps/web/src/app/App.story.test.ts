@@ -156,3 +156,31 @@ describe("approvals after a reload (D12)", () => {
     assert.deepStrictEqual(s.pending.find((p) => p.command.name === "LoadApprovals")?.command.args, { ids: ["a_old"] })
   })
 })
+
+describe("My computers link (D16)", () => {
+  const link = (code: string) => ({ code, command: `bunx nawah-connector connect x ${code}`, expiresAt: 600_000 })
+
+  it("Copied resets after a while and when the link changes", () => {
+    const s = signedIn(AppRoute.Me()).send(Message.CreatedLink({ link: link("A") }))
+    s.expectExact(C.ExpireLink).keepPending(C.ExpireLink)
+    s.send(Message.Copied()).expectExact(C.ExpireLink, C.ExpireToast, C.ResetCopied)
+    assert.isTrue(s.model.ui.copied)
+    s.resolve(C.ResetCopied, Message.ResetCopied())
+    assert.isFalse(s.model.ui.copied)
+    s.keepPending(C.ExpireLink).keepPending(C.ExpireToast)
+    s.send(Message.Copied())
+    s.keepPending(C.ExpireLink).keepPending(C.ExpireToast).keepPending(C.ResetCopied)
+    s.send(Message.CreatedLink({ link: link("B") }))
+    assert.isFalse(s.model.ui.copied)
+  })
+
+  it("an expired link is marked expired, a newer one isn't", () => {
+    const s = signedIn(AppRoute.Me()).send(Message.CreatedLink({ link: link("A") }))
+    s.resolve(C.ExpireLink, Message.ExpiredLink({ code: "A" }))
+    assert.isTrue(s.model.ui.linkExpired)
+    s.send(Message.CreatedLink({ link: link("B") }))
+    assert.isFalse(s.model.ui.linkExpired)
+    s.resolve(C.ExpireLink, Message.ExpiredLink({ code: "A" }))
+    assert.isFalse(s.model.ui.linkExpired, "a stale timer doesn't expire the new link")
+  })
+})

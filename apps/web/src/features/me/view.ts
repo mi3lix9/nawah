@@ -1,3 +1,4 @@
+import type { ConnectorLink } from "@nawah/contracts"
 import { Avatar, BotBadge, Button, Icon, StatusDot, dotLabel } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -38,6 +39,20 @@ export const CommandBox = (h: H, model: Model, command: string) =>
       .on("click", Message.ClickedCopy({ text: command }))
       .children(Icon(h, model.ui.copied ? "check" : "copy", 15), model.ui.copied ? "Copied" : "Copy"),
   )
+
+/** The connector command, until it expires; then a way to get a new one. */
+const LinkBox = (h: H, model: Model, link: ConnectorLink, lead: string) =>
+  model.ui.linkExpired
+    ? h.div.class("mt-3 flex items-center gap-3").children(
+        h.p.attr("role", "status").class("text-sm text-[var(--ink-2)]").children("That command expired."),
+        Button(h, "secondary").class("h-8 px-3").on("click", Message.ClickedConnect()).children("New command"),
+      )
+    : h.div.children(
+        h.p
+          .class("text-sm text-[var(--ink-2)]")
+          .children(`${lead ? `${lead} ` : ""}The code works once, until ${timeLabel(link.expiresAt)}.`),
+        CommandBox(h, model, link.command),
+      )
 
 export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
   const me = model.store.me
@@ -204,7 +219,7 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
                     "You're inside T3 desktop. Run this in a terminal on this machine, and your T3 projects can become Bots.",
                   ),
                 link
-                  ? CommandBox(h, model, link.command)
+                  ? LinkBox(h, model, link, "")
                   : Button(h, "primary")
                       .class("mt-3")
                       .on("click", Message.ClickedConnect())
@@ -246,12 +261,7 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
               ),
           h.div.class("mt-3").children(
             link && !o.t3
-              ? h.div.children(
-                  h.p
-                    .class("text-sm text-[var(--ink-2)]")
-                    .children("Run this on the computer, with T3 running. The code works once, for 10 minutes."),
-                  CommandBox(h, model, link.command),
-                )
+              ? LinkBox(h, model, link, "Run this on the computer, with T3 running.")
               : Button(h, "secondary")
                   .on("click", Message.ClickedConnect())
                   .children(Icon(h, "plus", 16), "Connect this computer"),

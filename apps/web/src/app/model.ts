@@ -69,6 +69,8 @@ export const Ui = Schema.Struct({
   status: Schema.Struct({ emoji: Schema.String, text: Schema.String, clearAfter: ClearAfter }),
   link: Schema.NullOr(ConnectorLink),
   copied: Schema.Boolean,
+  /** The connector link's `expiresAt` has passed. */
+  linkExpired: Schema.Boolean,
   newKind: NewKind,
   newQuery: Schema.String,
   newResults: Schema.Array(PersonWithStatus),
@@ -136,6 +138,7 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number): U
   status: { emoji: "", text: "", clearAfter: "never" },
   link: null,
   copied: false,
+  linkExpired: false,
   newKind: "chat",
   newQuery: "",
   newResults: [],

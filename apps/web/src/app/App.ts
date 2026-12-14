@@ -280,7 +280,7 @@ export const App = Html.component({
       ),
     CreatedInvite: ($, { invite }) =>
       $.model.ui.sheet?._tag === "Invite"
-        ? $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.Invite({ invite }) }) })
+        ? $.evolve({ ui: (u) => ({ ...u, copied: false, sheet: Sheet.Invite({ invite }) }) })
         : $.model,
     ClickedAddRoom: ($, { groupId }) =>
       $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: Sheet.AddRoom({ groupId, name: "", sectionId: "" }) }) }),
@@ -571,11 +571,17 @@ export const App = Html.component({
       }).run(...(needProjects ? [C.LoadProjects.make({ connectorId })] : []))
     },
     ClickedConnect: ($) => $.evolve({ ui: (u) => ({ ...u, copied: false }) }).run(C.CreateLink.make()),
-    CreatedLink: ($, { link }) => $.evolve({ ui: (u) => ({ ...u, link }) }),
+    CreatedLink: ($, { link }) =>
+      $.evolve({ ui: (u) => ({ ...u, link, copied: false, linkExpired: false }) }).run(
+        C.ExpireLink.make({ code: link.code, expiresAt: link.expiresAt }),
+      ),
+    ExpiredLink: ($, { code }) =>
+      $.model.ui.link?.code === code ? $.evolve({ ui: (u) => ({ ...u, linkExpired: true }) }) : $.model,
+    ResetCopied: ($) => $.evolve({ ui: (u) => ({ ...u, copied: false }) }),
     ClickedCopy: ($, { text }) => $.run(C.CopyText.make({ text })),
     Copied: ($) => {
       const t = withToast({ ...$.model, ui: { ...$.model.ui, copied: true } }, "Copied")
-      return $.set(t.model).run(...t.cmds)
+      return $.set(t.model).run(...t.cmds, C.ResetCopied.make())
     },
     ClickedRevoke: ($, { connectorId }) => $.run(C.Revoke.make({ connectorId })),
     Revoked: ($) => $.run(C.LoadMePage.make()),

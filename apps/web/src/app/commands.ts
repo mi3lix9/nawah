@@ -411,6 +411,21 @@ export const CopyText = Command.make("CopyText", { args: { text: Schema.String }
   ),
 )
 
+export const ResetCopied = Command.make("ResetCopied", {}, () =>
+  Effect.sleep("3 seconds").pipe(Effect.as(Message.ResetCopied())),
+)
+
+/** Waits until a connector link's `expiresAt`. */
+export const ExpireLink = Command.make(
+  "ExpireLink",
+  { args: { code: Schema.String, expiresAt: Schema.Number } },
+  ({ code, expiresAt }) =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) => Effect.sleep(Math.max(0, expiresAt - now))),
+      Effect.as(Message.ExpiredLink({ code })),
+    ),
+)
+
 export const Revoke = Command.make("Revoke", { args: { connectorId: Id } }, ({ connectorId }) =>
   orFailed(call("connectors.revoke", { connectorId: connectorId as never }), () => Message.Revoked()),
 )
