@@ -1,0 +1,29 @@
+import { BunHttpServer, BunRuntime } from "@effect/platform-bun"
+import { Effect, Layer } from "effect"
+import { HttpRouter, HttpServerResponse } from "effect/http"
+import { makeAppLayer } from "./AppLayer.ts"
+import { AuthRoutes } from "./auth/routes.ts"
+import { ServerConfig } from "./config/ServerConfig.ts"
+import { dbLayer } from "./db/Db.ts"
+import { RpcRoute } from "./rpc/route.ts"
+
+const Health = HttpRouter.add("GET", "/healthz", HttpServerResponse.text("ok"))
+
+const Routes = Layer.mergeAll(AuthRoutes, RpcRoute, Health)
+
+const Server = Layer.unwrap(
+  Effect.gen(function* () {
+    const config = yield* ServerConfig
+    const cors = HttpRouter.cors({
+      allowedOrigins: config.corsOrigins,
+      allowedHeaders: ["authorization", "content-type"],
+      maxAge: 600,
+    })
+    return HttpRouter.serve(Layer.mergeAll(Routes, cors)).pipe(
+      Layer.provide(BunHttpServer.layer({ port: config.port })),
+      Layer.provide(makeAppLayer(dbLayer(config.databaseUrl))),
+    )
+  }),
+)
+
+BunRuntime.runMain(Layer.launch(Server))

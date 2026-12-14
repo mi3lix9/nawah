@@ -1,0 +1,354 @@
+import {
+  findMentionTokens,
+  Forbidden,
+  Invalid,
+  NotFound,
+  RateLimited,
+  type ConversationId,
+  type MemberId,
+  type Mention,
+  type Message,
+  type MessageId,
+  type PersonId,
+  type TurnId,
+} from "@nawah/contracts"
+import { Context, Effect, Layer, Ref } from "effect"
+import { SqlClient } from "effect/sql"
+import { ConversationService } from "../conversations/ConversationService.ts"
+import { LiveEvents } from "../events/LiveEvents.ts"
+import { InboxService, type NewInboxItem } from "../inbox/InboxService.ts"
+import { asMember, asPerson, dedupe, newId, now } from "../util.ts"
+import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
+
+export const RATE_LIMIT = { messages: 20, windowMs: 10_000 }
+const MAX_REACTION_KINDS = 20
+
+/** Sliding window: keeps the timestamps inside the window, then says whether one more fits. */
+export const rateCheck = (stamps: ReadonlyArray<number>, t: number) => {
+  const recent = stamps.filter((s) => t - s < RATE_LIMIT.windowMs)
+  return recent.length >= RATE_LIMIT.messages
+    ? ({ ok: false, stamps: recent, retryAfterMs: RATE_LIMIT.windowMs - (t - recent[0]!) } as const)
+    : ({ ok: true, stamps: [...recent, t] } as const)
+}
+
+export interface SendInput {
+  readonly conversationId: ConversationId
+  readonly authorId: string
+  readonly body: string
+  /** Idempotency key: a resend returns the first message. */
+  readonly clientId: string | null
+  readonly threadRootId: MessageId | null
+  readonly alsoSentToRoom: boolean
+  /** Bot logic (round 2) sets these; people always send plain "text". */
+  readonly kind?: Message["kind"]
+  readonly botTurnId?: TurnId | null
+  readonly ref?: string | null
+}
+
+export class MessageService extends Context.Service<
+  MessageService,
+  {
+    send(input: SendInput): Effect.Effect<Message, NotFound | Forbidden | Invalid | RateLimited>
+    edit(actor: PersonId, messageId: MessageId, body: string): Effect.Effect<Message, NotFound | Forbidden | Invalid>
+    delete(actor: PersonId, messageId: MessageId): Effect.Effect<void, NotFound | Forbidden>
+    react(
+      actor: PersonId,
+      messageId: MessageId,
+      emoji: string,
+      on: boolean,
+    ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
+    list(
+      me: PersonId,
+      conversationId: ConversationId,
+      beforeSeq: number | null,
+      limit: number,
+    ): Effect.Effect<Array<Message>, NotFound | Forbidden>
+    thread(
+      me: PersonId,
+      rootId: MessageId,
+      beforeSeq: number | null,
+      limit: number,
+    ): Effect.Effect<{ root: Message; replies: Array<Message> }, NotFound | Forbidden | Invalid>
+    /** Where a message lives, so the RPC layer can address its Conversation entity. */
+    conversationOf(messageId: MessageId): Effect.Effect<ConversationId, NotFound>
+  }
+>()("@nawah/server/messages/MessageService") {
+  static readonly layer = Layer.effect(
+    MessageService,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const conversations = yield* ConversationService
+      const events = yield* LiveEvents
+      const inbox = yield* InboxService
+      const windows = yield* Ref.make(new Map<string, Array<number>>())
+
+      const checkRate = Effect.fnUntraced(function* (key: string) {
+        const t = yield* now
+        const result = yield* Ref.modify(windows, (m) => {
+          const r = rateCheck(m.get(key) ?? [], t)
+          const next = new Map(m)
+          if (r.stamps.length === 0) next.delete(key)
+          else next.set(key, [...r.stamps])
+          return [r, next] as const
+        })
+        if (!result.ok) return yield* new RateLimited({ retryAfterMs: result.retryAfterMs })
+      })
+
+      const byId = (id: string) =>
+        sql<MessageRow>`SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m WHERE m.id = ${id}`.pipe(
+          Effect.flatMap(([row]) => (row ? Effect.succeed(row) : Effect.fail(new NotFound({ what: "message", id })))),
+        )
+
+      const view = Effect.fnUntraced(function* (id: string) {
+        const row = yield* byId(id)
+        return (yield* loadMessages(sql, [row]))[0]!
+      })
+
+      /** `@handle` tokens that name a participant of the conversation (person or Bot). */
+      const resolveMentions = Effect.fnUntraced(function* (conversationId: ConversationId, body: string) {
+        const tokens = findMentionTokens(body)
+        if (tokens.length === 0) return [] as Array<Mention>
+        const rows = yield* sql<{ memberId: string; handle: string }>`
+          SELECT p.member_id, COALESCE(pe.handle, b.handle) AS handle
+          FROM participants p LEFT JOIN people pe ON pe.id = p.member_id LEFT JOIN bots b ON b.id = p.member_id
+          WHERE p.conversation_id = ${conversationId} AND COALESCE(pe.handle, b.handle) IN ${sql.in(dedupe(tokens.map((t) => t.handle)))}`
+        const byHandle = new Map(rows.map((r) => [r.handle, r.memberId as MemberId]))
+        return tokens.flatMap((t) => {
+          const memberId = byHandle.get(t.handle)
+          return memberId ? [{ memberId, start: t.start, end: t.end }] : []
+        })
+      })
+
+      const publishMessage = Effect.fnUntraced(function* (conversationId: ConversationId, message: Message) {
+        yield* events.publish(yield* conversations.participantPersons(conversationId), {
+          _tag: "MessageUpserted",
+          message,
+        })
+      })
+
+      const send = Effect.fn("MessageService.send")(function* (input: SendInput) {
+        yield* conversations.require(input.conversationId, input.authorId)
+        const isPerson = input.authorId.startsWith("p_")
+        if (isPerson) yield* checkRate(`${input.conversationId}:${input.authorId}`)
+
+        if (input.clientId !== null) {
+          const [dup] = yield* sql<MessageRow>`
+            SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
+            WHERE m.conversation_id = ${input.conversationId} AND m.author_id = ${input.authorId} AND m.client_id = ${input.clientId}`.pipe(
+            Effect.orDie,
+          )
+          if (dup) return (yield* loadMessages(sql, [dup]).pipe(Effect.orDie))[0]!
+        }
+
+        let rootAuthor: string | null = null
+        if (input.threadRootId !== null) {
+          const [root] = yield* sql<{
+            conversationId: string
+            threadRootId: string | null
+            authorId: string
+            deletedAt: number | null
+          }>`
+            SELECT conversation_id, thread_root_id, author_id, deleted_at FROM messages WHERE id = ${input.threadRootId}`.pipe(
+            Effect.orDie,
+          )
+          if (!root || root.conversationId !== input.conversationId)
+            return yield* new NotFound({ what: "message", id: input.threadRootId })
+          if (root.threadRootId !== null) return yield* new Invalid({ message: "Threads can't be nested" })
+          rootAuthor = root.authorId
+        }
+        const isReply = input.threadRootId !== null
+        const alsoSent = isReply && input.alsoSentToRoom
+        const mainFlow = !isReply || alsoSent
+
+        const result = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const t = yield* now
+              // The row lock on the conversation hands out gapless seqs, even without the entity in front.
+              const [{ seq }] = (yield* sql<{ seq: number }>`
+                UPDATE conversations
+                SET last_seq = last_seq + 1, last_message_at = ${t},
+                    last_main_seq = CASE WHEN ${mainFlow} THEN last_seq + 1 ELSE last_main_seq END
+                WHERE id = ${input.conversationId} RETURNING last_seq AS seq`) as [{ seq: number }]
+              const mentions = yield* resolveMentions(input.conversationId, input.body)
+              const id = newId("m") as MessageId
+              yield* sql`
+                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, mentions,
+                                      bot_turn_id, ref, client_id, created_at)
+                VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
+                        ${input.threadRootId}, ${alsoSent}, ${JSON.stringify(mentions)}::jsonb,
+                        ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.clientId}, ${t})`
+              if (mainFlow) {
+                // Sending catches the author up; a mention puts the "@" marker on everyone mentioned.
+                yield* sql`UPDATE participants SET last_read_seq = GREATEST(last_read_seq, ${seq})
+                           WHERE conversation_id = ${input.conversationId} AND member_id = ${input.authorId}`
+                const mentioned = dedupe(mentions.map((m) => m.memberId)).filter((m) => m !== input.authorId)
+                if (mentioned.length > 0)
+                  yield* sql`UPDATE participants SET last_mention_seq = ${seq}
+                             WHERE conversation_id = ${input.conversationId} AND ${sql.in("member_id", mentioned)}`
+              }
+              if (isReply)
+                yield* sql`UPDATE messages SET reply_count = reply_count + 1, last_reply_at = ${t} WHERE id = ${input.threadRootId}`
+
+              // Inbox: a mention, or a reply to my message (one item per person, mention wins). Never for myself.
+              const preview = input.body.slice(0, 140)
+              const items: Array<NewInboxItem> = dedupe(mentions.map((m) => m.memberId))
+                .filter((m) => m.startsWith("p_") && m !== input.authorId)
+                .map((m) => ({
+                  personId: asPerson(m),
+                  kind: "mention",
+                  actorId: asMember(input.authorId),
+                  conversationId: input.conversationId,
+                  messageId: id,
+                  preview,
+                }))
+              if (
+                rootAuthor !== null &&
+                rootAuthor.startsWith("p_") &&
+                rootAuthor !== input.authorId &&
+                !items.some((i) => i.personId === rootAuthor)
+              )
+                items.push({
+                  personId: asPerson(rootAuthor),
+                  kind: "reply",
+                  actorId: asMember(input.authorId),
+                  conversationId: input.conversationId,
+                  messageId: id,
+                  preview,
+                })
+              const created = yield* inbox.create(items)
+              return { id, created }
+            }),
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die))
+
+        const message = yield* view(result.id).pipe(Effect.orDie)
+        yield* publishMessage(input.conversationId, message)
+        if (isReply) yield* publishMessage(input.conversationId, yield* view(input.threadRootId!).pipe(Effect.orDie))
+        for (const item of result.created) yield* events.publish([item.personId], { _tag: "InboxCreated", item })
+        return message
+      })
+
+      const loadOwned = Effect.fnUntraced(function* (actor: PersonId, messageId: MessageId) {
+        const row = yield* byId(messageId).pipe(Effect.catchTag("SqlError", Effect.die))
+        const ctx = yield* conversations.require(row.conversationId as ConversationId, actor)
+        return { row, ...ctx }
+      })
+
+      const edit = Effect.fn("MessageService.edit")(
+        function* (actor: PersonId, messageId: MessageId, body: string) {
+          const { row } = yield* loadOwned(actor, messageId)
+          if (row.authorId !== actor) return yield* new Forbidden({ message: "Only the author can edit a message" })
+          if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+          const t = yield* now
+          const mentions = yield* resolveMentions(row.conversationId as ConversationId, body)
+          yield* sql`UPDATE messages SET body = ${body}, mentions = ${JSON.stringify(mentions)}::jsonb, edited_at = ${t} WHERE id = ${messageId}`.pipe(
+            Effect.orDie,
+          )
+          const message = yield* view(messageId).pipe(Effect.orDie)
+          yield* publishMessage(message.conversationId, message)
+          return message
+        },
+        Effect.catchTag("SqlError", Effect.die),
+      )
+
+      const del = Effect.fn("MessageService.delete")(function* (actor: PersonId, messageId: MessageId) {
+        const { row, conversation } = yield* loadOwned(actor, messageId)
+        if (row.authorId !== actor) {
+          const [admin] = yield* sql`
+            SELECT 1 FROM group_members WHERE group_id = ${conversation.groupId} AND member_id = ${actor} AND role IN ('owner', 'admin')`.pipe(
+            Effect.orDie,
+          )
+          if (!admin) return yield* new Forbidden({ message: "Only the author or a Group admin can delete a message" })
+        }
+        if (row.deletedAt !== null) return
+        const t = yield* now
+        yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`UPDATE messages SET body = '', mentions = '[]'::jsonb, deleted_at = ${t} WHERE id = ${messageId}`
+              if (row.threadRootId !== null)
+                yield* sql`UPDATE messages SET reply_count = GREATEST(reply_count - 1, 0) WHERE id = ${row.threadRootId}`
+            }),
+          )
+          .pipe(Effect.orDie)
+        const conversationId = row.conversationId as ConversationId
+        yield* publishMessage(conversationId, yield* view(messageId).pipe(Effect.orDie))
+        if (row.threadRootId !== null)
+          yield* publishMessage(conversationId, yield* view(row.threadRootId).pipe(Effect.orDie))
+      })
+
+      const react = Effect.fn("MessageService.react")(function* (
+        actor: PersonId,
+        messageId: MessageId,
+        emoji: string,
+        on: boolean,
+      ) {
+        const { row } = yield* loadOwned(actor, messageId)
+        if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+        if (on) {
+          const [{ n }] = (yield* sql<{ n: number }>`
+            SELECT count(DISTINCT emoji)::int AS n FROM reactions WHERE message_id = ${messageId} AND emoji <> ${emoji}`.pipe(
+            Effect.orDie,
+          )) as [{ n: number }]
+          if (n >= MAX_REACTION_KINDS)
+            return yield* new Invalid({ message: "Too many different reactions on this message" })
+          const t = yield* now
+          yield* sql`INSERT INTO reactions (message_id, member_id, emoji, created_at) VALUES (${messageId}, ${actor}, ${emoji}, ${t}) ON CONFLICT DO NOTHING`.pipe(
+            Effect.orDie,
+          )
+        } else {
+          yield* sql`DELETE FROM reactions WHERE message_id = ${messageId} AND member_id = ${actor} AND emoji = ${emoji}`.pipe(
+            Effect.orDie,
+          )
+        }
+        const message = yield* view(messageId).pipe(Effect.orDie)
+        yield* publishMessage(message.conversationId, message)
+        return message
+      })
+
+      const list = Effect.fn("MessageService.list")(function* (
+        me: PersonId,
+        conversationId: ConversationId,
+        beforeSeq: number | null,
+        limit: number,
+      ) {
+        yield* conversations.require(conversationId, me)
+        const rows = yield* sql<MessageRow>`
+          SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
+          WHERE m.conversation_id = ${conversationId} AND (m.thread_root_id IS NULL OR m.also_sent_to_room)
+            AND (${beforeSeq}::int IS NULL OR m.seq < ${beforeSeq})
+          ORDER BY m.seq DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
+        return (yield* loadMessages(sql, [...rows].reverse()).pipe(Effect.orDie)) as Array<Message>
+      })
+
+      const thread = Effect.fn("MessageService.thread")(function* (
+        me: PersonId,
+        rootId: MessageId,
+        beforeSeq: number | null,
+        limit: number,
+      ) {
+        const { row } = yield* loadOwned(me, rootId)
+        if (row.threadRootId !== null) return yield* new Invalid({ message: "Not a thread root" })
+        const replies = yield* sql<MessageRow>`
+          SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
+          WHERE m.thread_root_id = ${rootId} AND (${beforeSeq}::int IS NULL OR m.seq < ${beforeSeq})
+          ORDER BY m.seq DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
+        const [root, ...rest] = yield* loadMessages(sql, [row, ...[...replies].reverse()]).pipe(Effect.orDie)
+        return { root: root!, replies: rest }
+      })
+
+      const conversationOf = (messageId: MessageId) =>
+        sql<{ conversationId: string }>`SELECT conversation_id FROM messages WHERE id = ${messageId}`.pipe(
+          Effect.orDie,
+          Effect.flatMap(([r]) =>
+            r
+              ? Effect.succeed(r.conversationId as ConversationId)
+              : Effect.fail(new NotFound({ what: "message", id: messageId })),
+          ),
+        )
+
+      return MessageService.of({ send, edit, delete: del, react, list, thread, conversationOf })
+    }),
+  )
+}

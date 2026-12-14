@@ -1,0 +1,62 @@
+import { ApiError, ConversationId, Message, MessageBody, MessageId, PersonId } from "@nawah/contracts"
+import { Effect, Schema } from "effect"
+import { Entity } from "effect/cluster"
+import { Rpc } from "effect/rpc"
+import { MessageHooks } from "../messages/MessageHooks.ts"
+import { MessageService } from "../messages/MessageService.ts"
+import { ConversationService, toConversation } from "./ConversationService.ts"
+
+const rpc = <const Tag extends string, P extends Schema.Struct.Fields, S extends Schema.Top>(
+  tag: Tag,
+  payload: P,
+  success: S,
+) => Rpc.make(tag, { payload, success, error: ApiError })
+
+/**
+ * One entity per conversation (key: conversationId). Its handlers run one at a time, so writes to a
+ * conversation are serialized (SPEC §8.1): seqs are assigned in order, and the row lock in
+ * `MessageService.send` keeps them gapless even if two runners ever overlapped.
+ */
+export const Conversation = Entity.make("Conversation", [
+  rpc(
+    "Send",
+    {
+      conversationId: ConversationId,
+      authorId: PersonId,
+      body: MessageBody,
+      clientId: Schema.NullOr(Schema.String),
+      threadRootId: Schema.NullOr(MessageId),
+      alsoSentToRoom: Schema.Boolean,
+    },
+    Message,
+  ),
+  rpc("Edit", { actor: PersonId, messageId: MessageId, body: MessageBody }, Message),
+  rpc("Delete", { actor: PersonId, messageId: MessageId }, Schema.Void),
+  rpc("React", { actor: PersonId, messageId: MessageId, emoji: Schema.String, on: Schema.Boolean }, Message),
+  rpc("MarkRead", { actor: PersonId, conversationId: ConversationId, seq: Schema.Number }, Schema.Void),
+])
+
+export const ConversationEntityLayer = Conversation.toLayer(
+  Effect.gen(function* () {
+    const messages = yield* MessageService
+    const conversations = yield* ConversationService
+    const hooks = yield* MessageHooks
+    return Conversation.of({
+      Send: ({ payload }) =>
+        messages.send({ ...payload }).pipe(
+          // After the commit: tell the Bot logic (round 2). A failing hook never fails the send.
+          Effect.tap((message) =>
+            conversations.require(message.conversationId, message.authorId).pipe(
+              Effect.flatMap(({ conversation }) => hooks.afterSend(message, toConversation(conversation))),
+              Effect.ignoreCause,
+            ),
+          ),
+        ),
+      Edit: ({ payload }) => messages.edit(payload.actor, payload.messageId, payload.body),
+      Delete: ({ payload }) => messages.delete(payload.actor, payload.messageId),
+      React: ({ payload }) => messages.react(payload.actor, payload.messageId, payload.emoji, payload.on),
+      MarkRead: ({ payload }) => conversations.markRead(payload.actor, payload.conversationId, payload.seq),
+    })
+  }),
+  { maxIdleTime: "10 minutes" },
+)

@@ -1,0 +1,19 @@
+import type { Person, PersonId } from "@nawah/contracts"
+
+export interface PersonRow {
+  readonly id: string
+  readonly handle: string
+  readonly displayName: string
+  readonly avatarColor: string
+  readonly createdAt: number
+}
+
+export const PERSON_COLUMNS = "id, handle, display_name, avatar_color, created_at"
+
+export const toPerson = (r: PersonRow): Person => ({
+  id: r.id as PersonId,
+  handle: r.handle,
+  displayName: r.displayName,
+  avatarColor: r.avatarColor,
+  createdAt: r.createdAt,
+})

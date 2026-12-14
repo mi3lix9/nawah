@@ -1,0 +1,110 @@
+import type {
+  ApprovalId,
+  ConversationId,
+  GroupId,
+  InboxItem,
+  InboxItemId,
+  InboxKind,
+  MemberId,
+  MessageId,
+  PersonId,
+} from "@nawah/contracts"
+import { Context, Effect, Layer } from "effect"
+import { SqlClient } from "effect/sql"
+import { newId, nonEmpty, now } from "../util.ts"
+
+export interface NewInboxItem {
+  readonly personId: PersonId
+  readonly kind: InboxKind
+  readonly actorId: MemberId
+  readonly conversationId?: ConversationId | null
+  readonly messageId?: MessageId | null
+  readonly approvalId?: ApprovalId | null
+  readonly groupId?: GroupId | null
+  readonly preview: string
+}
+
+interface InboxRow {
+  readonly id: string
+  readonly personId: string
+  readonly kind: string
+  readonly actorId: string
+  readonly conversationId: string | null
+  readonly messageId: string | null
+  readonly approvalId: string | null
+  readonly groupId: string | null
+  readonly preview: string
+  readonly createdAt: number
+  readonly readAt: number | null
+}
+
+const COLUMNS =
+  "id, person_id, kind, actor_id, conversation_id, message_id, approval_id, group_id, preview, created_at, read_at"
+
+const toItem = (r: InboxRow): InboxItem => ({
+  id: r.id as InboxItemId,
+  personId: r.personId as PersonId,
+  kind: r.kind as InboxKind,
+  actorId: r.actorId as MemberId,
+  conversationId: r.conversationId as ConversationId | null,
+  messageId: r.messageId as MessageId | null,
+  approvalId: r.approvalId as ApprovalId | null,
+  groupId: r.groupId as GroupId | null,
+  preview: r.preview,
+  createdAt: r.createdAt,
+  readAt: r.readAt,
+})
+
+export class InboxService extends Context.Service<
+  InboxService,
+  {
+    /** Stores items (call inside the transaction that caused them); the caller publishes `InboxCreated` after commit. */
+    create(items: ReadonlyArray<NewInboxItem>): Effect.Effect<Array<InboxItem>>
+    list(me: PersonId, beforeCreatedAt: number | null, limit: number): Effect.Effect<Array<InboxItem>>
+    markRead(me: PersonId, ids: ReadonlyArray<InboxItemId>): Effect.Effect<void>
+  }
+>()("@nawah/server/inbox/InboxService") {
+  static readonly layer = Layer.effect(
+    InboxService,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+
+      const create = Effect.fn("InboxService.create")(function* (items: ReadonlyArray<NewInboxItem>) {
+        if (items.length === 0) return []
+        const t = yield* now
+        const rows = items.map((i) => ({
+          id: newId("i"),
+          person_id: i.personId,
+          kind: i.kind,
+          actor_id: i.actorId,
+          conversation_id: i.conversationId ?? null,
+          message_id: i.messageId ?? null,
+          approval_id: i.approvalId ?? null,
+          group_id: i.groupId ?? null,
+          preview: i.preview,
+          created_at: t,
+        }))
+        const out =
+          yield* sql<InboxRow>`INSERT INTO inbox_items ${sql.insert(nonEmpty(rows))} RETURNING ${sql.unsafe(COLUMNS)}`
+        return out.map(toItem)
+      }, Effect.orDie)
+
+      const list = Effect.fn("InboxService.list")(function* (me: PersonId, before: number | null, limit: number) {
+        const rows = yield* sql<InboxRow>`
+          SELECT ${sql.unsafe(COLUMNS)} FROM inbox_items
+          WHERE person_id = ${me} AND (${before}::float8 IS NULL OR created_at < ${before})
+          ORDER BY created_at DESC, id DESC LIMIT ${Math.min(limit, 100)}`
+        return rows.map(toItem)
+      }, Effect.orDie)
+
+      const markRead = Effect.fn("InboxService.markRead")(function* (me: PersonId, ids: ReadonlyArray<InboxItemId>) {
+        if (ids.length === 0) return
+        const t = yield* now
+        // Only the person's own items; others' ids are silently ignored.
+        yield* sql`UPDATE inbox_items SET read_at = ${t} WHERE person_id = ${me} AND read_at IS NULL AND ${sql.in("id", ids.slice(0, 100))}`
+      }, Effect.orDie)
+
+      return InboxService.of({ create, list, markRead })
+    }),
+  )
+}

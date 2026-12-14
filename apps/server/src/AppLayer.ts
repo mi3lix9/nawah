@@ -1,0 +1,56 @@
+import { Digest } from "effect/crypto"
+import { Effect, Layer } from "effect"
+import { SingleRunner } from "effect/cluster"
+import { SqlClient } from "effect/sql"
+import { AuthService } from "./auth/AuthService.ts"
+import { ConversationEntityLayer } from "./conversations/Conversation.ts"
+import { ConversationService } from "./conversations/ConversationService.ts"
+import { ClusterSql } from "./db/Db.ts"
+import { LiveEvents } from "./events/LiveEvents.ts"
+import { GroupService } from "./groups/GroupService.ts"
+import { InboxService } from "./inbox/InboxService.ts"
+import { MessageHooks } from "./messages/MessageHooks.ts"
+import { MessageService } from "./messages/MessageService.ts"
+import { PeopleService } from "./people/PeopleService.ts"
+import { PresenceEntityLayer } from "./presence/Presence.ts"
+
+/** The cluster: one runner, messages and runners stored in Postgres, on the plain (snake_case) pool. */
+type ShardingConfig = NonNullable<NonNullable<Parameters<typeof SingleRunner.layer>[0]>["shardingConfig"]>
+
+const clusterLive = (shardingConfig?: ShardingConfig) =>
+  SingleRunner.layer({ shardingConfig }).pipe(
+    Layer.provide(Layer.effect(SqlClient.SqlClient, Effect.service(ClusterSql))),
+    Layer.provide(Digest.layerWebCrypto),
+    Layer.orDie,
+  )
+
+/** Nobody is online when the server starts. */
+const PresenceReset = Layer.effectDiscard(
+  Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) => sql`UPDATE person_status SET presence = 'offline'`),
+)
+
+/**
+ * Everything the HTTP layer needs, on top of a database layer (`DbLive` in production,
+ * a Testcontainers one in tests). Pass `MessageHooks` to replace the default no-op hook.
+ */
+export const makeAppLayer = <E, R>(
+  db: Layer.Layer<SqlClient.SqlClient | ClusterSql, E, R>,
+  options?: { readonly shardingConfig?: ShardingConfig },
+) => {
+  const leaves = Layer.mergeAll(
+    LiveEvents.layer,
+    MessageHooks.layer,
+    PeopleService.layer,
+    InboxService.layer,
+    AuthService.layer,
+  )
+  const services = Layer.mergeAll(GroupService.layer, MessageService.layer).pipe(
+    Layer.provideMerge(ConversationService.layer),
+    Layer.provideMerge(leaves),
+    Layer.provideMerge(db),
+  )
+  return Layer.mergeAll(ConversationEntityLayer, PresenceEntityLayer, PresenceReset).pipe(
+    Layer.provideMerge(clusterLive(options?.shardingConfig)),
+    Layer.provideMerge(services),
+  )
+}
