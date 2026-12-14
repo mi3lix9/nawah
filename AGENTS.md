@@ -25,7 +25,7 @@ research/            teardowns and bot API research (read only)
 
 - Server, web and connector import `@nawah/contracts`, never each other.
 - One service per file: `export class X extends Context.Service<X, {...}>()("@nawah/<pkg>/<domain>/X")` with a static `layer`, and `X.test.ts` next to it.
-- Errors that cross the wire are the tagged errors in `packages/contracts/src/errors.ts`.
+- Errors that cross the wire are the tagged errors in `packages/contracts/src/errors.ts` (plus `ConnectorRevoked` in `connector.ts`, for the connector socket).
 - Use `Effect.fn("Service.method")` for service methods, `Schema` for every parse of outside data.
 - UI copy uses only the vocabulary in SPEC §2 (Chat, Group chat, Group, Room, Section, Thread, Bot, Approval, Inbox).
 
@@ -36,7 +36,8 @@ research/            teardowns and bot API research (read only)
 | `bun install` | install |
 | `bun run db:up` | start Postgres |
 | `bun run dev` | server + web |
-| `bun run typecheck` / `bun run test` / `bun run lint` | gates per package via Turbo |
+| `bun run typecheck` / `bun run test` | per package via Turbo |
+| `bun run lint` | oxlint + oxfmt check at the root |
 | `bun run check` | full gate; run before claiming a change is done |
 
 ## Reference code

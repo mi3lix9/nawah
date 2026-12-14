@@ -33,7 +33,7 @@ Vocabulary is the prototype's §1 table, unchanged: Chat, Group chat, Group, Roo
 
 ## 3. Stack
 
-Rat Stack, with Cloudflare swapped out for Effect Cluster on Node.
+Rat Stack, with Cloudflare swapped out for Effect Cluster on Bun.
 
 | Area | Choice | Note |
 |---|---|---|
@@ -57,7 +57,7 @@ Removed from Rat Stack: Cloudflare Workers, Durable Objects, D1, KV, R2, Alchemy
 ```
  Browser ─┐                                    ┌─ Postgres (app tables, cluster storage)
           ├─ WebSocket RPC ─▶ Nawah server ────┤
- T3 desktop (custom frontend) ┘   (Node)       └─ Cluster entities: Conversation, Bot, Presence
+ T3 desktop (custom frontend) ┘   (Bun)        └─ Cluster entities: Conversation, Bot, Presence
                                      ▲
                                      │ outbound WebSocket RPC (connector token)
                                      │
@@ -75,12 +75,12 @@ Modeled on T3 Code (`apps/*`, `packages/*`, `src/<domain>/` folders, `Context.Se
 ```
 nawah/
 ├─ apps/
-│  ├─ server/               Nawah server (Node)
+│  ├─ server/               Nawah server (Bun)
 │  │  └─ src/
 │  │     ├─ main.ts         composition root: layers, HTTP, RPC, cluster runner
-│  │     ├─ config/         Config (varlock .env.schema)
+│  │     ├─ config/         ServerConfig (effect Config, local defaults)
 │  │     ├─ db/             SqlClient layer, migrations/
-│  │     ├─ auth/           Better Auth, CurrentPerson middleware
+│  │     ├─ auth/           email + password, sessions, ws tickets, CurrentPerson
 │  │     ├─ people/         PeopleService
 │  │     ├─ groups/         GroupService (groups, sections, rooms, members, invites)
 │  │     ├─ conversations/  ConversationService + Conversation entity
@@ -175,7 +175,6 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 
 | Method | Input | Output |
 |---|---|---|
-| `auth.signUp` / `auth.signIn` / `auth.signOut` | email, password, handle, displayName | session (cookie set by HTTP route) |
 | `me.get` | – | Person, Status |
 | `me.setStatus` | custom `{ emoji?, text?, until? }`, dnd? | Status |
 | `people.search` | query (≥ 2 chars), limit ≤ 20 | Person[] |
@@ -270,7 +269,7 @@ Triggers are stored as `bot_turns` rows in state `queued`, so the queue survives
 
 ### 9.1 What it is
 
-A Node CLI, published as `nawah-connector` (run with `bunx nawah-connector`). It holds two connections: an outbound WebSocket to the Nawah server, and a localhost connection to the T3 server on the same machine.
+A Bun CLI, published as `nawah-connector` (run with `bunx nawah-connector`). It holds two connections: an outbound WebSocket to the Nawah server, and a localhost connection to the T3 server on the same machine.
 
 ### 9.2 Connect flow
 
@@ -341,7 +340,7 @@ A turn's reply message is created when the turn starts (kind `bot-reply`, empty,
 | Browser | default | Talks to the Nawah server set by `VITE_NAWAH_URL` (default same origin) |
 | Inside T3 desktop | `window.desktopBridge` (T3 preload) present and origin `t3code://app` | Same app. Adds a **Connect this T3** shortcut in Settings → My computers that shows the connector command prefilled for this machine. Uses hash routing, absolute asset URLs (`/assets/…`), and never sets `VITE_HTTP_URL` / `VITE_WS_URL` |
 
-How the owner uses it inside T3: build `apps/web` (`pnpm --filter @nawah/web build`), then **View → Use Custom Frontend…** → pick `apps/web/dist` → **Trust and Use**. For live edits, paste the Vite URL (requires T3's Vite plugin, so v0 documents the build-folder route). **View → Restore Bundled Frontend** goes back to T3's own UI.
+How the owner uses it inside T3: build `apps/web` (`cd apps/web && bun run build`), then **View → Use Custom Frontend…** → pick `apps/web/dist` → **Trust and Use**. For live edits, paste the Vite URL (requires T3's Vite plugin, so v0 documents the build-folder route). **View → Restore Bundled Frontend** goes back to T3's own UI.
 
 Routing is hash-based in both modes (`#/c/<conversationId>`, `#/g/<groupId>/r/<roomId>`, `#/inbox`, `#/me`) so the same build works in both.
 
@@ -370,7 +369,6 @@ Per Rat Stack: each feature owns a Model, Messages, `update`, and named Commands
 |---|---|
 | `GET /rpc?ticket=` (WebSocket) | `NawahRpcs`, one-use ticket from `/api/auth/ws-ticket` |
 | `GET /connector` (WebSocket) | `ConnectorRpcs`, connector token in `Authorization: Bearer`; 401 for an unknown token (a session token is one); a revoked token is let in and answered `ConnectorRevoked` (see §9.2) |
-| `POST /api/auth/*` | Better Auth routes |
 | `POST /api/connectors/claim` | `{ code, machineName }` → `{ connectorId, token }` (one use, 10 min; 400 for a malformed body, 401 for any bad code) |
 | `GET /healthz` | liveness |
 | `GET /*` | serves `apps/web/dist` in production |
@@ -379,7 +377,7 @@ CORS allows the configured web origin and `t3code://app`.
 
 ## 12. Storage
 
-Postgres schema in `apps/server/src/db/migrations/` (Effect SQL migrator, one file per change). Tables follow §6 one to one, plus Better Auth's own tables and the Cluster's message and runner tables.
+Postgres schema in `apps/server/src/db/migrations/` (Effect SQL migrator, one file per change). Tables follow §6 one to one, plus `sessions`, `ws_tickets` and the Cluster's message and runner tables.
 
 Indexes v0 needs:
 - `messages (conversation_id, seq)` unique; `messages (thread_root_id, seq)` partial where not null.
@@ -408,11 +406,11 @@ Every list query is paged (limit ≤ 100) and scoped by the caller's membership.
 | connector | against a fake T3 RPC server built from `@t3tools/contracts`: create thread, dispatch, map events, respond, reconnect; one opt-in e2e against a real local T3 (`NAWAH_E2E_T3=1`) |
 | web | Effect UI update functions as pure tests; one Playwright run: two people chat, thread, mention, Bot reply with approval |
 
-Gate: `pnpm turbo run check test build --summarize`.
+Gate: `bun run check`.
 
 ## 15. Acceptance checklist (v0)
 
-- [ ] `docker compose up -d --wait && pnpm dev` starts the server and web app on a clean clone.
+- [ ] `bun install && bun run db:up && bun run dev` starts the server and web app on a clean clone.
 - [ ] Two browsers: sign up two people, create a Group, invite, join, chat live in two rooms.
 - [ ] Thread reply with "Also send to room" shows in both places, reply count updates live.
 - [ ] `@person` puts an item in their Inbox and an @ marker on the room; `@bot` triggers the Bot.
