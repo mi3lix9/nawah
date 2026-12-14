@@ -262,7 +262,6 @@ export const MessageRow = (
 ) => {
   const dir = directory(model.store)
   const who = whoOf(dir, m.authorId)
-  const mine = sameId(m.authorId, model.store.me?.person.id)
   const bot = model.store.bots.find((b) => sameId(b.bot.id, m.authorId))
   return h.li
     .key(m.id)
