@@ -97,6 +97,31 @@ describe("TurnEvent mapping", () => {
     ).toEqual([])
   })
 
+  it("flags a question by an `asked()` marker, not by the wording of the reason", () => {
+    const m = setup()
+    m.push(run("running"))
+    expect(m.asked()).toBe(false)
+    m.push(item({ id: "q0", type: "user_input_request", status: "completed", requestId: "r0" }))
+    expect(m.asked()).toBe(false)
+    m.push(item({ id: "q", type: "user_input_request", status: "pending", requestId: "r1" }))
+    expect(m.asked()).toBe(true)
+    // A run that merely fails with the same words is not a question.
+    const other = setup()
+    other.push(run("running"))
+    other.push(
+      item({
+        id: "e",
+        type: "error",
+        failure: {
+          message:
+            "The agent asked a question. Answering questions from Nawah isn't supported yet; answer it in T3 or stop the turn.",
+        },
+      }),
+    )
+    other.push(run("failed"))
+    expect(other.asked()).toBe(false)
+  })
+
   it("fails the turn when the agent asks a question, and ignores one already answered", () => {
     const m = setup()
     expect(m.push(item({ id: "q0", type: "user_input_request", status: "completed", requestId: "r0" }))).toEqual([])

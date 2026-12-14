@@ -11,14 +11,16 @@ import { T3Message, T3Run, T3TurnItem, type T3ThreadItem } from "./schema.ts"
 export interface TurnMapper {
   readonly push: (item: T3ThreadItem) => ReadonlyArray<TurnEvent>
   readonly done: () => boolean
+  /** True once the agent asked a question T3 now waits on: the follower must stop the thread. */
+  readonly asked: () => boolean
 }
 
 const decodeMessage = Schema.decodeUnknownOption(T3Message)
 const decodeRun = Schema.decodeUnknownOption(T3Run)
 const decodeItem = Schema.decodeUnknownOption(T3TurnItem)
 
-/** Shown to the user when T3's agent asks a question; also how `followThread` knows to stop the thread. */
-export const QUESTION_REASON =
+/** Shown to the user when T3's agent asks a question. */
+const QUESTION_REASON =
   "The agent asked a question. Answering questions from Nawah isn't supported yet; answer it in T3 or stop the turn."
 
 const OPEN = new Set(["idle", "pending", "running", "waiting"])
@@ -33,6 +35,7 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
   const id = Schema.decodeSync(TurnId)(turnId)
   let runId: string | null = null
   let finished = false
+  let asked = false
   let lastText = ""
   let lastError: string | null = null
   const texts = new Map<string, string>()
@@ -116,6 +119,7 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
       case "user_input_request":
         if (!OPEN.has(item.status)) return []
         finished = true
+        asked = true
         return [{ _tag: "Failed", turnId: id, reason: QUESTION_REASON }]
       default:
         return []
@@ -138,6 +142,7 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
 
   return {
     done: () => finished,
+    asked: () => asked,
     push: (item) => {
       if (finished) return []
       if (item.kind === "event" && "event" in item) return record(item.event.type, item.event.payload)

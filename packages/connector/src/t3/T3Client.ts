@@ -3,7 +3,7 @@ import { RpcClient, RpcSerialization } from "effect/rpc"
 import * as Socket from "effect/socket/Socket"
 import type { T3Project, TurnEvent } from "@nawah/contracts"
 import { backoff } from "../backoff.ts"
-import { makeTurnMapper, QUESTION_REASON, type TurnMapper } from "./mapEvents.ts"
+import { makeTurnMapper, type TurnMapper } from "./mapEvents.ts"
 import {
   T3_METHODS,
   T3_PROTOCOL_VERSION,
@@ -205,7 +205,7 @@ const make = (config: T3Config): T3Client["Service"] => {
               }),
               // An unanswerable question leaves T3 waiting forever: stop the thread before reporting.
               Stream.tap((e) =>
-                e._tag === "Failed" && e.reason === QUESTION_REASON
+                e._tag === "Failed" && mapper.asked()
                   ? dispatch({ type: "thread.stop", commandId: newId("nawah-cmd"), threadId }).pipe(Effect.ignore)
                   : Effect.void,
               ),
