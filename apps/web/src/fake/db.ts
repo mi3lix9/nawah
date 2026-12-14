@@ -1,0 +1,1111 @@
+// In-memory Nawah server for `?fake=1`. Plain mutable state plus timers that
+// simulate other people and the Atlas Bot. Never shipped unless the flag is set.
+import {
+  findMentionTokens,
+  type Approval,
+  type ApprovalDecision,
+  type ApprovalRule,
+  type Bot,
+  type BotStatus,
+  type Connector,
+  type Conversation,
+  type ConversationMembers,
+  type Group,
+  type GroupMember,
+  type HomeRow,
+  type InboxItem,
+  type Invite,
+  type LiveEvent,
+  type Message,
+  type MessageKind,
+  type Person,
+  type PersonWithStatus,
+  type Room,
+  type Section,
+  type Status,
+  type T3Project,
+  type TurnStep,
+} from "@nawah/contracts"
+
+/** Branded ids are strings at runtime; the fake builds them freely. */
+const id = <T>(s: string | null) => s as T
+
+export class FakeError extends Error {
+  constructor(
+    readonly tag: "NotFound" | "Forbidden" | "Invalid" | "Conflict",
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+interface Turn {
+  readonly id: string
+  readonly botId: string
+  readonly conversationId: string
+  readonly replyId: string
+  text: string
+  approvalId: string | null
+  done: boolean
+  timers: Array<ReturnType<typeof setTimeout>>
+}
+
+const MIN = 60_000
+const HOUR = 60 * MIN
+const DAY = 24 * HOUR
+
+export class FakeDb {
+  readonly meId: string = "p_ali"
+  private seq = 0
+  private readonly listeners = new Set<(e: LiveEvent) => void>()
+  readonly people = new Map<string, Person>()
+  readonly status = new Map<string, Status>()
+  readonly groups = new Map<string, Group>()
+  readonly sections = new Map<string, Section>()
+  readonly rooms = new Map<string, Room>()
+  readonly members: Array<GroupMember> = []
+  readonly conversations = new Map<string, Conversation>()
+  /** conversationId → memberId → lastReadSeq */
+  readonly participants = new Map<string, Map<string, number>>()
+  readonly messages = new Map<string, Array<Message>>()
+  readonly sentByClientId = new Map<string, Message>()
+  readonly inbox: Array<InboxItem> = []
+  readonly connectors: Array<Connector> = []
+  readonly projects = new Map<string, Array<T3Project>>()
+  readonly bots = new Map<string, Bot>()
+  readonly botStatus = new Map<string, BotStatus>()
+  readonly approvals = new Map<string, Approval>()
+  readonly rules: Array<ApprovalRule> = []
+  readonly invites = new Map<string, Invite>()
+  readonly turns = new Map<string, Turn>()
+  /** Speed of simulated people and Bots; tests can set it to 0. */
+  delay = 1
+
+  constructor(readonly now: () => number = Date.now) {
+    this.seed()
+  }
+
+  // ---- plumbing ------------------------------------------------------------
+
+  nextId(prefix: string) {
+    this.seq += 1
+    return `${prefix}_${this.seq.toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`
+  }
+
+  listen(f: (e: LiveEvent) => void) {
+    this.listeners.add(f)
+    return () => this.listeners.delete(f)
+  }
+
+  private emit(e: LiveEvent) {
+    for (const f of this.listeners) f(e)
+  }
+
+  private later(ms: number, f: () => void) {
+    return setTimeout(f, ms * this.delay)
+  }
+
+  private personWithStatus(personId: string): PersonWithStatus {
+    const person = this.people.get(personId)
+    if (!person) throw new FakeError("NotFound", `person ${personId}`)
+    return { person, status: this.status.get(personId)! }
+  }
+
+  private botWithStatus(botId: string) {
+    const bot = this.bots.get(botId)!
+    return { bot, status: this.botStatus.get(botId)! }
+  }
+
+  private conversation(conversationId: string) {
+    const c = this.conversations.get(conversationId)
+    if (!c) throw new FakeError("NotFound", `conversation ${conversationId}`)
+    const parts = this.participants.get(conversationId)
+    if (!parts?.has(this.meId)) throw new FakeError("Forbidden", "You are not in this conversation")
+    return c
+  }
+
+  private membersOf(conversationId: string): ConversationMembers {
+    const ids = [...(this.participants.get(conversationId)?.keys() ?? [])]
+    return {
+      people: ids.filter((m) => m.startsWith("p_")).map((m) => this.personWithStatus(m)),
+      bots: ids.filter((m) => m.startsWith("b_") && this.bots.has(m)).map((m) => this.botWithStatus(m)),
+    }
+  }
+
+  private mainFlow(conversationId: string) {
+    return (this.messages.get(conversationId) ?? []).filter((m) => m.threadRootId === null || m.alsoSentToRoom)
+  }
+
+  private unreadOf(conversationId: string) {
+    const last = this.participants.get(conversationId)?.get(this.meId) ?? 0
+    const unread = this.mainFlow(conversationId).filter(
+      (m) => m.seq > last && m.authorId !== this.meId && m.kind !== "bot-step",
+    )
+    return {
+      unread: unread.length > 0,
+      mentioned: unread.some((m) => m.mentions.some((x) => x.memberId === this.meId)),
+    }
+  }
+
+  homeRows(): Array<HomeRow> {
+    const rows: Array<HomeRow> = []
+    for (const c of this.conversations.values()) {
+      if (c.kind === "room" || !this.participants.get(c.id)?.has(this.meId)) continue
+      const all = this.membersOf(c.id)
+      const members: ConversationMembers =
+        c.kind === "group-chat"
+          ? { people: [], bots: [] }
+          : { people: all.people.filter((p) => p.person.id !== this.meId), bots: all.bots }
+      const flow = this.mainFlow(c.id)
+      rows.push({
+        type: "conversation",
+        conversation: c,
+        members,
+        lastMessage: flow.at(-1) ?? null,
+        ...this.unreadOf(c.id),
+      })
+    }
+    for (const g of this.groups.values()) {
+      if (!this.members.some((m) => m.groupId === g.id && m.memberId === this.meId)) continue
+      rows.push(this.groupRow(g))
+    }
+    return rows.sort((a, b) => activity(b) - activity(a))
+  }
+
+  private groupRow(g: Group): HomeRow {
+    const rooms = [...this.rooms.values()].filter((r) => r.groupId === g.id)
+    const states = rooms.map((r) => this.unreadOf(r.conversationId))
+    const last = Math.max(g.createdAt, ...rooms.flatMap((r) => this.mainFlow(r.conversationId).map((m) => m.createdAt)))
+    return {
+      type: "group",
+      group: g,
+      unreadRooms: states.filter((s) => s.unread).length,
+      mentioned: states.some((s) => s.mentioned),
+      singleRoomConversationId: rooms.length === 1 ? rooms[0]!.conversationId : null,
+      lastActivityAt: last,
+    }
+  }
+
+  private emitHomeFor(conversationId: string) {
+    const c = this.conversations.get(conversationId)
+    if (!c) return
+    if (c.kind === "room") {
+      const g = this.groups.get(c.groupId!)
+      if (g) this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(g) })
+      return
+    }
+    const row = this.homeRows().find((r) => r.type === "conversation" && r.conversation.id === conversationId)
+    if (row) this.emit({ _tag: "HomeRowUpserted", row })
+  }
+
+  // ---- messages ------------------------------------------------------------
+
+  private insertMessage(input: {
+    conversationId: string
+    authorId: string
+    body: string
+    kind?: MessageKind
+    threadRootId?: string | null
+    alsoSentToRoom?: boolean
+    botTurnId?: string | null
+    ref?: string | null
+    streaming?: boolean
+    createdAt?: number
+  }): Message {
+    const list = this.messages.get(input.conversationId) ?? []
+    this.messages.set(input.conversationId, list)
+    const mentions = findMentionTokens(input.body).flatMap((t) => {
+      const member = this.memberByHandle(t.handle)
+      return member
+        ? [{ memberId: id<Message["mentions"][number]["memberId"]>(member), start: t.start, end: t.end }]
+        : []
+    })
+    const message: Message = {
+      id: id(this.nextId("m")),
+      conversationId: id(input.conversationId),
+      seq: (list.at(-1)?.seq ?? 0) + 1,
+      authorId: id(input.authorId),
+      kind: input.kind ?? "text",
+      body: input.body,
+      threadRootId: id(input.threadRootId ?? null),
+      alsoSentToRoom: input.alsoSentToRoom ?? false,
+      mentions,
+      reactions: [],
+      replyCount: 0,
+      lastReplyAt: null,
+      botTurnId: id(input.botTurnId ?? null),
+      ref: input.ref ?? null,
+      streaming: input.streaming ?? false,
+      editedAt: null,
+      deletedAt: null,
+      createdAt: input.createdAt ?? this.now(),
+    }
+    list.push(message)
+    if (message.threadRootId) {
+      const root = this.find(message.threadRootId)
+      if (root && message.kind !== "bot-step") {
+        this.replace({ ...root, replyCount: root.replyCount + 1, lastReplyAt: message.createdAt })
+      }
+    }
+    return message
+  }
+
+  private memberByHandle(handle: string) {
+    for (const p of this.people.values()) if (p.handle === handle) return p.id as string
+    for (const b of this.bots.values()) if (b.handle === handle) return b.id as string
+    return null
+  }
+
+  find(messageId: string) {
+    for (const list of this.messages.values()) {
+      const m = list.find((x) => x.id === messageId)
+      if (m) return m
+    }
+    return null
+  }
+
+  private replace(message: Message) {
+    const list = this.messages.get(message.conversationId)!
+    const at = list.findIndex((m) => m.id === message.id)
+    list[at] = message
+    this.emit({ _tag: "MessageUpserted", message })
+    return message
+  }
+
+  private publish(message: Message) {
+    this.emit({ _tag: "MessageUpserted", message })
+    if (message.threadRootId) {
+      const root = this.find(message.threadRootId)
+      if (root) this.emit({ _tag: "MessageUpserted", message: root })
+    }
+    this.emitHomeFor(message.conversationId)
+    for (const m of message.mentions) {
+      if (m.memberId === this.meId && message.authorId !== this.meId) {
+        this.addInbox({ kind: "mention", actorId: message.authorId, message })
+      }
+    }
+    if (message.threadRootId && message.authorId !== this.meId) {
+      const root = this.find(message.threadRootId)
+      if (root?.authorId === this.meId && message.kind !== "bot-step") {
+        this.addInbox({ kind: "reply", actorId: message.authorId, message })
+      }
+    }
+  }
+
+  private addInbox(input: { kind: InboxItem["kind"]; actorId: string; message?: Message; approval?: Approval }) {
+    const item: InboxItem = {
+      id: id(this.nextId("i")),
+      personId: id(this.meId),
+      kind: input.kind,
+      actorId: id(input.actorId),
+      conversationId: input.message?.conversationId ?? input.approval?.conversationId ?? null,
+      messageId: input.message?.id ?? null,
+      approvalId: input.approval?.id ?? null,
+      groupId: null,
+      preview: input.message?.body.slice(0, 140) ?? input.approval?.summary ?? "",
+      createdAt: this.now(),
+      readAt: null,
+    }
+    this.inbox.unshift(item)
+    this.emit({ _tag: "InboxCreated", item })
+  }
+
+  send(input: {
+    conversationId: string
+    body: string
+    clientId: string
+    threadRootId: string | null
+    alsoSentToRoom: boolean
+  }): Message {
+    const first = this.sentByClientId.get(input.clientId)
+    if (first) return first
+    const c = this.conversation(input.conversationId)
+    if (input.threadRootId && !this.find(input.threadRootId)) throw new FakeError("NotFound", "thread")
+    const message = this.insertMessage({
+      ...input,
+      authorId: this.meId,
+      alsoSentToRoom: input.threadRootId !== null && input.alsoSentToRoom,
+    })
+    this.sentByClientId.set(input.clientId, message)
+    this.participants.get(c.id)!.set(this.meId, message.seq)
+    this.publish(message)
+    this.react(c, message)
+    return message
+  }
+
+  /** What the simulated world does after I send something. */
+  private react(c: Conversation, message: Message) {
+    const parts = [...(this.participants.get(c.id)?.keys() ?? [])]
+    const mentionedBots = message.mentions.map((m) => m.memberId as string).filter((m) => this.bots.has(m))
+    const botId = c.kind === "bot-chat" ? c.botId : mentionedBots[0]
+    if (botId && parts.includes(botId)) {
+      this.startTurn(botId, c, message)
+      return
+    }
+    const other = parts.find((p) => p.startsWith("p_") && p !== this.meId && p !== "p_mama")
+    const replier = other ?? parts.find((p) => p.startsWith("p_") && p !== this.meId)
+    if (!replier) return
+    const name = this.people.get(replier)!.displayName.split(" ")[0]
+    this.later(900, () => this.emit({ _tag: "Typing", conversationId: c.id, memberId: id(replier) }))
+    this.later(2600, () => {
+      const reply = this.insertMessage({
+        conversationId: c.id,
+        authorId: replier,
+        body: cannedReply(message.body, name ?? "I"),
+        threadRootId: message.threadRootId,
+      })
+      this.publish(reply)
+    })
+  }
+
+  // ---- bots ------------------------------------------------------------------
+
+  private setBotStatus(botId: string, state: BotStatus["state"], detail: string | null) {
+    const status: BotStatus = { botId: id(botId), state, detail }
+    this.botStatus.set(botId, status)
+    this.emit({ _tag: "BotStatusChanged", status })
+  }
+
+  private startTurn(botId: string, c: Conversation, trigger: Message) {
+    const turnId = this.nextId("t")
+    const reply = this.insertMessage({
+      conversationId: c.id,
+      authorId: botId,
+      body: "",
+      kind: "bot-reply",
+      botTurnId: turnId,
+      streaming: true,
+    })
+    const turn: Turn = {
+      id: turnId,
+      botId,
+      conversationId: c.id,
+      replyId: reply.id,
+      text: "",
+      approvalId: null,
+      done: false,
+      timers: [],
+    }
+    this.turns.set(turnId, turn)
+    const at = (ms: number, f: () => void) => turn.timers.push(this.later(ms, () => !turn.done && f()))
+    at(200, () => {
+      this.setBotStatus(botId, "working", "Reading the code")
+      this.publish(reply)
+    })
+    const intro = `On it. ${trigger.body.replace(/@atlas\s*/i, "").trim() ? "Looking at your request now." : "What do you need?"} `
+    words(intro).forEach((w, i) => at(400 + i * 90, () => this.stream(turn, w)))
+    at(900, () =>
+      this.step(turn, {
+        kind: "search",
+        title: "Searched the project for checkout tests",
+        detail: "rg checkout apps/",
+      }),
+    )
+    at(1500, () => this.step(turn, { kind: "file", title: "Read apps/web/src/checkout.test.ts", detail: null }))
+    at(2100, () => this.requestApproval(turn, "Bash", "Run the test suite", "bun run test"))
+  }
+
+  private stream(turn: Turn, chunk: string) {
+    turn.text += chunk
+    const m = this.find(turn.replyId)
+    if (m) this.replace({ ...m, body: turn.text, streaming: true })
+  }
+
+  private step(turn: Turn, step: TurnStep) {
+    const m = this.insertMessage({
+      conversationId: turn.conversationId,
+      authorId: turn.botId,
+      body: step.title,
+      kind: "bot-step",
+      threadRootId: turn.replyId,
+      botTurnId: turn.id,
+    })
+    this.emit({ _tag: "BotStep", botId: id(turn.botId), turnId: id(turn.id), replyMessageId: id(turn.replyId), step })
+    this.emit({ _tag: "MessageUpserted", message: m })
+  }
+
+  private requestApproval(turn: Turn, tool: string, summary: string, detail: string) {
+    const rule = this.rules.find(
+      (r) => r.botId === turn.botId && r.tool === tool && (r.pattern === null || detail.startsWith(r.pattern)),
+    )
+    if (rule) {
+      this.step(turn, {
+        kind: "info",
+        title: `Allowed by your rule: ${tool} ${rule.pattern ?? ""}`.trim(),
+        detail: null,
+      })
+      this.finishAfterAllow(turn)
+      return
+    }
+    const approval: Approval = {
+      id: id(this.nextId("a")),
+      botId: id(turn.botId),
+      turnId: id(turn.id),
+      conversationId: id(turn.conversationId),
+      t3RequestId: id(this.nextId("req")),
+      tool,
+      summary,
+      detail,
+      state: "pending",
+      decidedBy: null,
+      decidedAt: null,
+      createdAt: this.now(),
+    }
+    turn.approvalId = approval.id
+    this.approvals.set(approval.id, approval)
+    const card = this.insertMessage({
+      conversationId: turn.conversationId,
+      authorId: turn.botId,
+      body: summary,
+      kind: "approval",
+      ref: approval.id,
+      botTurnId: turn.id,
+    })
+    this.emit({ _tag: "ApprovalUpserted", approval })
+    this.publish(card)
+    this.setBotStatus(turn.botId, "needs-you", "1 waiting")
+    const bot = this.bots.get(turn.botId)!
+    if (bot.ownerId === this.meId) this.addInbox({ kind: "approval", actorId: turn.botId, approval })
+  }
+
+  private finishAfterAllow(turn: Turn) {
+    const at = (ms: number, f: () => void) => turn.timers.push(this.later(ms, () => !turn.done && f()))
+    at(100, () => this.setBotStatus(turn.botId, "working", "Running tests"))
+    at(700, () =>
+      this.step(turn, {
+        kind: "command",
+        title: "Ran bun run test: 42 passed, 1 failed",
+        detail: "checkout.test.ts › pays once",
+      }),
+    )
+    const rest =
+      "The checkout test races the mocked payment webhook. Awaiting the webhook before asserting fixes it. Want me to prepare the fix?"
+    words(rest).forEach((w, i) => at(1000 + i * 60, () => this.stream(turn, w)))
+    at(1100 + words(rest).length * 60, () => this.finish(turn))
+  }
+
+  private finish(turn: Turn, text?: string) {
+    turn.done = true
+    turn.timers.forEach(clearTimeout)
+    if (text !== undefined) turn.text = turn.text + (turn.text ? "\n\n" : "") + text
+    const m = this.find(turn.replyId)
+    if (m) this.replace({ ...m, body: turn.text || "Stopped.", streaming: false })
+    this.emitHomeFor(turn.conversationId)
+    const waiting = [...this.approvals.values()].filter((a) => a.botId === turn.botId && a.state === "pending").length
+    this.setBotStatus(turn.botId, waiting > 0 ? "needs-you" : "idle", waiting > 0 ? `${waiting} waiting` : null)
+  }
+
+  decide(approvalId: string, decision: ApprovalDecision): Approval {
+    const a = this.approvals.get(approvalId)
+    if (!a) throw new FakeError("NotFound", "approval")
+    if (this.bots.get(a.botId)?.ownerId !== this.meId) throw new FakeError("Forbidden", "Only the Bot owner can decide")
+    if (a.state !== "pending") return a
+    const next: Approval = {
+      ...a,
+      state: decision === "deny" ? "denied" : "allowed",
+      decidedBy: id(this.meId),
+      decidedAt: this.now(),
+    }
+    this.approvals.set(a.id, next)
+    this.emit({ _tag: "ApprovalUpserted", approval: next })
+    if (decision === "always-allow") {
+      this.rules.push({
+        id: id(this.nextId("r")),
+        botId: a.botId,
+        tool: a.tool,
+        pattern: a.detail,
+        createdBy: id(this.meId),
+        createdAt: this.now(),
+      })
+    }
+    const turn = this.turns.get(a.turnId)
+    if (turn && !turn.done) {
+      turn.approvalId = null
+      if (decision === "deny") {
+        this.step(turn, { kind: "info", title: `Denied: ${a.summary}`, detail: null })
+        this.finish(turn, "Okay, I won't run that. Tell me if you want another way.")
+      } else this.finishAfterAllow(turn)
+    } else this.setBotStatus(a.botId, "idle", null)
+    return next
+  }
+
+  stop(turnId: string) {
+    const turn = this.turns.get(turnId)
+    if (!turn || turn.done) return
+    if (turn.approvalId) {
+      const a = this.approvals.get(turn.approvalId)!
+      const expired: Approval = { ...a, state: "expired" }
+      this.approvals.set(a.id, expired)
+      this.emit({ _tag: "ApprovalUpserted", approval: expired })
+    }
+    this.finish(turn, "Stopped.")
+  }
+
+  // ---- reads -------------------------------------------------------------------
+
+  list(conversationId: string, beforeSeq: number | null, limit: number) {
+    this.conversation(conversationId)
+    const flow = this.mainFlow(conversationId).filter((m) => beforeSeq === null || m.seq < beforeSeq)
+    return flow.slice(-limit)
+  }
+
+  thread(rootId: string) {
+    const root = this.find(rootId)
+    if (!root) throw new FakeError("NotFound", "message")
+    this.conversation(root.conversationId)
+    return { root, replies: (this.messages.get(root.conversationId) ?? []).filter((m) => m.threadRootId === rootId) }
+  }
+
+  conversationInfo(conversationId: string) {
+    const conversation = this.conversation(conversationId)
+    return {
+      conversation,
+      members: this.membersOf(conversationId),
+      lastReadSeq: this.participants.get(conversationId)!.get(this.meId) ?? 0,
+    }
+  }
+
+  markRead(conversationId: string, seq: number) {
+    this.conversation(conversationId)
+    const parts = this.participants.get(conversationId)!
+    if ((parts.get(this.meId) ?? 0) >= seq) return
+    parts.set(this.meId, seq)
+    this.emit({ _tag: "Read", marker: { conversationId: id(conversationId), memberId: id(this.meId), seq } })
+    this.emitHomeFor(conversationId)
+  }
+
+  groupInfo(groupId: string) {
+    const group = this.groups.get(groupId)
+    if (!group) throw new FakeError("NotFound", "group")
+    const me = this.members.find((m) => m.groupId === groupId && m.memberId === this.meId)
+    if (!me) throw new FakeError("Forbidden", "You are not in this Group")
+    return {
+      group,
+      sections: [...this.sections.values()]
+        .filter((s) => s.groupId === groupId)
+        .sort((a, b) => a.position - b.position),
+      rooms: [...this.rooms.values()]
+        .filter((r) => r.groupId === groupId)
+        .sort((a, b) => a.position - b.position)
+        .map((room) => ({ room, ...this.unreadOf(room.conversationId) })),
+      members: this.members.filter((m) => m.groupId === groupId),
+      me,
+    }
+  }
+
+  groupMembers(groupId: string): ConversationMembers {
+    this.groupInfo(groupId)
+    const ids = this.members.filter((m) => m.groupId === groupId).map((m) => m.memberId as string)
+    return {
+      people: ids.filter((m) => m.startsWith("p_")).map((m) => this.personWithStatus(m)),
+      bots: ids.filter((m) => this.bots.has(m)).map((m) => this.botWithStatus(m)),
+    }
+  }
+
+  // ---- writes ------------------------------------------------------------------
+
+  edit(messageId: string, body: string) {
+    const m = this.find(messageId)
+    if (!m) throw new FakeError("NotFound", "message")
+    if (m.authorId !== this.meId) throw new FakeError("Forbidden", "You can only edit your own messages")
+    return this.replace({ ...m, body, editedAt: this.now() })
+  }
+
+  delete(messageId: string) {
+    const m = this.find(messageId)
+    if (!m) throw new FakeError("NotFound", "message")
+    if (m.authorId !== this.meId) throw new FakeError("Forbidden", "You can only delete your own messages")
+    this.replace({ ...m, body: "", deletedAt: this.now() })
+  }
+
+  reactTo(messageId: string, emoji: string, on: boolean) {
+    const m = this.find(messageId)
+    if (!m) throw new FakeError("NotFound", "message")
+    const others = m.reactions.filter((r) => r.emoji !== emoji)
+    const current = m.reactions.find((r) => r.emoji === emoji)?.memberIds ?? []
+    const ids = on
+      ? [...new Set([...current, id<Message["authorId"]>(this.meId)])]
+      : current.filter((x) => x !== this.meId)
+    const reactions = ids.length ? [...others, { emoji, memberIds: ids }] : others
+    return this.replace({ ...m, reactions })
+  }
+
+  setStatus(custom: Status["custom"], dnd: boolean): Status {
+    const status: Status = { ...this.status.get(this.meId)!, custom, dnd, presence: dnd ? "dnd" : "online" }
+    this.status.set(this.meId, status)
+    this.emit({ _tag: "PresenceChanged", memberId: id(this.meId), presence: status.presence, dnd, custom })
+    if (custom?.until !== undefined) {
+      const at = custom.until
+      setTimeout(
+        () => {
+          const cur = this.status.get(this.meId)!
+          if (cur.custom?.until === at) this.setStatus(null, cur.dnd)
+        },
+        Math.max(0, at - this.now()),
+      )
+    }
+    return status
+  }
+
+  createGroup(name: string, firstRoomName: string) {
+    const group: Group = { id: id(this.nextId("g")), name, ownerId: id(this.meId), createdAt: this.now() }
+    this.groups.set(group.id, group)
+    this.members.push({ groupId: group.id, memberId: id(this.meId), role: "owner", joinedAt: this.now() })
+    const room = this.addRoom(group.id, firstRoomName, null, null)
+    this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(group) })
+    return { group, room }
+  }
+
+  addRoom(groupId: string, name: string, sectionId: string | null, topic: string | null): Room {
+    const conv = this.addConversation("room", { groupId })
+    const room: Room = {
+      id: id(this.nextId("r")),
+      groupId: id(groupId),
+      sectionId: id(sectionId),
+      conversationId: conv.id,
+      name,
+      topic,
+      position: [...this.rooms.values()].filter((r) => r.groupId === groupId).length,
+      kind: "chat",
+    }
+    this.conversations.set(conv.id, { ...conv, roomId: room.id })
+    this.rooms.set(room.id, room)
+    for (const m of this.members.filter((x) => x.groupId === groupId))
+      this.participants.get(conv.id)!.set(m.memberId, 0)
+    return room
+  }
+
+  emitGroup(groupId: string) {
+    const info = this.groupInfo(groupId)
+    this.emit({
+      _tag: "GroupChanged",
+      group: info.group,
+      sections: info.sections,
+      rooms: info.rooms.map((r) => r.room),
+    })
+    this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(info.group) })
+  }
+
+  addConversation(
+    kind: Conversation["kind"],
+    extra: { groupId?: string; botId?: string; title?: string; createdAt?: number } = {},
+  ) {
+    const c: Conversation = {
+      id: id(this.nextId("c")),
+      kind,
+      roomId: null,
+      groupId: id(extra.groupId ?? null),
+      botId: id(extra.botId ?? null),
+      title: extra.title ?? null,
+      createdAt: extra.createdAt ?? this.now(),
+    }
+    this.conversations.set(c.id, c)
+    this.participants.set(c.id, new Map())
+    return c
+  }
+
+  openChat(personId: string) {
+    if (!this.people.has(personId)) throw new FakeError("NotFound", "person")
+    for (const c of this.conversations.values()) {
+      const p = this.participants.get(c.id)!
+      if (c.kind === "chat" && p.has(personId) && p.has(this.meId)) return c
+    }
+    const c = this.addConversation("chat")
+    this.participants.get(c.id)!.set(this.meId, 0).set(personId, 0)
+    this.emitHomeFor(c.id)
+    return c
+  }
+
+  openBotChat(botId: string) {
+    const bot = this.bots.get(botId)
+    if (!bot) throw new FakeError("NotFound", "bot")
+    if (bot.ownerId !== this.meId) throw new FakeError("Forbidden", "Only the owner can chat with this Bot")
+    for (const c of this.conversations.values()) if (c.kind === "bot-chat" && c.botId === botId) return c
+    const c = this.addConversation("bot-chat", { botId })
+    this.participants.get(c.id)!.set(this.meId, 0).set(botId, 0)
+    this.emitHomeFor(c.id)
+    return c
+  }
+
+  createGroupChat(personIds: ReadonlyArray<string>, title: string | null) {
+    const c = this.addConversation("group-chat", title ? { title } : {})
+    const parts = this.participants.get(c.id)!
+    parts.set(this.meId, 0)
+    for (const p of personIds) parts.set(p, 0)
+    this.emitHomeFor(c.id)
+    return c
+  }
+
+  createInvite(groupId: string, expiresInMs: number, maxUses: number | null): Invite {
+    this.groupInfo(groupId)
+    const invite: Invite = {
+      code: this.nextId("inv").replace("_", "-"),
+      groupId: id(groupId),
+      createdBy: id(this.meId),
+      expiresAt: this.now() + expiresInMs,
+      maxUses,
+      uses: 0,
+    }
+    this.invites.set(invite.code, invite)
+    return invite
+  }
+
+  previewInvite(code: string) {
+    const invite = this.invites.get(code)
+    if (!invite || invite.expiresAt < this.now() || (invite.maxUses !== null && invite.uses >= invite.maxUses)) {
+      throw new FakeError("NotFound", "This invite link is expired or used up")
+    }
+    const group = this.groups.get(invite.groupId)!
+    return {
+      group,
+      memberCount: this.members.filter((m) => m.groupId === group.id).length,
+      expiresAt: invite.expiresAt,
+    }
+  }
+
+  join(code: string) {
+    const { group } = this.previewInvite(code)
+    const invite = this.invites.get(code)!
+    this.invites.set(code, { ...invite, uses: invite.uses + 1 })
+    if (!this.members.some((m) => m.groupId === group.id && m.memberId === this.meId)) {
+      this.members.push({ groupId: group.id, memberId: id(this.meId), role: "member", joinedAt: this.now() })
+      for (const r of this.rooms.values())
+        if (r.groupId === group.id) this.participants.get(r.conversationId)!.set(this.meId, 0)
+    }
+    this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(group) })
+    return group
+  }
+
+  addBotToGroup(groupId: string, botId: string): GroupMember {
+    this.groupInfo(groupId)
+    const bot = this.bots.get(botId)
+    if (!bot) throw new FakeError("NotFound", "bot")
+    if (bot.ownerId !== this.meId) throw new FakeError("Forbidden", "Only the owner can add this Bot")
+    const existing = this.members.find((m) => m.groupId === groupId && m.memberId === botId)
+    if (existing) return existing
+    const member: GroupMember = { groupId: id(groupId), memberId: id(botId), role: "member", joinedAt: this.now() }
+    this.members.push(member)
+    for (const r of this.rooms.values())
+      if (r.groupId === groupId) this.participants.get(r.conversationId)!.set(botId, 0)
+    this.emit({ _tag: "MemberChanged", member, removed: false })
+    return member
+  }
+
+  leave(groupId: string) {
+    const at = this.members.findIndex((m) => m.groupId === groupId && m.memberId === this.meId)
+    if (at < 0) throw new FakeError("Forbidden", "Not a member")
+    this.members.splice(at, 1)
+    for (const r of this.rooms.values())
+      if (r.groupId === groupId) this.participants.get(r.conversationId)!.delete(this.meId)
+    this.emit({ _tag: "HomeRowRemoved", conversationId: null, groupId: id(groupId) })
+  }
+
+  createLink() {
+    const code = `${rand4()}-${rand4()}`
+    return {
+      code,
+      command: `bunx nawah-connector connect http://localhost:4410 ${code}`,
+      expiresAt: this.now() + 10 * MIN,
+    }
+  }
+
+  revoke(connectorId: string) {
+    const at = this.connectors.findIndex((c) => c.id === connectorId)
+    if (at < 0) throw new FakeError("NotFound", "connector")
+    this.connectors.splice(at, 1)
+    for (const b of this.bots.values())
+      if (b.connectorId === connectorId) this.setBotStatus(b.id, "off", "messages wait")
+  }
+
+  createBot(input: {
+    connectorId: string
+    t3ProjectId: string
+    handle: string
+    displayName: string
+    replyIn: Bot["replyIn"]
+  }) {
+    const connector = this.connectors.find((c) => c.id === input.connectorId)
+    if (!connector) throw new FakeError("Forbidden", "That computer isn't yours")
+    if (this.memberByHandle(input.handle)) throw new FakeError("Conflict", `@${input.handle} is taken`)
+    const project = this.projects.get(connector.id)?.find((p) => p.id === input.t3ProjectId)
+    if (!project) throw new FakeError("NotFound", "project")
+    const bot: Bot = {
+      id: id(this.nextId("b")),
+      ownerId: id(this.meId),
+      handle: input.handle,
+      displayName: input.displayName,
+      connectorId: connector.id,
+      t3ProjectId: project.id,
+      t3ProjectName: project.name,
+      replyIn: input.replyIn,
+      createdAt: this.now(),
+    }
+    this.bots.set(bot.id, bot)
+    this.botStatus.set(bot.id, { botId: bot.id, state: connector.online ? "idle" : "off", detail: null })
+    return bot
+  }
+
+  updateBot(botId: string, displayName: string, replyIn: Bot["replyIn"]) {
+    const bot = this.ownBot(botId)
+    const next = { ...bot, displayName, replyIn }
+    this.bots.set(botId, next)
+    return next
+  }
+
+  deleteBot(botId: string) {
+    this.ownBot(botId)
+    this.bots.delete(botId)
+  }
+
+  ownBot(botId: string) {
+    const bot = this.bots.get(botId)
+    if (!bot) throw new FakeError("NotFound", "bot")
+    if (bot.ownerId !== this.meId) throw new FakeError("Forbidden", "Not your Bot")
+    return bot
+  }
+
+  botsList() {
+    return [...this.bots.values()].filter((b) => b.ownerId === this.meId).map((b) => this.botWithStatus(b.id))
+  }
+
+  search(query: string, limit: number) {
+    const q = query.toLowerCase()
+    return [...this.people.values()]
+      .filter((p) => p.id !== this.meId && (p.handle.includes(q) || p.displayName.toLowerCase().includes(q)))
+      .slice(0, limit)
+      .map((p) => this.personWithStatus(p.id))
+  }
+
+  tickPresence() {
+    const s = this.status.get("p_hassan")
+    if (!s) return
+    const presence = s.presence === "online" ? "away" : "online"
+    this.status.set("p_hassan", { ...s, presence })
+    this.emit({ _tag: "PresenceChanged", memberId: id("p_hassan"), presence, dnd: false, custom: s.custom })
+  }
+
+  // ---- seed --------------------------------------------------------------------
+
+  private seed() {
+    const t0 = this.now()
+    const person = (
+      key: string,
+      handle: string,
+      displayName: string,
+      avatarColor: string,
+      presence: Status["presence"],
+      custom: Status["custom"] = null,
+    ) => {
+      const p: Person = { id: id(`p_${key}`), handle, displayName, avatarColor, createdAt: t0 - 90 * DAY }
+      this.people.set(p.id, p)
+      this.status.set(p.id, { personId: p.id, presence, dnd: false, custom })
+      return p.id as string
+    }
+    const ali = person("ali", "ali", "Ali Al-Shaikh", "#0f766e", "online")
+    const hussein = person("hussein", "hussein", "Hussein Al-Hakim", "#2563eb", "online", {
+      emoji: "🚀",
+      text: "Shipping v0.9",
+    })
+    const hassan = person("hassan", "hassan", "Hassan Kareem", "#7c3aed", "online")
+    const omar = person("omar", "omar", "Omar Haddad", "#ea580c", "away")
+    const zahraa = person("zahraa", "zahraa", "Zahraa Ali", "#db2777", "online")
+    const mahdi = person("mahdi", "mahdi", "Mahdi", "#16a34a", "offline")
+    const mama = person("mama", "mama", "Mama", "#c026d3", "online")
+
+    const laptop: Connector = {
+      id: id("k_laptop"),
+      ownerId: id(ali),
+      name: "ali-laptop",
+      t3Version: "0.1.16",
+      online: true,
+      lastSeenAt: t0,
+      createdAt: t0 - 7 * DAY,
+    }
+    this.connectors.push(laptop)
+    this.projects.set(laptop.id, [
+      { id: id("t3p_nawah"), name: "nawah", path: "~/code/nawah" },
+      { id: id("t3p_shop"), name: "shop", path: "~/code/shop" },
+    ])
+    const bot = (
+      key: string,
+      handle: string,
+      displayName: string,
+      ownerId: string,
+      connectorId: string,
+      project: string,
+    ) => {
+      const b: Bot = {
+        id: id(`b_${key}`),
+        ownerId: id(ownerId),
+        handle,
+        displayName,
+        connectorId: id(connectorId),
+        t3ProjectId: id(`t3p_${project}`),
+        t3ProjectName: project,
+        replyIn: "mention",
+        createdAt: t0 - 5 * DAY,
+      }
+      this.bots.set(b.id, b)
+      this.botStatus.set(b.id, { botId: b.id, state: "idle", detail: null })
+      return b.id as string
+    }
+    const atlas = bot("atlas", "atlas", "Atlas", ali, laptop.id, "nawah")
+    const reviewer = bot("reviewer", "reviewer", "Codex Reviewer", hussein, "k_hussein", "gateway")
+
+    const at = (agoMs: number) => t0 - agoMs
+    const say = (
+      c: string,
+      author: string,
+      body: string,
+      ago: number,
+      extra: { threadRootId?: string; kind?: MessageKind; ref?: string } = {},
+    ) => this.insertMessage({ conversationId: c, authorId: author, body, createdAt: at(ago), ...extra })
+    const readAll = (c: string, who: string) =>
+      this.participants.get(c)!.set(who, this.messages.get(c)?.at(-1)?.seq ?? 0)
+
+    // Nawah Team: two Sections, four rooms
+    const team: Group = { id: id("g_team"), name: "Nawah Team", ownerId: id(ali), createdAt: t0 - 60 * DAY }
+    this.groups.set(team.id, team)
+    for (const [m, role] of [
+      [ali, "owner"],
+      [hussein, "admin"],
+      [hassan, "member"],
+      [omar, "member"],
+      [atlas, "member"],
+      [reviewer, "member"],
+    ] as const) {
+      this.members.push({ groupId: team.id, memberId: id(m), role, joinedAt: t0 - 60 * DAY })
+    }
+    const general: Section = { id: id("s_general"), groupId: team.id, name: "General", position: 0 }
+    const eng: Section = { id: id("s_eng"), groupId: team.id, name: "Engineering", position: 1 }
+    this.sections.set(general.id, general)
+    this.sections.set(eng.id, eng)
+    const rGeneral = this.addRoom(team.id, "general", general.id, "Anything about the team")
+    const rDesign = this.addRoom(team.id, "design", general.id, "Screens and flows")
+    const rReleases = this.addRoom(team.id, "releases", eng.id, "Ship log. Atlas and Codex Reviewer live here.")
+    const rBugs = this.addRoom(team.id, "bugs", eng.id, null)
+
+    const g = rGeneral.conversationId
+    say(g, hussein, "Morning all. Standup moves to 10:30 today.", 26 * HOUR)
+    say(g, hassan, "Works for me 👍", 25.8 * HOUR)
+    const plan = say(g, ali, "Plan for this week: finish the web app, then the connector.", 3 * HOUR)
+    say(g, omar, "I can take the connector tests.", 2.9 * HOUR, { threadRootId: plan.id })
+    say(g, hussein, "I'll review the web PR.", 2.8 * HOUR, { threadRootId: plan.id })
+    readAll(g, ali)
+    say(g, hassan, "Lunch at 1? 🍕", 40 * MIN)
+    say(g, hussein, "@ali can you look at the release notes before lunch?", 25 * MIN)
+
+    const d = rDesign.conversationId
+    say(d, hassan, "New list rows are in Figma.", 2 * DAY)
+    readAll(d, ali)
+    say(d, hassan, "I tightened the spacing on the room sidebar.", 50 * MIN)
+
+    const rel = rReleases.conversationId
+    say(rel, omar, "v0.8 is out.", 3 * DAY)
+    readAll(rel, ali)
+    const pr = say(rel, hussein, "@reviewer please review PR #412", 70 * MIN)
+    const review = this.insertMessage({
+      conversationId: rel,
+      authorId: reviewer,
+      body: "Reviewed PR #412: 2 suggestions, no blockers. Want me to merge it?",
+      kind: "bot-reply",
+      createdAt: at(68 * MIN),
+    })
+    void pr
+    const pending: Approval = {
+      id: id("a_reviewer"),
+      botId: id(reviewer),
+      turnId: id("t_reviewer"),
+      conversationId: id(rel),
+      t3RequestId: id("req_1"),
+      tool: "Bash",
+      summary: "Merge PR #412 into main",
+      detail: "gh pr merge 412 --squash",
+      state: "pending",
+      decidedBy: null,
+      decidedAt: null,
+      createdAt: at(67 * MIN),
+    }
+    this.approvals.set(pending.id, pending)
+    this.botStatus.set(reviewer, { botId: id(reviewer), state: "needs-you", detail: "1 waiting" })
+    say(rel, reviewer, pending.summary, 67 * MIN, { kind: "approval", ref: pending.id })
+    void review
+
+    const bugs = rBugs.conversationId
+    say(bugs, omar, "Checkout test fails about one run in five.", 5 * HOUR)
+    readAll(bugs, ali)
+
+    // Alshaikh Family: one room, so it opens straight into it
+    const family: Group = { id: id("g_family"), name: "Alshaikh Family", ownerId: id(ali), createdAt: t0 - 200 * DAY }
+    this.groups.set(family.id, family)
+    for (const m of [ali, mama, zahraa])
+      this.members.push({
+        groupId: family.id,
+        memberId: id(m),
+        role: m === ali ? "owner" : "member",
+        joinedAt: t0 - 200 * DAY,
+      })
+    const rFamily = this.addRoom(family.id, "family", null, null)
+    say(rFamily.conversationId, mama, "Dinner on Friday at ours ❤️", 5 * HOUR)
+    say(rFamily.conversationId, zahraa, "I'll bring dessert", 4 * HOUR)
+
+    // Chats, a group chat and the Atlas Bot chat
+    const chatH = this.addConversation("chat", { createdAt: at(30 * DAY) })
+    this.participants.get(chatH.id)!.set(ali, 0).set(hussein, 0)
+    say(chatH.id, hussein, "Did you see the new approval card?", DAY + HOUR)
+    say(chatH.id, ali, "Yes, it reads well.", DAY)
+    readAll(chatH.id, ali)
+    say(chatH.id, hussein, "Pushed the fix for the reconnect bug.", 12 * MIN)
+
+    const chatMama = this.addConversation("chat", { createdAt: at(300 * DAY) })
+    this.participants.get(chatMama.id)!.set(ali, 0).set(mama, 0)
+    say(chatMama.id, mama, "Did you eat? 🙂", 2 * HOUR)
+    readAll(chatMama.id, ali)
+
+    const trip = this.addConversation("group-chat", { title: "Weekend trip 🏕️", createdAt: at(10 * DAY) })
+    this.participants.get(trip.id)!.set(ali, 0).set(zahraa, 0).set(mahdi, 0).set(hussein, 0)
+    say(trip.id, zahraa, "Who's bringing the tent?", 3 * HOUR)
+    say(trip.id, mahdi, "Me!", 2.5 * HOUR)
+
+    const atlasChat = this.addConversation("bot-chat", { botId: atlas, createdAt: at(5 * DAY) })
+    this.participants.get(atlasChat.id)!.set(ali, 0).set(atlas, 0)
+    say(atlasChat.id, ali, "What does the reconnect code do on a dropped socket?", 2 * DAY)
+    this.insertMessage({
+      conversationId: atlasChat.id,
+      authorId: atlas,
+      body: "It retries with backoff from 1 s to 30 s, gets a fresh ticket each time, then refetches the home list and the open conversation.",
+      kind: "bot-reply",
+      createdAt: at(2 * DAY - MIN),
+    })
+    readAll(atlasChat.id, ali)
+
+    const mention = this.mainFlow(g).at(-1)!
+    this.inbox.push({
+      id: id("i_seed1"),
+      personId: id(ali),
+      kind: "mention",
+      actorId: id(hussein),
+      conversationId: id(g),
+      messageId: mention.id,
+      approvalId: null,
+      groupId: id(team.id),
+      preview: mention.body,
+      createdAt: mention.createdAt,
+      readAt: null,
+    })
+    void omar
+  }
+}
+
+const activity = (row: HomeRow) =>
+  row.type === "group" ? row.lastActivityAt : (row.lastMessage?.createdAt ?? row.conversation.createdAt)
+
+const words = (text: string) => text.match(/\S+\s*/g) ?? []
+
+const rand4 = () => Math.random().toString(36).slice(2, 6).toUpperCase()
+
+const cannedReply = (body: string, name: string) => {
+  if (/\?\s*$/.test(body)) return `Good question. ${name} will check and get back to you.`
+  if (/thanks|thank you/i.test(body)) return "Any time 🙌"
+  return "Sounds good 👍"
+}

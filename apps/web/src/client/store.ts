@@ -1,0 +1,122 @@
+import {
+  Approval,
+  ApprovalRule,
+  BotStatus,
+  BotWithStatus,
+  Connector,
+  Conversation,
+  ConversationMembers,
+  CustomStatus,
+  Group,
+  GroupMember,
+  HomeRow,
+  InboxItem,
+  Message,
+  PersonWithStatus,
+  Presence,
+  RoomWithUnread,
+  Section,
+  T3Project,
+  TurnStep,
+} from "@nawah/contracts"
+import { Schema } from "effect"
+
+/** A Group as the rooms sidebar shows it. */
+export const GroupView = Schema.Struct({
+  group: Group,
+  sections: Schema.Array(Section),
+  rooms: Schema.Array(RoomWithUnread),
+  members: Schema.Array(GroupMember),
+  me: GroupMember,
+})
+export type GroupView = typeof GroupView.Type
+
+export const ConversationView = Schema.Struct({
+  conversation: Conversation,
+  members: ConversationMembers,
+  lastReadSeq: Schema.Number,
+})
+export type ConversationView = typeof ConversationView.Type
+
+export const PresenceRow = Schema.Struct({
+  presence: Presence,
+  dnd: Schema.Boolean,
+  custom: Schema.NullOr(CustomStatus),
+})
+export type PresenceRow = typeof PresenceRow.Type
+
+/** Everything the server told us, kept up to date by the live events reducer. */
+export const Store = Schema.Struct({
+  me: Schema.NullOr(PersonWithStatus),
+  home: Schema.Array(HomeRow),
+  groups: Schema.Record(Schema.String, GroupView),
+  conversations: Schema.Record(Schema.String, ConversationView),
+  /** Main flow per conversation, sorted by seq. Present only once loaded. */
+  messages: Schema.Record(Schema.String, Schema.Array(Message)),
+  /** Replies per thread root, sorted by seq. Present only once loaded. */
+  threads: Schema.Record(Schema.String, Schema.Array(Message)),
+  approvals: Schema.Record(Schema.String, Approval),
+  botStatus: Schema.Record(Schema.String, BotStatus),
+  /** Steps per Bot reply message, from BotStep events. */
+  steps: Schema.Record(Schema.String, Schema.Array(TurnStep)),
+  presence: Schema.Record(Schema.String, PresenceRow),
+  /** conversationId → memberId → token of the latest Typing event. */
+  typing: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Number)),
+  inbox: Schema.Array(InboxItem),
+  connectors: Schema.Array(Connector),
+  bots: Schema.Array(BotWithStatus),
+  rules: Schema.Record(Schema.String, Schema.Array(ApprovalRule)),
+  projects: Schema.Record(Schema.String, Schema.Array(T3Project)),
+})
+export type Store = typeof Store.Type
+
+export const emptyStore: Store = {
+  me: null,
+  home: [],
+  groups: {},
+  conversations: {},
+  messages: {},
+  threads: {},
+  approvals: {},
+  botStatus: {},
+  steps: {},
+  presence: {},
+  typing: {},
+  inbox: [],
+  connectors: [],
+  bots: [],
+  rules: {},
+  projects: {},
+}
+
+/** Insert or replace by id, keeping seq order. Replacing keeps one copy, so a resend or a stream never duplicates. */
+export const upsertMessage = (list: ReadonlyArray<Message>, message: Message): ReadonlyArray<Message> => {
+  const at = list.findIndex((m) => m.id === message.id)
+  if (at >= 0) return list.map((m, i) => (i === at ? message : m))
+  const next = [...list, message]
+  return next.sort((a, b) => a.seq - b.seq)
+}
+
+export const homeRowKey = (row: HomeRow): string =>
+  row.type === "group" ? `g:${row.group.id}` : `c:${row.conversation.id}`
+
+export const homeRowActivity = (row: HomeRow): number =>
+  row.type === "group" ? row.lastActivityAt : (row.lastMessage?.createdAt ?? row.conversation.createdAt)
+
+export const sortHome = (rows: ReadonlyArray<HomeRow>): ReadonlyArray<HomeRow> =>
+  [...rows].sort((a, b) => homeRowActivity(b) - homeRowActivity(a))
+
+export const upsertHomeRow = (rows: ReadonlyArray<HomeRow>, row: HomeRow): ReadonlyArray<HomeRow> =>
+  sortHome([...rows.filter((r) => homeRowKey(r) !== homeRowKey(row)), row])
+
+/** The Group a room conversation belongs to, from loaded Groups. */
+export const groupOfConversation = (
+  store: Store,
+  conversationId: string,
+): { readonly view: GroupView; readonly room: RoomWithUnread } | null => {
+  for (const view of Object.values(store.groups)) {
+    const room = view.rooms.find((r) => r.room.conversationId === conversationId)
+    if (room) return { view, room }
+  }
+  return null
+}

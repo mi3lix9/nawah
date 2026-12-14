@@ -1,0 +1,652 @@
+import { SignInRequest, SignUpRequest, type LiveEvent } from "@nawah/contracts"
+import { Effect, Schema, Stream } from "effect"
+import { Command, Component, Router, Subscription } from "effect/ui"
+import { Html, HtmlSubscription } from "effect/ui/html"
+import { applyLive, expireTyping, markConversationRead, sameId } from "../client/live.ts"
+import { NawahClient } from "../client/NawahClient.ts"
+import { emptyStore, upsertMessage } from "../client/store.ts"
+import {
+  applyMention,
+  changeDraft,
+  draftTarget,
+  mentionMembers,
+  mentionCandidates,
+  mentionQuery,
+  retrySend,
+  sendFailed,
+  sendSucceeded,
+  submitDraft,
+} from "../features/conversation/update.ts"
+import { view } from "../shell/view.ts"
+import * as C from "./commands.ts"
+import { Message, replyInValue } from "./messages.ts"
+import { initialModel, initialUi, Model, Sheet, Theme, type Model as ModelT } from "./model.ts"
+import { AppRoute, Nav } from "./route.ts"
+import { openConversationId } from "./select.ts"
+
+/** Navigation Commands require the Router services, which the mount provides. */
+type Cmd = Command.Command<Message | Component.Noop, Router.Services>
+
+/** What a route needs loaded. Every visit refetches, so a reconnect or a stale cache heals itself. */
+export const routeLoads = (model: ModelT): Array<Cmd> => {
+  if (model.boot !== "signed-in") return []
+  const route = model.route
+  switch (route._tag) {
+    case "Conversation":
+      return [C.OpenConversation.make({ conversationId: route.params.conversationId })]
+    case "Group":
+      return [C.OpenGroup.make({ groupId: route.params.groupId })]
+    case "Room": {
+      const open = openConversationId(model)
+      return [
+        C.OpenGroup.make({ groupId: route.params.groupId }),
+        ...(open ? [C.OpenConversation.make({ conversationId: open })] : []),
+      ]
+    }
+    case "Inbox":
+      return [C.LoadInbox.make()]
+    case "Me":
+    case "New":
+      return [C.LoadMePage.make()]
+    case "Join":
+      return [C.PreviewInvite.make({ code: route.params.code })]
+    default:
+      return []
+  }
+}
+
+/** Clears the open conversation's unread mark here and on the server. */
+const readOpen = (model: ModelT): { model: ModelT; cmds: Array<Cmd> } => {
+  const open = openConversationId(model)
+  const list = open ? model.store.messages[open] : undefined
+  if (!open || !list) return { model, cmds: [] }
+  const last = list.at(-1)?.seq ?? 0
+  const row = model.store.home.find(
+    (r) =>
+      (r.type === "conversation" && r.conversation.id === open && r.unread) ||
+      (r.type === "group" && (r.singleRoomConversationId === open || r.unreadRooms > 0)),
+  )
+  const known = model.store.conversations[open]?.lastReadSeq ?? 0
+  const next = { ...model, store: markConversationRead(model.store, open, last) }
+  return { model: next, cmds: last > known || row ? [C.MarkRead.make({ conversationId: open, seq: last })] : [] }
+}
+
+const withToast = (model: ModelT, text: string): { model: ModelT; cmds: Array<Cmd> } => {
+  const id = (model.ui.toast?.id ?? 0) + 1
+  return { model: { ...model, ui: { ...model.ui, toast: { id, text } } }, cmds: [C.ExpireToast.make({ id })] }
+}
+
+const isMain = (event: LiveEvent) =>
+  event._tag === "MessageUpserted" && (event.message.threadRootId === null || event.message.alsoSentToRoom)
+
+const go = <C extends Command.Command<any, any>>(cmd: C) => Command.asNoop(cmd)
+
+const AuthFields = { email: "email", password: "password", handle: "handle", displayName: "displayName" } as const
+
+export const App = Html.component({
+  name: "App",
+  props: Schema.Struct({
+    route: AppRoute,
+    sessionId: Schema.String,
+    theme: Theme,
+    listWidth: Schema.Number,
+    mobile: Schema.Boolean,
+    t3: Schema.Boolean,
+  }),
+  model: Model,
+  message: Message,
+}).make({
+  init: ($) => $.set(initialModel($.props)).run(C.Restore.make()),
+  update: {
+    // ---- session ----------------------------------------------------------------
+    Restored: ($, { person }) =>
+      person ? $.evolve({ boot: "signed-in" }) : $.evolve({ boot: "signed-out", connection: "connecting" }),
+    ChangedAuthField: ($, { field, value }) =>
+      $.evolve({ auth: (a) => ({ ...a, [AuthFields[field]]: value, error: null }) }),
+    ToggledAuthMode: ($) =>
+      $.evolve({ auth: (a) => ({ ...a, mode: a.mode === "sign-in" ? "sign-up" : "sign-in", error: null }) }),
+    SubmittedAuth: ($) => {
+      const a = $.model.auth
+      if (a.mode === "sign-in") {
+        if (Schema.decodeUnknownOption(SignInRequest)(a)._tag === "None") {
+          return $.evolve({ auth: { ...a, error: "Enter your email and a password of at least 8 characters." } })
+        }
+        return $.evolve({ auth: { ...a, busy: true, error: null } }).run(
+          C.SignIn.make({ email: a.email, password: a.password }),
+        )
+      }
+      if (Schema.decodeUnknownOption(SignUpRequest)(a)._tag === "None") {
+        return $.evolve({
+          auth: {
+            ...a,
+            error:
+              "Use a real email, 8+ character password, a handle of 3–30 lowercase letters, digits or _, and a name.",
+          },
+        })
+      }
+      return $.evolve({ auth: { ...a, busy: true, error: null } }).run(
+        C.SignUp.make({ email: a.email, password: a.password, handle: a.handle, displayName: a.displayName }),
+      )
+    },
+    SignedIn: ($) => $.evolve({ boot: "signed-in", auth: (a) => ({ ...a, busy: false, password: "", error: null }) }),
+    FailedAuth: ($, { reason }) => $.evolve({ auth: (a) => ({ ...a, busy: false, error: reason }) }),
+    ClickedSignOut: ($) => $.run(C.SignOut.make()),
+    SignedOut: ($) =>
+      $.set({
+        ...$.model,
+        boot: "signed-out",
+        connection: "connecting",
+        store: emptyStore,
+        ui: initialUi($.model.ui.sessionId, $.model.ui.theme, $.model.ui.listWidth),
+      }),
+
+    // ---- shell ------------------------------------------------------------------
+    ChangedRoute: ($, { route }) => {
+      const model: ModelT = {
+        ...$.model,
+        route,
+        ui: { ...$.model.ui, threadRootId: null, menuFor: null, groupMenu: false, editing: null, sheet: null },
+      }
+      const read = readOpen(model)
+      return $.set(read.model).run(...routeLoads(model), ...read.cmds)
+    },
+    ChangedViewport: ($, { mobile }) => $.evolve({ mobile }),
+    Connected: ($) => $.evolve({ connection: "online" }).run(C.Bootstrap.make(), ...routeLoads($.model)),
+    Disconnected: ($) => $.evolve({ connection: "offline" }),
+    Bootstrapped: ($, r) =>
+      $.evolve({
+        store: (s) => ({
+          ...s,
+          me: r.me,
+          home: r.home,
+          inbox: r.inbox,
+          bots: r.bots,
+          connectors: r.connectors,
+          approvals: { ...s.approvals, ...Object.fromEntries(r.approvals.map((a) => [a.id, a])) },
+          botStatus: { ...s.botStatus, ...Object.fromEntries(r.bots.map((b) => [b.bot.id, b.status])) },
+        }),
+      }),
+    ReceivedEvent: ($, { event }) => {
+      const open = openConversationId($.model)
+      let model: ModelT = { ...$.model, store: applyLive($.model.store, event, { openConversationId: open }) }
+      const cmds: Array<Cmd> = []
+      if (
+        event._tag === "MessageUpserted" &&
+        isMain(event) &&
+        event.message.conversationId === open &&
+        !sameId(event.message.authorId, model.store.me?.person.id)
+      ) {
+        const read = readOpen(model)
+        model = read.model
+        cmds.push(...read.cmds)
+      }
+      if (event._tag === "Typing") {
+        const token = model.store.typing[event.conversationId]?.[event.memberId] ?? 0
+        cmds.push(C.ExpireTyping.make({ conversationId: event.conversationId, memberId: event.memberId, token }))
+      }
+      return $.set(model).run(...cmds)
+    },
+    ChangedListFilter: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, listFilter: value }) }),
+    StartedListDrag: ($) => $.evolve({ ui: (u) => ({ ...u, dragging: true }) }),
+    DraggedListEdge: ($, { width }) => {
+      const w = Math.round(Math.min(480, Math.max(260, width)))
+      return $.model.ui.dragging || width !== $.model.ui.listWidth
+        ? $.evolve({ ui: (u) => ({ ...u, listWidth: w }) }).run(
+            ...($.model.ui.dragging ? [] : [C.SaveListWidth.make({ width: w })]),
+          )
+        : $.model
+    },
+    EndedListDrag: ($) =>
+      $.evolve({ ui: (u) => ({ ...u, dragging: false }) }).run(C.SaveListWidth.make({ width: $.model.ui.listWidth })),
+    PressedEscape: ($) => {
+      const u = $.model.ui
+      if (u.sheet) return $.evolve({ ui: { ...u, sheet: null } })
+      if (u.menuFor) return $.evolve({ ui: { ...u, menuFor: null } })
+      if (u.groupMenu) return $.evolve({ ui: { ...u, groupMenu: false } })
+      if (u.editing) return $.evolve({ ui: { ...u, editing: null } })
+      if (u.threadRootId) return $.evolve({ ui: { ...u, threadRootId: null } })
+      return $.model
+    },
+    Failed: ($, { reason }) => {
+      const t = withToast($.model, reason)
+      return $.set(t.model).run(...t.cmds)
+    },
+    ClearedToast: ($, { id }) =>
+      $.model.ui.toast?.id === id ? $.evolve({ ui: (u) => ({ ...u, toast: null }) }) : $.model,
+    ClickedDismissToast: ($) => $.evolve({ ui: (u) => ({ ...u, toast: null }) }),
+    Ignored: ($) => $.model,
+    Navigated: ($) => $.model,
+
+    // ---- groups ---------------------------------------------------------------------
+    LoadedGroup: ($, { view }) => {
+      let model: ModelT = {
+        ...$.model,
+        store: { ...$.model.store, groups: { ...$.model.store.groups, [view.group.id]: view } },
+      }
+      const route = model.route
+      const cmds: Array<Cmd> = []
+      if ((route._tag === "Group" || route._tag === "Room") && route.params.groupId === view.group.id) {
+        if (route._tag === "Room" && !view.rooms.some((r) => r.room.id === route.params.roomId)) {
+          cmds.push(go(Nav.Group.replace({ params: { groupId: view.group.id } })))
+        }
+        const open = openConversationId(model)
+        if (open) {
+          if (!model.store.messages[open]) cmds.push(C.OpenConversation.make({ conversationId: open }))
+          const read = readOpen(model)
+          model = read.model
+          cmds.push(...read.cmds)
+        }
+      }
+      return $.set(model).run(...cmds)
+    },
+    ToggledGroupMenu: ($) => $.evolve({ ui: (u) => ({ ...u, groupMenu: !u.groupMenu }) }),
+    ToggledSection: ($, { sectionId }) =>
+      $.evolve({
+        ui: (u) => ({
+          ...u,
+          collapsedSections: u.collapsedSections.includes(sectionId)
+            ? u.collapsedSections.filter((s) => s !== sectionId)
+            : [...u.collapsedSections, sectionId],
+        }),
+      }),
+    ClickedInvite: ($, { groupId }) =>
+      $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: Sheet.Invite({ invite: null }) }) }).run(
+        C.CreateInvite.make({ groupId }),
+      ),
+    CreatedInvite: ($, { invite }) =>
+      $.model.ui.sheet?._tag === "Invite"
+        ? $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.Invite({ invite }) }) })
+        : $.model,
+    ClickedAddRoom: ($, { groupId }) =>
+      $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: Sheet.AddRoom({ groupId, name: "", sectionId: "" }) }) }),
+    ChangedRoomField: ($, { field, value }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "AddRoom") return $.model
+      const v =
+        field === "name"
+          ? value
+              .toLowerCase()
+              .replace(/\s+/g, "-")
+              .replace(/[^a-z0-9-]/g, "")
+              .slice(0, 40)
+          : value
+      return $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, [field]: v } }) })
+    },
+    SubmittedRoom: ($) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "AddRoom" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(sheet.name)) return $.model
+      return $.run(C.CreateRoom.make({ groupId: sheet.groupId, name: sheet.name, sectionId: sheet.sectionId || null }))
+    },
+    CreatedRoom: ($, { room }) =>
+      $.evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(
+        go(Nav.Room.push({ params: { groupId: room.groupId, roomId: room.id } })),
+      ),
+    ClickedAddBot: ($, { groupId }) =>
+      $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: Sheet.AddBot({ groupId }) }) }).run(C.LoadMePage.make()),
+    ClickedAddBotTo: ($, { groupId, botId }) => {
+      const name = $.model.store.bots.find((b) => b.bot.id === botId)?.bot.displayName ?? "Bot"
+      return $.run(C.AddBotToGroup.make({ groupId, botId, name }))
+    },
+    AddedBot: ($, { name }) => {
+      const t = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, `${name} joined the Group`)
+      return $.set(t.model).run(...t.cmds)
+    },
+    ClickedMembers: ($, { groupId }) =>
+      $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: Sheet.Members({ groupId, members: null }) }) }).run(
+        C.LoadMembers.make({ groupId }),
+      ),
+    LoadedMembers: ($, { groupId, members }) =>
+      $.model.ui.sheet?._tag === "Members" && $.model.ui.sheet.groupId === groupId
+        ? $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.Members({ groupId, members }) }) })
+        : $.model,
+    ClickedLeave: ($, { groupId }) =>
+      $.evolve({ ui: (u) => ({ ...u, groupMenu: false }) }).run(C.Leave.make({ groupId })),
+    LeftGroup: ($) => $.run(go(Nav.Home.push())),
+    ClosedSheet: ($) => $.evolve({ ui: (u) => ({ ...u, sheet: null }) }),
+
+    // ---- conversation -----------------------------------------------------------------
+    LoadedConversation: ($, { view, messages }) => {
+      const id = view.conversation.id
+      let model: ModelT = {
+        ...$.model,
+        store: {
+          ...$.model.store,
+          conversations: { ...$.model.store.conversations, [id]: view },
+          messages: { ...$.model.store.messages, [id]: messages },
+        },
+      }
+      const c = view.conversation
+      if (model.route._tag === "Conversation" && c.kind === "room" && c.groupId && c.roomId) {
+        return $.set(model).run(go(Nav.Room.replace({ params: { groupId: c.groupId, roomId: c.roomId } })))
+      }
+      const read = readOpen(model)
+      model = read.model
+      return $.set(model).run(...read.cmds)
+    },
+    LoadedThread: ($, { root, replies }) =>
+      $.evolve({
+        store: (s) => ({
+          ...s,
+          threads: { ...s.threads, [root.id]: replies },
+          messages: s.messages[root.conversationId]
+            ? { ...s.messages, [root.conversationId]: upsertMessage(s.messages[root.conversationId]!, root) }
+            : s.messages,
+        }),
+      }),
+    ChangedDraft: ($, { key, value }) => {
+      const model = changeDraft($.model, key, value)
+      const target = draftTarget(model, key)
+      if (!target || value === "" || model.ui.typingSent.includes(target.conversationId)) return $.set(model)
+      return $.set({ ...model, ui: { ...model.ui, typingSent: [...model.ui.typingSent, target.conversationId] } }).run(
+        C.SendTyping.make({ conversationId: target.conversationId }),
+      )
+    },
+    CooledTyping: ($, { conversationId }) =>
+      $.evolve({ ui: (u) => ({ ...u, typingSent: u.typingSent.filter((c) => c !== conversationId) }) }),
+    PressedComposerKey: ($, { key, draftKey }) => {
+      const target = draftTarget($.model, draftKey)
+      const q = mentionQuery($.model.ui.drafts[draftKey] ?? "")
+      if (!target || !q) return $.model
+      const list = mentionCandidates(
+        mentionMembers($.model, target.conversationId),
+        q.query,
+        $.model.store.me?.person.id ?? null,
+      )
+      if (list.length === 0) return $.model
+      const i = $.model.ui.mentionIndex
+      if (key === "ArrowDown") return $.evolve({ ui: (u) => ({ ...u, mentionIndex: (i + 1) % list.length }) })
+      if (key === "ArrowUp")
+        return $.evolve({ ui: (u) => ({ ...u, mentionIndex: (i - 1 + list.length) % list.length }) })
+      const picked = list[Math.min(i, list.length - 1)]!
+      return $.set(
+        changeDraft($.model, draftKey, applyMention($.model.ui.drafts[draftKey] ?? "", q.start, picked.handle)),
+      )
+    },
+    PickedMention: ($, { draftKey, handle }) => {
+      const draft = $.model.ui.drafts[draftKey] ?? ""
+      const q = mentionQuery(draft)
+      return q ? $.set(changeDraft($.model, draftKey, applyMention(draft, q.start, handle))) : $.model
+    },
+    SubmittedDraft: ($, { draftKey }) => {
+      const target = draftTarget($.model, draftKey)
+      if (!target) return $.model
+      const r = submitDraft($.model, draftKey, target)
+      return r.send ? $.set(r.model).run(C.Send.make(r.send)) : $.model
+    },
+    ToggledAlsoSend: ($) => $.evolve({ ui: (u) => ({ ...u, alsoSendToRoom: !u.alsoSendToRoom }) }),
+    Sent: ($, { clientId, message }) => $.set(sendSucceeded($.model, clientId, message)),
+    FailedSend: ($, { clientId, reason }) => {
+      const t = withToast(sendFailed($.model, clientId), reason)
+      return $.set(t.model).run(...t.cmds)
+    },
+    ClickedRetry: ($, { clientId }) => {
+      const r = retrySend($.model, clientId)
+      return r.send ? $.set(r.model).run(C.Send.make(r.send)) : $.model
+    },
+    Upserted: ($, { message }) =>
+      $.evolve({
+        store: (s) =>
+          applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: openConversationId($.model) }),
+      }),
+    ClickedOpenThread: ($, { rootId }) =>
+      $.evolve({ ui: (u) => ({ ...u, threadRootId: rootId, menuFor: null, alsoSendToRoom: false }) }).run(
+        C.OpenThread.make({ rootId }),
+      ),
+    ClickedCloseThread: ($) => $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }),
+    ToggledMessageMenu: ($, { messageId }) =>
+      $.evolve({ ui: (u) => ({ ...u, menuFor: u.menuFor === messageId ? null : messageId }) }),
+    ClickedEdit: ($, { messageId }) => {
+      const m = Object.values($.model.store.messages)
+        .concat(Object.values($.model.store.threads))
+        .flat()
+        .find((x) => x.id === messageId)
+      return m ? $.evolve({ ui: (u) => ({ ...u, menuFor: null, editing: { messageId, body: m.body } }) }) : $.model
+    },
+    ChangedEdit: ($, { body }) =>
+      $.evolve({ ui: (u) => ({ ...u, editing: u.editing ? { ...u.editing, body } : null }) }),
+    SubmittedEdit: ($) => {
+      const e = $.model.ui.editing
+      if (!e || e.body.trim() === "") return $.model
+      return $.evolve({ ui: (u) => ({ ...u, editing: null }) }).run(
+        C.Edit.make({ messageId: e.messageId, body: e.body.trim() }),
+      )
+    },
+    CancelledEdit: ($) => $.evolve({ ui: (u) => ({ ...u, editing: null }) }),
+    ClickedDelete: ($, { messageId }) =>
+      $.evolve({ ui: (u) => ({ ...u, menuFor: null }) }).run(C.Delete.make({ messageId })),
+    ClickedReact: ($, { messageId, emoji, on }) =>
+      $.evolve({ ui: (u) => ({ ...u, menuFor: null }) }).run(C.React.make({ messageId, emoji, on })),
+    ExpiredTyping: ($, { conversationId, memberId, token }) =>
+      $.evolve({ store: (s) => expireTyping(s, conversationId, memberId, token) }),
+    ClickedOpenChat: ($, { personId }) => $.run(C.OpenChat.make({ personId })),
+    ClickedOpenBotChat: ($, { botId }) => $.run(C.OpenBotChat.make({ botId })),
+    OpenedConversation: ($, { conversationId }) =>
+      $.evolve({ ui: (u) => ({ ...u, newQuery: "", newResults: [], newPicked: [], newTitle: "" }) }).run(
+        go(Nav.Conversation.push({ params: { conversationId } })),
+      ),
+
+    // ---- bots and approvals ---------------------------------------------------------------
+    ClickedDecide: ($, { approvalId, decision }) => $.run(C.Decide.make({ approvalId, decision })),
+    Decided: ($, { approval }) =>
+      $.evolve({ store: (s) => ({ ...s, approvals: { ...s.approvals, [approval.id]: approval } }) }),
+    ClickedStop: ($, { botId, turnId }) => $.run(C.StopBot.make({ botId, turnId })),
+    ClickedReview: ($, { approvalId }) => $.run(C.ScrollTo.make({ elementId: `approval-${approvalId}` })),
+
+    // ---- inbox -----------------------------------------------------------------------
+    LoadedInbox: ($, { items }) => $.evolve({ store: (s) => ({ ...s, inbox: items }) }),
+    ClickedInboxItem: ($, { id }) => {
+      const item = $.model.store.inbox.find((i) => i.id === id)
+      if (!item?.conversationId) return $.model
+      return $.evolve({
+        store: (s) => ({ ...s, inbox: s.inbox.map((i) => (i.id === id ? { ...i, readAt: i.readAt ?? 1 } : i)) }),
+      }).run(
+        C.MarkInboxRead.make({ ids: [id] }),
+        go(Nav.Conversation.push({ params: { conversationId: item.conversationId } })),
+      )
+    },
+    ClickedMarkAllRead: ($) =>
+      $.run(C.MarkInboxRead.make({ ids: $.model.store.inbox.filter((i) => i.readAt === null).map((i) => i.id) })),
+
+    // ---- me ----------------------------------------------------------------------------
+    ChangedStatusField: ($, { field, value }) =>
+      $.evolve({ ui: (u) => ({ ...u, status: { ...u.status, [field]: value } }) }),
+    ChangedClearAfter: ($, { value }) =>
+      $.evolve({ ui: (u) => ({ ...u, status: { ...u.status, clearAfter: value } }) }),
+    SubmittedStatus: ($) => {
+      const s = $.model.ui.status
+      return $.run(C.SetStatus.make({ ...s, dnd: $.model.store.me?.status.dnd ?? false, clear: false }))
+    },
+    ClickedClearStatus: ($) =>
+      $.evolve({ ui: (u) => ({ ...u, status: { emoji: "", text: "", clearAfter: "never" } }) }).run(
+        C.SetStatus.make({
+          emoji: "",
+          text: "",
+          clearAfter: "never",
+          dnd: $.model.store.me?.status.dnd ?? false,
+          clear: true,
+        }),
+      ),
+    ToggledDnd: ($) => {
+      const me = $.model.store.me
+      const custom = me?.status.custom
+      return $.run(
+        C.SetStatus.make({
+          emoji: custom?.emoji ?? "",
+          text: custom?.text ?? "",
+          clearAfter: "never",
+          dnd: !(me?.status.dnd ?? false),
+          clear: !custom,
+        }),
+      )
+    },
+    SavedStatus: ($, { status }) => {
+      const me = $.model.store.me
+      const t = withToast(
+        {
+          ...$.model,
+          store: { ...$.model.store, me: me ? { ...me, status } : me },
+          ui: { ...$.model.ui, status: { emoji: "", text: "", clearAfter: "never" } },
+        },
+        "Status updated",
+      )
+      return $.set(t.model).run(...t.cmds)
+    },
+    ChangedTheme: ($, { theme }) => $.evolve({ ui: (u) => ({ ...u, theme }) }).run(C.ApplyTheme.make({ theme })),
+    LoadedMePage: ($, { connectors, bots }) => {
+      const b = $.model.ui.bot
+      const connectorId = b.connectorId || connectors[0]?.id || ""
+      const needProjects = connectorId !== "" && !$.model.store.projects[connectorId]
+      return $.evolve({
+        store: (s) => ({
+          ...s,
+          connectors,
+          bots,
+          botStatus: { ...s.botStatus, ...Object.fromEntries(bots.map((x) => [x.bot.id, x.status])) },
+        }),
+        ui: (u) => ({ ...u, bot: { ...u.bot, connectorId } }),
+      }).run(...(needProjects ? [C.LoadProjects.make({ connectorId })] : []))
+    },
+    ClickedConnect: ($) => $.evolve({ ui: (u) => ({ ...u, copied: false }) }).run(C.CreateLink.make()),
+    CreatedLink: ($, { link }) => $.evolve({ ui: (u) => ({ ...u, link }) }),
+    ClickedCopy: ($, { text }) => $.run(C.CopyText.make({ text })),
+    Copied: ($) => {
+      const t = withToast({ ...$.model, ui: { ...$.model.ui, copied: true } }, "Copied")
+      return $.set(t.model).run(...t.cmds)
+    },
+    ClickedRevoke: ($, { connectorId }) => $.run(C.Revoke.make({ connectorId })),
+    Revoked: ($) => $.run(C.LoadMePage.make()),
+    ClickedBotSettings: ($, { botId }) => {
+      const bot = $.model.store.bots.find((b) => b.bot.id === botId)?.bot
+      if (!bot) return $.model
+      return $.evolve({
+        ui: (u) => ({ ...u, sheet: Sheet.BotSettings({ botId, displayName: bot.displayName, replyIn: bot.replyIn }) }),
+      }).run(C.LoadRules.make({ botId }))
+    },
+    ChangedBotSetting: ($, { field, value }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "BotSettings") return $.model
+      return $.evolve({
+        ui: (u) => ({
+          ...u,
+          sheet: field === "replyIn" ? { ...sheet, replyIn: replyInValue(value) } : { ...sheet, displayName: value },
+        }),
+      })
+    },
+    SubmittedBotSettings: ($) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "BotSettings" || sheet.displayName.trim() === "") return $.model
+      return $.run(
+        C.UpdateBot.make({ botId: sheet.botId, displayName: sheet.displayName.trim(), replyIn: sheet.replyIn }),
+      )
+    },
+    SavedBot: ($) => {
+      const t = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, "Bot saved")
+      return $.set(t.model).run(...t.cmds, C.LoadMePage.make())
+    },
+    LoadedRules: ($, { botId, rules }) => $.evolve({ store: (s) => ({ ...s, rules: { ...s.rules, [botId]: rules } }) }),
+    ClickedRemoveRule: ($, { botId, ruleId }) => $.run(C.RemoveRule.make({ botId, ruleId })),
+    ClickedDeleteBot: ($, { botId }) => $.run(C.DeleteBot.make({ botId })),
+
+    // ---- new ---------------------------------------------------------------------------
+    ChangedNewKind: ($, { kind }) => $.evolve({ ui: (u) => ({ ...u, newKind: kind, newPicked: [] }) }),
+    ChangedNewQuery: ($, { value }) =>
+      value.trim().length >= 2
+        ? $.evolve({ ui: (u) => ({ ...u, newQuery: value }) }).run(C.SearchPeople.make({ query: value.trim() }))
+        : $.evolve({ ui: (u) => ({ ...u, newQuery: value, newResults: [] }) }),
+    LoadedPeople: ($, { query, people }) =>
+      query === $.model.ui.newQuery.trim() ? $.evolve({ ui: (u) => ({ ...u, newResults: people }) }) : $.model,
+    ToggledPick: ($, { person }) => {
+      if ($.model.ui.newKind === "chat") return $.run(C.OpenChat.make({ personId: person.person.id }))
+      return $.evolve({
+        ui: (u) => ({
+          ...u,
+          newPicked: u.newPicked.some((p) => p.person.id === person.person.id)
+            ? u.newPicked.filter((p) => p.person.id !== person.person.id)
+            : [...u.newPicked, person],
+        }),
+      })
+    },
+    ChangedNewTitle: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, newTitle: value }) }),
+    ChangedNewGroupName: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, newGroupName: value }) }),
+    SubmittedGroupChat: ($) => {
+      const u = $.model.ui
+      if (u.newPicked.length < 2) return $.model
+      return $.run(
+        C.CreateGroupChat.make({ personIds: u.newPicked.map((p) => p.person.id), title: u.newTitle.trim() || null }),
+      )
+    },
+    SubmittedGroup: ($) => {
+      const name = $.model.ui.newGroupName.trim()
+      return name === "" ? $.model : $.run(C.CreateGroup.make({ name }))
+    },
+    OpenedGroup: ($, { groupId }) =>
+      $.evolve({ ui: (u) => ({ ...u, newGroupName: "" }) }).run(go(Nav.Group.push({ params: { groupId } }))),
+    ChangedBotField: ($, { field, value }) => {
+      const v =
+        field === "handle"
+          ? value
+              .toLowerCase()
+              .replace(/[^a-z0-9_]/g, "")
+              .slice(0, 30)
+          : value
+      const next = $.evolve({
+        ui: (u) => ({
+          ...u,
+          bot:
+            field === "replyIn"
+              ? { ...u.bot, replyIn: replyInValue(v) }
+              : { ...u.bot, [field]: v, ...(field === "connectorId" ? { projectId: "" } : {}) },
+        }),
+      })
+      return field === "connectorId" && v !== "" ? next.run(C.LoadProjects.make({ connectorId: v })) : next
+    },
+    LoadedProjects: ($, { connectorId, projects }) =>
+      $.evolve({ store: (s) => ({ ...s, projects: { ...s.projects, [connectorId]: projects } }) }),
+    SubmittedBot: ($) => {
+      const b = $.model.ui.bot
+      const projectId = b.projectId || $.model.store.projects[b.connectorId]?.[0]?.id || ""
+      if (!b.connectorId || !projectId || !/^[a-z0-9_]{3,30}$/.test(b.handle) || b.displayName.trim() === "") {
+        const t = withToast($.model, "Pick a computer and project, a handle of 3–30 characters and a name.")
+        return $.set(t.model).run(...t.cmds)
+      }
+      return $.run(
+        C.CreateBot.make({
+          connectorId: b.connectorId,
+          projectId,
+          handle: b.handle,
+          displayName: b.displayName.trim(),
+          replyIn: b.replyIn,
+        }),
+      )
+    },
+
+    // ---- join -----------------------------------------------------------------------------
+    LoadedInvite: ($, { preview }) => $.evolve({ ui: (u) => ({ ...u, join: { preview, error: null } }) }),
+    FailedInvite: ($, { reason }) => $.evolve({ ui: (u) => ({ ...u, join: { preview: null, error: reason } }) }),
+    ClickedJoin: ($, { code }) => $.run(C.Join.make({ code })),
+  },
+  subscriptions: ({ model }) => [
+    Router.subscription(AppRoute, model.route, (route) => Message.ChangedRoute({ route })),
+    HtmlSubscription.onMediaQuery("(max-width: 767px)", (mobile) => Message.ChangedViewport({ mobile })),
+    model.boot === "signed-in" &&
+      Subscription.make(
+        "live",
+        Stream.unwrap(
+          Effect.gen(function* () {
+            const client = yield* NawahClient
+            return client.live
+          }),
+        ).pipe(
+          Stream.map((signal) =>
+            signal._tag === "Event"
+              ? Message.ReceivedEvent({ event: signal.event })
+              : signal._tag === "Connected"
+                ? Message.Connected()
+                : Message.Disconnected(),
+          ),
+        ),
+      ),
+    HtmlSubscription.keySequences([{ key: "Escape", message: Message.PressedEscape(), whileTyping: true }]),
+  ],
+  view,
+})

@@ -1,0 +1,29 @@
+{
+  "name": "@nawah/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@nawah/contracts": "workspace:*",
+    "@nawah/ui": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@playwright/test": "1.57.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/bun": "1.4.5",
+    "tailwindcss": "4.3.5",
+    "typescript": "catalog:",
+    "vite": "8.4.0",
+    "vitest": "catalog:"
+  }
+}

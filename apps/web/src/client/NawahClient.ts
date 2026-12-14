@@ -1,0 +1,85 @@
+import type { ApiError, LiveEvent, NawahRpcs, Person } from "@nawah/contracts"
+import { Context, Effect, Schema, Stream } from "effect"
+import type { Rpc, RpcGroup } from "effect/rpc"
+
+type Rpcs = RpcGroup.Rpcs<typeof NawahRpcs>
+/** Every request-response RPC; `events.subscribe` goes through `live`. */
+export type ApiTag = Exclude<Rpcs["_tag"], "events.subscribe">
+type ByTag<T extends ApiTag> = Rpc.ExtractTag<Rpcs, T>
+export type ApiPayload<T extends ApiTag> = Rpc.PayloadConstructor<ByTag<T>>
+export type ApiSuccess<T extends ApiTag> = Rpc.Success<ByTag<T>>
+
+/** The socket is down or the server sent something we can't read. */
+export class Offline extends Schema.TaggedError<Offline>()("Offline", { message: Schema.String }) {}
+
+/** Sign in or sign up failed; `message` is shown as is. */
+export class AuthFailed extends Schema.TaggedError<AuthFailed>()("AuthFailed", { message: Schema.String }) {}
+
+export type ClientFailure = ApiError | Offline
+
+export type Call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => Effect.Effect<ApiSuccess<T>, ClientFailure>
+
+/** One element of the live stream: the socket state, or a server event. */
+export type LiveSignal =
+  | { readonly _tag: "Connected" }
+  | { readonly _tag: "Disconnected" }
+  | { readonly _tag: "Event"; readonly event: LiveEvent }
+
+export interface SignUp {
+  readonly email: string
+  readonly password: string
+  readonly handle: string
+  readonly displayName: string
+}
+
+export interface NawahClientShape {
+  readonly mode: "real" | "fake"
+  /** The Nawah server the connector command points at. */
+  readonly serverUrl: string
+  /** The signed-in person from a stored session, if it is still valid. */
+  readonly restore: Effect.Effect<Person | null>
+  readonly signIn: (input: { readonly email: string; readonly password: string }) => Effect.Effect<Person, AuthFailed>
+  readonly signUp: (input: SignUp) => Effect.Effect<Person, AuthFailed>
+  readonly signOut: Effect.Effect<void>
+  readonly call: Call
+  /** Never fails: it reconnects with backoff and says so with Connected/Disconnected. */
+  readonly live: Stream.Stream<LiveSignal>
+}
+
+const missing = Effect.die("NawahClient is not provided")
+
+/**
+ * The one way the web app talks to a Nawah server: the real one over HTTP and
+ * WebSocket RPC (`real.ts`), or the in-browser fake (`../fake/backend.ts`).
+ * A Reference, so `Command.make` bodies can read it; `main.ts` provides it.
+ */
+export const NawahClient = Context.Reference<NawahClientShape>("@nawah/web/client/NawahClient", {
+  defaultValue: () => ({
+    mode: "fake",
+    serverUrl: "",
+    restore: missing,
+    signIn: () => missing,
+    signUp: () => missing,
+    signOut: missing,
+    call: () => missing,
+    live: Stream.die("NawahClient is not provided"),
+  }),
+})
+
+/** Words for a failed call, for a toast. */
+export const describeFailure = (e: ClientFailure | AuthFailed): string => {
+  switch (e._tag) {
+    case "Unauthenticated":
+      return "Your session ended. Sign in again."
+    case "Forbidden":
+    case "Invalid":
+    case "Conflict":
+    case "Offline":
+    case "AuthFailed":
+      return e.message
+    case "NotFound":
+      return `Not found: ${e.what}`
+    case "RateLimited":
+      return "Slow down a little and try again."
+  }
+}

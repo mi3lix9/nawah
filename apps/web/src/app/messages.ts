@@ -1,0 +1,189 @@
+import {
+  Approval,
+  ApprovalDecision,
+  ApprovalRule,
+  BotWithStatus,
+  Connector,
+  ConnectorLink,
+  ConversationMembers,
+  HomeRow,
+  InboxItem,
+  Invite,
+  InvitePreview,
+  LiveEvent,
+  Message as ChatMessage,
+  Person,
+  PersonWithStatus,
+  ReplyIn,
+  Room,
+  Status,
+  T3Project,
+} from "@nawah/contracts"
+import { Schema } from "effect"
+import { UiSchema } from "effect/ui"
+import { ConversationView, GroupView } from "../client/store.ts"
+import { AppRoute } from "./route.ts"
+import { ClearAfter, NewKind, Theme } from "./model.ts"
+
+// Messages are facts, verb first in the past tense. Grouped by feature.
+
+const AuthMessages = {
+  Restored: { person: Schema.NullOr(Person) },
+  ChangedAuthField: { field: Schema.Literals(["email", "password", "handle", "displayName"]), value: Schema.String },
+  ToggledAuthMode: {},
+  SubmittedAuth: {},
+  SignedIn: { person: Person },
+  FailedAuth: { reason: Schema.String },
+  ClickedSignOut: {},
+  SignedOut: {},
+}
+
+const ShellMessages = {
+  ChangedRoute: { route: AppRoute },
+  ChangedViewport: { mobile: Schema.Boolean },
+  Connected: {},
+  Disconnected: {},
+  ReceivedEvent: { event: LiveEvent },
+  Bootstrapped: {
+    me: PersonWithStatus,
+    home: Schema.Array(HomeRow),
+    approvals: Schema.Array(Approval),
+    inbox: Schema.Array(InboxItem),
+    bots: Schema.Array(BotWithStatus),
+    connectors: Schema.Array(Connector),
+  },
+  ChangedListFilter: { value: Schema.String },
+  StartedListDrag: {},
+  DraggedListEdge: { width: Schema.Number },
+  EndedListDrag: {},
+  PressedEscape: {},
+  Failed: { reason: Schema.String },
+  ClearedToast: { id: Schema.Number },
+  ClickedDismissToast: {},
+  Ignored: {},
+  Navigated: {},
+}
+
+const GroupMessages = {
+  LoadedGroup: { view: GroupView },
+  ToggledGroupMenu: {},
+  ToggledSection: { sectionId: Schema.String },
+  ClickedInvite: { groupId: Schema.String },
+  CreatedInvite: { invite: Invite },
+  ClickedAddRoom: { groupId: Schema.String },
+  ChangedRoomField: { field: Schema.Literals(["name", "sectionId"]), value: Schema.String },
+  SubmittedRoom: {},
+  CreatedRoom: { room: Room },
+  ClickedAddBot: { groupId: Schema.String },
+  ClickedAddBotTo: { groupId: Schema.String, botId: Schema.String },
+  AddedBot: { name: Schema.String },
+  ClickedMembers: { groupId: Schema.String },
+  LoadedMembers: { groupId: Schema.String, members: ConversationMembers },
+  ClickedLeave: { groupId: Schema.String },
+  LeftGroup: {},
+  ClosedSheet: {},
+}
+
+const ConversationMessages = {
+  LoadedConversation: { view: ConversationView, messages: Schema.Array(ChatMessage) },
+  LoadedThread: { root: ChatMessage, replies: Schema.Array(ChatMessage) },
+  ChangedDraft: { key: Schema.String, value: Schema.String },
+  PressedComposerKey: { key: Schema.String, draftKey: Schema.String },
+  PickedMention: { draftKey: Schema.String, handle: Schema.String },
+  SubmittedDraft: { draftKey: Schema.String },
+  ToggledAlsoSend: {},
+  Sent: { clientId: Schema.String, message: ChatMessage },
+  FailedSend: { clientId: Schema.String, reason: Schema.String },
+  ClickedRetry: { clientId: Schema.String },
+  Upserted: { message: ChatMessage },
+  ClickedOpenThread: { rootId: Schema.String },
+  ClickedCloseThread: {},
+  ToggledMessageMenu: { messageId: Schema.String },
+  ClickedEdit: { messageId: Schema.String },
+  ChangedEdit: { body: Schema.String },
+  SubmittedEdit: {},
+  CancelledEdit: {},
+  ClickedDelete: { messageId: Schema.String },
+  ClickedReact: { messageId: Schema.String, emoji: Schema.String, on: Schema.Boolean },
+  ExpiredTyping: { conversationId: Schema.String, memberId: Schema.String, token: Schema.Number },
+  CooledTyping: { conversationId: Schema.String },
+  ClickedOpenChat: { personId: Schema.String },
+  ClickedOpenBotChat: { botId: Schema.String },
+  OpenedConversation: { conversationId: Schema.String },
+}
+
+const BotMessages = {
+  ClickedDecide: { approvalId: Schema.String, decision: ApprovalDecision },
+  Decided: { approval: Approval },
+  ClickedStop: { botId: Schema.String, turnId: Schema.String },
+  ClickedReview: { approvalId: Schema.String },
+}
+
+const InboxMessages = {
+  LoadedInbox: { items: Schema.Array(InboxItem) },
+  ClickedInboxItem: { id: Schema.String },
+  ClickedMarkAllRead: {},
+}
+
+const MeMessages = {
+  ChangedStatusField: { field: Schema.Literals(["emoji", "text"]), value: Schema.String },
+  ChangedClearAfter: { value: ClearAfter },
+  SubmittedStatus: {},
+  ClickedClearStatus: {},
+  ToggledDnd: {},
+  SavedStatus: { status: Status },
+  ChangedTheme: { theme: Theme },
+  LoadedMePage: { connectors: Schema.Array(Connector), bots: Schema.Array(BotWithStatus) },
+  ClickedConnect: {},
+  CreatedLink: { link: ConnectorLink },
+  ClickedCopy: { text: Schema.String },
+  Copied: {},
+  ClickedRevoke: { connectorId: Schema.String },
+  Revoked: {},
+  ClickedBotSettings: { botId: Schema.String },
+  ChangedBotSetting: { field: Schema.Literals(["displayName", "replyIn"]), value: Schema.String },
+  SubmittedBotSettings: {},
+  SavedBot: {},
+  LoadedRules: { botId: Schema.String, rules: Schema.Array(ApprovalRule) },
+  ClickedRemoveRule: { botId: Schema.String, ruleId: Schema.String },
+  ClickedDeleteBot: { botId: Schema.String },
+}
+
+const NewMessages = {
+  ChangedNewKind: { kind: NewKind },
+  ChangedNewQuery: { value: Schema.String },
+  LoadedPeople: { query: Schema.String, people: Schema.Array(PersonWithStatus) },
+  ToggledPick: { person: PersonWithStatus },
+  ChangedNewTitle: { value: Schema.String },
+  ChangedNewGroupName: { value: Schema.String },
+  SubmittedGroupChat: {},
+  SubmittedGroup: {},
+  OpenedGroup: { groupId: Schema.String },
+  ChangedBotField: {
+    field: Schema.Literals(["connectorId", "projectId", "handle", "displayName", "replyIn"]),
+    value: Schema.String,
+  },
+  LoadedProjects: { connectorId: Schema.String, projects: Schema.Array(T3Project) },
+  SubmittedBot: {},
+}
+
+const JoinMessages = {
+  LoadedInvite: { preview: InvitePreview },
+  FailedInvite: { reason: Schema.String },
+  ClickedJoin: { code: Schema.String },
+}
+
+export const Message = UiSchema.TaggedEnum({
+  ...AuthMessages,
+  ...ShellMessages,
+  ...GroupMessages,
+  ...ConversationMessages,
+  ...BotMessages,
+  ...InboxMessages,
+  ...MeMessages,
+  ...NewMessages,
+  ...JoinMessages,
+})
+export type Message = typeof Message.Type
+
+export const replyInValue = (v: string): ReplyIn => (v === "mention-or-reply" ? "mention-or-reply" : "mention")

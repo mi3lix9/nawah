@@ -1,0 +1,125 @@
+import { Toast } from "@nawah/ui"
+import type { Html } from "effect/ui/html"
+import { Message } from "../app/messages.ts"
+import type { Model } from "../app/model.ts"
+import { openConversationId, orderedRooms, unreadConversations } from "../app/select.ts"
+import { AuthView } from "../features/auth/view.ts"
+import { ConversationPane, EmptyPane } from "../features/conversation/view.ts"
+import { SheetView } from "../features/group/sheets.ts"
+import { InboxView } from "../features/inbox/view.ts"
+import { JoinView } from "../features/join/view.ts"
+import { MeView } from "../features/me/view.ts"
+import { NewView } from "../features/new/view.ts"
+import { ThreadPanel } from "../features/thread/view.ts"
+import { BottomBar, HomeList } from "./HomeList.ts"
+import { RoomsSidebar } from "./RoomsSidebar.ts"
+
+type H = Html.H<Message>
+
+/** Which single pane a phone shows (SPEC §10.3: stacked screens). */
+const mobilePane = (model: Model, multiRoom: boolean) => {
+  if (model.ui.threadRootId) return "thread"
+  switch (model.route._tag) {
+    case "Home":
+      return "list"
+    case "Group":
+      return multiRoom ? "rooms" : "main"
+    default:
+      return "main"
+  }
+}
+
+const Main = (h: H, model: Model, t3: boolean) => {
+  const route = model.route
+  switch (route._tag) {
+    case "Inbox":
+      return InboxView(h, model)
+    case "Me":
+      return MeView(h, model, { t3 })
+    case "New":
+      return NewView(h, model)
+    case "Join":
+      return JoinView(h, model, route.params.code)
+    case "NotFound":
+      return h.p.class("m-auto text-sm text-[var(--muted)]").children("Nothing here.")
+    default: {
+      const open = openConversationId(model)
+      return open ? ConversationPane(h, model, open) : EmptyPane(h)
+    }
+  }
+}
+
+export const view = (h: H, model: Model) => {
+  if (model.boot === "checking") {
+    return h.div
+      .attr("role", "status")
+      .class("flex h-full items-center justify-center text-sm text-[var(--muted)]")
+      .children("Starting Nawah…")
+  }
+  if (model.boot === "signed-out") return AuthView(h, model)
+
+  const t3 = model.t3
+  const route = model.route
+  const group = route._tag === "Group" || route._tag === "Room" ? model.store.groups[route.params.groupId] : undefined
+  const multiRoom = group !== undefined && orderedRooms(group).length > 1
+  const listLevel = route._tag === "Home" || route._tag === "Inbox" || route._tag === "Me"
+  const unread = unreadConversations(model.store)
+
+  return h.div.class("flex h-full min-h-0 flex-col").children(
+    h.div
+      .attr("data-show", mobilePane(model, multiRoom))
+      .class("flex min-h-0 flex-1", model.ui.dragging && "cursor-col-resize select-none")
+      .children(
+        h.aside
+          .attrs({ "aria-label": "Chats", "data-pane": "list" })
+          .class("flex min-h-0 shrink-0 flex-col border-r border-[var(--rule)] bg-[var(--bg)]")
+          .style({ width: `${model.ui.listWidth}px` })
+          .children(HomeList(h, model), BottomBar(h, model, unread)),
+        h.div
+          .attrs({
+            role: "separator",
+            tabindex: "0",
+            "aria-orientation": "vertical",
+            "aria-label": "Resize the chat list",
+            "aria-valuenow": String(model.ui.listWidth),
+            "aria-valuemin": "260",
+            "aria-valuemax": "480",
+          })
+          .class(
+            "-ml-1 w-2 shrink-0 cursor-col-resize hover:bg-[var(--accent-soft)] max-md:hidden",
+            model.ui.dragging && "bg-[var(--accent-soft)]",
+          )
+          .on("pointerdown", Message.StartedListDrag())
+          .on("keydown", (k) =>
+            k.key === "ArrowLeft"
+              ? Message.DraggedListEdge({ width: model.ui.listWidth - 20 })
+              : k.key === "ArrowRight"
+                ? Message.DraggedListEdge({ width: model.ui.listWidth + 20 })
+                : undefined,
+          ),
+        multiRoom && group
+          ? h.aside
+              .attrs({ "aria-label": `${group.group.name} rooms`, "data-pane": "rooms" })
+              .class("flex min-h-0 w-64 shrink-0 flex-col border-r border-[var(--rule)] bg-[var(--surface)]")
+              .children(RoomsSidebar(h, model, group))
+          : null,
+        h.main
+          .attr("data-pane", "main")
+          .class("flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]")
+          .children(
+            Main(h, model, t3),
+            listLevel ? h.div.class("md:hidden").children(BottomBar(h, model, unread)) : null,
+          ),
+        model.ui.threadRootId ? ThreadPanel(h, model, model.ui.threadRootId) : null,
+      ),
+    // While dragging the list edge, one overlay follows the pointer anywhere on the page.
+    model.ui.dragging
+      ? h.div
+          .class("fixed inset-0 z-50 cursor-col-resize")
+          .on("pointermove", ({ x }) => Message.DraggedListEdge({ width: x }))
+          .on("pointerup", Message.EndedListDrag())
+      : null,
+    SheetView(h, model),
+    model.ui.toast ? Toast(h, { text: model.ui.toast.text, onClose: Message.ClickedDismissToast() }) : null,
+  )
+}
