@@ -175,4 +175,31 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
       expect(members.bots[0]!.status.state).toBe("off")
     }),
   )
+
+  it.effect("a join racing createRoom never leaves a member out of the new room (24 rounds)", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const sql = yield* SqlClient.SqlClient
+      const {
+        people: [ann],
+        group,
+      } = yield* groupWith(["ann"])
+      const invite = yield* groups.createInvite(ann!.id, group.id, 3_600_000, null)
+      const joiners = yield* Effect.forEach(Array.from({ length: 24 }, (_, i) => i), () => person("joiner"))
+      yield* Effect.forEach(
+        joiners,
+        (joiner, i) =>
+          Effect.all(
+            [groups.join(joiner.id, invite.code), groups.createRoom(ann!.id, group.id, `race-${i}`, null, null)],
+            { concurrency: "unbounded" },
+          ),
+        { concurrency: 1 },
+      )
+      const missing = yield* sql<{ memberId: string; roomId: string }>`
+        SELECT m.member_id, r.id AS room_id FROM group_members m JOIN rooms r ON r.group_id = m.group_id
+        WHERE m.group_id = ${group.id}
+          AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = r.conversation_id AND p.member_id = m.member_id)`
+      expect(missing).toEqual([])
+    }),
+  )
 })

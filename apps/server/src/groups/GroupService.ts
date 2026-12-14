@@ -208,6 +208,8 @@ export class GroupService extends Context.Service<
         sectionId: SectionId | null,
         topic: string | null,
       ) {
+        // Joins and new rooms exclude each other, so a member is never missed by a room being made.
+        yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR UPDATE`
         const t = yield* now
         const roomId = newId("r") as RoomId
         const conversationId = newId("c") as ConversationId
@@ -406,6 +408,7 @@ export class GroupService extends Context.Service<
       })
 
       const addMember = Effect.fnUntraced(function* (groupId: GroupId, memberId: string, role: GroupRole) {
+        yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR SHARE`
         const t = yield* now
         const rows = yield* sql<MemberRow>`
           INSERT INTO group_members (group_id, member_id, role, joined_at) VALUES (${groupId}, ${memberId}, ${role}, ${t})
