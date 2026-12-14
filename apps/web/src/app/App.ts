@@ -337,6 +337,12 @@ export const App = Html.component({
     // ---- conversation -----------------------------------------------------------------
     LoadedConversation: ($, { view, messages }) => {
       const id = view.conversation.id
+      const unknownApprovals = [
+        ...new Set(
+          messages.flatMap((m) => (m.kind === "approval" && m.ref && !$.model.store.approvals[m.ref] ? [m.ref] : [])),
+        ),
+      ]
+      const loadApprovals = unknownApprovals.length ? [C.LoadApprovals.make({ ids: unknownApprovals })] : []
       let model: ModelT = {
         ...$.model,
         store: {
@@ -353,11 +359,14 @@ export const App = Html.component({
         c.groupId &&
         c.roomId
       ) {
-        return $.set(model).run(go(Nav.Room.replace({ params: { groupId: c.groupId, roomId: c.roomId } })))
+        return $.set(model).run(
+          go(Nav.Room.replace({ params: { groupId: c.groupId, roomId: c.roomId } })),
+          ...loadApprovals,
+        )
       }
       const read = readOpen(model)
       model = read.model
-      return $.set(model).run(...read.cmds)
+      return $.set(model).run(...read.cmds, ...loadApprovals)
     },
     LoadedThread: ($, { root, replies }) =>
       $.evolve({
@@ -473,6 +482,10 @@ export const App = Html.component({
     Decided: ($, { approval }) =>
       $.set(done($.model, Busy.decide(approval.id))).evolve({
         store: (s) => ({ ...s, approvals: { ...s.approvals, [approval.id]: approval } }),
+      }),
+    LoadedApprovals: ($, { approvals }) =>
+      $.evolve({
+        store: (s) => ({ ...s, approvals: { ...Object.fromEntries(approvals.map((a) => [a.id, a])), ...s.approvals } }),
       }),
     ClickedStop: ($, { botId, turnId }) => {
       const r = once($.model, Busy.stop(turnId), C.StopBot.make({ botId, turnId }))

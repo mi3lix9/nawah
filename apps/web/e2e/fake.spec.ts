@@ -70,6 +70,7 @@ test("@atlas streams a reply with steps, then Allow once", async ({ page }) => {
   await shot(page, "bot-approval")
   await card.getByRole("button", { name: "Allow once" }).click()
   await expect(card.getByText("Allowed by you")).toBeVisible()
+  await shot(page, "approval-answered")
   await expect(page.getByText(/Want me to prepare the fix\?/)).toBeVisible({ timeout: 10_000 })
   await expect(page.getByRole("region", { name: "Atlas needs you" })).toBeHidden()
   await page.getByRole("button", { name: /Task · 3 steps/ }).click()
@@ -155,4 +156,14 @@ test("an unknown conversation or Group shows Not found with a way home", async (
     await main.getByRole("link", { name: "Back to chats" }).click()
     await expect(page).toHaveURL(/#\/$/)
   }
+})
+
+test("an approval answered before the page loaded reads as decided", async ({ page }) => {
+  await open(page)
+  await page.getByRole("link", { name: /^Atlas, Bot/ }).click()
+  const card = page.getByRole("group", { name: "Approval: Read the reconnect tests" })
+  await expect(card.getByText("Allowed by you")).toBeVisible()
+  await expect(card.getByRole("button", { name: "Allow once" })).toBeHidden()
+  await card.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: "test-results/shots/approval-reloaded.png" })
 })

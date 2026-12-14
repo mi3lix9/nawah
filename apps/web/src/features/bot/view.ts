@@ -105,7 +105,8 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
   const ownerId = botInfo?.bot.ownerId ?? null
   const mine = ownerId !== null && sameId(ownerId, model.store.me?.person.id)
   const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0] : "the owner"
-  const state = approval?.state ?? "pending"
+  // Unknown until loaded (or never, for someone else's Bot): neutral, never "pending".
+  const state = approval?.state ?? null
   const pending = state === "pending"
   const deciding = approval !== undefined && model.ui.busy.includes(Busy.decide(approval.id))
   const decidedWords =
@@ -127,7 +128,7 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
         .class("flex items-center gap-2 text-xs font-medium text-[var(--muted)]")
         .children(
           h.span.class(pending ? "text-[var(--warn)]" : "").children(Icon(h, "shield", 15)),
-          pending ? (mine ? "needs your OK" : `needs ${owner}'s OK`) : decidedWords,
+          pending ? (mine ? "needs your OK" : `needs ${owner}'s OK`) : state === null ? "Approval" : decidedWords,
         ),
       h.p.class("mt-1.5 text-[15px] font-semibold").children(`${bot.name} wants to: ${approval?.summary ?? m.body}`),
       approval

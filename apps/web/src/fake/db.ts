@@ -1077,6 +1077,23 @@ export class FakeDb {
       kind: "bot-reply",
       createdAt: at(2 * DAY - MIN),
     })
+    // An approval Ali answered earlier: after a reload it must still read as decided.
+    const allowed: Approval = {
+      id: id("a_atlas_old"),
+      botId: id(atlas),
+      turnId: id("t_atlas_old"),
+      conversationId: atlasChat.id,
+      t3RequestId: id("req_0"),
+      tool: "Bash",
+      summary: "Read the reconnect tests",
+      detail: "cat src/client/real.test.ts",
+      state: "allowed",
+      decidedBy: id(ali),
+      decidedAt: at(2 * DAY - 4 * MIN),
+      createdAt: at(2 * DAY - 3 * MIN),
+    }
+    this.approvals.set(allowed.id, allowed)
+    say(atlasChat.id, atlas, allowed.summary, 2 * DAY - 3 * MIN, { kind: "approval", ref: allowed.id })
     readAll(atlasChat.id, ali)
 
     const mention = this.mainFlow(g).at(-1)!

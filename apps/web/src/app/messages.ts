@@ -119,6 +119,7 @@ const ConversationMessages = {
 const BotMessages = {
   ClickedDecide: { approvalId: Schema.String, decision: ApprovalDecision },
   Decided: { approval: Approval },
+  LoadedApprovals: { approvals: Schema.Array(Approval) },
   ClickedStop: { botId: Schema.String, turnId: Schema.String },
   Stopped: { turnId: Schema.String },
   ClickedReview: { approvalId: Schema.String },

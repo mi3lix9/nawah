@@ -293,6 +293,19 @@ export const Decide = Command.make("Decide", { args: { approvalId: Id, decision:
   ),
 )
 
+/**
+ * Approvals that approval messages point at but `approvals.pending` didn't return:
+ * decided or expired ones, after a reload. Only the Bot owner may read one, so a
+ * refusal just leaves that card neutral.
+ */
+export const LoadApprovals = Command.make("LoadApprovals", { args: { ids: Schema.Array(Id) } }, ({ ids }) =>
+  Effect.forEach(ids, (id) => call("approvals.get", { approvalId: id as never }).pipe(Effect.option), {
+    concurrency: 4,
+  }).pipe(
+    Effect.map((found) => Message.LoadedApprovals({ approvals: found.flatMap((o) => (o._tag === "Some" ? [o.value] : [])) })),
+  ),
+)
+
 export const StopBot = Command.make("StopBot", { args: { botId: Id, turnId: Id } }, (a) =>
   orFailed(
     call("bots.stop", { botId: a.botId as never, turnId: a.turnId as never }),

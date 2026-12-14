@@ -146,3 +146,13 @@ describe("inbox", () => {
     signedIn(AppRoute.Inbox()).send(Message.ClickedMarkAllRead()).expectNone()
   })
 })
+
+describe("approvals after a reload (D12)", () => {
+  it("loads approvals that messages point at but the store doesn't have", () => {
+    const view = { ...roomView("c_bot"), conversation: { ...roomView("c_bot").conversation, kind: "bot-chat" as const } }
+    const m = { id: "m1", conversationId: "c_bot", seq: 1, kind: "approval", ref: "a_old", authorId: "b1" } as never
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_bot" } }))
+    s.send(Message.LoadedConversation({ view, messages: [m] })).expectHas(C.LoadApprovals)
+    assert.deepStrictEqual(s.pending.find((p) => p.command.name === "LoadApprovals")?.command.args, { ids: ["a_old"] })
+  })
+})
