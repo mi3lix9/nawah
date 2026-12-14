@@ -27,9 +27,8 @@ type H = Html.H<Message>
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀"]
 const URL_RE = /(https?:\/\/[^\s<>()]+)/g
 
-/** Splits text into plain, link and @mention segments. */
-export const segments = (body: string, mentions: ReadonlyArray<{ start: number; end: number }>) => {
-  const spans = mentions.length > 0 ? mentions : findMentionTokens(body)
+/** Splits text into plain, link and @mention segments. Only the given spans are mentions. */
+export const segments = (body: string, spans: ReadonlyArray<{ start: number; end: number }>) => {
   const out: Array<{ readonly kind: "text" | "link" | "mention"; readonly text: string }> = []
   const pushText = (text: string) => {
     let last = 0
