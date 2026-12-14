@@ -187,10 +187,16 @@ const make = (config: T3Config): T3Client["Service"] => {
       Stream.unwrap(
         Effect.sync(() => {
           const mapper = makeTurnMapper(turnId, messageId)
-          const attempt = (n: number): Stream.Stream<TurnEvent, T3Error> =>
-            subscribeThread(threadId).pipe(
+          const attempt = (n: number): Stream.Stream<TurnEvent, T3Error> => {
+            // An attempt that delivered events was healthy: its drop starts the retry count over.
+            let progressed = false
+            return subscribeThread(threadId).pipe(
               Stream.mapError(toT3Error),
-              Stream.flatMap((item) => Stream.fromIterable(mapper.push(item))),
+              Stream.flatMap((item) => {
+                const out = mapper.push(item)
+                if (out.length > 0) progressed = true
+                return Stream.fromIterable(out)
+              }),
               // An unanswerable question leaves T3 waiting forever: stop the thread before reporting.
               Stream.tap((e) =>
                 e._tag === "Failed" && e.reason === QUESTION_REASON
@@ -204,12 +210,16 @@ const make = (config: T3Config): T3Client["Service"] => {
                   mapper.done() ? Stream.empty : Stream.fail(new T3Error({ message: "T3 closed the thread stream." })),
                 ),
               ),
-              Stream.catch((error) =>
-                n >= FOLLOW_RETRIES
+              Stream.catch((error) => {
+                const failures = progressed ? 0 : n
+                return failures >= FOLLOW_RETRIES
                   ? Stream.fail(error)
-                  : Stream.fromEffect(Effect.sleep(backoff(n))).pipe(Stream.flatMap(() => attempt(n + 1))),
-              ),
+                  : Stream.fromEffect(Effect.sleep(backoff(failures))).pipe(
+                      Stream.flatMap(() => attempt(failures + 1)),
+                    )
+              }),
             )
+          }
           return attempt(0)
         }),
       ),

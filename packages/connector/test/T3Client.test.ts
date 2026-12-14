@@ -215,5 +215,33 @@ describe("T3Client against a fake T3 server", () => {
         }),
       ),
     )
+
+    it.live(
+      "keeps following through more drops than the retry limit when each attempt makes progress",
+      () =>
+        Effect.scoped(
+          Effect.gen(function* () {
+            const { t3, state, drop, restore } = yield* harness()
+            const th = "th-many-drops"
+            const events = yield* Stream.runCollect(t3.followThread(th, "t_1", "msg-1")).pipe(Effect.forkChild)
+            yield* Effect.sleep("200 millis")
+            state.emit(th, "run.updated", run(th, "running", { userMessageId: "msg-1" }))
+            for (let i = 1; i <= 10; i++) {
+              state.emit(th, "message.updated", { id: "a1", runId: "run-1", role: "assistant", text: `part ${i}` })
+              yield* Effect.sleep("200 millis")
+              const before = state.tickets.size
+              yield* drop
+              yield* Effect.sleep("100 millis")
+              yield* restore
+              while (state.tickets.size === before) yield* Effect.sleep("50 millis")
+              yield* Effect.sleep("200 millis")
+            }
+            state.emit(th, "run.updated", run(th, "completed", { userMessageId: "msg-1" }))
+            const list = [...(yield* Fiber.join(events))]
+            expect(list.at(-1)).toMatchObject({ _tag: "Completed", text: "part 10" })
+          }),
+        ),
+      40_000,
+    )
   })
 })
