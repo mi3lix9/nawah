@@ -50,3 +50,31 @@ describe("routeLoads", () => {
     assert.deepStrictEqual(routeLoads({ ...signedIn(route).model, boot: "signed-out" }), [])
   })
 })
+
+const roomView = (id: string) => ({
+  conversation: {
+    id: id as never,
+    kind: "room" as const,
+    groupId: "g_1" as never,
+    roomId: `r_${id}` as never,
+    botId: null,
+    title: null,
+    createdAt: 0,
+  },
+  members: { people: [], bots: [] },
+  lastReadSeq: 0,
+})
+
+describe("LoadedConversation", () => {
+  it("redirects a room's conversation route to the room", () => {
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_room" } }))
+    s.send(Message.LoadedConversation({ view: roomView("c_room"), messages: [] }))
+    assert.strictEqual(s.pending.length, 1)
+  })
+
+  it("a late answer for another conversation doesn't drag me away", () => {
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_now" } }))
+    s.send(Message.LoadedConversation({ view: roomView("c_before"), messages: [] }))
+    s.expectNone()
+  })
+})

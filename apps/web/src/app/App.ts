@@ -330,7 +330,13 @@ export const App = Html.component({
         },
       }
       const c = view.conversation
-      if (model.route._tag === "Conversation" && c.kind === "room" && c.groupId && c.roomId) {
+      if (
+        model.route._tag === "Conversation" &&
+        model.route.params.conversationId === id &&
+        c.kind === "room" &&
+        c.groupId &&
+        c.roomId
+      ) {
         return $.set(model).run(go(Nav.Room.replace({ params: { groupId: c.groupId, roomId: c.roomId } })))
       }
       const read = readOpen(model)
