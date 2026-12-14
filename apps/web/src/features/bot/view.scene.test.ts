@@ -123,6 +123,15 @@ describe("ApprovalCard without the approval (not the owner, real server)", () =>
     }),
   )
 
+  it.effect("the owner sees how it closed before approvals.get answers", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      s.given(withBody(hussein, "Denied"))
+      s.expect(unknownGroup).toHaveText(/Denied/)
+      s.expect(allow).toBeAbsent()
+    }),
+  )
+
   it.effect("a closed request reads as closed, not pending", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })

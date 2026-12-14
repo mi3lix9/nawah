@@ -138,7 +138,7 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
             ? mine
               ? "needs your OK"
               : `needs ${owner}'s OK`
-            : state === null && (mine || m.body === "Needs approval")
+            : state === null && m.body === "Needs approval"
               ? mine
                 ? "Approval"
                 : `${owner}'s approval`
