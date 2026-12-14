@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test"
 
-const shot = (page: Page, name: string) => page.screenshot({ path: `screenshots/${name}.png` })
+const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/shots/${name}.png` })
 
 const open = async (page: Page, path = "/") => {
   await page.goto(`/?fake=1#${path}`)
