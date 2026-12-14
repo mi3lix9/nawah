@@ -181,12 +181,15 @@ export class MessageService extends Context.Service<
                 WHERE id = ${input.conversationId} RETURNING last_seq AS seq`) as [{ seq: number }]
               const mentions = yield* resolveMentions(input.conversationId, input.body)
               const id = newId("m") as MessageId
-              yield* sql`
+              const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, mentions,
                                       bot_turn_id, ref, streaming, client_id, created_at)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
                         ${input.threadRootId}, ${alsoSent}, ${JSON.stringify(mentions)}::jsonb,
-                        ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t})`
+                        ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t})
+                ON CONFLICT DO NOTHING RETURNING id`
+              // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
+              if (inserted.length === 0) return yield* Effect.fail("duplicate" as const)
               if (mainFlow) {
                 // Sending catches the author up; a mention puts the "@" marker on everyone mentioned.
                 yield* sql`UPDATE participants SET last_read_seq = GREATEST(last_read_seq, ${seq})
@@ -229,7 +232,15 @@ export class MessageService extends Context.Service<
               return { id, created }
             }),
           )
-          .pipe(Effect.catchTag("SqlError", Effect.die))
+          .pipe(
+            Effect.catchTag("SqlError", Effect.die),
+            Effect.catch(() => Effect.succeed(null)),
+          )
+        if (result === null) {
+          // Lost the race on `clientId`: the first message is the answer.
+          const dup = yield* findDup(input.conversationId, input.authorId, input.clientId!)
+          return dup ?? (yield* Effect.die("duplicate clientId without a stored message"))
+        }
 
         const message = yield* view(result.id).pipe(Effect.orDie)
         yield* publishMessage(input.conversationId, message)

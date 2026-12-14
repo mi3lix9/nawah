@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest"
 import { Effect } from "effect"
+import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
 import { flush, groupWith, listen, person, send, TestApp } from "../../test/support.ts"
@@ -343,6 +344,35 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
       expect((yield* Effect.flip(send(ann!.id, cid, "one too many")))._tag).toBe("RateLimited")
       const again = yield* send(ann!.id, cid, "first", { clientId: "client-dedupe-1" })
       expect(again.id).toBe(first.id)
+    }),
+  )
+
+  it.effect("concurrent sends with one clientId store one message, return it to all, and leave no seq gap", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const sql = yield* SqlClient.SqlClient
+      const {
+        people: [ann],
+        rooms: [room],
+      } = yield* groupWith(["ann"])
+      const cid = room!.conversationId
+      const input = {
+        conversationId: cid,
+        authorId: ann!.id,
+        body: "once",
+        clientId: "client-race-1",
+        threadRootId: null,
+        alsoSentToRoom: false,
+      }
+      // Straight at the service: the Conversation entity would serialize these and hide the race.
+      const results = yield* Effect.all(
+        Array.from({ length: 6 }, () => messages.send(input)),
+        { concurrency: "unbounded" },
+      )
+      expect(new Set(results.map((m) => m.id)).size).toBe(1)
+      expect(yield* sql`SELECT 1 FROM messages WHERE conversation_id = ${cid}`).toHaveLength(1)
+      const next = yield* send(ann!.id, cid, "after")
+      expect(next.seq).toBe(2)
     }),
   )
 })
