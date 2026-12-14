@@ -408,10 +408,12 @@ export const BotEntityLayer = Bot.toLayer(
         if (next.replyId === null) {
           // A message deleted while its turn waited is not run, and the Bot doesn't answer it.
           const [trigger] = yield* sql<{ deletedAt: number | null }>`
-            SELECT deleted_at FROM messages WHERE id = ${next.triggerMessageId}`
+            SELECT deleted_at FROM messages WHERE id = ${next.triggerMessageId}`.pipe(Effect.orDie)
           if (!trigger || trigger.deletedAt !== null) {
             const t = yield* now
-            yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${next.turnId}`
+            yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${next.turnId}`.pipe(
+              Effect.orDie,
+            )
             continue
           }
         }
