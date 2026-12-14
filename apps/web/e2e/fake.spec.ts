@@ -135,3 +135,12 @@ test("mobile: stacked screens with Back and a bottom bar", async ({ page }) => {
   await page.getByRole("link", { name: /^Alshaikh Family/ }).click()
   await expect(composer(page, "Message #family")).toBeVisible()
 })
+
+test("a one-room Group still has its Group menu", async ({ page }) => {
+  await open(page)
+  await page.getByRole("link", { name: /^Alshaikh Family/ }).click()
+  await expect(composer(page, "Message #family")).toBeVisible()
+  await page.getByRole("button", { name: "Group menu" }).click()
+  await page.getByRole("menuitem", { name: "Invite people" }).click()
+  await expect(page.getByRole("dialog").getByText(/#\/join\//)).toBeVisible()
+})

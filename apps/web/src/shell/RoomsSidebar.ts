@@ -1,11 +1,12 @@
 import { isBotMember, type RoomWithUnread } from "@nawah/contracts"
-import { Avatar, Badge, colorFor, Icon, IconButton, Menu, MenuItem } from "@nawah/ui"
+import { Avatar, Badge, colorFor, Icon } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
 import { AppRoute, roomHref } from "../app/route.ts"
 import { openConversationId, orderedRooms } from "../app/select.ts"
 import type { GroupView } from "../client/store.ts"
+import { GroupMenu, GroupMenuButton } from "../features/group/menu.ts"
 
 type H = Html.H<Message>
 
@@ -61,40 +62,9 @@ export const RoomsSidebar = (h: H, model: Model, view: GroupView) => {
               `${people} member${people === 1 ? "" : "s"}${bots ? ` · ${bots} Bot${bots === 1 ? "" : "s"}` : ""}`,
             ),
         ),
-      IconButton(h, { label: "Group menu", icon: "chevronDown" })
-        .attrs({ "aria-expanded": model.ui.groupMenu ? "true" : "false", "aria-haspopup": "menu" })
-        .on("click", Message.ToggledGroupMenu()),
+      GroupMenuButton(h, model),
     ),
-    model.ui.groupMenu
-      ? Menu(h, "Group menu")
-          .class("absolute top-14 right-3")
-          .children(
-            MenuItem(h, { label: "Invite people", icon: "link" }).on(
-              "click",
-              Message.ClickedInvite({ groupId: view.group.id }),
-            ),
-            MenuItem(h, { label: "Members", icon: "users" }).on(
-              "click",
-              Message.ClickedMembers({ groupId: view.group.id }),
-            ),
-            canManage
-              ? MenuItem(h, { label: "Add room", icon: "plus" }).on(
-                  "click",
-                  Message.ClickedAddRoom({ groupId: view.group.id }),
-                )
-              : null,
-            MenuItem(h, { label: "Add Bot", icon: "bot" }).on(
-              "click",
-              Message.ClickedAddBot({ groupId: view.group.id }),
-            ),
-            view.me.role !== "owner"
-              ? MenuItem(h, { label: "Leave Group", icon: "logout", danger: true }).on(
-                  "click",
-                  Message.ClickedLeave({ groupId: view.group.id }),
-                )
-              : null,
-          )
-      : null,
+    GroupMenu(h, model, view),
     h.nav
       .attr("aria-label", `Rooms in ${view.group.name}`)
       .class("min-h-0 flex-1 overflow-y-auto py-2")

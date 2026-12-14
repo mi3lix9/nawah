@@ -19,6 +19,7 @@ import {
 import { sameId } from "../../client/live.ts"
 import type { ConversationView } from "../../client/store.ts"
 import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip } from "../bot/view.ts"
+import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
 import { draftTarget, mentionCandidates, mentionMembers, mentionQuery, pendingIn } from "./update.ts"
 
 type H = Html.H<Message>
@@ -78,7 +79,7 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
     const room = group?.rooms.find((r) => r.room.conversationId === c.id)?.room
     const single = group?.rooms.length === 1
     return h.header
-      .class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3")
+      .class("relative flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3")
       .children(
         back(single || !group ? AppRoute.Home.href() : groupHref(group.group.id)),
         single && group
@@ -100,6 +101,8 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
                   : [group?.group.name, room?.topic].filter(Boolean).join(" · "),
               ),
           ),
+        // A one-room Group has no rooms sidebar, so its menu lives here.
+        single && group ? [h.span.class("flex-1"), GroupMenuButton(h, model), GroupMenu(h, model, group)] : null,
       )
   }
   if (c.kind === "chat") {
