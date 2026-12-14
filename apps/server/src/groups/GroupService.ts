@@ -201,6 +201,12 @@ export class GroupService extends Context.Service<
             Effect.flatMap((row) => (row ? events.publish([personId], { _tag: "HomeRowUpserted", row }) : Effect.void)),
           )
 
+      const nameTaken = (groupId: GroupId, name: string, exceptRoom: RoomId | null) =>
+        sql`SELECT 1 FROM rooms WHERE group_id = ${groupId} AND name = ${name} AND id IS DISTINCT FROM ${exceptRoom}`.pipe(
+          Effect.map((r) => r.length > 0),
+          Effect.orDie,
+        )
+
       /** New room: a Conversation whose participants are every member of the Group (people and Bots). */
       const insertRoom = Effect.fnUntraced(function* (
         groupId: GroupId,
@@ -210,6 +216,8 @@ export class GroupService extends Context.Service<
       ) {
         // Joins and new rooms exclude each other, so a member is never missed by a room being made.
         yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR UPDATE`
+        // Under the lock, so two creates of one name can't both pass (the unique index is the backstop).
+        if (yield* nameTaken(groupId, name, null)) return yield* new Conflict({ message: "A room with this name exists" })
         const t = yield* now
         const roomId = newId("r") as RoomId
         const conversationId = newId("c") as ConversationId
@@ -298,12 +306,6 @@ export class GroupService extends Context.Service<
         return toSection(row!)
       })
 
-      const nameTaken = (groupId: GroupId, name: string, exceptRoom: RoomId | null) =>
-        sql`SELECT 1 FROM rooms WHERE group_id = ${groupId} AND name = ${name} AND id IS DISTINCT FROM ${exceptRoom}`.pipe(
-          Effect.map((r) => r.length > 0),
-          Effect.orDie,
-        )
-
       const checkSection = Effect.fnUntraced(function* (groupId: GroupId, sectionId: SectionId | null) {
         if (sectionId === null) return
         const rows = yield* sql`SELECT 1 FROM sections WHERE id = ${sectionId} AND group_id = ${groupId}`.pipe(
@@ -321,9 +323,9 @@ export class GroupService extends Context.Service<
       ) {
         yield* requireRole(groupId, me, true)
         yield* checkSection(groupId, sectionId)
-        if (yield* nameTaken(groupId, name, null))
-          return yield* new Conflict({ message: "A room with this name exists" })
-        const room = yield* sql.withTransaction(insertRoom(groupId, name, sectionId, topic)).pipe(Effect.orDie)
+        const room = yield* sql.withTransaction(insertRoom(groupId, name, sectionId, topic)).pipe(
+          Effect.catchTag("SqlError", Effect.die),
+        )
         yield* publishGroup(groupId)
         return room
       })
@@ -346,7 +348,14 @@ export class GroupService extends Context.Service<
         yield* requireRole(room.groupId as GroupId, me, true)
         if (yield* nameTaken(room.groupId as GroupId, name, roomId))
           return yield* new Conflict({ message: "A room with this name exists" })
-        yield* sql`UPDATE rooms SET name = ${name}, topic = ${topic} WHERE id = ${roomId}`.pipe(Effect.orDie)
+        // Two renames to one name: the unique index lets one win.
+        yield* sql`UPDATE rooms SET name = ${name}, topic = ${topic} WHERE id = ${roomId}`.pipe(
+          Effect.catchTag("SqlError", (e) =>
+            Effect.flatMap(nameTaken(room.groupId as GroupId, name, roomId), (taken) =>
+              taken ? Effect.fail(new Conflict({ message: "A room with this name exists" })) : Effect.die(e),
+            ),
+          ),
+        )
         yield* publishGroup(room.groupId as GroupId)
         return toRoom({ ...room, name, topic })
       })

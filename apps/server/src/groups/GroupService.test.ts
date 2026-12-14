@@ -202,4 +202,49 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
       expect(missing).toEqual([])
     }),
   )
+
+  it.effect("8 concurrent createRoom of one name: one room, seven Conflicts, no shared position", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const sql = yield* SqlClient.SqlClient
+      const { owner, group } = yield* groupWith(["ann"])
+      const results = yield* Effect.all(
+        Array.from({ length: 8 }, () => Effect.exit(groups.createRoom(owner.id, group.id, "dup", null, null))),
+        { concurrency: "unbounded" },
+      )
+      expect(results.filter((r) => r._tag === "Success")).toHaveLength(1)
+      const failures = results.flatMap((r) => (r._tag === "Failure" ? [String(r.cause)] : []))
+      expect(failures).toHaveLength(7)
+      expect(failures.every((f) => f.includes("Conflict"))).toBe(true)
+      expect(yield* sql`SELECT 1 FROM rooms WHERE group_id = ${group.id} AND name = 'dup'`).toHaveLength(1)
+      // Different names made at once get different positions.
+      yield* Effect.all(
+        Array.from({ length: 6 }, (_, i) => groups.createRoom(owner.id, group.id, `r${i}`, null, null)),
+        { concurrency: "unbounded" },
+      )
+      const positions = yield* sql<{ position: number }>`SELECT position FROM rooms WHERE group_id = ${group.id}`
+      expect(new Set(positions.map((p) => p.position)).size).toBe(positions.length)
+    }),
+  )
+
+  it.effect("two renames to one name: one wins, the other is a Conflict (the unique index backs the check)", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const sql = yield* SqlClient.SqlClient
+      const {
+        owner,
+        group,
+        rooms: [a, b],
+      } = yield* groupWith(["ann"], ["one", "two"])
+      const results = yield* Effect.all(
+        [a!, b!].map((r) => Effect.exit(groups.updateRoom(owner.id, r.id, "same", null))),
+        { concurrency: "unbounded" },
+      )
+      expect(results.filter((r) => r._tag === "Success")).toHaveLength(1)
+      expect(yield* sql`SELECT 1 FROM rooms WHERE group_id = ${group.id} AND name = 'same'`).toHaveLength(1)
+      // The index itself refuses a duplicate.
+      const direct = yield* Effect.exit(sql`UPDATE rooms SET name = 'same' WHERE group_id = ${group.id}`)
+      expect(direct._tag).toBe("Failure")
+    }),
+  )
 })
