@@ -1,0 +1,56 @@
+import { ConnectorRevoked, ConnectorRpcs, type ConnectorId } from "@nawah/contracts"
+import { Effect, Stream } from "effect"
+import { SqlClient } from "effect/sql"
+import { Bot } from "../bots/Bot.ts"
+import { dieCluster } from "../cluster.ts"
+import { ConnectorRegistry, type ConnectorSession } from "./ConnectorRegistry.ts"
+import { ConnectorService } from "./ConnectorService.ts"
+import { CurrentConnector } from "./CurrentConnector.ts"
+import { goOffline, goOnline } from "./online.ts"
+
+/**
+ * The handlers of one connector socket. Only `hello` and `commands` ever answer `ConnectorRevoked`
+ * (the connector deletes its config on it); results and events from a session that is no longer the
+ * connector's current one are dropped quietly, so a zombie socket can't make a live one look revoked.
+ */
+export const connectorHandlers = Effect.gen(function* () {
+  const current = yield* CurrentConnector
+  const connectors = yield* ConnectorService
+  const registry = yield* ConnectorRegistry
+  const sql = yield* SqlClient.SqlClient
+  const botClient = yield* Bot.client
+  let session: ConnectorSession | null = null
+
+  yield* Effect.addFinalizer(() => (session ? goOffline(session) : Effect.void))
+
+  /** The Bot a turn belongs to, only when that Bot runs on this connector. */
+  const botOfTurn = (turnId: string, connectorId: ConnectorId) =>
+    sql<{ botId: string }>`
+      SELECT t.bot_id FROM bot_turns t JOIN bots b ON b.id = t.bot_id
+      WHERE t.id = ${turnId} AND b.connector_id = ${connectorId}`.pipe(
+      Effect.map((rows) => rows[0]?.botId ?? null),
+      Effect.orDie,
+    )
+
+  return ConnectorRpcs.of({
+    "connector.hello": ({ machineName, t3Version }) =>
+      Effect.gen(function* () {
+        if (current.revoked) return yield* new ConnectorRevoked()
+        yield* connectors.hello(current.connectorId, machineName, t3Version)
+        session = yield* goOnline(current.connectorId)
+        return { connectorId: current.connectorId }
+      }),
+    "connector.commands": () =>
+      current.revoked
+        ? Stream.fail(new ConnectorRevoked())
+        : Stream.suspend(() => (session ? Stream.fromQueue(session.queue) : Stream.empty)),
+    "connector.result": (result) => (session ? registry.complete(session, result) : Effect.void),
+    "connector.turnEvent": ({ event }) =>
+      Effect.gen(function* () {
+        const live = session
+        if (!live || !(yield* registry.isCurrent(live))) return
+        const botId = yield* botOfTurn(event.turnId, live.connectorId)
+        if (botId) yield* botClient(botId).TurnEvent({ event }).pipe(dieCluster, Effect.orDie)
+      }),
+  })
+})

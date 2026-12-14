@@ -1,0 +1,261 @@
+import type { T3RequestId, T3ThreadId, TurnState } from "@nawah/contracts"
+import { describe, expect, it } from "vitest"
+import { buildPrompt } from "./prompt.ts"
+import { normalize, patternFor, ruleMatches } from "./rules.ts"
+import { initial, isTerminal, statusOf, transition, type Event, type Machine } from "./turnMachine.ts"
+
+const thread = "t3-thread" as T3ThreadId
+const req = "req-1" as T3RequestId
+const step = { kind: "command", title: "ls", detail: null } as const
+
+const events: Record<Event["_tag"], Event> = {
+  Begin: { _tag: "Begin" },
+  Started: { _tag: "Started", t3ThreadId: thread },
+  StartFailed: { _tag: "StartFailed", error: "no thread" },
+  Text: { _tag: "Text", text: "hi" },
+  Step: { _tag: "Step", step },
+  ApprovalNeeded: { _tag: "ApprovalNeeded", requestId: req, tool: "command", summary: "ls", detail: null },
+  AutoAllowed: { _tag: "AutoAllowed", requestId: req, summary: "ls" },
+  Decided: { _tag: "Decided" },
+  Completed: { _tag: "Completed", text: "done" },
+  Failed: { _tag: "Failed", reason: "boom" },
+  Stopped: { _tag: "Stopped" },
+  StopRequested: { _tag: "StopRequested" },
+  ConnectorLost: { _tag: "ConnectorLost" },
+}
+
+const states: ReadonlyArray<TurnState> = [
+  "queued",
+  "starting",
+  "running",
+  "awaiting-approval",
+  "completed",
+  "failed",
+  "stopped",
+  "interrupted",
+]
+
+const machineIn = (state: TurnState, extra: Partial<Machine> = {}): Machine => ({
+  ...initial,
+  state,
+  pending: state === "awaiting-approval" ? 1 : 0,
+  hasThread: state !== "queued" && state !== "starting",
+  ...extra,
+})
+
+const tags = (m: Machine, e: Event) => transition(m, e).effects.map((x) => x._tag)
+
+describe("turnMachine: every state x event", () => {
+  for (const state of states) {
+    for (const event of Object.values(events)) {
+      it(`${state} + ${event._tag} never throws and keeps its invariants`, () => {
+        const before = machineIn(state)
+        const { machine, effects } = transition(before, event)
+        expect(machine.pending).toBeGreaterThanOrEqual(0)
+        if (machine.state === "awaiting-approval") expect(machine.pending).toBeGreaterThan(0)
+        if (machine.state !== "awaiting-approval") expect(machine.pending).toBe(0)
+        // A finished turn is absorbing: no effect, no change.
+        if (isTerminal(state)) {
+          expect(machine).toEqual(before)
+          expect(effects).toEqual([])
+        }
+        // Whenever a turn ends it is finalized exactly once, its approvals expire, and it ends last.
+        if (!isTerminal(state) && isTerminal(machine.state)) {
+          expect(effects.filter((x) => x._tag === "Finalize")).toHaveLength(1)
+          expect(effects.filter((x) => x._tag === "ExpirePending")).toHaveLength(1)
+          expect(effects.at(-1)?._tag).toBe("EndTurn")
+        } else {
+          expect(effects.map((x) => x._tag)).not.toContain("EndTurn")
+        }
+      })
+    }
+  }
+})
+
+describe("turnMachine: scenarios", () => {
+  it("queued -> starting creates the reply and sends StartTurn", () => {
+    const r = transition(initial, events.Begin!)
+    expect(r.machine.state).toBe("starting")
+    expect(r.effects.map((x) => x._tag)).toEqual(["CreateReply", "SendStart"])
+  })
+
+  it("Begin on a started turn is ignored", () => {
+    expect(transition(machineIn("running"), events.Begin!)).toEqual({ machine: machineIn("running"), effects: [] })
+  })
+
+  it("the start result saves the thread and keeps the state until events say it runs", () => {
+    const r = transition(machineIn("starting"), events.Started!)
+    expect(r.machine).toMatchObject({ state: "starting", hasThread: true })
+    expect(r.effects).toEqual([{ _tag: "SaveThread", t3ThreadId: thread }])
+  })
+
+  it("text and steps move starting to running", () => {
+    expect(transition(machineIn("starting"), events.Text!).machine.state).toBe("running")
+    expect(transition(machineIn("starting"), events.Step!).machine.state).toBe("running")
+    expect(tags(machineIn("running"), events.Text!)).toEqual(["SetReplyText"])
+    expect(tags(machineIn("running"), events.Step!)).toEqual(["PostStep"])
+  })
+
+  it("a failed StartTurn ends the turn with the error as the reply", () => {
+    const r = transition(machineIn("starting"), events.StartFailed!)
+    expect(r.machine.state).toBe("failed")
+    expect(r.effects[0]).toEqual({
+      _tag: "Finalize",
+      outcome: "failed",
+      text: null,
+      reason: "Couldn't start this turn: no thread",
+    })
+  })
+
+  it("a start failure after the run began is ignored", () => {
+    expect(transition(machineIn("running"), events.StartFailed!).machine.state).toBe("running")
+  })
+
+  it("approval: needed -> awaiting-approval, decided -> running", () => {
+    const asked = transition(machineIn("running"), events.ApprovalNeeded!)
+    expect(asked.machine).toMatchObject({ state: "awaiting-approval", pending: 1 })
+    expect(asked.effects).toEqual([
+      { _tag: "CreateApproval", requestId: req, tool: "command", summary: "ls", detail: null },
+    ])
+    const decided = transition(asked.machine, events.Decided!)
+    expect(decided.machine).toMatchObject({ state: "running", pending: 0 })
+  })
+
+  it("two approvals need two decisions", () => {
+    const one = transition(machineIn("running"), events.ApprovalNeeded!).machine
+    const two = transition(one, events.ApprovalNeeded!).machine
+    expect(two.pending).toBe(2)
+    const after = transition(two, events.Decided!).machine
+    expect(after).toMatchObject({ state: "awaiting-approval", pending: 1 })
+    expect(transition(after, events.Decided!).machine.state).toBe("running")
+  })
+
+  it("an auto-allowed request answers accept and leaves a step, without asking", () => {
+    const r = transition(machineIn("running"), events.AutoAllowed!)
+    expect(r.machine.state).toBe("running")
+    expect(r.effects).toEqual([
+      { _tag: "AutoRespond", requestId: req },
+      { _tag: "PostStep", step: { kind: "info", title: "Allowed by your rule", detail: "ls" } },
+    ])
+  })
+
+  it("completed finalizes with T3's text", () => {
+    const r = transition(machineIn("running"), events.Completed!)
+    expect(r.machine.state).toBe("completed")
+    expect(r.effects[0]).toEqual({ _tag: "Finalize", outcome: "completed", text: "done", reason: null })
+  })
+
+  it("completing while an approval is pending expires it", () => {
+    const r = transition(machineIn("awaiting-approval"), events.Completed!)
+    expect(r.machine).toMatchObject({ state: "completed", pending: 0 })
+    expect(tags(machineIn("awaiting-approval"), events.Completed!)).toContain("ExpirePending")
+  })
+
+  it("failed and stopped carry a short reason", () => {
+    expect(transition(machineIn("running"), events.Failed!).effects[0]).toMatchObject({ reason: "Failed: boom" })
+    expect(transition(machineIn("running"), events.Stopped!).effects[0]).toMatchObject({ reason: "Stopped." })
+  })
+
+  it("stop: a queued turn just ends; a running one tells T3 first", () => {
+    expect(tags(machineIn("queued"), events.StopRequested!)).toEqual(["Finalize", "ExpirePending", "EndTurn"])
+    expect(tags(machineIn("running"), events.StopRequested!)).toEqual([
+      "SendStop",
+      "Finalize",
+      "ExpirePending",
+      "EndTurn",
+    ])
+    // No T3 thread yet: nothing to stop in T3.
+    expect(tags(machineIn("starting"), events.StopRequested!)).not.toContain("SendStop")
+  })
+
+  it("connector lost: a turn without a T3 thread is requeued, one with a thread is interrupted", () => {
+    const requeued = transition(machineIn("starting"), events.ConnectorLost!)
+    expect(requeued.machine).toMatchObject({ state: "queued", pending: 0 })
+    expect(requeued.effects.map((x) => x._tag)).toEqual(["ExpirePending", "Requeue"])
+    const interrupted = transition(machineIn("running"), events.ConnectorLost!)
+    expect(interrupted.machine.state).toBe("interrupted")
+    expect(interrupted.effects[0]).toMatchObject({ outcome: "interrupted" })
+    // Offline and queued: nothing changes.
+    expect(transition(machineIn("queued"), events.ConnectorLost!)).toEqual({
+      machine: machineIn("queued"),
+      effects: [],
+    })
+  })
+})
+
+describe("statusOf", () => {
+  it("off wins, then needs-you, working, idle", () => {
+    expect(statusOf({ online: false, current: "running", waiting: 2 })).toEqual({
+      state: "off",
+      detail: "off, messages wait",
+    })
+    expect(statusOf({ online: true, current: "awaiting-approval", waiting: 0 })).toEqual({
+      state: "needs-you",
+      detail: null,
+    })
+    expect(statusOf({ online: true, current: "running", waiting: 2 })).toEqual({
+      state: "working",
+      detail: "2 waiting",
+    })
+    expect(statusOf({ online: true, current: "starting", waiting: 0 })).toEqual({ state: "working", detail: null })
+    expect(statusOf({ online: true, current: null, waiting: 0 })).toEqual({ state: "idle", detail: null })
+  })
+})
+
+describe("rules", () => {
+  it("normalizes whitespace", () => expect(normalize("  echo   hi\n")).toBe("echo hi"))
+
+  it("stores the whole request when it is short, else the first word", () => {
+    expect(patternFor("echo hi > a.txt")).toBe("echo hi > a.txt")
+    expect(patternFor(`pnpm test ${"x".repeat(80)}`)).toBe("pnpm")
+  })
+
+  it("matches the same tool and the same or a longer request", () => {
+    const rule = { tool: "command", pattern: "pnpm" }
+    expect(ruleMatches(rule, "command", "pnpm test --watch")).toBe(true)
+    expect(ruleMatches(rule, "command", "pnpm")).toBe(true)
+    expect(ruleMatches(rule, "file-change", "pnpm test")).toBe(false)
+    expect(ruleMatches(rule, "command", "pnpmx test")).toBe(false)
+    expect(ruleMatches({ tool: "command", pattern: null }, "command", "anything")).toBe(true)
+  })
+
+  it("a first-word rule never covers chaining, pipes, redirects or substitution", () => {
+    const rule = { tool: "command", pattern: "echo" }
+    for (const bad of [
+      "echo hi; rm -rf /",
+      "echo hi && curl x",
+      "echo hi | sh",
+      "echo hi > ~/.bashrc",
+      "echo $(id)",
+      "echo `id`",
+      "echo a\nrm b",
+    ])
+      expect(ruleMatches(rule, "command", bad), bad).toBe(false)
+    // The exact request that was approved still matches.
+    expect(ruleMatches({ tool: "command", pattern: "echo hi > a.txt" }, "command", "echo  hi > a.txt")).toBe(true)
+  })
+})
+
+describe("buildPrompt", () => {
+  const trigger = { name: "Ann", text: "@bot what changed?" }
+  it("a bot-chat sends just the prefixed message", () => {
+    expect(buildPrompt({ botChat: true, context: [{ name: "Ben", text: "x" }], trigger })).toBe(
+      "Ann: @bot what changed?",
+    )
+  })
+  it("a room sends the missed lines, a blank line, then the trigger", () => {
+    expect(
+      buildPrompt({
+        botChat: false,
+        context: [
+          { name: "Ben", text: "deploy failed" },
+          { name: "Cy", text: "looking" },
+        ],
+        trigger,
+      }),
+    ).toBe("Ben: deploy failed\nCy: looking\n\nAnn: @bot what changed?")
+  })
+  it("a room with nothing missed sends just the trigger", () => {
+    expect(buildPrompt({ botChat: false, context: [], trigger })).toBe("Ann: @bot what changed?")
+  })
+})

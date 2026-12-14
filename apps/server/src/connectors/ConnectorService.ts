@@ -1,0 +1,171 @@
+import {
+  Forbidden,
+  Invalid,
+  NotFound,
+  RateLimited,
+  Unauthenticated,
+  type Connector,
+  type ConnectorId,
+  type ConnectorLink,
+  type PersonId,
+  type T3Project,
+} from "@nawah/contracts"
+import { Context, Effect, Layer } from "effect"
+import { SqlClient } from "effect/sql"
+import { ServerConfig } from "../config/ServerConfig.ts"
+import { asPerson, newId, now, randomToken, sha256 } from "../util.ts"
+import { ConnectorRegistry } from "./ConnectorRegistry.ts"
+
+export const LINK_TTL_MS = 10 * 60_000
+export const LINKS_PER_HOUR = 5
+const HOUR_MS = 3_600_000
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+/** `XXXX-XXXX-XXXX`: 60 bits, no look-alike characters. */
+const newCode = (): string => {
+  const bytes = crypto.getRandomValues(new Uint8Array(12))
+  const chars = Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]!)
+  return [0, 4, 8].map((i) => chars.slice(i, i + 4).join("")).join("-")
+}
+const normalizeCode = (code: string) => code.trim().toUpperCase()
+
+interface ConnectorRow {
+  readonly id: string
+  readonly ownerId: string
+  readonly name: string
+  readonly t3Version: string
+  readonly lastSeenAt: number | null
+  readonly createdAt: number
+}
+
+export class ConnectorService extends Context.Service<
+  ConnectorService,
+  {
+    /** A one-use code valid 10 minutes. At most 5 per hour per person. */
+    createLink(me: PersonId): Effect.Effect<ConnectorLink, RateLimited>
+    /** Trades a code for a connector token. Unknown, used and expired codes fail the same way. */
+    claim(
+      code: string,
+      machineName: string,
+    ): Effect.Effect<{ connectorId: ConnectorId; token: string }, Unauthenticated>
+    list(me: PersonId): Effect.Effect<Array<Connector>>
+    /** Owner only. Kills the token and the live session. */
+    revoke(me: PersonId, connectorId: ConnectorId): Effect.Effect<void, NotFound | Forbidden>
+    /** Owner only; asks T3 on that computer, live. */
+    projects(me: PersonId, connectorId: ConnectorId): Effect.Effect<Array<T3Project>, NotFound | Forbidden | Invalid>
+    /** The connector behind a token, revoked ones included, so `hello` can answer `ConnectorRevoked`. */
+    authenticate(
+      token: string,
+    ): Effect.Effect<{ connectorId: ConnectorId; ownerId: PersonId; revoked: boolean }, Unauthenticated>
+    hello(connectorId: ConnectorId, machineName: string, t3Version: string): Effect.Effect<void>
+  }
+>()("@nawah/server/connectors/ConnectorService") {
+  static readonly layer = Layer.effect(
+    ConnectorService,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const registry = yield* ConnectorRegistry
+      const { publicUrl } = yield* ServerConfig
+
+      const createLink = Effect.fn("ConnectorService.createLink")(function* (me: PersonId) {
+        const t = yield* now
+        const recent = yield* sql<{ createdAt: number }>`
+          SELECT created_at FROM connector_links WHERE owner_id = ${me} AND created_at > ${t - HOUR_MS}
+          ORDER BY created_at ASC LIMIT ${LINKS_PER_HOUR}`.pipe(Effect.orDie)
+        if (recent.length >= LINKS_PER_HOUR)
+          return yield* new RateLimited({ retryAfterMs: Math.max(0, recent[0]!.createdAt + HOUR_MS - t) })
+        const code = newCode()
+        const expiresAt = t + LINK_TTL_MS
+        yield* sql`INSERT INTO connector_links (code_hash, owner_id, expires_at, created_at)
+                   VALUES (${sha256(code)}, ${me}, ${expiresAt}, ${t})`.pipe(Effect.orDie)
+        return { code, command: `bunx nawah-connector connect ${publicUrl} ${code}`, expiresAt }
+      })
+
+      const claim = Effect.fn("ConnectorService.claim")(function* (code: string, machineName: string) {
+        const t = yield* now
+        // One statement: of two racing claims exactly one sees `used_at IS NULL`.
+        const [link] = yield* sql<{ ownerId: string }>`
+          UPDATE connector_links SET used_at = ${t}
+          WHERE code_hash = ${sha256(normalizeCode(code))} AND used_at IS NULL AND expires_at > ${t}
+          RETURNING owner_id`.pipe(Effect.orDie)
+        if (!link) return yield* new Unauthenticated({})
+        const connectorId = newId("k") as ConnectorId
+        const token = randomToken()
+        yield* sql`INSERT INTO connectors (id, owner_id, name, token_hash, created_at)
+                   VALUES (${connectorId}, ${link.ownerId}, ${machineName.slice(0, 100)}, ${sha256(token)}, ${t})`.pipe(
+          Effect.orDie,
+        )
+        return { connectorId, token }
+      })
+
+      const list = Effect.fn("ConnectorService.list")(function* (me: PersonId) {
+        const rows = yield* sql<ConnectorRow>`
+          SELECT id, owner_id, name, t3_version, last_seen_at, created_at FROM connectors
+          WHERE owner_id = ${me} AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 100`.pipe(Effect.orDie)
+        return yield* Effect.forEach(rows, (r) =>
+          registry.isOnline(r.id as ConnectorId).pipe(
+            Effect.map((online): Connector => ({
+              id: r.id as ConnectorId,
+              ownerId: asPerson(r.ownerId),
+              name: r.name,
+              t3Version: r.t3Version,
+              online,
+              lastSeenAt: r.lastSeenAt,
+              createdAt: r.createdAt,
+            })),
+          ),
+        )
+      })
+
+      /** NotFound if it doesn't exist or was revoked, Forbidden if it is someone else's. */
+      const requireOwned = Effect.fnUntraced(function* (me: PersonId, connectorId: ConnectorId) {
+        const [row] = yield* sql<{ ownerId: string; revokedAt: number | null }>`
+          SELECT owner_id, revoked_at FROM connectors WHERE id = ${connectorId}`.pipe(Effect.orDie)
+        if (!row || row.revokedAt !== null) return yield* new NotFound({ what: "connector", id: connectorId })
+        if (row.ownerId !== me) return yield* new Forbidden({ message: "This computer isn't yours" })
+      })
+
+      const revoke = Effect.fn("ConnectorService.revoke")(function* (me: PersonId, connectorId: ConnectorId) {
+        yield* requireOwned(me, connectorId)
+        const t = yield* now
+        yield* sql`UPDATE connectors SET revoked_at = ${t} WHERE id = ${connectorId}`.pipe(Effect.orDie)
+        yield* registry.revoke(connectorId)
+      })
+
+      const projects = Effect.fn("ConnectorService.projects")(function* (me: PersonId, connectorId: ConnectorId) {
+        yield* requireOwned(me, connectorId)
+        const result = yield* registry
+          .send(connectorId, (commandId) => ({ _tag: "ListProjects", commandId }), "15 seconds")
+          .pipe(
+            Effect.catchTags({
+              ConnectorOffline: () => Effect.fail(new Invalid({ message: "Your computer is offline" })),
+              CommandTimeout: () => Effect.fail(new Invalid({ message: "Your computer didn't answer" })),
+            }),
+          )
+        if (!result.ok) return yield* new Invalid({ message: result.error ?? "T3 couldn't list its projects" })
+        return [...(result.projects ?? [])]
+      })
+
+      const authenticate = Effect.fn("ConnectorService.authenticate")(function* (token: string) {
+        const [row] = yield* sql<{ id: string; ownerId: string; revokedAt: number | null }>`
+          SELECT id, owner_id, revoked_at FROM connectors WHERE token_hash = ${sha256(token)}`.pipe(Effect.orDie)
+        if (!row) return yield* new Unauthenticated({})
+        return { connectorId: row.id as ConnectorId, ownerId: asPerson(row.ownerId), revoked: row.revokedAt !== null }
+      })
+
+      const hello = (connectorId: ConnectorId, machineName: string, t3Version: string) =>
+        now.pipe(
+          Effect.flatMap(
+            (
+              t,
+            ) => sql`UPDATE connectors SET name = ${machineName.slice(0, 100)}, t3_version = ${t3Version.slice(0, 50)},
+                       last_seen_at = ${t} WHERE id = ${connectorId}`,
+          ),
+          Effect.asVoid,
+          Effect.orDie,
+        )
+
+      return ConnectorService.of({ createLink, claim, list, revoke, projects, authenticate, hello })
+    }),
+  )
+}

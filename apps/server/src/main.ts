@@ -3,13 +3,14 @@ import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { makeAppLayer } from "./AppLayer.ts"
 import { AuthRoutes } from "./auth/routes.ts"
+import { ConnectorRoutes } from "./connectors/routes.ts"
 import { ServerConfig } from "./config/ServerConfig.ts"
 import { dbLayer } from "./db/Db.ts"
 import { RpcRoute } from "./rpc/route.ts"
 
 const Health = HttpRouter.add("GET", "/healthz", HttpServerResponse.text("ok"))
 
-const Routes = Layer.mergeAll(AuthRoutes, RpcRoute, Health)
+const Routes = Layer.mergeAll(AuthRoutes, RpcRoute, ConnectorRoutes, Health)
 
 const Server = Layer.unwrap(
   Effect.gen(function* () {

@@ -43,6 +43,8 @@ export interface SendInput {
   readonly kind?: Message["kind"]
   readonly botTurnId?: TurnId | null
   readonly ref?: string | null
+  /** A Bot reply that is still being written. */
+  readonly streaming?: boolean
 }
 
 export class MessageService extends Context.Service<
@@ -71,6 +73,8 @@ export class MessageService extends Context.Service<
     ): Effect.Effect<{ root: Message; replies: Array<Message> }, NotFound | Forbidden | Invalid>
     /** Where a message lives, so the RPC layer can address its Conversation entity. */
     conversationOf(messageId: MessageId): Effect.Effect<ConversationId, NotFound>
+    /** Replaces the body of a Bot message (a streaming reply, an approval card) and tells the conversation. */
+    setBody(messageId: MessageId, body: string, streaming: boolean): Effect.Effect<void>
   }
 >()("@nawah/server/messages/MessageService") {
   static readonly layer = Layer.effect(
@@ -174,10 +178,10 @@ export class MessageService extends Context.Service<
               const id = newId("m") as MessageId
               yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, mentions,
-                                      bot_turn_id, ref, client_id, created_at)
+                                      bot_turn_id, ref, streaming, client_id, created_at)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
                         ${input.threadRootId}, ${alsoSent}, ${JSON.stringify(mentions)}::jsonb,
-                        ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.clientId}, ${t})`
+                        ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t})`
               if (mainFlow) {
                 // Sending catches the author up; a mention puts the "@" marker on everyone mentioned.
                 yield* sql`UPDATE participants SET last_read_seq = GREATEST(last_read_seq, ${seq})
@@ -348,7 +352,17 @@ export class MessageService extends Context.Service<
           ),
         )
 
-      return MessageService.of({ send, edit, delete: del, react, list, thread, conversationOf })
+      const setBody = Effect.fn("MessageService.setBody")(function* (
+        messageId: MessageId,
+        body: string,
+        streaming: boolean,
+      ) {
+        yield* sql`UPDATE messages SET body = ${body}, streaming = ${streaming} WHERE id = ${messageId}`
+        const message = yield* view(messageId)
+        yield* publishMessage(message.conversationId, message)
+      }, Effect.orDie)
+
+      return MessageService.of({ send, edit, delete: del, react, list, thread, conversationOf, setBody })
     }),
   )
 }

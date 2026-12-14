@@ -43,7 +43,7 @@ Rat Stack, with Cloudflare swapped out for Effect Cluster on Node.
 | Database | Postgres 17 in Docker, `@effect/sql-pg` | replaces D1; also holds Cluster messages and runners |
 | RPC | `effect/rpc` over WebSocket (`RpcServer`, `RpcClient`, JSON serialization) | `NawahRpcs` and `ConnectorRpcs` in contracts |
 | Auth | Email + password (`Bun.password`, argon2id), opaque session tokens stored hashed, one-use 60 s WebSocket tickets; `CurrentPerson` per socket | see §19 |
-| Lifecycles | XState `6` + `@xstate/effect` for the Bot turn and connector session | as Rat Stack |
+| Lifecycles | a pure transition function for the Bot turn (`bots/turnMachine.ts`), see §19 | XState dropped for now |
 | UI | Effect UI (`effect/ui`, `effect/ui/html`, `effect/ui/kit`) on Vite, Tailwind 4 on CSS tokens | unstable API; pin exact |
 | Tests | `@effect/vitest` (`it.effect`, `it.layer`), Testcontainers Postgres for integration | |
 | Lint and types | effect-tsrs strict, oxlint (+ anti-slop, landmines), oxfmt, lefthook | copy Rat Stack config |
@@ -245,13 +245,15 @@ Every entity is an `Entity.make(name, [Rpc...])` with handlers in a Layer. Messa
 
 - `Trigger(conversationId, messageId)`, `Stop(turnId)`, `Decide(approvalId, decision)`, `ConnectorUp`, `ConnectorDown`, `TurnEvent(event)`.
 - Holds a FIFO queue of triggers. One turn runs at a time per Bot in v0. Later triggers wait and show "queued".
-- Turn lifecycle (XState machine `bot-turn-machine.ts`):
+- Turn lifecycle (pure function `bots/turnMachine.ts`: state × event → next state + effects; the entity runs the effects):
 
 ```
 queued → starting → running ⇄ awaiting-approval → completed
                         ↘ failed      ↘ stopped
 offline (connector down): queued triggers wait; status "off, messages wait"
 ```
+
+Triggers are stored as `bot_turns` rows in state `queued`, so the queue survives a restart. A turn lost in flight by a restart becomes `interrupted`.
 
 - Maps each Nawah conversation to one T3 thread: the first turn creates it (`thread.create` with the Bot's project), and later turns send `message.dispatch` to that thread.
 - Prompt sent to T3: the trigger message, plus context. In a bot-chat, nothing else is needed (T3 keeps the history). In a room, the turn includes the last 20 main-flow messages since the Bot's previous turn in that room, as `name: text` lines, so the Bot sees what it missed.
@@ -277,12 +279,12 @@ A Node CLI, published as `nawah-connector` (run with `bunx nawah-connector`). It
 2. The connector:
    1. Finds the local T3 server: `T3_URL` env var, else `t3 environment` / the T3 CLI's default local address. It fails with a clear message if T3 isn't running ("Start T3 Code or run `t3 serve`").
    2. Gets its own T3 session on the same machine: `t3 auth session issue --scope orchestration:read --scope orchestration:operate` (label `Nawah connector`). It never asks the user to copy a T3 code. It verifies the exact CLI flags against the pinned T3 version.
-   3. Exchanges the Nawah link code for a long-lived **connector token** (`POST /api/connectors/claim`). The token is random 32 bytes, stored hashed on the server, and bound to one person and one machine.
+   3. Exchanges the Nawah link code for a long-lived **connector token** (`POST /api/connectors/claim`, body `{ code, machineName }`). The code is `XXXX-XXXX-XXXX` (60 bits, valid 10 minutes, one use, stored as a sha-256 hash, at most 5 per hour per person). The token is random 32 bytes, stored as a sha-256 hash, and bound to one person and one machine. A wrong, used or expired code all answer 401.
    4. Saves both credentials in `~/.config/nawah/connector.json` (file mode 0600).
 3. `bunx nawah-connector start` (or `connect` keeps running) opens the WebSocket and registers the machine name and T3 version. It reconnects with backoff (1 s → 30 s, jitter).
 4. `bunx nawah-connector install-service` writes a systemd user unit / launchd agent, so Bots work after logout. Optional in v0; document it.
 
-Revoking: `connectors.revoke` in Nawah kills the token and closes the socket. The T3 session can be revoked in T3 under **Settings → Sharing & access** (`t3 auth session revoke`). The connector deletes its file when it gets `Revoked`.
+Revoking: `connectors.revoke` (owner only) marks the token revoked, ends the live session and sets the owner's Bots to `off`. The connector's open `connector.commands` stream fails with `ConnectorRevoked`, and a revoked token that dials in again is let through the HTTP upgrade and answered `ConnectorRevoked` on `connector.hello` (an unknown token, or a session token, is refused with 401 at the upgrade). The connector deletes its config file only on `ConnectorRevoked`. Results and events from a session that is no longer the connector's current one are dropped quietly. The T3 session can be revoked in T3 under **Settings → Sharing & access** (`t3 auth session revoke`, or `nawah-connector forget`).
 
 ### 9.3 T3 calls the connector makes
 
@@ -307,11 +309,15 @@ The connector is the RPC client and the Nawah server is the server. Commands flo
 | Method | Direction | Payload |
 |---|---|---|
 | `connector.hello` | C → S | machineName, t3Version, connectorVersion → `{ connectorId }` |
-| `connector.commands` | S → C stream | `ListProjects`, `StartTurn { turnId, t3ThreadId?, projectId, text, title }`, `Respond { turnId, t3ThreadId, requestId, decision }`, `Stop { turnId, t3ThreadId }` |
-| `connector.result` | C → S | `{ commandId, ok, data? , error? }` (e.g. `t3ThreadId` after create, project list) |
-| `connector.turnEvent` | C → S | `TextDelta`, `Step { kind, title, detail? }`, `ApprovalRequested { requestId, tool, summary, detail }`, `Completed { finalText }`, `Failed { reason }`, `Stopped` |
+| `connector.commands` | S → C stream | `ListProjects`, `StartTurn { turnId, t3ThreadId \| null, projectId, text, title }`, `Respond { turnId, t3ThreadId, requestId, decision }`, `Stop { turnId, t3ThreadId }`; each with a `commandId` |
+| `connector.result` | C → S | `{ commandId, ok, error, projects?, t3ThreadId? }` |
+| `connector.turnEvent` | C → S | `Text { text }` (the **full** reply so far, not a delta), `Step { step }` (sent once), `ApprovalRequested { requestId, tool, summary, detail }` (`tool` is T3's request kind, e.g. `command`; the command is in `summary`), `Completed { text }`, `Failed { reason }`, `Stopped` |
 
-Each command has an id. The connector answers each command exactly once. When the socket drops, the Bot entity marks open turns `interrupted` and replays `StartTurn` only for turns that never got a `t3ThreadId` result.
+Each command has an id. The connector answers each command exactly once; the server waits for the result with a timeout (`ListProjects` 15 s, `StartTurn` 60 s, `Respond` and `Stop` 20 s). `ConnectorOffline` is not in `ApiError`, so a person asking for projects or an answer while their computer is down gets `Invalid("Your computer is offline")`.
+
+When the socket drops, a turn that never got a `t3ThreadId` result goes back to the front of the queue and its `StartTurn` is sent again after the reconnect, into the same reply message. A turn that had a thread becomes `interrupted` (its reply says so) and the Bot is `off` until the computer is back. Events for a turn that is not the running one are ignored. If T3 reports a failed `StartTurn` (for example a brand-new project with no thread, which has no model to use), the error text becomes the Bot's reply and the turn is `failed`.
+
+A turn's reply message is created when the turn starts (kind `bot-reply`, empty, `streaming: true`) and is rewritten by each `Text`; there is no separate `bot.stream` event, clients see `MessageUpserted` of the same message. Each `Step` becomes a `bot-step` message in the thread under the reply (`body` = title, then detail on a second line; `ref` = the step kind) plus a `BotStep` event. Status changes go to everyone who shares a conversation with the Bot (`BotStatusChanged`).
 
 ### 9.5 Approval mapping
 
@@ -321,8 +327,9 @@ Each command has an id. The connector answers each command exactly once. When th
 | Always allow | `acceptAlways` | also store an `ApprovalRule` for this Bot (tool + command prefix or path), shown under Bot settings with a remove button |
 | Deny | `decline` | none |
 
-- Before showing an approval, the Bot entity checks its `ApprovalRule`s and answers `accept` automatically on a match (and posts a one-line "Allowed by your rule …" step).
-- Approval cards go only to the Bot owner: in the conversation where the Bot runs, the card shows to the owner, and other members see "Waiting for Ali to approve". Approvals also land in the owner's Inbox.
+- Before showing an approval, the Bot entity checks its `ApprovalRule`s and answers `accept` automatically on a match (and posts a one-line "Allowed by your rule" step).
+- A rule is `tool` plus a pattern. Always allow stores the whole normalized `summary` when it is at most 60 characters, else its first word. A pattern matches the same normalized summary, or a longer one that starts with it plus a space. A rule never covers a request containing `; & | < > $ \` ( )` or a newline, so a first-word rule can't be used to chain another command.
+- Approval cards go only to the Bot owner. The conversation gets a message of kind `approval` (`ref` = approvalId, body "Needs approval", later "Allowed", "Always allowed", "Denied" or "Expired") that does not contain the command, so other members see "Waiting for <owner>". `approvals.get`, `approvals.pending`, `ApprovalUpserted` and the Inbox item are the owner's alone. Deciding is serialized in the Bot entity: the first answer wins, a second gets `Conflict`.
 - A pending approval expires when the turn ends or is stopped.
 
 ## 10. Web app (`apps/web`)
@@ -362,9 +369,9 @@ Per Rat Stack: each feature owns a Model, Messages, `update`, and named Commands
 | Route | Purpose |
 |---|---|
 | `GET /rpc?ticket=` (WebSocket) | `NawahRpcs`, one-use ticket from `/api/auth/ws-ticket` |
-| `GET /connector` (WebSocket) | `ConnectorRpcs`, connector token in `Authorization: Bearer` |
+| `GET /connector` (WebSocket) | `ConnectorRpcs`, connector token in `Authorization: Bearer`; 401 for an unknown token (a session token is one); a revoked token is let in and answered `ConnectorRevoked` (see §9.2) |
 | `POST /api/auth/*` | Better Auth routes |
-| `POST /api/connectors/claim` | link code → connector token (one use, 10 min) |
+| `POST /api/connectors/claim` | `{ code, machineName }` → `{ connectorId, token }` (one use, 10 min; 400 for a malformed body, 401 for any bad code) |
 | `GET /healthz` | liveness |
 | `GET /*` | serves `apps/web/dist` in production |
 
@@ -454,4 +461,10 @@ After v0, one slice per day: voice rooms, forums, Bot permissions, files, search
 | varlock `.env.schema` | `Config` from `effect` with defaults for local dev | same |
 | Better Auth cartridge | own email + password auth (§3) | Better Auth's cookie sessions don't fit a cross-origin socket from `t3code://app`; ours is ~150 lines with tests |
 | pnpm + Node | Bun | owner decision |
+| XState `6` + `@xstate/effect` for the Bot turn and connector session | `bots/turnMachine.ts`, a pure `(machine, event) → (machine, effects)` function with an exhaustive state × event unit test; the Bot entity runs the effects under one lock. The connector session is `ConnectorRegistry`, no machine | The turn is one small table, and a pure function is easier to test than an actor; XState can wrap it later without changing the entity |
+| `bot.stream` live event | the streamed reply is a `MessageUpserted` of the same message (contracts have no `bot.stream`) | one path for clients, the message list and the live stream agree |
+| `Always allow` = "command prefix" | whole summary when ≤ 60 chars, else the first word, never for chained or redirected commands (§9.5) | a first-word rule must not allow `echo x; curl … | sh` |
+| `ConnectorOffline` to the client | `Invalid("Your computer is offline")`; `ConnectorOffline` is not in `ApiError` | contracts are frozen for this slice |
+| Entity passivation | the Bot entity's `maxIdleTime` is 12 hours instead of `Entity.keepAlive` while a turn waits | an approval can wait; a turn lost anyway becomes `interrupted` |
+| Deleting a Bot | removes its bot-chat, its Group memberships and its rows; messages it wrote in rooms stay | no soft delete in v0 |
 | `@t3tools/contracts` import | `packages/connector/src/t3/schema.ts` vendors only the T3 schemas the connector calls, decoded leniently | `@t3tools/contracts` is private and not on npm |
