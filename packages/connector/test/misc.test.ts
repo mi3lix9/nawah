@@ -2,7 +2,7 @@ import { mkdtemp, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
-import { Duration, Effect, Exit, Fiber, Option, Scope } from "effect"
+import { Console, Duration, Effect, Exit, Fiber, Option, Scope } from "effect"
 import { backoff } from "../src/backoff.ts"
 import { forgetLink, saveLinked } from "../src/cli.ts"
 import { ConfigError, deleteConfig, loadConfig, saveConfig } from "../src/config.ts"
@@ -132,8 +132,17 @@ describe("saving a new link", () => {
       yield* saveLinked({ ...base, t3SessionId: "a" }, first.revoke, path)
       expect(first.revoked).toEqual([])
       const second = recorder(true)
-      yield* saveLinked({ ...base, t3SessionId: "b" }, second.revoke, path)
+      const lines: Array<unknown> = []
+      yield* saveLinked({ ...base, t3SessionId: "b" }, second.revoke, path).pipe(
+        Effect.provideService(Console.Console, {
+          ...globalThis.console,
+          log: (...args: Array<unknown>) => void lines.push(args[0]),
+        }),
+      )
       expect(second.revoked).toEqual(["a"])
+      expect(lines).toEqual([
+        "Could not revoke T3 session a (t3 is down); remove it in T3 → Settings → Sharing & access.",
+      ])
       expect((yield* loadConfig(path)).pipe(Option.map((c) => c.t3SessionId))).toEqual(Option.some("b"))
     }),
   )

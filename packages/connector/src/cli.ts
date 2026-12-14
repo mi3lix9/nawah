@@ -47,6 +47,14 @@ const t3VersionOf = (url: string) =>
     return Schema.decodeUnknownSync(T3Environment)(await res.json()).serverVersion
   }).pipe(Effect.orElseSucceed(() => "unknown"))
 
+/** Revokes a T3 session this connector issued. A failure never stops the caller, but the user must learn it is still there. */
+const revokeOrTell = (revoke: typeof revokeSession, id: string) =>
+  revoke(id).pipe(
+    Effect.catch((e) =>
+      Console.log(`Could not revoke T3 session ${id} (${e.message}); remove it in T3 → Settings → Sharing & access.`),
+    ),
+  )
+
 /** `revoke` is injectable so tests do not need the `t3` CLI. */
 export const startLink = (revoke: typeof revokeSession = revokeSession) =>
   Effect.gen(function* () {
@@ -66,7 +74,7 @@ export const startLink = (revoke: typeof revokeSession = revokeSession) =>
     ).pipe(Effect.provide(T3Client.layer({ url: t3Url, token: config.t3Token })))
     if (end === "revoked") {
       // The T3 session is only findable through the config, so revoke it first.
-      if (config.t3SessionId !== undefined) yield* revoke(config.t3SessionId).pipe(Effect.ignore)
+      if (config.t3SessionId !== undefined) yield* revokeOrTell(revoke, config.t3SessionId)
       yield* deleteConfig()
       return yield* new CliError({
         message: "This computer was removed in Nawah. Deleted the local link; run `connect` again to re-link.",
@@ -90,11 +98,11 @@ export const saveLinked = (
     const previous = yield* loadConfig(path).pipe(Effect.orElseSucceed(() => Option.none<ConnectorConfig>()))
     yield* saveConfig(config, path).pipe(
       Effect.tapError(() =>
-        config.t3SessionId === undefined ? Effect.void : revoke(config.t3SessionId).pipe(Effect.ignore),
+        config.t3SessionId === undefined ? Effect.void : revokeOrTell(revoke, config.t3SessionId),
       ),
     )
     const old = Option.getOrUndefined(previous)?.t3SessionId
-    if (old !== undefined && old !== config.t3SessionId) yield* revoke(old).pipe(Effect.ignore)
+    if (old !== undefined && old !== config.t3SessionId) yield* revokeOrTell(revoke, old)
   })
 
 const connect = Command.make(
@@ -130,7 +138,7 @@ const connect = Command.make(
     // A rejected code must not leave the T3 session just issued behind.
     const claimed = yield* claim(nawahUrl, code, machineName()).pipe(
       Effect.tapError(() =>
-        session.sessionId === undefined ? Effect.void : revokeSession(session.sessionId).pipe(Effect.ignore),
+        session.sessionId === undefined ? Effect.void : revokeOrTell(revokeSession, session.sessionId),
       ),
     )
     const config: ConnectorConfig = {
