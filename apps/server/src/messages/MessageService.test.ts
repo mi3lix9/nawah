@@ -330,4 +330,19 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
       expect(yield* preview()).toEqual([""])
     }),
   )
+
+  it.effect("a resend of a stored message returns it even when the sender is rate limited", () =>
+    Effect.gen(function* () {
+      const {
+        people: [ann],
+        rooms: [room],
+      } = yield* groupWith(["ann"])
+      const cid = room!.conversationId
+      const first = yield* send(ann!.id, cid, "first", { clientId: "client-dedupe-1" })
+      for (let i = 1; i < RATE_LIMIT.messages; i++) yield* send(ann!.id, cid, `m${i}`)
+      expect((yield* Effect.flip(send(ann!.id, cid, "one too many")))._tag).toBe("RateLimited")
+      const again = yield* send(ann!.id, cid, "first", { clientId: "client-dedupe-1" })
+      expect(again.id).toBe(first.id)
+    }),
+  )
 })

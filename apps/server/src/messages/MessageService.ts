@@ -130,19 +130,24 @@ export class MessageService extends Context.Service<
         })
       })
 
+      const findDup = (conversationId: ConversationId, authorId: string, clientId: string) =>
+        sql<MessageRow>`
+          SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
+          WHERE m.conversation_id = ${conversationId} AND m.author_id = ${authorId} AND m.client_id = ${clientId}`.pipe(
+          Effect.flatMap(([dup]) => (dup ? loadMessages(sql, [dup]).pipe(Effect.map((r) => r[0]!)) : Effect.succeed(null))),
+          Effect.orDie,
+        )
+
       const send = Effect.fn("MessageService.send")(function* (input: SendInput) {
         yield* conversations.require(input.conversationId, input.authorId)
         const isPerson = input.authorId.startsWith("p_")
-        if (isPerson) yield* checkRate(`${input.conversationId}:${input.authorId}`)
 
+        // A resend of a message already stored is not a new message: it doesn't count against the rate.
         if (input.clientId !== null) {
-          const [dup] = yield* sql<MessageRow>`
-            SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
-            WHERE m.conversation_id = ${input.conversationId} AND m.author_id = ${input.authorId} AND m.client_id = ${input.clientId}`.pipe(
-            Effect.orDie,
-          )
-          if (dup) return (yield* loadMessages(sql, [dup]).pipe(Effect.orDie))[0]!
+          const dup = yield* findDup(input.conversationId, input.authorId, input.clientId)
+          if (dup) return dup
         }
+        if (isPerson) yield* checkRate(`${input.conversationId}:${input.authorId}`)
 
         let rootAuthor: string | null = null
         if (input.threadRootId !== null) {
