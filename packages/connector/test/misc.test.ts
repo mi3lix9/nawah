@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import { Duration, Effect, Exit, Fiber, Option, Scope } from "effect"
 import { backoff } from "../src/backoff.ts"
-import { forgetLink } from "../src/cli.ts"
+import { forgetLink, saveLinked } from "../src/cli.ts"
 import { ConfigError, deleteConfig, loadConfig, saveConfig } from "../src/config.ts"
 import { DiscoverError, findT3 } from "../src/discover.ts"
 import { keepLinked } from "../src/nawah.ts"
@@ -84,6 +84,66 @@ describe("a corrupt config file", () => {
         ),
       )
       expect(exists).toBe(false)
+    }),
+  )
+})
+
+describe("saving a new link", () => {
+  const base = { nawahUrl: "http://n", connectorToken: "c", t3Url: "http://t", t3Token: "t" }
+  const recorder = (fails = false) => {
+    const revoked: Array<string> = []
+    return {
+      revoked,
+      revoke: (id: string) =>
+        Effect.suspend(() => {
+          revoked.push(id)
+          return fails ? Effect.fail(new DiscoverError({ message: "t3 is down" })) : Effect.void
+        }),
+    }
+  }
+
+  it.effect("revokes the previous link's T3 session once the new one is saved", () =>
+    Effect.gen(function* () {
+      const path = join(yield* tmp(), "connector.json")
+      yield* saveConfig({ ...base, t3SessionId: "old" }, path)
+      const { revoked, revoke } = recorder()
+      yield* saveLinked({ ...base, t3SessionId: "new" }, revoke, path)
+      expect(revoked).toEqual(["old"])
+      expect(yield* loadConfig(path)).toEqual(Option.some({ ...base, t3SessionId: "new" }))
+    }),
+  )
+  it.effect("revokes the new T3 session when the save fails, and keeps the previous link's", () =>
+    Effect.gen(function* () {
+      const dir = yield* tmp()
+      const blocker = join(dir, "file")
+      yield* Effect.promise(() => writeFile(blocker, "x"))
+      const { revoked, revoke } = recorder()
+      const error = yield* Effect.flip(
+        saveLinked({ ...base, t3SessionId: "new" }, revoke, join(blocker, "connector.json")),
+      )
+      expect(error).toBeInstanceOf(ConfigError)
+      expect(revoked).toEqual(["new"])
+    }),
+  )
+  it.effect("revokes nothing without an old session, and a failing revoke does not fail the save", () =>
+    Effect.gen(function* () {
+      const path = join(yield* tmp(), "connector.json")
+      const first = recorder()
+      yield* saveLinked({ ...base, t3SessionId: "a" }, first.revoke, path)
+      expect(first.revoked).toEqual([])
+      const second = recorder(true)
+      yield* saveLinked({ ...base, t3SessionId: "b" }, second.revoke, path)
+      expect(second.revoked).toEqual(["a"])
+      expect((yield* loadConfig(path)).pipe(Option.map((c) => c.t3SessionId))).toEqual(Option.some("b"))
+    }),
+  )
+  it.effect("ignores a corrupt previous config", () =>
+    Effect.gen(function* () {
+      const path = join(yield* tmp(), "connector.json")
+      yield* Effect.promise(() => writeFile(path, "{nope"))
+      const { revoked, revoke } = recorder()
+      yield* saveLinked({ ...base, t3SessionId: "new" }, revoke, path)
+      expect(revoked).toEqual([])
     }),
   )
 })
