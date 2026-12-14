@@ -1,0 +1,61 @@
+import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises"
+import { homedir } from "node:os"
+import { dirname, join } from "node:path"
+import { Effect, Option, Schema } from "effect"
+
+export const ConnectorConfig = Schema.Struct({
+  nawahUrl: Schema.String,
+  connectorToken: Schema.String,
+  t3Url: Schema.String,
+  t3Token: Schema.String,
+  /** Lets `forget` revoke the T3 session this connector issued. Absent when the user pasted a token. */
+  t3SessionId: Schema.optional(Schema.String),
+})
+export type ConnectorConfig = typeof ConnectorConfig.Type
+
+export class ConfigError extends Schema.TaggedError<ConfigError>()("ConfigError", { message: Schema.String }) {}
+
+/** `NAWAH_CONNECTOR_CONFIG` overrides the default `~/.config/nawah/connector.json`. */
+export const defaultConfigPath = () =>
+  process.env.NAWAH_CONNECTOR_CONFIG ??
+  join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "nawah", "connector.json")
+
+const fail = (what: string) => (cause: unknown) =>
+  new ConfigError({ message: `${what}: ${cause instanceof Error ? cause.message : String(cause)}` })
+
+export const loadConfig = (path = defaultConfigPath()) =>
+  Effect.tryPromise({
+    try: () => readFile(path, "utf8"),
+    catch: (e) => e,
+  }).pipe(
+    Effect.map(Option.some),
+    Effect.catch((e) =>
+      (e as NodeJS.ErrnoException)?.code === "ENOENT"
+        ? Effect.succeed(Option.none<string>())
+        : Effect.fail(fail(`Cannot read ${path}`)(e)),
+    ),
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(Option.none<ConnectorConfig>()),
+        onSome: (text) =>
+          Schema.decodeUnknownEffect(ConnectorConfig)(JSON.parse(text)).pipe(
+            Effect.map(Option.some),
+            Effect.mapError(fail(`${path} is not a valid connector config`)),
+          ),
+      }),
+    ),
+  )
+
+/** Writes the credentials with mode 0600; the directory is created 0700. */
+export const saveConfig = (config: ConnectorConfig, path = defaultConfigPath()) =>
+  Effect.tryPromise({
+    try: async () => {
+      await mkdir(dirname(path), { recursive: true, mode: 0o700 })
+      await writeFile(path, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 })
+      await chmod(path, 0o600)
+    },
+    catch: fail(`Cannot write ${path}`),
+  })
+
+export const deleteConfig = (path = defaultConfigPath()) =>
+  Effect.tryPromise({ try: () => rm(path, { force: true }), catch: fail(`Cannot delete ${path}`) })

@@ -1,0 +1,191 @@
+import { mkdir, writeFile } from "node:fs/promises"
+import { homedir } from "node:os"
+import { dirname, join } from "node:path"
+import { Console, Effect, Option, Schema } from "effect"
+import { Argument, Command, Flag } from "effect/cli"
+import { claim, keepLinked } from "./nawah.ts"
+import { type ConnectorConfig, defaultConfigPath, deleteConfig, loadConfig, saveConfig } from "./config.ts"
+import { DiscoverError, exchangePairingCode, findT3, issueSession, machineName, revokeSession } from "./discover.ts"
+import { launchdPlist, SERVICE_NAME, systemdUnit } from "./service.ts"
+import { T3Client } from "./t3/T3Client.ts"
+import { T3Environment } from "./t3/schema.ts"
+import pkg from "../package.json" with { type: "json" }
+
+const VERSION = pkg.version
+
+export class CliError extends Schema.TaggedError<CliError>()("CliError", { message: Schema.String }) {}
+
+const requireConfig = Effect.suspend(() => loadConfig()).pipe(
+  Effect.flatMap(
+    Option.match({
+      onNone: () =>
+        Effect.fail(new CliError({ message: "Not linked yet. Run `nawah-connector connect <nawah-url> <code>`." })),
+      onSome: Effect.succeed,
+    }),
+  ),
+)
+
+/** The T3 version for `connector.hello`; "unknown" while T3 is down, so Nawah still sees the machine. */
+const t3VersionOf = (url: string) =>
+  Effect.tryPromise(async () => {
+    const res = await fetch(`${url}/.well-known/t3/environment`, { signal: AbortSignal.timeout(5_000) })
+    return Schema.decodeUnknownSync(T3Environment)(await res.json()).serverVersion
+  }).pipe(Effect.orElseSucceed(() => "unknown"))
+
+export const start = Effect.gen(function* () {
+  const config = yield* requireConfig
+  const t3Url = process.env.T3_URL?.replace(/\/+$/, "") ?? config.t3Url
+  const t3Version = yield* t3VersionOf(t3Url)
+  yield* Console.log(`Linked to ${config.nawahUrl}; T3 at ${t3Url} (${t3Version}).`)
+  const end = yield* keepLinked(
+    {
+      nawahUrl: config.nawahUrl,
+      connectorToken: config.connectorToken,
+      machineName: machineName(),
+      t3Version,
+      connectorVersion: VERSION,
+    },
+    Console.log,
+  ).pipe(Effect.provide(T3Client.layer({ url: t3Url, token: config.t3Token })))
+  if (end === "revoked") {
+    yield* deleteConfig()
+    yield* Console.log("This computer was removed in Nawah. Deleted the local link; run `connect` again to re-link.")
+  }
+})
+
+const connect = Command.make(
+  "connect",
+  {
+    nawahUrl: Argument.String("nawah-url"),
+    code: Argument.String("code"),
+    pairingCode: Flag.String("t3-pairing-code").pipe(
+      Flag.withDescription("Only if the t3 CLI cannot issue a session: a code from `t3 auth pairing create`"),
+      Flag.optional,
+    ),
+    noStart: Flag.Boolean("no-start").pipe(Flag.withDescription("Save the link and exit instead of starting")),
+  },
+  Effect.fn("cli.connect")(function* ({ nawahUrl, code, pairingCode, noStart }) {
+    const t3 = yield* findT3
+    yield* Console.log(
+      `Found T3 ${t3.version} at ${t3.url}${t3.known ? "" : " (not a version this connector was tested with)"}.`,
+    )
+    const session = yield* issueSession.pipe(
+      Effect.catch((issueError) =>
+        Option.isSome(pairingCode)
+          ? exchangePairingCode(t3.url, pairingCode.value)
+          : Effect.fail(
+              new DiscoverError({
+                message: `${issueError.message} Run \`t3 auth pairing create\` and pass the code as --t3-pairing-code.`,
+              }),
+            ),
+      ),
+    )
+    // A rejected code must not leave the T3 session just issued behind.
+    const claimed = yield* claim(nawahUrl, code, machineName()).pipe(
+      Effect.tapError(() =>
+        session.sessionId === undefined ? Effect.void : revokeSession(session.sessionId).pipe(Effect.ignore),
+      ),
+    )
+    const config: ConnectorConfig = {
+      nawahUrl: nawahUrl.replace(/\/+$/, ""),
+      connectorToken: claimed.token,
+      t3Url: t3.url,
+      t3Token: session.token,
+      ...(session.sessionId === undefined ? {} : { t3SessionId: session.sessionId }),
+    }
+    yield* saveConfig(config)
+    yield* Console.log(`Linked. Credentials saved to ${defaultConfigPath()} (mode 0600).`)
+    if (!noStart) yield* start
+  }),
+).pipe(
+  Command.withDescription("Link this computer: get a T3 session, claim the Nawah link code, save both, then start"),
+)
+
+const startCmd = Command.make("start", {}, () => start).pipe(
+  Command.withDescription("Connect to Nawah and run Bot turns in the local T3 Code (reconnects on its own)"),
+)
+
+const status = Command.make("status", {}, () =>
+  Effect.gen(function* () {
+    const config = yield* loadConfig()
+    if (Option.isNone(config))
+      return yield* Console.log("Not linked. Run `nawah-connector connect <nawah-url> <code>`.")
+    const t3Url = process.env.T3_URL?.replace(/\/+$/, "") ?? config.value.t3Url
+    const version = yield* t3VersionOf(t3Url)
+    const ticket = yield* Effect.tryPromise(() =>
+      fetch(`${t3Url}/api/auth/websocket-ticket/rpc`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${config.value.t3Token}` },
+      }),
+    ).pipe(
+      Effect.map((r) => r.status),
+      Effect.orElseSucceed(() => 0),
+    )
+    yield* Console.log(`Nawah:  ${config.value.nawahUrl}`)
+    yield* Console.log(`T3:     ${t3Url} (${version === "unknown" ? "not reachable" : version})`)
+    yield* Console.log(
+      `Session: ${ticket === 200 ? "ok" : ticket === 0 ? "unknown (T3 not reachable)" : `rejected by T3 (HTTP ${ticket}); run connect again`}`,
+    )
+    yield* Console.log(`Config: ${defaultConfigPath()}`)
+  }),
+).pipe(Command.withDescription("Show what this computer is linked to and whether T3 accepts the session"))
+
+const installService = Command.make("install-service", {}, () =>
+  Effect.gen(function* () {
+    yield* requireConfig
+    const spec = {
+      bun: process.execPath,
+      script: process.argv[1] ?? "nawah-connector",
+      path: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
+    }
+    if (process.platform === "darwin") {
+      yield* Console.log(
+        `Save this as ~/Library/LaunchAgents/app.nawah.connector.plist, then run:\n  launchctl load ~/Library/LaunchAgents/app.nawah.connector.plist\n\n${launchdPlist(spec)}`,
+      )
+      return
+    }
+    const file = join(
+      process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"),
+      "systemd",
+      "user",
+      `${SERVICE_NAME}.service`,
+    )
+    yield* Effect.tryPromise({
+      try: async () => {
+        await mkdir(dirname(file), { recursive: true })
+        await writeFile(file, systemdUnit(spec))
+      },
+      catch: (e) => new CliError({ message: `Cannot write ${file}: ${e instanceof Error ? e.message : String(e)}` }),
+    })
+    yield* Console.log(
+      `Wrote ${file}. Start it, and keep it running after logout, with:\n  systemctl --user daemon-reload\n  systemctl --user enable --now ${SERVICE_NAME}\n  loginctl enable-linger "$USER"`,
+    )
+  }),
+).pipe(
+  Command.withDescription(
+    "Run the connector in the background: writes a systemd user unit (prints a launchd plist on macOS)",
+  ),
+)
+
+const forget = Command.make("forget", {}, () =>
+  Effect.gen(function* () {
+    const config = yield* loadConfig()
+    if (Option.isSome(config) && config.value.t3SessionId !== undefined) {
+      yield* revokeSession(config.value.t3SessionId).pipe(
+        Effect.tap(() => Console.log("Revoked the T3 session.")),
+        Effect.catch((e) =>
+          Console.log(`Could not revoke the T3 session (${e.message}). Remove it in T3 → Settings → Sharing & access.`),
+        ),
+      )
+    }
+    yield* deleteConfig()
+    yield* Console.log(
+      `Deleted ${defaultConfigPath()}. To stop Nawah using this computer, remove it under Settings → My computers.`,
+    )
+  }),
+).pipe(Command.withDescription("Delete the saved credentials and revoke the T3 session this connector issued"))
+
+export const cli = Command.make("nawah-connector").pipe(
+  Command.withSubcommands([connect, startCmd, status, installService, forget]),
+  Command.run({ version: VERSION }),
+)

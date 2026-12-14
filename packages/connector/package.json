@@ -1,0 +1,24 @@
+{
+  "name": "@nawah/connector",
+  "version": "0.0.0",
+  "private": true,
+  "bin": {
+    "nawah-connector": "./src/bin.ts"
+  },
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun --bun vitest run"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "catalog:",
+    "@nawah/contracts": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/bun": "1.4.5",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

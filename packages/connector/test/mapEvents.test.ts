@@ -1,0 +1,151 @@
+import { describe, expect, it } from "vitest"
+import { makeTurnMapper } from "../src/t3/mapEvents.ts"
+import type { T3ThreadItem } from "../src/t3/schema.ts"
+
+const RUN = "run-1"
+const MSG = "msg-1"
+const ev = (type: string, payload: unknown): T3ThreadItem => ({ kind: "event", sequence: 1, event: { type, payload } })
+const run = (status: string, id = RUN, userMessageId = MSG) => ev("run.updated", { id, userMessageId, status })
+const assistant = (id: string, text: string, runId = RUN) =>
+  ev("message.updated", { id, runId, role: "assistant", text })
+const item = (fields: Record<string, unknown>) => ev("turn-item.updated", { runId: RUN, status: "running", ...fields })
+
+const setup = () => {
+  const mapper = makeTurnMapper("t_1", MSG)
+  mapper.push(run("running"))
+  return mapper
+}
+
+describe("TurnEvent mapping", () => {
+  it("sends the full assistant text so far, only when it changed", () => {
+    const m = setup()
+    expect(m.push(assistant("a1", "Hel"))).toEqual([{ _tag: "Text", turnId: "t_1", text: "Hel" }])
+    expect(m.push(assistant("a1", "Hello"))).toEqual([{ _tag: "Text", turnId: "t_1", text: "Hello" }])
+    expect(m.push(assistant("a1", "Hello"))).toEqual([])
+  })
+
+  it("joins several assistant messages of the run, in order, and ignores other roles and runs", () => {
+    const m = setup()
+    m.push(assistant("a1", "First"))
+    expect(m.push(assistant("a2", "Second"))).toEqual([{ _tag: "Text", turnId: "t_1", text: "First\n\nSecond" }])
+    expect(m.push(ev("message.updated", { id: "u", runId: RUN, role: "user", text: "hi" }))).toEqual([])
+    expect(m.push(assistant("x", "other run", "run-0"))).toEqual([])
+  })
+
+  it("maps command, file, search and tool items to one Step each", () => {
+    const m = setup()
+    const steps = [
+      item({ id: "i1", type: "command_execution", input: "ls -la\nsecond line" }),
+      item({ id: "i2", type: "file_change", fileName: "a.ts" }),
+      item({ id: "i3", type: "file_search", pattern: "TODO" }),
+      item({ id: "i4", type: "web_search", patterns: ["effect rpc"] }),
+      item({ id: "i5", type: "dynamic_tool", toolName: "Fetch" }),
+    ].flatMap((i) => m.push(i))
+    expect(steps.map((s) => (s._tag === "Step" ? [s.step.kind, s.step.title] : s))).toEqual([
+      ["command", "ls -la"],
+      ["file", "Edit a.ts"],
+      ["search", "Search TODO"],
+      ["search", "Web search effect rpc"],
+      ["tool", "Fetch"],
+    ])
+    // The same item again (status change, reconnect replay) is not a second step.
+    expect(m.push(item({ id: "i1", type: "command_execution", input: "ls -la", status: "completed" }))).toEqual([])
+  })
+
+  it("ignores items of other runs and types it does not show", () => {
+    const m = setup()
+    expect(
+      m.push(
+        ev("turn-item.updated", { id: "z", runId: "run-0", status: "running", type: "command_execution", input: "x" }),
+      ),
+    ).toEqual([])
+    expect(m.push(item({ id: "r", type: "reasoning" }))).toEqual([])
+    expect(m.push(item({ id: "c", type: "checkpoint" }))).toEqual([])
+  })
+
+  it("turns a pending approval_request into ApprovalRequested, once", () => {
+    const m = setup()
+    const approval = item({
+      id: "ap",
+      type: "approval_request",
+      status: "pending",
+      requestId: "req-9",
+      requestKind: "command",
+      title: "Bash",
+      prompt: "Run `rm -rf build`?\nIt deletes the build folder.",
+      reason: "Deletes files",
+    })
+    expect(m.push(approval)).toEqual([
+      {
+        _tag: "ApprovalRequested",
+        turnId: "t_1",
+        requestId: "req-9",
+        tool: "Bash",
+        summary: "Run `rm -rf build`?",
+        detail: "Deletes files",
+      },
+    ])
+    expect(m.push(approval)).toEqual([])
+  })
+
+  it("does not ask again for an approval that is already answered", () => {
+    const m = setup()
+    expect(
+      m.push(
+        item({ id: "ap", type: "approval_request", status: "completed", requestId: "req-1", requestKind: "command" }),
+      ),
+    ).toEqual([])
+  })
+
+  it("ends with Completed carrying the final text", () => {
+    const m = setup()
+    m.push(assistant("a1", "pong"))
+    expect(m.push(run("completed"))).toEqual([{ _tag: "Completed", turnId: "t_1", text: "pong" }])
+    expect(m.done()).toBe(true)
+    expect(m.push(assistant("a1", "later"))).toEqual([])
+  })
+
+  it("ends with Failed carrying T3's error message", () => {
+    const m = setup()
+    m.push(item({ id: "e1", type: "error", failure: { message: "Provider quota reached" } }))
+    expect(m.push(run("failed"))).toEqual([{ _tag: "Failed", turnId: "t_1", reason: "Provider quota reached" }])
+  })
+
+  it("says why when a failed run left no error item", () => {
+    const m = setup()
+    expect(m.push(run("failed"))).toEqual([{ _tag: "Failed", turnId: "t_1", reason: "The run failed in T3 Code." }])
+  })
+
+  it.each(["cancelled", "interrupted", "rolled_back"])("ends with Stopped when the run is %s", (status) => {
+    const m = setup()
+    expect(m.push(run(status))).toEqual([{ _tag: "Stopped", turnId: "t_1" }])
+  })
+
+  it("finds its run by the dispatched message and ignores earlier runs", () => {
+    const m = makeTurnMapper("t_1", MSG)
+    expect(m.push(run("completed", "run-0", "old-msg"))).toEqual([])
+    expect(m.done()).toBe(false)
+    m.push(run("running"))
+    expect(m.push(run("completed"))).toEqual([{ _tag: "Completed", turnId: "t_1", text: "" }])
+  })
+
+  it("rebuilds the turn from a snapshot, as after a reconnect", () => {
+    const m = makeTurnMapper("t_1", MSG)
+    const out = m.push({
+      kind: "snapshot",
+      projection: {
+        runs: [{ id: RUN, userMessageId: MSG, status: "completed" }],
+        messages: [{ id: "a1", runId: RUN, role: "assistant", text: "pong" }],
+        turnItems: [{ id: "i1", runId: RUN, type: "command_execution", status: "completed", input: "pwd" }],
+      },
+    })
+    expect(out.map((e) => e._tag)).toEqual(["Text", "Step", "Completed"])
+    expect(out.at(-1)).toEqual({ _tag: "Completed", turnId: "t_1", text: "pong" })
+  })
+
+  it("ignores stream items it does not know", () => {
+    const m = setup()
+    expect(m.push({ kind: "synchronized" })).toEqual([])
+    expect(m.push(ev("provider-session.updated", {}))).toEqual([])
+  })
+})

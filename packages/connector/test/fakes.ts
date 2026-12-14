@@ -1,0 +1,242 @@
+import { BunHttpServer } from "@effect/platform-bun"
+import {
+  ConnectorRevoked,
+  ConnectorRpcs,
+  type CommandResult,
+  type ConnectorCommand,
+  type TurnEvent,
+} from "@nawah/contracts"
+import { Effect, Layer, PubSub, Queue, Scope, Stream } from "effect"
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { RpcSerialization, RpcServer } from "effect/rpc"
+import { T3Rpcs, type T3Command, type T3ThreadItem } from "../src/t3/schema.ts"
+
+/** A free local port: bind to 0, read it, release it. */
+export const freePort = () => {
+  const s = Bun.serve({ port: 0, fetch: () => new Response("") })
+  const port = s.port as number
+  void s.stop(true)
+  return port
+}
+
+const bearer = (req: HttpServerRequest.HttpServerRequest) => (req.headers.authorization ?? "").replace(/^Bearer /, "")
+
+type Peer = { upstream?: ReturnType<typeof Bun.connect> extends Promise<infer S> ? S : never; queue: Array<Uint8Array> }
+
+/**
+ * A TCP proxy in front of a fake server, so a test can cut the network for real:
+ * `dropAll` destroys every open connection, `block` refuses new ones until unblocked.
+ */
+export const startProxy = (targetPort: number) => {
+  const clients = new Set<{ end: () => void }>()
+  let blocked = false
+  const listener = Bun.listen<Peer>({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open(client) {
+        if (blocked) return void client.end()
+        client.data = { queue: [] }
+        clients.add(client)
+        void Bun.connect({
+          hostname: "127.0.0.1",
+          port: targetPort,
+          socket: {
+            data: (_up, chunk) => void client.write(chunk),
+            close: () => void client.end(),
+            error: () => void client.end(),
+          },
+        }).then((upstream) => {
+          client.data.upstream = upstream
+          for (const chunk of client.data.queue) upstream.write(chunk)
+          client.data.queue = []
+        })
+      },
+      data(client, chunk) {
+        if (client.data.upstream) client.data.upstream.write(chunk)
+        else client.data.queue.push(chunk)
+      },
+      close(client) {
+        clients.delete(client)
+        client.data?.upstream?.end()
+      },
+      error() {},
+    },
+  })
+  return {
+    port: listener.port,
+    dropAll: () => {
+      for (const c of clients) c.end()
+      clients.clear()
+    },
+    block: (on: boolean) => void (blocked = on),
+    stop: () => void listener.stop(true),
+  }
+}
+
+// ---- fake T3 ------------------------------------------------------------------------------
+
+export const T3_TOKEN = "t3-test-token"
+export const PROJECT = { id: "proj-1", title: "Demo", workspaceRoot: "/tmp/demo" }
+
+/** State outlives the server, so a test can drop the sockets and bring the server back. */
+export class FakeT3State {
+  readonly commands: Array<T3Command> = []
+  readonly tickets = new Set<string>()
+  /** Events T3 has already sent for a thread; replayed after the snapshot to every new subscriber. */
+  readonly history = new Map<string, Array<T3ThreadItem>>()
+  readonly live = new Map<string, PubSub.PubSub<T3ThreadItem>>()
+  shellModel: { instanceId: string; model: string } | null = { instanceId: "claudeAgent", model: "claude-test" }
+  failDispatch: string | null = null
+  version = "0.1.16"
+  protocol = 2
+
+  hub(threadId: string) {
+    let hub = this.live.get(threadId)
+    if (!hub) {
+      hub = Effect.runSync(PubSub.unbounded<T3ThreadItem>())
+      this.live.set(threadId, hub)
+    }
+    return hub
+  }
+
+  /** What T3 sends when the thread changes. */
+  emit(threadId: string, type: string, payload: unknown) {
+    const item: T3ThreadItem = {
+      kind: "event",
+      sequence: (this.history.get(threadId)?.length ?? 0) + 1,
+      event: { type, payload },
+    }
+    this.history.set(threadId, [...(this.history.get(threadId) ?? []), item])
+    Effect.runSync(PubSub.publish(this.hub(threadId), item))
+  }
+  of(type: string, threadId: string) {
+    return this.commands.filter((c) => c.type === type && "threadId" in c && c.threadId === threadId)
+  }
+}
+
+export const t3Server = (state: FakeT3State, port: number) => {
+  const handlers = T3Rpcs.toLayer({
+    "orchestration.dispatchCommand": (command) =>
+      state.failDispatch === null
+        ? Effect.sync(() => {
+            state.commands.push(command)
+            return { sequence: state.commands.length }
+          })
+        : Effect.fail({ _tag: "OrchestrationV2DispatchCommandError", message: state.failDispatch }),
+    "orchestration.subscribeShell": () =>
+      Stream.fromIterable([
+        {
+          kind: "snapshot" as const,
+          snapshot: {
+            projects: [PROJECT],
+            threads: state.shellModel
+              ? [{ id: "old", projectId: PROJECT.id, modelSelection: state.shellModel, updatedAt: "2026-01-01" }]
+              : [],
+          },
+        },
+        { kind: "snapshot" as const, snapshot: { projects: [], threads: [] } },
+        { kind: "synchronized" },
+      ]),
+    "orchestration.subscribeThread": ({ threadId }) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          const sub = yield* PubSub.subscribe(state.hub(threadId))
+          const replay = state.history.get(threadId) ?? []
+          return Stream.make<Array<T3ThreadItem>>({ kind: "snapshot", projection: {} }, ...replay).pipe(
+            Stream.concat(Stream.fromSubscription(sub)),
+          )
+        }),
+      ),
+  })
+  const ticket = HttpRouter.add(
+    "POST",
+    "/api/auth/websocket-ticket/rpc",
+    Effect.gen(function* () {
+      const req = yield* HttpServerRequest.HttpServerRequest
+      if (bearer(req) !== T3_TOKEN) return HttpServerResponse.text("no", { status: 401 })
+      const t = `ticket-${state.tickets.size + 1}`
+      state.tickets.add(t)
+      return yield* HttpServerResponse.json({ ticket: t, expiresAt: "2099-01-01T00:00:00Z" })
+    }),
+  )
+  const environment = HttpRouter.add(
+    "GET",
+    "/.well-known/t3/environment",
+    HttpServerResponse.jsonUnsafe({
+      serverVersion: state.version,
+      orchestrationProtocolVersion: state.protocol,
+      label: "fake",
+    }),
+  )
+  const rpc = RpcServer.layerHttp({ group: T3Rpcs, path: "/ws", protocol: "websocket" }).pipe(
+    Layer.provide(handlers),
+    Layer.provide(RpcSerialization.layerJson),
+  )
+  return HttpRouter.serve(Layer.mergeAll(rpc, ticket, environment), {
+    disableListenLog: true,
+    disableLogger: true,
+  }).pipe(Layer.provide(BunHttpServer.layer({ port })))
+}
+
+// ---- fake Nawah ---------------------------------------------------------------------------
+
+export const CONNECTOR_TOKEN = "connector-test-token"
+
+export class FakeNawahState {
+  readonly hellos: Array<unknown> = []
+  readonly results: Array<CommandResult> = []
+  readonly events: Array<TurnEvent> = []
+  readonly claims: Array<{ code: string; machineName: string }> = []
+  readonly commands = Effect.runSync(Queue.unbounded<ConnectorCommand | "revoke">())
+  connections = 0
+  send(cmd: ConnectorCommand) {
+    Effect.runSync(Queue.offer(this.commands, cmd))
+  }
+  revoke() {
+    Effect.runSync(Queue.offer(this.commands, "revoke"))
+  }
+}
+
+export const nawahServer = (state: FakeNawahState, port: number) => {
+  const handlers = ConnectorRpcs.toLayer({
+    "connector.hello": (payload) =>
+      Effect.sync(() => {
+        state.hellos.push(payload)
+        state.connections++
+        return { connectorId: "conn-1" as never }
+      }),
+    "connector.commands": () =>
+      Stream.fromQueue(state.commands).pipe(
+        Stream.flatMap((c) => (c === "revoke" ? Stream.fail(new ConnectorRevoked()) : Stream.make(c))),
+      ),
+    "connector.result": (result) => Effect.sync(() => void state.results.push(result)),
+    "connector.turnEvent": ({ event }) => Effect.sync(() => void state.events.push(event)),
+  })
+  const claim = HttpRouter.add(
+    "POST",
+    "/api/connectors/claim",
+    Effect.gen(function* () {
+      const req = yield* HttpServerRequest.HttpServerRequest
+      const body = (yield* req.json) as { code: string; machineName: string }
+      state.claims.push(body)
+      if (body.code !== "GOOD-CODE") return HttpServerResponse.text("expired", { status: 410 })
+      return yield* HttpServerResponse.json({ connectorId: "conn-1", token: CONNECTOR_TOKEN })
+    }),
+  )
+  const rpc = RpcServer.layerHttp({ group: ConnectorRpcs, path: "/connector", protocol: "websocket" }).pipe(
+    Layer.provide(handlers),
+    Layer.provide(RpcSerialization.layerJson),
+  )
+  return HttpRouter.serve(Layer.mergeAll(rpc, claim), { disableListenLog: true, disableLogger: true }).pipe(
+    Layer.provide(BunHttpServer.layer({ port })),
+  )
+}
+
+/** Runs a fake server in its own scope; closing the returned scope drops every socket. */
+export const launch = <E>(layer: Layer.Layer<never, E>) =>
+  Effect.gen(function* () {
+    const scope = yield* Scope.make()
+    yield* Layer.build(layer).pipe(Scope.provide(scope))
+    return scope
+  })

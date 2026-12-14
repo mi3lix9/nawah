@@ -1,0 +1,219 @@
+import { describe, expect, it } from "@effect/vitest"
+import { Effect, Exit, Fiber, Scope, Stream } from "effect"
+import { T3Client, T3Error } from "../src/t3/T3Client.ts"
+import { FakeT3State, freePort, launch, PROJECT, startProxy, T3_TOKEN, t3Server } from "./fakes.ts"
+
+/** A fake T3 behind a proxy, plus a client for it. `drop` cuts every connection and refuses new ones until `restore`. */
+const harness = Effect.fnUntraced(function* (options: { token?: string } = {}) {
+  const state = new FakeT3State()
+  const server = freePort()
+  const scope = yield* launch(t3Server(state, server))
+  const proxy = startProxy(server)
+  yield* Effect.addFinalizer(() => Effect.sync(() => proxy.stop()).pipe(Effect.andThen(Scope.close(scope, Exit.void))))
+  const t3 = yield* T3Client.pipe(
+    Effect.provide(T3Client.layer({ url: `http://127.0.0.1:${proxy.port}`, token: options.token ?? T3_TOKEN })),
+  )
+  return {
+    t3,
+    state,
+    drop: Effect.sync(() => {
+      proxy.block(true)
+      proxy.dropAll()
+    }),
+    restore: Effect.sync(() => proxy.block(false)),
+  }
+})
+
+const run = (threadId: string, status: string, extra: Record<string, unknown> = {}) => ({
+  id: "run-1",
+  userMessageId: "ignored",
+  status,
+  ...extra,
+})
+
+describe("T3Client against a fake T3 server", () => {
+  it.live("lists projects from the shell snapshot", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3 } = yield* harness()
+        expect(yield* t3.listProjects).toEqual([{ id: PROJECT.id, name: "Demo", path: "/tmp/demo" }])
+      }),
+    ),
+  )
+
+  it.live("creates a thread in approval-required mode with a model borrowed from the project's latest thread", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        const threadId = yield* t3.createThread(PROJECT.id, "Nawah · Ali")
+        const [cmd] = state.commands
+        expect(cmd).toMatchObject({
+          type: "thread.create",
+          threadId,
+          projectId: PROJECT.id,
+          title: "Nawah · Ali",
+          modelSelection: { instanceId: "claudeAgent", model: "claude-test" },
+          runtimeMode: "approval-required",
+          branch: null,
+          worktreePath: null,
+        })
+        expect(state.commands).toHaveLength(1)
+      }),
+    ),
+  )
+
+  it.live("says so when the project has no model to use, and sends nothing", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        state.shellModel = null
+        const error = yield* Effect.flip(t3.createThread(PROJECT.id, "x"))
+        expect(error.message).toContain("no default model")
+        expect(state.commands).toEqual([])
+      }),
+    ),
+  )
+
+  it.live("fails for a project T3 does not have", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3 } = yield* harness()
+        expect((yield* Effect.flip(t3.createThread("nope", "x"))).message).toContain("no project nope")
+      }),
+    ),
+  )
+
+  it.live("dispatches a message to start the run immediately", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        const messageId = yield* t3.sendMessage("th-1", "Reply with exactly: pong")
+        expect(state.commands[0]).toMatchObject({
+          type: "message.dispatch",
+          threadId: "th-1",
+          messageId,
+          text: "Reply with exactly: pong",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+        })
+      }),
+    ),
+  )
+
+  it.live.each(["accept", "acceptAlways", "decline"] as const)("answers an approval with %s", (decision) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        yield* t3.respond("th-1", "req-7", decision)
+        expect(state.commands).toMatchObject([
+          { type: "runtime-request.respond", threadId: "th-1", requestId: "req-7", decision },
+        ])
+      }),
+    ),
+  )
+
+  it.live("stops a thread", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        yield* t3.stop("th-1")
+        expect(state.commands).toMatchObject([{ type: "thread.stop", threadId: "th-1" }])
+      }),
+    ),
+  )
+
+  it.live("turns T3's dispatch error into a T3Error with its message", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        state.failDispatch = "Thread is archived"
+        const error = yield* Effect.flip(t3.stop("th-1"))
+        expect(error).toBeInstanceOf(T3Error)
+        expect(error.message).toBe("Thread is archived")
+      }),
+    ),
+  )
+
+  it.live("reports a rejected session instead of hanging", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3 } = yield* harness({ token: "wrong" })
+        expect((yield* Effect.flip(t3.stop("th-1"))).message).toContain("HTTP 401")
+      }),
+    ),
+  )
+
+  describe("followThread", () => {
+    it.live("streams text, a step and an approval, then ends at Completed", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { t3, state } = yield* harness()
+          const th = "th-follow"
+          const events = yield* Stream.runCollect(t3.followThread(th, "t_1", "msg-1")).pipe(Effect.forkChild)
+          yield* Effect.sleep("200 millis")
+          state.emit(th, "run.updated", run(th, "running", { userMessageId: "msg-1" }))
+          state.emit(th, "turn-item.updated", {
+            id: "i1",
+            runId: "run-1",
+            type: "command_execution",
+            status: "running",
+            input: "ls",
+          })
+          state.emit(th, "turn-item.updated", {
+            id: "ap",
+            runId: "run-1",
+            type: "approval_request",
+            status: "pending",
+            requestId: "req-1",
+            requestKind: "command",
+            title: "Bash",
+            prompt: "Run ls?",
+          })
+          state.emit(th, "message.updated", { id: "a1", runId: "run-1", role: "assistant", text: "pong" })
+          state.emit(th, "run.updated", run(th, "completed", { userMessageId: "msg-1" }))
+          const got = yield* Fiber.join(events)
+          expect([...got].map((e) => e._tag)).toEqual(["Step", "ApprovalRequested", "Text", "Completed"])
+        }),
+      ),
+    )
+
+    it.live("ends at Failed and at Stopped", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { t3, state } = yield* harness()
+          state.emit("th-f", "run.updated", run("th-f", "failed", { userMessageId: "m" }))
+          state.emit("th-s", "run.updated", run("th-s", "cancelled", { userMessageId: "m" }))
+          const failed = yield* Stream.runCollect(t3.followThread("th-f", "t_f", "m"))
+          const stopped = yield* Stream.runCollect(t3.followThread("th-s", "t_s", "m"))
+          expect([...failed].map((e) => e._tag)).toEqual(["Failed"])
+          expect([...stopped].map((e) => e._tag)).toEqual(["Stopped"])
+        }),
+      ),
+    )
+
+    it.live("recovers when the T3 socket drops mid-turn and still ends the turn once", () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { t3, state, drop, restore } = yield* harness()
+          const th = "th-drop"
+          const events = yield* Stream.runCollect(t3.followThread(th, "t_1", "msg-1")).pipe(Effect.forkChild)
+          yield* Effect.sleep("200 millis")
+          state.emit(th, "run.updated", run(th, "running", { userMessageId: "msg-1" }))
+          state.emit(th, "message.updated", { id: "a1", runId: "run-1", role: "assistant", text: "Hel" })
+          yield* Effect.sleep("200 millis")
+          yield* drop
+          // T3 keeps working while the connector is cut off.
+          state.emit(th, "message.updated", { id: "a1", runId: "run-1", role: "assistant", text: "Hello" })
+          state.emit(th, "run.updated", run(th, "completed", { userMessageId: "msg-1" }))
+          yield* Effect.sleep("300 millis")
+          yield* restore
+          const got = yield* Fiber.join(events)
+          const list = [...got]
+          expect(list.at(-1)).toEqual({ _tag: "Completed", turnId: "t_1", text: "Hello" })
+          expect(list.filter((e) => e._tag === "Completed")).toHaveLength(1)
+          expect(state.tickets.size).toBeGreaterThanOrEqual(2)
+        }),
+      ),
+    )
+  })
+})

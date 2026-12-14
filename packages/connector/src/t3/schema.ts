@@ -1,0 +1,216 @@
+/**
+ * The slice of T3 Code's orchestration protocol the connector calls, vendored from T3 v0.1.16
+ * (`@t3tools/contracts` is private and not on npm). Decoding is lenient on purpose: structs ignore
+ * unknown fields, and unknown stream item kinds fall through to `{ kind: string }`.
+ *
+ * Sources, all in `packages/contracts/src/` at tag v0.1.16:
+ * - `orchestrationV2.ts`: `ORCHESTRATION_V2_WS_METHODS`, `OrchestrationV2Command` (thread.create,
+ *   message.dispatch, runtime-request.respond, thread.stop, thread.archive, thread.delete),
+ *   `OrchestrationV2DispatchCommandResult`, `OrchestrationV2ShellStreamItem`,
+ *   `OrchestrationV2ThreadStreamItem`, `OrchestrationV2Run`, `OrchestrationV2TurnItem`,
+ *   `OrchestrationV2ConversationMessage`
+ * - `providerPolicy.ts`: `ProviderApprovalDecision`, `RuntimeMode`
+ * - `auth.ts`: `AuthWebSocketTicketResult`
+ * - `environment.ts`: `ORCHESTRATION_PROTOCOL_VERSION` (2), `ORCHESTRATION_PROTOCOL_QUERY_PARAM`
+ *
+ * Wire: Effect RPC with `RpcSerialization.layerJson` over `ws://<host>/ws?orchestrationProtocol=2&wsTicket=<ticket>`.
+ */
+import { Schema } from "effect"
+import { Rpc, RpcGroup } from "effect/rpc"
+
+export const T3_PROTOCOL_VERSION = 2
+
+export const T3_METHODS = {
+  dispatchCommand: "orchestration.dispatchCommand",
+  subscribeShell: "orchestration.subscribeShell",
+  subscribeThread: "orchestration.subscribeThread",
+} as const
+
+/** `ProviderApprovalDecision` also has `acceptForSession` and `cancel`; the connector sends these three. */
+export const T3ApprovalDecision = Schema.Literals(["accept", "acceptAlways", "decline"])
+
+export const T3ModelSelection = Schema.Struct({
+  instanceId: Schema.String,
+  model: Schema.String,
+  options: Schema.optional(Schema.Unknown),
+})
+export type T3ModelSelection = typeof T3ModelSelection.Type
+
+// ---- commands (encoded form, as sent on the wire) ------------------------------------------
+
+export const T3Command = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("thread.create"),
+    commandId: Schema.String,
+    createdBy: Schema.Literal("agent"),
+    creationSource: Schema.Literal("server"),
+    threadId: Schema.String,
+    projectId: Schema.String,
+    title: Schema.String,
+    modelSelection: T3ModelSelection,
+    runtimeMode: Schema.Literals(["approval-required", "auto-accept-edits", "auto", "full-access"]),
+    interactionMode: Schema.Literals(["default", "plan"]),
+    branch: Schema.Null,
+    worktreePath: Schema.Null,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("message.dispatch"),
+    commandId: Schema.String,
+    createdBy: Schema.Literal("agent"),
+    creationSource: Schema.Literal("server"),
+    threadId: Schema.String,
+    messageId: Schema.String,
+    text: Schema.String,
+    attachments: Schema.Array(Schema.Never),
+    dispatchMode: Schema.Struct({ type: Schema.Literal("start_immediately") }),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("runtime-request.respond"),
+    commandId: Schema.String,
+    threadId: Schema.String,
+    requestId: Schema.String,
+    decision: T3ApprovalDecision,
+  }),
+  Schema.Struct({ type: Schema.Literal("thread.stop"), commandId: Schema.String, threadId: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("thread.archive"), commandId: Schema.String, threadId: Schema.String }),
+  Schema.Struct({
+    type: Schema.Literal("thread.delete"),
+    commandId: Schema.String,
+    threadId: Schema.String,
+  }),
+])
+export type T3Command = typeof T3Command.Type
+
+export const T3DispatchResult = Schema.Struct({ sequence: Schema.Number })
+
+// ---- shell stream: projects ---------------------------------------------------------------
+
+export const T3ProjectShell = Schema.Struct({
+  id: Schema.String,
+  title: Schema.String,
+  workspaceRoot: Schema.String,
+  defaultModelSelection: Schema.optional(Schema.NullOr(T3ModelSelection)),
+  archivedAt: Schema.optional(Schema.NullOr(Schema.String)),
+})
+export type T3ProjectShell = typeof T3ProjectShell.Type
+
+export const T3ThreadShell = Schema.Struct({
+  id: Schema.String,
+  projectId: Schema.String,
+  modelSelection: Schema.optional(T3ModelSelection),
+  updatedAt: Schema.optional(Schema.String),
+})
+export type T3ThreadShell = typeof T3ThreadShell.Type
+
+/** The server splits one snapshot over several items, then sends `{ kind: "synchronized" }`. */
+export const T3ShellItem = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("snapshot"),
+    snapshot: Schema.Struct({
+      projects: Schema.Array(T3ProjectShell),
+      threads: Schema.Array(T3ThreadShell),
+    }),
+  }),
+  Schema.Struct({ kind: Schema.String }),
+])
+export type T3ShellItem = typeof T3ShellItem.Type
+
+// ---- thread stream -------------------------------------------------------------------------
+
+export const T3Message = Schema.Struct({
+  id: Schema.String,
+  runId: Schema.optional(Schema.NullOr(Schema.String)),
+  role: Schema.String,
+  text: Schema.String,
+})
+export type T3Message = typeof T3Message.Type
+
+export const T3Run = Schema.Struct({
+  id: Schema.String,
+  userMessageId: Schema.String,
+  status: Schema.String,
+})
+export type T3Run = typeof T3Run.Type
+
+/** One row for every `OrchestrationV2TurnItem` type; only the fields the mapper reads. */
+export const T3TurnItem = Schema.Struct({
+  id: Schema.String,
+  runId: Schema.optional(Schema.NullOr(Schema.String)),
+  type: Schema.String,
+  status: Schema.String,
+  title: Schema.optional(Schema.NullOr(Schema.String)),
+  // command_execution
+  input: Schema.optional(Schema.Unknown),
+  output: Schema.optional(Schema.Unknown),
+  exitCode: Schema.optional(Schema.Number),
+  // file_change
+  fileName: Schema.optional(Schema.String),
+  // dynamic_tool
+  toolName: Schema.optional(Schema.NullOr(Schema.String)),
+  // file_search, web_search
+  pattern: Schema.optional(Schema.String),
+  patterns: Schema.optional(Schema.Array(Schema.String)),
+  // approval_request
+  requestId: Schema.optional(Schema.String),
+  requestKind: Schema.optional(Schema.String),
+  prompt: Schema.optional(Schema.String),
+  reason: Schema.optional(Schema.String),
+  // error
+  failure: Schema.optional(Schema.Struct({ message: Schema.String })),
+})
+export type T3TurnItem = typeof T3TurnItem.Type
+
+export const T3Projection = Schema.Struct({
+  runs: Schema.optional(Schema.Array(T3Run)),
+  messages: Schema.optional(Schema.Array(T3Message)),
+  turnItems: Schema.optional(Schema.Array(T3TurnItem)),
+})
+
+export const T3ThreadItem = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("snapshot"), projection: T3Projection }),
+  Schema.Struct({
+    kind: Schema.Literal("event"),
+    sequence: Schema.Number,
+    event: Schema.Struct({ type: Schema.String, payload: Schema.Unknown }),
+  }),
+  Schema.Struct({ kind: Schema.String }),
+])
+export type T3ThreadItem = typeof T3ThreadItem.Type
+
+/** Errors on the T3 socket are tagged structs; the connector only reads `message`. */
+export const T3RpcError = Schema.Unknown
+
+export const T3Rpcs = RpcGroup.make(
+  Rpc.make(T3_METHODS.dispatchCommand, { payload: T3Command, success: T3DispatchResult, error: T3RpcError }),
+  Rpc.make(T3_METHODS.subscribeShell, {
+    payload: Schema.Struct({
+      afterSequence: Schema.optionalKey(Schema.Number),
+      /** Makes the server end the initial snapshot with `{ kind: "synchronized" }`. */
+      requestCompletionMarker: Schema.optionalKey(Schema.Boolean),
+    }),
+    success: T3ShellItem,
+    error: T3RpcError,
+    stream: true,
+  }),
+  Rpc.make(T3_METHODS.subscribeThread, {
+    payload: Schema.Struct({
+      threadId: Schema.String,
+      afterSequence: Schema.optionalKey(Schema.Number),
+      requestCompletionMarker: Schema.optionalKey(Schema.Boolean),
+    }),
+    success: T3ThreadItem,
+    error: T3RpcError,
+    stream: true,
+  }),
+)
+
+/** `POST /api/auth/websocket-ticket/rpc` */
+export const T3TicketResult = Schema.Struct({ ticket: Schema.String })
+
+/** `GET /.well-known/t3/environment` */
+export const T3Environment = Schema.Struct({
+  serverVersion: Schema.String,
+  orchestrationProtocolVersion: Schema.optional(Schema.Number),
+  label: Schema.optional(Schema.String),
+})
+export type T3Environment = typeof T3Environment.Type

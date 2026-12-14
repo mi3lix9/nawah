@@ -1,0 +1,152 @@
+import { mkdtemp, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describe, expect, it } from "@effect/vitest"
+import { Duration, Effect, Exit, Fiber, Option, Scope } from "effect"
+import { backoff } from "../src/backoff.ts"
+import { ConfigError, deleteConfig, loadConfig, saveConfig } from "../src/config.ts"
+import { DiscoverError, findT3 } from "../src/discover.ts"
+import { keepLinked } from "../src/nawah.ts"
+import { launchdPlist, systemdUnit } from "../src/service.ts"
+import { T3Client } from "../src/t3/T3Client.ts"
+import { CONNECTOR_TOKEN, FakeT3State, freePort, launch, t3Server } from "./fakes.ts"
+
+const tmp = () => Effect.promise(() => mkdtemp(join(tmpdir(), "nawah-connector-")))
+
+describe("backoff", () => {
+  it("doubles from 1 s and stops at 30 s", () => {
+    const secs = [0, 1, 2, 3, 4, 5, 6, 10].map((n) => Duration.toMillis(backoff(n, () => 0)) / 1000)
+    expect(secs).toEqual([1, 2, 4, 8, 16, 30, 30, 30])
+  })
+  it("takes up to half off for jitter, never more", () => {
+    expect(Duration.toMillis(backoff(2, () => 0.999))).toBeGreaterThanOrEqual(2000)
+    expect(Duration.toMillis(backoff(2, () => 0.999))).toBeLessThanOrEqual(2100)
+    for (let i = 0; i < 50; i++) {
+      const ms = Duration.toMillis(backoff(3))
+      expect(ms).toBeGreaterThanOrEqual(4000)
+      expect(ms).toBeLessThanOrEqual(8000)
+    }
+  })
+})
+
+describe("config file", () => {
+  const cfg = { nawahUrl: "http://n", connectorToken: "c", t3Url: "http://t", t3Token: "t" }
+  it.effect("round-trips, and a missing file is not an error", () =>
+    Effect.gen(function* () {
+      const path = join(yield* tmp(), "nested", "connector.json")
+      expect(Option.isNone(yield* loadConfig(path))).toBe(true)
+      yield* saveConfig(cfg, path)
+      expect(yield* loadConfig(path)).toEqual(Option.some(cfg))
+      yield* deleteConfig(path)
+      yield* deleteConfig(path)
+      expect(Option.isNone(yield* loadConfig(path))).toBe(true)
+    }),
+  )
+  it.effect("names the file when it is not a valid config", () =>
+    Effect.gen(function* () {
+      const path = join(yield* tmp(), "connector.json")
+      yield* Effect.promise(() => writeFile(path, JSON.stringify({ nawahUrl: 1 })))
+      const error = yield* Effect.flip(loadConfig(path))
+      expect(error).toBeInstanceOf(ConfigError)
+      expect(error.message).toContain(path)
+    }),
+  )
+})
+
+describe("finding T3", () => {
+  const withEnv = <A, E, R>(url: string, body: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => void (process.env.T3_URL = url)),
+      () => body,
+      () => Effect.sync(() => void delete process.env.T3_URL),
+    )
+  const serve = (state: FakeT3State) =>
+    Effect.gen(function* () {
+      const port = freePort()
+      const scope = yield* launch(t3Server(state, port))
+      yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void))
+      return `http://127.0.0.1:${port}`
+    })
+
+  it.live("uses T3_URL and reads the version", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const url = yield* serve(new FakeT3State())
+        expect(yield* withEnv(`${url}/`, findT3)).toEqual({ url, version: "0.1.16", known: true })
+      }),
+    ),
+  )
+  it.live("accepts a newer T3 with the same protocol but marks it untested", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const state = new FakeT3State()
+        state.version = "0.2.0"
+        const url = yield* serve(state)
+        expect(yield* withEnv(url, findT3)).toMatchObject({ version: "0.2.0", known: false })
+      }),
+    ),
+  )
+  it.live("refuses a T3 that speaks another orchestration protocol", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const state = new FakeT3State()
+        state.protocol = 3
+        const url = yield* serve(state)
+        const error = yield* Effect.flip(withEnv(url, findT3))
+        expect(error).toBeInstanceOf(DiscoverError)
+        expect(error.message).toContain("protocol 3")
+      }),
+    ),
+  )
+  it.live("tells the user to start T3 when nothing answers", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(withEnv(`http://127.0.0.1:${freePort()}`, findT3))
+      expect(error.message).toContain("Start T3 Code or run `t3 serve`")
+    }),
+  )
+})
+
+describe("service files", () => {
+  const spec = { bun: "/usr/bin/bun", script: "/opt/nawah/bin.ts", path: "/usr/bin:/bin" }
+  it("systemd unit starts the connector and restarts it", () => {
+    const unit = systemdUnit(spec)
+    expect(unit).toContain("ExecStart=/usr/bin/bun /opt/nawah/bin.ts start")
+    expect(unit).toContain("Restart=always")
+    expect(unit).toContain("WantedBy=default.target")
+  })
+  it("launchd plist runs at load and keeps alive", () => {
+    const plist = launchdPlist(spec)
+    expect(plist).toContain("<string>app.nawah.connector</string>")
+    expect(plist).toContain("<string>/opt/nawah/bin.ts</string><string>start</string>")
+    expect(plist).toContain("<key>KeepAlive</key><true/>")
+  })
+})
+
+describe("Nawah socket", () => {
+  it.live("sends the connector token as a Bearer header on the upgrade", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const seen: Array<string | null> = []
+        const server = Bun.serve({
+          port: 0,
+          fetch: (req, srv) => {
+            seen.push(req.headers.get("authorization"))
+            return srv.upgrade(req) ? undefined : new Response("no", { status: 400 })
+          },
+          websocket: { message() {} },
+        })
+        yield* Effect.addFinalizer(() => Effect.sync(() => void server.stop(true)))
+        const fiber = yield* keepLinked({
+          nawahUrl: `http://127.0.0.1:${server.port}`,
+          connectorToken: CONNECTOR_TOKEN,
+          machineName: "m",
+          t3Version: "v",
+          connectorVersion: "c",
+        }).pipe(Effect.provide(T3Client.layer({ url: "http://127.0.0.1:1", token: "x" })), Effect.forkChild)
+        while (seen.length === 0) yield* Effect.sleep("20 millis")
+        yield* Fiber.interrupt(fiber)
+        expect(seen[0]).toBe(`Bearer ${CONNECTOR_TOKEN}`)
+      }),
+    ),
+  )
+})

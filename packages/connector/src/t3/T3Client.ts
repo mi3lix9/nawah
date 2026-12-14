@@ -1,0 +1,218 @@
+import { Context, Duration, Effect, Layer, Schema, Stream } from "effect"
+import { RpcClient, RpcSerialization } from "effect/rpc"
+import * as Socket from "effect/socket/Socket"
+import type { T3Project, TurnEvent } from "@nawah/contracts"
+import { backoff } from "../backoff.ts"
+import { makeTurnMapper } from "./mapEvents.ts"
+import {
+  T3_METHODS,
+  T3_PROTOCOL_VERSION,
+  T3Rpcs,
+  T3TicketResult,
+  type T3Command,
+  type T3ModelSelection,
+  type T3ProjectShell,
+  type T3ThreadShell,
+} from "./schema.ts"
+
+export class T3Error extends Schema.TaggedError<T3Error>()("T3Error", { message: Schema.String }) {}
+
+export interface T3Config {
+  /** e.g. `http://127.0.0.1:3773` */
+  readonly url: string
+  /** A T3 bearer session with orchestration:read and orchestration:operate. */
+  readonly token: string
+}
+
+/** How many times a thread follower reconnects before it gives up and fails the turn. */
+const FOLLOW_RETRIES = 8
+const SHELL_TIMEOUT = Duration.seconds(20)
+
+const describe = (e: unknown): string => {
+  if (typeof e === "object" && e !== null) {
+    const o = e as { message?: unknown; _tag?: unknown }
+    if (typeof o.message === "string" && o.message.length > 0) return o.message
+    if (typeof o._tag === "string") return o._tag
+  }
+  return String(e)
+}
+const toT3Error = (e: unknown) => (e instanceof T3Error ? e : new T3Error({ message: describe(e) }))
+
+const newId = (prefix: string) => `${prefix}-${crypto.randomUUID()}`
+
+export class T3Client extends Context.Service<
+  T3Client,
+  {
+    readonly listProjects: Effect.Effect<ReadonlyArray<T3Project>, T3Error>
+    readonly createThread: (projectId: string, title: string) => Effect.Effect<string, T3Error>
+    /** Returns the id of the message it dispatched; pass it to `followThread`. */
+    readonly sendMessage: (threadId: string, text: string) => Effect.Effect<string, T3Error>
+    /**
+     * Events for the run that answers `messageId`. Ends after Completed, Failed or Stopped. A dropped
+     * socket reconnects and replays from T3's snapshot; only a T3 that stays away fails the stream.
+     */
+    readonly followThread: (threadId: string, turnId: string, messageId: string) => Stream.Stream<TurnEvent, T3Error>
+    readonly respond: (
+      threadId: string,
+      requestId: string,
+      decision: "accept" | "acceptAlways" | "decline",
+    ) => Effect.Effect<void, T3Error>
+    readonly stop: (threadId: string) => Effect.Effect<void, T3Error>
+    /** Not used by commands; lets the opt-in e2e tidy up the threads it made. */
+    readonly archive: (threadId: string) => Effect.Effect<void, T3Error>
+  }
+>()("@nawah/connector/t3/T3Client") {
+  static readonly layer = (config: T3Config) => Layer.succeed(T3Client, make(config))
+}
+
+const make = (config: T3Config): T3Client["Service"] => {
+  const origin = config.url.replace(/\/+$/, "")
+
+  const mintTicket = Effect.tryPromise({
+    try: async () => {
+      const res = await fetch(`${origin}/api/auth/websocket-ticket/rpc`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${config.token}` },
+      })
+      if (!res.ok)
+        throw new Error(`T3 refused the connector session (HTTP ${res.status}). Run \`nawah-connector connect\` again.`)
+      return Schema.decodeUnknownSync(T3TicketResult)(await res.json()).ticket
+    },
+    catch: toT3Error,
+  })
+
+  /** One socket per call: a drop only ever costs the call that was using it. */
+  const connect = Effect.gen(function* () {
+    const ticket = yield* mintTicket
+    const wsUrl = `${origin.replace(/^http/, "ws")}/ws?orchestrationProtocol=${T3_PROTOCOL_VERSION}&wsTicket=${encodeURIComponent(ticket)}`
+    const context = yield* Layer.build(
+      RpcClient.layerProtocolSocket().pipe(
+        Layer.provide(Socket.layerWebSocket(wsUrl)),
+        Layer.provide(Socket.layerWebSocketConstructorGlobal),
+        Layer.provide(RpcSerialization.layerJson),
+      ),
+    )
+    return yield* RpcClient.make(T3Rpcs).pipe(Effect.provideContext(context))
+  })
+
+  const withClient = <A>(use: (client: Effect.Success<typeof connect>) => Effect.Effect<A, unknown>) =>
+    Effect.scoped(Effect.flatMap(connect, use)).pipe(Effect.mapError(toT3Error))
+
+  const dispatch = (command: T3Command) => withClient((c) => c[T3_METHODS.dispatchCommand](command)).pipe(Effect.asVoid)
+
+  const shell = withClient((c) =>
+    c[T3_METHODS.subscribeShell]({ requestCompletionMarker: true }).pipe(
+      Stream.takeUntil((item) => item.kind === "synchronized"),
+      Stream.runCollect,
+    ),
+  ).pipe(
+    Effect.timeoutOrElse({
+      duration: SHELL_TIMEOUT,
+      orElse: () => Effect.fail(new T3Error({ message: "T3 did not answer the project list in time." })),
+    }),
+    Effect.map((items) => {
+      const projects: Array<T3ProjectShell> = []
+      const threads: Array<T3ThreadShell> = []
+      for (const item of items) {
+        if (item.kind === "snapshot" && "snapshot" in item) {
+          projects.push(...item.snapshot.projects)
+          threads.push(...item.snapshot.threads)
+        }
+      }
+      return { projects: projects.filter((p) => !p.archivedAt), threads }
+    }),
+  )
+
+  const pickModel = (project: T3ProjectShell, threads: ReadonlyArray<T3ThreadShell>): T3ModelSelection | undefined => {
+    if (project.defaultModelSelection) return project.defaultModelSelection
+    const newest = (list: ReadonlyArray<T3ThreadShell>) =>
+      [...list].filter((t) => t.modelSelection).sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))[0]
+        ?.modelSelection
+    return newest(threads.filter((t) => t.projectId === project.id)) ?? newest(threads)
+  }
+
+  const subscribeThread = (threadId: string) =>
+    Stream.unwrap(Effect.map(connect, (client) => client[T3_METHODS.subscribeThread]({ threadId })))
+
+  return {
+    listProjects: Effect.map(shell, ({ projects }) =>
+      projects.map((p) => ({ id: p.id, name: p.title, path: p.workspaceRoot }) as T3Project),
+    ),
+
+    createThread: Effect.fn("T3Client.createThread")(function* (projectId, title) {
+      const { projects, threads } = yield* shell
+      const project = projects.find((p) => p.id === projectId)
+      if (!project) return yield* new T3Error({ message: `T3 has no project ${projectId}.` })
+      const modelSelection = pickModel(project, threads)
+      if (!modelSelection)
+        return yield* new T3Error({
+          message: `Project "${project.title}" has no default model in T3 and no thread to copy one from. Start one thread in it first.`,
+        })
+      const threadId = newId("nawah")
+      yield* dispatch({
+        type: "thread.create",
+        commandId: newId("nawah-cmd"),
+        createdBy: "agent",
+        creationSource: "server",
+        threadId,
+        projectId,
+        title,
+        modelSelection,
+        // Tool use waits for the Bot owner's answer, which Nawah relays as `runtime-request.respond`.
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      })
+      return threadId
+    }),
+
+    sendMessage: Effect.fn("T3Client.sendMessage")(function* (threadId, text) {
+      const messageId = newId("nawah-msg")
+      yield* dispatch({
+        type: "message.dispatch",
+        commandId: newId("nawah-cmd"),
+        createdBy: "agent",
+        creationSource: "server",
+        threadId,
+        messageId,
+        text,
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      })
+      return messageId
+    }),
+
+    followThread: (threadId, turnId, messageId) =>
+      Stream.unwrap(
+        Effect.sync(() => {
+          const mapper = makeTurnMapper(turnId, messageId)
+          const attempt = (n: number): Stream.Stream<TurnEvent, T3Error> =>
+            subscribeThread(threadId).pipe(
+              Stream.mapError(toT3Error),
+              Stream.flatMap((item) => Stream.fromIterable(mapper.push(item))),
+              Stream.takeUntil((e) => e._tag === "Completed" || e._tag === "Failed" || e._tag === "Stopped"),
+              // The server closing the stream before the run ended is a drop too.
+              Stream.concat(
+                Stream.suspend(() =>
+                  mapper.done() ? Stream.empty : Stream.fail(new T3Error({ message: "T3 closed the thread stream." })),
+                ),
+              ),
+              Stream.catch((error) =>
+                n >= FOLLOW_RETRIES
+                  ? Stream.fail(error)
+                  : Stream.fromEffect(Effect.sleep(backoff(n))).pipe(Stream.flatMap(() => attempt(n + 1))),
+              ),
+            )
+          return attempt(0)
+        }),
+      ),
+
+    respond: (threadId, requestId, decision) =>
+      dispatch({ type: "runtime-request.respond", commandId: newId("nawah-cmd"), threadId, requestId, decision }),
+
+    stop: (threadId) => dispatch({ type: "thread.stop", commandId: newId("nawah-cmd"), threadId }),
+
+    archive: (threadId) => dispatch({ type: "thread.archive", commandId: newId("nawah-cmd"), threadId }),
+  }
+}
