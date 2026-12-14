@@ -286,4 +286,16 @@ it.layer(TestApp, { timeout: 120_000 })("connectors: revoke and delete", (it) =>
       expect(row!.n).toBe(5)
     }),
   )
+
+  it.effect("a claim that fails to insert gives the code back", () =>
+    Effect.gen(function* () {
+      const connectors = yield* ConnectorService
+      const ann = yield* person("ann")
+      const link = yield* connectors.createLink(ann.id)
+      // NUL can't be stored in text: the insert fails after the code was marked used.
+      expect((yield* Effect.exit(connectors.claim(link.code, "bad\u0000name")))._tag).toBe("Failure")
+      const ok = yield* connectors.claim(link.code, "good")
+      expect(ok.connectorId).toMatch(/^k_/)
+    }),
+  )
 })

@@ -94,19 +94,26 @@ export class ConnectorService extends Context.Service<
 
       const claim = Effect.fn("ConnectorService.claim")(function* (code: string, machineName: string) {
         const t = yield* now
-        // One statement: of two racing claims exactly one sees `used_at IS NULL`.
-        const [link] = yield* sql<{ ownerId: string }>`
-          UPDATE connector_links SET used_at = ${t}
-          WHERE code_hash = ${sha256(normalizeCode(code))} AND used_at IS NULL AND expires_at > ${t}
-          RETURNING owner_id`.pipe(Effect.orDie)
-        if (!link) return yield* new Unauthenticated({})
-        const connectorId = newId("k") as ConnectorId
-        const token = randomToken()
-        yield* sql`INSERT INTO connectors (id, owner_id, name, token_hash, created_at)
-                   VALUES (${connectorId}, ${link.ownerId}, ${machineName.slice(0, 100)}, ${sha256(token)}, ${t})`.pipe(
-          Effect.orDie,
-        )
-        return { connectorId, token }
+        // One transaction: a failed insert gives the code back instead of burning it.
+        const claimed = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              // Of two racing claims exactly one sees `used_at IS NULL`.
+              const [link] = yield* sql<{ ownerId: string }>`
+                UPDATE connector_links SET used_at = ${t}
+                WHERE code_hash = ${sha256(normalizeCode(code))} AND used_at IS NULL AND expires_at > ${t}
+                RETURNING owner_id`
+              if (!link) return null
+              const connectorId = newId("k") as ConnectorId
+              const token = randomToken()
+              yield* sql`INSERT INTO connectors (id, owner_id, name, token_hash, created_at)
+                         VALUES (${connectorId}, ${link.ownerId}, ${machineName.slice(0, 100)}, ${sha256(token)}, ${t})`
+              return { connectorId, token }
+            }),
+          )
+          .pipe(Effect.orDie)
+        if (!claimed) return yield* new Unauthenticated({})
+        return claimed
       })
 
       const list = Effect.fn("ConnectorService.list")(function* (me: PersonId) {
