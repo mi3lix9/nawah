@@ -38,9 +38,13 @@ export const loadConfig = (path = defaultConfigPath()) =>
       Option.match({
         onNone: () => Effect.succeed(Option.none<ConnectorConfig>()),
         onSome: (text) =>
-          Schema.decodeUnknownEffect(ConnectorConfig)(JSON.parse(text)).pipe(
+          Effect.try({ try: () => JSON.parse(text) as unknown, catch: fail(`${path} is not valid JSON`) }).pipe(
+            Effect.flatMap((json) =>
+              Schema.decodeUnknownEffect(ConnectorConfig)(json).pipe(
+                Effect.mapError(fail(`${path} is not a valid connector config`)),
+              ),
+            ),
             Effect.map(Option.some),
-            Effect.mapError(fail(`${path} is not a valid connector config`)),
           ),
       }),
     ),

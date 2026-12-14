@@ -97,6 +97,20 @@ describe("TurnEvent mapping", () => {
     ).toEqual([])
   })
 
+  it("fails the turn when the agent asks a question, and ignores one already answered", () => {
+    const m = setup()
+    expect(m.push(item({ id: "q0", type: "user_input_request", status: "completed", requestId: "r0" }))).toEqual([])
+    expect(m.push(item({ id: "q", type: "user_input_request", status: "pending", requestId: "r1" }))).toEqual([
+      {
+        _tag: "Failed",
+        turnId: "t_1",
+        reason:
+          "The agent asked a question. Answering questions from Nawah isn't supported yet; answer it in T3 or stop the turn.",
+      },
+    ])
+    expect(m.done()).toBe(true)
+  })
+
   it("ends with Completed carrying the final text", () => {
     const m = setup()
     m.push(assistant("a1", "pong"))

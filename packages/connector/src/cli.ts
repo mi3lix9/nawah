@@ -13,13 +13,24 @@ import pkg from "../package.json" with { type: "json" }
 
 const VERSION = pkg.version
 
-export class CliError extends Schema.TaggedError<CliError>()("CliError", { message: Schema.String }) {}
+/** Exit code for "nothing to run until the user links again" (EX_CONFIG); service managers must not respawn on it. */
+export const EXIT_NOT_LINKED = 78
+
+export class CliError extends Schema.TaggedError<CliError>()("CliError", {
+  message: Schema.String,
+  exitCode: Schema.optional(Schema.Number),
+}) {}
 
 const requireConfig = Effect.suspend(() => loadConfig()).pipe(
   Effect.flatMap(
     Option.match({
       onNone: () =>
-        Effect.fail(new CliError({ message: "Not linked yet. Run `nawah-connector connect <nawah-url> <code>`." })),
+        Effect.fail(
+          new CliError({
+            message: "Not linked yet. Run `nawah-connector connect <nawah-url> <code>`.",
+            exitCode: EXIT_NOT_LINKED,
+          }),
+        ),
       onSome: Effect.succeed,
     }),
   ),
@@ -32,26 +43,55 @@ const t3VersionOf = (url: string) =>
     return Schema.decodeUnknownSync(T3Environment)(await res.json()).serverVersion
   }).pipe(Effect.orElseSucceed(() => "unknown"))
 
-export const start = Effect.gen(function* () {
-  const config = yield* requireConfig
-  const t3Url = process.env.T3_URL?.replace(/\/+$/, "") ?? config.t3Url
-  const t3Version = yield* t3VersionOf(t3Url)
-  yield* Console.log(`Linked to ${config.nawahUrl}; T3 at ${t3Url} (${t3Version}).`)
-  const end = yield* keepLinked(
-    {
-      nawahUrl: config.nawahUrl,
-      connectorToken: config.connectorToken,
-      machineName: machineName(),
-      t3Version,
-      connectorVersion: VERSION,
-    },
-    Console.log,
-  ).pipe(Effect.provide(T3Client.layer({ url: t3Url, token: config.t3Token })))
-  if (end === "revoked") {
-    yield* deleteConfig()
-    yield* Console.log("This computer was removed in Nawah. Deleted the local link; run `connect` again to re-link.")
-  }
-})
+/** `revoke` is injectable so tests do not need the `t3` CLI. */
+export const startLink = (revoke: typeof revokeSession = revokeSession) =>
+  Effect.gen(function* () {
+    const config = yield* requireConfig
+    const t3Url = process.env.T3_URL?.replace(/\/+$/, "") ?? config.t3Url
+    const t3Version = yield* t3VersionOf(t3Url)
+    yield* Console.log(`Linked to ${config.nawahUrl}; T3 at ${t3Url} (${t3Version}).`)
+    const end = yield* keepLinked(
+      {
+        nawahUrl: config.nawahUrl,
+        connectorToken: config.connectorToken,
+        machineName: machineName(),
+        t3Version,
+        connectorVersion: VERSION,
+      },
+      Console.log,
+    ).pipe(Effect.provide(T3Client.layer({ url: t3Url, token: config.t3Token })))
+    if (end === "revoked") {
+      // The T3 session is only findable through the config, so revoke it first.
+      if (config.t3SessionId !== undefined) yield* revoke(config.t3SessionId).pipe(Effect.ignore)
+      yield* deleteConfig()
+      return yield* new CliError({
+        message: "This computer was removed in Nawah. Deleted the local link; run `connect` again to re-link.",
+        exitCode: EXIT_NOT_LINKED,
+      })
+    }
+  })
+
+export const start = startLink()
+
+/**
+ * Saves a freshly claimed link. Nothing may keep a T3 session whose id is stored nowhere: a failed save
+ * revokes the new session, and the previous link's session is revoked once the new one is saved.
+ */
+export const saveLinked = (
+  config: ConnectorConfig,
+  revoke: typeof revokeSession = revokeSession,
+  path = defaultConfigPath(),
+) =>
+  Effect.gen(function* () {
+    const previous = yield* loadConfig(path).pipe(Effect.orElseSucceed(() => Option.none<ConnectorConfig>()))
+    yield* saveConfig(config, path).pipe(
+      Effect.tapError(() =>
+        config.t3SessionId === undefined ? Effect.void : revoke(config.t3SessionId).pipe(Effect.ignore),
+      ),
+    )
+    const old = Option.getOrUndefined(previous)?.t3SessionId
+    if (old !== undefined && old !== config.t3SessionId) yield* revoke(old).pipe(Effect.ignore)
+  })
 
 const connect = Command.make(
   "connect",
@@ -96,7 +136,7 @@ const connect = Command.make(
       t3Token: session.token,
       ...(session.sessionId === undefined ? {} : { t3SessionId: session.sessionId }),
     }
-    yield* saveConfig(config)
+    yield* saveLinked(config)
     yield* Console.log(`Linked. Credentials saved to ${defaultConfigPath()} (mode 0600).`)
     if (!noStart) yield* start
   }),
@@ -143,7 +183,7 @@ const installService = Command.make("install-service", {}, () =>
     }
     if (process.platform === "darwin") {
       yield* Console.log(
-        `Save this as ~/Library/LaunchAgents/app.nawah.connector.plist, then run:\n  launchctl load ~/Library/LaunchAgents/app.nawah.connector.plist\n\n${launchdPlist(spec)}`,
+        `Save this as ~/Library/LaunchAgents/app.nawah.connector.plist, then run:\n  launchctl load ~/Library/LaunchAgents/app.nawah.connector.plist\nAfter you remove this computer in Nawah, run launchctl unload on the same file: launchd cannot skip exit code 78 and would keep retrying.\n\n${launchdPlist(spec)}`,
       )
       return
     }
@@ -170,11 +210,13 @@ const installService = Command.make("install-service", {}, () =>
   ),
 )
 
-const forget = Command.make("forget", {}, () =>
+/** `revoke` is injectable so tests do not need the `t3` CLI. */
+export const forgetLink = (revoke: typeof revokeSession = revokeSession) =>
   Effect.gen(function* () {
-    const config = yield* loadConfig()
+    // A config that cannot be read has no session id to revoke, but must still be deletable.
+    const config = yield* loadConfig().pipe(Effect.orElseSucceed(() => Option.none<ConnectorConfig>()))
     if (Option.isSome(config) && config.value.t3SessionId !== undefined) {
-      yield* revokeSession(config.value.t3SessionId).pipe(
+      yield* revoke(config.value.t3SessionId).pipe(
         Effect.tap(() => Console.log("Revoked the T3 session.")),
         Effect.catch((e) =>
           Console.log(`Could not revoke the T3 session (${e.message}). Remove it in T3 → Settings → Sharing & access.`),
@@ -185,8 +227,11 @@ const forget = Command.make("forget", {}, () =>
     yield* Console.log(
       `Deleted ${defaultConfigPath()}. To stop Nawah using this computer, remove it under Settings → My computers.`,
     )
-  }),
-).pipe(Command.withDescription("Delete the saved credentials and revoke the T3 session this connector issued"))
+  })
+
+const forget = Command.make("forget", {}, () => forgetLink()).pipe(
+  Command.withDescription("Delete the saved credentials and revoke the T3 session this connector issued"),
+)
 
 export const cli = Command.make("nawah-connector").pipe(
   Command.withSubcommands([connect, startCmd, status, installService, forget]),

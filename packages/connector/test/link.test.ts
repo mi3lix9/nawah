@@ -4,7 +4,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import type { ConnectorCommand } from "@nawah/contracts"
 import { Effect, Exit, Fiber, Scope } from "effect"
-import { start } from "../src/cli.ts"
+import { startLink } from "../src/cli.ts"
 import { saveConfig } from "../src/config.ts"
 import { claim, keepLinked } from "../src/nawah.ts"
 import { T3Client } from "../src/t3/T3Client.ts"
@@ -178,10 +178,43 @@ describe("connector ⇄ Nawah", () => {
     ),
   )
 
-  it.live("a replayed StartTurn for a turn already running is not run twice", () =>
+  it.live("a question from the agent fails the turn and stops the T3 thread", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { nawah, t3 } = yield* linked()
+        nawah.send(
+          cmd({
+            _tag: "StartTurn",
+            commandId: "c1",
+            turnId: "t_1",
+            projectId: PROJECT.id,
+            t3ThreadId: null,
+            title: "x",
+            text: "hi",
+          }),
+        )
+        yield* until("result", () => nawah.results.length === 1)
+        const threadId = nawah.results[0]?.t3ThreadId as string
+        const dispatched = t3.of("message.dispatch", threadId)[0]
+        const messageId = dispatched && "messageId" in dispatched ? dispatched.messageId : ""
+        t3.emit(threadId, "run.updated", { id: "run-1", userMessageId: messageId, status: "running" })
+        t3.emit(threadId, "turn-item.updated", {
+          id: "q",
+          runId: "run-1",
+          type: "user_input_request",
+          status: "pending",
+          requestId: "req-q",
+        })
+        yield* until("Failed", () => nawah.events.some((e) => e._tag === "Failed"))
+        yield* until("thread.stop", () => t3.of("thread.stop", threadId).length === 1)
+      }),
+    ),
+  )
+
+  it.live("a StartTurn replayed after a reconnect is not run twice, and the turn is still followed", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { nawah, t3, proxy } = yield* linked()
         const start1 = cmd({
           _tag: "StartTurn",
           commandId: "c1",
@@ -193,10 +226,18 @@ describe("connector ⇄ Nawah", () => {
         })
         nawah.send(start1)
         yield* until("first result", () => nawah.results.length === 1)
+        proxy.dropAll()
+        yield* until("second hello", () => nawah.hellos.length === 2)
         nawah.send(cmd({ ...start1, commandId: "c2" }))
         yield* until("second result", () => nawah.results.length === 2)
         expect(nawah.results[1]?.t3ThreadId).toBe(nawah.results[0]?.t3ThreadId)
         expect(t3.commands.filter((c) => c.type === "message.dispatch")).toHaveLength(1)
+        // The first socket's follower died with it; the replay follows the turn again.
+        const threadId = nawah.results[0]?.t3ThreadId as string
+        const dispatched = t3.of("message.dispatch", threadId)[0]
+        const messageId = dispatched && "messageId" in dispatched ? dispatched.messageId : ""
+        t3.emit(threadId, "run.updated", { id: "run-1", userMessageId: messageId, status: "completed" })
+        yield* until("Completed", () => nawah.events.some((e) => e._tag === "Completed"))
       }),
     ),
   )
@@ -235,44 +276,58 @@ describe("connector ⇄ Nawah", () => {
     ),
   )
 
-  it.live("`start` deletes the saved config and ends normally when revoked", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const nawah = new FakeNawahState()
-        const port = freePort()
-        const scope = yield* launch(nawahServer(nawah, port))
-        const t3Port = freePort()
-        const t3Scope = yield* launch(t3Server(new FakeT3State(), t3Port))
-        yield* Effect.addFinalizer(() =>
-          Scope.close(scope, Exit.void).pipe(Effect.andThen(Scope.close(t3Scope, Exit.void))),
-        )
-        const dir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "nawah-connector-")))
-        const file = join(dir, "connector.json")
-        process.env.NAWAH_CONNECTOR_CONFIG = file
-        yield* Effect.addFinalizer(() => Effect.sync(() => void delete process.env.NAWAH_CONNECTOR_CONFIG))
-        yield* saveConfig({
-          nawahUrl: `http://127.0.0.1:${port}`,
-          connectorToken: CONNECTOR_TOKEN,
-          t3Url: `http://127.0.0.1:${t3Port}`,
-          t3Token: "x",
-        })
-        const mode = (yield* Effect.promise(() => stat(file))).mode & 0o777
-        expect(mode).toBe(0o600)
-        expect(JSON.parse(yield* Effect.promise(() => readFile(file, "utf8")))).toMatchObject({
-          connectorToken: CONNECTOR_TOKEN,
-        })
-        const running = yield* Effect.forkChild(start)
-        yield* until("hello", () => nawah.hellos.length > 0)
-        nawah.revoke()
-        yield* Fiber.join(running)
-        const gone = yield* Effect.promise(() =>
-          stat(file).then(
-            () => false,
-            () => true,
-          ),
-        )
-        expect(gone).toBe(true)
-      }),
-    ),
+  it.live(
+    "`start` revokes the T3 session, then deletes the saved config and fails with exit code 78 when revoked",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const nawah = new FakeNawahState()
+          const port = freePort()
+          const scope = yield* launch(nawahServer(nawah, port))
+          const t3Port = freePort()
+          const t3Scope = yield* launch(t3Server(new FakeT3State(), t3Port))
+          yield* Effect.addFinalizer(() =>
+            Scope.close(scope, Exit.void).pipe(Effect.andThen(Scope.close(t3Scope, Exit.void))),
+          )
+          const dir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "nawah-connector-")))
+          const file = join(dir, "connector.json")
+          process.env.NAWAH_CONNECTOR_CONFIG = file
+          yield* Effect.addFinalizer(() => Effect.sync(() => void delete process.env.NAWAH_CONNECTOR_CONFIG))
+          yield* saveConfig({
+            nawahUrl: `http://127.0.0.1:${port}`,
+            connectorToken: CONNECTOR_TOKEN,
+            t3Url: `http://127.0.0.1:${t3Port}`,
+            t3Token: "x",
+            t3SessionId: "sess-1",
+          })
+          const mode = (yield* Effect.promise(() => stat(file))).mode & 0o777
+          expect(mode).toBe(0o600)
+          expect(JSON.parse(yield* Effect.promise(() => readFile(file, "utf8")))).toMatchObject({
+            connectorToken: CONNECTOR_TOKEN,
+          })
+          const revoked: Array<{ id: string; configStillThere: boolean }> = []
+          const revoke = (id: string) =>
+            Effect.promise(async () => {
+              const configStillThere = await stat(file).then(
+                () => true,
+                () => false,
+              )
+              revoked.push({ id, configStillThere })
+            })
+          const running = yield* Effect.forkChild(startLink(revoke))
+          yield* until("hello", () => nawah.hellos.length > 0)
+          nawah.revoke()
+          const ended = yield* Effect.flip(Fiber.join(running))
+          expect(ended).toMatchObject({ _tag: "CliError", exitCode: 78 })
+          expect(revoked).toEqual([{ id: "sess-1", configStillThere: true }])
+          const gone = yield* Effect.promise(() =>
+            stat(file).then(
+              () => false,
+              () => true,
+            ),
+          )
+          expect(gone).toBe(true)
+        }),
+      ),
   )
 })

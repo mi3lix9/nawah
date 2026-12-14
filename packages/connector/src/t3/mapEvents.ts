@@ -17,6 +17,10 @@ const decodeMessage = Schema.decodeUnknownOption(T3Message)
 const decodeRun = Schema.decodeUnknownOption(T3Run)
 const decodeItem = Schema.decodeUnknownOption(T3TurnItem)
 
+/** Shown to the user when T3's agent asks a question; also how `followThread` knows to stop the thread. */
+export const QUESTION_REASON =
+  "The agent asked a question. Answering questions from Nawah isn't supported yet; answer it in T3 or stop the turn."
+
 const OPEN = new Set(["idle", "pending", "running", "waiting"])
 
 const oneLine = (text: string, max = 120) => {
@@ -33,7 +37,6 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
   let lastError: string | null = null
   const texts = new Map<string, string>()
   const seen = new Set<string>()
-  const items = new Map<string, T3TurnItem>()
 
   const joined = () => [...texts.values()].filter((t) => t.length > 0).join("\n\n")
 
@@ -78,7 +81,6 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
   }
 
   const onItem = (item: T3TurnItem): ReadonlyArray<TurnEvent> => {
-    items.set(item.id, item)
     if (runId === null || item.runId !== runId) return []
     switch (item.type) {
       case "command_execution":
@@ -111,6 +113,10 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
           },
         ]
       }
+      case "user_input_request":
+        if (!OPEN.has(item.status)) return []
+        finished = true
+        return [{ _tag: "Failed", turnId: id, reason: QUESTION_REASON }]
       default:
         return []
     }

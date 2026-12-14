@@ -1,9 +1,10 @@
-import { mkdtemp, writeFile } from "node:fs/promises"
+import { mkdtemp, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import { Duration, Effect, Exit, Fiber, Option, Scope } from "effect"
 import { backoff } from "../src/backoff.ts"
+import { forgetLink, saveLinked } from "../src/cli.ts"
 import { ConfigError, deleteConfig, loadConfig, saveConfig } from "../src/config.ts"
 import { DiscoverError, findT3 } from "../src/discover.ts"
 import { keepLinked } from "../src/nawah.ts"
@@ -49,6 +50,100 @@ describe("config file", () => {
       const error = yield* Effect.flip(loadConfig(path))
       expect(error).toBeInstanceOf(ConfigError)
       expect(error.message).toContain(path)
+    }),
+  )
+})
+
+describe("a corrupt config file", () => {
+  const corrupt = Effect.gen(function* () {
+    const path = join(yield* tmp(), "connector.json")
+    yield* Effect.promise(() => writeFile(path, '{"nawahUrl": "http://n", '))
+    return path
+  })
+  it.effect("is a one-line ConfigError naming the file, not a SyntaxError defect", () =>
+    Effect.gen(function* () {
+      const path = yield* corrupt
+      const error = yield* Effect.flip(loadConfig(path))
+      expect(error).toBeInstanceOf(ConfigError)
+      expect(error.message).toContain(path)
+      expect(error.message).not.toContain("\n")
+    }),
+  )
+  it.effect("`forget` deletes it anyway", () =>
+    Effect.gen(function* () {
+      const path = yield* corrupt
+      yield* Effect.acquireUseRelease(
+        Effect.sync(() => void (process.env.NAWAH_CONNECTOR_CONFIG = path)),
+        () => forgetLink(() => Effect.die("no session id to revoke")),
+        () => Effect.sync(() => void delete process.env.NAWAH_CONNECTOR_CONFIG),
+      )
+      const exists = yield* Effect.promise(() =>
+        stat(path).then(
+          () => true,
+          () => false,
+        ),
+      )
+      expect(exists).toBe(false)
+    }),
+  )
+})
+
+describe("saving a new link", () => {
+  const base = { nawahUrl: "http://n", connectorToken: "c", t3Url: "http://t", t3Token: "t" }
+  const recorder = (fails = false) => {
+    const revoked: Array<string> = []
+    return {
+      revoked,
+      revoke: (id: string) =>
+        Effect.suspend(() => {
+          revoked.push(id)
+          return fails ? Effect.fail(new DiscoverError({ message: "t3 is down" })) : Effect.void
+        }),
+    }
+  }
+
+  it.effect("revokes the previous link's T3 session once the new one is saved", () =>
+    Effect.gen(function* () {
+      const path = join(yield* tmp(), "connector.json")
+      yield* saveConfig({ ...base, t3SessionId: "old" }, path)
+      const { revoked, revoke } = recorder()
+      yield* saveLinked({ ...base, t3SessionId: "new" }, revoke, path)
+      expect(revoked).toEqual(["old"])
+      expect(yield* loadConfig(path)).toEqual(Option.some({ ...base, t3SessionId: "new" }))
+    }),
+  )
+  it.effect("revokes the new T3 session when the save fails, and keeps the previous link's", () =>
+    Effect.gen(function* () {
+      const dir = yield* tmp()
+      const blocker = join(dir, "file")
+      yield* Effect.promise(() => writeFile(blocker, "x"))
+      const { revoked, revoke } = recorder()
+      const error = yield* Effect.flip(
+        saveLinked({ ...base, t3SessionId: "new" }, revoke, join(blocker, "connector.json")),
+      )
+      expect(error).toBeInstanceOf(ConfigError)
+      expect(revoked).toEqual(["new"])
+    }),
+  )
+  it.effect("revokes nothing without an old session, and a failing revoke does not fail the save", () =>
+    Effect.gen(function* () {
+      const path = join(yield* tmp(), "connector.json")
+      const first = recorder()
+      yield* saveLinked({ ...base, t3SessionId: "a" }, first.revoke, path)
+      expect(first.revoked).toEqual([])
+      const second = recorder(true)
+      yield* saveLinked({ ...base, t3SessionId: "b" }, second.revoke, path)
+      expect(second.revoked).toEqual(["a"])
+      expect((yield* loadConfig(path)).pipe(Option.map((c) => c.t3SessionId))).toEqual(Option.some("b"))
+    }),
+  )
+  it.effect("ignores a corrupt previous config", () =>
+    Effect.gen(function* () {
+      const path = join(yield* tmp(), "connector.json")
+      yield* Effect.promise(() => writeFile(path, "{nope"))
+      const { revoked, revoke } = recorder()
+      yield* saveLinked({ ...base, t3SessionId: "new" }, revoke, path)
+      expect(revoked).toEqual([])
     }),
   )
 })
@@ -108,18 +203,47 @@ describe("finding T3", () => {
 
 describe("service files", () => {
   const spec = { bun: "/usr/bin/bun", script: "/opt/nawah/bin.ts", path: "/usr/bin:/bin" }
-  it("systemd unit starts the connector and restarts it", () => {
+  it("systemd unit starts the connector, restarts it on failure, and not after exit 78 (revoked)", () => {
     const unit = systemdUnit(spec)
     expect(unit).toContain("ExecStart=/usr/bin/bun /opt/nawah/bin.ts start")
-    expect(unit).toContain("Restart=always")
+    expect(unit).toContain("Restart=on-failure")
+    expect(unit).toContain("RestartPreventExitStatus=78")
+    expect(unit).not.toContain("Restart=always")
     expect(unit).toContain("WantedBy=default.target")
   })
-  it("launchd plist runs at load and keeps alive", () => {
+  const odd = { bun: "/Users/a b/bin/bun", script: "/opt/x & y/bin.ts", path: "/home/a b/bin:/opt/100%/bin" }
+  it("systemd unit quotes a PATH and arguments with spaces and escapes %", () => {
+    const unit = systemdUnit(odd)
+    expect(unit).toContain('Environment="PATH=/home/a b/bin:/opt/100%%/bin"')
+    expect(unit).toContain('ExecStart="/Users/a b/bin/bun" "/opt/x & y/bin.ts" start')
+  })
+  it("launchd plist escapes XML in every string", () => {
+    const plist = launchdPlist(odd)
+    expect(plist).toContain("<string>/opt/x &amp; y/bin.ts</string>")
+    expect(plist).not.toContain("x & y")
+  })
+  it("launchd plist runs at load and restarts only after a failed exit", () => {
     const plist = launchdPlist(spec)
     expect(plist).toContain("<string>app.nawah.connector</string>")
     expect(plist).toContain("<string>/opt/nawah/bin.ts</string><string>start</string>")
-    expect(plist).toContain("<key>KeepAlive</key><true/>")
+    expect(plist).toContain("<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>")
   })
+})
+
+describe("exit code when there is no link", () => {
+  it.live("`start` without a config exits 78, so the service manager does not respawn it", () =>
+    Effect.gen(function* () {
+      const dir = yield* tmp()
+      const proc = Bun.spawn([process.execPath, join(import.meta.dirname, "../src/bin.ts"), "start"], {
+        env: { ...process.env, NAWAH_CONNECTOR_CONFIG: join(dir, "missing.json") },
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      const [code, err] = yield* Effect.promise(() => Promise.all([proc.exited, new Response(proc.stderr).text()]))
+      expect(err).toContain("Not linked yet")
+      expect(code).toBe(78)
+    }),
+  )
 })
 
 describe("Nawah socket", () => {
