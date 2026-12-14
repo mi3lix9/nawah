@@ -1,11 +1,12 @@
 {
   "name": "nawah",
   "private": true,
-  "type": "module",
   "license": "MIT",
-  "packageManager": "bun@1.4.5",
   "workspaces": {
-    "packages": ["apps/*", "packages/*"],
+    "packages": [
+      "apps/*",
+      "packages/*"
+    ],
     "catalog": {
       "effect": "4.2.0",
       "@effect/platform-bun": "4.2.0",
@@ -16,6 +17,7 @@
       "@testcontainers/postgresql": "12.2.2"
     }
   },
+  "type": "module",
   "scripts": {
     "dev": "turbo run dev --filter=@nawah/server --filter=@nawah/web",
     "build": "turbo run build",
@@ -32,5 +34,6 @@
     "oxlint": "1.96.0",
     "turbo": "2.11.14",
     "typescript": "catalog:"
-  }
+  },
+  "packageManager": "bun@1.4.5"
 }
