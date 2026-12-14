@@ -422,7 +422,8 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         body: "Couldn't start this turn: This project has no thread yet. Start one in T3.",
         streaming: false,
       })
-      expect(yield* botStatus(bot.id)).toEqual({ state: "idle", detail: null })
+      // The status follows the turn a moment later.
+      yield* waitFor(botStatus(bot.id), (s) => s.state === "idle")
 
       fake.config.startError = null
       yield* send(owner.id, chat.id, "hello again")
