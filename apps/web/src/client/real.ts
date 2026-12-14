@@ -59,18 +59,23 @@ export const layerReal = (baseUrl: string) =>
         Effect.orDie,
       )
 
+      const protocol = RpcClient.layerProtocolSocket({ retryTransientErrors: true }).pipe(
+        Layer.provide([
+          Socket.layerWebSocket(ticket).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal)),
+          RpcSerialization.layerJson,
+        ]),
+      )
+
+      // The protocol (and its socket) must live in the client's scope: `Effect.provide`
+      // would close it as soon as `RpcClient.make` returns, and the socket would never open.
       const makeClient = (scope: Scope.Scope) =>
-        RpcClient.make(NawahRpcs, { flatten: true }).pipe(
-          Effect.provide(
-            RpcClient.layerProtocolSocket({ retryTransientErrors: true }).pipe(
-              Layer.provide([
-                Socket.layerWebSocket(ticket).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal)),
-                RpcSerialization.layerJson,
-              ]),
-            ),
-          ),
-          Scope.provide(scope),
-        )
+        Effect.gen(function* () {
+          const ctx = yield* Layer.buildWithScope(protocol, scope)
+          return yield* RpcClient.make(NawahRpcs, { flatten: true }).pipe(
+            Effect.provideContext(ctx),
+            Scope.provide(scope),
+          )
+        })
 
       const client = SynchronizedRef.modifyEffect(current, (state) =>
         Option.match(state, {
