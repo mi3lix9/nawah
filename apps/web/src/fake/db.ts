@@ -320,7 +320,11 @@ export class FakeDb {
     const first = this.sentByClientId.get(input.clientId)
     if (first) return first
     const c = this.conversation(input.conversationId)
-    if (input.threadRootId && !this.find(input.threadRootId)) throw new FakeError("NotFound", "thread")
+    if (input.threadRootId) {
+      const root = this.find(input.threadRootId)
+      if (!root || root.conversationId !== c.id) throw new FakeError("NotFound", "message")
+      if (root.threadRootId !== null) throw new FakeError("Invalid", "Threads can't be nested")
+    }
     const message = this.insertMessage({
       ...input,
       authorId: this.meId,
@@ -593,6 +597,33 @@ export class FakeDb {
     }
   }
 
+  /** Like the server's requireRole: a member, and an owner or admin when `admin`. */
+  requireRole(groupId: string, admin: boolean) {
+    const { me } = this.groupInfo(groupId)
+    if (admin && me.role === "member") throw new FakeError("Forbidden", "Only admins can do this")
+    return me
+  }
+
+  /** The Group a room conversation belongs to, if it is one. */
+  private groupOf(c: Conversation) {
+    return c.roomId ? (this.rooms.get(c.roomId)?.groupId ?? null) : null
+  }
+
+  /** The approval, if it is one of my Bots' (server: owner only). */
+  approval(approvalId: string) {
+    const a = this.approvals.get(approvalId)
+    if (!a) throw new FakeError("NotFound", "approval")
+    if (this.bots.get(a.botId)?.ownerId !== this.meId)
+      throw new FakeError("Forbidden", "Only the Bot's owner can see its approvals")
+    return a
+  }
+
+  pendingApprovals() {
+    return [...this.approvals.values()].filter(
+      (a) => a.state === "pending" && this.bots.get(a.botId)?.ownerId === this.meId,
+    )
+  }
+
   groupMembers(groupId: string): ConversationMembers {
     this.groupInfo(groupId)
     const ids = this.members.filter((m) => m.groupId === groupId).map((m) => m.memberId as string)
@@ -604,23 +635,35 @@ export class FakeDb {
 
   // ---- writes ------------------------------------------------------------------
 
-  edit(messageId: string, body: string) {
+  /** A message in a conversation I'm in (server: loadOwned). */
+  private owned(messageId: string) {
     const m = this.find(messageId)
     if (!m) throw new FakeError("NotFound", "message")
-    if (m.authorId !== this.meId) throw new FakeError("Forbidden", "You can only edit your own messages")
+    return { m, c: this.conversation(m.conversationId) }
+  }
+
+  edit(messageId: string, body: string) {
+    const { m } = this.owned(messageId)
+    if (m.authorId !== this.meId) throw new FakeError("Forbidden", "Only the author can edit a message")
+    if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
     return this.replace({ ...m, body, editedAt: this.now() })
   }
 
   delete(messageId: string) {
-    const m = this.find(messageId)
-    if (!m) throw new FakeError("NotFound", "message")
-    if (m.authorId !== this.meId) throw new FakeError("Forbidden", "You can only delete your own messages")
+    const { m, c } = this.owned(messageId)
+    if (m.authorId !== this.meId) {
+      const groupId = this.groupOf(c)
+      const role = groupId ? this.members.find((x) => x.groupId === groupId && x.memberId === this.meId)?.role : null
+      if (role !== "owner" && role !== "admin")
+        throw new FakeError("Forbidden", "Only the author or a Group admin can delete a message")
+    }
+    if (m.deletedAt !== null) return
     this.replace({ ...m, body: "", deletedAt: this.now() })
   }
 
   reactTo(messageId: string, emoji: string, on: boolean) {
-    const m = this.find(messageId)
-    if (!m) throw new FakeError("NotFound", "message")
+    const { m } = this.owned(messageId)
+    if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
     const others = m.reactions.filter((r) => r.emoji !== emoji)
     const current = m.reactions.find((r) => r.emoji === emoji)?.memberIds ?? []
     const ids = on
@@ -1049,6 +1092,21 @@ export class FakeDb {
     say(rFamily.conversationId, mama, "Dinner on Friday at ours ❤️", 5 * HOUR)
     say(rFamily.conversationId, zahraa, "I'll bring dessert", 4 * HOUR)
 
+    // Book Club: Zahraa's Group, where Ali is a plain member (no admin actions)
+    const book: Group = { id: id("g_book"), name: "Book Club", ownerId: id(zahraa), createdAt: t0 - 30 * DAY }
+    this.groups.set(book.id, book)
+    for (const m of [zahraa, ali])
+      this.members.push({
+        groupId: book.id,
+        memberId: id(m),
+        role: m === zahraa ? "owner" : "member",
+        joinedAt: t0 - 30 * DAY,
+      })
+    const rBooks = this.addRoom(book.id, "books", null, null)
+    this.addRoom(book.id, "picks", null, null)
+    say(rBooks.conversationId, zahraa, "Next up: Season of Migration to the North", 20 * DAY)
+    readAll(rBooks.conversationId, ali)
+
     // Chats, a group chat and the Atlas Bot chat
     const chatH = this.addConversation("chat", { createdAt: at(30 * DAY) })
     this.participants.get(chatH.id)!.set(ali, 0).set(hussein, 0)
@@ -1077,6 +1135,23 @@ export class FakeDb {
       kind: "bot-reply",
       createdAt: at(2 * DAY - MIN),
     })
+    // An approval Ali answered earlier: after a reload it must still read as decided.
+    const allowed: Approval = {
+      id: id("a_atlas_old"),
+      botId: id(atlas),
+      turnId: id("t_atlas_old"),
+      conversationId: atlasChat.id,
+      t3RequestId: id("req_0"),
+      tool: "Bash",
+      summary: "Read the reconnect tests",
+      detail: "cat src/client/real.test.ts",
+      state: "allowed",
+      decidedBy: id(ali),
+      decidedAt: at(2 * DAY - 4 * MIN),
+      createdAt: at(2 * DAY - 3 * MIN),
+    }
+    this.approvals.set(allowed.id, allowed)
+    say(atlasChat.id, atlas, allowed.summary, 2 * DAY - 3 * MIN, { kind: "approval", ref: allowed.id })
     readAll(atlasChat.id, ali)
 
     const mention = this.mainFlow(g).at(-1)!

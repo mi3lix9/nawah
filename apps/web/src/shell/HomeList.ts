@@ -151,12 +151,50 @@ const Row = (h: H, model: Model, row: HomeRow) => {
   )
 }
 
+const HeaderLink = (
+  h: H,
+  o: { href: string; label: string; active: boolean; icon: View.Input<Message>; badge: number },
+) =>
+  h.a
+    .attrs({ href: o.href, "aria-label": o.label, title: o.label, "aria-current": o.active ? "page" : undefined })
+    .class(
+      "relative inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--ink-2)] hover:bg-[var(--hover)] max-md:hidden",
+      o.active && "bg-[var(--accent-soft)] text-[var(--accent)]",
+    )
+    .children(
+      o.icon,
+      o.badge > 0
+        ? h.span
+            .class(
+              "absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-[var(--accent-ink)] ring-2 ring-[var(--bg)]",
+            )
+            .children(String(o.badge))
+        : null,
+    )
+
 export const HomeList = (h: H, model: Model) => {
   const q = model.ui.listFilter.trim().toLowerCase()
   const rows = model.store.home.filter((r) => q === "" || rowTitle(r).toLowerCase().includes(q))
+  const inboxUnread = model.store.inbox.filter((i) => i.readAt === null).length
+  const me = model.store.me
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
-    h.header.class("flex items-center justify-between px-5 pt-5 pb-3").children(
-      h.h1.class("text-2xl font-bold tracking-tight").children("Chats"),
+    h.header.class("flex items-center gap-1 px-5 pt-5 pb-3").children(
+      h.h1.class("mr-auto text-2xl font-bold tracking-tight").children("Chats"),
+      // Desktop has no bottom bar (SPEC §10.3), so Inbox and Me live here.
+      HeaderLink(h, {
+        href: AppRoute.Inbox.href(),
+        label: inboxUnread > 0 ? `Inbox, ${inboxUnread} unread` : "Inbox",
+        active: model.route._tag === "Inbox",
+        icon: Icon(h, "bell", 19),
+        badge: inboxUnread,
+      }),
+      HeaderLink(h, {
+        href: AppRoute.Me.href(),
+        label: "Me",
+        active: model.route._tag === "Me",
+        icon: me ? Avatar(h, { name: me.person.displayName, color: me.person.avatarColor, size: 24 }) : Icon(h, "user", 19),
+        badge: 0,
+      }),
       h.a
         .attrs({ href: AppRoute.New.href(), "aria-label": "New chat, group chat, Group or Bot", title: "New" })
         .class(

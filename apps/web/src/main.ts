@@ -6,6 +6,7 @@ import { App } from "./app/App.ts"
 import type { Theme } from "./app/model.ts"
 import { AppRoute } from "./app/route.ts"
 import { readPref } from "./client/session.ts"
+import { serverUrl } from "./platform/serverUrl.ts"
 import { isT3Desktop } from "./platform/t3.ts"
 
 const fake = new URLSearchParams(location.search).has("fake") || import.meta.env["VITE_FAKE"] === "1"
@@ -18,7 +19,7 @@ const listWidth = Number(readPref("listWidth")) || 340
 const backend: Promise<Layer.Layer<never>> = fake
   ? import("./fake/backend.ts").then((m) => m.layerFake() as Layer.Layer<never>)
   : import("./client/real.ts").then(
-      (m) => m.layerReal(import.meta.env["VITE_NAWAH_URL"] ?? "http://localhost:4410") as Layer.Layer<never>,
+      (m) => m.layerReal(serverUrl({ env: import.meta.env["VITE_NAWAH_URL"], origin: location.origin, t3: isT3Desktop() })) as Layer.Layer<never>,
     )
 
 const props = Router.props(AppRoute).pipe(

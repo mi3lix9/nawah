@@ -2,6 +2,7 @@ import { Toast } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
+import { AppRoute } from "../app/route.ts"
 import { openConversationId, orderedRooms, unreadConversations } from "../app/select.ts"
 import { AuthView } from "../features/auth/view.ts"
 import { ConversationPane, EmptyPane } from "../features/conversation/view.ts"
@@ -29,8 +30,28 @@ const mobilePane = (model: Model, multiRoom: boolean) => {
   }
 }
 
+const routeId = (route: Model["route"]) =>
+  route._tag === "Conversation"
+    ? route.params.conversationId
+    : route._tag === "Group" || route._tag === "Room"
+      ? route.params.groupId
+      : null
+
+const NotFoundPane = (h: H) =>
+  h.div
+    .class("flex flex-1 flex-col items-center justify-center gap-2 text-center")
+    .children(
+      h.h2.class("text-lg font-semibold").children("Not found"),
+      h.p.class("text-sm text-[var(--muted)]").children("It doesn't exist, or you're not in it."),
+      h.a
+        .attr("href", AppRoute.Home.href())
+        .class("text-sm font-semibold text-[var(--accent)]")
+        .children("Back to chats"),
+    )
+
 const Main = (h: H, model: Model, t3: boolean) => {
   const route = model.route
+  if (model.ui.missing !== null && model.ui.missing === routeId(route)) return NotFoundPane(h)
   switch (route._tag) {
     case "Inbox":
       return InboxView(h, model)
@@ -41,7 +62,7 @@ const Main = (h: H, model: Model, t3: boolean) => {
     case "Join":
       return JoinView(h, model, route.params.code)
     case "NotFound":
-      return h.p.class("m-auto text-sm text-[var(--muted)]").children("Nothing here.")
+      return NotFoundPane(h)
     default: {
       const open = openConversationId(model)
       return open ? ConversationPane(h, model, open) : EmptyPane(h)
@@ -74,7 +95,7 @@ export const view = (h: H, model: Model) => {
           .attrs({ "aria-label": "Chats", "data-pane": "list" })
           .class("flex min-h-0 shrink-0 flex-col border-r border-[var(--rule)] bg-[var(--bg)]")
           .style({ width: `${model.ui.listWidth}px` })
-          .children(HomeList(h, model), BottomBar(h, model, unread)),
+          .children(HomeList(h, model), h.div.class("md:hidden").children(BottomBar(h, model, unread))),
         h.div
           .attrs({
             role: "separator",

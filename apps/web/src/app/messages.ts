@@ -43,6 +43,7 @@ const ShellMessages = {
   ChangedViewport: { mobile: Schema.Boolean },
   Connected: {},
   Disconnected: {},
+  EndedSession: {},
   ReceivedEvent: { event: LiveEvent },
   Bootstrapped: {
     me: PersonWithStatus,
@@ -57,7 +58,9 @@ const ShellMessages = {
   DraggedListEdge: { width: Schema.Number },
   EndedListDrag: {},
   PressedEscape: {},
-  Failed: { reason: Schema.String },
+  /** `busy` names the in-flight action that failed, so it can be tried again. */
+  Failed: { reason: Schema.String, busy: Schema.optionalKey(Schema.String) },
+  FailedLoad: { id: Schema.String },
   ClearedToast: { id: Schema.Number },
   ClickedDismissToast: {},
   Ignored: {},
@@ -103,6 +106,7 @@ const ConversationMessages = {
   ChangedEdit: { body: Schema.String },
   SubmittedEdit: {},
   CancelledEdit: {},
+  FailedEdit: { messageId: Schema.String, body: Schema.String, reason: Schema.String },
   ClickedDelete: { messageId: Schema.String },
   ClickedReact: { messageId: Schema.String, emoji: Schema.String, on: Schema.Boolean },
   ExpiredTyping: { conversationId: Schema.String, memberId: Schema.String, token: Schema.Number },
@@ -115,7 +119,9 @@ const ConversationMessages = {
 const BotMessages = {
   ClickedDecide: { approvalId: Schema.String, decision: ApprovalDecision },
   Decided: { approval: Approval },
+  LoadedApprovals: { approvals: Schema.Array(Approval) },
   ClickedStop: { botId: Schema.String, turnId: Schema.String },
+  Stopped: { turnId: Schema.String },
   ClickedReview: { approvalId: Schema.String },
 }
 
@@ -138,12 +144,15 @@ const MeMessages = {
   CreatedLink: { link: ConnectorLink },
   ClickedCopy: { text: Schema.String },
   Copied: {},
+  ResetCopied: {},
+  ExpiredLink: { code: Schema.String },
   ClickedRevoke: { connectorId: Schema.String },
   Revoked: {},
   ClickedBotSettings: { botId: Schema.String },
   ChangedBotSetting: { field: Schema.Literals(["displayName", "replyIn"]), value: Schema.String },
   SubmittedBotSettings: {},
   SavedBot: {},
+  DeletedBot: {},
   LoadedRules: { botId: Schema.String, rules: Schema.Array(ApprovalRule) },
   ClickedRemoveRule: { botId: Schema.String, ruleId: Schema.String },
   ClickedDeleteBot: { botId: Schema.String },

@@ -37,7 +37,7 @@ export const fakeHandlers = (db: FakeDb) =>
       "groups.members": ({ groupId }) => run(() => db.groupMembers(groupId)),
       "groups.createSection": ({ groupId, name }) =>
         run(() => {
-          db.groupInfo(groupId)
+          db.requireRole(groupId, true)
           const section = { id: db.nextId("s") as never, groupId, name, position: db.sections.size }
           db.sections.set(section.id, section)
           db.emitGroup(groupId)
@@ -45,7 +45,7 @@ export const fakeHandlers = (db: FakeDb) =>
         }),
       "groups.createRoom": ({ groupId, name, sectionId, topic }) =>
         run(() => {
-          db.groupInfo(groupId)
+          db.requireRole(groupId, true)
           if ([...db.rooms.values()].some((r) => r.groupId === groupId && r.name === name)) {
             throw new FakeError("Conflict", `#${name} already exists`)
           }
@@ -57,6 +57,7 @@ export const fakeHandlers = (db: FakeDb) =>
         run(() => {
           const room = db.rooms.get(roomId)
           if (!room) throw new FakeError("NotFound", "room")
+          db.requireRole(room.groupId, true)
           const next = { ...room, name, topic }
           db.rooms.set(roomId, next)
           db.emitGroup(room.groupId)
@@ -66,6 +67,7 @@ export const fakeHandlers = (db: FakeDb) =>
         run(() => {
           const room = db.rooms.get(roomId)
           if (!room) throw new FakeError("NotFound", "room")
+          db.requireRole(room.groupId, true)
           const next = { ...room, sectionId, position }
           db.rooms.set(roomId, next)
           db.emitGroup(room.groupId)
@@ -109,13 +111,8 @@ export const fakeHandlers = (db: FakeDb) =>
           db.ownBot(botId)
           db.stop(turnId)
         }),
-      "approvals.get": ({ approvalId }) =>
-        run(() => {
-          const a = db.approvals.get(approvalId)
-          if (!a) throw new FakeError("NotFound", "approval")
-          return a
-        }),
-      "approvals.pending": () => run(() => [...db.approvals.values()].filter((a) => a.state === "pending")),
+      "approvals.get": ({ approvalId }) => run(() => db.approval(approvalId)),
+      "approvals.pending": () => run(() => db.pendingApprovals()),
       "approvals.decide": ({ approvalId, decision }) => run(() => db.decide(approvalId, decision)),
       "approvals.rules": ({ botId }) => run(() => db.rules.filter((r) => r.botId === botId)),
       "approvals.removeRule": ({ ruleId }) =>

@@ -79,8 +79,16 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
   }
   if (!isMainFlow(message)) return next
 
+  // The newest seq this client already knew of: a republished old message (a thread
+  // root whose counters changed, a reaction) is not news.
+  const chatRow = next.home.find((r) => r.type === "conversation" && r.conversation.id === conversationId)
+  const knownSeq = Math.max(
+    chatRow?.type === "conversation" ? (chatRow.lastMessage?.seq ?? 0) : 0,
+    next.conversations[conversationId]?.lastReadSeq ?? 0,
+  )
   const counts =
     !wasKnown &&
+    message.seq > knownSeq &&
     !sameId(message.authorId, meId) &&
     conversationId !== ctx.openConversationId &&
     message.kind !== "bot-step" &&
@@ -104,7 +112,7 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
       if (row.type === "conversation" && row.conversation.id === conversationId) {
         return {
           ...row,
-          lastMessage: message,
+          lastMessage: !row.lastMessage || message.seq >= row.lastMessage.seq ? message : row.lastMessage,
           unread: row.unread || counts,
           mentioned: row.mentioned || (counts && mentionsMe),
         }

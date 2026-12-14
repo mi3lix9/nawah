@@ -19,6 +19,7 @@ import {
 import { sameId } from "../../client/live.ts"
 import type { ConversationView } from "../../client/store.ts"
 import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip } from "../bot/view.ts"
+import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
 import { draftTarget, mentionCandidates, mentionMembers, mentionQuery, pendingIn } from "./update.ts"
 
 type H = Html.H<Message>
@@ -26,9 +27,8 @@ type H = Html.H<Message>
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀"]
 const URL_RE = /(https?:\/\/[^\s<>()]+)/g
 
-/** Splits text into plain, link and @mention segments. */
-export const segments = (body: string, mentions: ReadonlyArray<{ start: number; end: number }>) => {
-  const spans = mentions.length > 0 ? mentions : findMentionTokens(body)
+/** Splits text into plain, link and @mention segments. Only the given spans are mentions. */
+export const segments = (body: string, spans: ReadonlyArray<{ start: number; end: number }>) => {
   const out: Array<{ readonly kind: "text" | "link" | "mention"; readonly text: string }> = []
   const pushText = (text: string) => {
     let last = 0
@@ -78,7 +78,7 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
     const room = group?.rooms.find((r) => r.room.conversationId === c.id)?.room
     const single = group?.rooms.length === 1
     return h.header
-      .class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3")
+      .class("relative flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3")
       .children(
         back(single || !group ? AppRoute.Home.href() : groupHref(group.group.id)),
         single && group
@@ -100,6 +100,8 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
                   : [group?.group.name, room?.topic].filter(Boolean).join(" · "),
               ),
           ),
+        // A one-room Group has no rooms sidebar, so its menu lives here.
+        single && group ? [h.span.class("flex-1"), GroupMenuButton(h, model), GroupMenu(h, model, group)] : null,
       )
   }
   if (c.kind === "chat") {
@@ -260,7 +262,6 @@ export const MessageRow = (
 ) => {
   const dir = directory(model.store)
   const who = whoOf(dir, m.authorId)
-  const mine = sameId(m.authorId, model.store.me?.person.id)
   const bot = model.store.bots.find((b) => sameId(b.bot.id, m.authorId))
   return h.li
     .key(m.id)
@@ -288,7 +289,7 @@ export const MessageRow = (
               .children(
                 h.span
                   .class("text-[15px] font-semibold", who.bot && "text-[var(--bot)]")
-                  .children(mine ? `${who.name}` : who.name),
+                  .children(who.name),
                 who.bot ? BotBadge(h) : null,
                 h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),
               ),

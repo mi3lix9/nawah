@@ -1,7 +1,7 @@
 import { Avatar, BotBadge, Button, IconButton, Sheet as SheetBox } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
-import type { Model, Sheet } from "../../app/model.ts"
+import { Busy, type Model, type Sheet } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { botDot, presenceOf } from "../../app/select.ts"
 import { CommandBox } from "../me/view.ts"
@@ -79,7 +79,7 @@ const body = (h: H, model: Model, s: Sheet) => {
           ),
           Button(h, "primary")
             .attr("type", "submit")
-            .disabled(s.name === "")
+            .disabled(s.name === "" || model.ui.busy.includes(Busy.createRoom))
             .children("Add room"),
         )
     }

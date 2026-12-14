@@ -1,7 +1,7 @@
 import { Avatar, Button, Icon } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
-import type { Model, NewKind } from "../../app/model.ts"
+import { Busy, type Model, type NewKind } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { presenceOf } from "../../app/select.ts"
 
@@ -136,7 +136,7 @@ export const NewView = (h: H, model: Model) => {
                   PeoplePicker(h, model),
                   Button(h, "primary")
                     .attr("type", "submit")
-                    .disabled(model.ui.newPicked.length < 2)
+                    .disabled(model.ui.newPicked.length < 2 || model.ui.busy.includes(Busy.createGroupChat))
                     .children(
                       `Start group chat${model.ui.newPicked.length ? ` with ${model.ui.newPicked.length}` : ""}`,
                     ),
@@ -159,7 +159,7 @@ export const NewView = (h: H, model: Model) => {
                       .on("input", ({ value }) => Message.ChangedNewGroupName({ value })),
                     Button(h, "primary")
                       .attr("type", "submit")
-                      .disabled(model.ui.newGroupName.trim() === "")
+                      .disabled(model.ui.newGroupName.trim() === "" || model.ui.busy.includes(Busy.createGroup))
                       .children("Create Group"),
                   )
               : h.form
@@ -244,7 +244,7 @@ export const NewView = (h: H, model: Model) => {
                     ),
                     Button(h, "primary")
                       .attr("type", "submit")
-                      .disabled(model.store.connectors.length === 0)
+                      .disabled(model.store.connectors.length === 0 || model.ui.busy.includes(Busy.createBot))
                       .children("Create Bot"),
                   ),
       ),

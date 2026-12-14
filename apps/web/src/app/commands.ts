@@ -3,10 +3,10 @@
 import { ApprovalDecision, ReplyIn } from "@nawah/contracts"
 import { Clock, Effect, Schema } from "effect"
 import { Command } from "effect/ui"
-import { type ApiPayload, type ApiTag, describeFailure, NawahClient } from "../client/NawahClient.ts"
+import { type ApiPayload, type ApiTag, type ClientFailure, describeFailure, NawahClient } from "../client/NawahClient.ts"
 import { writePref } from "../client/session.ts"
 import { Message } from "./messages.ts"
-import { ClearAfter, Theme } from "./model.ts"
+import { Busy, ClearAfter, Theme } from "./model.ts"
 
 const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) =>
   Effect.gen(function* () {
@@ -17,15 +17,28 @@ const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) =>
 const orFailed = <A, E extends Parameters<typeof describeFailure>[0]>(
   effect: Effect.Effect<A, E>,
   f: (a: A) => Message,
+  busy?: string,
 ) =>
   effect.pipe(
     Effect.match({
       onSuccess: f,
-      onFailure: (e) => Message.Failed({ reason: describeFailure(e) }),
+      onFailure: (e) => Message.Failed({ reason: describeFailure(e), ...(busy ? { busy } : {}) }),
     }),
   )
 
 const Id = Schema.String
+
+/** Loads what a route names; an id I can't see becomes `FailedLoad`, so the screen says Not found. */
+const orMissing = <A>(id: string, effect: Effect.Effect<A, ClientFailure>, f: (a: A) => Message) =>
+  effect.pipe(
+    Effect.match({
+      onSuccess: f,
+      onFailure: (e) =>
+        e._tag === "NotFound" || e._tag === "Forbidden"
+          ? Message.FailedLoad({ id })
+          : Message.Failed({ reason: describeFailure(e) }),
+    }),
+  )
 
 // ---- session -------------------------------------------------------------------
 
@@ -92,14 +105,15 @@ export const Bootstrap = Command.make("Bootstrap", {}, () =>
 // ---- groups and conversations ----------------------------------------------------
 
 export const OpenGroup = Command.make("OpenGroup", { args: { groupId: Id } }, ({ groupId }) =>
-  orFailed(call("groups.get", { groupId: groupId as never }), (view) => Message.LoadedGroup({ view })),
+  orMissing(groupId, call("groups.get", { groupId: groupId as never }), (view) => Message.LoadedGroup({ view })),
 )
 
 export const OpenConversation = Command.make(
   "OpenConversation",
   { args: { conversationId: Id } },
   ({ conversationId }) =>
-    orFailed(
+    orMissing(
+      conversationId,
       Effect.all(
         [
           call("conversations.get", { conversationId: conversationId as never }),
@@ -144,7 +158,12 @@ export const Send = Command.make(
 )
 
 export const Edit = Command.make("Edit", { args: { messageId: Id, body: Schema.String } }, ({ messageId, body }) =>
-  orFailed(call("messages.edit", { messageId: messageId as never, body }), (message) => Message.Upserted({ message })),
+  call("messages.edit", { messageId: messageId as never, body }).pipe(
+    Effect.match({
+      onSuccess: (message) => Message.Upserted({ message }),
+      onFailure: (e) => Message.FailedEdit({ messageId, body, reason: describeFailure(e) }),
+    }),
+  ),
 )
 
 export const Delete = Command.make("Delete", { args: { messageId: Id } }, ({ messageId }) =>
@@ -199,14 +218,18 @@ export const CreateGroupChat = Command.make(
   "CreateGroupChat",
   { args: { personIds: Schema.Array(Id), title: Schema.NullOr(Schema.String) } },
   ({ personIds, title }) =>
-    orFailed(call("groupChats.create", { personIds: personIds as never, title }), (c) =>
-      Message.OpenedConversation({ conversationId: c.id }),
+    orFailed(
+      call("groupChats.create", { personIds: personIds as never, title }),
+      (c) => Message.OpenedConversation({ conversationId: c.id }),
+      Busy.createGroupChat,
     ),
 )
 
 export const CreateGroup = Command.make("CreateGroup", { args: { name: Schema.String } }, ({ name }) =>
-  orFailed(call("groups.create", { name, firstRoomName: "general" }), (r) =>
-    Message.OpenedGroup({ groupId: r.group.id }),
+  orFailed(
+    call("groups.create", { name, firstRoomName: "general" }),
+    (r) => Message.OpenedGroup({ groupId: r.group.id }),
+    Busy.createGroup,
   ),
 )
 
@@ -217,6 +240,7 @@ export const CreateRoom = Command.make(
     orFailed(
       call("groups.createRoom", { groupId: groupId as never, name, sectionId: sectionId as never, topic: null }),
       (room) => Message.CreatedRoom({ room }),
+      Busy.createRoom,
     ),
 )
 
@@ -256,19 +280,38 @@ export const PreviewInvite = Command.make("PreviewInvite", { args: { code: Schem
 )
 
 export const Join = Command.make("Join", { args: { code: Schema.String } }, ({ code }) =>
-  orFailed(call("groups.join", { code }), (group) => Message.OpenedGroup({ groupId: group.id })),
+  orFailed(call("groups.join", { code }), (group) => Message.OpenedGroup({ groupId: group.id }), Busy.join),
 )
 
 // ---- bots and approvals ------------------------------------------------------------
 
 export const Decide = Command.make("Decide", { args: { approvalId: Id, decision: ApprovalDecision } }, (a) =>
-  orFailed(call("approvals.decide", { approvalId: a.approvalId as never, decision: a.decision }), (approval) =>
-    Message.Decided({ approval }),
+  orFailed(
+    call("approvals.decide", { approvalId: a.approvalId as never, decision: a.decision }),
+    (approval) => Message.Decided({ approval }),
+    Busy.decide(a.approvalId),
+  ),
+)
+
+/**
+ * Approvals that approval messages point at but `approvals.pending` didn't return:
+ * decided or expired ones, after a reload. Only the Bot owner may read one, so a
+ * refusal just leaves that card neutral.
+ */
+export const LoadApprovals = Command.make("LoadApprovals", { args: { ids: Schema.Array(Id) } }, ({ ids }) =>
+  Effect.forEach(ids, (id) => call("approvals.get", { approvalId: id as never }).pipe(Effect.option), {
+    concurrency: 4,
+  }).pipe(
+    Effect.map((found) => Message.LoadedApprovals({ approvals: found.flatMap((o) => (o._tag === "Some" ? [o.value] : [])) })),
   ),
 )
 
 export const StopBot = Command.make("StopBot", { args: { botId: Id, turnId: Id } }, (a) =>
-  orFailed(call("bots.stop", { botId: a.botId as never, turnId: a.turnId as never }), () => Message.Ignored()),
+  orFailed(
+    call("bots.stop", { botId: a.botId as never, turnId: a.turnId as never }),
+    () => Message.Stopped({ turnId: a.turnId }),
+    Busy.stop(a.turnId),
+  ),
 )
 
 export const ScrollTo = Command.make("ScrollTo", { args: { elementId: Schema.String } }, ({ elementId }) =>
@@ -285,10 +328,11 @@ export const LoadInbox = Command.make("LoadInbox", {}, () =>
 )
 
 export const MarkInboxRead = Command.make("MarkInboxRead", { args: { ids: Schema.Array(Id) } }, ({ ids }) =>
-  orFailed(call("inbox.markRead", { ids: ids as never }), () => Message.LoadedInbox({ items: [] })).pipe(
-    Effect.andThen(
-      orFailed(call("inbox.list", { beforeCreatedAt: null, limit: 50 }), (items) => Message.LoadedInbox({ items })),
+  orFailed(
+    call("inbox.markRead", { ids: ids as never }).pipe(
+      Effect.andThen(call("inbox.list", { beforeCreatedAt: null, limit: 50 })),
     ),
+    (items) => Message.LoadedInbox({ items }),
   ),
 )
 
@@ -367,6 +411,21 @@ export const CopyText = Command.make("CopyText", { args: { text: Schema.String }
   ),
 )
 
+export const ResetCopied = Command.make("ResetCopied", {}, () =>
+  Effect.sleep("3 seconds").pipe(Effect.as(Message.ResetCopied())),
+)
+
+/** Waits until a connector link's `expiresAt`. */
+export const ExpireLink = Command.make(
+  "ExpireLink",
+  { args: { code: Schema.String, expiresAt: Schema.Number } },
+  ({ code, expiresAt }) =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) => Effect.sleep(Math.max(0, expiresAt - now))),
+      Effect.as(Message.ExpiredLink({ code })),
+    ),
+)
+
 export const Revoke = Command.make("Revoke", { args: { connectorId: Id } }, ({ connectorId }) =>
   orFailed(call("connectors.revoke", { connectorId: connectorId as never }), () => Message.Revoked()),
 )
@@ -394,7 +453,7 @@ export const UpdateBot = Command.make(
 )
 
 export const DeleteBot = Command.make("DeleteBot", { args: { botId: Id } }, ({ botId }) =>
-  orFailed(call("bots.delete", { botId: botId as never }), () => Message.SavedBot()),
+  orFailed(call("bots.delete", { botId: botId as never }), () => Message.DeletedBot()),
 )
 
 // ---- new -----------------------------------------------------------------------
@@ -426,6 +485,7 @@ export const CreateBot = Command.make(
         replyIn: a.replyIn,
       }).pipe(Effect.flatMap((bot) => call("bots.openChat", { botId: bot.id }))),
       (c) => Message.OpenedConversation({ conversationId: c.id }),
+      Busy.createBot,
     ),
 )
 

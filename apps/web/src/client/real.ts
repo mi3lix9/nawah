@@ -1,10 +1,10 @@
 // The real backend: email + password over HTTP, then NawahRpcs over a WebSocket
 // opened with a one-use ticket. A fresh ticket is fetched for every (re)connect.
-import { ApiError, NawahRpcs, SessionResponse, TicketResponse } from "@nawah/contracts"
-import { Duration, Effect, Exit, Layer, Option, Schedule, Schema, Scope, Stream, SynchronizedRef } from "effect"
+import { ApiError, NawahRpcs, SessionResponse, TicketResponse, Unauthenticated } from "@nawah/contracts"
+import { Deferred, Duration, Effect, Exit, Layer, Option, Ref, Schedule, Schema, Scope, Stream, SynchronizedRef } from "effect"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import { Socket } from "effect/socket"
-import { AuthFailed, type Call, NawahClient, type NawahClientShape, Offline, type LiveSignal } from "./NawahClient.ts"
+import { AuthFailed, type Call, type ClientFailure, NawahClient, type NawahClientShape, Offline, type LiveSignal } from "./NawahClient.ts"
 import { readToken, writeToken } from "./session.ts"
 
 const ErrorBody = Schema.Struct({ message: Schema.optional(Schema.String) })
@@ -52,25 +52,45 @@ export const layerReal = (baseUrl: string) =>
       const api = (path: string) => `${baseUrl}/api/auth/${path}`
       type Client = Effect.Success<ReturnType<typeof makeClient>>
       const current = yield* SynchronizedRef.make(Option.none<{ client: Client; scope: Scope.Closeable }>())
+      /** The server refused the stored session (401 on ws-ticket). Cleared by the next sign-in. */
+      const ended = yield* Ref.make(false)
 
       const ticket = Effect.suspend(() => post(api("ws-ticket"), {}, readToken())).pipe(
-        Effect.flatMap(readJson(TicketResponse)),
+        Effect.flatMap((res) =>
+          res.status === 401
+            ? Ref.set(ended, true).pipe(
+                Effect.andThen(Effect.sync(() => writeToken(null))),
+                Effect.andThen(Effect.die(new Unauthenticated())),
+              )
+            : readJson(TicketResponse)(res),
+        ),
         Effect.map(({ ticket }) => `${wsUrl(baseUrl)}/rpc?ticket=${encodeURIComponent(ticket)}`),
+        // The socket's url can't fail; `ended` carries the reason to `call` and `live`.
         Effect.orDie,
       )
 
+      // The protocol (and its socket) must live in the client's scope: `Effect.provide`
+      // would close it as soon as `RpcClient.make` returns, and the socket would never open.
       const makeClient = (scope: Scope.Scope) =>
-        RpcClient.make(NawahRpcs, { flatten: true }).pipe(
-          Effect.provide(
-            RpcClient.layerProtocolSocket({ retryTransientErrors: true }).pipe(
-              Layer.provide([
-                Socket.layerWebSocket(ticket).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal)),
-                RpcSerialization.layerJson,
-              ]),
-            ),
-          ),
-          Scope.provide(scope),
-        )
+        Effect.gen(function* () {
+          const opened = yield* Deferred.make<void>()
+          const protocol = RpcClient.layerProtocolSocket({ retryTransientErrors: true }).pipe(
+            Layer.provide([
+              Socket.layerWebSocket(ticket).pipe(Layer.provide(Socket.layerWebSocketConstructorGlobal)),
+              RpcSerialization.layerJson,
+              Layer.succeed(RpcClient.ConnectionHooks, {
+                onConnect: Deferred.succeed(opened, undefined),
+                onDisconnect: Effect.void,
+              }),
+            ]),
+          )
+          const ctx = yield* Layer.buildWithScope(protocol, scope)
+          const rpc = yield* RpcClient.make(NawahRpcs, { flatten: true }).pipe(
+            Effect.provideContext(ctx),
+            Scope.provide(scope),
+          )
+          return { rpc, opened }
+        })
 
       const client = SynchronizedRef.modifyEffect(current, (state) =>
         Option.match(state, {
@@ -94,10 +114,22 @@ export const layerReal = (baseUrl: string) =>
       const isApiError = Schema.is(ApiError)
       const call = ((tag: string, payload: unknown) =>
         client.pipe(
-          Effect.flatMap((c) =>
-            (c as unknown as (t: string, p: unknown) => Effect.Effect<unknown, unknown>)(tag, payload),
+          Effect.flatMap(({ rpc }) =>
+            (rpc as unknown as (t: string, p: unknown) => Effect.Effect<unknown, unknown>)(tag, payload),
           ),
-          Effect.mapError((e) => (isApiError(e) ? e : new Offline({ message: "Lost the connection. Retrying…" }))),
+          Effect.catch((e) =>
+            Ref.get(ended).pipe(
+              Effect.flatMap((gone) =>
+                Effect.fail<ClientFailure>(
+                  isApiError(e)
+                    ? e
+                    : gone
+                      ? new Unauthenticated()
+                      : new Offline({ message: "Lost the connection. Retrying…" }),
+                ),
+              ),
+            ),
+          ),
         )) as unknown as Call
 
       const session = (path: string, body: unknown) =>
@@ -105,19 +137,36 @@ export const layerReal = (baseUrl: string) =>
           Effect.flatMap(readJson(SessionResponse)),
           Effect.tap((s) => Effect.sync(() => writeToken(s.token))),
           Effect.tap(() => drop),
+          Effect.tap(() => Ref.set(ended, false)),
           Effect.map((s) => s.person),
         )
 
-      const once = Stream.unwrap(client.pipe(Effect.map((c) => c("events.subscribe", undefined)))).pipe(
-        Stream.map((event): LiveSignal => ({ _tag: "Event", event })),
-        Stream.prepend([{ _tag: "Connected" } as const]),
+      // Connected only once the socket has really opened, not when we start dialing.
+      const once = Stream.unwrap(
+        client.pipe(
+          Effect.map(({ rpc, opened }) =>
+            Stream.merge(
+              Stream.fromEffect(Deferred.await(opened)).pipe(Stream.map((): LiveSignal => ({ _tag: "Connected" }))),
+              rpc("events.subscribe", undefined).pipe(Stream.map((event): LiveSignal => ({ _tag: "Event", event }))),
+            ),
+          ),
+        ),
       )
 
       const live: Stream.Stream<LiveSignal> = once.pipe(
         Stream.catchCause(() =>
-          Stream.concat(
-            Stream.make({ _tag: "Disconnected" } as const),
-            Stream.fromEffect(drop.pipe(Effect.andThen(Effect.fail("retry")))),
+          Stream.unwrap(
+            Ref.get(ended).pipe(
+              Effect.map((gone) =>
+                gone
+                  ? // terminal: the session is gone, so don't redial
+                    Stream.fromEffect(drop.pipe(Effect.as<LiveSignal>({ _tag: "Ended" })))
+                  : Stream.concat(
+                      Stream.make({ _tag: "Disconnected" } as const),
+                      Stream.fromEffect(drop.pipe(Effect.andThen(Effect.fail("retry")))),
+                    ),
+              ),
+            ),
           ),
         ),
         Stream.retry(

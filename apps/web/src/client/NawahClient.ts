@@ -23,6 +23,8 @@ export type Call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => Effect.
 export type LiveSignal =
   | { readonly _tag: "Connected" }
   | { readonly _tag: "Disconnected" }
+  /** The server refused the session; the stream ends after this. */
+  | { readonly _tag: "Ended" }
   | { readonly _tag: "Event"; readonly event: LiveEvent }
 
 export interface SignUp {
@@ -42,7 +44,7 @@ export interface NawahClientShape {
   readonly signUp: (input: SignUp) => Effect.Effect<Person, AuthFailed>
   readonly signOut: Effect.Effect<void>
   readonly call: Call
-  /** Never fails: it reconnects with backoff and says so with Connected/Disconnected. */
+  /** Never fails: it reconnects with backoff and says so with Connected/Disconnected, and ends with Ended when the session is gone. */
   readonly live: Stream.Stream<LiveSignal>
 }
 

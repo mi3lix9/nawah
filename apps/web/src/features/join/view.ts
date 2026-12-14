@@ -1,7 +1,7 @@
 import { Avatar, Button, colorFor } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
-import type { Model } from "../../app/model.ts"
+import { Busy, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 
 type H = Html.H<Message>
@@ -44,6 +44,7 @@ export const JoinView = (h: H, model: Model, code: string) => {
                     ),
                   Button(h, "primary")
                     .class("mt-2 w-full")
+                    .disabled(model.ui.busy.includes(Busy.join))
                     .on("click", Message.ClickedJoin({ code }))
                     .children("Join Group"),
                 ],

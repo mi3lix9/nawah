@@ -252,4 +252,47 @@ describe("applyLive", () => {
       assert.isUndefined(store.typing["c"]!["p_h"])
     }),
   )
+
+  it.effect("a republished old message (thread root, reaction) doesn't make a read chat or room unread", () =>
+    Effect.sync(() => {
+      let { store } = teamStore()
+      const hassan = "p_hassan" as Message["authorId"]
+      // a read chat whose last message is seq 40
+      const chat = store.home.find((r) => r.type === "conversation" && !r.members.bots.length)
+      if (chat?.type !== "conversation") throw new Error("no chat row")
+      const last = msg({ conversationId: chat.conversation.id, authorId: hassan, seq: 40 })
+      store = {
+        ...store,
+        home: store.home.map((r) => (r === chat ? { ...chat, unread: false, mentioned: false, lastMessage: last } : r)),
+      }
+      const oldRoot = msg({ conversationId: chat.conversation.id, authorId: hassan, seq: 12, replyCount: 1 })
+      store = applyLive(store, { _tag: "MessageUpserted", message: oldRoot }, none)
+      const row = store.home.find((r) => r.type === "conversation" && r.conversation.id === chat.conversation.id)
+      if (row?.type !== "conversation") throw new Error("row gone")
+      assert.isFalse(row.unread, "an old root is not new")
+      assert.strictEqual(row.lastMessage?.seq, 40, "and doesn't replace the last message")
+
+      // a read room, last read at seq 50, gets a reaction on seq 20
+      const design = roomConv(store, "design")
+      store = {
+        ...store,
+        conversations: {
+          [design]: { conversation: {} as never, members: { people: [], bots: [] }, lastReadSeq: 50 },
+        },
+      }
+      store = applyLive(
+        store,
+        { _tag: "MessageUpserted", message: msg({ conversationId: design, authorId: hassan, seq: 20 }) },
+        none,
+      )
+      assert.strictEqual(teamRow(store).unreadRooms, 0)
+      // a really new one still counts
+      store = applyLive(
+        store,
+        { _tag: "MessageUpserted", message: msg({ conversationId: design, authorId: hassan, seq: 51 }) },
+        none,
+      )
+      assert.strictEqual(teamRow(store).unreadRooms, 1)
+    }),
+  )
 })

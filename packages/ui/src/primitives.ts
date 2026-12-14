@@ -13,7 +13,7 @@ export const initials = (name: string): string => {
 
 /** A stable color for things without one (Groups), from their name. */
 export const colorFor = (seed: string): string => {
-  const palette = ["#0f766e", "#2563eb", "#7c3aed", "#db2777", "#ea580c", "#16a34a", "#0891b2", "#4f46e5"]
+  const palette = ["#0f766e", "#2563eb", "#7c3aed", "#db2777", "#c2410c", "#15803d", "#0e7490", "#4f46e5"]
   let h = 0
   for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0
   return palette[h % palette.length]!
@@ -120,8 +120,11 @@ const variants: Record<ButtonVariant, string> = {
   secondary: "border border-[var(--rule-strong)] bg-[var(--bg)] text-[var(--ink)] hover:bg-[var(--hover)]",
   ghost: "text-[var(--ink-2)] hover:bg-[var(--hover)]",
   danger: "border border-[var(--rule-strong)] text-[var(--danger)] hover:bg-[var(--danger-soft)]",
-  warn: "bg-[var(--warn)] text-white hover:opacity-90",
+  warn: "bg-[var(--warn)] text-[var(--warn-ink)] hover:opacity-90",
 }
+
+/** A variant's color classes. */
+export const buttonClass = (variant: ButtonVariant) => variants[variant]
 
 export const Button = <M>(h: Html.H<M>, variant: ButtonVariant = "secondary") =>
   h.button

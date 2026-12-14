@@ -1,0 +1,33 @@
+import { Forbidden } from "@nawah/contracts"
+import { assert, describe, it } from "@effect/vitest"
+import { Effect } from "effect"
+import { NawahClient, type NawahClientShape } from "../client/NawahClient.ts"
+import * as C from "./commands.ts"
+import { Message } from "./messages.ts"
+
+/** A client whose calls are answered by `answer`, recording every tag called. */
+const clientWith = (answer: (tag: string) => Effect.Effect<unknown, Forbidden>) => {
+  const calls: Array<string> = []
+  const client = {
+    ...NawahClient.defaultValue(),
+    call: ((tag: string) => {
+      calls.push(tag)
+      return answer(tag)
+    }) as unknown as NawahClientShape["call"],
+  } satisfies NawahClientShape
+  return { calls, client }
+}
+
+describe("MarkInboxRead (D10)", () => {
+  it.effect("a failed markRead is shown, not swallowed", () =>
+    Effect.gen(function* () {
+      const { client } = clientWith((tag) =>
+        tag === "inbox.markRead" ? Effect.fail(new Forbidden({ message: "Not yours" })) : Effect.succeed([]),
+      )
+      const result = yield* C.MarkInboxRead.make({ ids: ["i1"] }).effect.pipe(
+        Effect.provideService(NawahClient, client),
+      )
+      assert.deepStrictEqual(result, Message.Failed({ reason: "Not yours" }))
+    }),
+  )
+})

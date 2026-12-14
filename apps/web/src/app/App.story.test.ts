@@ -1,0 +1,186 @@
+import { assert, describe, it } from "@effect/vitest"
+import { Story } from "effect/ui/testing"
+import { App, routeLoads } from "./App.ts"
+import * as C from "./commands.ts"
+import { Message } from "./messages.ts"
+import { initialModel, type Model } from "./model.ts"
+import { AppRoute } from "./route.ts"
+
+const props = {
+  route: AppRoute.Home(),
+  sessionId: "s1",
+  theme: "system",
+  listWidth: 340,
+  mobile: false,
+  t3: false,
+} as const
+
+/** A signed-in App on `route`, with nothing pending. */
+export const signedIn = (route: AppRoute = AppRoute.Home(), f: (m: Model) => Model = (m) => m) => {
+  const base = initialModel({ ...props, route })
+  return Story.start(App, { ...props, route }).given(f({ ...base, boot: "signed-in", connection: "online" }))
+}
+
+describe("App session", () => {
+  it("a session the server ended returns to sign-in and says why", () => {
+    const s = signedIn().send(Message.EndedSession())
+    assert.strictEqual(s.model.boot, "signed-out")
+    assert.strictEqual(s.model.ui.toast?.text, "Your session ended. Sign in again.")
+    s.expectExact(C.ExpireToast)
+  })
+})
+
+describe("routeLoads", () => {
+  it("an unknown conversation id loads it, and its failure shows Not found until the route changes", () => {
+    const route = AppRoute.Conversation({ params: { conversationId: "c_nope" } })
+    const s = signedIn(route)
+    const loads = routeLoads(s.model)
+    assert.deepStrictEqual(
+      loads.map((c) => c.name),
+      ["OpenConversation"],
+    )
+    s.send(Message.FailedLoad({ id: "c_nope" }))
+    assert.strictEqual(s.model.ui.missing, "c_nope")
+    s.send(Message.ChangedRoute({ route: AppRoute.Home() }))
+    assert.isNull(s.model.ui.missing)
+  })
+
+  it("loads nothing before sign-in", () => {
+    const route = AppRoute.Conversation({ params: { conversationId: "c_1" } })
+    assert.deepStrictEqual(routeLoads({ ...signedIn(route).model, boot: "signed-out" }), [])
+  })
+})
+
+const roomView = (id: string) => ({
+  conversation: {
+    id: id as never,
+    kind: "room" as const,
+    groupId: "g_1" as never,
+    roomId: `r_${id}` as never,
+    botId: null,
+    title: null,
+    createdAt: 0,
+  },
+  members: { people: [], bots: [] },
+  lastReadSeq: 0,
+})
+
+describe("LoadedConversation", () => {
+  it("redirects a room's conversation route to the room", () => {
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_room" } }))
+    s.send(Message.LoadedConversation({ view: roomView("c_room"), messages: [] }))
+    assert.strictEqual(s.pending.length, 1)
+  })
+
+  it("a late answer for another conversation doesn't drag me away", () => {
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_now" } }))
+    s.send(Message.LoadedConversation({ view: roomView("c_before"), messages: [] }))
+    s.expectNone()
+  })
+})
+
+describe("Bots", () => {
+  it("deleting a Bot says Bot deleted", () => {
+    const s = signedIn(AppRoute.Me())
+    s.send(Message.ClickedDeleteBot({ botId: "b_1" })).expectExact(C.DeleteBot)
+    s.resolve(C.DeleteBot, Message.DeletedBot())
+    assert.strictEqual(s.model.ui.toast?.text, "Bot deleted")
+  })
+})
+
+describe("in-flight guard (D8)", () => {
+  const withName = (m: Model): Model => ({ ...m, ui: { ...m.ui, newGroupName: "Team" } })
+
+  it("a second Create Group while the first runs does nothing", () => {
+    const s = signedIn(AppRoute.New(), withName)
+    s.send(Message.SubmittedGroup()).expectExact(C.CreateGroup).keepPending(C.CreateGroup).send(Message.SubmittedGroup()).expectExact(C.CreateGroup)
+    // a failure frees it for a retry
+    s.resolve(C.CreateGroup, Message.Failed({ reason: "Offline", busy: "create-group" }))
+    s.expectExact(C.ExpireToast).keepPending(C.ExpireToast)
+    s.send(Message.SubmittedGroup()).expectExact(C.ExpireToast, C.CreateGroup)
+  })
+
+  it("decide, join, stop, room, group chat and Bot are guarded too", () => {
+    const decide = Message.ClickedDecide({ approvalId: "a1", decision: "allow-once" })
+    signedIn().send(decide).expectExact(C.Decide).keepPending(C.Decide).send(decide).expectExact(C.Decide)
+    const join = Message.ClickedJoin({ code: "abc" })
+    signedIn().send(join).expectExact(C.Join).keepPending(C.Join).send(join).expectExact(C.Join)
+    const stop = Message.ClickedStop({ botId: "b1", turnId: "t1" })
+    signedIn().send(stop).expectExact(C.StopBot).keepPending(C.StopBot).send(stop).expectExact(C.StopBot)
+    const room = (m: Model): Model => ({
+      ...m,
+      ui: { ...m.ui, sheet: { _tag: "AddRoom", groupId: "g1", name: "dev", sectionId: "" } },
+    })
+    signedIn(AppRoute.Home(), room).send(Message.SubmittedRoom()).expectExact(C.CreateRoom).keepPending(C.CreateRoom).send(Message.SubmittedRoom()).expectExact(C.CreateRoom)
+    const picked = (m: Model): Model => ({
+      ...m,
+      ui: { ...m.ui, newPicked: [{} as never, {} as never].map((_, i) => ({ person: { id: `p${i}` } }) as never) },
+    })
+    signedIn(AppRoute.New(), picked)
+      .send(Message.SubmittedGroupChat())
+      .expectExact(C.CreateGroupChat)
+      .keepPending(C.CreateGroupChat)
+      .send(Message.SubmittedGroupChat())
+      .expectExact(C.CreateGroupChat)
+    const bot = (m: Model): Model => ({
+      ...m,
+      store: { ...m.store, projects: { k1: [{ id: "pr1" } as never] } },
+      ui: { ...m.ui, bot: { connectorId: "k1", projectId: "", handle: "atlas", displayName: "Atlas", replyIn: "mention" } },
+    })
+    signedIn(AppRoute.New(), bot).send(Message.SubmittedBot()).expectExact(C.CreateBot).keepPending(C.CreateBot).send(Message.SubmittedBot()).expectExact(C.CreateBot)
+  })
+})
+
+describe("editing", () => {
+  it("a failed edit puts the text back in the editor", () => {
+    const editing = (m: Model): Model => ({ ...m, ui: { ...m.ui, editing: { messageId: "m1", body: "fixed typo" } } })
+    const s = signedIn(AppRoute.Home(), editing).send(Message.SubmittedEdit()).expectExact(C.Edit)
+    s.resolve(C.Edit, Message.FailedEdit({ messageId: "m1", body: "fixed typo", reason: "Offline" }))
+    assert.deepStrictEqual(s.model.ui.editing, { messageId: "m1", body: "fixed typo" })
+    assert.strictEqual(s.model.ui.toast?.text, "Offline")
+  })
+})
+
+describe("inbox", () => {
+  it("Mark all read with nothing unread calls nothing", () => {
+    signedIn(AppRoute.Inbox()).send(Message.ClickedMarkAllRead()).expectNone()
+  })
+})
+
+describe("approvals after a reload (D12)", () => {
+  it("loads approvals that messages point at but the store doesn't have", () => {
+    const view = { ...roomView("c_bot"), conversation: { ...roomView("c_bot").conversation, kind: "bot-chat" as const } }
+    const m = { id: "m1", conversationId: "c_bot", seq: 1, kind: "approval", ref: "a_old", authorId: "b1" } as never
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_bot" } }))
+    s.send(Message.LoadedConversation({ view, messages: [m] })).expectHas(C.LoadApprovals)
+    assert.deepStrictEqual(s.pending.find((p) => p.command.name === "LoadApprovals")?.command.args, { ids: ["a_old"] })
+  })
+})
+
+describe("My computers link (D16)", () => {
+  const link = (code: string) => ({ code, command: `bunx nawah-connector connect x ${code}`, expiresAt: 600_000 })
+
+  it("Copied resets after a while and when the link changes", () => {
+    const s = signedIn(AppRoute.Me()).send(Message.CreatedLink({ link: link("A") }))
+    s.expectExact(C.ExpireLink).keepPending(C.ExpireLink)
+    s.send(Message.Copied()).expectExact(C.ExpireLink, C.ExpireToast, C.ResetCopied)
+    assert.isTrue(s.model.ui.copied)
+    s.resolve(C.ResetCopied, Message.ResetCopied())
+    assert.isFalse(s.model.ui.copied)
+    s.keepPending(C.ExpireLink).keepPending(C.ExpireToast)
+    s.send(Message.Copied())
+    s.keepPending(C.ExpireLink).keepPending(C.ExpireToast).keepPending(C.ResetCopied)
+    s.send(Message.CreatedLink({ link: link("B") }))
+    assert.isFalse(s.model.ui.copied)
+  })
+
+  it("an expired link is marked expired, a newer one isn't", () => {
+    const s = signedIn(AppRoute.Me()).send(Message.CreatedLink({ link: link("A") }))
+    s.resolve(C.ExpireLink, Message.ExpiredLink({ code: "A" }))
+    assert.isTrue(s.model.ui.linkExpired)
+    s.send(Message.CreatedLink({ link: link("B") }))
+    assert.isFalse(s.model.ui.linkExpired)
+    s.resolve(C.ExpireLink, Message.ExpiredLink({ code: "A" }))
+    assert.isFalse(s.model.ui.linkExpired, "a stale timer doesn't expire the new link")
+  })
+})

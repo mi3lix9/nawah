@@ -69,6 +69,8 @@ export const Ui = Schema.Struct({
   status: Schema.Struct({ emoji: Schema.String, text: Schema.String, clearAfter: ClearAfter }),
   link: Schema.NullOr(ConnectorLink),
   copied: Schema.Boolean,
+  /** The connector link's `expiresAt` has passed. */
+  linkExpired: Schema.Boolean,
   newKind: NewKind,
   newQuery: Schema.String,
   newResults: Schema.Array(PersonWithStatus),
@@ -83,8 +85,23 @@ export const Ui = Schema.Struct({
     replyIn: ReplyIn,
   }),
   join: Schema.Struct({ preview: Schema.NullOr(InvitePreview), error: Schema.NullOr(Schema.String) }),
+  /** The conversation or Group id in the route that the server says doesn't exist for me. */
+  missing: Schema.NullOr(Schema.String),
+  /** Keys of one-shot actions in flight (see `Busy`); a second click waits for the first. */
+  busy: Schema.Array(Schema.String),
 })
 export type Ui = typeof Ui.Type
+
+/** In-flight keys for actions that must not run twice at once. */
+export const Busy = {
+  createGroup: "create-group",
+  createGroupChat: "create-group-chat",
+  createRoom: "create-room",
+  createBot: "create-bot",
+  join: "join",
+  decide: (approvalId: string) => `decide:${approvalId}`,
+  stop: (turnId: string) => `stop:${turnId}`,
+} as const
 
 export const Model = Schema.Struct({
   boot: Schema.Literals(["checking", "signed-out", "signed-in"]),
@@ -121,6 +138,7 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number): U
   status: { emoji: "", text: "", clearAfter: "never" },
   link: null,
   copied: false,
+  linkExpired: false,
   newKind: "chat",
   newQuery: "",
   newResults: [],
@@ -129,6 +147,8 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number): U
   newGroupName: "",
   bot: { connectorId: "", projectId: "", handle: "", displayName: "", replyIn: "mention" },
   join: { preview: null, error: null },
+  missing: null,
+  busy: [],
 })
 
 export const initialModel = (o: {
