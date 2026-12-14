@@ -31,3 +31,16 @@ describe("MarkInboxRead (D10)", () => {
     }),
   )
 })
+
+describe("a defect in a call (QA: a 20,000-character edit blanked the page)", () => {
+  const dying = clientWith(() => Effect.die(new Error("payload encode failed"))).client
+
+  it.effect("orFailed turns it into a Failed toast and keeps the busy key", () =>
+    Effect.gen(function* () {
+      const result = yield* C.Decide.make({ approvalId: "a1", decision: "allow-once" }).effect.pipe(
+        Effect.provideService(NawahClient, dying),
+      )
+      assert.deepStrictEqual(result, Message.Failed({ reason: "Something went wrong", busy: "decide:a1" }))
+    }),
+  )
+})

@@ -1,4 +1,4 @@
-import { findMentionTokens, type Message as ChatMessage } from "@nawah/contracts"
+import { findMentionTokens, MAX_BODY, type Message as ChatMessage } from "@nawah/contracts"
 import { Avatar, BotBadge, Button, colorFor, Icon, IconButton, Menu, MenuItem } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -20,7 +20,7 @@ import { sameId } from "../../client/live.ts"
 import type { ConversationView } from "../../client/store.ts"
 import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip } from "../bot/view.ts"
 import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
-import { draftTarget, mentionCandidates, mentionMembers, mentionQuery, pendingIn } from "./update.ts"
+import { draftTarget, mentionCandidates, mentionMembers, mentionQuery, overLimit, pendingIn } from "./update.ts"
 
 type H = Html.H<Message>
 
@@ -214,6 +214,17 @@ const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean) => {
     )
 }
 
+/** Says how far over the limit `text` is, or nothing. */
+const TooLong = (h: H, text: string) =>
+  overLimit(text)
+    ? h.p
+        .attr("role", "alert")
+        .class("px-1 text-sm text-[var(--danger)]")
+        .children(
+          `Too long: ${text.trim().length.toLocaleString("en-US")} / ${MAX_BODY.toLocaleString("en-US")} characters`,
+        )
+    : null
+
 const Body = (h: H, model: Model, m: ChatMessage) => {
   if (m.deletedAt !== null) return h.p.class("text-sm text-[var(--muted)] italic").children("Message deleted")
   const e = model.ui.editing
@@ -232,10 +243,11 @@ const Body = (h: H, model: Model, m: ChatMessage) => {
           .on("keydown", (k) => (k.key === "Enter" && !k.shift && !k.composing ? Message.SubmittedEdit() : undefined), {
             preventDefault: true,
           }),
+        TooLong(h, e.body),
         h.div
           .class("flex gap-2")
           .children(
-            Button(h, "primary").attr("type", "submit").class("h-8").children("Save"),
+            Button(h, "primary").attr("type", "submit").class("h-8").disabled(overLimit(e.body)).children("Save"),
             Button(h, "ghost").class("h-8").on("click", Message.CancelledEdit()).children("Cancel"),
           ),
       )
@@ -432,6 +444,7 @@ export const Composer = (
             o.alsoSendLabel,
           )
       : null,
+    TooLong(h, draft),
     h.form
       .class(
         "flex items-end gap-2 rounded-3xl border border-[var(--rule-strong)] bg-[var(--bg)] py-1.5 pr-1.5 pl-4 focus-within:border-[var(--accent)]",
@@ -482,7 +495,7 @@ export const Composer = (
           .class(
             "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] disabled:opacity-40",
           )
-          .disabled(draft.trim() === "")
+          .disabled(draft.trim() === "" || overLimit(draft))
           .children(Icon(h, "send", 17)),
       ),
   )

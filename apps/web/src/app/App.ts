@@ -12,6 +12,7 @@ import {
   mentionMembers,
   mentionCandidates,
   mentionQuery,
+  overLimit,
   retrySend,
   sendFailed,
   sendSucceeded,
@@ -473,7 +474,7 @@ export const App = Html.component({
       $.evolve({ ui: (u) => ({ ...u, editing: u.editing ? { ...u.editing, body } : null }) }),
     SubmittedEdit: ($) => {
       const e = $.model.ui.editing
-      if (!e || e.body.trim() === "") return $.model
+      if (!e || e.body.trim() === "" || overLimit(e.body)) return $.model
       return $.evolve({ ui: (u) => ({ ...u, editing: null }) }).run(
         C.Edit.make({ messageId: e.messageId, body: e.body.trim() }),
       )

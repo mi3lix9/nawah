@@ -9,16 +9,22 @@ import {
   type ClientFailure,
   describeFailure,
   NawahClient,
+  Offline,
 } from "../client/NawahClient.ts"
 import { writePref } from "../client/session.ts"
 import { Message } from "./messages.ts"
 import { Busy, ClearAfter, Theme } from "./model.ts"
 
+/**
+ * A defect (say, a payload the RPC client can't encode) would end the Command
+ * without a Message and blank the app, so it becomes a typed failure here,
+ * and every runner's own failure branch shows it.
+ */
 const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) =>
   Effect.gen(function* () {
     const client = yield* NawahClient
     return yield* client.call(tag, payload)
-  })
+  }).pipe(Effect.catchDefect(() => Effect.fail(new Offline({ message: "Something went wrong" }))))
 
 const orFailed = <A, E extends Parameters<typeof describeFailure>[0]>(
   effect: Effect.Effect<A, E>,
