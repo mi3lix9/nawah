@@ -407,7 +407,7 @@ export const UpdateBot = Command.make(
 )
 
 export const DeleteBot = Command.make("DeleteBot", { args: { botId: Id } }, ({ botId }) =>
-  orFailed(call("bots.delete", { botId: botId as never }), () => Message.SavedBot()),
+  orFailed(call("bots.delete", { botId: botId as never }), () => Message.DeletedBot()),
 )
 
 // ---- new -----------------------------------------------------------------------

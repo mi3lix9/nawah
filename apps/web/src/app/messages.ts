@@ -146,6 +146,7 @@ const MeMessages = {
   ChangedBotSetting: { field: Schema.Literals(["displayName", "replyIn"]), value: Schema.String },
   SubmittedBotSettings: {},
   SavedBot: {},
+  DeletedBot: {},
   LoadedRules: { botId: Schema.String, rules: Schema.Array(ApprovalRule) },
   ClickedRemoveRule: { botId: Schema.String, ruleId: Schema.String },
   ClickedDeleteBot: { botId: Schema.String },

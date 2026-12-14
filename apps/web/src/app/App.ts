@@ -563,6 +563,10 @@ export const App = Html.component({
       const t = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, "Bot saved")
       return $.set(t.model).run(...t.cmds, C.LoadMePage.make())
     },
+    DeletedBot: ($) => {
+      const t = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, "Bot deleted")
+      return $.set(t.model).run(...t.cmds, C.LoadMePage.make())
+    },
     LoadedRules: ($, { botId, rules }) => $.evolve({ store: (s) => ({ ...s, rules: { ...s.rules, [botId]: rules } }) }),
     ClickedRemoveRule: ($, { botId, ruleId }) => $.run(C.RemoveRule.make({ botId, ruleId })),
     ClickedDeleteBot: ($, { botId }) => $.run(C.DeleteBot.make({ botId })),

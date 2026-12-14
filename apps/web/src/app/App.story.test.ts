@@ -78,3 +78,12 @@ describe("LoadedConversation", () => {
     s.expectNone()
   })
 })
+
+describe("Bots", () => {
+  it("deleting a Bot says Bot deleted", () => {
+    const s = signedIn(AppRoute.Me())
+    s.send(Message.ClickedDeleteBot({ botId: "b_1" })).expectExact(C.DeleteBot)
+    s.resolve(C.DeleteBot, Message.DeletedBot())
+    assert.strictEqual(s.model.ui.toast?.text, "Bot deleted")
+  })
+})
