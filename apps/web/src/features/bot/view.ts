@@ -59,8 +59,8 @@ export const BotHeader = (h: H, model: Model, view: ConversationView, back: View
       ? Button(h, "danger")
           .class("h-8 px-3")
           .attr("aria-label", `Stop ${b.bot.displayName}`)
-          .disabled(model.ui.busy.includes(Busy.stop(turn.botTurnId ?? "")))
-          .on("click", Message.ClickedStop({ botId: b.bot.id, turnId: turn.botTurnId ?? "" }))
+          .disabled(model.ui.busy.includes(Busy.stop(turn.botTurnId)))
+          .on("click", Message.ClickedStop({ botId: b.bot.id, turnId: turn.botTurnId }))
           .children(h.span.class("h-2.5 w-2.5 rounded-sm bg-[var(--danger)]"), "Stop")
       : null,
   )
