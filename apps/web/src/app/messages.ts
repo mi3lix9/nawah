@@ -106,6 +106,7 @@ const ConversationMessages = {
   ChangedEdit: { body: Schema.String },
   SubmittedEdit: {},
   CancelledEdit: {},
+  FailedEdit: { messageId: Schema.String, body: Schema.String, reason: Schema.String },
   ClickedDelete: { messageId: Schema.String },
   ClickedReact: { messageId: Schema.String, emoji: Schema.String, on: Schema.Boolean },
   ExpiredTyping: { conversationId: Schema.String, memberId: Schema.String, token: Schema.Number },

@@ -130,3 +130,13 @@ describe("in-flight guard (D8)", () => {
     signedIn(AppRoute.New(), bot).send(Message.SubmittedBot()).expectExact(C.CreateBot).keepPending(C.CreateBot).send(Message.SubmittedBot()).expectExact(C.CreateBot)
   })
 })
+
+describe("editing", () => {
+  it("a failed edit puts the text back in the editor", () => {
+    const editing = (m: Model): Model => ({ ...m, ui: { ...m.ui, editing: { messageId: "m1", body: "fixed typo" } } })
+    const s = signedIn(AppRoute.Home(), editing).send(Message.SubmittedEdit()).expectExact(C.Edit)
+    s.resolve(C.Edit, Message.FailedEdit({ messageId: "m1", body: "fixed typo", reason: "Offline" }))
+    assert.deepStrictEqual(s.model.ui.editing, { messageId: "m1", body: "fixed typo" })
+    assert.strictEqual(s.model.ui.toast?.text, "Offline")
+  })
+})

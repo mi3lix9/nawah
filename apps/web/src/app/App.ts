@@ -448,6 +448,10 @@ export const App = Html.component({
       )
     },
     CancelledEdit: ($) => $.evolve({ ui: (u) => ({ ...u, editing: null }) }),
+    FailedEdit: ($, { messageId, body, reason }) => {
+      const t = withToast({ ...$.model, ui: { ...$.model.ui, editing: { messageId, body } } }, reason)
+      return $.set(t.model).run(...t.cmds)
+    },
     ClickedDelete: ($, { messageId }) =>
       $.evolve({ ui: (u) => ({ ...u, menuFor: null }) }).run(C.Delete.make({ messageId })),
     ClickedReact: ($, { messageId, emoji, on }) =>

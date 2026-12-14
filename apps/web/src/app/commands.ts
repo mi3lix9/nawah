@@ -158,7 +158,12 @@ export const Send = Command.make(
 )
 
 export const Edit = Command.make("Edit", { args: { messageId: Id, body: Schema.String } }, ({ messageId, body }) =>
-  orFailed(call("messages.edit", { messageId: messageId as never, body }), (message) => Message.Upserted({ message })),
+  call("messages.edit", { messageId: messageId as never, body }).pipe(
+    Effect.match({
+      onSuccess: (message) => Message.Upserted({ message }),
+      onFailure: (e) => Message.FailedEdit({ messageId, body, reason: describeFailure(e) }),
+    }),
+  ),
 )
 
 export const Delete = Command.make("Delete", { args: { messageId: Id } }, ({ messageId }) =>
