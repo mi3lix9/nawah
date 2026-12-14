@@ -357,7 +357,11 @@ export class MessageService extends Context.Service<
         body: string,
         streaming: boolean,
       ) {
-        yield* sql`UPDATE messages SET body = ${body}, streaming = ${streaming} WHERE id = ${messageId}`
+        // A deleted message stays blank, and nothing is published for a write that changed nothing.
+        const changed = yield* sql`
+          UPDATE messages SET body = ${body}, streaming = ${streaming}
+          WHERE id = ${messageId} AND deleted_at IS NULL RETURNING id`
+        if (changed.length === 0) return
         const message = yield* view(messageId)
         yield* publishMessage(message.conversationId, message)
       }, Effect.orDie)

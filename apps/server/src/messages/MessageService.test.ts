@@ -2,7 +2,7 @@ import { it } from "@effect/vitest"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
-import { groupWith, person, send, TestApp } from "../../test/support.ts"
+import { flush, groupWith, listen, person, send, TestApp } from "../../test/support.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService, rateCheck, RATE_LIMIT } from "./MessageService.ts"
@@ -292,6 +292,24 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
       expect(newest.map((m) => m.seq)).toEqual([6, 7, 8, 9])
       const older = yield* messages.list(ann!.id, room!.conversationId, 6, 4)
       expect(older.map((m) => m.seq)).toEqual([2, 3, 4, 5])
+    }),
+  )
+
+  it.effect("setBody leaves a deleted message blank and publishes nothing for it", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann],
+        rooms: [room],
+      } = yield* groupWith(["ann"])
+      const m = yield* send(ann!.id, room!.conversationId, "secret")
+      yield* messages.delete(ann!.id, m.id)
+      const seen = yield* listen(ann!.id)
+      yield* messages.setBody(m.id, "zombie text", false)
+      yield* flush
+      expect(seen).toEqual([])
+      const [gone] = yield* messages.list(ann!.id, room!.conversationId, null, 10)
+      expect(gone).toMatchObject({ body: "", deletedAt: expect.any(Number) })
     }),
   )
 })
