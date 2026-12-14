@@ -24,8 +24,8 @@ export interface ConnectorSession {
 export class ConnectorRegistry extends Context.Service<
   ConnectorRegistry,
   {
-    /** A connector said hello. A session it already had is replaced. */
-    register(connectorId: ConnectorId): Effect.Effect<ConnectorSession>
+    /** A connector said hello. A session it already had is replaced; a revoked connector is refused. */
+    register(connectorId: ConnectorId): Effect.Effect<ConnectorSession, ConnectorRevoked>
     /** The socket closed. True when this was the connector's current session, i.e. it just went offline. */
     unregister(session: ConnectorSession): Effect.Effect<boolean>
     isOnline(connectorId: ConnectorId): Effect.Effect<boolean>
@@ -45,6 +45,7 @@ export class ConnectorRegistry extends Context.Service<
 >()("@nawah/server/connectors/ConnectorRegistry") {
   static readonly layer = Layer.sync(ConnectorRegistry, () => {
     const sessions = new Map<string, ConnectorSession>()
+    const revoked = new Set<string>()
 
     const failPending = (session: ConnectorSession) =>
       Effect.forEach(
@@ -55,6 +56,7 @@ export class ConnectorRegistry extends Context.Service<
 
     return ConnectorRegistry.of({
       register: Effect.fn("ConnectorRegistry.register")(function* (connectorId) {
+        if (revoked.has(connectorId)) return yield* new ConnectorRevoked()
         const old = sessions.get(connectorId)
         if (old) {
           yield* failPending(old)
@@ -96,6 +98,7 @@ export class ConnectorRegistry extends Context.Service<
           return Deferred.succeed(answer, result).pipe(Effect.asVoid)
         }),
       revoke: Effect.fn("ConnectorRegistry.revoke")(function* (connectorId) {
+        revoked.add(connectorId)
         const session = sessions.get(connectorId)
         if (!session) return
         sessions.delete(connectorId)

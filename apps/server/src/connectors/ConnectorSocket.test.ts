@@ -9,6 +9,7 @@ import { Server, baseUrl } from "../../test/httpServer.ts"
 import { person, send } from "../../test/support.ts"
 import { post, wsTicket } from "../../scripts/client.ts"
 import { AuthService } from "../auth/AuthService.ts"
+import { ConnectorRegistry } from "./ConnectorRegistry.ts"
 import { ConnectorService } from "./ConnectorService.ts"
 
 /** Bun's WebSocket takes `{ headers }`, which a connector needs for `Authorization: Bearer`. */
@@ -210,6 +211,21 @@ it.layer(Server, { timeout: 120_000 })("connector socket and claim route", (it) 
       expect(streamError).toBeInstanceOf(ConnectorRevoked)
       // It never became online.
       expect(yield* (yield* as(ann.id))["connectors.list"]()).toEqual([])
+    }),
+  )
+
+  it.effect("a connector revoked after the socket opened is refused on hello and never goes online", () =>
+    Effect.gen(function* () {
+      const url = yield* baseUrl
+      const ann = yield* person("ann")
+      const { res } = yield* claimOverHttp(url, ann.id)
+      const { connectorId, token } = res.json as { connectorId: ConnectorId; token: string }
+      const client = yield* connectorClient(url, token)
+      // A round trip proves the upgrade (and its token check) happened before the revoke.
+      yield* client["connector.result"]({ commandId: "none" as never, ok: true, error: null })
+      yield* (yield* as(ann.id))["connectors.revoke"]({ connectorId })
+      expect(yield* Effect.flip(client["connector.hello"](hello))).toBeInstanceOf(ConnectorRevoked)
+      expect(yield* (yield* ConnectorRegistry).isOnline(connectorId)).toBe(false)
     }),
   )
 })

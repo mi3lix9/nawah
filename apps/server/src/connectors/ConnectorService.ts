@@ -57,6 +57,8 @@ export class ConnectorService extends Context.Service<
     authenticate(
       token: string,
     ): Effect.Effect<{ connectorId: ConnectorId; ownerId: PersonId; revoked: boolean }, Unauthenticated>
+    /** Read live: a token that was fine at upgrade may have been revoked since. */
+    isRevoked(connectorId: ConnectorId): Effect.Effect<boolean>
     hello(connectorId: ConnectorId, machineName: string, t3Version: string): Effect.Effect<void>
   }
 >()("@nawah/server/connectors/ConnectorService") {
@@ -153,6 +155,12 @@ export class ConnectorService extends Context.Service<
         return { connectorId: row.id as ConnectorId, ownerId: asPerson(row.ownerId), revoked: row.revokedAt !== null }
       })
 
+      const isRevoked = (connectorId: ConnectorId) =>
+        sql<{ revokedAt: number | null }>`SELECT revoked_at FROM connectors WHERE id = ${connectorId}`.pipe(
+          Effect.map(([row]) => !row || row.revokedAt !== null),
+          Effect.orDie,
+        )
+
       const hello = (connectorId: ConnectorId, machineName: string, t3Version: string) =>
         now.pipe(
           Effect.flatMap(
@@ -165,7 +173,7 @@ export class ConnectorService extends Context.Service<
           Effect.orDie,
         )
 
-      return ConnectorService.of({ createLink, claim, list, revoke, projects, authenticate, hello })
+      return ConnectorService.of({ createLink, claim, list, revoke, projects, authenticate, isRevoked, hello })
     }),
   )
 }

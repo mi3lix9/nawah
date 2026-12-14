@@ -261,4 +261,14 @@ it.layer(TestApp, { timeout: 120_000 })("connectors: revoke and delete", (it) =>
       expect(yield* sql`SELECT 1 FROM participants WHERE member_id = ${bot.id}`).toEqual([])
     }),
   )
+
+  it.effect("the registry refuses a revoked connector", () =>
+    Effect.gen(function* () {
+      const { owner, connectorId } = yield* botWorld()
+      yield* (yield* as(owner.id))["connectors.revoke"]({ connectorId })
+      const error = yield* Effect.flip((yield* ConnectorRegistry).register(connectorId))
+      expect(error._tag).toBe("ConnectorRevoked")
+      expect(yield* (yield* ConnectorRegistry).isOnline(connectorId)).toBe(false)
+    }),
+  )
 })
