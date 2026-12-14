@@ -43,7 +43,7 @@ The unit uses the absolute path of `bun` and the connector script, so `bunx` mus
 
 ## Revoke
 
-- **In Nawah:** remove the computer under Settings → My computers. The server closes the socket with `ConnectorRevoked`; the connector deletes `connector.json` and exits 0.
+- **In Nawah:** remove the computer under Settings → My computers. The server closes the socket with `ConnectorRevoked`; the connector deletes `connector.json` and exits with code 78. The systemd unit has `RestartPreventExitStatus=78`, so it stays stopped. launchd cannot skip a specific exit code (`KeepAlive` only knows `SuccessfulExit`, `Crashed` and a few more), so on macOS the job keeps retrying every 10 s and failing with "Not linked yet" until you run `launchctl unload ~/Library/LaunchAgents/app.nawah.connector.plist`.
 - **T3 side:** `nawah-connector forget`, or T3 → Settings → Sharing & access, or `t3 auth session revoke <id>`.
 
 A T3 session lasts 30 days by default. If `status` says T3 rejected the session, run `connect` again with a new code.

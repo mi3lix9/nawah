@@ -26,7 +26,9 @@ Wants=network-online.target
 [Service]
 ExecStart=${word(bun)} ${word(script)} start
 Environment=${quote(`PATH=${path}`)}
-Restart=always
+Restart=on-failure
+# 78: the link was removed or is missing; restarting cannot help until connect is run again.
+RestartPreventExitStatus=78
 RestartSec=5
 
 [Install]
@@ -43,7 +45,7 @@ export const launchdPlist = ({ bun, script, path }: ServiceSpec) => `<?xml versi
   <key>EnvironmentVariables</key>
   <dict><key>PATH</key><string>${xml(path)}</string></dict>
   <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 </dict>
 </plist>
 `

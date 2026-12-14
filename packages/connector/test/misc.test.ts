@@ -143,10 +143,12 @@ describe("finding T3", () => {
 
 describe("service files", () => {
   const spec = { bun: "/usr/bin/bun", script: "/opt/nawah/bin.ts", path: "/usr/bin:/bin" }
-  it("systemd unit starts the connector and restarts it", () => {
+  it("systemd unit starts the connector, restarts it on failure, and not after exit 78 (revoked)", () => {
     const unit = systemdUnit(spec)
     expect(unit).toContain("ExecStart=/usr/bin/bun /opt/nawah/bin.ts start")
-    expect(unit).toContain("Restart=always")
+    expect(unit).toContain("Restart=on-failure")
+    expect(unit).toContain("RestartPreventExitStatus=78")
+    expect(unit).not.toContain("Restart=always")
     expect(unit).toContain("WantedBy=default.target")
   })
   const odd = { bun: "/Users/a b/bin/bun", script: "/opt/x & y/bin.ts", path: "/home/a b/bin:/opt/100%/bin" }
@@ -160,12 +162,28 @@ describe("service files", () => {
     expect(plist).toContain("<string>/opt/x &amp; y/bin.ts</string>")
     expect(plist).not.toContain("x & y")
   })
-  it("launchd plist runs at load and keeps alive", () => {
+  it("launchd plist runs at load and restarts only after a failed exit", () => {
     const plist = launchdPlist(spec)
     expect(plist).toContain("<string>app.nawah.connector</string>")
     expect(plist).toContain("<string>/opt/nawah/bin.ts</string><string>start</string>")
-    expect(plist).toContain("<key>KeepAlive</key><true/>")
+    expect(plist).toContain("<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>")
   })
+})
+
+describe("exit code when there is no link", () => {
+  it.live("`start` without a config exits 78, so the service manager does not respawn it", () =>
+    Effect.gen(function* () {
+      const dir = yield* tmp()
+      const proc = Bun.spawn([process.execPath, join(import.meta.dirname, "../src/bin.ts"), "start"], {
+        env: { ...process.env, NAWAH_CONNECTOR_CONFIG: join(dir, "missing.json") },
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      const [code, err] = yield* Effect.promise(() => Promise.all([proc.exited, new Response(proc.stderr).text()]))
+      expect(err).toContain("Not linked yet")
+      expect(code).toBe(78)
+    }),
+  )
 })
 
 describe("Nawah socket", () => {

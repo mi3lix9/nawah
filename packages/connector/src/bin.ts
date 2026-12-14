@@ -4,7 +4,7 @@ import { Console, Effect } from "effect"
 import { cli } from "./cli.ts"
 
 /** Errors the connector raises on purpose are one line for the user, not a stack trace. */
-const userFacing = (e: unknown): e is { _tag: string; message: string } =>
+const userFacing = (e: unknown): e is { _tag: string; message: string; exitCode?: number } =>
   typeof e === "object" &&
   e !== null &&
   "message" in e &&
@@ -14,7 +14,7 @@ const userFacing = (e: unknown): e is { _tag: string; message: string } =>
 cli.pipe(
   Effect.catch((e) =>
     userFacing(e)
-      ? Console.error(e.message).pipe(Effect.andThen(Effect.sync(() => void (process.exitCode = 1))))
+      ? Console.error(e.message).pipe(Effect.andThen(Effect.sync(() => void (process.exitCode = e.exitCode ?? 1))))
       : Effect.fail(e),
   ),
   Effect.provide(BunServices.layer),

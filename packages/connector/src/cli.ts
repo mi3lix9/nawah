@@ -13,13 +13,24 @@ import pkg from "../package.json" with { type: "json" }
 
 const VERSION = pkg.version
 
-export class CliError extends Schema.TaggedError<CliError>()("CliError", { message: Schema.String }) {}
+/** Exit code for "nothing to run until the user links again" (EX_CONFIG); service managers must not respawn on it. */
+export const EXIT_NOT_LINKED = 78
+
+export class CliError extends Schema.TaggedError<CliError>()("CliError", {
+  message: Schema.String,
+  exitCode: Schema.optional(Schema.Number),
+}) {}
 
 const requireConfig = Effect.suspend(() => loadConfig()).pipe(
   Effect.flatMap(
     Option.match({
       onNone: () =>
-        Effect.fail(new CliError({ message: "Not linked yet. Run `nawah-connector connect <nawah-url> <code>`." })),
+        Effect.fail(
+          new CliError({
+            message: "Not linked yet. Run `nawah-connector connect <nawah-url> <code>`.",
+            exitCode: EXIT_NOT_LINKED,
+          }),
+        ),
       onSome: Effect.succeed,
     }),
   ),
@@ -49,7 +60,10 @@ export const start = Effect.gen(function* () {
   ).pipe(Effect.provide(T3Client.layer({ url: t3Url, token: config.t3Token })))
   if (end === "revoked") {
     yield* deleteConfig()
-    yield* Console.log("This computer was removed in Nawah. Deleted the local link; run `connect` again to re-link.")
+    return yield* new CliError({
+      message: "This computer was removed in Nawah. Deleted the local link; run `connect` again to re-link.",
+      exitCode: EXIT_NOT_LINKED,
+    })
   }
 })
 
@@ -143,7 +157,7 @@ const installService = Command.make("install-service", {}, () =>
     }
     if (process.platform === "darwin") {
       yield* Console.log(
-        `Save this as ~/Library/LaunchAgents/app.nawah.connector.plist, then run:\n  launchctl load ~/Library/LaunchAgents/app.nawah.connector.plist\n\n${launchdPlist(spec)}`,
+        `Save this as ~/Library/LaunchAgents/app.nawah.connector.plist, then run:\n  launchctl load ~/Library/LaunchAgents/app.nawah.connector.plist\nAfter you remove this computer in Nawah, run launchctl unload on the same file: launchd cannot skip exit code 78 and would keep retrying.\n\n${launchdPlist(spec)}`,
       )
       return
     }

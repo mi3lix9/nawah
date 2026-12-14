@@ -276,7 +276,7 @@ describe("connector ⇄ Nawah", () => {
     ),
   )
 
-  it.live("`start` deletes the saved config and ends normally when revoked", () =>
+  it.live("`start` deletes the saved config and fails with exit code 78 when revoked", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const nawah = new FakeNawahState()
@@ -305,7 +305,8 @@ describe("connector ⇄ Nawah", () => {
         const running = yield* Effect.forkChild(start)
         yield* until("hello", () => nawah.hellos.length > 0)
         nawah.revoke()
-        yield* Fiber.join(running)
+        const ended = yield* Effect.flip(Fiber.join(running))
+        expect(ended).toMatchObject({ _tag: "CliError", exitCode: 78 })
         const gone = yield* Effect.promise(() =>
           stat(file).then(
             () => false,
