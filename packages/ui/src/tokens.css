@@ -16,6 +16,7 @@
   --accent-soft: #e3f2f0;
   --mention: #0f766e;
   --warn: #b45309;
+  --warn-ink: #ffffff;
   --warn-soft: #fdf3e2;
   --danger: #dc2626;
   --danger-soft: #fdecec;
@@ -48,6 +49,7 @@
   --accent-soft: #123532;
   --mention: #2dd4bf;
   --warn: #f59e0b;
+  --warn-ink: #1a1206;
   --warn-soft: #2d2412;
   --danger: #f87171;
   --danger-soft: #331b1b;
@@ -76,6 +78,7 @@
     --accent-soft: #123532;
     --mention: #2dd4bf;
     --warn: #f59e0b;
+  --warn-ink: #1a1206;
     --warn-soft: #2d2412;
     --danger: #f87171;
     --danger-soft: #331b1b;

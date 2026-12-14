@@ -120,8 +120,11 @@ const variants: Record<ButtonVariant, string> = {
   secondary: "border border-[var(--rule-strong)] bg-[var(--bg)] text-[var(--ink)] hover:bg-[var(--hover)]",
   ghost: "text-[var(--ink-2)] hover:bg-[var(--hover)]",
   danger: "border border-[var(--rule-strong)] text-[var(--danger)] hover:bg-[var(--danger-soft)]",
-  warn: "bg-[var(--warn)] text-white hover:opacity-90",
+  warn: "bg-[var(--warn)] text-[var(--warn-ink)] hover:opacity-90",
 }
+
+/** A variant's color classes. */
+export const buttonClass = (variant: ButtonVariant) => variants[variant]
 
 export const Button = <M>(h: Html.H<M>, variant: ButtonVariant = "secondary") =>
   h.button
