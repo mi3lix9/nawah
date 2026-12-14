@@ -171,9 +171,20 @@ describe("approvals after a reload (D12)", () => {
       conversation: { ...roomView("c_bot").conversation, kind: "bot-chat" as const },
     }
     const m = { id: "m1", conversationId: "c_bot", seq: 1, kind: "approval", ref: "a_old", authorId: "b1" } as never
-    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_bot" } }))
+    const myBot = { bot: { id: "b1" }, status: {} } as never
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_bot" } }), (md) => ({
+      ...md,
+      store: { ...md.store, bots: [myBot] },
+    }))
     s.send(Message.LoadedConversation({ view, messages: [m] })).expectHas(C.LoadApprovals)
     assert.deepStrictEqual(s.pending.find((p) => p.command.name === "LoadApprovals")?.command.args, { ids: ["a_old"] })
+  })
+
+  it("doesn't ask for approvals of someone else's Bot (only the owner can read them)", () => {
+    const m = { id: "m1", conversationId: "c_room", seq: 1, kind: "approval", ref: "a_x", authorId: "b_other" } as never
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_room" } }))
+    s.send(Message.LoadedConversation({ view: roomView("c_room"), messages: [m] }))
+    assert.isUndefined(s.pending.find((p) => p.command.name === "LoadApprovals"))
   })
 })
 

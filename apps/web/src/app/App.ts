@@ -339,7 +339,15 @@ export const App = Html.component({
       const id = view.conversation.id
       const unknownApprovals = [
         ...new Set(
-          messages.flatMap((m) => (m.kind === "approval" && m.ref && !$.model.store.approvals[m.ref] ? [m.ref] : [])),
+          // Only the Bot owner can read an approval; everyone else reads the card message.
+          messages.flatMap((m) =>
+            m.kind === "approval" &&
+            m.ref &&
+            !$.model.store.approvals[m.ref] &&
+            $.model.store.bots.some((b) => sameId(b.bot.id, m.authorId))
+              ? [m.ref]
+              : [],
+          ),
         ),
       ]
       const loadApprovals = unknownApprovals.length ? [C.LoadApprovals.make({ ids: unknownApprovals })] : []

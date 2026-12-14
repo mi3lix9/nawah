@@ -253,6 +253,28 @@ describe("applyLive", () => {
     }),
   )
 
+  it.effect("a republished old message in a room not opened this session stays read", () =>
+    Effect.sync(() => {
+      let { store } = teamStore()
+      const hassan = "p_hassan" as Message["authorId"]
+      const design = roomConv(store, "design")
+      assert.isUndefined(store.conversations[design], "never opened: no known seq")
+      const root = msg({ conversationId: design, authorId: hassan, seq: 3, replyCount: 2 })
+      store = applyLive(store, { _tag: "MessageUpserted", message: root }, none)
+      const reacted = msg({
+        conversationId: design,
+        authorId: hassan,
+        seq: 4,
+        reactions: [{ emoji: "👍", memberIds: [] }],
+      })
+      store = applyLive(store, { _tag: "MessageUpserted", message: reacted }, none)
+      assert.strictEqual(teamRow(store).unreadRooms, 0)
+      const fresh = msg({ conversationId: design, authorId: hassan, seq: 9 })
+      store = applyLive(store, { _tag: "MessageUpserted", message: fresh }, none)
+      assert.strictEqual(teamRow(store).unreadRooms, 1, "a fresh message still counts")
+    }),
+  )
+
   it.effect("a republished old message (thread root, reaction) doesn't make a read chat or room unread", () =>
     Effect.sync(() => {
       let { store } = teamStore()

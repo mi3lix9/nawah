@@ -93,7 +93,11 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     conversationId !== ctx.openConversationId &&
     message.kind !== "bot-step" &&
     message.deletedAt === null &&
-    message.editedAt === null
+    message.editedAt === null &&
+    // A room not opened this session has no known seq; a fresh message never has replies
+    // or reactions yet, so one that does is an old message the server republished.
+    message.replyCount === 0 &&
+    message.reactions.length === 0
   const mentionsMe = message.mentions.some((m) => sameId(m.memberId, meId))
 
   const inGroup = groupOfConversation(next, conversationId)
