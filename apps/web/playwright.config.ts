@@ -11,7 +11,9 @@ export default defineConfig({
     viewport: { width: 1400, height: 860 },
   },
   webServer: {
-    command: "bunx vite --port 5174 --strictPort",
+    // --bypass-lock: run beside a dev server (bun run dev) for the same app.
+    command: "bunx vite --port 5174 --strictPort --bypass-lock",
+    timeout: 120_000,
     url: "http://localhost:5174",
     reuseExistingServer: true,
   },
