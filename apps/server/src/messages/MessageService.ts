@@ -163,6 +163,7 @@ export class MessageService extends Context.Service<
           if (!root || root.conversationId !== input.conversationId)
             return yield* new NotFound({ what: "message", id: input.threadRootId })
           if (root.threadRootId !== null) return yield* new Invalid({ message: "Threads can't be nested" })
+          if (root.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           rootAuthor = root.authorId
         }
         const isReply = input.threadRootId !== null

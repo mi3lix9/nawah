@@ -375,4 +375,19 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
       expect(next.seq).toBe(2)
     }),
   )
+
+  it.effect("a thread reply under a deleted root is refused", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann],
+        rooms: [room],
+      } = yield* groupWith(["ann"])
+      const cid = room!.conversationId
+      const root = yield* send(ann!.id, cid, "root")
+      yield* messages.delete(ann!.id, root.id)
+      const error = yield* Effect.flip(send(ann!.id, cid, "reply", { threadRootId: root.id }))
+      expect(error).toMatchObject({ _tag: "Invalid", message: "This message was deleted" })
+    }),
+  )
 })
