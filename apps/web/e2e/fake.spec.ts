@@ -190,3 +190,12 @@ test("desktop: no bottom bar; Inbox and Me are in the list header (SPEC §10.3)"
   await header.getByRole("link", { name: "Me", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Ali Al-Shaikh" })).toBeVisible()
 })
+
+test("the page declares a favicon that loads, so browsers don't ask for /favicon.ico (Q5)", async ({ page }) => {
+  await open(page)
+  const href = await page.locator('link[rel="icon"]').getAttribute("href", { timeout: 2000 })
+  expect(href).toBeTruthy()
+  const res = await page.request.get(new URL(href!, page.url()).href)
+  expect(res.status()).toBe(200)
+  expect(res.headers()["content-type"]).toContain("svg")
+})
