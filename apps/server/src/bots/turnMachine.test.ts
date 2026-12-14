@@ -203,17 +203,24 @@ describe("statusOf", () => {
 })
 
 describe("rules", () => {
-  it("normalizes whitespace", () => expect(normalize("  echo   hi\n")).toBe("echo hi"))
+  it("only trims: inner whitespace and newlines are part of the command", () => {
+    expect(normalize("  echo   hi\n")).toBe("echo   hi")
+    const rule = { tool: "command", pattern: patternFor("echo hi rm -rf ~") }
+    expect(ruleMatches(rule, "command", "echo hi\nrm -rf ~")).toBe(false)
+    expect(ruleMatches({ tool: "command", pattern: patternFor('grep "a  b" f') }, "command", 'grep "a b" f')).toBe(
+      false,
+    )
+  })
 
   it("stores the whole normalized request, however long", () => {
-    expect(patternFor("echo  hi > a.txt")).toBe("echo hi > a.txt")
+    expect(patternFor("  echo hi > a.txt ")).toBe("echo hi > a.txt")
     const long = `pnpm test ${"x".repeat(80)}`
     expect(patternFor(long)).toBe(long)
   })
 
   it("matches only the same tool and the exact same normalized request", () => {
     const rule = { tool: "command", pattern: "pnpm test" }
-    expect(ruleMatches(rule, "command", "  pnpm   test ")).toBe(true)
+    expect(ruleMatches(rule, "command", "  pnpm test ")).toBe(true)
     expect(ruleMatches(rule, "command", "pnpm test --watch")).toBe(false)
     expect(ruleMatches(rule, "command", "pnpm")).toBe(false)
     expect(ruleMatches(rule, "file-change", "pnpm test")).toBe(false)

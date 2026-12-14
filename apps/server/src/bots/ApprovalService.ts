@@ -15,7 +15,7 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { asPerson, newId, now } from "../util.ts"
-import { ruleMatches } from "./rules.ts"
+import { normalize } from "./rules.ts"
 
 interface ApprovalRow {
   readonly id: string
@@ -175,10 +175,10 @@ export class ApprovalService extends Context.Service<
         )
 
       const isAllowed = Effect.fn("ApprovalService.isAllowed")(function* (botId: BotId, tool: string, summary: string) {
-        const rows = yield* sql<RuleRow>`
-          SELECT id, bot_id, tool, pattern, created_by, created_at FROM approval_rules
-          WHERE bot_id = ${botId} AND tool = ${tool} LIMIT 500`
-        return rows.some((r) => ruleMatches(r, tool, summary))
+        const rows = yield* sql`
+          SELECT 1 FROM approval_rules
+          WHERE bot_id = ${botId} AND tool = ${tool} AND (pattern IS NULL OR pattern = ${normalize(summary)}) LIMIT 1`
+        return rows.length > 0
       }, Effect.orDie)
 
       const addRule = Effect.fn("ApprovalService.addRule")(function* (

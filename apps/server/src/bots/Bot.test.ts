@@ -367,7 +367,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
           () => fake.starts().length,
           (n) => n === 2,
         )
-        yield* fake.emit(bot.id, ask(2, "pnpm  test"))
+        yield* fake.emit(bot.id, ask(2, " pnpm test\n"))
         const responds = () => fake.commands.filter((c) => c._tag === "Respond")
         yield* until(
           () => responds().length,
@@ -378,7 +378,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         expect(yield* approvals.pending(owner.id)).toEqual([])
         const reply = (yield* history(owner, chat.id)).filter((m) => m.kind === "bot-reply")[1]!
         const thread = yield* (yield* MessageService).thread(owner.id, reply.id, null, 10)
-        expect(thread.replies.map((m) => m.body)).toEqual(["Allowed by your rule\npnpm  test"])
+        expect(thread.replies.map((m) => m.body)).toEqual(["Allowed by your rule\n pnpm test\n"])
         expect(yield* botStatus(bot.id)).toEqual({ state: "working", detail: null })
 
         // A different request is still asked.
@@ -744,6 +744,70 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* fake.emit(bot.id, text("writing"))
       yield* fake.emit(bot.id, done("wrote it"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
+    }),
+  )
+
+  it.effect("deleting a Bot while its StartTurn is in flight stops the T3 turn when it starts late", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake } = yield* botWorld()
+      fake.config.answerStart = false
+      yield* send(owner.id, chat.id, "first")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      yield* (yield* as(owner.id))["bots.delete"]({ botId: bot.id })
+      yield* fake.registry.complete(fake.session, {
+        commandId: fake.starts()[0]!.commandId,
+        ok: true,
+        error: null,
+        t3ThreadId: "t3-late" as never,
+      })
+      yield* until(
+        () => fake.commands.filter((c) => c._tag === "Stop").length,
+        (n) => n === 1,
+      )
+      expect(fake.commands.find((c) => c._tag === "Stop")).toMatchObject({ t3ThreadId: "t3-late" })
+    }),
+  )
+
+  it.effect("deleting a Bot finalizes its running reply in a Group room", () =>
+    Effect.gen(function* () {
+      const { owner, bot, fake } = yield* botWorld()
+      const groups = yield* GroupService
+      const { group, room } = yield* groups.create(owner.id, "Team", "general")
+      yield* groups.addBot(owner.id, group.id, bot.id)
+      const handle = (yield* (yield* BotService).load(bot.id))!.handle
+      yield* send(owner.id, room.conversationId, `@${handle} hi`)
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      yield* fake.emit(bot.id, text("working"))
+      yield* (yield* as(owner.id))["bots.delete"]({ botId: bot.id })
+      const reply = (yield* history(owner, room.conversationId)).find((m) => m.authorId === String(bot.id))
+      expect(reply).toMatchObject({ body: "working\n\nStopped: the Bot was deleted.", streaming: false })
+    }),
+  )
+
+  it.effect("a rule is found among more than 500 rules", () =>
+    Effect.gen(function* () {
+      const { owner, bot } = yield* botWorld()
+      const approvals = yield* ApprovalService
+      for (let i = 0; i < 501; i++) yield* approvals.addRule(bot.id, "command", `cmd ${i}`, owner.id)
+      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 500")).toBe(true)
+      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 0")).toBe(true)
+      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 501")).toBe(false)
+    }),
+  )
+
+  it.effect("a rule for one command does not allow the same words split by a newline", () =>
+    Effect.gen(function* () {
+      const { owner, bot } = yield* botWorld()
+      const approvals = yield* ApprovalService
+      yield* approvals.addRule(bot.id, "command", "echo hi rm -rf ~", owner.id)
+      expect(yield* approvals.isAllowed(bot.id, "command", "  echo hi rm -rf ~\n")).toBe(true)
+      expect(yield* approvals.isAllowed(bot.id, "command", "echo hi\nrm -rf ~")).toBe(false)
     }),
   )
 })

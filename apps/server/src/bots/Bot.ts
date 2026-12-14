@@ -13,6 +13,7 @@ import {
   TurnEvent,
   TurnId,
   type BotId,
+  type ConnectorId,
   type T3ThreadId,
 } from "@nawah/contracts"
 import { Cause, Effect, Semaphore } from "effect"
@@ -117,11 +118,14 @@ export const BotEntityLayer = Bot.toLayer(
       yield* events.publish([bot.ownerId], { _tag: "ApprovalUpserted", approval })
     })
 
+    /** Set by `Retire`: the Bot row is about to go, but a late `Started` must still reach its computer. */
+    let retiredOn: ConnectorId | null = null
+
     /** Sends a command nobody waits for (the turn already moved on); a failure only means the computer is gone. */
     const sendQuietly = (build: Parameters<typeof registry.send>[1]) =>
       Effect.gen(function* () {
-        const bot = yield* requireBot()
-        yield* registry.send(bot.connectorId, build, "20 seconds")
+        const connectorId = retiredOn ?? (yield* requireBot()).connectorId
+        yield* registry.send(connectorId, build, "20 seconds")
       }).pipe(Effect.ignoreCause, Effect.forkIn(scope), Effect.asVoid)
 
     const promptFor = Effect.fnUntraced(function* (run: Run) {
@@ -500,7 +504,16 @@ export const BotEntityLayer = Bot.toLayer(
             const run = current
             current = null
             const bot = yield* bots.load(botId)
-            if (!run || !bot || run.t3ThreadId === null) return
+            if (!bot) return
+            retiredOn = bot.connectorId
+            if (!run) return
+            if (run.replyId !== null)
+              yield* messages.setBody(
+                run.replyId,
+                [run.text, "Stopped: the Bot was deleted."].filter((x) => x).join("\n\n"),
+                false,
+              )
+            if (run.t3ThreadId === null) return
             const t3ThreadId = run.t3ThreadId
             // Not awaited: a hung computer must not hold up the delete.
             yield* registry
