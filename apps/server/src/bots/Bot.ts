@@ -504,7 +504,11 @@ export const BotEntityLayer = Bot.toLayer(
             const t3ThreadId = run.t3ThreadId
             // Not awaited: a hung computer must not hold up the delete.
             yield* registry
-              .send(bot.connectorId, (commandId) => ({ _tag: "Stop", commandId, turnId: run.turnId, t3ThreadId }), "20 seconds")
+              .send(
+                bot.connectorId,
+                (commandId) => ({ _tag: "Stop", commandId, turnId: run.turnId, t3ThreadId }),
+                "20 seconds",
+              )
               .pipe(Effect.ignoreCause, Effect.forkIn(scope))
           }),
         ).pipe(Effect.orDie),

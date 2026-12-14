@@ -42,7 +42,9 @@ const Limit = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1,
 /** One browser tab or app instance; bounded so a client can't grow the presence table. */
 export const ClientId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64))
 /** A message `seq` is a Postgres int4; anything else would reach SQL and fail there. */
-export const BeforeSeq = Schema.NullOr(Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })))
+export const BeforeSeq = Schema.NullOr(
+  Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })),
+)
 const Emoji = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))
 
 const rpc = <const Tag extends string, Payload extends Schema.Struct.Fields, Success extends Schema.Top>(
@@ -130,11 +132,7 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("conversations.typing", { conversationId: ConversationId }, Schema.Void),
 
   // messages and threads
-  rpc(
-    "messages.list",
-    { conversationId: ConversationId, beforeSeq: BeforeSeq, limit: Limit },
-    Schema.Array(Message),
-  ),
+  rpc("messages.list", { conversationId: ConversationId, beforeSeq: BeforeSeq, limit: Limit }, Schema.Array(Message)),
   rpc(
     "messages.send",
     {

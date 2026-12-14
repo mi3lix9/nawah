@@ -217,7 +217,8 @@ export class GroupService extends Context.Service<
         // Joins and new rooms exclude each other, so a member is never missed by a room being made.
         yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR UPDATE`
         // Under the lock, so two creates of one name can't both pass (the unique index is the backstop).
-        if (yield* nameTaken(groupId, name, null)) return yield* new Conflict({ message: "A room with this name exists" })
+        if (yield* nameTaken(groupId, name, null))
+          return yield* new Conflict({ message: "A room with this name exists" })
         const t = yield* now
         const roomId = newId("r") as RoomId
         const conversationId = newId("c") as ConversationId
@@ -323,9 +324,9 @@ export class GroupService extends Context.Service<
       ) {
         yield* requireRole(groupId, me, true)
         yield* checkSection(groupId, sectionId)
-        const room = yield* sql.withTransaction(insertRoom(groupId, name, sectionId, topic)).pipe(
-          Effect.catchTag("SqlError", Effect.die),
-        )
+        const room = yield* sql
+          .withTransaction(insertRoom(groupId, name, sectionId, topic))
+          .pipe(Effect.catchTag("SqlError", Effect.die))
         yield* publishGroup(groupId)
         return room
       })

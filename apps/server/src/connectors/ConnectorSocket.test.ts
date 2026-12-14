@@ -92,8 +92,13 @@ it.layer(Server, { timeout: 120_000 })("connector socket and claim route", (it) 
       // A machine name with a NUL (or no name, or a huge one) is a 400, and the code stays usable.
       const link = yield* (yield* ConnectorService).createLink(ann.id)
       for (const machineName of ["a\u0000b", "", "x".repeat(101)])
-        expect((yield* Effect.promise(() => post(url, "/api/connectors/claim", { code: link.code, machineName }))).status).toBe(400)
-      expect((yield* Effect.promise(() => post(url, "/api/connectors/claim", { code: link.code, machineName: "box" }))).status).toBe(200)
+        expect(
+          (yield* Effect.promise(() => post(url, "/api/connectors/claim", { code: link.code, machineName }))).status,
+        ).toBe(400)
+      expect(
+        (yield* Effect.promise(() => post(url, "/api/connectors/claim", { code: link.code, machineName: "box" })))
+          .status,
+      ).toBe(200)
     }),
   )
 

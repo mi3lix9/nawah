@@ -1,6 +1,16 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
-import { BeforeSeq, RoomTopic, ClientId, findMentionTokens, Handle, LiveEvent, MessageBody, NawahRpcs, ConnectorRpcs } from "../src/index.ts"
+import {
+  BeforeSeq,
+  RoomTopic,
+  ClientId,
+  findMentionTokens,
+  Handle,
+  LiveEvent,
+  MessageBody,
+  NawahRpcs,
+  ConnectorRpcs,
+} from "../src/index.ts"
 
 describe("contracts", () => {
   it("finds mentions at word starts only", () => {
@@ -39,9 +49,9 @@ describe("contracts", () => {
       expect((yield* Effect.exit(Schema.decodeUnknownEffect(RoomTopic)("t".repeat(250))))._tag).toBe("Success")
       const create = Schema.decodeUnknownEffect(NawahRpcs.requests.get("groups.createRoom")!.payloadSchema)
       const update = Schema.decodeUnknownEffect(NawahRpcs.requests.get("groups.updateRoom")!.payloadSchema)
-      expect(
-        (yield* Effect.exit(create({ groupId: "g_1", name: "ok", sectionId: null, topic: long })))._tag,
-      ).toBe("Failure")
+      expect((yield* Effect.exit(create({ groupId: "g_1", name: "ok", sectionId: null, topic: long })))._tag).toBe(
+        "Failure",
+      )
       expect((yield* Effect.exit(update({ roomId: "r_1", name: "ok", topic: long })))._tag).toBe("Failure")
       expect((yield* Effect.exit(update({ roomId: "r_1", name: "ok", topic: "short" })))._tag).toBe("Success")
     }),

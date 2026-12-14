@@ -134,7 +134,9 @@ export class MessageService extends Context.Service<
         sql<MessageRow>`
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
           WHERE m.conversation_id = ${conversationId} AND m.author_id = ${authorId} AND m.client_id = ${clientId}`.pipe(
-          Effect.flatMap(([dup]) => (dup ? loadMessages(sql, [dup]).pipe(Effect.map((r) => r[0]!)) : Effect.succeed(null))),
+          Effect.flatMap(([dup]) =>
+            dup ? loadMessages(sql, [dup]).pipe(Effect.map((r) => r[0]!)) : Effect.succeed(null),
+          ),
           Effect.orDie,
         )
 

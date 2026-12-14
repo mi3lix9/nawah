@@ -185,7 +185,10 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
         group,
       } = yield* groupWith(["ann"])
       const invite = yield* groups.createInvite(ann!.id, group.id, 3_600_000, null)
-      const joiners = yield* Effect.forEach(Array.from({ length: 24 }, (_, i) => i), () => person("joiner"))
+      const joiners = yield* Effect.forEach(
+        Array.from({ length: 24 }, (_, i) => i),
+        () => person("joiner"),
+      )
       yield* Effect.forEach(
         joiners,
         (joiner, i) =>

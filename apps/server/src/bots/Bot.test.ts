@@ -3,7 +3,17 @@ import type { BotId, LiveEvent, T3RequestId, TurnEvent, TurnId } from "@nawah/co
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
-import { as, botStatus, botWorld, fakeConnector, history, makeConnector, turnStates, until, waitFor } from "../../test/bots.ts"
+import {
+  as,
+  botStatus,
+  botWorld,
+  fakeConnector,
+  history,
+  makeConnector,
+  turnStates,
+  until,
+  waitFor,
+} from "../../test/bots.ts"
 import { flush, listen, person, send, TestApp } from "../../test/support.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { InboxService } from "../inbox/InboxService.ts"

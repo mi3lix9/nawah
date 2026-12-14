@@ -111,6 +111,10 @@ export class ConnectorRpcs extends RpcGroup.make(
 
 /** `POST /api/connectors/claim` body and response. */
 /** A machine name: 1 to 100 characters, no control characters (Postgres text can't hold NUL). */
-export const MachineName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100), Schema.isPattern(/^\P{Cc}+$/u))
+export const MachineName = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(100),
+  Schema.isPattern(/^\P{Cc}+$/u),
+)
 export const ClaimRequest = Schema.Struct({ code: Schema.String, machineName: MachineName })
 export const ClaimResponse = Schema.Struct({ connectorId: ConnectorId, token: Schema.String })
