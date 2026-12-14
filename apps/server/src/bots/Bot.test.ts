@@ -639,4 +639,30 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(states.slice(0, MAX_QUEUE).every((s) => s === "queued")).toBe(true)
     }),
   )
+
+  it.effect("deleting a Bot stops its running turn and drops its queue", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake } = yield* botWorld()
+      yield* send(owner.id, chat.id, "first")
+      yield* send(owner.id, chat.id, "second")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      yield* fake.emit(bot.id, text("working"))
+      yield* (yield* as(owner.id))["bots.delete"]({ botId: bot.id })
+      yield* until(
+        () => fake.commands.filter((c) => c._tag === "Stop").length,
+        (n) => n === 1,
+      )
+      expect(fake.commands.find((c) => c._tag === "Stop")).toMatchObject({
+        turnId: fake.starts()[0]!.turnId,
+        t3ThreadId: "t3-thread-1",
+      })
+      // The queued turn never starts, even when the computer reports the first one finished.
+      yield* fake.emit(bot.id, done("late"))
+      yield* settle
+      expect(fake.starts()).toHaveLength(1)
+    }),
+  )
 })

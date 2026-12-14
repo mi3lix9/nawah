@@ -44,6 +44,8 @@ export const Bot = Entity.make("Bot", [
     success: Approval,
     error: ApiError,
   }),
+  /** The Bot is being deleted: stop its running turn and forget its queue. */
+  Rpc.make("Retire"),
   Rpc.make("ConnectorUp"),
   Rpc.make("ConnectorDown"),
   Rpc.make("TurnEvent", { payload: { event: TurnEvent } }),
@@ -478,6 +480,22 @@ export const BotEntityLayer = Bot.toLayer(
             yield* pump
           }),
         ).pipe(Effect.orDie, Effect.asVoid),
+
+      Retire: () =>
+        locked(
+          Effect.gen(function* () {
+            queue.length = 0
+            const run = current
+            current = null
+            const bot = yield* bots.load(botId)
+            if (!run || !bot || run.t3ThreadId === null) return
+            const t3ThreadId = run.t3ThreadId
+            // Not awaited: a hung computer must not hold up the delete.
+            yield* registry
+              .send(bot.connectorId, (commandId) => ({ _tag: "Stop", commandId, turnId: run.turnId, t3ThreadId }), "20 seconds")
+              .pipe(Effect.ignoreCause, Effect.forkIn(scope))
+          }),
+        ).pipe(Effect.orDie),
 
       ConnectorUp: () =>
         locked(
