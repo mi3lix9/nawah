@@ -89,8 +89,13 @@ export const Ui = Schema.Struct({
   missing: Schema.NullOr(Schema.String),
   /** Keys of one-shot actions in flight (see `Busy`); a second click waits for the first. */
   busy: Schema.Array(Schema.String),
+  /** Heartbeat ticks since my last input; at `IDLE_TICKS` I'm idle (SPEC §8.3). */
+  quietTicks: Schema.Number,
 })
 export type Ui = typeof Ui.Type
+
+/** 24 heartbeats of 25 s: idle after 10 minutes without input. */
+export const IDLE_TICKS = 24
 
 /** In-flight keys for actions that must not run twice at once. */
 export const Busy = {
@@ -149,6 +154,7 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number): U
   join: { preview: null, error: null },
   missing: null,
   busy: [],
+  quietTicks: 0,
 })
 
 export const initialModel = (o: {

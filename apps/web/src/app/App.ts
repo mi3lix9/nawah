@@ -20,7 +20,7 @@ import {
 import { view } from "../shell/view.ts"
 import * as C from "./commands.ts"
 import { Message, replyInValue } from "./messages.ts"
-import { Busy, initialModel, initialUi, Model, Sheet, Theme, type Model as ModelT } from "./model.ts"
+import { Busy, IDLE_TICKS, initialModel, initialUi, Model, Sheet, Theme, type Model as ModelT } from "./model.ts"
 import { AppRoute, Nav } from "./route.ts"
 import { openConversationId } from "./select.ts"
 
@@ -97,6 +97,9 @@ const signedOut = (model: ModelT): ModelT => ({
 
 const isMain = (event: LiveEvent) =>
   event._tag === "MessageUpserted" && (event.message.threadRootId === null || event.message.alsoSentToRoom)
+
+const heartbeat = (model: ModelT) =>
+  C.Heartbeat.make({ clientId: model.ui.sessionId, idle: model.ui.quietTicks >= IDLE_TICKS })
 
 const go = <C extends Command.Command<any, any>>(cmd: C) => Command.asNoop(cmd)
 
@@ -175,8 +178,19 @@ export const App = Html.component({
       return $.set(read.model).run(...routeLoads(model), ...read.cmds)
     },
     ChangedViewport: ($, { mobile }) => $.evolve({ mobile }),
-    Connected: ($) => $.evolve({ connection: "online" }).run(C.Bootstrap.make(), ...routeLoads($.model)),
+    Connected: ($) =>
+      $.evolve({ connection: "online" }).run(C.Bootstrap.make(), ...routeLoads($.model), heartbeat($.model)),
     Disconnected: ($) => $.evolve({ connection: "offline" }),
+    TickedHeartbeat: ($) => {
+      const model: ModelT = { ...$.model, ui: { ...$.model.ui, quietTicks: $.model.ui.quietTicks + 1 } }
+      return $.set(model).run(heartbeat(model))
+    },
+    Interacted: ($) => {
+      if ($.model.ui.quietTicks === 0) return $.model
+      const model: ModelT = { ...$.model, ui: { ...$.model.ui, quietTicks: 0 } }
+      // Back from idle: say so now rather than at the next tick.
+      return $.model.ui.quietTicks >= IDLE_TICKS ? $.set(model).run(heartbeat(model)) : $.set(model)
+    },
     Bootstrapped: ($, r) =>
       $.evolve({
         store: (s) => ({
@@ -746,6 +760,20 @@ export const App = Html.component({
           }),
         ),
       ),
+    ...(model.boot === "signed-in" && model.connection === "online"
+      ? [
+          Subscription.make(
+            "heartbeat",
+            Stream.tick("25 seconds").pipe(
+              Stream.drop(1),
+              Stream.map(() => Message.TickedHeartbeat()),
+            ),
+          ),
+          HtmlSubscription.onDocument("keydown", () => Message.Interacted(), { capture: true }),
+          HtmlSubscription.onDocument("pointerup", () => Message.Interacted(), { capture: true }),
+          HtmlSubscription.onWindow("focus", () => Message.Interacted()),
+        ]
+      : []),
     HtmlSubscription.keySequences([{ key: "Escape", message: Message.PressedEscape(), whileTyping: true }]),
   ],
   view,

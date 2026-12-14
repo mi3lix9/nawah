@@ -215,3 +215,37 @@ describe("My computers link (D16)", () => {
     assert.isFalse(s.model.ui.linkExpired, "a stale timer doesn't expire the new link")
   })
 })
+
+describe("presence heartbeat (SPEC §8.3)", () => {
+  const beat = (s: ReturnType<typeof signedIn>) =>
+    s.pending.filter((p) => p.command.name === "Heartbeat").map((p) => p.command.args)
+
+  it("connecting beats right away, and every 25 s tick beats again", () => {
+    const s = signedIn().given((m) => ({ ...m, connection: "connecting" }))
+    assert.notInclude(s.subscriptions, "heartbeat")
+    s.send(Message.Connected()).expectHas(C.Heartbeat)
+    assert.deepStrictEqual(beat(s), [{ clientId: "s1", idle: false }])
+    assert.include(s.subscriptions, "heartbeat")
+    s.resolve(C.Heartbeat, Message.Ignored()).keepPending(C.Bootstrap)
+    s.send(Message.TickedHeartbeat()).expectHas(C.Heartbeat)
+    assert.deepStrictEqual(beat(s), [{ clientId: "s1", idle: false }])
+  })
+
+  it("stops beating when the socket drops or I sign out", () => {
+    const s = signedIn().send(Message.Disconnected())
+    assert.notInclude(s.subscriptions, "heartbeat")
+    assert.notInclude(signedIn().send(Message.SignedOut()).subscriptions, "heartbeat")
+  })
+
+  it("goes idle after 10 minutes without input, and back at once on input", () => {
+    const s = signedIn()
+    for (let i = 0; i < 23; i++) s.send(Message.TickedHeartbeat()).resolve(C.Heartbeat, Message.Ignored())
+    s.send(Message.TickedHeartbeat()).expectExact(C.Heartbeat)
+    assert.deepStrictEqual(beat(s), [{ clientId: "s1", idle: true }])
+    s.resolve(C.Heartbeat, Message.Ignored())
+    s.send(Message.Interacted()).expectExact(C.Heartbeat)
+    assert.deepStrictEqual(beat(s), [{ clientId: "s1", idle: false }])
+    s.resolve(C.Heartbeat, Message.Ignored())
+    s.send(Message.Interacted()).expectNone()
+  })
+})

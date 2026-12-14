@@ -108,6 +108,11 @@ export const Bootstrap = Command.make("Bootstrap", {}, () =>
   ),
 )
 
+/** SPEC §8.3: keeps me online. A missed beat is harmless; the next one is 25 s away. */
+export const Heartbeat = Command.make("Heartbeat", { args: { clientId: Id, idle: Schema.Boolean } }, (args) =>
+  call("me.heartbeat", args).pipe(Effect.ignore, Effect.as(Message.Ignored())),
+)
+
 // ---- groups and conversations ----------------------------------------------------
 
 export const OpenGroup = Command.make("OpenGroup", { args: { groupId: Id } }, ({ groupId }) =>

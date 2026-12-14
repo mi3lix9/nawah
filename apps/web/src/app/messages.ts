@@ -43,6 +43,10 @@ const ShellMessages = {
   ChangedViewport: { mobile: Schema.Boolean },
   Connected: {},
   Disconnected: {},
+  /** Every 25 s while connected (SPEC §8.3). */
+  TickedHeartbeat: {},
+  /** A pointer, key or focus input on the page. */
+  Interacted: {},
   EndedSession: {},
   ReceivedEvent: { event: LiveEvent },
   Bootstrapped: {
