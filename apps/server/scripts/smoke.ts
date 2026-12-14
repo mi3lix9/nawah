@@ -5,6 +5,7 @@
 import type { LiveEvent, MessageId } from "@nawah/contracts"
 import { Effect, Fiber, Stream } from "effect"
 import { connect, connectWithTicket, signUp, wsTicket, type Client } from "./client.ts"
+import { botSteps } from "./smokeBot.ts"
 
 const baseUrl = process.env["NAWAH_URL"] ?? `http://localhost:${process.env["PORT"] ?? 4410}`
 const run = Math.random().toString(36).slice(2, 8)
@@ -222,6 +223,8 @@ const program = Effect.gen(function* () {
       void connectWithTicket
     }),
   )
+
+  if (process.env["SMOKE_BOT"] === "1") yield* botSteps(baseUrl, a, run, step)
 
   yield* Fiber.interrupt(listener)
 }).pipe(Effect.scoped)

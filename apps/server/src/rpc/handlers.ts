@@ -1,12 +1,7 @@
 import { NawahRpcs, NotFound, type ConversationId, type PersonId } from "@nawah/contracts"
 import { Effect } from "effect"
-import type {
-  AlreadyProcessingMessage,
-  EntityNotAssignedToRunner,
-  MailboxFull,
-  PersistenceError,
-} from "effect/cluster/ClusterError"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
+import { dieCluster } from "../cluster.ts"
 import { Conversation } from "../conversations/Conversation.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
@@ -17,17 +12,6 @@ import { asMember } from "../util.ts"
 import { PeopleService } from "../people/PeopleService.ts"
 import { Presence } from "../presence/Presence.ts"
 import { botHandlers } from "./botHandlers.ts"
-
-/** Cluster delivery failures are our bug, not the caller's: they become defects. */
-type ClusterError = MailboxFull | AlreadyProcessingMessage | PersistenceError | EntityNotAssignedToRunner
-const CLUSTER_TAGS = new Set([
-  "MailboxFull",
-  "AlreadyProcessingMessage",
-  "PersistenceError",
-  "EntityNotAssignedToRunner",
-])
-const dieCluster = <A, E extends { readonly _tag: string }, R>(self: Effect.Effect<A, E, R>) =>
-  Effect.catch(self, (e) => (CLUSTER_TAGS.has(e._tag) ? Effect.die(e) : Effect.fail(e as Exclude<E, ClusterError>)))
 
 /** The handlers of one socket: they run as the `CurrentPerson` its ticket named. */
 export const handlers = Effect.gen(function* () {
@@ -40,6 +24,7 @@ export const handlers = Effect.gen(function* () {
   const events = yield* LiveEvents
   const conversationClient = yield* Conversation.client
   const presenceClient = yield* Presence.client
+  const bot = yield* botHandlers
 
   // When the socket closes, its presence clients leave right away instead of timing out.
   const heartbeatClients = new Set<string>()
@@ -52,7 +37,7 @@ export const handlers = Effect.gen(function* () {
   const inConversation = (conversationId: ConversationId) => conversationClient(conversationId)
 
   return NawahRpcs.of({
-    ...botHandlers,
+    ...bot,
     "me.get": () =>
       people
         .withStatus([me])

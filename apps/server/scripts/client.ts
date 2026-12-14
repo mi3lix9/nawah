@@ -1,4 +1,4 @@
-import { NawahRpcs, type SessionResponse } from "@nawah/contracts"
+import { ConnectorRpcs, NawahRpcs, type SessionResponse } from "@nawah/contracts"
 import { Effect, Layer, type Scope } from "effect"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import { Socket } from "effect/socket"
@@ -51,3 +51,27 @@ export const connectWithTicket = (baseUrl: string, ticket: string): Effect.Effec
 
 export const connect = (baseUrl: string, token: string) =>
   wsTicket(baseUrl, token).pipe(Effect.flatMap((ticket) => connectWithTicket(baseUrl, ticket)))
+
+/** Bun's `WebSocket` takes `{ headers }`, which a connector needs for `Authorization: Bearer`. */
+const BunWebSocket = WebSocket as unknown as new (url: string, init?: unknown) => Socket.WebSocketLike
+const layerBunWebSocket = Layer.succeed(Socket.WebSocketConstructor)((url, options) =>
+  options !== undefined && typeof options === "object" && "headers" in options
+    ? new BunWebSocket(url, { headers: options.headers })
+    : new BunWebSocket(url, options),
+)
+
+const makeConnectorClient = RpcClient.make(ConnectorRpcs)
+export type ConnectorClient = Effect.Success<typeof makeConnectorClient>
+
+/** A connector as the real one dials in: `GET /connector` with its bearer token. Closes with the scope. */
+export const connectConnector = (baseUrl: string, token: string): Effect.Effect<ConnectorClient, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const url = `${baseUrl.replace(/^http/, "ws")}/connector`
+    const protocol = RpcClient.layerProtocolSocket().pipe(
+      Layer.provide(Socket.layerWebSocket(url, { headers: { Authorization: `Bearer ${token}` } })),
+      Layer.provide(layerBunWebSocket),
+      Layer.provide(RpcSerialization.layerJson),
+    )
+    const context = yield* Layer.build(protocol)
+    return yield* makeConnectorClient.pipe(Effect.provide(context))
+  })

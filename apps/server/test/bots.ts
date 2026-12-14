@@ -1,0 +1,149 @@
+import type {
+  PersonId,
+  BotId,
+  CommandResult,
+  ConnectorCommand,
+  ConnectorId,
+  Message,
+  Person,
+  T3ThreadId,
+  TurnEvent,
+  TurnId,
+} from "@nawah/contracts"
+import { Effect, Queue } from "effect"
+import { SqlClient } from "effect/sql"
+import { CurrentPerson } from "../src/auth/CurrentPerson.ts"
+import { Bot } from "../src/bots/Bot.ts"
+import { BotService } from "../src/bots/BotService.ts"
+import { ConnectorRegistry } from "../src/connectors/ConnectorRegistry.ts"
+import { ConnectorService } from "../src/connectors/ConnectorService.ts"
+import { goOffline, goOnline, syncBot } from "../src/connectors/online.ts"
+import { MessageService } from "../src/messages/MessageService.ts"
+import { botHandlers } from "../src/rpc/botHandlers.ts"
+import { eventually, person } from "./support.ts"
+
+type StartTurn = Extract<ConnectorCommand, { _tag: "StartTurn" }>
+
+/** Polls (up to 5 s real time) until `ok` holds for what `read` returns, else fails the test. */
+export const waitFor = <A, E, R>(read: Effect.Effect<A, E, R>, ok: (a: A) => boolean) =>
+  eventually(read, ok).pipe(
+    Effect.flatMap((a) =>
+      ok(a) ? Effect.succeed(a) : Effect.die(`condition not reached, last value: ${JSON.stringify(a)}`),
+    ),
+  )
+
+/** `waitFor` on something that is just read from memory. */
+export const until = <A>(read: () => A, ok: (a: A) => boolean) => waitFor(Effect.sync(read), ok)
+
+/**
+ * A connector without a socket: it registers with the real registry and answers commands like the real
+ * one does (every command gets exactly one result; a StartTurn reports the T3 thread).
+ */
+export const fakeConnector = (connectorId: ConnectorId) =>
+  Effect.gen(function* () {
+    const registry = yield* ConnectorRegistry
+    const session = yield* goOnline(connectorId)
+    const commands: Array<ConnectorCommand> = []
+    const config = { answerStart: true, startError: null as string | null }
+    let threads = 0
+
+    const answer = (cmd: ConnectorCommand): CommandResult | null => {
+      switch (cmd._tag) {
+        case "ListProjects":
+          return {
+            commandId: cmd.commandId,
+            ok: true,
+            error: null,
+            projects: [{ id: "proj-1" as never, name: "Project One", path: "/tmp/p" }],
+          }
+        case "StartTurn":
+          if (!config.answerStart) return null
+          if (config.startError) return { commandId: cmd.commandId, ok: false, error: config.startError }
+          return {
+            commandId: cmd.commandId,
+            ok: true,
+            error: null,
+            t3ThreadId: (cmd.t3ThreadId ?? `t3-thread-${++threads}`) as T3ThreadId,
+          }
+        default:
+          return { commandId: cmd.commandId, ok: true, error: null }
+      }
+    }
+
+    yield* Queue.take(session.queue).pipe(
+      Effect.flatMap((cmd) => {
+        commands.push(cmd)
+        const result = answer(cmd)
+        return result ? registry.complete(session, result) : Effect.void
+      }),
+      Effect.forever,
+      Effect.ignore,
+      Effect.forkScoped,
+    )
+
+    const starts = () => commands.filter((c): c is StartTurn => c._tag === "StartTurn")
+    const fake = {
+      connectorId,
+      commands,
+      config,
+      starts,
+      emit: (botId: BotId, event: (turnId: TurnId) => TurnEvent, nth?: number) =>
+        Effect.gen(function* () {
+          const all = starts()
+          const start = nth === undefined ? all.at(-1) : all[nth]
+          if (!start) return yield* Effect.die("the connector has no StartTurn to answer yet")
+          yield* (yield* Bot.client)(botId).TurnEvent({ event: event(start.turnId) })
+        }),
+      drop: goOffline(session),
+    }
+    return fake
+  })
+
+/** A person with a linked computer (a connector row, as `claim` makes it). */
+export const makeConnector = (owner: Person) =>
+  Effect.gen(function* () {
+    const connectors = yield* ConnectorService
+    const link = yield* connectors.createLink(owner.id)
+    return yield* connectors.claim(link.code, "test-box")
+  })
+
+let handles = 0
+/** An owner, a connector that is online, a Bot on project "proj-1" and its bot-chat. */
+export const botWorld = (replyIn: "mention" | "mention-or-reply" = "mention") =>
+  Effect.gen(function* () {
+    const owner = yield* person("ann")
+    const { connectorId, token } = yield* makeConnector(owner)
+    const fake = yield* fakeConnector(connectorId)
+    const bots = yield* BotService
+    const bot = yield* bots.create(owner.id, {
+      connectorId,
+      t3ProjectId: "proj-1" as never,
+      handle: `pony${(handles++).toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+      displayName: "Pony",
+      replyIn,
+    })
+    yield* syncBot(connectorId)
+    const chat = yield* bots.openChat(owner.id, bot.id)
+    return { owner, connectorId, token, fake, bot, chat }
+  })
+
+export const botStatus = (botId: BotId) =>
+  Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
+    sql<{ state: string; detail: string | null }>`SELECT state, detail FROM bot_status WHERE bot_id = ${botId}`.pipe(
+      Effect.map((r) => r[0]!),
+    ),
+  )
+
+export const turnStates = (botId: BotId) =>
+  Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
+    sql<{ state: string }>`SELECT state FROM bot_turns WHERE bot_id = ${botId} ORDER BY id`.pipe(
+      Effect.map((r) => r.map((x) => x.state)),
+    ),
+  )
+
+/** Main-flow messages of a conversation, oldest first. */
+export const history = (viewer: Person, conversationId: Message["conversationId"]) =>
+  Effect.flatMap(Effect.service(MessageService), (m) => m.list(viewer.id, conversationId, null, 100))
+
+/** The Bot, connector and approval RPC handlers as one person calls them. */
+export const as = (personId: PersonId) => botHandlers.pipe(Effect.provideService(CurrentPerson, { personId }))

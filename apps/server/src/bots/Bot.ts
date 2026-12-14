@@ -1,0 +1,588 @@
+import {
+  ApiError,
+  Approval,
+  ApprovalDecision,
+  ApprovalId,
+  Conflict,
+  ConversationId,
+  Invalid,
+  MessageId,
+  NotFound,
+  PersonId,
+  T3Decision,
+  TurnEvent,
+  TurnId,
+  type BotId,
+  type T3ThreadId,
+} from "@nawah/contracts"
+import { Cause, Effect, Semaphore } from "effect"
+import { Entity } from "effect/cluster"
+import { Rpc } from "effect/rpc"
+import { SqlClient } from "effect/sql"
+import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
+import { ConversationService } from "../conversations/ConversationService.ts"
+import { LiveEvents } from "../events/LiveEvents.ts"
+import { InboxService } from "../inbox/InboxService.ts"
+import { MessageService } from "../messages/MessageService.ts"
+import { asMember, newId, now } from "../util.ts"
+import { ApprovalService } from "./ApprovalService.ts"
+import { BotService } from "./BotService.ts"
+import { buildPrompt, CONTEXT_LIMIT, type Line } from "./prompt.ts"
+import { patternFor } from "./rules.ts"
+import { initial, statusOf, transition, type Effect as MachineEffect, type Event, type Machine } from "./turnMachine.ts"
+
+/**
+ * One entity per Bot (key: botId, SPEC §8.2). It keeps a FIFO of triggers and runs one turn at a
+ * time. The turn's rules live in `turnMachine.ts`; this file runs the effects it asks for.
+ * All state changes happen under one lock, because connector events arrive on other fibers.
+ */
+export const Bot = Entity.make("Bot", [
+  Rpc.make("Trigger", { payload: { conversationId: ConversationId, messageId: MessageId } }),
+  Rpc.make("Stop", { payload: { turnId: TurnId, actor: PersonId }, error: ApiError }),
+  Rpc.make("Decide", {
+    payload: { approvalId: ApprovalId, decision: ApprovalDecision, actor: PersonId },
+    success: Approval,
+    error: ApiError,
+  }),
+  Rpc.make("ConnectorUp"),
+  Rpc.make("ConnectorDown"),
+  Rpc.make("TurnEvent", { payload: { event: TurnEvent } }),
+])
+
+interface Queued {
+  readonly turnId: TurnId
+  readonly conversationId: ConversationId
+  readonly triggerMessageId: MessageId
+  /** Set when the turn was requeued after it had begun: its reply message already exists. */
+  readonly replyId: MessageId | null
+}
+
+interface Run extends Queued {
+  replyId: MessageId | null
+  t3ThreadId: T3ThreadId | null
+  machine: Machine
+  /** The reply text so far (T3 sends the whole text each time). */
+  text: string
+  /** T3 request ids already handled, so a repeated request doesn't ask twice. */
+  readonly seen: Set<string>
+}
+
+export const BotEntityLayer = Bot.toLayer(
+  Effect.gen(function* () {
+    const botId = String((yield* Entity.CurrentAddress).entityId) as BotId
+    const sql = yield* SqlClient.SqlClient
+    const bots = yield* BotService
+    const approvals = yield* ApprovalService
+    const registry = yield* ConnectorRegistry
+    const messages = yield* MessageService
+    const conversations = yield* ConversationService
+    const inbox = yield* InboxService
+    const events = yield* LiveEvents
+    const scope = yield* Effect.scope
+    const lock = Semaphore.makeUnsafe(1)
+
+    const queue: Array<Queued> = []
+    let current: Run | null = null
+    let online = false
+    let lastStatus = ""
+
+    const requireBot = Effect.fnUntraced(function* () {
+      const bot = yield* bots.load(botId)
+      if (!bot) return yield* Effect.die(new NotFound({ what: "bot", id: botId }))
+      return bot
+    })
+
+    const refreshStatus = Effect.gen(function* () {
+      const s = statusOf({ online, current: current?.machine.state ?? null, waiting: queue.length })
+      const key = JSON.stringify(s)
+      if (key === lastStatus) return
+      lastStatus = key
+      yield* bots.setStatus(botId, s)
+    })
+
+    // ---- effects -----------------------------------------------------------
+
+    /** Closes an approval's card for everyone and clears the owner's Inbox item. */
+    const closeApproval = Effect.fnUntraced(function* (approval: Approval, label: string) {
+      const bot = yield* requireBot()
+      const messageId = yield* approvals.messageOf(approval.id)
+      if (messageId) yield* messages.setBody(messageId as MessageId, label, false)
+      const t = yield* now
+      yield* sql`UPDATE inbox_items SET read_at = ${t} WHERE approval_id = ${approval.id} AND read_at IS NULL`
+      yield* events.publish([bot.ownerId], { _tag: "ApprovalUpserted", approval })
+    })
+
+    /** Sends a command nobody waits for (the turn already moved on); a failure only means the computer is gone. */
+    const sendQuietly = (build: Parameters<typeof registry.send>[1]) =>
+      Effect.gen(function* () {
+        const bot = yield* requireBot()
+        yield* registry.send(bot.connectorId, build, "20 seconds")
+      }).pipe(Effect.ignoreCause, Effect.forkIn(scope), Effect.asVoid)
+
+    const promptFor = Effect.fnUntraced(function* (run: Run) {
+      const bot = yield* requireBot()
+      const [conv] = yield* sql<{ kind: string; roomName: string | null }>`
+        SELECT c.kind, r.name AS room_name FROM conversations c LEFT JOIN rooms r ON r.conversation_id = c.id
+        WHERE c.id = ${run.conversationId}`
+      const [trigger] = yield* sql<{ seq: number; body: string; name: string }>`
+        SELECT m.seq, m.body, COALESCE(pe.display_name, bo.display_name, 'Someone') AS name
+        FROM messages m LEFT JOIN people pe ON pe.id = m.author_id LEFT JOIN bots bo ON bo.id = m.author_id
+        WHERE m.id = ${run.triggerMessageId}`
+      const botChat = conv?.kind === "bot-chat"
+      let context: ReadonlyArray<Line> = []
+      if (!botChat && trigger) {
+        // What the Bot missed: since the message that triggered its previous turn here.
+        const [prev] = yield* sql<{ seq: number }>`
+          SELECT COALESCE(max(m.seq), 0) AS seq FROM bot_turns t JOIN messages m ON m.id = t.trigger_message_id
+          WHERE t.bot_id = ${botId} AND t.conversation_id = ${run.conversationId} AND t.id < ${run.turnId}
+            AND t.reply_message_id IS NOT NULL`
+        const rows = yield* sql<Line>`
+          SELECT COALESCE(pe.display_name, bo.display_name, 'Someone') AS name, m.body AS text
+          FROM messages m LEFT JOIN people pe ON pe.id = m.author_id LEFT JOIN bots bo ON bo.id = m.author_id
+          WHERE m.conversation_id = ${run.conversationId} AND m.seq > ${prev?.seq ?? 0} AND m.seq < ${trigger.seq}
+            AND (m.thread_root_id IS NULL OR m.also_sent_to_room) AND m.deleted_at IS NULL
+            AND m.kind IN ('text', 'bot-reply') AND m.author_id <> ${botId} AND m.body <> ''
+          ORDER BY m.seq DESC LIMIT ${CONTEXT_LIMIT}`
+        context = [...rows].reverse()
+      }
+      const [thread] = yield* sql<{ t3ThreadId: string }>`
+        SELECT t3_thread_id FROM bot_turns
+        WHERE bot_id = ${botId} AND conversation_id = ${run.conversationId} AND t3_thread_id IS NOT NULL
+        ORDER BY id DESC LIMIT 1`
+      return {
+        bot,
+        t3ThreadId: (thread?.t3ThreadId ?? null) as T3ThreadId | null,
+        title: botChat ? `Nawah · ${bot.displayName}` : conv?.roomName ? `Nawah · #${conv.roomName}` : "Nawah · chat",
+        text: buildPrompt({
+          botChat,
+          context,
+          trigger: { name: trigger?.name ?? "Someone", text: trigger?.body ?? "" },
+        }),
+      }
+    })
+
+    const runEffect = (run: Run, eff: MachineEffect): Effect.Effect<void, unknown> => {
+      switch (eff._tag) {
+        case "CreateReply":
+          return Effect.gen(function* () {
+            if (run.replyId !== null) return yield* messages.setBody(run.replyId, "", true)
+            const reply = yield* messages.send({
+              conversationId: run.conversationId,
+              authorId: botId,
+              body: "",
+              clientId: null,
+              threadRootId: null,
+              alsoSentToRoom: false,
+              kind: "bot-reply",
+              botTurnId: run.turnId,
+              streaming: true,
+            })
+            run.replyId = reply.id
+            yield* sql`UPDATE bot_turns SET reply_message_id = ${reply.id} WHERE id = ${run.turnId}`
+          })
+
+        case "SendStart":
+          return Effect.gen(function* () {
+            const p = yield* promptFor(run)
+            // The connector answers once; the answer (or its absence) comes back as an event.
+            yield* Effect.gen(function* () {
+              const outcome = yield* registry
+                .send(
+                  p.bot.connectorId,
+                  (commandId) => ({
+                    _tag: "StartTurn",
+                    commandId,
+                    turnId: run.turnId,
+                    projectId: p.bot.t3ProjectId,
+                    t3ThreadId: p.t3ThreadId,
+                    title: p.title,
+                    text: p.text,
+                  }),
+                  "60 seconds",
+                )
+                .pipe(
+                  Effect.map((r) => ({
+                    thread: r.t3ThreadId ?? null,
+                    event: (r.ok && r.t3ThreadId
+                      ? { _tag: "Started", t3ThreadId: r.t3ThreadId }
+                      : { _tag: "StartFailed", error: r.error ?? "T3 didn't start the turn" }) as Event,
+                  })),
+                  Effect.catchTags({
+                    CommandTimeout: () =>
+                      Effect.succeed({
+                        thread: null,
+                        event: { _tag: "StartFailed", error: "Your computer didn't answer in time" } as Event,
+                      }),
+                    // The socket dropped: `ConnectorDown` decides what happens to the turn.
+                    ConnectorOffline: () => Effect.succeed(null),
+                  }),
+                )
+              if (outcome === null) return
+              yield* lock.withPermits(1)(
+                Effect.gen(function* () {
+                  if (outcome.thread)
+                    yield* sql`UPDATE bot_turns SET t3_thread_id = ${outcome.thread} WHERE id = ${run.turnId}`
+                  if (current === run) return yield* step(run, outcome.event)
+                  // The turn was stopped while T3 was still starting it: stop what started.
+                  if (outcome.event._tag === "Started") {
+                    const t3ThreadId = outcome.event.t3ThreadId
+                    yield* sendQuietly((commandId) => ({ _tag: "Stop", commandId, turnId: run.turnId, t3ThreadId }))
+                  }
+                }),
+              )
+            }).pipe(Effect.ignoreCause, Effect.forkIn(scope))
+          })
+
+        case "SaveThread":
+          return Effect.suspend(() => {
+            run.t3ThreadId = eff.t3ThreadId
+            return sql`UPDATE bot_turns SET t3_thread_id = ${eff.t3ThreadId} WHERE id = ${run.turnId}`
+          })
+
+        case "SetReplyText":
+          return Effect.suspend(() => {
+            if (run.replyId === null || eff.text === run.text) return Effect.void
+            run.text = eff.text
+            return messages.setBody(run.replyId, eff.text, true)
+          })
+
+        case "PostStep":
+          return Effect.gen(function* () {
+            if (run.replyId === null) return
+            const body = eff.step.detail ? `${eff.step.title}\n${eff.step.detail}` : eff.step.title
+            yield* messages.send({
+              conversationId: run.conversationId,
+              authorId: botId,
+              body: body.slice(0, 8000),
+              clientId: null,
+              threadRootId: run.replyId,
+              alsoSentToRoom: false,
+              kind: "bot-step",
+              botTurnId: run.turnId,
+              // The step's kind, for the Task thread's icon.
+              ref: eff.step.kind,
+            })
+            yield* events.publish(yield* conversations.participantPersons(run.conversationId), {
+              _tag: "BotStep",
+              botId,
+              turnId: run.turnId,
+              replyMessageId: run.replyId,
+              step: eff.step,
+            })
+          })
+
+        case "CreateApproval":
+          return Effect.gen(function* () {
+            const bot = yield* requireBot()
+            const approval = yield* approvals.create({
+              botId,
+              turnId: run.turnId,
+              conversationId: run.conversationId,
+              t3RequestId: eff.requestId,
+              tool: eff.tool,
+              summary: eff.summary,
+              detail: eff.detail,
+            })
+            // Everyone in the conversation sees that the Bot is waiting; only the owner gets the details.
+            yield* messages.send({
+              conversationId: run.conversationId,
+              authorId: botId,
+              body: "Needs approval",
+              clientId: null,
+              threadRootId: null,
+              alsoSentToRoom: false,
+              kind: "approval",
+              botTurnId: run.turnId,
+              ref: approval.id,
+            })
+            const [item] = yield* inbox.create([
+              {
+                personId: bot.ownerId,
+                kind: "approval",
+                actorId: asMember(botId),
+                conversationId: run.conversationId,
+                approvalId: approval.id,
+                preview: `${bot.displayName} needs approval: ${eff.summary}`.slice(0, 140),
+              },
+            ])
+            yield* events.publish([bot.ownerId], { _tag: "ApprovalUpserted", approval })
+            if (item) yield* events.publish([bot.ownerId], { _tag: "InboxCreated", item })
+          })
+
+        case "AutoRespond":
+          return Effect.suspend(() => {
+            const t3ThreadId = run.t3ThreadId
+            if (t3ThreadId === null) return Effect.void
+            return sendQuietly((commandId) => ({
+              _tag: "Respond",
+              commandId,
+              turnId: run.turnId,
+              t3ThreadId,
+              requestId: eff.requestId,
+              decision: "accept",
+            }))
+          })
+
+        case "SendStop":
+          return Effect.suspend(() => {
+            const t3ThreadId = run.t3ThreadId
+            if (t3ThreadId === null) return Effect.void
+            return sendQuietly((commandId) => ({ _tag: "Stop", commandId, turnId: run.turnId, t3ThreadId }))
+          })
+
+        case "Finalize":
+          return Effect.suspend(() => {
+            if (run.replyId === null) return Effect.void
+            const body =
+              eff.outcome === "completed" ? eff.text || run.text : [run.text, eff.reason].filter((x) => x).join("\n\n")
+            return messages.setBody(run.replyId, body, false)
+          })
+
+        case "ExpirePending":
+          return Effect.gen(function* () {
+            for (const a of yield* approvals.expireForTurn(run.turnId)) yield* closeApproval(a, "Expired")
+          })
+
+        case "Requeue":
+          return Effect.gen(function* () {
+            queue.unshift({
+              turnId: run.turnId,
+              conversationId: run.conversationId,
+              triggerMessageId: run.triggerMessageId,
+              replyId: run.replyId,
+            })
+            run.t3ThreadId = null
+            run.text = ""
+            run.seen.clear()
+            current = null
+            yield* sql`UPDATE bot_turns SET t3_thread_id = NULL WHERE id = ${run.turnId}`
+          })
+
+        case "EndTurn":
+          return Effect.gen(function* () {
+            const t = yield* now
+            yield* sql`UPDATE bot_turns SET ended_at = ${t} WHERE id = ${run.turnId}`
+            if (current === run) current = null
+          })
+      }
+    }
+
+    /** One transition: persist the state, run its effects. A turn that breaks is failed, never left hanging. */
+    const apply = (run: Run, event: Event): Effect.Effect<void> =>
+      Effect.gen(function* () {
+        const next = transition(run.machine, event)
+        const changed = next.machine.state !== run.machine.state
+        run.machine = next.machine
+        if (changed) yield* sql`UPDATE bot_turns SET state = ${next.machine.state} WHERE id = ${run.turnId}`
+        for (const eff of next.effects) yield* runEffect(run, eff)
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logError(`bot ${botId} turn ${run.turnId} broke: ${Cause.pretty(cause)}`).pipe(
+            Effect.andThen(
+              Effect.gen(function* () {
+                const t = yield* now
+                run.machine = { ...run.machine, state: "failed", pending: 0 }
+                yield* sql`UPDATE bot_turns SET state = 'failed', ended_at = ${t} WHERE id = ${run.turnId}`
+                if (run.replyId !== null)
+                  yield* messages.setBody(
+                    run.replyId,
+                    [run.text, "Failed: something went wrong."].filter((x) => x).join("\n\n"),
+                    false,
+                  )
+                if (current === run) current = null
+              }).pipe(Effect.ignoreCause),
+            ),
+          ),
+        ),
+      )
+
+    /** Starts queued turns while the Bot is free and its computer is up. */
+    const pump: Effect.Effect<void> = Effect.gen(function* () {
+      while (current === null && online && queue.length > 0) {
+        const next = queue.shift()!
+        const run: Run = { ...next, t3ThreadId: null, machine: initial, text: "", seen: new Set() }
+        current = run
+        yield* apply(run, { _tag: "Begin" })
+      }
+      yield* refreshStatus
+    })
+
+    const step = (run: Run, event: Event) => apply(run, event).pipe(Effect.andThen(pump))
+
+    // ---- start: pick up where the last activation left off -------------------
+    const bot0 = yield* bots.load(botId)
+    online = bot0 ? yield* registry.isOnline(bot0.connectorId) : false
+    const t0 = yield* now
+    // In-flight turns lost their follower with the previous activation.
+    const lost = yield* sql<{ id: string; replyMessageId: string | null }>`
+      UPDATE bot_turns SET state = 'interrupted', ended_at = ${t0}
+      WHERE bot_id = ${botId} AND state IN ('starting', 'running', 'awaiting-approval')
+      RETURNING id, reply_message_id`
+    for (const turn of lost) {
+      for (const a of yield* approvals.expireForTurn(turn.id as TurnId)) yield* closeApproval(a, "Expired")
+      if (turn.replyMessageId)
+        yield* messages.setBody(turn.replyMessageId as MessageId, "Interrupted: the server restarted.", false)
+    }
+    for (const q of yield* sql<{
+      id: string
+      conversationId: string
+      triggerMessageId: string
+      replyMessageId: string | null
+    }>`SELECT id, conversation_id, trigger_message_id, reply_message_id FROM bot_turns
+       WHERE bot_id = ${botId} AND state = 'queued' ORDER BY id LIMIT 500`)
+      queue.push({
+        turnId: q.id as TurnId,
+        conversationId: q.conversationId as ConversationId,
+        triggerMessageId: q.triggerMessageId as MessageId,
+        replyId: q.replyMessageId as MessageId | null,
+      })
+    yield* pump
+
+    // ---- handlers ------------------------------------------------------------
+    const locked = <A, E>(self: Effect.Effect<A, E>) => lock.withPermits(1)(self)
+    return Bot.of({
+      Trigger: ({ payload }) =>
+        locked(
+          Effect.gen(function* () {
+            if (!(yield* bots.load(botId))) return
+            const turnId = newId("t") as TurnId
+            const t = yield* now
+            yield* sql`
+              INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, started_at)
+              VALUES (${turnId}, ${botId}, ${payload.conversationId}, ${payload.messageId}, 'queued', ${t})`
+            queue.push({
+              turnId,
+              conversationId: payload.conversationId,
+              triggerMessageId: payload.messageId,
+              replyId: null,
+            })
+            yield* pump
+          }),
+        ).pipe(Effect.orDie),
+
+      ConnectorUp: () =>
+        locked(
+          Effect.suspend(() => {
+            online = true
+            return pump
+          }),
+        ).pipe(Effect.orDie),
+
+      ConnectorDown: () =>
+        locked(
+          Effect.gen(function* () {
+            online = false
+            if (current) yield* step(current, { _tag: "ConnectorLost" })
+            else yield* refreshStatus
+          }),
+        ).pipe(Effect.orDie),
+
+      TurnEvent: ({ payload: { event } }) =>
+        locked(
+          Effect.gen(function* () {
+            const run = current
+            if (!run || run.turnId !== event.turnId) return
+            switch (event._tag) {
+              case "ApprovalRequested": {
+                if (run.seen.has(event.requestId)) return
+                run.seen.add(event.requestId)
+                const allowed = yield* approvals.isAllowed(botId, event.tool, event.summary)
+                return yield* step(
+                  run,
+                  allowed
+                    ? { _tag: "AutoAllowed", requestId: event.requestId, summary: event.summary }
+                    : {
+                        _tag: "ApprovalNeeded",
+                        requestId: event.requestId,
+                        tool: event.tool,
+                        summary: event.summary,
+                        detail: event.detail,
+                      },
+                )
+              }
+              default:
+                // Text, Step, Completed, Failed and Stopped are machine events as they come.
+                return yield* step(run, event)
+            }
+          }),
+        ).pipe(Effect.orDie),
+
+      Stop: ({ payload }) =>
+        locked(
+          Effect.gen(function* () {
+            yield* bots.requireOwner(payload.actor, botId)
+            if (current?.turnId === payload.turnId) return yield* step(current, { _tag: "StopRequested" })
+            const i = queue.findIndex((q) => q.turnId === payload.turnId)
+            if (i < 0) return yield* new NotFound({ what: "turn", id: payload.turnId })
+            queue.splice(i, 1)
+            const t = yield* now
+            yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${payload.turnId}`
+            yield* refreshStatus
+          }),
+        ).pipe(Effect.catchTag("SqlError", (e) => Effect.die(e))),
+
+      Decide: ({ payload }) =>
+        locked(
+          Effect.gen(function* () {
+            const bot = yield* bots.requireOwner(payload.actor, botId)
+            const found = yield* approvals.find(payload.approvalId)
+            if (!found || found.approval.botId !== botId)
+              return yield* new NotFound({ what: "approval", id: payload.approvalId })
+            const a = found.approval
+            const run = current
+            if (a.state !== "pending" || !run || run.turnId !== a.turnId)
+              return yield* new Conflict({ message: "This request was already answered or has expired" })
+            const t3ThreadId = run.t3ThreadId
+            if (t3ThreadId === null)
+              return yield* new Invalid({ message: "The Bot is still starting, try again in a moment" })
+            const decision: T3Decision =
+              payload.decision === "allow-once"
+                ? "accept"
+                : payload.decision === "always-allow"
+                  ? "acceptAlways"
+                  : "decline"
+            const result = yield* registry
+              .send(
+                bot.connectorId,
+                (commandId) => ({
+                  _tag: "Respond",
+                  commandId,
+                  turnId: run.turnId,
+                  t3ThreadId,
+                  requestId: a.t3RequestId,
+                  decision,
+                }),
+                "20 seconds",
+              )
+              .pipe(
+                Effect.catchTags({
+                  ConnectorOffline: () => Effect.fail(new Invalid({ message: "Your computer is offline" })),
+                  CommandTimeout: () => Effect.fail(new Invalid({ message: "Your computer didn't answer" })),
+                }),
+              )
+            if (!result.ok) return yield* new Invalid({ message: result.error ?? "T3 didn't take the answer" })
+            const settled = yield* approvals.settle(
+              a.id,
+              payload.decision === "deny" ? "denied" : "allowed",
+              payload.actor,
+            )
+            if (!settled) return yield* new Conflict({ message: "This request was already answered or has expired" })
+            if (payload.decision === "always-allow")
+              yield* approvals.addRule(botId, a.tool, patternFor(a.summary), payload.actor)
+            yield* closeApproval(
+              settled,
+              payload.decision === "deny"
+                ? "Denied"
+                : payload.decision === "always-allow"
+                  ? "Always allowed"
+                  : "Allowed",
+            )
+            yield* step(run, { _tag: "Decided" })
+            return settled
+          }),
+        ).pipe(Effect.catchTag("SqlError", (e) => Effect.die(e))),
+    })
+  }).pipe(Effect.orDie),
+  // A turn can wait a long time for an approval; the entity must outlive that.
+  { maxIdleTime: "12 hours" },
+)

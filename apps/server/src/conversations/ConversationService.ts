@@ -69,6 +69,8 @@ export class ConversationService extends Context.Service<
     /** The home row of one Group for one person, if they are in it. */
     groupRow(me: PersonId, groupId: GroupId): Effect.Effect<HomeRow | null>
     openChat(me: PersonId, other: PersonId): Effect.Effect<Conversation, NotFound | Invalid>
+    /** The 1:1 between a person and a Bot, created on first use. The caller has checked the person may open it. */
+    openBotChat(me: PersonId, botId: BotId): Effect.Effect<Conversation>
     createGroupChat(
       me: PersonId,
       personIds: ReadonlyArray<PersonId>,
@@ -262,6 +264,29 @@ export class ConversationService extends Context.Service<
         return toConversation(row!)
       })
 
+      const openBotChat = Effect.fn("ConversationService.openBotChat")(function* (me: PersonId, botId: BotId) {
+        const key = `${me}:${botId}`
+        const t = yield* now
+        const created = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const [row] = yield* sql<{ id: string }>`
+              INSERT INTO conversations (id, kind, bot_id, pair_key, created_at) VALUES (${newId("c")}, 'bot-chat', ${botId}, ${key}, ${t})
+              ON CONFLICT (pair_key) DO NOTHING RETURNING id`
+              if (!row) return null
+              yield* sql`INSERT INTO participants (conversation_id, member_id) VALUES (${row.id}, ${me}), (${row.id}, ${botId})`
+              return row.id
+            }),
+          )
+          .pipe(Effect.orDie)
+        const [row] =
+          yield* sql<ConversationRow>`SELECT ${sql.unsafe(CONVERSATION_COLUMNS)} FROM conversations c WHERE c.pair_key = ${key}`.pipe(
+            Effect.orDie,
+          )
+        if (created) yield* publishRows([me], created as ConversationId)
+        return toConversation(row!)
+      })
+
       const createGroupChat = Effect.fn("ConversationService.createGroupChat")(function* (
         me: PersonId,
         personIds: ReadonlyArray<PersonId>,
@@ -314,6 +339,7 @@ export class ConversationService extends Context.Service<
         home: (me) => homeRows(me, null),
         groupRow: (me, groupId) => homeRows(me, null, groupId).pipe(Effect.map((rows) => rows[0] ?? null)),
         openChat,
+        openBotChat,
         createGroupChat,
         markRead,
       })

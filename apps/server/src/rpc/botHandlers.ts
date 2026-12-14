@@ -1,23 +1,67 @@
-import { Invalid } from "@nawah/contracts"
+import {
+  NotFound,
+  type ApprovalDecision,
+  type ApprovalId,
+  type ApprovalRuleId,
+  type BotId,
+  type ConnectorId,
+  type ReplyIn,
+  type T3ProjectId,
+  type TurnId,
+} from "@nawah/contracts"
 import { Effect } from "effect"
+import { CurrentPerson } from "../auth/CurrentPerson.ts"
+import { ApprovalService } from "../bots/ApprovalService.ts"
+import { Bot } from "../bots/Bot.ts"
+import { BotService } from "../bots/BotService.ts"
+import { dieCluster } from "../cluster.ts"
+import { ConnectorService } from "../connectors/ConnectorService.ts"
+import { syncBot, wentOffline } from "../connectors/online.ts"
 
-const notYet = Effect.fail(new Invalid({ message: "Bots arrive in round 2" }))
+/** Connector, Bot and approval RPCs of one socket: they run as the `CurrentPerson`. */
+export const botHandlers = Effect.gen(function* () {
+  const { personId: me } = yield* CurrentPerson
+  const connectors = yield* ConnectorService
+  const bots = yield* BotService
+  const approvals = yield* ApprovalService
+  const botClient = yield* Bot.client
 
-/** Bot, connector and approval RPCs. Round 2 (S3) replaces these with the real thing. */
-export const botHandlers = {
-  "connectors.list": () => Effect.succeed([]),
-  "connectors.createLink": () => notYet,
-  "connectors.revoke": () => notYet,
-  "connectors.projects": () => notYet,
-  "bots.list": () => Effect.succeed([]),
-  "bots.create": () => notYet,
-  "bots.update": () => notYet,
-  "bots.delete": () => notYet,
-  "bots.openChat": () => notYet,
-  "bots.stop": () => notYet,
-  "approvals.get": () => notYet,
-  "approvals.pending": () => Effect.succeed([]),
-  "approvals.decide": () => notYet,
-  "approvals.rules": () => notYet,
-  "approvals.removeRule": () => notYet,
-}
+  return {
+    "connectors.list": () => connectors.list(me),
+    "connectors.createLink": () => connectors.createLink(me),
+    "connectors.revoke": (p: { connectorId: ConnectorId }) =>
+      connectors.revoke(me, p.connectorId).pipe(Effect.andThen(wentOffline(p.connectorId))),
+    "connectors.projects": (p: { connectorId: ConnectorId }) => connectors.projects(me, p.connectorId),
+
+    "bots.list": () => bots.list(me),
+    "bots.create": (p: {
+      connectorId: ConnectorId
+      t3ProjectId: T3ProjectId
+      handle: string
+      displayName: string
+      replyIn: ReplyIn
+    }) => bots.create(me, p).pipe(Effect.tap((bot) => syncBot(bot.connectorId))),
+    "bots.update": (p: { botId: BotId; displayName: string; replyIn: ReplyIn }) =>
+      bots.update(me, p.botId, p.displayName, p.replyIn),
+    "bots.delete": (p: { botId: BotId }) => bots.remove(me, p.botId),
+    "bots.openChat": (p: { botId: BotId }) => bots.openChat(me, p.botId),
+    "bots.stop": (p: { botId: BotId; turnId: TurnId }) =>
+      bots
+        .requireOwner(me, p.botId)
+        .pipe(Effect.andThen(botClient(p.botId).Stop({ turnId: p.turnId, actor: me }).pipe(dieCluster))),
+
+    "approvals.get": (p: { approvalId: ApprovalId }) => approvals.get(me, p.approvalId),
+    "approvals.pending": () => approvals.pending(me),
+    "approvals.decide": (p: { approvalId: ApprovalId; decision: ApprovalDecision }) =>
+      Effect.gen(function* () {
+        const found = yield* approvals.find(p.approvalId)
+        if (!found) return yield* new NotFound({ what: "approval", id: p.approvalId })
+        // The entity checks ownership again; this keeps a stranger from poking any Bot's entity.
+        return yield* botClient(found.approval.botId)
+          .Decide({ approvalId: p.approvalId, decision: p.decision, actor: me })
+          .pipe(dieCluster)
+      }),
+    "approvals.rules": (p: { botId: BotId }) => approvals.rules(me, p.botId),
+    "approvals.removeRule": (p: { ruleId: ApprovalRuleId }) => approvals.removeRule(me, p.ruleId),
+  }
+})
