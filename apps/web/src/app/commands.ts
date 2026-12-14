@@ -6,7 +6,7 @@ import { Command } from "effect/ui"
 import { type ApiPayload, type ApiTag, type ClientFailure, describeFailure, NawahClient } from "../client/NawahClient.ts"
 import { writePref } from "../client/session.ts"
 import { Message } from "./messages.ts"
-import { ClearAfter, Theme } from "./model.ts"
+import { Busy, ClearAfter, Theme } from "./model.ts"
 
 const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) =>
   Effect.gen(function* () {
@@ -17,11 +17,12 @@ const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) =>
 const orFailed = <A, E extends Parameters<typeof describeFailure>[0]>(
   effect: Effect.Effect<A, E>,
   f: (a: A) => Message,
+  busy?: string,
 ) =>
   effect.pipe(
     Effect.match({
       onSuccess: f,
-      onFailure: (e) => Message.Failed({ reason: describeFailure(e) }),
+      onFailure: (e) => Message.Failed({ reason: describeFailure(e), ...(busy ? { busy } : {}) }),
     }),
   )
 
@@ -212,14 +213,18 @@ export const CreateGroupChat = Command.make(
   "CreateGroupChat",
   { args: { personIds: Schema.Array(Id), title: Schema.NullOr(Schema.String) } },
   ({ personIds, title }) =>
-    orFailed(call("groupChats.create", { personIds: personIds as never, title }), (c) =>
-      Message.OpenedConversation({ conversationId: c.id }),
+    orFailed(
+      call("groupChats.create", { personIds: personIds as never, title }),
+      (c) => Message.OpenedConversation({ conversationId: c.id }),
+      Busy.createGroupChat,
     ),
 )
 
 export const CreateGroup = Command.make("CreateGroup", { args: { name: Schema.String } }, ({ name }) =>
-  orFailed(call("groups.create", { name, firstRoomName: "general" }), (r) =>
-    Message.OpenedGroup({ groupId: r.group.id }),
+  orFailed(
+    call("groups.create", { name, firstRoomName: "general" }),
+    (r) => Message.OpenedGroup({ groupId: r.group.id }),
+    Busy.createGroup,
   ),
 )
 
@@ -230,6 +235,7 @@ export const CreateRoom = Command.make(
     orFailed(
       call("groups.createRoom", { groupId: groupId as never, name, sectionId: sectionId as never, topic: null }),
       (room) => Message.CreatedRoom({ room }),
+      Busy.createRoom,
     ),
 )
 
@@ -269,19 +275,25 @@ export const PreviewInvite = Command.make("PreviewInvite", { args: { code: Schem
 )
 
 export const Join = Command.make("Join", { args: { code: Schema.String } }, ({ code }) =>
-  orFailed(call("groups.join", { code }), (group) => Message.OpenedGroup({ groupId: group.id })),
+  orFailed(call("groups.join", { code }), (group) => Message.OpenedGroup({ groupId: group.id }), Busy.join),
 )
 
 // ---- bots and approvals ------------------------------------------------------------
 
 export const Decide = Command.make("Decide", { args: { approvalId: Id, decision: ApprovalDecision } }, (a) =>
-  orFailed(call("approvals.decide", { approvalId: a.approvalId as never, decision: a.decision }), (approval) =>
-    Message.Decided({ approval }),
+  orFailed(
+    call("approvals.decide", { approvalId: a.approvalId as never, decision: a.decision }),
+    (approval) => Message.Decided({ approval }),
+    Busy.decide(a.approvalId),
   ),
 )
 
 export const StopBot = Command.make("StopBot", { args: { botId: Id, turnId: Id } }, (a) =>
-  orFailed(call("bots.stop", { botId: a.botId as never, turnId: a.turnId as never }), () => Message.Ignored()),
+  orFailed(
+    call("bots.stop", { botId: a.botId as never, turnId: a.turnId as never }),
+    () => Message.Stopped({ turnId: a.turnId }),
+    Busy.stop(a.turnId),
+  ),
 )
 
 export const ScrollTo = Command.make("ScrollTo", { args: { elementId: Schema.String } }, ({ elementId }) =>
@@ -439,6 +451,7 @@ export const CreateBot = Command.make(
         replyIn: a.replyIn,
       }).pipe(Effect.flatMap((bot) => call("bots.openChat", { botId: bot.id }))),
       (c) => Message.OpenedConversation({ conversationId: c.id }),
+      Busy.createBot,
     ),
 )
 

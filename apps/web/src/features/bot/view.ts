@@ -3,7 +3,7 @@ import { Avatar, BotBadge, Button, Icon } from "@nawah/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
-import type { Model } from "../../app/model.ts"
+import { Busy, type Model } from "../../app/model.ts"
 import { botStateWords, directory, pendingApprovalsFor, runningTurn, whoOf } from "../../app/select.ts"
 import { sameId } from "../../client/live.ts"
 import type { ConversationView } from "../../client/store.ts"
@@ -59,6 +59,7 @@ export const BotHeader = (h: H, model: Model, view: ConversationView, back: View
       ? Button(h, "danger")
           .class("h-8 px-3")
           .attr("aria-label", `Stop ${b.bot.displayName}`)
+          .disabled(model.ui.busy.includes(Busy.stop(turn.botTurnId ?? "")))
           .on("click", Message.ClickedStop({ botId: b.bot.id, turnId: turn.botTurnId ?? "" }))
           .children(h.span.class("h-2.5 w-2.5 rounded-sm bg-[var(--danger)]"), "Stop")
       : null,
@@ -106,6 +107,7 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
   const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0] : "the owner"
   const state = approval?.state ?? "pending"
   const pending = state === "pending"
+  const deciding = approval !== undefined && model.ui.busy.includes(Busy.decide(approval.id))
   const decidedWords =
     state === "allowed"
       ? `Allowed${approval?.decidedBy && sameId(approval.decidedBy, model.store.me?.person.id) ? " by you" : ""}`
@@ -146,12 +148,15 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
         ? mine
           ? h.div.class("mt-3 flex flex-wrap gap-2").children(
               Button(h, "primary")
+                .disabled(deciding)
                 .on("click", Message.ClickedDecide({ approvalId: approval.id, decision: "allow-once" }))
                 .children(Icon(h, "check", 16), "Allow once"),
               Button(h, "secondary")
+                .disabled(deciding)
                 .on("click", Message.ClickedDecide({ approvalId: approval.id, decision: "always-allow" }))
                 .children("Always allow"),
               Button(h, "danger")
+                .disabled(deciding)
                 .on("click", Message.ClickedDecide({ approvalId: approval.id, decision: "deny" }))
                 .children(Icon(h, "close", 16), "Deny"),
             )

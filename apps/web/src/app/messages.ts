@@ -58,7 +58,8 @@ const ShellMessages = {
   DraggedListEdge: { width: Schema.Number },
   EndedListDrag: {},
   PressedEscape: {},
-  Failed: { reason: Schema.String },
+  /** `busy` names the in-flight action that failed, so it can be tried again. */
+  Failed: { reason: Schema.String, busy: Schema.optionalKey(Schema.String) },
   FailedLoad: { id: Schema.String },
   ClearedToast: { id: Schema.Number },
   ClickedDismissToast: {},
@@ -118,6 +119,7 @@ const BotMessages = {
   ClickedDecide: { approvalId: Schema.String, decision: ApprovalDecision },
   Decided: { approval: Approval },
   ClickedStop: { botId: Schema.String, turnId: Schema.String },
+  Stopped: { turnId: Schema.String },
   ClickedReview: { approvalId: Schema.String },
 }
 

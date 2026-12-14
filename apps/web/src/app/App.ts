@@ -20,7 +20,7 @@ import {
 import { view } from "../shell/view.ts"
 import * as C from "./commands.ts"
 import { Message, replyInValue } from "./messages.ts"
-import { initialModel, initialUi, Model, Sheet, Theme, type Model as ModelT } from "./model.ts"
+import { Busy, initialModel, initialUi, Model, Sheet, Theme, type Model as ModelT } from "./model.ts"
 import { AppRoute, Nav } from "./route.ts"
 import { openConversationId } from "./select.ts"
 
@@ -75,6 +75,17 @@ const withToast = (model: ModelT, text: string): { model: ModelT; cmds: Array<Cm
   const id = (model.ui.toast?.id ?? 0) + 1
   return { model: { ...model, ui: { ...model.ui, toast: { id, text } } }, cmds: [C.ExpireToast.make({ id })] }
 }
+
+/** Runs `cmd` unless the action `key` is already in flight (SPEC: one Group per click). */
+const once = (model: ModelT, key: string, cmd: Cmd): { model: ModelT; cmds: Array<Cmd> } =>
+  model.ui.busy.includes(key)
+    ? { model, cmds: [] }
+    : { model: { ...model, ui: { ...model.ui, busy: [...model.ui.busy, key] } }, cmds: [cmd] }
+
+const done = (model: ModelT, ...keys: ReadonlyArray<string>): ModelT => ({
+  ...model,
+  ui: { ...model.ui, busy: model.ui.busy.filter((k) => !keys.includes(k)) },
+})
 
 const signedOut = (model: ModelT): ModelT => ({
   ...model,
@@ -220,8 +231,8 @@ export const App = Html.component({
       if (u.threadRootId) return $.evolve({ ui: { ...u, threadRootId: null } })
       return $.model
     },
-    Failed: ($, { reason }) => {
-      const t = withToast($.model, reason)
+    Failed: ($, { reason, busy }) => {
+      const t = withToast(busy ? done($.model, busy) : $.model, reason)
       return $.set(t.model).run(...t.cmds)
     },
     FailedLoad: ($, { id }) => $.evolve({ ui: (u) => ({ ...u, missing: id }) }),
@@ -289,10 +300,15 @@ export const App = Html.component({
     SubmittedRoom: ($) => {
       const sheet = $.model.ui.sheet
       if (sheet?._tag !== "AddRoom" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(sheet.name)) return $.model
-      return $.run(C.CreateRoom.make({ groupId: sheet.groupId, name: sheet.name, sectionId: sheet.sectionId || null }))
+      const r = once(
+        $.model,
+        Busy.createRoom,
+        C.CreateRoom.make({ groupId: sheet.groupId, name: sheet.name, sectionId: sheet.sectionId || null }),
+      )
+      return $.set(r.model).run(...r.cmds)
     },
     CreatedRoom: ($, { room }) =>
-      $.evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(
+      $.set(done($.model, Busy.createRoom)).evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(
         go(Nav.Room.push({ params: { groupId: room.groupId, roomId: room.id } })),
       ),
     ClickedAddBot: ($, { groupId }) =>
@@ -441,15 +457,24 @@ export const App = Html.component({
     ClickedOpenChat: ($, { personId }) => $.run(C.OpenChat.make({ personId })),
     ClickedOpenBotChat: ($, { botId }) => $.run(C.OpenBotChat.make({ botId })),
     OpenedConversation: ($, { conversationId }) =>
-      $.evolve({ ui: (u) => ({ ...u, newQuery: "", newResults: [], newPicked: [], newTitle: "" }) }).run(
+      $.set(done($.model, Busy.createGroupChat, Busy.createBot)).evolve({ ui: (u) => ({ ...u, newQuery: "", newResults: [], newPicked: [], newTitle: "" }) }).run(
         go(Nav.Conversation.push({ params: { conversationId } })),
       ),
 
     // ---- bots and approvals ---------------------------------------------------------------
-    ClickedDecide: ($, { approvalId, decision }) => $.run(C.Decide.make({ approvalId, decision })),
+    ClickedDecide: ($, { approvalId, decision }) => {
+      const r = once($.model, Busy.decide(approvalId), C.Decide.make({ approvalId, decision }))
+      return $.set(r.model).run(...r.cmds)
+    },
     Decided: ($, { approval }) =>
-      $.evolve({ store: (s) => ({ ...s, approvals: { ...s.approvals, [approval.id]: approval } }) }),
-    ClickedStop: ($, { botId, turnId }) => $.run(C.StopBot.make({ botId, turnId })),
+      $.set(done($.model, Busy.decide(approval.id))).evolve({
+        store: (s) => ({ ...s, approvals: { ...s.approvals, [approval.id]: approval } }),
+      }),
+    ClickedStop: ($, { botId, turnId }) => {
+      const r = once($.model, Busy.stop(turnId), C.StopBot.make({ botId, turnId }))
+      return $.set(r.model).run(...r.cmds)
+    },
+    Stopped: ($, { turnId }) => $.set(done($.model, Busy.stop(turnId))),
     ClickedReview: ($, { approvalId }) => $.run(C.ScrollTo.make({ elementId: `approval-${approvalId}` })),
 
     // ---- inbox -----------------------------------------------------------------------
@@ -595,16 +620,21 @@ export const App = Html.component({
     SubmittedGroupChat: ($) => {
       const u = $.model.ui
       if (u.newPicked.length < 2) return $.model
-      return $.run(
+      const r = once(
+        $.model,
+        Busy.createGroupChat,
         C.CreateGroupChat.make({ personIds: u.newPicked.map((p) => p.person.id), title: u.newTitle.trim() || null }),
       )
+      return $.set(r.model).run(...r.cmds)
     },
     SubmittedGroup: ($) => {
       const name = $.model.ui.newGroupName.trim()
-      return name === "" ? $.model : $.run(C.CreateGroup.make({ name }))
+      if (name === "") return $.model
+      const r = once($.model, Busy.createGroup, C.CreateGroup.make({ name }))
+      return $.set(r.model).run(...r.cmds)
     },
     OpenedGroup: ($, { groupId }) =>
-      $.evolve({ ui: (u) => ({ ...u, newGroupName: "" }) }).run(go(Nav.Group.push({ params: { groupId } }))),
+      $.set(done($.model, Busy.createGroup, Busy.join)).evolve({ ui: (u) => ({ ...u, newGroupName: "" }) }).run(go(Nav.Group.push({ params: { groupId } }))),
     ChangedBotField: ($, { field, value }) => {
       const v =
         field === "handle"
@@ -633,7 +663,9 @@ export const App = Html.component({
         const t = withToast($.model, "Pick a computer and project, a handle of 3–30 characters and a name.")
         return $.set(t.model).run(...t.cmds)
       }
-      return $.run(
+      const r = once(
+        $.model,
+        Busy.createBot,
         C.CreateBot.make({
           connectorId: b.connectorId,
           projectId,
@@ -642,12 +674,16 @@ export const App = Html.component({
           replyIn: b.replyIn,
         }),
       )
+      return $.set(r.model).run(...r.cmds)
     },
 
     // ---- join -----------------------------------------------------------------------------
     LoadedInvite: ($, { preview }) => $.evolve({ ui: (u) => ({ ...u, join: { preview, error: null } }) }),
     FailedInvite: ($, { reason }) => $.evolve({ ui: (u) => ({ ...u, join: { preview: null, error: reason } }) }),
-    ClickedJoin: ($, { code }) => $.run(C.Join.make({ code })),
+    ClickedJoin: ($, { code }) => {
+      const r = once($.model, Busy.join, C.Join.make({ code }))
+      return $.set(r.model).run(...r.cmds)
+    },
   },
   subscriptions: ({ model }) => [
     Router.subscription(AppRoute, model.route, (route) => Message.ChangedRoute({ route })),

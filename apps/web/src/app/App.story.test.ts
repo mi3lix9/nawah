@@ -87,3 +87,46 @@ describe("Bots", () => {
     assert.strictEqual(s.model.ui.toast?.text, "Bot deleted")
   })
 })
+
+describe("in-flight guard (D8)", () => {
+  const withName = (m: Model): Model => ({ ...m, ui: { ...m.ui, newGroupName: "Team" } })
+
+  it("a second Create Group while the first runs does nothing", () => {
+    const s = signedIn(AppRoute.New(), withName)
+    s.send(Message.SubmittedGroup()).expectExact(C.CreateGroup).keepPending(C.CreateGroup).send(Message.SubmittedGroup()).expectExact(C.CreateGroup)
+    // a failure frees it for a retry
+    s.resolve(C.CreateGroup, Message.Failed({ reason: "Offline", busy: "create-group" }))
+    s.expectExact(C.ExpireToast).keepPending(C.ExpireToast)
+    s.send(Message.SubmittedGroup()).expectExact(C.ExpireToast, C.CreateGroup)
+  })
+
+  it("decide, join, stop, room, group chat and Bot are guarded too", () => {
+    const decide = Message.ClickedDecide({ approvalId: "a1", decision: "allow-once" })
+    signedIn().send(decide).expectExact(C.Decide).keepPending(C.Decide).send(decide).expectExact(C.Decide)
+    const join = Message.ClickedJoin({ code: "abc" })
+    signedIn().send(join).expectExact(C.Join).keepPending(C.Join).send(join).expectExact(C.Join)
+    const stop = Message.ClickedStop({ botId: "b1", turnId: "t1" })
+    signedIn().send(stop).expectExact(C.StopBot).keepPending(C.StopBot).send(stop).expectExact(C.StopBot)
+    const room = (m: Model): Model => ({
+      ...m,
+      ui: { ...m.ui, sheet: { _tag: "AddRoom", groupId: "g1", name: "dev", sectionId: "" } },
+    })
+    signedIn(AppRoute.Home(), room).send(Message.SubmittedRoom()).expectExact(C.CreateRoom).keepPending(C.CreateRoom).send(Message.SubmittedRoom()).expectExact(C.CreateRoom)
+    const picked = (m: Model): Model => ({
+      ...m,
+      ui: { ...m.ui, newPicked: [{} as never, {} as never].map((_, i) => ({ person: { id: `p${i}` } }) as never) },
+    })
+    signedIn(AppRoute.New(), picked)
+      .send(Message.SubmittedGroupChat())
+      .expectExact(C.CreateGroupChat)
+      .keepPending(C.CreateGroupChat)
+      .send(Message.SubmittedGroupChat())
+      .expectExact(C.CreateGroupChat)
+    const bot = (m: Model): Model => ({
+      ...m,
+      store: { ...m.store, projects: { k1: [{ id: "pr1" } as never] } },
+      ui: { ...m.ui, bot: { connectorId: "k1", projectId: "", handle: "atlas", displayName: "Atlas", replyIn: "mention" } },
+    })
+    signedIn(AppRoute.New(), bot).send(Message.SubmittedBot()).expectExact(C.CreateBot).keepPending(C.CreateBot).send(Message.SubmittedBot()).expectExact(C.CreateBot)
+  })
+})
