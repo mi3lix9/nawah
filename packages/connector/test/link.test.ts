@@ -211,10 +211,10 @@ describe("connector ⇄ Nawah", () => {
     ),
   )
 
-  it.live("a replayed StartTurn for a turn already running is not run twice", () =>
+  it.live("a StartTurn replayed after a reconnect is not run twice, and the turn is still followed", () =>
     Effect.scoped(
       Effect.gen(function* () {
-        const { nawah, t3 } = yield* linked()
+        const { nawah, t3, proxy } = yield* linked()
         const start1 = cmd({
           _tag: "StartTurn",
           commandId: "c1",
@@ -226,10 +226,18 @@ describe("connector ⇄ Nawah", () => {
         })
         nawah.send(start1)
         yield* until("first result", () => nawah.results.length === 1)
+        proxy.dropAll()
+        yield* until("second hello", () => nawah.hellos.length === 2)
         nawah.send(cmd({ ...start1, commandId: "c2" }))
         yield* until("second result", () => nawah.results.length === 2)
         expect(nawah.results[1]?.t3ThreadId).toBe(nawah.results[0]?.t3ThreadId)
         expect(t3.commands.filter((c) => c.type === "message.dispatch")).toHaveLength(1)
+        // The first socket's follower died with it; the replay follows the turn again.
+        const threadId = nawah.results[0]?.t3ThreadId as string
+        const dispatched = t3.of("message.dispatch", threadId)[0]
+        const messageId = dispatched && "messageId" in dispatched ? dispatched.messageId : ""
+        t3.emit(threadId, "run.updated", { id: "run-1", userMessageId: messageId, status: "completed" })
+        yield* until("Completed", () => nawah.events.some((e) => e._tag === "Completed"))
       }),
     ),
   )

@@ -4,7 +4,7 @@ import * as Socket from "effect/socket/Socket"
 import { ClaimResponse, ConnectorRevoked, ConnectorRpcs } from "@nawah/contracts"
 import { backoff } from "./backoff.ts"
 import { layerBunWebSocketConstructor } from "./bunSocket.ts"
-import { makeRunner } from "./runner.ts"
+import { makeRunner, type Turns } from "./runner.ts"
 import { T3Client } from "./t3/T3Client.ts"
 
 export class ClaimError extends Schema.TaggedError<ClaimError>()("ClaimError", { message: Schema.String }) {}
@@ -35,7 +35,7 @@ export interface SessionInfo {
 }
 
 /** One socket to Nawah: hello, then commands until the stream or socket ends. Followers end with it. */
-const session = (info: SessionInfo, onHello: Effect.Effect<void>) =>
+const session = (info: SessionInfo, onHello: Effect.Effect<void>, turns: Turns) =>
   Effect.scoped(
     Effect.gen(function* () {
       const context = yield* Layer.build(
@@ -56,7 +56,7 @@ const session = (info: SessionInfo, onHello: Effect.Effect<void>) =>
         connectorVersion: info.connectorVersion,
       })
       yield* onHello
-      const runner = yield* makeRunner
+      const runner = yield* makeRunner(turns)
       const sink = {
         result: (result: Parameters<(typeof client)["connector.result"]>[0]) => client["connector.result"](result),
         turnEvent: (event: Parameters<(typeof client)["connector.turnEvent"]>[0]["event"]) =>
@@ -80,8 +80,13 @@ export const keepLinked = (
 ): Effect.Effect<LinkEnd, never, T3Client> =>
   Effect.gen(function* () {
     const attempts = yield* Ref.make(0)
+    const turns: Turns = new Map()
     while (true) {
-      const outcome = yield* session(info, Ref.set(attempts, 0).pipe(Effect.andThen(log("connected to Nawah")))).pipe(
+      const outcome = yield* session(
+        info,
+        Ref.set(attempts, 0).pipe(Effect.andThen(log("connected to Nawah"))),
+        turns,
+      ).pipe(
         Effect.as("closed" as const),
         Effect.catch((e) => Effect.succeed(e instanceof ConnectorRevoked ? ("revoked" as const) : e)),
       )
