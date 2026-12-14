@@ -3,7 +3,7 @@ import { RpcClient, RpcSerialization } from "effect/rpc"
 import * as Socket from "effect/socket/Socket"
 import type { T3Project, TurnEvent } from "@nawah/contracts"
 import { backoff } from "../backoff.ts"
-import { makeTurnMapper } from "./mapEvents.ts"
+import { makeTurnMapper, QUESTION_REASON } from "./mapEvents.ts"
 import {
   T3_METHODS,
   T3_PROTOCOL_VERSION,
@@ -191,6 +191,12 @@ const make = (config: T3Config): T3Client["Service"] => {
             subscribeThread(threadId).pipe(
               Stream.mapError(toT3Error),
               Stream.flatMap((item) => Stream.fromIterable(mapper.push(item))),
+              // An unanswerable question leaves T3 waiting forever: stop the thread before reporting.
+              Stream.tap((e) =>
+                e._tag === "Failed" && e.reason === QUESTION_REASON
+                  ? dispatch({ type: "thread.stop", commandId: newId("nawah-cmd"), threadId }).pipe(Effect.ignore)
+                  : Effect.void,
+              ),
               Stream.takeUntil((e) => e._tag === "Completed" || e._tag === "Failed" || e._tag === "Stopped"),
               // The server closing the stream before the run ended is a drop too.
               Stream.concat(

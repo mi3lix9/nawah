@@ -178,6 +178,39 @@ describe("connector ⇄ Nawah", () => {
     ),
   )
 
+  it.live("a question from the agent fails the turn and stops the T3 thread", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { nawah, t3 } = yield* linked()
+        nawah.send(
+          cmd({
+            _tag: "StartTurn",
+            commandId: "c1",
+            turnId: "t_1",
+            projectId: PROJECT.id,
+            t3ThreadId: null,
+            title: "x",
+            text: "hi",
+          }),
+        )
+        yield* until("result", () => nawah.results.length === 1)
+        const threadId = nawah.results[0]?.t3ThreadId as string
+        const dispatched = t3.of("message.dispatch", threadId)[0]
+        const messageId = dispatched && "messageId" in dispatched ? dispatched.messageId : ""
+        t3.emit(threadId, "run.updated", { id: "run-1", userMessageId: messageId, status: "running" })
+        t3.emit(threadId, "turn-item.updated", {
+          id: "q",
+          runId: "run-1",
+          type: "user_input_request",
+          status: "pending",
+          requestId: "req-q",
+        })
+        yield* until("Failed", () => nawah.events.some((e) => e._tag === "Failed"))
+        yield* until("thread.stop", () => t3.of("thread.stop", threadId).length === 1)
+      }),
+    ),
+  )
+
   it.live("a replayed StartTurn for a turn already running is not run twice", () =>
     Effect.scoped(
       Effect.gen(function* () {
