@@ -271,4 +271,19 @@ it.layer(TestApp, { timeout: 120_000 })("connectors: revoke and delete", (it) =>
       expect(yield* (yield* ConnectorRegistry).isOnline(connectorId)).toBe(false)
     }),
   )
+
+  it.effect("createLink's limit holds under concurrency: 12 parallel calls, exactly 5 links", () =>
+    Effect.gen(function* () {
+      const connectors = yield* ConnectorService
+      const ann = yield* person("ann")
+      const results = yield* Effect.all(
+        Array.from({ length: 12 }, () => Effect.exit(connectors.createLink(ann.id))),
+        { concurrency: "unbounded" },
+      )
+      expect(results.filter((r) => r._tag === "Success")).toHaveLength(5)
+      const sql = yield* SqlClient.SqlClient
+      const [row] = yield* sql<{ n: number }>`SELECT count(*)::int AS n FROM connector_links WHERE owner_id = ${ann.id}`
+      expect(row!.n).toBe(5)
+    }),
+  )
 })

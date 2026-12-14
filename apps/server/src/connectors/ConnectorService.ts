@@ -71,15 +71,24 @@ export class ConnectorService extends Context.Service<
 
       const createLink = Effect.fn("ConnectorService.createLink")(function* (me: PersonId) {
         const t = yield* now
-        const recent = yield* sql<{ createdAt: number }>`
-          SELECT created_at FROM connector_links WHERE owner_id = ${me} AND created_at > ${t - HOUR_MS}
-          ORDER BY created_at ASC LIMIT ${LINKS_PER_HOUR}`.pipe(Effect.orDie)
-        if (recent.length >= LINKS_PER_HOUR)
-          return yield* new RateLimited({ retryAfterMs: Math.max(0, recent[0]!.createdAt + HOUR_MS - t) })
         const code = newCode()
         const expiresAt = t + LINK_TTL_MS
-        yield* sql`INSERT INTO connector_links (code_hash, owner_id, expires_at, created_at)
-                   VALUES (${sha256(code)}, ${me}, ${expiresAt}, ${t})`.pipe(Effect.orDie)
+        // The owner's lock makes count-then-insert atomic: concurrent calls can't all see room.
+        const retryAfterMs = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`SELECT pg_advisory_xact_lock(hashtext(${`connector_links:${me}`}))`
+              const recent = yield* sql<{ createdAt: number }>`
+                SELECT created_at FROM connector_links WHERE owner_id = ${me} AND created_at > ${t - HOUR_MS}
+                ORDER BY created_at ASC LIMIT ${LINKS_PER_HOUR}`
+              if (recent.length >= LINKS_PER_HOUR) return Math.max(0, recent[0]!.createdAt + HOUR_MS - t)
+              yield* sql`INSERT INTO connector_links (code_hash, owner_id, expires_at, created_at)
+                         VALUES (${sha256(code)}, ${me}, ${expiresAt}, ${t})`
+              return null
+            }),
+          )
+          .pipe(Effect.orDie)
+        if (retryAfterMs !== null) return yield* new RateLimited({ retryAfterMs })
         return { code, command: `bunx nawah-connector connect ${publicUrl} ${code}`, expiresAt }
       })
 
