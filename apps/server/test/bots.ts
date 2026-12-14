@@ -84,6 +84,8 @@ export const fakeConnector = (connectorId: ConnectorId) =>
     const starts = () => commands.filter((c): c is StartTurn => c._tag === "StartTurn")
     const fake = {
       connectorId,
+      session,
+      registry,
       commands,
       config,
       starts,

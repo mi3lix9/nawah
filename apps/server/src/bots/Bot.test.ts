@@ -746,4 +746,28 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
     }),
   )
+
+  it.effect("deleting a Bot while its StartTurn is in flight stops the T3 turn when it starts late", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake } = yield* botWorld()
+      fake.config.answerStart = false
+      yield* send(owner.id, chat.id, "first")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      yield* (yield* as(owner.id))["bots.delete"]({ botId: bot.id })
+      yield* fake.registry.complete(fake.session, {
+        commandId: fake.starts()[0]!.commandId,
+        ok: true,
+        error: null,
+        t3ThreadId: "t3-late" as never,
+      })
+      yield* until(
+        () => fake.commands.filter((c) => c._tag === "Stop").length,
+        (n) => n === 1,
+      )
+      expect(fake.commands.find((c) => c._tag === "Stop")).toMatchObject({ t3ThreadId: "t3-late" })
+    }),
+  )
 })
