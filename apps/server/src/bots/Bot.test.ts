@@ -789,4 +789,15 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(reply).toMatchObject({ body: "working\n\nStopped: the Bot was deleted.", streaming: false })
     }),
   )
+
+  it.effect("a rule is found among more than 500 rules", () =>
+    Effect.gen(function* () {
+      const { owner, bot } = yield* botWorld()
+      const approvals = yield* ApprovalService
+      for (let i = 0; i < 501; i++) yield* approvals.addRule(bot.id, "command", `cmd ${i}`, owner.id)
+      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 500")).toBe(true)
+      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 0")).toBe(true)
+      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 501")).toBe(false)
+    }),
+  )
 })
