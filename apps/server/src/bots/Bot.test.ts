@@ -666,4 +666,25 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(fake.starts()).toHaveLength(1)
     }),
   )
+
+  it.effect("a trigger deleted before its turn starts ends as stopped, without a reply or a StartTurn", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake, connectorId } = yield* botWorld()
+      yield* fake.drop
+      yield* waitFor(botStatus(bot.id), (s) => s.state === "off")
+      const trigger = yield* send(owner.id, chat.id, "oops, wrong chat")
+      yield* send(owner.id, chat.id, "the real one")
+      yield* (yield* MessageService).delete(owner.id, trigger.id)
+
+      const back = yield* fakeConnector(connectorId)
+      yield* until(
+        () => back.starts().length,
+        (n) => n === 1,
+      )
+      expect(back.starts()[0]!.text).toBe("ann: the real one")
+      yield* back.emit(bot.id, done("ok"))
+      yield* waitFor(turnStates(bot.id), (s) => s.join() === "stopped,completed")
+      expect((yield* history(owner, chat.id)).filter((m) => m.kind === "bot-reply")).toHaveLength(1)
+    }),
+  )
 })

@@ -405,6 +405,16 @@ export const BotEntityLayer = Bot.toLayer(
     const pump: Effect.Effect<void> = Effect.gen(function* () {
       while (current === null && online && queue.length > 0) {
         const next = queue.shift()!
+        if (next.replyId === null) {
+          // A message deleted while its turn waited is not run, and the Bot doesn't answer it.
+          const [trigger] = yield* sql<{ deletedAt: number | null }>`
+            SELECT deleted_at FROM messages WHERE id = ${next.triggerMessageId}`
+          if (!trigger || trigger.deletedAt !== null) {
+            const t = yield* now
+            yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${next.turnId}`
+            continue
+          }
+        }
         const run: Run = { ...next, t3ThreadId: null, machine: initial, text: "", seen: new Set() }
         current = run
         yield* apply(run, { _tag: "Begin" })
