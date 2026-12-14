@@ -312,4 +312,22 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
       expect(gone).toMatchObject({ body: "", deletedAt: expect.any(Number) })
     }),
   )
+
+  it.effect("an edit refreshes the Inbox preview and a delete blanks it", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const inbox = yield* InboxService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const m = yield* send(ann!.id, room!.conversationId, `@${ben!.handle} the old secret`)
+      const preview = () => inbox.list(ben!.id, null, 10).pipe(Effect.map((items) => items.map((i) => i.preview)))
+      expect(yield* preview()).toEqual([`@${ben!.handle} the old secret`])
+      yield* messages.edit(ann!.id, m.id, `@${ben!.handle} the new text`)
+      expect(yield* preview()).toEqual([`@${ben!.handle} the new text`])
+      yield* messages.delete(ann!.id, m.id)
+      expect(yield* preview()).toEqual([""])
+    }),
+  )
 })

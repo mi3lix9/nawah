@@ -246,9 +246,15 @@ export class MessageService extends Context.Service<
           if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           const t = yield* now
           const mentions = yield* resolveMentions(row.conversationId as ConversationId, body)
-          yield* sql`UPDATE messages SET body = ${body}, mentions = ${JSON.stringify(mentions)}::jsonb, edited_at = ${t} WHERE id = ${messageId}`.pipe(
-            Effect.orDie,
-          )
+          yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                yield* sql`UPDATE messages SET body = ${body}, mentions = ${JSON.stringify(mentions)}::jsonb, edited_at = ${t} WHERE id = ${messageId}`
+                // The Inbox shows what the message says now.
+                yield* sql`UPDATE inbox_items SET preview = ${body.slice(0, 140)} WHERE message_id = ${messageId}`
+              }),
+            )
+            .pipe(Effect.orDie)
           const message = yield* view(messageId).pipe(Effect.orDie)
           yield* publishMessage(message.conversationId, message)
           return message
@@ -271,6 +277,8 @@ export class MessageService extends Context.Service<
           .withTransaction(
             Effect.gen(function* () {
               yield* sql`UPDATE messages SET body = '', mentions = '[]'::jsonb, deleted_at = ${t} WHERE id = ${messageId}`
+              // A deleted message's text must not live on in anyone's Inbox.
+              yield* sql`UPDATE inbox_items SET preview = '' WHERE message_id = ${messageId}`
               if (row.threadRootId !== null)
                 yield* sql`UPDATE messages SET reply_count = GREATEST(reply_count - 1, 0) WHERE id = ${row.threadRootId}`
             }),
