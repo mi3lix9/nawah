@@ -128,7 +128,7 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
         .class("flex items-center gap-2 text-xs font-medium text-[var(--muted)]")
         .children(
           h.span.class(pending ? "text-[var(--warn)]" : "").children(Icon(h, "shield", 15)),
-          pending ? (mine ? "needs your OK" : `needs ${owner}'s OK`) : state === null ? "Approval" : decidedWords,
+          pending ? (mine ? "needs your OK" : `needs ${owner}'s OK`) : state === null ? (mine ? "Approval" : `${owner}'s approval`) : decidedWords,
         ),
       h.p.class("mt-1.5 text-[15px] font-semibold").children(`${bot.name} wants to: ${approval?.summary ?? m.body}`),
       approval

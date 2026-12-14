@@ -77,12 +77,13 @@ test("@atlas streams a reply with steps, then Allow once", async ({ page }) => {
   await expect(page.getByRole("complementary", { name: "Task" }).getByText(/Ran bun run test/)).toBeVisible()
 })
 
-test("others see who an approval waits for", async ({ page }) => {
+test("others see whose approval it is, and no buttons", async ({ page }) => {
   await open(page, "/g/g_team")
   await page.getByRole("link", { name: /^#releases/ }).click()
-  await expect(
-    page.getByRole("group", { name: "Approval: Merge PR #412 into main" }).getByText("Waiting for Hussein"),
-  ).toBeVisible()
+  // Like the server, the fake shows an approval's state only to the Bot's owner.
+  const card = page.getByRole("group", { name: "Approval: Merge PR #412 into main" })
+  await expect(card.getByText("Hussein's approval")).toBeVisible()
+  await expect(card.getByRole("button")).toHaveCount(0)
 })
 
 test("set a custom status", async ({ page }) => {
@@ -166,4 +167,16 @@ test("an approval answered before the page loaded reads as decided", async ({ pa
   await expect(card.getByRole("button", { name: "Allow once" })).toBeHidden()
   await card.scrollIntoViewIfNeeded()
   await page.screenshot({ path: "test-results/shots/approval-reloaded.png" })
+})
+
+test("a plain member gets no admin actions in someone else's Group", async ({ page }) => {
+  await open(page, "/g/g_book")
+  const rooms = page.getByRole("navigation", { name: "Rooms in Book Club" })
+  await expect(rooms).toBeVisible()
+  await expect(page.getByRole("button", { name: "Add room" })).toHaveCount(0)
+  await page.getByRole("button", { name: "Group menu" }).click()
+  const menu = page.getByRole("menu", { name: "Group menu" })
+  await expect(menu.getByRole("menuitem", { name: "Invite people" })).toBeVisible()
+  await expect(menu.getByRole("menuitem", { name: "Add room" })).toHaveCount(0)
+  await expect(menu.getByRole("menuitem", { name: "Leave Group" })).toBeVisible()
 })
