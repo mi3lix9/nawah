@@ -88,11 +88,16 @@ it.layer(TestApp, { timeout: 120_000 })("Presence", (it) => {
       expect((yield* statusOf(ann.id)).custom).not.toBeNull()
       yield* presence(ann.id).Heartbeat({ clientId: "tab-1", idle: false })
       yield* TestClock.adjust("2 seconds")
-      expect(yield* statusOf(ann.id)).toMatchObject({ custom: null, presence: "dnd", dnd: true })
+      // The `until` timer clears it in its own fiber, which writes to the database a moment later.
+      const cleared = yield* eventually(statusOf(ann.id), (s) => s.custom === null)
+      expect(cleared).toMatchObject({ custom: null, presence: "dnd", dnd: true })
 
       // The cleared status is stored, not just hidden.
       const sql = yield* SqlClient.SqlClient
-      const [row] = yield* sql<{ custom: unknown }>`SELECT custom FROM person_status WHERE person_id = ${ann.id}`
+      const [row] = yield* eventually(
+        sql<{ custom: unknown }>`SELECT custom FROM person_status WHERE person_id = ${ann.id}`,
+        (rows) => rows[0]?.custom === null,
+      )
       expect(row!.custom).toBeNull()
     }),
   )
