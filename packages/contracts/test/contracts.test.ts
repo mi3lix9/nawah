@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
-import { findMentionTokens, Handle, LiveEvent, MessageBody, NawahRpcs, ConnectorRpcs } from "../src/index.ts"
+import { ClientId, findMentionTokens, Handle, LiveEvent, MessageBody, NawahRpcs, ConnectorRpcs } from "../src/index.ts"
 
 describe("contracts", () => {
   it("finds mentions at word starts only", () => {
@@ -15,6 +15,13 @@ describe("contracts", () => {
         expect((yield* Effect.exit(Schema.decodeUnknownEffect(Handle)(bad)))._tag).toBe("Failure")
       expect((yield* Effect.exit(Schema.decodeUnknownEffect(MessageBody)("")))._tag).toBe("Failure")
       expect((yield* Effect.exit(Schema.decodeUnknownEffect(MessageBody)("x".repeat(8001))))._tag).toBe("Failure")
+    }),
+  )
+  it.effect("bounds the heartbeat client id", () =>
+    Effect.gen(function* () {
+      for (const bad of ["", "c".repeat(65)])
+        expect((yield* Effect.exit(Schema.decodeUnknownEffect(ClientId)(bad)))._tag).toBe("Failure")
+      expect((yield* Effect.exit(Schema.decodeUnknownEffect(ClientId)("c".repeat(64))))._tag).toBe("Success")
     }),
   )
   it.effect("round-trips a live event", () =>

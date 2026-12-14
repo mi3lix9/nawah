@@ -24,4 +24,19 @@ it.layer(Server, { timeout: 60_000 })("the /rpc socket follows its session", (it
       }),
     ),
   )
+
+  it.effect("a socket may heartbeat as 8 clients, not 9", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const url = yield* baseUrl
+        const ann = yield* signedUp("hb")
+        const client = yield* connect(url, ann.token)
+        for (let i = 0; i < 8; i++) yield* client["me.heartbeat"]({ clientId: `tab-${i}`, idle: false })
+        // A known client keeps beating.
+        yield* client["me.heartbeat"]({ clientId: "tab-0", idle: true })
+        const error = yield* Effect.flip(client["me.heartbeat"]({ clientId: "tab-8", idle: false }))
+        expect(error).toMatchObject({ _tag: "Invalid" })
+      }),
+    ),
+  )
 })

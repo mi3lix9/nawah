@@ -38,6 +38,8 @@ import { Message, MessageBody } from "./message.ts"
 import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, Status } from "./person.ts"
 
 const Limit = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
+/** One browser tab or app instance; bounded so a client can't grow the presence table. */
+export const ClientId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64))
 const Emoji = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))
 
 const rpc = <const Tag extends string, Payload extends Schema.Struct.Fields, Success extends Schema.Top>(
@@ -55,7 +57,7 @@ export class NawahRpcs extends RpcGroup.make(
   // me and people
   rpc("me.get", {}, PersonWithStatus),
   rpc("me.setStatus", { custom: Schema.NullOr(CustomStatus), dnd: Schema.Boolean }, Status),
-  rpc("me.heartbeat", { clientId: Schema.String, idle: Schema.Boolean }, Schema.Void),
+  rpc("me.heartbeat", { clientId: ClientId, idle: Schema.Boolean }, Schema.Void),
   rpc(
     "people.search",
     { query: Schema.String.check(Schema.isMinLength(2)), limit: Limit },
