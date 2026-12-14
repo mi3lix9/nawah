@@ -9,6 +9,7 @@ import { Server, baseUrl } from "../../test/httpServer.ts"
 import { person, send } from "../../test/support.ts"
 import { post, wsTicket } from "../../scripts/client.ts"
 import { AuthService } from "../auth/AuthService.ts"
+import { ConnectorRegistry } from "./ConnectorRegistry.ts"
 import { ConnectorService } from "./ConnectorService.ts"
 
 /** Bun's WebSocket takes `{ headers }`, which a connector needs for `Authorization: Bearer`. */
@@ -88,6 +89,16 @@ it.layer(Server, { timeout: 120_000 })("connector socket and claim route", (it) 
       expect(again.status).toBe(401)
       expect((yield* claimOverHttp(url, ann.id, "NOPE-NOPE-NOPE")).res.status).toBe(401)
       expect((yield* Effect.promise(() => post(url, "/api/connectors/claim", { nope: 1 }))).status).toBe(400)
+      // A machine name with a NUL (or no name, or a huge one) is a 400, and the code stays usable.
+      const link = yield* (yield* ConnectorService).createLink(ann.id)
+      for (const machineName of ["a\u0000b", "", "x".repeat(101)])
+        expect(
+          (yield* Effect.promise(() => post(url, "/api/connectors/claim", { code: link.code, machineName }))).status,
+        ).toBe(400)
+      expect(
+        (yield* Effect.promise(() => post(url, "/api/connectors/claim", { code: link.code, machineName: "box" })))
+          .status,
+      ).toBe(200)
     }),
   )
 
@@ -179,10 +190,14 @@ it.layer(Server, { timeout: 120_000 })("connector socket and claim route", (it) 
       yield* otherClient["connector.turnEvent"]({
         event: { _tag: "Completed", turnId: second.turnId, text: "hijacked" },
       })
-      yield* Effect.promise(() => Bun.sleep(150))
+      // The call above returned, so the server has handled (and dropped) the event: no wait needed.
       expect((yield* turnStates(bot.id))[1]).not.toBe("completed")
       yield* client["connector.turnEvent"]({ event: { _tag: "Completed", turnId: second.turnId, text: "pong again" } })
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed,completed")
+      expect((yield* history(ann, chat.id)).filter((m) => m.kind === "bot-reply").map((m) => m.body)).toEqual([
+        "pong",
+        "pong again",
+      ])
 
       // Revoke: the command stream fails with ConnectorRevoked, the Bot goes off.
       yield* h["connectors.revoke"]({ connectorId })
@@ -210,6 +225,21 @@ it.layer(Server, { timeout: 120_000 })("connector socket and claim route", (it) 
       expect(streamError).toBeInstanceOf(ConnectorRevoked)
       // It never became online.
       expect(yield* (yield* as(ann.id))["connectors.list"]()).toEqual([])
+    }),
+  )
+
+  it.effect("a connector revoked after the socket opened is refused on hello and never goes online", () =>
+    Effect.gen(function* () {
+      const url = yield* baseUrl
+      const ann = yield* person("ann")
+      const { res } = yield* claimOverHttp(url, ann.id)
+      const { connectorId, token } = res.json as { connectorId: ConnectorId; token: string }
+      const client = yield* connectorClient(url, token)
+      // A round trip proves the upgrade (and its token check) happened before the revoke.
+      yield* client["connector.result"]({ commandId: "none" as never, ok: true, error: null })
+      yield* (yield* as(ann.id))["connectors.revoke"]({ connectorId })
+      expect(yield* Effect.flip(client["connector.hello"](hello))).toBeInstanceOf(ConnectorRevoked)
+      expect(yield* (yield* ConnectorRegistry).isOnline(connectorId)).toBe(false)
     }),
   )
 })

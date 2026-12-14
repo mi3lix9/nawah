@@ -13,6 +13,7 @@ import {
   InvitePreview,
   Room,
   RoomName,
+  RoomTopic,
   RoomWithUnread,
   Section,
   SectionName,
@@ -38,6 +39,12 @@ import { Message, MessageBody } from "./message.ts"
 import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, Status } from "./person.ts"
 
 const Limit = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
+/** One browser tab or app instance; bounded so a client can't grow the presence table. */
+export const ClientId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64))
+/** A message `seq` is a Postgres int4; anything else would reach SQL and fail there. */
+export const BeforeSeq = Schema.NullOr(
+  Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })),
+)
 const Emoji = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))
 
 const rpc = <const Tag extends string, Payload extends Schema.Struct.Fields, Success extends Schema.Top>(
@@ -55,7 +62,7 @@ export class NawahRpcs extends RpcGroup.make(
   // me and people
   rpc("me.get", {}, PersonWithStatus),
   rpc("me.setStatus", { custom: Schema.NullOr(CustomStatus), dnd: Schema.Boolean }, Status),
-  rpc("me.heartbeat", { clientId: Schema.String, idle: Schema.Boolean }, Schema.Void),
+  rpc("me.heartbeat", { clientId: ClientId, idle: Schema.Boolean }, Schema.Void),
   rpc(
     "people.search",
     { query: Schema.String.check(Schema.isMinLength(2)), limit: Limit },
@@ -82,10 +89,10 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("groups.createSection", { groupId: GroupId, name: SectionName }, Section),
   rpc(
     "groups.createRoom",
-    { groupId: GroupId, name: RoomName, sectionId: Schema.NullOr(SectionId), topic: Schema.NullOr(Schema.String) },
+    { groupId: GroupId, name: RoomName, sectionId: Schema.NullOr(SectionId), topic: Schema.NullOr(RoomTopic) },
     Room,
   ),
-  rpc("groups.updateRoom", { roomId: RoomId, name: RoomName, topic: Schema.NullOr(Schema.String) }, Room),
+  rpc("groups.updateRoom", { roomId: RoomId, name: RoomName, topic: Schema.NullOr(RoomTopic) }, Room),
   rpc("groups.moveRoom", { roomId: RoomId, sectionId: Schema.NullOr(SectionId), position: Schema.Number }, Room),
   rpc(
     "groups.createInvite",
@@ -125,11 +132,7 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("conversations.typing", { conversationId: ConversationId }, Schema.Void),
 
   // messages and threads
-  rpc(
-    "messages.list",
-    { conversationId: ConversationId, beforeSeq: Schema.NullOr(Schema.Number), limit: Limit },
-    Schema.Array(Message),
-  ),
+  rpc("messages.list", { conversationId: ConversationId, beforeSeq: BeforeSeq, limit: Limit }, Schema.Array(Message)),
   rpc(
     "messages.send",
     {
@@ -147,7 +150,7 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("messages.react", { messageId: MessageId, emoji: Emoji, on: Schema.Boolean }, Message),
   rpc(
     "threads.list",
-    { rootMessageId: MessageId, beforeSeq: Schema.NullOr(Schema.Number), limit: Limit },
+    { rootMessageId: MessageId, beforeSeq: BeforeSeq, limit: Limit },
     Schema.Struct({ root: Message, replies: Schema.Array(Message) }),
   ),
 

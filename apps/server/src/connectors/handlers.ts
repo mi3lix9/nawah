@@ -35,15 +35,19 @@ export const connectorHandlers = Effect.gen(function* () {
   return ConnectorRpcs.of({
     "connector.hello": ({ machineName, t3Version }) =>
       Effect.gen(function* () {
-        if (current.revoked) return yield* new ConnectorRevoked()
+        if (current.revoked || (yield* connectors.isRevoked(current.connectorId))) return yield* new ConnectorRevoked()
         yield* connectors.hello(current.connectorId, machineName, t3Version)
         session = yield* goOnline(current.connectorId)
         return { connectorId: current.connectorId }
       }),
     "connector.commands": () =>
-      current.revoked
-        ? Stream.fail(new ConnectorRevoked())
-        : Stream.suspend(() => (session ? Stream.fromQueue(session.queue) : Stream.empty)),
+      Stream.unwrap(
+        Effect.gen(function* () {
+          if (current.revoked || (yield* connectors.isRevoked(current.connectorId)))
+            return Stream.fail(new ConnectorRevoked())
+          return session ? Stream.fromQueue(session.queue) : Stream.empty
+        }),
+      ),
     "connector.result": (result) => (session ? registry.complete(session, result) : Effect.void),
     "connector.turnEvent": ({ event }) =>
       Effect.gen(function* () {

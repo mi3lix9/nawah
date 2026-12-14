@@ -1,8 +1,9 @@
 import { it } from "@effect/vitest"
 import { Effect } from "effect"
+import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
-import { groupWith, person, send, TestApp } from "../../test/support.ts"
+import { flush, groupWith, listen, person, send, TestApp } from "../../test/support.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService, rateCheck, RATE_LIMIT } from "./MessageService.ts"
@@ -292,6 +293,101 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
       expect(newest.map((m) => m.seq)).toEqual([6, 7, 8, 9])
       const older = yield* messages.list(ann!.id, room!.conversationId, 6, 4)
       expect(older.map((m) => m.seq)).toEqual([2, 3, 4, 5])
+    }),
+  )
+
+  it.effect("setBody leaves a deleted message blank and publishes nothing for it", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann],
+        rooms: [room],
+      } = yield* groupWith(["ann"])
+      const m = yield* send(ann!.id, room!.conversationId, "secret")
+      yield* messages.delete(ann!.id, m.id)
+      const seen = yield* listen(ann!.id)
+      yield* messages.setBody(m.id, "zombie text", false)
+      yield* flush
+      expect(seen).toEqual([])
+      const [gone] = yield* messages.list(ann!.id, room!.conversationId, null, 10)
+      expect(gone).toMatchObject({ body: "", deletedAt: expect.any(Number) })
+    }),
+  )
+
+  it.effect("an edit refreshes the Inbox preview and a delete blanks it", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const inbox = yield* InboxService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const m = yield* send(ann!.id, room!.conversationId, `@${ben!.handle} the old secret`)
+      const preview = () => inbox.list(ben!.id, null, 10).pipe(Effect.map((items) => items.map((i) => i.preview)))
+      expect(yield* preview()).toEqual([`@${ben!.handle} the old secret`])
+      yield* messages.edit(ann!.id, m.id, `@${ben!.handle} the new text`)
+      expect(yield* preview()).toEqual([`@${ben!.handle} the new text`])
+      yield* messages.delete(ann!.id, m.id)
+      expect(yield* preview()).toEqual([""])
+    }),
+  )
+
+  it.effect("a resend of a stored message returns it even when the sender is rate limited", () =>
+    Effect.gen(function* () {
+      const {
+        people: [ann],
+        rooms: [room],
+      } = yield* groupWith(["ann"])
+      const cid = room!.conversationId
+      const first = yield* send(ann!.id, cid, "first", { clientId: "client-dedupe-1" })
+      for (let i = 1; i < RATE_LIMIT.messages; i++) yield* send(ann!.id, cid, `m${i}`)
+      expect((yield* Effect.flip(send(ann!.id, cid, "one too many")))._tag).toBe("RateLimited")
+      const again = yield* send(ann!.id, cid, "first", { clientId: "client-dedupe-1" })
+      expect(again.id).toBe(first.id)
+    }),
+  )
+
+  it.effect("concurrent sends with one clientId store one message, return it to all, and leave no seq gap", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const sql = yield* SqlClient.SqlClient
+      const {
+        people: [ann],
+        rooms: [room],
+      } = yield* groupWith(["ann"])
+      const cid = room!.conversationId
+      const input = {
+        conversationId: cid,
+        authorId: ann!.id,
+        body: "once",
+        clientId: "client-race-1",
+        threadRootId: null,
+        alsoSentToRoom: false,
+      }
+      // Straight at the service: the Conversation entity would serialize these and hide the race.
+      const results = yield* Effect.all(
+        Array.from({ length: 6 }, () => messages.send(input)),
+        { concurrency: "unbounded" },
+      )
+      expect(new Set(results.map((m) => m.id)).size).toBe(1)
+      expect(yield* sql`SELECT 1 FROM messages WHERE conversation_id = ${cid}`).toHaveLength(1)
+      const next = yield* send(ann!.id, cid, "after")
+      expect(next.seq).toBe(2)
+    }),
+  )
+
+  it.effect("a thread reply under a deleted root is refused", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann],
+        rooms: [room],
+      } = yield* groupWith(["ann"])
+      const cid = room!.conversationId
+      const root = yield* send(ann!.id, cid, "root")
+      yield* messages.delete(ann!.id, root.id)
+      const error = yield* Effect.flip(send(ann!.id, cid, "reply", { threadRootId: root.id }))
+      expect(error).toMatchObject({ _tag: "Invalid", message: "This message was deleted" })
     }),
   )
 })

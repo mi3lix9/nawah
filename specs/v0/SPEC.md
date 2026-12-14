@@ -327,7 +327,7 @@ A turn's reply message is created when the turn starts (kind `bot-reply`, empty,
 | Deny | `decline` | none |
 
 - Before showing an approval, the Bot entity checks its `ApprovalRule`s and answers `accept` automatically on a match (and posts a one-line "Allowed by your rule" step).
-- A rule is `tool` plus a pattern. Always allow stores the whole normalized `summary` when it is at most 60 characters, else its first word. A pattern matches the same normalized summary, or a longer one that starts with it plus a space. A rule never covers a request containing `; & | < > $ \` ( )` or a newline, so a first-word rule can't be used to chain another command.
+- A rule is `tool` plus a pattern. Always allow stores the whole normalized `summary` (trimmed, whitespace collapsed), however long. A rule matches only a request with the same tool and the same normalized summary, so approving one command never allows another.
 - Approval cards go only to the Bot owner. The conversation gets a message of kind `approval` (`ref` = approvalId, body "Needs approval", later "Allowed", "Always allowed", "Denied" or "Expired") that does not contain the command, so other members see "Waiting for <owner>". `approvals.get`, `approvals.pending`, `ApprovalUpserted` and the Inbox item are the owner's alone. Deciding is serialized in the Bot entity: the first answer wins, a second gets `Conflict`.
 - A pending approval expires when the turn ends or is stopped.
 
@@ -461,7 +461,7 @@ After v0, one slice per day: voice rooms, forums, Bot permissions, files, search
 | pnpm + Node | Bun | owner decision |
 | XState `6` + `@xstate/effect` for the Bot turn and connector session | `bots/turnMachine.ts`, a pure `(machine, event) → (machine, effects)` function with an exhaustive state × event unit test; the Bot entity runs the effects under one lock. The connector session is `ConnectorRegistry`, no machine | The turn is one small table, and a pure function is easier to test than an actor; XState can wrap it later without changing the entity |
 | `bot.stream` live event | the streamed reply is a `MessageUpserted` of the same message (contracts have no `bot.stream`) | one path for clients, the message list and the live stream agree |
-| `Always allow` = "command prefix" | whole summary when ≤ 60 chars, else the first word, never for chained or redirected commands (§9.5) | a first-word rule must not allow `echo x; curl … | sh` |
+| `Always allow` = "command prefix" | the exact normalized request (tool + whole summary), never a prefix (§9.5) | a prefix or first-word rule would let `git commit …` allow `git push --force` |
 | `ConnectorOffline` to the client | `Invalid("Your computer is offline")`; `ConnectorOffline` is not in `ApiError` | contracts are frozen for this slice |
 | Entity passivation | the Bot entity's `maxIdleTime` is 12 hours instead of `Entity.keepAlive` while a turn waits | an approval can wait; a turn lost anyway becomes `interrupted` |
 | Deleting a Bot | removes its bot-chat, its Group memberships and its rows; messages it wrote in rooms stay | no soft delete in v0 |

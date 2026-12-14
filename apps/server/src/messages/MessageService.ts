@@ -130,19 +130,26 @@ export class MessageService extends Context.Service<
         })
       })
 
+      const findDup = (conversationId: ConversationId, authorId: string, clientId: string) =>
+        sql<MessageRow>`
+          SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
+          WHERE m.conversation_id = ${conversationId} AND m.author_id = ${authorId} AND m.client_id = ${clientId}`.pipe(
+          Effect.flatMap(([dup]) =>
+            dup ? loadMessages(sql, [dup]).pipe(Effect.map((r) => r[0]!)) : Effect.succeed(null),
+          ),
+          Effect.orDie,
+        )
+
       const send = Effect.fn("MessageService.send")(function* (input: SendInput) {
         yield* conversations.require(input.conversationId, input.authorId)
         const isPerson = input.authorId.startsWith("p_")
-        if (isPerson) yield* checkRate(`${input.conversationId}:${input.authorId}`)
 
+        // A resend of a message already stored is not a new message: it doesn't count against the rate.
         if (input.clientId !== null) {
-          const [dup] = yield* sql<MessageRow>`
-            SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
-            WHERE m.conversation_id = ${input.conversationId} AND m.author_id = ${input.authorId} AND m.client_id = ${input.clientId}`.pipe(
-            Effect.orDie,
-          )
-          if (dup) return (yield* loadMessages(sql, [dup]).pipe(Effect.orDie))[0]!
+          const dup = yield* findDup(input.conversationId, input.authorId, input.clientId)
+          if (dup) return dup
         }
+        if (isPerson) yield* checkRate(`${input.conversationId}:${input.authorId}`)
 
         let rootAuthor: string | null = null
         if (input.threadRootId !== null) {
@@ -158,6 +165,7 @@ export class MessageService extends Context.Service<
           if (!root || root.conversationId !== input.conversationId)
             return yield* new NotFound({ what: "message", id: input.threadRootId })
           if (root.threadRootId !== null) return yield* new Invalid({ message: "Threads can't be nested" })
+          if (root.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           rootAuthor = root.authorId
         }
         const isReply = input.threadRootId !== null
@@ -176,12 +184,15 @@ export class MessageService extends Context.Service<
                 WHERE id = ${input.conversationId} RETURNING last_seq AS seq`) as [{ seq: number }]
               const mentions = yield* resolveMentions(input.conversationId, input.body)
               const id = newId("m") as MessageId
-              yield* sql`
+              const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, mentions,
                                       bot_turn_id, ref, streaming, client_id, created_at)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
                         ${input.threadRootId}, ${alsoSent}, ${JSON.stringify(mentions)}::jsonb,
-                        ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t})`
+                        ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t})
+                ON CONFLICT DO NOTHING RETURNING id`
+              // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
+              if (inserted.length === 0) return yield* Effect.fail("duplicate" as const)
               if (mainFlow) {
                 // Sending catches the author up; a mention puts the "@" marker on everyone mentioned.
                 yield* sql`UPDATE participants SET last_read_seq = GREATEST(last_read_seq, ${seq})
@@ -224,7 +235,15 @@ export class MessageService extends Context.Service<
               return { id, created }
             }),
           )
-          .pipe(Effect.catchTag("SqlError", Effect.die))
+          .pipe(
+            Effect.catchTag("SqlError", Effect.die),
+            Effect.catch(() => Effect.succeed(null)),
+          )
+        if (result === null) {
+          // Lost the race on `clientId`: the first message is the answer.
+          const dup = yield* findDup(input.conversationId, input.authorId, input.clientId!)
+          return dup ?? (yield* Effect.die("duplicate clientId without a stored message"))
+        }
 
         const message = yield* view(result.id).pipe(Effect.orDie)
         yield* publishMessage(input.conversationId, message)
@@ -246,9 +265,15 @@ export class MessageService extends Context.Service<
           if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           const t = yield* now
           const mentions = yield* resolveMentions(row.conversationId as ConversationId, body)
-          yield* sql`UPDATE messages SET body = ${body}, mentions = ${JSON.stringify(mentions)}::jsonb, edited_at = ${t} WHERE id = ${messageId}`.pipe(
-            Effect.orDie,
-          )
+          yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                yield* sql`UPDATE messages SET body = ${body}, mentions = ${JSON.stringify(mentions)}::jsonb, edited_at = ${t} WHERE id = ${messageId}`
+                // The Inbox shows what the message says now.
+                yield* sql`UPDATE inbox_items SET preview = ${body.slice(0, 140)} WHERE message_id = ${messageId}`
+              }),
+            )
+            .pipe(Effect.orDie)
           const message = yield* view(messageId).pipe(Effect.orDie)
           yield* publishMessage(message.conversationId, message)
           return message
@@ -271,6 +296,8 @@ export class MessageService extends Context.Service<
           .withTransaction(
             Effect.gen(function* () {
               yield* sql`UPDATE messages SET body = '', mentions = '[]'::jsonb, deleted_at = ${t} WHERE id = ${messageId}`
+              // A deleted message's text must not live on in anyone's Inbox.
+              yield* sql`UPDATE inbox_items SET preview = '' WHERE message_id = ${messageId}`
               if (row.threadRootId !== null)
                 yield* sql`UPDATE messages SET reply_count = GREATEST(reply_count - 1, 0) WHERE id = ${row.threadRootId}`
             }),
@@ -357,7 +384,11 @@ export class MessageService extends Context.Service<
         body: string,
         streaming: boolean,
       ) {
-        yield* sql`UPDATE messages SET body = ${body}, streaming = ${streaming} WHERE id = ${messageId}`
+        // A deleted message stays blank, and nothing is published for a write that changed nothing.
+        const changed = yield* sql`
+          UPDATE messages SET body = ${body}, streaming = ${streaming}
+          WHERE id = ${messageId} AND deleted_at IS NULL RETURNING id`
+        if (changed.length === 0) return
         const message = yield* view(messageId)
         yield* publishMessage(message.conversationId, message)
       }, Effect.orDie)

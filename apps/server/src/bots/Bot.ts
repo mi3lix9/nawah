@@ -44,10 +44,15 @@ export const Bot = Entity.make("Bot", [
     success: Approval,
     error: ApiError,
   }),
+  /** The Bot is being deleted: stop its running turn and forget its queue. */
+  Rpc.make("Retire"),
   Rpc.make("ConnectorUp"),
   Rpc.make("ConnectorDown"),
   Rpc.make("TurnEvent", { payload: { event: TurnEvent } }),
 ])
+
+/** Triggers a Bot keeps waiting; one more gets "busy" instead of a turn. */
+export const MAX_QUEUE = 50
 
 interface Queued {
   readonly turnId: TurnId
@@ -400,6 +405,18 @@ export const BotEntityLayer = Bot.toLayer(
     const pump: Effect.Effect<void> = Effect.gen(function* () {
       while (current === null && online && queue.length > 0) {
         const next = queue.shift()!
+        if (next.replyId === null) {
+          // A message deleted while its turn waited is not run, and the Bot doesn't answer it.
+          const [trigger] = yield* sql<{ deletedAt: number | null }>`
+            SELECT deleted_at FROM messages WHERE id = ${next.triggerMessageId}`.pipe(Effect.orDie)
+          if (!trigger || trigger.deletedAt !== null) {
+            const t = yield* now
+            yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${next.turnId}`.pipe(
+              Effect.orDie,
+            )
+            continue
+          }
+        }
         const run: Run = { ...next, t3ThreadId: null, machine: initial, text: "", seen: new Set() }
         current = run
         yield* apply(run, { _tag: "Begin" })
@@ -423,13 +440,18 @@ export const BotEntityLayer = Bot.toLayer(
       if (turn.replyMessageId)
         yield* messages.setBody(turn.replyMessageId as MessageId, "Interrupted: the server restarted.", false)
     }
+    // A queue past the cap (older versions, or rows added behind our back) is failed, not run.
+    yield* sql`
+      UPDATE bot_turns SET state = 'failed', ended_at = ${t0}
+      WHERE bot_id = ${botId} AND state = 'queued' AND id NOT IN (
+        SELECT id FROM bot_turns WHERE bot_id = ${botId} AND state = 'queued' ORDER BY id LIMIT ${MAX_QUEUE})`
     for (const q of yield* sql<{
       id: string
       conversationId: string
       triggerMessageId: string
       replyMessageId: string | null
     }>`SELECT id, conversation_id, trigger_message_id, reply_message_id FROM bot_turns
-       WHERE bot_id = ${botId} AND state = 'queued' ORDER BY id LIMIT 500`)
+       WHERE bot_id = ${botId} AND state = 'queued' ORDER BY id`)
       queue.push({
         turnId: q.id as TurnId,
         conversationId: q.conversationId as ConversationId,
@@ -444,7 +466,18 @@ export const BotEntityLayer = Bot.toLayer(
       Trigger: ({ payload }) =>
         locked(
           Effect.gen(function* () {
-            if (!(yield* bots.load(botId))) return
+            const bot = yield* bots.load(botId)
+            if (!bot) return
+            if (queue.length >= MAX_QUEUE)
+              return yield* messages.send({
+                conversationId: payload.conversationId,
+                authorId: botId,
+                body: `${bot.displayName} is busy; try again later`,
+                clientId: null,
+                threadRootId: null,
+                alsoSentToRoom: false,
+                kind: "system",
+              })
             const turnId = newId("t") as TurnId
             const t = yield* now
             yield* sql`
@@ -457,6 +490,26 @@ export const BotEntityLayer = Bot.toLayer(
               replyId: null,
             })
             yield* pump
+          }),
+        ).pipe(Effect.orDie, Effect.asVoid),
+
+      Retire: () =>
+        locked(
+          Effect.gen(function* () {
+            queue.length = 0
+            const run = current
+            current = null
+            const bot = yield* bots.load(botId)
+            if (!run || !bot || run.t3ThreadId === null) return
+            const t3ThreadId = run.t3ThreadId
+            // Not awaited: a hung computer must not hold up the delete.
+            yield* registry
+              .send(
+                bot.connectorId,
+                (commandId) => ({ _tag: "Stop", commandId, turnId: run.turnId, t3ThreadId }),
+                "20 seconds",
+              )
+              .pipe(Effect.ignoreCause, Effect.forkIn(scope))
           }),
         ).pipe(Effect.orDie),
 

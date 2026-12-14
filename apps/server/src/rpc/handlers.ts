@@ -1,4 +1,4 @@
-import { NawahRpcs, NotFound, type ConversationId, type PersonId } from "@nawah/contracts"
+import { Invalid, NawahRpcs, NotFound, type ConversationId, type PersonId } from "@nawah/contracts"
 import { Effect } from "effect"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { dieCluster } from "../cluster.ts"
@@ -12,6 +12,8 @@ import { asMember } from "../util.ts"
 import { PeopleService } from "../people/PeopleService.ts"
 import { Presence } from "../presence/Presence.ts"
 import { botHandlers } from "./botHandlers.ts"
+
+const MAX_HEARTBEAT_CLIENTS = 8
 
 /** The handlers of one socket: they run as the `CurrentPerson` its ticket named. */
 export const handlers = Effect.gen(function* () {
@@ -44,6 +46,8 @@ export const handlers = Effect.gen(function* () {
         .pipe(Effect.flatMap(([p]) => (p ? Effect.succeed(p) : Effect.die(new NotFound({ what: "person", id: me }))))),
     "me.setStatus": ({ custom, dnd }) => presenceClient(me).SetStatus({ custom, dnd }).pipe(dieCluster),
     "me.heartbeat": ({ clientId, idle }) => {
+      if (!heartbeatClients.has(clientId) && heartbeatClients.size >= MAX_HEARTBEAT_CLIENTS)
+        return Effect.fail(new Invalid({ message: "Too many clients on this connection" }))
       heartbeatClients.add(clientId)
       return presenceClient(me).Heartbeat({ clientId, idle }).pipe(dieCluster)
     },

@@ -1,14 +1,26 @@
 import { it } from "@effect/vitest"
-import type { LiveEvent, T3RequestId, TurnEvent, TurnId } from "@nawah/contracts"
+import type { BotId, LiveEvent, T3RequestId, TurnEvent, TurnId } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
-import { as, botStatus, botWorld, fakeConnector, history, turnStates, until, waitFor } from "../../test/bots.ts"
-import { listen, person, send, TestApp } from "../../test/support.ts"
+import {
+  as,
+  botStatus,
+  botWorld,
+  fakeConnector,
+  history,
+  makeConnector,
+  turnStates,
+  until,
+  waitFor,
+} from "../../test/bots.ts"
+import { flush, listen, person, send, TestApp } from "../../test/support.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { ApprovalService } from "./ApprovalService.ts"
+import { Bot, MAX_QUEUE } from "./Bot.ts"
+import { BotService } from "./BotService.ts"
 
 const req = (n: number) => `req-${n}` as T3RequestId
 const text =
@@ -48,7 +60,24 @@ const roomWorld = (replyIn: "mention" | "mention-or-reply" = "mention") =>
     return { ...w, ben, group, room, cid: room.conversationId }
   })
 
-const settle = Effect.promise(() => Bun.sleep(150))
+/**
+ * An ordering point instead of a timed wait: a round trip through the Bot's entity returns only after every
+ * message sent to it before has been handled, and `flush` lets the fibers those handlers forked run.
+ */
+const settle = (botId: BotId) =>
+  Effect.flatMap(Bot.client, (client) =>
+    // An event for no turn is ignored, but it still waits its turn behind everything sent before.
+    client(botId).TurnEvent({ event: { _tag: "Text", turnId: "t_none" as TurnId, text: "" } }),
+  ).pipe(Effect.orDie, Effect.andThen(flush))
+
+/** The T3 thread id of the Bot's latest turn is saved once the start result was processed. */
+const threadKnown = (botId: BotId) =>
+  Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
+    waitFor(
+      sql<{ t3ThreadId: string | null }>`SELECT t3_thread_id FROM bot_turns WHERE bot_id = ${botId}`,
+      (rows) => rows.length > 0 && rows.every((r) => r.t3ThreadId !== null),
+    ),
+  )
 
 it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
   it.effect("a DM runs a turn: the reply streams into one message, steps land in its thread", () =>
@@ -146,7 +175,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(fake.starts()[0]!.text).toBe("ann: first")
       expect(yield* botStatus(bot.id)).toEqual({ state: "working", detail: "2 waiting" })
       // Nothing else starts while the first runs.
-      yield* settle
+      yield* settle(bot.id)
       expect(fake.starts()).toHaveLength(1)
 
       yield* fake.emit(bot.id, done("a"))
@@ -174,7 +203,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* send(ben.id, cid, "deploy failed")
       yield* send(owner.id, cid, "looking")
       // Not mentioned: no turn.
-      yield* settle
+      yield* settle(bot.id)
       expect(fake.starts()).toHaveLength(0)
 
       yield* send(ben.id, cid, `@${bot.handle} what happened?`)
@@ -228,7 +257,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* fake.emit(bot.id, text(`@${bot.handle} talking to myself`))
       yield* fake.emit(bot.id, done(`@${bot.handle} talking to myself`))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
-      yield* settle
+      yield* settle(bot.id)
       expect(fake.starts()).toHaveLength(1)
       expect(yield* turnStates(bot.id)).toEqual(["completed"])
     }),
@@ -247,7 +276,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
         const reply = (yield* history(owner, cid)).find((m) => m.kind === "bot-reply")!
         yield* send(ben.id, cid, "and one more thing", { threadRootId: reply.id })
-        yield* settle
+        yield* settle(bot.id)
         expect(fake.starts().length).toBe(replyIn === "mention-or-reply" ? 2 : 1)
       }
     }),
@@ -286,7 +315,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         conversationId: cid,
         readAt: null,
       })
-      yield* settle
+      yield* flush
       expect(seenOwner.some((e) => e._tag === "ApprovalUpserted" && e.approval.state === "pending")).toBe(true)
       expect(seenBen.some((e) => e._tag === "ApprovalUpserted")).toBe(false)
       expect(seenBen.some((e) => e._tag === "InboxCreated")).toBe(false)
@@ -420,7 +449,8 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         body: "Couldn't start this turn: This project has no thread yet. Start one in T3.",
         streaming: false,
       })
-      expect(yield* botStatus(bot.id)).toEqual({ state: "idle", detail: null })
+      // The status follows the turn a moment later.
+      yield* waitFor(botStatus(bot.id), (s) => s.state === "idle")
 
       fake.config.startError = null
       yield* send(owner.id, chat.id, "hello again")
@@ -444,7 +474,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* fake.emit(bot.id, text("Working on"))
       const turnId = fake.starts()[0]!.turnId
       // The start result is processed on its own fiber; the thread id is known once it has.
-      yield* settle
+      yield* threadKnown(bot.id)
       yield* (yield* as(owner.id))["bots.stop"]({ botId: bot.id, turnId })
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "stopped")
       yield* until(
@@ -456,7 +486,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(reply).toMatchObject({ body: "Working on\n\nStopped.", streaming: false })
       expect(yield* botStatus(bot.id)).toEqual({ state: "idle", detail: null })
       yield* fake.emit(bot.id, text("late text"))
-      yield* settle
+      yield* settle(bot.id)
       expect((yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!.body).toBe("Working on\n\nStopped.")
     }),
   )
@@ -478,7 +508,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(yield* botStatus(bot.id)).toEqual({ state: "working", detail: null })
       yield* fake.emit(bot.id, done("a"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed,stopped")
-      yield* settle
+      yield* settle(bot.id)
       expect(fake.starts()).toHaveLength(1)
     }),
   )
@@ -493,7 +523,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
 
       yield* send(owner.id, chat.id, "are you there?")
       yield* send(owner.id, chat.id, "hello?")
-      yield* settle
+      yield* settle(bot.id)
       expect(fake.starts()).toHaveLength(0)
       expect(yield* turnStates(bot.id)).toEqual(["queued", "queued"])
 
@@ -533,7 +563,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
           (n) => n === 1,
         )
         yield* fake.emit(bot.id, text("Starting"))
-        yield* settle
+        yield* threadKnown(bot.id)
         yield* fake.drop
         yield* waitFor(turnStates(bot.id), (s) => s.join() === "interrupted")
         const reply = (yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!
@@ -590,8 +620,130 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       // A late, repeated Completed and an event for an unknown turn change nothing.
       yield* fake.emit(bot.id, done("again"), 0)
       yield* fake.emit(bot.id, () => ({ _tag: "Text", turnId: "t_unknown" as TurnId, text: "x" }))
-      yield* settle
+      yield* settle(bot.id)
       expect((yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!.body).toBe("ok")
+    }),
+  )
+
+  it.effect("a full queue answers 'busy' with a system message and starts no turn", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake } = yield* botWorld()
+      yield* fake.drop
+      yield* waitFor(botStatus(bot.id), (s) => s.state === "off")
+      const trigger = yield* send(owner.id, chat.id, "ping")
+      const client = (yield* Bot.client)(bot.id)
+      // `ping` already queued one turn.
+      for (let i = 1; i < MAX_QUEUE + 3; i++) yield* client.Trigger({ conversationId: chat.id, messageId: trigger.id })
+      expect(yield* turnStates(bot.id)).toHaveLength(MAX_QUEUE)
+      const busy = (yield* history(owner, chat.id)).filter((m) => m.kind === "system")
+      expect(busy.map((m) => m.body)).toEqual(Array(3).fill("Pony is busy; try again later"))
+      expect(busy[0]!.authorId).toBe(bot.id)
+    }),
+  )
+
+  it.effect("on activation, queued turns past the cap are failed and the rest wait", () =>
+    Effect.gen(function* () {
+      const owner = yield* person("ann")
+      const { connectorId } = yield* makeConnector(owner)
+      const fake = yield* fakeConnector(connectorId)
+      const bots = yield* BotService
+      const bot = yield* bots.create(owner.id, {
+        connectorId,
+        t3ProjectId: "proj-1" as never,
+        handle: `cap${Math.random().toString(36).slice(2, 8)}`,
+        displayName: "Cap",
+        replyIn: "mention",
+      })
+      const chat = yield* bots.openChat(owner.id, bot.id)
+      const sql = yield* SqlClient.SqlClient
+      for (let i = 0; i < MAX_QUEUE + 10; i++)
+        yield* sql`INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, started_at)
+                   VALUES (${`t_${String(i).padStart(3, "0")}`}, ${bot.id}, ${chat.id}, 'm_x', 'queued', ${i})`
+      // The computer going away is the first message to the Bot: it activates its entity, offline.
+      yield* fake.drop
+      const states = yield* turnStates(bot.id)
+      expect(states.filter((s) => s === "queued")).toHaveLength(MAX_QUEUE)
+      expect(states.filter((s) => s === "failed")).toHaveLength(10)
+      expect(states.slice(0, MAX_QUEUE).every((s) => s === "queued")).toBe(true)
+    }),
+  )
+
+  it.effect("deleting a Bot stops its running turn and drops its queue", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake } = yield* botWorld()
+      yield* send(owner.id, chat.id, "first")
+      yield* send(owner.id, chat.id, "second")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      yield* fake.emit(bot.id, text("working"))
+      yield* (yield* as(owner.id))["bots.delete"]({ botId: bot.id })
+      yield* until(
+        () => fake.commands.filter((c) => c._tag === "Stop").length,
+        (n) => n === 1,
+      )
+      expect(fake.commands.find((c) => c._tag === "Stop")).toMatchObject({
+        turnId: fake.starts()[0]!.turnId,
+        t3ThreadId: "t3-thread-1",
+      })
+      // The queued turn never starts, even when the computer reports the first one finished.
+      yield* fake.emit(bot.id, done("late"))
+      yield* settle(bot.id)
+      expect(fake.starts()).toHaveLength(1)
+    }),
+  )
+
+  it.effect("a trigger deleted before its turn starts ends as stopped, without a reply or a StartTurn", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake, connectorId } = yield* botWorld()
+      yield* fake.drop
+      yield* waitFor(botStatus(bot.id), (s) => s.state === "off")
+      const trigger = yield* send(owner.id, chat.id, "oops, wrong chat")
+      yield* send(owner.id, chat.id, "the real one")
+      yield* (yield* MessageService).delete(owner.id, trigger.id)
+
+      const back = yield* fakeConnector(connectorId)
+      yield* until(
+        () => back.starts().length,
+        (n) => n === 1,
+      )
+      expect(back.starts()[0]!.text).toBe("ann: the real one")
+      yield* back.emit(bot.id, done("ok"))
+      yield* waitFor(turnStates(bot.id), (s) => s.join() === "stopped,completed")
+      expect((yield* history(owner, chat.id)).filter((m) => m.kind === "bot-reply")).toHaveLength(1)
+    }),
+  )
+
+  it.effect("Always allow sends acceptAlways for the pending request and the same turn keeps running", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake } = yield* botWorld()
+      const approvals = yield* ApprovalService
+      yield* send(owner.id, chat.id, "write the file")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      yield* fake.emit(bot.id, ask(1, "echo hi > qa-always.txt"))
+      const [approval] = yield* waitFor(approvals.pending(owner.id), (p) => p.length === 1)
+      yield* (yield* as(owner.id))["approvals.decide"]({ approvalId: approval!.id, decision: "always-allow" })
+      const turnId = fake.starts()[0]!.turnId
+      const responds = fake.commands.filter((c) => c._tag === "Respond")
+      // Exactly one answer, for this request, on this turn's T3 thread: the server doesn't end or restart the turn.
+      expect(responds).toHaveLength(1)
+      expect(responds[0]).toMatchObject({
+        decision: "acceptAlways",
+        requestId: "req-1",
+        turnId,
+        t3ThreadId: "t3-thread-1",
+      })
+      expect(fake.commands.some((c) => c._tag === "Stop")).toBe(false)
+      expect(yield* turnStates(bot.id)).toEqual(["running"])
+      expect(yield* botStatus(bot.id)).toEqual({ state: "working", detail: null })
+      // The turn goes on: its later text and completion are taken as before.
+      yield* fake.emit(bot.id, text("writing"))
+      yield* fake.emit(bot.id, done("wrote it"))
+      yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
     }),
   )
 })

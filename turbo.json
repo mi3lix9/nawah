@@ -1,9 +1,42 @@
 {
   "$schema": "https://turbo.build/schema.json",
   "tasks": {
-    "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
-    "typecheck": { "dependsOn": ["^typecheck"] },
-    "test": { "dependsOn": ["^build"], "cache": false },
-    "dev": { "cache": false, "persistent": true }
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["^typecheck"]
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "passThroughEnv": [
+        "PORT",
+        "DATABASE_URL",
+        "WEB_ORIGINS",
+        "PUBLIC_URL",
+        "NAWAH_E2E_T3",
+        "DOCKER_HOST",
+        "TESTCONTAINERS_*",
+        "VITE_NAWAH_URL",
+        "VITE_FAKE"
+      ]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": [
+        "PORT",
+        "DATABASE_URL",
+        "WEB_ORIGINS",
+        "PUBLIC_URL",
+        "NAWAH_E2E_T3",
+        "DOCKER_HOST",
+        "TESTCONTAINERS_*",
+        "VITE_NAWAH_URL",
+        "VITE_FAKE"
+      ]
+    }
   }
 }

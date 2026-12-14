@@ -57,6 +57,8 @@ export class ConnectorService extends Context.Service<
     authenticate(
       token: string,
     ): Effect.Effect<{ connectorId: ConnectorId; ownerId: PersonId; revoked: boolean }, Unauthenticated>
+    /** Read live: a token that was fine at upgrade may have been revoked since. */
+    isRevoked(connectorId: ConnectorId): Effect.Effect<boolean>
     hello(connectorId: ConnectorId, machineName: string, t3Version: string): Effect.Effect<void>
   }
 >()("@nawah/server/connectors/ConnectorService") {
@@ -69,33 +71,49 @@ export class ConnectorService extends Context.Service<
 
       const createLink = Effect.fn("ConnectorService.createLink")(function* (me: PersonId) {
         const t = yield* now
-        const recent = yield* sql<{ createdAt: number }>`
-          SELECT created_at FROM connector_links WHERE owner_id = ${me} AND created_at > ${t - HOUR_MS}
-          ORDER BY created_at ASC LIMIT ${LINKS_PER_HOUR}`.pipe(Effect.orDie)
-        if (recent.length >= LINKS_PER_HOUR)
-          return yield* new RateLimited({ retryAfterMs: Math.max(0, recent[0]!.createdAt + HOUR_MS - t) })
         const code = newCode()
         const expiresAt = t + LINK_TTL_MS
-        yield* sql`INSERT INTO connector_links (code_hash, owner_id, expires_at, created_at)
-                   VALUES (${sha256(code)}, ${me}, ${expiresAt}, ${t})`.pipe(Effect.orDie)
+        // The owner's lock makes count-then-insert atomic: concurrent calls can't all see room.
+        const retryAfterMs = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`SELECT pg_advisory_xact_lock(hashtext(${`connector_links:${me}`}))`
+              const recent = yield* sql<{ createdAt: number }>`
+                SELECT created_at FROM connector_links WHERE owner_id = ${me} AND created_at > ${t - HOUR_MS}
+                ORDER BY created_at ASC LIMIT ${LINKS_PER_HOUR}`
+              if (recent.length >= LINKS_PER_HOUR) return Math.max(0, recent[0]!.createdAt + HOUR_MS - t)
+              yield* sql`INSERT INTO connector_links (code_hash, owner_id, expires_at, created_at)
+                         VALUES (${sha256(code)}, ${me}, ${expiresAt}, ${t})`
+              return null
+            }),
+          )
+          .pipe(Effect.orDie)
+        if (retryAfterMs !== null) return yield* new RateLimited({ retryAfterMs })
         return { code, command: `bunx nawah-connector connect ${publicUrl} ${code}`, expiresAt }
       })
 
       const claim = Effect.fn("ConnectorService.claim")(function* (code: string, machineName: string) {
         const t = yield* now
-        // One statement: of two racing claims exactly one sees `used_at IS NULL`.
-        const [link] = yield* sql<{ ownerId: string }>`
-          UPDATE connector_links SET used_at = ${t}
-          WHERE code_hash = ${sha256(normalizeCode(code))} AND used_at IS NULL AND expires_at > ${t}
-          RETURNING owner_id`.pipe(Effect.orDie)
-        if (!link) return yield* new Unauthenticated({})
-        const connectorId = newId("k") as ConnectorId
-        const token = randomToken()
-        yield* sql`INSERT INTO connectors (id, owner_id, name, token_hash, created_at)
-                   VALUES (${connectorId}, ${link.ownerId}, ${machineName.slice(0, 100)}, ${sha256(token)}, ${t})`.pipe(
-          Effect.orDie,
-        )
-        return { connectorId, token }
+        // One transaction: a failed insert gives the code back instead of burning it.
+        const claimed = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              // Of two racing claims exactly one sees `used_at IS NULL`.
+              const [link] = yield* sql<{ ownerId: string }>`
+                UPDATE connector_links SET used_at = ${t}
+                WHERE code_hash = ${sha256(normalizeCode(code))} AND used_at IS NULL AND expires_at > ${t}
+                RETURNING owner_id`
+              if (!link) return null
+              const connectorId = newId("k") as ConnectorId
+              const token = randomToken()
+              yield* sql`INSERT INTO connectors (id, owner_id, name, token_hash, created_at)
+                         VALUES (${connectorId}, ${link.ownerId}, ${machineName.slice(0, 100)}, ${sha256(token)}, ${t})`
+              return { connectorId, token }
+            }),
+          )
+          .pipe(Effect.orDie)
+        if (!claimed) return yield* new Unauthenticated({})
+        return claimed
       })
 
       const list = Effect.fn("ConnectorService.list")(function* (me: PersonId) {
@@ -153,6 +171,12 @@ export class ConnectorService extends Context.Service<
         return { connectorId: row.id as ConnectorId, ownerId: asPerson(row.ownerId), revoked: row.revokedAt !== null }
       })
 
+      const isRevoked = (connectorId: ConnectorId) =>
+        sql<{ revokedAt: number | null }>`SELECT revoked_at FROM connectors WHERE id = ${connectorId}`.pipe(
+          Effect.map(([row]) => !row || row.revokedAt !== null),
+          Effect.orDie,
+        )
+
       const hello = (connectorId: ConnectorId, machineName: string, t3Version: string) =>
         now.pipe(
           Effect.flatMap(
@@ -165,7 +189,7 @@ export class ConnectorService extends Context.Service<
           Effect.orDie,
         )
 
-      return ConnectorService.of({ createLink, claim, list, revoke, projects, authenticate, hello })
+      return ConnectorService.of({ createLink, claim, list, revoke, projects, authenticate, isRevoked, hello })
     }),
   )
 }

@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
-import { as, botStatus, botWorld, makeConnector, until, waitFor } from "../../test/bots.ts"
+import { as, botStatus, botWorld, makeConnector, turnStates, until, waitFor } from "../../test/bots.ts"
 import { person, send, TestApp } from "../../test/support.ts"
 import { ConnectorService, LINK_TTL_MS } from "../connectors/ConnectorService.ts"
 import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
@@ -233,7 +233,8 @@ it.layer(TestApp, { timeout: 120_000 })("connectors: revoke and delete", (it) =>
       expect(yield* h["connectors.list"]()).toEqual([])
       // Messages wait; nothing is sent to a revoked computer.
       yield* send(owner.id, chat.id, "anyone?")
-      yield* Effect.promise(() => Bun.sleep(150))
+      // `send` returns after the Bot queued the trigger, so the turn is waiting, not started.
+      expect(yield* turnStates(bot.id)).toEqual(["queued"])
       expect(fake.starts()).toHaveLength(0)
       // A revoked computer can't back a new Bot.
       const error = yield* Effect.flip(
@@ -259,6 +260,43 @@ it.layer(TestApp, { timeout: 120_000 })("connectors: revoke and delete", (it) =>
       const sql = yield* SqlClient.SqlClient
       expect(yield* sql`SELECT 1 FROM conversations WHERE id = ${chat.id}`).toEqual([])
       expect(yield* sql`SELECT 1 FROM participants WHERE member_id = ${bot.id}`).toEqual([])
+    }),
+  )
+
+  it.effect("the registry refuses a revoked connector", () =>
+    Effect.gen(function* () {
+      const { owner, connectorId } = yield* botWorld()
+      yield* (yield* as(owner.id))["connectors.revoke"]({ connectorId })
+      const error = yield* Effect.flip((yield* ConnectorRegistry).register(connectorId))
+      expect(error._tag).toBe("ConnectorRevoked")
+      expect(yield* (yield* ConnectorRegistry).isOnline(connectorId)).toBe(false)
+    }),
+  )
+
+  it.effect("createLink's limit holds under concurrency: 12 parallel calls, exactly 5 links", () =>
+    Effect.gen(function* () {
+      const connectors = yield* ConnectorService
+      const ann = yield* person("ann")
+      const results = yield* Effect.all(
+        Array.from({ length: 12 }, () => Effect.exit(connectors.createLink(ann.id))),
+        { concurrency: "unbounded" },
+      )
+      expect(results.filter((r) => r._tag === "Success")).toHaveLength(5)
+      const sql = yield* SqlClient.SqlClient
+      const [row] = yield* sql<{ n: number }>`SELECT count(*)::int AS n FROM connector_links WHERE owner_id = ${ann.id}`
+      expect(row!.n).toBe(5)
+    }),
+  )
+
+  it.effect("a claim that fails to insert gives the code back", () =>
+    Effect.gen(function* () {
+      const connectors = yield* ConnectorService
+      const ann = yield* person("ann")
+      const link = yield* connectors.createLink(ann.id)
+      // NUL can't be stored in text: the insert fails after the code was marked used.
+      expect((yield* Effect.exit(connectors.claim(link.code, "bad\u0000name")))._tag).toBe("Failure")
+      const ok = yield* connectors.claim(link.code, "good")
+      expect(ok.connectorId).toMatch(/^k_/)
     }),
   )
 })

@@ -43,7 +43,10 @@ export const botHandlers = Effect.gen(function* () {
     }) => bots.create(me, p).pipe(Effect.tap((bot) => syncBot(bot.connectorId))),
     "bots.update": (p: { botId: BotId; displayName: string; replyIn: ReplyIn }) =>
       bots.update(me, p.botId, p.displayName, p.replyIn),
-    "bots.delete": (p: { botId: BotId }) => bots.remove(me, p.botId),
+    "bots.delete": (p: { botId: BotId }) =>
+      bots
+        .requireOwner(me, p.botId)
+        .pipe(Effect.andThen(botClient(p.botId).Retire().pipe(dieCluster)), Effect.andThen(bots.remove(me, p.botId))),
     "bots.openChat": (p: { botId: BotId }) => bots.openChat(me, p.botId),
     "bots.stop": (p: { botId: BotId; turnId: TurnId }) =>
       bots
