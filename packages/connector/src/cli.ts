@@ -62,7 +62,10 @@ const connect = Command.make(
       Flag.withDescription("Only if the t3 CLI cannot issue a session: a code from `t3 auth pairing create`"),
       Flag.optional,
     ),
-    noStart: Flag.Boolean("no-start").pipe(Flag.withDescription("Save the link and exit instead of starting")),
+    noStart: Flag.Boolean("no-start").pipe(
+      Flag.withDescription("Save the link and exit instead of starting"),
+      Flag.withDefault(false),
+    ),
   },
   Effect.fn("cli.connect")(function* ({ nawahUrl, code, pairingCode, noStart }) {
     const t3 = yield* findT3
