@@ -144,3 +144,15 @@ test("a one-room Group still has its Group menu", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Invite people" }).click()
   await expect(page.getByRole("dialog").getByText(/#\/join\//)).toBeVisible()
 })
+
+test("an unknown conversation or Group shows Not found with a way home", async ({ page }) => {
+  for (const path of ["/c/c_nope", "/g/g_nope"]) {
+    await open(page, path)
+    const main = page.locator("[data-pane=main]")
+    await expect(main.getByRole("heading", { name: "Not found" })).toBeVisible()
+    await expect(main.getByText("Loading…")).toBeHidden()
+    await page.screenshot({ path: `test-results/shots/not-found${path.replaceAll("/", "-")}.png` })
+    await main.getByRole("link", { name: "Back to chats" }).click()
+    await expect(page).toHaveURL(/#\/$/)
+  }
+})

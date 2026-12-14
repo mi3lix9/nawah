@@ -59,6 +59,7 @@ const ShellMessages = {
   EndedListDrag: {},
   PressedEscape: {},
   Failed: { reason: Schema.String },
+  FailedLoad: { id: Schema.String },
   ClearedToast: { id: Schema.Number },
   ClickedDismissToast: {},
   Ignored: {},

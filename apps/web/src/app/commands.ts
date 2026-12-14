@@ -3,7 +3,7 @@
 import { ApprovalDecision, ReplyIn } from "@nawah/contracts"
 import { Clock, Effect, Schema } from "effect"
 import { Command } from "effect/ui"
-import { type ApiPayload, type ApiTag, describeFailure, NawahClient } from "../client/NawahClient.ts"
+import { type ApiPayload, type ApiTag, type ClientFailure, describeFailure, NawahClient } from "../client/NawahClient.ts"
 import { writePref } from "../client/session.ts"
 import { Message } from "./messages.ts"
 import { ClearAfter, Theme } from "./model.ts"
@@ -26,6 +26,18 @@ const orFailed = <A, E extends Parameters<typeof describeFailure>[0]>(
   )
 
 const Id = Schema.String
+
+/** Loads what a route names; an id I can't see becomes `FailedLoad`, so the screen says Not found. */
+const orMissing = <A>(id: string, effect: Effect.Effect<A, ClientFailure>, f: (a: A) => Message) =>
+  effect.pipe(
+    Effect.match({
+      onSuccess: f,
+      onFailure: (e) =>
+        e._tag === "NotFound" || e._tag === "Forbidden"
+          ? Message.FailedLoad({ id })
+          : Message.Failed({ reason: describeFailure(e) }),
+    }),
+  )
 
 // ---- session -------------------------------------------------------------------
 
@@ -92,14 +104,15 @@ export const Bootstrap = Command.make("Bootstrap", {}, () =>
 // ---- groups and conversations ----------------------------------------------------
 
 export const OpenGroup = Command.make("OpenGroup", { args: { groupId: Id } }, ({ groupId }) =>
-  orFailed(call("groups.get", { groupId: groupId as never }), (view) => Message.LoadedGroup({ view })),
+  orMissing(groupId, call("groups.get", { groupId: groupId as never }), (view) => Message.LoadedGroup({ view })),
 )
 
 export const OpenConversation = Command.make(
   "OpenConversation",
   { args: { conversationId: Id } },
   ({ conversationId }) =>
-    orFailed(
+    orMissing(
+      conversationId,
       Effect.all(
         [
           call("conversations.get", { conversationId: conversationId as never }),

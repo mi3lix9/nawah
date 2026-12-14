@@ -150,7 +150,15 @@ export const App = Html.component({
       const model: ModelT = {
         ...$.model,
         route,
-        ui: { ...$.model.ui, threadRootId: null, menuFor: null, groupMenu: false, editing: null, sheet: null },
+        ui: {
+          ...$.model.ui,
+          threadRootId: null,
+          menuFor: null,
+          groupMenu: false,
+          editing: null,
+          sheet: null,
+          missing: null,
+        },
       }
       const read = readOpen(model)
       return $.set(read.model).run(...routeLoads(model), ...read.cmds)
@@ -216,6 +224,7 @@ export const App = Html.component({
       const t = withToast($.model, reason)
       return $.set(t.model).run(...t.cmds)
     },
+    FailedLoad: ($, { id }) => $.evolve({ ui: (u) => ({ ...u, missing: id }) }),
     ClearedToast: ($, { id }) =>
       $.model.ui.toast?.id === id ? $.evolve({ ui: (u) => ({ ...u, toast: null }) }) : $.model,
     ClickedDismissToast: ($) => $.evolve({ ui: (u) => ({ ...u, toast: null }) }),

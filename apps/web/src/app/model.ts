@@ -83,6 +83,8 @@ export const Ui = Schema.Struct({
     replyIn: ReplyIn,
   }),
   join: Schema.Struct({ preview: Schema.NullOr(InvitePreview), error: Schema.NullOr(Schema.String) }),
+  /** The conversation or Group id in the route that the server says doesn't exist for me. */
+  missing: Schema.NullOr(Schema.String),
 })
 export type Ui = typeof Ui.Type
 
@@ -129,6 +131,7 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number): U
   newGroupName: "",
   bot: { connectorId: "", projectId: "", handle: "", displayName: "", replyIn: "mention" },
   join: { preview: null, error: null },
+  missing: null,
 })
 
 export const initialModel = (o: {
