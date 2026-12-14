@@ -43,6 +43,7 @@ const ShellMessages = {
   ChangedViewport: { mobile: Schema.Boolean },
   Connected: {},
   Disconnected: {},
+  EndedSession: {},
   ReceivedEvent: { event: LiveEvent },
   Bootstrapped: {
     me: PersonWithStatus,

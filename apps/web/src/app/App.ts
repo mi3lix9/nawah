@@ -76,6 +76,14 @@ const withToast = (model: ModelT, text: string): { model: ModelT; cmds: Array<Cm
   return { model: { ...model, ui: { ...model.ui, toast: { id, text } } }, cmds: [C.ExpireToast.make({ id })] }
 }
 
+const signedOut = (model: ModelT): ModelT => ({
+  ...model,
+  boot: "signed-out",
+  connection: "connecting",
+  store: emptyStore,
+  ui: initialUi(model.ui.sessionId, model.ui.theme, model.ui.listWidth),
+})
+
 const isMain = (event: LiveEvent) =>
   event._tag === "MessageUpserted" && (event.message.threadRootId === null || event.message.alsoSentToRoom)
 
@@ -131,14 +139,11 @@ export const App = Html.component({
     SignedIn: ($) => $.evolve({ boot: "signed-in", auth: (a) => ({ ...a, busy: false, password: "", error: null }) }),
     FailedAuth: ($, { reason }) => $.evolve({ auth: (a) => ({ ...a, busy: false, error: reason }) }),
     ClickedSignOut: ($) => $.run(C.SignOut.make()),
-    SignedOut: ($) =>
-      $.set({
-        ...$.model,
-        boot: "signed-out",
-        connection: "connecting",
-        store: emptyStore,
-        ui: initialUi($.model.ui.sessionId, $.model.ui.theme, $.model.ui.listWidth),
-      }),
+    SignedOut: ($) => $.set(signedOut($.model)),
+    EndedSession: ($) => {
+      const t = withToast(signedOut($.model), "Your session ended. Sign in again.")
+      return $.set(t.model).run(...t.cmds)
+    },
 
     // ---- shell ------------------------------------------------------------------
     ChangedRoute: ($, { route }) => {
@@ -637,13 +642,18 @@ export const App = Html.component({
             return client.live
           }),
         ).pipe(
-          Stream.map((signal) =>
-            signal._tag === "Event"
-              ? Message.ReceivedEvent({ event: signal.event })
-              : signal._tag === "Connected"
-                ? Message.Connected()
-                : Message.Disconnected(),
-          ),
+          Stream.map((signal) => {
+            switch (signal._tag) {
+              case "Event":
+                return Message.ReceivedEvent({ event: signal.event })
+              case "Connected":
+                return Message.Connected()
+              case "Disconnected":
+                return Message.Disconnected()
+              case "Ended":
+                return Message.EndedSession()
+            }
+          }),
         ),
       ),
     HtmlSubscription.keySequences([{ key: "Escape", message: Message.PressedEscape(), whileTyping: true }]),
