@@ -121,4 +121,9 @@ export const exchangePairingCode = (t3Url: string, code: string) =>
 export const revokeSession = (sessionId: string) =>
   run("t3", ["auth", "session", "revoke", sessionId]).pipe(Effect.asVoid)
 
-export const machineName = () => process.env.NAWAH_MACHINE_NAME ?? hostname()
+/** Fits the server's MachineName rule: 1–100 chars, no control characters. */
+export const machineName = (raw: string = process.env.NAWAH_MACHINE_NAME ?? hostname()) =>
+  raw
+    .replace(/\p{Cc}/gu, "")
+    .trim()
+    .slice(0, 100) || "computer"

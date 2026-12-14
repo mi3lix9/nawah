@@ -274,3 +274,12 @@ describe("Nawah socket", () => {
     ),
   )
 })
+
+describe("machineName", () => {
+  it("fits the server's rule: no control chars, 1-100 chars", async () => {
+    const { machineName } = await import("../src/discover.ts")
+    expect(machineName("a\u0000b")).toBe("ab")
+    expect(machineName("x".repeat(150))).toHaveLength(100)
+    expect(machineName("  \u0007 ")).toBe("computer")
+  })
+})
