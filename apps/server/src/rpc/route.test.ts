@@ -39,4 +39,19 @@ it.layer(Server, { timeout: 60_000 })("the /rpc socket follows its session", (it
       }),
     ),
   )
+
+  it.effect("an out-of-range beforeSeq is refused at decode and never reaches SQL; the socket stays usable", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const url = yield* baseUrl
+        const ann = yield* signedUp("big")
+        const client = yield* connect(url, ann.token)
+        // Decoding comes before any handler, so the conversation need not exist.
+        const conversationId = "c_none" as never
+        const exit = yield* Effect.exit(client["messages.list"]({ conversationId, beforeSeq: 1e10, limit: 10 }))
+        expect(Exit.isFailure(exit) && String(exit.cause)).toContain("beforeSeq")
+        expect((yield* client["me.get"]({})).person.id).toBe(ann.person.id)
+      }),
+    ),
+  )
 })
