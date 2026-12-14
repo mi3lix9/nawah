@@ -199,3 +199,15 @@ test("the page declares a favicon that loads, so browsers don't ask for /favicon
   expect(res.status()).toBe(200)
   expect(res.headers()["content-type"]).toContain("svg")
 })
+
+test("dark theme: the approval strip and card", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" })
+  await open(page)
+  await page.getByRole("link", { name: /^Atlas, Bot/ }).click()
+  const box = composer(page, /Ask Atlas/)
+  await box.fill("@atlas why does checkout flake?")
+  await box.press("Enter")
+  const strip = page.getByRole("region", { name: "Atlas needs you" })
+  await expect(strip.getByRole("button", { name: "Review" })).toBeVisible({ timeout: 8000 })
+  await shot(page, "dark-approval")
+})
