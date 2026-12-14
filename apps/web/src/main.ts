@@ -1,0 +1,41 @@
+import "./styles.css"
+import { Effect, Layer } from "effect"
+import { Router } from "effect/ui"
+import { BrowserHost, BrowserRouter } from "effect/ui/html"
+import { App } from "./app/App.ts"
+import type { Theme } from "./app/model.ts"
+import { AppRoute } from "./app/route.ts"
+import { readPref } from "./client/session.ts"
+import { isT3Desktop } from "./platform/t3.ts"
+
+const fake = new URLSearchParams(location.search).has("fake") || import.meta.env["VITE_FAKE"] === "1"
+const pref = readPref("theme")
+const theme: Theme = pref === "light" || pref === "dark" ? pref : "system"
+document.documentElement.dataset["theme"] = theme
+const listWidth = Number(readPref("listWidth")) || 340
+
+// The fake is a dynamic import, so it stays out of the production bundle unless the flag is set.
+const backend: Promise<Layer.Layer<never>> = fake
+  ? import("./fake/backend.ts").then((m) => m.layerFake() as Layer.Layer<never>)
+  : import("./client/real.ts").then(
+      (m) => m.layerReal(import.meta.env["VITE_NAWAH_URL"] ?? "http://localhost:4410") as Layer.Layer<never>,
+    )
+
+const props = Router.props(AppRoute).pipe(
+  Effect.map(({ route }) => ({
+    route,
+    sessionId: crypto.randomUUID().slice(0, 8),
+    theme,
+    listWidth,
+    mobile: matchMedia("(max-width: 767px)").matches,
+    t3: isT3Desktop(),
+  })),
+)
+
+void backend.then((client) =>
+  BrowserHost.mount(App, props, document.getElementById("app")!).pipe(
+    Layer.provide([BrowserRouter.layerHash({ routes: AppRoute }), client]),
+    Layer.launch,
+    Effect.runFork,
+  ),
+)

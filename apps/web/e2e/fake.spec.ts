@@ -1,0 +1,137 @@
+import { expect, type Page, test } from "@playwright/test"
+
+const shot = (page: Page, name: string) => page.screenshot({ path: `screenshots/${name}.png` })
+
+const open = async (page: Page, path = "/") => {
+  await page.goto(`/?fake=1#${path}`)
+  await expect(page.getByRole("heading", { name: "Chats" })).toBeVisible()
+}
+
+const composer = (page: Page, name: RegExp | string) => page.getByRole("textbox", { name })
+
+test("open Nawah Team, then #general, then send", async ({ page }) => {
+  await open(page)
+  await page.getByRole("link", { name: /^Nawah Team/ }).click()
+  await expect(page.getByRole("navigation", { name: "Rooms in Nawah Team" })).toBeVisible()
+  await page.getByRole("link", { name: /^#general/ }).click()
+  const box = composer(page, "Message #general")
+  await box.fill("Hello team")
+  await box.press("Enter")
+  const messages = page.getByRole("list", { name: "Messages" })
+  await expect(messages.getByText("Hello team")).toBeVisible()
+  // someone answers a moment later
+  await expect(messages.getByText("Sounds good 👍").last()).toBeVisible({ timeout: 8000 })
+  await shot(page, "desktop-light")
+})
+
+test("reply in a thread with Also send to room", async ({ page }) => {
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#general/ }).click()
+  await page.getByRole("button", { name: "2 replies" }).click()
+  const thread = page.getByRole("complementary", { name: "Thread" })
+  await expect(thread.getByText("I can take the connector tests.")).toBeVisible()
+  await thread.getByRole("checkbox", { name: "Also send to room" }).check()
+  const box = thread.getByRole("textbox", { name: "Reply in thread…" })
+  await box.fill("Thanks both, merging Friday")
+  await box.press("Enter")
+  await expect(thread.getByText("Thanks both, merging Friday")).toBeVisible()
+  await expect(page.getByRole("list", { name: "Messages" }).getByText("Thanks both, merging Friday")).toBeVisible()
+  await expect(page.getByRole("button", { name: "3 replies" })).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(thread).toBeHidden()
+})
+
+test("@mention a person with the picker", async ({ page }) => {
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#design/ }).click()
+  const box = composer(page, "Message #design")
+  await box.click()
+  await box.pressSequentially("Looks great @has")
+  await expect(page.getByRole("option", { name: /Hassan Kareem/ })).toBeVisible()
+  await box.press("Enter")
+  await expect(box).toHaveValue("Looks great @hassan ")
+  await box.press("Enter")
+  const sent = page.getByRole("list", { name: "Messages" }).getByText("@hassan")
+  await expect(sent).toBeVisible()
+})
+
+test("@atlas streams a reply with steps, then Allow once", async ({ page }) => {
+  await open(page)
+  await page.getByRole("link", { name: /^Atlas, Bot/ }).click()
+  const box = composer(page, /Ask Atlas/)
+  await box.fill("@atlas why does checkout flake?")
+  await box.press("Enter")
+  await expect(page.getByRole("status").filter({ hasText: /Working/ })).toBeVisible()
+  await expect(page.getByText(/On it\./)).toBeVisible()
+  await expect(page.getByRole("button", { name: /Task · \d steps?/ })).toBeVisible()
+  const card = page.getByRole("group", { name: "Approval: Run the test suite" })
+  await expect(card.getByRole("button", { name: "Allow once" })).toBeVisible({ timeout: 8000 })
+  await expect(page.getByRole("region", { name: "Atlas needs you" })).toBeVisible()
+  await shot(page, "bot-approval")
+  await card.getByRole("button", { name: "Allow once" }).click()
+  await expect(card.getByText("Allowed by you")).toBeVisible()
+  await expect(page.getByText(/Want me to prepare the fix\?/)).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByRole("region", { name: "Atlas needs you" })).toBeHidden()
+  await page.getByRole("button", { name: /Task · 3 steps/ }).click()
+  await expect(page.getByRole("complementary", { name: "Task" }).getByText(/Ran bun run test/)).toBeVisible()
+})
+
+test("others see who an approval waits for", async ({ page }) => {
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#releases/ }).click()
+  await expect(
+    page.getByRole("group", { name: "Approval: Merge PR #412 into main" }).getByText("Waiting for Hussein"),
+  ).toBeVisible()
+})
+
+test("set a custom status", async ({ page }) => {
+  await open(page, "/me")
+  await page.getByRole("button", { name: "Emoji 🍽️" }).click()
+  await page.getByRole("textbox", { name: "Status text" }).fill("At lunch")
+  await page.getByRole("combobox", { name: "Clear after" }).selectOption("1h")
+  await page.getByRole("button", { name: "Set status" }).click()
+  await expect(page.getByRole("heading", { name: "Ali Al-Shaikh" })).toBeVisible()
+  await expect(page.getByText("🍽️ At lunch").first()).toBeVisible()
+  await page.getByRole("button", { name: "Connect this computer" }).click()
+  await expect(page.getByLabel("Connector command")).toContainText("bunx nawah-connector connect")
+  await page.getByRole("region", { name: "My computers" }).scrollIntoViewIfNeeded()
+  await shot(page, "me-my-computers")
+})
+
+test("Inbox lists mentions and opens the message", async ({ page }) => {
+  await open(page, "/inbox")
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible()
+  await shot(page, "inbox")
+  await page.getByRole("button", { name: /Hussein Al-Hakim mentioned you/ }).click()
+  await expect(composer(page, "Message #general")).toBeVisible()
+})
+
+test("dark theme", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" })
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#general/ }).click()
+  await expect(composer(page, "Message #general")).toBeVisible()
+  await shot(page, "desktop-dark")
+})
+
+test("mobile: stacked screens with Back and a bottom bar", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page)
+  await expect(page.getByRole("navigation", { name: "Main" }).first()).toBeVisible()
+  await shot(page, "mobile-list")
+  await page.getByRole("link", { name: /^Nawah Team/ }).click()
+  const rooms = page.getByRole("navigation", { name: "Rooms in Nawah Team" })
+  await expect(rooms).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Chats" })).toBeHidden()
+  await rooms.getByRole("link", { name: /^#general/ }).click()
+  await expect(composer(page, "Message #general")).toBeVisible()
+  await expect(rooms).toBeHidden()
+  await shot(page, "mobile-conversation")
+  await page.getByRole("link", { name: "Back" }).click()
+  await expect(rooms).toBeVisible()
+  await page.getByRole("link", { name: "Back to chats" }).click()
+  await expect(page.getByRole("heading", { name: "Chats" })).toBeVisible()
+  // a one-room Group opens straight into its room
+  await page.getByRole("link", { name: /^Alshaikh Family/ }).click()
+  await expect(composer(page, "Message #family")).toBeVisible()
+})

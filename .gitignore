@@ -4,3 +4,5 @@ dist/
 .turbo/
 *.local
 .env
+test-results/
+playwright-report/

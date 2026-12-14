@@ -1,0 +1,255 @@
+import type { Approval, Message } from "@nawah/contracts"
+import { assert, describe, it } from "@effect/vitest"
+import { Effect } from "effect"
+import { FakeDb } from "../fake/db.ts"
+import { applyLive, expireTyping } from "./live.ts"
+import { emptyStore, type Store } from "./store.ts"
+
+const T0 = 1_760_000_000_000
+
+/** A store as the app has it after opening Nawah Team, with every room read. */
+const teamStore = (): { db: FakeDb; store: Store } => {
+  const db = new FakeDb(() => T0)
+  const view = db.groupInfo("g_team")
+  const read = { ...view, rooms: view.rooms.map((r) => ({ ...r, unread: false, mentioned: false })) }
+  const home = db
+    .homeRows()
+    .map((row) =>
+      row.type === "group" && row.group.id === "g_team" ? { ...row, unreadRooms: 0, mentioned: false } : row,
+    )
+  return {
+    db,
+    store: {
+      ...emptyStore,
+      me: { person: db.people.get("p_ali")!, status: db.status.get("p_ali")! },
+      home,
+      groups: { g_team: read },
+    },
+  }
+}
+
+let seq = 100
+const msg = (over: Partial<Message> & Pick<Message, "conversationId" | "authorId">): Message => ({
+  id: `m_${seq++}` as Message["id"],
+  seq: seq,
+  kind: "text",
+  body: "hi",
+  threadRootId: null,
+  alsoSentToRoom: false,
+  mentions: [],
+  reactions: [],
+  replyCount: 0,
+  lastReplyAt: null,
+  botTurnId: null,
+  ref: null,
+  streaming: false,
+  editedAt: null,
+  deletedAt: null,
+  createdAt: T0,
+  ...over,
+})
+
+const roomConv = (store: Store, name: string) =>
+  store.groups["g_team"]!.rooms.find((r) => r.room.name === name)!.room.conversationId
+const teamRow = (store: Store) => {
+  const row = store.home.find((r) => r.type === "group" && r.group.id === "g_team")
+  if (row?.type !== "group") throw new Error("no team row")
+  return row
+}
+const none = { openConversationId: null }
+
+describe("applyLive", () => {
+  it.effect("a Group row counts rooms with unread messages, not messages (SPEC §6)", () =>
+    Effect.sync(() => {
+      let { store } = teamStore()
+      const design = roomConv(store, "design")
+      const bugs = roomConv(store, "bugs")
+      const hassan = "p_hassan" as Message["authorId"]
+
+      store = applyLive(
+        store,
+        { _tag: "MessageUpserted", message: msg({ conversationId: design, authorId: hassan }) },
+        none,
+      )
+      store = applyLive(
+        store,
+        { _tag: "MessageUpserted", message: msg({ conversationId: design, authorId: hassan }) },
+        none,
+      )
+      assert.strictEqual(teamRow(store).unreadRooms, 1, "two messages in one room count once")
+      assert.isFalse(teamRow(store).mentioned)
+
+      store = applyLive(
+        store,
+        {
+          _tag: "MessageUpserted",
+          message: msg({
+            conversationId: bugs,
+            authorId: hassan,
+            body: "@ali look",
+            mentions: [{ memberId: "p_ali" as never, start: 0, end: 4 }],
+          }),
+        },
+        none,
+      )
+      assert.strictEqual(teamRow(store).unreadRooms, 2)
+      assert.isTrue(teamRow(store).mentioned, "an @ in any room marks the Group")
+      assert.isTrue(store.groups["g_team"]!.rooms.find((r) => r.room.conversationId === bugs)!.mentioned)
+    }),
+  )
+
+  it.effect("my own messages and the open room don't count as unread", () =>
+    Effect.sync(() => {
+      let { store } = teamStore()
+      const general = roomConv(store, "general")
+      store = applyLive(
+        store,
+        { _tag: "MessageUpserted", message: msg({ conversationId: general, authorId: "p_ali" as never }) },
+        none,
+      )
+      store = applyLive(
+        store,
+        { _tag: "MessageUpserted", message: msg({ conversationId: general, authorId: "p_hassan" as never }) },
+        { openConversationId: general },
+      )
+      assert.strictEqual(teamRow(store).unreadRooms, 0)
+    }),
+  )
+
+  it.effect("my Read marker clears the room and recounts the Group", () =>
+    Effect.sync(() => {
+      let { store } = teamStore()
+      const design = roomConv(store, "design")
+      store = applyLive(
+        store,
+        { _tag: "MessageUpserted", message: msg({ conversationId: design, authorId: "p_hassan" as never }) },
+        none,
+      )
+      assert.strictEqual(teamRow(store).unreadRooms, 1)
+      store = applyLive(
+        store,
+        { _tag: "Read", marker: { conversationId: design as never, memberId: "p_ali" as never, seq: 999 } },
+        none,
+      )
+      assert.strictEqual(teamRow(store).unreadRooms, 0)
+      // someone else's read marker changes nothing
+      store = applyLive(
+        store,
+        { _tag: "MessageUpserted", message: msg({ conversationId: design, authorId: "p_hassan" as never }) },
+        none,
+      )
+      store = applyLive(
+        store,
+        { _tag: "Read", marker: { conversationId: design as never, memberId: "p_hassan" as never, seq: 999 } },
+        none,
+      )
+      assert.strictEqual(teamRow(store).unreadRooms, 1)
+    }),
+  )
+
+  it.effect("a streamed Bot reply stays one message and ends with the final text", () =>
+    Effect.sync(() => {
+      const conv = "c_bot" as Message["conversationId"]
+      let store: Store = { ...emptyStore, messages: { [conv]: [] } }
+      const base = msg({
+        conversationId: conv,
+        authorId: "b_atlas" as never,
+        kind: "bot-reply",
+        body: "",
+        streaming: true,
+      })
+      for (const body of ["On", "On it.", "On it. Looking"]) {
+        store = applyLive(store, { _tag: "MessageUpserted", message: { ...base, body } }, none)
+      }
+      store = applyLive(
+        store,
+        { _tag: "MessageUpserted", message: { ...base, body: "On it. Looking now.", streaming: false } },
+        none,
+      )
+      const list = store.messages[conv]!
+      assert.strictEqual(list.length, 1)
+      assert.strictEqual(list[0]!.body, "On it. Looking now.")
+      assert.isFalse(list[0]!.streaming)
+    }),
+  )
+
+  it.effect("an approval decision updates the card's approval", () =>
+    Effect.sync(() => {
+      const pending: Approval = {
+        id: "a_1" as never,
+        botId: "b_atlas" as never,
+        turnId: "t_1" as never,
+        conversationId: "c_bot" as never,
+        t3RequestId: "r_1" as never,
+        tool: "Bash",
+        summary: "Run the test suite",
+        detail: "bun run test",
+        state: "pending",
+        decidedBy: null,
+        decidedAt: null,
+        createdAt: T0,
+      }
+      let store = applyLive(emptyStore, { _tag: "ApprovalUpserted", approval: pending }, none)
+      assert.strictEqual(store.approvals["a_1"]!.state, "pending")
+      store = applyLive(
+        store,
+        {
+          _tag: "ApprovalUpserted",
+          approval: { ...pending, state: "allowed", decidedBy: "p_ali" as never, decidedAt: T0 + 5 },
+        },
+        none,
+      )
+      assert.strictEqual(store.approvals["a_1"]!.state, "allowed")
+      assert.strictEqual(Object.keys(store.approvals).length, 1)
+    }),
+  )
+
+  it.effect("thread replies go to their thread, not the main flow, unless also sent to the room", () =>
+    Effect.sync(() => {
+      const conv = "c_x" as Message["conversationId"]
+      const root = msg({ conversationId: conv, authorId: "p_ali" as never })
+      let store: Store = { ...emptyStore, messages: { [conv]: [root] }, threads: { [root.id]: [] } }
+      store = applyLive(
+        store,
+        {
+          _tag: "MessageUpserted",
+          message: msg({ conversationId: conv, authorId: "p_omar" as never, threadRootId: root.id }),
+        },
+        none,
+      )
+      assert.strictEqual(store.messages[conv]!.length, 1)
+      assert.strictEqual(store.threads[root.id]!.length, 1)
+      store = applyLive(
+        store,
+        {
+          _tag: "MessageUpserted",
+          message: msg({
+            conversationId: conv,
+            authorId: "p_omar" as never,
+            threadRootId: root.id,
+            alsoSentToRoom: true,
+          }),
+        },
+        none,
+      )
+      assert.strictEqual(store.messages[conv]!.length, 2)
+      assert.strictEqual(store.threads[root.id]!.length, 2)
+    }),
+  )
+
+  it.effect("typing expires only for the latest token", () =>
+    Effect.sync(() => {
+      let store = applyLive(
+        emptyStore,
+        { _tag: "Typing", conversationId: "c" as never, memberId: "p_h" as never },
+        none,
+      )
+      store = applyLive(store, { _tag: "Typing", conversationId: "c" as never, memberId: "p_h" as never }, none)
+      assert.strictEqual(store.typing["c"]!["p_h"], 2)
+      store = expireTyping(store, "c", "p_h", 1)
+      assert.strictEqual(store.typing["c"]!["p_h"], 2, "a stale timer leaves a newer ping alone")
+      store = expireTyping(store, "c", "p_h", 2)
+      assert.isUndefined(store.typing["c"]!["p_h"])
+    }),
+  )
+})

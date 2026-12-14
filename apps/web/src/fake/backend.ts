@@ -1,0 +1,165 @@
+// `?fake=1`: every NawahRpcs handler over the in-memory FakeDb, served to the
+// app through RpcTest, so the app uses the same typed client as with a server.
+import { Conflict, Forbidden, Invalid, NawahRpcs, NotFound, type LiveEvent } from "@nawah/contracts"
+import { Effect, Layer, Queue, Stream } from "effect"
+import { RpcTest } from "effect/rpc"
+import { type Call, NawahClient, type NawahClientShape } from "../client/NawahClient.ts"
+import { FakeDb, FakeError } from "./db.ts"
+
+const toApiError = (e: unknown) => {
+  if (e instanceof FakeError) {
+    switch (e.tag) {
+      case "NotFound":
+        return new NotFound({ what: e.message, id: "" })
+      case "Forbidden":
+        return new Forbidden({ message: e.message })
+      case "Conflict":
+        return new Conflict({ message: e.message })
+      case "Invalid":
+        return new Invalid({ message: e.message })
+    }
+  }
+  return new Invalid({ message: String(e) })
+}
+
+const run = <A>(f: () => A) => Effect.try({ try: f, catch: toApiError })
+
+export const fakeHandlers = (db: FakeDb) =>
+  NawahRpcs.toLayer(
+    NawahRpcs.of({
+      "me.get": () => run(() => ({ person: db.people.get(db.meId)!, status: db.status.get(db.meId)! })),
+      "me.setStatus": ({ custom, dnd }) => run(() => db.setStatus(custom, dnd)),
+      "me.heartbeat": () => Effect.void,
+      "people.search": ({ query, limit }) => run(() => db.search(query, limit)),
+      "home.list": () => run(() => db.homeRows()),
+      "groups.create": ({ name, firstRoomName }) => run(() => db.createGroup(name, firstRoomName)),
+      "groups.get": ({ groupId }) => run(() => db.groupInfo(groupId)),
+      "groups.members": ({ groupId }) => run(() => db.groupMembers(groupId)),
+      "groups.createSection": ({ groupId, name }) =>
+        run(() => {
+          db.groupInfo(groupId)
+          const section = { id: db.nextId("s") as never, groupId, name, position: db.sections.size }
+          db.sections.set(section.id, section)
+          db.emitGroup(groupId)
+          return section
+        }),
+      "groups.createRoom": ({ groupId, name, sectionId, topic }) =>
+        run(() => {
+          db.groupInfo(groupId)
+          if ([...db.rooms.values()].some((r) => r.groupId === groupId && r.name === name)) {
+            throw new FakeError("Conflict", `#${name} already exists`)
+          }
+          const room = db.addRoom(groupId, name, sectionId, topic)
+          db.emitGroup(groupId)
+          return room
+        }),
+      "groups.updateRoom": ({ roomId, name, topic }) =>
+        run(() => {
+          const room = db.rooms.get(roomId)
+          if (!room) throw new FakeError("NotFound", "room")
+          const next = { ...room, name, topic }
+          db.rooms.set(roomId, next)
+          db.emitGroup(room.groupId)
+          return next
+        }),
+      "groups.moveRoom": ({ roomId, sectionId, position }) =>
+        run(() => {
+          const room = db.rooms.get(roomId)
+          if (!room) throw new FakeError("NotFound", "room")
+          const next = { ...room, sectionId, position }
+          db.rooms.set(roomId, next)
+          db.emitGroup(room.groupId)
+          return next
+        }),
+      "groups.createInvite": ({ groupId, expiresInMs, maxUses }) =>
+        run(() => db.createInvite(groupId, expiresInMs, maxUses)),
+      "groups.previewInvite": ({ code }) => run(() => db.previewInvite(code)),
+      "groups.join": ({ code }) => run(() => db.join(code)),
+      "groups.addBot": ({ groupId, botId }) => run(() => db.addBotToGroup(groupId, botId)),
+      "groups.removeMember": () => Effect.fail(new Forbidden({ message: "Not in the fake" })),
+      "groups.leave": ({ groupId }) => run(() => db.leave(groupId)),
+      "conversations.get": ({ conversationId }) => run(() => db.conversationInfo(conversationId)),
+      "chats.open": ({ personId }) => run(() => db.openChat(personId)),
+      "groupChats.create": ({ personIds, title }) => run(() => db.createGroupChat(personIds, title)),
+      "conversations.markRead": ({ conversationId, seq }) => run(() => db.markRead(conversationId, seq)),
+      "conversations.typing": () => Effect.void,
+      "messages.list": ({ conversationId, beforeSeq, limit }) => run(() => db.list(conversationId, beforeSeq, limit)),
+      "messages.send": (input) => run(() => db.send(input)),
+      "messages.edit": ({ messageId, body }) => run(() => db.edit(messageId, body)),
+      "messages.delete": ({ messageId }) => run(() => db.delete(messageId)),
+      "messages.react": ({ messageId, emoji, on }) => run(() => db.reactTo(messageId, emoji, on)),
+      "threads.list": ({ rootMessageId }) => run(() => db.thread(rootMessageId)),
+      "inbox.list": ({ limit }) => run(() => db.inbox.slice(0, limit)),
+      "inbox.markRead": ({ ids }) =>
+        run(() => {
+          for (const item of db.inbox)
+            if (ids.includes(item.id) && item.readAt === null) Object.assign(item, { readAt: db.now() })
+        }),
+      "connectors.list": () => run(() => [...db.connectors]),
+      "connectors.createLink": () => run(() => db.createLink()),
+      "connectors.revoke": ({ connectorId }) => run(() => db.revoke(connectorId)),
+      "connectors.projects": ({ connectorId }) => run(() => db.projects.get(connectorId) ?? []),
+      "bots.list": () => run(() => db.botsList()),
+      "bots.create": (input) => run(() => db.createBot(input)),
+      "bots.update": ({ botId, displayName, replyIn }) => run(() => db.updateBot(botId, displayName, replyIn)),
+      "bots.delete": ({ botId }) => run(() => db.deleteBot(botId)),
+      "bots.openChat": ({ botId }) => run(() => db.openBotChat(botId)),
+      "bots.stop": ({ botId, turnId }) =>
+        run(() => {
+          db.ownBot(botId)
+          db.stop(turnId)
+        }),
+      "approvals.get": ({ approvalId }) =>
+        run(() => {
+          const a = db.approvals.get(approvalId)
+          if (!a) throw new FakeError("NotFound", "approval")
+          return a
+        }),
+      "approvals.pending": () => run(() => [...db.approvals.values()].filter((a) => a.state === "pending")),
+      "approvals.decide": ({ approvalId, decision }) => run(() => db.decide(approvalId, decision)),
+      "approvals.rules": ({ botId }) => run(() => db.rules.filter((r) => r.botId === botId)),
+      "approvals.removeRule": ({ ruleId }) =>
+        run(() => {
+          const at = db.rules.findIndex((r) => r.id === ruleId)
+          if (at >= 0) db.rules.splice(at, 1)
+        }),
+      "events.subscribe": () =>
+        Stream.callback<LiveEvent>((queue) =>
+          Effect.acquireRelease(
+            Effect.sync(() => db.listen((e) => Queue.offerUnsafe(queue, e))),
+            (off) => Effect.sync(off),
+          ),
+        ),
+    }),
+  )
+
+/** The fake as a NawahClient. Signed in as Ali; sign-in accepts any password. */
+export const layerFake = (db: FakeDb = new FakeDb()) =>
+  Layer.effect(
+    NawahClient,
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(NawahRpcs, { flatten: true }).pipe(Effect.provide(fakeHandlers(db)))
+      let signedIn = true
+      const timer = setInterval(() => db.tickPresence(), 9000)
+      yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(timer)))
+      const me = () => db.people.get(db.meId)!
+      return {
+        mode: "fake",
+        serverUrl: "http://localhost:4410",
+        restore: Effect.sync(() => (signedIn ? me() : null)),
+        signIn: () => Effect.sync(() => ((signedIn = true), me())),
+        signUp: () => Effect.sync(() => ((signedIn = true), me())),
+        signOut: Effect.sync(() => {
+          signedIn = false
+        }),
+        call: client as unknown as Call,
+        live: Stream.concat(
+          Stream.make({ _tag: "Connected" } as const),
+          client("events.subscribe", undefined).pipe(
+            Stream.map((event) => ({ _tag: "Event", event }) as const),
+            Stream.orDie,
+          ),
+        ),
+      } satisfies NawahClientShape
+    }),
+  )
