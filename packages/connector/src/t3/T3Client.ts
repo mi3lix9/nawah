@@ -214,9 +214,7 @@ const make = (config: T3Config): T3Client["Service"] => {
                 const failures = progressed ? 0 : n
                 return failures >= FOLLOW_RETRIES
                   ? Stream.fail(error)
-                  : Stream.fromEffect(Effect.sleep(backoff(failures))).pipe(
-                      Stream.flatMap(() => attempt(failures + 1)),
-                    )
+                  : Stream.fromEffect(Effect.sleep(backoff(failures))).pipe(Stream.flatMap(() => attempt(failures + 1)))
               }),
             )
           }
