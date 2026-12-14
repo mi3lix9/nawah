@@ -114,4 +114,25 @@ it.layer(TestApp, { timeout: 120_000 })("AuthService", (it) => {
       expect(results.filter((r) => r._tag === "Success")).toHaveLength(1)
     }),
   )
+
+  it.effect("signing in purges expired sessions", () =>
+    Effect.gen(function* () {
+      const auth = yield* AuthService
+      const sql = yield* SqlClient.SqlClient
+      const old = yield* signedUp("old")
+      const kept = yield* signedUp("kept")
+      yield* sql`UPDATE sessions SET expires_at = 0 WHERE person_id = ${old.person.id}`
+      yield* auth.signIn({ email: `${kept.person.handle}@test.dev`, password: "correct horse" })
+      expect(yield* sql`SELECT 1 FROM sessions WHERE person_id = ${old.person.id}`).toEqual([])
+      expect(yield* sql`SELECT 1 FROM sessions WHERE person_id = ${kept.person.id}`).toHaveLength(2)
+    }),
+  )
+
+  it.effect("sessions are indexed by person", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const rows = yield* sql<{ indexdef: string }>`SELECT indexdef FROM pg_indexes WHERE tablename = 'sessions'`
+      expect(rows.some((r) => r.indexdef.includes("(person_id)"))).toBe(true)
+    }),
+  )
 })

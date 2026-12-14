@@ -53,6 +53,8 @@ export class AuthService extends Context.Service<
         const token = randomToken()
         const t = yield* now
         const expiresAt = t + SESSION_TTL_MS
+        // Housekeeping: expired sessions are never read again, so sign-in clears them.
+        yield* sql`DELETE FROM sessions WHERE expires_at <= ${t}`
         yield* sql`INSERT INTO sessions (token_hash, person_id, created_at, expires_at)
                    VALUES (${sha256(token)}, ${personId}, ${t}, ${expiresAt})`
         const [row] =
