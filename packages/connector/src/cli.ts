@@ -4,7 +4,14 @@ import { dirname, join } from "node:path"
 import { Console, Effect, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { claim, keepLinked } from "./nawah.ts"
-import { type ConnectorConfig, defaultConfigPath, deleteConfig, loadConfig, saveConfig } from "./config.ts"
+import {
+  type ConnectorConfig,
+  defaultConfigPath,
+  deleteConfig,
+  EXIT_NOT_LINKED,
+  loadConfig,
+  saveConfig,
+} from "./config.ts"
 import { DiscoverError, exchangePairingCode, findT3, issueSession, machineName, revokeSession } from "./discover.ts"
 import { launchdPlist, SERVICE_NAME, systemdUnit } from "./service.ts"
 import { T3Client } from "./t3/T3Client.ts"
@@ -12,9 +19,6 @@ import { T3Environment } from "./t3/schema.ts"
 import pkg from "../package.json" with { type: "json" }
 
 const VERSION = pkg.version
-
-/** Exit code for "nothing to run until the user links again" (EX_CONFIG); service managers must not respawn on it. */
-export const EXIT_NOT_LINKED = 78
 
 export class CliError extends Schema.TaggedError<CliError>()("CliError", {
   message: Schema.String,
@@ -43,6 +47,14 @@ const t3VersionOf = (url: string) =>
     return Schema.decodeUnknownSync(T3Environment)(await res.json()).serverVersion
   }).pipe(Effect.orElseSucceed(() => "unknown"))
 
+/** Revokes a T3 session this connector issued. A failure never stops the caller, but the user must learn it is still there. */
+const revokeOrTell = (revoke: typeof revokeSession, id: string) =>
+  revoke(id).pipe(
+    Effect.catch((e) =>
+      Console.log(`Could not revoke T3 session ${id} (${e.message}); remove it in T3 → Settings → Sharing & access.`),
+    ),
+  )
+
 /** `revoke` is injectable so tests do not need the `t3` CLI. */
 export const startLink = (revoke: typeof revokeSession = revokeSession) =>
   Effect.gen(function* () {
@@ -62,7 +74,14 @@ export const startLink = (revoke: typeof revokeSession = revokeSession) =>
     ).pipe(Effect.provide(T3Client.layer({ url: t3Url, token: config.t3Token })))
     if (end === "revoked") {
       // The T3 session is only findable through the config, so revoke it first.
-      if (config.t3SessionId !== undefined) yield* revoke(config.t3SessionId).pipe(Effect.ignore)
+      if (config.t3SessionId !== undefined) yield* revokeOrTell(revoke, config.t3SessionId)
+      // A newer `connect` may have replaced the file while this process ran: that link is not ours to delete.
+      const current = yield* loadConfig().pipe(Effect.orElseSucceed(() => Option.none<ConnectorConfig>()))
+      if (Option.isSome(current) && current.value.connectorToken !== config.connectorToken)
+        return yield* new CliError({
+          message: "This process's link was removed in Nawah, but a newer link exists in the config; kept it.",
+          exitCode: EXIT_NOT_LINKED,
+        })
       yield* deleteConfig()
       return yield* new CliError({
         message: "This computer was removed in Nawah. Deleted the local link; run `connect` again to re-link.",
@@ -86,11 +105,11 @@ export const saveLinked = (
     const previous = yield* loadConfig(path).pipe(Effect.orElseSucceed(() => Option.none<ConnectorConfig>()))
     yield* saveConfig(config, path).pipe(
       Effect.tapError(() =>
-        config.t3SessionId === undefined ? Effect.void : revoke(config.t3SessionId).pipe(Effect.ignore),
+        config.t3SessionId === undefined ? Effect.void : revokeOrTell(revoke, config.t3SessionId),
       ),
     )
     const old = Option.getOrUndefined(previous)?.t3SessionId
-    if (old !== undefined && old !== config.t3SessionId) yield* revoke(old).pipe(Effect.ignore)
+    if (old !== undefined && old !== config.t3SessionId) yield* revokeOrTell(revoke, old)
   })
 
 const connect = Command.make(
@@ -126,7 +145,7 @@ const connect = Command.make(
     // A rejected code must not leave the T3 session just issued behind.
     const claimed = yield* claim(nawahUrl, code, machineName()).pipe(
       Effect.tapError(() =>
-        session.sessionId === undefined ? Effect.void : revokeSession(session.sessionId).pipe(Effect.ignore),
+        session.sessionId === undefined ? Effect.void : revokeOrTell(revokeSession, session.sessionId),
       ),
     )
     const config: ConnectorConfig = {

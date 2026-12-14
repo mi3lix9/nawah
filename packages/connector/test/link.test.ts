@@ -226,6 +226,18 @@ describe("connector ⇄ Nawah", () => {
         })
         nawah.send(start1)
         yield* until("first result", () => nawah.results.length === 1)
+        const threadId = nawah.results[0]?.t3ThreadId as string
+        const dispatched = t3.of("message.dispatch", threadId)[0]
+        const messageId = dispatched && "messageId" in dispatched ? dispatched.messageId : ""
+        t3.emit(threadId, "run.updated", { id: "run-1", userMessageId: messageId, status: "running" })
+        t3.emit(threadId, "turn-item.updated", {
+          id: "cmd-1",
+          runId: "run-1",
+          status: "running",
+          type: "command_execution",
+          input: "ls",
+        })
+        yield* until("first Step", () => nawah.events.some((e) => e._tag === "Step"))
         proxy.dropAll()
         yield* until("second hello", () => nawah.hellos.length === 2)
         nawah.send(cmd({ ...start1, commandId: "c2" }))
@@ -233,11 +245,10 @@ describe("connector ⇄ Nawah", () => {
         expect(nawah.results[1]?.t3ThreadId).toBe(nawah.results[0]?.t3ThreadId)
         expect(t3.commands.filter((c) => c.type === "message.dispatch")).toHaveLength(1)
         // The first socket's follower died with it; the replay follows the turn again.
-        const threadId = nawah.results[0]?.t3ThreadId as string
-        const dispatched = t3.of("message.dispatch", threadId)[0]
-        const messageId = dispatched && "messageId" in dispatched ? dispatched.messageId : ""
         t3.emit(threadId, "run.updated", { id: "run-1", userMessageId: messageId, status: "completed" })
         yield* until("Completed", () => nawah.events.some((e) => e._tag === "Completed"))
+        // T3 replays the whole thread to the resumed follower; the Step already sent must not go out again.
+        expect(nawah.events.filter((e) => e._tag === "Step")).toHaveLength(1)
       }),
     ),
   )
@@ -329,5 +340,43 @@ describe("connector ⇄ Nawah", () => {
           expect(gone).toBe(true)
         }),
       ),
+  )
+
+  it.live("`start` revoked after a newer `connect` replaced the config keeps the new link and exits 78", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const nawah = new FakeNawahState()
+        const port = freePort()
+        const scope = yield* launch(nawahServer(nawah, port))
+        const t3Port = freePort()
+        const t3Scope = yield* launch(t3Server(new FakeT3State(), t3Port))
+        yield* Effect.addFinalizer(() =>
+          Scope.close(scope, Exit.void).pipe(Effect.andThen(Scope.close(t3Scope, Exit.void))),
+        )
+        const dir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "nawah-connector-")))
+        const file = join(dir, "connector.json")
+        process.env.NAWAH_CONNECTOR_CONFIG = file
+        yield* Effect.addFinalizer(() => Effect.sync(() => void delete process.env.NAWAH_CONNECTOR_CONFIG))
+        const old = {
+          nawahUrl: `http://127.0.0.1:${port}`,
+          connectorToken: CONNECTOR_TOKEN,
+          t3Url: `http://127.0.0.1:${t3Port}`,
+          t3Token: "x",
+          t3SessionId: "sess-1",
+        }
+        yield* saveConfig(old)
+        const running = yield* Effect.forkChild(startLink(() => Effect.void))
+        yield* until("hello", () => nawah.hellos.length > 0)
+        // A newer `connect` replaces the link while this process still runs on the old token.
+        yield* saveConfig({ ...old, connectorToken: "newer-token", t3SessionId: "sess-2" })
+        nawah.revoke()
+        const ended = yield* Effect.flip(Fiber.join(running))
+        expect(ended).toMatchObject({ _tag: "CliError", exitCode: 78 })
+        expect(ended.message).toContain("newer link")
+        expect(JSON.parse(yield* Effect.promise(() => readFile(file, "utf8")))).toMatchObject({
+          connectorToken: "newer-token",
+        })
+      }),
+    ),
   )
 })

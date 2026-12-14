@@ -3,7 +3,7 @@ import { RpcClient, RpcSerialization } from "effect/rpc"
 import * as Socket from "effect/socket/Socket"
 import type { T3Project, TurnEvent } from "@nawah/contracts"
 import { backoff } from "../backoff.ts"
-import { makeTurnMapper, QUESTION_REASON } from "./mapEvents.ts"
+import { makeTurnMapper, type TurnMapper } from "./mapEvents.ts"
 import {
   T3_METHODS,
   T3_PROTOCOL_VERSION,
@@ -51,7 +51,13 @@ export class T3Client extends Context.Service<
      * Events for the run that answers `messageId`. Ends after Completed, Failed or Stopped. A dropped
      * socket reconnects and replays from T3's snapshot; only a T3 that stays away fails the stream.
      */
-    readonly followThread: (threadId: string, turnId: string, messageId: string) => Stream.Stream<TurnEvent, T3Error>
+    readonly followThread: (
+      threadId: string,
+      turnId: string,
+      messageId: string,
+      /** Pass the mapper of an earlier follow of this turn: T3 replays the thread, and only new events go out. */
+      mapper?: TurnMapper,
+    ) => Stream.Stream<TurnEvent, T3Error>
     readonly respond: (
       threadId: string,
       requestId: string,
@@ -183,10 +189,10 @@ const make = (config: T3Config): T3Client["Service"] => {
       return messageId
     }),
 
-    followThread: (threadId, turnId, messageId) =>
+    followThread: (threadId, turnId, messageId, existing) =>
       Stream.unwrap(
         Effect.sync(() => {
-          const mapper = makeTurnMapper(turnId, messageId)
+          const mapper = existing ?? makeTurnMapper(turnId, messageId)
           const attempt = (n: number): Stream.Stream<TurnEvent, T3Error> => {
             // An attempt that delivered events was healthy: its drop starts the retry count over.
             let progressed = false
@@ -199,7 +205,7 @@ const make = (config: T3Config): T3Client["Service"] => {
               }),
               // An unanswerable question leaves T3 waiting forever: stop the thread before reporting.
               Stream.tap((e) =>
-                e._tag === "Failed" && e.reason === QUESTION_REASON
+                e._tag === "Failed" && mapper.asked()
                   ? dispatch({ type: "thread.stop", commandId: newId("nawah-cmd"), threadId }).pipe(Effect.ignore)
                   : Effect.void,
               ),

@@ -1,5 +1,6 @@
 import { Effect, Stream } from "effect"
 import type { CommandResult, ConnectorCommand, TurnEvent } from "@nawah/contracts"
+import { makeTurnMapper, type TurnMapper } from "./t3/mapEvents.ts"
 import { T3Client } from "./t3/T3Client.ts"
 
 /** What the runner needs from the Nawah side: the two connector → server calls. */
@@ -15,6 +16,8 @@ const message = (e: unknown) =>
 export interface TurnRecord {
   readonly threadId: string
   readonly messageId: string
+  /** Remembers what was already sent, so a resumed follow emits only new events. */
+  readonly mapper: TurnMapper
   /** True once the end of the turn (or its failure) reached Nawah. */
   done: boolean
 }
@@ -36,7 +39,7 @@ export const makeRunner = (turns: Turns = new Map()) =>
 
     const follow = (turnId: string, record: TurnRecord, sink: NawahSink) => {
       live.add(turnId)
-      return t3.followThread(record.threadId, turnId, record.messageId).pipe(
+      return t3.followThread(record.threadId, turnId, record.messageId, record.mapper).pipe(
         Stream.runForEach(sink.turnEvent),
         Effect.catch((error) =>
           // T3 stayed away: tell Nawah so the turn does not hang open.
@@ -66,7 +69,7 @@ export const makeRunner = (turns: Turns = new Map()) =>
         const outcome = yield* Effect.gen(function* () {
           threadId ??= yield* t3.createThread(cmd.projectId, cmd.title)
           const messageId = yield* t3.sendMessage(threadId, cmd.text)
-          const record: TurnRecord = { threadId, messageId, done: false }
+          const record: TurnRecord = { threadId, messageId, mapper: makeTurnMapper(cmd.turnId, messageId), done: false }
           turns.set(cmd.turnId, record)
           yield* follow(cmd.turnId, record, sink)
           return {
