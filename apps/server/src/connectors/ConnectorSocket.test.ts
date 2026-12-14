@@ -185,10 +185,14 @@ it.layer(Server, { timeout: 120_000 })("connector socket and claim route", (it) 
       yield* otherClient["connector.turnEvent"]({
         event: { _tag: "Completed", turnId: second.turnId, text: "hijacked" },
       })
-      yield* Effect.promise(() => Bun.sleep(150))
+      // The call above returned, so the server has handled (and dropped) the event: no wait needed.
       expect((yield* turnStates(bot.id))[1]).not.toBe("completed")
       yield* client["connector.turnEvent"]({ event: { _tag: "Completed", turnId: second.turnId, text: "pong again" } })
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed,completed")
+      expect((yield* history(ann, chat.id)).filter((m) => m.kind === "bot-reply").map((m) => m.body)).toEqual([
+        "pong",
+        "pong again",
+      ])
 
       // Revoke: the command stream fails with ConnectorRevoked, the Bot goes off.
       yield* h["connectors.revoke"]({ connectorId })

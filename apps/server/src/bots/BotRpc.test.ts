@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
-import { as, botStatus, botWorld, makeConnector, until, waitFor } from "../../test/bots.ts"
+import { as, botStatus, botWorld, makeConnector, turnStates, until, waitFor } from "../../test/bots.ts"
 import { person, send, TestApp } from "../../test/support.ts"
 import { ConnectorService, LINK_TTL_MS } from "../connectors/ConnectorService.ts"
 import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
@@ -233,7 +233,8 @@ it.layer(TestApp, { timeout: 120_000 })("connectors: revoke and delete", (it) =>
       expect(yield* h["connectors.list"]()).toEqual([])
       // Messages wait; nothing is sent to a revoked computer.
       yield* send(owner.id, chat.id, "anyone?")
-      yield* Effect.promise(() => Bun.sleep(150))
+      // `send` returns after the Bot queued the trigger, so the turn is waiting, not started.
+      expect(yield* turnStates(bot.id)).toEqual(["queued"])
       expect(fake.starts()).toHaveLength(0)
       // A revoked computer can't back a new Bot.
       const error = yield* Effect.flip(

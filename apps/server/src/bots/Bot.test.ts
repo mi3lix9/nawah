@@ -1,10 +1,10 @@
 import { it } from "@effect/vitest"
-import type { LiveEvent, T3RequestId, TurnEvent, TurnId } from "@nawah/contracts"
+import type { BotId, LiveEvent, T3RequestId, TurnEvent, TurnId } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
 import { as, botStatus, botWorld, fakeConnector, history, makeConnector, turnStates, until, waitFor } from "../../test/bots.ts"
-import { listen, person, send, TestApp } from "../../test/support.ts"
+import { flush, listen, person, send, TestApp } from "../../test/support.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
@@ -50,7 +50,24 @@ const roomWorld = (replyIn: "mention" | "mention-or-reply" = "mention") =>
     return { ...w, ben, group, room, cid: room.conversationId }
   })
 
-const settle = Effect.promise(() => Bun.sleep(150))
+/**
+ * An ordering point instead of a timed wait: a round trip through the Bot's entity returns only after every
+ * message sent to it before has been handled, and `flush` lets the fibers those handlers forked run.
+ */
+const settle = (botId: BotId) =>
+  Effect.flatMap(Bot.client, (client) =>
+    // An event for no turn is ignored, but it still waits its turn behind everything sent before.
+    client(botId).TurnEvent({ event: { _tag: "Text", turnId: "t_none" as TurnId, text: "" } }),
+  ).pipe(Effect.orDie, Effect.andThen(flush))
+
+/** The T3 thread id of the Bot's latest turn is saved once the start result was processed. */
+const threadKnown = (botId: BotId) =>
+  Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
+    waitFor(
+      sql<{ t3ThreadId: string | null }>`SELECT t3_thread_id FROM bot_turns WHERE bot_id = ${botId}`,
+      (rows) => rows.length > 0 && rows.every((r) => r.t3ThreadId !== null),
+    ),
+  )
 
 it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
   it.effect("a DM runs a turn: the reply streams into one message, steps land in its thread", () =>
@@ -148,7 +165,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(fake.starts()[0]!.text).toBe("ann: first")
       expect(yield* botStatus(bot.id)).toEqual({ state: "working", detail: "2 waiting" })
       // Nothing else starts while the first runs.
-      yield* settle
+      yield* settle(bot.id)
       expect(fake.starts()).toHaveLength(1)
 
       yield* fake.emit(bot.id, done("a"))
@@ -176,7 +193,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* send(ben.id, cid, "deploy failed")
       yield* send(owner.id, cid, "looking")
       // Not mentioned: no turn.
-      yield* settle
+      yield* settle(bot.id)
       expect(fake.starts()).toHaveLength(0)
 
       yield* send(ben.id, cid, `@${bot.handle} what happened?`)
@@ -230,7 +247,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* fake.emit(bot.id, text(`@${bot.handle} talking to myself`))
       yield* fake.emit(bot.id, done(`@${bot.handle} talking to myself`))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
-      yield* settle
+      yield* settle(bot.id)
       expect(fake.starts()).toHaveLength(1)
       expect(yield* turnStates(bot.id)).toEqual(["completed"])
     }),
@@ -249,7 +266,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
         const reply = (yield* history(owner, cid)).find((m) => m.kind === "bot-reply")!
         yield* send(ben.id, cid, "and one more thing", { threadRootId: reply.id })
-        yield* settle
+        yield* settle(bot.id)
         expect(fake.starts().length).toBe(replyIn === "mention-or-reply" ? 2 : 1)
       }
     }),
@@ -288,7 +305,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         conversationId: cid,
         readAt: null,
       })
-      yield* settle
+      yield* flush
       expect(seenOwner.some((e) => e._tag === "ApprovalUpserted" && e.approval.state === "pending")).toBe(true)
       expect(seenBen.some((e) => e._tag === "ApprovalUpserted")).toBe(false)
       expect(seenBen.some((e) => e._tag === "InboxCreated")).toBe(false)
@@ -447,7 +464,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* fake.emit(bot.id, text("Working on"))
       const turnId = fake.starts()[0]!.turnId
       // The start result is processed on its own fiber; the thread id is known once it has.
-      yield* settle
+      yield* threadKnown(bot.id)
       yield* (yield* as(owner.id))["bots.stop"]({ botId: bot.id, turnId })
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "stopped")
       yield* until(
@@ -459,7 +476,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(reply).toMatchObject({ body: "Working on\n\nStopped.", streaming: false })
       expect(yield* botStatus(bot.id)).toEqual({ state: "idle", detail: null })
       yield* fake.emit(bot.id, text("late text"))
-      yield* settle
+      yield* settle(bot.id)
       expect((yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!.body).toBe("Working on\n\nStopped.")
     }),
   )
@@ -481,7 +498,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(yield* botStatus(bot.id)).toEqual({ state: "working", detail: null })
       yield* fake.emit(bot.id, done("a"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed,stopped")
-      yield* settle
+      yield* settle(bot.id)
       expect(fake.starts()).toHaveLength(1)
     }),
   )
@@ -496,7 +513,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
 
       yield* send(owner.id, chat.id, "are you there?")
       yield* send(owner.id, chat.id, "hello?")
-      yield* settle
+      yield* settle(bot.id)
       expect(fake.starts()).toHaveLength(0)
       expect(yield* turnStates(bot.id)).toEqual(["queued", "queued"])
 
@@ -536,7 +553,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
           (n) => n === 1,
         )
         yield* fake.emit(bot.id, text("Starting"))
-        yield* settle
+        yield* threadKnown(bot.id)
         yield* fake.drop
         yield* waitFor(turnStates(bot.id), (s) => s.join() === "interrupted")
         const reply = (yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!
@@ -593,7 +610,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       // A late, repeated Completed and an event for an unknown turn change nothing.
       yield* fake.emit(bot.id, done("again"), 0)
       yield* fake.emit(bot.id, () => ({ _tag: "Text", turnId: "t_unknown" as TurnId, text: "x" }))
-      yield* settle
+      yield* settle(bot.id)
       expect((yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!.body).toBe("ok")
     }),
   )
@@ -662,7 +679,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       })
       // The queued turn never starts, even when the computer reports the first one finished.
       yield* fake.emit(bot.id, done("late"))
-      yield* settle
+      yield* settle(bot.id)
       expect(fake.starts()).toHaveLength(1)
     }),
   )
