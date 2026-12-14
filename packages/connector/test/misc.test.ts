@@ -1,9 +1,10 @@
-import { mkdtemp, writeFile } from "node:fs/promises"
+import { mkdtemp, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import { Duration, Effect, Exit, Fiber, Option, Scope } from "effect"
 import { backoff } from "../src/backoff.ts"
+import { forgetLink } from "../src/cli.ts"
 import { ConfigError, deleteConfig, loadConfig, saveConfig } from "../src/config.ts"
 import { DiscoverError, findT3 } from "../src/discover.ts"
 import { keepLinked } from "../src/nawah.ts"
@@ -49,6 +50,40 @@ describe("config file", () => {
       const error = yield* Effect.flip(loadConfig(path))
       expect(error).toBeInstanceOf(ConfigError)
       expect(error.message).toContain(path)
+    }),
+  )
+})
+
+describe("a corrupt config file", () => {
+  const corrupt = Effect.gen(function* () {
+    const path = join(yield* tmp(), "connector.json")
+    yield* Effect.promise(() => writeFile(path, '{"nawahUrl": "http://n", '))
+    return path
+  })
+  it.effect("is a one-line ConfigError naming the file, not a SyntaxError defect", () =>
+    Effect.gen(function* () {
+      const path = yield* corrupt
+      const error = yield* Effect.flip(loadConfig(path))
+      expect(error).toBeInstanceOf(ConfigError)
+      expect(error.message).toContain(path)
+      expect(error.message).not.toContain("\n")
+    }),
+  )
+  it.effect("`forget` deletes it anyway", () =>
+    Effect.gen(function* () {
+      const path = yield* corrupt
+      yield* Effect.acquireUseRelease(
+        Effect.sync(() => void (process.env.NAWAH_CONNECTOR_CONFIG = path)),
+        () => forgetLink(() => Effect.die("no session id to revoke")),
+        () => Effect.sync(() => void delete process.env.NAWAH_CONNECTOR_CONFIG),
+      )
+      const exists = yield* Effect.promise(() =>
+        stat(path).then(
+          () => true,
+          () => false,
+        ),
+      )
+      expect(exists).toBe(false)
     }),
   )
 })

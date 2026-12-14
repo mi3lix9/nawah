@@ -170,11 +170,13 @@ const installService = Command.make("install-service", {}, () =>
   ),
 )
 
-const forget = Command.make("forget", {}, () =>
+/** `revoke` is injectable so tests do not need the `t3` CLI. */
+export const forgetLink = (revoke: typeof revokeSession = revokeSession) =>
   Effect.gen(function* () {
-    const config = yield* loadConfig()
+    // A config that cannot be read has no session id to revoke, but must still be deletable.
+    const config = yield* loadConfig().pipe(Effect.orElseSucceed(() => Option.none<ConnectorConfig>()))
     if (Option.isSome(config) && config.value.t3SessionId !== undefined) {
-      yield* revokeSession(config.value.t3SessionId).pipe(
+      yield* revoke(config.value.t3SessionId).pipe(
         Effect.tap(() => Console.log("Revoked the T3 session.")),
         Effect.catch((e) =>
           Console.log(`Could not revoke the T3 session (${e.message}). Remove it in T3 → Settings → Sharing & access.`),
@@ -185,8 +187,11 @@ const forget = Command.make("forget", {}, () =>
     yield* Console.log(
       `Deleted ${defaultConfigPath()}. To stop Nawah using this computer, remove it under Settings → My computers.`,
     )
-  }),
-).pipe(Command.withDescription("Delete the saved credentials and revoke the T3 session this connector issued"))
+  })
+
+const forget = Command.make("forget", {}, () => forgetLink()).pipe(
+  Command.withDescription("Delete the saved credentials and revoke the T3 session this connector issued"),
+)
 
 export const cli = Command.make("nawah-connector").pipe(
   Command.withSubcommands([connect, startCmd, status, installService, forget]),
