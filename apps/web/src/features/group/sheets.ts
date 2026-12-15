@@ -28,10 +28,22 @@ const titleOf = (s: Sheet) =>
         ? "Add Bot"
         : s._tag === "Members"
           ? "Members"
-          : "Bot settings"
+          : s._tag === "ConfirmRevoke"
+            ? `Revoke ${s.name}?`
+            : "Bot settings"
 
 const body = (h: H, model: Model, s: Sheet) => {
   switch (s._tag) {
+    case "ConfirmRevoke":
+      return h.div.class("flex flex-col gap-4 p-5").children(
+        h.p.class("text-sm text-[var(--ink-2)]").children("Its Bots stop answering until you connect it again."),
+        h.div.class("flex justify-end gap-2").children(
+          Button(h, "ghost").on("click", Message.ClosedSheet()).children("Cancel"),
+          Button(h, "danger")
+            .on("click", Message.ConfirmedRevoke({ connectorId: s.connectorId }))
+            .children("Revoke"),
+        ),
+      )
     case "Invite": {
       const url = s.invite
         ? `${location.origin}${location.pathname}${AppRoute.Join.href({ params: { code: s.invite.code } })}`

@@ -277,3 +277,181 @@ describe("presence heartbeat (SPEC §8.3)", () => {
     s.send(Message.Interacted()).expectNone()
   })
 })
+
+const msg = (over: Record<string, unknown>) =>
+  ({
+    id: "m1",
+    conversationId: "c_bot",
+    seq: 1,
+    authorId: "p_me",
+    kind: "text",
+    body: "hi",
+    threadRootId: null,
+    alsoSentToRoom: false,
+    mentions: [],
+    reactions: [],
+    replyCount: 0,
+    lastReplyAt: null,
+    botTurnId: null,
+    ref: null,
+    streaming: false,
+    editedAt: null,
+    deletedAt: null,
+    createdAt: 0,
+    ...over,
+  }) as never
+
+const botChatView = {
+  ...roomView("c_bot"),
+  conversation: { ...roomView("c_bot").conversation, kind: "bot-chat" as const, groupId: null, roomId: null },
+}
+const botRoute = AppRoute.Conversation({ params: { conversationId: "c_bot" } })
+
+describe("Bot chat threads (owner decision: a Bot always answers in a thread)", () => {
+  const roots = [
+    msg({ id: "m_old", seq: 1, replyCount: 2, lastReplyAt: 500, createdAt: 100 }),
+    msg({ id: "m_busy", seq: 3, replyCount: 4, lastReplyAt: 900, createdAt: 200 }),
+    msg({ id: "m_new", seq: 6, createdAt: 300 }),
+  ]
+
+  // ChangedRoute sets `openLastThread`; start from there.
+  const entered = () => signedIn(botRoute, (m) => ({ ...m, ui: { ...m.ui, openLastThread: true } }))
+
+  it("entering a route arms it", () => {
+    const s = signedIn().send(Message.ChangedRoute({ route: botRoute }))
+    assert.isTrue(s.model.ui.openLastThread)
+  })
+
+  it("opening a Bot chat opens its last active thread", () => {
+    const s = entered()
+    s.send(Message.LoadedConversation({ view: botChatView, messages: roots }))
+    assert.strictEqual(s.model.ui.threadRootId, "m_busy")
+    assert.deepStrictEqual(s.pending.find((p) => p.command.name === "OpenThread")?.command.args, { rootId: "m_busy" })
+  })
+
+  it("with no replies anywhere it opens the newest root; an empty chat opens nothing", () => {
+    const fresh = [msg({ id: "a", seq: 1, createdAt: 1 }), msg({ id: "b", seq: 2, createdAt: 2 })]
+    const s = entered()
+    s.send(Message.LoadedConversation({ view: botChatView, messages: fresh }))
+    assert.strictEqual(s.model.ui.threadRootId, "b")
+    const e = entered()
+    e.send(Message.LoadedConversation({ view: botChatView, messages: [] }))
+    assert.isNull(e.model.ui.threadRootId)
+  })
+
+  it("a reload after a reconnect doesn't reopen a thread I closed", () => {
+    const s = entered()
+    s.send(Message.LoadedConversation({ view: botChatView, messages: roots }))
+    s.keepPending(C.OpenThread).keepPending(C.MarkRead)
+    s.send(Message.ClickedCloseThread())
+    s.send(Message.LoadedConversation({ view: botChatView, messages: roots }))
+    assert.isNull(s.model.ui.threadRootId)
+    assert.strictEqual(s.pending.filter((p) => p.command.name === "OpenThread").length, 1, "only the first open")
+  })
+
+  it("a top-level message I send in a Bot chat opens its thread at once", () => {
+    const s = signedIn(botRoute, (m) => ({
+      ...m,
+      store: { ...m.store, conversations: { c_bot: botChatView }, messages: { c_bot: [] } },
+    }))
+    s.send(Message.Sent({ clientId: "s1-0", message: msg({ id: "m_q" }) }))
+    assert.strictEqual(s.model.ui.threadRootId, "m_q")
+    assert.deepStrictEqual(s.model.store.threads["m_q"], [], "live replies land before the thread loads")
+    s.expectExact(C.OpenThread)
+  })
+
+  it("in a room, my message that mentions a Bot opens its thread; a plain one doesn't", () => {
+    const room = (m: Model): Model => ({
+      ...m,
+      store: {
+        ...m.store,
+        bots: [{ bot: { id: "b_atlas", displayName: "Atlas", handle: "atlas" }, status: {} } as never],
+        conversations: { c_room: roomView("c_room") },
+        messages: { c_room: [] },
+      },
+    })
+    const r = AppRoute.Conversation({ params: { conversationId: "c_room" } })
+    const mention = [{ memberId: "b_atlas", start: 0, end: 6 }]
+    const s = signedIn(r, room).send(
+      Message.Sent({ clientId: "s1-0", message: msg({ id: "m_at", conversationId: "c_room", mentions: mention }) }),
+    )
+    assert.strictEqual(s.model.ui.threadRootId, "m_at")
+    const plain = signedIn(r, room).send(
+      Message.Sent({ clientId: "s1-0", message: msg({ id: "m_hi", conversationId: "c_room" }) }),
+    )
+    assert.isNull(plain.model.ui.threadRootId)
+    plain.expectNone()
+  })
+
+  it("New thread closes the panel and focuses the main composer", () => {
+    const s = signedIn(botRoute, (m) => ({ ...m, ui: { ...m.ui, threadRootId: "m_busy" } }))
+    s.send(Message.ClickedNewThread()).expectExact(C.FocusComposer)
+    assert.isNull(s.model.ui.threadRootId)
+  })
+
+  it("a thread whose approvals I can't see yet loads them (decided cards after a reload)", () => {
+    const myBot = { bot: { id: "b1" }, status: {} } as never
+    const s = signedIn(botRoute, (m) => ({ ...m, store: { ...m.store, bots: [myBot] } }))
+    const card = msg({ id: "m_card", kind: "approval", ref: "a_old", authorId: "b1", threadRootId: "m1" })
+    s.send(Message.LoadedThread({ root: msg({}), replies: [card] })).expectExact(C.LoadApprovals)
+  })
+
+  it("a loaded thread keeps live replies that arrived while it loaded", () => {
+    const live = msg({ id: "m_live", seq: 9, threadRootId: "m1" })
+    const s = signedIn(botRoute, (m) => ({ ...m, store: { ...m.store, threads: { m1: [live] } } }))
+    s.send(Message.LoadedThread({ root: msg({}), replies: [msg({ id: "m_r", seq: 2, threadRootId: "m1" })] }))
+    assert.deepStrictEqual(
+      s.model.store.threads["m1"]?.map((m) => m.id),
+      ["m_r", "m_live"],
+    )
+  })
+})
+
+describe("new members (QA: tabs said Someone with a stale count)", () => {
+  it("a member joining a Group reloads that Group's open rooms", () => {
+    const group = {
+      group: { id: "g_1" },
+      sections: [],
+      rooms: [{ room: { id: "r_c_room", conversationId: "c_room" }, unread: false, mentioned: false }],
+      members: [],
+      me: {},
+    } as never
+    const s = signedIn(AppRoute.Home(), (m) => ({
+      ...m,
+      store: { ...m.store, groups: { g_1: group }, conversations: { c_room: roomView("c_room") } },
+    }))
+    const member = { groupId: "g_1", memberId: "p_new", role: "member", joinedAt: 1 } as never
+    s.send(Message.ReceivedEvent({ event: { _tag: "MemberChanged", member, removed: false } }))
+    s.expectExact(C.OpenConversation)
+  })
+})
+
+describe("revoking a computer asks first (QA)", () => {
+  it("Revoke opens a confirm sheet; only Confirm revokes", () => {
+    const s = signedIn(AppRoute.Me()).send(Message.ClickedRevoke({ connectorId: "k1" }))
+    s.expectNone()
+    assert.strictEqual(s.model.ui.sheet?._tag, "ConfirmRevoke")
+    s.send(Message.ConfirmedRevoke({ connectorId: "k1" })).expectExact(C.Revoke)
+    assert.isNull(s.model.ui.sheet)
+  })
+})
+
+describe("My computers refresh after linking (QA)", () => {
+  const link = { code: "A", command: "bunx nawah-connector connect x A", expiresAt: 600_000 }
+  const k = (id: string) => ({ id }) as never
+
+  it("polls while a link is shown on Me, and stops once the computer appears", () => {
+    const s = signedIn(AppRoute.Me()).send(Message.CreatedLink({ link })).keepPending(C.ExpireLink)
+    assert.include(s.subscriptions, "connectors")
+    s.send(Message.LoadedMePage({ connectors: [k("k1")], bots: [] }))
+    assert.isNull(s.model.ui.link)
+    assert.notInclude(s.subscriptions, "connectors")
+  })
+})
+
+describe("presence after reconnect (QA: brief away after sleep)", () => {
+  it("listens for input even while offline, so the first beat after reconnect says active", () => {
+    const s = signedIn().send(Message.Disconnected())
+    assert.include(s.subscriptions, 'effect/ui/html/document:"pointerup","capture"')
+  })
+})

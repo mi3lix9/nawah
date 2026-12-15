@@ -1,7 +1,7 @@
 // Every side effect of the app. Each Command reads the NawahClient Reference,
 // calls one or a few RPCs and answers with a Message. Failures become `Failed`.
 import { ApprovalDecision, ReplyIn } from "@nawah/contracts"
-import { Clock, Effect, Schema } from "effect"
+import { Cause, Clock, Effect, Schema } from "effect"
 import { Command } from "effect/ui"
 import {
   type ApiPayload,
@@ -24,7 +24,13 @@ const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) =>
   Effect.gen(function* () {
     const client = yield* NawahClient
     return yield* client.call(tag, payload)
-  }).pipe(Effect.catchDefect(() => Effect.fail(new Offline({ message: "Something went wrong" }))))
+  }).pipe(
+    Effect.catchDefect((defect) =>
+      Effect.logError(`${tag} died`, Cause.die(defect)).pipe(
+        Effect.andThen(Effect.fail(new Offline({ message: "Something went wrong" }))),
+      ),
+    ),
+  )
 
 const orFailed = <A, E extends Parameters<typeof describeFailure>[0]>(
   effect: Effect.Effect<A, E>,
@@ -336,6 +342,14 @@ export const StopBot = Command.make("StopBot", { args: { botId: Id, turnId: Id }
 export const ScrollTo = Command.make("ScrollTo", { args: { elementId: Schema.String } }, ({ elementId }) =>
   Effect.sync(() => {
     document.getElementById(elementId)?.scrollIntoView({ block: "center", behavior: "smooth" })
+    return Message.Ignored()
+  }),
+)
+
+/** After "New thread": the main composer, ready to type. */
+export const FocusComposer = Command.make("FocusComposer", {}, () =>
+  Effect.sync(() => {
+    document.querySelector<HTMLTextAreaElement>("[data-pane=main] form textarea")?.focus()
     return Message.Ignored()
   }),
 )

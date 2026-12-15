@@ -41,6 +41,7 @@ export const Sheet = UiSchema.TaggedEnum({
   AddBot: { groupId: Schema.String },
   Members: { groupId: Schema.String, members: Schema.NullOr(ConversationMembers) },
   BotSettings: { botId: Schema.String, displayName: Schema.String, replyIn: ReplyIn },
+  ConfirmRevoke: { connectorId: Schema.String, name: Schema.String },
 })
 export type Sheet = typeof Sheet.Type
 
@@ -56,6 +57,8 @@ export const Ui = Schema.Struct({
   editing: Schema.NullOr(Schema.Struct({ messageId: Schema.String, body: Schema.String })),
   menuFor: Schema.NullOr(Schema.String),
   threadRootId: Schema.NullOr(Schema.String),
+  /** Set on entering a route: the next Bot chat load opens its last active thread. */
+  openLastThread: Schema.Boolean,
   groupMenu: Schema.Boolean,
   collapsedSections: Schema.Array(Schema.String),
   sheet: Schema.NullOr(Sheet),
@@ -131,6 +134,7 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number): U
   editing: null,
   menuFor: null,
   threadRootId: null,
+  openLastThread: false,
   groupMenu: false,
   collapsedSections: [],
   sheet: null,

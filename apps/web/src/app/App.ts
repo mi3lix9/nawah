@@ -23,7 +23,7 @@ import * as C from "./commands.ts"
 import { Message, replyInValue } from "./messages.ts"
 import { Busy, IDLE_TICKS, initialModel, initialUi, Model, Sheet, Theme, type Model as ModelT } from "./model.ts"
 import { AppRoute, Nav } from "./route.ts"
-import { openConversationId } from "./select.ts"
+import { lastActiveRoot, mentionsBot, openConversationId, unknownApprovals } from "./select.ts"
 
 /** Navigation Commands require the Router services, which the mount provides. */
 type Cmd = Command.Command<Message | Component.Noop, Router.Services>
@@ -168,6 +168,7 @@ export const App = Html.component({
         ui: {
           ...$.model.ui,
           threadRootId: null,
+          openLastThread: true,
           menuFor: null,
           groupMenu: false,
           editing: null,
@@ -218,6 +219,15 @@ export const App = Html.component({
         const read = readOpen(model)
         model = read.model
         cmds.push(...read.cmds)
+      }
+      if (event._tag === "MemberChanged") {
+        // Conversation members aren't in the event: reload the Group's loaded rooms so names and counts catch up.
+        const rooms = model.store.groups[event.member.groupId]?.rooms ?? []
+        for (const r of rooms) {
+          if (model.store.conversations[r.room.conversationId]) {
+            cmds.push(C.OpenConversation.make({ conversationId: r.room.conversationId }))
+          }
+        }
       }
       if (event._tag === "Typing") {
         const token = model.store.typing[event.conversationId]?.[event.memberId] ?? 0
@@ -352,20 +362,8 @@ export const App = Html.component({
     // ---- conversation -----------------------------------------------------------------
     LoadedConversation: ($, { view, messages }) => {
       const id = view.conversation.id
-      const unknownApprovals = [
-        ...new Set(
-          // Only the Bot owner can read an approval; everyone else reads the card message.
-          messages.flatMap((m) =>
-            m.kind === "approval" &&
-            m.ref &&
-            !$.model.store.approvals[m.ref] &&
-            $.model.store.bots.some((b) => sameId(b.bot.id, m.authorId))
-              ? [m.ref]
-              : [],
-          ),
-        ),
-      ]
-      const loadApprovals = unknownApprovals.length ? [C.LoadApprovals.make({ ids: unknownApprovals })] : []
+      const unknown = unknownApprovals($.model.store, messages)
+      const loadApprovals = unknown.length ? [C.LoadApprovals.make({ ids: unknown })] : []
       let model: ModelT = {
         ...$.model,
         store: {
@@ -389,18 +387,29 @@ export const App = Html.component({
       }
       const read = readOpen(model)
       model = read.model
-      return $.set(model).run(...read.cmds, ...loadApprovals)
+      const cmds = [...read.cmds, ...loadApprovals]
+      // Owner decision: opening a Bot chat opens its last active thread, once per visit.
+      if (model.ui.openLastThread && c.kind === "bot-chat" && openConversationId(model) === id) {
+        const root = model.ui.threadRootId === null ? lastActiveRoot(messages) : null
+        model = { ...model, ui: { ...model.ui, openLastThread: false, threadRootId: root?.id ?? null } }
+        if (root) cmds.push(C.OpenThread.make({ rootId: root.id }))
+      }
+      return $.set(model).run(...cmds)
     },
-    LoadedThread: ($, { root, replies }) =>
-      $.evolve({
+    LoadedThread: ($, { root, replies }) => {
+      // Live replies that arrived while the thread loaded aren't in the answer; keep them.
+      const live = ($.model.store.threads[root.id] ?? []).filter((m) => !replies.some((r) => r.id === m.id))
+      const unknown = unknownApprovals($.model.store, replies)
+      return $.evolve({
         store: (s) => ({
           ...s,
-          threads: { ...s.threads, [root.id]: replies },
+          threads: { ...s.threads, [root.id]: live.reduce(upsertMessage, replies) },
           messages: s.messages[root.conversationId]
             ? { ...s.messages, [root.conversationId]: upsertMessage(s.messages[root.conversationId]!, root) }
             : s.messages,
         }),
-      }),
+      }).run(...(unknown.length ? [C.LoadApprovals.make({ ids: unknown })] : []))
+    },
     ChangedDraft: ($, { key, value }) => {
       const model = changeDraft($.model, key, value)
       const target = draftTarget(model, key)
@@ -442,7 +451,21 @@ export const App = Html.component({
       return r.send ? $.set(r.model).run(C.Send.make(r.send)) : $.model
     },
     ToggledAlsoSend: ($) => $.evolve({ ui: (u) => ({ ...u, alsoSendToRoom: !u.alsoSendToRoom }) }),
-    Sent: ($, { clientId, message }) => $.set(sendSucceeded($.model, clientId, message)),
+    Sent: ($, { clientId, message }) => {
+      const model = sendSucceeded($.model, clientId, message)
+      const kind = model.store.conversations[message.conversationId]?.conversation.kind
+      // A Bot answers in a thread under my message: open it so the reply streams in view.
+      const opens =
+        message.threadRootId === null &&
+        message.conversationId === openConversationId(model) &&
+        (kind === "bot-chat" || mentionsBot(model.store, message))
+      if (!opens) return $.set(model)
+      return $.set({
+        ...model,
+        store: { ...model.store, threads: { [message.id]: [], ...model.store.threads } },
+        ui: { ...model.ui, threadRootId: message.id, menuFor: null, alsoSendToRoom: false },
+      }).run(C.OpenThread.make({ rootId: message.id }))
+    },
     FailedSend: ($, { clientId, reason }) => {
       const t = withToast(sendFailed($.model, clientId), reason)
       return $.set(t.model).run(...t.cmds)
@@ -461,6 +484,7 @@ export const App = Html.component({
         C.OpenThread.make({ rootId }),
       ),
     ClickedCloseThread: ($) => $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }),
+    ClickedNewThread: ($) => $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }).run(C.FocusComposer.make()),
     ToggledMessageMenu: ($, { messageId }) =>
       $.evolve({ ui: (u) => ({ ...u, menuFor: u.menuFor === messageId ? null : messageId }) }),
     ClickedEdit: ($, { messageId }) => {
@@ -590,7 +614,12 @@ export const App = Html.component({
           bots,
           botStatus: { ...s.botStatus, ...Object.fromEntries(bots.map((x) => [x.bot.id, x.status])) },
         }),
-        ui: (u) => ({ ...u, bot: { ...u.bot, connectorId } }),
+        ui: (u) => ({
+          ...u,
+          bot: { ...u.bot, connectorId },
+          // The link was used: the new computer is in the list, so the command can go.
+          link: connectors.some((c) => !$.model.store.connectors.some((k) => k.id === c.id)) ? null : u.link,
+        }),
       }).run(...(needProjects ? [C.LoadProjects.make({ connectorId })] : []))
     },
     ClickedConnect: ($) => $.evolve({ ui: (u) => ({ ...u, copied: false }) }).run(C.CreateLink.make()),
@@ -606,7 +635,13 @@ export const App = Html.component({
       const t = withToast({ ...$.model, ui: { ...$.model.ui, copied: true } }, "Copied")
       return $.set(t.model).run(...t.cmds, C.ResetCopied.make())
     },
-    ClickedRevoke: ($, { connectorId }) => $.run(C.Revoke.make({ connectorId })),
+    ClickedRevoke: ($, { connectorId }) => {
+      const name = $.model.store.connectors.find((c) => c.id === connectorId)?.name ?? "this computer"
+      return $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.ConfirmRevoke({ connectorId, name }) }) })
+    },
+    ConfirmedRevoke: ($, { connectorId }) =>
+      $.evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(C.Revoke.make({ connectorId })),
+    TickedConnectors: ($) => $.run(C.LoadMePage.make()),
     Revoked: ($) => $.run(C.LoadMePage.make()),
     ClickedBotSettings: ($, { botId }) => {
       const bot = $.model.store.bots.find((b) => b.bot.id === botId)?.bot
@@ -761,20 +796,35 @@ export const App = Html.component({
           }),
         ),
       ),
-    ...(model.boot === "signed-in" && model.connection === "online"
+    model.boot === "signed-in" &&
+      model.connection === "online" &&
+      Subscription.make(
+        "heartbeat",
+        Stream.tick("25 seconds").pipe(
+          Stream.drop(1),
+          Stream.map(() => Message.TickedHeartbeat()),
+        ),
+      ),
+    // Input counts while offline too, so the first beat after a reconnect says active.
+    ...(model.boot === "signed-in"
       ? [
-          Subscription.make(
-            "heartbeat",
-            Stream.tick("25 seconds").pipe(
-              Stream.drop(1),
-              Stream.map(() => Message.TickedHeartbeat()),
-            ),
-          ),
           HtmlSubscription.onDocument("keydown", () => Message.Interacted(), { capture: true }),
           HtmlSubscription.onDocument("pointerup", () => Message.Interacted(), { capture: true }),
           HtmlSubscription.onWindow("focus", () => Message.Interacted()),
         ]
       : []),
+    // No live event for a new computer: while a link is on screen, look for it every few seconds.
+    model.boot === "signed-in" &&
+      model.route._tag === "Me" &&
+      model.ui.link !== null &&
+      !model.ui.linkExpired &&
+      Subscription.make(
+        "connectors",
+        Stream.tick("4 seconds").pipe(
+          Stream.drop(1),
+          Stream.map(() => Message.TickedConnectors()),
+        ),
+      ),
     HtmlSubscription.keySequences([{ key: "Escape", message: Message.PressedEscape(), whileTyping: true }]),
   ],
   view,
