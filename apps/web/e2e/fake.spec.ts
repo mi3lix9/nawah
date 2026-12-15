@@ -154,7 +154,7 @@ test("set a custom status", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Ali Al-Shaikh" })).toBeVisible()
   await expect(page.getByText("🍽️ At lunch").first()).toBeVisible()
   await page.getByRole("button", { name: "Connect this computer" }).click()
-  await expect(page.getByLabel("Connector command")).toContainText("bunx nawah-connector connect")
+  await expect(page.getByLabel("Connector command")).toContainText("bun packages/connector/src/bin.ts connect")
   await page.getByRole("region", { name: "My computers" }).scrollIntoViewIfNeeded()
   await shot(page, "me-my-computers")
 })

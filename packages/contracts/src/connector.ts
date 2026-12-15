@@ -17,7 +17,7 @@ export type Connector = typeof Connector.Type
 
 export const ConnectorLink = Schema.Struct({
   code: Schema.String,
-  /** Ready to paste, e.g. `bunx nawah-connector connect http://localhost:3000 ABCD-1234`. */
+  /** Ready to paste, e.g. `bun packages/connector/src/bin.ts connect http://localhost:4410 ABCD-1234` (until the CLI is published). */
   command: Schema.String,
   expiresAt: Millis,
 })

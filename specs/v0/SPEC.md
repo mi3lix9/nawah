@@ -468,3 +468,4 @@ After v0, one slice per day: voice rooms, forums, Bot permissions, files, search
 | Entity passivation | the Bot entity's `maxIdleTime` is 12 hours instead of `Entity.keepAlive` while a turn waits | an approval can wait; a turn lost anyway becomes `interrupted` |
 | Deleting a Bot | removes its bot-chat, its Group memberships and its rows; messages it wrote in rooms stay | no soft delete in v0 |
 | `@t3tools/contracts` import | `packages/connector/src/t3/schema.ts` vendors only the T3 schemas the connector calls, decoded leniently | `@t3tools/contracts` is private and not on npm |
+| `bunx nawah-connector` | the app prints `bun packages/connector/src/bin.ts connect <url> <code>`, run from a clone of this repo | the CLI is not published to npm yet; switch back when it is |

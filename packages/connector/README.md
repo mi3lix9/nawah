@@ -9,7 +9,7 @@ Needs [Bun](https://bun.sh) and a running T3 Code (desktop app or `t3 serve`).
 In Nawah: **Settings → My computers → Connect this computer** shows the command. Run it:
 
 ```sh
-bunx nawah-connector connect https://<nawah-host> <code>
+bun packages/connector/src/bin.ts connect https://<nawah-host> <code>
 ```
 
 `connect` does three things, then starts the connector:
@@ -33,7 +33,7 @@ The link code is one-time. If the claim fails, the T3 session just issued is rev
 ### Run in the background
 
 ```sh
-bunx nawah-connector install-service
+bun packages/connector/src/bin.ts install-service
 systemctl --user daemon-reload
 systemctl --user enable --now nawah-connector
 loginctl enable-linger "$USER"      # keep it running after logout

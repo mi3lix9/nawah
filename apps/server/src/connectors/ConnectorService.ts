@@ -89,7 +89,7 @@ export class ConnectorService extends Context.Service<
           )
           .pipe(Effect.orDie)
         if (retryAfterMs !== null) return yield* new RateLimited({ retryAfterMs })
-        return { code, command: `bunx nawah-connector connect ${publicUrl} ${code}`, expiresAt }
+        return { code, command: `bun packages/connector/src/bin.ts connect ${publicUrl} ${code}`, expiresAt }
       })
 
       const claim = Effect.fn("ConnectorService.claim")(function* (code: string, machineName: string) {

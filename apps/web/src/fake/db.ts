@@ -861,7 +861,7 @@ export class FakeDb {
     const code = `${rand4()}-${rand4()}`
     return {
       code,
-      command: `bunx nawah-connector connect http://localhost:4410 ${code}`,
+      command: `bun packages/connector/src/bin.ts connect http://localhost:4410 ${code}`,
       expiresAt: this.now() + 10 * MIN,
     }
   }
