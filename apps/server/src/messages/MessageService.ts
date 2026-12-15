@@ -217,9 +217,13 @@ export class MessageService extends Context.Service<
                   messageId: id,
                   preview,
                 }))
+              // A Bot's steps, approval cards and notices in a person's thread are not replies to them.
               if (
                 rootAuthor !== null &&
                 rootAuthor.startsWith("p_") &&
+                (input.kind ?? "text") !== "bot-step" &&
+                (input.kind ?? "text") !== "approval" &&
+                (input.kind ?? "text") !== "system" &&
                 rootAuthor !== input.authorId &&
                 !items.some((i) => i.personId === rootAuthor)
               )
@@ -389,6 +393,8 @@ export class MessageService extends Context.Service<
           UPDATE messages SET body = ${body}, streaming = ${streaming}
           WHERE id = ${messageId} AND deleted_at IS NULL RETURNING id`
         if (changed.length === 0) return
+        // A Bot reply starts empty: its Inbox item shows the text it ended with.
+        yield* sql`UPDATE inbox_items SET preview = ${body.slice(0, 140)} WHERE message_id = ${messageId}`
         const message = yield* view(messageId)
         yield* publishMessage(message.conversationId, message)
       }, Effect.orDie)

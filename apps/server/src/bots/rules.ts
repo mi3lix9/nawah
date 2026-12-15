@@ -8,9 +8,3 @@ export const normalize = (summary: string): string => summary.trim()
 
 /** What "Always allow" stores. */
 export const patternFor = normalize
-
-export const ruleMatches = (
-  rule: { readonly tool: string; readonly pattern: string | null },
-  tool: string,
-  summary: string,
-): boolean => rule.tool === tool && (rule.pattern === null || normalize(summary) === rule.pattern)

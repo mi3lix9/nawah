@@ -4,7 +4,7 @@ import { Effect, Exit, Fiber, Layer, Stream } from "effect"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import * as Socket from "effect/socket/Socket"
 import { expect } from "vitest"
-import { as, botStatus, history, turnStates, until, waitFor } from "../../test/bots.ts"
+import { as, botStatus, everything, turnStates, until, waitFor } from "../../test/bots.ts"
 import { Server, baseUrl } from "../../test/httpServer.ts"
 import { person, send } from "../../test/support.ts"
 import { post, wsTicket } from "../../scripts/client.ts"
@@ -172,7 +172,7 @@ it.layer(Server, { timeout: 120_000 })("connector socket and claim route", (it) 
       yield* client["connector.turnEvent"]({ event: { _tag: "Text", turnId: start.turnId, text: "po" } })
       yield* client["connector.turnEvent"]({ event: { _tag: "Completed", turnId: start.turnId, text: "pong" } })
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
-      const reply = (yield* history(ann, chat.id)).find((m) => m.kind === "bot-reply")!
+      const reply = (yield* everything(ann, chat.id)).find((m) => m.kind === "bot-reply")!
       expect(reply).toMatchObject({ body: "pong", streaming: false })
 
       // Another person's connector can't feed events into this Bot's turn.
@@ -194,7 +194,7 @@ it.layer(Server, { timeout: 120_000 })("connector socket and claim route", (it) 
       expect((yield* turnStates(bot.id))[1]).not.toBe("completed")
       yield* client["connector.turnEvent"]({ event: { _tag: "Completed", turnId: second.turnId, text: "pong again" } })
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed,completed")
-      expect((yield* history(ann, chat.id)).filter((m) => m.kind === "bot-reply").map((m) => m.body)).toEqual([
+      expect((yield* everything(ann, chat.id)).filter((m) => m.kind === "bot-reply").map((m) => m.body)).toEqual([
         "pong",
         "pong again",
       ])

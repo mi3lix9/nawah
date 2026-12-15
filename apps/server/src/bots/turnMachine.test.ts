@@ -1,7 +1,7 @@
 import type { T3RequestId, T3ThreadId, TurnState } from "@nawah/contracts"
 import { describe, expect, it } from "vitest"
 import { buildPrompt } from "./prompt.ts"
-import { normalize, patternFor, ruleMatches } from "./rules.ts"
+import { normalize, patternFor } from "./rules.ts"
 import { initial, isTerminal, statusOf, transition, type Event, type Machine } from "./turnMachine.ts"
 
 const thread = "t3-thread" as T3ThreadId
@@ -205,34 +205,12 @@ describe("statusOf", () => {
 describe("rules", () => {
   it("only trims: inner whitespace and newlines are part of the command", () => {
     expect(normalize("  echo   hi\n")).toBe("echo   hi")
-    const rule = { tool: "command", pattern: patternFor("echo hi rm -rf ~") }
-    expect(ruleMatches(rule, "command", "echo hi\nrm -rf ~")).toBe(false)
-    expect(ruleMatches({ tool: "command", pattern: patternFor('grep "a  b" f') }, "command", 'grep "a b" f')).toBe(
-      false,
-    )
   })
 
   it("stores the whole normalized request, however long", () => {
     expect(patternFor("  echo hi > a.txt ")).toBe("echo hi > a.txt")
     const long = `pnpm test ${"x".repeat(80)}`
     expect(patternFor(long)).toBe(long)
-  })
-
-  it("matches only the same tool and the exact same normalized request", () => {
-    const rule = { tool: "command", pattern: "pnpm test" }
-    expect(ruleMatches(rule, "command", "  pnpm test ")).toBe(true)
-    expect(ruleMatches(rule, "command", "pnpm test --watch")).toBe(false)
-    expect(ruleMatches(rule, "command", "pnpm")).toBe(false)
-    expect(ruleMatches(rule, "file-change", "pnpm test")).toBe(false)
-    expect(ruleMatches({ tool: "command", pattern: null }, "command", "anything")).toBe(true)
-  })
-
-  it("approving a long `git commit` does not auto-allow `git push --force`", () => {
-    const approved = `git commit -m "${"fix the thing ".repeat(8)}"`
-    const rule = { tool: "command", pattern: patternFor(approved) }
-    expect(ruleMatches(rule, "command", approved)).toBe(true)
-    expect(ruleMatches(rule, "command", "git push --force origin main")).toBe(false)
-    expect(ruleMatches(rule, "command", `${approved} --amend`)).toBe(false)
   })
 })
 

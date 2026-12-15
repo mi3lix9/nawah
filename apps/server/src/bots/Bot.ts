@@ -59,6 +59,8 @@ interface Queued {
   readonly turnId: TurnId
   readonly conversationId: ConversationId
   readonly triggerMessageId: MessageId
+  /** The thread every message of this turn goes in: the trigger itself if it was top-level, else its thread's root. */
+  readonly threadRootId: MessageId
   /** Set when the turn was requeued after it had begun: its reply message already exists. */
   readonly replyId: MessageId | null
 }
@@ -138,30 +140,39 @@ export const BotEntityLayer = Bot.toLayer(
         FROM messages m LEFT JOIN people pe ON pe.id = m.author_id LEFT JOIN bots bo ON bo.id = m.author_id
         WHERE m.id = ${run.triggerMessageId}`
       const botChat = conv?.kind === "bot-chat"
+      const [root] = yield* sql<{ body: string }>`SELECT body FROM messages WHERE id = ${run.threadRootId}`
+      const snippet = (root?.body ?? "").replace(/\s+/g, " ").trim().slice(0, 60)
       let context: ReadonlyArray<Line> = []
       if (!botChat && trigger) {
-        // What the Bot missed: since the message that triggered its previous turn here.
+        const inThread = run.threadRootId !== run.triggerMessageId
+        // What the Bot missed: since the message that triggered its previous turn here (in this thread, for a thread).
         const [prev] = yield* sql<{ seq: number }>`
           SELECT COALESCE(max(m.seq), 0) AS seq FROM bot_turns t JOIN messages m ON m.id = t.trigger_message_id
           WHERE t.bot_id = ${botId} AND t.conversation_id = ${run.conversationId} AND t.id < ${run.turnId}
-            AND t.reply_message_id IS NOT NULL`
+            AND t.reply_message_id IS NOT NULL
+            AND (${!inThread} OR t.thread_root_id = ${run.threadRootId})`
         const rows = yield* sql<Line>`
           SELECT COALESCE(pe.display_name, bo.display_name, 'Someone') AS name, m.body AS text
           FROM messages m LEFT JOIN people pe ON pe.id = m.author_id LEFT JOIN bots bo ON bo.id = m.author_id
           WHERE m.conversation_id = ${run.conversationId} AND m.seq > ${prev?.seq ?? 0} AND m.seq < ${trigger.seq}
-            AND (m.thread_root_id IS NULL OR m.also_sent_to_room) AND m.deleted_at IS NULL
+            AND (CASE WHEN ${inThread} THEN m.id = ${run.threadRootId} OR m.thread_root_id = ${run.threadRootId}
+                      ELSE m.thread_root_id IS NULL OR m.also_sent_to_room END)
+            AND m.deleted_at IS NULL
             AND m.kind IN ('text', 'bot-reply') AND m.author_id <> ${botId} AND m.body <> ''
           ORDER BY m.seq DESC LIMIT ${CONTEXT_LIMIT}`
         context = [...rows].reverse()
       }
+      // One T3 thread per Nawah thread.
       const [thread] = yield* sql<{ t3ThreadId: string }>`
         SELECT t3_thread_id FROM bot_turns
-        WHERE bot_id = ${botId} AND conversation_id = ${run.conversationId} AND t3_thread_id IS NOT NULL
+        WHERE bot_id = ${botId} AND conversation_id = ${run.conversationId} AND thread_root_id = ${run.threadRootId}
+          AND t3_thread_id IS NOT NULL
         ORDER BY id DESC LIMIT 1`
+      const where = botChat ? "" : conv?.roomName ? `#${conv.roomName} · ` : "chat · "
       return {
         bot,
         t3ThreadId: (thread?.t3ThreadId ?? null) as T3ThreadId | null,
-        title: botChat ? `Nawah · ${bot.displayName}` : conv?.roomName ? `Nawah · #${conv.roomName}` : "Nawah · chat",
+        title: `Nawah · ${where}${snippet}`,
         text: buildPrompt({
           botChat,
           context,
@@ -180,7 +191,7 @@ export const BotEntityLayer = Bot.toLayer(
               authorId: botId,
               body: "",
               clientId: null,
-              threadRootId: null,
+              threadRootId: run.threadRootId,
               alsoSentToRoom: false,
               kind: "bot-reply",
               botTurnId: run.turnId,
@@ -264,11 +275,11 @@ export const BotEntityLayer = Bot.toLayer(
               authorId: botId,
               body: body.slice(0, 8000),
               clientId: null,
-              threadRootId: run.replyId,
+              threadRootId: run.threadRootId,
               alsoSentToRoom: false,
               kind: "bot-step",
               botTurnId: run.turnId,
-              // The step's kind, for the Task thread's icon.
+              // The step's kind, for its icon.
               ref: eff.step.kind,
             })
             yield* events.publish(yield* conversations.participantPersons(run.conversationId), {
@@ -298,7 +309,7 @@ export const BotEntityLayer = Bot.toLayer(
               authorId: botId,
               body: "Needs approval",
               clientId: null,
-              threadRootId: null,
+              threadRootId: run.threadRootId,
               alsoSentToRoom: false,
               kind: "approval",
               botTurnId: run.turnId,
@@ -358,6 +369,7 @@ export const BotEntityLayer = Bot.toLayer(
               turnId: run.turnId,
               conversationId: run.conversationId,
               triggerMessageId: run.triggerMessageId,
+              threadRootId: run.threadRootId,
               replyId: run.replyId,
             })
             run.t3ThreadId = null
@@ -413,7 +425,9 @@ export const BotEntityLayer = Bot.toLayer(
           // A message deleted while its turn waited is not run, and the Bot doesn't answer it.
           const [trigger] = yield* sql<{ deletedAt: number | null }>`
             SELECT deleted_at FROM messages WHERE id = ${next.triggerMessageId}`.pipe(Effect.orDie)
-          if (!trigger || trigger.deletedAt !== null) {
+          const [root] = yield* sql<{ deletedAt: number | null }>`
+            SELECT deleted_at FROM messages WHERE id = ${next.threadRootId}`.pipe(Effect.orDie)
+          if (!trigger || trigger.deletedAt !== null || !root || root.deletedAt !== null) {
             const t = yield* now
             yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${next.turnId}`.pipe(
               Effect.orDie,
@@ -453,13 +467,17 @@ export const BotEntityLayer = Bot.toLayer(
       id: string
       conversationId: string
       triggerMessageId: string
+      threadRootId: string
       replyMessageId: string | null
-    }>`SELECT id, conversation_id, trigger_message_id, reply_message_id FROM bot_turns
-       WHERE bot_id = ${botId} AND state = 'queued' ORDER BY id`)
+    }>`SELECT t.id, t.conversation_id, t.trigger_message_id, t.reply_message_id,
+              COALESCE(t.thread_root_id, m.thread_root_id, m.id) AS thread_root_id
+       FROM bot_turns t JOIN messages m ON m.id = t.trigger_message_id
+       WHERE t.bot_id = ${botId} AND t.state = 'queued' ORDER BY t.id`)
       queue.push({
         turnId: q.id as TurnId,
         conversationId: q.conversationId as ConversationId,
         triggerMessageId: q.triggerMessageId as MessageId,
+        threadRootId: q.threadRootId as MessageId,
         replyId: q.replyMessageId as MessageId | null,
       })
     yield* pump
@@ -472,25 +490,30 @@ export const BotEntityLayer = Bot.toLayer(
           Effect.gen(function* () {
             const bot = yield* bots.load(botId)
             if (!bot) return
+            const [trigger] = yield* sql<{ threadRootId: string }>`
+              SELECT COALESCE(thread_root_id, id) AS thread_root_id FROM messages WHERE id = ${payload.messageId}`
+            if (!trigger) return
+            const threadRootId = trigger.threadRootId as MessageId
             if (queue.length >= MAX_QUEUE)
               return yield* messages.send({
                 conversationId: payload.conversationId,
                 authorId: botId,
                 body: `${bot.displayName} is busy; try again later`,
                 clientId: null,
-                threadRootId: null,
+                threadRootId,
                 alsoSentToRoom: false,
                 kind: "system",
               })
             const turnId = newId("t") as TurnId
             const t = yield* now
             yield* sql`
-              INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, started_at)
-              VALUES (${turnId}, ${botId}, ${payload.conversationId}, ${payload.messageId}, 'queued', ${t})`
+              INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, thread_root_id, state, started_at)
+              VALUES (${turnId}, ${botId}, ${payload.conversationId}, ${payload.messageId}, ${threadRootId}, 'queued', ${t})`
             queue.push({
               turnId,
               conversationId: payload.conversationId,
               triggerMessageId: payload.messageId,
+              threadRootId,
               replyId: null,
             })
             yield* pump
@@ -601,12 +624,8 @@ export const BotEntityLayer = Bot.toLayer(
             const t3ThreadId = run.t3ThreadId
             if (t3ThreadId === null)
               return yield* new Invalid({ message: "The Bot is still starting, try again in a moment" })
-            const decision: T3Decision =
-              payload.decision === "allow-once"
-                ? "accept"
-                : payload.decision === "always-allow"
-                  ? "acceptAlways"
-                  : "decline"
+            // T3's Claude adapter knows only accept and acceptForSession: "always" is our own saved rule.
+            const decision: T3Decision = payload.decision === "deny" ? "decline" : "accept"
             const result = yield* registry
               .send(
                 bot.connectorId,
