@@ -1,0 +1,98 @@
+# Architecture
+
+## 🧱 Packages
+
+```mermaid
+flowchart TB
+  contracts["packages/contracts<br/>schemas · errors · NawahRpcs · ConnectorRpcs"]
+  server["apps/server<br/>Bun · Postgres · Cluster"]
+  web["apps/web<br/>Effect UI · Vite"]
+  connector["packages/connector<br/>nawah-connector CLI"]
+  ui["packages/ui<br/>tokens · primitives"]
+  server --> contracts
+  web --> contracts
+  connector --> contracts
+  web --> ui
+```
+
+The rule: server, web and connector import `@nawah/contracts`, **never each other**. `contracts` imports only `effect`. Only the connector speaks T3's protocol, through schemas it vendors in `packages/connector/src/t3/schema.ts` (T3's own contracts package is private).
+
+## 🖥️ Server (`apps/server/src/<domain>/`)
+
+One service per file, `Context.Service` with a static `layer`, and a test beside it.
+
+| Folder | Service | Job |
+|---|---|---|
+| `auth/` | `AuthService`, routes, `CurrentPerson` | Sign up and in, sessions, one-use WebSocket tickets |
+| `people/` | `PeopleService` | Profiles, status, search |
+| `groups/` | `GroupService` | Groups, Sections, rooms, members, invites |
+| `conversations/` | `ConversationService`, `Conversation` entity | Chats, group chats, room conversations; serializes writes |
+| `messages/` | `MessageService`, `MessageHooks` | Send, edit, delete, react, threads, mentions, rate limit |
+| `inbox/` | `InboxService` | Mentions, replies, approvals, invites |
+| `presence/` | `Presence` entity | Online, away, DND, custom status |
+| `bots/` | `BotService`, `Bot` entity, `ApprovalService`, `turnMachine` | Bots, turns, approvals, rules |
+| `connectors/` | `ConnectorService`, `ConnectorRegistry` | Link codes, tokens, the connector socket |
+| `events/` | `LiveEvents` | Per-person event fan-out |
+| `rpc/` | handlers, `RpcRoute` | Binds contracts to services |
+| `db/` | `Db`, `migrations/` | Postgres client and migrations |
+| `config/` | `ServerConfig` | Environment variables |
+
+## 🎭 Cluster entities
+
+Effect Cluster runs as a single runner in v0. Entity messages are stored in Postgres, so a crash replays unacknowledged ones.
+
+| Entity | Key | Does |
+|---|---|---|
+| `Conversation` | conversation id | Assigns a gapless `seq`, writes the row, parses mentions, updates thread counters, publishes events and Inbox items, then notifies Bots |
+| `Bot` | bot id | Holds the turn queue, runs one turn at a time, talks to the connector, decides approvals. Idle for 12 hours before it passivates |
+| `Presence` | person id | Heartbeats, status; publishes only real changes |
+
+The Bot turn is a pure function in `bots/turnMachine.ts` (state × event → next state + effects). The entity runs the effects. States: `queued → starting → running ⇄ awaiting-approval → completed | failed | stopped | interrupted`.
+
+## 🔌 RPC groups
+
+| Group | Served on | Callers | Examples |
+|---|---|---|---|
+| `NawahRpcs` | `GET /rpc` | web app | `me.get`, `home.list`, `groups.create`, `messages.send`, `bots.create`, `approvals.decide`, `events.subscribe` |
+| `ConnectorRpcs` | `GET /connector` | `nawah-connector` | `connector.hello`, `connector.commands` (stream), `connector.result`, `connector.turnEvent` |
+
+Authentication is plain HTTP (`/api/auth/*`), not RPC. The source of truth for every method is `packages/contracts/src/rpc.ts` and `connector.ts`.
+
+### Connector commands and events
+
+| Direction | Message | Meaning |
+|---|---|---|
+| server → connector | `ListProjects`, `StartTurn`, `Respond`, `Stop` | Each has a `commandId`; the connector answers each once with `connector.result` |
+| connector → server | `Text` | The **full** reply so far, not a delta, so a lost event costs nothing |
+| | `Step` | One tool step, sent once |
+| | `ApprovalRequested` | A T3 permission request: tool, summary, detail |
+| | `Completed`, `Failed`, `Stopped` | How the turn ended |
+
+The server waits for a command result: 15 s for `ListProjects`, 60 s for `StartTurn`, 20 s for `Respond` and `Stop`.
+
+## 📡 Live events
+
+A client opens one `events.subscribe` stream. The server sends only events for conversations, Groups, Bots and Inbox items that person can see.
+
+| Event | When |
+|---|---|
+| `MessageUpserted` | A message is created, edited, deleted, reacted to, streamed into, or its thread counters change |
+| `Read` | A read marker moves |
+| `HomeRowUpserted`, `HomeRowRemoved` | A chat or Group appears, changes or goes |
+| `GroupChanged`, `MemberChanged` | Group structure or membership changes |
+| `PresenceChanged`, `Typing` | Status and typing |
+| `BotStatusChanged`, `BotStep` | Bot state and tool steps |
+| `ApprovalUpserted` | An approval is created or decided (owner only) |
+| `InboxCreated` | A new Inbox item |
+
+There is no replay. After a reconnect the client loads `home.list` and `messages.list` again.
+
+## 🗄️ Storage
+
+Postgres schema, one migration per change, in `apps/server/src/db/migrations/`. Every list query is paged (limit up to 100) and scoped to the caller's membership.
+
+## 🖼️ Web app
+
+Effect UI. Each feature owns a Model, Messages, `update` and Commands. Commands call the RPC client, and views read the model. One app-level store holds the session, home list, open conversation and the live-event reducer. A fake in-memory backend (`apps/web/src/fake/`) lets the app and its Playwright tests run without a server.
+
+Next: [Testing](09-testing.md)
