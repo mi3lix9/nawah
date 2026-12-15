@@ -1,15 +1,18 @@
 import { Button, IconButton } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
-import type { Model } from "../../app/model.ts"
+import { Busy, type Model } from "../../app/model.ts"
+import { botOwnerId } from "../../app/select.ts"
 import { sameId } from "../../client/live.ts"
-import { StepRow } from "../bot/view.ts"
 import { Composer, MessageList, MessageRow, PendingRow } from "../conversation/view.ts"
 import { pendingIn, threadKey } from "../conversation/update.ts"
 
 type H = Html.H<Message>
 
-/** The thread panel. For a Bot reply it is the Task: steps, then the chat about it. */
+/**
+ * The thread panel. A Bot answers here: each reply carries its turn's steps, approval cards sit in place.
+ * Old data, where the root is a Bot reply with its steps under it, reads as a Task.
+ */
 export const ThreadPanel = (h: H, model: Model, rootId: string) => {
   const root = Object.values(model.store.messages)
     .flat()
@@ -18,19 +21,28 @@ export const ThreadPanel = (h: H, model: Model, rootId: string) => {
   const isTask = root?.kind === "bot-reply"
   const conv = root ? model.store.conversations[root.conversationId] : undefined
   const room = conv?.conversation.kind === "room"
-  const steps = (replies ?? []).filter((m) => m.kind === "bot-step")
   const talk = (replies ?? []).filter((m) => m.kind !== "bot-step")
-  const botOwner = conv?.members.bots.find((b) => sameId(b.bot.id, root?.authorId))?.bot.ownerId
+  // Stop: the newest reply still streaming here from a Bot I own.
+  const running = [...(root ? [root] : []), ...talk]
+    .reverse()
+    .find(
+      (m) =>
+        m.kind === "bot-reply" &&
+        m.streaming &&
+        m.botTurnId !== null &&
+        sameId(botOwnerId(model.store, m.authorId), model.store.me?.person.id),
+    )
   return h.aside
     .attrs({ "aria-label": isTask ? "Task" : "Thread", "data-pane": "thread" })
     .class("flex min-h-0 w-[380px] shrink-0 flex-col border-l border-[var(--rule)] bg-[var(--bg)]")
     .children(
       h.header.class("flex items-center gap-2 border-b border-[var(--rule)] px-4 py-3").children(
         h.h2.class("flex-1 text-[17px] font-semibold").children(isTask ? "Task" : "Thread"),
-        isTask && root?.streaming && root.botTurnId && botOwner && sameId(botOwner, model.store.me?.person.id)
+        running?.botTurnId
           ? Button(h, "danger")
               .class("h-8 px-3")
-              .on("click", Message.ClickedStop({ botId: root.authorId, turnId: root.botTurnId }))
+              .disabled(model.ui.busy.includes(Busy.stop(running.botTurnId)))
+              .on("click", Message.ClickedStop({ botId: running.authorId, turnId: running.botTurnId }))
               .children(h.span.class("h-2.5 w-2.5 rounded-sm bg-[var(--danger)]"), "Stop")
           : null,
         IconButton(h, { label: isTask ? "Close task" : "Close thread", icon: "close" }).on(
@@ -45,19 +57,6 @@ export const ThreadPanel = (h: H, model: Model, rootId: string) => {
               h.ol
                 .attr("aria-label", "Root message")
                 .children(MessageRow(h, model, root, { grouped: false, inThread: true })),
-              isTask
-                ? h.section
-                    .attr("aria-label", "Steps")
-                    .class("mx-4 my-2 rounded-2xl border border-[var(--rule)] py-1")
-                    .children(
-                      h.h3
-                        .class("px-4 pt-2 pb-1 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase")
-                        .children(
-                          `${steps.length} step${steps.length === 1 ? "" : "s"}${root.streaming ? " · working" : ""}`,
-                        ),
-                      h.ol.children(steps.map((m) => StepRow(h, m))),
-                    )
-                : null,
               h.div
                 .class("flex items-center gap-3 px-4 py-2 text-xs text-[var(--muted)]")
                 .children(

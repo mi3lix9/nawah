@@ -4,7 +4,15 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model } from "../../app/model.ts"
-import { botStateWords, directory, pendingApprovalsFor, runningTurn, whoOf } from "../../app/select.ts"
+import {
+  botOwnerId,
+  botStateWords,
+  directory,
+  pendingApprovalsFor,
+  runningTurn,
+  timeLabel,
+  whoOf,
+} from "../../app/select.ts"
 import { sameId } from "../../client/live.ts"
 import type { ConversationView } from "../../client/store.ts"
 
@@ -28,7 +36,13 @@ export const BotHeader = (h: H, model: Model, view: ConversationView, back: View
   const b = view.members.bots[0]
   if (!b) return h.header.class("border-b border-[var(--rule)] px-4 py-3").children(back)
   const status = model.store.botStatus[b.bot.id] ?? b.status
-  const list = model.store.messages[view.conversation.id] ?? []
+  // Bot replies live in threads now; old ones in the main flow.
+  const list = [
+    ...(model.store.messages[view.conversation.id] ?? []),
+    ...Object.values(model.store.threads)
+      .flat()
+      .filter((m) => m.conversationId === view.conversation.id),
+  ]
   const turn = runningTurn(list, b.bot.id)
   const mine = sameId(b.bot.ownerId, model.store.me?.person.id)
   return h.header.class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3").children(
@@ -55,6 +69,11 @@ export const BotHeader = (h: H, model: Model, view: ConversationView, back: View
           .class("truncate text-xs text-[var(--muted)]")
           .children(`${mine ? "Made by you" : "Made by its owner"} · ${runsOn(model, b)}`),
       ),
+    Button(h, "secondary")
+      .class("h-8 px-3 max-md:px-2")
+      .attr("title", "New thread")
+      .on("click", Message.ClickedNewThread())
+      .children(Icon(h, "plus", 16), h.span.class("max-md:sr-only").children("New thread")),
     turn && mine
       ? Button(h, "danger")
           .class("h-8 px-3")
@@ -97,12 +116,7 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
   const approval = m.ref ? model.store.approvals[m.ref] : undefined
   const dir = directory(model.store)
   const bot = whoOf(dir, m.authorId)
-  const botInfo =
-    model.store.bots.find((b) => sameId(b.bot.id, m.authorId)) ??
-    Object.values(model.store.conversations)
-      .flatMap((c) => c.members.bots)
-      .find((b) => sameId(b.bot.id, m.authorId))
-  const ownerId = botInfo?.bot.ownerId ?? null
+  const ownerId = botOwnerId(model.store, m.authorId)
   const mine = ownerId !== null && sameId(ownerId, model.store.me?.person.id)
   const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0] : "the owner"
   // Only the owner can read an approval. Everyone else reads the card message, which the
@@ -113,7 +127,7 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
   const deciding = approval !== undefined && model.ui.busy.includes(Busy.decide(approval.id))
   const decidedWords =
     state === "allowed"
-      ? `Allowed${approval?.decidedBy && sameId(approval.decidedBy, model.store.me?.person.id) ? " by you" : ""}`
+      ? `${m.body === "Always allowed" ? "Always allowed" : "Allowed"}${approval?.decidedBy && sameId(approval.decidedBy, model.store.me?.person.id) ? " by you" : ""}`
       : state === "denied"
         ? "Denied"
         : state === "expired"
@@ -123,7 +137,7 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
     .attrs({
       id: `approval-${m.ref ?? m.id}`,
       role: "group",
-      "aria-label": `Approval: ${approval?.summary ?? `from ${bot.name}`}`,
+      "aria-label": `Approval: ${approval?.summary ?? `from ${bot.name}`}, ${timeLabel(m.createdAt)}`,
     })
     .class(
       "mt-1 max-w-xl rounded-2xl border p-4",
@@ -198,6 +212,27 @@ export const StepsChip = (h: H, model: Model, m: ChatMessage) => {
     )
     .on("click", Message.ClickedOpenThread({ rootId: m.id }))
     .children(Icon(h, "wrench", 14), count === 0 ? "Task" : `Task · ${count} step${count === 1 ? "" : "s"}`)
+}
+
+/** In a thread, under a Bot reply: its turn's steps, folded. Old data: a root reply's steps have no other turn. */
+export const StepsDetails = (h: H, model: Model, m: ChatMessage) => {
+  const steps = (model.store.threads[m.threadRootId ?? m.id] ?? []).filter(
+    (s) => s.kind === "bot-step" && (s.botTurnId ? s.botTurnId === m.botTurnId : m.threadRootId === null),
+  )
+  if (steps.length === 0) return null
+  return h.details.class("mt-1 rounded-xl border border-[var(--rule)]").children(
+    h.summary
+      .class("flex cursor-pointer items-center gap-1.5 px-3 py-1 text-sm font-medium text-[var(--accent)]")
+      .children(
+        Icon(h, "wrench", 14),
+        h.span.children(`${steps.length} step${steps.length === 1 ? "" : "s"}`),
+        m.streaming ? h.span.class("text-[var(--muted)]").children("· working") : null,
+      ),
+    h.ol
+      .attr("aria-label", "Steps")
+      .class("pb-1")
+      .children(steps.map((s) => StepRow(h, s))),
+  )
 }
 
 export const StepRow = (h: H, m: ChatMessage) =>

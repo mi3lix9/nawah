@@ -1,4 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
+import { afterEach, beforeEach, vi } from "vitest"
 import { FakeDb, FakeError } from "./db.ts"
 
 const refuses = (f: () => unknown, tag: FakeError["tag"], message?: RegExp) => {
@@ -73,5 +74,48 @@ describe("FakeDb refusals", () => {
     refuses(() => d.approval("a_reviewer"), "Forbidden")
     assert.isFalse(d.pendingApprovals().some((a) => a.id === "a_reviewer"))
     assert.strictEqual(d.approval("a_atlas_old").state, "allowed")
+  })
+})
+
+/** Owner decision, mirrored from the server: a Bot never posts in the main flow. */
+describe("FakeDb Bot turns answer in a thread", () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const db = () => new FakeDb(() => 1_760_000_000_000)
+  const botChat = (d: FakeDb) =>
+    d.homeRows().flatMap((r) => (r.type === "conversation" && r.conversation.kind === "bot-chat" ? [r] : []))[0]!
+      .conversation.id
+  const ask = (d: FakeDb, conversationId: string, body: string, threadRootId: string | null = null) =>
+    d.send({ conversationId, body, clientId: body, threadRootId, alsoSentToRoom: false })
+
+  it("in a Bot chat, the reply, steps and approval card share the trigger's thread", () => {
+    const d = db()
+    const c = botChat(d)
+    const q = ask(d, c, "why does checkout flake?")
+    vi.runAllTimers()
+    const kinds = d.thread(q.id).replies.map((m) => m.kind)
+    assert.includeMembers(kinds, ["bot-reply", "bot-step", "approval"])
+    assert.deepStrictEqual(d.list(c, null, 100).at(-1)?.id, q.id, "nothing new in the main flow but my message")
+    assert.isTrue(d.list(c, null, 100).every((m) => m.threadRootId === null))
+    assert.strictEqual(d.find(q.id)?.replyCount, 2, "reply and approval count; steps don't")
+  })
+
+  it("a message written in a thread gets its answer in that same thread", () => {
+    const d = db()
+    const c = botChat(d)
+    const q = ask(d, c, "first")
+    vi.runAllTimers()
+    ask(d, c, "and then?", q.id)
+    vi.runAllTimers()
+    assert.strictEqual(d.thread(q.id).replies.filter((m) => m.kind === "bot-reply").length, 2)
+  })
+
+  it("in a room, a message that mentions a Bot gets its answer in a thread", () => {
+    const d = db()
+    const rel = d.groupInfo("g_team").rooms.find((r) => r.room.name === "releases")!.room.conversationId
+    const q = ask(d, rel, "@atlas check the release notes")
+    vi.runAllTimers()
+    assert.isTrue(d.thread(q.id).replies.some((m) => m.kind === "bot-reply"))
+    assert.isFalse(d.list(rel, null, 100).some((m) => m.kind === "bot-reply" && m.createdAt >= q.createdAt))
   })
 })

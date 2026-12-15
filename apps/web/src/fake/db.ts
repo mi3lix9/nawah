@@ -42,6 +42,8 @@ export class FakeError extends Error {
 interface Turn {
   readonly id: string
   readonly botId: string
+  /** Like the server: the turn's reply, steps and approvals all go in this thread, never the main flow. */
+  readonly rootId: string
   readonly conversationId: string
   readonly replyId: string
   text: string
@@ -372,17 +374,20 @@ export class FakeDb {
 
   private startTurn(botId: string, c: Conversation, trigger: Message) {
     const turnId = this.nextId("t")
+    const rootId = trigger.threadRootId ?? trigger.id
     const reply = this.insertMessage({
       conversationId: c.id,
       authorId: botId,
       body: "",
       kind: "bot-reply",
+      threadRootId: rootId,
       botTurnId: turnId,
       streaming: true,
     })
     const turn: Turn = {
       id: turnId,
       botId,
+      rootId,
       conversationId: c.id,
       replyId: reply.id,
       text: "",
@@ -421,7 +426,7 @@ export class FakeDb {
       authorId: turn.botId,
       body: step.title,
       kind: "bot-step",
-      threadRootId: turn.replyId,
+      threadRootId: turn.rootId,
       botTurnId: turn.id,
     })
     this.emit({ _tag: "BotStep", botId: id(turn.botId), turnId: id(turn.id), replyMessageId: id(turn.replyId), step })
@@ -463,6 +468,7 @@ export class FakeDb {
       body: "Needs approval", // like the server: the command is for the owner only
       kind: "approval",
       ref: approval.id,
+      threadRootId: turn.rootId,
       botTurnId: turn.id,
     })
     this.emit({ _tag: "ApprovalUpserted", approval })
@@ -1057,12 +1063,12 @@ export class FakeDb {
     const pr = say(rel, hussein, "@reviewer please review PR #412", 70 * MIN)
     const review = this.insertMessage({
       conversationId: rel,
+      threadRootId: pr.id,
       authorId: reviewer,
       body: "Reviewed PR #412: 2 suggestions, no blockers. Want me to merge it?",
       kind: "bot-reply",
       createdAt: at(68 * MIN),
     })
-    void pr
     const pending: Approval = {
       id: id("a_reviewer"),
       botId: id(reviewer),
@@ -1079,7 +1085,7 @@ export class FakeDb {
     }
     this.approvals.set(pending.id, pending)
     this.botStatus.set(reviewer, { botId: id(reviewer), state: "needs-you", detail: "1 waiting" })
-    say(rel, reviewer, "Needs approval", 67 * MIN, { kind: "approval", ref: pending.id })
+    say(rel, reviewer, "Needs approval", 67 * MIN, { kind: "approval", ref: pending.id, threadRootId: pr.id })
     void review
 
     const bugs = rBugs.conversationId
@@ -1135,9 +1141,10 @@ export class FakeDb {
 
     const atlasChat = this.addConversation("bot-chat", { botId: atlas, createdAt: at(5 * DAY) })
     this.participants.get(atlasChat.id)!.set(ali, 0).set(atlas, 0)
-    say(atlasChat.id, ali, "What does the reconnect code do on a dropped socket?", 2 * DAY)
+    const askedAtlas = say(atlasChat.id, ali, "What does the reconnect code do on a dropped socket?", 2 * DAY)
     this.insertMessage({
       conversationId: atlasChat.id,
+      threadRootId: askedAtlas.id,
       authorId: atlas,
       body: "It retries with backoff from 1 s to 30 s, gets a fresh ticket each time, then refetches the home list and the open conversation.",
       kind: "bot-reply",
@@ -1159,7 +1166,11 @@ export class FakeDb {
       createdAt: at(2 * DAY - 3 * MIN),
     }
     this.approvals.set(allowed.id, allowed)
-    say(atlasChat.id, atlas, "Allowed", 2 * DAY - 3 * MIN, { kind: "approval", ref: allowed.id })
+    say(atlasChat.id, atlas, "Allowed", 2 * DAY - 3 * MIN, {
+      kind: "approval",
+      ref: allowed.id,
+      threadRootId: askedAtlas.id,
+    })
     readAll(atlasChat.id, ali)
 
     const mention = this.mainFlow(g).at(-1)!

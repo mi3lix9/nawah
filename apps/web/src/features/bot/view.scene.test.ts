@@ -5,6 +5,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { App } from "../../app/App.ts"
 import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
+import { timeLabel } from "../../app/select.ts"
 
 // D14: only the Bot's owner gets the approval buttons; everyone else sees who it waits for.
 const person = (id: string, name: string): PersonWithStatus =>
@@ -83,7 +84,7 @@ const signedInAs = (me: PersonWithStatus): Model => {
 }
 
 const allow = HtmlLocator.role("button", { name: "Allow once" })
-const group = HtmlLocator.role("group", { name: "Approval: Merge PR #412" })
+const group = HtmlLocator.role("group", { name: /^Approval: Merge PR #412/ })
 
 describe("ApprovalCard access (D14)", () => {
   it.effect("someone else sees no buttons and who it waits for", () =>
@@ -112,7 +113,7 @@ describe("ApprovalCard without the approval (not the owner, real server)", () =>
     const m = signedInAs(me)
     return { ...m, store: { ...m.store, approvals: {}, messages: { c1: [{ ...card, body }] } } }
   }
-  const unknownGroup = HtmlLocator.role("group", { name: "Approval: from Reviewer" })
+  const unknownGroup = HtmlLocator.role("group", { name: /^Approval: from Reviewer/ })
 
   it.effect("an open request says who it waits for", () =>
     Effect.gen(function* () {
@@ -137,6 +138,32 @@ describe("ApprovalCard without the approval (not the owner, real server)", () =>
       const s = yield* HtmlScene.make(App, { ...props, route })
       s.given(withBody(ali, "Denied"))
       s.expect(unknownGroup).toHaveText(/Denied/)
+    }),
+  )
+})
+
+describe("ApprovalCard labels (QA)", () => {
+  it.effect("two cards from one Bot get different screen-reader names", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const m = signedInAs(ali)
+      const second = { ...card, id: "m2", seq: 2, ref: "a2", createdAt: 3_600_000 } as unknown as ChatMessage
+      s.given({ ...m, store: { ...m.store, approvals: {}, messages: { c1: [card, second] } } })
+      s.expect(HtmlLocator.role("group", { name: /^Approval: from Reviewer/ })).toHaveCount(2)
+      s.expect(HtmlLocator.role("group", { name: `Approval: from Reviewer, ${timeLabel(0)}` })).toHaveCount(1)
+    }),
+  )
+
+  it.effect("always-allow reads Always allowed, live and after a reload", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const m = signedInAs(hussein)
+      const allowed = { ...approval, state: "allowed", decidedBy: "p_hussein" } as unknown as Approval
+      s.given({
+        ...m,
+        store: { ...m.store, approvals: { a1: allowed }, messages: { c1: [{ ...card, body: "Always allowed" }] } },
+      })
+      s.expect(group).toHaveText(/Always allowed by you/)
     }),
   )
 })

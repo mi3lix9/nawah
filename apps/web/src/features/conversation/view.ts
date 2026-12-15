@@ -18,7 +18,7 @@ import {
 } from "../../app/select.ts"
 import { sameId } from "../../client/live.ts"
 import type { ConversationView } from "../../client/store.ts"
-import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip } from "../bot/view.ts"
+import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip, StepsDetails } from "../bot/view.ts"
 import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
 import { draftTarget, mentionCandidates, mentionMembers, mentionQuery, overLimit, pendingIn } from "./update.ts"
 
@@ -94,7 +94,7 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
             .class("truncate text-xs text-[var(--muted)]")
             .children(
               single
-                ? `${view.members.people.length} members`
+                ? `${view.members.people.length} member${view.members.people.length === 1 ? "" : "s"}`
                 : [group?.group.name, room?.topic].filter(Boolean).join(" · "),
             ),
         ),
@@ -164,7 +164,7 @@ const Reactions = (h: H, model: Model, m: ChatMessage) =>
         }),
       )
 
-const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean) => {
+const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: boolean) => {
   const mine = sameId(m.authorId, model.store.me?.person.id)
   const open = model.ui.menuFor === m.id
   return h.div
@@ -189,7 +189,8 @@ const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean) => {
         .on("click", Message.ToggledMessageMenu({ messageId: m.id })),
       open
         ? Menu(h, "Message actions")
-            .class("absolute top-8 right-0")
+            // Near the composer it opens upward, so it isn't cut off.
+            .class(menuUp ? "absolute right-0 bottom-8" : "absolute top-8 right-0")
             .children(
               h.div.class("flex gap-0.5 px-2 py-1").children(
                 QUICK.map((e) =>
@@ -268,15 +269,22 @@ export const MessageRow = (
   h: H,
   model: Model,
   m: ChatMessage,
-  o: { readonly grouped: boolean; readonly inThread: boolean },
+  o: { readonly grouped: boolean; readonly inThread: boolean; readonly menuUp?: boolean },
 ) => {
   const dir = directory(model.store)
   const who = whoOf(dir, m.authorId)
   const bot = model.store.bots.find((b) => sameId(b.bot.id, m.authorId))
   return h.li
     .key(m.id)
-    .attrs({ "aria-label": `${who.name}, ${timeLabel(m.createdAt)}` })
-    .class("group relative flex gap-3 px-4 hover:bg-[var(--surface)]", o.grouped ? "py-0.5" : "pt-2.5 pb-0.5")
+    .attrs({
+      "aria-label": `${who.name}, ${timeLabel(m.createdAt)}`,
+      "aria-current": !o.inThread && model.ui.threadRootId === m.id ? "true" : undefined,
+    })
+    .class(
+      "group relative flex gap-3 px-4 hover:bg-[var(--surface)]",
+      o.grouped ? "py-0.5" : "pt-2.5 pb-0.5",
+      !o.inThread && model.ui.threadRootId === m.id && "bg-[var(--selected)]",
+    )
     .children(
       h.div.class("w-9 shrink-0").children(
         o.grouped
@@ -303,7 +311,7 @@ export const MessageRow = (
               ),
         Body(h, model, m),
         Reactions(h, model, m),
-        m.kind === "bot-reply" && !o.inThread ? StepsChip(h, model, m) : null,
+        m.kind === "bot-reply" ? (o.inThread ? StepsDetails(h, model, m) : StepsChip(h, model, m)) : null,
         m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread
           ? h.button
               .attr("type", "button")
@@ -317,7 +325,7 @@ export const MessageRow = (
           ? h.p.class("text-xs text-[var(--muted)]").children("Replied in a thread")
           : null,
       ),
-      m.deletedAt === null && m.kind !== "approval" ? Actions(h, model, m, o.inThread) : null,
+      m.deletedAt === null && m.kind !== "approval" ? Actions(h, model, m, o.inThread, o.menuUp ?? false) : null,
     )
 }
 
@@ -360,7 +368,7 @@ export const MessageList = (
       m.createdAt - prev.createdAt < 5 * 60_000 &&
       prev.kind === "text" &&
       m.kind === "text"
-    const row = MessageRow(h, model, m, { grouped, inThread: o.inThread })
+    const row = MessageRow(h, model, m, { grouped, inThread: o.inThread, menuUp: i >= list.length - 3 })
     return newDay
       ? [
           h.li

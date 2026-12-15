@@ -1,6 +1,7 @@
 import { MAX_BODY, type Message as ChatMessage, type PersonWithStatus } from "@nawah/contracts"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
+import { Locator } from "effect/ui/testing"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { App } from "../../app/App.ts"
 import { initialModel, type Model } from "../../app/model.ts"
@@ -87,6 +88,69 @@ describe("message length cap", () => {
       s.given(open({ drafts: { c1: tooLong } }))
       s.expect(send).toBeDisabled()
       s.expect(HtmlLocator.role("alert")).toHaveText(/8,001 \/ 8,000/)
+    }),
+  )
+})
+
+describe("message menu near the composer (QA: clipped)", () => {
+  const menu = HtmlLocator.role("menu", { name: "Message actions" })
+
+  it.effect("opens upward for the newest messages, downward for older ones", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const list = Array.from(
+        { length: 6 },
+        (_, i) => ({ ...mine, id: `m${i}`, seq: i + 1, createdAt: i * 600_000 }) as unknown as ChatMessage,
+      )
+      const base = open({ menuFor: "m5" })
+      s.given({ ...base, store: { ...base.store, messages: { c1: list } } })
+      s.expect(menu).toHaveAttribute("class", /bottom-8/)
+      s.given({ ...base, store: { ...base.store, messages: { c1: list } }, ui: { ...base.ui, menuFor: "m0" } })
+      s.expect(menu).toHaveAttribute("class", /top-8/)
+    }),
+  )
+})
+
+describe("one-room Group header (QA)", () => {
+  it.effect("says 1 member, not 1 members", () =>
+    Effect.gen(function* () {
+      const groupRoute = AppRoute.Group({ params: { groupId: "g1" } })
+      const s = yield* HtmlScene.make(App, { ...props, route: groupRoute })
+      const base = open({})
+      s.given({
+        ...base,
+        route: groupRoute,
+        store: {
+          ...base.store,
+          groups: {
+            g1: {
+              group: { id: "g1", name: "Family", ownerId: "p_ali", createdAt: 0 },
+              sections: [],
+              rooms: [
+                {
+                  room: { id: "r1", groupId: "g1", sectionId: null, conversationId: "c1", name: "family", topic: null },
+                  unread: false,
+                  mentioned: false,
+                },
+              ],
+              members: [],
+              me: {},
+            } as never,
+          },
+          conversations: {
+            c1: {
+              ...base.store.conversations["c1"]!,
+              conversation: {
+                ...base.store.conversations["c1"]!.conversation,
+                kind: "room",
+                groupId: "g1",
+                roomId: "r1",
+              },
+            } as never,
+          },
+        },
+      })
+      s.expect(Locator.text("1 member", { exact: true })).toExist()
     }),
   )
 })

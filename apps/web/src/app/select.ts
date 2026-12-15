@@ -107,6 +107,15 @@ export const botStateWords = (state: string, detail: string | null): string => {
 export const presenceWords = (p: Presence) =>
   p === "online" ? "Online" : p === "away" ? "Away" : p === "dnd" ? "Do not disturb" : "Offline"
 
+/** Who owns a Bot, from my Bots or any loaded conversation's members. */
+export const botOwnerId = (store: Store, botId: string) =>
+  (
+    store.bots.find((b) => b.bot.id === botId) ??
+    Object.values(store.conversations)
+      .flatMap((c) => c.members.bots)
+      .find((b) => b.bot.id === botId)
+  )?.bot.ownerId ?? null
+
 /** The turn a Bot is running in a conversation: its newest streaming reply that names a turn (Stop needs one). */
 export const runningTurn = (messages: ReadonlyArray<Message>, botId: string) => {
   const m = [...messages].reverse().find((m) => m.authorId === botId && m.kind === "bot-reply" && m.streaming)
@@ -131,6 +140,34 @@ export const rowTime = (t: number, now: number) =>
 /** Rows with anything unread: conversations count once, Groups once (SPEC §6). */
 export const unreadConversations = (store: Store) =>
   store.home.filter((r) => (r.type === "group" ? r.unreadRooms > 0 : r.unread)).length
+
+/** A Bot chat's last active thread: the root with the newest reply, or the newest root. */
+export const lastActiveRoot = (messages: ReadonlyArray<Message>) =>
+  messages
+    .filter((m) => m.threadRootId === null && m.deletedAt === null)
+    .reduce<Message | null>(
+      (best, m) => (best && (best.lastReplyAt ?? best.createdAt) > (m.lastReplyAt ?? m.createdAt) ? best : m),
+      null,
+    )
+
+/** Approval cards of my Bots whose approval I haven't loaded (only the owner can read one). */
+export const unknownApprovals = (store: Store, messages: ReadonlyArray<Message>) => [
+  ...new Set(
+    messages.flatMap((m) =>
+      m.kind === "approval" &&
+      m.ref &&
+      !store.approvals[m.ref] &&
+      store.bots.some((b) => b.bot.id === (m.authorId as string))
+        ? [m.ref]
+        : [],
+    ),
+  ),
+]
+
+export const mentionsBot = (store: Store, m: Message) => {
+  const dir = directory(store)
+  return m.mentions.some((x) => dir.get(x.memberId)?.bot === true)
+}
 
 export const pendingApprovalsFor = (store: Store, botId: string) =>
   Object.values(store.approvals).filter((a) => a.botId === botId && a.state === "pending")
