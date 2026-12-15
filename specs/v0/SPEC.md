@@ -223,7 +223,7 @@ presence.changed (memberId, presence, custom)
 typing (conversationId, memberId)        // v0 optional
 bot.status (botId, state, detail)
 bot.stream (turnId, messageId, delta)    // streamed reply text
-bot.step (turnId, step)                  // tool call / output summary for the Task thread
+bot.step (turnId, step)                  // tool call / output summary, grouped under the reply
 approval.created | approval.decided
 inbox.created
 ```
@@ -357,7 +357,7 @@ Per Rat Stack: each feature owns a Model, Messages, `update`, and named Commands
 | Shell (desktop) | **list** (chats, group chats, Groups, Bots; unread badges, @ marker, status dots) · **rooms sidebar** (Group header + menu: Invite, Members, Add room, Add Bot, Leave; Sections with rooms) · **conversation** · optional **thread panel** on the right. Resizable list (collapse below 240 px is "later") |
 | Shell (mobile ≤ 767 px) | stacked: list → rooms → conversation, with Back. Bottom bar: Chats, Inbox, Me |
 | Conversation | message list (day dividers, grouped by author, edit/delete/react menu, thread reply count), composer with @mention picker (people and Bots in this conversation), "Also send to room" in threads |
-| Bot chat | header with avatar-as-status, state in words, "Runs on: <machine> · <project>"; a "needs you" strip while approvals are pending; reply streams in; Task thread with steps beside the chat; Stop button while working |
+| Bot chat | header with avatar-as-status, state in words, "Runs on: <machine> · <project>"; a "needs you" strip while approvals are pending; reply streams in a thread, with its steps in the same thread; Stop button while working |
 | Approval card | Bot, what it wants to do (tool, command or path), **Allow once · Always allow · Deny**; others see "Waiting for <owner>" |
 | Inbox | mentions, replies to me, approvals, invites; click opens the message |
 | Me | status (online/away/DND + custom with emoji and "clear after"), theme, My computers (connectors list, Connect this computer, Revoke), My Bots (create, settings, Always-allow rules) |
