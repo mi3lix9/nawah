@@ -48,7 +48,7 @@ bun run dev     # server on :4410, web app on :4411
 Open <http://localhost:4411>, sign up, and create a Group. To add a Bot, link your computer first:
 
 1. In the app, open **Me → My computers → Get the command**.
-2. Run the command it shows, with the connector from this repo (the app prints `bunx nawah-connector`, which is not published yet):
+2. Run the command it shows, from this repo's folder:
 
    ```sh
    bun packages/connector/src/bin.ts connect http://localhost:4410 <code>
@@ -141,7 +141,7 @@ More in [Architecture](docs/08-architecture.md).
 | Contracts | 7 |
 | UI | 6 |
 
-- 🔁 **Review rounds**: the server and the connector each went through two review rounds, and the integrated v0 through further review and QA rounds. Every finding became a fix branch with a test.
+- 🔁 **Review rounds**: v0 went through three rounds of review (parallel reviewers, each finding checked by a second agent) plus hands-on QA against a real T3 Code. Every confirmed finding was fixed with a test that fails without the fix.
 - 🧪 **Real T3**: an opt-in end-to-end test drives a real local T3 Code (`NAWAH_E2E_T3=1`). See [Testing](docs/09-testing.md).
 - 🚦 **One gate**: `bun run check` runs lint, typecheck, tests and build.
 

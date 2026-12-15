@@ -53,8 +53,6 @@ Bots run on your computer, through the connector. Make sure T3 Code is running f
    bun packages/connector/src/bin.ts connect http://localhost:4410 ABCD-1234-EFGH
    ```
 
-   > The app prints the command as `bunx nawah-connector connect …`. The package is not published yet, so use the path above.
-
 3. The connector finds T3, issues its own T3 session, claims the code and saves both under `~/.config/nawah/connector.json`. Then it keeps running. Your computer shows as online under **My computers**.
 
 Details, flags and troubleshooting: [Connect your computer](03-connect-your-computer.md).

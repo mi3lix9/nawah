@@ -47,7 +47,6 @@ None of these has a date.
 | One Cluster runner | More runners only need more processes, but v0 is not tested that way |
 | Deleting a Bot | Messages it wrote in rooms stay. There is no soft delete |
 | Connector package | Private. Run it from a clone of the repo |
-| The connect command | The app prints `bunx nawah-connector …`. Use `bun packages/connector/src/bin.ts …` until it is published |
 
 ## 🤝 Help
 

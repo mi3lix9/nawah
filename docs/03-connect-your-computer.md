@@ -2,7 +2,7 @@
 
 `nawah-connector` links your computer's T3 Code to a Nawah server. It dials out over WebSocket, so your computer needs no open port, tunnel or VPN.
 
-> `nawah-connector` is a private workspace package and is not published. Run it from a clone of this repo: `bun packages/connector/src/bin.ts <command>`. The app's "Get the command" button prints `bunx nawah-connector …`; replace that with the path form until the package is published. The examples below write it as `connector` for short.
+> `nawah-connector` is a private workspace package and is not published. Run it from a clone of this repo: `bun packages/connector/src/bin.ts <command>`. The examples below write it as `connector` for short.
 
 ```sh
 alias connector='bun packages/connector/src/bin.ts'
