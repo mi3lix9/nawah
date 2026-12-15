@@ -39,7 +39,7 @@ export const AuthView = (h: H, model: Model) => {
       .on("submit", Message.SubmittedAuth(), { preventDefault: true })
       .children(
         h.div.children(
-          h.p.class("text-3xl").attr("aria-hidden", "true").children("🌱"),
+          h.img.attrs({ src: "/favicon.svg", alt: "", width: "44", height: "44" }).class("h-11 w-11"),
           h.h1.class("mt-2 text-2xl font-bold").children(up ? "Make your Nawah account" : "Sign in to Nawah"),
           h.p.class("text-sm text-[var(--muted)]").children("Chats, Groups and Bots that run on your own computer."),
         ),
