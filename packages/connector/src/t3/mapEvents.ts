@@ -7,12 +7,18 @@ import { T3Message, T3Run, T3TurnItem, type T3ThreadItem } from "./schema.ts"
  * Maps T3 thread stream items to Nawah `TurnEvent`s for one turn: the run that answers one
  * dispatched message. State lives in the closure so a follower can feed it again after a reconnect
  * (a fresh snapshot replays the same items; steps and approvals are sent once, text only on change).
+ * An event counts as sent only once `delivered` says so: `forgetUndelivered` lets a later follow emit
+ * again whatever a dropped socket swallowed.
  */
 export interface TurnMapper {
   readonly push: (item: T3ThreadItem) => ReadonlyArray<TurnEvent>
   readonly done: () => boolean
   /** True once the agent asked a question T3 now waits on: the follower must stop the thread. */
   readonly asked: () => boolean
+  /** Nawah got this event (one `push` returned). */
+  readonly delivered: (event: TurnEvent) => void
+  /** Forgets every event `push` returned that Nawah never got, so the next push emits them again. */
+  readonly forgetUndelivered: () => void
 }
 
 const decodeMessage = Schema.decodeUnknownOption(T3Message)
@@ -40,6 +46,17 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
   let lastError: string | null = null
   const texts = new Map<string, string>()
   const seen = new Set<string>()
+  /** How to take back each event Nawah hasn't confirmed. */
+  const undo = new Map<TurnEvent, () => void>()
+  const out = (event: TurnEvent, takeBack: () => void): ReadonlyArray<TurnEvent> => {
+    undo.set(event, takeBack)
+    return [event]
+  }
+  const finish = (event: TurnEvent) =>
+    out(event, () => {
+      finished = false
+      asked = false
+    })
 
   const joined = () => [...texts.values()].filter((t) => t.length > 0).join("\n\n")
 
@@ -49,15 +66,15 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
     switch (run.status) {
       case "completed":
         finished = true
-        return [{ _tag: "Completed", turnId: id, text: joined() }]
+        return finish({ _tag: "Completed", turnId: id, text: joined() })
       case "failed":
         finished = true
-        return [{ _tag: "Failed", turnId: id, reason: lastError ?? "The run failed in T3 Code." }]
+        return finish({ _tag: "Failed", turnId: id, reason: lastError ?? "The run failed in T3 Code." })
       case "cancelled":
       case "interrupted":
       case "rolled_back":
         finished = true
-        return [{ _tag: "Stopped", turnId: id }]
+        return finish({ _tag: "Stopped", turnId: id })
       default:
         return []
     }
@@ -68,8 +85,9 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
     texts.set(m.id, m.text)
     const text = joined()
     if (text === lastText || text.length === 0) return []
+    const before = lastText
     lastText = text
-    return [{ _tag: "Text", turnId: id, text }]
+    return out({ _tag: "Text", turnId: id, text }, () => void (lastText = before))
   }
 
   const step = (
@@ -80,7 +98,7 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
   ): ReadonlyArray<TurnEvent> => {
     if (seen.has(key)) return []
     seen.add(key)
-    return [{ _tag: "Step", turnId: id, step: { kind, title, detail } }]
+    return out({ _tag: "Step", turnId: id, step: { kind, title, detail } }, () => void seen.delete(key))
   }
 
   const onItem = (item: T3TurnItem): ReadonlyArray<TurnEvent> => {
@@ -102,10 +120,11 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
       case "approval_request": {
         const requestId = item.requestId
         if (requestId === undefined || !OPEN.has(item.status) || seen.has(`approval:${requestId}`)) return []
-        seen.add(`approval:${requestId}`)
+        const key = `approval:${requestId}`
+        seen.add(key)
         const summary = oneLine(item.prompt ?? item.title ?? item.reason ?? item.requestKind ?? "Approval needed")
         const detail = item.reason ?? (item.prompt !== undefined && item.prompt !== summary ? item.prompt : null)
-        return [
+        return out(
           {
             _tag: "ApprovalRequested",
             turnId: id,
@@ -114,13 +133,14 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
             summary,
             detail,
           },
-        ]
+          () => void seen.delete(key),
+        )
       }
       case "user_input_request":
         if (!OPEN.has(item.status)) return []
         finished = true
         asked = true
-        return [{ _tag: "Failed", turnId: id, reason: QUESTION_REASON }]
+        return finish({ _tag: "Failed", turnId: id, reason: QUESTION_REASON })
       default:
         return []
     }
@@ -143,6 +163,11 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
   return {
     done: () => finished,
     asked: () => asked,
+    delivered: (event) => void undo.delete(event),
+    forgetUndelivered: () => {
+      for (const takeBack of [...undo.values()].reverse()) takeBack()
+      undo.clear()
+    },
     push: (item) => {
       if (finished) return []
       if (item.kind === "event" && "event" in item) return record(item.event.type, item.event.payload)

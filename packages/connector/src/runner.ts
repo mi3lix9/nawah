@@ -16,10 +16,11 @@ const message = (e: unknown) =>
 export interface TurnRecord {
   readonly threadId: string
   readonly messageId: string
-  /** Remembers what was already sent, so a resumed follow emits only new events. */
-  readonly mapper: TurnMapper
-  /** True once the end of the turn (or its failure) reached Nawah. */
-  done: boolean
+  /**
+   * Remembers what was already sent, so a resumed follow emits only new events. Set to null once the
+   * end of the turn (or its failure) reached Nawah: the turn is done and its text is let go.
+   */
+  mapper: TurnMapper | null
 }
 export type Turns = Map<string, TurnRecord>
 
@@ -29,7 +30,7 @@ export type Turns = Map<string, TurnRecord>
  * the caller's scope, so they end with the session. `turns` outlives sessions: a StartTurn replayed
  * after a reconnect is answered with the same thread, never dispatched again, and its turn is followed
  * again if the earlier session's follower did not finish it.
- * shortcut: `turns` is never pruned, one small record per turn until the connector restarts.
+ * A done turn keeps only its ids (a few dozen bytes) until the connector restarts.
  */
 export const makeRunner = (turns: Turns = new Map()) =>
   Effect.gen(function* () {
@@ -37,16 +38,18 @@ export const makeRunner = (turns: Turns = new Map()) =>
     const scope = yield* Effect.scope
     const live = new Set<string>()
 
-    const follow = (turnId: string, record: TurnRecord, sink: NawahSink) => {
+    const follow = (turnId: string, record: TurnRecord, mapper: TurnMapper, sink: NawahSink) => {
       live.add(turnId)
-      return t3.followThread(record.threadId, turnId, record.messageId, record.mapper).pipe(
-        Stream.runForEach(sink.turnEvent),
-        Effect.catch((error) =>
-          // T3 stayed away: tell Nawah so the turn does not hang open.
-          sink.turnEvent({ _tag: "Failed", turnId: turnId as never, reason: message(error) }),
+      // What the last session's socket swallowed goes out again.
+      mapper.forgetUndelivered()
+      return t3.followThread(record.threadId, turnId, record.messageId, mapper).pipe(
+        // T3 stayed away: tell Nawah so the turn does not hang open. A Nawah send error is not caught here.
+        Stream.catch((error) =>
+          Stream.succeed<TurnEvent>({ _tag: "Failed", turnId: turnId as never, reason: message(error) }),
         ),
+        Stream.runForEach((e) => sink.turnEvent(e).pipe(Effect.tap(() => Effect.sync(() => mapper.delivered(e))))),
         // Only a turn whose end reached Nawah is done; if the socket went first, a replay follows it again.
-        Effect.tap(() => Effect.sync(() => void (record.done = true))),
+        Effect.tap(() => Effect.sync(() => void (record.mapper = null))),
         Effect.ignore,
         Effect.ensuring(Effect.sync(() => live.delete(turnId))),
         Effect.forkIn(scope),
@@ -57,7 +60,7 @@ export const makeRunner = (turns: Turns = new Map()) =>
       Effect.gen(function* () {
         const known = turns.get(cmd.turnId)
         if (known !== undefined) {
-          if (!known.done && !live.has(cmd.turnId)) yield* follow(cmd.turnId, known, sink)
+          if (known.mapper !== null && !live.has(cmd.turnId)) yield* follow(cmd.turnId, known, known.mapper, sink)
           return {
             commandId: cmd.commandId,
             ok: true,
@@ -69,9 +72,10 @@ export const makeRunner = (turns: Turns = new Map()) =>
         const outcome = yield* Effect.gen(function* () {
           threadId ??= yield* t3.createThread(cmd.projectId, cmd.title)
           const messageId = yield* t3.sendMessage(threadId, cmd.text)
-          const record: TurnRecord = { threadId, messageId, mapper: makeTurnMapper(cmd.turnId, messageId), done: false }
+          const mapper = makeTurnMapper(cmd.turnId, messageId)
+          const record: TurnRecord = { threadId, messageId, mapper }
           turns.set(cmd.turnId, record)
-          yield* follow(cmd.turnId, record, sink)
+          yield* follow(cmd.turnId, record, mapper, sink)
           return {
             commandId: cmd.commandId,
             ok: true,
