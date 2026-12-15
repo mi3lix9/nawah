@@ -8,8 +8,10 @@ import {
   botStatus,
   botWorld,
   fakeConnector,
+  everything,
   history,
   makeConnector,
+  thread,
   turnStates,
   until,
   waitFor,
@@ -19,6 +21,7 @@ import { GroupService } from "../groups/GroupService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { ApprovalService } from "./ApprovalService.ts"
+import { patternFor } from "./rules.ts"
 import { Bot, MAX_QUEUE } from "./Bot.ts"
 import { BotService } from "./BotService.ts"
 
@@ -86,7 +89,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       const seen = yield* listen(owner.id)
       expect((yield* botStatus(bot.id)).state).toBe("idle")
 
-      yield* send(owner.id, chat.id, "hello there")
+      const hello = yield* send(owner.id, chat.id, "hello there")
       yield* until(
         () => fake.starts().length,
         (n) => n === 1,
@@ -97,19 +100,22 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         t3ThreadId: null,
         text: "ann: hello there",
         projectId: "proj-1",
-        title: "Nawah · Pony",
+        title: "Nawah · hello there",
       })
       expect((yield* botStatus(bot.id)).state).toBe("working")
 
       // The reply exists at once: empty and streaming.
-      const [, reply0] = yield* history(owner, chat.id)
+      const [reply0] = (yield* thread(owner, hello.id)).replies
       expect(reply0).toMatchObject({
         kind: "bot-reply",
         authorId: bot.id,
         body: "",
         streaming: true,
         botTurnId: start.turnId,
+        threadRootId: hello.id,
       })
+      // The Bot never writes in the main flow.
+      expect((yield* history(owner, chat.id)).map((m) => m.id)).toEqual([hello.id])
 
       yield* fake.emit(bot.id, text("Hel"))
       yield* fake.emit(bot.id, text("Hello!"))
@@ -119,16 +125,22 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         (n) => n === 1,
       )
 
-      const streaming = (yield* history(owner, chat.id)).filter((m) => m.kind === "bot-reply")
-      expect(streaming).toHaveLength(1)
-      expect(streaming[0]).toMatchObject({ body: "Hello!", streaming: true, replyCount: 1 })
-      const thread = yield* (yield* MessageService).thread(owner.id, streaming[0]!.id, null, 10)
-      expect(thread.replies).toHaveLength(1)
-      expect(thread.replies[0]).toMatchObject({ kind: "bot-step", body: "ls\na.txt", ref: "command", authorId: bot.id })
+      // Reply and steps share the one thread of the person's message; BotStep still names the reply.
+      const { root, replies } = yield* thread(owner, hello.id)
+      expect(replies.map((m) => m.kind)).toEqual(["bot-reply", "bot-step"])
+      expect(replies[0]).toMatchObject({ body: "Hello!", streaming: true, threadRootId: hello.id })
+      expect(replies[1]).toMatchObject({
+        body: "ls\na.txt",
+        ref: "command",
+        authorId: bot.id,
+        threadRootId: hello.id,
+      })
+      expect(root).toMatchObject({ replyCount: 2 })
+      expect(seen.find((e) => e._tag === "BotStep")).toMatchObject({ replyMessageId: replies[0]!.id })
 
       yield* fake.emit(bot.id, done("Hello! Done."))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
-      const final = (yield* history(owner, chat.id)).filter((m) => m.kind === "bot-reply")
+      const final = (yield* thread(owner, hello.id)).replies.filter((m) => m.kind === "bot-reply")
       expect(final).toHaveLength(1)
       expect(final[0]).toMatchObject({ body: "Hello! Done.", streaming: false })
       expect(yield* botStatus(bot.id)).toEqual({ state: "idle", detail: null })
@@ -138,27 +150,42 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       )
       expect(states.map((e) => e.status.state)).toEqual(["working", "idle"])
       // Every update of the one reply went out as MessageUpserted of the same message.
-      const upserts = seen.filter((e) => e._tag === "MessageUpserted" && e.message.id === streaming[0]!.id)
+      const upserts = seen.filter((e) => e._tag === "MessageUpserted" && e.message.id === final[0]!.id)
       expect(upserts.length).toBeGreaterThanOrEqual(4)
     }),
   )
 
-  it.effect("the next turn in the same conversation reuses the T3 thread", () =>
+  it.effect("a follow-up in the same thread reuses the T3 thread; a new top-level message starts a new one", () =>
     Effect.gen(function* () {
       const { owner, bot, chat, fake } = yield* botWorld()
-      yield* send(owner.id, chat.id, "one")
+      const one = yield* send(owner.id, chat.id, "one")
       yield* until(
         () => fake.starts().length,
         (n) => n === 1,
       )
       yield* fake.emit(bot.id, done("ok"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
-      yield* send(owner.id, chat.id, "two")
+      yield* send(owner.id, chat.id, "two", { threadRootId: one.id })
       yield* until(
         () => fake.starts().length,
         (n) => n === 2,
       )
       expect(fake.starts()[1]!.t3ThreadId).toBe("t3-thread-1")
+      yield* fake.emit(bot.id, done("ok"))
+      yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed,completed")
+
+      const three = yield* send(owner.id, chat.id, "three")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 3,
+      )
+      expect(fake.starts()[2]!).toMatchObject({ t3ThreadId: null, title: "Nawah · three" })
+      yield* fake.emit(bot.id, done("ok"))
+      yield* waitFor(turnStates(bot.id), (s) => s.length === 3 && s.every((x) => x === "completed"))
+      // The follow-up's answer is in the first thread; the new message got its own.
+      expect((yield* thread(owner, one.id)).replies.filter((m) => m.kind === "bot-reply")).toHaveLength(2)
+      expect((yield* thread(owner, three.id)).replies.map((m) => m.kind)).toEqual(["bot-reply"])
+      expect((yield* history(owner, chat.id)).map((m) => m.id)).toEqual([one.id, three.id])
     }),
   )
 
@@ -206,15 +233,24 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* settle(bot.id)
       expect(fake.starts()).toHaveLength(0)
 
-      yield* send(ben.id, cid, `@${bot.handle} what happened?`)
+      const ask1 = yield* send(ben.id, cid, `@${bot.handle} what happened?`)
       yield* until(
         () => fake.starts().length,
         (n) => n === 1,
       )
       expect(fake.starts()[0]!.text).toBe(`ben: deploy failed\nann: looking\n\nben: @${bot.handle} what happened?`)
-      expect(fake.starts()[0]!.title).toBe("Nawah · #general")
+      expect(fake.starts()[0]!.title).toBe(`Nawah · #general · @${bot.handle} what happened?`)
       yield* fake.emit(bot.id, done("a deploy failed"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
+      // The answer is in a thread under the mention, never in the room's main flow.
+      expect((yield* history(owner, cid)).map((m) => m.kind)).toEqual(["text", "text", "text"])
+      expect((yield* thread(owner, ask1.id)).replies).toMatchObject([
+        { kind: "bot-reply", authorId: bot.id, body: "a deploy failed", threadRootId: ask1.id },
+      ])
+      // The person whose message got the answer gets the usual "reply in your thread" signal.
+      expect((yield* (yield* InboxService).list(ben.id, null, 10)).filter((i) => i.kind === "reply")).toMatchObject([
+        { actorId: bot.id, preview: "a deploy failed" },
+      ])
 
       // Second mention: only what was said since the previous trigger (not the Bot's own reply).
       yield* send(ben.id, cid, "and now?")
@@ -224,8 +260,8 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         (n) => n === 2,
       )
       expect(fake.starts()[1]!.text).toBe(`ben: and now?\n\nann: @${bot.handle} summary`)
-      // One T3 thread per Nawah conversation.
-      expect(fake.starts()[1]!.t3ThreadId).toBe("t3-thread-1")
+      // A new top-level mention is a new Nawah thread, so a new T3 thread.
+      expect(fake.starts()[1]!.t3ThreadId).toBeNull()
     }),
   )
 
@@ -263,22 +299,86 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
     }),
   )
 
-  it.effect("mention-or-reply: a reply in the thread under the Bot's reply triggers it; mention-only does not", () =>
+  it.effect("mention-or-reply: a reply in a thread the Bot answered in triggers it; mention-only does not", () =>
     Effect.gen(function* () {
       for (const replyIn of ["mention-or-reply", "mention"] as const) {
         const { owner, ben, bot, cid, fake } = yield* roomWorld(replyIn)
-        yield* send(owner.id, cid, `@${bot.handle} hi`)
+        const root = yield* send(owner.id, cid, `@${bot.handle} hi`)
         yield* until(
           () => fake.starts().length,
           (n) => n === 1,
         )
         yield* fake.emit(bot.id, done("hello"))
         yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
-        const reply = (yield* history(owner, cid)).find((m) => m.kind === "bot-reply")!
-        yield* send(ben.id, cid, "and one more thing", { threadRootId: reply.id })
+        yield* send(ben.id, cid, "and one more thing", { threadRootId: root.id })
         yield* settle(bot.id)
         expect(fake.starts().length).toBe(replyIn === "mention-or-reply" ? 2 : 1)
+        if (replyIn === "mention-or-reply") {
+          // Same Nawah thread: same T3 thread, and the answer lands in that thread.
+          expect(fake.starts()[1]!.t3ThreadId).toBe("t3-thread-1")
+          yield* fake.emit(bot.id, done("sure"))
+          yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed,completed")
+          const replies = (yield* thread(owner, root.id)).replies
+          expect(replies.filter((m) => m.kind === "bot-reply").map((m) => m.body)).toEqual(["hello", "sure"])
+        }
       }
+    }),
+  )
+
+  it.effect("a thread reply where the Bot never answered does not trigger it; nor do its own messages", () =>
+    Effect.gen(function* () {
+      const { owner, ben, bot, cid, fake } = yield* roomWorld("mention-or-reply")
+      const root = yield* send(ben.id, cid, "a plain message")
+      yield* send(owner.id, cid, "a reply to it", { threadRootId: root.id })
+      yield* send(ben.id, cid, "another one", { threadRootId: root.id })
+      yield* settle(bot.id)
+      expect(fake.starts()).toHaveLength(0)
+      expect(yield* turnStates(bot.id)).toEqual([])
+
+      // The Bot answers in a thread; what it writes there never wakes it.
+      const mention = yield* send(ben.id, cid, `@${bot.handle} hi`)
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      yield* fake.emit(bot.id, text(`@${bot.handle} talking to myself`))
+      yield* fake.emit(bot.id, step("ls", null))
+      yield* fake.emit(bot.id, done(`@${bot.handle} talking to myself`))
+      yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
+      yield* settle(bot.id)
+      expect(fake.starts()).toHaveLength(1)
+      expect((yield* thread(owner, mention.id)).replies.map((m) => m.authorId)).toEqual([bot.id, bot.id])
+    }),
+  )
+
+  it.effect("mentioned in a person's thread: the first turn gets the thread so far, the next only what is new", () =>
+    Effect.gen(function* () {
+      const { owner, ben, bot, cid, fake } = yield* roomWorld()
+      yield* send(ben.id, cid, "main flow chatter")
+      const root = yield* send(ben.id, cid, "deploy failed")
+      yield* send(owner.id, cid, "looking", { threadRootId: root.id })
+      yield* send(ben.id, cid, `@${bot.handle} why?`, { threadRootId: root.id })
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      expect(fake.starts()[0]).toMatchObject({
+        text: `ben: deploy failed\nann: looking\n\nben: @${bot.handle} why?`,
+        title: "Nawah · #general · deploy failed",
+        t3ThreadId: null,
+      })
+      yield* fake.emit(bot.id, done("a bad config"))
+      yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
+
+      yield* send(owner.id, cid, "fixing it", { threadRootId: root.id })
+      yield* send(ben.id, cid, `@${bot.handle} thanks, redeploy?`, { threadRootId: root.id })
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 2,
+      )
+      // Only the thread since the previous trigger there; not the Bot's own reply.
+      expect(fake.starts()[1]!.text).toBe(`ann: fixing it\n\nben: @${bot.handle} thanks, redeploy?`)
+      expect(fake.starts()[1]!.t3ThreadId).toBe("t3-thread-1")
     }),
   )
 
@@ -287,7 +387,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       const { owner, ben, bot, cid, fake } = yield* roomWorld()
       const seenOwner = yield* listen(owner.id)
       const seenBen = yield* listen(ben.id)
-      yield* send(ben.id, cid, `@${bot.handle} write a.txt`)
+      const mention = yield* send(ben.id, cid, `@${bot.handle} write a.txt`)
       yield* until(
         () => fake.starts().length,
         (n) => n === 1,
@@ -307,8 +407,13 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(yield* approvals.pending(ben.id)).toEqual([])
 
       // The conversation shows a card message that doesn't leak the command; the owner's Inbox has an item.
-      const card = (yield* history(ben, cid)).find((m) => m.kind === "approval")!
-      expect(card).toMatchObject({ authorId: bot.id, ref: approval!.id, body: "Needs approval" })
+      const card = (yield* everything(ben, cid)).find((m) => m.kind === "approval")!
+      expect(card).toMatchObject({
+        authorId: bot.id,
+        ref: approval!.id,
+        body: "Needs approval",
+        threadRootId: mention.id,
+      })
       const inbox = yield* (yield* InboxService).list(owner.id, null, 10)
       expect(inbox.find((i) => i.kind === "approval")).toMatchObject({
         approvalId: approval!.id,
@@ -318,7 +423,9 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* flush
       expect(seenOwner.some((e) => e._tag === "ApprovalUpserted" && e.approval.state === "pending")).toBe(true)
       expect(seenBen.some((e) => e._tag === "ApprovalUpserted")).toBe(false)
-      expect(seenBen.some((e) => e._tag === "InboxCreated")).toBe(false)
+      // Ben's own thread got the Bot's reply item, but the approval is not his to see.
+      expect(seenBen.some((e) => e._tag === "InboxCreated" && e.item.kind === "approval")).toBe(false)
+      expect(seenBen.filter((e) => e._tag === "InboxCreated" && e.item.kind === "reply")).toHaveLength(1)
 
       const decided = yield* (yield* as(owner.id))["approvals.decide"]({
         approvalId: approval!.id,
@@ -328,7 +435,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       const respond = fake.commands.find((c) => c._tag === "Respond")
       expect(respond).toMatchObject({ decision: "accept", requestId: "req-1", t3ThreadId: "t3-thread-1" })
       expect(yield* botStatus(bot.id)).toEqual({ state: "working", detail: null })
-      expect((yield* history(ben, cid)).find((m) => m.kind === "approval")!.body).toBe("Allowed")
+      expect((yield* everything(ben, cid)).find((m) => m.kind === "approval")!.body).toBe("Allowed")
       expect(
         (yield* (yield* InboxService).list(owner.id, null, 10)).find((i) => i.kind === "approval")!.readAt,
       ).not.toBeNull()
@@ -342,7 +449,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
   )
 
   it.effect(
-    "Always allow answers acceptAlways, stores a rule, and the next matching request is answered by the rule",
+    "Always allow answers accept (T3 has no acceptAlways), stores a rule, and the next matching request is answered by the rule",
     () =>
       Effect.gen(function* () {
         const { owner, bot, chat, fake } = yield* botWorld()
@@ -355,14 +462,14 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         yield* fake.emit(bot.id, ask(1, "pnpm test"))
         const [approval] = yield* waitFor(approvals.pending(owner.id), (p) => p.length === 1)
         yield* (yield* as(owner.id))["approvals.decide"]({ approvalId: approval!.id, decision: "always-allow" })
-        expect(fake.commands.find((c) => c._tag === "Respond")).toMatchObject({ decision: "acceptAlways" })
+        expect(fake.commands.find((c) => c._tag === "Respond")).toMatchObject({ decision: "accept" })
         expect(yield* approvals.rules(owner.id, bot.id)).toMatchObject([
           { tool: "command", pattern: "pnpm test", createdBy: owner.id },
         ])
         yield* fake.emit(bot.id, done("passed"))
         yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
 
-        yield* send(owner.id, chat.id, "again")
+        const again = yield* send(owner.id, chat.id, "again")
         yield* until(
           () => fake.starts().length,
           (n) => n === 2,
@@ -374,11 +481,10 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
           (n) => n === 2,
         )
         expect(responds()[1]).toMatchObject({ decision: "accept", requestId: "req-2" })
-        // No approval was created; the Bot says it was allowed by the rule, in the Task thread.
+        // No approval was created; the Bot says it was allowed by the rule, in the thread.
         expect(yield* approvals.pending(owner.id)).toEqual([])
-        const reply = (yield* history(owner, chat.id)).filter((m) => m.kind === "bot-reply")[1]!
-        const thread = yield* (yield* MessageService).thread(owner.id, reply.id, null, 10)
-        expect(thread.replies.map((m) => m.body)).toEqual(["Allowed by your rule\n pnpm test\n"])
+        const steps = (yield* thread(owner, again.id)).replies.filter((m) => m.kind === "bot-step")
+        expect(steps.map((m) => m.body)).toEqual(["Allowed by your rule\n pnpm test\n"])
         expect(yield* botStatus(bot.id)).toEqual({ state: "working", detail: null })
 
         // A different request is still asked.
@@ -405,9 +511,9 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(yield* approvals.rules(owner.id, bot.id)).toEqual([])
       yield* fake.emit(bot.id, done("Understood, I didn't delete anything."))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
-      const reply = (yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!
+      const reply = (yield* everything(owner, chat.id)).find((m) => m.kind === "bot-reply")!
       expect(reply).toMatchObject({ body: "Understood, I didn't delete anything.", streaming: false })
-      expect((yield* history(owner, chat.id)).find((m) => m.kind === "approval")!.body).toBe("Denied")
+      expect((yield* everything(owner, chat.id)).find((m) => m.kind === "approval")!.body).toBe("Denied")
       expect(yield* botStatus(bot.id)).toEqual({ state: "idle", detail: null })
     }),
   )
@@ -427,8 +533,8 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "failed")
       expect((yield* approvals.get(owner.id, approval!.id)).state).toBe("expired")
       expect(yield* approvals.pending(owner.id)).toEqual([])
-      expect((yield* history(owner, chat.id)).find((m) => m.kind === "approval")!.body).toBe("Expired")
-      const reply = (yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!
+      expect((yield* everything(owner, chat.id)).find((m) => m.kind === "approval")!.body).toBe("Expired")
+      const reply = (yield* everything(owner, chat.id)).find((m) => m.kind === "bot-reply")!
       expect(reply).toMatchObject({ body: "Failed: T3 crashed", streaming: false })
       const error = yield* Effect.flip(
         (yield* as(owner.id))["approvals.decide"]({ approvalId: approval!.id, decision: "allow-once" }),
@@ -444,7 +550,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       fake.config.startError = "This project has no thread yet. Start one in T3."
       yield* send(owner.id, chat.id, "hello")
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "failed")
-      const reply = (yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!
+      const reply = (yield* everything(owner, chat.id)).find((m) => m.kind === "bot-reply")!
       expect(reply).toMatchObject({
         body: "Couldn't start this turn: This project has no thread yet. Start one in T3.",
         streaming: false,
@@ -482,12 +588,14 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         (n) => n === 1,
       )
       expect(fake.commands.find((c) => c._tag === "Stop")).toMatchObject({ turnId, t3ThreadId: "t3-thread-1" })
-      const reply = (yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!
+      const reply = (yield* everything(owner, chat.id)).find((m) => m.kind === "bot-reply")!
       expect(reply).toMatchObject({ body: "Working on\n\nStopped.", streaming: false })
       expect(yield* botStatus(bot.id)).toEqual({ state: "idle", detail: null })
       yield* fake.emit(bot.id, text("late text"))
       yield* settle(bot.id)
-      expect((yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!.body).toBe("Working on\n\nStopped.")
+      expect((yield* everything(owner, chat.id)).find((m) => m.kind === "bot-reply")!.body).toBe(
+        "Working on\n\nStopped.",
+      )
     }),
   )
 
@@ -557,7 +665,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
     () =>
       Effect.gen(function* () {
         const { owner, bot, chat, fake, connectorId } = yield* botWorld()
-        yield* send(owner.id, chat.id, "start something")
+        const first = yield* send(owner.id, chat.id, "start something")
         yield* until(
           () => fake.starts().length,
           (n) => n === 1,
@@ -566,11 +674,11 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         yield* threadKnown(bot.id)
         yield* fake.drop
         yield* waitFor(turnStates(bot.id), (s) => s.join() === "interrupted")
-        const reply = (yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!
+        const reply = (yield* everything(owner, chat.id)).find((m) => m.kind === "bot-reply")!
         expect(reply).toMatchObject({ body: "Starting\n\nInterrupted: your computer went offline.", streaming: false })
         expect((yield* botStatus(bot.id)).state).toBe("off")
         const back = yield* fakeConnector(connectorId)
-        yield* send(owner.id, chat.id, "try again")
+        yield* send(owner.id, chat.id, "try again", { threadRootId: first.id })
         yield* until(
           () => back.starts().length,
           (n) => n === 1,
@@ -584,7 +692,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
     Effect.gen(function* () {
       const { owner, bot, chat, fake, connectorId } = yield* botWorld()
       fake.config.answerStart = false
-      yield* send(owner.id, chat.id, "do it")
+      const doIt = yield* send(owner.id, chat.id, "do it")
       yield* until(
         () => fake.starts().length,
         (n) => n === 1,
@@ -601,9 +709,9 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(back.starts()[0]).toMatchObject({ turnId: fake.starts()[0]!.turnId, text: "ann: do it", t3ThreadId: null })
       yield* back.emit(bot.id, done("done"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
-      const replies = (yield* history(owner, chat.id)).filter((m) => m.kind === "bot-reply")
+      const replies = (yield* everything(owner, chat.id)).filter((m) => m.kind === "bot-reply")
       expect(replies).toHaveLength(1)
-      expect(replies[0]).toMatchObject({ body: "done", streaming: false })
+      expect(replies[0]).toMatchObject({ body: "done", streaming: false, threadRootId: doIt.id })
     }),
   )
 
@@ -621,7 +729,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* fake.emit(bot.id, done("again"), 0)
       yield* fake.emit(bot.id, () => ({ _tag: "Text", turnId: "t_unknown" as TurnId, text: "x" }))
       yield* settle(bot.id)
-      expect((yield* history(owner, chat.id)).find((m) => m.kind === "bot-reply")!.body).toBe("ok")
+      expect((yield* everything(owner, chat.id)).find((m) => m.kind === "bot-reply")!.body).toBe("ok")
     }),
   )
 
@@ -635,9 +743,9 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       // `ping` already queued one turn.
       for (let i = 1; i < MAX_QUEUE + 3; i++) yield* client.Trigger({ conversationId: chat.id, messageId: trigger.id })
       expect(yield* turnStates(bot.id)).toHaveLength(MAX_QUEUE)
-      const busy = (yield* history(owner, chat.id)).filter((m) => m.kind === "system")
+      const busy = (yield* everything(owner, chat.id)).filter((m) => m.kind === "system")
       expect(busy.map((m) => m.body)).toEqual(Array(3).fill("Pony is busy; try again later"))
-      expect(busy[0]!.authorId).toBe(bot.id)
+      expect(busy[0]!).toMatchObject({ authorId: bot.id, threadRootId: trigger.id })
     }),
   )
 
@@ -711,11 +819,11 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(back.starts()[0]!.text).toBe("ann: the real one")
       yield* back.emit(bot.id, done("ok"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "stopped,completed")
-      expect((yield* history(owner, chat.id)).filter((m) => m.kind === "bot-reply")).toHaveLength(1)
+      expect((yield* everything(owner, chat.id)).filter((m) => m.kind === "bot-reply")).toHaveLength(1)
     }),
   )
 
-  it.effect("Always allow sends acceptAlways for the pending request and the same turn keeps running", () =>
+  it.effect("Always allow sends accept for the pending request and the same turn keeps running", () =>
     Effect.gen(function* () {
       const { owner, bot, chat, fake } = yield* botWorld()
       const approvals = yield* ApprovalService
@@ -732,7 +840,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       // Exactly one answer, for this request, on this turn's T3 thread: the server doesn't end or restart the turn.
       expect(responds).toHaveLength(1)
       expect(responds[0]).toMatchObject({
-        decision: "acceptAlways",
+        decision: "accept",
         requestId: "req-1",
         turnId,
         t3ThreadId: "t3-thread-1",
@@ -785,7 +893,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       )
       yield* fake.emit(bot.id, text("working"))
       yield* (yield* as(owner.id))["bots.delete"]({ botId: bot.id })
-      const reply = (yield* history(owner, room.conversationId)).find((m) => m.authorId === String(bot.id))
+      const reply = (yield* everything(owner, room.conversationId)).find((m) => m.authorId === String(bot.id))
       expect(reply).toMatchObject({ body: "working\n\nStopped: the Bot was deleted.", streaming: false })
     }),
   )
@@ -799,6 +907,24 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       expect(yield* approvals.isAllowed(bot.id, "command", "cmd 0")).toBe(true)
       expect(yield* approvals.isAllowed(bot.id, "command", "cmd 501")).toBe(false)
     }),
+  )
+
+  it.effect(
+    "a rule matches the same tool and the exact trimmed request, nothing longer, shorter or of another tool",
+    () =>
+      Effect.gen(function* () {
+        const { owner, bot } = yield* botWorld()
+        const approvals = yield* ApprovalService
+        const approved = `git commit -m "${"fix the thing ".repeat(8)}"`
+        yield* approvals.addRule(bot.id, "command", patternFor(approved), owner.id)
+        expect(yield* approvals.isAllowed(bot.id, "command", `  ${approved} `)).toBe(true)
+        expect(yield* approvals.isAllowed(bot.id, "command", `${approved} --amend`)).toBe(false)
+        expect(yield* approvals.isAllowed(bot.id, "command", "git commit")).toBe(false)
+        expect(yield* approvals.isAllowed(bot.id, "command", "git push --force origin main")).toBe(false)
+        expect(yield* approvals.isAllowed(bot.id, "file-change", approved)).toBe(false)
+        yield* approvals.addRule(bot.id, "command", 'grep "a  b" f', owner.id)
+        expect(yield* approvals.isAllowed(bot.id, "command", 'grep "a b" f')).toBe(false)
+      }),
   )
 
   it.effect("a rule for one command does not allow the same words split by a newline", () =>

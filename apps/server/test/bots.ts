@@ -147,5 +147,20 @@ export const turnStates = (botId: BotId) =>
 export const history = (viewer: Person, conversationId: Message["conversationId"]) =>
   Effect.flatMap(Effect.service(MessageService), (m) => m.list(viewer.id, conversationId, null, 100))
 
+/** A thread: its root and replies, oldest first. */
+export const thread = (viewer: Person, rootId: Message["id"]) =>
+  Effect.flatMap(Effect.service(MessageService), (m) => m.thread(viewer.id, rootId, null, 100))
+
+/** Every message of a conversation, thread replies included, oldest first (a Bot writes only in threads). */
+export const everything = (viewer: Person, conversationId: Message["conversationId"]) =>
+  Effect.gen(function* () {
+    const messages = yield* MessageService
+    const main = yield* messages.list(viewer.id, conversationId, null, 100)
+    const all: Array<Message> = [...main]
+    for (const m of main)
+      if (m.replyCount > 0) all.push(...(yield* messages.thread(viewer.id, m.id, null, 100)).replies)
+    return all.sort((x, y) => x.seq - y.seq)
+  })
+
 /** The Bot, connector and approval RPC handlers as one person calls them. */
 export const as = (personId: PersonId) => botHandlers.pipe(Effect.provideService(CurrentPerson, { personId }))

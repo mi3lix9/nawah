@@ -20,12 +20,13 @@ export const BotMessageHooks = Layer.effect(
         // The Bot's own chat: everything its person says.
         if (conversation.kind === "bot-chat" && conversation.botId) targets.add(conversation.botId)
         for (const m of message.mentions) if (m.memberId.startsWith("b_")) targets.add(m.memberId)
-        // A reply in the thread under the Bot's reply, for a Bot set to "mention or reply".
+        // A reply in a thread where the Bot already answered, for a Bot set to "mention or reply".
         if (message.threadRootId !== null) {
-          const [root] = yield* sql<{ authorId: string; kind: string; replyIn: string | null }>`
-            SELECT m.author_id, m.kind, b.reply_in FROM messages m LEFT JOIN bots b ON b.id = m.author_id
-            WHERE m.id = ${message.threadRootId}`
-          if (root?.kind === "bot-reply" && root.replyIn === "mention-or-reply") targets.add(root.authorId)
+          const rows = yield* sql<{ authorId: string }>`
+            SELECT DISTINCT m.author_id FROM messages m JOIN bots b ON b.id = m.author_id
+            WHERE (m.thread_root_id = ${message.threadRootId} OR m.id = ${message.threadRootId})
+              AND m.kind = 'bot-reply' AND b.reply_in = 'mention-or-reply'`
+          for (const r of rows) targets.add(r.authorId)
         }
         yield* Effect.forEach(
           targets,

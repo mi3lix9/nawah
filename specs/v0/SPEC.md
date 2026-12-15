@@ -223,7 +223,7 @@ presence.changed (memberId, presence, custom)
 typing (conversationId, memberId)        // v0 optional
 bot.status (botId, state, detail)
 bot.stream (turnId, messageId, delta)    // streamed reply text
-bot.step (turnId, step)                  // tool call / output summary for the Task thread
+bot.step (turnId, step)                  // tool call / output summary, grouped under the reply
 approval.created | approval.decided
 inbox.created
 ```
@@ -238,7 +238,7 @@ Every entity is an `Entity.make(name, [Rpc...])` with handlers in a Layer. Messa
 
 - `Send`, `Edit`, `Delete`, `React`, `MarkRead`.
 - Serializes writes: assigns `seq`, writes the row, parses mentions, updates the thread counters, then publishes LiveEvents and InboxItems.
-- After a write it notifies `Bot` entities: every Bot mentioned, plus the Bot of a bot-chat, plus Bots with `replyIn = mention-or-reply` when the message replies to the Bot.
+- After a write it notifies `Bot` entities: every Bot mentioned, plus the Bot of a bot-chat, plus Bots with `replyIn = mention-or-reply` when the message is a reply in a thread where that Bot already answered.
 
 ### 8.2 `Bot` (key: botId)
 
@@ -254,9 +254,10 @@ offline (connector down): queued triggers wait; status "off, messages wait"
 
 Triggers are stored as `bot_turns` rows in state `queued`, so the queue survives a restart. A turn lost in flight by a restart becomes `interrupted`.
 
-- Maps each Nawah conversation to one T3 thread: the first turn creates it (`thread.create` with the Bot's project), and later turns send `message.dispatch` to that thread.
-- Prompt sent to T3: the trigger message, plus context. In a bot-chat, nothing else is needed (T3 keeps the history). In a room, the turn includes the last 20 main-flow messages since the Bot's previous turn in that room, as `name: text` lines, so the Bot sees what it missed.
-- The reply is a Nawah Message authored by the Bot, created when the turn starts (empty body, `botTurnId` set). `bot.stream` deltas fill it, and it is finalized at the end. Tool steps go to the Task thread under that message (`threadRootId` = reply message) as compact step messages.
+- A Bot never writes in the main flow. A turn's **thread root** is the trigger message if it is top-level, else the root of the thread it is in; it is stored on `bot_turns.thread_root_id`, and every message of the turn (reply, steps, approval card, "busy" notice) has `threadRootId` = that root. A requeued or restarted turn keeps it.
+- Maps each Nawah **thread** to one T3 thread: the first turn of a thread creates it (`thread.create` with the Bot's project, titled `Nawah · <first 60 chars of the root message>`; in a room `Nawah · #<room> · …`, in a group chat `Nawah · chat · …`), and later turns in that thread send `message.dispatch` to it. A new top-level message starts a new Nawah thread and so a new T3 thread.
+- Prompt sent to T3: the trigger message, plus context. In a bot-chat, nothing else is needed (T3 keeps the history). In a room or group chat, a turn from a top-level mention includes the last 20 main-flow messages since the Bot's previous turn in that conversation, as `name: text` lines. A turn inside a thread includes that thread's messages (root and replies, not the Bot's own) since the Bot's previous trigger in that thread, at most 20; the first turn in a thread someone else started includes the thread so far.
+- The reply is a Nawah Message authored by the Bot, created when the turn starts (empty body, `botTurnId` set) in the turn's thread. `bot.stream` deltas fill it, and it is finalized at the end. Tool steps are compact step messages in the same thread (threads are one level deep), grouped under their reply by the `BotStep` event's `replyMessageId`.
 - Status: `working` while a turn runs, `needs-you` while any approval is pending, `off` while no connector is up, `idle` otherwise.
 
 ### 8.3 `Presence` (key: personId)
@@ -316,7 +317,7 @@ Each command has an id. The connector answers each command exactly once; the ser
 
 When the socket drops, a turn that never got a `t3ThreadId` result goes back to the front of the queue and its `StartTurn` is sent again after the reconnect, into the same reply message. A turn that had a thread becomes `interrupted` (its reply says so) and the Bot is `off` until the computer is back. Events for a turn that is not the running one are ignored. If T3 reports a failed `StartTurn` (for example a brand-new project with no thread, which has no model to use), the error text becomes the Bot's reply and the turn is `failed`.
 
-A turn's reply message is created when the turn starts (kind `bot-reply`, empty, `streaming: true`) and is rewritten by each `Text`; there is no separate `bot.stream` event, clients see `MessageUpserted` of the same message. Each `Step` becomes a `bot-step` message in the thread under the reply (`body` = title, then detail on a second line; `ref` = the step kind) plus a `BotStep` event. Status changes go to everyone who shares a conversation with the Bot (`BotStatusChanged`).
+A turn's reply message is created when the turn starts (kind `bot-reply`, empty, `streaming: true`) and is rewritten by each `Text`; there is no separate `bot.stream` event, clients see `MessageUpserted` of the same message. Each `Step` becomes a `bot-step` message in the turn's thread, next to the reply (`body` = title, then detail on a second line; `ref` = the step kind) plus a `BotStep` event. Status changes go to everyone who shares a conversation with the Bot (`BotStatusChanged`).
 
 ### 9.5 Approval mapping
 
@@ -356,7 +357,7 @@ Per Rat Stack: each feature owns a Model, Messages, `update`, and named Commands
 | Shell (desktop) | **list** (chats, group chats, Groups, Bots; unread badges, @ marker, status dots) · **rooms sidebar** (Group header + menu: Invite, Members, Add room, Add Bot, Leave; Sections with rooms) · **conversation** · optional **thread panel** on the right. Resizable list (collapse below 240 px is "later") |
 | Shell (mobile ≤ 767 px) | stacked: list → rooms → conversation, with Back. Bottom bar: Chats, Inbox, Me |
 | Conversation | message list (day dividers, grouped by author, edit/delete/react menu, thread reply count), composer with @mention picker (people and Bots in this conversation), "Also send to room" in threads |
-| Bot chat | header with avatar-as-status, state in words, "Runs on: <machine> · <project>"; a "needs you" strip while approvals are pending; reply streams in; Task thread with steps beside the chat; Stop button while working |
+| Bot chat | header with avatar-as-status, state in words, "Runs on: <machine> · <project>"; a "needs you" strip while approvals are pending; reply streams in a thread, with its steps in the same thread; Stop button while working |
 | Approval card | Bot, what it wants to do (tool, command or path), **Allow once · Always allow · Deny**; others see "Waiting for <owner>" |
 | Inbox | mentions, replies to me, approvals, invites; click opens the message |
 | Me | status (online/away/DND + custom with emoji and "clear after"), theme, My computers (connectors list, Connect this computer, Revoke), My Bots (create, settings, Always-allow rules) |
@@ -450,6 +451,7 @@ After v0, one slice per day: voice rooms, forums, Bot permissions, files, search
 1. **Repo:** build in this repo on a clean branch `feat/nawah-v0` from `main`. The earlier rat-stack clone (`chore/clone-ratstack-template`) and the prototype branch stay as they are; the prototype is read with `git show prototype/nawah-ux:<path>`.
 2. **Hosting:** everything runs on this machine for now: Postgres in Docker, the Nawah server, the web app, the connector and the local T3 (`t3` v0.1.16).
 3. **Bot permissions:** no permission system in v0. Any member of a conversation the Bot is in can trigger it with an @mention. Approvals still go to the Bot owner. A permission system (who may use a Bot, `Group.botSharing`) is a later day. This replaces the owner-only rule in §13.
+4. **Bots answer in threads (2026-12-15):** a Bot never replies in the main flow. Opening a Bot shows its last active thread, and you can switch or start a new one; in a Group or group chat every new message that mentions the Bot starts a thread and the Bot answers there.
 
 ## 19. Drift from the stack contract (recorded, not silent)
 
