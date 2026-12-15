@@ -1,0 +1,66 @@
+# Security
+
+> **v0 is a prototype that runs on one machine.** Read this page before you expose it to anyone else.
+
+## 🔑 People
+
+| Topic | How it works |
+|---|---|
+| Passwords | Hashed with argon2id (`Bun.password`). Length 8 to 200 characters |
+| Sign-in | A wrong email and a wrong password give the same answer and cost the same time (a dummy hash is verified for unknown emails) |
+| Sessions | A random opaque token, stored as a SHA-256 hash. Valid for 30 days. Sign-in clears expired sessions. Sign-out deletes the session and closes its open sockets at once |
+| WebSocket tickets | The client trades its session for a **one-use ticket valid 60 seconds** (`POST /api/auth/ws-ticket`) and opens `GET /rpc?ticket=…`. Redeeming is one SQL statement, so exactly one caller wins. A ticket is bound to its session |
+| Open sockets | An open socket ends when its session ends (checked every 30 seconds) |
+
+Every RPC except auth needs a session, and every handler checks membership of the conversation, Group or Bot.
+
+## 🖥️ Computers and connector tokens
+
+| Topic | How it works |
+|---|---|
+| Link code | `XXXX-XXXX-XXXX`, 60 bits, valid 10 minutes, one use, stored as a SHA-256 hash. At most 5 per hour per person |
+| Claim | Any wrong, used or expired code answers 401 |
+| Connector token | 32 random bytes, stored as a SHA-256 hash, bound to one person and one machine |
+| Scope | The token can only call `ConnectorRpcs`, and only for its owner's Bots. A session token cannot call them, and a connector token cannot call `NawahRpcs` |
+| Revoke | Marks the token revoked, ends its live session and sets the owner's Bots to `off`. Events from a session that is no longer current are dropped |
+| On disk | `~/.config/nawah/connector.json`, mode `0600`, directory `0700`. It holds the connector token and the T3 token. Never share or commit it |
+| T3 session | The connector issues its own T3 session with only `orchestration:read` and `orchestration:operate`, and revokes it on `forget` or when the computer is removed |
+
+## 🤖 What a Bot can do
+
+A Bot is an agent on its owner's computer. It can do what the owner's T3 project and T3 permissions allow, and that is a lot.
+
+| Control | Rule |
+|---|---|
+| Who runs it | Only its owner's connector |
+| Who can trigger it | Any member of a conversation the Bot is in, by `@mention`. v0 has **no Bot permission system**, so only add a Bot to Groups of people you trust |
+| Tool use | Goes through T3's approval flow. Approvals go only to the owner |
+| Always allow | Matches the exact tool and request text, never a prefix. See [Approvals](05-approvals.md) |
+| Replies | Treated as untrusted text. The server never runs anything from them |
+| Prompt text | A member's text cannot start a new line in the context sent to T3, so it cannot pose as another speaker |
+
+## 🧱 Other protections
+
+| Protection | Detail |
+|---|---|
+| Rendering | Message bodies are text with links, never HTML |
+| Rate limit | 20 messages per 10 seconds per person per conversation |
+| CORS | Only `WEB_ORIGINS` and `t3code://app` |
+| Pagination | Every list query is paged (up to 100) and scoped to the caller |
+| Approval privacy | Command text is only in the owner's approval record. Others see "Waiting for <owner>" |
+
+## ⚠️ Known limits of v0
+
+| Limit | Why it matters |
+|---|---|
+| No TLS in the server | Put it behind a TLS proxy if it leaves your machine |
+| No rate limit on sign-in | A password guess is only slowed by argon2id |
+| No email verification or password reset | Emails are not checked |
+| Any member can trigger a Bot | Bots act with the owner's access. See [Roadmap](12-roadmap.md) |
+| Single Cluster runner | Not built for several server processes yet |
+
+## 🐞 Reporting a vulnerability
+
+There is no public repository or security contact yet. Until there is, report privately to the maintainers and do not open a public issue.
+
+Next: [Roadmap](12-roadmap.md)
