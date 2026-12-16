@@ -20,7 +20,6 @@ packages/ui          tokens and Effect UI primitives
 apps/server          Nawah server (Bun): src/<domain>/ folders
 apps/web             Effect UI app (Vite), runs in a browser and as a T3 custom frontend
 specs/               product specs
-research/            teardowns and bot API research (read only)
 ```
 
 - Server, web and connector import `@nawah/contracts`, never each other.

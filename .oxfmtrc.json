@@ -1,5 +1,5 @@
 {
   "semi": false,
   "printWidth": 120,
-  "ignorePatterns": ["research/**", "specs/**", "*.md"]
+  "ignorePatterns": ["specs/**", "*.md"]
 }

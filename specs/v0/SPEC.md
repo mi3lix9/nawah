@@ -2,7 +2,7 @@
 
 Status: draft for owner review · 2026-12-13 · branch `feat/agentic-slack-t3-bots`
 
-Sources: UX prototype `prototypes/nawah-ux-prototype/PROTOTYPE.md` (vocabulary and shell), research `research/` (bot API, agent model), Rat Stack (`https://github.com/joelhooks/rat-stack`, `AGENTS.md`), T3 Code (`/workspace/t3code`), opencode (Effect code style reference).
+Sources: UX prototype `prototypes/nawah-ux-prototype/PROTOTYPE.md` (vocabulary and shell), Rat Stack (`https://github.com/joelhooks/rat-stack`, `AGENTS.md`), T3 Code (`/workspace/t3code`), opencode (Effect code style reference).
 
 ## 1. Goal
 
@@ -104,7 +104,7 @@ nawah/
 │  └─ ui/                   tokens, primitives (Avatar, Badge, StatusDot, Button, Sheet) for Effect UI
 ├─ docker-compose.yml
 ├─ specs/v0/SPEC.md         this file
-└─ prototypes/, research/   existing, untouched
+└─ prototypes/              existing, untouched
 ```
 
 Rules:

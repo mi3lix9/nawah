@@ -12,7 +12,7 @@ Run it before you call a change done. Parts:
 
 | Command | What it checks |
 |---|---|
-| `bun run lint` | `oxlint .` and `oxfmt --check .` (Markdown, `specs/` and `research/` are not formatted by oxfmt) |
+| `bun run lint` | `oxlint .` and `oxfmt --check .` (Markdown and `specs/` are not formatted by oxfmt) |
 | `bun run fix` | `oxlint --fix .` and `oxfmt .` |
 | `bun run typecheck` | `tsc` in every package |
 | `bun run test` | Every package's tests |
