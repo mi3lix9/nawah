@@ -113,9 +113,9 @@ export class MessageService extends Context.Service<
         const tokens = findMentionTokens(body)
         if (tokens.length === 0) return [] as Array<Mention>
         const rows = yield* sql<{ memberId: string; handle: string }>`
-          SELECT p.member_id, COALESCE(pe.handle, b.handle) AS handle
-          FROM participants p LEFT JOIN people pe ON pe.id = p.member_id LEFT JOIN bots b ON b.id = p.member_id
-          WHERE p.conversation_id = ${conversationId} AND COALESCE(pe.handle, b.handle) IN ${sql.in(dedupe(tokens.map((t) => t.handle)))}`
+          SELECT p.member_id, a.handle
+          FROM participants p JOIN accounts a ON a.id = p.member_id
+          WHERE p.conversation_id = ${conversationId} AND a.handle IN ${sql.in(dedupe(tokens.map((t) => t.handle)))}`
         const byHandle = new Map(rows.map((r) => [r.handle, r.memberId as MemberId]))
         return tokens.flatMap((t) => {
           const memberId = byHandle.get(t.handle)

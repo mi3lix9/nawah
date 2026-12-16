@@ -9,6 +9,8 @@ export interface PersonRow {
 }
 
 export const PERSON_COLUMNS = "id, handle, display_name, avatar_color, created_at"
+/** People with their account (handle, name, color). */
+export const PERSON_FROM = "people JOIN accounts USING (id)"
 
 export const toPerson = (r: PersonRow): Person => ({
   id: r.id as PersonId,

@@ -72,7 +72,7 @@ export class BotService extends Context.Service<
       const load = Effect.fn("BotService.load")(function* (botId: BotId) {
         const [row] = yield* sql<BotRow>`
           SELECT id, owner_id, handle, display_name, connector_id, t3_project_id, t3_project_name, reply_in
-          FROM bots WHERE id = ${botId}`
+          FROM bots JOIN accounts USING (id) WHERE id = ${botId}`
         return row ?? null
       }, Effect.orDie)
 
@@ -90,7 +90,9 @@ export class BotService extends Context.Service<
         )
 
       const list = Effect.fn("BotService.list")(function* (me: PersonId) {
-        const ids = yield* sql<{ id: string }>`SELECT id FROM bots WHERE owner_id = ${me} ORDER BY handle LIMIT 100`
+        const ids = yield* sql<{
+          id: string
+        }>`SELECT id FROM bots JOIN accounts USING (id) WHERE owner_id = ${me} ORDER BY handle LIMIT 100`
         return yield* loadBots(
           sql,
           ids.map((r) => r.id),
@@ -102,25 +104,21 @@ export class BotService extends Context.Service<
         const projects = yield* connectors.projects(me, input.connectorId)
         const project = projects.find((p) => p.id === input.t3ProjectId)
         if (!project) return yield* new NotFound({ what: "project", id: input.t3ProjectId })
-        const taken = yield* sql`
-          SELECT 1 FROM people WHERE handle = ${input.handle} UNION ALL SELECT 1 FROM bots WHERE handle = ${input.handle}`.pipe(
-          Effect.orDie,
-        )
-        if (taken.length > 0) return yield* new Conflict({ message: "That handle is taken" })
         const id = newId("b") as BotId
         const t = yield* now
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
               yield* sql`
-              INSERT INTO bots (id, owner_id, handle, display_name, connector_id, t3_project_id, t3_project_name, reply_in, created_at)
-              VALUES (${id}, ${me}, ${input.handle}, ${input.displayName}, ${input.connectorId}, ${input.t3ProjectId},
-                      ${project.name}, ${input.replyIn}, ${t})`
+              INSERT INTO accounts (id, kind, handle, display_name) VALUES (${id}, 'bot', ${input.handle}, ${input.displayName})`
+              yield* sql`
+              INSERT INTO bots (id, owner_id, connector_id, t3_project_id, t3_project_name, reply_in, created_at)
+              VALUES (${id}, ${me}, ${input.connectorId}, ${input.t3ProjectId}, ${project.name}, ${input.replyIn}, ${t})`
               yield* sql`INSERT INTO bot_status (bot_id, state, detail) VALUES (${id}, 'off', 'off, messages wait')`
             }),
           )
           .pipe(
-            // Two creates (or a sign-up) racing for one handle: the unique index decides.
+            // A taken handle, even one a racing create or sign-up just took: the accounts unique index decides.
             Effect.catchTag("SqlError", () => Effect.fail(new Conflict({ message: "That handle is taken" }))),
           )
         return yield* one(id)
@@ -133,9 +131,14 @@ export class BotService extends Context.Service<
         replyIn: ReplyIn,
       ) {
         yield* requireOwner(me, botId)
-        yield* sql`UPDATE bots SET display_name = ${displayName}, reply_in = ${replyIn} WHERE id = ${botId}`.pipe(
-          Effect.orDie,
-        )
+        yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`UPDATE accounts SET display_name = ${displayName} WHERE id = ${botId}`
+              yield* sql`UPDATE bots SET reply_in = ${replyIn} WHERE id = ${botId}`
+            }),
+          )
+          .pipe(Effect.orDie)
         return yield* one(botId)
       })
 
@@ -175,11 +178,10 @@ export class BotService extends Context.Service<
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              yield* sql`DELETE FROM participants WHERE member_id = ${botId}`
-              yield* sql`DELETE FROM group_members WHERE member_id = ${botId}`
-              // The bot-chat goes with its messages; the Bot's rows (turns, approvals, rules, status) cascade.
+              // The bot-chat goes with its messages. Deleting the account cascades to the Bot's rows (turns,
+              // approvals, rules, status) and memberships, and frees its handle.
               yield* sql`DELETE FROM conversations WHERE bot_id = ${botId}`
-              yield* sql`DELETE FROM bots WHERE id = ${botId}`
+              yield* sql`DELETE FROM accounts WHERE id = ${botId}`
             }),
           )
           .pipe(Effect.orDie)

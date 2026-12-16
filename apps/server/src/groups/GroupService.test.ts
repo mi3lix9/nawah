@@ -163,8 +163,9 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
         group,
       } = yield* groupWith(["ann", "ben"])
       yield* sql`INSERT INTO connectors (id, owner_id, name, token_hash, created_at) VALUES ('k_1', ${ann!.id}, 'laptop', ${`h${ann!.id}`}, 0)`
-      yield* sql`INSERT INTO bots (id, owner_id, handle, display_name, connector_id, t3_project_id, t3_project_name, reply_in, created_at)
-                 VALUES (${`b_${ann!.id}`}, ${ann!.id}, ${`bot_${ann!.handle}`}, 'Helper', 'k_1', 'p1', 'proj', 'mention', 0)`
+      yield* sql`INSERT INTO accounts (id, kind, handle, display_name) VALUES (${`b_${ann!.id}`}, 'bot', ${`bot_${ann!.handle}`}, 'Helper')`
+      yield* sql`INSERT INTO bots (id, owner_id, connector_id, t3_project_id, t3_project_name, reply_in, created_at)
+                 VALUES (${`b_${ann!.id}`}, ${ann!.id}, 'k_1', 'p1', 'proj', 'mention', 0)`
       const botId = `b_${ann!.id}` as never
       expect((yield* Effect.flip(groups.addBot(ben!.id, group.id, botId)))._tag).toBe("Forbidden")
       const member = yield* groups.addBot(ann!.id, group.id, botId)

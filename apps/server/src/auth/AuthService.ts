@@ -8,7 +8,7 @@ import {
 } from "@nawah/contracts"
 import { Context, Deferred, Effect, Layer, type Schema } from "effect"
 import { SqlClient } from "effect/sql"
-import { toPerson, type PersonRow } from "../people/rows.ts"
+import { PERSON_COLUMNS, PERSON_FROM, toPerson, type PersonRow } from "../people/rows.ts"
 import { avatarColor, newId, now, randomToken, sha256 } from "../util.ts"
 
 export const SESSION_TTL_MS = 30 * 86_400_000
@@ -58,7 +58,7 @@ export class AuthService extends Context.Service<
         yield* sql`INSERT INTO sessions (token_hash, person_id, created_at, expires_at)
                    VALUES (${sha256(token)}, ${personId}, ${t}, ${expiresAt})`
         const [row] =
-          yield* sql<PersonRow>`SELECT id, handle, display_name, avatar_color, created_at FROM people WHERE id = ${personId}`
+          yield* sql<PersonRow>`SELECT ${sql.unsafe(PERSON_COLUMNS)} FROM ${sql.unsafe(PERSON_FROM)} WHERE id = ${personId}`
         return { token, person: toPerson(row!), expiresAt }
       })
 
@@ -66,16 +66,27 @@ export class AuthService extends Context.Service<
         function* (req: Schema.Schema.Type<typeof SignUpRequest>) {
           const email = req.email.trim().toLowerCase()
           const taken =
-            yield* sql`SELECT 1 FROM people WHERE email = ${email} OR handle = ${req.handle} OR handle IN (SELECT handle FROM bots)`
+            yield* sql`SELECT 1 FROM people WHERE email = ${email} UNION ALL SELECT 1 FROM accounts WHERE handle = ${req.handle}`
           if (taken.length > 0) return yield* new Conflict({ message: "Email or handle already taken" })
           const id = newId("p") as PersonId
           const passwordHash = yield* hash(req.password)
           const t = yield* now
-          yield* sql`INSERT INTO people (id, handle, display_name, avatar_color, email, password_hash, created_at)
-                   VALUES (${id}, ${req.handle}, ${req.displayName}, ${avatarColor(id)}, ${email}, ${passwordHash}, ${t})`.pipe(
-            Effect.catchTag("SqlError", () => Effect.fail(new Conflict({ message: "Email or handle already taken" }))),
-          )
-          yield* sql`INSERT INTO person_status (person_id) VALUES (${id})`
+          yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                yield* sql`INSERT INTO accounts (id, kind, handle, display_name, avatar_color)
+                           VALUES (${id}, 'person', ${req.handle}, ${req.displayName}, ${avatarColor(id)})`
+                yield* sql`INSERT INTO people (id, email, password_hash, created_at)
+                           VALUES (${id}, ${email}, ${passwordHash}, ${t})`
+                yield* sql`INSERT INTO person_status (person_id) VALUES (${id})`
+              }),
+            )
+            .pipe(
+              // A racing sign-up or Bot create took the email or handle: the unique indexes decide.
+              Effect.catchTag("SqlError", () =>
+                Effect.fail(new Conflict({ message: "Email or handle already taken" })),
+              ),
+            )
           return yield* startSession(id)
         },
         Effect.catchTag("SqlError", Effect.die),

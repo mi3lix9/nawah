@@ -22,10 +22,10 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>) =
   Effect.gen(function* () {
     if (ids.length === 0) return [] as Array<BotWithStatus>
     const rows = yield* sql<BotRow>`
-      SELECT b.id, b.owner_id, b.handle, b.display_name, b.connector_id, b.t3_project_id, b.t3_project_name,
+      SELECT b.id, b.owner_id, a.handle, a.display_name, b.connector_id, b.t3_project_id, b.t3_project_name,
              b.reply_in, b.created_at, s.state, s.detail
-      FROM bots b LEFT JOIN bot_status s ON s.bot_id = b.id
-      WHERE ${sql.in("b.id", dedupe(ids))} ORDER BY b.handle`
+      FROM bots b JOIN accounts a ON a.id = b.id LEFT JOIN bot_status s ON s.bot_id = b.id
+      WHERE ${sql.in("b.id", dedupe(ids))} ORDER BY a.handle`
     return rows.map((r): BotWithStatus => ({
       bot: {
         id: r.id as BotId,

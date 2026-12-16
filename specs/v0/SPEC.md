@@ -380,6 +380,8 @@ CORS allows the configured web origin and `t3code://app`.
 
 Postgres schema in `apps/server/src/db/migrations/` (Effect SQL migrator, one file per change). Tables follow §6 one to one, plus `sessions`, `ws_tickets` and the Cluster's message and runner tables.
 
+People and Bots share an `accounts` table (`id`, `kind` person or bot, `handle`, `display_name`, `avatar_color`): its unique index keeps a handle unique across both. `people` keeps email, password hash and `created_at`; `bots` keeps owner, connector, project and `reply_in`. Both point at their account, and deleting a Bot deletes its account, which frees the handle. `participants`, `group_members` and `reactions` reference `accounts`; message authors and Inbox actors don't, so a deleted Bot's messages stay.
+
 Indexes v0 needs:
 - `messages (conversation_id, seq)` unique; `messages (thread_root_id, seq)` partial where not null.
 - `participants (member_id)`, `group_members (member_id)`.

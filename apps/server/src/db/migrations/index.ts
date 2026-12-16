@@ -3,6 +3,7 @@ import { ticketSession } from "./0002_ticket_session.ts"
 import { sessionsPersonIndex } from "./0003_sessions_person_index.ts"
 import { roomNameUnique } from "./0004_room_name_unique.ts"
 import { botTurnThreadRoot } from "./0005_bot_turn_thread_root.ts"
+import { accounts } from "./0006_accounts.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -10,4 +11,5 @@ export const migrations = {
   "0003_sessions_person_index": sessionsPersonIndex,
   "0004_room_name_unique": roomNameUnique,
   "0005_bot_turn_thread_root": botTurnThreadRoot,
+  "0006_accounts": accounts,
 }

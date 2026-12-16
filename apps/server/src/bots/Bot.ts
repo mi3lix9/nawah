@@ -136,8 +136,8 @@ export const BotEntityLayer = Bot.toLayer(
         SELECT c.kind, r.name AS room_name FROM conversations c LEFT JOIN rooms r ON r.conversation_id = c.id
         WHERE c.id = ${run.conversationId}`
       const [trigger] = yield* sql<{ seq: number; body: string; name: string }>`
-        SELECT m.seq, m.body, COALESCE(pe.display_name, bo.display_name, 'Someone') AS name
-        FROM messages m LEFT JOIN people pe ON pe.id = m.author_id LEFT JOIN bots bo ON bo.id = m.author_id
+        SELECT m.seq, m.body, COALESCE(a.display_name, 'Someone') AS name
+        FROM messages m LEFT JOIN accounts a ON a.id = m.author_id
         WHERE m.id = ${run.triggerMessageId}`
       const botChat = conv?.kind === "bot-chat"
       const [root] = yield* sql<{ body: string }>`SELECT body FROM messages WHERE id = ${run.threadRootId}`
@@ -152,8 +152,8 @@ export const BotEntityLayer = Bot.toLayer(
             AND t.reply_message_id IS NOT NULL
             AND (${!inThread} OR t.thread_root_id = ${run.threadRootId})`
         const rows = yield* sql<Line>`
-          SELECT COALESCE(pe.display_name, bo.display_name, 'Someone') AS name, m.body AS text
-          FROM messages m LEFT JOIN people pe ON pe.id = m.author_id LEFT JOIN bots bo ON bo.id = m.author_id
+          SELECT COALESCE(a.display_name, 'Someone') AS name, m.body AS text
+          FROM messages m LEFT JOIN accounts a ON a.id = m.author_id
           WHERE m.conversation_id = ${run.conversationId} AND m.seq > ${prev?.seq ?? 0} AND m.seq < ${trigger.seq}
             AND (CASE WHEN ${inThread} THEN m.id = ${run.threadRootId} OR m.thread_root_id = ${run.threadRootId}
                       ELSE m.thread_root_id IS NULL OR m.also_sent_to_room END)

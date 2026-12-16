@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing"
 import { expect } from "vitest"
 import { as, botStatus, botWorld, makeConnector, turnStates, until, waitFor } from "../../test/bots.ts"
 import { person, send, TestApp } from "../../test/support.ts"
+import { AuthService } from "../auth/AuthService.ts"
 import { ConnectorService, LINK_TTL_MS } from "../connectors/ConnectorService.ts"
 import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
 import { sha256 } from "../util.ts"
@@ -195,6 +196,35 @@ it.layer(TestApp, { timeout: 120_000 })("bots and approvals: who may not", (it) 
     }),
   )
 
+  it.effect("a sign-up racing a Bot create for one handle: exactly one wins (12 rounds)", () =>
+    Effect.gen(function* () {
+      const { owner, connectorId } = yield* botWorld()
+      const h = yield* as(owner.id)
+      const auth = yield* AuthService
+      for (let i = 0; i < 12; i++) {
+        const handle = `cross${i}_${owner.handle}`.slice(0, 30)
+        const results = yield* Effect.all(
+          [
+            Effect.exit(
+              h["bots.create"]({
+                connectorId,
+                t3ProjectId: "proj-1" as never,
+                handle,
+                displayName: "X",
+                replyIn: "mention",
+              }),
+            ),
+            Effect.exit(
+              auth.signUp({ email: `${handle}@test.dev`, password: "correct horse", handle, displayName: "Y" }),
+            ),
+          ],
+          { concurrency: "unbounded" },
+        )
+        expect(results.filter((r) => r._tag === "Success")).toHaveLength(1)
+      }
+    }),
+  )
+
   it.effect("a project the computer doesn't have can't become a Bot", () =>
     Effect.gen(function* () {
       const { owner, connectorId } = yield* botWorld()
@@ -250,9 +280,9 @@ it.layer(TestApp, { timeout: 120_000 })("connectors: revoke and delete", (it) =>
     }),
   )
 
-  it.effect("deleting a Bot removes its chat and membership", () =>
+  it.effect("deleting a Bot removes its chat, membership and account, and frees its handle", () =>
     Effect.gen(function* () {
-      const { owner, bot, chat } = yield* botWorld()
+      const { owner, bot, chat, connectorId } = yield* botWorld()
       const h = yield* as(owner.id)
       yield* send(owner.id, chat.id, "hi")
       yield* h["bots.delete"]({ botId: bot.id })
@@ -260,6 +290,15 @@ it.layer(TestApp, { timeout: 120_000 })("connectors: revoke and delete", (it) =>
       const sql = yield* SqlClient.SqlClient
       expect(yield* sql`SELECT 1 FROM conversations WHERE id = ${chat.id}`).toEqual([])
       expect(yield* sql`SELECT 1 FROM participants WHERE member_id = ${bot.id}`).toEqual([])
+      expect(yield* sql`SELECT 1 FROM accounts WHERE id = ${bot.id}`).toEqual([])
+      const again = yield* h["bots.create"]({
+        connectorId,
+        t3ProjectId: "proj-1" as never,
+        handle: bot.handle,
+        displayName: "Again",
+        replyIn: "mention",
+      })
+      expect(again.handle).toBe(bot.handle)
     }),
   )
 

@@ -10,7 +10,7 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { dedupe, likeEscape, now } from "../util.ts"
-import { PERSON_COLUMNS, toPerson, type PersonRow } from "./rows.ts"
+import { PERSON_COLUMNS, PERSON_FROM, toPerson, type PersonRow } from "./rows.ts"
 
 interface StatusRow {
   readonly personId: string
@@ -47,7 +47,7 @@ export class PeopleService extends Context.Service<
         const unique = dedupe(ids)
         const t = yield* now
         const people =
-          yield* sql<PersonRow>`SELECT ${sql.unsafe(PERSON_COLUMNS)} FROM people WHERE ${sql.in("id", unique)}`
+          yield* sql<PersonRow>`SELECT ${sql.unsafe(PERSON_COLUMNS)} FROM ${sql.unsafe(PERSON_FROM)} WHERE ${sql.in("id", unique)}`
         const statuses =
           yield* sql<StatusRow>`SELECT person_id, presence, dnd, custom FROM person_status WHERE ${sql.in("person_id", unique)}`
         const byId = new Map(statuses.map((s) => [s.personId, s]))
@@ -58,9 +58,10 @@ export class PeopleService extends Context.Service<
       }, Effect.orDie)
 
       const get = Effect.fn("PeopleService.get")(function* (id: PersonId) {
-        const [row] = yield* sql<PersonRow>`SELECT ${sql.unsafe(PERSON_COLUMNS)} FROM people WHERE id = ${id}`.pipe(
-          Effect.orDie,
-        )
+        const [row] =
+          yield* sql<PersonRow>`SELECT ${sql.unsafe(PERSON_COLUMNS)} FROM ${sql.unsafe(PERSON_FROM)} WHERE id = ${id}`.pipe(
+            Effect.orDie,
+          )
         if (!row) return yield* new NotFound({ what: "person", id })
         return toPerson(row)
       })
@@ -68,8 +69,8 @@ export class PeopleService extends Context.Service<
       const search = Effect.fn("PeopleService.search")(function* (query: string, limit: number) {
         const q = `${likeEscape(query.trim().toLowerCase())}%`
         const rows = yield* sql<{ id: string }>`
-          SELECT id FROM people
-          WHERE handle LIKE ${q} OR lower(display_name) LIKE ${q}
+          SELECT id FROM accounts
+          WHERE kind = 'person' AND (handle LIKE ${q} OR lower(display_name) LIKE ${q})
           ORDER BY handle LIMIT ${Math.min(limit, 20)}`
         return yield* withStatus(rows.map((r) => r.id as PersonId))
       }, Effect.orDie)
