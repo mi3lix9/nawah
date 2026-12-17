@@ -173,7 +173,7 @@ export const view = (h: H, model: Model) => {
         multiRoom && group
           ? // A Group: its rooms beside the rail.
             card(
-              h.aside
+              (model.mobile ? h.aside.onMount(edgeBack) : h.aside)
                 .attrs({ "aria-label": t("groupRooms", { name: group.group.name }), "data-pane": "rooms" })
                 .class("flex min-h-0 w-64 shrink-0 flex-col max-md:bg-[var(--glass-bg)] max-md:backdrop-blur-xl")
                 .children(RoomsSidebar(h, model, group)),
@@ -194,7 +194,7 @@ export const view = (h: H, model: Model) => {
             : settings
               ? // Settings: its sections beside the rail; the page is the card on the end side.
                 card(
-                  h.aside
+                  (model.mobile ? h.aside.onMount(edgeBack) : h.aside)
                     .attrs({ "aria-label": t("tabs.settings"), "data-pane": "rooms" })
                     .class("flex min-h-0 w-64 shrink-0 flex-col max-md:bg-[var(--bg)]")
                     .children(

@@ -7,6 +7,19 @@ export type SwipeEvent = { readonly _tag: "start" } | { readonly _tag: "end" }
 const LOCK = 10
 const EDGE = 24
 
+/** Safari on iOS, outside an installed app, owns the edge swipe: it goes back in history itself. */
+const systemBack = () =>
+  /iP(hone|ad|od)/.test(navigator.userAgent) && (navigator as { standalone?: boolean }).standalone !== true
+
+/** Whether the touch began on something between `target` and `node` that scrolls sideways (a code block, a table). */
+const scrollsSideways = (target: EventTarget | null, node: HTMLElement) => {
+  for (let el = target instanceof Element ? target : null; el && el !== node; el = el.parentElement) {
+    const x = getComputedStyle(el).overflowX
+    if ((x === "auto" || x === "scroll") && el.scrollWidth > el.clientWidth) return true
+  }
+  return false
+}
+
 /**
  * A touch swipe across `node` (Telegram / iOS): the element follows the finger along the inline axis, and a
  * release past `threshold` px reports the direction. A vertical move first leaves the scroll to the page, so lists
@@ -43,7 +56,8 @@ export const Swipe = Mount.makeStream(
         const onStart = (e: TouchEvent) => {
           const t = e.touches[0]
           if (e.touches.length !== 1 || !t) return reset()
-          if (current.edge && (rtl() ? innerWidth - t.clientX : t.clientX) > EDGE) return
+          if (current.edge && (systemBack() || (rtl() ? innerWidth - t.clientX : t.clientX) > EDGE)) return
+          if (scrollsSideways(e.target, node)) return
           start = { x: t.clientX, y: t.clientY }
         }
         const onMove = (e: TouchEvent) => {
@@ -77,17 +91,22 @@ export const Swipe = Mount.makeStream(
           if (locked && Math.abs(dx) >= current.threshold) Queue.offerUnsafe(queue, { _tag: dx > 0 ? "end" : "start" })
           if (start) reset()
         }
+        // The browser pans only vertically here, so it never claims a sideways drag before the lock.
+        node.style.touchAction = "pan-y pinch-zoom"
         // Capture: a long-press target inside (the kit's context trigger) keeps its touches to itself.
         node.addEventListener("touchstart", onStart, { passive: true, capture: true })
         node.addEventListener("touchmove", onMove, { passive: false, capture: true })
         node.addEventListener("touchend", onEnd, { capture: true })
         node.addEventListener("touchcancel", reset, { capture: true })
+        // A long press opened the menu: the rest of that touch belongs to it.
+        node.addEventListener("contextmenu", reset, { capture: true })
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
             node.removeEventListener("touchstart", onStart, { capture: true })
             node.removeEventListener("touchmove", onMove, { capture: true })
             node.removeEventListener("touchend", onEnd, { capture: true })
             node.removeEventListener("touchcancel", reset, { capture: true })
+            node.removeEventListener("contextmenu", reset, { capture: true })
           }),
         )
         yield* Stream.runForEach(changes, (next) => Effect.sync(() => void (current = next)))

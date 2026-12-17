@@ -637,6 +637,9 @@ export const App = Html.component({
           return $.run(go(Nav.Home.push()))
         case "SettingsPage":
           return $.run(go(Nav.Settings.push()))
+        case "Settings":
+        case "Me":
+          return $.run(go(Nav.Home.push()))
         default:
           return $.model
       }

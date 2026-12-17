@@ -47,7 +47,7 @@ export const ackComposers = <S extends Steps>(s: S, model: Model): S => {
 
 /** On the phone: the panes' back swipe and each message's reply swipe. */
 export const ackPhoneSwipes = <S extends Steps>(s: S, model: Model): S => {
-  for (const pane of ["main", "thread"]) {
+  for (const pane of ["main", "thread", "rooms"]) {
     const at = Locator.attr("data-pane", pane)
     if (s.current.query(at)) s.expectMount(at, Swipe(EDGE_BACK))
   }

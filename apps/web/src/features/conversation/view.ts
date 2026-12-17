@@ -403,8 +403,9 @@ const Actions = (h: H, m: ChatMessage, inThread: boolean, mine: boolean, mm: Men
     .class(
       // z-[5]: above the rows, below the top bar's capsules (z-10), so it never covers them.
       "absolute -top-4 z-[5] flex items-center rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-0.5 shadow-sm",
-      // A touch screen has no hover: a tap would leave the bar stuck over the next message. Long press opens the menu.
-      "[@media(hover:none)]:hidden",
+      // A phone has no hover: a tap would leave the bar stuck over the next message. Long press opens the menu, and
+      // a swipe replies (both phone-only, like this).
+      "max-md:[@media(hover:none)]:hidden",
       // Opposite the bubble, so it covers no name or text; hidden, it mustn't catch clicks meant for the row above.
       mine ? "inset-s-4" : "inset-e-4",
       open

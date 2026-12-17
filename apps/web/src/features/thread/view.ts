@@ -13,13 +13,14 @@ import { ClosedBanner, ThreadMenuButton } from "./threads.ts"
 
 type H = Html.H<Message>
 
+/** iOS's back swipe: from the start edge toward the end, one screen up the phone's stack. */
+export const EDGE_BACK = { toStart: false, toEnd: true, edge: true, threshold: 80 }
+export const edgeBack = Swipe(EDGE_BACK).pipe(Mount.map(() => Message.SwipedBack()))
+
 /**
  * The thread panel. A Bot answers here: each reply carries its turn's steps, approval cards sit in place.
  * Old data, where the root is a Bot reply with its steps under it, reads as a Task.
  */
-/** iOS's back swipe: from the start edge toward the end, one screen up the phone's stack. */
-export const EDGE_BACK = { toStart: false, toEnd: true, edge: true, threshold: 80 }
-export const edgeBack = Swipe(EDGE_BACK).pipe(Mount.map(() => Message.SwipedBack()))
 
 export const ThreadPanel = (
   h: H,
