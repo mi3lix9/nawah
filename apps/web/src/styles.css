@@ -20,6 +20,12 @@ body,
   height: 100%;
 }
 
+/* The app is one window: only its panes scroll. Panes may bleed past their box on purpose (messages slide under the
+   composer), so clip here; `clip`, unlike `hidden`, also stops scrollIntoView from scrolling the page. */
+#app {
+  overflow: clip;
+}
+
 body {
   margin: 0;
   background: var(--bg);
