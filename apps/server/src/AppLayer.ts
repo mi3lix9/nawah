@@ -18,7 +18,9 @@ import { GroupService } from "./groups/GroupService.ts"
 import { PhotoStore } from "./groups/PhotoStore.ts"
 import { InboxService } from "./inbox/InboxService.ts"
 import { MessageService } from "./messages/MessageService.ts"
+import { AccountPhotos } from "./people/AccountPhotos.ts"
 import { PeopleService } from "./people/PeopleService.ts"
+import { ProfileService } from "./people/ProfileService.ts"
 import { PresenceEntityLayer } from "./presence/Presence.ts"
 
 /** The cluster: one runner, messages and runners stored in Postgres, on the plain (snake_case) pool. */
@@ -52,7 +54,12 @@ export const makeAppLayer = <E, R>(
     ConnectorRegistry.layer,
     ApprovalService.layer,
   )
-  const services = Layer.mergeAll(GroupService.layer, MessageService.layer).pipe(
+  const services = Layer.mergeAll(
+    GroupService.layer,
+    MessageService.layer,
+    AccountPhotos.layer,
+    ProfileService.layer,
+  ).pipe(
     Layer.provideMerge(BotService.layer),
     Layer.provideMerge(ConnectorService.layer),
     Layer.provideMerge(ConversationService.layer),

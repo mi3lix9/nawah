@@ -1,5 +1,6 @@
 // The real backend: email + password over HTTP, then NawahRpcs over a WebSocket
 // opened with a one-use ticket. A fresh ticket is fetched for every (re)connect.
+import { tClient } from "./messages.ts"
 import { ApiError, NawahRpcs, SessionResponse, TicketResponse, Unauthenticated } from "@nawah/contracts"
 import {
   Deferred,
@@ -38,7 +39,7 @@ const post = (url: string, body: unknown, token: string | null) =>
         headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(body ?? {}),
       }),
-    catch: () => new AuthFailed({ message: "Can't reach the Nawah server." }),
+    catch: () => new AuthFailed({ message: tClient("fail.unreachable") }),
   })
 
 const readJson =
@@ -60,7 +61,7 @@ const readJson =
         })
       }
       return yield* Schema.decodeUnknownEffect(schema)(json).pipe(
-        Effect.mapError(() => new AuthFailed({ message: "The server sent something unexpected." })),
+        Effect.mapError(() => new AuthFailed({ message: tClient("fail.unexpected") })),
       )
     })
 
@@ -145,11 +146,7 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             Ref.get(ended).pipe(
               Effect.flatMap((gone) =>
                 Effect.fail<ClientFailure>(
-                  isApiError(e)
-                    ? e
-                    : gone
-                      ? new Unauthenticated()
-                      : new Offline({ message: "Lost the connection. Retrying…" }),
+                  isApiError(e) ? e : gone ? new Unauthenticated() : new Offline({ message: tClient("fail.offline") }),
                 ),
               ),
             ),

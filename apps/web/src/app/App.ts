@@ -1,5 +1,14 @@
-import { SignInRequest, SignUpRequest, type LiveEvent, type Message as ChatMessageT } from "@nawah/contracts"
-import { Effect, Schema, Stream } from "effect"
+import {
+  SignInRequest,
+  SignUpRequest,
+  type Bot,
+  type ConversationMembers,
+  type LiveEvent,
+  type Message as ChatMessageT,
+  type Person,
+} from "@nawah/contracts"
+import { NawahTheme, parseTheme } from "@nawah/ui/theme"
+import { Effect, Option, Schema, Stream } from "effect"
 import { Command, Component, Router, Subscription } from "effect/ui"
 import { Html, HtmlSubscription } from "effect/ui/html"
 import {
@@ -8,19 +17,23 @@ import {
   applyFormat,
   applyLive,
   chunks,
+  directory,
+  EMOJI_CATEGORIES,
   expireTyping,
   firstUnread,
+  insertAt,
   markConversationRead,
   messageReceipt,
   needsOlder,
   PRELOAD_CONCURRENCY,
   preloadTargets,
+  pushRecent,
   UNREAD_PAGES,
   sameId,
 } from "@nawah/client"
 import { type ConversationView as ConversationViewT, NawahClient } from "@nawah/client"
 import {
-  BOT_FORM_ERROR,
+  botFormError,
   botHandleInput,
   emptyStore,
   isBotHandle,
@@ -39,14 +52,28 @@ import {
   retrySend,
   sendFailed,
   sendSucceeded,
+  setReplyTo,
   submitDraft,
+  threadKey,
 } from "../features/conversation/update.ts"
 import { photoKey } from "../features/group/photo.ts"
 import { view } from "../shell/view.ts"
 import * as C from "./commands.ts"
 import { Message, replyInValue } from "./messages.ts"
-import { Busy, IDLE_TICKS, initialModel, initialUi, Model, Sheet, Theme, type Model as ModelT } from "./model.ts"
-import { AppRoute, Nav } from "./route.ts"
+import {
+  Busy,
+  emptyPassword,
+  IDLE_TICKS,
+  initialModel,
+  initialUi,
+  LocalePref,
+  Model,
+  Sheet,
+  Theme,
+  type Model as ModelT,
+} from "./model.ts"
+import { t } from "../i18n.ts"
+import { AppRoute, Nav, settingsRoute } from "./route.ts"
 import {
   fitThreadWidth,
   lastActiveRoot,
@@ -78,9 +105,10 @@ export const routeLoads = (model: ModelT): Array<Cmd> => {
     }
     case "Inbox":
       return [C.LoadInbox.make()]
+    case "Settings":
+    case "SettingsPage":
     case "Me":
-    case "New":
-      return [C.LoadMePage.make()]
+      return [C.LoadMePage.make(), ...(settingsRoute(route)?.page === "security" ? [C.LoadSessions.make()] : [])]
     case "Join":
       return [C.PreviewInvite.make({ code: route.params.code })]
     default:
@@ -177,7 +205,7 @@ const readOpen = (model: ModelT): Step => {
 const loadedConversation = (base: ModelT, view: ConversationViewT, messages: ReadonlyArray<ChatMessageT>): Step => {
   const id = view.conversation.id
   const unknown = unknownApprovals(base.store, messages)
-  const loadApprovals = unknown.length ? [C.LoadApprovals.make({ ids: unknown })] : []
+  const loadApprovals: Array<Cmd> = unknown.length ? [C.LoadApprovals.make({ ids: unknown })] : []
   // A refetch brings the newest page: keep older pages loaded before it.
   const first = messages[0]?.seq ?? Infinity
   const older = (base.store.messages[id] ?? []).filter((m) => m.seq < first)
@@ -193,7 +221,9 @@ const loadedConversation = (base: ModelT, view: ConversationViewT, messages: Rea
     },
     last ? [{ conversationId: id, seq: last }] : [],
   )
-  let model = acked.model
+  const p = withPhotos(acked.model)
+  let model = p.model
+  loadApprovals.push(...p.cmds)
   const c = view.conversation
   if (
     model.route._tag === "Conversation" &&
@@ -256,19 +286,54 @@ const done = (model: ModelT, ...keys: ReadonlyArray<string>): ModelT => ({
   ui: { ...model.ui, busy: model.ui.busy.filter((k) => !keys.includes(k)) },
 })
 
-/** Starts loading the Group photos the store names that the cache doesn't have yet. */
+/** My saved person or Bot replaces its copies in the store, so every avatar shows the new photo. */
+const withAccount = (model: ModelT, a: { readonly person: Person } | { readonly bot: Bot }): ModelT => {
+  const swap = (m: ConversationMembers): ConversationMembers =>
+    "person" in a
+      ? { ...m, people: m.people.map((p) => (p.person.id === a.person.id ? { ...p, person: a.person } : p)) }
+      : { ...m, bots: m.bots.map((b) => (b.bot.id === a.bot.id ? { ...b, bot: a.bot } : b)) }
+  const s = model.store
+  return {
+    ...model,
+    store: {
+      ...s,
+      me: s.me && "person" in a ? { ...s.me, person: a.person } : s.me,
+      bots: "bot" in a ? s.bots.map((b) => (b.bot.id === a.bot.id ? { ...b, bot: a.bot } : b)) : s.bots,
+      home: s.home.map((r) => (r.type === "conversation" ? { ...r, members: swap(r.members) } : r)),
+      conversations: Object.fromEntries(
+        Object.entries(s.conversations).map(([id, v]) => [id, { ...v, members: swap(v.members) }]),
+      ),
+    },
+  }
+}
+
+/** Starts loading the Group, person and Bot photos on screen that the cache doesn't have yet. */
 const withPhotos = (model: ModelT): { model: ModelT; cmds: Array<Cmd> } => {
+  const s = model.store
   const groups = [
-    ...model.store.home.flatMap((r) => (r.type === "group" ? [r.group] : [])),
-    ...Object.values(model.store.groups).map((v) => v.group),
+    ...s.home.flatMap((r) => (r.type === "group" ? [r.group] : [])),
+    ...Object.values(s.groups).map((v) => v.group),
+  ]
+  const members = [
+    ...s.home.flatMap((r) => (r.type === "conversation" ? [r.members] : [])),
+    ...Object.values(s.conversations).map((v) => v.members),
+    ...(model.ui.sheet?._tag === "GroupSettings" && model.ui.sheet.members ? [model.ui.sheet.members] : []),
+  ]
+  const accounts = [
+    ...(s.me ? [s.me.person] : []),
+    ...s.bots.map((b) => b.bot),
+    ...members.flatMap((m) => [...m.people.map((p) => p.person), ...m.bots.map((b) => b.bot)]),
+    // Inbox actors and mentions (the directory), and people in New.
+    ...directory(s).values(),
+    ...[...model.ui.newResults, ...model.ui.newPicked].map((p) => p.person),
   ]
   const photos = { ...model.ui.photos }
   const cmds: Array<Cmd> = []
-  for (const g of groups) {
-    const key = photoKey(g)
+  for (const [x, group] of [...groups.map((g) => [g, true] as const), ...accounts.map((a) => [a, false] as const)]) {
+    const key = photoKey(x)
     if (key === null || key in photos) continue
     photos[key] = ""
-    cmds.push(C.LoadGroupPhoto.make({ groupId: g.id, key }))
+    cmds.push(C.LoadPhoto.make({ id: x.id, group, key }))
   }
   return cmds.length ? { model: { ...model, ui: { ...model.ui, photos } }, cmds } : { model, cmds }
 }
@@ -284,7 +349,17 @@ const signedOut = (model: ModelT): ModelT => ({
   boot: "signed-out",
   connection: "connecting",
   store: emptyStore,
-  ui: initialUi(model.ui.sessionId, model.ui.theme, model.ui.listWidth, model.ui.threadWidth),
+  ui: {
+    ...initialUi(
+      model.ui.sessionId,
+      model.ui.theme,
+      model.ui.listWidth,
+      model.ui.threadWidth,
+      model.ui.chatTheme,
+      model.ui.locale,
+    ),
+    recentEmoji: model.ui.recentEmoji,
+  },
 })
 
 const isMain = (event: LiveEvent) =>
@@ -303,11 +378,15 @@ export const App = Html.component({
     route: AppRoute,
     sessionId: Schema.String,
     theme: Theme,
+    locale: Schema.optionalKey(LocalePref),
     listWidth: Schema.Number,
     threadWidth: Schema.optionalKey(Schema.Number),
+    chatTheme: Schema.optionalKey(NawahTheme),
     windowWidth: Schema.Number,
     mobile: Schema.Boolean,
+    dark: Schema.optionalKey(Schema.Boolean),
     t3: Schema.Boolean,
+    recentEmoji: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
   model: Model,
   message: Message,
@@ -328,7 +407,7 @@ export const App = Html.component({
       const a = $.model.auth
       if (a.mode === "sign-in") {
         if (Schema.decodeUnknownOption(SignInRequest)(a)._tag === "None") {
-          return $.evolve({ auth: { ...a, error: "Enter your email and a password of at least 8 characters." } })
+          return $.evolve({ auth: { ...a, error: t("auth.signInInvalid") } })
         }
         return $.evolve({ auth: { ...a, busy: true, error: null } }).run(
           C.SignIn.make({ email: a.email, password: a.password }),
@@ -338,8 +417,7 @@ export const App = Html.component({
         return $.evolve({
           auth: {
             ...a,
-            error:
-              "Use a real email, 8+ character password, a handle of 3–30 lowercase letters, digits or _, and a name.",
+            error: t("auth.signUpInvalid"),
           },
         })
       }
@@ -352,8 +430,8 @@ export const App = Html.component({
     ClickedSignOut: ($) => $.run(C.SignOut.make()),
     SignedOut: ($) => $.set(signedOut($.model)),
     EndedSession: ($) => {
-      const t = withToast(signedOut($.model), "Your session ended. Sign in again.")
-      return $.set(t.model).run(...t.cmds)
+      const toast = withToast(signedOut($.model), t("fail.session"))
+      return $.set(toast.model).run(...toast.cmds)
     },
 
     // ---- shell ------------------------------------------------------------------
@@ -370,10 +448,17 @@ export const App = Html.component({
           groupMenu: false,
           editing: null,
           sheet: null,
+          newOpen: false,
           missing: null,
           readBy: null,
           // The divider stays while I'm in the conversation (a Conversation → Room redirect included).
           unread: $.model.ui.unread?.conversationId === open ? $.model.ui.unread : null,
+          // Passwords never outlive the page they were typed on.
+          password: emptyPassword,
+          profileName: null,
+          profileError: null,
+          themePaste: null,
+          themeError: null,
         },
       }
       const read = readOpen(model)
@@ -474,25 +559,35 @@ export const App = Html.component({
       ),
     PressedEscape: ($) => {
       const u = $.model.ui
+      if (u.emoji) return $.evolve({ ui: { ...u, emoji: null } })
       if (u.fullEditor) return $.evolve({ ui: { ...u, fullEditor: null } })
       if (u.sheet) return $.evolve({ ui: { ...u, sheet: null } })
+      if (u.newOpen) return $.evolve({ ui: { ...u, newOpen: false } })
       if (u.menuFor) return $.evolve({ ui: { ...u, menuFor: null } })
       if (u.groupMenu) return $.evolve({ ui: { ...u, groupMenu: false } })
       if (u.editing) return $.evolve({ ui: { ...u, editing: null } })
       if (u.threadRename !== null) return $.evolve({ ui: { ...u, threadRename: null } })
+      // A reply target is cancelled before its pane closes.
+      if (u.threadRootId && u.replyingTo[threadKey(u.threadRootId)])
+        return $.set(setReplyTo($.model, threadKey(u.threadRootId), null))
       if (u.threadRootId) return $.evolve({ ui: { ...u, threadRootId: null } })
+      const main = openConversationId($.model)
+      if (main && u.replyingTo[main]) return $.set(setReplyTo($.model, main, null))
+      // Nothing else open: leave the chat.
+      const tag = $.model.route._tag
+      if (tag === "Conversation" || tag === "Group" || tag === "Room") return $.run(go(Nav.Home.push()))
       return $.model
     },
     Failed: ($, { reason, busy }) => {
-      const t = withToast(busy ? done($.model, busy) : $.model, reason)
-      return $.set(t.model).run(...t.cmds)
+      const toast = withToast(busy ? done($.model, busy) : $.model, reason)
+      return $.set(toast.model).run(...toast.cmds)
     },
     FailedLoad: ($, { id }) => $.evolve({ ui: (u) => ({ ...u, missing: id }) }),
     ClearedToast: ($, { id }) =>
       $.model.ui.toast?.id === id ? $.evolve({ ui: (u) => ({ ...u, toast: null }) }) : $.model,
     ClickedDismissToast: ($) => $.evolve({ ui: (u) => ({ ...u, toast: null }) }),
     Ignored: ($) => $.model,
-    Navigated: ($) => $.model,
+    Navigated: ($) => ($.model.ui.emoji ? $.evolve({ ui: (u) => ({ ...u, emoji: null }) }) : $.model),
 
     // ---- groups ---------------------------------------------------------------------
     LoadedGroup: ($, { view }) => {
@@ -560,12 +655,12 @@ export const App = Html.component({
     ClickedAddBot: ($, { groupId }) =>
       $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: Sheet.AddBot({ groupId }) }) }).run(C.LoadMePage.make()),
     ClickedAddBotTo: ($, { groupId, botId }) => {
-      const name = $.model.store.bots.find((b) => b.bot.id === botId)?.bot.displayName ?? "Bot"
+      const name = $.model.store.bots.find((b) => b.bot.id === botId)?.bot.displayName ?? t("who.bot")
       return $.run(C.AddBotToGroup.make({ groupId, botId, name }))
     },
     AddedBot: ($, { name }) => {
-      const t = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, `${name} joined the Group`)
-      return $.set(t.model).run(...t.cmds)
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("addBot.joined", { name }))
+      return $.set(toast.model).run(...toast.cmds)
     },
     ClickedGroupSettings: ($, { groupId }) => {
       const name = $.model.store.groups[groupId]?.group.name ?? ""
@@ -579,9 +674,9 @@ export const App = Html.component({
     },
     LoadedMembers: ($, { groupId, members }) => {
       const sheet = $.model.ui.sheet
-      return sheet?._tag === "GroupSettings" && sheet.groupId === groupId
-        ? $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, members } }) })
-        : $.model
+      if (sheet?._tag !== "GroupSettings" || sheet.groupId !== groupId) return $.model
+      const p = withPhotos({ ...$.model, ui: { ...$.model.ui, sheet: { ...sheet, members } } })
+      return $.set(p.model).run(...p.cmds)
     },
     ChangedGroupName: ($, { value }) => {
       const sheet = $.model.ui.sheet
@@ -645,11 +740,11 @@ export const App = Html.component({
         sheet?._tag === "GroupSettings" ? { ...model, ui: { ...model.ui, sheet: { ...sheet, error: reason } } } : model,
       )
     },
-    LoadedGroupPhoto: ($, { key, url }) => $.evolve({ ui: (u) => ({ ...u, photos: { ...u.photos, [key]: url } }) }),
+    LoadedPhoto: ($, { key, url }) => $.evolve({ ui: (u) => ({ ...u, photos: { ...u.photos, [key]: url } }) }),
     ClickedLeave: ($, { groupId }) =>
-      $.evolve({ ui: (u) => ({ ...u, groupMenu: false }) }).run(C.Leave.make({ groupId })),
+      $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: null }) }).run(C.Leave.make({ groupId })),
     LeftGroup: ($) => $.run(go(Nav.Home.push())),
-    ClosedSheet: ($) => $.evolve({ ui: (u) => ({ ...u, sheet: null }) }),
+    ClosedSheet: ($) => $.evolve({ ui: (u) => ({ ...u, sheet: null, photoError: null }) }),
 
     // ---- conversation -----------------------------------------------------------------
     LoadedConversation: ($, { view, messages }) => {
@@ -738,6 +833,31 @@ export const App = Html.component({
     },
     ToggledFullEditor: ($, { key }) =>
       $.evolve({ ui: (u) => ({ ...u, fullEditor: u.fullEditor === key ? null : key }) }),
+    ToggledEmoji: ($, { key }) =>
+      $.evolve({
+        ui: (u) => ({
+          ...u,
+          emoji:
+            u.emoji?.key === key
+              ? null
+              : { key, query: "", tab: u.recentEmoji.length > 0 ? "recent" : EMOJI_CATEGORIES[0]!.id },
+        }),
+      }),
+    ChangedEmojiQuery: ($, { value }) =>
+      $.evolve({ ui: (u) => ({ ...u, emoji: u.emoji && { ...u.emoji, query: value } }) }),
+    PickedEmojiTab: ($, { tab }) =>
+      $.evolve({ ui: (u) => ({ ...u, emoji: u.emoji && { ...u.emoji, query: "", tab } }) }),
+    ClosedEmoji: ($) => $.evolve({ ui: (u) => ({ ...u, emoji: null }) }),
+    PickedEmoji: ($, { key, char }) => {
+      const at = $.model.ui.selection
+      const r = insertAt($.model.ui.drafts[key] ?? "", at?.key === key ? at : null, char)
+      const model = changeDraft($.model, key, r.text)
+      const recentEmoji = pushRecent(model.ui.recentEmoji, char)
+      return $.set({
+        ...model,
+        ui: { ...model.ui, recentEmoji, selection: { key, x: at?.x ?? 0, y: at?.y ?? 0, ...r.sel } },
+      }).run(C.SaveRecentEmoji.make({ recent: recentEmoji }))
+    },
     SubmittedDraft: ($, { draftKey }) => {
       const target = draftTarget($.model, draftKey)
       if (!target) return $.model
@@ -747,6 +867,14 @@ export const App = Html.component({
         : $.model
     },
     ToggledAlsoSend: ($) => $.evolve({ ui: (u) => ({ ...u, alsoSendToRoom: !u.alsoSendToRoom }) }),
+    ClickedReply: ($, { draftKey, messageId }) => {
+      const model = setReplyTo($.model, draftKey, messageId)
+      return $.set({ ...model, ui: { ...model.ui, menuFor: null } }).run(
+        C.FocusComposer.make({ pane: draftKey.startsWith("t:") ? "thread" : "main" }),
+      )
+    },
+    ClickedCancelReply: ($, { draftKey }) => $.set(setReplyTo($.model, draftKey, null)),
+    ClickedQuote: ($, { messageId, pane }) => $.run(C.ShowMessage.make({ messageId, pane })),
     Sent: ($, { clientId, message }) => {
       const model = sendSucceeded($.model, clientId, message)
       const kind = model.store.conversations[message.conversationId]?.conversation.kind
@@ -763,8 +891,8 @@ export const App = Html.component({
       }).run(C.OpenThread.make({ rootId: message.id }))
     },
     FailedSend: ($, { clientId, reason }) => {
-      const t = withToast(sendFailed($.model, clientId), reason)
-      return $.set(t.model).run(...t.cmds)
+      const toast = withToast(sendFailed($.model, clientId), reason)
+      return $.set(toast.model).run(...toast.cmds)
     },
     ClickedRetry: ($, { clientId }) => {
       const r = retrySend($.model, clientId)
@@ -777,9 +905,16 @@ export const App = Html.component({
       }),
     ClickedOpenThread: ($, { rootId }) =>
       $.evolve({
-        ui: (u) => ({ ...u, threadRootId: rootId, threadRename: null, menuFor: null, alsoSendToRoom: false }),
+        ui: (u) => ({
+          ...u,
+          threadRootId: rootId,
+          threadRename: null,
+          menuFor: null,
+          alsoSendToRoom: false,
+          emoji: null,
+        }),
       }).run(C.OpenThread.make({ rootId })),
-    ClickedCloseThread: ($) => $.evolve({ ui: (u) => ({ ...u, threadRootId: null, threadRename: null }) }),
+    ClickedCloseThread: ($) => $.evolve({ ui: (u) => ({ ...u, threadRootId: null, threadRename: null, emoji: null }) }),
     ClickedRenameThread: ($) => {
       const root = rootOf($.model)
       return root
@@ -795,7 +930,8 @@ export const App = Html.component({
         C.RenameThread.make({ rootId: root.id, title: title || null }),
       )
     },
-    ClickedNewThread: ($) => $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }).run(C.FocusComposer.make()),
+    ClickedNewThread: ($) =>
+      $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }).run(C.FocusComposer.make({ pane: "main" })),
     ToggledMessageMenu: ($, { messageId }) => {
       if ($.model.ui.menuFor === messageId) return $.evolve({ ui: (u) => ({ ...u, menuFor: null, readBy: null }) })
       const r = openMenu($.model, messageId)
@@ -830,8 +966,8 @@ export const App = Html.component({
     },
     CancelledEdit: ($) => $.evolve({ ui: (u) => ({ ...u, editing: null }) }),
     FailedEdit: ($, { messageId, body, reason }) => {
-      const t = withToast({ ...$.model, ui: { ...$.model.ui, editing: { messageId, body } } }, reason)
-      return $.set(t.model).run(...t.cmds)
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, editing: { messageId, body } } }, reason)
+      return $.set(toast.model).run(...toast.cmds)
     },
     ClickedDelete: ($, { messageId }) =>
       $.evolve({ ui: (u) => ({ ...u, menuFor: null }) }).run(C.Delete.make({ messageId })),
@@ -843,7 +979,7 @@ export const App = Html.component({
     ClickedOpenBotChat: ($, { botId }) => $.run(C.OpenBotChat.make({ botId })),
     OpenedConversation: ($, { conversationId }) =>
       $.set(done($.model, Busy.createBot))
-        .evolve({ ui: (u) => ({ ...u, newQuery: "", newResults: [], newPicked: [] }) })
+        .evolve({ ui: (u) => ({ ...u, newOpen: false, newQuery: "", newResults: [], newPicked: [] }) })
         .run(go(Nav.Conversation.push({ params: { conversationId } }))),
 
     // ---- bots and approvals ---------------------------------------------------------------
@@ -917,35 +1053,125 @@ export const App = Html.component({
     },
     SavedStatus: ($, { status }) => {
       const me = $.model.store.me
-      const t = withToast(
+      const toast = withToast(
         {
           ...$.model,
           store: { ...$.model.store, me: me ? { ...me, status } : me },
           ui: { ...$.model.ui, status: { emoji: "", text: "", clearAfter: "never" } },
         },
-        "Status updated",
+        t("me.statusUpdated"),
       )
-      return $.set(t.model).run(...t.cmds)
+      return $.set(toast.model).run(...toast.cmds)
     },
-    ChangedTheme: ($, { theme }) => $.evolve({ ui: (u) => ({ ...u, theme }) }).run(C.ApplyTheme.make({ theme })),
+    ChangedTheme: ($, { theme }) =>
+      $.evolve({ ui: (u) => ({ ...u, theme }) }).run(C.ApplyTheme.make({ mode: theme, theme: $.model.ui.chatTheme })),
+    ChangedChatTheme: ($, { theme }) =>
+      $.evolve({ ui: (u) => ({ ...u, chatTheme: theme, themeError: null }) }).run(
+        C.ApplyTheme.make({ mode: $.model.ui.theme, theme }),
+      ),
+    ChangedSystemScheme: ($, { dark }) =>
+      $.model.ui.theme === "system"
+        ? $.evolve({ dark }).run(C.ApplyTheme.make({ mode: "system", theme: $.model.ui.chatTheme }))
+        : $.evolve({ dark }),
+    ToggledThemePaste: ($) =>
+      $.evolve({ ui: (u) => ({ ...u, themePaste: u.themePaste === null ? "" : null, themeError: null }) }),
+    ChangedThemePaste: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, themePaste: value, themeError: null }) }),
+    SubmittedThemePaste: ($) => {
+      const theme = parseTheme($.model.ui.themePaste ?? "")
+      if (Option.isNone(theme))
+        return $.evolve({
+          ui: (u) => ({ ...u, themeError: t("themeNotJson") }),
+        })
+      return $.evolve({ ui: (u) => ({ ...u, chatTheme: theme.value, themePaste: null, themeError: null }) }).run(
+        C.ApplyTheme.make({ mode: $.model.ui.theme, theme: theme.value }),
+      )
+    },
+    ChangedProfileName: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, profileName: value, profileError: null }) }),
+    SubmittedProfileName: ($) => {
+      const me = $.model.store.me
+      const name = ($.model.ui.profileName ?? "").trim()
+      if (!me || $.model.ui.profileName === null || name === me.person.displayName) return $.model
+      if (name === "" || name.length > 60)
+        return $.evolve({ ui: (u) => ({ ...u, profileError: t("mySettings.nameLength") }) })
+      const r = once(
+        { ...$.model, ui: { ...$.model.ui, profileError: null } },
+        Busy.saveProfile,
+        C.UpdateProfile.make({ displayName: name }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    SavedProfile: ($, { person }) => {
+      const model = done($.model, Busy.saveProfile)
+      const p = withPhotos({
+        ...model,
+        store: applyLive(
+          model.store,
+          { _tag: "PersonChanged", person },
+          { openConversationId: openConversationId(model) },
+        ),
+        ui: { ...model.ui, profileError: null, profileName: null },
+      })
+      return $.set(p.model).run(...p.cmds)
+    },
+    FailedProfile: ($, { reason }) =>
+      $.set(done($.model, Busy.saveProfile)).evolve({ ui: (u) => ({ ...u, profileError: reason }) }),
+    ChangedPasswordField: ($, { field, value }) =>
+      $.evolve({ ui: (u) => ({ ...u, password: { ...u.password, [field]: value, error: null } }) }),
+    SubmittedPassword: ($) => {
+      const pw = $.model.ui.password
+      const error =
+        pw.current === ""
+          ? t("enterCurrentPassword")
+          : pw.next.length < 8
+            ? t("mySettings.passwordShort")
+            : pw.next !== pw.confirm
+              ? t("mySettings.passwordMismatch")
+              : null
+      if (error) return $.evolve({ ui: (u) => ({ ...u, password: { ...u.password, error } }) })
+      const r = once($.model, Busy.changePassword, C.ChangePassword.make({ current: pw.current, next: pw.next }))
+      return $.set(r.model).run(...r.cmds)
+    },
+    ChangedPassword: ($) => {
+      const model = done($.model, Busy.changePassword)
+      const toasted = withToast(
+        { ...model, ui: { ...model.ui, password: emptyPassword } },
+        t("mySettings.passwordChanged"),
+      )
+      return $.set(toasted.model).run(...toasted.cmds, C.LoadSessions.make())
+    },
+    FailedPassword: ($, { reason }) =>
+      $.set(done($.model, Busy.changePassword)).evolve({
+        ui: (u) => ({ ...u, password: { ...u.password, error: reason } }),
+      }),
+    LoadedSessions: ($, { sessions }) => $.evolve({ ui: (u) => ({ ...u, sessions }) }),
+    ClickedRevokeSession: ($, { sessionId }) =>
+      $.model.ui.sessions?.find((x) => x.id === sessionId)?.current
+        ? $.run(C.SignOut.make())
+        : $.run(C.RevokeSession.make({ sessionId })),
+    ClickedRevokeOtherSessions: ($) => $.run(C.RevokeOtherSessions.make()),
+    ChangedLocale: ($, { locale }) => $.evolve({ ui: (u) => ({ ...u, locale }) }).run(C.ApplyLocale.make({ locale })),
     LoadedMePage: ($, { connectors, bots }) => {
       const b = $.model.ui.bot
       const connectorId = b.connectorId || connectors[0]?.id || ""
       const needProjects = connectorId !== "" && !$.model.store.projects[connectorId]
-      return $.evolve({
-        store: (s) => ({
+      const s = $.model.store
+      const u = $.model.ui
+      const p = withPhotos({
+        ...$.model,
+        store: {
           ...s,
           connectors,
           bots,
           botStatus: { ...s.botStatus, ...Object.fromEntries(bots.map((x) => [x.bot.id, x.status])) },
-        }),
-        ui: (u) => ({
+        },
+        ui: {
           ...u,
           bot: { ...u.bot, connectorId },
           // The link was used: the new computer is in the list, so the command can go.
-          link: connectors.some((c) => !$.model.store.connectors.some((k) => k.id === c.id)) ? null : u.link,
-        }),
-      }).run(...(needProjects ? [C.LoadProjects.make({ connectorId })] : []))
+          link: connectors.some((c) => !s.connectors.some((k) => k.id === c.id)) ? null : u.link,
+        },
+      })
+      return $.set(p.model).run(...(needProjects ? [C.LoadProjects.make({ connectorId })] : []), ...p.cmds)
     },
     ClickedConnect: ($) => $.evolve({ ui: (u) => ({ ...u, copied: false }) }).run(C.CreateLink.make()),
     CreatedLink: ($, { link }) =>
@@ -957,11 +1183,11 @@ export const App = Html.component({
     ResetCopied: ($) => $.evolve({ ui: (u) => ({ ...u, copied: false }) }),
     ClickedCopy: ($, { text }) => $.run(C.CopyText.make({ text })),
     Copied: ($) => {
-      const t = withToast({ ...$.model, ui: { ...$.model.ui, copied: true } }, "Copied")
-      return $.set(t.model).run(...t.cmds, C.ResetCopied.make())
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, copied: true } }, t("common.copied"))
+      return $.set(toast.model).run(...toast.cmds, C.ResetCopied.make())
     },
     ClickedRevoke: ($, { connectorId }) => {
-      const name = $.model.store.connectors.find((c) => c.id === connectorId)?.name ?? "this computer"
+      const name = $.model.store.connectors.find((c) => c.id === connectorId)?.name ?? t("thisComputer")
       return $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.ConfirmRevoke({ connectorId, name }) }) })
     },
     ConfirmedRevoke: ($, { connectorId }) =>
@@ -993,25 +1219,46 @@ export const App = Html.component({
       )
     },
     SavedBot: ($) => {
-      const t = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, "Bot saved")
-      return $.set(t.model).run(...t.cmds, C.LoadMePage.make())
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("botSettings.saved"))
+      return $.set(toast.model).run(...toast.cmds, C.LoadMePage.make())
     },
     DeletedBot: ($) => {
-      const t = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, "Bot deleted")
-      return $.set(t.model).run(...t.cmds, C.LoadMePage.make())
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("botSettings.deleted"))
+      return $.set(toast.model).run(...toast.cmds, C.LoadMePage.make())
     },
     LoadedRules: ($, { botId, rules }) => $.evolve({ store: (s) => ({ ...s, rules: { ...s.rules, [botId]: rules } }) }),
+    PickedAccountPhoto: ($, { botId, files: [file] }) =>
+      file
+        ? $.evolve({ ui: (u) => ({ ...u, photoError: null }) }).run(C.SetAccountPhoto.make({ botId, file }))
+        : $.model,
+    ClickedRemoveAccountPhoto: ($, { botId }) =>
+      $.evolve({ ui: (u) => ({ ...u, photoError: null }) }).run(C.SetAccountPhoto.make({ botId, file: null })),
+    SavedMyPhoto: ($, { person }) => {
+      const p = withPhotos(withAccount($.model, { person }))
+      return $.set(p.model).run(...p.cmds)
+    },
+    SavedBotPhoto: ($, { bot }) => {
+      const p = withPhotos(withAccount($.model, { bot }))
+      return $.set(p.model).run(...p.cmds)
+    },
+    FailedAccountPhoto: ($, { botId, reason }) => $.evolve({ ui: (u) => ({ ...u, photoError: { botId, reason } }) }),
     ClickedRemoveRule: ($, { botId, ruleId }) => $.run(C.RemoveRule.make({ botId, ruleId })),
     ClickedDeleteBot: ($, { botId }) => $.run(C.DeleteBot.make({ botId })),
 
     // ---- new ---------------------------------------------------------------------------
+    ClickedNew: ($, { kind }) =>
+      $.evolve({ ui: (u) => ({ ...u, newOpen: true, newKind: kind ?? u.newKind }) }).run(C.LoadMePage.make()),
+    ClosedNew: ($) => $.evolve({ ui: (u) => ({ ...u, newOpen: false }) }),
     ChangedNewKind: ($, { kind }) => $.evolve({ ui: (u) => ({ ...u, newKind: kind, newPicked: [] }) }),
     ChangedNewQuery: ($, { value }) =>
       value.trim().length >= 2
         ? $.evolve({ ui: (u) => ({ ...u, newQuery: value }) }).run(C.SearchPeople.make({ query: value.trim() }))
         : $.evolve({ ui: (u) => ({ ...u, newQuery: value, newResults: [] }) }),
-    LoadedPeople: ($, { query, people }) =>
-      query === $.model.ui.newQuery.trim() ? $.evolve({ ui: (u) => ({ ...u, newResults: people }) }) : $.model,
+    LoadedPeople: ($, { query, people }) => {
+      if (query !== $.model.ui.newQuery.trim()) return $.model
+      const p = withPhotos({ ...$.model, ui: { ...$.model.ui, newResults: people } })
+      return $.set(p.model).run(...p.cmds)
+    },
     ToggledPick: ($, { person }) => {
       if ($.model.ui.newKind === "chat") return $.run(C.OpenChat.make({ personId: person.person.id }))
       return $.evolve({
@@ -1040,7 +1287,15 @@ export const App = Html.component({
     OpenedGroup: ($, { groupId }) =>
       $.set(done($.model, Busy.createGroup, Busy.join))
         .evolve({
-          ui: (u) => ({ ...u, newGroupName: "", newRoomName: "general", newPicked: [], newQuery: "", newResults: [] }),
+          ui: (u) => ({
+            ...u,
+            newOpen: false,
+            newGroupName: "",
+            newRoomName: "general",
+            newPicked: [],
+            newQuery: "",
+            newResults: [],
+          }),
         })
         .run(go(Nav.Group.push({ params: { groupId } }))),
     ChangedBotField: ($, { field, value }) => {
@@ -1062,8 +1317,8 @@ export const App = Html.component({
       const b = $.model.ui.bot
       const projectId = b.projectId || $.model.store.projects[b.connectorId]?.[0]?.id || ""
       if (!b.connectorId || !projectId || !isBotHandle(b.handle) || b.displayName.trim() === "") {
-        const t = withToast($.model, BOT_FORM_ERROR)
-        return $.set(t.model).run(...t.cmds)
+        const toast = withToast($.model, botFormError())
+        return $.set(toast.model).run(...toast.cmds)
       }
       const r = once(
         $.model,
@@ -1090,6 +1345,7 @@ export const App = Html.component({
   subscriptions: ({ model }) => [
     Router.subscription(AppRoute, model.route, (route) => Message.ChangedRoute({ route })),
     HtmlSubscription.onMediaQuery("(max-width: 767px)", (mobile) => Message.ChangedViewport({ mobile })),
+    HtmlSubscription.onMediaQuery("(prefers-color-scheme: dark)", (dark) => Message.ChangedSystemScheme({ dark })),
     HtmlSubscription.onWindow("resize", ({ width }) => Message.ResizedWindow({ width })),
     model.boot === "signed-in" &&
       Subscription.make(
@@ -1133,7 +1389,7 @@ export const App = Html.component({
       : []),
     // No live event for a new computer: while a link is on screen, look for it every few seconds.
     model.boot === "signed-in" &&
-      model.route._tag === "Me" &&
+      settingsRoute(model.route) !== null &&
       model.ui.link !== null &&
       !model.ui.linkExpired &&
       Subscription.make(

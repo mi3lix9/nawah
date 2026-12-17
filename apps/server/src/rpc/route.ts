@@ -16,10 +16,10 @@ const rpcSocket = Effect.gen(function* () {
   const ticket = new URL(request.url, "http://localhost").searchParams.get("ticket")
   const redeemed = ticket ? yield* auth.redeemTicket(ticket).pipe(Effect.option) : null
   if (!redeemed || redeemed._tag === "None") return HttpServerResponse.empty({ status: 401 })
-  const { personId, sessionHash } = redeemed.value
+  const { personId, sessionHash, sessionId } = redeemed.value
 
   // A server and a handler set per socket: the handlers close over this socket's CurrentPerson.
-  const person = Layer.succeed(CurrentPerson, { personId })
+  const person = Layer.succeed(CurrentPerson, { personId, sessionId })
   return yield* Effect.scoped(Effect.flatMap(RpcServer.toHttpEffectWebsocket(NawahRpcs), (upgrade) => upgrade)).pipe(
     Effect.provide(NawahRpcs.toLayer(handlers).pipe(Layer.provide(person))),
     Effect.provide(RpcSerialization.layerJson),

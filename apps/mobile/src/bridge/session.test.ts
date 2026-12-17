@@ -66,6 +66,7 @@ const message = (over: Partial<Message>): Message =>
     body: "hi",
     threadRootId: null,
     alsoSentToRoom: false,
+    replyTo: null,
     mentions: [],
     reactions: [],
     replyCount: 0,

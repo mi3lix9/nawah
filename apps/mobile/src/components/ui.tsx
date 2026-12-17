@@ -1,7 +1,8 @@
 import { type Dot, initials } from "@nawah/ui/names"
 import { SymbolView, type SymbolViewProps } from "expo-symbols"
 import type { ReactNode } from "react"
-import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native"
+import { I18nManager, Image, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native"
+import { t } from "../i18n/index.ts"
 import { type Colors, radius, useColors } from "../theme.ts"
 
 /** The web's `Icon` names, as SF Symbols and Material Symbols. */
@@ -13,7 +14,7 @@ const icons = {
   logout: { ios: "rectangle.portrait.and.arrow.right", android: "logout" },
   copy: { ios: "doc.on.doc", android: "content_copy" },
   check: { ios: "checkmark", android: "check" },
-  clock: { ios: "clock", android: "schedule" },
+  reply: { ios: "arrowshape.turn.up.left", android: "reply" },
   thread: { ios: "bubble.left.and.text.bubble.right", android: "forum" },
   send: { ios: "arrow.up", android: "send" },
   wrench: { ios: "wrench.and.screwdriver", android: "build" },
@@ -32,11 +33,30 @@ const icons = {
   chat: { ios: "bubble.left", android: "chat_bubble" },
   settings: { ios: "gearshape", android: "settings" },
   expand: { ios: "arrow.up.left.and.arrow.down.right", android: "open_in_full" },
+  chevronRight: { ios: "chevron.right", android: "chevron_right" },
+  person: { ios: "person.crop.circle", android: "account_circle" },
+  smile: { ios: "face.smiling", android: "mood" },
+  palette: { ios: "paintpalette", android: "palette" },
+  globe: { ios: "globe", android: "language" },
+  lock: { ios: "lock", android: "lock" },
+  emoji: { ios: "face.smiling", android: "mood" },
+  keyboard: { ios: "keyboard", android: "keyboard" },
+  backspace: { ios: "delete.left", android: "backspace" },
+  clock: { ios: "clock", android: "schedule" },
 } satisfies Record<string, Extract<SymbolViewProps["name"], object>>
+const MIRRORED = new Set<keyof typeof icons>(["back", "send", "logout", "reply", "backspace", "chevronRight"])
 
 export const Icon = ({ name, size = 18, color }: { name: keyof typeof icons; size?: number; color?: string }) => {
   const c = useColors()
-  return <SymbolView name={icons[name]} size={size} tintColor={color ?? c.ink2} />
+  return (
+    <SymbolView
+      name={icons[name]}
+      size={size}
+      tintColor={color ?? c.ink2}
+      // Arrows that point along the reading direction turn around right-to-left.
+      style={I18nManager.isRTL && MIRRORED.has(name) ? s.mirror : undefined}
+    />
+  )
 }
 
 /** `packages/ui` StatusDot colors. */
@@ -68,7 +88,7 @@ export const StatusDot = ({ dot, size = 10 }: { dot: Dot; size?: number }) => {
   )
 }
 
-/** The web's Avatar: initials on a color, round for people and Bots, a rounded square for Groups. */
+/** The web's Avatar: a photo, or initials on a color; round for people and Bots, a rounded square for Groups. */
 export const Avatar = (o: {
   name: string
   color: string
@@ -76,25 +96,28 @@ export const Avatar = (o: {
   size?: number
   dot?: Dot | null
   bot?: boolean
+  /** A photo (data URI) in place of the initials tile. */
+  uri?: string | null
 }) => {
   const size = o.size ?? 40
+  const borderRadius = o.shape === "square" ? Math.round(size * 0.28) : 999
   return (
     <View style={{ width: size, height: size }} importantForAccessibility="no-hide-descendants">
-      <View
-        style={[
-          s.avatar,
-          {
-            borderRadius: o.shape === "square" ? Math.round(size * 0.28) : 999,
-            backgroundColor: o.color,
-          },
-        ]}
-      >
-        {o.bot ? (
-          <Icon name="bot" size={Math.round(size * 0.5)} color="#ffffff" />
-        ) : (
-          <Text style={[s.initials, { fontSize: Math.round(size * 0.38) }]}>{initials(o.name)}</Text>
-        )}
-      </View>
+      {o.uri ? (
+        <Image
+          source={{ uri: o.uri }}
+          accessibilityIgnoresInvertColors
+          style={{ width: size, height: size, borderRadius }}
+        />
+      ) : (
+        <View style={[s.avatar, { borderRadius, backgroundColor: o.color }]}>
+          {o.bot ? (
+            <Icon name="bot" size={Math.round(size * 0.5)} color="#ffffff" />
+          ) : (
+            <Text style={[s.initials, { fontSize: Math.round(size * 0.38) }]}>{initials(o.name)}</Text>
+          )}
+        </View>
+      )}
       {o.dot ? (
         <View style={s.dot}>
           <StatusDot dot={o.dot} size={Math.max(9, Math.round(size * 0.27))} />
@@ -109,7 +132,7 @@ export const BotBadge = () => {
   return (
     <View style={[s.botBadge, { backgroundColor: c.botSoft }]}>
       <Icon name="bot" size={11} color={c.bot} />
-      <Text style={[s.botBadgeText, { color: c.bot }]}>BOT</Text>
+      <Text style={[s.botBadgeText, { color: c.bot }]}>{t("badge.bot")}</Text>
     </View>
   )
 }
@@ -176,9 +199,10 @@ export const ErrorText = ({ children }: { children: ReactNode }) => {
 }
 
 const s = StyleSheet.create({
+  mirror: { transform: [{ scaleX: -1 }] },
   avatar: { flex: 1, alignItems: "center", justifyContent: "center" },
   initials: { color: "#ffffff", fontWeight: "600" },
-  dot: { position: "absolute", right: -3, bottom: -3 },
+  dot: { position: "absolute", end: -3, bottom: -3 },
   botBadge: {
     flexDirection: "row",
     alignItems: "center",

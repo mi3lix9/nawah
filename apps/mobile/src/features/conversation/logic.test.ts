@@ -7,10 +7,13 @@ import {
   botChatStop,
   bubbleSide,
   listRows,
+  oneLine,
   opensThread,
   type Pending,
   placeholderFor,
   repliesLabel,
+  replyQuote,
+  rowIndexOf,
   stepsChipWords,
   threadName,
   threadTitleInput,
@@ -30,6 +33,7 @@ const msg = (o: { readonly [K in keyof Message]?: unknown } & { id: string; seq:
     body: "hi",
     threadRootId: null,
     alsoSentToRoom: false,
+    replyTo: null,
     mentions: [],
     reactions: [],
     replyCount: 0,
@@ -315,5 +319,34 @@ describe("unreadSettled", () => {
     expect(unreadSettled(list, 4, o)).toBe(true)
     expect(unreadSettled(list, 1, { ...o, hasOlder: false })).toBe(true)
     expect(unreadSettled(list, 1, { ...o, pages: 3 })).toBe(true)
+  })
+})
+
+describe("reply quote", () => {
+  const store: Store = {
+    ...base,
+    conversations: {
+      c2: { conversation: { id: "c2", kind: "chat" }, members: { people: [me, sara], bots: [] } } as never,
+    },
+  }
+  it("squeezes the excerpt to one line", () => {
+    expect(oneLine("  Login\n\nis   broken \n")).toBe("Login is broken")
+    expect(
+      replyQuote(store, { id: "m1", authorId: "p_sara", excerpt: "Login\nbroken", deleted: false } as never),
+    ).toEqual({ name: "Sara Haddad", text: "Login broken", deleted: false })
+  })
+  it("says Message deleted once the quoted message is deleted", () => {
+    expect(replyQuote(store, { id: "m1", authorId: "p_sara", excerpt: "", deleted: true } as never)).toMatchObject({
+      text: "Message deleted",
+      deleted: true,
+    })
+  })
+  it("finds the quoted message's row in the newest-first list, -1 when not loaded", () => {
+    const rows = [
+      ...listRows([msg({ id: "m1", seq: 1 }), msg({ id: "m2", seq: 2 })], [], { readSeq: null, meId: "p_me", now: T0 }),
+    ].reverse()
+    expect(rowIndexOf(rows, "m1")).toBe(rows.length - 2)
+    expect(rowIndexOf(rows, "m2")).toBe(0)
+    expect(rowIndexOf(rows, "gone")).toBe(-1)
   })
 })

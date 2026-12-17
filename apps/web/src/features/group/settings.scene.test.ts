@@ -12,7 +12,7 @@ import { ackComposers } from "../conversation/editor.testing.ts"
 
 const person = (id: string, name: string) =>
   ({
-    person: { id, handle: id.slice(2), displayName: name, avatarColor: "#0f766e", createdAt: 0 },
+    person: { id, handle: id.slice(2), displayName: name, avatarColor: "#0f766e", photoUpdatedAt: null, createdAt: 0 },
     status: { presence: "online", dnd: false, custom: null },
   }) as unknown as PersonWithStatus
 const ali = person("p_ali", "Ali")
@@ -99,9 +99,9 @@ const dialog = HtmlLocator.role("dialog", { name: "Group settings" })
 describe("New (Groups only)", () => {
   it.effect("has no Group chat; New Group takes a name, people and a first room named general", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.New() })
+      const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.Home() })
       const m = family()
-      s.given({ ...m, route: AppRoute.New(), ui: { ...m.ui, newKind: "group" } })
+      s.given({ ...m, route: AppRoute.Home(), ui: { ...m.ui, newOpen: true, newKind: "group" } })
       s.expect(HtmlLocator.role("tab", { name: "Group chat" })).toBeAbsent()
       s.expect(Locator.text("Group chat")).toBeAbsent()
       s.expect(HtmlLocator.role("tab", { name: "Group" })).toHaveAttribute("aria-selected", "true")
@@ -193,6 +193,30 @@ describe("Group settings popup", () => {
       s.resolve(C.SetGroupPhoto, Message.FailedGroupSettings({ reason: "Group photos need a bucket (S3_*)" }))
       s.expect(dialog).toExist()
       s.expect(HtmlLocator.role("alert")).toHaveText("Group photos need a bucket (S3_*)")
+    }),
+  )
+
+  it.effect("quick actions: a member gets Invite, Add Bot and Leave but not Add room; Leave closes the popup", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ role: "member" }))
+      s.expect(Locator.text("2 members · 2 online")).toExist()
+      s.expect(HtmlLocator.role("button", { name: "Invite" })).toExist()
+      s.expect(HtmlLocator.role("button", { name: "Add Bot" })).toExist()
+      s.expect(HtmlLocator.role("button", { name: "Add room" })).toBeAbsent()
+      s.click(HtmlLocator.role("button", { name: "Leave" }))
+        .expectExact(C.Leave)
+        .resolve(C.Leave, Message.Ignored())
+      s.expect(dialog).toBeAbsent()
+    }),
+  )
+
+  it.effect("the owner has Add room and no Leave", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ role: "owner" }))
+      s.expect(HtmlLocator.role("button", { name: "Add room" })).toExist()
+      s.expect(HtmlLocator.role("button", { name: "Leave" })).toBeAbsent()
     }),
   )
 })

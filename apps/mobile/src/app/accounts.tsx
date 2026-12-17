@@ -2,6 +2,7 @@ import { router } from "expo-router"
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native"
 import { useAccounts } from "../accounts/provider.tsx"
 import { Button } from "../components/ui.tsx"
+import { t } from "../i18n/index.ts"
 import { useColors } from "../theme.ts"
 
 /** Like Slack's workspace switcher: every signed-in account, on any server. */
@@ -30,17 +31,17 @@ export default function Accounts() {
                 {label(a)}
               </Text>
             </Pressable>
-            <Button kind="danger" label="Sign out" onPress={() => signOut(a.id)} />
+            <Button kind="danger" label={t("common.signOut")} onPress={() => signOut(a.id)} />
           </View>
         )
       }}
-      ListFooterComponent={<Button kind="plain" label="Add account" onPress={() => router.push("/sign-in")} />}
+      ListFooterComponent={<Button kind="plain" label={t("accounts.add")} onPress={() => router.push("/sign-in")} />}
     />
   )
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, paddingLeft: 16 },
+  row: { flexDirection: "row", alignItems: "center", borderBottomWidth: StyleSheet.hairlineWidth, paddingStart: 16 },
   main: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 12 },
   avatar: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
   initial: { color: "#ffffff", fontWeight: "700" },

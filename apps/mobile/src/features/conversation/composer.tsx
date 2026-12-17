@@ -1,4 +1,5 @@
-// The web's `Composer`: @mention autocomplete, "Also send to …", the length limit, and editing a message.
+// The web's `Composer`: @mention autocomplete, "Also send to …", the length limit, editing a message and
+// "Replying to …".
 import {
   applyMention,
   directory,
@@ -9,29 +10,22 @@ import {
   type Who,
   whoOf,
 } from "@nawah/client"
+import type { Message } from "@nawah/contracts"
 import { router, useFocusEffect } from "expo-router"
-import { type Ref, useCallback, useEffect, useRef, useState } from "react"
+import { type Ref, useCallback, useRef, useState } from "react"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { Keyboard, Pressable, StyleSheet, Switch, Text, type TextInputInstance, View } from "react-native"
+import { Pressable, StyleSheet, Switch, Text, type TextInputInstance, View } from "react-native"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { toast } from "../../components/toast.tsx"
-import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
+import { MemberAvatar } from "../photo/photo.tsx"
+import { BotBadge, Icon } from "../../components/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
+import { EmojiPanel, EmojiToggle, useEmojiPanel } from "./emoji-panel.tsx"
 import { useActions } from "./hooks.ts"
-import { draftKey, drafts } from "./local.ts"
+import { draftKey, drafts, sentFromEditor } from "./local.ts"
+import { oneLine } from "./logic.ts"
 import { FormatBar, MarkdownInput, useFormatting } from "./markdown-input.tsx"
-
-/** The gesture bar's height while the keyboard is closed; the keyboard covers it when open. */
-const useBottomInset = () => {
-  const inset = useSafeAreaInsets().bottom
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", () => setOpen(true))
-    const hide = Keyboard.addListener("keyboardDidHide", () => setOpen(false))
-    return () => (show.remove(), hide.remove())
-  }, [])
-  return open ? 0 : inset
-}
 
 export interface Editing {
   readonly messageId: string
@@ -45,11 +39,14 @@ export const Composer = (p: {
   alsoSendLabel: string | null
   editing: Editing | null
   onEditDone: () => void
+  /** The message this draft replies to, quoted above the input until sent or cancelled. */
+  replyTo: Message | null
+  onReplyDone: () => void
   inputRef?: Ref<TextInputInstance>
 }) => {
   const c = useColors()
   const { store } = useSessionState()
-  const bottom = useBottomInset()
+  const inset = useSafeAreaInsets().bottom
   const actions = useActions()
   const key = draftKey(p.conversationId, p.threadRootId)
   const [draft, setDraftState] = useState(() => drafts.get(key) ?? "")
@@ -73,6 +70,7 @@ export const Composer = (p: {
       const d = drafts.get(key) ?? ""
       setDraftState(d)
       if (d === "") setAlsoSend(false)
+      if (sentFromEditor.delete(key)) p.onReplyDone()
     }, [key]),
   )
 
@@ -112,16 +110,30 @@ export const Composer = (p: {
     lastTyping.current = 0
     const also = p.threadRootId !== null && alsoSend
     setAlsoSend(false)
-    void actions.send({ conversationId: p.conversationId, body, threadRootId: p.threadRootId, alsoSentToRoom: also })
+    const replyToId = p.replyTo?.id ?? null
+    p.onReplyDone()
+    void actions.send({
+      conversationId: p.conversationId,
+      body,
+      threadRootId: p.threadRootId,
+      alsoSentToRoom: also,
+      replyToId,
+    })
   }
 
   const formatting = useFormatting(text, setDraft)
+  const emoji = useEmojiPanel(text, setDraft, formatting)
+  // The gesture bar's height while neither the keyboard nor the panel covers it.
+  const bottom = emoji.covered ? 0 : inset
   const selected = formatting.sel.end > formatting.sel.start
   const tooLong = tooLongWords(text)
   return (
-    <View style={[s.wrap, { borderColor: c.rule, backgroundColor: c.bg, paddingBottom: 10 + bottom }]}>
+    <View style={[s.wrap, { borderColor: c.rule, backgroundColor: c.bg, paddingBottom: emoji.open ? 0 : 10 + bottom }]}>
       {candidates.length > 0 ? (
-        <View accessibilityLabel="Mention someone" style={[s.mentions, { borderColor: c.rule, backgroundColor: c.bg }]}>
+        <View
+          accessibilityLabel={t("composer.mention")}
+          style={[s.mentions, { borderColor: c.rule, backgroundColor: c.bg }]}
+        >
           {candidates.map((w) => (
             <Pressable
               key={w.id}
@@ -129,7 +141,7 @@ export const Composer = (p: {
               onPress={() => q && setDraft(applyMention(draft, q.start, w.handle))}
               style={({ pressed }) => [s.mention, pressed && { backgroundColor: c.selected }]}
             >
-              <Avatar name={w.name} color={w.color} size={26} bot={w.bot} />
+              <MemberAvatar member={w} name={w.name} color={w.color} bot={w.bot} size={26} />
               <Text style={[s.mentionName, { color: c.ink }]}>{w.name}</Text>
               {w.bot ? <BotBadge /> : null}
               <Text style={{ color: c.muted, fontSize: 14 }}>@{w.handle}</Text>
@@ -140,12 +152,33 @@ export const Composer = (p: {
       {editing ? (
         <View style={s.editBar}>
           <Icon name="edit" size={15} color={c.accent} />
-          <Text style={[s.editWords, { color: c.accent }]}>Edit message</Text>
+          <Text style={[s.editWords, { color: c.accent }]}>{t("composer.edit")}</Text>
           <Pressable accessibilityRole="button" onPress={p.onEditDone} hitSlop={8}>
-            <Text style={[s.editWords, { color: c.ink2 }]}>Cancel</Text>
+            <Text style={[s.editWords, { color: c.ink2 }]}>{t("common.cancel")}</Text>
           </Pressable>
         </View>
-      ) : p.alsoSendLabel && p.threadRootId ? (
+      ) : null}
+      {!editing && p.replyTo ? (
+        <View accessibilityLabel={t("body.reply")} style={[s.replyBar, { borderColor: c.accent }]}>
+          <View style={s.replyWords}>
+            <Text numberOfLines={1} style={[s.editWords, { color: c.accent }]}>
+              {t("composer.replyingTo", { name: whoOf(directory(store), p.replyTo.authorId).name })}
+            </Text>
+            <Text numberOfLines={1} style={{ color: c.muted, fontSize: 13 }}>
+              {oneLine(p.replyTo.body)}
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("composer.cancelReply")}
+            onPress={p.onReplyDone}
+            hitSlop={8}
+          >
+            <Icon name="close" size={18} color={c.muted} />
+          </Pressable>
+        </View>
+      ) : null}
+      {!editing && p.alsoSendLabel && p.threadRootId ? (
         <Pressable
           accessibilityRole="switch"
           accessibilityState={{ checked: alsoSend }}
@@ -162,18 +195,19 @@ export const Composer = (p: {
         </Text>
       ) : null}
       <View style={[s.box, { borderColor: c.ruleStrong, backgroundColor: c.bg }]}>
+        <EmojiToggle open={emoji.open} onPress={emoji.toggle} />
         <MarkdownInput
           inputRef={p.inputRef}
           value={text}
           onChangeText={setDraft}
-          placeholder={editing ? "Edit message" : p.placeholder}
+          placeholder={editing ? t("composer.edit") : p.placeholder}
           formatting={formatting}
           style={s.input}
         />
         {editing ? null : (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Open the full editor"
+            accessibilityLabel={t("composer.fullEditor")}
             hitSlop={6}
             onPress={() =>
               router.push({
@@ -183,6 +217,7 @@ export const Composer = (p: {
                   threadRootId: p.threadRootId ?? "",
                   placeholder: p.placeholder,
                   alsoSend: alsoSend ? "1" : "",
+                  replyToId: p.replyTo?.id ?? "",
                 },
               })
             }
@@ -193,7 +228,7 @@ export const Composer = (p: {
         )}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={editing ? "Save" : "Send"}
+          accessibilityLabel={editing ? t("common.save") : t("composer.send")}
           disabled={text.trim() === "" || overLimit(text)}
           onPress={submit}
           style={({ pressed }) => [
@@ -207,6 +242,7 @@ export const Composer = (p: {
       </View>
       {/* Under the box, above the keyboard: Android's own Cut/Copy menu opens above the selection. */}
       {selected ? <FormatBar floating onFormat={formatting.apply} /> : null}
+      {emoji.open ? <EmojiPanel {...emoji.panel} bottom={inset} /> : null}
     </View>
   )
 }
@@ -218,6 +254,16 @@ const s = StyleSheet.create({
   mentionName: { fontSize: 14, fontWeight: "500" },
   editBar: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4, paddingBottom: 6 },
   editWords: { fontSize: 14, fontWeight: "500" },
+  replyBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderStartWidth: 3,
+    marginHorizontal: 4,
+    marginBottom: 6,
+    paddingStart: 10,
+  },
+  replyWords: { flex: 1, minWidth: 0 },
   also: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 2, paddingBottom: 4 },
   tooLong: { paddingHorizontal: 4, paddingBottom: 4, fontSize: 14 },
   box: {
@@ -226,8 +272,8 @@ const s = StyleSheet.create({
     gap: 8,
     borderWidth: 1,
     borderRadius: 24,
-    paddingLeft: 16,
-    paddingRight: 6,
+    paddingStart: 6,
+    paddingEnd: 6,
     paddingVertical: 6,
   },
   input: {

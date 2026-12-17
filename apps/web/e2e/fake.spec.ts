@@ -146,13 +146,13 @@ test("others see whose approval it is, and no buttons", async ({ page }) => {
 })
 
 test("set a custom status", async ({ page }) => {
-  await open(page, "/me")
+  await open(page, "/settings/status")
   await page.getByRole("button", { name: "Emoji 🍽️" }).click()
   await page.getByRole("textbox", { name: "Status text" }).fill("At lunch")
   await page.getByRole("combobox", { name: "Clear after" }).selectOption("1h")
   await page.getByRole("button", { name: "Set status" }).click()
-  await expect(page.getByRole("heading", { name: "Ali Al-Shaikh" })).toBeVisible()
-  await expect(page.getByText("🍽️ At lunch").first()).toBeVisible()
+  await expect(page.getByRole("link", { name: "Profile: Ali Al-Shaikh" })).toContainText("🍽️ At lunch")
+  await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "My computers" }).click()
   await page.getByRole("button", { name: "Connect this computer" }).click()
   await expect(page.getByLabel("Connector command")).toContainText("bun packages/connector/src/bin.ts connect")
   await page.getByRole("region", { name: "My computers" }).scrollIntoViewIfNeeded()
@@ -242,14 +242,16 @@ test("a plain member gets no admin actions in someone else's Group", async ({ pa
   await expect(menu.getByRole("menuitem", { name: "Leave Group" })).toBeVisible()
 })
 
-test("desktop: no bottom bar; Inbox and Me are in the list header (SPEC §10.3)", async ({ page }) => {
+test("desktop: no bottom bar; Inbox and Settings are in the list header (SPEC §10.3)", async ({ page }) => {
   await open(page)
   await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden()
   const header = page.getByRole("complementary", { name: "Chats" })
   await header.getByRole("link", { name: /^Inbox, 1 unread$/ }).click()
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible()
-  await header.getByRole("link", { name: "Me", exact: true }).click()
-  await expect(page.getByRole("heading", { name: "Ali Al-Shaikh" })).toBeVisible()
+  await header.getByRole("link", { name: "Settings", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "Profile" })).toBeVisible()
+  await shot(page, "settings-desktop-light")
 })
 
 test("the page declares a favicon that loads, so browsers don't ask for /favicon.ico (Q5)", async ({ page }) => {
@@ -488,4 +490,110 @@ test("a transparent PNG becomes a Group photo on white, not black (T8)", async (
   expect(pixel[0]).toBeGreaterThan(240)
   expect(pixel[1]).toBeGreaterThan(240)
   expect(pixel[2]).toBeGreaterThan(240)
+})
+
+const token = (page: Page, name: string) =>
+  page.evaluate((n) => document.documentElement.style.getPropertyValue(`--${n}`), name)
+
+test("Settings › Chat: a gradient theme paints my bubbles and the wallpaper, and survives a reload", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "dark" })
+  await open(page, "/settings/chat")
+  await page.getByRole("radio", { name: "Sunset" }).click()
+  await expect(page.getByRole("radio", { name: "Sunset" })).toHaveAttribute("aria-checked", "true")
+  expect(await token(page, "bubble-me-bg")).toContain("linear-gradient")
+  expect(await token(page, "wallpaper")).toContain("linear-gradient")
+  await shot(page, "settings-chat-dark")
+  await page.reload()
+  await expect(page.getByRole("radio", { name: "Sunset" })).toHaveAttribute("aria-checked", "true")
+  expect(await token(page, "bubble-me-bg")).toContain("linear-gradient")
+  // A bad pasted theme says so and changes nothing.
+  await page.getByRole("button", { name: "Paste theme JSON" }).click()
+  await page.getByRole("textbox", { name: "Theme JSON" }).fill("{ nope")
+  await page.getByRole("button", { name: "Apply theme" }).click()
+  await expect(page.getByRole("alert")).toContainText("isn't theme JSON")
+  expect(await token(page, "bubble-me-bg")).toContain("linear-gradient")
+  await page.emulateMedia({ colorScheme: "light" })
+  await page.getByRole("region", { name: "Custom theme" }).scrollIntoViewIfNeeded()
+  await page.waitForTimeout(500) // let the scheme switch finish its color transitions before the shot
+  await shot(page, "settings-chat-custom-light")
+
+  await page.emulateMedia({ colorScheme: "dark" })
+  await page.getByRole("link", { name: /^Hussein Al-Hakim/ }).click()
+  const box = composer(page, /^Message Hussein/)
+  await box.fill("Gradient check")
+  await box.press("Enter")
+  const mine = page.locator(".bubble-me").filter({ hasText: "Gradient check" })
+  await expect(mine).toBeVisible()
+  expect(await mine.evaluate((e) => getComputedStyle(e).backgroundImage)).toContain("linear-gradient")
+  expect(await page.locator("[data-wallpaper]").evaluate((e) => getComputedStyle(e).backgroundImage)).toContain(
+    "linear-gradient",
+  )
+  await shot(page, "conversation-gradient-dark")
+})
+
+test("Settings on a phone: the list, then a page with Back", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await open(page)
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click()
+  const list = page.getByRole("navigation", { name: "Settings" })
+  await expect(list).toBeVisible()
+  await expect(page.getByRole("region", { name: "Profile" })).toBeHidden()
+  await shot(page, "settings-phone-list")
+  await list.getByRole("link", { name: "Security" }).click()
+  await expect(page.getByRole("region", { name: "Security" })).toBeVisible()
+  await expect(list).toBeHidden()
+  await expect(page.getByRole("listitem", { name: "This browser" })).toContainText("This device")
+  await shot(page, "settings-phone-security")
+  await page.getByRole("link", { name: "Back to Settings" }).click()
+  await expect(list).toBeVisible()
+})
+
+test("Settings › Security: a wrong current password is refused inline", async ({ page }) => {
+  await open(page, "/settings/security")
+  await page.getByLabel("Current password").fill("not it at all")
+  await page.getByLabel("New password", { exact: true }).fill("new password")
+  await page.getByLabel("Confirm new password").fill("new password")
+  await page.getByRole("button", { name: "Change password" }).click()
+  await expect(page.getByRole("alert")).toHaveText("Wrong password")
+  await shot(page, "settings-security")
+})
+
+test("Settings › Profile: a photo shows on the page and in the list header", async ({ page }) => {
+  await open(page, "/settings/profile")
+  const png = await page.evaluate(async () => {
+    const c = document.createElement("canvas")
+    c.width = c.height = 8
+    const ctx = c.getContext("2d")!
+    ctx.fillStyle = "#c2410c"
+    ctx.fillRect(0, 0, 8, 8)
+    const blob = await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), "image/png"))
+    return [...new Uint8Array(await blob.arrayBuffer())]
+  })
+  await page
+    .getByRole("group", { name: "Photo" })
+    .locator("input[type=file]")
+    .setInputFiles({ name: "me.png", mimeType: "image/png", buffer: Buffer.from(png) })
+  await expect(page.getByRole("img", { name: "My photo" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Settings", exact: true }).locator("img")).toBeVisible()
+  await page.getByRole("button", { name: "Remove photo" }).click()
+  await expect(page.getByRole("img", { name: "My photo" })).toBeHidden()
+})
+
+test("New opens a popup over the chat; Escape closes it, then leaves the chat", async ({ page }) => {
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#general/ }).click()
+  await expect(composer(page, "Message #general")).toBeVisible()
+  await page.getByRole("button", { name: "New Chat, Group or Bot" }).click()
+  const dialog = page.getByRole("dialog", { name: "New" })
+  await expect(dialog.getByRole("tab", { name: "Chat" })).toBeVisible()
+  await shot(page, "new-popup")
+  await page.keyboard.press("Escape")
+  await expect(dialog).toBeHidden()
+  await expect(composer(page, "Message #general")).toBeVisible()
+  await composer(page, "Message #general").click()
+  await page.keyboard.press("Escape")
+  await expect(composer(page, "Message #general")).toBeHidden()
+  await expect(page).toHaveURL(/#\/$/)
 })

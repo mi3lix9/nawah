@@ -46,7 +46,7 @@ Open <http://localhost:4411>. Stop with `Ctrl+C`; remove the database with `dock
 
 Bots run on your computer, through the connector. Make sure T3 Code is running first.
 
-1. In the app, open **Me → My computers → Get the command**. It shows a one-use link code, valid for 10 minutes.
+1. In the app, open **Settings → My computers → Get the command**. It shows a one-use link code, valid for 10 minutes.
 2. In this repo, run the connector:
 
    ```sh

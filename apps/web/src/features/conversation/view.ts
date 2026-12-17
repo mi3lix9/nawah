@@ -1,5 +1,5 @@
-import { MAX_BODY, type Message as ChatMessage } from "@nawah/contracts"
-import { Avatar, BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
+import { MAX_BODY, type Message as ChatMessage, type ReplyTo } from "@nawah/contracts"
+import { BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -18,6 +18,8 @@ import {
   whoOf,
 } from "../../app/select.ts"
 import {
+  EMOJI_CATEGORIES,
+  type Emoji,
   type Format,
   firstUnread,
   readByLabel,
@@ -28,14 +30,27 @@ import {
   parseMarkdown,
   type ReceiptState,
   sameId,
+  searchEmoji,
+  tClient,
+  tooLongWords,
 } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip, StepsDetails } from "../bot/view.ts"
 import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
-import { GroupAvatar } from "../group/photo.ts"
+import { GroupAvatar, PersonAvatar, WhoAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
 import { Markdown, mentionedHandles } from "./markdown.ts"
-import { draftTarget, mentionCandidates, mentionMembers, mentionQuery, overLimit, pendingIn } from "./update.ts"
+import {
+  draftTarget,
+  findMessage,
+  mentionCandidates,
+  mentionMembers,
+  mentionQuery,
+  overLimit,
+  pendingIn,
+  threadKey,
+} from "./update.ts"
+import { t } from "../../i18n.ts"
 
 type H = Html.H<Message>
 
@@ -44,9 +59,9 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
   const c = view.conversation
   const back = (href: string) =>
     h.a
-      .attrs({ href, "aria-label": "Back" })
+      .attrs({ href, "aria-label": t("common.back") })
       .class(
-        "-ml-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-[var(--hover)] md:hidden",
+        "-ms-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-[var(--hover)] md:hidden",
       )
       .children(Icon(h, "back", 20))
   if (c.kind === "bot-chat") return BotHeader(h, model, view, back(AppRoute.Home.href()))
@@ -61,20 +76,20 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
         : h.span
             .class("flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--surface-2)] text-[var(--muted)]")
             .children(Icon(h, "hash", 20)),
-      h.div
-        .class("min-w-0")
-        .children(
-          h.h2
-            .class("truncate text-[17px] font-semibold")
-            .children(single && group ? group.group.name : (room?.name ?? "room")),
-          h.p
-            .class("truncate text-xs text-[var(--muted)]")
-            .children(
-              single
-                ? `${view.members.people.length} member${view.members.people.length === 1 ? "" : "s"}`
-                : [group?.group.name, room?.topic].filter(Boolean).join(" · "),
-            ),
-        ),
+      h.div.class("min-w-0").children(
+        h.h2
+          .attr("dir", "auto")
+          .class("truncate text-[17px] font-semibold")
+          .children(single && group ? group.group.name : (room?.name ?? t("room"))),
+        h.p
+          .attr("dir", "auto")
+          .class("truncate text-xs text-[var(--muted)]")
+          .children(
+            single
+              ? t("group.members", { count: view.members.people.length })
+              : [group?.group.name, room?.topic].filter(Boolean).join(" · "),
+          ),
+      ),
       // A one-room Group has no rooms sidebar, so its menu lives here.
       single && group ? [h.span.class("flex-1"), GroupMenuButton(h, model), GroupMenu(h, model, group)] : null,
     )
@@ -82,32 +97,31 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
   const other = view.members.people.find((p) => !sameId(p.person.id, model.store.me?.person.id))
   const presence = other ? presenceOf(model.store, other) : "offline"
   const custom = other ? customOf(model.store, other) : null
-  return h.header
-    .class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3")
-    .children(
-      back(AppRoute.Home.href()),
-      other
-        ? Avatar(h, { name: other.person.displayName, color: other.person.avatarColor, size: 40, dot: presence })
-        : null,
-      h.div
-        .class("min-w-0")
+  return h.header.class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3").children(
+    back(AppRoute.Home.href()),
+    other ? PersonAvatar(h, model, other.person, { size: 40, dot: presence }) : null,
+    h.div.class("min-w-0").children(
+      h.h2
+        .attr("dir", "auto")
+        .class("truncate text-[17px] font-semibold")
+        .children(other?.person.displayName ?? t("home.chat")),
+      h.p
+        .attr("dir", "auto")
+        .class("truncate text-xs text-[var(--muted)]")
         .children(
-          h.h2.class("truncate text-[17px] font-semibold").children(other?.person.displayName ?? "Chat"),
-          h.p
-            .class("truncate text-xs text-[var(--muted)]")
-            .children(
-              [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
-                .filter(Boolean)
-                .join(" · "),
-            ),
+          [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
+            .filter(Boolean)
+            .join(" · "),
         ),
-    )
+    ),
+  )
 }
 
+/** Inside the bubble, Telegram-style: pills tinted from the bubble's own ink, mine outlined. */
 const Reactions = (h: H, model: Model, m: ChatMessage) =>
   m.reactions.length === 0
     ? null
-    : h.div.class("mt-1 flex flex-wrap gap-1").children(
+    : h.div.class("flex flex-wrap gap-1.5 py-0.5").children(
         m.reactions.map((r) => {
           const mine = r.memberIds.some((id) => sameId(id, model.store.me?.person.id))
           return h.button
@@ -117,11 +131,13 @@ const Reactions = (h: H, model: Model, m: ChatMessage) =>
               "aria-label": `${r.emoji} ${r.memberIds.length}`,
             })
             .class(
-              "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs",
-              mine ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--rule)] bg-[var(--surface)]",
+              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-sm",
+              mine
+                ? "bg-[color-mix(in_srgb,currentColor_22%,transparent)] ring-1 ring-current"
+                : "bg-[color-mix(in_srgb,currentColor_10%,transparent)] hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
             )
             .on("click", Message.ClickedReact({ messageId: m.id, emoji: r.emoji, on: !mine }))
-            .children(r.emoji, h.span.class("text-[var(--muted)]").children(String(r.memberIds.length)))
+            .children(r.emoji, h.span.class("tabular-nums").children(String(r.memberIds.length)))
         }),
       )
 
@@ -132,7 +148,12 @@ const GLYPHS = {
   read: ["M1 12.5l4.5 4.5L14 7.5", "M11.5 16l1 1L22 7.5"],
   pending: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"],
 } as const
-const RECEIPT_WORDS = { sent: "Sent", delivered: "Delivered", read: "Read", pending: "Sending" } as const
+const RECEIPT_WORDS = {
+  sent: "receipt.sent",
+  delivered: "receipt.delivered",
+  read: "receipt.read",
+  pending: "receipt.sending",
+} as const
 
 const Glyph = (h: H, state: keyof typeof GLYPHS, size = 16) =>
   h.svg
@@ -175,7 +196,9 @@ const Meta = (
             .attrs({
               "data-faces": "",
               "aria-label": faces
-                ? `Read by ${names.join(", ")}${faces.more ? ` and ${faces.more} more` : ""}`
+                ? faces.more
+                  ? tClient("receipt.readByNamesMore", { names: names.join(", "), more: faces.more })
+                  : tClient("receipt.readByNames", { names: names.join(", ") })
                 : undefined,
             })
             .class("flex h-4 w-12 items-center justify-end")
@@ -185,10 +208,10 @@ const Meta = (
                     ...faces.memberIds.map((id) => {
                       const w = whoOf(dir, id)
                       return h.span
-                        .class("-ml-1.5 rounded-full ring-1 ring-[var(--accent)] first:ml-0")
-                        .children(Avatar(h, { name: w.name, color: w.color, size: 14, bot: w.bot }))
+                        .class("-ms-1.5 rounded-full ring-1 ring-[var(--bubble-me)] first:ms-0")
+                        .children(WhoAvatar(h, model, w, { size: 14 }))
                     }),
-                    faces.more > 0 ? h.span.class("ml-0.5 text-[10px] opacity-80").children(`+${faces.more}`) : null,
+                    faces.more > 0 ? h.span.class("ms-0.5 text-[10px] opacity-80").children(`+${faces.more}`) : null,
                   ]
                 : null,
             )
@@ -198,11 +221,11 @@ const Meta = (
         .attrs({
           "data-receipt": o.state ?? "none",
           role: o.state ? "img" : undefined,
-          "aria-label": o.state ? RECEIPT_WORDS[o.state] : undefined,
+          "aria-label": o.state ? tClient(RECEIPT_WORDS[o.state]) : undefined,
         })
         .class(
           "inline-flex h-4 w-4 items-center justify-center",
-          o.state === "read" ? "text-[var(--read)]" : "opacity-60",
+          o.state === "read" ? "text-[var(--bubble-me-read)]" : "opacity-60",
         )
         .children(o.state ? Glyph(h, o.state) : null),
     )
@@ -219,21 +242,26 @@ const ReadBy = (h: H, model: Model, m: ChatMessage) => {
     .class("border-b border-[var(--rule)] pb-1")
     .children(
       h.button
-        .attrs({ type: "button", role: "menuitem", "aria-expanded": rb?.open ? "true" : "false", title: "Read by" })
-        .class("flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-[var(--hover)]")
+        .attrs({
+          type: "button",
+          role: "menuitem",
+          "aria-expanded": rb?.open ? "true" : "false",
+          title: tClient("receipt.readBy"),
+        })
+        .class("flex w-full items-center gap-2 px-3 py-2 text-start hover:bg-[var(--hover)]")
         .on("click", Message.ToggledReadBy())
         .children(
           Glyph(h, "read"),
           h.span.class("flex-1").children(label),
-          Icon(h, rb?.open ? "chevronDown" : "chevronRight", 14),
+          h.span.class("rtl:-scale-x-100").children(Icon(h, rb?.open ? "chevronDown" : "chevronRight", 14)),
         ),
       rb?.open
         ? h.div
-            .attrs({ role: "group", "aria-label": "Read by" })
+            .attrs({ role: "group", "aria-label": tClient("receipt.readBy") })
             .class("max-h-56 overflow-y-auto")
             .children(
               list === null
-                ? h.p.attr("role", "status").class("px-3 py-2 text-[var(--muted)]").children("Loading…")
+                ? h.p.attr("role", "status").class("px-3 py-2 text-[var(--muted)]").children(tClient("common.loading"))
                 : list.map((r) => {
                     const w = whoOf(dir, r.memberId)
                     return h.div
@@ -241,7 +269,7 @@ const ReadBy = (h: H, model: Model, m: ChatMessage) => {
                       .attrs({ role: "menuitem", "aria-disabled": "true" })
                       .class("flex items-center gap-2 px-3 py-1.5")
                       .children(
-                        Avatar(h, { name: w.name, color: w.color, size: 24, bot: w.bot }),
+                        WhoAvatar(h, model, w, { size: 24 }),
                         h.span.class("min-w-0 flex-1 truncate").children(w.name),
                         h.span.class("text-xs text-[var(--muted)] tabular-nums").children(receiptWords(r)),
                       )
@@ -251,6 +279,54 @@ const ReadBy = (h: H, model: Model, m: ChatMessage) => {
     )
 }
 
+/** The bubble's footer under a divider: "8 replies · title ›" opens the thread. */
+const Replies = (h: H, m: ChatMessage, mine: boolean) =>
+  h.button
+    .attr("type", "button")
+    .class(
+      "-mx-3 -mb-1.5 mt-0.5 flex min-w-48 items-center gap-2 rounded-b-2xl border-t border-[color-mix(in_srgb,currentColor_15%,transparent)] px-3 py-2 text-sm font-medium hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]",
+      !mine && "text-[var(--accent)]",
+    )
+    .on("click", Message.ClickedOpenThread({ rootId: m.id }))
+    .children(
+      Icon(h, "thread", 16),
+      t("replies.count", { count: m.replyCount }),
+      m.threadTitle
+        ? h.span
+            .attr("dir", "auto")
+            .class("max-w-64 min-w-0 truncate font-normal opacity-75", !mine && "text-[var(--ink-2)]")
+            .children(`· ${m.threadTitle}`)
+        : null,
+      h.span.class("ms-auto rtl:-scale-x-100").children(Icon(h, "chevronRight", 16)),
+    )
+
+/** The composer a reply to `m` goes in: its thread's when shown in a thread pane, else the main one. */
+const replyKey = (m: ChatMessage, inThread: boolean) =>
+  inThread ? threadKey(m.threadRootId ?? m.id) : (m.conversationId as string)
+
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
+
+/** The quoted message above a reply's body; it shows the original in `pane` when clicked. */
+const Quote = (h: H, model: Model, q: ReplyTo, pane: "main" | "thread") =>
+  h.button
+    .attrs({
+      type: "button",
+      "aria-label": t("showMessageFrom", { name: whoOf(directory(model.store), q.authorId).name }),
+    })
+    .class(
+      "flex w-full min-w-0 flex-col rounded-lg border-s-2 border-current bg-[color-mix(in_srgb,currentColor_10%,transparent)] px-2 py-1 text-start text-[13px] leading-snug hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
+    )
+    .on("click", Message.ClickedQuote({ messageId: q.id, pane }))
+    .children(
+      h.span
+        .attr("dir", "auto")
+        .class("truncate font-semibold")
+        .children(whoOf(directory(model.store), q.authorId).name),
+      q.deleted
+        ? h.span.class("italic opacity-75").children(tClient("message.deleted"))
+        : h.span.attr("dir", "auto").class("truncate opacity-80").children(oneLine(q.excerpt)),
+    )
+
 const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: boolean, mine: boolean) => {
   const open = model.ui.menuFor === m.id
   const readBy = open && !inThread && messageReceipt(model.store, m.conversationId, m) !== null
@@ -258,46 +334,56 @@ const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: 
     .class(
       "absolute -top-4 z-10 flex items-center rounded-full border border-[var(--rule)] bg-[var(--bg)] p-0.5 shadow-sm",
       // Opposite the bubble, so it covers no name or text; hidden, it mustn't catch clicks meant for the row above.
-      mine ? "left-4" : "right-4",
+      mine ? "inset-s-4" : "inset-e-4",
       open
         ? "opacity-100"
         : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100",
     )
     .children(
       h.button
-        .attrs({ type: "button", "aria-label": "React with 👍", title: "React with 👍" })
+        .attrs({
+          type: "button",
+          "aria-label": t("body.react", { emoji: "👍" }),
+          title: t("body.react", { emoji: "👍" }),
+        })
         .class("h-7 w-7 rounded-full text-sm hover:bg-[var(--hover)]")
         .on("click", Message.ClickedReact({ messageId: m.id, emoji: "👍", on: true }))
         .children("👍"),
+      IconButton(h, { label: t("body.reply"), icon: "reply", size: 16 })
+        .class("h-7 w-7")
+        .on("click", Message.ClickedReply({ draftKey: replyKey(m, inThread), messageId: m.id })),
       inThread
         ? null
-        : IconButton(h, { label: "Reply in thread", icon: "thread", size: 16 })
+        : IconButton(h, { label: t("body.replyInThread"), icon: "thread", size: 16 })
             .class("h-7 w-7")
             .on("click", Message.ClickedOpenThread({ rootId: m.id })),
-      IconButton(h, { label: "More actions", icon: "more", size: 16 })
+      IconButton(h, { label: t("moreActions"), icon: "more", size: 16 })
         .class("h-7 w-7")
         .attrs({ "aria-haspopup": "menu", "aria-expanded": open ? "true" : "false" })
         .on("click", Message.ToggledMessageMenu({ messageId: m.id })),
       open
-        ? Menu(h, "Message actions")
+        ? Menu(h, t("body.actions"))
             // Near the composer it opens upward, so it isn't cut off.
-            .class("absolute", menuUp ? "bottom-8" : "top-8", mine ? "left-0" : "right-0", readBy && "w-72")
+            .class("absolute", menuUp ? "bottom-8" : "top-8", mine ? "inset-s-0" : "inset-e-0", readBy && "w-72")
             .children(
               readBy ? ReadBy(h, model, m) : null,
               h.div.class("flex gap-0.5 px-2 py-1").children(
                 QUICK.map((e) =>
                   h.button
-                    .attrs({ type: "button", role: "menuitem", "aria-label": `React with ${e}` })
+                    .attrs({ type: "button", role: "menuitem", "aria-label": t("body.react", { emoji: e }) })
                     .class("h-8 w-8 rounded-full text-lg hover:bg-[var(--hover)]")
                     .on("click", Message.ClickedReact({ messageId: m.id, emoji: e, on: true }))
                     .children(e),
                 ),
               ),
               mine && m.kind === "text"
-                ? MenuItem(h, { label: "Edit", icon: "edit" }).on("click", Message.ClickedEdit({ messageId: m.id }))
+                ? MenuItem(h, { label: t("body.edit"), icon: "edit" }).on(
+                    "click",
+                    Message.ClickedEdit({ messageId: m.id }),
+                  )
                 : null,
               mine
-                ? MenuItem(h, { label: "Delete for everyone", icon: "trash", danger: true }).on(
+                ? MenuItem(h, { label: t("body.delete"), icon: "trash", danger: true }).on(
                     "click",
                     Message.ClickedDelete({ messageId: m.id }),
                   )
@@ -310,13 +396,15 @@ const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: 
 /** Says how far over the limit `text` is, or nothing. */
 const TooLong = (h: H, text: string) =>
   overLimit(text)
-    ? h.p
-        .attr("role", "alert")
-        .class("px-1 text-sm text-[var(--danger)]")
-        .children(
-          `Too long: ${text.trim().length.toLocaleString("en-US")} / ${MAX_BODY.toLocaleString("en-US")} characters`,
-        )
+    ? h.p.attr("role", "alert").class("px-1 text-sm text-[var(--danger)]").children(tooLongWords(text))
     : null
+
+/** Whether Body draws a text bubble, which then holds the reactions and the replies footer. */
+const inBubble = (model: Model, m: ChatMessage) =>
+  m.deletedAt === null &&
+  model.ui.editing?.messageId !== m.id &&
+  !(m.kind === "approval" && m.ref) &&
+  !(m.kind === "bot-reply" && m.body === "" && m.streaming)
 
 const Body = (
   h: H,
@@ -324,12 +412,13 @@ const Body = (
   m: ChatMessage,
   mine: boolean,
   first: boolean,
+  inThread: boolean,
   meta: ReturnType<typeof Meta> | null,
 ) => {
   if (m.deletedAt !== null)
     return h.p
       .class("rounded-2xl border border-[var(--rule)] px-3 py-1.5 text-sm text-[var(--muted)] italic")
-      .children("Message deleted")
+      .children(tClient("message.deleted"))
   const e = model.ui.editing
   if (e && e.messageId === m.id) {
     return h.form
@@ -337,7 +426,7 @@ const Body = (
       .on("submit", Message.SubmittedEdit(), { preventDefault: true })
       .children(
         h.textarea
-          .attrs({ "aria-label": "Edit message", rows: "2" })
+          .attrs({ "aria-label": t("composer.edit"), rows: "2", dir: "auto" })
           .class(
             "w-full min-w-72 resize-none rounded-xl border border-[var(--rule-strong)] bg-[var(--bg)] p-2 text-[15px] outline-none focus:border-[var(--accent)]",
           )
@@ -350,32 +439,39 @@ const Body = (
         h.div
           .class("flex gap-2")
           .children(
-            Button(h, "primary").attr("type", "submit").class("h-8").disabled(overLimit(e.body)).children("Save"),
-            Button(h, "ghost").class("h-8").on("click", Message.CancelledEdit()).children("Cancel"),
+            Button(h, "primary")
+              .attr("type", "submit")
+              .class("h-8")
+              .disabled(overLimit(e.body))
+              .children(t("common.save")),
+            Button(h, "ghost").class("h-8").on("click", Message.CancelledEdit()).children(t("common.cancel")),
           ),
       )
   }
   if (m.kind === "approval" && m.ref) return ApprovalCard(h, model, m)
   if (m.kind === "bot-reply" && m.body === "" && m.streaming) {
-    return Bubble(h, mine, true).class("caret text-[var(--muted)]").children("Thinking")
+    return Bubble(h, mine, true).class("caret text-[var(--muted)]").children(t("thinking"))
   }
   return Bubble(h, mine, first)
     .class(m.streaming && "caret")
     .children(
+      m.replyTo ? Quote(h, model, m.replyTo, inThread ? "thread" : "main") : null,
       Markdown(h, parseMarkdown(m.body), mentionedHandles(m.body, m.mentions)),
-      m.editedAt !== null ? h.span.class("text-xs opacity-70").children("(edited)") : null,
+      m.editedAt !== null ? h.span.class("text-xs opacity-70").children(t("message.edited")) : null,
+      Reactions(h, model, m),
       meta,
+      m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? Replies(h, m, mine) : null,
     )
 }
 
-/** Mine on the right in the accent color, others on the left; the first of a run gets a tail corner. */
+/** Mine at the end (right in LTR) in the accent color, others at the start; the first of a run gets a tail corner. */
 const Bubble = (h: H, mine: boolean, first: boolean) =>
   h.div
-    .attr("data-bubble", "")
+    .attrs({ "data-bubble": "", dir: "auto" })
     .class(
       "flex max-w-full min-w-0 flex-col gap-1.5 rounded-2xl px-3 py-1.5 text-[15px] leading-relaxed break-words",
-      mine ? "bubble-me bg-[var(--accent)] text-[var(--accent-ink)]" : "bg-[var(--surface-2)] text-[var(--ink)]",
-      first && (mine ? "rounded-tr-md" : "rounded-tl-md"),
+      mine ? "bubble-me" : "bg-[var(--surface-2)] text-[var(--ink)]",
+      first && (mine ? "rounded-se-md" : "rounded-ss-md"),
     )
 
 export const MessageRow = (
@@ -405,6 +501,7 @@ export const MessageRow = (
       "aria-label": `${who.name}, ${timeLabel(m.createdAt)}`,
       "aria-current": !o.inThread && model.ui.threadRootId === m.id ? "true" : undefined,
       "data-side": mine ? "me" : "other",
+      "data-message-id": m.id,
     })
     .class(
       "group relative flex gap-2 px-4",
@@ -415,17 +512,11 @@ export const MessageRow = (
     .children(
       mine
         ? null
-        : h.div.class("w-8 shrink-0 pt-0.5").children(
-            o.grouped
-              ? null
-              : Avatar(h, {
-                  name: who.name,
-                  color: who.color,
-                  size: 32,
-                  bot: who.bot,
-                  dot: bot ? botDot(model.store, bot) : null,
-                }),
-          ),
+        : h.div
+            .class("w-8 shrink-0 pt-0.5")
+            .children(
+              o.grouped ? null : WhoAvatar(h, model, who, { size: 32, dot: bot ? botDot(model.store, bot) : null }),
+            ),
       h.div
         .class(
           "flex max-w-[min(85%,42rem)] min-w-0 flex-col",
@@ -442,61 +533,97 @@ export const MessageRow = (
         .children(
           o.grouped || (mine && m.deletedAt === null)
             ? null
-            : h.div
-                .class("flex items-baseline gap-2 px-1 pb-0.5")
-                .children(
-                  mine
-                    ? null
-                    : h.span.class("text-[13px] font-semibold", who.bot && "text-[var(--bot)]").children(who.name),
-                  who.bot ? BotBadge(h) : null,
-                  h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),
-                ),
-          Body(h, model, m, mine, !o.grouped, meta),
-          Reactions(h, model, m),
+            : h.div.class("flex items-baseline gap-2 px-1 pb-0.5").children(
+                mine
+                  ? null
+                  : h.span
+                      .attr("dir", "auto")
+                      .class("text-[13px] font-semibold", who.bot && "text-[var(--bot)]")
+                      .children(who.name),
+                who.bot ? BotBadge(h) : null,
+                h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),
+              ),
+          Body(h, model, m, mine, !o.grouped, o.inThread, meta),
+          inBubble(model, m) ? null : Reactions(h, model, m),
           m.kind === "bot-reply" ? (o.inThread ? StepsDetails(h, model, m) : StepsChip(h, model, m)) : null,
-          m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread
-            ? h.button
-                .attr("type", "button")
-                .class(
-                  "mt-1 inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-sm font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]",
-                )
-                .on("click", Message.ClickedOpenThread({ rootId: m.id }))
-                .children(
-                  Icon(h, "thread", 14),
-                  `${m.replyCount} ${m.replyCount === 1 ? "reply" : "replies"}`,
-                  m.threadTitle
-                    ? h.span.class("max-w-64 truncate font-normal text-[var(--ink-2)]").children(`· ${m.threadTitle}`)
-                    : null,
-                )
+          m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread && !inBubble(model, m)
+            ? h.div.class("mt-1 rounded-2xl bg-[var(--surface-2)] px-3 pb-1.5").children(Replies(h, m, false))
             : null,
           m.alsoSentToRoom && !o.inThread
-            ? h.p.class("px-1 text-xs text-[var(--muted)]").children("Replied in a thread")
+            ? h.p.class("px-1 text-xs text-[var(--muted)]").children(t("message.repliedInThread"))
             : null,
         ),
       m.deletedAt === null && m.kind !== "approval" ? Actions(h, model, m, o.inThread, o.menuUp ?? false, mine) : null,
     )
 }
 
-export const PendingRow = (h: H, model: Model, p: Pending) =>
-  h.li
+const replyToOf = (model: Model, messageId: string): ReplyTo | null => {
+  const q = findMessage(model, messageId)
+  return q
+    ? { id: q.id, authorId: q.authorId, excerpt: q.deletedAt === null ? q.body : "", deleted: q.deletedAt !== null }
+    : null
+}
+
+export const PendingRow = (h: H, model: Model, p: Pending) => {
+  const quoted = p.replyToId ? replyToOf(model, p.replyToId) : null
+  return h.li
     .key(p.clientId)
     .attr("data-side", "me")
     .class("flex flex-col items-end gap-0.5 px-4 py-0.5 opacity-70")
     .children(
       Bubble(h, true, false)
-        .class("max-w-[min(85%,42rem)] whitespace-pre-wrap")
-        .children(p.body, p.failed ? null : Meta(h, model, { time: null, state: "pending", room: false })),
+        .class("max-w-[min(85%,42rem)]")
+        .children(
+          quoted ? Quote(h, model, quoted, p.threadRootId ? "thread" : "main") : null,
+          h.span.class("whitespace-pre-wrap").children(p.body),
+          p.failed ? null : Meta(h, model, { time: null, state: "pending", room: false }),
+        ),
       p.failed
         ? h.p.class("text-xs text-[var(--danger)]").children(
-            "Not sent · ",
+            t("message.notSent"),
             h.button
               .attr("type", "button")
               .class("font-semibold underline")
               .on("click", Message.ClickedRetry({ clientId: p.clientId }))
-              .children("Retry"),
+              .children(t("message.retry")),
           )
         : null,
     )
+}
+
+/** Above the composer while it replies to a message: who and what, and ✕ to cancel (Esc too). */
+const ReplyStrip = (h: H, model: Model, draftKey: string) => {
+  const id = model.ui.replyingTo[draftKey]
+  if (!id) return null
+  const q = replyToOf(model, id)
+  return h.div
+    .attrs({ role: "status", "aria-label": t("body.reply") })
+    .class(
+      "mb-1.5 flex items-center gap-2 rounded-2xl border-s-2 border-[var(--accent)] bg-[var(--surface-2)] py-1.5 ps-3 pe-1",
+    )
+    .children(
+      Icon(h, "reply", 16),
+      h.div.class("flex min-w-0 flex-1 flex-col text-[13px] leading-snug").children(
+        h.span
+          .class("font-semibold text-[var(--accent)]")
+          .children(
+            q
+              ? t("composer.replyingTo", { name: whoOf(directory(model.store), q.authorId).name })
+              : t("replyingToMessage"),
+          ),
+        q
+          ? h.span
+              .attr("dir", "auto")
+              .class("truncate text-[var(--ink-2)]")
+              .children(oneLine(q.excerpt) || tClient("message.deleted"))
+          : null,
+      ),
+      IconButton(h, { label: t("composer.cancelReply"), icon: "close", size: 16 })
+        .class("h-7 w-7 shrink-0")
+        .on("click", Message.ClickedCancelReply({ draftKey })),
+    )
+}
+
 /** Day dividers, the "N new messages" divider and author grouping (same author, within 5 minutes, plain messages). */
 export const MessageList = (
   h: H,
@@ -561,33 +688,119 @@ const TypingLine = (h: H, model: Model, conversationId: string) => {
     .children(
       ids.length === 0
         ? ""
-        : `${ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", ")} ${ids.length === 1 ? "is" : "are"} typing…`,
+        : t("typing.words", {
+            names: ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", "),
+            count: ids.length,
+          }),
     )
 }
 
-type FormatTool = { readonly format: Format; readonly label: string; readonly icon: IconName; readonly keys?: string }
+type FormatTool = {
+  readonly format: Format
+  readonly label: Parameters<typeof t>[0]
+  readonly icon: IconName
+  readonly keys?: string
+}
 const INLINE_TOOLS: ReadonlyArray<FormatTool> = [
-  { format: "bold", label: "Bold", icon: "bold", keys: "⌘B" },
-  { format: "italic", label: "Italic", icon: "italic", keys: "⌘I" },
-  { format: "strike", label: "Strike", icon: "strike", keys: "⌘⇧X" },
-  { format: "code", label: "Code", icon: "code", keys: "⌘E" },
-  { format: "link", label: "Link", icon: "link", keys: "⌘K" },
+  { format: "bold", label: "format.bold", icon: "bold", keys: "⌘B" },
+  { format: "italic", label: "format.italic", icon: "italic", keys: "⌘I" },
+  { format: "strike", label: "strike", icon: "strike", keys: "⌘⇧X" },
+  { format: "code", label: "format.code", icon: "code", keys: "⌘E" },
+  { format: "link", label: "format.link", icon: "link", keys: "⌘K" },
 ]
 const BLOCK_TOOLS: ReadonlyArray<FormatTool> = [
-  { format: "bullet", label: "Bullets", icon: "bullets" },
-  { format: "numbered", label: "Numbers", icon: "numbers" },
-  { format: "quote", label: "Quote", icon: "quote" },
-  { format: "codeblock", label: "Code block", icon: "codeBlock" },
+  { format: "bullet", label: "bullets", icon: "bullets" },
+  { format: "numbered", label: "numbers", icon: "numbers" },
+  { format: "quote", label: "format.quote", icon: "quote" },
+  { format: "codeblock", label: "format.codeblock", icon: "codeBlock" },
 ]
 
-const ToolButton = (h: H, key: string, t: FormatTool) =>
+const ToolButton = (h: H, key: string, tool: FormatTool) =>
   h.button
-    .attrs({ type: "button", "aria-label": t.label, title: t.keys ? `${t.label} (${t.keys})` : t.label })
+    .attrs({
+      type: "button",
+      "aria-label": t(tool.label),
+      title: tool.keys ? `${t(tool.label)} (${tool.keys})` : t(tool.label),
+    })
     .class("inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--hover)]")
     // Keep the editor's selection: the button mustn't take focus.
     .on("mousedown", Message.Ignored(), { preventDefault: true })
-    .on("click", Message.ClickedFormat({ key, format: t.format }))
-    .children(Icon(h, t.icon, 16))
+    .on("click", Message.ClickedFormat({ key, format: tool.format }))
+    .children(Icon(h, tool.icon, 16))
+
+const EmojiButton = (h: H, key: string, open: boolean) =>
+  IconButton(h, { label: t("emoji"), icon: "smile", size: 18 })
+    .class("h-9 w-9 shrink-0")
+    .attrs({ "aria-expanded": open ? "true" : "false", "aria-haspopup": "dialog" })
+    // Keep the editor's selection: the button mustn't take focus.
+    .on("mousedown", Message.Ignored(), { preventDefault: true })
+    .on("click", Message.ToggledEmoji({ key }))
+
+/** Search, category tabs (Recent first when there are some), and one category's grid. Stays open while picking. */
+const EmojiPanel = (h: H, model: Model, key: string, full: boolean) => {
+  const e = model.ui.emoji!
+  const recent = model.ui.recentEmoji
+  const tab = e.tab
+  const category = EMOJI_CATEGORIES.find((c) => c.id === tab)
+  const [heading, list]: [string, ReadonlyArray<Emoji>] = e.query.trim()
+    ? [t("emoji.search"), searchEmoji(e.query)]
+    : tab === "recent" && recent.length > 0
+      ? [t("emoji.recent"), recent.map((char) => ({ char, words: [] }))]
+      : [category?.label ?? EMOJI_CATEGORIES[0]!.label, category?.emojis ?? EMOJI_CATEGORIES[0]!.emojis]
+  const tabButton = (id: string, label: string, icon: string | null) =>
+    h.button
+      .attrs({ type: "button", role: "tab", "aria-label": label, title: label })
+      .attr("aria-selected", !e.query.trim() && id === tab ? "true" : "false")
+      .class(
+        "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-lg text-[var(--ink-2)] hover:bg-[var(--hover)]",
+        !e.query.trim() && id === tab && "bg-[var(--selected)]",
+      )
+      .on("mousedown", Message.Ignored(), { preventDefault: true })
+      .on("click", Message.PickedEmojiTab({ tab: id }))
+      .children(icon ?? Icon(h, "clock", 16))
+  return h.div
+    .attrs({ role: "dialog", "aria-label": t("emoji") })
+    .class(
+      "absolute start-0 z-30 flex h-80 w-[min(100%,360px)] flex-col overflow-hidden rounded-2xl border border-[var(--rule)] bg-[var(--bg)] shadow-[var(--shadow)]",
+      full ? "top-12" : "bottom-full mb-2",
+    )
+    .children(
+      h.div.class("p-2 pb-1").children(
+        h.input
+          .attrs({ type: "search", "aria-label": t("emoji.search"), placeholder: t("emoji.search") })
+          .class(
+            "h-9 w-full rounded-xl border border-[var(--rule)] bg-[var(--surface)] px-3 text-sm outline-none focus:border-[var(--accent)]",
+          )
+          .value(e.query)
+          .on("input", ({ value }) => Message.ChangedEmojiQuery({ value }))
+          // Enter mustn't submit the composer's form, which would send the draft.
+          .on("keydown", (k) => (k.key === "Enter" ? Message.Ignored() : undefined), { preventDefault: true }),
+      ),
+      h.div
+        .attrs({ role: "tablist", "aria-label": t("emojiCategories") })
+        .class("flex gap-0.5 overflow-x-auto border-b border-[var(--rule)] px-2 pb-1")
+        .children(
+          recent.length > 0 ? tabButton("recent", t("emoji.recent"), null) : null,
+          EMOJI_CATEGORIES.map((c) => tabButton(c.id, c.label, c.icon)),
+        ),
+      h.div.class("min-h-0 flex-1 overflow-y-auto px-2 pb-2").children(
+        h.p.class("sticky top-0 bg-[var(--bg)] py-1.5 text-xs font-medium text-[var(--muted)]").children(heading),
+        list.length === 0
+          ? h.p.class("py-8 text-center text-sm text-[var(--muted)]").children(t("emoji.none"))
+          : h.div.class("grid grid-cols-8").children(
+              list.map((x) =>
+                h.button
+                  .key(x.char)
+                  .attrs({ type: "button", "aria-label": x.char, title: x.words[0] ?? x.char })
+                  .class("flex h-9 w-full items-center justify-center rounded-lg text-2xl hover:bg-[var(--hover)]")
+                  .on("mousedown", Message.Ignored(), { preventDefault: true })
+                  .on("click", Message.PickedEmoji({ key, char: x.char }))
+                  .children(x.char),
+              ),
+            ),
+      ),
+    )
+}
 
 const editorEvent = (key: string) => (e: EditorEvent) => {
   switch (e._tag) {
@@ -620,15 +833,19 @@ export const Composer = (
   const listId = `mentions-${o.draftKey.replace(/[^a-z0-9]/gi, "")}`
   const at = model.ui.selection?.key === o.draftKey ? model.ui.selection : null
   const full = model.ui.fullEditor === o.draftKey
+  const emojiOpen = model.ui.emoji?.key === o.draftKey
+  const emoji = EmojiButton(h, o.draftKey, emojiOpen)
+  // A click anywhere else closes the panel; the composer sits above this so its own clicks still land.
+  const outside = emojiOpen ? h.div.class("fixed inset-0 z-10").on("click", Message.ClosedEmoji()) : null
   const send = h.button
-    .attrs({ type: "submit", "aria-label": "Send", title: full ? "Send (⌘Enter)" : "Send (Enter)" })
+    .attrs({ type: "submit", "aria-label": t("composer.send"), title: full ? t("sendCmdEnter") : t("sendEnter") })
     .class(
       "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] disabled:opacity-40",
     )
     .disabled(draft.trim() === "" || overLimit(draft))
     .children(Icon(h, "send", 17))
   const expand = IconButton(h, {
-    label: full ? "Collapse editor" : "Expand editor",
+    label: full ? t("collapseEditor") : t("expandEditor"),
     icon: full ? "collapse" : "expand",
     size: 16,
   })
@@ -645,6 +862,8 @@ export const Composer = (
       "aria-autocomplete": "list",
       "aria-controls": candidates.length > 0 ? listId : undefined,
       "aria-expanded": candidates.length > 0 ? "true" : "false",
+      // Empty, dir=auto is LTR and the placeholder reads backwards: follow the page until there is text.
+      dir: draft === "" ? undefined : "auto",
     })
     .class(
       "md-editor min-w-0 flex-1 overflow-y-auto py-1.5 text-[15px] leading-6 break-words whitespace-pre-wrap outline-none focus-visible:outline-none",
@@ -662,7 +881,7 @@ export const Composer = (
   const menu =
     at && at.start < at.end && !full
       ? h.div
-          .attrs({ role: "toolbar", "aria-label": "Format" })
+          .attrs({ role: "toolbar", "aria-label": t("format.bar") })
           .class(
             "absolute z-30 flex -translate-x-1/2 -translate-y-full items-center gap-0.5 rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-0.5 shadow-[var(--shadow)]",
           )
@@ -673,36 +892,40 @@ export const Composer = (
     .class(
       full
         ? "relative flex flex-col gap-2"
-        : "relative flex items-end gap-1 rounded-3xl border border-[var(--rule-strong)] bg-[var(--bg)] py-1.5 pr-1.5 pl-4 focus-within:border-[var(--accent)]",
+        : "relative flex items-end gap-1 rounded-3xl border border-[var(--rule-strong)] bg-[var(--bg)] py-1.5 ps-1.5 pe-1.5 focus-within:border-[var(--accent)]",
+      emojiOpen && "z-20",
     )
     .on("submit", Message.SubmittedDraft({ draftKey: o.draftKey }), { preventDefault: true })
     .children(
       full
         ? [
             h.div
-              .attrs({ role: "toolbar", "aria-label": "Formatting" })
+              .attrs({ role: "toolbar", "aria-label": t("formatting") })
               .class("flex flex-wrap items-center gap-0.5 border-b border-[var(--rule)] pb-2")
               .children(
                 INLINE_TOOLS.map((t) => ToolButton(h, o.draftKey, t)),
                 h.span.class("mx-1 h-5 w-px bg-[var(--rule)]"),
                 BLOCK_TOOLS.map((t) => ToolButton(h, o.draftKey, t)),
+                h.span.class("mx-1 h-5 w-px bg-[var(--rule)]"),
+                emoji,
                 h.span.class("flex-1"),
                 expand,
               ),
             editor,
             h.div
               .class("flex items-center justify-end gap-2")
-              .children(h.span.class("text-xs text-[var(--muted)]").children("⌘Enter to send"), send),
+              .children(h.span.class("text-xs text-[var(--muted)]").children(t("cmdEnterToSend")), send),
           ]
-        : [editor, expand, send],
+        : [emoji, editor, expand, send],
       menu,
+      emojiOpen ? EmojiPanel(h, model, o.draftKey, full) : null,
     )
   return h.div.class("relative shrink-0 px-3 pb-3").children(
     candidates.length > 0
       ? h.ul
-          .attrs({ id: listId, role: "listbox", "aria-label": "Mention someone" })
+          .attrs({ id: listId, role: "listbox", "aria-label": t("composer.mention") })
           .class(
-            "absolute right-3 bottom-full left-3 z-20 mb-1 overflow-hidden rounded-2xl border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]",
+            "absolute inset-x-3 bottom-full z-40 mb-1 overflow-hidden rounded-2xl border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]",
           )
           .children(
             candidates.map((w, i) =>
@@ -710,16 +933,16 @@ export const Composer = (
                 h.button
                   .attrs({ type: "button", role: "option", "aria-selected": i === index ? "true" : "false" })
                   .class(
-                    "flex w-full items-center gap-2.5 px-3 py-2 text-left text-sm",
+                    "flex w-full items-center gap-2.5 px-3 py-2 text-start text-sm",
                     i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
                   )
                   .on("mousedown", Message.Ignored(), { preventDefault: true })
                   .on("click", Message.PickedMention({ draftKey: o.draftKey, handle: w.handle }))
                   .children(
-                    Avatar(h, { name: w.name, color: w.color, size: 26, bot: w.bot }),
-                    h.span.class("font-medium").children(w.name),
+                    WhoAvatar(h, model, w, { size: 26 }),
+                    h.span.attr("dir", "auto").class("font-medium").children(w.name),
                     w.bot ? BotBadge(h) : null,
-                    h.span.class("text-[var(--muted)]").children(`@${w.handle}`),
+                    h.span.attrs({ dir: "ltr" }).class("text-[var(--muted)]").children(`@${w.handle}`),
                   ),
               ),
             ),
@@ -733,20 +956,20 @@ export const Composer = (
             o.alsoSendLabel,
           )
       : null,
+    full ? null : ReplyStrip(h, model, o.draftKey),
     TooLong(h, draft),
     full
       ? // The full editor: a large panel over the page; the draft is the same one.
-        h.div
-          .class("fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4")
-          .children(
-            h.div
-              .attrs({ role: "dialog", "aria-modal": "true", "aria-label": "Write a message" })
-              .class(
-                "flex w-full max-w-3xl flex-col rounded-2xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
-              )
-              .children(form),
-          )
-      : form,
+        h.div.class("fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4").children(
+          h.div
+            .attrs({ role: "dialog", "aria-modal": "true", "aria-label": t("writeMessage") })
+            .class(
+              "flex w-full max-w-3xl flex-col rounded-2xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
+            )
+            // In the dialog, so the overlay doesn't hide which message this replies to.
+            .children(outside, ReplyStrip(h, model, o.draftKey), form),
+        )
+      : [outside, form],
   )
 }
 
@@ -757,7 +980,7 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
     return h.div
       .class("flex flex-1 items-center justify-center text-sm text-[var(--muted)]")
       .attr("role", "status")
-      .children("Loading…")
+      .children(t("common.loading"))
   }
   const c = view.conversation
   const room =
@@ -766,42 +989,47 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
       : undefined
   const bot = c.kind === "bot-chat" ? view.members.bots[0] : undefined
   const placeholder = bot
-    ? `Ask ${bot.bot.displayName} to do something…`
+    ? t("placeholder.bot", { name: bot.bot.displayName })
     : room
-      ? `Message #${room.name}`
-      : `Message ${view.members.people.find((p) => !sameId(p.person.id, model.store.me?.person.id))?.person.displayName ?? ""}`.trim()
+      ? t("placeholder.room", { room: room.name })
+      : t("placeholder.person", {
+          name:
+            view.members.people.find((p) => !sameId(p.person.id, model.store.me?.person.id))?.person.displayName ?? "",
+        }).trim()
   return h.section
-    .attr("aria-label", "Conversation")
+    .attr("aria-label", t("conversation"))
     .class("flex min-h-0 min-w-0 flex-1 flex-col")
     .children(
       ConversationHeader(h, model, view),
       bot ? NeedsYouStrip(h, model, bot) : null,
-      // column-reverse keeps the newest message in view as more arrive
-      h.div.class("flex min-h-0 flex-1 flex-col-reverse overflow-y-auto").children(
-        h.ol
-          .attr("aria-label", "Messages")
-          .class("pt-4 pb-2")
-          .children(
-            list.length === 0
-              ? h.li
-                  .class("px-6 py-16 text-center text-sm text-[var(--muted)]")
-                  .children("No messages yet. Say hello 👋")
-              : null,
-            MessageList(h, model, list, {
-              inThread: false,
-              unread:
-                model.ui.unread?.conversationId === conversationId
-                  ? firstUnread(
-                      // What arrives while I'm here isn't new to me: the count stays as it opened.
-                      list.filter((m) => m.seq <= model.ui.unread!.until),
-                      model.ui.unread.seq,
-                      model.store.me?.person.id ?? null,
-                    )
-                  : null,
-            }),
-            pendingIn(model, conversationId, null).map((p) => PendingRow(h, model, p)),
-          ),
-      ),
+      // column-reverse keeps the newest message in view as more arrive; "none" leaves the plain background.
+      h.div
+        .attr("data-wallpaper", "")
+        .class("flex min-h-0 flex-1 flex-col-reverse overflow-y-auto")
+        .style({ background: "var(--wallpaper, none)" })
+        .children(
+          h.ol
+            .attr("aria-label", t("body.messages"))
+            .class("pt-4 pb-2")
+            .children(
+              list.length === 0
+                ? h.li.class("px-6 py-16 text-center text-sm text-[var(--muted)]").children(t("body.empty"))
+                : null,
+              MessageList(h, model, list, {
+                inThread: false,
+                unread:
+                  model.ui.unread?.conversationId === conversationId
+                    ? firstUnread(
+                        // What arrives while I'm here isn't new to me: the count stays as it opened.
+                        list.filter((m) => m.seq <= model.ui.unread!.until),
+                        model.ui.unread.seq,
+                        model.store.me?.person.id ?? null,
+                      )
+                    : null,
+              }),
+              pendingIn(model, conversationId, null).map((p) => PendingRow(h, model, p)),
+            ),
+        ),
       TypingLine(h, model, conversationId),
       Composer(h, model, { draftKey: conversationId, placeholder, alsoSendLabel: null }),
     )
@@ -810,4 +1038,4 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
 export const EmptyPane = (h: H) =>
   h.div
     .class("flex flex-1 flex-col items-center justify-center gap-2 text-center text-[var(--muted)]")
-    .children(Icon(h, "chat", 40), h.p.class("text-sm").children("Pick a chat, a Group or a Bot."))
+    .children(Icon(h, "chat", 40), h.p.class("text-sm").children(t("pickChat")))

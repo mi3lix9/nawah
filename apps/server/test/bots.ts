@@ -1,5 +1,6 @@
 import type {
   PersonId,
+  SessionId,
   BotId,
   CommandResult,
   ConnectorCommand,
@@ -163,4 +164,5 @@ export const everything = (viewer: Person, conversationId: Message["conversation
   })
 
 /** The Bot, connector and approval RPC handlers as one person calls them. */
-export const as = (personId: PersonId) => botHandlers.pipe(Effect.provideService(CurrentPerson, { personId }))
+export const as = (personId: PersonId) =>
+  botHandlers.pipe(Effect.provideService(CurrentPerson, { personId, sessionId: "test" as SessionId }))

@@ -2,6 +2,7 @@
 import { isBotMember, type LiveEvent, type Message, type MessageReceipt } from "@nawah/contracts"
 import { isMainFlow, sameId } from "./live.ts"
 import { timeLabel } from "./select.ts"
+import { tClient } from "./messages.ts"
 import { sortHome, type ConversationView, type Store } from "./store.ts"
 
 export type ReceiptState = "sent" | "delivered" | "read"
@@ -94,26 +95,27 @@ export const chunks = <A>(xs: ReadonlyArray<A>, n = 100): ReadonlyArray<Readonly
 export const receiptWords = (r: MessageReceipt) =>
   r.state === "read"
     ? r.readAt === null
-      ? "Read"
-      : `Read ${timeLabel(r.readAt)}`
+      ? tClient("receipt.read")
+      : tClient("receipt.readAt", { time: timeLabel(r.readAt) })
     : r.state === "delivered"
       ? r.deliveredAt === null
-        ? "Delivered"
-        : `Delivered ${timeLabel(r.deliveredAt)}`
-      : "Not delivered"
+        ? tClient("receipt.delivered")
+        : tClient("receipt.deliveredAt", { time: timeLabel(r.deliveredAt) })
+      : tClient("receipt.notDelivered")
 
 /** The first item of my message's menu: a room counts readers from the store; a chat says the other member's state. */
 export const readByLabel = (store: Store, m: Message, list: ReadonlyArray<MessageReceipt> | null) => {
   const conv = store.conversations[m.conversationId]
-  if (conv?.conversation.kind === "room") return `${conv.receipts.filter((r) => r.readSeq >= m.seq).length} read`
-  if (list === null) return "Loading…"
-  return !list[0] || list[0].state === "sent" ? "Sent" : receiptWords(list[0])
+  if (conv?.conversation.kind === "room")
+    return tClient("receipt.readCount", { count: conv.receipts.filter((r) => r.readSeq >= m.seq).length })
+  if (list === null) return tClient("common.loading")
+  return !list[0] || list[0].state === "sent" ? tClient("receipt.sent") : receiptWords(list[0])
 }
 
 /** Older pages an app loads on open to reach the first unread message. */
 export const UNREAD_PAGES = 3
 
-export const newMessagesLabel = (n: number) => `${n} new message${n === 1 ? "" : "s"}`
+export const newMessagesLabel = (n: number) => tClient("receipt.newMessages", { count: n })
 
 /** A conversation and its newest page, loaded or preloaded; older pages already loaded stay, the page wins on overlap. */
 export const withLoaded = (

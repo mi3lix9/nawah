@@ -1,87 +1,48 @@
 import AsyncStorage from "@react-native-async-storage/async-storage"
+import { DEFAULT_THEME, type NawahTheme, type ThemeMode } from "@nawah/ui/theme"
+import { useSyncExternalStore } from "react"
 import { Appearance, useColorScheme } from "react-native"
+import { type Colors, type Look, loadSettings, lookFor, saveMode, saveTheme, type ThemeSettings } from "./palette.ts"
 
-/** `packages/ui/src/tokens.css`, same names (camelCase), light and dark. Follows the system. */
-const light = {
-  bg: "#ffffff",
-  surface: "#f6f7f7",
-  surface2: "#eef1f1",
-  hover: "#f0f3f3",
-  selected: "#dcedeb",
-  ink: "#111414",
-  ink2: "#3c4444",
-  muted: "#636c6c",
-  rule: "#e4e8e8",
-  ruleStrong: "#cfd6d6",
-  accent: "#0f766e",
-  accentInk: "#ffffff",
-  accentSoft: "#e3f2f0",
-  mention: "#0f766e",
-  warn: "#b45309",
-  warnInk: "#ffffff",
-  warnSoft: "#fdf3e2",
-  danger: "#dc2626",
-  dangerSoft: "#fdecec",
-  ok: "#16a34a",
-  away: "#d4a017",
-  dnd: "#dc2626",
-  offline: "#9aa3a3",
-  bot: "#4f46e5",
-  botSoft: "#ecebfd",
-  bubbleMe: "#111414",
-  bubbleMeInk: "#ffffff",
-  /** Read checks on my (accent) bubble: mint, readable on `accent`. */
-  read: "#a7f3d0",
-}
-export type Colors = typeof light
-
-const dark: Colors = {
-  ...light,
-  bg: "#0f1212",
-  surface: "#161a1a",
-  surface2: "#1d2222",
-  hover: "#1f2525",
-  selected: "#173a37",
-  ink: "#eef2f2",
-  ink2: "#c7cfcf",
-  muted: "#8f9a9a",
-  rule: "#262d2d",
-  ruleStrong: "#343d3d",
-  accent: "#2dd4bf",
-  accentInk: "#062723",
-  accentSoft: "#123532",
-  mention: "#2dd4bf",
-  warn: "#f59e0b",
-  warnInk: "#1a1206",
-  warnSoft: "#2d2412",
-  danger: "#f87171",
-  dangerSoft: "#331b1b",
-  bot: "#a5b4fc",
-  botSoft: "#232448",
-  bubbleMe: "#e8eeee",
-  bubbleMeInk: "#0f1212",
-  read: "#065f46",
-}
-
-export const colors = { light, dark }
+export type { Colors, Look } from "./palette.ts"
 
 /** `--radius`. */
 export const radius = 12
 
-export const useColors = (): Colors => (useColorScheme() === "dark" ? dark : light)
+// The theme settings, one store for every screen: a change re-renders everything that draws with them.
+let settings: ThemeSettings = { mode: "system", theme: DEFAULT_THEME }
+const listeners = new Set<() => void>()
+const set = (next: ThemeSettings) => ((settings = next), listeners.forEach((l) => l()))
+const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l))
 
-export type ThemePref = "light" | "dark" | "system"
-const THEME_KEY = "nawah.theme"
+export const useThemeSettings = () => useSyncExternalStore(subscribe, () => settings)
 
-/** The web's Theme setting: overrides the system scheme for every `useColors` and native view; kept on this phone. */
-export const setThemePref = (t: ThemePref) => {
-  Appearance.setColorScheme(t === "system" ? "unspecified" : t)
-  void AsyncStorage.setItem(THEME_KEY, t)
+// One Look per theme and scheme, so every useColors() in a render shares it.
+const looks = new WeakMap<NawahTheme, Partial<Record<"light" | "dark", Look>>>()
+const lookOf = (theme: NawahTheme, scheme: "light" | "dark") => {
+  const byScheme = looks.get(theme) ?? {}
+  looks.set(theme, byScheme)
+  return (byScheme[scheme] ??= lookFor(theme, scheme))
 }
 
-export const loadThemePref = async (): Promise<ThemePref> => {
-  const t = await AsyncStorage.getItem(THEME_KEY).catch(() => null)
-  const pref = t === "light" || t === "dark" ? t : "system"
-  if (pref !== "system") Appearance.setColorScheme(pref)
-  return pref
+export const useLook = (): Look => lookOf(useThemeSettings().theme, useColorScheme() === "dark" ? "dark" : "light")
+export const useColors = (): Colors => useLook().colors
+
+/** Light, Dark or System: overrides the system scheme for every `useColors` and native view; kept on this phone. */
+export const setThemePref = (mode: ThemeMode) => {
+  Appearance.setColorScheme(mode === "system" ? "unspecified" : mode)
+  set({ ...settings, mode })
+  void saveMode(AsyncStorage, mode)
+}
+
+export const setTheme = (theme: NawahTheme) => {
+  set({ ...settings, theme })
+  void saveTheme(AsyncStorage, theme)
+}
+
+/** Once at start: the stored mode and theme (the default one when missing or broken). */
+export const loadThemeSettings = async () => {
+  const s = await loadSettings(AsyncStorage)
+  if (s.mode !== "system") Appearance.setColorScheme(s.mode)
+  set(s)
 }

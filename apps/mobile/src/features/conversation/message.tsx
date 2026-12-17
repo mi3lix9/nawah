@@ -7,6 +7,7 @@ import {
   parseMarkdown,
   type ReceiptState,
   sameId,
+  tClient,
   timeLabel,
   type Store,
   whoOf,
@@ -14,28 +15,32 @@ import {
 import type { Message } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useState } from "react"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { LinearGradient } from "expo-linear-gradient"
+import { Pressable, StyleSheet, Text, View, type ViewProps } from "react-native"
 import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
-import { type Colors, useColors } from "../../theme.ts"
+import { t } from "../../i18n/index.ts"
+import { memberOf } from "../photo/logic.ts"
+import { MemberAvatar } from "../photo/photo.tsx"
+import { type Colors, useColors, useLook } from "../../theme.ts"
 import { threadHref, useActions } from "./hooks.ts"
 import { Markdown, type Tone } from "./markdown.tsx"
 import { mentionHandles } from "./marks.ts"
-import { approvalCard, bubbleSide, repliesLabel, stepsChipWords, stepsOf, type Pending } from "./logic.ts"
+import { approvalCard, bubbleSide, repliesLabel, replyQuote, stepsChipWords, stepsOf, type Pending } from "./logic.ts"
 
 /** Room readers of my latest read message: up to 3 faces and "+N" (`latestReadFaces`). */
 export type Faces = { readonly memberIds: ReadonlyArray<string>; readonly more: number }
 
-/** My bubble draws on the accent; everyone else's on the surface. */
+/** My bubble draws on the theme's bubble color(s); everyone else's on the surface. */
 const useTone = (side: "me" | "other"): Tone => {
   const c = useColors()
   return side === "me"
     ? {
-        ink: c.accentInk,
-        muted: c.accentInk,
-        link: c.accentInk,
+        ink: c.bubbleMeInk,
+        muted: c.bubbleMeInk,
+        link: c.bubbleMeInk,
         codeBg: "rgba(0,0,0,0.18)",
-        rule: c.accentInk,
-        mention: c.accentInk,
+        rule: c.bubbleMeInk,
+        mention: c.bubbleMeInk,
         mentionBg: "rgba(255,255,255,0.22)",
       }
     : {
@@ -49,6 +54,23 @@ const useTone = (side: "me" | "other"): Tone => {
       }
 }
 
+/** `hex` at `alpha`, for tints drawn from the bubble's ink. */
+const tint = (hex: string, alpha: number) =>
+  /^#[0-9a-f]{6}$/i.test(hex)
+    ? `${hex}${Math.round(alpha * 255)
+        .toString(16)
+        .padStart(2, "0")}`
+    : `rgba(127,127,127,${alpha})`
+
+/** My bubble: the theme's gradient when it has 2+ colors, else its solid color. Others': the surface. A card: no bubble. */
+const Bubble = ({ side, ...view }: ViewProps & { side: "me" | "other" | "card" }) => {
+  const look = useLook()
+  if (side === "card") return <View {...view} />
+  if (side === "me" && look.bubble) return <LinearGradient {...look.bubble} {...view} style={s.bubble} />
+  const bg = side === "me" ? look.colors.bubbleMe : look.colors.surface2
+  return <View {...view} style={[s.bubble, { backgroundColor: bg }]} />
+}
+
 export const MessageRow = ({
   store,
   m,
@@ -56,6 +78,8 @@ export const MessageRow = ({
   inThread,
   onLongPress,
   faces = null,
+  onQuote,
+  highlight = false,
 }: {
   store: Store
   m: Message
@@ -63,6 +87,9 @@ export const MessageRow = ({
   inThread: boolean
   onLongPress: (m: Message) => void
   faces?: Faces | null
+  /** Tapping a reply's quote: show the quoted message. */
+  onQuote?: (id: string) => void
+  highlight?: boolean
 }) => {
   const c = useColors()
   const actions = useActions()
@@ -72,39 +99,79 @@ export const MessageRow = ({
   const side = bubbleSide(m, meId)
   const mine = side === "me"
   const canAct = m.deletedAt === null && m.kind !== "approval"
+  // Reactions and the replies footer sit inside the bubble, so they take its ink.
+  const ink = mine ? c.bubbleMeInk : c.ink
+  const link = mine ? c.bubbleMeInk : c.accent
   return (
     <Pressable
       // Not one element for screen readers: its reactions and reply chips are buttons of their own.
       accessible={false}
       onLongPress={canAct ? () => onLongPress(m) : undefined}
       delayLongPress={350}
-      style={[s.row, grouped ? s.grouped : s.first, mine && s.rowMine]}
+      style={[s.row, grouped ? s.grouped : s.first, mine && s.rowMine, highlight && { backgroundColor: c.accentSoft }]}
     >
       {mine ? null : (
         <View style={s.gutter}>
           {grouped ? null : (
-            <Avatar name={who.name} color={who.color} size={32} bot={who.bot} dot={bot ? botDot(store, bot) : null} />
+            <MemberAvatar
+              member={memberOf(store.conversations[m.conversationId]?.members, m.authorId)}
+              name={who.name}
+              color={who.color}
+              size={32}
+              bot={who.bot}
+              dot={bot ? botDot(store, bot) : null}
+            />
           )}
         </View>
       )}
       <View style={[s.main, side === "card" ? s.mainCard : mine ? s.mainMine : s.mainOther]}>
         {grouped || mine ? null : (
-          <View style={s.head} accessible accessibilityLabel={`${who.name}, ${timeLabel(m.createdAt)}`}>
+          <View
+            style={s.head}
+            accessible
+            accessibilityLabel={t("message.byAt", { name: who.name, time: timeLabel(m.createdAt) })}
+          >
             <Text style={[s.name, { color: who.bot ? c.bot : c.ink }]}>{who.name}</Text>
             {who.bot ? <BotBadge /> : null}
             <Text style={[s.time, { color: c.muted }]}>{timeLabel(m.createdAt)}</Text>
           </View>
         )}
-        <View
-          accessible={m.kind !== "approval"}
-          accessibilityHint={canAct ? "Long press for actions" : undefined}
-          accessibilityActions={canAct ? [{ name: "longpress", label: "Message actions" }] : undefined}
-          onAccessibilityAction={() => canAct && onLongPress(m)}
-          style={
-            side === "card" ? null : [s.bubble, mine ? { backgroundColor: c.accent } : { backgroundColor: c.surface2 }]
-          }
-        >
-          <Body store={store} m={m} side={side === "me" ? "me" : "other"} />
+        <Bubble side={side}>
+          <View
+            accessible={m.kind !== "approval"}
+            accessibilityHint={canAct ? t("message.hint") : undefined}
+            accessibilityActions={canAct ? [{ name: "longpress", label: t("body.actions") }] : undefined}
+            onAccessibilityAction={() => canAct && onLongPress(m)}
+          >
+            {m.replyTo && m.deletedAt === null ? (
+              <Quote store={store} m={m} side={side === "me" ? "me" : "other"} onPress={onQuote} />
+            ) : null}
+            <Body store={store} m={m} side={side === "me" ? "me" : "other"} />
+          </View>
+          {m.reactions.length > 0 ? (
+            <View style={s.reactions}>
+              {m.reactions.map((r) => {
+                const reacted = r.memberIds.some((id) => sameId(id, meId))
+                return (
+                  <Pressable
+                    key={r.emoji}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: reacted }}
+                    accessibilityLabel={`${r.emoji} ${r.memberIds.length}`}
+                    onPress={() => void actions.react(m.id, r.emoji, !reacted)}
+                    style={[
+                      s.reaction,
+                      { backgroundColor: tint(ink, reacted ? 0.22 : 0.1) },
+                      reacted && { borderColor: ink },
+                    ]}
+                  >
+                    <Text style={s.reactionText}>{r.emoji}</Text>
+                    <Text style={[s.reactionText, { color: ink }]}>{r.memberIds.length}</Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+          ) : null}
           {mine ? (
             <Meta
               time={m.createdAt}
@@ -114,32 +181,26 @@ export const MessageRow = ({
               store={store}
             />
           ) : null}
-        </View>
-        {m.reactions.length > 0 ? (
-          <View style={[s.reactions, mine && s.endRow]}>
-            {m.reactions.map((r) => {
-              const reacted = r.memberIds.some((id) => sameId(id, meId))
-              return (
-                <Pressable
-                  key={r.emoji}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: reacted }}
-                  accessibilityLabel={`${r.emoji} ${r.memberIds.length}`}
-                  onPress={() => void actions.react(m.id, r.emoji, !reacted)}
-                  style={[
-                    s.reaction,
-                    reacted
-                      ? { borderColor: c.accent, backgroundColor: c.accentSoft }
-                      : { borderColor: c.rule, backgroundColor: c.surface },
-                  ]}
-                >
-                  <Text style={s.reactionText}>{r.emoji}</Text>
-                  <Text style={[s.reactionText, { color: c.muted }]}>{r.memberIds.length}</Text>
-                </Pressable>
-              )
-            })}
-          </View>
-        ) : null}
+          {m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push(threadHref(m.id))}
+              style={({ pressed }) => [
+                s.replies,
+                side === "card" && s.repliesCard,
+                { borderTopColor: tint(ink, 0.15) },
+                pressed && { backgroundColor: tint(ink, 0.08) },
+              ]}
+            >
+              <Icon name="thread" size={16} color={link} />
+              <Text numberOfLines={1} style={[s.chipText, { flexShrink: 1, color: link }]}>
+                {repliesLabel(m)}
+              </Text>
+              <View style={{ flex: 1 }} />
+              <Icon name="chevronRight" size={16} color={link} />
+            </Pressable>
+          ) : null}
+        </Bubble>
         {m.kind === "bot-reply" ? (
           inThread ? (
             <StepsDetails store={store} m={m} />
@@ -147,16 +208,20 @@ export const MessageRow = ({
             <StepsChip store={store} m={m} />
           )
         ) : null}
-        {m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? (
-          <LinkChip icon="thread" label={repliesLabel(m)} onPress={() => router.push(threadHref(m.id))} />
+        {m.alsoSentToRoom && !inThread ? (
+          <Text style={[s.small, { color: c.muted }]}>{t("message.repliedInThread")}</Text>
         ) : null}
-        {m.alsoSentToRoom && !inThread ? <Text style={[s.small, { color: c.muted }]}>Replied in a thread</Text> : null}
       </View>
     </Pressable>
   )
 }
 
-const checkWords = { pending: "sending", sent: "sent", delivered: "delivered", read: "read" }
+const checkWords = {
+  pending: "receipt.sending",
+  sent: "receipt.sent",
+  delivered: "receipt.delivered",
+  read: "receipt.read",
+} as const
 
 /**
  * The bottom-right corner of my bubble: room readers' faces, the time and the checks. The checks slot keeps
@@ -171,22 +236,26 @@ const Meta = (p: {
   store?: Store
 }) => {
   const c = useColors()
-  const ink = c.accentInk
+  const ink = c.bubbleMeInk
   const dir = p.faces && p.store ? directory(p.store) : null
   return (
     <View
       style={s.meta}
       accessible
-      accessibilityLabel={`${timeLabel(p.time)}${p.checks ? `, ${checkWords[p.checks]}` : ""}${
-        p.faces ? `, read by ${p.faces.memberIds.length + p.faces.more}` : ""
-      }`}
+      accessibilityLabel={[
+        timeLabel(p.time),
+        p.checks ? tClient(checkWords[p.checks]) : null,
+        p.faces ? tClient("receipt.readCount", { count: p.faces.memberIds.length + p.faces.more }) : null,
+      ]
+        .filter(Boolean)
+        .join(", ")}
     >
       {p.room || (p.faces && dir) ? (
         <View style={[s.faces, p.room && s.facesSlot]}>
           {(dir ? (p.faces?.memberIds ?? []) : []).map((id, i) => {
             const who = whoOf(dir!, id)
             return (
-              <View key={id} style={[s.face, { borderColor: c.accent, marginLeft: i === 0 ? 0 : -5 }]}>
+              <View key={id} style={[s.face, { borderColor: c.bubbleMe, marginStart: i === 0 ? 0 : -5 }]}>
                 <Avatar name={who.name} color={who.color} size={14} bot={who.bot} />
               </View>
             )
@@ -220,10 +289,10 @@ const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "othe
   const c = useColors()
   const tone = useTone(side)
   if (m.deletedAt !== null)
-    return <Text style={[s.body, { color: tone.muted, fontStyle: "italic" }]}>Message deleted</Text>
+    return <Text style={[s.body, { color: tone.muted, fontStyle: "italic" }]}>{tClient("message.deleted")}</Text>
   if (m.kind === "approval" && m.ref) return <ApprovalCard store={store} m={m} />
   if (m.kind === "bot-reply" && m.body === "" && m.streaming) {
-    return <Text style={[s.body, { color: tone.muted }]}>Thinking ▍</Text>
+    return <Text style={[s.body, { color: tone.muted }]}>{t("message.thinking")}</Text>
   }
   return (
     <>
@@ -231,10 +300,32 @@ const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "othe
       {m.streaming || m.editedAt !== null ? (
         <Text style={[s.small, { color: tone.muted, opacity: 0.8 }]}>
           {m.streaming ? <Text style={{ color: side === "me" ? tone.ink : c.accent }}>▍</Text> : null}
-          {m.editedAt !== null ? "(edited)" : null}
+          {m.editedAt !== null ? t("message.edited") : null}
         </Text>
       ) : null}
     </>
+  )
+}
+
+/** Above a reply's body: the quoted message's author and one line of it. */
+const Quote = (p: { store: Store; m: Message; side: "me" | "other"; onPress?: (id: string) => void }) => {
+  const tone = useTone(p.side)
+  const replyTo = p.m.replyTo!
+  const q = replyQuote(p.store, replyTo)
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t("message.quote", { name: q.name, text: q.text })}
+      onPress={() => p.onPress?.(replyTo.id)}
+      style={[s.quote, { borderColor: tone.rule, backgroundColor: tone.codeBg }]}
+    >
+      <Text numberOfLines={1} style={[s.quoteName, { color: tone.ink }]}>
+        {q.name}
+      </Text>
+      <Text numberOfLines={1} style={[s.quoteText, { color: tone.muted }, q.deleted && { fontStyle: "italic" }]}>
+        {q.text}
+      </Text>
+    </Pressable>
   )
 }
 
@@ -278,8 +369,8 @@ const StepsDetails = ({ store, m }: { store: Store; m: Message }) => {
         style={s.stepsHead}
       >
         <Icon name="wrench" size={14} color={c.accent} />
-        <Text style={[s.chipText, { color: c.accent }]}>{`${steps.length} step${steps.length === 1 ? "" : "s"}`}</Text>
-        {m.streaming ? <Text style={[s.chipText, { color: c.muted }]}>· working</Text> : null}
+        <Text style={[s.chipText, { color: c.accent }]}>{t("message.steps", { count: steps.length })}</Text>
+        {m.streaming ? <Text style={[s.chipText, { color: c.muted }]}>{t("message.working")}</Text> : null}
       </Pressable>
       {open
         ? steps.map((x) => (
@@ -307,7 +398,7 @@ const ApprovalCard = ({ store, m }: { store: Store; m: Message }) => {
   }
   return (
     <View
-      accessibilityLabel={`Approval: ${card.title}, ${timeLabel(m.createdAt)}`}
+      accessibilityLabel={t("message.approval", { title: card.title, time: timeLabel(m.createdAt) })}
       style={[
         s.card,
         card.pending
@@ -328,15 +419,21 @@ const ApprovalCard = ({ store, m }: { store: Store; m: Message }) => {
       ) : null}
       {card.action?.kind === "decide" ? (
         <View style={s.decide}>
-          <DecideButton c={c} kind="primary" label="Allow once" disabled={busy} onPress={() => decide("allow-once")} />
+          <DecideButton
+            c={c}
+            kind="primary"
+            label={t("approval.allowOnce")}
+            disabled={busy}
+            onPress={() => decide("allow-once")}
+          />
           <DecideButton
             c={c}
             kind="secondary"
-            label="Always allow"
+            label={t("approval.alwaysAllow")}
             disabled={busy}
             onPress={() => decide("always-allow")}
           />
-          <DecideButton c={c} kind="danger" label="Deny" disabled={busy} onPress={() => decide("deny")} />
+          <DecideButton c={c} kind="danger" label={t("approval.deny")} disabled={busy} onPress={() => decide("deny")} />
         </View>
       ) : card.action?.kind === "waiting" ? (
         <Text accessibilityRole="text" style={[s.waiting, { color: c.ink2 }]}>
@@ -387,15 +484,15 @@ export const PendingRow = ({ p }: { p: Pending }) => {
   return (
     <View style={[s.row, s.grouped, s.rowMine, { opacity: 0.7 }]}>
       <View style={[s.main, s.mainMine]}>
-        <View style={[s.bubble, { backgroundColor: c.accent }]}>
-          <Text style={[s.body, { color: c.accentInk }]}>{p.body}</Text>
+        <Bubble side="me">
+          <Text style={[s.body, { color: c.bubbleMeInk }]}>{p.body}</Text>
           <Meta time={Date.now()} checks="pending" />
-        </View>
+        </Bubble>
         {p.failed ? (
           <Text style={[s.small, { color: c.danger }]}>
-            Not sent ·{" "}
+            {t("message.notSent")}
             <Text accessibilityRole="button" onPress={() => actions.retry(p.clientId)} style={s.retry}>
-              Retry
+              {t("message.retry")}
             </Text>
           </Text>
         ) : null}
@@ -418,35 +515,60 @@ const s = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 },
   meta: { flexDirection: "row", alignItems: "center", alignSelf: "flex-end", gap: 4, height: 16, marginTop: 1 },
   metaText: { fontSize: 11 },
-  faces: { flexDirection: "row", alignItems: "center", gap: 2, marginRight: 2 },
+  faces: { flexDirection: "row", alignItems: "center", gap: 2, marginEnd: 2 },
   facesSlot: { width: 52, justifyContent: "flex-end" },
   face: { borderWidth: 1.5, borderRadius: 999 },
   checks: { width: 16, alignItems: "flex-end" },
   checkText: { fontSize: 12, fontWeight: "700" },
   double: { letterSpacing: -5 },
-  endRow: { justifyContent: "flex-end" },
   name: { fontSize: 15, fontWeight: "600" },
   time: { fontSize: 12 },
   body: { fontSize: 15, lineHeight: 22 },
   small: { fontSize: 12 },
-  reactions: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: 4 },
+  quote: {
+    borderStartWidth: 3,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    marginTop: 2,
+    marginBottom: 4,
+  },
+  quoteName: { fontSize: 13, fontWeight: "600" },
+  quoteText: { fontSize: 13 },
+  reactions: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6, marginBottom: 2 },
   reaction: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 5,
     borderWidth: 1,
+    borderColor: "transparent",
     borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
   },
-  reactionText: { fontSize: 13 },
+  reactionText: { fontSize: 14 },
+  replies: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minWidth: 200,
+    marginTop: 6,
+    marginHorizontal: -12,
+    marginBottom: -7,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderBottomStartRadius: 18,
+    borderBottomEndRadius: 18,
+  },
+  repliesCard: { marginHorizontal: 0, marginBottom: 0 },
   chip: {
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "flex-start",
     gap: 6,
     marginTop: 4,
-    marginLeft: -6,
+    marginStart: -6,
     borderRadius: 8,
     paddingHorizontal: 6,
     paddingVertical: 3,
@@ -459,7 +581,7 @@ const s = StyleSheet.create({
   card: { marginTop: 4, borderWidth: 1, borderRadius: 16, padding: 14 },
   cardHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   cardTitle: { marginTop: 6, fontSize: 15, fontWeight: "600" },
-  mono: { fontFamily: "monospace", fontSize: 12, overflow: "hidden" },
+  mono: { fontFamily: "monospace", fontSize: 12, overflow: "hidden", writingDirection: "ltr" },
   tool: { alignSelf: "flex-start", marginTop: 8, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
   detail: { marginTop: 4, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
   decide: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },

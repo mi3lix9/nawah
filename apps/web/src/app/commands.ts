@@ -13,9 +13,12 @@ import {
   NawahClient,
   Offline,
 } from "@nawah/client"
+import { encodeTheme, NawahTheme } from "@nawah/ui/theme"
 import { writePref } from "../client/session.ts"
+import { applyTheme } from "../platform/theme.ts"
 import { Message } from "./messages.ts"
-import { Busy, ClearAfter, Theme } from "./model.ts"
+import { Busy, ClearAfter, LocalePref, Theme } from "./model.ts"
+import { t } from "../i18n.ts"
 
 /**
  * A defect (say, a payload the RPC client can't encode) would end the Command
@@ -29,7 +32,7 @@ const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) =>
   }).pipe(
     Effect.catchDefect((defect) =>
       Effect.logError(`${tag} died`, Cause.die(defect)).pipe(
-        Effect.andThen(Effect.fail(new Offline({ message: "Something went wrong" }))),
+        Effect.andThen(Effect.fail(new Offline({ message: t("common.error") }))),
       ),
     ),
   )
@@ -219,6 +222,7 @@ export const Send = Command.make(
       body: Schema.String,
       threadRootId: Schema.NullOr(Id),
       alsoSentToRoom: Schema.Boolean,
+      replyToId: Schema.NullOr(Id),
     },
   },
   (args) =>
@@ -228,6 +232,7 @@ export const Send = Command.make(
       body: args.body,
       threadRootId: args.threadRootId as never,
       alsoSentToRoom: args.alsoSentToRoom,
+      replyToId: args.replyToId as never,
     }).pipe(
       Effect.match({
         onSuccess: (message) => Message.Sent({ clientId: args.clientId, message }),
@@ -351,7 +356,7 @@ const squarePhoto = (file: File) =>
       }
       throw new Error("too big")
     },
-    catch: () => new Invalid({ message: "That image can't be used. Try a JPEG or PNG." }),
+    catch: () => new Invalid({ message: t("badImage") }),
   })
 
 const bytesToBase64 = (bytes: Uint8Array) => {
@@ -360,32 +365,49 @@ const bytesToBase64 = (bytes: Uint8Array) => {
   return btoa(s)
 }
 
+const photoOf = (file: File | null) =>
+  file ? Effect.map(squarePhoto(file), (data) => ({ contentType: "image/jpeg" as const, data })) : Effect.succeed(null)
+
 /** `file: null` removes the photo. */
 export const SetGroupPhoto = Command.make(
   "SetGroupPhoto",
   { args: { groupId: Id, file: Schema.NullOr(Schema.instanceOf(File)) }, mode: "switch" },
   ({ groupId, file }) =>
     orSettingsFailed(
-      Effect.gen(function* () {
-        const photo = file ? { contentType: "image/jpeg" as const, data: yield* squarePhoto(file) } : null
-        return yield* call("groups.setPhoto", { groupId: groupId as never, photo })
-      }),
+      Effect.flatMap(photoOf(file), (photo) => call("groups.setPhoto", { groupId: groupId as never, photo })),
       (group) => Message.SavedGroup({ group }),
     ),
 )
 
-/** A Group photo as an object URL; "" when it can't load, so the tile shows instead. */
-export const LoadGroupPhoto = Command.make(
-  "LoadGroupPhoto",
-  { args: { groupId: Id, key: Schema.String } },
-  ({ groupId, key }) =>
-    call("groups.photo", { groupId: groupId as never }).pipe(
+/** My photo (`botId: null`) or my Bot's; `file: null` removes it. */
+export const SetAccountPhoto = Command.make(
+  "SetAccountPhoto",
+  { args: { botId: Schema.NullOr(Id), file: Schema.NullOr(Schema.instanceOf(File)) }, mode: "switch" },
+  ({ botId, file }) =>
+    Effect.flatMap(photoOf(file), (photo): Effect.Effect<Message, Parameters<typeof describeFailure>[0]> =>
+      botId === null
+        ? Effect.map(call("me.setPhoto", { photo }), (person) => Message.SavedMyPhoto({ person }))
+        : Effect.map(call("bots.setPhoto", { botId: botId as never, photo }), (bot) => Message.SavedBotPhoto({ bot })),
+    ).pipe(
+      Effect.match({
+        onSuccess: (m) => m,
+        onFailure: (e) => Message.FailedAccountPhoto({ botId, reason: describeFailure(e) }),
+      }),
+    ),
+)
+
+/** A Group (`group: true`), person or Bot photo as an object URL; "" when it can't load, so the initials show instead. */
+export const LoadPhoto = Command.make(
+  "LoadPhoto",
+  { args: { id: Id, group: Schema.Boolean, key: Schema.String } },
+  ({ id, group, key }) =>
+    (group ? call("groups.photo", { groupId: id as never }) : call("accounts.photo", { memberId: id as never })).pipe(
       Effect.map((p) => {
         const bytes = Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0))
         return URL.createObjectURL(new Blob([bytes], { type: p.contentType }))
       }),
       Effect.orElseSucceed(() => ""),
-      Effect.map((url) => Message.LoadedGroupPhoto({ key, url })),
+      Effect.map((url) => Message.LoadedPhoto({ key, url })),
     ),
 )
 
@@ -479,10 +501,28 @@ export const ScrollTo = Command.make("ScrollTo", { args: { elementId: Schema.Str
   }),
 )
 
+/** Scrolls a pane to a loaded message and flashes it; nothing when it isn't loaded. */
+export const ShowMessage = Command.make(
+  "ShowMessage",
+  { args: { messageId: Schema.String, pane: Schema.String } },
+  ({ messageId, pane }) =>
+    Effect.sync(() => {
+      const row = document.querySelector<HTMLElement>(
+        `[data-pane=${pane}] [data-message-id="${CSS.escape(messageId)}"]`,
+      )
+      row?.scrollIntoView({ block: "center", behavior: "smooth" })
+      row?.animate([{ backgroundColor: "var(--selected)" }, { backgroundColor: "transparent" }], {
+        duration: 1600,
+        easing: "ease-out",
+      })
+      return Message.Ignored()
+    }),
+)
+
 /** After "New thread": the main composer, ready to type. */
-export const FocusComposer = Command.make("FocusComposer", {}, () =>
+export const FocusComposer = Command.make("FocusComposer", { args: { pane: Schema.String } }, ({ pane }) =>
   Effect.sync(() => {
-    document.querySelector<HTMLElement>("[data-pane=main] form [contenteditable]")?.focus()
+    document.querySelector<HTMLElement>(`[data-pane=${pane}] form [contenteditable]`)?.focus()
     return Message.Ignored()
   }),
 )
@@ -532,10 +572,59 @@ export const SetStatus = Command.make(
     }),
 )
 
-export const ApplyTheme = Command.make("ApplyTheme", { args: { theme: Theme } }, ({ theme }) =>
+/** Light/dark/system and the chat theme, on screen and saved for this device. */
+export const ApplyTheme = Command.make("ApplyTheme", { args: { mode: Theme, theme: NawahTheme } }, ({ mode, theme }) =>
   Effect.sync(() => {
-    document.documentElement.dataset["theme"] = theme
-    writePref("theme", theme)
+    applyTheme(mode, theme)
+    writePref("theme", mode)
+    writePref("chatTheme", encodeTheme(theme))
+    return Message.Ignored()
+  }),
+)
+
+/** Profile answers show on the Profile page, so a refusal (say, no photo bucket) shows there. */
+const orProfileFailed = <A>(effect: Effect.Effect<A, Parameters<typeof describeFailure>[0]>, f: (a: A) => Message) =>
+  effect.pipe(Effect.match({ onSuccess: f, onFailure: (e) => Message.FailedProfile({ reason: describeFailure(e) }) }))
+
+export const UpdateProfile = Command.make("UpdateProfile", { args: { displayName: Schema.String } }, (a) =>
+  orProfileFailed(call("me.update", a), (person) => Message.SavedProfile({ person })),
+)
+
+export const ChangePassword = Command.make(
+  "ChangePassword",
+  { args: { current: Schema.String, next: Schema.String } },
+  (a) =>
+    call("me.changePassword", a).pipe(
+      Effect.match({
+        onSuccess: () => Message.ChangedPassword(),
+        onFailure: (e) => Message.FailedPassword({ reason: describeFailure(e) }),
+      }),
+    ),
+)
+
+const sessions = call("me.sessions", {})
+
+export const LoadSessions = Command.make("LoadSessions", {}, () =>
+  orFailed(sessions, (sessions) => Message.LoadedSessions({ sessions })),
+)
+
+export const RevokeSession = Command.make("RevokeSession", { args: { sessionId: Id } }, ({ sessionId }) =>
+  orFailed(call("me.revokeSession", { sessionId: sessionId as never }).pipe(Effect.andThen(sessions)), (sessions) =>
+    Message.LoadedSessions({ sessions }),
+  ),
+)
+
+export const RevokeOtherSessions = Command.make("RevokeOtherSessions", {}, () =>
+  orFailed(call("me.revokeOtherSessions", {}).pipe(Effect.andThen(sessions)), (sessions) =>
+    Message.LoadedSessions({ sessions }),
+  ),
+)
+
+/** The locale is read once at startup, so a new choice is saved and the page reloads. */
+export const ApplyLocale = Command.make("ApplyLocale", { args: { locale: LocalePref } }, ({ locale }) =>
+  Effect.sync(() => {
+    writePref("locale", locale)
+    location.reload()
     return Message.Ignored()
   }),
 )
@@ -545,6 +634,16 @@ export const SaveThreadWidth = Command.make("SaveThreadWidth", { args: { width: 
     writePref("threadWidth", String(width))
     return Message.Ignored()
   }),
+)
+
+export const SaveRecentEmoji = Command.make(
+  "SaveRecentEmoji",
+  { args: { recent: Schema.Array(Schema.String) } },
+  ({ recent }) =>
+    Effect.sync(() => {
+      writePref("emoji.recent", JSON.stringify(recent))
+      return Message.Ignored()
+    }),
 )
 
 export const SaveListWidth = Command.make("SaveListWidth", { args: { width: Schema.Number } }, ({ width }) =>
@@ -569,7 +668,7 @@ export const CopyText = Command.make("CopyText", { args: { text: Schema.String }
   Effect.tryPromise(() => navigator.clipboard.writeText(text)).pipe(
     Effect.match({
       onSuccess: () => Message.Copied(),
-      onFailure: () => Message.Failed({ reason: "Couldn't copy. Select the text instead." }),
+      onFailure: () => Message.Failed({ reason: t("copyFailed") }),
     }),
   ),
 )

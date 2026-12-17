@@ -20,7 +20,7 @@ Nawah is built one slice at a time. This page separates what v0 has from what is
 | Approvals | Allow once, Always allow, Deny, owner only. Always-allow rules are exact |
 | Control | Stop a running turn. The Bot shows off while the computer is offline, and its messages wait |
 | Where | A browser, and T3 desktop as a custom frontend |
-| Look | English, light and dark theme |
+| Look | English and Arabic (right to left), light and dark theme. Me → Language: System, English, العربية |
 
 ## 🧭 Next
 
@@ -31,7 +31,6 @@ Nawah is built one slice at a time. This page separates what v0 has from what is
 | Hosting | A hosted deployment, serving the web app from the server, TLS guidance |
 | Files and images | Attachments in messages |
 | Search | Across messages and people |
-| Arabic and right-to-left | Layout and translation |
 | Roles | More than owner, admin and member |
 | Voice rooms and stages | Calls |
 | Forums and announcements | More room kinds |

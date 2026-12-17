@@ -6,7 +6,9 @@ import {
   MessageReceipt,
   PersonWithStatus,
   ReplyIn,
+  SessionInfo,
 } from "@nawah/contracts"
+import { DEFAULT_THEME, NawahTheme } from "@nawah/ui/theme"
 import { Schema } from "effect"
 import { UiSchema } from "effect/ui"
 import { emptyStore, Store } from "@nawah/client"
@@ -14,6 +16,9 @@ import { AppRoute } from "./route.ts"
 
 export const Theme = Schema.Literals(["light", "dark", "system"])
 export type Theme = typeof Theme.Type
+
+export const LocalePref = Schema.Literals(["en", "ar", "system"])
+export type LocalePref = typeof LocalePref.Type
 
 export const ClearAfter = Schema.Literals(["never", "30m", "1h", "4h", "today"])
 export type ClearAfter = typeof ClearAfter.Type
@@ -28,6 +33,7 @@ export const Pending = Schema.Struct({
   body: Schema.String,
   threadRootId: Schema.NullOr(Schema.String),
   alsoSentToRoom: Schema.Boolean,
+  replyToId: Schema.NullOr(Schema.String),
   failed: Schema.Boolean,
 })
 export type Pending = typeof Pending.Type
@@ -66,12 +72,18 @@ export const Ui = Schema.Struct({
   /** Composer drafts by key: a conversation id, or `t:<rootId>` for a thread. */
   drafts: Schema.Record(Schema.String, Schema.String),
   alsoSendToRoom: Schema.Boolean,
+  /** The message each composer replies to, by draft key; sent with the draft. */
+  replyingTo: Schema.Record(Schema.String, Schema.String),
   /** The selection in a composer, by draft key; x/y place the format menu over it. */
   selection: Schema.NullOr(
     Schema.Struct({ key: Schema.String, start: Schema.Number, end: Schema.Number, x: Schema.Number, y: Schema.Number }),
   ),
   /** The draft key whose composer is open as the full editor. */
   fullEditor: Schema.NullOr(Schema.String),
+  /** The open emoji panel: its draft key, search and tab ("recent" or a category id; null is the first). */
+  emoji: Schema.NullOr(Schema.Struct({ key: Schema.String, query: Schema.String, tab: Schema.String })),
+  /** Emojis I picked, newest first; kept on this device. */
+  recentEmoji: Schema.Array(Schema.String),
   mentionIndex: Schema.Number,
   pending: Schema.Record(Schema.String, Pending),
   editing: Schema.NullOr(Schema.Struct({ messageId: Schema.String, body: Schema.String })),
@@ -86,6 +98,24 @@ export const Ui = Schema.Struct({
   sheet: Schema.NullOr(Sheet),
   toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
   theme: Theme,
+  /** Accent, my bubbles and wallpaper; per device, like `theme`. */
+  chatTheme: NawahTheme,
+  /** The Paste theme JSON box, while open; its error. */
+  themePaste: Schema.NullOr(Schema.String),
+  themeError: Schema.NullOr(Schema.String),
+  /** Settings › Profile: the name being edited (null: unchanged) and the server's last refusal. */
+  profileName: Schema.NullOr(Schema.String),
+  profileError: Schema.NullOr(Schema.String),
+  /** Settings › Security. */
+  password: Schema.Struct({
+    current: Schema.String,
+    next: Schema.String,
+    confirm: Schema.String,
+    error: Schema.NullOr(Schema.String),
+  }),
+  sessions: Schema.NullOr(Schema.Array(SessionInfo)),
+  /** The saved language choice; the running locale is set once at startup (switching reloads). */
+  locale: LocalePref,
   listWidth: Schema.Number,
   dragging: Schema.Boolean,
   threadWidth: Schema.Number,
@@ -99,14 +129,18 @@ export const Ui = Schema.Struct({
   copied: Schema.Boolean,
   /** The connector link's `expiresAt` has passed. */
   linkExpired: Schema.Boolean,
+  /** The New dialog (Chat, Group or Bot) is open. */
+  newOpen: Schema.Boolean,
   newKind: NewKind,
   newQuery: Schema.String,
   newResults: Schema.Array(PersonWithStatus),
   newPicked: Schema.Array(PersonWithStatus),
   newGroupName: Schema.String,
   newRoomName: Schema.String,
-  /** Group photo object URLs by `groupId:photoUpdatedAt`; "" while loading or when it failed. */
+  /** Group, person and Bot photo object URLs by `id:photoUpdatedAt`; "" while loading or when it failed. */
   photos: Schema.Record(Schema.String, Schema.String),
+  /** The last photo upload that failed: mine (`botId: null`) or a Bot's; shown inline next to it. */
+  photoError: Schema.NullOr(Schema.Struct({ botId: Schema.NullOr(Schema.String), reason: Schema.String })),
   bot: Schema.Struct({
     connectorId: Schema.String,
     projectId: Schema.String,
@@ -163,6 +197,8 @@ export const Busy = {
   createRoom: "create-room",
   createBot: "create-bot",
   join: "join",
+  saveProfile: "save-profile",
+  changePassword: "change-password",
   decide: (approvalId: string) => `decide:${approvalId}`,
   stop: (turnId: string) => `stop:${turnId}`,
 } as const
@@ -172,6 +208,8 @@ export const Model = Schema.Struct({
   connection: Schema.Literals(["connecting", "online", "offline"]),
   route: AppRoute,
   mobile: Schema.Boolean,
+  /** The system's color scheme is dark (what "system" shows). */
+  dark: Schema.Boolean,
   /** The window's innerWidth, for the thread panel's cap. */
   windowWidth: Schema.Number,
   /** Inside T3 desktop (SPEC §10.1). */
@@ -184,13 +222,25 @@ export type Model = typeof Model.Type
 
 export const THREAD_WIDTH = 380
 
-export const initialUi = (sessionId: string, theme: Theme, listWidth: number, threadWidth = THREAD_WIDTH): Ui => ({
+export const emptyPassword = { current: "", next: "", confirm: "", error: null }
+
+export const initialUi = (
+  sessionId: string,
+  theme: Theme,
+  listWidth: number,
+  threadWidth = THREAD_WIDTH,
+  chatTheme: NawahTheme = DEFAULT_THEME,
+  locale: LocalePref = "system",
+): Ui => ({
   sessionId,
   nextClient: 0,
   drafts: {},
   alsoSendToRoom: false,
+  replyingTo: {},
   selection: null,
   fullEditor: null,
+  emoji: null,
+  recentEmoji: [],
   mentionIndex: 0,
   pending: {},
   editing: null,
@@ -203,6 +253,14 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number, th
   sheet: null,
   toast: null,
   theme,
+  chatTheme,
+  themePaste: null,
+  themeError: null,
+  profileName: null,
+  profileError: null,
+  password: emptyPassword,
+  sessions: null,
+  locale,
   listWidth,
   dragging: false,
   threadWidth,
@@ -213,6 +271,7 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number, th
   link: null,
   copied: false,
   linkExpired: false,
+  newOpen: false,
   newKind: "chat",
   newQuery: "",
   newResults: [],
@@ -220,6 +279,7 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number, th
   newGroupName: "",
   newRoomName: "general",
   photos: {},
+  photoError: null,
   bot: { connectorId: "", projectId: "", handle: "", displayName: "", replyIn: "mention" },
   join: { preview: null, error: null },
   missing: null,
@@ -237,19 +297,27 @@ export const initialModel = (o: {
   readonly route: AppRoute
   readonly sessionId: string
   readonly theme: Theme
+  readonly locale?: LocalePref | undefined
   readonly listWidth: number
   readonly threadWidth?: number | undefined
+  readonly chatTheme?: NawahTheme | undefined
   readonly windowWidth: number
   readonly mobile: boolean
+  readonly dark?: boolean | undefined
   readonly t3: boolean
+  readonly recentEmoji?: ReadonlyArray<string> | undefined
 }): Model => ({
   boot: "checking",
   connection: "connecting",
   route: o.route,
   mobile: o.mobile,
+  dark: o.dark ?? false,
   windowWidth: o.windowWidth,
   t3: o.t3,
   store: emptyStore,
   auth: { mode: "sign-in", email: "", password: "", handle: "", displayName: "", error: null, busy: false },
-  ui: initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth),
+  ui: {
+    ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth, o.chatTheme, o.locale),
+    recentEmoji: o.recentEmoji ?? [],
+  },
 })

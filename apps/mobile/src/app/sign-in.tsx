@@ -6,6 +6,7 @@ import { useAccounts } from "../accounts/provider.tsx"
 import { errorMessage } from "../components/toast.tsx"
 import { peekInvite, takeInvite } from "../features/group/invite.ts"
 import { Button, ErrorText, Field } from "../components/ui.tsx"
+import { t } from "../i18n/index.ts"
 import { radius, useColors } from "../theme.ts"
 
 /** Copy and fields from the web's `features/auth/view.ts`, plus which server it signs in to. */
@@ -55,13 +56,13 @@ export default function SignIn() {
         <View style={[s.card, { backgroundColor: c.bg, borderColor: c.rule }]}>
           <View>
             <Image source={require("../../assets/icon.png")} style={s.logo} />
-            <Text style={[s.h1, { color: c.ink }]}>{up ? "Make your Nawah account" : "Sign in to Nawah"}</Text>
-            <Text style={[s.sub, { color: c.muted }]}>Chats, Groups and Bots that run on your own computer.</Text>
+            <Text style={[s.h1, { color: c.ink }]}>{up ? t("auth.makeAccount") : t("auth.signInTo")}</Text>
+            <Text style={[s.sub, { color: c.muted }]}>{t("auth.sub")}</Text>
           </View>
           <View style={[s.server, { backgroundColor: c.surface, borderColor: c.rule }]}>
             <View style={s.serverText}>
               <Text style={[s.serverLabel, { color: c.muted }]}>
-                {server.url === defaultServerUrl ? "Server" : "Custom server"}
+                {server.url === defaultServerUrl ? t("auth.server") : t("auth.customServer")}
               </Text>
               <Text numberOfLines={1} style={[s.serverName, { color: c.ink }]}>
                 {server.name ?? serverHost(server.url)}
@@ -72,11 +73,11 @@ export default function SignIn() {
               onPress={() => router.push("/change-server")}
               style={[s.link, { color: c.accent }]}
             >
-              Change server
+              {t("server.change")}
             </Text>
           </View>
           <Field
-            label="Email"
+            label={t("auth.email")}
             value={f.email}
             onChangeText={set("email")}
             autoComplete="email"
@@ -84,7 +85,7 @@ export default function SignIn() {
             autoCapitalize="none"
           />
           <Field
-            label="Password"
+            label={t("auth.password")}
             value={f.password}
             onChangeText={set("password")}
             secureTextEntry
@@ -92,7 +93,7 @@ export default function SignIn() {
           />
           {up ? (
             <Field
-              label="Handle"
+              label={t("auth.handle")}
               value={f.handle}
               onChangeText={set("handle")}
               autoComplete="username"
@@ -100,14 +101,23 @@ export default function SignIn() {
             />
           ) : null}
           {up ? (
-            <Field label="Display name" value={f.displayName} onChangeText={set("displayName")} autoComplete="name" />
+            <Field
+              label={t("auth.displayName")}
+              value={f.displayName}
+              onChangeText={set("displayName")}
+              autoComplete="name"
+            />
           ) : null}
           {error ? <ErrorText>{error}</ErrorText> : null}
-          <Button label={busy ? "One moment…" : up ? "Sign up" : "Sign in"} onPress={submit} disabled={busy} />
+          <Button
+            label={busy ? t("auth.oneMoment") : up ? t("auth.signUp") : t("auth.signIn")}
+            onPress={submit}
+            disabled={busy}
+          />
           <Text style={[s.toggle, { color: c.muted }]}>
-            {up ? "Have an account? " : "New here? "}
+            {up ? t("auth.haveAccount") : t("auth.newHere")}
             <Text style={{ color: c.accent, fontWeight: "600" }} onPress={() => setUp(!up)}>
-              {up ? "Sign in" : "Sign up"}
+              {up ? t("auth.signIn") : t("auth.signUp")}
             </Text>
           </Text>
         </View>

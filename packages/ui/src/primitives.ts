@@ -1,5 +1,6 @@
 import { Html } from "effect/ui/html"
 import { Icon, type IconName } from "./Icon.ts"
+import { tUi } from "./messages.ts"
 import { type Dot, dotLabel, initials } from "./names.ts"
 
 const dotColor: Record<Dot, string> = {
@@ -30,6 +31,9 @@ export interface AvatarOptions {
   /** Bot header: the avatar's ring is the state (avatar-as-status). */
   readonly ring?: Dot | null
   readonly emoji?: string | null
+  /** An image URL shown instead of the initials; `alt` names it (decorative without). */
+  readonly photo?: string | null
+  readonly alt?: string
 }
 
 export const Avatar = <M>(h: Html.H<M>, o: AvatarOptions) => {
@@ -38,21 +42,29 @@ export const Avatar = <M>(h: Html.H<M>, o: AvatarOptions) => {
   return h.span
     .class("relative inline-flex shrink-0")
     .style({ width: `${size}px`, height: `${size}px` })
-    .attr("aria-hidden", "true")
+    .attr("aria-hidden", o.photo && o.alt ? undefined : "true")
     .children(
-      h.span
-        .class("flex h-full w-full items-center justify-center font-semibold text-white select-none")
-        .style({
-          borderRadius: radius,
-          background: o.color,
-          fontSize: `${Math.round(size * (o.emoji ? 0.5 : 0.38))}px`,
-          boxShadow: o.ring ? `0 0 0 2px var(--bg), 0 0 0 4px ${dotColor[o.ring]}` : undefined,
-        })
-        .children(o.emoji ?? (o.bot ? Icon(h, "bot", Math.round(size * 0.5)) : initials(o.name))),
+      o.photo
+        ? h.img
+            .attrs({ src: o.photo, alt: o.alt ?? "", width: String(size), height: String(size) })
+            .class("h-full w-full object-cover")
+            .style({
+              borderRadius: radius,
+              boxShadow: o.ring ? `0 0 0 2px var(--bg), 0 0 0 4px ${dotColor[o.ring]}` : undefined,
+            })
+        : h.span
+            .class("flex h-full w-full items-center justify-center font-semibold text-white select-none")
+            .style({
+              borderRadius: radius,
+              background: o.color,
+              fontSize: `${Math.round(size * (o.emoji ? 0.5 : 0.38))}px`,
+              boxShadow: o.ring ? `0 0 0 2px var(--bg), 0 0 0 4px ${dotColor[o.ring]}` : undefined,
+            })
+            .children(o.emoji ?? (o.bot ? Icon(h, "bot", Math.round(size * 0.5)) : initials(o.name))),
       o.dot
         ? h.span
             .class("absolute")
-            .style({ right: "-1px", bottom: "-1px" })
+            .style({ insetInlineEnd: "-1px", bottom: "-1px" })
             .children(StatusDot(h, o.dot, Math.max(9, Math.round(size * 0.27))))
         : null,
     )
@@ -63,7 +75,7 @@ export const BotBadge = <M>(h: Html.H<M>) =>
     .class(
       "inline-flex items-center gap-0.5 rounded-md bg-[var(--bot-soft)] px-1.5 py-px text-[10px] font-semibold tracking-wide text-[var(--bot)]",
     )
-    .children(Icon(h, "bot", 11), "BOT")
+    .children(Icon(h, "bot", 11), tUi("badge.bot"))
 
 /** A count pill. `tone: "mention"` is the @ marker. */
 export const Badge = <M>(
@@ -113,14 +125,19 @@ export const IconButton = <M>(
     )
     .children(Icon(h, o.icon, o.size ?? 20))
 
-/** A modal sheet: centered card on desktop, bottom sheet on mobile. `open` comes from the Model. */
-export const Sheet = <M>(h: Html.H<M>, o: { readonly label: string; readonly open: boolean; readonly onCancel: M }) =>
+/** A modal sheet: centered card on desktop; on mobile a bottom sheet, or a full screen with `full`. `open` comes from the Model. */
+export const Sheet = <M>(
+  h: Html.H<M>,
+  o: { readonly label: string; readonly open: boolean; readonly onCancel: M; readonly full?: boolean },
+) =>
   h.dialog
     .attr("aria-label", o.label)
     .modal(o.open)
     .on("cancel", o.onCancel)
     .class(
       "m-auto w-[min(560px,calc(100vw-24px))] max-h-[85vh] overflow-auto rounded-2xl border border-[var(--rule)] bg-[var(--bg)] p-0 text-[var(--ink)] shadow-[var(--shadow)] backdrop:bg-black/40 max-md:mb-0 max-md:w-full max-md:rounded-b-none",
+      o.full === true &&
+        "max-md:m-0 max-md:h-dvh max-md:max-h-none max-md:max-w-none max-md:rounded-none max-md:border-0 max-md:shadow-none",
     )
 
 /** A small floating menu anchored by the caller's layout. Items are buttons with role menuitem. */
@@ -139,7 +156,7 @@ export const MenuItem = <M>(
     .attr("type", "button")
     .attr("role", "menuitem")
     .class(
-      "flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-[var(--hover)]",
+      "flex w-full items-center gap-2 px-3 py-2 text-start hover:bg-[var(--hover)]",
       o.danger === true && "text-[var(--danger)]",
     )
     .children(o.icon ? Icon(h, o.icon, 16) : null, o.label)
@@ -153,7 +170,7 @@ export const Toast = <M>(h: Html.H<M>, o: { readonly text: string; readonly onCl
     .children(
       h.span(o.text),
       h.button
-        .attrs({ type: "button", "aria-label": "Dismiss" })
+        .attrs({ type: "button", "aria-label": tUi("dismiss") })
         .class("opacity-70 hover:opacity-100")
         .on("click", o.onClose)
         .children(Icon(h, "close", 14)),

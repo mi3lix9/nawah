@@ -52,7 +52,7 @@ bun run dev     # server on :4410, web app on :4411
 
 Open <http://localhost:4411>, sign up, and create a Group. To add a Bot, link your computer first:
 
-1. In the app, open **Me → My computers → Get the command**.
+1. In the app, open **Settings → My computers → Get the command**.
 2. Run the command it shows, from this repo's folder:
 
    ```sh
@@ -65,7 +65,7 @@ The full walkthrough is in [Getting started](docs/01-getting-started.md).
 
 ### 📱 Mobile app
 
-`apps/mobile` is an Expo app with the web's phone layout: Home, chats, Groups and rooms, threads, Bot chats, Inbox and Me. It signs in to the server in `EXPO_PUBLIC_NAWAH_URL` (default `http://localhost:4410`), and **Change server** on the sign-in screen points it at any self-hosted Nawah server. Each person on each server is one account; switch between them in **Me → Accounts**.
+`apps/mobile` is an Expo app with the web's phone layout: Home, chats, Groups and rooms, threads, Bot chats, Inbox and Settings. It signs in to the server in `EXPO_PUBLIC_NAWAH_URL` (default `http://localhost:4410`), and **Change server** on the sign-in screen points it at any self-hosted Nawah server. Each person on each server is one account; switch between them in **Settings → Accounts**.
 
 Run it in Expo Go against your local server. On the Android emulator, the computer's `localhost` is `10.0.2.2`:
 
@@ -89,7 +89,7 @@ Set up Nawah locally and connect my T3 Code to it.
    tell me which process holds it and ask before stopping anything.
 3. Check that http://localhost:4410/healthz answers `ok` and that http://localhost:4411 loads.
 4. Make sure T3 Code (or `t3 serve`) is running on this computer. If not, ask me to start it.
-5. Ask me to sign up in the web app and open Me → My computers → Get the command, and to paste
+5. Ask me to sign up in the web app and open Settings → My computers → Get the command, and to paste
    the link code to you. Never make one up; it is single use and expires after 10 minutes.
 6. Run `bun packages/connector/src/bin.ts connect http://localhost:4410 <code>`, then
    `bun packages/connector/src/bin.ts status`. Report what it prints.
@@ -169,7 +169,7 @@ More in [Architecture](docs/08-architecture.md).
 
 ## 🗺️ Roadmap
 
-Built in v0: everything above. Next, one slice at a time: a permission system for Bots, Bot sharing in Groups, files and images, search, Arabic and right-to-left layout, voice rooms. See [Roadmap](docs/12-roadmap.md).
+Built in v0: everything above. Next, one slice at a time: a permission system for Bots, Bot sharing in Groups, files and images, search, voice rooms. See [Roadmap](docs/12-roadmap.md).
 
 ## 🤝 Contributing
 

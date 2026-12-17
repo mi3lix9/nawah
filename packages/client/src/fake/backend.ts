@@ -29,7 +29,17 @@ export const fakeHandlers = (db: FakeDb) =>
     NawahRpcs.of({
       "me.get": () => run(() => ({ person: db.people.get(db.meId)!, status: db.status.get(db.meId)! })),
       "me.setStatus": ({ custom, dnd }) => run(() => db.setStatus(custom, dnd)),
+      "me.setPhoto": ({ photo }) => run(() => db.setMyPhoto(photo)),
+      "accounts.photo": ({ memberId }) => run(() => db.accountPhoto(memberId)),
       "me.heartbeat": () => Effect.void,
+      "me.update": ({ displayName }) => run(() => db.updateProfile(displayName)),
+      "me.changePassword": ({ current, next }) => run(() => db.changePassword(current, next)),
+      "me.sessions": () => run(() => db.sessions),
+      "me.revokeSession": ({ sessionId }) => run(() => db.revokeSession(sessionId)),
+      "me.revokeOtherSessions": () =>
+        run(() => {
+          db.sessions = db.sessions.filter((s) => s.current)
+        }),
       "people.search": ({ query, limit }) => run(() => db.search(query, limit)),
       "home.list": () => run(() => db.homeRows()),
       "groups.create": ({ name, firstRoomName, memberIds }) =>
@@ -111,6 +121,7 @@ export const fakeHandlers = (db: FakeDb) =>
       "bots.list": () => run(() => db.botsList()),
       "bots.create": (input) => run(() => db.createBot(input)),
       "bots.update": ({ botId, displayName, replyIn }) => run(() => db.updateBot(botId, displayName, replyIn)),
+      "bots.setPhoto": ({ botId, photo }) => run(() => db.setBotPhoto(botId, photo)),
       "bots.delete": ({ botId }) => run(() => db.deleteBot(botId)),
       "bots.openChat": ({ botId }) => run(() => db.openBotChat(botId)),
       "bots.stop": ({ botId, turnId }) =>

@@ -1,4 +1,4 @@
-import type { HomeRow, LiveEvent, Message } from "@nawah/contracts"
+import type { HomeRow, LiveEvent, Message, Person } from "@nawah/contracts"
 import { type GroupView, groupOfConversation, type Store, upsertHomeRow, upsertMessage } from "./store.ts"
 
 /** What the reducer needs to know about the screen. */
@@ -218,6 +218,20 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
         ...store,
         presence: { ...store.presence, [event.memberId]: row },
         me: me && sameId(me.person.id, event.memberId) ? { ...me, status: { ...me.status, ...row } } : me,
+      }
+    }
+    case "PersonChanged": {
+      const { person } = event
+      const swap = <T extends { person: Person }>(p: T): T => (p.person.id === person.id ? { ...p, person } : p)
+      const swapMembers = <T extends { members: { people: ReadonlyArray<{ person: Person }> } }>(x: T): T => ({
+        ...x,
+        members: { ...x.members, people: x.members.people.map(swap) },
+      })
+      return {
+        ...store,
+        me: store.me && swap(store.me),
+        home: store.home.map((row) => (row.type === "conversation" ? swapMembers(row) : row)),
+        conversations: Object.fromEntries(Object.entries(store.conversations).map(([k, v]) => [k, swapMembers(v)])),
       }
     }
     case "Typing": {

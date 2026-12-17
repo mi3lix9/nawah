@@ -6,8 +6,11 @@ import { botTurnThreadRoot } from "./0005_bot_turn_thread_root.ts"
 import { accounts } from "./0006_accounts.ts"
 import { groupsOnly } from "./0007_groups_only.ts"
 import { threadTitles } from "./0008_thread_titles.ts"
-import { receipts } from "./0009_receipts.ts"
-import { receiptLogPruneIndex } from "./0010_receipt_log_prune_index.ts"
+import { accountPhotos } from "./0009_account_photos.ts"
+import { replyTo } from "./0010_reply_to.ts"
+import { sessions } from "./0011_sessions.ts"
+import { receipts } from "./0012_receipts.ts"
+import { receiptLogPruneIndex } from "./0013_receipt_log_prune_index.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -18,6 +21,9 @@ export const migrations = {
   "0006_accounts": accounts,
   "0007_groups_only": groupsOnly,
   "0008_thread_titles": threadTitles,
-  "0009_receipts": receipts,
-  "0010_receipt_log_prune_index": receiptLogPruneIndex,
+  "0009_account_photos": accountPhotos,
+  "0010_reply_to": replyTo,
+  "0011_sessions": sessions,
+  "0012_receipts": receipts,
+  "0013_receipt_log_prune_index": receiptLogPruneIndex,
 }

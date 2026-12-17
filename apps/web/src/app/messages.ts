@@ -2,6 +2,7 @@ import {
   Approval,
   ApprovalDecision,
   ApprovalRule,
+  Bot,
   BotWithStatus,
   Connector,
   ConnectorLink,
@@ -18,14 +19,16 @@ import {
   PersonWithStatus,
   ReplyIn,
   Room,
+  SessionInfo,
   Status,
   T3Project,
 } from "@nawah/contracts"
 import { Schema } from "effect"
 import { UiSchema } from "effect/ui"
+import { NawahTheme } from "@nawah/ui/theme"
 import { ConversationView, GroupView } from "@nawah/client"
 import { AppRoute } from "./route.ts"
-import { ClearAfter, NewKind, Theme } from "./model.ts"
+import { ClearAfter, LocalePref, NewKind, Theme } from "./model.ts"
 
 const Format = Schema.Literals(["bold", "italic", "strike", "code", "link", "bullet", "numbered", "quote", "codeblock"])
 
@@ -102,7 +105,7 @@ const GroupMessages = {
   ClickedRemovePhoto: {},
   SavedGroup: { group: Group },
   FailedGroupSettings: { reason: Schema.String },
-  LoadedGroupPhoto: { key: Schema.String, url: Schema.String },
+  LoadedPhoto: { key: Schema.String, url: Schema.String },
   ClickedLeave: { groupId: Schema.String },
   LeftGroup: {},
   ClosedSheet: {},
@@ -123,8 +126,17 @@ const ConversationMessages = {
   SelectedDraft: { key: Schema.String, start: Schema.Number, end: Schema.Number, x: Schema.Number, y: Schema.Number },
   ClickedFormat: { key: Schema.String, format: Format },
   ToggledFullEditor: { key: Schema.String },
+  ToggledEmoji: { key: Schema.String },
+  ChangedEmojiQuery: { value: Schema.String },
+  PickedEmojiTab: { tab: Schema.String },
+  PickedEmoji: { key: Schema.String, char: Schema.String },
+  ClosedEmoji: {},
   SubmittedDraft: { draftKey: Schema.String },
   ToggledAlsoSend: {},
+  ClickedReply: { draftKey: Schema.String, messageId: Schema.String },
+  ClickedCancelReply: { draftKey: Schema.String },
+  /** A quote above a reply: show the quoted message in that pane. */
+  ClickedQuote: { messageId: Schema.String, pane: Schema.Literals(["main", "thread"]) },
   Sent: { clientId: Schema.String, message: ChatMessage },
   FailedSend: { clientId: Schema.String, reason: Schema.String },
   ClickedRetry: { clientId: Schema.String },
@@ -179,6 +191,24 @@ const MeMessages = {
   ToggledDnd: {},
   SavedStatus: { status: Status },
   ChangedTheme: { theme: Theme },
+  ChangedChatTheme: { theme: NawahTheme },
+  /** The system light/dark setting changed (only followed in "system"). */
+  ChangedSystemScheme: { dark: Schema.Boolean },
+  ToggledThemePaste: {},
+  ChangedThemePaste: { value: Schema.String },
+  SubmittedThemePaste: {},
+  ChangedProfileName: { value: Schema.String },
+  SubmittedProfileName: {},
+  SavedProfile: { person: Person },
+  FailedProfile: { reason: Schema.String },
+  ChangedPasswordField: { field: Schema.Literals(["current", "next", "confirm"]), value: Schema.String },
+  SubmittedPassword: {},
+  ChangedPassword: {},
+  FailedPassword: { reason: Schema.String },
+  LoadedSessions: { sessions: Schema.Array(SessionInfo) },
+  ClickedRevokeSession: { sessionId: Schema.String },
+  ClickedRevokeOtherSessions: {},
+  ChangedLocale: { locale: LocalePref },
   LoadedMePage: { connectors: Schema.Array(Connector), bots: Schema.Array(BotWithStatus) },
   ClickedConnect: {},
   CreatedLink: { link: ConnectorLink },
@@ -194,6 +224,12 @@ const MeMessages = {
   ChangedBotSetting: { field: Schema.Literals(["displayName", "replyIn"]), value: Schema.String },
   SubmittedBotSettings: {},
   SavedBot: {},
+  /** `botId: null` is my own photo. */
+  PickedAccountPhoto: { botId: Schema.NullOr(Schema.String), files: Schema.Array(Schema.instanceOf(File)) },
+  ClickedRemoveAccountPhoto: { botId: Schema.NullOr(Schema.String) },
+  SavedMyPhoto: { person: Person },
+  SavedBotPhoto: { bot: Bot },
+  FailedAccountPhoto: { botId: Schema.NullOr(Schema.String), reason: Schema.String },
   DeletedBot: {},
   LoadedRules: { botId: Schema.String, rules: Schema.Array(ApprovalRule) },
   ClickedRemoveRule: { botId: Schema.String, ruleId: Schema.String },
@@ -201,6 +237,9 @@ const MeMessages = {
 }
 
 const NewMessages = {
+  /** Opens the New dialog, on `kind`'s tab when given. */
+  ClickedNew: { kind: Schema.optionalKey(NewKind) },
+  ClosedNew: {},
   ChangedNewKind: { kind: NewKind },
   ChangedNewQuery: { value: Schema.String },
   LoadedPeople: { query: Schema.String, people: Schema.Array(PersonWithStatus) },

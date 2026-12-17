@@ -4,10 +4,11 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
-import { AppRoute, conversationHref, groupHref } from "../app/route.ts"
-import { GroupAvatar } from "../features/group/photo.ts"
+import { AppRoute, conversationHref, groupHref, settingsRoute } from "../app/route.ts"
+import { BotAvatar, GroupAvatar, PersonAvatar } from "../features/group/photo.ts"
 import { botDot, openConversationId, presenceOf, rowTime } from "../app/select.ts"
 import { homeRowPreview, homeRowTitle, unreadInbox } from "@nawah/client"
+import { t } from "../i18n.ts"
 
 type H = Html.H<Message>
 
@@ -15,22 +16,10 @@ const RowAvatar = (h: H, model: Model, row: HomeRow) => {
   if (row.type === "group") return GroupAvatar(h, model, row.group, 48)
   const c = row.conversation
   const bot = row.members.bots[0]
-  if (c.kind === "bot-chat" && bot)
-    return Avatar(h, {
-      name: bot.bot.displayName,
-      color: "#4f46e5",
-      bot: true,
-      size: 48,
-      dot: botDot(model.store, bot),
-    })
+  if (c.kind === "bot-chat" && bot) return BotAvatar(h, model, bot.bot, { size: 48, dot: botDot(model.store, bot) })
   const person = row.members.people[0]
   if (c.kind === "chat" && person) {
-    return Avatar(h, {
-      name: person.person.displayName,
-      color: person.person.avatarColor,
-      size: 48,
-      dot: presenceOf(model.store, person),
-    })
+    return PersonAvatar(h, model, person.person, { size: 48, dot: presenceOf(model.store, person) })
   }
   return Avatar(h, { name: homeRowTitle(row), color: colorFor(homeRowTitle(row)), size: 48 })
 }
@@ -38,6 +27,7 @@ const RowAvatar = (h: H, model: Model, row: HomeRow) => {
 const preview = (h: H, model: Model, row: HomeRow) => {
   const p = homeRowPreview(model.store, row)
   return h.span
+    .attr("dir", "auto")
     .class(
       "truncate",
       p.tone === "warn"
@@ -63,9 +53,13 @@ const Row = (h: H, model: Model, row: HomeRow) => {
   const isBot = row.type === "conversation" && row.conversation.kind === "bot-chat"
   const label = [
     title,
-    isBot ? "Bot" : row.type === "group" ? "Group" : null,
-    row.mentioned ? "mentions you" : null,
-    row.type === "group" && row.unreadRooms > 0 ? `${row.unreadRooms} unread rooms` : unread ? "unread" : null,
+    isBot ? t("who.bot") : row.type === "group" ? t("title.group") : null,
+    row.mentioned ? t("common.mentionsYou") : null,
+    row.type === "group" && row.unreadRooms > 0
+      ? t("home.roomsUnread", { count: row.unreadRooms })
+      : unread
+        ? t("common.unread")
+        : null,
   ]
     .filter(Boolean)
     .join(", ")
@@ -78,34 +72,33 @@ const Row = (h: H, model: Model, row: HomeRow) => {
       )
       .children(
         RowAvatar(h, model, row),
-        h.div
-          .class("min-w-0 flex-1")
-          .children(
-            h.div
-              .class("flex items-center gap-1.5")
-              .children(
-                h.span.class("truncate text-[15px]", unread ? "font-semibold" : "font-medium").children(title),
-                isBot ? BotBadge(h) : null,
-                h.span.class("ml-auto shrink-0 pl-2 text-xs text-[var(--muted)]").children(rowTime(time, Date.now())),
-              ),
-            h.div
-              .class("mt-0.5 flex items-center gap-1.5 text-sm")
-              .children(
-                preview(h, model, row),
-                h.span
-                  .class("ml-auto flex shrink-0 items-center gap-1 pl-2")
-                  .children(
-                    row.mentioned ? Badge(h, { tone: "mention", label: "Mentions you" }) : null,
-                    row.type === "group"
-                      ? row.unreadRooms > 0
-                        ? Badge(h, { count: row.unreadRooms, label: `${row.unreadRooms} rooms with unread messages` })
-                        : null
-                      : row.unread
-                        ? Badge(h, { count: 1, label: "Unread" })
-                        : null,
-                  ),
-              ),
+        h.div.class("min-w-0 flex-1").children(
+          h.div.class("flex items-center gap-1.5").children(
+            h.span
+              .attr("dir", "auto")
+              .class("truncate text-[15px]", unread ? "font-semibold" : "font-medium")
+              .children(title),
+            isBot ? BotBadge(h) : null,
+            h.span.class("ms-auto shrink-0 ps-2 text-xs text-[var(--muted)]").children(rowTime(time, Date.now())),
           ),
+          h.div
+            .class("mt-0.5 flex items-center gap-1.5 text-sm")
+            .children(
+              preview(h, model, row),
+              h.span
+                .class("ms-auto flex shrink-0 items-center gap-1 ps-2")
+                .children(
+                  row.mentioned ? Badge(h, { tone: "mention", label: t("common.mentionsYou") }) : null,
+                  row.type === "group"
+                    ? row.unreadRooms > 0
+                      ? Badge(h, { count: row.unreadRooms, label: t("home.roomsUnread", { count: row.unreadRooms }) })
+                      : null
+                    : row.unread
+                      ? Badge(h, { count: 1, label: t("common.unread") })
+                      : null,
+                ),
+            ),
+        ),
       ),
   )
 }
@@ -125,7 +118,7 @@ const HeaderLink = (
       o.badge > 0
         ? h.span
             .class(
-              "absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-[var(--accent-ink)] ring-2 ring-[var(--bg)]",
+              "absolute -top-0.5 -inset-e-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-[var(--accent-ink)] ring-2 ring-[var(--bg)]",
             )
             .children(String(o.badge))
         : null,
@@ -138,26 +131,25 @@ export const HomeList = (h: H, model: Model) => {
   const me = model.store.me
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
     h.header.class("flex items-center gap-1 px-5 pt-5 pb-3").children(
-      h.h1.class("mr-auto text-2xl font-bold tracking-tight").children("Chats"),
-      // Desktop has no bottom bar (SPEC §10.3), so Inbox and Me live here.
+      h.h1.class("me-auto text-2xl font-bold tracking-tight").children(t("tabs.chats")),
+      // Desktop has no bottom bar (SPEC §10.3), so Inbox and Settings live here.
       HeaderLink(h, {
         href: AppRoute.Inbox.href(),
-        label: inboxUnread > 0 ? `Inbox, ${inboxUnread} unread` : "Inbox",
+        label: inboxUnread > 0 ? t("withUnread", { label: t("tabs.inbox"), count: inboxUnread }) : t("tabs.inbox"),
         active: model.route._tag === "Inbox",
         icon: Icon(h, "bell", 19),
         badge: inboxUnread,
       }),
       HeaderLink(h, {
-        href: AppRoute.Me.href(),
-        label: "Me",
-        active: model.route._tag === "Me",
-        icon: me
-          ? Avatar(h, { name: me.person.displayName, color: me.person.avatarColor, size: 24 })
-          : Icon(h, "user", 19),
+        href: AppRoute.Settings.href(),
+        label: t("tabs.settings"),
+        active: settingsRoute(model.route) !== null,
+        icon: me ? PersonAvatar(h, model, me.person, { size: 24 }) : Icon(h, "user", 19),
         badge: 0,
       }),
-      h.a
-        .attrs({ href: AppRoute.New.href(), "aria-label": "New Chat, Group or Bot", title: "New" })
+      h.button
+        .attrs({ type: "button", "aria-label": t("newWhat"), title: t("title.new") })
+        .on("click", Message.ClickedNew({}))
         .class(
           "inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--ink)] text-[var(--bg)] hover:opacity-90",
         )
@@ -169,7 +161,7 @@ export const HomeList = (h: H, model: Model) => {
         .children(
           Icon(h, "search", 16),
           h.input
-            .attrs({ type: "search", placeholder: "Find a chat or Group", "aria-label": "Find a chat or Group" })
+            .attrs({ type: "search", placeholder: t("home.find"), "aria-label": t("home.find") })
             .class("w-full bg-transparent text-sm text-[var(--ink)] outline-none placeholder:text-[var(--muted)]")
             .value(model.ui.listFilter)
             .on("input", ({ value }) => Message.ChangedListFilter({ value })),
@@ -179,16 +171,16 @@ export const HomeList = (h: H, model: Model) => {
       ? h.p
           .attr("role", "status")
           .class("mx-4 mb-2 rounded-xl bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]")
-          .children("Reconnecting…")
+          .children(t("home.reconnecting"))
       : null,
     h.nav
-      .attr("aria-label", "Chats")
+      .attr("aria-label", t("tabs.chats"))
       .class("min-h-0 flex-1 overflow-y-auto pb-2")
       .children(
         rows.length === 0
           ? h.p
               .class("px-6 py-10 text-center text-sm text-[var(--muted)]")
-              .children(model.store.home.length === 0 ? "No chats yet. Start one with +." : "Nothing matches.")
+              .children(model.store.home.length === 0 ? t("home.empty") : t("home.noMatch"))
           : h.ul.class("flex flex-col gap-0.5").children(rows.map((row) => Row(h, model, row))),
       ),
   )
@@ -196,6 +188,7 @@ export const HomeList = (h: H, model: Model) => {
 
 export const BottomBar = (h: H, model: Model, unreadChats: number) => {
   const r = model.route._tag
+  const settings = settingsRoute(model.route) !== null
   const inboxUnread = unreadInbox(model.store)
   const me = model.store.me
   const tab = (o: { href: string; label: string; active: boolean; icon: View.Input<Message>; badge: number }) =>
@@ -203,7 +196,7 @@ export const BottomBar = (h: H, model: Model, unreadChats: number) => {
       .attrs({
         href: o.href,
         "aria-current": o.active ? "page" : undefined,
-        "aria-label": o.badge > 0 ? `${o.label}, ${o.badge} unread` : o.label,
+        "aria-label": o.badge > 0 ? t("withUnread", { label: o.label, count: o.badge }) : o.label,
       })
       .class(
         "relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px]",
@@ -220,7 +213,7 @@ export const BottomBar = (h: H, model: Model, unreadChats: number) => {
             o.badge > 0
               ? h.span
                   .class(
-                    "absolute -top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-[var(--accent-ink)] ring-2 ring-[var(--bg)]",
+                    "absolute -top-1 inset-e-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-[var(--accent-ink)] ring-2 ring-[var(--bg)]",
                   )
                   .children(String(o.badge))
               : null,
@@ -228,30 +221,28 @@ export const BottomBar = (h: H, model: Model, unreadChats: number) => {
         o.label,
       )
   return h.nav
-    .attr("aria-label", "Main")
+    .attr("aria-label", t("main"))
     .class("flex shrink-0 border-t border-[var(--rule)] bg-[var(--bg)]")
     .children(
       tab({
         href: AppRoute.Home.href(),
-        label: "Chats",
-        active: r !== "Inbox" && r !== "Me",
+        label: t("tabs.chats"),
+        active: r !== "Inbox" && !settings,
         icon: Icon(h, "chat", 20),
         badge: unreadChats,
       }),
       tab({
         href: AppRoute.Inbox.href(),
-        label: "Inbox",
+        label: t("tabs.inbox"),
         active: r === "Inbox",
         icon: Icon(h, "bell", 20),
         badge: inboxUnread,
       }),
       tab({
-        href: AppRoute.Me.href(),
-        label: "Me",
-        active: r === "Me",
-        icon: me
-          ? Avatar(h, { name: me.person.displayName, color: me.person.avatarColor, size: 22 })
-          : Icon(h, "user", 20),
+        href: AppRoute.Settings.href(),
+        label: t("tabs.settings"),
+        active: settings,
+        icon: me ? PersonAvatar(h, model, me.person, { size: 22 }) : Icon(h, "user", 20),
         badge: 0,
       }),
     )

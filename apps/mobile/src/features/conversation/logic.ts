@@ -16,7 +16,8 @@ import {
   upsertMessage,
   whoOf,
 } from "@nawah/client"
-import type { Message } from "@nawah/contracts"
+import type { Message, ReplyTo } from "@nawah/contracts"
+import { t } from "../../i18n/index.ts"
 
 /** A message I sent that the server hasn't confirmed yet. */
 export interface Pending {
@@ -25,6 +26,7 @@ export interface Pending {
   readonly body: string
   readonly threadRootId: string | null
   readonly alsoSentToRoom: boolean
+  readonly replyToId?: string | null
   readonly failed: boolean
 }
 
@@ -116,25 +118,26 @@ export const typingWords = (store: Store, conversationId: string) => {
   const dir = directory(store)
   const ids = Object.keys(store.typing[conversationId] ?? {}).filter((id) => !sameId(id, store.me?.person.id))
   if (ids.length === 0) return ""
-  return `${ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", ")} ${ids.length === 1 ? "is" : "are"} typing…`
+  const names = ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", ")
+  return t("typing.words", { names, count: ids.length })
 }
 
 /** The composer's placeholder, as the web words it. */
 export const placeholderFor = (store: Store, view: ConversationView) => {
   const c = view.conversation
   const bot = c.kind === "bot-chat" ? view.members.bots[0] : undefined
-  if (bot) return `Ask ${bot.bot.displayName} to do something…`
+  if (bot) return t("placeholder.bot", { name: bot.bot.displayName })
   if (c.kind === "room" && c.groupId) {
     const room = store.groups[c.groupId]?.rooms.find((r) => r.room.conversationId === c.id)?.room
-    if (room) return `Message #${room.name}`
+    if (room) return t("placeholder.room", { room: room.name })
   }
   const other = view.members.people.find((p) => !sameId(p.person.id, store.me?.person.id))
-  return `Message ${other?.person.displayName ?? ""}`.trim()
+  return other ? t("placeholder.person", { name: other.person.displayName }) : t("composer.message")
 }
 
 /** "Also send to room" / "Also send to chat"; a Bot chat has none. */
 export const alsoSendLabel = (kind: string | undefined) =>
-  kind === "room" ? "Also send to room" : kind === "bot-chat" || kind === undefined ? null : "Also send to chat"
+  kind === "room" ? t("also.room") : kind === "bot-chat" || kind === undefined ? null : t("also.chat")
 
 /** After my top-level send: a Bot answers in a thread under it, so the thread opens (web `Sent`). */
 export const opensThread = (store: Store, message: Message) =>
@@ -173,7 +176,7 @@ export const threadStop = (store: Store, root: Message | undefined, replies: Rea
 export const stepsChipWords = (store: Store, m: Message) => {
   const count = Math.max(store.steps[m.id]?.length ?? 0, m.replyCount)
   if (count === 0 && !m.streaming) return null
-  return count === 0 ? "Task" : `Task · ${count} step${count === 1 ? "" : "s"}`
+  return count === 0 ? t("thread.task") : t("steps.taskCount", { count })
 }
 
 /** In a thread, a Bot reply's own steps. Old data: a root reply's steps have no other turn. */
@@ -202,39 +205,52 @@ export const approvalCard = (store: Store, m: Message): ApprovalCardState => {
   const bot = whoOf(dir, m.authorId)
   const ownerId = botOwnerId(store, m.authorId)
   const mine = ownerId !== null && sameId(ownerId, store.me?.person.id)
-  const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0]! : "the owner"
+  const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0]! : t("approval.theOwner")
   const openForOthers = approval === undefined && !mine && m.body === "Needs approval"
   const state = approval?.state ?? (openForOthers ? "pending" : null)
   const pending = state === "pending"
+  // `m.body` is the server's English card text; compared, never shown when we have words for it.
+  const byMe = approval?.decidedBy ? sameId(approval.decidedBy, store.me?.person.id) : false
+  const always = m.body === "Always allowed"
   const decidedWords =
     state === "allowed"
-      ? `${m.body === "Always allowed" ? "Always allowed" : "Allowed"}${approval?.decidedBy && sameId(approval.decidedBy, store.me?.person.id) ? " by you" : ""}`
+      ? t(
+          always
+            ? byMe
+              ? "approval.alwaysAllowedByYou"
+              : "approval.alwaysAllowed"
+            : byMe
+              ? "approval.allowedByYou"
+              : "approval.allowed",
+        )
       : state === "denied"
-        ? "Denied"
+        ? t("approval.denied")
         : state === "expired"
-          ? "Expired: the task ended"
+          ? t("approval.expired")
           : m.body
   return {
     pending,
     headline: pending
       ? mine
-        ? "needs your OK"
-        : `needs ${owner}'s OK`
+        ? t("inbox.approval")
+        : t("approval.needsOwnersOk", { owner })
       : state === null && m.body === "Needs approval"
         ? mine
-          ? "Approval"
-          : `${owner}'s approval`
+          ? t("approval.approval")
+          : t("approval.ownersApproval", { owner })
         : decidedWords,
     title: approval
-      ? `${bot.name} wants to: ${approval.summary}`
-      : `${bot.name} asked to run something on ${mine ? "your" : `${owner}'s`} computer`,
+      ? t("approval.wants", { bot: bot.name, summary: approval.summary })
+      : mine
+        ? t("approval.askedYours", { bot: bot.name })
+        : t("approval.askedOwners", { bot: bot.name, owner }),
     tool: approval?.tool ?? null,
     detail: approval?.detail ?? null,
     action:
       pending && (approval || !mine)
         ? mine && approval
           ? { kind: "decide", approvalId: approval.id }
-          : { kind: "waiting", words: `Waiting for ${owner}` }
+          : { kind: "waiting", words: t("approval.waiting", { owner }) }
         : null,
   }
 }
@@ -244,7 +260,7 @@ export const bubbleSide = (m: Message, meId: string | null): "me" | "other" | "c
   m.kind === "approval" || m.kind === "bot-step" ? "card" : sameId(m.authorId, meId) ? "me" : "other"
 
 /** "3 replies" / "1 reply". */
-export const repliesWords = (n: number) => `${n} ${n === 1 ? "reply" : "replies"}`
+export const repliesWords = (n: number) => t("replies.count", { count: n })
 
 /** A thread's name: the one a member (or T3 Code) gave it, else its root's first line, else `fallback`. */
 export const threadName = (root: Message | undefined, fallback: string) =>
@@ -264,6 +280,20 @@ export const repliesLabel = (m: Message) =>
 /** A rename as typed: trimmed, empty clears the name, at most 120 characters (`ThreadTitle`). */
 export const threadTitleInput = (v: string): { readonly title: string | null } | { readonly error: string } => {
   const title = v.trim()
-  if (title.length > 120) return { error: "A thread name is at most 120 characters" }
+  if (title.length > 120) return { error: t("thread.tooLong") }
   return { title: title === "" ? null : title }
 }
+
+/** Text squeezed to one line, for a reply's quote and the composer's "Replying to" strip. */
+export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim()
+
+/** A reply's quote block: who wrote the quoted message and its one-line excerpt, or "Message deleted". */
+export const replyQuote = (store: Store, r: ReplyTo) => ({
+  name: whoOf(directory(store), r.authorId).name,
+  text: r.deleted ? t("message.deleted") : oneLine(r.excerpt),
+  deleted: r.deleted,
+})
+
+/** Where a message sits in the inverted list's data (newest first), or -1 when it isn't loaded. */
+export const rowIndexOf = (newestFirst: ReadonlyArray<Row>, messageId: string) =>
+  newestFirst.findIndex((r) => r.type === "message" && r.message.id === messageId)

@@ -6,7 +6,7 @@ SELECT (extract(epoch FROM now()) * 1000)::float8 AS now_ms \gset
 \set x 'EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, SUMMARY ON)'
 
 \echo '== 1. messages.receipts: an old message (seq 1) in the 500-member, 20,000-message room c_hot =='
-\echo '-- OLD: min(at) over every log row with seq >= S (as on the branch before migration 0010: without receipt_log_at,'
+\echo '-- OLD: min(at) over every log row with seq >= S (as on the branch before migration 0013: without receipt_log_at,'
 \echo '-- which the planner would otherwise pick for min(at) and make slower still)'
 BEGIN;
 DROP INDEX receipt_log_at;
