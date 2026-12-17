@@ -148,7 +148,6 @@ export const HomeList = (h: H, model: Model) => {
           type: "button",
           "aria-label": model.ui.listPinned ? t("unpinList") : t("pinList"),
           title: model.ui.listPinned ? t("unpinList") : t("pinList"),
-          "aria-pressed": model.ui.listPinned ? "true" : "false",
         })
         .on("click", Message.ToggledListPinned())
         .class(

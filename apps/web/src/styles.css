@@ -172,7 +172,7 @@ button:not(:disabled) {
   }
   /* Peek: a short delay so a pointer passing by doesn't open it; keyboard focus opens it at once. */
   [data-rail="collapsed"]:hover .sidebar-panel,
-  [data-rail="collapsed"]:focus-within .sidebar-panel {
+  [data-rail="collapsed"]:has(:focus-visible) .sidebar-panel {
     width: var(--list-w);
     box-shadow: var(--shadow, 0 12px 40px rgb(0 0 0 / 0.18));
   }
@@ -180,12 +180,12 @@ button:not(:disabled) {
     transition-delay: 120ms;
   }
   [data-rail="collapsed"]:hover .rail-fade,
-  [data-rail="collapsed"]:focus-within .rail-fade {
+  [data-rail="collapsed"]:has(:focus-visible) .rail-fade {
     opacity: 1;
     pointer-events: auto;
   }
   [data-rail="collapsed"]:hover .rail-only,
-  [data-rail="collapsed"]:focus-within .rail-only {
+  [data-rail="collapsed"]:has(:focus-visible) .rail-only {
     opacity: 0;
   }
 }
