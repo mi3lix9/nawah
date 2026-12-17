@@ -774,21 +774,31 @@ export const MessageList = (
   })
 }
 
-const TypingLine = (h: H, model: Model, conversationId: string) => {
+/** Who is writing, as the last row of the messages: their photos beside a bubble of three bouncing dots. */
+const TypingRow = (h: H, model: Model, conversationId: string) => {
   const dir = directory(model.store)
   const ids = Object.keys(model.store.typing[conversationId] ?? {}).filter(
     (id) => !sameId(id, model.store.me?.person.id),
   )
-  return h.p
-    .attrs({ "aria-live": "polite" })
-    .class("glass-typing h-5 px-5 text-xs text-[var(--muted)]")
+  if (ids.length === 0) return null
+  const label = t("typing.words", {
+    names: ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", "),
+    count: ids.length,
+  })
+  return h.li
+    .key("typing")
+    .attrs({ "data-typing": "", "aria-label": label })
+    .class("flex items-end gap-2 px-4 pt-2.5 pb-0.5")
     .children(
-      ids.length === 0
-        ? ""
-        : t("typing.words", {
-            names: ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", "),
-            count: ids.length,
-          }),
+      h.div
+        .class("flex shrink-0 -space-x-3 rtl:space-x-reverse")
+        .children(...ids.slice(0, 3).map((id) => WhoAvatar(h, model, whoOf(dir, id), { size: 32 }))),
+      h.div
+        .attr("aria-hidden", "true")
+        .class(
+          "typing-dots flex h-9 items-center gap-1 rounded-xl rounded-bl-[5px] bg-[var(--surface-2)] px-3.5 rtl:rounded-bl-xl rtl:rounded-br-[5px]",
+        )
+        .children(h.span, h.span, h.span),
     )
 }
 
@@ -1156,9 +1166,9 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
                     : null,
               }),
               pendingIn(model, conversationId, null).map((p) => PendingRow(h, model, p)),
+              TypingRow(h, model, conversationId),
             ),
         ),
-      TypingLine(h, model, conversationId),
       Composer(h, model, { draftKey: conversationId, placeholder, alsoSendLabel: null }),
     )
 }

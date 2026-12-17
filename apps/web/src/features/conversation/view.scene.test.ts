@@ -528,3 +528,42 @@ describe("reply to a message", () => {
     }),
   )
 })
+
+describe("someone is writing", () => {
+  const sara = { ...ali, person: { ...ali.person, id: "p_sara", handle: "sara", displayName: "Sara Q" } } as never
+  const typing = (ids: ReadonlyArray<string>): Model => {
+    const base = open({})
+    const c1 = base.store.conversations.c1!
+    return {
+      ...base,
+      store: {
+        ...base.store,
+        conversations: { c1: { ...c1, members: { people: [ali, sara], bots: [] } } as never },
+        typing: { c1: Object.fromEntries(ids.map((id) => [id, 1])) },
+      },
+    }
+  }
+  const row = Locator.attr("data-typing")
+
+  it.effect("the last row of the messages: the writer's photo and three bouncing dots", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, typing(["p_sara"]))
+      s.expect(row).toHaveCount(1)
+      s.expect(row).toHaveAttribute("aria-label", /Sara/)
+      s.expect(Locator.attr("class", /typing-dots/)).toHaveCount(1)
+      const dots = s.current.all(Locator.attr("class", /typing-dots/))[0]!
+      assert.strictEqual(dots.children?.length, 3)
+      // The photo sits beside the dots.
+      assert.strictEqual(s.current.all(row)[0]!.children?.length, 2)
+    }),
+  )
+
+  it.effect("nothing while only I am writing", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, typing(["p_ali"]))
+      s.expect(row).toHaveCount(0)
+    }),
+  )
+})
