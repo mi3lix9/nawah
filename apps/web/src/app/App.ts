@@ -2,7 +2,20 @@ import { SignInRequest, SignUpRequest, type LiveEvent } from "@nawah/contracts"
 import { Effect, Schema, Stream } from "effect"
 import { Command, Component, Router, Subscription } from "effect/ui"
 import { Html, HtmlSubscription } from "effect/ui/html"
-import { applyBootstrap, applyFormat, applyLive, expireTyping, markConversationRead, sameId } from "@nawah/client"
+import {
+  ackFor,
+  applyBootstrap,
+  applyFormat,
+  applyLive,
+  deliveredMarks,
+  expireTyping,
+  firstUnread,
+  markConversationRead,
+  messageReceipt,
+  needsOlder,
+  preloadTargets,
+  sameId,
+} from "@nawah/client"
 import { NawahClient } from "@nawah/client"
 import {
   BOT_FORM_ERROR,
@@ -73,11 +86,81 @@ export const routeLoads = (model: ModelT): Array<Cmd> => {
   }
 }
 
-/** Clears the open conversation's unread mark here and on the server. */
-const readOpen = (model: ModelT): { model: ModelT; cmds: Array<Cmd> } => {
+type Step = { model: ModelT; cmds: Array<Cmd> }
+
+const withUnread = (model: ModelT, unread: ModelT["ui"]["unread"]): ModelT => ({
+  ...model,
+  ui: { ...model.ui, unread },
+})
+
+/** Opens the conversation at its first unread: loads older pages to reach it (at most 3), then scrolls to it once. */
+const settleUnread = (model: ModelT): Step => {
+  const u = model.ui.unread
+  const list = u ? model.store.messages[u.conversationId] : undefined
+  if (!u || !list || u.scrolled || u.loading || u.conversationId !== openConversationId(model))
+    return { model, cmds: [] }
+  if (needsOlder(list, u.seq) && u.pages < 3) {
+    return {
+      model: withUnread(model, { ...u, loading: true, pages: u.pages + 1 }),
+      cmds: [C.LoadOlder.make({ conversationId: u.conversationId, beforeSeq: list[0]!.seq })],
+    }
+  }
+  const first = firstUnread(list, u.seq, model.store.me?.person.id ?? null)
+  return { model: withUnread(model, { ...u, scrolled: true }), cmds: first ? [C.ScrollToUnread.make()] : [] }
+}
+
+/** Adds delivered marks to the batch (highest seq per conversation); the first one starts the 1 s wait. */
+const queueAcks = (model: ModelT, marks: ReadonlyArray<{ conversationId: string; seq: number }>): Step => {
+  if (marks.length === 0) return { model, cmds: [] }
+  const acks = [...model.ui.acks]
+  for (const m of marks) {
+    const i = acks.findIndex((a) => a.conversationId === m.conversationId)
+    if (i < 0) acks.push(m)
+    else if (acks[i]!.seq < m.seq) acks[i] = m
+  }
+  return {
+    model: { ...model, ui: { ...model.ui, acks, ackWait: true } },
+    cmds: model.ui.ackWait ? [] : [C.WaitAcks.make()],
+  }
+}
+
+/** markDelivered takes at most 100 marks a call. */
+const chunks = <A>(xs: ReadonlyArray<A>, n = 100) =>
+  Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n))
+
+/** Opens a message's menu; for my main-flow message it also loads "Read by". */
+const openMenu = (model: ModelT, messageId: string): Step => {
+  const open = openConversationId(model)
+  const m = open ? model.store.messages[open]?.find((x) => x.id === messageId) : undefined
+  const mine = open !== null && m !== undefined && messageReceipt(model.store, open, m) !== null
+  return {
+    model: {
+      ...model,
+      ui: { ...model.ui, menuFor: messageId, readBy: mine ? { messageId, list: null, open: false } : null },
+    },
+    cmds: mine ? [C.LoadReadBy.make({ messageId })] : [],
+  }
+}
+
+/**
+ * Clears the open conversation's unread mark here and on the server. First, once per visit, it keeps
+ * the mark as it was in `ui.unread`, so the "N new messages" divider survives the mark moving.
+ */
+const readOpen = (model: ModelT): Step => {
   const open = openConversationId(model)
   const list = open ? model.store.messages[open] : undefined
+  const view = open ? model.store.conversations[open] : undefined
   if (!open || !list) return { model, cmds: [] }
+  if (view && model.ui.unread?.conversationId !== open) {
+    model = withUnread(model, {
+      conversationId: open,
+      seq: view.lastReadSeq,
+      until: list.at(-1)?.seq ?? 0,
+      pages: 0,
+      loading: false,
+      scrolled: false,
+    })
+  }
   const last = list.at(-1)?.seq ?? 0
   const row = model.store.home.find(
     (r) =>
@@ -85,8 +168,11 @@ const readOpen = (model: ModelT): { model: ModelT; cmds: Array<Cmd> } => {
       (r.type === "group" && (r.singleRoomConversationId === open || r.unreadRooms > 0)),
   )
   const known = model.store.conversations[open]?.lastReadSeq ?? 0
-  const next = { ...model, store: markConversationRead(model.store, open, last) }
-  return { model: next, cmds: last > known || row ? [C.MarkRead.make({ conversationId: open, seq: last })] : [] }
+  const settled = settleUnread({ ...model, store: markConversationRead(model.store, open, last) })
+  return {
+    model: settled.model,
+    cmds: [...(last > known || row ? [C.MarkRead.make({ conversationId: open, seq: last })] : []), ...settled.cmds],
+  }
 }
 
 const withToast = (model: ModelT, text: string): { model: ModelT; cmds: Array<Cmd> } => {
@@ -207,6 +293,7 @@ export const App = Html.component({
 
     // ---- shell ------------------------------------------------------------------
     ChangedRoute: ($, { route }) => {
+      const open = openConversationId({ ...$.model, route })
       const model: ModelT = {
         ...$.model,
         route,
@@ -219,6 +306,9 @@ export const App = Html.component({
           editing: null,
           sheet: null,
           missing: null,
+          readBy: null,
+          // The divider stays while I'm in the conversation (a Conversation → Room redirect included).
+          unread: $.model.ui.unread?.conversationId === open ? $.model.ui.unread : null,
         },
       }
       const read = readOpen(model)
@@ -242,8 +332,15 @@ export const App = Html.component({
     },
     Bootstrapped: ($, r) => {
       const p = withPhotos({ ...$.model, store: applyBootstrap($.model.store, r) })
-      return $.set(p.model).run(...p.cmds)
+      // Preloaded like WhatsApp: opening a chat shows its messages at once.
+      const preload = preloadTargets(p.model.store).map((id) => C.OpenConversation.make({ conversationId: id }))
+      const delivered = chunks(deliveredMarks(p.model.store)).map((marks) => C.MarkDelivered.make({ marks }))
+      return $.set(p.model).run(...p.cmds, ...preload, ...delivered)
     },
+    ElapsedAcks: ($) =>
+      $.evolve({ ui: (u) => ({ ...u, acks: [], ackWait: false }) }).run(
+        ...chunks($.model.ui.acks).map((marks) => C.MarkDelivered.make({ marks })),
+      ),
     ReceivedEvent: ($, { event }) => {
       const open = openConversationId($.model)
       let model: ModelT = { ...$.model, store: applyLive($.model.store, event, { openConversationId: open }) }
@@ -266,6 +363,12 @@ export const App = Html.component({
             cmds.push(C.OpenConversation.make({ conversationId: r.room.conversationId }))
           }
         }
+      }
+      const ack = ackFor(event, model.store)
+      if (ack) {
+        const q = queueAcks(model, [ack])
+        model = q.model
+        cmds.push(...q.cmds)
       }
       if (event._tag === "Typing") {
         const token = model.store.typing[event.conversationId]?.[event.memberId] ?? 0
@@ -489,14 +592,22 @@ export const App = Html.component({
       const id = view.conversation.id
       const unknown = unknownApprovals($.model.store, messages)
       const loadApprovals = unknown.length ? [C.LoadApprovals.make({ ids: unknown })] : []
-      let model: ModelT = {
-        ...$.model,
-        store: {
-          ...$.model.store,
-          conversations: { ...$.model.store.conversations, [id]: view },
-          messages: { ...$.model.store.messages, [id]: messages },
+      // A refetch brings the newest page: keep older pages loaded before it.
+      const first = messages[0]?.seq ?? Infinity
+      const older = ($.model.store.messages[id] ?? []).filter((m) => m.seq < first)
+      const last = messages.at(-1)?.seq
+      const acked = queueAcks(
+        {
+          ...$.model,
+          store: {
+            ...$.model.store,
+            conversations: { ...$.model.store.conversations, [id]: view },
+            messages: { ...$.model.store.messages, [id]: [...older, ...messages] },
+          },
         },
-      }
+        last ? [{ conversationId: id, seq: last }] : [],
+      )
+      let model = acked.model
       const c = view.conversation
       if (
         model.route._tag === "Conversation" &&
@@ -508,11 +619,12 @@ export const App = Html.component({
         return $.set(model).run(
           go(Nav.Room.replace({ params: { groupId: c.groupId, roomId: c.roomId } })),
           ...loadApprovals,
+          ...acked.cmds,
         )
       }
       const read = readOpen(model)
       model = read.model
-      const cmds = [...read.cmds, ...loadApprovals]
+      const cmds = [...read.cmds, ...loadApprovals, ...acked.cmds]
       // Owner decision: opening a Bot chat opens its last active thread, once per visit.
       if (model.ui.openLastThread && c.kind === "bot-chat" && openConversationId(model) === id) {
         const root = model.ui.threadRootId === null ? lastActiveRoot(messages) : null
@@ -520,6 +632,22 @@ export const App = Html.component({
         if (root) cmds.push(C.OpenThread.make({ rootId: root.id }))
       }
       return $.set(model).run(...cmds)
+    },
+    LoadedOlder: ($, { conversationId, messages }) => {
+      const list = $.model.store.messages[conversationId] ?? []
+      const merged = [...messages.filter((m) => !list.some((x) => x.id === m.id)), ...list].sort(
+        (a, b) => a.seq - b.seq,
+      )
+      let model: ModelT = {
+        ...$.model,
+        store: { ...$.model.store, messages: { ...$.model.store.messages, [conversationId]: merged } },
+      }
+      const u = model.ui.unread
+      // An empty page means there's nothing older: stop looking.
+      if (u?.conversationId === conversationId)
+        model = withUnread(model, { ...u, loading: false, pages: messages.length ? u.pages : 3 })
+      const s = settleUnread(model)
+      return $.set(s.model).run(...s.cmds)
     },
     LoadedThread: ($, { root, replies }) => {
       // Live replies that arrived while the thread loaded aren't in the answer; keep them.
@@ -639,8 +767,22 @@ export const App = Html.component({
       )
     },
     ClickedNewThread: ($) => $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }).run(C.FocusComposer.make()),
-    ToggledMessageMenu: ($, { messageId }) =>
-      $.evolve({ ui: (u) => ({ ...u, menuFor: u.menuFor === messageId ? null : messageId }) }),
+    ToggledMessageMenu: ($, { messageId }) => {
+      if ($.model.ui.menuFor === messageId) return $.evolve({ ui: (u) => ({ ...u, menuFor: null, readBy: null }) })
+      const r = openMenu($.model, messageId)
+      return $.set(r.model).run(...r.cmds)
+    },
+    OpenedMessageMenu: ($, { messageId }) => {
+      if ($.model.ui.menuFor === messageId) return $.model
+      const r = openMenu($.model, messageId)
+      return $.set(r.model).run(...r.cmds)
+    },
+    LoadedReadBy: ($, { messageId, receipts }) =>
+      $.model.ui.readBy?.messageId === messageId
+        ? $.evolve({ ui: (u) => ({ ...u, readBy: u.readBy && { ...u.readBy, list: receipts } }) })
+        : $.model,
+    ToggledReadBy: ($) =>
+      $.evolve({ ui: (u) => ({ ...u, readBy: u.readBy && { ...u.readBy, open: !u.readBy.open } }) }),
     ClickedEdit: ($, { messageId }) => {
       const m = Object.values($.model.store.messages)
         .concat(Object.values($.model.store.threads))

@@ -17,7 +17,15 @@ import {
   type Who,
   whoOf,
 } from "../../app/select.ts"
-import { type Format, parseMarkdown, sameId } from "@nawah/client"
+import {
+  type Format,
+  firstUnread,
+  latestReadFaces,
+  messageReceipt,
+  parseMarkdown,
+  type ReceiptState,
+  sameId,
+} from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip, StepsDetails } from "../bot/view.ts"
 import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
@@ -114,8 +122,149 @@ const Reactions = (h: H, model: Model, m: ChatMessage) =>
         }),
       )
 
+/** Receipt glyphs: one check (sent), two (delivered, read), a clock (not sent yet). */
+const GLYPHS = {
+  sent: ["M5 12.5l4 4L19 6.5"],
+  delivered: ["M1 12.5l4.5 4.5L14 7.5", "M11.5 16l1 1L22 7.5"],
+  read: ["M1 12.5l4.5 4.5L14 7.5", "M11.5 16l1 1L22 7.5"],
+  pending: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"],
+} as const
+const RECEIPT_WORDS = { sent: "Sent", delivered: "Delivered", read: "Read", pending: "Sending" } as const
+
+const Glyph = (h: H, state: keyof typeof GLYPHS, size = 16) =>
+  h.svg
+    .attrs({
+      viewBox: "0 0 24 24",
+      width: String(size),
+      height: String(size),
+      fill: "none",
+      stroke: "currentColor",
+      "stroke-width": "2.5",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round",
+      "aria-hidden": "true",
+    })
+    .children(GLYPHS[state].map((d) => h.path.attr("d", d)))
+
+/**
+ * The time and checks in my bubble's bottom-right corner. Every box has a fixed size (in a room,
+ * the faces box too, on every message), so a receipt arriving never moves anything.
+ */
+const Meta = (
+  h: H,
+  model: Model,
+  o: {
+    readonly time: string | null
+    readonly state: ReceiptState | "pending" | null
+    readonly room: boolean
+    readonly faces?: ReturnType<typeof latestReadFaces>
+  },
+) => {
+  const dir = directory(model.store)
+  const faces = o.faces
+  const names = faces?.memberIds.map((id) => whoOf(dir, id).name) ?? []
+  return h.span
+    .attr("data-meta", "")
+    .class("-mb-0.5 flex h-4 shrink-0 items-center justify-end gap-1 self-end text-[11px] leading-4 tabular-nums")
+    .children(
+      o.room
+        ? h.span
+            .attrs({
+              "data-faces": "",
+              "aria-label": faces
+                ? `Read by ${names.join(", ")}${faces.more ? ` and ${faces.more} more` : ""}`
+                : undefined,
+            })
+            .class("flex h-4 w-12 items-center justify-end")
+            .children(
+              faces
+                ? [
+                    ...faces.memberIds.map((id) => {
+                      const w = whoOf(dir, id)
+                      return h.span
+                        .class("-ml-1.5 rounded-full ring-1 ring-[var(--accent)] first:ml-0")
+                        .children(Avatar(h, { name: w.name, color: w.color, size: 14, bot: w.bot }))
+                    }),
+                    faces.more > 0 ? h.span.class("ml-0.5 text-[10px] opacity-80").children(`+${faces.more}`) : null,
+                  ]
+                : null,
+            )
+        : null,
+      o.time ? h.time.class("opacity-75").children(o.time) : null,
+      h.span
+        .attrs({
+          "data-receipt": o.state ?? "none",
+          role: o.state ? "img" : undefined,
+          "aria-label": o.state ? RECEIPT_WORDS[o.state] : undefined,
+        })
+        .class(
+          "inline-flex h-4 w-4 items-center justify-center",
+          o.state === "read" ? "text-[var(--read)]" : "opacity-60",
+        )
+        .children(o.state ? Glyph(h, o.state) : null),
+    )
+}
+
+/** The menu's first item for my message: who has it. A chat says when; a room, how many read. */
+const ReadBy = (h: H, model: Model, m: ChatMessage) => {
+  const conv = model.store.conversations[m.conversationId]
+  const rb = model.ui.readBy?.messageId === m.id ? model.ui.readBy : null
+  const list = rb?.list ?? null
+  const dir = directory(model.store)
+  const when = (r: { readonly readAt: number | null; readonly deliveredAt: number | null }) =>
+    r.readAt !== null
+      ? `Read ${timeLabel(r.readAt)}`
+      : r.deliveredAt !== null
+        ? `Delivered ${timeLabel(r.deliveredAt)}`
+        : ""
+  const label =
+    conv?.conversation.kind === "room"
+      ? `${(conv.receipts ?? []).filter((r) => r.readSeq >= m.seq).length} read`
+      : list === null
+        ? "Loading…"
+        : list[0]
+          ? when(list[0]) || "Sent"
+          : "Sent"
+  return h.div
+    .attr("data-read-by", "")
+    .class("border-b border-[var(--rule)] pb-1")
+    .children(
+      h.button
+        .attrs({ type: "button", role: "menuitem", "aria-expanded": rb?.open ? "true" : "false", title: "Read by" })
+        .class("flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-[var(--hover)]")
+        .on("click", Message.ToggledReadBy())
+        .children(
+          Glyph(h, "read"),
+          h.span.class("flex-1").children(label),
+          Icon(h, rb?.open ? "chevronDown" : "chevronRight", 14),
+        ),
+      rb?.open
+        ? h.div
+            .attrs({ role: "group", "aria-label": "Read by" })
+            .class("max-h-56 overflow-y-auto")
+            .children(
+              list === null
+                ? h.p.attr("role", "status").class("px-3 py-2 text-[var(--muted)]").children("Loading…")
+                : list.map((r) => {
+                    const w = whoOf(dir, r.memberId)
+                    return h.div
+                      .key(r.memberId)
+                      .attrs({ role: "menuitem", "aria-disabled": "true" })
+                      .class("flex items-center gap-2 px-3 py-1.5")
+                      .children(
+                        Avatar(h, { name: w.name, color: w.color, size: 24, bot: w.bot }),
+                        h.span.class("min-w-0 flex-1 truncate").children(w.name),
+                        h.span.class("text-xs text-[var(--muted)] tabular-nums").children(when(r)),
+                      )
+                  }),
+            )
+        : null,
+    )
+}
+
 const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: boolean, mine: boolean) => {
   const open = model.ui.menuFor === m.id
+  const readBy = open && !inThread && messageReceipt(model.store, m.conversationId, m) !== null
   return h.div
     .class(
       "absolute -top-4 z-10 flex items-center rounded-full border border-[var(--rule)] bg-[var(--bg)] p-0.5 shadow-sm",
@@ -143,8 +292,9 @@ const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: 
       open
         ? Menu(h, "Message actions")
             // Near the composer it opens upward, so it isn't cut off.
-            .class("absolute", menuUp ? "bottom-8" : "top-8", mine ? "left-0" : "right-0")
+            .class("absolute", menuUp ? "bottom-8" : "top-8", mine ? "left-0" : "right-0", readBy && "w-72")
             .children(
+              readBy ? ReadBy(h, model, m) : null,
               h.div.class("flex gap-0.5 px-2 py-1").children(
                 QUICK.map((e) =>
                   h.button
@@ -179,7 +329,14 @@ const TooLong = (h: H, text: string) =>
         )
     : null
 
-const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean) => {
+const Body = (
+  h: H,
+  model: Model,
+  m: ChatMessage,
+  mine: boolean,
+  first: boolean,
+  meta: ReturnType<typeof Meta> | null,
+) => {
   if (m.deletedAt !== null)
     return h.p
       .class("rounded-2xl border border-[var(--rule)] px-3 py-1.5 text-sm text-[var(--muted)] italic")
@@ -218,6 +375,7 @@ const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean)
     .children(
       Markdown(h, parseMarkdown(m.body), mentionedHandles(m.body, m.mentions)),
       m.editedAt !== null ? h.span.class("text-xs opacity-70").children("(edited)") : null,
+      meta,
     )
 }
 
@@ -241,6 +399,17 @@ export const MessageRow = (
   const who = whoOf(dir, m.authorId)
   const bot = model.store.bots.find((b) => sameId(b.bot.id, m.authorId))
   const mine = sameId(m.authorId, model.store.me?.person.id)
+  const room = model.store.conversations[m.conversationId]?.conversation.kind === "room"
+  const faces = o.inThread || !room ? null : latestReadFaces(model.store, m.conversationId)
+  // My bubble carries its own time (and, in the main flow, the checks), so my header row goes.
+  const meta = mine
+    ? Meta(h, model, {
+        time: timeLabel(m.createdAt),
+        state: o.inThread ? null : messageReceipt(model.store, m.conversationId, m),
+        room: room && !o.inThread,
+        faces: faces?.messageId === m.id ? faces : null,
+      })
+    : null
   return h.li
     .key(m.id)
     .attrs({
@@ -274,8 +443,15 @@ export const MessageRow = (
           mine ? "items-end" : "items-start",
           m.kind === "approval" && "w-full",
         )
+        // Right-click opens the message menu, as in Telegram.
+        .on(
+          "contextmenu",
+          () =>
+            m.deletedAt === null && m.kind !== "approval" ? Message.OpenedMessageMenu({ messageId: m.id }) : undefined,
+          { preventDefault: m.deletedAt === null && m.kind !== "approval" },
+        )
         .children(
-          o.grouped
+          o.grouped || (mine && m.deletedAt === null)
             ? null
             : h.div
                 .class("flex items-baseline gap-2 px-1 pb-0.5")
@@ -286,7 +462,7 @@ export const MessageRow = (
                   who.bot ? BotBadge(h) : null,
                   h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),
                 ),
-          Body(h, model, m, mine, !o.grouped),
+          Body(h, model, m, mine, !o.grouped, meta),
           Reactions(h, model, m),
           m.kind === "bot-reply" ? (o.inThread ? StepsDetails(h, model, m) : StepsChip(h, model, m)) : null,
           m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread
@@ -312,13 +488,15 @@ export const MessageRow = (
     )
 }
 
-export const PendingRow = (h: H, p: Pending) =>
+export const PendingRow = (h: H, model: Model, p: Pending) =>
   h.li
     .key(p.clientId)
     .attr("data-side", "me")
     .class("flex flex-col items-end gap-0.5 px-4 py-0.5 opacity-70")
     .children(
-      Bubble(h, true, false).class("max-w-[min(85%,42rem)] whitespace-pre-wrap").children(p.body),
+      Bubble(h, true, false)
+        .class("max-w-[min(85%,42rem)] whitespace-pre-wrap")
+        .children(p.body, p.failed ? null : Meta(h, model, { time: null, state: "pending", room: false })),
       p.failed
         ? h.p.class("text-xs text-[var(--danger)]").children(
             "Not sent · ",
@@ -328,14 +506,14 @@ export const PendingRow = (h: H, p: Pending) =>
               .on("click", Message.ClickedRetry({ clientId: p.clientId }))
               .children("Retry"),
           )
-        : h.p.class("text-xs text-[var(--muted)]").children("Sending…"),
+        : null,
     )
-/** Day dividers and author grouping (same author, within 5 minutes, plain messages). */
+/** Day dividers, the "N new messages" divider and author grouping (same author, within 5 minutes, plain messages). */
 export const MessageList = (
   h: H,
   model: Model,
   list: ReadonlyArray<ChatMessage>,
-  o: { readonly inThread: boolean },
+  o: { readonly inThread: boolean; readonly unread?: { readonly messageId: string; readonly count: number } | null },
 ) => {
   const now = Date.now()
   return list.flatMap((m, i) => {
@@ -349,6 +527,21 @@ export const MessageList = (
       prev.kind === "text" &&
       m.kind === "text"
     const row = MessageRow(h, model, m, { grouped, inThread: o.inThread, menuUp: i >= list.length - 3 })
+    const unread =
+      o.unread?.messageId === m.id
+        ? h.li
+            .key("unread-divider")
+            .attrs({ id: "unread-divider", role: "separator" })
+            .class("flex scroll-mt-2 items-center gap-3 px-4 py-2")
+            .children(
+              h.span.class("h-px flex-1 bg-[var(--accent)] opacity-40"),
+              h.span
+                .class("rounded-full bg-[var(--accent-soft)] px-3 py-0.5 text-xs font-semibold text-[var(--accent)]")
+                .children(`${o.unread.count} new message${o.unread.count === 1 ? "" : "s"}`),
+              h.span.class("h-px flex-1 bg-[var(--accent)] opacity-40"),
+            )
+        : null
+    const rows = unread ? [unread, row] : [row]
     return newDay
       ? [
           h.li
@@ -362,9 +555,9 @@ export const MessageList = (
                 .children(dayLabel(m.createdAt, now)),
               h.span.class("h-px flex-1 bg-[var(--rule)]"),
             ),
-          row,
+          ...rows,
         ]
-      : [row]
+      : rows
   })
 }
 
@@ -605,8 +798,19 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
                   .class("px-6 py-16 text-center text-sm text-[var(--muted)]")
                   .children("No messages yet. Say hello 👋")
               : null,
-            MessageList(h, model, list, { inThread: false }),
-            pendingIn(model, conversationId, null).map((p) => PendingRow(h, p)),
+            MessageList(h, model, list, {
+              inThread: false,
+              unread:
+                model.ui.unread?.conversationId === conversationId
+                  ? firstUnread(
+                      // What arrives while I'm here isn't new to me: the count stays as it opened.
+                      list.filter((m) => m.seq <= model.ui.unread!.until),
+                      model.ui.unread.seq,
+                      model.store.me?.person.id ?? null,
+                    )
+                  : null,
+            }),
+            pendingIn(model, conversationId, null).map((p) => PendingRow(h, model, p)),
           ),
       ),
       TypingLine(h, model, conversationId),

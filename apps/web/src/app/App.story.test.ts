@@ -67,6 +67,7 @@ const roomView = (id: string) => ({
   },
   members: { people: [], bots: [] },
   lastReadSeq: 0,
+  receipts: [],
 })
 
 describe("LoadedConversation", () => {
@@ -333,7 +334,7 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
   it("a reload after a reconnect doesn't reopen a thread I closed", () => {
     const s = entered()
     s.send(Message.LoadedConversation({ view: botChatView, messages: roots }))
-    s.keepPending(C.OpenThread).keepPending(C.MarkRead)
+    s.keepPending(C.OpenThread).keepPending(C.MarkRead).keepPending(C.ScrollToUnread).keepPending(C.WaitAcks)
     s.send(Message.ClickedCloseThread())
     s.send(Message.LoadedConversation({ view: botChatView, messages: roots }))
     assert.isNull(s.model.ui.threadRootId)
@@ -665,5 +666,171 @@ describe("thread panel width", () => {
     t.expectExact(C.Restore).keepPending(C.Restore)
     t.send(Message.NudgedThreadEdge({ by: 20 }))
     assert.strictEqual(t.model.ui.threadWidth, 900)
+  })
+})
+
+const me = { person: { id: "p_me", handle: "me", displayName: "Me", avatarColor: "#000", createdAt: 0 } } as never
+const withMe = (m: Model): Model => ({ ...m, store: { ...m.store, me } })
+const chatView = (id: string, lastReadSeq = 0) => ({
+  ...roomView(id),
+  conversation: { ...roomView(id).conversation, kind: "chat" as const, groupId: null, roomId: null },
+  lastReadSeq,
+})
+const chatRow = (id: string, seq: number, unread: boolean) =>
+  ({
+    type: "conversation",
+    conversation: chatView(id).conversation,
+    members: { people: [], bots: [] },
+    lastMessage: msg({ id: `last_${id}`, conversationId: id, seq, createdAt: seq }),
+    unread,
+    mentioned: false,
+  }) as never
+const names = (s: { pending: ReadonlyArray<{ command: { name: string } }> }, name: string) =>
+  s.pending.filter((p) => p.command.name === name)
+
+describe("preload and delivered (WhatsApp-style)", () => {
+  it("after bootstrap it preloads the Home targets and sends their delivered marks, without marking anything read", () => {
+    const s = signedIn(AppRoute.Home(), withMe)
+    s.send(
+      Message.Bootstrapped({
+        me,
+        home: [chatRow("c_a", 5, true), chatRow("c_b", 3, false)],
+        approvals: [],
+        inbox: [],
+        bots: [],
+        connectors: [],
+      }),
+    )
+    assert.deepStrictEqual(
+      names(s, "OpenConversation").map((p) => (p.command as never as { args: unknown }).args),
+      [{ conversationId: "c_a" }, { conversationId: "c_b" }],
+    )
+    assert.deepStrictEqual(
+      names(s, "MarkDelivered").map((p) => (p.command as never as { args: unknown }).args),
+      [
+        {
+          marks: [
+            { conversationId: "c_a", seq: 5 },
+            { conversationId: "c_b", seq: 3 },
+          ],
+        },
+      ],
+    )
+    const list = [msg({ id: "a1", conversationId: "c_a", seq: 5, authorId: "p_sara" })]
+    s.resolve(C.OpenConversation, Message.LoadedConversation({ view: chatView("c_a", 2), messages: list }))
+    // Not open: no read mark, no scroll, no redirect; only its delivered mark joins the batch.
+    s.expectHas(C.WaitAcks)
+    assert.lengthOf(names(s, "MarkRead"), 0)
+    assert.lengthOf(names(s, "ScrollToUnread"), 0)
+    assert.strictEqual(s.model.store.conversations["c_a"]?.lastReadSeq, 2)
+    assert.isNull(s.model.ui.unread)
+    assert.strictEqual(s.model.route._tag, "Home")
+  })
+
+  it("live messages from others batch into one markDelivered call, highest seq per conversation", () => {
+    const s = signedIn(AppRoute.Home(), withMe)
+    const live = (id: string, conversationId: string, seq: number, authorId = "p_sara") =>
+      Message.ReceivedEvent({
+        event: { _tag: "MessageUpserted", message: msg({ id, conversationId, seq, authorId }) },
+      })
+    s.send(live("x1", "c1", 1))
+      .expectExact(C.WaitAcks)
+      .keepPending(C.WaitAcks)
+    s.send(live("x2", "c1", 2))
+      .send(live("x3", "c2", 7))
+      .send(live("x4", "c2", 8, "p_me"))
+    assert.lengthOf(names(s, "WaitAcks"), 1, "one wait for the whole burst")
+    s.resolve(C.WaitAcks, Message.ElapsedAcks()).expectExact(C.MarkDelivered)
+    assert.deepStrictEqual((names(s, "MarkDelivered")[0]!.command as never as { args: unknown }).args, {
+      marks: [
+        { conversationId: "c1", seq: 2 },
+        { conversationId: "c2", seq: 7 },
+      ],
+    })
+    assert.deepStrictEqual(s.model.ui.acks, [])
+  })
+})
+
+describe("open at the first unread", () => {
+  const route = AppRoute.Conversation({ params: { conversationId: "c1" } })
+  const list = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) =>
+      msg({ id: `m${from + i}`, conversationId: "c1", seq: from + i, authorId: "p_sara" }),
+    )
+  const preloaded = (lastReadSeq: number, messages: ReadonlyArray<never>) => (m: Model) => ({
+    ...withMe(m),
+    store: { ...withMe(m).store, conversations: { c1: chatView("c1", lastReadSeq) }, messages: { c1: messages } },
+  })
+
+  it("keeps the read mark from before opening, marks read and scrolls to the divider once", () => {
+    const s = signedIn(AppRoute.Home(), preloaded(2, list(1, 5)))
+    s.send(Message.ChangedRoute({ route })).expectHas(C.ScrollToUnread)
+    assert.strictEqual(s.model.ui.unread?.seq, 2)
+    assert.strictEqual(s.model.store.conversations["c1"]?.lastReadSeq, 5, "the store's mark moved")
+    s.keepPending(C.MarkRead).keepPending(C.ScrollToUnread).keepPending(C.OpenConversation)
+    // The route refetch doesn't recapture or scroll again.
+    s.send(Message.LoadedConversation({ view: chatView("c1", 5), messages: list(1, 5) }))
+    assert.strictEqual(s.model.ui.unread?.seq, 2)
+    assert.lengthOf(names(s, "ScrollToUnread"), 1)
+  })
+
+  it("loads older pages until the first unread is in, at most 3", () => {
+    const s = signedIn(AppRoute.Home(), preloaded(10, list(500, 599)))
+    s.send(Message.ChangedRoute({ route })).expectHas(C.LoadOlder)
+    assert.deepStrictEqual((names(s, "LoadOlder")[0]!.command as never as { args: unknown }).args, {
+      conversationId: "c1",
+      beforeSeq: 500,
+    })
+    s.keepPending(C.MarkRead).keepPending(C.OpenConversation)
+    s.resolve(C.LoadOlder, Message.LoadedOlder({ conversationId: "c1", messages: list(400, 499) })).expectHas(
+      C.LoadOlder,
+    )
+    s.resolve(C.LoadOlder, Message.LoadedOlder({ conversationId: "c1", messages: list(300, 399) })).expectHas(
+      C.LoadOlder,
+    )
+    s.resolve(C.LoadOlder, Message.LoadedOlder({ conversationId: "c1", messages: list(200, 299) }))
+    s.expectHas(C.ScrollToUnread)
+    assert.lengthOf(names(s, "LoadOlder"), 0, "capped at 3 pages")
+    assert.strictEqual(s.model.store.messages["c1"]?.[0]?.seq, 200)
+    assert.strictEqual(s.model.ui.unread?.pages, 3)
+  })
+
+  it("with nothing unread it neither loads older nor scrolls; leaving clears the mark", () => {
+    const s = signedIn(AppRoute.Home(), preloaded(5, list(1, 5)))
+    s.send(Message.ChangedRoute({ route })).expectExact(C.OpenConversation)
+    assert.strictEqual(s.model.ui.unread?.seq, 5)
+    s.keepPending(C.OpenConversation).send(Message.ChangedRoute({ route: AppRoute.Home() }))
+    assert.isNull(s.model.ui.unread)
+  })
+})
+
+describe("Read by", () => {
+  const route = AppRoute.Conversation({ params: { conversationId: "c1" } })
+  const opened = (m: Model) => ({
+    ...withMe(m),
+    store: {
+      ...withMe(m).store,
+      conversations: { c1: chatView("c1", 2) },
+      messages: {
+        c1: [
+          msg({ id: "mine", conversationId: "c1" }),
+          msg({ id: "theirs", conversationId: "c1", seq: 2, authorId: "p_sara" }),
+        ],
+      },
+    },
+  })
+
+  it("opening my message's menu loads who has it; someone else's doesn't", () => {
+    const s = signedIn(route, opened)
+    s.send(Message.OpenedMessageMenu({ messageId: "mine" })).expectExact(C.LoadReadBy)
+    assert.strictEqual(s.model.ui.menuFor, "mine")
+    const receipts = [{ memberId: "p_sara", deliveredAt: 1, readAt: 2 }] as never
+    s.resolve(C.LoadReadBy, Message.LoadedReadBy({ messageId: "mine", receipts }))
+    assert.deepStrictEqual(s.model.ui.readBy?.list, receipts)
+    s.send(Message.ToggledReadBy())
+    assert.isTrue(s.model.ui.readBy?.open)
+    s.send(Message.OpenedMessageMenu({ messageId: "mine" })).expectNone()
+    s.send(Message.ToggledMessageMenu({ messageId: "theirs" })).expectNone()
+    assert.isNull(s.model.ui.readBy)
   })
 })

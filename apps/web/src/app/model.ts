@@ -1,4 +1,12 @@
-import { ConnectorLink, ConversationMembers, Invite, InvitePreview, PersonWithStatus, ReplyIn } from "@nawah/contracts"
+import {
+  ConnectorLink,
+  ConversationMembers,
+  Invite,
+  InvitePreview,
+  MessageReceipt,
+  PersonWithStatus,
+  ReplyIn,
+} from "@nawah/contracts"
 import { Schema } from "effect"
 import { UiSchema } from "effect/ui"
 import { emptyStore, Store } from "@nawah/client"
@@ -113,6 +121,32 @@ export const Ui = Schema.Struct({
   busy: Schema.Array(Schema.String),
   /** Heartbeat ticks since my last input; at `IDLE_TICKS` I'm idle (SPEC §8.3). */
   quietTicks: Schema.Number,
+  /**
+   * The open conversation's read mark as it was when I opened it (before it moved), for the
+   * "N new messages" divider; older pages loaded to reach it, and whether it was scrolled to.
+   */
+  unread: Schema.NullOr(
+    Schema.Struct({
+      conversationId: Schema.String,
+      seq: Schema.Number,
+      /** The newest seq loaded when I opened it; later messages don't count as new. */
+      until: Schema.Number,
+      pages: Schema.Number,
+      loading: Schema.Boolean,
+      scrolled: Schema.Boolean,
+    }),
+  ),
+  /** Delivered marks waiting for the next batched markDelivered; `ackWait` while the 1 s wait runs. */
+  acks: Schema.Array(Schema.Struct({ conversationId: Schema.String, seq: Schema.Number })),
+  ackWait: Schema.Boolean,
+  /** The open message menu's "Read by": who has my message (null while loading), and if it's expanded. */
+  readBy: Schema.NullOr(
+    Schema.Struct({
+      messageId: Schema.String,
+      list: Schema.NullOr(Schema.Array(MessageReceipt)),
+      open: Schema.Boolean,
+    }),
+  ),
 })
 export type Ui = typeof Ui.Type
 
@@ -188,6 +222,10 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number, th
   missing: null,
   busy: [],
   quietTicks: 0,
+  unread: null,
+  acks: [],
+  ackWait: false,
+  readBy: null,
 })
 
 export const initialModel = (o: {

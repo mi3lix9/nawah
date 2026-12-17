@@ -108,3 +108,17 @@ button:not(:disabled) {
   color: inherit;
   background: rgb(255 255 255 / 0.22);
 }
+
+/* Read checks on my (accent) bubble: mint on the light theme's dark teal (3.6:1), deep blue on the dark
+   theme's mint (5.6:1; a mint check can't show on a mint bubble). Icons need 3:1 (WCAG 1.4.11). */
+:root {
+  --read: #6ee7b7;
+}
+:root[data-theme="dark"] {
+  --read: #0b3b8c;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --read: #0b3b8c;
+  }
+}

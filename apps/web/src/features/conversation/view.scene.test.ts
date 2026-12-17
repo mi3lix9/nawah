@@ -1,11 +1,13 @@
 import { MAX_BODY, type Message as ChatMessage, type PersonWithStatus } from "@nawah/contracts"
-import { describe, it } from "@effect/vitest"
+import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { Locator } from "effect/ui/testing"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { App } from "../../app/App.ts"
 import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
+import * as C from "../../app/commands.ts"
+import { Message } from "../../app/messages.ts"
 import { ackComposers } from "./editor.testing.ts"
 
 // QA: a 20,000-character edit blanked the page. Over MAX_BODY, Save and Send wait.
@@ -58,6 +60,7 @@ const open = (ui: Partial<Model["ui"]>): Model => {
           },
           members: { people: [ali], bots: [] },
           lastReadSeq: 1,
+          receipts: [],
         } as never,
       },
       messages: { c1: [mine] },
@@ -200,7 +203,8 @@ describe("bubbles", () => {
       // The name shows once in the list (first of the run); the chat header names Sara too.
       s.expect(Locator.inside(Locator.tag("li"), Locator.text("Sara", { exact: true }))).toHaveCount(1)
       const bubble = (cls: RegExp) => Locator.and(Locator.attr("data-bubble"), Locator.attr("class", cls))
-      s.expect(bubble(/bg-\[var\(--accent\)\]/)).toHaveText("mine")
+      // My bubble ends with its own time; my row has no header time.
+      s.expect(bubble(/bg-\[var\(--accent\)\]/)).toHaveText(/^mine\d/)
       s.expect(bubble(/bg-\[var\(--surface-2\)\]/)).toHaveCount(2)
     }),
   )
@@ -217,6 +221,144 @@ describe("bubbles", () => {
       )
       s.expect(Locator.and(Locator.tag("strong"), Locator.text("ship", { exact: true }))).toExist()
       s.expect(Locator.attr("data-bubble")).toHaveCount(1)
+    }),
+  )
+})
+
+describe("read receipts (WhatsApp/Telegram)", () => {
+  const person = (id: string, name: string) =>
+    ({
+      person: { id, handle: name.toLowerCase(), displayName: name, avatarColor: "#7c3aed", createdAt: 0 },
+      status: { presence: "online", dnd: false, custom: null },
+    }) as unknown as PersonWithStatus
+  const people = ["Sara", "Omar", "Lina", "Noor", "Hadi"].map((n) => person(`p_${n.toLowerCase()}`, n))
+  const at = (id: string, seq: number, authorId = "p_ali") =>
+    ({ ...mine, id, seq, authorId, body: id, createdAt: seq * 60_000 }) as unknown as ChatMessage
+  const r = (memberId: string, deliveredSeq: number, readSeq: number) => ({ memberId, deliveredSeq, readSeq })
+  const withConv = (
+    list: ReadonlyArray<ChatMessage>,
+    o: { kind?: "chat" | "room"; receipts?: ReadonlyArray<object>; ui?: Partial<Model["ui"]> } = {},
+  ): Model => {
+    const base = open(o.ui ?? {})
+    const c1 = base.store.conversations["c1"]!
+    return {
+      ...base,
+      store: {
+        ...base.store,
+        conversations: {
+          c1: {
+            ...c1,
+            conversation: { ...c1.conversation, kind: o.kind ?? "chat" },
+            members: { people: [ali, ...people], bots: [] },
+            receipts: o.receipts ?? [],
+          } as never,
+        },
+        messages: { c1: list },
+      },
+    }
+  }
+  const receipt = (state: string) => Locator.attr("data-receipt", state)
+  /** The message row whose bubble says `body`. */
+  const rowOf = (s: { current: { all: (l: Locator.Locator) => ReadonlyArray<Locator.Node> } }, body: string) =>
+    s.current.all(Locator.attr("data-side")).find((n) => Locator.query(n, Locator.text(body, { exact: true })))!
+
+  it.effect("my bubbles show sent, delivered and read checks in fixed-size boxes; others' show none", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const list = [at("a", 1), at("b", 2), at("c", 3), at("x", 4, "p_sara")]
+      ackComposers(s, withConv(list, { receipts: [r("p_sara", 2, 1)] }))
+      s.expect(receipt("read")).toHaveCount(1)
+      s.expect(receipt("delivered")).toHaveCount(1)
+      s.expect(receipt("sent")).toHaveCount(1)
+      s.expect(receipt("read")).toHaveAttribute("class", /text-\[var\(--read\)\]/)
+      s.expect(receipt("read")).toHaveAccessibleName("Read")
+      // The box never resizes: always 16×16, and the slot one line high.
+      s.expect(Locator.and(Locator.attr("data-receipt"), Locator.attr("class", /\bh-4 w-4\b/))).toHaveCount(3)
+      s.expect(Locator.and(Locator.attr("data-meta"), Locator.attr("class", /\bh-4\b/))).toHaveCount(3)
+      // A receipt arriving changes the glyph only.
+      ackComposers(s, withConv(list, { receipts: [r("p_sara", 3, 3)] }))
+      s.expect(receipt("read")).toHaveCount(3)
+    }),
+  )
+
+  it.effect("a pending message shows a clock in the same box", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const pending = {
+        "s1-0": {
+          clientId: "s1-0",
+          conversationId: "c1",
+          body: "wait",
+          threadRootId: null,
+          alsoSentToRoom: false,
+          failed: false,
+        },
+      }
+      ackComposers(s, withConv([], { ui: { pending } }))
+      s.expect(receipt("pending")).toHaveAccessibleName("Sending")
+    }),
+  )
+
+  it.effect("in a room, faces sit only on my latest read message: at most 3, then +N, in a reserved box", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const list = [at("a", 1), at("b", 2), at("c", 3)]
+      const receipts = [r("p_sara", 3, 2), r("p_omar", 2, 2), r("p_lina", 2, 2), r("p_noor", 2, 2), r("p_hadi", 1, 1)]
+      ackComposers(s, withConv(list, { kind: "room", receipts }))
+      const faces = Locator.attr("data-faces")
+      s.expect(Locator.and(faces, Locator.attr("class", /\bw-12\b/))).toHaveCount(3)
+      const named = Locator.and(faces, Locator.attr("aria-label"))
+      s.expect(named).toHaveCount(1)
+      s.expect(named).toHaveAttribute("aria-label", "Read by Sara, Omar, Lina and 1 more")
+      assert.isDefined(Locator.query(rowOf(s, "b"), named), "on b, the latest message anyone read")
+      assert.isDefined(Locator.query(rowOf(s, "b"), Locator.text("+1", { exact: true })))
+    }),
+  )
+
+  it.effect("N new messages sits above the first unread from someone else, not above mine", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const list = [at("a", 1, "p_sara"), at("b", 2), at("c", 3, "p_sara"), at("d", 4, "p_omar")]
+      const unread = { conversationId: "c1", seq: 1, until: 4, pages: 0, loading: false, scrolled: true }
+      ackComposers(s, withConv(list, { ui: { unread } }))
+      const divider = Locator.attr("id", "unread-divider")
+      s.expect(divider).toHaveText("2 new messages")
+      // It comes right before c's row.
+      const items = s.current.all(Locator.inside(Locator.attr("aria-label", "Messages"), Locator.tag("li")))
+      const i = items.findIndex((n) => (n as { attrs?: Record<string, unknown> }).attrs?.["id"] === "unread-divider")
+      assert.strictEqual(items[i + 1], rowOf(s, "c"))
+      // A message arriving while I'm here doesn't raise the count.
+      ackComposers(s, withConv([...list, at("e", 5, "p_sara")], { ui: { unread } }))
+      s.expect(divider).toHaveText("2 new messages")
+      // Only my messages past the mark: no divider.
+      ackComposers(s, withConv([at("a", 1, "p_sara"), at("b", 2)], { ui: { unread } }))
+      s.expect(divider).toBeAbsent()
+    }),
+  )
+
+  it.effect("the menu's first item is Read by for my message, absent for others'; right-click opens it", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const list = [at("a", 1), at("x", 2, "p_sara")]
+      const receipts = [r("p_sara", 1, 1)]
+      ackComposers(s, withConv(list, { receipts }))
+      s.fire(Locator.text("a", { exact: true }), "contextmenu").expectExact(C.LoadReadBy)
+      s.expect(Locator.attr("data-meta")).toExist()
+      const menu = HtmlLocator.role("menu", { name: "Message actions" })
+      s.expect(menu).toExist()
+      const first = s.current.all(Locator.inside(menu, Locator.attr("role", "menuitem")))[0]!
+      assert.match(Locator.textOf(first), /Loading…/)
+      s.expect(Locator.attr("data-read-by")).toExist()
+      s.resolve(C.LoadReadBy, Message.LoadedReadBy({ messageId: "a", receipts: [] }))
+      // Someone else's message: no Read by.
+      ackComposers(s, withConv(list, { receipts, ui: { menuFor: "x" } }))
+      s.expect(menu).toExist()
+      s.expect(Locator.attr("data-read-by")).toBeAbsent()
+      // Expanded, with the loaded list.
+      const readBy = { messageId: "a", open: true, list: [{ memberId: "p_sara", deliveredAt: 0, readAt: 0 }] }
+      ackComposers(s, withConv(list, { receipts, ui: { menuFor: "a", readBy: readBy as never } }))
+      s.expect(HtmlLocator.role("group", { name: "Read by" })).toHaveText(/Sara.*Read /)
+      s.expect(Locator.inside(Locator.attr("data-read-by"), Locator.attr("aria-expanded", "true"))).toExist()
     }),
   )
 })
