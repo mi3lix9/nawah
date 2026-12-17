@@ -128,9 +128,45 @@ describe.skipIf(!enabled)("e2e against the local T3 Code", () => {
           expect(declined.got.some((e) => e._tag === "ApprovalRequested")).toBe(true)
           expect(["Completed", "Failed", "Stopped"]).toContain(declined.got.at(-1)?._tag)
           expect(existsSync(declinedFile), "declined command did not run").toBe(false)
+
+          // 4. The models the machine offers, each with its permission modes.
+          const models = yield* t3.listModels
+          console.log("models", JSON.stringify(models.slice(0, 3)), models.length)
+          expect(models.length).toBeGreaterThan(0)
+          expect(models[0]!.runtimeModes.length).toBeGreaterThan(0)
+
+          // 5. The agent asks a question: it reaches us as QuestionAsked, and our answer finishes the turn.
+          const qThread = yield* t3.createThread(projectId, "Nawah e2e question", "approval-required", null)
+          threads.push(qThread)
+          const qMessage = yield* t3.sendMessage(
+            qThread,
+            'Use your ask-user-question tool to ask me exactly one question: "Pick a color" with the options Red and Blue. After I answer, reply with only the color I picked.',
+          )
+          const asked = yield* t3.followThread(qThread, "t_question", qMessage).pipe(
+            Stream.tap((e) =>
+              e._tag === "QuestionAsked"
+                ? t3.answer(
+                    qThread,
+                    e.requestId,
+                    Object.fromEntries(
+                      e.questions.map((q) => {
+                        const blue = q.options.find((o) => /blue/i.test(o.label))
+                        return [q.id, blue ? (blue.value ?? blue.label) : "Blue"]
+                      }),
+                    ),
+                  )
+                : Effect.void,
+            ),
+            Stream.runCollect,
+            Effect.map((c) => [...c]),
+            Effect.timeoutOrElse({ duration: "180 seconds", orElse: () => Effect.die("question turn did not finish") }),
+          )
+          console.log("question", JSON.stringify(asked, null, 1))
+          expect(asked.some((e) => e._tag === "QuestionAsked")).toBe(true)
+          expect(asked.at(-1)).toMatchObject({ _tag: "Completed", text: expect.stringMatching(/blue/i) })
         }),
       ),
-    120_000,
+    420_000,
   )
 
   it.live(
