@@ -1,0 +1,196 @@
+import { applyLive, markConversationRead, unknownApprovals } from "@nawah/client"
+import type { ApprovalDecision, Message } from "@nawah/contracts"
+import { router, useFocusEffect } from "expo-router"
+import { useCallback, useEffect, useState } from "react"
+import { useSession, useSessionState } from "../../bridge/provider.tsx"
+import type { Session } from "../../bridge/session.ts"
+import { toastError } from "../../components/toast.tsx"
+import { pendingStore, newClientId } from "./local.ts"
+import { findMessage, opensThread, withOlder, withThread } from "./logic.ts"
+
+const PAGE = 50
+
+/** Loads approvals that cards point at but I haven't got (decided ones, after a reload). Owner only. */
+const loadApprovals = (session: Session, messages: ReadonlyArray<Message>) => {
+  const ids = unknownApprovals(session.getState().store, messages)
+  for (const id of ids) {
+    session.call("approvals.get", { approvalId: id as never }).then(
+      (a) => session.update((s) => ({ ...s, approvals: { [a.id]: a, ...s.approvals } })),
+      () => {}, // only the owner may read one; the card stays neutral
+    )
+  }
+}
+
+/**
+ * One conversation on screen: loads it (again after every reconnect), pages back, marks it read
+ * while it is open, and tells the session it is open so its live messages aren't unread.
+ */
+export const useConversation = (conversationId: string) => {
+  const session = useSession()
+  const { store, connection } = useSessionState()
+  const [missing, setMissing] = useState(false)
+  const [hasOlder, setHasOlder] = useState(false)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  /** `lastReadSeq` when the conversation opened: the "New messages" divider sits after it. */
+  const [readSeq, setReadSeq] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (connection !== "online") return
+    let live = true
+    Promise.all([
+      session.call("conversations.get", { conversationId: conversationId as never }),
+      session.call("messages.list", { conversationId: conversationId as never, beforeSeq: null, limit: PAGE }),
+    ]).then(
+      ([view, messages]) => {
+        if (!live) return
+        setReadSeq((r) => r ?? view.lastReadSeq)
+        setHasOlder(messages.length === PAGE)
+        session.update((s) => {
+          // Keep older pages already loaded; the fresh page wins where they overlap.
+          const loaded = (s.messages[conversationId] ?? []).filter((m) => m.seq < (messages[0]?.seq ?? Infinity))
+          return {
+            ...s,
+            conversations: { ...s.conversations, [conversationId]: view },
+            messages: { ...s.messages, [conversationId]: [...loaded, ...messages] },
+          }
+        })
+        loadApprovals(session, messages)
+      },
+      (e: Error) => {
+        if (!live) return
+        if (e.message.startsWith("Not found") || e.message.includes("not a member")) setMissing(true)
+        else toastError(e)
+      },
+    )
+    return () => void (live = false)
+  }, [session, conversationId, connection])
+
+  useFocusEffect(
+    useCallback(() => {
+      session.setOpenConversation(conversationId)
+      return () => session.setOpenConversation(null)
+    }, [session, conversationId]),
+  )
+
+  // Read while open: the newest message, once it's here.
+  const list = store.messages[conversationId]
+  const last = list?.at(-1)?.seq ?? 0
+  const known = store.conversations[conversationId]?.lastReadSeq ?? 0
+  const unreadRow = store.home.some(
+    (r) =>
+      (r.type === "conversation" && r.conversation.id === conversationId && r.unread) ||
+      (r.type === "group" && r.singleRoomConversationId === conversationId && r.unreadRooms > 0),
+  )
+  useEffect(() => {
+    if (!list || (last <= known && !unreadRow)) return
+    session.update((s) => markConversationRead(s, conversationId, last))
+    session.call("conversations.markRead", { conversationId: conversationId as never, seq: last }).catch(() => {})
+  }, [session, conversationId, list, last, known, unreadRow])
+
+  const loadOlder = () => {
+    const first = list?.[0]
+    if (!first || !hasOlder || loadingOlder) return
+    setLoadingOlder(true)
+    session
+      .call("messages.list", { conversationId: conversationId as never, beforeSeq: first.seq, limit: PAGE })
+      .then((older) => {
+        setHasOlder(older.length === PAGE)
+        session.update((s) => withOlder(s, conversationId, older))
+        loadApprovals(session, older)
+      }, toastError)
+      .finally(() => setLoadingOlder(false))
+  }
+
+  return { view: store.conversations[conversationId], list, missing, readSeq, hasOlder, loadingOlder, loadOlder }
+}
+
+/** One thread on screen: the root and its replies, loaded again after every reconnect. */
+export const useThread = (rootId: string) => {
+  const session = useSession()
+  const { store, connection } = useSessionState()
+  const [loadedRoot, setLoadedRoot] = useState<Message | null>(null)
+  const [missing, setMissing] = useState(false)
+  useEffect(() => {
+    if (connection !== "online") return
+    let live = true
+    session.call("threads.list", { rootMessageId: rootId as never, beforeSeq: null, limit: 100 }).then(
+      ({ root, replies }) => {
+        if (!live) return
+        setLoadedRoot(root)
+        session.update((s) => withThread(s, root, replies))
+        loadApprovals(session, replies)
+      },
+      (e: Error) => (live && e.message.startsWith("Not found") ? setMissing(true) : toastError(e)),
+    )
+    return () => void (live = false)
+  }, [session, rootId, connection])
+  // The chat's copy is live; the loaded one stands in when the chat isn't loaded.
+  const root = findMessage(store, rootId) ?? loadedRoot ?? undefined
+  return { root, replies: store.threads[rootId], missing }
+}
+
+export const threadHref = (rootId: string) => `/t/${rootId}` as const
+
+/** Sending, editing, reacting, deciding and stopping: the web's Commands, as promises. */
+export const useActions = () => {
+  const session = useSession()
+  const send = (p: {
+    clientId?: string
+    conversationId: string
+    body: string
+    threadRootId: string | null
+    alsoSentToRoom: boolean
+  }) => {
+    const clientId = p.clientId ?? newClientId()
+    pendingStore.add({ ...p, clientId, failed: false })
+    return session
+      .call("messages.send", {
+        clientId,
+        conversationId: p.conversationId as never,
+        body: p.body,
+        threadRootId: p.threadRootId as never,
+        alsoSentToRoom: p.alsoSentToRoom,
+      })
+      .then(
+        (message) => {
+          pendingStore.remove(clientId)
+          session.update((s) =>
+            applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
+          )
+          // A Bot answers in a thread under my message: open it so the reply streams in view.
+          if (opensThread(session.getState().store, message)) {
+            session.update((s) => ({ ...s, threads: { [message.id]: [], ...s.threads } }))
+            router.push(threadHref(message.id))
+          }
+        },
+        (e) => {
+          pendingStore.setFailed(clientId, true)
+          toastError(e)
+        },
+      )
+  }
+  const upsert = (message: Message) =>
+    session.update((s) =>
+      applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
+    )
+  return {
+    send,
+    retry: (clientId: string) => {
+      const p = pendingStore.get(clientId)
+      if (p) void send(p)
+    },
+    edit: (messageId: string, body: string) =>
+      session.call("messages.edit", { messageId: messageId as never, body }).then(upsert),
+    remove: (messageId: string) => session.call("messages.delete", { messageId: messageId as never }).catch(toastError),
+    react: (messageId: string, emoji: string, on: boolean) =>
+      session.call("messages.react", { messageId: messageId as never, emoji, on }).then(upsert, toastError),
+    decide: (approvalId: string, decision: ApprovalDecision) =>
+      session
+        .call("approvals.decide", { approvalId: approvalId as never, decision })
+        .then((a) => session.update((s) => ({ ...s, approvals: { ...s.approvals, [a.id]: a } })), toastError),
+    stop: (botId: string, turnId: string) =>
+      session.call("bots.stop", { botId: botId as never, turnId: turnId as never }).catch(toastError),
+    typing: (conversationId: string) =>
+      session.call("conversations.typing", { conversationId: conversationId as never }).catch(() => {}),
+  }
+}

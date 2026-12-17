@@ -55,8 +55,9 @@ See [Testing](docs/09-testing.md) for details.
 |---|---|
 | `apps/server/src/<domain>/` | Nawah server: one folder per domain, one service per file |
 | `apps/web/src/` | Web app: `app/`, `client/` (session and token storage), `shell/`, `features/` |
+| `apps/mobile/src/` | Mobile app (Expo): `app/` (routes), `accounts/`, `bridge/`, `features/` |
 | `packages/contracts/` | Schemas, tagged errors, RPC groups. Imports only `effect` |
-| `packages/client/` | `NawahClient` (real and in-memory fake), store, selectors and form rules, used by the web app |
+| `packages/client/` | `NawahClient` (real and in-memory fake), store, selectors and form rules, used by web and mobile |
 | `packages/connector/` | The `nawah-connector` CLI |
 | `packages/ui/` | Tokens, UI primitives and name helpers |
 | `specs/v0/SPEC.md` | The v0 contract |
@@ -74,7 +75,7 @@ See [Testing](docs/09-testing.md) for details.
 - 🚫 **Deny tests.** Every access rule gets a test for who must not get in.
 - 🏷️ **Errors that cross the wire** are the tagged errors in `packages/contracts/src/errors.ts`, plus `ConnectorRevoked` in `connector.ts`.
 - ⚙️ **Use `Effect.fn("Service.method")`** for service methods and `Schema` for every parse of outside data.
-- 🗣️ **UI copy uses only the SPEC §2 vocabulary**: Chat, Group chat, Group, Room, Section, Thread, Bot, Approval, Inbox.
+- 🗣️ **UI copy uses only the SPEC §2 vocabulary**: Chat, Group chat, Group, Room, Section, Thread, Bot, Approval, Inbox, Server, Account.
 - 🔐 **Never commit secrets**: tokens, link codes, passwords or connector config.
 - 📝 **Update `docs/`** when you change behavior people can see.
 

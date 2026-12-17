@@ -1,0 +1,242 @@
+import { describe, expect, it } from "@effect/vitest"
+import { emptyStore, type Store } from "@nawah/client"
+import type { Approval, BotWithStatus, Message, PersonWithStatus } from "@nawah/contracts"
+import {
+  alsoSendLabel,
+  approvalCard,
+  botChatStop,
+  listRows,
+  opensThread,
+  type Pending,
+  placeholderFor,
+  stepsChipWords,
+  threadStop,
+  typingWords,
+  withOlder,
+  withThread,
+} from "./logic.ts"
+
+const T0 = new Date(2026, 11, 17, 10, 0).getTime()
+const msg = (o: { readonly [K in keyof Message]?: unknown } & { id: string; seq: number }): Message =>
+  ({
+    conversationId: "c1",
+    authorId: "p_me",
+    kind: "text",
+    body: "hi",
+    threadRootId: null,
+    alsoSentToRoom: false,
+    mentions: [],
+    reactions: [],
+    replyCount: 0,
+    lastReplyAt: null,
+    botTurnId: null,
+    ref: null,
+    streaming: false,
+    editedAt: null,
+    deletedAt: null,
+    createdAt: T0 + o.seq * 60_000,
+    ...o,
+  }) as unknown as Message
+const person = (id: string, name: string): PersonWithStatus =>
+  ({
+    person: { id, handle: name.toLowerCase(), displayName: name, avatarColor: "#000", createdAt: 0 },
+    status: { presence: "online", dnd: false, custom: null },
+  }) as unknown as PersonWithStatus
+const bot = (ownerId: string): BotWithStatus =>
+  ({
+    bot: {
+      id: "b_atlas",
+      ownerId,
+      handle: "atlas",
+      displayName: "Atlas",
+      connectorId: "k1",
+      t3ProjectId: "pr",
+      t3ProjectName: "nawah",
+      replyIn: "mention",
+      createdAt: 0,
+    },
+    status: { botId: "b_atlas", state: "working", detail: null },
+  }) as unknown as BotWithStatus
+const me = person("p_me", "Ali")
+const sara = person("p_sara", "Sara Haddad")
+const base: Store = { ...emptyStore, me }
+
+const botChat = (ownerId: string) =>
+  ({
+    conversation: { id: "c1", kind: "bot-chat", groupId: null, roomId: null, title: null, createdAt: 0 },
+    members: { people: [me], bots: [bot(ownerId)] },
+    lastReadSeq: 0,
+  }) as never
+
+describe("listRows", () => {
+  it("adds day dividers, groups one author's plain messages and puts pending last", () => {
+    const yesterday = msg({ id: "m1", seq: 1, createdAt: T0 - 86_400_000 })
+    const a = msg({ id: "m2", seq: 2 })
+    const b = msg({ id: "m3", seq: 3 })
+    const later = msg({ id: "m4", seq: 4, createdAt: T0 + 20 * 60_000 })
+    const p: Pending = {
+      clientId: "x",
+      conversationId: "c1",
+      body: "yo",
+      threadRootId: null,
+      alsoSentToRoom: false,
+      failed: false,
+    }
+    const rows = listRows([yesterday, a, b, later], [p], { readSeq: null, meId: "p_me", now: T0 })
+    expect(rows.map((r) => (r.type === "message" ? `${r.key}${r.grouped ? "+" : ""}` : r.type))).toEqual([
+      "day",
+      "m1",
+      "day",
+      "m2",
+      "m3+",
+      "m4",
+      "pending",
+    ])
+    expect(rows[0]).toMatchObject({ label: "Yesterday" })
+    expect(rows[2]).toMatchObject({ label: "Today" })
+  })
+
+  it("puts New messages before the first unread message from someone else, and breaks grouping there", () => {
+    const list = [
+      msg({ id: "m1", seq: 1, authorId: "p_sara" }),
+      msg({ id: "m2", seq: 2, authorId: "p_me" }),
+      msg({ id: "m3", seq: 3, authorId: "p_sara" }),
+      msg({ id: "m4", seq: 4, authorId: "p_sara" }),
+    ]
+    const rows = listRows(list, [], { readSeq: 1, meId: "p_me", now: T0 })
+    expect(rows.map((r) => r.key)).toEqual(["day-m1", "m1", "m2", "new", "m3", "m4"])
+    expect(rows.find((r) => r.key === "m3")).toMatchObject({ grouped: false })
+  })
+
+  it("has no New messages divider when everything is read or mine", () => {
+    const list = [msg({ id: "m1", seq: 1 }), msg({ id: "m2", seq: 2 })]
+    expect(listRows(list, [], { readSeq: 0, meId: "p_me", now: T0 }).some((r) => r.type === "new")).toBe(false)
+    expect(listRows([], [], { readSeq: 0, meId: "p_me", now: T0 })).toEqual([])
+  })
+})
+
+describe("paging and threads", () => {
+  it("withOlder puts an older page first without duplicates, and skips unloaded chats", () => {
+    const s = { ...base, messages: { c1: [msg({ id: "m3", seq: 3 }), msg({ id: "m4", seq: 4 })] } }
+    const next = withOlder(s, "c1", [msg({ id: "m1", seq: 1 }), msg({ id: "m2", seq: 2 }), msg({ id: "m3", seq: 3 })])
+    expect(next.messages["c1"]!.map((m) => m.seq)).toEqual([1, 2, 3, 4])
+    expect(withOlder(base, "c9", [msg({ id: "m1", seq: 1 })])).toBe(base)
+  })
+
+  it("withThread keeps live replies that arrived while the thread loaded and refreshes the root", () => {
+    const root = msg({ id: "r", seq: 1, replyCount: 2 })
+    const live = msg({ id: "x2", seq: 3, threadRootId: "r" as never })
+    const s = { ...base, messages: { c1: [msg({ id: "r", seq: 1 })] }, threads: { r: [live] } }
+    const next = withThread(s, root, [msg({ id: "x1", seq: 2, threadRootId: "r" as never })])
+    expect(next.threads["r"]!.map((m) => m.id)).toEqual(["x1", "x2"])
+    expect(next.messages["c1"]![0]!.replyCount).toBe(2)
+  })
+})
+
+describe("words", () => {
+  it("typingWords names others, never me", () => {
+    const s = {
+      ...base,
+      conversations: { c1: { ...(botChat("p_me") as object), members: { people: [me, sara], bots: [] } } as never },
+      typing: { c1: { p_me: 1, p_sara: 1 } },
+    }
+    expect(typingWords(s, "c1")).toBe("Sara is typing…")
+    expect(typingWords(base, "c1")).toBe("")
+  })
+
+  it("placeholderFor and alsoSendLabel match the web", () => {
+    expect(placeholderFor(base, botChat("p_me"))).toBe("Ask Atlas to do something…")
+    const chat = { conversation: { id: "c2", kind: "chat" }, members: { people: [me, sara], bots: [] } } as never
+    expect(placeholderFor(base, chat)).toBe("Message Sara Haddad")
+    expect(alsoSendLabel("room")).toBe("Also send to room")
+    expect(alsoSendLabel("chat")).toBe("Also send to chat")
+    expect(alsoSendLabel("bot-chat")).toBeNull()
+  })
+
+  it("stepsChipWords counts steps or replies; nothing for a finished reply without any", () => {
+    const m = msg({ id: "r", seq: 1, kind: "bot-reply" })
+    expect(stepsChipWords(base, m)).toBeNull()
+    expect(stepsChipWords(base, { ...m, streaming: true })).toBe("Task")
+    expect(stepsChipWords(base, { ...m, replyCount: 1 })).toBe("Task · 1 step")
+  })
+})
+
+describe("Bots", () => {
+  const streaming = msg({
+    id: "r1",
+    seq: 2,
+    kind: "bot-reply",
+    authorId: "b_atlas" as never,
+    streaming: true,
+    botTurnId: "t1" as never,
+    threadRootId: "m1" as never,
+  })
+
+  it("opens a thread after my top-level send in a Bot chat, not after a reply", () => {
+    const s = { ...base, conversations: { c1: botChat("p_me") } }
+    expect(opensThread(s, msg({ id: "m1", seq: 1 }))).toBe(true)
+    expect(opensThread(s, msg({ id: "m2", seq: 2, threadRootId: "m1" as never }))).toBe(false)
+  })
+
+  it("Stop shows for the Bot's owner only", () => {
+    const mine = { ...base, conversations: { c1: botChat("p_me") }, threads: { m1: [streaming] } }
+    expect(botChatStop(mine, botChat("p_me"))).toEqual({ botId: "b_atlas", turnId: "t1" })
+    const theirs = { ...mine, conversations: { c1: botChat("p_sara") } }
+    expect(botChatStop(theirs, botChat("p_sara"))).toBeNull()
+    expect(threadStop(mine, undefined, [streaming])).toEqual({ botId: "b_atlas", turnId: "t1" })
+    expect(threadStop(theirs, undefined, [streaming])).toBeNull()
+    expect(threadStop(mine, undefined, [{ ...streaming, streaming: false }])).toBeNull()
+  })
+
+  it("approvalCard: the owner decides, everyone else waits for the owner", () => {
+    const card = msg({
+      id: "a1",
+      seq: 3,
+      kind: "approval",
+      authorId: "b_atlas" as never,
+      ref: "ap1",
+      body: "Needs approval",
+    })
+    const approval = {
+      id: "ap1",
+      botId: "b_atlas",
+      tool: "Bash",
+      summary: "run tests",
+      detail: "bun test",
+      state: "pending",
+      decidedBy: null,
+    } as unknown as Approval
+    const owner = { ...base, bots: [bot("p_me")], approvals: { ap1: approval } }
+    expect(approvalCard(owner, card)).toMatchObject({
+      pending: true,
+      headline: "needs your OK",
+      title: "Atlas wants to: run tests",
+      tool: "Bash",
+      action: { kind: "decide", approvalId: "ap1" },
+    })
+    const other = {
+      ...base,
+      me: sara,
+      conversations: {
+        c1: { ...(botChat("p_me") as object), members: { people: [me, sara], bots: [bot("p_me")] } } as never,
+      },
+    }
+    expect(approvalCard(other, card)).toMatchObject({
+      pending: true,
+      headline: "needs Ali's OK",
+      title: "Atlas asked to run something on Ali's computer",
+      action: { kind: "waiting", words: "Waiting for Ali" },
+    })
+    const decided = { ...owner, approvals: { ap1: { ...approval, state: "allowed", decidedBy: "p_me" } as Approval } }
+    expect(approvalCard(decided, { ...card, body: "Allowed" })).toMatchObject({
+      pending: false,
+      headline: "Allowed by you",
+      action: null,
+    })
+    expect(approvalCard(other, { ...card, body: "Denied" })).toMatchObject({
+      pending: false,
+      headline: "Denied",
+      action: null,
+    })
+  })
+})

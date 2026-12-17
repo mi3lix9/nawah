@@ -29,7 +29,12 @@ A minimal chat app, built daily, where people and Bots talk in chats, group chat
 | Edit, delete, reactions | Files and images, search, translation, read aloud |
 | English, light + dark theme | Arabic/RTL, accessibility settings |
 
-Vocabulary is the prototype's §1 table, unchanged: Chat, Group chat, Group, Room, Section, Thread, Reply, Bot (بوت), Member, Task, Approval, Inbox. UI copy uses only these words.
+Vocabulary is the prototype's §1 table: Chat, Group chat, Group, Room, Section, Thread, Reply, Bot (بوت), Member, Task, Approval, Inbox, plus two for the mobile app (§10.4):
+
+- **Server**: one Nawah server, at one address. The app signs in to the default one unless the person changes it.
+- **Account**: one person signed in on one server. The same person on two servers is two accounts.
+
+UI copy uses only these words.
 
 ## 3. Stack
 
@@ -91,15 +96,17 @@ nawah/
 │  │     ├─ connectors/     ConnectorRegistry, connector RPC handlers, tokens
 │  │     ├─ events/         LiveEvents (per-person event stream fan-out)
 │  │     └─ rpc/            handlers binding contracts to services
-│  └─ web/                  Effect UI app
-│     └─ src/
-│        ├─ main.ts
-│        ├─ platform/       env detection: browser vs T3 desktop bridge
-│        ├─ client/         RpcClient, LiveEvents subscription, session
-│        ├─ shell/          list | rooms | conversation layout, mobile stack
-│        └─ features/       chats, groups, conversation, threads, inbox, bots, approvals, status, settings, onboarding
+│  ├─ web/                  Effect UI app
+│  │  └─ src/
+│  │     ├─ main.ts
+│  │     ├─ platform/       env detection: browser vs T3 desktop bridge
+│  │     ├─ client/         session and token storage (the client is packages/client)
+│  │     ├─ shell/          list | rooms | conversation layout, mobile stack
+│  │     └─ features/       chats, groups, conversation, threads, inbox, bots, approvals, status, settings, onboarding
+│  └─ mobile/               Expo app (§10.4): app/ routes, accounts/, bridge/, features/
 ├─ packages/
-│  ├─ contracts/            schemas + RpcGroups (client API and connector API). Only shared code
+│  ├─ contracts/            schemas + RpcGroups (client API and connector API)
+│  ├─ client/               NawahClient (real + fake), store, selectors, form rules; web and mobile
 │  ├─ connector/            `nawah-connector` CLI: T3 client + Nawah connector RPC client
 │  └─ ui/                   tokens, primitives (Avatar, Badge, StatusDot, Button, Sheet) for Effect UI
 ├─ docker-compose.yml
@@ -108,7 +115,7 @@ nawah/
 ```
 
 Rules:
-- `packages/contracts` imports only `effect`. Server, web and connector import contracts, never each other.
+- `packages/contracts` imports only `effect`. Shared code lives only in `packages/contracts`, `packages/client` (the client, shared by web and mobile) and `packages/ui`; apps and the connector import those, never each other.
 - `packages/connector` is the only code that speaks T3's protocol, through its vendored schemas (§19).
 - One service per file, `export class X extends Context.Service<X, {...}>()("@nawah/server/<domain>/X")`, a `layer` export, and a `<X>.test.ts` beside it.
 - Errors are `Schema.TaggedError` classes in contracts when they cross the wire, local otherwise.
@@ -364,6 +371,20 @@ Per Rat Stack: each feature owns a Model, Messages, `update`, and named Commands
 | New | chat with a person, group chat, Group, Bot |
 | Join | `#/join/<code>` → Group preview → Join |
 
+### 10.4 Mobile app (`apps/mobile`)
+
+Expo (React Native) with the web's phone layout (§10.3), sharing `packages/client` with the web.
+
+| Rule | As built |
+|---|---|
+| Default server | `EXPO_PUBLIC_NAWAH_URL`, else `http://localhost:4410` |
+| Change server | Sign-in → **Change server**: the address must answer `GET /api/info` with `{ app: "nawah" }` within 5 s. No scheme means https, then http once if https is unreachable |
+| Account | (server, person). Signing in again to the same pair updates it; the same person on another server is another account |
+| Labels | Default server: the person's name. Other servers: name · server name (`NAWAH_SERVER_NAME`), or the host when it has none |
+| Switch, add, sign out | **Me → Accounts**. Sign out ends that account's server session (best effort) and keeps the others; the next one becomes active |
+| Session ended | When a server refuses an account's session, that account is removed and the app returns to the chat list |
+| Invites | `nawah://join/<code>?server=<url>`. For a server with another account here: switch to it; with none: sign in there, then the invite opens |
+
 ## 11. Server HTTP surface
 
 | Route | Purpose |
@@ -371,6 +392,7 @@ Per Rat Stack: each feature owns a Model, Messages, `update`, and named Commands
 | `GET /rpc?ticket=` (WebSocket) | `NawahRpcs`, one-use ticket from `/api/auth/ws-ticket` |
 | `GET /connector` (WebSocket) | `ConnectorRpcs`, connector token in `Authorization: Bearer`; 401 for an unknown token (a session token is one); a revoked token is let in and answered `ConnectorRevoked` (see §9.2) |
 | `POST /api/connectors/claim` | `{ code, machineName }` → `{ connectorId, token }` (one use, 10 min; 400 for a malformed body, 401 for any bad code) |
+| `GET /api/info` | `{ app: "nawah", name }`, no auth; `name` from `NAWAH_SERVER_NAME` |
 | `GET /healthz` | liveness |
 | `GET /*` | serves `apps/web/dist` in production |
 

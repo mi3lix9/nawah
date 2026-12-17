@@ -58,6 +58,19 @@ Open <http://localhost:4411>, sign up, and create a Group. To add a Bot, link yo
 
 The full walkthrough is in [Getting started](docs/01-getting-started.md).
 
+### 📱 Mobile app
+
+`apps/mobile` is an Expo app with the web's phone layout: Home, chats, Groups and rooms, threads, Bot chats, Inbox and Me. It signs in to the server in `EXPO_PUBLIC_NAWAH_URL` (default `http://localhost:4410`), and **Change server** on the sign-in screen points it at any self-hosted Nawah server. Each person on each server is one account; switch between them in **Me → Accounts**.
+
+Run it in Expo Go against your local server. On the Android emulator, the computer's `localhost` is `10.0.2.2`:
+
+```sh
+cd apps/mobile
+EXPO_PUBLIC_NAWAH_URL=http://10.0.2.2:4410 bun run dev   # then press a for Android, or scan the QR code
+```
+
+On a real phone, use the computer's LAN address (`http://192.168.x.x:4410`).
+
 ### 🤖 Or let your coding agent do it
 
 Paste this into Claude Code, Cursor, Codex or any coding agent, in a clone of this repo:
@@ -108,7 +121,9 @@ More in [Architecture](docs/08-architecture.md).
 |---|---|
 | [`apps/server`](apps/server) | Nawah server (Bun): HTTP auth, RPC over WebSocket, Cluster entities, Postgres migrations |
 | [`apps/web`](apps/web) | The web app, on Effect UI and Vite. Runs in a browser and as a T3 custom frontend |
-| [`packages/contracts`](packages/contracts) | Schemas, tagged errors, `NawahRpcs` and `ConnectorRpcs`. The only shared code; imports only `effect` |
+| [`apps/mobile`](apps/mobile) | The mobile app (Expo, React Native): the web's phone layout, with accounts on several servers |
+| [`packages/contracts`](packages/contracts) | Schemas, tagged errors, `NawahRpcs` and `ConnectorRpcs`. Imports only `effect` |
+| [`packages/client`](packages/client) | `NawahClient` (real and in-memory fake), store, selectors and form rules. Shared by web and mobile |
 | [`packages/connector`](packages/connector) | The `nawah-connector` CLI: links a computer, talks to local T3 and to the server |
 | [`packages/ui`](packages/ui) | Design tokens and Effect UI primitives |
 | [`specs/v0/SPEC.md`](specs/v0/SPEC.md) | The v0 contract: scope, domain model, flows, decisions |
@@ -134,8 +149,10 @@ More in [Architecture](docs/08-architecture.md).
 
 | Suite | Tests |
 |---|---|
-| Server (Testcontainers Postgres) | 238 |
-| Web (Effect UI update and view tests) | 83 |
+| Server (Testcontainers Postgres) | 242 |
+| Web (Effect UI update and view tests) | 63 |
+| Shared client (real client, fake server, store, selectors) | 58 |
+| Mobile (accounts, session bridge, invites, compose) | 42 |
 | Web end-to-end (Playwright, on the in-memory fake server) | 19 |
 | Connector (fake T3 and fake Nawah) | 66 |
 | Contracts | 7 |
