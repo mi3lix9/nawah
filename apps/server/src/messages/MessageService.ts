@@ -246,8 +246,11 @@ export class MessageService extends Context.Service<
               // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
               if (inserted.length === 0) return yield* Effect.fail("duplicate" as const)
               if (mainFlow) {
-                // A mention puts the "@" marker on everyone mentioned.
-                const mentioned = dedupe(mentions.map((m) => m.memberId)).filter((m) => m !== input.authorId)
+                // A mention, or a reply quoting my message, puts the "@" marker on me.
+                const mentioned = dedupe([
+                  ...mentions.map((m) => m.memberId),
+                  ...(quotedAuthor ? [quotedAuthor] : []),
+                ]).filter((m) => m !== input.authorId)
                 if (mentioned.length > 0)
                   yield* sql`UPDATE participants SET last_mention_seq = ${seq}
                              WHERE conversation_id = ${input.conversationId} AND ${sql.in("member_id", mentioned)}`

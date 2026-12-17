@@ -18,20 +18,6 @@ const clientWith = (answer: (tag: string) => Effect.Effect<unknown, Forbidden>) 
   return { calls, client }
 }
 
-describe("MarkInboxRead (D10)", () => {
-  it.effect("a failed markRead is shown, not swallowed", () =>
-    Effect.gen(function* () {
-      const { client } = clientWith((tag) =>
-        tag === "inbox.markRead" ? Effect.fail(new Forbidden({ message: "Not yours" })) : Effect.succeed([]),
-      )
-      const result = yield* C.MarkInboxRead.make({ ids: ["i1"] }).effect.pipe(
-        Effect.provideService(NawahClient, client),
-      )
-      assert.deepStrictEqual(result, Message.Failed({ reason: "Not yours" }))
-    }),
-  )
-})
-
 describe("a defect in a call (QA: a 20,000-character edit blanked the page)", () => {
   const dying = clientWith(() => Effect.die(new Error("payload encode failed"))).client
 

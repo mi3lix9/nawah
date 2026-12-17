@@ -8,7 +8,6 @@ import { listCollapsed, openConversationId, RAIL_WIDTH, roomsShown, unreadConver
 import { AuthView } from "../features/auth/view.ts"
 import { ConversationPane, EmptyPane } from "../features/conversation/view.ts"
 import { SheetView } from "../features/group/sheets.ts"
-import { InboxView } from "../features/inbox/view.ts"
 import { JoinView } from "../features/join/view.ts"
 import { SettingsNav, SettingsView } from "../features/settings/view.ts"
 import { NewDialog } from "../features/new/view.ts"
@@ -48,7 +47,7 @@ const routeId = (route: Model["route"]) =>
       ? route.params.groupId
       : null
 
-/** One key per page: a chat, a Group, Inbox, Settings. */
+/** One key per page: a chat, a Group, Settings. */
 const pageKey = (model: Model) => {
   const r = model.route
   return r._tag === "Room" ? `room:${r.params.roomId}` : `${r._tag}:${routeId(r) ?? ""}`
@@ -70,8 +69,6 @@ const Main = (h: H, model: Model, t3: boolean) => {
   const route = model.route
   if (model.ui.missing !== null && model.ui.missing === routeId(route)) return NotFoundPane(h)
   switch (route._tag) {
-    case "Inbox":
-      return InboxView(h, model)
     case "Settings":
     case "SettingsPage":
     case "Me":
@@ -106,7 +103,7 @@ export const view = (h: H, model: Model) => {
   const multiRoom = group !== undefined
   const botThreads = isBotThreads(model, openConversationId(model))
   // A Settings page has its own Back; the Settings list keeps the bottom bar (in its column).
-  const listLevel = route._tag === "Home" || route._tag === "Inbox"
+  const listLevel = route._tag === "Home"
   const settings = settingsRoute(route) !== null
   const unread = unreadConversations(model.store)
   const collapsed = listCollapsed(model)
@@ -161,7 +158,7 @@ export const view = (h: H, model: Model) => {
       ),
   ]
   // The wallpaper fills the window behind every pane; pages that aren't a chat sit on one card over it (desktop).
-  const plainPage = ["Inbox", "Settings", "SettingsPage", "Me", "Join"].includes(route._tag)
+  const plainPage = ["Settings", "SettingsPage", "Me", "Join"].includes(route._tag)
   // The rail and a second column as one glass card (desktop); on the phone the card steps aside (display: contents).
   const card = (side: View.Input<Message>) =>
     h.div.class("group-card enter-slide").children(h.div.class("group-card-body").children(listPanes, side))

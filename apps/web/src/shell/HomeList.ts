@@ -17,7 +17,7 @@ import type { Model } from "../app/model.ts"
 import { AppRoute, conversationHref, groupHref, settingsRoute } from "../app/route.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar } from "../features/group/photo.ts"
 import { botDot, listCollapsed, listKeptOpen, openConversationId, presenceOf, rowTime } from "../app/select.ts"
-import { homeRowPreview, homeRowTitle, unreadConversations, unreadInbox } from "@nawah/client"
+import { homeRowPreview, homeRowTitle, unreadConversations } from "@nawah/client"
 import { t } from "../i18n.ts"
 import { AccountFooter } from "./AccountMenu.ts"
 
@@ -165,35 +165,8 @@ const Row = (h: H, model: Model, row: HomeRow) => {
   })
 }
 
-/** Today's Inbox count; opens Inbox. Desktop only: the phone has the bottom bar. */
-const InboxCount = (h: H, model: Model) => {
-  const count = unreadInbox(model.store)
-  const label = count > 0 ? t("withUnread", { label: t("tabs.inbox"), count }) : t("tabs.inbox")
-  return h.a
-    .attrs({
-      href: AppRoute.Inbox.href(),
-      "aria-label": label,
-      title: label,
-      "aria-current": model.route._tag === "Inbox" ? "page" : undefined,
-    })
-    .class(
-      "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--ink)] max-md:hidden",
-      model.route._tag === "Inbox" && "bg-[var(--hover)] text-[var(--ink)]",
-    )
-    .children(
-      Icon(h, "bell", 16),
-      count > 0
-        ? h.span
-            .class(
-              "flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--accent)] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--accent-ink)]",
-            )
-            .children(String(count))
-        : null,
-    )
-}
-
-/** The rail's way back (Discord's home button): Chats and Inbox above the avatars, each with its count. On the rail
- *  they are icons with a count badge; in the peek the same rows show their names, so nothing moves under the pointer. */
+/** The rail's way back (Discord's home button): Chats above the avatars, with its count. On the rail it is an icon
+ *  with a count badge; in the peek the same row shows its name, so nothing moves under the pointer. */
 const RailNav = (h: H, model: Model) => {
   const item = (o: { href: string; label: string; icon: IconName; count: number; active: boolean }) => {
     const label = o.count > 0 ? t("withUnread", { label: o.label, count: o.count }) : o.label
@@ -239,13 +212,6 @@ const RailNav = (h: H, model: Model) => {
           count: unreadConversations(model.store),
           active: false,
         }),
-        item({
-          href: AppRoute.Inbox.href(),
-          label: t("tabs.inbox"),
-          icon: "bell",
-          count: unreadInbox(model.store),
-          active: model.route._tag === "Inbox",
-        }),
       ),
     h.div.attr("aria-hidden", "true").class("mx-4 my-1.5 h-px shrink-0 bg-[var(--rule)]"),
   ]
@@ -283,7 +249,7 @@ const Search = (h: H, model: Model) =>
     )
 
 type ListKind = Model["ui"]["listKind"]
-const KINDS: ReadonlyArray<ListKind> = ["all", "unread", "people", "groups", "bots"]
+const KINDS: ReadonlyArray<ListKind> = ["all", "unread", "mentions", "people", "groups", "bots"]
 
 /** Whether a row belongs under the chosen filter. */
 export const ofKind = (row: HomeRow, kind: ListKind) => {
@@ -293,6 +259,8 @@ export const ofKind = (row: HomeRow, kind: ListKind) => {
       return true
     case "unread":
       return row.type === "group" ? row.unreadRooms > 0 : row.unread
+    case "mentions":
+      return row.mentioned
     case "people":
       return c?.kind === "chat"
     case "groups":
@@ -302,7 +270,7 @@ export const ofKind = (row: HomeRow, kind: ListKind) => {
   }
 }
 
-/** Beside the search: which chats to show (All, Unread, People, Groups, Bots). Lit while one is picked. */
+/** Beside the search: which chats to show (All, Unread, Mentions, People, Groups, Bots). Lit while one is picked. */
 const FilterButton = (h: H, model: Model) => {
   const kind = model.ui.listKind
   const label = kind === "all" ? t("filterChats") : `${t("filterChats")}: ${t(`listKind.${kind}`)}`
@@ -375,7 +343,7 @@ export const HomeList = (h: H, model: Model) => {
   )
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
     ...(rail
-      ? // The rail: the toggle on its center line (18 + 36/2 = 36 = 72/2), then Chats and Inbox, then the avatars. The
+      ? // The rail: the toggle on its center line (18 + 36/2 = 36 = 72/2), then Chats, then the avatars. The
         // peek fills the toggle's row with the search, and names the rows in place.
         [
           h.header
@@ -389,13 +357,12 @@ export const HomeList = (h: H, model: Model) => {
           ...RailNav(h, model),
         ]
       : [
-          // Top: the title and today's Inbox count.
+          // Top: the title.
           h.header
             .class("list-head flex h-14 shrink-0 items-center gap-1 ps-[18px] pe-3 max-md:ps-4")
             .children(
               PinToggle(h, model),
               h.h1.class("me-auto ps-1 text-lg font-semibold tracking-tight max-md:ps-0").children(t("tabs.chats")),
-              InboxCount(h, model),
             ),
           // Middle: search with the filter beside it, then the list.
           h.div
@@ -427,9 +394,7 @@ export const HomeList = (h: H, model: Model) => {
 }
 
 export const BottomBar = (h: H, model: Model, unreadChats: number) => {
-  const r = model.route._tag
   const settings = settingsRoute(model.route) !== null
-  const inboxUnread = unreadInbox(model.store)
   const me = model.store.me
   const tab = (o: { href: string; label: string; active: boolean; icon: View.Input<Message>; badge: number }) =>
     h.a
@@ -464,16 +429,9 @@ export const BottomBar = (h: H, model: Model, unreadChats: number) => {
       tab({
         href: AppRoute.Home.href(),
         label: t("tabs.chats"),
-        active: r !== "Inbox" && !settings,
+        active: !settings,
         icon: Icon(h, "chat", 20),
         badge: unreadChats,
-      }),
-      tab({
-        href: AppRoute.Inbox.href(),
-        label: t("tabs.inbox"),
-        active: r === "Inbox",
-        icon: Icon(h, "bell", 20),
-        badge: inboxUnread,
       }),
       tab({
         href: AppRoute.Settings.href(),

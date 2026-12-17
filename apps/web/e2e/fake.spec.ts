@@ -160,12 +160,14 @@ test("set a custom status", async ({ page }) => {
   await shot(page, "me-my-computers")
 })
 
-test("Inbox lists mentions and opens the message", async ({ page }) => {
-  await open(page, "/inbox")
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible()
-  await shot(page, "inbox")
-  await page.getByRole("button", { name: /Hussein Al-Hakim mentioned you/ }).click()
-  await expect(composer(page, "Message #general")).toBeVisible()
+test("no Inbox: the Mentions filter keeps the chats and Groups marked @", async ({ page }) => {
+  await open(page)
+  await expect(page.getByRole("link", { name: /^Inbox/ })).toHaveCount(0)
+  await page.getByRole("button", { name: "Filter chats" }).click()
+  await page.getByRole("menuitemradio", { name: "Mentions" }).click()
+  const list = page.getByRole("navigation", { name: "Chats" })
+  await expect(list.getByRole("link", { name: /Mentions you/ }).first()).toBeVisible()
+  await shot(page, "mentions-filter")
 })
 
 test("dark theme", async ({ page }) => {
@@ -246,12 +248,10 @@ test("a plain member gets no admin actions in someone else's Group", async ({ pa
   await expect(settings.getByRole("button", { name: "Leave Group" })).toBeVisible()
 })
 
-test("desktop: no bottom bar; Inbox and Settings are in the list header (SPEC §10.3)", async ({ page }) => {
+test("desktop: no bottom bar; Settings is in the list (SPEC §10.3)", async ({ page }) => {
   await open(page)
   await expect(page.getByRole("navigation", { name: "Main" })).toBeHidden()
   const header = page.getByRole("complementary", { name: "Chats" })
-  await header.getByRole("link", { name: /^Inbox, 1 unread$/ }).click()
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible()
   await header.getByRole("link", { name: "Settings", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible()
   await expect(page.getByRole("region", { name: "Profile" })).toBeVisible()

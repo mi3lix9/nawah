@@ -217,7 +217,7 @@ export const Ui = Schema.Struct({
   threadDrag: Schema.NullOr(Schema.Struct({ x: Schema.Number, width: Schema.Number })),
   listFilter: Schema.String,
   /** Which chats the list shows, and whether its filter menu is open. */
-  listKind: Schema.Literals(["all", "unread", "people", "groups", "bots"]),
+  listKind: Schema.Literals(["all", "unread", "mentions", "people", "groups", "bots"]),
   listKindMenu: Schema.Boolean,
   /** conversation ids I sent a typing ping for in the last few seconds */
   typingSent: Schema.Array(Schema.String),

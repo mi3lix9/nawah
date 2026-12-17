@@ -74,6 +74,25 @@ it.layer(TestApp, { timeout: 120_000 })("ConversationService", (it) => {
     }),
   )
 
+  it.effect("a reply quoting my message shows the @ marker too", () =>
+    Effect.gen(function* () {
+      const conversations = yield* ConversationService
+      const {
+        people: [ann, ben],
+        rooms: [a],
+      } = yield* groupWith(["ann", "ben"])
+      const mine = yield* send(ben!.id, a!.conversationId, "mine")
+      yield* send(ann!.id, a!.conversationId, "not a reply")
+      expect(groupRow(yield* conversations.home(ben!.id)).mentioned).toBe(false)
+      const reply = yield* send(ann!.id, a!.conversationId, "answer", { replyToId: mine.id })
+      expect(groupRow(yield* conversations.home(ben!.id)).mentioned).toBe(true)
+      // The author of the reply is not marked.
+      expect(groupRow(yield* conversations.home(ann!.id)).mentioned).toBe(false)
+      yield* conversations.markRead(ben!.id, a!.conversationId, reply.seq)
+      expect(groupRow(yield* conversations.home(ben!.id)).mentioned).toBe(false)
+    }),
+  )
+
   it.effect("a one-room Group opens straight into its room", () =>
     Effect.gen(function* () {
       const conversations = yield* ConversationService

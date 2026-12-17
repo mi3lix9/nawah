@@ -178,12 +178,6 @@ describe("editing", () => {
   )
 })
 
-describe("inbox", () => {
-  it("Mark all read with nothing unread calls nothing", () => {
-    signedIn(AppRoute.Inbox()).send(Message.ClickedMarkAllRead()).expectNone()
-  })
-})
-
 describe("approvals after a reload (D12)", () => {
   it("loads approvals that messages point at but the store doesn't have", () => {
     const view = {
@@ -1062,7 +1056,7 @@ describe("the chat list rail", () => {
 
   it("shrinks to the rail when a page opens, and is full on the list itself", () => {
     assert.isTrue(listCollapsed(signedIn(chat).model))
-    assert.isTrue(listCollapsed(signedIn(AppRoute.Inbox()).model))
+    assert.isTrue(listCollapsed(signedIn(AppRoute.Settings()).model))
     assert.isFalse(listCollapsed(signedIn().model))
   })
 

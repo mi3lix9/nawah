@@ -10,7 +10,6 @@ export const AppRoute = Route.union({
   Conversation: Route.make("/c/:conversationId", { params: { conversationId: Schema.String } }),
   Group: Route.make("/g/:groupId", { params: { groupId: Schema.String } }),
   Room: Route.make("/g/:groupId/r/:roomId", { params: { groupId: Schema.String, roomId: Schema.String } }),
-  Inbox: Route.make("/inbox"),
   Settings: Route.make("/settings"),
   SettingsPage: Route.make("/settings/:page", { params: { page: SettingsPage } }),
   /** The old Me page: shows Settings. */
