@@ -6,9 +6,11 @@ import {
   Invalid,
   MAX_PHOTO_BYTES,
   ModelSelection,
+  ChatMode,
   ReplyIn,
   RuntimeMode,
 } from "@nawah/contracts"
+import type { Message as ChatMessage } from "@nawah/contracts"
 import { Cause, Clock, Effect, Schema } from "effect"
 import { Command } from "effect/ui"
 import {
@@ -24,6 +26,7 @@ import {
 import { encodeTheme, NawahTheme } from "@nawah/ui/theme"
 import { writePref } from "../client/session.ts"
 import { applyTheme } from "../platform/theme.ts"
+import { applyWallpaperImage, downscale, fileProblem } from "../platform/wallpaper.ts"
 import { Message } from "./messages.ts"
 import { Busy, ClearAfter, LocalePref, Theme } from "./model.ts"
 import { t } from "../i18n.ts"
@@ -221,6 +224,34 @@ export const RenameThread = Command.make(
     ),
 )
 
+export const LoadThreads = Command.make(
+  "LoadThreads",
+  { args: { conversationId: Id, closed: Schema.Boolean, limit: Schema.Number } },
+  ({ conversationId, closed, limit }) =>
+    orFailed(
+      call("threads.inConversation", { conversationId: conversationId as never, closed, before: null, limit }),
+      (page) => Message.LoadedThreads({ conversationId, page }),
+    ),
+)
+
+export const SetThreadClosed = Command.make(
+  "SetThreadClosed",
+  { args: { rootId: Id, closed: Schema.Boolean } },
+  ({ rootId, closed }) =>
+    orFailed(call(closed ? "threads.close" : "threads.reopen", { rootMessageId: rootId as never }), (message) =>
+      Message.Upserted({ message }),
+    ),
+)
+
+export const DeleteThread = Command.make("DeleteThread", { args: { rootId: Id } }, ({ rootId }) =>
+  orFailed(call("threads.delete", { rootMessageId: rootId as never }), () => Message.DeletedThread({ rootId })),
+)
+
+/** Fire and forget: a failed mark only leaves the thread bold. */
+export const MarkThreadRead = Command.make("MarkThreadRead", { args: { rootId: Id } }, ({ rootId }) =>
+  call("threads.markRead", { rootMessageId: rootId as never }).pipe(Effect.ignore, Effect.as(Message.Interacted())),
+)
+
 export const Send = Command.make(
   "Send",
   {
@@ -329,6 +360,34 @@ export const UpdateGroup = Command.make(
   ({ groupId, name }) =>
     orSettingsFailed(call("groups.update", { groupId: groupId as never, name }), (group) =>
       Message.SavedGroup({ group }),
+    ),
+)
+
+export const CreateSection = Command.make(
+  "CreateSection",
+  { args: { groupId: Id, name: Schema.String } },
+  ({ groupId, name }) =>
+    orSettingsFailed(call("groups.createSection", { groupId: groupId as never, name }), (section) =>
+      Message.SavedSection({ section }),
+    ),
+)
+
+export const UpdateRoom = Command.make(
+  "UpdateRoom",
+  { args: { roomId: Id, name: Schema.String, topic: Schema.NullOr(Schema.String) } },
+  ({ roomId, name, topic }) =>
+    orSettingsFailed(call("groups.updateRoom", { roomId: roomId as never, name, topic }), (room) =>
+      Message.SavedRoom({ room }),
+    ),
+)
+
+export const MoveRoom = Command.make(
+  "MoveRoom",
+  { args: { roomId: Id, sectionId: Schema.NullOr(Id), position: Schema.Number } },
+  ({ roomId, sectionId, position }) =>
+    orSettingsFailed(
+      call("groups.moveRoom", { roomId: roomId as never, sectionId: sectionId as never, position }),
+      (room) => Message.SavedRoom({ room }),
     ),
 )
 
@@ -598,12 +657,50 @@ export const ApplyTheme = Command.make("ApplyTheme", { args: { mode: Theme, them
   }),
 )
 
-/** Profile answers show on the Profile page, so a refusal (say, no photo bucket) shows there. */
-const orProfileFailed = <A>(effect: Effect.Effect<A, Parameters<typeof describeFailure>[0]>, f: (a: A) => Message) =>
-  effect.pipe(Effect.match({ onSuccess: f, onFailure: (e) => Message.FailedProfile({ reason: describeFailure(e) }) }))
+/** A picked photo, checked, downscaled and encoded for this device's wallpaper. */
+export const LoadWallpaperImage = Command.make(
+  "LoadWallpaperImage",
+  { args: { file: Schema.instanceOf(File) }, mode: "switch" },
+  ({ file }) => {
+    const problem = fileProblem(file)
+    return problem
+      ? Effect.succeed(
+          Message.FailedWallpaperImage({ reason: t(problem === "notImage" ? "wallpaperNotImage" : "wallpaperTooBig") }),
+        )
+      : Effect.tryPromise(() => downscale(file)).pipe(
+          Effect.match({
+            onSuccess: (image) => Message.LoadedWallpaperImage({ image }),
+            onFailure: () => Message.FailedWallpaperImage({ reason: t("wallpaperTooBig") }),
+          }),
+        )
+  },
+)
 
-export const UpdateProfile = Command.make("UpdateProfile", { args: { displayName: Schema.String } }, (a) =>
-  orProfileFailed(call("me.update", a), (person) => Message.SavedProfile({ person })),
+/** Shows and keeps (or removes) the wallpaper photo of this device. */
+export const SaveWallpaperImage = Command.make(
+  "SaveWallpaperImage",
+  { args: { image: Schema.NullOr(Schema.String) } },
+  ({ image }) =>
+    Effect.sync(() =>
+      applyWallpaperImage(image) ? Message.Ignored() : Message.FailedWallpaperImage({ reason: t("wallpaperNoRoom") }),
+    ),
+)
+
+/** Profile answers show on the Profile page, so a refusal shows there. */
+export const UpdateProfile = Command.make(
+  "UpdateProfile",
+  { args: { displayName: Schema.String, handle: Schema.optionalKey(Schema.String) } },
+  (a) =>
+    call("me.update", a).pipe(
+      Effect.match({
+        onSuccess: (person) => Message.SavedProfile({ person }),
+        // A taken handle shows under the handle field.
+        onFailure: (e) =>
+          e._tag === "Conflict"
+            ? Message.FailedProfileHandle({ reason: t("mySettings.handleTaken") })
+            : Message.FailedProfile({ reason: describeFailure(e) }),
+      }),
+    ),
 )
 
 export const ChangePassword = Command.make(
@@ -735,11 +832,16 @@ export const UpdateBot = Command.make(
       botId: Id,
       displayName: Schema.String,
       replyIn: ReplyIn,
+      chatMode: ChatMode,
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
   },
   ({ botId, ...rest }) => orFailed(call("bots.update", { botId: botId as never, ...rest }), () => Message.SavedBot()),
+)
+
+export const NewConversation = Command.make("NewConversation", { args: { conversationId: Id } }, ({ conversationId }) =>
+  orFailed(call("bots.newConversation", { conversationId: conversationId as never }), () => Message.Ignored()),
 )
 
 export const DeleteBot = Command.make("DeleteBot", { args: { botId: Id } }, ({ botId }) =>
@@ -799,4 +901,81 @@ export const CreateBot = Command.make(
 
 export const ExpireToast = Command.make("ExpireToast", { args: { id: Schema.Number } }, ({ id }) =>
   Effect.sleep("4 seconds").pipe(Effect.as(Message.ClearedToast({ id }))),
+)
+
+/** Focus in the open account menu: the first item (`step` 0), or `step` items from the focused one, wrapping. */
+export const FocusMenuItem = Command.make("FocusMenuItem", { args: { step: Schema.Number } }, ({ step }) =>
+  Effect.sync(() => {
+    const items = [...document.querySelectorAll<HTMLElement>("[data-menu=account] [role^=menuitem]")]
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    const next = step === 0 || at < 0 ? 0 : (at + step + items.length) % items.length
+    items[next]?.focus()
+    return Message.Ignored()
+  }),
+)
+
+// ---- room frame: members panel and search ------------------------------------------
+
+export const SaveMembersOpen = Command.make("SaveMembersOpen", { args: { open: Schema.Boolean } }, ({ open }) =>
+  Effect.sync(() => {
+    writePref("membersOpen", open ? "1" : "0")
+    return Message.Ignored()
+  }),
+)
+
+export const SearchMessages = Command.make(
+  "SearchMessages",
+  { args: { conversationId: Id, query: Schema.String } },
+  ({ conversationId, query }) =>
+    Effect.sleep("200 millis").pipe(
+      Effect.andThen(
+        orFailed(call("messages.search", { conversationId: conversationId as never, query, limit: 20 }), (results) =>
+          Message.LoadedSearch({ conversationId, query, results }),
+        ),
+      ),
+    ),
+)
+
+/** Older main-flow pages until `seq` is loaded (at most 10 pages, 1,000 messages). */
+export const LoadUntil = Command.make(
+  "LoadUntil",
+  { args: { conversationId: Id, seq: Schema.Number, beforeSeq: Schema.Number } },
+  ({ conversationId, seq, beforeSeq }) =>
+    orFailed(
+      Effect.gen(function* () {
+        const pages: Array<ChatMessage> = []
+        let before = beforeSeq
+        for (let i = 0; i < 10 && before > seq; i++) {
+          const page = yield* call("messages.list", {
+            conversationId: conversationId as never,
+            beforeSeq: before,
+            limit: 100,
+          })
+          if (page.length === 0) break
+          pages.unshift(...page)
+          before = page[0]!.seq
+        }
+        return pages
+      }),
+      (messages) => Message.LoadedOlder({ conversationId, messages }),
+    ),
+)
+
+/** Waits up to 3 s for a message's row to render, then scrolls to it and flashes it. */
+export const RevealMessage = Command.make(
+  "RevealMessage",
+  { args: { messageId: Schema.String, pane: Schema.String } },
+  ({ messageId, pane }) =>
+    Effect.gen(function* () {
+      const find = () =>
+        document.querySelector<HTMLElement>(`[data-pane=${pane}] [data-message-id="${CSS.escape(messageId)}"]`)
+      for (let i = 0; i < 30 && !find(); i++) yield* Effect.sleep("100 millis")
+      const row = find()
+      row?.scrollIntoView({ block: "center", behavior: "smooth" })
+      row?.animate([{ backgroundColor: "var(--selected)" }, { backgroundColor: "transparent" }], {
+        duration: 1600,
+        easing: "ease-out",
+      })
+      return Message.Ignored()
+    }),
 )

@@ -44,8 +44,8 @@ export const roomsShown = (model: Model) => {
   return group !== undefined && orderedRooms(group).length > 1 ? group : undefined
 }
 
-/** The chat list's rail: avatars only, centered (8 + 10 + 48 + 10 + 8). */
-export const RAIL_WIDTH = 84
+/** The chat list's rail: avatars only, centered (8 + 8 + 40 + 8 + 8), Discord's width. */
+export const RAIL_WIDTH = 72
 
 /** On a wide screen the chat list shrinks to its rail whenever a page other than the list itself is open, unless pinned. */
 export const listCollapsed = (model: Model) => !model.mobile && !model.ui.listPinned && model.route._tag !== "Home"

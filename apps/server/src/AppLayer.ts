@@ -18,6 +18,7 @@ import { GroupService } from "./groups/GroupService.ts"
 import { PhotoStore } from "./groups/PhotoStore.ts"
 import { InboxService } from "./inbox/InboxService.ts"
 import { MessageService } from "./messages/MessageService.ts"
+import { ThreadService } from "./messages/ThreadService.ts"
 import { AccountPhotos } from "./people/AccountPhotos.ts"
 import { PeopleService } from "./people/PeopleService.ts"
 import { ProfileService } from "./people/ProfileService.ts"
@@ -57,6 +58,7 @@ export const makeAppLayer = <E, R>(
   const services = Layer.mergeAll(
     GroupService.layer,
     MessageService.layer,
+    ThreadService.layer,
     AccountPhotos.layer,
     ProfileService.layer,
   ).pipe(

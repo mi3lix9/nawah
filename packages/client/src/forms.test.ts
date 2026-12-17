@@ -16,11 +16,16 @@ import {
 } from "./forms.ts"
 
 describe("forms", () => {
-  it("room names are slugs of at most 40", () => {
-    expect(roomNameInput("Design Review!")).toBe("design-review")
+  it("room names take any language and single spaces, at most 40", () => {
+    expect(roomNameInput("Design Review!")).toBe("Design Review!")
+    expect(roomNameInput("  الإدارة   العامة")).toBe("الإدارة العامة")
+    expect(roomNameInput("a\u0000b\nc")).toBe("ab c")
+    expect(isRoomName("الإدارة العامة")).toBe(true)
+    expect(isRoomName("Design Review ")).toBe(true)
+    expect(isRoomName("   ")).toBe(false)
+    expect(isRoomName("x".repeat(41))).toBe(false)
     expect(roomNameInput("x".repeat(50))).toHaveLength(40)
     expect(isRoomName("design-review")).toBe(true)
-    expect(isRoomName("-lead")).toBe(false)
     expect(isRoomName("")).toBe(false)
   })
 

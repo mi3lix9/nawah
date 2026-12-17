@@ -19,6 +19,13 @@ import { DisplayName, Handle } from "./person.ts"
 export const ReplyIn = Schema.Literals(["mention", "mention-or-reply"])
 export type ReplyIn = typeof ReplyIn.Type
 
+/**
+ * How a bot-chat runs: "threads", every new message is its own thread and T3 thread (a task list);
+ * "single", one conversation in the main flow, all turns in one T3 thread until "New conversation".
+ */
+export const ChatMode = Schema.Literals(["threads", "single"])
+export type ChatMode = typeof ChatMode.Type
+
 /** T3's runtime modes (permission levels), strictest first. */
 export const RuntimeMode = Schema.Literals(["approval-required", "auto-accept-edits", "auto", "full-access"])
 export type RuntimeMode = typeof RuntimeMode.Type
@@ -48,6 +55,7 @@ export const Bot = Schema.Struct({
   t3ProjectId: T3ProjectId,
   t3ProjectName: Schema.String,
   replyIn: ReplyIn,
+  chatMode: ChatMode,
   /** The permission mode asked for. A turn runs "full-access" when the model's provider has no "auto". */
   runtimeMode: RuntimeMode,
   /** null: the T3 project's default model. */

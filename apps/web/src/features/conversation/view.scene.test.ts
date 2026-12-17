@@ -202,7 +202,7 @@ describe("bubbles", () => {
   const row = (name: string) => Locator.and(Locator.tag("li"), Locator.attr("aria-label", new RegExp(`^${name},`)))
 
   it.effect(
-    "mine sit right in the theme bubble (accent or gradient); others left with the name on the first of a run",
+    "mine sit right in the theme bubble (accent or gradient); others left; a 1:1 chat shows no names or avatars",
     () =>
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(App, { ...props, route })
@@ -217,13 +217,93 @@ describe("bubbles", () => {
         s.expect(row("Sara")).toHaveCount(2)
         s.expect(Locator.and(row("Sara"), Locator.attr("data-side", "other"))).toHaveCount(2)
         s.expect(Locator.and(row("Ali"), Locator.attr("data-side", "me"))).toExist()
-        // The name shows once in the list (first of the run); the chat header names Sara too.
-        s.expect(Locator.inside(Locator.tag("li"), Locator.text("Sara", { exact: true }))).toHaveCount(1)
+        // Only one other person: the chat header names Sara, the list doesn't, and no avatars.
+        s.expect(Locator.inside(Locator.tag("li"), Locator.text("Sara", { exact: true }))).toHaveCount(0)
+        s.expect(Locator.attr("data-sender")).toHaveCount(0)
+        s.expect(Locator.attr("data-avatar-slot")).toHaveCount(0)
         const bubble = (cls: RegExp) => Locator.and(Locator.attr("data-bubble"), Locator.attr("class", cls))
-        // My bubble ends with its own time; my row has no header time.
+        // Every bubble ends with its own time; no time sits outside one.
         s.expect(bubble(/\bbubble-me\b/)).toHaveText(/^mine\d/)
         s.expect(bubble(/bg-\[var\(--surface-2\)\]/)).toHaveCount(2)
+        s.expect(Locator.inside(Locator.attr("data-bubble"), Locator.tag("time"))).toHaveCount(3)
+        s.expect(Locator.inside(Locator.tag("li"), Locator.tag("time"))).toHaveCount(3)
       }),
+  )
+
+  /** The same list in a Room of Group g1, where Sara is an admin. */
+  const inRoom = (list: ReadonlyArray<ChatMessage>): Model => {
+    const base = withList(list)
+    const c1 = base.store.conversations["c1"]!
+    return {
+      ...base,
+      store: {
+        ...base.store,
+        groups: {
+          g1: {
+            group: { id: "g1", name: "Team", ownerId: "p_ali", photoUpdatedAt: null, createdAt: 0 },
+            sections: [],
+            rooms: [
+              {
+                room: { id: "r1", groupId: "g1", sectionId: null, conversationId: "c1", name: "general", topic: null },
+                unread: false,
+                mentioned: false,
+              },
+            ],
+            members: [
+              { groupId: "g1", memberId: "p_ali", role: "owner", joinedAt: 0 },
+              { groupId: "g1", memberId: "p_sara", role: "admin", joinedAt: 0 },
+            ],
+            me: {},
+          } as never,
+        },
+        conversations: {
+          c1: { ...c1, conversation: { ...c1.conversation, kind: "room", groupId: "g1", roomId: "r1" } } as never,
+        },
+      },
+    }
+  }
+  const runInRoom = [
+    at("m1", "p_sara", "first", 0),
+    at("m2", "p_sara", "second", 60_000, { editedAt: 70_000 }),
+    at("m3", "p_ali", "mine", 120_000),
+    at("m4", "p_sara", "again", 180_000),
+  ]
+  const rowOf = (s: { current: { all: (l: Locator.Locator) => ReadonlyArray<Locator.Node> } }, id: string) =>
+    s.current.all(Locator.attr("data-message-id", id))[0]!
+
+  it.effect("in a Room the name is the first line inside the first bubble of a run, with the role; never mine", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, inRoom(runInRoom))
+      const sender = Locator.attr("data-sender")
+      // m1 and m4 start runs; m2 continues m1; m3 is mine.
+      s.expect(Locator.inside(Locator.attr("data-bubble"), sender)).toHaveCount(2)
+      assert.isDefined(Locator.query(rowOf(s, "m1"), sender))
+      assert.isUndefined(Locator.query(rowOf(s, "m2"), sender))
+      assert.isUndefined(Locator.query(rowOf(s, "m3"), sender))
+      assert.isDefined(Locator.query(rowOf(s, "m4"), sender))
+      s.expect(Locator.inside(Locator.attr("data-message-id", "m1"), sender)).toHaveText("SaraAdmin")
+      // Nothing floats above a bubble: every time is inside one, the edited mark beside it.
+      s.expect(Locator.inside(Locator.attr("data-bubble"), Locator.tag("time"))).toHaveCount(4)
+      s.expect(Locator.inside(Locator.tag("li"), Locator.tag("time"))).toHaveCount(4)
+      assert.isDefined(Locator.query(rowOf(s, "m2"), Locator.inside(Locator.attr("data-meta"), Locator.text("edited"))))
+    }),
+  )
+
+  it.effect("in a Room the avatar and the bubble's tail go on the last bubble of a run only", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, inRoom(runInRoom))
+      const slot = Locator.attr("data-avatar-slot")
+      // A slot on every row of others (so the bubbles line up), filled only on the last of a run.
+      s.expect(slot).toHaveCount(3)
+      const filled = (id: string) => (Locator.query(rowOf(s, id), slot)?.children?.length ?? 0) > 0
+      assert.deepStrictEqual(["m1", "m2", "m4"].map(filled), [false, true, true])
+      assert.isUndefined(Locator.query(rowOf(s, "m3"), slot))
+      const tail = Locator.and(Locator.attr("data-bubble"), Locator.attr("class", /(^|\s)rounded-bl-\[5px\]/))
+      s.expect(tail).toHaveCount(2)
+      assert.isUndefined(Locator.query(rowOf(s, "m1"), tail))
+    }),
   )
 
   it.effect("a body renders as Markdown, and an approval stays a card", () =>
@@ -291,7 +371,8 @@ describe("read receipts (WhatsApp/Telegram)", () => {
       s.expect(receipt("read")).toHaveAccessibleName("Read")
       // The box never resizes: always 16×16, and the slot one line high.
       s.expect(Locator.and(Locator.attr("data-receipt"), Locator.attr("class", /\bh-4 w-4\b/))).toHaveCount(3)
-      s.expect(Locator.and(Locator.attr("data-meta"), Locator.attr("class", /\bh-4\b/))).toHaveCount(3)
+      // Every bubble's time slot is one line high; Sara's has the time only, no checks box.
+      s.expect(Locator.and(Locator.attr("data-meta"), Locator.attr("class", /\bh-4\b/))).toHaveCount(4)
       // A receipt arriving changes the glyph only.
       ackComposers(s, withConv(list, { receipts: [r("p_sara", 3, 3)] }))
       s.expect(receipt("read")).toHaveCount(3)

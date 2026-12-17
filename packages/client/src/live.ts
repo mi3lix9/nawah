@@ -1,4 +1,4 @@
-import type { HomeRow, LiveEvent, Message, Person } from "@nawah/contracts"
+import type { HomeRow, LiveEvent, Message, Person, ThreadSummary } from "@nawah/contracts"
 import { type GroupView, groupOfConversation, type Store, upsertHomeRow, upsertMessage } from "./store.ts"
 
 /** What the reducer needs to know about the screen. */
@@ -59,6 +59,73 @@ export const markConversationRead = (store: Store, conversationId: string, seq: 
   }
 }
 
+/** Newest reply first; the id breaks ties like the server's cursor. */
+const byLastReply = (a: Message, b: Message) => b.lastReplyAt! - a.lastReplyAt! || (b.id < a.id ? -1 : 1)
+
+/** A page of `threads.inConversation`: the roots join the conversation's list, their unread flags replace mine. */
+export const loadThreadList = (store: Store, conversationId: string, page: ReadonlyArray<ThreadSummary>): Store => {
+  const ids = new Set(page.map((t) => t.root.id as string))
+  const kept = (store.threadLists[conversationId] ?? []).filter((m) => !ids.has(m.id))
+  return {
+    ...store,
+    threadLists: { ...store.threadLists, [conversationId]: [...kept, ...page.map((t) => t.root)].sort(byLastReply) },
+    threadUnread: { ...store.threadUnread, ...Object.fromEntries(page.map((t) => [t.root.id, t.unread])) },
+  }
+}
+
+export const markThreadReadLocal = (store: Store, rootId: string): Store =>
+  store.threadUnread[rootId] ? { ...store, threadUnread: { ...store.threadUnread, [rootId]: false } } : store
+
+/** A root's thread state changed: keep the conversation's thread list in step (a deleted thread has no last reply). */
+const applyThreadRoot = (store: Store, root: Message): Store => {
+  const list = store.threadLists[root.conversationId]
+  if (!list) return store
+  const others = list.filter((m) => m.id !== root.id)
+  const next = root.lastReplyAt === null ? others : [...others, root].sort(byLastReply)
+  return { ...store, threadLists: { ...store.threadLists, [root.conversationId]: next } }
+}
+
+const removeThread = (store: Store, conversationId: string, rootId: string): Store => {
+  const { [rootId]: _r, ...threads } = store.threads
+  const { [rootId]: _u, ...threadUnread } = store.threadUnread
+  const flow = store.messages[conversationId]
+  const list = store.threadLists[conversationId]
+  // The server drops the replies' Inbox items without an event; the badge counts `store.inbox`.
+  const replyIds = new Set([
+    ...(store.threads[rootId] ?? []).map((m) => m.id),
+    ...(flow ?? []).filter((m) => m.threadRootId === rootId).map((m) => m.id),
+  ])
+  return {
+    ...store,
+    threads,
+    threadUnread,
+    inbox: store.inbox.filter((i) => i.messageId === null || !replyIds.has(i.messageId)),
+    messages: flow
+      ? { ...store.messages, [conversationId]: flow.filter((m) => m.threadRootId !== rootId) }
+      : store.messages,
+    threadLists: list
+      ? { ...store.threadLists, [conversationId]: list.filter((m) => m.id !== rootId) }
+      : store.threadLists,
+  }
+}
+
+/** What a Bot's message says about its thread: a streaming reply works, an open card waits, a final reply ends it. */
+const botThreadState = (m: Message): "working" | "needs-you" | null | undefined =>
+  m.kind === "bot-reply"
+    ? m.streaming
+      ? "working"
+      : null
+    : m.kind === "approval"
+      ? m.body === "Needs approval" || m.body === "Asks a question"
+        ? "needs-you"
+        : "working"
+      : undefined
+
+const withBotThread = (store: Store, rootId: string, state: "working" | "needs-you" | null): Store => {
+  const { [rootId]: _, ...rest } = store.botThreads
+  return { ...store, botThreads: state === null ? rest : { ...rest, [rootId]: state } }
+}
+
 const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store => {
   const meId = store.me?.person.id ?? null
   const conversationId = message.conversationId
@@ -80,6 +147,13 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     if (replies) {
       next = { ...next, threads: { ...next.threads, [message.threadRootId]: upsertMessage(replies, message) } }
     }
+    const state = botThreadState(message)
+    if (state !== undefined) next = withBotThread(next, message.threadRootId, state)
+    // Someone else's new reply: the thread is unread for me until I open it.
+    if (!wasKnown && !sameId(message.authorId, meId) && message.kind !== "bot-step")
+      next = { ...next, threadUnread: { ...next.threadUnread, [message.threadRootId]: true } }
+  } else {
+    next = applyThreadRoot(next, message)
   }
   if (!isMainFlow(message)) return next
 
@@ -143,6 +217,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
   switch (event._tag) {
     case "MessageUpserted":
       return applyMessage(store, event.message, ctx)
+    case "ThreadDeleted":
+      return removeThread(store, event.conversationId, event.rootMessageId)
     case "Read": {
       const { marker } = event
       return sameId(marker.memberId, store.me?.person.id)

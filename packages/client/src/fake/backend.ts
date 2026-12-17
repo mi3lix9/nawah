@@ -32,7 +32,7 @@ export const fakeHandlers = (db: FakeDb) =>
       "me.setPhoto": ({ photo }) => run(() => db.setMyPhoto(photo)),
       "accounts.photo": ({ memberId }) => run(() => db.accountPhoto(memberId)),
       "me.heartbeat": () => Effect.void,
-      "me.update": ({ displayName }) => run(() => db.updateProfile(displayName)),
+      "me.update": ({ displayName, handle }) => run(() => db.updateProfile(displayName, handle)),
       "me.changePassword": ({ current, next }) => run(() => db.changePassword(current, next)),
       "me.sessions": () => run(() => db.sessions),
       "me.revokeSession": ({ sessionId }) => run(() => db.revokeSession(sessionId)),
@@ -101,6 +101,8 @@ export const fakeHandlers = (db: FakeDb) =>
       "conversations.markAllDelivered": () => run(() => db.markAllDelivered()),
       "conversations.typing": () => Effect.void,
       "messages.list": ({ conversationId, beforeSeq, limit }) => run(() => db.list(conversationId, beforeSeq, limit)),
+      "messages.search": ({ conversationId, query, limit }) =>
+        run(() => db.searchMessages(conversationId, query, limit)),
       "messages.send": (input) => run(() => db.send(input)),
       "messages.edit": ({ messageId, body }) => run(() => db.edit(messageId, body)),
       "messages.delete": ({ messageId }) => run(() => db.delete(messageId)),
@@ -108,6 +110,12 @@ export const fakeHandlers = (db: FakeDb) =>
       "messages.react": ({ messageId, emoji, on }) => run(() => db.reactTo(messageId, emoji, on)),
       "threads.list": ({ rootMessageId }) => run(() => db.thread(rootMessageId)),
       "threads.rename": ({ rootMessageId, title }) => run(() => db.renameThread(rootMessageId, title)),
+      "threads.inConversation": ({ conversationId, closed, before, limit }) =>
+        run(() => db.threadsIn(conversationId, closed, before, limit)),
+      "threads.close": ({ rootMessageId }) => run(() => db.setThreadClosed(rootMessageId, true)),
+      "threads.reopen": ({ rootMessageId }) => run(() => db.setThreadClosed(rootMessageId, false)),
+      "threads.delete": ({ rootMessageId }) => run(() => db.deleteThread(rootMessageId)),
+      "threads.markRead": ({ rootMessageId }) => run(() => db.markThreadRead(rootMessageId)),
       "inbox.list": ({ limit }) => run(() => db.inbox.slice(0, limit)),
       "inbox.markRead": ({ ids }) =>
         run(() => {
@@ -121,8 +129,9 @@ export const fakeHandlers = (db: FakeDb) =>
       "connectors.models": ({ connectorId }) => run(() => db.models(connectorId)),
       "bots.list": () => run(() => db.botsList()),
       "bots.create": (input) => run(() => db.createBot(input)),
-      "bots.update": ({ botId, displayName, replyIn, runtimeMode, model }) =>
-        run(() => db.updateBot(botId, displayName, replyIn, runtimeMode, model)),
+      "bots.update": ({ botId, displayName, replyIn, runtimeMode, model, chatMode }) =>
+        run(() => db.updateBot(botId, displayName, replyIn, runtimeMode, model, chatMode)),
+      "bots.newConversation": ({ conversationId }) => run(() => db.newConversation(conversationId)),
       "bots.setPhoto": ({ botId, photo }) => run(() => db.setBotPhoto(botId, photo)),
       "bots.delete": ({ botId }) => run(() => db.deleteBot(botId)),
       "bots.openChat": ({ botId }) => run(() => db.openBotChat(botId)),

@@ -1,27 +1,30 @@
 import type { HomeRow } from "@nawah/contracts"
-import { Avatar, Badge, BotBadge, colorFor, Icon } from "@nawah/ui"
+import { Avatar, Badge, BotBadge, colorFor, Icon, type IconName } from "@nawah/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
 import { AppRoute, conversationHref, groupHref, settingsRoute } from "../app/route.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar } from "../features/group/photo.ts"
-import { botDot, openConversationId, presenceOf, rowTime } from "../app/select.ts"
-import { homeRowPreview, homeRowTitle, unreadInbox } from "@nawah/client"
+import { botDot, listCollapsed, openConversationId, presenceOf, rowTime } from "../app/select.ts"
+import { homeRowPreview, homeRowTitle, unreadConversations, unreadInbox } from "@nawah/client"
 import { t } from "../i18n.ts"
+import { AccountFooter } from "./AccountMenu.ts"
 
 type H = Html.H<Message>
 
+const AVATAR = 40
+
 const RowAvatar = (h: H, model: Model, row: HomeRow) => {
-  if (row.type === "group") return GroupAvatar(h, model, row.group, 48)
+  if (row.type === "group") return GroupAvatar(h, model, row.group, AVATAR)
   const c = row.conversation
   const bot = row.members.bots[0]
-  if (c.kind === "bot-chat" && bot) return BotAvatar(h, model, bot.bot, { size: 48, dot: botDot(model.store, bot) })
+  if (c.kind === "bot-chat" && bot) return BotAvatar(h, model, bot.bot, { size: AVATAR, dot: botDot(model.store, bot) })
   const person = row.members.people[0]
   if (c.kind === "chat" && person) {
-    return PersonAvatar(h, model, person.person, { size: 48, dot: presenceOf(model.store, person) })
+    return PersonAvatar(h, model, person.person, { size: AVATAR, dot: presenceOf(model.store, person) })
   }
-  return Avatar(h, { name: homeRowTitle(row), color: colorFor(homeRowTitle(row)), size: 48 })
+  return Avatar(h, { name: homeRowTitle(row), color: colorFor(homeRowTitle(row)), size: AVATAR })
 }
 
 const preview = (h: H, model: Model, row: HomeRow) => {
@@ -64,22 +67,25 @@ const Row = (h: H, model: Model, row: HomeRow) => {
     .filter(Boolean)
     .join(", ")
   return h.li.key(row.type === "group" ? row.group.id : row.conversation.id).children(
+    // Highlight and the rail's edge pill are styled in styles.css (.side-row), so the rail can draw them differently.
     h.a
-      .attrs({ href, "aria-label": label, "aria-current": isActive(model, row) ? "page" : undefined })
-      .class(
-        "mx-2 flex items-center gap-3 rounded-2xl px-2.5 py-2 transition hover:bg-[var(--hover)] active:scale-[0.98]",
-        isActive(model, row) && "bg-[var(--selected)] hover:bg-[var(--selected)]",
-      )
+      .attrs({
+        href,
+        "aria-label": label,
+        "aria-current": isActive(model, row) ? "page" : undefined,
+        "data-unread": unread ? "" : undefined,
+      })
+      .class("side-row relative mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5")
       .children(
+        h.span.attr("aria-hidden", "true").class("rail-pill"),
         h.span.class("relative shrink-0").children(
           RowAvatar(h, model, row),
-          // On the rail the badges are hidden, so a dot on the avatar says unread.
-          unread || row.mentioned
+          // On the rail the badges are hidden: unread shows as the edge pill, a mention as a dot on the avatar.
+          row.mentioned
             ? h.span
                 .attr("aria-hidden", "true")
                 .class(
-                  "rail-only absolute -top-0.5 -inset-e-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-[var(--bg)]",
-                  row.mentioned ? "bg-[var(--mention)]" : "bg-[var(--accent)]",
+                  "rail-only absolute -top-0.5 -inset-e-0.5 h-3 w-3 rounded-full bg-[var(--mention)] ring-2 ring-[var(--surface)]",
                 )
             : null,
         ),
@@ -87,13 +93,13 @@ const Row = (h: H, model: Model, row: HomeRow) => {
           h.div.class("flex items-center gap-1.5").children(
             h.span
               .attr("dir", "auto")
-              .class("truncate text-[15px]", unread ? "font-semibold" : "font-medium")
+              .class("truncate text-sm", unread ? "font-semibold" : "font-medium")
               .children(title),
             isBot ? BotBadge(h) : null,
             h.span.class("ms-auto shrink-0 ps-2 text-xs text-[var(--muted)]").children(rowTime(time, Date.now())),
           ),
           h.div
-            .class("mt-0.5 flex items-center gap-1.5 text-sm")
+            .class("flex items-center gap-1.5 text-[13px] leading-5")
             .children(
               preview(h, model, row),
               h.span
@@ -114,89 +120,165 @@ const Row = (h: H, model: Model, row: HomeRow) => {
   )
 }
 
-const HeaderLink = (
-  h: H,
-  o: { href: string; label: string; active: boolean; icon: View.Input<Message>; badge: number },
-) =>
-  h.a
-    .attrs({ href: o.href, "aria-label": o.label, title: o.label, "aria-current": o.active ? "page" : undefined })
+/** Today's Inbox count; opens Inbox. Desktop only: the phone has the bottom bar. */
+const InboxCount = (h: H, model: Model) => {
+  const count = unreadInbox(model.store)
+  const label = count > 0 ? t("withUnread", { label: t("tabs.inbox"), count }) : t("tabs.inbox")
+  return h.a
+    .attrs({
+      href: AppRoute.Inbox.href(),
+      "aria-label": label,
+      title: label,
+      "aria-current": model.route._tag === "Inbox" ? "page" : undefined,
+    })
     .class(
-      "rail-fade relative inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--ink-2)] transition hover:bg-[var(--hover)] max-md:hidden",
-      o.active && "bg-[var(--accent-soft)] text-[var(--accent)]",
+      "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-[var(--muted)] transition-colors hover:bg-[var(--hover)] hover:text-[var(--ink)] max-md:hidden",
+      model.route._tag === "Inbox" && "bg-[var(--hover)] text-[var(--ink)]",
     )
     .children(
-      o.icon,
-      o.badge > 0
+      Icon(h, "bell", 16),
+      count > 0
         ? h.span
             .class(
-              "absolute -top-0.5 -inset-e-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-[var(--accent-ink)] ring-2 ring-[var(--bg)]",
+              "flex h-5 min-w-5 items-center justify-center rounded-full bg-[var(--accent)] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--accent-ink)]",
             )
-            .children(String(o.badge))
+            .children(String(count))
         : null,
     )
+}
+
+/** The rail's way back (Discord's home button): Chats and Inbox above the avatars, each with its count. On the rail
+ *  they are icons with a count badge; in the peek the same rows show their names, so nothing moves under the pointer. */
+const RailNav = (h: H, model: Model) => {
+  const item = (o: { href: string; label: string; icon: IconName; count: number; active: boolean }) => {
+    const label = o.count > 0 ? t("withUnread", { label: o.label, count: o.count }) : o.label
+    return h.li.key(o.href).children(
+      h.a
+        .attrs({ href: o.href, "aria-label": label, title: label, "aria-current": o.active ? "page" : undefined })
+        .class("side-row relative mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5")
+        .children(
+          h.span.attr("aria-hidden", "true").class("rail-pill"),
+          h.span
+            .class(
+              "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--ink)_7%,transparent)] text-[var(--ink-2)]",
+            )
+            .children(
+              Icon(h, o.icon, 19),
+              o.count > 0
+                ? h.span
+                    .attr("aria-hidden", "true")
+                    .class(
+                      "rail-only absolute -bottom-1 -inset-e-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-semibold tabular-nums text-[var(--accent-ink)] ring-2 ring-[var(--surface)]",
+                    )
+                    .children(o.count > 99 ? "99+" : String(o.count))
+                : null,
+            ),
+          h.span
+            .class("rail-fade flex min-w-0 flex-1 items-center gap-2 text-sm font-medium")
+            .children(
+              h.span.class("truncate").children(o.label),
+              o.count > 0 ? h.span.class("ms-auto").children(Badge(h, { count: o.count, label })) : null,
+            ),
+        ),
+    )
+  }
+  return [
+    h.ul
+      .attr("aria-label", t("main"))
+      .class("flex shrink-0 flex-col gap-px")
+      .children(
+        item({
+          href: AppRoute.Home.href(),
+          label: t("tabs.chats"),
+          icon: "chat",
+          count: unreadConversations(model.store),
+          active: false,
+        }),
+        item({
+          href: AppRoute.Inbox.href(),
+          label: t("tabs.inbox"),
+          icon: "bell",
+          count: unreadInbox(model.store),
+          active: model.route._tag === "Inbox",
+        }),
+      ),
+    h.div.attr("aria-hidden", "true").class("mx-4 my-1.5 h-px shrink-0 bg-[var(--rule)]"),
+  ]
+}
+
+const PinToggle = (h: H, model: Model) =>
+  h.button
+    .attrs({
+      type: "button",
+      "aria-label": model.ui.listPinned ? t("unpinList") : t("pinList"),
+      "aria-pressed": model.ui.listPinned ? "true" : "false",
+      title: model.ui.listPinned ? t("unpinList") : t("pinList"),
+    })
+    .on("click", Message.ToggledListPinned())
+    .class(
+      "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[var(--hover)] max-md:hidden",
+      model.ui.listPinned ? "text-[var(--ink)]" : "text-[var(--muted)]",
+    )
+    .children(Icon(h, "sidebar", 18))
+
+const Search = (h: H, model: Model) =>
+  h.label
+    .class(
+      "flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border border-[var(--rule)] bg-[var(--bg)] px-2.5 text-[var(--muted)] shadow-xs focus-within:border-[var(--ink-2)]",
+    )
+    .children(
+      Icon(h, "search", 15),
+      h.input
+        .attrs({ type: "search", placeholder: t("home.find"), "aria-label": t("home.find") })
+        .class("w-full min-w-0 bg-transparent text-sm text-[var(--ink)] outline-none placeholder:text-[var(--muted)]")
+        .value(model.ui.listFilter)
+        .on("input", ({ value }) => Message.ChangedListFilter({ value })),
+    )
+
+const NewButton = (h: H) =>
+  h.button
+    .attrs({ type: "button", "aria-label": t("newWhat"), title: t("title.new") })
+    .on("click", Message.ClickedNew({}))
+    .class(
+      "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[var(--rule)] bg-[var(--bg)] text-[var(--ink)] shadow-xs transition-colors hover:bg-[var(--hover)]",
+    )
+    .children(Icon(h, "plus", 17))
 
 export const HomeList = (h: H, model: Model) => {
   const q = model.ui.listFilter.trim().toLowerCase()
   const rows = model.store.home.filter((r) => q === "" || homeRowTitle(r).toLowerCase().includes(q))
-  const inboxUnread = unreadInbox(model.store)
-  const me = model.store.me
+  const rail = listCollapsed(model)
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
-    h.header.class("flex items-center gap-1 ps-6 pe-5 pt-5 pb-3 max-md:ps-5").children(
-      // Desktop only: pin the list open, or let it shrink to the rail when a page opens.
-      h.button
-        .attrs({
-          type: "button",
-          "aria-label": model.ui.listPinned ? t("unpinList") : t("pinList"),
-          title: model.ui.listPinned ? t("unpinList") : t("pinList"),
-        })
-        .on("click", Message.ToggledListPinned())
-        .class(
-          "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-90 max-md:hidden",
-          model.ui.listPinned
-            ? "bg-[var(--accent-soft)] text-[var(--accent)]"
-            : "text-[var(--ink-2)] hover:bg-[var(--hover)]",
-        )
-        .children(Icon(h, "sidebar", 19)),
-      h.h1.class("rail-fade me-auto ps-1 text-2xl font-bold tracking-tight max-md:ps-0").children(t("tabs.chats")),
-      // Desktop has no bottom bar (SPEC §10.3), so Inbox and Settings live here.
-      HeaderLink(h, {
-        href: AppRoute.Inbox.href(),
-        label: inboxUnread > 0 ? t("withUnread", { label: t("tabs.inbox"), count: inboxUnread }) : t("tabs.inbox"),
-        active: model.route._tag === "Inbox",
-        icon: Icon(h, "bell", 19),
-        badge: inboxUnread,
-      }),
-      HeaderLink(h, {
-        href: AppRoute.Settings.href(),
-        label: t("tabs.settings"),
-        active: settingsRoute(model.route) !== null,
-        icon: me ? PersonAvatar(h, model, me.person, { size: 24 }) : Icon(h, "user", 19),
-        badge: 0,
-      }),
-      h.button
-        .attrs({ type: "button", "aria-label": t("newWhat"), title: t("title.new") })
-        .on("click", Message.ClickedNew({}))
-        .class(
-          "rail-fade inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--ink)] text-[var(--bg)] transition hover:opacity-90 active:scale-90",
-        )
-        .children(Icon(h, "plus", 18)),
-    ),
-    h.div.class("rail-fade px-4 pb-2").children(
-      h.label
-        .class("flex items-center gap-2 rounded-full bg-[var(--surface-2)] px-3.5 py-2 text-[var(--muted)]")
-        .children(
-          Icon(h, "search", 16),
-          h.input
-            .attrs({ type: "search", placeholder: t("home.find"), "aria-label": t("home.find") })
-            .class("w-full bg-transparent text-sm text-[var(--ink)] outline-none placeholder:text-[var(--muted)]")
-            .value(model.ui.listFilter)
-            .on("input", ({ value }) => Message.ChangedListFilter({ value })),
-        ),
-    ),
+    ...(rail
+      ? // The rail: the toggle on its center line (18 + 36/2 = 36 = 72/2), then Chats and Inbox, then the avatars. The
+        // peek fills the toggle's row with the search, and names the rows in place.
+        [
+          h.header
+            .class("list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3")
+            .children(
+              PinToggle(h, model),
+              h.span.class("rail-fade flex min-w-0 flex-1 items-center gap-2").children(Search(h, model), NewButton(h)),
+            ),
+          ...RailNav(h, model),
+        ]
+      : [
+          // Top: the title and today's Inbox count.
+          h.header
+            .class("list-head flex h-14 shrink-0 items-center gap-1 ps-[18px] pe-3 max-md:ps-4")
+            .children(
+              PinToggle(h, model),
+              h.h1.class("me-auto ps-1 text-lg font-semibold tracking-tight max-md:ps-0").children(t("tabs.chats")),
+              InboxCount(h, model),
+            ),
+          // Middle: search with New beside it, then the list.
+          h.div
+            .class("list-search flex shrink-0 items-center gap-2 px-3 pb-2")
+            .children(Search(h, model), NewButton(h)),
+        ]),
     model.connection === "offline"
       ? h.p
           .attr("role", "status")
-          .class("mx-4 mb-2 rounded-xl bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]")
+          .class("rail-fade mx-3 mb-2 rounded-md bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]")
           .children(t("home.reconnecting"))
       : null,
     h.nav
@@ -205,10 +287,12 @@ export const HomeList = (h: H, model: Model) => {
       .children(
         rows.length === 0
           ? h.p
-              .class("px-6 py-10 text-center text-sm text-[var(--muted)]")
+              .class("rail-fade px-6 py-10 text-center text-sm text-[var(--muted)]")
               .children(model.store.home.length === 0 ? t("home.empty") : t("home.noMatch"))
-          : h.ul.class("flex flex-col gap-0.5").children(rows.map((row) => Row(h, model, row))),
+          : h.ul.class("flex flex-col gap-px").children(rows.map((row) => Row(h, model, row))),
       ),
+    // Bottom: me, with the menu for status, Settings and the rest. The phone uses the bottom bar instead.
+    h.div.class("shrink-0 max-md:hidden").children(AccountFooter(h, model)),
   )
 }
 
@@ -230,10 +314,7 @@ export const BottomBar = (h: H, model: Model, unreadChats: number) => {
       )
       .children(
         h.span
-          .class(
-            "relative flex h-7 w-12 items-center justify-center rounded-full",
-            o.active && "bg-[var(--accent-soft)]",
-          )
+          .class("relative flex h-7 w-12 items-center justify-center rounded-lg", o.active && "bg-[var(--accent-soft)]")
           .children(
             o.icon,
             o.badge > 0

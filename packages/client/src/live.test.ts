@@ -2,8 +2,9 @@ import type { Approval, Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { FakeDb } from "./fake/db.ts"
-import { applyLive, expireTyping } from "./live.ts"
+import { applyLive, expireTyping, loadThreadList, markThreadReadLocal } from "./live.ts"
 import { emptyStore, type Store } from "./store.ts"
+import { unreadInbox } from "./select.ts"
 
 const T0 = 1_760_000_000_000
 
@@ -36,6 +37,8 @@ const msg = (over: Partial<Message> & Pick<Message, "conversationId" | "authorId
   body: "hi",
   threadRootId: null,
   threadTitle: null,
+  threadClosedAt: null,
+  threadClosedBy: null,
   alsoSentToRoom: false,
   replyTo: null,
   mentions: [],
@@ -297,6 +300,95 @@ describe("applyLive", () => {
     }),
   )
 
+  it.effect(
+    "thread lists: load, a reply from someone else marks unread, close keeps it listed, delete removes it",
+    () =>
+      Effect.sync(() => {
+        const conv = "c_t" as Message["conversationId"]
+        const root = msg({ conversationId: conv, authorId: "p_ali" as never, replyCount: 1, lastReplyAt: T0 })
+        const older = msg({ conversationId: conv, authorId: "p_omar" as never, replyCount: 1, lastReplyAt: T0 - 10 })
+        const me = { person: { id: "p_ali" }, status: {} } as unknown as Store["me"]
+        let store: Store = { ...emptyStore, me, messages: { [conv]: [older, root] } }
+        store = loadThreadList(store, conv, [
+          { root: older, unread: false },
+          { root, unread: false },
+        ])
+        assert.deepStrictEqual(
+          store.threadLists[conv]!.map((m) => m.id),
+          [root.id, older.id],
+        )
+
+        const reply = msg({ conversationId: conv, authorId: "p_omar" as never, threadRootId: older.id })
+        store = applyLive(store, { _tag: "MessageUpserted", message: reply }, none)
+        store = applyLive(
+          store,
+          { _tag: "MessageUpserted", message: { ...older, replyCount: 2, lastReplyAt: T0 + 5 } },
+          none,
+        )
+        assert.strictEqual(store.threadUnread[older.id], true)
+        assert.deepStrictEqual(
+          store.threadLists[conv]!.map((m) => m.id),
+          [older.id, root.id],
+        )
+        store = markThreadReadLocal(store, older.id)
+        assert.strictEqual(store.threadUnread[older.id], false)
+
+        // My own reply never marks unread.
+        const mine = msg({ conversationId: conv, authorId: "p_ali" as never, threadRootId: root.id })
+        store = applyLive(store, { _tag: "MessageUpserted", message: mine }, none)
+        assert.notStrictEqual(store.threadUnread[root.id], true)
+
+        const closed = { ...root, threadClosedAt: T0 + 9, threadClosedBy: "p_ali" as never }
+        store = applyLive(store, { _tag: "MessageUpserted", message: closed }, none)
+        assert.strictEqual(store.threadLists[conv]!.find((m) => m.id === root.id)!.threadClosedAt, T0 + 9)
+
+        const alsoSent = { ...reply, id: "m_also" as Message["id"], alsoSentToRoom: true }
+        store = {
+          ...store,
+          messages: { [conv]: [...store.messages[conv]!, alsoSent] },
+          threads: { [older.id]: [reply] },
+        }
+        store = applyLive(store, { _tag: "ThreadDeleted", conversationId: conv, rootMessageId: older.id }, none)
+        assert.deepStrictEqual(
+          store.threadLists[conv]!.map((m) => m.id),
+          [root.id],
+        )
+        assert.strictEqual(store.threads[older.id], undefined)
+        assert.isFalse(store.messages[conv]!.some((m) => m.id === "m_also"))
+        // The root comes back with no replies: it is not a thread any more.
+        store = applyLive(
+          store,
+          { _tag: "MessageUpserted", message: { ...root, replyCount: 0, lastReplyAt: null } },
+          none,
+        )
+        assert.strictEqual(store.threadLists[conv]!.length, 0)
+      }),
+  )
+
+  it.effect("deleting a thread drops its replies' Inbox items and the badge follows", () =>
+    Effect.sync(() => {
+      const conv = "c_i" as Message["conversationId"]
+      const root = msg({ conversationId: conv, authorId: "p_ali" as never, replyCount: 1, lastReplyAt: T0 })
+      const reply = msg({ conversationId: conv, authorId: "p_omar" as never, threadRootId: root.id })
+      const other = msg({ conversationId: conv, authorId: "p_omar" as never })
+      const item = (id: string, messageId: Message["id"] | null) =>
+        ({ id, messageId, readAt: null, kind: "reply" }) as unknown as Store["inbox"][number]
+      const store: Store = {
+        ...emptyStore,
+        messages: { [conv]: [root, other] },
+        threads: { [root.id]: [reply] },
+        inbox: [item("i_1", reply.id), item("i_2", other.id), item("i_3", null)],
+      }
+      assert.strictEqual(unreadInbox(store), 3)
+      const after = applyLive(store, { _tag: "ThreadDeleted", conversationId: conv, rootMessageId: root.id }, none)
+      assert.deepStrictEqual(
+        after.inbox.map((i) => i.id),
+        ["i_2", "i_3"],
+      )
+      assert.strictEqual(unreadInbox(after), 2)
+    }),
+  )
+
   it.effect("typing expires only for the latest token", () =>
     Effect.sync(() => {
       let store = applyLive(
@@ -410,6 +502,29 @@ describe("applyLive", () => {
       assert.deepStrictEqual(next.me!.person, mine)
     }),
   )
+})
+
+describe("botThreads", () => {
+  it("a streaming Bot reply marks its thread working, an open card needs you, the final reply clears it", () => {
+    const { store } = teamStore()
+    const c = "c_bot" as Message["conversationId"]
+    const bot = "b_atlas" as Message["authorId"]
+    const root = "m_root" as Message["id"]
+    const at = (s: Store, m: Message) => applyLive(s, { _tag: "MessageUpserted", message: m }, none)
+    const reply = msg({ conversationId: c, authorId: bot, kind: "bot-reply", threadRootId: root, streaming: true })
+    let next = at(store, reply)
+    assert.strictEqual(next.botThreads[root], "working")
+    const card = msg({ conversationId: c, authorId: bot, kind: "approval", body: "Needs approval", threadRootId: root })
+    next = at(next, card)
+    assert.strictEqual(next.botThreads[root], "needs-you")
+    next = at(next, { ...card, body: "Allowed" })
+    assert.strictEqual(next.botThreads[root], "working")
+    next = at(next, { ...reply, streaming: false, body: "Done" })
+    assert.isUndefined(next.botThreads[root])
+    // A person's reply says nothing about the Bot.
+    next = at(next, msg({ conversationId: c, authorId: "p_ali" as Message["authorId"], threadRootId: root }))
+    assert.isUndefined(next.botThreads[root])
+  })
 })
 
 describe("ReceiptChanged", () => {

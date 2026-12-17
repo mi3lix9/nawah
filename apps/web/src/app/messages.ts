@@ -19,17 +19,19 @@ import {
   PersonWithStatus,
   ReplyIn,
   Room,
+  Section,
   SessionInfo,
   Status,
   T3Model,
   T3Project,
+  ThreadSummary,
 } from "@nawah/contracts"
 import { Schema } from "effect"
 import { UiSchema } from "effect/ui"
-import { NawahTheme } from "@nawah/ui/theme"
+import { NawahTheme, Wallpaper } from "@nawah/ui/theme"
 import { ConversationView, GroupView } from "@nawah/client"
 import { AppRoute } from "./route.ts"
-import { ClearAfter, LocalePref, NewKind, Theme } from "./model.ts"
+import { ClearAfter, GroupTab, LocalePref, NewKind, Theme } from "./model.ts"
 
 const Format = Schema.Literals(["bold", "italic", "strike", "code", "link", "bullet", "numbered", "quote", "codeblock"])
 
@@ -103,8 +105,29 @@ const GroupMessages = {
   SubmittedGroupName: {},
   PickedGroupPhoto: { files: Schema.Array(Schema.instanceOf(File)) },
   ClickedRemovePhoto: {},
+  /** `focus`: an arrow key picked it, so the tab takes focus too. */
+  SelectedGroupTab: { tab: GroupTab, focus: Schema.Boolean },
+  ChangedMemberSearch: { value: Schema.String },
+  /** The Group photo menu's View: the photo full size. */
+  ClickedViewGroupPhoto: { groupId: Schema.String },
   SavedGroup: { group: Group },
   FailedGroupSettings: { reason: Schema.String },
+  /** Inline Group name edit in the Group settings header. */
+  ClickedRenameGroup: {},
+  CancelledGroupRename: {},
+  /** Rooms tab: a new Section, a room's … menu, edit and move. */
+  ClickedAddSection: {},
+  ChangedSectionName: { value: Schema.String },
+  SubmittedSection: {},
+  CancelledSection: {},
+  SavedSection: { section: Section },
+  ToggledRoomMenu: { roomId: Schema.NullOr(Schema.String) },
+  ClickedEditRoom: { roomId: Schema.String },
+  ChangedRoomEdit: { field: Schema.Literals(["name", "topic"]), value: Schema.String },
+  SubmittedRoomEdit: {},
+  CancelledRoomEdit: {},
+  ClickedMoveRoom: { roomId: Schema.String, sectionId: Schema.NullOr(Schema.String), position: Schema.Number },
+  SavedRoom: { room: Room },
   LoadedPhoto: { key: Schema.String, url: Schema.String },
   ClickedLeave: { groupId: Schema.String },
   LeftGroup: {},
@@ -147,6 +170,25 @@ const ConversationMessages = {
   ChangedThreadTitle: { value: Schema.String },
   SubmittedThreadTitle: {},
   ClickedNewThread: {},
+  // Threads list, sidebar threads, thread state
+  ClickedThreadsButton: { conversationId: Schema.String },
+  /** "N more" under a Room in the sidebar: that room's Threads list. */
+  ClickedMoreThreads: { groupId: Schema.String, roomId: Schema.String, conversationId: Schema.String },
+  ClosedThreadsPanel: {},
+  PickedThreadsTab: { closed: Schema.Boolean },
+  ChangedThreadsQuery: { value: Schema.String },
+  LoadedThreads: { conversationId: Schema.String, page: Schema.Array(ThreadSummary) },
+  /** A thread under a Room in the rooms sidebar, or a row of the Threads list. */
+  ClickedThreadRow: {
+    groupId: Schema.NullOr(Schema.String),
+    roomId: Schema.NullOr(Schema.String),
+    rootId: Schema.String,
+  },
+  ToggledThreadMenu: {},
+  ClickedSetThreadClosed: { closed: Schema.Boolean },
+  ClickedDeleteThread: {},
+  ConfirmedDeleteThread: { rootId: Schema.String },
+  DeletedThread: { rootId: Schema.String },
   ToggledMessageMenu: { messageId: Schema.String },
   /** Right-click on a message: opens its menu (never closes it). */
   OpenedMessageMenu: { messageId: Schema.String },
@@ -166,6 +208,18 @@ const ConversationMessages = {
   ClickedOpenChat: { personId: Schema.String },
   ClickedOpenBotChat: { botId: Schema.String },
   OpenedConversation: { conversationId: Schema.String },
+}
+
+// The Room page frame: members panel and search in the top bar.
+const FrameMessages = {
+  ClickedMembers: {},
+  ClickedMember: { memberId: Schema.String, y: Schema.Number },
+  ClosedMemberCard: {},
+  OpenedSearch: {},
+  ChangedSearch: { value: Schema.String },
+  ClosedSearch: {},
+  LoadedSearch: { conversationId: Schema.String, query: Schema.String, results: Schema.Array(ChatMessage) },
+  ClickedSearchResult: { messageId: Schema.String },
 }
 
 const BotMessages = {
@@ -193,9 +247,25 @@ const MeMessages = {
   SubmittedStatus: {},
   ClickedClearStatus: {},
   ToggledDnd: {},
+  ToggledAccountMenu: {},
+  ClosedAccountMenu: {},
+  /** Arrow keys in an open menu: move focus by `step` items (0: the first). */
+  MovedMenuFocus: { step: Schema.Number },
+  /** Opens Set a status with my current status in the draft. */
+  ClickedSetStatus: {},
+  PickedStatusPreset: { emoji: Schema.String, text: Schema.String, clearAfter: ClearAfter, dnd: Schema.Boolean },
+  /** The Do not disturb switch in Set a status: changes the draft only. */
+  ToggledStatusDnd: {},
   SavedStatus: { status: Status },
   ChangedTheme: { theme: Theme },
   ChangedChatTheme: { theme: NawahTheme },
+  /** A wallpaper tile: one of the ready ones, or none (the plain page color). Clears the photo. */
+  PickedWallpaper: { wallpaper: Schema.NullOr(Wallpaper) },
+  PickedWallpaperImage: { files: Schema.Array(Schema.instanceOf(File)) },
+  LoadedWallpaperImage: { image: Schema.String },
+  FailedWallpaperImage: { reason: Schema.String },
+  RemovedWallpaperImage: {},
+  ChangedRoomFilter: { groupId: Schema.String, text: Schema.String },
   /** The system light/dark setting changed (only followed in "system"). */
   ChangedSystemScheme: { dark: Schema.Boolean },
   ToggledThemePaste: {},
@@ -205,7 +275,17 @@ const MeMessages = {
   SubmittedProfileName: {},
   SavedProfile: { person: Person },
   FailedProfile: { reason: Schema.String },
+  ChangedProfileHandle: { value: Schema.String },
+  /** The server refused the new @handle (taken). */
+  FailedProfileHandle: { reason: Schema.String },
+  ToggledPhotoMenu: {},
+  ClosedPhotoMenu: {},
+  ClickedViewPhoto: {},
+  ClickedViewBotPhoto: { botId: Schema.String },
+  OpenedSelect: { key: Schema.String },
+  ClosedSelect: {},
   ChangedPasswordField: { field: Schema.Literals(["current", "next", "confirm"]), value: Schema.String },
+  ClickedChangePassword: {},
   SubmittedPassword: {},
   ChangedPassword: {},
   FailedPassword: { reason: Schema.String },
@@ -226,10 +306,17 @@ const MeMessages = {
   Revoked: {},
   ClickedBotSettings: { botId: Schema.String },
   ChangedBotSetting: {
-    field: Schema.Literals(["displayName", "replyIn", "runtimeMode", "model"]),
+    field: Schema.Literals(["displayName", "replyIn", "chatMode", "runtimeMode", "model"]),
     value: Schema.String,
   },
   SubmittedBotSettings: {},
+  /** A "single" Bot chat starts over. */
+  ClickedNewConversation: { conversationId: Schema.String },
+  /** A Bot chat's threads list: the search and the Active / Closed tab. */
+  ChangedBotThreadsQuery: { value: Schema.String },
+  PickedBotThreadsTab: { conversationId: Schema.String, closed: Schema.Boolean },
+  /** A row of a Bot chat's threads list; one the Bot hasn't answered yet is no thread on the server so far. */
+  ClickedBotThread: { rootId: Schema.String },
   SavedBot: {},
   /** `botId: null` is my own photo. */
   PickedAccountPhoto: { botId: Schema.NullOr(Schema.String), files: Schema.Array(Schema.instanceOf(File)) },
@@ -275,6 +362,7 @@ export const Message = UiSchema.TaggedEnum({
   ...ShellMessages,
   ...GroupMessages,
   ...ConversationMessages,
+  ...FrameMessages,
   ...BotMessages,
   ...InboxMessages,
   ...MeMessages,

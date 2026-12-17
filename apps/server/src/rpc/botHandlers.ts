@@ -5,6 +5,8 @@ import {
   type ApprovalId,
   type ApprovalRuleId,
   type BotId,
+  type ChatMode,
+  type ConversationId,
   type ConnectorId,
   type ModelSelection,
   type Photo,
@@ -14,6 +16,7 @@ import {
   type TurnId,
 } from "@nawah/contracts"
 import { Effect } from "effect"
+import { SqlClient } from "effect/sql"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { ApprovalService } from "../bots/ApprovalService.ts"
 import { Bot } from "../bots/Bot.ts"
@@ -31,6 +34,7 @@ export const botHandlers = Effect.gen(function* () {
   const photos = yield* AccountPhotos
   const approvals = yield* ApprovalService
   const botClient = yield* Bot.client
+  const sql = yield* SqlClient.SqlClient
 
   return {
     "connectors.list": () => connectors.list(me),
@@ -48,6 +52,7 @@ export const botHandlers = Effect.gen(function* () {
       handle: string
       displayName: string
       replyIn: ReplyIn
+      chatMode?: ChatMode
       runtimeMode: RuntimeMode
       model: ModelSelection | null
     }) => bots.create(me, p).pipe(Effect.tap((bot) => syncBot(bot.connectorId))),
@@ -55,6 +60,7 @@ export const botHandlers = Effect.gen(function* () {
       botId: BotId
       displayName: string
       replyIn: ReplyIn
+      chatMode?: ChatMode
       runtimeMode: RuntimeMode
       model: ModelSelection | null
     }) => bots.update(me, p.botId, p),
@@ -68,6 +74,16 @@ export const botHandlers = Effect.gen(function* () {
       bots
         .requireOwner(me, p.botId)
         .pipe(Effect.andThen(botClient(p.botId).Stop({ turnId: p.turnId, actor: me }).pipe(dieCluster))),
+
+    "bots.newConversation": (p: { conversationId: ConversationId }) =>
+      Effect.gen(function* () {
+        const [row] = yield* sql<{ botId: string | null }>`
+          SELECT bot_id FROM conversations WHERE id = ${p.conversationId} AND kind = 'bot-chat'`.pipe(Effect.orDie)
+        if (!row?.botId) return yield* new NotFound({ what: "conversation", id: p.conversationId })
+        return yield* botClient(row.botId as BotId)
+          .NewConversation({ conversationId: p.conversationId, actor: me })
+          .pipe(dieCluster)
+      }),
 
     "approvals.get": (p: { approvalId: ApprovalId }) => approvals.get(me, p.approvalId),
     "approvals.pending": () => approvals.pending(me),

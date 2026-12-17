@@ -61,6 +61,12 @@ export const Store = Schema.Struct({
   messages: Schema.Record(Schema.String, Schema.Array(Message)),
   /** Replies per thread root, sorted by seq. Present only once loaded. */
   threads: Schema.Record(Schema.String, Schema.Array(Message)),
+  /** Thread roots per conversation (open, and closed once asked for), newest reply first. Present once loaded. */
+  threadLists: Schema.Record(Schema.String, Schema.Array(Message)),
+  /** Thread root → it has replies I haven't read. From `threads.inConversation`, then live replies. */
+  threadUnread: Schema.Record(Schema.String, Schema.Boolean),
+  /** Thread root → a Bot is working there, or waits on an approval; gone once its reply is final. From live events. */
+  botThreads: Schema.Record(Schema.String, Schema.Literals(["working", "needs-you"])),
   approvals: Schema.Record(Schema.String, Approval),
   botStatus: Schema.Record(Schema.String, BotStatus),
   /** Steps per Bot reply message, from BotStep events. */
@@ -87,6 +93,9 @@ export const emptyStore: Store = {
   conversations: {},
   messages: {},
   threads: {},
+  threadLists: {},
+  threadUnread: {},
+  botThreads: {},
   approvals: {},
   botStatus: {},
   steps: {},

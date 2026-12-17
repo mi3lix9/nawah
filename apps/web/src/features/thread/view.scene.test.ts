@@ -11,6 +11,8 @@ import { AppRoute } from "../../app/route.ts"
 import { ackComposers } from "../conversation/editor.testing.ts"
 
 // Owner decision: a Bot answers in a thread under the person's message; its steps sit in that thread.
+// The side panel shows in a "single" Bot chat (a thread from before the switch) and in rooms; a "threads" Bot chat
+// shows its thread full width (features/bot/chat.scene.test.ts).
 const ali = {
   person: {
     id: "p_ali",
@@ -23,7 +25,14 @@ const ali = {
   status: { presence: "online", dnd: false, custom: null },
 } as unknown as PersonWithStatus
 const atlas = {
-  bot: { id: "b_atlas", ownerId: "p_ali", handle: "atlas", displayName: "Atlas", t3ProjectName: "nawah" },
+  bot: {
+    id: "b_atlas",
+    ownerId: "p_ali",
+    handle: "atlas",
+    displayName: "Atlas",
+    t3ProjectName: "nawah",
+    chatMode: "single",
+  },
   status: { botId: "b_atlas", state: "working", detail: null },
 } as unknown as BotWithStatus
 
@@ -179,11 +188,14 @@ describe("Thread panel with Bot turns", () => {
     }),
   )
 
-  it.effect("the Bot chat header has New thread", () =>
+  it.effect("a single Bot chat's header has New conversation (off while the Bot works) and Stop", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
-      ackComposers(s, withThread(root, [reply]))
-      s.expect(HtmlLocator.role("button", { name: "New thread" })).toExist()
+      const m = withThread(root, [reply])
+      // The running reply is in the main flow of a "single" chat.
+      ackComposers(s, { ...m, store: { ...m.store, messages: { c_bot: [root, { ...reply, threadRootId: null }] } } })
+      s.expect(HtmlLocator.role("button", { name: "New conversation" })).toBeDisabled()
+      s.expect(HtmlLocator.role("button", { name: "New thread" })).toBeAbsent()
       s.expect(HtmlLocator.role("button", { name: "Stop Atlas" })).toExist()
     }),
   )
@@ -207,10 +219,10 @@ describe("Thread panel width", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const m = withThread(root, [])
-      // 1000 − 84 rail − 360 main leaves 556, so a remembered 900 shows clamped; it stays in the model.
+      // 1000 − 72 rail − 360 main leaves 568, so a remembered 900 shows clamped; it stays in the model.
       ackComposers(s, { ...m, windowWidth: 1000, ui: { ...m.ui, threadWidth: 900 } })
-      s.expect(HtmlLocator.role("complementary", { name: "Thread" })).toHaveAttribute("style", /width: ?556px/)
-      s.expect(HtmlLocator.role("separator", { name: "Resize the thread" })).toHaveAttribute("aria-valuenow", "556")
+      s.expect(HtmlLocator.role("complementary", { name: "Thread" })).toHaveAttribute("style", /width: ?568px/)
+      s.expect(HtmlLocator.role("separator", { name: "Resize the thread" })).toHaveAttribute("aria-valuenow", "568")
     }),
   )
 })
@@ -242,7 +254,8 @@ describe("Thread names", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, withThread(root, []))
-      s.click(HtmlLocator.role("button", { name: "Rename thread" })).resolve(C.FocusThreadName, Message.Ignored())
+      s.click(HtmlLocator.role("button", { name: "Thread actions" }))
+      s.click(HtmlLocator.role("menuitem", { name: "Rename thread" })).resolve(C.FocusThreadName, Message.Ignored())
       s.expect(field).toHaveValue("why does checkout flake?")
       s.type(field, "  Checkout flake ")
         .submit(field)
@@ -257,7 +270,8 @@ describe("Thread names", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, withThread(msg({ threadTitle: "Old" }), []))
-      s.click(HtmlLocator.role("button", { name: "Rename thread" })).resolve(C.FocusThreadName, Message.Ignored())
+      s.click(HtmlLocator.role("button", { name: "Thread actions" }))
+      s.click(HtmlLocator.role("menuitem", { name: "Rename thread" })).resolve(C.FocusThreadName, Message.Ignored())
       s.type(field, "   ")
         .submit(field)
         .expectExact(C.RenameThread.make({ rootId: "m_q", title: null }))
@@ -270,7 +284,8 @@ describe("Thread names", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, withThread(root, []))
-      s.click(HtmlLocator.role("button", { name: "Rename thread" })).resolve(C.FocusThreadName, Message.Ignored())
+      s.click(HtmlLocator.role("button", { name: "Thread actions" }))
+      s.click(HtmlLocator.role("menuitem", { name: "Rename thread" })).resolve(C.FocusThreadName, Message.Ignored())
       s.type(field, "x".repeat(121))
       s.expect(HtmlLocator.role("button", { name: "Save name" })).toBeDisabled()
       s.submit(field)

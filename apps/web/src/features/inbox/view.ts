@@ -48,7 +48,7 @@ export const InboxView = (h: H, model: Model) => {
                     "aria-label": `${t("inboxItem", { who: who.name, what: words, preview: item.preview })}${item.readAt === null ? t("unreadSuffix") : ""}`,
                   })
                   .class(
-                    "flex w-full items-start gap-3 rounded-2xl px-3 py-3 text-start hover:bg-[var(--hover)]",
+                    "flex w-full items-start gap-3 rounded-lg px-3 py-3 text-start hover:bg-[var(--hover)]",
                     item.readAt === null && "bg-[var(--surface)]",
                   )
                   .on("click", Message.ClickedInboxItem({ id: item.id }))

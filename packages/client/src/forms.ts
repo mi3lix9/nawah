@@ -2,23 +2,21 @@
 import { tClient } from "./messages.ts"
 import type { Answers, ModelSelection, Question, RuntimeMode, T3Model } from "@nawah/contracts"
 
-/** A room name as typed: lowercase, spaces become dashes, only a–z, 0–9 and dashes, at most 40. */
+/** A room name as typed: any language, no control characters, single spaces, no leading space, at most 40. */
 export const roomNameInput = (value: string) =>
-  value
-    .toLowerCase()
-    .replace(/\s+/g, "-")
-    .replace(/[^a-z0-9-]/g, "")
-    .slice(0, 40)
+  value.replace(/\s+/g, " ").replace(/\p{C}/gu, "").trimStart().slice(0, 40)
 
-export const isRoomName = (name: string) => /^[a-z0-9][a-z0-9-]{0,39}$/.test(name)
+/** Valid once trimmed: send `name.trim()`. */
+export const isRoomName = (name: string) => /^[^\p{C}\s](?:[^\p{C}]{0,38}[^\p{C}\s])?$/u.test(name.trim())
 
-/** A Bot handle as typed: lowercase letters, digits and _, at most 30. */
+/** A handle (a Bot's or my own) as typed: lowercase letters, digits and _, at most 30. */
 export const botHandleInput = (value: string) =>
   value
     .toLowerCase()
     .replace(/[^a-z0-9_]/g, "")
     .slice(0, 30)
 
+/** Handles are unique across people and Bots and share this shape. */
 export const isBotHandle = (handle: string) => /^[a-z0-9_]{3,30}$/.test(handle)
 
 export const botFormError = () => tClient("bot.formError")

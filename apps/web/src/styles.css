@@ -4,9 +4,14 @@
 
 @theme inline {
   --font-sans:
-    "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", "Geeza Pro", Tahoma,
-    sans-serif;
+    "Inter Variable", "IBM Plex Sans Arabic", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Noto Sans Arabic", "Geeza Pro", Tahoma, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* shadcn radii from --radius (@nawah/ui tokens.css): rounded-sm 6, md 8, lg 10, xl 14. */
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
 }
 
 html,
@@ -33,6 +38,39 @@ body {
 
 button:not(:disabled) {
   cursor: pointer;
+}
+
+/* Scrollbars: thin, no track or arrows, a soft rounded thumb that shows while the area is hovered or scrolled. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+*:hover,
+*:focus-within {
+  scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-button {
+  display: none;
+}
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 9999px;
+  background-clip: padding-box;
+  background-color: transparent;
+}
+:hover::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, var(--ink) 22%, transparent);
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--ink) 38%, transparent);
 }
 
 @layer base {
@@ -113,6 +151,255 @@ button:not(:disabled) {
   text-decoration: none;
 }
 
+/* The chat wallpaper: this device's photo (dimmed in dark), over the theme's doodles, over its fill; the same layers as
+   `wallpaperBackground` in @nawah/ui/theme. Painted on the scroller's own box (background-attachment: scroll, the
+   default), so it stays put while messages scroll over it: Chrome scrolls the messages layer without repainting it. */
+.chat-wallpaper {
+  background:
+    var(--wallpaper-image, none),
+    var(--wallpaper-pattern, none) 0 0 / 288px 288px repeat,
+    var(--wallpaper, none);
+}
+
+/* ---- Glass over the wallpaper (Telegram macOS) -------------------------------------------------
+   The wallpaper fills the window; the sidebar card, the top bar's capsules and the composer float over it,
+   translucent and blurred (tokens in @nawah/ui tokens.css, solid where blur or a wallpaper is missing).
+   Blur only on these few elements. */
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow:
+    0 0 0 1px var(--glass-border),
+    var(--glass-shadow);
+}
+/* A conversation over the wallpaper: its page is see-through. */
+.glass-frame {
+  background: transparent;
+}
+/* The top bar: no strip, only capsules; messages scroll under it. */
+.glass-top {
+  position: relative;
+  z-index: 10;
+  height: 64px;
+  padding: 8px 12px;
+  border-bottom-width: 0;
+  background: transparent;
+  pointer-events: none;
+}
+.glass-top > * {
+  pointer-events: auto;
+}
+/* A header without capsules (a Bot chat's) floats as one glass bar instead. */
+.glass-top:not(:has(> .glass-pill)) {
+  height: auto;
+  margin: 8px 12px 0;
+  padding: 8px 12px;
+  border-radius: 9999px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow:
+    0 0 0 1px var(--glass-border),
+    var(--glass-shadow);
+}
+.glass-pill {
+  min-height: 48px;
+  border-radius: 9999px;
+  padding: 4px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  box-shadow:
+    0 0 0 1px var(--glass-border),
+    var(--glass-shadow);
+}
+/* The messages run under the top bar and the composer: spacers keep the first and last ones clear. */
+/* Controls inside a capsule follow its shape; popovers opened from them keep card corners. */
+.glass-pill :is(button, input, a, label, [data-pill]):not(:is(.absolute, .fixed) *) {
+  border-radius: 9999px;
+}
+.glass-top:has(> .glass-pill) + .glass-scroll {
+  margin-top: -64px;
+}
+.glass-top:has(> .glass-pill) + .glass-scroll::after {
+  content: "";
+  flex: none;
+  height: 80px;
+}
+.glass-scroll {
+  margin-bottom: -76px;
+}
+.glass-scroll::before {
+  content: "";
+  flex: none;
+  height: 76px;
+}
+.glass-scroll #unread-divider {
+  scroll-margin-top: 88px;
+}
+.glass-scroll ~ * {
+  position: relative;
+}
+/* Messages dissolve before they reach the composer (and, under capsules, the top bar), so none shows through the
+   gaps between capsules or under the glass. At rest the spacers keep the first and last message fully clear. */
+.glass-scroll {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 84px), transparent calc(100% - 44px));
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 84px), transparent calc(100% - 44px));
+}
+.glass-top:has(> .glass-pill) + .glass-scroll {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 56px,
+    #000 96px,
+    #000 calc(100% - 84px),
+    transparent calc(100% - 44px)
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 56px,
+    #000 96px,
+    #000 calc(100% - 84px),
+    transparent calc(100% - 44px)
+  );
+}
+/* The top bar's capsules and the composer are more opaque than the sidebar glass: text sits right under them. */
+.glass-top > .glass-pill,
+.glass-scroll ~ * .glass {
+  background: color-mix(in srgb, var(--glass-bg), var(--bg) 60%);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+}
+/* The thread beside a conversation: a floating card like the Members panel, its own glass over the wallpaper. */
+.thread-card {
+  background: var(--bg);
+}
+@media (min-width: 768px) {
+  .thread-card {
+    margin: 8px;
+    margin-inline-start: 0;
+    border-radius: var(--radius-xl);
+    background: color-mix(in srgb, var(--bg) 85%, transparent);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow:
+      0 0 0 1px var(--glass-border),
+      var(--glass-shadow);
+  }
+  /* Its resize edge sits in the gutter, not over the card's rounded corner. */
+  .thread-card > [role="separator"] {
+    inset-inline-start: -6px;
+  }
+}
+/* "Someone is typing" over the messages: a small capsule while it says anything. */
+.glass-typing:not(:empty) {
+  width: fit-content;
+  height: auto;
+  margin-inline: 16px;
+  margin-bottom: 4px;
+  padding: 2px 10px;
+  border-radius: var(--radius-md);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+
+.glass-send:enabled {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+/* Members beside the chat: a matching floating card on the end side (desktop). */
+@media (min-width: 768px) {
+  [data-members-panel]:not([data-members-panel="over"]) {
+    margin: 8px;
+    margin-inline-start: 0;
+    border: 0;
+    border-radius: var(--radius-xl);
+    overflow: hidden;
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow:
+      0 0 0 1px var(--glass-border),
+      var(--glass-shadow);
+  }
+}
+
+/* The sidebar card is glass over the wallpaper (desktop and phone). */
+.sidebar-panel {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+/* A Group open: the rail and its rooms are one card (desktop). On the phone the card steps aside and its panes
+   stack as before. */
+.group-card {
+  display: contents;
+}
+.group-card-head {
+  display: none;
+}
+@media (max-width: 767px) {
+  .group-card-body {
+    display: contents;
+  }
+}
+@media (min-width: 768px) {
+  .group-card {
+    position: relative;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    min-height: 0;
+    margin: 8px;
+    margin-inline-end: 0;
+    border-radius: var(--radius-xl);
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow:
+      0 0 0 1px var(--glass-border),
+      var(--glass-shadow);
+  }
+  .group-card-head {
+    display: block;
+  }
+  .group-card-body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  /* Inside the card the rail is a column, not its own card; it still peeks over the rooms on hover. */
+  .group-card .sidebar-panel {
+    inset: 0;
+    width: 100%;
+    border-radius: 0 0 0 var(--radius-xl);
+    box-shadow: none;
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  :root[dir="rtl"] .group-card .sidebar-panel {
+    border-radius: 0 0 var(--radius-xl) 0;
+  }
+  .group-card .sidebar-inner {
+    width: var(--list-w);
+  }
+  /* The peek covers the card's whole body, rail and second column (72px rail + 16rem), and no further. */
+  .group-card [data-rail="collapsed"] .sidebar-inner {
+    width: calc(72px + 16rem);
+  }
+  .group-card [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .sidebar-panel {
+    width: calc(72px + 16rem);
+    border-radius: var(--radius-xl);
+    background: var(--bg);
+  }
+  .group-card [data-pane="rooms"] {
+    border-inline-start: 1px solid var(--glass-border);
+  }
+}
+
 /* My bubbles and the chat wallpaper follow the chat theme (inline tokens set by applyTheme). */
 .bubble-me {
   background: var(--bubble-me-bg, var(--accent));
@@ -126,15 +413,42 @@ button:not(:disabled) {
 }
 
 /* ---- Motion ----------------------------------------------------------------------------------
-   Apple HIG: motion is brief, purposeful and follows the gesture; it never blocks input, and
-   Reduce Motion turns it off. One curve for everything: iOS's sheet spring as a bezier. */
+   Brief and quiet: short ease-out, small distances, content fades rather than travels, nothing
+   overshoots. Reduce Motion turns it off. */
 :root {
-  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
-  --dur-1: 160ms;
-  --dur-2: 320ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
 }
 
-/* The chat list: a rail of avatars that widens in place, or peeks over the page while hovered. */
+/* ---- The chat list (shadcn sidebar look) ----------------------------------------------------- */
+.side-row {
+  color: var(--ink);
+  transition: background-color var(--dur-1) ease-out;
+}
+.side-row:hover {
+  background: var(--hover);
+}
+.side-row[aria-current="page"] {
+  background: var(--selected);
+}
+/* The rail's edge pill (Discord): a dot for unread, longer on hover, longest for the open page. */
+.rail-pill {
+  position: absolute;
+  inset-inline-start: -6px;
+  top: 50%;
+  width: 4px;
+  height: 0;
+  translate: 0 -50%;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--ink) 70%, transparent);
+  opacity: 0;
+  transition:
+    height var(--dur-2) var(--ease-out),
+    opacity var(--dur-1) ease-out;
+}
+
+/* A rail of avatars that widens in place, or peeks over the page while hovered. */
 .sidebar-panel {
   width: 100%;
 }
@@ -142,24 +456,28 @@ button:not(:disabled) {
   opacity: 0;
 }
 @media (min-width: 768px) {
-  .sidebar {
-    transition: width var(--dur-2) var(--ease-spring);
-  }
+  .sidebar,
   .sidebar-panel {
     transition:
-      width var(--dur-2) var(--ease-spring),
-      box-shadow var(--dur-2) var(--ease-spring);
+      width var(--dur-2) var(--ease-out),
+      box-shadow var(--dur-2) ease-out;
+  }
+  /* Floating, rounded card with a small gutter instead of an edge line. */
+  .sidebar-panel {
+    inset-block: 8px;
+    inset-inline-start: 8px;
+    width: calc(100% - 8px);
+    border-radius: var(--radius-xl);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
   }
   .sidebar-inner {
-    width: var(--list-w);
+    width: calc(var(--list-w) - 8px);
   }
   .sidebar-still,
   .sidebar-still .sidebar-panel {
     transition: none;
   }
-  .rail-fade {
-    transition: opacity var(--dur-1) ease-out;
-  }
+  .rail-fade,
   .rail-only {
     transition: opacity var(--dur-1) ease-out;
   }
@@ -167,62 +485,109 @@ button:not(:disabled) {
     opacity: 0;
     pointer-events: none;
   }
-  [data-rail="collapsed"] .rail-only {
+  [data-rail="collapsed"] .rail-only,
+  [data-rail="collapsed"] .rail-pill {
     opacity: 1;
+  }
+  /* On the rail a row is just its avatar: no wide highlight clipped at the rail's edge; the pill says it. */
+  [data-rail="collapsed"] .side-row {
+    background: transparent;
+  }
+  [data-rail="collapsed"] .side-row[data-unread] .rail-pill {
+    height: 8px;
+  }
+  [data-rail="collapsed"] .side-row:hover .rail-pill {
+    height: 20px;
+  }
+  [data-rail="collapsed"] .side-row[aria-current="page"] .rail-pill {
+    height: 32px;
   }
   /* Peek: a short delay so a pointer passing by doesn't open it; keyboard focus opens it at once. */
   [data-rail="collapsed"]:hover .sidebar-panel,
   [data-rail="collapsed"]:has(:focus-visible) .sidebar-panel {
-    width: var(--list-w);
-    box-shadow: var(--shadow, 0 12px 40px rgb(0 0 0 / 0.18));
+    width: calc(var(--list-w) - 8px);
+    transition-duration: 150ms;
+    /* shadcn shadow-lg */
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent),
+      0 10px 15px -3px rgb(0 0 0 / 0.1),
+      0 4px 6px -4px rgb(0 0 0 / 0.1);
+  }
+  /* The peek's words slide in a few pixels from the rail as they fade in. */
+  [data-rail="collapsed"] .rail-fade {
+    translate: -8px 0;
+    transition:
+      opacity 150ms ease-out,
+      translate 150ms var(--ease-out);
+  }
+  :root[dir="rtl"] [data-rail="collapsed"] .rail-fade {
+    translate: 8px 0;
+  }
+  [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .rail-fade {
+    translate: 0 0;
   }
   [data-rail="collapsed"]:hover .sidebar-panel {
-    transition-delay: 120ms;
+    transition-delay: 150ms;
   }
-  [data-rail="collapsed"]:hover .rail-fade,
-  [data-rail="collapsed"]:has(:focus-visible) .rail-fade {
+  [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .rail-fade {
     opacity: 1;
     pointer-events: auto;
   }
-  [data-rail="collapsed"]:hover .rail-only,
-  [data-rail="collapsed"]:has(:focus-visible) .rail-only {
+  [data-rail="collapsed"]:hover .rail-fade {
+    transition-delay: 200ms;
+  }
+  [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .rail-only,
+  [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .rail-pill {
     opacity: 0;
+  }
+  [data-rail="collapsed"]:hover .rail-pill {
+    transition-delay: 150ms;
+  }
+  /* Once the peek is open, rows highlight as usual; the highlight waits until the panel is wide. */
+  [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .side-row:hover {
+    background: var(--hover);
+  }
+  [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .side-row[aria-current="page"] {
+    background: var(--selected);
+  }
+  [data-rail="collapsed"]:hover .side-row[aria-current="page"] {
+    transition-delay: 250ms;
   }
 }
 
-/* A pane that appears: rooms, the thread and the page slide a few pixels and fade in. */
+/* A pane that appears: rooms, the thread and the page fade in, moving a few pixels at most. */
 @keyframes enter-from-start {
   from {
     opacity: 0;
-    transform: translateX(-12px);
+    transform: translateX(-6px);
   }
 }
 @keyframes enter-from-end {
   from {
     opacity: 0;
-    transform: translateX(16px);
+    transform: translateX(6px);
   }
 }
 @keyframes enter-rise {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
 }
 @keyframes enter-pop {
   from {
     opacity: 0;
-    transform: scale(0.96);
+    transform: scale(0.98);
   }
 }
 .enter-slide {
-  animation: enter-from-start var(--dur-2) var(--ease-spring) both;
+  animation: enter-from-start var(--dur-2) var(--ease-out) both;
 }
 .enter-end {
-  animation: enter-from-end var(--dur-2) var(--ease-spring) both;
+  animation: enter-from-end var(--dur-2) var(--ease-out) both;
 }
 .enter-rise {
-  animation: enter-rise var(--dur-2) var(--ease-spring) both;
+  animation: enter-rise var(--dur-2) var(--ease-out) both;
 }
 :root[dir="rtl"] .enter-slide {
   animation-name: enter-from-end;
@@ -232,10 +597,10 @@ button:not(:disabled) {
 }
 dialog[open],
 [role="dialog"] {
-  animation: enter-pop var(--dur-2) var(--ease-spring) both;
+  animation: enter-pop var(--dur-2) var(--ease-out) both;
 }
 .fixed[role="status"][aria-live] {
-  animation: enter-rise var(--dur-2) var(--ease-spring) both;
+  animation: enter-rise var(--dur-2) var(--ease-out) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -245,5 +610,39 @@ dialog[open],
     animation-duration: 1ms !important;
     transition-duration: 1ms !important;
     transition-delay: 0ms !important;
+  }
+}
+
+/* A page that isn't a chat (Settings, Inbox): one card over the wallpaper beside the sidebar card (desktop); the
+   phone shows it plain, edge to edge. */
+.page-card {
+  background: var(--bg);
+}
+@media (min-width: 768px) {
+  .page-card {
+    margin: 8px;
+    border-radius: var(--radius-xl);
+    overflow: hidden;
+    background: color-mix(in srgb, var(--bg) 90%, transparent);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow:
+      0 0 0 1px var(--glass-border),
+      var(--glass-shadow);
+  }
+}
+
+/* The account menu opens above its trigger, at least as wide (shadcn's --radix-dropdown-menu-trigger-width). */
+@supports (anchor-name: --a) {
+  [data-account-trigger] {
+    anchor-name: --account-trigger;
+  }
+  [data-menu="account"] {
+    position-anchor: --account-trigger;
+    inset: auto;
+    inset-inline-start: anchor(start);
+    bottom: anchor(top);
+    margin-bottom: 4px;
+    min-width: anchor-size(width);
   }
 }

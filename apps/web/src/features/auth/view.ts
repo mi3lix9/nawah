@@ -7,7 +7,7 @@ import { t } from "../../i18n.ts"
 type H = Html.H<Message>
 
 const field =
-  "h-11 w-full rounded-xl border border-[var(--rule-strong)] bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)]"
+  "h-11 w-full rounded-md border border-[var(--rule-strong)] bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)]"
 
 const Field = (
   h: H,
@@ -35,7 +35,7 @@ export const AuthView = (h: H, model: Model) => {
     h.form
       .attr("aria-label", up ? t("auth.signUp") : t("auth.signIn"))
       .class(
-        "flex w-full max-w-sm flex-col gap-4 rounded-3xl border border-[var(--rule)] bg-[var(--bg)] p-6 shadow-[var(--shadow)]",
+        "flex w-full max-w-sm flex-col gap-4 rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-6 shadow-[var(--shadow)]",
       )
       .on("submit", Message.SubmittedAuth(), { preventDefault: true })
       .children(
@@ -73,7 +73,7 @@ export const AuthView = (h: H, model: Model) => {
         a.error
           ? h.p
               .attr("role", "alert")
-              .class("rounded-xl bg-[var(--danger-soft)] px-3 py-2 text-sm text-[var(--danger)]")
+              .class("rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-sm text-[var(--danger)]")
               .children(a.error)
           : null,
         Button(h, "primary")

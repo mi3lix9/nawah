@@ -21,7 +21,7 @@ export default function AddRoom() {
     session
       .call("groups.createRoom", {
         groupId: id as never,
-        name: name as never,
+        name: name.trim() as never,
         sectionId: (sectionId || null) as never,
         topic: null,
       })

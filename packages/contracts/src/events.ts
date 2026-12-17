@@ -14,6 +14,8 @@ import { CustomStatus, Person, Presence } from "./person.ts"
 export const LiveEvent = Schema.Union([
   /** Created, edited, deleted (body emptied), reacted, streamed, or thread counters changed. */
   Schema.TaggedStruct("MessageUpserted", { message: Message }),
+  /** A thread's replies are gone; its root stays (a MessageUpserted of it follows). */
+  Schema.TaggedStruct("ThreadDeleted", { conversationId: ConversationId, rootMessageId: MessageId }),
   /** I read a conversation (sent to my own sessions). */
   Schema.TaggedStruct("Read", { marker: ReadMarker }),
   /**

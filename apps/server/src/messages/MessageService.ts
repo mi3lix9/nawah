@@ -78,6 +78,13 @@ export class MessageService extends Context.Service<
       beforeSeq: number | null,
       limit: number,
     ): Effect.Effect<Array<Message>, NotFound | Forbidden>
+    /** Text search in one conversation I'm in: main flow and thread replies, not deleted, newest first. */
+    search(
+      me: PersonId,
+      conversationId: ConversationId,
+      query: string,
+      limit: number,
+    ): Effect.Effect<Array<Message>, NotFound | Forbidden | Invalid>
     thread(
       me: PersonId,
       rootId: MessageId,
@@ -245,8 +252,17 @@ export class MessageService extends Context.Service<
                   yield* sql`UPDATE participants SET last_mention_seq = ${seq}
                              WHERE conversation_id = ${input.conversationId} AND ${sql.in("member_id", mentioned)}`
               }
-              if (isReply)
-                yield* sql`UPDATE messages SET reply_count = reply_count + 1, last_reply_at = ${t} WHERE id = ${input.threadRootId}`
+              if (isReply) {
+                // A person's reply reopens a closed thread (Discord-style); a Bot's turn keeps working in it as is.
+                yield* sql`UPDATE messages SET reply_count = reply_count + 1, last_reply_at = ${t}, last_reply_seq = ${seq},
+                             thread_closed_at = CASE WHEN ${isPerson} THEN NULL ELSE thread_closed_at END,
+                             thread_closed_by = CASE WHEN ${isPerson} THEN NULL ELSE thread_closed_by END
+                           WHERE id = ${input.threadRootId}`
+                // My own reply is never unread for me.
+                if (isPerson)
+                  yield* sql`INSERT INTO thread_reads (root_id, member_id, read_seq) VALUES (${input.threadRootId}, ${input.authorId}, ${seq})
+                             ON CONFLICT (root_id, member_id) DO UPDATE SET read_seq = GREATEST(thread_reads.read_seq, EXCLUDED.read_seq)`
+              }
 
               // Inbox: a mention, or a reply to my message (one item per person, mention wins). Never for myself.
               const preview = input.body.slice(0, 140)
@@ -410,6 +426,26 @@ export class MessageService extends Context.Service<
         return (yield* loadMessages(sql, [...rows].reverse()).pipe(Effect.orDie)) as Array<Message>
       })
 
+      // Walks the conversation newest first on messages_conversation_seq and stops at `limit` hits; no
+      // trigram index, so a query with no hit reads the whole conversation (measured in the PR).
+      const search = Effect.fn("MessageService.search")(function* (
+        me: PersonId,
+        conversationId: ConversationId,
+        query: string,
+        limit: number,
+      ) {
+        yield* conversations.require(conversationId, me)
+        const text = query.trim()
+        if (text.length < 2) return yield* new Invalid({ message: "Type at least 2 characters" })
+        const pattern = `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+        const rows = yield* sql<MessageRow>`
+          SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
+          WHERE m.conversation_id = ${conversationId} AND m.deleted_at IS NULL
+            AND m.kind IN ('text', 'bot-reply') AND m.body ILIKE ${pattern}
+          ORDER BY m.seq DESC LIMIT ${Math.min(limit, 50)}`.pipe(Effect.orDie)
+        return (yield* loadMessages(sql, rows).pipe(Effect.orDie)) as Array<Message>
+      })
+
       const thread = Effect.fn("MessageService.thread")(function* (
         me: PersonId,
         rootId: MessageId,
@@ -530,6 +566,7 @@ export class MessageService extends Context.Service<
         delete: del,
         react,
         list,
+        search,
         thread,
         receipts,
         conversationOf,

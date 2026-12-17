@@ -15,7 +15,7 @@ export const JoinView = (h: H, model: Model, code: string) => {
     .children(
       h.div
         .class(
-          "flex w-full max-w-sm flex-col items-center gap-3 rounded-3xl border border-[var(--rule)] p-6 text-center",
+          "flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border border-[var(--rule)] p-6 text-center",
         )
         .children(
           error

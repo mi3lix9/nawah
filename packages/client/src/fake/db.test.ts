@@ -70,6 +70,57 @@ describe("FakeDb refusals", () => {
     )
   })
 
+  it("threads: list open and closed, unread, close/reopen/delete; a plain member can't close someone else's thread", () => {
+    const d = db()
+    const general = d.groupInfo("g_team").rooms.find((r) => r.room.name === "general")!.room.conversationId
+    const open = d.threadsIn(general, false, null, 100)
+    assert.isTrue(open.length > 3)
+    assert.isTrue(open.every((t) => t.root.threadClosedAt === null && t.root.lastReplyAt !== null))
+    const closed = d.threadsIn(general, true, null, 100)
+    assert.deepStrictEqual(
+      closed.map((t) => t.root.threadTitle),
+      ["Standup time"],
+    )
+    // Pages follow the cursor.
+    const [first, ...rest] = open
+    const next = d.threadsIn(general, false, { lastReplyAt: first!.root.lastReplyAt!, id: first!.root.id }, 100)
+    assert.deepStrictEqual(
+      next.map((t) => t.root.id),
+      rest.map((t) => t.root.id),
+    )
+
+    const target = open.find((t) => t.unread)!
+    d.markThreadRead(target.root.id)
+    assert.isFalse(d.threadsIn(general, false, null, 100).find((t) => t.root.id === target.root.id)!.unread)
+
+    // Ali owns the Team: he may close Omar's thread; a reply of his reopens it.
+    const omars = open.find((t) => t.root.authorId === "p_omar")!
+    assert.isNotNull(d.setThreadClosed(omars.root.id, true).threadClosedAt)
+    d.send({
+      conversationId: general,
+      body: "reopen",
+      clientId: "t1",
+      threadRootId: omars.root.id,
+      alsoSentToRoom: false,
+    })
+    assert.isNull(d.find(omars.root.id)!.threadClosedAt)
+
+    const events: Array<LiveEvent> = []
+    d.listen((e) => events.push(e))
+    d.deleteThread(omars.root.id)
+    assert.isFalse(d.threadsIn(general, false, null, 100).some((t) => t.root.id === omars.root.id))
+    assert.isTrue(events.some((e) => e._tag === "ThreadDeleted" && e.rootMessageId === omars.root.id))
+    assert.strictEqual(d.thread(omars.root.id).replies.length, 0)
+    refuses(() => d.deleteThread(omars.root.id), "Invalid", /Not a thread/)
+
+    // Book Club: Ali is a plain member. Replying to Zahraa's message makes it a thread he didn't start.
+    const book = d.groupInfo("g_book").rooms[0]!.room.conversationId
+    const hers = d.list(book, null, 50).find((m) => m.authorId !== "p_ali")!
+    d.send({ conversationId: book, body: "me too", clientId: "t2", threadRootId: hers.id, alsoSentToRoom: false })
+    refuses(() => d.setThreadClosed(hers.id, true), "Forbidden", /started the thread/)
+    refuses(() => d.deleteThread(hers.id), "Forbidden", /started the thread/)
+  })
+
   it("approvals are the Bot owner's only", () => {
     const d = db()
     refuses(() => d.approval("a_reviewer"), "Forbidden")
@@ -182,6 +233,24 @@ describe("FakeDb profile and sessions", () => {
     assert.deepStrictEqual(seen, ["Ali B.", "Ali B.", "Ali B."])
   })
 
+  it("updateProfile changes my handle; one another person or a Bot has is a Conflict", () => {
+    const d = db()
+    const me = d.people.get(d.meId)!
+    assert.strictEqual(d.updateProfile("Ali", me.handle).handle, me.handle)
+    assert.strictEqual(d.updateProfile("Ali", "ali_new").handle, "ali_new")
+    const other = [...d.people.values()].find((p) => p.id !== d.meId)!
+    const bot = [...d.bots.values()][0]!
+    assert.throws(() => d.updateProfile("Ali", other.handle), /taken/)
+    assert.throws(() => d.updateProfile("Ali", bot.handle), /taken/)
+    assert.strictEqual(d.people.get(d.meId)!.handle, "ali_new")
+  })
+
+  it("updateProfile refuses a handle the server's pattern refuses", () => {
+    const d = db()
+    for (const bad of ["ab", "Ali", "a b c", "x".repeat(31)])
+      refuses(() => d.updateProfile("Ali", bad), "Invalid", /handle/)
+  })
+
   it("changePassword refuses a wrong current password; revoking an unknown session is NotFound", () => {
     const d = db()
     refuses(() => d.changePassword("nope", "new password"), "Invalid", /Wrong password/)
@@ -216,6 +285,40 @@ describe("FakeDb Bot turns answer in a thread", () => {
     assert.deepStrictEqual(d.list(c, null, 100).at(-1)?.id, q.id, "nothing new in the main flow but my message")
     assert.isTrue(d.list(c, null, 100).every((m) => m.threadRootId === null))
     assert.strictEqual(d.find(q.id)?.replyCount, 2, "reply and approval count; steps don't")
+  })
+
+  it("deleting a thread is refused while a Bot works in it; searching needs 2 characters once trimmed", () => {
+    const d = db()
+    const c = botChat(d)
+    const q = ask(d, c, "why does checkout flake?")
+    vi.advanceTimersByTime(250)
+    refuses(() => d.deleteThread(q.id), "Invalid", /still working/)
+    refuses(() => d.searchMessages(c, "   ", 10), "Invalid", /2 characters/)
+    refuses(() => d.searchMessages(c, " a ", 10), "Invalid", /2 characters/)
+    for (const t of d.turns.values()) d.stop(t.id)
+    vi.runAllTimers()
+    d.deleteThread(q.id)
+  })
+
+  it("a single-mode Bot chat answers in the main flow; New conversation adds a divider, never while it works", () => {
+    const d = db()
+    const c = botChat(d)
+    const botId = d.conversations.get(c)!.botId!
+    const bot = d.bots.get(botId)!
+    d.updateBot(botId, bot.displayName, bot.replyIn, bot.runtimeMode, bot.model, "single")
+    const q = ask(d, c, "hello")
+    refuses(() => d.newConversation(c), "Invalid", /still working/)
+    vi.runAllTimers()
+    const flow = d.list(c, null, 100)
+    assert.isTrue(
+      flow.some((m) => m.kind === "bot-reply" && m.threadRootId === null),
+      "the reply is in the flow",
+    )
+    assert.strictEqual(d.find(q.id)?.replyCount, 0, "no thread")
+    // It waits on an approval: stop it, then start over.
+    for (const t of d.turns.values()) d.stop(t.id)
+    d.newConversation(c)
+    assert.deepInclude(d.list(c, null, 100).at(-1), { kind: "system", ref: "new-conversation" })
   })
 
   it("a message written in a thread gets its answer in that same thread", () => {

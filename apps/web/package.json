@@ -12,6 +12,8 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "5",
+    "@fontsource/ibm-plex-sans-arabic": "5",
     "@nawah/client": "workspace:*",
     "@nawah/contracts": "workspace:*",
     "@nawah/ui": "workspace:*",

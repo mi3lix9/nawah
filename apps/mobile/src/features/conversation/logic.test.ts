@@ -44,6 +44,8 @@ const msg = (o: { readonly [K in keyof Message]?: unknown } & { id: string; seq:
     editedAt: null,
     deletedAt: null,
     threadTitle: null,
+    threadClosedAt: null,
+    threadClosedBy: null,
     createdAt: T0 + o.seq * 60_000,
     ...o,
   }) as unknown as Message

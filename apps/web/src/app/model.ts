@@ -3,9 +3,11 @@ import {
   ConversationMembers,
   Invite,
   InvitePreview,
+  Message as ChatMessage,
   MessageReceipt,
   ModelSelection,
   PersonWithStatus,
+  ChatMode,
   ReplyIn,
   RuntimeMode,
   SessionInfo,
@@ -51,6 +53,10 @@ export const AuthForm = Schema.Struct({
 })
 export type AuthForm = typeof AuthForm.Type
 
+/** Group settings tabs; Members is the default. */
+export const GroupTab = Schema.Literals(["members", "rooms"])
+export type GroupTab = typeof GroupTab.Type
+
 export const Sheet = UiSchema.TaggedEnum({
   /** One place to add people (an invite link) and Bots. */
   AddMembers: { groupId: Schema.String, invite: Schema.NullOr(Invite) },
@@ -61,15 +67,37 @@ export const Sheet = UiSchema.TaggedEnum({
     name: Schema.String,
     members: Schema.NullOr(ConversationMembers),
     error: Schema.NullOr(Schema.String),
+    /** The open tab (Members when absent) and the member search. */
+    // "settings" is a retired tab kept so an old value still parses; it shows Members.
+    tab: Schema.optionalKey(Schema.Literals(["members", "rooms", "settings"])),
+    query: Schema.optionalKey(Schema.String),
+    /** The name is an input in the header. */
+    renaming: Schema.optionalKey(Schema.Boolean),
+    /** A new Section's name while its input is open. */
+    newSection: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    /** The room whose … menu is open, and the room being edited in place. */
+    roomMenu: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    roomEdit: Schema.optionalKey(
+      Schema.NullOr(Schema.Struct({ roomId: Schema.String, name: Schema.String, topic: Schema.String })),
+    ),
   },
   BotSettings: {
     botId: Schema.String,
     displayName: Schema.String,
     replyIn: ReplyIn,
+    chatMode: ChatMode,
     runtimeMode: RuntimeMode,
     model: Schema.NullOr(ModelSelection),
   },
   ConfirmRevoke: { connectorId: Schema.String, name: Schema.String },
+  /** Set a status: the draft is `ui.status`. */
+  Status: {},
+  /** A photo, full size; `key` is its `photoKey`. */
+  PhotoView: { key: Schema.String, name: Schema.String },
+  /** Settings › Security: the fields live in `ui.password`. */
+  ChangePassword: {},
+  /** Delete a thread's replies, after a confirm. */
+  DeleteThread: { rootId: Schema.String },
 })
 export type Sheet = typeof Sheet.Type
 
@@ -97,6 +125,31 @@ export const Ui = Schema.Struct({
   editing: Schema.NullOr(Schema.Struct({ messageId: Schema.String, body: Schema.String })),
   menuFor: Schema.NullOr(Schema.String),
   threadRootId: Schema.NullOr(Schema.String),
+  /** The header's Threads list: which conversation, the Active/Closed tab and the search. */
+  threadsPanel: Schema.NullOr(
+    Schema.Struct({ conversationId: Schema.String, closed: Schema.Boolean, query: Schema.String }),
+  ),
+  /** A Bot chat's threads list (threads mode): the Active/Closed tab and the search. */
+  botThreads: Schema.Struct({ closed: Schema.Boolean, query: Schema.String }),
+  /** The open thread's "…" menu. */
+  threadMenu: Schema.Boolean,
+  /** A thread picked in the rooms sidebar of another room: opened once its route is entered. */
+  openThreadAfterNav: Schema.NullOr(Schema.String),
+  /** A Room's members panel when the page is wide enough to dock it; per device. */
+  membersOpen: Schema.Boolean,
+  /** The members panel over the page, when it's too narrow to dock. */
+  membersPeek: Schema.Boolean,
+  /** The member whose profile card is open in the members panel, and the click's height on screen. */
+  memberCard: Schema.NullOr(Schema.Struct({ id: Schema.String, y: Schema.Number })),
+  /** Search in the open conversation: null while closed; `results` null while searching. */
+  search: Schema.NullOr(
+    Schema.Struct({
+      conversationId: Schema.String,
+      query: Schema.String,
+      results: Schema.NullOr(Schema.Array(ChatMessage)),
+      open: Schema.Boolean,
+    }),
+  ),
   /** The open thread's name while it's being renamed. */
   threadRename: Schema.NullOr(Schema.String),
   /** Set on entering a route: the next Bot chat load opens its last active thread. */
@@ -107,12 +160,25 @@ export const Ui = Schema.Struct({
   theme: Theme,
   /** Accent, my bubbles and wallpaper; per device, like `theme`. */
   chatTheme: NawahTheme,
+  /** This device's wallpaper photo (a JPEG data URL), shown instead of the theme's wallpaper; never in theme JSON. */
+  wallpaperImage: Schema.NullOr(Schema.String),
+  /** Why the last picked photo was refused. */
+  wallpaperError: Schema.NullOr(Schema.String),
+  /** The room search in a Group card, for that Group only. */
+  roomFilter: Schema.NullOr(Schema.Struct({ groupId: Schema.String, text: Schema.String })),
   /** The Paste theme JSON box, while open; its error. */
   themePaste: Schema.NullOr(Schema.String),
   themeError: Schema.NullOr(Schema.String),
   /** Settings › Profile: the name being edited (null: unchanged) and the server's last refusal. */
   profileName: Schema.NullOr(Schema.String),
   profileError: Schema.NullOr(Schema.String),
+  /** The @handle draft on Profile (null: unchanged) and why the server refused it. */
+  profileHandle: Schema.NullOr(Schema.String),
+  handleError: Schema.NullOr(Schema.String),
+  /** The View / Change / Remove menu on my photo is open. */
+  photoMenu: Schema.Boolean,
+  /** The key of the open Select dropdown (Bot settings, New Bot), if one is open. */
+  selectOpen: Schema.NullOr(Schema.String),
   /** Settings › Security. */
   password: Schema.Struct({
     current: Schema.String,
@@ -133,7 +199,10 @@ export const Ui = Schema.Struct({
   listFilter: Schema.String,
   /** conversation ids I sent a typing ping for in the last few seconds */
   typingSent: Schema.Array(Schema.String),
-  status: Schema.Struct({ emoji: Schema.String, text: Schema.String, clearAfter: ClearAfter }),
+  /** The Set a status draft; `dnd` saves with it. */
+  status: Schema.Struct({ emoji: Schema.String, text: Schema.String, clearAfter: ClearAfter, dnd: Schema.Boolean }),
+  /** The account menu at the bottom of the chat list is open. */
+  accountMenu: Schema.Boolean,
   link: Schema.NullOr(ConnectorLink),
   copied: Schema.Boolean,
   /** The connector link's `expiresAt` has passed. */
@@ -210,6 +279,7 @@ export const IDLE_TICKS = 24
 export const Busy = {
   createGroup: "create-group",
   saveGroup: "save-group",
+  saveRooms: "save-rooms",
   createRoom: "create-room",
   createBot: "create-bot",
   join: "join",
@@ -251,6 +321,10 @@ export const initialUi = (
 ): Ui => ({
   sessionId,
   nextClient: 0,
+  threadsPanel: null,
+  botThreads: { closed: false, query: "" },
+  threadMenu: false,
+  openThreadAfterNav: null,
   drafts: {},
   alsoSendToRoom: false,
   replyingTo: {},
@@ -263,6 +337,10 @@ export const initialUi = (
   editing: null,
   menuFor: null,
   threadRootId: null,
+  membersOpen: true,
+  membersPeek: false,
+  memberCard: null,
+  search: null,
   threadRename: null,
   openLastThread: false,
   collapsedSections: [],
@@ -270,10 +348,17 @@ export const initialUi = (
   toast: null,
   theme,
   chatTheme,
+  wallpaperImage: null,
+  wallpaperError: null,
+  roomFilter: null,
   themePaste: null,
   themeError: null,
   profileName: null,
   profileError: null,
+  profileHandle: null,
+  handleError: null,
+  photoMenu: false,
+  selectOpen: null,
   password: emptyPassword,
   sessions: null,
   locale,
@@ -284,7 +369,8 @@ export const initialUi = (
   threadDrag: null,
   listFilter: "",
   typingSent: [],
-  status: { emoji: "", text: "", clearAfter: "never" },
+  status: { emoji: "", text: "", clearAfter: "never", dnd: false },
+  accountMenu: false,
   link: null,
   copied: false,
   linkExpired: false,
@@ -328,6 +414,7 @@ export const initialModel = (o: {
   readonly listPinned?: boolean | undefined
   readonly threadWidth?: number | undefined
   readonly chatTheme?: NawahTheme | undefined
+  readonly wallpaperImage?: string | undefined
   readonly windowWidth: number
   readonly mobile: boolean
   readonly dark?: boolean | undefined
@@ -346,5 +433,6 @@ export const initialModel = (o: {
   ui: {
     ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth, o.chatTheme, o.locale, o.listPinned),
     recentEmoji: o.recentEmoji ?? [],
+    wallpaperImage: o.wallpaperImage ?? null,
   },
 })

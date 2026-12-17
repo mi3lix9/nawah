@@ -128,7 +128,7 @@ let handles = 0
 /** An owner, a connector that is online, a Bot on project "proj-1" and its bot-chat. */
 export const botWorld = (
   replyIn: "mention" | "mention-or-reply" = "mention",
-  extra: Pick<NewBot, "runtimeMode" | "model"> = { runtimeMode: "auto", model: null },
+  extra: Pick<NewBot, "runtimeMode" | "model" | "chatMode"> = { runtimeMode: "auto", model: null },
 ) =>
   Effect.gen(function* () {
     const owner = yield* person("ann")

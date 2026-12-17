@@ -41,6 +41,8 @@ const serverMessage = (body: string): Message => ({
   body,
   threadRootId: null,
   threadTitle: null,
+  threadClosedAt: null,
+  threadClosedBy: null,
   alsoSentToRoom: false,
   replyTo: null,
   mentions: [],

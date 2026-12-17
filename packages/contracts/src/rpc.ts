@@ -8,6 +8,7 @@ import {
   Bot,
   BotWithStatus,
   ModelSelection,
+  ChatMode,
   ReplyIn,
   RuntimeMode,
   T3Model,
@@ -48,7 +49,7 @@ import {
   TurnId,
 } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
-import { Message, MessageBody, ThreadTitle } from "./message.ts"
+import { Message, MessageBody, ThreadCursor, ThreadSummary, ThreadTitle } from "./message.ts"
 import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, SessionInfo, Status } from "./person.ts"
 import { Photo } from "./photo.ts"
 
@@ -86,8 +87,8 @@ export class NawahRpcs extends RpcGroup.make(
   /** A person's photo: any signed-in person. A Bot's: its owner and people who share a conversation with it. NotFound without one. */
   rpc("accounts.photo", { memberId: MemberId }, Photo),
   rpc("me.heartbeat", { clientId: ClientId, idle: Schema.Boolean }, Schema.Void),
-  /** Pushes PersonChanged. */
-  rpc("me.update", { displayName: DisplayName }, Person),
+  /** Name and, when given, @handle (unique across people and Bots: Conflict when taken). Pushes PersonChanged. */
+  rpc("me.update", { displayName: DisplayName, handle: Schema.optionalKey(Handle) }, Person),
   /** Invalid when `current` is wrong. Signs out every other session of mine. */
   rpc("me.changePassword", { current: Password, next: Password }, Schema.Void),
   rpc("me.sessions", {}, Schema.Array(SessionInfo)),
@@ -182,6 +183,16 @@ export class NawahRpcs extends RpcGroup.make(
 
   // messages and threads
   rpc("messages.list", { conversationId: ConversationId, beforeSeq: BeforeSeq, limit: Limit }, Schema.Array(Message)),
+  /** Messages in one conversation whose text has `query` (any case), thread replies too, newest first. */
+  rpc(
+    "messages.search",
+    {
+      conversationId: ConversationId,
+      query: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(100)),
+      limit: Limit,
+    },
+    Schema.Array(Message),
+  ),
   rpc(
     "messages.send",
     {
@@ -208,6 +219,22 @@ export class NawahRpcs extends RpcGroup.make(
   ),
   /** Any member of the conversation; null clears the name. Pushes MessageUpserted of the root. */
   rpc("threads.rename", { rootMessageId: MessageId, title: Schema.NullOr(ThreadTitle) }, Message),
+  /**
+   * A conversation's threads, newest reply first: open ones, or closed ones when `closed`. Members only.
+   * `before` is the last thread of the previous page.
+   */
+  rpc(
+    "threads.inConversation",
+    { conversationId: ConversationId, closed: Schema.Boolean, before: Schema.NullOr(ThreadCursor), limit: Limit },
+    Schema.Array(ThreadSummary),
+  ),
+  /** The thread's starter or a Group owner/admin. Pushes MessageUpserted of the root. */
+  rpc("threads.close", { rootMessageId: MessageId }, Message),
+  rpc("threads.reopen", { rootMessageId: MessageId }, Message),
+  /** Removes every reply and the thread's name; the root stays a plain message. Starter or Group owner/admin. Pushes ThreadDeleted. */
+  rpc("threads.delete", { rootMessageId: MessageId }, Schema.Void),
+  /** I read the thread up to its newest reply. */
+  rpc("threads.markRead", { rootMessageId: MessageId }, Schema.Void),
 
   // inbox
   rpc("inbox.list", { beforeCreatedAt: Schema.NullOr(Schema.Number), limit: Limit }, Schema.Array(InboxItem)),
@@ -231,6 +258,8 @@ export class NawahRpcs extends RpcGroup.make(
       handle: Handle,
       displayName: DisplayName,
       replyIn: ReplyIn,
+      /** Left out: "threads" on create, unchanged on update. */
+      chatMode: Schema.optionalKey(ChatMode),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
@@ -242,6 +271,8 @@ export class NawahRpcs extends RpcGroup.make(
       botId: BotId,
       displayName: DisplayName,
       replyIn: ReplyIn,
+      /** Left out: "threads" on create, unchanged on update. */
+      chatMode: Schema.optionalKey(ChatMode),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
@@ -252,6 +283,11 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("bots.delete", { botId: BotId }, Schema.Void),
   rpc("bots.openChat", { botId: BotId }, Conversation),
   rpc("bots.stop", { botId: BotId, turnId: TurnId }, Schema.Void),
+  /**
+   * A "single" bot-chat starts over: the next turn gets a new T3 thread, and a "New conversation" divider
+   * (a system message, ref "new-conversation") goes in the flow. Owner only; Invalid while a turn waits or runs there.
+   */
+  rpc("bots.newConversation", { conversationId: ConversationId }, Schema.Void),
 
   // approvals
   rpc("approvals.get", { approvalId: ApprovalId }, Approval),
