@@ -3,6 +3,7 @@ import {
   BotBadge,
   Button,
   ContextMenu,
+  frosted,
   type ContextMenuItem,
   Icon,
   IconButton,
@@ -73,7 +74,7 @@ import { t } from "../../i18n.ts"
 
 type H = Html.H<Message>
 
-const QUICK = ["👍", "❤️", "😂", "🎉", "👀"]
+const QUICK = ["👍", "❤️", "😂", "🔥", "🎉", "👀", "🙏"]
 const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
   const c = view.conversation
   // Search is one control, or the field and its results.
@@ -409,62 +410,22 @@ const ThreadQuote = (h: H, model: Model, rootId: string) => {
     )
 }
 
-const Actions = (h: H, m: ChatMessage, inThread: boolean, mm: MenuParts, open: boolean) =>
-  h.div
-    .class(
-      // In the row, beside the bubble's bottom on its open side: it covers nothing and never overflows the list
-      // (the bubble narrows instead).
-      "flex shrink-0 items-center self-end rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-0.5 shadow-sm",
-      // A phone has no hover: a tap would leave the bar stuck. Long press opens the menu, and a swipe replies
-      // (both phone-only, like this).
-      "max-md:[@media(hover:none)]:hidden",
-      open
-        ? "opacity-100"
-        : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100",
-    )
-    .children(
-      h.button
-        .attrs({
-          type: "button",
-          "aria-label": t("body.react", { emoji: "👍" }),
-          title: t("body.react", { emoji: "👍" }),
-        })
-        .class("h-7 w-7 rounded-md text-sm hover:bg-[var(--hover)]")
-        .on("click", Message.ClickedReact({ messageId: m.id, emoji: "👍", on: true }))
-        .children("👍"),
-      IconButton(h, { label: t("body.reply"), icon: "reply", size: 16 })
-        .class("h-7 w-7")
-        .on("click", Message.ClickedReply({ draftKey: replyKey(m, inThread), messageId: m.id })),
-      inThread
-        ? null
-        : IconButton(h, { label: t("body.replyInThread"), icon: "thread", size: 16 })
-            .class("h-7 w-7")
-            .on("click", Message.ClickedOpenThread({ rootId: m.id })),
-      mm
-        .trigger({
-          element: h.button
-            .attrs({ "aria-label": t("moreActions"), title: t("moreActions") })
-            .class(
-              "inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
-            ),
-        })
-        .children(Icon(h, "more", 16)),
-    )
-
 /**
- * The message's menu (Telegram's): who read it first, quick reactions, then the actions. Right click or a long
- * press on the message opens it at the pointer; ⋯ in the hover bar opens it there.
+ * The message's menu (Telegram's): quick reactions in a capsule above, then who read it and the actions. Right click or a long
+ * press on the message opens it at the pointer.
  */
 const MessageMenu = (
   h: H,
   model: Model,
   m: ChatMessage,
   o: { readonly inThread: boolean; readonly mine: boolean },
-  view: (mm: MenuParts, popup: View.Content<Message>, open: boolean) => View.Content<Message>,
+  view: (mm: MenuParts, popup: View.Content<Message>) => View.Content<Message>,
 ) => {
   const pane = o.inThread ? "thread" : "main"
   const open = model.ui.menuFor === m.id && model.ui.menuPane === pane
   const readBy = open && !o.inThread && messageReceipt(model.store, m.conversationId, m) !== null
+  const pickerKey = `react:${m.id}`
+  const picking = open && model.ui.emoji?.key === pickerKey
   const items = (
     [
       { value: "reply", label: t("body.reply"), icon: "reply" },
@@ -478,11 +439,14 @@ const MessageMenu = (
     key: `msg-${pane}-${m.id}`,
     label: t("body.actions"),
     open,
-    items,
-    headerItems: [
-      ...(readBy ? [{ value: "readBy", label: tClient("receipt.readBy") }] : []),
-      ...QUICK.map((e) => ({ value: `react:${e}`, label: t("body.react", { emoji: e }) })),
-    ],
+    items: picking ? [] : items,
+    headerItems: picking
+      ? []
+      : [
+          ...QUICK.map((e) => ({ value: `react:${e}`, label: t("body.react", { emoji: e }) })),
+          { value: "moreReactions", label: t("moreReactions") },
+          ...(readBy ? [{ value: "readBy", label: tClient("receipt.readBy") }] : []),
+        ],
     onOpen: Message.OpenedMessageMenu({ messageId: m.id, pane }),
     onClose: Message.ClosedMessageMenu(),
     onPick: (v) => {
@@ -490,6 +454,8 @@ const MessageMenu = (
       switch (v) {
         case "readBy":
           return Message.ToggledReadBy()
+        case "moreReactions":
+          return Message.ToggledEmoji({ key: pickerKey })
         case "reply":
           return Message.ClickedReply({ draftKey: replyKey(m, o.inThread), messageId: m.id })
         case "thread":
@@ -504,25 +470,40 @@ const MessageMenu = (
           return undefined
       }
     },
-    header: (mm) => [
-      readBy ? ReadBy(h, model, m, mm) : null,
-      h.div.class("flex gap-0.5 px-1 pb-1").children(
-        QUICK.map((e) =>
-          mm
-            .item({
-              element: h.div
-                .attr("aria-label", t("body.react", { emoji: e }))
-                .class(
-                  "flex h-8 w-8 cursor-default items-center justify-center rounded-md text-lg outline-none data-[highlighted]:bg-[var(--hover)]",
-                ),
-              value: `react:${e}`,
-            })
-            .children(e),
-        ),
-      ),
-      h.div.class("-mx-1 mb-1 h-px bg-[var(--rule)]"),
-    ],
-    view: (mm, popup) => view(mm, popup, open),
+    header: (mm) => (readBy ? ReadBy(h, model, m, mm) : null),
+    // Telegram: the reactions float in their own capsule over the menu; ⌄ opens every emoji in its place.
+    above: (mm) =>
+      picking
+        ? h.div
+            .attrs({ role: "group", "aria-label": t("moreReactions") })
+            .class("flex h-80 w-[min(calc(100vw-16px),360px)] flex-col overflow-hidden rounded-2xl", frosted)
+            .children(EmojiPicker(h, model, (char) => Message.ClickedReact({ messageId: m.id, emoji: char, on: true })))
+        : h.div.class("flex items-center gap-0.5 rounded-full p-1", frosted).children(
+            QUICK.map((e) =>
+              mm
+                .item({
+                  element: h.div
+                    .attr("aria-label", t("body.react", { emoji: e }))
+                    .class(
+                      "flex h-10 w-10 cursor-default items-center justify-center rounded-full text-2xl outline-none transition-transform duration-100 data-[highlighted]:scale-110 data-[highlighted]:bg-[var(--hover)]",
+                    ),
+                  value: `react:${e}`,
+                })
+                .children(e),
+            ),
+            mm
+              .item({
+                element: h.div
+                  .attrs({ "aria-label": t("moreReactions"), title: t("moreReactions") })
+                  .class(
+                    "ms-0.5 flex h-8 w-8 cursor-default items-center justify-center rounded-full bg-[var(--hover)] text-[var(--ink-2)] outline-none data-[highlighted]:bg-[var(--selected)]",
+                  ),
+                value: "moreReactions",
+                closeOnClick: false,
+              })
+              .children(Icon(h, "chevronDown", 18)),
+          ),
+    view,
   })
 }
 
@@ -688,7 +669,7 @@ export const MessageRow = (
   // Names and avatars only where there are several others: a Room (and its threads), never a 1:1 or Bot chat.
   const named = room && !mine
   const bubbled = inBubble(model, m)
-  const row = (mm: MenuParts | null, popup: View.Content<Message> | null, open: boolean) =>
+  const row = (mm: MenuParts | null, popup: View.Content<Message> | null) =>
     (mm && model.mobile
       ? // Telegram: on the phone, swipe a message toward the line's start to reply to it.
         h.li.onMount(
@@ -755,12 +736,11 @@ export const MessageRow = (
               ? h.div.class("mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5").children(Replies(h, m, false))
               : null,
           ),
-        mm ? Actions(h, m, o.inThread, mm, open) : null,
         popup,
       )
   return m.deletedAt === null && m.kind !== "approval"
     ? MessageMenu(h, model, m, { inThread: o.inThread, mine }, row)
-    : row(null, null, false)
+    : row(null, null)
 }
 
 const replyToOf = (model: Model, messageId: string): ReplyTo | null => {
@@ -1005,8 +985,18 @@ const EmojiButton = (h: H, key: string, open: boolean) =>
     .on("mousedown", Message.Ignored(), { preventDefault: true })
     .on("click", Message.ToggledEmoji({ key }))
 
-/** Search, category tabs (Recent first when there are some), and one category's grid. Stays open while picking. */
-const EmojiPanel = (h: H, model: Model, key: string, full: boolean) => {
+/** The composer's emoji panel. Stays open while picking. */
+const EmojiPanel = (h: H, model: Model, key: string, full: boolean) =>
+  h.div
+    .attrs({ role: "dialog", "aria-label": t("emoji") })
+    .class(
+      "absolute start-0 z-30 flex h-80 w-[min(100%,360px)] flex-col overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] shadow-[var(--shadow)]",
+      full ? "top-12" : "bottom-full mb-2",
+    )
+    .children(EmojiPicker(h, model, (char) => Message.PickedEmoji({ key, char })))
+
+/** Search, category tabs (Recent first when there are some), and one category's grid. */
+const EmojiPicker = (h: H, model: Model, pick: (char: string) => Message) => {
   const e = model.ui.emoji!
   const recent = model.ui.recentEmoji
   const tab = e.tab
@@ -1027,48 +1017,42 @@ const EmojiPanel = (h: H, model: Model, key: string, full: boolean) => {
       .on("mousedown", Message.Ignored(), { preventDefault: true })
       .on("click", Message.PickedEmojiTab({ tab: id }))
       .children(icon ?? Icon(h, "clock", 16))
-  return h.div
-    .attrs({ role: "dialog", "aria-label": t("emoji") })
-    .class(
-      "absolute start-0 z-30 flex h-80 w-[min(100%,360px)] flex-col overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] shadow-[var(--shadow)]",
-      full ? "top-12" : "bottom-full mb-2",
-    )
-    .children(
-      h.div.class("p-2 pb-1").children(
-        h.input
-          .attrs({ type: "search", "aria-label": t("emoji.search"), placeholder: t("emoji.search") })
-          .class(
-            "h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--surface)] px-3 text-sm outline-none focus:border-[var(--accent)]",
-          )
-          .value(e.query)
-          .on("input", ({ value }) => Message.ChangedEmojiQuery({ value }))
-          // Enter mustn't submit the composer's form, which would send the draft.
-          .on("keydown", (k) => (k.key === "Enter" ? Message.Ignored() : undefined), { preventDefault: true }),
+  return [
+    h.div.class("p-2 pb-1").children(
+      h.input
+        .attrs({ type: "search", "aria-label": t("emoji.search"), placeholder: t("emoji.search") })
+        .class(
+          "h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--surface)] px-3 text-sm outline-none focus:border-[var(--accent)]",
+        )
+        .value(e.query)
+        .on("input", ({ value }) => Message.ChangedEmojiQuery({ value }))
+        // Enter mustn't submit the composer's form, which would send the draft.
+        .on("keydown", (k) => (k.key === "Enter" ? Message.Ignored() : undefined), { preventDefault: true }),
+    ),
+    h.div
+      .attrs({ role: "tablist", "aria-label": t("emojiCategories") })
+      .class("flex gap-0.5 overflow-x-auto border-b border-[var(--rule)] px-2 pb-1")
+      .children(
+        recent.length > 0 ? tabButton("recent", t("emoji.recent"), null) : null,
+        EMOJI_CATEGORIES.map((c) => tabButton(c.id, c.label, c.icon)),
       ),
-      h.div
-        .attrs({ role: "tablist", "aria-label": t("emojiCategories") })
-        .class("flex gap-0.5 overflow-x-auto border-b border-[var(--rule)] px-2 pb-1")
-        .children(
-          recent.length > 0 ? tabButton("recent", t("emoji.recent"), null) : null,
-          EMOJI_CATEGORIES.map((c) => tabButton(c.id, c.label, c.icon)),
-        ),
-      h.div.class("min-h-0 flex-1 overflow-y-auto px-2 pb-2").children(
-        h.p.class("sticky top-0 bg-[var(--bg)] py-1.5 text-xs font-medium text-[var(--muted)]").children(heading),
-        list.length === 0
-          ? h.p.class("py-8 text-center text-sm text-[var(--muted)]").children(t("emoji.none"))
-          : h.div.class("grid grid-cols-8").children(
-              list.map((x) =>
-                h.button
-                  .key(x.char)
-                  .attrs({ type: "button", "aria-label": x.char, title: x.words[0] ?? x.char })
-                  .class("flex h-9 w-full items-center justify-center rounded-lg text-2xl hover:bg-[var(--hover)]")
-                  .on("mousedown", Message.Ignored(), { preventDefault: true })
-                  .on("click", Message.PickedEmoji({ key, char: x.char }))
-                  .children(x.char),
-              ),
+    h.div.class("min-h-0 flex-1 overflow-y-auto px-2 pb-2").children(
+      h.p.class("sticky top-0 bg-[var(--bg)] py-1.5 text-xs font-medium text-[var(--muted)]").children(heading),
+      list.length === 0
+        ? h.p.class("py-8 text-center text-sm text-[var(--muted)]").children(t("emoji.none"))
+        : h.div.class("grid grid-cols-8").children(
+            list.map((x) =>
+              h.button
+                .key(x.char)
+                .attrs({ type: "button", "aria-label": x.char, title: x.words[0] ?? x.char })
+                .class("flex h-9 w-full items-center justify-center rounded-lg text-2xl hover:bg-[var(--hover)]")
+                .on("mousedown", Message.Ignored(), { preventDefault: true })
+                .on("click", pick(x.char))
+                .children(x.char),
             ),
-      ),
-    )
+          ),
+    ),
+  ]
 }
 
 const editorEvent = (key: string) => (e: EditorEvent) => {

@@ -294,6 +294,10 @@ const itemClass = (i: ContextMenuItem) =>
     i.danger === true && "text-[var(--danger)] [&_svg]:text-[var(--danger)]",
   )
 
+/** A frosted surface, like Telegram's menus: the chat shows through, blurred. */
+export const frosted =
+  "border border-[var(--rule)] bg-[color-mix(in_srgb,var(--bg)_80%,transparent)] shadow-[var(--shadow)] backdrop-blur-xl backdrop-saturate-150"
+
 /** The kit menu's parts, as `ContextMenu`'s `view` gets them. */
 export type MenuParts = Parameters<Parameters<typeof KitMenu>[1]["view"]>[0]
 
@@ -301,7 +305,7 @@ export type MenuParts = Parameters<Parameters<typeof KitMenu>[1]["view"]>[0]
  * shadcn's ContextMenu on Effect's headless kit `Menu`. A right click, a touch held for 500ms, or the Menu key
  * (Shift+F10) on a part drawn with `m.contextTrigger` opens it at the pointer; `m.trigger` draws a ⋯ button that
  * opens it too. The kit owns the keyboard, focus and placement. The caller owns `open` and draws the target in
- * `view`; `header` adds content above the items, such as a row of reactions.
+ * `view`; `header` adds content above the items, inside the card; `above` floats in its own capsule over it.
  */
 export const ContextMenu = <M>(
   h: Html.H<M>,
@@ -316,6 +320,8 @@ export const ContextMenu = <M>(
     readonly onClose: M
     readonly onPick: (value: string) => M | undefined
     readonly header?: (m: MenuParts) => View.Input<M>
+    /** Content floating above the menu's card, in its own capsule (Telegram's reaction bar). */
+    readonly above?: (m: MenuParts) => View.Input<M>
     readonly view: (m: MenuParts, popup: View.Content<M>) => View.Content<M>
   },
 ) =>
@@ -339,21 +345,28 @@ export const ContextMenu = <M>(
         m.positioner(h.div.class("z-50 m-0 overflow-visible border-0 bg-transparent p-0")).children(
           m
             .popup(
-              h.div
-                .attr("aria-label", o.label)
-                .class(
-                  "max-h-[var(--available-height)] min-w-48 overflow-y-auto rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-1 text-sm text-[var(--ink)] shadow-[var(--shadow)] outline-none",
-                ),
+              h.div.attr("aria-label", o.label).class(
+                "flex w-max flex-col items-start gap-2 text-sm text-[var(--ink)] outline-none",
+                // Grows from where it opened (the pointer or the trigger) and shrinks back on close.
+                "origin-[var(--transform-origin)] transition-[opacity,scale] duration-150 ease-out data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0",
+              ),
             )
             .children(
-              o.header?.(m),
-              o.items.flatMap((i) => [
-                i.separated ? m.separator(h.div.class("-mx-1 my-1 h-px bg-[var(--rule)]")) : null,
-                (i.href === undefined
-                  ? m.item({ element: h.div.class(itemClass(i)), value: i.value })
-                  : m.linkItem({ element: h.a.attr("href", i.href).class(itemClass(i)), value: i.value })
-                ).children(i.icon ? Icon(h, i.icon, 16) : null, i.label),
-              ]),
+              o.above?.(m),
+              o.items.length === 0
+                ? null
+                : h.div
+                    .class("max-h-[var(--available-height)] min-w-52 overflow-y-auto rounded-xl p-1", frosted)
+                    .children(
+                      o.header?.(m),
+                      o.items.flatMap((i) => [
+                        i.separated ? m.separator(h.div.class("-mx-1 my-1 h-px bg-[var(--rule)]")) : null,
+                        (i.href === undefined
+                          ? m.item({ element: h.div.class(itemClass(i)), value: i.value })
+                          : m.linkItem({ element: h.a.attr("href", i.href).class(itemClass(i)), value: i.value })
+                        ).children(i.icon ? Icon(h, i.icon, 16) : null, i.label),
+                      ]),
+                    ),
             ),
         ),
       ),
