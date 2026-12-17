@@ -197,11 +197,11 @@ const Welcome = (h: H, a: AuthForm) => {
           h.button
             .attrs({ type: "button", "aria-label": t("onboard.back") })
             .class("absolute inset-y-0 start-0 w-1/2 cursor-default outline-none")
-            .on("click", Message.MovedStory({ by: -1 })),
+            .on("click", Message.MovedStory({ by: -1, tap: true })),
           h.button
             .attrs({ type: "button", "aria-label": t("onboard.next") })
             .class("absolute inset-y-0 end-0 w-1/2 cursor-default outline-none")
-            .on("click", Message.MovedStory({ by: 1 })),
+            .on("click", Message.MovedStory({ by: 1, tap: true })),
         ),
       h.div.class("flex flex-col gap-2 px-6 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))]").children(
         Button(h, "primary")

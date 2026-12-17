@@ -56,6 +56,8 @@ export const AuthForm = Schema.Struct({
   elapsed: Schema.Number,
   /** Held down or paused with Space. */
   paused: Schema.Boolean,
+  /** How long the current press has been held (ms), null without one: a long hold only pauses, its release doesn't move. */
+  heldMs: Schema.NullOr(Schema.Number),
   /** prefers-reduced-motion: no fill, no auto-advance. */
   still: Schema.Boolean,
   email: Schema.String,
@@ -85,6 +87,7 @@ export const emptyAuth: AuthForm = {
   slide: 0,
   elapsed: 0,
   paused: false,
+  heldMs: null,
   still: false,
   email: "",
   password: "",

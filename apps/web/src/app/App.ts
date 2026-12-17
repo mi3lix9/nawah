@@ -433,10 +433,13 @@ const heartbeat = (model: ModelT) =>
 const go = <C extends Command.Command<any, any>>(cmd: C) => Command.asNoop(cmd)
 
 /** The welcome story plays until its last slide has run, unless held, paused or the system asks for less motion. */
+/** A press held this long only pauses the story; shorter is a tap. */
+const STORY_HOLD_MS = 250
+
 const storyPlays = ({ boot, auth: a }: ModelT) =>
   boot === "signed-out" &&
   a.stage === "welcome" &&
-  !a.paused &&
+  (!a.paused || a.heldMs !== null) &&
   !a.still &&
   !(a.slide === STORY_SLIDES - 1 && a.elapsed >= STORY_MS)
 
@@ -511,21 +514,26 @@ export const App = Html.component({
             : { ...a, stage: "welcome", step: 1, errors: {}, error: null },
       }),
     ToggledShowPassword: ($) => $.evolve({ auth: (a) => ({ ...a, showPassword: !a.showPassword }) }),
-    MovedStory: ($, { by }) =>
+    MovedStory: ($, { by, tap }) =>
       $.evolve({
-        auth: (a) => ({ ...a, slide: Math.min(STORY_SLIDES - 1, Math.max(0, a.slide + by)), elapsed: 0 }),
+        auth: (a) =>
+          tap && (a.heldMs ?? 0) >= STORY_HOLD_MS
+            ? { ...a, heldMs: null }
+            : { ...a, slide: Math.min(STORY_SLIDES - 1, Math.max(0, a.slide + by)), elapsed: 0, heldMs: null },
       }),
     SkippedStory: ($) => $.evolve({ auth: (a) => ({ ...a, slide: STORY_SLIDES - 1, elapsed: STORY_MS }) }),
     TickedStory: ($, { delta }) =>
       $.evolve({
         auth: (a) => {
+          // Held down: count the hold, not the slide.
+          if (a.paused && a.heldMs !== null) return { ...a, heldMs: a.heldMs + delta }
           const elapsed = a.elapsed + delta
           if (elapsed < STORY_MS) return { ...a, elapsed }
           return a.slide < STORY_SLIDES - 1 ? { ...a, slide: a.slide + 1, elapsed: 0 } : { ...a, elapsed: STORY_MS }
         },
       }),
-    HeldStory: ($, { held }) => $.evolve({ auth: (a) => ({ ...a, paused: held }) }),
-    ToggledStoryPause: ($) => $.evolve({ auth: (a) => ({ ...a, paused: !a.paused }) }),
+    HeldStory: ($, { held }) => $.evolve({ auth: (a) => ({ ...a, paused: held, heldMs: held ? 0 : a.heldMs }) }),
+    ToggledStoryPause: ($) => $.evolve({ auth: (a) => ({ ...a, paused: !a.paused, heldMs: null }) }),
     ChangedReducedMotion: ($, { still }) => $.evolve({ auth: (a) => ({ ...a, still }) }),
     SubmittedAuth: ($) => {
       const a = $.model.auth

@@ -65,6 +65,17 @@ describe("Welcome story", () => {
     }),
   )
 
+  it.effect("a long press pauses and its release stays on the slide; a quick tap still moves", () =>
+    Effect.gen(function* () {
+      const s = yield* scene
+      s.fire(button("Next"), "pointerdown", {})
+      for (let i = 0; i < 60; i++) s.frame(100)
+      s.fire(button("Next"), "pointerup", {}).fire(button("Next"), "click", {})
+      s.expect(title("Chats and Groups")).toExist()
+      s.click(button("Next")).expect(title("Threads and mentions")).toExist()
+    }),
+  )
+
   it.effect("in Arabic the arrows are mirrored", () =>
     Effect.gen(function* () {
       setLocale("ar")

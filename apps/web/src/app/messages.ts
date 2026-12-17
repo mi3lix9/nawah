@@ -46,7 +46,8 @@ const AuthMessages = {
   ClickedAuthBack: {},
   ToggledShowPassword: {},
   /** Welcome story: `by` is +1 (next) or -1 (previous). */
-  MovedStory: { by: Schema.Number },
+  /** `tap`: from a pointer, so a long hold's release is ignored. */
+  MovedStory: { by: Schema.Number, tap: Schema.optional(Schema.Boolean) },
   SkippedStory: {},
   TickedStory: { delta: Schema.Number },
   HeldStory: { held: Schema.Boolean },
