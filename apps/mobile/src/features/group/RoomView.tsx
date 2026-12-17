@@ -7,8 +7,8 @@ import { ConversationBody } from "../conversation/index.ts"
 import { GroupMenuButton, GroupTitle } from "./header.tsx"
 
 /**
- * A room: header with the room and its Group, and its messages. A one-room Group's header also has the
- * Group menu (SPEC §10.3). `ConversationBody` keeps it open and read while on screen.
+ * A room: header with the room and its Group, and its messages. A one-room Group's header is the Group's
+ * (photo, name) with the Group menu (SPEC §10.3). `ConversationBody` keeps it open and read while on screen.
  */
 export const RoomView = ({ view, room }: { view: GroupView; room: Room }) => {
   const c = useColors()
@@ -16,7 +16,7 @@ export const RoomView = ({ view, room }: { view: GroupView; room: Room }) => {
     <View style={[s.screen, { backgroundColor: c.bg }]}>
       <Stack.Screen
         options={{
-          headerTitle: () => <GroupTitle view={view} sub={`#${room.name}`} />,
+          headerTitle: () => <GroupTitle view={view} room={room} />,
           headerRight: view.rooms.length === 1 ? () => <GroupMenuButton groupId={view.group.id} /> : undefined,
         }}
       />

@@ -22,6 +22,7 @@ import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
 export const RATE_LIMIT = { messages: 20, windowMs: 10_000 }
 const MAX_REACTION_KINDS = 20
+const MAX_THREAD_TITLE = 120
 
 /** Sliding window: keeps the timestamps inside the window, then says whether one more fits. */
 export const rateCheck = (stamps: ReadonlyArray<number>, t: number) => {
@@ -59,6 +60,14 @@ export class MessageService extends Context.Service<
       emoji: string,
       on: boolean,
     ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
+    /** A member names a thread (null clears the name); the root is republished. */
+    rename(
+      actor: PersonId,
+      rootId: MessageId,
+      title: string | null,
+    ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
+    /** T3 Code's generated title, unless a member named the thread. */
+    setThreadTitleFromT3(rootId: MessageId, title: string): Effect.Effect<void>
     list(
       me: PersonId,
       conversationId: ConversationId,
@@ -299,7 +308,7 @@ export class MessageService extends Context.Service<
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              yield* sql`UPDATE messages SET body = '', mentions = '[]'::jsonb, deleted_at = ${t} WHERE id = ${messageId}`
+              yield* sql`UPDATE messages SET body = '', mentions = '[]'::jsonb, thread_title = NULL, thread_title_by = NULL, deleted_at = ${t} WHERE id = ${messageId}`
               // A deleted message's text must not live on in anyone's Inbox.
               yield* sql`UPDATE inbox_items SET preview = '' WHERE message_id = ${messageId}`
               if (row.threadRootId !== null)
@@ -373,6 +382,38 @@ export class MessageService extends Context.Service<
         return { root: root!, replies: rest }
       })
 
+      const rename = Effect.fn("MessageService.rename")(
+        function* (actor: PersonId, rootId: MessageId, raw: string | null) {
+          const { row } = yield* loadOwned(actor, rootId)
+          if (row.threadRootId !== null) return yield* new Invalid({ message: "Not a thread root" })
+          if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+          const title = raw?.trim() || null
+          if (title !== null && title.length > MAX_THREAD_TITLE)
+            return yield* new Invalid({ message: `A thread name is at most ${MAX_THREAD_TITLE} characters` })
+          yield* sql`UPDATE messages SET thread_title = ${title}, thread_title_by = ${title === null ? null : "member"} WHERE id = ${rootId}`
+          const message = yield* view(rootId)
+          yield* publishMessage(message.conversationId, message)
+          return message
+        },
+        Effect.catchTag("SqlError", Effect.die),
+      )
+
+      const setThreadTitleFromT3 = Effect.fn("MessageService.setThreadTitleFromT3")(function* (
+        rootId: MessageId,
+        raw: string,
+      ) {
+        const title = raw.trim().slice(0, MAX_THREAD_TITLE)
+        if (title.length === 0) return
+        const changed = yield* sql`
+          UPDATE messages SET thread_title = ${title}, thread_title_by = 't3'
+          WHERE id = ${rootId} AND thread_root_id IS NULL AND deleted_at IS NULL
+            AND thread_title_by IS DISTINCT FROM 'member' AND thread_title IS DISTINCT FROM ${title}
+          RETURNING id`
+        if (changed.length === 0) return
+        const message = yield* view(rootId)
+        yield* publishMessage(message.conversationId, message)
+      }, Effect.orDie)
+
       const conversationOf = (messageId: MessageId) =>
         sql<{ conversationId: string }>`SELECT conversation_id FROM messages WHERE id = ${messageId}`.pipe(
           Effect.orDie,
@@ -399,7 +440,18 @@ export class MessageService extends Context.Service<
         yield* publishMessage(message.conversationId, message)
       }, Effect.orDie)
 
-      return MessageService.of({ send, edit, delete: del, react, list, thread, conversationOf, setBody })
+      return MessageService.of({
+        send,
+        edit,
+        delete: del,
+        react,
+        list,
+        thread,
+        conversationOf,
+        setBody,
+        rename,
+        setThreadTitleFromT3,
+      })
     }),
   )
 }

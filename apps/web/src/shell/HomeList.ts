@@ -5,14 +5,14 @@ import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
 import { AppRoute, conversationHref, groupHref } from "../app/route.ts"
+import { GroupAvatar } from "../features/group/photo.ts"
 import { botDot, openConversationId, presenceOf, rowTime } from "../app/select.ts"
 import { homeRowPreview, homeRowTitle, unreadInbox } from "@nawah/client"
 
 type H = Html.H<Message>
 
 const RowAvatar = (h: H, model: Model, row: HomeRow) => {
-  if (row.type === "group")
-    return Avatar(h, { name: row.group.name, color: colorFor(row.group.name), shape: "square", size: 48 })
+  if (row.type === "group") return GroupAvatar(h, model, row.group, 48)
   const c = row.conversation
   const bot = row.members.bots[0]
   if (c.kind === "bot-chat" && bot)
@@ -157,7 +157,7 @@ export const HomeList = (h: H, model: Model) => {
         badge: 0,
       }),
       h.a
-        .attrs({ href: AppRoute.New.href(), "aria-label": "New chat, group chat, Group or Bot", title: "New" })
+        .attrs({ href: AppRoute.New.href(), "aria-label": "New Chat, Group or Bot", title: "New" })
         .class(
           "inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--ink)] text-[var(--bg)] hover:opacity-90",
         )

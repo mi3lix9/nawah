@@ -1,5 +1,6 @@
 // Derived data for views and update functions. Pure. The platform-free part lives in @nawah/client.
 import { orderedRooms } from "@nawah/client"
+import type { Message as ChatMessage } from "@nawah/contracts"
 import type { Model } from "./model.ts"
 
 export {
@@ -25,6 +26,19 @@ export {
   type Who,
 } from "@nawah/client"
 
+/** The open Group shows its rooms sidebar (w-64, 256 px) once it has 2+ rooms. */
+export const roomsShown = (model: Model) => {
+  const route = model.route
+  const group = route._tag === "Group" || route._tag === "Room" ? model.store.groups[route.params.groupId] : undefined
+  return group !== undefined && orderedRooms(group).length > 1 ? group : undefined
+}
+
+/** The thread panel's width: at least 320 px, at most what leaves the main pane 360 px beside the list and rooms. */
+export const fitThreadWidth = (model: Model, width: number) => {
+  const cap = model.windowWidth - model.ui.listWidth - (roomsShown(model) ? 256 : 0) - 360
+  return Math.round(Math.max(320, Math.min(width, cap)))
+}
+
 /** The conversation whose messages are on screen, if any. */
 export const openConversationId = (model: Model): string | null => {
   const route = model.route
@@ -45,3 +59,16 @@ export const openConversationId = (model: Model): string | null => {
       return null
   }
 }
+
+/** The open thread's root message, once loaded. */
+export const rootOf = (model: Model): ChatMessage | undefined => {
+  const id = model.ui.threadRootId
+  return id === null
+    ? undefined
+    : Object.values(model.store.messages)
+        .flat()
+        .find((m) => m.id === id)
+}
+
+/** A thread's name: its title, else the root's first line. */
+export const threadName = (root: ChatMessage) => root.threadTitle ?? root.body.trim().split("\n")[0]!.trim()

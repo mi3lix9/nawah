@@ -118,20 +118,20 @@ it.layer(TestApp, { timeout: 120_000 })("ConversationService", (it) => {
     }),
   )
 
-  it.effect("group chats need 3 to 50 people and show up for each of them", () =>
+  it.effect("a Group made with people is one home row for each of them, opening straight into its room", () =>
     Effect.gen(function* () {
       const conversations = yield* ConversationService
+      const groups = yield* GroupService
       const [ann, ben, cy, dee] = yield* Effect.all([person("ann"), person("ben"), person("cy"), person("dee")])
-      expect((yield* Effect.flip(conversations.createGroupChat(ann.id, [ben.id], null)))._tag).toBe("Invalid")
-      const chat = yield* conversations.createGroupChat(ann.id, [ben.id, cy.id], "Trio")
-      expect(chat).toMatchObject({ kind: "group-chat", title: "Trio" })
-      for (const p of [ann, ben, cy])
-        expect(
-          (yield* conversations.home(p.id)).some((r) => r.type === "conversation" && r.conversation.id === chat.id),
-        ).toBe(true)
-      expect((yield* conversations.home(dee.id)).some((r) => r.type === "conversation")).toBe(false)
-      expect((yield* Effect.flip(conversations.get(dee.id, chat.id)))._tag).toBe("Forbidden")
-      expect((yield* conversations.get(ben.id, chat.id)).members.people).toHaveLength(3)
+      const { room } = yield* groups.create(ann.id, "Trio", "general", [ben.id, cy.id])
+      for (const p of [ann, ben, cy]) {
+        const rows = (yield* conversations.home(p.id)).filter((r) => r.type === "group")
+        expect(rows).toHaveLength(1)
+        expect(groupRow(rows)).toMatchObject({ group: { name: "Trio" }, singleRoomConversationId: room.conversationId })
+      }
+      expect(yield* conversations.home(dee.id)).toEqual([])
+      expect((yield* Effect.flip(conversations.get(dee.id, room.conversationId)))._tag).toBe("Forbidden")
+      expect((yield* conversations.get(ben.id, room.conversationId)).members.people).toHaveLength(3)
     }),
   )
 

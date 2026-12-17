@@ -3,7 +3,8 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
-import { groupWith, person, send, TestApp } from "../../test/support.ts"
+import { MAX_PHOTO_BYTES, type GroupPhoto } from "@nawah/contracts"
+import { flush, groupWith, listen, person, send, TestApp } from "../../test/support.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { GroupService } from "./GroupService.ts"
 
@@ -274,6 +275,157 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
         if (row!.n > 0) leaked++
       }
       expect(leaked).toBe(0)
+    }),
+  )
+
+  it.effect("a Group made with people has them in its first room; ids that don't exist or repeat are handled", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const sql = yield* SqlClient.SqlClient
+      const [ann, ben, cy] = yield* Effect.all([person("ann"), person("ben"), person("cy")])
+      const seen = yield* listen(ben.id)
+      // The creator and repeats are ignored.
+      const { group, room } = yield* groups.create(ann.id, "Trio", "general", [ben.id, cy.id, ben.id, ann.id])
+      const view = yield* groups.get(ben.id, group.id)
+      expect(view.members.map((m) => [m.memberId, m.role]).sort()).toEqual(
+        [
+          [ann.id, "owner"],
+          [ben.id, "member"],
+          [cy.id, "member"],
+        ].sort(),
+      )
+      expect(yield* send(cy.id, room.conversationId, "hi")).toMatchObject({ seq: 1 })
+      yield* flush
+      expect(seen.some((e) => e._tag === "HomeRowUpserted" && e.row.type === "group")).toBe(true)
+      // Deny: someone who doesn't exist.
+      expect((yield* Effect.flip(groups.create(ann.id, "Ghosts", "general", [ben.id, "p_nobody" as never])))._tag).toBe(
+        "NotFound",
+      )
+      expect(yield* sql`SELECT 1 FROM groups WHERE name = 'Ghosts'`).toHaveLength(0)
+      // Deny: 50 other people.
+      const crowd = yield* Effect.forEach(
+        Array.from({ length: 50 }, (_, i) => `x${i}`),
+        person,
+      )
+      expect(
+        (yield* Effect.flip(
+          groups.create(
+            ann.id,
+            "Crowd",
+            "general",
+            crowd.map((p) => p.id),
+          ),
+        ))._tag,
+      ).toBe("Invalid")
+      const ok = yield* groups.create(
+        ann.id,
+        "Crowd",
+        "general",
+        crowd.slice(0, 49).map((p) => p.id),
+      )
+      expect((yield* groups.get(ann.id, ok.group.id)).members).toHaveLength(50)
+    }),
+  )
+
+  it.effect("update: the owner and admins rename and members hear of it; others can't", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const sql = yield* SqlClient.SqlClient
+      const {
+        people: [ann, ben, cy],
+        group,
+      } = yield* groupWith(["ann", "ben", "cy"])
+      const eve = yield* person("eve")
+      yield* sql`UPDATE group_members SET role = 'admin' WHERE group_id = ${group.id} AND member_id = ${ben!.id}`
+      const seen = yield* listen(cy!.id)
+      expect(yield* groups.update(ben!.id, group.id, "Crew")).toMatchObject({ id: group.id, name: "Crew" })
+      expect((yield* groups.update(ann!.id, group.id, "Crew 2")).name).toBe("Crew 2")
+      yield* flush
+      expect(
+        seen.filter((e) => e._tag === "GroupChanged").map((e) => e._tag === "GroupChanged" && e.group.name),
+      ).toEqual(["Crew", "Crew 2"])
+      expect(
+        seen.flatMap((e) => (e._tag === "HomeRowUpserted" && e.row.type === "group" ? [e.row.group.name] : [])),
+      ).toEqual(["Crew", "Crew 2"])
+      // Deny: a plain member, a stranger, a Group that isn't there.
+      expect((yield* Effect.flip(groups.update(cy!.id, group.id, "Mine")))._tag).toBe("Forbidden")
+      expect((yield* Effect.flip(groups.update(eve.id, group.id, "Mine")))._tag).toBe("Forbidden")
+      expect((yield* Effect.flip(groups.update(ann!.id, "g_nope" as never, "Mine")))._tag).toBe("NotFound")
+      expect((yield* groups.get(ann!.id, group.id)).group.name).toBe("Crew 2")
+    }),
+  )
+
+  const photo = (head: ReadonlyArray<number>, contentType: GroupPhoto["contentType"], size = 64): GroupPhoto => ({
+    contentType,
+    data: Buffer.from([...head, ...Array.from({ length: Math.max(0, size - head.length) }, () => 7)]).toString(
+      "base64",
+    ),
+  })
+  const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+  const JPEG = [0xff, 0xd8, 0xff, 0xe0]
+  const WEBP = [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]
+
+  it.effect("photo: an admin sets it, members read exactly those bytes, removing it clears it", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const {
+        people: [ann, ben],
+        group,
+      } = yield* groupWith(["ann", "ben"])
+      expect(group.photoUpdatedAt).toBeNull()
+      expect((yield* Effect.flip(groups.photo(ben!.id, group.id)))._tag).toBe("NotFound")
+      const seen = yield* listen(ben!.id)
+      const png = photo(PNG, "image/png")
+      const set = yield* groups.setPhoto(ann!.id, group.id, png)
+      expect(set.photoUpdatedAt).not.toBeNull()
+      expect(yield* groups.photo(ben!.id, group.id)).toEqual(png)
+      yield* flush
+      expect(seen.some((e) => e._tag === "GroupChanged" && e.group.photoUpdatedAt === set.photoUpdatedAt)).toBe(true)
+      expect(
+        seen.some((e) => e._tag === "HomeRowUpserted" && e.row.type === "group" && e.row.group.photoUpdatedAt !== null),
+      ).toBe(true)
+      // JPEG and WebP are accepted too, and replace the old one.
+      for (const p of [photo(JPEG, "image/jpeg"), photo(WEBP, "image/webp")]) {
+        yield* groups.setPhoto(ann!.id, group.id, p)
+        expect(yield* groups.photo(ann!.id, group.id)).toEqual(p)
+      }
+      const cleared = yield* groups.setPhoto(ann!.id, group.id, null)
+      expect(cleared.photoUpdatedAt).toBeNull()
+      expect((yield* Effect.flip(groups.photo(ben!.id, group.id)))._tag).toBe("NotFound")
+    }),
+  )
+
+  it.effect("photo deny: strangers can't read, members can't write, wrong or oversized data is refused", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const {
+        people: [ann, ben],
+        group,
+      } = yield* groupWith(["ann", "ben"])
+      const eve = yield* person("eve")
+      yield* groups.setPhoto(ann!.id, group.id, photo(PNG, "image/png"))
+      expect((yield* Effect.flip(groups.photo(eve.id, group.id)))._tag).toBe("Forbidden")
+      expect((yield* Effect.flip(groups.setPhoto(ben!.id, group.id, photo(PNG, "image/png"))))._tag).toBe("Forbidden")
+      expect((yield* Effect.flip(groups.setPhoto(eve.id, group.id, null)))._tag).toBe("Forbidden")
+      expect((yield* Effect.flip(groups.setPhoto(ann!.id, "g_nope" as never, null)))._tag).toBe("NotFound")
+      // The bytes must be what the contentType says (magic bytes), and be an image at all.
+      for (const bad of [
+        photo(JPEG, "image/png"),
+        photo(PNG, "image/webp"),
+        photo([0x47, 0x49, 0x46, 0x38], "image/png"), // GIF
+        photo([0x3c, 0x73, 0x76, 0x67], "image/jpeg"), // "<svg"
+        { contentType: "image/png", data: "AAAA" } as GroupPhoto,
+        { contentType: "image/png", data: "" } as GroupPhoto,
+      ])
+        expect(yield* Effect.flip(groups.setPhoto(ann!.id, group.id, bad))).toMatchObject({ _tag: "Invalid" })
+      expect(
+        yield* Effect.flip(groups.setPhoto(ann!.id, group.id, photo(PNG, "image/png", MAX_PHOTO_BYTES + 1))),
+      ).toMatchObject({
+        _tag: "Invalid",
+      })
+      // The limit itself is fine, and nothing above touched the stored photo.
+      yield* groups.setPhoto(ann!.id, group.id, photo(PNG, "image/png", MAX_PHOTO_BYTES))
+      expect((yield* groups.photo(ben!.id, group.id)).contentType).toBe("image/png")
     }),
   )
 })

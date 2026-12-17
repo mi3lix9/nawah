@@ -14,6 +14,8 @@ Read in `apps/server/src/config/ServerConfig.ts`. Each has a local default.
 | `DATABASE_URL` | `postgres://nawah:nawah@localhost:5433/nawah` | Postgres connection string |
 | `WEB_ORIGINS` | `http://localhost:4411` | Comma-separated origins allowed by CORS. `t3code://app` is always added |
 | `PUBLIC_URL` | `http://localhost:4410` | The address connectors dial. It is shown in the connect command |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | unset | An S3-compatible bucket for Group photos. Set all four. Without them, Groups work but setting a photo fails with "Group photos need a bucket (S3_*)" |
+| `S3_REGION` | `auto` | The bucket's region |
 | `NAWAH_SERVER_NAME` | unset | This server's name, from `GET /api/info`. The mobile app shows it next to the person's name in the account switcher; unset shows the host |
 
 ## 🌐 Web app and connector settings
@@ -72,13 +74,14 @@ The server does not serve the built web app. Serve `apps/web/dist` with any stat
 
 ## 🚂 Deploy on Railway
 
-[`.railway/railway.ts`](../.railway/railway.ts) describes the whole Railway project with Railway's [Infrastructure as Code](https://docs.railway.com/infrastructure-as-code): a `Postgres` database, the `server` and the `web` app, built from this repo's `main` branch with their build and start commands, health checks, one server replica (the server is a single Cluster runner) and these variables:
+[`.railway/railway.ts`](../.railway/railway.ts) describes the whole Railway project with Railway's [Infrastructure as Code](https://docs.railway.com/infrastructure-as-code): a `Postgres` database, a `photos` bucket, the `server` and the `web` app, built from this repo's `main` branch with their build and start commands, health checks, one server replica (the server is a single Cluster runner) and these variables:
 
 | Service | Variable | Value |
 |---|---|---|
 | `server` | `DATABASE_URL` | `Postgres`'s `DATABASE_URL` |
 | `server` | `PUBLIC_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` |
 | `server` | `WEB_ORIGINS` | `https://${{web.RAILWAY_PUBLIC_DOMAIN}}` |
+| `server` | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` | The `photos` bucket's `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION` |
 | `web` | `VITE_NAWAH_URL` | `https://${{server.RAILWAY_PUBLIC_DOMAIN}}`, read at build time |
 
 `web` is built with the server's address, so it must be built after the server has a domain. On the first `railway config apply` the server has none yet, `VITE_NAWAH_URL` comes out as `https://`, and the web build **fails by design** with `VITE_NAWAH_URL is "https://", which has no host` instead of shipping an app that can't reach its server. Rebuild `web` after `railway domain --service server`, as below: a plain `railway redeploy` reuses the old build, so pass `--from-source`.

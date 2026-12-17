@@ -24,6 +24,7 @@ const model = (): Model => {
     sessionId: "s1",
     theme: "system",
     listWidth: 340,
+    windowWidth: 1400,
     mobile: false,
     t3: false,
   })
@@ -38,6 +39,7 @@ const serverMessage = (body: string): Message => ({
   kind: "text",
   body,
   threadRootId: null,
+  threadTitle: null,
   alsoSentToRoom: false,
   mentions: [],
   reactions: [],

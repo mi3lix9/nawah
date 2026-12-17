@@ -61,6 +61,8 @@ export const T3Command = Schema.Union([
     threadId: Schema.String,
     messageId: Schema.String,
     text: Schema.String,
+    /** The first message of a new thread: T3 names the thread from it when its title is a placeholder. */
+    titleSeed: Schema.optional(Schema.String),
     attachments: Schema.Array(Schema.Never),
     dispatchMode: Schema.Struct({ type: Schema.Literal("start_immediately") }),
   }),
@@ -161,6 +163,7 @@ export const T3TurnItem = Schema.Struct({
 export type T3TurnItem = typeof T3TurnItem.Type
 
 export const T3Projection = Schema.Struct({
+  thread: Schema.optional(Schema.Struct({ title: Schema.String })),
   runs: Schema.optional(Schema.Array(T3Run)),
   messages: Schema.optional(Schema.Array(T3Message)),
   turnItems: Schema.optional(Schema.Array(T3TurnItem)),

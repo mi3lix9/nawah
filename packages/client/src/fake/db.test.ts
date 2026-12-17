@@ -77,6 +77,68 @@ describe("FakeDb refusals", () => {
   })
 })
 
+/** Groups replace group chats: people join at create; owner/admin edit name and photo. */
+describe("FakeDb Groups", () => {
+  const db = (opts?: { photoBucket?: boolean }) => new FakeDb(() => 1_760_000_000_000, opts)
+  const photo = { contentType: "image/jpeg" as const, data: "AAAA" }
+
+  it("has no group chats, and the seeded trip is a one-room Group where everyone is admin", () => {
+    const d = db()
+    assert.isFalse([...d.conversations.values()].some((c) => (c.kind as string) === "group-chat"))
+    const trip = d.homeRows().find((r) => r.type === "group" && r.group.name.startsWith("Weekend trip"))
+    assert.ok(trip?.type === "group" && trip.singleRoomConversationId)
+    assert.isTrue(d.groupInfo(trip.group.id).members.every((m) => m.role !== "member"))
+  })
+
+  it("create adds memberIds to the Group and its first room", () => {
+    const d = db()
+    const { group, room } = d.createGroup("Trip", "general", ["p_hussein", "p_omar"])
+    assert.deepStrictEqual(
+      d.groupInfo(group.id).members.map((m) => [m.memberId, m.role]),
+      [
+        ["p_ali", "owner"],
+        ["p_hussein", "member"],
+        ["p_omar", "member"],
+      ],
+    )
+    assert.includeMembers(
+      d.conversationInfo(room.conversationId).members.people.map((p) => p.person.id),
+      ["p_ali", "p_hussein", "p_omar"],
+    )
+    assert.isNull(group.photoUpdatedAt)
+  })
+
+  it("update renames for an admin and refuses a member", () => {
+    const d = db()
+    const events: Array<string> = []
+    d.listen((e) => events.push(e._tag))
+    assert.strictEqual(d.updateGroup("g_team", "Team").name, "Team")
+    assert.include(events, "GroupChanged")
+    refuses(() => d.updateGroup("g_book", "Mine now"), "Forbidden", /Only admins/)
+    assert.strictEqual(d.groups.get("g_book")!.name, "Book Club")
+  })
+
+  it("setPhoto stores and removes a photo; photo is members only", () => {
+    const d = db()
+    const g = d.setGroupPhoto("g_team", photo)
+    assert.isNumber(g.photoUpdatedAt)
+    assert.deepStrictEqual(d.groupPhoto("g_team"), photo)
+    assert.isNull(d.setGroupPhoto("g_team", null).photoUpdatedAt)
+    refuses(() => d.groupPhoto("g_team"), "NotFound")
+    refuses(() => d.setGroupPhoto("g_book", photo), "Forbidden")
+    d.members.splice(
+      d.members.findIndex((m) => m.groupId === "g_book" && m.memberId === "p_ali"),
+      1,
+    )
+    refuses(() => d.groupPhoto("g_book"), "Forbidden")
+  })
+
+  it("without a photo bucket, setPhoto is Invalid with the bucket message", () => {
+    const d = db({ photoBucket: false })
+    refuses(() => d.setGroupPhoto("g_team", photo), "Invalid", /Group photos need a bucket \(S3_\*\)/)
+  })
+})
+
 /** Owner decision, mirrored from the server: a Bot never posts in the main flow. */
 describe("FakeDb Bot turns answer in a thread", () => {
   beforeEach(() => vi.useFakeTimers())

@@ -8,7 +8,7 @@ import { BotHeader, ConversationHeader } from "../../features/conversation/heade
 import { threadHref } from "../../features/conversation/hooks.ts"
 import { focusRequests } from "../../features/conversation/local.ts"
 
-/** A chat, group chat or Bot chat (web: `features/conversation/view.ts`, `features/bot/view.ts`). */
+/** A chat or Bot chat (web: `features/conversation/view.ts`, `features/bot/view.ts`). */
 export default function Conversation() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { store } = useSessionState()

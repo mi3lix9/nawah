@@ -51,7 +51,7 @@ describe("T3Client against a fake T3 server", () => {
           type: "thread.create",
           threadId,
           projectId: PROJECT.id,
-          title: "Nawah · Ali",
+          title: "Nawah · Ali thread 1",
           modelSelection: { instanceId: "claudeAgent", model: "claude-test" },
           runtimeMode: "approval-required",
           branch: null,
@@ -79,6 +79,18 @@ describe("T3Client against a fake T3 server", () => {
       Effect.gen(function* () {
         const { t3 } = yield* harness()
         expect((yield* Effect.flip(t3.createThread("nope", "x"))).message).toContain("no project nope")
+      }),
+    ),
+  )
+
+  it.live("sends titleSeed with a message only when given one", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        yield* t3.sendMessage("th-1", "long prompt", "deploy failed")
+        yield* t3.sendMessage("th-1", "again")
+        expect(state.commands[0]).toMatchObject({ titleSeed: "deploy failed" })
+        expect(state.commands[1]).not.toHaveProperty("titleSeed")
       }),
     ),
   )

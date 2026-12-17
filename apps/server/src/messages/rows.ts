@@ -14,6 +14,7 @@ export interface MessageRow {
   readonly mentions: ReadonlyArray<Mention>
   readonly replyCount: number
   readonly lastReplyAt: number | null
+  readonly threadTitle: string | null
   readonly botTurnId: string | null
   readonly ref: string | null
   readonly streaming: boolean
@@ -23,7 +24,7 @@ export interface MessageRow {
 }
 
 export const MESSAGE_COLUMNS =
-  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.mentions, m.reply_count, m.last_reply_at, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at"
+  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at"
 
 /** Rows to wire Messages, with their reactions loaded in one query. */
 export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<MessageRow>) =>
@@ -55,6 +56,7 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       reactions: byMessage.get(r.id) ?? [],
       replyCount: r.replyCount,
       lastReplyAt: r.lastReplyAt,
+      threadTitle: r.threadTitle as Message["threadTitle"],
       botTurnId: r.botTurnId as TurnId | null,
       ref: r.ref,
       streaming: r.streaming,

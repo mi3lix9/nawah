@@ -5,21 +5,21 @@ import {
   mentionCandidates,
   mentionQuery,
   overLimit,
-  segments,
   tooLongWords,
   type Who,
   whoOf,
 } from "@nawah/client"
-import { findMentionTokens } from "@nawah/contracts"
-import { type Ref, useEffect, useRef, useState } from "react"
+import { router, useFocusEffect } from "expo-router"
+import { type Ref, useCallback, useEffect, useRef, useState } from "react"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { Keyboard, Pressable, StyleSheet, Switch, Text, TextInput, type TextInputInstance, View } from "react-native"
+import { Keyboard, Pressable, StyleSheet, Switch, Text, type TextInputInstance, View } from "react-native"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { toast } from "../../components/toast.tsx"
 import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
 import { useColors } from "../../theme.ts"
 import { useActions } from "./hooks.ts"
-import { drafts } from "./local.ts"
+import { draftKey, drafts } from "./local.ts"
+import { FormatBar, MarkdownInput, useFormatting } from "./markdown-input.tsx"
 
 /** The gesture bar's height while the keyboard is closed; the keyboard covers it when open. */
 const useBottomInset = () => {
@@ -51,7 +51,7 @@ export const Composer = (p: {
   const { store } = useSessionState()
   const bottom = useBottomInset()
   const actions = useActions()
-  const key = p.threadRootId ? `t:${p.threadRootId}` : p.conversationId
+  const key = draftKey(p.conversationId, p.threadRootId)
   const [draft, setDraftState] = useState(() => drafts.get(key) ?? "")
   const [alsoSend, setAlsoSend] = useState(false)
   const [editBody, setEditBody] = useState<string | null>(null)
@@ -67,6 +67,14 @@ export const Composer = (p: {
     setEditBody(null)
   }
   const text = editing ? (editBody ?? "") : draft
+  // Back from the full editor: it wrote the draft, or sent it and cleared it (then "Also send" starts off, as after Send).
+  useFocusEffect(
+    useCallback(() => {
+      const d = drafts.get(key) ?? ""
+      setDraftState(d)
+      if (d === "") setAlsoSend(false)
+    }, [key]),
+  )
 
   const setDraft = (v: string) => {
     if (editing) return setEditBody(v)
@@ -107,6 +115,8 @@ export const Composer = (p: {
     void actions.send({ conversationId: p.conversationId, body, threadRootId: p.threadRootId, alsoSentToRoom: also })
   }
 
+  const formatting = useFormatting(text, setDraft)
+  const selected = formatting.sel.end > formatting.sel.start
   const tooLong = tooLongWords(text)
   return (
     <View style={[s.wrap, { borderColor: c.rule, backgroundColor: c.bg, paddingBottom: 10 + bottom }]}>
@@ -152,28 +162,35 @@ export const Composer = (p: {
         </Text>
       ) : null}
       <View style={[s.box, { borderColor: c.ruleStrong, backgroundColor: c.bg }]}>
-        {/* The text's @mentions are highlighted as you type: styled children instead of `value`. */}
-        <TextInput
-          ref={p.inputRef}
+        <MarkdownInput
+          inputRef={p.inputRef}
+          value={text}
           onChangeText={setDraft}
           placeholder={editing ? "Edit message" : p.placeholder}
-          accessibilityLabel={editing ? "Edit message" : p.placeholder}
-          placeholderTextColor={c.muted}
-          multiline
-          style={[s.input, { color: c.ink }]}
-          selectionColor={c.accentSoft}
-          cursorColor={c.ink}
-        >
-          {segments(text, findMentionTokens(text)).map((x, i) =>
-            x.kind === "mention" ? (
-              <Text key={i} style={{ color: c.mention, backgroundColor: c.accentSoft, fontWeight: "500" }}>
-                {x.text}
-              </Text>
-            ) : (
-              <Text key={i}>{x.text}</Text>
-            ),
-          )}
-        </TextInput>
+          formatting={formatting}
+          style={s.input}
+        />
+        {editing ? null : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open the full editor"
+            hitSlop={6}
+            onPress={() =>
+              router.push({
+                pathname: "/compose",
+                params: {
+                  conversationId: p.conversationId,
+                  threadRootId: p.threadRootId ?? "",
+                  placeholder: p.placeholder,
+                  alsoSend: alsoSend ? "1" : "",
+                },
+              })
+            }
+            style={s.expand}
+          >
+            <Icon name="expand" size={16} color={c.muted} />
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={editing ? "Save" : "Send"}
@@ -188,6 +205,8 @@ export const Composer = (p: {
           <Icon name={editing ? "check" : "send"} size={17} color={c.accentInk} />
         </Pressable>
       </View>
+      {/* Under the box, above the keyboard: Android's own Cut/Copy menu opens above the selection. */}
+      {selected ? <FormatBar floating onFormat={formatting.apply} /> : null}
     </View>
   )
 }
@@ -220,5 +239,6 @@ const s = StyleSheet.create({
     paddingHorizontal: 0,
     maxHeight: 160,
   },
+  expand: { width: 28, height: 36, alignItems: "center", justifyContent: "center" },
   send: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
 })

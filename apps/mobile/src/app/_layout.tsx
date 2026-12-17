@@ -20,7 +20,16 @@ const Routes = () => {
       <Stack.Protected guard={active !== null}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="c/[id]" options={{ title: "Chat", headerShown: false }} />
-        <Stack.Screen name="t/[rootId]" options={{ title: "Thread", headerShown: false }} />
+        <Stack.Screen name="t/[rootId]/index" options={{ title: "Thread", headerShown: false }} />
+        <Stack.Screen
+          name="t/[rootId]/rename"
+          options={{
+            presentation: "formSheet",
+            headerShown: false,
+            sheetAllowedDetents: [0.4, 1],
+            sheetGrabberVisible: true,
+          }}
+        />
         <Stack.Screen
           name="bot-settings/[botId]"
           options={{
@@ -32,7 +41,7 @@ const Routes = () => {
         />
         <Stack.Screen name="g/[id]/index" options={{ title: "Group" }} />
         <Stack.Screen name="g/[id]/r/[roomId]" options={{ title: "Room" }} />
-        {["menu", "invite", "members", "add-room", "add-bot"].map((sheet) => (
+        {["menu", "settings", "invite", "add-room", "add-bot"].map((sheet) => (
           <Stack.Screen
             key={sheet}
             name={`g/[id]/${sheet}`}
@@ -44,6 +53,7 @@ const Routes = () => {
             }}
           />
         ))}
+        <Stack.Screen name="compose" options={{ title: "Message", presentation: "fullScreenModal" }} />
         <Stack.Screen name="new" options={{ title: "New", presentation: "modal" }} />
         <Stack.Screen name="join/[code]" options={{ title: "Join" }} />
         <Stack.Screen name="accounts" options={{ title: "Accounts", presentation: "modal" }} />

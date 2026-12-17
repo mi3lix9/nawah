@@ -15,6 +15,8 @@ export interface TurnMapper {
   readonly done: () => boolean
   /** True once the agent asked a question T3 now waits on: the follower must stop the thread. */
   readonly asked: () => boolean
+  /** True once a title (not T3's placeholder) was seen: nothing left to wait for. */
+  readonly titled: () => boolean
   /** Nawah got this event (one `push` returned). */
   readonly delivered: (event: TurnEvent) => void
   /** Forgets every event `push` returned that Nawah never got, so the next push emits them again. */
@@ -31,6 +33,13 @@ const QUESTION_REASON =
 
 const OPEN = new Set(["idle", "pending", "running", "waiting"])
 
+/** T3's own rule for a title it will replace (placeholderThreadTitle.ts). */
+const isPlaceholder = (title: string) => / thread \d+$/u.test(title)
+const titleOf = (payload: unknown): string | null =>
+  typeof payload === "object" && payload !== null && "title" in payload && typeof payload.title === "string"
+    ? payload.title.trim()
+    : null
+
 const oneLine = (text: string, max = 120) => {
   const line = text.trim().split("\n")[0] ?? ""
   return line.length > max ? `${line.slice(0, max - 1)}…` : line
@@ -44,6 +53,7 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
   let asked = false
   let lastText = ""
   let lastError: string | null = null
+  let lastTitle: string | null = null
   const texts = new Map<string, string>()
   const seen = new Set<string>()
   /** How to take back each event Nawah hasn't confirmed. */
@@ -59,6 +69,14 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
     })
 
   const joined = () => [...texts.values()].filter((t) => t.length > 0).join("\n\n")
+
+  /** One ThreadTitled per change of the T3 thread's title; T3's placeholder is not a title. */
+  const onTitle = (title: string | null): ReadonlyArray<TurnEvent> => {
+    if (!title || isPlaceholder(title) || title === lastTitle) return []
+    const before = lastTitle
+    lastTitle = title
+    return out({ _tag: "ThreadTitled", turnId: id, title }, () => void (lastTitle = before))
+  }
 
   const onRun = (run: T3Run): ReadonlyArray<TurnEvent> => {
     if (run.userMessageId === messageId) runId = run.id
@@ -156,20 +174,27 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
       case "turn-item.updated":
         return Option.match(decodeItem(payload), { onNone: () => [], onSome: onItem })
       default:
-        return []
+        // Any thread event carries the whole thread, title included (T3 names it with `thread.metadata-updated`).
+        return type.startsWith("thread.") ? onTitle(titleOf(payload)) : []
     }
   }
 
   return {
     done: () => finished,
     asked: () => asked,
+    titled: () => lastTitle !== null,
     delivered: (event) => void undo.delete(event),
     forgetUndelivered: () => {
       for (const takeBack of [...undo.values()].reverse()) takeBack()
       undo.clear()
     },
     push: (item) => {
-      if (finished) return []
+      // After the turn ended only the title still matters: T3 may name the thread up to ~45 s late.
+      if (finished) {
+        if (item.kind === "event" && "event" in item && item.event.type.startsWith("thread."))
+          return onTitle(titleOf(item.event.payload))
+        return item.kind === "snapshot" && "projection" in item ? onTitle(item.projection.thread?.title ?? null) : []
+      }
       if (item.kind === "event" && "event" in item) return record(item.event.type, item.event.payload)
       if (item.kind === "snapshot" && "projection" in item) {
         const p = item.projection
@@ -179,6 +204,7 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
         const mine = runs.find((r) => r.userMessageId === messageId)
         if (mine) runId = mine.id
         const out = [
+          ...onTitle(p.thread?.title ?? null),
           ...(p.messages ?? []).flatMap(onMessage),
           ...(p.turnItems ?? []).flatMap(onItem),
           ...(mine ? onRun(mine) : []),

@@ -4,6 +4,7 @@ import { Effect } from "effect"
 import { Story } from "effect/ui/testing"
 import { NawahClient } from "@nawah/client"
 import { App, routeLoads } from "./App.ts"
+import { fitThreadWidth } from "./select.ts"
 import * as C from "./commands.ts"
 import { Message } from "./messages.ts"
 import { initialModel, type Model } from "./model.ts"
@@ -14,6 +15,7 @@ const props = {
   sessionId: "s1",
   theme: "system",
   listWidth: 340,
+  windowWidth: 1400,
   mobile: false,
   t3: false,
 } as const
@@ -61,7 +63,6 @@ const roomView = (id: string) => ({
     groupId: "g_1" as never,
     roomId: `r_${id}` as never,
     botId: null,
-    title: null,
     createdAt: 0,
   },
   members: { people: [], bots: [] },
@@ -107,7 +108,7 @@ describe("in-flight guard (D8)", () => {
     s.send(Message.SubmittedGroup()).expectExact(C.ExpireToast, C.CreateGroup)
   })
 
-  it("decide, join, stop, room, group chat and Bot are guarded too", () => {
+  it("decide, join, stop, room and Bot are guarded too", () => {
     const decide = Message.ClickedDecide({ approvalId: "a1", decision: "allow-once" })
     signedIn().send(decide).expectExact(C.Decide).keepPending(C.Decide).send(decide).expectExact(C.Decide)
     const join = Message.ClickedJoin({ code: "abc" })
@@ -124,16 +125,6 @@ describe("in-flight guard (D8)", () => {
       .keepPending(C.CreateRoom)
       .send(Message.SubmittedRoom())
       .expectExact(C.CreateRoom)
-    const picked = (m: Model): Model => ({
-      ...m,
-      ui: { ...m.ui, newPicked: [{} as never, {} as never].map((_, i) => ({ person: { id: `p${i}` } }) as never) },
-    })
-    signedIn(AppRoute.New(), picked)
-      .send(Message.SubmittedGroupChat())
-      .expectExact(C.CreateGroupChat)
-      .keepPending(C.CreateGroupChat)
-      .send(Message.SubmittedGroupChat())
-      .expectExact(C.CreateGroupChat)
     const bot = (m: Model): Model => ({
       ...m,
       store: { ...m.store, projects: { k1: [{ id: "pr1" } as never] } },
@@ -410,7 +401,7 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
 describe("new members (QA: tabs said Someone with a stale count)", () => {
   it("a member joining a Group reloads that Group's open rooms", () => {
     const group = {
-      group: { id: "g_1" },
+      group: { id: "g_1", photoUpdatedAt: null },
       sections: [],
       rooms: [{ room: { id: "r_c_room", conversationId: "c_room" }, unread: false, mentioned: false }],
       members: [],
@@ -453,5 +444,226 @@ describe("presence after reconnect (QA: brief away after sleep)", () => {
   it("listens for input even while offline, so the first beat after reconnect says active", () => {
     const s = signedIn().send(Message.Disconnected())
     assert.include(s.subscriptions, 'effect/ui/html/document:"pointerup","capture"')
+  })
+})
+
+const T0 = 1_760_000_000_000
+const familyView = (role: "owner" | "admin" | "member", photoUpdatedAt: number | null = null) =>
+  ({
+    group: { id: "g_1", name: "Family", ownerId: "p_mama", photoUpdatedAt, createdAt: 0 },
+    sections: [],
+    rooms: [
+      {
+        room: { id: "r_1", groupId: "g_1", sectionId: null, conversationId: "c_1", name: "general", topic: null },
+        unread: false,
+        mentioned: false,
+      },
+    ],
+    members: [],
+    me: { groupId: "g_1", memberId: "p_ali", role, joinedAt: 0 },
+  }) as never
+const inFamily =
+  (role: "owner" | "admin" | "member", photoUpdatedAt: number | null = null) =>
+  (m: Model): Model => ({ ...m, store: { ...m.store, groups: { g_1: familyView(role, photoUpdatedAt) } } })
+const settingsOpen = (m: Model): Model => ({
+  ...m,
+  ui: { ...m.ui, sheet: { _tag: "GroupSettings", groupId: "g_1", name: "Family", members: null, error: null } },
+})
+/** What the server answers after a rename or a new photo. */
+const group = { id: "g_1", name: "Home", ownerId: "p_mama", photoUpdatedAt: T0 + 1, createdAt: 0 } as never
+
+describe("New Group (no more group chats)", () => {
+  it("creates a Group with the picked people and the first room name", () => {
+    const s = signedIn(AppRoute.New(), (m) => ({
+      ...m,
+      ui: {
+        ...m.ui,
+        newKind: "group",
+        newGroupName: " Trip ",
+        newRoomName: "plans",
+        newPicked: [{ person: { id: "p_omar" } } as never],
+      },
+    }))
+    s.send(Message.SubmittedGroup()).expectExact(C.CreateGroup)
+    assert.deepStrictEqual(s.pending[0]?.command.args, { name: "Trip", firstRoomName: "plans", memberIds: ["p_omar"] })
+  })
+
+  it("an empty first room name falls back to general; picking people in Group mode doesn't open a Chat", () => {
+    const s = signedIn(AppRoute.New(), (m) => ({ ...m, ui: { ...m.ui, newKind: "group", newGroupName: "Trip" } }))
+    s.send(Message.ToggledPick({ person: { person: { id: "p_omar" } } as never })).expectNone()
+    assert.strictEqual(s.model.ui.newPicked.length, 1)
+    s.send(Message.ChangedNewRoomName({ value: "" })).send(Message.SubmittedGroup())
+    assert.deepStrictEqual(s.pending[0]?.command.args, {
+      name: "Trip",
+      firstRoomName: "general",
+      memberIds: ["p_omar"],
+    })
+  })
+})
+
+describe("Group settings", () => {
+  it("Settings opens the popup with the name and loads members", () => {
+    const s = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), inFamily("admin"))
+    s.send(Message.ClickedGroupSettings({ groupId: "g_1" })).expectExact(C.LoadMembers)
+    assert.deepStrictEqual(s.model.ui.sheet, {
+      _tag: "GroupSettings",
+      groupId: "g_1",
+      name: "Family",
+      members: null,
+      error: null,
+    })
+  })
+
+  it("an admin renames; the saved Group updates the store and keeps the popup open", () => {
+    const s = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), (m) => settingsOpen(inFamily("admin")(m)))
+    s.send(Message.ChangedGroupName({ value: "  Home " })).send(Message.SubmittedGroupName())
+    s.expectExact(C.UpdateGroup)
+    assert.deepStrictEqual(s.pending[0]?.command.args, { groupId: "g_1", name: "Home" })
+    s.resolve(C.UpdateGroup, Message.SavedGroup({ group }))
+    assert.strictEqual(s.model.store.groups["g_1"]?.group.name, "Home")
+    assert.strictEqual(s.model.ui.sheet?._tag === "GroupSettings" && s.model.ui.sheet.name, "Home")
+  })
+
+  it("a member can't rename or set a photo, and an empty or 81-character name doesn't save", () => {
+    const member = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), (m) => settingsOpen(inFamily("member")(m)))
+    member
+      .send(Message.ChangedGroupName({ value: "Mine" }))
+      .send(Message.SubmittedGroupName())
+      .expectNone()
+    const file = new File(["x"], "me.png", { type: "image/png" })
+    member.send(Message.PickedGroupPhoto({ files: [file] })).expectNone()
+    member.send(Message.ClickedRemovePhoto()).expectNone()
+    const admin = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), (m) => settingsOpen(inFamily("admin")(m)))
+    admin
+      .send(Message.ChangedGroupName({ value: "   " }))
+      .send(Message.SubmittedGroupName())
+      .expectNone()
+    admin
+      .send(Message.ChangedGroupName({ value: "x".repeat(81) }))
+      .send(Message.SubmittedGroupName())
+      .expectNone()
+  })
+
+  it("a picked photo goes to SetGroupPhoto; Remove photo sends null", () => {
+    const s = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), (m) => settingsOpen(inFamily("owner", T0)(m)))
+    const file = new File(["x"], "me.png", { type: "image/png" })
+    s.send(Message.PickedGroupPhoto({ files: [file] })).expectExact(C.SetGroupPhoto)
+    const fileArg = () =>
+      (s.pending.find((p) => p.command.name === "SetGroupPhoto")!.command.args as { file: File | null }).file
+    assert.strictEqual(fileArg(), file)
+    s.resolve(C.SetGroupPhoto, Message.SavedGroup({ group }))
+      .expectExact(C.LoadGroupPhoto)
+      .resolve(C.LoadGroupPhoto, Message.LoadedGroupPhoto({ key: `g_1:${T0 + 1}`, url: "blob:2" }))
+    s.send(Message.ClickedRemovePhoto()).expectExact(C.SetGroupPhoto)
+    assert.isNull(fileArg())
+  })
+
+  it("a photo save's reply keeps a name edit that isn't saved yet (T10)", () => {
+    const s = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), (m) => settingsOpen(inFamily("owner")(m)))
+    s.send(Message.ChangedGroupName({ value: "Draft name" }))
+    s.send(Message.PickedGroupPhoto({ files: [new File(["x"], "a.png")] })).expectExact(C.SetGroupPhoto)
+    s.resolve(C.SetGroupPhoto, Message.SavedGroup({ group })).keepPending(C.LoadGroupPhoto)
+    assert.strictEqual(s.model.ui.sheet?._tag === "GroupSettings" && s.model.ui.sheet.name, "Draft name")
+  })
+
+  it("a server error (no bucket) shows inline in the popup, not as a toast", () => {
+    const s = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), (m) => settingsOpen(inFamily("owner")(m)))
+    s.send(Message.PickedGroupPhoto({ files: [new File(["x"], "a.png")] }))
+    s.resolve(C.SetGroupPhoto, Message.FailedGroupSettings({ reason: "Group photos need a bucket (S3_*)" }))
+    assert.strictEqual(
+      s.model.ui.sheet?._tag === "GroupSettings" && s.model.ui.sheet.error,
+      "Group photos need a bucket (S3_*)",
+    )
+    assert.isNull(s.model.ui.toast)
+  })
+
+  it("a Group with a photo loads it once per photoUpdatedAt, and a new photo loads again", () => {
+    const s = signedIn(AppRoute.Home())
+    const args = () => s.pending.filter((p) => p.command.name === "LoadGroupPhoto").map((p) => p.command.args)
+    s.send(Message.LoadedGroup({ view: familyView("owner", T0) })).expectExact(C.LoadGroupPhoto)
+    assert.deepStrictEqual(args(), [{ groupId: "g_1", key: `g_1:${T0}` }])
+    s.resolve(C.LoadGroupPhoto, Message.LoadedGroupPhoto({ key: `g_1:${T0}`, url: "blob:1" }))
+    assert.strictEqual(s.model.ui.photos[`g_1:${T0}`], "blob:1")
+    s.send(Message.LoadedGroup({ view: familyView("owner", T0) })).expectNone()
+    s.send(Message.SavedGroup({ group })).expectExact(C.LoadGroupPhoto).keepPending(C.LoadGroupPhoto)
+    assert.deepStrictEqual(args(), [{ groupId: "g_1", key: `g_1:${T0 + 1}` }])
+  })
+})
+
+describe("thread panel width", () => {
+  // The main pane keeps 360 px: at 1400 px with a 340 px list, the thread gets at most 1400 − 340 − 360 = 700.
+  it("dragging the left edge resizes it, clamped to 320 px and the space the main pane keeps, and saves on release", () => {
+    const s = signedIn()
+    assert.strictEqual(s.model.ui.threadWidth, 380)
+    s.send(Message.StartedThreadDrag({ x: 1000 }))
+    s.send(Message.DraggedThreadEdge({ x: 900 }))
+    assert.strictEqual(s.model.ui.threadWidth, 480)
+    s.send(Message.DraggedThreadEdge({ x: 100 }))
+    assert.strictEqual(s.model.ui.threadWidth, 700)
+    s.send(Message.DraggedThreadEdge({ x: 1300 }))
+    assert.strictEqual(s.model.ui.threadWidth, 320)
+    s.send(Message.EndedThreadDrag())
+    assert.isNull(s.model.ui.threadDrag)
+    s.expectExact(C.SaveThreadWidth.make({ width: 320 }))
+  })
+
+  const room = (n: number) => ({
+    room: { id: `r_${n}`, groupId: "g_1", sectionId: null, conversationId: `c_${n}`, name: `r${n}`, topic: null },
+    unread: false,
+    mentioned: false,
+  })
+
+  it("beside the rooms sidebar the cap is smaller, for the drag and the keyboard nudge alike (T7)", () => {
+    // 1280 − 340 list − 256 rooms − 360 main = 324.
+    const s = Story.start(App, { ...props, windowWidth: 1280 }).given({
+      ...initialModel({ ...props, windowWidth: 1280 }),
+      boot: "signed-in",
+      connection: "online",
+      route: AppRoute.Room({ params: { groupId: "g_1", roomId: "r_1" } }),
+      store: {
+        ...initialModel(props).store,
+        groups: { g_1: { ...(familyView("member") as object), rooms: [room(1), room(2)] } as never },
+      },
+    })
+    // At the cap a nudge moves nothing and saves nothing; the panel shows 324.
+    s.send(Message.NudgedThreadEdge({ by: 20 })).expectNone()
+    assert.strictEqual(fitThreadWidth(s.model, s.model.ui.threadWidth), 324)
+    s.send(Message.StartedThreadDrag({ x: 900 })).send(Message.DraggedThreadEdge({ x: 0 }))
+    assert.strictEqual(s.model.ui.threadWidth, 324)
+  })
+
+  it("keeps the remembered width and only shows it clamped to the window, so widening brings it back (T7)", () => {
+    assert.strictEqual(Story.start(App, { ...props, threadWidth: 520 }).model.ui.threadWidth, 520)
+    // 1280 − 340 − 360 = 580 shown; the chosen 900 is kept.
+    const s = Story.start(App, { ...props, windowWidth: 1280, threadWidth: 900 })
+    assert.strictEqual(s.model.ui.threadWidth, 900)
+    assert.strictEqual(fitThreadWidth(s.model, s.model.ui.threadWidth), 580)
+    s.expectExact(C.Restore).keepPending(C.Restore)
+    s.send(Message.ResizedWindow({ width: 1000 }))
+    assert.strictEqual(fitThreadWidth(s.model, s.model.ui.threadWidth), 320)
+    s.send(Message.ResizedWindow({ width: 1600 }))
+    assert.strictEqual(fitThreadWidth(s.model, s.model.ui.threadWidth), 900)
+  })
+
+  it("a nudge or drag starts from the width shown, not a wider remembered one (T7)", () => {
+    // Remembered 600, but beside the rooms sidebar at 1280 only 324 fits.
+    const s = Story.start(App, { ...props, windowWidth: 1280, threadWidth: 600 }).given({
+      ...initialModel({ ...props, windowWidth: 1280, threadWidth: 600 }),
+      boot: "signed-in",
+      connection: "online",
+      route: AppRoute.Room({ params: { groupId: "g_1", roomId: "r_1" } }),
+      store: {
+        ...initialModel(props).store,
+        groups: { g_1: { ...(familyView("member") as object), rooms: [room(1), room(2)] } as never },
+      },
+    })
+    s.send(Message.NudgedThreadEdge({ by: -4 }))
+    assert.strictEqual(s.model.ui.threadWidth, 320)
+    s.expectExact(C.SaveThreadWidth.make({ width: 320 })).resolve(C.SaveThreadWidth, Message.Ignored())
+    // Growing past the cap moves nothing, so the remembered width isn't overwritten.
+    const t = Story.start(App, { ...props, windowWidth: 1280, threadWidth: 900 })
+    t.expectExact(C.Restore).keepPending(C.Restore)
+    t.send(Message.NudgedThreadEdge({ by: 20 }))
+    assert.strictEqual(t.model.ui.threadWidth, 900)
   })
 })

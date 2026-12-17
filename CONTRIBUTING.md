@@ -75,7 +75,7 @@ See [Testing](docs/09-testing.md) for details.
 - 🚫 **Deny tests.** Every access rule gets a test for who must not get in.
 - 🏷️ **Errors that cross the wire** are the tagged errors in `packages/contracts/src/errors.ts`, plus `ConnectorRevoked` in `connector.ts`.
 - ⚙️ **Use `Effect.fn("Service.method")`** for service methods and `Schema` for every parse of outside data.
-- 🗣️ **UI copy uses only the SPEC §2 vocabulary**: Chat, Group chat, Group, Room, Section, Thread, Bot, Approval, Inbox, Server, Account.
+- 🗣️ **UI copy uses only the SPEC §2 vocabulary**: Chat, Group, Room, Section, Thread, Bot, Approval, Inbox, Server, Account.
 - 🔐 **Never commit secrets**: tokens, link codes, passwords or connector config.
 - 📝 **Update `docs/`** when you change behavior people can see.
 

@@ -1,9 +1,9 @@
 import { router, Stack, useLocalSearchParams } from "expo-router"
-import { useSessionState } from "../../bridge/provider.tsx"
-import { ThreadBody } from "../../features/conversation/body.tsx"
-import { ThreadHeader } from "../../features/conversation/headers.tsx"
-import { findMessage, threadStop } from "../../features/conversation/logic.ts"
-import { focusRequests } from "../../features/conversation/local.ts"
+import { useSessionState } from "../../../bridge/provider.tsx"
+import { ThreadBody } from "../../../features/conversation/body.tsx"
+import { ThreadHeader } from "../../../features/conversation/headers.tsx"
+import { findMessage, threadName, threadStop } from "../../../features/conversation/logic.ts"
+import { focusRequests } from "../../../features/conversation/local.ts"
 
 /** A thread, stacked over its chat on a phone (web: `features/thread/view.ts`, SPEC §10.3). */
 export default function Thread() {
@@ -17,7 +17,8 @@ export default function Thread() {
     <>
       <Stack.Screen options={{ headerShown: false }} />
       <ThreadHeader
-        title={root?.kind === "bot-reply" ? "Task" : "Thread"}
+        title={threadName(root, root?.kind === "bot-reply" ? "Task" : "Thread")}
+        onRename={root ? () => router.push(`/t/${rootId}/rename`) : null}
         stop={threadStop(store, root, replies)}
         onNewThread={
           botChat

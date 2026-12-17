@@ -1,6 +1,6 @@
 // Every side effect of the app. Each Command reads the NawahClient Reference,
 // calls one or a few RPCs and answers with a Message. Failures become `Failed`.
-import { ApprovalDecision, ReplyIn } from "@nawah/contracts"
+import { ApprovalDecision, Invalid, MAX_PHOTO_BYTES, ReplyIn } from "@nawah/contracts"
 import { Cause, Clock, Effect, Schema } from "effect"
 import { Command } from "effect/ui"
 import {
@@ -141,6 +141,15 @@ export const OpenThread = Command.make("OpenThread", { args: { rootId: Id } }, (
   ),
 )
 
+export const RenameThread = Command.make(
+  "RenameThread",
+  { args: { rootId: Id, title: Schema.NullOr(Schema.String) } },
+  ({ rootId, title }) =>
+    orFailed(call("threads.rename", { rootMessageId: rootId as never, title }), (message) =>
+      Message.Upserted({ message }),
+    ),
+)
+
 export const Send = Command.make(
   "Send",
   {
@@ -224,23 +233,100 @@ export const OpenBotChat = Command.make("OpenBotChat", { args: { botId: Id } }, 
   ),
 )
 
-export const CreateGroupChat = Command.make(
-  "CreateGroupChat",
-  { args: { personIds: Schema.Array(Id), title: Schema.NullOr(Schema.String) } },
-  ({ personIds, title }) =>
+export const CreateGroup = Command.make(
+  "CreateGroup",
+  { args: { name: Schema.String, firstRoomName: Schema.String, memberIds: Schema.Array(Id) } },
+  ({ name, firstRoomName, memberIds }) =>
     orFailed(
-      call("groupChats.create", { personIds: personIds as never, title }),
-      (c) => Message.OpenedConversation({ conversationId: c.id }),
-      Busy.createGroupChat,
+      call("groups.create", { name, firstRoomName, memberIds: memberIds as never }),
+      (r) => Message.OpenedGroup({ groupId: r.group.id }),
+      Busy.createGroup,
     ),
 )
 
-export const CreateGroup = Command.make("CreateGroup", { args: { name: Schema.String } }, ({ name }) =>
-  orFailed(
-    call("groups.create", { name, firstRoomName: "general" }),
-    (r) => Message.OpenedGroup({ groupId: r.group.id }),
-    Busy.createGroup,
-  ),
+/** Settings answers stay in the popup, so a failure (say, no photo bucket) shows there. */
+const orSettingsFailed = <A>(effect: Effect.Effect<A, Parameters<typeof describeFailure>[0]>, f: (a: A) => Message) =>
+  effect.pipe(
+    Effect.match({ onSuccess: f, onFailure: (e) => Message.FailedGroupSettings({ reason: describeFailure(e) }) }),
+  )
+
+export const UpdateGroup = Command.make(
+  "UpdateGroup",
+  { args: { groupId: Id, name: Schema.String } },
+  ({ groupId, name }) =>
+    orSettingsFailed(call("groups.update", { groupId: groupId as never, name }), (group) =>
+      Message.SavedGroup({ group }),
+    ),
+)
+
+const PHOTO_SIZE = 512
+
+/** Crops the middle square, scales it to 512 px and encodes JPEG, lowering quality until it fits MAX_PHOTO_BYTES. */
+const squarePhoto = (file: File) =>
+  Effect.tryPromise({
+    try: async () => {
+      const bitmap = await createImageBitmap(file)
+      const side = Math.min(bitmap.width, bitmap.height)
+      const canvas = document.createElement("canvas")
+      canvas.width = canvas.height = PHOTO_SIZE
+      const ctx = canvas.getContext("2d")!
+      // JPEG has no alpha: a transparent PNG would turn black.
+      ctx.fillStyle = "#fff"
+      ctx.fillRect(0, 0, PHOTO_SIZE, PHOTO_SIZE)
+      ctx.drawImage(
+        bitmap,
+        (bitmap.width - side) / 2,
+        (bitmap.height - side) / 2,
+        side,
+        side,
+        0,
+        0,
+        PHOTO_SIZE,
+        PHOTO_SIZE,
+      )
+      bitmap.close()
+      for (const quality of [0.9, 0.8, 0.7, 0.6, 0.5, 0.4]) {
+        const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", quality))
+        if (blob && blob.size <= MAX_PHOTO_BYTES) return bytesToBase64(new Uint8Array(await blob.arrayBuffer()))
+      }
+      throw new Error("too big")
+    },
+    catch: () => new Invalid({ message: "That image can't be used. Try a JPEG or PNG." }),
+  })
+
+const bytesToBase64 = (bytes: Uint8Array) => {
+  let s = ""
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(s)
+}
+
+/** `file: null` removes the photo. */
+export const SetGroupPhoto = Command.make(
+  "SetGroupPhoto",
+  { args: { groupId: Id, file: Schema.NullOr(Schema.instanceOf(File)) }, mode: "switch" },
+  ({ groupId, file }) =>
+    orSettingsFailed(
+      Effect.gen(function* () {
+        const photo = file ? { contentType: "image/jpeg" as const, data: yield* squarePhoto(file) } : null
+        return yield* call("groups.setPhoto", { groupId: groupId as never, photo })
+      }),
+      (group) => Message.SavedGroup({ group }),
+    ),
+)
+
+/** A Group photo as an object URL; "" when it can't load, so the tile shows instead. */
+export const LoadGroupPhoto = Command.make(
+  "LoadGroupPhoto",
+  { args: { groupId: Id, key: Schema.String } },
+  ({ groupId, key }) =>
+    call("groups.photo", { groupId: groupId as never }).pipe(
+      Effect.map((p) => {
+        const bytes = Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0))
+        return URL.createObjectURL(new Blob([bytes], { type: p.contentType }))
+      }),
+      Effect.orElseSucceed(() => ""),
+      Effect.map((url) => Message.LoadedGroupPhoto({ key, url })),
+    ),
 )
 
 export const CreateRoom = Command.make(
@@ -336,9 +422,19 @@ export const ScrollTo = Command.make("ScrollTo", { args: { elementId: Schema.Str
 /** After "New thread": the main composer, ready to type. */
 export const FocusComposer = Command.make("FocusComposer", {}, () =>
   Effect.sync(() => {
-    document.querySelector<HTMLTextAreaElement>("[data-pane=main] form textarea")?.focus()
+    document.querySelector<HTMLElement>("[data-pane=main] form [contenteditable]")?.focus()
     return Message.Ignored()
   }),
+)
+
+/** Selects the thread name field once it's drawn. */
+export const FocusThreadName = Command.make("FocusThreadName", {}, () =>
+  Effect.promise(() => new Promise((r) => requestAnimationFrame(r))).pipe(
+    Effect.map(() => {
+      document.querySelector<HTMLInputElement>("[data-pane=thread] header input")?.select()
+      return Message.Ignored()
+    }),
+  ),
 )
 
 // ---- inbox ---------------------------------------------------------------------
@@ -380,6 +476,13 @@ export const ApplyTheme = Command.make("ApplyTheme", { args: { theme: Theme } },
   Effect.sync(() => {
     document.documentElement.dataset["theme"] = theme
     writePref("theme", theme)
+    return Message.Ignored()
+  }),
+)
+
+export const SaveThreadWidth = Command.make("SaveThreadWidth", { args: { width: Schema.Number } }, ({ width }) =>
+  Effect.sync(() => {
+    writePref("threadWidth", String(width))
     return Message.Ignored()
   }),
 )

@@ -2,7 +2,7 @@ import { SignInRequest, SignUpRequest, type LiveEvent } from "@nawah/contracts"
 import { Effect, Schema, Stream } from "effect"
 import { Command, Component, Router, Subscription } from "effect/ui"
 import { Html, HtmlSubscription } from "effect/ui/html"
-import { applyBootstrap, applyLive, expireTyping, markConversationRead, sameId } from "@nawah/client"
+import { applyBootstrap, applyFormat, applyLive, expireTyping, markConversationRead, sameId } from "@nawah/client"
 import { NawahClient } from "@nawah/client"
 import {
   BOT_FORM_ERROR,
@@ -26,12 +26,21 @@ import {
   sendSucceeded,
   submitDraft,
 } from "../features/conversation/update.ts"
+import { photoKey } from "../features/group/photo.ts"
 import { view } from "../shell/view.ts"
 import * as C from "./commands.ts"
 import { Message, replyInValue } from "./messages.ts"
 import { Busy, IDLE_TICKS, initialModel, initialUi, Model, Sheet, Theme, type Model as ModelT } from "./model.ts"
 import { AppRoute, Nav } from "./route.ts"
-import { lastActiveRoot, mentionsBot, openConversationId, unknownApprovals } from "./select.ts"
+import {
+  fitThreadWidth,
+  lastActiveRoot,
+  mentionsBot,
+  openConversationId,
+  rootOf,
+  threadName,
+  unknownApprovals,
+} from "./select.ts"
 
 /** Navigation Commands require the Router services, which the mount provides. */
 type Cmd = Command.Command<Message | Component.Noop, Router.Services>
@@ -96,12 +105,35 @@ const done = (model: ModelT, ...keys: ReadonlyArray<string>): ModelT => ({
   ui: { ...model.ui, busy: model.ui.busy.filter((k) => !keys.includes(k)) },
 })
 
+/** Starts loading the Group photos the store names that the cache doesn't have yet. */
+const withPhotos = (model: ModelT): { model: ModelT; cmds: Array<Cmd> } => {
+  const groups = [
+    ...model.store.home.flatMap((r) => (r.type === "group" ? [r.group] : [])),
+    ...Object.values(model.store.groups).map((v) => v.group),
+  ]
+  const photos = { ...model.ui.photos }
+  const cmds: Array<Cmd> = []
+  for (const g of groups) {
+    const key = photoKey(g)
+    if (key === null || key in photos) continue
+    photos[key] = ""
+    cmds.push(C.LoadGroupPhoto.make({ groupId: g.id, key }))
+  }
+  return cmds.length ? { model: { ...model, ui: { ...model.ui, photos } }, cmds } : { model, cmds }
+}
+
+/** Owner and admins edit a Group's name and photo (the server checks too). */
+const canEditGroup = (model: ModelT, groupId: string) => {
+  const role = model.store.groups[groupId]?.me.role
+  return role === "owner" || role === "admin"
+}
+
 const signedOut = (model: ModelT): ModelT => ({
   ...model,
   boot: "signed-out",
   connection: "connecting",
   store: emptyStore,
-  ui: initialUi(model.ui.sessionId, model.ui.theme, model.ui.listWidth),
+  ui: initialUi(model.ui.sessionId, model.ui.theme, model.ui.listWidth, model.ui.threadWidth),
 })
 
 const isMain = (event: LiveEvent) =>
@@ -121,13 +153,18 @@ export const App = Html.component({
     sessionId: Schema.String,
     theme: Theme,
     listWidth: Schema.Number,
+    threadWidth: Schema.optionalKey(Schema.Number),
+    windowWidth: Schema.Number,
     mobile: Schema.Boolean,
     t3: Schema.Boolean,
   }),
   model: Model,
   message: Message,
 }).make({
-  init: ($) => $.set(initialModel($.props)).run(C.Restore.make()),
+  init: ($) => {
+    const model = initialModel($.props)
+    return $.set(model).run(C.Restore.make())
+  },
   update: {
     // ---- session ----------------------------------------------------------------
     Restored: ($, { person }) =>
@@ -188,6 +225,8 @@ export const App = Html.component({
       return $.set(read.model).run(...routeLoads(model), ...read.cmds)
     },
     ChangedViewport: ($, { mobile }) => $.evolve({ mobile }),
+    // The chosen thread width is kept; the view shows it clamped to the window (fitThreadWidth).
+    ResizedWindow: ($, { width }) => $.evolve({ windowWidth: width }),
     Connected: ($) =>
       $.evolve({ connection: "online" }).run(C.Bootstrap.make(), ...routeLoads($.model), heartbeat($.model)),
     Disconnected: ($) => $.evolve({ connection: "offline" }),
@@ -201,7 +240,10 @@ export const App = Html.component({
       // Back from idle: say so now rather than at the next tick.
       return $.model.ui.quietTicks >= IDLE_TICKS ? $.set(model).run(heartbeat(model)) : $.set(model)
     },
-    Bootstrapped: ($, r) => $.evolve({ store: (s) => applyBootstrap(s, r) }),
+    Bootstrapped: ($, r) => {
+      const p = withPhotos({ ...$.model, store: applyBootstrap($.model.store, r) })
+      return $.set(p.model).run(...p.cmds)
+    },
     ReceivedEvent: ($, { event }) => {
       const open = openConversationId($.model)
       let model: ModelT = { ...$.model, store: applyLive($.model.store, event, { openConversationId: open }) }
@@ -229,7 +271,8 @@ export const App = Html.component({
         const token = model.store.typing[event.conversationId]?.[event.memberId] ?? 0
         cmds.push(C.ExpireTyping.make({ conversationId: event.conversationId, memberId: event.memberId, token }))
       }
-      return $.set(model).run(...cmds)
+      const p = withPhotos(model)
+      return $.set(p.model).run(...cmds, ...p.cmds)
     },
     ChangedListFilter: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, listFilter: value }) }),
     StartedListDrag: ($) => $.evolve({ ui: (u) => ({ ...u, dragging: true }) }),
@@ -243,12 +286,33 @@ export const App = Html.component({
     },
     EndedListDrag: ($) =>
       $.evolve({ ui: (u) => ({ ...u, dragging: false }) }).run(C.SaveListWidth.make({ width: $.model.ui.listWidth })),
+    StartedThreadDrag: ($, { x }) =>
+      $.evolve({ ui: (u) => ({ ...u, threadDrag: { x, width: fitThreadWidth($.model, u.threadWidth) } }) }),
+    DraggedThreadEdge: ($, { x }) => {
+      const d = $.model.ui.threadDrag
+      const width = d && fitThreadWidth($.model, d.width + d.x - x)
+      return width ? $.evolve({ ui: (u) => ({ ...u, threadWidth: width }) }) : $.model
+    },
+    NudgedThreadEdge: ($, { by }) => {
+      const shown = fitThreadWidth($.model, $.model.ui.threadWidth)
+      const width = fitThreadWidth($.model, shown + by)
+      // At the cap nothing moves: keep the remembered (wider) width.
+      return width === shown
+        ? $.model
+        : $.evolve({ ui: (u) => ({ ...u, threadWidth: width }) }).run(C.SaveThreadWidth.make({ width }))
+    },
+    EndedThreadDrag: ($) =>
+      $.evolve({ ui: (u) => ({ ...u, threadDrag: null }) }).run(
+        C.SaveThreadWidth.make({ width: $.model.ui.threadWidth }),
+      ),
     PressedEscape: ($) => {
       const u = $.model.ui
+      if (u.fullEditor) return $.evolve({ ui: { ...u, fullEditor: null } })
       if (u.sheet) return $.evolve({ ui: { ...u, sheet: null } })
       if (u.menuFor) return $.evolve({ ui: { ...u, menuFor: null } })
       if (u.groupMenu) return $.evolve({ ui: { ...u, groupMenu: false } })
       if (u.editing) return $.evolve({ ui: { ...u, editing: null } })
+      if (u.threadRename !== null) return $.evolve({ ui: { ...u, threadRename: null } })
       if (u.threadRootId) return $.evolve({ ui: { ...u, threadRootId: null } })
       return $.model
     },
@@ -283,7 +347,8 @@ export const App = Html.component({
           cmds.push(...read.cmds)
         }
       }
-      return $.set(model).run(...cmds)
+      const p = withPhotos(model)
+      return $.set(p.model).run(...cmds, ...p.cmds)
     },
     ToggledGroupMenu: ($) => $.evolve({ ui: (u) => ({ ...u, groupMenu: !u.groupMenu }) }),
     ToggledSection: ($, { sectionId }) =>
@@ -335,14 +400,85 @@ export const App = Html.component({
       const t = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, `${name} joined the Group`)
       return $.set(t.model).run(...t.cmds)
     },
-    ClickedMembers: ($, { groupId }) =>
-      $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: Sheet.Members({ groupId, members: null }) }) }).run(
-        C.LoadMembers.make({ groupId }),
-      ),
-    LoadedMembers: ($, { groupId, members }) =>
-      $.model.ui.sheet?._tag === "Members" && $.model.ui.sheet.groupId === groupId
-        ? $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.Members({ groupId, members }) }) })
-        : $.model,
+    ClickedGroupSettings: ($, { groupId }) => {
+      const name = $.model.store.groups[groupId]?.group.name ?? ""
+      return $.evolve({
+        ui: (u) => ({
+          ...u,
+          groupMenu: false,
+          sheet: Sheet.GroupSettings({ groupId, name, members: null, error: null }),
+        }),
+      }).run(C.LoadMembers.make({ groupId }))
+    },
+    LoadedMembers: ($, { groupId, members }) => {
+      const sheet = $.model.ui.sheet
+      return sheet?._tag === "GroupSettings" && sheet.groupId === groupId
+        ? $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, members } }) })
+        : $.model
+    },
+    ChangedGroupName: ($, { value }) => {
+      const sheet = $.model.ui.sheet
+      return sheet?._tag === "GroupSettings"
+        ? $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, name: value } }) })
+        : $.model
+    },
+    SubmittedGroupName: ($) => {
+      const sheet = $.model.ui.sheet
+      const name = sheet?._tag === "GroupSettings" ? sheet.name.trim() : ""
+      if (sheet?._tag !== "GroupSettings" || !canEditGroup($.model, sheet.groupId) || name === "" || name.length > 80)
+        return $.model
+      const r = once(
+        { ...$.model, ui: { ...$.model.ui, sheet: { ...sheet, error: null } } },
+        Busy.saveGroup,
+        C.UpdateGroup.make({ groupId: sheet.groupId, name }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    PickedGroupPhoto: ($, { files: [file] }) => {
+      const sheet = $.model.ui.sheet
+      if (!file || sheet?._tag !== "GroupSettings" || !canEditGroup($.model, sheet.groupId)) return $.model
+      return $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, error: null } }) }).run(
+        C.SetGroupPhoto.make({ groupId: sheet.groupId, file }),
+      )
+    },
+    ClickedRemovePhoto: ($) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "GroupSettings" || !canEditGroup($.model, sheet.groupId)) return $.model
+      return $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, error: null } }) }).run(
+        C.SetGroupPhoto.make({ groupId: sheet.groupId, file: null }),
+      )
+    },
+    SavedGroup: ($, { group }) => {
+      // Only a name save resets the field; a photo save's reply keeps an edit not saved yet.
+      const renamed = $.model.ui.busy.includes(Busy.saveGroup)
+      let model = done($.model, Busy.saveGroup)
+      const view = model.store.groups[group.id]
+      if (view) {
+        const event = {
+          _tag: "GroupChanged",
+          group,
+          sections: view.sections,
+          rooms: view.rooms.map((r) => r.room),
+        } as const
+        model = { ...model, store: applyLive(model.store, event, { openConversationId: openConversationId(model) }) }
+      }
+      const sheet = model.ui.sheet
+      if (sheet?._tag === "GroupSettings" && sheet.groupId === group.id)
+        model = {
+          ...model,
+          ui: { ...model.ui, sheet: { ...sheet, name: renamed ? group.name : sheet.name, error: null } },
+        }
+      const p = withPhotos(model)
+      return $.set(p.model).run(...p.cmds)
+    },
+    FailedGroupSettings: ($, { reason }) => {
+      const model = done($.model, Busy.saveGroup)
+      const sheet = model.ui.sheet
+      return $.set(
+        sheet?._tag === "GroupSettings" ? { ...model, ui: { ...model.ui, sheet: { ...sheet, error: reason } } } : model,
+      )
+    },
+    LoadedGroupPhoto: ($, { key, url }) => $.evolve({ ui: (u) => ({ ...u, photos: { ...u.photos, [key]: url } }) }),
     ClickedLeave: ($, { groupId }) =>
       $.evolve({ ui: (u) => ({ ...u, groupMenu: false }) }).run(C.Leave.make({ groupId })),
     LeftGroup: ($) => $.run(go(Nav.Home.push())),
@@ -433,11 +569,25 @@ export const App = Html.component({
       const q = mentionQuery(draft)
       return q ? $.set(changeDraft($.model, draftKey, applyMention(draft, q.start, handle))) : $.model
     },
+    SelectedDraft: ($, { key, start, end, x, y }) =>
+      $.evolve({ ui: (u) => ({ ...u, selection: { key, start, end, x, y } }) }),
+    ClickedFormat: ($, { key, format }) => {
+      const draft = $.model.ui.drafts[key] ?? ""
+      const at = $.model.ui.selection
+      const sel = at?.key === key ? at : { start: draft.length, end: draft.length, x: 0, y: 0 }
+      const r = applyFormat(draft, sel, format)
+      const model = changeDraft($.model, key, r.text)
+      return $.set({ ...model, ui: { ...model.ui, selection: { ...sel, key, ...r.sel } } })
+    },
+    ToggledFullEditor: ($, { key }) =>
+      $.evolve({ ui: (u) => ({ ...u, fullEditor: u.fullEditor === key ? null : key }) }),
     SubmittedDraft: ($, { draftKey }) => {
       const target = draftTarget($.model, draftKey)
       if (!target) return $.model
       const r = submitDraft($.model, draftKey, target)
-      return r.send ? $.set(r.model).run(C.Send.make(r.send)) : $.model
+      return r.send
+        ? $.set({ ...r.model, ui: { ...r.model.ui, selection: null, fullEditor: null } }).run(C.Send.make(r.send))
+        : $.model
     },
     ToggledAlsoSend: ($) => $.evolve({ ui: (u) => ({ ...u, alsoSendToRoom: !u.alsoSendToRoom }) }),
     Sent: ($, { clientId, message }) => {
@@ -469,10 +619,25 @@ export const App = Html.component({
           applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: openConversationId($.model) }),
       }),
     ClickedOpenThread: ($, { rootId }) =>
-      $.evolve({ ui: (u) => ({ ...u, threadRootId: rootId, menuFor: null, alsoSendToRoom: false }) }).run(
-        C.OpenThread.make({ rootId }),
-      ),
-    ClickedCloseThread: ($) => $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }),
+      $.evolve({
+        ui: (u) => ({ ...u, threadRootId: rootId, threadRename: null, menuFor: null, alsoSendToRoom: false }),
+      }).run(C.OpenThread.make({ rootId })),
+    ClickedCloseThread: ($) => $.evolve({ ui: (u) => ({ ...u, threadRootId: null, threadRename: null }) }),
+    ClickedRenameThread: ($) => {
+      const root = rootOf($.model)
+      return root
+        ? $.evolve({ ui: (u) => ({ ...u, threadRename: threadName(root) }) }).run(C.FocusThreadName.make())
+        : $.model
+    },
+    ChangedThreadTitle: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, threadRename: value }) }),
+    SubmittedThreadTitle: ($) => {
+      const root = rootOf($.model)
+      const title = $.model.ui.threadRename?.trim() ?? ""
+      if (!root || title.length > 120) return $.model
+      return $.evolve({ ui: (u) => ({ ...u, threadRename: null }) }).run(
+        C.RenameThread.make({ rootId: root.id, title: title || null }),
+      )
+    },
     ClickedNewThread: ($) => $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }).run(C.FocusComposer.make()),
     ToggledMessageMenu: ($, { messageId }) =>
       $.evolve({ ui: (u) => ({ ...u, menuFor: u.menuFor === messageId ? null : messageId }) }),
@@ -506,8 +671,8 @@ export const App = Html.component({
     ClickedOpenChat: ($, { personId }) => $.run(C.OpenChat.make({ personId })),
     ClickedOpenBotChat: ($, { botId }) => $.run(C.OpenBotChat.make({ botId })),
     OpenedConversation: ($, { conversationId }) =>
-      $.set(done($.model, Busy.createGroupChat, Busy.createBot))
-        .evolve({ ui: (u) => ({ ...u, newQuery: "", newResults: [], newPicked: [], newTitle: "" }) })
+      $.set(done($.model, Busy.createBot))
+        .evolve({ ui: (u) => ({ ...u, newQuery: "", newResults: [], newPicked: [] }) })
         .run(go(Nav.Conversation.push({ params: { conversationId } }))),
 
     // ---- bots and approvals ---------------------------------------------------------------
@@ -687,27 +852,25 @@ export const App = Html.component({
         }),
       })
     },
-    ChangedNewTitle: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, newTitle: value }) }),
     ChangedNewGroupName: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, newGroupName: value }) }),
-    SubmittedGroupChat: ($) => {
-      const u = $.model.ui
-      if (u.newPicked.length < 2) return $.model
-      const r = once(
-        $.model,
-        Busy.createGroupChat,
-        C.CreateGroupChat.make({ personIds: u.newPicked.map((p) => p.person.id), title: u.newTitle.trim() || null }),
-      )
-      return $.set(r.model).run(...r.cmds)
-    },
+    ChangedNewRoomName: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, newRoomName: roomNameInput(value) }) }),
     SubmittedGroup: ($) => {
-      const name = $.model.ui.newGroupName.trim()
+      const u = $.model.ui
+      const name = u.newGroupName.trim()
       if (name === "") return $.model
-      const r = once($.model, Busy.createGroup, C.CreateGroup.make({ name }))
+      const create = C.CreateGroup.make({
+        name,
+        firstRoomName: isRoomName(u.newRoomName) ? u.newRoomName : "general",
+        memberIds: u.newPicked.map((p) => p.person.id),
+      })
+      const r = once($.model, Busy.createGroup, create)
       return $.set(r.model).run(...r.cmds)
     },
     OpenedGroup: ($, { groupId }) =>
       $.set(done($.model, Busy.createGroup, Busy.join))
-        .evolve({ ui: (u) => ({ ...u, newGroupName: "" }) })
+        .evolve({
+          ui: (u) => ({ ...u, newGroupName: "", newRoomName: "general", newPicked: [], newQuery: "", newResults: [] }),
+        })
         .run(go(Nav.Group.push({ params: { groupId } }))),
     ChangedBotField: ($, { field, value }) => {
       const v = field === "handle" ? botHandleInput(value) : value
@@ -756,6 +919,7 @@ export const App = Html.component({
   subscriptions: ({ model }) => [
     Router.subscription(AppRoute, model.route, (route) => Message.ChangedRoute({ route })),
     HtmlSubscription.onMediaQuery("(max-width: 767px)", (mobile) => Message.ChangedViewport({ mobile })),
+    HtmlSubscription.onWindow("resize", ({ width }) => Message.ResizedWindow({ width })),
     model.boot === "signed-in" &&
       Subscription.make(
         "live",

@@ -1,29 +1,25 @@
 import type { GroupView } from "@nawah/client"
-import { isBotMember } from "@nawah/contracts"
-import { colorFor } from "@nawah/ui/names"
+import type { Room } from "@nawah/contracts"
 import { router } from "expo-router"
 import { Pressable, StyleSheet, Text, View } from "react-native"
-import { Avatar, Icon } from "../../components/ui.tsx"
+import { Icon } from "../../components/ui.tsx"
 import { useColors } from "../../theme.ts"
+import { groupTitles } from "./logic.ts"
+import { GroupAvatar } from "./photo.tsx"
 
-export const memberLine = (view: GroupView) => {
-  const people = view.members.filter((m) => !isBotMember(m.memberId)).length
-  const bots = view.members.length - people
-  return `${people} member${people === 1 ? "" : "s"}${bots ? ` · ${bots} Bot${bots === 1 ? "" : "s"}` : ""}`
-}
-
-/** The header's Group name and member count, as the web's rooms sidebar header. */
-export const GroupTitle = ({ view, sub }: { view: GroupView; sub?: string }) => {
+/** The header's Group photo and words: a one-room Group (or the rooms list) names the Group; a room names itself. */
+export const GroupTitle = ({ view, room }: { view: GroupView; room?: Room }) => {
   const c = useColors()
+  const t = groupTitles(view, room ?? null)
   return (
     <View style={s.titleRow}>
-      <Avatar name={view.group.name} color={colorFor(view.group.name)} shape="square" size={32} />
+      <GroupAvatar group={view.group} size={32} />
       <View style={{ flexShrink: 1 }}>
         <Text numberOfLines={1} style={[s.title, { color: c.ink }]}>
-          {sub ?? view.group.name}
+          {t.title}
         </Text>
         <Text numberOfLines={1} style={[s.sub, { color: c.muted }]}>
-          {sub ? view.group.name : memberLine(view)}
+          {t.sub}
         </Text>
       </View>
     </View>

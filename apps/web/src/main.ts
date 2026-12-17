@@ -15,10 +15,17 @@ const pref = readPref("theme")
 const theme: Theme = pref === "light" || pref === "dark" ? pref : "system"
 document.documentElement.dataset["theme"] = theme
 const listWidth = Number(readPref("listWidth")) || 340
+const threadWidth = Number(readPref("threadWidth")) || undefined
 
 // Only the fake is a dynamic import, so it stays out of the production bundle unless the flag is set.
 const backend: Promise<Layer.Layer<never>> = fake
-  ? import("@nawah/client/fake").then((m) => m.layerFake() as Layer.Layer<never>)
+  ? import("@nawah/client/fake").then(
+      // `?nobucket` plays a server without S3_*: setting a Group photo fails.
+      (m) =>
+        m.layerFake(
+          new m.FakeDb(Date.now, { photoBucket: !new URLSearchParams(location.search).has("nobucket") }),
+        ) as Layer.Layer<never>,
+    )
   : Promise.resolve(
       layerReal(
         serverUrl({ env: import.meta.env["VITE_NAWAH_URL"], origin: location.origin, t3: isT3Desktop() }),
@@ -32,6 +39,8 @@ const props = Router.props(AppRoute).pipe(
     sessionId: crypto.randomUUID().slice(0, 8),
     theme,
     listWidth,
+    ...(threadWidth ? { threadWidth } : {}),
+    windowWidth: innerWidth,
     mobile: matchMedia("(max-width: 767px)").matches,
     t3: isT3Desktop(),
   })),

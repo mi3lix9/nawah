@@ -159,6 +159,78 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
     }),
   )
 
+  it.effect("a member names a thread; anyone outside, a reply, a deleted root and a long title are refused", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const outsider = yield* person("zed")
+      const c = room!.conversationId
+      const root = yield* send(ann!.id, c, "root")
+      const reply = yield* send(ben!.id, c, "reply", { threadRootId: root.id })
+      const seen = yield* listen(ann!.id)
+
+      expect(root.threadTitle).toBeNull()
+      const named = yield* messages.rename(ben!.id, root.id, "  Release plan  ")
+      expect(named.threadTitle).toBe("Release plan")
+      expect((yield* messages.thread(ann!.id, root.id, null, 10)).root.threadTitle).toBe("Release plan")
+      yield* flush
+      expect(seen.some((e) => e._tag === "MessageUpserted" && e.message.threadTitle === "Release plan")).toBe(true)
+      expect((yield* messages.rename(ann!.id, root.id, null)).threadTitle).toBeNull()
+
+      expect((yield* Effect.flip(messages.rename(outsider.id, root.id, "x")))._tag).toBe("Forbidden")
+      expect((yield* Effect.flip(messages.rename(ann!.id, reply.id, "x")))._tag).toBe("Invalid")
+      expect((yield* Effect.flip(messages.rename(ann!.id, root.id, "x".repeat(121))))._tag).toBe("Invalid")
+      yield* messages.delete(ann!.id, root.id)
+      expect((yield* Effect.flip(messages.rename(ann!.id, root.id, "again")))._tag).toBe("Invalid")
+    }),
+  )
+
+  it.effect("T3's title names a thread until a member does", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann],
+        rooms: [room],
+      } = yield* groupWith(["ann"])
+      const root = yield* send(ann!.id, room!.conversationId, "root")
+      yield* messages.setThreadTitleFromT3(root.id, "From T3")
+      expect((yield* messages.thread(ann!.id, root.id, null, 10)).root.threadTitle).toBe("From T3")
+      yield* messages.setThreadTitleFromT3(root.id, "T3 again")
+      expect((yield* messages.thread(ann!.id, root.id, null, 10)).root.threadTitle).toBe("T3 again")
+      yield* messages.rename(ann!.id, root.id, "Mine")
+      yield* messages.setThreadTitleFromT3(root.id, "T3 late")
+      expect((yield* messages.thread(ann!.id, root.id, null, 10)).root.threadTitle).toBe("Mine")
+      // Clearing the member's name hands the title back to T3.
+      yield* messages.rename(ann!.id, root.id, null)
+      yield* messages.setThreadTitleFromT3(root.id, "T3 after clear")
+      expect((yield* messages.thread(ann!.id, root.id, null, 10)).root.threadTitle).toBe("T3 after clear")
+    }),
+  )
+
+  it.effect("deleting a named thread root clears its title, member's and T3's alike", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann],
+        rooms: [room],
+      } = yield* groupWith(["ann"])
+      const c = room!.conversationId
+      const mine = yield* send(ann!.id, c, "secret one")
+      const t3 = yield* send(ann!.id, c, "secret two")
+      yield* messages.rename(ann!.id, mine.id, "Mine")
+      yield* messages.setThreadTitleFromT3(t3.id, "Secret two summary")
+      yield* messages.delete(ann!.id, mine.id)
+      yield* messages.delete(ann!.id, t3.id)
+      // T3 keeps watching for up to 60 s: a title that lands after the delete must not bring the text back.
+      yield* messages.setThreadTitleFromT3(t3.id, "Late summary")
+      expect((yield* messages.thread(ann!.id, mine.id, null, 10)).root.threadTitle).toBeNull()
+      expect((yield* messages.thread(ann!.id, t3.id, null, 10)).root.threadTitle).toBeNull()
+    }),
+  )
+
   it.effect("threads can't be nested or cross conversations", () =>
     Effect.gen(function* () {
       const {

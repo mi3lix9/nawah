@@ -5,11 +5,15 @@ import {
   alsoSendLabel,
   approvalCard,
   botChatStop,
+  bubbleSide,
   listRows,
   opensThread,
   type Pending,
   placeholderFor,
+  repliesLabel,
   stepsChipWords,
+  threadName,
+  threadTitleInput,
   threadStop,
   typingWords,
   withOlder,
@@ -34,6 +38,7 @@ const msg = (o: { readonly [K in keyof Message]?: unknown } & { id: string; seq:
     streaming: false,
     editedAt: null,
     deletedAt: null,
+    threadTitle: null,
     createdAt: T0 + o.seq * 60_000,
     ...o,
   }) as unknown as Message
@@ -238,5 +243,42 @@ describe("Bots", () => {
       headline: "Denied",
       action: null,
     })
+  })
+})
+
+describe("bubbles", () => {
+  it("mine on the right, others and Bot replies on the left, approvals and steps stay cards", () => {
+    expect(bubbleSide(msg({ id: "a", seq: 1 }), "p_me")).toBe("me")
+    expect(bubbleSide(msg({ id: "b", seq: 2, authorId: "p_sara" }), "p_me")).toBe("other")
+    expect(bubbleSide(msg({ id: "c", seq: 3, authorId: "b_atlas", kind: "bot-reply" }), "p_me")).toBe("other")
+    expect(bubbleSide(msg({ id: "d", seq: 4, authorId: "b_atlas", kind: "approval" }), "p_me")).toBe("card")
+    expect(bubbleSide(msg({ id: "e", seq: 5, authorId: "b_atlas", kind: "bot-step" }), "p_me")).toBe("card")
+    expect(bubbleSide(msg({ id: "f", seq: 6 }), null)).toBe("other")
+  })
+})
+
+describe("thread names", () => {
+  it("the header shows the name, else the root's first line, else the fallback", () => {
+    expect(threadName(msg({ id: "r", seq: 1, body: "Fix login\nmore", threadTitle: "Login bug" }), "Thread")).toBe(
+      "Login bug",
+    )
+    expect(threadName(msg({ id: "r", seq: 1, body: "\n  Fix login  \nmore" }), "Thread")).toBe("Fix login")
+    expect(threadName(msg({ id: "r", seq: 1, body: "x", deletedAt: T0 }), "Thread")).toBe("Thread")
+    expect(threadName(msg({ id: "r", seq: 1, body: "" }), "Task")).toBe("Task")
+    expect(threadName(undefined, "Thread")).toBe("Thread")
+  })
+
+  it("the replies row carries the name when there is one", () => {
+    expect(repliesLabel(msg({ id: "r", seq: 1, replyCount: 3, threadTitle: "Login bug" }))).toBe(
+      "Login bug · 3 replies",
+    )
+    expect(repliesLabel(msg({ id: "r", seq: 1, replyCount: 1 }))).toBe("1 reply")
+  })
+
+  it("a rename is trimmed, empty clears it, and it is at most 120 characters", () => {
+    expect(threadTitleInput("  Login bug ")).toEqual({ title: "Login bug" })
+    expect(threadTitleInput("   ")).toEqual({ title: null })
+    expect(threadTitleInput("x".repeat(120))).toEqual({ title: "x".repeat(120) })
+    expect(threadTitleInput("x".repeat(121))).toEqual({ error: "A thread name is at most 120 characters" })
   })
 })

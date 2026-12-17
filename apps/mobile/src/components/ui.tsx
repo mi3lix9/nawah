@@ -29,6 +29,8 @@ const icons = {
   link: { ios: "link", android: "link" },
   users: { ios: "person.2", android: "group" },
   chat: { ios: "bubble.left", android: "chat_bubble" },
+  settings: { ios: "gearshape", android: "settings" },
+  expand: { ios: "arrow.up.left.and.arrow.down.right", android: "open_in_full" },
 } satisfies Record<string, Extract<SymbolViewProps["name"], object>>
 
 export const Icon = ({ name, size = 18, color }: { name: keyof typeof icons; size?: number; color?: string }) => {

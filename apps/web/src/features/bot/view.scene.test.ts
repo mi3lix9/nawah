@@ -6,6 +6,7 @@ import { App } from "../../app/App.ts"
 import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { timeLabel } from "../../app/select.ts"
+import { ackComposers } from "../conversation/editor.testing.ts"
 
 // D14: only the Bot's owner gets the approval buttons; everyone else sees who it waits for.
 const person = (id: string, name: string): PersonWithStatus =>
@@ -50,7 +51,7 @@ const card = {
   createdAt: 0,
 } as unknown as ChatMessage
 
-const props = { sessionId: "s1", theme: "system", listWidth: 340, mobile: false, t3: false } as const
+const props = { sessionId: "s1", theme: "system", listWidth: 340, windowWidth: 1400, mobile: false, t3: false } as const
 const route = AppRoute.Conversation({ params: { conversationId: "c1" } })
 
 const signedInAs = (me: PersonWithStatus): Model => {
@@ -67,11 +68,10 @@ const signedInAs = (me: PersonWithStatus): Model => {
         c1: {
           conversation: {
             id: "c1",
-            kind: "group-chat",
+            kind: "chat",
             roomId: null,
             groupId: null,
             botId: null,
-            title: "Ship",
             createdAt: 0,
           },
           members: { people: [hussein, ali], bots: [bot] },
@@ -90,7 +90,7 @@ describe("ApprovalCard access (D14)", () => {
   it.effect("someone else sees no buttons and who it waits for", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
-      s.given(signedInAs(ali))
+      ackComposers(s, signedInAs(ali))
       s.expect(allow).toBeAbsent()
       s.expect(HtmlLocator.role("button", { name: "Deny" })).toBeAbsent()
       s.expect(group).toHaveText(/Waiting for Hussein/)
@@ -100,7 +100,7 @@ describe("ApprovalCard access (D14)", () => {
   it.effect("the owner gets Allow once, Always allow and Deny", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
-      s.given(signedInAs(hussein))
+      ackComposers(s, signedInAs(hussein))
       s.expect(allow).toExist()
       s.expect(HtmlLocator.role("button", { name: "Always allow" })).toExist()
       s.expect(HtmlLocator.role("button", { name: "Deny" })).toExist()
@@ -118,7 +118,7 @@ describe("ApprovalCard without the approval (not the owner, real server)", () =>
   it.effect("an open request says who it waits for", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
-      s.given(withBody(ali, "Needs approval"))
+      ackComposers(s, withBody(ali, "Needs approval"))
       s.expect(unknownGroup).toHaveText(/Waiting for Hussein/)
       s.expect(allow).toBeAbsent()
     }),
@@ -127,7 +127,7 @@ describe("ApprovalCard without the approval (not the owner, real server)", () =>
   it.effect("the owner sees how it closed before approvals.get answers", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
-      s.given(withBody(hussein, "Denied"))
+      ackComposers(s, withBody(hussein, "Denied"))
       s.expect(unknownGroup).toHaveText(/Denied/)
       s.expect(allow).toBeAbsent()
     }),
@@ -136,7 +136,7 @@ describe("ApprovalCard without the approval (not the owner, real server)", () =>
   it.effect("a closed request reads as closed, not pending", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
-      s.given(withBody(ali, "Denied"))
+      ackComposers(s, withBody(ali, "Denied"))
       s.expect(unknownGroup).toHaveText(/Denied/)
     }),
   )
@@ -148,7 +148,7 @@ describe("ApprovalCard labels (QA)", () => {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const m = signedInAs(ali)
       const second = { ...card, id: "m2", seq: 2, ref: "a2", createdAt: 3_600_000 } as unknown as ChatMessage
-      s.given({ ...m, store: { ...m.store, approvals: {}, messages: { c1: [card, second] } } })
+      ackComposers(s, { ...m, store: { ...m.store, approvals: {}, messages: { c1: [card, second] } } })
       s.expect(HtmlLocator.role("group", { name: /^Approval: from Reviewer/ })).toHaveCount(2)
       s.expect(HtmlLocator.role("group", { name: `Approval: from Reviewer, ${timeLabel(0)}` })).toHaveCount(1)
     }),
@@ -159,7 +159,7 @@ describe("ApprovalCard labels (QA)", () => {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const m = signedInAs(hussein)
       const allowed = { ...approval, state: "allowed", decidedBy: "p_hussein" } as unknown as Approval
-      s.given({
+      ackComposers(s, {
         ...m,
         store: { ...m.store, approvals: { a1: allowed }, messages: { c1: [{ ...card, body: "Always allowed" }] } },
       })

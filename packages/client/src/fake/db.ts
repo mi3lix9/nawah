@@ -12,6 +12,7 @@ import {
   type ConversationMembers,
   type Group,
   type GroupMember,
+  type GroupPhoto,
   type HomeRow,
   type InboxItem,
   type Invite,
@@ -80,10 +81,15 @@ export class FakeDb {
   readonly rules: Array<ApprovalRule> = []
   readonly invites = new Map<string, Invite>()
   readonly turns = new Map<string, Turn>()
+  readonly photos = new Map<string, GroupPhoto>()
   /** Speed of simulated people and Bots; tests can set it to 0. */
   delay = 1
 
-  constructor(readonly now: () => number = Date.now) {
+  /** `photoBucket: false` simulates a server without S3_* (setPhoto is Invalid). */
+  constructor(
+    readonly now: () => number = Date.now,
+    readonly options: { readonly photoBucket?: boolean } = {},
+  ) {
     this.seed()
   }
 
@@ -154,10 +160,7 @@ export class FakeDb {
     for (const c of this.conversations.values()) {
       if (c.kind === "room" || !this.participants.get(c.id)?.has(this.meId)) continue
       const all = this.membersOf(c.id)
-      const members: ConversationMembers =
-        c.kind === "group-chat"
-          ? { people: [], bots: [] }
-          : { people: all.people.filter((p) => p.person.id !== this.meId), bots: all.bots }
+      const members = { people: all.people.filter((p) => p.person.id !== this.meId), bots: all.bots }
       const flow = this.mainFlow(c.id)
       rows.push({
         type: "conversation",
@@ -235,6 +238,7 @@ export class FakeDb {
       reactions: [],
       replyCount: 0,
       lastReplyAt: null,
+      threadTitle: null,
       botTurnId: id(input.botTurnId ?? null),
       ref: input.ref ?? null,
       streaming: input.streaming ?? false,
@@ -663,6 +667,14 @@ export class FakeDb {
     return this.replace({ ...m, body, editedAt: this.now() })
   }
 
+  /** Any member; a root only. Mirrors MessageService.rename. */
+  renameThread(rootId: string, title: string | null) {
+    const { m } = this.owned(rootId)
+    if (m.threadRootId !== null) throw new FakeError("Invalid", "Only a thread's first message has a name")
+    if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
+    return this.replace({ ...m, threadTitle: title?.trim() || null })
+  }
+
   delete(messageId: string) {
     const { m, c } = this.owned(messageId)
     if (m.authorId !== this.meId) {
@@ -704,13 +716,51 @@ export class FakeDb {
     return status
   }
 
-  createGroup(name: string, firstRoomName: string) {
-    const group: Group = { id: id(this.nextId("g")), name, ownerId: id(this.meId), createdAt: this.now() }
+  createGroup(name: string, firstRoomName: string, memberIds: ReadonlyArray<string> = []) {
+    const group: Group = {
+      id: id(this.nextId("g")),
+      name,
+      ownerId: id(this.meId),
+      photoUpdatedAt: null,
+      createdAt: this.now(),
+    }
     this.groups.set(group.id, group)
     this.members.push({ groupId: group.id, memberId: id(this.meId), role: "owner", joinedAt: this.now() })
+    for (const p of new Set(memberIds)) {
+      this.personWithStatus(p)
+      if (p !== this.meId)
+        this.members.push({ groupId: group.id, memberId: id(p), role: "member", joinedAt: this.now() })
+    }
     const room = this.addRoom(group.id, firstRoomName, null, null)
     this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(group) })
     return { group, room }
+  }
+
+  updateGroup(groupId: string, name: string) {
+    this.requireRole(groupId, true)
+    return this.setGroup(groupId, { name })
+  }
+
+  setGroupPhoto(groupId: string, photo: GroupPhoto | null) {
+    this.requireRole(groupId, true)
+    if (this.options.photoBucket === false) throw new FakeError("Invalid", "Group photos need a bucket (S3_*)")
+    if (photo) this.photos.set(groupId, photo)
+    else this.photos.delete(groupId)
+    return this.setGroup(groupId, { photoUpdatedAt: photo ? this.now() : null })
+  }
+
+  groupPhoto(groupId: string) {
+    this.requireRole(groupId, false)
+    const photo = this.photos.get(groupId)
+    if (!photo) throw new FakeError("NotFound", "photo")
+    return photo
+  }
+
+  private setGroup(groupId: string, patch: Partial<Group>) {
+    const group = { ...this.groups.get(groupId)!, ...patch }
+    this.groups.set(groupId, group)
+    this.emitGroup(groupId)
+    return group
   }
 
   addRoom(groupId: string, name: string, sectionId: string | null, topic: string | null): Room {
@@ -743,17 +793,13 @@ export class FakeDb {
     this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(info.group) })
   }
 
-  addConversation(
-    kind: Conversation["kind"],
-    extra: { groupId?: string; botId?: string; title?: string; createdAt?: number } = {},
-  ) {
+  addConversation(kind: Conversation["kind"], extra: { groupId?: string; botId?: string; createdAt?: number } = {}) {
     const c: Conversation = {
       id: id(this.nextId("c")),
       kind,
       roomId: null,
       groupId: id(extra.groupId ?? null),
       botId: id(extra.botId ?? null),
-      title: extra.title ?? null,
       createdAt: extra.createdAt ?? this.now(),
     }
     this.conversations.set(c.id, c)
@@ -780,15 +826,6 @@ export class FakeDb {
     for (const c of this.conversations.values()) if (c.kind === "bot-chat" && c.botId === botId) return c
     const c = this.addConversation("bot-chat", { botId })
     this.participants.get(c.id)!.set(this.meId, 0).set(botId, 0)
-    this.emitHomeFor(c.id)
-    return c
-  }
-
-  createGroupChat(personIds: ReadonlyArray<string>, title: string | null) {
-    const c = this.addConversation("group-chat", title ? { title } : {})
-    const parts = this.participants.get(c.id)!
-    parts.set(this.meId, 0)
-    for (const p of personIds) parts.set(p, 0)
     this.emitHomeFor(c.id)
     return c
   }
@@ -1021,7 +1058,13 @@ export class FakeDb {
       this.participants.get(c)!.set(who, this.messages.get(c)?.at(-1)?.seq ?? 0)
 
     // Nawah Team: two Sections, four rooms
-    const team: Group = { id: id("g_team"), name: "Nawah Team", ownerId: id(ali), createdAt: t0 - 60 * DAY }
+    const team: Group = {
+      id: id("g_team"),
+      name: "Nawah Team",
+      ownerId: id(ali),
+      photoUpdatedAt: null,
+      createdAt: t0 - 60 * DAY,
+    }
     this.groups.set(team.id, team)
     for (const [m, role] of [
       [ali, "owner"],
@@ -1093,7 +1136,13 @@ export class FakeDb {
     readAll(bugs, ali)
 
     // Alshaikh Family: one room, so it opens straight into it
-    const family: Group = { id: id("g_family"), name: "Alshaikh Family", ownerId: id(ali), createdAt: t0 - 200 * DAY }
+    const family: Group = {
+      id: id("g_family"),
+      name: "Alshaikh Family",
+      ownerId: id(ali),
+      photoUpdatedAt: null,
+      createdAt: t0 - 200 * DAY,
+    }
     this.groups.set(family.id, family)
     for (const m of [ali, mama, zahraa])
       this.members.push({
@@ -1107,7 +1156,13 @@ export class FakeDb {
     say(rFamily.conversationId, zahraa, "I'll bring dessert", 4 * HOUR)
 
     // Book Club: Zahraa's Group, where Ali is a plain member (no admin actions)
-    const book: Group = { id: id("g_book"), name: "Book Club", ownerId: id(zahraa), createdAt: t0 - 30 * DAY }
+    const book: Group = {
+      id: id("g_book"),
+      name: "Book Club",
+      ownerId: id(zahraa),
+      photoUpdatedAt: null,
+      createdAt: t0 - 30 * DAY,
+    }
     this.groups.set(book.id, book)
     for (const m of [zahraa, ali])
       this.members.push({
@@ -1121,7 +1176,7 @@ export class FakeDb {
     say(rBooks.conversationId, zahraa, "Next up: Season of Migration to the North", 20 * DAY)
     readAll(rBooks.conversationId, ali)
 
-    // Chats, a group chat and the Atlas Bot chat
+    // Chats and the Atlas Bot chat
     const chatH = this.addConversation("chat", { createdAt: at(30 * DAY) })
     this.participants.get(chatH.id)!.set(ali, 0).set(hussein, 0)
     say(chatH.id, hussein, "Did you see the new approval card?", DAY + HOUR)
@@ -1134,10 +1189,20 @@ export class FakeDb {
     say(chatMama.id, mama, "Did you eat? 🙂", 2 * HOUR)
     readAll(chatMama.id, ali)
 
-    const trip = this.addConversation("group-chat", { title: "Weekend trip 🏕️", createdAt: at(10 * DAY) })
-    this.participants.get(trip.id)!.set(ali, 0).set(zahraa, 0).set(mahdi, 0).set(hussein, 0)
-    say(trip.id, zahraa, "Who's bringing the tent?", 3 * HOUR)
-    say(trip.id, mahdi, "Me!", 2.5 * HOUR)
+    // A former group chat: migrated into a one-room Group where every person is admin
+    const tripGroup: Group = {
+      id: id("g_trip"),
+      name: "Weekend trip 🏕️",
+      ownerId: id(ali),
+      photoUpdatedAt: null,
+      createdAt: at(10 * DAY),
+    }
+    this.groups.set(tripGroup.id, tripGroup)
+    for (const m of [ali, zahraa, mahdi, hussein])
+      this.members.push({ groupId: tripGroup.id, memberId: id(m), role: "admin", joinedAt: at(10 * DAY) })
+    const trip = this.addRoom(tripGroup.id, "general", null, null).conversationId
+    say(trip, zahraa, "Who's bringing the tent?", 3 * HOUR)
+    say(trip, mahdi, "Me!", 2.5 * HOUR)
 
     const atlasChat = this.addConversation("bot-chat", { botId: atlas, createdAt: at(5 * DAY) })
     this.participants.get(atlasChat.id)!.set(ali, 0).set(atlas, 0)

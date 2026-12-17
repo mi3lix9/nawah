@@ -31,14 +31,14 @@ A Bot never writes in the main flow of a chat or a room.
 | Reply inside a thread | The same T3 thread continues, with its full history |
 | **New thread** | Starts another thread. Your next message is its root |
 
-### In a room or group chat
+### In a room
 
 | Someone does | Result |
 |---|---|
 | Sends a message that `@mentions` the Bot | A thread starts under that message. The Bot answers there, never in the room |
 | Replies in a thread the Bot is in | The same T3 thread continues. Needs `@bot` unless the Bot is set to `mention-or-reply` and already answered in that thread |
 
-The T3 thread is titled `Nawah · <first 60 characters of the root message>`. In a room: `Nawah · #<room> · …`. In a group chat: `Nawah · chat · …`.
+The T3 thread starts with a placeholder title, `Nawah · <first 60 characters of the root message> thread 1` (in a room: `Nawah · #<room> · …`). T3 Code then replaces it with a title from the owner's title model, and Nawah shows that as the thread's name. A name a member set always wins over a later T3 title.
 
 Steps and approval cards sit in the same thread as the reply.
 

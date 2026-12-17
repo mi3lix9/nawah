@@ -2,13 +2,14 @@ import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { Approval, ApprovalDecision, ApprovalRule, Bot, BotWithStatus, ReplyIn } from "./bot.ts"
 import { Connector, ConnectorLink, T3Project } from "./connector.ts"
-import { Conversation, ConversationMembers, GroupChatTitle, HomeRow } from "./conversation.ts"
+import { Conversation, ConversationMembers, HomeRow } from "./conversation.ts"
 import { ApiError } from "./errors.ts"
 import { LiveEvent } from "./events.ts"
 import {
   Group,
   GroupMember,
   GroupName,
+  GroupPhoto,
   Invite,
   InvitePreview,
   Room,
@@ -35,7 +36,7 @@ import {
   TurnId,
 } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
-import { Message, MessageBody } from "./message.ts"
+import { Message, MessageBody, ThreadTitle } from "./message.ts"
 import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, Status } from "./person.ts"
 
 const Limit = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
@@ -73,7 +74,18 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("home.list", {}, Schema.Array(HomeRow)),
 
   // groups
-  rpc("groups.create", { name: GroupName, firstRoomName: RoomName }, Schema.Struct({ group: Group, room: Room })),
+  /** `memberIds` join at once (the old group chat case); the creator is the owner. */
+  rpc(
+    "groups.create",
+    { name: GroupName, firstRoomName: RoomName, memberIds: Schema.Array(PersonId).check(Schema.isMaxLength(49)) },
+    Schema.Struct({ group: Group, room: Room }),
+  ),
+  /** Owner or admin. Pushes GroupChanged. */
+  rpc("groups.update", { groupId: GroupId, name: GroupName }, Group),
+  /** Owner or admin; null removes it. Invalid when the server has no photo bucket (S3_*). Pushes GroupChanged. */
+  rpc("groups.setPhoto", { groupId: GroupId, photo: Schema.NullOr(GroupPhoto) }, Group),
+  /** Members only. NotFound when the Group has no photo. */
+  rpc("groups.photo", { groupId: GroupId }, GroupPhoto),
   rpc(
     "groups.get",
     { groupId: GroupId },
@@ -120,14 +132,6 @@ export class NawahRpcs extends RpcGroup.make(
     }),
   ),
   rpc("chats.open", { personId: PersonId }, Conversation),
-  rpc(
-    "groupChats.create",
-    {
-      personIds: Schema.Array(PersonId).check(Schema.isMinLength(2), Schema.isMaxLength(49)),
-      title: Schema.NullOr(GroupChatTitle),
-    },
-    Conversation,
-  ),
   rpc("conversations.markRead", { conversationId: ConversationId, seq: Schema.Number }, Schema.Void),
   rpc("conversations.typing", { conversationId: ConversationId }, Schema.Void),
 
@@ -153,6 +157,8 @@ export class NawahRpcs extends RpcGroup.make(
     { rootMessageId: MessageId, beforeSeq: BeforeSeq, limit: Limit },
     Schema.Struct({ root: Message, replies: Schema.Array(Message) }),
   ),
+  /** Any member of the conversation; null clears the name. Pushes MessageUpserted of the root. */
+  rpc("threads.rename", { rootMessageId: MessageId, title: Schema.NullOr(ThreadTitle) }, Message),
 
   // inbox
   rpc("inbox.list", { beforeCreatedAt: Schema.NullOr(Schema.Number), limit: Limit }, Schema.Array(InboxItem)),

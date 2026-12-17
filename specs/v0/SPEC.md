@@ -6,7 +6,7 @@ Sources: UX prototype `prototypes/nawah-ux-prototype/PROTOTYPE.md` (vocabulary a
 
 ## 1. Goal
 
-A minimal chat app, built daily, where people and Bots talk in chats, group chats and Group rooms. A Bot is a T3 Code agent that runs on its owner's machine through the **Nawah connector**. The same web build runs in a browser and inside T3 desktop as a custom frontend.
+A minimal chat app, built daily, where people and Bots talk in chats, Groups and Group rooms. A Bot is a T3 Code agent that runs on its owner's machine through the **Nawah connector**. The same web build runs in a browser and inside T3 desktop as a custom frontend.
 
 **Done for v0** means a developer can:
 
@@ -19,17 +19,17 @@ A minimal chat app, built daily, where people and Bots talk in chats, group chat
 
 | In v0 | Later (one slice per day) |
 |---|---|
-| Chats (1:1), group chats (≤ 50) | Voice rooms, stages, calls |
-| Groups → Sections → chat Rooms | Forums, Announcements, Channels tab |
+| Chats (1:1) | Voice rooms, stages, calls |
+| Groups (photo, settings) → Sections → chat Rooms; a Group with one room is a group chat | Forums, Announcements, Channels tab |
 | Threads (side replies, "Also send to room") | Folders, Archive, Saved |
 | @person and @bot mentions, Inbox (mentions, replies, approvals) | Roles beyond Owner/Admin/Member, Safety, Changes log |
 | Status: people (online/away/DND/custom), Bots (idle/working/needs you/off) | Kid accounts, Family, guest access |
 | Bots on My computer via the connector + T3 | Cloud sandboxes, Linked services, Routines, Memory |
 | Approvals: Allow once / Always allow / Deny, owner only | Bot sharing in Groups (`Group.botSharing`), approvals to admins/asker |
-| Edit, delete, reactions | Files and images, search, translation, read aloud |
+| Edit, delete, reactions, Markdown (read and write), bubbles | Files and images, search, translation, read aloud |
 | English, light + dark theme | Arabic/RTL, accessibility settings |
 
-Vocabulary is the prototype's §1 table: Chat, Group chat, Group, Room, Section, Thread, Reply, Bot (بوت), Member, Task, Approval, Inbox, plus two for the mobile app (§10.4):
+Vocabulary is the prototype's §1 table: Chat, Group, Room, Section, Thread, Reply, Bot (بوت), Member, Task, Approval, Inbox, plus two for the mobile app (§10.4):
 
 - **Server**: one Nawah server, at one address. The app signs in to the default one unless the person changes it.
 - **Account**: one person signed in on one server. The same person on two servers is two accounts.
@@ -128,16 +128,16 @@ All ids are branded strings (`Schema.String.pipe(Schema.brand("PersonId"))`), UU
 |---|---|
 | **Person** | id, handle (unique, `a-z0-9_`, 3–30), displayName, avatarColor, createdAt |
 | **Status** | personId, presence `online \| away \| dnd \| offline` (derived), custom `{ emoji?, text?, until? }` |
-| **Group** | id, name, ownerId, createdAt |
+| **Group** | id, name, ownerId, photoUpdatedAt? (null without a photo; the cache key for `groups.photo`; the image is in S3, §12), createdAt |
 | **Section** | id, groupId, name, position |
 | **Room** | id, groupId, sectionId?, name (`a-z0-9-`), topic?, position, kind `chat` |
 | **GroupMember** | groupId, memberId (PersonId or BotId), role `owner \| admin \| member`, joinedAt |
 | **Invite** | code (random 10 chars), groupId, createdBy, expiresAt, maxUses?, uses |
-| **Conversation** | id, kind `chat \| group-chat \| room \| bot-chat`, roomId?, title? (group chat), createdAt |
+| **Conversation** | id, kind `chat \| room \| bot-chat`, roomId?, createdAt |
 | **Participant** | conversationId, memberId, lastReadSeq, mutedUntil? |
 | **Message** | id, conversationId, seq (per conversation, gapless), authorId, body (text ≤ 8,000 chars), threadRootId?, alsoSentToRoom, mentions[], editedAt?, deletedAt?, createdAt, botTurnId? |
 | **Reaction** | messageId, memberId, emoji |
-| **Thread** | rootMessageId, replyCount, lastReplyAt, participantIds (derived) |
+| **Thread** | rootMessageId, replyCount, lastReplyAt, threadTitle? (1–120 chars, on the root; set by a member or by T3 Code's generated title, a member's name wins), participantIds (derived) |
 | **InboxItem** | id, personId, kind `mention \| reply \| approval \| invite`, refs, createdAt, readAt? |
 | **Connector** | id, ownerId, name (machine name), t3Version, lastSeenAt, revokedAt? |
 | **Bot** | id, ownerId, handle, displayName, connectorId, t3ProjectId, t3ProjectName, provider?, model?, replyIn `mention \| mention-or-reply`, createdAt |
@@ -185,8 +185,11 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 | `me.get` | – | Person, Status |
 | `me.setStatus` | custom `{ emoji?, text?, until? }`, dnd? | Status |
 | `people.search` | query (≥ 2 chars), limit ≤ 20 | Person[] |
-| `home.list` | – | ConversationSummary[] (chats, group chats, Groups, bot-chats) |
-| `groups.create` | name, firstRoomName = "general" | Group, Room |
+| `home.list` | – | ConversationSummary[] (chats, Groups, bot-chats; a one-room Group carries `singleRoomConversationId`) |
+| `groups.create` | name, firstRoomName = "general", memberIds (people, optional) | Group, Room |
+| `groups.update` | groupId, name (owner or admin) | Group |
+| `groups.setPhoto` | groupId, photo `{ contentType, data }` (base64, ≤ 512 KB, 512 px square) \| null (owner or admin; needs S3, else `Invalid`) | Group |
+| `groups.photo` | groupId | GroupPhoto (any member) |
 | `groups.get` | groupId | Group, Section[], Room[], members (with status), per-room unread |
 | `groups.createSection` / `groups.createRoom` / `groups.renameRoom` / `groups.moveRoom` | … | Section / Room |
 | `groups.createInvite` | groupId, expiresIn ≤ 30 days, maxUses? | Invite |
@@ -194,13 +197,13 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 | `groups.addBot` | groupId, botId (owner only) | GroupMember |
 | `groups.leave` / `groups.removeMember` | … | void |
 | `chats.open` | personId | Conversation |
-| `groupChats.create` | personIds (2–49), title? | Conversation |
 | `messages.list` | conversationId, before? seq, limit ≤ 100 | Message[] (main flow only: no thread replies unless `alsoSentToRoom`) |
 | `messages.send` | conversationId, body, clientId (idempotency), threadRootId?, alsoSentToRoom? | Message |
 | `messages.edit` | messageId, body (author only) | Message |
 | `messages.delete` | messageId (author or Group admin) | void |
 | `messages.react` / `messages.unreact` | messageId, emoji | void |
 | `threads.list` | rootMessageId, before?, limit | Message[] |
+| `threads.rename` | rootMessageId, title \| null (any member; null clears) | Message (the root; pushes `MessageUpserted`) |
 | `conversations.markRead` | conversationId, seq | void |
 | `inbox.list` | before?, limit | InboxItem[] |
 | `inbox.markRead` | ids | void |
@@ -262,8 +265,8 @@ offline (connector down): queued triggers wait; status "off, messages wait"
 Triggers are stored as `bot_turns` rows in state `queued`, so the queue survives a restart. A turn lost in flight by a restart becomes `interrupted`.
 
 - A Bot never writes in the main flow. A turn's **thread root** is the trigger message if it is top-level, else the root of the thread it is in; it is stored on `bot_turns.thread_root_id`, and every message of the turn (reply, steps, approval card, "busy" notice) has `threadRootId` = that root. A requeued or restarted turn keeps it.
-- Maps each Nawah **thread** to one T3 thread: the first turn of a thread creates it (`thread.create` with the Bot's project, titled `Nawah · <first 60 chars of the root message>`; in a room `Nawah · #<room> · …`, in a group chat `Nawah · chat · …`), and later turns in that thread send `message.dispatch` to it. A new top-level message starts a new Nawah thread and so a new T3 thread.
-- Prompt sent to T3: the trigger message, plus context. In a bot-chat, nothing else is needed (T3 keeps the history). In a room or group chat, a turn from a top-level mention includes the last 20 main-flow messages since the Bot's previous turn in that conversation, as `name: text` lines. A turn inside a thread includes that thread's messages (root and replies, not the Bot's own) since the Bot's previous trigger in that thread, at most 20; the first turn in a thread someone else started includes the thread so far.
+- Maps each Nawah **thread** to one T3 thread: the first turn of a thread creates it (`thread.create` with the Bot's project, created with the placeholder title `Nawah · <where> · <first 60 chars of the root message> thread 1` (T3's placeholder rule is `/ thread \d+$/`) and a first `message.dispatch` carrying `titleSeed`, so T3 Code replaces it with a title from the user's title model; the connector forwards T3's title as `ThreadTitled`), and later turns in that thread send `message.dispatch` to it. A new top-level message starts a new Nawah thread and so a new T3 thread.
+- Prompt sent to T3: the trigger message, plus context. In a bot-chat, nothing else is needed (T3 keeps the history). In a room, a turn from a top-level mention includes the last 20 main-flow messages since the Bot's previous turn in that conversation, as `name: text` lines. A turn inside a thread includes that thread's messages (root and replies, not the Bot's own) since the Bot's previous trigger in that thread, at most 20; the first turn in a thread someone else started includes the thread so far.
 - The reply is a Nawah Message authored by the Bot, created when the turn starts (empty body, `botTurnId` set) in the turn's thread. `bot.stream` deltas fill it, and it is finalized at the end. Tool steps are compact step messages in the same thread (threads are one level deep), grouped under their reply by the `BotStep` event's `replyMessageId`.
 - Status: `working` while a turn runs, `needs-you` while any approval is pending, `off` while no connector is up, `idle` otherwise.
 
@@ -316,9 +319,9 @@ The connector is the RPC client and the Nawah server is the server. Commands flo
 | Method | Direction | Payload |
 |---|---|---|
 | `connector.hello` | C → S | machineName, t3Version, connectorVersion → `{ connectorId }` |
-| `connector.commands` | S → C stream | `ListProjects`, `StartTurn { turnId, t3ThreadId \| null, projectId, text, title }`, `Respond { turnId, t3ThreadId, requestId, decision }`, `Stop { turnId, t3ThreadId }`; each with a `commandId` |
+| `connector.commands` | S → C stream | `ListProjects`, `StartTurn { turnId, t3ThreadId \| null, projectId, text, title, titleSeed? }`, `Respond { turnId, t3ThreadId, requestId, decision }`, `Stop { turnId, t3ThreadId }`; each with a `commandId` |
 | `connector.result` | C → S | `{ commandId, ok, error, projects?, t3ThreadId? }` |
-| `connector.turnEvent` | C → S | `Text { text }` (the **full** reply so far, not a delta), `Step { step }` (sent once), `ApprovalRequested { requestId, tool, summary, detail }` (`tool` is T3's request kind, e.g. `command`; the command is in `summary`), `Completed { text }`, `Failed { reason }`, `Stopped` |
+| `connector.turnEvent` | C → S | `Text { text }` (the **full** reply so far, not a delta), `Step { step }` (sent once), `ApprovalRequested { requestId, tool, summary, detail }` (`tool` is T3's request kind, e.g. `command`; the command is in `summary`), `Completed { text }`, `Failed { reason }`, `Stopped`, `ThreadTitled { title }` (T3's generated title; the server names the thread root with it unless a member did, and republishes the root) |
 
 Each command has an id. The connector answers each command exactly once; the server waits for the result with a timeout (`ListProjects` 15 s, `StartTurn` 60 s, `Respond` and `Stop` 20 s). `ConnectorOffline` is not in `ApiError`, so a person asking for projects or an answer while their computer is down gets `Invalid("Your computer is offline")`.
 
@@ -361,15 +364,27 @@ Per Rat Stack: each feature owns a Model, Messages, `update`, and named Commands
 | Screen | Content |
 |---|---|
 | Sign in / sign up | email, password, handle, display name |
-| Shell (desktop) | **list** (chats, group chats, Groups, Bots; unread badges, @ marker, status dots) · **rooms sidebar** (Group header + menu: Invite, Members, Add room, Add Bot, Leave; Sections with rooms) · **conversation** · optional **thread panel** on the right. Resizable list (collapse below 240 px is "later") |
+| Shell (desktop) | **list** (chats, Groups, Bots; unread badges, @ marker, status dots) · **rooms sidebar** (Group header + menu: Settings, Invite, Members, Add room, Add Bot, Leave; Sections with rooms; hidden while the Group has one room, which opens straight into its conversation) · **conversation** · optional **thread panel** on the right. Resizable list (collapse below 240 px is "later") and resizable thread panel (drag its left edge; 320 px to 60% of the window; remembered per browser) |
 | Shell (mobile ≤ 767 px) | stacked: list → rooms → conversation, with Back. Bottom bar: Chats, Inbox, Me |
-| Conversation | message list (day dividers, grouped by author, edit/delete/react menu, thread reply count), composer with @mention picker (people and Bots in this conversation), "Also send to room" in threads |
+| Conversation | **bubbles**: my messages on the right in the accent color, others on the left with avatar and name (name on the first of a run; same author within 5 min groups). Day dividers, edit/delete/react menu, thread reply count. Bot steps and approval cards stay cards. Bodies render Markdown (§10.5). Composer with @mention picker (people and Bots in this conversation), "Also send to room" in threads. A one-room Group's header shows the Group photo and name, and a menu: Settings, Add room, Invite, Add Bot, Leave |
+| Group settings | popup: photo (cropped square, resized to 512 px), name, members (people and Bots, with role). Owner and admins edit; members see it read-only. Without S3 a photo change shows "Group photos need a bucket (S3_*)" |
 | Bot chat | header with avatar-as-status, state in words, "Runs on: <machine> · <project>"; a "needs you" strip while approvals are pending; reply streams in a thread, with its steps in the same thread; Stop button while working |
 | Approval card | Bot, what it wants to do (tool, command or path), **Allow once · Always allow · Deny**; others see "Waiting for <owner>" |
 | Inbox | mentions, replies to me, approvals, invites; click opens the message |
 | Me | status (online/away/DND + custom with emoji and "clear after"), theme, My computers (connectors list, Connect this computer, Revoke), My Bots (create, settings, Always-allow rules) |
-| New | chat with a person, group chat, Group, Bot |
+| New | chat with a person, Group (name, optional people, first room `general`), Bot. The link is labelled "New Chat, Group or Bot" |
 | Join | `#/join/<code>` → Group preview → Join |
+
+### 10.3.1 Markdown (`packages/client/src/markdown.ts`)
+
+Message bodies stay Markdown source (≤ 8,000 chars). The same code serves web and mobile.
+
+| Piece | Behavior |
+|---|---|
+| Read | `parseMarkdown`: CommonMark + GFM (headings, bold, italic, strike, inline and fenced code, links, lists, task lists, quotes, tables, hr) into a typed tree the views render. @mentions still render as mentions. Never HTML: raw tags show as text |
+| Write, inline | `highlightMarkdown`: the composer styles Markdown as you type, markers kept and dimmed. The text stays the source |
+| Write, selection | A floating menu on selected text: bold, italic, strike, code, link (`applyFormat`) |
+| Write, full editor | A composer button opens a larger editor: toolbar (bold, italic, strike, code, link, bullet, numbered, quote, code block), ⌘/Ctrl+B, I, K, E, ⇧X (strike), same live styling, no preview pane. Send from it, or collapse keeping the draft |
 
 ### 10.4 Mobile app (`apps/mobile`)
 
@@ -409,6 +424,8 @@ Indexes v0 needs:
 - `participants (member_id)`, `group_members (member_id)`.
 - `inbox_items (person_id, created_at desc)` partial where `read_at is null`.
 - `bot_turns (bot_id, state)`; `approvals (bot_id, state)`.
+
+Group photos live in an S3-compatible bucket (`S3_*`, optional), never in Postgres; `groups.photo_updated_at` is the cache key. Migration `0007_groups_only` turns each group chat into a one-room Group (room `general`, same conversation id, the earliest person owns it, every other person is admin) and drops group chats with no person left. Migration `0008_thread_titles` adds the thread name and who set it (`member` or `t3`).
 
 Every list query is paged (limit ≤ 100) and scoped by the caller's membership. No query reads a whole table.
 
@@ -475,7 +492,12 @@ After v0, one slice per day: voice rooms, forums, Bot permissions, files, search
 1. **Repo:** build in this repo on a clean branch `feat/nawah-v0` from `main`. The earlier rat-stack clone (`chore/clone-ratstack-template`) and the prototype branch stay as they are; the prototype is read with `git show prototype/nawah-ux:<path>`.
 2. **Hosting:** everything runs on this machine for now: Postgres in Docker, the Nawah server, the web app, the connector and the local T3 (`t3` v0.1.16).
 3. **Bot permissions:** no permission system in v0. Any member of a conversation the Bot is in can trigger it with an @mention. Approvals still go to the Bot owner. A permission system (who may use a Bot, `Group.botSharing`) is a later day. This replaces the owner-only rule in §13.
-4. **Bots answer in threads (2026-12-15):** a Bot never replies in the main flow. Opening a Bot shows its last active thread, and you can switch or start a new one; in a Group or group chat every new message that mentions the Bot starts a thread and the Bot answers there.
+4. **Bots answer in threads (2026-12-15):** a Bot never replies in the main flow. Opening a Bot shows its last active thread, and you can switch or start a new one; in a Group every new message that mentions the Bot starts a thread and the Bot answers there.
+
+5. **Groups replace group chats (2026-12-17):** no `group-chat` kind and no `groupChats.create`. New Group = name, optional people, first room. A one-room Group opens straight into its room and hides the rooms sidebar until a 2nd room. Existing group chats became one-room Groups in migration 0007.
+6. **Group photos in S3 (2026-12-17):** the client crops and resizes to 512 px (≤ 512 KB); the server keeps the image in an S3-compatible bucket and the timestamp in Postgres. Without a bucket, `groups.setPhoto` fails with "Group photos need a bucket (S3_*)" and everything else works.
+7. **Markdown (2026-12-17):** messages are Markdown source, rendered as CommonMark + GFM and never as HTML. The composer styles it live, with a selection menu and a full editor (§10.3.1).
+8. **Thread names (2026-12-17):** a thread root can carry a name. Any member renames it (`threads.rename`); a T3 Code generated title names it only if no member did. Migration 0008.
 
 ## 19. Drift from the stack contract (recorded, not silent)
 
