@@ -249,7 +249,9 @@ describe("Bot chat in single mode", () => {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, world("single", { flow }))
       // The room's capsules: the Bot in the title capsule, New conversation an icon in the actions capsule.
-      s.expect(Locator.inside(Locator.attr("data-title"), HtmlLocator.role("heading", { name: "Atlas" }))).toExist()
+      s.expect(
+        Locator.inside(Locator.attr("data-title"), HtmlLocator.role("button", { name: "Atlas, Bot settings" })),
+      ).toExist()
       s.expect(
         Locator.inside(Locator.attr("data-header-actions"), HtmlLocator.role("button", { name: "New conversation" })),
       ).toExist()
@@ -268,7 +270,7 @@ describe("Bot settings: chat mode", () => {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const m = world("threads")
       ackComposers(s, m)
-      s.click(inPane(HtmlLocator.role("button", { name: "Bot settings" }))).expectExact(
+      s.click(inPane(HtmlLocator.role("button", { name: "Atlas, Bot settings" }))).expectExact(
         C.LoadRules.make({ botId: "b_atlas" }),
         C.LoadModels.make({ connectorId: "k1" }),
       )

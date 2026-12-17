@@ -80,3 +80,40 @@ export const BackPill = (h: H, href: string) =>
     .attrs({ href, "aria-label": t("common.back") })
     .class("glass-pill flex w-12 shrink-0 items-center justify-center md:hidden")
     .children(Icon(h, "back", 20))
+
+/**
+ * Who the chat is with, the same in every top bar (DM, Group, Bot): photo, name, one line under it. The whole title is
+ * one button (Telegram): it opens the profile, or the settings of a Group or Bot of mine. No separate gear.
+ */
+export const ChatTitle = (
+  h: H,
+  o: {
+    avatar: View.Input<Message>
+    name: string
+    /** After the name: a Bot badge, a "› thread" crumb. */
+    after?: View.Input<Message>
+    sub: View.Input<Message>
+    /** The sub line is live state (a Bot's), read out as it changes. */
+    live?: boolean
+    label: string
+    onClick: Message
+  },
+) =>
+  h.button
+    .attrs({ type: "button", title: o.label, "aria-label": `${o.name}, ${o.label}`, "data-chat-title": "" })
+    .class(
+      "-my-1 -ms-1 flex min-w-0 flex-1 items-center gap-3 rounded-full py-1 ps-1 pe-2 text-start hover:bg-[var(--hover)]",
+    )
+    .on("click", o.onClick)
+    .children(
+      o.avatar,
+      h.span.class("min-w-0 flex-1").children(
+        h.span
+          .class("flex min-w-0 items-center gap-1.5 text-[17px] font-semibold")
+          .children(h.span.attr("dir", "auto").class("truncate").children(o.name), o.after ?? null),
+        h.span
+          .attrs({ dir: "auto", ...(o.live ? { role: "status", "aria-live": "polite" } : {}) })
+          .class("block truncate text-xs font-normal text-[var(--muted)]")
+          .children(o.sub),
+      ),
+    )

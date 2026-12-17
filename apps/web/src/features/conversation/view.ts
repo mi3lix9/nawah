@@ -56,7 +56,7 @@ import { PersonAvatar, WhoAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
 import { MembersButton } from "./members.ts"
 import { SearchField } from "./search.ts"
-import { BackPill, RoomCrumbs, ThreadCrumb, TopBar } from "./topbar.ts"
+import { BackPill, ChatTitle, RoomCrumbs, ThreadCrumb, TopBar } from "./topbar.ts"
 import { BotChatHeader } from "../bot/chat.ts"
 import { Swipe } from "../../platform/swipe.ts"
 import { Markdown, mentionedHandles } from "./markdown.ts"
@@ -142,21 +142,15 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
     h,
     [BackPill(h, AppRoute.Home.href())],
     [
-      other ? PersonAvatar(h, model, other.person, { size: 40, dot: presence }) : null,
-      h.div.class("min-w-0").children(
-        h.h2
-          .attr("dir", "auto")
-          .class("truncate text-[17px] font-semibold")
-          .children(other?.person.displayName ?? t("home.chat")),
-        h.p
-          .attr("dir", "auto")
-          .class("truncate text-xs text-[var(--muted)]")
-          .children(
-            [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
-              .filter(Boolean)
-              .join(" · "),
-          ),
-      ),
+      ChatTitle(h, {
+        avatar: other ? PersonAvatar(h, model, other.person, { size: 40, dot: presence }) : null,
+        name: other?.person.displayName ?? t("home.chat"),
+        sub: [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
+          .filter(Boolean)
+          .join(" · "),
+        label: t("profile.title"),
+        onClick: other ? Message.ClickedProfile({ memberId: other.person.id }) : Message.Ignored(),
+      }),
     ],
     [ThreadsControl(h, model, c.id, null), ...search],
   )

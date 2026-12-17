@@ -417,14 +417,27 @@ button:not(:disabled) {
   .group-card .sidebar-inner {
     width: var(--list-w);
   }
-  /* The peek covers the card's whole body, rail and second column (72px rail + 16rem), and no further. */
-  .group-card [data-rail="collapsed"] .sidebar-inner {
-    width: calc(72px + 16rem);
-  }
+  /* The peek opens to the pinned list's width, over the second column exactly when there is one. One glass layer at
+     a time, so it is exactly as see-through as the pinned card: while it is open the card steps back (no glass, its
+     second column hidden) and the peek carries the card's glass and shadow. */
   .group-card [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .sidebar-panel {
-    width: calc(72px + 16rem);
+    width: var(--list-w);
     border-radius: var(--radius-xl);
-    background: var(--bg);
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    box-shadow:
+      0 0 0 1px var(--glass-border),
+      var(--glass-shadow);
+  }
+  .group-card:has([data-rail="collapsed"]:is(:hover, :has(:focus-visible))) {
+    background: transparent;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
+  .group-card:has([data-rail="collapsed"]:is(:hover, :has(:focus-visible))) [data-pane="rooms"] {
+    visibility: hidden;
   }
   .group-card [data-pane="rooms"] {
     border-inline-start: 1px solid var(--glass-border);
@@ -611,8 +624,10 @@ button:not(:disabled) {
     transform: scale(0.98);
   }
 }
+/* Backwards, not both: a finished opacity animation left in place would make the sidebar card a backdrop root, and
+   the peek's glass could no longer blur the chat behind it. */
 .enter-slide {
-  animation: enter-from-start var(--dur-2) var(--ease-out) both;
+  animation: enter-from-start var(--dur-2) var(--ease-out) backwards;
 }
 .enter-end {
   animation: enter-from-end var(--dur-2) var(--ease-out) both;

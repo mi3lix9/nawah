@@ -83,8 +83,7 @@ describe("Arabic", () => {
         const route = AppRoute.Conversation({ params: { conversationId: "c1" } })
         const s = yield* HtmlScene.make(App, { ...props, route })
         ackComposers(s, signedIn(route))
-        // The rail's Chats row (its title is the tooltip; the phone's tab bar has none).
-        s.expect(Locator.and(HtmlLocator.role("link", { name: "المحادثات" }), Locator.attr("title"))).toExist()
+        // The rail is the same list narrowed: its search is there, faded until the peek.
         s.expect(HtmlLocator.role("searchbox", { name: "ابحث عن محادثة أو مجموعة" })).toExist()
         s.expect(HtmlLocator.role("button", { name: "إرسال" })).toExist()
         s.expect(Locator.text("ردّان", { exact: true })).toExist()

@@ -848,7 +848,7 @@ describe("thread panel width", () => {
   })
 
   it("beside the rooms sidebar the cap is smaller, for the drag and the keyboard nudge alike (T7)", () => {
-    // 1280 − 340 list − 256 rooms − 360 main = 324.
+    // 1280 − 340 list − 268 rooms (the list width less the 72px rail) − 360 main = 312, under the 320 floor.
     const s = Story.start(App, { ...props, windowWidth: 1280 }).given({
       ...initialModel({ ...props, windowWidth: 1280 }),
       // The chat list opened beside the rooms (closed by default there).
@@ -861,11 +861,11 @@ describe("thread panel width", () => {
         groups: { g_1: { ...(familyView("member") as object), rooms: [room(1), room(2)] } as never },
       },
     })
-    // At the cap a nudge moves nothing and saves nothing; the panel shows 324.
+    // At the cap a nudge moves nothing and saves nothing; the panel shows 320.
     s.send(Message.NudgedThreadEdge({ by: 20 })).expectNone()
-    assert.strictEqual(fitThreadWidth(s.model, s.model.ui.threadWidth), 324)
+    assert.strictEqual(fitThreadWidth(s.model, s.model.ui.threadWidth), 320)
     s.send(Message.StartedThreadDrag({ x: 900 })).send(Message.DraggedThreadEdge({ x: 0 }))
-    assert.strictEqual(s.model.ui.threadWidth, 324)
+    assert.strictEqual(s.model.ui.threadWidth, 320)
   })
 
   it("keeps the remembered width and only shows it clamped to the window, so widening brings it back (T7)", () => {
@@ -882,11 +882,11 @@ describe("thread panel width", () => {
   })
 
   it("a nudge or drag starts from the width shown, not a wider remembered one (T7)", () => {
-    // Remembered 600, but beside the rooms sidebar at 1280 only 324 fits.
-    const s = Story.start(App, { ...props, windowWidth: 1280, threadWidth: 600 }).given({
-      ...initialModel({ ...props, windowWidth: 1280, threadWidth: 600 }),
+    // Remembered 600, but beside the rooms sidebar at 1292 only 324 fits (1292 − 340 − 268 − 360).
+    const s = Story.start(App, { ...props, windowWidth: 1292, threadWidth: 600 }).given({
+      ...initialModel({ ...props, windowWidth: 1292, threadWidth: 600 }),
       // The chat list opened beside the rooms (closed by default there).
-      ui: { ...initialModel({ ...props, windowWidth: 1280, threadWidth: 600 }).ui, groupListOpen: true },
+      ui: { ...initialModel({ ...props, windowWidth: 1292, threadWidth: 600 }).ui, groupListOpen: true },
       boot: "signed-in",
       connection: "online",
       route: AppRoute.Room({ params: { groupId: "g_1", roomId: "r_1" } }),
