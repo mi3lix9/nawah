@@ -1,6 +1,6 @@
 import type { Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { canDeleteAll, copyText, selectable } from "./selection.ts"
+import { canDeleteAll, copyText, forwardTargets, oldestFirst, selectable, toggleId } from "./selection.ts"
 import { emptyStore, type Store } from "./store.ts"
 
 const msg = (over: Partial<Record<keyof Message, unknown>>): Message =>
@@ -29,6 +29,7 @@ describe("selectable", () => {
     assert.isTrue(selectable(msg({})))
     assert.isTrue(selectable(msg({ kind: "bot-reply" })))
     assert.isFalse(selectable(msg({ deletedAt: 5 })))
+    assert.isFalse(selectable(msg({ kind: "bot-reply", streaming: true })))
     for (const kind of ["approval", "bot-step", "bot-html", "system"] as const)
       assert.isFalse(selectable(msg({ kind })))
   })
@@ -61,5 +62,77 @@ describe("copyText", () => {
       time,
     )
     assert.strictEqual(out, "Ali, t1:\nhi\n\nBen, t2:\nyo")
+  })
+})
+
+describe("toggleId and oldestFirst", () => {
+  it("adds in tap order, removes, and the last one out ends selection", () => {
+    assert.deepStrictEqual(toggleId(["a"], "b"), ["a", "b"])
+    assert.deepStrictEqual(toggleId(["a", "b"], "a"), ["b"])
+    assert.isNull(toggleId(["a"], "a"))
+  })
+  it("orders by seq", () => {
+    assert.deepStrictEqual(
+      oldestFirst([msg({ id: "b", seq: 2 }), msg({ id: "a", seq: 1 })]).map((m) => m.id),
+      ["a", "b"],
+    )
+  })
+})
+
+describe("forwardTargets", () => {
+  const person = { person: { id: "p_sara", displayName: "Sara Haddad" } }
+  const chatRow = (id: string, kind = "chat") => ({
+    type: "conversation",
+    conversation: { id, kind, groupId: null, roomId: null, title: null, createdAt: 0 },
+    members: {
+      people: [person],
+      bots: kind === "bot-chat" ? [{ bot: { id: "b_atlas", displayName: "Atlas" } }] : [],
+    },
+  })
+  const groupRow = (id: string, name: string, single: string | null) => ({
+    type: "group",
+    group: { id, name },
+    singleRoomConversationId: single,
+  })
+  const room = (conversationId: string, name: string, position: number) => ({
+    room: { conversationId, name, sectionId: null, position, icon: null },
+  })
+  const store = {
+    ...emptyStore,
+    home: [
+      chatRow("c_sara"),
+      chatRow("c_bot", "bot-chat"),
+      groupRow("g1", "Team", null),
+      groupRow("g2", "Family", "c_fam"),
+    ],
+    groups: {
+      g1: {
+        group: { id: "g1", name: "Team" },
+        sections: [],
+        rooms: [room("c_dev", "dev", 2), room("c_gen", "general", 1)],
+      },
+    },
+  } as unknown as Store
+  it("lists my Chats (Bot chats too), each Room in sidebar order, a one-room Group by its name", () => {
+    assert.deepStrictEqual(
+      forwardTargets(store, "").map((x) => [x.conversationId, x.title, x.sub, x.memberId]),
+      [
+        ["c_sara", "Sara Haddad", null, "p_sara"],
+        ["c_bot", "Atlas", null, "b_atlas"],
+        ["c_gen", "general", "Team", null],
+        ["c_dev", "dev", "Team", null],
+        ["c_fam", "Family", null, null],
+      ],
+    )
+  })
+  it("searches title and Group name, any case", () => {
+    assert.deepStrictEqual(
+      forwardTargets(store, "TEAM").map((x) => x.conversationId),
+      ["c_gen", "c_dev"],
+    )
+    assert.deepStrictEqual(
+      forwardTargets(store, "sar").map((x) => x.conversationId),
+      ["c_sara"],
+    )
   })
 })

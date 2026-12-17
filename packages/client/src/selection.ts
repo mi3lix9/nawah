@@ -2,10 +2,64 @@
 import type { Message } from "@nawah/contracts"
 import { messageText } from "./html.ts"
 import { sameId } from "./live.ts"
+import { homeRowTitle, orderedRooms } from "./select.ts"
 import type { Store } from "./store.ts"
 
-/** Only undeleted text and Bot replies can be selected (and so copied, forwarded or deleted). */
-export const selectable = (m: Message) => m.deletedAt === null && (m.kind === "text" || m.kind === "bot-reply")
+/** Only finished, undeleted text and Bot replies can be selected (and so copied, forwarded or deleted). */
+export const selectable = (m: Message) =>
+  m.deletedAt === null && !m.streaming && (m.kind === "text" || m.kind === "bot-reply")
+
+/** A tap while selecting: in or out, in tap order; unselecting the last one ends selection (null). */
+export const toggleId = (ids: ReadonlyArray<string>, id: string): ReadonlyArray<string> | null => {
+  const next = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]
+  return next.length === 0 ? null : next
+}
+
+/** The order `messages.forward` and Copy use: oldest first. */
+export const oldestFirst = (messages: ReadonlyArray<Message>) => [...messages].sort((a, b) => a.seq - b.seq)
+
+export interface ForwardTarget {
+  readonly conversationId: string
+  readonly kind: "chat" | "room"
+  readonly title: string
+  /** A Room's Group name; null for a Chat or a one-room Group. */
+  readonly sub: string | null
+  /** A Chat's other person or Bot, for its photo; null for a Room. */
+  readonly memberId: string | null
+  /** A Room's icon (emoji), if it has one. */
+  readonly icon: string | null
+}
+
+/**
+ * Where Forward can send, in Home order: my Chats (Bot chats too), then each Group's Rooms in sidebar order, a
+ * one-room Group (or one not loaded yet) by its Group's name, as Home shows it. `query` matches title or Group.
+ */
+export const forwardTargets = (store: Store, query: string): ReadonlyArray<ForwardTarget> => {
+  const all = store.home.flatMap((r): ReadonlyArray<ForwardTarget> => {
+    if (r.type === "conversation") {
+      const memberId = r.members.bots[0]?.bot.id ?? r.members.people[0]?.person.id ?? null
+      return [
+        { conversationId: r.conversation.id, kind: "chat", title: homeRowTitle(r), sub: null, memberId, icon: null },
+      ]
+    }
+    const g = store.groups[r.group.id]
+    if (g && g.rooms.length > 1)
+      return orderedRooms(g).map((x) => ({
+        conversationId: x.room.conversationId,
+        kind: "room",
+        title: x.room.name,
+        sub: r.group.name,
+        memberId: null,
+        icon: x.room.icon ?? null,
+      }))
+    const only = g?.rooms[0]?.room.conversationId ?? r.singleRoomConversationId
+    return only
+      ? [{ conversationId: only, kind: "room", title: r.group.name, sub: null, memberId: null, icon: null }]
+      : []
+  })
+  const q = query.trim().toLowerCase()
+  return q ? all.filter((x) => `${x.title} ${x.sub ?? ""}`.toLowerCase().includes(q)) : all
+}
 
 /** Mine, or anyone's as the Group's owner or admin (server: MessageService.delete). */
 export const canDeleteAll = (store: Store, messages: ReadonlyArray<Message>): boolean => {
@@ -24,7 +78,6 @@ export const copyText = (
   name: (memberId: string) => string,
   time: (t: number) => string,
 ) =>
-  [...messages]
-    .sort((a, b) => a.seq - b.seq)
+  oldestFirst(messages)
     .map((m) => `${name(m.authorId)}, ${time(m.createdAt)}:\n${messageText(m)}`)
     .join("\n\n")
