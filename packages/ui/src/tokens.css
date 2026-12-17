@@ -2,15 +2,15 @@
    the system when [data-theme="system"]. Tailwind maps its colors onto these. */
 :root {
   --bg: #ffffff;
-  --surface: #f6f7f7;
-  --surface-2: #eef1f1;
-  --hover: #f0f3f3;
-  --selected: #dcedeb;
-  --ink: #111414;
-  --ink-2: #3c4444;
-  --muted: #636c6c;
-  --rule: #e4e8e8;
-  --rule-strong: #cfd6d6;
+  --surface: #fafafa;
+  --surface-2: #f4f4f5;
+  --hover: #f4f4f5;
+  --selected: #ebebed;
+  --ink: #09090b;
+  --ink-2: #3f3f46;
+  --muted: #66666e;
+  --rule: #e4e4e7;
+  --rule-strong: #d4d4d8;
   --accent: #0f766e;
   --accent-ink: #ffffff;
   --accent-soft: #e3f2f0;
@@ -28,22 +28,22 @@
   --bot-soft: #ecebfd;
   --bubble-me: #111414;
   --bubble-me-ink: #ffffff;
-  --shadow: 0 8px 30px rgb(0 0 0 / 0.12);
-  --radius: 12px;
+  --shadow: 0 10px 15px -3px rgb(0 0 0 / 0.08), 0 4px 6px -4px rgb(0 0 0 / 0.08);
+  --radius: 10px;
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
-  --bg: #0f1212;
-  --surface: #161a1a;
-  --surface-2: #1d2222;
-  --hover: #1f2525;
-  --selected: #173a37;
-  --ink: #eef2f2;
-  --ink-2: #c7cfcf;
-  --muted: #8f9a9a;
-  --rule: #262d2d;
-  --rule-strong: #343d3d;
+  --bg: #0a0a0a;
+  --surface: #171717;
+  --surface-2: #262626;
+  --hover: #262626;
+  --selected: #2e2e30;
+  --ink: #fafafa;
+  --ink-2: #d4d4d8;
+  --muted: #a1a1aa;
+  --rule: #27272a;
+  --rule-strong: #3f3f46;
   --accent: #2dd4bf;
   --accent-ink: #062723;
   --accent-soft: #123532;
@@ -57,22 +57,22 @@
   --bot-soft: #232448;
   --bubble-me: #e8eeee;
   --bubble-me-ink: #0f1212;
-  --shadow: 0 8px 30px rgb(0 0 0 / 0.5);
+  --shadow: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5);
   color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
-    --bg: #0f1212;
-    --surface: #161a1a;
-    --surface-2: #1d2222;
-    --hover: #1f2525;
-    --selected: #173a37;
-    --ink: #eef2f2;
-    --ink-2: #c7cfcf;
-    --muted: #8f9a9a;
-    --rule: #262d2d;
-    --rule-strong: #343d3d;
+    --bg: #0a0a0a;
+    --surface: #171717;
+    --surface-2: #262626;
+    --hover: #262626;
+    --selected: #2e2e30;
+    --ink: #fafafa;
+    --ink-2: #d4d4d8;
+    --muted: #a1a1aa;
+    --rule: #27272a;
+    --rule-strong: #3f3f46;
     --accent: #2dd4bf;
     --accent-ink: #062723;
     --accent-soft: #123532;
@@ -86,7 +86,7 @@
     --bot-soft: #232448;
     --bubble-me: #e8eeee;
     --bubble-me-ink: #0f1212;
-    --shadow: 0 8px 30px rgb(0 0 0 / 0.5);
+    --shadow: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5);
     color-scheme: dark;
   }
 }

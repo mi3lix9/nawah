@@ -96,9 +96,9 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "warn
 
 const variants: Record<ButtonVariant, string> = {
   primary: "bg-[var(--ink)] text-[var(--bg)] hover:opacity-90",
-  secondary: "border border-[var(--rule-strong)] bg-[var(--bg)] text-[var(--ink)] hover:bg-[var(--hover)]",
+  secondary: "border border-[var(--rule)] bg-[var(--bg)] text-[var(--ink)] shadow-xs hover:bg-[var(--hover)]",
   ghost: "text-[var(--ink-2)] hover:bg-[var(--hover)]",
-  danger: "border border-[var(--rule-strong)] text-[var(--danger)] hover:bg-[var(--danger-soft)]",
+  danger: "border border-[var(--rule)] text-[var(--danger)] shadow-xs hover:bg-[var(--danger-soft)]",
   warn: "bg-[var(--warn)] text-[var(--warn-ink)] hover:opacity-90",
 }
 
@@ -109,7 +109,7 @@ export const Button = <M>(h: Html.H<M>, variant: ButtonVariant = "secondary") =>
   h.button
     .attr("type", "button")
     .class(
-      "inline-flex h-9 items-center justify-center gap-1.5 rounded-full px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50",
+      "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-4 text-sm font-medium whitespace-nowrap transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50",
       variants[variant],
     )
 
@@ -121,7 +121,7 @@ export const IconButton = <M>(
     .attr("type", "button")
     .attrs({ "aria-label": o.label, title: o.label })
     .class(
-      "inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)]",
+      "inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)]",
     )
     .children(Icon(h, o.icon, o.size ?? 20))
 
@@ -135,7 +135,7 @@ export const Sheet = <M>(
     .modal(o.open)
     .on("cancel", o.onCancel)
     .class(
-      "m-auto w-[min(560px,calc(100vw-24px))] max-h-[85vh] overflow-auto rounded-2xl border border-[var(--rule)] bg-[var(--bg)] p-0 text-[var(--ink)] shadow-[var(--shadow)] backdrop:bg-black/40 max-md:mb-0 max-md:w-full max-md:rounded-b-none",
+      "m-auto w-[min(560px,calc(100vw-24px))] max-h-[85vh] overflow-auto rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-0 text-[var(--ink)] shadow-[var(--shadow)] backdrop:bg-black/50 backdrop:backdrop-blur-[2px] max-md:mb-0 max-md:w-full max-md:rounded-b-none",
       o.full === true &&
         "max-md:m-0 max-md:h-dvh max-md:max-h-none max-md:max-w-none max-md:rounded-none max-md:border-0 max-md:shadow-none",
     )
@@ -145,7 +145,7 @@ export const Menu = <M>(h: Html.H<M>, label: string) =>
   h.div
     .attrs({ role: "menu", "aria-label": label })
     .class(
-      "z-30 min-w-44 overflow-hidden rounded-xl border border-[var(--rule)] bg-[var(--bg)] py-1 text-sm shadow-[var(--shadow)]",
+      "z-30 min-w-44 overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-1 text-sm shadow-[var(--shadow)]",
     )
 
 export const MenuItem = <M>(
@@ -156,7 +156,7 @@ export const MenuItem = <M>(
     .attr("type", "button")
     .attr("role", "menuitem")
     .class(
-      "flex w-full items-center gap-2 px-3 py-2 text-start hover:bg-[var(--hover)]",
+      "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] [&_svg]:text-[var(--muted)]",
       o.danger === true && "text-[var(--danger)]",
     )
     .children(o.icon ? Icon(h, o.icon, 16) : null, o.label)
