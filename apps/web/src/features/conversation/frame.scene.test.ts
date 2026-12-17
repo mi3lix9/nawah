@@ -77,6 +77,15 @@ describe("top bar", () => {
     }),
   )
 
+  it.effect("the room's title opens its settings", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, inRoom())
+      s.click(Locator.inside(Locator.attr("data-title"), HtmlLocator.role("button", { name: /founders/ })))
+      s.expect(HtmlLocator.role("form", { name: "Room settings" })).toExist()
+    }),
+  )
+
   it.effect("search says where it looks; on a phone it's an icon until opened", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })

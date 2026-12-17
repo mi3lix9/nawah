@@ -101,19 +101,34 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
             ),
           ]
         : [
-            h.span
+            // The room's title opens its settings (admins) or the Group's (members), Telegram-style.
+            h.button
+              .attrs({ type: "button", title: t("roomSettings") })
               .class(
-                "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--muted)]",
+                "-my-1 -ms-1 flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 ps-1 text-start hover:bg-[var(--hover)] max-md:gap-2",
               )
-              .children(RoomGlyph(h, room?.icon ?? null, 20)),
-            h.div
-              .class("min-w-0")
+              .on(
+                "click",
+                room && group && group.me.role !== "member"
+                  ? Message.ClickedRoomSettings({ roomId: room.id })
+                  : Message.ClickedGroupSettings({ groupId: group?.group.id ?? "" }),
+              )
+              .disabled(!group)
               .children(
-                RoomCrumbs(h, room?.name ?? t("room")),
-                h.p
-                  .attr("dir", "auto")
-                  .class("truncate text-xs text-[var(--muted)]")
-                  .children([group?.group.name, room?.topic].filter(Boolean).join(" · ")),
+                h.span
+                  .class(
+                    "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--muted)]",
+                  )
+                  .children(RoomGlyph(h, room?.icon ?? null, 20)),
+                h.span
+                  .class("min-w-0")
+                  .children(
+                    RoomCrumbs(h, room?.name ?? t("room")),
+                    h.span
+                      .attr("dir", "auto")
+                      .class("block truncate text-xs text-[var(--muted)]")
+                      .children([group?.group.name, room?.topic].filter(Boolean).join(" · ")),
+                  ),
               ),
           ],
       // Top bar controls, in order: Threads, Members, more, then Search.
@@ -570,8 +585,9 @@ const Body = (
   const reactions = Reactions(h, model, m)
   // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
   const row = h.div.attr("data-meta-row", "").class("flex flex-wrap items-end gap-x-2 gap-y-0.5")
+  // Message text is the one thing in a chat you can select (with a mouse; touch long-presses for the menu).
   const text = h.div
-    .class("flex max-w-full min-w-0 flex-col gap-1.5")
+    .class("flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text")
     .children(Markdown(h, parseMarkdown(m.body), mentionedHandles(m.body, m.mentions)))
   return Bubble(h, mine, tail)
     .class(m.streaming && "caret")
