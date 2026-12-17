@@ -45,7 +45,14 @@ const stubServer = (ticketStatus: number) =>
               ? JSON.stringify({
                   token: `tok-${++signIns}`,
                   expiresAt: 0,
-                  person: { id: "p_1", handle: "ann", displayName: "Ann", avatarColor: "#000", createdAt: 0 },
+                  person: {
+                    id: "p_1",
+                    handle: "ann",
+                    displayName: "Ann",
+                    avatarColor: "#000",
+                    photoUpdatedAt: null,
+                    createdAt: 0,
+                  },
                 })
               : undefined,
           )

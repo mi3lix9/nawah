@@ -17,7 +17,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useAccounts } from "../../accounts/provider.tsx"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { toast, toastError } from "../../components/toast.tsx"
-import { Avatar, BotBadge, Icon, StatusDot } from "../../components/ui.tsx"
+import { BotBadge, Icon, StatusDot } from "../../components/ui.tsx"
+import { MemberAvatar, PhotoButtons } from "../../features/photo/photo.tsx"
 import { loadThemePref, radius, setThemePref, type ThemePref, useColors } from "../../theme.ts"
 
 const EMOJI = ["🗓️", "🍽️", "🤒", "🌴", "🎧", "🚀"]
@@ -153,7 +154,13 @@ const Me = () => {
       keyboardShouldPersistTaps="handled"
     >
       <View style={s.header}>
-        <Avatar name={me.person.displayName} color={me.person.avatarColor} size={64} dot={presence} />
+        <MemberAvatar
+          member={me.person}
+          name={me.person.displayName}
+          color={me.person.avatarColor}
+          size={64}
+          dot={presence}
+        />
         <View style={s.flex}>
           <Text accessibilityRole="header" numberOfLines={1} style={[s.h1, { color: c.ink }]}>
             {me.person.displayName}
@@ -165,6 +172,11 @@ const Me = () => {
         </View>
         {signOutButton}
       </View>
+      <PhotoButtons
+        has={me.person.photoUpdatedAt !== null}
+        save={(photo) => session.call("me.setPhoto", { photo })}
+        onSaved={(person) => session.update((s) => (s.me ? { ...s, me: { ...s.me, person } } : s))}
+      />
 
       {accountRow}
 
@@ -395,7 +407,14 @@ const Me = () => {
                 key={b.bot.id}
                 style={[s.item, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.rule }]}
               >
-                <Avatar name={b.bot.displayName} color="#4f46e5" bot size={40} dot={botDot(store, b)} />
+                <MemberAvatar
+                  member={b.bot}
+                  name={b.bot.displayName}
+                  color="#4f46e5"
+                  bot
+                  size={40}
+                  dot={botDot(store, b)}
+                />
                 <View style={s.flex}>
                   <View style={s.row}>
                     <Text style={[s.itemTitle, { color: c.ink }]}>{b.bot.displayName}</Text>

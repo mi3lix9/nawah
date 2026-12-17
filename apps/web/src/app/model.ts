@@ -67,6 +67,10 @@ export const Ui = Schema.Struct({
   ),
   /** The draft key whose composer is open as the full editor. */
   fullEditor: Schema.NullOr(Schema.String),
+  /** The open emoji panel: its draft key, search and tab ("recent" or a category id; null is the first). */
+  emoji: Schema.NullOr(Schema.Struct({ key: Schema.String, query: Schema.String, tab: Schema.String })),
+  /** Emojis I picked, newest first; kept on this device. */
+  recentEmoji: Schema.Array(Schema.String),
   mentionIndex: Schema.Number,
   pending: Schema.Record(Schema.String, Pending),
   editing: Schema.NullOr(Schema.Struct({ messageId: Schema.String, body: Schema.String })),
@@ -100,8 +104,10 @@ export const Ui = Schema.Struct({
   newPicked: Schema.Array(PersonWithStatus),
   newGroupName: Schema.String,
   newRoomName: Schema.String,
-  /** Group photo object URLs by `groupId:photoUpdatedAt`; "" while loading or when it failed. */
+  /** Group, person and Bot photo object URLs by `id:photoUpdatedAt`; "" while loading or when it failed. */
   photos: Schema.Record(Schema.String, Schema.String),
+  /** The last photo upload that failed: mine (`botId: null`) or a Bot's; shown inline next to it. */
+  photoError: Schema.NullOr(Schema.Struct({ botId: Schema.NullOr(Schema.String), reason: Schema.String })),
   bot: Schema.Struct({
     connectorId: Schema.String,
     projectId: Schema.String,
@@ -158,6 +164,8 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number, th
   replyingTo: {},
   selection: null,
   fullEditor: null,
+  emoji: null,
+  recentEmoji: [],
   mentionIndex: 0,
   pending: {},
   editing: null,
@@ -187,6 +195,7 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number, th
   newGroupName: "",
   newRoomName: "general",
   photos: {},
+  photoError: null,
   bot: { connectorId: "", projectId: "", handle: "", displayName: "", replyIn: "mention" },
   join: { preview: null, error: null },
   missing: null,
@@ -203,6 +212,7 @@ export const initialModel = (o: {
   readonly windowWidth: number
   readonly mobile: boolean
   readonly t3: boolean
+  readonly recentEmoji?: ReadonlyArray<string> | undefined
 }): Model => ({
   boot: "checking",
   connection: "connecting",
@@ -212,5 +222,5 @@ export const initialModel = (o: {
   t3: o.t3,
   store: emptyStore,
   auth: { mode: "sign-in", email: "", password: "", handle: "", displayName: "", error: null, busy: false },
-  ui: initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth),
+  ui: { ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth), recentEmoji: o.recentEmoji ?? [] },
 })

@@ -12,7 +12,14 @@ import { ackComposers } from "./editor.testing.ts"
 
 // QA: a 20,000-character edit blanked the page. Over MAX_BODY, Save and Send wait.
 const ali = {
-  person: { id: "p_ali", handle: "ali", displayName: "Ali", avatarColor: "#0f766e", createdAt: 0 },
+  person: {
+    id: "p_ali",
+    handle: "ali",
+    displayName: "Ali",
+    avatarColor: "#0f766e",
+    photoUpdatedAt: null,
+    createdAt: 0,
+  },
   status: { presence: "online", dnd: false, custom: null },
 } as unknown as PersonWithStatus
 const mine = {
@@ -167,7 +174,14 @@ describe("one-room Group header (QA)", () => {
 
 describe("bubbles", () => {
   const sara = {
-    person: { id: "p_sara", handle: "sara", displayName: "Sara", avatarColor: "#7c3aed", createdAt: 0 },
+    person: {
+      id: "p_sara",
+      handle: "sara",
+      displayName: "Sara",
+      avatarColor: "#7c3aed",
+      photoUpdatedAt: null,
+      createdAt: 0,
+    },
     status: { presence: "online", dnd: false, custom: null },
   } as unknown as PersonWithStatus
   const at = (id: string, authorId: string, body: string, createdAt: number, over: object = {}) =>

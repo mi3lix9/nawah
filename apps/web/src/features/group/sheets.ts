@@ -1,4 +1,4 @@
-import { Avatar, BotBadge, Button, IconButton, Sheet as SheetBox } from "@nawah/ui"
+import { BotBadge, Button, IconButton, Sheet as SheetBox } from "@nawah/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -6,7 +6,7 @@ import { Busy, type Model, type Sheet } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { botDot, botStateWords, presenceOf, presenceWords } from "../../app/select.ts"
 import { CommandBox } from "../me/view.ts"
-import { GroupAvatar } from "./photo.ts"
+import { BotAvatar, GroupAvatar, PersonAvatar, PhotoButtons, PhotoError } from "./photo.ts"
 
 type H = Html.H<Message>
 
@@ -69,26 +69,14 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
       .children(
         GroupAvatar(h, model, view.group, 72, `${view.group.name} photo`),
         canEdit
-          ? h.div.class("flex flex-wrap gap-2").children(
-              h.label
-                .class(
-                  "inline-flex h-9 cursor-pointer items-center rounded-full border border-[var(--rule-strong)] px-4 text-sm font-semibold hover:bg-[var(--hover)] focus-within:outline-2 focus-within:outline-[var(--accent)]",
-                )
-                .children(
-                  "Change photo",
-                  h.input
-                    .attrs({ type: "file", accept: "image/*" })
-                    .class("sr-only")
-                    .value("")
-                    .on("change", ({ files }) => Message.PickedGroupPhoto({ files })),
-                ),
-              hasPhoto
-                ? Button(h, "ghost").class("h-9").on("click", Message.ClickedRemovePhoto()).children("Remove photo")
-                : null,
+          ? PhotoButtons(
+              h,
+              (files) => Message.PickedGroupPhoto({ files }),
+              hasPhoto ? Message.ClickedRemovePhoto() : null,
             )
           : null,
       ),
-    s.error ? h.p.attr("role", "alert").class("rounded-xl bg-[var(--warn-soft)] p-3 text-sm").children(s.error) : null,
+    PhotoError(h, s.error),
     canEdit
       ? h.form
           .class("flex items-end gap-2")
@@ -122,12 +110,7 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
               MemberRow(
                 h,
                 p.person.displayName,
-                Avatar(h, {
-                  name: p.person.displayName,
-                  color: p.person.avatarColor,
-                  size: 36,
-                  dot: presenceOf(model.store, p),
-                }),
+                PersonAvatar(h, model, p.person, { size: 36, dot: presenceOf(model.store, p) }),
                 `@${p.person.handle} · ${presenceWords(presenceOf(model.store, p))}`,
                 roleOf(p.person.id),
               ),
@@ -136,13 +119,7 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
               MemberRow(
                 h,
                 b.bot.displayName,
-                Avatar(h, {
-                  name: b.bot.displayName,
-                  color: "#4f46e5",
-                  bot: true,
-                  size: 36,
-                  dot: botDot(model.store, b),
-                }),
+                BotAvatar(h, model, b.bot, { size: 36, dot: botDot(model.store, b) }),
                 `@${b.bot.handle} · ${botStateWords(b.status.state, b.status.detail)}`,
                 roleOf(b.bot.id),
                 BotBadge(h),
@@ -241,13 +218,7 @@ const body = (h: H, model: Model, s: Sheet) => {
                   .key(b.bot.id)
                   .class("flex items-center gap-3 py-1.5")
                   .children(
-                    Avatar(h, {
-                      name: b.bot.displayName,
-                      color: "#4f46e5",
-                      bot: true,
-                      size: 36,
-                      dot: botDot(model.store, b),
-                    }),
+                    BotAvatar(h, model, b.bot, { size: 36, dot: botDot(model.store, b) }),
                     h.span.class("flex-1 font-medium").children(b.bot.displayName),
                     members.has(b.bot.id)
                       ? h.span.class("text-sm text-[var(--muted)]").children("Already here")
@@ -264,7 +235,23 @@ const body = (h: H, model: Model, s: Sheet) => {
       return GroupSettings(h, model, s)
     case "BotSettings": {
       const rules = model.store.rules[s.botId] ?? []
+      const bot = model.store.bots.find((b) => b.bot.id === s.botId)?.bot
+      const err = model.ui.photoError
       return h.div.class("flex flex-col gap-4 p-5").children(
+        bot
+          ? h.section
+              .attr("aria-label", "Photo")
+              .class("flex items-center gap-4")
+              .children(
+                BotAvatar(h, model, bot, { size: 72, alt: `${bot.displayName} photo` }),
+                PhotoButtons(
+                  h,
+                  (files) => Message.PickedAccountPhoto({ botId: bot.id, files }),
+                  bot.photoUpdatedAt !== null ? Message.ClickedRemoveAccountPhoto({ botId: bot.id }) : null,
+                ),
+              )
+          : null,
+        PhotoError(h, err?.botId === s.botId ? err.reason : null),
         h.form
           .class("flex flex-col gap-3")
           .on("submit", Message.SubmittedBotSettings(), { preventDefault: true })

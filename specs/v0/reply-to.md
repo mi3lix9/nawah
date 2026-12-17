@@ -19,7 +19,7 @@ A member replies to one message in place: the reply is a normal message in the s
 
 ## Storage
 
-`messages.reply_to_id text REFERENCES messages (id) ON DELETE SET NULL` (migration `0009_reply_to`).
+`messages.reply_to_id text REFERENCES messages (id) ON DELETE SET NULL` (migration `0010_reply_to`).
 
 ## UI (web and mobile)
 

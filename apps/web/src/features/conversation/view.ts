@@ -1,5 +1,5 @@
 import { MAX_BODY, type Message as ChatMessage, type ReplyTo } from "@nawah/contracts"
-import { Avatar, BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
+import { BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -17,11 +17,11 @@ import {
   type Who,
   whoOf,
 } from "../../app/select.ts"
-import { type Format, parseMarkdown, sameId } from "@nawah/client"
+import { EMOJI_CATEGORIES, type Emoji, type Format, parseMarkdown, sameId, searchEmoji } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip, StepsDetails } from "../bot/view.ts"
 import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
-import { GroupAvatar } from "../group/photo.ts"
+import { GroupAvatar, PersonAvatar, WhoAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
 import { Markdown, mentionedHandles } from "./markdown.ts"
 import {
@@ -84,9 +84,7 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
     .class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3")
     .children(
       back(AppRoute.Home.href()),
-      other
-        ? Avatar(h, { name: other.person.displayName, color: other.person.avatarColor, size: 40, dot: presence })
-        : null,
+      other ? PersonAvatar(h, model, other.person, { size: 40, dot: presence }) : null,
       h.div
         .class("min-w-0")
         .children(
@@ -292,17 +290,11 @@ export const MessageRow = (
     .children(
       mine
         ? null
-        : h.div.class("w-8 shrink-0 pt-0.5").children(
-            o.grouped
-              ? null
-              : Avatar(h, {
-                  name: who.name,
-                  color: who.color,
-                  size: 32,
-                  bot: who.bot,
-                  dot: bot ? botDot(model.store, bot) : null,
-                }),
-          ),
+        : h.div
+            .class("w-8 shrink-0 pt-0.5")
+            .children(
+              o.grouped ? null : WhoAvatar(h, model, who, { size: 32, dot: bot ? botDot(model.store, bot) : null }),
+            ),
       h.div
         .class(
           "flex max-w-[min(85%,42rem)] min-w-0 flex-col",
@@ -483,6 +475,80 @@ const ToolButton = (h: H, key: string, t: FormatTool) =>
     .on("click", Message.ClickedFormat({ key, format: t.format }))
     .children(Icon(h, t.icon, 16))
 
+const EmojiButton = (h: H, key: string, open: boolean) =>
+  IconButton(h, { label: "Emoji", icon: "smile", size: 18 })
+    .class("h-9 w-9 shrink-0")
+    .attrs({ "aria-expanded": open ? "true" : "false", "aria-haspopup": "dialog" })
+    // Keep the editor's selection: the button mustn't take focus.
+    .on("mousedown", Message.Ignored(), { preventDefault: true })
+    .on("click", Message.ToggledEmoji({ key }))
+
+/** Search, category tabs (Recent first when there are some), and one category's grid. Stays open while picking. */
+const EmojiPanel = (h: H, model: Model, key: string, full: boolean) => {
+  const e = model.ui.emoji!
+  const recent = model.ui.recentEmoji
+  const tab = e.tab
+  const category = EMOJI_CATEGORIES.find((c) => c.id === tab)
+  const [heading, list]: [string, ReadonlyArray<Emoji>] = e.query.trim()
+    ? ["Search emoji", searchEmoji(e.query)]
+    : tab === "recent" && recent.length > 0
+      ? ["Recent", recent.map((char) => ({ char, words: [] }))]
+      : [category?.label ?? EMOJI_CATEGORIES[0]!.label, category?.emojis ?? EMOJI_CATEGORIES[0]!.emojis]
+  const tabButton = (id: string, label: string, icon: string | null) =>
+    h.button
+      .attrs({ type: "button", role: "tab", "aria-label": label, title: label })
+      .attr("aria-selected", !e.query.trim() && id === tab ? "true" : "false")
+      .class(
+        "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-lg text-[var(--ink-2)] hover:bg-[var(--hover)]",
+        !e.query.trim() && id === tab && "bg-[var(--selected)]",
+      )
+      .on("mousedown", Message.Ignored(), { preventDefault: true })
+      .on("click", Message.PickedEmojiTab({ tab: id }))
+      .children(icon ?? Icon(h, "clock", 16))
+  return h.div
+    .attrs({ role: "dialog", "aria-label": "Emoji" })
+    .class(
+      "absolute left-0 z-30 flex h-80 w-[min(100%,360px)] flex-col overflow-hidden rounded-2xl border border-[var(--rule)] bg-[var(--bg)] shadow-[var(--shadow)]",
+      full ? "top-12" : "bottom-full mb-2",
+    )
+    .children(
+      h.div.class("p-2 pb-1").children(
+        h.input
+          .attrs({ type: "search", "aria-label": "Search emoji", placeholder: "Search emoji" })
+          .class(
+            "h-9 w-full rounded-xl border border-[var(--rule)] bg-[var(--surface)] px-3 text-sm outline-none focus:border-[var(--accent)]",
+          )
+          .value(e.query)
+          .on("input", ({ value }) => Message.ChangedEmojiQuery({ value }))
+          // Enter mustn't submit the composer's form, which would send the draft.
+          .on("keydown", (k) => (k.key === "Enter" ? Message.Ignored() : undefined), { preventDefault: true }),
+      ),
+      h.div
+        .attrs({ role: "tablist", "aria-label": "Emoji categories" })
+        .class("flex gap-0.5 overflow-x-auto border-b border-[var(--rule)] px-2 pb-1")
+        .children(
+          recent.length > 0 ? tabButton("recent", "Recent", null) : null,
+          EMOJI_CATEGORIES.map((c) => tabButton(c.id, c.label, c.icon)),
+        ),
+      h.div.class("min-h-0 flex-1 overflow-y-auto px-2 pb-2").children(
+        h.p.class("sticky top-0 bg-[var(--bg)] py-1.5 text-xs font-medium text-[var(--muted)]").children(heading),
+        list.length === 0
+          ? h.p.class("py-8 text-center text-sm text-[var(--muted)]").children("No emoji found")
+          : h.div.class("grid grid-cols-8").children(
+              list.map((x) =>
+                h.button
+                  .key(x.char)
+                  .attrs({ type: "button", "aria-label": x.char, title: x.words[0] ?? x.char })
+                  .class("flex h-9 w-full items-center justify-center rounded-lg text-2xl hover:bg-[var(--hover)]")
+                  .on("mousedown", Message.Ignored(), { preventDefault: true })
+                  .on("click", Message.PickedEmoji({ key, char: x.char }))
+                  .children(x.char),
+              ),
+            ),
+      ),
+    )
+}
+
 const editorEvent = (key: string) => (e: EditorEvent) => {
   switch (e._tag) {
     case "Input":
@@ -514,6 +580,10 @@ export const Composer = (
   const listId = `mentions-${o.draftKey.replace(/[^a-z0-9]/gi, "")}`
   const at = model.ui.selection?.key === o.draftKey ? model.ui.selection : null
   const full = model.ui.fullEditor === o.draftKey
+  const emojiOpen = model.ui.emoji?.key === o.draftKey
+  const emoji = EmojiButton(h, o.draftKey, emojiOpen)
+  // A click anywhere else closes the panel; the composer sits above this so its own clicks still land.
+  const outside = emojiOpen ? h.div.class("fixed inset-0 z-10").on("click", Message.ClosedEmoji()) : null
   const send = h.button
     .attrs({ type: "submit", "aria-label": "Send", title: full ? "Send (⌘Enter)" : "Send (Enter)" })
     .class(
@@ -567,7 +637,8 @@ export const Composer = (
     .class(
       full
         ? "relative flex flex-col gap-2"
-        : "relative flex items-end gap-1 rounded-3xl border border-[var(--rule-strong)] bg-[var(--bg)] py-1.5 pr-1.5 pl-4 focus-within:border-[var(--accent)]",
+        : "relative flex items-end gap-1 rounded-3xl border border-[var(--rule-strong)] bg-[var(--bg)] py-1.5 pr-1.5 pl-1.5 focus-within:border-[var(--accent)]",
+      emojiOpen && "z-20",
     )
     .on("submit", Message.SubmittedDraft({ draftKey: o.draftKey }), { preventDefault: true })
     .children(
@@ -580,6 +651,8 @@ export const Composer = (
                 INLINE_TOOLS.map((t) => ToolButton(h, o.draftKey, t)),
                 h.span.class("mx-1 h-5 w-px bg-[var(--rule)]"),
                 BLOCK_TOOLS.map((t) => ToolButton(h, o.draftKey, t)),
+                h.span.class("mx-1 h-5 w-px bg-[var(--rule)]"),
+                emoji,
                 h.span.class("flex-1"),
                 expand,
               ),
@@ -588,15 +661,16 @@ export const Composer = (
               .class("flex items-center justify-end gap-2")
               .children(h.span.class("text-xs text-[var(--muted)]").children("⌘Enter to send"), send),
           ]
-        : [editor, expand, send],
+        : [emoji, editor, expand, send],
       menu,
+      emojiOpen ? EmojiPanel(h, model, o.draftKey, full) : null,
     )
   return h.div.class("relative shrink-0 px-3 pb-3").children(
     candidates.length > 0
       ? h.ul
           .attrs({ id: listId, role: "listbox", "aria-label": "Mention someone" })
           .class(
-            "absolute right-3 bottom-full left-3 z-20 mb-1 overflow-hidden rounded-2xl border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]",
+            "absolute right-3 bottom-full left-3 z-40 mb-1 overflow-hidden rounded-2xl border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]",
           )
           .children(
             candidates.map((w, i) =>
@@ -610,7 +684,7 @@ export const Composer = (
                   .on("mousedown", Message.Ignored(), { preventDefault: true })
                   .on("click", Message.PickedMention({ draftKey: o.draftKey, handle: w.handle }))
                   .children(
-                    Avatar(h, { name: w.name, color: w.color, size: 26, bot: w.bot }),
+                    WhoAvatar(h, model, w, { size: 26 }),
                     h.span.class("font-medium").children(w.name),
                     w.bot ? BotBadge(h) : null,
                     h.span.class("text-[var(--muted)]").children(`@${w.handle}`),
@@ -638,9 +712,9 @@ export const Composer = (
               "flex w-full max-w-3xl flex-col rounded-2xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
             )
             // In the dialog, so the overlay doesn't hide which message this replies to.
-            .children(ReplyStrip(h, model, o.draftKey), form),
+            .children(outside, ReplyStrip(h, model, o.draftKey), form),
         )
-      : form,
+      : [outside, form],
   )
 }
 

@@ -5,7 +5,8 @@ import { useEffect, useState } from "react"
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 import { useSession, useSessionState } from "../bridge/provider.tsx"
 import { toast } from "../components/toast.tsx"
-import { Avatar, Button, Field, Icon } from "../components/ui.tsx"
+import { Button, Field, Icon } from "../components/ui.tsx"
+import { MemberAvatar } from "../features/photo/photo.tsx"
 import { Chips } from "../features/group/sheet.tsx"
 import { radius, useColors } from "../theme.ts"
 
@@ -272,7 +273,7 @@ const PeoplePicker = (p: {
               onPress={() => p.onPick(x)}
               style={[s.pill, { backgroundColor: c.accentSoft }]}
             >
-              <Avatar name={x.person.displayName} color={x.person.avatarColor} size={22} />
+              <MemberAvatar member={x.person} name={x.person.displayName} color={x.person.avatarColor} size={22} />
               <Text style={{ color: c.ink, fontSize: 14 }}>{x.person.displayName}</Text>
               <Icon name="close" size={12} />
             </Pressable>
@@ -302,7 +303,13 @@ const PeoplePicker = (p: {
                 pressed && !on && { backgroundColor: c.hover },
               ]}
             >
-              <Avatar name={x.person.displayName} color={x.person.avatarColor} size={36} dot={p.presence(x)} />
+              <MemberAvatar
+                member={x.person}
+                name={x.person.displayName}
+                color={x.person.avatarColor}
+                size={36}
+                dot={p.presence(x)}
+              />
               <Text style={{ flex: 1 }}>
                 <Text style={{ color: c.ink, fontWeight: "500", fontSize: 15 }}>{x.person.displayName}</Text>
                 <Text style={{ color: c.muted, fontSize: 14 }}>{`  @${x.person.handle}`}</Text>
