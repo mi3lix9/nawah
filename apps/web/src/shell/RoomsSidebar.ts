@@ -6,8 +6,7 @@ import type { Model } from "../app/model.ts"
 import { AppRoute, roomHref } from "../app/route.ts"
 import { openConversationId, orderedRooms } from "../app/select.ts"
 import type { GroupView } from "@nawah/client"
-import { GroupMenu, GroupMenuButton } from "../features/group/menu.ts"
-import { GroupAvatar } from "../features/group/photo.ts"
+import { GroupTitle } from "../features/group/header.ts"
 import { t } from "../i18n.ts"
 
 type H = Html.H<Message>
@@ -57,20 +56,13 @@ export const RoomsSidebar = (h: H, model: Model, view: GroupView) => {
         .attrs({ href: AppRoute.Home.href(), "aria-label": t("common.backToChats") })
         .class("-ms-1 inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-[var(--hover)] md:hidden")
         .children(Icon(h, "back", 20)),
-      GroupAvatar(h, model, view.group, 40),
-      h.div
-        .class("min-w-0 flex-1")
-        .children(
-          h.h2.attr("dir", "auto").class("truncate text-[17px] font-semibold").children(view.group.name),
-          h.p
-            .class("truncate text-xs text-[var(--muted)]")
-            .children(
-              `${t("group.members", { count: people })}${bots ? ` · ${t("group.bots", { count: bots })}` : ""}`,
-            ),
-        ),
-      GroupMenuButton(h, model),
+      GroupTitle(
+        h,
+        model,
+        view,
+        `${t("group.members", { count: people })}${bots ? ` · ${t("group.bots", { count: bots })}` : ""}`,
+      ),
     ),
-    GroupMenu(h, model, view),
     h.nav
       .attr("aria-label", t("group.roomsIn", { name: view.group.name }))
       .class("min-h-0 flex-1 overflow-y-auto py-2")

@@ -609,6 +609,13 @@ export const SaveListWidth = Command.make("SaveListWidth", { args: { width: Sche
   }),
 )
 
+export const SaveListPinned = Command.make("SaveListPinned", { args: { pinned: Schema.Boolean } }, ({ pinned }) =>
+  Effect.sync(() => {
+    writePref("listPinned", pinned ? "1" : "0")
+    return Message.Ignored()
+  }),
+)
+
 export const LoadMePage = Command.make("LoadMePage", {}, () =>
   orFailed(
     Effect.all({ connectors: call("connectors.list", {}), bots: call("bots.list", {}) }, { concurrency: 2 }),

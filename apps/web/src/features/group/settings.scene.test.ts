@@ -90,9 +90,8 @@ const settings = (o: Parameters<typeof family>[0] = {}) =>
     },
   })
 
-const menuButton = HtmlLocator.role("button", { name: "Group menu" })
-const menu = HtmlLocator.role("menu", { name: "Group menu" })
-const item = (name: string) => HtmlLocator.role("menuitem", { name })
+/** The Group's photo and name in the header: one button that opens Group settings. */
+const title = HtmlLocator.role("button", { name: /^Family/ })
 const sidebar = HtmlLocator.role("complementary", { name: "Family rooms" })
 const dialog = HtmlLocator.role("dialog", { name: "Group settings" })
 
@@ -117,29 +116,35 @@ describe("New (Groups only)", () => {
 })
 
 describe("one-room Group", () => {
-  it.effect("opens straight into its room without the rooms sidebar; the header has the photo, name and menu", () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(App, { ...props, route })
-      ackComposers(s, family({ photo: true }))
-      s.expect(sidebar).toBeAbsent()
-      s.expect(HtmlLocator.role("heading", { name: "Family" })).toExist()
-      s.click(menuButton)
-      s.expect(menu).toExist()
-      for (const name of ["Settings", "Add room", "Invite people", "Add Bot", "Leave Group"])
-        s.expect(item(name)).toExist()
-    }),
+  it.effect(
+    "opens straight into its room without the rooms sidebar; the name opens Group settings, no menu arrow",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(App, { ...props, route })
+        ackComposers(s, family({ photo: true }))
+        s.expect(sidebar).toBeAbsent()
+        s.expect(HtmlLocator.role("button", { name: "Group menu" })).toBeAbsent()
+        s.click(title).expectExact(C.LoadMembers)
+        s.expect(dialog).toExist()
+        s.resolve(C.LoadMembers, Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [] } }))
+      }),
   )
 
-  it.effect("with 2 rooms the sidebar shows, and its Group menu has Settings", () =>
+  it.effect("with 2 rooms the sidebar shows; its header opens Group settings, which lists the rooms and members", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, family({ rooms: 2 }))
       s.expect(sidebar).toExist()
-      s.click(menuButton)
-      s.click(item("Settings")).expectExact(C.LoadMembers)
+      s.click(title).expectExact(C.LoadMembers)
       s.expect(dialog).toExist()
       s.resolve(C.LoadMembers, Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [] } }))
       s.expect(HtmlLocator.role("listitem", { name: /Mama/ })).toHaveText(/Owner/)
+      const rooms = HtmlLocator.role("region", { name: "Rooms" })
+      s.expect(Locator.inside(rooms, HtmlLocator.role("link", { name: "#general" }))).toHaveAttribute(
+        "href",
+        "/g/g1/r/r1",
+      )
+      s.expect(Locator.inside(rooms, HtmlLocator.role("link", { name: "#plans" }))).toExist()
     }),
   )
 })
@@ -196,18 +201,32 @@ describe("Group settings popup", () => {
     }),
   )
 
-  it.effect("quick actions: a member gets Invite, Add Bot and Leave but not Add room; Leave closes the popup", () =>
+  it.effect("a member gets one Add people or Bots, no Add room, and Leave Group; Leave closes the popup", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, settings({ role: "member" }))
       s.expect(Locator.text("2 members · 2 online")).toExist()
-      s.expect(HtmlLocator.role("button", { name: "Invite" })).toExist()
-      s.expect(HtmlLocator.role("button", { name: "Add Bot" })).toExist()
+      s.expect(HtmlLocator.role("button", { name: "Invite" })).toBeAbsent()
+      s.expect(HtmlLocator.role("button", { name: "Add Bot" })).toBeAbsent()
       s.expect(HtmlLocator.role("button", { name: "Add room" })).toBeAbsent()
-      s.click(HtmlLocator.role("button", { name: "Leave" }))
+      s.click(HtmlLocator.role("button", { name: "Leave Group" }))
         .expectExact(C.Leave)
         .resolve(C.Leave, Message.Ignored())
       s.expect(dialog).toBeAbsent()
+    }),
+  )
+
+  it.effect("Add people or Bots opens one sheet that makes an invite link and lists my Bots", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ role: "member" }))
+      s.click(HtmlLocator.role("button", { name: "Add people or Bots" }))
+        .expectExact(C.CreateInvite, C.LoadMePage)
+        .resolve(C.LoadMePage, Message.Ignored())
+        .resolve(C.CreateInvite, Message.Ignored())
+      s.expect(HtmlLocator.role("dialog", { name: "Add people or Bots" })).toExist()
+      s.expect(HtmlLocator.role("region", { name: "Invite people" })).toHaveText(/Making a link/)
+      s.expect(HtmlLocator.role("region", { name: "Add Bot" })).toHaveText(/no Bots yet/)
     }),
   )
 
@@ -216,7 +235,7 @@ describe("Group settings popup", () => {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, settings({ role: "owner" }))
       s.expect(HtmlLocator.role("button", { name: "Add room" })).toExist()
-      s.expect(HtmlLocator.role("button", { name: "Leave" })).toBeAbsent()
+      s.expect(HtmlLocator.role("button", { name: "Leave Group" })).toBeAbsent()
     }),
   )
 })

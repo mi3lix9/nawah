@@ -80,6 +80,7 @@ const paths = {
     "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71",
     "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
   ],
+  sidebar: ["M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z", "M9 3v18"],
   panel: ["M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z", "M15 3v18"],
   sun: [
     "M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z",
@@ -117,7 +118,16 @@ const paths = {
 export type IconName = keyof typeof paths
 
 /** Icons that point along the reading direction: flipped in right-to-left pages. */
-const MIRRORED: ReadonlySet<IconName> = new Set(["back", "send", "logout", "thread", "quote", "bullets", "numbers"])
+const MIRRORED: ReadonlySet<IconName> = new Set([
+  "back",
+  "send",
+  "logout",
+  "thread",
+  "quote",
+  "bullets",
+  "numbers",
+  "sidebar",
+])
 
 export const Icon = <M>(h: Html.H<M>, name: IconName, size = 18) =>
   h.svg

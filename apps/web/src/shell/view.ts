@@ -3,7 +3,7 @@ import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
 import { AppRoute } from "../app/route.ts"
-import { openConversationId, roomsShown, unreadConversations } from "../app/select.ts"
+import { listCollapsed, openConversationId, RAIL_WIDTH, roomsShown, unreadConversations } from "../app/select.ts"
 import { AuthView } from "../features/auth/view.ts"
 import { ConversationPane, EmptyPane } from "../features/conversation/view.ts"
 import { SheetView } from "../features/group/sheets.ts"
@@ -37,6 +37,12 @@ const routeId = (route: Model["route"]) =>
     : route._tag === "Group" || route._tag === "Room"
       ? route.params.groupId
       : null
+
+/** One key per page: a chat, a Group, Inbox, Settings. */
+const pageKey = (model: Model) => {
+  const r = model.route
+  return r._tag === "Room" ? `room:${r.params.roomId}` : `${r._tag}:${routeId(r) ?? ""}`
+}
 
 const NotFoundPane = (h: H) =>
   h.div
@@ -87,6 +93,7 @@ export const view = (h: H, model: Model) => {
   // A Settings page has its own Back; the Settings list keeps the bottom bar.
   const listLevel = route._tag === "Home" || route._tag === "Inbox" || route._tag === "Settings" || route._tag === "Me"
   const unread = unreadConversations(model.store)
+  const collapsed = listCollapsed(model)
   // Pointer x from the inline-start edge: the list sits on the right in RTL.
   const fromStart = (x: number) => (dirOf(locale()) === "rtl" ? model.windowWidth - x : x)
 
@@ -95,11 +102,27 @@ export const view = (h: H, model: Model) => {
       .attr("data-show", mobilePane(model, multiRoom))
       .class("flex min-h-0 flex-1", (model.ui.dragging || model.ui.threadDrag) && "cursor-col-resize select-none")
       .children(
+        // The chat list: full width on the list itself or when pinned; otherwise an avatar rail that
+        // peeks open over the page on hover or keyboard focus, without moving the page.
         h.aside
-          .attrs({ "aria-label": t("tabs.chats"), "data-pane": "list" })
-          .class("flex min-h-0 shrink-0 flex-col border-e border-[var(--rule)] bg-[var(--bg)]")
-          .style({ width: `${model.ui.listWidth}px` })
-          .children(HomeList(h, model), h.div.class("md:hidden").children(BottomBar(h, model, unread))),
+          .attrs({
+            "aria-label": t("tabs.chats"),
+            "data-pane": "list",
+            "data-rail": collapsed ? "collapsed" : "open",
+          })
+          .class("sidebar relative z-20 flex min-h-0 shrink-0 flex-col", model.ui.dragging && "sidebar-still")
+          .style({ width: `${collapsed ? RAIL_WIDTH : model.ui.listWidth}px`, "--list-w": `${model.ui.listWidth}px` })
+          .children(
+            h.div
+              .class(
+                "sidebar-panel absolute inset-y-0 start-0 flex flex-col overflow-hidden border-e border-[var(--rule)] bg-[var(--bg)]",
+              )
+              .children(
+                h.div
+                  .class("sidebar-inner flex min-h-0 flex-1 flex-col")
+                  .children(HomeList(h, model), h.div.class("md:hidden").children(BottomBar(h, model, unread))),
+              ),
+          ),
         h.div
           .attrs({
             role: "separator",
@@ -111,7 +134,8 @@ export const view = (h: H, model: Model) => {
             "aria-valuemax": "480",
           })
           .class(
-            "-ms-1 w-2 shrink-0 cursor-col-resize hover:bg-[var(--accent-soft)] max-md:hidden",
+            "relative z-20 -ms-1 w-2 shrink-0 cursor-col-resize hover:bg-[var(--accent-soft)] max-md:hidden",
+            collapsed && "hidden",
             model.ui.dragging && "bg-[var(--accent-soft)]",
           )
           .on("pointerdown", Message.StartedListDrag())
@@ -125,14 +149,20 @@ export const view = (h: H, model: Model) => {
         multiRoom && group
           ? h.aside
               .attrs({ "aria-label": t("groupRooms", { name: group.group.name }), "data-pane": "rooms" })
-              .class("flex min-h-0 w-64 shrink-0 flex-col border-e border-[var(--rule)] bg-[var(--surface)]")
+              .class(
+                "enter-slide flex min-h-0 w-64 shrink-0 flex-col border-e border-[var(--rule)] bg-[var(--surface)]",
+              )
               .children(RoomsSidebar(h, model, group))
           : null,
         h.main
           .attr("data-pane", "main")
           .class("flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--bg)]")
           .children(
-            Main(h, model, t3),
+            // Keyed by page, so each page fades up once as it opens; updates within a page don't replay it.
+            h.div
+              .key(pageKey(model))
+              .class("enter-rise flex min-h-0 min-w-0 flex-1 flex-col")
+              .children(Main(h, model, t3)),
             listLevel ? h.div.class("md:hidden").children(BottomBar(h, model, unread)) : null,
           ),
         model.ui.threadRootId ? ThreadPanel(h, model, model.ui.threadRootId) : null,

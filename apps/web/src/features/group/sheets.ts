@@ -1,11 +1,12 @@
-import { BotBadge, Button, Icon, IconButton, type IconName, Sheet as SheetBox } from "@nawah/ui"
+import { BotBadge, Button, Icon, IconButton, Sheet as SheetBox } from "@nawah/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model, type Sheet } from "../../app/model.ts"
-import { AppRoute } from "../../app/route.ts"
-import { botDot, botStateWords, presenceOf, presenceWords } from "../../app/select.ts"
+import { AppRoute, roomHref } from "../../app/route.ts"
+import { botDot, botStateWords, orderedRooms, presenceOf, presenceWords } from "../../app/select.ts"
 import { BotRunFields } from "../bot/view.ts"
+import { SettingsGroup, SettingsRow } from "../settings/list.ts"
 import { CommandBox } from "../settings/view.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar, PhotoButtons, PhotoError } from "./photo.ts"
 import { t } from "../../i18n.ts"
@@ -39,47 +40,12 @@ const Header = (h: H, title: string, full: boolean) =>
         : IconButton(h, { label: t("common.close"), icon: "close" }).on("click", Message.ClosedSheet()),
     )
 
-const MemberRow = (
-  h: H,
-  name: string,
-  avatar: View.Input<Message>,
-  sub: View.Input<Message>,
-  role: "owner" | "admin" | "member" | undefined,
-  extra?: View.Input<Message>,
-) =>
-  h.li
-    .attr("aria-label", name)
-    .class("flex items-center gap-3 px-4 py-2 hover:bg-[var(--hover)]")
-    .children(
-      avatar,
-      h.span
-        .class("min-w-0 flex-1")
-        .children(
-          h.span
-            .class("flex items-center gap-1.5 font-medium")
-            .children(h.span.attr("dir", "auto").children(name), extra ?? null),
-          h.span.class("block truncate text-xs text-[var(--muted)]").children(sub),
-        ),
-      role
-        ? h.span
-            .class("text-xs font-medium", role === "member" ? "text-[var(--muted)]" : "text-[var(--accent)]")
-            .children(t(`role.${role}`))
-        : null,
-    )
-
-/** A Telegram-style quick action: icon in a soft tile, label under it. */
-const Tile = (h: H, label: string, icon: IconName, msg: Message, danger = false) =>
-  h.button
-    .attr("type", "button")
-    .class(
-      "flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl bg-[var(--bg)] px-2 py-2.5 text-xs font-medium transition hover:bg-[var(--hover)]",
-      danger ? "text-[var(--danger)]" : "text-[var(--accent)]",
-    )
-    .on("click", msg)
-    .children(Icon(h, icon, 20), h.span.class("truncate").children(label))
-
-const Card = (h: H, label: string) =>
-  h.section.attr("aria-label", label).class("overflow-hidden rounded-xl bg-[var(--bg)]")
+const RoleTag = (h: H, role: "owner" | "admin" | "member" | undefined) =>
+  role
+    ? h.span
+        .class("text-xs font-medium", role === "member" ? "text-[var(--muted)]" : "text-[var(--accent)]")
+        .children(t(`role.${role}`))
+    : null
 
 const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSettings" }>) => {
   const view = model.store.groups[s.groupId]
@@ -91,26 +57,27 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
   const hasPhoto = view.group.photoUpdatedAt !== null
   const count = s.members ? s.members.people.length + s.members.bots.length : view.members.length
   const online = s.members?.people.filter((p) => presenceOf(model.store, p) === "online").length ?? 0
-  const photo = GroupAvatar(h, model, view.group, 96, t("groupPhoto", { name: view.group.name }))
-  return h.div.class("flex flex-col gap-3 bg-[var(--surface)] p-4 max-md:min-h-[calc(100dvh-61px)]").children(
+  const photo = GroupAvatar(h, model, view.group, 80, t("groupPhoto", { name: view.group.name }))
+  const rooms = orderedRooms(view)
+  return h.div.class("flex flex-col gap-4 bg-[var(--bg)] px-3 pt-3 pb-5 max-md:min-h-[calc(100dvh-61px)]").children(
     h.section
       .attr("aria-label", t("photo"))
-      .class("flex flex-col items-center gap-1 pt-2 pb-1 text-center")
+      .class("flex flex-col items-center gap-0.5 text-center")
       .children(
         canEdit
           ? h.label
               .attr("title", t("settings.changePhoto"))
               .class(
-                "group relative cursor-pointer rounded-[27px] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--accent)]",
+                "group relative cursor-pointer rounded-[22px] focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[var(--accent)]",
               )
               .children(
                 photo,
                 h.span
                   .attr("aria-hidden", "true")
                   .class(
-                    "absolute -end-1 -bottom-1 flex h-8 w-8 items-center justify-center rounded-full border-2 border-[var(--surface)] bg-[var(--accent)] text-[var(--accent-ink)] transition group-hover:scale-110",
+                    "absolute -end-1 -bottom-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[var(--bg)] bg-[var(--accent)] text-[var(--accent-ink)] transition group-hover:scale-110",
                   )
-                  .children(Icon(h, "edit", 15)),
+                  .children(Icon(h, "edit", 13)),
                 h.input
                   .attrs({ type: "file", accept: "image/*", "aria-label": t("settings.changePhoto") })
                   .class("sr-only")
@@ -118,7 +85,7 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
                   .on("change", ({ files }) => Message.PickedGroupPhoto({ files })),
               )
           : photo,
-        h.p.attr("dir", "auto").class("mt-2 text-xl font-semibold").children(view.group.name),
+        h.p.attr("dir", "auto").class("mt-2 text-lg font-semibold").children(view.group.name),
         h.p
           .class("text-sm text-[var(--muted)]")
           .children(
@@ -129,93 +96,171 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
         canEdit && hasPhoto
           ? h.button
               .attr("type", "button")
-              .class("mt-1 text-xs font-medium text-[var(--muted)] hover:text-[var(--danger)]")
+              .class("text-xs font-medium text-[var(--muted)] hover:text-[var(--danger)]")
               .on("click", Message.ClickedRemovePhoto())
               .children(t("settings.removePhoto"))
           : null,
       ),
     PhotoError(h, s.error),
-    h.div
-      .class("flex gap-2")
-      .children(
-        Tile(h, t("invite"), "link", Message.ClickedInvite({ groupId })),
-        Tile(h, t("group.addBot"), "bot", Message.ClickedAddBot({ groupId })),
-        canEdit ? Tile(h, t("group.addRoom"), "plus", Message.ClickedAddRoom({ groupId })) : null,
-        view.me.role !== "owner" ? Tile(h, t("leave"), "logout", Message.ClickedLeave({ groupId }), true) : null,
-      ),
     canEdit
-      ? Card(h, t("new.name")).children(
-          h.form
-            .class("flex items-center gap-2 px-4 py-2")
-            .on("submit", Message.SubmittedGroupName(), { preventDefault: true })
-            .children(
-              h.label.class("flex min-w-0 flex-1 flex-col").children(
-                h.span.class("text-xs font-medium text-[var(--accent)]").children(t("new.groupName")),
-                h.input
-                  .attrs({ "aria-label": t("new.groupName"), maxlength: "80", dir: "auto" })
-                  .class("h-8 w-full bg-transparent text-[15px] outline-none")
-                  .value(s.name)
-                  .on("input", ({ value }) => Message.ChangedGroupName({ value })),
-              ),
-              Button(h, "primary")
-                .attrs({ type: "submit", "aria-label": t("settings.saveName") })
-                .class("h-8 px-3")
-                .disabled(
-                  name === "" || name.length > 80 || name === view.group.name || model.ui.busy.includes(Busy.saveGroup),
-                )
-                .children(t("common.save")),
+      ? h.form
+          .attr("aria-label", t("new.name"))
+          .class("flex items-center gap-2 rounded-xl bg-[var(--surface)] px-3 py-1.5")
+          .on("submit", Message.SubmittedGroupName(), { preventDefault: true })
+          .children(
+            h.label.class("flex min-w-0 flex-1 flex-col").children(
+              h.span.class("text-xs font-medium text-[var(--accent)]").children(t("new.groupName")),
+              h.input
+                .attrs({ "aria-label": t("new.groupName"), maxlength: "80", dir: "auto" })
+                .class("h-7 w-full bg-transparent text-[15px] outline-none")
+                .value(s.name)
+                .on("input", ({ value }) => Message.ChangedGroupName({ value })),
             ),
+            Button(h, "primary")
+              .attrs({ type: "submit", "aria-label": t("settings.saveName") })
+              .class("h-8 px-3")
+              .disabled(
+                name === "" || name.length > 80 || name === view.group.name || model.ui.busy.includes(Busy.saveGroup),
+              )
+              .children(t("common.save")),
+          )
+      : null,
+    SettingsGroup(
+      h,
+      { title: t("roomsTitle") },
+      ...rooms.map((r) =>
+        SettingsRow(h, {
+          key: r.room.id,
+          icon: "hash",
+          label: h.span.attr("dir", "auto").children(r.room.name),
+          sub: r.room.topic ?? undefined,
+          href: roomHref(groupId, r.room.id),
+          ariaLabel: `#${r.room.name}`,
+        }),
+      ),
+      canEdit
+        ? SettingsRow(h, {
+            key: "add-room",
+            icon: "plus",
+            label: t("group.addRoom"),
+            tone: "accent",
+            onClick: Message.ClickedAddRoom({ groupId }),
+          })
+        : null,
+    ),
+    SettingsGroup(
+      h,
+      { title: t("group.members", { count }), label: t("membersTitle") },
+      SettingsRow(h, {
+        key: "add-members",
+        icon: "plus",
+        label: t("addMembers"),
+        tone: "accent",
+        onClick: Message.ClickedAddMembers({ groupId }),
+      }),
+      !s.members
+        ? h.li.attr("role", "status").class("px-3 py-2 text-sm text-[var(--muted)]").children(t("common.loading"))
+        : null,
+      ...(s.members?.people ?? []).map((p) =>
+        SettingsRow(h, {
+          key: p.person.id,
+          ariaLabel: p.person.displayName,
+          lead: PersonAvatar(h, model, p.person, { size: 36, dot: presenceOf(model.store, p) }),
+          label: h.span.attr("dir", "auto").class("font-medium").children(p.person.displayName),
+          sub: [
+            h.span.attr("dir", "ltr").children(`@${p.person.handle}`),
+            ` · ${presenceWords(presenceOf(model.store, p))}`,
+          ],
+          trailing: RoleTag(h, roleOf(p.person.id)),
+        }),
+      ),
+      ...(s.members?.bots ?? []).map((b) =>
+        SettingsRow(h, {
+          key: b.bot.id,
+          ariaLabel: b.bot.displayName,
+          lead: BotAvatar(h, model, b.bot, { size: 36, dot: botDot(model.store, b) }),
+          label: h.span
+            .class("flex items-center gap-1.5 font-medium")
+            .children(h.span.attr("dir", "auto").children(b.bot.displayName), BotBadge(h)),
+          sub: [
+            h.span.attr("dir", "ltr").children(`@${b.bot.handle}`),
+            ` · ${botStateWords(b.status.state, b.status.detail)}`,
+          ],
+          trailing: RoleTag(h, roleOf(b.bot.id)),
+        }),
+      ),
+    ),
+    view.me.role !== "owner"
+      ? SettingsGroup(
+          h,
+          { label: t("group.leave") },
+          SettingsRow(h, {
+            key: "leave",
+            icon: "logout",
+            label: t("group.leave"),
+            tone: "danger",
+            onClick: Message.ClickedLeave({ groupId }),
+          }),
         )
       : null,
-    Card(h, t("membersTitle")).children(
-      h.h3
-        .class("px-4 pt-3 pb-1 text-xs font-semibold tracking-wide text-[var(--accent)] uppercase")
-        .children(t("group.members", { count })),
-      !s.members
-        ? h.p.attr("role", "status").class("px-4 pb-3 text-sm text-[var(--muted)]").children(t("common.loading"))
-        : h.ul.class("flex flex-col pb-1").children(
-            s.members.people.map((p) =>
-              MemberRow(
-                h,
-                p.person.displayName,
-                PersonAvatar(h, model, p.person, { size: 40, dot: presenceOf(model.store, p) }),
-                [
-                  h.span.attr("dir", "ltr").children(`@${p.person.handle}`),
-                  ` · ${presenceWords(presenceOf(model.store, p))}`,
-                ],
-                roleOf(p.person.id),
-              ),
-            ),
-            s.members.bots.map((b) =>
-              MemberRow(
-                h,
-                b.bot.displayName,
-                BotAvatar(h, model, b.bot, { size: 40, dot: botDot(model.store, b) }),
-                [
-                  h.span.attr("dir", "ltr").children(`@${b.bot.handle}`),
-                  ` · ${botStateWords(b.status.state, b.status.detail)}`,
-                ],
-                roleOf(b.bot.id),
-                BotBadge(h),
-              ),
-            ),
+  )
+}
+
+/** Invite people with a link, or add one of my Bots: one place for both. */
+const AddMembers = (h: H, model: Model, s: Extract<Sheet, { _tag: "AddMembers" }>) => {
+  const url = s.invite
+    ? `${location.origin}${location.pathname}${AppRoute.Join.href({ params: { code: s.invite.code } })}`
+    : null
+  const members = new Set(model.store.groups[s.groupId]?.members.map((m) => m.memberId as string) ?? [])
+  const bots = model.store.bots
+  return h.div.class("flex flex-col gap-4 px-3 pt-3 pb-5").children(
+    h.section
+      .attr("aria-label", t("group.invite"))
+      .children(
+        h.h3
+          .class("px-3 pb-1 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase")
+          .children(t("group.invite")),
+        h.div
+          .class("rounded-xl bg-[var(--surface)] p-3")
+          .children(
+            h.p.class("text-sm text-[var(--ink-2)]").children(t("invite.anyone")),
+            url
+              ? CommandBox(h, model, url)
+              : h.p.attr("role", "status").class("mt-3 text-sm text-[var(--muted)]").children(t("invite.making")),
           ),
+      ),
+    SettingsGroup(
+      h,
+      { title: t("group.addBot") },
+      bots.length === 0 ? h.li.class("px-3 py-2 text-sm text-[var(--muted)]").children(t("addBot.none")) : null,
+      ...bots.map((b) =>
+        SettingsRow(h, {
+          key: b.bot.id,
+          ariaLabel: b.bot.displayName,
+          lead: BotAvatar(h, model, b.bot, { size: 36, dot: botDot(model.store, b) }),
+          label: h.span.attr("dir", "auto").class("font-medium").children(b.bot.displayName),
+          trailing: members.has(b.bot.id)
+            ? h.span.class("text-sm text-[var(--muted)]").children(t("addBot.here"))
+            : Button(h, "primary")
+                .class("h-8")
+                .on("click", Message.ClickedAddBotTo({ groupId: s.groupId, botId: b.bot.id }))
+                .children(t("common.add")),
+        }),
+      ),
     ),
   )
 }
 
 const titleOf = (s: Sheet) =>
-  s._tag === "Invite"
-    ? t("group.invite")
+  s._tag === "AddMembers"
+    ? t("addMembers")
     : s._tag === "AddRoom"
       ? t("group.addRoom")
-      : s._tag === "AddBot"
-        ? t("group.addBot")
-        : s._tag === "GroupSettings"
-          ? t("settings.title")
-          : s._tag === "ConfirmRevoke"
-            ? t("me.revokeTitle", { name: s.name })
-            : t("title.botSettings")
+      : s._tag === "GroupSettings"
+        ? t("settings.title")
+        : s._tag === "ConfirmRevoke"
+          ? t("me.revokeTitle", { name: s.name })
+          : t("title.botSettings")
 
 const body = (h: H, model: Model, s: Sheet) => {
   switch (s._tag) {
@@ -229,19 +274,8 @@ const body = (h: H, model: Model, s: Sheet) => {
             .children(t("me.revoke")),
         ),
       )
-    case "Invite": {
-      const url = s.invite
-        ? `${location.origin}${location.pathname}${AppRoute.Join.href({ params: { code: s.invite.code } })}`
-        : null
-      return h.div
-        .class("p-5")
-        .children(
-          h.p.class("text-sm text-[var(--ink-2)]").children(t("invite.anyone")),
-          url
-            ? CommandBox(h, model, url)
-            : h.p.attr("role", "status").class("mt-3 text-sm text-[var(--muted)]").children(t("invite.making")),
-        )
-    }
+    case "AddMembers":
+      return AddMembers(h, model, s)
     case "AddRoom": {
       const view = model.store.groups[s.groupId]
       return h.form
@@ -279,31 +313,6 @@ const body = (h: H, model: Model, s: Sheet) => {
             .disabled(s.name === "" || model.ui.busy.includes(Busy.createRoom))
             .children(t("group.addRoom")),
         )
-    }
-    case "AddBot": {
-      const members = new Set(model.store.groups[s.groupId]?.members.map((m) => m.memberId as string) ?? [])
-      const bots = model.store.bots
-      return h.div.class("p-5").children(
-        bots.length === 0
-          ? h.p.class("text-sm text-[var(--muted)]").children(t("addBot.none"))
-          : h.ul.class("flex flex-col gap-1").children(
-              bots.map((b) =>
-                h.li
-                  .key(b.bot.id)
-                  .class("flex items-center gap-3 py-1.5")
-                  .children(
-                    BotAvatar(h, model, b.bot, { size: 36, dot: botDot(model.store, b) }),
-                    h.span.attr("dir", "auto").class("flex-1 font-medium").children(b.bot.displayName),
-                    members.has(b.bot.id)
-                      ? h.span.class("text-sm text-[var(--muted)]").children(t("addBot.here"))
-                      : Button(h, "primary")
-                          .class("h-8")
-                          .on("click", Message.ClickedAddBotTo({ groupId: s.groupId, botId: b.bot.id }))
-                          .children(t("common.add")),
-                  ),
-              ),
-            ),
-      )
     }
     case "GroupSettings":
       return GroupSettings(h, model, s)
