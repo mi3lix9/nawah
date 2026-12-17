@@ -26,7 +26,16 @@ import { useColors, useLook } from "../../theme.ts"
 import { type Editing, Composer } from "./composer.tsx"
 import { threadHref, useActions, useConversation, useThread } from "./hooks.ts"
 import { usePending } from "./local.ts"
-import { alsoSendLabel, listRows, placeholderFor, repliesWords, type Row, rowIndexOf, typingWords } from "./logic.ts"
+import {
+  alsoSendLabel,
+  approvalClosed,
+  listRows,
+  placeholderFor,
+  repliesWords,
+  type Row,
+  rowIndexOf,
+  typingWords,
+} from "./logic.ts"
 import { MessageRow, PendingRow } from "./message.tsx"
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀"]
@@ -311,7 +320,8 @@ export const ConversationBody = ({
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   if (conv.missing) return <NotFound />
   if (!conv.view || !conv.list) return <Loading />
-  const rows = listRows(conv.list, pending, {
+  const shown = conv.list.filter((m) => !approvalClosed(store, m))
+  const rows = listRows(shown, pending, {
     readSeq: conv.readSeq,
     meId: store.me?.person.id ?? null,
     now: Date.now(),
@@ -367,7 +377,7 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
   if (thread.missing) return <NotFound />
   if (!thread.root || !thread.replies) return <Loading />
   const root = thread.root
-  const talk = thread.replies.filter((m) => m.kind !== "bot-step")
+  const talk = thread.replies.filter((m) => m.kind !== "bot-step" && !approvalClosed(store, m))
   const kind = store.conversations[root.conversationId]?.conversation.kind
   const isTask = root.kind === "bot-reply"
   const rows = listRows(talk, pending, { readSeq: null, meId: store.me?.person.id ?? null, now: Date.now() })

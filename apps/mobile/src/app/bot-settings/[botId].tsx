@@ -1,16 +1,18 @@
 import { Host, Picker } from "@expo/ui"
-import type { ReplyIn } from "@nawah/contracts"
+import type { ModelSelection, ReplyIn, RuntimeMode } from "@nawah/contracts"
 import { router, useLocalSearchParams } from "expo-router"
 import { useEffect, useState } from "react"
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { toast, toastError } from "../../components/toast.tsx"
 import { Button, Field } from "../../components/ui.tsx"
+import { RunFields } from "../../features/bot/run-fields.tsx"
+import { DEFAULT_RUNTIME_MODE } from "../../features/bot/run.ts"
 import { MemberAvatar, PhotoButtons } from "../../features/photo/photo.tsx"
 import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
-/** The web's "Bot settings" sheet (`features/group/sheets.ts`): name, reply in, Always allowed rules, delete. */
+/** The web's "Bot settings" sheet (`features/group/sheets.ts`): name, reply in, permissions, model, Always allowed rules, delete. */
 export default function BotSettings() {
   const { botId } = useLocalSearchParams<{ botId: string }>()
   const c = useColors()
@@ -19,6 +21,8 @@ export default function BotSettings() {
   const bot = store.bots.find((b) => b.bot.id === botId)?.bot
   const [name, setName] = useState(bot?.displayName ?? "")
   const [replyIn, setReplyIn] = useState<ReplyIn>(bot?.replyIn ?? "mention")
+  const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(bot?.runtimeMode ?? DEFAULT_RUNTIME_MODE)
+  const [model, setModel] = useState<ModelSelection | null>(bot?.model ?? null)
   const rules = store.rules[botId] ?? []
 
   const loadRules = () =>
@@ -33,7 +37,7 @@ export default function BotSettings() {
   const save = () => {
     if (name.trim() === "") return
     void session
-      .call("bots.update", { botId: botId as never, displayName: name.trim(), replyIn })
+      .call("bots.update", { botId: botId as never, displayName: name.trim(), replyIn, runtimeMode, model })
       .then(() => (toast(t("botSettings.saved")), reloadBots(), router.back()), toastError)
   }
   const remove = () =>
@@ -87,6 +91,15 @@ export default function BotSettings() {
           </Picker>
         </Host>
       </View>
+      {bot ? (
+        <RunFields
+          connectorId={bot.connectorId}
+          runtimeMode={runtimeMode}
+          model={model}
+          onMode={setRuntimeMode}
+          onModel={setModel}
+        />
+      ) : null}
       <Button label={t("common.save")} onPress={save} disabled={name.trim() === ""} />
 
       <View accessibilityLabel={t("approval.alwaysAllowed")} style={s.section}>

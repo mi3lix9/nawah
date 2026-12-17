@@ -1,5 +1,5 @@
 import { botFormError, botHandleInput, isBotHandle, isRoomName, presenceOf, roomNameInput } from "@nawah/client"
-import type { PersonWithStatus } from "@nawah/contracts"
+import type { ModelSelection, PersonWithStatus, RuntimeMode } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useEffect, useState } from "react"
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
@@ -7,6 +7,8 @@ import { useSession, useSessionState } from "../bridge/provider.tsx"
 import { toast } from "../components/toast.tsx"
 import { Button, Field, Icon } from "../components/ui.tsx"
 import { MemberAvatar } from "../features/photo/photo.tsx"
+import { RunFields } from "../features/bot/run-fields.tsx"
+import { DEFAULT_RUNTIME_MODE } from "../features/bot/run.ts"
 import { Chips } from "../features/group/sheet.tsx"
 import { t } from "../i18n/index.ts"
 import { radius, useColors } from "../theme.ts"
@@ -41,6 +43,8 @@ export default function New() {
     displayName: "",
     handle: "",
     replyIn: "mention" as ReplyIn,
+    runtimeMode: DEFAULT_RUNTIME_MODE as RuntimeMode,
+    model: null as ModelSelection | null,
   })
   const [busy, setBusy] = useState(false)
 
@@ -95,6 +99,8 @@ export default function New() {
           handle: bot.handle as never,
           displayName: bot.displayName.trim() as never,
           replyIn: bot.replyIn,
+          runtimeMode: bot.runtimeMode,
+          model: bot.model,
         })
         .then((b) => session.call("bots.openChat", { botId: b.id }))
         .then((x) => `/c/${x.id}`),
@@ -195,7 +201,7 @@ export default function New() {
               label={t("new.computer")}
               value={connectorId}
               options={store.connectors.map((x) => [x.id as string, x.name] as const)}
-              onChange={(v) => setBot((b) => ({ ...b, connectorId: v, projectId: "" }))}
+              onChange={(v) => setBot((b) => ({ ...b, connectorId: v, projectId: "", model: null }))}
             />
           ) : null}
           {projects && projects.length > 0 ? (
@@ -228,6 +234,15 @@ export default function New() {
             options={replyInWords()}
             onChange={(v) => setBot((b) => ({ ...b, replyIn: v }))}
           />
+          {connectorId ? (
+            <RunFields
+              connectorId={connectorId}
+              runtimeMode={bot.runtimeMode}
+              model={bot.model}
+              onMode={(runtimeMode) => setBot((b) => ({ ...b, runtimeMode }))}
+              onModel={(model) => setBot((b) => ({ ...b, model }))}
+            />
+          ) : null}
           <Button label={t("new.createBot")} disabled={store.connectors.length === 0 || busy} onPress={submitBot} />
         </>
       )}

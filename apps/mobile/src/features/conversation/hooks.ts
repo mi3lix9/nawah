@@ -1,5 +1,5 @@
 import { applyLive, markConversationRead, unknownApprovals } from "@nawah/client"
-import type { ApprovalDecision, Message } from "@nawah/contracts"
+import type { Answers, ApprovalDecision, Message } from "@nawah/contracts"
 import { router, useFocusEffect } from "expo-router"
 import { useCallback, useEffect, useState } from "react"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
@@ -190,6 +190,10 @@ export const useActions = () => {
     decide: (approvalId: string, decision: ApprovalDecision) =>
       session
         .call("approvals.decide", { approvalId: approvalId as never, decision })
+        .then((a) => session.update((s) => ({ ...s, approvals: { ...s.approvals, [a.id]: a } })), toastError),
+    answer: (approvalId: string, answers: Answers) =>
+      session
+        .call("approvals.answer", { approvalId: approvalId as never, answers })
         .then((a) => session.update((s) => ({ ...s, approvals: { ...s.approvals, [a.id]: a } })), toastError),
     stop: (botId: string, turnId: string) =>
       session.call("bots.stop", { botId: botId as never, turnId: turnId as never }).catch(toastError),

@@ -95,7 +95,7 @@ export const mobileAr: Translation<typeof mobileEn> = {
   "emoji.backspace": "حذف",
   "message.byAt": "{name}، {time}",
   "message.hint": "اضغط مطولًا لعرض الإجراءات",
-  "message.thinking": "يفكّر ▍",
+  "message.thinking": "يفكّر…",
   "message.approval": "موافقة: {title}، {time}",
 
   // Settings

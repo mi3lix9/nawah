@@ -1,11 +1,11 @@
 // One message as the web's `MessageRow` draws it (`apps/web/src/features/conversation/view.ts`), plus
-// the Bot pieces from `features/bot/view.ts`: approval card, steps chip, steps list.
+// the Bot pieces from `features/bot/view.ts`: approval and question card, working line, steps list.
 import { botDot, directory, parseMarkdown, sameId, tClient, timeLabel, type Store, whoOf } from "@nawah/client"
-import type { Message } from "@nawah/contracts"
+import type { Message, Question } from "@nawah/contracts"
 import { router } from "expo-router"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { LinearGradient } from "expo-linear-gradient"
-import { Pressable, StyleSheet, Text, View, type ViewProps } from "react-native"
+import { Animated, Pressable, StyleSheet, Text, TextInput, View, type ViewProps } from "react-native"
 import { BotBadge, Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
 import { memberOf } from "../photo/logic.ts"
@@ -14,7 +14,19 @@ import { type Colors, useColors, useLook } from "../../theme.ts"
 import { threadHref, useActions } from "./hooks.ts"
 import { Markdown, type Tone } from "./markdown.tsx"
 import { mentionHandles } from "./marks.ts"
-import { approvalCard, bubbleSide, repliesLabel, replyQuote, stepsChipWords, stepsOf, type Pending } from "./logic.ts"
+import {
+  type AnswerDraft,
+  answersOf,
+  approvalCard,
+  bubbleSide,
+  pickAnswer,
+  repliesLabel,
+  replyQuote,
+  stepsOf,
+  type Pending,
+  typeAnswer,
+  workingLine,
+} from "./logic.ts"
 
 /** My bubble draws on the theme's bubble color(s); everyone else's on the surface. */
 const useTone = (side: "me" | "other"): Tone => {
@@ -75,6 +87,13 @@ export const MessageRow = ({
   const side = bubbleSide(m, meId)
   const mine = side === "me"
   const canAct = m.deletedAt === null && m.kind !== "approval"
+  if (m.kind === "bot-reply" && m.body === "" && m.streaming && m.deletedAt === null)
+    return (
+      <View style={[s.row, grouped ? s.grouped : s.first]}>
+        <View style={s.gutter} />
+        <WorkingLine store={store} m={m} />
+      </View>
+    )
   return (
     <Pressable
       // Not one element for screen readers: its reactions and reply chips are buttons of their own.
@@ -149,13 +168,7 @@ export const MessageRow = ({
             })}
           </View>
         ) : null}
-        {m.kind === "bot-reply" ? (
-          inThread ? (
-            <StepsDetails store={store} m={m} />
-          ) : (
-            <StepsChip store={store} m={m} />
-          )
-        ) : null}
+        {m.kind === "bot-reply" && inThread ? <StepsDetails store={store} m={m} /> : null}
         {m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? (
           <LinkChip icon="thread" label={repliesLabel(m)} onPress={() => router.push(threadHref(m.id))} />
         ) : null}
@@ -173,9 +186,6 @@ const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "othe
   if (m.deletedAt !== null)
     return <Text style={[s.body, { color: tone.muted, fontStyle: "italic" }]}>{tClient("message.deleted")}</Text>
   if (m.kind === "approval" && m.ref) return <ApprovalCard store={store} m={m} />
-  if (m.kind === "bot-reply" && m.body === "" && m.streaming) {
-    return <Text style={[s.body, { color: tone.muted }]}>{t("message.thinking")}</Text>
-  }
   return (
     <>
       <Markdown blocks={parseMarkdown(m.body)} tone={tone} handles={mentionHandles(m.body, m.mentions)} />
@@ -227,10 +237,89 @@ const LinkChip = ({ icon, label, onPress }: { icon: "thread" | "wrench"; label: 
   )
 }
 
-/** Under a Bot reply: "Task · 3 steps" opens its thread. */
-const StepsChip = ({ store, m }: { store: Store; m: Message }) => {
-  const words = stepsChipWords(store, m)
-  return words ? <LinkChip icon="wrench" label={words} onPress={() => router.push(threadHref(m.id))} /> : null
+/** A pulsing accent dot: the Bot is at work. */
+const Dot = () => {
+  const c = useColors()
+  const opacity = useRef(new Animated.Value(1)).current
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(opacity, { toValue: 0.3, duration: 700, useNativeDriver: true }),
+        Animated.timing(opacity, { toValue: 1, duration: 700, useNativeDriver: true }),
+      ]),
+    )
+    loop.start()
+    return () => loop.stop()
+  }, [opacity])
+  return <Animated.View style={[s.dot, { backgroundColor: c.accent, opacity }]} />
+}
+
+/** Zen: while a Bot works, one quiet line; with a to-do list, "2 of 5 · the running item", tap for the checklist. */
+const WorkingLine = ({ store, m }: { store: Store; m: Message }) => {
+  const c = useColors()
+  const [open, setOpen] = useState(false)
+  const w = workingLine(store, m)
+  if (w.todos.length === 0)
+    return (
+      <View accessibilityRole="text" accessibilityLiveRegion="polite" style={s.working}>
+        <Dot />
+        <Text numberOfLines={1} style={[s.workingText, { color: c.muted }]}>
+          {w.words}
+        </Text>
+      </View>
+    )
+  return (
+    <View style={s.mainCard}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`${w.progress} ${w.words}`}
+        onPress={() => setOpen(!open)}
+        style={s.working}
+      >
+        <Dot />
+        <Text style={[s.workingText, { color: c.ink2, fontWeight: "600", fontVariant: ["tabular-nums"] }]}>
+          {w.progress}
+        </Text>
+        <Text numberOfLines={1} style={[s.workingText, { flexShrink: 1, color: c.muted }]}>
+          {w.words}
+        </Text>
+        <Icon name={open ? "chevronUp" : "chevronDown"} size={14} color={c.muted} />
+      </Pressable>
+      {open ? (
+        <View accessibilityLabel={t("todo.list")} style={[s.todos, { borderColor: c.rule }]}>
+          {w.todos.map((i, n) => (
+            <View key={n} style={s.todo}>
+              <View
+                style={[
+                  s.todoMark,
+                  i.status === "completed"
+                    ? { borderColor: c.ok, backgroundColor: c.ok }
+                    : { borderColor: i.status === "running" ? c.accent : c.ruleStrong },
+                ]}
+              >
+                {i.status === "completed" ? <Icon name="check" size={11} color={c.bg} /> : null}
+                {i.status === "running" ? <Dot /> : null}
+              </View>
+              <Text
+                style={[
+                  s.workingText,
+                  { flex: 1 },
+                  i.status === "completed"
+                    ? { color: c.muted, textDecorationLine: "line-through" }
+                    : i.status === "running"
+                      ? { color: c.accent, fontWeight: "500" }
+                      : { color: c.ink2 },
+                ]}
+              >
+                {i.text}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  )
 }
 
 const stepIcon = (body: string) =>
@@ -272,7 +361,14 @@ const ApprovalCard = ({ store, m }: { store: Store; m: Message }) => {
   const actions = useActions()
   const [busy, setBusy] = useState(false)
   const card = approvalCard(store, m)
-  const approvalId = card.action?.kind === "decide" ? card.action.approvalId : null
+  const [draft, setDraft] = useState<AnswerDraft>({})
+  const approvalId = card.action?.kind === "decide" || card.action?.kind === "answer" ? card.action.approvalId : null
+  const answers = card.questions ? answersOf(card.questions, draft) : null
+  const send = () => {
+    if (!approvalId || !answers) return
+    setBusy(true)
+    void actions.answer(approvalId, answers).finally(() => setBusy(false))
+  }
   const decide = (d: "allow-once" | "always-allow" | "deny") => {
     if (!approvalId) return
     setBusy(true)
@@ -293,6 +389,17 @@ const ApprovalCard = ({ store, m }: { store: Store; m: Message }) => {
         <Text style={[s.small, { color: c.muted, fontWeight: "500" }]}>{card.headline}</Text>
       </View>
       <Text style={[s.cardTitle, { color: c.ink }]}>{card.title}</Text>
+      {card.questions
+        ? card.questions.map((q) => (
+            <QuestionField
+              key={q.id}
+              q={q}
+              d={draft[q.id]}
+              editable={card.action?.kind === "answer" && !busy}
+              onChange={(next) => setDraft((x) => ({ ...x, [q.id]: next }))}
+            />
+          ))
+        : null}
       {card.tool ? (
         <Text style={[s.mono, s.tool, { backgroundColor: c.surface2, color: c.ink }]}>{card.tool}</Text>
       ) : null}
@@ -317,6 +424,17 @@ const ApprovalCard = ({ store, m }: { store: Store; m: Message }) => {
           />
           <DecideButton c={c} kind="danger" label={t("approval.deny")} disabled={busy} onPress={() => decide("deny")} />
         </View>
+      ) : card.action?.kind === "answer" ? (
+        <View style={[s.decide, s.endRow]}>
+          <DecideButton
+            c={c}
+            kind="primary"
+            icon="send"
+            label={t("question.submit")}
+            disabled={busy || answers === null}
+            onPress={send}
+          />
+        </View>
       ) : card.action?.kind === "waiting" ? (
         <Text accessibilityRole="text" style={[s.waiting, { color: c.ink2 }]}>
           {card.action.words}
@@ -326,9 +444,71 @@ const ApprovalCard = ({ store, m }: { store: Store; m: Message }) => {
   )
 }
 
+/** One question: its options as radio or checkbox rows, and free text when allowed. Read-only for others. */
+const QuestionField = (p: {
+  q: Question
+  d: AnswerDraft[string]
+  editable: boolean
+  onChange: (d: NonNullable<AnswerDraft[string]>) => void
+}) => {
+  const c = useColors()
+  const { q } = p
+  return (
+    <View accessibilityLabel={q.question} style={s.question}>
+      <Text style={[s.qHeader, { color: c.muted }]}>{q.header}</Text>
+      <Text style={[s.body, { color: c.ink, fontWeight: "500" }]}>{q.question}</Text>
+      <View accessibilityRole={q.multiSelect ? undefined : "radiogroup"} style={s.options}>
+        {q.options.map((o) => {
+          const value = o.value ?? o.label
+          const on = p.d?.picked.includes(value) ?? false
+          return (
+            <Pressable
+              key={value}
+              accessibilityRole={q.multiSelect ? "checkbox" : "radio"}
+              accessibilityState={{ checked: on, disabled: !p.editable }}
+              disabled={!p.editable}
+              onPress={() => p.onChange(pickAnswer(q, p.d, value))}
+              style={({ pressed }) => [
+                s.option,
+                on ? { borderColor: c.accent, backgroundColor: c.accentSoft } : { borderColor: c.rule },
+                pressed && { opacity: 0.7 },
+              ]}
+            >
+              <View
+                style={[
+                  s.optionMark,
+                  q.multiSelect ? { borderRadius: 4 } : { borderRadius: 999 },
+                  on ? { borderColor: c.accent, backgroundColor: c.accent } : { borderColor: c.ruleStrong },
+                ]}
+              >
+                {on ? <Icon name="check" size={11} color={c.accentInk} /> : null}
+              </View>
+              <View style={s.flex}>
+                <Text style={[s.body, { color: c.ink, fontWeight: "500" }]}>{o.label}</Text>
+                {o.description ? <Text style={[s.small, { color: c.muted }]}>{o.description}</Text> : null}
+              </View>
+            </Pressable>
+          )
+        })}
+        {q.allowCustomAnswer && p.editable ? (
+          <TextInput
+            accessibilityLabel={t("question.custom")}
+            placeholder={t("question.custom")}
+            placeholderTextColor={c.muted}
+            value={p.d?.custom ?? ""}
+            onChangeText={(text) => p.onChange(typeAnswer(q, p.d, text))}
+            style={[s.custom, { borderColor: c.rule, color: c.ink, backgroundColor: c.bg }]}
+          />
+        ) : null}
+      </View>
+    </View>
+  )
+}
+
 const DecideButton = (p: {
   c: Colors
   kind: "primary" | "secondary" | "danger"
+  icon?: "send"
   label: string
   disabled: boolean
   onPress: () => void
@@ -347,7 +527,7 @@ const DecideButton = (p: {
       (pressed || p.disabled) && { opacity: 0.6 },
     ]}
   >
-    {p.kind === "primary" ? <Icon name="check" size={16} color={p.c.accentInk} /> : null}
+    {p.kind === "primary" ? <Icon name={p.icon ?? "check"} size={16} color={p.c.accentInk} /> : null}
     {p.kind === "danger" ? <Icon name="close" size={16} color={p.c.danger} /> : null}
     <Text
       style={[
@@ -456,5 +636,34 @@ const s = StyleSheet.create({
   },
   decideText: { fontSize: 14, fontWeight: "600" },
   waiting: { marginTop: 12, fontSize: 14 },
+  flex: { flex: 1 },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  working: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4, paddingVertical: 4 },
+  workingText: { fontSize: 14 },
+  todos: { marginStart: 6, marginTop: 4, gap: 6, borderStartWidth: 1, paddingStart: 12 },
+  todo: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  todoMark: {
+    width: 16,
+    height: 16,
+    marginTop: 2,
+    borderWidth: 1,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  question: { marginTop: 12, gap: 2 },
+  qHeader: { fontSize: 11, fontWeight: "600", letterSpacing: 0.5, textTransform: "uppercase" },
+  options: { marginTop: 8, gap: 6 },
+  option: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  optionMark: { width: 18, height: 18, marginTop: 2, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
+  custom: { height: 42, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, fontSize: 15 },
   retry: { fontWeight: "600", textDecorationLine: "underline" },
 })
