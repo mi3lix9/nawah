@@ -1,5 +1,6 @@
 import { Html } from "effect/ui/html"
 import { Icon, type IconName } from "./Icon.ts"
+import { tUi } from "./messages.ts"
 import { type Dot, dotLabel, initials } from "./names.ts"
 
 const dotColor: Record<Dot, string> = {
@@ -63,7 +64,7 @@ export const Avatar = <M>(h: Html.H<M>, o: AvatarOptions) => {
       o.dot
         ? h.span
             .class("absolute")
-            .style({ right: "-1px", bottom: "-1px" })
+            .style({ insetInlineEnd: "-1px", bottom: "-1px" })
             .children(StatusDot(h, o.dot, Math.max(9, Math.round(size * 0.27))))
         : null,
     )
@@ -74,7 +75,7 @@ export const BotBadge = <M>(h: Html.H<M>) =>
     .class(
       "inline-flex items-center gap-0.5 rounded-md bg-[var(--bot-soft)] px-1.5 py-px text-[10px] font-semibold tracking-wide text-[var(--bot)]",
     )
-    .children(Icon(h, "bot", 11), "BOT")
+    .children(Icon(h, "bot", 11), tUi("badge.bot"))
 
 /** A count pill. `tone: "mention"` is the @ marker. */
 export const Badge = <M>(
@@ -155,7 +156,7 @@ export const MenuItem = <M>(
     .attr("type", "button")
     .attr("role", "menuitem")
     .class(
-      "flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-[var(--hover)]",
+      "flex w-full items-center gap-2 px-3 py-2 text-start hover:bg-[var(--hover)]",
       o.danger === true && "text-[var(--danger)]",
     )
     .children(o.icon ? Icon(h, o.icon, 16) : null, o.label)
@@ -169,7 +170,7 @@ export const Toast = <M>(h: Html.H<M>, o: { readonly text: string; readonly onCl
     .children(
       h.span(o.text),
       h.button
-        .attrs({ type: "button", "aria-label": "Dismiss" })
+        .attrs({ type: "button", "aria-label": tUi("dismiss") })
         .class("opacity-70 hover:opacity-100")
         .on("click", o.onClose)
         .children(Icon(h, "close", 14)),

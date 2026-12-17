@@ -16,6 +16,9 @@ import { AppRoute } from "./route.ts"
 export const Theme = Schema.Literals(["light", "dark", "system"])
 export type Theme = typeof Theme.Type
 
+export const LocalePref = Schema.Literals(["en", "ar", "system"])
+export type LocalePref = typeof LocalePref.Type
+
 export const ClearAfter = Schema.Literals(["never", "30m", "1h", "4h", "today"])
 export type ClearAfter = typeof ClearAfter.Type
 
@@ -110,6 +113,8 @@ export const Ui = Schema.Struct({
     error: Schema.NullOr(Schema.String),
   }),
   sessions: Schema.NullOr(Schema.Array(SessionInfo)),
+  /** The saved language choice; the running locale is set once at startup (switching reloads). */
+  locale: LocalePref,
   listWidth: Schema.Number,
   dragging: Schema.Boolean,
   threadWidth: Schema.Number,
@@ -195,6 +200,7 @@ export const initialUi = (
   listWidth: number,
   threadWidth = THREAD_WIDTH,
   chatTheme: NawahTheme = DEFAULT_THEME,
+  locale: LocalePref = "system",
 ): Ui => ({
   sessionId,
   nextClient: 0,
@@ -224,6 +230,7 @@ export const initialUi = (
   profileError: null,
   password: emptyPassword,
   sessions: null,
+  locale,
   listWidth,
   dragging: false,
   threadWidth,
@@ -254,6 +261,7 @@ export const initialModel = (o: {
   readonly route: AppRoute
   readonly sessionId: string
   readonly theme: Theme
+  readonly locale?: LocalePref | undefined
   readonly listWidth: number
   readonly threadWidth?: number | undefined
   readonly chatTheme?: NawahTheme | undefined
@@ -272,5 +280,8 @@ export const initialModel = (o: {
   t3: o.t3,
   store: emptyStore,
   auth: { mode: "sign-in", email: "", password: "", handle: "", displayName: "", error: null, busy: false },
-  ui: { ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth, o.chatTheme), recentEmoji: o.recentEmoji ?? [] },
+  ui: {
+    ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth, o.chatTheme, o.locale),
+    recentEmoji: o.recentEmoji ?? [],
+  },
 })

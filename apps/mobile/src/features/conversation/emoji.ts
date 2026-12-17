@@ -1,5 +1,6 @@
 // The emoji panel's pure parts: Backspace by grapheme, and the grid's rows with each section's scroll offset.
 import { type Emoji, EMOJI_CATEGORIES, type Selection } from "@nawah/client"
+import { t } from "../../i18n/index.ts"
 
 export const EMOJI_COLS = 8
 export const HEADER_H = 32
@@ -58,7 +59,7 @@ export interface PanelSection {
 
 /** Recent (when there are any), then every category. */
 export const panelSections = (recent: ReadonlyArray<string>): ReadonlyArray<PanelSection> => [
-  ...(recent.length > 0 ? [{ id: "recent", label: "Recent", icon: null, chars: recent }] : []),
+  ...(recent.length > 0 ? [{ id: "recent", label: t("emoji.recent"), icon: null, chars: recent }] : []),
   ...EMOJI_CATEGORIES.map((c) => ({ id: c.id, label: c.label, icon: c.icon, chars: c.emojis.map((e) => e.char) })),
 ]
 

@@ -2,12 +2,13 @@ import { orderedRooms } from "@nawah/client"
 import type { RoomWithUnread } from "@nawah/contracts"
 import { router, Stack, useLocalSearchParams } from "expo-router"
 import { useState } from "react"
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import { I18nManager, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { Badge, Icon } from "../../../components/ui.tsx"
 import { GroupMenuButton, GroupTitle } from "../../../features/group/header.tsx"
 import { RoomView } from "../../../features/group/RoomView.tsx"
 import { useGroup } from "../../../features/group/useGroup.ts"
+import { t } from "../../../i18n/index.ts"
 import { useColors } from "../../../theme.ts"
 
 const RoomRow = ({ groupId, r }: { groupId: string; r: RoomWithUnread }) => {
@@ -15,7 +16,11 @@ const RoomRow = ({ groupId, r }: { groupId: string; r: RoomWithUnread }) => {
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={[`#${r.room.name}`, r.mentioned ? "mentions you" : null, r.unread ? "unread" : null]
+      accessibilityLabel={[
+        `#${r.room.name}`,
+        r.mentioned ? t("common.mentionsYouLower") : null,
+        r.unread ? t("common.unreadLower") : null,
+      ]
         .filter(Boolean)
         .join(", ")}
       onPress={() => router.push(`/g/${groupId}/r/${r.room.id}`)}
@@ -26,8 +31,8 @@ const RoomRow = ({ groupId, r }: { groupId: string; r: RoomWithUnread }) => {
         {r.room.name}
       </Text>
       <View style={s.badges}>
-        {r.mentioned ? <Badge mention label="Mentions you" /> : null}
-        {r.unread ? <Badge count={1} label="Unread" /> : null}
+        {r.mentioned ? <Badge mention label={t("common.mentionsYou")} /> : null}
+        {r.unread ? <Badge count={1} label={t("common.unread")} /> : null}
       </View>
     </Pressable>
   )
@@ -57,7 +62,7 @@ export default function Group() {
       <ScrollView
         style={{ backgroundColor: c.bg }}
         contentContainerStyle={s.list}
-        accessibilityLabel={`Rooms in ${view.group.name}`}
+        accessibilityLabel={t("group.roomsIn", { name: view.group.name })}
       >
         {bySection(null).map((r) => (
           <RoomRow key={r.room.id} groupId={id} r={r} />
@@ -72,7 +77,7 @@ export default function Group() {
                 onPress={() => setCollapsed((x) => (closed ? x.filter((k) => k !== sec.id) : [...x, sec.id]))}
                 style={s.sectionHead}
               >
-                <View style={closed ? { transform: [{ rotate: "-90deg" }] } : undefined}>
+                <View style={closed ? { transform: [{ rotate: I18nManager.isRTL ? "90deg" : "-90deg" }] } : undefined}>
                   <Icon name="chevronDown" size={14} color={c.muted} />
                 </View>
                 <Text style={[s.sectionName, { color: c.muted }]}>{sec.name.toUpperCase()}</Text>
@@ -90,7 +95,7 @@ export default function Group() {
             style={({ pressed }) => [s.room, pressed && { backgroundColor: c.hover }]}
           >
             <Icon name="plus" size={18} />
-            <Text style={[s.roomName, { color: c.ink2 }]}>Add room</Text>
+            <Text style={[s.roomName, { color: c.ink2 }]}>{t("group.addRoom")}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -110,7 +115,7 @@ const s = StyleSheet.create({
     paddingVertical: 10,
   },
   roomName: { flexShrink: 1, fontSize: 16 },
-  badges: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 4 },
+  badges: { marginStart: "auto", flexDirection: "row", alignItems: "center", gap: 4 },
   section: { marginTop: 8 },
   sectionHead: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 16, paddingVertical: 8 },
   sectionName: { fontSize: 12, fontWeight: "600", letterSpacing: 0.6 },

@@ -5,7 +5,7 @@ describe("the Settings list", () => {
   it("has You, App, Bots and Account, with their pages in order", () => {
     expect(SECTIONS.map((s) => [s.title, s.rows.map((r) => r.label)])).toEqual([
       ["You", ["Profile", "Status"]],
-      ["App", ["Chat"]],
+      ["App", ["Chat", "Language"]],
       ["Bots", ["My computers", "My Bots"]],
       ["Account", ["Security"]],
     ])

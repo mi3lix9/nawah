@@ -51,7 +51,10 @@ describe("homeRowPreview", () => {
       text: "hi",
       tone: "muted",
     })
-    assert.strictEqual(homeRowPreview(store, row("chat", { authorId: "p_me", body: "yo" } as never)).text, "You: yo")
+    assert.strictEqual(
+      homeRowPreview(store, row("chat", { authorId: "p_me", body: "yo" } as never)).text,
+      "You: \u2068yo\u2069",
+    )
   })
   it("no message yet", () => {
     assert.strictEqual(homeRowPreview(store, row("chat", null)).text, "No messages yet")

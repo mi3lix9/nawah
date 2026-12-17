@@ -1,3 +1,4 @@
+import { tClient } from "./messages.ts"
 import type { ApiError, LiveEvent, NawahRpcs, Person } from "@nawah/contracts"
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Rpc, RpcGroup } from "effect/rpc"
@@ -78,7 +79,7 @@ export const NawahClient = Context.Reference<NawahClientShape>("@nawah/client/Na
 export const describeFailure = (e: ClientFailure | AuthFailed): string => {
   switch (e._tag) {
     case "Unauthenticated":
-      return "Your session ended. Sign in again."
+      return tClient("fail.session")
     case "Forbidden":
     case "Invalid":
     case "Conflict":
@@ -86,8 +87,8 @@ export const describeFailure = (e: ClientFailure | AuthFailed): string => {
     case "AuthFailed":
       return e.message
     case "NotFound":
-      return `Not found: ${e.what}`
+      return tClient("fail.notFound", { what: e.what })
     case "RateLimited":
-      return "Slow down a little and try again."
+      return tClient("fail.rateLimited")
   }
 }

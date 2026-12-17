@@ -6,6 +6,7 @@ import { toast } from "../../../components/toast.tsx"
 import { Button } from "../../../components/ui.tsx"
 import { MemberAvatar } from "../../../features/photo/photo.tsx"
 import { Sheet } from "../../../features/group/sheet.tsx"
+import { t } from "../../../i18n/index.ts"
 import { useColors } from "../../../theme.ts"
 
 /** The web's Add Bot sheet: my Bots, each Add or Already here. */
@@ -16,9 +17,9 @@ export default function AddBot() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const members = new Set(store.groups[id]?.members.map((m) => m.memberId as string) ?? [])
   return (
-    <Sheet title="Add Bot">
+    <Sheet title={t("group.addBot")}>
       {store.bots.length === 0 ? (
-        <Text style={{ color: c.muted, fontSize: 14 }}>You have no Bots yet. Make one under New → Bot.</Text>
+        <Text style={{ color: c.muted, fontSize: 14 }}>{t("addBot.none")}</Text>
       ) : (
         store.bots.map((b) => (
           <View key={b.bot.id} style={s.row}>
@@ -32,13 +33,13 @@ export default function AddBot() {
             />
             <Text style={[s.name, { color: c.ink }]}>{b.bot.displayName}</Text>
             {members.has(b.bot.id) ? (
-              <Text style={{ color: c.muted, fontSize: 14 }}>Already here</Text>
+              <Text style={{ color: c.muted, fontSize: 14 }}>{t("addBot.here")}</Text>
             ) : (
               <Button
-                label="Add"
+                label={t("common.add")}
                 onPress={() =>
                   session.call("groups.addBot", { groupId: id as never, botId: b.bot.id }).then(
-                    () => (toast(`${b.bot.displayName} joined the Group`), router.back()),
+                    () => (toast(t("addBot.joined", { name: b.bot.displayName })), router.back()),
                     (e: Error) => toast(e.message),
                   )
                 }

@@ -4,6 +4,7 @@ import { Avatar, type AvatarOptions, Button, colorFor } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import type { Message } from "../../app/messages.ts"
 import type { Model } from "../../app/model.ts"
+import { t } from "../../i18n.ts"
 
 type H = Html.H<Message>
 
@@ -62,14 +63,14 @@ export const PhotoButtons = (h: H, pick: (files: ReadonlyArray<File>) => Message
         "inline-flex h-9 cursor-pointer items-center rounded-full border border-[var(--rule-strong)] px-4 text-sm font-semibold hover:bg-[var(--hover)] focus-within:outline-2 focus-within:outline-[var(--accent)]",
       )
       .children(
-        "Change photo",
+        t("settings.changePhoto"),
         h.input
           .attrs({ type: "file", accept: "image/*" })
           .class("sr-only")
           .value("")
           .on("change", ({ files }) => pick(files)),
       ),
-    remove ? Button(h, "ghost").class("h-9").on("click", remove).children("Remove photo") : null,
+    remove ? Button(h, "ghost").class("h-9").on("click", remove).children(t("settings.removePhoto")) : null,
   )
 
 /** The server's answer to a failed photo upload, inline. */

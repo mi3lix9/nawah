@@ -36,6 +36,7 @@ const inlines = (
       case "mention":
         return mentioned.has(n.handle)
           ? h.span
+              .attr("dir", "ltr")
               .class("mention rounded bg-[var(--accent-soft)] px-0.5 font-medium text-[var(--mention)]")
               .children(`@${n.handle}`)
           : `@${n.handle}`
@@ -49,23 +50,24 @@ const ALIGN = { left: "text-left", center: "text-center", right: "text-right" } 
 const block = (h: H, b: Block, mentioned: ReadonlySet<string>): View.Children<Message, never>[number] => {
   switch (b.type) {
     case "paragraph":
-      return h.p.children(inlines(h, b.children, mentioned))
+      return h.p.attr("dir", "auto").children(inlines(h, b.children, mentioned))
     case "heading":
       return h[`h${b.level}`]
+        .attr("dir", "auto")
         .class(b.level === 1 ? "text-xl font-bold" : b.level === 2 ? "text-lg font-bold" : "font-semibold")
         .children(inlines(h, b.children, mentioned))
     case "code":
       return h.pre
-        .attr("data-lang", b.lang ?? undefined)
+        .attrs({ "data-lang": b.lang ?? undefined, dir: "ltr" })
         .class("overflow-x-auto rounded-lg bg-current/10 px-3 py-2 font-mono text-[13px] leading-5")
         .children(h.code.children(b.text))
     case "quote":
       return h.blockquote
-        .class("flex flex-col gap-1 border-l-[3px] border-current/30 pl-3 opacity-85")
+        .class("flex flex-col gap-1 border-s-[3px] border-current/30 ps-3 opacity-85")
         .children(b.children.map((c) => block(h, c, mentioned)))
     case "list":
       return (b.ordered ? h.ol.attr("start", b.start === 1 ? undefined : String(b.start)) : h.ul)
-        .class(b.ordered ? "list-decimal pl-6" : "list-disc pl-5", b.items.some((i) => i.checked !== null) && "pl-1")
+        .class(b.ordered ? "list-decimal ps-6" : "list-disc ps-5", b.items.some((i) => i.checked !== null) && "ps-1")
         .children(
           b.items.map((item) =>
             item.checked === null

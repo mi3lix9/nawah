@@ -5,6 +5,7 @@ import { useSession, useSessionState } from "../../../bridge/provider.tsx"
 import { toast } from "../../../components/toast.tsx"
 import { Button, Field } from "../../../components/ui.tsx"
 import { Chips, Sheet } from "../../../features/group/sheet.tsx"
+import { t } from "../../../i18n/index.ts"
 
 /** The web's Add room sheet: a name (kept to a slug as you type) and a Section. */
 export default function AddRoom() {
@@ -30,10 +31,10 @@ export default function AddRoom() {
       )
   }
   return (
-    <Sheet title="Add room">
+    <Sheet title={t("group.addRoom")}>
       <Field
-        label="Room name"
-        placeholder="e.g. design-review"
+        label={t("addRoom.name")}
+        placeholder={t("addRoom.placeholder")}
         maxLength={40}
         autoCapitalize="none"
         autoCorrect={false}
@@ -44,13 +45,13 @@ export default function AddRoom() {
       />
       {sections.length > 0 ? (
         <Chips
-          label="Section"
+          label={t("addRoom.section")}
           value={sectionId}
-          options={[["", "No section"], ...sections.map((x) => [x.id as string, x.name] as const)]}
+          options={[["", t("addRoom.noSection")], ...sections.map((x) => [x.id as string, x.name] as const)]}
           onChange={setSectionId}
         />
       ) : null}
-      <Button label="Add room" disabled={name === "" || busy} onPress={submit} />
+      <Button label={t("group.addRoom")} disabled={name === "" || busy} onPress={submit} />
     </Sheet>
   )
 }

@@ -1,7 +1,7 @@
 import { Schema } from "effect"
 import { Route, Router } from "effect/ui"
 
-export const SettingsPage = Schema.Literals(["profile", "status", "chat", "computers", "bots", "security"])
+export const SettingsPage = Schema.Literals(["profile", "status", "chat", "language", "computers", "bots", "security"])
 export type SettingsPage = typeof SettingsPage.Type
 
 /** Hash routes (SPEC §10.1), the same in a browser and inside T3 desktop. */

@@ -1,6 +1,7 @@
 // Group rules the screens share: who edits, the menu, header words. No React here.
 import type { GroupView } from "@nawah/client"
 import { type ConversationMembers, type GroupMember, type GroupRole, isBotMember, type Room } from "@nawah/contracts"
+import { t } from "../../i18n/index.ts"
 
 export const canEditGroup = (role: GroupRole) => role !== "member"
 
@@ -18,7 +19,8 @@ export const groupMenu = (role: GroupRole): ReadonlyArray<GroupMenuItem> => [
 const memberLine = (view: GroupView) => {
   const people = view.members.filter((m) => !isBotMember(m.memberId)).length
   const bots = view.members.length - people
-  return `${people} member${people === 1 ? "" : "s"}${bots ? ` · ${bots} Bot${bots === 1 ? "" : "s"}` : ""}`
+  const words = t("group.members", { count: people })
+  return bots ? `${words} · ${t("group.bots", { count: bots })}` : words
 }
 
 /** Header words: a one-room Group (or the rooms list) is the Group; a room of a bigger Group names the room. */

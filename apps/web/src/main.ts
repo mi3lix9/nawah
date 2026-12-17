@@ -1,14 +1,16 @@
 import "./styles.css"
 import { layerReal, parseRecent } from "@nawah/client"
+import { resolveLocale } from "@nawah/ui"
 import { Effect, Layer } from "effect"
 import { Router } from "effect/ui"
 import { BrowserHost, BrowserRouter } from "effect/ui/html"
 import { App } from "./app/App.ts"
-import type { Theme } from "./app/model.ts"
+import type { LocalePref, Theme } from "./app/model.ts"
 import { applyTheme, savedChatTheme } from "./platform/theme.ts"
 import { AppRoute } from "./app/route.ts"
 import { localTokens, readPref } from "./client/session.ts"
 import { serverUrl } from "./platform/serverUrl.ts"
+import { applyLocale } from "./platform/locale.ts"
 import { isT3Desktop } from "./platform/t3.ts"
 
 const fake = new URLSearchParams(location.search).has("fake") || import.meta.env["VITE_FAKE"] === "1"
@@ -16,6 +18,11 @@ const pref = readPref("theme")
 const theme: Theme = pref === "light" || pref === "dark" ? pref : "system"
 const chatTheme = savedChatTheme()
 applyTheme(theme, chatTheme)
+// The locale is set once, before mount: every view and message reads it; changing it reloads the page.
+const localePref = readPref("locale")
+const localeChoice: LocalePref = localePref === "en" || localePref === "ar" ? localePref : "system"
+const locale = resolveLocale(localePref, navigator.languages)
+applyLocale(document.documentElement, locale)
 const listWidth = Number(readPref("listWidth")) || 340
 const threadWidth = Number(readPref("threadWidth")) || undefined
 const recentEmoji = parseRecent(readPref("emoji.recent"))
@@ -42,6 +49,7 @@ const props = Router.props(AppRoute).pipe(
     sessionId: crypto.randomUUID().slice(0, 8),
     theme,
     chatTheme,
+    locale: localeChoice,
     listWidth,
     ...(threadWidth ? { threadWidth } : {}),
     windowWidth: innerWidth,

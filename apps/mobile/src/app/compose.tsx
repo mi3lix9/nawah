@@ -7,6 +7,7 @@ import { Icon } from "../components/ui.tsx"
 import { useActions } from "../features/conversation/hooks.ts"
 import { draftKey, drafts, sentFromEditor } from "../features/conversation/local.ts"
 import { FormatBar, MarkdownInput, useFormatting } from "../features/conversation/markdown-input.tsx"
+import { t } from "../i18n/index.ts"
 import { useColors } from "../theme.ts"
 
 /** The full editor: the composer's draft with room to write and every format. Back keeps the draft. */
@@ -52,7 +53,7 @@ export default function Compose() {
           headerRight: () => (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Send"
+              accessibilityLabel={t("composer.send")}
               disabled={!canSend}
               onPress={send}
               style={({ pressed }) => [
@@ -69,7 +70,7 @@ export default function Compose() {
       <MarkdownInput
         value={text}
         onChangeText={setText}
-        placeholder={p.placeholder || "Message"}
+        placeholder={p.placeholder || t("composer.message")}
         formatting={formatting}
         style={s.input}
         autoFocus

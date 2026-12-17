@@ -6,6 +6,7 @@ import { type ComponentProps, useEffect, useState } from "react"
 import { StyleSheet, View } from "react-native"
 import { useSession } from "../../bridge/provider.tsx"
 import { Avatar, Button, ErrorText } from "../../components/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { fitsPhoto, type HasPhoto, photoCache, photoKey, photoUri } from "./logic.ts"
 
 // Data URIs by `photoKey` (id + photoUpdatedAt), up to ~40 × 700 KB, for one account's session at a time.
@@ -77,7 +78,7 @@ export const pickPhoto = async (): Promise<string | null> => {
     const out = await image.saveAsync({ format: SaveFormat.JPEG, compress, base64: true })
     if (out.base64 && fitsPhoto(out.base64)) return out.base64
   }
-  throw new Error("That photo is too big, even at 512 px.")
+  throw new Error(t("settings.tooBig"))
 }
 
 /** "Change photo" / "Remove photo" for a person or Bot, as Group settings draws them: `save` sends it, `onSaved` shows it. */
@@ -114,9 +115,14 @@ export const PhotoButtons = <T extends HasPhoto>({
   return (
     <>
       <View style={s.buttons}>
-        <Button label="Change photo" kind="plain" disabled={busy} onPress={change} />
+        <Button label={t("settings.changePhoto")} kind="plain" disabled={busy} onPress={change} />
         {has ? (
-          <Button label="Remove photo" kind="danger" disabled={busy} onPress={() => run(() => save(null))} />
+          <Button
+            label={t("settings.removePhoto")}
+            kind="danger"
+            disabled={busy}
+            onPress={() => run(() => save(null))}
+          />
         ) : null}
       </View>
       {error ? <ErrorText>{error}</ErrorText> : null}

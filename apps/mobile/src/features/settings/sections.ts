@@ -1,7 +1,7 @@
 // The Settings tab: sections of rows, each opening a page (the web's settings, same order). No React here.
 
-export type SettingsPage = "profile" | "status" | "chat" | "computers" | "bots" | "security"
-export type SettingsIcon = "person" | "smile" | "palette" | "laptop" | "bot" | "lock"
+export type SettingsPage = "profile" | "status" | "chat" | "language" | "computers" | "bots" | "security"
+export type SettingsIcon = "person" | "smile" | "palette" | "globe" | "laptop" | "bot" | "lock"
 
 export interface SettingsRow {
   readonly page: SettingsPage
@@ -17,7 +17,13 @@ export const SECTIONS: ReadonlyArray<{ readonly title: string; readonly rows: Re
       { page: "status", label: "Status", icon: "smile" },
     ],
   },
-  { title: "App", rows: [{ page: "chat", label: "Chat", icon: "palette" }] },
+  {
+    title: "App",
+    rows: [
+      { page: "chat", label: "Chat", icon: "palette" },
+      { page: "language", label: "Language", icon: "globe" },
+    ],
+  },
   {
     title: "Bots",
     rows: [

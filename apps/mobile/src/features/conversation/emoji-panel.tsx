@@ -4,6 +4,7 @@ import { insertAt, parseRecent, pushRecent, searchEmoji } from "@nawah/client"
 import { useEffect, useRef, useState } from "react"
 import { BackHandler, FlatList, Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native"
 import { Icon } from "../../components/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 import { deleteBack, HEADER_H, panelRows, panelSections, type PanelRow, ROW_H, resultRows, rowLayout } from "./emoji.ts"
 import type { useFormatting } from "./markdown-input.tsx"
@@ -88,7 +89,7 @@ export const EmojiToggle = ({ open, onPress }: { open: boolean; onPress: () => v
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={open ? "Keyboard" : "Emoji"}
+      accessibilityLabel={open ? t("emoji.keyboard") : t("me.emoji")}
       hitSlop={6}
       onPress={onPress}
       style={s.toggle}
@@ -139,8 +140,8 @@ export const EmojiPanel = (p: ReturnType<typeof useEmojiPanel>["panel"] & { bott
             value={query}
             // The grid comes back at its top after a search.
             onChangeText={(q) => (setQuery(q), setActive(null))}
-            placeholder="Search emoji"
-            accessibilityLabel="Search emoji"
+            placeholder={t("emoji.search")}
+            accessibilityLabel={t("emoji.search")}
             placeholderTextColor={c.muted}
             onFocus={() => (p.searching.current = true)}
             onBlur={() => (p.searching.current = false)}
@@ -149,7 +150,7 @@ export const EmojiPanel = (p: ReturnType<typeof useEmojiPanel>["panel"] & { bott
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Delete"
+          accessibilityLabel={t("emoji.backspace")}
           hitSlop={6}
           onPress={p.onDelete}
           style={s.key}
@@ -181,7 +182,7 @@ export const EmojiPanel = (p: ReturnType<typeof useEmojiPanel>["panel"] & { bott
         </View>
       )}
       {found?.length === 0 ? (
-        <Text style={[s.none, { color: c.muted }]}>No emoji found</Text>
+        <Text style={[s.none, { color: c.muted }]}>{t("emoji.none")}</Text>
       ) : (
         <FlatList
           ref={list}

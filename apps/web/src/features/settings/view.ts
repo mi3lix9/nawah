@@ -2,10 +2,11 @@ import type { ConnectorLink } from "@nawah/contracts"
 import { BotBadge, Button, Icon, type IconName, StatusDot, dotLabel } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
-import { Busy, type ClearAfter, type Model } from "../../app/model.ts"
+import { Busy, type ClearAfter, type LocalePref, type Model } from "../../app/model.ts"
 import { AppRoute, type SettingsPage, settingsHref, settingsRoute } from "../../app/route.ts"
 import { botDot, botStateWords, rowTime, timeLabel } from "../../app/select.ts"
 import { runsOn } from "../bot/view.ts"
+import { t } from "../../i18n.ts"
 import { BotAvatar, PersonAvatar, PhotoButtons, PhotoError } from "../group/photo.ts"
 import { ThemeSection } from "./theme.ts"
 
@@ -68,7 +69,13 @@ const SECTIONS: ReadonlyArray<readonly [string, ReadonlyArray<readonly [Settings
       ["status", "Status", "smile"],
     ],
   ],
-  ["App", [["chat", "Chat", "chat"]]],
+  [
+    "App",
+    [
+      ["chat", "Chat", "chat"],
+      ["language", "Language", "globe"],
+    ],
+  ],
   [
     "Bots",
     [
@@ -177,6 +184,8 @@ const Page = (h: H, model: Model, me: Me, page: SettingsPage, t3: boolean) => {
       return StatusPage(h, model, me)
     case "chat":
       return ThemeSection(h, model)
+    case "language":
+      return LanguagePage(h, model)
     case "computers":
       return ComputersPage(h, model, t3)
     case "bots":
@@ -185,6 +194,33 @@ const Page = (h: H, model: Model, me: Me, page: SettingsPage, t3: boolean) => {
       return SecurityPage(h, model)
   }
 }
+
+/** The language is read once at startup, so a new choice saves and reloads the page. */
+const LanguagePage = (h: H, model: Model) =>
+  h.div
+    .class("flex gap-2")
+    .attrs({ role: "radiogroup", "aria-label": t("me.language") })
+    .children(
+      (
+        [
+          ["system", t("me.system"), Icon(h, "laptop", 16)],
+          // Each language in its own words, so anyone can find theirs.
+          ["en", "English", null],
+          ["ar", "العربية", null],
+        ] as const
+      ).map(([v, words, icon]) =>
+        h.button
+          .attrs({ type: "button", role: "radio", "aria-checked": model.ui.locale === v ? "true" : "false" })
+          .class(
+            "flex flex-1 items-center justify-center gap-2 rounded-xl border py-2.5 text-sm",
+            model.ui.locale === v
+              ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold"
+              : "border-[var(--rule)] hover:bg-[var(--hover)]",
+          )
+          .on("click", Message.ChangedLocale({ locale: v as LocalePref }))
+          .children(icon, words),
+      ),
+    )
 
 const ProfilePage = (h: H, model: Model, me: Me) => {
   const name = model.ui.profileName ?? me.person.displayName

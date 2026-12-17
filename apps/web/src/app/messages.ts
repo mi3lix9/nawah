@@ -27,7 +27,7 @@ import { UiSchema } from "effect/ui"
 import { NawahTheme } from "@nawah/ui/theme"
 import { ConversationView, GroupView } from "@nawah/client"
 import { AppRoute } from "./route.ts"
-import { ClearAfter, NewKind, Theme } from "./model.ts"
+import { ClearAfter, LocalePref, NewKind, Theme } from "./model.ts"
 
 const Format = Schema.Literals(["bold", "italic", "strike", "code", "link", "bullet", "numbered", "quote", "codeblock"])
 
@@ -195,6 +195,7 @@ const MeMessages = {
   LoadedSessions: { sessions: Schema.Array(SessionInfo) },
   ClickedRevokeSession: { sessionId: Schema.String },
   ClickedRevokeOtherSessions: {},
+  ChangedLocale: { locale: LocalePref },
   LoadedMePage: { connectors: Schema.Array(Connector), bots: Schema.Array(BotWithStatus) },
   ClickedConnect: {},
   CreatedLink: { link: ConnectorLink },

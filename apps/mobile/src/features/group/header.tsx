@@ -3,6 +3,7 @@ import type { Room } from "@nawah/contracts"
 import { router } from "expo-router"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 import { Icon } from "../../components/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 import { groupTitles } from "./logic.ts"
 import { GroupAvatar } from "../photo/photo.tsx"
@@ -29,7 +30,7 @@ export const GroupTitle = ({ view, room }: { view: GroupView; room?: Room }) => 
 export const GroupMenuButton = ({ groupId }: { groupId: string }) => (
   <Pressable
     accessibilityRole="button"
-    accessibilityLabel="Group menu"
+    accessibilityLabel={t("group.menu")}
     hitSlop={8}
     onPress={() => router.push(`/g/${groupId}/menu`)}
   >

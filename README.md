@@ -169,7 +169,7 @@ More in [Architecture](docs/08-architecture.md).
 
 ## 🗺️ Roadmap
 
-Built in v0: everything above. Next, one slice at a time: a permission system for Bots, Bot sharing in Groups, files and images, search, Arabic and right-to-left layout, voice rooms. See [Roadmap](docs/12-roadmap.md).
+Built in v0: everything above. Next, one slice at a time: a permission system for Bots, Bot sharing in Groups, files and images, search, voice rooms. See [Roadmap](docs/12-roadmap.md).
 
 ## 🤝 Contributing
 

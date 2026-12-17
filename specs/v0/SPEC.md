@@ -27,14 +27,14 @@ A minimal chat app, built daily, where people and Bots talk in chats, Groups and
 | Bots on My computer via the connector + T3 | Cloud sandboxes, Linked services, Routines, Memory |
 | Approvals: Allow once / Always allow / Deny, owner only | Bot sharing in Groups (`Group.botSharing`), approvals to admins/asker |
 | Edit, delete, reactions, Markdown (read and write), bubbles | Files and images, search, translation, read aloud |
-| English, light + dark theme | Arabic/RTL, accessibility settings |
+| English and Arabic (RTL), light + dark theme | More languages, accessibility settings |
 
 Vocabulary is the prototype's §1 table: Chat, Group, Room, Section, Thread, Reply, Bot (بوت), Member, Task, Approval, Inbox, plus two for the mobile app (§10.4):
 
 - **Server**: one Nawah server, at one address. The app signs in to the default one unless the person changes it.
 - **Account**: one person signed in on one server. The same person on two servers is two accounts.
 
-UI copy uses only these words.
+UI copy uses only these words. In Arabic: محادثة (Chat), مجموعة (Group), غرفة (Room), قسم (Section), سلسلة (Thread), ردّ (Reply), بوت (Bot), عضو (Member), مهمة (Task), موافقة (Approval), الوارد (Inbox), خادم (Server), حساب (Account). The product name stays "Nawah" in both.
 
 ## 3. Stack
 
@@ -374,7 +374,7 @@ Per Rat Stack: each feature owns a Model, Messages, `update`, and named Commands
 | Bot chat | header with avatar-as-status, state in words, "Runs on: <machine> · <project>"; a "needs you" strip while approvals are pending; reply streams in a thread, with its steps in the same thread; Stop button while working |
 | Approval card | Bot, what it wants to do (tool, command or path), **Allow once · Always allow · Deny**; others see "Waiting for <owner>" |
 | Inbox | mentions, replies to me, approvals, invites; click opens the message |
-| Settings | `#/settings` and `#/settings/<page>` (`#/me` still opens it). Desktop: section list (profile card on top) beside the page, Profile by default; phone: the list, then a page with Back. **You**: Profile (photo set/remove, same crop as Group photos, "Photos need a bucket (S3_*)" without S3; display name; @handle read-only) · Status (online/away/DND + custom with emoji and "clear after"). **App**: Chat › Theme (Light/Dark/System; preset chat themes drawn as mini chats; Custom: accent, my bubbles 1–4 colors, wallpaper none or 1–4 colors + rotation; Copy/Paste theme JSON, the `@nawah/ui/theme` format shared with mobile; saved per device). **Bots**: My computers (connectors list, Connect this computer, Revoke) · My Bots (create, settings, Always-allow rules). **Account**: Security (change password: current + new + confirm, min 8, signs out my other sessions; active sessions with device, sign-in time, "This device", Sign out each or all others; Sign out). People's photos show wherever their avatar does and refresh on `PersonChanged` |
+| Settings | `#/settings` and `#/settings/<page>` (`#/me` still opens it). Desktop: section list (profile card on top) beside the page, Profile by default; phone: the list, then a page with Back. **You**: Profile (photo set/remove, same crop as Group photos, "Photos need a bucket (S3_*)" without S3; display name; @handle read-only) · Status (online/away/DND + custom with emoji and "clear after"). **App**: Chat › Theme (Light/Dark/System; preset chat themes drawn as mini chats; Custom: accent, my bubbles 1–4 colors, wallpaper none or 1–4 colors + rotation; Copy/Paste theme JSON, the `@nawah/ui/theme` format shared with mobile; saved per device) · Language (System / English / العربية; follows the system until chosen, and switching reloads the app). **Bots**: My computers (connectors list, Connect this computer, Revoke) · My Bots (create, settings, Always-allow rules). **Account**: Security (change password: current + new + confirm, min 8, signs out my other sessions; active sessions with device, sign-in time, "This device", Sign out each or all others; Sign out). People's photos show wherever their avatar does and refresh on `PersonChanged` |
 | New | chat with a person, Group (name, optional people, first room `general`), Bot. The link is labelled "New Chat, Group or Bot" |
 | Join | `#/join/<code>` → Group preview → Join |
 
@@ -478,7 +478,7 @@ Gate: `bun run check`.
 | 2 | **S3 server bots** | on S1: `/connector` socket, claim, connector registry, Bot entity and turn machine, approvals and rules, bot and connector RPCs |
 | 3 | lead + reviewers | integrate, run end to end in a browser and in T3, Qannas review and QA, fix |
 
-After v0, one slice per day: voice rooms, forums, Bot permissions, files, search, Arabic/RTL.
+After v0, one slice per day: voice rooms, forums, Bot permissions, files, search.
 
 ## 17. Risks
 
