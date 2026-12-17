@@ -1,12 +1,12 @@
+import { forwardTargets } from "@nawah/client"
 import { router } from "expo-router"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native"
 import { useSession, useSessionState } from "../bridge/provider.tsx"
 import { toastError } from "../components/toast.tsx"
 import { Icon } from "../components/ui.tsx"
 import { useActions } from "../features/conversation/hooks.ts"
 import { forwardRequest, newClientId, selectionStore } from "../features/conversation/local.ts"
-import { forwardTargets } from "../features/conversation/logic.ts"
 import { Chips, Sheet } from "../features/group/sheet.tsx"
 import { loadGroup } from "../features/group/useGroup.ts"
 import { t } from "../i18n/index.ts"
@@ -21,6 +21,9 @@ export default function Forward() {
   const [query, setQuery] = useState("")
   const [names, setNames] = useState<"show" | "hide">("show")
   const [busy, setBusy] = useState(false)
+  // A ref, not `busy`: two taps in one frame both see busy false. One clientId per picker, so a retry is idempotent.
+  const sending = useRef(false)
+  const clientId = useRef(newClientId()).current
 
   // Rooms of Groups not opened yet: load them so every Room is a target.
   useEffect(() => {
@@ -30,14 +33,15 @@ export default function Forward() {
   }, [session])
 
   const send = (to: string) => {
-    if (busy || forwardRequest.ids.length === 0) return
+    if (sending.current || forwardRequest.ids.length === 0) return
+    sending.current = true
     setBusy(true)
     session
       .call("messages.forward", {
         messageIds: forwardRequest.ids as never,
         toConversationId: to as never,
         hideSender: names === "hide",
-        clientId: newClientId(),
+        clientId,
       })
       .then(
         (copies) => {
@@ -46,7 +50,11 @@ export default function Forward() {
           router.dismiss()
           router.push(`/c/${to}`)
         },
-        (e) => (toastError(e), setBusy(false)),
+        (e) => {
+          sending.current = false
+          setBusy(false)
+          toastError(e)
+        },
       )
   }
 

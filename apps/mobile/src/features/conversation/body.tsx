@@ -8,6 +8,7 @@ import {
   latestReadFaces,
   messageReceipt,
   newMessagesLabel,
+  oldestFirst,
   pendingApprovalsFor,
   readByLabel,
   receiptWords,
@@ -16,6 +17,7 @@ import {
   type Store,
   tClient,
   timeLabel,
+  toggleId,
   whoOf,
 } from "@nawah/client"
 import type { BotWithStatus, Message, MessageReceipt } from "@nawah/contracts"
@@ -23,7 +25,7 @@ import { LinearGradient } from "expo-linear-gradient"
 import * as Clipboard from "expo-clipboard"
 import { router, useFocusEffect } from "expo-router"
 import { useHeaderHeight } from "expo-router/react-navigation"
-import { type ReactElement, type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react"
+import { type ReactElement, type ReactNode, type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Alert,
@@ -51,15 +53,13 @@ import { threadHref, useActions, useConversation, useThread } from "./hooks.ts"
 import { forwardRequest, selectionStore, usePending, useSelection } from "./local.ts"
 import {
   alsoSendLabel,
-  forwardIds,
   listRows,
+  liveSelection,
   placeholderFor,
   repliesWords,
   type Row,
   rowIndexOf,
   type Selection,
-  selectStart,
-  selectToggle,
   typingWords,
 } from "./logic.ts"
 import { type Faces, MessageRow, PendingRow } from "./message.tsx"
@@ -74,7 +74,7 @@ const MessageList = (p: {
   store: Store
   rows: ReadonlyArray<Row>
   inThread: boolean
-  onLongPress: (m: Message) => void
+  onMenu: (m: Message) => void
   onOlder?: () => void
   loadingOlder?: boolean
   top?: ReactElement | null
@@ -85,6 +85,7 @@ const MessageList = (p: {
   /** False while the conversation still loads or pages back to its first unread: the divider waits. */
   settled?: boolean
   selected: Selection
+  /** Long press starts selection with a message; a tap while selecting toggles one. */
   onSelect: (m: Message) => void
 }) => {
   const c = useColors()
@@ -114,11 +115,12 @@ const MessageList = (p: {
     else return
     setHighlight(id)
   }
+  const extraData = useMemo(() => [highlight, p.selected], [highlight, p.selected])
   return (
     <FlatList
       ref={list}
       inverted
-      extraData={[highlight, p.selected]}
+      extraData={extraData}
       onScrollToIndexFailed={(e) => {
         // Not measured yet: jump near it, then aim again once it's laid out.
         list.current?.scrollToOffset({ offset: e.averageItemLength * e.index, animated: false })
@@ -159,7 +161,7 @@ const MessageList = (p: {
             m={r.message}
             grouped={r.grouped}
             inThread={p.inThread}
-            onLongPress={p.onLongPress}
+            onMenu={p.onMenu}
             faces={p.faces?.messageId === r.message.id ? p.faces : null}
             onQuote={onQuote}
             highlight={highlight === r.message.id}
@@ -184,7 +186,7 @@ const Divider = ({ label }: { label: string }) => {
 }
 
 /**
- * Long press on a message: on my main-flow messages first who has it ("Read 14:02", "Delivered", "N read",
+ * Tap on a message: on my main-flow messages first who has it ("Read 14:02", "Delivered", "N read",
  * tap for the list), then quick reactions, reply in thread, edit and delete my own.
  */
 const ActionsSheet = (p: {
@@ -320,13 +322,18 @@ const openForward = (ids: ReadonlyArray<string>) => {
  * Message selection in one flow (`where`: a conversation id, or `t:<rootId>`), Telegram's: Android back and leaving
  * the screen end it; the list slides its check column in and out.
  */
-const useSelect = (where: string) => {
+const useSelect = (where: string, messages: ReadonlyArray<Message> | null) => {
   const selected = useSelection(where)
   const set = (next: Selection) => {
     if ((next === null) !== (selected === null)) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
     selectionStore.set(where, next)
   }
   useEffect(() => () => void selectionStore.end(where), [where])
+  // A selected message deleted live (or no longer selectable) drops out; none left ends selection.
+  const live = selected && messages ? liveSelection(selected, messages) : selected
+  useEffect(() => {
+    if (live?.length !== selected?.length) selectionStore.set(where, live)
+  }, [live, selected, where])
   const active = selected !== null
   useFocusEffect(
     useCallback(() => {
@@ -336,9 +343,9 @@ const useSelect = (where: string) => {
     }, [active, where]),
   )
   return {
-    selected,
-    start: (m: Message) => set(selectStart(m.id)),
-    toggle: (m: Message) => set(selectToggle(selected, m.id)),
+    selected: live,
+    /** Starts selection with `m`, or toggles it while selecting. */
+    pick: (m: Message) => set(selected ? toggleId(selected, m.id) : [m.id]),
   }
 }
 
@@ -356,6 +363,7 @@ const SelectionBar = ({ where, messages }: { where: string; messages: ReadonlyAr
     )
     end()
   }
+  // Stops at the first failure (the error toasts) and keeps the selection; ends it once all are gone.
   const remove = () =>
     Alert.alert(t("select.deleteTitle", { count: messages.length }), undefined, [
       { text: t("common.cancel"), style: "cancel" },
@@ -363,8 +371,8 @@ const SelectionBar = ({ where, messages }: { where: string; messages: ReadonlyAr
         text: t("select.delete"),
         style: "destructive",
         onPress: async () => {
+          for (const m of messages) if (!(await actions.remove(m.id))) return
           end()
-          for (const m of messages) await actions.remove(m.id)
         },
       },
     ])
@@ -385,7 +393,7 @@ const SelectionBar = ({ where, messages }: { where: string; messages: ReadonlyAr
       style={[s.bar, { paddingBottom: bottom + 6, borderColor: c.rule, backgroundColor: c.bg }]}
     >
       {button("copy", t("select.copy"), copy)}
-      {button("forward", t("body.forward"), () => openForward(forwardIds(messages)))}
+      {button("forward", t("body.forward"), () => openForward(oldestFirst(messages).map((m) => m.id)))}
       {canDeleteAll(store, messages) ? button("trash", t("select.delete"), remove, true) : null}
     </View>
   )
@@ -508,7 +516,7 @@ export const ConversationBody = ({
   const [menu, setMenu] = useState<Message | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
-  const select = useSelect(conversationId)
+  const select = useSelect(conversationId, conv.list ?? null)
   if (conv.missing) return <NotFound />
   if (!conv.view || !conv.list) return <Loading />
   const shown = conv.list.filter((m) => !approvalClosed(store, m))
@@ -528,20 +536,17 @@ export const ConversationBody = ({
           store={store}
           rows={rows}
           inThread={false}
-          onLongPress={setMenu}
+          onMenu={setMenu}
           onOlder={conv.loadOlder}
           loadingOlder={conv.loadingOlder}
           faces={faces}
           settled={conv.settled}
           empty={t("body.empty")}
           selected={select.selected}
-          onSelect={select.toggle}
+          onSelect={select.pick}
         />
         {select.selected ? (
-          <SelectionBar
-            where={conversationId}
-            messages={shown.filter((m) => selectable(m) && select.selected!.includes(m.id))}
-          />
+          <SelectionBar where={conversationId} messages={shown.filter((m) => select.selected!.includes(m.id))} />
         ) : (
           <>
             <TypingLine where={conversationId} />
@@ -564,7 +569,7 @@ export const ConversationBody = ({
           onClose={() => setMenu(null)}
           onEdit={(m) => setEditing({ messageId: m.id, body: m.body })}
           onReply={(m) => (setEditing(null), setReplyTo(m))}
-          onSelect={select.start}
+          onSelect={select.pick}
         />
       </Wallpaper>
     </KeyboardFrame>
@@ -581,7 +586,7 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
   const [menu, setMenu] = useState<Message | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
-  const select = useSelect(`t:${rootId}`)
+  const select = useSelect(`t:${rootId}`, thread.root && thread.replies ? [thread.root, ...thread.replies] : null)
   if (thread.missing) return <NotFound />
   if (!thread.root || !thread.replies) return <Loading />
   const root = thread.root
@@ -596,10 +601,10 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
           store={store}
           rows={rows}
           inThread
-          onLongPress={setMenu}
+          onMenu={setMenu}
           rootId={rootId}
           selected={select.selected}
-          onSelect={select.toggle}
+          onSelect={select.pick}
           top={
             <View style={s.root}>
               <MessageRow
@@ -607,9 +612,9 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
                 m={root}
                 grouped={false}
                 inThread
-                onLongPress={setMenu}
+                onMenu={setMenu}
                 selected={select.selected ? select.selected.includes(root.id) : null}
-                onSelect={select.toggle}
+                onSelect={select.pick}
               />
               <View style={s.day}>
                 <View style={[s.rule, { backgroundColor: c.rule }]} />
@@ -622,7 +627,7 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
         {select.selected ? (
           <SelectionBar
             where={`t:${rootId}`}
-            messages={[root, ...talk].filter((m) => selectable(m) && select.selected!.includes(m.id))}
+            messages={[root, ...talk].filter((m) => select.selected!.includes(m.id))}
           />
         ) : (
           <>
@@ -645,7 +650,7 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
           onClose={() => setMenu(null)}
           onEdit={(m) => setEditing({ messageId: m.id, body: m.body })}
           onReply={(m) => (setEditing(null), setReplyTo(m))}
-          onSelect={select.start}
+          onSelect={select.pick}
         />
       </Wallpaper>
     </KeyboardFrame>

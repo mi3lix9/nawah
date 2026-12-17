@@ -18,6 +18,7 @@ export default function Thread() {
     <>
       <Stack.Screen options={{ headerShown: false }} />
       <ThreadHeader
+        rootId={rootId}
         title={threadName(root, root?.kind === "bot-reply" ? t("thread.task") : t("title.thread"))}
         onRename={root ? () => router.push(`/t/${rootId}/rename`) : null}
         stop={threadStop(store, root, replies)}

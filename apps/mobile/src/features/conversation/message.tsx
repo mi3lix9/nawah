@@ -82,7 +82,7 @@ export const MessageRow = ({
   m,
   grouped,
   inThread,
-  onLongPress,
+  onMenu,
   faces = null,
   onQuote,
   highlight = false,
@@ -93,13 +93,15 @@ export const MessageRow = ({
   m: Message
   grouped: boolean
   inThread: boolean
-  onLongPress: (m: Message) => void
+  /** A tap: the reactions row and actions sheet. */
+  onMenu: (m: Message) => void
   faces?: Faces | null
   /** Tapping a reply's quote: show the quoted message. */
   onQuote?: (id: string) => void
   highlight?: boolean
   /** While selecting messages: whether this one is selected; null when not selecting. */
   selected?: boolean | null
+  /** A long press starts selection with this message (Telegram Android); a tap while selecting toggles it. */
   onSelect?: (m: Message) => void
 }) => {
   const c = useColors()
@@ -112,9 +114,13 @@ export const MessageRow = ({
   const canAct = m.deletedAt === null && m.kind !== "approval"
   const selecting = selected !== null
   const canSelect = selecting && selectable(m)
+  // Not selecting: a tap opens the menu; a long press selects it, or opens the menu if it can't be selected.
+  const longPress = !canAct ? undefined : onSelect && selectable(m) ? () => onSelect(m) : () => onMenu(m)
+  const tap = selecting ? (canSelect ? () => onSelect?.(m) : undefined) : canAct ? () => onMenu(m) : undefined
   if (m.kind === "bot-reply" && m.body === "" && m.streaming && m.deletedAt === null)
     return (
       <View style={[s.row, grouped ? s.grouped : s.first]}>
+        {selecting ? <View style={s.check} /> : null}
         <View style={s.gutter} />
         <WorkingLine store={store} m={m} />
       </View>
@@ -131,8 +137,9 @@ export const MessageRow = ({
       accessibilityState={canSelect ? { checked: selected } : undefined}
       accessibilityLabel={canSelect ? `${who.name}, ${timeLabel(m.createdAt)}` : undefined}
       accessibilityHint={canSelect ? t("select.hint") : undefined}
-      onPress={canSelect ? () => onSelect?.(m) : undefined}
-      onLongPress={canAct && !selecting ? () => onLongPress(m) : undefined}
+      onPress={tap}
+      // While selecting a long press taps: the press that started selection must not also toggle on release.
+      onLongPress={selecting ? tap : longPress}
       delayLongPress={350}
       style={[s.row, grouped ? s.grouped : s.first, (highlight || selected) && { backgroundColor: c.accentSoft }]}
     >
@@ -168,8 +175,17 @@ export const MessageRow = ({
             <View
               accessible={m.kind !== "approval"}
               accessibilityHint={canAct ? t("message.hint") : undefined}
-              accessibilityActions={canAct ? [{ name: "longpress", label: t("body.actions") }] : undefined}
-              onAccessibilityAction={() => canAct && onLongPress(m)}
+              accessibilityActions={
+                canAct
+                  ? [
+                      { name: "activate", label: t("body.actions") },
+                      ...(onSelect && selectable(m) ? [{ name: "longpress", label: t("body.select") }] : []),
+                    ]
+                  : undefined
+              }
+              onAccessibilityAction={(e) =>
+                canAct && (e.nativeEvent.actionName === "longpress" ? longPress?.() : onMenu(m))
+              }
             >
               {m.forwardedFrom && m.deletedAt === null ? (
                 <Text numberOfLines={1} style={[s.forwarded, { color: mine ? c.bubbleMeInk : c.accent }]}>

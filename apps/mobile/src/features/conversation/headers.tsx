@@ -13,10 +13,11 @@ import { useActions } from "./hooks.ts"
 import { selectionStore, useSelection } from "./local.ts"
 import { botChatStop } from "./logic.ts"
 
-export const Header = ({ children }: { children: ReactNode }) => {
+/** `where`: the flow under it (a conversation id, or `t:<rootId>`), whose message selection takes its place. */
+export const Header = ({ where, children }: { where: string; children: ReactNode }) => {
   const c = useColors()
   const top = useSafeAreaInsets().top
-  const selected = useSelection()
+  const selected = useSelection(where)
   // Selecting messages (SPEC decision 13): Cancel and "N selected" take the header's place.
   if (selected)
     return (
@@ -98,12 +99,13 @@ const Titles = ({
 /** Chat header (a room has its own screen, a Bot chat its own header). */
 export const ConversationHeader = ({ view }: { view: ConversationView | undefined }) => {
   const { store } = useSessionState()
-  if (view?.conversation.kind !== "chat") return <Header>{null}</Header>
+  const where = view?.conversation.id ?? ""
+  if (view?.conversation.kind !== "chat") return <Header where={where}>{null}</Header>
   const other = view.members.people.find((p) => !sameId(p.person.id, store.me?.person.id))
   const presence = other ? presenceOf(store, other) : "offline"
   const custom = other ? customOf(store, other) : null
   return (
-    <Header>
+    <Header where={where}>
       {other ? (
         <MemberAvatar
           member={other.person}
@@ -129,14 +131,14 @@ export const BotHeader = ({ view, onNewThread }: { view: ConversationView; onNew
   const { store } = useSessionState()
   const actions = useActions()
   const b = view.members.bots[0]
-  if (!b) return <Header>{null}</Header>
+  if (!b) return <Header where={view.conversation.id}>{null}</Header>
   const status = store.botStatus[b.bot.id] ?? b.status
   const mine = sameId(b.bot.ownerId, store.me?.person.id)
   const machine = store.connectors.find((k) => k.id === b.bot.connectorId)?.name ?? t("common.ownersComputer")
   const stop = botChatStop(store, view)
   const stateColor = { working: c.accent, "needs-you": c.warn, off: c.muted, idle: c.ok }[status.state] ?? c.muted
   return (
-    <Header>
+    <Header where={view.conversation.id}>
       <MemberAvatar member={b.bot} name={b.bot.displayName} color="#4f46e5" bot size={44} dot={status.state} />
       <View style={s.titles}>
         <View style={s.line}>
@@ -164,11 +166,13 @@ export const BotHeader = ({ view, onNewThread }: { view: ConversationView; onNew
 
 /** A thread's name; tapping it opens the thread menu (Rename). */
 export const ThreadHeader = ({
+  rootId,
   title,
   stop,
   onNewThread,
   onRename,
 }: {
+  rootId: string
   title: string
   stop: { botId: string; turnId: string } | null
   onNewThread: (() => void) | null
@@ -177,7 +181,7 @@ export const ThreadHeader = ({
   const c = useColors()
   const actions = useActions()
   return (
-    <Header>
+    <Header where={`t:${rootId}`}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t("header.threadMenu")}
