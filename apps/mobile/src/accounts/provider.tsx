@@ -1,6 +1,15 @@
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { layerReal, NawahClient, type NawahClientShape, probeServer, type SignUp, type TokenStore } from "@nawah/client"
-import { SignInRequest, SignUpRequest } from "@nawah/contracts"
+import {
+  layerReal,
+  NawahClient,
+  type NawahClientShape,
+  probeServer,
+  type SignUpForm,
+  signUpErrors,
+  signUpRequest,
+  type TokenStore,
+} from "@nawah/client"
+import { SignInRequest } from "@nawah/contracts"
 import { Effect, Option, Schema } from "effect"
 import * as SecureStore from "expo-secure-store"
 import { createContext, use, useEffect, useState, type ReactNode } from "react"
@@ -37,7 +46,7 @@ const sessionGone = (a: Account) =>
   )
 
 type Server = { url: string; name: string | null }
-export type AuthInput = { readonly mode: "sign-in" | "sign-up" } & SignUp
+export type AuthInput = { readonly mode: "sign-in" | "sign-up" } & SignUpForm
 
 const useAccountsState = () => {
   const [state, setState] = useState<AccountsState | null>(null)
@@ -81,14 +90,15 @@ const useAccountsState = () => {
       if (mode === "sign-in" && Option.isNone(Schema.decodeUnknownOption(SignInRequest)(input))) {
         throw new Error(t("auth.signInInvalid"))
       }
-      if (mode === "sign-up" && Option.isNone(Schema.decodeUnknownOption(SignUpRequest)(input))) {
-        throw new Error(t("auth.signUpInvalid"))
-      }
+      const errors = mode === "sign-up" ? Object.values(signUpErrors(input)) : []
+      if (errors.length > 0) throw new Error(errors.join(" "))
       let token: string | null = null
       const memory: TokenStore = { get: Effect.sync(() => token), set: (t) => Effect.sync(() => void (token = t)) }
       const person = await run(
         withClient(server.url, memory, (c) =>
-          mode === "sign-up" ? c.signUp(input) : c.signIn({ email: input.email, password: input.password }),
+          mode === "sign-up"
+            ? c.signUp(signUpRequest(input))
+            : c.signIn({ email: input.email, password: input.password }),
         ),
       )
       if (token === null) throw new Error(t("fail.unexpected"))

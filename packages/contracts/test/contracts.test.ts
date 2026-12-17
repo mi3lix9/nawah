@@ -7,6 +7,7 @@ import {
   ClientId,
   findMentionTokens,
   Handle,
+  normalizeHandle,
   LiveEvent,
   MessageBody,
   NawahRpcs,
@@ -19,6 +20,10 @@ describe("contracts", () => {
       { handle: "ali", start: 0, end: 4 },
       { handle: "bot_1", start: 9, end: 15 },
     ])
+  })
+  it("mentions are case-insensitive: @Ali is ali", () => {
+    expect(findMentionTokens("hi @Ali_B")).toEqual([{ handle: "ali_b", start: 3, end: 9 }])
+    expect(normalizeHandle(" @Ann_Lee ")).toBe("ann_lee")
   })
   it.effect("rejects bad handles and empty or oversize bodies", () =>
     Effect.gen(function* () {

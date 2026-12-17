@@ -37,11 +37,23 @@ it.layer(TestApp, { timeout: 120_000 })("AuthService", (it) => {
           displayName: "x",
         }),
       )
-      expect(again._tag).toBe("Conflict")
+      expect(again).toMatchObject({ _tag: "Taken", field: "email" })
       const sameHandle = yield* Effect.flip(
         auth.signUp({ email: "new@test.dev", password: "correct horse", handle: p.handle, displayName: "x" }),
       )
-      expect(sameHandle._tag).toBe("Conflict")
+      expect(sameHandle).toMatchObject({ _tag: "Taken", field: "handle" })
+    }),
+  )
+
+  it.effect("without a handle, picks a free one from the name, else the email", () =>
+    Effect.gen(function* () {
+      const auth = yield* AuthService
+      const a = yield* auth.signUp({ email: "x1@test.dev", password: "correct horse", displayName: "Zed Quill" })
+      expect(a.person.handle).toBe("zedquill")
+      const b = yield* auth.signUp({ email: "x2@test.dev", password: "correct horse", displayName: "Zed Quill" })
+      expect(b.person.handle).toMatch(/^zedquill_\d{4}$/)
+      const c = yield* auth.signUp({ email: "ruth.k@test.dev", password: "correct horse", displayName: "علي" })
+      expect(c.person.handle).toBe("ruthk")
     }),
   )
 

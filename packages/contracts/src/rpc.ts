@@ -330,7 +330,8 @@ export class NawahRpcs extends RpcGroup.make(
 export const SignUpRequest = Schema.Struct({
   email: Email,
   password: Password,
-  handle: Handle,
+  /** Any case (stored lowercase); left out, the server picks one from the name or email. */
+  handle: Schema.optionalKey(Handle),
   displayName: DisplayName,
 })
 /** `POST /api/auth/sign-in` */

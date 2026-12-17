@@ -22,6 +22,7 @@ import {
   describeFailure,
   NawahClient,
   Offline,
+  signUpRequest,
 } from "@nawah/client"
 import { encodeTheme, NawahTheme } from "@nawah/ui/theme"
 import { writePref } from "../client/session.ts"
@@ -101,7 +102,7 @@ export const SignUp = Command.make(
   (args) =>
     Effect.gen(function* () {
       const client = yield* NawahClient
-      return yield* client.signUp(args)
+      return yield* client.signUp(signUpRequest(args))
     }).pipe(
       Effect.match({
         onSuccess: (person) => Message.SignedIn({ person }),

@@ -13,8 +13,15 @@ export type ApiSuccess<T extends ApiTag> = Rpc.Success<ByTag<T>>
 /** The socket is down or the server sent something we can't read. */
 export class Offline extends Schema.TaggedError<Offline>()("Offline", { message: Schema.String }) {}
 
-/** Sign in or sign up failed; `message` is shown as is. */
-export class AuthFailed extends Schema.TaggedError<AuthFailed>()("AuthFailed", { message: Schema.String }) {}
+/** A sign-up field: the server names one when it refuses it. */
+export const SignUpField = Schema.Literals(["email", "password", "handle", "displayName"])
+export type SignUpField = typeof SignUpField.Type
+
+/** Sign in or sign up failed; `message` is shown as is, under `field` when the server named one. */
+export class AuthFailed extends Schema.TaggedError<AuthFailed>()("AuthFailed", {
+  message: Schema.String,
+  field: Schema.optional(SignUpField),
+}) {}
 
 export type ClientFailure = ApiError | Offline
 
@@ -37,7 +44,8 @@ export interface TokenStore {
 export interface SignUp {
   readonly email: string
   readonly password: string
-  readonly handle: string
+  /** Left out: the server picks one from the name or email. */
+  readonly handle?: string
   readonly displayName: string
 }
 

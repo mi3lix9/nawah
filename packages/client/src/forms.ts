@@ -1,6 +1,19 @@
 // Form input rules shared by web and phone: what a field keeps as you type, and when it is valid.
 import { tClient } from "./messages.ts"
-import type { Answers, ModelSelection, Question, RuntimeMode, T3Model } from "@nawah/contracts"
+import {
+  DisplayName,
+  Email,
+  Handle,
+  normalizeHandle,
+  Password,
+  type Answers,
+  type ModelSelection,
+  type Question,
+  type RuntimeMode,
+  type T3Model,
+} from "@nawah/contracts"
+import { Schema } from "effect"
+import type { SignUp, SignUpField } from "./NawahClient.ts"
 
 /** A room name as typed: any language, no control characters, single spaces, no leading space, at most 40. */
 export const roomNameInput = (value: string) =>
@@ -9,7 +22,7 @@ export const roomNameInput = (value: string) =>
 /** Valid once trimmed: send `name.trim()`. */
 export const isRoomName = (name: string) => /^[^\p{C}\s](?:[^\p{C}]{0,38}[^\p{C}\s])?$/u.test(name.trim())
 
-/** A handle (a Bot's or my own) as typed: lowercase letters, digits and _, at most 30. */
+/** A handle (a Bot's or my own) as typed: capitals are fine (handles are case-insensitive) and become lowercase; only letters, digits and _, at most 30. */
 export const botHandleInput = (value: string) =>
   value
     .toLowerCase()
@@ -20,6 +33,51 @@ export const botHandleInput = (value: string) =>
 export const isBotHandle = (handle: string) => /^[a-z0-9_]{3,30}$/.test(handle)
 
 export const botFormError = () => tClient("bot.formError")
+
+/** The sign-up form as typed. */
+export interface SignUpForm {
+  readonly email: string
+  readonly password: string
+  readonly handle: string
+  readonly displayName: string
+}
+
+/** What to send: trimmed, the handle lowercase, a blank handle left out (the server picks one). */
+export const signUpRequest = (f: SignUpForm): SignUp => {
+  const handle = normalizeHandle(f.handle)
+  return {
+    email: f.email.trim(),
+    password: f.password,
+    displayName: f.displayName.trim(),
+    ...(handle ? { handle } : {}),
+  }
+}
+
+const ok = (schema: Schema.Codec<unknown>, value: unknown) => Schema.decodeUnknownOption(schema)(value)._tag === "Some"
+
+/** One clear line per wrong field, the same rules the server checks; empty when the form can be sent. */
+export const signUpErrors = (f: SignUpForm): Partial<Record<SignUpField, string>> => {
+  const r = signUpRequest(f)
+  const out: Partial<Record<SignUpField, string>> = {}
+  if (r.email === "") out.email = tClient("auth.err.emailEmpty")
+  else if (!ok(Email as Schema.Codec<unknown>, r.email)) out.email = tClient("auth.err.email")
+  if (r.password.length < 8) out.password = tClient("auth.err.passwordShort", { n: String(8 - r.password.length) })
+  else if (!ok(Password as Schema.Codec<unknown>, r.password)) out.password = tClient("auth.err.passwordLong")
+  if (r.handle !== undefined && !ok(Handle as Schema.Codec<unknown>, r.handle)) {
+    out.handle = r.handle.length < 3 ? tClient("auth.err.handleShort") : tClient("auth.err.handleChars")
+  }
+  if (!ok(DisplayName as Schema.Codec<unknown>, r.displayName)) out.displayName = tClient("auth.err.name")
+  return out
+}
+
+/** Sign-in fields: a missing email or password says which. */
+export const signInErrors = (f: { readonly email: string; readonly password: string }) => {
+  const out: Partial<Record<"email" | "password", string>> = {}
+  if (f.email.trim() === "") out.email = tClient("auth.err.emailEmpty")
+  else if (!ok(Email as Schema.Codec<unknown>, f.email.trim())) out.email = tClient("auth.err.email")
+  if (f.password === "") out.password = tClient("auth.err.passwordEmpty")
+  return out
+}
 
 export const RUNTIME_MODES: ReadonlyArray<RuntimeMode> = [
   "approval-required",

@@ -1,6 +1,5 @@
 import {
   SignInRequest,
-  SignUpRequest,
   type Bot,
   type ConversationMembers,
   type LiveEvent,
@@ -43,6 +42,7 @@ import {
   isBotHandle,
   isRoomName,
   roomNameInput,
+  signUpErrors,
   upsertMessage,
 } from "@nawah/client"
 import {
@@ -472,14 +472,8 @@ export const App = Html.component({
           C.SignIn.make({ email: a.email, password: a.password }),
         )
       }
-      if (Schema.decodeUnknownOption(SignUpRequest)(a)._tag === "None") {
-        return $.evolve({
-          auth: {
-            ...a,
-            error: t("auth.signUpInvalid"),
-          },
-        })
-      }
+      const errors = Object.values(signUpErrors(a))
+      if (errors.length > 0) return $.evolve({ auth: { ...a, error: errors.join(" ") } })
       return $.evolve({ auth: { ...a, busy: true, error: null } }).run(
         C.SignUp.make({ email: a.email, password: a.password, handle: a.handle, displayName: a.displayName }),
       )
