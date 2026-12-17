@@ -20,7 +20,7 @@ const paths = {
     "M5 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
   ],
   close: ["M18 6L6 18", "M6 6l12 12"],
-  send: ["M22 2L11 13", "M22 2l-7 20-4-9-9-4 20-7z"],
+  send: ["M3.7 3.05a.5.5 0 0 0-.68.63l2.84 7.62a2 2 0 0 1 0 1.4l-2.84 7.62a.5.5 0 0 0 .68.63l18-8.5a.5.5 0 0 0 0-.9z"],
   reply: ["M9 17l-5-5 5-5", "M20 18v-2a4 4 0 0 0-4-4H4"],
   thread: [
     "M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z",
@@ -145,6 +145,9 @@ const MIRRORED: ReadonlySet<IconName> = new Set([
   "sidebar",
 ])
 
+/** Icons drawn solid (fill plus the same rounded stroke). */
+const FILLED: ReadonlySet<IconName> = new Set(["send"])
+
 export const Icon = <M>(h: Html.H<M>, name: IconName, size = 18) =>
   h.svg
     .class("shrink-0", MIRRORED.has(name) && "rtl:-scale-x-100")
@@ -152,7 +155,7 @@ export const Icon = <M>(h: Html.H<M>, name: IconName, size = 18) =>
       viewBox: "0 0 24 24",
       width: String(size),
       height: String(size),
-      fill: "none",
+      fill: FILLED.has(name) ? "currentColor" : "none",
       stroke: "currentColor",
       "stroke-width": "2",
       "stroke-linecap": "round",
