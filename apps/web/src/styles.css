@@ -4,8 +4,8 @@
 
 @theme inline {
   --font-sans:
-    "IBM Plex Sans Arabic", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
-    "Noto Sans Arabic", "Geeza Pro", Tahoma, sans-serif;
+    "IBM Plex Sans Arabic", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic",
+    "Geeza Pro", Tahoma, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   /* shadcn radii from --radius (@nawah/ui tokens.css): rounded-sm 6, md 8, lg 10, xl 14. */
   --radius-sm: calc(var(--radius) - 4px);
