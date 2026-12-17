@@ -317,7 +317,7 @@ export const Delete = Command.make("Delete", { args: { messageId: Id } }, ({ mes
 export const DeleteMessages = Command.make("DeleteMessages", { args: { ids: Schema.Array(Id) } }, ({ ids }) =>
   orFailed(
     Effect.forEach(ids, (id) => call("messages.delete", { messageId: id as never }), { discard: true }),
-    () => Message.Ignored(),
+    () => Message.DeletedMessages(),
   ),
 )
 

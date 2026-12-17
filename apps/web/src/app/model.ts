@@ -190,9 +190,16 @@ export const Ui = Schema.Struct({
   pending: Schema.Record(Schema.String, Pending),
   editing: Schema.NullOr(Schema.Struct({ messageId: Schema.String, body: Schema.String })),
   menuFor: Schema.NullOr(Schema.String),
-  /** Select messages (Telegram): the flow it runs in and what's picked, in pick order. */
+  /**
+   * Select messages (Telegram): the flow it runs in, `where` that flow was (the conversation for "main", the thread
+   * root for "thread") and what's picked, in pick order. Read it through `activeSelection`.
+   */
   selecting: Schema.NullOr(
-    Schema.Struct({ pane: Schema.Literals(["main", "thread"]), ids: Schema.Array(Schema.String) }),
+    Schema.Struct({
+      pane: Schema.Literals(["main", "thread"]),
+      where: Schema.String,
+      ids: Schema.Array(Schema.String),
+    }),
   ),
   /** Which list the message menu opened in: a thread's root shows in both. */
   menuPane: Schema.Literals(["main", "thread"]),

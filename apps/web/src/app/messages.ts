@@ -246,9 +246,9 @@ const ConversationMessages = {
   ClickedCopySelected: {},
   ClickedDeleteSelected: {},
   ConfirmedDeleteMessages: { ids: Schema.Array(Schema.String) },
-  ClickedForwardSelected: {},
-  /** Forward in one message's menu. */
-  ClickedForward: { messageId: Schema.String },
+  DeletedMessages: {},
+  /** Forward in one message's menu, or the selection bar's. */
+  ClickedForward: { messageIds: Schema.Array(Schema.String) },
   ChangedForwardQuery: { value: Schema.String },
   ToggledHideSender: { hide: Schema.Boolean },
   PickedForwardTarget: { conversationId: Schema.String },

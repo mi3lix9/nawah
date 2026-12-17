@@ -37,7 +37,6 @@ import {
   sameId,
   canDeleteAll,
   copyText,
-  selectable,
 } from "@nawah/client"
 import { type ConversationView as ConversationViewT, NawahClient } from "@nawah/client"
 import {
@@ -65,10 +64,15 @@ import {
   setReplyTo,
   submitDraft,
   threadKey,
-  findMessage,
 } from "../features/conversation/update.ts"
 import { memberRow, membersFit } from "../features/conversation/members.ts"
-import { selectedMessages, toggleSelected } from "../features/conversation/select.ts"
+import {
+  activeSelection,
+  paneWhere,
+  selectedMessages,
+  stillSelectable,
+  toggleSelected,
+} from "../features/conversation/select.ts"
 import { photoKey } from "../features/group/photo.ts"
 import { GroupNameRef, GroupTabRef, RoomNameRef, SectionNameRef } from "../features/group/settings.ts"
 import { view } from "../shell/view.ts"
@@ -819,7 +823,7 @@ export const App = Html.component({
       if (u.sheet) return $.evolve({ ui: { ...u, sheet: null } })
       if (u.newOpen) return $.evolve({ ui: { ...u, newOpen: false } })
       if (u.menuFor) return $.evolve({ ui: { ...u, menuFor: null } })
-      if (u.selecting) return $.evolve({ ui: { ...u, selecting: null } })
+      if (activeSelection($.model)) return $.evolve({ ui: { ...u, selecting: null } })
       if (u.startingThread) return $.evolve({ ui: { ...u, startingThread: null } })
       if (u.editing) return $.evolve({ ui: { ...u, editing: null } })
       if (u.threadRename !== null) return $.evolve({ ui: { ...u, threadRename: null } })
@@ -1420,7 +1424,6 @@ export const App = Html.component({
         ui: (u) => ({
           ...u,
           threadRootId: rootId,
-          selecting: u.selecting?.pane === "thread" ? null : u.selecting,
           threadRename: null,
           threadMenu: false,
           menuFor: null,
@@ -1436,7 +1439,6 @@ export const App = Html.component({
           threadRename: null,
           threadMenu: false,
           emoji: null,
-          selecting: u.selecting?.pane === "thread" ? null : u.selecting,
         }),
       }),
     // ---- threads list, sidebar threads, close / reopen / delete ----
@@ -1584,9 +1586,9 @@ export const App = Html.component({
       $.evolve({ ui: (u) => ({ ...u, menuFor: null }) }).run(C.Delete.make({ messageId })),
     // ---- select messages (SPEC decision 13) ----
     ClickedSelect: ($, { messageId, pane }) => {
-      const m = findMessage($.model, messageId)
-      return m && selectable(m)
-        ? $.evolve({ ui: (u) => ({ ...u, menuFor: null, readBy: null, selecting: { pane, ids: [messageId] } }) })
+      const where = paneWhere($.model, pane)
+      return where && stillSelectable($.model, [messageId]).length > 0
+        ? $.evolve({ ui: (u) => ({ ...u, menuFor: null, readBy: null, selecting: { pane, where, ids: [messageId] } }) })
         : $.model
     },
     ToggledSelected: ($, { messageId }) =>
@@ -1603,17 +1605,12 @@ export const App = Html.component({
         ? $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.DeleteMessages({ ids: list.map((m) => m.id) }) }) })
         : $.model
     },
+    // The selection stays until the call works, so a failure can be retried.
     ConfirmedDeleteMessages: ($, { ids }) =>
-      $.evolve({ ui: (u) => ({ ...u, sheet: null, selecting: null }) }).run(C.DeleteMessages.make({ ids })),
-    ClickedForwardSelected: ($) => {
-      const r = openForward(
-        $.model,
-        selectedMessages($.model).map((m) => m.id),
-      )
-      return $.set(r.model).run(...r.cmds)
-    },
-    ClickedForward: ($, { messageId }) => {
-      const r = openForward($.model, [messageId])
+      $.evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(C.DeleteMessages.make({ ids })),
+    DeletedMessages: ($) => $.evolve({ ui: (u) => ({ ...u, selecting: null }) }),
+    ClickedForward: ($, { messageIds }) => {
+      const r = openForward($.model, messageIds)
       return $.set(r.model).run(...r.cmds)
     },
     ChangedForwardQuery: ($, { value }) =>
@@ -1625,11 +1622,13 @@ export const App = Html.component({
     PickedForwardTarget: ($, { conversationId }) => {
       const s = $.model.ui.sheet
       if (s?._tag !== "Forward") return $.model
+      // Deleted or gone since the picker opened: not sent.
+      const messageIds = stillSelectable($.model, s.ids).map((m) => m.id)
+      if (messageIds.length === 0) return $.evolve({ ui: (u) => ({ ...u, sheet: null }) })
       const clientId = `fwd-${$.model.ui.sessionId}-${$.model.ui.nextClient}`
-      return $.evolve({
-        ui: (u) => ({ ...u, sheet: null, selecting: null, nextClient: u.nextClient + 1 }),
-      }).run(
-        C.Forward.make({ messageIds: s.ids, toConversationId: conversationId, hideSender: s.hideSender, clientId }),
+      // The selection ends when Forward works and opens the target (OpenedConversation).
+      return $.evolve({ ui: (u) => ({ ...u, sheet: null, nextClient: u.nextClient + 1 }) }).run(
+        C.Forward.make({ messageIds, toConversationId: conversationId, hideSender: s.hideSender, clientId }),
       )
     },
     ClickedReact: ($, { messageId, emoji, on }) =>
@@ -1740,7 +1739,7 @@ export const App = Html.component({
     ClickedOpenBotChat: ($, { botId }) => $.run(C.OpenBotChat.make({ botId })),
     OpenedConversation: ($, { conversationId }) =>
       $.set(done($.model, Busy.createBot))
-        .evolve({ ui: (u) => ({ ...u, newOpen: false, newQuery: "", newResults: [], newPicked: [] }) })
+        .evolve({ ui: (u) => ({ ...u, newOpen: false, newQuery: "", newResults: [], newPicked: [], selecting: null }) })
         .run(go(Nav.Conversation.push({ params: { conversationId } }))),
 
     // ---- bots and approvals ---------------------------------------------------------------

@@ -1,13 +1,13 @@
 // Select messages, Telegram-style (SPEC decision 13): what's picked, the selection bar, Delete's confirm and the
 // Forward picker.
 import type { Message as ChatMessage } from "@nawah/contracts"
-import { canDeleteAll, homeRowTitle, orderedRooms, selectable } from "@nawah/client"
+import { canDeleteAll, forwardTargets, oldestFirst, selectable, toggleId } from "@nawah/client"
 import { Button, Icon, IconButton } from "@nawah/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import type { Model, Sheet } from "../../app/model.ts"
-import { directory, type Who, whoOf } from "../../app/select.ts"
+import { directory, openConversationId, whoOf } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { RoomGlyph } from "../group/header.ts"
 import { WhoAvatar } from "../group/photo.ts"
@@ -16,59 +16,37 @@ import { findMessage } from "./update.ts"
 type H = Html.H<Message>
 type Selecting = Model["ui"]["selecting"]
 
-/** The picked messages that are still loaded, oldest first. */
+/** Where `pane` is now: the open conversation, or the open thread's root. */
+export const paneWhere = (model: Model, pane: "main" | "thread"): string | null =>
+  pane === "main" ? openConversationId(model) : model.ui.threadRootId
+
+/** `ids` that are loaded and still selectable (not deleted or streaming since), oldest first. */
+export const stillSelectable = (model: Model, ids: ReadonlyArray<string>): Array<ChatMessage> =>
+  oldestFirst(ids.map((id) => findMessage(model, id)).filter((m): m is ChatMessage => m !== undefined && selectable(m)))
+
+/**
+ * The selection, only while its pane still shows where it began and something in it can still be picked; else
+ * null (another thread or conversation opened, or everything picked was deleted). The one way to read `selecting`.
+ */
+export const activeSelection = (model: Model): Selecting => {
+  const s = model.ui.selecting
+  if (!s || paneWhere(model, s.pane) !== s.where) return null
+  const live = new Set<string>(stillSelectable(model, s.ids).map((m) => m.id))
+  const ids = s.ids.filter((id) => live.has(id))
+  return ids.length > 0 ? { ...s, ids } : null
+}
+
+/** The picked messages, oldest first. */
 export const selectedMessages = (model: Model): Array<ChatMessage> =>
-  (model.ui.selecting?.ids ?? [])
-    .map((id) => findMessage(model, id))
-    .filter((m) => m !== undefined)
-    .sort((a, b) => a.seq - b.seq)
+  stillSelectable(model, activeSelection(model)?.ids ?? [])
 
 /** A click on a message while selecting: picks or unpicks it; nothing left ends selection. */
 export const toggleSelected = (model: Model, messageId: string): Selecting => {
-  const s = model.ui.selecting
+  const s = activeSelection(model)
   if (!s) return null
-  if (s.ids.includes(messageId)) {
-    const ids = s.ids.filter((id) => id !== messageId)
-    return ids.length > 0 ? { ...s, ids } : null
-  }
-  const m = findMessage(model, messageId)
-  return m && selectable(m) ? { ...s, ids: [...s.ids, messageId] } : s
-}
-
-export interface ForwardTarget {
-  readonly conversationId: string
-  readonly title: string
-  /** A Room's Group. */
-  readonly sub: string | null
-  /** The other person or the Bot of a Chat; null for a Room. */
-  readonly who: Who | null
-  readonly icon: string | null
-}
-
-/** My Chats, then the Rooms of my Groups (a Group not loaded yet shows only its single room), as Home orders them. */
-export const forwardTargets = (model: Model, query: string): Array<ForwardTarget> => {
-  const dir = directory(model.store)
-  const all = model.store.home.flatMap((row): Array<ForwardTarget> => {
-    if (row.type === "conversation") {
-      const id = row.members.bots[0]?.bot.id ?? row.members.people[0]?.person.id
-      const who = id ? whoOf(dir, id) : null
-      return [{ conversationId: row.conversation.id, title: homeRowTitle(row), sub: null, who, icon: null }]
-    }
-    const view = model.store.groups[row.group.id]
-    if (view)
-      return orderedRooms(view).map((r) => ({
-        conversationId: r.room.conversationId,
-        title: r.room.name,
-        sub: row.group.name,
-        who: null,
-        icon: r.room.icon ?? null,
-      }))
-    return row.singleRoomConversationId
-      ? [{ conversationId: row.singleRoomConversationId, title: row.group.name, sub: null, who: null, icon: null }]
-      : []
-  })
-  const q = query.trim().toLowerCase()
-  return q === "" ? all : all.filter((x) => `${x.title} ${x.sub ?? ""}`.toLowerCase().includes(q))
+  if (!s.ids.includes(messageId) && stillSelectable(model, [messageId]).length === 0) return s
+  const ids = toggleId(s.ids, messageId)
+  return ids ? { ...s, ids } : null
 }
 
 const action = (h: H, label: string, icon: View.Content<Message>, msg: Message, danger = false) =>
@@ -91,7 +69,7 @@ export const SelectBar = (h: H, model: Model, glass: boolean) => {
   const cancel = IconButton(h, { label: t("select.cancel"), icon: "close" }).on("click", Message.ClickedCancelSelect())
   const actions = [
     action(h, t("select.copy"), Icon(h, "copy", 18), Message.ClickedCopySelected()),
-    action(h, t("select.forward"), Icon(h, "send", 18), Message.ClickedForwardSelected()),
+    action(h, t("select.forward"), Icon(h, "send", 18), Message.ClickedForward({ messageIds: list.map((m) => m.id) })),
     canDeleteAll(model.store, list)
       ? action(h, t("select.delete"), Icon(h, "trash", 18), Message.ClickedDeleteSelected(), true)
       : null,
@@ -147,7 +125,8 @@ const senderChoice = (h: H, hide: boolean, on: boolean, label: string) =>
 
 /** Forward: Show or Hide sender names, a search, and my Chats and Rooms; a pick sends and opens it. */
 export const ForwardPicker = (h: H, model: Model, s: ForwardSheet) => {
-  const targets = forwardTargets(model, s.query)
+  const targets = forwardTargets(model.store, s.query)
+  const dir = directory(model.store)
   return h.div.class("flex min-h-0 flex-col gap-3 p-5 pt-2").children(
     h.div
       .attrs({ role: "radiogroup", "aria-label": t("select.senderNames") })
@@ -178,8 +157,8 @@ export const ForwardPicker = (h: H, model: Model, s: ForwardSheet) => {
                   )
                   .on("click", Message.PickedForwardTarget({ conversationId: x.conversationId }))
                   .children(
-                    x.who
-                      ? WhoAvatar(h, model, x.who, { size: 40 })
+                    x.memberId
+                      ? WhoAvatar(h, model, whoOf(dir, x.memberId), { size: 40 })
                       : h.span
                           .class(
                             "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--muted)]",
