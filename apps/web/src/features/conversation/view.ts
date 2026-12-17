@@ -707,10 +707,11 @@ export const MessageRow = (
               )
           : null,
         // Right click or a long press on the message opens its menu, as in Telegram.
-        (mm ? mm.contextTrigger(h.div.attr("tabindex", "-1")) : h.div)
+        // Tab reaches it (the kit's tabindex 0), and Shift+F10 or the Menu key opens the menu from the keyboard.
+        (mm ? mm.contextTrigger(h.div) : h.div)
           .class(
             // A long press opens the menu (Copy text is in it), so a touch screen doesn't select the text too.
-            "flex max-w-[min(85%,42rem)] min-w-0 flex-col outline-none [@media(pointer:coarse)]:select-none",
+            "flex max-w-[min(85%,42rem)] min-w-0 flex-col rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--accent)] [@media(pointer:coarse)]:select-none",
             mine ? "items-end" : "items-start",
             m.kind === "approval" && "w-full",
           )
