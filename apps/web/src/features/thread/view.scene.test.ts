@@ -156,6 +156,18 @@ describe("Thread panel with Bot turns", () => {
     }),
   )
 
+  it.effect("zen: while the to-do line shows, the steps line hides", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const working = { ...reply, body: "", streaming: true }
+      const m = withThread(root, [working, step("s1", "a")])
+      const todos = { m_r: [{ text: "Write the fix", status: "running" as const }] }
+      ackComposers(s, { ...m, store: { ...m.store, todos } })
+      s.expect(inPanel(Locator.text("0 of 1", { exact: false }))).toExist()
+      s.expect(inPanel(Locator.text("1 step", { exact: true }))).toBeAbsent()
+    }),
+  )
+
   it.effect("old data: a Bot reply as the root still shows its steps", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })

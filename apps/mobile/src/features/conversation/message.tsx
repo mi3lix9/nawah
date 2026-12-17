@@ -331,7 +331,8 @@ const StepsDetails = ({ store, m }: { store: Store; m: Message }) => {
   const c = useColors()
   const [open, setOpen] = useState(false)
   const steps = stepsOf(store, m)
-  if (steps.length === 0) return null
+  // While the to-do line shows where the Bot is, a second "working" line would repeat it.
+  if (steps.length === 0 || (m.streaming && (store.todos[m.id]?.length ?? 0) > 0)) return null
   return (
     <View style={[s.steps, { borderColor: c.rule }]}>
       <Pressable

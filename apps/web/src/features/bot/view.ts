@@ -418,7 +418,8 @@ export const StepsDetails = (h: H, model: Model, m: ChatMessage) => {
   const steps = (model.store.threads[m.threadRootId ?? m.id] ?? []).filter(
     (s) => s.kind === "bot-step" && (s.botTurnId ? s.botTurnId === m.botTurnId : m.threadRootId === null),
   )
-  if (steps.length === 0) return null
+  // While the to-do line shows where the Bot is, a second "working" line would repeat it.
+  if (steps.length === 0 || (m.streaming && (model.store.todos[m.id]?.length ?? 0) > 0)) return null
   return h.details.class("mt-1 rounded-xl border border-[var(--rule)]").children(
     h.summary
       .class("flex cursor-pointer items-center gap-1.5 px-3 py-1 text-sm font-medium text-[var(--accent)]")

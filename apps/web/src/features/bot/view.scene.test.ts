@@ -422,7 +422,7 @@ describe("New Bot: permissions and model", () => {
       s.expect(noAuto).toBeAbsent()
       s.change(HtmlLocator.role("combobox", { name: "Model" }), "codex/sol")
       s.expect(noAuto).toExist()
-      s.click(HtmlLocator.role("radio", { name: "Ask every time" }))
+      s.click(HtmlLocator.role("radio", { name: "Ask" }))
       s.expect(noAuto).toBeAbsent()
       s.click(HtmlLocator.role("button", { name: "Create Bot" }))
         .expectExact(
