@@ -33,6 +33,13 @@ export const clientEn = {
   "clear.today": "Today",
   "compose.tooLong": "Too long: {length} / {max} characters",
   "bot.formError": "Pick a computer and project, a handle of 3–30 characters and a name.",
+  "fail.session": "Your session ended. Sign in again.",
+  "fail.notFound": "Not found: {what}",
+  "fail.rateLimited": "Slow down a little and try again.",
+  "fail.offline": "Lost the connection. Retrying…",
+  "fail.unreachable": "Can't reach the Nawah server.",
+  "fail.unexpected": "The server sent something unexpected.",
+  "fail.badUrl": "That doesn't look like a server address.",
 } as const
 
 export const clientAr: Translation<typeof clientEn> = {
@@ -74,6 +81,13 @@ export const clientAr: Translation<typeof clientEn> = {
   "clear.today": "اليوم",
   "compose.tooLong": "طويلة جدًا: {length} / {max} حرف",
   "bot.formError": "اختر حاسوبًا ومشروعًا، ومعرّفًا من 3 إلى 30 حرفًا، واسمًا.",
+  "fail.session": "انتهت جلستك. سجّل الدخول مرة أخرى.",
+  "fail.notFound": "غير موجود: {what}",
+  "fail.rateLimited": "تمهّل قليلًا ثم حاول مرة أخرى.",
+  "fail.offline": "انقطع الاتصال. نعيد المحاولة…",
+  "fail.unreachable": "تعذّر الوصول إلى خادم Nawah.",
+  "fail.unexpected": "أرسل الخادم ردًّا غير متوقع.",
+  "fail.badUrl": "هذا لا يبدو عنوان خادم.",
 }
 
 export const tClient = makeT(clientEn, clientAr)

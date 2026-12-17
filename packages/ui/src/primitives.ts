@@ -64,7 +64,7 @@ export const BotBadge = <M>(h: Html.H<M>) =>
     .class(
       "inline-flex items-center gap-0.5 rounded-md bg-[var(--bot-soft)] px-1.5 py-px text-[10px] font-semibold tracking-wide text-[var(--bot)]",
     )
-    .children(Icon(h, "bot", 11), "BOT")
+    .children(Icon(h, "bot", 11), tUi("badge.bot"))
 
 /** A count pill. `tone: "mention"` is the @ marker. */
 export const Badge = <M>(

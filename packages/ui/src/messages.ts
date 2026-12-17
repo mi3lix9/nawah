@@ -11,6 +11,7 @@ export const uiEn = {
   "dot.needs-you": "Needs you",
   "dot.off": "Off",
   dismiss: "Dismiss",
+  "badge.bot": "BOT",
 } as const
 
 export const uiAr: Translation<typeof uiEn> = {
@@ -23,6 +24,7 @@ export const uiAr: Translation<typeof uiEn> = {
   "dot.needs-you": "يحتاجك",
   "dot.off": "متوقف",
   dismiss: "إغلاق",
+  "badge.bot": "بوت",
 }
 
 export const tUi = makeT(uiEn, uiAr)
