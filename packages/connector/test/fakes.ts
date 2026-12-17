@@ -9,7 +9,7 @@ import {
 import { Effect, Layer, PubSub, Queue, Scope, Stream } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
-import { T3Rpcs, type T3Command, type T3ThreadItem } from "../src/t3/schema.ts"
+import { T3Rpcs, type T3Command, type T3Config, type T3ThreadItem } from "../src/t3/schema.ts"
 
 /** A free local port: bind to 0, read it, release it. */
 export const freePort = () => {
@@ -87,6 +87,18 @@ export class FakeT3State {
   readonly history = new Map<string, Array<T3ThreadItem>>()
   readonly live = new Map<string, PubSub.PubSub<T3ThreadItem>>()
   shellModel: { instanceId: string; model: string } | null = { instanceId: "claudeAgent", model: "claude-test" }
+  /** T3's server config: what `server.getConfig` returns. */
+  providers: Array<T3Config["providers"][number]> = [
+    {
+      instanceId: "claudeAgent",
+      driver: "claudeAgent",
+      displayName: "Claude",
+      enabled: true,
+      models: [{ slug: "claude-test", name: "Claude Test" }],
+    },
+  ]
+  /** The runtime mode T3 reports for the shell thread `old`. */
+  shellMode: string | undefined = undefined
   failDispatch: string | null = null
   version = "0.1.16"
   protocol = 2
@@ -124,6 +136,7 @@ export const t3Server = (state: FakeT3State, port: number) => {
             return { sequence: state.commands.length }
           })
         : Effect.fail({ _tag: "OrchestrationV2DispatchCommandError", message: state.failDispatch }),
+    "server.getConfig": () => Effect.succeed({ providers: state.providers }),
     "orchestration.subscribeShell": () =>
       Stream.fromIterable([
         {
@@ -131,7 +144,15 @@ export const t3Server = (state: FakeT3State, port: number) => {
           snapshot: {
             projects: [PROJECT],
             threads: state.shellModel
-              ? [{ id: "old", projectId: PROJECT.id, modelSelection: state.shellModel, updatedAt: "2026-01-01" }]
+              ? [
+                  {
+                    id: "old",
+                    projectId: PROJECT.id,
+                    modelSelection: state.shellModel,
+                    updatedAt: "2026-01-01",
+                    ...(state.shellMode ? { runtimeMode: state.shellMode } : {}),
+                  },
+                ]
               : [],
           },
         },

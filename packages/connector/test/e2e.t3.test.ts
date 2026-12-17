@@ -82,7 +82,7 @@ describe.skipIf(!enabled)("e2e against the local T3 Code", () => {
             text: string,
             onApproval?: (threadId: string, e: Approval) => Effect.Effect<void, unknown>,
           ) {
-            const threadId = yield* t3.createThread(projectId, `Nawah e2e ${name}`)
+            const threadId = yield* t3.createThread(projectId, `Nawah e2e ${name}`, "approval-required", null)
             threads.push(threadId)
             const messageId = yield* t3.sendMessage(threadId, text)
             const got = yield* events(
@@ -171,6 +171,8 @@ describe.skipIf(!enabled)("e2e against the local T3 Code", () => {
             t3ThreadId: null,
             title: "Nawah e2e full path",
             text: "Reply with exactly: pong",
+            runtimeMode: "approval-required",
+            model: null,
           } as never)
           yield* Effect.gen(function* () {
             while (!nawah.events.some((e) => e._tag === "Completed")) yield* Effect.sleep("100 millis")
