@@ -219,10 +219,12 @@ const ConversationMessages = {
     rootId: Schema.String,
   },
   ToggledThreadMenu: {},
-  ClickedSetThreadClosed: { closed: Schema.Boolean },
-  ClickedFollowThread: { on: Schema.Boolean },
+  /** `rootId` is set from a sidebar thread's menu; else the open thread. */
+  ClickedSetThreadClosed: { closed: Schema.Boolean, rootId: Schema.optional(Schema.String) },
+  ClickedFollowThread: { on: Schema.Boolean, rootId: Schema.optional(Schema.String) },
   FollowedThread: { rootId: Schema.String, on: Schema.Boolean },
-  ClickedDeleteThread: {},
+  ClickedDeleteThread: { rootId: Schema.optional(Schema.String) },
+  ClickedMarkThreadRead: { rootId: Schema.String },
   ConfirmedDeleteThread: { rootId: Schema.String },
   DeletedThread: { rootId: Schema.String },
   /** Right-click on a message: opens its menu (never closes it). */
