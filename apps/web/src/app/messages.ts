@@ -72,6 +72,8 @@ const ShellMessages = {
   ToggledListKindMenu: {},
   OpenedRowMenu: { id: Schema.String },
   ClosedRowMenu: {},
+  /** On the phone: a swipe from the start edge, iOS's back. */
+  SwipedBack: {},
   ClickedMarkRead: { conversationId: Schema.String },
   ClickedCopyLink: { href: Schema.String },
   PickedListKind: { kind: Schema.Literals(["all", "unread", "mentions", "people", "groups", "bots"]) },

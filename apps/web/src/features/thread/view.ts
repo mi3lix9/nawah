@@ -1,5 +1,6 @@
 import { Button, dirOf, IconButton, locale } from "@nawah/ui"
-import type { View } from "effect/ui"
+import { Mount, type View } from "effect/ui"
+import { Swipe } from "../../platform/swipe.ts"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model } from "../../app/model.ts"
@@ -12,10 +13,15 @@ import { ClosedBanner, ThreadMenuButton } from "./threads.ts"
 
 type H = Html.H<Message>
 
+/** iOS's back swipe: from the start edge toward the end, one screen up the phone's stack. */
+export const EDGE_BACK = { toStart: false, toEnd: true, edge: true, threshold: 80 }
+export const edgeBack = Swipe(EDGE_BACK).pipe(Mount.map(() => Message.SwipedBack()))
+
 /**
  * The thread panel. A Bot answers here: each reply carries its turn's steps, approval cards sit in place.
  * Old data, where the root is a Bot reply with its steps under it, reads as a Task.
  */
+
 export const ThreadPanel = (
   h: H,
   model: Model,
@@ -68,7 +74,7 @@ export const ThreadPanel = (
         .attrs({ "aria-label": isTask ? t("thread.task") : t("title.thread"), "data-thread": "full" })
         // Full width in a Bot chat: over the page's wallpaper, like a conversation.
         .class("glass-frame relative flex min-h-0 min-w-0 flex-1 flex-col")
-    : h.aside
+    : (model.mobile ? h.aside.onMount(edgeBack) : h.aside)
         .attrs({ "aria-label": isTask ? t("thread.task") : t("title.thread"), "data-pane": "thread" })
         // A floating card on the end side, like the Members panel (styles.css: [data-pane="thread"]).
         .class("thread-card enter-end relative flex min-h-0 shrink-0 flex-col")

@@ -11,7 +11,7 @@ import { SheetView } from "../features/group/sheets.ts"
 import { JoinView } from "../features/join/view.ts"
 import { SettingsNav, SettingsView } from "../features/settings/view.ts"
 import { NewDialog } from "../features/new/view.ts"
-import { ThreadPanel } from "../features/thread/view.ts"
+import { edgeBack, ThreadPanel } from "../features/thread/view.ts"
 import { MembersPanel, SenderCard } from "../features/conversation/members.ts"
 import { BotThreadsPage, BotThreadsSidebar, isBotThreads } from "../features/bot/chat.ts"
 import { botOfChat } from "../features/bot/mode.ts"
@@ -173,7 +173,7 @@ export const view = (h: H, model: Model) => {
         multiRoom && group
           ? // A Group: its rooms beside the rail.
             card(
-              h.aside
+              (model.mobile ? h.aside.onMount(edgeBack) : h.aside)
                 .attrs({ "aria-label": t("groupRooms", { name: group.group.name }), "data-pane": "rooms" })
                 .class("flex min-h-0 w-64 shrink-0 flex-col max-md:bg-[var(--glass-bg)] max-md:backdrop-blur-xl")
                 .children(RoomsSidebar(h, model, group)),
@@ -194,7 +194,7 @@ export const view = (h: H, model: Model) => {
             : settings
               ? // Settings: its sections beside the rail; the page is the card on the end side.
                 card(
-                  h.aside
+                  (model.mobile ? h.aside.onMount(edgeBack) : h.aside)
                     .attrs({ "aria-label": t("tabs.settings"), "data-pane": "rooms" })
                     .class("flex min-h-0 w-64 shrink-0 flex-col max-md:bg-[var(--bg)]")
                     .children(
@@ -205,7 +205,7 @@ export const view = (h: H, model: Model) => {
                     ),
                 )
               : listPanes,
-        h.main
+        (model.mobile ? h.main.onMount(edgeBack) : h.main)
           .attr("data-pane", "main")
           .class("flex min-h-0 min-w-0 flex-1 flex-col", plainPage && "page-card")
           .children(

@@ -1020,6 +1020,24 @@ describe("chat context menu", () => {
   })
 })
 
+describe("phone back swipe", () => {
+  it("closes an open thread first, without navigating", () => {
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c1" } }), (m) => ({
+      ...withMe(m),
+      ui: { ...m.ui, threadRootId: "r1" },
+    }))
+    s.send(Message.SwipedBack()).expectNone()
+    assert.isNull(s.model.ui.threadRootId)
+  })
+
+  // Navigation is a router command (checked in the browser); here: the top of the stack stays put.
+  it("does nothing at the top of the stack", () => {
+    const s = signedIn(AppRoute.Home(), withMe)
+    s.send(Message.SwipedBack()).expectNone()
+    assert.strictEqual(s.model.route._tag, "Home")
+  })
+})
+
 describe("Read by", () => {
   const route = AppRoute.Conversation({ params: { conversationId: "c1" } })
   const opened = (m: Model) => ({
