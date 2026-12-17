@@ -2,6 +2,7 @@ import { type SignUpField, signInErrors, signUpErrors, signUpRequest } from "@na
 import { router } from "expo-router"
 import { useEffect, useRef, useState } from "react"
 import {
+  AccessibilityInfo,
   BackHandler,
   Image,
   KeyboardAvoidingView,
@@ -17,7 +18,8 @@ import { serverHost } from "../accounts/accounts.ts"
 import { useAccounts } from "../accounts/provider.tsx"
 import { Button, ErrorText, Field, Icon } from "../components/ui.tsx"
 import { peekInvite, takeInvite } from "../features/group/invite.ts"
-import { type FieldErrors, firstBad, formErrors, pick, stepOf } from "../features/onboarding/logic.ts"
+import { Celebration } from "../features/onboarding/celebration.tsx"
+import { celebrates, type FieldErrors, firstBad, formErrors, pick, stepOf } from "../features/onboarding/logic.ts"
 import { Story } from "../features/onboarding/story.tsx"
 import { t } from "../i18n/index.ts"
 import { radius, useColors } from "../theme.ts"
@@ -39,6 +41,7 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
+  const [party, setParty] = useState(false)
   const refs = {
     email: useRef<TextInputInstance>(null),
     password: useRef<TextInputInstance>(null),
@@ -112,9 +115,11 @@ export default function SignIn() {
     if (firstBad(found)) return show(found)
     setBusy(true)
     try {
-      await authenticate({ mode: stage === "sign-up" ? "sign-up" : "sign-in", ...f })
+      const mode = stage === "sign-up" ? "sign-up" : "sign-in"
+      await authenticate({ mode, ...f })
       resetServer()
-      setDone(true)
+      if (celebrates(mode, await AccessibilityInfo.isReduceMotionEnabled())) setParty(true)
+      else setDone(true)
     } catch (e) {
       const r = formErrors(e)
       show(r.fields)
@@ -268,6 +273,7 @@ export default function SignIn() {
           </Text>
         </View>
       </ScrollView>
+      {party ? <Celebration name={f.displayName.trim()} onDone={() => setDone(true)} /> : null}
     </KeyboardAvoidingView>
   )
 }

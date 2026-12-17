@@ -14,6 +14,9 @@ export const storyTap = (x: number, width: number, rtl: boolean): -1 | 1 =>
 export const storyStep = (index: number, delta: number, count: number) =>
   Math.min(count - 1, Math.max(0, index + delta))
 
+/** Only a new account gets the celebration, and not under reduce motion. */
+export const celebrates = (mode: "sign-in" | "sign-up", reduceMotion: boolean) => mode === "sign-up" && !reduceMotion
+
 /** The sign-up step that holds a field. */
 export const stepOf = (field: SignUpField): 1 | 2 => (field === "email" || field === "password" ? 1 : 2)
 
