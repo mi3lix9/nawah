@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { Approval, BotStatus, TodoItem, TurnStep } from "./bot.ts"
-import { HomeRow, ReadMarker } from "./conversation.ts"
+import { HomeRow, ReadMarker, Receipt } from "./conversation.ts"
 import { Group, GroupMember, Room, Section } from "./group.ts"
 import { BotId, ConversationId, GroupId, MemberId, MessageId, TurnId } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
@@ -14,7 +14,13 @@ import { CustomStatus, Person, Presence } from "./person.ts"
 export const LiveEvent = Schema.Union([
   /** Created, edited, deleted (body emptied), reacted, streamed, or thread counters changed. */
   Schema.TaggedStruct("MessageUpserted", { message: Message }),
+  /** I read a conversation (sent to my own sessions). */
   Schema.TaggedStruct("Read", { marker: ReadMarker }),
+  /**
+   * Another member's delivered or read mark moved. Sent only to people who wrote a
+   * main-flow message the move covers, so a big room doesn't fan out to everyone.
+   */
+  Schema.TaggedStruct("ReceiptChanged", { conversationId: ConversationId, receipt: Receipt }),
   /** A conversation or Group appeared in, or changed on, this person's home list. */
   Schema.TaggedStruct("HomeRowUpserted", { row: HomeRow }),
   Schema.TaggedStruct("HomeRowRemoved", {

@@ -26,10 +26,10 @@ const migrate = (url: string, record: Record<string, unknown>) =>
     Effect.provide(PgClient.layer({ url: Redacted.make(url), maxConnections: 1 })),
   )
 
-it.effect("0012 keeps Bots that already exist on approval-required; new Bots default to auto", () =>
+it.effect("0014 keeps Bots that already exist on approval-required; new Bots default to auto", () =>
   Effect.gen(function* () {
     const url = yield* freshDb
-    yield* migrate(url, Object.fromEntries(Object.entries(migrations).filter(([k]) => k < "0012")))
+    yield* migrate(url, Object.fromEntries(Object.entries(migrations).filter(([k]) => k < "0014")))
     const modes = yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* sql`INSERT INTO accounts (id, kind, handle, display_name) VALUES ('p_1', 'person', 'ann', 'Ann'), ('b_old', 'bot', 'old', 'Old'), ('b_new', 'bot', 'new', 'New')`

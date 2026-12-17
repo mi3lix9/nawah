@@ -2,17 +2,29 @@ import type { ConnectorId } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { Bot } from "../bots/Bot.ts"
+import { ConversationService } from "../conversations/ConversationService.ts"
 import { ConnectorRegistry, type ConnectorSession } from "./ConnectorRegistry.ts"
 
-/** Tells every Bot on a computer that it went up or down. A Bot that can't be reached is not our problem here. */
+/**
+ * Tells every Bot on a computer that it went up or down. A Bot that can't be reached is not our problem here.
+ * A Bot coming up is first delivered what it missed while its computer was off.
+ */
 const tellBots = (connectorId: ConnectorId, up: boolean) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient
     const client = yield* Bot.client
+    const conversations = yield* ConversationService
     const rows = yield* sql<{ id: string }>`SELECT id FROM bots WHERE connector_id = ${connectorId}`
     yield* Effect.forEach(
       rows,
-      (r) => (up ? client(r.id).ConnectorUp() : client(r.id).ConnectorDown()).pipe(Effect.ignoreCause),
+      (r) =>
+        Effect.gen(function* () {
+          if (up)
+            yield* conversations
+              .markAllDelivered(r.id)
+              .pipe(Effect.catchCause((cause) => Effect.logError("bot catch-up failed", cause)))
+          yield* (up ? client(r.id).ConnectorUp() : client(r.id).ConnectorDown()).pipe(Effect.ignoreCause)
+        }),
       { concurrency: 5, discard: true },
     )
   }).pipe(Effect.ignoreCause)

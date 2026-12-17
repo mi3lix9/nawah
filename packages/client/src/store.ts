@@ -14,6 +14,7 @@ import {
   Message,
   PersonWithStatus,
   Presence,
+  Receipt,
   RoomWithUnread,
   Section,
   T3Model,
@@ -38,6 +39,8 @@ export const ConversationView = Schema.Struct({
   conversation: Conversation,
   members: ConversationMembers,
   lastReadSeq: Schema.Number,
+  /** Every other member's delivered and read marks. */
+  receipts: Schema.Array(Receipt),
 })
 export type ConversationView = typeof ConversationView.Type
 

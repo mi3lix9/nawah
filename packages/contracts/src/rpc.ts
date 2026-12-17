@@ -13,7 +13,7 @@ import {
   T3Model,
 } from "./bot.ts"
 import { Connector, ConnectorLink, T3Project } from "./connector.ts"
-import { Conversation, ConversationMembers, HomeRow } from "./conversation.ts"
+import { Conversation, ConversationMembers, HomeRow, MessageReceipt, Receipt } from "./conversation.ts"
 import { ApiError } from "./errors.ts"
 import { LiveEvent } from "./events.ts"
 import {
@@ -59,6 +59,8 @@ export const ClientId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxL
 export const BeforeSeq = Schema.NullOr(
   Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })),
 )
+/** A message seq a client reports; finite and int4, so NaN or 1e20 never reach SQL. */
+const Seq = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 }))
 const Emoji = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))
 
 export const Password = Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(200))
@@ -157,10 +159,25 @@ export class NawahRpcs extends RpcGroup.make(
       conversation: Conversation,
       members: ConversationMembers,
       lastReadSeq: Schema.Number,
+      /** Every other member's marks (capped like members), for the checks on my messages. */
+      receipts: Schema.Array(Receipt),
     }),
   ),
   rpc("chats.open", { personId: PersonId }, Conversation),
-  rpc("conversations.markRead", { conversationId: ConversationId, seq: Schema.Number }, Schema.Void),
+  rpc("conversations.markRead", { conversationId: ConversationId, seq: Seq }, Schema.Void),
+  /**
+   * My app has these conversations' messages up to `seq`: sent, batched, as live messages
+   * arrive and when a conversation loads. Marks only move forward.
+   */
+  rpc(
+    "conversations.markDelivered",
+    {
+      marks: Schema.Array(Schema.Struct({ conversationId: ConversationId, seq: Seq })).check(Schema.isMaxLength(100)),
+    },
+    Schema.Void,
+  ),
+  /** My app is up to date with every conversation I'm in (after bootstrap): one call, every room included. */
+  rpc("conversations.markAllDelivered", {}, Schema.Void),
   rpc("conversations.typing", { conversationId: ConversationId }, Schema.Void),
 
   // messages and threads
@@ -181,6 +198,8 @@ export class NawahRpcs extends RpcGroup.make(
   ),
   rpc("messages.edit", { messageId: MessageId, body: MessageBody }, Message),
   rpc("messages.delete", { messageId: MessageId }, Schema.Void),
+  /** Who has my message and since when; the author only (others get Forbidden). */
+  rpc("messages.receipts", { messageId: MessageId }, Schema.Array(MessageReceipt)),
   rpc("messages.react", { messageId: MessageId, emoji: Emoji, on: Schema.Boolean }, Message),
   rpc(
     "threads.list",

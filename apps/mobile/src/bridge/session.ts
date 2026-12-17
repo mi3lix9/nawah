@@ -11,24 +11,33 @@
  *
  * `store` is `@nawah/client`'s `Store`, kept current by `live` through `applyLive` exactly as the web does;
  * pure selectors (`homeRowTitle`, `presenceOf`, `unreadConversations`, …) are in `@nawah/client` too.
- * After every (re)connect the session reloads `bootstrap` and sends a heartbeat every 25 s (SPEC §8.3).
+ * After every (re)connect the session reloads `bootstrap`, marks every conversation delivered (one
+ * `markAllDelivered`) and preloads `preloadTargets`, 4 at a time (nothing marked read, failures silent);
+ * live messages from others are acked in one call about every second.
+ * It sends a heartbeat every 25 s (SPEC §8.3).
  * `connection`: "connecting" until the socket opens, then "online" / "offline".
  * When the server refuses the session (`Ended`), `onEnded` runs once: the provider removes that account.
  */
 import {
+  ackFor,
   type ApiPayload,
   type ApiSuccess,
   type ApiTag,
   applyBootstrap,
   applyLive,
   bootstrap,
+  chunks,
   describeFailure,
   emptyStore,
   expireTyping,
   type LiveSignal,
+  mergeMarks,
   NawahClient,
   type NawahClientShape,
+  PRELOAD_CONCURRENCY,
+  preloadTargets,
   type Store,
+  withLoaded,
 } from "@nawah/client"
 import { Cause, Effect, Exit, Fiber, type Layer, ManagedRuntime, Option, Schedule, Stream } from "effect"
 import { t } from "../i18n/index.ts"
@@ -51,6 +60,9 @@ export interface Session {
 }
 
 const TYPING_MS = 4000
+/** Messages a page: the conversation screen and the preload load the same page. */
+export const PAGE = 50
+type Mark = { readonly conversationId: string; readonly seq: number }
 
 export const makeSession = (o: {
   readonly accountId: string
@@ -85,6 +97,39 @@ export const makeSession = (o: {
       throw new Error(Option.isSome(failure) ? describeFailure(failure.value) : t("common.error"))
     })
 
+  const markDelivered = (marks: ReadonlyArray<Mark>) => {
+    for (const part of chunks(mergeMarks(marks)))
+      call("conversations.markDelivered", { marks: part as never }).catch(() => {})
+  }
+
+  /** A conversation's newest page in the store before it's opened; reads nothing. */
+  const preload = (conversationId: string) =>
+    Promise.all([
+      call("conversations.get", { conversationId: conversationId as never }),
+      call("messages.list", { conversationId: conversationId as never, beforeSeq: null, limit: PAGE }),
+    ]).then(([view, messages]) => update((s) => withLoaded(s, conversationId, view, messages)))
+
+  const afterBootstrap = () => {
+    call("conversations.markAllDelivered", {}).catch(() => {})
+    const ids = [...preloadTargets(state.store)]
+    const worker = async () => {
+      for (let id = ids.shift(); id !== undefined; id = ids.shift()) await preload(id).catch(() => {})
+    }
+    for (let i = 0; i < PRELOAD_CONCURRENCY; i++) void worker()
+  }
+
+  let acks: Array<Mark> = []
+  const ack = (mark: Mark) => {
+    acks.push(mark)
+    if (acks.length > 1) return
+    const t = setTimeout(() => {
+      timers.delete(t)
+      markDelivered(acks)
+      acks = []
+    }, 1000)
+    timers.add(t)
+  }
+
   const onSignal = (signal: LiveSignal) =>
     Effect.gen(function* () {
       switch (signal._tag) {
@@ -95,6 +140,7 @@ export const makeSession = (o: {
           yield* Effect.forkChild(
             bootstrap(client.call).pipe(
               Effect.tap((r) => Effect.sync(() => update((s) => applyBootstrap(s, r)))),
+              Effect.tap(() => Effect.sync(afterBootstrap)),
               Effect.ignore,
             ),
           )
@@ -107,6 +153,8 @@ export const makeSession = (o: {
         case "Event": {
           const event = signal.event
           update((s) => applyLive(s, event, { openConversationId }))
+          const mark = ackFor(event, state.store)
+          if (mark) ack(mark)
           if (event._tag === "Typing") {
             const token = state.store.typing[event.conversationId]?.[event.memberId] ?? 0
             const t = setTimeout(() => {

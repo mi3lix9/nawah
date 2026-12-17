@@ -146,6 +146,66 @@ export const OpenConversation = Command.make(
     ),
 )
 
+/** An older page of a conversation's main flow, before `beforeSeq`. */
+export const LoadOlder = Command.make(
+  "LoadOlder",
+  { args: { conversationId: Id, beforeSeq: Schema.Number } },
+  ({ conversationId, beforeSeq }) =>
+    orFailed(call("messages.list", { conversationId: conversationId as never, beforeSeq, limit: 100 }), (messages) =>
+      Message.LoadedOlder({ conversationId, messages }),
+    ),
+)
+
+/** A conversation's newest page before it's opened. Silent: a failure just moves on to the next one. */
+export const Preload = Command.make("Preload", { args: { conversationId: Id } }, ({ conversationId }) =>
+  Effect.all(
+    [
+      call("conversations.get", { conversationId: conversationId as never }),
+      call("messages.list", { conversationId: conversationId as never, beforeSeq: null, limit: 100 }),
+    ],
+    { concurrency: 2 },
+  ).pipe(
+    Effect.match({
+      onSuccess: ([view, messages]) => Message.Preloaded({ loaded: { view, messages } }),
+      onFailure: () => Message.Preloaded({ loaded: null }),
+    }),
+  ),
+)
+
+/** After each bootstrap: every conversation I'm in is delivered. A miss is harmless: the next bootstrap sends it again. */
+export const MarkAllDelivered = Command.make("MarkAllDelivered", {}, () =>
+  call("conversations.markAllDelivered", {}).pipe(Effect.ignore, Effect.as(Message.Ignored())),
+)
+
+/** My app has these conversations up to `seq`. A miss is harmless: the next bootstrap's markAllDelivered covers it. */
+export const MarkDelivered = Command.make(
+  "MarkDelivered",
+  { args: { marks: Schema.Array(Schema.Struct({ conversationId: Id, seq: Schema.Number })) } },
+  ({ marks }) =>
+    call("conversations.markDelivered", { marks: marks as never }).pipe(Effect.ignore, Effect.as(Message.Ignored())),
+)
+
+/** Collects live delivered marks for about a second, so a burst of messages makes one call. */
+export const WaitAcks = Command.make("WaitAcks", {}, () =>
+  Effect.sleep("1 second").pipe(Effect.as(Message.ElapsedAcks())),
+)
+
+export const LoadReadBy = Command.make("LoadReadBy", { args: { messageId: Id } }, ({ messageId }) =>
+  orFailed(call("messages.receipts", { messageId: messageId as never }), (receipts) =>
+    Message.LoadedReadBy({ messageId, receipts }),
+  ),
+)
+
+/** Brings the "N new messages" divider to the top of the list once it's drawn. */
+export const ScrollToUnread = Command.make("ScrollToUnread", {}, () =>
+  Effect.promise(() => new Promise((r) => requestAnimationFrame(r))).pipe(
+    Effect.map(() => {
+      document.getElementById("unread-divider")?.scrollIntoView({ block: "start" })
+      return Message.Ignored()
+    }),
+  ),
+)
+
 export const OpenThread = Command.make("OpenThread", { args: { rootId: Id } }, ({ rootId }) =>
   orFailed(call("threads.list", { rootMessageId: rootId as never, beforeSeq: null, limit: 100 }), (t) =>
     Message.LoadedThread(t),

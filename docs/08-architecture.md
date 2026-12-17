@@ -52,13 +52,15 @@ Effect Cluster runs as a single runner in v0. Entity messages are stored in Post
 | `Bot` | bot id | Holds the turn queue, runs one turn at a time, talks to the connector, decides approvals. Idle for 12 hours before it passivates |
 | `Presence` | person id | Heartbeats, status; publishes only real changes |
 
+One singleton, `ReceiptPruner`, runs about hourly and deletes read-receipt times older than 48 hours (`receipt_log`), 10,000 rows per statement.
+
 The Bot turn is a pure function in `bots/turnMachine.ts` (state × event → next state + effects). The entity runs the effects. States: `queued → starting → running ⇄ awaiting-approval → completed | failed | stopped | interrupted`.
 
 ## 🔌 RPC groups
 
 | Group | Served on | Callers | Examples |
 |---|---|---|---|
-| `NawahRpcs` | `GET /rpc` | web app | `me.get`, `home.list`, `groups.create`, `messages.send`, `bots.create`, `approvals.decide`, `events.subscribe` |
+| `NawahRpcs` | `GET /rpc` | web app | `me.get`, `home.list`, `groups.create`, `messages.send`, `bots.create`, `approvals.decide`, `events.subscribe`; receipts: `conversations.markDelivered`, `conversations.markAllDelivered`, `messages.receipts` |
 | `ConnectorRpcs` | `GET /connector` | `nawah-connector` | `connector.hello`, `connector.commands` (stream), `connector.result`, `connector.turnEvent` |
 
 Authentication is plain HTTP (`/api/auth/*`), not RPC. The source of truth for every method is `packages/contracts/src/rpc.ts` and `connector.ts`.
@@ -82,7 +84,8 @@ A client opens one `events.subscribe` stream. The server sends only events for c
 | Event | When |
 |---|---|
 | `MessageUpserted` | A message is created, edited, deleted, reacted to, streamed into, or its thread counters change |
-| `Read` | A read marker moves |
+| `Read` | A read marker moves (to my other sessions) |
+| `ReceiptChanged` | A member's delivered or read mark moved forward past messages I wrote |
 | `HomeRowUpserted`, `HomeRowRemoved` | A chat or Group appears, changes or goes |
 | `GroupChanged`, `MemberChanged` | Group structure or membership changes |
 | `PresenceChanged`, `Typing` | Status and typing |

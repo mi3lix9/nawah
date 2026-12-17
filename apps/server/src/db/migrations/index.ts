@@ -9,7 +9,9 @@ import { threadTitles } from "./0008_thread_titles.ts"
 import { accountPhotos } from "./0009_account_photos.ts"
 import { replyTo } from "./0010_reply_to.ts"
 import { sessions } from "./0011_sessions.ts"
-import { botModeQuestions } from "./0012_bot_mode_questions.ts"
+import { receipts } from "./0012_receipts.ts"
+import { receiptLogPruneIndex } from "./0013_receipt_log_prune_index.ts"
+import { botModeQuestions } from "./0014_bot_mode_questions.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -23,5 +25,7 @@ export const migrations = {
   "0009_account_photos": accountPhotos,
   "0010_reply_to": replyTo,
   "0011_sessions": sessions,
-  "0012_bot_mode_questions": botModeQuestions,
+  "0012_receipts": receipts,
+  "0013_receipt_log_prune_index": receiptLogPruneIndex,
+  "0014_bot_mode_questions": botModeQuestions,
 }

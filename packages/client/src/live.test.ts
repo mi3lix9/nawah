@@ -359,7 +359,7 @@ describe("applyLive", () => {
       store = {
         ...store,
         conversations: {
-          [design]: { conversation: {} as never, members: { people: [], bots: [] }, lastReadSeq: 50 },
+          [design]: { conversation: {} as never, members: { people: [], bots: [] }, lastReadSeq: 50, receipts: [] },
         },
       }
       store = applyLive(
@@ -388,7 +388,12 @@ describe("applyLive", () => {
         ...base,
         home: [chat],
         conversations: {
-          [chat.conversation.id]: { conversation: chat.conversation, members: chat.members, lastReadSeq: 0 },
+          [chat.conversation.id]: {
+            conversation: chat.conversation,
+            members: chat.members,
+            lastReadSeq: 0,
+            receipts: [],
+          },
         },
       }
       const mine = { ...store.me!.person, displayName: "Ali B.", photoUpdatedAt: T0 }
@@ -405,4 +410,38 @@ describe("applyLive", () => {
       assert.deepStrictEqual(next.me!.person, mine)
     }),
   )
+})
+
+describe("ReceiptChanged", () => {
+  const withConv = (receipts: Array<{ memberId: string; deliveredSeq: number; readSeq: number }>): Store =>
+    ({
+      ...emptyStore,
+      conversations: {
+        c1: { conversation: { id: "c1" }, members: { people: [], bots: [] }, lastReadSeq: 0, receipts },
+      },
+    }) as unknown as Store
+  const changed = (receipt: { memberId: string; deliveredSeq: number; readSeq: number }) =>
+    ({ _tag: "ReceiptChanged", conversationId: "c1", receipt }) as unknown as Parameters<typeof applyLive>[1]
+
+  it("adds a member's receipt and raises an existing one", () => {
+    const added = applyLive(withConv([]), changed({ memberId: "p_b", deliveredSeq: 3, readSeq: 1 }), none)
+    assert.deepStrictEqual(added.conversations["c1"]!.receipts, [
+      { memberId: "p_b", deliveredSeq: 3, readSeq: 1 },
+    ] as never)
+    const raised = applyLive(added, changed({ memberId: "p_b", deliveredSeq: 5, readSeq: 4 }), none)
+    assert.deepStrictEqual(raised.conversations["c1"]!.receipts, [
+      { memberId: "p_b", deliveredSeq: 5, readSeq: 4 },
+    ] as never)
+  })
+  it("marks never move backward, per field", () => {
+    const store = withConv([{ memberId: "p_b", deliveredSeq: 5, readSeq: 4 }])
+    const next = applyLive(store, changed({ memberId: "p_b", deliveredSeq: 2, readSeq: 6 }), none)
+    assert.deepStrictEqual(next.conversations["c1"]!.receipts, [
+      { memberId: "p_b", deliveredSeq: 5, readSeq: 6 },
+    ] as never)
+  })
+  it("an unloaded conversation is ignored", () => {
+    const next = applyLive(emptyStore, changed({ memberId: "p_b", deliveredSeq: 2, readSeq: 1 }), none)
+    assert.strictEqual(next, emptyStore)
+  })
 })

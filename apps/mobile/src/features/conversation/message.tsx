@@ -5,8 +5,10 @@ import {
   answersOf,
   botDot,
   directory,
+  messageReceipt,
   parseMarkdown,
   pickAnswer,
+  type ReceiptState,
   sameId,
   tClient,
   timeLabel,
@@ -19,7 +21,7 @@ import { router } from "expo-router"
 import { useEffect, useRef, useState } from "react"
 import { LinearGradient } from "expo-linear-gradient"
 import { Animated, Pressable, StyleSheet, Text, TextInput, View, type ViewProps } from "react-native"
-import { BotBadge, Icon } from "../../components/ui.tsx"
+import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
 import { memberOf } from "../photo/logic.ts"
 import { MemberAvatar } from "../photo/photo.tsx"
@@ -28,6 +30,9 @@ import { threadHref, useActions } from "./hooks.ts"
 import { Markdown, type Tone } from "./markdown.tsx"
 import { mentionHandles } from "./marks.ts"
 import { approvalCard, bubbleSide, repliesLabel, replyQuote, stepsOf, type Pending, workingLine } from "./logic.ts"
+
+/** Room readers of my latest read message: up to 3 faces and "+N" (`latestReadFaces`). */
+export type Faces = { readonly memberIds: ReadonlyArray<string>; readonly more: number }
 
 /** My bubble draws on the theme's bubble color(s); everyone else's on the surface. */
 const useTone = (side: "me" | "other"): Tone => {
@@ -76,6 +81,7 @@ export const MessageRow = ({
   grouped,
   inThread,
   onLongPress,
+  faces = null,
   onQuote,
   highlight = false,
 }: {
@@ -84,6 +90,7 @@ export const MessageRow = ({
   grouped: boolean
   inThread: boolean
   onLongPress: (m: Message) => void
+  faces?: Faces | null
   /** Tapping a reply's quote: show the quoted message. */
   onQuote?: (id: string) => void
   highlight?: boolean
@@ -129,17 +136,14 @@ export const MessageRow = ({
         </View>
       )}
       <View style={[s.main, side === "card" ? s.mainCard : mine ? s.mainMine : s.mainOther]}>
-        {grouped ? null : (
+        {grouped || mine ? null : (
           <View
-            style={[s.head, mine && s.headMine]}
+            style={s.head}
             accessible
-            accessibilityLabel={t("message.byAt", {
-              name: mine ? t("home.you") : who.name,
-              time: timeLabel(m.createdAt),
-            })}
+            accessibilityLabel={t("message.byAt", { name: who.name, time: timeLabel(m.createdAt) })}
           >
-            {mine ? null : <Text style={[s.name, { color: who.bot ? c.bot : c.ink }]}>{who.name}</Text>}
-            {who.bot && !mine ? <BotBadge /> : null}
+            <Text style={[s.name, { color: who.bot ? c.bot : c.ink }]}>{who.name}</Text>
+            {who.bot ? <BotBadge /> : null}
             <Text style={[s.time, { color: c.muted }]}>{timeLabel(m.createdAt)}</Text>
           </View>
         )}
@@ -179,6 +183,15 @@ export const MessageRow = ({
               })}
             </View>
           ) : null}
+          {mine ? (
+            <Meta
+              time={m.createdAt}
+              checks={messageReceipt(store, m.conversationId, m)}
+              faces={faces}
+              room={store.conversations[m.conversationId]?.conversation.kind === "room"}
+              store={store}
+            />
+          ) : null}
           {m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? (
             <Pressable
               accessibilityRole="button"
@@ -205,6 +218,75 @@ export const MessageRow = ({
         ) : null}
       </View>
     </Pressable>
+  )
+}
+
+const checkWords = {
+  pending: "receipt.sending",
+  sent: "receipt.sent",
+  delivered: "receipt.delivered",
+  read: "receipt.read",
+} as const
+
+/**
+ * The bottom-right corner of my bubble: room readers' faces, the time and the checks. The checks slot keeps
+ * its width whatever it shows, so a receipt arriving never moves the bubble.
+ */
+const Meta = (p: {
+  time: number
+  checks: ReceiptState | "pending" | null
+  faces?: Faces | null
+  /** In a room every bubble of mine keeps room for the faces, so they arrive without widening it. */
+  room?: boolean
+  store?: Store
+}) => {
+  const c = useColors()
+  const ink = c.bubbleMeInk
+  const dir = p.faces && p.store ? directory(p.store) : null
+  return (
+    <View
+      style={s.meta}
+      accessible
+      accessibilityLabel={[
+        timeLabel(p.time),
+        p.checks ? tClient(checkWords[p.checks]) : null,
+        p.faces ? tClient("receipt.readCount", { count: p.faces.memberIds.length + p.faces.more }) : null,
+      ]
+        .filter(Boolean)
+        .join(", ")}
+    >
+      {p.room || (p.faces && dir) ? (
+        <View style={[s.faces, p.room && s.facesSlot]}>
+          {(dir ? (p.faces?.memberIds ?? []) : []).map((id, i) => {
+            const who = whoOf(dir!, id)
+            return (
+              <View key={id} style={[s.face, { borderColor: c.bubbleMe, marginStart: i === 0 ? 0 : -5 }]}>
+                <Avatar name={who.name} color={who.color} size={14} bot={who.bot} />
+              </View>
+            )
+          })}
+          {p.faces && p.faces.more > 0 ? (
+            <Text style={[s.metaText, { color: ink, opacity: 0.8 }]}>{`+${p.faces.more}`}</Text>
+          ) : null}
+        </View>
+      ) : null}
+      <Text style={[s.metaText, { color: ink, opacity: 0.8 }]}>{timeLabel(p.time)}</Text>
+      <View style={s.checks}>
+        {p.checks === "pending" ? (
+          <Icon name="clock" size={12} color={ink} />
+        ) : p.checks ? (
+          <Text
+            style={[
+              s.checkText,
+              p.checks === "read" ? { color: c.read } : { color: ink, opacity: 0.7 },
+              p.checks !== "sent" && s.double,
+            ]}
+          >
+            {p.checks === "sent" ? "✓" : "✓✓"}
+          </Text>
+        ) : null}
+      </View>
+    </View>
   )
 }
 
@@ -561,6 +643,7 @@ export const PendingRow = ({ p }: { p: Pending }) => {
       <View style={[s.main, s.mainMine]}>
         <Bubble side="me">
           <Text style={[s.body, { color: c.bubbleMeInk }]}>{p.body}</Text>
+          <Meta time={Date.now()} checks="pending" />
         </Bubble>
         {p.failed ? (
           <Text style={[s.small, { color: c.danger }]}>
@@ -569,9 +652,7 @@ export const PendingRow = ({ p }: { p: Pending }) => {
               {t("message.retry")}
             </Text>
           </Text>
-        ) : (
-          <Text style={[s.small, { color: c.muted }]}>{t("message.sending")}</Text>
-        )}
+        ) : null}
       </View>
     </View>
   )
@@ -589,7 +670,14 @@ const s = StyleSheet.create({
   mainMine: { maxWidth: "80%", alignItems: "flex-end" },
   bubble: { borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7, maxWidth: "100%" },
   head: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 },
-  headMine: { justifyContent: "flex-end" },
+  meta: { flexDirection: "row", alignItems: "center", alignSelf: "flex-end", gap: 4, height: 16, marginTop: 1 },
+  metaText: { fontSize: 11 },
+  faces: { flexDirection: "row", alignItems: "center", gap: 2, marginEnd: 2 },
+  facesSlot: { width: 52, justifyContent: "flex-end" },
+  face: { borderWidth: 1.5, borderRadius: 999 },
+  checks: { width: 16, alignItems: "flex-end" },
+  checkText: { fontSize: 12, fontWeight: "700" },
+  double: { letterSpacing: -5 },
   name: { fontSize: 15, fontWeight: "600" },
   time: { fontSize: 12 },
   body: { fontSize: 15, lineHeight: 22 },

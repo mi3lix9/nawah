@@ -34,6 +34,7 @@ export type TokenName =
   | "bubble-me"
   | "bubble-me-ink"
   | "bubble-me-bg"
+  | "bubble-me-read"
   | "wallpaper"
 
 // ── color math ──────────────────────────────────────────────────────────────
@@ -114,6 +115,11 @@ const fitBubble = (colors: ReadonlyArray<string>) => {
   return { ink, colors: colors.map((c) => push(c, to, (x) => contrastRatio(ink, x) >= 4.5)) }
 }
 
+/** Read checks on my bubble: mint on a white-ink bubble, deep blue on a dark-ink one, pushed toward the ink
+ *  until they pass 3:1 (icons, WCAG 1.4.11) on every bubble color. */
+const readOn = (ink: string, colors: ReadonlyArray<string>) =>
+  push(ink === WHITE ? "#6ee7b7" : "#0b3b8c", ink, (x) => colors.every((c) => contrastRatio(x, c) >= 3))
+
 // ── gradients ───────────────────────────────────────────────────────────────
 const FREEFORM_ROTATION = 135
 const POINTS = [
@@ -165,6 +171,7 @@ export const themeTokens = (t: NawahTheme, s: Scheme): Record<TokenName, string>
     "bubble-me-ink": b.ink,
     // 2 colors: vertical (top to bottom)
     "bubble-me-bg": fill(b.colors, 180),
+    "bubble-me-read": readOn(b.ink, b.colors),
     wallpaper: wall,
   }
 }

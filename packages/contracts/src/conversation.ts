@@ -56,3 +56,33 @@ export const ReadMarker = Schema.Struct({
   seq: Schema.Number,
 })
 export type ReadMarker = typeof ReadMarker.Type
+
+/**
+ * How far another member has got in a conversation's main flow: their app has the
+ * messages up to `deliveredSeq` and they have read up to `readSeq` (≤ deliveredSeq).
+ * A Bot's delivered mark moves while its computer is online; its read mark when it
+ * starts a turn that includes the message.
+ */
+export const Receipt = Schema.Struct({
+  memberId: MemberId,
+  deliveredSeq: Schema.Number,
+  readSeq: Schema.Number,
+})
+export type Receipt = typeof Receipt.Type
+
+/**
+ * Where one of my messages is for one member, for the context menu's "Read by" list.
+ * `state` comes from the member's marks and is always known. The times are kept for
+ * 48 hours only (RECEIPT_TIMES_MS), so they are null for older messages and for a
+ * state not reached yet.
+ */
+export const MessageReceipt = Schema.Struct({
+  memberId: MemberId,
+  state: Schema.Literals(["sent", "delivered", "read"]),
+  deliveredAt: Schema.NullOr(Millis),
+  readAt: Schema.NullOr(Millis),
+})
+export type MessageReceipt = typeof MessageReceipt.Type
+
+/** How long delivered and read times are kept (owner decision, 2026-12-17). */
+export const RECEIPT_TIMES_MS = 48 * 60 * 60 * 1000

@@ -18,6 +18,7 @@ import {
   threadTitleInput,
   threadStop,
   typingWords,
+  unreadSettled,
   withOlder,
   withThread,
   workingLine,
@@ -115,6 +116,25 @@ describe("listRows", () => {
     const rows = listRows(list, [], { readSeq: 1, meId: "p_me", now: T0 })
     expect(rows.map((r) => r.key)).toEqual(["day-m1", "m1", "m2", "new", "m3", "m4"])
     expect(rows.find((r) => r.key === "m3")).toMatchObject({ grouped: false })
+    expect(rows.find((r) => r.key === "new")).toMatchObject({ count: 2 })
+  })
+
+  it("counts only others' messages past the mark, not mine or Bot steps", () => {
+    const list = [
+      msg({ id: "m1", seq: 1, authorId: "p_sara" }),
+      msg({ id: "m2", seq: 2, authorId: "p_me" }),
+      msg({ id: "m3", seq: 3, authorId: "b_atlas", kind: "bot-step" }),
+      msg({ id: "m4", seq: 4, authorId: "p_sara" }),
+    ]
+    const rows = listRows(list, [], { readSeq: 1, meId: "p_me", now: T0 })
+    expect(rows.map((r) => r.key)).toEqual(["day-m1", "m1", "m2", "m3", "new", "m4"])
+    expect(rows.find((r) => r.key === "new")).toMatchObject({ count: 1 })
+  })
+
+  it("freezes the count at open: messages past `until` aren't new", () => {
+    const list = [1, 2, 3, 4].map((n) => msg({ id: `m${n}`, seq: n, authorId: "p_sara" }))
+    const rows = listRows(list, [], { readSeq: 1, until: 3, meId: "p_me", now: T0 })
+    expect(rows.find((r) => r.key === "new")).toMatchObject({ count: 2 })
   })
 
   it("has no New messages divider when everything is read or mine", () => {
@@ -283,6 +303,21 @@ describe("thread names", () => {
     expect(threadTitleInput("   ")).toEqual({ title: null })
     expect(threadTitleInput("x".repeat(120))).toEqual({ title: "x".repeat(120) })
     expect(threadTitleInput("x".repeat(121))).toEqual({ error: "A thread name is at most 120 characters" })
+  })
+})
+
+describe("unreadSettled", () => {
+  const list = [msg({ id: "m5", seq: 5 })]
+  const o = { loaded: true, hasOlder: true, loadingOlder: false, pages: 0 }
+  it("waits for the screen's own load and for paging to reach the first unread", () => {
+    expect(unreadSettled(list, 1, { ...o, loaded: false })).toBe(false)
+    expect(unreadSettled(list, 1, o)).toBe(false)
+    expect(unreadSettled(list, 1, { ...o, loadingOlder: true, pages: 1 })).toBe(false)
+  })
+  it("is settled once the first unread is in, nothing older is left, or the page cap is hit", () => {
+    expect(unreadSettled(list, 4, o)).toBe(true)
+    expect(unreadSettled(list, 1, { ...o, hasOlder: false })).toBe(true)
+    expect(unreadSettled(list, 1, { ...o, pages: 3 })).toBe(true)
   })
 })
 
