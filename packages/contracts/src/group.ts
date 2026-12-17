@@ -1,4 +1,5 @@
 import { Schema } from "effect"
+import { Photo } from "./photo.ts"
 import { ConversationId, GroupId, MemberId, Millis, PersonId, RoomId, SectionId } from "./ids.ts"
 
 export const GroupName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80))
@@ -16,17 +17,9 @@ export const Group = Schema.Struct({
 })
 export type Group = typeof Group.Type
 
-/** A Group photo: a square image the client has already cropped and resized (512 px). */
-export const PhotoContentType = Schema.Literals(["image/jpeg", "image/png", "image/webp"])
-export type PhotoContentType = typeof PhotoContentType.Type
-export const MAX_PHOTO_BYTES = 512 * 1024
-/** Base64 of at most MAX_PHOTO_BYTES bytes. */
-export const PhotoData = Schema.String.check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(Math.ceil(MAX_PHOTO_BYTES / 3) * 4),
-)
-export const GroupPhoto = Schema.Struct({ contentType: PhotoContentType, data: PhotoData })
-export type GroupPhoto = typeof GroupPhoto.Type
+/** A Group photo: the same square image as a person's or a Bot's (see `Photo`). */
+export const GroupPhoto = Photo
+export type GroupPhoto = Photo
 
 export const Section = Schema.Struct({
   id: SectionId,
