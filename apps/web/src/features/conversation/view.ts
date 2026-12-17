@@ -1,5 +1,5 @@
 import { MAX_BODY, type Message as ChatMessage } from "@nawah/contracts"
-import { Avatar, BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
+import { BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -21,7 +21,7 @@ import { type Format, parseMarkdown, sameId } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip, StepsDetails } from "../bot/view.ts"
 import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
-import { GroupAvatar } from "../group/photo.ts"
+import { GroupAvatar, PersonAvatar, WhoAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
 import { Markdown, mentionedHandles } from "./markdown.ts"
 import { draftTarget, mentionCandidates, mentionMembers, mentionQuery, overLimit, pendingIn } from "./update.ts"
@@ -75,9 +75,7 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
     .class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3")
     .children(
       back(AppRoute.Home.href()),
-      other
-        ? Avatar(h, { name: other.person.displayName, color: other.person.avatarColor, size: 40, dot: presence })
-        : null,
+      other ? PersonAvatar(h, model, other.person, { size: 40, dot: presence }) : null,
       h.div
         .class("min-w-0")
         .children(
@@ -257,17 +255,11 @@ export const MessageRow = (
     .children(
       mine
         ? null
-        : h.div.class("w-8 shrink-0 pt-0.5").children(
-            o.grouped
-              ? null
-              : Avatar(h, {
-                  name: who.name,
-                  color: who.color,
-                  size: 32,
-                  bot: who.bot,
-                  dot: bot ? botDot(model.store, bot) : null,
-                }),
-          ),
+        : h.div
+            .class("w-8 shrink-0 pt-0.5")
+            .children(
+              o.grouped ? null : WhoAvatar(h, model, who, { size: 32, dot: bot ? botDot(model.store, bot) : null }),
+            ),
       h.div
         .class(
           "flex max-w-[min(85%,42rem)] min-w-0 flex-col",
@@ -534,7 +526,7 @@ export const Composer = (
                   .on("mousedown", Message.Ignored(), { preventDefault: true })
                   .on("click", Message.PickedMention({ draftKey: o.draftKey, handle: w.handle }))
                   .children(
-                    Avatar(h, { name: w.name, color: w.color, size: 26, bot: w.bot }),
+                    WhoAvatar(h, model, w, { size: 26 }),
                     h.span.class("font-medium").children(w.name),
                     w.bot ? BotBadge(h) : null,
                     h.span.class("text-[var(--muted)]").children(`@${w.handle}`),

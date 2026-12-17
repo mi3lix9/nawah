@@ -1,5 +1,5 @@
 import type { BotWithStatus, Message as ChatMessage } from "@nawah/contracts"
-import { Avatar, BotBadge, Button, Icon } from "@nawah/ui"
+import { BotBadge, Button, Icon } from "@nawah/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -13,6 +13,7 @@ import {
   timeLabel,
   whoOf,
 } from "../../app/select.ts"
+import { BotAvatar } from "../group/photo.ts"
 import { sameId } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 
@@ -47,14 +48,7 @@ export const BotHeader = (h: H, model: Model, view: ConversationView, back: View
   const mine = sameId(b.bot.ownerId, model.store.me?.person.id)
   return h.header.class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3").children(
     back,
-    Avatar(h, {
-      name: b.bot.displayName,
-      color: "#4f46e5",
-      bot: true,
-      size: 48,
-      ring: status.state,
-      dot: status.state,
-    }),
+    BotAvatar(h, model, b.bot, { size: 48, ring: status.state, dot: status.state }),
     h.div
       .class("min-w-0 flex-1")
       .children(

@@ -5,7 +5,9 @@ import type { Message } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
-import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
+import { BotBadge, Icon } from "../../components/ui.tsx"
+import { memberOf } from "../photo/logic.ts"
+import { MemberAvatar } from "../photo/photo.tsx"
 import { type Colors, useColors } from "../../theme.ts"
 import { threadHref, useActions } from "./hooks.ts"
 import { Markdown, type Tone } from "./markdown.tsx"
@@ -68,7 +70,14 @@ export const MessageRow = ({
       {mine ? null : (
         <View style={s.gutter}>
           {grouped ? null : (
-            <Avatar name={who.name} color={who.color} size={32} bot={who.bot} dot={bot ? botDot(store, bot) : null} />
+            <MemberAvatar
+              member={memberOf(store.conversations[m.conversationId]?.members, m.authorId)}
+              name={who.name}
+              color={who.color}
+              size={32}
+              bot={who.bot}
+              dot={bot ? botDot(store, bot) : null}
+            />
           )}
         </View>
       )}

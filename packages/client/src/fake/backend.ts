@@ -29,6 +29,8 @@ export const fakeHandlers = (db: FakeDb) =>
     NawahRpcs.of({
       "me.get": () => run(() => ({ person: db.people.get(db.meId)!, status: db.status.get(db.meId)! })),
       "me.setStatus": ({ custom, dnd }) => run(() => db.setStatus(custom, dnd)),
+      "me.setPhoto": ({ photo }) => run(() => db.setMyPhoto(photo)),
+      "accounts.photo": ({ memberId }) => run(() => db.accountPhoto(memberId)),
       "me.heartbeat": () => Effect.void,
       "people.search": ({ query, limit }) => run(() => db.search(query, limit)),
       "home.list": () => run(() => db.homeRows()),
@@ -108,6 +110,7 @@ export const fakeHandlers = (db: FakeDb) =>
       "bots.list": () => run(() => db.botsList()),
       "bots.create": (input) => run(() => db.createBot(input)),
       "bots.update": ({ botId, displayName, replyIn }) => run(() => db.updateBot(botId, displayName, replyIn)),
+      "bots.setPhoto": ({ botId, photo }) => run(() => db.setBotPhoto(botId, photo)),
       "bots.delete": ({ botId }) => run(() => db.deleteBot(botId)),
       "bots.openChat": ({ botId }) => run(() => db.openBotChat(botId)),
       "bots.stop": ({ botId, turnId }) =>

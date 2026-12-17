@@ -12,7 +12,7 @@ import { ackComposers } from "../conversation/editor.testing.ts"
 
 const person = (id: string, name: string) =>
   ({
-    person: { id, handle: id.slice(2), displayName: name, avatarColor: "#0f766e", createdAt: 0 },
+    person: { id, handle: id.slice(2), displayName: name, avatarColor: "#0f766e", photoUpdatedAt: null, createdAt: 0 },
     status: { presence: "online", dnd: false, custom: null },
   }) as unknown as PersonWithStatus
 const ali = person("p_ali", "Ali")

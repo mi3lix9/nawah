@@ -5,6 +5,7 @@ import {
   type ApprovalRuleId,
   type BotId,
   type ConnectorId,
+  type Photo,
   type ReplyIn,
   type T3ProjectId,
   type TurnId,
@@ -14,6 +15,7 @@ import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { ApprovalService } from "../bots/ApprovalService.ts"
 import { Bot } from "../bots/Bot.ts"
 import { BotService } from "../bots/BotService.ts"
+import { AccountPhotos } from "../people/AccountPhotos.ts"
 import { dieCluster } from "../cluster.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { syncBot, wentOffline } from "../connectors/online.ts"
@@ -23,6 +25,7 @@ export const botHandlers = Effect.gen(function* () {
   const { personId: me } = yield* CurrentPerson
   const connectors = yield* ConnectorService
   const bots = yield* BotService
+  const photos = yield* AccountPhotos
   const approvals = yield* ApprovalService
   const botClient = yield* Bot.client
 
@@ -43,6 +46,7 @@ export const botHandlers = Effect.gen(function* () {
     }) => bots.create(me, p).pipe(Effect.tap((bot) => syncBot(bot.connectorId))),
     "bots.update": (p: { botId: BotId; displayName: string; replyIn: ReplyIn }) =>
       bots.update(me, p.botId, p.displayName, p.replyIn),
+    "bots.setPhoto": (p: { botId: BotId; photo: Photo | null }) => photos.setBot(me, p.botId, p.photo),
     "bots.delete": (p: { botId: BotId }) =>
       bots
         .requireOwner(me, p.botId)

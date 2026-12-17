@@ -10,7 +10,14 @@ import { AppRoute } from "../../app/route.ts"
 import { LiveEditor } from "./editor.ts"
 
 const ali = {
-  person: { id: "p_ali", handle: "ali", displayName: "Ali", avatarColor: "#0f766e", createdAt: 0 },
+  person: {
+    id: "p_ali",
+    handle: "ali",
+    displayName: "Ali",
+    avatarColor: "#0f766e",
+    photoUpdatedAt: null,
+    createdAt: 0,
+  },
   status: { presence: "online", dnd: false, custom: null },
 } as unknown as PersonWithStatus
 
@@ -109,7 +116,14 @@ describe("a picked mention", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const sara = {
-        person: { id: "p_sara", handle: "sara", displayName: "Sara", avatarColor: "#7c3aed", createdAt: 0 },
+        person: {
+          id: "p_sara",
+          handle: "sara",
+          displayName: "Sara",
+          avatarColor: "#7c3aed",
+          photoUpdatedAt: null,
+          createdAt: 0,
+        },
         status: { presence: "online", dnd: false, custom: null },
       } as unknown as PersonWithStatus
       const m = open({ drafts: { c1: "hi @sa" }, selection: { key: "c1", start: 6, end: 6, x: 0, y: 0 } })

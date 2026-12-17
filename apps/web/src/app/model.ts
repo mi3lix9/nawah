@@ -97,8 +97,10 @@ export const Ui = Schema.Struct({
   newPicked: Schema.Array(PersonWithStatus),
   newGroupName: Schema.String,
   newRoomName: Schema.String,
-  /** Group photo object URLs by `groupId:photoUpdatedAt`; "" while loading or when it failed. */
+  /** Group, person and Bot photo object URLs by `id:photoUpdatedAt`; "" while loading or when it failed. */
   photos: Schema.Record(Schema.String, Schema.String),
+  /** The last photo upload that failed: mine (`botId: null`) or a Bot's; shown inline next to it. */
+  photoError: Schema.NullOr(Schema.Struct({ botId: Schema.NullOr(Schema.String), reason: Schema.String })),
   bot: Schema.Struct({
     connectorId: Schema.String,
     projectId: Schema.String,
@@ -183,6 +185,7 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number, th
   newGroupName: "",
   newRoomName: "general",
   photos: {},
+  photoError: null,
   bot: { connectorId: "", projectId: "", handle: "", displayName: "", replyIn: "mention" },
   join: { preview: null, error: null },
   missing: null,

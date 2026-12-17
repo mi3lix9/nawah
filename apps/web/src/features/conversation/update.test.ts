@@ -120,10 +120,10 @@ describe("sending", () => {
 
 describe("@mentions", () => {
   const people = [
-    { id: "p_ali", name: "Ali Al-Shaikh", handle: "ali", color: "#000", bot: false },
-    { id: "p_hussein", name: "Hussein Al-Hakim", handle: "hussein", color: "#000", bot: false },
-    { id: "p_hassan", name: "Hassan Kareem", handle: "hassan", color: "#000", bot: false },
-    { id: "b_atlas", name: "Atlas", handle: "atlas", color: "#000", bot: true },
+    { id: "p_ali", name: "Ali Al-Shaikh", handle: "ali", color: "#000", bot: false, photoUpdatedAt: null },
+    { id: "p_hussein", name: "Hussein Al-Hakim", handle: "hussein", color: "#000", bot: false, photoUpdatedAt: null },
+    { id: "p_hassan", name: "Hassan Kareem", handle: "hassan", color: "#000", bot: false, photoUpdatedAt: null },
+    { id: "b_atlas", name: "Atlas", handle: "atlas", color: "#000", bot: true, photoUpdatedAt: null },
   ]
 
   it.effect("finds the @word being typed at the end", () =>
