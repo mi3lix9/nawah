@@ -398,16 +398,15 @@ const ThreadQuote = (h: H, model: Model, rootId: string) => {
     )
 }
 
-const Actions = (h: H, m: ChatMessage, inThread: boolean, mine: boolean, mm: MenuParts, open: boolean) =>
+const Actions = (h: H, m: ChatMessage, inThread: boolean, mm: MenuParts, open: boolean) =>
   h.div
     .class(
-      // z-[5]: above the rows, below the top bar's capsules (z-10), so it never covers them.
-      "absolute -top-4 z-[5] flex items-center rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-0.5 shadow-sm",
-      // A phone has no hover: a tap would leave the bar stuck over the next message. Long press opens the menu, and
-      // a swipe replies (both phone-only, like this).
+      // In the row, beside the bubble's bottom on its open side: it covers nothing and never overflows the list
+      // (the bubble narrows instead).
+      "flex shrink-0 items-center self-end rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-0.5 shadow-sm",
+      // A phone has no hover: a tap would leave the bar stuck. Long press opens the menu, and a swipe replies
+      // (both phone-only, like this).
       "max-md:[@media(hover:none)]:hidden",
-      // Opposite the bubble, so it covers no name or text; hidden, it mustn't catch clicks meant for the row above.
-      mine ? "inset-s-4" : "inset-e-4",
       open
         ? "opacity-100"
         : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100",
@@ -743,7 +742,7 @@ export const MessageRow = (
               ? h.div.class("mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5").children(Replies(h, m, false))
               : null,
           ),
-        mm ? Actions(h, m, o.inThread, mine, mm, open) : null,
+        mm ? Actions(h, m, o.inThread, mm, open) : null,
         popup,
       )
   return m.deletedAt === null && m.kind !== "approval"
