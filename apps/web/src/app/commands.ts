@@ -592,6 +592,25 @@ export const DeleteSection = Command.make(
     ),
 )
 
+export const DeleteRoom = Command.make("DeleteRoom", { args: { groupId: Id, roomId: Id } }, ({ groupId, roomId }) =>
+  orFailed(
+    call("groups.deleteRoom", { roomId: roomId as never }),
+    () => Message.DeletedRoom({ groupId, roomId }),
+    Busy.saveRoom,
+  ),
+)
+
+export const RemoveMember = Command.make(
+  "RemoveMember",
+  { args: { groupId: Id, memberId: Id } },
+  ({ groupId, memberId }) =>
+    orFailed(
+      call("groups.removeMember", { groupId: groupId as never, memberId: memberId as never }),
+      () => Message.RemovedMember(),
+      Busy.removeMember,
+    ),
+)
+
 export const CreateInvite = Command.make("CreateInvite", { args: { groupId: Id } }, ({ groupId }) =>
   orFailed(
     call("groups.createInvite", { groupId: groupId as never, expiresInMs: 7 * 86_400_000, maxUses: null }),

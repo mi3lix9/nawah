@@ -20,6 +20,12 @@ body,
   height: 100%;
 }
 
+/* The app is one window: only its panes scroll. Panes may bleed past their box on purpose (messages slide under the
+   composer), so clip here; `clip`, unlike `hidden`, also stops scrollIntoView from scrolling the page. */
+#app {
+  overflow: clip;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -34,6 +40,20 @@ body {
 }
 :root[dir="rtl"] [dir="auto"]:not([data-bubble], [data-bubble] *, .md-editor, .text-center *) {
   text-align: right;
+}
+
+/* Native feel: UI chrome isn't selectable. Opt back in with `select-text` (message text, profiles); fields stay editable. */
+body {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+input,
+textarea,
+[contenteditable="true"],
+.md-editor {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 button:not(:disabled) {

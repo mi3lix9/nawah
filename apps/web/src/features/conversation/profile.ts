@@ -64,7 +64,7 @@ export const ProfileView = (h: H, model: Model, id: string) => {
     : BotAvatar(h, model, bot!.bot, { size: 112, dot })
   return h.div
     .attr("data-profile", id)
-    .class("flex flex-col gap-4 pb-5")
+    .class("flex flex-col gap-4 pb-5 select-text")
     .children(
       h.div.class("flex flex-col items-center gap-1 px-5 pt-6 text-center").children(
         hasPhoto

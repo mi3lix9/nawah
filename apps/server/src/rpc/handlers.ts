@@ -82,6 +82,7 @@ export const handlers = Effect.gen(function* () {
       groups.createRoom(me, groupId, name, sectionId, topic, icon ?? null),
     "groups.updateRoom": ({ roomId, name, topic, icon }) => groups.updateRoom(me, roomId, name, topic, icon),
     "groups.moveRoom": ({ roomId, sectionId, position }) => groups.moveRoom(me, roomId, sectionId, position),
+    "groups.deleteRoom": ({ roomId }) => groups.deleteRoom(me, roomId),
     "groups.createInvite": ({ groupId, expiresInMs, maxUses }) =>
       groups.createInvite(me, groupId, expiresInMs, maxUses),
     "groups.previewInvite": ({ code }) => groups.previewInvite(code),

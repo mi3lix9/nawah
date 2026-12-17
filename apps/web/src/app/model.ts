@@ -75,6 +75,8 @@ export const AuthForm = Schema.Struct({
   /** A failure that names no field. */
   error: Schema.NullOr(Schema.String),
   busy: Schema.Boolean,
+  /** The new account's name while its celebration plays (right after sign-up), else null. */
+  celebrate: Schema.NullOr(Schema.String),
 })
 export type AuthForm = typeof AuthForm.Type
 
@@ -97,6 +99,7 @@ export const emptyAuth: AuthForm = {
   errors: {},
   error: null,
   busy: false,
+  celebrate: null,
 }
 
 /** Group settings tabs; Members is the default. */
@@ -117,6 +120,10 @@ export const Sheet = UiSchema.TaggedEnum({
     icon: Schema.String,
     sectionId: Schema.String,
   },
+  /** Delete a room and its messages, after a confirm. */
+  DeleteRoom: { groupId: Schema.String, roomId: Schema.String, name: Schema.String },
+  /** Remove a person or Bot from a Group, after a confirm. */
+  RemoveMember: { groupId: Schema.String, memberId: Schema.String, name: Schema.String },
   /** A new section (`sectionId` null) or one to rename or delete. */
   SectionSettings: { groupId: Schema.String, sectionId: Schema.NullOr(Schema.String), name: Schema.String },
   /** Photo, name, rooms and members. Owner and admins edit; `error` is the server's answer, shown inline. */
@@ -373,6 +380,7 @@ export const Busy = {
   saveRooms: "save-rooms",
   createRoom: "create-room",
   saveRoom: "save-room",
+  removeMember: "remove-member",
   saveSection: "save-section",
   createBot: "create-bot",
   join: "join",

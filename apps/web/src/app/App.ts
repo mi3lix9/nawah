@@ -65,7 +65,7 @@ import {
   submitDraft,
   threadKey,
 } from "../features/conversation/update.ts"
-import { memberRow, membersFit } from "../features/conversation/members.ts"
+import { canRemoveMember, memberRow, membersFit, openRoom } from "../features/conversation/members.ts"
 import {
   activeSelection,
   paneWhere,
@@ -184,6 +184,10 @@ const queueAcks = (model: ModelT, marks: ReadonlyArray<{ conversationId: string;
     cmds: model.ui.ackWait ? [] : [C.WaitAcks.make()],
   }
 }
+
+/** The emoji picker opened from a message's menu goes with that menu. */
+const closeReactPicker = (u: ModelT["ui"]): ModelT["ui"] =>
+  u.emoji?.key.startsWith("react:") ? { ...u, emoji: null } : u
 
 /** Opens a message's menu; for my main-flow message it also loads "Read by". */
 const openMenu = (model: ModelT, messageId: string): Step => {
@@ -423,6 +427,24 @@ const patchGroup = (
   return { ...model, store: applyLive(model.store, event, { openConversationId: openConversationId(model) }) }
 }
 
+/**
+ * After a Group's rooms change: a Group route whose first room changed opens the new one, and a room
+ * that's gone (deleted) falls back to its Group.
+ */
+const followRooms = (before: string | null, model: ModelT): Array<Cmd> => {
+  const route = model.route
+  if (route._tag === "Room") {
+    const view = model.store.groups[route.params.groupId]
+    return view && !view.rooms.some((r) => r.room.id === route.params.roomId)
+      ? [go(Nav.Group.replace({ params: { groupId: route.params.groupId } }))]
+      : []
+  }
+  const open = openConversationId(model)
+  return route._tag === "Group" && open && open !== before && !model.store.messages[open]
+    ? [C.OpenConversation.make({ conversationId: open })]
+    : []
+}
+
 const signedOut = (model: ModelT): ModelT => ({
   ...model,
   boot: "signed-out",
@@ -456,6 +478,8 @@ const go = <C extends Command.Command<any, any>>(cmd: C) => Command.asNoop(cmd)
 /** The welcome story plays until its last slide has run, unless held, paused or the system asks for less motion. */
 /** A press held this long only pauses the story; shorter is a tap. */
 const STORY_HOLD_MS = 250
+/** How long the celebration after sign-up plays before the app shows. */
+const CELEBRATION_MS = 2400
 
 const storyPlays = ({ boot, auth: a }: ModelT) =>
   boot === "signed-out" &&
@@ -578,11 +602,13 @@ export const App = Html.component({
         C.SignUp.make({ email: a.email, password: a.password, handle: a.handle, displayName: a.displayName }),
       )
     },
-    SignedIn: ($) =>
+    SignedIn: ($, { person }) =>
       $.evolve({
         boot: "signed-in",
         auth: (a) => ({
           ...a,
+          // A new account gets a moment of celebration first, unless the system asks for less motion.
+          celebrate: a.stage === "sign-up" && !a.still ? person.displayName : null,
           stage: "sign-in",
           step: 1,
           busy: false,
@@ -592,6 +618,7 @@ export const App = Html.component({
           error: null,
         }),
       }),
+    EndedCelebration: ($) => $.evolve({ auth: (a) => ({ ...a, celebrate: null }) }),
     FailedAuth: ($, { reason, field }) =>
       field
         ? showAuthErrors($, { ...$.model.auth, busy: false }, { [field]: reason })
@@ -708,6 +735,7 @@ export const App = Html.component({
       }
       if (event._tag === "ThreadDeleted" && event.rootMessageId === openThread)
         model = { ...model, ui: { ...model.ui, threadRootId: null, threadMenu: false, threadRename: null } }
+      if (event._tag === "GroupChanged") cmds.push(...followRooms(open, model))
       if (event._tag === "MemberChanged") {
         // Conversation members aren't in the event: reload the Group's loaded rooms so names and counts catch up.
         const rooms = model.store.groups[event.member.groupId]?.rooms ?? []
@@ -809,6 +837,7 @@ export const App = Html.component({
         C.SaveThreadWidth.make({ width: $.model.ui.threadWidth }),
       ),
     PressedEscape: ($) => {
+      if ($.model.auth.celebrate !== null) return $.evolve({ auth: (a) => ({ ...a, celebrate: null }) })
       const u = $.model.ui
       if (u.accountMenu) return $.evolve({ ui: { ...u, accountMenu: false } })
       if (u.threadMenu) return $.evolve({ ui: { ...u, threadMenu: false } })
@@ -1023,6 +1052,41 @@ export const App = Html.component({
         C.DeleteSection.make({ groupId: sheet.groupId, sectionId: sheet.sectionId }),
       )
       return $.set(r.model).run(...r.cmds)
+    },
+    PickedDeleteSection: ($, { groupId, sectionId }) => {
+      if (!canEditGroup($.model, groupId)) return $.model
+      const r = once(
+        { ...$.model, ui: { ...$.model.ui, rowMenu: null } },
+        Busy.saveSection,
+        C.DeleteSection.make({ groupId, sectionId }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    ClickedDeleteRoom: ($, { roomId }) => {
+      const view = Object.values($.model.store.groups).find((g) => g?.rooms.some((r) => r.room.id === roomId))
+      const room = view?.rooms.find((r) => r.room.id === roomId)?.room
+      if (!view || !room || view.me.role === "member") return $.model
+      return $.evolve({
+        ui: (u) => ({
+          ...u,
+          rowMenu: null,
+          sheet: Sheet.DeleteRoom({ groupId: view.group.id, roomId, name: room.name }),
+        }),
+      })
+    },
+    ConfirmedDeleteRoom: ($) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "DeleteRoom") return $.model
+      const r = once($.model, Busy.saveRoom, C.DeleteRoom.make({ groupId: sheet.groupId, roomId: sheet.roomId }))
+      return $.set(r.model).run(...r.cmds)
+    },
+    DeletedRoom: ($, { groupId, roomId }) => {
+      const view = $.model.store.groups[groupId]
+      const model = patchGroup(done($.model, Busy.saveRoom), groupId, {
+        rooms: view?.rooms.map((r) => r.room).filter((r) => r.id !== roomId) ?? [],
+      })
+      const sheet = model.ui.sheet?._tag === "DeleteRoom" ? null : model.ui.sheet
+      return $.set({ ...model, ui: { ...model.ui, sheet } }).run(...followRooms(openConversationId($.model), model))
     },
     SavedGroupLayout: ($, { groupId, busy }) => {
       const model = done($.model, busy)
@@ -1493,25 +1557,25 @@ export const App = Html.component({
       )
     },
     ToggledThreadMenu: ($) => $.evolve({ ui: (u) => ({ ...u, threadMenu: !u.threadMenu }) }),
-    ClickedSetThreadClosed: ($, { closed }) => {
-      const root = rootOf($.model)
-      return root
-        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false }) }).run(
-            C.SetThreadClosed.make({ rootId: root.id, closed }),
-          )
+    ClickedSetThreadClosed: ($, { closed, rootId }) => {
+      const id = rootId ?? rootOf($.model)?.id
+      return id
+        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false }) }).run(C.SetThreadClosed.make({ rootId: id, closed }))
         : $.model
     },
-    ClickedFollowThread: ($, { on }) => {
-      const root = rootOf($.model)
-      return root
-        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false }) }).run(C.FollowThread.make({ rootId: root.id, on }))
+    ClickedFollowThread: ($, { on, rootId }) => {
+      const id = rootId ?? rootOf($.model)?.id
+      return id
+        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false }) }).run(C.FollowThread.make({ rootId: id, on }))
         : $.model
     },
+    ClickedMarkThreadRead: ($, { rootId }) =>
+      $.evolve({ store: (s) => markThreadReadLocal(s, rootId) }).run(go(C.MarkThreadRead.make({ rootId }))),
     FollowedThread: ($, { rootId, on }) => $.evolve({ store: (s) => setThreadSubscribed(s, rootId, on) }),
-    ClickedDeleteThread: ($) => {
-      const root = rootOf($.model)
-      return root
-        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false, sheet: Sheet.DeleteThread({ rootId: root.id }) }) })
+    ClickedDeleteThread: ($, { rootId }) => {
+      const id = rootId ?? rootOf($.model)?.id
+      return id
+        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false, sheet: Sheet.DeleteThread({ rootId: id }) }) })
         : $.model
     },
     ConfirmedDeleteThread: ($, { rootId }) =>
@@ -1554,7 +1618,7 @@ export const App = Html.component({
           : openMenu($.model, messageId)
       return $.set({ ...r.model, ui: { ...r.model.ui, menuPane } }).run(...r.cmds)
     },
-    ClosedMessageMenu: ($) => $.evolve({ ui: (u) => ({ ...u, menuFor: null, readBy: null }) }),
+    ClosedMessageMenu: ($) => $.evolve({ ui: (u) => ({ ...closeReactPicker(u), menuFor: null, readBy: null }) }),
     LoadedReadBy: ($, { messageId, receipts }) =>
       $.model.ui.readBy?.messageId === messageId
         ? $.evolve({ ui: (u) => ({ ...u, readBy: u.readBy && { ...u.readBy, list: receipts } }) })
@@ -1631,8 +1695,17 @@ export const App = Html.component({
         C.Forward.make({ messageIds, toConversationId: conversationId, hideSender: s.hideSender, clientId }),
       )
     },
-    ClickedReact: ($, { messageId, emoji, on }) =>
-      $.evolve({ ui: (u) => ({ ...u, menuFor: null }) }).run(C.React.make({ messageId, emoji, on })),
+    ClickedReact: ($, { messageId, emoji, on }) => {
+      const u = $.model.ui
+      const react = C.React.make({ messageId, emoji, on })
+      // Picked from the full set in the message's menu: it joins Recent, as in the composer.
+      if (u.emoji?.key !== `react:${messageId}`) return $.evolve({ ui: { ...u, menuFor: null } }).run(react)
+      const recentEmoji = pushRecent(u.recentEmoji, emoji)
+      return $.evolve({ ui: { ...u, emoji: null, menuFor: null, recentEmoji } }).run(
+        react,
+        C.SaveRecentEmoji.make({ recent: recentEmoji }),
+      )
+    },
     ExpiredTyping: ($, { conversationId, memberId, token }) =>
       $.evolve({ store: (s) => expireTyping(s, conversationId, memberId, token) }),
     ClickedOpenChat: ($, { personId }) => $.run(C.OpenChat.make({ personId })),
@@ -1678,6 +1751,41 @@ export const App = Html.component({
       return key ? $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.PhotoView({ key, name: x.displayName }) }) }) : $.model
     },
     ClosedMemberCard: ($) => $.evolve({ ui: (u) => ({ ...u, memberCard: null }) }),
+    ClickedRemoveMember: ($, { memberId }) => {
+      const room = openRoom($.model)
+      const groupId = room?.conversation.groupId
+      const row = memberRow($.model, memberId)
+      if (!groupId || !row || !canRemoveMember($.model, groupId, memberId)) return $.model
+      const name = row.kind === "person" ? row.p.person.displayName : row.b.bot.displayName
+      return $.evolve({
+        ui: (u) => ({ ...u, rowMenu: null, memberCard: null, sheet: Sheet.RemoveMember({ groupId, memberId, name }) }),
+      })
+    },
+    ConfirmedRemoveMember: ($) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "RemoveMember") return $.model
+      const r = once(
+        $.model,
+        Busy.removeMember,
+        C.RemoveMember.make({ groupId: sheet.groupId, memberId: sheet.memberId }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    // The server's MemberChanged drops them from the Group and reloads its rooms.
+    RemovedMember: ($) => {
+      const model = done($.model, Busy.removeMember)
+      const sheet = model.ui.sheet?._tag === "RemoveMember" ? null : model.ui.sheet
+      return $.set({ ...model, ui: { ...model.ui, sheet } })
+    },
+    ClickedMentionMember: ($, { handle }) => {
+      const id = openConversationId($.model)
+      if (!id) return $.model
+      const draft = $.model.ui.drafts[id] ?? ""
+      const model = changeDraft($.model, id, `${draft}${draft === "" || /\s$/.test(draft) ? "" : " "}@${handle} `)
+      return $.set({ ...model, ui: { ...model.ui, rowMenu: null, memberCard: null, membersPeek: false } }).run(
+        C.FocusComposer.make({ pane: "main" }),
+      )
+    },
     OpenedSearch: ($) => {
       const id = openConversationId($.model)
       if (!id) return $.model
@@ -2325,6 +2433,11 @@ export const App = Html.component({
     HtmlSubscription.onMediaQuery("(prefers-reduced-motion: reduce)", (still) =>
       Message.ChangedReducedMotion({ still }),
     ),
+    model.auth.celebrate !== null &&
+      Subscription.make(
+        "celebration",
+        Stream.fromEffect(Effect.sleep(CELEBRATION_MS)).pipe(Stream.map(() => Message.EndedCelebration())),
+      ),
     storyPlays(model) && HtmlSubscription.onAnimationFrame((delta) => Message.TickedStory({ delta })),
     HtmlSubscription.keySequences([
       { key: "Escape", message: Message.PressedEscape(), whileTyping: true },

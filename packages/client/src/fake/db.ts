@@ -1433,6 +1433,21 @@ export class FakeDb {
     return member
   }
 
+  /** Like the server: admins remove members, only the owner removes an admin, nobody removes the owner. */
+  removeMember(groupId: string, memberId: string) {
+    const mine = this.requireRole(groupId, true)
+    const at = this.members.findIndex((m) => m.groupId === groupId && m.memberId === memberId)
+    const target = this.members[at]
+    if (!target) throw new FakeError("NotFound", "member")
+    if (target.role === "owner") throw new FakeError("Invalid", "The owner can't be removed")
+    if (target.role === "admin" && mine.role !== "owner")
+      throw new FakeError("Forbidden", "Only the owner can remove an admin")
+    this.members.splice(at, 1)
+    for (const r of this.rooms.values())
+      if (r.groupId === groupId) this.participants.get(r.conversationId)!.delete(memberId)
+    this.emit({ _tag: "MemberChanged", member: { ...target, role: "member", joinedAt: this.now() }, removed: true })
+  }
+
   leave(groupId: string) {
     const at = this.members.findIndex((m) => m.groupId === groupId && m.memberId === this.meId)
     if (at < 0) throw new FakeError("Forbidden", "Not a member")

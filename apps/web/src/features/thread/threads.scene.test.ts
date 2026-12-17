@@ -1,6 +1,7 @@
 import type { Message as ChatMessage, PersonWithStatus } from "@nawah/contracts"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
+import { Menu as KitMenu, MenuEvents } from "effect/ui/kit"
 import { Locator } from "effect/ui/testing"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { App } from "../../app/App.ts"
@@ -156,6 +157,56 @@ describe("Rooms sidebar threads", () => {
         "aria-current",
         "true",
       )
+    }),
+  )
+})
+
+describe("A sidebar thread's context menu", () => {
+  const menu = HtmlLocator.role("menu", { name: "Thread actions" })
+  const item = (name: string) => Locator.inside(menu, HtmlLocator.role("menuitem", { name }))
+  const openMenu = MenuEvents.RequestedOpen({ reason: "trigger-press", triggerId: null })
+  const pick = (value: string) => MenuEvents.Picked({ value })
+
+  it.effect("a member marks it read and leaves it, without opening it; no Close or Delete", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, team())
+      s.childEmit(KitMenu, "thread-m_1", openMenu)
+      s.expect(item("Open")).toExist()
+      s.expect(item("Leave thread")).toExist()
+      s.expect(item("Close thread")).toBeAbsent()
+      s.expect(item("Delete thread")).toBeAbsent()
+      s.childEmit(KitMenu, "thread-m_1", pick("read")).expectExact(C.MarkThreadRead.make({ rootId: "m_1" }))
+      s.resolve(C.MarkThreadRead, Message.Interacted())
+      s.expect(Locator.inside(sidebarThreads, HtmlLocator.role("button", { name: "Launch plan" }))).toExist()
+      s.expect(item("Mark as read")).toBeAbsent()
+      s.childEmit(KitMenu, "thread-m_1", pick("leave")).expectExact(C.FollowThread.make({ rootId: "m_1", on: false }))
+      s.resolve(C.FollowThread, Message.FollowedThread({ rootId: "m_1", on: false }))
+      s.expect(Locator.inside(sidebarThreads, HtmlLocator.role("button", { name: /^Launch plan/ }))).toBeAbsent()
+      s.expect(panel).toBeAbsent()
+    }),
+  )
+
+  it.effect("an admin closes it and deletes it after a confirm, without opening it", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, team({ role: "admin" }))
+      s.childEmit(KitMenu, "thread-m_2", openMenu)
+      s.expect(item("Close thread")).toExist()
+      s.childEmit(KitMenu, "thread-m_2", pick("close")).expectExact(
+        C.SetThreadClosed.make({ rootId: "m_2", closed: true }),
+      )
+      s.resolve(
+        C.SetThreadClosed,
+        Message.Upserted({ message: { ...open[1]!, threadClosedAt: T0, threadClosedBy: "p_ali" as never } }),
+      )
+      s.expect(Locator.inside(sidebarThreads, HtmlLocator.role("button", { name: "Topic 2" }))).toBeAbsent()
+      s.childEmit(KitMenu, "thread-m_3", pick("delete"))
+      const confirm = HtmlLocator.role("dialog", { name: "Delete thread" })
+      s.click(Locator.inside(confirm, HtmlLocator.role("button", { name: "Delete thread" }))).expectExact(
+        C.DeleteThread.make({ rootId: "m_3" }),
+      )
+      s.resolve(C.DeleteThread, Message.DeletedThread({ rootId: "m_3" }))
     }),
   )
 })

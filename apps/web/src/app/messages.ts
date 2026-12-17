@@ -57,6 +57,8 @@ const AuthMessages = {
   /** Sign in, sign-up Next, or Create account. */
   SubmittedAuth: {},
   SignedIn: { person: Person },
+  /** The celebration after sign-up ran out, or was clicked or dismissed with Escape. */
+  EndedCelebration: {},
   FailedAuth: { reason: Schema.String, field: Schema.optionalKey(AuthField) },
   ClickedSignOut: {},
   SignedOut: {},
@@ -124,6 +126,11 @@ const GroupMessages = {
   ChangedSectionName: { value: Schema.String },
   SubmittedSection: {},
   ClickedDeleteSection: {},
+  /** From the sidebar's Section menu; its rooms stay, so no confirm. */
+  PickedDeleteSection: { groupId: Schema.String, sectionId: Schema.String },
+  ClickedDeleteRoom: { roomId: Schema.String },
+  ConfirmedDeleteRoom: {},
+  DeletedRoom: { groupId: Schema.String, roomId: Schema.String },
   /** A room or section was saved: back to Group settings. */
   SavedGroupLayout: { groupId: Schema.String, busy: Schema.String },
   SubmittedRoom: {},
@@ -219,10 +226,12 @@ const ConversationMessages = {
     rootId: Schema.String,
   },
   ToggledThreadMenu: {},
-  ClickedSetThreadClosed: { closed: Schema.Boolean },
-  ClickedFollowThread: { on: Schema.Boolean },
+  /** `rootId` is set from a sidebar thread's menu; else the open thread. */
+  ClickedSetThreadClosed: { closed: Schema.Boolean, rootId: Schema.optional(Schema.String) },
+  ClickedFollowThread: { on: Schema.Boolean, rootId: Schema.optional(Schema.String) },
   FollowedThread: { rootId: Schema.String, on: Schema.Boolean },
-  ClickedDeleteThread: {},
+  ClickedDeleteThread: { rootId: Schema.optional(Schema.String) },
+  ClickedMarkThreadRead: { rootId: Schema.String },
   ConfirmedDeleteThread: { rootId: Schema.String },
   DeletedThread: { rootId: Schema.String },
   /** Right-click on a message: opens its menu (never closes it). */
@@ -274,6 +283,12 @@ const FrameMessages = {
   ClickedProfile: { memberId: Schema.String },
   ClickedViewMemberPhoto: { memberId: Schema.String },
   ClosedMemberCard: {},
+  /** "Mention" in a member's menu: "@handle " at the end of the open Room's draft. */
+  ClickedMentionMember: { handle: Schema.String },
+  /** "Remove from Group" in a member's menu: asks first. */
+  ClickedRemoveMember: { memberId: Schema.String },
+  ConfirmedRemoveMember: {},
+  RemovedMember: {},
   OpenedSearch: {},
   ChangedSearch: { value: Schema.String },
   ClosedSearch: {},

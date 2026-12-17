@@ -177,4 +177,4 @@ Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) fo
 
 ## 📄 License
 
-[MIT](LICENSE). "T3 Code" is the name of a separate product, used only to describe compatibility.
+[MIT](LICENSE). The onboarding animations (`apps/*/…/onboarding/`) are third-party and stay under the [Lottie Simple License](https://lottiefiles.com/page/license); see the `CREDITS.md` next to them. "T3 Code" is the name of a separate product, used only to describe compatibility.

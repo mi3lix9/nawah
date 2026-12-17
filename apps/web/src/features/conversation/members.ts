@@ -1,7 +1,7 @@
 // A Room's "who's here" panel: people by role and presence, Bots with their run state, a profile card per member.
 import type { BotWithStatus, GroupRole, PersonWithStatus, Presence } from "@nawah/contracts"
 import { sameId } from "@nawah/client"
-import { BotBadge, Button, Icon, IconButton, StatusDot } from "@nawah/ui"
+import { BotBadge, Button, ContextMenu, type ContextMenuItem, Icon, IconButton, StatusDot } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import type { Model } from "../../app/model.ts"
@@ -132,38 +132,96 @@ const Row = (h: H, model: Model, row: MemberRow, over: boolean) => {
       : custom
         ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()
         : null
-  return h.li.class("relative").children(
-    h.button
-      .attrs({
-        type: "button",
-        "aria-expanded": open ? "true" : "false",
-        "data-member": id,
-        "data-dim": dim ? "true" : undefined,
-      })
-      .class(
-        "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-start transition hover:bg-[var(--hover)]",
-        open && "bg-[var(--hover)]",
-        dim && "opacity-50 hover:opacity-100",
-      )
-      .on("click", ({ y }) => (open ? Message.ClosedMemberCard() : Message.ClickedMember({ memberId: id, y })))
-      .children(
-        row.kind === "person"
-          ? PersonAvatar(h, model, row.p.person, { size: 32, dot: row.presence })
-          : BotAvatar(h, model, row.b.bot, { size: 32, dot: botDot(model.store, row.b) }),
-        h.span
-          .class("min-w-0 flex-1")
-          .children(
-            h.span
-              .class("flex min-w-0 items-center gap-1.5")
-              .children(
-                h.span.attr("dir", "auto").class("truncate text-sm font-medium").children(name),
-                row.kind === "bot" ? BotBadge(h) : null,
-              ),
-            sub ? h.span.attr("dir", "auto").class("block truncate text-xs text-[var(--muted)]").children(sub) : null,
-          ),
+  const handle = row.kind === "person" ? row.p.person.handle : row.b.bot.handle
+  const chat = messageOf(model, row)
+  const groupId = openRoom(model)?.conversation.groupId
+  const items = (
+    [
+      { value: "profile", label: t("members.profile"), icon: "user" },
+      chat ? { value: "message", label: t("members.message"), icon: "chat" } : null,
+      { value: "mention", label: t("members.mention"), icon: "compose" },
+      { value: "copy", label: t("members.copyHandle"), icon: "copy", separated: true },
+      groupId && canRemoveMember(model, groupId, id)
+        ? { value: "remove", label: t("members.remove"), icon: "logout", danger: true, separated: true }
+        : null,
+    ] satisfies ReadonlyArray<ContextMenuItem | null>
+  ).filter((i) => i !== null)
+  const key = `member:${id}`
+  // Right click or a long press, like Discord's member list.
+  return ContextMenu(h, {
+    key,
+    label: t("members.actions"),
+    open: model.ui.rowMenu === key,
+    items,
+    onOpen: Message.OpenedRowMenu({ id: key }),
+    onClose: Message.ClosedRowMenu(),
+    onPick: (v) =>
+      v === "profile"
+        ? Message.ClickedProfile({ memberId: id })
+        : v === "message"
+          ? (chat ?? undefined)
+          : v === "mention"
+            ? Message.ClickedMentionMember({ handle })
+            : v === "copy"
+              ? Message.ClickedCopy({ text: `@${handle}` })
+              : v === "remove"
+                ? Message.ClickedRemoveMember({ memberId: id })
+                : undefined,
+    view: (m, popup) =>
+      h.li.class("relative").children(
+        m.contextTrigger(h.div.attr("tabindex", "-1").class("outline-none")).children(
+          h.button
+            .attrs({
+              type: "button",
+              "aria-expanded": open ? "true" : "false",
+              "data-member": id,
+              "data-dim": dim ? "true" : undefined,
+            })
+            .class(
+              "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-start transition hover:bg-[var(--hover)]",
+              open && "bg-[var(--hover)]",
+              dim && "opacity-50 hover:opacity-100",
+            )
+            .on("click", ({ y }) => (open ? Message.ClosedMemberCard() : Message.ClickedMember({ memberId: id, y })))
+            .children(
+              row.kind === "person"
+                ? PersonAvatar(h, model, row.p.person, { size: 32, dot: row.presence })
+                : BotAvatar(h, model, row.b.bot, { size: 32, dot: botDot(model.store, row.b) }),
+              h.span
+                .class("min-w-0 flex-1")
+                .children(
+                  h.span
+                    .class("flex min-w-0 items-center gap-1.5")
+                    .children(
+                      h.span.attr("dir", "auto").class("truncate text-sm font-medium").children(name),
+                      row.kind === "bot" ? BotBadge(h) : null,
+                    ),
+                  sub
+                    ? h.span.attr("dir", "auto").class("block truncate text-xs text-[var(--muted)]").children(sub)
+                    : null,
+                ),
+            ),
+        ),
+        popup,
+        open ? Card(h, model, row, over) : null,
       ),
-    open ? Card(h, model, row, over) : null,
-  )
+  })
+}
+
+/** The server's rule: admins remove members, only the owner removes an admin, nobody removes the owner or themselves. */
+export const canRemoveMember = (model: Model, groupId: string, memberId: string) => {
+  const view = model.store.groups[groupId]
+  if (!view || view.me.role === "member" || sameId(memberId, model.store.me?.person.id)) return false
+  const role = view.members.find((m) => sameId(m.memberId, memberId))?.role
+  return role === "member" || (role === "admin" && view.me.role === "owner")
+}
+
+/** "Message": a chat with a person who isn't me, or with a Bot I own; null otherwise. */
+const messageOf = (model: Model, row: MemberRow) => {
+  const me = model.store.me?.person.id
+  if (row.kind === "person")
+    return sameId(row.p.person.id, me) ? null : Message.ClickedOpenChat({ personId: row.p.person.id })
+  return sameId(row.b.bot.ownerId, me) ? Message.ClickedOpenBotChat({ botId: row.b.bot.id }) : null
 }
 
 /**
@@ -174,18 +232,11 @@ const Card = (h: H, model: Model, row: MemberRow, over: boolean) => {
   const at = model.ui.memberCard
   const hover = at?.x !== undefined
   const name = row.kind === "person" ? row.p.person.displayName : row.b.bot.displayName
-  const me = model.store.me?.person.id
   const person = row.kind === "person" ? row.p : null
   const bot = row.kind === "bot" ? row.b : null
   const custom = person ? customOf(model.store, person) : null
   const dot = person ? presenceOf(model.store, person) : botDot(model.store, bot!)
-  const message = person
-    ? sameId(person.person.id, me)
-      ? null
-      : Message.ClickedOpenChat({ personId: person.person.id })
-    : sameId(bot!.bot.ownerId, me)
-      ? Message.ClickedOpenBotChat({ botId: bot!.bot.id })
-      : null
+  const message = messageOf(model, row)
   return (
     h.div
       .attrs({ role: "dialog", "aria-label": name, "data-sender-card": hover ? "" : undefined })
