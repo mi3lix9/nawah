@@ -204,6 +204,9 @@ const MeMessages = {
 }
 
 const NewMessages = {
+  /** Opens the New dialog, on `kind`'s tab when given. */
+  ClickedNew: { kind: Schema.optionalKey(NewKind) },
+  ClosedNew: {},
   ChangedNewKind: { kind: NewKind },
   ChangedNewQuery: { value: Schema.String },
   LoadedPeople: { query: Schema.String, people: Schema.Array(PersonWithStatus) },

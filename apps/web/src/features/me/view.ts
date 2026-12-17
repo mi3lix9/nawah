@@ -3,7 +3,6 @@ import { BotBadge, Button, Icon, StatusDot, dotLabel } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import type { ClearAfter, Model, Theme } from "../../app/model.ts"
-import { AppRoute } from "../../app/route.ts"
 import { botDot, botStateWords, rowTime, timeLabel } from "../../app/select.ts"
 import { runsOn } from "../bot/view.ts"
 import { BotAvatar, PersonAvatar, PhotoButtons, PhotoError } from "../group/photo.ts"
@@ -318,8 +317,9 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
                     )
                 }),
               ),
-          h.a
-            .attr("href", AppRoute.New.href())
+          h.button
+            .attr("type", "button")
+            .on("click", Message.ClickedNew({ kind: "bot" }))
             .class(
               "mt-3 inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--rule-strong)] px-4 text-sm font-medium hover:bg-[var(--hover)]",
             )

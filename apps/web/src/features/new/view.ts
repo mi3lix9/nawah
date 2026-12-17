@@ -1,4 +1,4 @@
-import { Button, Icon } from "@nawah/ui"
+import { Button, Icon, IconButton, Sheet } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model, type NewKind } from "../../app/model.ts"
@@ -72,160 +72,160 @@ const PeoplePicker = (h: H, model: Model) => {
   )
 }
 
-export const NewView = (h: H, model: Model) => {
+/** New Chat, Group or Bot, as a popup over the current page. */
+export const NewDialog = (h: H, model: Model) =>
+  Sheet(h, { label: "New", open: model.ui.newOpen, onCancel: Message.ClosedNew() }).children(
+    model.ui.newOpen ? NewBody(h, model) : null,
+  )
+
+const NewBody = (h: H, model: Model) => {
   const kind = model.ui.newKind
   const b = model.ui.bot
   const projects = model.store.projects[b.connectorId] ?? []
-  return h.section
-    .attr("aria-label", "New")
-    .class("min-h-0 flex-1 overflow-y-auto")
-    .children(
-      h.div.class("mx-auto flex max-w-xl flex-col gap-4 p-5").children(
-        h.header.class("flex items-center gap-2").children(
-          h.a
-            .attrs({ href: AppRoute.Home.href(), "aria-label": "Back" })
-            .class("inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-[var(--hover)] md:hidden")
-            .children(Icon(h, "back", 20)),
-          h.h1.class("text-2xl font-bold").children("New"),
-        ),
-        h.div
-          .attrs({ role: "tablist", "aria-label": "What to start" })
-          .class("flex gap-1 rounded-full bg-[var(--surface-2)] p-1")
-          .children(
-            tabs.map(([k, label]) =>
-              h.button
-                .attrs({ type: "button", role: "tab", "aria-selected": kind === k ? "true" : "false" })
-                .class(
-                  "flex-1 rounded-full py-1.5 text-sm",
-                  kind === k ? "bg-[var(--bg)] font-semibold shadow-sm" : "text-[var(--ink-2)]",
-                )
-                .on("click", Message.ChangedNewKind({ kind: k }))
-                .children(label),
-            ),
-          ),
-        kind === "chat"
-          ? h.div
-              .attr("role", "tabpanel")
-              .children(
-                h.p.class("mb-3 text-sm text-[var(--muted)]").children("A Chat is just you and one person."),
-                PeoplePicker(h, model),
-              )
-          : kind === "group"
-            ? h.form
-                .attr("role", "tabpanel")
-                .class("flex flex-col gap-3")
-                .on("submit", Message.SubmittedGroup(), { preventDefault: true })
-                .children(
-                  h.p
-                    .class("text-sm text-[var(--muted)]")
-                    .children(
-                      "A Group is for a few people or a whole team. It starts with one room; add rooms as it grows.",
-                    ),
-                  h.input
-                    .attrs({ "aria-label": "Group name", placeholder: "Group name", maxlength: "80" })
-                    .class(field)
-                    .value(model.ui.newGroupName)
-                    .on("input", ({ value }) => Message.ChangedNewGroupName({ value })),
-                  h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-                    "First room",
-                    h.input
-                      .attrs({ "aria-label": "First room", placeholder: "general", maxlength: "40" })
-                      .class(field)
-                      .value(model.ui.newRoomName)
-                      .on("input", ({ value }) => Message.ChangedNewRoomName({ value })),
-                  ),
-                  h.p.class("text-sm font-medium").children("People (optional)"),
-                  PeoplePicker(h, model),
-                  Button(h, "primary")
-                    .attr("type", "submit")
-                    .disabled(model.ui.newGroupName.trim() === "" || model.ui.busy.includes(Busy.createGroup))
-                    .children("Create Group"),
-                )
-            : h.form
-                .attr("role", "tabpanel")
-                .class("flex flex-col gap-3")
-                .on("submit", Message.SubmittedBot(), { preventDefault: true })
-                .children(
-                  h.p
-                    .class("text-sm text-[var(--muted)]")
-                    .children("A Bot runs a T3 project on one of your computers. You approve what it does."),
-                  model.store.connectors.length === 0
-                    ? h.p
-                        .class("rounded-xl bg-[var(--warn-soft)] p-3 text-sm")
-                        .children(
-                          "Connect a computer first in ",
-                          h.a
-                            .attr("href", AppRoute.Me.href())
-                            .class("font-semibold underline")
-                            .children("Me → My computers"),
-                          ".",
-                        )
-                    : null,
-                  h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-                    "Computer",
-                    h.select
-                      .class(field)
-                      .on("change", ({ value }) => Message.ChangedBotField({ field: "connectorId", value }))
-                      .children(
-                        model.store.connectors.map((c) =>
-                          h.option
-                            .attr("value", c.id)
-                            .selected(c.id === b.connectorId)
-                            .children(c.name),
-                        ),
-                      ),
-                  ),
-                  h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-                    "T3 project",
-                    h.select
-                      .class(field)
-                      .on("change", ({ value }) => Message.ChangedBotField({ field: "projectId", value }))
-                      .children(
-                        projects.map((p) =>
-                          h.option
-                            .attr("value", p.id)
-                            .selected(p.id === b.projectId)
-                            .children(`${p.name} (${p.path})`),
-                        ),
-                      ),
-                  ),
-                  h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-                    "Name",
-                    h.input
-                      .attrs({ placeholder: "Atlas", maxlength: "60" })
-                      .class(field)
-                      .value(b.displayName)
-                      .on("input", ({ value }) => Message.ChangedBotField({ field: "displayName", value })),
-                  ),
-                  h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-                    "Handle",
-                    h.input
-                      .attrs({ placeholder: "atlas", maxlength: "30" })
-                      .class(field)
-                      .value(b.handle)
-                      .on("input", ({ value }) => Message.ChangedBotField({ field: "handle", value })),
-                  ),
-                  h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-                    "In Groups, reply when",
-                    h.select
-                      .class(field)
-                      .on("change", ({ value }) => Message.ChangedBotField({ field: "replyIn", value }))
-                      .children(
-                        h.option
-                          .attr("value", "mention")
-                          .selected(b.replyIn === "mention")
-                          .children("Someone @mentions it"),
-                        h.option
-                          .attr("value", "mention-or-reply")
-                          .selected(b.replyIn === "mention-or-reply")
-                          .children("@mentioned, or a reply to it"),
-                      ),
-                  ),
-                  Button(h, "primary")
-                    .attr("type", "submit")
-                    .disabled(model.store.connectors.length === 0 || model.ui.busy.includes(Busy.createBot))
-                    .children("Create Bot"),
-                ),
+  return h.div.class("flex flex-col gap-4 p-5").children(
+    h.header
+      .class("flex items-center justify-between")
+      .children(
+        h.h2.class("text-xl font-bold").children("New"),
+        IconButton(h, { label: "Close", icon: "close" }).on("click", Message.ClosedNew()),
       ),
-    )
+    h.div
+      .attrs({ role: "tablist", "aria-label": "What to start" })
+      .class("flex gap-1 rounded-full bg-[var(--surface-2)] p-1")
+      .children(
+        tabs.map(([k, label]) =>
+          h.button
+            .attrs({ type: "button", role: "tab", "aria-selected": kind === k ? "true" : "false" })
+            .class(
+              "flex-1 rounded-full py-1.5 text-sm",
+              kind === k ? "bg-[var(--bg)] font-semibold shadow-sm" : "text-[var(--ink-2)]",
+            )
+            .on("click", Message.ChangedNewKind({ kind: k }))
+            .children(label),
+        ),
+      ),
+    kind === "chat"
+      ? h.div
+          .attr("role", "tabpanel")
+          .children(
+            h.p.class("mb-3 text-sm text-[var(--muted)]").children("A Chat is just you and one person."),
+            PeoplePicker(h, model),
+          )
+      : kind === "group"
+        ? h.form
+            .attr("role", "tabpanel")
+            .class("flex flex-col gap-3")
+            .on("submit", Message.SubmittedGroup(), { preventDefault: true })
+            .children(
+              h.p
+                .class("text-sm text-[var(--muted)]")
+                .children(
+                  "A Group is for a few people or a whole team. It starts with one room; add rooms as it grows.",
+                ),
+              h.input
+                .attrs({ "aria-label": "Group name", placeholder: "Group name", maxlength: "80" })
+                .class(field)
+                .value(model.ui.newGroupName)
+                .on("input", ({ value }) => Message.ChangedNewGroupName({ value })),
+              h.label.class("flex flex-col gap-1 text-sm font-medium").children(
+                "First room",
+                h.input
+                  .attrs({ "aria-label": "First room", placeholder: "general", maxlength: "40" })
+                  .class(field)
+                  .value(model.ui.newRoomName)
+                  .on("input", ({ value }) => Message.ChangedNewRoomName({ value })),
+              ),
+              h.p.class("text-sm font-medium").children("People (optional)"),
+              PeoplePicker(h, model),
+              Button(h, "primary")
+                .attr("type", "submit")
+                .disabled(model.ui.newGroupName.trim() === "" || model.ui.busy.includes(Busy.createGroup))
+                .children("Create Group"),
+            )
+        : h.form
+            .attr("role", "tabpanel")
+            .class("flex flex-col gap-3")
+            .on("submit", Message.SubmittedBot(), { preventDefault: true })
+            .children(
+              h.p
+                .class("text-sm text-[var(--muted)]")
+                .children("A Bot runs a T3 project on one of your computers. You approve what it does."),
+              model.store.connectors.length === 0
+                ? h.p
+                    .class("rounded-xl bg-[var(--warn-soft)] p-3 text-sm")
+                    .children(
+                      "Connect a computer first in ",
+                      h.a
+                        .attr("href", AppRoute.Me.href())
+                        .class("font-semibold underline")
+                        .children("Me → My computers"),
+                      ".",
+                    )
+                : null,
+              h.label.class("flex flex-col gap-1 text-sm font-medium").children(
+                "Computer",
+                h.select
+                  .class(field)
+                  .on("change", ({ value }) => Message.ChangedBotField({ field: "connectorId", value }))
+                  .children(
+                    model.store.connectors.map((c) =>
+                      h.option
+                        .attr("value", c.id)
+                        .selected(c.id === b.connectorId)
+                        .children(c.name),
+                    ),
+                  ),
+              ),
+              h.label.class("flex flex-col gap-1 text-sm font-medium").children(
+                "T3 project",
+                h.select
+                  .class(field)
+                  .on("change", ({ value }) => Message.ChangedBotField({ field: "projectId", value }))
+                  .children(
+                    projects.map((p) =>
+                      h.option
+                        .attr("value", p.id)
+                        .selected(p.id === b.projectId)
+                        .children(`${p.name} (${p.path})`),
+                    ),
+                  ),
+              ),
+              h.label.class("flex flex-col gap-1 text-sm font-medium").children(
+                "Name",
+                h.input
+                  .attrs({ placeholder: "Atlas", maxlength: "60" })
+                  .class(field)
+                  .value(b.displayName)
+                  .on("input", ({ value }) => Message.ChangedBotField({ field: "displayName", value })),
+              ),
+              h.label.class("flex flex-col gap-1 text-sm font-medium").children(
+                "Handle",
+                h.input
+                  .attrs({ placeholder: "atlas", maxlength: "30" })
+                  .class(field)
+                  .value(b.handle)
+                  .on("input", ({ value }) => Message.ChangedBotField({ field: "handle", value })),
+              ),
+              h.label.class("flex flex-col gap-1 text-sm font-medium").children(
+                "In Groups, reply when",
+                h.select
+                  .class(field)
+                  .on("change", ({ value }) => Message.ChangedBotField({ field: "replyIn", value }))
+                  .children(
+                    h.option
+                      .attr("value", "mention")
+                      .selected(b.replyIn === "mention")
+                      .children("Someone @mentions it"),
+                    h.option
+                      .attr("value", "mention-or-reply")
+                      .selected(b.replyIn === "mention-or-reply")
+                      .children("@mentioned, or a reply to it"),
+                  ),
+              ),
+              Button(h, "primary")
+                .attr("type", "submit")
+                .disabled(model.store.connectors.length === 0 || model.ui.busy.includes(Busy.createBot))
+                .children("Create Bot"),
+            ),
+  )
 }

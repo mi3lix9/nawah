@@ -98,6 +98,8 @@ export const Ui = Schema.Struct({
   copied: Schema.Boolean,
   /** The connector link's `expiresAt` has passed. */
   linkExpired: Schema.Boolean,
+  /** The New dialog (Chat, Group or Bot) is open. */
+  newOpen: Schema.Boolean,
   newKind: NewKind,
   newQuery: Schema.String,
   newResults: Schema.Array(PersonWithStatus),
@@ -188,6 +190,7 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number, th
   link: null,
   copied: false,
   linkExpired: false,
+  newOpen: false,
   newKind: "chat",
   newQuery: "",
   newResults: [],

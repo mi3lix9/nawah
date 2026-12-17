@@ -83,7 +83,6 @@ export const routeLoads = (model: ModelT): Array<Cmd> => {
     case "Inbox":
       return [C.LoadInbox.make()]
     case "Me":
-    case "New":
       return [C.LoadMePage.make()]
     case "Join":
       return [C.PreviewInvite.make({ code: route.params.code })]
@@ -273,6 +272,7 @@ export const App = Html.component({
           groupMenu: false,
           editing: null,
           sheet: null,
+          newOpen: false,
           missing: null,
         },
       }
@@ -365,6 +365,7 @@ export const App = Html.component({
       if (u.emoji) return $.evolve({ ui: { ...u, emoji: null } })
       if (u.fullEditor) return $.evolve({ ui: { ...u, fullEditor: null } })
       if (u.sheet) return $.evolve({ ui: { ...u, sheet: null } })
+      if (u.newOpen) return $.evolve({ ui: { ...u, newOpen: false } })
       if (u.menuFor) return $.evolve({ ui: { ...u, menuFor: null } })
       if (u.groupMenu) return $.evolve({ ui: { ...u, groupMenu: false } })
       if (u.editing) return $.evolve({ ui: { ...u, editing: null } })
@@ -375,6 +376,9 @@ export const App = Html.component({
       if (u.threadRootId) return $.evolve({ ui: { ...u, threadRootId: null } })
       const main = openConversationId($.model)
       if (main && u.replyingTo[main]) return $.set(setReplyTo($.model, main, null))
+      // Nothing else open: leave the chat.
+      const tag = $.model.route._tag
+      if (tag === "Conversation" || tag === "Group" || tag === "Room") return $.run(go(Nav.Home.push()))
       return $.model
     },
     Failed: ($, { reason, busy }) => {
@@ -775,7 +779,7 @@ export const App = Html.component({
     ClickedOpenBotChat: ($, { botId }) => $.run(C.OpenBotChat.make({ botId })),
     OpenedConversation: ($, { conversationId }) =>
       $.set(done($.model, Busy.createBot))
-        .evolve({ ui: (u) => ({ ...u, newQuery: "", newResults: [], newPicked: [] }) })
+        .evolve({ ui: (u) => ({ ...u, newOpen: false, newQuery: "", newResults: [], newPicked: [] }) })
         .run(go(Nav.Conversation.push({ params: { conversationId } }))),
 
     // ---- bots and approvals ---------------------------------------------------------------
@@ -956,6 +960,9 @@ export const App = Html.component({
     ClickedDeleteBot: ($, { botId }) => $.run(C.DeleteBot.make({ botId })),
 
     // ---- new ---------------------------------------------------------------------------
+    ClickedNew: ($, { kind }) =>
+      $.evolve({ ui: (u) => ({ ...u, newOpen: true, newKind: kind ?? u.newKind }) }).run(C.LoadMePage.make()),
+    ClosedNew: ($) => $.evolve({ ui: (u) => ({ ...u, newOpen: false }) }),
     ChangedNewKind: ($, { kind }) => $.evolve({ ui: (u) => ({ ...u, newKind: kind, newPicked: [] }) }),
     ChangedNewQuery: ($, { value }) =>
       value.trim().length >= 2
@@ -991,7 +998,15 @@ export const App = Html.component({
     OpenedGroup: ($, { groupId }) =>
       $.set(done($.model, Busy.createGroup, Busy.join))
         .evolve({
-          ui: (u) => ({ ...u, newGroupName: "", newRoomName: "general", newPicked: [], newQuery: "", newResults: [] }),
+          ui: (u) => ({
+            ...u,
+            newOpen: false,
+            newGroupName: "",
+            newRoomName: "general",
+            newPicked: [],
+            newQuery: "",
+            newResults: [],
+          }),
         })
         .run(go(Nav.Group.push({ params: { groupId } }))),
     ChangedBotField: ($, { field, value }) => {
