@@ -29,7 +29,7 @@ import {
 } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip, StepsDetails } from "../bot/view.ts"
-import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
+import { GroupTitle } from "../group/header.ts"
 import { GroupAvatar, PersonAvatar, WhoAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
 import { Markdown, mentionedHandles } from "./markdown.ts"
@@ -64,27 +64,24 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
     const single = group?.rooms.length === 1
     return h.header.class("relative flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3").children(
       back(single || !group ? AppRoute.Home.href() : groupHref(group.group.id)),
+      // A one-room Group has no rooms sidebar, so its name here opens Group settings.
       single && group
-        ? GroupAvatar(h, model, group.group, 40)
-        : h.span
-            .class("flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--surface-2)] text-[var(--muted)]")
-            .children(Icon(h, "hash", 20)),
-      h.div.class("min-w-0").children(
-        h.h2
-          .attr("dir", "auto")
-          .class("truncate text-[17px] font-semibold")
-          .children(single && group ? group.group.name : (room?.name ?? t("room"))),
-        h.p
-          .attr("dir", "auto")
-          .class("truncate text-xs text-[var(--muted)]")
-          .children(
-            single
-              ? t("group.members", { count: view.members.people.length })
-              : [group?.group.name, room?.topic].filter(Boolean).join(" · "),
-          ),
-      ),
-      // A one-room Group has no rooms sidebar, so its menu lives here.
-      single && group ? [h.span.class("flex-1"), GroupMenuButton(h, model), GroupMenu(h, model, group)] : null,
+        ? GroupTitle(h, model, group, t("group.members", { count: view.members.people.length }))
+        : [
+            h.span
+              .class("flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--surface-2)] text-[var(--muted)]")
+              .children(Icon(h, "hash", 20)),
+            h.div.class("min-w-0").children(
+              h.h2
+                .attr("dir", "auto")
+                .class("truncate text-[17px] font-semibold")
+                .children(room?.name ?? t("room")),
+              h.p
+                .attr("dir", "auto")
+                .class("truncate text-xs text-[var(--muted)]")
+                .children([group?.group.name, room?.topic].filter(Boolean).join(" · ")),
+            ),
+          ],
     )
   }
   const other = view.members.people.find((p) => !sameId(p.person.id, model.store.me?.person.id))

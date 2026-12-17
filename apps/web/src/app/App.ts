@@ -299,7 +299,6 @@ export const App = Html.component({
           threadRootId: null,
           openLastThread: true,
           menuFor: null,
-          groupMenu: false,
           editing: null,
           sheet: null,
           newOpen: false,
@@ -407,7 +406,6 @@ export const App = Html.component({
       if (u.sheet) return $.evolve({ ui: { ...u, sheet: null } })
       if (u.newOpen) return $.evolve({ ui: { ...u, newOpen: false } })
       if (u.menuFor) return $.evolve({ ui: { ...u, menuFor: null } })
-      if (u.groupMenu) return $.evolve({ ui: { ...u, groupMenu: false } })
       if (u.editing) return $.evolve({ ui: { ...u, editing: null } })
       if (u.threadRename !== null) return $.evolve({ ui: { ...u, threadRename: null } })
       // A reply target is cancelled before its pane closes.
@@ -455,7 +453,6 @@ export const App = Html.component({
       const p = withPhotos(model)
       return $.set(p.model).run(...cmds, ...p.cmds)
     },
-    ToggledGroupMenu: ($) => $.evolve({ ui: (u) => ({ ...u, groupMenu: !u.groupMenu }) }),
     ToggledSection: ($, { sectionId }) =>
       $.evolve({
         ui: (u) => ({
@@ -465,16 +462,19 @@ export const App = Html.component({
             : [...u.collapsedSections, sectionId],
         }),
       }),
-    ClickedInvite: ($, { groupId }) =>
-      $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: Sheet.Invite({ invite: null }) }) }).run(
+    ClickedAddMembers: ($, { groupId }) =>
+      $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.AddMembers({ groupId, invite: null }) }) }).run(
         C.CreateInvite.make({ groupId }),
+        C.LoadMePage.make(),
       ),
-    CreatedInvite: ($, { invite }) =>
-      $.model.ui.sheet?._tag === "Invite"
-        ? $.evolve({ ui: (u) => ({ ...u, copied: false, sheet: Sheet.Invite({ invite }) }) })
-        : $.model,
+    CreatedInvite: ($, { invite }) => {
+      const sheet = $.model.ui.sheet
+      return sheet?._tag === "AddMembers"
+        ? $.evolve({ ui: (u) => ({ ...u, copied: false, sheet: { ...sheet, invite } }) })
+        : $.model
+    },
     ClickedAddRoom: ($, { groupId }) =>
-      $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: Sheet.AddRoom({ groupId, name: "", sectionId: "" }) }) }),
+      $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.AddRoom({ groupId, name: "", sectionId: "" }) }) }),
     ChangedRoomField: ($, { field, value }) => {
       const sheet = $.model.ui.sheet
       if (sheet?._tag !== "AddRoom") return $.model
@@ -495,8 +495,6 @@ export const App = Html.component({
       $.set(done($.model, Busy.createRoom))
         .evolve({ ui: (u) => ({ ...u, sheet: null }) })
         .run(go(Nav.Room.push({ params: { groupId: room.groupId, roomId: room.id } }))),
-    ClickedAddBot: ($, { groupId }) =>
-      $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: Sheet.AddBot({ groupId }) }) }).run(C.LoadMePage.make()),
     ClickedAddBotTo: ($, { groupId, botId }) => {
       const name = $.model.store.bots.find((b) => b.bot.id === botId)?.bot.displayName ?? t("who.bot")
       return $.run(C.AddBotToGroup.make({ groupId, botId, name }))
@@ -510,7 +508,6 @@ export const App = Html.component({
       return $.evolve({
         ui: (u) => ({
           ...u,
-          groupMenu: false,
           sheet: Sheet.GroupSettings({ groupId, name, members: null, error: null }),
         }),
       }).run(C.LoadMembers.make({ groupId }))
@@ -584,8 +581,7 @@ export const App = Html.component({
       )
     },
     LoadedPhoto: ($, { key, url }) => $.evolve({ ui: (u) => ({ ...u, photos: { ...u.photos, [key]: url } }) }),
-    ClickedLeave: ($, { groupId }) =>
-      $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: null }) }).run(C.Leave.make({ groupId })),
+    ClickedLeave: ($, { groupId }) => $.evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(C.Leave.make({ groupId })),
     LeftGroup: ($) => $.run(go(Nav.Home.push())),
     ClosedSheet: ($) => $.evolve({ ui: (u) => ({ ...u, sheet: null, photoError: null }) }),
 

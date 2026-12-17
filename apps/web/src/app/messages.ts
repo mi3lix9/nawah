@@ -86,15 +86,13 @@ const ShellMessages = {
 
 const GroupMessages = {
   LoadedGroup: { view: GroupView },
-  ToggledGroupMenu: {},
   ToggledSection: { sectionId: Schema.String },
-  ClickedInvite: { groupId: Schema.String },
+  ClickedAddMembers: { groupId: Schema.String },
   CreatedInvite: { invite: Invite },
   ClickedAddRoom: { groupId: Schema.String },
   ChangedRoomField: { field: Schema.Literals(["name", "sectionId"]), value: Schema.String },
   SubmittedRoom: {},
   CreatedRoom: { room: Room },
-  ClickedAddBot: { groupId: Schema.String },
   ClickedAddBotTo: { groupId: Schema.String, botId: Schema.String },
   AddedBot: { name: Schema.String },
   ClickedGroupSettings: { groupId: Schema.String },
