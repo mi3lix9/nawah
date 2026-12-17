@@ -210,6 +210,7 @@ const signedOut = (model: ModelT): ModelT => ({
       model.ui.threadWidth,
       model.ui.chatTheme,
       model.ui.locale,
+      model.ui.listPinned,
     ),
     recentEmoji: model.ui.recentEmoji,
   },
@@ -233,6 +234,7 @@ export const App = Html.component({
     theme: Theme,
     locale: Schema.optionalKey(LocalePref),
     listWidth: Schema.Number,
+    listPinned: Schema.optionalKey(Schema.Boolean),
     threadWidth: Schema.optionalKey(Schema.Number),
     chatTheme: Schema.optionalKey(NawahTheme),
     windowWidth: Schema.Number,
@@ -364,6 +366,10 @@ export const App = Html.component({
       return $.set(p.model).run(...cmds, ...p.cmds)
     },
     ChangedListFilter: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, listFilter: value }) }),
+    ToggledListPinned: ($) => {
+      const pinned = !$.model.ui.listPinned
+      return $.evolve({ ui: (u) => ({ ...u, listPinned: pinned }) }).run(C.SaveListPinned.make({ pinned }))
+    },
     StartedListDrag: ($) => $.evolve({ ui: (u) => ({ ...u, dragging: true }) }),
     DraggedListEdge: ($, { width }) => {
       const w = Math.round(Math.min(480, Math.max(260, width)))
@@ -1233,7 +1239,10 @@ export const App = Html.component({
           Stream.map(() => Message.TickedConnectors()),
         ),
       ),
-    HtmlSubscription.keySequences([{ key: "Escape", message: Message.PressedEscape(), whileTyping: true }]),
+    HtmlSubscription.keySequences([
+      { key: "Escape", message: Message.PressedEscape(), whileTyping: true },
+      { key: "b", mod: true, message: Message.ToggledListPinned(), whileTyping: true },
+    ]),
   ],
   view,
 })
