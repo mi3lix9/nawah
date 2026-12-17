@@ -113,6 +113,19 @@ export const TurnStep = Schema.Struct({
 })
 export type TurnStep = typeof TurnStep.Type
 
+/** The largest HTML page a Bot can show, in characters (T3 Code's `html_render` allows 512 000). */
+export const MAX_HTML = 512_000
+
+/**
+ * A page a Bot's agent rendered with T3 Code's `html_render`. Shown in the chat inside a sandboxed
+ * iframe (opaque origin, scripts only, no network), never as part of the app's own DOM.
+ */
+export const HtmlPage = Schema.Struct({
+  title: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  html: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_HTML)),
+})
+export type HtmlPage = typeof HtmlPage.Type
+
 /** One question of a T3 user_input_request. An option's answer value is `value ?? label`. */
 export const QuestionOption = Schema.Struct({
   label: Schema.String,

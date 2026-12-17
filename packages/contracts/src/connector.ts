@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
-import { Answers, ModelSelection, Question, RuntimeMode, T3Model, TodoItem, TurnStep } from "./bot.ts"
+import { Answers, HtmlPage, ModelSelection, Question, RuntimeMode, T3Model, TodoItem, TurnStep } from "./bot.ts"
 import { CommandId, ConnectorId, Millis, PersonId, T3ProjectId, T3RequestId, T3ThreadId, TurnId } from "./ids.ts"
 
 export const Connector = Schema.Struct({
@@ -93,6 +93,8 @@ export const TurnEvent = Schema.Union([
   /** Full reply text so far. Full text, not a delta, so a lost event costs nothing. */
   Schema.TaggedStruct("Text", { turnId: TurnId, text: Schema.String }),
   Schema.TaggedStruct("Step", { turnId: TurnId, step: TurnStep }),
+  /** The agent showed an HTML page (T3 `html_render`); sent once per page. */
+  Schema.TaggedStruct("Html", { turnId: TurnId, page: HtmlPage }),
   Schema.TaggedStruct("ApprovalRequested", {
     turnId: TurnId,
     requestId: T3RequestId,
