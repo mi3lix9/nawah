@@ -184,6 +184,11 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 |---|---|---|
 | `me.get` | – | Person, Status |
 | `me.setStatus` | custom `{ emoji?, text?, until? }`, dnd? | Status |
+| `me.update` | displayName (pushes `PersonChanged`) | Person |
+| `me.changePassword` | current, next (≥ 8; wrong current → `Invalid` "Wrong password"; signs out my other sessions) | – |
+| `me.sessions` | – | SessionInfo[] (id, device from the User-Agent at sign-in, createdAt, expiresAt, current) |
+| `me.revokeSession` | sessionId (mine only, else `NotFound`; closes its socket) | – |
+| `me.revokeOtherSessions` | – (keeps the current session) | – |
 | `people.search` | query (≥ 2 chars), limit ≤ 20 | Person[] |
 | `home.list` | – | ConversationSummary[] (chats, Groups, bot-chats; a one-room Group carries `singleRoomConversationId`) |
 | `groups.create` | name, firstRoomName = "general", memberIds (people, optional) | Group, Room |
@@ -233,6 +238,7 @@ conversation.read (conversationId, personId, seq)
 conversation.added | conversation.removed
 group.updated | room.created | room.updated | member.joined | member.left
 presence.changed (memberId, presence, custom)
+person.changed (person)                  // name or photo; to them and everyone sharing a conversation
 typing (conversationId, memberId)        // v0 optional
 bot.status (botId, state, detail)
 bot.stream (turnId, messageId, delta)    // streamed reply text
@@ -399,6 +405,7 @@ Expo (React Native) with the web's phone layout (§10.3), sharing `packages/clie
 | Change server | Sign-in → **Change server**: the address must answer `GET /api/info` with `{ app: "nawah" }` within 5 s. No scheme means https, then http once if https is unreachable |
 | Account | (server, person). Signing in again to the same pair updates it; the same person on another server is another account |
 | Labels | Default server: the person's name. Other servers: name · server name (`NAWAH_SERVER_NAME`), or the host when it has none |
+| Settings | The web's Settings pages (§10.3) as a grouped list and stack pages: Profile, Status, Chat (theme), Language, My computers, My Bots, Security. The theme is the same JSON as the web (`@nawah/ui/theme`), kept on the phone; gradient bubbles and wallpapers draw with `expo-linear-gradient` |
 | Switch, add, sign out | **Settings → Accounts**. Sign out ends that account's server session (best effort) and keeps the others; the next one becomes active |
 | Session ended | When a server refuses an account's session, that account is removed and the app returns to the chat list |
 | Invites | `nawah://join/<code>?server=<url>`. For a server with another account here: switch to it; with none: sign in there, then the invite opens |
