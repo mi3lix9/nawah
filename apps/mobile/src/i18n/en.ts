@@ -82,7 +82,7 @@ export const mobileEn = {
   "emoji.backspace": "Delete",
   "message.byAt": "{name}, {time}",
   "message.hint": "Long press for actions",
-  "message.thinking": "Thinking ▍",
+  "message.thinking": "Thinking…",
   "message.approval": "Approval: {title}, {time}",
 
   // Settings

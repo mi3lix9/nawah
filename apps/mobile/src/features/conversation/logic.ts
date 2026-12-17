@@ -13,7 +13,7 @@ import {
   upsertMessage,
   whoOf,
 } from "@nawah/client"
-import type { Message, ReplyTo } from "@nawah/contracts"
+import type { Answers, Message, Question, ReplyTo, TodoItem } from "@nawah/contracts"
 import { t } from "../../i18n/index.ts"
 
 /** A message I sent that the server hasn't confirmed yet. */
@@ -148,12 +148,65 @@ export const threadStop = (store: Store, root: Message | undefined, replies: Rea
   return m?.botTurnId ? { botId: m.authorId as string, turnId: m.botTurnId as string } : null
 }
 
-/** "Task · 3 steps" under a Bot reply in the main flow, or null. */
-export const stepsChipWords = (store: Store, m: Message) => {
-  const count = Math.max(store.steps[m.id]?.length ?? 0, m.replyCount)
-  if (count === 0 && !m.streaming) return null
-  return count === 0 ? t("thread.task") : t("steps.taskCount", { count })
+const CLOSED_BODIES = new Set(["Allowed", "Always allowed", "Denied", "Expired", "Answered"])
+/** The card message's body while a question waits (the server hides the questions from everyone but the owner). */
+const QUESTION_BODY = "Asks a question"
+
+/** Zen: a decided approval leaves the timeline. Before approvals.get answers, the server-rewritten body tells. */
+export const approvalClosed = (store: Store, m: Message) => {
+  if (m.kind !== "approval") return false
+  const a = m.ref ? store.approvals[m.ref] : undefined
+  return a ? a.state !== "pending" : CLOSED_BODIES.has(m.body)
 }
+
+/** Zen: an empty streaming reply is one quiet line: "2 of 5" and the running to-do, else the latest step, else thinking. */
+export const workingLine = (
+  store: Store,
+  m: Message,
+): { readonly progress?: string; readonly words: string; readonly todos: ReadonlyArray<TodoItem> } => {
+  const todos = store.todos[m.id] ?? []
+  if (todos.length > 0) {
+    const done = todos.filter((i) => i.status === "completed").length
+    const now = todos.find((i) => i.status === "running") ?? todos.find((i) => i.status === "pending")
+    return { progress: t("todo.progress", { done, total: todos.length }), words: now?.text ?? "", todos }
+  }
+  return { words: store.steps[m.id]?.at(-1)?.title ?? t("message.thinking"), todos }
+}
+
+/** The owner's answers being picked, per question: options picked and free text. */
+export type AnswerDraft = Readonly<
+  Record<string, { readonly picked: ReadonlyArray<string>; readonly custom: string } | undefined>
+>
+
+/** The answers to send, or null while a question has none. Free text wins over a single pick. */
+export const answersOf = (questions: ReadonlyArray<Question>, draft: AnswerDraft): Answers | null => {
+  const out: Record<string, string | ReadonlyArray<string>> = {}
+  for (const q of questions) {
+    const d = draft[q.id]
+    const custom = d?.custom.trim() ?? ""
+    const picked = d?.picked ?? []
+    const answer = q.multiSelect ? [...picked, ...(custom ? [custom] : [])] : custom || picked[0]
+    if (answer === undefined || answer.length === 0) return null
+    out[q.id] = answer
+  }
+  return out
+}
+
+/** A tap on an option: picks it for a single question (dropping free text), toggles it for a multiSelect. */
+export const pickAnswer = (q: Question, d: AnswerDraft[string], value: string) => {
+  const picked = d?.picked ?? []
+  if (!q.multiSelect) return { picked: [value], custom: "" }
+  return {
+    picked: picked.includes(value) ? picked.filter((v) => v !== value) : [...picked, value],
+    custom: d?.custom ?? "",
+  }
+}
+
+/** Typing free text: a single question takes one answer, so it drops the picked option. */
+export const typeAnswer = (q: Question, d: AnswerDraft[string], text: string) => ({
+  picked: q.multiSelect ? (d?.picked ?? []) : [],
+  custom: text,
+})
 
 /** In a thread, a Bot reply's own steps. Old data: a root reply's steps have no other turn. */
 export const stepsOf = (store: Store, m: Message) =>
@@ -167,9 +220,11 @@ export type ApprovalCardState = {
   readonly title: string
   readonly tool: string | null
   readonly detail: string | null
-  /** "decide": Allow once / Always allow / Deny. "waiting": "Waiting for <owner>". */
+  /** A question card's questions; only the owner can read them. */
+  readonly questions: ReadonlyArray<Question> | null
+  /** "decide": Allow once / Always allow / Deny. "answer": the question form. "waiting": "Waiting for <owner>". */
   readonly action:
-    | { readonly kind: "decide"; readonly approvalId: string }
+    | { readonly kind: "decide" | "answer"; readonly approvalId: string }
     | { readonly kind: "waiting"; readonly words: string }
     | null
 }
@@ -182,7 +237,9 @@ export const approvalCard = (store: Store, m: Message): ApprovalCardState => {
   const ownerId = botOwnerId(store, m.authorId)
   const mine = ownerId !== null && sameId(ownerId, store.me?.person.id)
   const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0]! : t("approval.theOwner")
-  const openForOthers = approval === undefined && !mine && m.body === "Needs approval"
+  const questions = approval?.questions ?? null
+  const asks = questions !== null || (approval === undefined && m.body === QUESTION_BODY)
+  const openForOthers = approval === undefined && !mine && (m.body === "Needs approval" || m.body === QUESTION_BODY)
   const state = approval?.state ?? (openForOthers ? "pending" : null)
   const pending = state === "pending"
   // `m.body` is the server's English card text; compared, never shown when we have words for it.
@@ -208,24 +265,31 @@ export const approvalCard = (store: Store, m: Message): ApprovalCardState => {
     pending,
     headline: pending
       ? mine
-        ? t("inbox.approval")
-        : t("approval.needsOwnersOk", { owner })
+        ? t(asks ? "question.question" : "inbox.approval")
+        : asks
+          ? t("question.ownersQuestion", { owner })
+          : t("approval.needsOwnersOk", { owner })
       : state === null && m.body === "Needs approval"
         ? mine
           ? t("approval.approval")
           : t("approval.ownersApproval", { owner })
         : decidedWords,
-    title: approval
-      ? t("approval.wants", { bot: bot.name, summary: approval.summary })
-      : mine
-        ? t("approval.askedYours", { bot: bot.name })
-        : t("approval.askedOwners", { bot: bot.name, owner }),
-    tool: approval?.tool ?? null,
+    title: asks
+      ? approval || mine
+        ? t("question.asks", { bot: bot.name })
+        : t("question.asked", { bot: bot.name, owner })
+      : approval
+        ? t("approval.wants", { bot: bot.name, summary: approval.summary })
+        : mine
+          ? t("approval.askedYours", { bot: bot.name })
+          : t("approval.askedOwners", { bot: bot.name, owner }),
+    tool: asks ? null : (approval?.tool ?? null),
     detail: approval?.detail ?? null,
+    questions,
     action:
       pending && (approval || !mine)
         ? mine && approval
-          ? { kind: "decide", approvalId: approval.id }
+          ? { kind: questions ? "answer" : "decide", approvalId: approval.id }
           : { kind: "waiting", words: t("approval.waiting", { owner }) }
         : null,
   }

@@ -1,26 +1,31 @@
 import { describe, expect, it } from "@effect/vitest"
 import { emptyStore, type Store } from "@nawah/client"
-import type { Approval, BotWithStatus, Message, PersonWithStatus } from "@nawah/contracts"
+import type { Approval, BotWithStatus, Message, PersonWithStatus, Question } from "@nawah/contracts"
 import {
   alsoSendLabel,
+  type AnswerDraft,
+  answersOf,
   approvalCard,
+  approvalClosed,
   botChatStop,
   bubbleSide,
   listRows,
   oneLine,
   opensThread,
   type Pending,
+  pickAnswer,
   placeholderFor,
   repliesLabel,
   replyQuote,
   rowIndexOf,
-  stepsChipWords,
   threadName,
   threadTitleInput,
   threadStop,
+  typeAnswer,
   typingWords,
   withOlder,
   withThread,
+  workingLine,
 } from "./logic.ts"
 
 const T0 = new Date(2026, 11, 17, 10, 0).getTime()
@@ -161,13 +166,6 @@ describe("words", () => {
     expect(alsoSendLabel("chat")).toBe("Also send to chat")
     expect(alsoSendLabel("bot-chat")).toBeNull()
   })
-
-  it("stepsChipWords counts steps or replies; nothing for a finished reply without any", () => {
-    const m = msg({ id: "r", seq: 1, kind: "bot-reply" })
-    expect(stepsChipWords(base, m)).toBeNull()
-    expect(stepsChipWords(base, { ...m, streaming: true })).toBe("Task")
-    expect(stepsChipWords(base, { ...m, replyCount: 1 })).toBe("Task · 1 step")
-  })
 })
 
 describe("Bots", () => {
@@ -247,6 +245,24 @@ describe("Bots", () => {
       headline: "Denied",
       action: null,
     })
+
+    const qs = [{ id: "q1", header: "H", question: "Which?", options: [], multiSelect: false, allowCustomAnswer: true }]
+    const asking = { ...owner, approvals: { ap1: { ...approval, tool: "question", questions: qs } as Approval } }
+    const question = { ...card, body: "Asks a question" }
+    expect(approvalCard(asking, question)).toMatchObject({
+      pending: true,
+      headline: "Question",
+      title: "Atlas asks:",
+      tool: null,
+      questions: qs,
+      action: { kind: "answer", approvalId: "ap1" },
+    })
+    expect(approvalCard(other, question)).toMatchObject({
+      pending: true,
+      headline: "Ali's question",
+      title: "Atlas asked Ali a question",
+      action: { kind: "waiting", words: "Waiting for Ali" },
+    })
   })
 })
 
@@ -313,5 +329,66 @@ describe("reply quote", () => {
     expect(rowIndexOf(rows, "m1")).toBe(rows.length - 2)
     expect(rowIndexOf(rows, "m2")).toBe(0)
     expect(rowIndexOf(rows, "gone")).toBe(-1)
+  })
+})
+
+describe("zen bot turns", () => {
+  const approval = (state: Approval["state"]) => ({ id: "ap1", state }) as unknown as Approval
+  const card = (body: string) => msg({ id: "a1", seq: 1, kind: "approval", ref: "ap1", body })
+
+  it("approvalClosed: hides decided or answered cards, keeps open ones and plain messages", () => {
+    expect(approvalClosed(base, card("Needs approval"))).toBe(false)
+    expect(approvalClosed(base, card("Asks a question"))).toBe(false)
+    for (const b of ["Allowed", "Always allowed", "Denied", "Expired", "Answered"])
+      expect(approvalClosed(base, card(b))).toBe(true)
+    expect(approvalClosed({ ...base, approvals: { ap1: approval("pending") } }, card("Allowed"))).toBe(false)
+    expect(approvalClosed({ ...base, approvals: { ap1: approval("allowed") } }, card("Needs approval"))).toBe(true)
+    expect(approvalClosed(base, msg({ id: "t", seq: 1, body: "Allowed" }))).toBe(false)
+  })
+
+  it("workingLine: thinking, then the latest step, then to-do progress with the running item", () => {
+    const r = msg({ id: "r", seq: 1, kind: "bot-reply", body: "", streaming: true })
+    expect(workingLine(base, r)).toEqual({ words: "Thinking…", todos: [] })
+    const steps = { r: [{ title: "Read a file" }, { title: "Ran tests" }] } as never
+    expect(workingLine({ ...base, steps }, r).words).toBe("Ran tests")
+    const todos = {
+      r: [
+        { text: "Plan", status: "completed" },
+        { text: "Write", status: "completed" },
+        { text: "Test", status: "running" },
+        { text: "Ship", status: "pending" },
+        { text: "Tell", status: "pending" },
+      ],
+    } as Store["todos"]
+    expect(workingLine({ ...base, steps, todos }, r)).toMatchObject({ progress: "2 of 5", words: "Test" })
+  })
+})
+
+describe("question answers", () => {
+  const q = (o: Partial<Question> & { id: string }): Question => ({
+    header: "H",
+    question: "Q?",
+    options: [
+      { label: "A", description: "", value: null },
+      { label: "B", description: "", value: "b" },
+    ],
+    multiSelect: false,
+    allowCustomAnswer: false,
+    ...o,
+  })
+
+  it("needs every question answered; single picks one, multi sends a list, free text wins for single", () => {
+    const qs = [q({ id: "one" }), q({ id: "many", multiSelect: true }), q({ id: "own", allowCustomAnswer: true })]
+    expect(answersOf(qs, {})).toBeNull()
+    let d: AnswerDraft = {}
+    d = { ...d, one: pickAnswer(qs[0]!, d.one, "A") }
+    d = { ...d, one: pickAnswer(qs[0]!, d.one, "b") }
+    d = { ...d, many: pickAnswer(qs[1]!, d.many, "A") }
+    d = { ...d, many: pickAnswer(qs[1]!, d.many, "b") }
+    d = { ...d, many: pickAnswer(qs[1]!, d.many, "A") }
+    expect(answersOf(qs, d)).toBeNull()
+    d = { ...d, own: typeAnswer(qs[2]!, pickAnswer(qs[2]!, d.own, "A"), "  my way ") }
+    expect(answersOf(qs, d)).toEqual({ one: "b", many: ["b"], own: "my way" })
+    expect(answersOf(qs, { ...d, own: { picked: [], custom: "  " } })).toBeNull()
   })
 })
