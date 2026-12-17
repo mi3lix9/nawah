@@ -735,7 +735,7 @@ export const App = Html.component({
         : $.model
     },
     ClickedAddRoom: ($, { groupId }) =>
-      $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.AddRoom({ groupId, name: "", sectionId: "" }) }) }),
+      $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.AddRoom({ groupId, name: "", sectionId: "", icon: "" }) }) }),
     ChangedRoomField: ($, { field, value }) => {
       const sheet = $.model.ui.sheet
       if (sheet?._tag !== "AddRoom") return $.model
@@ -748,7 +748,12 @@ export const App = Html.component({
       const r = once(
         $.model,
         Busy.createRoom,
-        C.CreateRoom.make({ groupId: sheet.groupId, name: sheet.name.trim(), sectionId: sheet.sectionId || null }),
+        C.CreateRoom.make({
+          groupId: sheet.groupId,
+          name: sheet.name.trim(),
+          sectionId: sheet.sectionId || null,
+          icon: sheet.icon || null,
+        }),
       )
       return $.set(r.model).run(...r.cmds)
     },
@@ -771,6 +776,95 @@ export const App = Html.component({
           ...u,
           sheet: Sheet.GroupSettings({ groupId, name, members: null, error: null }),
         }),
+      }).run(C.LoadMembers.make({ groupId }))
+    },
+    ClickedRoomSettings: ($, { roomId }) => {
+      const view = Object.values($.model.store.groups).find((g) => g?.rooms.some((r) => r.room.id === roomId))
+      const room = view?.rooms.find((r) => r.room.id === roomId)?.room
+      if (!view || !room || view.me.role === "member") return $.model
+      return $.evolve({
+        ui: (u) => ({
+          ...u,
+          sheet: Sheet.RoomSettings({
+            groupId: view.group.id,
+            roomId,
+            name: room.name,
+            topic: room.topic ?? "",
+            icon: room.icon ?? "",
+            sectionId: room.sectionId ?? "",
+          }),
+        }),
+      })
+    },
+    ChangedRoomSetting: ($, { field, value }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "RoomSettings") return $.model
+      const v = field === "name" ? roomNameInput(value) : value
+      return $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, [field]: v } }) })
+    },
+    SubmittedRoomSettings: ($) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "RoomSettings" || !isRoomName(sheet.name)) return $.model
+      const room = $.model.store.groups[sheet.groupId]?.rooms.find((r) => r.room.id === sheet.roomId)?.room
+      if (!room) return $.model
+      const sectionId = sheet.sectionId || null
+      const r = once(
+        $.model,
+        Busy.saveRoom,
+        C.SaveRoom.make({
+          groupId: sheet.groupId,
+          roomId: sheet.roomId,
+          name: sheet.name,
+          topic: sheet.topic.trim() || null,
+          icon: sheet.icon.trim() || null,
+          move: sectionId === room.sectionId ? null : { sectionId, position: room.position },
+        }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    ClickedSectionSettings: ($, { groupId, sectionId }) => {
+      const view = $.model.store.groups[groupId]
+      if (!view || view.me.role === "member") return $.model
+      const name = view.sections.find((s) => s.id === sectionId)?.name ?? ""
+      return $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.SectionSettings({ groupId, sectionId, name }) }) })
+    },
+    ChangedSectionName: ($, { value }) => {
+      const sheet = $.model.ui.sheet
+      return sheet?._tag === "SectionSettings"
+        ? $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, name: value.slice(0, 40) } }) })
+        : $.model
+    },
+    SubmittedSection: ($) => {
+      const sheet = $.model.ui.sheet
+      const name = sheet?._tag === "SectionSettings" ? sheet.name.trim() : ""
+      if (sheet?._tag !== "SectionSettings" || name === "") return $.model
+      const r = once(
+        $.model,
+        Busy.saveSection,
+        C.SaveSection.make({ groupId: sheet.groupId, sectionId: sheet.sectionId, name }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    ClickedDeleteSection: ($) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "SectionSettings" || sheet.sectionId === null) return $.model
+      const r = once(
+        $.model,
+        Busy.saveSection,
+        C.DeleteSection.make({ groupId: sheet.groupId, sectionId: sheet.sectionId }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    SavedGroupLayout: ($, { groupId, busy }) => {
+      const model = done($.model, busy)
+      // Only from the editor that saved: a closed editor, or another sheet since, stays as it is.
+      const sheet = model.ui.sheet
+      if ((sheet?._tag !== "RoomSettings" && sheet?._tag !== "SectionSettings") || sheet.groupId !== groupId)
+        return $.set(model)
+      const name = model.store.groups[groupId]?.group.name ?? ""
+      return $.set({
+        ...model,
+        ui: { ...model.ui, sheet: Sheet.GroupSettings({ groupId, name, members: null, error: null }) },
       }).run(C.LoadMembers.make({ groupId }))
     },
     LoadedMembers: ($, { groupId, members }) => {
@@ -893,9 +987,9 @@ export const App = Html.component({
       const model = editGroupSheet($.model, (s) => ({ ...s, newSection: "", roomMenu: null, roomEdit: null }))
       return model === $.model ? $.model : $.set(model).run(HtmlCommand.focus(SectionNameRef, () => Component.noop))
     },
-    ChangedSectionName: ($, { value }) =>
+    ChangedNewSection: ($, { value }) =>
       $.set(editGroupSheet($.model, (s) => (s.newSection == null ? s : { ...s, newSection: value.slice(0, 40) }))),
-    SubmittedSection: ($) => {
+    SubmittedNewSection: ($) => {
       const sheet = $.model.ui.sheet
       const name = sheet?._tag === "GroupSettings" ? (sheet.newSection ?? "").trim() : ""
       if (sheet?._tag !== "GroupSettings" || !canEditGroup($.model, sheet.groupId) || name === "") return $.model

@@ -13,6 +13,7 @@ export const SettingsGroup = (
     readonly label?: string | undefined
     readonly key?: string | undefined
     readonly hint?: string | undefined
+    readonly action?: View.Input<Message>
   },
   ...rows: ReadonlyArray<View.Input<Message>>
 ) =>
@@ -20,7 +21,17 @@ export const SettingsGroup = (
     .key(o.key ?? o.label ?? o.title ?? "")
     .attr("aria-label", o.label ?? o.title)
     .children(
-      o.title ? h.h3.class("px-1 pb-2 text-[13px] font-medium text-[var(--muted)]").children(o.title) : null,
+      o.title
+        ? h.div
+            .class("flex items-center gap-2 px-1 pb-2")
+            .children(
+              h.h3
+                .attr("dir", "auto")
+                .class("min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--muted)]")
+                .children(o.title),
+              o.action ?? null,
+            )
+        : null,
       h.ul.class("overflow-hidden rounded-xl border border-[var(--rule)] bg-[var(--bg)] shadow-xs").children(...rows),
       o.hint ? h.p.class("px-1 pt-2 text-xs leading-relaxed text-[var(--muted)]").children(o.hint) : null,
     )

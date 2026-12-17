@@ -38,7 +38,7 @@ import {
 } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { ApprovalCard, NeedsYouStrip, StepsDetails, WorkingRow } from "../bot/view.ts"
-import { GroupTitle } from "../group/header.ts"
+import { GroupTitle, RoomGlyph } from "../group/header.ts"
 import { ThreadsControl } from "../thread/threads.ts"
 import { PersonAvatar, WhoAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
@@ -92,7 +92,7 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
               .class(
                 "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--muted)]",
               )
-              .children(Icon(h, "hash", 20)),
+              .children(RoomGlyph(h, room?.icon ?? null, 20)),
             h.div
               .class("min-w-0")
               .children(

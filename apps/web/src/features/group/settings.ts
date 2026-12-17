@@ -1,3 +1,4 @@
+import { RoomGlyph } from "./header.ts"
 import { isRoomName } from "@nawah/client"
 import { isBotMember } from "@nawah/contracts"
 import { memberCount } from "../conversation/members.ts"
@@ -160,14 +161,29 @@ const Members = (h: H, model: Model, s: S) => {
 /** A card like SettingsGroup, but rows may open a menu, so nothing clips; rows round their own corners. */
 const RoomsCard = (
   h: H,
-  o: { readonly key: string; readonly title?: string | undefined; readonly label: string },
+  o: {
+    readonly key: string
+    readonly title?: string | undefined
+    readonly label: string
+    readonly action?: View.Input<Message>
+  },
   ...rows: ReadonlyArray<View.Input<Message>>
 ) =>
   h.section
     .key(o.key)
     .attr("aria-label", o.label)
     .children(
-      o.title ? h.h3.class("px-1 pb-2 text-[13px] font-medium text-[var(--muted)]").children(o.title) : null,
+      o.title
+        ? h.div
+            .class("flex items-center gap-1 px-1 pb-2")
+            .children(
+              h.h3
+                .attr("dir", "auto")
+                .class("min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--muted)]")
+                .children(o.title),
+              o.action ?? null,
+            )
+        : null,
       h.ul
         .class(
           "rounded-xl border border-[var(--rule)] bg-[var(--bg)] shadow-xs [&>li]:border-b [&>li]:border-[var(--rule)] [&>li:last-child]:border-b-0 [&>li:first-child]:rounded-t-xl [&>li:last-child]:rounded-b-xl [&>li>*]:rounded-[inherit]",
@@ -219,9 +235,13 @@ const RoomMenu = (h: H, view: GroupView, s: S, siblings: ReadonlyArray<RoomRow>,
               Menu(h, t("roomOptions", { name: room.name }))
                 .class("absolute end-1.5 top-full mt-1")
                 .children(
-                  MenuItem(h, { label: t("editRoom"), icon: "edit" }).on(
+                  MenuItem(h, { label: t("roomEditTitle"), icon: "edit" }).on(
                     "click",
                     Message.ClickedEditRoom({ roomId: room.id }),
+                  ),
+                  MenuItem(h, { label: t("roomSettings"), icon: "gear" }).on(
+                    "click",
+                    Message.ClickedRoomSettings({ roomId: room.id }),
                   ),
                   up !== null ? MenuItem(h, { label: t("moveUp") }).on("click", move(room.sectionId, up)) : null,
                   down !== null ? MenuItem(h, { label: t("moveDown") }).on("click", move(room.sectionId, down)) : null,
@@ -253,12 +273,12 @@ const RoomEditRow = (h: H, model: Model, s: S, r: RoomRow) => {
   const unchanged = edit.name === r.room.name && edit.topic.trim() === (r.room.topic ?? "")
   return h.li.key(r.room.id).children(
     h.form
-      .attr("aria-label", t("editRoom"))
+      .attr("aria-label", t("roomEditTitle"))
       .class("flex flex-wrap items-center gap-2 bg-[var(--surface-2)]/50 px-3.5 py-2.5")
       .on("submit", Message.SubmittedRoomEdit(), { preventDefault: true })
       .on("keydown", escapes(Message.CancelledRoomEdit()), { preventDefault: true })
       .children(
-        h.span.class("text-[var(--muted)]").children(Icon(h, "hash", 16)),
+        h.span.class("text-[var(--muted)]").children(RoomGlyph(h, r.room.icon, 16)),
         h.input
           .ref(RoomNameRef)
           .attrs({ "aria-label": t("roomName"), maxlength: "40", dir: "ltr", autocomplete: "off" })
@@ -292,7 +312,7 @@ const RoomLink = (h: H, view: GroupView, s: S, siblings: ReadonlyArray<RoomRow>,
         .children(
           h.span
             .class("flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-2)]")
-            .children(Icon(h, "hash", 16)),
+            .children(RoomGlyph(h, r.room.icon, 16)),
           h.span
             .class("min-w-0 flex-1")
             .children(
@@ -321,7 +341,7 @@ const AddSectionRow = (h: H, model: Model, s: S) => {
         h.form
           .attr("aria-label", t("addSection"))
           .class("flex items-center gap-2 px-3.5 py-2.5")
-          .on("submit", Message.SubmittedSection(), { preventDefault: true })
+          .on("submit", Message.SubmittedNewSection(), { preventDefault: true })
           .on("keydown", escapes(Message.CancelledSection()), { preventDefault: true })
           .children(
             h.span
@@ -340,7 +360,7 @@ const AddSectionRow = (h: H, model: Model, s: S) => {
               })
               .class(FIELD, "flex-1")
               .value(s.newSection)
-              .on("input", ({ value }) => Message.ChangedSectionName({ value })),
+              .on("input", ({ value }) => Message.ChangedNewSection({ value })),
             Tool(h, t("saveSection"), "check", { submit: true, accent: true })
               .attr("aria-busy", busy ? "true" : undefined)
               .disabled(name === "" || busy),
@@ -369,6 +389,19 @@ const Rooms = (h: H, model: Model, s: S, canEdit: boolean) => {
           key: sec.id ?? "none",
           title: sec.name ? `${sec.name} · ${rooms.length}` : undefined,
           label: sec.name ?? t("roomsTitle"),
+          // Rename or delete a Section in its own dialog.
+          action:
+            canEdit && sec.id !== null && sec.name !== null
+              ? h.button
+                  .attrs({
+                    type: "button",
+                    "aria-label": t("editSection", { name: sec.name }),
+                    title: t("editSection", { name: sec.name }),
+                  })
+                  .class("rounded-md p-1 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]")
+                  .on("click", Message.ClickedSectionSettings({ groupId: view.group.id, sectionId: sec.id }))
+                  .children(Icon(h, "edit", 13))
+              : null,
         },
         ...(rooms.length === 0
           ? [h.li.key("empty").class("px-3.5 py-3 text-sm text-[var(--muted)]").children(t("emptySection"))]

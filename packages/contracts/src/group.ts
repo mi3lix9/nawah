@@ -6,6 +6,8 @@ export const GroupName = Schema.String.check(Schema.isMinLength(1), Schema.isMax
 /** Any language, spaces inside; 1–40 characters, no control characters, no space at either end. */
 export const RoomName = Schema.String.check(Schema.isPattern(/^[^\p{C}\s](?:[^\p{C}]{0,38}[^\p{C}\s])?$/u))
 export const RoomTopic = Schema.String.check(Schema.isMaxLength(250))
+/** A room's icon: one emoji (a family emoji is several code points), shown instead of #. */
+export const RoomIcon = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))
 export const SectionName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40))
 
 export const Group = Schema.Struct({
@@ -38,6 +40,8 @@ export const Room = Schema.Struct({
   conversationId: ConversationId,
   name: RoomName,
   topic: Schema.NullOr(RoomTopic),
+  /** null shows the # icon. */
+  icon: Schema.NullOr(RoomIcon),
   position: Schema.Number,
   kind: Schema.Literal("chat"),
 })

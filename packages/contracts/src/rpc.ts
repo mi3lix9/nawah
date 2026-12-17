@@ -25,6 +25,7 @@ import {
   Invite,
   InvitePreview,
   Room,
+  RoomIcon,
   RoomName,
   RoomTopic,
   RoomWithUnread,
@@ -130,12 +131,33 @@ export class NawahRpcs extends RpcGroup.make(
   ),
   rpc("groups.members", { groupId: GroupId }, ConversationMembers),
   rpc("groups.createSection", { groupId: GroupId, name: SectionName }, Section),
+  /** Owner or admin. Pushes GroupChanged. */
+  rpc("groups.updateSection", { sectionId: SectionId, name: SectionName }, Section),
+  /** Owner or admin. Its rooms stay, with no section. Pushes GroupChanged. */
+  rpc("groups.deleteSection", { sectionId: SectionId }, Schema.Void),
   rpc(
     "groups.createRoom",
-    { groupId: GroupId, name: RoomName, sectionId: Schema.NullOr(SectionId), topic: Schema.NullOr(RoomTopic) },
+    {
+      groupId: GroupId,
+      name: RoomName,
+      sectionId: Schema.NullOr(SectionId),
+      topic: Schema.NullOr(RoomTopic),
+      /** Optional, so apps from before icons still create rooms (no icon). */
+      icon: Schema.optionalKey(Schema.NullOr(RoomIcon)),
+    },
     Room,
   ),
-  rpc("groups.updateRoom", { roomId: RoomId, name: RoomName, topic: Schema.NullOr(RoomTopic) }, Room),
+  rpc(
+    "groups.updateRoom",
+    /** A missing `icon` keeps the room's icon (apps from before icons); null removes it. */
+    {
+      roomId: RoomId,
+      name: RoomName,
+      topic: Schema.NullOr(RoomTopic),
+      icon: Schema.optionalKey(Schema.NullOr(RoomIcon)),
+    },
+    Room,
+  ),
   rpc("groups.moveRoom", { roomId: RoomId, sectionId: Schema.NullOr(SectionId), position: Schema.Number }, Room),
   rpc(
     "groups.createInvite",

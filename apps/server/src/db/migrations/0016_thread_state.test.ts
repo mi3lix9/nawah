@@ -28,10 +28,10 @@ const migrate = (url: string, upTo: string) =>
     Effect.provide(PgClient.layer({ url: Redacted.make(url), maxConnections: 1 })),
   )
 
-it.effect("0015 backfills thread reads: seen threads stay read, reply authors keep theirs, the rest stays unread", () =>
+it.effect("0016 backfills thread reads: seen threads stay read, reply authors keep theirs, the rest stays unread", () =>
   Effect.gen(function* () {
     const url = yield* freshDb
-    yield* migrate(url, "0015")
+    yield* migrate(url, "0016")
     const rows = yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       for (const [id, handle] of [
@@ -53,7 +53,7 @@ it.effect("0015 backfills thread reads: seen threads stay read, reply authors ke
       // ann read it all; ben read to 4 (ben's own reply counts, cy's seq 5 not seen); cy: nothing read, cy replied; dee: nothing.
       yield* sql`INSERT INTO participants (conversation_id, member_id, last_read_seq, last_mention_seq) VALUES
         ('c_1', 'p_ann', 5, 0), ('c_1', 'p_ben', 4, 0), ('c_1', 'p_cy', 0, 0), ('c_1', 'p_dee', 0, 0)`
-      yield* migrate(url, "0016")
+      yield* migrate(url, "0017")
       const reads = yield* sql<{ member_id: string; read_seq: number }>`
         SELECT member_id, read_seq FROM thread_reads WHERE root_id = 'm_1' ORDER BY member_id`
       const unread = yield* sql<{ member_id: string; unread: boolean }>`

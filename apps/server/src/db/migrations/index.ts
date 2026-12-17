@@ -12,8 +12,9 @@ import { sessions } from "./0011_sessions.ts"
 import { receipts } from "./0012_receipts.ts"
 import { receiptLogPruneIndex } from "./0013_receipt_log_prune_index.ts"
 import { botModeQuestions } from "./0014_bot_mode_questions.ts"
-import { threadState } from "./0015_thread_state.ts"
-import { botChatMode } from "./0016_bot_chat_mode.ts"
+import { roomIcons } from "./0015_room_icons.ts"
+import { threadState } from "./0016_thread_state.ts"
+import { botChatMode } from "./0017_bot_chat_mode.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -30,6 +31,7 @@ export const migrations = {
   "0012_receipts": receipts,
   "0013_receipt_log_prune_index": receiptLogPruneIndex,
   "0014_bot_mode_questions": botModeQuestions,
-  "0015_thread_state": threadState,
-  "0016_bot_chat_mode": botChatMode,
+  "0015_room_icons": roomIcons,
+  "0016_thread_state": threadState,
+  "0017_bot_chat_mode": botChatMode,
 }
