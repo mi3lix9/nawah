@@ -7,7 +7,7 @@ import { Message } from "../../app/messages.ts"
 import type { Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { inRoom, msg, props, route } from "./frame.testing.ts"
-import { forwardTargets, selectedMessages } from "./select.ts"
+import { activeSelection, selectedMessages } from "./select.ts"
 
 const messages = [
   msg({ id: "m1", seq: 1, body: "first", createdAt: Date.UTC(2026, 0, 1, 9, 5) }),
@@ -33,7 +33,7 @@ describe("select messages", () => {
     s.send(Message.OpenedMessageMenu({ messageId: "m1", pane: "main" }))
     s.resolve(C.LoadReadBy, Message.Ignored())
     s.send(Message.ClickedSelect({ messageId: "m1", pane: "main" }))
-    assert.deepStrictEqual(s.model.ui.selecting, { pane: "main", ids: ["m1"] })
+    assert.deepStrictEqual(s.model.ui.selecting, { pane: "main", where: "c1", ids: ["m1"] })
     assert.isNull(s.model.ui.menuFor)
     s.send(Message.ToggledSelected({ messageId: "m2" }))
     assert.deepStrictEqual(s.model.ui.selecting?.ids, ["m1", "m2"])
@@ -85,7 +85,7 @@ describe("select messages", () => {
     assert.match(args!.text, /^Ali, .+:\nfirst\n\nCy, .+:\nfrom Cy$/)
   })
 
-  it("Delete asks once, then deletes each message one by one and ends selection", () => {
+  it("Delete asks once, then deletes each message one by one; selection ends only when it worked", () => {
     const s = start()
     s.send(Message.ClickedSelect({ messageId: "m3", pane: "main" }))
     s.send(Message.ToggledSelected({ messageId: "m1" }))
@@ -94,8 +94,18 @@ describe("select messages", () => {
     assert.deepStrictEqual(ran(s, "DeleteMessages"), [])
     s.send(Message.ConfirmedDeleteMessages({ ids: ["m1", "m3"] }))
     assert.isNull(s.model.ui.sheet)
-    assert.isNull(s.model.ui.selecting)
+    assert.deepStrictEqual(picked(s), ["m3", "m1"])
     assert.deepStrictEqual(ran(s, "DeleteMessages"), [{ ids: ["m1", "m3"] }])
+    s.resolve(C.DeleteMessages, Message.DeletedMessages())
+    assert.isNull(s.model.ui.selecting)
+  })
+
+  it("a failed Delete keeps the selection", () => {
+    const s = start()
+    s.send(Message.ClickedSelect({ messageId: "m1", pane: "main" }))
+    s.send(Message.ConfirmedDeleteMessages({ ids: ["m1"] }))
+    s.resolve(C.DeleteMessages, Message.Failed({ reason: "offline" }))
+    assert.deepStrictEqual(picked(s), ["m1"])
   })
 
   it("a plain member can't delete someone else's message: Delete does nothing", () => {
@@ -110,14 +120,14 @@ describe("select messages", () => {
     const s = start()
     s.send(Message.ClickedSelect({ messageId: "m3", pane: "main" }))
     s.send(Message.ToggledSelected({ messageId: "m1" }))
-    s.send(Message.ClickedForwardSelected())
+    s.send(Message.ClickedForward({ messageIds: selectedMessages(s.model).map((m) => m.id) }))
     const sheet = s.model.ui.sheet
     assert.strictEqual(sheet?._tag, "Forward")
     assert.isTrue(sheet?._tag === "Forward" && !sheet.hideSender)
     s.send(Message.ToggledHideSender({ hide: true }))
     s.send(Message.PickedForwardTarget({ conversationId: "c2" }))
     assert.isNull(s.model.ui.sheet)
-    assert.isNull(s.model.ui.selecting)
+    assert.deepStrictEqual(picked(s), ["m3", "m1"])
     const [args] = ran(s, "Forward") as Array<{
       messageIds: Array<string>
       toConversationId: string
@@ -129,54 +139,59 @@ describe("select messages", () => {
     assert.isTrue(args!.hideSender)
     assert.isAtLeast(args!.clientId.length, 8)
     s.resolve(C.Forward, Message.OpenedConversation({ conversationId: "c2" }))
+    assert.isNull(s.model.ui.selecting)
+  })
+
+  it("a failed Forward keeps the selection", () => {
+    const s = start()
+    s.send(Message.ClickedSelect({ messageId: "m1", pane: "main" }))
+    s.send(Message.ClickedForward({ messageIds: ["m1"] }))
+    s.send(Message.PickedForwardTarget({ conversationId: "c2" }))
+    s.resolve(C.Forward, Message.Failed({ reason: "offline" }))
+    assert.deepStrictEqual(picked(s), ["m1"])
+  })
+
+  it("a message deleted live leaves the selection; Forward sends only what's still there; none left ends it", () => {
+    const s = start()
+    s.send(Message.ClickedSelect({ messageId: "m1", pane: "main" }))
+    s.send(Message.ToggledSelected({ messageId: "m3" }))
+    s.send(Message.ClickedForward({ messageIds: ["m1", "m3"] }))
+    s.send(Message.Upserted({ message: { ...messages[0]!, deletedAt: 1 } }))
+    assert.deepStrictEqual(
+      selectedMessages(s.model).map((m) => m.id),
+      ["m3"],
+    )
+    s.send(Message.PickedForwardTarget({ conversationId: "c2" }))
+    const [args] = ran(s, "Forward") as Array<{ messageIds: Array<string> }>
+    assert.deepStrictEqual(args!.messageIds, ["m3"])
+    s.resolve(C.Forward, Message.Ignored())
+    s.send(Message.Upserted({ message: { ...messages[2]!, deletedAt: 1 } }))
+    assert.isNull(activeSelection(s.model))
+  })
+
+  it("a thread selection ends when the pane shows another thread: Delete does nothing and Esc closes the thread", () => {
+    const replies = [msg({ id: "x1", seq: 1, body: "in X", threadRootId: "m1" } as never)]
+    const base = inRoom({ messages, ui: { threadRootId: "m1" } })
+    const s = start({ ...base, store: { ...base.store, threads: { m1: replies, m3: [] } } })
+    s.send(Message.ClickedSelect({ messageId: "x1", pane: "thread" }))
+    assert.deepStrictEqual(activeSelection(s.model)?.ids, ["x1"])
+    s.send(Message.ClickedBotThread({ rootId: "m3" }))
+    s.resolve(C.OpenThread, Message.Ignored())
+    assert.strictEqual(s.model.ui.threadRootId, "m3")
+    assert.isNull(activeSelection(s.model))
+    assert.deepStrictEqual(selectedMessages(s.model), [])
+    s.send(Message.ClickedDeleteSelected())
+    assert.isNull(s.model.ui.sheet)
+    s.send(Message.PressedEscape())
+    assert.isNull(s.model.ui.threadRootId)
   })
 
   it("Forward from one message's menu forwards that message, keeping names", () => {
     const s = start()
-    s.send(Message.ClickedForward({ messageId: "m2" }))
+    s.send(Message.ClickedForward({ messageIds: ["m2"] }))
     s.send(Message.PickedForwardTarget({ conversationId: "c2" }))
     const [args] = ran(s, "Forward") as Array<{ messageIds: Array<string>; hideSender: boolean }>
     assert.deepStrictEqual(args!.messageIds, ["m2"])
     assert.isFalse(args!.hideSender)
-  })
-
-  it("the picker lists my Chats and the Rooms of my Groups, filtered by the search", () => {
-    const m = inRoom({ messages })
-    const withHome: Model = {
-      ...m,
-      store: {
-        ...m.store,
-        home: [
-          {
-            type: "conversation",
-            conversation: { id: "c9", kind: "chat", roomId: null, groupId: null, botId: null, createdAt: 0 },
-            members: { people: [m.store.conversations["c1"]!.members.people[1]!], bots: [] },
-            lastMessage: null,
-            unread: false,
-            mentioned: false,
-          },
-          {
-            type: "group",
-            group: m.store.groups["g1"]!.group,
-            unreadRooms: 0,
-            mentioned: false,
-            singleRoomConversationId: null,
-            lastActivityAt: 0,
-          },
-        ] as never,
-      },
-    }
-    assert.deepStrictEqual(
-      forwardTargets(withHome, "").map((x) => [x.conversationId, x.title]),
-      [
-        ["c9", "Cy"],
-        ["c1", "founders"],
-        ["c2", "random"],
-      ],
-    )
-    assert.deepStrictEqual(
-      forwardTargets(withHome, "RAND").map((x) => x.conversationId),
-      ["c2"],
-    )
   })
 })

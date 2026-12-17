@@ -56,7 +56,7 @@ import { PersonAvatar, WhoAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
 import { MembersButton } from "./members.ts"
 import { SearchField } from "./search.ts"
-import { CheckCircle, SelectBar } from "./select.ts"
+import { activeSelection, CheckCircle, SelectBar } from "./select.ts"
 import { BackPill, RoomCrumbs, ThreadCrumb, TopBar } from "./topbar.ts"
 import { BotChatHeader } from "../bot/chat.ts"
 import { Swipe } from "../../platform/swipe.ts"
@@ -501,7 +501,7 @@ const MessageMenu = (
         case "copy":
           return Message.ClickedCopy({ text: m.body })
         case "forward":
-          return Message.ClickedForward({ messageId: m.id })
+          return Message.ClickedForward({ messageIds: [m.id] })
         case "select":
           return Message.ClickedSelect({ messageId: m.id, pane })
         case "edit":
@@ -708,7 +708,8 @@ export const MessageRow = (
   const named = room && !mine
   const bubbled = inBubble(model, m)
   // Selecting in this flow: no menu or hover bar, and a click anywhere on the row picks it (Telegram).
-  const selecting = model.ui.selecting?.pane === (o.inThread ? "thread" : "main") ? model.ui.selecting : null
+  const active = activeSelection(model)
+  const selecting = active?.pane === (o.inThread ? "thread" : "main") ? active : null
   const pickable = selecting !== null && selectable(m)
   const picked = pickable && selecting.ids.includes(m.id)
   const row = (mm: MenuParts | null, popup: View.Content<Message> | null, open: boolean) =>
@@ -1328,7 +1329,7 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
     .attr("aria-label", t("conversation"))
     .class("glass-frame flex min-h-0 min-w-0 flex-1 flex-col")
     .children(
-      model.ui.selecting?.pane === "main" ? SelectBar(h, model, true) : ConversationHeader(h, model, view),
+      activeSelection(model)?.pane === "main" ? SelectBar(h, model, true) : ConversationHeader(h, model, view),
       bot ? NeedsYouStrip(h, model, bot) : null,
       // column-reverse keeps the newest message in view as more arrive; "none" leaves the plain background.
       h.div

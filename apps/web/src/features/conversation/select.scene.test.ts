@@ -19,7 +19,7 @@ const bar = Locator.attr("data-select-bar")
 const inBar = (name: string) => Locator.inside(bar, HtmlLocator.role("button", { name }))
 const row = (id: string) => Locator.attr("data-message-id", id)
 const selecting = (ids: Array<string>, o: Partial<Model["ui"]> = {}) =>
-  inRoom({ messages, ui: { selecting: { pane: "main", ids }, ...o } })
+  inRoom({ messages, ui: { selecting: { pane: "main", where: "c1", ids }, ...o } })
 const asMember = (m: Model): Model => {
   const g = m.store.groups["g1"]!
   return { ...m, store: { ...m.store, groups: { g1: { ...g, me: { ...g.me, role: "member" } } } } }

@@ -10,7 +10,7 @@ import { Composer, DayDivider, MessageList, MessageRow, PendingRow, TypingRow } 
 import { pendingIn, threadKey } from "../conversation/update.ts"
 import { t } from "../../i18n.ts"
 import { ClosedBanner, ThreadMenuButton } from "./threads.ts"
-import { SelectBar } from "../conversation/select.ts"
+import { activeSelection, SelectBar } from "../conversation/select.ts"
 
 type H = Html.H<Message>
 
@@ -102,7 +102,7 @@ export const ThreadPanel = (
               ? Message.NudgedThreadEdge({ by: (k.key === "ArrowLeft") === !rtl ? 20 : -20 })
               : undefined,
           ),
-    model.ui.selecting?.pane === "thread"
+    activeSelection(model)?.pane === "thread"
       ? SelectBar(h, model, full !== undefined)
       : full
         ? renameForm
