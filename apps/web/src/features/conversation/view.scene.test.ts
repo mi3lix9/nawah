@@ -8,6 +8,7 @@ import * as C from "../../app/commands.ts"
 import { Message } from "../../app/messages.ts"
 import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
+import { LiveEditor } from "./editor.ts"
 import { ackComposers } from "./editor.testing.ts"
 
 // QA: a 20,000-character edit blanked the page. Over MAX_BODY, Save and Send wait.
@@ -496,6 +497,26 @@ describe("reply to a message", () => {
       s.expect(strip).toHaveText(/Replying to Sara\s*Dinner at 8\? Or 9/)
       s.click(HtmlLocator.role("button", { name: "Cancel reply" }))
       s.expect(strip).toBeAbsent()
+    }),
+  )
+
+  it.effect("a thread reply also sent to the room names its thread inside the bubble and opens it", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const root = { ...theirs, replyCount: 4 } as ChatMessage
+      const reply = { ...mine, id: "m_t", body: "look", threadRootId: "m_s", alsoSentToRoom: true } as ChatMessage
+      ackComposers(s, withList([root, reply]))
+      const card = Locator.attr("data-thread-quote")
+      s.expect(card).toHaveText(/Thread · Sara\s*4 replies\s*Dinner at 8\? Or 9/)
+      s.expect(Locator.text("Replied in a thread")).toBeAbsent()
+      s.click(card)
+        .expectExact(C.OpenThread.make({ rootId: "m_s" }), C.MarkThreadRead.make({ rootId: "m_s" }))
+        .resolve(C.OpenThread, Message.Ignored())
+        .resolve(C.MarkThreadRead, Message.Interacted())
+      s.expectMount(
+        Locator.inside(Locator.attr("data-pane", "thread"), Locator.attr("contenteditable")),
+        LiveEditor({ key: "t:m_s", text: "", sel: null, picking: false, multiline: false }),
+      )
     }),
   )
 
