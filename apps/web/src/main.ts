@@ -86,5 +86,4 @@ void backend.then((client) =>
 
 // Installable PWA: the service worker caches the app shell. T3 desktop serves the build from t3code://, where
 // service workers don't exist.
-if (!isT3Desktop())
-  void import("virtual:pwa-register").then(({ registerSW }) => registerSW({ immediate: true }))
+if (!isT3Desktop()) void import("virtual:pwa-register").then(({ registerSW }) => registerSW({ immediate: true }))
