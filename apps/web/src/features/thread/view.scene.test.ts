@@ -38,6 +38,7 @@ const msg = (over: Partial<Record<keyof ChatMessage, unknown>>) =>
     ref: null,
     threadRootId: null,
     alsoSentToRoom: false,
+    replyTo: null,
     mentions: [],
     reactions: [],
     replyCount: 0,

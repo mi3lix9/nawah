@@ -20,6 +20,7 @@ export const Pending = Schema.Struct({
   body: Schema.String,
   threadRootId: Schema.NullOr(Schema.String),
   alsoSentToRoom: Schema.Boolean,
+  replyToId: Schema.NullOr(Schema.String),
   failed: Schema.Boolean,
 })
 export type Pending = typeof Pending.Type
@@ -58,6 +59,8 @@ export const Ui = Schema.Struct({
   /** Composer drafts by key: a conversation id, or `t:<rootId>` for a thread. */
   drafts: Schema.Record(Schema.String, Schema.String),
   alsoSendToRoom: Schema.Boolean,
+  /** The message each composer replies to, by draft key; sent with the draft. */
+  replyingTo: Schema.Record(Schema.String, Schema.String),
   /** The selection in a composer, by draft key; x/y place the format menu over it. */
   selection: Schema.NullOr(
     Schema.Struct({ key: Schema.String, start: Schema.Number, end: Schema.Number, x: Schema.Number, y: Schema.Number }),
@@ -158,6 +161,7 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number, th
   nextClient: 0,
   drafts: {},
   alsoSendToRoom: false,
+  replyingTo: {},
   selection: null,
   fullEditor: null,
   emoji: null,

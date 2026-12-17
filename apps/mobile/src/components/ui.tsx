@@ -13,6 +13,7 @@ const icons = {
   logout: { ios: "rectangle.portrait.and.arrow.right", android: "logout" },
   copy: { ios: "doc.on.doc", android: "content_copy" },
   check: { ios: "checkmark", android: "check" },
+  reply: { ios: "arrowshape.turn.up.left", android: "reply" },
   thread: { ios: "bubble.left.and.text.bubble.right", android: "forum" },
   send: { ios: "arrow.up", android: "send" },
   wrench: { ios: "wrench.and.screwdriver", android: "build" },

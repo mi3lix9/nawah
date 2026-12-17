@@ -41,7 +41,9 @@ import {
   retrySend,
   sendFailed,
   sendSucceeded,
+  setReplyTo,
   submitDraft,
+  threadKey,
 } from "../features/conversation/update.ts"
 import { photoKey } from "../features/group/photo.ts"
 import { view } from "../shell/view.ts"
@@ -367,7 +369,12 @@ export const App = Html.component({
       if (u.groupMenu) return $.evolve({ ui: { ...u, groupMenu: false } })
       if (u.editing) return $.evolve({ ui: { ...u, editing: null } })
       if (u.threadRename !== null) return $.evolve({ ui: { ...u, threadRename: null } })
+      // A reply target is cancelled before its pane closes.
+      if (u.threadRootId && u.replyingTo[threadKey(u.threadRootId)])
+        return $.set(setReplyTo($.model, threadKey(u.threadRootId), null))
       if (u.threadRootId) return $.evolve({ ui: { ...u, threadRootId: null } })
+      const main = openConversationId($.model)
+      if (main && u.replyingTo[main]) return $.set(setReplyTo($.model, main, null))
       return $.model
     },
     Failed: ($, { reason, busy }) => {
@@ -670,6 +677,14 @@ export const App = Html.component({
         : $.model
     },
     ToggledAlsoSend: ($) => $.evolve({ ui: (u) => ({ ...u, alsoSendToRoom: !u.alsoSendToRoom }) }),
+    ClickedReply: ($, { draftKey, messageId }) => {
+      const model = setReplyTo($.model, draftKey, messageId)
+      return $.set({ ...model, ui: { ...model.ui, menuFor: null } }).run(
+        C.FocusComposer.make({ pane: draftKey.startsWith("t:") ? "thread" : "main" }),
+      )
+    },
+    ClickedCancelReply: ($, { draftKey }) => $.set(setReplyTo($.model, draftKey, null)),
+    ClickedQuote: ($, { messageId, pane }) => $.run(C.ShowMessage.make({ messageId, pane })),
     Sent: ($, { clientId, message }) => {
       const model = sendSucceeded($.model, clientId, message)
       const kind = model.store.conversations[message.conversationId]?.conversation.kind
@@ -725,7 +740,8 @@ export const App = Html.component({
         C.RenameThread.make({ rootId: root.id, title: title || null }),
       )
     },
-    ClickedNewThread: ($) => $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }).run(C.FocusComposer.make()),
+    ClickedNewThread: ($) =>
+      $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }).run(C.FocusComposer.make({ pane: "main" })),
     ToggledMessageMenu: ($, { messageId }) =>
       $.evolve({ ui: (u) => ({ ...u, menuFor: u.menuFor === messageId ? null : messageId }) }),
     ClickedEdit: ($, { messageId }) => {

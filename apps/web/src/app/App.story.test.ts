@@ -279,6 +279,7 @@ const msg = (over: Record<string, unknown>) =>
     body: "hi",
     threadRootId: null,
     alsoSentToRoom: false,
+    replyTo: null,
     mentions: [],
     reactions: [],
     replyCount: 0,
@@ -378,6 +379,19 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
     const s = signedIn(botRoute, (m) => ({ ...m, ui: { ...m.ui, threadRootId: "m_busy" } }))
     s.send(Message.ClickedNewThread()).expectExact(C.FocusComposer)
     assert.isNull(s.model.ui.threadRootId)
+  })
+
+  it("Esc cancels the thread's reply before closing it, then the main one", () => {
+    const s = signedIn(botRoute, (m) => ({
+      ...m,
+      ui: { ...m.ui, threadRootId: "m_busy", replyingTo: { c_bot: "m_a", "t:m_busy": "m_b" } },
+    }))
+    s.send(Message.PressedEscape())
+    assert.deepStrictEqual(s.model.ui.replyingTo, { c_bot: "m_a" })
+    assert.strictEqual(s.model.ui.threadRootId, "m_busy")
+    s.send(Message.PressedEscape()).send(Message.PressedEscape())
+    assert.isNull(s.model.ui.threadRootId)
+    assert.deepStrictEqual(s.model.ui.replyingTo, {})
   })
 
   it("a thread whose approvals I can't see yet loads them (decided cards after a reload)", () => {

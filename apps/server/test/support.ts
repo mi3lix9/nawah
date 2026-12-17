@@ -58,7 +58,12 @@ export const send = (
   author: PersonId,
   conversationId: ConversationId,
   body: string,
-  opts: { clientId?: string; threadRootId?: MessageId | null; alsoSentToRoom?: boolean } = {},
+  opts: {
+    clientId?: string
+    threadRootId?: MessageId | null
+    alsoSentToRoom?: boolean
+    replyToId?: MessageId | null
+  } = {},
 ) =>
   Effect.gen(function* () {
     const client = yield* Conversation.client
@@ -69,6 +74,7 @@ export const send = (
       clientId: opts.clientId ?? null,
       threadRootId: opts.threadRootId ?? null,
       alsoSentToRoom: opts.alsoSentToRoom ?? false,
+      replyToId: opts.replyToId ?? null,
     })) as Message
   })
 

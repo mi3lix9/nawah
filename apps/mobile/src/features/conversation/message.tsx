@@ -12,7 +12,7 @@ import { type Colors, useColors } from "../../theme.ts"
 import { threadHref, useActions } from "./hooks.ts"
 import { Markdown, type Tone } from "./markdown.tsx"
 import { mentionHandles } from "./marks.ts"
-import { approvalCard, bubbleSide, repliesLabel, stepsChipWords, stepsOf, type Pending } from "./logic.ts"
+import { approvalCard, bubbleSide, repliesLabel, replyQuote, stepsChipWords, stepsOf, type Pending } from "./logic.ts"
 
 /** My bubble draws on the accent; everyone else's on the surface. */
 const useTone = (side: "me" | "other"): Tone => {
@@ -44,12 +44,17 @@ export const MessageRow = ({
   grouped,
   inThread,
   onLongPress,
+  onQuote,
+  highlight = false,
 }: {
   store: Store
   m: Message
   grouped: boolean
   inThread: boolean
   onLongPress: (m: Message) => void
+  /** Tapping a reply's quote: show the quoted message. */
+  onQuote?: (id: string) => void
+  highlight?: boolean
 }) => {
   const c = useColors()
   const actions = useActions()
@@ -65,7 +70,7 @@ export const MessageRow = ({
       accessible={false}
       onLongPress={canAct ? () => onLongPress(m) : undefined}
       delayLongPress={350}
-      style={[s.row, grouped ? s.grouped : s.first, mine && s.rowMine]}
+      style={[s.row, grouped ? s.grouped : s.first, mine && s.rowMine, highlight && { backgroundColor: c.accentSoft }]}
     >
       {mine ? null : (
         <View style={s.gutter}>
@@ -102,6 +107,9 @@ export const MessageRow = ({
             side === "card" ? null : [s.bubble, mine ? { backgroundColor: c.accent } : { backgroundColor: c.surface2 }]
           }
         >
+          {m.replyTo && m.deletedAt === null ? (
+            <Quote store={store} m={m} side={side === "me" ? "me" : "other"} onPress={onQuote} />
+          ) : null}
           <Body store={store} m={m} side={side === "me" ? "me" : "other"} />
         </View>
         {m.reactions.length > 0 ? (
@@ -164,6 +172,28 @@ const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "othe
         </Text>
       ) : null}
     </>
+  )
+}
+
+/** Above a reply's body: the quoted message's author and one line of it. */
+const Quote = (p: { store: Store; m: Message; side: "me" | "other"; onPress?: (id: string) => void }) => {
+  const tone = useTone(p.side)
+  const replyTo = p.m.replyTo!
+  const q = replyQuote(p.store, replyTo)
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Reply to ${q.name}: ${q.text}`}
+      onPress={() => p.onPress?.(replyTo.id)}
+      style={[s.quote, { borderColor: tone.rule, backgroundColor: tone.codeBg }]}
+    >
+      <Text numberOfLines={1} style={[s.quoteName, { color: tone.ink }]}>
+        {q.name}
+      </Text>
+      <Text numberOfLines={1} style={[s.quoteText, { color: tone.muted }, q.deleted && { fontStyle: "italic" }]}>
+        {q.text}
+      </Text>
+    </Pressable>
   )
 }
 
@@ -352,6 +382,16 @@ const s = StyleSheet.create({
   time: { fontSize: 12 },
   body: { fontSize: 15, lineHeight: 22 },
   small: { fontSize: 12 },
+  quote: {
+    borderLeftWidth: 3,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    marginTop: 2,
+    marginBottom: 4,
+  },
+  quoteName: { fontSize: 13, fontWeight: "600" },
+  quoteText: { fontSize: 13 },
   reactions: { flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: 4 },
   reaction: {
     flexDirection: "row",

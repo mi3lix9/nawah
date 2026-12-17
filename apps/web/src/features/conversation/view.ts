@@ -1,4 +1,4 @@
-import { MAX_BODY, type Message as ChatMessage } from "@nawah/contracts"
+import { MAX_BODY, type Message as ChatMessage, type ReplyTo } from "@nawah/contracts"
 import { BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -24,7 +24,16 @@ import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
 import { GroupAvatar, PersonAvatar, WhoAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
 import { Markdown, mentionedHandles } from "./markdown.ts"
-import { draftTarget, mentionCandidates, mentionMembers, mentionQuery, overLimit, pendingIn } from "./update.ts"
+import {
+  draftTarget,
+  findMessage,
+  mentionCandidates,
+  mentionMembers,
+  mentionQuery,
+  overLimit,
+  pendingIn,
+  threadKey,
+} from "./update.ts"
 
 type H = Html.H<Message>
 
@@ -112,6 +121,27 @@ const Reactions = (h: H, model: Model, m: ChatMessage) =>
         }),
       )
 
+/** The composer a reply to `m` goes in: its thread's when shown in a thread pane, else the main one. */
+const replyKey = (m: ChatMessage, inThread: boolean) =>
+  inThread ? threadKey(m.threadRootId ?? m.id) : (m.conversationId as string)
+
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
+
+/** The quoted message above a reply's body; it shows the original in `pane` when clicked. */
+const Quote = (h: H, model: Model, q: ReplyTo, pane: "main" | "thread") =>
+  h.button
+    .attrs({ type: "button", "aria-label": `Show the message from ${whoOf(directory(model.store), q.authorId).name}` })
+    .class(
+      "flex w-full min-w-0 flex-col rounded-lg border-l-2 border-current bg-[color-mix(in_srgb,currentColor_10%,transparent)] px-2 py-1 text-left text-[13px] leading-snug hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
+    )
+    .on("click", Message.ClickedQuote({ messageId: q.id, pane }))
+    .children(
+      h.span.class("truncate font-semibold").children(whoOf(directory(model.store), q.authorId).name),
+      q.deleted
+        ? h.span.class("italic opacity-75").children("Message deleted")
+        : h.span.class("truncate opacity-80").children(oneLine(q.excerpt)),
+    )
+
 const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: boolean, mine: boolean) => {
   const open = model.ui.menuFor === m.id
   return h.div
@@ -129,6 +159,9 @@ const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: 
         .class("h-7 w-7 rounded-full text-sm hover:bg-[var(--hover)]")
         .on("click", Message.ClickedReact({ messageId: m.id, emoji: "👍", on: true }))
         .children("👍"),
+      IconButton(h, { label: "Reply", icon: "reply", size: 16 })
+        .class("h-7 w-7")
+        .on("click", Message.ClickedReply({ draftKey: replyKey(m, inThread), messageId: m.id })),
       inThread
         ? null
         : IconButton(h, { label: "Reply in thread", icon: "thread", size: 16 })
@@ -177,7 +210,7 @@ const TooLong = (h: H, text: string) =>
         )
     : null
 
-const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean) => {
+const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean, inThread: boolean) => {
   if (m.deletedAt !== null)
     return h.p
       .class("rounded-2xl border border-[var(--rule)] px-3 py-1.5 text-sm text-[var(--muted)] italic")
@@ -214,6 +247,7 @@ const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean)
   return Bubble(h, mine, first)
     .class(m.streaming && "caret")
     .children(
+      m.replyTo ? Quote(h, model, m.replyTo, inThread ? "thread" : "main") : null,
       Markdown(h, parseMarkdown(m.body), mentionedHandles(m.body, m.mentions)),
       m.editedAt !== null ? h.span.class("text-xs opacity-70").children("(edited)") : null,
     )
@@ -245,6 +279,7 @@ export const MessageRow = (
       "aria-label": `${who.name}, ${timeLabel(m.createdAt)}`,
       "aria-current": !o.inThread && model.ui.threadRootId === m.id ? "true" : undefined,
       "data-side": mine ? "me" : "other",
+      "data-message-id": m.id,
     })
     .class(
       "group relative flex gap-2 px-4",
@@ -278,7 +313,7 @@ export const MessageRow = (
                   who.bot ? BotBadge(h) : null,
                   h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),
                 ),
-          Body(h, model, m, mine, !o.grouped),
+          Body(h, model, m, mine, !o.grouped, o.inThread),
           Reactions(h, model, m),
           m.kind === "bot-reply" ? (o.inThread ? StepsDetails(h, model, m) : StepsChip(h, model, m)) : null,
           m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread
@@ -304,13 +339,26 @@ export const MessageRow = (
     )
 }
 
-export const PendingRow = (h: H, p: Pending) =>
-  h.li
+const replyToOf = (model: Model, messageId: string): ReplyTo | null => {
+  const q = findMessage(model, messageId)
+  return q
+    ? { id: q.id, authorId: q.authorId, excerpt: q.deletedAt === null ? q.body : "", deleted: q.deletedAt !== null }
+    : null
+}
+
+export const PendingRow = (h: H, model: Model, p: Pending) => {
+  const quoted = p.replyToId ? replyToOf(model, p.replyToId) : null
+  return h.li
     .key(p.clientId)
     .attr("data-side", "me")
     .class("flex flex-col items-end gap-0.5 px-4 py-0.5 opacity-70")
     .children(
-      Bubble(h, true, false).class("max-w-[min(85%,42rem)] whitespace-pre-wrap").children(p.body),
+      Bubble(h, true, false)
+        .class("max-w-[min(85%,42rem)]")
+        .children(
+          quoted ? Quote(h, model, quoted, p.threadRootId ? "thread" : "main") : null,
+          h.span.class("whitespace-pre-wrap").children(p.body),
+        ),
       p.failed
         ? h.p.class("text-xs text-[var(--danger)]").children(
             "Not sent · ",
@@ -322,6 +370,34 @@ export const PendingRow = (h: H, p: Pending) =>
           )
         : h.p.class("text-xs text-[var(--muted)]").children("Sending…"),
     )
+}
+
+/** Above the composer while it replies to a message: who and what, and ✕ to cancel (Esc too). */
+const ReplyStrip = (h: H, model: Model, draftKey: string) => {
+  const id = model.ui.replyingTo[draftKey]
+  if (!id) return null
+  const q = replyToOf(model, id)
+  return h.div
+    .attrs({ role: "status", "aria-label": "Reply" })
+    .class(
+      "mb-1.5 flex items-center gap-2 rounded-2xl border-l-2 border-[var(--accent)] bg-[var(--surface-2)] py-1.5 pr-1 pl-3",
+    )
+    .children(
+      Icon(h, "reply", 16),
+      h.div
+        .class("flex min-w-0 flex-1 flex-col text-[13px] leading-snug")
+        .children(
+          h.span
+            .class("font-semibold text-[var(--accent)]")
+            .children(`Replying to ${q ? whoOf(directory(model.store), q.authorId).name : "a message"}`),
+          q ? h.span.class("truncate text-[var(--ink-2)]").children(oneLine(q.excerpt) || "Message deleted") : null,
+        ),
+      IconButton(h, { label: "Cancel reply", icon: "close", size: 16 })
+        .class("h-7 w-7 shrink-0")
+        .on("click", Message.ClickedCancelReply({ draftKey })),
+    )
+}
+
 /** Day dividers and author grouping (same author, within 5 minutes, plain messages). */
 export const MessageList = (
   h: H,
@@ -625,19 +701,19 @@ export const Composer = (
             o.alsoSendLabel,
           )
       : null,
+    full ? null : ReplyStrip(h, model, o.draftKey),
     TooLong(h, draft),
     full
       ? // The full editor: a large panel over the page; the draft is the same one.
-        h.div
-          .class("fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4")
-          .children(
-            h.div
-              .attrs({ role: "dialog", "aria-modal": "true", "aria-label": "Write a message" })
-              .class(
-                "flex w-full max-w-3xl flex-col rounded-2xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
-              )
-              .children(outside, form),
-          )
+        h.div.class("fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4").children(
+          h.div
+            .attrs({ role: "dialog", "aria-modal": "true", "aria-label": "Write a message" })
+            .class(
+              "flex w-full max-w-3xl flex-col rounded-2xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
+            )
+            // In the dialog, so the overlay doesn't hide which message this replies to.
+            .children(outside, ReplyStrip(h, model, o.draftKey), form),
+        )
       : [outside, form],
   )
 }
@@ -680,7 +756,7 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
                   .children("No messages yet. Say hello 👋")
               : null,
             MessageList(h, model, list, { inThread: false }),
-            pendingIn(model, conversationId, null).map((p) => PendingRow(h, p)),
+            pendingIn(model, conversationId, null).map((p) => PendingRow(h, model, p)),
           ),
       ),
       TypingLine(h, model, conversationId),
