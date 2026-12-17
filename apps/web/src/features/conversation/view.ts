@@ -16,8 +16,10 @@ import {
   type Who,
   whoOf,
 } from "../../app/select.ts"
-import { sameId } from "../../client/live.ts"
-import type { ConversationView } from "../../client/store.ts"
+import { sameId, segments } from "@nawah/client"
+
+export { segments }
+import type { ConversationView } from "@nawah/client"
 import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip, StepsDetails } from "../bot/view.ts"
 import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
 import { draftTarget, mentionCandidates, mentionMembers, mentionQuery, overLimit, pendingIn } from "./update.ts"
@@ -25,31 +27,6 @@ import { draftTarget, mentionCandidates, mentionMembers, mentionQuery, overLimit
 type H = Html.H<Message>
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀"]
-const URL_RE = /(https?:\/\/[^\s<>()]+)/g
-
-/** Splits text into plain, link and @mention segments. Only the given spans are mentions. */
-export const segments = (body: string, spans: ReadonlyArray<{ start: number; end: number }>) => {
-  const out: Array<{ readonly kind: "text" | "link" | "mention"; readonly text: string }> = []
-  const pushText = (text: string) => {
-    let last = 0
-    for (const m of text.matchAll(URL_RE)) {
-      if (m.index > last) out.push({ kind: "text", text: text.slice(last, m.index) })
-      out.push({ kind: "link", text: m[0] })
-      last = m.index + m[0].length
-    }
-    if (last < text.length) out.push({ kind: "text", text: text.slice(last) })
-  }
-  let at = 0
-  for (const s of [...spans].sort((x, y) => x.start - y.start)) {
-    if (s.start < at) continue
-    pushText(body.slice(at, s.start))
-    out.push({ kind: "mention", text: body.slice(s.start, s.end) })
-    at = s.end
-  }
-  pushText(body.slice(at))
-  return out
-}
-
 /** Text with @mentions and links. Never HTML. */
 export const RichText = (h: H, body: string, mentions: ReadonlyArray<{ start: number; end: number }>) =>
   segments(body, mentions).map((s) =>

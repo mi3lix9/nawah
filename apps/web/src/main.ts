@@ -1,11 +1,12 @@
 import "./styles.css"
+import { layerReal } from "@nawah/client"
 import { Effect, Layer } from "effect"
 import { Router } from "effect/ui"
 import { BrowserHost, BrowserRouter } from "effect/ui/html"
 import { App } from "./app/App.ts"
 import type { Theme } from "./app/model.ts"
 import { AppRoute } from "./app/route.ts"
-import { readPref } from "./client/session.ts"
+import { localTokens, readPref } from "./client/session.ts"
 import { serverUrl } from "./platform/serverUrl.ts"
 import { isT3Desktop } from "./platform/t3.ts"
 
@@ -15,14 +16,14 @@ const theme: Theme = pref === "light" || pref === "dark" ? pref : "system"
 document.documentElement.dataset["theme"] = theme
 const listWidth = Number(readPref("listWidth")) || 340
 
-// The fake is a dynamic import, so it stays out of the production bundle unless the flag is set.
+// Only the fake is a dynamic import, so it stays out of the production bundle unless the flag is set.
 const backend: Promise<Layer.Layer<never>> = fake
-  ? import("./fake/backend.ts").then((m) => m.layerFake() as Layer.Layer<never>)
-  : import("./client/real.ts").then(
-      (m) =>
-        m.layerReal(
-          serverUrl({ env: import.meta.env["VITE_NAWAH_URL"], origin: location.origin, t3: isT3Desktop() }),
-        ) as Layer.Layer<never>,
+  ? import("@nawah/client/fake").then((m) => m.layerFake() as Layer.Layer<never>)
+  : Promise.resolve(
+      layerReal(
+        serverUrl({ env: import.meta.env["VITE_NAWAH_URL"], origin: location.origin, t3: isT3Desktop() }),
+        localTokens,
+      ) as Layer.Layer<never>,
     )
 
 const props = Router.props(AppRoute).pipe(

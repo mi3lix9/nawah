@@ -33,6 +33,7 @@
       "name": "@nawah/web",
       "version": "0.0.0",
       "dependencies": {
+        "@nawah/client": "workspace:*",
         "@nawah/contracts": "workspace:*",
         "@nawah/ui": "workspace:*",
         "effect": "catalog:",
@@ -45,6 +46,21 @@
         "tailwindcss": "4.3.5",
         "typescript": "catalog:",
         "vite": "8.4.0",
+        "vitest": "catalog:",
+      },
+    },
+    "packages/client": {
+      "name": "@nawah/client",
+      "version": "0.0.0",
+      "dependencies": {
+        "@nawah/contracts": "workspace:*",
+        "@nawah/ui": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@types/bun": "1.4.5",
+        "typescript": "catalog:",
         "vitest": "catalog:",
       },
     },
@@ -134,6 +150,8 @@
     "@js-sdsl/ordered-map": ["@js-sdsl/ordered-map@4.4.2", "", {}, "sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw=="],
 
     "@kwsites/file-exists": ["@kwsites/file-exists@1.1.1", "", { "dependencies": { "debug": "^4.1.1" } }, "sha512-m9/5YGR18lIwxSFDwfE3oA7bWuq9kdau6ugN4H2rJeyhFQZcG9AgSHkQtSD15a8WvTgfz9aikZMrKPHvbpqFiw=="],
+
+    "@nawah/client": ["@nawah/client@workspace:packages/client"],
 
     "@nawah/connector": ["@nawah/connector@workspace:packages/connector"],
 

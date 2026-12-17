@@ -27,6 +27,12 @@ export type LiveSignal =
   | { readonly _tag: "Ended" }
   | { readonly _tag: "Event"; readonly event: LiveEvent }
 
+/** Where one account's session token lives (browser storage on web, secure storage on mobile). */
+export interface TokenStore {
+  readonly get: Effect.Effect<string | null>
+  readonly set: (token: string | null) => Effect.Effect<void>
+}
+
 export interface SignUp {
   readonly email: string
   readonly password: string
@@ -38,8 +44,8 @@ export interface NawahClientShape {
   readonly mode: "real" | "fake"
   /** The Nawah server the connector command points at. */
   readonly serverUrl: string
-  /** The signed-in person from a stored session, if it is still valid. */
-  readonly restore: Effect.Effect<Person | null>
+  /** The signed-in person from a stored session; null when there is none or the server refused it. Fails (keeping the token) on other errors. */
+  readonly restore: Effect.Effect<Person | null, ClientFailure>
   readonly signIn: (input: { readonly email: string; readonly password: string }) => Effect.Effect<Person, AuthFailed>
   readonly signUp: (input: SignUp) => Effect.Effect<Person, AuthFailed>
   readonly signOut: Effect.Effect<void>
@@ -55,7 +61,7 @@ const missing = Effect.die("NawahClient is not provided")
  * WebSocket RPC (`real.ts`), or the in-browser fake (`../fake/backend.ts`).
  * A Reference, so `Command.make` bodies can read it; `main.ts` provides it.
  */
-export const NawahClient = Context.Reference<NawahClientShape>("@nawah/web/client/NawahClient", {
+export const NawahClient = Context.Reference<NawahClientShape>("@nawah/client/NawahClient", {
   defaultValue: () => ({
     mode: "fake",
     serverUrl: "",

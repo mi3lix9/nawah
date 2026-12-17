@@ -2,9 +2,17 @@ import { SignInRequest, SignUpRequest, type LiveEvent } from "@nawah/contracts"
 import { Effect, Schema, Stream } from "effect"
 import { Command, Component, Router, Subscription } from "effect/ui"
 import { Html, HtmlSubscription } from "effect/ui/html"
-import { applyLive, expireTyping, markConversationRead, sameId } from "../client/live.ts"
-import { NawahClient } from "../client/NawahClient.ts"
-import { emptyStore, upsertMessage } from "../client/store.ts"
+import { applyBootstrap, applyLive, expireTyping, markConversationRead, sameId } from "@nawah/client"
+import { NawahClient } from "@nawah/client"
+import {
+  BOT_FORM_ERROR,
+  botHandleInput,
+  emptyStore,
+  isBotHandle,
+  isRoomName,
+  roomNameInput,
+  upsertMessage,
+} from "@nawah/client"
 import {
   applyMention,
   changeDraft,
@@ -193,19 +201,7 @@ export const App = Html.component({
       // Back from idle: say so now rather than at the next tick.
       return $.model.ui.quietTicks >= IDLE_TICKS ? $.set(model).run(heartbeat(model)) : $.set(model)
     },
-    Bootstrapped: ($, r) =>
-      $.evolve({
-        store: (s) => ({
-          ...s,
-          me: r.me,
-          home: r.home,
-          inbox: r.inbox,
-          bots: r.bots,
-          connectors: r.connectors,
-          approvals: { ...s.approvals, ...Object.fromEntries(r.approvals.map((a) => [a.id, a])) },
-          botStatus: { ...s.botStatus, ...Object.fromEntries(r.bots.map((b) => [b.bot.id, b.status])) },
-        }),
-      }),
+    Bootstrapped: ($, r) => $.evolve({ store: (s) => applyBootstrap(s, r) }),
     ReceivedEvent: ($, { event }) => {
       const open = openConversationId($.model)
       let model: ModelT = { ...$.model, store: applyLive($.model.store, event, { openConversationId: open }) }
@@ -312,19 +308,12 @@ export const App = Html.component({
     ChangedRoomField: ($, { field, value }) => {
       const sheet = $.model.ui.sheet
       if (sheet?._tag !== "AddRoom") return $.model
-      const v =
-        field === "name"
-          ? value
-              .toLowerCase()
-              .replace(/\s+/g, "-")
-              .replace(/[^a-z0-9-]/g, "")
-              .slice(0, 40)
-          : value
+      const v = field === "name" ? roomNameInput(value) : value
       return $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, [field]: v } }) })
     },
     SubmittedRoom: ($) => {
       const sheet = $.model.ui.sheet
-      if (sheet?._tag !== "AddRoom" || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(sheet.name)) return $.model
+      if (sheet?._tag !== "AddRoom" || !isRoomName(sheet.name)) return $.model
       const r = once(
         $.model,
         Busy.createRoom,
@@ -721,13 +710,7 @@ export const App = Html.component({
         .evolve({ ui: (u) => ({ ...u, newGroupName: "" }) })
         .run(go(Nav.Group.push({ params: { groupId } }))),
     ChangedBotField: ($, { field, value }) => {
-      const v =
-        field === "handle"
-          ? value
-              .toLowerCase()
-              .replace(/[^a-z0-9_]/g, "")
-              .slice(0, 30)
-          : value
+      const v = field === "handle" ? botHandleInput(value) : value
       const next = $.evolve({
         ui: (u) => ({
           ...u,
@@ -744,8 +727,8 @@ export const App = Html.component({
     SubmittedBot: ($) => {
       const b = $.model.ui.bot
       const projectId = b.projectId || $.model.store.projects[b.connectorId]?.[0]?.id || ""
-      if (!b.connectorId || !projectId || !/^[a-z0-9_]{3,30}$/.test(b.handle) || b.displayName.trim() === "") {
-        const t = withToast($.model, "Pick a computer and project, a handle of 3–30 characters and a name.")
+      if (!b.connectorId || !projectId || !isBotHandle(b.handle) || b.displayName.trim() === "") {
+        const t = withToast($.model, BOT_FORM_ERROR)
         return $.set(t.model).run(...t.cmds)
       }
       const r = once(

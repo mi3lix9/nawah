@@ -1,36 +1,13 @@
 // Pure logic for drafts, @mentions and sending. The App's handlers call these
 // and add the Commands; tests call them directly.
-import { MAX_BODY, type Message } from "@nawah/contracts"
-import { applyLive } from "../../client/live.ts"
+import type { Message } from "@nawah/contracts"
+import { applyLive, overLimit } from "@nawah/client"
 import type { Model, Pending } from "../../app/model.ts"
-import { directory, openConversationId, type Who, whoOf } from "../../app/select.ts"
+import { directory, openConversationId, whoOf } from "../../app/select.ts"
 
-/** Longer than the server takes (`MessageBody`), counted the way it is sent: trimmed. */
-export const overLimit = (text: string) => text.trim().length > MAX_BODY
+export { applyMention, mentionCandidates, mentionQuery, overLimit } from "@nawah/client"
 
 export const threadKey = (rootId: string) => `t:${rootId}`
-
-/** The `@abc` being typed at the end of the draft, if any. */
-export const mentionQuery = (draft: string): { readonly query: string; readonly start: number } | null => {
-  const m = /(^|[\s(])@([a-z0-9_]{0,30})$/.exec(draft)
-  return m ? { query: m[2]!, start: m.index + m[1]!.length } : null
-}
-
-/** People and Bots of this conversation whose handle or name starts with the query. Me excluded. */
-export const mentionCandidates = (members: ReadonlyArray<Who>, query: string, meId: string | null) =>
-  members
-    .filter((w) => w.id !== meId && w.handle !== "")
-    .filter(
-      (w) =>
-        w.handle.startsWith(query) ||
-        w.name
-          .toLowerCase()
-          .split(/\s+/)
-          .some((part) => part.startsWith(query)),
-    )
-    .slice(0, 6)
-
-export const applyMention = (draft: string, start: number, handle: string) => `${draft.slice(0, start)}@${handle} `
 
 export const changeDraft = (model: Model, key: string, value: string): Model => ({
   ...model,

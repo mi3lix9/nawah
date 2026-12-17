@@ -25,8 +25,8 @@ import {
   type NawahClientShape,
   Offline,
   type LiveSignal,
+  type TokenStore,
 } from "./NawahClient.ts"
-import { readToken, writeToken } from "./session.ts"
 
 const ErrorBody = Schema.Struct({ message: Schema.optional(Schema.String) })
 
@@ -66,7 +66,7 @@ const readJson =
 
 const wsUrl = (base: string) => base.replace(/^http/, "ws")
 
-export const layerReal = (baseUrl: string) =>
+export const layerReal = (baseUrl: string, tokens: TokenStore) =>
   Layer.effect(
     NawahClient,
     Effect.gen(function* () {
@@ -76,11 +76,12 @@ export const layerReal = (baseUrl: string) =>
       /** The server refused the stored session (401 on ws-ticket). Cleared by the next sign-in. */
       const ended = yield* Ref.make(false)
 
-      const ticket = Effect.suspend(() => post(api("ws-ticket"), {}, readToken())).pipe(
+      const ticket = tokens.get.pipe(
+        Effect.flatMap((token) => post(api("ws-ticket"), {}, token)),
         Effect.flatMap((res) =>
           res.status === 401
             ? Ref.set(ended, true).pipe(
-                Effect.andThen(Effect.sync(() => writeToken(null))),
+                Effect.andThen(tokens.set(null)),
                 Effect.andThen(Effect.die(new Unauthenticated())),
               )
             : readJson(TicketResponse)(res),
@@ -131,6 +132,8 @@ export const layerReal = (baseUrl: string) =>
           onSome: (s) => Scope.close(s.scope, Exit.void).pipe(Effect.as(Option.none())),
         }),
       )
+      // The socket lives in its own scope (see makeClient); close it with the layer, say on an account switch.
+      yield* Effect.addFinalizer(() => drop)
 
       const isApiError = Schema.is(ApiError)
       const call = ((tag: string, payload: unknown) =>
@@ -156,7 +159,7 @@ export const layerReal = (baseUrl: string) =>
       const session = (path: string, body: unknown) =>
         post(api(path), body, null).pipe(
           Effect.flatMap(readJson(SessionResponse)),
-          Effect.tap((s) => Effect.sync(() => writeToken(s.token))),
+          Effect.tap((s) => tokens.set(s.token)),
           Effect.tap(() => drop),
           Effect.tap(() => Ref.set(ended, false)),
           Effect.map((s) => s.person),
@@ -202,19 +205,23 @@ export const layerReal = (baseUrl: string) =>
       return {
         mode: "real",
         serverUrl: baseUrl,
-        restore: Effect.suspend(() => {
-          const token = readToken()
-          if (!token) return Effect.succeed(null)
-          return call("me.get", {}).pipe(
-            Effect.map((me) => me.person),
-            Effect.catch(() => Effect.sync(() => (writeToken(null), null))),
-          )
-        }),
+        restore: tokens.get.pipe(
+          Effect.flatMap((token) =>
+            token === null
+              ? Effect.succeed(null)
+              : call("me.get", {}).pipe(
+                  Effect.map((me) => me.person),
+                  // Only a refused session is gone; offline keeps the token for the next try.
+                  Effect.catchTag("Unauthenticated", () => tokens.set(null).pipe(Effect.as(null))),
+                ),
+          ),
+        ),
         signIn: (input) => session("sign-in", input),
         signUp: (input) => session("sign-up", input),
-        signOut: Effect.suspend(() => post(api("sign-out"), {}, readToken())).pipe(
+        signOut: tokens.get.pipe(
+          Effect.flatMap((token) => post(api("sign-out"), {}, token)),
           Effect.ignore,
-          Effect.andThen(Effect.sync(() => writeToken(null))),
+          Effect.andThen(tokens.set(null)),
           Effect.andThen(drop),
         ),
         call,

@@ -3,7 +3,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
-import { applyLive } from "../../client/live.ts"
+import { applyLive } from "@nawah/client"
 import {
   applyMention,
   changeDraft,

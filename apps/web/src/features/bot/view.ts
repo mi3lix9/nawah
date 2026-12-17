@@ -13,8 +13,8 @@ import {
   timeLabel,
   whoOf,
 } from "../../app/select.ts"
-import { sameId } from "../../client/live.ts"
-import type { ConversationView } from "../../client/store.ts"
+import { sameId } from "@nawah/client"
+import type { ConversationView } from "@nawah/client"
 
 type H = Html.H<Message>
 

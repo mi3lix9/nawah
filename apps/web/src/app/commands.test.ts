@@ -1,7 +1,7 @@
 import { Forbidden } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Logger } from "effect"
-import { NawahClient, type NawahClientShape } from "../client/NawahClient.ts"
+import { NawahClient, type NawahClientShape } from "@nawah/client"
 import * as C from "./commands.ts"
 import { Message } from "./messages.ts"
 

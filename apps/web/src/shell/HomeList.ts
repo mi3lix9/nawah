@@ -5,26 +5,10 @@ import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
 import { AppRoute, conversationHref, groupHref } from "../app/route.ts"
-import {
-  botDot,
-  botStateWords,
-  directory,
-  openConversationId,
-  pendingApprovalsFor,
-  presenceOf,
-  rowTime,
-  whoOf,
-} from "../app/select.ts"
-import { sameId } from "../client/live.ts"
+import { botDot, openConversationId, presenceOf, rowTime } from "../app/select.ts"
+import { homeRowPreview, homeRowTitle, unreadInbox } from "@nawah/client"
 
 type H = Html.H<Message>
-
-const rowTitle = (row: HomeRow) => {
-  if (row.type === "group") return row.group.name
-  const c = row.conversation
-  if (c.kind === "group-chat") return c.title ?? "Group chat"
-  return row.members.bots[0]?.bot.displayName ?? row.members.people[0]?.person.displayName ?? "Chat"
-}
 
 const RowAvatar = (h: H, model: Model, row: HomeRow) => {
   if (row.type === "group")
@@ -48,46 +32,21 @@ const RowAvatar = (h: H, model: Model, row: HomeRow) => {
       dot: presenceOf(model.store, person),
     })
   }
-  return Avatar(h, { name: rowTitle(row), color: colorFor(rowTitle(row)), size: 48 })
+  return Avatar(h, { name: homeRowTitle(row), color: colorFor(homeRowTitle(row)), size: 48 })
 }
 
 const preview = (h: H, model: Model, row: HomeRow) => {
-  const dir = directory(model.store)
-  if (row.type === "group") {
-    return h.span
-      .class("truncate text-[var(--muted)]")
-      .children(
-        row.unreadRooms > 0
-          ? `${row.unreadRooms} room${row.unreadRooms > 1 ? "s" : ""} with new messages`
-          : "No new messages",
-      )
-  }
-  const bot = row.members.bots[0]
-  if (bot && pendingApprovalsFor(model.store, bot.bot.id).length > 0) {
-    return h.span
-      .class("truncate font-medium text-[var(--warn)]")
-      .children(`● ${bot.bot.displayName} · waiting for your OK`)
-  }
-  const typing = Object.keys(model.store.typing[row.conversation.id] ?? {}).filter(
-    (id) => !sameId(id, model.store.me?.person.id),
-  )
-  if (typing.length > 0) {
-    return h.span
-      .class("truncate text-[var(--accent)]")
-      .children(`${whoOf(dir, typing[0]!).name.split(" ")[0]} is typing…`)
-  }
-  if (bot && model.store.botStatus[bot.bot.id]?.state === "working") {
-    const s = model.store.botStatus[bot.bot.id]!
-    return h.span.class("truncate text-[var(--accent)]").children(botStateWords(s.state, s.detail))
-  }
-  const m = row.lastMessage
-  if (!m) return h.span.class("truncate text-[var(--muted)]").children("No messages yet")
-  // Group chat rows carry no members (contract), so an unknown author shows the text alone.
-  const author = sameId(m.authorId, model.store.me?.person.id) ? "You" : dir.get(m.authorId)?.name.split(" ")[0]
-  const body = m.deletedAt ? "Message deleted" : m.body || (m.streaming ? "Writing…" : "")
+  const p = homeRowPreview(model.store, row)
   return h.span
-    .class("truncate text-[var(--muted)]")
-    .children(!author || (row.conversation.kind === "chat" && author !== "You") ? body : `${author}: ${body}`)
+    .class(
+      "truncate",
+      p.tone === "warn"
+        ? "font-medium text-[var(--warn)]"
+        : p.tone === "accent"
+          ? "text-[var(--accent)]"
+          : "text-[var(--muted)]",
+    )
+    .children(p.text)
 }
 
 const isActive = (model: Model, row: HomeRow) => {
@@ -97,7 +56,7 @@ const isActive = (model: Model, row: HomeRow) => {
 }
 
 const Row = (h: H, model: Model, row: HomeRow) => {
-  const title = rowTitle(row)
+  const title = homeRowTitle(row)
   const href = row.type === "group" ? groupHref(row.group.id) : conversationHref(row.conversation.id)
   const unread = row.type === "group" ? row.unreadRooms > 0 : row.unread
   const time = row.type === "group" ? row.lastActivityAt : (row.lastMessage?.createdAt ?? row.conversation.createdAt)
@@ -174,8 +133,8 @@ const HeaderLink = (
 
 export const HomeList = (h: H, model: Model) => {
   const q = model.ui.listFilter.trim().toLowerCase()
-  const rows = model.store.home.filter((r) => q === "" || rowTitle(r).toLowerCase().includes(q))
-  const inboxUnread = model.store.inbox.filter((i) => i.readAt === null).length
+  const rows = model.store.home.filter((r) => q === "" || homeRowTitle(r).toLowerCase().includes(q))
+  const inboxUnread = unreadInbox(model.store)
   const me = model.store.me
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
     h.header.class("flex items-center gap-1 px-5 pt-5 pb-3").children(
@@ -237,7 +196,7 @@ export const HomeList = (h: H, model: Model) => {
 
 export const BottomBar = (h: H, model: Model, unreadChats: number) => {
   const r = model.route._tag
-  const inboxUnread = model.store.inbox.filter((i) => i.readAt === null).length
+  const inboxUnread = unreadInbox(model.store)
   const me = model.store.me
   const tab = (o: { href: string; label: string; active: boolean; icon: View.Input<Message>; badge: number }) =>
     h.a

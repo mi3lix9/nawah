@@ -1,5 +1,8 @@
 // The session token lives in localStorage. Storage can throw (private mode,
 // blocked site data), so every access is guarded and falls back to "no session".
+import { Effect } from "effect"
+import type { TokenStore } from "@nawah/client"
+
 const KEY = "nawah.session"
 
 export const readToken = (): string | null => {
@@ -34,4 +37,10 @@ export const writePref = (key: string, value: string): void => {
   } catch {
     // ignore
   }
+}
+
+/** The one session of this browser, for `layerReal`. */
+export const localTokens: TokenStore = {
+  get: Effect.sync(readToken),
+  set: (token) => Effect.sync(() => writeToken(token)),
 }

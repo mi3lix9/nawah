@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { assert, describe, it } from "@effect/vitest"
-import { buttonClass, colorFor } from "./primitives.ts"
+import { colorFor } from "./names.ts"
+import { buttonClass } from "./primitives.ts"
 
 const lum = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((i) => {

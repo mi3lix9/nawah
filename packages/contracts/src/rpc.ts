@@ -206,3 +206,7 @@ export const SessionResponse = Schema.Struct({ token: Schema.String, person: Per
 /** `POST /api/auth/ws-ticket` (Bearer) → one-use ticket valid 60 s for `/rpc?ticket=`. */
 export const TicketResponse = Schema.Struct({ ticket: Schema.String })
 /** `POST /api/auth/sign-out` (Bearer) → 204. */
+
+/** `GET /api/info`: lets a client check that a URL is a Nawah server, and what it calls itself. */
+export const ServerInfo = Schema.Struct({ app: Schema.Literal("nawah"), name: Schema.NullOr(Schema.String) })
+export type ServerInfo = typeof ServerInfo.Type
