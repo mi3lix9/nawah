@@ -84,7 +84,7 @@ export const mobileEn = {
   "emoji.keyboard": "Keyboard",
   "emoji.backspace": "Delete",
   "message.byAt": "{name}, {time}",
-  "message.hint": "Long press for actions",
+  "message.hint": "Tap for actions, long press to select",
   "message.thinking": "Thinking…",
   "message.approval": "Approval: {title}, {time}",
 

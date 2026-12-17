@@ -97,7 +97,7 @@ export const mobileAr: Translation<typeof mobileEn> = {
   "emoji.keyboard": "لوحة المفاتيح",
   "emoji.backspace": "حذف",
   "message.byAt": "{name}، {time}",
-  "message.hint": "اضغط مطولًا لعرض الإجراءات",
+  "message.hint": "انقر لعرض الإجراءات، واضغط مطولًا للتحديد",
   "message.thinking": "يفكّر…",
   "message.approval": "موافقة: {title}، {time}",
 
