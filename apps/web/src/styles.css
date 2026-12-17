@@ -107,6 +107,33 @@ button:not(:disabled) {
   }
 }
 
+/* Someone is writing: three dots that bob up and down one after another. */
+.typing-dots > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--muted);
+  animation: typing-bob 1.2s ease-in-out infinite;
+}
+.typing-dots > span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typing-dots > span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes typing-bob {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
 /* The live Markdown composer: the text is the source; spans style it, markers stay dimmed. */
 .md-editor:empty::before {
   content: attr(data-placeholder);
@@ -291,19 +318,6 @@ button:not(:disabled) {
     inset-inline-start: -6px;
   }
 }
-/* "Someone is typing" over the messages: a small capsule while it says anything. */
-.glass-typing:not(:empty) {
-  width: fit-content;
-  height: auto;
-  margin-inline: 16px;
-  margin-bottom: 4px;
-  padding: 2px 10px;
-  border-radius: var(--radius-md);
-  background: var(--glass-bg);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
-}
-
 .glass-send:enabled {
   background: var(--accent);
   color: var(--accent-ink);
