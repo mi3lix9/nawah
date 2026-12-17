@@ -95,6 +95,8 @@ it.layer(TestApp, { timeout: 120_000 })("bots and approvals: who may not", (it) 
             handle: "evilbot",
             displayName: "Evil",
             replyIn: "mention",
+            runtimeMode: "auto",
+            model: null,
           }),
         ),
       ).toBe("Forbidden")
@@ -114,7 +116,15 @@ it.layer(TestApp, { timeout: 120_000 })("bots and approvals: who may not", (it) 
       const h = yield* as(mallory.id)
       expect(yield* forbidden(h["bots.openChat"]({ botId: bot.id }))).toBe("Forbidden")
       expect(
-        yield* forbidden(h["bots.update"]({ botId: bot.id, displayName: "Mine", replyIn: "mention-or-reply" })),
+        yield* forbidden(
+          h["bots.update"]({
+            botId: bot.id,
+            displayName: "Mine",
+            replyIn: "mention-or-reply",
+            runtimeMode: "auto",
+            model: null,
+          }),
+        ),
       ).toBe("Forbidden")
       expect(yield* forbidden(h["bots.delete"]({ botId: bot.id }))).toBe("Forbidden")
       expect(yield* forbidden(h["bots.stop"]({ botId: bot.id, turnId: "t_x" as TurnId }))).toBe("Forbidden")
@@ -125,6 +135,8 @@ it.layer(TestApp, { timeout: 120_000 })("bots and approvals: who may not", (it) 
         id: bot.id,
         displayName: "Pony",
         replyIn: "mention",
+        runtimeMode: "auto",
+        model: null,
       })
       expect((yield* mine["bots.openChat"]({ botId: bot.id })).id).toBe(chat.id)
       expect(fake.commands.some((c) => c._tag === "Stop")).toBe(false)
@@ -184,7 +196,15 @@ it.layer(TestApp, { timeout: 120_000 })("bots and approvals: who may not", (it) 
       const { owner, connectorId, bot } = yield* botWorld()
       const h = yield* as(owner.id)
       const create = (handle: string) =>
-        h["bots.create"]({ connectorId, t3ProjectId: "proj-1" as never, handle, displayName: "X", replyIn: "mention" })
+        h["bots.create"]({
+          connectorId,
+          t3ProjectId: "proj-1" as never,
+          handle,
+          displayName: "X",
+          replyIn: "mention",
+          runtimeMode: "auto",
+          model: null,
+        })
       expect(yield* forbidden(create(owner.handle))).toBe("Conflict")
       expect(yield* forbidden(create(bot.handle))).toBe("Conflict")
       // And two creates racing for one free handle: one wins.
@@ -212,6 +232,8 @@ it.layer(TestApp, { timeout: 120_000 })("bots and approvals: who may not", (it) 
                 handle,
                 displayName: "X",
                 replyIn: "mention",
+                runtimeMode: "auto",
+                model: null,
               }),
             ),
             Effect.exit(
@@ -235,6 +257,8 @@ it.layer(TestApp, { timeout: 120_000 })("bots and approvals: who may not", (it) 
           handle: "ghostbot",
           displayName: "Ghost",
           replyIn: "mention",
+          runtimeMode: "auto",
+          model: null,
         }),
       )
       expect(error._tag).toBe("NotFound")
@@ -274,6 +298,8 @@ it.layer(TestApp, { timeout: 120_000 })("connectors: revoke and delete", (it) =>
           handle: "newbot",
           displayName: "N",
           replyIn: "mention",
+          runtimeMode: "auto",
+          model: null,
         }),
       )
       expect(error._tag).toBe("NotFound")
@@ -297,6 +323,8 @@ it.layer(TestApp, { timeout: 120_000 })("connectors: revoke and delete", (it) =>
         handle: bot.handle,
         displayName: "Again",
         replyIn: "mention",
+        runtimeMode: "auto",
+        model: null,
       })
       expect(again.handle).toBe(bot.handle)
     }),
@@ -336,6 +364,43 @@ it.layer(TestApp, { timeout: 120_000 })("connectors: revoke and delete", (it) =>
       expect((yield* Effect.exit(connectors.claim(link.code, "bad\u0000name")))._tag).toBe("Failure")
       const ok = yield* connectors.claim(link.code, "good")
       expect(ok.connectorId).toMatch(/^k_/)
+    }),
+  )
+})
+
+it.layer(TestApp, { timeout: 120_000 })("bots: permission mode and model", (it) => {
+  it.effect("create stores runtimeMode and model, update changes them, and StartTurn carries them", () =>
+    Effect.gen(function* () {
+      const model = { instanceId: "claudeAgent", model: "claude-opus-5-5" }
+      const { owner, bot, chat, fake } = yield* botWorld("mention", { runtimeMode: "approval-required", model })
+      expect(bot).toMatchObject({ runtimeMode: "approval-required", model })
+      yield* send(owner.id, chat.id, "go")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      expect(fake.starts()[0]).toMatchObject({ runtimeMode: "approval-required", model })
+      const h = yield* as(owner.id)
+      const updated = yield* h["bots.update"]({
+        botId: bot.id,
+        displayName: "Pony",
+        replyIn: "mention",
+        runtimeMode: "full-access",
+        model: null,
+      })
+      expect(updated).toMatchObject({ runtimeMode: "full-access", model: null })
+      expect((yield* h["bots.list"]())[0]!.bot).toMatchObject({ runtimeMode: "full-access", model: null })
+    }),
+  )
+
+  it.effect("connectors.models lists the machine's models for its owner only", () =>
+    Effect.gen(function* () {
+      const { owner, connectorId, fake } = yield* botWorld()
+      const mallory = yield* person("mallory")
+      const models = yield* (yield* as(owner.id))["connectors.models"]({ connectorId })
+      expect(models).toMatchObject([{ label: "Claude Opus 5.5", selection: { model: "claude-opus-5-5" } }])
+      expect(yield* forbidden((yield* as(mallory.id))["connectors.models"]({ connectorId }))).toBe("Forbidden")
+      expect(fake.commands.filter((c) => c._tag === "ListModels")).toHaveLength(1)
     }),
   )
 })

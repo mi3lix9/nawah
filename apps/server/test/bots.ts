@@ -15,7 +15,7 @@ import { Effect, Queue } from "effect"
 import { SqlClient } from "effect/sql"
 import { CurrentPerson } from "../src/auth/CurrentPerson.ts"
 import { Bot } from "../src/bots/Bot.ts"
-import { BotService } from "../src/bots/BotService.ts"
+import { BotService, type NewBot } from "../src/bots/BotService.ts"
 import { ConnectorRegistry } from "../src/connectors/ConnectorRegistry.ts"
 import { ConnectorService } from "../src/connectors/ConnectorService.ts"
 import { goOffline, goOnline, syncBot } from "../src/connectors/online.ts"
@@ -56,6 +56,20 @@ export const fakeConnector = (connectorId: ConnectorId) =>
             ok: true,
             error: null,
             projects: [{ id: "proj-1" as never, name: "Project One", path: "/tmp/p" }],
+          }
+        case "ListModels":
+          return {
+            commandId: cmd.commandId,
+            ok: true,
+            error: null,
+            models: [
+              {
+                selection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+                label: "Claude Opus 5.5",
+                provider: "Claude",
+                runtimeModes: ["approval-required", "auto", "full-access"],
+              },
+            ],
           }
         case "StartTurn":
           if (!config.answerStart) return null
@@ -112,7 +126,10 @@ export const makeConnector = (owner: Person) =>
 
 let handles = 0
 /** An owner, a connector that is online, a Bot on project "proj-1" and its bot-chat. */
-export const botWorld = (replyIn: "mention" | "mention-or-reply" = "mention") =>
+export const botWorld = (
+  replyIn: "mention" | "mention-or-reply" = "mention",
+  extra: Pick<NewBot, "runtimeMode" | "model"> = { runtimeMode: "auto", model: null },
+) =>
   Effect.gen(function* () {
     const owner = yield* person("ann")
     const { connectorId, token } = yield* makeConnector(owner)
@@ -124,6 +141,7 @@ export const botWorld = (replyIn: "mention" | "mention-or-reply" = "mention") =>
       handle: `pony${(handles++).toString(36)}${Math.random().toString(36).slice(2, 5)}`,
       displayName: "Pony",
       replyIn,
+      ...extra,
     })
     yield* syncBot(connectorId)
     const chat = yield* bots.openChat(owner.id, bot.id)

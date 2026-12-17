@@ -1,12 +1,15 @@
 import {
   NotFound,
+  type Answers,
   type ApprovalDecision,
   type ApprovalId,
   type ApprovalRuleId,
   type BotId,
   type ConnectorId,
+  type ModelSelection,
   type Photo,
   type ReplyIn,
+  type RuntimeMode,
   type T3ProjectId,
   type TurnId,
 } from "@nawah/contracts"
@@ -36,6 +39,8 @@ export const botHandlers = Effect.gen(function* () {
       connectors.revoke(me, p.connectorId).pipe(Effect.andThen(wentOffline(p.connectorId))),
     "connectors.projects": (p: { connectorId: ConnectorId }) => connectors.projects(me, p.connectorId),
 
+    "connectors.models": (p: { connectorId: ConnectorId }) => connectors.models(me, p.connectorId),
+
     "bots.list": () => bots.list(me),
     "bots.create": (p: {
       connectorId: ConnectorId
@@ -43,9 +48,16 @@ export const botHandlers = Effect.gen(function* () {
       handle: string
       displayName: string
       replyIn: ReplyIn
+      runtimeMode: RuntimeMode
+      model: ModelSelection | null
     }) => bots.create(me, p).pipe(Effect.tap((bot) => syncBot(bot.connectorId))),
-    "bots.update": (p: { botId: BotId; displayName: string; replyIn: ReplyIn }) =>
-      bots.update(me, p.botId, p.displayName, p.replyIn),
+    "bots.update": (p: {
+      botId: BotId
+      displayName: string
+      replyIn: ReplyIn
+      runtimeMode: RuntimeMode
+      model: ModelSelection | null
+    }) => bots.update(me, p.botId, p),
     "bots.setPhoto": (p: { botId: BotId; photo: Photo | null }) => photos.setBot(me, p.botId, p.photo),
     "bots.delete": (p: { botId: BotId }) =>
       bots
@@ -66,6 +78,14 @@ export const botHandlers = Effect.gen(function* () {
         // The entity checks ownership again; this keeps a stranger from poking any Bot's entity.
         return yield* botClient(found.approval.botId)
           .Decide({ approvalId: p.approvalId, decision: p.decision, actor: me })
+          .pipe(dieCluster)
+      }),
+    "approvals.answer": (p: { approvalId: ApprovalId; answers: Answers }) =>
+      Effect.gen(function* () {
+        const found = yield* approvals.find(p.approvalId)
+        if (!found) return yield* new NotFound({ what: "approval", id: p.approvalId })
+        return yield* botClient(found.approval.botId)
+          .Answer({ approvalId: p.approvalId, answers: p.answers, actor: me })
           .pipe(dieCluster)
       }),
     "approvals.rules": (p: { botId: BotId }) => approvals.rules(me, p.botId),

@@ -11,8 +11,10 @@ import {
   type Conversation,
   type ConversationId,
   type GroupId,
+  type ModelSelection,
   type PersonId,
   type ReplyIn,
+  type RuntimeMode,
   type T3ProjectId,
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
@@ -32,6 +34,8 @@ export interface BotRow {
   readonly t3ProjectId: T3ProjectId
   readonly t3ProjectName: string
   readonly replyIn: ReplyIn
+  readonly runtimeMode: RuntimeMode
+  readonly model: ModelSelection | null
 }
 
 export interface NewBot {
@@ -40,6 +44,8 @@ export interface NewBot {
   readonly handle: string
   readonly displayName: string
   readonly replyIn: ReplyIn
+  readonly runtimeMode: RuntimeMode
+  readonly model: ModelSelection | null
 }
 
 export class BotService extends Context.Service<
@@ -49,7 +55,11 @@ export class BotService extends Context.Service<
     list(me: PersonId): Effect.Effect<Array<BotWithStatus>>
     /** Owner of the connector only. The handle must be free among people and Bots. */
     create(me: PersonId, input: NewBot): Effect.Effect<Bot, NotFound | Forbidden | Conflict | Invalid>
-    update(me: PersonId, botId: BotId, displayName: string, replyIn: ReplyIn): Effect.Effect<Bot, NotFound | Forbidden>
+    update(
+      me: PersonId,
+      botId: BotId,
+      change: Pick<NewBot, "displayName" | "replyIn" | "runtimeMode" | "model">,
+    ): Effect.Effect<Bot, NotFound | Forbidden>
     remove(me: PersonId, botId: BotId): Effect.Effect<void, NotFound | Forbidden>
     /** Owner only in v0. */
     openChat(me: PersonId, botId: BotId): Effect.Effect<Conversation, NotFound | Forbidden>
@@ -71,7 +81,8 @@ export class BotService extends Context.Service<
 
       const load = Effect.fn("BotService.load")(function* (botId: BotId) {
         const [row] = yield* sql<BotRow>`
-          SELECT id, owner_id, handle, display_name, connector_id, t3_project_id, t3_project_name, reply_in
+          SELECT id, owner_id, handle, display_name, connector_id, t3_project_id, t3_project_name, reply_in,
+                 runtime_mode, model
           FROM bots JOIN accounts USING (id) WHERE id = ${botId}`
         return row ?? null
       }, Effect.orDie)
@@ -112,8 +123,9 @@ export class BotService extends Context.Service<
               yield* sql`
               INSERT INTO accounts (id, kind, handle, display_name) VALUES (${id}, 'bot', ${input.handle}, ${input.displayName})`
               yield* sql`
-              INSERT INTO bots (id, owner_id, connector_id, t3_project_id, t3_project_name, reply_in, created_at)
-              VALUES (${id}, ${me}, ${input.connectorId}, ${input.t3ProjectId}, ${project.name}, ${input.replyIn}, ${t})`
+              INSERT INTO bots (id, owner_id, connector_id, t3_project_id, t3_project_name, reply_in, runtime_mode, model, created_at)
+              VALUES (${id}, ${me}, ${input.connectorId}, ${input.t3ProjectId}, ${project.name}, ${input.replyIn},
+                      ${input.runtimeMode}, ${input.model === null ? null : JSON.stringify(input.model)}::jsonb, ${t})`
               yield* sql`INSERT INTO bot_status (bot_id, state, detail) VALUES (${id}, 'off', 'off, messages wait')`
             }),
           )
@@ -127,15 +139,17 @@ export class BotService extends Context.Service<
       const update = Effect.fn("BotService.update")(function* (
         me: PersonId,
         botId: BotId,
-        displayName: string,
-        replyIn: ReplyIn,
+        change: Pick<NewBot, "displayName" | "replyIn" | "runtimeMode" | "model">,
       ) {
         yield* requireOwner(me, botId)
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              yield* sql`UPDATE accounts SET display_name = ${displayName} WHERE id = ${botId}`
-              yield* sql`UPDATE bots SET reply_in = ${replyIn} WHERE id = ${botId}`
+              yield* sql`UPDATE accounts SET display_name = ${change.displayName} WHERE id = ${botId}`
+              yield* sql`
+                UPDATE bots SET reply_in = ${change.replyIn}, runtime_mode = ${change.runtimeMode},
+                                model = ${change.model === null ? null : JSON.stringify(change.model)}::jsonb
+                WHERE id = ${botId}`
             }),
           )
           .pipe(Effect.orDie)

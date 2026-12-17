@@ -5,10 +5,12 @@ import {
   type ApprovalId,
   type ApprovalRule,
   type ApprovalRuleId,
+  type Answers,
   type BotId,
   type ConversationId,
   type MemberId,
   type PersonId,
+  type Question,
   type T3RequestId,
   type TurnId,
 } from "@nawah/contracts"
@@ -26,6 +28,8 @@ interface ApprovalRow {
   readonly tool: string
   readonly summary: string
   readonly detail: string | null
+  readonly questions: ReadonlyArray<Question> | null
+  readonly answers: Answers | null
   readonly state: string
   readonly decidedBy: string | null
   readonly decidedAt: number | null
@@ -33,7 +37,7 @@ interface ApprovalRow {
 }
 
 const COLUMNS =
-  "id, bot_id, turn_id, conversation_id, t3_request_id, tool, summary, detail, state, decided_by, decided_at, created_at"
+  "id, bot_id, turn_id, conversation_id, t3_request_id, tool, summary, detail, questions, answers, state, decided_by, decided_at, created_at"
 
 const toApproval = (r: ApprovalRow): Approval => ({
   id: r.id as ApprovalId,
@@ -44,6 +48,8 @@ const toApproval = (r: ApprovalRow): Approval => ({
   tool: r.tool,
   summary: r.summary,
   detail: r.detail,
+  questions: r.questions,
+  answers: r.answers,
   state: r.state as Approval["state"],
   decidedBy: r.decidedBy as MemberId | null,
   decidedAt: r.decidedAt,
@@ -76,6 +82,7 @@ export interface NewApproval {
   readonly tool: string
   readonly summary: string
   readonly detail: string | null
+  readonly questions?: ReadonlyArray<Question>
 }
 
 export class ApprovalService extends Context.Service<
@@ -88,8 +95,13 @@ export class ApprovalService extends Context.Service<
     get(me: PersonId, approvalId: ApprovalId): Effect.Effect<Approval, NotFound | Forbidden>
     /** Pending approvals of the Bots I own. */
     pending(me: PersonId): Effect.Effect<Array<Approval>>
-    /** `allowed` or `denied`, once: returns null when it was no longer pending. */
-    settle(approvalId: ApprovalId, state: "allowed" | "denied", by: PersonId): Effect.Effect<Approval | null>
+    /** `allowed` or `denied` (with the answers to a question), once: returns null when it was no longer pending. */
+    settle(
+      approvalId: ApprovalId,
+      state: "allowed" | "denied",
+      by: PersonId,
+      answers?: Answers,
+    ): Effect.Effect<Approval | null>
     /** Pending approvals of a finished turn become `expired`. */
     expireForTurn(turnId: TurnId): Effect.Effect<Array<Approval>>
     /** The message in the conversation that shows this approval. */
@@ -111,9 +123,9 @@ export class ApprovalService extends Context.Service<
       const create = Effect.fn("ApprovalService.create")(function* (input: NewApproval) {
         const t = yield* now
         const [row] = yield* sql<ApprovalRow>`
-          INSERT INTO approvals (id, bot_id, turn_id, conversation_id, t3_request_id, tool, summary, detail, state, created_at)
+          INSERT INTO approvals (id, bot_id, turn_id, conversation_id, t3_request_id, tool, summary, detail, questions, state, created_at)
           VALUES (${newId("a")}, ${input.botId}, ${input.turnId}, ${input.conversationId}, ${input.t3RequestId}, ${input.tool},
-                  ${input.summary}, ${input.detail}, 'pending', ${t})
+                  ${input.summary}, ${input.detail}, ${input.questions ? JSON.stringify(input.questions) : null}::jsonb, 'pending', ${t})
           RETURNING ${sql.unsafe(COLUMNS)}`
         return toApproval(row!)
       }, Effect.orDie)
@@ -152,10 +164,12 @@ export class ApprovalService extends Context.Service<
         approvalId: ApprovalId,
         state: "allowed" | "denied",
         by: PersonId,
+        answers?: Answers,
       ) {
         const t = yield* now
         const [row] = yield* sql<ApprovalRow>`
-          UPDATE approvals SET state = ${state}, decided_by = ${by}, decided_at = ${t}
+          UPDATE approvals SET state = ${state}, decided_by = ${by}, decided_at = ${t},
+                               answers = ${answers ? JSON.stringify(answers) : null}::jsonb
           WHERE id = ${approvalId} AND state = 'pending' RETURNING ${sql.unsafe(COLUMNS)}`
         return row ? toApproval(row) : null
       }, Effect.orDie)
