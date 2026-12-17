@@ -14,7 +14,8 @@
   "dependencies": {
     "@nawah/contracts": "workspace:*",
     "@nawah/ui": "workspace:*",
-    "effect": "catalog:"
+    "effect": "catalog:",
+    "marked": "18.3.0"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
