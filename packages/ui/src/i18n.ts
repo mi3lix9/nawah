@@ -35,11 +35,12 @@ export const formatNumber = (n: number) => n.toLocaleString(intlTag())
 const fill = (s: string, vars?: Readonly<Record<string, string | number>>) =>
   vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : s
 
-const rules = new Map<Locale, Intl.PluralRules>()
-const pluralOf = (l: Locale, n: number) => {
-  let r = rules.get(l)
-  if (!r) rules.set(l, (r = new Intl.PluralRules(intlTag(l))))
-  return r.select(n)
+/** CLDR cardinal rules for whole numbers, written out: Hermes (Android) has no Intl.PluralRules. */
+export const pluralOf = (l: Locale, n: number): Intl.LDMLPluralRule => {
+  if (!Number.isInteger(n)) return "other"
+  if (l === "en") return n === 1 ? "one" : "other"
+  const m = n % 100
+  return n === 0 ? "zero" : n === 1 ? "one" : n === 2 ? "two" : m >= 3 && m <= 10 ? "few" : m >= 11 ? "many" : "other"
 }
 
 export type Vars = Readonly<Record<string, string | number>>
@@ -56,7 +57,7 @@ export const makeT =
   }
 
 const holes = (s: string) => [...new Set([...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!))].sort().join(",")
-const AR_FORMS = new Intl.PluralRules("ar").resolvedOptions().pluralCategories
+const AR_FORMS: ReadonlyArray<Intl.LDMLPluralRule> = ["zero", "one", "two", "few", "many", "other"]
 
 /** Keys whose translation is missing, lacks an Arabic plural form, or has other {placeholders}. Empty when sound. */
 export const parityIssues = (en: Catalog, ar: Catalog): ReadonlyArray<string> => {

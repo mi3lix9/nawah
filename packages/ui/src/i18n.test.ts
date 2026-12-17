@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { dirOf, intlTag, makeT, parityIssues, resolveLocale, setLocale } from "./i18n.ts"
+import { dirOf, intlTag, makeT, parityIssues, pluralOf, resolveLocale, setLocale } from "./i18n.ts"
 import { dotLabel } from "./names.ts"
 import { uiAr, uiEn } from "./messages.ts"
 
@@ -54,6 +54,15 @@ describe("i18n", () => {
         ["لا أعضاء", "عضو واحد", "عضوان", "3 أعضاء", "11 عضوًا", "100 عضو"],
       )
       setLocale("en")
+    }),
+  )
+
+  it.effect("plural forms match Intl.PluralRules for 0 to 1200 (Hermes has none, so they are written out)", () =>
+    Effect.sync(() => {
+      for (const l of ["en", "ar"] as const) {
+        const real = new Intl.PluralRules(l)
+        for (let n = 0; n <= 1200; n++) assert.strictEqual(pluralOf(l, n), real.select(n), `${l} ${n}`)
+      }
     }),
   )
 

@@ -1,7 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { parityIssues, setLocale } from "@nawah/ui/i18n"
 import { Effect } from "effect"
-import { pluralRule } from "../plural-rules.ts"
 import { mobileAr, mobileEn, startupLocale, t } from "./index.ts"
 
 describe("mobile words", () => {
@@ -61,17 +60,6 @@ describe("startupLocale", () => {
       // Back to English later: a reload to left-to-right is a different attempt.
       assert.isTrue(startupLocale({ ...base, systemTags: ["en"], isRTL: true, triedRtl: true }).needsReload)
       assert.isFalse(startupLocale({ ...base, systemTags: ["en"], isRTL: true, triedRtl: false }).needsReload)
-    }),
-  )
-})
-
-describe("plural rules for Hermes", () => {
-  it.effect("match Intl.PluralRules for English and Arabic", () =>
-    Effect.sync(() => {
-      for (const tag of ["en-US", "ar-u-nu-latn"]) {
-        const real = new Intl.PluralRules(tag)
-        for (let n = 0; n <= 1200; n++) assert.strictEqual(pluralRule(tag, n), real.select(n), `${tag} ${n}`)
-      }
     }),
   )
 })
