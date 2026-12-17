@@ -15,7 +15,7 @@ import {
 } from "../../app/select.ts"
 import { sameId } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 
 type H = Html.H<Message>
 
@@ -175,10 +175,10 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
         .class("mt-1.5 text-[15px] font-semibold")
         .children(
           approval
-            ? t("wantsTo", { bot: bot.name, summary: approval.summary })
+            ? t("wantsTo", { bot: iso(bot.name), summary: iso(approval.summary) })
             : mine
-              ? t("askedYours", { bot: bot.name })
-              : t("askedOwners", { bot: bot.name, owner }),
+              ? t("askedYours", { bot: iso(bot.name) })
+              : t("askedOwners", { bot: iso(bot.name), owner: iso(owner) }),
         ),
       approval
         ? h.div

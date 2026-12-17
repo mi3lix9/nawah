@@ -581,4 +581,7 @@ export const webAr: Translation<typeof webEn> = {
   newBot: "بوت جديد",
 }
 
+/** Wraps outside text (a name, a Bot's summary) in Unicode isolates so its direction can't reorder the sentence around it. */
+export const iso = (s: string) => `\u2068${s}\u2069`
+
 export const t = makeT(webEn, webAr)
