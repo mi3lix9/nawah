@@ -3,7 +3,7 @@
 import type { Message as ChatMessage, RoomWithUnread } from "@nawah/contracts"
 import type { GroupView } from "@nawah/client"
 import { rowTime, threadIsUnread } from "@nawah/client"
-import { Button, Icon, IconButton, Menu, MenuItem } from "@nawah/ui"
+import { Button, ContextMenu, type ContextMenuItem, Icon, IconButton, Menu, MenuItem } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import type { Model } from "../../app/model.ts"
@@ -191,6 +191,47 @@ const Connector = (h: H, last: boolean) => [
         .class("pointer-events-none absolute start-[27px] top-1/2 bottom-0 border-s border-[var(--rule-strong)]"),
 ]
 
+/** A sidebar thread's right-click / long-press menu: Open, Mark as read, Leave, and Close / Delete for who may. */
+const ThreadContextMenu = (
+  h: H,
+  model: Model,
+  m: ChatMessage,
+  open: Message,
+  view: Parameters<typeof ContextMenu<Message>>[1]["view"],
+) => {
+  const mod = canModerateThread(model, m)
+  const items = (
+    [
+      { value: "open", label: t("ctx.open"), icon: "thread" },
+      unread(model, m) ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
+      { value: "leave", label: t("threads.unfollow"), icon: "bell" },
+      mod ? { value: "close", label: t("threads.close"), icon: "lock", separated: true } : null,
+      mod ? { value: "delete", label: t("threads.delete"), icon: "trash", danger: true } : null,
+    ] satisfies ReadonlyArray<ContextMenuItem | null>
+  ).filter((i) => i !== null)
+  return ContextMenu(h, {
+    key: `thread-${m.id}`,
+    label: t("threads.menu"),
+    open: model.ui.rowMenu === m.id,
+    items,
+    onOpen: Message.OpenedRowMenu({ id: m.id }),
+    onClose: Message.ClosedRowMenu(),
+    onPick: (v) =>
+      v === "open"
+        ? open
+        : v === "read"
+          ? Message.ClickedMarkThreadRead({ rootId: m.id })
+          : v === "leave"
+            ? Message.ClickedFollowThread({ on: false, rootId: m.id })
+            : v === "close"
+              ? Message.ClickedSetThreadClosed({ closed: true, rootId: m.id })
+              : v === "delete"
+                ? Message.ClickedDeleteThread({ rootId: m.id })
+                : undefined,
+    view,
+  })
+}
+
 /**
  * The open threads I follow under their Room in the rooms sidebar: newest first, the rest behind "N more".
  * Closed ones and ones I don't follow hide (they stay in the header's Threads list).
@@ -211,34 +252,42 @@ export const SidebarThreads = (h: H, model: Model, view: GroupView, r: RoomWithU
         shown.map((m, i) => {
           const fresh = unread(model, m)
           const current = model.ui.threadRootId === m.id
-          return h.li
-            .key(m.id)
-            .class("relative py-px")
-            .children(
-              Connector(h, i === shown.length - 1 && rest === 0),
-              h.button
-                .attrs({
-                  type: "button",
-                  "aria-current": current ? "true" : undefined,
-                  "aria-label": [threadName(m), fresh ? t("common.unread") : null].filter(Boolean).join(", "),
-                })
-                .class(
-                  "me-2 ms-[44px] flex w-[calc(100%-52px)] items-center rounded-lg px-2 py-1 text-start text-[14px] transition hover:bg-[var(--hover)]",
-                  current && "bg-[var(--selected)] hover:bg-[var(--selected)]",
-                  fresh && "font-semibold",
-                  fresh || current ? "text-[var(--ink)]" : "text-[var(--muted)]",
-                )
-                .on("click", Message.ClickedThreadRow({ groupId: view.group.id, roomId: r.room.id, rootId: m.id }))
-                .children(
-                  h.span
-                    .attr("dir", "auto")
-                    .class("min-w-0 flex-1 truncate")
-                    .children(threadName(m) || t("title.thread")),
-                  fresh
-                    ? h.span.attr("aria-hidden", "true").class("ms-2 h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]")
-                    : null,
+          const open = Message.ClickedThreadRow({ groupId: view.group.id, roomId: r.room.id, rootId: m.id })
+          return ThreadContextMenu(h, model, m, open, (cm, popup) =>
+            h.li
+              .key(m.id)
+              .class("relative py-px")
+              .children(
+                Connector(h, i === shown.length - 1 && rest === 0),
+                cm.contextTrigger(h.div.attr("tabindex", "-1").class("outline-none")).children(
+                  h.button
+                    .attrs({
+                      type: "button",
+                      "aria-current": current ? "true" : undefined,
+                      "aria-label": [threadName(m), fresh ? t("common.unread") : null].filter(Boolean).join(", "),
+                    })
+                    .class(
+                      "me-2 ms-[44px] flex w-[calc(100%-52px)] items-center rounded-lg px-2 py-1 text-start text-[14px] transition hover:bg-[var(--hover)]",
+                      current && "bg-[var(--selected)] hover:bg-[var(--selected)]",
+                      fresh && "font-semibold",
+                      fresh || current ? "text-[var(--ink)]" : "text-[var(--muted)]",
+                    )
+                    .on("click", open)
+                    .children(
+                      h.span
+                        .attr("dir", "auto")
+                        .class("min-w-0 flex-1 truncate")
+                        .children(threadName(m) || t("title.thread")),
+                      fresh
+                        ? h.span
+                            .attr("aria-hidden", "true")
+                            .class("ms-2 h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]")
+                        : null,
+                    ),
                 ),
-            )
+                popup,
+              ),
+          )
         }),
         rest > 0
           ? h.li
@@ -304,7 +353,7 @@ export const ThreadMenuButton = (h: H, model: Model) => {
               mod
                 ? MenuItem(h, { label: t("threads.delete"), icon: "trash", danger: true }).on(
                     "click",
-                    Message.ClickedDeleteThread(),
+                    Message.ClickedDeleteThread({}),
                   )
                 : null,
             ),

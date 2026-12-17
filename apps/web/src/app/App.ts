@@ -1468,25 +1468,25 @@ export const App = Html.component({
       )
     },
     ToggledThreadMenu: ($) => $.evolve({ ui: (u) => ({ ...u, threadMenu: !u.threadMenu }) }),
-    ClickedSetThreadClosed: ($, { closed }) => {
-      const root = rootOf($.model)
-      return root
-        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false }) }).run(
-            C.SetThreadClosed.make({ rootId: root.id, closed }),
-          )
+    ClickedSetThreadClosed: ($, { closed, rootId }) => {
+      const id = rootId ?? rootOf($.model)?.id
+      return id
+        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false }) }).run(C.SetThreadClosed.make({ rootId: id, closed }))
         : $.model
     },
-    ClickedFollowThread: ($, { on }) => {
-      const root = rootOf($.model)
-      return root
-        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false }) }).run(C.FollowThread.make({ rootId: root.id, on }))
+    ClickedFollowThread: ($, { on, rootId }) => {
+      const id = rootId ?? rootOf($.model)?.id
+      return id
+        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false }) }).run(C.FollowThread.make({ rootId: id, on }))
         : $.model
     },
+    ClickedMarkThreadRead: ($, { rootId }) =>
+      $.evolve({ store: (s) => markThreadReadLocal(s, rootId) }).run(go(C.MarkThreadRead.make({ rootId }))),
     FollowedThread: ($, { rootId, on }) => $.evolve({ store: (s) => setThreadSubscribed(s, rootId, on) }),
-    ClickedDeleteThread: ($) => {
-      const root = rootOf($.model)
-      return root
-        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false, sheet: Sheet.DeleteThread({ rootId: root.id }) }) })
+    ClickedDeleteThread: ($, { rootId }) => {
+      const id = rootId ?? rootOf($.model)?.id
+      return id
+        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false, sheet: Sheet.DeleteThread({ rootId: id }) }) })
         : $.model
     },
     ConfirmedDeleteThread: ($, { rootId }) =>
