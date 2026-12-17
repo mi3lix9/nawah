@@ -10,7 +10,7 @@ export interface LiveContext {
 /** Ids of one person compared across brands (PersonId vs MemberId). */
 export const sameId = (a: string | null | undefined, b: string | null | undefined) => a != null && a === b
 
-const isMainFlow = (m: Message) => m.threadRootId === null || m.alsoSentToRoom
+export const isMainFlow = (m: Message) => m.threadRootId === null || m.alsoSentToRoom
 
 /** Recounts a Group row from its rooms (SPEC §6: rooms with unread, not messages). */
 const recountGroupRow = (home: ReadonlyArray<HomeRow>, view: GroupView, activityAt: number | null) =>
@@ -144,6 +144,20 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return sameId(marker.memberId, store.me?.person.id)
         ? markConversationRead(store, marker.conversationId, marker.seq)
         : store
+    }
+    case "ReceiptChanged": {
+      const conv = store.conversations[event.conversationId]
+      if (!conv) return store
+      const { receipt } = event
+      const old = conv.receipts.find((r) => r.memberId === receipt.memberId)
+      // Marks only go up: a late event never un-reads.
+      const merged = {
+        ...receipt,
+        deliveredSeq: Math.max(old?.deliveredSeq ?? 0, receipt.deliveredSeq),
+        readSeq: Math.max(old?.readSeq ?? 0, receipt.readSeq),
+      }
+      const receipts = old ? conv.receipts.map((r) => (r === old ? merged : r)) : [...conv.receipts, merged]
+      return { ...store, conversations: { ...store.conversations, [event.conversationId]: { ...conv, receipts } } }
     }
     case "HomeRowUpserted":
       return { ...store, home: upsertHomeRow(store.home, event.row) }

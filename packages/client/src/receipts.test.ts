@@ -1,0 +1,190 @@
+import type { LiveEvent, Message } from "@nawah/contracts"
+import { assert, describe, it } from "@effect/vitest"
+import {
+  ackFor,
+  deliveredMarks,
+  firstUnread,
+  latestReadFaces,
+  messageReceipt,
+  needsOlder,
+  preloadTargets,
+} from "./receipts.ts"
+import { emptyStore, type Store } from "./store.ts"
+
+const ME = "p_me"
+let n = 0
+const msg = (over: Partial<Message>): Message =>
+  ({
+    id: `m${n++}`,
+    conversationId: "c1",
+    seq: 1,
+    authorId: ME,
+    kind: "text",
+    threadRootId: null,
+    alsoSentToRoom: false,
+    deletedAt: null,
+    ...over,
+  }) as Message
+
+const receipt = (memberId: string, deliveredSeq: number, readSeq: number) => ({ memberId, deliveredSeq, readSeq })
+
+const storeWith = (kind: string, receipts: Array<ReturnType<typeof receipt>>, id = "c1"): Store =>
+  ({
+    ...emptyStore,
+    me: { person: { id: ME } },
+    conversations: {
+      [id]: { conversation: { id, kind }, members: { people: [], bots: [] }, lastReadSeq: 0, receipts },
+    },
+  }) as unknown as Store
+
+describe("messageReceipt", () => {
+  it("a chat: sent, delivered, read as the other person's marks move", () => {
+    const m = msg({ seq: 5 })
+    assert.strictEqual(messageReceipt(storeWith("chat", [receipt("p_b", 4, 4)]), "c1", m), "sent")
+    assert.strictEqual(messageReceipt(storeWith("chat", [receipt("p_b", 5, 3)]), "c1", m), "delivered")
+    assert.strictEqual(messageReceipt(storeWith("chat", [receipt("p_b", 9, 5)]), "c1", m), "read")
+  })
+  it("a Group: one of three reading is delivered, all reading is read", () => {
+    const m = msg({ seq: 5 })
+    const some = [receipt("p_a", 5, 5), receipt("p_b", 5, 2), receipt("p_c", 6, 0)]
+    assert.strictEqual(messageReceipt(storeWith("room", some), "c1", m), "delivered")
+    const all = [receipt("p_a", 5, 5), receipt("p_b", 7, 6), receipt("p_c", 6, 5)]
+    assert.strictEqual(messageReceipt(storeWith("room", all), "c1", m), "read")
+  })
+  it("a Bot chat counts the Bot like a person", () => {
+    const m = msg({ seq: 2 })
+    assert.strictEqual(messageReceipt(storeWith("bot-chat", [receipt("b_atlas", 2, 1)]), "c1", m), "delivered")
+    assert.strictEqual(messageReceipt(storeWith("bot-chat", [receipt("b_atlas", 2, 2)]), "c1", m), "read")
+  })
+  it("no receipts loaded is sent", () => {
+    assert.strictEqual(messageReceipt(storeWith("chat", []), "c1", msg({})), "sent")
+  })
+  it("null for others' messages, deleted ones, thread replies and non-text kinds", () => {
+    const s = storeWith("chat", [receipt("p_b", 9, 9)])
+    assert.isNull(messageReceipt(s, "c1", msg({ authorId: "p_b" as never })))
+    assert.isNull(messageReceipt(s, "c1", msg({ deletedAt: 1 })))
+    assert.isNull(messageReceipt(s, "c1", msg({ threadRootId: "m0" as never })))
+    assert.isNull(messageReceipt(s, "c1", msg({ kind: "bot-reply" })))
+    assert.strictEqual(messageReceipt(s, "c1", msg({ threadRootId: "m0" as never, alsoSentToRoom: true })), "read")
+  })
+})
+
+describe("latestReadFaces", () => {
+  const mine = [
+    msg({ id: "m1" as never, seq: 1 }),
+    msg({ id: "m2" as never, seq: 2 }),
+    msg({ id: "m3" as never, seq: 3 }),
+  ]
+  const withMessages = (s: Store): Store => ({ ...s, messages: { c1: mine } })
+  it("shows readers on my latest message anyone has read", () => {
+    const rs = [receipt("p_a", 3, 2), receipt("p_b", 3, 2), receipt("p_d", 3, 2), receipt("p_e", 3, 0)]
+    assert.deepStrictEqual(latestReadFaces(withMessages(storeWith("room", rs)), "c1"), {
+      messageId: "m2",
+      memberIds: ["p_a", "p_b", "p_d"],
+      more: 0,
+    })
+  })
+  it("caps at 3 faces and counts the rest", () => {
+    const rs = [1, 2, 3, 4, 5].map((i) => receipt(`p_${i}`, 3, 3))
+    assert.deepStrictEqual(latestReadFaces(withMessages(storeWith("room", rs)), "c1"), {
+      messageId: "m3",
+      memberIds: ["p_1", "p_2", "p_3"],
+      more: 2,
+    })
+  })
+  it("most recent readers first: the highest read mark leads", () => {
+    const rs = [receipt("p_a", 3, 3), receipt("p_b", 9, 9)]
+    assert.deepStrictEqual(latestReadFaces(withMessages(storeWith("room", rs)), "c1")?.memberIds, ["p_b", "p_a"])
+  })
+  it("null outside rooms and when nobody read", () => {
+    assert.isNull(latestReadFaces(withMessages(storeWith("chat", [receipt("p_a", 3, 3)])), "c1"))
+    assert.isNull(latestReadFaces(withMessages(storeWith("room", [receipt("p_a", 3, 0)])), "c1"))
+    assert.isNull(latestReadFaces(storeWith("room", [receipt("p_a", 3, 3)]), "c1"))
+  })
+})
+
+describe("firstUnread / needsOlder", () => {
+  const list = [
+    msg({ seq: 1, id: "a" as never, authorId: "p_b" as never }),
+    msg({ seq: 2, id: "b" as never, authorId: "p_b" as never }),
+    msg({ seq: 3, id: "c" as never }),
+    msg({ seq: 4, id: "d" as never, authorId: "b_x" as never, kind: "bot-step" }),
+    msg({ seq: 5, id: "e" as never, authorId: "p_b" as never }),
+    msg({ seq: 6, id: "f" as never, authorId: "p_b" as never, threadRootId: "a" as never }),
+    msg({ seq: 7, id: "g" as never, authorId: "p_c" as never }),
+  ]
+  it("is the first message after the read mark that isn't mine or a bot step, with the count of unread", () => {
+    assert.deepStrictEqual(firstUnread(list, 2, ME), { messageId: "e", count: 2 })
+    assert.deepStrictEqual(firstUnread(list, 0, ME), { messageId: "a", count: 4 })
+  })
+  it("null when everything is read", () => {
+    assert.isNull(firstUnread(list, 7, ME))
+    assert.isNull(firstUnread([list[2]!], 2, ME))
+  })
+  it("needs older pages while the oldest loaded message is past the read mark", () => {
+    assert.isTrue(needsOlder([msg({ seq: 10 })], 3))
+    assert.isFalse(needsOlder([msg({ seq: 4 })], 3))
+    assert.isFalse(needsOlder([msg({ seq: 1 })], 0))
+    assert.isFalse(needsOlder([], 3))
+  })
+})
+
+describe("preloadTargets / deliveredMarks / ackFor", () => {
+  const chat = (id: string, at: number, unread: boolean, seq = 3) => ({
+    type: "conversation",
+    conversation: { id, kind: "chat", createdAt: 0 },
+    members: { people: [], bots: [] },
+    lastMessage: { seq, createdAt: at },
+    unread,
+    mentioned: false,
+  })
+  const group = (id: string, single: string | null, at: number, unreadRooms: number) => ({
+    type: "group",
+    group: { id },
+    unreadRooms,
+    mentioned: false,
+    singleRoomConversationId: single,
+    lastActivityAt: at,
+  })
+  const store = {
+    ...emptyStore,
+    me: { person: { id: ME } },
+    home: [
+      chat("c_old_unread", 1, true),
+      chat("c_new", 90, false),
+      group("g1", "c_g1", 80, 1),
+      group("g2", null, 100, 3),
+      chat("c_mid", 50, false),
+      chat("c_loaded", 95, false),
+    ],
+    messages: { c_loaded: [msg({ seq: 3 })] },
+  } as unknown as Store
+
+  it("unread first, then newest by activity; deduped, multi-room Groups and loaded ones skipped", () => {
+    assert.deepStrictEqual(preloadTargets(store, 2), ["c_g1", "c_old_unread", "c_new"])
+    assert.deepStrictEqual(preloadTargets(store), ["c_g1", "c_old_unread", "c_new", "c_mid"])
+  })
+  it("marks every home conversation at its last message, single-room Groups from loaded messages", () => {
+    const withGroup = { ...store, messages: { ...store.messages, c_g1: [msg({ seq: 9 })] } } as Store
+    assert.deepStrictEqual(
+      deliveredMarks(withGroup).sort((a, b) => a.conversationId.localeCompare(b.conversationId)),
+      [
+        { conversationId: "c_g1", seq: 9 },
+        { conversationId: "c_loaded", seq: 3 },
+        { conversationId: "c_mid", seq: 3 },
+        { conversationId: "c_new", seq: 3 },
+        { conversationId: "c_old_unread", seq: 3 },
+      ],
+    )
+  })
+  it("acks a main-flow message from someone else, nothing else", () => {
+    const up = (message: Message): LiveEvent => ({ _tag: "MessageUpserted", message }) as LiveEvent
+    assert.deepStrictEqual(ackFor(up(msg({ authorId: "p_b" as never, seq: 8 })), store), {
+      conversationId: "c1",
+      seq: 8,
+    })
+    assert.isNull(ackFor(up(msg({ seq: 8 })), store))
+    assert.isNull(ackFor(up(msg({ authorId: "p_b" as never, threadRootId: "m0" as never })), store))
+    assert.isNull(ackFor({ _tag: "Typing" } as unknown as LiveEvent, store))
+  })
+})
