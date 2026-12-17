@@ -1,4 +1,4 @@
-// The top bar's title as a breadcrumb: `# room › thread` while a thread is open beside it.
+// The top bar: its capsules, the room title, and the thread crumb (`› thread`) for Bot chats and one-room Groups.
 import { Icon } from "@nawah/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"

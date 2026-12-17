@@ -322,11 +322,12 @@ const NewRow = (h: H) =>
     )
 
 export const HomeList = (h: H, model: Model) => {
+  const rail = listCollapsed(model)
   const q = model.ui.listFilter.trim().toLowerCase()
   const rows = model.store.home.filter(
-    (r) => ofKind(r, model.ui.listKind) && (q === "" || homeRowTitle(r).toLowerCase().includes(q)),
+    // The rail has no filter control, so it shows every chat.
+    (r) => (rail || ofKind(r, model.ui.listKind)) && (q === "" || homeRowTitle(r).toLowerCase().includes(q)),
   )
-  const rail = listCollapsed(model)
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
     ...(rail
       ? // The rail: the toggle on its center line (18 + 36/2 = 36 = 72/2), then Chats and Inbox, then the avatars. The

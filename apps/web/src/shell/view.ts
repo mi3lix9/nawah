@@ -235,6 +235,14 @@ export const view = (h: H, model: Model) => {
             .on("pointermove", ({ x }) => Message.DraggedThreadEdge({ x: fromStart(x) }))
             .on("pointerup", Message.EndedThreadDrag())
         : null,
+    // The sidebar's glass (backdrop-filter) clips its menus' own click-away layer to the sidebar, so a click on the
+    // rest of the window closes them here, under the sidebar (z-20).
+    model.ui.listKindMenu || model.ui.accountMenu
+      ? h.div
+          .attrs({ "aria-hidden": "true", "data-menu-scrim": "" })
+          .class("fixed inset-0 z-[15]")
+          .on("click", model.ui.listKindMenu ? Message.ToggledListKindMenu() : Message.ClosedAccountMenu())
+      : null,
     SheetView(h, model),
     NewDialog(h, model),
     model.ui.toast ? Toast(h, { text: model.ui.toast.text, onClose: Message.ClickedDismissToast() }) : null,

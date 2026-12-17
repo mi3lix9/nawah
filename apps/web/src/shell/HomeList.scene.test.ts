@@ -73,6 +73,11 @@ describe("the chat list sidebar", () => {
       }
       pick("Groups")
       s.expect(row).toBeAbsent()
+      // A click outside the sidebar closes the menu too.
+      s.click(HtmlLocator.role("button", { name: /^Filter chats/ }))
+      s.expect(HtmlLocator.role("menu", { name: "Filter chats" })).toExist()
+      s.click(Locator.attr("data-menu-scrim"))
+      s.expect(HtmlLocator.role("menu", { name: "Filter chats" })).toBeAbsent()
       s.expect(HtmlLocator.role("button", { name: "Filter chats: Groups" })).toHaveAttribute("aria-expanded", "false")
       pick("Unread")
       s.expect(row).toExist()
@@ -80,8 +85,12 @@ describe("the chat list sidebar", () => {
       s.expect(row).toBeAbsent()
       pick("People")
       s.expect(row).toExist()
-      pick("All")
-      s.expect(HtmlLocator.role("button", { name: "Filter chats" })).toExist()
+      pick("Groups")
+      // The rail has no filter control, so it shows every chat.
+      const route = AppRoute.Conversation({ params: { conversationId: "c1" } })
+      ackComposers(s, { ...signedIn(route), ui: { ...signedIn(route).ui, listKind: "groups" } })
+      s.expect(Locator.attr("data-rail", "collapsed")).toExist()
+      s.expect(row).toExist()
     }),
   )
 
