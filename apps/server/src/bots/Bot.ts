@@ -220,6 +220,8 @@ export const BotEntityLayer = Bot.toLayer(
               clientId: null,
               threadRootId: run.threadRootId,
               alsoSentToRoom: false,
+              // Quotes the message it answers, unless that message is the thread's root (already on top).
+              replyToId: run.triggerMessageId === run.threadRootId ? null : run.triggerMessageId,
               kind: "bot-reply",
               botTurnId: run.turnId,
               streaming: true,
