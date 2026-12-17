@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native"
 import { Icon } from "../../components/ui.tsx"
 import { useColors } from "../../theme.ts"
 import { groupTitles } from "./logic.ts"
-import { GroupAvatar } from "./photo.tsx"
+import { GroupAvatar } from "../photo/photo.tsx"
 
 /** The header's Group photo and words: a one-room Group (or the rooms list) names the Group; a room names itself. */
 export const GroupTitle = ({ view, room }: { view: GroupView; room?: Room }) => {

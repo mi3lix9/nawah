@@ -1,4 +1,11 @@
-import { SignInRequest, SignUpRequest, type LiveEvent } from "@nawah/contracts"
+import {
+  SignInRequest,
+  SignUpRequest,
+  type Bot,
+  type ConversationMembers,
+  type LiveEvent,
+  type Person,
+} from "@nawah/contracts"
 import { Effect, Schema, Stream } from "effect"
 import { Command, Component, Router, Subscription } from "effect/ui"
 import { Html, HtmlSubscription } from "effect/ui/html"
@@ -105,19 +112,51 @@ const done = (model: ModelT, ...keys: ReadonlyArray<string>): ModelT => ({
   ui: { ...model.ui, busy: model.ui.busy.filter((k) => !keys.includes(k)) },
 })
 
-/** Starts loading the Group photos the store names that the cache doesn't have yet. */
+/** My saved person or Bot replaces its copies in the store, so every avatar shows the new photo. */
+const withAccount = (model: ModelT, a: { readonly person: Person } | { readonly bot: Bot }): ModelT => {
+  const swap = (m: ConversationMembers): ConversationMembers =>
+    "person" in a
+      ? { ...m, people: m.people.map((p) => (p.person.id === a.person.id ? { ...p, person: a.person } : p)) }
+      : { ...m, bots: m.bots.map((b) => (b.bot.id === a.bot.id ? { ...b, bot: a.bot } : b)) }
+  const s = model.store
+  return {
+    ...model,
+    store: {
+      ...s,
+      me: s.me && "person" in a ? { ...s.me, person: a.person } : s.me,
+      bots: "bot" in a ? s.bots.map((b) => (b.bot.id === a.bot.id ? { ...b, bot: a.bot } : b)) : s.bots,
+      home: s.home.map((r) => (r.type === "conversation" ? { ...r, members: swap(r.members) } : r)),
+      conversations: Object.fromEntries(
+        Object.entries(s.conversations).map(([id, v]) => [id, { ...v, members: swap(v.members) }]),
+      ),
+    },
+  }
+}
+
+/** Starts loading the Group, person and Bot photos the store names that the cache doesn't have yet. */
 const withPhotos = (model: ModelT): { model: ModelT; cmds: Array<Cmd> } => {
+  const s = model.store
   const groups = [
-    ...model.store.home.flatMap((r) => (r.type === "group" ? [r.group] : [])),
-    ...Object.values(model.store.groups).map((v) => v.group),
+    ...s.home.flatMap((r) => (r.type === "group" ? [r.group] : [])),
+    ...Object.values(s.groups).map((v) => v.group),
+  ]
+  const members = [
+    ...s.home.flatMap((r) => (r.type === "conversation" ? [r.members] : [])),
+    ...Object.values(s.conversations).map((v) => v.members),
+    ...(model.ui.sheet?._tag === "GroupSettings" && model.ui.sheet.members ? [model.ui.sheet.members] : []),
+  ]
+  const accounts = [
+    ...(s.me ? [s.me.person] : []),
+    ...s.bots.map((b) => b.bot),
+    ...members.flatMap((m) => [...m.people.map((p) => p.person), ...m.bots.map((b) => b.bot)]),
   ]
   const photos = { ...model.ui.photos }
   const cmds: Array<Cmd> = []
-  for (const g of groups) {
-    const key = photoKey(g)
+  for (const [x, group] of [...groups.map((g) => [g, true] as const), ...accounts.map((a) => [a, false] as const)]) {
+    const key = photoKey(x)
     if (key === null || key in photos) continue
     photos[key] = ""
-    cmds.push(C.LoadGroupPhoto.make({ groupId: g.id, key }))
+    cmds.push(C.LoadPhoto.make({ id: x.id, group, key }))
   }
   return cmds.length ? { model: { ...model, ui: { ...model.ui, photos } }, cmds } : { model, cmds }
 }
@@ -412,9 +451,9 @@ export const App = Html.component({
     },
     LoadedMembers: ($, { groupId, members }) => {
       const sheet = $.model.ui.sheet
-      return sheet?._tag === "GroupSettings" && sheet.groupId === groupId
-        ? $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, members } }) })
-        : $.model
+      if (sheet?._tag !== "GroupSettings" || sheet.groupId !== groupId) return $.model
+      const p = withPhotos({ ...$.model, ui: { ...$.model.ui, sheet: { ...sheet, members } } })
+      return $.set(p.model).run(...p.cmds)
     },
     ChangedGroupName: ($, { value }) => {
       const sheet = $.model.ui.sheet
@@ -478,25 +517,26 @@ export const App = Html.component({
         sheet?._tag === "GroupSettings" ? { ...model, ui: { ...model.ui, sheet: { ...sheet, error: reason } } } : model,
       )
     },
-    LoadedGroupPhoto: ($, { key, url }) => $.evolve({ ui: (u) => ({ ...u, photos: { ...u.photos, [key]: url } }) }),
+    LoadedPhoto: ($, { key, url }) => $.evolve({ ui: (u) => ({ ...u, photos: { ...u.photos, [key]: url } }) }),
     ClickedLeave: ($, { groupId }) =>
       $.evolve({ ui: (u) => ({ ...u, groupMenu: false }) }).run(C.Leave.make({ groupId })),
     LeftGroup: ($) => $.run(go(Nav.Home.push())),
-    ClosedSheet: ($) => $.evolve({ ui: (u) => ({ ...u, sheet: null }) }),
+    ClosedSheet: ($) => $.evolve({ ui: (u) => ({ ...u, sheet: null, photoError: null }) }),
 
     // ---- conversation -----------------------------------------------------------------
     LoadedConversation: ($, { view, messages }) => {
       const id = view.conversation.id
       const unknown = unknownApprovals($.model.store, messages)
-      const loadApprovals = unknown.length ? [C.LoadApprovals.make({ ids: unknown })] : []
-      let model: ModelT = {
+      const p = withPhotos({
         ...$.model,
         store: {
           ...$.model.store,
           conversations: { ...$.model.store.conversations, [id]: view },
           messages: { ...$.model.store.messages, [id]: messages },
         },
-      }
+      })
+      const loadApprovals = [...(unknown.length ? [C.LoadApprovals.make({ ids: unknown })] : []), ...p.cmds]
+      let model: ModelT = p.model
       const c = view.conversation
       if (
         model.route._tag === "Conversation" &&
@@ -761,20 +801,24 @@ export const App = Html.component({
       const b = $.model.ui.bot
       const connectorId = b.connectorId || connectors[0]?.id || ""
       const needProjects = connectorId !== "" && !$.model.store.projects[connectorId]
-      return $.evolve({
-        store: (s) => ({
+      const s = $.model.store
+      const u = $.model.ui
+      const p = withPhotos({
+        ...$.model,
+        store: {
           ...s,
           connectors,
           bots,
           botStatus: { ...s.botStatus, ...Object.fromEntries(bots.map((x) => [x.bot.id, x.status])) },
-        }),
-        ui: (u) => ({
+        },
+        ui: {
           ...u,
           bot: { ...u.bot, connectorId },
           // The link was used: the new computer is in the list, so the command can go.
-          link: connectors.some((c) => !$.model.store.connectors.some((k) => k.id === c.id)) ? null : u.link,
-        }),
-      }).run(...(needProjects ? [C.LoadProjects.make({ connectorId })] : []))
+          link: connectors.some((c) => !s.connectors.some((k) => k.id === c.id)) ? null : u.link,
+        },
+      })
+      return $.set(p.model).run(...(needProjects ? [C.LoadProjects.make({ connectorId })] : []), ...p.cmds)
     },
     ClickedConnect: ($) => $.evolve({ ui: (u) => ({ ...u, copied: false }) }).run(C.CreateLink.make()),
     CreatedLink: ($, { link }) =>
@@ -830,6 +874,21 @@ export const App = Html.component({
       return $.set(t.model).run(...t.cmds, C.LoadMePage.make())
     },
     LoadedRules: ($, { botId, rules }) => $.evolve({ store: (s) => ({ ...s, rules: { ...s.rules, [botId]: rules } }) }),
+    PickedAccountPhoto: ($, { botId, files: [file] }) =>
+      file
+        ? $.evolve({ ui: (u) => ({ ...u, photoError: null }) }).run(C.SetAccountPhoto.make({ botId, file }))
+        : $.model,
+    ClickedRemoveAccountPhoto: ($, { botId }) =>
+      $.evolve({ ui: (u) => ({ ...u, photoError: null }) }).run(C.SetAccountPhoto.make({ botId, file: null })),
+    SavedMyPhoto: ($, { person }) => {
+      const p = withPhotos(withAccount($.model, { person }))
+      return $.set(p.model).run(...p.cmds)
+    },
+    SavedBotPhoto: ($, { bot }) => {
+      const p = withPhotos(withAccount($.model, { bot }))
+      return $.set(p.model).run(...p.cmds)
+    },
+    FailedAccountPhoto: ($, { botId, reason }) => $.evolve({ ui: (u) => ({ ...u, photoError: { botId, reason } }) }),
     ClickedRemoveRule: ($, { botId, ruleId }) => $.run(C.RemoveRule.make({ botId, ruleId })),
     ClickedDeleteBot: ($, { botId }) => $.run(C.DeleteBot.make({ botId })),
 

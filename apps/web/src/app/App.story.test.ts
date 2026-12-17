@@ -552,8 +552,8 @@ describe("Group settings", () => {
       (s.pending.find((p) => p.command.name === "SetGroupPhoto")!.command.args as { file: File | null }).file
     assert.strictEqual(fileArg(), file)
     s.resolve(C.SetGroupPhoto, Message.SavedGroup({ group }))
-      .expectExact(C.LoadGroupPhoto)
-      .resolve(C.LoadGroupPhoto, Message.LoadedGroupPhoto({ key: `g_1:${T0 + 1}`, url: "blob:2" }))
+      .expectExact(C.LoadPhoto)
+      .resolve(C.LoadPhoto, Message.LoadedPhoto({ key: `g_1:${T0 + 1}`, url: "blob:2" }))
     s.send(Message.ClickedRemovePhoto()).expectExact(C.SetGroupPhoto)
     assert.isNull(fileArg())
   })
@@ -562,7 +562,7 @@ describe("Group settings", () => {
     const s = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), (m) => settingsOpen(inFamily("owner")(m)))
     s.send(Message.ChangedGroupName({ value: "Draft name" }))
     s.send(Message.PickedGroupPhoto({ files: [new File(["x"], "a.png")] })).expectExact(C.SetGroupPhoto)
-    s.resolve(C.SetGroupPhoto, Message.SavedGroup({ group })).keepPending(C.LoadGroupPhoto)
+    s.resolve(C.SetGroupPhoto, Message.SavedGroup({ group })).keepPending(C.LoadPhoto)
     assert.strictEqual(s.model.ui.sheet?._tag === "GroupSettings" && s.model.ui.sheet.name, "Draft name")
   })
 
@@ -579,14 +579,68 @@ describe("Group settings", () => {
 
   it("a Group with a photo loads it once per photoUpdatedAt, and a new photo loads again", () => {
     const s = signedIn(AppRoute.Home())
-    const args = () => s.pending.filter((p) => p.command.name === "LoadGroupPhoto").map((p) => p.command.args)
-    s.send(Message.LoadedGroup({ view: familyView("owner", T0) })).expectExact(C.LoadGroupPhoto)
-    assert.deepStrictEqual(args(), [{ groupId: "g_1", key: `g_1:${T0}` }])
-    s.resolve(C.LoadGroupPhoto, Message.LoadedGroupPhoto({ key: `g_1:${T0}`, url: "blob:1" }))
+    const args = () => s.pending.filter((p) => p.command.name === "LoadPhoto").map((p) => p.command.args)
+    s.send(Message.LoadedGroup({ view: familyView("owner", T0) })).expectExact(C.LoadPhoto)
+    assert.deepStrictEqual(args(), [{ id: "g_1", group: true, key: `g_1:${T0}` }])
+    s.resolve(C.LoadPhoto, Message.LoadedPhoto({ key: `g_1:${T0}`, url: "blob:1" }))
     assert.strictEqual(s.model.ui.photos[`g_1:${T0}`], "blob:1")
     s.send(Message.LoadedGroup({ view: familyView("owner", T0) })).expectNone()
-    s.send(Message.SavedGroup({ group })).expectExact(C.LoadGroupPhoto).keepPending(C.LoadGroupPhoto)
-    assert.deepStrictEqual(args(), [{ groupId: "g_1", key: `g_1:${T0 + 1}` }])
+    s.send(Message.SavedGroup({ group })).expectExact(C.LoadPhoto).keepPending(C.LoadPhoto)
+    assert.deepStrictEqual(args(), [{ id: "g_1", group: true, key: `g_1:${T0 + 1}` }])
+  })
+
+  it("my photo and my Bots' photos load once through accounts.photo", () => {
+    const me = {
+      person: { id: "p_ali", handle: "ali", displayName: "Ali", avatarColor: "#000", photoUpdatedAt: T0, createdAt: 0 },
+      status: { presence: "online", dnd: false, custom: null },
+    } as never
+    const bot = { bot: { id: "b_atlas", displayName: "Atlas", photoUpdatedAt: T0 }, status: { state: "idle" } } as never
+    const s = signedIn(AppRoute.Me(), (m) => ({ ...m, store: { ...m.store, me } }))
+    const args = () => s.pending.filter((p) => p.command.name === "LoadPhoto").map((p) => p.command.args)
+    s.send(Message.LoadedMePage({ connectors: [], bots: [bot] })).expectExact(C.LoadPhoto, C.LoadPhoto)
+    assert.deepStrictEqual(args(), [
+      { id: "p_ali", group: false, key: `p_ali:${T0}` },
+      { id: "b_atlas", group: false, key: `b_atlas:${T0}` },
+    ])
+    s.resolve(C.LoadPhoto, Message.LoadedPhoto({ key: `p_ali:${T0}`, url: "blob:me" }))
+    s.resolve(C.LoadPhoto, Message.LoadedPhoto({ key: `b_atlas:${T0}`, url: "blob:atlas" }))
+    s.send(Message.LoadedMePage({ connectors: [], bots: [bot] })).expectNone()
+  })
+
+  it("Group settings loads the photos of members no open room names", () => {
+    const s = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), inFamily("admin"))
+    s.send(Message.ClickedGroupSettings({ groupId: "g_1" })).resolve(
+      C.LoadMembers,
+      Message.LoadedMembers({
+        groupId: "g_1",
+        members: {
+          people: [{ person: { id: "p_sara", displayName: "Sara", photoUpdatedAt: T0 }, status: {} }],
+          bots: [],
+        } as never,
+      }),
+    )
+    s.expectExact(C.LoadPhoto).keepPending(C.LoadPhoto)
+    assert.deepStrictEqual(s.pending[0]?.command.args, { id: "p_sara", group: false, key: `p_sara:${T0}` })
+  })
+
+  it("a saved Bot photo replaces the Bot in my Bots and in chat rows, then loads", () => {
+    const atlas = { id: "b_atlas", displayName: "Atlas", photoUpdatedAt: null }
+    const row = {
+      type: "conversation",
+      conversation: { id: "c_bot", kind: "bot-chat" },
+      members: { people: [], bots: [{ bot: atlas, status: { state: "idle" } }] },
+    } as never
+    const s = signedIn(AppRoute.Me(), (m) => ({
+      ...m,
+      store: { ...m.store, home: [row], bots: [{ bot: atlas, status: { state: "idle" } }] as never },
+    }))
+    const saved = { ...atlas, photoUpdatedAt: T0 } as never
+    s.send(Message.SavedBotPhoto({ bot: saved }))
+      .expectExact(C.LoadPhoto)
+      .keepPending(C.LoadPhoto)
+    const home = s.model.store.home[0]
+    assert.strictEqual(home?.type === "conversation" && home.members.bots[0]?.bot.photoUpdatedAt, T0)
+    assert.strictEqual(s.model.store.bots[0]?.bot.photoUpdatedAt, T0)
   })
 })
 

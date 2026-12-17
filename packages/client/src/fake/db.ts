@@ -749,6 +749,33 @@ export class FakeDb {
     return this.setGroup(groupId, { photoUpdatedAt: photo ? this.now() : null })
   }
 
+  setMyPhoto(photo: GroupPhoto | null) {
+    this.storePhoto(this.meId, photo)
+    const person = { ...this.people.get(this.meId)!, photoUpdatedAt: photo ? this.now() : null }
+    this.people.set(person.id, person)
+    return person
+  }
+
+  setBotPhoto(botId: string, photo: GroupPhoto | null) {
+    this.ownBot(botId)
+    this.storePhoto(botId, photo)
+    const bot = { ...this.bots.get(botId)!, photoUpdatedAt: photo ? this.now() : null }
+    this.bots.set(botId, bot)
+    return bot
+  }
+
+  accountPhoto(memberId: string) {
+    const photo = this.photos.get(memberId)
+    if (!photo) throw new FakeError("NotFound", "photo")
+    return photo
+  }
+
+  private storePhoto(key: string, photo: GroupPhoto | null) {
+    if (this.options.photoBucket === false) throw new FakeError("Invalid", "Photos need a bucket (S3_*)")
+    if (photo) this.photos.set(key, photo)
+    else this.photos.delete(key)
+  }
+
   groupPhoto(groupId: string) {
     this.requireRole(groupId, false)
     const photo = this.photos.get(groupId)
@@ -932,6 +959,7 @@ export class FakeDb {
       t3ProjectId: project.id,
       t3ProjectName: project.name,
       replyIn: input.replyIn,
+      photoUpdatedAt: null,
       createdAt: this.now(),
     }
     this.bots.set(bot.id, bot)
@@ -990,7 +1018,14 @@ export class FakeDb {
       presence: Status["presence"],
       custom: Status["custom"] = null,
     ) => {
-      const p: Person = { id: id(`p_${key}`), handle, displayName, avatarColor, createdAt: t0 - 90 * DAY }
+      const p: Person = {
+        id: id(`p_${key}`),
+        handle,
+        displayName,
+        avatarColor,
+        photoUpdatedAt: null,
+        createdAt: t0 - 90 * DAY,
+      }
       this.people.set(p.id, p)
       this.status.set(p.id, { personId: p.id, presence, dnd: false, custom })
       return p.id as string
@@ -1037,6 +1072,7 @@ export class FakeDb {
         t3ProjectId: id(`t3p_${project}`),
         t3ProjectName: project,
         replyIn: "mention",
+        photoUpdatedAt: null,
         createdAt: t0 - 5 * DAY,
       }
       this.bots.set(b.id, b)

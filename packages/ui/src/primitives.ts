@@ -30,6 +30,9 @@ export interface AvatarOptions {
   /** Bot header: the avatar's ring is the state (avatar-as-status). */
   readonly ring?: Dot | null
   readonly emoji?: string | null
+  /** An image URL shown instead of the initials; `alt` names it (decorative without). */
+  readonly photo?: string | null
+  readonly alt?: string
 }
 
 export const Avatar = <M>(h: Html.H<M>, o: AvatarOptions) => {
@@ -38,17 +41,25 @@ export const Avatar = <M>(h: Html.H<M>, o: AvatarOptions) => {
   return h.span
     .class("relative inline-flex shrink-0")
     .style({ width: `${size}px`, height: `${size}px` })
-    .attr("aria-hidden", "true")
+    .attr("aria-hidden", o.photo && o.alt ? undefined : "true")
     .children(
-      h.span
-        .class("flex h-full w-full items-center justify-center font-semibold text-white select-none")
-        .style({
-          borderRadius: radius,
-          background: o.color,
-          fontSize: `${Math.round(size * (o.emoji ? 0.5 : 0.38))}px`,
-          boxShadow: o.ring ? `0 0 0 2px var(--bg), 0 0 0 4px ${dotColor[o.ring]}` : undefined,
-        })
-        .children(o.emoji ?? (o.bot ? Icon(h, "bot", Math.round(size * 0.5)) : initials(o.name))),
+      o.photo
+        ? h.img
+            .attrs({ src: o.photo, alt: o.alt ?? "", width: String(size), height: String(size) })
+            .class("h-full w-full object-cover")
+            .style({
+              borderRadius: radius,
+              boxShadow: o.ring ? `0 0 0 2px var(--bg), 0 0 0 4px ${dotColor[o.ring]}` : undefined,
+            })
+        : h.span
+            .class("flex h-full w-full items-center justify-center font-semibold text-white select-none")
+            .style({
+              borderRadius: radius,
+              background: o.color,
+              fontSize: `${Math.round(size * (o.emoji ? 0.5 : 0.38))}px`,
+              boxShadow: o.ring ? `0 0 0 2px var(--bg), 0 0 0 4px ${dotColor[o.ring]}` : undefined,
+            })
+            .children(o.emoji ?? (o.bot ? Icon(h, "bot", Math.round(size * 0.5)) : initials(o.name))),
       o.dot
         ? h.span
             .class("absolute")

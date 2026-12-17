@@ -1,9 +1,10 @@
-import { Avatar, Button, Icon } from "@nawah/ui"
+import { Button, Icon } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model, type NewKind } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { presenceOf } from "../../app/select.ts"
+import { PersonAvatar } from "../group/photo.ts"
 
 type H = Html.H<Message>
 
@@ -26,11 +27,7 @@ const PeoplePicker = (h: H, model: Model) => {
               .attrs({ type: "button", "aria-label": `Remove ${p.person.displayName}` })
               .class("inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] py-1 pr-2 pl-1 text-sm")
               .on("click", Message.ToggledPick({ person: p }))
-              .children(
-                Avatar(h, { name: p.person.displayName, color: p.person.avatarColor, size: 22 }),
-                p.person.displayName,
-                Icon(h, "close", 12),
-              ),
+              .children(PersonAvatar(h, model, p.person, { size: 22 }), p.person.displayName, Icon(h, "close", 12)),
           ),
         )
       : null,
@@ -57,12 +54,7 @@ const PeoplePicker = (h: H, model: Model) => {
               )
               .on("click", Message.ToggledPick({ person: p }))
               .children(
-                Avatar(h, {
-                  name: p.person.displayName,
-                  color: p.person.avatarColor,
-                  size: 36,
-                  dot: presenceOf(model.store, p),
-                }),
+                PersonAvatar(h, model, p.person, { size: 36, dot: presenceOf(model.store, p) }),
                 h.span
                   .class("flex-1")
                   .children(

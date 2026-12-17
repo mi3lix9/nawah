@@ -139,6 +139,34 @@ describe("FakeDb Groups", () => {
   })
 })
 
+/** People set their own photo; a Bot's owner sets the Bot's. */
+describe("FakeDb account photos", () => {
+  const db = (opts?: { photoBucket?: boolean }) => new FakeDb(() => 1_760_000_000_000, opts)
+  const photo = { contentType: "image/jpeg" as const, data: "AAAA" }
+
+  it("me.setPhoto stores and removes my photo", () => {
+    const d = db()
+    assert.isNumber(d.setMyPhoto(photo).photoUpdatedAt)
+    assert.deepStrictEqual(d.accountPhoto(d.meId), photo)
+    assert.isNull(d.setMyPhoto(null).photoUpdatedAt)
+    refuses(() => d.accountPhoto(d.meId), "NotFound")
+  })
+
+  it("bots.setPhoto is the owner's only", () => {
+    const d = db()
+    assert.isNumber(d.setBotPhoto("b_atlas", photo).photoUpdatedAt)
+    assert.deepStrictEqual(d.accountPhoto("b_atlas"), photo)
+    refuses(() => d.setBotPhoto("b_reviewer", photo), "Forbidden")
+    refuses(() => d.accountPhoto("b_reviewer"), "NotFound")
+  })
+
+  it("without a photo bucket, both are Invalid", () => {
+    const d = db({ photoBucket: false })
+    refuses(() => d.setMyPhoto(photo), "Invalid", /Photos need a bucket/)
+    refuses(() => d.setBotPhoto("b_atlas", photo), "Invalid", /Photos need a bucket/)
+  })
+})
+
 /** Owner decision, mirrored from the server: a Bot never posts in the main flow. */
 describe("FakeDb Bot turns answer in a thread", () => {
   beforeEach(() => vi.useFakeTimers())

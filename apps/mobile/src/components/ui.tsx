@@ -1,7 +1,7 @@
 import { type Dot, initials } from "@nawah/ui/names"
 import { SymbolView, type SymbolViewProps } from "expo-symbols"
 import type { ReactNode } from "react"
-import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native"
+import { Image, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native"
 import { type Colors, radius, useColors } from "../theme.ts"
 
 /** The web's `Icon` names, as SF Symbols and Material Symbols. */
@@ -75,25 +75,28 @@ export const Avatar = (o: {
   size?: number
   dot?: Dot | null
   bot?: boolean
+  /** A photo (data URI) in place of the initials tile. */
+  uri?: string | null
 }) => {
   const size = o.size ?? 40
+  const borderRadius = o.shape === "square" ? Math.round(size * 0.28) : 999
   return (
     <View style={{ width: size, height: size }} importantForAccessibility="no-hide-descendants">
-      <View
-        style={[
-          s.avatar,
-          {
-            borderRadius: o.shape === "square" ? Math.round(size * 0.28) : 999,
-            backgroundColor: o.color,
-          },
-        ]}
-      >
-        {o.bot ? (
-          <Icon name="bot" size={Math.round(size * 0.5)} color="#ffffff" />
-        ) : (
-          <Text style={[s.initials, { fontSize: Math.round(size * 0.38) }]}>{initials(o.name)}</Text>
-        )}
-      </View>
+      {o.uri ? (
+        <Image
+          source={{ uri: o.uri }}
+          accessibilityIgnoresInvertColors
+          style={{ width: size, height: size, borderRadius }}
+        />
+      ) : (
+        <View style={[s.avatar, { borderRadius, backgroundColor: o.color }]}>
+          {o.bot ? (
+            <Icon name="bot" size={Math.round(size * 0.5)} color="#ffffff" />
+          ) : (
+            <Text style={[s.initials, { fontSize: Math.round(size * 0.38) }]}>{initials(o.name)}</Text>
+          )}
+        </View>
+      )}
       {o.dot ? (
         <View style={s.dot}>
           <StatusDot dot={o.dot} size={Math.max(9, Math.round(size * 0.27))} />

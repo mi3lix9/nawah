@@ -28,6 +28,8 @@ export const Bot = Schema.Struct({
   t3ProjectId: T3ProjectId,
   t3ProjectName: Schema.String,
   replyIn: ReplyIn,
+  /** When the photo last changed, null without one. Also the cache key for `accounts.photo`. */
+  photoUpdatedAt: Schema.NullOr(Millis),
   createdAt: Millis,
 })
 export type Bot = typeof Bot.Type
