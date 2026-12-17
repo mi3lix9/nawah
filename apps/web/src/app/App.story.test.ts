@@ -1032,9 +1032,9 @@ describe("phone back swipe", () => {
 
   // Navigation is a router command (checked in the browser); here: the top of the stack stays put.
   it("does nothing at the top of the stack", () => {
-    const s = signedIn(AppRoute.Inbox(), withMe)
+    const s = signedIn(AppRoute.Home(), withMe)
     s.send(Message.SwipedBack()).expectNone()
-    assert.strictEqual(s.model.route._tag, "Inbox")
+    assert.strictEqual(s.model.route._tag, "Home")
   })
 })
 
