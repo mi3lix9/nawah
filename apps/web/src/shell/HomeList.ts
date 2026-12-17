@@ -1,5 +1,15 @@
 import type { HomeRow } from "@nawah/contracts"
-import { Avatar, Badge, BotBadge, colorFor, Icon, type IconName, Menu } from "@nawah/ui"
+import {
+  Avatar,
+  Badge,
+  BotBadge,
+  colorFor,
+  ContextMenu,
+  type ContextMenuItem,
+  Icon,
+  type IconName,
+  Menu,
+} from "@nawah/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
@@ -66,58 +76,93 @@ const Row = (h: H, model: Model, row: HomeRow) => {
   ]
     .filter(Boolean)
     .join(", ")
-  return h.li.key(row.type === "group" ? row.group.id : row.conversation.id).children(
-    // Highlight and the rail's edge pill are styled in styles.css (.side-row), so the rail can draw them differently.
-    h.a
-      .attrs({
-        href,
-        "aria-label": label,
-        "aria-current": isActive(model, row) ? "page" : undefined,
-        "data-unread": unread ? "" : undefined,
-      })
-      .class("side-row relative mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5")
-      .children(
-        h.span.attr("aria-hidden", "true").class("rail-pill"),
-        h.span.class("relative shrink-0").children(
-          RowAvatar(h, model, row),
-          // On the rail the badges are hidden: unread shows as the edge pill, a mention as a dot on the avatar.
-          row.mentioned
-            ? h.span
-                .attr("aria-hidden", "true")
-                .class(
-                  "rail-only absolute -top-0.5 -inset-e-0.5 h-3 w-3 rounded-full bg-[var(--mention)] ring-2 ring-[var(--surface)]",
-                )
-            : null,
-        ),
-        h.div.class("rail-fade min-w-0 flex-1").children(
-          h.div.class("flex items-center gap-1.5").children(
-            h.span
-              .attr("dir", "auto")
-              .class("truncate text-sm", unread ? "font-semibold" : "font-medium")
-              .children(title),
-            isBot ? BotBadge(h) : null,
-            h.span.class("ms-auto shrink-0 ps-2 text-xs text-[var(--muted)]").children(rowTime(time, Date.now())),
-          ),
-          h.div
-            .class("flex items-center gap-1.5 text-[13px] leading-5")
+  const id = row.type === "group" ? row.group.id : row.conversation.id
+  const role = row.type === "group" ? model.store.groups[row.group.id]?.me.role : undefined
+  const items = (
+    [
+      { value: "open", label: t("ctx.open"), icon: "chat", href },
+      row.type === "conversation" && row.unread ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
+      { value: "copy", label: t("ctx.copyLink"), icon: "link" },
+      row.type === "group" ? { value: "settings", label: t("settings.title"), icon: "gear", separated: true } : null,
+      role !== undefined && role !== "owner"
+        ? { value: "leave", label: t("group.leave"), icon: "logout", danger: true }
+        : null,
+    ] satisfies ReadonlyArray<ContextMenuItem | null>
+  ).filter((i) => i !== null)
+  return ContextMenu(h, {
+    key: `row-${id}`,
+    label: t("ctx.chat"),
+    open: model.ui.rowMenu === id,
+    items,
+    onOpen: Message.OpenedRowMenu({ id }),
+    onClose: Message.ClosedRowMenu(),
+    onPick: (v) =>
+      v === "read"
+        ? Message.ClickedMarkRead({ conversationId: id })
+        : v === "copy"
+          ? Message.ClickedCopyLink({ href })
+          : v === "settings"
+            ? Message.ClickedGroupSettings({ groupId: id })
+            : v === "leave"
+              ? Message.ClickedLeave({ groupId: id })
+              : undefined,
+    view: (m, popup) =>
+      h.li.key(id).children(
+        // Highlight and the rail's edge pill are styled in styles.css (.side-row), so the rail can draw them differently.
+        // Right click or a long press opens the row's menu (the trigger wraps the link: the kit's trigger is a div).
+        m.contextTrigger(h.div.attr("tabindex", "-1").class("ctx-target outline-none")).children(
+          h.a
+            .attrs({
+              href,
+              "aria-label": label,
+              "aria-current": isActive(model, row) ? "page" : undefined,
+              "data-unread": unread ? "" : undefined,
+            })
+            .class("side-row relative mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5")
             .children(
-              preview(h, model, row),
-              h.span
-                .class("ms-auto flex shrink-0 items-center gap-1 ps-2")
-                .children(
-                  row.mentioned ? Badge(h, { tone: "mention", label: t("common.mentionsYou") }) : null,
-                  row.type === "group"
-                    ? row.unreadRooms > 0
-                      ? Badge(h, { count: row.unreadRooms, label: t("home.roomsUnread", { count: row.unreadRooms }) })
-                      : null
-                    : row.unread
-                      ? Badge(h, { count: 1, label: t("common.unread") })
-                      : null,
+              h.span.attr("aria-hidden", "true").class("rail-pill"),
+              h.span.class("relative shrink-0").children(
+                RowAvatar(h, model, row),
+                // On the rail the badges are hidden: unread shows as the edge pill, a mention as a dot on the avatar.
+                row.mentioned
+                  ? h.span
+                      .attr("aria-hidden", "true")
+                      .class(
+                        "rail-only absolute -top-0.5 -inset-e-0.5 h-3 w-3 rounded-full bg-[var(--mention)] ring-2 ring-[var(--surface)]",
+                      )
+                  : null,
+              ),
+              h.div.class("rail-fade min-w-0 flex-1").children(
+                h.div.class("flex items-center gap-1.5").children(
+                  h.span
+                    .attr("dir", "auto")
+                    .class("truncate text-sm", unread ? "font-semibold" : "font-medium")
+                    .children(title),
+                  isBot ? BotBadge(h) : null,
+                  h.span.class("ms-auto shrink-0 ps-2 text-xs text-[var(--muted)]").children(rowTime(time, Date.now())),
                 ),
+                h.div.class("flex items-center gap-1.5 text-[13px] leading-5").children(
+                  preview(h, model, row),
+                  h.span.class("ms-auto flex shrink-0 items-center gap-1 ps-2").children(
+                    row.mentioned ? Badge(h, { tone: "mention", label: t("common.mentionsYou") }) : null,
+                    row.type === "group"
+                      ? row.unreadRooms > 0
+                        ? Badge(h, {
+                            count: row.unreadRooms,
+                            label: t("home.roomsUnread", { count: row.unreadRooms }),
+                          })
+                        : null
+                      : row.unread
+                        ? Badge(h, { count: 1, label: t("common.unread") })
+                        : null,
+                  ),
+                ),
+              ),
             ),
         ),
+        popup,
       ),
-  )
+  })
 }
 
 /** Today's Inbox count; opens Inbox. Desktop only: the phone has the bottom bar. */

@@ -618,6 +618,21 @@ export const App = Html.component({
       return $.set(p.model).run(...cmds, ...p.cmds)
     },
     ChangedListFilter: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, listFilter: value }) }),
+    OpenedRowMenu: ($, { id }) => $.evolve({ ui: (u) => ({ ...u, rowMenu: id }) }),
+    ClosedRowMenu: ($) => $.evolve({ ui: (u) => ({ ...u, rowMenu: null }) }),
+    ClickedMarkRead: ($, { conversationId }) => {
+      const s = $.model.store
+      const row = s.home.find((r) => r.type === "conversation" && r.conversation.id === conversationId)
+      const known = Math.max(
+        s.conversations[conversationId]?.lastReadSeq ?? 0,
+        s.messages[conversationId]?.at(-1)?.seq ?? 0,
+        row?.type === "conversation" ? (row.lastMessage?.seq ?? 0) : 0,
+      )
+      // The server stops at the conversation's last message, so the largest seq reads them all.
+      return $.set({ ...$.model, store: markConversationRead(s, conversationId, known) }).run(
+        C.MarkRead.make({ conversationId, seq: 2_147_483_647 }),
+      )
+    },
     ToggledListKindMenu: ($) => $.evolve({ ui: (u) => ({ ...u, listKindMenu: !u.listKindMenu }) }),
     PickedListKind: ($, { kind }) => $.evolve({ ui: (u) => ({ ...u, listKind: kind, listKindMenu: false }) }),
     ToggledListPinned: ($) => {
@@ -1359,16 +1374,17 @@ export const App = Html.component({
     ClickedCancelStartThread: ($) => $.evolve({ ui: (u) => ({ ...u, startingThread: null }) }),
     ClickedNewThread: ($) =>
       $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }).run(C.FocusComposer.make({ pane: "main" })),
-    ToggledMessageMenu: ($, { messageId }) => {
-      if ($.model.ui.menuFor === messageId) return $.evolve({ ui: (u) => ({ ...u, menuFor: null, readBy: null }) })
-      const r = openMenu($.model, messageId)
-      return $.set(r.model).run(...r.cmds)
+    OpenedMessageMenu: ($, { messageId, pane }) => {
+      const menuPane = pane ?? "main"
+      if ($.model.ui.menuFor === messageId && $.model.ui.menuPane === menuPane) return $.model
+      // Who read it shows only in the main flow's menu.
+      const r =
+        menuPane === "thread"
+          ? { model: { ...$.model, ui: { ...$.model.ui, menuFor: messageId, readBy: null } }, cmds: [] }
+          : openMenu($.model, messageId)
+      return $.set({ ...r.model, ui: { ...r.model.ui, menuPane } }).run(...r.cmds)
     },
-    OpenedMessageMenu: ($, { messageId }) => {
-      if ($.model.ui.menuFor === messageId) return $.model
-      const r = openMenu($.model, messageId)
-      return $.set(r.model).run(...r.cmds)
-    },
+    ClosedMessageMenu: ($) => $.evolve({ ui: (u) => ({ ...u, menuFor: null, readBy: null }) }),
     LoadedReadBy: ($, { messageId, receipts }) =>
       $.model.ui.readBy?.messageId === messageId
         ? $.evolve({ ui: (u) => ({ ...u, readBy: u.readBy && { ...u.readBy, list: receipts } }) })
@@ -1804,6 +1820,7 @@ export const App = Html.component({
       $.model.ui.link?.code === code ? $.evolve({ ui: (u) => ({ ...u, linkExpired: true }) }) : $.model,
     ResetCopied: ($) => $.evolve({ ui: (u) => ({ ...u, copied: false }) }),
     ClickedCopy: ($, { text }) => $.run(C.CopyText.make({ text })),
+    ClickedCopyLink: ($, { href }) => $.run(C.CopyLink.make({ href })),
     Copied: ($) => {
       const toast = withToast({ ...$.model, ui: { ...$.model.ui, copied: true } }, t("common.copied"))
       return $.set(toast.model).run(...toast.cmds, C.ResetCopied.make())
