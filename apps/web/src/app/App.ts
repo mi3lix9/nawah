@@ -174,6 +174,10 @@ const queueAcks = (model: ModelT, marks: ReadonlyArray<{ conversationId: string;
   }
 }
 
+/** The emoji picker opened from a message's menu goes with that menu. */
+const closeReactPicker = (u: ModelT["ui"]): ModelT["ui"] =>
+  u.emoji?.key.startsWith("react:") ? { ...u, emoji: null } : u
+
 /** Opens a message's menu; for my main-flow message it also loads "Read by". */
 const openMenu = (model: ModelT, messageId: string): Step => {
   const open = openConversationId(model)
@@ -1525,7 +1529,7 @@ export const App = Html.component({
           : openMenu($.model, messageId)
       return $.set({ ...r.model, ui: { ...r.model.ui, menuPane } }).run(...r.cmds)
     },
-    ClosedMessageMenu: ($) => $.evolve({ ui: (u) => ({ ...u, menuFor: null, readBy: null }) }),
+    ClosedMessageMenu: ($) => $.evolve({ ui: (u) => ({ ...closeReactPicker(u), menuFor: null, readBy: null }) }),
     LoadedReadBy: ($, { messageId, receipts }) =>
       $.model.ui.readBy?.messageId === messageId
         ? $.evolve({ ui: (u) => ({ ...u, readBy: u.readBy && { ...u.readBy, list: receipts } }) })
@@ -1555,8 +1559,17 @@ export const App = Html.component({
     },
     ClickedDelete: ($, { messageId }) =>
       $.evolve({ ui: (u) => ({ ...u, menuFor: null }) }).run(C.Delete.make({ messageId })),
-    ClickedReact: ($, { messageId, emoji, on }) =>
-      $.evolve({ ui: (u) => ({ ...u, menuFor: null }) }).run(C.React.make({ messageId, emoji, on })),
+    ClickedReact: ($, { messageId, emoji, on }) => {
+      const u = $.model.ui
+      const react = C.React.make({ messageId, emoji, on })
+      // Picked from the full set in the message's menu: it joins Recent, as in the composer.
+      if (u.emoji?.key !== `react:${messageId}`) return $.evolve({ ui: { ...u, menuFor: null } }).run(react)
+      const recentEmoji = pushRecent(u.recentEmoji, emoji)
+      return $.evolve({ ui: { ...u, emoji: null, menuFor: null, recentEmoji } }).run(
+        react,
+        C.SaveRecentEmoji.make({ recent: recentEmoji }),
+      )
+    },
     ExpiredTyping: ($, { conversationId, memberId, token }) =>
       $.evolve({ store: (s) => expireTyping(s, conversationId, memberId, token) }),
     ClickedOpenChat: ($, { personId }) => $.run(C.OpenChat.make({ personId })),

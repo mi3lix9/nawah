@@ -630,3 +630,31 @@ test("Group settings: give a room an icon, move it to a new section, then delete
   await expect(settings.getByRole("region", { name: "Support" })).toHaveCount(0)
   await expect(settings.getByRole("button", { name: "Edit #bugs" })).toBeVisible()
 })
+
+test("message menu: the keyboard opens it, ⌄ swaps in every emoji, typing searches, picking reacts", async ({
+  page,
+}) => {
+  await page.goto("/?fake=1#/g/g_team")
+  await page.getByRole("link", { name: /^#general/ }).click()
+  const row = page.getByRole("list", { name: "Messages" }).getByRole("listitem").filter({ hasText: "Old standup time" })
+  // No hover bar any more: the message itself takes focus, and Shift+F10 opens its menu.
+  const message = row.locator("[data-menu-context]")
+  await expect(message).toHaveAttribute("tabindex", "0")
+  await message.focus()
+  await page.keyboard.press("Shift+F10")
+  const menu = page.getByRole("menu", { name: "Message actions" })
+  await expect(menu.getByRole("menuitem", { name: "Reply", exact: true })).toBeVisible()
+  await menu.getByRole("menuitem", { name: "More reactions" }).click()
+  const picker = menu.getByRole("group", { name: "More reactions" })
+  await expect(menu.getByRole("menuitem", { name: "Reply", exact: true })).toBeHidden()
+  // Typed keys reach the search, though the menu handles keys for typeahead.
+  await picker.getByRole("searchbox").pressSequentially("roc ket")
+  await page.keyboard.press("ArrowLeft")
+  await page.keyboard.press("ArrowLeft")
+  await page.keyboard.press("ArrowLeft")
+  await page.keyboard.press("Backspace")
+  await expect(picker.getByRole("searchbox")).toHaveValue("rocket")
+  await picker.getByRole("button", { name: "🚀" }).click()
+  await expect(menu).toBeHidden()
+  await expect(row.getByRole("button", { name: /🚀/ })).toBeVisible()
+})

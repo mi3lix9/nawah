@@ -51,9 +51,9 @@ export const webEn = {
   // emoji panel
   emoji: "Emoji",
   emojiCategories: "Emoji categories",
+  moreReactions: "More reactions",
   // conversation
   room: "room",
-  moreActions: "More actions",
   thinking: "Thinking",
   strike: "Strike",
   bullets: "Bullets",
@@ -317,8 +317,8 @@ export const webAr: Translation<typeof webEn> = {
   showMessageFrom: "عرض رسالة {name}",
   emoji: "الرموز التعبيرية",
   emojiCategories: "فئات الرموز التعبيرية",
+  moreReactions: "تفاعلات أخرى",
   room: "غرفة",
-  moreActions: "إجراءات أخرى",
   thinking: "يفكّر",
   strike: "يتوسطه خط",
   bullets: "قائمة نقطية",
