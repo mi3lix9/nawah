@@ -70,8 +70,6 @@ export class MessageService extends Context.Service<
       toConversationId: ConversationId,
       hideSender: boolean,
       clientId: string,
-      /** Runs after each copy commits (the Conversation entity's Bot hook). */
-      afterCopy: (message: Message) => Effect.Effect<void>,
     ): Effect.Effect<Array<Message>, NotFound | Forbidden | Invalid | RateLimited>
     edit(actor: PersonId, messageId: MessageId, body: string): Effect.Effect<Message, NotFound | Forbidden | Invalid>
     delete(actor: PersonId, messageId: MessageId): Effect.Effect<void, NotFound | Forbidden>
@@ -374,7 +372,6 @@ export class MessageService extends Context.Service<
         toConversationId: ConversationId,
         hideSender: boolean,
         clientId: string,
-        afterCopy: (message: Message) => Effect.Effect<void>,
       ) {
         yield* conversations.require(toConversationId, me)
         // A resend after the sources were deleted still gets the first copies.
@@ -391,9 +388,8 @@ export class MessageService extends Context.Service<
           }),
         )
         yield* checkRate(`${toConversationId}:${me}`)
-        const copies: Array<Message> = []
-        for (const [i, row] of sources.entries()) {
-          const copy = yield* send({
+        return yield* Effect.forEach(sources, (row, i) =>
+          send({
             conversationId: toConversationId,
             authorId: me,
             body: row.body,
@@ -402,11 +398,8 @@ export class MessageService extends Context.Service<
             alsoSentToRoom: false,
             forwardedFrom: hideSender ? null : ((row.forwardedFrom ?? row.authorId) as MemberId),
             unmetered: true,
-          })
-          yield* afterCopy(copy)
-          copies.push(copy)
-        }
-        return copies
+          }),
+        )
       })
 
       const loadOwned = Effect.fnUntraced(function* (actor: PersonId, messageId: MessageId) {

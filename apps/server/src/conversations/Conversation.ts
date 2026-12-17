@@ -68,14 +68,9 @@ export const ConversationEntityLayer = Conversation.toLayer(
     return Conversation.of({
       Send: ({ payload }) => messages.send({ ...payload }).pipe(Effect.tap(afterSend)),
       Forward: ({ payload }) =>
-        messages.forward(
-          payload.actor,
-          payload.messageIds,
-          payload.toConversationId,
-          payload.hideSender,
-          payload.clientId,
-          afterSend,
-        ),
+        messages
+          .forward(payload.actor, payload.messageIds, payload.toConversationId, payload.hideSender, payload.clientId)
+          .pipe(Effect.tap(Effect.forEach(afterSend, { discard: true }))),
       Edit: ({ payload }) => messages.edit(payload.actor, payload.messageId, payload.body),
       Delete: ({ payload }) => messages.delete(payload.actor, payload.messageId),
       React: ({ payload }) => messages.react(payload.actor, payload.messageId, payload.emoji, payload.on),
