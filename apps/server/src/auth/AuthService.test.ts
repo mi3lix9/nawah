@@ -1,6 +1,6 @@
 import { Unauthenticated, type SessionId } from "@nawah/contracts"
 import { it } from "@effect/vitest"
-import { Effect } from "effect"
+import { Deferred, Effect, Fiber } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
@@ -211,6 +211,37 @@ it.layer(TestApp, { timeout: 120_000 })("AuthService", (it) => {
       expect(yield* sql`SELECT password_hash FROM people WHERE id = ${a.person.id}`).toEqual(before)
       expect(yield* auth.authenticate(a.token)).toBe(a.person.id)
       expect(yield* auth.authenticate(b.token)).toBe(a.person.id)
+    }),
+  )
+
+  it.effect("a sign-in that read the old password while a password change commits gets no session", () =>
+    Effect.gen(function* () {
+      const { auth, a, bId } = yield* twoSessions
+      const sql = yield* SqlClient.SqlClient
+      const email = `${a.person.handle}@test.dev`
+      const updated = yield* Deferred.make<void>()
+      const commit = yield* Deferred.make<void>()
+      // changePassword's transaction, held open between its update and its commit.
+      const change = yield* sql
+        .withTransaction(
+          Effect.gen(function* () {
+            yield* sql`UPDATE people SET password_hash = 'changed' WHERE id = ${a.person.id}`
+            yield* sql`DELETE FROM sessions WHERE person_id = ${a.person.id} AND id <> ${bId}`
+            yield* Deferred.succeed(updated, undefined)
+            yield* Deferred.await(commit)
+          }),
+        )
+        .pipe(Effect.forkChild)
+      yield* Deferred.await(updated)
+      // The old hash is still the committed one, so this sign-in verifies against it.
+      const signIn = yield* auth.signIn({ email, password: "correct horse" }).pipe(Effect.flip, Effect.forkChild)
+      // Real time (TestClock is frozen): long enough for an unguarded sign-in to finish its insert.
+      yield* Effect.promise(() => new Promise((r) => setTimeout(r, 500)))
+      yield* Deferred.succeed(commit, undefined)
+      yield* Fiber.join(change)
+      expect((yield* Fiber.join(signIn))._tag).toBe("Unauthenticated")
+      const left = yield* sql<{ id: string }>`SELECT id FROM sessions WHERE person_id = ${a.person.id}`
+      expect(left.map((r) => r.id)).toEqual([bId])
     }),
   )
 

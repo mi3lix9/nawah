@@ -78,14 +78,30 @@ export class AuthService extends Context.Service<
           { discard: true },
         )
 
-      const startSession = Effect.fnUntraced(function* (personId: PersonId, device: string | null) {
+      /** `verifiedHash`: the password hash sign-in checked. A password change since then refuses the session. */
+      const startSession = Effect.fnUntraced(function* (
+        personId: PersonId,
+        device: string | null,
+        verifiedHash: string | null = null,
+      ) {
         const token = randomToken()
         const t = yield* now
         const expiresAt = t + SESSION_TTL_MS
         // Housekeeping: expired sessions are never read again, so sign-in clears them.
         yield* sql`DELETE FROM sessions WHERE expires_at <= ${t}`
-        yield* sql`INSERT INTO sessions (token_hash, id, person_id, device, created_at, expires_at)
-                   VALUES (${sha256(token)}, ${Bun.randomUUIDv7()}, ${personId}, ${device}, ${t}, ${expiresAt})`
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            // FOR SHARE waits for a password change in flight, then sees its new hash: either the change
+            // deletes this session, or this session is never made.
+            if (verifiedHash !== null) {
+              const same =
+                yield* sql`SELECT 1 FROM people WHERE id = ${personId} AND password_hash = ${verifiedHash} FOR SHARE`
+              if (same.length === 0) return yield* new Unauthenticated({})
+            }
+            yield* sql`INSERT INTO sessions (token_hash, id, person_id, device, created_at, expires_at)
+                       VALUES (${sha256(token)}, ${Bun.randomUUIDv7()}, ${personId}, ${device}, ${t}, ${expiresAt})`
+          }),
+        )
         const [row] =
           yield* sql<PersonRow>`SELECT ${sql.unsafe(PERSON_COLUMNS)} FROM ${sql.unsafe(PERSON_FROM)} WHERE id = ${personId}`
         return { token, person: toPerson(row!), expiresAt }
@@ -116,7 +132,8 @@ export class AuthService extends Context.Service<
                 Effect.fail(new Conflict({ message: "Email or handle already taken" })),
               ),
             )
-          return yield* startSession(id, device)
+          // No verified hash, so no Unauthenticated.
+          return yield* startSession(id, device).pipe(Effect.catchTag("Unauthenticated", Effect.die))
         },
         Effect.catchTag("SqlError", Effect.die),
       )
@@ -130,7 +147,7 @@ export class AuthService extends Context.Service<
           }>`SELECT id, password_hash FROM people WHERE email = ${email}`
           const ok = yield* verify(req.password, row?.passwordHash ?? dummyHash)
           if (!row || !ok) return yield* new Unauthenticated({})
-          return yield* startSession(row.id as PersonId, device)
+          return yield* startSession(row.id as PersonId, device, row.passwordHash)
         },
         Effect.catchTag("SqlError", Effect.die),
       )
