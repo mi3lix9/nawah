@@ -2,6 +2,7 @@ import type { PersonWithStatus } from "@nawah/contracts"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { Locator } from "effect/ui/testing"
+import { HtmlCommand } from "effect/ui/html"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { App } from "../../app/App.ts"
 import * as C from "../../app/commands.ts"
@@ -101,6 +102,10 @@ const settings = (o: Parameters<typeof family>[0] = {}) =>
 const title = HtmlLocator.role("button", { name: /^Family/ })
 const sidebar = HtmlLocator.role("complementary", { name: "Family rooms" })
 const dialog = HtmlLocator.role("dialog", { name: "Group settings" })
+const tab = (name: string) => Locator.inside(dialog, HtmlLocator.role("tab", { name: new RegExp(`^${name}`) }))
+const panel = HtmlLocator.role("tabpanel")
+const photoOptions = HtmlLocator.role("button", { name: "Photo options" })
+const pen = HtmlLocator.role("button", { name: "Rename Group" })
 
 describe("New (Groups only)", () => {
   it.effect("has no Group chat; New Group takes a name, people and a first room named general", () =>
@@ -142,55 +147,99 @@ describe("one-room Group", () => {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, family({ rooms: 2 }))
       s.expect(sidebar).toExist()
-      s.click(title).expectExact(C.LoadMembers)
+      s.click(Locator.inside(sidebar, title)).expectExact(C.LoadMembers)
       s.expect(dialog).toExist()
       s.resolve(C.LoadMembers, Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [] } }))
       s.expect(HtmlLocator.role("listitem", { name: /Mama/ })).toHaveText(/Owner/)
-      // An admin's room rows open the room's settings; the sidebar opens the room.
-      const rooms = HtmlLocator.role("region", { name: "Rooms" })
-      s.expect(Locator.inside(rooms, HtmlLocator.role("button", { name: "Edit #general" }))).toExist()
-      s.expect(Locator.inside(rooms, HtmlLocator.role("button", { name: "Edit #plans" }))).toHaveText(/📅/)
+      s.click(tab("Rooms"))
+      s.expect(HtmlLocator.role("link", { name: "#general" })).toExist()
+      s.expect(HtmlLocator.role("link", { name: "#plans" })).toHaveText(/📅/)
     }),
   )
 })
 
 describe("Group settings popup", () => {
-  it.effect("an admin renames the Group", () =>
+  it.effect("an admin renames the Group in place: pen, type, Enter saves", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
-      ackComposers(s, settings({ role: "admin" }))
+      ackComposers(s, settings({ role: "admin", photo: true }))
+      s.expect(photoOptions).toExist()
       const name = HtmlLocator.role("textbox", { name: "Group name" })
+      s.expect(name).toBeAbsent()
+      s.click(pen).expectExact(HtmlCommand.Select).resolve(HtmlCommand.Select, { found: true })
       s.expect(name).toHaveValue("Family")
-      s.expect(HtmlLocator.label("Change photo")).toExist()
+      s.expect(HtmlLocator.role("button", { name: "Save name" })).toBeDisabled()
+      s.type(name, "")
+      s.expect(HtmlLocator.role("button", { name: "Save name" })).toBeDisabled()
       s.type(name, "Home")
-        .click(HtmlLocator.role("button", { name: "Save name" }))
-        .expectExact(C.UpdateGroup)
+      s.submit(HtmlLocator.role("form", { name: "Rename Group" })).expectExact(C.UpdateGroup)
       const home = { id: "g1", name: "Home", ownerId: "p_mama", photoUpdatedAt: null, createdAt: 0 } as never
       s.resolve(C.UpdateGroup, Message.SavedGroup({ group: home }))
-      s.expect(name).toHaveValue("Home")
-      s.expect(HtmlLocator.role("button", { name: "Save name" })).toBeDisabled()
+      s.expect(name).toBeAbsent()
+      s.expect(Locator.inside(dialog, Locator.text("Home"))).toExist()
     }),
   )
 
-  it.effect("a member sees it read-only: no name field, no photo buttons, but the members with roles", () =>
+  it.effect("Escape cancels the rename and keeps the dialog open; a failed save shows inline", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ role: "owner" }))
+      const name = HtmlLocator.role("textbox", { name: "Group name" })
+      s.click(pen).expectExact(HtmlCommand.Select).resolve(HtmlCommand.Select, { found: true })
+      s.type(name, "Oops")
+      s.keydown(name, "Escape")
+      s.expect(name).toBeAbsent()
+      s.expect(dialog).toExist()
+      s.expect(Locator.inside(dialog, Locator.text("Family"))).toExist()
+      s.click(pen).expectExact(HtmlCommand.Select).resolve(HtmlCommand.Select, { found: true })
+      s.expect(name).toHaveValue("Family")
+      s.type(name, "Home")
+      s.submit(HtmlLocator.role("form", { name: "Rename Group" }))
+        .expectExact(C.UpdateGroup)
+        .resolve(C.UpdateGroup, Message.FailedGroupSettings({ reason: "Name taken" }))
+      s.expect(HtmlLocator.role("alert")).toHaveText("Name taken")
+      s.expect(name).toHaveValue("Home")
+      s.click(HtmlLocator.role("button", { name: "Cancel" }))
+      s.expect(name).toBeAbsent()
+    }),
+  )
+
+  it.effect("a member sees it read-only: no pen, no name field, no photo buttons, but the members with roles", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, settings({ role: "member", photo: true }))
+      s.expect(pen).toBeAbsent()
       s.expect(HtmlLocator.role("textbox", { name: "Group name" })).toBeAbsent()
       s.expect(HtmlLocator.role("button", { name: "Save name" })).toBeAbsent()
+      s.expect(photoOptions).toBeAbsent()
       s.expect(Locator.text("Change photo")).toBeAbsent()
-      s.expect(HtmlLocator.role("button", { name: "Remove photo" })).toBeAbsent()
       s.expect(HtmlLocator.role("listitem", { name: /Mama/ })).toHaveText(/Owner/)
       s.expect(HtmlLocator.role("listitem", { name: /Ali/ })).toHaveText(/Member/)
     }),
   )
 
-  it.effect("a set photo shows as the image, with Remove photo for an admin", () =>
+  it.effect("a set photo shows as the image; its menu has View, Change and Remove photo", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, settings({ role: "owner", photo: true }))
       s.expect(HtmlLocator.role("img", { name: "Family photo" })).toHaveAttribute("src", "blob:photo")
-      s.expect(HtmlLocator.role("button", { name: "Remove photo" })).toExist()
+      s.click(photoOptions)
+      s.expect(HtmlLocator.role("menuitem", { name: "Change photo" })).toExist()
+      s.click(HtmlLocator.role("menuitem", { name: "Remove photo" }))
+        .expectExact(C.SetGroupPhoto)
+        .resolve(C.SetGroupPhoto, Message.Ignored())
+      s.click(photoOptions).click(HtmlLocator.role("menuitem", { name: "View photo" }))
+      s.expect(HtmlLocator.role("dialog", { name: "Family" })).toExist()
+    }),
+  )
+
+  it.effect("without a photo the photo is the file picker: no menu of one item", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ role: "admin" }))
+      s.expect(photoOptions).toBeAbsent()
+      s.expect(HtmlLocator.label("Change photo")).toHaveAttribute("type", "file")
+      s.expect(HtmlLocator.role("menu")).toBeAbsent()
     }),
   )
 
@@ -210,10 +259,12 @@ describe("Group settings popup", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, settings({ role: "member" }))
-      s.expect(Locator.text("2 members · 2 online")).toExist()
+      s.expect(Locator.text("2 members · 2 online · 1 room")).toExist()
       s.expect(HtmlLocator.role("button", { name: "Invite" })).toBeAbsent()
       s.expect(HtmlLocator.role("button", { name: "Add Bot" })).toBeAbsent()
+      s.click(tab("Rooms"))
       s.expect(HtmlLocator.role("button", { name: "Add room" })).toBeAbsent()
+      s.click(tab("Members"))
       s.click(HtmlLocator.role("button", { name: "Leave Group" }))
         .expectExact(C.Leave)
         .resolve(C.Leave, Message.Ignored())
@@ -239,8 +290,198 @@ describe("Group settings popup", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, settings({ role: "owner" }))
+      s.click(tab("Rooms"))
       s.expect(HtmlLocator.role("button", { name: "Add room" })).toExist()
+      s.click(tab("Members"))
+      s.expect(panel).toHaveText(/Mama/)
       s.expect(HtmlLocator.role("button", { name: "Leave Group" })).toBeAbsent()
+    }),
+  )
+
+  it.effect("has only Members and Rooms tabs; an old Settings tab value shows Members", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const m = settings({ role: "admin" })
+      ackComposers(s, { ...m, ui: { ...m.ui, sheet: { ...(m.ui.sheet as object), tab: "settings" } as never } })
+      s.expect(Locator.inside(dialog, HtmlLocator.role("tab"))).toHaveCount(2)
+      s.expect(tab("Settings")).toBeAbsent()
+      s.expect(tab("Members")).toHaveAttribute("aria-selected", "true")
+      s.expect(HtmlLocator.role("searchbox", { name: "Search members" })).toExist()
+    }),
+  )
+
+  it.effect("opens on Members; each tab shows its own content", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ role: "admin", rooms: 2 }))
+      s.expect(tab("Members")).toHaveAttribute("aria-selected", "true")
+      s.expect(tab("Rooms")).toHaveAttribute("aria-selected", "false")
+      s.expect(HtmlLocator.role("searchbox", { name: "Search members" })).toExist()
+      s.expect(HtmlLocator.role("link", { name: "#general" })).toBeAbsent()
+      s.click(tab("Rooms"))
+      s.expect(tab("Rooms")).toHaveAttribute("aria-selected", "true")
+      s.expect(HtmlLocator.role("link", { name: "#plans" })).toExist()
+      s.expect(HtmlLocator.role("listitem", { name: /Mama/ })).toBeAbsent()
+      s.expect(HtmlLocator.role("button", { name: "Leave Group" })).toBeAbsent()
+      s.expect(HtmlLocator.role("searchbox", { name: "Search members" })).toBeAbsent()
+    }),
+  )
+
+  it.effect("arrow keys move between tabs and wrap; Home and End jump; other keys do nothing", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings())
+      s.keydown(tab("Members"), "ArrowRight").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(tab("Rooms")).toHaveAttribute("aria-selected", "true")
+      s.expect(tab("Rooms")).toHaveAttribute("tabindex", "0")
+      s.expect(tab("Members")).toHaveAttribute("tabindex", "-1")
+      s.keydown(tab("Rooms"), "ArrowRight").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(tab("Members")).toHaveAttribute("aria-selected", "true")
+      s.keydown(tab("Members"), "ArrowLeft").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(tab("Rooms")).toHaveAttribute("aria-selected", "true")
+      s.keydown(tab("Rooms"), "Home").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(tab("Members")).toHaveAttribute("aria-selected", "true")
+      s.keydown(tab("Members"), "End").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(tab("Rooms")).toHaveAttribute("aria-selected", "true")
+      s.keydown(tab("Rooms"), "a").expectIgnored()
+      s.expect(tab("Rooms")).toHaveAttribute("aria-selected", "true")
+    }),
+  )
+
+  it.effect("member search filters by name or @handle and says when no one matches", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings())
+      const search = HtmlLocator.role("searchbox", { name: "Search members" })
+      s.type(search, "MAM")
+      s.expect(HtmlLocator.role("listitem", { name: /Mama/ })).toExist()
+      s.expect(HtmlLocator.role("listitem", { name: /Ali/ })).toBeAbsent()
+      s.type(search, "zzz")
+      s.expect(HtmlLocator.role("status")).toHaveText("No one matches “zzz”.")
+      s.type(search, "")
+      s.expect(HtmlLocator.role("listitem", { name: /Ali/ })).toExist()
+    }),
+  )
+})
+
+describe("Group settings Rooms tab", () => {
+  // Pinned to #general, so moving rooms around doesn't change the open room behind the dialog.
+  const route = AppRoute.Room({ params: { groupId: "g1", roomId: "r1" } })
+  const roomsTab = (o: Parameters<typeof family>[0] = {}) => {
+    const m = settings({ rooms: 2, ...o })
+    const view = m.store.groups["g1"]!
+    const plans = { id: "s1", groupId: "g1", name: "Plans", position: 1 } as never
+    return {
+      ...m,
+      route,
+      store: { ...m.store, groups: { g1: { ...view, sections: [plans] } } },
+      ui: { ...m.ui, sheet: { ...(m.ui.sheet as object), tab: "rooms" } as never },
+    } as Model
+  }
+  /** Room n (r1 is #general, r2 #plans) as the server returns it after a save. */
+  const room = (n: 1 | 2, name: string, sectionId: string | null, position: number, topic: string | null = null) =>
+    ({ id: `r${n}`, groupId: "g1", sectionId, conversationId: `c${n}`, name, topic, position, kind: "chat" }) as never
+  const options = (name: string) => HtmlLocator.role("button", { name: `Options for #${name}` })
+
+  it.effect("a member sees no Add Section, no room menus (deny)", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, roomsTab({ role: "member" }))
+      s.expect(HtmlLocator.role("link", { name: "#general" })).toExist()
+      s.expect(HtmlLocator.role("button", { name: "Add section" })).toBeAbsent()
+      s.expect(options("general")).toBeAbsent()
+      // An empty Section is hidden from those who can't fill it.
+      s.expect(HtmlLocator.role("region", { name: "Plans" })).toBeAbsent()
+    }),
+  )
+
+  it.effect("an admin adds a Section inline: Escape cancels, Enter saves, it appears as a header with its count", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, roomsTab({ role: "admin" }))
+      s.expect(HtmlLocator.role("region", { name: "Plans" })).toHaveText(/Plans · 0/)
+      const name = HtmlLocator.role("textbox", { name: "Section name" })
+      s.click(HtmlLocator.role("button", { name: "Add section" }))
+        .expectExact(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: true })
+      s.type(name, "Work")
+      s.keydown(name, "Escape")
+      s.expect(name).toBeAbsent()
+      s.expect(dialog).toExist()
+      s.click(HtmlLocator.role("button", { name: "Add section" }))
+        .expectExact(HtmlCommand.Focus)
+        .resolve(HtmlCommand.Focus, { found: true })
+      s.expect(HtmlLocator.role("button", { name: "Save Section" })).toBeDisabled()
+      s.type(name, "Work")
+      s.submit(HtmlLocator.role("form", { name: "Add section" })).expectExact(C.CreateSection)
+      s.resolve(
+        C.CreateSection,
+        Message.SavedSection({ section: { id: "s2", groupId: "g1", name: "Work", position: 2 } as never }),
+      )
+      s.expect(name).toBeAbsent()
+      s.expect(HtmlLocator.role("region", { name: "Work" })).toHaveText(/Work · 0/)
+    }),
+  )
+
+  it.effect("an admin edits a room's name and topic in place; a bad name can't be saved", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, roomsTab({ role: "admin" }))
+      s.click(options("general")).click(HtmlLocator.role("menuitem", { name: "Edit room" }))
+      s.expectExact(HtmlCommand.Select).resolve(HtmlCommand.Select, { found: true })
+      const name = HtmlLocator.role("textbox", { name: "Room name" })
+      s.expect(name).toHaveValue("general")
+      s.expect(HtmlLocator.role("button", { name: "Save room" })).toBeDisabled()
+      s.type(name, "")
+      s.expect(HtmlLocator.role("button", { name: "Save room" })).toBeDisabled()
+      s.type(name, "قاعة  Town Hall ")
+      s.expect(name).toHaveValue("قاعة Town Hall ")
+      s.type(HtmlLocator.role("textbox", { name: "Topic" }), "Weekly news")
+      s.submit(HtmlLocator.role("form", { name: "Edit room" })).expectExact(
+        C.UpdateRoom.make({ roomId: "r1", name: "قاعة Town Hall", topic: "Weekly news" }),
+      )
+      s.resolve(C.UpdateRoom, Message.SavedRoom({ room: room(1, "قاعة Town Hall", null, 1, "Weekly news") }))
+      s.expect(name).toBeAbsent()
+      s.expect(HtmlLocator.role("link", { name: "#قاعة Town Hall" })).toHaveText(/Weekly news/)
+    }),
+  )
+
+  it.effect("Escape closes a room menu without closing the dialog", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, roomsTab({ role: "owner" }))
+      s.click(options("plans"))
+      s.keydown(HtmlLocator.role("menuitem", { name: "Edit room" }), "Escape")
+      s.expect(HtmlLocator.role("menuitem", { name: "Edit room" })).toBeAbsent()
+      s.expect(dialog).toExist()
+    }),
+  )
+
+  it.effect("an owner moves a room into a Section and up past its neighbour", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, roomsTab({ role: "owner" }))
+      s.click(options("general"))
+      s.expect(HtmlLocator.role("menuitem", { name: "Move up" })).toBeAbsent()
+      s.expect(HtmlLocator.role("menuitem", { name: "No Section" })).toBeAbsent()
+      s.click(HtmlLocator.role("menuitem", { name: "Plans" })).expectExact(C.MoveRoom)
+      s.resolve(C.MoveRoom, Message.SavedRoom({ room: room(1, "general", "s1", 0) }))
+      const plans = HtmlLocator.role("region", { name: "Plans" })
+      s.expect(plans).toHaveText(/Plans · 1/)
+      s.expect(Locator.inside(plans, HtmlLocator.role("link", { name: "#general" }))).toExist()
+      s.click(options("plans"))
+      s.expect(HtmlLocator.role("menuitem", { name: "Move up" })).toBeAbsent()
+      s.click(HtmlLocator.role("menuitem", { name: "Plans" })).expectExact(C.MoveRoom)
+      s.resolve(C.MoveRoom, Message.SavedRoom({ room: room(2, "plans", "s1", 1) }))
+      s.click(options("plans"))
+        .click(HtmlLocator.role("menuitem", { name: "Move up" }))
+        .expectExact(C.MoveRoom)
+      s.resolve(C.MoveRoom, Message.SavedRoom({ room: room(2, "plans", "s1", -1) }))
+      s.expect(Locator.inside(plans, HtmlLocator.role("link"))).toHaveCount(2)
+      s.click(options("general"))
+      s.expect(HtmlLocator.role("menuitem", { name: "Move up" })).toExist()
+      s.expect(HtmlLocator.role("menuitem", { name: "Move down" })).toBeAbsent()
+      s.expect(HtmlLocator.role("menuitem", { name: "No Section" })).toExist()
     }),
   )
 })
@@ -248,6 +489,12 @@ describe("Group settings popup", () => {
 describe("rooms and sections in Group settings", () => {
   const team = [{ id: "s1", groupId: "g1", name: "Team", position: 1 }]
   const editRoom = (name: string) => HtmlLocator.role("button", { name: `Edit #${name}` })
+  // Rooms tab › a room's … › Room settings.
+  const openRoomSettings = (s: { click: (l: never) => unknown }, name: string) => {
+    s.click(tab("Rooms") as never)
+    s.click(HtmlLocator.role("button", { name: `Options for #${name}` }) as never)
+    s.click(HtmlLocator.role("menuitem", { name: "Room settings" }) as never)
+  }
 
   it.effect("the sidebar shows a room's icon instead of #", () =>
     Effect.gen(function* () {
@@ -261,7 +508,7 @@ describe("rooms and sections in Group settings", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, settings({ rooms: 2, sections: team }))
-      s.click(editRoom("general"))
+      openRoomSettings(s as never, "general")
       const sheet = HtmlLocator.role("dialog", { name: "#general" })
       s.expect(sheet).toExist()
       s.click(HtmlLocator.role("button", { name: "🚀" }))
@@ -280,7 +527,7 @@ describe("rooms and sections in Group settings", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, settings({ rooms: 2 }))
-      s.click(editRoom("plans"))
+      openRoomSettings(s as never, "plans")
       s.click(HtmlLocator.role("button", { name: "Back" }))
         .expectExact(C.LoadMembers)
         .resolve(C.LoadMembers, Message.Ignored())
@@ -288,18 +535,12 @@ describe("rooms and sections in Group settings", () => {
     }),
   )
 
-  it.effect("an admin adds a section, then renames and deletes one", () =>
+  it.effect("an admin opens a Section's dialog from its header, then deletes it", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, settings({ sections: team }))
+      s.click(tab("Rooms"))
       s.expect(HtmlLocator.role("region", { name: "Team" })).toExist()
-      s.click(HtmlLocator.role("button", { name: "Add section" }))
-      s.type(HtmlLocator.role("textbox", { name: "Section name" }), "Fun")
-      s.click(HtmlLocator.role("button", { name: "Add section" }))
-        .expectExact(C.SaveSection)
-        .resolve(C.SaveSection, Message.SavedGroupLayout({ groupId: "g1", busy: "save-section" }))
-        .expectExact(C.LoadMembers)
-        .resolve(C.LoadMembers, Message.Ignored())
       s.click(HtmlLocator.role("button", { name: "Edit section Team" }))
       s.expect(HtmlLocator.role("textbox", { name: "Section name" })).toHaveValue("Team")
       s.click(HtmlLocator.role("button", { name: "Delete section" }))
@@ -312,6 +553,7 @@ describe("rooms and sections in Group settings", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, settings({ role: "member", rooms: 2, sections: team }))
+      s.click(tab("Rooms"))
       s.expect(Locator.inside(dialog, HtmlLocator.role("link", { name: "#general" }))).toExist()
       s.expect(editRoom("general")).toBeAbsent()
       s.expect(HtmlLocator.role("button", { name: "Add section" })).toBeAbsent()

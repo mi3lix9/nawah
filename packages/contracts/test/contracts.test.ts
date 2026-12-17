@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 import {
   BeforeSeq,
+  RoomName,
   RoomTopic,
   ClientId,
   findMentionTokens,
@@ -66,6 +67,15 @@ describe("contracts", () => {
       expect((yield* Effect.exit(create({ groupId: "g_1", name: "ok", sectionId: null, topic: null })))._tag).toBe(
         "Success",
       )
+    }),
+  )
+  it.effect("room names take any language and inner spaces, not edge spaces or control characters", () =>
+    Effect.gen(function* () {
+      const ok = (name: string) => Effect.exit(Schema.decodeUnknownEffect(RoomName)(name))
+      for (const good of ["general", "Design Review", "الإدارة العامة", "日本 チーム", "x".repeat(40), "a"])
+        expect((yield* ok(good))._tag, good).toBe("Success")
+      for (const bad of ["", " lead", "lead ", "a\nb", "a\u0000b", "x".repeat(41)])
+        expect((yield* ok(bad))._tag, JSON.stringify(bad)).toBe("Failure")
     }),
   )
   it.effect("round-trips a live event", () =>

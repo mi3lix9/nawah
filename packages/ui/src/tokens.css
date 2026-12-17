@@ -1,20 +1,21 @@
-/* Nawah design tokens. Light by default; dark from [data-theme="dark"], or from
+/* Nawah design tokens. Accent and my bubble: the default theme (Classic, after Telegram), which themeTokens sets
+   anyway; these are only the first paint. Light by default; dark from [data-theme="dark"], or from
    the system when [data-theme="system"]. Tailwind maps its colors onto these. */
 :root {
   --bg: #ffffff;
-  --surface: #f6f7f7;
-  --surface-2: #eef1f1;
-  --hover: #f0f3f3;
-  --selected: #dcedeb;
-  --ink: #111414;
-  --ink-2: #3c4444;
-  --muted: #636c6c;
-  --rule: #e4e8e8;
-  --rule-strong: #cfd6d6;
-  --accent: #0f766e;
+  --surface: #fafafa;
+  --surface-2: #f4f4f5;
+  --hover: #f4f4f5;
+  --selected: #ebebed;
+  --ink: #09090b;
+  --ink-2: #3f3f46;
+  --muted: #66666e;
+  --rule: #e4e4e7;
+  --rule-strong: #d4d4d8;
+  --accent: #2a77c5;
   --accent-ink: #ffffff;
-  --accent-soft: #e3f2f0;
-  --mention: #0f766e;
+  --accent-soft: #eaf1f9;
+  --mention: #2a77c5;
   --warn: #b45309;
   --warn-ink: #ffffff;
   --warn-soft: #fdf3e2;
@@ -26,28 +27,39 @@
   --offline: #9aa3a3;
   --bot: #4f46e5;
   --bot-soft: #ecebfd;
-  --bubble-me: #111414;
-  --bubble-me-ink: #ffffff;
-  --shadow: 0 8px 30px rgb(0 0 0 / 0.12);
-  --radius: 12px;
+  --bubble-me: #effdde;
+  --bubble-me-ink: #0f1212;
+  --shadow: 0 10px 15px -3px rgb(0 0 0 / 0.08), 0 4px 6px -4px rgb(0 0 0 / 0.08);
+  /* shadcn radii: everything derives from --radius (Tailwind's rounded-sm|md|lg|xl map onto these). */
+  --radius: 10px;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  /* Glass: chrome floating over the chat wallpaper (the sidebar card, header capsules, composer). */
+  --glass-mix: 76%;
+  --glass-bg: color-mix(in srgb, var(--bg) var(--glass-mix), transparent);
+  --glass-border: color-mix(in srgb, var(--ink) 9%, transparent);
+  --glass-blur: blur(18px) saturate(1.6);
+  --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px -10px rgb(0 0 0 / 0.14);
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
-  --bg: #0f1212;
-  --surface: #161a1a;
-  --surface-2: #1d2222;
-  --hover: #1f2525;
-  --selected: #173a37;
-  --ink: #eef2f2;
-  --ink-2: #c7cfcf;
-  --muted: #8f9a9a;
-  --rule: #262d2d;
-  --rule-strong: #343d3d;
-  --accent: #2dd4bf;
-  --accent-ink: #062723;
-  --accent-soft: #123532;
-  --mention: #2dd4bf;
+  --bg: #0a0a0a;
+  --surface: #171717;
+  --surface-2: #262626;
+  --hover: #262626;
+  --selected: #2e2e30;
+  --ink: #fafafa;
+  --ink-2: #d4d4d8;
+  --muted: #a1a1aa;
+  --rule: #27272a;
+  --rule-strong: #3f3f46;
+  --accent: #64b5ef;
+  --accent-ink: #0c161d;
+  --accent-soft: #1b2931;
+  --mention: #64b5ef;
   --warn: #f59e0b;
   --warn-ink: #1a1206;
   --warn-soft: #2d2412;
@@ -55,28 +67,31 @@
   --danger-soft: #331b1b;
   --bot: #a5b4fc;
   --bot-soft: #232448;
-  --bubble-me: #e8eeee;
-  --bubble-me-ink: #0f1212;
-  --shadow: 0 8px 30px rgb(0 0 0 / 0.5);
+  --bubble-me: #2b5278;
+  --bubble-me-ink: #ffffff;
+  --shadow: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5);
+  --glass-mix: 66%;
+  --glass-border: color-mix(in srgb, var(--ink) 10%, transparent);
+  --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -10px rgb(0 0 0 / 0.5);
   color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root[data-theme="system"] {
-    --bg: #0f1212;
-    --surface: #161a1a;
-    --surface-2: #1d2222;
-    --hover: #1f2525;
-    --selected: #173a37;
-    --ink: #eef2f2;
-    --ink-2: #c7cfcf;
-    --muted: #8f9a9a;
-    --rule: #262d2d;
-    --rule-strong: #343d3d;
-    --accent: #2dd4bf;
-    --accent-ink: #062723;
-    --accent-soft: #123532;
-    --mention: #2dd4bf;
+    --bg: #0a0a0a;
+    --surface: #171717;
+    --surface-2: #262626;
+    --hover: #262626;
+    --selected: #2e2e30;
+    --ink: #fafafa;
+    --ink-2: #d4d4d8;
+    --muted: #a1a1aa;
+    --rule: #27272a;
+    --rule-strong: #3f3f46;
+    --accent: #64b5ef;
+    --accent-ink: #0c161d;
+    --accent-soft: #1b2931;
+    --mention: #64b5ef;
     --warn: #f59e0b;
     --warn-ink: #1a1206;
     --warn-soft: #2d2412;
@@ -84,9 +99,27 @@
     --danger-soft: #331b1b;
     --bot: #a5b4fc;
     --bot-soft: #232448;
-    --bubble-me: #e8eeee;
-    --bubble-me-ink: #0f1212;
-    --shadow: 0 8px 30px rgb(0 0 0 / 0.5);
+    --bubble-me: #2b5278;
+    --bubble-me-ink: #ffffff;
+    --shadow: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5);
+    --glass-mix: 66%;
+    --glass-border: color-mix(in srgb, var(--ink) 10%, transparent);
+    --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -10px rgb(0 0 0 / 0.5);
     color-scheme: dark;
   }
+}
+
+/* Glass falls back to a solid surface where it can't blur, and when there is no wallpaper to show through.
+   Over a photo (any colors) it is more opaque, so text on it stays readable. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-bg: var(--surface);
+  }
+}
+:root[data-wallpaper="none"]:not([data-wallpaper-photo]) {
+  --glass-bg: var(--surface);
+  --glass-blur: none;
+}
+:root[data-wallpaper-photo] {
+  --glass-mix: 90%;
 }

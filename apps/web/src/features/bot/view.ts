@@ -6,11 +6,11 @@ import type {
   Question,
   RuntimeMode,
 } from "@nawah/contracts"
-import { BotBadge, Button, Icon, type IconName } from "@nawah/ui"
+import { BotBadge, Button, Icon, type IconName, Select } from "@nawah/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
-import { Busy, type Model } from "../../app/model.ts"
+import { Busy, type Model, type Sheet } from "../../app/model.ts"
 import {
   answersOf,
   botOwnerId,
@@ -27,10 +27,12 @@ import {
   todoProgress,
   whoOf,
 } from "../../app/select.ts"
-import { BotAvatar } from "../group/photo.ts"
+import { BotAvatar, PhotoError, PhotoMenu } from "../group/photo.ts"
+import { ChatModeField } from "./chat.ts"
 import { sameId } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { iso, t } from "../../i18n.ts"
+import { botOfChat } from "./mode.ts"
 
 type H = Html.H<Message>
 
@@ -49,7 +51,7 @@ export const runsOn = (model: Model, b: BotWithStatus) => {
 
 /** Bot chat header: the avatar ring is the state; state in words; where it runs; Stop while working. */
 export const BotHeader = (h: H, model: Model, view: ConversationView, back: View.Input<Message>) => {
-  const b = view.members.bots[0]
+  const b = botOfChat(model, view.conversation.id)
   if (!b) return h.header.class("border-b border-[var(--rule)] px-4 py-3").children(back)
   const status = model.store.botStatus[b.bot.id] ?? b.status
   // Bot replies live in threads now; old ones in the main flow.
@@ -81,11 +83,21 @@ export const BotHeader = (h: H, model: Model, view: ConversationView, back: View
           .class("truncate text-xs text-[var(--muted)]")
           .children(`${mine ? t("header.madeByYou") : t("header.madeByOwner")} · ${runsOn(model, b)}`),
       ),
-    Button(h, "secondary")
-      .class("h-8 px-3 max-md:px-2")
-      .attr("title", t("header.newThread"))
-      .on("click", Message.ClickedNewThread())
-      .children(Icon(h, "plus", 16), h.span.class("max-md:sr-only").children(t("header.newThread"))),
+    // A "single" chat starts over (owner only); otherwise a new thread.
+    b.bot.chatMode === "single"
+      ? mine
+        ? Button(h, "secondary")
+            .class("h-8 px-3 max-md:px-2")
+            .attr("title", t("botChat.newConversation"))
+            .disabled(turn !== null)
+            .on("click", Message.ClickedNewConversation({ conversationId: view.conversation.id }))
+            .children(Icon(h, "edit", 16), h.span.class("max-md:sr-only").children(t("botChat.newConversation")))
+        : null
+      : Button(h, "secondary")
+          .class("h-8 px-3 max-md:px-2")
+          .attr("title", t("header.newThread"))
+          .on("click", Message.ClickedNewThread())
+          .children(Icon(h, "plus", 16), h.span.class("max-md:sr-only").children(t("header.newThread"))),
     turn && mine
       ? Button(h, "danger")
           .class("h-8 px-3")
@@ -315,7 +327,7 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
         .children(
           h.span
             .class(
-              "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5",
+              "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5",
               pending ? "bg-[var(--warn-soft)] text-[var(--warn)]" : "text-[var(--muted)]",
             )
             .children(
@@ -414,9 +426,13 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
     )
 }
 
-/** In a thread, under a Bot reply: its turn's steps, folded. Old data: a root reply's steps have no other turn. */
+/**
+ * Under a Bot reply: its turn's steps, folded. In a thread they are its replies; a "single" chat's reply has them in
+ * the main flow. Old data: a root reply's steps sit in its own thread and have no other turn.
+ */
 export const StepsDetails = (h: H, model: Model, m: ChatMessage) => {
-  const steps = (model.store.threads[m.threadRootId ?? m.id] ?? []).filter(
+  const flow = m.threadRootId === null ? (model.store.messages[m.conversationId] ?? []) : []
+  const steps = [...(model.store.threads[m.threadRootId ?? m.id] ?? []), ...flow].filter(
     (s) => s.kind === "bot-step" && (s.botTurnId ? s.botTurnId === m.botTurnId : m.threadRootId === null),
   )
   // While the to-do line shows where the Bot is, a second "working" line would repeat it.
@@ -489,14 +505,14 @@ export const BotRunFields = (
       h.span.children(t("permissions.title")),
       h.div
         .attrs({ role: "radiogroup", "aria-label": t("permissions.title") })
-        .class("grid grid-cols-2 gap-1 rounded-xl bg-[var(--surface-2)] p-1 sm:grid-cols-4")
+        .class("grid grid-cols-2 gap-1 rounded-lg bg-[var(--surface-2)] p-1 sm:grid-cols-4")
         .children(
           RUNTIME_MODES.map((mode) =>
             h.button
               .key(mode)
               .attrs({ type: "button", role: "radio", "aria-checked": o.runtimeMode === mode ? "true" : "false" })
               .class(
-                "flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-[13px]",
+                "flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-[13px]",
                 o.runtimeMode === mode
                   ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-sm"
                   : "text-[var(--ink-2)] hover:bg-[var(--hover)]",
@@ -518,26 +534,140 @@ export const BotRunFields = (
               .children(t("permissions.noAutoDefault"))
           : null,
     ),
-    h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-      t("model.title"),
-      h.select
-        .attr("aria-label", t("model.title"))
-        .class(
-          "h-10 w-full rounded-xl border border-[var(--rule-strong)] bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)]",
-        )
-        .on("change", ({ value }) => o.change("model", value))
-        .children(
-          h.option
-            .attr("value", "")
-            .selected(o.model === null)
-            .children(t("model.projectDefault")),
-          models.map((x) =>
-            h.option
-              .attr("value", modelKey(x.selection))
-              .selected(picked === x)
-              .children(`${x.label} · ${x.provider}`),
+    Select(h, {
+      key: "bot.model",
+      label: t("model.title"),
+      value: picked ? modelKey(picked.selection) : DEFAULT,
+      options: [
+        { value: DEFAULT, label: t("model.projectDefault") },
+        ...models.map((x) => ({ value: modelKey(x.selection), label: `${x.label} · ${x.provider}` })),
+      ],
+      ...selectState(model, "bot.model"),
+      onPick: (v) => o.change("model", v === DEFAULT ? "" : v),
+    }),
+  )
+}
+
+/** The Model option for "no model": a Select value can't be empty. */
+const DEFAULT = "default"
+
+/** The open state of the Select with this key, and the messages that change it. */
+export const selectState = (model: Model, key: string) => ({
+  open: model.ui.selectOpen === key,
+  onOpen: Message.OpenedSelect({ key }),
+  onClose: Message.ClosedSelect(),
+})
+
+/** "In Groups, reply when", for New Bot and Bot settings. */
+export const ReplyWhenField = (h: H, model: Model, key: string, value: string, change: (value: string) => Message) =>
+  Select(h, {
+    key,
+    label: t("new.replyWhen"),
+    value,
+    options: [
+      { value: "mention", label: t("new.replyMention") },
+      { value: "mention-or-reply", label: t("new.replyMentionOrReply") },
+    ],
+    ...selectState(model, key),
+    onPick: change,
+  })
+
+const fieldClass =
+  "h-9 w-full rounded-md border border-[var(--rule)] bg-transparent px-3 text-sm font-normal shadow-xs outline-none focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[color-mix(in_srgb,var(--accent)_25%,transparent)]"
+
+/**
+ * Bot settings: the photo (camera badge, View / Change / Remove) beside the name, how it replies and runs, what it
+ * may always do, and Delete. The body scrolls; Cancel / Save stay in a footer at the bottom.
+ */
+export const BotSettingsDialog = (h: H, model: Model, s: Extract<Sheet, { _tag: "BotSettings" }>) => {
+  const rules = model.store.rules[s.botId] ?? []
+  const bot = model.store.bots.find((b) => b.bot.id === s.botId)?.bot
+  const err = model.ui.photoError
+  const hasPhoto = bot?.photoUpdatedAt != null
+  return h.form
+    .attr("aria-label", t("title.botSettings"))
+    .class("flex flex-col")
+    .on("submit", Message.SubmittedBotSettings(), { preventDefault: true })
+    .children(
+      h.div.class("flex flex-col gap-5 p-5").children(
+        h.div.class("flex items-center gap-4").children(
+          bot
+            ? PhotoMenu(h, {
+                avatar: BotAvatar(h, model, bot, { size: 72, alt: t("groupPhoto", { name: bot.displayName }) }),
+                open: model.ui.photoMenu,
+                toggle: Message.ToggledPhotoMenu(),
+                close: Message.ClosedPhotoMenu(),
+                pick: (files) => Message.PickedAccountPhoto({ botId: bot.id, files }),
+                view: hasPhoto ? Message.ClickedViewBotPhoto({ botId: bot.id }) : null,
+                remove: hasPhoto ? Message.ClickedRemoveAccountPhoto({ botId: bot.id }) : null,
+              })
+            : null,
+          h.label.class("flex min-w-0 flex-1 flex-col gap-1.5 text-sm font-medium").children(
+            t("new.name"),
+            h.input
+              .attrs({ maxlength: "60", dir: "auto" })
+              .class(fieldClass)
+              .value(s.displayName)
+              .on("input", ({ value }) => Message.ChangedBotSetting({ field: "displayName", value })),
           ),
         ),
-    ),
-  )
+        PhotoError(h, err?.botId === s.botId ? err.reason : null),
+        ReplyWhenField(h, model, "bot.replyIn", s.replyIn, (value) =>
+          Message.ChangedBotSetting({ field: "replyIn", value }),
+        ),
+        ChatModeField(h, s.chatMode, (value) => Message.ChangedBotSetting({ field: "chatMode", value })),
+        BotRunFields(h, model, {
+          connectorId: bot?.connectorId ?? "",
+          runtimeMode: s.runtimeMode,
+          model: s.model,
+          change: (field, value) => Message.ChangedBotSetting({ field, value }),
+        }),
+        h.section.attr("aria-label", t("approval.alwaysAllowed")).children(
+          h.h3.class("mb-1 text-sm font-semibold").children(t("approval.alwaysAllowed")),
+          h.p.class("mb-2 text-xs text-[var(--muted)]").children(t("botSettings.alwaysHint")),
+          rules.length === 0
+            ? h.p.class("text-sm text-[var(--muted)]").children(t("botSettings.nothing"))
+            : h.ul.class("flex flex-col divide-y divide-[var(--rule)]").children(
+                rules.map((r) =>
+                  h.li
+                    .key(r.id)
+                    .class("flex items-center gap-2 py-2")
+                    .children(
+                      h.span.class("rounded-md bg-[var(--surface-2)] px-1.5 py-0.5 font-mono text-xs").children(r.tool),
+                      r.pattern
+                        ? h.code
+                            .attr("dir", "ltr")
+                            .class("min-w-0 flex-1 truncate text-start font-mono text-xs")
+                            .children(r.pattern)
+                        : h.span.class("min-w-0 flex-1 text-xs text-[var(--muted)]").children(t("botSettings.any")),
+                      Button(h, "danger")
+                        .class("h-7 px-2 text-xs")
+                        .attr(
+                          "aria-label",
+                          t("botSettings.removeRule", { tool: r.tool, pattern: r.pattern ?? "" }).trim(),
+                        )
+                        .on("click", Message.ClickedRemoveRule({ botId: s.botId, ruleId: r.id }))
+                        .children(t("common.remove")),
+                    ),
+                ),
+              ),
+        ),
+        h.div.class("border-t border-[var(--rule)] pt-4").children(
+          Button(h, "danger")
+            .on("click", Message.ClickedDeleteBot({ botId: s.botId }))
+            .children(Icon(h, "trash", 15), t("botSettings.delete")),
+        ),
+      ),
+      h.footer
+        .class(
+          "sticky bottom-0 z-10 flex justify-end gap-2 border-t border-[var(--rule)] bg-[var(--bg)] px-5 py-3 max-md:pb-[max(12px,env(safe-area-inset-bottom))]",
+        )
+        .children(
+          Button(h, "secondary").on("click", Message.ClosedSheet()).children(t("common.cancel")),
+          Button(h, "primary")
+            .attr("type", "submit")
+            .disabled(s.displayName.trim() === "")
+            .children(t("common.save")),
+        ),
+    )
 }

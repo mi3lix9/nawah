@@ -51,6 +51,8 @@ export const Bot = Entity.make("Bot", [
     success: Approval,
     error: ApiError,
   }),
+  /** A "single" bot-chat starts over: the next turn gets a new T3 thread. Owner only, while no turn waits there. */
+  Rpc.make("NewConversation", { payload: { conversationId: ConversationId, actor: PersonId }, error: ApiError }),
   /** The Bot is being deleted: stop its running turn and forget its queue. */
   Rpc.make("Retire"),
   Rpc.make("ConnectorUp"),
@@ -65,8 +67,11 @@ interface Queued {
   readonly turnId: TurnId
   readonly conversationId: ConversationId
   readonly triggerMessageId: MessageId
-  /** The thread every message of this turn goes in: the trigger itself if it was top-level, else its thread's root. */
-  readonly threadRootId: MessageId
+  /**
+   * The thread every message of this turn goes in: the trigger itself if it was top-level, else its thread's root.
+   * null: the main flow, for a top-level message in a "single" bot-chat.
+   */
+  readonly threadRootId: MessageId | null
   /** Set when the turn was requeued after it had begun: its reply message already exists. */
   readonly replyId: MessageId | null
 }
@@ -146,7 +151,8 @@ export const BotEntityLayer = Bot.toLayer(
         FROM messages m LEFT JOIN accounts a ON a.id = m.author_id
         WHERE m.id = ${run.triggerMessageId}`
       const botChat = conv?.kind === "bot-chat"
-      const [root] = yield* sql<{ body: string }>`SELECT body FROM messages WHERE id = ${run.threadRootId}`
+      const [root] = yield* sql<{ body: string }>`
+        SELECT body FROM messages WHERE id = ${run.threadRootId ?? run.triggerMessageId}`
       const snippet = (root?.body ?? "").replace(/\s+/g, " ").trim().slice(0, 60)
       let context: ReadonlyArray<Line> = []
       if (!botChat && trigger) {
@@ -168,12 +174,17 @@ export const BotEntityLayer = Bot.toLayer(
           ORDER BY m.seq DESC LIMIT ${CONTEXT_LIMIT}`
         context = [...rows].reverse()
       }
-      // One T3 thread per Nawah thread.
-      const [thread] = yield* sql<{ t3ThreadId: string; named: boolean }>`
-        SELECT t3_thread_id, bool_or(state = 'completed') OVER () AS named FROM bot_turns
-        WHERE bot_id = ${botId} AND conversation_id = ${run.conversationId} AND thread_root_id = ${run.threadRootId}
-          AND t3_thread_id IS NOT NULL
-        ORDER BY id DESC LIMIT 1`
+      // One T3 thread per Nawah thread; a "single" bot-chat keeps its one T3 thread on the conversation.
+      const [thread] =
+        run.threadRootId === null
+          ? yield* sql<{ t3ThreadId: string; named: boolean }>`
+              SELECT bot_t3_thread_id AS t3_thread_id, true AS named FROM conversations
+              WHERE id = ${run.conversationId} AND bot_t3_thread_id IS NOT NULL`
+          : yield* sql<{ t3ThreadId: string; named: boolean }>`
+              SELECT t3_thread_id, bool_or(state = 'completed') OVER () AS named FROM bot_turns
+              WHERE bot_id = ${botId} AND conversation_id = ${run.conversationId}
+                AND thread_root_id = ${run.threadRootId} AND t3_thread_id IS NOT NULL
+              ORDER BY id DESC LIMIT 1`
       const where = conv?.roomName ? `#${conv.roomName} · ` : ""
       return {
         bot,
@@ -188,6 +199,14 @@ export const BotEntityLayer = Bot.toLayer(
         }),
       }
     })
+
+    /** The turn's T3 thread; a main-flow turn's is also the bot-chat's, for the next turns there. */
+    const saveThread = (run: Run, t3ThreadId: T3ThreadId) =>
+      Effect.gen(function* () {
+        yield* sql`UPDATE bot_turns SET t3_thread_id = ${t3ThreadId} WHERE id = ${run.turnId}`
+        if (run.threadRootId === null)
+          yield* sql`UPDATE conversations SET bot_t3_thread_id = ${t3ThreadId} WHERE id = ${run.conversationId}`
+      })
 
     const runEffect = (run: Run, eff: MachineEffect): Effect.Effect<void, unknown> => {
       switch (eff._tag) {
@@ -251,8 +270,7 @@ export const BotEntityLayer = Bot.toLayer(
               if (outcome === null) return
               yield* lock.withPermits(1)(
                 Effect.gen(function* () {
-                  if (outcome.thread)
-                    yield* sql`UPDATE bot_turns SET t3_thread_id = ${outcome.thread} WHERE id = ${run.turnId}`
+                  if (outcome.thread) yield* saveThread(run, outcome.thread as T3ThreadId)
                   if (current === run) return yield* step(run, outcome.event)
                   // The turn was stopped while T3 was still starting it: stop what started.
                   if (outcome.event._tag === "Started") {
@@ -267,7 +285,7 @@ export const BotEntityLayer = Bot.toLayer(
         case "SaveThread":
           return Effect.suspend(() => {
             run.t3ThreadId = eff.t3ThreadId
-            return sql`UPDATE bot_turns SET t3_thread_id = ${eff.t3ThreadId} WHERE id = ${run.turnId}`
+            return saveThread(run, eff.t3ThreadId)
           })
 
         case "SetReplyText":
@@ -439,7 +457,7 @@ export const BotEntityLayer = Bot.toLayer(
           const [trigger] = yield* sql<{ deletedAt: number | null }>`
             SELECT deleted_at FROM messages WHERE id = ${next.triggerMessageId}`.pipe(Effect.orDie)
           const [root] = yield* sql<{ deletedAt: number | null }>`
-            SELECT deleted_at FROM messages WHERE id = ${next.threadRootId}`.pipe(Effect.orDie)
+            SELECT deleted_at FROM messages WHERE id = ${next.threadRootId ?? next.triggerMessageId}`.pipe(Effect.orDie)
           if (!trigger || trigger.deletedAt !== null || !root || root.deletedAt !== null) {
             const t = yield* now
             yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${next.turnId}`.pipe(
@@ -486,17 +504,17 @@ export const BotEntityLayer = Bot.toLayer(
       id: string
       conversationId: string
       triggerMessageId: string
-      threadRootId: string
+      threadRootId: string | null
       replyMessageId: string | null
     }>`SELECT t.id, t.conversation_id, t.trigger_message_id, t.reply_message_id,
-              COALESCE(t.thread_root_id, m.thread_root_id, m.id) AS thread_root_id
+              CASE WHEN t.in_flow THEN NULL ELSE COALESCE(t.thread_root_id, m.thread_root_id, m.id) END AS thread_root_id
        FROM bot_turns t JOIN messages m ON m.id = t.trigger_message_id
        WHERE t.bot_id = ${botId} AND t.state = 'queued' ORDER BY t.id`)
       queue.push({
         turnId: q.id as TurnId,
         conversationId: q.conversationId as ConversationId,
         triggerMessageId: q.triggerMessageId as MessageId,
-        threadRootId: q.threadRootId as MessageId,
+        threadRootId: q.threadRootId as MessageId | null,
         replyId: q.replyMessageId as MessageId | null,
       })
     yield* pump
@@ -509,10 +527,14 @@ export const BotEntityLayer = Bot.toLayer(
           Effect.gen(function* () {
             const bot = yield* bots.load(botId)
             if (!bot) return
-            const [trigger] = yield* sql<{ threadRootId: string }>`
-              SELECT COALESCE(thread_root_id, id) AS thread_root_id FROM messages WHERE id = ${payload.messageId}`
+            const [trigger] = yield* sql<{ threadRootId: string | null; botChat: boolean }>`
+              SELECT m.thread_root_id, c.kind = 'bot-chat' AS bot_chat
+              FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ${payload.messageId}`
             if (!trigger) return
-            const threadRootId = trigger.threadRootId as MessageId
+            // A "single" bot-chat answers a top-level message in the main flow. A reply in an older thread
+            // (from before a switch to "single") still goes to that thread and its T3 thread.
+            const inFlow = bot.chatMode === "single" && trigger.botChat && trigger.threadRootId === null
+            const threadRootId = inFlow ? null : ((trigger.threadRootId ?? payload.messageId) as MessageId)
             if (queue.length >= MAX_QUEUE)
               return yield* messages.send({
                 conversationId: payload.conversationId,
@@ -526,8 +548,10 @@ export const BotEntityLayer = Bot.toLayer(
             const turnId = newId("t") as TurnId
             const t = yield* now
             yield* sql`
-              INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, thread_root_id, state, started_at)
-              VALUES (${turnId}, ${botId}, ${payload.conversationId}, ${payload.messageId}, ${threadRootId}, 'queued', ${t})`
+              INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, thread_root_id, in_flow, state,
+                                     started_at)
+              VALUES (${turnId}, ${botId}, ${payload.conversationId}, ${payload.messageId}, ${threadRootId}, ${inFlow},
+                      'queued', ${t})`
             queue.push({
               turnId,
               conversationId: payload.conversationId,
@@ -538,6 +562,35 @@ export const BotEntityLayer = Bot.toLayer(
             yield* pump
           }),
         ).pipe(Effect.orDie, Effect.asVoid),
+
+      NewConversation: ({ payload }) =>
+        locked(
+          Effect.gen(function* () {
+            const bot = yield* bots.requireOwner(payload.actor, botId)
+            if (bot.chatMode !== "single")
+              return yield* new Invalid({
+                message: `${bot.displayName} answers in threads; there is no one conversation to reset`,
+              })
+            const [conv] = yield* sql<{ id: string }>`
+              SELECT id FROM conversations WHERE id = ${payload.conversationId} AND kind = 'bot-chat' AND bot_id = ${botId}`
+            if (!conv) return yield* new NotFound({ what: "conversation", id: payload.conversationId })
+            // A waiting turn would land in the old T3 thread, or save its thread over the reset.
+            const here = (q: Queued | null) => q?.conversationId === payload.conversationId
+            if (here(current) || queue.some(here))
+              return yield* new Invalid({ message: `${bot.displayName} is still working here; stop it first` })
+            yield* sql`UPDATE conversations SET bot_t3_thread_id = NULL WHERE id = ${payload.conversationId}`
+            yield* messages.send({
+              conversationId: payload.conversationId,
+              authorId: botId,
+              body: "New conversation",
+              clientId: null,
+              threadRootId: null,
+              alsoSentToRoom: false,
+              kind: "system",
+              ref: "new-conversation",
+            })
+          }),
+        ).pipe(Effect.catchTag("SqlError", (e) => Effect.die(e))),
 
       Retire: () =>
         locked(
@@ -590,9 +643,9 @@ export const BotEntityLayer = Bot.toLayer(
           Effect.gen(function* () {
             // T3 names a thread up to ~45 s after the run: the title may come once the turn is over.
             if (event._tag === "ThreadTitled") {
-              const [turn] = yield* sql<{ threadRootId: string }>`
-                SELECT thread_root_id FROM bot_turns WHERE id = ${event.turnId} AND bot_id = ${botId}`
-              if (turn) yield* messages.setThreadTitleFromT3(turn.threadRootId as MessageId, event.title)
+              const [turn] = yield* sql<{ threadRootId: string | null }>`
+                SELECT thread_root_id FROM bot_turns WHERE id = ${event.turnId} AND bot_id = ${botId} AND NOT in_flow`
+              if (turn?.threadRootId) yield* messages.setThreadTitleFromT3(turn.threadRootId as MessageId, event.title)
               return
             }
             const run = current

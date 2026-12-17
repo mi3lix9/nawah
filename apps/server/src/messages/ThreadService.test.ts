@@ -1,0 +1,228 @@
+import { it } from "@effect/vitest"
+import type { MessageId, ThreadCursor, ThreadSummary } from "@nawah/contracts"
+import { Effect } from "effect"
+import { SqlClient } from "effect/sql"
+import { expect } from "vitest"
+import { Conversation } from "../conversations/Conversation.ts"
+import { flush, groupWith, listen, person, send, TestApp } from "../../test/support.ts"
+import { MessageService } from "./MessageService.ts"
+import { ThreadService } from "./ThreadService.ts"
+
+it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
+  it.effect("lists a room's open threads newest reply first, with unread for me; closed only when asked", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const c = room!.conversationId
+      const a = yield* send(ann!.id, c, "thread a")
+      const b = yield* send(ann!.id, c, "thread b")
+      yield* send(ann!.id, c, "no replies: not a thread")
+      yield* send(ben!.id, c, "reply a", { threadRootId: a.id })
+      yield* send(ben!.id, c, "reply b", { threadRootId: b.id })
+
+      const open = yield* threads.inConversation(ann!.id, c, false, null, 10)
+      expect(open.map((t) => [t.root.body, t.unread])).toEqual([
+        ["thread b", true],
+        ["thread a", true],
+      ])
+      // Ben wrote the newest replies: nothing is unread for him.
+      expect((yield* threads.inConversation(ben!.id, c, false, null, 10)).every((t) => !t.unread)).toBe(true)
+
+      yield* threads.markRead(ann!.id, b.id)
+      expect((yield* threads.inConversation(ann!.id, c, false, null, 10)).map((t) => t.unread)).toEqual([false, true])
+
+      // Pages: the cursor is the last thread shown.
+      const [first] = yield* threads.inConversation(ann!.id, c, false, null, 1)
+      const next = yield* threads.inConversation(
+        ann!.id,
+        c,
+        false,
+        { lastReplyAt: first!.root.lastReplyAt!, id: first!.root.id },
+        10,
+      )
+      expect(next.map((t) => t.root.body)).toEqual(["thread a"])
+
+      yield* threads.setClosed(ann!.id, a.id, true)
+      expect((yield* threads.inConversation(ann!.id, c, false, null, 10)).map((t) => t.root.body)).toEqual(["thread b"])
+      const closed = yield* threads.inConversation(ann!.id, c, true, null, 10)
+      expect(closed.map((t) => t.root.body)).toEqual(["thread a"])
+      expect(closed[0]!.root).toMatchObject({ threadClosedAt: expect.any(Number), threadClosedBy: ann!.id })
+    }),
+  )
+
+  it.effect("pages walk every thread once, also when several share one last_reply_at", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadService
+      const sql = yield* SqlClient.SqlClient
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const c = room!.conversationId
+      const roots: Array<string> = []
+      for (const n of ["a", "b", "c", "d", "e"]) {
+        const r = yield* send(ann!.id, c, `thread ${n}`)
+        yield* send(ben!.id, c, `reply ${n}`, { threadRootId: r.id })
+        roots.push(r.id)
+      }
+      // Ties: the first four threads got their last reply in the same millisecond.
+      yield* sql`UPDATE messages SET last_reply_at = 1000 WHERE id IN ${sql.in(roots.slice(0, 4))}`
+      yield* sql`UPDATE messages SET last_reply_at = 2000 WHERE id = ${roots[4]}`
+      const seen: Array<string> = []
+      let before: ThreadCursor | null = null
+      for (let i = 0; i < 10; i++) {
+        const page: ReadonlyArray<ThreadSummary> = yield* threads.inConversation(ann!.id, c, false, before, 2)
+        const last = page.at(-1)?.root
+        if (!last) break
+        seen.push(...page.map((t) => t.root.id))
+        before = { lastReplyAt: last.lastReplyAt!, id: last.id }
+      }
+      expect(seen).toHaveLength(5)
+      expect(new Set(seen).size).toBe(5)
+      expect(seen[0]).toBe(roots[4])
+    }),
+  )
+
+  it.effect("markRead and delete refuse what isn't a thread root, and a missing message", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const c = room!.conversationId
+      const plain = yield* send(ann!.id, c, "no replies")
+      const root = yield* send(ann!.id, c, "root")
+      const reply = yield* send(ben!.id, c, "reply", { threadRootId: root.id })
+      for (const id of [plain.id, reply.id]) {
+        expect((yield* Effect.flip(threads.markRead(ann!.id, id)))._tag).toBe("Invalid")
+        expect((yield* Effect.flip(threads.delete(ann!.id, id)))._tag).toBe("Invalid")
+      }
+      const missing = "m_missing" as MessageId
+      expect((yield* Effect.flip(threads.markRead(ann!.id, missing)))._tag).toBe("NotFound")
+      expect((yield* Effect.flip(threads.delete(ann!.id, missing)))._tag).toBe("NotFound")
+    }),
+  )
+
+  it.effect("deny: an outsider can't list, close, delete or mark read", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const zed = yield* person("zed")
+      const c = room!.conversationId
+      const root = yield* send(ann!.id, c, "root")
+      yield* send(ben!.id, c, "reply", { threadRootId: root.id })
+      expect((yield* Effect.flip(threads.inConversation(zed.id, c, false, null, 10)))._tag).toBe("Forbidden")
+      expect((yield* Effect.flip(threads.setClosed(zed.id, root.id, true)))._tag).toBe("Forbidden")
+      expect((yield* Effect.flip(threads.delete(zed.id, root.id)))._tag).toBe("Forbidden")
+      expect((yield* Effect.flip(threads.markRead(zed.id, root.id)))._tag).toBe("Forbidden")
+    }),
+  )
+
+  it.effect(
+    "deny: a plain member can't close, reopen or delete someone else's thread; the starter and the owner can",
+    () =>
+      Effect.gen(function* () {
+        const threads = yield* ThreadService
+        const {
+          people: [own, ben, cy],
+          rooms: [room],
+        } = yield* groupWith(["own", "ben", "cy"])
+        const c = room!.conversationId
+        const root = yield* send(ben!.id, c, "ben's thread")
+        yield* send(cy!.id, c, "reply", { threadRootId: root.id })
+
+        expect((yield* Effect.flip(threads.setClosed(cy!.id, root.id, true)))._tag).toBe("Forbidden")
+        expect((yield* Effect.flip(threads.delete(cy!.id, root.id)))._tag).toBe("Forbidden")
+        expect((yield* threads.setClosed(ben!.id, root.id, true)).threadClosedBy).toBe(ben!.id)
+        expect((yield* Effect.flip(threads.setClosed(cy!.id, root.id, false)))._tag).toBe("Forbidden")
+        expect((yield* threads.setClosed(own!.id, root.id, false)).threadClosedAt).toBeNull()
+        // A message with no replies is not a thread.
+        const plain = yield* send(ben!.id, c, "plain")
+        expect((yield* Effect.flip(threads.setClosed(ben!.id, plain.id, true)))._tag).toBe("Invalid")
+      }),
+  )
+
+  it.effect("a person's reply reopens a closed thread", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const c = room!.conversationId
+      const root = yield* send(ann!.id, c, "root")
+      yield* send(ben!.id, c, "reply", { threadRootId: root.id })
+      yield* threads.setClosed(ann!.id, root.id, true)
+      const stillClosed = yield* threads.inConversation(ann!.id, c, true, null, 10)
+      expect(stillClosed.map((t) => t.root.id)).toEqual([root.id])
+      yield* send(ben!.id, c, "back again", { threadRootId: root.id })
+      const open = yield* threads.inConversation(ann!.id, c, false, null, 10)
+      expect(open.map((t) => [t.root.id, t.root.threadClosedAt])).toEqual([[root.id, null]])
+    }),
+  )
+
+  it.effect("delete removes the replies and the thread's name, keeps the root, and tells members", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadService
+      const messages = yield* MessageService
+      const sql = yield* SqlClient.SqlClient
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const c = room!.conversationId
+      const root = yield* send(ann!.id, c, "root")
+      yield* send(ben!.id, c, "thread only @ann", { threadRootId: root.id })
+      yield* send(ben!.id, c, "also in room", { threadRootId: root.id, alsoSentToRoom: true })
+      yield* messages.rename(ann!.id, root.id, "Plan")
+      const seen = yield* listen(ben!.id)
+
+      const client = yield* Conversation.client
+      yield* client(c).DeleteThread({ actor: ann!.id, rootMessageId: root.id as MessageId })
+      yield* flush
+
+      expect((yield* threads.inConversation(ben!.id, c, false, null, 10)).length).toBe(0)
+      expect((yield* threads.inConversation(ben!.id, c, true, null, 10)).length).toBe(0)
+      const main = yield* messages.list(ben!.id, c, null, 10)
+      expect(main.map((m) => m.body)).toEqual(["root"])
+      expect(main[0]).toMatchObject({ replyCount: 0, lastReplyAt: null, threadTitle: null, deletedAt: null })
+      const [{ n }] = (yield* sql<{ n: number }>`
+        SELECT count(*)::int AS n FROM inbox_items WHERE conversation_id = ${c} AND kind IN ('reply', 'mention')`) as [
+        { n: number },
+      ]
+      expect(n).toBe(0)
+      expect(seen.some((e) => e._tag === "ThreadDeleted" && e.rootMessageId === root.id)).toBe(true)
+      // Gone means gone: it is not a thread any more.
+      expect((yield* Effect.flip(threads.delete(ann!.id, root.id)))._tag).toBe("Invalid")
+    }),
+  )
+
+  it.effect("a thread with a Bot turn in flight can't be deleted", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadService
+      const sql = yield* SqlClient.SqlClient
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const c = room!.conversationId
+      const root = yield* send(ann!.id, c, "root")
+      yield* send(ben!.id, c, "reply", { threadRootId: root.id })
+      // A turn row is enough: the check reads bot_turns only (no FK to bots needed for this probe).
+      yield* sql`ALTER TABLE bot_turns DISABLE TRIGGER ALL`
+      yield* sql`
+        INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, started_at, thread_root_id)
+        VALUES ('t_busy', 'b_nobody', ${c}, ${root.id}, 'running', 0, ${root.id})`
+      yield* sql`ALTER TABLE bot_turns ENABLE TRIGGER ALL`
+      expect((yield* Effect.flip(threads.delete(ann!.id, root.id)))._tag).toBe("Invalid")
+      yield* sql`DELETE FROM bot_turns WHERE id = 't_busy'`
+    }),
+  )
+})

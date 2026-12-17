@@ -56,6 +56,9 @@ export const Message = Schema.Struct({
   lastReplyAt: Schema.NullOr(Millis),
   /** For a thread root: the thread's name; null shows the root's first line. */
   threadTitle: Schema.NullOr(ThreadTitle),
+  /** For a thread root: when the thread was closed and by whom; null while it is open. */
+  threadClosedAt: Schema.NullOr(Millis),
+  threadClosedBy: Schema.NullOr(MemberId),
   /** Set on kind "bot-reply" and "bot-step"; "approval" messages carry an ApprovalId in `ref`. */
   botTurnId: Schema.NullOr(TurnId),
   ref: Schema.NullOr(Schema.String),
@@ -65,3 +68,11 @@ export const Message = Schema.Struct({
   createdAt: Millis,
 })
 export type Message = typeof Message.Type
+
+/** A thread as the Threads list and the rooms sidebar show it: its root, and whether it has replies I haven't read. */
+export const ThreadSummary = Schema.Struct({ root: Message, unread: Schema.Boolean })
+export type ThreadSummary = typeof ThreadSummary.Type
+
+/** Where a page of `threads.inConversation` stops: the last thread shown. */
+export const ThreadCursor = Schema.Struct({ lastReplyAt: Millis, id: MessageId })
+export type ThreadCursor = typeof ThreadCursor.Type

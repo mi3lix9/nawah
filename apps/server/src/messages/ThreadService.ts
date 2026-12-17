@@ -1,0 +1,179 @@
+import {
+  Forbidden,
+  Invalid,
+  NotFound,
+  type ConversationId,
+  type Message,
+  type MessageId,
+  type PersonId,
+  type ThreadCursor,
+  type ThreadSummary,
+} from "@nawah/contracts"
+import { Context, Effect, Layer } from "effect"
+import { SqlClient } from "effect/sql"
+import { ConversationService } from "../conversations/ConversationService.ts"
+import { LiveEvents } from "../events/LiveEvents.ts"
+import { now } from "../util.ts"
+import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
+
+/** A Bot turn still in flight writes into its thread: a thread can't be deleted under it. */
+const IN_FLIGHT = ["queued", "starting", "running", "awaiting-approval"]
+
+/**
+ * A thread's life beyond its replies: the per-conversation list, open/closed, delete, and my read mark.
+ * A thread is a root (`thread_root_id IS NULL`) that has had a reply (`last_reply_at IS NOT NULL`).
+ */
+export class ThreadService extends Context.Service<
+  ThreadService,
+  {
+    /** Open threads (or closed ones), newest reply first; members only. */
+    inConversation(
+      me: PersonId,
+      conversationId: ConversationId,
+      closed: boolean,
+      before: ThreadCursor | null,
+      limit: number,
+    ): Effect.Effect<Array<ThreadSummary>, NotFound | Forbidden>
+    /** The starter or a Group owner/admin closes (`closed`) or reopens it. */
+    setClosed(
+      actor: PersonId,
+      rootId: MessageId,
+      closed: boolean,
+    ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
+    /** The starter or a Group owner/admin removes every reply; the root stays a plain message. */
+    delete(actor: PersonId, rootId: MessageId): Effect.Effect<void, NotFound | Forbidden | Invalid>
+    markRead(me: PersonId, rootId: MessageId): Effect.Effect<void, NotFound | Forbidden | Invalid>
+  }
+>()("@nawah/server/messages/ThreadService") {
+  static readonly layer = Layer.effect(
+    ThreadService,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const conversations = yield* ConversationService
+      const events = yield* LiveEvents
+
+      const view = (id: string) =>
+        sql<MessageRow>`SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m WHERE m.id = ${id}`.pipe(
+          Effect.flatMap((rows) => loadMessages(sql, rows)),
+          Effect.map((r) => r[0]!),
+          Effect.orDie,
+        )
+
+      /** The thread root, when `actor` is a member of its conversation. */
+      const loadThread = Effect.fnUntraced(function* (actor: PersonId, rootId: MessageId) {
+        const [row] = yield* sql<MessageRow & { lastReplySeq: number | null }>`
+          SELECT ${sql.unsafe(MESSAGE_COLUMNS)}, m.last_reply_seq FROM messages m WHERE m.id = ${rootId}`.pipe(
+          Effect.orDie,
+        )
+        if (!row) return yield* new NotFound({ what: "message", id: rootId })
+        const ctx = yield* conversations.require(row.conversationId as ConversationId, actor)
+        if (row.threadRootId !== null || row.lastReplyAt === null)
+          return yield* new Invalid({ message: "Not a thread" })
+        return { row, ...ctx }
+      })
+
+      /** The thread's starter, or an owner/admin of the conversation's Group. */
+      const requireModerator = Effect.fnUntraced(function* (
+        actor: PersonId,
+        row: MessageRow,
+        groupId: string | null,
+        what: string,
+      ) {
+        if (row.authorId === actor) return
+        const [admin] = yield* sql`
+          SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id = ${actor} AND role IN ('owner', 'admin')`.pipe(
+          Effect.orDie,
+        )
+        if (!admin)
+          return yield* new Forbidden({ message: `Only who started the thread or a Group admin can ${what} it` })
+      })
+
+      const publish = Effect.fnUntraced(function* (conversationId: ConversationId, message: Message) {
+        yield* events.publish(yield* conversations.participantPersons(conversationId), {
+          _tag: "MessageUpserted",
+          message,
+        })
+      })
+
+      const inConversation = Effect.fn("ThreadService.inConversation")(function* (
+        me: PersonId,
+        conversationId: ConversationId,
+        closed: boolean,
+        before: ThreadCursor | null,
+        limit: number,
+      ) {
+        yield* conversations.require(conversationId, me)
+        // Rides messages_threads_open / _closed: one range scan, newest reply first, stops at the limit.
+        // The predicates are literal SQL (not parameters) so the planner matches the partial index.
+        const rows = yield* sql<MessageRow & { unread: boolean }>`
+          SELECT ${sql.unsafe(MESSAGE_COLUMNS)}, m.last_reply_seq > COALESCE(tr.read_seq, 0) AS unread
+          FROM messages m
+          LEFT JOIN thread_reads tr ON tr.root_id = m.id AND tr.member_id = ${me}
+          WHERE m.conversation_id = ${conversationId} AND m.thread_root_id IS NULL AND m.last_reply_at IS NOT NULL
+            AND ${closed ? sql`m.thread_closed_at IS NOT NULL` : sql`m.thread_closed_at IS NULL`}
+            AND ${before ? sql`(m.last_reply_at, m.id) < (${before.lastReplyAt}::float8, ${before.id}::text)` : sql`TRUE`}
+          ORDER BY m.last_reply_at DESC, m.id DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
+        const roots = yield* loadMessages(sql, rows).pipe(Effect.orDie)
+        return roots.map((root, i): ThreadSummary => ({ root, unread: rows[i]!.unread }))
+      })
+
+      const setClosed = Effect.fn("ThreadService.setClosed")(function* (
+        actor: PersonId,
+        rootId: MessageId,
+        closed: boolean,
+      ) {
+        const { row, conversation } = yield* loadThread(actor, rootId)
+        yield* requireModerator(actor, row, conversation.groupId, closed ? "close" : "reopen")
+        const t = yield* now
+        yield* sql`
+          UPDATE messages SET thread_closed_at = ${closed ? t : null}, thread_closed_by = ${closed ? actor : null}
+          WHERE id = ${rootId} AND (thread_closed_at IS NOT NULL) <> ${closed}`.pipe(Effect.orDie)
+        const message = yield* view(rootId)
+        yield* publish(message.conversationId, message)
+        return message
+      })
+
+      const del = Effect.fn("ThreadService.delete")(function* (actor: PersonId, rootId: MessageId) {
+        const { row, conversation } = yield* loadThread(actor, rootId)
+        yield* requireModerator(actor, row, conversation.groupId, "delete")
+        const [busy] = yield* sql`
+          SELECT 1 FROM bot_turns WHERE thread_root_id = ${rootId} AND state IN ${sql.in(IN_FLIGHT)} LIMIT 1`.pipe(
+          Effect.orDie,
+        )
+        if (busy) return yield* new Invalid({ message: "A Bot is still working in this thread. Stop it first." })
+        yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              // The replies' text must not live on in anyone's Inbox either. Reactions and thread_reads cascade.
+              yield* sql`DELETE FROM inbox_items WHERE message_id IN (SELECT id FROM messages WHERE thread_root_id = ${rootId})`
+              yield* sql`DELETE FROM messages WHERE thread_root_id = ${rootId}`
+              yield* sql`DELETE FROM thread_reads WHERE root_id = ${rootId}`
+              yield* sql`
+                UPDATE messages SET reply_count = 0, last_reply_at = NULL, last_reply_seq = NULL, thread_title = NULL,
+                  thread_title_by = NULL, thread_closed_at = NULL, thread_closed_by = NULL
+                WHERE id = ${rootId}`
+            }),
+          )
+          .pipe(Effect.orDie)
+        const conversationId = row.conversationId as ConversationId
+        yield* events.publish(yield* conversations.participantPersons(conversationId), {
+          _tag: "ThreadDeleted",
+          conversationId,
+          rootMessageId: rootId,
+        })
+        yield* publish(conversationId, yield* view(rootId))
+      })
+
+      const markRead = Effect.fn("ThreadService.markRead")(function* (me: PersonId, rootId: MessageId) {
+        const { row } = yield* loadThread(me, rootId)
+        yield* sql`
+          INSERT INTO thread_reads (root_id, member_id, read_seq) VALUES (${rootId}, ${me}, ${row.lastReplySeq ?? 0})
+          ON CONFLICT (root_id, member_id) DO UPDATE SET read_seq = GREATEST(thread_reads.read_seq, EXCLUDED.read_seq)`.pipe(
+          Effect.orDie,
+        )
+      })
+
+      return ThreadService.of({ inConversation, setClosed, delete: del, markRead })
+    }),
+  )
+}

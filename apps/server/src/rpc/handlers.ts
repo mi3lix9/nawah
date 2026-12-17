@@ -9,6 +9,7 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
+import { ThreadService } from "../messages/ThreadService.ts"
 import { asMember } from "../util.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
 import { PeopleService } from "../people/PeopleService.ts"
@@ -28,6 +29,7 @@ export const handlers = Effect.gen(function* () {
   const groups = yield* GroupService
   const conversations = yield* ConversationService
   const messages = yield* MessageService
+  const threads = yield* ThreadService
   const inbox = yield* InboxService
   const events = yield* LiveEvents
   const conversationClient = yield* Conversation.client
@@ -59,7 +61,7 @@ export const handlers = Effect.gen(function* () {
       heartbeatClients.add(clientId)
       return presenceClient(me).Heartbeat({ clientId, idle }).pipe(dieCluster)
     },
-    "me.update": ({ displayName }) => profile.update(me, displayName),
+    "me.update": ({ displayName, handle }) => profile.update(me, displayName, handle),
     "me.changePassword": ({ current, next }) => auth.changePassword(me, sessionId, current, next),
     "me.sessions": () => auth.sessions(me, sessionId),
     "me.revokeSession": ({ sessionId: id }) => auth.revokeSession(me, id),
@@ -112,6 +114,7 @@ export const handlers = Effect.gen(function* () {
       ),
 
     "messages.list": ({ conversationId, beforeSeq, limit }) => messages.list(me, conversationId, beforeSeq, limit),
+    "messages.search": ({ conversationId, query, limit }) => messages.search(me, conversationId, query, limit),
     "messages.send": ({ conversationId, body, clientId, threadRootId, alsoSentToRoom, replyToId }) =>
       inConversation(conversationId)
         .Send({
@@ -140,6 +143,15 @@ export const handlers = Effect.gen(function* () {
     "threads.list": ({ rootMessageId, beforeSeq, limit }) => messages.thread(me, rootMessageId, beforeSeq, limit),
 
     "threads.rename": ({ rootMessageId, title }) => messages.rename(me, rootMessageId, title),
+    "threads.inConversation": ({ conversationId, closed, before, limit }) =>
+      threads.inConversation(me, conversationId, closed, before, limit),
+    "threads.close": ({ rootMessageId }) => threads.setClosed(me, rootMessageId, true),
+    "threads.reopen": ({ rootMessageId }) => threads.setClosed(me, rootMessageId, false),
+    "threads.delete": ({ rootMessageId }) =>
+      messages
+        .conversationOf(rootMessageId)
+        .pipe(Effect.flatMap((c) => inConversation(c).DeleteThread({ actor: me, rootMessageId }).pipe(dieCluster))),
+    "threads.markRead": ({ rootMessageId }) => threads.markRead(me, rootMessageId),
 
     "inbox.list": ({ beforeCreatedAt, limit }) => inbox.list(me, beforeCreatedAt, limit),
     "inbox.markRead": ({ ids }) => inbox.markRead(me, ids),

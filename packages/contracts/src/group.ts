@@ -3,7 +3,8 @@ import { Photo } from "./photo.ts"
 import { ConversationId, GroupId, MemberId, Millis, PersonId, RoomId, SectionId } from "./ids.ts"
 
 export const GroupName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80))
-export const RoomName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]{0,39}$/))
+/** Any language, spaces inside; 1–40 characters, no control characters, no space at either end. */
+export const RoomName = Schema.String.check(Schema.isPattern(/^[^\p{C}\s](?:[^\p{C}]{0,38}[^\p{C}\s])?$/u))
 export const RoomTopic = Schema.String.check(Schema.isMaxLength(250))
 /** A room's icon: one emoji (a family emoji is several code points), shown instead of #. */
 export const RoomIcon = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))

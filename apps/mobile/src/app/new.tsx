@@ -183,7 +183,7 @@ export default function New() {
                 session
                   .call("groups.create", {
                     name: groupName.trim(),
-                    firstRoomName: firstRoom,
+                    firstRoomName: firstRoom.trim(),
                     memberIds: picked.map((p) => p.person.id),
                   })
                   .then((r) => `/g/${r.group.id}`),

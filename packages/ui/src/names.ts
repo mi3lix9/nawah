@@ -11,12 +11,15 @@ export const initials = (name: string): string => {
   return (letters.length > 1 ? letters[0]! + letters.at(-1)! : (letters[0] ?? "?")).toUpperCase()
 }
 
+/** Telegram's 7 peer colors (red, orange, violet, green, cyan, blue, pink), darkened just enough for white
+ *  initials (AA 4.5:1). Avatars and, through `nameColor`, sender names. */
+export const PEER_COLORS = ["#c84e42", "#b15f26", "#6c61df", "#31862f", "#1a8478", "#2c7dac", "#c04c68"] as const
+
 /** A stable color for things without one (Groups), from their name. */
 export const colorFor = (seed: string): string => {
-  const palette = ["#0f766e", "#2563eb", "#7c3aed", "#db2777", "#c2410c", "#15803d", "#0e7490", "#4f46e5"]
   let h = 0
   for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0
-  return palette[h % palette.length]!
+  return PEER_COLORS[h % PEER_COLORS.length]!
 }
 
 /** People: online/away/dnd/offline. Bots: idle/working/needs-you/off. */

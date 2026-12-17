@@ -336,6 +336,7 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
     const s = entered()
     s.send(Message.LoadedConversation({ view: botChatView, messages: roots }))
     s.keepPending(C.OpenThread).keepPending(C.MarkRead).keepPending(C.ScrollToUnread).keepPending(C.WaitAcks)
+    s.keepPending(C.LoadThreads)
     s.send(Message.ClickedCloseThread())
     s.send(Message.LoadedConversation({ view: botChatView, messages: roots }))
     assert.isNull(s.model.ui.threadRootId)
@@ -351,6 +352,31 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
     assert.strictEqual(s.model.ui.threadRootId, "m_q")
     assert.deepStrictEqual(s.model.store.threads["m_q"], [], "live replies land before the thread loads")
     s.expectExact(C.OpenThread)
+  })
+
+  it("in a single-mode Bot chat my message stays in the flow and opens no thread", () => {
+    const single = {
+      ...botChatView,
+      members: { people: [], bots: [{ bot: { id: "b_atlas", chatMode: "single" }, status: {} } as never] },
+    }
+    const s = signedIn(botRoute, (m) => ({
+      ...m,
+      store: { ...m.store, conversations: { c_bot: single }, messages: { c_bot: [] } },
+    }))
+    s.send(Message.Sent({ clientId: "s1-0", message: msg({ id: "m_q" }) }))
+    assert.isNull(s.model.ui.threadRootId)
+    assert.isUndefined(s.pending.find((p) => p.command.name === "OpenThread"))
+  })
+
+  it("on a phone, opening a Bot chat shows its threads list first, not the last thread", () => {
+    const s = signedIn(botRoute, (m) => ({ ...m, windowWidth: 390, ui: { ...m.ui, openLastThread: true } }))
+    s.send(Message.LoadedConversation({ view: botChatView, messages: roots }))
+    assert.isNull(s.model.ui.threadRootId)
+    assert.isUndefined(s.pending.find((p) => p.command.name === "OpenThread"))
+    assert.isDefined(
+      s.pending.find((p) => p.command.name === "LoadThreads"),
+      "the list loads",
+    )
   })
 
   it("in a room, my message that mentions a Bot opens its thread; a plain one doesn't", () => {
@@ -986,9 +1012,9 @@ describe("the chat list rail", () => {
   })
 
   it("the rail gives its room to the thread panel", () => {
-    // 1000 − 84 rail − 360 main = 556.
+    // 1000 − 72 rail − 360 main = 568.
     const s = signedIn(chat, (m) => ({ ...m, windowWidth: 1000 }))
-    assert.strictEqual(fitThreadWidth(s.model, 900), 556)
+    assert.strictEqual(fitThreadWidth(s.model, 900), 568)
   })
 })
 

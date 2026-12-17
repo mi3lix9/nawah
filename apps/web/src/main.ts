@@ -1,3 +1,9 @@
+// Self-hosted fonts: Inter for Latin, IBM Plex Sans Arabic for Arabic (only its Arabic subset; Inter covers Latin).
+import "@fontsource-variable/inter"
+import "@fontsource/ibm-plex-sans-arabic/arabic-400.css"
+import "@fontsource/ibm-plex-sans-arabic/arabic-500.css"
+import "@fontsource/ibm-plex-sans-arabic/arabic-600.css"
+import "@fontsource/ibm-plex-sans-arabic/arabic-700.css"
 import "./styles.css"
 import { layerReal, parseRecent } from "@nawah/client"
 import { resolveLocale } from "@nawah/ui"
@@ -7,6 +13,7 @@ import { BrowserHost, BrowserRouter } from "effect/ui/html"
 import { App } from "./app/App.ts"
 import type { LocalePref, Theme } from "./app/model.ts"
 import { applyTheme, savedChatTheme } from "./platform/theme.ts"
+import { savedWallpaperImage, showWallpaperImage } from "./platform/wallpaper.ts"
 import { AppRoute } from "./app/route.ts"
 import { localTokens, readPref } from "./client/session.ts"
 import { serverUrl } from "./platform/serverUrl.ts"
@@ -18,6 +25,8 @@ const pref = readPref("theme")
 const theme: Theme = pref === "light" || pref === "dark" ? pref : "system"
 const chatTheme = savedChatTheme()
 applyTheme(theme, chatTheme)
+const wallpaperImage = savedWallpaperImage()
+showWallpaperImage(wallpaperImage)
 // The locale is set once, before mount: every view and message reads it; changing it reloads the page.
 const localePref = readPref("locale")
 const localeChoice: LocalePref = localePref === "en" || localePref === "ar" ? localePref : "system"
@@ -27,6 +36,7 @@ const listWidth = Number(readPref("listWidth")) || 340
 const listPinned = readPref("listPinned") === "1"
 const threadWidth = Number(readPref("threadWidth")) || undefined
 const recentEmoji = parseRecent(readPref("emoji.recent"))
+const membersOpen = readPref("membersOpen") !== "0"
 
 // Only the fake is a dynamic import, so it stays out of the production bundle unless the flag is set.
 const backend: Promise<Layer.Layer<never>> = fake
@@ -50,6 +60,7 @@ const props = Router.props(AppRoute).pipe(
     sessionId: crypto.randomUUID().slice(0, 8),
     theme,
     chatTheme,
+    ...(wallpaperImage ? { wallpaperImage } : {}),
     locale: localeChoice,
     listWidth,
     listPinned,
@@ -59,11 +70,14 @@ const props = Router.props(AppRoute).pipe(
     dark: matchMedia("(prefers-color-scheme: dark)").matches,
     t3: isT3Desktop(),
     recentEmoji,
+    membersOpen,
   })),
 )
 
 void backend.then((client) =>
-  BrowserHost.mount(App, props, document.getElementById("app")!).pipe(
+  // TODO: App's requirements widen to `any` in tsc (not in any update handler or subscription); every service is
+  // provided here and the app runs, so pin the type until the source is found.
+  (BrowserHost.mount(App, props, document.getElementById("app")!) as Layer.Layer<never, never, Router.Router>).pipe(
     Layer.provide([BrowserRouter.layerHash({ routes: AppRoute }), client]),
     Layer.launch,
     Effect.runFork,

@@ -112,7 +112,7 @@ export const mobileAr: Translation<typeof mobileEn> = {
   "chat.shareNote": "يعمل JSON نفسه على الويب: انسخه هناك والصقه هنا.",
   "chat.previewAsk": "غداء الساعة 1؟",
   "chat.previewAnswer": "فكرة جيدة 👍",
-  "chat.badColors": "استخدم ألوانًا مثل #0f766e: لون أساسي واحد، وحتى 4 ألوان للفقاعات و4 للخلفية.",
+  "chat.badColors": "استخدم ألوانًا مثل #2a77c5: لون أساسي واحد، وحتى 4 ألوان للفقاعات و4 للخلفية.",
   "chat.accentHex": "رمز اللون الأساسي",
   "chat.bubblesLabel": "فقاعات رسائلي (1–4 ألوان؛ فارغ: اللون الأساسي)",
   "chat.bubbleColors": "ألوان الفقاعات",

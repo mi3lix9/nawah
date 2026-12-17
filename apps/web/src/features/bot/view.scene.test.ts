@@ -1,5 +1,6 @@
 import type { Approval, BotWithStatus, Message as ChatMessage, PersonWithStatus } from "@nawah/contracts"
 import { describe, it } from "@effect/vitest"
+import { Select as KitSelect, SelectEvents } from "effect/ui/kit"
 import { Effect } from "effect"
 import { Locator } from "effect/ui/testing"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
@@ -420,7 +421,10 @@ describe("New Bot: permissions and model", () => {
       const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.Home() })
       s.given(creating())
       s.expect(noAuto).toBeAbsent()
-      s.change(HtmlLocator.role("combobox", { name: "Model" }), "codex/sol")
+      // The kit Select owns the keyboard and the list (its own test plays them); the App stores what it picks.
+      s.expect(HtmlLocator.role("combobox", { name: "Model" })).toHaveText(/Project default/)
+      s.childEmit(KitSelect, "bot.model", SelectEvents.Picked({ value: "codex/sol", reason: "item-press" }))
+      s.expect(HtmlLocator.role("combobox", { name: "Model" })).toHaveText(/GPT Sol/)
       s.expect(noAuto).toExist()
       s.click(HtmlLocator.role("radio", { name: "Ask" }))
       s.expect(noAuto).toBeAbsent()
@@ -462,6 +466,7 @@ describe("New Bot: permissions and model", () => {
         botId: "b1",
         displayName: "Atlas",
         replyIn: "mention",
+        chatMode: "threads",
         runtimeMode: "auto-accept-edits",
         model: null,
       }
@@ -474,6 +479,7 @@ describe("New Bot: permissions and model", () => {
             botId: "b1",
             displayName: "Atlas",
             replyIn: "mention",
+            chatMode: "threads",
             runtimeMode: "full-access",
             model: null,
           }),

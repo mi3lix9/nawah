@@ -99,7 +99,7 @@ export const mobileEn = {
   "chat.shareNote": "The same JSON works on the web: copy it there, paste it here.",
   "chat.previewAsk": "Lunch at 1?",
   "chat.previewAnswer": "Sounds good 👍",
-  "chat.badColors": "Use colors like #0f766e: 1 accent, up to 4 bubble and 4 wallpaper colors.",
+  "chat.badColors": "Use colors like #2a77c5: 1 accent, up to 4 bubble and 4 wallpaper colors.",
   "chat.accentHex": "Accent hex",
   "chat.bubblesLabel": "My bubbles (1–4 colors; empty: the accent)",
   "chat.bubbleColors": "Bubble colors",

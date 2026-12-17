@@ -1,4 +1,5 @@
 import { Html } from "effect/ui/html"
+import { Checkbox as KitCheckbox, Select as KitSelect } from "effect/ui/kit"
 import { Icon, type IconName } from "./Icon.ts"
 import { tUi } from "./messages.ts"
 import { type Dot, dotLabel, initials } from "./names.ts"
@@ -95,10 +96,11 @@ export const Badge = <M>(
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "warn"
 
 const variants: Record<ButtonVariant, string> = {
-  primary: "bg-[var(--ink)] text-[var(--bg)] hover:opacity-90",
-  secondary: "border border-[var(--rule-strong)] bg-[var(--bg)] text-[var(--ink)] hover:bg-[var(--hover)]",
+  // One primary everywhere: the theme accent. Disabled is the same at half opacity (the base class), never a grey.
+  primary: "bg-[var(--accent)] text-[var(--accent-ink)] shadow-xs hover:opacity-90",
+  secondary: "border border-[var(--rule)] bg-[var(--bg)] text-[var(--ink)] shadow-xs hover:bg-[var(--hover)]",
   ghost: "text-[var(--ink-2)] hover:bg-[var(--hover)]",
-  danger: "border border-[var(--rule-strong)] text-[var(--danger)] hover:bg-[var(--danger-soft)]",
+  danger: "border border-[var(--rule)] text-[var(--danger)] shadow-xs hover:bg-[var(--danger-soft)]",
   warn: "bg-[var(--warn)] text-[var(--warn-ink)] hover:opacity-90",
 }
 
@@ -109,7 +111,7 @@ export const Button = <M>(h: Html.H<M>, variant: ButtonVariant = "secondary") =>
   h.button
     .attr("type", "button")
     .class(
-      "inline-flex h-9 items-center justify-center gap-1.5 rounded-full px-4 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50",
+      "inline-flex h-9 items-center justify-center gap-1.5 rounded-md px-4 text-sm font-medium whitespace-nowrap transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50",
       variants[variant],
     )
 
@@ -121,7 +123,7 @@ export const IconButton = <M>(
     .attr("type", "button")
     .attrs({ "aria-label": o.label, title: o.label })
     .class(
-      "inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)]",
+      "inline-flex h-9 w-9 items-center justify-center rounded-md text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)]",
     )
     .children(Icon(h, o.icon, o.size ?? 20))
 
@@ -135,7 +137,7 @@ export const Sheet = <M>(
     .modal(o.open)
     .on("cancel", o.onCancel)
     .class(
-      "m-auto w-[min(560px,calc(100vw-24px))] max-h-[85vh] overflow-auto rounded-2xl border border-[var(--rule)] bg-[var(--bg)] p-0 text-[var(--ink)] shadow-[var(--shadow)] backdrop:bg-black/40 max-md:mb-0 max-md:w-full max-md:rounded-b-none",
+      "m-auto w-[min(560px,calc(100vw-24px))] max-h-[85vh] overflow-auto rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-0 text-[var(--ink)] shadow-[var(--shadow)] backdrop:bg-black/50 backdrop:backdrop-blur-[2px] max-md:mb-0 max-md:w-full max-md:rounded-b-none",
       o.full === true &&
         "max-md:m-0 max-md:h-dvh max-md:max-h-none max-md:max-w-none max-md:rounded-none max-md:border-0 max-md:shadow-none",
     )
@@ -145,7 +147,7 @@ export const Menu = <M>(h: Html.H<M>, label: string) =>
   h.div
     .attrs({ role: "menu", "aria-label": label })
     .class(
-      "z-30 min-w-44 overflow-hidden rounded-xl border border-[var(--rule)] bg-[var(--bg)] py-1 text-sm shadow-[var(--shadow)]",
+      "z-30 min-w-44 overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-1 text-sm shadow-[var(--shadow)]",
     )
 
 export const MenuItem = <M>(
@@ -156,7 +158,7 @@ export const MenuItem = <M>(
     .attr("type", "button")
     .attr("role", "menuitem")
     .class(
-      "flex w-full items-center gap-2 px-3 py-2 text-start hover:bg-[var(--hover)]",
+      "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] [&_svg]:text-[var(--muted)]",
       o.danger === true && "text-[var(--danger)]",
     )
     .children(o.icon ? Icon(h, o.icon, 16) : null, o.label)
@@ -165,7 +167,7 @@ export const Toast = <M>(h: Html.H<M>, o: { readonly text: string; readonly onCl
   h.div
     .attrs({ role: "status", "aria-live": "polite" })
     .class(
-      "fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full bg-[var(--ink)] px-4 py-2 text-sm text-[var(--bg)] shadow-[var(--shadow)] md:bottom-6",
+      "fixed bottom-24 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-lg bg-[var(--ink)] px-4 py-2 text-sm text-[var(--bg)] shadow-[var(--shadow)]",
     )
     .children(
       h.span(o.text),
@@ -177,3 +179,99 @@ export const Toast = <M>(h: Html.H<M>, o: { readonly text: string; readonly onCl
     )
 
 export const classNames = Html.classNames
+
+export interface SelectOption {
+  readonly value: string
+  readonly label: string
+}
+
+/**
+ * shadcn's Select on Effect's headless kit `Select`: a trigger drawn like an input, a list that opens below it.
+ * The kit owns the keyboard (Enter / Space / arrows open, arrows move, Enter picks, Escape closes, typeahead) and
+ * the ARIA (`combobox` → `listbox` / `option`). The caller owns `open` and `value`.
+ */
+export const Select = <M>(
+  h: Html.H<M>,
+  o: {
+    readonly key: string
+    readonly label: string
+    readonly value: string
+    readonly options: ReadonlyArray<SelectOption>
+    readonly open: boolean
+    readonly onOpen: M
+    readonly onClose: M
+    readonly onPick: (value: string) => M
+  },
+) =>
+  KitSelect(h, {
+    key: o.key,
+    props: { open: o.open, value: o.value, items: o.options, modal: false, alignItemWithTrigger: false, sideOffset: 4 },
+    onEmit: {
+      RequestedOpen: () => o.onOpen,
+      RequestedClose: () => o.onClose,
+      Picked: ({ value }) => o.onPick(String(value)),
+      Settled: () => undefined,
+    },
+    view: (s) =>
+      h.div.class("flex flex-col gap-1.5 text-sm font-medium").children(
+        s.label(h.div).children(o.label),
+        s
+          .trigger(
+            h.button.class(
+              "flex h-9 w-full items-center justify-between gap-2 rounded-md border border-[var(--rule)] bg-transparent px-3 text-start text-sm font-normal shadow-xs outline-none transition-[border-color,box-shadow] focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[color-mix(in_srgb,var(--accent)_25%,transparent)] data-[popup-open]:border-[var(--accent)]",
+            ),
+          )
+          .children(
+            s.value(h.span.class("min-w-0 truncate")),
+            s.icon(h.span.class("shrink-0 text-[var(--muted)]")).children(Icon(h, "chevronDown", 16)),
+          ),
+        s.positioner(h.div.class("z-50 m-0 overflow-visible border-0 bg-transparent p-0")).children(
+          s
+            .popup(
+              h.div.class(
+                "max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-1 text-sm text-[var(--ink)] shadow-[var(--shadow)] outline-none",
+              ),
+            )
+            .children(
+              o.options.map(({ value, label }) =>
+                s
+                  .item({
+                    element: h.div.class(
+                      "relative flex cursor-default items-center rounded-md py-1.5 ps-2 pe-8 outline-none select-none data-[highlighted]:bg-[var(--hover)]",
+                    ),
+                    value,
+                  })
+                  .children(
+                    s.itemText(h.div.class("min-w-0 truncate")).children(label),
+                    s
+                      .itemIndicator({ element: h.span.class("absolute end-2 text-[var(--ink)]"), value })
+                      ?.children(Icon(h, "check", 15)),
+                  ),
+              ),
+            ),
+        ),
+      ),
+  })
+
+/** shadcn's Checkbox on Effect's headless kit `Checkbox`: a 16px box, accent when ticked, with its label beside it. */
+export const Checkbox = <M>(
+  h: Html.H<M>,
+  o: { readonly label: string; readonly checked: boolean; readonly onToggle: (checked: boolean) => M },
+) =>
+  KitCheckbox(h, {
+    props: { checked: o.checked },
+    onEmit: { Toggled: ({ checked }) => o.onToggle(checked) },
+    view: (c) =>
+      h.label
+        .class("inline-flex cursor-pointer items-center gap-2 text-sm select-none")
+        .children(
+          c
+            .root(
+              h.button.class(
+                "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border border-[var(--rule-strong)] shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-[color-mix(in_srgb,var(--accent)_25%,transparent)] data-[checked]:border-[var(--accent)] data-[checked]:bg-[var(--accent)] data-[checked]:text-[var(--accent-ink)]",
+              ),
+            )
+            .children(c.indicator(h.span.class("flex data-[unchecked]:invisible")).children(Icon(h, "check", 12))),
+          o.label,
+        ),
+  })

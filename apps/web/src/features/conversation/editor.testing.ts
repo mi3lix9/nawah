@@ -2,6 +2,7 @@ import type { Mount } from "effect/ui"
 import { Locator } from "effect/ui/testing"
 import type { Model } from "../../app/model.ts"
 import { openConversationId } from "../../app/select.ts"
+import { isBotThreads } from "../bot/chat.ts"
 import { LiveEditor } from "./editor.ts"
 import { threadKey } from "./update.ts"
 
@@ -15,9 +16,12 @@ type Steps = {
 export const ackComposers = <S extends Steps>(s: S, model: Model): S => {
   s.given(model)
   const root = model.ui.threadRootId
+  const open = openConversationId(model)
+  // A threads-mode Bot chat shows its open thread in the main pane.
+  const full = isBotThreads(model, open) && root
   const panes = [
-    ["main", openConversationId(model)],
-    ["thread", root ? threadKey(root) : null],
+    ["main", full ? threadKey(root) : open],
+    ["thread", root && !full ? threadKey(root) : null],
   ] as const
   for (const [pane, key] of panes) {
     const at = Locator.inside(Locator.attr("data-pane", pane), Locator.attr("contenteditable"))

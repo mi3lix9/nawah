@@ -1,0 +1,287 @@
+// A Room's "who's here" panel: people by role and presence, Bots with their run state, a profile card per member.
+import type { BotWithStatus, GroupRole, PersonWithStatus, Presence } from "@nawah/contracts"
+import { sameId } from "@nawah/client"
+import { BotBadge, Button, Icon, IconButton, StatusDot } from "@nawah/ui"
+import type { Html } from "effect/ui/html"
+import { Message } from "../../app/messages.ts"
+import type { Model } from "../../app/model.ts"
+import {
+  botDot,
+  botStateWords,
+  customOf,
+  listShownWidth,
+  openConversationId,
+  presenceOf,
+  presenceWords,
+  roomsShown,
+} from "../../app/select.ts"
+import { BotAvatar, PersonAvatar } from "../group/photo.ts"
+import { t } from "../../i18n.ts"
+
+type H = Html.H<Message>
+
+export const MEMBERS_WIDTH = 240
+/** The narrowest message column the docked panel may leave. */
+const MIN_MAIN = 520
+
+export type MemberRow =
+  | { readonly kind: "person"; readonly p: PersonWithStatus; readonly role: GroupRole; readonly presence: Presence }
+  | { readonly kind: "bot"; readonly b: BotWithStatus }
+
+export interface MemberSection {
+  readonly key: "admins" | "online" | "away" | "offline" | "bots"
+  readonly rows: ReadonlyArray<MemberRow>
+}
+
+/** The open conversation when it's a Room. */
+export const openRoom = (model: Model) => {
+  const id = openConversationId(model)
+  const view = id ? model.store.conversations[id] : undefined
+  return view?.conversation.kind === "room" ? view : undefined
+}
+
+/** The one member count: "4 members · 2 Bots" (people are members; Bots only when there are some). */
+export const memberCount = (people: number, bots: number) =>
+  bots > 0
+    ? `${t("group.members", { count: people })} · ${t("group.bots", { count: bots })}`
+    : t("group.members", { count: people })
+
+/**
+ * Discord's grouping by real presence: owner and admins who are here, then everyone else as Online (Do not disturb
+ * included: they are at their desk), Away and Offline, then Bots. Empty sections are left out; names sort within one.
+ */
+export const memberSections = (model: Model, conversationId: string): ReadonlyArray<MemberSection> => {
+  const view = model.store.conversations[conversationId]
+  if (!view) return []
+  const roles = view.conversation.groupId ? (model.store.groups[view.conversation.groupId]?.members ?? []) : []
+  const roleOf = (id: string): GroupRole => roles.find((r) => sameId(r.memberId, id))?.role ?? "member"
+  const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" })
+  const people = view.members.people
+    .map((p): MemberRow & { kind: "person" } => ({
+      kind: "person",
+      p,
+      role: roleOf(p.person.id),
+      presence: presenceOf(model.store, p),
+    }))
+    .sort((a, b) => byName(a.p.person.displayName, b.p.person.displayName))
+  const admins = people.filter((r) => r.presence !== "offline" && r.role !== "member")
+  const rest = people.filter((r) => !admins.includes(r))
+  const sections: Array<MemberSection> = [
+    { key: "admins", rows: admins },
+    { key: "online", rows: rest.filter((r) => r.presence === "online" || r.presence === "dnd") },
+    { key: "away", rows: rest.filter((r) => r.presence === "away") },
+    { key: "offline", rows: rest.filter((r) => r.presence === "offline") },
+    {
+      key: "bots",
+      rows: [...view.members.bots]
+        .sort((a, b) => byName(a.bot.displayName, b.bot.displayName))
+        .map((b) => ({ kind: "bot", b })),
+    },
+  ]
+  return sections.filter((s) => s.rows.length > 0)
+}
+
+/** Room for the docked panel beside the messages, after the list, the rooms sidebar and the panel itself. */
+export const membersFit = (model: Model) =>
+  !model.mobile && model.windowWidth - listShownWidth(model) - (roomsShown(model) ? 256 : 0) - MEMBERS_WIDTH >= MIN_MAIN
+
+/**
+ * Where the panel shows: docked at the inline end when it fits (and no thread holds that side), else over the page
+ * while peeked. One side panel at a time: an open thread wins, so messages are never squeezed by two.
+ */
+export const membersShown = (model: Model): "docked" | "over" | null => {
+  if (!openRoom(model)) return null
+  if (membersFit(model)) return model.ui.membersOpen && model.ui.threadRootId === null ? "docked" : null
+  return model.ui.membersPeek ? "over" : null
+}
+
+const sectionTitle = (key: MemberSection["key"], count: number) =>
+  `${t(`members.${key}` as const)} — ${count.toLocaleString()}`
+
+/** The top bar's toggle, with the head count so it says something before it's opened. */
+export const MembersButton = (h: H, model: Model) => {
+  const room = openRoom(model)
+  if (!room) return null
+  const count = room.members.people.length + room.members.bots.length
+  const pressed = membersShown(model) !== null
+  return h.button
+    .attrs({
+      type: "button",
+      "aria-pressed": pressed ? "true" : "false",
+      "aria-label": t("members.toggle", { count }),
+      title: pressed ? t("members.hide") : t("members.show"),
+      "data-members-toggle": "",
+    })
+    .class(
+      "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)]",
+      pressed && "bg-[var(--hover)] text-[var(--ink)]",
+    )
+    .on("click", Message.ClickedMembers())
+    .children(Icon(h, "users", 18), h.span.class("tabular-nums").children(count.toLocaleString()))
+}
+
+const Row = (h: H, model: Model, row: MemberRow, over: boolean) => {
+  const id = row.kind === "person" ? row.p.person.id : row.b.bot.id
+  const open = model.ui.memberCard?.id === id
+  const dim = row.kind === "person" ? row.presence === "offline" : botDot(model.store, row.b) === "off"
+  const name = row.kind === "person" ? row.p.person.displayName : row.b.bot.displayName
+  const custom = row.kind === "person" ? customOf(model.store, row.p) : null
+  const sub =
+    row.kind === "bot"
+      ? botStateWords(botDot(model.store, row.b), (model.store.botStatus[row.b.bot.id] ?? row.b.status).detail)
+      : custom
+        ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()
+        : null
+  return h.li.class("relative").children(
+    h.button
+      .attrs({
+        type: "button",
+        "aria-expanded": open ? "true" : "false",
+        "data-member": id,
+        "data-dim": dim ? "true" : undefined,
+      })
+      .class(
+        "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-start transition hover:bg-[var(--hover)]",
+        open && "bg-[var(--hover)]",
+        dim && "opacity-50 hover:opacity-100",
+      )
+      .on("click", ({ y }) => (open ? Message.ClosedMemberCard() : Message.ClickedMember({ memberId: id, y })))
+      .children(
+        row.kind === "person"
+          ? PersonAvatar(h, model, row.p.person, { size: 32, dot: row.presence })
+          : BotAvatar(h, model, row.b.bot, { size: 32, dot: botDot(model.store, row.b) }),
+        h.span
+          .class("min-w-0 flex-1")
+          .children(
+            h.span
+              .class("flex min-w-0 items-center gap-1.5")
+              .children(
+                h.span.attr("dir", "auto").class("truncate text-sm font-medium").children(name),
+                row.kind === "bot" ? BotBadge(h) : null,
+              ),
+            sub ? h.span.attr("dir", "auto").class("block truncate text-xs text-[var(--muted)]").children(sub) : null,
+          ),
+      ),
+    open ? Card(h, model, row, over) : null,
+  )
+}
+
+/** Name, @handle, presence and status, and Message; beside the panel when docked, under the row when over the page. */
+const Card = (h: H, model: Model, row: MemberRow, over: boolean) => {
+  const me = model.store.me?.person.id
+  const person = row.kind === "person" ? row.p : null
+  const bot = row.kind === "bot" ? row.b : null
+  const custom = person ? customOf(model.store, person) : null
+  const dot = person ? presenceOf(model.store, person) : botDot(model.store, bot!)
+  const message = person
+    ? sameId(person.person.id, me)
+      ? null
+      : Message.ClickedOpenChat({ personId: person.person.id })
+    : sameId(bot!.bot.ownerId, me)
+      ? Message.ClickedOpenBotChat({ botId: bot!.bot.id })
+      : null
+  return (
+    h.div
+      .attrs({ role: "dialog", "aria-label": person?.person.displayName ?? bot!.bot.displayName })
+      .class(
+        "enter-rise z-40 w-72 rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-4 text-[var(--ink)] shadow-[var(--shadow)]",
+        over ? "mt-1" : "fixed",
+      )
+      // Docked: beside the panel at the row's height, kept on screen (the list scrolls, so it can't be absolute).
+      .style(
+        over
+          ? {}
+          : {
+              top: `clamp(12px, ${(model.ui.memberCard?.y ?? 0) - 40}px, calc(100dvh - 340px))`,
+              insetInlineEnd: `${MEMBERS_WIDTH + 12}px`,
+            },
+      )
+      .children(
+        h.div.class("flex items-center gap-3").children(
+          person
+            ? PersonAvatar(h, model, person.person, { size: 56, dot })
+            : BotAvatar(h, model, bot!.bot, { size: 56, dot }),
+          h.div.class("min-w-0").children(
+            h.p.class("flex min-w-0 items-center gap-1.5").children(
+              h.span
+                .attr("dir", "auto")
+                .class("truncate text-base font-semibold")
+                .children(person?.person.displayName ?? bot!.bot.displayName),
+              bot ? BotBadge(h) : null,
+            ),
+            h.p
+              .attr("dir", "ltr")
+              .class("truncate text-sm text-[var(--muted)]")
+              .children(`@${person?.person.handle ?? bot!.bot.handle}`),
+          ),
+        ),
+        h.div.class("mt-3 space-y-1.5 rounded-lg bg-[var(--surface-2)] px-3 py-2 text-sm").children(
+          h.p
+            .class("flex items-center gap-2")
+            .children(
+              StatusDot(h, dot, 8),
+              person
+                ? presenceWords(presenceOf(model.store, person))
+                : botStateWords(dot, (model.store.botStatus[bot!.bot.id] ?? bot!.status).detail),
+            ),
+          custom
+            ? h.p
+                .attr("dir", "auto")
+                .class("truncate")
+                .children(`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim())
+            : null,
+          row.kind === "person" && row.role !== "member"
+            ? h.p.class("text-[var(--muted)]").children(t(`role.${row.role}`))
+            : null,
+        ),
+        message ? Button(h, "primary").class("mt-3 w-full").on("click", message).children(t("members.message")) : null,
+      )
+  )
+}
+
+/** The panel itself; null when it isn't shown. */
+export const MembersPanel = (h: H, model: Model) => {
+  const shown = membersShown(model)
+  const room = openRoom(model)
+  if (!shown || !room) return null
+  const over = shown === "over"
+  const sections = memberSections(model, room.conversation.id)
+  return [
+    over || model.ui.memberCard
+      ? h.div
+          .attr("data-members-scrim", "")
+          .class("fixed inset-0 z-30", over && "bg-black/30")
+          .on("click", over && !model.ui.memberCard ? Message.ClickedMembers() : Message.ClosedMemberCard())
+      : null,
+    h.aside
+      // Not a `data-pane`: phones show one pane at a time, and this one sits over it.
+      .attrs({ "aria-label": t("members.title"), "data-members-panel": shown })
+      .class(
+        "flex min-h-0 shrink-0 flex-col border-s border-[var(--rule)] bg-[var(--surface)]",
+        over ? "enter-end fixed inset-y-0 end-0 z-40 w-[min(320px,88vw)] shadow-[var(--shadow)]" : "relative z-30",
+      )
+      .style(over ? {} : { width: `${MEMBERS_WIDTH}px` })
+      .children(
+        h.header
+          .class("flex h-[65px] shrink-0 items-center justify-between gap-2 border-b border-[var(--rule)] ps-4 pe-2")
+          .children(
+            h.h2.class("text-sm font-semibold").children(t("members.title")),
+            IconButton(h, { label: t("members.hide"), icon: "close", size: 18 }).on("click", Message.ClickedMembers()),
+          ),
+        h.div
+          .class("min-h-0 flex-1 overflow-y-auto px-2 pb-4")
+          .children(
+            sections.map((s) =>
+              h.section
+                .attr("aria-label", t(`members.${s.key}` as const))
+                .children(
+                  h.h3
+                    .class("px-2 pt-4 pb-1 text-[11px] font-semibold tracking-wide text-[var(--muted)] uppercase")
+                    .children(sectionTitle(s.key, s.rows.length)),
+                  h.ul.children(s.rows.map((r) => Row(h, model, r, over))),
+                ),
+            ),
+          ),
+      ),
+  ]
+}

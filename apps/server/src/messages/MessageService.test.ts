@@ -188,6 +188,37 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
     }),
   )
 
+  it.effect(
+    "search finds text in the flow and threads, newest first; skips deleted; % and _ are plain; outsiders refused",
+    () =>
+      Effect.gen(function* () {
+        const messages = yield* MessageService
+        const {
+          people: [ann, ben],
+          rooms: [room],
+        } = yield* groupWith(["ann", "ben"])
+        const outsider = yield* person("zed")
+        const c = room!.conversationId
+        const root = yield* send(ann!.id, c, "Launch plan for Friday")
+        yield* send(ben!.id, c, "the LAUNCH moves", { threadRootId: root.id })
+        const gone = yield* send(ben!.id, c, "launch typo")
+        yield* messages.delete(ben!.id, gone.id)
+        yield* send(ann!.id, c, "unrelated")
+        yield* send(ann!.id, c, "50% done_now")
+
+        const hits = yield* messages.search(ann!.id, c, " launch ", 20)
+        expect(hits.map((m) => m.body)).toEqual(["the LAUNCH moves", "Launch plan for Friday"])
+        expect(hits[0]!.threadRootId).toBe(root.id)
+        expect((yield* messages.search(ann!.id, c, "launch", 1)).length).toBe(1)
+        expect((yield* messages.search(ann!.id, c, "0%", 20)).map((m) => m.body)).toEqual(["50% done_now"])
+        expect(yield* messages.search(ann!.id, c, "d_n", 20)).toEqual([])
+        expect((yield* Effect.flip(messages.search(outsider.id, c, "launch", 20)))._tag).toBe("Forbidden")
+        // Too short once trimmed: not a match-everything `%%`.
+        for (const q of ["   ", " a ", ""])
+          expect((yield* Effect.flip(messages.search(ann!.id, c, q, 20)))._tag).toBe("Invalid")
+      }),
+  )
+
   it.effect("T3's title names a thread until a member does", () =>
     Effect.gen(function* () {
       const messages = yield* MessageService

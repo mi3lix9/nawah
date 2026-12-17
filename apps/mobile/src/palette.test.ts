@@ -26,7 +26,7 @@ describe("theme settings", () => {
 
   it("bad stored JSON, a bad shape or a bad mode falls back, never throws", async () => {
     expect(readTheme("{not json")).toEqual(DEFAULT_THEME)
-    expect(readTheme(JSON.stringify({ v: 2, name: "x", accent: "#000000" }))).toEqual(DEFAULT_THEME)
+    expect(readTheme(JSON.stringify({ v: 3, name: "x", accent: "#000000" }))).toEqual(DEFAULT_THEME)
     expect(await loadSettings(memory({ [MODE_KEY]: "purple", [THEME_KEY]: "[]" }))).toEqual({
       mode: "system",
       theme: DEFAULT_THEME,
@@ -35,17 +35,19 @@ describe("theme settings", () => {
     expect(await loadSettings(broken)).toEqual({ mode: "system", theme: DEFAULT_THEME })
   })
 
-  it("a theme copied on the web pastes here", () => {
+  it("a theme copied on the web pastes here; an old v1 one migrates", () => {
     expect(readTheme(encodeTheme(ocean))).toEqual(ocean)
+    expect(readTheme(JSON.stringify({ v: 1, name: "Ocean", accent: "#0369a1" }))).toEqual(ocean)
   })
 })
 
 describe("lookFor", () => {
-  it("the default theme keeps today's teal palette; my bubble is the accent, solid", () => {
+  it("the default theme (Classic) is the base palette; my bubble is solid", () => {
     const l = lookFor(DEFAULT_THEME, "light")
     expect(l.colors).toEqual(base.light)
     expect(l.bubble).toBeNull()
-    expect(l.wallpaper).toBeNull()
+    // A fresh install is never flat: the default theme has a soft fill (the phone draws the fill; doodles are web-only).
+    expect(l.wallpaper?.colors).toEqual(DEFAULT_THEME.wallpaper?.colors)
     expect(lookFor(DEFAULT_THEME, "dark").colors).toEqual(base.dark)
   })
 
@@ -72,6 +74,13 @@ describe("lookFor", () => {
     expect(lookFor(ocean, "light").wallpaper?.colors).toEqual(["#e0f2fe", "#e0e7ff"])
     // Dark darkens the wallpaper so light ink still reads on it.
     expect(lookFor(ocean, "dark").wallpaper?.colors).not.toEqual(["#e0f2fe", "#e0e7ff"])
+  })
+
+  it("a theme with its own paper (Clay) retints the chrome; others keep the base", () => {
+    const clay = PRESETS.find((p) => p.name === "Clay")!
+    const d = lookFor(clay, "dark").colors
+    expect([d.bg, d.surface, d.ink, d.accent]).toEqual(["#262624", "#1f1e1d", "#f5f4ef", "#d97757"])
+    expect(lookFor(ocean, "dark").colors.bg).toBe(base.dark.bg)
   })
 
   it("3-color bubbles keep all three colors, in order", () => {

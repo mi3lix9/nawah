@@ -1,31 +1,21 @@
-import { clearAfterWords } from "@nawah/client"
 import type { ConnectorLink } from "@nawah/contracts"
-import { BotBadge, Button, Icon, type IconName, StatusDot, dotLabel } from "@nawah/ui"
+import { BotBadge, Button, Icon, type IconName, StatusDot, dotLabel, resolveLocale } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
-import { Busy, type LocalePref, type Model } from "../../app/model.ts"
+import type { LocalePref, Model } from "../../app/model.ts"
 import { AppRoute, type SettingsPage, settingsHref, settingsRoute } from "../../app/route.ts"
 import { botDot, botStateWords, rowTime, timeLabel } from "../../app/select.ts"
 import { runsOn } from "../bot/view.ts"
 import { type AllKey, t } from "../../i18n.ts"
-import { BotAvatar, PersonAvatar, PhotoButtons, PhotoError } from "../group/photo.ts"
-import { SettingsGroup, SettingsRow } from "./list.ts"
+import { BotAvatar, PersonAvatar } from "../group/photo.ts"
+import { SettingsGroup, SettingsRow, Tile } from "./list.ts"
+import { ProfilePage } from "./profile.ts"
 import { ThemeSection } from "./theme.ts"
 
 type H = Html.H<Message>
 
-const Panel = (h: H) => h.div.class("rounded-xl bg-[var(--surface)] p-3")
-
-const alert = (h: H, text: string | null) =>
-  text ? h.p.attr("role", "alert").class("rounded-xl bg-[var(--warn-soft)] p-3 text-sm").children(text) : null
-
-const field =
-  "h-10 w-full rounded-xl border border-[var(--rule-strong)] bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)]"
-
-const EMOJI = ["🗓️", "🍽️", "🤒", "🌴", "🎧", "🚀"]
-
 export const CommandBox = (h: H, model: Model, command: string) =>
-  h.div.class("mt-3 flex items-center gap-2 rounded-xl bg-[var(--surface-2)] p-2 ps-3").children(
+  h.div.class("mt-3 flex items-center gap-2 rounded-lg bg-[var(--surface-2)] p-2 ps-3").children(
     h.code
       .class("min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap")
       .attrs({ "aria-label": t("me.connectorCommand"), dir: "ltr" })
@@ -54,32 +44,37 @@ const LinkBox = (h: H, model: Model, link: ConnectorLink, lead: string) =>
 
 type Me = NonNullable<Model["store"]["me"]>
 
-/** The sections of the list, in order; words are looked up at render, in the running language. */
-const SECTIONS: ReadonlyArray<readonly [AllKey, ReadonlyArray<readonly [SettingsPage, AllKey, IconName]>]> = [
-  [
-    "mySettings.you",
-    [
-      ["profile", "mySettings.profile", "user"],
-      ["status", "me.status", "smile"],
-    ],
-  ],
+/** The sections of the list, in order; words are looked up at render, in the running language. Profile is the
+ *  account card at the top, not a row. */
+const SECTIONS: ReadonlyArray<
+  readonly [AllKey, ReadonlyArray<readonly [SettingsPage, AllKey, IconName, /** tile color */ string]>]
+> = [
   [
     "mySettings.app",
     [
-      ["chat", "home.chat", "chat"],
-      ["language", "me.language", "globe"],
+      ["chat", "home.chat", "chat", "#3b82f6"],
+      ["language", "me.language", "globe", "#8b5cf6"],
     ],
   ],
   [
     "mySettings.botsSection",
     [
-      ["computers", "me.computers", "laptop"],
-      ["bots", "me.bots", "bot"],
+      ["computers", "me.computers", "laptop", "#f97316"],
+      ["bots", "me.bots", "bot", "#14b8a6"],
     ],
   ],
-  ["mySettings.account", [["security", "mySettings.security", "shield"]]],
+  ["mySettings.account", [["security", "mySettings.security", "shield", "#64748b"]]],
 ]
-const titleOf = (page: SettingsPage) => t(SECTIONS.flatMap(([, items]) => items).find(([p]) => p === page)![1])
+/** The one line under each page's title. */
+const ABOUT: Partial<Record<SettingsPage, AllKey>> = {
+  chat: "aboutChat",
+  language: "aboutLanguage",
+  computers: "aboutComputers",
+  bots: "aboutBots",
+  security: "aboutSecurity",
+}
+const titleOf = (page: SettingsPage) =>
+  t(SECTIONS.flatMap(([, items]) => items).find(([p]) => p === page)?.[1] ?? "mySettings.profile")
 
 const statusOf = (model: Model, me: Me) => model.store.presence[me.person.id] ?? me.status
 const statusLine = (model: Model, me: Me) => {
@@ -94,77 +89,114 @@ const MeAvatar = (h: H, model: Model, me: Me, size: number) => {
 }
 
 const SectionList = (h: H, model: Model, me: Me, shown: SettingsPage) =>
-  h.div.class("flex flex-col gap-4 px-3 pt-4 pb-6").children(
-    h.h1.class("px-3 text-xl font-bold tracking-tight").children(t("tabs.settings")),
-    SettingsGroup(
-      h,
-      { key: "me" },
-      SettingsRow(h, {
-        key: "me",
+  h.div.class("flex flex-col gap-5 px-3 pt-5 pb-8").children(
+    h.h1.class("px-2 text-xl font-semibold tracking-tight").children(t("tabs.settings")),
+    h.a
+      .attrs({
         href: settingsHref("profile"),
-        ariaLabel: t("profileOf", { name: me.person.displayName }),
-        lead: MeAvatar(h, model, me, 44),
-        label: h.span.attr("dir", "auto").class("text-[16px] font-semibold").children(me.person.displayName),
-        sub: [h.span.attr("dir", "ltr").children(`@${me.person.handle}`), ` · ${statusLine(model, me)}`],
-        chevron: true,
-      }),
-    ),
-    SECTIONS.map(([section, items]) =>
-      SettingsGroup(
-        h,
-        { title: t(section) },
-        ...items.map(([page, title, icon]) =>
-          SettingsRow(h, {
-            key: page,
-            href: settingsHref(page),
-            current: shown === page,
-            icon,
-            label: t(title),
-            chevron: true,
-          }),
-        ),
+        "aria-label": t("profileOf", { name: me.person.displayName }),
+        "aria-current": shown === "profile" ? "page" : undefined,
+      })
+      .class(
+        "flex items-center gap-3 rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-xs transition-colors hover:bg-[var(--hover)]",
+        shown === "profile" && "md:border-[var(--ink-2)]",
+      )
+      .children(
+        MeAvatar(h, model, me, 44),
+        h.span
+          .class("min-w-0 flex-1")
+          .children(
+            h.span
+              .attr("dir", "auto")
+              .class("block truncate text-[15px] font-semibold")
+              .children(me.person.displayName),
+            h.span
+              .class("block truncate text-xs text-[var(--muted)]")
+              .children(h.span.attr("dir", "ltr").children(`@${me.person.handle}`), ` · ${statusLine(model, me)}`),
+          ),
+        h.span
+          .attr("aria-hidden", "true")
+          .class("inline-flex text-[var(--muted)] rtl:-scale-x-100")
+          .children(Icon(h, "chevronRight", 16)),
       ),
+    SECTIONS.map(([section, items]) =>
+      h.section
+        .key(section)
+        .attr("aria-label", t(section))
+        .children(
+          h.h3.class("px-2 pb-1 text-xs font-medium text-[var(--muted)]").children(t(section)),
+          h.ul.class("flex flex-col gap-0.5").children(
+            items.map(([p, title, icon, color]) =>
+              h.li.key(p).children(
+                h.a
+                  .attrs({ href: settingsHref(p), "aria-current": shown === p ? "page" : undefined })
+                  .class(
+                    "flex h-10 items-center gap-3 rounded-lg px-2 text-sm transition-colors hover:bg-[var(--hover)]",
+                    shown === p && "md:bg-[var(--hover)] md:font-medium",
+                  )
+                  .children(
+                    Tile(h, icon, color, 26),
+                    h.span.class("min-w-0 flex-1 truncate").children(t(title)),
+                    h.span
+                      .attr("aria-hidden", "true")
+                      .class("inline-flex text-[var(--muted)] md:hidden rtl:-scale-x-100")
+                      .children(Icon(h, "chevronRight", 16)),
+                  ),
+              ),
+            ),
+          ),
+        ),
     ),
   )
 
-/** Settings: the section list beside the page (desktop), or one of them (phone, SPEC §10.3). */
+/** Which page shows: /settings and /me land on Profile; Status moved to the account menu, its old page opens Profile. */
+const shownPage = (model: Model): SettingsPage => {
+  const page = settingsRoute(model.route)?.page ?? null
+  return page === null || page === "status" ? "profile" : page
+}
+
+/** The section list: the second column of the sidebar card (desktop), or the whole screen at /settings (phone). */
+export const SettingsNav = (h: H, model: Model) => {
+  const me = model.store.me
+  return h.nav
+    .attr("aria-label", t("tabs.settings"))
+    .class("min-h-0 flex-1 overflow-y-auto")
+    .children(me ? SectionList(h, model, me, shownPage(model)) : null)
+}
+
+/** One Settings page (SPEC §10.3); its list is SettingsNav, beside it in the sidebar card. */
 export const SettingsView = (h: H, model: Model, o: { readonly t3: boolean }) => {
   const me = model.store.me
   if (!me) return h.p.attr("role", "status").class("p-6 text-sm text-[var(--muted)]").children(t("common.loading"))
-  const page = settingsRoute(model.route)?.page ?? null
-  const shown = page ?? "profile"
-  return h.div.class("flex min-h-0 flex-1").children(
-    h.nav
-      .attr("aria-label", t("tabs.settings"))
-      .class(
-        "w-72 shrink-0 overflow-y-auto border-e border-[var(--rule)] max-md:w-full max-md:border-e-0",
-        page !== null && "max-md:hidden",
-      )
-      .children(SectionList(h, model, me, shown)),
-    h.section
-      .attr("aria-label", titleOf(shown))
-      .class("min-h-0 min-w-0 flex-1 overflow-y-auto", page === null && "max-md:hidden")
-      .children(
-        h.div.class("mx-auto flex max-w-2xl flex-col gap-3 px-4 py-4").children(
-          h.header.class("flex items-center gap-2").children(
-            h.a
-              .attrs({ href: AppRoute.Settings.href(), "aria-label": t("backToSettings") })
-              .class("-ms-2 rounded-full p-2 hover:bg-[var(--hover)] md:hidden")
-              .children(Icon(h, "back", 20)),
-            h.h2.class("text-lg font-bold").children(titleOf(shown)),
-          ),
-          Page(h, model, me, shown, o.t3),
+  const shown = shownPage(model)
+  const about = ABOUT[shown]
+  return h.section
+    .attr("aria-label", titleOf(shown))
+    .class("min-h-0 min-w-0 flex-1 overflow-y-auto")
+    .children(
+      h.div.class("mx-auto flex max-w-3xl flex-col gap-6 px-4 pt-4 pb-10 md:px-10 md:pt-10").children(
+        h.header.class("flex items-start gap-2 border-b border-[var(--rule)] pb-5").children(
+          h.a
+            .attrs({ href: AppRoute.Settings.href(), "aria-label": t("backToSettings") })
+            .class("-ms-2 rounded-md p-2 hover:bg-[var(--hover)] md:hidden")
+            .children(Icon(h, "back", 20)),
+          h.div
+            .class("min-w-0")
+            .children(
+              h.h2.class("text-xl font-semibold tracking-tight md:text-2xl").children(titleOf(shown)),
+              about ? h.p.class("mt-1 text-sm text-[var(--muted)]").children(t(about)) : null,
+            ),
         ),
+        Page(h, model, me, shown, o.t3),
       ),
-  )
+    )
 }
 
 const Page = (h: H, model: Model, me: Me, page: SettingsPage, t3: boolean) => {
   switch (page) {
     case "profile":
-      return ProfilePage(h, model, me)
     case "status":
-      return StatusPage(h, model, me)
+      return ProfilePage(h, model, me)
     case "chat":
       return ThemeSection(h, model)
     case "language":
@@ -179,178 +211,51 @@ const Page = (h: H, model: Model, me: Me, page: SettingsPage, t3: boolean) => {
 }
 
 /** The language is read once at startup, so a new choice saves and reloads the page. */
-const LanguagePage = (h: H, model: Model) =>
-  h.div
-    .class("flex gap-2")
-    .attrs({ role: "radiogroup", "aria-label": t("me.language") })
-    .children(
-      (
-        [
-          ["system", t("me.system"), Icon(h, "laptop", 16)],
-          // Each language in its own words, so anyone can find theirs.
-          ["en", "English", null],
-          ["ar", "العربية", null],
-        ] as const
-      ).map(([v, words, icon]) =>
-        h.button
-          .attrs({ type: "button", role: "radio", "aria-checked": model.ui.locale === v ? "true" : "false" })
-          .class(
-            "flex flex-1 items-center justify-center gap-2 rounded-xl border py-2.5 text-sm",
-            model.ui.locale === v
-              ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold"
-              : "border-[var(--rule)] hover:bg-[var(--hover)]",
-          )
-          .on("click", Message.ChangedLocale({ locale: v as LocalePref }))
-          .children(icon, words),
-      ),
-    )
-
-const ProfilePage = (h: H, model: Model, me: Me) => {
-  const name = model.ui.profileName ?? me.person.displayName
-  const trimmed = name.trim()
-  return [
-    h.div
-      .attrs({ role: "group", "aria-label": t("photo") })
-      .class("flex flex-wrap items-center gap-5")
+const LanguagePage = (h: H, model: Model) => {
+  const device = resolveLocale(null, typeof navigator === "undefined" ? [] : navigator.languages)
+  const options = [
+    // Each language in its own words, so anyone can find theirs; the sub line is in the running language.
+    ["system", t("me.system"), t("langDevice", { lang: device === "ar" ? "العربية" : "English" })],
+    ["en", "English", t("langEnglish")],
+    ["ar", "العربية", t("langArabic")],
+  ] as const
+  return h.section.children(
+    h.ul
+      .attrs({ role: "radiogroup", "aria-label": t("me.language") })
+      .class("overflow-hidden rounded-xl border border-[var(--rule)] bg-[var(--bg)] shadow-xs")
       .children(
-        PersonAvatar(h, model, me.person, { size: 112, alt: t("myPhoto") }),
-        PhotoButtons(
-          h,
-          (files) => Message.PickedAccountPhoto({ botId: null, files }),
-          me.person.photoUpdatedAt !== null ? Message.ClickedRemoveAccountPhoto({ botId: null }) : null,
-        ),
-      ),
-    PhotoError(h, model.ui.photoError?.botId === null ? model.ui.photoError.reason : null),
-    alert(h, model.ui.profileError),
-    h.form
-      .attr("aria-label", t("mySettings.name"))
-      .class("flex items-end gap-2")
-      .on("submit", Message.SubmittedProfileName(), { preventDefault: true })
-      .children(
-        h.label.class("flex flex-1 flex-col gap-1 text-sm font-medium").children(
-          t("mySettings.name"),
-          h.input
-            .attrs({ "aria-label": t("displayName"), maxlength: "60", autocomplete: "name", dir: "auto" })
-            .class(field)
-            .value(name)
-            .on("input", ({ value }) => Message.ChangedProfileName({ value })),
-        ),
-        Button(h, "primary")
-          .attrs({ type: "submit", "aria-label": t("settings.saveName") })
-          .disabled(
-            trimmed === "" ||
-              trimmed.length > 60 ||
-              trimmed === me.person.displayName ||
-              model.ui.busy.includes(Busy.saveProfile),
-          )
-          .children(t("common.save")),
-      ),
-    h.div.children(
-      h.p.class("text-sm font-medium").children(t("mySettings.handle")),
-      h.p.class("text-[15px]").children(h.span.attr("dir", "ltr").children(`@${me.person.handle}`)),
-      h.p.class("text-xs text-[var(--muted)]").children(t("mySettings.handleNote")),
-    ),
-  ]
-}
-
-const StatusPage = (h: H, model: Model, me: Me) => {
-  const status = statusOf(model, me)
-  const s = model.ui.status
-  return Panel(h).children(
-    h.div
-      .class("mb-3 flex flex-wrap items-center gap-2")
-      .children(
-        h.span
-          .class("inline-flex items-center gap-2 rounded-full bg-[var(--surface-2)] px-3 py-1.5 text-sm")
-          .children(
-            StatusDot(h, status.dnd ? "dnd" : status.presence),
-            status.dnd ? t("presence.dnd") : t("me.automatic", { presence: dotLabel(status.presence) }),
-          ),
-        h.label
-          .class("ms-auto inline-flex items-center gap-2 text-sm")
-          .children(
-            h.input.attr("type", "checkbox").checked(status.dnd).on("change", Message.ToggledDnd()),
-            t("presence.dnd"),
-          ),
-      ),
-    status.custom
-      ? h.div
-          .class("mb-3 flex items-center gap-2 rounded-xl bg-[var(--surface)] px-3 py-2 text-sm")
-          .children(
-            h.span.attr("dir", "auto").children(`${status.custom.emoji ?? ""} ${status.custom.text ?? ""}`.trim()),
-            status.custom.until
-              ? h.span
-                  .class("text-xs text-[var(--muted)]")
-                  .children(t("me.clearsAt", { time: timeLabel(status.custom.until) }))
-              : null,
-            Button(h, "ghost")
-              .class("ms-auto h-7 px-2 text-xs")
-              .on("click", Message.ClickedClearStatus())
-              .children(t("me.clear")),
-          )
-      : null,
-    h.form
-      .attr("aria-label", t("me.customStatus"))
-      .class("flex flex-col gap-2")
-      .on("submit", Message.SubmittedStatus(), { preventDefault: true })
-      .children(
-        h.div
-          .class("flex flex-wrap gap-1")
-          .attrs({ role: "group", "aria-label": t("me.emoji") })
-          .children(
-            EMOJI.map((e) =>
+        options.map(([v, words, sub]) => {
+          const on = model.ui.locale === v
+          return h.li
+            .key(v)
+            .class("border-b border-[var(--rule)] last:border-b-0")
+            .children(
               h.button
-                .attrs({
-                  type: "button",
-                  "aria-label": t("me.emojiNamed", { emoji: e }),
-                  "aria-pressed": s.emoji === e ? "true" : "false",
-                })
-                .class("h-9 w-9 rounded-xl text-lg hover:bg-[var(--hover)]", s.emoji === e && "bg-[var(--selected)]")
-                .on("click", Message.ChangedStatusField({ field: "emoji", value: s.emoji === e ? "" : e }))
-                .children(e),
-            ),
-          ),
-        h.div.class("flex gap-2").children(
-          h.input
-            .attrs({ "aria-label": t("me.statusEmoji"), placeholder: "🙂", maxlength: "4" })
-            .class(field, "w-16 text-center")
-            .value(s.emoji)
-            .on("input", ({ value }) => Message.ChangedStatusField({ field: "emoji", value })),
-          h.input
-            .attrs({
-              "aria-label": t("me.statusText"),
-              placeholder: t("me.statusPlaceholder"),
-              maxlength: "100",
-              dir: "auto",
-            })
-            .class(field)
-            .value(s.text)
-            .on("input", ({ value }) => Message.ChangedStatusField({ field: "text", value })),
-        ),
-        h.div.class("flex items-center gap-2").children(
-          h.label.class("flex flex-1 items-center gap-2 text-sm whitespace-nowrap text-[var(--ink-2)]").children(
-            t("me.clearAfter"),
-            h.select
-              .attr("aria-label", t("me.clearAfter"))
-              .class(field, "w-auto")
-              .on("change", ({ value }) =>
-                Message.ChangedClearAfter({ value: clearAfterWords().find(([k]) => k === value)?.[0] ?? "never" }),
-              )
-              .children(
-                clearAfterWords().map(([k, w]) =>
-                  h.option
-                    .attr("value", k)
-                    .selected(s.clearAfter === k)
-                    .children(w),
+                .attrs({ type: "button", role: "radio", "aria-checked": on ? "true" : "false", "aria-label": words })
+                .class(
+                  "flex min-h-14 w-full items-center gap-3 px-3.5 py-2.5 text-start transition-colors hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] focus-visible:outline-none",
+                )
+                .on("click", Message.ChangedLocale({ locale: v as LocalePref }))
+                .children(
+                  h.span.class("min-w-0 flex-1").children(
+                    h.span.attr("dir", "auto").class("block text-[15px] font-medium").children(words),
+                    // "English / English" says nothing twice: no sub line when it is the name itself.
+                    sub === words
+                      ? null
+                      : h.span.attr("dir", "auto").class("block truncate text-xs text-[var(--muted)]").children(sub),
+                  ),
+                  h.span
+                    .attr("aria-hidden", "true")
+                    .class(
+                      "flex h-5 w-5 shrink-0 items-center justify-center rounded-full",
+                      on ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "border border-[var(--rule-strong)]",
+                    )
+                    .children(on ? Icon(h, "check", 13) : null),
                 ),
-              ),
-          ),
-          Button(h, "primary")
-            .attr("type", "submit")
-            .disabled(s.emoji === "" && s.text === "")
-            .children(t("me.setStatus")),
-        ),
+            )
+        }),
       ),
+    h.p.class("px-1 pt-2 text-xs text-[var(--muted)]").children(t("languageHint")),
   )
 }
 
@@ -360,9 +265,9 @@ const ComputersPage = (h: H, model: Model, t3: boolean) => {
     t3
       ? h.section
           .attr("aria-label", t("connectT3"))
-          .class("rounded-2xl border border-[var(--accent)] bg-[var(--accent-soft)] p-4")
+          .class("rounded-xl border border-[var(--accent)] bg-[var(--accent-soft)] p-4")
           .children(
-            h.h2
+            h.h3
               .class("flex items-center gap-2 text-[15px] font-semibold")
               .children(Icon(h, "laptop", 18), t("connectT3")),
             h.p.class("mt-1 text-sm text-[var(--ink-2)]").children(t("insideT3")),
@@ -371,191 +276,166 @@ const ComputersPage = (h: H, model: Model, t3: boolean) => {
               : Button(h, "primary").class("mt-3").on("click", Message.ClickedConnect()).children(t("getCommand")),
           )
       : null,
-    Panel(h).children(
+    SettingsGroup(
+      h,
+      { label: t("me.computers"), hint: t("computersHint") },
       model.store.connectors.length === 0
-        ? h.p.class("text-sm text-[var(--muted)]").children(t("me.noComputers"))
-        : h.ul.class("flex flex-col divide-y divide-[var(--rule)]").children(
-            model.store.connectors.map((c) =>
-              h.li
-                .key(c.id)
-                .class("flex items-center gap-3 py-2.5")
-                .children(
-                  h.span
-                    .class("flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--surface-2)]")
-                    .children(Icon(h, "laptop", 20)),
-                  h.div.class("min-w-0 flex-1").children(
-                    h.p
-                      .class("flex items-center gap-2 font-medium")
-                      .children(c.name, StatusDot(h, c.online ? "online" : "offline", 8)),
-                    h.p.class("text-xs text-[var(--muted)]").children(
-                      t("me.computerLine", {
-                        version: c.t3Version,
-                        state: c.online
-                          ? t("me.online")
-                          : c.lastSeenAt
-                            ? t("me.lastSeen", { time: rowTime(c.lastSeenAt, Date.now()) })
-                            : t("me.neverConnected"),
-                      }),
-                    ),
-                  ),
-                  Button(h, "danger")
-                    .class("h-8 px-3")
-                    .attr("aria-label", t("me.revokeNamed", { name: c.name }))
-                    .on("click", Message.ClickedRevoke({ connectorId: c.id }))
-                    .children(t("me.revoke")),
-                ),
-            ),
+        ? h.li.class("px-3.5 py-3 text-sm text-[var(--muted)]").children(t("me.noComputers"))
+        : model.store.connectors.map((c) =>
+            SettingsRow(h, {
+              key: c.id,
+              lead: Tile(h, "laptop", c.online ? "#16a34a" : "#94a3b8", 36),
+              label: h.span
+                .class("flex items-center gap-2")
+                .children(c.name, StatusDot(h, c.online ? "online" : "offline", 8)),
+              sub: t("me.computerLine", {
+                version: c.t3Version,
+                state: c.online
+                  ? t("me.online")
+                  : c.lastSeenAt
+                    ? t("me.lastSeen", { time: rowTime(c.lastSeenAt, Date.now()) })
+                    : t("me.neverConnected"),
+              }),
+              trailing: Button(h, "danger")
+                .class("h-8 px-3")
+                .attr("aria-label", t("me.revokeNamed", { name: c.name }))
+                .on("click", Message.ClickedRevoke({ connectorId: c.id }))
+                .children(t("me.revoke")),
+            }),
           ),
-      h.div.class("mt-3").children(
-        link && !t3
-          ? LinkBox(h, model, link, t("runThis"))
-          : Button(h, "secondary")
-              .on("click", Message.ClickedConnect())
-              .children(Icon(h, "plus", 16), t("me.connect")),
-      ),
+      link && !t3
+        ? h.li
+            .key("link")
+            .class("px-3.5 py-3")
+            .children(LinkBox(h, model, link, t("runThis")))
+        : SettingsRow(h, {
+            key: "connect",
+            icon: "plus",
+            tone: "accent",
+            label: t("me.connect"),
+            onClick: Message.ClickedConnect(),
+          }),
     ),
   ]
 }
 
 const BotsPage = (h: H, model: Model) =>
-  Panel(h).children(
+  SettingsGroup(
+    h,
+    { label: t("me.bots") },
     model.store.bots.length === 0
-      ? h.p.class("text-sm text-[var(--muted)]").children(t("me.noBots"))
-      : h.ul.class("flex flex-col divide-y divide-[var(--rule)]").children(
-          model.store.bots.map((b) => {
-            const st = model.store.botStatus[b.bot.id] ?? b.status
-            return h.li
-              .key(b.bot.id)
-              .class("flex items-center gap-3 py-2.5")
+      ? h.li.class("px-3.5 py-3 text-sm text-[var(--muted)]").children(t("me.noBots"))
+      : model.store.bots.map((b) => {
+          const st = model.store.botStatus[b.bot.id] ?? b.status
+          return SettingsRow(h, {
+            key: b.bot.id,
+            lead: BotAvatar(h, model, b.bot, { size: 36, dot: botDot(model.store, b) }),
+            label: h.span
+              .class("flex items-center gap-2")
               .children(
-                BotAvatar(h, model, b.bot, { size: 40, dot: botDot(model.store, b) }),
-                h.div
-                  .class("min-w-0 flex-1")
-                  .children(
-                    h.p
-                      .class("flex items-center gap-2 font-medium")
-                      .children(
-                        b.bot.displayName,
-                        BotBadge(h),
-                        h.span
-                          .attr("dir", "ltr")
-                          .class("text-xs font-normal text-[var(--muted)]")
-                          .children(`@${b.bot.handle}`),
-                      ),
-                    h.p
-                      .class("truncate text-xs text-[var(--muted)]")
-                      .children(`${botStateWords(st.state, st.detail)} · ${runsOn(model, b)}`),
-                  ),
-                Button(h, "ghost")
-                  .class("h-8 px-3")
-                  .on("click", Message.ClickedOpenBotChat({ botId: b.bot.id }))
-                  .children(t("home.chat")),
-                Button(h, "secondary")
-                  .class("h-8 px-3")
-                  .attr("aria-label", t("botSettingsOf", { name: b.bot.displayName }))
-                  .on("click", Message.ClickedBotSettings({ botId: b.bot.id }))
-                  .children(t("me.settings")),
-              )
-          }),
-        ),
-    h.button
-      .attr("type", "button")
-      .on("click", Message.ClickedNew({ kind: "bot" }))
-      .class(
-        "mt-3 inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--rule-strong)] px-4 text-sm font-medium hover:bg-[var(--hover)]",
-      )
-      .children(Icon(h, "plus", 16), t("me.newBot")),
+                b.bot.displayName,
+                BotBadge(h),
+                h.span
+                  .attr("dir", "ltr")
+                  .class("truncate text-xs font-normal text-[var(--muted)] max-sm:hidden")
+                  .children(`@${b.bot.handle}`),
+              ),
+            sub: `${botStateWords(st.state, st.detail)} · ${runsOn(model, b)}`,
+            trailing: h.span.class("flex shrink-0 gap-1.5").children(
+              Button(h, "ghost")
+                .class("h-8 px-3")
+                .on("click", Message.ClickedOpenBotChat({ botId: b.bot.id }))
+                .children(t("home.chat")),
+              Button(h, "secondary")
+                .class("h-8 px-3")
+                .attr("aria-label", t("botSettingsOf", { name: b.bot.displayName }))
+                .on("click", Message.ClickedBotSettings({ botId: b.bot.id }))
+                .children(t("me.settings")),
+            ),
+          })
+        }),
+    SettingsRow(h, {
+      key: "new",
+      icon: "plus",
+      tone: "accent",
+      label: t("me.newBot"),
+      onClick: Message.ClickedNew({ kind: "bot" }),
+    }),
   )
 
 const SecurityPage = (h: H, model: Model) => {
-  const pw = model.ui.password
   const sessions = model.ui.sessions
   const others = sessions?.filter((x) => !x.current) ?? []
-  const pwField = (f: "current" | "next" | "confirm", label: string, autocomplete: string) =>
-    h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-      label,
-      h.input
-        .attrs({ type: "password", "aria-label": label, autocomplete, minlength: f === "current" ? undefined : "8" })
-        .class(field)
-        .value(pw[f])
-        .on("input", ({ value }) => Message.ChangedPasswordField({ field: f, value })),
-    )
   return [
-    h.section.attr("aria-label", t("mySettings.changePassword")).children(
-      Panel(h).children(
-        h.h3.class("mb-3 text-[15px] font-semibold").children(t("mySettings.changePassword")),
-        h.form
-          .attr("aria-label", t("mySettings.changePassword"))
-          .class("flex flex-col gap-3")
-          .on("submit", Message.SubmittedPassword(), { preventDefault: true })
-          .children(
-            pwField("current", t("mySettings.currentPassword"), "current-password"),
-            pwField("next", t("mySettings.newPassword"), "new-password"),
-            pwField("confirm", t("mySettings.confirmPassword"), "new-password"),
-            alert(h, pw.error),
-            h.p.class("text-xs text-[var(--muted)]").children(t("passwordHint")),
-            Button(h, "primary")
-              .class("self-start")
-              .attr("type", "submit")
-              .disabled(model.ui.busy.includes(Busy.changePassword))
-              .children(t("mySettings.changePassword")),
-          ),
-      ),
+    SettingsGroup(
+      h,
+      { title: t("password") },
+      SettingsRow(h, {
+        key: "password",
+        lead: Tile(h, "lock", "#64748b"),
+        label: t("mySettings.changePassword"),
+        sub: t("passwordHint"),
+        ariaLabel: t("mySettings.changePassword"),
+        onClick: Message.ClickedChangePassword(),
+        chevron: "always",
+      }),
     ),
-    h.section.attr("aria-label", t("activeSessions")).children(
-      Panel(h).children(
-        h.h3.class("mb-1 text-[15px] font-semibold").children(t("activeSessions")),
-        sessions === null
-          ? h.p.attr("role", "status").class("text-sm text-[var(--muted)]").children(t("common.loading"))
-          : h.ul.class("flex flex-col divide-y divide-[var(--rule)]").children(
-              sessions.map((x) => {
-                const device = x.device ?? t("mySettings.unknownDevice")
-                return h.li
-                  .key(x.id)
-                  .attr("aria-label", device)
-                  .class("flex items-center gap-3 py-2.5")
-                  .children(
-                    h.span
-                      .class("flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--surface-2)]")
-                      .children(Icon(h, "laptop", 20)),
-                    h.div
-                      .class("min-w-0 flex-1")
-                      .children(
-                        h.p
-                          .class("flex items-center gap-2 font-medium")
-                          .children(
-                            h.span.attr("dir", "auto").class("truncate").children(device),
-                            x.current
-                              ? h.span
-                                  .class(
-                                    "shrink-0 rounded-md bg-[var(--accent-soft)] px-1.5 py-px whitespace-nowrap text-[11px] font-semibold text-[var(--accent)]",
-                                  )
-                                  .children(t("mySettings.thisDevice"))
-                              : null,
-                          ),
-                        h.p
-                          .class("text-xs text-[var(--muted)]")
-                          .children(t("mySettings.signedIn", { time: rowTime(x.createdAt, Date.now()) })),
-                      ),
-                    Button(h, x.current ? "ghost" : "danger")
-                      .class("h-8 px-3")
-                      .attr("aria-label", t("mySettings.signOutDevice", { device }))
-                      .on("click", Message.ClickedRevokeSession({ sessionId: x.id }))
-                      .children(t("common.signOut")),
-                  )
-              }),
-            ),
-        others.length > 0
-          ? Button(h, "secondary")
-              .class("mt-3")
-              .on("click", Message.ClickedRevokeOtherSessions())
-              .children(t("mySettings.signOutOthers"))
-          : null,
-      ),
+    SettingsGroup(
+      h,
+      { title: t("activeSessions"), hint: t("sessionsHint") },
+      sessions === null
+        ? h.li.attr("role", "status").class("px-3.5 py-3 text-sm text-[var(--muted)]").children(t("common.loading"))
+        : sessions.map((x) => {
+            const device = x.device ?? t("mySettings.unknownDevice")
+            return SettingsRow(h, {
+              key: x.id,
+              ariaLabel: device,
+              lead: h.span
+                .class(
+                  "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
+                  x.current ? "bg-[var(--accent-soft)] text-[var(--accent)]" : "bg-[var(--surface-2)]",
+                )
+                .children(Icon(h, "laptop", 18)),
+              label: h.span
+                .class("flex items-center gap-2")
+                .children(
+                  h.span.attr("dir", "auto").class("truncate").children(device),
+                  x.current
+                    ? h.span
+                        .class(
+                          "shrink-0 rounded-md border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[var(--accent-soft)] px-1.5 py-px text-[11px] font-medium whitespace-nowrap text-[var(--accent)]",
+                        )
+                        .children(t("mySettings.thisDevice"))
+                    : null,
+                ),
+              sub: t("mySettings.signedIn", { time: rowTime(x.createdAt, Date.now()) }),
+              trailing: Button(h, x.current ? "ghost" : "danger")
+                .class("h-8 px-3")
+                .attr("aria-label", t("mySettings.signOutDevice", { device }))
+                .on("click", Message.ClickedRevokeSession({ sessionId: x.id }))
+                .children(t("common.signOut")),
+            })
+          }),
+      others.length > 0
+        ? SettingsRow(h, {
+            key: "others",
+            icon: "shieldOff",
+            tone: "danger",
+            label: t("mySettings.signOutOthers"),
+            onClick: Message.ClickedRevokeOtherSessions(),
+          })
+        : null,
     ),
-    Button(h, "ghost")
-      .class("self-start")
-      .on("click", Message.ClickedSignOut())
-      .children(Icon(h, "logout", 16), t("common.signOut")),
+    SettingsGroup(
+      h,
+      { key: "sign-out", label: t("common.signOut"), hint: t("thisDeviceSignOut") },
+      SettingsRow(h, {
+        key: "sign-out",
+        icon: "logout",
+        tone: "danger",
+        label: t("common.signOut"),
+        onClick: Message.ClickedSignOut(),
+      }),
+    ),
   ]
 }

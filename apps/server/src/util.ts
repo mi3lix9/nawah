@@ -14,7 +14,8 @@ export const randomToken = (): string => {
   return Buffer.from(bytes).toString("base64url")
 }
 
-const COLORS = ["#e11d48", "#ea580c", "#ca8a04", "#16a34a", "#0891b2", "#2563eb", "#7c3aed", "#c026d3"]
+// Telegram's peer colors, AA for white initials: the same list as PEER_COLORS in packages/ui/src/names.ts.
+const COLORS = ["#c84e42", "#b15f26", "#6c61df", "#31862f", "#1a8478", "#2c7dac", "#c04c68"]
 export const avatarColor = (seed: string): string => COLORS[Number(Bun.hash(seed) % BigInt(COLORS.length))]!
 
 /** Escapes `%`, `_` and `\` for a LIKE pattern. */

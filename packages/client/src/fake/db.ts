@@ -11,6 +11,8 @@ import {
   type BotStatus,
   type Connector,
   type Conversation,
+  type ThreadCursor,
+  type ThreadSummary,
   type ConversationMembers,
   type Group,
   type GroupMember,
@@ -54,8 +56,8 @@ export class FakeError extends Error {
 interface Turn {
   readonly id: string
   readonly botId: string
-  /** Like the server: the turn's reply, steps and approvals all go in this thread, never the main flow. */
-  readonly rootId: string
+  /** Like the server: the turn's reply, steps and approvals all go in this thread; null in a "single" bot-chat. */
+  readonly rootId: string | null
   readonly conversationId: string
   readonly replyId: string
   text: string
@@ -91,6 +93,9 @@ export class FakeDb {
   readonly sentByClientId = new Map<string, Message>()
   /** reply id → quoted id; `replyTo` is computed on read, like the server, so edits and deletes show. */
   private readonly replyToIds = new Map<string, string>()
+  /** Thread root → its newest reply's seq, and how far I read it (server: last_reply_seq, thread_reads). */
+  private readonly lastReplySeq = new Map<string, number>()
+  private readonly threadReads = new Map<string, number>()
   readonly inbox: Array<InboxItem> = []
   readonly connectors: Array<Connector> = []
   readonly projects = new Map<string, Array<T3Project>>()
@@ -267,6 +272,8 @@ export class FakeDb {
       replyCount: 0,
       lastReplyAt: null,
       threadTitle: null,
+      threadClosedAt: null,
+      threadClosedBy: null,
       botTurnId: id(input.botTurnId ?? null),
       ref: input.ref ?? null,
       streaming: input.streaming ?? false,
@@ -278,7 +285,16 @@ export class FakeDb {
     if (message.threadRootId) {
       const root = this.find(message.threadRootId)
       if (root && message.kind !== "bot-step") {
-        this.replace({ ...root, replyCount: root.replyCount + 1, lastReplyAt: message.createdAt })
+        this.lastReplySeq.set(root.id, message.seq)
+        if (message.authorId === this.meId) this.threadReads.set(root.id, message.seq)
+        // A person's reply reopens a closed thread; a Bot keeps working in it as is.
+        const person = message.authorId.startsWith("p_")
+        this.replace({
+          ...root,
+          replyCount: root.replyCount + 1,
+          lastReplyAt: message.createdAt,
+          ...(person ? { threadClosedAt: null, threadClosedBy: null } : {}),
+        })
       }
     }
     return message
@@ -441,7 +457,8 @@ export class FakeDb {
 
   private startTurn(botId: string, c: Conversation, trigger: Message) {
     const turnId = this.nextId("t")
-    const rootId = trigger.threadRootId ?? trigger.id
+    const single = this.bots.get(botId)?.chatMode === "single" && c.kind === "bot-chat"
+    const rootId = single && trigger.threadRootId === null ? null : (trigger.threadRootId ?? trigger.id)
     const reply = this.insertMessage({
       conversationId: c.id,
       authorId: botId,
@@ -740,6 +757,24 @@ export class FakeDb {
     return next
   }
 
+  /** A "single" bot-chat starts over: a divider in the flow. Owner only, not while a turn runs there. */
+  newConversation(conversationId: string) {
+    const c = this.conversation(conversationId)
+    if (c.kind !== "bot-chat" || !c.botId) throw new FakeError("NotFound", "conversation")
+    const bot = this.ownBot(c.botId)
+    if ([...this.turns.values()].some((t) => !t.done && t.conversationId === c.id))
+      throw new FakeError("Invalid", `${bot.displayName} is still working here; stop it first`)
+    this.publish(
+      this.insertMessage({
+        conversationId: c.id,
+        authorId: bot.id,
+        body: "New conversation",
+        kind: "system",
+        ref: "new-conversation",
+      }),
+    )
+  }
+
   stop(turnId: string) {
     const turn = this.turns.get(turnId)
     if (!turn || turn.done) return
@@ -758,6 +793,18 @@ export class FakeDb {
     this.conversation(conversationId)
     const flow = this.mainFlow(conversationId).filter((m) => beforeSeq === null || m.seq < beforeSeq)
     return flow.slice(-limit).map((m) => this.read(m))
+  }
+
+  searchMessages(conversationId: string, query: string, limit: number) {
+    this.conversation(conversationId)
+    const q = query.trim().toLowerCase()
+    if (q.length < 2) throw new FakeError("Invalid", "Type at least 2 characters")
+    return (this.messages.get(conversationId) ?? [])
+      .filter((m) => m.deletedAt === null && (m.kind === "text" || m.kind === "bot-reply"))
+      .filter((m) => m.body.toLowerCase().includes(q))
+      .slice(-Math.min(limit, 50))
+      .reverse()
+      .map((m) => this.read(m))
   }
 
   thread(rootId: string) {
@@ -937,6 +984,80 @@ export class FakeDb {
     return this.replace({ ...m, threadTitle: title?.trim() || null })
   }
 
+  // ---- threads (mirrors ThreadService) ------------------------------------------
+
+  private ownedThread(rootId: string) {
+    const { m, c } = this.owned(rootId)
+    if (m.threadRootId !== null || m.lastReplyAt === null) throw new FakeError("Invalid", "Not a thread")
+    return { m, c }
+  }
+
+  private moderateThread(m: Message, c: Conversation, what: string) {
+    if (m.authorId === this.meId) return
+    const groupId = this.groupOf(c)
+    const role = groupId ? this.members.find((x) => x.groupId === groupId && x.memberId === this.meId)?.role : null
+    if (role !== "owner" && role !== "admin")
+      throw new FakeError("Forbidden", `Only who started the thread or a Group admin can ${what} it`)
+  }
+
+  threadsIn(conversationId: string, closed: boolean, before: ThreadCursor | null, limit: number): Array<ThreadSummary> {
+    this.conversation(conversationId)
+    return (this.messages.get(conversationId) ?? [])
+      .filter((m) => m.threadRootId === null && m.lastReplyAt !== null && (m.threadClosedAt !== null) === closed)
+      .sort((a, b) => b.lastReplyAt! - a.lastReplyAt! || (b.id < a.id ? -1 : 1))
+      .filter(
+        (m) =>
+          !before || m.lastReplyAt! < before.lastReplyAt || (m.lastReplyAt === before.lastReplyAt && m.id < before.id),
+      )
+      .slice(0, Math.min(limit, 100))
+      .map((m) => ({
+        root: this.read(m),
+        unread: (this.lastReplySeq.get(m.id) ?? 0) > (this.threadReads.get(m.id) ?? 0),
+      }))
+  }
+
+  setThreadClosed(rootId: string, closed: boolean) {
+    const { m, c } = this.ownedThread(rootId)
+    this.moderateThread(m, c, closed ? "close" : "reopen")
+    return this.replace({
+      ...m,
+      threadClosedAt: closed ? (m.threadClosedAt ?? this.now()) : null,
+      threadClosedBy: closed ? (m.threadClosedBy ?? id(this.meId)) : null,
+    })
+  }
+
+  deleteThread(rootId: string) {
+    const { m, c } = this.ownedThread(rootId)
+    this.moderateThread(m, c, "delete")
+    for (const t of this.turns.values())
+      if (!t.done && t.rootId === rootId)
+        throw new FakeError("Invalid", "A Bot is still working in this thread. Stop it first.")
+    const list = this.messages.get(m.conversationId)!
+    const gone = new Set(list.filter((x) => x.threadRootId === rootId).map((x) => x.id))
+    this.messages.set(
+      m.conversationId,
+      list.filter((x) => !gone.has(x.id)),
+    )
+    for (let i = this.inbox.length - 1; i >= 0; i--)
+      if (this.inbox[i]!.messageId && gone.has(this.inbox[i]!.messageId!)) this.inbox.splice(i, 1)
+    this.lastReplySeq.delete(rootId)
+    this.threadReads.delete(rootId)
+    this.emit({ _tag: "ThreadDeleted", conversationId: m.conversationId, rootMessageId: m.id })
+    this.replace({
+      ...m,
+      replyCount: 0,
+      lastReplyAt: null,
+      threadTitle: null,
+      threadClosedAt: null,
+      threadClosedBy: null,
+    })
+  }
+
+  markThreadRead(rootId: string) {
+    this.ownedThread(rootId)
+    this.threadReads.set(rootId, this.lastReplySeq.get(rootId) ?? 0)
+  }
+
   delete(messageId: string) {
     const { m, c } = this.owned(messageId)
     if (m.authorId !== this.meId) {
@@ -994,8 +1115,12 @@ export class FakeDb {
     return person
   }
 
-  updateProfile(displayName: string) {
-    return this.setMe({ displayName })
+  updateProfile(displayName: string, handle?: string) {
+    if (handle !== undefined && !/^[a-z0-9_]{3,30}$/.test(handle))
+      throw new FakeError("Invalid", "A handle is 3–30 of a–z, 0–9 and _")
+    const owner = handle === undefined ? null : this.memberByHandle(handle)
+    if (owner && owner !== this.meId) throw new FakeError("Conflict", "That handle is taken")
+    return this.setMe(handle === undefined ? { displayName } : { displayName, handle })
   }
 
   changePassword(current: string, next: string) {
@@ -1269,6 +1394,7 @@ export class FakeDb {
     handle: string
     displayName: string
     replyIn: Bot["replyIn"]
+    chatMode?: Bot["chatMode"] | undefined
     runtimeMode: RuntimeMode
     model: ModelSelection | null
   }) {
@@ -1286,6 +1412,7 @@ export class FakeDb {
       t3ProjectId: project.id,
       t3ProjectName: project.name,
       replyIn: input.replyIn,
+      chatMode: input.chatMode ?? "threads",
       runtimeMode: input.runtimeMode,
       model: input.model,
       photoUpdatedAt: null,
@@ -1302,9 +1429,10 @@ export class FakeDb {
     replyIn: Bot["replyIn"],
     runtimeMode: RuntimeMode,
     model: ModelSelection | null,
+    chatMode?: Bot["chatMode"],
   ) {
     const bot = this.ownBot(botId)
-    const next = { ...bot, displayName, replyIn, runtimeMode, model }
+    const next = { ...bot, displayName, replyIn, runtimeMode, model, chatMode: chatMode ?? bot.chatMode }
     this.bots.set(botId, next)
     return next
   }
@@ -1365,16 +1493,16 @@ export class FakeDb {
       this.status.set(p.id, { personId: p.id, presence, dnd: false, custom })
       return p.id as string
     }
-    const ali = person("ali", "ali", "Ali Al-Shaikh", "#0f766e", "online")
-    const hussein = person("hussein", "hussein", "Hussein Al-Hakim", "#2563eb", "online", {
+    const ali = person("ali", "ali", "Ali Al-Shaikh", "#1a8478", "online")
+    const hussein = person("hussein", "hussein", "Hussein Al-Hakim", "#2c7dac", "online", {
       emoji: "🚀",
       text: "Shipping v0.9",
     })
-    const hassan = person("hassan", "hassan", "Hassan Kareem", "#7c3aed", "online")
-    const omar = person("omar", "omar", "Omar Haddad", "#ea580c", "away")
-    const zahraa = person("zahraa", "zahraa", "Zahraa Ali", "#db2777", "online")
-    const mahdi = person("mahdi", "mahdi", "Mahdi", "#16a34a", "offline")
-    const mama = person("mama", "mama", "Mama", "#c026d3", "online")
+    const hassan = person("hassan", "hassan", "Hassan Kareem", "#6c61df", "online")
+    const omar = person("omar", "omar", "Omar Haddad", "#b15f26", "away")
+    const zahraa = person("zahraa", "zahraa", "Zahraa Ali", "#c04c68", "online")
+    const mahdi = person("mahdi", "mahdi", "Mahdi", "#31862f", "offline")
+    const mama = person("mama", "mama", "Mama", "#c84e42", "online")
 
     const laptop: Connector = {
       id: id("k_laptop"),
@@ -1407,6 +1535,7 @@ export class FakeDb {
         t3ProjectId: id(`t3p_${project}`),
         t3ProjectName: project,
         replyIn: "mention",
+        chatMode: "threads",
         runtimeMode: "auto",
         model: null,
         photoUpdatedAt: null,
@@ -1464,6 +1593,51 @@ export class FakeDb {
     const plan = say(g, ali, "Plan for this week: finish the web app, then the connector.", 3 * HOUR)
     say(g, omar, "I can take the connector tests.", 2.9 * HOUR, { threadRootId: plan.id })
     say(g, hussein, "I'll review the web PR.", 2.8 * HOUR, { threadRootId: plan.id })
+    // Threads under #general for the sidebar and the Threads list: named, one closed, more than the sidebar shows.
+    const thread = (
+      c: string,
+      author: string,
+      body: string,
+      ago: number,
+      title: string | null,
+      replies: ReadonlyArray<readonly [string, string, number]>,
+      closed = false,
+      read = false,
+    ) => {
+      const root = say(c, author, body, ago)
+      for (const [who, text, when] of replies) say(c, who, text, when, { threadRootId: root.id })
+      const now = this.find(root.id)!
+      const list = this.messages.get(c)!
+      list[list.findIndex((m) => m.id === root.id)] = {
+        ...now,
+        threadTitle: title,
+        ...(closed ? { threadClosedAt: at(ago / 2), threadClosedBy: id(author) } : {}),
+      }
+      if (read) this.threadReads.set(root.id, this.lastReplySeq.get(root.id) ?? 0)
+      return root
+    }
+    thread(
+      g,
+      hassan,
+      "Onboarding doc: what's missing?",
+      6 * HOUR,
+      "Onboarding doc",
+      [[omar, "Setup for Windows", 5 * HOUR]],
+      false,
+      true,
+    )
+    thread(g, omar, "Who has the office keys this week?", 9 * HOUR, null, [[hussein, "Me, until Thursday", 8 * HOUR]])
+    thread(
+      g,
+      hussein,
+      "Offsite ideas",
+      30 * HOUR,
+      "Offsite in March",
+      [[hassan, "Somewhere warm 🌴", 29 * HOUR]],
+      false,
+      true,
+    )
+    thread(g, zahraa, "Old standup time", 4 * DAY, "Standup time", [[ali, "Moved to 10:30", 4 * DAY - HOUR]], true)
     readAll(g, ali)
     say(g, hassan, "Lunch at 1? 🍕", 40 * MIN)
     say(g, hussein, "@ali can you look at the release notes before lunch?", 25 * MIN)
@@ -1472,6 +1646,10 @@ export class FakeDb {
     say(d, hassan, "New list rows are in Figma.", 2 * DAY)
     readAll(d, ali)
     say(d, hassan, "I tightened the spacing on the room sidebar.", 50 * MIN)
+    thread(d, hassan, "Sidebar spacing", 45 * MIN, "مراجعة الشريط الجانبي", [
+      [ali, "Looks cleaner", 40 * MIN],
+      [hassan, "Pushed the tweak", 20 * MIN],
+    ])
 
     const rel = rReleases.conversationId
     say(rel, omar, "v0.8 is out.", 3 * DAY)

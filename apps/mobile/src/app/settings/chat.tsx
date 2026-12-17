@@ -1,5 +1,5 @@
 import { themeName } from "@nawah/client"
-import { encodeTheme, type NawahTheme, parseTheme, PRESETS } from "@nawah/ui/theme"
+import { customTheme, encodeTheme, type NawahTheme, parseTheme, PRESETS } from "@nawah/ui/theme"
 import * as Clipboard from "expo-clipboard"
 import { LinearGradient } from "expo-linear-gradient"
 import { Option } from "effect"
@@ -163,15 +163,25 @@ const Custom = ({ theme }: { theme: NawahTheme }) => {
     setRotation(next.rotation)
     const [b, w] = [colorList(next.bubble), colorList(next.wall)]
     const candidate = {
-      v: 1,
+      v: 2,
       name: "Custom",
       accent: next.accent.startsWith("#") ? next.accent : `#${next.accent}`,
       ...(b.length ? { bubble: b } : {}),
-      ...(w.length ? { wallpaper: { colors: w, rotation: next.rotation } } : {}),
+      // The pattern is kept as it is (drawn on the web; the phone shows the fill for now).
+      ...(w.length
+        ? {
+            wallpaper: {
+              colors: w,
+              rotation: next.rotation,
+              ...(theme.wallpaper?.pattern && { pattern: theme.wallpaper.pattern }),
+              ...(theme.wallpaper?.intensity !== undefined && { intensity: theme.wallpaper.intensity }),
+            },
+          }
+        : {}),
     }
     Option.match(parseTheme(JSON.stringify(candidate)), {
       onNone: () => setError(t("chat.badColors")),
-      onSome: (next) => (setError(null), setTheme(next)),
+      onSome: (next) => (setError(null), setTheme(customTheme(theme, next))),
     })
   }
   const all = { accent, bubble, wall, rotation }
@@ -199,7 +209,7 @@ const Custom = ({ theme }: { theme: NawahTheme }) => {
         accessibilityLabel={t("chat.accentHex")}
         autoCapitalize="none"
         autoCorrect={false}
-        placeholder="#0f766e"
+        placeholder="#2a77c5"
         placeholderTextColor={c.muted}
         value={accent}
         onChangeText={(v) => apply({ ...all, accent: v })}

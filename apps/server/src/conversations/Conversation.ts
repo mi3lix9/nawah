@@ -4,6 +4,7 @@ import { Entity } from "effect/cluster"
 import { Rpc } from "effect/rpc"
 import { MessageHooks } from "../messages/MessageHooks.ts"
 import { MessageService } from "../messages/MessageService.ts"
+import { ThreadService } from "../messages/ThreadService.ts"
 import { ConversationService, toConversation } from "./ConversationService.ts"
 
 const rpc = <const Tag extends string, P extends Schema.Struct.Fields, S extends Schema.Top>(
@@ -34,6 +35,8 @@ export const Conversation = Entity.make("Conversation", [
   rpc("Edit", { actor: PersonId, messageId: MessageId, body: MessageBody }, Message),
   rpc("Delete", { actor: PersonId, messageId: MessageId }, Schema.Void),
   rpc("React", { actor: PersonId, messageId: MessageId, emoji: Schema.String, on: Schema.Boolean }, Message),
+  /** Serialized with Send, so no reply lands between the delete and the counters reset. */
+  rpc("DeleteThread", { actor: PersonId, rootMessageId: MessageId }, Schema.Void),
   rpc("MarkRead", { actor: PersonId, conversationId: ConversationId, seq: Schema.Number }, Schema.Void),
   rpc("MarkDelivered", { actor: PersonId, conversationId: ConversationId, seq: Schema.Number }, Schema.Void),
 ])
@@ -43,6 +46,7 @@ export const ConversationEntityLayer = Conversation.toLayer(
     const messages = yield* MessageService
     const conversations = yield* ConversationService
     const hooks = yield* MessageHooks
+    const threads = yield* ThreadService
     return Conversation.of({
       Send: ({ payload }) =>
         messages.send({ ...payload }).pipe(
@@ -57,6 +61,7 @@ export const ConversationEntityLayer = Conversation.toLayer(
       Edit: ({ payload }) => messages.edit(payload.actor, payload.messageId, payload.body),
       Delete: ({ payload }) => messages.delete(payload.actor, payload.messageId),
       React: ({ payload }) => messages.react(payload.actor, payload.messageId, payload.emoji, payload.on),
+      DeleteThread: ({ payload }) => threads.delete(payload.actor, payload.rootMessageId),
       MarkRead: ({ payload }) => conversations.markRead(payload.actor, payload.conversationId, payload.seq),
       MarkDelivered: ({ payload }) =>
         conversations.markDelivered(payload.actor, [{ conversationId: payload.conversationId, seq: payload.seq }]),
