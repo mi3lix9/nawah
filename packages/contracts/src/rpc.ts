@@ -159,6 +159,8 @@ export class NawahRpcs extends RpcGroup.make(
     Room,
   ),
   rpc("groups.moveRoom", { roomId: RoomId, sectionId: Schema.NullOr(SectionId), position: Schema.Number }, Room),
+  /** Owner or admin; its messages go too. Invalid for the Group's last room. Pushes GroupChanged. */
+  rpc("groups.deleteRoom", { roomId: RoomId }, Schema.Void),
   rpc(
     "groups.createInvite",
     {

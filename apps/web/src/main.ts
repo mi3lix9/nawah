@@ -20,6 +20,9 @@ import { serverUrl } from "./platform/serverUrl.ts"
 import { applyLocale } from "./platform/locale.ts"
 import { isT3Desktop } from "./platform/t3.ts"
 
+// No browser context menu anywhere: the app draws its own menus where it has one.
+document.addEventListener("contextmenu", (e) => e.preventDefault())
+
 const fake = new URLSearchParams(location.search).has("fake") || import.meta.env["VITE_FAKE"] === "1"
 const pref = readPref("theme")
 const theme: Theme = pref === "light" || pref === "dark" ? pref : "system"
@@ -83,3 +86,7 @@ void backend.then((client) =>
     Effect.runFork,
   ),
 )
+
+// Installable PWA: the service worker caches the app shell. T3 desktop serves the build from t3code://, where
+// service workers don't exist.
+if (!isT3Desktop()) void import("virtual:pwa-register").then(({ registerSW }) => registerSW({ immediate: true }))

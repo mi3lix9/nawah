@@ -128,6 +128,39 @@ describe("message context menu (right click, long press, ⋯)", () => {
     }),
   )
 
+  it.effect("⌄ in the reactions swaps the menu for every emoji; picking one reacts, joins Recent and closes", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, open({ menuFor: "m1" }))
+      const picker = HtmlLocator.role("group", { name: "More reactions" })
+      s.expect(picker).toBeAbsent()
+      s.childEmit(KitMenu, "msg-main-m1", MenuEvents.Picked({ value: "moreReactions" }))
+      s.expect(picker).toExist()
+      s.expect(Locator.inside(menu, HtmlLocator.role("menuitem", { name: "Reply" }))).toBeAbsent()
+      s.click(Locator.inside(picker, HtmlLocator.role("button", { name: "🤩" })))
+        .expectExact(
+          C.React.make({ messageId: "m1", emoji: "🤩", on: true }),
+          C.SaveRecentEmoji.make({ recent: ["🤩"] }),
+        )
+        .resolve(C.React, Message.Ignored())
+        .resolve(C.SaveRecentEmoji, Message.Ignored())
+      s.expect(menu).toBeAbsent()
+    }),
+  )
+
+  it.effect("closing the menu closes its emoji picker, so the next menu opens on the reactions", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, open({ menuFor: "m1", emoji: { key: "react:m1", query: "", tab: "smileys" } }))
+      s.expect(HtmlLocator.role("group", { name: "More reactions" })).toExist()
+      s.childEmit(KitMenu, "msg-main-m1", MenuEvents.RequestedClose({ reason: "outside-press" }))
+      s.childEmit(KitMenu, "msg-main-m1", openIt).expectExact(C.LoadReadBy)
+      s.resolve(C.LoadReadBy, Message.LoadedReadBy({ messageId: "m1", receipts: [] }))
+      s.expect(HtmlLocator.role("group", { name: "More reactions" })).toBeAbsent()
+      s.expect(Locator.inside(menu, HtmlLocator.role("menuitem", { name: "More reactions" }))).toExist()
+    }),
+  )
+
   it.effect("someone else's message has no Edit or Delete", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
@@ -454,7 +487,7 @@ describe("read receipts (WhatsApp/Telegram)", () => {
     }),
   )
 
-  it.effect("the menu's first item is Read by for my message, absent for others'; right-click opens it", () =>
+  it.effect("the card's first item is Read by for my message, absent for others'; right-click opens it", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const list = [at("a", 1), at("x", 2, "p_sara")]
@@ -468,7 +501,8 @@ describe("read receipts (WhatsApp/Telegram)", () => {
       s.expect(Locator.attr("data-meta")).toExist()
       const menu = HtmlLocator.role("menu", { name: "Message actions" })
       s.expect(menu).toExist()
-      const first = s.current.all(Locator.inside(menu, Locator.attr("role", "menuitem")))[0]!
+      // The reactions float above in their own capsule; the card under them starts with Read by.
+      const first = s.current.all(Locator.inside(menu, Locator.attr("role", "menuitem")))[8]! // 7 reactions and ⌄
       assert.match(Locator.textOf(first), /Loading…/)
       s.expect(Locator.attr("data-read-by")).toExist()
       s.resolve(C.LoadReadBy, Message.LoadedReadBy({ messageId: "a", receipts: [] }))
@@ -515,7 +549,11 @@ describe("reply to a message", () => {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, withList([theirs]))
       s.expect(strip).toBeAbsent()
-      s.click(HtmlLocator.role("button", { name: "Reply" })).resolve(C.FocusComposer, Message.Ignored())
+      // Reply is in the message's menu (no hover bar).
+      s.childEmit(KitMenu, "msg-main-m_s", MenuEvents.Picked({ value: "reply" })).resolve(
+        C.FocusComposer,
+        Message.Ignored(),
+      )
       s.expect(strip).toHaveText(/Replying to Sara\s*Dinner at 8\? Or 9/)
       s.click(HtmlLocator.role("button", { name: "Cancel reply" }))
       s.expect(strip).toBeAbsent()

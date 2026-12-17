@@ -78,6 +78,26 @@ describe("applyLive", () => {
     }),
   )
 
+  it.effect("GroupChanged drops a deleted room's Inbox items and keeps the rest", () =>
+    Effect.sync(() => {
+      let { store } = teamStore()
+      const view = store.groups["g_team"]!
+      const [kept, deleted] = view.rooms.map((r) => r.room)
+      const item = (id: string, conversationId: string | null) =>
+        ({ id, conversationId, messageId: null, readAt: null, kind: "mention" }) as unknown as Store["inbox"][number]
+      store = {
+        ...store,
+        inbox: [item("i_kept", kept!.conversationId), item("i_gone", deleted!.conversationId), item("i_none", null)],
+      }
+      const rooms = view.rooms.map((r) => r.room).filter((r) => r.id !== deleted!.id)
+      store = applyLive(store, { _tag: "GroupChanged", group: view.group, sections: view.sections, rooms }, none)
+      assert.deepStrictEqual(
+        store.inbox.map((i) => i.id),
+        ["i_kept", "i_none"],
+      )
+    }),
+  )
+
   it.effect("GroupChanged updates the Home row even when the Group view is not loaded", () =>
     Effect.sync(() => {
       let { store, db } = teamStore()

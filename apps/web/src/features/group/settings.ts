@@ -260,6 +260,16 @@ const RoomMenu = (h: H, view: GroupView, s: S, siblings: ReadonlyArray<RoomRow>,
                         ),
                       ]
                     : []),
+                  // The last room stays: a Group always has one.
+                  view.rooms.length > 1
+                    ? [
+                        h.div.attr("role", "presentation").class("mx-1 my-1 border-t border-[var(--rule)]"),
+                        MenuItem(h, { label: t("deleteRoom"), icon: "trash", danger: true }).on(
+                          "click",
+                          Message.ClickedDeleteRoom({ roomId: room.id }),
+                        ),
+                      ]
+                    : null,
                 ),
             ]
           : null,

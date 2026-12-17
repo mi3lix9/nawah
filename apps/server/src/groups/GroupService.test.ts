@@ -195,6 +195,65 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
     }),
   )
 
+  it.effect("delete a room: its messages go, the other rooms stay", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const messages = yield* MessageService
+      const sql = yield* SqlClient.SqlClient
+      const {
+        people: [ann, ben],
+        group,
+        rooms: [one, two],
+      } = yield* groupWith(["ann", "ben"], ["one", "two"])
+      yield* send(ben!.id, two!.conversationId, "bye")
+      yield* groups.deleteRoom(ann!.id, two!.id)
+      expect((yield* groups.get(ben!.id, group.id)).rooms.map((r) => r.room.name)).toEqual(["one"])
+      expect((yield* Effect.flip(messages.list(ben!.id, two!.conversationId, null, 10)))._tag).toBe("NotFound")
+      const left = yield* sql`SELECT 1 FROM messages WHERE conversation_id = ${two!.conversationId}
+                              UNION ALL SELECT 1 FROM conversations WHERE id = ${two!.conversationId}`
+      expect(left).toEqual([])
+      expect((yield* Effect.flip(groups.deleteRoom(ann!.id, two!.id)))._tag).toBe("NotFound")
+      // The last room stays.
+      expect((yield* Effect.flip(groups.deleteRoom(ann!.id, one!.id)))._tag).toBe("Invalid")
+      expect((yield* groups.get(ben!.id, group.id)).rooms).toHaveLength(1)
+    }),
+  )
+
+  it.effect("deny: a member, or someone in another Group, can't delete a room", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const {
+        people: [ann, ben],
+        group,
+        rooms: [, two],
+      } = yield* groupWith(["ann", "ben"], ["one", "two"])
+      const other = yield* groupWith(["olga"])
+      const denied = yield* Effect.all([
+        Effect.flip(groups.deleteRoom(ben!.id, two!.id)),
+        Effect.flip(groups.deleteRoom(other.owner.id, two!.id)),
+      ])
+      expect(denied.map((e) => e._tag)).toEqual(["Forbidden", "Forbidden"])
+      expect((yield* groups.get(ann!.id, group.id)).rooms).toHaveLength(2)
+    }),
+  )
+
+  it.effect("two deletes racing for the last two rooms: one wins, one room stays", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const {
+        people: [ann],
+        group,
+        rooms: [one, two],
+      } = yield* groupWith(["ann"], ["one", "two"])
+      const results = yield* Effect.all(
+        [Effect.result(groups.deleteRoom(ann!.id, one!.id)), Effect.result(groups.deleteRoom(ann!.id, two!.id))],
+        { concurrency: "unbounded" },
+      )
+      expect(results.filter((r) => r._tag === "Success")).toHaveLength(1)
+      expect((yield* groups.get(ann!.id, group.id)).rooms).toHaveLength(1)
+    }),
+  )
+
   it.effect("leave and remove: the owner stays; an admin-less member can't remove others", () =>
     Effect.gen(function* () {
       const groups = yield* GroupService
