@@ -2,7 +2,7 @@ import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import { Approval, ApprovalDecision, ApprovalRule, Bot, BotWithStatus, ReplyIn } from "./bot.ts"
 import { Connector, ConnectorLink, T3Project } from "./connector.ts"
-import { Conversation, ConversationMembers, HomeRow } from "./conversation.ts"
+import { Conversation, ConversationMembers, HomeRow, MessageReceipt, Receipt } from "./conversation.ts"
 import { ApiError } from "./errors.ts"
 import { LiveEvent } from "./events.ts"
 import {
@@ -129,10 +129,25 @@ export class NawahRpcs extends RpcGroup.make(
       conversation: Conversation,
       members: ConversationMembers,
       lastReadSeq: Schema.Number,
+      /** Every other member's marks (capped like members), for the checks on my messages. */
+      receipts: Schema.Array(Receipt),
     }),
   ),
   rpc("chats.open", { personId: PersonId }, Conversation),
   rpc("conversations.markRead", { conversationId: ConversationId, seq: Schema.Number }, Schema.Void),
+  /**
+   * My app has these conversations' messages up to `seq`: sent after bootstrap for every
+   * home row and, batched, as live messages arrive. Marks only move forward.
+   */
+  rpc(
+    "conversations.markDelivered",
+    {
+      marks: Schema.Array(Schema.Struct({ conversationId: ConversationId, seq: Schema.Number })).check(
+        Schema.isMaxLength(100),
+      ),
+    },
+    Schema.Void,
+  ),
   rpc("conversations.typing", { conversationId: ConversationId }, Schema.Void),
 
   // messages and threads
@@ -151,6 +166,8 @@ export class NawahRpcs extends RpcGroup.make(
   ),
   rpc("messages.edit", { messageId: MessageId, body: MessageBody }, Message),
   rpc("messages.delete", { messageId: MessageId }, Schema.Void),
+  /** Who has my message and since when; the author only (others get Forbidden). */
+  rpc("messages.receipts", { messageId: MessageId }, Schema.Array(MessageReceipt)),
   rpc("messages.react", { messageId: MessageId, emoji: Emoji, on: Schema.Boolean }, Message),
   rpc(
     "threads.list",

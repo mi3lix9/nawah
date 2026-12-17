@@ -56,3 +56,24 @@ export const ReadMarker = Schema.Struct({
   seq: Schema.Number,
 })
 export type ReadMarker = typeof ReadMarker.Type
+
+/**
+ * How far another member has got in a conversation's main flow: their app has the
+ * messages up to `deliveredSeq` and they have read up to `readSeq` (≤ deliveredSeq).
+ * A Bot's delivered mark moves while its computer is online; its read mark when it
+ * starts a turn that includes the message.
+ */
+export const Receipt = Schema.Struct({
+  memberId: MemberId,
+  deliveredSeq: Schema.Number,
+  readSeq: Schema.Number,
+})
+export type Receipt = typeof Receipt.Type
+
+/** Who has one of my messages, for the context menu's "Read by" list. Null: not yet. */
+export const MessageReceipt = Schema.Struct({
+  memberId: MemberId,
+  deliveredAt: Schema.NullOr(Millis),
+  readAt: Schema.NullOr(Millis),
+})
+export type MessageReceipt = typeof MessageReceipt.Type
