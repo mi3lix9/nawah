@@ -6,6 +6,7 @@ import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { toast, toastError } from "../../components/toast.tsx"
 import { StatusDot } from "../../components/ui.tsx"
 import { Group, Inset, Page } from "../../features/settings/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { radius, useColors } from "../../theme.ts"
 
 const EMOJI = ["🗓️", "🍽️", "🤒", "🌴", "🎧", "🚀"]
@@ -24,25 +25,25 @@ export default function StatusPage() {
     session.call("me.setStatus", { custom: customStatus(a, Date.now()), dnd: a.dnd }).then((saved) => {
       session.update((s) => (s.me ? { ...s, me: { ...s.me, status: saved } } : s))
       setForm({ emoji: "", text: "", clearAfter: "never" })
-      toast("Status updated")
+      toast(t("me.statusUpdated"))
     }, toastError)
   const field = [s.field, { borderColor: c.ruleStrong, backgroundColor: c.bg, color: c.ink }]
 
   return (
     <Page>
-      <Group title="Now">
+      <Group title={t("status.now")}>
         <Inset>
           <View style={s.statusTop}>
             <View style={[s.chip, { backgroundColor: c.surface2 }]}>
               <StatusDot dot={presence} />
               <Text style={[s.small, { color: c.ink }]}>
-                {status.dnd ? "Do not disturb" : `${dotLabel(status.presence)} (automatic)`}
+                {status.dnd ? t("presence.dnd") : t("me.automatic", { presence: dotLabel(status.presence) })}
               </Text>
             </View>
             <View style={s.dnd}>
-              <Text style={[s.small, { color: c.ink }]}>Do not disturb</Text>
+              <Text style={[s.small, { color: c.ink }]}>{t("presence.dnd")}</Text>
               <Switch
-                accessibilityLabel="Do not disturb"
+                accessibilityLabel={t("presence.dnd")}
                 value={status.dnd}
                 trackColor={{ true: c.accent }}
                 onValueChange={(dnd) =>
@@ -63,28 +64,30 @@ export default function StatusPage() {
                 {`${status.custom.emoji ?? ""} ${status.custom.text ?? ""}`.trim()}
               </Text>
               {status.custom.until ? (
-                <Text style={[s.tiny, { color: c.muted }]}>clears at {timeLabel(status.custom.until)}</Text>
+                <Text style={[s.tiny, { color: c.muted }]}>
+                  {t("me.clearsAt", { time: timeLabel(status.custom.until) })}
+                </Text>
               ) : null}
               <Pressable
                 accessibilityRole="button"
                 style={s.clear}
                 onPress={() => setStatus({ emoji: "", text: "", clearAfter: "never", dnd: status.dnd, clear: true })}
               >
-                <Text style={[s.tiny, { color: c.ink2 }]}>Clear</Text>
+                <Text style={[s.tiny, { color: c.ink2 }]}>{t("me.clear")}</Text>
               </Pressable>
             </View>
           ) : null}
         </Inset>
       </Group>
 
-      <Group title="Custom status">
+      <Group title={t("status.custom")}>
         <Inset>
-          <View accessibilityRole="radiogroup" accessibilityLabel="Emoji" style={s.emojis}>
+          <View accessibilityRole="radiogroup" accessibilityLabel={t("me.emoji")} style={s.emojis}>
             {EMOJI.map((e) => (
               <Pressable
                 key={e}
                 accessibilityRole="button"
-                accessibilityLabel={`Emoji ${e}`}
+                accessibilityLabel={t("me.emojiNamed", { emoji: e })}
                 accessibilityState={{ selected: form.emoji === e }}
                 onPress={() => setForm({ ...form, emoji: form.emoji === e ? "" : e })}
                 style={[s.emoji, form.emoji === e && { backgroundColor: c.selected }]}
@@ -95,7 +98,7 @@ export default function StatusPage() {
           </View>
           <View style={s.row}>
             <TextInput
-              accessibilityLabel="Status emoji"
+              accessibilityLabel={t("me.statusEmoji")}
               placeholder="🙂"
               maxLength={4}
               value={form.emoji}
@@ -104,8 +107,8 @@ export default function StatusPage() {
               style={[field, s.emojiField]}
             />
             <TextInput
-              accessibilityLabel="Status text"
-              placeholder="What's your status?"
+              accessibilityLabel={t("me.statusText")}
+              placeholder={t("me.statusPlaceholder")}
               maxLength={100}
               value={form.text}
               onChangeText={(text) => setForm({ ...form, text })}
@@ -113,8 +116,8 @@ export default function StatusPage() {
               style={[field, s.flex]}
             />
           </View>
-          <Text style={[s.small, { color: c.ink2 }]}>Clear after</Text>
-          <View accessibilityRole="radiogroup" accessibilityLabel="Clear after" style={s.chips}>
+          <Text style={[s.small, { color: c.ink2 }]}>{t("me.clearAfter")}</Text>
+          <View accessibilityRole="radiogroup" accessibilityLabel={t("me.clearAfter")} style={s.chips}>
             {clearAfterWords().map(([k, w]) => (
               <Pressable
                 key={k}
@@ -137,7 +140,7 @@ export default function StatusPage() {
             onPress={() => setStatus({ ...form, dnd: status.dnd, clear: false })}
             style={[s.primary, { backgroundColor: c.ink }, form.emoji === "" && form.text === "" && { opacity: 0.5 }]}
           >
-            <Text style={[s.primaryText, { color: c.bg }]}>Set status</Text>
+            <Text style={[s.primaryText, { color: c.bg }]}>{t("me.setStatus")}</Text>
           </Pressable>
         </Inset>
       </Group>
@@ -158,7 +161,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  dnd: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 8 },
+  dnd: { marginStart: "auto", flexDirection: "row", alignItems: "center", gap: 8 },
   current: {
     flexDirection: "row",
     alignItems: "center",
@@ -167,7 +170,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
-  clear: { marginLeft: "auto", paddingHorizontal: 8, paddingVertical: 4 },
+  clear: { marginStart: "auto", paddingHorizontal: 8, paddingVertical: 4 },
   emojis: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
   emoji: { width: 36, height: 36, borderRadius: radius, alignItems: "center", justifyContent: "center" },
   emojiText: { fontSize: 18 },

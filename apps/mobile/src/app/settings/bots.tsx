@@ -8,6 +8,7 @@ import { BotBadge } from "../../components/ui.tsx"
 import { MemberAvatar } from "../../features/photo/photo.tsx"
 import { useBotsAndComputers } from "../../features/settings/hooks.ts"
 import { Divider, Group, Inset, Page, Row } from "../../features/settings/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
 /** My Bots: each with its state and computer, a chat and its settings. */
@@ -21,15 +22,15 @@ export default function BotsPage() {
 
   return (
     <Page>
-      <Group title="Bots">
+      <Group title={t("me.bots")}>
         {store.bots.length === 0 ? (
           <Inset>
-            <Text style={[s.small, { color: c.muted }]}>No Bots yet.</Text>
+            <Text style={[s.small, { color: c.muted }]}>{t("me.noBots")}</Text>
           </Inset>
         ) : (
           store.bots.map((b, i) => {
             const st = store.botStatus[b.bot.id] ?? b.status
-            const machine = store.connectors.find((k) => k.id === b.bot.connectorId)?.name ?? "its owner's computer"
+            const machine = store.connectors.find((k) => k.id === b.bot.connectorId)?.name ?? t("common.ownersComputer")
             return (
               <Fragment key={b.bot.id}>
                 {i > 0 ? <Divider /> : null}
@@ -50,18 +51,23 @@ export default function BotsPage() {
                       <BotBadge />
                     </View>
                     <Text numberOfLines={2} style={[s.tiny, { color: c.muted }]}>
-                      {`@${b.bot.handle} · ${botStateWords(st.state, st.detail)} · Runs on: ${machine} · ${b.bot.t3ProjectName}`}
+                      {`@${b.bot.handle} · `}
+                      {t("me.botLine", {
+                        state: botStateWords(st.state, st.detail),
+                        machine,
+                        project: b.bot.t3ProjectName,
+                      })}
                     </Text>
                   </View>
                   <Pressable accessibilityRole="button" onPress={() => void openBotChat(b.bot.id)} style={s.ghost}>
-                    <Text style={[s.small, { color: c.accent, fontWeight: "500" }]}>Chat</Text>
+                    <Text style={[s.small, { color: c.accent, fontWeight: "500" }]}>{t("home.chat")}</Text>
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => router.push(`/bot-settings/${b.bot.id}`)}
                     style={s.ghost}
                   >
-                    <Text style={[s.small, { color: c.accent, fontWeight: "500" }]}>Settings</Text>
+                    <Text style={[s.small, { color: c.accent, fontWeight: "500" }]}>{t("me.settings")}</Text>
                   </Pressable>
                 </View>
               </Fragment>
@@ -70,7 +76,7 @@ export default function BotsPage() {
         )}
       </Group>
       <Group>
-        <Row icon="plus" label="New Bot" onPress={() => router.push("/new")} />
+        <Row icon="plus" label={t("me.newBot")} onPress={() => router.push("/new")} />
       </Group>
     </Page>
   )
@@ -81,7 +87,7 @@ const s = StyleSheet.create({
   small: { fontSize: 14 },
   tiny: { fontSize: 12 },
   row: { flexDirection: "row", alignItems: "center", gap: 8 },
-  item: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingLeft: 16, paddingRight: 8 },
+  item: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, paddingStart: 16, paddingEnd: 8 },
   itemTitle: { flexShrink: 1, fontSize: 15, fontWeight: "500" },
   ghost: { height: 36, paddingHorizontal: 8, justifyContent: "center", borderRadius: 999 },
 })

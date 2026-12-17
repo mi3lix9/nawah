@@ -914,7 +914,7 @@ export const App = Html.component({
       const theme = parseTheme($.model.ui.themePaste ?? "")
       if (Option.isNone(theme))
         return $.evolve({
-          ui: (u) => ({ ...u, themeError: "That isn't theme JSON. Copy it from Copy theme JSON on any device." }),
+          ui: (u) => ({ ...u, themeError: t("themeNotJson") }),
         })
       return $.evolve({ ui: (u) => ({ ...u, chatTheme: theme.value, themePaste: null, themeError: null }) }).run(
         C.ApplyTheme.make({ mode: $.model.ui.theme, theme: theme.value }),
@@ -926,7 +926,7 @@ export const App = Html.component({
       const name = ($.model.ui.profileName ?? "").trim()
       if (!me || $.model.ui.profileName === null || name === me.person.displayName) return $.model
       if (name === "" || name.length > 60)
-        return $.evolve({ ui: (u) => ({ ...u, profileError: "Use a name of 1 to 60 characters." }) })
+        return $.evolve({ ui: (u) => ({ ...u, profileError: t("mySettings.nameLength") }) })
       const r = once(
         { ...$.model, ui: { ...$.model.ui, profileError: null } },
         Busy.saveProfile,
@@ -955,11 +955,11 @@ export const App = Html.component({
       const pw = $.model.ui.password
       const error =
         pw.current === ""
-          ? "Enter your current password."
+          ? t("enterCurrentPassword")
           : pw.next.length < 8
-            ? "Use a new password of at least 8 characters."
+            ? t("mySettings.passwordShort")
             : pw.next !== pw.confirm
-              ? "The new passwords don't match."
+              ? t("mySettings.passwordMismatch")
               : null
       if (error) return $.evolve({ ui: (u) => ({ ...u, password: { ...u.password, error } }) })
       const r = once($.model, Busy.changePassword, C.ChangePassword.make({ current: pw.current, next: pw.next }))
@@ -967,11 +967,11 @@ export const App = Html.component({
     },
     ChangedPassword: ($) => {
       const model = done($.model, Busy.changePassword)
-      const t = withToast(
+      const toasted = withToast(
         { ...model, ui: { ...model.ui, password: emptyPassword } },
-        "Password changed. Your other sessions were signed out.",
+        t("mySettings.passwordChanged"),
       )
-      return $.set(t.model).run(...t.cmds, C.LoadSessions.make())
+      return $.set(toasted.model).run(...toasted.cmds, C.LoadSessions.make())
     },
     FailedPassword: ($, { reason }) =>
       $.set(done($.model, Busy.changePassword)).evolve({

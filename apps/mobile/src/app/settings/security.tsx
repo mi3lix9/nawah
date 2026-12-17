@@ -1,4 +1,5 @@
 import type { SessionInfo } from "@nawah/contracts"
+import { intlTag } from "@nawah/ui/i18n"
 import { Fragment, useEffect, useState } from "react"
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native"
 import { useAccounts } from "../../accounts/provider.tsx"
@@ -7,9 +8,10 @@ import { toast, toastError } from "../../components/toast.tsx"
 import { Button, ErrorText, Field, Icon } from "../../components/ui.tsx"
 import { sessionWords } from "../../features/settings/sections.ts"
 import { Divider, Group, Inset, Page, Row } from "../../features/settings/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
-const signedIn = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })
+const signedIn = (at: number) => new Date(at).toLocaleString(intlTag(), { dateStyle: "medium", timeStyle: "short" })
 
 /** Security: password, where I'm signed in, and signing out. */
 export default function SecurityPage() {
@@ -26,15 +28,15 @@ export default function SecurityPage() {
 
   const signOut = () => account && void accounts.signOut(account.id)
   const changePassword = () => {
-    if (pw.next.length < 8) return setError("Use a new password of at least 8 characters.")
-    if (pw.next !== pw.confirm) return setError("The new passwords don't match.")
+    if (pw.next.length < 8) return setError(t("mySettings.passwordShort"))
+    if (pw.next !== pw.confirm) return setError(t("mySettings.passwordMismatch"))
     setBusy(true)
     setError(null)
     session.call("me.changePassword", { current: pw.current, next: pw.next }).then(
       () => {
         setPw({ current: "", next: "", confirm: "" })
         setBusy(false)
-        toast("Password changed. Other sessions are signed out.")
+        toast(t("mySettings.passwordChanged"))
         void load()
       },
       (e: Error) => (setError(e.message), setBusy(false)),
@@ -44,10 +46,10 @@ export default function SecurityPage() {
   const revoke = (s: SessionInfo) =>
     s.current ? signOut() : void session.call("me.revokeSession", { sessionId: s.id }).then(load, toastError)
   const revokeOthers = () =>
-    Alert.alert("Sign out all other sessions?", "Every other device signed in to this account is signed out.", [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(t("security.othersTitle"), t("security.othersBody"), [
+      { text: t("common.cancel"), style: "cancel" },
       {
-        text: "Sign out others",
+        text: t("security.signOutOthers"),
         style: "destructive",
         onPress: () => void session.call("me.revokeOtherSessions", {}).then(load, toastError),
       },
@@ -56,24 +58,24 @@ export default function SecurityPage() {
 
   return (
     <Page>
-      <Group title="Change password">
+      <Group title={t("mySettings.changePassword")}>
         <Inset>
           <Field
-            label="Current password"
+            label={t("mySettings.currentPassword")}
             secureTextEntry
             autoComplete="current-password"
             value={pw.current}
             onChangeText={(current) => setPw({ ...pw, current })}
           />
           <Field
-            label="New password"
+            label={t("mySettings.newPassword")}
             secureTextEntry
             autoComplete="new-password"
             value={pw.next}
             onChangeText={(next) => setPw({ ...pw, next })}
           />
           <Field
-            label="Confirm new password"
+            label={t("mySettings.confirmPassword")}
             secureTextEntry
             autoComplete="new-password"
             value={pw.confirm}
@@ -81,17 +83,17 @@ export default function SecurityPage() {
           />
           {error ? <ErrorText>{error}</ErrorText> : null}
           <Button
-            label="Change password"
+            label={t("mySettings.changePassword")}
             disabled={busy || pw.current === "" || pw.next === ""}
             onPress={changePassword}
           />
         </Inset>
       </Group>
 
-      <Group title="Sessions" note="Signing out a session ends it on that device.">
+      <Group title={t("security.sessions")} note={t("security.sessionsNote")}>
         {!sessions ? (
           <Inset>
-            <Text style={{ color: c.muted, fontSize: 14 }}>Loading…</Text>
+            <Text style={{ color: c.muted, fontSize: 14 }}>{t("common.loading")}</Text>
           </Inset>
         ) : (
           sessions.map((x, i) => {
@@ -113,11 +115,11 @@ export default function SecurityPage() {
                   </View>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={`Sign out ${w.title}`}
+                    accessibilityLabel={t("mySettings.signOutDevice", { device: w.title })}
                     onPress={() => revoke(x)}
                     style={[s.small, { borderColor: c.ruleStrong }]}
                   >
-                    <Text style={[s.smallText, { color: c.danger }]}>Sign out</Text>
+                    <Text style={[s.smallText, { color: c.danger }]}>{t("common.signOut")}</Text>
                   </Pressable>
                 </View>
               </Fragment>
@@ -127,13 +129,13 @@ export default function SecurityPage() {
         {others > 0 ? (
           <>
             <Divider />
-            <Row label="Sign out all other sessions" danger chevron={false} onPress={revokeOthers} />
+            <Row label={t("mySettings.signOutOthers")} danger chevron={false} onPress={revokeOthers} />
           </>
         ) : null}
       </Group>
 
       <Group>
-        <Row icon="logout" label="Sign out" danger chevron={false} onPress={signOut} />
+        <Row icon="logout" label={t("common.signOut")} danger chevron={false} onPress={signOut} />
       </Group>
     </Page>
   )

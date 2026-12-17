@@ -1,9 +1,11 @@
 import { describe, expect, it } from "@effect/vitest"
+import { setLocale } from "@nawah/ui/i18n"
+import { t } from "../../i18n/index.ts"
 import { pageHref, SECTIONS, sessionWords } from "./sections.ts"
 
 describe("the Settings list", () => {
   it("has You, App, Bots and Account, with their pages in order", () => {
-    expect(SECTIONS.map((s) => [s.title, s.rows.map((r) => r.label)])).toEqual([
+    expect(SECTIONS.map((s) => [t(s.title), s.rows.map((r) => t(r.label))])).toEqual([
       ["You", ["Profile", "Status"]],
       ["App", ["Chat", "Language"]],
       ["Bots", ["My computers", "My Bots"]],
@@ -26,5 +28,18 @@ describe("the Settings list", () => {
       title: "Unknown device",
       sub: "This device · Signed in 1 Dec",
     })
+  })
+
+  it("reads in Arabic when the app runs in Arabic", () => {
+    setLocale("ar")
+    try {
+      expect(SECTIONS.map((s) => t(s.title))).toEqual(["أنت", "التطبيق", "البوتات", "الحساب"])
+      expect(sessionWords({ device: null, createdAt: 0, current: true }, "1 Dec")).toEqual({
+        title: "جهاز غير معروف",
+        sub: "هذا الجهاز · سجّل الدخول 1 Dec",
+      })
+    } finally {
+      setLocale("en")
+    }
   })
 })

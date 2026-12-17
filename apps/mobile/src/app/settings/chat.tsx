@@ -1,3 +1,4 @@
+import { themeName } from "@nawah/client"
 import { encodeTheme, type NawahTheme, parseTheme, PRESETS } from "@nawah/ui/theme"
 import * as Clipboard from "expo-clipboard"
 import { LinearGradient } from "expo-linear-gradient"
@@ -8,12 +9,13 @@ import { toast } from "../../components/toast.tsx"
 import { Icon } from "../../components/ui.tsx"
 import { Group, Inset, Page, Row } from "../../features/settings/ui.tsx"
 import { lookFor } from "../../palette.ts"
+import { t } from "../../i18n/index.ts"
 import { radius, setTheme, setThemePref, useColors, useThemeSettings } from "../../theme.ts"
 
 const MODES = [
-  ["light", "Light"],
-  ["dark", "Dark"],
-  ["system", "System"],
+  ["light", "me.light"],
+  ["dark", "me.dark"],
+  ["system", "me.system"],
 ] as const
 const ROTATIONS = [0, 45, 90, 135, 180, 225, 270, 315] as const
 const SWATCHES = [...new Set(PRESETS.map((p) => p.accent))]
@@ -31,26 +33,26 @@ export default function ChatPage() {
   const { mode, theme } = useThemeSettings()
   // Bumped when a preset or a paste replaces the theme, so the custom fields start over from it.
   const [draftKey, setDraftKey] = useState(0)
-  const choose = (t: NawahTheme) => (setTheme(t), setDraftKey((k) => k + 1))
+  const choose = (next: NawahTheme) => (setTheme(next), setDraftKey((k) => k + 1))
   const current = encodeTheme(theme)
 
   const copy = async () => {
     await Clipboard.setStringAsync(current)
-    toast("Theme JSON copied")
+    toast(t("chat.themeCopied"))
   }
   const paste = async () => {
     const text = await Clipboard.getStringAsync().catch(() => "")
     Option.match(parseTheme(text), {
-      onNone: () => toast("That isn't a Nawah theme."),
-      onSome: (t) => (choose(t), toast(`Theme “${t.name}” applied`)),
+      onNone: () => toast(t("chat.notATheme")),
+      onSome: (next) => (choose(next), toast(t("chat.themeApplied", { name: themeName(next.name) }))),
     })
   }
 
   return (
     <Page>
-      <Group title="Mode">
+      <Group title={t("chat.mode")}>
         <Inset>
-          <View accessibilityRole="radiogroup" accessibilityLabel="Mode" style={s.row}>
+          <View accessibilityRole="radiogroup" accessibilityLabel={t("chat.mode")} style={s.row}>
             {MODES.map(([m, label]) => (
               <Pressable
                 key={m}
@@ -63,23 +65,23 @@ export default function ChatPage() {
                   mode === m && { backgroundColor: c.accentSoft },
                 ]}
               >
-                <Text style={[s.small, { color: c.ink, fontWeight: mode === m ? "600" : "400" }]}>{label}</Text>
+                <Text style={[s.small, { color: c.ink, fontWeight: mode === m ? "600" : "400" }]}>{t(label)}</Text>
               </Pressable>
             ))}
           </View>
         </Inset>
       </Group>
 
-      <Group title="Theme">
+      <Group title={t("me.theme")}>
         <Inset>
-          <View accessibilityRole="radiogroup" accessibilityLabel="Theme" style={s.grid}>
+          <View accessibilityRole="radiogroup" accessibilityLabel={t("me.theme")} style={s.grid}>
             {PRESETS.map((p) => {
               const on = encodeTheme(p) === current
               return (
                 <Pressable
                   key={p.name}
                   accessibilityRole="radio"
-                  accessibilityLabel={p.name}
+                  accessibilityLabel={themeName(p.name)}
                   accessibilityState={{ checked: on }}
                   onPress={() => choose(p)}
                   style={s.preset}
@@ -88,7 +90,7 @@ export default function ChatPage() {
                     <MiniChat theme={p} />
                   </View>
                   <Text numberOfLines={1} style={[s.tiny, { color: on ? c.accent : c.ink2, fontWeight: "600" }]}>
-                    {p.name}
+                    {themeName(p.name)}
                   </Text>
                 </Pressable>
               )
@@ -97,13 +99,13 @@ export default function ChatPage() {
         </Inset>
       </Group>
 
-      <Group title="Custom">
+      <Group title={t("mySettings.custom")}>
         <Custom key={draftKey} theme={theme} />
       </Group>
 
-      <Group title="Share" note="The same JSON works on the web: copy it there, paste it here.">
-        <Row icon="copy" label="Copy theme JSON" chevron={false} onPress={() => void copy()} />
-        <Row icon="file" label="Paste theme JSON" chevron={false} onPress={() => void paste()} />
+      <Group title={t("chat.share")} note={t("chat.shareNote")}>
+        <Row icon="copy" label={t("mySettings.copyTheme")} chevron={false} onPress={() => void copy()} />
+        <Row icon="file" label={t("mySettings.pasteTheme")} chevron={false} onPress={() => void paste()} />
       </Group>
     </Page>
   )
@@ -119,7 +121,7 @@ const MiniChat = ({ theme, big }: { theme: NawahTheme; big?: boolean }) => {
       {wallpaper ? <LinearGradient {...wallpaper} style={StyleSheet.absoluteFill} /> : null}
       <View style={[s.bubbleOther, big && s.bubbleBig, { backgroundColor: c.surface2 }]}>
         {big ? (
-          <Text style={[s.small, { color: c.ink }]}>Lunch at 1?</Text>
+          <Text style={[s.small, { color: c.ink }]}>{t("chat.previewAsk")}</Text>
         ) : (
           <View style={[line, s.wOther, { backgroundColor: c.muted }]} />
         )}
@@ -127,7 +129,7 @@ const MiniChat = ({ theme, big }: { theme: NawahTheme; big?: boolean }) => {
       {bubble ? (
         <LinearGradient {...bubble} style={[s.bubbleMe, big && s.bubbleBig]}>
           {big ? (
-            <Text style={[s.small, { color: c.bubbleMeInk }]}>Sounds good 👍</Text>
+            <Text style={[s.small, { color: c.bubbleMeInk }]}>{t("chat.previewAnswer")}</Text>
           ) : (
             <View style={[line, s.wMe, { backgroundColor: c.bubbleMeInk }]} />
           )}
@@ -135,7 +137,7 @@ const MiniChat = ({ theme, big }: { theme: NawahTheme; big?: boolean }) => {
       ) : (
         <View style={[s.bubbleMe, big && s.bubbleBig, { backgroundColor: c.bubbleMe }]}>
           {big ? (
-            <Text style={[s.small, { color: c.bubbleMeInk }]}>Sounds good 👍</Text>
+            <Text style={[s.small, { color: c.bubbleMeInk }]}>{t("chat.previewAnswer")}</Text>
           ) : (
             <View style={[line, s.wMe, { backgroundColor: c.bubbleMeInk }]} />
           )}
@@ -168,8 +170,8 @@ const Custom = ({ theme }: { theme: NawahTheme }) => {
       ...(w.length ? { wallpaper: { colors: w, rotation: next.rotation } } : {}),
     }
     Option.match(parseTheme(JSON.stringify(candidate)), {
-      onNone: () => setError("Use colors like #0f766e: 1 accent, up to 4 bubble and 4 wallpaper colors."),
-      onSome: (t) => (setError(null), setTheme(t)),
+      onNone: () => setError(t("chat.badColors")),
+      onSome: (next) => (setError(null), setTheme(next)),
     })
   }
   const all = { accent, bubble, wall, rotation }
@@ -178,8 +180,8 @@ const Custom = ({ theme }: { theme: NawahTheme }) => {
   return (
     <Inset>
       <MiniChat theme={theme} big />
-      <Text style={[s.label, { color: c.ink }]}>Accent</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Accent" style={s.swatches}>
+      <Text style={[s.label, { color: c.ink }]}>{t("mySettings.accent")}</Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel={t("mySettings.accent")} style={s.swatches}>
         {SWATCHES.map((hex) => (
           <Pressable
             key={hex}
@@ -194,7 +196,7 @@ const Custom = ({ theme }: { theme: NawahTheme }) => {
         ))}
       </View>
       <TextInput
-        accessibilityLabel="Accent hex"
+        accessibilityLabel={t("chat.accentHex")}
         autoCapitalize="none"
         autoCorrect={false}
         placeholder="#0f766e"
@@ -203,9 +205,9 @@ const Custom = ({ theme }: { theme: NawahTheme }) => {
         onChangeText={(v) => apply({ ...all, accent: v })}
         style={field}
       />
-      <Text style={[s.label, { color: c.ink }]}>My bubbles (1–4 colors; empty: the accent)</Text>
+      <Text style={[s.label, { color: c.ink }]}>{t("chat.bubblesLabel")}</Text>
       <TextInput
-        accessibilityLabel="Bubble colors"
+        accessibilityLabel={t("chat.bubbleColors")}
         autoCapitalize="none"
         autoCorrect={false}
         placeholder="#0369a1, #4f46e5"
@@ -214,9 +216,9 @@ const Custom = ({ theme }: { theme: NawahTheme }) => {
         onChangeText={(v) => apply({ ...all, bubble: v })}
         style={field}
       />
-      <Text style={[s.label, { color: c.ink }]}>Wallpaper (1–4 colors; empty: none)</Text>
+      <Text style={[s.label, { color: c.ink }]}>{t("chat.wallpaperLabel")}</Text>
       <TextInput
-        accessibilityLabel="Wallpaper colors"
+        accessibilityLabel={t("chat.wallpaperColors")}
         autoCapitalize="none"
         autoCorrect={false}
         placeholder="#e0f2fe, #e0e7ff"
@@ -225,7 +227,7 @@ const Custom = ({ theme }: { theme: NawahTheme }) => {
         onChangeText={(v) => apply({ ...all, wall: v })}
         style={field}
       />
-      <View accessibilityRole="radiogroup" accessibilityLabel="Wallpaper angle" style={s.chips}>
+      <View accessibilityRole="radiogroup" accessibilityLabel={t("chat.wallpaperAngle")} style={s.chips}>
         {ROTATIONS.map((r) => (
           <Pressable
             key={r}
@@ -267,7 +269,14 @@ const s = StyleSheet.create({
   wMe: { width: "90%" },
   swatches: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   swatch: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, alignItems: "center", justifyContent: "center" },
-  field: { height: 42, borderWidth: 1, borderRadius: radius, paddingHorizontal: 12, fontSize: 15 },
+  field: {
+    height: 42,
+    borderWidth: 1,
+    borderRadius: radius,
+    paddingHorizontal: 12,
+    fontSize: 15,
+    writingDirection: "ltr",
+  },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
 })

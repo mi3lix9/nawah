@@ -6,6 +6,7 @@ import { toast } from "../../components/toast.tsx"
 import { Button, ErrorText, Field } from "../../components/ui.tsx"
 import { MemberAvatar, PhotoButtons } from "../../features/photo/photo.tsx"
 import { Group, Inset, Page } from "../../features/settings/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
 /** Profile: photo, name, and the handle (which never changes). */
@@ -48,26 +49,26 @@ export default function ProfilePage() {
         />
       </View>
       {error ? <ErrorText>{error}</ErrorText> : null}
-      <Group title="Name">
+      <Group title={t("mySettings.name")}>
         <Inset>
-          <Field label="Name" maxLength={60} value={name} onChangeText={setName} autoComplete="name" />
+          <Field label={t("mySettings.name")} maxLength={60} value={name} onChangeText={setName} autoComplete="name" />
           <Button
-            label="Save"
+            label={t("common.save")}
             disabled={busy || trimmed === "" || trimmed === me.person.displayName}
             onPress={() =>
               run(
                 () =>
                   // Saved: the field follows my name again, so a rename on another device shows here.
                   session.call("me.update", { displayName: trimmed }).then((p) => (setName(null), p)),
-                "Name saved",
+                t("profile.nameSaved"),
               )
             }
           />
         </Inset>
       </Group>
-      <Group title="Handle" note="Your handle can't be changed.">
+      <Group title={t("mySettings.handle")} note={t("mySettings.handleNote")}>
         <Inset>
-          <Text selectable style={[s.handle, { color: c.ink }]}>
+          <Text selectable style={[s.handle, { color: c.ink, writingDirection: "ltr" }]}>
             @{me.person.handle}
           </Text>
         </Inset>

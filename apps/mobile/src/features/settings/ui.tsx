@@ -81,11 +81,11 @@ export const Row = (p: {
 
 const s = StyleSheet.create({
   page: { gap: 24, paddingHorizontal: 16, paddingBottom: 40 },
-  title: { fontSize: 12, fontWeight: "600", letterSpacing: 0.6, marginLeft: 16, marginBottom: 6 },
+  title: { fontSize: 12, fontWeight: "600", letterSpacing: 0.6, marginStart: 16, marginBottom: 6 },
   card: { borderRadius: radius + 4, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
   note: { fontSize: 12, marginHorizontal: 16, marginTop: 6 },
   inset: { padding: 16, gap: 12 },
-  divider: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
+  divider: { height: StyleSheet.hairlineWidth, marginStart: 16 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 50, paddingHorizontal: 16 },
   tile: { width: 30, height: 30, borderRadius: 8, alignItems: "center", justifyContent: "center" },
   label: { flex: 1, fontSize: 16 },

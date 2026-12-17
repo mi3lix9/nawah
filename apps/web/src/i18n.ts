@@ -72,6 +72,36 @@ export const webEn = {
   getCommand: "Get the command",
   runThis: "Run this on the computer, with T3 running.",
   botSettingsOf: "{name} settings",
+  // settings
+  profileOf: "Profile: {name}",
+  backToSettings: "Back to Settings",
+  displayName: "Display name",
+  activeSessions: "Active sessions",
+  passwordHint: "At least 8 characters. Changing it signs out your other sessions.",
+  enterCurrentPassword: "Enter your current password.",
+  lightOrDark: "Light or dark",
+  chatTheme: "Chat theme",
+  customTheme: "Custom theme",
+  previewAsk: "Did the build pass?",
+  previewAnswer: "Yes, all green. Shipping it now 🚀",
+  previewHi: "Hi! 👋",
+  previewHello: "Hello",
+  accentColor: "Accent color",
+  myBubbles: "My bubbles",
+  sameAsAccent: "Same as the accent",
+  wallpaper: "Wallpaper",
+  none: "None",
+  bubbleColor: "Bubble color {n}",
+  removeBubbleColor: "Remove bubble color {n}",
+  addBubbleColor: "Add bubble color",
+  wallpaperColor: "Wallpaper color {n}",
+  removeWallpaperColor: "Remove wallpaper color {n}",
+  addWallpaperColor: "Add wallpaper color",
+  addColor: "Add color",
+  rotateWallpaper: "Rotate wallpaper, now {deg}°",
+  themeJson: "Theme JSON",
+  applyTheme: "Apply theme",
+  themeNotJson: "That isn't theme JSON. Copy it from Copy theme JSON on any device.",
 } as const
 
 export const webAr: Translation<typeof webEn> = {
@@ -139,6 +169,35 @@ export const webAr: Translation<typeof webEn> = {
   getCommand: "احصل على الأمر",
   runThis: "شغّل هذا على الحاسوب وT3 يعمل.",
   botSettingsOf: "إعدادات {name}",
+  profileOf: "الملف الشخصي: {name}",
+  backToSettings: "العودة إلى الإعدادات",
+  displayName: "الاسم المعروض",
+  activeSessions: "الجلسات النشطة",
+  passwordHint: "8 أحرف على الأقل. تغييرها يسجّل خروجك من جلساتك الأخرى.",
+  enterCurrentPassword: "أدخل كلمة المرور الحالية.",
+  lightOrDark: "فاتح أو داكن",
+  chatTheme: "مظهر المحادثة",
+  customTheme: "مظهر مخصّص",
+  previewAsk: "هل نجح البناء؟",
+  previewAnswer: "نعم، كله سليم. سأنشره الآن 🚀",
+  previewHi: "أهلًا! 👋",
+  previewHello: "مرحبًا",
+  accentColor: "اللون الأساسي",
+  myBubbles: "فقاعات رسائلي",
+  sameAsAccent: "مثل اللون الأساسي",
+  wallpaper: "الخلفية",
+  none: "بلا",
+  bubbleColor: "لون الفقاعة {n}",
+  removeBubbleColor: "إزالة لون الفقاعة {n}",
+  addBubbleColor: "إضافة لون للفقاعة",
+  wallpaperColor: "لون الخلفية {n}",
+  removeWallpaperColor: "إزالة لون الخلفية {n}",
+  addWallpaperColor: "إضافة لون للخلفية",
+  addColor: "إضافة لون",
+  rotateWallpaper: "تدوير الخلفية، الآن {deg}°",
+  themeJson: "JSON المظهر",
+  applyTheme: "تطبيق المظهر",
+  themeNotJson: "هذا ليس JSON مظهر. انسخه من «نسخ JSON المظهر» على أي جهاز.",
 }
 
 /** Wraps outside text (a name, a Bot's summary) in Unicode isolates so its direction can't reorder the sentence around it. */
@@ -147,4 +206,5 @@ export const iso = (s: string) => `\u2068${s}\u2069`
 /** The web's own words and the ones shared with the phone app. */
 export const allEn = { ...clientEn, ...webEn }
 export const allAr = { ...clientAr, ...webAr }
+export type AllKey = keyof typeof allEn & string
 export const t = makeT(allEn, allAr)

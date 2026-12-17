@@ -10,6 +10,7 @@ import { Icon } from "../../components/ui.tsx"
 import { MemberAvatar } from "../../features/photo/photo.tsx"
 import { pageHref, SECTIONS } from "../../features/settings/sections.ts"
 import { Divider, Group, Page, Row } from "../../features/settings/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
 /** Settings (the web's settings): accounts, a profile card, then sections that open pages. */
@@ -25,14 +26,14 @@ export default function SettingsTab() {
   return (
     <Page top={top}>
       <Text accessibilityRole="header" style={[s.h1, { color: c.ink }]}>
-        Settings
+        {t("tabs.settings")}
       </Text>
       {account ? (
         <Group>
           <Row
-            label="Accounts"
+            label={t("me.accounts")}
             value={accounts.label(account)}
-            accessibilityLabel={`Accounts. Signed in as ${accounts.label(account)}`}
+            accessibilityLabel={t("me.accountsLabel", { name: accounts.label(account) })}
             onPress={() => router.push("/accounts")}
           />
         </Group>
@@ -40,7 +41,7 @@ export default function SettingsTab() {
       <Group>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Profile"
+          accessibilityLabel={t("mySettings.profile")}
           onPress={() => router.push(pageHref("profile"))}
           style={({ pressed }) => [s.profile, pressed && { backgroundColor: c.hover }]}
         >
@@ -57,7 +58,7 @@ export default function SettingsTab() {
           )}
           <View style={s.flex}>
             <Text numberOfLines={1} style={[s.name, { color: c.ink }]}>
-              {me?.person.displayName ?? "Loading…"}
+              {me?.person.displayName ?? t("common.loading")}
             </Text>
             {me ? (
               <Text numberOfLines={1} style={[s.sub, { color: c.muted }]}>
@@ -70,11 +71,11 @@ export default function SettingsTab() {
         </Pressable>
       </Group>
       {SECTIONS.map((section) => (
-        <Group key={section.title} title={section.title}>
+        <Group key={section.title} title={t(section.title)}>
           {section.rows.map((r, i) => (
             <Fragment key={r.page}>
               {i > 0 ? <Divider /> : null}
-              <Row icon={r.icon} label={r.label} onPress={() => router.push(pageHref(r.page))} />
+              <Row icon={r.icon} label={t(r.label)} onPress={() => router.push(pageHref(r.page))} />
             </Fragment>
           ))}
         </Group>
@@ -84,7 +85,7 @@ export default function SettingsTab() {
 }
 
 const s = StyleSheet.create({
-  h1: { fontSize: 30, fontWeight: "700", marginLeft: 4 },
+  h1: { fontSize: 30, fontWeight: "700", marginStart: 4 },
   profile: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16 },
   blank: { width: 60, height: 60, borderRadius: 30 },
   flex: { flex: 1, minWidth: 0 },

@@ -44,7 +44,7 @@ const icons = {
   backspace: { ios: "delete.left", android: "backspace" },
   clock: { ios: "clock", android: "schedule" },
 } satisfies Record<string, Extract<SymbolViewProps["name"], object>>
-const MIRRORED = new Set<keyof typeof icons>(["back", "send", "logout", "reply", "backspace"])
+const MIRRORED = new Set<keyof typeof icons>(["back", "send", "logout", "reply", "backspace", "chevronRight"])
 
 export const Icon = ({ name, size = 18, color }: { name: keyof typeof icons; size?: number; color?: string }) => {
   const c = useColors()

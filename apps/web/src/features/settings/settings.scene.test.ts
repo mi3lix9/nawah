@@ -10,6 +10,7 @@ import * as C from "../../app/commands.ts"
 import { Message } from "../../app/messages.ts"
 import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute, type SettingsPage, settingsHref } from "../../app/route.ts"
+import { applyLocale } from "../../platform/locale.ts"
 
 const T0 = 1_760_000_000_000
 const person: Person = {
@@ -250,4 +251,60 @@ describe("Settings › Chat › Theme", () => {
     const s = Story.start(App, { ...props, route: page("chat") }).given(signedIn(page("chat"), { chatTheme: sunset }))
     s.send(Message.ChangedTheme({ theme: "dark" })).expectExact(C.ApplyTheme.make({ mode: "dark", theme: sunset }))
   })
+})
+
+describe("Settings in Arabic", () => {
+  /** Runs like startup does: the page turns right to left, then English comes back after, pass or fail. */
+  const inArabic = <A, E, R>(root: { lang: string; dir: string }, effect: Effect.Effect<A, E, R>) =>
+    Effect.sync(() => applyLocale(root, "ar")).pipe(
+      Effect.andThen(effect),
+      Effect.ensuring(Effect.sync(() => applyLocale({ lang: "", dir: "" }, "en"))),
+    )
+
+  it.effect("the page is right to left; sections, page titles and Security read in Arabic", () => {
+    const root = { lang: "en", dir: "ltr" }
+    return inArabic(
+      root,
+      Effect.gen(function* () {
+        assert.deepStrictEqual(root, { lang: "ar", dir: "rtl" })
+        const s = yield* scene(page("security"), {
+          sessions: [thisOne, session("ses_2", null), session("ses_3", "Chrome on Linux")],
+        })
+        const list = HtmlLocator.role("navigation", { name: "الإعدادات" })
+        s.expect(list).toExist()
+        for (const section of ["أنت", "التطبيق", "البوتات", "الحساب"])
+          s.expect(Locator.inside(list, region(section))).toExist()
+        for (const title of ["الملف الشخصي", "الحالة", "محادثة", "اللغة", "حواسيبي", "بوتاتي", "الأمان"])
+          s.expect(Locator.inside(list, link(new RegExp(title)))).toExist()
+        s.expect(region("الأمان")).toExist()
+        s.expect(HtmlLocator.label("كلمة المرور الحالية")).toExist()
+        s.expect(button("تغيير كلمة المرور")).toExist()
+        s.expect(HtmlLocator.role("listitem", { name: "This browser" })).toHaveText(/هذا الجهاز/)
+        s.expect(button("تسجيل خروج جهاز غير معروف")).toExist()
+        // A device name comes from the server and stays as it is.
+        s.expect(button("تسجيل خروج Chrome on Linux")).toExist()
+        s.expect(button("تسجيل الخروج من كل الجلسات الأخرى")).toExist()
+        // Passwords that don't match: the error is in Arabic too.
+        s.type(HtmlLocator.label("كلمة المرور الحالية"), "old-pass-1")
+        s.type(HtmlLocator.label("كلمة المرور الجديدة"), "new-pass-1")
+        s.type(HtmlLocator.label("تأكيد كلمة المرور الجديدة"), "new-pass-2")
+        s.click(button("تغيير كلمة المرور"))
+        s.expect(alert).toHaveText("كلمتا المرور الجديدتان غير متطابقتين.")
+      }),
+    )
+  })
+
+  it.effect("Chat › Theme: modes and preset names in Arabic", () =>
+    inArabic(
+      { lang: "en", dir: "ltr" },
+      Effect.gen(function* () {
+        const s = yield* scene(page("chat"))
+        s.expect(region("محادثة")).toExist()
+        s.expect(HtmlLocator.role("radio", { name: "داكن" })).toExist()
+        s.expect(HtmlLocator.role("radio", { name: "فيروزي" })).toHaveAttribute("aria-checked", "true")
+        s.expect(HtmlLocator.role("radio", { name: "غروب" })).toExist()
+        s.expect(button("نسخ JSON المظهر")).toExist()
+      }),
+    ),
+  )
 })

@@ -7,6 +7,7 @@ import { toast, toastError } from "../../components/toast.tsx"
 import { Icon, StatusDot } from "../../components/ui.tsx"
 import { useBotsAndComputers } from "../../features/settings/hooks.ts"
 import { Divider, Group, Inset, Page } from "../../features/settings/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { radius, useColors } from "../../theme.ts"
 
 /** My computers: the ones running Bots, and a one-time command to connect another. */
@@ -20,14 +21,14 @@ export default function ComputersPage() {
   const copy = async (text: string) => {
     await Clipboard.setStringAsync(text)
     setCopied(true)
-    toast("Copied")
+    toast(t("common.copied"))
     setTimeout(() => setCopied(false), 3000)
   }
   const revoke = (connectorId: string, name: string) =>
-    Alert.alert(`Revoke ${name}?`, "Its Bots stop answering until you connect it again.", [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(t("me.revokeTitle", { name }), t("me.revokeBody"), [
+      { text: t("common.cancel"), style: "cancel" },
       {
-        text: "Revoke",
+        text: t("me.revoke"),
         style: "destructive",
         onPress: () =>
           void session.call("connectors.revoke", { connectorId: connectorId as never }).then(load, toastError),
@@ -36,10 +37,10 @@ export default function ComputersPage() {
 
   return (
     <Page>
-      <Group title="Computers">
+      <Group title={t("computers.list")}>
         {store.connectors.length === 0 ? (
           <Inset>
-            <Text style={[s.small, { color: c.muted }]}>No computers yet. Connect one to run Bots on it.</Text>
+            <Text style={[s.small, { color: c.muted }]}>{t("me.noComputers")}</Text>
           </Inset>
         ) : (
           store.connectors.map((k, i) => (
@@ -55,46 +56,51 @@ export default function ComputersPage() {
                     <StatusDot dot={k.online ? "online" : "offline"} size={8} />
                   </View>
                   <Text style={[s.tiny, { color: c.muted }]}>
-                    {`T3 ${k.t3Version} · ${k.online ? "online" : k.lastSeenAt ? `last seen ${rowTime(k.lastSeenAt, Date.now())}` : "never connected"}`}
+                    {t("me.computerLine", {
+                      version: k.t3Version,
+                      state: k.online
+                        ? t("me.online")
+                        : k.lastSeenAt
+                          ? t("me.lastSeen", { time: rowTime(k.lastSeenAt, Date.now()) })
+                          : t("me.neverConnected"),
+                    })}
                   </Text>
                 </View>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityLabel={`Revoke ${k.name}`}
+                  accessibilityLabel={t("me.revokeNamed", { name: k.name })}
                   onPress={() => revoke(k.id, k.name)}
                   style={[s.smallButton, { borderColor: c.ruleStrong }]}
                 >
-                  <Text style={[s.small, { color: c.danger, fontWeight: "500" }]}>Revoke</Text>
+                  <Text style={[s.small, { color: c.danger, fontWeight: "500" }]}>{t("me.revoke")}</Text>
                 </Pressable>
               </View>
             </Fragment>
           ))
         )}
       </Group>
-      <Group title="Connect">
+      <Group title={t("computers.connect")}>
         <Inset>
           {link ? (
             linkExpired ? (
               <View style={s.row}>
                 <Text accessibilityRole="text" style={[s.small, s.flex, { color: c.ink2 }]}>
-                  That command expired.
+                  {t("me.expired")}
                 </Text>
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => void connect()}
                   style={[s.smallButton, { borderColor: c.ruleStrong }]}
                 >
-                  <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>New command</Text>
+                  <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>{t("me.newCommand")}</Text>
                 </Pressable>
               </View>
             ) : (
               <View>
-                <Text style={[s.small, { color: c.ink2 }]}>
-                  {`Run this on the computer, with T3 running. The code works once, until ${timeLabel(link.expiresAt)}.`}
-                </Text>
+                <Text style={[s.small, { color: c.ink2 }]}>{t("me.runThis", { time: timeLabel(link.expiresAt) })}</Text>
                 <View style={[s.command, { backgroundColor: c.surface2 }]}>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.flex}>
-                    <Text selectable accessibilityLabel="Connector command" style={[s.code, { color: c.ink }]}>
+                    <Text selectable accessibilityLabel={t("me.connectorCommand")} style={[s.code, { color: c.ink }]}>
                       {link.command}
                     </Text>
                   </ScrollView>
@@ -104,7 +110,9 @@ export default function ComputersPage() {
                     style={[s.copy, { borderColor: c.ruleStrong, backgroundColor: c.bg }]}
                   >
                     <Icon name={copied ? "check" : "copy"} size={15} />
-                    <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>{copied ? "Copied" : "Copy"}</Text>
+                    <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>
+                      {copied ? t("common.copied") : t("me.copy")}
+                    </Text>
                   </Pressable>
                 </View>
               </View>
@@ -116,7 +124,7 @@ export default function ComputersPage() {
               style={[s.secondary, { borderColor: c.ruleStrong }]}
             >
               <Icon name="plus" size={16} color={c.ink} />
-              <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>Connect this computer</Text>
+              <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>{t("me.connect")}</Text>
             </Pressable>
           )}
         </Inset>
@@ -140,10 +148,10 @@ const s = StyleSheet.create({
     gap: 8,
     borderRadius: radius,
     padding: 8,
-    paddingLeft: 12,
+    paddingStart: 12,
     marginTop: 12,
   },
-  code: { fontFamily: "monospace", fontSize: 12 },
+  code: { fontFamily: "monospace", fontSize: 12, writingDirection: "ltr" },
   copy: {
     flexDirection: "row",
     alignItems: "center",
