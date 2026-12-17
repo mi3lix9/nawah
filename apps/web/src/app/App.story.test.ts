@@ -402,6 +402,46 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
     plain.expectNone()
   })
 
+  it("New thread in a room's Threads list: my next message there opens as a thread; Esc or ✕ cancels", () => {
+    const room = (m: Model): Model => ({
+      ...m,
+      store: { ...m.store, conversations: { c_room: roomView("c_room") }, messages: { c_room: [] } },
+    })
+    const r = AppRoute.Conversation({ params: { conversationId: "c_room" } })
+    const start = () => {
+      const panel = { conversationId: "c_room", closed: false, query: "" }
+      const s = signedIn(r, (m) => ({ ...room(m), ui: { ...m.ui, threadsPanel: panel } }))
+      s.send(Message.ClickedStartThread({ conversationId: "c_room" }))
+      s.expectExact(C.FocusComposer).resolve(C.FocusComposer, Message.Ignored())
+      assert.isNull(s.model.ui.threadsPanel)
+      assert.strictEqual(s.model.ui.startingThread, "c_room")
+      return s
+    }
+    const s = start()
+    // A reply in another thread doesn't start it.
+    s.send(
+      Message.Sent({ clientId: "s1-0", message: msg({ id: "m_r", conversationId: "c_room", threadRootId: "m0" }) }),
+    )
+    assert.isNull(s.model.ui.threadRootId)
+    s.send(Message.Sent({ clientId: "s1-1", message: msg({ id: "m_new", conversationId: "c_room" }) }))
+    assert.strictEqual(s.model.ui.threadRootId, "m_new")
+    assert.isNull(s.model.ui.startingThread)
+    s.expectExact(C.OpenThread).resolve(C.OpenThread, Message.Ignored())
+    // The one after it is a plain message again.
+    s.send(Message.ClickedCloseThread())
+    s.send(Message.Sent({ clientId: "s1-2", message: msg({ id: "m_next", conversationId: "c_room" }) }))
+    assert.isNull(s.model.ui.threadRootId)
+    assert.isNull(start().send(Message.PressedEscape()).model.ui.startingThread)
+    // Leaving the room cancels it; so does my message landing after I left.
+    const other = AppRoute.Conversation({ params: { conversationId: "c_other" } })
+    assert.isNull(start().send(Message.ChangedRoute({ route: other })).model.ui.startingThread)
+    const late = signedIn(other, (m) => ({ ...room(m), ui: { ...m.ui, startingThread: "c_room" } }))
+    late.send(Message.Sent({ clientId: "s1-3", message: msg({ id: "m_late", conversationId: "c_room" }) }))
+    assert.isNull(late.model.ui.startingThread)
+    assert.isNull(late.model.ui.threadRootId)
+    assert.isNull(start().send(Message.ClickedCancelStartThread()).model.ui.startingThread)
+  })
+
   it("New thread closes the panel and focuses the main composer", () => {
     const s = signedIn(botRoute, (m) => ({ ...m, ui: { ...m.ui, threadRootId: "m_busy" } }))
     s.send(Message.ClickedNewThread()).expectExact(C.FocusComposer)

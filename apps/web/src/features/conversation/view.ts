@@ -695,6 +695,28 @@ const ReplyStrip = (h: H, model: Model, draftKey: string) => {
     )
 }
 
+/** Above the room's composer after New thread: its next message opens as a thread; ✕ (or Esc) cancels. */
+const StartThreadStrip = (h: H, model: Model, draftKey: string) =>
+  model.ui.startingThread !== draftKey
+    ? null
+    : h.div
+        .attrs({ role: "status", "aria-label": t("threads.starting"), "data-starting-thread": "" })
+        .class(
+          "mb-1.5 flex items-center gap-2 rounded-md border-s-2 border-[var(--accent)] bg-[var(--surface-2)] py-1.5 ps-3 pe-1",
+        )
+        .children(
+          Icon(h, "thread", 16),
+          h.div
+            .class("flex min-w-0 flex-1 flex-col text-[13px] leading-snug")
+            .children(
+              h.span.class("font-semibold text-[var(--accent)]").children(t("threads.starting")),
+              h.span.class("truncate text-[var(--ink-2)]").children(t("threads.startingSub")),
+            ),
+          IconButton(h, { label: t("threads.cancelStart"), icon: "close", size: 16 })
+            .class("h-7 w-7 shrink-0")
+            .on("click", Message.ClickedCancelStartThread()),
+        )
+
 /** `b` continues `a`'s run: same author, same day, within 5 minutes, plain messages. */
 const runs = (a: ChatMessage, b: ChatMessage) =>
   a.authorId === b.authorId &&
@@ -1093,7 +1115,7 @@ export const Composer = (
             ),
           )
       : null,
-    full ? null : ReplyStrip(h, model, o.draftKey),
+    full ? null : [StartThreadStrip(h, model, o.draftKey), ReplyStrip(h, model, o.draftKey)],
     TooLong(h, draft),
     full
       ? // The full editor: a large panel over the page; the draft is the same one.
@@ -1104,7 +1126,7 @@ export const Composer = (
               "flex w-full max-w-3xl flex-col rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
             )
             // In the dialog, so the overlay doesn't hide which message this replies to.
-            .children(outside, ReplyStrip(h, model, o.draftKey), form),
+            .children(outside, StartThreadStrip(h, model, o.draftKey), ReplyStrip(h, model, o.draftKey), form),
         )
       : [outside, form],
   )

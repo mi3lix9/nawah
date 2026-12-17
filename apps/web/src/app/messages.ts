@@ -181,6 +181,8 @@ const ConversationMessages = {
   ChangedThreadTitle: { value: Schema.String },
   SubmittedThreadTitle: {},
   ClickedNewThread: {},
+  ClickedStartThread: { conversationId: Schema.String },
+  ClickedCancelStartThread: {},
   // Threads list, sidebar threads, thread state
   ClickedThreadsButton: { conversationId: Schema.String },
   /** "N more" under a Room in the sidebar: that room's Threads list. */

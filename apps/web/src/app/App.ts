@@ -507,6 +507,8 @@ export const App = Html.component({
           openThreadAfterNav: null,
           // "N more" in the sidebar opens the Threads list of a room it navigates to.
           threadsPanel: $.model.ui.threadsPanel?.conversationId === open ? $.model.ui.threadsPanel : null,
+          // New thread is for the room it was picked in; leaving it cancels.
+          startingThread: $.model.ui.startingThread === open ? $.model.ui.startingThread : null,
           threadMenu: false,
           openLastThread: true,
           menuFor: null,
@@ -668,6 +670,7 @@ export const App = Html.component({
       if (u.sheet) return $.evolve({ ui: { ...u, sheet: null } })
       if (u.newOpen) return $.evolve({ ui: { ...u, newOpen: false } })
       if (u.menuFor) return $.evolve({ ui: { ...u, menuFor: null } })
+      if (u.startingThread) return $.evolve({ ui: { ...u, startingThread: null } })
       if (u.editing) return $.evolve({ ui: { ...u, editing: null } })
       if (u.threadRename !== null) return $.evolve({ ui: { ...u, threadRename: null } })
       // A reply target is cancelled before its pane closes.
@@ -1209,17 +1212,27 @@ export const App = Html.component({
     Sent: ($, { clientId, message }) => {
       const model = sendSucceeded($.model, clientId, message)
       const kind = model.store.conversations[message.conversationId]?.conversation.kind
+      // New thread was picked here: this message starts it.
+      const starts = message.threadRootId === null && model.ui.startingThread === message.conversationId
       // A Bot answers in a thread under my message: open it so the reply streams in view.
       const opens =
         message.threadRootId === null &&
         message.conversationId === openConversationId(model) &&
-        ((kind === "bot-chat" && chatModeOf(model, message.conversationId) !== "single") ||
+        (starts ||
+          (kind === "bot-chat" && chatModeOf(model, message.conversationId) !== "single") ||
           mentionsBot(model.store, message))
-      if (!opens) return $.set(model)
+      // Sent after I left the room: it isn't opened, but it was the one that started the thread.
+      if (!opens) return $.set(starts ? { ...model, ui: { ...model.ui, startingThread: null } } : model)
       return $.set({
         ...model,
         store: { ...model.store, threads: { [message.id]: [], ...model.store.threads } },
-        ui: { ...model.ui, threadRootId: message.id, menuFor: null, alsoSendToRoom: false },
+        ui: {
+          ...model.ui,
+          threadRootId: message.id,
+          menuFor: null,
+          alsoSendToRoom: false,
+          startingThread: starts ? null : model.ui.startingThread,
+        },
       }).run(C.OpenThread.make({ rootId: message.id }))
     },
     FailedSend: ($, { clientId, reason }) => {
@@ -1339,6 +1352,11 @@ export const App = Html.component({
         C.RenameThread.make({ rootId: root.id, title: title || null }),
       )
     },
+    ClickedStartThread: ($, { conversationId }) =>
+      $.evolve({
+        ui: (u) => ({ ...u, startingThread: conversationId, threadsPanel: null, threadRootId: null }),
+      }).run(C.FocusComposer.make({ pane: "main" })),
+    ClickedCancelStartThread: ($) => $.evolve({ ui: (u) => ({ ...u, startingThread: null }) }),
     ClickedNewThread: ($) =>
       $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }).run(C.FocusComposer.make({ pane: "main" })),
     ToggledMessageMenu: ($, { messageId }) => {

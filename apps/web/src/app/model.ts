@@ -137,6 +137,8 @@ export const Ui = Schema.Struct({
   editing: Schema.NullOr(Schema.Struct({ messageId: Schema.String, body: Schema.String })),
   menuFor: Schema.NullOr(Schema.String),
   threadRootId: Schema.NullOr(Schema.String),
+  /** The conversation whose next top-level message opens as a thread (New thread in the Threads list). */
+  startingThread: Schema.NullOr(Schema.String),
   /** The header's Threads list: which conversation, the Active/Closed tab and the search. */
   threadsPanel: Schema.NullOr(
     Schema.Struct({ conversationId: Schema.String, closed: Schema.Boolean, query: Schema.String }),
@@ -355,6 +357,7 @@ export const initialUi = (
   editing: null,
   menuFor: null,
   threadRootId: null,
+  startingThread: null,
   membersOpen: true,
   membersPeek: false,
   memberCard: null,
