@@ -38,7 +38,7 @@ export const ThreadCrumb = (h: H, model: Model) => {
 
 /** The Room's title line: `# founders`. An open thread is named in the rooms sidebar, not here. */
 export const RoomCrumbs = (h: H, roomName: string) =>
-  h.h2
+  h.span
     .attrs({ "data-crumbs": "" })
     .class("flex min-w-0 items-center gap-1 text-[17px] font-semibold")
     .children(h.span.attr("dir", "auto").class("truncate").children(roomName))
