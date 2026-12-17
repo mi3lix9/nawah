@@ -721,3 +721,17 @@ describe("thread panel width", () => {
     assert.strictEqual(t.model.ui.threadWidth, 900)
   })
 })
+
+describe("the emoji panel", () => {
+  it("closes when I go to another chat or thread, so Escape isn't spent on a hidden panel", () => {
+    const opened = () => signedIn().send(Message.ToggledEmoji({ key: "c1" }))
+    const nav = opened().send(Message.Navigated())
+    assert.isNull(nav.model.ui.emoji)
+    const thread = opened()
+    thread.send(Message.ClickedOpenThread({ rootId: "m1" }))
+    thread.keepPending(C.OpenThread)
+    assert.isNull(thread.model.ui.emoji)
+    const closed = opened().send(Message.ClickedCloseThread())
+    assert.isNull(closed.model.ui.emoji)
+  })
+})

@@ -140,3 +140,91 @@ describe("a picked mention", () => {
     }),
   )
 })
+
+describe("the emoji panel", () => {
+  const button = HtmlLocator.role("button", { name: "Emoji" })
+  const panel = HtmlLocator.role("dialog", { name: "Emoji" })
+
+  it.effect("opens from the composer and closes on Escape", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      s.given(open({}))
+      s.expectMount(editor(""))
+      s.expect(button).toHaveAttribute("aria-expanded", "false")
+      s.expect(panel).toBeAbsent()
+      s.click(button)
+      s.expect(button).toHaveAttribute("aria-expanded", "true")
+      s.expect(HtmlLocator.role("searchbox", { name: "Search emoji" })).toExist()
+      s.expect(HtmlLocator.role("tab", { name: "Smileys & people" })).toHaveAttribute("aria-selected", "true")
+      s.expect(HtmlLocator.role("tab", { name: "Recent" })).toBeAbsent()
+      s.fireDocument("keydown", { key: "Escape" })
+      s.expect(panel).toBeAbsent()
+    }),
+  )
+
+  it.effect("a picked emoji goes in at the caret, the caret after it, and the panel stays open", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      s.given(open({ drafts: { c1: "hi there" }, selection: { key: "c1", start: 2, end: 2, x: 0, y: 0 } }))
+      s.expectMount(editor("hi there", { sel: { start: 2, end: 2 } }))
+        .click(button)
+        .click(HtmlLocator.role("button", { name: "😂" }))
+        .resolve(C.SaveRecentEmoji, Message.Ignored())
+        .expectMount(editor("hi😂 there", { sel: { start: 4, end: 4 } }))
+      s.expect(panel).toExist()
+    }),
+  )
+
+  it.effect("search filters, and says when nothing matches", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const search = HtmlLocator.role("searchbox", { name: "Search emoji" })
+      s.given(open({}))
+      s.expectMount(editor(""))
+      s.click(button).type(search, "pizza")
+      s.expect(HtmlLocator.role("button", { name: "🍕" })).toExist()
+      s.expect(HtmlLocator.role("button", { name: "😀" })).toBeAbsent()
+      s.type(search, "zzzz")
+      s.expect(panel).toHaveText(/No emoji found/)
+    }),
+  )
+
+  it.effect("a picked emoji shows in a Recent tab", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      s.given(open({}))
+      s.expectMount(editor(""))
+      s.click(button).click(HtmlLocator.role("tab", { name: "Food & drink" }))
+      s.click(HtmlLocator.role("button", { name: "🍕" })).resolve(C.SaveRecentEmoji, Message.Ignored())
+      s.click(HtmlLocator.role("tab", { name: "Recent" }))
+      s.expect(HtmlLocator.role("tab", { name: "Recent" })).toHaveAttribute("aria-selected", "true")
+      s.expect(HtmlLocator.role("button", { name: "🍕" })).toExist()
+    }),
+  )
+
+  it.effect("the first pick keeps the category open, so a second can follow", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      s.given(open({}))
+      s.expectMount(editor(""))
+      s.click(button)
+        .click(HtmlLocator.role("button", { name: "😂" }))
+        .resolve(C.SaveRecentEmoji, Message.Ignored())
+      s.expect(HtmlLocator.role("tab", { name: "Smileys & people" })).toHaveAttribute("aria-selected", "true")
+      s.expect(HtmlLocator.role("button", { name: "😀" })).toExist()
+    }),
+  )
+
+  it.effect("Enter in the search doesn't send the draft", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const search = HtmlLocator.role("searchbox", { name: "Search emoji" })
+      s.given(open({ drafts: { c1: "hi" } }))
+      s.expectMount(editor("hi"))
+      s.click(button).type(search, "pizza")
+      s.fire(search, "keydown", { key: "Enter" })
+      s.expect(search).toHaveValue("pizza")
+      s.expectMount(editor("hi"))
+    }),
+  )
+})

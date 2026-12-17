@@ -9,7 +9,17 @@ import {
 import { Effect, Schema, Stream } from "effect"
 import { Command, Component, Router, Subscription } from "effect/ui"
 import { Html, HtmlSubscription } from "effect/ui/html"
-import { applyBootstrap, applyFormat, applyLive, expireTyping, markConversationRead, sameId } from "@nawah/client"
+import {
+  applyBootstrap,
+  applyFormat,
+  EMOJI_CATEGORIES,
+  insertAt,
+  pushRecent,
+  applyLive,
+  expireTyping,
+  markConversationRead,
+  sameId,
+} from "@nawah/client"
 import { NawahClient } from "@nawah/client"
 import {
   BOT_FORM_ERROR,
@@ -172,7 +182,10 @@ const signedOut = (model: ModelT): ModelT => ({
   boot: "signed-out",
   connection: "connecting",
   store: emptyStore,
-  ui: initialUi(model.ui.sessionId, model.ui.theme, model.ui.listWidth, model.ui.threadWidth),
+  ui: {
+    ...initialUi(model.ui.sessionId, model.ui.theme, model.ui.listWidth, model.ui.threadWidth),
+    recentEmoji: model.ui.recentEmoji,
+  },
 })
 
 const isMain = (event: LiveEvent) =>
@@ -196,6 +209,7 @@ export const App = Html.component({
     windowWidth: Schema.Number,
     mobile: Schema.Boolean,
     t3: Schema.Boolean,
+    recentEmoji: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
   model: Model,
   message: Message,
@@ -346,6 +360,7 @@ export const App = Html.component({
       ),
     PressedEscape: ($) => {
       const u = $.model.ui
+      if (u.emoji) return $.evolve({ ui: { ...u, emoji: null } })
       if (u.fullEditor) return $.evolve({ ui: { ...u, fullEditor: null } })
       if (u.sheet) return $.evolve({ ui: { ...u, sheet: null } })
       if (u.menuFor) return $.evolve({ ui: { ...u, menuFor: null } })
@@ -364,7 +379,7 @@ export const App = Html.component({
       $.model.ui.toast?.id === id ? $.evolve({ ui: (u) => ({ ...u, toast: null }) }) : $.model,
     ClickedDismissToast: ($) => $.evolve({ ui: (u) => ({ ...u, toast: null }) }),
     Ignored: ($) => $.model,
-    Navigated: ($) => $.model,
+    Navigated: ($) => ($.model.ui.emoji ? $.evolve({ ui: (u) => ({ ...u, emoji: null }) }) : $.model),
 
     // ---- groups ---------------------------------------------------------------------
     LoadedGroup: ($, { view }) => {
@@ -621,6 +636,31 @@ export const App = Html.component({
     },
     ToggledFullEditor: ($, { key }) =>
       $.evolve({ ui: (u) => ({ ...u, fullEditor: u.fullEditor === key ? null : key }) }),
+    ToggledEmoji: ($, { key }) =>
+      $.evolve({
+        ui: (u) => ({
+          ...u,
+          emoji:
+            u.emoji?.key === key
+              ? null
+              : { key, query: "", tab: u.recentEmoji.length > 0 ? "recent" : EMOJI_CATEGORIES[0]!.id },
+        }),
+      }),
+    ChangedEmojiQuery: ($, { value }) =>
+      $.evolve({ ui: (u) => ({ ...u, emoji: u.emoji && { ...u.emoji, query: value } }) }),
+    PickedEmojiTab: ($, { tab }) =>
+      $.evolve({ ui: (u) => ({ ...u, emoji: u.emoji && { ...u.emoji, query: "", tab } }) }),
+    ClosedEmoji: ($) => $.evolve({ ui: (u) => ({ ...u, emoji: null }) }),
+    PickedEmoji: ($, { key, char }) => {
+      const at = $.model.ui.selection
+      const r = insertAt($.model.ui.drafts[key] ?? "", at?.key === key ? at : null, char)
+      const model = changeDraft($.model, key, r.text)
+      const recentEmoji = pushRecent(model.ui.recentEmoji, char)
+      return $.set({
+        ...model,
+        ui: { ...model.ui, recentEmoji, selection: { key, x: at?.x ?? 0, y: at?.y ?? 0, ...r.sel } },
+      }).run(C.SaveRecentEmoji.make({ recent: recentEmoji }))
+    },
     SubmittedDraft: ($, { draftKey }) => {
       const target = draftTarget($.model, draftKey)
       if (!target) return $.model
@@ -660,9 +700,16 @@ export const App = Html.component({
       }),
     ClickedOpenThread: ($, { rootId }) =>
       $.evolve({
-        ui: (u) => ({ ...u, threadRootId: rootId, threadRename: null, menuFor: null, alsoSendToRoom: false }),
+        ui: (u) => ({
+          ...u,
+          threadRootId: rootId,
+          threadRename: null,
+          menuFor: null,
+          alsoSendToRoom: false,
+          emoji: null,
+        }),
       }).run(C.OpenThread.make({ rootId })),
-    ClickedCloseThread: ($) => $.evolve({ ui: (u) => ({ ...u, threadRootId: null, threadRename: null }) }),
+    ClickedCloseThread: ($) => $.evolve({ ui: (u) => ({ ...u, threadRootId: null, threadRename: null, emoji: null }) }),
     ClickedRenameThread: ($) => {
       const root = rootOf($.model)
       return root

@@ -504,6 +504,16 @@ export const SaveThreadWidth = Command.make("SaveThreadWidth", { args: { width: 
   }),
 )
 
+export const SaveRecentEmoji = Command.make(
+  "SaveRecentEmoji",
+  { args: { recent: Schema.Array(Schema.String) } },
+  ({ recent }) =>
+    Effect.sync(() => {
+      writePref("emoji.recent", JSON.stringify(recent))
+      return Message.Ignored()
+    }),
+)
+
 export const SaveListWidth = Command.make("SaveListWidth", { args: { width: Schema.Number } }, ({ width }) =>
   Effect.sync(() => {
     writePref("listWidth", String(width))

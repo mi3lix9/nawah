@@ -64,6 +64,10 @@ export const Ui = Schema.Struct({
   ),
   /** The draft key whose composer is open as the full editor. */
   fullEditor: Schema.NullOr(Schema.String),
+  /** The open emoji panel: its draft key, search and tab ("recent" or a category id; null is the first). */
+  emoji: Schema.NullOr(Schema.Struct({ key: Schema.String, query: Schema.String, tab: Schema.String })),
+  /** Emojis I picked, newest first; kept on this device. */
+  recentEmoji: Schema.Array(Schema.String),
   mentionIndex: Schema.Number,
   pending: Schema.Record(Schema.String, Pending),
   editing: Schema.NullOr(Schema.Struct({ messageId: Schema.String, body: Schema.String })),
@@ -156,6 +160,8 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number, th
   alsoSendToRoom: false,
   selection: null,
   fullEditor: null,
+  emoji: null,
+  recentEmoji: [],
   mentionIndex: 0,
   pending: {},
   editing: null,
@@ -202,6 +208,7 @@ export const initialModel = (o: {
   readonly windowWidth: number
   readonly mobile: boolean
   readonly t3: boolean
+  readonly recentEmoji?: ReadonlyArray<string> | undefined
 }): Model => ({
   boot: "checking",
   connection: "connecting",
@@ -211,5 +218,5 @@ export const initialModel = (o: {
   t3: o.t3,
   store: emptyStore,
   auth: { mode: "sign-in", email: "", password: "", handle: "", displayName: "", error: null, busy: false },
-  ui: initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth),
+  ui: { ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth), recentEmoji: o.recentEmoji ?? [] },
 })
