@@ -24,7 +24,8 @@ export const RoomView = ({ view, room }: { view: GroupView; room: Room }) => {
                 headerBackVisible: false,
                 headerLeft: () => <SelectionCancel />,
                 headerTitle: () => <SelectionTitle count={selected.length} />,
-                headerRight: undefined,
+                // A function, not undefined: undefined may leave the previous right item in place.
+                headerRight: () => null,
               }
             : {
                 headerBackVisible: true,

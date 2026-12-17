@@ -1,6 +1,6 @@
 import { forwardTargets } from "@nawah/client"
 import { router } from "expo-router"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native"
 import { useSession, useSessionState } from "../bridge/provider.tsx"
 import { toastError } from "../components/toast.tsx"
@@ -21,9 +21,10 @@ export default function Forward() {
   const [query, setQuery] = useState("")
   const [names, setNames] = useState<"show" | "hide">("show")
   const [busy, setBusy] = useState(false)
-  // A ref, not `busy`: two taps in one frame both see busy false. One clientId per picker, so a retry is idempotent.
+  // A ref, not `busy`: two taps in one frame both see busy false. One clientId per choice of sender names, so a
+  // retry is idempotent but a retry with the other choice is a new forward (the server keeps the first copies' labels).
   const sending = useRef(false)
-  const clientId = useRef(newClientId()).current
+  const clientId = useMemo(() => newClientId(), [names])
 
   // Rooms of Groups not opened yet: load them so every Room is a target.
   useEffect(() => {
