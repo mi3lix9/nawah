@@ -7,7 +7,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import type { Session } from "../../bridge/session.ts"
 import { toast } from "../../components/toast.tsx"
-import { Avatar, Icon } from "../../components/ui.tsx"
+import { WhoAvatar } from "../../components/photo.tsx"
+import { Icon } from "../../components/ui.tsx"
 import { inboxTarget } from "../../features/inbox/target.ts"
 import { useColors } from "../../theme.ts"
 
@@ -106,7 +107,7 @@ export default function Inbox() {
               ]}
             >
               <View>
-                <Avatar name={who.name} color={who.color} bot={who.bot} size={40} />
+                <WhoAvatar who={who} size={40} />
                 <View style={[s.kind, { backgroundColor: c.bg, borderColor: c.rule }]}>
                   <Icon name={k.icon} size={12} color={item.kind === "approval" ? c.warn : c.accent} />
                 </View>

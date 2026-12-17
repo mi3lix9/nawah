@@ -15,7 +15,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { Keyboard, Pressable, StyleSheet, Switch, Text, type TextInputInstance, View } from "react-native"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { toast } from "../../components/toast.tsx"
-import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
+import { WhoAvatar } from "../../components/photo.tsx"
+import { BotBadge, Icon } from "../../components/ui.tsx"
 import { useColors } from "../../theme.ts"
 import { useActions } from "./hooks.ts"
 import { draftKey, drafts } from "./local.ts"
@@ -129,7 +130,7 @@ export const Composer = (p: {
               onPress={() => q && setDraft(applyMention(draft, q.start, w.handle))}
               style={({ pressed }) => [s.mention, pressed && { backgroundColor: c.selected }]}
             >
-              <Avatar name={w.name} color={w.color} size={26} bot={w.bot} />
+              <WhoAvatar who={w} size={26} />
               <Text style={[s.mentionName, { color: c.ink }]}>{w.name}</Text>
               {w.bot ? <BotBadge /> : null}
               <Text style={{ color: c.muted, fontSize: 14 }}>@{w.handle}</Text>

@@ -16,7 +16,9 @@ export default function ProfilePage() {
   const session = useSession()
   const { store } = useSessionState()
   const me = store.me
-  const [name, setName] = useState(me?.person.displayName ?? "")
+  // null until edited: the field follows my name, even when it loads after the page opens.
+  const [edited, setName] = useState<string | null>(null)
+  const name = edited ?? me?.person.displayName ?? ""
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   if (!me) return <Page>{null}</Page>

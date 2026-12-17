@@ -1,5 +1,5 @@
-import { personPhotoKey } from "@nawah/client"
-import type { GroupPhoto, Person } from "@nawah/contracts"
+import { personPhotoKey, type Who } from "@nawah/client"
+import type { GroupPhoto, Person, PersonId } from "@nawah/contracts"
 import type { Dot } from "@nawah/ui/names"
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator"
 import * as ImagePicker from "expo-image-picker"
@@ -52,6 +52,13 @@ export const PersonAvatar = ({ person, size, dot }: { person: Person; size: numb
   const session = useSession()
   const photo = usePhoto(personPhotoKey(person), () => session.call("people.photo", { personId: person.id }))
   return <Avatar name={person.displayName} color={person.avatarColor} size={size} dot={dot} photo={photo} />
+}
+
+/** A message author or mention candidate: a person's photo when they have one, else their initials (or the Bot icon). */
+export const WhoAvatar = ({ who, size }: { who: Who; size: number }) => {
+  const session = useSession()
+  const photo = usePhoto(personPhotoKey(who), () => session.call("people.photo", { personId: who.id as PersonId }))
+  return <Avatar name={who.name} color={who.color} bot={who.bot} size={size} photo={photo} />
 }
 
 /** Square crop in the picker, then 512 px JPEG, lowering quality until it fits the server's 512 KB. */
