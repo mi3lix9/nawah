@@ -84,6 +84,7 @@ export const handlers = Effect.gen(function* () {
           inConversation(conversationId).MarkDelivered({ actor: me, conversationId, seq }).pipe(dieCluster),
         { concurrency: 10, discard: true },
       ),
+    "conversations.markAllDelivered": () => conversations.markAllDelivered(me),
     "conversations.typing": ({ conversationId }) =>
       conversations.require(conversationId, me).pipe(
         Effect.andThen(conversations.participantPersons(conversationId)),

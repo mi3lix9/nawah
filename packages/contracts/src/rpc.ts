@@ -144,9 +144,7 @@ export class NawahRpcs extends RpcGroup.make(
   rpc(
     "conversations.markDelivered",
     {
-      marks: Schema.Array(Schema.Struct({ conversationId: ConversationId, seq: Seq })).check(
-        Schema.isMaxLength(100),
-      ),
+      marks: Schema.Array(Schema.Struct({ conversationId: ConversationId, seq: Seq })).check(Schema.isMaxLength(100)),
     },
     Schema.Void,
   ),

@@ -642,6 +642,11 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       fake.config.startError = "This project has no thread yet. Start one in T3."
       yield* send(owner.id, chat.id, "hello")
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "failed")
+      // The state is saved before the Finalize effect writes the reply, so wait for that too.
+      yield* waitFor(
+        everything(owner, chat.id).pipe(Effect.map((ms) => ms.find((m) => m.kind === "bot-reply"))),
+        (m) => m?.streaming === false,
+      )
       const reply = (yield* everything(owner, chat.id)).find((m) => m.kind === "bot-reply")!
       expect(reply).toMatchObject({
         body: "Couldn't start this turn: This project has no thread yet. Start one in T3.",

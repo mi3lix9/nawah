@@ -7,6 +7,7 @@ import { accounts } from "./0006_accounts.ts"
 import { groupsOnly } from "./0007_groups_only.ts"
 import { threadTitles } from "./0008_thread_titles.ts"
 import { receipts } from "./0009_receipts.ts"
+import { receiptLogPruneIndex } from "./0010_receipt_log_prune_index.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -18,4 +19,5 @@ export const migrations = {
   "0007_groups_only": groupsOnly,
   "0008_thread_titles": threadTitles,
   "0009_receipts": receipts,
+  "0010_receipt_log_prune_index": receiptLogPruneIndex,
 }

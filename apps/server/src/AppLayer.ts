@@ -11,6 +11,7 @@ import { ConnectorRegistry } from "./connectors/ConnectorRegistry.ts"
 import { ConnectorService } from "./connectors/ConnectorService.ts"
 import { ConversationEntityLayer } from "./conversations/Conversation.ts"
 import { ConversationService } from "./conversations/ConversationService.ts"
+import { ReceiptPruner } from "./conversations/ReceiptPruner.ts"
 import { ClusterSql } from "./db/Db.ts"
 import { LiveEvents } from "./events/LiveEvents.ts"
 import { GroupService } from "./groups/GroupService.ts"
@@ -60,7 +61,13 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(db),
   )
   // The hooks start Bot turns, so they need the cluster's `Sharding`, which the next layer provides.
-  return Layer.mergeAll(ConversationEntityLayer, PresenceEntityLayer, BotEntityLayer, PresenceReset).pipe(
+  return Layer.mergeAll(
+    ConversationEntityLayer,
+    PresenceEntityLayer,
+    BotEntityLayer,
+    PresenceReset,
+    ReceiptPruner,
+  ).pipe(
     Layer.provide(BotMessageHooks),
     Layer.provideMerge(clusterLive(options?.shardingConfig)),
     Layer.provideMerge(services),

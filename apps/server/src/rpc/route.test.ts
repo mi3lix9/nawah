@@ -3,8 +3,10 @@ import { Effect, Exit, Fiber, Stream } from "effect"
 import { expect } from "vitest"
 import { connect } from "../../scripts/client.ts"
 import { baseUrl, Server } from "../../test/httpServer.ts"
-import { signedUp } from "../../test/support.ts"
+import { send, signedUp } from "../../test/support.ts"
 import { AuthService } from "../auth/AuthService.ts"
+import { ConversationService } from "../conversations/ConversationService.ts"
+import { GroupService } from "../groups/GroupService.ts"
 
 it.layer(Server, { timeout: 60_000 })("the /rpc socket follows its session", (it) => {
   it.effect("signing out closes the person's open socket: its stream ends and its next call fails", () =>
@@ -36,6 +38,25 @@ it.layer(Server, { timeout: 60_000 })("the /rpc socket follows its session", (it
         yield* client["me.heartbeat"]({ clientId: "tab-0", idle: true })
         const error = yield* Effect.flip(client["me.heartbeat"]({ clientId: "tab-8", idle: false }))
         expect(error).toMatchObject({ _tag: "Invalid" })
+      }),
+    ),
+  )
+
+  it.effect("conversations.markAllDelivered over the socket delivers my rooms and nobody else's", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const url = yield* baseUrl
+        const ann = yield* signedUp("ann")
+        const ben = yield* signedUp("ben")
+        const { room } = yield* (yield* GroupService).create(ann.person.id, "Team", "general", [ben.person.id])
+        yield* send(ann.person.id, room.conversationId, "hi")
+        const client = yield* connect(url, ben.token)
+        yield* client["conversations.markAllDelivered"]({})
+        const seen = yield* (yield* ConversationService).get(ann.person.id, room.conversationId)
+        expect(seen.receipts.find((r) => (r.memberId as string) === ben.person.id)).toMatchObject({
+          deliveredSeq: 1,
+          readSeq: 0,
+        })
       }),
     ),
   )
