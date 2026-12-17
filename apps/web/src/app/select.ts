@@ -37,7 +37,7 @@ export {
   type Who,
 } from "@nawah/client"
 
-/** The open Group shows its rooms sidebar (w-64, 256 px) once it has 2+ rooms. */
+/** The open Group shows its rooms sidebar (the list width less the rail) once it has 2+ rooms. */
 export const roomsShown = (model: Model) => {
   const route = model.route
   const group = route._tag === "Group" || route._tag === "Room" ? model.store.groups[route.params.groupId] : undefined
@@ -56,9 +56,12 @@ export const listCollapsed = (model: Model) => !model.mobile && !listKeptOpen(mo
 /** The width the chat list takes in the layout. */
 export const listShownWidth = (model: Model) => (listCollapsed(model) ? RAIL_WIDTH : model.ui.listWidth)
 
+/** The rooms (or Bot threads, Settings) column beside the rail: rail + column = the pinned list's width. */
+export const roomsWidth = (model: Model) => (roomsShown(model) ? model.ui.listWidth - RAIL_WIDTH : 0)
+
 /** The thread panel's width: at least 320 px, at most what leaves the main pane 360 px beside the list and rooms. */
 export const fitThreadWidth = (model: Model, width: number) => {
-  const cap = model.windowWidth - listShownWidth(model) - (roomsShown(model) ? 256 : 0) - 360
+  const cap = model.windowWidth - listShownWidth(model) - roomsWidth(model) - 360
   return Math.round(Math.max(320, Math.min(width, cap)))
 }
 

@@ -40,6 +40,9 @@ const mobilePane = (model: Model, multiRoom: boolean) => {
   }
 }
 
+/** A column beside the rail (rooms, Bot threads, Settings): rail + column = the pinned list's width (desktop). */
+const COLUMN = "flex min-h-0 w-64 shrink-0 flex-col md:w-[calc(var(--list-w)-72px)]"
+
 const routeId = (route: Model["route"]) =>
   route._tag === "Conversation"
     ? route.params.conversationId
@@ -122,7 +125,7 @@ export const view = (h: H, model: Model) => {
         "data-rail": collapsed ? "collapsed" : "open",
       })
       .class("sidebar relative z-20 flex min-h-0 shrink-0 flex-col", model.ui.dragging && "sidebar-still")
-      .style({ width: `${collapsed ? RAIL_WIDTH : model.ui.listWidth}px`, "--list-w": `${model.ui.listWidth}px` })
+      .style({ width: `${collapsed ? RAIL_WIDTH : model.ui.listWidth}px` })
       .children(
         h.div
           .class(
@@ -161,8 +164,13 @@ export const view = (h: H, model: Model) => {
   // The wallpaper fills the window behind every pane; pages that aren't a chat sit on one card over it (desktop).
   const plainPage = ["Settings", "SettingsPage", "Me", "Join"].includes(route._tag)
   // The rail and a second column as one glass card (desktop); on the phone the card steps aside (display: contents).
+  // Every page uses this one card, so the sidebar looks the same everywhere: a 72px rail, and a second column (if any)
+  // that makes rail + column the pinned list's width, the same width the peek opens to.
   const card = (side: View.Input<Message>) =>
-    h.div.class("group-card enter-slide").children(h.div.class("group-card-body").children(listPanes, side))
+    h.div
+      .class("group-card enter-slide")
+      .style({ "--list-w": `${model.ui.listWidth}px` })
+      .children(h.div.class("group-card-body").children(listPanes, side))
 
   return h.div.class("chat-wallpaper flex h-full min-h-0 flex-col").children(
     h.div
@@ -176,7 +184,7 @@ export const view = (h: H, model: Model) => {
             card(
               (model.mobile ? h.aside.onMount(edgeBack) : h.aside)
                 .attrs({ "aria-label": t("groupRooms", { name: group.group.name }), "data-pane": "rooms" })
-                .class("flex min-h-0 w-64 shrink-0 flex-col max-md:bg-[var(--glass-bg)] max-md:backdrop-blur-xl")
+                .class(COLUMN, " max-md:bg-[var(--glass-bg)] max-md:backdrop-blur-xl")
                 .children(RoomsSidebar(h, model, group)),
             )
           : botThreads
@@ -189,7 +197,7 @@ export const view = (h: H, model: Model) => {
                     }),
                     "data-pane": "rooms",
                   })
-                  .class("flex min-h-0 w-64 shrink-0 flex-col max-md:hidden")
+                  .class(COLUMN, " max-md:hidden")
                   .children(BotThreadsSidebar(h, model, openConversationId(model)!)),
               )
             : settings
@@ -197,7 +205,7 @@ export const view = (h: H, model: Model) => {
                 card(
                   (model.mobile ? h.aside.onMount(edgeBack) : h.aside)
                     .attrs({ "aria-label": t("tabs.settings"), "data-pane": "rooms" })
-                    .class("flex min-h-0 w-64 shrink-0 flex-col max-md:bg-[var(--bg)]")
+                    .class(COLUMN, " max-md:bg-[var(--bg)]")
                     .children(
                       SettingsNav(h, model),
                       settingsRoute(route)?.page === null
@@ -205,7 +213,7 @@ export const view = (h: H, model: Model) => {
                         : null,
                     ),
                 )
-              : listPanes,
+              : card(null),
         (model.mobile ? h.main.onMount(edgeBack) : h.main)
           .attr("data-pane", "main")
           .class("flex min-h-0 min-w-0 flex-1 flex-col", plainPage && "page-card")

@@ -48,18 +48,19 @@ const signedIn = (route: Model["route"]): Model => {
 const row = HtmlLocator.role("link", { name: /^Sara/ })
 
 describe("the chat list sidebar", () => {
-  it.effect("New is the list's first row, and the rail's last item above me", () =>
+  it.effect("New sits at the bottom, outside the list, on the rail too", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.Home() })
       s.given(signedIn(AppRoute.Home()))
       const nav = HtmlLocator.role("navigation", { name: "Chats" })
       const newRow = HtmlLocator.role("button", { name: "New Chat, Group or Bot" })
-      s.expect(Locator.inside(nav, newRow)).toExist()
+      s.expect(newRow).toExist()
+      s.expect(Locator.inside(nav, newRow)).toBeAbsent()
       const route = AppRoute.Conversation({ params: { conversationId: "c1" } })
       ackComposers(s, signedIn(route))
       s.expect(Locator.attr("data-rail", "collapsed")).toExist()
-      s.expect(Locator.inside(nav, newRow)).toBeAbsent()
       s.expect(newRow).toExist()
+      s.expect(Locator.inside(nav, newRow)).toBeAbsent()
     }),
   )
 
@@ -97,11 +98,14 @@ describe("the chat list sidebar", () => {
     }),
   )
 
-  it.effect("top is the title; search and its filter sit above the list", () =>
+  it.effect("top is the search with its filter, beside the toggle; no title", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.Home() })
       s.given(signedIn(AppRoute.Home()))
-      s.expect(HtmlLocator.role("heading", { name: "Chats" })).toExist()
+      s.expect(HtmlLocator.role("heading", { name: "Chats" })).toBeAbsent()
+      s.expect(
+        Locator.inside(Locator.tag("header"), HtmlLocator.role("searchbox", { name: "Find a chat or Group" })),
+      ).toExist()
       s.expect(HtmlLocator.role("link", { name: /^Inbox/ })).toBeAbsent()
       s.expect(HtmlLocator.role("searchbox", { name: "Find a chat or Group" })).toExist()
       s.expect(HtmlLocator.role("button", { name: "New Chat, Group or Bot" })).toExist()
@@ -124,29 +128,16 @@ describe("the chat list sidebar", () => {
     }),
   )
 
-  it.effect("the rail leads to Chats with its count; its peek has the search, New and the account", () =>
+  it.effect("the rail and its peek are the same list as the pinned one: search, New, account", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.Settings() })
       s.given(signedIn(AppRoute.Settings()))
       const pane = Locator.attr("data-pane", "list")
       s.expect(Locator.attr("data-rail", "collapsed")).toExist()
-      // The rail's rows carry a tooltip; the phone's tab bar (hidden here by CSS) has the same names without one.
-      const chats = Locator.and(HtmlLocator.role("link", { name: "Chats, 1 unread" }), Locator.attr("title"))
-      s.expect(chats).toHaveAttribute("href", AppRoute.Home.href())
-      s.expect(chats).toHaveAttribute("aria-current", false)
-      // The peek's rows: the search and New fill the toggle's row (shown by CSS on hover), the account stays at the foot.
       s.expect(Locator.inside(pane, HtmlLocator.role("searchbox", { name: "Find a chat or Group" }))).toExist()
       s.expect(Locator.inside(pane, HtmlLocator.role("button", { name: "New Chat, Group or Bot" }))).toExist()
       s.expect(Locator.inside(pane, Locator.attr("data-account-trigger"))).toExist()
-      // No second title: the rail's Chats row names it.
-      s.expect(HtmlLocator.role("heading", { name: "Chats" })).toBeAbsent()
-    }),
-  )
-
-  it.effect("the full list has no rail rows", () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.Home() })
-      s.given(signedIn(AppRoute.Home()))
+      // No extra rail-only Chats link above the avatars.
       s.expect(Locator.and(HtmlLocator.role("link", { name: /^Chats/ }), Locator.attr("title"))).toBeAbsent()
     }),
   )

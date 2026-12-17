@@ -7,11 +7,12 @@ import { BotBadge, Button, Icon, IconButton } from "@nawah/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
+import { AppRoute } from "../../app/route.ts"
 import { Busy, type Model } from "../../app/model.ts"
 import { botStateWords, runningTurn, threadName } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { Composer, PendingRow } from "../conversation/view.ts"
-import { ThreadCrumb, TopBar } from "../conversation/topbar.ts"
+import { BackPill, ChatTitle, ThreadCrumb, TopBar } from "../conversation/topbar.ts"
 import { pendingIn } from "../conversation/update.ts"
 import { BotAvatar } from "../group/photo.ts"
 import { ThreadMenuButton } from "../thread/threads.ts"
@@ -80,11 +81,7 @@ export const BotThreadList = (h: H, model: Model, conversationId: string) => {
       .on("click", Message.PickedBotThreadsTab({ conversationId, closed: value }))
       .children(label)
   const empty =
-    query.trim() !== ""
-      ? t("threads.noMatch", { query: query.trim() })
-      : closed
-        ? t("threads.noneClosed")
-        : t("botChat.none")
+    query.trim() !== "" ? t("threads.noMatch", { query: query.trim() }) : closed ? t("threads.noneClosed") : null
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
     h.div.class("flex flex-col gap-2 px-3 pb-2").children(
       h.label.class("relative block").children(
@@ -114,7 +111,10 @@ export const BotThreadList = (h: H, model: Model, conversationId: string) => {
       !loaded
         ? h.p.attr("role", "status").class("p-4 text-sm text-[var(--muted)]").children(t("common.loading"))
         : rows.length === 0
-          ? h.p.class("px-4 py-8 text-center text-sm text-[var(--muted)]").children(empty)
+          ? // No threads at all says nothing: the start screen and the composer already invite the first one.
+            empty === null
+            ? null
+            : h.p.class("px-4 py-8 text-center text-sm text-[var(--muted)]").children(empty)
           : h.ul.attr("aria-label", t("threads.title")).children(
               rows.map(({ root, state }) => {
                 const current = model.ui.threadRootId === root.id
@@ -164,38 +164,37 @@ const NewThreadButton = (h: H, model: Model) =>
   h.button
     .attrs({ type: "button", "aria-current": model.ui.threadRootId === null ? "page" : undefined })
     .class(
-      "mx-3 mb-3 flex items-center gap-2 rounded-lg border border-[var(--rule)] bg-[var(--bg)] px-3 py-2 text-sm font-medium shadow-xs transition hover:bg-[var(--hover)]",
+      "mx-3 mt-1 mb-3 flex items-center gap-2 rounded-lg border border-[var(--rule)] bg-[var(--bg)] px-3 py-2 text-sm font-medium shadow-xs transition hover:bg-[var(--hover)]",
       model.ui.threadRootId === null && "border-[var(--accent)] text-[var(--accent)]",
     )
     .on("click", Message.ClickedNewThread())
     .children(Icon(h, "plus", 16), t("header.newThread"))
 
+/** The Bot in a header, as any chat's title: its photo and state; a tap opens its settings (mine) or its profile. */
+const BotTitle = (h: H, model: Model, b: BotWithStatus, size: number) => {
+  const status = model.store.botStatus[b.bot.id] ?? b.status
+  const mine = sameId(b.bot.ownerId, model.store.me?.person.id)
+  return ChatTitle(h, {
+    // Like a person's photo in a header: the state is the dot, no ring.
+    avatar: BotAvatar(h, model, b.bot, { size, dot: status.state }),
+    name: b.bot.displayName,
+    after: BotBadge(h),
+    sub: botStateWords(status.state, status.detail),
+    live: true,
+    label: mine ? t("title.botSettings") : t("profile.title"),
+    onClick: mine ? Message.ClickedBotSettings({ botId: b.bot.id }) : Message.ClickedProfile({ memberId: b.bot.id }),
+  })
+}
+
 /** The threads pane beside the page (desktop), like a Group's rooms sidebar. */
 export const BotThreadsSidebar = (h: H, model: Model, conversationId: string) => {
   const b = botOfChat(model, conversationId)
   if (!b) return null
-  const status = model.store.botStatus[b.bot.id] ?? b.status
-  const mine = sameId(b.bot.ownerId, model.store.me?.person.id)
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
-    h.header.class("flex items-center gap-3 px-4 pt-3 pb-3").children(
-      BotAvatar(h, model, b.bot, { size: 36, ring: status.state, dot: status.state }),
-      h.div
-        .class("min-w-0 flex-1")
-        .children(
-          h.h2.attr("dir", "auto").class("truncate text-[15px] font-semibold").children(b.bot.displayName),
-          h.p
-            .attrs({ role: "status", "aria-live": "polite" })
-            .class("truncate text-xs text-[var(--muted)]")
-            .children(botStateWords(status.state, status.detail)),
-        ),
-      mine
-        ? IconButton(h, { label: t("title.botSettings"), icon: "gear", size: 16 })
-            .class("h-8 w-8")
-            .on("click", Message.ClickedBotSettings({ botId: b.bot.id }))
-        : null,
-    ),
-    NewThreadButton(h, model),
+    h.header.class("flex items-center px-4 pt-3 pb-3").children(BotTitle(h, model, b, 36)),
     BotThreadList(h, model, conversationId),
+    // New thread at the bottom, under the list, like New Chat under the chats.
+    NewThreadButton(h, model),
   )
 }
 
@@ -213,7 +212,6 @@ export const BotChatHeader = <B extends View.Children<Message>>(
 ) => {
   const b = botOfChat(model, conversationId)
   if (!b) return TopBar(h, back, [], null)
-  const status = model.store.botStatus[b.bot.id] ?? b.status
   // Replies sit in the main flow in one-chat mode; in threads otherwise.
   const list = [
     ...(model.store.messages[conversationId] ?? []),
@@ -223,7 +221,6 @@ export const BotChatHeader = <B extends View.Children<Message>>(
   ]
   const turn = runningTurn(list, b.bot.id)
   const mine = sameId(b.bot.ownerId, model.store.me?.person.id)
-  const made = `${mine ? t("header.madeByYou") : t("header.madeByOwner")} · ${runsOn(model, b)}`
   const actions = [
     b.bot.chatMode === "single"
       ? mine
@@ -243,35 +240,8 @@ export const BotChatHeader = <B extends View.Children<Message>>(
           .on("click", Message.ClickedStop({ botId: b.bot.id, turnId: turn.botTurnId }))
           .children(h.span.class("h-2.5 w-2.5 rounded-sm bg-[var(--danger)]"), t("header.stop"))
       : null,
-    mine
-      ? IconButton(h, { label: t("title.botSettings"), icon: "gear", size: 18 })
-          .class("h-10 w-10")
-          .on("click", Message.ClickedBotSettings({ botId: b.bot.id }))
-      : null,
   ].filter((x) => x !== null)
-  return TopBar(
-    h,
-    back,
-    [
-      BotAvatar(h, model, b.bot, { size: 36, ring: status.state, dot: status.state }),
-      h.div
-        .attr("title", made)
-        .class("min-w-0")
-        .children(
-          h.div
-            .class("flex min-w-0 items-center gap-2")
-            .children(
-              h.h2.attr("dir", "auto").class("truncate text-[17px] font-semibold").children(b.bot.displayName),
-              BotBadge(h),
-            ),
-          h.p
-            .attrs({ role: "status", "aria-live": "polite" })
-            .class("truncate text-xs text-[var(--muted)]")
-            .children(botStateWords(status.state, status.detail)),
-        ),
-    ],
-    actions.length === 0 ? null : actions,
-  )
+  return TopBar(h, back, [BotTitle(h, model, b, 40)], actions.length === 0 ? null : actions)
 }
 
 /** The open thread's header: `Atlas › Fix the deploy`, the Bot's state, the thread menu and Stop. */
@@ -318,33 +288,31 @@ const ThreadHeader = (h: H, model: Model, b: BotWithStatus, rootId: string) => {
   )
 }
 
-/** No thread open: who the Bot is, the composer that starts a thread, and recent threads (all of them on a phone). */
+/** No thread open: who the Bot is (on a phone, its threads instead once it has any), and the composer. */
 const StartScreen = (h: H, model: Model, conversationId: string, b: BotWithStatus) => {
   const status = model.store.botStatus[b.bot.id] ?? b.status
-  const recent = botThreadRows(model, conversationId, false).slice(0, 4)
-  const now = Date.now()
+  // Any thread, active or closed: then a phone shows the list, not the intro.
+  const hasThreads =
+    botThreadRows(model, conversationId, false).length > 0 || botThreadRows(model, conversationId, true).length > 0
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
-    // Phone: the Bot's name with Back, since the threads pane is hidden there.
-    h.header.class("flex items-center gap-2 border-b border-[var(--rule)] px-4 py-2.5 md:hidden").children(
-      h.a
-        .attrs({ href: "#/", "aria-label": t("common.backToChats") })
-        .class("-ms-1 inline-flex h-9 w-9 items-center justify-center rounded-md hover:bg-[var(--hover)]")
-        .children(Icon(h, "back", 20)),
-      h.h2.attr("dir", "auto").class("min-w-0 flex-1 truncate text-[17px] font-semibold").children(b.bot.displayName),
-      sameId(b.bot.ownerId, model.store.me?.person.id)
-        ? IconButton(h, { label: t("title.botSettings"), icon: "gear", size: 18 }).on(
-            "click",
-            Message.ClickedBotSettings({ botId: b.bot.id }),
-          )
-        : null,
-    ),
-    h.div.class("flex min-h-0 flex-1 flex-col overflow-y-auto max-md:overflow-visible").children(
-      h.div
-        .class(
-          "mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-5 px-4 py-8 max-md:justify-start max-md:py-5",
-        )
-        .children(
-          h.div.class("flex flex-col items-center gap-2 text-center").children(
+    // Phone: the same top bar as any chat, since the threads pane is hidden there.
+    h.div.class("md:hidden").children(BotChatHeader(h, model, conversationId, [BackPill(h, AppRoute.Home.href())])),
+    // Phone: the threads first (search and tabs on top), since the pane beside is hidden there.
+    h.section
+      .attr("aria-label", t("botChat.threadsOf", { name: b.bot.displayName }))
+      // On a glass card like the sidebar's, not bare on the wallpaper.
+      .class(
+        "glass mx-3 mt-1 flex min-h-0 flex-col rounded-2xl pt-3 md:hidden",
+        hasThreads ? "mb-2 flex-1" : "shrink-0",
+      )
+      .children(BotThreadList(h, model, conversationId)),
+    // Who the Bot is; on a phone only until the first thread, the list says the rest.
+    h.div.class("flex min-h-0 flex-1 flex-col overflow-y-auto", hasThreads && "max-md:hidden").children(
+      h.div.class("mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-5 px-4 py-8").children(
+        // Who the Bot is, on a small glass card over the wallpaper (Telegram's empty chat).
+        h.div
+          .class("glass mx-auto flex max-w-sm flex-col items-center gap-2 rounded-3xl px-6 py-5 text-center")
+          .children(
             BotAvatar(h, model, b.bot, { size: 64, ring: status.state, dot: status.state }),
             h.h2
               .attr("dir", "auto")
@@ -355,60 +323,15 @@ const StartScreen = (h: H, model: Model, conversationId: string, b: BotWithStatu
               .children(t("botChat.startSub", { name: b.bot.displayName })),
             h.p.class("text-xs text-[var(--muted)]").children(runsOn(model, b)),
           ),
-          h.ol
-            .class("empty:hidden")
-            .children(pendingIn(model, conversationId, null).map((p) => PendingRow(h, model, p))),
-          h.div.class("-mx-3").children(
-            Composer(h, model, {
-              draftKey: conversationId,
-              placeholder: t("placeholder.bot", { name: b.bot.displayName }),
-              alsoSendLabel: null,
-            }),
-          ),
-          // Desktop: a few recent threads as cards; the pane beside lists them all.
-          recent.length === 0
-            ? null
-            : h.section
-                .attr("aria-label", t("botChat.recent"))
-                .class("max-md:hidden")
-                .children(
-                  h.h3.class("mb-2 text-xs font-medium text-[var(--muted)]").children(t("botChat.recent")),
-                  h.ul.class("grid grid-cols-2 gap-2").children(
-                    recent.map(({ root, state }) =>
-                      h.li.key(root.id).children(
-                        h.button
-                          .attr("type", "button")
-                          .class(
-                            "flex w-full flex-col gap-1 rounded-lg border border-[var(--rule)] bg-[var(--surface)] p-3 text-start transition hover:bg-[var(--hover)]",
-                          )
-                          .on("click", Message.ClickedBotThread({ rootId: root.id }))
-                          .children(
-                            h.span.class("flex items-center gap-2").children(
-                              StateMark(h, state, model.store.threadUnread[root.id] === true),
-                              h.span
-                                .attr("dir", "auto")
-                                .class("min-w-0 flex-1 truncate text-sm font-medium")
-                                .children(threadName(root) || t("title.thread")),
-                            ),
-                            h.span
-                              .class("ps-7 text-xs text-[var(--muted)]")
-                              .children(
-                                [stateWords(state), rowTime(root.lastReplyAt ?? root.createdAt, now)]
-                                  .filter(Boolean)
-                                  .join(" · "),
-                              ),
-                          ),
-                      ),
-                    ),
-                  ),
-                ),
-        ),
-      // Phone: every thread, stacked like a Group's rooms.
-      h.section
-        .attr("aria-label", t("botChat.threadsOf", { name: b.bot.displayName }))
-        .class("flex min-h-[50vh] flex-col border-t border-[var(--rule)] pt-3 md:hidden")
-        .children(BotThreadList(h, model, conversationId)),
+        h.ol.class("empty:hidden").children(pendingIn(model, conversationId, null).map((p) => PendingRow(h, model, p))),
+      ),
     ),
+    // The composer sits at the bottom, where it is in every chat.
+    Composer(h, model, {
+      draftKey: conversationId,
+      placeholder: t("placeholder.bot", { name: b.bot.displayName }),
+      alsoSendLabel: null,
+    }),
   )
 }
 

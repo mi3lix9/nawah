@@ -1,15 +1,5 @@
 import type { HomeRow } from "@nawah/contracts"
-import {
-  Avatar,
-  Badge,
-  BotBadge,
-  colorFor,
-  ContextMenu,
-  type ContextMenuItem,
-  Icon,
-  type IconName,
-  Menu,
-} from "@nawah/ui"
+import { Avatar, Badge, BotBadge, colorFor, ContextMenu, type ContextMenuItem, Icon, Menu } from "@nawah/ui"
 import { Mount, type View } from "effect/ui"
 import { Swipe } from "../platform/swipe.ts"
 import type { Html } from "effect/ui/html"
@@ -18,7 +8,7 @@ import type { Model } from "../app/model.ts"
 import { AppRoute, conversationHref, groupHref, settingsRoute } from "../app/route.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar } from "../features/group/photo.ts"
 import { botDot, listCollapsed, listKeptOpen, openConversationId, presenceOf, rowTime } from "../app/select.ts"
-import { homeRowPreview, homeRowTitle, unreadConversations } from "@nawah/client"
+import { homeRowPreview, homeRowTitle } from "@nawah/client"
 import { t } from "../i18n.ts"
 import { AccountFooter } from "./AccountMenu.ts"
 
@@ -177,58 +167,6 @@ const Row = (h: H, model: Model, row: HomeRow) => {
   })
 }
 
-/** The rail's way back (Discord's home button): Chats above the avatars, with its count. On the rail it is an icon
- *  with a count badge; in the peek the same row shows its name, so nothing moves under the pointer. */
-const RailNav = (h: H, model: Model) => {
-  const item = (o: { href: string; label: string; icon: IconName; count: number; active: boolean }) => {
-    const label = o.count > 0 ? t("withUnread", { label: o.label, count: o.count }) : o.label
-    return h.li.key(o.href).children(
-      h.a
-        .attrs({ href: o.href, "aria-label": label, title: label, "aria-current": o.active ? "page" : undefined })
-        .class("side-row relative mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5")
-        .children(
-          h.span.attr("aria-hidden", "true").class("rail-pill"),
-          h.span
-            .class(
-              "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--ink)_7%,transparent)] text-[var(--ink-2)]",
-            )
-            .children(
-              Icon(h, o.icon, 19),
-              o.count > 0
-                ? h.span
-                    .attr("aria-hidden", "true")
-                    .class(
-                      "rail-only absolute -bottom-1 -inset-e-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-semibold tabular-nums text-[var(--accent-ink)] ring-2 ring-[var(--surface)]",
-                    )
-                    .children(o.count > 99 ? "99+" : String(o.count))
-                : null,
-            ),
-          h.span
-            .class("rail-fade flex min-w-0 flex-1 items-center gap-2 text-sm font-medium")
-            .children(
-              h.span.class("truncate").children(o.label),
-              o.count > 0 ? h.span.class("ms-auto").children(Badge(h, { count: o.count, label })) : null,
-            ),
-        ),
-    )
-  }
-  return [
-    h.ul
-      .attr("aria-label", t("main"))
-      .class("flex shrink-0 flex-col gap-px")
-      .children(
-        item({
-          href: AppRoute.Home.href(),
-          label: t("tabs.chats"),
-          icon: "chat",
-          count: unreadConversations(model.store),
-          active: false,
-        }),
-      ),
-    h.div.attr("aria-hidden", "true").class("mx-4 my-1.5 h-px shrink-0 bg-[var(--rule)]"),
-  ]
-}
-
 const PinToggle = (h: H, model: Model) => {
   const open = listKeptOpen(model)
   return h.button
@@ -331,7 +269,7 @@ const FilterButton = (h: H, model: Model) => {
   )
 }
 
-/** New, as a row shaped like a chat (ChatGPT's "New chat"): first in the list, or at the rail's bottom. */
+/** New, as a row shaped like a chat (ChatGPT's "New chat"): at the bottom, above me. */
 const NewRow = (h: H) =>
   h.button
     .attrs({ type: "button", "aria-label": t("newWhat"), title: t("newWhat") })
@@ -353,34 +291,19 @@ export const HomeList = (h: H, model: Model) => {
     // The rail has no filter control, so it shows every chat.
     (r) => (rail || ofKind(r, model.ui.listKind)) && (q === "" || homeRowTitle(r).toLowerCase().includes(q)),
   )
+  // One layout, pinned or not: the rail is this same list narrowed to its first column (toggle, New, avatars),
+  // and its peek widens it in place, so nothing moves under the pointer.
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
-    ...(rail
-      ? // The rail: the toggle on its center line (18 + 36/2 = 36 = 72/2), then Chats, then the avatars. The
-        // peek fills the toggle's row with the search, and names the rows in place.
-        [
-          h.header
-            .class("list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3")
-            .children(
-              PinToggle(h, model),
-              h.span
-                .class("rail-fade flex min-w-0 flex-1 items-center gap-2")
-                .children(Search(h, model), FilterButton(h, model)),
-            ),
-          ...RailNav(h, model),
-        ]
-      : [
-          // Top: the title.
-          h.header
-            .class("list-head flex h-14 shrink-0 items-center gap-1 ps-[18px] pe-3 max-md:ps-4")
-            .children(
-              PinToggle(h, model),
-              h.h1.class("me-auto ps-1 text-lg font-semibold tracking-tight max-md:ps-0").children(t("tabs.chats")),
-            ),
-          // Middle: search with the filter beside it, then the list.
-          h.div
-            .class("list-search flex shrink-0 items-center gap-2 px-3 pb-2")
-            .children(Search(h, model), FilterButton(h, model)),
-        ]),
+    // Top: the toggle, then search and its filter in the same row (no title: the list names itself). On the rail only
+    // the toggle shows; the peek fades the search in beside it.
+    h.header
+      .class("list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3 max-md:ps-3")
+      .children(
+        PinToggle(h, model),
+        h.div
+          .class("rail-fade flex min-w-0 flex-1 items-center gap-2")
+          .children(Search(h, model), FilterButton(h, model)),
+      ),
     model.connection === "offline"
       ? h.p
           .attr("role", "status")
@@ -391,15 +314,14 @@ export const HomeList = (h: H, model: Model) => {
       .attr("aria-label", t("tabs.chats"))
       .class("min-h-0 flex-1 overflow-y-auto pb-2")
       .children(
-        rail ? null : NewRow(h),
         rows.length === 0
           ? h.p
               .class("rail-fade px-6 py-10 text-center text-sm text-[var(--muted)]")
               .children(model.store.home.length === 0 ? t("home.empty") : t("home.noMatch"))
           : h.ul.class("flex flex-col gap-px").children(rows.map((row) => Row(h, model, row))),
       ),
-    // On the rail New sits at the bottom, above me.
-    rail ? h.div.class("shrink-0 py-1").children(NewRow(h)) : null,
+    // Bottom: New, above me (the phone's New sits here too).
+    h.div.class("shrink-0 py-1").children(NewRow(h)),
     // Bottom: me, with the menu for status, Settings and the rest. The phone uses the bottom bar instead.
     h.div.class("shrink-0 max-md:hidden").children(AccountFooter(h, model)),
   )

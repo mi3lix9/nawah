@@ -13,7 +13,7 @@ import {
   openConversationId,
   presenceOf,
   presenceWords,
-  roomsShown,
+  roomsWidth,
 } from "../../app/select.ts"
 import { BotAvatar, PersonAvatar } from "../group/photo.ts"
 import { t } from "../../i18n.ts"
@@ -83,7 +83,7 @@ export const memberSections = (model: Model, conversationId: string): ReadonlyAr
 
 /** Room for the docked panel beside the messages, after the list, the rooms sidebar and the panel itself. */
 export const membersFit = (model: Model) =>
-  !model.mobile && model.windowWidth - listShownWidth(model) - (roomsShown(model) ? 256 : 0) - MEMBERS_WIDTH >= MIN_MAIN
+  !model.mobile && model.windowWidth - listShownWidth(model) - roomsWidth(model) - MEMBERS_WIDTH >= MIN_MAIN
 
 /**
  * Where the panel shows: docked at the inline end when it fits (and no thread holds that side), else over the page
