@@ -80,7 +80,7 @@ describe("contracts", () => {
   )
   it.effect("round-trips a live event", () =>
     Effect.gen(function* () {
-      const ev = { _tag: "Typing", conversationId: "c_1", memberId: "p_1" }
+      const ev = { _tag: "Typing", conversationId: "c_1", threadRootId: "m_1", memberId: "p_1" }
       const decoded = yield* Schema.decodeUnknownEffect(LiveEvent)(ev)
       expect(yield* Schema.encodeEffect(LiveEvent)(decoded)).toEqual(ev)
     }),

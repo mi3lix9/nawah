@@ -43,7 +43,12 @@ export const LiveEvent = Schema.Union([
   }),
   /** A person's name or photo changed; sent to them and to everyone who shares a conversation with them. */
   Schema.TaggedStruct("PersonChanged", { person: Person }),
-  Schema.TaggedStruct("Typing", { conversationId: ConversationId, memberId: MemberId }),
+  /** Someone is writing in the conversation's main flow, or in the thread `threadRootId` when set. */
+  Schema.TaggedStruct("Typing", {
+    conversationId: ConversationId,
+    threadRootId: Schema.NullOr(MessageId),
+    memberId: MemberId,
+  }),
   Schema.TaggedStruct("BotStatusChanged", { status: BotStatus }),
   /** A step of a Bot turn; also stored as a "bot-step" message in the Task thread. */
   Schema.TaggedStruct("BotStep", { botId: BotId, turnId: TurnId, replyMessageId: MessageId, step: TurnStep }),

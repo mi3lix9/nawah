@@ -22,6 +22,7 @@ import {
   directory,
   EMOJI_CATEGORIES,
   expireTyping,
+  typingWhere,
   firstUnread,
   insertAt,
   loadThreadList,
@@ -611,8 +612,9 @@ export const App = Html.component({
         cmds.push(...q.cmds)
       }
       if (event._tag === "Typing") {
-        const token = model.store.typing[event.conversationId]?.[event.memberId] ?? 0
-        cmds.push(C.ExpireTyping.make({ conversationId: event.conversationId, memberId: event.memberId, token }))
+        const where = typingWhere(event)
+        const token = model.store.typing[where]?.[event.memberId] ?? 0
+        cmds.push(C.ExpireTyping.make({ conversationId: where, memberId: event.memberId, token }))
       }
       const p = withPhotos(model)
       return $.set(p.model).run(...cmds, ...p.cmds)
@@ -1163,13 +1165,15 @@ export const App = Html.component({
     ChangedDraft: ($, { key, value }) => {
       const model = changeDraft($.model, key, value)
       const target = draftTarget(model, key)
-      if (!target || value === "" || model.ui.typingSent.includes(target.conversationId)) return $.set(model)
-      return $.set({ ...model, ui: { ...model.ui, typingSent: [...model.ui.typingSent, target.conversationId] } }).run(
-        C.SendTyping.make({ conversationId: target.conversationId }),
+      // Typing in a thread shows in that thread, not in the room; each place has its own cool-down.
+      const where = target?.threadRootId ?? target?.conversationId
+      if (!target || !where || value === "" || model.ui.typingSent.includes(where)) return $.set(model)
+      return $.set({ ...model, ui: { ...model.ui, typingSent: [...model.ui.typingSent, where] } }).run(
+        C.SendTyping.make({ conversationId: target.conversationId, threadRootId: target.threadRootId }),
       )
     },
-    CooledTyping: ($, { conversationId }) =>
-      $.evolve({ ui: (u) => ({ ...u, typingSent: u.typingSent.filter((c) => c !== conversationId) }) }),
+    CooledTyping: ($, { where }) =>
+      $.evolve({ ui: (u) => ({ ...u, typingSent: u.typingSent.filter((c) => c !== where) }) }),
     PressedComposerKey: ($, { key, draftKey }) => {
       const target = draftTarget($.model, draftKey)
       const q = mentionQuery($.model.ui.drafts[draftKey] ?? "")

@@ -6,7 +6,7 @@ import { Message } from "../../app/messages.ts"
 import { Busy, type Model } from "../../app/model.ts"
 import { botOwnerId, dayLabel, fitThreadWidth, rootOf, threadName } from "../../app/select.ts"
 import { sameId } from "@nawah/client"
-import { Composer, DayDivider, MessageList, MessageRow, PendingRow } from "../conversation/view.ts"
+import { Composer, DayDivider, MessageList, MessageRow, PendingRow, TypingRow } from "../conversation/view.ts"
 import { pendingIn, threadKey } from "../conversation/update.ts"
 import { t } from "../../i18n.ts"
 import { ClosedBanner, ThreadMenuButton } from "./threads.ts"
@@ -137,6 +137,7 @@ export const ThreadPanel = (
                 h.ol.attr("aria-label", t("body.messages")).children(
                   MessageList(h, model, [root, ...talk], { inThread: true }),
                   pendingIn(model, root.conversationId, rootId).map((p) => PendingRow(h, model, p)),
+                  TypingRow(h, model, rootId),
                 ),
               )
             : h.div.class("pt-1 pb-2").children(
@@ -151,6 +152,7 @@ export const ThreadPanel = (
                   DayDivider(h, "replies", t("replies.count", { count: talk.length })),
                   MessageList(h, model, talk, { inThread: true, after: root }),
                   pendingIn(model, root.conversationId, rootId).map((p) => PendingRow(h, model, p)),
+                  TypingRow(h, model, rootId),
                 ),
               ),
         ),

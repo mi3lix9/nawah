@@ -260,7 +260,7 @@ conversation.added | conversation.removed
 group.updated | room.created | room.updated | member.joined | member.left
 presence.changed (memberId, presence, custom)
 person.changed (person)                  // name or photo; to them and everyone sharing a conversation
-typing (conversationId, memberId)        // v0 optional
+typing (conversationId, threadRootId|null, memberId)   // shows in that thread when set, else the main flow        // v0 optional
 bot.status (botId, state, detail)
 bot.stream (turnId, messageId, delta)    // streamed reply text
 bot.step (turnId, step)                  // tool call / output summary, grouped under the reply

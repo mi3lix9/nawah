@@ -81,7 +81,7 @@ export const Composer = (p: {
     // One typing ping per 3 s while typing (SPEC: Typing).
     if (v !== "" && Date.now() - lastTyping.current > 3000) {
       lastTyping.current = Date.now()
-      void actions.typing(p.conversationId)
+      void actions.typing(p.conversationId, p.threadRootId)
     }
   }
 

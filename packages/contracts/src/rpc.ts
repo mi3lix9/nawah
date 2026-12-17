@@ -201,7 +201,12 @@ export class NawahRpcs extends RpcGroup.make(
   ),
   /** My app is up to date with every conversation I'm in (after bootstrap): one call, every room included. */
   rpc("conversations.markAllDelivered", {}, Schema.Void),
-  rpc("conversations.typing", { conversationId: ConversationId }, Schema.Void),
+  /** I'm writing in the main flow, or in the thread `threadRootId` (absent or null: the main flow). */
+  rpc(
+    "conversations.typing",
+    { conversationId: ConversationId, threadRootId: Schema.optionalKey(Schema.NullOr(MessageId)) },
+    Schema.Void,
+  ),
 
   // messages and threads
   rpc("messages.list", { conversationId: ConversationId, beforeSeq: BeforeSeq, limit: Limit }, Schema.Array(Message)),

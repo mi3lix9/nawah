@@ -102,13 +102,13 @@ export const handlers = Effect.gen(function* () {
         { concurrency: 10, discard: true },
       ),
     "conversations.markAllDelivered": () => conversations.markAllDelivered(me),
-    "conversations.typing": ({ conversationId }) =>
+    "conversations.typing": ({ conversationId, threadRootId }) =>
       conversations.require(conversationId, me).pipe(
         Effect.andThen(conversations.participantPersons(conversationId)),
         Effect.flatMap((ids) =>
           events.publish(
             ids.filter((p: PersonId) => p !== me),
-            { _tag: "Typing", conversationId, memberId: asMember(me) },
+            { _tag: "Typing", conversationId, threadRootId: threadRootId ?? null, memberId: asMember(me) },
           ),
         ),
       ),

@@ -318,11 +318,12 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       }
     }
     case "Typing": {
-      const current = store.typing[event.conversationId] ?? {}
+      const where = typingWhere(event)
+      const current = store.typing[where] ?? {}
       const token = (current[event.memberId] ?? 0) + 1
       return {
         ...store,
-        typing: { ...store.typing, [event.conversationId]: { ...current, [event.memberId]: token } },
+        typing: { ...store.typing, [where]: { ...current, [event.memberId]: token } },
       }
     }
     case "BotStatusChanged":
@@ -348,10 +349,14 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
   }
 }
 
-/** Drops a typing entry unless a newer Typing event replaced it. */
-export const expireTyping = (store: Store, conversationId: string, memberId: string, token: number): Store => {
-  const current = store.typing[conversationId]
+/** Where a Typing event shows: its thread when it has one, else the conversation's main flow. */
+export const typingWhere = (event: { readonly conversationId: string; readonly threadRootId: string | null }) =>
+  event.threadRootId ?? event.conversationId
+
+/** Drops a typing entry (`where`: a conversationId or a thread root id) unless a newer Typing event replaced it. */
+export const expireTyping = (store: Store, where: string, memberId: string, token: number): Store => {
+  const current = store.typing[where]
   if (!current || current[memberId] !== token) return store
   const { [memberId]: _, ...rest } = current
-  return { ...store, typing: { ...store.typing, [conversationId]: rest } }
+  return { ...store, typing: { ...store.typing, [where]: rest } }
 }

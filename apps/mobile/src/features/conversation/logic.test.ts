@@ -173,6 +173,9 @@ describe("words", () => {
     }
     expect(typingWords(s, "c1")).toBe("Sara is typing…")
     expect(typingWords(base, "c1")).toBe("")
+    // Typing in a thread is keyed by its root: it shows there, not in the room.
+    expect(typingWords({ ...s, typing: { m_root: { p_sara: 1 } } }, "m_root")).toBe("Sara is typing…")
+    expect(typingWords({ ...s, typing: { m_root: { p_sara: 1 } } }, "c1")).toBe("")
   })
 
   it("placeholderFor and alsoSendLabel match the web", () => {

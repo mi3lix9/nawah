@@ -311,12 +311,15 @@ export const MarkRead = Command.make(
     ),
 )
 
-export const SendTyping = Command.make("SendTyping", { args: { conversationId: Id } }, ({ conversationId }) =>
-  call("conversations.typing", { conversationId: conversationId as never }).pipe(
-    Effect.ignore,
-    Effect.andThen(Effect.sleep("3 seconds")),
-    Effect.as(Message.CooledTyping({ conversationId })),
-  ),
+export const SendTyping = Command.make(
+  "SendTyping",
+  { args: { conversationId: Id, threadRootId: Schema.NullOr(Id) } },
+  ({ conversationId, threadRootId }) =>
+    call("conversations.typing", { conversationId: conversationId as never, threadRootId: threadRootId as never }).pipe(
+      Effect.ignore,
+      Effect.andThen(Effect.sleep("3 seconds")),
+      Effect.as(Message.CooledTyping({ where: threadRootId ?? conversationId })),
+    ),
 )
 
 export const ExpireTyping = Command.make(

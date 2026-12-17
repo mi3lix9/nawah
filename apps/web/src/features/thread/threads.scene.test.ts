@@ -237,3 +237,29 @@ describe("Thread panel: close, reopen, delete", () => {
     }),
   )
 })
+
+describe("Typing in a thread", () => {
+  const typingRow = Locator.attr("data-typing")
+
+  it.effect("shows in the thread panel, not in the room", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const m = team({ ui: { threadRootId: "m_1" } })
+      ackComposers(s, { ...m, store: { ...m.store, typing: { m_1: { p_mama: 1 } } } })
+      s.expect(Locator.inside(panel, typingRow)).toHaveCount(1)
+      s.expect(Locator.inside(Locator.attr("data-pane", "main"), typingRow)).toHaveCount(0)
+    }),
+  )
+
+  it.effect("my typing in the thread composer tells the others it's in this thread", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, team({ ui: { threadRootId: "m_1" } }))
+      const box = Locator.inside(Locator.attr("data-pane", "thread"), Locator.attr("contenteditable"))
+      s.mounted(box, LiveEditor, { _tag: "Input", text: "hi" })
+        .expectMount(box, LiveEditor({ key: "t:m_1", text: "hi", sel: null, picking: false, multiline: false }))
+        .expectExact(C.SendTyping.make({ conversationId: "c1", threadRootId: "m_1" }))
+        .resolve(C.SendTyping, Message.CooledTyping({ where: "m_1" }))
+    }),
+  )
+})

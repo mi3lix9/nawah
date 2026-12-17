@@ -917,12 +917,13 @@ export const MessageList = (
   })
 }
 
-/** Who is writing, as the last row of the messages: their photos beside a bubble of three bouncing dots. */
-const TypingRow = (h: H, model: Model, conversationId: string) => {
+/**
+ * Who is writing, as the last row of the messages: their photos beside a bubble of three bouncing dots.
+ * `where`: the conversationId for its main flow, or a thread root id for that thread.
+ */
+export const TypingRow = (h: H, model: Model, where: string) => {
   const dir = directory(model.store)
-  const ids = Object.keys(model.store.typing[conversationId] ?? {}).filter(
-    (id) => !sameId(id, model.store.me?.person.id),
-  )
+  const ids = Object.keys(model.store.typing[where] ?? {}).filter((id) => !sameId(id, model.store.me?.person.id))
   if (ids.length === 0) return null
   const label = t("typing.words", {
     names: ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", "),
