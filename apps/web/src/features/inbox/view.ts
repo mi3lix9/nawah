@@ -1,9 +1,10 @@
 import type { InboxItem } from "@nawah/contracts"
-import { Avatar, Button, Icon, type IconName } from "@nawah/ui"
+import { Button, Icon, type IconName } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import type { Model } from "../../app/model.ts"
 import { directory, rowTime, whoOf } from "../../app/select.ts"
+import { PersonAvatar } from "../group/photo.ts"
 
 type H = Html.H<Message>
 
@@ -54,7 +55,7 @@ export const InboxView = (h: H, model: Model) => {
                     h.span
                       .class("relative")
                       .children(
-                        Avatar(h, { name: who.name, color: who.color, bot: who.bot, size: 40 }),
+                        PersonAvatar(h, model, who, { name: who.name, color: who.color, bot: who.bot, size: 40 }),
                         h.span
                           .class(
                             "absolute -right-1 -bottom-1 flex h-5 w-5 items-center justify-center rounded-full bg-[var(--bg)] text-[var(--accent)] ring-1 ring-[var(--rule)]",

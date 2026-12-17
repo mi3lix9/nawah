@@ -17,11 +17,13 @@ import {
   PersonWithStatus,
   ReplyIn,
   Room,
+  SessionInfo,
   Status,
   T3Project,
 } from "@nawah/contracts"
 import { Schema } from "effect"
 import { UiSchema } from "effect/ui"
+import { NawahTheme } from "@nawah/ui/theme"
 import { ConversationView, GroupView } from "@nawah/client"
 import { AppRoute } from "./route.ts"
 import { ClearAfter, NewKind, Theme } from "./model.ts"
@@ -166,6 +168,25 @@ const MeMessages = {
   ToggledDnd: {},
   SavedStatus: { status: Status },
   ChangedTheme: { theme: Theme },
+  ChangedChatTheme: { theme: NawahTheme },
+  /** The system light/dark setting changed (only followed in "system"). */
+  ChangedSystemScheme: { dark: Schema.Boolean },
+  ToggledThemePaste: {},
+  ChangedThemePaste: { value: Schema.String },
+  SubmittedThemePaste: {},
+  ChangedProfileName: { value: Schema.String },
+  SubmittedProfileName: {},
+  PickedProfilePhoto: { files: Schema.Array(Schema.instanceOf(File)) },
+  ClickedRemoveProfilePhoto: {},
+  SavedProfile: { person: Person },
+  FailedProfile: { reason: Schema.String },
+  ChangedPasswordField: { field: Schema.Literals(["current", "next", "confirm"]), value: Schema.String },
+  SubmittedPassword: {},
+  ChangedPassword: {},
+  FailedPassword: { reason: Schema.String },
+  LoadedSessions: { sessions: Schema.Array(SessionInfo) },
+  ClickedRevokeSession: { sessionId: Schema.String },
+  ClickedRevokeOtherSessions: {},
   LoadedMePage: { connectors: Schema.Array(Connector), bots: Schema.Array(BotWithStatus) },
   ClickedConnect: {},
   CreatedLink: { link: ConnectorLink },

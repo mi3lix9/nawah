@@ -1,9 +1,19 @@
 import { Stack } from "expo-router"
 import { StatusBar } from "expo-status-bar"
+import { useEffect } from "react"
 import { AccountsProvider, useAccounts } from "../accounts/provider.tsx"
 import { SessionProvider } from "../bridge/provider.tsx"
 import { Toaster } from "../components/toast.tsx"
-import { useColors } from "../theme.ts"
+import { loadThemeSettings, useColors } from "../theme.ts"
+
+const SETTINGS_PAGES = {
+  profile: "Profile",
+  status: "Status",
+  chat: "Chat",
+  computers: "My computers",
+  bots: "My Bots",
+  security: "Security",
+}
 
 const Routes = () => {
   const { state, active } = useAccounts()
@@ -57,6 +67,17 @@ const Routes = () => {
         <Stack.Screen name="new" options={{ title: "New", presentation: "modal" }} />
         <Stack.Screen name="join/[code]" options={{ title: "Join" }} />
         <Stack.Screen name="accounts" options={{ title: "Accounts", presentation: "modal" }} />
+        {Object.entries(SETTINGS_PAGES).map(([page, title]) => (
+          <Stack.Screen
+            key={page}
+            name={`settings/${page}`}
+            options={{
+              title,
+              headerStyle: { backgroundColor: c.surface },
+              contentStyle: { backgroundColor: c.surface },
+            }}
+          />
+        ))}
       </Stack.Protected>
       <Stack.Screen name="sign-in" options={{ headerShown: false, presentation: "modal" }} />
       <Stack.Screen
@@ -68,6 +89,7 @@ const Routes = () => {
 }
 
 export default function RootLayout() {
+  useEffect(() => void loadThemeSettings(), [])
   return (
     <AccountsProvider>
       <SessionProvider>

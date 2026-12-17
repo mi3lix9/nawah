@@ -103,6 +103,12 @@ button:not(:disabled) {
   text-decoration: none;
 }
 
+/* My bubbles and the chat wallpaper follow the chat theme (inline tokens set by applyTheme). */
+.bubble-me {
+  background: var(--bubble-me-bg, var(--accent));
+  color: var(--bubble-me-ink, var(--accent-ink));
+}
+
 /* A mention inside my own (accent) bubble. */
 .bubble-me .mention {
   color: inherit;

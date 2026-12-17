@@ -4,25 +4,28 @@ import { botDot, directory, parseMarkdown, sameId, timeLabel, type Store, whoOf 
 import type { Message } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useState } from "react"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { LinearGradient } from "expo-linear-gradient"
+import { Pressable, StyleSheet, Text, View, type ViewProps } from "react-native"
+import { PersonAvatar } from "../../components/photo.tsx"
 import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
-import { type Colors, useColors } from "../../theme.ts"
+import { type Colors, useColors, useLook } from "../../theme.ts"
 import { threadHref, useActions } from "./hooks.ts"
 import { Markdown, type Tone } from "./markdown.tsx"
 import { mentionHandles } from "./marks.ts"
+import { personOf } from "../group/logic.ts"
 import { approvalCard, bubbleSide, repliesLabel, stepsChipWords, stepsOf, type Pending } from "./logic.ts"
 
-/** My bubble draws on the accent; everyone else's on the surface. */
+/** My bubble draws on the theme's bubble color(s); everyone else's on the surface. */
 const useTone = (side: "me" | "other"): Tone => {
   const c = useColors()
   return side === "me"
     ? {
-        ink: c.accentInk,
-        muted: c.accentInk,
-        link: c.accentInk,
+        ink: c.bubbleMeInk,
+        muted: c.bubbleMeInk,
+        link: c.bubbleMeInk,
         codeBg: "rgba(0,0,0,0.18)",
-        rule: c.accentInk,
-        mention: c.accentInk,
+        rule: c.bubbleMeInk,
+        mention: c.bubbleMeInk,
         mentionBg: "rgba(255,255,255,0.22)",
       }
     : {
@@ -34,6 +37,15 @@ const useTone = (side: "me" | "other"): Tone => {
         mention: c.mention,
         mentionBg: c.accentSoft,
       }
+}
+
+/** My bubble: the theme's gradient when it has 2+ colors, else its solid color. Others': the surface. A card: no bubble. */
+const Bubble = ({ side, ...view }: ViewProps & { side: "me" | "other" | "card" }) => {
+  const look = useLook()
+  if (side === "card") return <View {...view} />
+  if (side === "me" && look.bubble) return <LinearGradient {...look.bubble} {...view} style={s.bubble} />
+  const bg = side === "me" ? look.colors.bubbleMe : look.colors.surface2
+  return <View {...view} style={[s.bubble, { backgroundColor: bg }]} />
 }
 
 export const MessageRow = ({
@@ -53,6 +65,7 @@ export const MessageRow = ({
   const actions = useActions()
   const who = whoOf(directory(store), m.authorId)
   const bot = store.bots.find((b) => sameId(b.bot.id, m.authorId))
+  const person = who.bot ? null : personOf(store, m.authorId)
   const meId = store.me?.person.id ?? null
   const side = bubbleSide(m, meId)
   const mine = side === "me"
@@ -67,7 +80,9 @@ export const MessageRow = ({
     >
       {mine ? null : (
         <View style={s.gutter}>
-          {grouped ? null : (
+          {grouped ? null : person ? (
+            <PersonAvatar person={person} size={32} />
+          ) : (
             <Avatar name={who.name} color={who.color} size={32} bot={who.bot} dot={bot ? botDot(store, bot) : null} />
           )}
         </View>
@@ -84,17 +99,15 @@ export const MessageRow = ({
             <Text style={[s.time, { color: c.muted }]}>{timeLabel(m.createdAt)}</Text>
           </View>
         )}
-        <View
+        <Bubble
+          side={side}
           accessible={m.kind !== "approval"}
           accessibilityHint={canAct ? "Long press for actions" : undefined}
           accessibilityActions={canAct ? [{ name: "longpress", label: "Message actions" }] : undefined}
           onAccessibilityAction={() => canAct && onLongPress(m)}
-          style={
-            side === "card" ? null : [s.bubble, mine ? { backgroundColor: c.accent } : { backgroundColor: c.surface2 }]
-          }
         >
           <Body store={store} m={m} side={side === "me" ? "me" : "other"} />
-        </View>
+        </Bubble>
         {m.reactions.length > 0 ? (
           <View style={[s.reactions, mine && s.endRow]}>
             {m.reactions.map((r) => {
@@ -307,9 +320,9 @@ export const PendingRow = ({ p }: { p: Pending }) => {
   return (
     <View style={[s.row, s.grouped, s.rowMine, { opacity: 0.7 }]}>
       <View style={[s.main, s.mainMine]}>
-        <View style={[s.bubble, { backgroundColor: c.accent }]}>
-          <Text style={[s.body, { color: c.accentInk }]}>{p.body}</Text>
-        </View>
+        <Bubble side="me">
+          <Text style={[s.body, { color: c.bubbleMeInk }]}>{p.body}</Text>
+        </Bubble>
         {p.failed ? (
           <Text style={[s.small, { color: c.danger }]}>
             Not sent ·{" "}

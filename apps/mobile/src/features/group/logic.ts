@@ -1,5 +1,5 @@
 // Group rules the screens share: who edits, the menu, header words, photos. No React here.
-import type { GroupView } from "@nawah/client"
+import type { GroupView, Store } from "@nawah/client"
 import {
   type ConversationMembers,
   type Group,
@@ -7,6 +7,7 @@ import {
   type GroupPhoto,
   type GroupRole,
   isBotMember,
+  type Person,
   MAX_PHOTO_BYTES,
   type Room,
 } from "@nawah/contracts"
@@ -39,7 +40,21 @@ export const groupTitles = (view: GroupView, room: Room | null) =>
 /** The cache key for `groups.photo`; null when there is no photo to fetch. */
 export const photoKey = (g: Group) => (g.photoUpdatedAt === null ? null : `${g.id}:${g.photoUpdatedAt}`)
 
-/** Photos by `photoKey`, the `limit` most recently used; a Group's new photo replaces its old one. */
+/** The cache key for `people.photo`; null when there is no photo to fetch. */
+export const personPhotoKey = (p: Person) => (p.photoUpdatedAt === null ? null : `p:${p.id}:${p.photoUpdatedAt}`)
+
+/** A person the store knows (me, or a member of a loaded conversation), for their photo; null otherwise. */
+export const personOf = (store: Store, id: string): Person | null => {
+  if (store.me?.person.id === id) return store.me.person
+  for (const c of [...store.home, ...Object.values(store.conversations)]) {
+    if (!("members" in c)) continue
+    const p = c.members.people.find((x) => x.person.id === id)
+    if (p) return p.person
+  }
+  return null
+}
+
+/** Photos by `photoKey` or `personPhotoKey`, the `limit` most recently used; a new photo replaces its old one. */
 export const photoCache = (limit: number) => {
   const m = new Map<string, string>()
   return {

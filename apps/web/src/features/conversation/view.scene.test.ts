@@ -10,7 +10,14 @@ import { ackComposers } from "./editor.testing.ts"
 
 // QA: a 20,000-character edit blanked the page. Over MAX_BODY, Save and Send wait.
 const ali = {
-  person: { id: "p_ali", handle: "ali", displayName: "Ali", avatarColor: "#0f766e", createdAt: 0 },
+  person: {
+    id: "p_ali",
+    handle: "ali",
+    displayName: "Ali",
+    avatarColor: "#0f766e",
+    photoUpdatedAt: null,
+    createdAt: 0,
+  },
   status: { presence: "online", dnd: false, custom: null },
 } as unknown as PersonWithStatus
 const mine = {
@@ -164,7 +171,14 @@ describe("one-room Group header (QA)", () => {
 
 describe("bubbles", () => {
   const sara = {
-    person: { id: "p_sara", handle: "sara", displayName: "Sara", avatarColor: "#7c3aed", createdAt: 0 },
+    person: {
+      id: "p_sara",
+      handle: "sara",
+      displayName: "Sara",
+      avatarColor: "#7c3aed",
+      photoUpdatedAt: null,
+      createdAt: 0,
+    },
     status: { presence: "online", dnd: false, custom: null },
   } as unknown as PersonWithStatus
   const at = (id: string, authorId: string, body: string, createdAt: number, over: object = {}) =>
@@ -183,26 +197,28 @@ describe("bubbles", () => {
   }
   const row = (name: string) => Locator.and(Locator.tag("li"), Locator.attr("aria-label", new RegExp(`^${name},`)))
 
-  it.effect("mine sit right in the accent color; others left with the name on the first of a run", () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(App, { ...props, route })
-      ackComposers(
-        s,
-        withList([
-          at("m1", "p_sara", "first", 0),
-          at("m2", "p_sara", "second", 60_000),
-          at("m3", "p_ali", "mine", 120_000),
-        ]),
-      )
-      s.expect(row("Sara")).toHaveCount(2)
-      s.expect(Locator.and(row("Sara"), Locator.attr("data-side", "other"))).toHaveCount(2)
-      s.expect(Locator.and(row("Ali"), Locator.attr("data-side", "me"))).toExist()
-      // The name shows once in the list (first of the run); the chat header names Sara too.
-      s.expect(Locator.inside(Locator.tag("li"), Locator.text("Sara", { exact: true }))).toHaveCount(1)
-      const bubble = (cls: RegExp) => Locator.and(Locator.attr("data-bubble"), Locator.attr("class", cls))
-      s.expect(bubble(/bg-\[var\(--accent\)\]/)).toHaveText("mine")
-      s.expect(bubble(/bg-\[var\(--surface-2\)\]/)).toHaveCount(2)
-    }),
+  it.effect(
+    "mine sit right in the theme bubble (accent or gradient); others left with the name on the first of a run",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(App, { ...props, route })
+        ackComposers(
+          s,
+          withList([
+            at("m1", "p_sara", "first", 0),
+            at("m2", "p_sara", "second", 60_000),
+            at("m3", "p_ali", "mine", 120_000),
+          ]),
+        )
+        s.expect(row("Sara")).toHaveCount(2)
+        s.expect(Locator.and(row("Sara"), Locator.attr("data-side", "other"))).toHaveCount(2)
+        s.expect(Locator.and(row("Ali"), Locator.attr("data-side", "me"))).toExist()
+        // The name shows once in the list (first of the run); the chat header names Sara too.
+        s.expect(Locator.inside(Locator.tag("li"), Locator.text("Sara", { exact: true }))).toHaveCount(1)
+        const bubble = (cls: RegExp) => Locator.and(Locator.attr("data-bubble"), Locator.attr("class", cls))
+        s.expect(bubble(/\bbubble-me\b/)).toHaveText("mine")
+        s.expect(bubble(/bg-\[var\(--surface-2\)\]/)).toHaveCount(2)
+      }),
   )
 
   it.effect("a body renders as Markdown, and an approval stays a card", () =>

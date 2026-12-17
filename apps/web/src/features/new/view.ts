@@ -1,9 +1,10 @@
-import { Avatar, Button, Icon } from "@nawah/ui"
+import { Button, Icon } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model, type NewKind } from "../../app/model.ts"
-import { AppRoute } from "../../app/route.ts"
+import { AppRoute, settingsHref } from "../../app/route.ts"
 import { presenceOf } from "../../app/select.ts"
+import { PersonAvatar } from "../group/photo.ts"
 
 type H = Html.H<Message>
 
@@ -27,7 +28,7 @@ const PeoplePicker = (h: H, model: Model) => {
               .class("inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] py-1 pr-2 pl-1 text-sm")
               .on("click", Message.ToggledPick({ person: p }))
               .children(
-                Avatar(h, { name: p.person.displayName, color: p.person.avatarColor, size: 22 }),
+                PersonAvatar(h, model, p.person, { name: p.person.displayName, color: p.person.avatarColor, size: 22 }),
                 p.person.displayName,
                 Icon(h, "close", 12),
               ),
@@ -57,7 +58,7 @@ const PeoplePicker = (h: H, model: Model) => {
               )
               .on("click", Message.ToggledPick({ person: p }))
               .children(
-                Avatar(h, {
+                PersonAvatar(h, model, p.person, {
                   name: p.person.displayName,
                   color: p.person.avatarColor,
                   size: 36,
@@ -163,9 +164,9 @@ export const NewView = (h: H, model: Model) => {
                         .children(
                           "Connect a computer first in ",
                           h.a
-                            .attr("href", AppRoute.Me.href())
+                            .attr("href", settingsHref("computers"))
                             .class("font-semibold underline")
-                            .children("Me → My computers"),
+                            .children("Settings → My computers"),
                           ".",
                         )
                     : null,

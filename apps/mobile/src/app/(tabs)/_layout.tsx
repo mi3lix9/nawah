@@ -3,7 +3,7 @@ import { NativeTabs } from "expo-router/native-tabs"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { useColors } from "../../theme.ts"
 
-/** The web's phone BottomBar: Chats, Inbox, Me (SPEC §10.3), with its unread badges. */
+/** The web's phone BottomBar: Chats, Inbox, Settings (SPEC §10.3), with its unread badges. */
 export default function TabsLayout() {
   const c = useColors()
   const { store } = useSessionState()
@@ -29,8 +29,8 @@ export default function TabsLayout() {
         {inbox > 0 ? <NativeTabs.Trigger.Badge>{String(inbox)}</NativeTabs.Trigger.Badge> : null}
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="me">
-        <NativeTabs.Trigger.Label>Me</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Icon sf="person.crop.circle" md="account_circle" />
+        <NativeTabs.Trigger.Label>Settings</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="gearshape" md="settings" />
       </NativeTabs.Trigger>
     </NativeTabs>
   )

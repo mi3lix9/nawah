@@ -1,15 +1,14 @@
 import { botDot, customOf, presenceOf, presenceWords, type Store } from "@nawah/client"
 import type { ConversationMembers, Group, GroupRole } from "@nawah/contracts"
-import { ImageManipulator, SaveFormat } from "expo-image-manipulator"
-import * as ImagePicker from "expo-image-picker"
 import { useLocalSearchParams } from "expo-router"
 import { useEffect, useState } from "react"
 import { StyleSheet, Text, View } from "react-native"
 import { useSession, useSessionState } from "../../../bridge/provider.tsx"
 import { toast } from "../../../components/toast.tsx"
 import { Avatar, BotBadge, Button, ErrorText, Field } from "../../../components/ui.tsx"
-import { canEditGroup, fitsPhoto, photoUri, settingsMembers } from "../../../features/group/logic.ts"
-import { GroupAvatar, rememberPhoto } from "../../../features/group/photo.tsx"
+import { PersonAvatar, pickPhoto, rememberPhoto } from "../../../components/photo.tsx"
+import { canEditGroup, photoKey, photoUri, settingsMembers } from "../../../features/group/logic.ts"
+import { GroupAvatar } from "../../../features/group/photo.tsx"
 import { Sheet } from "../../../features/group/sheet.tsx"
 import { useColors } from "../../../theme.ts"
 
@@ -21,23 +20,6 @@ const withGroup = (s: Store, g: Group): Store => ({
   groups: s.groups[g.id] ? { ...s.groups, [g.id]: { ...s.groups[g.id]!, group: g } } : s.groups,
   home: s.home.map((r) => (r.type === "group" && r.group.id === g.id ? { ...r, group: g } : r)),
 })
-
-/** Square crop in the picker, then 512 px JPEG, lowering quality until it fits the server's 512 KB. */
-const pickPhoto = async (): Promise<string | null> => {
-  const picked = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ["images"],
-    allowsEditing: true,
-    aspect: [1, 1],
-  })
-  const asset = picked.canceled ? null : picked.assets[0]
-  if (!asset) return null
-  const image = await ImageManipulator.manipulate(asset.uri).resize({ width: 512, height: 512 }).renderAsync()
-  for (const compress of [0.8, 0.6, 0.4]) {
-    const out = await image.saveAsync({ format: SaveFormat.JPEG, compress, base64: true })
-    if (out.base64 && fitsPhoto(out.base64)) return out.base64
-  }
-  throw new Error("That photo is too big, even at 512 px.")
-}
 
 /** Group settings: photo, name and members. Owner and admins edit; members see it read-only. */
 export default function GroupSettings() {
@@ -73,7 +55,7 @@ export default function GroupSettings() {
         groupId: id as never,
         photo: { contentType: "image/jpeg", data },
       })
-      rememberPhoto(g, photoUri({ contentType: "image/jpeg", data }))
+      rememberPhoto(photoKey(g), photoUri({ contentType: "image/jpeg", data }))
       return g
     })
   const trimmed = name.trim()
@@ -123,12 +105,7 @@ export default function GroupSettings() {
           return (
             <View key={m.id} style={s.row}>
               {m.kind === "person" ? (
-                <Avatar
-                  name={m.person.person.displayName}
-                  color={m.person.person.avatarColor}
-                  size={36}
-                  dot={presence}
-                />
+                <PersonAvatar person={m.person.person} size={36} dot={presence} />
               ) : (
                 <Avatar name={m.bot.bot.displayName} color="#4f46e5" bot size={36} dot={botDot(store, m.bot)} />
               )}

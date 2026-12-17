@@ -30,6 +30,8 @@ export interface AvatarOptions {
   /** Bot header: the avatar's ring is the state (avatar-as-status). */
   readonly ring?: Dot | null
   readonly emoji?: string | null
+  /** A photo URL; shown instead of the initials. */
+  readonly photo?: string | null
 }
 
 export const Avatar = <M>(h: Html.H<M>, o: AvatarOptions) => {
@@ -48,7 +50,11 @@ export const Avatar = <M>(h: Html.H<M>, o: AvatarOptions) => {
           fontSize: `${Math.round(size * (o.emoji ? 0.5 : 0.38))}px`,
           boxShadow: o.ring ? `0 0 0 2px var(--bg), 0 0 0 4px ${dotColor[o.ring]}` : undefined,
         })
-        .children(o.emoji ?? (o.bot ? Icon(h, "bot", Math.round(size * 0.5)) : initials(o.name))),
+        .children(
+          o.photo
+            ? h.img.attrs({ src: o.photo, alt: "" }).class("h-full w-full object-cover").style({ borderRadius: radius })
+            : (o.emoji ?? (o.bot ? Icon(h, "bot", Math.round(size * 0.5)) : initials(o.name))),
+        ),
       o.dot
         ? h.span
             .class("absolute")

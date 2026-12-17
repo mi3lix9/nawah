@@ -11,7 +11,7 @@ import { ackComposers } from "../conversation/editor.testing.ts"
 // D14: only the Bot's owner gets the approval buttons; everyone else sees who it waits for.
 const person = (id: string, name: string): PersonWithStatus =>
   ({
-    person: { id, handle: id, displayName: name, avatarColor: "#0f766e", createdAt: 0 },
+    person: { id, handle: id, displayName: name, avatarColor: "#0f766e", photoUpdatedAt: null, createdAt: 0 },
     status: { presence: "online", dnd: false, custom: null },
   }) as never
 

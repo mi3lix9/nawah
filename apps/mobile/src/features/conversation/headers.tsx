@@ -5,6 +5,7 @@ import { type ReactNode, useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useSessionState } from "../../bridge/provider.tsx"
+import { PersonAvatar } from "../../components/photo.tsx"
 import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
 import { useColors } from "../../theme.ts"
 import { useActions } from "./hooks.ts"
@@ -67,9 +68,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView | undefine
   const custom = other ? customOf(store, other) : null
   return (
     <Header>
-      {other ? (
-        <Avatar name={other.person.displayName} color={other.person.avatarColor} size={40} dot={presence} />
-      ) : null}
+      {other ? <PersonAvatar person={other.person} size={40} dot={presence} /> : null}
       <Titles
         title={other?.person.displayName ?? "Chat"}
         sub={[presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]

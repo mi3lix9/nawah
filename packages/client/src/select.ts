@@ -19,6 +19,8 @@ export interface Who {
   readonly handle: string
   readonly color: string
   readonly bot: boolean
+  /** The person's photo cache key part; null for Bots and people without a photo. */
+  readonly photoUpdatedAt: number | null
 }
 
 /** Everyone the store knows about, by member id. */
@@ -31,9 +33,17 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
       handle: p.person.handle,
       color: p.person.avatarColor,
       bot: false,
+      photoUpdatedAt: p.person.photoUpdatedAt,
     })
   const bot = (b: BotWithStatus) =>
-    out.set(b.bot.id, { id: b.bot.id, name: b.bot.displayName, handle: b.bot.handle, color: "#4f46e5", bot: true })
+    out.set(b.bot.id, {
+      id: b.bot.id,
+      name: b.bot.displayName,
+      handle: b.bot.handle,
+      color: "#4f46e5",
+      bot: true,
+      photoUpdatedAt: null,
+    })
   if (store.me) person(store.me)
   for (const row of store.home) {
     if (row.type === "conversation") {
@@ -56,6 +66,7 @@ export const whoOf = (dir: ReadonlyMap<string, Who>, id: string): Who =>
     handle: "",
     color: colorFor(id),
     bot: id.startsWith("b_"),
+    photoUpdatedAt: null,
   }
 
 /** A person's presence, live events first. */

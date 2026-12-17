@@ -2,9 +2,10 @@
 // `ConversationBody` too, under its own header.
 import { pendingApprovalsFor, sameId, type Store } from "@nawah/client"
 import type { BotWithStatus, Message } from "@nawah/contracts"
+import { LinearGradient } from "expo-linear-gradient"
 import { router } from "expo-router"
 import { useHeaderHeight } from "expo-router/react-navigation"
-import { type ReactElement, type Ref, useState } from "react"
+import { type ReactElement, type ReactNode, type Ref, useState } from "react"
 import {
   ActivityIndicator,
   FlatList,
@@ -20,7 +21,7 @@ import {
 import { useSessionState } from "../../bridge/provider.tsx"
 import { Sheet } from "../../components/sheet.tsx"
 import { Icon } from "../../components/ui.tsx"
-import { useColors } from "../../theme.ts"
+import { useColors, useLook } from "../../theme.ts"
 import { type Editing, Composer } from "./composer.tsx"
 import { threadHref, useActions, useConversation, useThread } from "./hooks.ts"
 import { usePending } from "./local.ts"
@@ -241,6 +242,17 @@ export const NeedsYouStrip = ({ bot }: { bot: BotWithStatus }) => {
   )
 }
 
+/** The theme's wallpaper behind a conversation, else the page color. */
+const Wallpaper = ({ children }: { children: ReactNode }) => {
+  const { colors, wallpaper } = useLook()
+  return (
+    <View style={[s.flex, { backgroundColor: colors.bg }]}>
+      {wallpaper ? <LinearGradient {...wallpaper} style={StyleSheet.absoluteFill} /> : null}
+      {children}
+    </View>
+  )
+}
+
 /** A conversation's messages, typing line and composer. Takes the conversation id; the screen draws the header. */
 export const ConversationBody = ({
   conversationId,
@@ -249,7 +261,6 @@ export const ConversationBody = ({
   conversationId: string
   inputRef?: Ref<TextInputInstance>
 }) => {
-  const c = useColors()
   const { store } = useSessionState()
   const conv = useConversation(conversationId)
   const pending = usePending(conversationId, null)
@@ -265,7 +276,7 @@ export const ConversationBody = ({
   const bot = conv.view.conversation.kind === "bot-chat" ? conv.view.members.bots[0] : undefined
   return (
     <KeyboardFrame>
-      <View style={[s.flex, { backgroundColor: c.bg }]}>
+      <Wallpaper>
         {bot ? <NeedsYouStrip bot={bot} /> : null}
         <MessageList
           store={store}
@@ -292,7 +303,7 @@ export const ConversationBody = ({
           onClose={() => setMenu(null)}
           onEdit={(m) => setEditing({ messageId: m.id, body: m.body })}
         />
-      </View>
+      </Wallpaper>
     </KeyboardFrame>
   )
 }
@@ -315,7 +326,7 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
   const rows = listRows(talk, pending, { readSeq: null, meId: store.me?.person.id ?? null, now: Date.now() })
   return (
     <KeyboardFrame>
-      <View style={[s.flex, { backgroundColor: c.bg }]}>
+      <Wallpaper>
         <MessageList
           store={store}
           rows={rows}
@@ -347,7 +358,7 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
           onClose={() => setMenu(null)}
           onEdit={(m) => setEditing({ messageId: m.id, body: m.body })}
         />
-      </View>
+      </Wallpaper>
     </KeyboardFrame>
   )
 }

@@ -94,6 +94,17 @@ describe("theme", () => {
       assert.isTrue(Option.isNone(parseTheme(j)), j)
   })
 
+  it("dark wallpapers keep their hue instead of going grey", () => {
+    for (const p of PRESETS.filter((t) => t.wallpaper)) {
+      const hexes = themeTokens(p, "dark").wallpaper.match(/#[0-9a-f]{6}/g) ?? []
+      assert.isAbove(hexes.length, 0)
+      for (const h of hexes) {
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16))
+        assert.isAtLeast(Math.max(r!, g!, b!) - Math.min(r!, g!, b!), 24, `${p.name} ${h}`)
+      }
+    }
+  })
+
   it("gradientStops", () => {
     assert.deepStrictEqual(gradientStops(["#111111"], 0).colors, ["#111111", "#111111"])
     assert.deepStrictEqual(gradientStops(["#111111", "#222222"], 90), {

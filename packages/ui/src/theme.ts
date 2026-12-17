@@ -74,6 +74,19 @@ const push = (c: string, to: string, ok: (c: string) => boolean) => {
   return c
 }
 
+/** The same hue, deep and calm: a pastel wallpaper color for dark mode (mixing toward black would go grey). */
+const deepTint = (c: string) => {
+  const [r, g, b] = rgb(c).map((n) => n / 255) as [number, number, number]
+  const max = Math.max(r, g, b)
+  const d = max - Math.min(r, g, b)
+  if (d === 0) return BG.dark
+  const h = (max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60
+  const [l, sat] = [0.14, 0.45]
+  const k = (n: number) => (n + h / 30) % 12
+  const f = (n: number) => l - sat * Math.min(l, 1 - l) * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))
+  return hex([f(0), f(8), f(4)].map((v) => v * 255))
+}
+
 // Teal is today's palette: kept exactly, derivation would drift by a few levels.
 const TEAL = {
   light: { accent: "#0f766e", "accent-ink": WHITE, "accent-soft": "#e3f2f0", selected: "#dcedeb" },
@@ -141,7 +154,7 @@ export const themeTokens = (t: NawahTheme, s: Scheme): Record<TokenName, string>
     ? fill(
         s === "light"
           ? t.wallpaper.colors
-          : t.wallpaper.colors.map((c) => push(c, BLACK, (x) => contrastRatio("#eef2f2", x) >= 7)),
+          : t.wallpaper.colors.map((c) => push(deepTint(c), BLACK, (x) => contrastRatio("#eef2f2", x) >= 7)),
         t.wallpaper.rotation,
       )
     : "none"

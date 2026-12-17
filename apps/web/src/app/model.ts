@@ -1,4 +1,13 @@
-import { ConnectorLink, ConversationMembers, Invite, InvitePreview, PersonWithStatus, ReplyIn } from "@nawah/contracts"
+import {
+  ConnectorLink,
+  ConversationMembers,
+  Invite,
+  InvitePreview,
+  PersonWithStatus,
+  ReplyIn,
+  SessionInfo,
+} from "@nawah/contracts"
+import { DEFAULT_THEME, NawahTheme } from "@nawah/ui/theme"
 import { Schema } from "effect"
 import { UiSchema } from "effect/ui"
 import { emptyStore, Store } from "@nawah/client"
@@ -78,6 +87,22 @@ export const Ui = Schema.Struct({
   sheet: Schema.NullOr(Sheet),
   toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
   theme: Theme,
+  /** Accent, my bubbles and wallpaper; per device, like `theme`. */
+  chatTheme: NawahTheme,
+  /** The Paste theme JSON box, while open; its error. */
+  themePaste: Schema.NullOr(Schema.String),
+  themeError: Schema.NullOr(Schema.String),
+  /** Settings › Profile: the name being edited (null: unchanged) and the server's last refusal. */
+  profileName: Schema.NullOr(Schema.String),
+  profileError: Schema.NullOr(Schema.String),
+  /** Settings › Security. */
+  password: Schema.Struct({
+    current: Schema.String,
+    next: Schema.String,
+    confirm: Schema.String,
+    error: Schema.NullOr(Schema.String),
+  }),
+  sessions: Schema.NullOr(Schema.Array(SessionInfo)),
   listWidth: Schema.Number,
   dragging: Schema.Boolean,
   threadWidth: Schema.Number,
@@ -126,6 +151,8 @@ export const Busy = {
   createRoom: "create-room",
   createBot: "create-bot",
   join: "join",
+  saveProfile: "save-profile",
+  changePassword: "change-password",
   decide: (approvalId: string) => `decide:${approvalId}`,
   stop: (turnId: string) => `stop:${turnId}`,
 } as const
@@ -135,6 +162,8 @@ export const Model = Schema.Struct({
   connection: Schema.Literals(["connecting", "online", "offline"]),
   route: AppRoute,
   mobile: Schema.Boolean,
+  /** The system's color scheme is dark (what "system" shows). */
+  dark: Schema.Boolean,
   /** The window's innerWidth, for the thread panel's cap. */
   windowWidth: Schema.Number,
   /** Inside T3 desktop (SPEC §10.1). */
@@ -147,7 +176,15 @@ export type Model = typeof Model.Type
 
 export const THREAD_WIDTH = 380
 
-export const initialUi = (sessionId: string, theme: Theme, listWidth: number, threadWidth = THREAD_WIDTH): Ui => ({
+export const emptyPassword = { current: "", next: "", confirm: "", error: null }
+
+export const initialUi = (
+  sessionId: string,
+  theme: Theme,
+  listWidth: number,
+  threadWidth = THREAD_WIDTH,
+  chatTheme: NawahTheme = DEFAULT_THEME,
+): Ui => ({
   sessionId,
   nextClient: 0,
   drafts: {},
@@ -166,6 +203,13 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number, th
   sheet: null,
   toast: null,
   theme,
+  chatTheme,
+  themePaste: null,
+  themeError: null,
+  profileName: null,
+  profileError: null,
+  password: emptyPassword,
+  sessions: null,
   listWidth,
   dragging: false,
   threadWidth,
@@ -196,17 +240,20 @@ export const initialModel = (o: {
   readonly theme: Theme
   readonly listWidth: number
   readonly threadWidth?: number | undefined
+  readonly chatTheme?: NawahTheme | undefined
   readonly windowWidth: number
   readonly mobile: boolean
+  readonly dark?: boolean | undefined
   readonly t3: boolean
 }): Model => ({
   boot: "checking",
   connection: "connecting",
   route: o.route,
   mobile: o.mobile,
+  dark: o.dark ?? false,
   windowWidth: o.windowWidth,
   t3: o.t3,
   store: emptyStore,
   auth: { mode: "sign-in", email: "", password: "", handle: "", displayName: "", error: null, busy: false },
-  ui: initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth),
+  ui: initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth, o.chatTheme),
 })

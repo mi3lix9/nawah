@@ -1,5 +1,5 @@
 import { MAX_BODY, type Message as ChatMessage } from "@nawah/contracts"
-import { Avatar, BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
+import { BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -21,7 +21,7 @@ import { type Format, parseMarkdown, sameId } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip, StepsDetails } from "../bot/view.ts"
 import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
-import { GroupAvatar } from "../group/photo.ts"
+import { GroupAvatar, PersonAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
 import { Markdown, mentionedHandles } from "./markdown.ts"
 import { draftTarget, mentionCandidates, mentionMembers, mentionQuery, overLimit, pendingIn } from "./update.ts"
@@ -71,26 +71,29 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
   const other = view.members.people.find((p) => !sameId(p.person.id, model.store.me?.person.id))
   const presence = other ? presenceOf(model.store, other) : "offline"
   const custom = other ? customOf(model.store, other) : null
-  return h.header
-    .class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3")
-    .children(
-      back(AppRoute.Home.href()),
-      other
-        ? Avatar(h, { name: other.person.displayName, color: other.person.avatarColor, size: 40, dot: presence })
-        : null,
-      h.div
-        .class("min-w-0")
-        .children(
-          h.h2.class("truncate text-[17px] font-semibold").children(other?.person.displayName ?? "Chat"),
-          h.p
-            .class("truncate text-xs text-[var(--muted)]")
-            .children(
-              [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
-                .filter(Boolean)
-                .join(" · "),
-            ),
-        ),
-    )
+  return h.header.class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3").children(
+    back(AppRoute.Home.href()),
+    other
+      ? PersonAvatar(h, model, other.person, {
+          name: other.person.displayName,
+          color: other.person.avatarColor,
+          size: 40,
+          dot: presence,
+        })
+      : null,
+    h.div
+      .class("min-w-0")
+      .children(
+        h.h2.class("truncate text-[17px] font-semibold").children(other?.person.displayName ?? "Chat"),
+        h.p
+          .class("truncate text-xs text-[var(--muted)]")
+          .children(
+            [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
+              .filter(Boolean)
+              .join(" · "),
+          ),
+      ),
+  )
 }
 
 const Reactions = (h: H, model: Model, m: ChatMessage) =>
@@ -227,7 +230,7 @@ const Bubble = (h: H, mine: boolean, first: boolean) =>
     .attr("data-bubble", "")
     .class(
       "flex max-w-full min-w-0 flex-col gap-1.5 rounded-2xl px-3 py-1.5 text-[15px] leading-relaxed break-words",
-      mine ? "bubble-me bg-[var(--accent)] text-[var(--accent-ink)]" : "bg-[var(--surface-2)] text-[var(--ink)]",
+      mine ? "bubble-me" : "bg-[var(--surface-2)] text-[var(--ink)]",
       first && (mine ? "rounded-tr-md" : "rounded-tl-md"),
     )
 
@@ -260,7 +263,7 @@ export const MessageRow = (
         : h.div.class("w-8 shrink-0 pt-0.5").children(
             o.grouped
               ? null
-              : Avatar(h, {
+              : PersonAvatar(h, model, who, {
                   name: who.name,
                   color: who.color,
                   size: 32,
@@ -534,7 +537,7 @@ export const Composer = (
                   .on("mousedown", Message.Ignored(), { preventDefault: true })
                   .on("click", Message.PickedMention({ draftKey: o.draftKey, handle: w.handle }))
                   .children(
-                    Avatar(h, { name: w.name, color: w.color, size: 26, bot: w.bot }),
+                    PersonAvatar(h, model, w, { name: w.name, color: w.color, size: 26, bot: w.bot }),
                     h.span.class("font-medium").children(w.name),
                     w.bot ? BotBadge(h) : null,
                     h.span.class("text-[var(--muted)]").children(`@${w.handle}`),
@@ -594,21 +597,25 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
     .children(
       ConversationHeader(h, model, view),
       bot ? NeedsYouStrip(h, model, bot) : null,
-      // column-reverse keeps the newest message in view as more arrive
-      h.div.class("flex min-h-0 flex-1 flex-col-reverse overflow-y-auto").children(
-        h.ol
-          .attr("aria-label", "Messages")
-          .class("pt-4 pb-2")
-          .children(
-            list.length === 0
-              ? h.li
-                  .class("px-6 py-16 text-center text-sm text-[var(--muted)]")
-                  .children("No messages yet. Say hello 👋")
-              : null,
-            MessageList(h, model, list, { inThread: false }),
-            pendingIn(model, conversationId, null).map((p) => PendingRow(h, p)),
-          ),
-      ),
+      // column-reverse keeps the newest message in view as more arrive; "none" leaves the plain background.
+      h.div
+        .attr("data-wallpaper", "")
+        .class("flex min-h-0 flex-1 flex-col-reverse overflow-y-auto")
+        .style({ background: "var(--wallpaper, none)" })
+        .children(
+          h.ol
+            .attr("aria-label", "Messages")
+            .class("pt-4 pb-2")
+            .children(
+              list.length === 0
+                ? h.li
+                    .class("px-6 py-16 text-center text-sm text-[var(--muted)]")
+                    .children("No messages yet. Say hello 👋")
+                : null,
+              MessageList(h, model, list, { inThread: false }),
+              pendingIn(model, conversationId, null).map((p) => PendingRow(h, p)),
+            ),
+        ),
       TypingLine(h, model, conversationId),
       Composer(h, model, { draftKey: conversationId, placeholder, alsoSendLabel: null }),
     )

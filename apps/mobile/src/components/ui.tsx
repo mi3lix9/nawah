@@ -1,7 +1,7 @@
 import { type Dot, initials } from "@nawah/ui/names"
 import { SymbolView, type SymbolViewProps } from "expo-symbols"
 import type { ReactNode } from "react"
-import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native"
+import { Image, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native"
 import { type Colors, radius, useColors } from "../theme.ts"
 
 /** The web's `Icon` names, as SF Symbols and Material Symbols. */
@@ -31,6 +31,11 @@ const icons = {
   chat: { ios: "bubble.left", android: "chat_bubble" },
   settings: { ios: "gearshape", android: "settings" },
   expand: { ios: "arrow.up.left.and.arrow.down.right", android: "open_in_full" },
+  chevronRight: { ios: "chevron.right", android: "chevron_right" },
+  person: { ios: "person.crop.circle", android: "account_circle" },
+  smile: { ios: "face.smiling", android: "mood" },
+  palette: { ios: "paintpalette", android: "palette" },
+  lock: { ios: "lock", android: "lock" },
 } satisfies Record<string, Extract<SymbolViewProps["name"], object>>
 
 export const Icon = ({ name, size = 18, color }: { name: keyof typeof icons; size?: number; color?: string }) => {
@@ -67,7 +72,7 @@ export const StatusDot = ({ dot, size = 10 }: { dot: Dot; size?: number }) => {
   )
 }
 
-/** The web's Avatar: initials on a color, round for people and Bots, a rounded square for Groups. */
+/** The web's Avatar: a photo, or initials on a color; round for people and Bots, a rounded square for Groups. */
 export const Avatar = (o: {
   name: string
   color: string
@@ -75,25 +80,24 @@ export const Avatar = (o: {
   size?: number
   dot?: Dot | null
   bot?: boolean
+  /** A data URI; drawn instead of the initials. */
+  photo?: string | null
 }) => {
   const size = o.size ?? 40
+  const borderRadius = o.shape === "square" ? Math.round(size * 0.28) : 999
   return (
     <View style={{ width: size, height: size }} importantForAccessibility="no-hide-descendants">
-      <View
-        style={[
-          s.avatar,
-          {
-            borderRadius: o.shape === "square" ? Math.round(size * 0.28) : 999,
-            backgroundColor: o.color,
-          },
-        ]}
-      >
-        {o.bot ? (
-          <Icon name="bot" size={Math.round(size * 0.5)} color="#ffffff" />
-        ) : (
-          <Text style={[s.initials, { fontSize: Math.round(size * 0.38) }]}>{initials(o.name)}</Text>
-        )}
-      </View>
+      {o.photo ? (
+        <Image source={{ uri: o.photo }} accessibilityIgnoresInvertColors style={[s.avatar, { borderRadius }]} />
+      ) : (
+        <View style={[s.avatar, { borderRadius, backgroundColor: o.color }]}>
+          {o.bot ? (
+            <Icon name="bot" size={Math.round(size * 0.5)} color="#ffffff" />
+          ) : (
+            <Text style={[s.initials, { fontSize: Math.round(size * 0.38) }]}>{initials(o.name)}</Text>
+          )}
+        </View>
+      )}
       {o.dot ? (
         <View style={s.dot}>
           <StatusDot dot={o.dot} size={Math.max(9, Math.round(size * 0.27))} />

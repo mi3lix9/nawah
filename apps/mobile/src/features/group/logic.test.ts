@@ -1,11 +1,13 @@
 import { describe, expect, it } from "@effect/vitest"
-import type { GroupView } from "@nawah/client"
-import type { BotWithStatus, ConversationMembers, GroupMember, PersonWithStatus } from "@nawah/contracts"
+import type { GroupView, Store } from "@nawah/client"
+import type { BotWithStatus, ConversationMembers, GroupMember, Person, PersonWithStatus } from "@nawah/contracts"
 import {
   canEditGroup,
   fitsPhoto,
   groupMenu,
   groupTitles,
+  personOf,
+  personPhotoKey,
   photoCache,
   photoKey,
   photoUri,
@@ -160,5 +162,39 @@ describe("the photo cache", () => {
     c.set("g_1:1", "a")
     c.clear()
     expect(c.get("g_1:1")).toBeUndefined()
+  })
+})
+
+describe("person photos", () => {
+  const person = (id: string, photoUpdatedAt: number | null) =>
+    ({ id, handle: id, displayName: id, avatarColor: "#000000", photoUpdatedAt, createdAt: 0 }) as Person
+
+  it("the cache key is p:<id>:<photoUpdatedAt>, none without a photo, and never a Group's key", () => {
+    expect(personPhotoKey(person("p_1", 5))).toBe("p:p_1:5")
+    expect(personPhotoKey(person("p_1", null))).toBeNull()
+    expect(personPhotoKey(person("g_1", 5))).not.toBe(photoKey(group(5)))
+  })
+
+  it("a person's new photo replaces their old one in the cache, not someone else's", () => {
+    const c = photoCache(20)
+    c.set("p:p_1:1", "old")
+    c.set("p:p_12:1", "other")
+    c.set("p:p_1:2", "new")
+    expect(c.peek("p:p_1:1")).toBeUndefined()
+    expect(c.peek("p:p_12:1")).toBe("other")
+    expect(c.peek("p:p_1:2")).toBe("new")
+  })
+
+  it("personOf finds me, a conversation member, or nobody", () => {
+    const me = { person: person("p_me", null) } as PersonWithStatus
+    const ana = { person: person("p_ana", 3) } as PersonWithStatus
+    const store = {
+      me,
+      home: [],
+      conversations: { c_1: { members: { people: [ana], bots: [] } } },
+    } as unknown as Store
+    expect(personOf(store, "p_me")).toBe(me.person)
+    expect(personOf(store, "p_ana")).toBe(ana.person)
+    expect(personOf(store, "p_nobody")).toBeNull()
   })
 })

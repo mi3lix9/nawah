@@ -5,8 +5,8 @@ import { Message } from "../../app/messages.ts"
 import { Busy, type Model, type Sheet } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { botDot, botStateWords, presenceOf, presenceWords } from "../../app/select.ts"
-import { CommandBox } from "../me/view.ts"
-import { GroupAvatar } from "./photo.ts"
+import { CommandBox } from "../settings/view.ts"
+import { GroupAvatar, PersonAvatar } from "./photo.ts"
 
 type H = Html.H<Message>
 
@@ -122,7 +122,7 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
               MemberRow(
                 h,
                 p.person.displayName,
-                Avatar(h, {
+                PersonAvatar(h, model, p.person, {
                   name: p.person.displayName,
                   color: p.person.avatarColor,
                   size: 36,

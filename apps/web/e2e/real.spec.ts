@@ -63,8 +63,8 @@ test("two people meet in a new Group and talk live", async ({ browser }) => {
   // The avatar is aria-hidden, so the dot is found by its label, not its role.
   await expect(amal.locator('[aria-label="Online"]')).toBeVisible()
   await b.getByRole("button", { name: "Close" }).click()
-  await a.goto(`${base}/#/me`)
-  await expect(a.getByText(/· Online$/)).toBeVisible()
+  await a.goto(`${base}/#/settings`)
+  await expect(a.getByRole("link", { name: /^Profile:/ })).toContainText("Online")
   await shot(a, "real-me-online")
 
   await b.reload()

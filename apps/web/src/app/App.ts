@@ -1,8 +1,17 @@
 import { SignInRequest, SignUpRequest, type LiveEvent } from "@nawah/contracts"
-import { Effect, Schema, Stream } from "effect"
+import { NawahTheme, parseTheme } from "@nawah/ui/theme"
+import { Effect, Option, Schema, Stream } from "effect"
 import { Command, Component, Router, Subscription } from "effect/ui"
 import { Html, HtmlSubscription } from "effect/ui/html"
-import { applyBootstrap, applyFormat, applyLive, expireTyping, markConversationRead, sameId } from "@nawah/client"
+import {
+  applyBootstrap,
+  applyFormat,
+  applyLive,
+  directory,
+  expireTyping,
+  markConversationRead,
+  sameId,
+} from "@nawah/client"
 import { NawahClient } from "@nawah/client"
 import {
   BOT_FORM_ERROR,
@@ -26,12 +35,22 @@ import {
   sendSucceeded,
   submitDraft,
 } from "../features/conversation/update.ts"
-import { photoKey } from "../features/group/photo.ts"
+import { personPhotoKey, photoKey } from "../features/group/photo.ts"
 import { view } from "../shell/view.ts"
 import * as C from "./commands.ts"
 import { Message, replyInValue } from "./messages.ts"
-import { Busy, IDLE_TICKS, initialModel, initialUi, Model, Sheet, Theme, type Model as ModelT } from "./model.ts"
-import { AppRoute, Nav } from "./route.ts"
+import {
+  Busy,
+  emptyPassword,
+  IDLE_TICKS,
+  initialModel,
+  initialUi,
+  Model,
+  Sheet,
+  Theme,
+  type Model as ModelT,
+} from "./model.ts"
+import { AppRoute, Nav, settingsRoute } from "./route.ts"
 import {
   fitThreadWidth,
   lastActiveRoot,
@@ -63,7 +82,10 @@ export const routeLoads = (model: ModelT): Array<Cmd> => {
     }
     case "Inbox":
       return [C.LoadInbox.make()]
+    case "Settings":
+    case "SettingsPage":
     case "Me":
+      return [C.LoadMePage.make(), ...(settingsRoute(route)?.page === "security" ? [C.LoadSessions.make()] : [])]
     case "New":
       return [C.LoadMePage.make()]
     case "Join":
@@ -105,11 +127,20 @@ const done = (model: ModelT, ...keys: ReadonlyArray<string>): ModelT => ({
   ui: { ...model.ui, busy: model.ui.busy.filter((k) => !keys.includes(k)) },
 })
 
-/** Starts loading the Group photos the store names that the cache doesn't have yet. */
+/** Starts loading the Group and person photos on screen that the cache doesn't have yet. */
 const withPhotos = (model: ModelT): { model: ModelT; cmds: Array<Cmd> } => {
   const groups = [
     ...model.store.home.flatMap((r) => (r.type === "group" ? [r.group] : [])),
     ...Object.values(model.store.groups).map((v) => v.group),
+  ]
+  const sheet = model.ui.sheet
+  const people = [
+    ...directory(model.store).values(),
+    ...[
+      ...model.ui.newResults,
+      ...model.ui.newPicked,
+      ...(sheet?._tag === "GroupSettings" ? (sheet.members?.people ?? []) : []),
+    ].map((p) => p.person),
   ]
   const photos = { ...model.ui.photos }
   const cmds: Array<Cmd> = []
@@ -118,6 +149,12 @@ const withPhotos = (model: ModelT): { model: ModelT; cmds: Array<Cmd> } => {
     if (key === null || key in photos) continue
     photos[key] = ""
     cmds.push(C.LoadGroupPhoto.make({ groupId: g.id, key }))
+  }
+  for (const p of people) {
+    const key = personPhotoKey(p)
+    if (key === null || key in photos) continue
+    photos[key] = ""
+    cmds.push(C.LoadPersonPhoto.make({ personId: p.id, key }))
   }
   return cmds.length ? { model: { ...model, ui: { ...model.ui, photos } }, cmds } : { model, cmds }
 }
@@ -133,7 +170,7 @@ const signedOut = (model: ModelT): ModelT => ({
   boot: "signed-out",
   connection: "connecting",
   store: emptyStore,
-  ui: initialUi(model.ui.sessionId, model.ui.theme, model.ui.listWidth, model.ui.threadWidth),
+  ui: initialUi(model.ui.sessionId, model.ui.theme, model.ui.listWidth, model.ui.threadWidth, model.ui.chatTheme),
 })
 
 const isMain = (event: LiveEvent) =>
@@ -154,8 +191,10 @@ export const App = Html.component({
     theme: Theme,
     listWidth: Schema.Number,
     threadWidth: Schema.optionalKey(Schema.Number),
+    chatTheme: Schema.optionalKey(NawahTheme),
     windowWidth: Schema.Number,
     mobile: Schema.Boolean,
+    dark: Schema.optionalKey(Schema.Boolean),
     t3: Schema.Boolean,
   }),
   model: Model,
@@ -219,6 +258,12 @@ export const App = Html.component({
           editing: null,
           sheet: null,
           missing: null,
+          // Passwords never outlive the page they were typed on.
+          password: emptyPassword,
+          profileName: null,
+          profileError: null,
+          themePaste: null,
+          themeError: null,
         },
       }
       const read = readOpen(model)
@@ -412,9 +457,9 @@ export const App = Html.component({
     },
     LoadedMembers: ($, { groupId, members }) => {
       const sheet = $.model.ui.sheet
-      return sheet?._tag === "GroupSettings" && sheet.groupId === groupId
-        ? $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, members } }) })
-        : $.model
+      if (sheet?._tag !== "GroupSettings" || sheet.groupId !== groupId) return $.model
+      const p = withPhotos({ ...$.model, ui: { ...$.model.ui, sheet: { ...sheet, members } } })
+      return $.set(p.model).run(...p.cmds)
     },
     ChangedGroupName: ($, { value }) => {
       const sheet = $.model.ui.sheet
@@ -756,7 +801,98 @@ export const App = Html.component({
       )
       return $.set(t.model).run(...t.cmds)
     },
-    ChangedTheme: ($, { theme }) => $.evolve({ ui: (u) => ({ ...u, theme }) }).run(C.ApplyTheme.make({ theme })),
+    ChangedTheme: ($, { theme }) =>
+      $.evolve({ ui: (u) => ({ ...u, theme }) }).run(C.ApplyTheme.make({ mode: theme, theme: $.model.ui.chatTheme })),
+    ChangedChatTheme: ($, { theme }) =>
+      $.evolve({ ui: (u) => ({ ...u, chatTheme: theme, themeError: null }) }).run(
+        C.ApplyTheme.make({ mode: $.model.ui.theme, theme }),
+      ),
+    ChangedSystemScheme: ($, { dark }) =>
+      $.model.ui.theme === "system"
+        ? $.evolve({ dark }).run(C.ApplyTheme.make({ mode: "system", theme: $.model.ui.chatTheme }))
+        : $.evolve({ dark }),
+    ToggledThemePaste: ($) =>
+      $.evolve({ ui: (u) => ({ ...u, themePaste: u.themePaste === null ? "" : null, themeError: null }) }),
+    ChangedThemePaste: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, themePaste: value, themeError: null }) }),
+    SubmittedThemePaste: ($) => {
+      const theme = parseTheme($.model.ui.themePaste ?? "")
+      if (Option.isNone(theme))
+        return $.evolve({
+          ui: (u) => ({ ...u, themeError: "That isn't theme JSON. Copy it from Copy theme JSON on any device." }),
+        })
+      return $.evolve({ ui: (u) => ({ ...u, chatTheme: theme.value, themePaste: null, themeError: null }) }).run(
+        C.ApplyTheme.make({ mode: $.model.ui.theme, theme: theme.value }),
+      )
+    },
+    ChangedProfileName: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, profileName: value, profileError: null }) }),
+    SubmittedProfileName: ($) => {
+      const me = $.model.store.me
+      const name = ($.model.ui.profileName ?? "").trim()
+      if (!me || $.model.ui.profileName === null || name === me.person.displayName) return $.model
+      if (name === "" || name.length > 60)
+        return $.evolve({ ui: (u) => ({ ...u, profileError: "Use a name of 1 to 60 characters." }) })
+      const r = once(
+        { ...$.model, ui: { ...$.model.ui, profileError: null } },
+        Busy.saveProfile,
+        C.UpdateProfile.make({ displayName: name }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    PickedProfilePhoto: ($, { files: [file] }) =>
+      file ? $.evolve({ ui: (u) => ({ ...u, profileError: null }) }).run(C.SetProfilePhoto.make({ file })) : $.model,
+    ClickedRemoveProfilePhoto: ($) =>
+      $.evolve({ ui: (u) => ({ ...u, profileError: null }) }).run(C.SetProfilePhoto.make({ file: null })),
+    SavedProfile: ($, { person }) => {
+      // Only a name save resets the field; a photo save's reply keeps a name not saved yet.
+      const renamed = $.model.ui.busy.includes(Busy.saveProfile)
+      const model = done($.model, Busy.saveProfile)
+      const p = withPhotos({
+        ...model,
+        store: applyLive(
+          model.store,
+          { _tag: "PersonChanged", person },
+          { openConversationId: openConversationId(model) },
+        ),
+        ui: { ...model.ui, profileError: null, profileName: renamed ? null : model.ui.profileName },
+      })
+      return $.set(p.model).run(...p.cmds)
+    },
+    FailedProfile: ($, { reason }) =>
+      $.set(done($.model, Busy.saveProfile)).evolve({ ui: (u) => ({ ...u, profileError: reason }) }),
+    ChangedPasswordField: ($, { field, value }) =>
+      $.evolve({ ui: (u) => ({ ...u, password: { ...u.password, [field]: value, error: null } }) }),
+    SubmittedPassword: ($) => {
+      const pw = $.model.ui.password
+      const error =
+        pw.current === ""
+          ? "Enter your current password."
+          : pw.next.length < 8
+            ? "Use a new password of at least 8 characters."
+            : pw.next !== pw.confirm
+              ? "The new passwords don't match."
+              : null
+      if (error) return $.evolve({ ui: (u) => ({ ...u, password: { ...u.password, error } }) })
+      const r = once($.model, Busy.changePassword, C.ChangePassword.make({ current: pw.current, next: pw.next }))
+      return $.set(r.model).run(...r.cmds)
+    },
+    ChangedPassword: ($) => {
+      const model = done($.model, Busy.changePassword)
+      const t = withToast(
+        { ...model, ui: { ...model.ui, password: emptyPassword } },
+        "Password changed. Your other sessions were signed out.",
+      )
+      return $.set(t.model).run(...t.cmds, C.LoadSessions.make())
+    },
+    FailedPassword: ($, { reason }) =>
+      $.set(done($.model, Busy.changePassword)).evolve({
+        ui: (u) => ({ ...u, password: { ...u.password, error: reason } }),
+      }),
+    LoadedSessions: ($, { sessions }) => $.evolve({ ui: (u) => ({ ...u, sessions }) }),
+    ClickedRevokeSession: ($, { sessionId }) =>
+      $.model.ui.sessions?.find((x) => x.id === sessionId)?.current
+        ? $.run(C.SignOut.make())
+        : $.run(C.RevokeSession.make({ sessionId })),
+    ClickedRevokeOtherSessions: ($) => $.run(C.RevokeOtherSessions.make()),
     LoadedMePage: ($, { connectors, bots }) => {
       const b = $.model.ui.bot
       const connectorId = b.connectorId || connectors[0]?.id || ""
@@ -839,8 +975,11 @@ export const App = Html.component({
       value.trim().length >= 2
         ? $.evolve({ ui: (u) => ({ ...u, newQuery: value }) }).run(C.SearchPeople.make({ query: value.trim() }))
         : $.evolve({ ui: (u) => ({ ...u, newQuery: value, newResults: [] }) }),
-    LoadedPeople: ($, { query, people }) =>
-      query === $.model.ui.newQuery.trim() ? $.evolve({ ui: (u) => ({ ...u, newResults: people }) }) : $.model,
+    LoadedPeople: ($, { query, people }) => {
+      if (query !== $.model.ui.newQuery.trim()) return $.model
+      const p = withPhotos({ ...$.model, ui: { ...$.model.ui, newResults: people } })
+      return $.set(p.model).run(...p.cmds)
+    },
     ToggledPick: ($, { person }) => {
       if ($.model.ui.newKind === "chat") return $.run(C.OpenChat.make({ personId: person.person.id }))
       return $.evolve({
@@ -919,6 +1058,7 @@ export const App = Html.component({
   subscriptions: ({ model }) => [
     Router.subscription(AppRoute, model.route, (route) => Message.ChangedRoute({ route })),
     HtmlSubscription.onMediaQuery("(max-width: 767px)", (mobile) => Message.ChangedViewport({ mobile })),
+    HtmlSubscription.onMediaQuery("(prefers-color-scheme: dark)", (dark) => Message.ChangedSystemScheme({ dark })),
     HtmlSubscription.onWindow("resize", ({ width }) => Message.ResizedWindow({ width })),
     model.boot === "signed-in" &&
       Subscription.make(
@@ -962,7 +1102,7 @@ export const App = Html.component({
       : []),
     // No live event for a new computer: while a link is on screen, look for it every few seconds.
     model.boot === "signed-in" &&
-      model.route._tag === "Me" &&
+      settingsRoute(model.route) !== null &&
       model.ui.link !== null &&
       !model.ui.linkExpired &&
       Subscription.make(
