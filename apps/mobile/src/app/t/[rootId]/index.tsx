@@ -4,6 +4,7 @@ import { ThreadBody } from "../../../features/conversation/body.tsx"
 import { ThreadHeader } from "../../../features/conversation/headers.tsx"
 import { findMessage, threadName, threadStop } from "../../../features/conversation/logic.ts"
 import { focusRequests } from "../../../features/conversation/local.ts"
+import { t } from "../../../i18n/index.ts"
 
 /** A thread, stacked over its chat on a phone (web: `features/thread/view.ts`, SPEC §10.3). */
 export default function Thread() {
@@ -17,7 +18,7 @@ export default function Thread() {
     <>
       <Stack.Screen options={{ headerShown: false }} />
       <ThreadHeader
-        title={threadName(root, root?.kind === "bot-reply" ? "Task" : "Thread")}
+        title={threadName(root, root?.kind === "bot-reply" ? t("thread.task") : t("thread.thread"))}
         onRename={root ? () => router.push(`/t/${rootId}/rename`) : null}
         stop={threadStop(store, root, replies)}
         onNewThread={

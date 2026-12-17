@@ -7,19 +7,20 @@ import { useSession, useSessionState } from "../bridge/provider.tsx"
 import { toast } from "../components/toast.tsx"
 import { Avatar, Button, Field, Icon } from "../components/ui.tsx"
 import { Chips } from "../features/group/sheet.tsx"
+import { t } from "../i18n/index.ts"
 import { radius, useColors } from "../theme.ts"
 
 type Kind = "chat" | "group" | "bot"
 type ReplyIn = "mention" | "mention-or-reply"
 
-const tabs: ReadonlyArray<readonly [Kind, string]> = [
-  ["chat", "Chat"],
-  ["group", "Group"],
-  ["bot", "Bot"],
+const tabs = (): ReadonlyArray<readonly [Kind, string]> => [
+  ["chat", t("new.chat")],
+  ["group", t("new.group")],
+  ["bot", t("new.bot")],
 ]
-const replyInWords: ReadonlyArray<readonly [ReplyIn, string]> = [
-  ["mention", "Someone @mentions it"],
-  ["mention-or-reply", "@mentioned, or a reply to it"],
+const replyInWords = (): ReadonlyArray<readonly [ReplyIn, string]> => [
+  ["mention", t("new.replyMention")],
+  ["mention-or-reply", t("new.replyMentionOrReply")],
 ]
 
 /** The web's New page (`features/new/view.ts`): same kinds, steps, checks and words. */
@@ -115,10 +116,10 @@ export default function New() {
     <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
       <View
         accessibilityRole="tablist"
-        accessibilityLabel="What to start"
+        accessibilityLabel={t("new.what")}
         style={[s.tabs, { backgroundColor: c.surface2 }]}
       >
-        {tabs.map(([k, label]) => (
+        {tabs().map(([k, label]) => (
           <Pressable
             key={k}
             accessibilityRole="tab"
@@ -135,23 +136,21 @@ export default function New() {
 
       {kind === "chat" ? (
         <>
-          <Text style={[s.hint, { color: c.muted }]}>A Chat is just you and one person.</Text>
+          <Text style={[s.hint, { color: c.muted }]}>{t("new.chatHint")}</Text>
           {people}
         </>
       ) : kind === "group" ? (
         <>
-          <Text style={[s.hint, { color: c.muted }]}>
-            A Group is a place to talk. It starts with one room; add rooms and Sections as it grows.
-          </Text>
+          <Text style={[s.hint, { color: c.muted }]}>{t("new.groupHint")}</Text>
           <Input
-            label="Group name"
-            placeholder="Group name"
+            label={t("new.groupName")}
+            placeholder={t("new.groupName")}
             maxLength={80}
             value={groupName}
             onChangeText={setGroupName}
           />
           <Field
-            label="First room"
+            label={t("new.firstRoom")}
             placeholder="general"
             maxLength={40}
             autoCapitalize="none"
@@ -161,7 +160,7 @@ export default function New() {
           />
           {people}
           <Button
-            label={`Create Group${picked.length ? ` with ${picked.length}` : ""}`}
+            label={picked.length ? t("new.createGroupWith", { count: picked.length }) : t("new.createGroup")}
             disabled={groupName.trim() === "" || !isRoomName(firstRoom) || busy}
             onPress={() =>
               groupName.trim() !== "" &&
@@ -180,21 +179,19 @@ export default function New() {
         </>
       ) : (
         <>
-          <Text style={[s.hint, { color: c.muted }]}>
-            A Bot runs a T3 project on one of your computers. You approve what it does.
-          </Text>
+          <Text style={[s.hint, { color: c.muted }]}>{t("new.botHint")}</Text>
           {store.connectors.length === 0 ? (
             <Text style={[s.warn, { backgroundColor: c.warnSoft, color: c.ink }]}>
-              Connect a computer first in{" "}
+              {t("new.connectFirst")}
               <Text style={s.link} onPress={() => router.replace("/me")}>
-                Me → My computers
+                {t("new.meComputers")}
               </Text>
               .
             </Text>
           ) : null}
           {store.connectors.length > 0 ? (
             <Chips
-              label="Computer"
+              label={t("new.computer")}
               value={connectorId}
               options={store.connectors.map((x) => [x.id as string, x.name] as const)}
               onChange={(v) => setBot((b) => ({ ...b, connectorId: v, projectId: "" }))}
@@ -202,21 +199,21 @@ export default function New() {
           ) : null}
           {projects && projects.length > 0 ? (
             <Chips
-              label="T3 project"
+              label={t("new.project")}
               value={bot.projectId || projects[0]!.id}
               options={projects.map((p) => [p.id as string, `${p.name} (${p.path})`] as const)}
               onChange={(v) => setBot((b) => ({ ...b, projectId: v }))}
             />
           ) : null}
           <Field
-            label="Name"
-            placeholder="Atlas"
+            label={t("new.name")}
+            placeholder={t("new.namePlaceholder")}
             maxLength={60}
             value={bot.displayName}
             onChangeText={(v) => setBot((b) => ({ ...b, displayName: v }))}
           />
           <Field
-            label="Handle"
+            label={t("new.handle")}
             placeholder="atlas"
             maxLength={30}
             autoCapitalize="none"
@@ -225,12 +222,12 @@ export default function New() {
             onChangeText={(v) => setBot((b) => ({ ...b, handle: botHandleInput(v) }))}
           />
           <Chips
-            label="In Groups, reply when"
+            label={t("new.replyWhen")}
             value={bot.replyIn}
-            options={replyInWords}
+            options={replyInWords()}
             onChange={(v) => setBot((b) => ({ ...b, replyIn: v }))}
           />
-          <Button label="Create Bot" disabled={store.connectors.length === 0 || busy} onPress={submitBot} />
+          <Button label={t("new.createBot")} disabled={store.connectors.length === 0 || busy} onPress={submitBot} />
         </>
       )}
     </ScrollView>
@@ -268,7 +265,7 @@ const PeoplePicker = (p: {
             <Pressable
               key={x.person.id}
               accessibilityRole="button"
-              accessibilityLabel={`Remove ${x.person.displayName}`}
+              accessibilityLabel={t("new.removeNamed", { name: x.person.displayName })}
               onPress={() => p.onPick(x)}
               style={[s.pill, { backgroundColor: c.accentSoft }]}
             >
@@ -280,14 +277,14 @@ const PeoplePicker = (p: {
         </View>
       ) : null}
       <Input
-        label="Search people"
-        placeholder="Search people by name or @handle"
+        label={t("new.searchPeople")}
+        placeholder={t("new.searchPlaceholder")}
         autoCapitalize="none"
         autoCorrect={false}
         value={p.query}
         onChangeText={p.setQuery}
       />
-      <View accessibilityLabel="People">
+      <View accessibilityLabel={t("new.people")}>
         {p.results.map((x) => {
           const on = p.picked.some((y) => y.person.id === x.person.id)
           return (
@@ -312,7 +309,7 @@ const PeoplePicker = (p: {
           )
         })}
         {p.query.trim().length >= 2 && p.results.length === 0 ? (
-          <Text style={[s.hint, { color: c.muted, paddingHorizontal: 8, paddingVertical: 12 }]}>No one found.</Text>
+          <Text style={[s.hint, { color: c.muted, paddingHorizontal: 8, paddingVertical: 12 }]}>{t("new.noOne")}</Text>
         ) : null}
       </View>
     </View>
@@ -334,8 +331,8 @@ const s = StyleSheet.create({
     gap: 6,
     borderRadius: 999,
     paddingVertical: 4,
-    paddingLeft: 4,
-    paddingRight: 8,
+    paddingStart: 4,
+    paddingEnd: 8,
   },
   person: {
     flexDirection: "row",

@@ -1,5 +1,5 @@
 import { botDot, customOf, presenceOf, presenceWords, type Store } from "@nawah/client"
-import type { ConversationMembers, Group, GroupRole } from "@nawah/contracts"
+import type { ConversationMembers, Group } from "@nawah/contracts"
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator"
 import * as ImagePicker from "expo-image-picker"
 import { useLocalSearchParams } from "expo-router"
@@ -11,9 +11,8 @@ import { Avatar, BotBadge, Button, ErrorText, Field } from "../../../components/
 import { canEditGroup, fitsPhoto, photoUri, settingsMembers } from "../../../features/group/logic.ts"
 import { GroupAvatar, rememberPhoto } from "../../../features/group/photo.tsx"
 import { Sheet } from "../../../features/group/sheet.tsx"
+import { t } from "../../../i18n/index.ts"
 import { useColors } from "../../../theme.ts"
-
-const roleWords: Record<GroupRole, string> = { owner: "Owner", admin: "Admin", member: "Member" }
 
 /** The Group changed here: show it now (GroupChanged confirms it) on this screen and the home row. */
 const withGroup = (s: Store, g: Group): Store => ({
@@ -36,7 +35,7 @@ const pickPhoto = async (): Promise<string | null> => {
     const out = await image.saveAsync({ format: SaveFormat.JPEG, compress, base64: true })
     if (out.base64 && fitsPhoto(out.base64)) return out.base64
   }
-  throw new Error("That photo is too big, even at 512 px.")
+  throw new Error(t("settings.tooBig"))
 }
 
 /** Group settings: photo, name and members. Owner and admins edit; members see it read-only. */
@@ -53,7 +52,7 @@ export default function GroupSettings() {
   useEffect(() => {
     session.call("groups.members", { groupId: id as never }).then(setMembers, (e: Error) => toast(e.message))
   }, [session, id])
-  if (!view) return <Sheet title="Group settings">{null}</Sheet>
+  if (!view) return <Sheet title={t("settings.title")}>{null}</Sheet>
   const edit = canEditGroup(view.me.role)
 
   const run = (f: () => Promise<Group | null>) => {
@@ -79,15 +78,15 @@ export default function GroupSettings() {
   const trimmed = name.trim()
 
   return (
-    <Sheet title="Group settings">
+    <Sheet title={t("settings.title")}>
       <View style={s.photo}>
         <GroupAvatar group={view.group} size={96} />
         {edit ? (
           <View style={s.photoButtons}>
-            <Button label="Change photo" kind="plain" disabled={busy} onPress={changePhoto} />
+            <Button label={t("settings.changePhoto")} kind="plain" disabled={busy} onPress={changePhoto} />
             {view.group.photoUpdatedAt !== null ? (
               <Button
-                label="Remove photo"
+                label={t("settings.removePhoto")}
                 kind="danger"
                 disabled={busy}
                 onPress={() => run(() => session.call("groups.setPhoto", { groupId: id as never, photo: null }))}
@@ -99,9 +98,9 @@ export default function GroupSettings() {
       {error ? <ErrorText>{error}</ErrorText> : null}
       {edit ? (
         <>
-          <Field label="Name" maxLength={80} value={name} onChangeText={setName} />
+          <Field label={t("settings.name")} maxLength={80} value={name} onChangeText={setName} />
           <Button
-            label="Save name"
+            label={t("settings.saveName")}
             disabled={busy || trimmed === "" || trimmed === view.group.name}
             onPress={() => run(() => session.call("groups.update", { groupId: id as never, name: trimmed }))}
           />
@@ -112,10 +111,12 @@ export default function GroupSettings() {
         </Text>
       )}
       <Text style={[s.heading, { color: c.muted }]}>
-        {members ? `MEMBERS · ${members.people.length + members.bots.length}` : "MEMBERS"}
+        {members
+          ? t("settings.membersCount", { count: members.people.length + members.bots.length })
+          : t("settings.members")}
       </Text>
       {!members ? (
-        <Text style={{ color: c.muted, fontSize: 14 }}>Loading…</Text>
+        <Text style={{ color: c.muted, fontSize: 14 }}>{t("common.loading")}</Text>
       ) : (
         settingsMembers(members, view.members).map((m) => {
           const presence = m.kind === "person" ? presenceOf(store, m.person) : null
@@ -152,7 +153,7 @@ export default function GroupSettings() {
                 </Text>
               </View>
               {m.role !== "member" ? (
-                <Text style={[s.role, { color: c.ink2, backgroundColor: c.surface2 }]}>{roleWords[m.role]}</Text>
+                <Text style={[s.role, { color: c.ink2, backgroundColor: c.surface2 }]}>{t(`role.${m.role}`)}</Text>
               ) : null}
             </View>
           )

@@ -1,11 +1,12 @@
 // One message as the web's `MessageRow` draws it (`apps/web/src/features/conversation/view.ts`), plus
 // the Bot pieces from `features/bot/view.ts`: approval card, steps chip, steps list.
-import { botDot, directory, parseMarkdown, sameId, timeLabel, type Store, whoOf } from "@nawah/client"
+import { botDot, directory, parseMarkdown, sameId, tClient, timeLabel, type Store, whoOf } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { type Colors, useColors } from "../../theme.ts"
 import { threadHref, useActions } from "./hooks.ts"
 import { Markdown, type Tone } from "./markdown.tsx"
@@ -77,7 +78,10 @@ export const MessageRow = ({
           <View
             style={[s.head, mine && s.headMine]}
             accessible
-            accessibilityLabel={`${mine ? "You" : who.name}, ${timeLabel(m.createdAt)}`}
+            accessibilityLabel={t("message.byAt", {
+              name: mine ? t("message.you") : who.name,
+              time: timeLabel(m.createdAt),
+            })}
           >
             {mine ? null : <Text style={[s.name, { color: who.bot ? c.bot : c.ink }]}>{who.name}</Text>}
             {who.bot && !mine ? <BotBadge /> : null}
@@ -86,8 +90,8 @@ export const MessageRow = ({
         )}
         <View
           accessible={m.kind !== "approval"}
-          accessibilityHint={canAct ? "Long press for actions" : undefined}
-          accessibilityActions={canAct ? [{ name: "longpress", label: "Message actions" }] : undefined}
+          accessibilityHint={canAct ? t("message.hint") : undefined}
+          accessibilityActions={canAct ? [{ name: "longpress", label: t("body.actions") }] : undefined}
           onAccessibilityAction={() => canAct && onLongPress(m)}
           style={
             side === "card" ? null : [s.bubble, mine ? { backgroundColor: c.accent } : { backgroundColor: c.surface2 }]
@@ -130,7 +134,9 @@ export const MessageRow = ({
         {m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? (
           <LinkChip icon="thread" label={repliesLabel(m)} onPress={() => router.push(threadHref(m.id))} />
         ) : null}
-        {m.alsoSentToRoom && !inThread ? <Text style={[s.small, { color: c.muted }]}>Replied in a thread</Text> : null}
+        {m.alsoSentToRoom && !inThread ? (
+          <Text style={[s.small, { color: c.muted }]}>{t("message.repliedInThread")}</Text>
+        ) : null}
       </View>
     </Pressable>
   )
@@ -140,10 +146,10 @@ const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "othe
   const c = useColors()
   const tone = useTone(side)
   if (m.deletedAt !== null)
-    return <Text style={[s.body, { color: tone.muted, fontStyle: "italic" }]}>Message deleted</Text>
+    return <Text style={[s.body, { color: tone.muted, fontStyle: "italic" }]}>{tClient("message.deleted")}</Text>
   if (m.kind === "approval" && m.ref) return <ApprovalCard store={store} m={m} />
   if (m.kind === "bot-reply" && m.body === "" && m.streaming) {
-    return <Text style={[s.body, { color: tone.muted }]}>Thinking ▍</Text>
+    return <Text style={[s.body, { color: tone.muted }]}>{t("message.thinking")}</Text>
   }
   return (
     <>
@@ -151,7 +157,7 @@ const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "othe
       {m.streaming || m.editedAt !== null ? (
         <Text style={[s.small, { color: tone.muted, opacity: 0.8 }]}>
           {m.streaming ? <Text style={{ color: side === "me" ? tone.ink : c.accent }}>▍</Text> : null}
-          {m.editedAt !== null ? "(edited)" : null}
+          {m.editedAt !== null ? t("message.edited") : null}
         </Text>
       ) : null}
     </>
@@ -198,8 +204,8 @@ const StepsDetails = ({ store, m }: { store: Store; m: Message }) => {
         style={s.stepsHead}
       >
         <Icon name="wrench" size={14} color={c.accent} />
-        <Text style={[s.chipText, { color: c.accent }]}>{`${steps.length} step${steps.length === 1 ? "" : "s"}`}</Text>
-        {m.streaming ? <Text style={[s.chipText, { color: c.muted }]}>· working</Text> : null}
+        <Text style={[s.chipText, { color: c.accent }]}>{t("message.steps", { count: steps.length })}</Text>
+        {m.streaming ? <Text style={[s.chipText, { color: c.muted }]}>{t("message.working")}</Text> : null}
       </Pressable>
       {open
         ? steps.map((x) => (
@@ -227,7 +233,7 @@ const ApprovalCard = ({ store, m }: { store: Store; m: Message }) => {
   }
   return (
     <View
-      accessibilityLabel={`Approval: ${card.title}, ${timeLabel(m.createdAt)}`}
+      accessibilityLabel={t("message.approval", { title: card.title, time: timeLabel(m.createdAt) })}
       style={[
         s.card,
         card.pending
@@ -248,15 +254,21 @@ const ApprovalCard = ({ store, m }: { store: Store; m: Message }) => {
       ) : null}
       {card.action?.kind === "decide" ? (
         <View style={s.decide}>
-          <DecideButton c={c} kind="primary" label="Allow once" disabled={busy} onPress={() => decide("allow-once")} />
+          <DecideButton
+            c={c}
+            kind="primary"
+            label={t("approval.allowOnce")}
+            disabled={busy}
+            onPress={() => decide("allow-once")}
+          />
           <DecideButton
             c={c}
             kind="secondary"
-            label="Always allow"
+            label={t("approval.alwaysAllow")}
             disabled={busy}
             onPress={() => decide("always-allow")}
           />
-          <DecideButton c={c} kind="danger" label="Deny" disabled={busy} onPress={() => decide("deny")} />
+          <DecideButton c={c} kind="danger" label={t("approval.deny")} disabled={busy} onPress={() => decide("deny")} />
         </View>
       ) : card.action?.kind === "waiting" ? (
         <Text accessibilityRole="text" style={[s.waiting, { color: c.ink2 }]}>
@@ -312,13 +324,13 @@ export const PendingRow = ({ p }: { p: Pending }) => {
         </View>
         {p.failed ? (
           <Text style={[s.small, { color: c.danger }]}>
-            Not sent ·{" "}
+            {t("message.notSent")}
             <Text accessibilityRole="button" onPress={() => actions.retry(p.clientId)} style={s.retry}>
-              Retry
+              {t("message.retry")}
             </Text>
           </Text>
         ) : (
-          <Text style={[s.small, { color: c.muted }]}>Sending…</Text>
+          <Text style={[s.small, { color: c.muted }]}>{t("message.sending")}</Text>
         )}
       </View>
     </View>
@@ -360,7 +372,7 @@ const s = StyleSheet.create({
     alignSelf: "flex-start",
     gap: 6,
     marginTop: 4,
-    marginLeft: -6,
+    marginStart: -6,
     borderRadius: 8,
     paddingHorizontal: 6,
     paddingVertical: 3,
@@ -373,7 +385,7 @@ const s = StyleSheet.create({
   card: { marginTop: 4, borderWidth: 1, borderRadius: 16, padding: 14 },
   cardHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   cardTitle: { marginTop: 6, fontSize: 15, fontWeight: "600" },
-  mono: { fontFamily: "monospace", fontSize: 12, overflow: "hidden" },
+  mono: { fontFamily: "monospace", fontSize: 12, overflow: "hidden", writingDirection: "ltr" },
   tool: { alignSelf: "flex-start", marginTop: 8, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 },
   detail: { marginTop: 4, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
   decide: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 },

@@ -31,6 +31,7 @@ import {
   type Store,
 } from "@nawah/client"
 import { Cause, Effect, Exit, Fiber, type Layer, ManagedRuntime, Option, Schedule, Stream } from "effect"
+import { t } from "../i18n/index.ts"
 
 export type Connection = "connecting" | "online" | "offline"
 export interface SessionState {
@@ -81,7 +82,7 @@ export const makeSession = (o: {
     runtime.runPromiseExit(withClient((c) => c.call(tag, payload))).then((exit) => {
       if (Exit.isSuccess(exit)) return exit.value
       const failure = Cause.findErrorOption(exit.cause)
-      throw new Error(Option.isSome(failure) ? describeFailure(failure.value) : "Something went wrong")
+      throw new Error(Option.isSome(failure) ? describeFailure(failure.value) : t("common.error"))
     })
 
   const onSignal = (signal: LiveSignal) =>

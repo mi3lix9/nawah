@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 import { useActions } from "./hooks.ts"
 import { botChatStop } from "./logic.ts"
@@ -17,7 +18,7 @@ export const Header = ({ children }: { children: ReactNode }) => {
     <View style={[s.header, { paddingTop: top + 8, borderColor: c.rule, backgroundColor: c.bg }]}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Back"
+        accessibilityLabel={t("common.back")}
         hitSlop={8}
         onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
         style={({ pressed }) => [s.back, pressed && { backgroundColor: c.hover }]}
@@ -71,7 +72,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView | undefine
         <Avatar name={other.person.displayName} color={other.person.avatarColor} size={40} dot={presence} />
       ) : null}
       <Titles
-        title={other?.person.displayName ?? "Chat"}
+        title={other?.person.displayName ?? t("header.chat")}
         sub={[presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
           .filter(Boolean)
           .join(" · ")}
@@ -89,7 +90,7 @@ export const BotHeader = ({ view, onNewThread }: { view: ConversationView; onNew
   if (!b) return <Header>{null}</Header>
   const status = store.botStatus[b.bot.id] ?? b.status
   const mine = sameId(b.bot.ownerId, store.me?.person.id)
-  const machine = store.connectors.find((k) => k.id === b.bot.connectorId)?.name ?? "its owner's computer"
+  const machine = store.connectors.find((k) => k.id === b.bot.connectorId)?.name ?? t("common.ownersComputer")
   const stop = botChatStop(store, view)
   const stateColor = { working: c.accent, "needs-you": c.warn, off: c.muted, idle: c.ok }[status.state] ?? c.muted
   return (
@@ -106,10 +107,14 @@ export const BotHeader = ({ view, onNewThread }: { view: ConversationView; onNew
           {botStateWords(status.state, status.detail)}
         </Text>
         <Text numberOfLines={1} style={[s.sub, { color: c.muted }]}>
-          {`${mine ? "Made by you" : "Made by its owner"} · Runs on: ${machine} · ${b.bot.t3ProjectName}`}
+          {t("header.botLine", {
+            made: mine ? t("header.madeByYou") : t("header.madeByOwner"),
+            machine,
+            project: b.bot.t3ProjectName,
+          })}
         </Text>
       </View>
-      <HeaderButton label="New thread" icon="plus" onPress={onNewThread} />
+      <HeaderButton label={t("header.newThread")} icon="plus" onPress={onNewThread} />
       {stop ? <StopButton onPress={() => void actions.stop(stop.botId, stop.turnId)} name={b.bot.displayName} /> : null}
     </Header>
   )
@@ -133,8 +138,8 @@ export const ThreadHeader = ({
     <Header>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Thread menu"
-        accessibilityHint="Rename this thread"
+        accessibilityLabel={t("header.threadMenu")}
+        accessibilityHint={t("header.renameHint")}
         disabled={!onRename}
         onPress={onRename ?? undefined}
         style={[s.titles, s.line]}
@@ -144,7 +149,7 @@ export const ThreadHeader = ({
         </Text>
         {onRename ? <Icon name="chevronDown" size={16} color={c.muted} /> : null}
       </Pressable>
-      {onNewThread ? <HeaderButton label="New thread" icon="plus" onPress={onNewThread} /> : null}
+      {onNewThread ? <HeaderButton label={t("header.newThread")} icon="plus" onPress={onNewThread} /> : null}
       {stop ? <StopButton onPress={() => void actions.stop(stop.botId, stop.turnId)} /> : null}
     </Header>
   )
@@ -170,13 +175,13 @@ const StopButton = ({ onPress, name }: { onPress: () => void; name?: string }) =
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={name ? `Stop ${name}` : "Stop"}
+      accessibilityLabel={name ? t("header.stopNamed", { name }) : t("header.stop")}
       disabled={busy}
       onPress={() => (setBusy(true), onPress())}
       style={({ pressed }) => [s.stop, { backgroundColor: c.dangerSoft }, (pressed || busy) && { opacity: 0.6 }]}
     >
       <View style={[s.stopSquare, { backgroundColor: c.danger }]} />
-      <Text style={{ color: c.danger, fontWeight: "600", fontSize: 14 }}>Stop</Text>
+      <Text style={{ color: c.danger, fontWeight: "600", fontSize: 14 }}>{t("header.stop")}</Text>
     </Pressable>
   )
 }
@@ -190,7 +195,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 12,
     paddingBottom: 10,
   },
-  back: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", marginLeft: -4 },
+  back: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", marginStart: -4 },
   titles: { flex: 1, minWidth: 0 },
   line: { flexDirection: "row", alignItems: "center", gap: 6 },
   title: { flexShrink: 1, fontSize: 17, fontWeight: "600" },

@@ -16,6 +16,7 @@ import { Keyboard, Pressable, StyleSheet, Switch, Text, type TextInputInstance, 
 import { useSessionState } from "../../bridge/provider.tsx"
 import { toast } from "../../components/toast.tsx"
 import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 import { useActions } from "./hooks.ts"
 import { draftKey, drafts } from "./local.ts"
@@ -121,7 +122,10 @@ export const Composer = (p: {
   return (
     <View style={[s.wrap, { borderColor: c.rule, backgroundColor: c.bg, paddingBottom: 10 + bottom }]}>
       {candidates.length > 0 ? (
-        <View accessibilityLabel="Mention someone" style={[s.mentions, { borderColor: c.rule, backgroundColor: c.bg }]}>
+        <View
+          accessibilityLabel={t("composer.mention")}
+          style={[s.mentions, { borderColor: c.rule, backgroundColor: c.bg }]}
+        >
           {candidates.map((w) => (
             <Pressable
               key={w.id}
@@ -140,9 +144,9 @@ export const Composer = (p: {
       {editing ? (
         <View style={s.editBar}>
           <Icon name="edit" size={15} color={c.accent} />
-          <Text style={[s.editWords, { color: c.accent }]}>Edit message</Text>
+          <Text style={[s.editWords, { color: c.accent }]}>{t("composer.edit")}</Text>
           <Pressable accessibilityRole="button" onPress={p.onEditDone} hitSlop={8}>
-            <Text style={[s.editWords, { color: c.ink2 }]}>Cancel</Text>
+            <Text style={[s.editWords, { color: c.ink2 }]}>{t("common.cancel")}</Text>
           </Pressable>
         </View>
       ) : p.alsoSendLabel && p.threadRootId ? (
@@ -166,14 +170,14 @@ export const Composer = (p: {
           inputRef={p.inputRef}
           value={text}
           onChangeText={setDraft}
-          placeholder={editing ? "Edit message" : p.placeholder}
+          placeholder={editing ? t("composer.edit") : p.placeholder}
           formatting={formatting}
           style={s.input}
         />
         {editing ? null : (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Open the full editor"
+            accessibilityLabel={t("composer.fullEditor")}
             hitSlop={6}
             onPress={() =>
               router.push({
@@ -193,7 +197,7 @@ export const Composer = (p: {
         )}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={editing ? "Save" : "Send"}
+          accessibilityLabel={editing ? t("common.save") : t("composer.send")}
           disabled={text.trim() === "" || overLimit(text)}
           onPress={submit}
           style={({ pressed }) => [
@@ -226,8 +230,8 @@ const s = StyleSheet.create({
     gap: 8,
     borderWidth: 1,
     borderRadius: 24,
-    paddingLeft: 16,
-    paddingRight: 6,
+    paddingStart: 16,
+    paddingEnd: 6,
     paddingVertical: 6,
   },
   input: {
