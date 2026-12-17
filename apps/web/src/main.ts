@@ -1,9 +1,9 @@
-// Self-hosted fonts: Inter for Latin, IBM Plex Sans Arabic for Arabic (only its Arabic subset; Inter covers Latin).
-import "@fontsource-variable/inter"
-import "@fontsource/ibm-plex-sans-arabic/arabic-400.css"
-import "@fontsource/ibm-plex-sans-arabic/arabic-500.css"
-import "@fontsource/ibm-plex-sans-arabic/arabic-600.css"
-import "@fontsource/ibm-plex-sans-arabic/arabic-700.css"
+// Self-hosted font: IBM Plex Sans Arabic for both scripts; its Latin is drawn to match the Arabic.
+// Each file splits by unicode-range, so the browser loads only the subsets a page uses.
+import "@fontsource/ibm-plex-sans-arabic/400.css"
+import "@fontsource/ibm-plex-sans-arabic/500.css"
+import "@fontsource/ibm-plex-sans-arabic/600.css"
+import "@fontsource/ibm-plex-sans-arabic/700.css"
 import "./styles.css"
 import { layerReal, parseRecent } from "@nawah/client"
 import { resolveLocale } from "@nawah/ui"

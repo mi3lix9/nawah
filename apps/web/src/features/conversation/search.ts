@@ -152,7 +152,7 @@ export const SearchField = (h: H, model: Model) => {
           )
           .children(
             h.span
-              .class("pointer-events-none absolute inset-y-0 start-2.5 flex items-center text-[var(--muted)]")
+              .class("pointer-events-none absolute inset-y-0 start-3 flex items-center text-[var(--muted)]")
               .children(Icon(h, "search", 15)),
             h.input
               .attrs({
@@ -166,7 +166,7 @@ export const SearchField = (h: H, model: Model) => {
                 autofocus: model.mobile ? "" : undefined,
               })
               .class(
-                "h-8 w-56 rounded-lg border border-[var(--rule)] bg-[var(--surface-2)] ps-8 pe-2 text-sm shadow-xs outline-none transition-[width,background-color] placeholder:text-[var(--muted)] focus:w-72 focus:border-[var(--rule-strong)] focus:bg-[var(--bg)] focus:ring-2 focus:ring-[var(--accent-soft)] max-lg:w-44 max-lg:focus:w-60 max-md:h-9 max-md:w-full max-md:focus:w-full",
+                "h-8 w-56 rounded-lg border border-[var(--rule)] bg-[var(--surface-2)] ps-9 pe-4 text-sm shadow-xs outline-none transition-[width,background-color] placeholder:text-[var(--muted)] focus:w-72 focus:border-[var(--rule-strong)] focus:bg-[var(--bg)] focus:ring-2 focus:ring-[var(--accent-soft)] max-lg:w-44 max-lg:focus:w-60 max-md:h-9 max-md:w-full max-md:focus:w-full",
               )
               .value(s?.query ?? "")
               .on("focus", Message.OpenedSearch())
