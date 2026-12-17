@@ -3,7 +3,6 @@
 
 export type Locale = "en" | "ar"
 export type LocalePref = Locale | "system"
-export const LOCALES: ReadonlyArray<Locale> = ["en", "ar"]
 
 /** A message with plural forms. English needs one/other; Arabic all six (zero, one, two, few, many, other). */
 export type Plural = Readonly<Partial<Record<Intl.LDMLPluralRule, string>> & { other: string }>
@@ -32,7 +31,9 @@ export const dirOf = (l: Locale): "rtl" | "ltr" => (l === "ar" ? "rtl" : "ltr")
 export const intlTag = (l: Locale = current) => (l === "ar" ? "ar-u-nu-latn" : "en-US")
 export const formatNumber = (n: number) => n.toLocaleString(intlTag())
 
-const fill = (s: string, vars?: Readonly<Record<string, string | number>>) =>
+type Vars = Readonly<Record<string, string | number>>
+
+const fill = (s: string, vars?: Vars) =>
   vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : s
 
 /** CLDR cardinal rules for whole numbers, written out: Hermes (Android) has no Intl.PluralRules. */
@@ -42,8 +43,6 @@ export const pluralOf = (l: Locale, n: number): Intl.LDMLPluralRule => {
   const m = n % 100
   return n === 0 ? "zero" : n === 1 ? "one" : n === 2 ? "two" : m >= 3 && m <= 10 ? "few" : m >= 11 ? "many" : "other"
 }
-
-export type Vars = Readonly<Record<string, string | number>>
 
 /** `t(key, vars)` in the current locale. A plural message picks its form from `vars.count`. */
 export const makeT =

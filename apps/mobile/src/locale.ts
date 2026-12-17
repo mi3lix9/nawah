@@ -27,11 +27,16 @@ export const startLocale = async (): Promise<void> => {
     triedRtl: tried === null ? null : tried === "rtl",
   })
   setLocale(s.locale)
-  I18nManager.allowRTL(true)
+  // allowRTL(false) too: forceRTL(false) alone leaves an Arabic-language phone right to left.
+  I18nManager.allowRTL(s.rtl)
   I18nManager.forceRTL(s.rtl)
   if (s.needsReload) {
-    await AsyncStorage.setItem(TRIED_KEY, s.rtl ? "rtl" : "ltr").catch(() => {})
-    await reloadAppAsync("layout direction changed")
+    // Reload only once the attempt is stored: without it, a reload that doesn't take would repeat forever.
+    const stored = await AsyncStorage.setItem(TRIED_KEY, s.rtl ? "rtl" : "ltr").then(
+      () => true,
+      () => false,
+    )
+    if (stored) await reloadAppAsync("layout direction changed")
   } else if (tried !== null && s.rtl === I18nManager.isRTL) {
     void AsyncStorage.removeItem(TRIED_KEY).catch(() => {})
   }
@@ -41,6 +46,8 @@ export const startLocale = async (): Promise<void> => {
 export const setLocalePref = async (pref: LocalePref) => {
   await AsyncStorage.setItem(LOCALE_KEY, pref).catch(() => {})
   await AsyncStorage.removeItem(TRIED_KEY).catch(() => {})
-  I18nManager.forceRTL(resolveLocale(pref, systemTags()) === "ar")
+  const rtl = resolveLocale(pref, systemTags()) === "ar"
+  I18nManager.allowRTL(rtl)
+  I18nManager.forceRTL(rtl)
   await reloadAppAsync("language changed")
 }
