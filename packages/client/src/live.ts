@@ -68,6 +68,10 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     Object.values(store.threads).some((list) => list.some((m) => m.id === message.id))
 
   let next: Store = store
+  if (!message.streaming && store.todos[message.id]) {
+    const { [message.id]: _, ...todos } = store.todos
+    next = { ...next, todos }
+  }
   if (isMainFlow(message) && loaded) {
     next = { ...next, messages: { ...next.messages, [conversationId]: upsertMessage(loaded, message) } }
   }
@@ -242,6 +246,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
           [event.replyMessageId]: [...(store.steps[event.replyMessageId] ?? []), event.step],
         },
       }
+    case "BotTodos":
+      return { ...store, todos: { ...store.todos, [event.replyMessageId]: event.items } }
     case "ApprovalUpserted":
       return { ...store, approvals: { ...store.approvals, [event.approval.id]: event.approval } }
     case "InboxCreated":

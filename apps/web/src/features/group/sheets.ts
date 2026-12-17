@@ -5,6 +5,7 @@ import { Message } from "../../app/messages.ts"
 import { Busy, type Model, type Sheet } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { botDot, botStateWords, presenceOf, presenceWords } from "../../app/select.ts"
+import { BotRunFields } from "../bot/view.ts"
 import { CommandBox } from "../settings/view.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar, PhotoButtons, PhotoError } from "./photo.ts"
 import { t } from "../../i18n.ts"
@@ -353,6 +354,12 @@ const body = (h: H, model: Model, s: Sheet) => {
                     .children(t("new.replyMentionOrReply")),
                 ),
             ),
+            BotRunFields(h, model, {
+              connectorId: bot?.connectorId ?? "",
+              runtimeMode: s.runtimeMode,
+              model: s.model,
+              change: (field, value) => Message.ChangedBotSetting({ field, value }),
+            }),
             Button(h, "primary").attr("type", "submit").children(t("common.save")),
           ),
         h.section.attr("aria-label", t("approval.alwaysAllowed")).children(

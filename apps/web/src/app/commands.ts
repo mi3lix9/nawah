@@ -1,6 +1,14 @@
 // Every side effect of the app. Each Command reads the NawahClient Reference,
 // calls one or a few RPCs and answers with a Message. Failures become `Failed`.
-import { ApprovalDecision, Invalid, MAX_PHOTO_BYTES, ReplyIn } from "@nawah/contracts"
+import {
+  Answers,
+  ApprovalDecision,
+  Invalid,
+  MAX_PHOTO_BYTES,
+  ModelSelection,
+  ReplyIn,
+  RuntimeMode,
+} from "@nawah/contracts"
 import { Cause, Clock, Effect, Schema } from "effect"
 import { Command } from "effect/ui"
 import {
@@ -411,6 +419,14 @@ export const Decide = Command.make("Decide", { args: { approvalId: Id, decision:
   ),
 )
 
+export const Answer = Command.make("Answer", { args: { approvalId: Id, answers: Answers } }, (a) =>
+  orFailed(
+    call("approvals.answer", { approvalId: a.approvalId as never, answers: a.answers }),
+    (approval) => Message.Decided({ approval }),
+    Busy.decide(a.approvalId),
+  ),
+)
+
 /**
  * Approvals that approval messages point at but `approvals.pending` didn't return:
  * decided or expired ones, after a reload. Only the Bot owner may read one, so a
@@ -647,11 +663,16 @@ export const RemoveRule = Command.make("RemoveRule", { args: { botId: Id, ruleId
 
 export const UpdateBot = Command.make(
   "UpdateBot",
-  { args: { botId: Id, displayName: Schema.String, replyIn: ReplyIn } },
-  (a) =>
-    orFailed(call("bots.update", { botId: a.botId as never, displayName: a.displayName, replyIn: a.replyIn }), () =>
-      Message.SavedBot(),
-    ),
+  {
+    args: {
+      botId: Id,
+      displayName: Schema.String,
+      replyIn: ReplyIn,
+      runtimeMode: RuntimeMode,
+      model: Schema.NullOr(ModelSelection),
+    },
+  },
+  ({ botId, ...rest }) => orFailed(call("bots.update", { botId: botId as never, ...rest }), () => Message.SavedBot()),
 )
 
 export const DeleteBot = Command.make("DeleteBot", { args: { botId: Id } }, ({ botId }) =>
@@ -674,9 +695,25 @@ export const LoadProjects = Command.make("LoadProjects", { args: { connectorId: 
   ),
 )
 
+export const LoadModels = Command.make("LoadModels", { args: { connectorId: Id } }, ({ connectorId }) =>
+  orFailed(call("connectors.models", { connectorId: connectorId as never }), (models) =>
+    Message.LoadedModels({ connectorId, models }),
+  ),
+)
+
 export const CreateBot = Command.make(
   "CreateBot",
-  { args: { connectorId: Id, projectId: Id, handle: Schema.String, displayName: Schema.String, replyIn: ReplyIn } },
+  {
+    args: {
+      connectorId: Id,
+      projectId: Id,
+      handle: Schema.String,
+      displayName: Schema.String,
+      replyIn: ReplyIn,
+      runtimeMode: RuntimeMode,
+      model: Schema.NullOr(ModelSelection),
+    },
+  },
   (a) =>
     orFailed(
       call("bots.create", {
@@ -685,6 +722,8 @@ export const CreateBot = Command.make(
         handle: a.handle,
         displayName: a.displayName,
         replyIn: a.replyIn,
+        runtimeMode: a.runtimeMode,
+        model: a.model,
       }).pipe(Effect.flatMap((bot) => call("bots.openChat", { botId: bot.id }))),
       (c) => Message.OpenedConversation({ conversationId: c.id }),
       Busy.createBot,

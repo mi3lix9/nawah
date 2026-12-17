@@ -130,7 +130,7 @@ describe("in-flight guard (D8)", () => {
       store: { ...m.store, projects: { k1: [{ id: "pr1" } as never] } },
       ui: {
         ...m.ui,
-        bot: { connectorId: "k1", projectId: "", handle: "atlas", displayName: "Atlas", replyIn: "mention" },
+        bot: { ...m.ui.bot, connectorId: "k1", projectId: "", handle: "atlas", displayName: "Atlas" },
       },
     })
     signedIn(AppRoute.Home(), bot)

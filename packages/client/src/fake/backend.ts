@@ -115,9 +115,11 @@ export const fakeHandlers = (db: FakeDb) =>
       "connectors.createLink": () => run(() => db.createLink()),
       "connectors.revoke": ({ connectorId }) => run(() => db.revoke(connectorId)),
       "connectors.projects": ({ connectorId }) => run(() => db.projects.get(connectorId) ?? []),
+      "connectors.models": ({ connectorId }) => run(() => db.models(connectorId)),
       "bots.list": () => run(() => db.botsList()),
       "bots.create": (input) => run(() => db.createBot(input)),
-      "bots.update": ({ botId, displayName, replyIn }) => run(() => db.updateBot(botId, displayName, replyIn)),
+      "bots.update": ({ botId, displayName, replyIn, runtimeMode, model }) =>
+        run(() => db.updateBot(botId, displayName, replyIn, runtimeMode, model)),
       "bots.setPhoto": ({ botId, photo }) => run(() => db.setBotPhoto(botId, photo)),
       "bots.delete": ({ botId }) => run(() => db.deleteBot(botId)),
       "bots.openChat": ({ botId }) => run(() => db.openBotChat(botId)),
@@ -129,6 +131,7 @@ export const fakeHandlers = (db: FakeDb) =>
       "approvals.get": ({ approvalId }) => run(() => db.approval(approvalId)),
       "approvals.pending": () => run(() => db.pendingApprovals()),
       "approvals.decide": ({ approvalId, decision }) => run(() => db.decide(approvalId, decision)),
+      "approvals.answer": ({ approvalId, answers }) => run(() => db.answer(approvalId, answers)),
       "approvals.rules": ({ botId }) => run(() => db.rules.filter((r) => r.botId === botId)),
       "approvals.removeRule": ({ ruleId }) =>
         run(() => {

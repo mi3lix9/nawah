@@ -101,7 +101,16 @@ describe("a Bot's photo", () => {
       s.given(
         onMe({
           at: bots,
-          ui: { sheet: { _tag: "BotSettings", botId: "b_atlas", displayName: "Atlas", replyIn: "mention" } },
+          ui: {
+            sheet: {
+              _tag: "BotSettings",
+              botId: "b_atlas",
+              displayName: "Atlas",
+              replyIn: "mention",
+              runtimeMode: "auto",
+              model: null,
+            },
+          },
         }),
       )
       const inSheet = (l: Locator.Locator) => Locator.inside(HtmlLocator.role("dialog"), l)

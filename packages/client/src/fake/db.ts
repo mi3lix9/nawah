@@ -2,6 +2,7 @@
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
   findMentionTokens,
+  type Answers,
   type Approval,
   type ApprovalDecision,
   type ApprovalRule,
@@ -26,7 +27,12 @@ import {
   type Section,
   type SessionInfo,
   type Status,
+  type ModelSelection,
+  type Question,
+  type RuntimeMode,
+  type T3Model,
   type T3Project,
+  type TodoItem,
   type TurnStep,
 } from "@nawah/contracts"
 
@@ -51,6 +57,8 @@ interface Turn {
   readonly replyId: string
   text: string
   approvalId: string | null
+  /** The to-do list's texts, when the turn keeps one. */
+  todos: ReadonlyArray<string>
   done: boolean
   timers: Array<ReturnType<typeof setTimeout>>
 }
@@ -439,6 +447,7 @@ export class FakeDb {
       replyId: reply.id,
       text: "",
       approvalId: null,
+      todos: [],
       done: false,
       timers: [],
     }
@@ -448,6 +457,7 @@ export class FakeDb {
       this.setBotStatus(botId, "working", "Reading the code")
       this.publish(reply)
     })
+    if (/\bask\b/i.test(trigger.body)) return this.askTurn(turn)
     const intro = `On it. ${trigger.body.replace(/@atlas\s*/i, "").trim() ? "Looking at your request now." : "What do you need?"} `
     words(intro).forEach((w, i) => at(400 + i * 90, () => this.stream(turn, w)))
     at(900, () =>
@@ -459,6 +469,127 @@ export class FakeDb {
     )
     at(1500, () => this.step(turn, { kind: "file", title: "Read apps/web/src/checkout.test.ts", detail: null }))
     at(2100, () => this.requestApproval(turn, "Bash", "Run the test suite", "bun run test"))
+  }
+
+  /** "ask me something": a to-do list, then a question, no text until it is answered. */
+  private askTurn(turn: Turn) {
+    const at = (ms: number, f: () => void) => turn.timers.push(this.later(ms, () => !turn.done && f()))
+    turn.todos = ["Read the request", "Ask what you want", "Make the change", "Run the checks", "Write the answer"]
+    at(300, () => this.todo(turn, 0))
+    at(900, () => this.step(turn, { kind: "file", title: "Read apps/web/src/features/bot/view.ts", detail: null }))
+    at(1200, () => this.todo(turn, 1))
+    at(1800, () => this.askQuestions(turn))
+  }
+
+  /** Emits the to-do list with the first `done` items completed and the next one running. */
+  private todo(turn: Turn, done: number) {
+    const items: Array<TodoItem> = turn.todos.map((text, i) => ({
+      text,
+      status: i < done ? "completed" : i === done ? "running" : "pending",
+    }))
+    this.emit({ _tag: "BotTodos", botId: id(turn.botId), turnId: id(turn.id), replyMessageId: id(turn.replyId), items })
+  }
+
+  private askQuestions(turn: Turn) {
+    const questions: Array<Question> = [
+      {
+        id: "scope",
+        header: "Scope",
+        question: "Where should I make the change?",
+        options: [
+          { label: "Web only", description: "apps/web", value: "web" },
+          { label: "Web and phone", description: "apps/web and apps/mobile", value: "both" },
+        ],
+        multiSelect: false,
+        allowCustomAnswer: true,
+      },
+      {
+        id: "checks",
+        header: "Checks",
+        question: "Which checks should I run after?",
+        options: [
+          { label: "Tests", description: "bun run test", value: "test" },
+          { label: "Types", description: "bun run typecheck", value: "typecheck" },
+          { label: "Lint", description: "bun run lint", value: null },
+        ],
+        multiSelect: true,
+        allowCustomAnswer: false,
+      },
+    ]
+    const approval: Approval = {
+      id: id(this.nextId("a")),
+      botId: id(turn.botId),
+      turnId: id(turn.id),
+      conversationId: id(turn.conversationId),
+      t3RequestId: id(this.nextId("req")),
+      tool: "question",
+      summary: "Where should I make the change?",
+      detail: null,
+      questions,
+      answers: null,
+      state: "pending",
+      decidedBy: null,
+      decidedAt: null,
+      createdAt: this.now(),
+    }
+    turn.approvalId = approval.id
+    this.approvals.set(approval.id, approval)
+    const card = this.insertMessage({
+      conversationId: turn.conversationId,
+      authorId: turn.botId,
+      body: "Asks a question",
+      kind: "approval",
+      ref: approval.id,
+      threadRootId: turn.rootId,
+      botTurnId: turn.id,
+    })
+    this.emit({ _tag: "ApprovalUpserted", approval })
+    this.publish(card)
+    this.setBotStatus(turn.botId, "needs-you", "1 waiting")
+    if (this.bots.get(turn.botId)!.ownerId === this.meId)
+      this.addInbox({ kind: "approval", actorId: turn.botId, approval })
+  }
+
+  /** Like the server: owner only, every question answered, a choice is an option unless free text is allowed. */
+  answer(approvalId: string, answers: Answers): Approval {
+    const a = this.approval(approvalId)
+    if (!a.questions) throw new FakeError("Invalid", "Not a question")
+    if (a.state !== "pending") return a
+    for (const key of Object.keys(answers))
+      if (!a.questions.some((q) => q.id === key)) throw new FakeError("Invalid", `No question ${key}`)
+    for (const q of a.questions) {
+      const given = answers[q.id]
+      const values = typeof given === "string" ? [given] : (given ?? [])
+      const options = q.options.map((o) => o.value ?? o.label)
+      if (values.length === 0 || values.some((v) => v.trim() === "")) throw new FakeError("Invalid", `Answer ${q.id}`)
+      if (typeof given !== "string" && !q.multiSelect) throw new FakeError("Invalid", `${q.id} takes one answer`)
+      if (!q.allowCustomAnswer && values.some((v) => !options.includes(v)))
+        throw new FakeError("Invalid", `${q.id}: pick one of the options`)
+    }
+    const next: Approval = { ...a, answers, state: "allowed", decidedBy: id(this.meId), decidedAt: this.now() }
+    this.approvals.set(a.id, next)
+    this.emit({ _tag: "ApprovalUpserted", approval: next })
+    for (const list of this.messages.values())
+      for (const m of list) if (m.kind === "approval" && m.ref === a.id) this.replace({ ...m, body: "Answered" })
+    const turn = this.turns.get(a.turnId)
+    if (!turn || turn.done) return next
+    turn.approvalId = null
+    const at = (ms: number, f: () => void) => turn.timers.push(this.later(ms, () => !turn.done && f()))
+    at(100, () => {
+      this.setBotStatus(turn.botId, "working", "Making the change")
+      this.todo(turn, 2)
+    })
+    at(900, () => this.step(turn, { kind: "file", title: "Edited apps/web/src/features/bot/view.ts", detail: null }))
+    at(1500, () => this.todo(turn, 3))
+    at(2100, () => this.step(turn, { kind: "command", title: "Ran bun run test: 42 passed", detail: null }))
+    at(2400, () => this.todo(turn, 4))
+    const said = Object.values(answers)
+      .map((v) => (typeof v === "string" ? v : v.join(", ")))
+      .join("; ")
+    const rest = `Done, going by your answers (${said}). The change is in and the checks pass.`
+    words(rest).forEach((w, i) => at(2800 + i * 60, () => this.stream(turn, w)))
+    at(2900 + words(rest).length * 60, () => this.finish(turn))
+    return next
   }
 
   private stream(turn: Turn, chunk: string) {
@@ -502,6 +633,8 @@ export class FakeDb {
       tool,
       summary,
       detail,
+      questions: null,
+      answers: null,
       state: "pending",
       decidedBy: null,
       decidedAt: null,
@@ -556,6 +689,7 @@ export class FakeDb {
     const a = this.approvals.get(approvalId)
     if (!a) throw new FakeError("NotFound", "approval")
     if (this.bots.get(a.botId)?.ownerId !== this.meId) throw new FakeError("Forbidden", "Only the Bot owner can decide")
+    if (a.questions) throw new FakeError("Invalid", "Answer the question instead")
     if (a.state !== "pending") return a
     const next: Approval = {
       ...a,
@@ -1009,6 +1143,33 @@ export class FakeDb {
     }
   }
 
+  /** Like T3: Codex has no Auto mode. */
+  models(connectorId: string): Array<T3Model> {
+    if (!this.connectors.some((c) => c.id === connectorId))
+      throw new FakeError("Forbidden", "That computer isn't yours")
+    const all: Array<RuntimeMode> = ["approval-required", "auto-accept-edits", "auto", "full-access"]
+    return [
+      {
+        selection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+        label: "Claude Opus 5.5",
+        provider: "Claude",
+        runtimeModes: all,
+      },
+      {
+        selection: { instanceId: "claudeAgent", model: "claude-sonnet-5-5" },
+        label: "Claude Sonnet 5.5",
+        provider: "Claude",
+        runtimeModes: all,
+      },
+      {
+        selection: { instanceId: "codex", model: "gpt-sol" },
+        label: "GPT Sol",
+        provider: "Codex",
+        runtimeModes: ["approval-required", "auto-accept-edits", "full-access"],
+      },
+    ]
+  }
+
   revoke(connectorId: string) {
     const at = this.connectors.findIndex((c) => c.id === connectorId)
     if (at < 0) throw new FakeError("NotFound", "connector")
@@ -1023,6 +1184,8 @@ export class FakeDb {
     handle: string
     displayName: string
     replyIn: Bot["replyIn"]
+    runtimeMode: RuntimeMode
+    model: ModelSelection | null
   }) {
     const connector = this.connectors.find((c) => c.id === input.connectorId)
     if (!connector) throw new FakeError("Forbidden", "That computer isn't yours")
@@ -1038,6 +1201,8 @@ export class FakeDb {
       t3ProjectId: project.id,
       t3ProjectName: project.name,
       replyIn: input.replyIn,
+      runtimeMode: input.runtimeMode,
+      model: input.model,
       photoUpdatedAt: null,
       createdAt: this.now(),
     }
@@ -1046,9 +1211,15 @@ export class FakeDb {
     return bot
   }
 
-  updateBot(botId: string, displayName: string, replyIn: Bot["replyIn"]) {
+  updateBot(
+    botId: string,
+    displayName: string,
+    replyIn: Bot["replyIn"],
+    runtimeMode: RuntimeMode,
+    model: ModelSelection | null,
+  ) {
     const bot = this.ownBot(botId)
-    const next = { ...bot, displayName, replyIn }
+    const next = { ...bot, displayName, replyIn, runtimeMode, model }
     this.bots.set(botId, next)
     return next
   }
@@ -1151,6 +1322,8 @@ export class FakeDb {
         t3ProjectId: id(`t3p_${project}`),
         t3ProjectName: project,
         replyIn: "mention",
+        runtimeMode: "auto",
+        model: null,
         photoUpdatedAt: null,
         createdAt: t0 - 5 * DAY,
       }
@@ -1236,6 +1409,8 @@ export class FakeDb {
       tool: "Bash",
       summary: "Merge PR #412 into main",
       detail: "gh pr merge 412 --squash",
+      questions: null,
+      answers: null,
       state: "pending",
       decidedBy: null,
       decidedAt: null,
@@ -1340,6 +1515,8 @@ export class FakeDb {
       tool: "Bash",
       summary: "Read the reconnect tests",
       detail: "cat src/client/real.test.ts",
+      questions: null,
+      answers: null,
       state: "allowed",
       decidedBy: id(ali),
       decidedAt: at(2 * DAY - 4 * MIN),

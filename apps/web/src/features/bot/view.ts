@@ -1,14 +1,24 @@
-import type { BotWithStatus, Message as ChatMessage } from "@nawah/contracts"
-import { BotBadge, Button, Icon } from "@nawah/ui"
+import type {
+  Approval,
+  BotWithStatus,
+  Message as ChatMessage,
+  ModelSelection,
+  Question,
+  RuntimeMode,
+} from "@nawah/contracts"
+import { BotBadge, Button, Icon, type IconName } from "@nawah/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model } from "../../app/model.ts"
 import {
+  answersOf,
   botOwnerId,
   botStateWords,
   directory,
+  modelKey,
   pendingApprovalsFor,
+  RUNTIME_MODES,
   runningTurn,
   timeLabel,
   whoOf,
@@ -113,7 +123,9 @@ export const NeedsYouStrip = (h: H, model: Model, b: BotWithStatus) => {
     )
 }
 
-const CLOSED_BODIES = new Set(["Allowed", "Always allowed", "Denied", "Expired"])
+const CLOSED_BODIES = new Set(["Allowed", "Always allowed", "Denied", "Expired", "Answered"])
+/** The card message's body while a question waits (the server hides the questions from everyone but the owner). */
+const QUESTION_BODY = "Asks a question"
 
 /** Zen: a decided approval leaves the timeline. Before approvals.get answers, the server-rewritten body tells. */
 export const approvalClosed = (model: Model, m: ChatMessage) => {
@@ -124,6 +136,8 @@ export const approvalClosed = (model: Model, m: ChatMessage) => {
 
 /** Zen: while a Bot works, one quiet line with its latest step, not a bubble and a steps chip. */
 export const WorkingRow = (h: H, model: Model, m: ChatMessage) => {
+  const todos = model.store.todos[m.id] ?? []
+  if (todos.length > 0) return TodoRow(h, todos)
   const last = model.store.steps[m.id]?.at(-1)
   return h.p
     .attrs({ role: "status", dir: "auto" })
@@ -132,6 +146,149 @@ export const WorkingRow = (h: H, model: Model, m: ChatMessage) => {
       h.span.class("h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--accent)]"),
       h.span.class("truncate").children(last ? last.title : t("thinking")),
     )
+}
+
+const dot = (h: H) => h.span.class("h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--accent)]")
+
+/** The working line with a to-do list: "2 of 5 · Run the tests"; opens to the whole checklist. */
+const TodoRow = (h: H, todos: ReadonlyArray<{ readonly text: string; readonly status: string }>) => {
+  const done = todos.filter((i) => i.status === "completed").length
+  const now = todos.find((i) => i.status === "running") ?? todos.find((i) => i.status === "pending")
+  return h.div
+    .attrs({ role: "status", dir: "auto" })
+    .class("max-w-full min-w-0 px-1 py-1 text-sm text-[var(--muted)]")
+    .children(
+      h.details.class("group").children(
+        h.summary
+          .class("flex cursor-pointer list-none items-center gap-2 rounded-md [&::-webkit-details-marker]:hidden")
+          .children(
+            dot(h),
+            h.span
+              .class("shrink-0 font-medium text-[var(--ink-2)] tabular-nums")
+              .children(t("todo.progress", { done, total: todos.length })),
+            now ? h.span.class("truncate").children(now.text) : null,
+            h.span.class("transition-transform group-open:rotate-180").children(Icon(h, "chevronDown", 14)),
+          ),
+        h.ol
+          .attr("aria-label", t("todo.list"))
+          .class("mt-1.5 flex flex-col gap-1 border-s border-[var(--rule)] ps-3")
+          .children(
+            todos.map((i, n) =>
+              h.li
+                .key(String(n))
+                .class(
+                  "flex items-start gap-2",
+                  i.status === "completed" && "text-[var(--muted)] line-through",
+                  i.status === "running" && "font-medium text-[var(--accent)]",
+                )
+                .children(
+                  h.span
+                    .class(
+                      "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+                      i.status === "completed"
+                        ? "border-[var(--ok)] bg-[var(--ok)] text-[var(--bg)]"
+                        : i.status === "running"
+                          ? "border-[var(--accent)]"
+                          : "border-[var(--rule-strong)]",
+                    )
+                    .children(
+                      i.status === "completed"
+                        ? Icon(h, "check", 11)
+                        : i.status === "running"
+                          ? h.span.class("h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent)]")
+                          : null,
+                    ),
+                  h.span.children(i.text),
+                ),
+            ),
+          ),
+      ),
+    )
+}
+
+/** The owner's answer form: each question's options as radios (or checkboxes), and free text when allowed. */
+const QuestionForm = (h: H, model: Model, approval: Approval, questions: ReadonlyArray<Question>, mine: boolean) => {
+  const draft = model.ui.answering[approval.id] ?? {}
+  const busy = model.ui.busy.includes(Busy.decide(approval.id))
+  return questions.map((q) => {
+    const d = draft[q.id]
+    return h.div
+      .key(q.id)
+      .attrs({ role: "group", "aria-label": q.question })
+      .class("mt-3 first:mt-2")
+      .children(
+        h.p
+          .attr("dir", "auto")
+          .class("text-[11px] font-semibold tracking-wide text-[var(--muted)] uppercase")
+          .children(q.header),
+        h.p.attr("dir", "auto").class("mt-0.5 text-sm font-medium text-[var(--ink)]").children(q.question),
+        mine
+          ? h.div
+              .attr("role", q.multiSelect ? "group" : "radiogroup")
+              .attr("aria-label", q.header)
+              .class("mt-2 flex flex-col gap-1.5")
+              .children(
+                q.options.map((o) => {
+                  const value = o.value ?? o.label
+                  const on = d?.picked.includes(value) ?? false
+                  return h.button
+                    .key(value)
+                    .attrs({
+                      type: "button",
+                      role: q.multiSelect ? "checkbox" : "radio",
+                      "aria-checked": on ? "true" : "false",
+                    })
+                    .disabled(busy)
+                    .class(
+                      "flex items-start gap-2.5 rounded-lg border px-3 py-2 text-start text-sm",
+                      on
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                        : "border-[var(--rule)] hover:bg-[var(--hover)]",
+                    )
+                    .on("click", Message.PickedAnswer({ approvalId: approval.id, questionId: q.id, value }))
+                    .children(
+                      h.span
+                        .class(
+                          "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center border",
+                          q.multiSelect ? "rounded" : "rounded-full",
+                          on
+                            ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--bg)]"
+                            : "border-[var(--rule-strong)]",
+                        )
+                        .children(
+                          on
+                            ? q.multiSelect
+                              ? Icon(h, "check", 11)
+                              : h.span.class("h-1.5 w-1.5 rounded-full bg-[var(--bg)]")
+                            : null,
+                        ),
+                      h.span
+                        .attr("dir", "auto")
+                        .class("min-w-0")
+                        .children(
+                          h.span.class("block font-medium").children(o.label),
+                          o.description
+                            ? h.span.class("block text-xs text-[var(--muted)]").children(o.description)
+                            : null,
+                        ),
+                    )
+                }),
+                q.allowCustomAnswer
+                  ? h.input
+                      .attrs({ "aria-label": t("question.custom"), placeholder: t("question.custom"), dir: "auto" })
+                      .disabled(busy)
+                      .class(
+                        "h-9 rounded-lg border border-[var(--rule)] bg-[var(--bg)] px-3 text-sm outline-none focus:border-[var(--accent)]",
+                      )
+                      .value(d?.custom ?? "")
+                      .on("input", ({ value }) =>
+                        Message.TypedAnswer({ approvalId: approval.id, questionId: q.id, text: value }),
+                      )
+                  : null,
+              )
+          : null,
+      )
+  })
 }
 
 /** The approval card, shown only while open. The Bot owner decides; everyone else sees who they wait for. */
@@ -144,7 +301,9 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
   const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0]! : t("approval.theOwner")
   // Only the owner can read an approval. Everyone else reads the card message, which the
   // server rewrites from "Needs approval" to "Allowed" / "Denied" / "Expired" once it closes.
-  const openForOthers = approval === undefined && !mine && m.body === "Needs approval"
+  const questions = approval?.questions ?? null
+  const asks = questions !== null || (approval === undefined && m.body === QUESTION_BODY)
+  const openForOthers = approval === undefined && !mine && (m.body === "Needs approval" || m.body === QUESTION_BODY)
   const state = approval?.state ?? (openForOthers ? "pending" : null)
   const pending = state === "pending"
   const deciding = approval !== undefined && model.ui.busy.includes(Busy.decide(approval.id))
@@ -175,13 +334,17 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
               Icon(h, "shield", 13),
               pending
                 ? mine
-                  ? t("inbox.approval")
-                  : t("approval.needsOwnersOk", { owner })
+                  ? asks
+                    ? t("question.question")
+                    : t("inbox.approval")
+                  : asks
+                    ? t("question.ownersQuestion", { owner })
+                    : t("approval.needsOwnersOk", { owner })
                 : mine
                   ? t("approval.approval")
                   : t("approval.ownersApproval", { owner }),
             ),
-          approval
+          approval && !asks
             ? h.span
                 .attr("dir", "ltr")
                 .class(
@@ -197,13 +360,18 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
           h.p
             .class("text-sm font-medium text-[var(--ink-2)]")
             .children(
-              approval
-                ? t("approval.wantsTo", { bot: iso(bot.name) })
-                : mine
-                  ? t("approval.askedYours", { bot: iso(bot.name) })
-                  : t("approval.askedOwners", { bot: iso(bot.name), owner: iso(owner) }),
+              asks
+                ? approval || mine
+                  ? t("question.asks", { bot: iso(bot.name) })
+                  : t("question.asked", { bot: iso(bot.name), owner: iso(owner) })
+                : approval
+                  ? t("approval.wantsTo", { bot: iso(bot.name) })
+                  : mine
+                    ? t("approval.askedYours", { bot: iso(bot.name) })
+                    : t("approval.askedOwners", { bot: iso(bot.name), owner: iso(owner) }),
             ),
-          approval
+          approval && questions ? QuestionForm(h, model, approval, questions, mine) : null,
+          approval && !questions
             ? h.pre
                 .attr("dir", "ltr")
                 .class(
@@ -226,19 +394,29 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
                 "flex flex-wrap items-center gap-2 border-t border-[var(--rule)] bg-[var(--surface-2)] px-4 py-2.5",
               )
               .children(
-                Button(h, "danger")
-                  .disabled(deciding)
-                  .on("click", Message.ClickedDecide({ approvalId: approval.id, decision: "deny" }))
-                  .children(Icon(h, "close", 16), t("approval.deny")),
-                h.span.class("flex-1"),
-                Button(h, "secondary")
-                  .disabled(deciding)
-                  .on("click", Message.ClickedDecide({ approvalId: approval.id, decision: "always-allow" }))
-                  .children(t("approval.alwaysAllow")),
-                Button(h, "primary")
-                  .disabled(deciding)
-                  .on("click", Message.ClickedDecide({ approvalId: approval.id, decision: "allow-once" }))
-                  .children(Icon(h, "check", 16), t("approval.allowOnce")),
+                questions
+                  ? [
+                      h.span.class("flex-1"),
+                      Button(h, "primary")
+                        .disabled(deciding || answersOf(questions, model.ui.answering[approval.id]) === null)
+                        .on("click", Message.SubmittedAnswers({ approvalId: approval.id }))
+                        .children(Icon(h, "send", 16), t("question.submit")),
+                    ]
+                  : [
+                      Button(h, "danger")
+                        .disabled(deciding)
+                        .on("click", Message.ClickedDecide({ approvalId: approval.id, decision: "deny" }))
+                        .children(Icon(h, "close", 16), t("approval.deny")),
+                      h.span.class("flex-1"),
+                      Button(h, "secondary")
+                        .disabled(deciding)
+                        .on("click", Message.ClickedDecide({ approvalId: approval.id, decision: "always-allow" }))
+                        .children(t("approval.alwaysAllow")),
+                      Button(h, "primary")
+                        .disabled(deciding)
+                        .on("click", Message.ClickedDecide({ approvalId: approval.id, decision: "allow-once" }))
+                        .children(Icon(h, "check", 16), t("approval.allowOnce")),
+                    ],
               )
           : h.p
               .attr("role", "status")
@@ -291,3 +469,84 @@ export const StepRow = (h: H, m: ChatMessage) =>
         ),
       h.span.attr("dir", "auto").class("text-[var(--ink-2)]").children(m.body),
     )
+
+const MODE_ICONS: Record<RuntimeMode, IconName> = {
+  "approval-required": "lock",
+  "auto-accept-edits": "edit",
+  auto: "shieldCheck",
+  "full-access": "shieldOff",
+}
+
+/**
+ * Permissions and model, for New Bot and Bot settings. The note mirrors the connector's rule:
+ * a provider without "auto" runs an Auto Bot with full access.
+ */
+export const BotRunFields = (
+  h: H,
+  model: Model,
+  o: {
+    readonly connectorId: string
+    readonly runtimeMode: RuntimeMode
+    readonly model: ModelSelection | null
+    readonly change: (field: "runtimeMode" | "model", value: string) => Message
+  },
+) => {
+  const models = model.store.models[o.connectorId] ?? []
+  const picked = models.find((x) => modelKey(x.selection) === modelKey(o.model))
+  const noAuto =
+    o.runtimeMode === "auto" &&
+    picked !== undefined &&
+    picked.runtimeModes.length > 0 &&
+    !picked.runtimeModes.includes("auto")
+  return h.div.class("flex flex-col gap-3").children(
+    h.div.class("flex flex-col gap-1.5 text-sm font-medium").children(
+      h.span.children(t("permissions.title")),
+      h.div
+        .attrs({ role: "radiogroup", "aria-label": t("permissions.title") })
+        .class("grid grid-cols-2 gap-1 rounded-xl bg-[var(--surface-2)] p-1 sm:grid-cols-4")
+        .children(
+          RUNTIME_MODES.map((mode) =>
+            h.button
+              .key(mode)
+              .attrs({ type: "button", role: "radio", "aria-checked": o.runtimeMode === mode ? "true" : "false" })
+              .class(
+                "flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-[13px]",
+                o.runtimeMode === mode
+                  ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-sm"
+                  : "text-[var(--ink-2)] hover:bg-[var(--hover)]",
+              )
+              .on("click", o.change("runtimeMode", mode))
+              .children(Icon(h, MODE_ICONS[mode], 15), t(`permissions.${mode}`)),
+          ),
+        ),
+      h.p.class("text-xs font-normal text-[var(--muted)]").children(t(`permissions.${o.runtimeMode}.hint`)),
+      noAuto
+        ? h.p
+            .attr("role", "note")
+            .class("rounded-lg bg-[var(--warn-soft)] px-3 py-2 text-xs font-normal text-[var(--ink)]")
+            .children(t("permissions.noAuto", { provider: picked.provider }))
+        : null,
+    ),
+    h.label.class("flex flex-col gap-1 text-sm font-medium").children(
+      t("model.title"),
+      h.select
+        .attr("aria-label", t("model.title"))
+        .class(
+          "h-10 w-full rounded-xl border border-[var(--rule-strong)] bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)]",
+        )
+        .on("change", ({ value }) => o.change("model", value))
+        .children(
+          h.option
+            .attr("value", "")
+            .selected(o.model === null)
+            .children(t("model.projectDefault")),
+          models.map((x) =>
+            h.option
+              .attr("value", modelKey(x.selection))
+              .selected(picked === x)
+              .children(`${x.label} · ${x.provider}`),
+          ),
+        ),
+    ),
+  )
+}
