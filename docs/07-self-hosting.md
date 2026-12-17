@@ -81,6 +81,8 @@ The server does not serve the built web app. Serve `apps/web/dist` with any stat
 | `server` | `WEB_ORIGINS` | `https://${{web.RAILWAY_PUBLIC_DOMAIN}}` |
 | `web` | `VITE_NAWAH_URL` | `https://${{server.RAILWAY_PUBLIC_DOMAIN}}`, read at build time |
 
+`web` is built with the server's address, so it must be built after the server has a domain. On the first `railway config apply` the server has none yet, `VITE_NAWAH_URL` comes out as `https://`, and the web build **fails by design** with `VITE_NAWAH_URL is "https://", which has no host` instead of shipping an app that can't reach its server. Rebuild `web` after `railway domain --service server`, as below: a plain `railway redeploy` reuses the old build, so pass `--from-source`.
+
 To deploy it, with the [Railway CLI](https://docs.railway.com/cli) from the repo root:
 
 ```sh
@@ -91,7 +93,7 @@ railway config plan                      # review what will be created
 railway config apply
 railway domain --service server          # public domains for both services
 railway domain --service web
-railway redeploy --service web           # rebuild web now that the server has a domain
+railway redeploy --service web --from-source  # rebuild web; its first build fails until the server has a domain
 ```
 
 To deploy your own fork, change the repo name in `.railway/railway.ts`. Set `NAWAH_SERVER_NAME` on `server` if you want a name in the mobile app's account switcher.
