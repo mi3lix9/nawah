@@ -19,6 +19,8 @@ const start = (commandId: string) =>
     t3ThreadId: null,
     title: "x",
     text: "hi",
+    runtimeMode: "approval-required",
+    model: null,
   }) as unknown as ConnectorCommand
 
 /** A Nawah session: records what got through; `refuse` decides which events the socket fails to deliver. */
@@ -68,6 +70,93 @@ describe("runner", () => {
           expect(t3.of("message.dispatch", threadId)[2]).not.toHaveProperty("titleSeed")
         }),
       ),
+  )
+
+  const withRunner = <A>(
+    use: (
+      t3: FakeT3State,
+      runner: Effect.Success<ReturnType<typeof makeRunner>>,
+    ) => Effect.Effect<A, unknown, Scope.Scope>,
+  ) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const t3 = new FakeT3State()
+        const port = freePort()
+        const t3Scope = yield* launch(t3Server(t3, port))
+        yield* Effect.addFinalizer(() => Scope.close(t3Scope, Exit.void))
+        const layer = T3Client.layer({ url: `http://127.0.0.1:${port}`, token: T3_TOKEN })
+        const runner = yield* makeRunner().pipe(Effect.provide(layer))
+        return yield* use(t3, runner)
+      }),
+    )
+
+  it.live("Answer dispatches runtime-request.respond with the answers and no decision", () =>
+    withRunner((t3, runner) =>
+      Effect.gen(function* () {
+        const s = session()
+        const cmd = {
+          _tag: "Answer",
+          commandId: "c9",
+          turnId: "t_1",
+          t3ThreadId: "th-1",
+          requestId: "req-1",
+          answers: { q1: "a", q2: ["x"] },
+        } as unknown as ConnectorCommand
+        yield* runner.handle(cmd, s.sink)
+        expect(s.results).toEqual([{ commandId: "c9", ok: true, error: null }])
+        expect(t3.commands).toEqual([
+          {
+            type: "runtime-request.respond",
+            commandId: expect.any(String),
+            threadId: "th-1",
+            requestId: "req-1",
+            answers: { q1: "a", q2: ["x"] },
+          },
+        ])
+      }),
+    ),
+  )
+
+  it.live("Answer reports a T3 failure as a failed result", () =>
+    withRunner((t3, runner) =>
+      Effect.gen(function* () {
+        t3.failDispatch = "no such request"
+        const s = session()
+        const cmd = { _tag: "Answer", commandId: "c9", turnId: "t_1", t3ThreadId: "th-1", requestId: "r", answers: {} }
+        yield* runner.handle(cmd as unknown as ConnectorCommand, s.sink)
+        expect(s.results).toMatchObject([{ commandId: "c9", ok: false, error: "no such request" }])
+      }),
+    ),
+  )
+
+  it.live("ListModels returns T3's models", () =>
+    withRunner((_t3, runner) =>
+      Effect.gen(function* () {
+        const s = session()
+        yield* runner.handle({ _tag: "ListModels", commandId: "c8" } as unknown as ConnectorCommand, s.sink)
+        expect(s.results).toMatchObject([
+          { commandId: "c8", ok: true, models: [{ selection: { instanceId: "claudeAgent", model: "claude-test" } }] },
+        ])
+      }),
+    ),
+  )
+
+  it.live("StartTurn creates the thread with the Bot's model and mode, and sets the mode on a reused thread", () =>
+    withRunner((t3, runner) =>
+      Effect.gen(function* () {
+        const s = session()
+        const model = { instanceId: "claudeAgent", model: "claude-test" }
+        const first = { ...(start("c1") as object), runtimeMode: "full-access", model }
+        yield* runner.handle(first as unknown as ConnectorCommand, s.sink)
+        const threadId = s.results[0]?.t3ThreadId as string
+        expect(t3.of("thread.create", threadId)[0]).toMatchObject({ modelSelection: model, runtimeMode: "full-access" })
+
+        const again = { ...first, commandId: "c2", turnId: "t_2", t3ThreadId: "old", runtimeMode: "approval-required" }
+        yield* runner.handle(again as unknown as ConnectorCommand, s.sink)
+        const kinds = t3.commands.filter((c) => "threadId" in c && c.threadId === "old").map((c) => c.type)
+        expect(kinds).toEqual(["thread.runtime-mode.set", "message.dispatch"])
+      }),
+    ),
   )
 
   it.live("T3's generated title reaches Nawah as ThreadTitled", () =>

@@ -24,10 +24,14 @@ export const T3_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
   subscribeShell: "orchestration.subscribeShell",
   subscribeThread: "orchestration.subscribeThread",
+  /** `server.getConfig`: the server config; `providers` lists provider instances and their models. */
+  getConfig: "server.getConfig",
 } as const
 
 /** `ProviderApprovalDecision` also has `acceptForSession` and `cancel`; the connector sends these three. */
 export const T3ApprovalDecision = Schema.Literals(["accept", "acceptAlways", "decline"])
+
+export const T3RuntimeMode = Schema.Literals(["approval-required", "auto-accept-edits", "auto", "full-access"])
 
 export const T3ModelSelection = Schema.Struct({
   instanceId: Schema.String,
@@ -48,7 +52,7 @@ export const T3Command = Schema.Union([
     projectId: Schema.String,
     title: Schema.String,
     modelSelection: T3ModelSelection,
-    runtimeMode: Schema.Literals(["approval-required", "auto-accept-edits", "auto", "full-access"]),
+    runtimeMode: T3RuntimeMode,
     interactionMode: Schema.Literals(["default", "plan"]),
     branch: Schema.Null,
     worktreePath: Schema.Null,
@@ -71,7 +75,15 @@ export const T3Command = Schema.Union([
     commandId: Schema.String,
     threadId: Schema.String,
     requestId: Schema.String,
-    decision: T3ApprovalDecision,
+    /** An approval carries `decision`, a user_input_request carries `answers`. */
+    decision: Schema.optional(T3ApprovalDecision),
+    answers: Schema.optional(Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Array(Schema.String)]))),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.runtime-mode.set"),
+    commandId: Schema.String,
+    threadId: Schema.String,
+    runtimeMode: T3RuntimeMode,
   }),
   Schema.Struct({ type: Schema.Literal("thread.stop"), commandId: Schema.String, threadId: Schema.String }),
   Schema.Struct({ type: Schema.Literal("thread.archive"), commandId: Schema.String, threadId: Schema.String }),
@@ -100,6 +112,7 @@ export const T3ThreadShell = Schema.Struct({
   id: Schema.String,
   projectId: Schema.String,
   modelSelection: Schema.optional(T3ModelSelection),
+  runtimeMode: Schema.optional(Schema.String),
   updatedAt: Schema.optional(Schema.String),
 })
 export type T3ThreadShell = typeof T3ThreadShell.Type
@@ -157,10 +170,32 @@ export const T3TurnItem = Schema.Struct({
   requestKind: Schema.optional(Schema.String),
   prompt: Schema.optional(Schema.String),
   reason: Schema.optional(Schema.String),
+  // user_input_request: decoded by the mapper, so one bad question does not drop the item
+  questions: Schema.optional(Schema.Unknown),
+  // todo_list: likewise
+  steps: Schema.optional(Schema.Unknown),
   // error
   failure: Schema.optional(Schema.Struct({ message: Schema.String })),
 })
 export type T3TurnItem = typeof T3TurnItem.Type
+
+/** One entry of `user_input_request.questions`. */
+export const T3Question = Schema.Struct({
+  id: Schema.String,
+  header: Schema.String,
+  question: Schema.String,
+  options: Schema.Array(
+    Schema.Struct({ label: Schema.String, description: Schema.String, value: Schema.optional(Schema.String) }),
+  ),
+  multiSelect: Schema.optional(Schema.Boolean),
+  allowCustomAnswer: Schema.optional(Schema.Boolean),
+})
+
+/** One entry of `todo_list.steps`. */
+export const T3TodoStep = Schema.Struct({
+  text: Schema.String,
+  status: Schema.Literals(["pending", "running", "completed"]),
+})
 
 export const T3Projection = Schema.Struct({
   thread: Schema.optional(Schema.Struct({ title: Schema.String })),
@@ -180,11 +215,27 @@ export const T3ThreadItem = Schema.Union([
 ])
 export type T3ThreadItem = typeof T3ThreadItem.Type
 
+/** The part of `server.getConfig` the connector reads: provider instances and their models. */
+export const T3Config = Schema.Struct({
+  providers: Schema.Array(
+    Schema.Struct({
+      instanceId: Schema.String,
+      driver: Schema.String,
+      displayName: Schema.optional(Schema.String),
+      enabled: Schema.Boolean,
+      supportedRuntimeModes: Schema.optional(Schema.Array(T3RuntimeMode)),
+      models: Schema.Array(Schema.Struct({ slug: Schema.String, name: Schema.String })),
+    }),
+  ),
+})
+export type T3Config = typeof T3Config.Type
+
 /** Errors on the T3 socket are tagged structs; the connector only reads `message`. */
 export const T3RpcError = Schema.Unknown
 
 export const T3Rpcs = RpcGroup.make(
   Rpc.make(T3_METHODS.dispatchCommand, { payload: T3Command, success: T3DispatchResult, error: T3RpcError }),
+  Rpc.make(T3_METHODS.getConfig, { payload: Schema.Struct({}), success: T3Config, error: T3RpcError }),
   Rpc.make(T3_METHODS.subscribeShell, {
     payload: Schema.Struct({
       afterSequence: Schema.optionalKey(Schema.Number),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Fiber, Scope, Stream } from "effect"
-import { T3Client, T3Error } from "../src/t3/T3Client.ts"
+import { effectiveRuntimeMode, T3Client, T3Error } from "../src/t3/T3Client.ts"
 import { FakeT3State, freePort, launch, PROJECT, startProxy, T3_TOKEN, t3Server } from "./fakes.ts"
 
 /** A fake T3 behind a proxy, plus a client for it. `drop` cuts every connection and refuses new ones until `restore`. */
@@ -45,7 +45,7 @@ describe("T3Client against a fake T3 server", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const { t3, state } = yield* harness()
-        const threadId = yield* t3.createThread(PROJECT.id, "Nawah · Ali")
+        const threadId = yield* t3.createThread(PROJECT.id, "Nawah · Ali", "approval-required", null)
         const [cmd] = state.commands
         expect(cmd).toMatchObject({
           type: "thread.create",
@@ -67,7 +67,7 @@ describe("T3Client against a fake T3 server", () => {
       Effect.gen(function* () {
         const { t3, state } = yield* harness()
         state.shellModel = null
-        const error = yield* Effect.flip(t3.createThread(PROJECT.id, "x"))
+        const error = yield* Effect.flip(t3.createThread(PROJECT.id, "x", "approval-required", null))
         expect(error.message).toContain("no default model")
         expect(state.commands).toEqual([])
       }),
@@ -78,7 +78,9 @@ describe("T3Client against a fake T3 server", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const { t3 } = yield* harness()
-        expect((yield* Effect.flip(t3.createThread("nope", "x"))).message).toContain("no project nope")
+        expect((yield* Effect.flip(t3.createThread("nope", "x", "approval-required", null))).message).toContain(
+          "no project nope",
+        )
       }),
     ),
   )
@@ -120,6 +122,108 @@ describe("T3Client against a fake T3 server", () => {
         expect(state.commands).toMatchObject([
           { type: "runtime-request.respond", threadId: "th-1", requestId: "req-7", decision },
         ])
+      }),
+    ),
+  )
+
+  it.live("answers a question with runtime-request.respond carrying answers and no decision", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        yield* t3.answer("th-1", "req-8", { q1: "a", q2: ["x", "y"] })
+        const [cmd] = state.commands
+        expect(cmd).toEqual({
+          type: "runtime-request.respond",
+          commandId: expect.any(String),
+          threadId: "th-1",
+          requestId: "req-8",
+          answers: { q1: "a", q2: ["x", "y"] },
+        })
+        expect(cmd).not.toHaveProperty("decision")
+      }),
+    ),
+  )
+
+  it.live("lists the models of enabled providers, with each provider's modes (all four when it lists none)", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        state.providers = [
+          ...state.providers,
+          {
+            instanceId: "codex",
+            driver: "codex",
+            displayName: "Codex",
+            enabled: true,
+            supportedRuntimeModes: ["approval-required", "full-access"],
+            models: [{ slug: "gpt-x", name: "GPT X" }],
+          },
+          { instanceId: "off", driver: "x", enabled: false, models: [{ slug: "m", name: "M" }] },
+          { instanceId: "empty", driver: "y", enabled: true, models: [] },
+        ]
+        expect(yield* t3.listModels).toEqual([
+          {
+            selection: { instanceId: "claudeAgent", model: "claude-test" },
+            label: "Claude Test",
+            provider: "Claude",
+            runtimeModes: ["approval-required", "auto-accept-edits", "auto", "full-access"],
+          },
+          {
+            selection: { instanceId: "codex", model: "gpt-x" },
+            label: "GPT X",
+            provider: "Codex",
+            runtimeModes: ["approval-required", "full-access"],
+          },
+        ])
+      }),
+    ),
+  )
+
+  it.live("creates a thread with the given model, and turns auto into full-access when its provider has no auto", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        state.providers = [
+          {
+            instanceId: "codex",
+            driver: "codex",
+            enabled: true,
+            supportedRuntimeModes: ["approval-required", "full-access"],
+            models: [{ slug: "gpt-x", name: "GPT X" }],
+          },
+        ]
+        yield* t3.createThread(PROJECT.id, "x", "auto", { instanceId: "codex", model: "gpt-x" })
+        expect(state.commands[0]).toMatchObject({
+          type: "thread.create",
+          modelSelection: { instanceId: "codex", model: "gpt-x" },
+          runtimeMode: "full-access",
+        })
+      }),
+    ),
+  )
+
+  it.live("keeps auto for a provider that supports it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        yield* t3.createThread(PROJECT.id, "x", "auto", null)
+        expect(state.commands[0]).toMatchObject({ runtimeMode: "auto" })
+      }),
+    ),
+  )
+
+  it.live("sets the runtime mode of an existing thread when it differs, and not when it already matches", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        yield* t3.setRuntimeMode("old", "full-access", null)
+        expect(state.commands).toMatchObject([
+          { type: "thread.runtime-mode.set", threadId: "old", runtimeMode: "full-access" },
+        ])
+        state.commands.length = 0
+        state.shellMode = "full-access"
+        yield* t3.setRuntimeMode("old", "full-access", null)
+        expect(state.commands).toEqual([])
       }),
     ),
   )
@@ -255,5 +359,19 @@ describe("T3Client against a fake T3 server", () => {
         ),
       40_000,
     )
+  })
+})
+
+describe("effectiveRuntimeMode", () => {
+  it("falls back from auto to full-access when the provider lists modes without auto", () => {
+    expect(effectiveRuntimeMode("auto", ["approval-required", "full-access"])).toBe("full-access")
+  })
+  it("keeps auto when the provider lists no modes, or lists auto", () => {
+    expect(effectiveRuntimeMode("auto", undefined)).toBe("auto")
+    expect(effectiveRuntimeMode("auto", [])).toBe("auto")
+    expect(effectiveRuntimeMode("auto", ["auto", "full-access"])).toBe("auto")
+  })
+  it("never changes another mode", () => {
+    expect(effectiveRuntimeMode("approval-required", ["full-access"])).toBe("approval-required")
   })
 })
