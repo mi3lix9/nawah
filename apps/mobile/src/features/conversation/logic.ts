@@ -6,6 +6,7 @@ import {
   dayLabel,
   directory,
   firstUnread,
+  selectable,
   mentionsBot,
   messageText,
   QUESTION_BODY,
@@ -308,3 +309,12 @@ const pageTitleOf = (store: Store, id: string) => {
 /** Where a message sits in the inverted list's data (newest first), or -1 when it isn't loaded. */
 export const rowIndexOf = (newestFirst: ReadonlyArray<Row>, messageId: string) =>
   newestFirst.findIndex((r) => r.type === "message" && r.message.id === messageId)
+
+/** Select messages (SPEC decision 13): the selected ids in tap order, or null when not selecting. */
+export type Selection = ReadonlyArray<string> | null
+
+/** The selected ids whose message is still here and selectable (a live delete drops one); null when none are left. */
+export const liveSelection = (ids: ReadonlyArray<string>, messages: ReadonlyArray<Message>): Selection => {
+  const kept = ids.filter((id) => messages.some((m) => m.id === id && selectable(m)))
+  return kept.length === 0 ? null : kept
+}

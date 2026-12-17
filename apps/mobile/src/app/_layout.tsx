@@ -45,6 +45,15 @@ const Routes = () => {
           }}
         />
         <Stack.Screen
+          name="forward"
+          options={{
+            presentation: "formSheet",
+            headerShown: false,
+            sheetAllowedDetents: [0.75, 1],
+            sheetGrabberVisible: true,
+          }}
+        />
+        <Stack.Screen
           name="bot-settings/[botId]"
           options={{
             title: t("title.botSettings"),

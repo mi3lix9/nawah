@@ -4,6 +4,8 @@ import { Stack } from "expo-router"
 import { StyleSheet, View } from "react-native"
 import { useColors } from "../../theme.ts"
 import { ConversationBody } from "../conversation/index.ts"
+import { SelectionCancel, SelectionTitle } from "../conversation/headers.tsx"
+import { useSelection } from "../conversation/local.ts"
 import { GroupMenuButton, GroupTitle } from "./header.tsx"
 
 /**
@@ -12,13 +14,26 @@ import { GroupMenuButton, GroupTitle } from "./header.tsx"
  */
 export const RoomView = ({ view, room }: { view: GroupView; room: Room }) => {
   const c = useColors()
+  const selected = useSelection(room.conversationId)
   return (
     <View style={[s.screen, { backgroundColor: c.bg }]}>
       <Stack.Screen
-        options={{
-          headerTitle: () => <GroupTitle view={view} room={room} />,
-          headerRight: view.rooms.length === 1 ? () => <GroupMenuButton groupId={view.group.id} /> : undefined,
-        }}
+        options={
+          selected
+            ? {
+                headerBackVisible: false,
+                headerLeft: () => <SelectionCancel />,
+                headerTitle: () => <SelectionTitle count={selected.length} />,
+                // A function, not undefined: undefined may leave the previous right item in place.
+                headerRight: () => null,
+              }
+            : {
+                headerBackVisible: true,
+                headerLeft: undefined,
+                headerTitle: () => <GroupTitle view={view} room={room} />,
+                headerRight: view.rooms.length === 1 ? () => <GroupMenuButton groupId={view.group.id} /> : undefined,
+              }
+        }
       />
       <ConversationBody conversationId={room.conversationId} />
     </View>

@@ -46,6 +46,7 @@ import {
   searchEmoji,
   tClient,
   tooLongWords,
+  selectable,
 } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { ApprovalCard, NeedsYouStrip, StepsDetails, WorkingRow } from "../bot/view.ts"
@@ -56,6 +57,7 @@ import { PersonAvatar, WhoAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
 import { MembersButton } from "./members.ts"
 import { SearchField } from "./search.ts"
+import { activeSelection, CheckCircle, SelectBar } from "./select.ts"
 import { BackPill, ChatTitle, RoomCrumbs, ThreadCrumb, TopBar } from "./topbar.ts"
 import { BotChatHeader } from "../bot/chat.ts"
 import { Swipe } from "../../platform/swipe.ts"
@@ -440,6 +442,8 @@ const MessageMenu = (
       { value: "reply", label: t("body.reply"), icon: "reply" },
       o.inThread ? null : { value: "thread", label: t("body.replyInThread"), icon: "thread" },
       m.body !== "" ? { value: "copy", label: t("ctx.copyText"), icon: "copy" } : null,
+      selectable(m) ? { value: "forward", label: t("select.forward"), icon: "send" } : null,
+      selectable(m) ? { value: "select", label: t("select.select"), icon: "check" } : null,
       o.mine && m.kind === "text" ? { value: "edit", label: t("body.edit"), icon: "edit" } : null,
       o.mine ? { value: "delete", label: t("body.delete"), icon: "trash", danger: true, separated: true } : null,
     ] satisfies ReadonlyArray<ContextMenuItem | null>
@@ -471,6 +475,10 @@ const MessageMenu = (
           return Message.ClickedOpenThread({ rootId: m.id })
         case "copy":
           return Message.ClickedCopy({ text: m.body })
+        case "forward":
+          return Message.ClickedForward({ messageIds: [m.id] })
+        case "select":
+          return Message.ClickedSelect({ messageId: m.id, pane })
         case "edit":
           return Message.ClickedEdit({ messageId: m.id })
         case "delete":
@@ -587,6 +595,7 @@ const Body = (
     .class(m.streaming && "caret")
     .children(
       name,
+      m.forwardedFrom ? ForwardedFrom(h, whoOf(directory(model.store), m.forwardedFrom)) : null,
       m.alsoSentToRoom && m.threadRootId && !inThread ? ThreadQuote(h, model, m.threadRootId) : null,
       m.replyTo ? Quote(h, model, m.replyTo, inThread ? "thread" : "main") : null,
       reactions ? [text, row.children(reactions, meta?.class("ms-auto"))] : row.children(text, meta?.class("ms-auto")),
@@ -616,6 +625,16 @@ const SenderLine = (h: H, model: Model, m: ChatMessage, who: Who) => {
           : null,
     )
 }
+
+/** "Forwarded from Name" at the top of a forwarded copy; the name opens their profile. */
+const ForwardedFrom = (h: H, who: Who) =>
+  h.div
+    .attrs({ "data-forwarded": "", dir: "auto" })
+    .class("-mb-1 flex min-w-0 items-center gap-1 text-[13px] leading-5 opacity-80")
+    .children(
+      h.span.class("shrink-0").children(t("select.forwardedFrom")),
+      SenderButton(h, who).class("truncate font-semibold hover:underline").children(who.name),
+    )
 
 /** A sender's photo or name in a Room: resting the mouse on it shows their card, a click opens their profile. */
 const SenderButton = (h: H, who: Who) =>
@@ -679,6 +698,11 @@ export const MessageRow = (
   // Names and avatars only where there are several others: a Room (and its threads), never a 1:1 or Bot chat.
   const named = room && !mine
   const bubbled = inBubble(model, m)
+  // Selecting in this flow: no menu, and a click anywhere on the row picks it (Telegram).
+  const active = activeSelection(model)
+  const selecting = active?.pane === (o.inThread ? "thread" : "main") ? active : null
+  const pickable = selecting !== null && selectable(m)
+  const picked = pickable && selecting.ids.includes(m.id)
   const row = (mm: MenuParts | null, popup: View.Content<Message> | null) =>
     (mm && model.mobile
       ? // Telegram: on the phone, swipe a message toward the line's start to reply to it.
@@ -695,14 +719,20 @@ export const MessageRow = (
         "aria-current": !o.inThread && model.ui.threadRootId === m.id ? "true" : undefined,
         "data-side": mine ? "me" : "other",
         "data-message-id": m.id,
+        "aria-selected": pickable ? (picked ? "true" : "false") : undefined,
       })
       .class(
         "group relative flex gap-2 px-4",
         mine && "flex-row-reverse",
         o.grouped ? "py-0.5" : "pt-2.5 pb-0.5",
         !o.inThread && model.ui.threadRootId === m.id && "bg-[var(--selected)]",
+        selecting && "ps-12 transition-[padding,background-color] duration-150",
+        pickable && "cursor-pointer select-none [&>*:not([data-check])]:pointer-events-none",
+        picked && "bg-[var(--selected)]",
       )
+      .on("click", () => (pickable ? Message.ToggledSelected({ messageId: m.id }) : undefined))
       .children(
+        pickable ? CheckCircle(h, picked) : null,
         // Telegram: the avatar sits beside the run's last bubble, at its bottom.
         named
           ? h.div
@@ -749,7 +779,7 @@ export const MessageRow = (
           ),
         popup,
       )
-  return m.deletedAt === null && m.kind !== "approval"
+  return m.deletedAt === null && m.kind !== "approval" && selecting === null
     ? MessageMenu(h, model, m, { inThread: o.inThread, mine }, row)
     : row(null, null)
 }
@@ -1294,7 +1324,7 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
     .attr("aria-label", t("conversation"))
     .class("glass-frame flex min-h-0 min-w-0 flex-1 flex-col")
     .children(
-      ConversationHeader(h, model, view),
+      activeSelection(model)?.pane === "main" ? SelectBar(h, model, true) : ConversationHeader(h, model, view),
       bot ? NeedsYouStrip(h, model, bot) : null,
       // column-reverse keeps the newest message in view as more arrive; "none" leaves the plain background.
       h.div

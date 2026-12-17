@@ -16,6 +16,7 @@ import { roomIcons } from "./0015_room_icons.ts"
 import { threadState } from "./0016_thread_state.ts"
 import { botChatMode } from "./0017_bot_chat_mode.ts"
 import { threadSubscriptions } from "./0018_thread_subscriptions.ts"
+import { forwardedFrom } from "./0019_forwarded_from.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -36,4 +37,5 @@ export const migrations = {
   "0016_thread_state": threadState,
   "0017_bot_chat_mode": botChatMode,
   "0018_thread_subscriptions": threadSubscriptions,
+  "0019_forwarded_from": forwardedFrom,
 }

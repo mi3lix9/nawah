@@ -92,6 +92,7 @@ export class FakeDb {
   private readonly markTimes = new Map<string, Map<string, { deliveredAt?: number; readAt?: number }>>()
   readonly messages = new Map<string, Array<Message>>()
   readonly sentByClientId = new Map<string, Message>()
+  private readonly forwardedByClientId = new Map<string, ReadonlyArray<Message>>()
   /** reply id → quoted id; `replyTo` is computed on read, like the server, so edits and deletes show. */
   private readonly replyToIds = new Map<string, string>()
   /** Thread root → its newest reply's seq, and how far I read it (server: last_reply_seq, thread_reads). */
@@ -423,6 +424,44 @@ export class FakeDb {
     this.publish(message)
     this.react(c, message)
     return this.read(message)
+  }
+
+  /** Telegram's Forward: copies into the target's main flow, labelled with the first author unless hidden. */
+  forward(input: {
+    messageIds: ReadonlyArray<string>
+    toConversationId: string
+    hideSender: boolean
+    clientId: string
+  }) {
+    const target = this.conversation(input.toConversationId)
+    const key = `${target.id}:${input.clientId}`
+    const first = this.forwardedByClientId.get(key)
+    if (first) return first.map((m) => this.read(this.find(m.id) ?? m))
+    const sources = input.messageIds.map((messageId) => {
+      const { m } = this.owned(messageId)
+      if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
+      if ((m.kind !== "text" && m.kind !== "bot-reply") || m.streaming)
+        throw new FakeError("Invalid", "This message can't be forwarded")
+      return m
+    })
+    const copies = sources.map((m) => {
+      const copy = this.insertMessage({
+        conversationId: target.id,
+        authorId: this.meId,
+        body: m.body,
+        threadRootId: null,
+      })
+      // replace() pushes the labelled copy live; a copy mentions no one (the server's rule).
+      return this.replace({
+        ...copy,
+        mentions: [],
+        forwardedFrom: input.hideSender ? null : (m.forwardedFrom ?? m.authorId),
+      })
+    })
+    this.forwardedByClientId.set(key, copies)
+    this.participants.get(target.id)!.set(this.meId, copies.at(-1)!.seq)
+    this.emitHomeFor(target.id)
+    return copies
   }
 
   /** What the simulated world does after I send something. */

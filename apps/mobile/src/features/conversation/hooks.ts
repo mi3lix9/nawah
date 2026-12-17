@@ -206,7 +206,12 @@ export const useActions = () => {
     },
     edit: (messageId: string, body: string) =>
       session.call("messages.edit", { messageId: messageId as never, body }).then(upsert),
-    remove: (messageId: string) => session.call("messages.delete", { messageId: messageId as never }).catch(toastError),
+    /** True once deleted; false after toasting the error. */
+    remove: (messageId: string) =>
+      session.call("messages.delete", { messageId: messageId as never }).then(
+        () => true,
+        (e) => (toastError(e), false),
+      ),
     react: (messageId: string, emoji: string, on: boolean) =>
       session.call("messages.react", { messageId: messageId as never, emoji, on }).then(upsert, toastError),
     decide: (approvalId: string, decision: ApprovalDecision) =>

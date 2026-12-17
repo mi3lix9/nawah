@@ -32,6 +32,18 @@ export const Conversation = Entity.make("Conversation", [
     },
     Message,
   ),
+  /** Serialized in the target, so the copies get consecutive seqs. */
+  rpc(
+    "Forward",
+    {
+      actor: PersonId,
+      messageIds: Schema.Array(MessageId),
+      toConversationId: ConversationId,
+      hideSender: Schema.Boolean,
+      clientId: Schema.String,
+    },
+    Schema.Array(Message),
+  ),
   rpc("Edit", { actor: PersonId, messageId: MessageId, body: MessageBody }, Message),
   rpc("Delete", { actor: PersonId, messageId: MessageId }, Schema.Void),
   rpc("React", { actor: PersonId, messageId: MessageId, emoji: Schema.String, on: Schema.Boolean }, Message),
@@ -47,17 +59,18 @@ export const ConversationEntityLayer = Conversation.toLayer(
     const conversations = yield* ConversationService
     const hooks = yield* MessageHooks
     const threads = yield* ThreadService
+    // After the commit: tell the Bot logic (round 2). A failing hook never fails the send.
+    const afterSend = (message: Message) =>
+      conversations.require(message.conversationId, message.authorId).pipe(
+        Effect.flatMap(({ conversation }) => hooks.afterSend(message, toConversation(conversation))),
+        Effect.ignoreCause,
+      )
     return Conversation.of({
-      Send: ({ payload }) =>
-        messages.send({ ...payload }).pipe(
-          // After the commit: tell the Bot logic (round 2). A failing hook never fails the send.
-          Effect.tap((message) =>
-            conversations.require(message.conversationId, message.authorId).pipe(
-              Effect.flatMap(({ conversation }) => hooks.afterSend(message, toConversation(conversation))),
-              Effect.ignoreCause,
-            ),
-          ),
-        ),
+      Send: ({ payload }) => messages.send({ ...payload }).pipe(Effect.tap(afterSend)),
+      Forward: ({ payload }) =>
+        messages
+          .forward(payload.actor, payload.messageIds, payload.toConversationId, payload.hideSender, payload.clientId)
+          .pipe(Effect.tap(Effect.forEach(afterSend, { discard: true }))),
       Edit: ({ payload }) => messages.edit(payload.actor, payload.messageId, payload.body),
       Delete: ({ payload }) => messages.delete(payload.actor, payload.messageId),
       React: ({ payload }) => messages.react(payload.actor, payload.messageId, payload.emoji, payload.on),

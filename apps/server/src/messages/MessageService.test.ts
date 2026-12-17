@@ -1,4 +1,8 @@
 import { it } from "@effect/vitest"
+import { Schema } from "effect"
+import { Conversation } from "../conversations/Conversation.ts"
+import type { ConversationId, Message, MessageId, PersonId } from "@nawah/contracts"
+import { NawahRpcs } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
@@ -575,4 +579,145 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
       expect((yield* inbox.list(cy!.id, null, 20)).map((i) => i.kind)).toEqual(["mention"])
     }),
   )
+
+  /** Forwards through the Conversation entity of the target, like the RPC handler does. */
+  const forward = (
+    me: PersonId,
+    ids: ReadonlyArray<MessageId>,
+    to: ConversationId,
+    hideSender: boolean,
+    clientId = "fwd-client-1",
+  ) =>
+    Effect.gen(function* () {
+      const client = yield* Conversation.client
+      return (yield* client(to).Forward({
+        actor: me,
+        messageIds: ids,
+        toConversationId: to,
+        hideSender,
+        clientId,
+      })) as ReadonlyArray<Message>
+    })
+
+  it.effect("forward copies in order, labelled with the author; a forwarded copy keeps the first author", () =>
+    Effect.gen(function* () {
+      const {
+        people: [ann, ben],
+        rooms: [a, b],
+      } = yield* groupWith(["ann", "ben"], ["a", "b"])
+      const m1 = yield* send(ann!.id, a!.conversationId, "one")
+      const m2 = yield* send(ben!.id, a!.conversationId, `two @${ann!.handle}`)
+      const events = yield* listen(ann!.id)
+      const copies = yield* forward(ben!.id, [m1.id, m2.id], b!.conversationId, false)
+      expect(copies.map((c) => [c.seq, c.body, c.authorId, c.forwardedFrom, c.threadRootId, c.replyTo])).toEqual([
+        [1, "one", ben!.id, ann!.id, null, null],
+        [2, `two @${ann!.handle}`, ben!.id, ben!.id, null, null],
+      ])
+      // A copy mentions no one, so nobody is notified again (Telegram).
+      expect(copies[1]!.mentions).toEqual([])
+      yield* flush
+      expect(events.filter((e) => e._tag === "MessageUpserted" && e.message.forwardedFrom !== null)).toHaveLength(2)
+      // Forwarding the copy again names ann, not ben.
+      const again = yield* forward(ann!.id, [copies[0]!.id], a!.conversationId, false, "fwd-client-2")
+      expect(again[0]!.forwardedFrom).toBe(ann!.id)
+      const viaBen = yield* forward(ann!.id, [copies[1]!.id], a!.conversationId, false, "fwd-client-3")
+      expect(viaBen[0]!.forwardedFrom).toBe(ben!.id)
+      // A normal send is not forwarded.
+      expect((yield* send(ann!.id, a!.conversationId, "plain")).forwardedFrom).toBeNull()
+    }),
+  )
+
+  it.effect("forward with hideSender sends plain copies", () =>
+    Effect.gen(function* () {
+      const {
+        people: [ann],
+        rooms: [a, b],
+      } = yield* groupWith(["ann"], ["a", "b"])
+      const m = yield* send(ann!.id, a!.conversationId, "hi")
+      const [copy] = yield* forward(ann!.id, [m.id], b!.conversationId, true)
+      expect(copy).toMatchObject({ body: "hi", forwardedFrom: null })
+      const [listed] = yield* (yield* MessageService).list(ann!.id, b!.conversationId, null, 10)
+      expect(listed!.forwardedFrom).toBeNull()
+    }),
+  )
+
+  it.effect("forward is idempotent by clientId, even after the source is deleted", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann],
+        rooms: [a, b],
+      } = yield* groupWith(["ann"], ["a", "b"])
+      const m1 = yield* send(ann!.id, a!.conversationId, "one")
+      const m2 = yield* send(ann!.id, a!.conversationId, "two")
+      const first = yield* forward(ann!.id, [m1.id, m2.id], b!.conversationId, false)
+      yield* messages.delete(ann!.id, m1.id)
+      const second = yield* forward(ann!.id, [m1.id, m2.id], b!.conversationId, false)
+      expect(second.map((c) => c.id)).toEqual(first.map((c) => c.id))
+      expect(yield* messages.list(ann!.id, b!.conversationId, null, 10)).toHaveLength(2)
+    }),
+  )
+
+  it.effect("forward refuses people outside the source or the target, deleted and non-text messages", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann, ben],
+        rooms: [a, b],
+      } = yield* groupWith(["ann", "ben"], ["a", "b"])
+      const outsider = yield* person("zed")
+      const m = yield* send(ann!.id, a!.conversationId, "secret")
+      const tag = (e: Effect.Effect<unknown, any, any>) => Effect.map(Effect.flip(e), (x: { _tag: string }) => x._tag)
+      // Not in the source conversation, nor in the target.
+      expect(yield* tag(forward(outsider.id, [m.id], b!.conversationId, false))).toBe("Forbidden")
+      const {
+        people: [amy],
+        rooms: [other],
+      } = yield* groupWith(["amy"])
+      expect(yield* tag(forward(ann!.id, [m.id], other!.conversationId, false, "fwd-client-4"))).toBe("Forbidden")
+      expect(yield* tag(forward(ann!.id, ["m_missing" as MessageId], b!.conversationId, false, "fwd-client-5"))).toBe(
+        "NotFound",
+      )
+      // In the target but not in the source: the message's conversation is not mine to read.
+      const foreign = yield* send(amy!.id, other!.conversationId, "private")
+      expect(yield* tag(forward(ben!.id, [foreign.id], b!.conversationId, false, "fwd-client-7"))).toBe("Forbidden")
+      // Deleted, streaming, approval and bot-step messages are Invalid.
+      const gone = yield* send(ann!.id, a!.conversationId, "gone")
+      yield* messages.delete(ann!.id, gone.id)
+      expect(yield* tag(forward(ben!.id, [gone.id], b!.conversationId, false, "fwd-client-6"))).toBe("Invalid")
+      for (const kind of ["approval", "bot-step"] as const) {
+        const odd = yield* messages.send({
+          conversationId: a!.conversationId,
+          authorId: ann!.id,
+          body: "x",
+          clientId: null,
+          threadRootId: null,
+          alsoSentToRoom: false,
+          kind,
+        })
+        expect(yield* tag(forward(ben!.id, [m.id, odd.id], b!.conversationId, false, `fwd-${kind}-1`))).toBe("Invalid")
+      }
+      const writing = yield* messages.send({
+        conversationId: a!.conversationId,
+        authorId: ann!.id,
+        body: "half a rep",
+        clientId: null,
+        threadRootId: null,
+        alsoSentToRoom: false,
+        kind: "bot-reply",
+        streaming: true,
+      })
+      expect(yield* tag(forward(ben!.id, [writing.id], b!.conversationId, false, "fwd-client-8"))).toBe("Invalid")
+      // Nothing was copied by any refused call.
+      expect(yield* messages.list(ben!.id, b!.conversationId, null, 10)).toHaveLength(0)
+    }),
+  )
+
+  it("forward needs 1 to 100 messages", () => {
+    const decode = Schema.decodeUnknownSync(NawahRpcs.requests.get("messages.forward")!.payloadSchema)
+    const base = { toConversationId: "c_1", hideSender: false, clientId: "fwd-client-1" }
+    expect(() => decode({ ...base, messageIds: [] })).toThrow()
+    expect(() => decode({ ...base, messageIds: Array.from({ length: 101 }, (_, i) => `m_${i}`) })).toThrow()
+    expect(() => decode({ ...base, messageIds: ["m_1"] })).not.toThrow()
+  })
 })

@@ -25,6 +25,16 @@ My messages sit on the right in bubbles, others on the left with their avatar an
 
 A thread root can have a name. Anyone in the conversation can rename it.
 
+**Select** in a message's menu (on a phone: long press) picks messages in that flow, then lets you:
+
+| Action | What it does |
+|---|---|
+| Copy | Copies them oldest first, each as `Name, time:` and its text |
+| Forward | Sends copies to a Chat or Room you pick. "Show sender names" labels each copy "Forwarded from Name"; "Hide sender names" sends plain copies. A copy notifies no one, so its @mentions don't ping again |
+| Delete | Shown only when you may delete every selected message |
+
+Forward is also in a single message's menu. Approvals, Bot steps, HTML pages and replies still being written can't be selected.
+
 ## 🟢 Status
 
 | Who | States |
@@ -75,6 +85,7 @@ Rules of a turn:
 | See and decide approvals | The Bot's owner |
 | Edit a message | Its author |
 | Delete a message | Its author, or a Group admin |
+| Forward a message | Anyone in both its conversation and the target |
 | Create, update or delete a Bot, or link a computer | The owner |
 
 Next: [Connect your computer](03-connect-your-computer.md), [Bots and threads](04-bots-and-threads.md)

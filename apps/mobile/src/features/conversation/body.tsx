@@ -2,27 +2,37 @@
 // `ConversationBody` too, under its own header.
 import {
   approvalClosed,
+  canDeleteAll,
+  copyText,
   directory,
   latestReadFaces,
   messageReceipt,
   newMessagesLabel,
+  oldestFirst,
   pendingApprovalsFor,
   readByLabel,
   receiptWords,
   sameId,
+  selectable,
   type Store,
   tClient,
+  timeLabel,
+  toggleId,
   whoOf,
 } from "@nawah/client"
 import type { BotWithStatus, Message, MessageReceipt } from "@nawah/contracts"
 import { LinearGradient } from "expo-linear-gradient"
-import { router } from "expo-router"
+import * as Clipboard from "expo-clipboard"
+import { router, useFocusEffect } from "expo-router"
 import { useHeaderHeight } from "expo-router/react-navigation"
-import { type ReactElement, type ReactNode, type Ref, useEffect, useRef, useState } from "react"
+import { type ReactElement, type ReactNode, type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
+  Alert,
+  BackHandler,
   FlatList,
   KeyboardAvoidingView,
+  LayoutAnimation,
   Platform,
   Pressable,
   StyleSheet,
@@ -31,15 +41,27 @@ import {
   useWindowDimensions,
   View,
 } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { Sheet } from "../../components/sheet.tsx"
+import { toast } from "../../components/toast.tsx"
 import { Avatar, Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
 import { useColors, useLook } from "../../theme.ts"
 import { type Editing, Composer } from "./composer.tsx"
 import { threadHref, useActions, useConversation, useThread } from "./hooks.ts"
-import { usePending } from "./local.ts"
-import { alsoSendLabel, listRows, placeholderFor, repliesWords, type Row, rowIndexOf, typingWords } from "./logic.ts"
+import { forwardRequest, selectionStore, usePending, useSelection } from "./local.ts"
+import {
+  alsoSendLabel,
+  listRows,
+  liveSelection,
+  placeholderFor,
+  repliesWords,
+  type Row,
+  rowIndexOf,
+  type Selection,
+  typingWords,
+} from "./logic.ts"
 import { type Faces, MessageRow, PendingRow } from "./message.tsx"
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀"]
@@ -52,7 +74,7 @@ const MessageList = (p: {
   store: Store
   rows: ReadonlyArray<Row>
   inThread: boolean
-  onLongPress: (m: Message) => void
+  onMenu: (m: Message) => void
   onOlder?: () => void
   loadingOlder?: boolean
   top?: ReactElement | null
@@ -62,6 +84,9 @@ const MessageList = (p: {
   faces?: (Faces & { messageId: string }) | null
   /** False while the conversation still loads or pages back to its first unread: the divider waits. */
   settled?: boolean
+  selected: Selection
+  /** Long press starts selection with a message; a tap while selecting toggles one. */
+  onSelect: (m: Message) => void
 }) => {
   const c = useColors()
   const data = [...p.rows].reverse()
@@ -90,11 +115,12 @@ const MessageList = (p: {
     else return
     setHighlight(id)
   }
+  const extraData = useMemo(() => [highlight, p.selected], [highlight, p.selected])
   return (
     <FlatList
       ref={list}
       inverted
-      extraData={highlight}
+      extraData={extraData}
       onScrollToIndexFailed={(e) => {
         // Not measured yet: jump near it, then aim again once it's laid out.
         list.current?.scrollToOffset({ offset: e.averageItemLength * e.index, animated: false })
@@ -135,10 +161,12 @@ const MessageList = (p: {
             m={r.message}
             grouped={r.grouped}
             inThread={p.inThread}
-            onLongPress={p.onLongPress}
+            onMenu={p.onMenu}
             faces={p.faces?.messageId === r.message.id ? p.faces : null}
             onQuote={onQuote}
             highlight={highlight === r.message.id}
+            selected={p.selected ? p.selected.includes(r.message.id) : null}
+            onSelect={p.onSelect}
           />
         )
       }
@@ -158,7 +186,7 @@ const Divider = ({ label }: { label: string }) => {
 }
 
 /**
- * Long press on a message: on my main-flow messages first who has it ("Read 14:02", "Delivered", "N read",
+ * Tap on a message: on my main-flow messages first who has it ("Read 14:02", "Delivered", "N read",
  * tap for the list), then quick reactions, reply in thread, edit and delete my own.
  */
 const ActionsSheet = (p: {
@@ -167,6 +195,7 @@ const ActionsSheet = (p: {
   onClose: () => void
   onEdit: (m: Message) => void
   onReply: (m: Message) => void
+  onSelect: (m: Message) => void
 }) => {
   const c = useColors()
   const session = useSession()
@@ -246,6 +275,12 @@ const ActionsSheet = (p: {
             onPress={act(() => m && router.push(threadHref(m.id)))}
           />
         )}
+        {m && selectable(m) ? (
+          <>
+            <SheetItem icon="forward" label={t("body.forward")} onPress={act(() => openForward([m.id]))} />
+            <SheetItem icon="select" label={t("body.select")} onPress={act(() => p.onSelect(m))} />
+          </>
+        ) : null}
         {mine && m.kind === "text" ? (
           <SheetItem icon="edit" label={t("body.edit")} onPress={act(() => p.onEdit(m))} />
         ) : null}
@@ -258,7 +293,7 @@ const ActionsSheet = (p: {
 }
 
 const SheetItem = (p: {
-  icon: "check" | "reply" | "thread" | "edit" | "trash"
+  icon: "check" | "reply" | "thread" | "edit" | "trash" | "forward" | "select"
   label: string
   danger?: boolean
   onPress: () => void
@@ -274,6 +309,93 @@ const SheetItem = (p: {
       <Icon name={p.icon} size={20} color={color} />
       <Text style={[s.itemText, { color }]}>{p.label}</Text>
     </Pressable>
+  )
+}
+
+/** Opens the forward picker for these messages (oldest first). */
+const openForward = (ids: ReadonlyArray<string>) => {
+  forwardRequest.ids = ids
+  router.push("/forward")
+}
+
+/**
+ * Message selection in one flow (`where`: a conversation id, or `t:<rootId>`), Telegram's: Android back and leaving
+ * the screen end it; the list slides its check column in and out.
+ */
+const useSelect = (where: string, messages: ReadonlyArray<Message> | null) => {
+  const selected = useSelection(where)
+  const set = (next: Selection) => {
+    if ((next === null) !== (selected === null)) LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
+    selectionStore.set(where, next)
+  }
+  useEffect(() => () => void selectionStore.end(where), [where])
+  // A selected message deleted live (or no longer selectable) drops out; none left ends selection.
+  const live = selected && messages ? liveSelection(selected, messages) : selected
+  useEffect(() => {
+    if (live?.length !== selected?.length) selectionStore.set(where, live)
+  }, [live, selected, where])
+  const active = selected !== null
+  useFocusEffect(
+    useCallback(() => {
+      if (!active) return
+      const sub = BackHandler.addEventListener("hardwareBackPress", () => (selectionStore.end(where), true))
+      return () => sub.remove()
+    }, [active, where]),
+  )
+  return {
+    selected: live,
+    /** Starts selection with `m`, or toggles it while selecting. */
+    pick: (m: Message) => set(selected ? toggleId(selected, m.id) : [m.id]),
+  }
+}
+
+/** Takes the composer's place while selecting: Copy, Forward, and Delete when I may delete them all. */
+const SelectionBar = ({ where, messages }: { where: string; messages: ReadonlyArray<Message> }) => {
+  const c = useColors()
+  const { store } = useSessionState()
+  const actions = useActions()
+  const bottom = useSafeAreaInsets().bottom
+  const end = () => selectionStore.end(where)
+  const copy = () => {
+    const dir = directory(store)
+    void Clipboard.setStringAsync(copyText(messages, (id) => whoOf(dir, id).name, timeLabel)).then(() =>
+      toast(t("common.copied")),
+    )
+    end()
+  }
+  // Stops at the first failure (the error toasts) and keeps the selection; ends it once all are gone.
+  const remove = () =>
+    Alert.alert(t("select.deleteTitle", { count: messages.length }), undefined, [
+      { text: t("common.cancel"), style: "cancel" },
+      {
+        text: t("select.delete"),
+        style: "destructive",
+        onPress: async () => {
+          for (const m of messages) if (!(await actions.remove(m.id))) return
+          end()
+        },
+      },
+    ])
+  const button = (icon: "copy" | "forward" | "trash", label: string, onPress: () => void, danger = false) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [s.barButton, pressed && { backgroundColor: c.hover }]}
+    >
+      <Icon name={icon} size={22} color={danger ? c.danger : c.ink} />
+      <Text style={[s.barText, { color: danger ? c.danger : c.ink2 }]}>{label}</Text>
+    </Pressable>
+  )
+  return (
+    <View
+      accessibilityLabel={t("select.count", { count: messages.length })}
+      style={[s.bar, { paddingBottom: bottom + 6, borderColor: c.rule, backgroundColor: c.bg }]}
+    >
+      {button("copy", t("select.copy"), copy)}
+      {button("forward", t("body.forward"), () => openForward(oldestFirst(messages).map((m) => m.id)))}
+      {canDeleteAll(store, messages) ? button("trash", t("select.delete"), remove, true) : null}
+    </View>
   )
 }
 
@@ -394,6 +516,7 @@ export const ConversationBody = ({
   const [menu, setMenu] = useState<Message | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
+  const select = useSelect(conversationId, conv.list ?? null)
   if (conv.missing) return <NotFound />
   if (!conv.view || !conv.list) return <Loading />
   const shown = conv.list.filter((m) => !approvalClosed(store, m))
@@ -413,31 +536,40 @@ export const ConversationBody = ({
           store={store}
           rows={rows}
           inThread={false}
-          onLongPress={setMenu}
+          onMenu={setMenu}
           onOlder={conv.loadOlder}
           loadingOlder={conv.loadingOlder}
           faces={faces}
           settled={conv.settled}
           empty={t("body.empty")}
+          selected={select.selected}
+          onSelect={select.pick}
         />
-        <TypingLine where={conversationId} />
-        <Composer
-          conversationId={conversationId}
-          threadRootId={null}
-          placeholder={placeholderFor(store, conv.view)}
-          alsoSendLabel={null}
-          editing={editing}
-          onEditDone={() => setEditing(null)}
-          replyTo={replyTo}
-          onReplyDone={() => setReplyTo(null)}
-          inputRef={inputRef}
-        />
+        {select.selected ? (
+          <SelectionBar where={conversationId} messages={shown.filter((m) => select.selected!.includes(m.id))} />
+        ) : (
+          <>
+            <TypingLine where={conversationId} />
+            <Composer
+              conversationId={conversationId}
+              threadRootId={null}
+              placeholder={placeholderFor(store, conv.view)}
+              alsoSendLabel={null}
+              editing={editing}
+              onEditDone={() => setEditing(null)}
+              replyTo={replyTo}
+              onReplyDone={() => setReplyTo(null)}
+              inputRef={inputRef}
+            />
+          </>
+        )}
         <ActionsSheet
           m={menu}
           inThread={false}
           onClose={() => setMenu(null)}
           onEdit={(m) => setEditing({ messageId: m.id, body: m.body })}
           onReply={(m) => (setEditing(null), setReplyTo(m))}
+          onSelect={select.pick}
         />
       </Wallpaper>
     </KeyboardFrame>
@@ -454,6 +586,7 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
   const [menu, setMenu] = useState<Message | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
+  const select = useSelect(`t:${rootId}`, thread.root && thread.replies ? [thread.root, ...thread.replies] : null)
   if (thread.missing) return <NotFound />
   if (!thread.root || !thread.replies) return <Loading />
   const root = thread.root
@@ -468,11 +601,21 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
           store={store}
           rows={rows}
           inThread
-          onLongPress={setMenu}
+          onMenu={setMenu}
           rootId={rootId}
+          selected={select.selected}
+          onSelect={select.pick}
           top={
             <View style={s.root}>
-              <MessageRow store={store} m={root} grouped={false} inThread onLongPress={setMenu} />
+              <MessageRow
+                store={store}
+                m={root}
+                grouped={false}
+                inThread
+                onMenu={setMenu}
+                selected={select.selected ? select.selected.includes(root.id) : null}
+                onSelect={select.pick}
+              />
               <View style={s.day}>
                 <View style={[s.rule, { backgroundColor: c.rule }]} />
                 <Text style={{ color: c.muted, fontSize: 12 }}>{repliesWords(talk.length)}</Text>
@@ -481,23 +624,33 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
             </View>
           }
         />
-        <TypingLine where={rootId} />
-        <Composer
-          conversationId={root.conversationId}
-          threadRootId={rootId}
-          placeholder={isTask ? t("body.taskPlaceholder") : t("body.replyPlaceholder")}
-          alsoSendLabel={alsoSendLabel(kind)}
-          editing={editing}
-          onEditDone={() => setEditing(null)}
-          replyTo={replyTo}
-          onReplyDone={() => setReplyTo(null)}
-        />
+        {select.selected ? (
+          <SelectionBar
+            where={`t:${rootId}`}
+            messages={[root, ...talk].filter((m) => select.selected!.includes(m.id))}
+          />
+        ) : (
+          <>
+            <TypingLine where={rootId} />
+            <Composer
+              conversationId={root.conversationId}
+              threadRootId={rootId}
+              placeholder={isTask ? t("body.taskPlaceholder") : t("body.replyPlaceholder")}
+              alsoSendLabel={alsoSendLabel(kind)}
+              editing={editing}
+              onEditDone={() => setEditing(null)}
+              replyTo={replyTo}
+              onReplyDone={() => setReplyTo(null)}
+            />
+          </>
+        )}
         <ActionsSheet
           m={menu}
           inThread
           onClose={() => setMenu(null)}
           onEdit={(m) => setEditing({ messageId: m.id, body: m.body })}
           onReply={(m) => (setEditing(null), setReplyTo(m))}
+          onSelect={select.pick}
         />
       </Wallpaper>
     </KeyboardFrame>
@@ -542,4 +695,20 @@ const s = StyleSheet.create({
   stripTitle: { fontSize: 14, fontWeight: "600" },
   review: { height: 34, borderRadius: 10, paddingHorizontal: 14, justifyContent: "center" },
   root: { paddingTop: 4 },
+  bar: {
+    flexDirection: "row",
+    justifyContent: "space-around",
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 6,
+    paddingHorizontal: 8,
+  },
+  barButton: {
+    alignItems: "center",
+    gap: 2,
+    minWidth: 72,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  barText: { fontSize: 12, fontWeight: "500" },
 })

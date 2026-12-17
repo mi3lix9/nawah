@@ -50,12 +50,27 @@ export interface SendInput {
   readonly ref?: string | null
   /** A Bot reply that is still being written. */
   readonly streaming?: boolean
+  /** Set by `forward`: the original author shown as "Forwarded from …". */
+  readonly forwardedFrom?: MemberId | null
+  /** A `forward` copy: the rate is checked once for all copies, and it mentions no one (Telegram: copies notify nobody). */
+  readonly forwarded?: boolean
 }
 
 export class MessageService extends Context.Service<
   MessageService,
   {
     send(input: SendInput): Effect.Effect<Message, NotFound | Forbidden | Invalid | RateLimited>
+    /**
+     * Copies messages into the target's main flow as normal sends (Telegram's Forward). All sources are checked
+     * before the first copy; copy i uses the clientId `<clientId>:<i>`, so a resend returns the first copies.
+     */
+    forward(
+      me: PersonId,
+      messageIds: ReadonlyArray<MessageId>,
+      toConversationId: ConversationId,
+      hideSender: boolean,
+      clientId: string,
+    ): Effect.Effect<Array<Message>, NotFound | Forbidden | Invalid | RateLimited>
     edit(actor: PersonId, messageId: MessageId, body: string): Effect.Effect<Message, NotFound | Forbidden | Invalid>
     delete(actor: PersonId, messageId: MessageId): Effect.Effect<void, NotFound | Forbidden>
     react(
@@ -178,7 +193,7 @@ export class MessageService extends Context.Service<
           const dup = yield* findDup(input.conversationId, input.authorId, input.clientId)
           if (dup) return dup
         }
-        if (isPerson) yield* checkRate(`${input.conversationId}:${input.authorId}`)
+        if (isPerson && !input.forwarded) yield* checkRate(`${input.conversationId}:${input.authorId}`)
 
         let rootAuthor: string | null = null
         let threadStarts = false
@@ -238,13 +253,16 @@ export class MessageService extends Context.Service<
                     last_main_seq = CASE WHEN ${mainFlow} THEN last_seq + 1 ELSE last_main_seq END
                 WHERE id = ${input.conversationId} RETURNING last_seq AS seq`) as [{ seq: number }]
               // Page source ("@media" in CSS) is not prose: it mentions nobody.
-              const mentions = input.kind === "bot-html" ? [] : yield* resolveMentions(input.conversationId, input.body)
+              const mentions =
+                input.kind === "bot-html" || input.forwarded
+                  ? []
+                  : yield* resolveMentions(input.conversationId, input.body)
               const id = newId("m") as MessageId
               const inserted = yield* sql`
-                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, mentions,
+                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, mentions,
                                       bot_turn_id, ref, streaming, client_id, created_at)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
-                        ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${JSON.stringify(mentions)}::jsonb,
+                        ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${JSON.stringify(mentions)}::jsonb,
                         ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t})
                 ON CONFLICT DO NOTHING RETURNING id`
               // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
@@ -349,6 +367,42 @@ export class MessageService extends Context.Service<
             subscribed: true,
           })
         return message
+      })
+
+      const forward = Effect.fn("MessageService.forward")(function* (
+        me: PersonId,
+        messageIds: ReadonlyArray<MessageId>,
+        toConversationId: ConversationId,
+        hideSender: boolean,
+        clientId: string,
+      ) {
+        yield* conversations.require(toConversationId, me)
+        // A resend after the sources were deleted still gets the first copies.
+        const first = yield* Effect.forEach(messageIds, (_, i) => findDup(toConversationId, me, `${clientId}:${i}`))
+        if (first.every((m) => m !== null)) return first as Array<Message>
+        const sources = yield* Effect.forEach(messageIds, (id) =>
+          Effect.gen(function* () {
+            const row = yield* byId(id).pipe(Effect.catchTag("SqlError", Effect.die))
+            yield* conversations.require(row.conversationId as ConversationId, me)
+            if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+            if ((row.kind !== "text" && row.kind !== "bot-reply") || row.streaming)
+              return yield* new Invalid({ message: "This message can't be forwarded" })
+            return row
+          }),
+        )
+        yield* checkRate(`${toConversationId}:${me}`)
+        return yield* Effect.forEach(sources, (row, i) =>
+          send({
+            conversationId: toConversationId,
+            authorId: me,
+            body: row.body,
+            clientId: `${clientId}:${i}`,
+            threadRootId: null,
+            alsoSentToRoom: false,
+            forwardedFrom: hideSender ? null : ((row.forwardedFrom ?? row.authorId) as MemberId),
+            forwarded: true,
+          }),
+        )
       })
 
       const loadOwned = Effect.fnUntraced(function* (actor: PersonId, messageId: MessageId) {
@@ -594,6 +648,7 @@ export class MessageService extends Context.Service<
 
       return MessageService.of({
         send,
+        forward,
         edit,
         delete: del,
         react,

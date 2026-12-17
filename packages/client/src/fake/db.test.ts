@@ -646,3 +646,77 @@ describe("FakeDb reply to a message", () => {
     )
   })
 })
+
+describe("FakeDb forward (SPEC decision 13)", () => {
+  const setup = () => {
+    const d = new FakeDb(() => 1_760_000_000_000)
+    const rooms = d.groupInfo("g_team").rooms
+    const a = rooms[0]!.room.conversationId
+    const b = rooms[1]!.room.conversationId
+    const one = d.send({
+      conversationId: a,
+      body: "first",
+      clientId: "client-f1",
+      threadRootId: null,
+      alsoSentToRoom: false,
+    })
+    const two = d.send({
+      conversationId: a,
+      body: "second",
+      clientId: "client-f2",
+      threadRootId: null,
+      alsoSentToRoom: false,
+    })
+    return { d, a, b, one, two }
+  }
+
+  it("copies in order into the target, labelled with the first author", () => {
+    const { d, b, one, two } = setup()
+    const out = d.forward({
+      messageIds: [one.id, two.id],
+      toConversationId: b,
+      hideSender: false,
+      clientId: "fwd-0001",
+    })
+    assert.deepStrictEqual(
+      out.map((m) => [m.body, m.forwardedFrom]),
+      [
+        ["first", one.authorId],
+        ["second", two.authorId],
+      ],
+    )
+    assert.deepStrictEqual(
+      d
+        .list(b, null, 100)
+        .slice(-2)
+        .map((m) => m.id),
+      out.map((m) => m.id),
+    )
+    const again = d.forward({ messageIds: [out[0]!.id], toConversationId: b, hideSender: false, clientId: "fwd-0002" })
+    assert.strictEqual(again[0]!.forwardedFrom, one.authorId)
+  })
+
+  it("hides the sender, and a resend with the same key returns the first copies", () => {
+    const { d, a, b, one } = setup()
+    const input = { messageIds: [one.id], toConversationId: b, hideSender: true, clientId: "fwd-0003" }
+    const out = d.forward(input)
+    assert.isNull(out[0]!.forwardedFrom)
+    assert.deepStrictEqual(
+      d.forward(input).map((m) => m.id),
+      out.map((m) => m.id),
+    )
+  })
+
+  it("refuses a deleted message or an unknown target", () => {
+    const { d, b, one } = setup()
+    refuses(
+      () => d.forward({ messageIds: [one.id], toConversationId: "c_nope", hideSender: false, clientId: "fwd-0004" }),
+      "NotFound",
+    )
+    d.delete(one.id)
+    refuses(
+      () => d.forward({ messageIds: [one.id], toConversationId: b, hideSender: false, clientId: "fwd-0005" }),
+      "Invalid",
+    )
+  })
+})

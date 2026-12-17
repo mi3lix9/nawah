@@ -7,6 +7,7 @@ import {
   botChatStop,
   bubbleSide,
   listRows,
+  liveSelection,
   oneLine,
   opensThread,
   type Pending,
@@ -380,5 +381,20 @@ describe("zen bot turns", () => {
       ],
     } as Store["todos"]
     expect(workingLine({ ...base, steps, todos }, r)).toMatchObject({ progress: "2 of 5", words: "Test" })
+  })
+})
+
+describe("liveSelection", () => {
+  it("keeps, in tap order, only ids whose message is loaded and still selectable", () => {
+    const list = [
+      msg({ id: "a", seq: 1 }),
+      msg({ id: "b", seq: 1, deletedAt: 5 }),
+      msg({ id: "c", seq: 1, kind: "bot-reply", streaming: true }),
+      msg({ id: "d", seq: 1 }),
+    ]
+    expect(liveSelection(["d", "b", "gone", "c", "a"], list)).toEqual(["d", "a"])
+  })
+  it("is null when none are left, so selection ends", () => {
+    expect(liveSelection(["b"], [msg({ id: "b", seq: 1, deletedAt: 5 })])).toBeNull()
   })
 })

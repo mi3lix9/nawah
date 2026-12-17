@@ -10,6 +10,7 @@ import { Composer, DayDivider, MessageList, MessageRow, PendingRow, TypingRow } 
 import { pendingIn, threadKey } from "../conversation/update.ts"
 import { t } from "../../i18n.ts"
 import { ClosedBanner, ThreadMenuButton } from "./threads.ts"
+import { activeSelection, SelectBar } from "../conversation/select.ts"
 
 type H = Html.H<Message>
 
@@ -101,32 +102,34 @@ export const ThreadPanel = (
               ? Message.NudgedThreadEdge({ by: (k.key === "ArrowLeft") === !rtl ? 20 : -20 })
               : undefined,
           ),
-    full
-      ? renameForm
-        ? h.header.class("flex items-center gap-2 border-b border-[var(--rule)] px-4 py-2.5").children(renameForm)
-        : full.header
-      : h.header.class("flex items-center gap-2 border-b border-[var(--rule)] px-4 py-3").children(
-          renameForm
-            ? renameForm
-            : [
-                h.h2
-                  .class("min-w-0 flex-1 truncate text-[17px] font-semibold")
-                  .attrs({ title: root ? threadName(root) : undefined, dir: "auto" })
-                  .children((root && threadName(root)) || (isTask ? t("thread.task") : t("title.thread"))),
-                ThreadMenuButton(h, model),
-              ],
-          running?.botTurnId
-            ? Button(h, "danger")
-                .class("h-8 px-3")
-                .disabled(model.ui.busy.includes(Busy.stop(running.botTurnId)))
-                .on("click", Message.ClickedStop({ botId: running.authorId, turnId: running.botTurnId }))
-                .children(h.span.class("h-2.5 w-2.5 rounded-sm bg-[var(--danger)]"), t("header.stop"))
-            : null,
-          IconButton(h, { label: isTask ? t("closeTask") : t("closeThread"), icon: "close" }).on(
-            "click",
-            Message.ClickedCloseThread(),
+    activeSelection(model)?.pane === "thread"
+      ? SelectBar(h, model, full !== undefined)
+      : full
+        ? renameForm
+          ? h.header.class("flex items-center gap-2 border-b border-[var(--rule)] px-4 py-2.5").children(renameForm)
+          : full.header
+        : h.header.class("flex items-center gap-2 border-b border-[var(--rule)] px-4 py-3").children(
+            renameForm
+              ? renameForm
+              : [
+                  h.h2
+                    .class("min-w-0 flex-1 truncate text-[17px] font-semibold")
+                    .attrs({ title: root ? threadName(root) : undefined, dir: "auto" })
+                    .children((root && threadName(root)) || (isTask ? t("thread.task") : t("title.thread"))),
+                  ThreadMenuButton(h, model),
+                ],
+            running?.botTurnId
+              ? Button(h, "danger")
+                  .class("h-8 px-3")
+                  .disabled(model.ui.busy.includes(Busy.stop(running.botTurnId)))
+                  .on("click", Message.ClickedStop({ botId: running.authorId, turnId: running.botTurnId }))
+                  .children(h.span.class("h-2.5 w-2.5 rounded-sm bg-[var(--danger)]"), t("header.stop"))
+              : null,
+            IconButton(h, { label: isTask ? t("closeTask") : t("closeThread"), icon: "close" }).on(
+              "click",
+              Message.ClickedCloseThread(),
+            ),
           ),
-        ),
     ClosedBanner(h, model),
     !root || !replies
       ? h.p.attr("role", "status").class("p-6 text-sm text-[var(--muted)]").children(t("common.loading"))

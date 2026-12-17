@@ -1,6 +1,6 @@
 // What lives only on this phone while the app runs: unsent drafts and messages the server hasn't confirmed.
 import { useSyncExternalStore } from "react"
-import type { Pending } from "./logic.ts"
+import type { Pending, Selection } from "./logic.ts"
 
 const listeners = new Set<() => void>()
 let pending: ReadonlyArray<Pending> = []
@@ -35,3 +35,26 @@ export const newClientId = () => `m${Date.now().toString(36)}${(next++).toString
 
 /** Conversations whose composer should take focus when shown again ("New thread" from a thread). */
 export const focusRequests = new Set<string>()
+
+/**
+ * The message selection (SPEC decision 13) and the flow it is in (a conversation id, or `t:<rootId>`), shared with
+ * the screen's header. One at a time: the body that started it ends it when it leaves.
+ */
+let selection: { readonly where: string; readonly ids: Selection } = { where: "", ids: null }
+const selectionListeners = new Set<() => void>()
+export const selectionStore = {
+  set: (where: string, ids: Selection) => ((selection = { where, ids }), selectionListeners.forEach((l) => l())),
+  /** Ends it, if it is still in `where` (any flow when omitted). */
+  end: (where?: string) => (where === undefined || selection.where === where) && selectionStore.set("", null),
+}
+/** The selected ids in `where`, or in any flow when omitted; null when not selecting there. */
+export const useSelection = (where?: string): Selection => {
+  const cur = useSyncExternalStore(
+    (l) => (selectionListeners.add(l), () => void selectionListeners.delete(l)),
+    () => selection,
+  )
+  return where === undefined || cur.where === where ? cur.ids : null
+}
+
+/** The messages the forward picker sends, oldest first; set just before it opens. */
+export const forwardRequest: { ids: ReadonlyArray<string> } = { ids: [] }

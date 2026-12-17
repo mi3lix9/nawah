@@ -128,6 +128,10 @@ export const handlers = Effect.gen(function* () {
           replyToId: replyToId ?? null,
         })
         .pipe(dieCluster),
+    "messages.forward": ({ messageIds, toConversationId, hideSender, clientId }) =>
+      inConversation(toConversationId)
+        .Forward({ actor: me, messageIds, toConversationId, hideSender, clientId })
+        .pipe(dieCluster),
     "messages.edit": ({ messageId, body }) =>
       messages
         .conversationOf(messageId)

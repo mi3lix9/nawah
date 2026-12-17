@@ -26,7 +26,7 @@ A minimal chat app, built daily, where people and Bots talk in chats, Groups and
 | Status: people (online/away/DND/custom), Bots (idle/working/needs you/off) | Kid accounts, Family, guest access |
 | Bots on My computer via the connector + T3 | Cloud sandboxes, Linked services, Routines, Memory |
 | Approvals: Allow once / Always allow / Deny, owner only | Bot sharing in Groups (`Group.botSharing`), approvals to admins/asker |
-| Edit, delete, reactions, Markdown (read and write), bubbles | Files and images, search, translation, read aloud |
+| Edit, delete, reactions, select and forward, Markdown (read and write), bubbles | Files and images, search, translation, read aloud |
 | English and Arabic (RTL), light + dark theme | More languages, accessibility settings |
 
 Vocabulary is the prototype's §1 table: Chat, Group, Room, Section, Thread, Reply, Bot (بوت), Member, Task, Approval, Inbox, plus two for the mobile app (§10.4):
@@ -210,6 +210,7 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 | `messages.send` | conversationId, body, clientId (idempotency), threadRootId?, alsoSentToRoom? | Message |
 | `messages.edit` | messageId, body (author only) | Message |
 | `messages.delete` | messageId (author or Group admin) | void |
+| `messages.forward` | messageIds (1–100, in order), toConversationId, hideSender, clientId (idempotency) | Message[] (the copies, in the target's main flow; each carries `forwardedFrom` = the first author, or null when `hideSender`). Caller must be in every source and the target; only undeleted text and finished Bot replies; copies mention no one; one rate-limit charge per call |
 | `messages.react` / `messages.unreact` | messageId, emoji | void |
 | `threads.list` | rootMessageId, before?, limit | Message[] |
 | `threads.rename` | rootMessageId, title \| null (any member; null clears) | Message (the root; pushes `MessageUpserted`) |
@@ -549,6 +550,8 @@ After v0, one slice per day: voice rooms, forums, Bot permissions, files, search
 11. **Bot chat modes (2026-12-17):** a Bot is set to `threads` (each new message is its own task, a T3 thread each; the chat reads like a Group with rooms, or ChatGPT's chat list) or `single` (one ongoing conversation in one T3 thread, reset with New conversation). Existing and new Bots start as `threads`, today's behaviour. A switch affects only new messages, since moving history between a thread and the flow would rewrite what people already read.
 
 12. **Bot HTML pages (2026-12-18):** when a Bot's agent calls T3 Code's `html_render`, the connector reads the page from T3's attachments and sends it (`TurnEvent` `Html`, ≤ 512,000 chars); the server posts it as a `bot-html` message (body = source, ref = title). Web shows it as a card with a sandboxed iframe and full screen, like T3; mobile does the same in a locked-down WebView; previews show the title, and Copy text copies the page source.
+
+13. **Select messages, Telegram-style (2026-12-18):** "Select" in a message's menu starts selection in that flow (main flow or one thread); on a phone a tap on a message opens its menu and a long press starts selection (Telegram Android). While selecting, a tap or click toggles a message. On web the pane's header becomes a bar: "N selected", Copy, Forward, Delete, Cancel (Esc too); on a phone the header shows Cancel and "N selected", and Copy, Forward, Delete take the composer's place. A selection belongs to its flow: switching or closing that conversation or thread ends it, and a message deleted or no longer selectable drops out (none left ends it). Copy puts the selected messages on the clipboard oldest first, each as `Name, time:` and its text. Delete shows only when I may delete every selected message (mine, or any as Group owner/admin), asks once, then deletes them one by one, stopping at the first failure; the selection stays until it succeeds. Forward (also in a single message's menu) opens a picker of my Chats (Bot chats too) and Rooms with "Show sender names" (default) or "Hide sender names", then calls `messages.forward` once and opens the target. A copy shows "Forwarded from Name" above its body (on web the name opens their profile). A copy mentions no one (Telegram: forwards don't notify), so it starts no Bot turn by mention; a forward into a Bot chat still reaches that Bot. One forward counts once against the send rate limit, for up to 100 copies. Approvals, steps, HTML pages and Bot replies still being written cannot be selected or forwarded.
 
 ## 19. Drift from the stack contract (recorded, not silent)
 

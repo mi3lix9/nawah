@@ -282,6 +282,22 @@ export const webEn = {
   "botChat.waiting": "Waiting",
   "botChat.backTo": "Back to {name}",
   "botChat.allThreads": "All threads",
+  // Select messages
+  "select.select": "Select",
+  "select.forward": "Forward",
+  "select.count": "{count} selected",
+  "select.cancel": "Cancel selection",
+  "select.copy": "Copy",
+  "select.delete": "Delete",
+  "select.deleteTitle": { one: "Delete {count} message?", other: "Delete {count} messages?" },
+  "select.deleteBody": "They're deleted for everyone.",
+  "select.forwardTo": "Forward to…",
+  "select.search": "Search Chats and Rooms",
+  "select.senderNames": "Sender names",
+  "select.showNames": "Show sender names",
+  "select.hideNames": "Hide sender names",
+  "select.none": "No Chats or Rooms match",
+  "select.forwardedFrom": "Forwarded from",
 } as const
 
 export const webAr: Translation<typeof webEn> = {
@@ -567,6 +583,28 @@ export const webAr: Translation<typeof webEn> = {
   "botChat.waiting": "بالانتظار",
   "botChat.backTo": "العودة إلى {name}",
   "botChat.allThreads": "كل السلاسل",
+  "select.select": "تحديد",
+  "select.forward": "إعادة توجيه",
+  "select.count": "المحدد: {count}",
+  "select.cancel": "إلغاء التحديد",
+  "select.copy": "نسخ",
+  "select.delete": "حذف",
+  "select.deleteTitle": {
+    zero: "حذف الرسائل؟",
+    one: "حذف رسالة واحدة؟",
+    two: "حذف رسالتين؟",
+    few: "حذف {count} رسائل؟",
+    many: "حذف {count} رسالة؟",
+    other: "حذف {count} رسالة؟",
+  },
+  "select.deleteBody": "تُحذف لدى الجميع.",
+  "select.forwardTo": "إعادة التوجيه إلى…",
+  "select.search": "ابحث في المحادثات والغرف",
+  "select.senderNames": "أسماء المرسلين",
+  "select.showNames": "إظهار أسماء المرسلين",
+  "select.hideNames": "إخفاء أسماء المرسلين",
+  "select.none": "لا محادثات أو غرف مطابقة",
+  "select.forwardedFrom": "أُعيد توجيهها من",
 }
 
 /** Wraps outside text (a name, a Bot's summary) in Unicode isolates so its direction can't reorder the sentence around it. */
