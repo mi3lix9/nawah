@@ -1,4 +1,12 @@
-import { botFormError, botHandleInput, isBotHandle, isRoomName, presenceOf, roomNameInput } from "@nawah/client"
+import {
+  botFormError,
+  botHandleInput,
+  DEFAULT_RUNTIME_MODE,
+  isBotHandle,
+  isRoomName,
+  presenceOf,
+  roomNameInput,
+} from "@nawah/client"
 import type { ModelSelection, PersonWithStatus, RuntimeMode } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useEffect, useState } from "react"
@@ -8,7 +16,6 @@ import { toast } from "../components/toast.tsx"
 import { Button, Field, Icon } from "../components/ui.tsx"
 import { MemberAvatar } from "../features/photo/photo.tsx"
 import { RunFields } from "../features/bot/run-fields.tsx"
-import { DEFAULT_RUNTIME_MODE } from "../features/bot/run.ts"
 import { Chips } from "../features/group/sheet.tsx"
 import { t } from "../i18n/index.ts"
 import { radius, useColors } from "../theme.ts"

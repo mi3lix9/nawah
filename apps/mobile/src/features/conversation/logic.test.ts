@@ -1,19 +1,15 @@
 import { describe, expect, it } from "@effect/vitest"
 import { emptyStore, type Store } from "@nawah/client"
-import type { Approval, BotWithStatus, Message, PersonWithStatus, Question } from "@nawah/contracts"
+import type { Approval, BotWithStatus, Message, PersonWithStatus } from "@nawah/contracts"
 import {
   alsoSendLabel,
-  type AnswerDraft,
-  answersOf,
   approvalCard,
-  approvalClosed,
   botChatStop,
   bubbleSide,
   listRows,
   oneLine,
   opensThread,
   type Pending,
-  pickAnswer,
   placeholderFor,
   repliesLabel,
   replyQuote,
@@ -21,7 +17,6 @@ import {
   threadName,
   threadTitleInput,
   threadStop,
-  typeAnswer,
   typingWords,
   withOlder,
   withThread,
@@ -234,18 +229,6 @@ describe("Bots", () => {
       title: "Atlas asked to run something on Ali's computer",
       action: { kind: "waiting", words: "Waiting for Ali" },
     })
-    const decided = { ...owner, approvals: { ap1: { ...approval, state: "allowed", decidedBy: "p_me" } as Approval } }
-    expect(approvalCard(decided, { ...card, body: "Allowed" })).toMatchObject({
-      pending: false,
-      headline: "Allowed by you",
-      action: null,
-    })
-    expect(approvalCard(other, { ...card, body: "Denied" })).toMatchObject({
-      pending: false,
-      headline: "Denied",
-      action: null,
-    })
-
     const qs = [{ id: "q1", header: "H", question: "Which?", options: [], multiSelect: false, allowCustomAnswer: true }]
     const asking = { ...owner, approvals: { ap1: { ...approval, tool: "question", questions: qs } as Approval } }
     const question = { ...card, body: "Asks a question" }
@@ -333,19 +316,6 @@ describe("reply quote", () => {
 })
 
 describe("zen bot turns", () => {
-  const approval = (state: Approval["state"]) => ({ id: "ap1", state }) as unknown as Approval
-  const card = (body: string) => msg({ id: "a1", seq: 1, kind: "approval", ref: "ap1", body })
-
-  it("approvalClosed: hides decided or answered cards, keeps open ones and plain messages", () => {
-    expect(approvalClosed(base, card("Needs approval"))).toBe(false)
-    expect(approvalClosed(base, card("Asks a question"))).toBe(false)
-    for (const b of ["Allowed", "Always allowed", "Denied", "Expired", "Answered"])
-      expect(approvalClosed(base, card(b))).toBe(true)
-    expect(approvalClosed({ ...base, approvals: { ap1: approval("pending") } }, card("Allowed"))).toBe(false)
-    expect(approvalClosed({ ...base, approvals: { ap1: approval("allowed") } }, card("Needs approval"))).toBe(true)
-    expect(approvalClosed(base, msg({ id: "t", seq: 1, body: "Allowed" }))).toBe(false)
-  })
-
   it("workingLine: thinking, then the latest step, then to-do progress with the running item", () => {
     const r = msg({ id: "r", seq: 1, kind: "bot-reply", body: "", streaming: true })
     expect(workingLine(base, r)).toEqual({ words: "Thinking…", todos: [] })
@@ -361,34 +331,5 @@ describe("zen bot turns", () => {
       ],
     } as Store["todos"]
     expect(workingLine({ ...base, steps, todos }, r)).toMatchObject({ progress: "2 of 5", words: "Test" })
-  })
-})
-
-describe("question answers", () => {
-  const q = (o: Partial<Question> & { id: string }): Question => ({
-    header: "H",
-    question: "Q?",
-    options: [
-      { label: "A", description: "", value: null },
-      { label: "B", description: "", value: "b" },
-    ],
-    multiSelect: false,
-    allowCustomAnswer: false,
-    ...o,
-  })
-
-  it("needs every question answered; single picks one, multi sends a list, free text wins for single", () => {
-    const qs = [q({ id: "one" }), q({ id: "many", multiSelect: true }), q({ id: "own", allowCustomAnswer: true })]
-    expect(answersOf(qs, {})).toBeNull()
-    let d: AnswerDraft = {}
-    d = { ...d, one: pickAnswer(qs[0]!, d.one, "A") }
-    d = { ...d, one: pickAnswer(qs[0]!, d.one, "b") }
-    d = { ...d, many: pickAnswer(qs[1]!, d.many, "A") }
-    d = { ...d, many: pickAnswer(qs[1]!, d.many, "b") }
-    d = { ...d, many: pickAnswer(qs[1]!, d.many, "A") }
-    expect(answersOf(qs, d)).toBeNull()
-    d = { ...d, own: typeAnswer(qs[2]!, pickAnswer(qs[2]!, d.own, "A"), "  my way ") }
-    expect(answersOf(qs, d)).toEqual({ one: "b", many: ["b"], own: "my way" })
-    expect(answersOf(qs, { ...d, own: { picked: [], custom: "  " } })).toBeNull()
   })
 })

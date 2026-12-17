@@ -6,6 +6,7 @@ import { Message } from "../../app/messages.ts"
 import type { Model, Pending } from "../../app/model.ts"
 import { AppRoute, groupHref } from "../../app/route.ts"
 import {
+  approvalClosed,
   botDot,
   customOf,
   dayLabel,
@@ -28,7 +29,7 @@ import {
   tooLongWords,
 } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
-import { ApprovalCard, approvalClosed, BotHeader, NeedsYouStrip, StepsDetails, WorkingRow } from "../bot/view.ts"
+import { ApprovalCard, BotHeader, NeedsYouStrip, StepsDetails, WorkingRow } from "../bot/view.ts"
 import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
 import { GroupAvatar, PersonAvatar, WhoAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
@@ -437,7 +438,7 @@ export const MessageList = (
   o: { readonly inThread: boolean },
 ) => {
   const now = Date.now()
-  const shown = list.filter((m) => !approvalClosed(model, m))
+  const shown = list.filter((m) => !approvalClosed(model.store, m))
   return shown.flatMap((m, i) => {
     const prev = shown[i - 1]
     const newDay = !prev || !sameDay(prev.createdAt, m.createdAt)

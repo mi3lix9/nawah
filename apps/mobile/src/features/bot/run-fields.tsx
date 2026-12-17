@@ -1,5 +1,6 @@
 // Permissions and model, for New Bot and Bot settings: the web's `BotRunFields`.
 import { Host, Picker } from "@expo/ui"
+import { modelKey, noAutoProvider, RUNTIME_MODES } from "@nawah/client"
 import type { ModelSelection, RuntimeMode } from "@nawah/contracts"
 import { useEffect } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
@@ -7,7 +8,6 @@ import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { toastError } from "../../components/toast.tsx"
 import { t } from "../../i18n/index.ts"
 import { radius, useColors } from "../../theme.ts"
-import { modelKey, noAutoNote, RUNTIME_MODES } from "./run.ts"
 
 export const RunFields = (p: {
   connectorId: string
@@ -27,7 +27,7 @@ export const RunFields = (p: {
       .then((list) => session.update((s) => ({ ...s, models: { ...s.models, [p.connectorId]: list } })), toastError)
   }, [session, p.connectorId, models])
   const picked = models?.find((x) => modelKey(x.selection) === modelKey(p.model))
-  const note = noAutoNote(p.runtimeMode, picked)
+  const noAuto = noAutoProvider(p.runtimeMode, picked)
   return (
     <>
       <View style={s.field}>
@@ -55,9 +55,9 @@ export const RunFields = (p: {
           })}
         </View>
         <Text style={[s.hint, { color: c.muted }]}>{t(`permissions.${p.runtimeMode}.hint`)}</Text>
-        {note ? (
+        {noAuto ? (
           <Text accessibilityRole="alert" style={[s.note, { backgroundColor: c.warnSoft, color: c.ink }]}>
-            {note}
+            {t("permissions.noAuto", { provider: noAuto })}
           </Text>
         ) : null}
       </View>

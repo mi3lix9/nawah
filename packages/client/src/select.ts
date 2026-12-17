@@ -240,3 +240,21 @@ export const customStatus = (
     ...(until !== undefined ? { until } : {}),
   } as CustomStatus
 }
+
+const CLOSED_BODIES = new Set(["Allowed", "Always allowed", "Denied", "Expired", "Answered"])
+/** The card message's body while a question waits (the server hides the questions from everyone but the owner). */
+export const QUESTION_BODY = "Asks a question"
+
+/** Zen: a decided approval leaves the timeline. Before approvals.get answers, the server-rewritten body tells. */
+export const approvalClosed = (store: Store, m: Message) => {
+  if (m.kind !== "approval") return false
+  const a = m.ref ? store.approvals[m.ref] : undefined
+  return a ? a.state !== "pending" : CLOSED_BODIES.has(m.body)
+}
+
+/** A non-empty to-do list's progress: items done, the total, and the running item (else the next pending one). */
+export const todoProgress = (todos: ReadonlyArray<{ readonly text: string; readonly status: string }>) => ({
+  done: todos.filter((i) => i.status === "completed").length,
+  total: todos.length,
+  now: todos.find((i) => i.status === "running") ?? todos.find((i) => i.status === "pending"),
+})

@@ -17,10 +17,13 @@ import {
   botStateWords,
   directory,
   modelKey,
+  noAutoProvider,
   pendingApprovalsFor,
+  QUESTION_BODY,
   RUNTIME_MODES,
   runningTurn,
   timeLabel,
+  todoProgress,
   whoOf,
 } from "../../app/select.ts"
 import { BotAvatar } from "../group/photo.ts"
@@ -123,16 +126,7 @@ export const NeedsYouStrip = (h: H, model: Model, b: BotWithStatus) => {
     )
 }
 
-const CLOSED_BODIES = new Set(["Allowed", "Always allowed", "Denied", "Expired", "Answered"])
-/** The card message's body while a question waits (the server hides the questions from everyone but the owner). */
-const QUESTION_BODY = "Asks a question"
-
-/** Zen: a decided approval leaves the timeline. Before approvals.get answers, the server-rewritten body tells. */
-export const approvalClosed = (model: Model, m: ChatMessage) => {
-  if (m.kind !== "approval") return false
-  const a = m.ref ? model.store.approvals[m.ref] : undefined
-  return a ? a.state !== "pending" : CLOSED_BODIES.has(m.body)
-}
+const dot = (h: H) => h.span.class("h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--accent)]")
 
 /** Zen: while a Bot works, one quiet line with its latest step, not a bubble and a steps chip. */
 export const WorkingRow = (h: H, model: Model, m: ChatMessage) => {
@@ -142,18 +136,12 @@ export const WorkingRow = (h: H, model: Model, m: ChatMessage) => {
   return h.p
     .attrs({ role: "status", dir: "auto" })
     .class("flex max-w-full min-w-0 items-center gap-2 px-1 py-1 text-sm text-[var(--muted)]")
-    .children(
-      h.span.class("h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--accent)]"),
-      h.span.class("truncate").children(last ? last.title : t("thinking")),
-    )
+    .children(dot(h), h.span.class("truncate").children(last ? last.title : t("thinking")))
 }
-
-const dot = (h: H) => h.span.class("h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--accent)]")
 
 /** The working line with a to-do list: "2 of 5 · Run the tests"; opens to the whole checklist. */
 const TodoRow = (h: H, todos: ReadonlyArray<{ readonly text: string; readonly status: string }>) => {
-  const done = todos.filter((i) => i.status === "completed").length
-  const now = todos.find((i) => i.status === "running") ?? todos.find((i) => i.status === "pending")
+  const { done, total, now } = todoProgress(todos)
   return h.div
     .attrs({ role: "status", dir: "auto" })
     .class("max-w-full min-w-0 px-1 py-1 text-sm text-[var(--muted)]")
@@ -165,7 +153,7 @@ const TodoRow = (h: H, todos: ReadonlyArray<{ readonly text: string; readonly st
             dot(h),
             h.span
               .class("shrink-0 font-medium text-[var(--ink-2)] tabular-nums")
-              .children(t("todo.progress", { done, total: todos.length })),
+              .children(t("todo.progress", { done, total })),
             now ? h.span.class("truncate").children(now.text) : null,
             h.span.class("transition-transform group-open:rotate-180").children(Icon(h, "chevronDown", 14)),
           ),
@@ -304,8 +292,7 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
   const questions = approval?.questions ?? null
   const asks = questions !== null || (approval === undefined && m.body === QUESTION_BODY)
   const openForOthers = approval === undefined && !mine && (m.body === "Needs approval" || m.body === QUESTION_BODY)
-  const state = approval?.state ?? (openForOthers ? "pending" : null)
-  const pending = state === "pending"
+  const pending = approval ? approval.state === "pending" : openForOthers
   const deciding = approval !== undefined && model.ui.busy.includes(Busy.decide(approval.id))
   return h.div
     .attrs({
@@ -493,11 +480,7 @@ export const BotRunFields = (
 ) => {
   const models = model.store.models[o.connectorId] ?? []
   const picked = models.find((x) => modelKey(x.selection) === modelKey(o.model))
-  const noAuto =
-    o.runtimeMode === "auto" &&
-    picked !== undefined &&
-    picked.runtimeModes.length > 0 &&
-    !picked.runtimeModes.includes("auto")
+  const noAuto = noAutoProvider(o.runtimeMode, picked)
   return h.div.class("flex flex-col gap-3").children(
     h.div.class("flex flex-col gap-1.5 text-sm font-medium").children(
       h.span.children(t("permissions.title")),
@@ -524,7 +507,7 @@ export const BotRunFields = (
         ? h.p
             .attr("role", "note")
             .class("rounded-lg bg-[var(--warn-soft)] px-3 py-2 text-xs font-normal text-[var(--ink)]")
-            .children(t("permissions.noAuto", { provider: picked.provider }))
+            .children(t("permissions.noAuto", { provider: noAuto }))
         : null,
     ),
     h.label.class("flex flex-col gap-1 text-sm font-medium").children(

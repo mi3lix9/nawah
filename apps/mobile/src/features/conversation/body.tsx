@@ -1,6 +1,6 @@
 // The message list and composer of a conversation or a thread. The Room screen renders
 // `ConversationBody` too, under its own header.
-import { pendingApprovalsFor, sameId, type Store } from "@nawah/client"
+import { approvalClosed, pendingApprovalsFor, sameId, type Store } from "@nawah/client"
 import type { BotWithStatus, Message } from "@nawah/contracts"
 import { LinearGradient } from "expo-linear-gradient"
 import { router } from "expo-router"
@@ -26,16 +26,7 @@ import { useColors, useLook } from "../../theme.ts"
 import { type Editing, Composer } from "./composer.tsx"
 import { threadHref, useActions, useConversation, useThread } from "./hooks.ts"
 import { usePending } from "./local.ts"
-import {
-  alsoSendLabel,
-  approvalClosed,
-  listRows,
-  placeholderFor,
-  repliesWords,
-  type Row,
-  rowIndexOf,
-  typingWords,
-} from "./logic.ts"
+import { alsoSendLabel, listRows, placeholderFor, repliesWords, type Row, rowIndexOf, typingWords } from "./logic.ts"
 import { MessageRow, PendingRow } from "./message.tsx"
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀"]

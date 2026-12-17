@@ -75,6 +75,7 @@ import {
   openConversationId,
   rootOf,
   threadName,
+  typeAnswer,
   unknownApprovals,
 } from "./select.ts"
 
@@ -854,11 +855,12 @@ export const App = Html.component({
       return $.evolve({
         ui: (u) => {
           const draft = u.answering[approvalId] ?? {}
-          // A single question takes one answer: typing drops the picked option.
-          const picked = q.multiSelect ? (draft[questionId]?.picked ?? []) : []
           return {
             ...u,
-            answering: { ...u.answering, [approvalId]: { ...draft, [questionId]: { picked, custom: text } } },
+            answering: {
+              ...u.answering,
+              [approvalId]: { ...draft, [questionId]: typeAnswer(q, draft[questionId], text) },
+            },
           }
         },
       })

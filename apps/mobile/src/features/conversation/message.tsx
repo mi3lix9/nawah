@@ -1,6 +1,19 @@
 // One message as the web's `MessageRow` draws it (`apps/web/src/features/conversation/view.ts`), plus
 // the Bot pieces from `features/bot/view.ts`: approval and question card, working line, steps list.
-import { botDot, directory, parseMarkdown, sameId, tClient, timeLabel, type Store, whoOf } from "@nawah/client"
+import {
+  type AnswerDraft,
+  answersOf,
+  botDot,
+  directory,
+  parseMarkdown,
+  pickAnswer,
+  sameId,
+  tClient,
+  timeLabel,
+  type Store,
+  typeAnswer,
+  whoOf,
+} from "@nawah/client"
 import type { Message, Question } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useEffect, useRef, useState } from "react"
@@ -14,19 +27,7 @@ import { type Colors, useColors, useLook } from "../../theme.ts"
 import { threadHref, useActions } from "./hooks.ts"
 import { Markdown, type Tone } from "./markdown.tsx"
 import { mentionHandles } from "./marks.ts"
-import {
-  type AnswerDraft,
-  answersOf,
-  approvalCard,
-  bubbleSide,
-  pickAnswer,
-  repliesLabel,
-  replyQuote,
-  stepsOf,
-  type Pending,
-  typeAnswer,
-  workingLine,
-} from "./logic.ts"
+import { approvalCard, bubbleSide, repliesLabel, replyQuote, stepsOf, type Pending, workingLine } from "./logic.ts"
 
 /** My bubble draws on the theme's bubble color(s); everyone else's on the surface. */
 const useTone = (side: "me" | "other"): Tone => {
