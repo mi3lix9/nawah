@@ -195,4 +195,28 @@ describe("Group settings popup", () => {
       s.expect(HtmlLocator.role("alert")).toHaveText("Group photos need a bucket (S3_*)")
     }),
   )
+
+  it.effect("quick actions: a member gets Invite, Add Bot and Leave but not Add room; Leave closes the popup", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ role: "member" }))
+      s.expect(Locator.text("2 members · 2 online")).toExist()
+      s.expect(HtmlLocator.role("button", { name: "Invite" })).toExist()
+      s.expect(HtmlLocator.role("button", { name: "Add Bot" })).toExist()
+      s.expect(HtmlLocator.role("button", { name: "Add room" })).toBeAbsent()
+      s.click(HtmlLocator.role("button", { name: "Leave" }))
+        .expectExact(C.Leave)
+        .resolve(C.Leave, Message.Ignored())
+      s.expect(dialog).toBeAbsent()
+    }),
+  )
+
+  it.effect("the owner has Add room and no Leave", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ role: "owner" }))
+      s.expect(HtmlLocator.role("button", { name: "Add room" })).toExist()
+      s.expect(HtmlLocator.role("button", { name: "Leave" })).toBeAbsent()
+    }),
+  )
 })

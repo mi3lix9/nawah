@@ -124,14 +124,19 @@ export const IconButton = <M>(
     )
     .children(Icon(h, o.icon, o.size ?? 20))
 
-/** A modal sheet: centered card on desktop, bottom sheet on mobile. `open` comes from the Model. */
-export const Sheet = <M>(h: Html.H<M>, o: { readonly label: string; readonly open: boolean; readonly onCancel: M }) =>
+/** A modal sheet: centered card on desktop; on mobile a bottom sheet, or a full screen with `full`. `open` comes from the Model. */
+export const Sheet = <M>(
+  h: Html.H<M>,
+  o: { readonly label: string; readonly open: boolean; readonly onCancel: M; readonly full?: boolean },
+) =>
   h.dialog
     .attr("aria-label", o.label)
     .modal(o.open)
     .on("cancel", o.onCancel)
     .class(
       "m-auto w-[min(560px,calc(100vw-24px))] max-h-[85vh] overflow-auto rounded-2xl border border-[var(--rule)] bg-[var(--bg)] p-0 text-[var(--ink)] shadow-[var(--shadow)] backdrop:bg-black/40 max-md:mb-0 max-md:w-full max-md:rounded-b-none",
+      o.full === true &&
+        "max-md:m-0 max-md:h-dvh max-md:max-h-none max-md:max-w-none max-md:rounded-none max-md:border-0 max-md:shadow-none",
     )
 
 /** A small floating menu anchored by the caller's layout. Items are buttons with role menuitem. */
