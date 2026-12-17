@@ -1,5 +1,7 @@
 // Composer and message text helpers for any platform (web, phone). Pure, no DOM.
 import { MAX_BODY } from "@nawah/contracts"
+import { formatNumber } from "@nawah/ui/i18n"
+import { tClient } from "./messages.ts"
 import type { Who } from "./select.ts"
 
 /** Longer than the server takes (`MessageBody`), counted the way it is sent: trimmed. */
@@ -8,7 +10,7 @@ export const overLimit = (text: string) => text.trim().length > MAX_BODY
 /** "Too long: 4,100 / 4,000 characters", or null. */
 export const tooLongWords = (text: string) =>
   overLimit(text)
-    ? `Too long: ${text.trim().length.toLocaleString("en-US")} / ${MAX_BODY.toLocaleString("en-US")} characters`
+    ? tClient("compose.tooLong", { length: formatNumber(text.trim().length), max: formatNumber(MAX_BODY) })
     : null
 
 /** The `@abc` being typed at the end of the draft, if any. */

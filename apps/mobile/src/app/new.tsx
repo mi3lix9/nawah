@@ -1,4 +1,4 @@
-import { BOT_FORM_ERROR, botHandleInput, isBotHandle, isRoomName, presenceOf, roomNameInput } from "@nawah/client"
+import { botFormError, botHandleInput, isBotHandle, isRoomName, presenceOf, roomNameInput } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useEffect, useState } from "react"
@@ -84,7 +84,7 @@ export default function New() {
   const submitBot = () => {
     const projectId = bot.projectId || projects?.[0]?.id || ""
     if (!connectorId || !projectId || !isBotHandle(bot.handle) || bot.displayName.trim() === "")
-      return toast(BOT_FORM_ERROR)
+      return toast(botFormError())
     run(() =>
       session
         .call("bots.create", {

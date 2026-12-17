@@ -102,9 +102,12 @@ const paths = {
 
 export type IconName = keyof typeof paths
 
+/** Icons that point along the reading direction: flipped in right-to-left pages. */
+const MIRRORED: ReadonlySet<IconName> = new Set(["back", "send", "logout", "thread", "quote", "bullets", "numbers"])
+
 export const Icon = <M>(h: Html.H<M>, name: IconName, size = 18) =>
   h.svg
-    .class("shrink-0")
+    .class("shrink-0", MIRRORED.has(name) && "rtl:-scale-x-100")
     .attrs({
       viewBox: "0 0 24 24",
       width: String(size),

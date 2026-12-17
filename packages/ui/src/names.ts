@@ -1,4 +1,5 @@
 // Name and status helpers with no DOM: shared by the web, @nawah/client selectors and the phone app.
+import { tUi } from "./messages.ts"
 
 /** Up to two initials: "Ali Al-Shaikh" → "AA", "atlas" → "A". */
 export const initials = (name: string): string => {
@@ -21,15 +22,4 @@ export const colorFor = (seed: string): string => {
 /** People: online/away/dnd/offline. Bots: idle/working/needs-you/off. */
 export type Dot = "online" | "away" | "dnd" | "offline" | "idle" | "working" | "needs-you" | "off"
 
-const dotWords: Record<Dot, string> = {
-  online: "Online",
-  away: "Away",
-  dnd: "Do not disturb",
-  offline: "Offline",
-  idle: "Idle",
-  working: "Working",
-  "needs-you": "Needs you",
-  off: "Off",
-}
-
-export const dotLabel = (dot: Dot): string => dotWords[dot]
+export const dotLabel = (dot: Dot): string => tUi(`dot.${dot}`)

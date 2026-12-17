@@ -5,7 +5,7 @@ import { Html, HtmlSubscription } from "effect/ui/html"
 import { applyBootstrap, applyFormat, applyLive, expireTyping, markConversationRead, sameId } from "@nawah/client"
 import { NawahClient } from "@nawah/client"
 import {
-  BOT_FORM_ERROR,
+  botFormError,
   botHandleInput,
   emptyStore,
   isBotHandle,
@@ -891,7 +891,7 @@ export const App = Html.component({
       const b = $.model.ui.bot
       const projectId = b.projectId || $.model.store.projects[b.connectorId]?.[0]?.id || ""
       if (!b.connectorId || !projectId || !isBotHandle(b.handle) || b.displayName.trim() === "") {
-        const t = withToast($.model, BOT_FORM_ERROR)
+        const t = withToast($.model, botFormError())
         return $.set(t.model).run(...t.cmds)
       }
       const r = once(

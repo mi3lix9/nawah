@@ -248,7 +248,7 @@ const Me = () => {
           </View>
           <Text style={[s.small, { color: c.ink2 }]}>Clear after</Text>
           <View accessibilityRole="radiogroup" accessibilityLabel="Clear after" style={s.chips}>
-            {clearAfterWords.map(([k, w]) => (
+            {clearAfterWords().map(([k, w]) => (
               <Pressable
                 key={k}
                 accessibilityRole="radio"

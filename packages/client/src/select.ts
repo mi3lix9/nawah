@@ -1,6 +1,8 @@
 // Derived data for views on any platform (web, phone). Pure, no DOM.
 import type { BotWithStatus, CustomStatus, HomeRow, Message, PersonWithStatus, Presence } from "@nawah/contracts"
+import { intlTag } from "@nawah/ui/i18n"
 import { colorFor, type Dot } from "@nawah/ui/names"
+import { tClient } from "./messages.ts"
 import { sameId } from "./live.ts"
 import type { GroupView, Store } from "./store.ts"
 
@@ -52,7 +54,7 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
 export const whoOf = (dir: ReadonlyMap<string, Who>, id: string): Who =>
   dir.get(id) ?? {
     id,
-    name: id.startsWith("b_") ? "Bot" : "Someone",
+    name: tClient(id.startsWith("b_") ? "who.bot" : "who.someone"),
     handle: "",
     color: colorFor(id),
     bot: id.startsWith("b_"),
@@ -73,18 +75,17 @@ export const botDot = (store: Store, b: BotWithStatus): Dot => (store.botStatus[
 export const botStateWords = (state: string, detail: string | null): string => {
   switch (state) {
     case "working":
-      return detail ? `Working · ${detail}` : "Working"
+      return detail ? tClient("bot.workingOn", { detail }) : tClient("bot.working")
     case "needs-you":
-      return detail ? `Needs you · ${detail}` : "Needs you"
+      return detail ? tClient("bot.needsYouFor", { detail }) : tClient("bot.needsYou")
     case "off":
-      return "Off, messages wait"
+      return tClient("bot.off")
     default:
-      return "Idle"
+      return tClient("bot.idle")
   }
 }
 
-export const presenceWords = (p: Presence) =>
-  p === "online" ? "Online" : p === "away" ? "Away" : p === "dnd" ? "Do not disturb" : "Offline"
+export const presenceWords = (p: Presence) => tClient(`presence.${p}`)
 
 /** Who owns a Bot, from my Bots or any loaded conversation's members. */
 export const botOwnerId = (store: Store, botId: string) =>
@@ -104,17 +105,17 @@ export const runningTurn = (messages: ReadonlyArray<Message>, botId: string) => 
 export const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString()
 
 export const dayLabel = (t: number, now: number) => {
-  if (sameDay(t, now)) return "Today"
-  if (sameDay(t, now - 86_400_000)) return "Yesterday"
-  return new Date(t).toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })
+  if (sameDay(t, now)) return tClient("day.today")
+  if (sameDay(t, now - 86_400_000)) return tClient("day.yesterday")
+  return new Date(t).toLocaleDateString(intlTag(), { weekday: "long", month: "short", day: "numeric" })
 }
 
 export const timeLabel = (t: number) =>
-  new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+  new Date(t).toLocaleTimeString(intlTag(), { hour: "2-digit", minute: "2-digit" })
 
 /** Home list time: hh:mm today, else a short date. */
 export const rowTime = (t: number, now: number) =>
-  sameDay(t, now) ? timeLabel(t) : new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" })
+  sameDay(t, now) ? timeLabel(t) : new Date(t).toLocaleDateString(intlTag(), { month: "short", day: "numeric" })
 
 /** Rows with anything unread: conversations count once, Groups once (SPEC §6). */
 export const unreadConversations = (store: Store) =>
@@ -156,7 +157,7 @@ export const unreadInbox = (store: Store) => store.inbox.filter((i) => i.readAt 
 
 export const homeRowTitle = (row: HomeRow) => {
   if (row.type === "group") return row.group.name
-  return row.members.bots[0]?.bot.displayName ?? row.members.people[0]?.person.displayName ?? "Chat"
+  return row.members.bots[0]?.bot.displayName ?? row.members.people[0]?.person.displayName ?? tClient("home.chat")
 }
 
 /** The Home row's second line and how it is shown: muted text, a warning, or live activity in the accent. */
@@ -166,42 +167,39 @@ export const homeRowPreview = (
 ): { readonly text: string; readonly tone: "muted" | "warn" | "accent" } => {
   if (row.type === "group") {
     return {
-      text:
-        row.unreadRooms > 0
-          ? `${row.unreadRooms} room${row.unreadRooms > 1 ? "s" : ""} with new messages`
-          : "No new messages",
+      text: row.unreadRooms > 0 ? tClient("home.roomsNew", { count: row.unreadRooms }) : tClient("home.noNew"),
       tone: "muted",
     }
   }
   const dir = directory(store)
   const bot = row.members.bots[0]
   if (bot && pendingApprovalsFor(store, bot.bot.id).length > 0) {
-    return { text: `● ${bot.bot.displayName} · waiting for your OK`, tone: "warn" }
+    return { text: tClient("home.waitingOk", { name: bot.bot.displayName }), tone: "warn" }
   }
   const typing = Object.keys(store.typing[row.conversation.id] ?? {}).filter((id) => !sameId(id, store.me?.person.id))
-  if (typing.length > 0) return { text: `${whoOf(dir, typing[0]!).name.split(" ")[0]} is typing…`, tone: "accent" }
+  if (typing.length > 0)
+    return { text: tClient("home.typing", { name: whoOf(dir, typing[0]!).name.split(" ")[0]! }), tone: "accent" }
   const st = bot ? store.botStatus[bot.bot.id] : undefined
   if (st?.state === "working") return { text: botStateWords(st.state, st.detail), tone: "accent" }
   const m = row.lastMessage
-  if (!m) return { text: "No messages yet", tone: "muted" }
+  if (!m) return { text: tClient("home.noMessages"), tone: "muted" }
   // An author not in the directory shows the text alone.
-  const author = sameId(m.authorId, store.me?.person.id) ? "You" : dir.get(m.authorId)?.name.split(" ")[0]
-  const text = m.deletedAt ? "Message deleted" : m.body || (m.streaming ? "Writing…" : "")
+  const mine = sameId(m.authorId, store.me?.person.id)
+  const author = mine ? tClient("home.you") : dir.get(m.authorId)?.name.split(" ")[0]
+  const text = m.deletedAt ? tClient("message.deleted") : m.body || (m.streaming ? tClient("message.writing") : "")
   return {
-    text: !author || (row.conversation.kind === "chat" && author !== "You") ? text : `${author}: ${text}`,
+    text: !author || (row.conversation.kind === "chat" && !mine) ? text : tClient("home.byAuthor", { author, text }),
     tone: "muted",
   }
 }
 
 export type ClearAfter = "never" | "30m" | "1h" | "4h" | "today"
 
-export const clearAfterWords: ReadonlyArray<readonly [ClearAfter, string]> = [
-  ["never", "Don't clear"],
-  ["30m", "30 minutes"],
-  ["1h", "1 hour"],
-  ["4h", "4 hours"],
-  ["today", "Today"],
-]
+const CLEAR_AFTER: ReadonlyArray<ClearAfter> = ["never", "30m", "1h", "4h", "today"]
+
+/** Clear-after choices with their words in the current locale. */
+export const clearAfterWords = (): ReadonlyArray<readonly [ClearAfter, string]> =>
+  CLEAR_AFTER.map((k) => [k, tClient(`clear.${k}`)] as const)
 
 const clearAfterMs: Record<ClearAfter, number | null> = {
   never: null,
