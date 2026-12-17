@@ -337,7 +337,7 @@ const Quote = (h: H, model: Model, q: ReplyTo, pane: "main" | "thread") =>
       "aria-label": t("showMessageFrom", { name: whoOf(directory(model.store), q.authorId).name }),
     })
     .class(
-      "flex w-full min-w-0 flex-col rounded-md border-s-2 border-current bg-[color-mix(in_srgb,currentColor_10%,transparent)] px-2 py-1 text-start text-[13px] leading-snug hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
+      "relative before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-current flex w-full min-w-0 flex-col rounded-md bg-[color-mix(in_srgb,currentColor_10%,transparent)] ps-3 pe-2 py-1 text-start text-[13px] leading-snug hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
     )
     .on("click", Message.ClickedQuote({ messageId: q.id, pane }))
     .children(
@@ -670,7 +670,7 @@ const ReplyStrip = (h: H, model: Model, draftKey: string) => {
   return h.div
     .attrs({ role: "status", "aria-label": t("body.reply") })
     .class(
-      "mb-1.5 flex items-center gap-2 rounded-md border-s-2 border-[var(--accent)] bg-[var(--surface-2)] py-1.5 ps-3 pe-1",
+      "relative before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-[var(--accent)] mb-1.5 flex items-center gap-2 rounded-md bg-[var(--surface-2)] py-1.5 ps-3 pe-1",
     )
     .children(
       Icon(h, "reply", 16),
@@ -702,7 +702,7 @@ const StartThreadStrip = (h: H, model: Model, draftKey: string) =>
     : h.div
         .attrs({ role: "status", "aria-label": t("threads.starting"), "data-starting-thread": "" })
         .class(
-          "mb-1.5 flex items-center gap-2 rounded-md border-s-2 border-[var(--accent)] bg-[var(--surface-2)] py-1.5 ps-3 pe-1",
+          "relative before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-[var(--accent)] mb-1.5 flex items-center gap-2 rounded-md bg-[var(--surface-2)] py-1.5 ps-3 pe-1",
         )
         .children(
           Icon(h, "thread", 16),
