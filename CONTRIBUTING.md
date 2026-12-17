@@ -54,10 +54,11 @@ See [Testing](docs/09-testing.md) for details.
 | Path | Contents |
 |---|---|
 | `apps/server/src/<domain>/` | Nawah server: one folder per domain, one service per file |
-| `apps/web/src/` | Web app: `app/`, `client/`, `shell/`, `features/`, `fake/` |
-| `packages/contracts/` | Schemas, tagged errors, RPC groups. The only shared code |
+| `apps/web/src/` | Web app: `app/`, `client/` (session and token storage), `shell/`, `features/` |
+| `packages/contracts/` | Schemas, tagged errors, RPC groups. Imports only `effect` |
+| `packages/client/` | `NawahClient` (real and in-memory fake), store, selectors and form rules, used by the web app |
 | `packages/connector/` | The `nawah-connector` CLI |
-| `packages/ui/` | Tokens and UI primitives |
+| `packages/ui/` | Tokens, UI primitives and name helpers |
 | `specs/v0/SPEC.md` | The v0 contract |
 | `docs/` | User and contributor documentation |
 | `assets/` | Logo and social preview (set the preview in the repository settings) |
@@ -67,7 +68,7 @@ See [Testing](docs/09-testing.md) for details.
 [`AGENTS.md`](AGENTS.md) is the source of truth. The short version:
 
 - 📖 **Read [`specs/v0/SPEC.md`](specs/v0/SPEC.md) before you plan work.** When the SPEC and the code differ, the code wins, and the SPEC's drift table (§19) records why.
-- 🧱 **Server, web and connector import `@nawah/contracts`, never each other.** `contracts` imports only `effect`.
+- 🧱 **Shared code lives only in `packages/contracts`, `packages/client` and `packages/ui`.** Apps and the connector import those, never each other. `contracts` imports only `effect`.
 - 🧩 **One service per file**: `export class X extends Context.Service<X, {...}>()("@nawah/<pkg>/<domain>/X")` with a static `layer`, and `X.test.ts` beside it.
 - 🧪 **Tests use `@effect/vitest`** (`it.effect`, `it.layer`). No `Effect.run*` in tests. Add a test that fails before your fix.
 - 🚫 **Deny tests.** Every access rule gets a test for who must not get in.
