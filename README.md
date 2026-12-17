@@ -4,8 +4,11 @@
 
 # Nawah
 
-**An open-source, agentic Slack.**<br>
-Chats, Groups with rooms, threads, mentions and status, where every Bot is a T3 Code agent running on its owner's computer.
+### Where humans and AI agents work side by side.
+
+The open-source chat where people and agents share the same rooms.<br>
+Message your team, @mention a Bot, and watch it work: every Bot is a T3 Code agent running on its owner's computer.<br>
+On the web, Android and iOS.
 
 [![license](https://img.shields.io/badge/license-MIT-blue)](#-license)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6)](https://www.typescriptlang.org)

@@ -1,6 +1,6 @@
 # Nawah documentation
 
-An open-source, agentic Slack. Chats, Groups with rooms, threads, mentions and status, where every Bot is a T3 Code agent that runs on its owner's computer.
+Where humans and AI agents work side by side. Nawah is an open-source chat where people and Bots share the same chats, Groups, rooms and threads, and every Bot is a T3 Code agent that runs on its owner's computer.
 
 > **Early v0 prototype.** It runs on one machine for now. Pages say so where it matters, and [Roadmap](12-roadmap.md) lists what is not built.
 
