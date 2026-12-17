@@ -1000,6 +1000,32 @@ describe("open at the first unread", () => {
   })
 })
 
+describe("chat context menu", () => {
+  const home = (m: Model): Model => ({
+    ...withMe(m),
+    store: {
+      ...withMe(m).store,
+      home: [chatRow("c_a", 9, true), chatRow("c_b", 4, true)],
+      conversations: { c_a: chatView("c_a", 3) },
+    },
+  })
+
+  it("Mark as read clears only that row and reads to the end on the server", () => {
+    const s = signedIn(AppRoute.Home(), home)
+    s.send(Message.OpenedRowMenu({ id: "c_a" }))
+    assert.strictEqual(s.model.ui.rowMenu, "c_a")
+    s.send(Message.ClickedMarkRead({ conversationId: "c_a" })).expectExact(
+      C.MarkRead.make({ conversationId: "c_a", seq: 2_147_483_647 }),
+    )
+    const unread = s.model.store.home.map((r) => (r as { unread: boolean }).unread)
+    assert.deepStrictEqual(unread, [false, true])
+    // Locally only up to what this client has seen, so later messages still count as new.
+    assert.strictEqual(s.model.store.conversations["c_a"]?.lastReadSeq, 9)
+    s.resolve(C.MarkRead, Message.Ignored()).send(Message.ClosedRowMenu())
+    assert.isNull(s.model.ui.rowMenu)
+  })
+})
+
 describe("Read by", () => {
   const route = AppRoute.Conversation({ params: { conversationId: "c1" } })
   const opened = (m: Model) => ({
@@ -1026,7 +1052,7 @@ describe("Read by", () => {
     s.send(Message.ToggledReadBy())
     assert.isTrue(s.model.ui.readBy?.open)
     s.send(Message.OpenedMessageMenu({ messageId: "mine" })).expectNone()
-    s.send(Message.ToggledMessageMenu({ messageId: "theirs" })).expectNone()
+    s.send(Message.OpenedMessageMenu({ messageId: "theirs" })).expectNone()
     assert.isNull(s.model.ui.readBy)
   })
 })

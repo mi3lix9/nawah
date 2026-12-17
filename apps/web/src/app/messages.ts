@@ -70,6 +70,10 @@ const ShellMessages = {
   },
   ChangedListFilter: { value: Schema.String },
   ToggledListKindMenu: {},
+  OpenedRowMenu: { id: Schema.String },
+  ClosedRowMenu: {},
+  ClickedMarkRead: { conversationId: Schema.String },
+  ClickedCopyLink: { href: Schema.String },
   PickedListKind: { kind: Schema.Literals(["all", "unread", "people", "groups", "bots"]) },
   ToggledListPinned: {},
   StartedListDrag: {},
@@ -202,9 +206,10 @@ const ConversationMessages = {
   ClickedDeleteThread: {},
   ConfirmedDeleteThread: { rootId: Schema.String },
   DeletedThread: { rootId: Schema.String },
-  ToggledMessageMenu: { messageId: Schema.String },
   /** Right-click on a message: opens its menu (never closes it). */
-  OpenedMessageMenu: { messageId: Schema.String },
+  OpenedMessageMenu: { messageId: Schema.String, pane: Schema.optional(Schema.Literals(["main", "thread"])) },
+  ClosedMessageMenu: {},
+
   LoadedReadBy: { messageId: Schema.String, receipts: Schema.Array(MessageReceipt) },
   ToggledReadBy: {},
   /** The 1 s batch window for delivered marks ended. */

@@ -849,6 +849,16 @@ export const CopyText = Command.make("CopyText", { args: { text: Schema.String }
   ),
 )
 
+/** Copies `href` as a full link to this page. */
+export const CopyLink = Command.make("CopyLink", { args: { href: Schema.String } }, ({ href }) =>
+  Effect.tryPromise(() => navigator.clipboard.writeText(new URL(href, location.href).href)).pipe(
+    Effect.match({
+      onSuccess: () => Message.Copied(),
+      onFailure: () => Message.Failed({ reason: t("copyFailed") }),
+    }),
+  ),
+)
+
 export const ResetCopied = Command.make("ResetCopied", {}, () =>
   Effect.sleep("3 seconds").pipe(Effect.as(Message.ResetCopied())),
 )

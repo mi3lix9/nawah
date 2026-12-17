@@ -136,6 +136,10 @@ export const Ui = Schema.Struct({
   pending: Schema.Record(Schema.String, Pending),
   editing: Schema.NullOr(Schema.Struct({ messageId: Schema.String, body: Schema.String })),
   menuFor: Schema.NullOr(Schema.String),
+  /** Which list the message menu opened in: a thread's root shows in both. */
+  menuPane: Schema.Literals(["main", "thread"]),
+  /** The chat or room row whose context menu is open. */
+  rowMenu: Schema.NullOr(Schema.String),
   threadRootId: Schema.NullOr(Schema.String),
   /** The conversation whose next top-level message opens as a thread (New thread in the Threads list). */
   startingThread: Schema.NullOr(Schema.String),
@@ -356,6 +360,8 @@ export const initialUi = (
   pending: {},
   editing: null,
   menuFor: null,
+  menuPane: "main",
+  rowMenu: null,
   threadRootId: null,
   startingThread: null,
   membersOpen: true,

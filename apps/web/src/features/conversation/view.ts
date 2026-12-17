@@ -1,7 +1,16 @@
 import { type Message as ChatMessage, type ReplyTo } from "@nawah/contracts"
-import { BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
+import {
+  BotBadge,
+  Button,
+  ContextMenu,
+  type ContextMenuItem,
+  Icon,
+  IconButton,
+  type IconName,
+  type MenuParts,
+} from "@nawah/ui"
 import { nameColor } from "@nawah/ui/theme"
-import { Mount } from "effect/ui"
+import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import type { Model, Pending } from "../../app/model.ts"
@@ -255,7 +264,7 @@ const Meta = (
 }
 
 /** The menu's first item for my message: who has it. A chat says when; a room, how many read. */
-const ReadBy = (h: H, model: Model, m: ChatMessage) => {
+const ReadBy = (h: H, model: Model, m: ChatMessage, mm: MenuParts) => {
   const rb = model.ui.readBy?.messageId === m.id ? model.ui.readBy : null
   const list = rb?.list ?? null
   const dir = directory(model.store)
@@ -264,15 +273,16 @@ const ReadBy = (h: H, model: Model, m: ChatMessage) => {
     .attr("data-read-by", "")
     .class("border-b border-[var(--rule)] pb-1")
     .children(
-      h.button
-        .attrs({
-          type: "button",
-          role: "menuitem",
-          "aria-expanded": rb?.open ? "true" : "false",
-          title: tClient("receipt.readBy"),
+      mm
+        .item({
+          element: h.div
+            .attrs({ "aria-expanded": rb?.open ? "true" : "false", title: tClient("receipt.readBy") })
+            .class(
+              "flex w-full cursor-default items-center gap-2 rounded-md px-2 py-2 text-start outline-none data-[highlighted]:bg-[var(--hover)]",
+            ),
+          value: "readBy",
+          closeOnClick: false,
         })
-        .class("flex w-full items-center gap-2 px-3 py-2 text-start hover:bg-[var(--hover)]")
-        .on("click", Message.ToggledReadBy())
         .children(
           Glyph(h, "read"),
           h.span.class("flex-1").children(label),
@@ -387,10 +397,8 @@ const ThreadQuote = (h: H, model: Model, rootId: string) => {
     )
 }
 
-const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: boolean, mine: boolean) => {
-  const open = model.ui.menuFor === m.id
-  const readBy = open && !inThread && messageReceipt(model.store, m.conversationId, m) !== null
-  return h.div
+const Actions = (h: H, m: ChatMessage, inThread: boolean, mine: boolean, mm: MenuParts, open: boolean) =>
+  h.div
     .class(
       // z-[5]: above the rows, below the top bar's capsules (z-10), so it never covers them.
       "absolute -top-4 z-[5] flex items-center rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-0.5 shadow-sm",
@@ -418,40 +426,90 @@ const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: 
         : IconButton(h, { label: t("body.replyInThread"), icon: "thread", size: 16 })
             .class("h-7 w-7")
             .on("click", Message.ClickedOpenThread({ rootId: m.id })),
-      IconButton(h, { label: t("moreActions"), icon: "more", size: 16 })
-        .class("h-7 w-7")
-        .attrs({ "aria-haspopup": "menu", "aria-expanded": open ? "true" : "false" })
-        .on("click", Message.ToggledMessageMenu({ messageId: m.id })),
-      open
-        ? Menu(h, t("body.actions"))
-            // Near the composer it opens upward, so it isn't cut off.
-            .class("absolute", menuUp ? "bottom-8" : "top-8", mine ? "inset-s-0" : "inset-e-0", readBy && "w-72")
-            .children(
-              readBy ? ReadBy(h, model, m) : null,
-              h.div.class("flex gap-0.5 px-2 py-1").children(
-                QUICK.map((e) =>
-                  h.button
-                    .attrs({ type: "button", role: "menuitem", "aria-label": t("body.react", { emoji: e }) })
-                    .class("h-8 w-8 rounded-md text-lg hover:bg-[var(--hover)]")
-                    .on("click", Message.ClickedReact({ messageId: m.id, emoji: e, on: true }))
-                    .children(e),
-                ),
-              ),
-              mine && m.kind === "text"
-                ? MenuItem(h, { label: t("body.edit"), icon: "edit" }).on(
-                    "click",
-                    Message.ClickedEdit({ messageId: m.id }),
-                  )
-                : null,
-              mine
-                ? MenuItem(h, { label: t("body.delete"), icon: "trash", danger: true }).on(
-                    "click",
-                    Message.ClickedDelete({ messageId: m.id }),
-                  )
-                : null,
-            )
-        : null,
+      mm
+        .trigger({
+          element: h.button
+            .attrs({ "aria-label": t("moreActions"), title: t("moreActions") })
+            .class(
+              "inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
+            ),
+        })
+        .children(Icon(h, "more", 16)),
     )
+
+/**
+ * The message's menu (Telegram's): who read it first, quick reactions, then the actions. Right click or a long
+ * press on the message opens it at the pointer; ⋯ in the hover bar opens it there.
+ */
+const MessageMenu = (
+  h: H,
+  model: Model,
+  m: ChatMessage,
+  o: { readonly inThread: boolean; readonly mine: boolean },
+  view: (mm: MenuParts, popup: View.Content<Message>, open: boolean) => View.Content<Message>,
+) => {
+  const pane = o.inThread ? "thread" : "main"
+  const open = model.ui.menuFor === m.id && model.ui.menuPane === pane
+  const readBy = open && !o.inThread && messageReceipt(model.store, m.conversationId, m) !== null
+  const items = (
+    [
+      { value: "reply", label: t("body.reply"), icon: "reply" },
+      o.inThread ? null : { value: "thread", label: t("body.replyInThread"), icon: "thread" },
+      m.body !== "" ? { value: "copy", label: t("ctx.copyText"), icon: "copy" } : null,
+      o.mine && m.kind === "text" ? { value: "edit", label: t("body.edit"), icon: "edit" } : null,
+      o.mine ? { value: "delete", label: t("body.delete"), icon: "trash", danger: true, separated: true } : null,
+    ] satisfies ReadonlyArray<ContextMenuItem | null>
+  ).filter((i) => i !== null)
+  return ContextMenu(h, {
+    key: `msg-${pane}-${m.id}`,
+    label: t("body.actions"),
+    open,
+    items,
+    headerItems: [
+      ...(readBy ? [{ value: "readBy", label: tClient("receipt.readBy") }] : []),
+      ...QUICK.map((e) => ({ value: `react:${e}`, label: t("body.react", { emoji: e }) })),
+    ],
+    onOpen: Message.OpenedMessageMenu({ messageId: m.id, pane }),
+    onClose: Message.ClosedMessageMenu(),
+    onPick: (v) => {
+      if (v.startsWith("react:")) return Message.ClickedReact({ messageId: m.id, emoji: v.slice(6), on: true })
+      switch (v) {
+        case "readBy":
+          return Message.ToggledReadBy()
+        case "reply":
+          return Message.ClickedReply({ draftKey: replyKey(m, o.inThread), messageId: m.id })
+        case "thread":
+          return Message.ClickedOpenThread({ rootId: m.id })
+        case "copy":
+          return Message.ClickedCopy({ text: m.body })
+        case "edit":
+          return Message.ClickedEdit({ messageId: m.id })
+        case "delete":
+          return Message.ClickedDelete({ messageId: m.id })
+        default:
+          return undefined
+      }
+    },
+    header: (mm) => [
+      readBy ? ReadBy(h, model, m, mm) : null,
+      h.div.class("flex gap-0.5 px-1 pb-1").children(
+        QUICK.map((e) =>
+          mm
+            .item({
+              element: h.div
+                .attr("aria-label", t("body.react", { emoji: e }))
+                .class(
+                  "flex h-8 w-8 cursor-default items-center justify-center rounded-md text-lg outline-none data-[highlighted]:bg-[var(--hover)]",
+                ),
+              value: `react:${e}`,
+            })
+            .children(e),
+        ),
+      ),
+      h.div.class("-mx-1 mb-1 h-px bg-[var(--rule)]"),
+    ],
+    view: (mm, popup) => view(mm, popup, open),
+  })
 }
 
 /** Says how far over the limit `text` is, or nothing. */
@@ -571,7 +629,6 @@ export const MessageRow = (
   o: {
     readonly grouped: boolean
     readonly inThread: boolean
-    readonly menuUp?: boolean
     /** The last of a run from one sender: it gets the avatar and the bubble's tail. Default true. */
     readonly last?: boolean
   },
@@ -602,65 +659,66 @@ export const MessageRow = (
   // Names and avatars only where there are several others: a Room (and its threads), never a 1:1 or Bot chat.
   const named = room && !mine
   const bubbled = inBubble(model, m)
-  return h.li
-    .key(m.id)
-    .attrs({
-      "aria-label": `${who.name}, ${timeLabel(m.createdAt)}`,
-      "aria-current": !o.inThread && model.ui.threadRootId === m.id ? "true" : undefined,
-      "data-side": mine ? "me" : "other",
-      "data-message-id": m.id,
-    })
-    .class(
-      "group relative flex gap-2 px-4",
-      mine && "flex-row-reverse",
-      o.grouped ? "py-0.5" : "pt-2.5 pb-0.5",
-      !o.inThread && model.ui.threadRootId === m.id && "bg-[var(--selected)]",
-    )
-    .children(
-      // Telegram: the avatar sits beside the run's last bubble, at its bottom.
-      named
-        ? h.div
-            .attr("data-avatar-slot", "")
-            .class("w-8 shrink-0 self-end")
-            .children(last ? WhoAvatar(h, model, who, { size: 32, dot: bot ? botDot(model.store, bot) : null }) : null)
-        : null,
-      h.div
-        .class(
-          "flex max-w-[min(85%,42rem)] min-w-0 flex-col",
-          mine ? "items-end" : "items-start",
-          m.kind === "approval" && "w-full",
-        )
-        // Right-click opens the message menu, as in Telegram.
-        .on(
-          "contextmenu",
-          () =>
-            m.deletedAt === null && m.kind !== "approval" ? Message.OpenedMessageMenu({ messageId: m.id }) : undefined,
-          { preventDefault: m.deletedAt === null && m.kind !== "approval" },
-        )
-        .children(
-          // Only rows with no bubble (cards, deleted, editing) keep the name and time above.
-          o.grouped || bubbled || (mine && m.deletedAt === null)
-            ? null
-            : h.div.class("flex items-baseline gap-2 px-1 pb-0.5").children(
-                !named
-                  ? null
-                  : h.span
-                      .attr("dir", "auto")
-                      .class("text-[13px] font-semibold", who.bot && "text-[var(--bot)]")
-                      .children(who.name),
-                named && who.bot ? BotBadge(h) : null,
-                h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),
-              ),
-          Body(h, model, m, mine, last, o.inThread, meta, named && !o.grouped ? SenderLine(h, model, m, who) : null),
-          bubbled ? null : Reactions(h, model, m),
-          // In a thread, or in a "single" Bot chat's main flow: the turn's steps, folded under the reply.
-          m.kind === "bot-reply" && (o.inThread || m.botTurnId !== null) ? StepsDetails(h, model, m) : null,
-          m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread && !bubbled
-            ? h.div.class("mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5").children(Replies(h, m, false))
-            : null,
-        ),
-      m.deletedAt === null && m.kind !== "approval" ? Actions(h, model, m, o.inThread, o.menuUp ?? false, mine) : null,
-    )
+  const row = (mm: MenuParts | null, popup: View.Content<Message> | null, open: boolean) =>
+    h.li
+      .key(m.id)
+      .attrs({
+        "aria-label": `${who.name}, ${timeLabel(m.createdAt)}`,
+        "aria-current": !o.inThread && model.ui.threadRootId === m.id ? "true" : undefined,
+        "data-side": mine ? "me" : "other",
+        "data-message-id": m.id,
+      })
+      .class(
+        "group relative flex gap-2 px-4",
+        mine && "flex-row-reverse",
+        o.grouped ? "py-0.5" : "pt-2.5 pb-0.5",
+        !o.inThread && model.ui.threadRootId === m.id && "bg-[var(--selected)]",
+      )
+      .children(
+        // Telegram: the avatar sits beside the run's last bubble, at its bottom.
+        named
+          ? h.div
+              .attr("data-avatar-slot", "")
+              .class("w-8 shrink-0 self-end")
+              .children(
+                last ? WhoAvatar(h, model, who, { size: 32, dot: bot ? botDot(model.store, bot) : null }) : null,
+              )
+          : null,
+        // Right click or a long press on the message opens its menu, as in Telegram.
+        (mm ? mm.contextTrigger(h.div.attr("tabindex", "-1")) : h.div)
+          .class(
+            "flex max-w-[min(85%,42rem)] min-w-0 flex-col outline-none",
+            mine ? "items-end" : "items-start",
+            m.kind === "approval" && "w-full",
+          )
+          .children(
+            // Only rows with no bubble (cards, deleted, editing) keep the name and time above.
+            o.grouped || bubbled || (mine && m.deletedAt === null)
+              ? null
+              : h.div.class("flex items-baseline gap-2 px-1 pb-0.5").children(
+                  !named
+                    ? null
+                    : h.span
+                        .attr("dir", "auto")
+                        .class("text-[13px] font-semibold", who.bot && "text-[var(--bot)]")
+                        .children(who.name),
+                  named && who.bot ? BotBadge(h) : null,
+                  h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),
+                ),
+            Body(h, model, m, mine, last, o.inThread, meta, named && !o.grouped ? SenderLine(h, model, m, who) : null),
+            bubbled ? null : Reactions(h, model, m),
+            // In a thread, or in a "single" Bot chat's main flow: the turn's steps, folded under the reply.
+            m.kind === "bot-reply" && (o.inThread || m.botTurnId !== null) ? StepsDetails(h, model, m) : null,
+            m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread && !bubbled
+              ? h.div.class("mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5").children(Replies(h, m, false))
+              : null,
+          ),
+        mm ? Actions(h, m, o.inThread, mine, mm, open) : null,
+        popup,
+      )
+  return m.deletedAt === null && m.kind !== "approval"
+    ? MessageMenu(h, model, m, { inThread: o.inThread, mine }, row)
+    : row(null, null, false)
 }
 
 const replyToOf = (model: Model, messageId: string): ReplyTo | null => {
@@ -810,7 +868,6 @@ export const MessageList = (
       grouped: prev !== undefined && runs(prev, m) && o.unread?.messageId !== m.id,
       last: next === undefined || !runs(m, next) || o.unread?.messageId === next.id,
       inThread: o.inThread,
-      menuUp: i >= shown.length - 3,
     })
     const unread =
       o.unread?.messageId === m.id

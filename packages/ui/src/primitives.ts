@@ -1,5 +1,6 @@
+import type { View } from "effect/ui"
 import { Html } from "effect/ui/html"
-import { Checkbox as KitCheckbox, Select as KitSelect } from "effect/ui/kit"
+import { Checkbox as KitCheckbox, Menu as KitMenu, Select as KitSelect } from "effect/ui/kit"
 import { Icon, type IconName } from "./Icon.ts"
 import { tUi } from "./messages.ts"
 import { type Dot, dotLabel, initials } from "./names.ts"
@@ -274,4 +275,86 @@ export const Checkbox = <M>(
             .children(c.indicator(h.span.class("flex data-[unchecked]:invisible")).children(Icon(h, "check", 12))),
           o.label,
         ),
+  })
+
+export interface ContextMenuItem {
+  readonly value: string
+  readonly label: string
+  readonly icon?: IconName
+  readonly danger?: boolean
+  /** A link item: following it is the action. */
+  readonly href?: string
+  /** A rule above it, starting a new group. */
+  readonly separated?: boolean
+}
+
+const itemClass = (i: ContextMenuItem) =>
+  Html.classNames(
+    "flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 outline-none select-none data-[highlighted]:bg-[var(--hover)] [&_svg]:text-[var(--muted)]",
+    i.danger === true && "text-[var(--danger)] [&_svg]:text-[var(--danger)]",
+  )
+
+/** The kit menu's parts, as `ContextMenu`'s `view` gets them. */
+export type MenuParts = Parameters<Parameters<typeof KitMenu>[1]["view"]>[0]
+
+/**
+ * shadcn's ContextMenu on Effect's headless kit `Menu`. A right click, a touch held for 500ms, or the Menu key
+ * (Shift+F10) on a part drawn with `m.contextTrigger` opens it at the pointer; `m.trigger` draws a ⋯ button that
+ * opens it too. The kit owns the keyboard, focus and placement. The caller owns `open` and draws the target in
+ * `view`; `header` adds content above the items, such as a row of reactions.
+ */
+export const ContextMenu = <M>(
+  h: Html.H<M>,
+  o: {
+    readonly key: string
+    readonly label: string
+    readonly open: boolean
+    readonly items: ReadonlyArray<ContextMenuItem>
+    /** Items drawn by `header`, for the keyboard and typeahead. */
+    readonly headerItems?: ReadonlyArray<{ readonly value: string; readonly label: string }>
+    readonly onOpen: M
+    readonly onClose: M
+    readonly onPick: (value: string) => M | undefined
+    readonly header?: (m: MenuParts) => View.Input<M>
+    readonly view: (m: MenuParts, popup: View.Content<M>) => View.Content<M>
+  },
+) =>
+  KitMenu(h, {
+    key: o.key,
+    props: {
+      open: o.open,
+      items: [...(o.headerItems ?? []), ...o.items.map(({ value, label }) => ({ value, label }))],
+    },
+    onEmit: {
+      RequestedOpen: () => o.onOpen,
+      RequestedClose: () => o.onClose,
+      Picked: ({ value }) => o.onPick(value),
+      Highlighted: () => undefined,
+      RequestedQuery: () => undefined,
+      Settled: () => undefined,
+    },
+    view: (m) =>
+      o.view(
+        m,
+        m.positioner(h.div.class("z-50 m-0 overflow-visible border-0 bg-transparent p-0")).children(
+          m
+            .popup(
+              h.div
+                .attr("aria-label", o.label)
+                .class(
+                  "max-h-[var(--available-height)] min-w-48 overflow-y-auto rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-1 text-sm text-[var(--ink)] shadow-[var(--shadow)] outline-none",
+                ),
+            )
+            .children(
+              o.header?.(m),
+              o.items.flatMap((i) => [
+                i.separated ? m.separator(h.div.class("-mx-1 my-1 h-px bg-[var(--rule)]")) : null,
+                (i.href === undefined
+                  ? m.item({ element: h.div.class(itemClass(i)), value: i.value })
+                  : m.linkItem({ element: h.a.attr("href", i.href).class(itemClass(i)), value: i.value })
+                ).children(i.icon ? Icon(h, i.icon, 16) : null, i.label),
+              ]),
+            ),
+        ),
+      ),
   })
