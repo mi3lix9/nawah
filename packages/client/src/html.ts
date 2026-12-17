@@ -15,18 +15,24 @@ export const HTML_SANDBOX = "allow-scripts"
 export const HEIGHT_MESSAGE = "nawah:html-height"
 export const HTML_HEIGHT = { min: 80, max: 2000, initial: 320 } as const
 
-// Reports the page's height to the parent each time it changes; runs before any of the Bot's code.
-const HEIGHT_SCRIPT = `<script>(()=>{const d=document.documentElement,p=()=>parent.postMessage({type:"${HEIGHT_MESSAGE}",height:Math.ceil(d.getBoundingClientRect().height)},"*");new ResizeObserver(p).observe(d);addEventListener("load",p)})()</script>`
+// Reports the page's height to its host each time it changes; runs before any of the Bot's code. An iframe posts to
+// its parent; a React Native WebView only takes a string, through the bridge it injects.
+const POST = {
+  iframe: 'parent.postMessage(m,"*")',
+  webview: "window.ReactNativeWebView.postMessage(JSON.stringify(m))",
+} as const
+const heightScript = (host: keyof typeof POST) =>
+  `<script>(()=>{const d=document.documentElement,p=()=>{const m={type:"${HEIGHT_MESSAGE}",height:Math.ceil(d.getBoundingClientRect().height)};${POST[host]}};new ResizeObserver(p).observe(d);addEventListener("load",p)})()</script>`
 
 /**
  * The `srcdoc` for a Bot's page: our doctype, then the CSP meta before anything of the Bot's (a CSP meta only
  * covers what follows it, and a later one can only tighten it), the theme's color-scheme and the height reporter.
  * The Bot's own leading doctype (after a BOM, spaces or comments) is dropped; its <html>/<head> tags then merge in.
  */
-export const sandboxedHtml = (source: string, theme: "light" | "dark") =>
+export const sandboxedHtml = (source: string, theme: "light" | "dark", host: "iframe" | "webview" = "iframe") =>
   `<!doctype html><html style="color-scheme:${theme === "dark" ? "dark" : "light"}"><head>` +
   `<meta http-equiv="Content-Security-Policy" content="${HTML_CSP}">` +
-  `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${HEIGHT_SCRIPT}` +
+  `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${heightScript(host)}` +
   source.replace(/^\uFEFF?(?:\s|<!--[\s\S]*?-->)*<!doctype[^>]*>/i, "")
 
 /** The height a page reported, clamped; null for any other message. The caller checks it came from that iframe. */

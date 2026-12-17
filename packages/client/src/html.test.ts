@@ -49,6 +49,17 @@ describe("sandboxedHtml", () => {
     assert.include(sandboxedHtml("x", "dark"), `style="color-scheme:dark"`)
     assert.include(sandboxedHtml("x", `"><script>x</script>` as never), `style="color-scheme:light"`)
   })
+
+  it("posts the height to the parent in an iframe, through the bridge as JSON in a React Native WebView", () => {
+    const iframe = sandboxedHtml("x", "light")
+    assert.include(iframe, `parent.postMessage(m,"*")`)
+    assert.notInclude(iframe, "ReactNativeWebView")
+    const webview = sandboxedHtml("<p>x</p>", "light", "webview")
+    assert.isTrue(webview.startsWith(PREFIX))
+    assert.include(webview, "window.ReactNativeWebView.postMessage(JSON.stringify(m))")
+    assert.notInclude(webview, "parent.postMessage")
+    assert.isTrue(webview.indexOf("ReactNativeWebView") < webview.indexOf("<p>x</p>"))
+  })
 })
 
 describe("htmlHeight", () => {

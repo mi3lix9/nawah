@@ -275,12 +275,13 @@ describe("Bots", () => {
 })
 
 describe("bubbles", () => {
-  it("mine on the right, others and Bot replies on the left, approvals and steps stay cards", () => {
+  it("mine on the right, others and Bot replies on the left, approvals, steps and pages stay cards", () => {
     expect(bubbleSide(msg({ id: "a", seq: 1 }), "p_me")).toBe("me")
     expect(bubbleSide(msg({ id: "b", seq: 2, authorId: "p_sara" }), "p_me")).toBe("other")
     expect(bubbleSide(msg({ id: "c", seq: 3, authorId: "b_atlas", kind: "bot-reply" }), "p_me")).toBe("other")
     expect(bubbleSide(msg({ id: "d", seq: 4, authorId: "b_atlas", kind: "approval" }), "p_me")).toBe("card")
     expect(bubbleSide(msg({ id: "e", seq: 5, authorId: "b_atlas", kind: "bot-step" }), "p_me")).toBe("card")
+    expect(bubbleSide(msg({ id: "g", seq: 7, authorId: "b_atlas", kind: "bot-html" }), "p_me")).toBe("card")
     expect(bubbleSide(msg({ id: "f", seq: 6 }), null)).toBe("other")
   })
 })

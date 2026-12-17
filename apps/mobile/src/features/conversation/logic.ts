@@ -258,7 +258,11 @@ export const approvalCard = (store: Store, m: Message): ApprovalCardState => {
 
 /** Where a message sits: mine on the right, everyone else's (Bot replies too) on the left; approvals and steps stay cards. */
 export const bubbleSide = (m: Message, meId: string | null): "me" | "other" | "card" =>
-  m.kind === "approval" || m.kind === "bot-step" ? "card" : sameId(m.authorId, meId) ? "me" : "other"
+  m.kind === "approval" || m.kind === "bot-step" || m.kind === "bot-html"
+    ? "card"
+    : sameId(m.authorId, meId)
+      ? "me"
+      : "other"
 
 /** "3 replies" / "1 reply". */
 export const repliesWords = (n: number) => t("replies.count", { count: n })
