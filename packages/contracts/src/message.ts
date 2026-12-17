@@ -6,6 +6,9 @@ export const MAX_BODY = 8000
 export const MessageBody = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_BODY))
 
 /** A mention resolved at send time: `@handle` at [start, end) in the body. */
+/** A thread's name: set by a member (`threads.rename`) or, for a Bot's thread, by T3 Code's generated title. */
+export const ThreadTitle = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120))
+
 export const Mention = Schema.Struct({
   memberId: MemberId,
   start: Schema.Number,
@@ -38,6 +41,8 @@ export const Message = Schema.Struct({
   /** For a thread root: replies and the last reply time. */
   replyCount: Schema.Number,
   lastReplyAt: Schema.NullOr(Millis),
+  /** For a thread root: the thread's name; null shows the root's first line. */
+  threadTitle: Schema.NullOr(ThreadTitle),
   /** Set on kind "bot-reply" and "bot-step"; "approval" messages carry an ApprovalId in `ref`. */
   botTurnId: Schema.NullOr(TurnId),
   ref: Schema.NullOr(Schema.String),

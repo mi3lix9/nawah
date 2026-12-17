@@ -155,11 +155,21 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
         ),
       }
     case "GroupChanged": {
+      const home = store.home.map((row) =>
+        row.type === "group" && row.group.id === event.group.id
+          ? {
+              ...row,
+              group: event.group,
+              singleRoomConversationId: event.rooms.length === 1 ? event.rooms[0]!.conversationId : null,
+            }
+          : row,
+      )
       const view = store.groups[event.group.id]
-      if (!view) return store
+      if (!view) return { ...store, home }
       const known = new Map(view.rooms.map((r) => [r.room.id as string, r]))
       return {
         ...store,
+        home,
         groups: {
           ...store.groups,
           [event.group.id]: {

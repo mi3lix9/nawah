@@ -27,7 +27,7 @@ test("two people meet in a new Group and talk live", async ({ browser }) => {
   const a = await signUp(browser, "a")
   const b = await signUp(browser, "b")
 
-  await a.getByRole("link", { name: "New chat, group chat, Group or Bot" }).click()
+  await a.getByRole("link", { name: "New Chat, Group or Bot" }).click()
   await a.getByRole("tab", { name: "Group", exact: true }).click()
   await a.getByRole("textbox", { name: "Group name" }).fill("Real Test")
   await a.getByRole("button", { name: "Create Group" }).click()

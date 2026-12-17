@@ -54,7 +54,10 @@ export const handlers = Effect.gen(function* () {
     "people.search": ({ query, limit }) => people.search(query, limit),
     "home.list": () => conversations.home(me),
 
-    "groups.create": ({ name, firstRoomName }) => groups.create(me, name, firstRoomName),
+    "groups.create": ({ name, firstRoomName, memberIds }) => groups.create(me, name, firstRoomName, memberIds),
+    "groups.update": ({ groupId, name }) => groups.update(me, groupId, name),
+    "groups.setPhoto": ({ groupId, photo }) => groups.setPhoto(me, groupId, photo),
+    "groups.photo": ({ groupId }) => groups.photo(me, groupId),
     "groups.get": ({ groupId }) => groups.get(me, groupId),
     "groups.members": ({ groupId }) => groups.members(me, groupId),
     "groups.createSection": ({ groupId, name }) => groups.createSection(me, groupId, name),
@@ -72,7 +75,6 @@ export const handlers = Effect.gen(function* () {
 
     "conversations.get": ({ conversationId }) => conversations.get(me, conversationId),
     "chats.open": ({ personId }) => conversations.openChat(me, personId),
-    "groupChats.create": ({ personIds, title }) => conversations.createGroupChat(me, personIds, title),
     "conversations.markRead": ({ conversationId, seq }) =>
       inConversation(conversationId).MarkRead({ actor: me, conversationId, seq }).pipe(dieCluster),
     "conversations.typing": ({ conversationId }) =>
@@ -104,6 +106,8 @@ export const handlers = Effect.gen(function* () {
         .conversationOf(messageId)
         .pipe(Effect.flatMap((c) => inConversation(c).React({ actor: me, messageId, emoji, on }).pipe(dieCluster))),
     "threads.list": ({ rootMessageId, beforeSeq, limit }) => messages.thread(me, rootMessageId, beforeSeq, limit),
+
+    "threads.rename": ({ rootMessageId, title }) => messages.rename(me, rootMessageId, title),
 
     "inbox.list": ({ beforeCreatedAt, limit }) => inbox.list(me, beforeCreatedAt, limit),
     "inbox.markRead": ({ ids }) => inbox.markRead(me, ids),

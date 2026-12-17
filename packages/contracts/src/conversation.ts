@@ -5,10 +5,9 @@ import { BotId, ConversationId, GroupId, MemberId, Millis, RoomId } from "./ids.
 import { Message } from "./message.ts"
 import { PersonWithStatus } from "./person.ts"
 
-export const ConversationKind = Schema.Literals(["chat", "group-chat", "room", "bot-chat"])
+/** Group chats are gone: a Group with one room covers that case (migration 0007). */
+export const ConversationKind = Schema.Literals(["chat", "room", "bot-chat"])
 export type ConversationKind = typeof ConversationKind.Type
-
-export const GroupChatTitle = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80))
 
 export const Conversation = Schema.Struct({
   id: ConversationId,
@@ -16,7 +15,6 @@ export const Conversation = Schema.Struct({
   roomId: Schema.NullOr(RoomId),
   groupId: Schema.NullOr(GroupId),
   botId: Schema.NullOr(BotId),
-  title: Schema.NullOr(GroupChatTitle),
   createdAt: Millis,
 })
 export type Conversation = typeof Conversation.Type
@@ -33,7 +31,7 @@ export const HomeRow = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("conversation"),
     conversation: Conversation,
-    /** The other person (chat) or the Bot (bot-chat); empty for group chats. */
+    /** The other person (chat) or the Bot (bot-chat). */
     members: ConversationMembers,
     lastMessage: Schema.NullOr(Message),
     unread: Schema.Boolean,

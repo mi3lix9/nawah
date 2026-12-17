@@ -32,7 +32,11 @@ export const fakeHandlers = (db: FakeDb) =>
       "me.heartbeat": () => Effect.void,
       "people.search": ({ query, limit }) => run(() => db.search(query, limit)),
       "home.list": () => run(() => db.homeRows()),
-      "groups.create": ({ name, firstRoomName }) => run(() => db.createGroup(name, firstRoomName)),
+      "groups.create": ({ name, firstRoomName, memberIds }) =>
+        run(() => db.createGroup(name, firstRoomName, memberIds)),
+      "groups.update": ({ groupId, name }) => run(() => db.updateGroup(groupId, name)),
+      "groups.setPhoto": ({ groupId, photo }) => run(() => db.setGroupPhoto(groupId, photo)),
+      "groups.photo": ({ groupId }) => run(() => db.groupPhoto(groupId)),
       "groups.get": ({ groupId }) => run(() => db.groupInfo(groupId)),
       "groups.members": ({ groupId }) => run(() => db.groupMembers(groupId)),
       "groups.createSection": ({ groupId, name }) =>
@@ -82,7 +86,6 @@ export const fakeHandlers = (db: FakeDb) =>
       "groups.leave": ({ groupId }) => run(() => db.leave(groupId)),
       "conversations.get": ({ conversationId }) => run(() => db.conversationInfo(conversationId)),
       "chats.open": ({ personId }) => run(() => db.openChat(personId)),
-      "groupChats.create": ({ personIds, title }) => run(() => db.createGroupChat(personIds, title)),
       "conversations.markRead": ({ conversationId, seq }) => run(() => db.markRead(conversationId, seq)),
       "conversations.typing": () => Effect.void,
       "messages.list": ({ conversationId, beforeSeq, limit }) => run(() => db.list(conversationId, beforeSeq, limit)),
@@ -91,6 +94,7 @@ export const fakeHandlers = (db: FakeDb) =>
       "messages.delete": ({ messageId }) => run(() => db.delete(messageId)),
       "messages.react": ({ messageId, emoji, on }) => run(() => db.reactTo(messageId, emoji, on)),
       "threads.list": ({ rootMessageId }) => run(() => db.thread(rootMessageId)),
+      "threads.rename": ({ rootMessageId, title }) => run(() => db.renameThread(rootMessageId, title)),
       "inbox.list": ({ limit }) => run(() => db.inbox.slice(0, limit)),
       "inbox.markRead": ({ ids }) =>
         run(() => {
@@ -129,6 +133,8 @@ export const fakeHandlers = (db: FakeDb) =>
         ),
     }),
   )
+
+export { FakeDb }
 
 /** The fake as a NawahClient. Signed in as Ali; sign-in accepts any password. */
 export const layerFake = (db: FakeDb = new FakeDb()) =>

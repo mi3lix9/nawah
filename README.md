@@ -24,8 +24,10 @@ On the web, Android and iOS.
 
 ## ✨ Why Nawah
 
-- 💬 **A real chat app**: chats, group chats (2 to 49 people), and Groups with Sections and rooms. Live messages, edit and delete, reactions, unread badges.
-- 🧵 **Threads everywhere**: reply on the side, or tick "Also send to room" to show a reply in both places.
+- 💬 **A real chat app**: chats and Groups (a Group with one room is a group chat) with Sections and rooms. Live messages in bubbles, edit and delete, reactions, unread badges.
+- 🧵 **Threads everywhere**: reply on the side, or tick "Also send to room" to show a reply in both places. Name a thread, and resize the panel.
+- ✍️ **Markdown**: messages render CommonMark and GFM, never HTML. The composer styles it as you type, with a format menu on selected text and a full editor.
+- 🖼️ **Group photos and settings**: owners and admins change a Group's photo and name, everyone sees its members. Photos need an optional S3 bucket.
 - 🔔 **Mentions and an Inbox**: `@person` and `@bot` mentions, replies and approvals land in one Inbox.
 - 🟢 **Status you can read**: online, away, do not disturb, a custom status that clears itself. Bots show idle, working, needs you or off.
 - 🤖 **Bots are T3 Code agents**: pick one of your T3 projects, give it a handle, and talk to it like a teammate. It runs on your computer, with your tools and your files.

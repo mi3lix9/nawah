@@ -58,3 +58,53 @@ button:not(:disabled) {
     visibility: hidden;
   }
 }
+
+/* The live Markdown composer: the text is the source; spans style it, markers stay dimmed. */
+.md-editor:empty::before {
+  content: attr(data-placeholder);
+  color: var(--muted);
+  pointer-events: none;
+}
+.md-strong {
+  font-weight: 600;
+}
+.md-em {
+  font-style: italic;
+}
+.md-del {
+  text-decoration: line-through;
+}
+.md-code,
+.md-codeblock {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--surface-2);
+  border-radius: 4px;
+}
+.md-link {
+  color: var(--accent);
+}
+.md-heading {
+  font-weight: 700;
+}
+.md-quote {
+  color: var(--ink-2);
+}
+.md-mention {
+  color: var(--mention);
+  background: var(--accent-soft);
+  border-radius: 4px;
+}
+.md-marker {
+  color: var(--muted);
+  opacity: 0.6;
+  font-weight: 400;
+  font-style: normal;
+  text-decoration: none;
+}
+
+/* A mention inside my own (accent) bubble. */
+.bubble-me .mention {
+  color: inherit;
+  background: rgb(255 255 255 / 0.22);
+}

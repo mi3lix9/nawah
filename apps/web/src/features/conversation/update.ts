@@ -9,9 +9,10 @@ export { applyMention, mentionCandidates, mentionQuery, overLimit } from "@nawah
 
 export const threadKey = (rootId: string) => `t:${rootId}`
 
+/** A new draft text; the old selection no longer points into it (the editor reports the new one). */
 export const changeDraft = (model: Model, key: string, value: string): Model => ({
   ...model,
-  ui: { ...model.ui, drafts: { ...model.ui.drafts, [key]: value }, mentionIndex: 0 },
+  ui: { ...model.ui, drafts: { ...model.ui.drafts, [key]: value }, mentionIndex: 0, selection: null },
 })
 
 export interface SendArgs {

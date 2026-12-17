@@ -1,4 +1,4 @@
-import { BOT_FORM_ERROR, botHandleInput, isBotHandle, presenceOf } from "@nawah/client"
+import { BOT_FORM_ERROR, botHandleInput, isBotHandle, isRoomName, presenceOf, roomNameInput } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useEffect, useState } from "react"
@@ -9,12 +9,11 @@ import { Avatar, Button, Field, Icon } from "../components/ui.tsx"
 import { Chips } from "../features/group/sheet.tsx"
 import { radius, useColors } from "../theme.ts"
 
-type Kind = "chat" | "group-chat" | "group" | "bot"
+type Kind = "chat" | "group" | "bot"
 type ReplyIn = "mention" | "mention-or-reply"
 
 const tabs: ReadonlyArray<readonly [Kind, string]> = [
   ["chat", "Chat"],
-  ["group-chat", "Group chat"],
   ["group", "Group"],
   ["bot", "Bot"],
 ]
@@ -23,7 +22,7 @@ const replyInWords: ReadonlyArray<readonly [ReplyIn, string]> = [
   ["mention-or-reply", "@mentioned, or a reply to it"],
 ]
 
-/** The web's New page (`features/new/view.ts`): same four kinds, steps, checks and words. */
+/** The web's New page (`features/new/view.ts`): same kinds, steps, checks and words. */
 export default function New() {
   const c = useColors()
   const session = useSession()
@@ -32,8 +31,8 @@ export default function New() {
   const [query, setQuery] = useState("")
   const [results, setResults] = useState<ReadonlyArray<PersonWithStatus>>([])
   const [picked, setPicked] = useState<ReadonlyArray<PersonWithStatus>>([])
-  const [title, setTitle] = useState("")
   const [groupName, setGroupName] = useState("")
+  const [firstRoom, setFirstRoom] = useState("general")
   const [bot, setBot] = useState({
     connectorId: "",
     projectId: "",
@@ -139,37 +138,10 @@ export default function New() {
           <Text style={[s.hint, { color: c.muted }]}>A Chat is just you and one person.</Text>
           {people}
         </>
-      ) : kind === "group-chat" ? (
-        <>
-          <Text style={[s.hint, { color: c.muted }]}>A Group chat is a small chat with 2 to 49 people, no rooms.</Text>
-          <Input
-            label="Group chat title"
-            placeholder="Title (optional)"
-            maxLength={80}
-            value={title}
-            onChangeText={setTitle}
-          />
-          {people}
-          <Button
-            label={`Start group chat${picked.length ? ` with ${picked.length}` : ""}`}
-            disabled={picked.length < 2 || busy}
-            onPress={() =>
-              picked.length >= 2 &&
-              run(() =>
-                session
-                  .call("groupChats.create", {
-                    personIds: picked.map((p) => p.person.id),
-                    title: (title.trim() || null) as never,
-                  })
-                  .then((x) => `/c/${x.id}`),
-              )
-            }
-          />
-        </>
       ) : kind === "group" ? (
         <>
           <Text style={[s.hint, { color: c.muted }]}>
-            A Group is a place with Rooms. It starts with #general; add rooms and Sections as it grows.
+            A Group is a place to talk. It starts with one room; add rooms and Sections as it grows.
           </Text>
           <Input
             label="Group name"
@@ -178,14 +150,29 @@ export default function New() {
             value={groupName}
             onChangeText={setGroupName}
           />
+          <Field
+            label="First room"
+            placeholder="general"
+            maxLength={40}
+            autoCapitalize="none"
+            autoCorrect={false}
+            value={firstRoom}
+            onChangeText={(v) => setFirstRoom(roomNameInput(v))}
+          />
+          {people}
           <Button
-            label="Create Group"
-            disabled={groupName.trim() === "" || busy}
+            label={`Create Group${picked.length ? ` with ${picked.length}` : ""}`}
+            disabled={groupName.trim() === "" || !isRoomName(firstRoom) || busy}
             onPress={() =>
               groupName.trim() !== "" &&
+              isRoomName(firstRoom) &&
               run(() =>
                 session
-                  .call("groups.create", { name: groupName.trim() as never, firstRoomName: "general" as never })
+                  .call("groups.create", {
+                    name: groupName.trim(),
+                    firstRoomName: firstRoom,
+                    memberIds: picked.map((p) => p.person.id),
+                  })
                   .then((r) => `/g/${r.group.id}`),
               )
             }
@@ -307,7 +294,7 @@ const PeoplePicker = (p: {
             <Pressable
               key={x.person.id}
               accessibilityRole="button"
-              accessibilityState={p.kind === "group-chat" ? { selected: on } : undefined}
+              accessibilityState={p.kind === "group" ? { selected: on } : undefined}
               onPress={() => p.onPick(x)}
               style={({ pressed }) => [
                 s.person,

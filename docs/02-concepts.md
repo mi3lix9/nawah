@@ -7,8 +7,7 @@ Nawah's UI uses one small vocabulary. These are the words, and what they mean in
 | Word | Meaning |
 |---|---|
 | **Chat** | A conversation between exactly two people. Opening a chat with someone reuses the existing one |
-| **Group chat** | A small chat with 2 to 49 other people and no rooms |
-| **Group** | A community with members, Sections and rooms. Has an owner, admins and members |
+| **Group** | People and Bots with a name, an optional photo, Sections and rooms. Has an owner, admins and members. With one room it opens straight into it, like a group chat, and shows the rooms sidebar once it has a second |
 | **Room** | A chat inside a Group. Room names use `a-z`, `0-9` and `-` |
 | **Section** | A heading that arranges rooms in a Group |
 | **Thread** | Replies to one message, shown on the side. Threads are one level deep |
@@ -20,7 +19,11 @@ Nawah's UI uses one small vocabulary. These are the words, and what they mean in
 
 A **Bot chat** is the one-to-one conversation between a person and a Bot. In v0, only the Bot's owner can open one.
 
-Messages are text up to 8,000 characters, rendered as text with links, never as HTML.
+Messages are Markdown up to 8,000 characters (headings, bold, italic, code, links, lists, task lists, quotes, tables), rendered by Nawah and never as HTML. The composer styles Markdown as you type, and has a format menu on selected text and a full editor.
+
+My messages sit on the right in bubbles, others on the left with their avatar and name.
+
+A thread root can have a name. Anyone in the conversation can rename it.
 
 ## 🟢 Status
 
@@ -60,7 +63,7 @@ Rules of a turn:
 - **One Nawah thread is one T3 thread.** The first turn creates the T3 thread, later turns in the same Nawah thread continue it. A new top-level message in a Bot chat starts a new Nawah thread, so a new T3 thread with fresh context.
 - **One turn at a time per Bot.** Later triggers wait in a queue.
 - **The reply is one message** that grows as text arrives. Each tool step is a compact message in the same thread, grouped under the reply. An approval card sits in the same thread.
-- **Context.** In a Bot chat, T3 keeps the history, so Nawah sends only your message. In a room or group chat, a turn includes up to 20 recent messages the Bot missed, as `name: text` lines.
+- **Context.** In a Bot chat, T3 keeps the history, so Nawah sends only your message. In a room, a turn includes up to 20 recent messages the Bot missed, as `name: text` lines.
 - **Offline.** If the computer is not connected, the Bot is **off**, and its triggers wait. They run when the connector is back.
 
 ## 🔐 Who can do what

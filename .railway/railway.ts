@@ -1,11 +1,13 @@
 // Nawah on Railway: Postgres, the server and the web app. Apply with `railway config apply`.
 // See docs/07-self-hosting.md ("Deploy on Railway").
-import { defineRailway, github, postgres, project, service } from "railway/iac"
+import { bucket, defineRailway, github, postgres, project, service } from "railway/iac"
 
 const repo = () => github("mi3lix9/nawah", { branch: "main" })
 
 export default defineRailway(() => {
   const db = postgres("Postgres")
+  // Group photos (S3-compatible). `server` reads the bucket's own variables.
+  const photos = bucket("photos")
 
   const server = service("server", {
     source: repo(),
@@ -22,6 +24,11 @@ export default defineRailway(() => {
       DATABASE_URL: db.env.DATABASE_URL,
       PUBLIC_URL: "https://${{RAILWAY_PUBLIC_DOMAIN}}",
       WEB_ORIGINS: "https://${{web.RAILWAY_PUBLIC_DOMAIN}}",
+      S3_ENDPOINT: "${{photos.ENDPOINT}}",
+      S3_BUCKET: "${{photos.BUCKET}}",
+      S3_ACCESS_KEY_ID: "${{photos.ACCESS_KEY_ID}}",
+      S3_SECRET_ACCESS_KEY: "${{photos.SECRET_ACCESS_KEY}}",
+      S3_REGION: "${{photos.REGION}}",
     },
   })
 
@@ -41,5 +48,5 @@ export default defineRailway(() => {
     },
   })
 
-  return project("nawah", { resources: [db, server, web] })
+  return project("nawah", { resources: [db, photos, server, web] })
 })

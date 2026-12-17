@@ -6,6 +6,7 @@ import {
   Connector,
   ConnectorLink,
   ConversationMembers,
+  Group,
   HomeRow,
   InboxItem,
   Invite,
@@ -25,6 +26,8 @@ import { ConversationView, GroupView } from "@nawah/client"
 import { AppRoute } from "./route.ts"
 import { ClearAfter, NewKind, Theme } from "./model.ts"
 
+const Format = Schema.Literals(["bold", "italic", "strike", "code", "link", "bullet", "numbered", "quote", "codeblock"])
+
 // Messages are facts, verb first in the past tense. Grouped by feature.
 
 const AuthMessages = {
@@ -41,6 +44,7 @@ const AuthMessages = {
 const ShellMessages = {
   ChangedRoute: { route: AppRoute },
   ChangedViewport: { mobile: Schema.Boolean },
+  ResizedWindow: { width: Schema.Number },
   Connected: {},
   Disconnected: {},
   /** Every 25 s while connected (SPEC §8.3). */
@@ -61,6 +65,11 @@ const ShellMessages = {
   StartedListDrag: {},
   DraggedListEdge: { width: Schema.Number },
   EndedListDrag: {},
+  StartedThreadDrag: { x: Schema.Number },
+  DraggedThreadEdge: { x: Schema.Number },
+  /** Arrow keys on the thread panel's edge: grow or shrink by `by` pixels. */
+  NudgedThreadEdge: { by: Schema.Number },
+  EndedThreadDrag: {},
   PressedEscape: {},
   /** `busy` names the in-flight action that failed, so it can be tried again. */
   Failed: { reason: Schema.String, busy: Schema.optionalKey(Schema.String) },
@@ -84,8 +93,15 @@ const GroupMessages = {
   ClickedAddBot: { groupId: Schema.String },
   ClickedAddBotTo: { groupId: Schema.String, botId: Schema.String },
   AddedBot: { name: Schema.String },
-  ClickedMembers: { groupId: Schema.String },
+  ClickedGroupSettings: { groupId: Schema.String },
   LoadedMembers: { groupId: Schema.String, members: ConversationMembers },
+  ChangedGroupName: { value: Schema.String },
+  SubmittedGroupName: {},
+  PickedGroupPhoto: { files: Schema.Array(Schema.instanceOf(File)) },
+  ClickedRemovePhoto: {},
+  SavedGroup: { group: Group },
+  FailedGroupSettings: { reason: Schema.String },
+  LoadedGroupPhoto: { key: Schema.String, url: Schema.String },
   ClickedLeave: { groupId: Schema.String },
   LeftGroup: {},
   ClosedSheet: {},
@@ -97,6 +113,9 @@ const ConversationMessages = {
   ChangedDraft: { key: Schema.String, value: Schema.String },
   PressedComposerKey: { key: Schema.String, draftKey: Schema.String },
   PickedMention: { draftKey: Schema.String, handle: Schema.String },
+  SelectedDraft: { key: Schema.String, start: Schema.Number, end: Schema.Number, x: Schema.Number, y: Schema.Number },
+  ClickedFormat: { key: Schema.String, format: Format },
+  ToggledFullEditor: { key: Schema.String },
   SubmittedDraft: { draftKey: Schema.String },
   ToggledAlsoSend: {},
   Sent: { clientId: Schema.String, message: ChatMessage },
@@ -105,6 +124,9 @@ const ConversationMessages = {
   Upserted: { message: ChatMessage },
   ClickedOpenThread: { rootId: Schema.String },
   ClickedCloseThread: {},
+  ClickedRenameThread: {},
+  ChangedThreadTitle: { value: Schema.String },
+  SubmittedThreadTitle: {},
   ClickedNewThread: {},
   ToggledMessageMenu: { messageId: Schema.String },
   ClickedEdit: { messageId: Schema.String },
@@ -170,9 +192,8 @@ const NewMessages = {
   ChangedNewQuery: { value: Schema.String },
   LoadedPeople: { query: Schema.String, people: Schema.Array(PersonWithStatus) },
   ToggledPick: { person: PersonWithStatus },
-  ChangedNewTitle: { value: Schema.String },
   ChangedNewGroupName: { value: Schema.String },
-  SubmittedGroupChat: {},
+  ChangedNewRoomName: { value: Schema.String },
   SubmittedGroup: {},
   OpenedGroup: { groupId: Schema.String },
   ChangedBotField: {

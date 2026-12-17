@@ -188,3 +188,36 @@ describe("TurnEvent mapping", () => {
     expect(m.push(ev("provider-session.updated", {}))).toEqual([])
   })
 })
+
+describe("thread titles", () => {
+  const thread = (title: string, type = "thread.metadata-updated") => ev(type, { id: "th", title })
+  const titled = (title: string) => ({ _tag: "ThreadTitled", turnId: "t_1", title })
+
+  it("sends T3's generated title once per change, never its placeholder", () => {
+    const m = setup()
+    expect(m.push(thread("Nawah · #general thread 1"))).toEqual([])
+    expect(m.push(thread("Fix the deploy script"))).toEqual([titled("Fix the deploy script")])
+    expect(m.push(thread("Fix the deploy script", "thread.model-selection-updated"))).toEqual([])
+    expect(m.push(thread("Deploy script fix"))).toEqual([titled("Deploy script fix")])
+  })
+
+  it("reads the title of a snapshot, and sends it again if Nawah never got it", () => {
+    const m = makeTurnMapper("t_1", MSG)
+    const snap: T3ThreadItem = { kind: "snapshot", projection: { thread: { title: "Fix the deploy script" } } }
+    const [event] = m.push(snap)
+    expect(event).toEqual(titled("Fix the deploy script"))
+    expect(m.push(snap)).toEqual([])
+    m.forgetUndelivered()
+    expect(m.push(snap)).toEqual([titled("Fix the deploy script")])
+  })
+
+  it("still sends a title that arrives after the turn ended, and reports whether it saw one", () => {
+    const m = setup()
+    expect(m.titled()).toBe(false)
+    m.push(run("completed"))
+    expect(m.done()).toBe(true)
+    expect(m.push(thread("Nawah · x thread 1"))).toEqual([])
+    expect(m.push(thread("Fix the deploy script"))).toEqual([titled("Fix the deploy script")])
+    expect(m.titled()).toBe(true)
+  })
+})

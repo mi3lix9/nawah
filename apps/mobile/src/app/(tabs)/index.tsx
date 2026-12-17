@@ -7,6 +7,7 @@ import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-na
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { Avatar, Badge, BotBadge, Icon } from "../../components/ui.tsx"
+import { GroupAvatar } from "../../features/group/photo.tsx"
 import { useColors } from "../../theme.ts"
 
 /** The web's phone Home list (`apps/web/src/shell/HomeList.ts`): same rows, order, words and badges. */
@@ -25,7 +26,7 @@ export default function Home() {
         </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="New chat, group chat, Group or Bot"
+          accessibilityLabel="New chat, Group or Bot"
           onPress={() => router.push("/new")}
           style={[s.newButton, { backgroundColor: c.ink }]}
         >
@@ -67,8 +68,7 @@ export default function Home() {
 }
 
 const RowAvatar = ({ store, row }: { store: Store; row: HomeRow }) => {
-  if (row.type === "group")
-    return <Avatar name={row.group.name} color={colorFor(row.group.name)} shape="square" size={48} />
+  if (row.type === "group") return <GroupAvatar group={row.group} size={48} />
   const bot = row.members.bots[0]
   if (row.conversation.kind === "bot-chat" && bot) {
     return <Avatar name={bot.bot.displayName} color="#4f46e5" bot size={48} dot={botDot(store, bot)} />

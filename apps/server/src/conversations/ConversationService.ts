@@ -17,7 +17,7 @@ import { loadBots } from "../bots/rows.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "../messages/rows.ts"
 import { PeopleService } from "../people/PeopleService.ts"
-import { asMember, dedupe, newId, nonEmpty, now } from "../util.ts"
+import { asMember, dedupe, newId, now } from "../util.ts"
 
 export interface ConversationRow {
   readonly id: string
@@ -25,7 +25,6 @@ export interface ConversationRow {
   readonly roomId: string | null
   readonly groupId: string | null
   readonly botId: string | null
-  readonly title: string | null
   readonly lastSeq: number
   readonly lastMainSeq: number
   readonly lastMessageAt: number | null
@@ -33,7 +32,7 @@ export interface ConversationRow {
 }
 
 export const CONVERSATION_COLUMNS =
-  "c.id, c.kind, c.room_id, c.group_id, c.bot_id, c.title, c.last_seq, c.last_main_seq, c.last_message_at, c.created_at"
+  "c.id, c.kind, c.room_id, c.group_id, c.bot_id, c.last_seq, c.last_main_seq, c.last_message_at, c.created_at"
 
 export const toConversation = (r: ConversationRow): Conversation => ({
   id: r.id as ConversationId,
@@ -41,7 +40,6 @@ export const toConversation = (r: ConversationRow): Conversation => ({
   roomId: r.roomId as RoomId | null,
   groupId: r.groupId as GroupId | null,
   botId: r.botId as BotId | null,
-  title: r.title,
   createdAt: r.createdAt,
 })
 
@@ -71,11 +69,6 @@ export class ConversationService extends Context.Service<
     openChat(me: PersonId, other: PersonId): Effect.Effect<Conversation, NotFound | Invalid>
     /** The 1:1 between a person and a Bot, created on first use. The caller has checked the person may open it. */
     openBotChat(me: PersonId, botId: BotId): Effect.Effect<Conversation>
-    createGroupChat(
-      me: PersonId,
-      personIds: ReadonlyArray<PersonId>,
-      title: string | null,
-    ): Effect.Effect<Conversation, NotFound | Invalid>
     markRead(me: PersonId, conversationId: ConversationId, seq: number): Effect.Effect<void, NotFound | Forbidden>
   }
 >()("@nawah/server/conversations/ConversationService") {
@@ -156,7 +149,7 @@ export class ConversationService extends Context.Service<
             ORDER BY x.seq DESC LIMIT 1
           ) m WHERE ${sql.in("c.id", ids)}`
         const lastMessages = new Map((yield* loadMessages(sql, last)).map((m) => [m.conversationId as string, m]))
-        // Chats show the other person, bot-chats the Bot; group chats show nobody (SPEC contract).
+        // Chats show the other person, bot-chats the Bot.
         const others =
           ids.length === 0
             ? []
@@ -190,6 +183,7 @@ export class ConversationService extends Context.Service<
             id: string
             name: string
             ownerId: string
+            photoUpdatedAt: number | null
             createdAt: number
             rooms: number
             unreadRooms: number
@@ -197,7 +191,7 @@ export class ConversationService extends Context.Service<
             singleConversationId: string | null
             lastActivityAt: number
           }>`
-            SELECT g.id, g.name, g.owner_id, g.created_at,
+            SELECT g.id, g.name, g.owner_id, g.photo_updated_at, g.created_at,
                    count(*)::int AS rooms,
                    (count(*) FILTER (WHERE c.last_main_seq > p.last_read_seq))::int AS unread_rooms,
                    COALESCE(bool_or(p.last_mention_seq > p.last_read_seq), false) AS mentioned,
@@ -215,7 +209,13 @@ export class ConversationService extends Context.Service<
               at: g.lastActivityAt,
               row: {
                 type: "group",
-                group: { id: g.id as GroupId, name: g.name, ownerId: g.ownerId as PersonId, createdAt: g.createdAt },
+                group: {
+                  id: g.id as GroupId,
+                  name: g.name,
+                  ownerId: g.ownerId as PersonId,
+                  photoUpdatedAt: g.photoUpdatedAt,
+                  createdAt: g.createdAt,
+                },
                 unreadRooms: g.unreadRooms,
                 mentioned: g.mentioned,
                 singleRoomConversationId: g.rooms === 1 ? (g.singleConversationId as ConversationId) : null,
@@ -287,34 +287,6 @@ export class ConversationService extends Context.Service<
         return toConversation(row!)
       })
 
-      const createGroupChat = Effect.fn("ConversationService.createGroupChat")(function* (
-        me: PersonId,
-        personIds: ReadonlyArray<PersonId>,
-        title: string | null,
-      ) {
-        const others = dedupe(personIds).filter((p) => p !== me)
-        if (others.length < 2) return yield* new Invalid({ message: "A group chat needs at least 3 people" })
-        if (others.length > 49) return yield* new Invalid({ message: "A group chat has at most 50 people" })
-        if (!(yield* exists(others))) return yield* new NotFound({ what: "person", id: others.join(",") })
-        const id = newId("c") as ConversationId
-        const t = yield* now
-        const all = [me, ...others]
-        yield* sql
-          .withTransaction(
-            Effect.gen(function* () {
-              yield* sql`INSERT INTO conversations (id, kind, title, created_at) VALUES (${id}, 'group-chat', ${title}, ${t})`
-              yield* sql`INSERT INTO participants ${sql.insert(nonEmpty(all.map((m) => ({ conversation_id: id, member_id: m }))))}`
-            }),
-          )
-          .pipe(Effect.orDie)
-        yield* publishRows(all, id)
-        const [row] =
-          yield* sql<ConversationRow>`SELECT ${sql.unsafe(CONVERSATION_COLUMNS)} FROM conversations c WHERE c.id = ${id}`.pipe(
-            Effect.orDie,
-          )
-        return toConversation(row!)
-      })
-
       const markRead = Effect.fn("ConversationService.markRead")(function* (
         me: PersonId,
         conversationId: ConversationId,
@@ -340,7 +312,6 @@ export class ConversationService extends Context.Service<
         groupRow: (me, groupId) => homeRows(me, null, groupId).pipe(Effect.map((rows) => rows[0] ?? null)),
         openChat,
         openBotChat,
-        createGroupChat,
         markRead,
       })
     }),

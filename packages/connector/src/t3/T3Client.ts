@@ -44,9 +44,10 @@ export class T3Client extends Context.Service<
   T3Client,
   {
     readonly listProjects: Effect.Effect<ReadonlyArray<T3Project>, T3Error>
-    readonly createThread: (projectId: string, title: string) => Effect.Effect<string, T3Error>
+    /** `label` becomes a placeholder title (`<label> thread 1`) that T3 Code replaces once the first message has a `titleSeed`. */
+    readonly createThread: (projectId: string, label: string) => Effect.Effect<string, T3Error>
     /** Returns the id of the message it dispatched; pass it to `followThread`. */
-    readonly sendMessage: (threadId: string, text: string) => Effect.Effect<string, T3Error>
+    readonly sendMessage: (threadId: string, text: string, titleSeed?: string) => Effect.Effect<string, T3Error>
     /**
      * Events for the run that answers `messageId`. Ends after Completed, Failed or Stopped. A dropped
      * socket reconnects and replays from T3's snapshot; only a T3 that stays away fails the stream.
@@ -58,6 +59,11 @@ export class T3Client extends Context.Service<
       /** Pass the mapper of an earlier follow of this turn: T3 replays the thread, and only new events go out. */
       mapper?: TurnMapper,
     ) => Stream.Stream<TurnEvent, T3Error>
+    /**
+     * After the turn ended: events that carry only T3's generated title, until one arrives (or the
+     * caller stops listening). Ends quietly if the socket drops: a lost title is not worth a retry loop.
+     */
+    readonly watchTitle: (threadId: string, mapper: TurnMapper) => Stream.Stream<TurnEvent>
     readonly respond: (
       threadId: string,
       requestId: string,
@@ -145,7 +151,7 @@ const make = (config: T3Config): T3Client["Service"] => {
       projects.map((p) => ({ id: p.id, name: p.title, path: p.workspaceRoot }) as T3Project),
     ),
 
-    createThread: Effect.fn("T3Client.createThread")(function* (projectId, title) {
+    createThread: Effect.fn("T3Client.createThread")(function* (projectId, label) {
       const { projects, threads } = yield* shell
       const project = projects.find((p) => p.id === projectId)
       if (!project) return yield* new T3Error({ message: `T3 has no project ${projectId}.` })
@@ -162,7 +168,8 @@ const make = (config: T3Config): T3Client["Service"] => {
         creationSource: "server",
         threadId,
         projectId,
-        title,
+        // T3 replaces a title that ends in " thread <n>" (its placeholder rule) with a generated one.
+        title: `${label} thread 1`,
         modelSelection,
         // Tool use waits for the Bot owner's answer, which Nawah relays as `runtime-request.respond`.
         runtimeMode: "approval-required",
@@ -173,7 +180,7 @@ const make = (config: T3Config): T3Client["Service"] => {
       return threadId
     }),
 
-    sendMessage: Effect.fn("T3Client.sendMessage")(function* (threadId, text) {
+    sendMessage: Effect.fn("T3Client.sendMessage")(function* (threadId, text, titleSeed) {
       const messageId = newId("nawah-msg")
       yield* dispatch({
         type: "message.dispatch",
@@ -183,6 +190,7 @@ const make = (config: T3Config): T3Client["Service"] => {
         threadId,
         messageId,
         text,
+        ...(titleSeed ? { titleSeed } : {}),
         attachments: [],
         dispatchMode: { type: "start_immediately" },
       })
@@ -226,6 +234,13 @@ const make = (config: T3Config): T3Client["Service"] => {
           }
           return attempt(0)
         }),
+      ),
+
+    watchTitle: (threadId, mapper) =>
+      subscribeThread(threadId).pipe(
+        Stream.flatMap((item) => Stream.fromIterable(mapper.push(item))),
+        Stream.takeUntil((e) => e._tag === "ThreadTitled"),
+        Stream.catch(() => Stream.empty),
       ),
 
     respond: (threadId, requestId, decision) =>

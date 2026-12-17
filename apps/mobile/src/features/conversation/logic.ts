@@ -215,5 +215,31 @@ export const approvalCard = (store: Store, m: Message): ApprovalCardState => {
   }
 }
 
+/** Where a message sits: mine on the right, everyone else's (Bot replies too) on the left; approvals and steps stay cards. */
+export const bubbleSide = (m: Message, meId: string | null): "me" | "other" | "card" =>
+  m.kind === "approval" || m.kind === "bot-step" ? "card" : sameId(m.authorId, meId) ? "me" : "other"
+
 /** "3 replies" / "1 reply". */
 export const repliesWords = (n: number) => `${n} ${n === 1 ? "reply" : "replies"}`
+
+/** A thread's name: the one a member (or T3 Code) gave it, else its root's first line, else `fallback`. */
+export const threadName = (root: Message | undefined, fallback: string) =>
+  root?.threadTitle ??
+  (root?.deletedAt === null
+    ? root.body
+        .split("\n")
+        .map((l) => l.trim())
+        .find((l) => l !== "")
+    : undefined) ??
+  fallback
+
+/** The "N replies" row under a root: "Login bug · 3 replies" once the thread has a name. */
+export const repliesLabel = (m: Message) =>
+  m.threadTitle ? `${m.threadTitle} · ${repliesWords(m.replyCount)}` : repliesWords(m.replyCount)
+
+/** A rename as typed: trimmed, empty clears the name, at most 120 characters (`ThreadTitle`). */
+export const threadTitleInput = (v: string): { readonly title: string | null } | { readonly error: string } => {
+  const title = v.trim()
+  if (title.length > 120) return { error: "A thread name is at most 120 characters" }
+  return { title: title === "" ? null : title }
+}

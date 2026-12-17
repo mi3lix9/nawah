@@ -1,10 +1,12 @@
 import { Avatar, BotBadge, Button, IconButton, Sheet as SheetBox } from "@nawah/ui"
+import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model, type Sheet } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
-import { botDot, presenceOf } from "../../app/select.ts"
+import { botDot, botStateWords, presenceOf, presenceWords } from "../../app/select.ts"
 import { CommandBox } from "../me/view.ts"
+import { GroupAvatar } from "./photo.ts"
 
 type H = Html.H<Message>
 
@@ -19,6 +21,138 @@ const Header = (h: H, title: string) =>
       IconButton(h, { label: "Close", icon: "close" }).on("click", Message.ClosedSheet()),
     )
 
+const roleWords = { owner: "Owner", admin: "Admin", member: "Member" } as const
+
+const MemberRow = (
+  h: H,
+  name: string,
+  avatar: View.Input<Message>,
+  sub: string,
+  role: string | undefined,
+  extra?: View.Input<Message>,
+) =>
+  h.li
+    .attr("aria-label", name)
+    .class("flex items-center gap-3 py-1.5")
+    .children(
+      avatar,
+      h.span
+        .class("min-w-0 flex-1")
+        .children(
+          h.span.class("flex items-center gap-1.5 font-medium").children(name, extra ?? null),
+          h.span.class("block truncate text-xs text-[var(--muted)]").children(sub),
+        ),
+      role
+        ? h.span
+            .class(
+              "rounded-md px-1.5 py-0.5 text-xs font-semibold",
+              role === "Member" ? "text-[var(--muted)]" : "bg-[var(--accent-soft)] text-[var(--accent)]",
+            )
+            .children(role)
+        : null,
+    )
+
+const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSettings" }>) => {
+  const view = model.store.groups[s.groupId]
+  if (!view) return h.p.attr("role", "status").class("p-5 text-sm text-[var(--muted)]").children("Loading…")
+  const canEdit = view.me.role !== "member"
+  const roleOf = (id: string) => {
+    const role = view.members.find((m) => m.memberId === id)?.role
+    return role ? roleWords[role] : undefined
+  }
+  const name = s.name.trim()
+  const hasPhoto = view.group.photoUpdatedAt !== null
+  return h.div.class("flex flex-col gap-5 p-5").children(
+    h.section
+      .attr("aria-label", "Photo")
+      .class("flex items-center gap-4")
+      .children(
+        GroupAvatar(h, model, view.group, 72, `${view.group.name} photo`),
+        canEdit
+          ? h.div.class("flex flex-wrap gap-2").children(
+              h.label
+                .class(
+                  "inline-flex h-9 cursor-pointer items-center rounded-full border border-[var(--rule-strong)] px-4 text-sm font-semibold hover:bg-[var(--hover)] focus-within:outline-2 focus-within:outline-[var(--accent)]",
+                )
+                .children(
+                  "Change photo",
+                  h.input
+                    .attrs({ type: "file", accept: "image/*" })
+                    .class("sr-only")
+                    .value("")
+                    .on("change", ({ files }) => Message.PickedGroupPhoto({ files })),
+                ),
+              hasPhoto
+                ? Button(h, "ghost").class("h-9").on("click", Message.ClickedRemovePhoto()).children("Remove photo")
+                : null,
+            )
+          : null,
+      ),
+    s.error ? h.p.attr("role", "alert").class("rounded-xl bg-[var(--warn-soft)] p-3 text-sm").children(s.error) : null,
+    canEdit
+      ? h.form
+          .class("flex items-end gap-2")
+          .on("submit", Message.SubmittedGroupName(), { preventDefault: true })
+          .children(
+            h.label.class("flex flex-1 flex-col gap-1 text-sm font-medium").children(
+              "Name",
+              h.input
+                .attrs({ "aria-label": "Group name", maxlength: "80" })
+                .class(field)
+                .value(s.name)
+                .on("input", ({ value }) => Message.ChangedGroupName({ value })),
+            ),
+            Button(h, "primary")
+              .attrs({ type: "submit", "aria-label": "Save name" })
+              .disabled(
+                name === "" || name.length > 80 || name === view.group.name || model.ui.busy.includes(Busy.saveGroup),
+              )
+              .children("Save"),
+          )
+      : h.div.children(
+          h.p.class("text-sm font-medium text-[var(--muted)]").children("Name"),
+          h.p.class("text-[17px] font-semibold").children(view.group.name),
+        ),
+    h.section.attr("aria-label", "Members").children(
+      h.h3.class("mb-1 text-sm font-semibold").children("Members"),
+      !s.members
+        ? h.p.attr("role", "status").class("text-sm text-[var(--muted)]").children("Loading…")
+        : h.ul.class("flex flex-col").children(
+            s.members.people.map((p) =>
+              MemberRow(
+                h,
+                p.person.displayName,
+                Avatar(h, {
+                  name: p.person.displayName,
+                  color: p.person.avatarColor,
+                  size: 36,
+                  dot: presenceOf(model.store, p),
+                }),
+                `@${p.person.handle} · ${presenceWords(presenceOf(model.store, p))}`,
+                roleOf(p.person.id),
+              ),
+            ),
+            s.members.bots.map((b) =>
+              MemberRow(
+                h,
+                b.bot.displayName,
+                Avatar(h, {
+                  name: b.bot.displayName,
+                  color: "#4f46e5",
+                  bot: true,
+                  size: 36,
+                  dot: botDot(model.store, b),
+                }),
+                `@${b.bot.handle} · ${botStateWords(b.status.state, b.status.detail)}`,
+                roleOf(b.bot.id),
+                BotBadge(h),
+              ),
+            ),
+          ),
+    ),
+  )
+}
+
 const titleOf = (s: Sheet) =>
   s._tag === "Invite"
     ? "Invite people"
@@ -26,8 +160,8 @@ const titleOf = (s: Sheet) =>
       ? "Add room"
       : s._tag === "AddBot"
         ? "Add Bot"
-        : s._tag === "Members"
-          ? "Members"
+        : s._tag === "GroupSettings"
+          ? "Group settings"
           : s._tag === "ConfirmRevoke"
             ? `Revoke ${s.name}?`
             : "Bot settings"
@@ -126,44 +260,8 @@ const body = (h: H, model: Model, s: Sheet) => {
             ),
       )
     }
-    case "Members":
-      return h.div.class("p-5").children(
-        !s.members
-          ? h.p.attr("role", "status").class("text-sm text-[var(--muted)]").children("Loading…")
-          : h.ul.class("flex flex-col gap-1").children(
-              s.members.people.map((p) =>
-                h.li
-                  .key(p.person.id)
-                  .class("flex items-center gap-3 py-1.5")
-                  .children(
-                    Avatar(h, {
-                      name: p.person.displayName,
-                      color: p.person.avatarColor,
-                      size: 36,
-                      dot: presenceOf(model.store, p),
-                    }),
-                    h.span.class("font-medium").children(p.person.displayName),
-                    h.span.class("text-sm text-[var(--muted)]").children(`@${p.person.handle}`),
-                  ),
-              ),
-              s.members.bots.map((b) =>
-                h.li
-                  .key(b.bot.id)
-                  .class("flex items-center gap-3 py-1.5")
-                  .children(
-                    Avatar(h, {
-                      name: b.bot.displayName,
-                      color: "#4f46e5",
-                      bot: true,
-                      size: 36,
-                      dot: botDot(model.store, b),
-                    }),
-                    h.span.class("font-medium").children(b.bot.displayName),
-                    BotBadge(h),
-                  ),
-              ),
-            ),
-      )
+    case "GroupSettings":
+      return GroupSettings(h, model, s)
     case "BotSettings": {
       const rules = model.store.rules[s.botId] ?? []
       return h.div.class("flex flex-col gap-4 p-5").children(

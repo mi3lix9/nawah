@@ -1,5 +1,5 @@
 import { isBotMember, type RoomWithUnread } from "@nawah/contracts"
-import { Avatar, Badge, colorFor, Icon } from "@nawah/ui"
+import { Badge, Icon } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
@@ -7,6 +7,7 @@ import { AppRoute, roomHref } from "../app/route.ts"
 import { openConversationId, orderedRooms } from "../app/select.ts"
 import type { GroupView } from "@nawah/client"
 import { GroupMenu, GroupMenuButton } from "../features/group/menu.ts"
+import { GroupAvatar } from "../features/group/photo.ts"
 
 type H = Html.H<Message>
 
@@ -51,7 +52,7 @@ export const RoomsSidebar = (h: H, model: Model, view: GroupView) => {
         .attrs({ href: AppRoute.Home.href(), "aria-label": "Back to chats" })
         .class("-ml-1 inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-[var(--hover)] md:hidden")
         .children(Icon(h, "back", 20)),
-      Avatar(h, { name: view.group.name, color: colorFor(view.group.name), shape: "square", size: 40 }),
+      GroupAvatar(h, model, view.group, 40),
       h.div
         .class("min-w-0 flex-1")
         .children(

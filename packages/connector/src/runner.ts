@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect"
+import { Duration, Effect, Fiber, Stream } from "effect"
 import type { CommandResult, ConnectorCommand, TurnEvent } from "@nawah/contracts"
 import { makeTurnMapper, type TurnMapper } from "./t3/mapEvents.ts"
 import { T3Client } from "./t3/T3Client.ts"
@@ -24,6 +24,9 @@ export interface TurnRecord {
 }
 export type Turns = Map<string, TurnRecord>
 
+/** T3 names a thread in parallel with the run (up to ~45 s, its INITIAL_TITLE_TIMEOUT): listen this long after the turn. */
+const TITLE_WATCH = Duration.seconds(60)
+
 /**
  * Handles server commands for one Nawah session. Every command gets exactly one `result`;
  * each StartTurn also starts one follower fiber that streams that turn's events. Followers live in
@@ -32,11 +35,28 @@ export type Turns = Map<string, TurnRecord>
  * again if the earlier session's follower did not finish it.
  * A done turn keeps only its ids (a few dozen bytes) until the connector restarts.
  */
-export const makeRunner = (turns: Turns = new Map()) =>
+export const makeRunner = (turns: Turns = new Map(), titleWatch: Duration.Input = TITLE_WATCH) =>
   Effect.gen(function* () {
     const t3 = yield* T3Client
     const scope = yield* Effect.scope
     const live = new Set<string>()
+    /** One title watcher per T3 thread; a newer one replaces the older. */
+    const watching = new Map<string, Fiber.Fiber<void>>()
+
+    const watchTitle = (threadId: string, mapper: TurnMapper, sink: NawahSink) =>
+      Effect.gen(function* () {
+        if (mapper.titled()) return
+        const older = watching.get(threadId)
+        if (older) yield* Fiber.interrupt(older)
+        const fiber = yield* t3.watchTitle(threadId, mapper).pipe(
+          Stream.runForEach((e) => sink.turnEvent(e).pipe(Effect.tap(() => Effect.sync(() => mapper.delivered(e))))),
+          Effect.timeout(titleWatch),
+          Effect.ignore,
+          Effect.ensuring(Effect.sync(() => void (watching.get(threadId) === fiber && watching.delete(threadId)))),
+          Effect.forkIn(scope),
+        )
+        watching.set(threadId, fiber)
+      })
 
     const follow = (turnId: string, record: TurnRecord, mapper: TurnMapper, sink: NawahSink) => {
       live.add(turnId)
@@ -50,6 +70,7 @@ export const makeRunner = (turns: Turns = new Map()) =>
         Stream.runForEach((e) => sink.turnEvent(e).pipe(Effect.tap(() => Effect.sync(() => mapper.delivered(e))))),
         // Only a turn whose end reached Nawah is done; if the socket went first, a replay follows it again.
         Effect.tap(() => Effect.sync(() => void (record.mapper = null))),
+        Effect.tap(() => watchTitle(record.threadId, mapper, sink)),
         Effect.ignore,
         Effect.ensuring(Effect.sync(() => live.delete(turnId))),
         Effect.forkIn(scope),
@@ -71,7 +92,7 @@ export const makeRunner = (turns: Turns = new Map()) =>
         let threadId: string | null = cmd.t3ThreadId
         const outcome = yield* Effect.gen(function* () {
           threadId ??= yield* t3.createThread(cmd.projectId, cmd.title)
-          const messageId = yield* t3.sendMessage(threadId, cmd.text)
+          const messageId = yield* t3.sendMessage(threadId, cmd.text, cmd.titleSeed)
           const mapper = makeTurnMapper(cmd.turnId, messageId)
           const record: TurnRecord = { threadId, messageId, mapper }
           turns.set(cmd.turnId, record)

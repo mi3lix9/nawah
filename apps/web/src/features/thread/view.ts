@@ -2,7 +2,7 @@ import { Button, IconButton } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model } from "../../app/model.ts"
-import { botOwnerId } from "../../app/select.ts"
+import { botOwnerId, fitThreadWidth, rootOf, threadName } from "../../app/select.ts"
 import { sameId } from "@nawah/client"
 import { Composer, MessageList, MessageRow, PendingRow } from "../conversation/view.ts"
 import { pendingIn, threadKey } from "../conversation/update.ts"
@@ -14,9 +14,7 @@ type H = Html.H<Message>
  * Old data, where the root is a Bot reply with its steps under it, reads as a Task.
  */
 export const ThreadPanel = (h: H, model: Model, rootId: string) => {
-  const root = Object.values(model.store.messages)
-    .flat()
-    .find((m) => m.id === rootId)
+  const root = rootOf(model)
   const replies = model.store.threads[rootId]
   const isTask = root?.kind === "bot-reply"
   const conv = root ? model.store.conversations[root.conversationId] : undefined
@@ -32,12 +30,60 @@ export const ThreadPanel = (h: H, model: Model, rootId: string) => {
         m.botTurnId !== null &&
         sameId(botOwnerId(model.store, m.authorId), model.store.me?.person.id),
     )
+  // Fitted again here: opening a Group's rooms or widening the list takes space after the width was set.
+  const width = fitThreadWidth(model, model.ui.threadWidth)
   return h.aside
     .attrs({ "aria-label": isTask ? "Task" : "Thread", "data-pane": "thread" })
-    .class("flex min-h-0 w-[380px] shrink-0 flex-col border-l border-[var(--rule)] bg-[var(--bg)]")
+    .class("relative flex min-h-0 shrink-0 flex-col border-l border-[var(--rule)] bg-[var(--bg)]")
+    .style({ width: `${width}px` })
     .children(
+      h.div
+        .attrs({
+          role: "separator",
+          tabindex: "0",
+          "aria-orientation": "vertical",
+          "aria-label": "Resize the thread",
+          "aria-valuenow": String(width),
+          "aria-valuemin": "320",
+        })
+        .class(
+          "absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize hover:bg-[var(--accent-soft)] max-md:hidden",
+          model.ui.threadDrag && "bg-[var(--accent-soft)]",
+        )
+        .on("pointerdown", ({ x }) => Message.StartedThreadDrag({ x }))
+        .on("keydown", (k) =>
+          k.key === "ArrowLeft"
+            ? Message.NudgedThreadEdge({ by: 20 })
+            : k.key === "ArrowRight"
+              ? Message.NudgedThreadEdge({ by: -20 })
+              : undefined,
+        ),
       h.header.class("flex items-center gap-2 border-b border-[var(--rule)] px-4 py-3").children(
-        h.h2.class("flex-1 text-[17px] font-semibold").children(isTask ? "Task" : "Thread"),
+        model.ui.threadRename !== null && root
+          ? h.form
+              .class("flex min-w-0 flex-1 items-center gap-1")
+              .on("submit", Message.SubmittedThreadTitle(), { preventDefault: true })
+              .children(
+                h.input
+                  .attrs({ "aria-label": "Thread name", maxlength: "120" })
+                  .class(
+                    "h-8 min-w-0 flex-1 rounded-lg border border-[var(--rule-strong)] bg-[var(--bg)] px-2 text-[15px] outline-none focus:border-[var(--accent)]",
+                  )
+                  .value(model.ui.threadRename)
+                  .on("input", ({ value }) => Message.ChangedThreadTitle({ value })),
+                IconButton(h, { label: "Save name", icon: "check" })
+                  .attr("type", "submit")
+                  .disabled(model.ui.threadRename.trim().length > 120),
+              )
+          : [
+              h.h2
+                .class("min-w-0 flex-1 truncate text-[17px] font-semibold")
+                .attr("title", root ? threadName(root) : undefined)
+                .children(root ? threadName(root) || (isTask ? "Task" : "Thread") : isTask ? "Task" : "Thread"),
+              root
+                ? IconButton(h, { label: "Rename thread", icon: "edit" }).on("click", Message.ClickedRenameThread())
+                : null,
+            ],
         running?.botTurnId
           ? Button(h, "danger")
               .class("h-8 px-3")

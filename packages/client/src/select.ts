@@ -156,8 +156,6 @@ export const unreadInbox = (store: Store) => store.inbox.filter((i) => i.readAt 
 
 export const homeRowTitle = (row: HomeRow) => {
   if (row.type === "group") return row.group.name
-  const c = row.conversation
-  if (c.kind === "group-chat") return c.title ?? "Group chat"
   return row.members.bots[0]?.bot.displayName ?? row.members.people[0]?.person.displayName ?? "Chat"
 }
 
@@ -186,7 +184,7 @@ export const homeRowPreview = (
   if (st?.state === "working") return { text: botStateWords(st.state, st.detail), tone: "accent" }
   const m = row.lastMessage
   if (!m) return { text: "No messages yet", tone: "muted" }
-  // Group chat rows carry no members (contract), so an unknown author shows the text alone.
+  // An author not in the directory shows the text alone.
   const author = sameId(m.authorId, store.me?.person.id) ? "You" : dir.get(m.authorId)?.name.split(" ")[0]
   const text = m.deletedAt ? "Message deleted" : m.body || (m.streaming ? "Writing…" : "")
   return {

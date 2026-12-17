@@ -2,6 +2,7 @@ import {
   Conflict,
   Forbidden,
   Invalid,
+  MAX_PHOTO_BYTES,
   NotFound,
   type BotId,
   type ConversationId,
@@ -9,6 +10,7 @@ import {
   type Group,
   type GroupId,
   type GroupMember,
+  type GroupPhoto,
   type GroupRole,
   type Invite,
   type InvitePreview,
@@ -24,12 +26,14 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
-import { asMember, asPerson, newId, now } from "../util.ts"
+import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
+import { PhotoStore, photoType } from "./PhotoStore.ts"
 
 interface GroupRow {
   readonly id: string
   readonly name: string
   readonly ownerId: string
+  readonly photoUpdatedAt: number | null
   readonly createdAt: number
 }
 interface SectionRow {
@@ -59,6 +63,7 @@ const toGroup = (r: GroupRow): Group => ({
   id: r.id as GroupId,
   name: r.name,
   ownerId: r.ownerId as PersonId,
+  photoUpdatedAt: r.photoUpdatedAt,
   createdAt: r.createdAt,
 })
 const toSection = (r: SectionRow): Section => ({
@@ -84,6 +89,7 @@ const toMember = (r: MemberRow): GroupMember => ({
   joinedAt: r.joinedAt,
 })
 
+const GROUP_COLUMNS = "id, name, owner_id, photo_updated_at, created_at"
 const ROOM_COLUMNS = "r.id, r.group_id, r.section_id, r.conversation_id, r.name, r.topic, r.position, r.kind"
 const MEMBER_CAP = 500
 const INVITE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
@@ -93,7 +99,20 @@ const inviteCode = () =>
 export class GroupService extends Context.Service<
   GroupService,
   {
-    create(me: PersonId, name: string, firstRoomName: string): Effect.Effect<{ group: Group; room: Room }>
+    create(
+      me: PersonId,
+      name: string,
+      firstRoomName: string,
+      memberIds: ReadonlyArray<PersonId>,
+    ): Effect.Effect<{ group: Group; room: Room }, NotFound | Invalid>
+    update(me: PersonId, groupId: GroupId, name: string): Effect.Effect<Group, NotFound | Forbidden>
+    /** `null` removes the photo. */
+    setPhoto(
+      me: PersonId,
+      groupId: GroupId,
+      photo: GroupPhoto | null,
+    ): Effect.Effect<Group, NotFound | Forbidden | Invalid>
+    photo(me: PersonId, groupId: GroupId): Effect.Effect<GroupPhoto, NotFound | Forbidden>
     get(
       me: PersonId,
       groupId: GroupId,
@@ -151,6 +170,7 @@ export class GroupService extends Context.Service<
       const sql = yield* SqlClient.SqlClient
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
+      const store = yield* PhotoStore
 
       const roleOf = (groupId: GroupId, memberId: string) =>
         sql<{
@@ -162,7 +182,7 @@ export class GroupService extends Context.Service<
 
       /** NotFound if the Group doesn't exist, Forbidden if not a member (or not an admin when `admin`). */
       const requireRole = Effect.fnUntraced(function* (groupId: GroupId, me: PersonId, admin: boolean) {
-        const [g] = yield* sql<GroupRow>`SELECT id, name, owner_id, created_at FROM groups WHERE id = ${groupId}`.pipe(
+        const [g] = yield* sql<GroupRow>`SELECT ${sql.unsafe(GROUP_COLUMNS)} FROM groups WHERE id = ${groupId}`.pipe(
           Effect.orDie,
         )
         if (!g) return yield* new NotFound({ what: "group", id: groupId })
@@ -181,7 +201,7 @@ export class GroupService extends Context.Service<
         )
 
       const snapshot = Effect.fnUntraced(function* (groupId: GroupId) {
-        const [g] = yield* sql<GroupRow>`SELECT id, name, owner_id, created_at FROM groups WHERE id = ${groupId}`
+        const [g] = yield* sql<GroupRow>`SELECT ${sql.unsafe(GROUP_COLUMNS)} FROM groups WHERE id = ${groupId}`
         const sections =
           yield* sql<SectionRow>`SELECT id, group_id, name, position FROM sections WHERE group_id = ${groupId} ORDER BY position`
         const rooms =
@@ -192,6 +212,7 @@ export class GroupService extends Context.Service<
       const publishGroup = Effect.fnUntraced(function* (groupId: GroupId) {
         const snap = yield* snapshot(groupId)
         yield* events.publish(yield* memberPersons(groupId), { _tag: "GroupChanged", ...snap })
+        return snap.group
       })
 
       const publishHomeRow = (personId: PersonId, groupId: GroupId) =>
@@ -200,6 +221,13 @@ export class GroupService extends Context.Service<
           .pipe(
             Effect.flatMap((row) => (row ? events.publish([personId], { _tag: "HomeRowUpserted", row }) : Effect.void)),
           )
+
+      /** The Group's name or photo changed: its people get the Group and their home rows. */
+      const publishChange = Effect.fnUntraced(function* (groupId: GroupId) {
+        const group = yield* publishGroup(groupId)
+        yield* Effect.forEach(yield* memberPersons(groupId), (p) => publishHomeRow(p, groupId), { discard: true })
+        return group
+      })
 
       const nameTaken = (groupId: GroupId, name: string, exceptRoom: RoomId | null) =>
         sql`SELECT 1 FROM rooms WHERE group_id = ${groupId} AND name = ${name} AND id IS DISTINCT FROM ${exceptRoom}`.pipe(
@@ -236,21 +264,85 @@ export class GroupService extends Context.Service<
         return toRoom(row!)
       })
 
-      const create = Effect.fn("GroupService.create")(function* (me: PersonId, name: string, firstRoomName: string) {
+      const create = Effect.fn("GroupService.create")(function* (
+        me: PersonId,
+        name: string,
+        firstRoomName: string,
+        memberIds: ReadonlyArray<PersonId>,
+      ) {
+        const others = dedupe(memberIds).filter((p) => p !== me)
+        if (others.length > 49) return yield* new Invalid({ message: "A Group made with people has at most 50" })
+        if (others.length > 0) {
+          const found = new Set(
+            (yield* sql<{ id: string }>`SELECT id FROM people WHERE ${sql.in("id", others)}`.pipe(Effect.orDie)).map(
+              (r) => r.id,
+            ),
+          )
+          const missing = others.filter((p) => !found.has(p))
+          if (missing.length > 0) return yield* new NotFound({ what: "person", id: missing.join(",") })
+        }
         const t = yield* now
         const groupId = newId("g") as GroupId
         const room = yield* sql
           .withTransaction(
             Effect.gen(function* () {
               yield* sql`INSERT INTO groups (id, name, owner_id, created_at) VALUES (${groupId}, ${name}, ${me}, ${t})`
-              yield* sql`INSERT INTO group_members (group_id, member_id, role, joined_at) VALUES (${groupId}, ${me}, 'owner', ${t})`
+              yield* sql`INSERT INTO group_members ${sql.insert(
+                nonEmpty([
+                  { group_id: groupId, member_id: me, role: "owner", joined_at: t },
+                  ...others.map((m) => ({ group_id: groupId, member_id: m, role: "member", joined_at: t })),
+                ]),
+              )}`
               return yield* insertRoom(groupId, firstRoomName, null, null)
             }),
           )
           .pipe(Effect.orDie)
         const snap = yield* snapshot(groupId)
-        yield* publishHomeRow(me, groupId)
+        yield* Effect.forEach([me, ...others], (p) => publishHomeRow(p, groupId), { discard: true })
         return { group: snap.group, room }
+      })
+
+      const update = Effect.fn("GroupService.update")(function* (me: PersonId, groupId: GroupId, name: string) {
+        yield* requireRole(groupId, me, true)
+        yield* sql`UPDATE groups SET name = ${name} WHERE id = ${groupId}`.pipe(Effect.orDie)
+        return yield* publishChange(groupId)
+      })
+
+      const photoKey = (groupId: GroupId) => `groups/${groupId}`
+
+      const setPhoto = Effect.fn("GroupService.setPhoto")(function* (
+        me: PersonId,
+        groupId: GroupId,
+        photo: GroupPhoto | null,
+      ) {
+        yield* requireRole(groupId, me, true)
+        if (photo === null) {
+          yield* store.remove(photoKey(groupId))
+          yield* sql`UPDATE groups SET photo_updated_at = NULL WHERE id = ${groupId}`.pipe(Effect.orDie)
+        } else {
+          if (!store.enabled) return yield* new Invalid({ message: "Group photos need a bucket (S3_*)" })
+          const bytes = Buffer.from(photo.data, "base64")
+          if (bytes.length === 0 || bytes.length > MAX_PHOTO_BYTES)
+            return yield* new Invalid({ message: `A photo is at most ${MAX_PHOTO_BYTES / 1024} KB` })
+          // The announced type must match the bytes: the client's word isn't enough.
+          if (photoType(bytes) !== photo.contentType)
+            return yield* new Invalid({ message: `The photo is not a ${photo.contentType} image` })
+          yield* store.put(photoKey(groupId), bytes)
+          const t = yield* now
+          // Strictly increasing, since clients cache the photo by this value.
+          yield* sql`UPDATE groups SET photo_updated_at = GREATEST(COALESCE(photo_updated_at, 0) + 1, ${t}) WHERE id = ${groupId}`.pipe(
+            Effect.orDie,
+          )
+        }
+        return yield* publishChange(groupId)
+      })
+
+      const photo = Effect.fn("GroupService.photo")(function* (me: PersonId, groupId: GroupId) {
+        const { group } = yield* requireRole(groupId, me, false)
+        const bytes = group.photoUpdatedAt === null ? null : yield* store.get(photoKey(groupId))
+        const contentType = bytes && photoType(bytes)
+        if (!bytes || !contentType) return yield* new NotFound({ what: "photo", id: groupId })
+        return { contentType, data: Buffer.from(bytes).toString("base64") } satisfies GroupPhoto
       })
 
       const get = Effect.fn("GroupService.get")(function* (me: PersonId, groupId: GroupId) {
@@ -406,7 +498,7 @@ export class GroupService extends Context.Service<
       const previewInvite = Effect.fn("GroupService.previewInvite")(function* (code: string) {
         const inv = yield* loadInvite(code)
         const [g] =
-          yield* sql<GroupRow>`SELECT id, name, owner_id, created_at FROM groups WHERE id = ${inv.groupId}`.pipe(
+          yield* sql<GroupRow>`SELECT ${sql.unsafe(GROUP_COLUMNS)} FROM groups WHERE id = ${inv.groupId}`.pipe(
             Effect.orDie,
           )
         const [{ n }] = (yield* sql<{
@@ -506,6 +598,9 @@ export class GroupService extends Context.Service<
 
       return GroupService.of({
         create,
+        update,
+        setPhoto,
+        photo,
         get,
         members,
         createSection,

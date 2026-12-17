@@ -1,6 +1,5 @@
 // Screen headers, as the web's phone layout draws them: back, avatar, title, a second line.
 import { botStateWords, customOf, presenceOf, presenceWords, sameId, type ConversationView } from "@nawah/client"
-import { colorFor } from "@nawah/ui/names"
 import { router } from "expo-router"
 import { type ReactNode, useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
@@ -59,35 +58,23 @@ const Titles = ({
   )
 }
 
-/** Chat and group chat headers (a room has its own screen). */
+/** Chat header (a room has its own screen, a Bot chat its own header). */
 export const ConversationHeader = ({ view }: { view: ConversationView | undefined }) => {
   const { store } = useSessionState()
-  if (!view) return <Header>{null}</Header>
-  const c = view.conversation
-  if (c.kind === "chat") {
-    const other = view.members.people.find((p) => !sameId(p.person.id, store.me?.person.id))
-    const presence = other ? presenceOf(store, other) : "offline"
-    const custom = other ? customOf(store, other) : null
-    return (
-      <Header>
-        {other ? (
-          <Avatar name={other.person.displayName} color={other.person.avatarColor} size={40} dot={presence} />
-        ) : null}
-        <Titles
-          title={other?.person.displayName ?? "Chat"}
-          sub={[presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
-            .filter(Boolean)
-            .join(" · ")}
-        />
-      </Header>
-    )
-  }
+  if (view?.conversation.kind !== "chat") return <Header>{null}</Header>
+  const other = view.members.people.find((p) => !sameId(p.person.id, store.me?.person.id))
+  const presence = other ? presenceOf(store, other) : "offline"
+  const custom = other ? customOf(store, other) : null
   return (
     <Header>
-      <Avatar name={c.title ?? "Group chat"} color={colorFor(c.title ?? "g")} size={40} />
+      {other ? (
+        <Avatar name={other.person.displayName} color={other.person.avatarColor} size={40} dot={presence} />
+      ) : null}
       <Titles
-        title={c.title ?? "Group chat"}
-        sub={view.members.people.map((p) => p.person.displayName.split(" ")[0]).join(", ")}
+        title={other?.person.displayName ?? "Chat"}
+        sub={[presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
+          .filter(Boolean)
+          .join(" · ")}
       />
     </Header>
   )
@@ -128,22 +115,35 @@ export const BotHeader = ({ view, onNewThread }: { view: ConversationView; onNew
   )
 }
 
+/** A thread's name; tapping it opens the thread menu (Rename). */
 export const ThreadHeader = ({
   title,
   stop,
   onNewThread,
+  onRename,
 }: {
   title: string
   stop: { botId: string; turnId: string } | null
   onNewThread: (() => void) | null
+  onRename: (() => void) | null
 }) => {
   const c = useColors()
   const actions = useActions()
   return (
     <Header>
-      <Text accessibilityRole="header" style={[s.title, s.titles, { color: c.ink }]}>
-        {title}
-      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Thread menu"
+        accessibilityHint="Rename this thread"
+        disabled={!onRename}
+        onPress={onRename ?? undefined}
+        style={[s.titles, s.line]}
+      >
+        <Text accessibilityRole="header" numberOfLines={1} style={[s.title, { color: c.ink }]}>
+          {title}
+        </Text>
+        {onRename ? <Icon name="chevronDown" size={16} color={c.muted} /> : null}
+      </Pressable>
       {onNewThread ? <HeaderButton label="New thread" icon="plus" onPress={onNewThread} /> : null}
       {stop ? <StopButton onPress={() => void actions.stop(stop.botId, stop.turnId)} /> : null}
     </Header>

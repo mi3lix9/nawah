@@ -63,7 +63,7 @@ const program = Effect.gen(function* () {
   const created = yield* step(
     "create a Group with two rooms",
     Effect.gen(function* () {
-      const { group, room } = yield* a["groups.create"]({ name: "Team", firstRoomName: "general" })
+      const { group, room } = yield* a["groups.create"]({ name: "Team", firstRoomName: "general", memberIds: [] })
       const room2 = yield* a["groups.createRoom"]({ groupId: group.id, name: "random", sectionId: null, topic: null })
       const g = yield* a["groups.get"]({ groupId: group.id })
       yield* check(g.rooms.length === 2, "expected 2 rooms")

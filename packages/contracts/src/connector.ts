@@ -44,7 +44,10 @@ export const ConnectorCommand = Schema.Union([
     projectId: T3ProjectId,
     /** null: create a T3 thread first and report its id in the result. */
     t3ThreadId: Schema.NullOr(T3ThreadId),
+    /** A label for the new T3 thread; T3 Code replaces it with a generated title. */
     title: Schema.String,
+    /** What T3 Code writes the generated title from: the trigger text, short. Sent with the first message only. */
+    titleSeed: Schema.optional(Schema.String),
     text: Schema.String,
   }),
   Schema.TaggedStruct("Respond", {
@@ -85,6 +88,8 @@ export const TurnEvent = Schema.Union([
   Schema.TaggedStruct("Completed", { turnId: TurnId, text: Schema.String }),
   Schema.TaggedStruct("Failed", { turnId: TurnId, reason: Schema.String }),
   Schema.TaggedStruct("Stopped", { turnId: TurnId }),
+  /** T3 Code generated (or changed) the title of the turn's T3 thread. The server names the Nawah thread with it unless a member already renamed it. */
+  Schema.TaggedStruct("ThreadTitled", { turnId: TurnId, title: Schema.String }),
 ])
 export type TurnEvent = typeof TurnEvent.Type
 

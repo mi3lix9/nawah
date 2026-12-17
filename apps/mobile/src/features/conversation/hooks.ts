@@ -175,6 +175,7 @@ export const useActions = () => {
     )
   return {
     send,
+    upsert,
     retry: (clientId: string) => {
       const p = pendingStore.get(clientId)
       if (p) void send(p)

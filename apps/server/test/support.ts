@@ -10,6 +10,7 @@ import { dbLayer } from "../src/db/Db.ts"
 import { ConversationService } from "../src/conversations/ConversationService.ts"
 import { LiveEvents } from "../src/events/LiveEvents.ts"
 import { GroupService } from "../src/groups/GroupService.ts"
+import { PhotoStore } from "../src/groups/PhotoStore.ts"
 
 /** A fresh database in the shared container, so test files never see each other's rows or cluster state. */
 const freshDatabaseUrl = Effect.gen(function* () {
@@ -22,14 +23,19 @@ const freshDatabaseUrl = Effect.gen(function* () {
 }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(inject("pgUri")), maxConnections: 1 })))
 
 /** The whole app (services, entities, single-runner cluster) on a fresh database. */
-export const TestApp = Layer.unwrap(
-  Effect.map(freshDatabaseUrl, (url) =>
-    makeAppLayer(dbLayer(url), {
-      // Tests move the TestClock by minutes; the cluster must not think its shard locks expired meanwhile.
-      shardingConfig: { shardLockRefreshInterval: "1 hour", shardLockExpiration: "7 days" },
-    }),
-  ),
-)
+export const makeTestApp = (photos: Layer.Layer<PhotoStore>) =>
+  Layer.unwrap(
+    Effect.map(freshDatabaseUrl, (url) =>
+      makeAppLayer(dbLayer(url), {
+        photos,
+        // Tests move the TestClock by minutes; the cluster must not think its shard locks expired meanwhile.
+        shardingConfig: { shardLockRefreshInterval: "1 hour", shardLockExpiration: "7 days" },
+      }),
+    ),
+  )
+
+/** The test app with an in-memory photo bucket. */
+export const TestApp = makeTestApp(PhotoStore.layerMemory)
 
 let counter = 0
 /** Signs up a person; handles are unique per call. */
@@ -72,7 +78,7 @@ export const groupWith = (names: ReadonlyArray<string>, rooms: ReadonlyArray<str
     const groups = yield* GroupService
     const people = yield* Effect.forEach(names, person)
     const owner = people[0]!
-    const { group, room } = yield* groups.create(owner.id, "Team", rooms[0]!)
+    const { group, room } = yield* groups.create(owner.id, "Team", rooms[0]!, [])
     const extra = yield* Effect.forEach(rooms.slice(1), (r) => groups.createRoom(owner.id, group.id, r, null, null))
     for (const other of people.slice(1)) {
       const invite = yield* groups.createInvite(owner.id, group.id, 3_600_000, null)

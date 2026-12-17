@@ -56,7 +56,7 @@ const roomWorld = (replyIn: "mention" | "mention-or-reply" = "mention") =>
     const w = yield* botWorld(replyIn)
     const groups = yield* GroupService
     const ben = yield* person("ben")
-    const { group, room } = yield* groups.create(w.owner.id, "Team", "general")
+    const { group, room } = yield* groups.create(w.owner.id, "Team", "general", [])
     const invite = yield* groups.createInvite(w.owner.id, group.id, 3_600_000, null)
     yield* groups.join(ben.id, invite.code)
     yield* groups.addBot(w.owner.id, group.id, w.bot.id)
@@ -83,6 +83,98 @@ const threadKnown = (botId: BotId) =>
   )
 
 it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
+  it.effect("T3's title names the Bot's thread and sends the trigger as titleSeed; a member's name wins", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake } = yield* botWorld()
+      const messages = yield* MessageService
+      const hello = yield* send(owner.id, chat.id, "deploy failed")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      expect(fake.starts()[0]).toMatchObject({ titleSeed: "deploy failed" })
+      const titled =
+        (title: string) =>
+        (turnId: TurnId): TurnEvent => ({ _tag: "ThreadTitled", turnId, title })
+      yield* fake.emit(bot.id, titled("Fix the deploy"))
+      yield* settle(bot.id)
+      expect((yield* thread(owner, hello.id)).root.threadTitle).toBe("Fix the deploy")
+      yield* messages.rename(owner.id, hello.id, "Mine")
+      yield* fake.emit(bot.id, titled("T3 renamed it"))
+      yield* settle(bot.id)
+      expect((yield* thread(owner, hello.id)).root.threadTitle).toBe("Mine")
+    }),
+  )
+
+  it.effect("the titleSeed goes out again while no turn of the thread has completed", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake } = yield* botWorld()
+      const one = yield* send(owner.id, chat.id, "deploy failed")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      yield* fake.emit(bot.id, (turnId) => ({ _tag: "Failed", turnId, reason: "T3 crashed" }))
+      yield* waitFor(turnStates(bot.id), (s) => s.join() === "failed")
+      yield* send(owner.id, chat.id, "try again", { threadRootId: one.id })
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 2,
+      )
+      expect(fake.starts()[1]).toMatchObject({ t3ThreadId: "t3-thread-1", titleSeed: "deploy failed" })
+      yield* fake.emit(bot.id, done("ok"))
+      yield* waitFor(turnStates(bot.id), (s) => s.join() === "failed,completed")
+      yield* send(owner.id, chat.id, "and more", { threadRootId: one.id })
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 3,
+      )
+      expect(fake.starts()[2]).not.toHaveProperty("titleSeed")
+    }),
+  )
+
+  it.effect("a title that arrives after the turn ended still names the thread; one for an unknown turn does not", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake } = yield* botWorld()
+      const hello = yield* send(owner.id, chat.id, "deploy failed")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      yield* fake.emit(bot.id, done("ok"))
+      yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
+      const titled =
+        (title: string, turn?: string) =>
+        (turnId: TurnId): TurnEvent => ({ _tag: "ThreadTitled", turnId: (turn ?? turnId) as TurnId, title })
+      yield* fake.emit(bot.id, titled("Not mine", "t_unknown"))
+      yield* settle(bot.id)
+      expect((yield* thread(owner, hello.id)).root.threadTitle).toBeNull()
+      yield* fake.emit(bot.id, titled("Fix the deploy"))
+      yield* settle(bot.id)
+      expect((yield* thread(owner, hello.id)).root.threadTitle).toBe("Fix the deploy")
+    }),
+  )
+
+  it.effect("another Bot's turn id can't title this Bot's thread", () =>
+    Effect.gen(function* () {
+      const mine = yield* botWorld()
+      const other = yield* botWorld()
+      const hello = yield* send(mine.owner.id, mine.chat.id, "hi")
+      const theirs = yield* send(other.owner.id, other.chat.id, "hey")
+      yield* until(
+        () => other.fake.starts().length,
+        (n) => n === 1,
+      )
+      const foreign = other.fake.starts()[0]!.turnId
+      yield* (yield* Bot.client)(mine.bot.id).TurnEvent({
+        event: { _tag: "ThreadTitled", turnId: foreign, title: "Hijacked" },
+      })
+      yield* settle(mine.bot.id)
+      expect((yield* thread(mine.owner, hello.id)).root.threadTitle).toBeNull()
+      expect((yield* thread(other.owner, theirs.id)).root.threadTitle).toBeNull()
+    }),
+  )
+
   it.effect("a DM runs a turn: the reply streams into one message, steps land in its thread", () =>
     Effect.gen(function* () {
       const { owner, bot, chat, fake } = yield* botWorld()
@@ -883,7 +975,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
     Effect.gen(function* () {
       const { owner, bot, fake } = yield* botWorld()
       const groups = yield* GroupService
-      const { group, room } = yield* groups.create(owner.id, "Team", "general")
+      const { group, room } = yield* groups.create(owner.id, "Team", "general", [])
       yield* groups.addBot(owner.id, group.id, bot.id)
       const handle = (yield* (yield* BotService).load(bot.id))!.handle
       yield* send(owner.id, room.conversationId, `@${handle} hi`)

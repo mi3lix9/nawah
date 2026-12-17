@@ -10,9 +10,23 @@ export const Group = Schema.Struct({
   id: GroupId,
   name: GroupName,
   ownerId: PersonId,
+  /** When the photo last changed, null without one. Also the cache key for `groups.photo`. */
+  photoUpdatedAt: Schema.NullOr(Millis),
   createdAt: Millis,
 })
 export type Group = typeof Group.Type
+
+/** A Group photo: a square image the client has already cropped and resized (512 px). */
+export const PhotoContentType = Schema.Literals(["image/jpeg", "image/png", "image/webp"])
+export type PhotoContentType = typeof PhotoContentType.Type
+export const MAX_PHOTO_BYTES = 512 * 1024
+/** Base64 of at most MAX_PHOTO_BYTES bytes. */
+export const PhotoData = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(Math.ceil(MAX_PHOTO_BYTES / 3) * 4),
+)
+export const GroupPhoto = Schema.Struct({ contentType: PhotoContentType, data: PhotoData })
+export type GroupPhoto = typeof GroupPhoto.Type
 
 export const Section = Schema.Struct({
   id: SectionId,

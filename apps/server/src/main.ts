@@ -7,6 +7,7 @@ import { ConnectorRoutes } from "./connectors/routes.ts"
 import { InfoRoutes } from "./info/routes.ts"
 import { ServerConfig } from "./config/ServerConfig.ts"
 import { dbLayer } from "./db/Db.ts"
+import { PhotoStore } from "./groups/PhotoStore.ts"
 import { RpcRoute } from "./rpc/route.ts"
 
 const Health = HttpRouter.add("GET", "/healthz", HttpServerResponse.text("ok"))
@@ -23,7 +24,11 @@ const Server = Layer.unwrap(
     })
     return HttpRouter.serve(Layer.mergeAll(Routes, cors)).pipe(
       Layer.provide(BunHttpServer.layer({ port: config.port })),
-      Layer.provide(makeAppLayer(dbLayer(config.databaseUrl))),
+      Layer.provide(
+        makeAppLayer(dbLayer(config.databaseUrl), {
+          photos: config.photos ? PhotoStore.layerS3(config.photos) : PhotoStore.layerNone,
+        }),
+      ),
     )
   }),
 )

@@ -14,8 +14,17 @@ export const ServerConfig = Effect.gen(function* () {
     Config.withDefault(""),
     Config.map((n) => n.trim() || null),
   )
+  /** Group photos live in an S3-compatible bucket; without all four of these there are none. */
+  const s3 = {
+    endpoint: yield* Config.String("S3_ENDPOINT").pipe(Config.withDefault("")),
+    bucket: yield* Config.String("S3_BUCKET").pipe(Config.withDefault("")),
+    accessKeyId: yield* Config.String("S3_ACCESS_KEY_ID").pipe(Config.withDefault("")),
+    secretAccessKey: yield* Config.String("S3_SECRET_ACCESS_KEY").pipe(Config.withDefault("")),
+    region: yield* Config.String("S3_REGION").pipe(Config.withDefault("auto")),
+  }
   return {
     port,
+    photos: s3.endpoint && s3.bucket && s3.accessKeyId && s3.secretAccessKey ? s3 : null,
     serverName,
     databaseUrl,
     publicUrl,

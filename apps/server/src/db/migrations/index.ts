@@ -4,6 +4,8 @@ import { sessionsPersonIndex } from "./0003_sessions_person_index.ts"
 import { roomNameUnique } from "./0004_room_name_unique.ts"
 import { botTurnThreadRoot } from "./0005_bot_turn_thread_root.ts"
 import { accounts } from "./0006_accounts.ts"
+import { groupsOnly } from "./0007_groups_only.ts"
+import { threadTitles } from "./0008_thread_titles.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -12,4 +14,6 @@ export const migrations = {
   "0004_room_name_unique": roomNameUnique,
   "0005_bot_turn_thread_root": botTurnThreadRoot,
   "0006_accounts": accounts,
+  "0007_groups_only": groupsOnly,
+  "0008_thread_titles": threadTitles,
 }

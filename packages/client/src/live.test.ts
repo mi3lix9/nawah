@@ -35,6 +35,7 @@ const msg = (over: Partial<Message> & Pick<Message, "conversationId" | "authorId
   kind: "text",
   body: "hi",
   threadRootId: null,
+  threadTitle: null,
   alsoSentToRoom: false,
   mentions: [],
   reactions: [],
@@ -59,6 +60,35 @@ const teamRow = (store: Store) => {
 const none = { openConversationId: null }
 
 describe("applyLive", () => {
+  it.effect("GroupChanged renames the Group on Home and in the sidebar, and keeps singleRoom in step", () =>
+    Effect.sync(() => {
+      let { store } = teamStore()
+      const view = store.groups["g_team"]!
+      const group = { ...view.group, name: "Team", photoUpdatedAt: T0 }
+      const one = [view.rooms[0]!.room]
+      store = applyLive(store, { _tag: "GroupChanged", group, sections: view.sections, rooms: one }, none)
+      assert.strictEqual(teamRow(store).group.name, "Team")
+      assert.strictEqual(teamRow(store).group.photoUpdatedAt, T0)
+      assert.strictEqual(teamRow(store).singleRoomConversationId, one[0]!.conversationId)
+      assert.strictEqual(store.groups["g_team"]!.group.name, "Team")
+    }),
+  )
+
+  it.effect("GroupChanged updates the Home row even when the Group view is not loaded", () =>
+    Effect.sync(() => {
+      let { store, db } = teamStore()
+      store = { ...store, groups: {} }
+      const info = db.groupInfo("g_family")
+      const group = { ...info.group, name: "Family" }
+      const rooms = info.rooms.map((r) => r.room)
+      store = applyLive(store, { _tag: "GroupChanged", group, sections: [], rooms }, none)
+      const row = store.home.find((r) => r.type === "group" && r.group.id === "g_family")
+      assert.ok(row?.type === "group")
+      assert.strictEqual(row.group.name, "Family")
+      assert.strictEqual(row.singleRoomConversationId, rooms[0]!.conversationId)
+    }),
+  )
+
   it.effect("a Group row counts rooms with unread messages, not messages (SPEC §6)", () =>
     Effect.sync(() => {
       let { store } = teamStore()

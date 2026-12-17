@@ -4,8 +4,11 @@ import { Effect } from "effect"
 import { Locator } from "effect/ui/testing"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { App } from "../../app/App.ts"
+import * as C from "../../app/commands.ts"
+import { Message } from "../../app/messages.ts"
 import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
+import { ackComposers } from "../conversation/editor.testing.ts"
 
 // Owner decision: a Bot answers in a thread under the person's message; its steps sit in that thread.
 const ali = {
@@ -73,7 +76,7 @@ const approval = {
   decidedBy: null,
 } as unknown as Approval
 
-const props = { sessionId: "s1", theme: "system", listWidth: 340, mobile: false, t3: false } as const
+const props = { sessionId: "s1", theme: "system", listWidth: 340, windowWidth: 1400, mobile: false, t3: false } as const
 const route = AppRoute.Conversation({ params: { conversationId: "c_bot" } })
 
 const withThread = (
@@ -120,7 +123,10 @@ describe("Thread panel with Bot turns", () => {
   it.effect("shows the reply, its steps folded under it, the approval card in place, and Stop", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
-      s.given(withThread(root, [reply, step("s1", "Searched the project"), step("s2", "Read checkout.test.ts"), card]))
+      ackComposers(
+        s,
+        withThread(root, [reply, step("s1", "Searched the project"), step("s2", "Read checkout.test.ts"), card]),
+      )
       s.expect(inPanel(Locator.text("On it."))).toExist()
       s.expect(inPanel(Locator.text("2 steps", { exact: true }))).toExist()
       s.expect(inPanel(HtmlLocator.role("group", { name: /^Approval: Run the test suite/ }))).toExist()
@@ -135,7 +141,7 @@ describe("Thread panel with Bot turns", () => {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const done = { ...reply, streaming: false }
       const second = msg({ ...reply, id: "m_r2", seq: 7, botTurnId: "t2", body: "Done.", streaming: false })
-      s.given(withThread(root, [done, step("s1", "a"), second, step("s3", "b", "t2"), step("s4", "c", "t2")]))
+      ackComposers(s, withThread(root, [done, step("s1", "a"), second, step("s3", "b", "t2"), step("s4", "c", "t2")]))
       s.expect(inPanel(Locator.text("1 step", { exact: true }))).toExist()
       s.expect(inPanel(Locator.text("2 steps", { exact: true }))).toExist()
       s.expect(inPanel(HtmlLocator.role("button", { name: "Stop" }))).toBeAbsent()
@@ -146,7 +152,7 @@ describe("Thread panel with Bot turns", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const oldRoot = { ...reply, threadRootId: null, streaming: false }
-      s.given(withThread(oldRoot, [step("s1", "Ran bun run test", "t1", "m_r")], "m_r"))
+      ackComposers(s, withThread(oldRoot, [step("s1", "Ran bun run test", "t1", "m_r")], "m_r"))
       const task = HtmlLocator.role("complementary", { name: "Task" })
       s.expect(Locator.inside(task, Locator.text("1 step", { exact: true }))).toExist()
       s.expect(Locator.inside(task, Locator.text("0 replies", { exact: true }))).toExist()
@@ -156,9 +162,103 @@ describe("Thread panel with Bot turns", () => {
   it.effect("the Bot chat header has New thread", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
-      s.given(withThread(root, [reply]))
+      ackComposers(s, withThread(root, [reply]))
       s.expect(HtmlLocator.role("button", { name: "New thread" })).toExist()
       s.expect(HtmlLocator.role("button", { name: "Stop Atlas" })).toExist()
+    }),
+  )
+})
+
+describe("Thread panel width", () => {
+  it.effect("is the remembered width, with a draggable left edge", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const m = withThread(root, [])
+      ackComposers(s, { ...m, ui: { ...m.ui, threadWidth: 520 } })
+      s.expect(HtmlLocator.role("complementary", { name: "Thread" })).toHaveAttribute("style", /width: ?520px/)
+      const edge = HtmlLocator.role("separator", { name: "Resize the thread" })
+      s.expect(edge).toHaveAttribute("aria-valuenow", "520")
+      s.fire(edge, "pointerdown", { x: 900 })
+      s.expect(Locator.attr("data-drag-overlay")).toExist()
+    }),
+  )
+
+  it.effect("shows a remembered width wider than the window clamped, keeping the main pane", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const m = withThread(root, [])
+      // 1000 − 340 list − 360 main leaves 300, so the 320 minimum shows; the chosen 900 stays in the model.
+      ackComposers(s, { ...m, windowWidth: 1000, ui: { ...m.ui, threadWidth: 900 } })
+      s.expect(HtmlLocator.role("complementary", { name: "Thread" })).toHaveAttribute("style", /width: ?320px/)
+      s.expect(HtmlLocator.role("separator", { name: "Resize the thread" })).toHaveAttribute("aria-valuenow", "320")
+    }),
+  )
+})
+
+describe("Thread names", () => {
+  const header = Locator.inside(panel, HtmlLocator.role("heading", { level: 2 }))
+  const field = HtmlLocator.role("textbox", { name: "Thread name" })
+
+  it.effect("the header is the thread's name, else the root's first line", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, withThread(msg({ body: "  why does checkout flake?  \nmore detail" }), []))
+      s.expect(header).toHaveText("why does checkout flake?")
+      ackComposers(s, withThread(msg({ threadTitle: "Checkout flake" }), []))
+      s.expect(header).toHaveText("Checkout flake")
+    }),
+  )
+
+  it.effect("the replies row under a root in the Bot chat's list of threads shows its name", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, withThread(msg({ replyCount: 2, threadTitle: "Checkout flake" }), [], "m_other"))
+      const list = HtmlLocator.role("list", { name: "Messages" })
+      s.expect(Locator.inside(list, HtmlLocator.role("button", { name: /^2 replies ?· Checkout flake$/ }))).toExist()
+    }),
+  )
+
+  it.effect("Rename: Enter saves the name, and the saved root renames the header", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, withThread(root, []))
+      s.click(HtmlLocator.role("button", { name: "Rename thread" })).resolve(C.FocusThreadName, Message.Ignored())
+      s.expect(field).toHaveValue("why does checkout flake?")
+      s.type(field, "  Checkout flake ")
+        .submit(field)
+        .expectExact(C.RenameThread.make({ rootId: "m_q", title: "Checkout flake" }))
+      s.expect(field).toBeAbsent()
+      s.resolve(C.RenameThread, Message.Upserted({ message: msg({ ...root, threadTitle: "Checkout flake" }) }))
+      s.expect(header).toHaveText("Checkout flake")
+    }),
+  )
+
+  it.effect("Rename: an empty name clears it (null)", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, withThread(msg({ threadTitle: "Old" }), []))
+      s.click(HtmlLocator.role("button", { name: "Rename thread" })).resolve(C.FocusThreadName, Message.Ignored())
+      s.type(field, "   ")
+        .submit(field)
+        .expectExact(C.RenameThread.make({ rootId: "m_q", title: null }))
+      s.resolve(C.RenameThread, Message.Upserted({ message: root }))
+      s.expect(header).toHaveText("why does checkout flake?")
+    }),
+  )
+
+  it.effect("Rename: Escape cancels and keeps the thread open; over 120 characters can't be saved", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, withThread(root, []))
+      s.click(HtmlLocator.role("button", { name: "Rename thread" })).resolve(C.FocusThreadName, Message.Ignored())
+      s.type(field, "x".repeat(121))
+      s.expect(HtmlLocator.role("button", { name: "Save name" })).toBeDisabled()
+      s.submit(field)
+      s.expect(field).toExist()
+      s.fireDocument("keydown", { key: "Escape" })
+      s.expect(field).toBeAbsent()
+      s.expect(panel).toExist()
+      s.expect(header).toHaveText("why does checkout flake?")
     }),
   )
 })

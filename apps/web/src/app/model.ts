@@ -10,7 +10,7 @@ export type Theme = typeof Theme.Type
 export const ClearAfter = Schema.Literals(["never", "30m", "1h", "4h", "today"])
 export type ClearAfter = typeof ClearAfter.Type
 
-export const NewKind = Schema.Literals(["chat", "group-chat", "group", "bot"])
+export const NewKind = Schema.Literals(["chat", "group", "bot"])
 export type NewKind = typeof NewKind.Type
 
 /** A message I sent that the server hasn't confirmed yet. */
@@ -39,7 +39,13 @@ export const Sheet = UiSchema.TaggedEnum({
   Invite: { invite: Schema.NullOr(Invite) },
   AddRoom: { groupId: Schema.String, name: Schema.String, sectionId: Schema.String },
   AddBot: { groupId: Schema.String },
-  Members: { groupId: Schema.String, members: Schema.NullOr(ConversationMembers) },
+  /** Photo, name and members. Owner and admins edit; `error` is the server's answer, shown inline. */
+  GroupSettings: {
+    groupId: Schema.String,
+    name: Schema.String,
+    members: Schema.NullOr(ConversationMembers),
+    error: Schema.NullOr(Schema.String),
+  },
   BotSettings: { botId: Schema.String, displayName: Schema.String, replyIn: ReplyIn },
   ConfirmRevoke: { connectorId: Schema.String, name: Schema.String },
 })
@@ -52,11 +58,19 @@ export const Ui = Schema.Struct({
   /** Composer drafts by key: a conversation id, or `t:<rootId>` for a thread. */
   drafts: Schema.Record(Schema.String, Schema.String),
   alsoSendToRoom: Schema.Boolean,
+  /** The selection in a composer, by draft key; x/y place the format menu over it. */
+  selection: Schema.NullOr(
+    Schema.Struct({ key: Schema.String, start: Schema.Number, end: Schema.Number, x: Schema.Number, y: Schema.Number }),
+  ),
+  /** The draft key whose composer is open as the full editor. */
+  fullEditor: Schema.NullOr(Schema.String),
   mentionIndex: Schema.Number,
   pending: Schema.Record(Schema.String, Pending),
   editing: Schema.NullOr(Schema.Struct({ messageId: Schema.String, body: Schema.String })),
   menuFor: Schema.NullOr(Schema.String),
   threadRootId: Schema.NullOr(Schema.String),
+  /** The open thread's name while it's being renamed. */
+  threadRename: Schema.NullOr(Schema.String),
   /** Set on entering a route: the next Bot chat load opens its last active thread. */
   openLastThread: Schema.Boolean,
   groupMenu: Schema.Boolean,
@@ -66,6 +80,9 @@ export const Ui = Schema.Struct({
   theme: Theme,
   listWidth: Schema.Number,
   dragging: Schema.Boolean,
+  threadWidth: Schema.Number,
+  /** While dragging the thread panel's edge: where the drag started, and the window's right edge. */
+  threadDrag: Schema.NullOr(Schema.Struct({ x: Schema.Number, width: Schema.Number })),
   listFilter: Schema.String,
   /** conversation ids I sent a typing ping for in the last few seconds */
   typingSent: Schema.Array(Schema.String),
@@ -78,8 +95,10 @@ export const Ui = Schema.Struct({
   newQuery: Schema.String,
   newResults: Schema.Array(PersonWithStatus),
   newPicked: Schema.Array(PersonWithStatus),
-  newTitle: Schema.String,
   newGroupName: Schema.String,
+  newRoomName: Schema.String,
+  /** Group photo object URLs by `groupId:photoUpdatedAt`; "" while loading or when it failed. */
+  photos: Schema.Record(Schema.String, Schema.String),
   bot: Schema.Struct({
     connectorId: Schema.String,
     projectId: Schema.String,
@@ -103,7 +122,7 @@ export const IDLE_TICKS = 24
 /** In-flight keys for actions that must not run twice at once. */
 export const Busy = {
   createGroup: "create-group",
-  createGroupChat: "create-group-chat",
+  saveGroup: "save-group",
   createRoom: "create-room",
   createBot: "create-bot",
   join: "join",
@@ -116,6 +135,8 @@ export const Model = Schema.Struct({
   connection: Schema.Literals(["connecting", "online", "offline"]),
   route: AppRoute,
   mobile: Schema.Boolean,
+  /** The window's innerWidth, for the thread panel's cap. */
+  windowWidth: Schema.Number,
   /** Inside T3 desktop (SPEC §10.1). */
   t3: Schema.Boolean,
   store: Store,
@@ -124,16 +145,21 @@ export const Model = Schema.Struct({
 })
 export type Model = typeof Model.Type
 
-export const initialUi = (sessionId: string, theme: Theme, listWidth: number): Ui => ({
+export const THREAD_WIDTH = 380
+
+export const initialUi = (sessionId: string, theme: Theme, listWidth: number, threadWidth = THREAD_WIDTH): Ui => ({
   sessionId,
   nextClient: 0,
   drafts: {},
   alsoSendToRoom: false,
+  selection: null,
+  fullEditor: null,
   mentionIndex: 0,
   pending: {},
   editing: null,
   menuFor: null,
   threadRootId: null,
+  threadRename: null,
   openLastThread: false,
   groupMenu: false,
   collapsedSections: [],
@@ -142,6 +168,8 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number): U
   theme,
   listWidth,
   dragging: false,
+  threadWidth,
+  threadDrag: null,
   listFilter: "",
   typingSent: [],
   status: { emoji: "", text: "", clearAfter: "never" },
@@ -152,8 +180,9 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number): U
   newQuery: "",
   newResults: [],
   newPicked: [],
-  newTitle: "",
   newGroupName: "",
+  newRoomName: "general",
+  photos: {},
   bot: { connectorId: "", projectId: "", handle: "", displayName: "", replyIn: "mention" },
   join: { preview: null, error: null },
   missing: null,
@@ -166,6 +195,8 @@ export const initialModel = (o: {
   readonly sessionId: string
   readonly theme: Theme
   readonly listWidth: number
+  readonly threadWidth?: number | undefined
+  readonly windowWidth: number
   readonly mobile: boolean
   readonly t3: boolean
 }): Model => ({
@@ -173,8 +204,9 @@ export const initialModel = (o: {
   connection: "connecting",
   route: o.route,
   mobile: o.mobile,
+  windowWidth: o.windowWidth,
   t3: o.t3,
   store: emptyStore,
   auth: { mode: "sign-in", email: "", password: "", handle: "", displayName: "", error: null, busy: false },
-  ui: initialUi(o.sessionId, o.theme, o.listWidth),
+  ui: initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth),
 })

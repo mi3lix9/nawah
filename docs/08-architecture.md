@@ -30,8 +30,8 @@ One service per file, `Context.Service` with a static `layer`, and a test beside
 |---|---|---|
 | `auth/` | `AuthService`, routes, `CurrentPerson` | Sign up and in, sessions, one-use WebSocket tickets |
 | `people/` | `PeopleService` | Profiles, status, search |
-| `groups/` | `GroupService` | Groups, Sections, rooms, members, invites |
-| `conversations/` | `ConversationService`, `Conversation` entity | Chats, group chats, room conversations; serializes writes |
+| `groups/` | `GroupService`, `PhotoStore` | Groups, photos (S3, optional), Sections, rooms, members, invites |
+| `conversations/` | `ConversationService`, `Conversation` entity | Chats, room conversations; serializes writes |
 | `messages/` | `MessageService`, `MessageHooks` | Send, edit, delete, react, threads, mentions, rate limit |
 | `inbox/` | `InboxService` | Mentions, replies, approvals, invites |
 | `presence/` | `Presence` entity | Online, away, DND, custom status |

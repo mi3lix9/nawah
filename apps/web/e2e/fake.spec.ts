@@ -49,7 +49,7 @@ test("@mention a person with the picker", async ({ page }) => {
   await box.pressSequentially("Looks great @has")
   await expect(page.getByRole("option", { name: /Hassan Kareem/ })).toBeVisible()
   await box.press("Enter")
-  await expect(box).toHaveValue("Looks great @hassan ")
+  await expect(box).toHaveText("Looks great @hassan ")
   await box.press("Enter")
   const sent = page.getByRole("list", { name: "Messages" }).getByText("@hassan")
   await expect(sent).toBeVisible()
@@ -271,4 +271,221 @@ test("dark theme: the approval strip and card", async ({ page }) => {
   const strip = page.getByRole("region", { name: "Atlas needs you" })
   await expect(strip.getByRole("button", { name: "Review" })).toBeVisible({ timeout: 8000 })
   await shot(page, "dark-approval")
+})
+
+test("the composer styles Markdown as you type and keeps the caret", async ({ page }) => {
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#general/ }).click()
+  const box = composer(page, "Message #general")
+  await box.click()
+  await box.pressSequentially("Ship **today**")
+  await expect(box.locator(".md-strong:not(.md-marker)")).toHaveText("today")
+  await expect(box.locator(".md-marker")).toHaveCount(2)
+  // Type inside the bold word: the redraw keeps the caret where it was.
+  await box.evaluate((e) => {
+    const t = e.querySelector(".md-strong:not(.md-marker)")!.firstChild!
+    getSelection()!.setBaseAndExtent(t, 2, t, 2)
+  })
+  await box.pressSequentially("XY")
+  await expect(box).toHaveText("Ship **toXYday**")
+  const caret = await box.evaluate((e) => {
+    const s = getSelection()!
+    const r = document.createRange()
+    r.selectNodeContents(e)
+    r.setEnd(s.focusNode!, s.focusOffset)
+    return r.toString().length
+  })
+  expect(caret).toBe(11)
+  // Select "Ship" and bold it from the format menu.
+  await box.evaluate((e) => {
+    const t = e.firstChild!
+    getSelection()!.setBaseAndExtent(t, 0, t, 4)
+  })
+  await page.getByRole("toolbar", { name: "Format" }).getByRole("button", { name: "Bold" }).click()
+  await expect(box).toHaveText("**Ship** **toXYday**")
+  // ⇧Enter is a new line; Enter sends, and the message renders as Markdown.
+  await box.press("End")
+  await box.press("Shift+Enter")
+  await box.pressSequentially("- [x] done")
+  await box.press("Enter")
+  const sent = page.getByRole("list", { name: "Messages" })
+  await expect(sent.locator("strong", { hasText: "Ship" }).last()).toBeVisible()
+  await expect(sent.getByRole("checkbox", { name: "done" }).last()).toBeChecked()
+  await expect(box).toHaveText("")
+})
+
+const caretIn = (box: ReturnType<typeof composer>) =>
+  box.evaluate((e) => {
+    const s = getSelection()!
+    const r = document.createRange()
+    r.selectNodeContents(e)
+    r.setEnd(s.focusNode!, s.focusOffset)
+    return r.toString().length
+  })
+
+test("the composer: pasting multi-line text puts it in as plain text, caret after it, one undo step", async ({
+  page,
+}) => {
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#general/ }).click()
+  const box = composer(page, "Message #general")
+  await box.click()
+  await box.pressSequentially("hi ")
+  await page.evaluate(() =>
+    navigator.clipboard.write([
+      new ClipboardItem({
+        "text/plain": new Blob(["one\ntwo"], { type: "text/plain" }),
+        "text/html": new Blob(["<b>one</b><br>two"], { type: "text/html" }),
+      }),
+    ]),
+  )
+  await box.press("ControlOrMeta+v")
+  await expect(box).toHaveText("hi one\ntwo")
+  expect(await box.evaluate((e) => e.querySelector("b"))).toBeNull()
+  expect(await caretIn(box)).toBe(10)
+  // The paste is its own undo step, apart from the typing just before it.
+  await box.press("ControlOrMeta+z")
+  await expect(box).toHaveText("hi ")
+})
+
+test("the composer: ⌘/Ctrl+Z undoes a format, then a typing burst; ⇧⌘Z and Ctrl+Y redo", async ({ page }) => {
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#general/ }).click()
+  const box = composer(page, "Message #general")
+  await box.click()
+  await box.pressSequentially("hello")
+  await page.waitForTimeout(1100)
+  await box.pressSequentially(" world")
+  await box.press("ControlOrMeta+a")
+  await page.getByRole("toolbar", { name: "Format" }).getByRole("button", { name: "Bold" }).click()
+  await expect(box).toHaveText("**hello world**")
+  await box.press("ControlOrMeta+z")
+  await expect(box).toHaveText("hello world")
+  await box.press("ControlOrMeta+z")
+  await expect(box).toHaveText("hello")
+  expect(await caretIn(box)).toBe(5)
+  await box.press("ControlOrMeta+Shift+z")
+  await expect(box).toHaveText("hello world")
+  await box.press("Control+y")
+  await expect(box).toHaveText("**hello world**")
+})
+
+test("rename a thread: the header and the replies row show its name", async ({ page }) => {
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#general/ }).click()
+  await page.getByRole("button", { name: "2 replies" }).click()
+  const thread = page.getByRole("complementary", { name: "Thread" })
+  await thread.getByRole("button", { name: "Rename thread" }).click()
+  const field = thread.getByRole("textbox", { name: "Thread name" })
+  await expect(field).toBeFocused()
+  await field.fill("Connector tests")
+  await shot(page, "thread-rename-field")
+  await field.press("Enter")
+  await expect(thread.getByRole("heading", { name: "Connector tests" })).toBeVisible()
+  await expect(page.getByRole("button", { name: /2 replies.*Connector tests/ })).toBeVisible()
+  await shot(page, "thread-named")
+  // Escape cancels a rename without closing the thread.
+  await thread.getByRole("button", { name: "Rename thread" }).click()
+  await page.keyboard.press("Escape")
+  await expect(field).toBeHidden()
+  await expect(thread).toBeVisible()
+})
+
+test("the composer: after a forward Delete leaves the caret in place, ⌘/Ctrl+B formats at the caret (T15)", async ({
+  page,
+}) => {
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#general/ }).click()
+  const box = composer(page, "Message #general")
+  await box.click()
+  await box.pressSequentially("hello world")
+  for (let i = 0; i < 6; i++) await box.press("ArrowLeft")
+  expect(await caretIn(box)).toBe(5)
+  // Delete removes the space after the caret; the caret's offset doesn't change.
+  await box.press("Delete")
+  await expect(box).toHaveText("helloworld")
+  // Let the selection events from the redraw run, as a person's next keystroke would.
+  await page.waitForTimeout(100)
+  await box.press("ControlOrMeta+b")
+  await expect(box).toHaveText("hello****world")
+})
+
+test("the composer: each draft keeps its own undo when the composer switches rooms (T16)", async ({ page }) => {
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#general/ }).click()
+  const general = composer(page, "Message #general")
+  await general.click()
+  await general.pressSequentially("one")
+  await page.waitForTimeout(1100)
+  await general.pressSequentially(" two")
+  await page.getByRole("link", { name: /^#design/ }).click()
+  const design = composer(page, "Message #design")
+  await design.click()
+  // A separate burst, so a history shared between drafts would undo it first.
+  await page.waitForTimeout(1100)
+  await design.pressSequentially("x")
+  await page.getByRole("link", { name: /^#general/ }).click()
+  await expect(general).toHaveText("one two")
+  await general.click()
+  await general.press("ControlOrMeta+z")
+  await expect(general).toHaveText("one")
+  // The thread's draft is its own too: undo in the room leaves it alone.
+  await page.getByRole("button", { name: "2 replies" }).click()
+  const reply = page.getByRole("complementary", { name: "Thread" }).getByRole("textbox", { name: "Reply in thread…" })
+  await reply.click()
+  await reply.pressSequentially("ok")
+  await general.click()
+  await general.press("ControlOrMeta+z")
+  await expect(general).toHaveText("")
+  await expect(reply).toHaveText("ok")
+  await reply.click()
+  await reply.press("ControlOrMeta+z")
+  await expect(reply).toHaveText("")
+  await expect(general).toHaveText("")
+})
+
+test("the composer: a picked mention is one undo step (T16)", async ({ page }) => {
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#design/ }).click()
+  const box = composer(page, "Message #design")
+  await box.click()
+  await box.pressSequentially("hi @has")
+  await expect(page.getByRole("option", { name: /Hassan Kareem/ })).toBeVisible()
+  await box.press("Enter")
+  await expect(box).toHaveText("hi @hassan ")
+  await box.press("ControlOrMeta+z")
+  await expect(box).toHaveText("hi @has")
+  await box.press("ControlOrMeta+Shift+z")
+  await expect(box).toHaveText("hi @hassan ")
+})
+
+test("a transparent PNG becomes a Group photo on white, not black (T8)", async ({ page }) => {
+  await open(page)
+  await page.getByRole("link", { name: /^Alshaikh Family/ }).click()
+  await page.getByRole("button", { name: "Group menu" }).click()
+  await page.getByRole("menuitem", { name: "Settings" }).click()
+  const dialog = page.getByRole("dialog")
+  // A 4×4 PNG with every pixel fully transparent.
+  const png = await page.evaluate(async () => {
+    const c = document.createElement("canvas")
+    c.width = c.height = 4
+    const blob = await new Promise<Blob>((ok) => c.toBlob((b) => ok(b!), "image/png"))
+    return [...new Uint8Array(await blob.arrayBuffer())]
+  })
+  await dialog
+    .locator("input[type=file]")
+    .setInputFiles({ name: "clear.png", mimeType: "image/png", buffer: Buffer.from(png) })
+  const photo = dialog.getByRole("img", { name: "Alshaikh Family photo" })
+  await expect(photo).toBeVisible()
+  const pixel = await photo.evaluate(async (img: HTMLImageElement) => {
+    await img.decode()
+    const c = document.createElement("canvas")
+    c.width = c.height = 1
+    c.getContext("2d")!.drawImage(img, 0, 0, 1, 1)
+    return [...c.getContext("2d")!.getImageData(0, 0, 1, 1).data]
+  })
+  expect(pixel[0]).toBeGreaterThan(240)
+  expect(pixel[1]).toBeGreaterThan(240)
+  expect(pixel[2]).toBeGreaterThan(240)
 })

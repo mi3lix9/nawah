@@ -3,7 +3,7 @@ import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
 import { AppRoute } from "../app/route.ts"
-import { openConversationId, orderedRooms, unreadConversations } from "../app/select.ts"
+import { openConversationId, roomsShown, unreadConversations } from "../app/select.ts"
 import { AuthView } from "../features/auth/view.ts"
 import { ConversationPane, EmptyPane } from "../features/conversation/view.ts"
 import { SheetView } from "../features/group/sheets.ts"
@@ -81,15 +81,15 @@ export const view = (h: H, model: Model) => {
 
   const t3 = model.t3
   const route = model.route
-  const group = route._tag === "Group" || route._tag === "Room" ? model.store.groups[route.params.groupId] : undefined
-  const multiRoom = group !== undefined && orderedRooms(group).length > 1
+  const group = roomsShown(model)
+  const multiRoom = group !== undefined
   const listLevel = route._tag === "Home" || route._tag === "Inbox" || route._tag === "Me"
   const unread = unreadConversations(model.store)
 
   return h.div.class("flex h-full min-h-0 flex-col").children(
     h.div
       .attr("data-show", mobilePane(model, multiRoom))
-      .class("flex min-h-0 flex-1", model.ui.dragging && "cursor-col-resize select-none")
+      .class("flex min-h-0 flex-1", (model.ui.dragging || model.ui.threadDrag) && "cursor-col-resize select-none")
       .children(
         h.aside
           .attrs({ "aria-label": "Chats", "data-pane": "list" })
@@ -139,7 +139,13 @@ export const view = (h: H, model: Model) => {
           .class("fixed inset-0 z-50 cursor-col-resize")
           .on("pointermove", ({ x }) => Message.DraggedListEdge({ width: x }))
           .on("pointerup", Message.EndedListDrag())
-      : null,
+      : model.ui.threadDrag
+        ? h.div
+            .attr("data-drag-overlay", "")
+            .class("fixed inset-0 z-50 cursor-col-resize")
+            .on("pointermove", ({ x }) => Message.DraggedThreadEdge({ x }))
+            .on("pointerup", Message.EndedThreadDrag())
+        : null,
     SheetView(h, model),
     model.ui.toast ? Toast(h, { text: model.ui.toast.text, onClose: Message.ClickedDismissToast() }) : null,
   )

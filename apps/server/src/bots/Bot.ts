@@ -163,16 +163,18 @@ export const BotEntityLayer = Bot.toLayer(
         context = [...rows].reverse()
       }
       // One T3 thread per Nawah thread.
-      const [thread] = yield* sql<{ t3ThreadId: string }>`
-        SELECT t3_thread_id FROM bot_turns
+      const [thread] = yield* sql<{ t3ThreadId: string; named: boolean }>`
+        SELECT t3_thread_id, bool_or(state = 'completed') OVER () AS named FROM bot_turns
         WHERE bot_id = ${botId} AND conversation_id = ${run.conversationId} AND thread_root_id = ${run.threadRootId}
           AND t3_thread_id IS NOT NULL
         ORDER BY id DESC LIMIT 1`
-      const where = botChat ? "" : conv?.roomName ? `#${conv.roomName} · ` : "chat · "
+      const where = conv?.roomName ? `#${conv.roomName} · ` : ""
       return {
         bot,
         t3ThreadId: (thread?.t3ThreadId ?? null) as T3ThreadId | null,
         title: `Nawah · ${where}${snippet}`,
+        // T3 names the thread from the first message that gets through; until a turn completed it may not have.
+        titleSeed: thread?.named ? null : snippet,
         text: buildPrompt({
           botChat,
           context,
@@ -216,6 +218,7 @@ export const BotEntityLayer = Bot.toLayer(
                     projectId: p.bot.t3ProjectId,
                     t3ThreadId: p.t3ThreadId,
                     title: p.title,
+                    ...(p.titleSeed ? { titleSeed: p.titleSeed } : {}),
                     text: p.text,
                   }),
                   "60 seconds",
@@ -569,6 +572,13 @@ export const BotEntityLayer = Bot.toLayer(
       TurnEvent: ({ payload: { event } }) =>
         locked(
           Effect.gen(function* () {
+            // T3 names a thread up to ~45 s after the run: the title may come once the turn is over.
+            if (event._tag === "ThreadTitled") {
+              const [turn] = yield* sql<{ threadRootId: string }>`
+                SELECT thread_root_id FROM bot_turns WHERE id = ${event.turnId} AND bot_id = ${botId}`
+              if (turn) yield* messages.setThreadTitleFromT3(turn.threadRootId as MessageId, event.title)
+              return
+            }
             const run = current
             if (!run || run.turnId !== event.turnId) return
             switch (event._tag) {

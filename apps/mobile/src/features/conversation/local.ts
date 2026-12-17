@@ -23,6 +23,8 @@ export const usePending = (conversationId: string | undefined, threadRootId: str
 
 /** Drafts by key (a conversation id, or `t:<rootId>`), kept while you move between screens. */
 export const drafts = new Map<string, string>()
+export const draftKey = (conversationId: string, threadRootId: string | null) =>
+  threadRootId ? `t:${threadRootId}` : conversationId
 
 let next = 0
 /** An idempotency key for `messages.send`; a retry reuses it. */

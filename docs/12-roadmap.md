@@ -7,10 +7,11 @@ Nawah is built one slice at a time. This page separates what v0 has from what is
 | Area | What works |
 |---|---|
 | Accounts | Sign up and in with email and password, a handle and a display name |
-| Chats | Chats (two people), group chats (2 to 49 others) |
-| Groups | Groups, Sections, rooms, invites, members with roles (owner, admin, member), Add Bot |
-| Messages | Live send, edit, delete, reactions, unread badges and an `@` marker |
-| Threads | Side replies, "Also send to room", live reply counts |
+| Chats | Chats (two people) |
+| Groups | Groups with a photo and a settings popup, people at creation, Sections, rooms, invites, members with roles (owner, admin, member), Add Bot. A one-room Group is a group chat |
+| Messages | Live send, edit, delete, reactions, unread badges and an `@` marker, in bubbles |
+| Markdown | CommonMark + GFM rendering, live-styled composer, selection format menu, full editor with shortcuts |
+| Threads | Side replies, "Also send to room", live reply counts, thread names, a resizable panel |
 | Mentions | `@person` and `@bot`, and an Inbox for mentions, replies, approvals and invites |
 | Status | Online, away, do not disturb, offline, and a custom status that clears itself |
 | Bots | Backed by a T3 project on the owner's computer, through `nawah-connector` |

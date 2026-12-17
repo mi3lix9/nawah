@@ -14,6 +14,7 @@ import { ConversationService } from "./conversations/ConversationService.ts"
 import { ClusterSql } from "./db/Db.ts"
 import { LiveEvents } from "./events/LiveEvents.ts"
 import { GroupService } from "./groups/GroupService.ts"
+import { PhotoStore } from "./groups/PhotoStore.ts"
 import { InboxService } from "./inbox/InboxService.ts"
 import { MessageService } from "./messages/MessageService.ts"
 import { PeopleService } from "./people/PeopleService.ts"
@@ -40,7 +41,7 @@ const PresenceReset = Layer.effectDiscard(
  */
 export const makeAppLayer = <E, R>(
   db: Layer.Layer<SqlClient.SqlClient | ClusterSql, E, R>,
-  options?: { readonly shardingConfig?: ShardingConfig },
+  options?: { readonly shardingConfig?: ShardingConfig; readonly photos?: Layer.Layer<PhotoStore> },
 ) => {
   const leaves = Layer.mergeAll(
     LiveEvents.layer,
@@ -55,6 +56,7 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(ConnectorService.layer),
     Layer.provideMerge(ConversationService.layer),
     Layer.provideMerge(leaves),
+    Layer.provideMerge(options?.photos ?? PhotoStore.layerNone),
     Layer.provideMerge(db),
   )
   // The hooks start Bot turns, so they need the cluster's `Sharding`, which the next layer provides.
