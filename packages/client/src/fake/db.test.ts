@@ -26,6 +26,25 @@ describe("FakeDb refusals", () => {
     assert.strictEqual(d.requireRole("g_team", true).role, "owner")
   })
 
+  it("removeMember refuses a plain member, the owner, and an admin removing an admin", () => {
+    const d = db()
+    refuses(() => d.removeMember("g_book", "p_hassan"), "Forbidden", /Only admins/)
+    refuses(() => d.removeMember("g_team", "p_ali"), "Invalid", /owner/)
+    refuses(() => d.removeMember("g_trip", "p_zahraa"), "Forbidden", /Only the owner/)
+    refuses(() => d.removeMember("g_team", "p_nobody"), "NotFound")
+  })
+
+  it("removeMember drops the member from the Group and its rooms and tells members", () => {
+    const d = db()
+    const events: Array<LiveEvent> = []
+    d.listen((e) => events.push(e))
+    d.removeMember("g_team", "p_hussein")
+    assert.isFalse(d.groupInfo("g_team").members.some((m) => m.memberId === "p_hussein"))
+    const general = d.groupInfo("g_team").rooms.find((r) => r.room.name === "general")!.room.conversationId
+    assert.isFalse(d.conversationInfo(general).members.people.some((p) => p.person.id === "p_hussein"))
+    assert.isTrue(events.some((e) => e._tag === "MemberChanged" && e.removed && e.member.memberId === "p_hussein"))
+  })
+
   it("edit, delete and react need the conversation; deleted messages can't be edited or reacted to", () => {
     const d = db()
     const general = d.groupInfo("g_team").rooms.find((r) => r.room.name === "general")!.room.conversationId
