@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest"
-import type { BotId, LiveEvent, T3RequestId, TurnEvent, TurnId } from "@nawah/contracts"
+import type { Answers, BotId, LiveEvent, Question, T3RequestId, TurnEvent, TurnId } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
@@ -858,6 +858,8 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         handle: `cap${Math.random().toString(36).slice(2, 8)}`,
         displayName: "Cap",
         replyIn: "mention",
+        runtimeMode: "auto",
+        model: null,
       })
       const chat = yield* bots.openChat(owner.id, bot.id)
       const sql = yield* SqlClient.SqlClient
@@ -1031,6 +1033,228 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* approvals.addRule(bot.id, "command", "echo hi rm -rf ~", owner.id)
       expect(yield* approvals.isAllowed(bot.id, "command", "  echo hi rm -rf ~\n")).toBe(true)
       expect(yield* approvals.isAllowed(bot.id, "command", "echo hi\nrm -rf ~")).toBe(false)
+    }),
+  )
+})
+
+const questions: Array<Question> = [
+  {
+    id: "db",
+    header: "Database",
+    question: "Which database?\nPick one",
+    options: [
+      { label: "Postgres", description: "", value: null },
+      { label: "SQLite", description: "", value: "sqlite" },
+    ],
+    multiSelect: false,
+    allowCustomAnswer: false,
+  },
+  {
+    id: "extras",
+    header: "Extras",
+    question: "Which extras?",
+    options: [
+      { label: "Auth", description: "", value: null },
+      { label: "Cron", description: "", value: null },
+    ],
+    multiSelect: true,
+    allowCustomAnswer: false,
+  },
+  {
+    id: "name",
+    header: "Name",
+    question: "Name it",
+    options: [],
+    multiSelect: false,
+    allowCustomAnswer: true,
+  },
+]
+const good: Answers = { db: "sqlite", extras: ["Auth", "Cron"], name: "anything at all" }
+const asked =
+  (n: number) =>
+  (turnId: TurnId): TurnEvent => ({ _tag: "QuestionAsked", turnId, requestId: req(n), questions })
+
+/** A running turn that asked the questions; returns the pending question approval. */
+const questionWorld = () =>
+  Effect.gen(function* () {
+    const w = yield* roomWorld()
+    yield* send(w.owner.id, w.cid, `@${w.bot.handle} set it up`)
+    yield* until(
+      () => w.fake.starts().length,
+      (n) => n === 1,
+    )
+    yield* w.fake.emit(w.bot.id, asked(1))
+    const [approval] = yield* waitFor((yield* ApprovalService).pending(w.owner.id), (p) => p.length === 1)
+    return { ...w, approval: approval! }
+  })
+
+it.layer(TestApp, { timeout: 120_000 })("Bot questions and to-dos", (it) => {
+  it.effect("QuestionAsked stores a question approval with a pending card; decide on it is refused", () =>
+    Effect.gen(function* () {
+      const { owner, bot, cid, fake, approval } = yield* questionWorld()
+      expect(approval).toMatchObject({
+        botId: bot.id,
+        tool: "question",
+        summary: "Which database? Pick one",
+        detail: null,
+        questions,
+        answers: null,
+        state: "pending",
+        t3RequestId: "req-1",
+      })
+      expect(yield* botStatus(bot.id)).toEqual({ state: "needs-you", detail: null })
+      expect(yield* turnStates(bot.id)).toEqual(["awaiting-approval"])
+      expect((yield* everything(owner, cid)).find((m) => m.kind === "approval")).toMatchObject({
+        ref: approval.id,
+        body: "Asks a question",
+      })
+      const error = yield* Effect.flip(
+        (yield* as(owner.id))["approvals.decide"]({ approvalId: approval.id, decision: "allow-once" }),
+      )
+      expect(error._tag).toBe("Invalid")
+      expect(fake.commands.some((c) => c._tag === "Respond")).toBe(false)
+      expect((yield* (yield* ApprovalService).get(owner.id, approval.id)).state).toBe("pending")
+    }),
+  )
+
+  it.effect("the owner answers: the connector gets the exact Answer, the card says Answered", () =>
+    Effect.gen(function* () {
+      const { owner, bot, cid, fake, approval } = yield* questionWorld()
+      const seen = yield* listen(owner.id)
+      const done = yield* (yield* as(owner.id))["approvals.answer"]({ approvalId: approval.id, answers: good })
+      expect(done).toMatchObject({ state: "allowed", decidedBy: owner.id, answers: good })
+      expect(fake.commands.find((c) => c._tag === "Answer")).toMatchObject({
+        _tag: "Answer",
+        t3ThreadId: "t3-thread-1",
+        requestId: "req-1",
+        answers: good,
+      })
+      expect((yield* everything(owner, cid)).find((m) => m.kind === "approval")!.body).toBe("Answered")
+      expect(yield* botStatus(bot.id)).toEqual({ state: "working", detail: null })
+      yield* flush
+      expect(seen.some((e) => e._tag === "ApprovalUpserted" && e.approval.state === "allowed")).toBe(true)
+    }),
+  )
+
+  it.effect("who may not answer: another member, a stranger", () =>
+    Effect.gen(function* () {
+      const { ben, fake, approval } = yield* questionWorld()
+      const mallory = yield* person("mallory")
+      for (const who of [ben, mallory]) {
+        const error = yield* Effect.flip(
+          (yield* as(who.id))["approvals.answer"]({ approvalId: approval.id, answers: good }),
+        )
+        expect(error._tag).toBe("Forbidden")
+      }
+      expect(fake.commands.some((c) => c._tag === "Answer")).toBe(false)
+      expect((yield* (yield* ApprovalService).find(approval.id))!.approval.state).toBe("pending")
+    }),
+  )
+
+  it.effect("an answered, expired or unknown question can't be answered; a plain approval has no questions", () =>
+    Effect.gen(function* () {
+      const { owner, bot, fake, approval } = yield* questionWorld()
+      const h = yield* as(owner.id)
+      yield* h["approvals.answer"]({ approvalId: approval.id, answers: good })
+      expect((yield* Effect.flip(h["approvals.answer"]({ approvalId: approval.id, answers: good })))._tag).toBe(
+        "Conflict",
+      )
+      expect(fake.commands.filter((c) => c._tag === "Answer")).toHaveLength(1)
+      expect((yield* Effect.flip(h["approvals.answer"]({ approvalId: "a_nope" as never, answers: good })))._tag).toBe(
+        "NotFound",
+      )
+      // A second question, left open when the turn fails, expires and can't be answered.
+      yield* fake.emit(bot.id, (turnId) => ({ ...asked(2)(turnId) }))
+      const [second] = yield* waitFor((yield* ApprovalService).pending(owner.id), (p) => p.length === 1)
+      yield* fake.emit(bot.id, (turnId) => ({ _tag: "Failed", turnId, reason: "T3 crashed" }))
+      yield* waitFor(turnStates(bot.id), (s) => s.join() === "failed")
+      expect((yield* (yield* ApprovalService).get(owner.id, second!.id)).state).toBe("expired")
+      expect((yield* Effect.flip(h["approvals.answer"]({ approvalId: second!.id, answers: good })))._tag).toBe(
+        "Conflict",
+      )
+    }),
+  )
+
+  it.effect("a plain approval can't be answered", () =>
+    Effect.gen(function* () {
+      const { owner, bot, chat, fake } = yield* botWorld()
+      yield* send(owner.id, chat.id, "go")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      yield* fake.emit(bot.id, ask(1, "ls"))
+      const [plain] = yield* waitFor((yield* ApprovalService).pending(owner.id), (p) => p.length === 1)
+      const error = yield* Effect.flip(
+        (yield* as(owner.id))["approvals.answer"]({ approvalId: plain!.id, answers: { x: "y" } }),
+      )
+      expect(error._tag).toBe("Invalid")
+      expect(fake.commands.some((c) => c._tag === "Answer")).toBe(false)
+    }),
+  )
+
+  it.effect("bad answers are refused and nothing is sent", () =>
+    Effect.gen(function* () {
+      const { owner, fake, approval } = yield* questionWorld()
+      const h = yield* as(owner.id)
+      const bad: Array<[string, Answers]> = [
+        ["unknown question id", { ...good, nope: "x" }],
+        ["missing answer", { db: "sqlite", extras: ["Auth"] }],
+        ["option not in the list", { ...good, db: "mysql" }],
+        ["option label when a value exists", { ...good, db: "SQLite" }],
+        ["multi option not in the list", { ...good, extras: ["Auth", "Dance"] }],
+        ["array for single-select", { ...good, db: ["sqlite"] }],
+        ["string for multi-select", { ...good, extras: "Auth" }],
+        ["empty multi-select", { ...good, extras: [] }],
+        ["empty free text", { ...good, name: "" }],
+      ]
+      for (const [why, answers] of bad) {
+        const error = yield* Effect.flip(h["approvals.answer"]({ approvalId: approval.id, answers }))
+        expect([why, error._tag]).toEqual([why, "Invalid"])
+      }
+      expect(fake.commands.some((c) => c._tag === "Answer")).toBe(false)
+      expect((yield* (yield* ApprovalService).get(owner.id, approval.id)).state).toBe("pending")
+    }),
+  )
+
+  it.effect("two answers at once: exactly one wins and one Answer goes out", () =>
+    Effect.gen(function* () {
+      const { owner, fake, approval } = yield* questionWorld()
+      const h = yield* as(owner.id)
+      const results = yield* Effect.all(
+        Array.from({ length: 4 }, () => Effect.exit(h["approvals.answer"]({ approvalId: approval.id, answers: good }))),
+        { concurrency: "unbounded" },
+      )
+      expect(results.filter((r) => r._tag === "Success")).toHaveLength(1)
+      expect(fake.commands.filter((c) => c._tag === "Answer")).toHaveLength(1)
+    }),
+  )
+
+  it.effect("Todos reach the conversation's members, are not stored, and others' don't", () =>
+    Effect.gen(function* () {
+      const { owner, ben, bot, cid, fake } = yield* roomWorld().pipe(
+        Effect.tap((w) => send(w.owner.id, w.cid, `@${w.bot.handle} plan`)),
+      )
+      const outsider = yield* person("zed")
+      const seenOwner = yield* listen(owner.id)
+      const seenBen = yield* listen(ben.id)
+      const seenZed = yield* listen(outsider.id)
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      const items = [
+        { text: "Write tests", status: "completed" as const },
+        { text: "Fix it", status: "running" as const },
+      ]
+      yield* fake.emit(bot.id, (turnId) => ({ _tag: "Todos", turnId, items }))
+      yield* settle(bot.id)
+      const reply = (yield* everything(owner, cid)).find((m) => m.kind === "bot-reply")!
+      for (const seen of [seenOwner, seenBen])
+        expect(seen.filter((e) => e._tag === "BotTodos")).toEqual([
+          { _tag: "BotTodos", botId: bot.id, turnId: fake.starts()[0]!.turnId, replyMessageId: reply.id, items },
+        ])
+      expect(seenZed.some((e) => e._tag === "BotTodos")).toBe(false)
     }),
   )
 })

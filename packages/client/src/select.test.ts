@@ -1,6 +1,6 @@
-import type { HomeRow, Message } from "@nawah/contracts"
+import type { Approval, HomeRow, Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { customStatus, homeRowPreview, runningTurn } from "./select.ts"
+import { approvalClosed, customStatus, homeRowPreview, runningTurn, todoProgress } from "./select.ts"
 import { emptyStore, type Store } from "./store.ts"
 
 const reply = (over: Partial<Message>): Message =>
@@ -58,5 +58,31 @@ describe("homeRowPreview", () => {
   })
   it("no message yet", () => {
     assert.strictEqual(homeRowPreview(store, row("chat", null)).text, "No messages yet")
+  })
+})
+
+describe("zen bot turns", () => {
+  const approval = (state: Approval["state"]) => ({ id: "ap1", state }) as unknown as Approval
+  const card = (body: string) => ({ id: "a1", kind: "approval", ref: "ap1", body }) as Message
+  const store = emptyStore
+
+  it("approvalClosed: hides decided or answered cards, keeps open ones and plain messages", () => {
+    assert.isFalse(approvalClosed(store, card("Needs approval")))
+    assert.isFalse(approvalClosed(store, card("Asks a question")))
+    for (const b of ["Allowed", "Always allowed", "Denied", "Expired", "Answered"])
+      assert.isTrue(approvalClosed(store, card(b)))
+    assert.isFalse(approvalClosed({ ...store, approvals: { ap1: approval("pending") } }, card("Allowed")))
+    assert.isTrue(approvalClosed({ ...store, approvals: { ap1: approval("allowed") } }, card("Needs approval")))
+    assert.isFalse(approvalClosed(store, { id: "t", kind: "message", body: "Allowed" } as unknown as Message))
+  })
+
+  it("todoProgress: done of total, the running item before the next pending one", () => {
+    const todos = [
+      { text: "Plan", status: "completed" },
+      { text: "Test", status: "running" },
+      { text: "Ship", status: "pending" },
+    ]
+    assert.deepStrictEqual(todoProgress(todos), { done: 1, total: 3, now: todos[1] })
+    assert.strictEqual(todoProgress([todos[0]!, todos[2]!]).now, todos[2])
   })
 })

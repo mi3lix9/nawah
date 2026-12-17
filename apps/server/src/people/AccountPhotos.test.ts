@@ -28,6 +28,8 @@ const newBot = (owner: Person) =>
       handle: `pic${Math.random().toString(36).slice(2, 8)}`,
       displayName: "Pic",
       replyIn: "mention",
+      runtimeMode: "auto",
+      model: null,
     })
   })
 

@@ -156,6 +156,8 @@ it.layer(Server, { timeout: 120_000 })("connector socket and claim route", (it) 
         handle: "sockbot",
         displayName: "Sock",
         replyIn: "mention",
+        runtimeMode: "auto",
+        model: null,
       })
       expect(bot.t3ProjectName).toBe("Project One")
       yield* waitFor(botStatus(bot.id), (s) => s.state === "idle")

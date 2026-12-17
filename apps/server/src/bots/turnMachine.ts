@@ -1,4 +1,4 @@
-import type { BotState, T3RequestId, T3ThreadId, TurnState, TurnStep } from "@nawah/contracts"
+import type { BotState, Question, T3RequestId, T3ThreadId, TurnState, TurnStep } from "@nawah/contracts"
 
 /**
  * The lifecycle of one Bot turn as a pure function: (machine, event) -> (machine, effects).
@@ -25,6 +25,8 @@ export interface ApprovalAsk {
   readonly tool: string
   readonly summary: string
   readonly detail: string | null
+  /** Set when the agent asked questions (tool "question"). */
+  readonly questions?: ReadonlyArray<Question>
 }
 
 export type Event =

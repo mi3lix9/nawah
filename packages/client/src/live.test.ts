@@ -215,6 +215,8 @@ describe("applyLive", () => {
         tool: "Bash",
         summary: "Run the test suite",
         detail: "bun run test",
+        questions: null,
+        answers: null,
         state: "pending",
         decidedBy: null,
         decidedAt: null,
@@ -232,6 +234,33 @@ describe("applyLive", () => {
       )
       assert.strictEqual(store.approvals["a_1"]!.state, "allowed")
       assert.strictEqual(Object.keys(store.approvals).length, 1)
+    }),
+  )
+
+  it.effect("a reply's to-do list is replaced whole and cleared when the reply stops streaming", () =>
+    Effect.sync(() => {
+      const conv = "c_bot" as Message["conversationId"]
+      const reply = msg({ conversationId: conv, authorId: "b_atlas" as never, kind: "bot-reply", streaming: true })
+      const todos = (items: ReadonlyArray<{ text: string; status: "pending" | "running" | "completed" }>) =>
+        ({ _tag: "BotTodos", botId: "b_atlas", turnId: "t_1", replyMessageId: reply.id, items }) as const
+      let store: Store = { ...emptyStore, messages: { [conv]: [reply] } }
+      store = applyLive(store, todos([{ text: "Read", status: "running" }]) as never, none)
+      store = applyLive(
+        store,
+        todos([
+          { text: "Read", status: "completed" },
+          { text: "Fix", status: "running" },
+        ]) as never,
+        none,
+      )
+      assert.deepStrictEqual(
+        store.todos[reply.id]?.map((i) => i.status),
+        ["completed", "running"],
+      )
+      store = applyLive(store, { _tag: "MessageUpserted", message: { ...reply, body: "Done" } }, none)
+      assert.strictEqual(store.todos[reply.id]?.length, 2, "still streaming: kept")
+      store = applyLive(store, { _tag: "MessageUpserted", message: { ...reply, body: "Done", streaming: false } }, none)
+      assert.isUndefined(store.todos[reply.id])
     }),
   )
 

@@ -17,7 +17,9 @@ import {
   Receipt,
   RoomWithUnread,
   Section,
+  T3Model,
   T3Project,
+  TodoItem,
   TurnStep,
 } from "@nawah/contracts"
 import { Effect, Schema } from "effect"
@@ -63,6 +65,8 @@ export const Store = Schema.Struct({
   botStatus: Schema.Record(Schema.String, BotStatus),
   /** Steps per Bot reply message, from BotStep events. */
   steps: Schema.Record(Schema.String, Schema.Array(TurnStep)),
+  /** The live to-do list per streaming Bot reply, from BotTodos; gone once the reply stops streaming. */
+  todos: Schema.Record(Schema.String, Schema.Array(TodoItem)),
   presence: Schema.Record(Schema.String, PresenceRow),
   /** conversationId → memberId → token of the latest Typing event. */
   typing: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Number)),
@@ -71,6 +75,8 @@ export const Store = Schema.Struct({
   bots: Schema.Array(BotWithStatus),
   rules: Schema.Record(Schema.String, Schema.Array(ApprovalRule)),
   projects: Schema.Record(Schema.String, Schema.Array(T3Project)),
+  /** connectorId → the models its T3 offers. */
+  models: Schema.Record(Schema.String, Schema.Array(T3Model)),
 })
 export type Store = typeof Store.Type
 
@@ -84,6 +90,7 @@ export const emptyStore: Store = {
   approvals: {},
   botStatus: {},
   steps: {},
+  todos: {},
   presence: {},
   typing: {},
   inbox: [],
@@ -91,6 +98,7 @@ export const emptyStore: Store = {
   bots: [],
   rules: {},
   projects: {},
+  models: {},
 }
 
 /** Insert or replace by id, keeping seq order. Replacing keeps one copy, so a resend or a stream never duplicates. */

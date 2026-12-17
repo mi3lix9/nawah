@@ -93,6 +93,8 @@ describe("connector ⇄ Nawah", () => {
             t3ThreadId: null,
             title: "Nawah · Ali",
             text: "hi",
+            runtimeMode: "approval-required",
+            model: null,
           }),
           cmd({
             _tag: "Respond",
@@ -162,6 +164,8 @@ describe("connector ⇄ Nawah", () => {
             t3ThreadId: null,
             title: "x",
             text: "Reply with exactly: pong",
+            runtimeMode: "approval-required",
+            model: null,
           }),
         )
         yield* until("result", () => nawah.results.length === 1)
@@ -178,7 +182,7 @@ describe("connector ⇄ Nawah", () => {
     ),
   )
 
-  it.live("a question from the agent fails the turn and stops the T3 thread", () =>
+  it.live("a question from the agent reaches Nawah, the turn stays open, and the answer goes back to T3", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { nawah, t3 } = yield* linked()
@@ -191,6 +195,8 @@ describe("connector ⇄ Nawah", () => {
             t3ThreadId: null,
             title: "x",
             text: "hi",
+            runtimeMode: "approval-required",
+            model: null,
           }),
         )
         yield* until("result", () => nawah.results.length === 1)
@@ -204,6 +210,56 @@ describe("connector ⇄ Nawah", () => {
           type: "user_input_request",
           status: "pending",
           requestId: "req-q",
+          questions: [{ id: "q1", header: "h", question: "Which?", options: [{ label: "A", description: "a" }] }],
+        })
+        yield* until("QuestionAsked", () => nawah.events.some((e) => e._tag === "QuestionAsked"))
+        nawah.send(
+          cmd({
+            _tag: "Answer",
+            commandId: "c2",
+            turnId: "t_1",
+            t3ThreadId: threadId,
+            requestId: "req-q",
+            answers: { q1: "A" },
+          }),
+        )
+        yield* until("answer result", () => nawah.results.length === 2)
+        expect(nawah.events.map((e) => e._tag)).not.toContain("Failed")
+        expect(t3.of("thread.stop", threadId)).toEqual([])
+        expect(t3.of("runtime-request.respond", threadId)).toMatchObject([{ requestId: "req-q", answers: { q1: "A" } }])
+      }),
+    ),
+  )
+
+  it.live("a question Nawah can't read fails the turn and stops the T3 thread, so nothing waits forever", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { nawah, t3 } = yield* linked()
+        nawah.send(
+          cmd({
+            _tag: "StartTurn",
+            commandId: "c1",
+            turnId: "t_1",
+            projectId: PROJECT.id,
+            t3ThreadId: null,
+            title: "x",
+            text: "hi",
+            runtimeMode: "approval-required",
+            model: null,
+          }),
+        )
+        yield* until("result", () => nawah.results.length === 1)
+        const threadId = nawah.results[0]?.t3ThreadId as string
+        const dispatched = t3.of("message.dispatch", threadId)[0]
+        const messageId = dispatched && "messageId" in dispatched ? dispatched.messageId : ""
+        t3.emit(threadId, "run.updated", { id: "run-1", userMessageId: messageId, status: "running" })
+        t3.emit(threadId, "turn-item.updated", {
+          id: "q",
+          runId: "run-1",
+          type: "user_input_request",
+          status: "pending",
+          requestId: "req-q",
+          questions: [{ id: 1 }],
         })
         yield* until("Failed", () => nawah.events.some((e) => e._tag === "Failed"))
         yield* until("thread.stop", () => t3.of("thread.stop", threadId).length === 1)
@@ -223,6 +279,8 @@ describe("connector ⇄ Nawah", () => {
           t3ThreadId: null,
           title: "x",
           text: "hi",
+          runtimeMode: "approval-required",
+          model: null,
         })
         nawah.send(start1)
         yield* until("first result", () => nawah.results.length === 1)

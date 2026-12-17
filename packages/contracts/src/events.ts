@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { Approval, BotStatus, TurnStep } from "./bot.ts"
+import { Approval, BotStatus, TodoItem, TurnStep } from "./bot.ts"
 import { HomeRow, ReadMarker, Receipt } from "./conversation.ts"
 import { Group, GroupMember, Room, Section } from "./group.ts"
 import { BotId, ConversationId, GroupId, MemberId, MessageId, TurnId } from "./ids.ts"
@@ -45,6 +45,13 @@ export const LiveEvent = Schema.Union([
   Schema.TaggedStruct("BotStatusChanged", { status: BotStatus }),
   /** A step of a Bot turn; also stored as a "bot-step" message in the Task thread. */
   Schema.TaggedStruct("BotStep", { botId: BotId, turnId: TurnId, replyMessageId: MessageId, step: TurnStep }),
+  /** The turn's to-do list, whole. Not stored: it lives while the turn runs. */
+  Schema.TaggedStruct("BotTodos", {
+    botId: BotId,
+    turnId: TurnId,
+    replyMessageId: MessageId,
+    items: Schema.Array(TodoItem),
+  }),
   Schema.TaggedStruct("ApprovalUpserted", { approval: Approval }),
   Schema.TaggedStruct("InboxCreated", { item: InboxItem }),
 ])

@@ -74,7 +74,8 @@ test("@atlas streams a reply with steps, then Allow once", async ({ page }) => {
   await expect(page.getByRole("list", { name: "Messages" }).getByText(/On it\./)).toHaveCount(0)
   await shot(page, "bot-approval")
   await card.getByRole("button", { name: "Allow once" }).click()
-  await expect(card.getByText("Allowed by you")).toBeVisible()
+  // Zen: a decided approval leaves the thread.
+  await expect(card).toHaveCount(0)
   await shot(page, "approval-answered")
   await expect(thread.getByText(/Want me to prepare the fix\?/)).toBeVisible({ timeout: 10_000 })
   await expect(page.getByRole("region", { name: "Atlas needs you" })).toBeHidden()
@@ -224,15 +225,12 @@ test("an unknown conversation or Group shows Not found with a way home", async (
   }
 })
 
-test("an approval answered before the page loaded reads as decided", async ({ page }) => {
+test("zen: an approval answered before the page loaded is gone from the thread", async ({ page }) => {
   await open(page)
   await page.getByRole("link", { name: /^Atlas, Bot/ }).click()
-  const card = page
-    .getByRole("complementary", { name: "Thread" })
-    .getByRole("group", { name: /^Approval: Read the reconnect tests/ })
-  await expect(card.getByText("Allowed by you")).toBeVisible()
-  await expect(card.getByRole("button", { name: "Allow once" })).toBeHidden()
-  await card.scrollIntoViewIfNeeded()
+  const thread = page.getByRole("complementary", { name: "Thread" })
+  await expect(thread).toBeVisible()
+  await expect(thread.getByRole("group", { name: /^Approval: Read the reconnect tests/ })).toHaveCount(0)
   await page.screenshot({ path: "test-results/shots/approval-reloaded.png" })
 })
 

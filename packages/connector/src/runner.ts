@@ -91,7 +91,8 @@ export const makeRunner = (turns: Turns = new Map(), titleWatch: Duration.Input 
         }
         let threadId: string | null = cmd.t3ThreadId
         const outcome = yield* Effect.gen(function* () {
-          threadId ??= yield* t3.createThread(cmd.projectId, cmd.title)
+          if (threadId === null) threadId = yield* t3.createThread(cmd.projectId, cmd.title, cmd.runtimeMode, cmd.model)
+          else yield* t3.setRuntimeMode(threadId, cmd.runtimeMode, cmd.model)
           const messageId = yield* t3.sendMessage(threadId, cmd.text, cmd.titleSeed)
           const mapper = makeTurnMapper(cmd.turnId, messageId)
           const record: TurnRecord = { threadId, messageId, mapper }
@@ -126,10 +127,20 @@ export const makeRunner = (turns: Turns = new Map(), titleWatch: Duration.Input 
             Effect.map((projects): CommandResult => ({ ...ok, projects })),
             Effect.catch((e) => Effect.succeed(failed(e))),
           )
+        case "ListModels":
+          return t3.listModels.pipe(
+            Effect.map((models): CommandResult => ({ ...ok, models })),
+            Effect.catch((e) => Effect.succeed(failed(e))),
+          )
         case "StartTurn":
           return startTurn(cmd, sink)
         case "Respond":
           return t3.respond(cmd.t3ThreadId, cmd.requestId, cmd.decision).pipe(
+            Effect.as<CommandResult>(ok),
+            Effect.catch((e) => Effect.succeed(failed(e))),
+          )
+        case "Answer":
+          return t3.answer(cmd.t3ThreadId, cmd.requestId, cmd.answers).pipe(
             Effect.as<CommandResult>(ok),
             Effect.catch((e) => Effect.succeed(failed(e))),
           )

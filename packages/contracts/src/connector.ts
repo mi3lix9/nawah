@@ -1,6 +1,6 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
-import { TurnStep } from "./bot.ts"
+import { Answers, ModelSelection, Question, RuntimeMode, T3Model, TodoItem, TurnStep } from "./bot.ts"
 import { CommandId, ConnectorId, Millis, PersonId, T3ProjectId, T3RequestId, T3ThreadId, TurnId } from "./ids.ts"
 
 export const Connector = Schema.Struct({
@@ -38,6 +38,7 @@ export type T3Decision = typeof T3Decision.Type
 
 export const ConnectorCommand = Schema.Union([
   Schema.TaggedStruct("ListProjects", { commandId: CommandId }),
+  Schema.TaggedStruct("ListModels", { commandId: CommandId }),
   Schema.TaggedStruct("StartTurn", {
     commandId: CommandId,
     turnId: TurnId,
@@ -49,6 +50,10 @@ export const ConnectorCommand = Schema.Union([
     /** What T3 Code writes the generated title from: the trigger text, short. Sent with the first message only. */
     titleSeed: Schema.optional(Schema.String),
     text: Schema.String,
+    /** The Bot's mode. The connector sends "full-access" instead of "auto" when the model's provider has no "auto". */
+    runtimeMode: RuntimeMode,
+    /** null: the project's default model (as before). */
+    model: Schema.NullOr(ModelSelection),
   }),
   Schema.TaggedStruct("Respond", {
     commandId: CommandId,
@@ -56,6 +61,14 @@ export const ConnectorCommand = Schema.Union([
     t3ThreadId: T3ThreadId,
     requestId: T3RequestId,
     decision: T3Decision,
+  }),
+  /** Answers a T3 user_input_request (runtime-request.respond with answers). */
+  Schema.TaggedStruct("Answer", {
+    commandId: CommandId,
+    turnId: TurnId,
+    t3ThreadId: T3ThreadId,
+    requestId: T3RequestId,
+    answers: Answers,
   }),
   Schema.TaggedStruct("Stop", { commandId: CommandId, turnId: TurnId, t3ThreadId: T3ThreadId }),
 ])
@@ -71,6 +84,8 @@ export const CommandResult = Schema.Struct({
   projects: Schema.optionalKey(Schema.Array(T3Project)),
   /** StartTurn */
   t3ThreadId: Schema.optionalKey(T3ThreadId),
+  /** ListModels */
+  models: Schema.optionalKey(Schema.Array(T3Model)),
 })
 export type CommandResult = typeof CommandResult.Type
 
@@ -85,6 +100,10 @@ export const TurnEvent = Schema.Union([
     summary: Schema.String,
     detail: Schema.NullOr(Schema.String),
   }),
+  /** The agent asked questions (T3 user_input_request) and waits for the answers. */
+  Schema.TaggedStruct("QuestionAsked", { turnId: TurnId, requestId: T3RequestId, questions: Schema.Array(Question) }),
+  /** The agent's to-do list, whole, each time it changes. */
+  Schema.TaggedStruct("Todos", { turnId: TurnId, items: Schema.Array(TodoItem) }),
   Schema.TaggedStruct("Completed", { turnId: TurnId, text: Schema.String }),
   Schema.TaggedStruct("Failed", { turnId: TurnId, reason: Schema.String }),
   Schema.TaggedStruct("Stopped", { turnId: TurnId }),

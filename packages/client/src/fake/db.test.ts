@@ -228,6 +228,56 @@ describe("FakeDb Bot turns answer in a thread", () => {
     assert.strictEqual(d.thread(q.id).replies.filter((m) => m.kind === "bot-reply").length, 2)
   })
 
+  it("asked to ask, the Bot keeps a to-do list, asks a question and goes on once the owner answers", () => {
+    const d = db()
+    const c = botChat(d)
+    const events: Array<string> = []
+    d.listen((e) => events.push(e._tag))
+    const q = ask(d, c, "ask me something")
+    vi.advanceTimersByTime(5000)
+    assert.include(events, "BotTodos")
+    const a = d.pendingApprovals().find((x) => x.questions !== null)!
+    assert.isAbove(a.questions!.length, 0)
+    refuses(() => d.answer(a.id, { nope: "x" }), "Invalid")
+    refuses(() => d.decide(a.id, "allow-once"), "Invalid")
+    const answers = Object.fromEntries(
+      a.questions!.map((x) => {
+        const first = x.options[0]!.value ?? x.options[0]!.label
+        return [x.id, x.multiSelect ? [first] : first]
+      }),
+    )
+    const done = d.answer(a.id, answers)
+    assert.strictEqual(done.state, "allowed")
+    assert.deepStrictEqual(done.answers, answers)
+    vi.runAllTimers()
+    const reply = d.thread(q.id).replies.find((m) => m.kind === "bot-reply")!
+    assert.isFalse(reply.streaming)
+    assert.isAbove(reply.body.length, 0)
+  })
+
+  it("new Bots keep their permission mode and model", () => {
+    const d = db()
+    const models = d.models("k_laptop")
+    assert.isTrue(
+      models.some((m) => !m.runtimeModes.includes("auto")),
+      "one provider has no Auto",
+    )
+    const bot = d.createBot({
+      connectorId: "k_laptop",
+      t3ProjectId: "t3p_nawah",
+      handle: "scout",
+      displayName: "Scout",
+      replyIn: "mention",
+      runtimeMode: "approval-required",
+      model: models[0]!.selection,
+    })
+    assert.strictEqual(bot.runtimeMode, "approval-required")
+    assert.deepStrictEqual(bot.model, models[0]!.selection)
+    const next = d.updateBot(bot.id, "Scout", "mention", "full-access", null)
+    assert.strictEqual(next.runtimeMode, "full-access")
+    assert.isNull(next.model)
+  })
+
   it("in a room, a message that mentions a Bot gets its answer in a thread", () => {
     const d = db()
     const rel = d.groupInfo("g_team").rooms.find((r) => r.room.name === "releases")!.room.conversationId

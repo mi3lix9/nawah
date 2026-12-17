@@ -1,3 +1,4 @@
+import type { Answers, Question } from "@nawah/contracts"
 /**
  * Always-allow rules. T3 reports a request's kind as `tool` ("command", "file-change", ...) and the
  * command text as `summary`. A rule is the tool plus the whole trimmed summary: it allows that
@@ -8,3 +9,21 @@ export const normalize = (summary: string): string => summary.trim()
 
 /** What "Always allow" stores. */
 export const patternFor = normalize
+
+const values = (q: Question) => q.options.map((o) => o.value ?? o.label)
+
+/** Why these answers don't fit the questions, or null when they do. Every question is required. */
+export const checkAnswers = (questions: ReadonlyArray<Question>, answers: Answers): string | null => {
+  for (const key of Object.keys(answers))
+    if (!questions.some((q) => q.id === key)) return `"${key}" is not one of the questions`
+  for (const q of questions) {
+    const a = Object.hasOwn(answers, q.id) ? answers[q.id] : undefined
+    if (a === undefined) return `"${q.header}" needs an answer`
+    const given = typeof a === "string" ? [a] : a
+    if ((typeof a === "string") === q.multiSelect)
+      return `"${q.header}" takes ${q.multiSelect ? "a list" : "one answer"}`
+    if (given.length === 0 || given.some((x) => x.trim() === "")) return `"${q.header}" needs an answer`
+    if (!q.allowCustomAnswer && given.some((x) => !values(q).includes(x))) return `"${q.header}": pick from the options`
+  }
+  return null
+}

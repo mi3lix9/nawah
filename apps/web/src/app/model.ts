@@ -4,8 +4,10 @@ import {
   Invite,
   InvitePreview,
   MessageReceipt,
+  ModelSelection,
   PersonWithStatus,
   ReplyIn,
+  RuntimeMode,
   SessionInfo,
 } from "@nawah/contracts"
 import { DEFAULT_THEME, NawahTheme } from "@nawah/ui/theme"
@@ -60,7 +62,13 @@ export const Sheet = UiSchema.TaggedEnum({
     members: Schema.NullOr(ConversationMembers),
     error: Schema.NullOr(Schema.String),
   },
-  BotSettings: { botId: Schema.String, displayName: Schema.String, replyIn: ReplyIn },
+  BotSettings: {
+    botId: Schema.String,
+    displayName: Schema.String,
+    replyIn: ReplyIn,
+    runtimeMode: RuntimeMode,
+    model: Schema.NullOr(ModelSelection),
+  },
   ConfirmRevoke: { connectorId: Schema.String, name: Schema.String },
 })
 export type Sheet = typeof Sheet.Type
@@ -148,7 +156,14 @@ export const Ui = Schema.Struct({
     handle: Schema.String,
     displayName: Schema.String,
     replyIn: ReplyIn,
+    runtimeMode: RuntimeMode,
+    model: Schema.NullOr(ModelSelection),
   }),
+  /** Owner's unsent answers: approvalId → questionId → picked option values and free text. */
+  answering: Schema.Record(
+    Schema.String,
+    Schema.Record(Schema.String, Schema.Struct({ picked: Schema.Array(Schema.String), custom: Schema.String })),
+  ),
   join: Schema.Struct({ preview: Schema.NullOr(InvitePreview), error: Schema.NullOr(Schema.String) }),
   /** The conversation or Group id in the route that the server says doesn't exist for me. */
   missing: Schema.NullOr(Schema.String),
@@ -282,7 +297,16 @@ export const initialUi = (
   newRoomName: "general",
   photos: {},
   photoError: null,
-  bot: { connectorId: "", projectId: "", handle: "", displayName: "", replyIn: "mention" },
+  bot: {
+    connectorId: "",
+    projectId: "",
+    handle: "",
+    displayName: "",
+    replyIn: "mention",
+    runtimeMode: "auto",
+    model: null,
+  },
+  answering: {},
   join: { preview: null, error: null },
   missing: null,
   busy: [],

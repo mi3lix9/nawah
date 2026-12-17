@@ -21,6 +21,7 @@ import {
   Room,
   SessionInfo,
   Status,
+  T3Model,
   T3Project,
 } from "@nawah/contracts"
 import { Schema } from "effect"
@@ -170,6 +171,10 @@ const ConversationMessages = {
 const BotMessages = {
   ClickedDecide: { approvalId: Schema.String, decision: ApprovalDecision },
   Decided: { approval: Approval },
+  /** A question option clicked: picks it (single) or toggles it (multiSelect). */
+  PickedAnswer: { approvalId: Schema.String, questionId: Schema.String, value: Schema.String },
+  TypedAnswer: { approvalId: Schema.String, questionId: Schema.String, text: Schema.String },
+  SubmittedAnswers: { approvalId: Schema.String },
   LoadedApprovals: { approvals: Schema.Array(Approval) },
   ClickedStop: { botId: Schema.String, turnId: Schema.String },
   Stopped: { turnId: Schema.String },
@@ -220,7 +225,10 @@ const MeMessages = {
   TickedConnectors: {},
   Revoked: {},
   ClickedBotSettings: { botId: Schema.String },
-  ChangedBotSetting: { field: Schema.Literals(["displayName", "replyIn"]), value: Schema.String },
+  ChangedBotSetting: {
+    field: Schema.Literals(["displayName", "replyIn", "runtimeMode", "model"]),
+    value: Schema.String,
+  },
   SubmittedBotSettings: {},
   SavedBot: {},
   /** `botId: null` is my own photo. */
@@ -248,10 +256,11 @@ const NewMessages = {
   SubmittedGroup: {},
   OpenedGroup: { groupId: Schema.String },
   ChangedBotField: {
-    field: Schema.Literals(["connectorId", "projectId", "handle", "displayName", "replyIn"]),
+    field: Schema.Literals(["connectorId", "projectId", "handle", "displayName", "replyIn", "runtimeMode", "model"]),
     value: Schema.String,
   },
   LoadedProjects: { connectorId: Schema.String, projects: Schema.Array(T3Project) },
+  LoadedModels: { connectorId: Schema.String, models: Schema.Array(T3Model) },
   SubmittedBot: {},
 }
 

@@ -5,6 +5,7 @@ import { Busy, type Model, type NewKind } from "../../app/model.ts"
 import { settingsHref } from "../../app/route.ts"
 import { presenceOf } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
+import { BotRunFields } from "../bot/view.ts"
 import { PersonAvatar } from "../group/photo.ts"
 
 type H = Html.H<Message>
@@ -220,6 +221,12 @@ const NewBody = (h: H, model: Model) => {
                       .children(t("new.replyMentionOrReply")),
                   ),
               ),
+              BotRunFields(h, model, {
+                connectorId: b.connectorId,
+                runtimeMode: b.runtimeMode,
+                model: b.model,
+                change: (field, value) => Message.ChangedBotField({ field, value }),
+              }),
               Button(h, "primary")
                 .attr("type", "submit")
                 .disabled(model.store.connectors.length === 0 || model.ui.busy.includes(Busy.createBot))

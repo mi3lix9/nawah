@@ -14,7 +14,6 @@ import {
   repliesLabel,
   replyQuote,
   rowIndexOf,
-  stepsChipWords,
   threadName,
   threadTitleInput,
   threadStop,
@@ -22,6 +21,7 @@ import {
   unreadSettled,
   withOlder,
   withThread,
+  workingLine,
 } from "./logic.ts"
 
 const T0 = new Date(2026, 11, 17, 10, 0).getTime()
@@ -181,13 +181,6 @@ describe("words", () => {
     expect(alsoSendLabel("chat")).toBe("Also send to chat")
     expect(alsoSendLabel("bot-chat")).toBeNull()
   })
-
-  it("stepsChipWords counts steps or replies; nothing for a finished reply without any", () => {
-    const m = msg({ id: "r", seq: 1, kind: "bot-reply" })
-    expect(stepsChipWords(base, m)).toBeNull()
-    expect(stepsChipWords(base, { ...m, streaming: true })).toBe("Task")
-    expect(stepsChipWords(base, { ...m, replyCount: 1 })).toBe("Task · 1 step")
-  })
 })
 
 describe("Bots", () => {
@@ -256,16 +249,22 @@ describe("Bots", () => {
       title: "Atlas asked to run something on Ali's computer",
       action: { kind: "waiting", words: "Waiting for Ali" },
     })
-    const decided = { ...owner, approvals: { ap1: { ...approval, state: "allowed", decidedBy: "p_me" } as Approval } }
-    expect(approvalCard(decided, { ...card, body: "Allowed" })).toMatchObject({
-      pending: false,
-      headline: "Allowed by you",
-      action: null,
+    const qs = [{ id: "q1", header: "H", question: "Which?", options: [], multiSelect: false, allowCustomAnswer: true }]
+    const asking = { ...owner, approvals: { ap1: { ...approval, tool: "question", questions: qs } as Approval } }
+    const question = { ...card, body: "Asks a question" }
+    expect(approvalCard(asking, question)).toMatchObject({
+      pending: true,
+      headline: "Question",
+      title: "Atlas asks:",
+      tool: null,
+      questions: qs,
+      action: { kind: "answer", approvalId: "ap1" },
     })
-    expect(approvalCard(other, { ...card, body: "Denied" })).toMatchObject({
-      pending: false,
-      headline: "Denied",
-      action: null,
+    expect(approvalCard(other, question)).toMatchObject({
+      pending: true,
+      headline: "Ali's question",
+      title: "Atlas asked Ali a question",
+      action: { kind: "waiting", words: "Waiting for Ali" },
     })
   })
 })
@@ -348,5 +347,24 @@ describe("reply quote", () => {
     expect(rowIndexOf(rows, "m1")).toBe(rows.length - 2)
     expect(rowIndexOf(rows, "m2")).toBe(0)
     expect(rowIndexOf(rows, "gone")).toBe(-1)
+  })
+})
+
+describe("zen bot turns", () => {
+  it("workingLine: thinking, then the latest step, then to-do progress with the running item", () => {
+    const r = msg({ id: "r", seq: 1, kind: "bot-reply", body: "", streaming: true })
+    expect(workingLine(base, r)).toEqual({ words: "Thinking…", todos: [] })
+    const steps = { r: [{ title: "Read a file" }, { title: "Ran tests" }] } as never
+    expect(workingLine({ ...base, steps }, r).words).toBe("Ran tests")
+    const todos = {
+      r: [
+        { text: "Plan", status: "completed" },
+        { text: "Write", status: "completed" },
+        { text: "Test", status: "running" },
+        { text: "Ship", status: "pending" },
+        { text: "Tell", status: "pending" },
+      ],
+    } as Store["todos"]
+    expect(workingLine({ ...base, steps, todos }, r)).toMatchObject({ progress: "2 of 5", words: "Test" })
   })
 })

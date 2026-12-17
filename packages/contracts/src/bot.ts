@@ -19,6 +19,26 @@ import { DisplayName, Handle } from "./person.ts"
 export const ReplyIn = Schema.Literals(["mention", "mention-or-reply"])
 export type ReplyIn = typeof ReplyIn.Type
 
+/** T3's runtime modes (permission levels), strictest first. */
+export const RuntimeMode = Schema.Literals(["approval-required", "auto-accept-edits", "auto", "full-access"])
+export type RuntimeMode = typeof RuntimeMode.Type
+
+/** A T3 model: the provider instance and the model slug, as T3's modelSelection names them. */
+export const ModelSelection = Schema.Struct({ instanceId: Schema.String, model: Schema.String })
+export type ModelSelection = typeof ModelSelection.Type
+
+/** A model the Bot's machine offers, for the picker. */
+export const T3Model = Schema.Struct({
+  selection: ModelSelection,
+  /** e.g. "Claude Opus 5.5" */
+  label: Schema.String,
+  /** The provider's display name, e.g. "Claude" or "Codex". */
+  provider: Schema.String,
+  /** The modes this provider supports; T3 allows every mode when a provider lists none. */
+  runtimeModes: Schema.Array(RuntimeMode),
+})
+export type T3Model = typeof T3Model.Type
+
 export const Bot = Schema.Struct({
   id: BotId,
   ownerId: PersonId,
@@ -28,6 +48,10 @@ export const Bot = Schema.Struct({
   t3ProjectId: T3ProjectId,
   t3ProjectName: Schema.String,
   replyIn: ReplyIn,
+  /** The permission mode asked for. A turn runs "full-access" when the model's provider has no "auto". */
+  runtimeMode: RuntimeMode,
+  /** null: the T3 project's default model. */
+  model: Schema.NullOr(ModelSelection),
   /** When the photo last changed, null without one. Also the cache key for `accounts.photo`. */
   photoUpdatedAt: Schema.NullOr(Millis),
   createdAt: Millis,
@@ -81,6 +105,36 @@ export const TurnStep = Schema.Struct({
 })
 export type TurnStep = typeof TurnStep.Type
 
+/** One question of a T3 user_input_request. An option's answer value is `value ?? label`. */
+export const QuestionOption = Schema.Struct({
+  label: Schema.String,
+  description: Schema.String,
+  value: Schema.NullOr(Schema.String),
+})
+export type QuestionOption = typeof QuestionOption.Type
+
+export const Question = Schema.Struct({
+  id: Schema.String,
+  header: Schema.String,
+  question: Schema.String,
+  options: Schema.Array(QuestionOption),
+  multiSelect: Schema.Boolean,
+  /** False: only the options; true: free text too. */
+  allowCustomAnswer: Schema.Boolean,
+})
+export type Question = typeof Question.Type
+
+/** Question id -> answer: one string (an option value or free text), or option values for a multiSelect. */
+export const Answers = Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Array(Schema.String)]))
+export type Answers = typeof Answers.Type
+
+/** One line of the agent's live to-do list (T3 todo_list). */
+export const TodoItem = Schema.Struct({
+  text: Schema.String,
+  status: Schema.Literals(["pending", "running", "completed"]),
+})
+export type TodoItem = typeof TodoItem.Type
+
 export const ApprovalState = Schema.Literals(["pending", "allowed", "denied", "expired"])
 export type ApprovalState = typeof ApprovalState.Type
 
@@ -96,6 +150,10 @@ export const Approval = Schema.Struct({
   summary: Schema.String,
   /** The command, path or diff, when there is one. */
   detail: Schema.NullOr(Schema.String),
+  /** Set when the agent asked questions (tool "question"): answered with approvals.answer, not decide. */
+  questions: Schema.NullOr(Schema.Array(Question)),
+  /** The answers given, once answered. */
+  answers: Schema.NullOr(Answers),
   state: ApprovalState,
   decidedBy: Schema.NullOr(MemberId),
   decidedAt: Schema.NullOr(Millis),

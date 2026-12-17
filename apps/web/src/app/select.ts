@@ -1,9 +1,12 @@
 // Derived data for views and update functions. Pure. The platform-free part lives in @nawah/client.
-import { orderedRooms } from "@nawah/client"
+import { modelKey, orderedRooms, RUNTIME_MODES } from "@nawah/client"
+import type { Store } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import type { Model } from "./model.ts"
 
 export {
+  answersOf,
+  approvalClosed,
   botDot,
   botOwnerId,
   botStateWords,
@@ -12,14 +15,22 @@ export {
   directory,
   lastActiveRoot,
   mentionsBot,
+  modelKey,
+  noAutoProvider,
+  projectDefaultMayLackAuto,
   orderedRooms,
   pendingApprovalsFor,
+  pickAnswer,
   presenceOf,
   presenceWords,
+  QUESTION_BODY,
   rowTime,
+  RUNTIME_MODES,
   runningTurn,
   sameDay,
   timeLabel,
+  todoProgress,
+  typeAnswer,
   unknownApprovals,
   unreadConversations,
   whoOf,
@@ -81,3 +92,9 @@ export const rootOf = (model: Model): ChatMessage | undefined => {
 
 /** A thread's name: its title, else the root's first line. */
 export const threadName = (root: ChatMessage) => root.threadTitle ?? root.body.trim().split("\n")[0]!.trim()
+
+/** A Bot form's mode or model control, as the field it sets. Unknown values fall back to Auto and the default model. */
+export const runSetting = (store: Store, connectorId: string, field: "runtimeMode" | "model", value: string) =>
+  field === "runtimeMode"
+    ? { runtimeMode: RUNTIME_MODES.find((m) => m === value) ?? "auto" }
+    : { model: store.models[connectorId]?.find((x) => modelKey(x.selection) === value)?.selection ?? null }

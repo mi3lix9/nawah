@@ -1,4 +1,4 @@
-import { MAX_BODY, type Message as ChatMessage, type ReplyTo } from "@nawah/contracts"
+import { type Message as ChatMessage, type ReplyTo } from "@nawah/contracts"
 import { BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -6,6 +6,7 @@ import { Message } from "../../app/messages.ts"
 import type { Model, Pending } from "../../app/model.ts"
 import { AppRoute, groupHref } from "../../app/route.ts"
 import {
+  approvalClosed,
   botDot,
   customOf,
   dayLabel,
@@ -35,7 +36,7 @@ import {
   tooLongWords,
 } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
-import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip, StepsDetails } from "../bot/view.ts"
+import { ApprovalCard, BotHeader, NeedsYouStrip, StepsDetails, WorkingRow } from "../bot/view.ts"
 import { GroupTitle } from "../group/header.ts"
 import { GroupAvatar, PersonAvatar, WhoAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
@@ -446,9 +447,7 @@ const Body = (
       )
   }
   if (m.kind === "approval" && m.ref) return ApprovalCard(h, model, m)
-  if (m.kind === "bot-reply" && m.body === "" && m.streaming) {
-    return Bubble(h, mine, true).class("caret text-[var(--muted)]").children(t("thinking"))
-  }
+  if (m.kind === "bot-reply" && m.body === "" && m.streaming) return WorkingRow(h, model, m)
   return Bubble(h, mine, first)
     .class(m.streaming && "caret")
     .children(
@@ -542,7 +541,7 @@ export const MessageRow = (
               ),
           Body(h, model, m, mine, !o.grouped, o.inThread, meta),
           inBubble(model, m) ? null : Reactions(h, model, m),
-          m.kind === "bot-reply" ? (o.inThread ? StepsDetails(h, model, m) : StepsChip(h, model, m)) : null,
+          m.kind === "bot-reply" && o.inThread ? StepsDetails(h, model, m) : null,
           m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread && !inBubble(model, m)
             ? h.div.class("mt-1 rounded-2xl bg-[var(--surface-2)] px-3 pb-1.5").children(Replies(h, m, false))
             : null,
@@ -629,8 +628,9 @@ export const MessageList = (
   o: { readonly inThread: boolean; readonly unread?: { readonly messageId: string; readonly count: number } | null },
 ) => {
   const now = Date.now()
-  return list.flatMap((m, i) => {
-    const prev = list[i - 1]
+  const shown = list.filter((m) => !approvalClosed(model.store, m))
+  return shown.flatMap((m, i) => {
+    const prev = shown[i - 1]
     const newDay = !prev || !sameDay(prev.createdAt, m.createdAt)
     const grouped =
       !newDay &&
@@ -639,7 +639,7 @@ export const MessageList = (
       m.createdAt - prev.createdAt < 5 * 60_000 &&
       prev.kind === "text" &&
       m.kind === "text"
-    const row = MessageRow(h, model, m, { grouped, inThread: o.inThread, menuUp: i >= list.length - 3 })
+    const row = MessageRow(h, model, m, { grouped, inThread: o.inThread, menuUp: i >= shown.length - 3 })
     const unread =
       o.unread?.messageId === m.id
         ? h.li

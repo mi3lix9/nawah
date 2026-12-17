@@ -1,7 +1,7 @@
 import { Option, Schema } from "effect"
 import type { TurnEvent } from "@nawah/contracts"
 import { TurnId, T3RequestId } from "@nawah/contracts"
-import { T3Message, T3Run, T3TurnItem, type T3ThreadItem } from "./schema.ts"
+import { T3Message, T3Question, T3Run, T3TodoStep, T3TurnItem, type T3ThreadItem } from "./schema.ts"
 
 /**
  * Maps T3 thread stream items to Nawah `TurnEvent`s for one turn: the run that answers one
@@ -13,8 +13,8 @@ import { T3Message, T3Run, T3TurnItem, type T3ThreadItem } from "./schema.ts"
 export interface TurnMapper {
   readonly push: (item: T3ThreadItem) => ReadonlyArray<TurnEvent>
   readonly done: () => boolean
-  /** True once the agent asked a question T3 now waits on: the follower must stop the thread. */
-  readonly asked: () => boolean
+  /** True once the agent asked a question Nawah can't read: T3 waits on it, so the follower must stop the thread. */
+  readonly stuck: () => boolean
   /** True once a title (not T3's placeholder) was seen: nothing left to wait for. */
   readonly titled: () => boolean
   /** Nawah got this event (one `push` returned). */
@@ -27,9 +27,12 @@ const decodeMessage = Schema.decodeUnknownOption(T3Message)
 const decodeRun = Schema.decodeUnknownOption(T3Run)
 const decodeItem = Schema.decodeUnknownOption(T3TurnItem)
 
-/** Shown to the user when T3's agent asks a question. */
-const QUESTION_REASON =
-  "The agent asked a question. Answering questions from Nawah isn't supported yet; answer it in T3 or stop the turn."
+/** Shown when T3's agent asks a question whose shape Nawah can't read. */
+const UNREADABLE_QUESTION =
+  "The agent asked a question Nawah can't show. Answer it in T3 Code, or ask again in a new thread."
+
+const decodeQuestions = Schema.decodeUnknownOption(Schema.Array(T3Question))
+const decodeSteps = Schema.decodeUnknownOption(Schema.Array(T3TodoStep))
 
 const OPEN = new Set(["idle", "pending", "running", "waiting"])
 
@@ -50,7 +53,8 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
   const id = Schema.decodeSync(TurnId)(turnId)
   let runId: string | null = null
   let finished = false
-  let asked = false
+  let stuck = false
+  let lastTodos = ""
   let lastText = ""
   let lastError: string | null = null
   let lastTitle: string | null = null
@@ -65,7 +69,7 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
   const finish = (event: TurnEvent) =>
     out(event, () => {
       finished = false
-      asked = false
+      stuck = false
     })
 
   const joined = () => [...texts.values()].filter((t) => t.length > 0).join("\n\n")
@@ -154,11 +158,49 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
           () => void seen.delete(key),
         )
       }
-      case "user_input_request":
-        if (!OPEN.has(item.status)) return []
-        finished = true
-        asked = true
-        return finish({ _tag: "Failed", turnId: id, reason: QUESTION_REASON })
+      case "user_input_request": {
+        const requestId = item.requestId
+        const key = `question:${requestId}`
+        if (requestId === undefined || !OPEN.has(item.status) || seen.has(key)) return []
+        const questions = decodeQuestions(item.questions)
+        if (Option.isNone(questions)) {
+          finished = true
+          stuck = true
+          return finish({ _tag: "Failed", turnId: id, reason: UNREADABLE_QUESTION })
+        }
+        seen.add(key)
+        return out(
+          {
+            _tag: "QuestionAsked",
+            turnId: id,
+            requestId: Schema.decodeSync(T3RequestId)(requestId),
+            questions: questions.value.map((q) => ({
+              id: q.id,
+              header: q.header ?? "",
+              question: q.question,
+              options: q.options.map((o) => ({
+                label: o.label,
+                description: o.description ?? "",
+                value: o.value ?? null,
+              })),
+              multiSelect: q.multiSelect ?? false,
+              // T3 treats a missing flag as "free text allowed".
+              allowCustomAnswer: q.allowCustomAnswer ?? true,
+            })),
+          },
+          () => void seen.delete(key),
+        )
+      }
+      case "todo_list": {
+        const steps = decodeSteps(item.steps)
+        if (Option.isNone(steps)) return []
+        const items = steps.value.map((s) => ({ text: s.text, status: s.status }))
+        const json = JSON.stringify(items)
+        if (json === lastTodos) return []
+        const before = lastTodos
+        lastTodos = json
+        return out({ _tag: "Todos", turnId: id, items }, () => void (lastTodos = before))
+      }
       default:
         return []
     }
@@ -181,7 +223,7 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
 
   return {
     done: () => finished,
-    asked: () => asked,
+    stuck: () => stuck,
     titled: () => lastTitle !== null,
     delivered: (event) => void undo.delete(event),
     forgetUndelivered: () => {

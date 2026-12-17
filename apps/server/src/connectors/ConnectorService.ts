@@ -8,6 +8,7 @@ import {
   type ConnectorId,
   type ConnectorLink,
   type PersonId,
+  type T3Model,
   type T3Project,
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
@@ -53,6 +54,8 @@ export class ConnectorService extends Context.Service<
     revoke(me: PersonId, connectorId: ConnectorId): Effect.Effect<void, NotFound | Forbidden>
     /** Owner only; asks T3 on that computer, live. */
     projects(me: PersonId, connectorId: ConnectorId): Effect.Effect<Array<T3Project>, NotFound | Forbidden | Invalid>
+    /** Owner only; the models that machine's T3 offers, live. */
+    models(me: PersonId, connectorId: ConnectorId): Effect.Effect<Array<T3Model>, NotFound | Forbidden | Invalid>
     /** The connector behind a token, revoked ones included, so `hello` can answer `ConnectorRevoked`. */
     authenticate(
       token: string,
@@ -150,18 +153,33 @@ export class ConnectorService extends Context.Service<
         yield* registry.revoke(connectorId)
       })
 
-      const projects = Effect.fn("ConnectorService.projects")(function* (me: PersonId, connectorId: ConnectorId) {
+      /** Owner check, then one live command to that machine. */
+      const ask = Effect.fnUntraced(function* (
+        me: PersonId,
+        connectorId: ConnectorId,
+        tag: "ListProjects" | "ListModels",
+      ) {
         yield* requireOwned(me, connectorId)
-        const result = yield* registry
-          .send(connectorId, (commandId) => ({ _tag: "ListProjects", commandId }), "15 seconds")
+        return yield* registry
+          .send(connectorId, (commandId) => ({ _tag: tag, commandId }), "15 seconds")
           .pipe(
             Effect.catchTags({
               ConnectorOffline: () => Effect.fail(new Invalid({ message: "Your computer is offline" })),
               CommandTimeout: () => Effect.fail(new Invalid({ message: "Your computer didn't answer" })),
             }),
           )
+      })
+
+      const projects = Effect.fn("ConnectorService.projects")(function* (me: PersonId, connectorId: ConnectorId) {
+        const result = yield* ask(me, connectorId, "ListProjects")
         if (!result.ok) return yield* new Invalid({ message: result.error ?? "T3 couldn't list its projects" })
         return [...(result.projects ?? [])]
+      })
+
+      const models = Effect.fn("ConnectorService.models")(function* (me: PersonId, connectorId: ConnectorId) {
+        const result = yield* ask(me, connectorId, "ListModels")
+        if (!result.ok) return yield* new Invalid({ message: result.error ?? "T3 couldn't list its models" })
+        return [...(result.models ?? [])]
       })
 
       const authenticate = Effect.fn("ConnectorService.authenticate")(function* (token: string) {
@@ -189,7 +207,7 @@ export class ConnectorService extends Context.Service<
           Effect.orDie,
         )
 
-      return ConnectorService.of({ createLink, claim, list, revoke, projects, authenticate, isRevoked, hello })
+      return ConnectorService.of({ createLink, claim, list, revoke, projects, models, authenticate, isRevoked, hello })
     }),
   )
 }

@@ -28,6 +28,7 @@ const icons = {
   hash: { ios: "number", android: "tag" },
   back: { ios: "chevron.left", android: "arrow_back" },
   chevronDown: { ios: "chevron.down", android: "expand_more" },
+  chevronUp: { ios: "chevron.up", android: "expand_less" },
   link: { ios: "link", android: "link" },
   users: { ios: "person.2", android: "group" },
   chat: { ios: "bubble.left", android: "chat_bubble" },

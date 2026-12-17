@@ -1,7 +1,7 @@
 import { Context, Duration, Effect, Layer, Schema, Stream } from "effect"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import * as Socket from "effect/socket/Socket"
-import type { T3Project, TurnEvent } from "@nawah/contracts"
+import type { Answers, ModelSelection, RuntimeMode, T3Model, T3Project, TurnEvent } from "@nawah/contracts"
 import { backoff } from "../backoff.ts"
 import { makeTurnMapper, type TurnMapper } from "./mapEvents.ts"
 import {
@@ -38,6 +38,14 @@ const describe = (e: unknown): string => {
 }
 const toT3Error = (e: unknown) => (e instanceof T3Error ? e : new T3Error({ message: describe(e) }))
 
+const ALL_MODES: ReadonlyArray<RuntimeMode> = ["approval-required", "auto-accept-edits", "auto", "full-access"]
+
+/** The owner's fallback: "auto" runs as "full-access" on a provider that lists modes without "auto". No list means every mode. */
+export const effectiveRuntimeMode = (mode: RuntimeMode, providerModes: ReadonlyArray<RuntimeMode> | undefined) =>
+  mode === "auto" && providerModes !== undefined && providerModes.length > 0 && !providerModes.includes("auto")
+    ? "full-access"
+    : mode
+
 const newId = (prefix: string) => `${prefix}-${crypto.randomUUID()}`
 
 export class T3Client extends Context.Service<
@@ -45,7 +53,21 @@ export class T3Client extends Context.Service<
   {
     readonly listProjects: Effect.Effect<ReadonlyArray<T3Project>, T3Error>
     /** `label` becomes a placeholder title (`<label> thread 1`) that T3 Code replaces once the first message has a `titleSeed`. */
-    readonly createThread: (projectId: string, label: string) => Effect.Effect<string, T3Error>
+    readonly createThread: (
+      projectId: string,
+      label: string,
+      runtimeMode: RuntimeMode,
+      /** null: the project's default model. */
+      model: ModelSelection | null,
+    ) => Effect.Effect<string, T3Error>
+    /** Models of every enabled provider, for the Bot's model picker. */
+    readonly listModels: Effect.Effect<ReadonlyArray<T3Model>, T3Error>
+    /** Puts an existing thread on the Bot's model (when set) and in its mode (with the "auto" fallback), changing only what differs. */
+    readonly setRuntimeMode: (
+      threadId: string,
+      runtimeMode: RuntimeMode,
+      model: ModelSelection | null,
+    ) => Effect.Effect<void, T3Error>
     /** Returns the id of the message it dispatched; pass it to `followThread`. */
     readonly sendMessage: (threadId: string, text: string, titleSeed?: string) => Effect.Effect<string, T3Error>
     /**
@@ -69,6 +91,8 @@ export class T3Client extends Context.Service<
       requestId: string,
       decision: "accept" | "acceptAlways" | "decline",
     ) => Effect.Effect<void, T3Error>
+    /** Answers a user_input_request. */
+    readonly answer: (threadId: string, requestId: string, answers: Answers) => Effect.Effect<void, T3Error>
     readonly stop: (threadId: string) => Effect.Effect<void, T3Error>
     /** Not used by commands; lets the opt-in e2e tidy up the threads it made. */
     readonly archive: (threadId: string) => Effect.Effect<void, T3Error>
@@ -135,6 +159,16 @@ const make = (config: T3Config): T3Client["Service"] => {
     }),
   )
 
+  const serverConfig = withClient((c) => c[T3_METHODS.getConfig]({}))
+
+  /** Modes the provider of `instanceId` supports: undefined when T3 lists none or does not know the provider. */
+  const effectiveMode = (mode: RuntimeMode, instanceId: string | undefined) =>
+    mode !== "auto" || instanceId === undefined
+      ? Effect.succeed(mode)
+      : Effect.map(serverConfig, (c) =>
+          effectiveRuntimeMode(mode, c.providers.find((p) => p.instanceId === instanceId)?.supportedRuntimeModes),
+        )
+
   const pickModel = (project: T3ProjectShell, threads: ReadonlyArray<T3ThreadShell>): T3ModelSelection | undefined => {
     if (project.defaultModelSelection) return project.defaultModelSelection
     const newest = (list: ReadonlyArray<T3ThreadShell>) =>
@@ -151,16 +185,48 @@ const make = (config: T3Config): T3Client["Service"] => {
       projects.map((p) => ({ id: p.id, name: p.title, path: p.workspaceRoot }) as T3Project),
     ),
 
-    createThread: Effect.fn("T3Client.createThread")(function* (projectId, label) {
+    listModels: Effect.map(serverConfig, (c) =>
+      c.providers
+        .filter((p) => p.enabled)
+        .flatMap((p) =>
+          p.models.map((m): T3Model => ({
+            selection: { instanceId: p.instanceId, model: m.slug },
+            label: m.name,
+            provider: p.displayName ?? p.driver,
+            runtimeModes: p.supportedRuntimeModes?.length ? p.supportedRuntimeModes : ALL_MODES,
+          })),
+        ),
+    ),
+
+    setRuntimeMode: Effect.fn("T3Client.setRuntimeMode")(function* (threadId, runtimeMode, model) {
+      const { projects, threads } = yield* shell
+      const thread = threads.find((t) => t.id === threadId)
+      const current = thread?.modelSelection
+      // Project default (null): the project's own default model; without one, the thread keeps its model.
+      const target = model ?? projects.find((p) => p.id === thread?.projectId)?.defaultModelSelection ?? null
+      if (target && (current?.instanceId !== target.instanceId || current.model !== target.model))
+        yield* dispatch({
+          type: "thread.model-selection.set",
+          commandId: newId("nawah-cmd"),
+          threadId,
+          modelSelection: target,
+        })
+      const mode = yield* effectiveMode(runtimeMode, (target ?? current)?.instanceId)
+      if (thread?.runtimeMode === mode) return
+      yield* dispatch({ type: "thread.runtime-mode.set", commandId: newId("nawah-cmd"), threadId, runtimeMode: mode })
+    }),
+
+    createThread: Effect.fn("T3Client.createThread")(function* (projectId, label, runtimeMode, model) {
       const { projects, threads } = yield* shell
       const project = projects.find((p) => p.id === projectId)
       if (!project) return yield* new T3Error({ message: `T3 has no project ${projectId}.` })
-      const modelSelection = pickModel(project, threads)
+      const modelSelection = model ?? pickModel(project, threads)
       if (!modelSelection)
         return yield* new T3Error({
           message: `Project "${project.title}" has no default model in T3 and no thread to copy one from. Start one thread in it first.`,
         })
       const threadId = newId("nawah")
+      const mode = yield* effectiveMode(runtimeMode, modelSelection.instanceId)
       yield* dispatch({
         type: "thread.create",
         commandId: newId("nawah-cmd"),
@@ -171,8 +237,7 @@ const make = (config: T3Config): T3Client["Service"] => {
         // T3 replaces a title that ends in " thread <n>" (its placeholder rule) with a generated one.
         title: `${label} thread 1`,
         modelSelection,
-        // Tool use waits for the Bot owner's answer, which Nawah relays as `runtime-request.respond`.
-        runtimeMode: "approval-required",
+        runtimeMode: mode,
         interactionMode: "default",
         branch: null,
         worktreePath: null,
@@ -211,9 +276,9 @@ const make = (config: T3Config): T3Client["Service"] => {
                 if (out.length > 0) progressed = true
                 return Stream.fromIterable(out)
               }),
-              // An unanswerable question leaves T3 waiting forever: stop the thread before reporting.
+              // A question Nawah can't read leaves T3 waiting forever: stop the thread before reporting.
               Stream.tap((e) =>
-                e._tag === "Failed" && mapper.asked()
+                e._tag === "Failed" && mapper.stuck()
                   ? dispatch({ type: "thread.stop", commandId: newId("nawah-cmd"), threadId }).pipe(Effect.ignore)
                   : Effect.void,
               ),
@@ -245,6 +310,9 @@ const make = (config: T3Config): T3Client["Service"] => {
 
     respond: (threadId, requestId, decision) =>
       dispatch({ type: "runtime-request.respond", commandId: newId("nawah-cmd"), threadId, requestId, decision }),
+
+    answer: (threadId, requestId, answers) =>
+      dispatch({ type: "runtime-request.respond", commandId: newId("nawah-cmd"), threadId, requestId, answers }),
 
     stop: (threadId) => dispatch({ type: "thread.stop", commandId: newId("nawah-cmd"), threadId }),
 

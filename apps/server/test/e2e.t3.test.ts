@@ -123,6 +123,8 @@ describe.skipIf(!enabled)("e2e: Nawah server, the real connector, the real local
             handle: `e2ebot_${handle.slice(4)}`,
             displayName: "E2E",
             replyIn: "mention",
+            runtimeMode: "auto",
+            model: null,
           })
           const chat = yield* nawah["bots.openChat"]({ botId: bot.id })
           const say = (body: string) =>

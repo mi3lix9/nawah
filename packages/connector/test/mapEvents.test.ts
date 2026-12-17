@@ -97,43 +97,132 @@ describe("TurnEvent mapping", () => {
     ).toEqual([])
   })
 
-  it("flags a question by an `asked()` marker, not by the wording of the reason", () => {
-    const m = setup()
-    m.push(run("running"))
-    expect(m.asked()).toBe(false)
-    m.push(item({ id: "q0", type: "user_input_request", status: "completed", requestId: "r0" }))
-    expect(m.asked()).toBe(false)
-    m.push(item({ id: "q", type: "user_input_request", status: "pending", requestId: "r1" }))
-    expect(m.asked()).toBe(true)
-    // A run that merely fails with the same words is not a question.
-    const other = setup()
-    other.push(run("running"))
-    other.push(
-      item({
-        id: "e",
-        type: "error",
-        failure: {
-          message:
-            "The agent asked a question. Answering questions from Nawah isn't supported yet; answer it in T3 or stop the turn.",
+  const ask = (fields: Record<string, unknown> = {}) =>
+    item({
+      id: "q",
+      type: "user_input_request",
+      status: "pending",
+      requestId: "r1",
+      questions: [
+        {
+          id: "q1",
+          header: "Pick",
+          question: "Which one?",
+          options: [
+            { label: "A", description: "first", value: "a" },
+            { label: "B", description: "second" },
+          ],
         },
-      }),
-    )
-    other.push(run("failed"))
-    expect(other.asked()).toBe(false)
+      ],
+      ...fields,
+    })
+  const asked = {
+    _tag: "QuestionAsked",
+    turnId: "t_1",
+    requestId: "r1",
+    questions: [
+      {
+        id: "q1",
+        header: "Pick",
+        question: "Which one?",
+        options: [
+          { label: "A", description: "first", value: "a" },
+          { label: "B", description: "second", value: null },
+        ],
+        multiSelect: false,
+        allowCustomAnswer: true,
+      },
+    ],
+  }
+
+  it("turns an open user_input_request into one QuestionAsked and keeps the turn going", () => {
+    const m = setup()
+    expect(m.push(ask())).toEqual([asked])
+    expect(m.done()).toBe(false)
+    expect(m.push(ask())).toEqual([])
   })
 
-  it("fails the turn when the agent asks a question, and ignores one already answered", () => {
+  it("ignores a question that is already answered", () => {
+    expect(setup().push(ask({ status: "completed" }))).toEqual([])
+  })
+
+  it("keeps multiSelect and an explicit allowCustomAnswer: false", () => {
+    const [e] = setup().push(
+      ask({
+        questions: [{ id: "q1", header: "h", question: "?", options: [], multiSelect: true, allowCustomAnswer: false }],
+      }),
+    )
+    expect(e).toMatchObject({ questions: [{ multiSelect: true, allowCustomAnswer: false }] })
+  })
+
+  it("asks again after forgetUndelivered when the socket swallowed the question", () => {
     const m = setup()
-    expect(m.push(item({ id: "q0", type: "user_input_request", status: "completed", requestId: "r0" }))).toEqual([])
-    expect(m.push(item({ id: "q", type: "user_input_request", status: "pending", requestId: "r1" }))).toEqual([
-      {
-        _tag: "Failed",
-        turnId: "t_1",
-        reason:
-          "The agent asked a question. Answering questions from Nawah isn't supported yet; answer it in T3 or stop the turn.",
-      },
+    const [e] = m.push(ask())
+    expect(m.push(ask())).toEqual([])
+    m.forgetUndelivered()
+    expect(m.push(ask())).toEqual([e])
+  })
+
+  it("does not ask again once the question was delivered", () => {
+    const m = setup()
+    m.delivered(m.push(ask())[0]!)
+    m.forgetUndelivered()
+    expect(m.push(ask())).toEqual([])
+  })
+
+  it("a question with no header or option description still reaches Nawah", () => {
+    const m = setup()
+    const out = m.push(ask({ questions: [{ id: "q1", question: "Which?", options: [{ label: "A" }] }] }))
+    expect(out).toMatchObject([
+      { _tag: "QuestionAsked", questions: [{ id: "q1", header: "", options: [{ label: "A", description: "" }] }] },
+    ])
+  })
+
+  it("a question Nawah can't read fails the turn and asks for a stop, instead of hanging", () => {
+    const m = setup()
+    expect(m.push(ask({ questions: [{ id: 1 }] }))).toMatchObject([
+      { _tag: "Failed", turnId: "t_1", reason: expect.stringMatching(/question/) },
     ])
     expect(m.done()).toBe(true)
+    expect(m.stuck()).toBe(true)
+  })
+
+  const todo = (steps: Array<{ id: string; text: string; status: string }>) =>
+    item({ id: "todo", type: "todo_list", planId: "p", steps })
+
+  it("sends the to-do list whole, only when its content changes", () => {
+    const m = setup()
+    const one = [{ id: "1", text: "Read", status: "running" }]
+    expect(m.push(todo(one))).toEqual([{ _tag: "Todos", turnId: "t_1", items: [{ text: "Read", status: "running" }] }])
+    expect(m.push(todo(one))).toEqual([])
+    const two = [
+      { id: "1", text: "Read", status: "completed" },
+      { id: "2", text: "Write", status: "pending" },
+    ]
+    expect(m.push(todo(two))).toEqual([
+      {
+        _tag: "Todos",
+        turnId: "t_1",
+        items: [
+          { text: "Read", status: "completed" },
+          { text: "Write", status: "pending" },
+        ],
+      },
+    ])
+  })
+
+  it("sends a to-do list again after forgetUndelivered", () => {
+    const m = setup()
+    const steps = [{ id: "1", text: "Read", status: "pending" }]
+    const [e] = m.push(todo(steps))
+    m.forgetUndelivered()
+    expect(m.push(todo(steps))).toEqual([e])
+  })
+
+  it("ignores a malformed to-do list", () => {
+    const m = setup()
+    expect(m.push(item({ id: "t", type: "todo_list", steps: "x" }))).toEqual([])
+    expect(m.push(todo([{ id: "1", text: "Read", status: "weird" }]))).toEqual([])
   })
 
   it("ends with Completed carrying the final text", () => {

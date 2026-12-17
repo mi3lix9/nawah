@@ -1,5 +1,6 @@
 import {
   ApiError,
+  Answers,
   Approval,
   ApprovalDecision,
   ApprovalId,
@@ -29,7 +30,7 @@ import { asMember, newId, now } from "../util.ts"
 import { ApprovalService } from "./ApprovalService.ts"
 import { BotService } from "./BotService.ts"
 import { buildPrompt, CONTEXT_LIMIT, type Line } from "./prompt.ts"
-import { patternFor } from "./rules.ts"
+import { checkAnswers, patternFor } from "./rules.ts"
 import { initial, statusOf, transition, type Effect as MachineEffect, type Event, type Machine } from "./turnMachine.ts"
 
 /**
@@ -42,6 +43,11 @@ export const Bot = Entity.make("Bot", [
   Rpc.make("Stop", { payload: { turnId: TurnId, actor: PersonId }, error: ApiError }),
   Rpc.make("Decide", {
     payload: { approvalId: ApprovalId, decision: ApprovalDecision, actor: PersonId },
+    success: Approval,
+    error: ApiError,
+  }),
+  Rpc.make("Answer", {
+    payload: { approvalId: ApprovalId, answers: Answers, actor: PersonId },
     success: Approval,
     error: ApiError,
   }),
@@ -220,6 +226,8 @@ export const BotEntityLayer = Bot.toLayer(
                     title: p.title,
                     ...(p.titleSeed ? { titleSeed: p.titleSeed } : {}),
                     text: p.text,
+                    runtimeMode: p.bot.runtimeMode,
+                    model: p.bot.model,
                   }),
                   "60 seconds",
                 )
@@ -305,12 +313,14 @@ export const BotEntityLayer = Bot.toLayer(
               tool: eff.tool,
               summary: eff.summary,
               detail: eff.detail,
+              ...(eff.questions ? { questions: eff.questions } : {}),
             })
             // Everyone in the conversation sees that the Bot is waiting; only the owner gets the details.
             yield* messages.send({
               conversationId: run.conversationId,
               authorId: botId,
-              body: "Needs approval",
+              // The web and mobile read these exact words while the card is open.
+              body: eff.questions ? "Asks a question" : "Needs approval",
               clientId: null,
               threadRootId: run.threadRootId,
               alsoSentToRoom: false,
@@ -605,6 +615,29 @@ export const BotEntityLayer = Bot.toLayer(
                       },
                 )
               }
+              case "QuestionAsked": {
+                if (run.seen.has(event.requestId)) return
+                run.seen.add(event.requestId)
+                return yield* step(run, {
+                  _tag: "ApprovalNeeded",
+                  requestId: event.requestId,
+                  tool: "question",
+                  summary: (event.questions[0]?.question ?? "Question").replace(/\s+/g, " ").trim(),
+                  detail: null,
+                  questions: event.questions,
+                })
+              }
+              case "Todos": {
+                if (run.replyId === null) return
+                const items = event.items
+                return yield* events.publish(yield* conversations.participantPersons(run.conversationId), {
+                  _tag: "BotTodos",
+                  botId,
+                  turnId: run.turnId,
+                  replyMessageId: run.replyId,
+                  items,
+                })
+              }
               default:
                 // Text, Step, Completed, Failed and Stopped are machine events as they come.
                 return yield* step(run, event)
@@ -634,6 +667,7 @@ export const BotEntityLayer = Bot.toLayer(
             if (!found || found.approval.botId !== botId)
               return yield* new NotFound({ what: "approval", id: payload.approvalId })
             const a = found.approval
+            if (a.questions) return yield* new Invalid({ message: "This request needs answers, not a decision" })
             const run = current
             if (a.state !== "pending" || !run || run.turnId !== a.turnId)
               return yield* new Conflict({ message: "This request was already answered or has expired" })
@@ -678,6 +712,51 @@ export const BotEntityLayer = Bot.toLayer(
                   ? "Always allowed"
                   : "Allowed",
             )
+            yield* step(run, { _tag: "Decided" })
+            return settled
+          }),
+        ).pipe(Effect.catchTag("SqlError", (e) => Effect.die(e))),
+
+      Answer: ({ payload }) =>
+        locked(
+          Effect.gen(function* () {
+            const bot = yield* bots.requireOwner(payload.actor, botId)
+            const found = yield* approvals.find(payload.approvalId)
+            if (!found || found.approval.botId !== botId)
+              return yield* new NotFound({ what: "approval", id: payload.approvalId })
+            const a = found.approval
+            if (!a.questions) return yield* new Invalid({ message: "This request has no questions to answer" })
+            const run = current
+            if (a.state !== "pending" || !run || run.turnId !== a.turnId)
+              return yield* new Conflict({ message: "This request was already answered or has expired" })
+            const problem = checkAnswers(a.questions, payload.answers)
+            if (problem !== null) return yield* new Invalid({ message: problem })
+            const t3ThreadId = run.t3ThreadId
+            if (t3ThreadId === null)
+              return yield* new Invalid({ message: "The Bot is still starting, try again in a moment" })
+            const result = yield* registry
+              .send(
+                bot.connectorId,
+                (commandId) => ({
+                  _tag: "Answer",
+                  commandId,
+                  turnId: run.turnId,
+                  t3ThreadId,
+                  requestId: a.t3RequestId,
+                  answers: payload.answers,
+                }),
+                "20 seconds",
+              )
+              .pipe(
+                Effect.catchTags({
+                  ConnectorOffline: () => Effect.fail(new Invalid({ message: "Your computer is offline" })),
+                  CommandTimeout: () => Effect.fail(new Invalid({ message: "Your computer didn't answer" })),
+                }),
+              )
+            if (!result.ok) return yield* new Invalid({ message: result.error ?? "T3 didn't take the answers" })
+            const settled = yield* approvals.settle(a.id, "allowed", payload.actor, payload.answers)
+            if (!settled) return yield* new Conflict({ message: "This request was already answered or has expired" })
+            yield* closeApproval(settled, "Answered")
             yield* step(run, { _tag: "Decided" })
             return settled
           }),

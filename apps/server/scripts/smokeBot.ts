@@ -79,6 +79,8 @@ export const botSteps = (baseUrl: string, a: Client, run: string, step: Step) =>
           handle: `smokebot_${run}`,
           displayName: "Smoke",
           replyIn: "mention",
+          runtimeMode: "auto",
+          model: null,
         })
         const chat = yield* a["bots.openChat"]({ botId: bot.id })
         yield* a["messages.send"]({

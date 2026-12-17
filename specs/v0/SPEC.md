@@ -141,10 +141,10 @@ All ids are branded strings (`Schema.String.pipe(Schema.brand("PersonId"))`), UU
 | **Thread** | rootMessageId, replyCount, lastReplyAt, threadTitle? (1–120 chars, on the root; set by a member or by T3 Code's generated title, a member's name wins), participantIds (derived) |
 | **InboxItem** | id, personId, kind `mention \| reply \| approval \| invite`, refs, createdAt, readAt? |
 | **Connector** | id, ownerId, name (machine name), t3Version, lastSeenAt, revokedAt? |
-| **Bot** | id, ownerId, handle, displayName, connectorId, t3ProjectId, t3ProjectName, provider?, model?, replyIn `mention \| mention-or-reply`, photoUpdatedAt? (cache key for `accounts.photo`), createdAt |
+| **Bot** | id, ownerId, handle, displayName, connectorId, t3ProjectId, t3ProjectName, runtimeMode `approval-required | auto-accept-edits | auto | full-access` (new Bots `auto`; Bots made before it existed `approval-required`), model? `{ instanceId, model }` (null: the project's default), replyIn `mention \| mention-or-reply`, photoUpdatedAt? (cache key for `accounts.photo`), createdAt |
 | **BotStatus** | botId, state `idle \| working \| needs-you \| off`, detail? |
 | **BotTurn** | id, botId, conversationId, triggerMessageId, t3ThreadId, state, startedAt, endedAt? |
-| **Approval** | id, botId, turnId, t3RequestId, summary, detail (tool, command or path), state `pending \| allowed \| denied \| expired`, decidedBy?, decidedAt? |
+| **Approval** | id, botId, turnId, t3RequestId, tool (`question` for an agent's questions), summary, detail (tool, command or path), questions? `{ id, header, question, options[{ label, description, value? }], multiSelect, allowCustomAnswer }[]`, answers? `{ [questionId]: string | string[] }`, state `pending \| allowed \| denied \| expired`, decidedBy?, decidedAt? |
 | **ApprovalRule** | id, botId, match (tool name + exact trimmed summary), createdBy, createdAt |
 
 Conversation rules:
@@ -223,11 +223,13 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 | `connectors.createLink` | – | `{ code, command, expiresAt }` (10 min, one use) |
 | `connectors.revoke` | connectorId | void |
 | `connectors.projects` | connectorId | `{ id, name, path }[]` from T3 (live) |
-| `bots.create` | connectorId, t3ProjectId, handle, displayName, replyIn | Bot |
+| `connectors.models` | connectorId (owner only) | `{ selection, label, provider, runtimeModes }[]` from T3's `server.getConfig` (live) |
+| `bots.create` | connectorId, t3ProjectId, handle, displayName, replyIn, runtimeMode, model | Bot |
 | `bots.update` / `bots.delete` | … (owner only) | Bot / void |
 | `bots.openChat` | botId | Conversation |
 | `bots.stop` | botId, turnId | void |
 | `approvals.decide` | approvalId, decision `allow-once \| always-allow \| deny`, rule? | Approval |
+| `approvals.answer` | approvalId, answers (owner only; every question answered, a choice must be an option unless free text is allowed) | Approval |
 | `approvals.rules` / `approvals.removeRule` | botId / ruleId | ApprovalRule[] / void |
 | `events.subscribe` | – | **stream** of LiveEvent |
 
@@ -345,9 +347,9 @@ The connector is the RPC client and the Nawah server is the server. Commands flo
 | Method | Direction | Payload |
 |---|---|---|
 | `connector.hello` | C → S | machineName, t3Version, connectorVersion → `{ connectorId }` |
-| `connector.commands` | S → C stream | `ListProjects`, `StartTurn { turnId, t3ThreadId \| null, projectId, text, title, titleSeed? }`, `Respond { turnId, t3ThreadId, requestId, decision }`, `Stop { turnId, t3ThreadId }`; each with a `commandId` |
+| `connector.commands` | S → C stream | `ListProjects`, `ListModels`, `StartTurn { turnId, t3ThreadId \| null, projectId, text, title, titleSeed?, runtimeMode, model }` (the connector runs `full-access` instead of `auto` when the model's provider has no `auto`, and moves a reused T3 thread to the Bot's model and mode), `Respond { turnId, t3ThreadId, requestId, decision }`, `Answer { turnId, t3ThreadId, requestId, answers }`, `Stop { turnId, t3ThreadId }`; each with a `commandId` |
 | `connector.result` | C → S | `{ commandId, ok, error, projects?, t3ThreadId? }` |
-| `connector.turnEvent` | C → S | `Text { text }` (the **full** reply so far, not a delta), `Step { step }` (sent once), `ApprovalRequested { requestId, tool, summary, detail }` (`tool` is T3's request kind, e.g. `command`; the command is in `summary`), `Completed { text }`, `Failed { reason }`, `Stopped`, `ThreadTitled { title }` (T3's generated title; the server names the thread root with it unless a member did, and republishes the root) |
+| `connector.turnEvent` | C → S | `Text { text }` (the **full** reply so far, not a delta), `Step { step }` (sent once), `ApprovalRequested { requestId, tool, summary, detail }` (`tool` is T3's request kind, e.g. `command`; the command is in `summary`), `QuestionAsked { requestId, questions }` (T3 `user_input_request`; the turn waits for the answers), `Todos { items }` (the agent's whole to-do list on each change; the server sends it to members as `BotTodos`, not stored), `Completed { text }`, `Failed { reason }`, `Stopped`, `ThreadTitled { title }` (T3's generated title; the server names the thread root with it unless a member did, and republishes the root) |
 
 Each command has an id. The connector answers each command exactly once; the server waits for the result with a timeout (`ListProjects` 15 s, `StartTurn` 60 s, `Respond` and `Stop` 20 s). `ConnectorOffline` is not in `ApiError`, so a person asking for projects or an answer while their computer is down gets `Invalid("Your computer is offline")`.
 
@@ -365,7 +367,7 @@ A turn's reply message is created when the turn starts (kind `bot-reply`, empty,
 
 - Before showing an approval, the Bot entity checks its `ApprovalRule`s and answers `accept` automatically on a match (and posts a one-line "Allowed by your rule" step).
 - A rule is `tool` plus a pattern. Always allow stores the whole `summary`, trimmed at both ends and otherwise unchanged (inner spaces and newlines stay, because they can change what a command does), however long. A rule matches only a request with the same tool and the same trimmed summary, so approving one command never allows another.
-- Approval cards go only to the Bot owner. The conversation gets a message of kind `approval` (`ref` = approvalId, body "Needs approval", later "Allowed", "Always allowed", "Denied" or "Expired") that does not contain the command, so other members see "Waiting for <owner>". `approvals.get`, `approvals.pending`, `ApprovalUpserted` and the Inbox item are the owner's alone. Deciding is serialized in the Bot entity: the first answer wins, a second gets `Conflict`.
+- Approval cards go only to the Bot owner. The conversation gets a message of kind `approval` (`ref` = approvalId, body "Needs approval", or "Asks a question" for questions; later "Allowed", "Always allowed", "Denied", "Expired" or "Answered") that does not contain the command, so other members see "Waiting for <owner>". `approvals.get`, `approvals.pending`, `ApprovalUpserted` and the Inbox item are the owner's alone. Deciding and answering are serialized in the Bot entity: the first answer wins, a second gets `Conflict`. A decided card leaves the conversation (zen, §10).
 - A pending approval expires when the turn ends or is stopped.
 
 ## 10. Web app (`apps/web`)
@@ -392,10 +394,11 @@ Per Rat Stack: each feature owns a Model, Messages, `update`, and named Commands
 | Sign in / sign up | email, password, handle, display name |
 | Shell (desktop) | **list** (chats, Groups, Bots; unread badges, @ marker, status dots) · **rooms sidebar** (Group header + menu: Settings, Invite, Members, Add room, Add Bot, Leave; Sections with rooms; hidden while the Group has one room, which opens straight into its conversation) · **conversation** · optional **thread panel** on the right. Resizable list; on any page but the list itself it shrinks to an avatar rail with unread dots that peeks open on hover or keyboard focus, unless pinned open (header toggle or ⌘/Ctrl+B, remembered per browser) and resizable thread panel (drag its left edge; 320 px to 60% of the window; remembered per browser) |
 | Shell (mobile ≤ 767 px) | stacked: list → rooms → conversation, with Back. Bottom bar: Chats, Inbox, Settings |
-| Conversation | **bubbles**: my messages on the right in the chat theme's bubble colors (the accent by default) on its wallpaper, others on the left with avatar and name (name on the first of a run; same author within 5 min groups). Day dividers, edit/delete/react menu, thread reply count. Bot steps and approval cards stay cards. Bodies render Markdown (§10.5). Composer with @mention picker (people and Bots in this conversation), "Also send to room" in threads. A one-room Group's header shows the Group photo and name, and a menu: Settings, Add room, Invite, Add Bot, Leave |
+| Conversation | **bubbles**: my messages on the right in the chat theme's bubble colors (the accent by default) on its wallpaper, others on the left with avatar and name (name on the first of a run; same author within 5 min groups). Day dividers, edit/delete/react menu, thread reply count. Bot turns follow T3 Code's zen mode: only the final reply shows; while the Bot works, one status line shows its to-do progress or latest step; an approval or question card shows only while it waits, then leaves. Steps stay in the turn's thread. Bodies render Markdown (§10.5). Composer with @mention picker (people and Bots in this conversation), "Also send to room" in threads. A one-room Group's header shows the Group photo and name, and a menu: Settings, Add room, Invite, Add Bot, Leave |
 | Group settings | popup: photo (cropped square, resized to 512 px), name, members (people and Bots, with role). Owner and admins edit; members see it read-only. Without S3 a photo change shows "Group photos need a bucket (S3_*)" |
 | Bot chat | header with avatar-as-status, state in words, "Runs on: <machine> · <project>"; a "needs you" strip while approvals are pending; reply streams in a thread, with its steps in the same thread; Stop button while working |
 | Approval card | Bot, what it wants to do (tool, command or path), **Allow once · Always allow · Deny**; others see "Waiting for <owner>" |
+| Question card | the agent's questions: one or several choices, free text when allowed, **Send answers** once all are answered; others see "Waiting for <owner>" |
 | Inbox | mentions, replies to me, approvals, invites; click opens the message |
 | Settings | `#/settings` and `#/settings/<page>` (`#/me` still opens it). Desktop: section list (profile card on top) beside the page, Profile by default; phone: the list, then a page with Back. **You**: Profile (photo set/remove, same crop as Group photos, "Photos need a bucket (S3_*)" without S3; display name; @handle read-only) · Status (online/away/DND + custom with emoji and "clear after"). **App**: Chat › Theme (Light/Dark/System; preset chat themes drawn as mini chats; Custom: accent, my bubbles 1–4 colors, wallpaper none or 1–4 colors + rotation; Copy/Paste theme JSON, the `@nawah/ui/theme` format shared with mobile; saved per device) · Language (System / English / العربية; follows the system until chosen, and switching reloads the app). **Bots**: My computers (connectors list, Connect this computer, Revoke) · My Bots (create, settings, Always-allow rules). **Account**: Security (change password: current + new + confirm, min 8, signs out my other sessions; active sessions with device, sign-in time, "This device", Sign out each or all others; Sign out). People's photos show wherever their avatar does and refresh on `PersonChanged` |
 | New | chat with a person, Group (name, optional people, first room `general`), Bot. The link is labelled "New Chat, Group or Bot" |

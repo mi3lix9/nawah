@@ -7,16 +7,18 @@ import {
   directory,
   firstUnread,
   mentionsBot,
+  QUESTION_BODY,
   needsOlder,
   runningTurn,
   sameDay,
   sameId,
   type Store,
+  todoProgress,
   UNREAD_PAGES,
   upsertMessage,
   whoOf,
 } from "@nawah/client"
-import type { Message, ReplyTo } from "@nawah/contracts"
+import type { Message, Question, ReplyTo, TodoItem } from "@nawah/contracts"
 import { t } from "../../i18n/index.ts"
 
 /** A message I sent that the server hasn't confirmed yet. */
@@ -172,11 +174,17 @@ export const threadStop = (store: Store, root: Message | undefined, replies: Rea
   return m?.botTurnId ? { botId: m.authorId as string, turnId: m.botTurnId as string } : null
 }
 
-/** "Task · 3 steps" under a Bot reply in the main flow, or null. */
-export const stepsChipWords = (store: Store, m: Message) => {
-  const count = Math.max(store.steps[m.id]?.length ?? 0, m.replyCount)
-  if (count === 0 && !m.streaming) return null
-  return count === 0 ? t("thread.task") : t("steps.taskCount", { count })
+/** Zen: an empty streaming reply is one quiet line: "2 of 5" and the running to-do, else the latest step, else thinking. */
+export const workingLine = (
+  store: Store,
+  m: Message,
+): { readonly progress?: string; readonly words: string; readonly todos: ReadonlyArray<TodoItem> } => {
+  const todos = store.todos[m.id] ?? []
+  if (todos.length > 0) {
+    const { done, total, now } = todoProgress(todos)
+    return { progress: t("todo.progress", { done, total }), words: now?.text ?? "", todos }
+  }
+  return { words: store.steps[m.id]?.at(-1)?.title ?? t("message.thinking"), todos }
 }
 
 /** In a thread, a Bot reply's own steps. Old data: a root reply's steps have no other turn. */
@@ -191,9 +199,11 @@ export type ApprovalCardState = {
   readonly title: string
   readonly tool: string | null
   readonly detail: string | null
-  /** "decide": Allow once / Always allow / Deny. "waiting": "Waiting for <owner>". */
+  /** A question card's questions; only the owner can read them. */
+  readonly questions: ReadonlyArray<Question> | null
+  /** "decide": Allow once / Always allow / Deny. "answer": the question form. "waiting": "Waiting for <owner>". */
   readonly action:
-    | { readonly kind: "decide"; readonly approvalId: string }
+    | { readonly kind: "decide" | "answer"; readonly approvalId: string }
     | { readonly kind: "waiting"; readonly words: string }
     | null
 }
@@ -206,50 +216,37 @@ export const approvalCard = (store: Store, m: Message): ApprovalCardState => {
   const ownerId = botOwnerId(store, m.authorId)
   const mine = ownerId !== null && sameId(ownerId, store.me?.person.id)
   const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0]! : t("approval.theOwner")
-  const openForOthers = approval === undefined && !mine && m.body === "Needs approval"
-  const state = approval?.state ?? (openForOthers ? "pending" : null)
-  const pending = state === "pending"
-  // `m.body` is the server's English card text; compared, never shown when we have words for it.
-  const byMe = approval?.decidedBy ? sameId(approval.decidedBy, store.me?.person.id) : false
-  const always = m.body === "Always allowed"
-  const decidedWords =
-    state === "allowed"
-      ? t(
-          always
-            ? byMe
-              ? "approval.alwaysAllowedByYou"
-              : "approval.alwaysAllowed"
-            : byMe
-              ? "approval.allowedByYou"
-              : "approval.allowed",
-        )
-      : state === "denied"
-        ? t("approval.denied")
-        : state === "expired"
-          ? t("approval.expired")
-          : m.body
+  const questions = approval?.questions ?? null
+  const asks = questions !== null || (approval === undefined && m.body === QUESTION_BODY)
+  const openForOthers = approval === undefined && !mine && (m.body === "Needs approval" || m.body === QUESTION_BODY)
+  const pending = approval ? approval.state === "pending" : openForOthers
   return {
     pending,
     headline: pending
       ? mine
-        ? t("inbox.approval")
-        : t("approval.needsOwnersOk", { owner })
-      : state === null && m.body === "Needs approval"
-        ? mine
-          ? t("approval.approval")
-          : t("approval.ownersApproval", { owner })
-        : decidedWords,
-    title: approval
-      ? t("approval.wants", { bot: bot.name, summary: approval.summary })
+        ? t(asks ? "question.question" : "inbox.approval")
+        : asks
+          ? t("question.ownersQuestion", { owner })
+          : t("approval.needsOwnersOk", { owner })
       : mine
-        ? t("approval.askedYours", { bot: bot.name })
-        : t("approval.askedOwners", { bot: bot.name, owner }),
-    tool: approval?.tool ?? null,
+        ? t("approval.approval")
+        : t("approval.ownersApproval", { owner }),
+    title: asks
+      ? approval || mine
+        ? t("question.asks", { bot: bot.name })
+        : t("question.asked", { bot: bot.name, owner })
+      : approval
+        ? t("approval.wants", { bot: bot.name, summary: approval.summary })
+        : mine
+          ? t("approval.askedYours", { bot: bot.name })
+          : t("approval.askedOwners", { bot: bot.name, owner }),
+    tool: asks ? null : (approval?.tool ?? null),
     detail: approval?.detail ?? null,
+    questions,
     action:
       pending && (approval || !mine)
         ? mine && approval
-          ? { kind: "decide", approvalId: approval.id }
+          ? { kind: questions ? "answer" : "decide", approvalId: approval.id }
           : { kind: "waiting", words: t("approval.waiting", { owner }) }
         : null,
   }
