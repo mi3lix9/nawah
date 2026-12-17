@@ -42,12 +42,12 @@ const NotFoundPane = (h: H) =>
   h.div
     .class("flex flex-1 flex-col items-center justify-center gap-2 text-center")
     .children(
-      h.h2.class("text-lg font-semibold").children(t("notFound")),
-      h.p.class("text-sm text-[var(--muted)]").children(t("notFoundBody")),
+      h.h2.class("text-lg font-semibold").children(t("body.notFound")),
+      h.p.class("text-sm text-[var(--muted)]").children(t("body.notFoundSub")),
       h.a
         .attr("href", AppRoute.Home.href())
         .class("text-sm font-semibold text-[var(--accent)]")
-        .children(t("backToChats")),
+        .children(t("common.backToChats")),
     )
 
 const Main = (h: H, model: Model, t3: boolean) => {
@@ -95,7 +95,7 @@ export const view = (h: H, model: Model) => {
       .class("flex min-h-0 flex-1", (model.ui.dragging || model.ui.threadDrag) && "cursor-col-resize select-none")
       .children(
         h.aside
-          .attrs({ "aria-label": t("chats"), "data-pane": "list" })
+          .attrs({ "aria-label": t("tabs.chats"), "data-pane": "list" })
           .class("flex min-h-0 shrink-0 flex-col border-e border-[var(--rule)] bg-[var(--bg)]")
           .style({ width: `${model.ui.listWidth}px` })
           .children(HomeList(h, model), h.div.class("md:hidden").children(BottomBar(h, model, unread))),

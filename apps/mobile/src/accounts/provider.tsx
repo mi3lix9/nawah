@@ -48,7 +48,9 @@ const useAccountsState = () => {
   /** The server refused this account's session: remove it and say so. */
   const end = (a: Account) => {
     toast(
-      accounts.label(a) === a.person.displayName ? t("auth.ended") : t("auth.endedFor", { account: accounts.label(a) }),
+      accounts.label(a) === a.person.displayName
+        ? t("fail.session")
+        : t("auth.endedFor", { account: accounts.label(a) }),
     )
     return save(accounts.signOut(a.id))
   }
@@ -89,7 +91,7 @@ const useAccountsState = () => {
           mode === "sign-up" ? c.signUp(input) : c.signIn({ email: input.email, password: input.password }),
         ),
       )
-      if (token === null) throw new Error(t("auth.unexpected"))
+      if (token === null) throw new Error(t("fail.unexpected"))
       const { id, handle, displayName, avatarColor } = person
       await save(
         accounts.add({

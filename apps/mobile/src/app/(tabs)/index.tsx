@@ -97,7 +97,7 @@ const Row = ({ store, row }: { store: Store; row: HomeRow }) => {
   const preview = homeRowPreview(store, row)
   const label = [
     title,
-    isBot ? t("home.bot") : row.type === "group" ? t("home.group") : null,
+    isBot ? t("who.bot") : row.type === "group" ? t("title.group") : null,
     row.mentioned ? t("common.mentionsYouLower") : null,
     row.type === "group" && row.unreadRooms > 0
       ? t("home.unreadRooms", { count: row.unreadRooms })

@@ -33,7 +33,7 @@ export const AuthView = (h: H, model: Model) => {
   const up = a.mode === "sign-up"
   return h.main.class("flex min-h-full items-center justify-center bg-[var(--surface)] p-4").children(
     h.form
-      .attr("aria-label", up ? t("signUp") : t("signIn"))
+      .attr("aria-label", up ? t("auth.signUp") : t("auth.signIn"))
       .class(
         "flex w-full max-w-sm flex-col gap-4 rounded-3xl border border-[var(--rule)] bg-[var(--bg)] p-6 shadow-[var(--shadow)]",
       )
@@ -41,23 +41,29 @@ export const AuthView = (h: H, model: Model) => {
       .children(
         h.div.children(
           h.img.attrs({ src: "/favicon.svg", alt: "", width: "44", height: "44" }).class("h-11 w-11"),
-          h.h1.class("mt-2 text-2xl font-bold").children(up ? t("signUpTitle") : t("signInTitle")),
-          h.p.class("text-sm text-[var(--muted)]").children(t("tagline")),
+          h.h1.class("mt-2 text-2xl font-bold").children(up ? t("auth.makeAccount") : t("auth.signInTo")),
+          h.p.class("text-sm text-[var(--muted)]").children(t("auth.sub")),
         ),
-        Field(h, { label: t("email"), name: "email", type: "email", value: a.email, autocomplete: "email" }),
+        Field(h, { label: t("auth.email"), name: "email", type: "email", value: a.email, autocomplete: "email" }),
         Field(h, {
-          label: t("password"),
+          label: t("auth.password"),
           name: "password",
           type: "password",
           value: a.password,
           autocomplete: up ? "new-password" : "current-password",
         }),
         up
-          ? Field(h, { label: t("handle"), name: "handle", type: "text", value: a.handle, autocomplete: "username" })
+          ? Field(h, {
+              label: t("auth.handle"),
+              name: "handle",
+              type: "text",
+              value: a.handle,
+              autocomplete: "username",
+            })
           : null,
         up
           ? Field(h, {
-              label: t("displayName"),
+              label: t("auth.displayName"),
               name: "displayName",
               type: "text",
               value: a.displayName,
@@ -74,14 +80,14 @@ export const AuthView = (h: H, model: Model) => {
           .attr("type", "submit")
           .class("h-11")
           .disabled(a.busy)
-          .children(a.busy ? t("oneMoment") : up ? t("signUp") : t("signIn")),
+          .children(a.busy ? t("auth.oneMoment") : up ? t("auth.signUp") : t("auth.signIn")),
         h.p.class("text-center text-sm text-[var(--muted)]").children(
-          up ? t("haveAccount") : t("newHere"),
+          up ? t("auth.haveAccount") : t("auth.newHere"),
           h.button
             .attr("type", "button")
             .class("font-semibold text-[var(--accent)]")
             .on("click", Message.ToggledAuthMode())
-            .children(up ? t("signIn") : t("signUp")),
+            .children(up ? t("auth.signIn") : t("auth.signUp")),
         ),
       ),
   )

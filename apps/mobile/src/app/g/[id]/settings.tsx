@@ -98,7 +98,7 @@ export default function GroupSettings() {
       {error ? <ErrorText>{error}</ErrorText> : null}
       {edit ? (
         <>
-          <Field label={t("settings.name")} maxLength={80} value={name} onChangeText={setName} />
+          <Field label={t("new.name")} maxLength={80} value={name} onChangeText={setName} />
           <Button
             label={t("settings.saveName")}
             disabled={busy || trimmed === "" || trimmed === view.group.name}

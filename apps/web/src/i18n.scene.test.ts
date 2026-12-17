@@ -10,7 +10,7 @@ import { Message } from "./app/messages.ts"
 import { initialModel, type Model } from "./app/model.ts"
 import { AppRoute } from "./app/route.ts"
 import { ackComposers } from "./features/conversation/editor.testing.ts"
-import { webAr, webEn } from "./i18n.ts"
+import { allAr, allEn } from "./i18n.ts"
 
 const ali = {
   person: { id: "p_ali", handle: "ali", displayName: "Ali", avatarColor: "#0f766e", createdAt: 0 },
@@ -70,7 +70,7 @@ const inArabic = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 
 describe("web catalog", () => {
   it("Arabic has every key, every plural form and the same {placeholders}", () => {
-    assert.deepStrictEqual(parityIssues(webEn, webAr), [])
+    assert.deepStrictEqual(parityIssues(allEn, allAr), [])
   })
 })
 

@@ -28,7 +28,7 @@ const stateColor: Record<string, string> = {
 
 /** Where a Bot runs, in words: "Runs on: ali-laptop · nawah". */
 export const runsOn = (model: Model, b: BotWithStatus) => {
-  const machine = model.store.connectors.find((c) => c.id === b.bot.connectorId)?.name ?? t("ownersComputer")
+  const machine = model.store.connectors.find((c) => c.id === b.bot.connectorId)?.name ?? t("common.ownersComputer")
   return t("runsOn", { machine, project: b.bot.t3ProjectName })
 }
 
@@ -71,20 +71,20 @@ export const BotHeader = (h: H, model: Model, view: ConversationView, back: View
           .children(botStateWords(status.state, status.detail)),
         h.p
           .class("truncate text-xs text-[var(--muted)]")
-          .children(`${mine ? t("madeByYou") : t("madeByOwner")} · ${runsOn(model, b)}`),
+          .children(`${mine ? t("header.madeByYou") : t("header.madeByOwner")} · ${runsOn(model, b)}`),
       ),
     Button(h, "secondary")
       .class("h-8 px-3 max-md:px-2")
-      .attr("title", t("newThread"))
+      .attr("title", t("header.newThread"))
       .on("click", Message.ClickedNewThread())
-      .children(Icon(h, "plus", 16), h.span.class("max-md:sr-only").children(t("newThread"))),
+      .children(Icon(h, "plus", 16), h.span.class("max-md:sr-only").children(t("header.newThread"))),
     turn && mine
       ? Button(h, "danger")
           .class("h-8 px-3")
-          .attr("aria-label", t("stopBot", { name: b.bot.displayName }))
+          .attr("aria-label", t("header.stopNamed", { name: b.bot.displayName }))
           .disabled(model.ui.busy.includes(Busy.stop(turn.botTurnId)))
           .on("click", Message.ClickedStop({ botId: b.bot.id, turnId: turn.botTurnId }))
-          .children(h.span.class("h-2.5 w-2.5 rounded-sm bg-[var(--danger)]"), t("stop"))
+          .children(h.span.class("h-2.5 w-2.5 rounded-sm bg-[var(--danger)]"), t("header.stop"))
       : null,
   )
 }
@@ -96,7 +96,7 @@ export const NeedsYouStrip = (h: H, model: Model, b: BotWithStatus) => {
   const first = pending[0]
   if (!first) return null
   return h.div
-    .attrs({ role: "region", "aria-label": t("botNeedsYou", { name: b.bot.displayName }) })
+    .attrs({ role: "region", "aria-label": t("body.needsYou", { name: b.bot.displayName }) })
     .class("flex items-center gap-3 border-b border-[var(--rule)] bg-[var(--warn-soft)] px-4 py-2.5")
     .children(
       h.span.class("text-[var(--warn)]").children(Icon(h, "hand", 22)),
@@ -107,15 +107,15 @@ export const NeedsYouStrip = (h: H, model: Model, b: BotWithStatus) => {
             .class("text-sm font-semibold")
             .children(
               pending.length > 1
-                ? t("botNeedsOkCount", { name: b.bot.displayName, count: pending.length })
-                : t("botNeedsOk", { name: b.bot.displayName }),
+                ? t("body.needsOkCount", { name: b.bot.displayName, count: pending.length })
+                : t("body.needsOk", { name: b.bot.displayName }),
             ),
           h.p.attr("dir", "auto").class("truncate text-xs text-[var(--ink-2)]").children(first.summary),
         ),
       Button(h, "warn")
         .class("h-8")
         .on("click", Message.ClickedReview({ approvalId: first.id }))
-        .children(t("review")),
+        .children(t("body.review")),
     )
 }
 
@@ -126,7 +126,7 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
   const bot = whoOf(dir, m.authorId)
   const ownerId = botOwnerId(model.store, m.authorId)
   const mine = ownerId !== null && sameId(ownerId, model.store.me?.person.id)
-  const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0]! : t("theOwner")
+  const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0]! : t("approval.theOwner")
   // Only the owner can read an approval. Everyone else reads the card message, which the
   // server rewrites from "Needs approval" to "Allowed" / "Denied" / "Expired" once it closes.
   const openForOthers = approval === undefined && !mine && m.body === "Needs approval"
@@ -137,11 +137,19 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
   const always = m.body === "Always allowed"
   const decidedWords =
     state === "allowed"
-      ? t(always ? (byMe ? "alwaysAllowedByYou" : "alwaysAllowed") : byMe ? "allowedByYou" : "allowed")
+      ? t(
+          always
+            ? byMe
+              ? "approval.alwaysAllowedByYou"
+              : "approval.alwaysAllowed"
+            : byMe
+              ? "approval.allowedByYou"
+              : "approval.allowed",
+        )
       : state === "denied"
-        ? t("denied")
+        ? t("approval.denied")
         : state === "expired"
-          ? t("expired")
+          ? t("approval.expired")
           : m.body
   return h.div
     .attrs({
@@ -163,22 +171,22 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
           h.span.class(pending ? "text-[var(--warn)]" : "").children(Icon(h, "shield", 15)),
           pending
             ? mine
-              ? t("needsYourOk")
-              : t("needsOwnersOk", { owner })
+              ? t("inbox.approval")
+              : t("approval.needsOwnersOk", { owner })
             : state === null && m.body === "Needs approval"
               ? mine
-                ? t("approval")
-                : t("ownersApproval", { owner })
+                ? t("approval.approval")
+                : t("approval.ownersApproval", { owner })
               : decidedWords,
         ),
       h.p
         .class("mt-1.5 text-[15px] font-semibold")
         .children(
           approval
-            ? t("wantsTo", { bot: iso(bot.name), summary: iso(approval.summary) })
+            ? t("approval.wants", { bot: iso(bot.name), summary: iso(approval.summary) })
             : mine
-              ? t("askedYours", { bot: iso(bot.name) })
-              : t("askedOwners", { bot: iso(bot.name), owner: iso(owner) }),
+              ? t("approval.askedYours", { bot: iso(bot.name) })
+              : t("approval.askedOwners", { bot: iso(bot.name), owner: iso(owner) }),
         ),
       approval
         ? h.div
@@ -202,17 +210,20 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
               Button(h, "primary")
                 .disabled(deciding)
                 .on("click", Message.ClickedDecide({ approvalId: approval.id, decision: "allow-once" }))
-                .children(Icon(h, "check", 16), t("allowOnce")),
+                .children(Icon(h, "check", 16), t("approval.allowOnce")),
               Button(h, "secondary")
                 .disabled(deciding)
                 .on("click", Message.ClickedDecide({ approvalId: approval.id, decision: "always-allow" }))
-                .children(t("alwaysAllow")),
+                .children(t("approval.alwaysAllow")),
               Button(h, "danger")
                 .disabled(deciding)
                 .on("click", Message.ClickedDecide({ approvalId: approval.id, decision: "deny" }))
-                .children(Icon(h, "close", 16), t("deny")),
+                .children(Icon(h, "close", 16), t("approval.deny")),
             )
-          : h.p.attr("role", "status").class("mt-3 text-sm text-[var(--ink-2)]").children(t("waitingFor", { owner }))
+          : h.p
+              .attr("role", "status")
+              .class("mt-3 text-sm text-[var(--ink-2)]")
+              .children(t("approval.waiting", { owner }))
         : null,
     )
 }
@@ -228,7 +239,7 @@ export const StepsChip = (h: H, model: Model, m: ChatMessage) => {
       "mt-1 inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-sm font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]",
     )
     .on("click", Message.ClickedOpenThread({ rootId: m.id }))
-    .children(Icon(h, "wrench", 14), count === 0 ? t("task") : t("taskSteps", { count }))
+    .children(Icon(h, "wrench", 14), count === 0 ? t("thread.task") : t("steps.taskCount", { count }))
 }
 
 /** In a thread, under a Bot reply: its turn's steps, folded. Old data: a root reply's steps have no other turn. */
@@ -242,8 +253,8 @@ export const StepsDetails = (h: H, model: Model, m: ChatMessage) => {
       .class("flex cursor-pointer items-center gap-1.5 px-3 py-1 text-sm font-medium text-[var(--accent)]")
       .children(
         Icon(h, "wrench", 14),
-        h.span.children(t("steps", { count: steps.length })),
-        m.streaming ? h.span.class("text-[var(--muted)]").children(t("working")) : null,
+        h.span.children(t("message.steps", { count: steps.length })),
+        m.streaming ? h.span.class("text-[var(--muted)]").children(t("message.working")) : null,
       ),
     h.ol
       .attr("aria-label", t("stepsList"))

@@ -73,8 +73,8 @@ export default function BotSettings() {
       </View>
       <Button label={t("common.save")} onPress={save} disabled={name.trim() === ""} />
 
-      <View accessibilityLabel={t("botSettings.always")} style={s.section}>
-        <Text style={[s.h3, { color: c.ink }]}>{t("botSettings.always")}</Text>
+      <View accessibilityLabel={t("approval.alwaysAllowed")} style={s.section}>
+        <Text style={[s.h3, { color: c.ink }]}>{t("approval.alwaysAllowed")}</Text>
         <Text style={[s.small, { color: c.muted }]}>{t("botSettings.alwaysHint")}</Text>
         {rules.length === 0 ? (
           <Text style={[s.body, { color: c.muted }]}>{t("botSettings.nothing")}</Text>

@@ -30,7 +30,7 @@ const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) =>
   }).pipe(
     Effect.catchDefect((defect) =>
       Effect.logError(`${tag} died`, Cause.die(defect)).pipe(
-        Effect.andThen(Effect.fail(new Offline({ message: t("wentWrong") }))),
+        Effect.andThen(Effect.fail(new Offline({ message: t("common.error") }))),
       ),
     ),
   )

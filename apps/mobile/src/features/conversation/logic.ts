@@ -151,7 +151,7 @@ export const threadStop = (store: Store, root: Message | undefined, replies: Rea
 export const stepsChipWords = (store: Store, m: Message) => {
   const count = Math.max(store.steps[m.id]?.length ?? 0, m.replyCount)
   if (count === 0 && !m.streaming) return null
-  return count === 0 ? t("steps.task") : t("steps.taskCount", { count })
+  return count === 0 ? t("thread.task") : t("steps.taskCount", { count })
 }
 
 /** In a thread, a Bot reply's own steps. Old data: a root reply's steps have no other turn. */
@@ -207,7 +207,7 @@ export const approvalCard = (store: Store, m: Message): ApprovalCardState => {
     pending,
     headline: pending
       ? mine
-        ? t("approval.needsYourOk")
+        ? t("inbox.approval")
         : t("approval.needsOwnersOk", { owner })
       : state === null && m.body === "Needs approval"
         ? mine

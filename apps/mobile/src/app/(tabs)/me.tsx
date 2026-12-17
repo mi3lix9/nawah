@@ -178,13 +178,13 @@ const Me = () => {
           <View style={[s.chip, { backgroundColor: c.surface2 }]}>
             <StatusDot dot={presence} />
             <Text style={[s.small, { color: c.ink }]}>
-              {status.dnd ? t("me.dnd") : t("me.automatic", { presence: dotLabel(status.presence) })}
+              {status.dnd ? t("presence.dnd") : t("me.automatic", { presence: dotLabel(status.presence) })}
             </Text>
           </View>
           <View style={s.dnd}>
-            <Text style={[s.small, { color: c.ink }]}>{t("me.dnd")}</Text>
+            <Text style={[s.small, { color: c.ink }]}>{t("presence.dnd")}</Text>
             <Switch
-              accessibilityLabel={t("me.dnd")}
+              accessibilityLabel={t("presence.dnd")}
               value={status.dnd}
               trackColor={{ true: c.accent }}
               onValueChange={(dnd) =>
@@ -426,7 +426,7 @@ const Me = () => {
                   </Text>
                 </View>
                 <Pressable accessibilityRole="button" onPress={() => void openBotChat(b.bot.id)} style={s.ghost}>
-                  <Text style={[s.small, { color: c.ink2, fontWeight: "500" }]}>{t("me.chat")}</Text>
+                  <Text style={[s.small, { color: c.ink2, fontWeight: "500" }]}>{t("home.chat")}</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"

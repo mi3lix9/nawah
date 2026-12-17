@@ -19,7 +19,11 @@ const RoomRow = (h: H, model: Model, view: GroupView, r: RoomWithUnread) => {
       .attrs({
         href: roomHref(view.group.id, r.room.id),
         "aria-current": active ? "page" : undefined,
-        "aria-label": [`#${r.room.name}`, r.mentioned ? t("mentionsYou") : null, r.unread ? t("unread") : null]
+        "aria-label": [
+          `#${r.room.name}`,
+          r.mentioned ? t("common.mentionsYou") : null,
+          r.unread ? t("common.unread") : null,
+        ]
           .filter(Boolean)
           .join(", "),
       })
@@ -34,8 +38,8 @@ const RoomRow = (h: H, model: Model, view: GroupView, r: RoomWithUnread) => {
         h.span
           .class("ms-auto flex items-center gap-1")
           .children(
-            r.mentioned ? Badge(h, { tone: "mention", label: t("mentionsYou") }) : null,
-            r.unread ? Badge(h, { count: 1, label: t("unread") }) : null,
+            r.mentioned ? Badge(h, { tone: "mention", label: t("common.mentionsYou") }) : null,
+            r.unread ? Badge(h, { count: 1, label: t("common.unread") }) : null,
           ),
       ),
   )
@@ -50,7 +54,7 @@ export const RoomsSidebar = (h: H, model: Model, view: GroupView) => {
   return h.div.class("relative flex min-h-0 flex-1 flex-col").children(
     h.header.class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3").children(
       h.a
-        .attrs({ href: AppRoute.Home.href(), "aria-label": t("backToChats") })
+        .attrs({ href: AppRoute.Home.href(), "aria-label": t("common.backToChats") })
         .class("-ms-1 inline-flex h-9 w-9 items-center justify-center rounded-full hover:bg-[var(--hover)] md:hidden")
         .children(Icon(h, "back", 20)),
       GroupAvatar(h, model, view.group, 40),
@@ -60,13 +64,15 @@ export const RoomsSidebar = (h: H, model: Model, view: GroupView) => {
           h.h2.attr("dir", "auto").class("truncate text-[17px] font-semibold").children(view.group.name),
           h.p
             .class("truncate text-xs text-[var(--muted)]")
-            .children(`${t("members", { count: people })}${bots ? ` · ${t("bots", { count: bots })}` : ""}`),
+            .children(
+              `${t("group.members", { count: people })}${bots ? ` · ${t("group.bots", { count: bots })}` : ""}`,
+            ),
         ),
       GroupMenuButton(h, model),
     ),
     GroupMenu(h, model, view),
     h.nav
-      .attr("aria-label", t("roomsIn", { name: view.group.name }))
+      .attr("aria-label", t("group.roomsIn", { name: view.group.name }))
       .class("min-h-0 flex-1 overflow-y-auto py-2")
       .children(
         bySection(null).length
@@ -100,7 +106,7 @@ export const RoomsSidebar = (h: H, model: Model, view: GroupView) => {
               "flex w-full items-center gap-2 rounded-xl px-3 py-2 text-[15px] text-[var(--ink-2)] hover:bg-[var(--hover)]",
             )
             .on("click", Message.ClickedAddRoom({ groupId: view.group.id }))
-            .children(Icon(h, "plus", 18), t("addRoom")),
+            .children(Icon(h, "plus", 18), t("group.addRoom")),
         )
       : null,
   )

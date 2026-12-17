@@ -72,7 +72,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView | undefine
         <Avatar name={other.person.displayName} color={other.person.avatarColor} size={40} dot={presence} />
       ) : null}
       <Titles
-        title={other?.person.displayName ?? t("header.chat")}
+        title={other?.person.displayName ?? t("home.chat")}
         sub={[presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
           .filter(Boolean)
           .join(" · ")}

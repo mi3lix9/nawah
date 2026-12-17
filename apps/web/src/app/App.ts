@@ -189,7 +189,7 @@ export const App = Html.component({
       const a = $.model.auth
       if (a.mode === "sign-in") {
         if (Schema.decodeUnknownOption(SignInRequest)(a)._tag === "None") {
-          return $.evolve({ auth: { ...a, error: t("signInInvalid") } })
+          return $.evolve({ auth: { ...a, error: t("auth.signInInvalid") } })
         }
         return $.evolve({ auth: { ...a, busy: true, error: null } }).run(
           C.SignIn.make({ email: a.email, password: a.password }),
@@ -199,7 +199,7 @@ export const App = Html.component({
         return $.evolve({
           auth: {
             ...a,
-            error: t("signUpInvalid"),
+            error: t("auth.signUpInvalid"),
           },
         })
       }
@@ -212,7 +212,7 @@ export const App = Html.component({
     ClickedSignOut: ($) => $.run(C.SignOut.make()),
     SignedOut: ($) => $.set(signedOut($.model)),
     EndedSession: ($) => {
-      const toast = withToast(signedOut($.model), t("sessionEnded"))
+      const toast = withToast(signedOut($.model), t("fail.session"))
       return $.set(toast.model).run(...toast.cmds)
     },
 
@@ -404,11 +404,11 @@ export const App = Html.component({
     ClickedAddBot: ($, { groupId }) =>
       $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: Sheet.AddBot({ groupId }) }) }).run(C.LoadMePage.make()),
     ClickedAddBotTo: ($, { groupId, botId }) => {
-      const name = $.model.store.bots.find((b) => b.bot.id === botId)?.bot.displayName ?? t("bot")
+      const name = $.model.store.bots.find((b) => b.bot.id === botId)?.bot.displayName ?? t("who.bot")
       return $.run(C.AddBotToGroup.make({ groupId, botId, name }))
     },
     AddedBot: ($, { name }) => {
-      const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("botJoined", { name }))
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("addBot.joined", { name }))
       return $.set(toast.model).run(...toast.cmds)
     },
     ClickedGroupSettings: ($, { groupId }) => {
@@ -763,7 +763,7 @@ export const App = Html.component({
           store: { ...$.model.store, me: me ? { ...me, status } : me },
           ui: { ...$.model.ui, status: { emoji: "", text: "", clearAfter: "never" } },
         },
-        t("statusUpdated"),
+        t("me.statusUpdated"),
       )
       return $.set(toast.model).run(...toast.cmds)
     },
@@ -798,7 +798,7 @@ export const App = Html.component({
     ResetCopied: ($) => $.evolve({ ui: (u) => ({ ...u, copied: false }) }),
     ClickedCopy: ($, { text }) => $.run(C.CopyText.make({ text })),
     Copied: ($) => {
-      const toast = withToast({ ...$.model, ui: { ...$.model.ui, copied: true } }, t("copied"))
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, copied: true } }, t("common.copied"))
       return $.set(toast.model).run(...toast.cmds, C.ResetCopied.make())
     },
     ClickedRevoke: ($, { connectorId }) => {
@@ -834,11 +834,11 @@ export const App = Html.component({
       )
     },
     SavedBot: ($) => {
-      const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("botSaved"))
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("botSettings.saved"))
       return $.set(toast.model).run(...toast.cmds, C.LoadMePage.make())
     },
     DeletedBot: ($) => {
-      const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("botDeleted"))
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("botSettings.deleted"))
       return $.set(toast.model).run(...toast.cmds, C.LoadMePage.make())
     },
     LoadedRules: ($, { botId, rules }) => $.evolve({ store: (s) => ({ ...s, rules: { ...s.rules, [botId]: rules } }) }),

@@ -65,12 +65,12 @@ const Row = (h: H, model: Model, row: HomeRow) => {
   const isBot = row.type === "conversation" && row.conversation.kind === "bot-chat"
   const label = [
     title,
-    isBot ? t("bot") : row.type === "group" ? t("group") : null,
-    row.mentioned ? t("mentionsYou") : null,
+    isBot ? t("who.bot") : row.type === "group" ? t("title.group") : null,
+    row.mentioned ? t("common.mentionsYou") : null,
     row.type === "group" && row.unreadRooms > 0
-      ? t("unreadRooms", { count: row.unreadRooms })
+      ? t("home.roomsUnread", { count: row.unreadRooms })
       : unread
-        ? t("unread")
+        ? t("common.unread")
         : null,
   ]
     .filter(Boolean)
@@ -100,13 +100,13 @@ const Row = (h: H, model: Model, row: HomeRow) => {
               h.span
                 .class("ms-auto flex shrink-0 items-center gap-1 ps-2")
                 .children(
-                  row.mentioned ? Badge(h, { tone: "mention", label: t("mentionsYou") }) : null,
+                  row.mentioned ? Badge(h, { tone: "mention", label: t("common.mentionsYou") }) : null,
                   row.type === "group"
                     ? row.unreadRooms > 0
-                      ? Badge(h, { count: row.unreadRooms, label: t("unreadRooms", { count: row.unreadRooms }) })
+                      ? Badge(h, { count: row.unreadRooms, label: t("home.roomsUnread", { count: row.unreadRooms }) })
                       : null
                     : row.unread
-                      ? Badge(h, { count: 1, label: t("unread") })
+                      ? Badge(h, { count: 1, label: t("common.unread") })
                       : null,
                 ),
             ),
@@ -143,18 +143,18 @@ export const HomeList = (h: H, model: Model) => {
   const me = model.store.me
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
     h.header.class("flex items-center gap-1 px-5 pt-5 pb-3").children(
-      h.h1.class("me-auto text-2xl font-bold tracking-tight").children(t("chats")),
+      h.h1.class("me-auto text-2xl font-bold tracking-tight").children(t("tabs.chats")),
       // Desktop has no bottom bar (SPEC §10.3), so Inbox and Me live here.
       HeaderLink(h, {
         href: AppRoute.Inbox.href(),
-        label: inboxUnread > 0 ? t("withUnread", { label: t("inbox"), count: inboxUnread }) : t("inbox"),
+        label: inboxUnread > 0 ? t("withUnread", { label: t("tabs.inbox"), count: inboxUnread }) : t("tabs.inbox"),
         active: model.route._tag === "Inbox",
         icon: Icon(h, "bell", 19),
         badge: inboxUnread,
       }),
       HeaderLink(h, {
         href: AppRoute.Me.href(),
-        label: t("me"),
+        label: t("tabs.me"),
         active: model.route._tag === "Me",
         icon: me
           ? Avatar(h, { name: me.person.displayName, color: me.person.avatarColor, size: 24 })
@@ -162,7 +162,7 @@ export const HomeList = (h: H, model: Model) => {
         badge: 0,
       }),
       h.a
-        .attrs({ href: AppRoute.New.href(), "aria-label": t("newWhat"), title: t("new") })
+        .attrs({ href: AppRoute.New.href(), "aria-label": t("newWhat"), title: t("title.new") })
         .class(
           "inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--ink)] text-[var(--bg)] hover:opacity-90",
         )
@@ -174,7 +174,7 @@ export const HomeList = (h: H, model: Model) => {
         .children(
           Icon(h, "search", 16),
           h.input
-            .attrs({ type: "search", placeholder: t("findChat"), "aria-label": t("findChat") })
+            .attrs({ type: "search", placeholder: t("home.find"), "aria-label": t("home.find") })
             .class("w-full bg-transparent text-sm text-[var(--ink)] outline-none placeholder:text-[var(--muted)]")
             .value(model.ui.listFilter)
             .on("input", ({ value }) => Message.ChangedListFilter({ value })),
@@ -184,16 +184,16 @@ export const HomeList = (h: H, model: Model) => {
       ? h.p
           .attr("role", "status")
           .class("mx-4 mb-2 rounded-xl bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]")
-          .children(t("reconnecting"))
+          .children(t("home.reconnecting"))
       : null,
     h.nav
-      .attr("aria-label", t("chats"))
+      .attr("aria-label", t("tabs.chats"))
       .class("min-h-0 flex-1 overflow-y-auto pb-2")
       .children(
         rows.length === 0
           ? h.p
               .class("px-6 py-10 text-center text-sm text-[var(--muted)]")
-              .children(model.store.home.length === 0 ? t("noChats") : t("nothingMatches"))
+              .children(model.store.home.length === 0 ? t("home.empty") : t("home.noMatch"))
           : h.ul.class("flex flex-col gap-0.5").children(rows.map((row) => Row(h, model, row))),
       ),
   )
@@ -238,21 +238,21 @@ export const BottomBar = (h: H, model: Model, unreadChats: number) => {
     .children(
       tab({
         href: AppRoute.Home.href(),
-        label: t("chats"),
+        label: t("tabs.chats"),
         active: r !== "Inbox" && r !== "Me",
         icon: Icon(h, "chat", 20),
         badge: unreadChats,
       }),
       tab({
         href: AppRoute.Inbox.href(),
-        label: t("inbox"),
+        label: t("tabs.inbox"),
         active: r === "Inbox",
         icon: Icon(h, "bell", 20),
         badge: inboxUnread,
       }),
       tab({
         href: AppRoute.Me.href(),
-        label: t("me"),
+        label: t("tabs.me"),
         active: r === "Me",
         icon: me
           ? Avatar(h, { name: me.person.displayName, color: me.person.avatarColor, size: 22 })

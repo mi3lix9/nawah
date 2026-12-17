@@ -1,9 +1,12 @@
+import { clientAr, clientEn } from "@nawah/client"
 import { type Locale, makeT, resolveLocale } from "@nawah/ui/i18n"
 import { mobileAr } from "./ar.ts"
 import { mobileEn } from "./en.ts"
 
-export { mobileAr, mobileEn }
-export const t = makeT(mobileEn, mobileAr)
+/** The phone app's own words and the ones shared with the web. */
+export const allEn = { ...clientEn, ...mobileEn }
+export const allAr = { ...clientAr, ...mobileAr }
+export const t = makeT(allEn, allAr)
 
 /**
  * The locale for this run, and whether the app must restart so the layout direction matches it.

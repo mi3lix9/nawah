@@ -1,11 +1,11 @@
 import { assert, describe, it } from "@effect/vitest"
 import { parityIssues, setLocale } from "@nawah/ui/i18n"
 import { Effect } from "effect"
-import { mobileAr, mobileEn, startupLocale, t } from "./index.ts"
+import { allAr, allEn, startupLocale, t } from "./index.ts"
 
 describe("mobile words", () => {
   it.effect("every English key has an Arabic one with the same placeholders and all plural forms", () =>
-    Effect.sync(() => assert.deepStrictEqual(parityIssues(mobileEn, mobileAr), [])),
+    Effect.sync(() => assert.deepStrictEqual(parityIssues(allEn, allAr), [])),
   )
 
   it.effect("Arabic plurals pick the form by count", () =>

@@ -19,7 +19,7 @@ export default function GroupMenu() {
   const view = useSessionState().store.groups[id]
   const open = (to: GroupMenuItem) => () => router.replace(`/g/${id}/${to}`)
   const all: Record<GroupMenuItem, Item> = {
-    settings: { label: t("group.settings"), icon: "settings", onPress: open("settings") },
+    settings: { label: t("me.settings"), icon: "settings", onPress: open("settings") },
     "add-room": { label: t("group.addRoom"), icon: "plus", onPress: open("add-room") },
     invite: { label: t("group.invite"), icon: "link", onPress: open("invite") },
     "add-bot": { label: t("group.addBot"), icon: "bot", onPress: open("add-bot") },

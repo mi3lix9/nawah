@@ -20,26 +20,26 @@ export const InboxView = (h: H, model: Model) => {
   const items = model.store.inbox
   const unread = items.filter((i) => i.readAt === null).length
   return h.section
-    .attr("aria-label", t("inbox"))
+    .attr("aria-label", t("tabs.inbox"))
     .class("mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col")
     .children(
       h.header
         .class("flex items-center justify-between px-5 pt-5 pb-3")
         .children(
-          h.h1.class("text-2xl font-bold tracking-tight").children(t("inbox")),
+          h.h1.class("text-2xl font-bold tracking-tight").children(t("tabs.inbox")),
           unread > 0
             ? Button(h, "ghost")
                 .class("h-8 text-sm")
                 .on("click", Message.ClickedMarkAllRead())
-                .children(t("markAllRead"))
+                .children(t("inbox.markAllRead"))
             : null,
         ),
       items.length === 0
-        ? h.p.class("px-6 py-16 text-center text-sm text-[var(--muted)]").children(t("inboxEmpty"))
+        ? h.p.class("px-6 py-16 text-center text-sm text-[var(--muted)]").children(t("inbox.empty"))
         : h.ul.class("min-h-0 flex-1 overflow-y-auto px-2 pb-4").children(
             items.map((item) => {
               const who = whoOf(dir, item.actorId)
-              const words = t(`kind.${item.kind}`)
+              const words = t(`inbox.${item.kind}`)
               return h.li.key(item.id).children(
                 h.button
                   .attrs({

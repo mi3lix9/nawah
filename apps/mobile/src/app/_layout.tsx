@@ -22,7 +22,7 @@ const Routes = () => {
     >
       <Stack.Protected guard={active !== null}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="c/[id]" options={{ title: t("title.chat"), headerShown: false }} />
+        <Stack.Screen name="c/[id]" options={{ title: t("home.chat"), headerShown: false }} />
         <Stack.Screen name="t/[rootId]/index" options={{ title: t("title.thread"), headerShown: false }} />
         <Stack.Screen
           name="t/[rootId]/rename"

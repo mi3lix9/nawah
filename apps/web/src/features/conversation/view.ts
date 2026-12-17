@@ -34,7 +34,7 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
   const c = view.conversation
   const back = (href: string) =>
     h.a
-      .attrs({ href, "aria-label": t("back") })
+      .attrs({ href, "aria-label": t("common.back") })
       .class(
         "-ms-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full hover:bg-[var(--hover)] md:hidden",
       )
@@ -61,7 +61,7 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
           .class("truncate text-xs text-[var(--muted)]")
           .children(
             single
-              ? t("members", { count: view.members.people.length })
+              ? t("group.members", { count: view.members.people.length })
               : [group?.group.name, room?.topic].filter(Boolean).join(" · "),
           ),
       ),
@@ -81,7 +81,7 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
       h.h2
         .attr("dir", "auto")
         .class("truncate text-[17px] font-semibold")
-        .children(other?.person.displayName ?? t("chat")),
+        .children(other?.person.displayName ?? t("home.chat")),
       h.p
         .attr("dir", "auto")
         .class("truncate text-xs text-[var(--muted)]")
@@ -130,15 +130,15 @@ const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: 
       h.button
         .attrs({
           type: "button",
-          "aria-label": t("reactWith", { emoji: "👍" }),
-          title: t("reactWith", { emoji: "👍" }),
+          "aria-label": t("body.react", { emoji: "👍" }),
+          title: t("body.react", { emoji: "👍" }),
         })
         .class("h-7 w-7 rounded-full text-sm hover:bg-[var(--hover)]")
         .on("click", Message.ClickedReact({ messageId: m.id, emoji: "👍", on: true }))
         .children("👍"),
       inThread
         ? null
-        : IconButton(h, { label: t("replyInThread"), icon: "thread", size: 16 })
+        : IconButton(h, { label: t("body.replyInThread"), icon: "thread", size: 16 })
             .class("h-7 w-7")
             .on("click", Message.ClickedOpenThread({ rootId: m.id })),
       IconButton(h, { label: t("moreActions"), icon: "more", size: 16 })
@@ -146,24 +146,27 @@ const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: 
         .attrs({ "aria-haspopup": "menu", "aria-expanded": open ? "true" : "false" })
         .on("click", Message.ToggledMessageMenu({ messageId: m.id })),
       open
-        ? Menu(h, t("messageActions"))
+        ? Menu(h, t("body.actions"))
             // Near the composer it opens upward, so it isn't cut off.
             .class("absolute", menuUp ? "bottom-8" : "top-8", mine ? "inset-s-0" : "inset-e-0")
             .children(
               h.div.class("flex gap-0.5 px-2 py-1").children(
                 QUICK.map((e) =>
                   h.button
-                    .attrs({ type: "button", role: "menuitem", "aria-label": t("reactWith", { emoji: e }) })
+                    .attrs({ type: "button", role: "menuitem", "aria-label": t("body.react", { emoji: e }) })
                     .class("h-8 w-8 rounded-full text-lg hover:bg-[var(--hover)]")
                     .on("click", Message.ClickedReact({ messageId: m.id, emoji: e, on: true }))
                     .children(e),
                 ),
               ),
               mine && m.kind === "text"
-                ? MenuItem(h, { label: t("edit"), icon: "edit" }).on("click", Message.ClickedEdit({ messageId: m.id }))
+                ? MenuItem(h, { label: t("body.edit"), icon: "edit" }).on(
+                    "click",
+                    Message.ClickedEdit({ messageId: m.id }),
+                  )
                 : null,
               mine
-                ? MenuItem(h, { label: t("deleteForEveryone"), icon: "trash", danger: true }).on(
+                ? MenuItem(h, { label: t("body.delete"), icon: "trash", danger: true }).on(
                     "click",
                     Message.ClickedDelete({ messageId: m.id }),
                   )
@@ -191,7 +194,7 @@ const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean)
       .on("submit", Message.SubmittedEdit(), { preventDefault: true })
       .children(
         h.textarea
-          .attrs({ "aria-label": t("editMessage"), rows: "2", dir: "auto" })
+          .attrs({ "aria-label": t("composer.edit"), rows: "2", dir: "auto" })
           .class(
             "w-full min-w-72 resize-none rounded-xl border border-[var(--rule-strong)] bg-[var(--bg)] p-2 text-[15px] outline-none focus:border-[var(--accent)]",
           )
@@ -204,8 +207,12 @@ const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean)
         h.div
           .class("flex gap-2")
           .children(
-            Button(h, "primary").attr("type", "submit").class("h-8").disabled(overLimit(e.body)).children(t("save")),
-            Button(h, "ghost").class("h-8").on("click", Message.CancelledEdit()).children(t("cancel")),
+            Button(h, "primary")
+              .attr("type", "submit")
+              .class("h-8")
+              .disabled(overLimit(e.body))
+              .children(t("common.save")),
+            Button(h, "ghost").class("h-8").on("click", Message.CancelledEdit()).children(t("common.cancel")),
           ),
       )
   }
@@ -217,7 +224,7 @@ const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean)
     .class(m.streaming && "caret")
     .children(
       Markdown(h, parseMarkdown(m.body), mentionedHandles(m.body, m.mentions)),
-      m.editedAt !== null ? h.span.class("text-xs opacity-70").children(t("edited")) : null,
+      m.editedAt !== null ? h.span.class("text-xs opacity-70").children(t("message.edited")) : null,
     )
 }
 
@@ -299,7 +306,7 @@ export const MessageRow = (
                 .on("click", Message.ClickedOpenThread({ rootId: m.id }))
                 .children(
                   Icon(h, "thread", 14),
-                  t("replies", { count: m.replyCount }),
+                  t("replies.count", { count: m.replyCount }),
                   m.threadTitle
                     ? h.span
                         .attr("dir", "auto")
@@ -309,7 +316,7 @@ export const MessageRow = (
                 )
             : null,
           m.alsoSentToRoom && !o.inThread
-            ? h.p.class("px-1 text-xs text-[var(--muted)]").children(t("repliedInThread"))
+            ? h.p.class("px-1 text-xs text-[var(--muted)]").children(t("message.repliedInThread"))
             : null,
         ),
       m.deletedAt === null && m.kind !== "approval" ? Actions(h, model, m, o.inThread, o.menuUp ?? false, mine) : null,
@@ -325,14 +332,14 @@ export const PendingRow = (h: H, p: Pending) =>
       Bubble(h, true, false).class("max-w-[min(85%,42rem)] whitespace-pre-wrap").children(p.body),
       p.failed
         ? h.p.class("text-xs text-[var(--danger)]").children(
-            t("notSent"),
+            t("message.notSent"),
             h.button
               .attr("type", "button")
               .class("font-semibold underline")
               .on("click", Message.ClickedRetry({ clientId: p.clientId }))
-              .children(t("retry")),
+              .children(t("message.retry")),
           )
-        : h.p.class("text-xs text-[var(--muted)]").children(t("sending")),
+        : h.p.class("text-xs text-[var(--muted)]").children(t("message.sending")),
     )
 /** Day dividers and author grouping (same author, within 5 minutes, plain messages). */
 export const MessageList = (
@@ -383,28 +390,31 @@ const TypingLine = (h: H, model: Model, conversationId: string) => {
     .children(
       ids.length === 0
         ? ""
-        : t("typing", { names: ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", "), count: ids.length }),
+        : t("typing.words", {
+            names: ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", "),
+            count: ids.length,
+          }),
     )
 }
 
 type FormatTool = {
   readonly format: Format
-  readonly label: "bold" | "italic" | "strike" | "code" | "link" | "bullets" | "numbers" | "quote" | "codeBlock"
+  readonly label: Parameters<typeof t>[0]
   readonly icon: IconName
   readonly keys?: string
 }
 const INLINE_TOOLS: ReadonlyArray<FormatTool> = [
-  { format: "bold", label: "bold", icon: "bold", keys: "⌘B" },
-  { format: "italic", label: "italic", icon: "italic", keys: "⌘I" },
+  { format: "bold", label: "format.bold", icon: "bold", keys: "⌘B" },
+  { format: "italic", label: "format.italic", icon: "italic", keys: "⌘I" },
   { format: "strike", label: "strike", icon: "strike", keys: "⌘⇧X" },
-  { format: "code", label: "code", icon: "code", keys: "⌘E" },
-  { format: "link", label: "link", icon: "link", keys: "⌘K" },
+  { format: "code", label: "format.code", icon: "code", keys: "⌘E" },
+  { format: "link", label: "format.link", icon: "link", keys: "⌘K" },
 ]
 const BLOCK_TOOLS: ReadonlyArray<FormatTool> = [
   { format: "bullet", label: "bullets", icon: "bullets" },
   { format: "numbered", label: "numbers", icon: "numbers" },
-  { format: "quote", label: "quote", icon: "quote" },
-  { format: "codeblock", label: "codeBlock", icon: "codeBlock" },
+  { format: "quote", label: "format.quote", icon: "quote" },
+  { format: "codeblock", label: "format.codeblock", icon: "codeBlock" },
 ]
 
 const ToolButton = (h: H, key: string, tool: FormatTool) =>
@@ -452,7 +462,7 @@ export const Composer = (
   const at = model.ui.selection?.key === o.draftKey ? model.ui.selection : null
   const full = model.ui.fullEditor === o.draftKey
   const send = h.button
-    .attrs({ type: "submit", "aria-label": t("send"), title: full ? t("sendCmdEnter") : t("sendEnter") })
+    .attrs({ type: "submit", "aria-label": t("composer.send"), title: full ? t("sendCmdEnter") : t("sendEnter") })
     .class(
       "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)] disabled:opacity-40",
     )
@@ -495,7 +505,7 @@ export const Composer = (
   const menu =
     at && at.start < at.end && !full
       ? h.div
-          .attrs({ role: "toolbar", "aria-label": t("format") })
+          .attrs({ role: "toolbar", "aria-label": t("format.bar") })
           .class(
             "absolute z-30 flex -translate-x-1/2 -translate-y-full items-center gap-0.5 rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-0.5 shadow-[var(--shadow)]",
           )
@@ -533,7 +543,7 @@ export const Composer = (
   return h.div.class("relative shrink-0 px-3 pb-3").children(
     candidates.length > 0
       ? h.ul
-          .attrs({ id: listId, role: "listbox", "aria-label": t("mentionSomeone") })
+          .attrs({ id: listId, role: "listbox", "aria-label": t("composer.mention") })
           .class(
             "absolute inset-x-3 bottom-full z-20 mb-1 overflow-hidden rounded-2xl border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]",
           )
@@ -588,7 +598,7 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
     return h.div
       .class("flex flex-1 items-center justify-center text-sm text-[var(--muted)]")
       .attr("role", "status")
-      .children(t("loading"))
+      .children(t("common.loading"))
   }
   const c = view.conversation
   const room =
@@ -597,10 +607,10 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
       : undefined
   const bot = c.kind === "bot-chat" ? view.members.bots[0] : undefined
   const placeholder = bot
-    ? t("askBot", { name: bot.bot.displayName })
+    ? t("placeholder.bot", { name: bot.bot.displayName })
     : room
-      ? t("messageRoom", { room: room.name })
-      : t("messagePerson", {
+      ? t("placeholder.room", { room: room.name })
+      : t("placeholder.person", {
           name:
             view.members.people.find((p) => !sameId(p.person.id, model.store.me?.person.id))?.person.displayName ?? "",
         }).trim()
@@ -613,11 +623,11 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
       // column-reverse keeps the newest message in view as more arrive
       h.div.class("flex min-h-0 flex-1 flex-col-reverse overflow-y-auto").children(
         h.ol
-          .attr("aria-label", t("messages"))
+          .attr("aria-label", t("body.messages"))
           .class("pt-4 pb-2")
           .children(
             list.length === 0
-              ? h.li.class("px-6 py-16 text-center text-sm text-[var(--muted)]").children(t("sayHello"))
+              ? h.li.class("px-6 py-16 text-center text-sm text-[var(--muted)]").children(t("body.empty"))
               : null,
             MessageList(h, model, list, { inThread: false }),
             pendingIn(model, conversationId, null).map((p) => PendingRow(h, p)),

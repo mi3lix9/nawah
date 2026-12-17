@@ -36,7 +36,7 @@ export const ThreadPanel = (h: H, model: Model, rootId: string) => {
   // The panel sits at the inline end: in RTL it is on the left, so x and the arrow keys mirror.
   const rtl = dirOf(locale()) === "rtl"
   return h.aside
-    .attrs({ "aria-label": isTask ? t("task") : t("thread"), "data-pane": "thread" })
+    .attrs({ "aria-label": isTask ? t("thread.task") : t("title.thread"), "data-pane": "thread" })
     .class("relative flex min-h-0 shrink-0 flex-col border-s border-[var(--rule)] bg-[var(--bg)]")
     .style({ width: `${width}px` })
     .children(
@@ -66,13 +66,13 @@ export const ThreadPanel = (h: H, model: Model, rootId: string) => {
               .on("submit", Message.SubmittedThreadTitle(), { preventDefault: true })
               .children(
                 h.input
-                  .attrs({ "aria-label": t("threadName"), maxlength: "120", dir: "auto" })
+                  .attrs({ "aria-label": t("thread.name"), maxlength: "120", dir: "auto" })
                   .class(
                     "h-8 min-w-0 flex-1 rounded-lg border border-[var(--rule-strong)] bg-[var(--bg)] px-2 text-[15px] outline-none focus:border-[var(--accent)]",
                   )
                   .value(model.ui.threadRename)
                   .on("input", ({ value }) => Message.ChangedThreadTitle({ value })),
-                IconButton(h, { label: t("saveName"), icon: "check" })
+                IconButton(h, { label: t("settings.saveName"), icon: "check" })
                   .attr("type", "submit")
                   .disabled(model.ui.threadRename.trim().length > 120),
               )
@@ -80,9 +80,9 @@ export const ThreadPanel = (h: H, model: Model, rootId: string) => {
               h.h2
                 .class("min-w-0 flex-1 truncate text-[17px] font-semibold")
                 .attrs({ title: root ? threadName(root) : undefined, dir: "auto" })
-                .children((root && threadName(root)) || (isTask ? t("task") : t("thread"))),
+                .children((root && threadName(root)) || (isTask ? t("thread.task") : t("title.thread"))),
               root
-                ? IconButton(h, { label: t("renameThread"), icon: "edit" }).on("click", Message.ClickedRenameThread())
+                ? IconButton(h, { label: t("thread.rename"), icon: "edit" }).on("click", Message.ClickedRenameThread())
                 : null,
             ],
         running?.botTurnId
@@ -90,7 +90,7 @@ export const ThreadPanel = (h: H, model: Model, rootId: string) => {
               .class("h-8 px-3")
               .disabled(model.ui.busy.includes(Busy.stop(running.botTurnId)))
               .on("click", Message.ClickedStop({ botId: running.authorId, turnId: running.botTurnId }))
-              .children(h.span.class("h-2.5 w-2.5 rounded-sm bg-[var(--danger)]"), t("stop"))
+              .children(h.span.class("h-2.5 w-2.5 rounded-sm bg-[var(--danger)]"), t("header.stop"))
           : null,
         IconButton(h, { label: isTask ? t("closeTask") : t("closeThread"), icon: "close" }).on(
           "click",
@@ -98,7 +98,7 @@ export const ThreadPanel = (h: H, model: Model, rootId: string) => {
         ),
       ),
       !root || !replies
-        ? h.p.attr("role", "status").class("p-6 text-sm text-[var(--muted)]").children(t("loading"))
+        ? h.p.attr("role", "status").class("p-6 text-sm text-[var(--muted)]").children(t("common.loading"))
         : h.div.class("flex min-h-0 flex-1 flex-col-reverse overflow-y-auto").children(
             h.div.class("pt-3 pb-2").children(
               h.ol
@@ -108,7 +108,7 @@ export const ThreadPanel = (h: H, model: Model, rootId: string) => {
                 .class("flex items-center gap-3 px-4 py-2 text-xs text-[var(--muted)]")
                 .children(
                   h.span.class("h-px flex-1 bg-[var(--rule)]"),
-                  t("replies", { count: talk.length }),
+                  t("replies.count", { count: talk.length }),
                   h.span.class("h-px flex-1 bg-[var(--rule)]"),
                 ),
               h.ol.attr("aria-label", t("repliesList")).children(
@@ -120,8 +120,8 @@ export const ThreadPanel = (h: H, model: Model, rootId: string) => {
       root
         ? Composer(h, model, {
             draftKey: threadKey(rootId),
-            placeholder: isTask ? t("tellBot") : t("replyPlaceholder"),
-            alsoSendLabel: room ? t("alsoRoom") : conv?.conversation.kind === "bot-chat" ? null : t("alsoChat"),
+            placeholder: isTask ? t("body.taskPlaceholder") : t("body.replyPlaceholder"),
+            alsoSendLabel: room ? t("also.room") : conv?.conversation.kind === "bot-chat" ? null : t("also.chat"),
           })
         : null,
     )

@@ -53,12 +53,12 @@ export const CommandBox = (h: H, model: Model, command: string) =>
   h.div.class("mt-3 flex items-center gap-2 rounded-xl bg-[var(--surface-2)] p-2 ps-3").children(
     h.code
       .class("min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap")
-      .attrs({ "aria-label": t("connectorCommand"), dir: "ltr" })
+      .attrs({ "aria-label": t("me.connectorCommand"), dir: "ltr" })
       .children(command),
     Button(h, "secondary")
       .class("h-8 shrink-0 px-3")
       .on("click", Message.ClickedCopy({ text: command }))
-      .children(Icon(h, model.ui.copied ? "check" : "copy", 15), model.ui.copied ? t("copied") : t("copy")),
+      .children(Icon(h, model.ui.copied ? "check" : "copy", 15), model.ui.copied ? t("common.copied") : t("me.copy")),
   )
 
 /** The connector command, until it expires; then a way to get a new one. */
@@ -67,8 +67,8 @@ const LinkBox = (h: H, model: Model, link: ConnectorLink, lead: string) =>
     ? h.div
         .class("mt-3 flex items-center gap-3")
         .children(
-          h.p.attr("role", "status").class("text-sm text-[var(--ink-2)]").children(t("commandExpired")),
-          Button(h, "secondary").class("h-8 px-3").on("click", Message.ClickedConnect()).children(t("newCommand")),
+          h.p.attr("role", "status").class("text-sm text-[var(--ink-2)]").children(t("me.expired")),
+          Button(h, "secondary").class("h-8 px-3").on("click", Message.ClickedConnect()).children(t("me.newCommand")),
         )
     : h.div.children(
         h.p
@@ -79,13 +79,13 @@ const LinkBox = (h: H, model: Model, link: ConnectorLink, lead: string) =>
 
 export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
   const me = model.store.me
-  if (!me) return h.p.attr("role", "status").class("p-6 text-sm text-[var(--muted)]").children(t("loading"))
+  if (!me) return h.p.attr("role", "status").class("p-6 text-sm text-[var(--muted)]").children(t("common.loading"))
   const status = model.store.presence[me.person.id] ?? me.status
   const presence = status.dnd ? "dnd" : status.presence
   const s = model.ui.status
   const link = model.ui.link
   return h.section
-    .attr("aria-label", t("me"))
+    .attr("aria-label", t("tabs.me"))
     .class("min-h-0 flex-1 overflow-y-auto")
     .children(
       h.div.class("mx-auto flex max-w-2xl flex-col gap-4 p-5").children(
@@ -105,10 +105,10 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
             ),
           Button(h, "ghost")
             .on("click", Message.ClickedSignOut())
-            .children(Icon(h, "logout", 16), t("signOut")),
+            .children(Icon(h, "logout", 16), t("common.signOut")),
         ),
 
-        Card(h, t("status")).children(
+        Card(h, t("me.status")).children(
           h.div
             .class("mb-3 flex flex-wrap items-center gap-2")
             .children(
@@ -116,13 +116,13 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
                 .class("inline-flex items-center gap-2 rounded-full bg-[var(--surface-2)] px-3 py-1.5 text-sm")
                 .children(
                   StatusDot(h, status.dnd ? "dnd" : status.presence),
-                  status.dnd ? t("dnd") : t("automatic", { presence: dotLabel(status.presence) }),
+                  status.dnd ? t("presence.dnd") : t("me.automatic", { presence: dotLabel(status.presence) }),
                 ),
               h.label
                 .class("ms-auto inline-flex items-center gap-2 text-sm")
                 .children(
                   h.input.attr("type", "checkbox").checked(status.dnd).on("change", Message.ToggledDnd()),
-                  t("dnd"),
+                  t("presence.dnd"),
                 ),
             ),
           status.custom
@@ -135,28 +135,28 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
                   status.custom.until
                     ? h.span
                         .class("text-xs text-[var(--muted)]")
-                        .children(t("clearsAt", { time: timeLabel(status.custom.until) }))
+                        .children(t("me.clearsAt", { time: timeLabel(status.custom.until) }))
                     : null,
                   Button(h, "ghost")
                     .class("ms-auto h-7 px-2 text-xs")
                     .on("click", Message.ClickedClearStatus())
-                    .children(t("clear")),
+                    .children(t("me.clear")),
                 )
             : null,
           h.form
-            .attr("aria-label", t("setCustomStatus"))
+            .attr("aria-label", t("me.customStatus"))
             .class("flex flex-col gap-2")
             .on("submit", Message.SubmittedStatus(), { preventDefault: true })
             .children(
               h.div
                 .class("flex flex-wrap gap-1")
-                .attrs({ role: "group", "aria-label": t("emoji") })
+                .attrs({ role: "group", "aria-label": t("me.emoji") })
                 .children(
                   EMOJI.map((e) =>
                     h.button
                       .attrs({
                         type: "button",
-                        "aria-label": t("emojiNamed", { emoji: e }),
+                        "aria-label": t("me.emojiNamed", { emoji: e }),
                         "aria-pressed": s.emoji === e ? "true" : "false",
                       })
                       .class(
@@ -169,14 +169,14 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
                 ),
               h.div.class("flex gap-2").children(
                 h.input
-                  .attrs({ "aria-label": t("statusEmoji"), placeholder: "🙂", maxlength: "4" })
+                  .attrs({ "aria-label": t("me.statusEmoji"), placeholder: "🙂", maxlength: "4" })
                   .class(field, "w-16 text-center")
                   .value(s.emoji)
                   .on("input", ({ value }) => Message.ChangedStatusField({ field: "emoji", value })),
                 h.input
                   .attrs({
-                    "aria-label": t("statusText"),
-                    placeholder: t("statusPlaceholder"),
+                    "aria-label": t("me.statusText"),
+                    placeholder: t("me.statusPlaceholder"),
                     maxlength: "100",
                     dir: "auto",
                   })
@@ -186,9 +186,9 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
               ),
               h.div.class("flex items-center gap-2").children(
                 h.label.class("flex flex-1 items-center gap-2 text-sm whitespace-nowrap text-[var(--ink-2)]").children(
-                  t("clearAfter"),
+                  t("me.clearAfter"),
                   h.select
-                    .attr("aria-label", t("clearAfter"))
+                    .attr("aria-label", t("me.clearAfter"))
                     .class(field, "w-auto")
                     .on("change", ({ value }) =>
                       Message.ChangedClearAfter({
@@ -207,33 +207,33 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
                 Button(h, "primary")
                   .attr("type", "submit")
                   .disabled(s.emoji === "" && s.text === "")
-                  .children(t("setStatus")),
+                  .children(t("me.setStatus")),
               ),
             ),
         ),
 
-        Card(h, t("theme")).children(
+        Card(h, t("me.theme")).children(
           Choices<Theme>(
             h,
-            t("theme"),
+            t("me.theme"),
             model.ui.theme,
             [
-              ["light", t("light"), Icon(h, "sun", 16)],
-              ["dark", t("dark"), Icon(h, "moon", 16)],
-              ["system", t("system"), Icon(h, "laptop", 16)],
+              ["light", t("me.light"), Icon(h, "sun", 16)],
+              ["dark", t("me.dark"), Icon(h, "moon", 16)],
+              ["system", t("me.system"), Icon(h, "laptop", 16)],
             ],
             (theme) => Message.ChangedTheme({ theme }),
           ),
         ),
 
-        Card(h, t("language")).children(
+        Card(h, t("me.language")).children(
           // The languages' own names, so anyone can find theirs.
           Choices<LocalePref>(
             h,
-            t("language"),
+            t("me.language"),
             model.ui.locale,
             [
-              ["system", t("system"), Icon(h, "laptop", 16)],
+              ["system", t("me.system"), Icon(h, "laptop", 16)],
               ["en", "English", null],
               ["ar", "العربية", null],
             ],
@@ -256,9 +256,9 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
               )
           : null,
 
-        Card(h, t("myComputers")).children(
+        Card(h, t("me.computers")).children(
           model.store.connectors.length === 0
-            ? h.p.class("text-sm text-[var(--muted)]").children(t("noComputers"))
+            ? h.p.class("text-sm text-[var(--muted)]").children(t("me.noComputers"))
             : h.ul.class("flex flex-col divide-y divide-[var(--rule)]").children(
                 model.store.connectors.map((c) =>
                   h.li
@@ -280,14 +280,14 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
                           h.p
                             .class("text-xs text-[var(--muted)]")
                             .children(
-                              `T3 ${c.t3Version} · ${c.online ? t("online") : c.lastSeenAt ? t("lastSeen", { time: rowTime(c.lastSeenAt, Date.now()) }) : t("neverConnected")}`,
+                              `T3 ${c.t3Version} · ${c.online ? t("me.online") : c.lastSeenAt ? t("me.lastSeen", { time: rowTime(c.lastSeenAt, Date.now()) }) : t("me.neverConnected")}`,
                             ),
                         ),
                       Button(h, "danger")
                         .class("h-8 px-3")
-                        .attr("aria-label", t("revokeName", { name: c.name }))
+                        .attr("aria-label", t("me.revokeNamed", { name: c.name }))
                         .on("click", Message.ClickedRevoke({ connectorId: c.id }))
-                        .children(t("revoke")),
+                        .children(t("me.revoke")),
                     ),
                 ),
               ),
@@ -296,13 +296,13 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
               ? LinkBox(h, model, link, t("runThis"))
               : Button(h, "secondary")
                   .on("click", Message.ClickedConnect())
-                  .children(Icon(h, "plus", 16), t("connectComputer")),
+                  .children(Icon(h, "plus", 16), t("me.connect")),
           ),
         ),
 
-        Card(h, t("myBots")).children(
+        Card(h, t("me.bots")).children(
           model.store.bots.length === 0
-            ? h.p.class("text-sm text-[var(--muted)]").children(t("noBots"))
+            ? h.p.class("text-sm text-[var(--muted)]").children(t("me.noBots"))
             : h.ul.class("flex flex-col divide-y divide-[var(--rule)]").children(
                 model.store.bots.map((b) => {
                   const st = model.store.botStatus[b.bot.id] ?? b.status
@@ -337,12 +337,12 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
                       Button(h, "ghost")
                         .class("h-8 px-3")
                         .on("click", Message.ClickedOpenBotChat({ botId: b.bot.id }))
-                        .children(t("chat")),
+                        .children(t("home.chat")),
                       Button(h, "secondary")
                         .class("h-8 px-3")
                         .attr("aria-label", t("botSettingsOf", { name: b.bot.displayName }))
                         .on("click", Message.ClickedBotSettings({ botId: b.bot.id }))
-                        .children(t("settings")),
+                        .children(t("me.settings")),
                     )
                 }),
               ),
@@ -351,7 +351,7 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
             .class(
               "mt-3 inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--rule-strong)] px-4 text-sm font-medium hover:bg-[var(--hover)]",
             )
-            .children(Icon(h, "plus", 16), t("newBot")),
+            .children(Icon(h, "plus", 16), t("me.newBot")),
         ),
       ),
     )

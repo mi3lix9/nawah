@@ -79,7 +79,7 @@ export const MessageRow = ({
             style={[s.head, mine && s.headMine]}
             accessible
             accessibilityLabel={t("message.byAt", {
-              name: mine ? t("message.you") : who.name,
+              name: mine ? t("home.you") : who.name,
               time: timeLabel(m.createdAt),
             })}
           >

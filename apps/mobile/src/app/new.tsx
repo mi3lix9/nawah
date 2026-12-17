@@ -14,9 +14,9 @@ type Kind = "chat" | "group" | "bot"
 type ReplyIn = "mention" | "mention-or-reply"
 
 const tabs = (): ReadonlyArray<readonly [Kind, string]> => [
-  ["chat", t("new.chat")],
-  ["group", t("new.group")],
-  ["bot", t("new.bot")],
+  ["chat", t("home.chat")],
+  ["group", t("title.group")],
+  ["bot", t("who.bot")],
 ]
 const replyInWords = (): ReadonlyArray<readonly [ReplyIn, string]> => [
   ["mention", t("new.replyMention")],
@@ -213,7 +213,7 @@ export default function New() {
             onChangeText={(v) => setBot((b) => ({ ...b, displayName: v }))}
           />
           <Field
-            label={t("new.handle")}
+            label={t("auth.handle")}
             placeholder="atlas"
             maxLength={30}
             autoCapitalize="none"
