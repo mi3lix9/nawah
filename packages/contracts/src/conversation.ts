@@ -70,10 +70,19 @@ export const Receipt = Schema.Struct({
 })
 export type Receipt = typeof Receipt.Type
 
-/** Who has one of my messages, for the context menu's "Read by" list. Null: not yet. */
+/**
+ * Where one of my messages is for one member, for the context menu's "Read by" list.
+ * `state` comes from the member's marks and is always known. The times are kept for
+ * 48 hours only (RECEIPT_TIMES_MS), so they are null for older messages and for a
+ * state not reached yet.
+ */
 export const MessageReceipt = Schema.Struct({
   memberId: MemberId,
+  state: Schema.Literals(["sent", "delivered", "read"]),
   deliveredAt: Schema.NullOr(Millis),
   readAt: Schema.NullOr(Millis),
 })
 export type MessageReceipt = typeof MessageReceipt.Type
+
+/** How long delivered and read times are kept (owner decision, 2026-12-17). */
+export const RECEIPT_TIMES_MS = 48 * 60 * 60 * 1000

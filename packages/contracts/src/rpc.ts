@@ -46,6 +46,8 @@ export const ClientId = Schema.String.check(Schema.isMinLength(1), Schema.isMaxL
 export const BeforeSeq = Schema.NullOr(
   Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })),
 )
+/** A message seq a client reports; finite and int4, so NaN or 1e20 never reach SQL. */
+const Seq = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 }))
 const Emoji = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))
 
 const rpc = <const Tag extends string, Payload extends Schema.Struct.Fields, Success extends Schema.Top>(
@@ -134,20 +136,22 @@ export class NawahRpcs extends RpcGroup.make(
     }),
   ),
   rpc("chats.open", { personId: PersonId }, Conversation),
-  rpc("conversations.markRead", { conversationId: ConversationId, seq: Schema.Number }, Schema.Void),
+  rpc("conversations.markRead", { conversationId: ConversationId, seq: Seq }, Schema.Void),
   /**
-   * My app has these conversations' messages up to `seq`: sent after bootstrap for every
-   * home row and, batched, as live messages arrive. Marks only move forward.
+   * My app has these conversations' messages up to `seq`: sent, batched, as live messages
+   * arrive and when a conversation loads. Marks only move forward.
    */
   rpc(
     "conversations.markDelivered",
     {
-      marks: Schema.Array(Schema.Struct({ conversationId: ConversationId, seq: Schema.Number })).check(
+      marks: Schema.Array(Schema.Struct({ conversationId: ConversationId, seq: Seq })).check(
         Schema.isMaxLength(100),
       ),
     },
     Schema.Void,
   ),
+  /** My app is up to date with every conversation I'm in (after bootstrap): one call, every room included. */
+  rpc("conversations.markAllDelivered", {}, Schema.Void),
   rpc("conversations.typing", { conversationId: ConversationId }, Schema.Void),
 
   // messages and threads
