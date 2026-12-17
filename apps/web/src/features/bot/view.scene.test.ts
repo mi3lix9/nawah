@@ -1,6 +1,7 @@
 import type { Approval, BotWithStatus, Message as ChatMessage, PersonWithStatus } from "@nawah/contracts"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
+import { Locator } from "effect/ui/testing"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { App } from "../../app/App.ts"
 import { initialModel, type Model } from "../../app/model.ts"
@@ -125,20 +126,20 @@ describe("ApprovalCard without the approval (not the owner, real server)", () =>
     }),
   )
 
-  it.effect("the owner sees how it closed before approvals.get answers", () =>
+  it.effect("zen: a closed request leaves the timeline before approvals.get answers", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, withBody(hussein, "Denied"))
-      s.expect(unknownGroup).toHaveText(/Denied/)
+      s.expect(unknownGroup).toBeAbsent()
       s.expect(allow).toBeAbsent()
     }),
   )
 
-  it.effect("a closed request reads as closed, not pending", () =>
+  it.effect("zen: someone else no longer sees a closed request", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
-      ackComposers(s, withBody(ali, "Denied"))
-      s.expect(unknownGroup).toHaveText(/Denied/)
+      ackComposers(s, withBody(ali, "Always allowed"))
+      s.expect(unknownGroup).toBeAbsent()
     }),
   )
 })
@@ -155,7 +156,7 @@ describe("ApprovalCard labels (QA)", () => {
     }),
   )
 
-  it.effect("always-allow reads Always allowed, live and after a reload", () =>
+  it.effect("zen: once decided, the card leaves the timeline", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const m = signedInAs(hussein)
@@ -164,7 +165,45 @@ describe("ApprovalCard labels (QA)", () => {
         ...m,
         store: { ...m.store, approvals: { a1: allowed }, messages: { c1: [{ ...card, body: "Always allowed" }] } },
       })
-      s.expect(group).toHaveText(/Always allowed by you/)
+      s.expect(group).toBeAbsent()
+    }),
+  )
+})
+
+describe("Zen bot turn", () => {
+  const reply = { ...card, id: "r1", kind: "bot-reply", body: "", ref: null, streaming: true } as unknown as ChatMessage
+  const working = (steps: ReadonlyArray<{ kind: string; title: string; detail: null }>, m: ChatMessage): Model => {
+    const base = signedInAs(hussein)
+    return {
+      ...base,
+      store: { ...base.store, approvals: {}, messages: { c1: [m] }, steps: { [m.id]: steps } as never },
+    }
+  }
+
+  it.effect("while working, one status line shows the latest step, not a bubble or a steps chip", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, working([{ kind: "command", title: "Ran gh pr view 2478", detail: null }], reply))
+      s.expect(HtmlLocator.role("status")).toHaveText(/Ran gh pr view 2478/)
+      s.expect(Locator.text("step")).toBeAbsent()
+    }),
+  )
+
+  it.effect("before any step, it says Thinking", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, working([], reply))
+      s.expect(HtmlLocator.role("status")).toHaveText(/Thinking/)
+    }),
+  )
+
+  it.effect("a finished reply has no steps chip under it", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const done = { ...reply, body: "Done.", streaming: false, replyCount: 3 } as unknown as ChatMessage
+      ackComposers(s, working([{ kind: "command", title: "Ran x", detail: null }], done))
+      s.expect(Locator.text("Done.")).toExist()
+      s.expect(Locator.text("step")).toBeAbsent()
     }),
   )
 })

@@ -28,7 +28,7 @@ import {
   tooLongWords,
 } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
-import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip, StepsDetails } from "../bot/view.ts"
+import { ApprovalCard, approvalClosed, BotHeader, NeedsYouStrip, StepsDetails, WorkingRow } from "../bot/view.ts"
 import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
 import { GroupAvatar, PersonAvatar, WhoAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
@@ -263,9 +263,7 @@ const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean,
       )
   }
   if (m.kind === "approval" && m.ref) return ApprovalCard(h, model, m)
-  if (m.kind === "bot-reply" && m.body === "" && m.streaming) {
-    return Bubble(h, mine, true).class("caret text-[var(--muted)]").children(t("thinking"))
-  }
+  if (m.kind === "bot-reply" && m.body === "" && m.streaming) return WorkingRow(h, model, m)
   return Bubble(h, mine, first)
     .class(m.streaming && "caret")
     .children(
@@ -338,7 +336,7 @@ export const MessageRow = (
               ),
           Body(h, model, m, mine, !o.grouped, o.inThread),
           Reactions(h, model, m),
-          m.kind === "bot-reply" ? (o.inThread ? StepsDetails(h, model, m) : StepsChip(h, model, m)) : null,
+          m.kind === "bot-reply" && o.inThread ? StepsDetails(h, model, m) : null,
           m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread
             ? h.button
                 .attr("type", "button")
@@ -439,8 +437,9 @@ export const MessageList = (
   o: { readonly inThread: boolean },
 ) => {
   const now = Date.now()
-  return list.flatMap((m, i) => {
-    const prev = list[i - 1]
+  const shown = list.filter((m) => !approvalClosed(model, m))
+  return shown.flatMap((m, i) => {
+    const prev = shown[i - 1]
     const newDay = !prev || !sameDay(prev.createdAt, m.createdAt)
     const grouped =
       !newDay &&
@@ -449,7 +448,7 @@ export const MessageList = (
       m.createdAt - prev.createdAt < 5 * 60_000 &&
       prev.kind === "text" &&
       m.kind === "text"
-    const row = MessageRow(h, model, m, { grouped, inThread: o.inThread, menuUp: i >= list.length - 3 })
+    const row = MessageRow(h, model, m, { grouped, inThread: o.inThread, menuUp: i >= shown.length - 3 })
     return newDay
       ? [
           h.li
