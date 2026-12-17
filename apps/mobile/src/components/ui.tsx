@@ -1,7 +1,8 @@
 import { type Dot, initials } from "@nawah/ui/names"
 import { SymbolView, type SymbolViewProps } from "expo-symbols"
 import type { ReactNode } from "react"
-import { Image, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native"
+import { I18nManager, Image, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native"
+import { t } from "../i18n/index.ts"
 import { type Colors, radius, useColors } from "../theme.ts"
 
 /** The web's `Icon` names, as SF Symbols and Material Symbols. */
@@ -37,10 +38,19 @@ const icons = {
   backspace: { ios: "delete.left", android: "backspace" },
   clock: { ios: "clock", android: "schedule" },
 } satisfies Record<string, Extract<SymbolViewProps["name"], object>>
+const MIRRORED = new Set<keyof typeof icons>(["back", "send", "logout", "reply", "backspace"])
 
 export const Icon = ({ name, size = 18, color }: { name: keyof typeof icons; size?: number; color?: string }) => {
   const c = useColors()
-  return <SymbolView name={icons[name]} size={size} tintColor={color ?? c.ink2} />
+  return (
+    <SymbolView
+      name={icons[name]}
+      size={size}
+      tintColor={color ?? c.ink2}
+      // Arrows that point along the reading direction turn around right-to-left.
+      style={I18nManager.isRTL && MIRRORED.has(name) ? s.mirror : undefined}
+    />
+  )
 }
 
 /** `packages/ui` StatusDot colors. */
@@ -116,7 +126,7 @@ export const BotBadge = () => {
   return (
     <View style={[s.botBadge, { backgroundColor: c.botSoft }]}>
       <Icon name="bot" size={11} color={c.bot} />
-      <Text style={[s.botBadgeText, { color: c.bot }]}>BOT</Text>
+      <Text style={[s.botBadgeText, { color: c.bot }]}>{t("badge.bot")}</Text>
     </View>
   )
 }
@@ -183,9 +193,10 @@ export const ErrorText = ({ children }: { children: ReactNode }) => {
 }
 
 const s = StyleSheet.create({
+  mirror: { transform: [{ scaleX: -1 }] },
   avatar: { flex: 1, alignItems: "center", justifyContent: "center" },
   initials: { color: "#ffffff", fontWeight: "600" },
-  dot: { position: "absolute", right: -3, bottom: -3 },
+  dot: { position: "absolute", end: -3, bottom: -3 },
   botBadge: {
     flexDirection: "row",
     alignItems: "center",

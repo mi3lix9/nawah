@@ -15,7 +15,8 @@ import {
 } from "@nawah/client"
 import { writePref } from "../client/session.ts"
 import { Message } from "./messages.ts"
-import { Busy, ClearAfter, Theme } from "./model.ts"
+import { Busy, ClearAfter, LocalePref, Theme } from "./model.ts"
+import { t } from "../i18n.ts"
 
 /**
  * A defect (say, a payload the RPC client can't encode) would end the Command
@@ -29,7 +30,7 @@ const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) =>
   }).pipe(
     Effect.catchDefect((defect) =>
       Effect.logError(`${tag} died`, Cause.die(defect)).pipe(
-        Effect.andThen(Effect.fail(new Offline({ message: "Something went wrong" }))),
+        Effect.andThen(Effect.fail(new Offline({ message: t("common.error") }))),
       ),
     ),
   )
@@ -293,7 +294,7 @@ const squarePhoto = (file: File) =>
       }
       throw new Error("too big")
     },
-    catch: () => new Invalid({ message: "That image can't be used. Try a JPEG or PNG." }),
+    catch: () => new Invalid({ message: t("badImage") }),
   })
 
 const bytesToBase64 = (bytes: Uint8Array) => {
@@ -517,6 +518,15 @@ export const ApplyTheme = Command.make("ApplyTheme", { args: { theme: Theme } },
   }),
 )
 
+/** The locale is read once at startup, so a new choice is saved and the page reloads. */
+export const ApplyLocale = Command.make("ApplyLocale", { args: { locale: LocalePref } }, ({ locale }) =>
+  Effect.sync(() => {
+    writePref("locale", locale)
+    location.reload()
+    return Message.Ignored()
+  }),
+)
+
 export const SaveThreadWidth = Command.make("SaveThreadWidth", { args: { width: Schema.Number } }, ({ width }) =>
   Effect.sync(() => {
     writePref("threadWidth", String(width))
@@ -556,7 +566,7 @@ export const CopyText = Command.make("CopyText", { args: { text: Schema.String }
   Effect.tryPromise(() => navigator.clipboard.writeText(text)).pipe(
     Effect.match({
       onSuccess: () => Message.Copied(),
-      onFailure: () => Message.Failed({ reason: "Couldn't copy. Select the text instead." }),
+      onFailure: () => Message.Failed({ reason: t("copyFailed") }),
     }),
   ),
 )

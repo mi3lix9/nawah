@@ -7,6 +7,9 @@ import { AppRoute } from "./route.ts"
 export const Theme = Schema.Literals(["light", "dark", "system"])
 export type Theme = typeof Theme.Type
 
+export const LocalePref = Schema.Literals(["en", "ar", "system"])
+export type LocalePref = typeof LocalePref.Type
+
 export const ClearAfter = Schema.Literals(["never", "30m", "1h", "4h", "today"])
 export type ClearAfter = typeof ClearAfter.Type
 
@@ -85,6 +88,8 @@ export const Ui = Schema.Struct({
   sheet: Schema.NullOr(Sheet),
   toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
   theme: Theme,
+  /** The saved language choice; the running locale is set once at startup (switching reloads). */
+  locale: LocalePref,
   listWidth: Schema.Number,
   dragging: Schema.Boolean,
   threadWidth: Schema.Number,
@@ -158,7 +163,13 @@ export type Model = typeof Model.Type
 
 export const THREAD_WIDTH = 380
 
-export const initialUi = (sessionId: string, theme: Theme, listWidth: number, threadWidth = THREAD_WIDTH): Ui => ({
+export const initialUi = (
+  sessionId: string,
+  theme: Theme,
+  listWidth: number,
+  threadWidth = THREAD_WIDTH,
+  locale: LocalePref = "system",
+): Ui => ({
   sessionId,
   nextClient: 0,
   drafts: {},
@@ -180,6 +191,7 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number, th
   sheet: null,
   toast: null,
   theme,
+  locale,
   listWidth,
   dragging: false,
   threadWidth,
@@ -210,6 +222,7 @@ export const initialModel = (o: {
   readonly route: AppRoute
   readonly sessionId: string
   readonly theme: Theme
+  readonly locale?: LocalePref | undefined
   readonly listWidth: number
   readonly threadWidth?: number | undefined
   readonly windowWidth: number
@@ -225,5 +238,8 @@ export const initialModel = (o: {
   t3: o.t3,
   store: emptyStore,
   auth: { mode: "sign-in", email: "", password: "", handle: "", displayName: "", error: null, busy: false },
-  ui: { ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth), recentEmoji: o.recentEmoji ?? [] },
+  ui: {
+    ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth, o.locale),
+    recentEmoji: o.recentEmoji ?? [],
+  },
 })

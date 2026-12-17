@@ -1,3 +1,4 @@
+import { tClient } from "./messages.ts"
 import { ServerInfo } from "@nawah/contracts"
 import { Effect, Schema } from "effect"
 
@@ -36,7 +37,7 @@ export const probeServer = (input: string) =>
   Effect.gen(function* () {
     const url = normalizeServerUrl(input)
     if (url === null) {
-      return yield* new InvalidServerUrl({ message: "That doesn't look like a server address." })
+      return yield* new InvalidServerUrl({ message: tClient("fail.badUrl") })
     }
     const typedScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(input.trim())
     return yield* typedScheme

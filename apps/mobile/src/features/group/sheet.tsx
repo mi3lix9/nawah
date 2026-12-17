@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { router } from "expo-router"
 import { Icon } from "../../components/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
 /** The web's Sheet: a title, a close button and a body. Shown as a native form sheet. */
@@ -13,7 +14,12 @@ export const Sheet = ({ title, children }: { title: string; children: ReactNode 
         <Text accessibilityRole="header" style={[s.title, { color: c.ink }]}>
           {title}
         </Text>
-        <Pressable accessibilityRole="button" accessibilityLabel="Close" hitSlop={8} onPress={() => router.back()}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("common.close")}
+          hitSlop={8}
+          onPress={() => router.back()}
+        >
           <Icon name="close" size={20} />
         </Pressable>
       </View>

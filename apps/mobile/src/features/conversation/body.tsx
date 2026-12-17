@@ -20,6 +20,7 @@ import {
 import { useSessionState } from "../../bridge/provider.tsx"
 import { Sheet } from "../../components/sheet.tsx"
 import { Icon } from "../../components/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 import { type Editing, Composer } from "./composer.tsx"
 import { threadHref, useActions, useConversation, useThread } from "./hooks.ts"
@@ -69,7 +70,7 @@ const MessageList = (p: {
         list.current?.scrollToOffset({ offset: e.averageItemLength * e.index })
         setTimeout(() => list.current?.scrollToIndex({ index: e.index, viewPosition: 0.5 }), 100)
       }}
-      accessibilityLabel="Messages"
+      accessibilityLabel={t("body.messages")}
       data={data}
       keyExtractor={(r) => r.key}
       keyboardShouldPersistTaps="handled"
@@ -90,7 +91,7 @@ const MessageList = (p: {
         ) : r.type === "new" ? (
           <View accessibilityRole="text" style={s.newLine}>
             <View style={[s.rule, { backgroundColor: c.danger }]} />
-            <Text style={[s.newWords, { color: c.danger }]}>New messages</Text>
+            <Text style={[s.newWords, { color: c.danger }]}>{t("body.newMessages")}</Text>
           </View>
         ) : r.type === "pending" ? (
           <PendingRow p={r.pending} />
@@ -138,13 +139,13 @@ const ActionsSheet = (p: {
   const width = useWindowDimensions().width
   return (
     <Sheet open={m !== null} onClose={p.onClose}>
-      <View accessibilityLabel="Message actions" style={[s.sheet, { width }]}>
+      <View accessibilityLabel={t("body.actions")} style={[s.sheet, { width }]}>
         <View style={s.quick}>
           {QUICK.map((e) => (
             <Pressable
               key={e}
               accessibilityRole="button"
-              accessibilityLabel={`React with ${e}`}
+              accessibilityLabel={t("body.react", { emoji: e })}
               onPress={act(() => m && void actions.react(m.id, e, true))}
               style={({ pressed }) => [s.quickButton, { backgroundColor: pressed ? c.hover : c.surface }]}
             >
@@ -152,13 +153,19 @@ const ActionsSheet = (p: {
             </Pressable>
           ))}
         </View>
-        <SheetItem icon="reply" label="Reply" onPress={act(() => m && p.onReply(m))} />
+        <SheetItem icon="reply" label={t("body.reply")} onPress={act(() => m && p.onReply(m))} />
         {p.inThread ? null : (
-          <SheetItem icon="thread" label="Reply in thread" onPress={act(() => m && router.push(threadHref(m.id)))} />
+          <SheetItem
+            icon="thread"
+            label={t("body.replyInThread")}
+            onPress={act(() => m && router.push(threadHref(m.id)))}
+          />
         )}
-        {mine && m.kind === "text" ? <SheetItem icon="edit" label="Edit" onPress={act(() => p.onEdit(m))} /> : null}
+        {mine && m.kind === "text" ? (
+          <SheetItem icon="edit" label={t("body.edit")} onPress={act(() => p.onEdit(m))} />
+        ) : null}
         {mine ? (
-          <SheetItem icon="trash" label="Delete for everyone" danger onPress={act(() => void actions.remove(m.id))} />
+          <SheetItem icon="trash" label={t("body.delete")} danger onPress={act(() => void actions.remove(m.id))} />
         ) : null}
       </View>
     </Sheet>
@@ -214,11 +221,11 @@ export const NotFound = () => {
   return (
     <View style={[s.center, { backgroundColor: c.bg }]}>
       <Text accessibilityRole="header" style={[s.h2, { color: c.ink }]}>
-        Not found
+        {t("body.notFound")}
       </Text>
-      <Text style={{ color: c.muted, fontSize: 14 }}>It doesn't exist, or you're not in it.</Text>
+      <Text style={{ color: c.muted, fontSize: 14 }}>{t("body.notFoundSub")}</Text>
       <Pressable accessibilityRole="link" onPress={() => router.dismissTo("/")}>
-        <Text style={{ color: c.accent, fontSize: 14, fontWeight: "600" }}>Back to chats</Text>
+        <Text style={{ color: c.accent, fontSize: 14, fontWeight: "600" }}>{t("common.backToChats")}</Text>
       </Pressable>
     </View>
   )
@@ -229,7 +236,7 @@ export const Loading = () => {
   return (
     <View style={[s.center, { backgroundColor: c.bg }]}>
       <Text accessibilityRole="text" style={{ color: c.muted, fontSize: 14 }}>
-        Loading…
+        {t("common.loading")}
       </Text>
     </View>
   )
@@ -249,13 +256,15 @@ export const NeedsYouStrip = ({ bot }: { bot: BotWithStatus }) => {
     .find((m) => m.kind === "approval" && m.ref === first.id)
   return (
     <View
-      accessibilityLabel={`${bot.bot.displayName} needs you`}
+      accessibilityLabel={t("body.needsYou", { name: bot.bot.displayName })}
       style={[s.strip, { backgroundColor: c.warnSoft, borderColor: c.rule }]}
     >
       <Icon name="hand" size={22} color={c.warn} />
       <View style={s.flex}>
         <Text style={[s.stripTitle, { color: c.ink }]}>
-          {`${bot.bot.displayName} needs your OK${pending.length > 1 ? ` (${pending.length})` : ""}`}
+          {pending.length > 1
+            ? t("body.needsOkCount", { name: bot.bot.displayName, count: pending.length })
+            : t("body.needsOk", { name: bot.bot.displayName })}
         </Text>
         <Text numberOfLines={1} style={{ color: c.ink2, fontSize: 12 }}>
           {first.summary}
@@ -267,7 +276,7 @@ export const NeedsYouStrip = ({ bot }: { bot: BotWithStatus }) => {
           onPress={() => router.push(threadHref(card.threadRootId!))}
           style={[s.review, { backgroundColor: c.warn }]}
         >
-          <Text style={{ color: c.warnInk, fontWeight: "600", fontSize: 14 }}>Review</Text>
+          <Text style={{ color: c.warnInk, fontWeight: "600", fontSize: 14 }}>{t("body.review")}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -308,7 +317,7 @@ export const ConversationBody = ({
           onLongPress={setMenu}
           onOlder={conv.loadOlder}
           loadingOlder={conv.loadingOlder}
-          empty="No messages yet. Say hello 👋"
+          empty={t("body.empty")}
         />
         <TypingLine conversationId={conversationId} />
         <Composer
@@ -338,16 +347,16 @@ export const ConversationBody = ({
 export const ThreadBody = ({ rootId }: { rootId: string }) => {
   const c = useColors()
   const { store } = useSessionState()
-  const t = useThread(rootId)
-  const conversationId = t.root?.conversationId
+  const thread = useThread(rootId)
+  const conversationId = thread.root?.conversationId
   const pending = usePending(conversationId, rootId)
   const [menu, setMenu] = useState<Message | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
-  if (t.missing) return <NotFound />
-  if (!t.root || !t.replies) return <Loading />
-  const root = t.root
-  const talk = t.replies.filter((m) => m.kind !== "bot-step")
+  if (thread.missing) return <NotFound />
+  if (!thread.root || !thread.replies) return <Loading />
+  const root = thread.root
+  const talk = thread.replies.filter((m) => m.kind !== "bot-step")
   const kind = store.conversations[root.conversationId]?.conversation.kind
   const isTask = root.kind === "bot-reply"
   const rows = listRows(talk, pending, { readSeq: null, meId: store.me?.person.id ?? null, now: Date.now() })
@@ -375,7 +384,7 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
         <Composer
           conversationId={root.conversationId}
           threadRootId={rootId}
-          placeholder={isTask ? "Tell the Bot about this task…" : "Reply in thread…"}
+          placeholder={isTask ? t("body.taskPlaceholder") : t("body.replyPlaceholder")}
           alsoSendLabel={alsoSendLabel(kind)}
           editing={editing}
           onEditDone={() => setEditing(null)}

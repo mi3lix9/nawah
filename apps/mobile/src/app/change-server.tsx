@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from "react-native"
 import { useAccounts } from "../accounts/provider.tsx"
 import { errorMessage } from "../components/toast.tsx"
 import { Button, ErrorText, Field } from "../components/ui.tsx"
+import { t } from "../i18n/index.ts"
 import { useColors } from "../theme.ts"
 
 export default function ChangeServer() {
@@ -27,10 +28,10 @@ export default function ChangeServer() {
 
   return (
     <View style={[s.sheet, { backgroundColor: c.bg }]}>
-      <Text style={[s.h1, { color: c.ink }]}>Change server</Text>
-      <Text style={[s.sub, { color: c.muted }]}>Sign in to another Nawah server.</Text>
+      <Text style={[s.h1, { color: c.ink }]}>{t("server.change")}</Text>
+      <Text style={[s.sub, { color: c.muted }]}>{t("server.sub")}</Text>
       <Field
-        label="Server address"
+        label={t("server.address")}
         placeholder="https://nawah.example.com"
         value={url}
         onChangeText={setUrl}
@@ -41,11 +42,15 @@ export default function ChangeServer() {
         onSubmitEditing={use}
       />
       {error ? <ErrorText>{error}</ErrorText> : null}
-      <Button label={busy ? "Checking…" : "Use this server"} onPress={use} disabled={busy || url.trim() === ""} />
+      <Button
+        label={busy ? t("server.checking") : t("server.use")}
+        onPress={use}
+        disabled={busy || url.trim() === ""}
+      />
       {server.url !== defaultServerUrl ? (
         <Button
           kind="plain"
-          label="Use the default server"
+          label={t("server.useDefault")}
           onPress={() => {
             resetServer()
             router.back()

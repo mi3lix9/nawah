@@ -5,6 +5,7 @@ import { useSession, useSessionState } from "../../../bridge/provider.tsx"
 import { toast } from "../../../components/toast.tsx"
 import { Icon } from "../../../components/ui.tsx"
 import { type GroupMenuItem, groupMenu } from "../../../features/group/logic.ts"
+import { t } from "../../../i18n/index.ts"
 import { useColors } from "../../../theme.ts"
 
 type Item = { label: string; icon: Parameters<typeof Icon>[0]["name"]; danger?: boolean; onPress: () => void }
@@ -18,12 +19,12 @@ export default function GroupMenu() {
   const view = useSessionState().store.groups[id]
   const open = (to: GroupMenuItem) => () => router.replace(`/g/${id}/${to}`)
   const all: Record<GroupMenuItem, Item> = {
-    settings: { label: "Settings", icon: "settings", onPress: open("settings") },
-    "add-room": { label: "Add room", icon: "plus", onPress: open("add-room") },
-    invite: { label: "Invite people", icon: "link", onPress: open("invite") },
-    "add-bot": { label: "Add Bot", icon: "bot", onPress: open("add-bot") },
+    settings: { label: t("me.settings"), icon: "settings", onPress: open("settings") },
+    "add-room": { label: t("group.addRoom"), icon: "plus", onPress: open("add-room") },
+    invite: { label: t("group.invite"), icon: "link", onPress: open("invite") },
+    "add-bot": { label: t("group.addBot"), icon: "bot", onPress: open("add-bot") },
     leave: {
-      label: "Leave Group",
+      label: t("group.leave"),
       icon: "logout",
       danger: true,
       onPress: () =>
@@ -37,7 +38,7 @@ export default function GroupMenu() {
   return (
     <View
       accessibilityRole="menu"
-      accessibilityLabel="Group menu"
+      accessibilityLabel={t("group.menu")}
       style={[s.menu, { backgroundColor: c.bg, paddingBottom: bottom + 12 }]}
     >
       {items.map((it) => (

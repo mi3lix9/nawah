@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { Avatar, Badge, BotBadge, Icon } from "../../components/ui.tsx"
 import { GroupAvatar, MemberAvatar } from "../../features/photo/photo.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
 /** The web's phone Home list (`apps/web/src/shell/HomeList.ts`): same rows, order, words and badges. */
@@ -22,11 +23,11 @@ export default function Home() {
     <View style={[s.screen, { backgroundColor: c.bg, paddingTop: top }]}>
       <View style={s.header}>
         <Text accessibilityRole="header" style={[s.h1, { color: c.ink }]}>
-          Chats
+          {t("tabs.chats")}
         </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="New chat, Group or Bot"
+          accessibilityLabel={t("home.new")}
           onPress={() => router.push("/new")}
           style={[s.newButton, { backgroundColor: c.ink }]}
         >
@@ -38,8 +39,8 @@ export default function Home() {
         <TextInput
           value={filter}
           onChangeText={setFilter}
-          placeholder="Find a chat or Group"
-          accessibilityLabel="Find a chat or Group"
+          placeholder={t("home.find")}
+          accessibilityLabel={t("home.find")}
           placeholderTextColor={c.muted}
           autoCapitalize="none"
           autoCorrect={false}
@@ -48,7 +49,7 @@ export default function Home() {
       </View>
       {connection === "offline" ? (
         <Text accessibilityRole="text" style={[s.offline, { backgroundColor: c.warnSoft, color: c.warn }]}>
-          Reconnecting…
+          {t("home.reconnecting")}
         </Text>
       ) : null}
       <FlatList
@@ -59,7 +60,7 @@ export default function Home() {
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
           <Text style={[s.empty, { color: c.muted }]}>
-            {store.home.length === 0 ? "No chats yet. Start one with +." : "Nothing matches."}
+            {store.home.length === 0 ? t("home.empty") : t("home.noMatch")}
           </Text>
         }
       />
@@ -106,9 +107,13 @@ const Row = ({ store, row }: { store: Store; row: HomeRow }) => {
   const preview = homeRowPreview(store, row)
   const label = [
     title,
-    isBot ? "Bot" : row.type === "group" ? "Group" : null,
-    row.mentioned ? "mentions you" : null,
-    row.type === "group" && row.unreadRooms > 0 ? `${row.unreadRooms} unread rooms` : unread ? "unread" : null,
+    isBot ? t("who.bot") : row.type === "group" ? t("title.group") : null,
+    row.mentioned ? t("common.mentionsYouLower") : null,
+    row.type === "group" && row.unreadRooms > 0
+      ? t("home.unreadRooms", { count: row.unreadRooms })
+      : unread
+        ? t("common.unreadLower")
+        : null,
   ]
     .filter(Boolean)
     .join(", ")
@@ -141,13 +146,13 @@ const Row = ({ store, row }: { store: Store; row: HomeRow }) => {
             {preview.text}
           </Text>
           <View style={s.badges}>
-            {row.mentioned ? <Badge mention label="Mentions you" /> : null}
+            {row.mentioned ? <Badge mention label={t("common.mentionsYou")} /> : null}
             {row.type === "group" ? (
               row.unreadRooms > 0 ? (
-                <Badge count={row.unreadRooms} label={`${row.unreadRooms} rooms with unread messages`} />
+                <Badge count={row.unreadRooms} label={t("home.roomsUnread", { count: row.unreadRooms })} />
               ) : null
             ) : row.unread ? (
-              <Badge count={1} label="Unread" />
+              <Badge count={1} label={t("common.unread")} />
             ) : null}
           </View>
         </View>
@@ -193,7 +198,7 @@ const s = StyleSheet.create({
   rowText: { flex: 1, minWidth: 0 },
   line: { flexDirection: "row", alignItems: "center", gap: 6 },
   title: { flexShrink: 1, fontSize: 15 },
-  time: { marginLeft: "auto", paddingLeft: 8, fontSize: 12 },
+  time: { marginStart: "auto", paddingStart: 8, fontSize: 12 },
   preview: { flex: 1, marginTop: 2, fontSize: 14 },
-  badges: { flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 8 },
+  badges: { flexDirection: "row", alignItems: "center", gap: 4, paddingStart: 8 },
 })

@@ -4,6 +4,7 @@ import { applyFormat, type Format, highlightMarkdown, type Selection } from "@na
 import { type Ref, type RefObject, useRef, useState } from "react"
 import { Pressable, StyleSheet, Text, TextInput, type TextInputInstance, type TextStyle, View } from "react-native"
 import { Icon } from "../../components/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 import { markRuns, runStyle } from "./marks.ts"
 
@@ -65,16 +66,16 @@ export const MarkdownInput = (p: {
   )
 }
 
-const BUTTONS: ReadonlyArray<{ f: Format; label: string; glyph: string; style?: TextStyle }> = [
-  { f: "bold", label: "Bold", glyph: "B", style: { fontWeight: "800" } },
-  { f: "italic", label: "Italic", glyph: "I", style: { fontStyle: "italic", fontFamily: "serif" } },
-  { f: "strike", label: "Strikethrough", glyph: "S", style: { textDecorationLine: "line-through" } },
-  { f: "code", label: "Code", glyph: "</>", style: { fontFamily: "monospace", fontSize: 13 } },
-  { f: "link", label: "Link", glyph: "" },
-  { f: "bullet", label: "Bulleted list", glyph: "•" },
-  { f: "numbered", label: "Numbered list", glyph: "1." },
-  { f: "quote", label: "Quote", glyph: "❝" },
-  { f: "codeblock", label: "Code block", glyph: "{ }", style: { fontFamily: "monospace", fontSize: 13 } },
+const BUTTONS: ReadonlyArray<{ f: Format; glyph: string; style?: TextStyle }> = [
+  { f: "bold", glyph: "B", style: { fontWeight: "800" } },
+  { f: "italic", glyph: "I", style: { fontStyle: "italic", fontFamily: "serif" } },
+  { f: "strike", glyph: "S", style: { textDecorationLine: "line-through" } },
+  { f: "code", glyph: "</>", style: { fontFamily: "monospace", fontSize: 13 } },
+  { f: "link", glyph: "" },
+  { f: "bullet", glyph: "•" },
+  { f: "numbered", glyph: "1." },
+  { f: "quote", glyph: "❝" },
+  { f: "codeblock", glyph: "{ }", style: { fontFamily: "monospace", fontSize: 13 } },
 ]
 const INLINE: ReadonlyArray<Format> = ["bold", "italic", "strike", "code", "link"]
 
@@ -84,7 +85,7 @@ export const FormatBar = (p: { onFormat: (f: Format) => void; full?: boolean; fl
   return (
     <View
       accessibilityRole="toolbar"
-      accessibilityLabel="Format"
+      accessibilityLabel={t("format.bar")}
       style={[
         s.bar,
         p.floating
@@ -96,7 +97,7 @@ export const FormatBar = (p: { onFormat: (f: Format) => void; full?: boolean; fl
         <Pressable
           key={b.f}
           accessibilityRole="button"
-          accessibilityLabel={b.label}
+          accessibilityLabel={t(`format.${b.f}`)}
           onPress={() => p.onFormat(b.f)}
           hitSlop={4}
           style={({ pressed }) => [s.button, pressed && { backgroundColor: c.hover }]}
