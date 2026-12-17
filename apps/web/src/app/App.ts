@@ -10,6 +10,8 @@ import {
   directory,
   expireTyping,
   markConversationRead,
+  personPhotoKey,
+  photoKey,
   sameId,
 } from "@nawah/client"
 import { NawahClient } from "@nawah/client"
@@ -35,7 +37,6 @@ import {
   sendSucceeded,
   submitDraft,
 } from "../features/conversation/update.ts"
-import { personPhotoKey, photoKey } from "../features/group/photo.ts"
 import { view } from "../shell/view.ts"
 import * as C from "./commands.ts"
 import { Message, replyInValue } from "./messages.ts"

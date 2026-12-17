@@ -169,12 +169,6 @@ export const themeTokens = (t: NawahTheme, s: Scheme): Record<TokenName, string>
   }
 }
 
-/** The same tokens in camelCase, for the mobile theme. */
-export const toCamel = (tokens: Record<string, string>) =>
-  Object.fromEntries(
-    Object.entries(tokens).map(([k, v]) => [k.replace(/-(\w)/g, (_, c: string) => c.toUpperCase()), v]),
-  )
-
 // ── presets ─────────────────────────────────────────────────────────────────
 const solid = (name: string, accent: string): NawahTheme => ({ v: 1, name, accent })
 const wp = (colors: string[], rotation: 0 | 45 | 90 | 135 | 180 | 225 | 270 | 315) => ({ colors, rotation })

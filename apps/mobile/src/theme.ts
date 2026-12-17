@@ -28,8 +28,6 @@ const lookOf = (theme: NawahTheme, scheme: "light" | "dark") => {
 export const useLook = (): Look => lookOf(useThemeSettings().theme, useColorScheme() === "dark" ? "dark" : "light")
 export const useColors = (): Colors => useLook().colors
 
-export type ThemePref = ThemeMode
-
 /** Light, Dark or System: overrides the system scheme for every `useColors` and native view; kept on this phone. */
 export const setThemePref = (mode: ThemeMode) => {
   Appearance.setColorScheme(mode === "system" ? "unspecified" : mode)

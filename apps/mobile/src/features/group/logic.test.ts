@@ -7,9 +7,7 @@ import {
   groupMenu,
   groupTitles,
   personOf,
-  personPhotoKey,
   photoCache,
-  photoKey,
   photoUri,
   settingsMembers,
 } from "./logic.ts"
@@ -84,13 +82,6 @@ describe("the Group header", () => {
 })
 
 describe("Group photos", () => {
-  it("are cached per Group and photo version", () => {
-    expect(photoKey(group(1700))).toBe("g_1:1700")
-    expect(photoKey(group(1800))).not.toBe(photoKey(group(1700)))
-  })
-  it("no photo, nothing to fetch", () => {
-    expect(photoKey(group(null))).toBeNull()
-  })
   it("show as a data URI", () => {
     expect(photoUri({ contentType: "image/jpeg", data: "AAAA" })).toBe("data:image/jpeg;base64,AAAA")
   })
@@ -168,12 +159,6 @@ describe("the photo cache", () => {
 describe("person photos", () => {
   const person = (id: string, photoUpdatedAt: number | null) =>
     ({ id, handle: id, displayName: id, avatarColor: "#000000", photoUpdatedAt, createdAt: 0 }) as Person
-
-  it("the cache key is p:<id>:<photoUpdatedAt>, none without a photo, and never a Group's key", () => {
-    expect(personPhotoKey(person("p_1", 5))).toBe("p:p_1:5")
-    expect(personPhotoKey(person("p_1", null))).toBeNull()
-    expect(personPhotoKey(person("g_1", 5))).not.toBe(photoKey(group(5)))
-  })
 
   it("a person's new photo replaces their old one in the cache, not someone else's", () => {
     const c = photoCache(20)

@@ -2,7 +2,6 @@ import {
   Conflict,
   Forbidden,
   Invalid,
-  MAX_PHOTO_BYTES,
   NotFound,
   type BotId,
   type ConversationId,
@@ -27,7 +26,7 @@ import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
-import { PhotoStore, photoType } from "./PhotoStore.ts"
+import { decodePhoto, encodePhoto, PhotoStore } from "./PhotoStore.ts"
 
 interface GroupRow {
   readonly id: string
@@ -321,13 +320,7 @@ export class GroupService extends Context.Service<
           yield* sql`UPDATE groups SET photo_updated_at = NULL WHERE id = ${groupId}`.pipe(Effect.orDie)
         } else {
           if (!store.enabled) return yield* new Invalid({ message: "Group photos need a bucket (S3_*)" })
-          const bytes = Buffer.from(photo.data, "base64")
-          if (bytes.length === 0 || bytes.length > MAX_PHOTO_BYTES)
-            return yield* new Invalid({ message: `A photo is at most ${MAX_PHOTO_BYTES / 1024} KB` })
-          // The announced type must match the bytes: the client's word isn't enough.
-          if (photoType(bytes) !== photo.contentType)
-            return yield* new Invalid({ message: `The photo is not a ${photo.contentType} image` })
-          yield* store.put(photoKey(groupId), bytes)
+          yield* store.put(photoKey(groupId), yield* decodePhoto(photo))
           const t = yield* now
           // Strictly increasing, since clients cache the photo by this value.
           yield* sql`UPDATE groups SET photo_updated_at = GREATEST(COALESCE(photo_updated_at, 0) + 1, ${t}) WHERE id = ${groupId}`.pipe(
@@ -340,9 +333,7 @@ export class GroupService extends Context.Service<
       const photo = Effect.fn("GroupService.photo")(function* (me: PersonId, groupId: GroupId) {
         const { group } = yield* requireRole(groupId, me, false)
         const bytes = group.photoUpdatedAt === null ? null : yield* store.get(photoKey(groupId))
-        const contentType = bytes && photoType(bytes)
-        if (!bytes || !contentType) return yield* new NotFound({ what: "photo", id: groupId })
-        return { contentType, data: Buffer.from(bytes).toString("base64") } satisfies GroupPhoto
+        return yield* encodePhoto(bytes, groupId)
       })
 
       const get = Effect.fn("GroupService.get")(function* (me: PersonId, groupId: GroupId) {

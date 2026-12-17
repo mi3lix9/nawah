@@ -1,3 +1,4 @@
+import { personPhotoKey } from "@nawah/client"
 import type { Person } from "@nawah/contracts"
 import { useState } from "react"
 import { StyleSheet, Text, View } from "react-native"
@@ -5,7 +6,7 @@ import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { PersonAvatar, pickPhoto, rememberPhoto } from "../../components/photo.tsx"
 import { toast } from "../../components/toast.tsx"
 import { Button, ErrorText, Field } from "../../components/ui.tsx"
-import { personPhotoKey, photoUri } from "../../features/group/logic.ts"
+import { photoUri } from "../../features/group/logic.ts"
 import { Group, Inset, Page } from "../../features/settings/ui.tsx"
 import { useColors } from "../../theme.ts"
 

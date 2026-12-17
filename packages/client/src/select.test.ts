@@ -1,6 +1,6 @@
 import type { HomeRow, Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { customStatus, homeRowPreview, runningTurn } from "./select.ts"
+import { customStatus, homeRowPreview, personPhotoKey, photoKey, runningTurn } from "./select.ts"
 import { emptyStore, type Store } from "./store.ts"
 
 const reply = (over: Partial<Message>): Message =>
@@ -55,5 +55,19 @@ describe("homeRowPreview", () => {
   })
   it("no message yet", () => {
     assert.strictEqual(homeRowPreview(store, row("chat", null)).text, "No messages yet")
+  })
+})
+
+describe("photo cache keys", () => {
+  const at = (id: string, photoUpdatedAt: number | null) => ({ id, photoUpdatedAt })
+  it("a Group's is <id>:<photoUpdatedAt>, new with each photo, none without one", () => {
+    assert.strictEqual(photoKey(at("g_1", 1700)), "g_1:1700")
+    assert.notStrictEqual(photoKey(at("g_1", 1800)), photoKey(at("g_1", 1700)))
+    assert.isNull(photoKey(at("g_1", null)))
+  })
+  it("a person's is p:<id>:<photoUpdatedAt>, none without a photo, and never a Group's", () => {
+    assert.strictEqual(personPhotoKey(at("p_1", 5)), "p:p_1:5")
+    assert.isNull(personPhotoKey(at("p_1", null)))
+    assert.notStrictEqual(personPhotoKey(at("g_1", 5)), photoKey(at("g_1", 5)))
   })
 })

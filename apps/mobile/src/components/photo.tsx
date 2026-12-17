@@ -1,10 +1,11 @@
+import { personPhotoKey } from "@nawah/client"
 import type { GroupPhoto, Person } from "@nawah/contracts"
 import type { Dot } from "@nawah/ui/names"
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator"
 import * as ImagePicker from "expo-image-picker"
 import { useEffect, useState } from "react"
 import { useSession } from "../bridge/provider.tsx"
-import { fitsPhoto, personPhotoKey, photoCache, photoUri } from "../features/group/logic.ts"
+import { fitsPhoto, photoCache, photoUri } from "../features/group/logic.ts"
 import { Avatar } from "./ui.tsx"
 
 // Group and person photos as data URIs by key (`<groupId>:<at>`, `p:<personId>:<at>`), up to ~40 × 700 KB,

@@ -238,3 +238,11 @@ export const customStatus = (
     ...(until !== undefined ? { until } : {}),
   } as CustomStatus
 }
+
+type Photoed = { readonly id: string; readonly photoUpdatedAt: number | null }
+
+/** The photo cache key of a Group: a new photo gets a new `photoUpdatedAt`, so a new key. Null without a photo. */
+export const photoKey = (g: Photoed) => (g.photoUpdatedAt === null ? null : `${g.id}:${g.photoUpdatedAt}`)
+
+/** A person's photo cache key, `p:<personId>:<photoUpdatedAt>`; never a Group's. Null without a photo. */
+export const personPhotoKey = (p: Photoed) => (p.photoUpdatedAt === null ? null : `p:${p.id}:${p.photoUpdatedAt}`)

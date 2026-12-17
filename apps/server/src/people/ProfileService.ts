@@ -1,8 +1,8 @@
-import { Invalid, MAX_PHOTO_BYTES, NotFound, type GroupPhoto, type Person, type PersonId } from "@nawah/contracts"
+import { Invalid, type GroupPhoto, type NotFound, type Person, type PersonId } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { LiveEvents } from "../events/LiveEvents.ts"
-import { PhotoStore, photoType } from "../groups/PhotoStore.ts"
+import { decodePhoto, encodePhoto, PhotoStore } from "../groups/PhotoStore.ts"
 import { now } from "../util.ts"
 import { PeopleService } from "./PeopleService.ts"
 
@@ -45,13 +45,7 @@ export class ProfileService extends Context.Service<
           yield* sql`UPDATE accounts SET photo_updated_at = NULL WHERE id = ${me}`.pipe(Effect.orDie)
         } else {
           if (!store.enabled) return yield* new Invalid({ message: "Profile photos need a bucket (S3_*)" })
-          const bytes = Buffer.from(photo.data, "base64")
-          if (bytes.length === 0 || bytes.length > MAX_PHOTO_BYTES)
-            return yield* new Invalid({ message: `A photo is at most ${MAX_PHOTO_BYTES / 1024} KB` })
-          // The announced type must match the bytes: the client's word isn't enough.
-          if (photoType(bytes) !== photo.contentType)
-            return yield* new Invalid({ message: `The photo is not a ${photo.contentType} image` })
-          yield* store.put(photoKey(me), bytes)
+          yield* store.put(photoKey(me), yield* decodePhoto(photo))
           const t = yield* now
           // Strictly increasing, since clients cache the photo by this value.
           yield* sql`UPDATE accounts SET photo_updated_at = GREATEST(COALESCE(photo_updated_at, 0) + 1, ${t}) WHERE id = ${me}`.pipe(
@@ -64,9 +58,7 @@ export class ProfileService extends Context.Service<
       const photo = Effect.fn("ProfileService.photo")(function* (personId: PersonId) {
         const person = yield* people.get(personId)
         const bytes = person.photoUpdatedAt === null ? null : yield* store.get(photoKey(personId))
-        const contentType = bytes && photoType(bytes)
-        if (!bytes || !contentType) return yield* new NotFound({ what: "photo", id: personId })
-        return { contentType, data: Buffer.from(bytes).toString("base64") } satisfies GroupPhoto
+        return yield* encodePhoto(bytes, personId)
       })
 
       return ProfileService.of({ update, setPhoto, photo })

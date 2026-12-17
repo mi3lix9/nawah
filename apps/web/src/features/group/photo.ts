@@ -1,3 +1,4 @@
+import { personPhotoKey, photoKey } from "@nawah/client"
 import type { Group } from "@nawah/contracts"
 import { Avatar, type AvatarOptions, colorFor } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
@@ -5,10 +6,6 @@ import type { Message } from "../../app/messages.ts"
 import type { Model } from "../../app/model.ts"
 
 type H = Html.H<Message>
-
-/** The photo cache key: a new photo gets a new `photoUpdatedAt`, so a new key. */
-export const photoKey = (g: Pick<Group, "id" | "photoUpdatedAt">) =>
-  g.photoUpdatedAt === null ? null : `${g.id}:${g.photoUpdatedAt}`
 
 /** The Group photo, or its colored initials tile while there is none (or it hasn't loaded). `alt` names it; decorative without. */
 export const GroupAvatar = (
@@ -29,9 +26,6 @@ export const GroupAvatar = (
 }
 
 type HasPhoto = { readonly id: string; readonly photoUpdatedAt: number | null }
-
-/** A person's photo cache key, `p:<personId>:<photoUpdatedAt>`; null without a photo. */
-export const personPhotoKey = (p: HasPhoto) => (p.photoUpdatedAt === null ? null : `p:${p.id}:${p.photoUpdatedAt}`)
 
 /** A person's Avatar with their photo once it has loaded; initials until then. */
 export const PersonAvatar = (h: H, model: Model, p: HasPhoto, o: AvatarOptions) => {

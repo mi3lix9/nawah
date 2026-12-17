@@ -2,7 +2,6 @@
 import type { GroupView, Store } from "@nawah/client"
 import {
   type ConversationMembers,
-  type Group,
   type GroupMember,
   type GroupPhoto,
   type GroupRole,
@@ -36,12 +35,6 @@ export const groupTitles = (view: GroupView, room: Room | null) =>
   room && view.rooms.length > 1
     ? { title: `#${room.name}`, sub: view.group.name }
     : { title: view.group.name, sub: memberLine(view) }
-
-/** The cache key for `groups.photo`; null when there is no photo to fetch. */
-export const photoKey = (g: Group) => (g.photoUpdatedAt === null ? null : `${g.id}:${g.photoUpdatedAt}`)
-
-/** The cache key for `people.photo`; null when there is no photo to fetch. */
-export const personPhotoKey = (p: Person) => (p.photoUpdatedAt === null ? null : `p:${p.id}:${p.photoUpdatedAt}`)
 
 /** A person the store knows (me, or a member of a loaded conversation), for their photo; null otherwise. */
 export const personOf = (store: Store, id: string): Person | null => {

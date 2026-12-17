@@ -9,7 +9,6 @@ import {
   parseTheme,
   PRESETS,
   themeTokens,
-  toCamel,
   type Scheme,
 } from "./theme.ts"
 
@@ -122,12 +121,5 @@ describe("theme", () => {
         { x: 1, y: 1 },
       ],
     )
-  })
-
-  it("toCamel", () => {
-    assert.deepStrictEqual(toCamel({ "bubble-me-ink": "#fff", accent: "#000" }), {
-      bubbleMeInk: "#fff",
-      accent: "#000",
-    })
   })
 })
