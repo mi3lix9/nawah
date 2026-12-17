@@ -5,7 +5,7 @@ import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
 import { AppRoute, settingsRoute } from "../app/route.ts"
 import { listCollapsed, openConversationId, RAIL_WIDTH, roomsShown, unreadConversations } from "../app/select.ts"
-import { AuthView } from "../features/auth/view.ts"
+import { AuthView, Celebration } from "../features/auth/view.ts"
 import { ConversationPane, EmptyPane } from "../features/conversation/view.ts"
 import { SheetView } from "../features/group/sheets.ts"
 import { JoinView } from "../features/join/view.ts"
@@ -96,6 +96,7 @@ export const view = (h: H, model: Model) => {
       .children(t("starting"))
   }
   if (model.boot === "signed-out") return AuthView(h, model)
+  if (model.auth.celebrate !== null) return Celebration(h, model.auth.celebrate)
 
   const t3 = model.t3
   const route = model.route
