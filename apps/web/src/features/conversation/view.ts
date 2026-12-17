@@ -350,6 +350,43 @@ const Quote = (h: H, model: Model, q: ReplyTo, pane: "main" | "thread") =>
         : h.span.attr("dir", "auto").class("truncate opacity-80").children(oneLine(q.excerpt)),
     )
 
+/** On a thread reply also sent to the room: its thread's root, stacked like a deck; it opens the thread. */
+const ThreadQuote = (h: H, model: Model, rootId: string) => {
+  const root = findMessage(model, rootId)
+  const who = root ? whoOf(directory(model.store), root.authorId).name : null
+  return h.button
+    .attrs({ type: "button", "data-thread-quote": "" })
+    .class(
+      "relative mb-2 flex w-full min-w-0 flex-col rounded-md border-s-[3px] border-[var(--bot)] bg-[color-mix(in_srgb,var(--bot)_16%,transparent)] px-2 py-1 text-start text-[13px] leading-snug hover:bg-[color-mix(in_srgb,var(--bot)_24%,transparent)]",
+      // Two edges under the card: a thread is many messages, a plain reply quote is one.
+      "after:absolute after:inset-x-1.5 after:-bottom-1 after:h-1 after:rounded-b-md after:bg-[color-mix(in_srgb,var(--bot)_12%,transparent)]",
+    )
+    .on("click", Message.ClickedOpenThread({ rootId }))
+    .children(
+      h.span.class("flex min-w-0 items-center gap-1.5 font-semibold").children(
+        Icon(h, "thread", 14),
+        h.span
+          .attr("dir", "auto")
+          .class("truncate")
+          .children(who ? `${t("message.thread")} · ${who}` : t("message.thread")),
+        h.span
+          .class("ms-auto flex shrink-0 items-center gap-1 text-xs font-medium opacity-80")
+          .children(
+            root && root.replyCount > 0 ? t("replies.count", { count: root.replyCount }) : null,
+            h.span.class("rtl:-scale-x-100").children(Icon(h, "chevronRight", 14)),
+          ),
+      ),
+      root
+        ? root.deletedAt !== null
+          ? h.span.class("italic opacity-75").children(tClient("message.deleted"))
+          : h.span
+              .attr("dir", "auto")
+              .class("truncate opacity-80")
+              .children(root.threadTitle ?? oneLine(root.body))
+        : null,
+    )
+}
+
 const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: boolean, mine: boolean) => {
   const open = model.ui.menuFor === m.id
   const readBy = open && !inThread && messageReceipt(model.store, m.conversationId, m) !== null
@@ -485,6 +522,7 @@ const Body = (
     .class(m.streaming && "caret")
     .children(
       name,
+      m.alsoSentToRoom && m.threadRootId && !inThread ? ThreadQuote(h, model, m.threadRootId) : null,
       m.replyTo ? Quote(h, model, m.replyTo, inThread ? "thread" : "main") : null,
       reactions ? [text, row.children(reactions, meta?.class("ms-auto"))] : row.children(text, meta?.class("ms-auto")),
       m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? Replies(h, m, mine) : null,
@@ -619,9 +657,6 @@ export const MessageRow = (
           m.kind === "bot-reply" && (o.inThread || m.botTurnId !== null) ? StepsDetails(h, model, m) : null,
           m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread && !bubbled
             ? h.div.class("mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5").children(Replies(h, m, false))
-            : null,
-          m.alsoSentToRoom && !o.inThread
-            ? h.p.class("px-1 text-xs text-[var(--muted)]").children(t("message.repliedInThread"))
             : null,
         ),
       m.deletedAt === null && m.kind !== "approval" ? Actions(h, model, m, o.inThread, o.menuUp ?? false, mine) : null,
