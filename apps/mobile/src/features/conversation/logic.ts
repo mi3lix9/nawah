@@ -338,9 +338,7 @@ export interface ForwardTarget {
 export const forwardTargets = (store: Store, query: string): ReadonlyArray<ForwardTarget> => {
   const all = store.home.flatMap((r): ReadonlyArray<ForwardTarget> => {
     if (r.type === "conversation")
-      return r.conversation.kind === "chat"
-        ? [{ conversationId: r.conversation.id, kind: "chat", title: homeRowTitle(r), sub: null }]
-        : []
+      return [{ conversationId: r.conversation.id, kind: "chat", title: homeRowTitle(r), sub: null }]
     const g = store.groups[r.group.id]
     if (g && g.rooms.length > 1)
       return g.rooms.map((x) => ({

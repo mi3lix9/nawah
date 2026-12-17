@@ -438,9 +438,10 @@ describe("forwardTargets", () => {
       g1: { group: { id: "g1", name: "Team" }, rooms: [room("c_gen", "general"), room("c_dev", "dev")] } as never,
     },
   }
-  it("lists my Chats and every Room I can see (a one-room Group by its Group), no Bot chats", () => {
+  it("lists my Chats and every Room I can see (a one-room Group by its Group), Bot chats too", () => {
     expect(forwardTargets(store, "").map((x) => [x.conversationId, x.title, x.sub])).toEqual([
       ["c_sara", "Sara Haddad", null],
+      ["c_bot", "Atlas", null],
       ["c_gen", "general", "Team"],
       ["c_dev", "dev", "Team"],
       ["c_fam", "Family", null],
