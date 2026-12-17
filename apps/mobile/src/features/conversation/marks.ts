@@ -36,4 +36,4 @@ export const runStyle = (kinds: ReadonlyArray<Kind>, c: Palette): TextStyle => {
 
 /** The `@handle`s the server resolved when the message was sent; any other `@word` is plain text. */
 export const mentionHandles = (body: string, mentions: ReadonlyArray<{ start: number; end: number }>) =>
-  new Set(mentions.map((m) => body.slice(m.start + 1, m.end)))
+  new Set(mentions.map((m) => body.slice(m.start + 1, m.end).toLowerCase()))

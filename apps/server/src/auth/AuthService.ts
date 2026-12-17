@@ -10,7 +10,7 @@ import {
   type SignUpRequest,
 } from "@nawah/contracts"
 import { Context, Data, Deferred, Effect, Layer, type Schema } from "effect"
-import { SqlClient } from "effect/sql"
+import { SqlClient, type SqlError } from "effect/sql"
 import { PERSON_COLUMNS, PERSON_FROM, toPerson, type PersonRow } from "../people/rows.ts"
 import { avatarColor, newId, now, randomToken, sha256 } from "../util.ts"
 
@@ -129,17 +129,19 @@ export class AuthService extends Context.Service<
           const handleFree = (h: string) =>
             sql`SELECT 1 FROM accounts WHERE handle = ${h}`.pipe(Effect.map((r) => r.length === 0))
           if (yield* emailTaken) return yield* new Taken({ field: "email" })
-          let handle = req.handle
-          if (handle === undefined) {
-            const base = handleBase(req.displayName) ?? handleBase(email.split("@")[0]!) ?? "user"
-            handle = base
-            while (!(yield* handleFree(handle))) handle = `${base}_${1000 + Math.floor(Math.random() * 9000)}`
-          } else if (!(yield* handleFree(handle))) return yield* new Taken({ field: "handle" })
+          const base = handleBase(req.displayName) ?? handleBase(email.split("@")[0]!) ?? "user"
+          /** The first free of `base`, then `base_1234`s. */
+          const pickHandle = Effect.gen(function* () {
+            let h = base
+            while (!(yield* handleFree(h))) h = `${base}_${1000 + Math.floor(Math.random() * 9000)}`
+            return h
+          })
+          if (req.handle !== undefined && !(yield* handleFree(req.handle))) return yield* new Taken({ field: "handle" })
           const id = newId("p") as PersonId
           const passwordHash = yield* hash(req.password)
           const t = yield* now
-          yield* sql
-            .withTransaction(
+          const insert = (handle: string) =>
+            sql.withTransaction(
               Effect.gen(function* () {
                 yield* sql`INSERT INTO accounts (id, kind, handle, display_name, avatar_color)
                            VALUES (${id}, 'person', ${handle}, ${req.displayName}, ${avatarColor(id)})`
@@ -148,12 +150,21 @@ export class AuthService extends Context.Service<
                 yield* sql`INSERT INTO person_status (person_id) VALUES (${id})`
               }),
             )
-            .pipe(
-              // A racing sign-up or Bot create took the email or handle: the unique indexes decide.
+          // A racing sign-up or Bot create took the email or handle: the unique indexes decide. A handle the server
+          // picked is picked again (a few times), so the person never hears about a handle they didn't type.
+          const attempt = (tries: number): Effect.Effect<void, Taken | SqlError.SqlError> =>
+            Effect.flatMap(req.handle !== undefined ? Effect.succeed(req.handle) : pickHandle, insert).pipe(
               Effect.catchTag("SqlError", () =>
-                Effect.flatMap(emailTaken, (e) => Effect.fail(new Taken({ field: e ? "email" : "handle" }))),
+                Effect.flatMap(emailTaken, (e) =>
+                  e
+                    ? Effect.fail(new Taken({ field: "email" }))
+                    : req.handle === undefined && tries < 5
+                      ? attempt(tries + 1)
+                      : Effect.fail(new Taken({ field: "handle" })),
+                ),
               ),
             )
+          yield* attempt(0)
           // No verified hash, so no Unauthenticated.
           return yield* startSession(id, device).pipe(Effect.catchTag("Unauthenticated", Effect.die))
         },

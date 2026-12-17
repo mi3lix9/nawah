@@ -77,8 +77,16 @@ const signUp = Effect.gen(function* () {
 
 const signIn = Effect.gen(function* () {
   const auth = yield* AuthService
-  const req = yield* Effect.option(HttpServerRequest.schemaBodyJson(SignInRequest))
-  if (req._tag === "None") return fail(400, "Invalid", "Invalid sign-in details")
+  const request = yield* HttpServerRequest.HttpServerRequest
+  const body = yield* request.json.pipe(Effect.orElseSucceed(() => null))
+  const req = Schema.decodeUnknownOption(SignInRequest)(body)
+  if (req._tag === "None") {
+    const email = (body as { email?: unknown } | null)?.email
+    // A valid email with a password no account can have (under 8) is just a wrong password.
+    return Schema.decodeUnknownOption(Email)(email)._tag === "Some"
+      ? fail(401, "Unauthenticated", "Wrong email or password")
+      : fail(400, "Invalid", "Enter a valid email, like name@example.com.", "email")
+  }
   const session = yield* auth.signIn(req.value, yield* device)
   return yield* HttpServerResponse.schemaJson(SessionResponse)(session)
 }).pipe(

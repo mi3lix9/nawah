@@ -113,4 +113,7 @@ describe("mentionedHandles", () => {
     const handles = mentionedHandles("hi @sara and @nobody", [{ start: 3, end: 8 }])
     expect([...handles]).toEqual(["sara"])
   })
+  it("is case-insensitive: @Sara is sara, as the parser says", ({ expect }) => {
+    expect([...mentionedHandles("hi @Sara", [{ start: 3, end: 8 }])]).toEqual(["sara"])
+  })
 })

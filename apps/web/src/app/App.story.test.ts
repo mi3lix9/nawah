@@ -251,6 +251,11 @@ describe("presence heartbeat (SPEC §8.3)", () => {
     assert.deepStrictEqual(beat(s), [{ clientId: "s1", idle: false }])
   })
 
+  it("signing out (after a reload that skipped the welcome) shows the sign-in card, not the story", () => {
+    assert.strictEqual(signedIn().model.auth.stage, "welcome")
+    assert.strictEqual(signedIn().send(Message.SignedOut()).model.auth.stage, "sign-in")
+  })
+
   it("stops beating when the socket drops or I sign out", () => {
     const s = signedIn().send(Message.Disconnected())
     assert.notInclude(s.subscriptions, "heartbeat")

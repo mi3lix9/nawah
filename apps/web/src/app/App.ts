@@ -407,6 +407,8 @@ const patchGroup = (
 const signedOut = (model: ModelT): ModelT => ({
   ...model,
   boot: "signed-out",
+  // Someone who just signed out has an account: the sign-in card, not the welcome story.
+  auth: { ...model.auth, stage: "sign-in", step: 1, errors: {}, error: null, busy: false },
   connection: "connecting",
   store: emptyStore,
   ui: {
@@ -532,7 +534,8 @@ export const App = Html.component({
           return a.slide < STORY_SLIDES - 1 ? { ...a, slide: a.slide + 1, elapsed: 0 } : { ...a, elapsed: STORY_MS }
         },
       }),
-    HeldStory: ($, { held }) => $.evolve({ auth: (a) => ({ ...a, paused: held, heldMs: held ? 0 : a.heldMs }) }),
+    HeldStory: ($, { held, left }) =>
+      $.evolve({ auth: (a) => ({ ...a, paused: held, heldMs: held ? 0 : left ? null : a.heldMs }) }),
     ToggledStoryPause: ($) => $.evolve({ auth: (a) => ({ ...a, paused: !a.paused, heldMs: null }) }),
     ChangedReducedMotion: ($, { still }) => $.evolve({ auth: (a) => ({ ...a, still }) }),
     SubmittedAuth: ($) => {

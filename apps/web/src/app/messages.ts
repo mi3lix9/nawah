@@ -50,7 +50,8 @@ const AuthMessages = {
   MovedStory: { by: Schema.Number, tap: Schema.optional(Schema.Boolean) },
   SkippedStory: {},
   TickedStory: { delta: Schema.Number },
-  HeldStory: { held: Schema.Boolean },
+  /** `left`: released off the slide, so no click follows and the hold is forgotten. */
+  HeldStory: { held: Schema.Boolean, left: Schema.optional(Schema.Boolean) },
   ToggledStoryPause: {},
   ChangedReducedMotion: { still: Schema.Boolean },
   /** Sign in, sign-up Next, or Create account. */

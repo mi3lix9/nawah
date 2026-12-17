@@ -176,8 +176,8 @@ const Welcome = (h: H, a: AuthForm) => {
         .class("relative flex flex-1 flex-col select-none")
         .on("pointerdown", () => Message.HeldStory({ held: true }))
         .on("pointerup", release)
-        .on("pointerleave", release)
-        .on("pointercancel", release)
+        .on("pointerleave", () => Message.HeldStory({ held: false, left: true }))
+        .on("pointercancel", () => Message.HeldStory({ held: false, left: true }))
         .children(
           h.div
             .class("flex flex-1 items-center justify-center px-6")

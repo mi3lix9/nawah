@@ -41,4 +41,15 @@ it.layer(Server, { timeout: 120_000 })("POST /api/auth/sign-up", (it) => {
       expect((handle.json as { message: string }).message).toBe("That handle is taken. Try another.")
     }),
   )
+
+  it.effect("sign-in: a short password is a wrong password (401), a bad email names the field", () =>
+    Effect.gen(function* () {
+      const url = yield* baseUrl
+      const signIn = (body: unknown) => Effect.promise(() => post(url, "/api/auth/sign-in", body))
+      const short = yield* signIn({ email: "taken@test.dev", password: "abc" })
+      expect([short.status, (short.json as { message: string }).message]).toEqual([401, "Wrong email or password"])
+      const bad = yield* signIn({ email: "nope", password: "correct horse" })
+      expect([bad.status, (bad.json as { field: string }).field]).toEqual([400, "email"])
+    }),
+  )
 })

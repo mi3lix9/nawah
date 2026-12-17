@@ -28,12 +28,12 @@ Every `NawahRpcs` method can fail with one of these six.
 
 ## 🌐 HTTP routes
 
-Auth and the claim route answer with JSON `{ error, message }`.
+Auth and the claim route answer with JSON `{ error, message }`. Sign-up adds `field` (`email`, `password`, `handle` or `displayName`) when one field is at fault, so a client can show the words under it.
 
 | Route | Status | Meaning |
 |---|---|---|
-| `POST /api/auth/sign-up` | 400 | The body does not match the schema (email, password 8 to 200 characters, handle, display name) |
-| | 409 | `Conflict`: the email or handle is taken, including by a Bot's handle |
+| `POST /api/auth/sign-up` | 400 | A field does not match the schema (email, password 8 to 200 characters, optional handle in any case, display name); `field` names the first one |
+| | 409 | `Conflict`: the email (`field: "email"`) or the handle (`field: "handle"`, including a Bot's) is taken |
 | `POST /api/auth/sign-in` | 400 | Invalid body |
 | | 401 | Wrong email or wrong password (the same answer for both) |
 | `POST /api/auth/ws-ticket` | 401 | Missing, invalid or expired session |

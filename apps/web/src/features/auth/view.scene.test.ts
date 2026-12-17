@@ -73,6 +73,11 @@ describe("Welcome story", () => {
       s.fire(button("Next"), "pointerup", {}).fire(button("Next"), "click", {})
       s.expect(title("Chats and Groups")).toExist()
       s.click(button("Next")).expect(title("Threads and mentions")).toExist()
+      // A hold released off the slide sends no click: the next keyboard activation still moves.
+      s.fire(button("Next"), "pointerdown", {})
+      for (let i = 0; i < 5; i++) s.frame(100)
+      s.fire(button("Next"), "pointerleave", {}).click(button("Next"))
+      s.expect(title("Bots on your own computer")).toExist()
     }),
   )
 

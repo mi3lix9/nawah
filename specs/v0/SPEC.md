@@ -126,7 +126,7 @@ All ids are branded strings (`Schema.String.pipe(Schema.brand("PersonId"))`), UU
 
 | Entity | Fields (v0) |
 |---|---|
-| **Person** | id, handle (unique, `a-z0-9_`, 3–30; case-insensitive: input in any case is lowercased, and `@Ann` mentions `ann`), displayName, avatarColor, photoUpdatedAt? (null without a photo; the cache key for `accounts.photo`), createdAt |
+| **Person** | id, handle (unique, `a-z0-9_`, 3–30; case-insensitive: sign-up takes any case and stores it lowercase, the handle fields lowercase as you type, and `@Ann` mentions `ann`), displayName, avatarColor, photoUpdatedAt? (null without a photo; the cache key for `accounts.photo`), createdAt |
 | **Status** | personId, presence `online \| away \| dnd \| offline` (derived), custom `{ emoji?, text?, until? }` |
 | **Group** | id, name, ownerId, photoUpdatedAt? (null without a photo; the cache key for `groups.photo`; the image is in S3, §12), createdAt |
 | **Section** | id, groupId, name, position |

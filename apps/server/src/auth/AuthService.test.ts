@@ -57,6 +57,19 @@ it.layer(TestApp, { timeout: 120_000 })("AuthService", (it) => {
     }),
   )
 
+  it.effect("racing sign-ups without a handle all get one: a picked handle lost to the race is picked again", () =>
+    Effect.gen(function* () {
+      const auth = yield* AuthService
+      const results = yield* Effect.all(
+        Array.from({ length: 8 }, (_, i) =>
+          Effect.exit(auth.signUp({ email: `race${i}@test.dev`, password: "correct horse", displayName: "Race Twin" })),
+        ),
+        { concurrency: "unbounded" },
+      )
+      expect(results.filter((r) => r._tag === "Success")).toHaveLength(8)
+    }),
+  )
+
   it.effect("a session lasts 30 days, then expires, and sign-out ends it", () =>
     Effect.gen(function* () {
       const auth = yield* AuthService
