@@ -67,7 +67,10 @@ export const SettingsRow = (h: H, o: RowOptions) => {
       ),
     o.trailing ?? null,
     o.chevron
-      ? h.span.attr("aria-hidden", "true").class("text-[var(--muted)] md:hidden rtl:-scale-x-100").children("›")
+      ? h.span
+          .attr("aria-hidden", "true")
+          .class("inline-block text-[var(--muted)] md:hidden rtl:-scale-x-100")
+          .children("›")
       : null,
   ] as const
   const row = o.href
