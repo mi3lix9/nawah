@@ -74,7 +74,7 @@ const ShellMessages = {
   ClosedRowMenu: {},
   ClickedMarkRead: { conversationId: Schema.String },
   ClickedCopyLink: { href: Schema.String },
-  PickedListKind: { kind: Schema.Literals(["all", "unread", "people", "groups", "bots"]) },
+  PickedListKind: { kind: Schema.Literals(["all", "unread", "mentions", "people", "groups", "bots"]) },
   ToggledListPinned: {},
   StartedListDrag: {},
   DraggedListEdge: { width: Schema.Number },
@@ -253,12 +253,6 @@ const BotMessages = {
   ClickedReview: { approvalId: Schema.String },
 }
 
-const InboxMessages = {
-  LoadedInbox: { items: Schema.Array(InboxItem) },
-  ClickedInboxItem: { id: Schema.String },
-  ClickedMarkAllRead: {},
-}
-
 const MeMessages = {
   ChangedStatusField: { field: Schema.Literals(["emoji", "text"]), value: Schema.String },
   ChangedClearAfter: { value: ClearAfter },
@@ -381,7 +375,6 @@ export const Message = UiSchema.TaggedEnum({
   ...ConversationMessages,
   ...FrameMessages,
   ...BotMessages,
-  ...InboxMessages,
   ...MeMessages,
   ...NewMessages,
   ...JoinMessages,

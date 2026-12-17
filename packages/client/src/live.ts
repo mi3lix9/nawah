@@ -176,7 +176,10 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     // or reactions yet, so one that does is an old message the server republished.
     message.replyCount === 0 &&
     message.reactions.length === 0
-  const mentionsMe = message.mentions.some((m) => sameId(m.memberId, meId))
+  // A mention, or a reply quoting my message: the "@" marker.
+  const mentionsMe =
+    message.mentions.some((m) => sameId(m.memberId, meId)) ||
+    (message.replyTo !== null && sameId(message.replyTo.authorId, meId))
 
   const inGroup = groupOfConversation(next, conversationId)
   if (inGroup) {

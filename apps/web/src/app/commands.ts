@@ -668,21 +668,6 @@ export const FocusThreadName = Command.make("FocusThreadName", {}, () =>
   ),
 )
 
-// ---- inbox ---------------------------------------------------------------------
-
-export const LoadInbox = Command.make("LoadInbox", {}, () =>
-  orFailed(call("inbox.list", { beforeCreatedAt: null, limit: 50 }), (items) => Message.LoadedInbox({ items })),
-)
-
-export const MarkInboxRead = Command.make("MarkInboxRead", { args: { ids: Schema.Array(Id) } }, ({ ids }) =>
-  orFailed(
-    call("inbox.markRead", { ids: ids as never }).pipe(
-      Effect.andThen(call("inbox.list", { beforeCreatedAt: null, limit: 50 })),
-    ),
-    (items) => Message.LoadedInbox({ items }),
-  ),
-)
-
 // ---- me ------------------------------------------------------------------------
 
 export const SetStatus = Command.make(

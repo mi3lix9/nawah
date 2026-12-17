@@ -98,7 +98,7 @@ describe("Account menu (bottom of the chat list)", () => {
     })
     s.send(Message.ToggledAccountMenu()).expectExact(C.FocusMenuItem).resolve(C.FocusMenuItem, Message.Ignored())
     assert.isTrue(s.model.ui.accountMenu)
-    s.send(Message.ChangedRoute({ route: AppRoute.Inbox() }))
+    s.send(Message.ChangedRoute({ route: AppRoute.Settings() }))
     assert.isFalse(s.model.ui.accountMenu)
   })
 

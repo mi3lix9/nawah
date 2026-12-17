@@ -117,8 +117,6 @@ export const routeLoads = (model: ModelT): Array<Cmd> => {
         ...(open ? [C.OpenConversation.make({ conversationId: open })] : []),
       ]
     }
-    case "Inbox":
-      return [C.LoadInbox.make()]
     case "Settings":
     case "SettingsPage":
     case "Me":
@@ -1557,23 +1555,6 @@ export const App = Html.component({
     },
     Stopped: ($, { turnId }) => $.set(done($.model, Busy.stop(turnId))),
     ClickedReview: ($, { approvalId }) => $.run(C.ScrollTo.make({ elementId: `approval-${approvalId}` })),
-
-    // ---- inbox -----------------------------------------------------------------------
-    LoadedInbox: ($, { items }) => $.evolve({ store: (s) => ({ ...s, inbox: items }) }),
-    ClickedInboxItem: ($, { id }) => {
-      const item = $.model.store.inbox.find((i) => i.id === id)
-      if (!item?.conversationId) return $.model
-      return $.evolve({
-        store: (s) => ({ ...s, inbox: s.inbox.map((i) => (i.id === id ? { ...i, readAt: i.readAt ?? 1 } : i)) }),
-      }).run(
-        C.MarkInboxRead.make({ ids: [id] }),
-        go(Nav.Conversation.push({ params: { conversationId: item.conversationId } })),
-      )
-    },
-    ClickedMarkAllRead: ($) => {
-      const ids = $.model.store.inbox.filter((i) => i.readAt === null).map((i) => i.id)
-      return ids.length === 0 ? $.model : $.run(C.MarkInboxRead.make({ ids }))
-    },
 
     // ---- me ----------------------------------------------------------------------------
     ChangedStatusField: ($, { field, value }) =>

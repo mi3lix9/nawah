@@ -132,6 +132,21 @@ describe("applyLive", () => {
     }),
   )
 
+  it.effect("a reply quoting my message marks the Group with @", () =>
+    Effect.sync(() => {
+      let { store } = teamStore()
+      const design = roomConv(store, "design")
+      const hassan = "p_hassan" as Message["authorId"]
+      const replyTo = { id: "m_mine" as never, authorId: "p_ali" as never, excerpt: "mine", deleted: false }
+      store = applyLive(
+        store,
+        { _tag: "MessageUpserted", message: msg({ conversationId: design, authorId: hassan, replyTo }) },
+        none,
+      )
+      assert.isTrue(teamRow(store).mentioned)
+    }),
+  )
+
   it.effect("my own messages and the open room don't count as unread", () =>
     Effect.sync(() => {
       let { store } = teamStore()
