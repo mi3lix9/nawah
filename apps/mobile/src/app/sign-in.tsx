@@ -19,7 +19,15 @@ import { useAccounts } from "../accounts/provider.tsx"
 import { Button, ErrorText, Field, Icon } from "../components/ui.tsx"
 import { peekInvite, takeInvite } from "../features/group/invite.ts"
 import { Celebration } from "../features/onboarding/celebration.tsx"
-import { celebrates, type FieldErrors, firstBad, formErrors, pick, stepOf } from "../features/onboarding/logic.ts"
+import {
+  backAction,
+  celebrates,
+  type FieldErrors,
+  firstBad,
+  formErrors,
+  pick,
+  stepOf,
+} from "../features/onboarding/logic.ts"
 import { Story } from "../features/onboarding/story.tsx"
 import { t } from "../i18n/index.ts"
 import { radius, useColors } from "../theme.ts"
@@ -72,13 +80,18 @@ export default function SignIn() {
     setErrors({})
     setError(null)
   }
-  const back = () => (stage === "sign-up" && step === 2 ? setStep(1) : go("welcome"))
+  const back = () => {
+    const to = backAction(party, stage, step)
+    if (to === "app") setDone(true)
+    else if (to === "step1") setStep(1)
+    else go("welcome")
+  }
   // Android's back button steps back through the stages before leaving.
   useEffect(() => {
     if (stage === "welcome") return
     const sub = BackHandler.addEventListener("hardwareBackPress", () => (back(), true))
     return () => sub.remove()
-  }, [stage, step])
+  }, [stage, step, party])
 
   const checks = (form: typeof f): FieldErrors => (stage === "sign-up" ? signUpErrors(form) : signInErrors(form))
   /** Shows `found` under their fields, moves to the step that holds the first one and focuses it. */

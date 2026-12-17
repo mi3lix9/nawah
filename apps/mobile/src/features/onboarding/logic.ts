@@ -47,3 +47,7 @@ export const formErrors = (e: unknown): { readonly fields: FieldErrors; readonly
   e instanceof AuthError && firstBad(e.fields) !== null
     ? { fields: e.fields, general: null }
     : { fields: {}, general: e instanceof Error ? e.message : String(e) }
+
+/** What Back does: during the celebration the account exists, so it goes on into the app; else a step back. */
+export const backAction = (celebrating: boolean, stage: string, step: 1 | 2): "app" | "step1" | "welcome" =>
+  celebrating ? "app" : stage === "sign-up" && step === 2 ? "step1" : "welcome"

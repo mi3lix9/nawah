@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import {
+  backAction,
   AuthError,
   celebrates,
   firstBad,
@@ -76,5 +77,14 @@ describe("celebration", () => {
   })
   it("is skipped under reduce motion", () => {
     expect(celebrates("sign-up", true)).toBe(false)
+  })
+})
+
+describe("backAction", () => {
+  it("during the celebration Back goes on into the app (the account exists)", () => {
+    expect(backAction(true, "sign-up", 2)).toBe("app")
+    expect(backAction(false, "sign-up", 2)).toBe("step1")
+    expect(backAction(false, "sign-up", 1)).toBe("welcome")
+    expect(backAction(false, "sign-in", 1)).toBe("welcome")
   })
 })

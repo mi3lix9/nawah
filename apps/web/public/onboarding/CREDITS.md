@@ -13,3 +13,6 @@ says "Free to use under the Lottie Simple License": https://lottiefiles.com/page
 | celebrate-confetti.lottie | 10746 | Confetti celebration | Eric Puigmarti | https://lottiefiles.com/free-animation/confetti-celebration-FWJDS5I0hD |
 
 Slide 2 is a loose fit: no free animation of a threaded reply was found; this one is a phone with bubbles.
+
+These animations are **not** under the repository's MIT license: they stay under the
+[Lottie Simple License](https://lottiefiles.com/page/license), and anything that copies or changes them carries the same terms.
