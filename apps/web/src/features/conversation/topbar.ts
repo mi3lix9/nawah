@@ -70,7 +70,7 @@ export const TopBar = <
         ? null
         : h.div
             .attr("data-header-actions", "")
-            .class("glass-pill ms-auto flex shrink-0 items-center gap-1.5 px-2.5")
+            .class("glass-pill ms-auto flex shrink-0 items-center gap-1.5 px-2")
             .children(actions),
     )
 

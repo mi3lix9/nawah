@@ -6,6 +6,7 @@ import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { App } from "../app/App.ts"
 import { initialModel, type Model } from "../app/model.ts"
 import { AppRoute } from "../app/route.ts"
+import { ackComposers } from "../features/conversation/editor.testing.ts"
 
 const ali = {
   person: { id: "p_ali", handle: "ali", displayName: "Ali", avatarColor: "#0f766e", createdAt: 0 },
@@ -78,10 +79,10 @@ describe("the Group card", () => {
     Effect.gen(function* () {
       const phone = { ...props, windowWidth: 390, mobile: true }
       const s = yield* HtmlScene.make(App, { ...phone, route })
-      s.given({ ...signedIn(), mobile: true })
+      ackComposers(s, { ...signedIn(), mobile: true })
       s.expect(Locator.attr("data-show")).toHaveAttribute("data-show", "rooms")
       const room = AppRoute.Room({ params: { groupId: "g1", roomId: "r2" } })
-      s.given({ ...signedIn(), mobile: true, route: room })
+      ackComposers(s, { ...signedIn(), mobile: true, route: room })
       s.expect(Locator.attr("data-show")).toHaveAttribute("data-show", "main")
     }),
   )

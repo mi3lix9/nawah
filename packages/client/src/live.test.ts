@@ -2,7 +2,7 @@ import type { Approval, Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { FakeDb } from "./fake/db.ts"
-import { applyLive, expireTyping, loadThreadList, markThreadReadLocal } from "./live.ts"
+import { applyLive, expireTyping, loadThreadList, threadIsUnread, markThreadReadLocal } from "./live.ts"
 import { emptyStore, type Store } from "./store.ts"
 import { unreadInbox } from "./select.ts"
 
@@ -129,6 +129,21 @@ describe("applyLive", () => {
       assert.strictEqual(teamRow(store).unreadRooms, 2)
       assert.isTrue(teamRow(store).mentioned, "an @ in any room marks the Group")
       assert.isTrue(store.groups["g_team"]!.rooms.find((r) => r.room.conversationId === bugs)!.mentioned)
+    }),
+  )
+
+  it.effect("a reply quoting my message marks the Group with @", () =>
+    Effect.sync(() => {
+      let { store } = teamStore()
+      const design = roomConv(store, "design")
+      const hassan = "p_hassan" as Message["authorId"]
+      const replyTo = { id: "m_mine" as never, authorId: "p_ali" as never, excerpt: "mine", deleted: false }
+      store = applyLive(
+        store,
+        { _tag: "MessageUpserted", message: msg({ conversationId: design, authorId: hassan, replyTo }) },
+        none,
+      )
+      assert.isTrue(teamRow(store).mentioned)
     }),
   )
 
@@ -310,8 +325,8 @@ describe("applyLive", () => {
         const me = { person: { id: "p_ali" }, status: {} } as unknown as Store["me"]
         let store: Store = { ...emptyStore, me, messages: { [conv]: [older, root] } }
         store = loadThreadList(store, conv, [
-          { root: older, unread: false },
-          { root, unread: false },
+          { root: older, unread: false, subscribed: false },
+          { root, unread: false, subscribed: true },
         ])
         assert.deepStrictEqual(
           store.threadLists[conv]!.map((m) => m.id),
@@ -326,6 +341,33 @@ describe("applyLive", () => {
           none,
         )
         assert.strictEqual(store.threadUnread[older.id], true)
+        // Unread counts only for a thread I follow; ThreadSubscribed flips it.
+        assert.isFalse(threadIsUnread(store, older.id))
+        store = applyLive(
+          store,
+          { _tag: "ThreadSubscribed", conversationId: conv, rootMessageId: older.id, subscribed: true },
+          none,
+        )
+        assert.isTrue(threadIsUnread(store, older.id))
+        store = applyLive(
+          store,
+          { _tag: "ThreadSubscribed", conversationId: conv, rootMessageId: older.id, subscribed: false },
+          none,
+        )
+        assert.isFalse(threadIsUnread(store, older.id))
+        // Joining a thread the list didn't have (the sidebar loads only joined ones) adds its root.
+        const other = msg({ conversationId: conv, authorId: "p_omar" as never, replyCount: 1, lastReplyAt: T0 + 1 })
+        const before = store
+        const joined = applyLive(
+          { ...store, messages: { [conv]: [...store.messages[conv]!, other] } },
+          { _tag: "ThreadSubscribed", conversationId: conv, rootMessageId: other.id, subscribed: true },
+          none,
+        )
+        assert.include(
+          joined.threadLists[conv]!.map((m) => m.id),
+          other.id,
+        )
+        store = before
         assert.deepStrictEqual(
           store.threadLists[conv]!.map((m) => m.id),
           [older.id, root.id],
@@ -393,15 +435,32 @@ describe("applyLive", () => {
     Effect.sync(() => {
       let store = applyLive(
         emptyStore,
-        { _tag: "Typing", conversationId: "c" as never, memberId: "p_h" as never },
+        { _tag: "Typing", conversationId: "c" as never, threadRootId: null, memberId: "p_h" as never },
         none,
       )
-      store = applyLive(store, { _tag: "Typing", conversationId: "c" as never, memberId: "p_h" as never }, none)
+      store = applyLive(
+        store,
+        { _tag: "Typing", conversationId: "c" as never, threadRootId: null, memberId: "p_h" as never },
+        none,
+      )
       assert.strictEqual(store.typing["c"]!["p_h"], 2)
       store = expireTyping(store, "c", "p_h", 1)
       assert.strictEqual(store.typing["c"]!["p_h"], 2, "a stale timer leaves a newer ping alone")
       store = expireTyping(store, "c", "p_h", 2)
       assert.isUndefined(store.typing["c"]!["p_h"])
+    }),
+  )
+
+  it.effect("typing in a thread shows in that thread, not in the room's main flow", () =>
+    Effect.sync(() => {
+      const store = applyLive(
+        emptyStore,
+        { _tag: "Typing", conversationId: "c" as never, threadRootId: "m_root" as never, memberId: "p_h" as never },
+        none,
+      )
+      assert.isUndefined(store.typing["c"]?.["p_h"])
+      assert.strictEqual(store.typing["m_root"]!["p_h"], 1)
+      assert.isUndefined(expireTyping(store, "m_root", "p_h", 1).typing["m_root"]!["p_h"])
     }),
   )
 

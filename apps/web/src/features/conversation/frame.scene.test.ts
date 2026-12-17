@@ -130,4 +130,29 @@ describe("top bar", () => {
       s.expect(HtmlLocator.role("searchbox", { name: "Search this chat" })).toExist()
     }),
   )
+
+  it.effect("a sender's photo or name opens their profile, with Message, @handle and Groups in common", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const profile = Locator.attr("data-profile", "p_cy")
+      ackComposers(s, inRoom({ messages: [msg({ id: "m1", seq: 1, authorId: "p_cy" })] }))
+      s.click(Locator.inside(Locator.attr("data-avatar-slot"), Locator.attr("data-sender-open", "p_cy")))
+      s.expect(Locator.inside(profile, HtmlLocator.role("button", { name: "Message" }))).toExist()
+      s.expect(Locator.inside(profile, Locator.text("@cy", { exact: true }))).toExist()
+      s.expect(Locator.inside(profile, HtmlLocator.role("link", { name: /Team/ }))).toExist()
+      s.expect(row("p_cy")).toHaveAttribute("aria-expanded", "false")
+    }),
+  )
+
+  it.effect("a sender's hover card floats with no scrim, and its name opens the profile", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, inRoom({ ui: { memberCard: { id: "p_cy", x: 300, y: 200 } } }))
+      s.expect(Locator.attr("data-sender-card")).toExist()
+      s.expect(Locator.attr("data-members-scrim")).toBeAbsent()
+      s.click(Locator.inside(Locator.attr("data-sender-card"), HtmlLocator.role("button", { name: "Cy's profile" })))
+      s.expect(Locator.attr("data-sender-card")).toBeAbsent()
+      s.expect(Locator.attr("data-profile", "p_cy")).toExist()
+    }),
+  )
 })

@@ -1,5 +1,5 @@
 import { isBotMember, type RoomWithUnread } from "@nawah/contracts"
-import { Badge, Icon, IconButton } from "@nawah/ui"
+import { Badge, ContextMenu, type ContextMenuItem, Icon, IconButton } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
@@ -15,39 +15,68 @@ type H = Html.H<Message>
 
 const RoomRow = (h: H, model: Model, view: GroupView, r: RoomWithUnread) => {
   const active = openConversationId(model) === r.room.conversationId
-  return h.li.key(r.room.id).children(
-    h.a
-      .attrs({
-        href: roomHref(view.group.id, r.room.id),
-        "aria-current": active ? "page" : undefined,
-        "aria-label": [
-          `#${r.room.name}`,
-          r.mentioned ? t("common.mentionsYou") : null,
-          r.unread ? t("common.unread") : null,
-        ]
-          .filter(Boolean)
-          .join(", "),
-      })
-      // The open room is a filled accent pill (Telegram's selected topic).
-      .class(
-        "mx-2 flex items-center gap-2 rounded-md px-3 py-1.5 text-[15px] transition",
-        active
-          ? "bg-[var(--accent)] text-[var(--accent-ink)]"
-          : "hover:bg-[color-mix(in_srgb,var(--ink)_7%,transparent)]",
-        !active && (r.unread ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-2)]"),
-      )
-      .children(
-        h.span.class(active ? "opacity-80" : "text-[var(--muted)]").children(RoomGlyph(h, r.room.icon)),
-        h.span.attr("dir", "auto").class("truncate").children(r.room.name),
-        h.span
-          .class("ms-auto flex items-center gap-1")
-          .children(
-            r.mentioned ? Badge(h, { tone: "mention", label: t("common.mentionsYou") }) : null,
-            r.unread ? Badge(h, { count: 1, label: t("common.unread") }) : null,
-          ),
+  const href = roomHref(view.group.id, r.room.id)
+  const items = (
+    [
+      { value: "open", label: t("ctx.open"), icon: "hash", href },
+      r.unread ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
+      { value: "copy", label: t("ctx.copyLink"), icon: "link" },
+      view.me.role !== "member" ? { value: "settings", label: t("roomSettings"), icon: "gear", separated: true } : null,
+    ] satisfies ReadonlyArray<ContextMenuItem | null>
+  ).filter((i) => i !== null)
+  return ContextMenu(h, {
+    key: `room-${r.room.id}`,
+    label: t("ctx.room"),
+    open: model.ui.rowMenu === r.room.id,
+    items,
+    onOpen: Message.OpenedRowMenu({ id: r.room.id }),
+    onClose: Message.ClosedRowMenu(),
+    onPick: (v) =>
+      v === "read"
+        ? Message.ClickedMarkRead({ conversationId: r.room.conversationId })
+        : v === "copy"
+          ? Message.ClickedCopyLink({ href })
+          : v === "settings"
+            ? Message.ClickedRoomSettings({ roomId: r.room.id })
+            : undefined,
+    view: (m, popup) =>
+      h.li.key(r.room.id).children(
+        m.contextTrigger(h.div.attr("tabindex", "-1").class("outline-none")).children(
+          h.a
+            .attrs({
+              href,
+              "aria-current": active ? "page" : undefined,
+              "aria-label": [
+                `#${r.room.name}`,
+                r.mentioned ? t("common.mentionsYou") : null,
+                r.unread ? t("common.unread") : null,
+              ]
+                .filter(Boolean)
+                .join(", "),
+            })
+            // The open room is a filled accent pill (Telegram's selected topic).
+            .class(
+              "mx-2 flex items-center gap-2 rounded-md px-3 py-1.5 text-[15px] transition",
+              active
+                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                : "hover:bg-[color-mix(in_srgb,var(--ink)_7%,transparent)]",
+              !active && (r.unread ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-2)]"),
+            )
+            .children(
+              h.span.class(active ? "opacity-80" : "text-[var(--muted)]").children(RoomGlyph(h, r.room.icon)),
+              h.span.attr("dir", "auto").class("truncate").children(r.room.name),
+              h.span
+                .class("ms-auto flex items-center gap-1")
+                .children(
+                  r.mentioned ? Badge(h, { tone: "mention", label: t("common.mentionsYou") }) : null,
+                  r.unread ? Badge(h, { count: 1, label: t("common.unread") }) : null,
+                ),
+            ),
+        ),
+        popup,
+        SidebarThreads(h, model, view, r),
       ),
-    SidebarThreads(h, model, view, r),
-  )
+  })
 }
 
 const membersLine = (view: GroupView) => {

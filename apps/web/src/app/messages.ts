@@ -84,7 +84,13 @@ const ShellMessages = {
   },
   ChangedListFilter: { value: Schema.String },
   ToggledListKindMenu: {},
-  PickedListKind: { kind: Schema.Literals(["all", "unread", "people", "groups", "bots"]) },
+  OpenedRowMenu: { id: Schema.String },
+  ClosedRowMenu: {},
+  /** On the phone: a swipe from the start edge, iOS's back. */
+  SwipedBack: {},
+  ClickedMarkRead: { conversationId: Schema.String },
+  ClickedCopyLink: { href: Schema.String },
+  PickedListKind: { kind: Schema.Literals(["all", "unread", "mentions", "people", "groups", "bots"]) },
   ToggledListPinned: {},
   StartedListDrag: {},
   DraggedListEdge: { width: Schema.Number },
@@ -167,7 +173,7 @@ const ConversationMessages = {
   },
   /** An older page of the open conversation, loaded to reach its first unread message. */
   LoadedOlder: { conversationId: Schema.String, messages: Schema.Array(ChatMessage) },
-  LoadedThread: { root: ChatMessage, replies: Schema.Array(ChatMessage) },
+  LoadedThread: { root: ChatMessage, replies: Schema.Array(ChatMessage), subscribed: Schema.Boolean },
   ChangedDraft: { key: Schema.String, value: Schema.String },
   PressedComposerKey: { key: Schema.String, draftKey: Schema.String },
   PickedMention: { draftKey: Schema.String, handle: Schema.String },
@@ -213,12 +219,15 @@ const ConversationMessages = {
   },
   ToggledThreadMenu: {},
   ClickedSetThreadClosed: { closed: Schema.Boolean },
+  ClickedFollowThread: { on: Schema.Boolean },
+  FollowedThread: { rootId: Schema.String, on: Schema.Boolean },
   ClickedDeleteThread: {},
   ConfirmedDeleteThread: { rootId: Schema.String },
   DeletedThread: { rootId: Schema.String },
-  ToggledMessageMenu: { messageId: Schema.String },
   /** Right-click on a message: opens its menu (never closes it). */
-  OpenedMessageMenu: { messageId: Schema.String },
+  OpenedMessageMenu: { messageId: Schema.String, pane: Schema.optional(Schema.Literals(["main", "thread"])) },
+  ClosedMessageMenu: {},
+
   LoadedReadBy: { messageId: Schema.String, receipts: Schema.Array(MessageReceipt) },
   ToggledReadBy: {},
   /** The 1 s batch window for delivered marks ended. */
@@ -231,7 +240,8 @@ const ConversationMessages = {
   ClickedDelete: { messageId: Schema.String },
   ClickedReact: { messageId: Schema.String, emoji: Schema.String, on: Schema.Boolean },
   ExpiredTyping: { conversationId: Schema.String, memberId: Schema.String, token: Schema.Number },
-  CooledTyping: { conversationId: Schema.String },
+  /** `where`: the conversationId, or the thread root id when typing in a thread. */
+  CooledTyping: { where: Schema.String },
   ClickedOpenChat: { personId: Schema.String },
   ClickedOpenBotChat: { botId: Schema.String },
   OpenedConversation: { conversationId: Schema.String },
@@ -241,6 +251,14 @@ const ConversationMessages = {
 const FrameMessages = {
   ClickedMembers: {},
   ClickedMember: { memberId: Schema.String, y: Schema.Number },
+  // A message's sender (photo or name): hover shows their card at the pointer, click opens their profile.
+  HoveredSender: { memberId: Schema.String, x: Schema.Number, y: Schema.Number },
+  LeftSender: {},
+  EnteredSenderCard: {},
+  /** A hover delay ran out: show `memberId`'s card, or hide it when "". Stale unless `token` is still current. */
+  ElapsedSenderHover: { token: Schema.Number, memberId: Schema.String, x: Schema.Number, y: Schema.Number },
+  ClickedProfile: { memberId: Schema.String },
+  ClickedViewMemberPhoto: { memberId: Schema.String },
   ClosedMemberCard: {},
   OpenedSearch: {},
   ChangedSearch: { value: Schema.String },
@@ -260,12 +278,6 @@ const BotMessages = {
   ClickedStop: { botId: Schema.String, turnId: Schema.String },
   Stopped: { turnId: Schema.String },
   ClickedReview: { approvalId: Schema.String },
-}
-
-const InboxMessages = {
-  LoadedInbox: { items: Schema.Array(InboxItem) },
-  ClickedInboxItem: { id: Schema.String },
-  ClickedMarkAllRead: {},
 }
 
 const MeMessages = {
@@ -390,7 +402,6 @@ export const Message = UiSchema.TaggedEnum({
   ...ConversationMessages,
   ...FrameMessages,
   ...BotMessages,
-  ...InboxMessages,
   ...MeMessages,
   ...NewMessages,
   ...JoinMessages,

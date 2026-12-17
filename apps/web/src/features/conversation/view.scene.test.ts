@@ -1,6 +1,7 @@
 import { MAX_BODY, type Message as ChatMessage, type PersonWithStatus } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
+import { Menu as KitMenu, MenuEvents } from "effect/ui/kit"
 import { Locator } from "effect/ui/testing"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { App } from "../../app/App.ts"
@@ -8,6 +9,7 @@ import * as C from "../../app/commands.ts"
 import { Message } from "../../app/messages.ts"
 import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
+import { LiveEditor } from "./editor.ts"
 import { ackComposers } from "./editor.testing.ts"
 
 // QA: a 20,000-character edit blanked the page. Over MAX_BODY, Save and Send wait.
@@ -103,21 +105,38 @@ describe("message length cap", () => {
   )
 })
 
-describe("message menu near the composer (QA: clipped)", () => {
+describe("message context menu (right click, long press, ⋯)", () => {
   const menu = HtmlLocator.role("menu", { name: "Message actions" })
+  const openIt = MenuEvents.RequestedOpen({ reason: "trigger-press", triggerId: null })
 
-  it.effect("opens upward for the newest messages, downward for older ones", () =>
+  it.effect("the kit's open request opens that message's menu in its pane; close and picks act", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
-      const list = Array.from(
-        { length: 6 },
-        (_, i) => ({ ...mine, id: `m${i}`, seq: i + 1, createdAt: i * 600_000 }) as unknown as ChatMessage,
-      )
-      const base = open({ menuFor: "m5" })
-      ackComposers(s, { ...base, store: { ...base.store, messages: { c1: list } } })
-      s.expect(menu).toHaveAttribute("class", /bottom-8/)
-      ackComposers(s, { ...base, store: { ...base.store, messages: { c1: list } }, ui: { ...base.ui, menuFor: "m0" } })
-      s.expect(menu).toHaveAttribute("class", /top-8/)
+      ackComposers(s, open({}))
+      s.expect(menu).toBeAbsent()
+      // The kit owns right click, the 500ms long press and Shift+F10; the App stores what it asks.
+      // My message: opening it loads who read it.
+      s.childEmit(KitMenu, "msg-main-m1", openIt).expectExact(C.LoadReadBy)
+      s.resolve(C.LoadReadBy, Message.LoadedReadBy({ messageId: "m1", receipts: [] }))
+      s.expect(menu).toExist()
+      s.expect(Locator.inside(menu, HtmlLocator.role("menuitem", { name: "Copy text" }))).toExist()
+      s.childEmit(KitMenu, "msg-main-m1", MenuEvents.Picked({ value: "copy" })).expectExact(C.CopyText)
+      s.resolve(C.CopyText, Message.Copied()).expectExact(C.ExpireToast, C.ResetCopied)
+      s.resolve(C.ExpireToast, Message.ClearedToast({ id: 1 })).resolve(C.ResetCopied, Message.ResetCopied())
+      s.childEmit(KitMenu, "msg-main-m1", MenuEvents.RequestedClose({ reason: "item-press" }))
+      s.expect(menu).toBeAbsent()
+    }),
+  )
+
+  it.effect("someone else's message has no Edit or Delete", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const theirs = { ...mine, id: "t1", seq: 2, authorId: "p_sara" } as unknown as ChatMessage
+      const base = open({ menuFor: "t1" })
+      ackComposers(s, { ...base, store: { ...base.store, messages: { c1: [mine, theirs] } } })
+      s.expect(Locator.inside(menu, HtmlLocator.role("menuitem", { name: "Reply" }))).toExist()
+      s.expect(Locator.inside(menu, HtmlLocator.role("menuitem", { name: "Edit" }))).toBeAbsent()
+      s.expect(Locator.inside(menu, HtmlLocator.role("menuitem", { name: "Delete for everyone" }))).toBeAbsent()
     }),
   )
 })
@@ -441,7 +460,11 @@ describe("read receipts (WhatsApp/Telegram)", () => {
       const list = [at("a", 1), at("x", 2, "p_sara")]
       const receipts = [r("p_sara", 1, 1)]
       ackComposers(s, withConv(list, { receipts }))
-      s.fire(Locator.text("a", { exact: true }), "contextmenu").expectExact(C.LoadReadBy)
+      s.childEmit(
+        KitMenu,
+        "msg-main-a",
+        MenuEvents.RequestedOpen({ reason: "trigger-press", triggerId: null }),
+      ).expectExact(C.LoadReadBy)
       s.expect(Locator.attr("data-meta")).toExist()
       const menu = HtmlLocator.role("menu", { name: "Message actions" })
       s.expect(menu).toExist()
@@ -496,6 +519,26 @@ describe("reply to a message", () => {
       s.expect(strip).toHaveText(/Replying to Sara\s*Dinner at 8\? Or 9/)
       s.click(HtmlLocator.role("button", { name: "Cancel reply" }))
       s.expect(strip).toBeAbsent()
+    }),
+  )
+
+  it.effect("a thread reply also sent to the room names its thread inside the bubble and opens it", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const root = { ...theirs, replyCount: 4 } as ChatMessage
+      const reply = { ...mine, id: "m_t", body: "look", threadRootId: "m_s", alsoSentToRoom: true } as ChatMessage
+      ackComposers(s, withList([root, reply]))
+      const card = Locator.attr("data-thread-quote")
+      s.expect(card).toHaveText(/Thread · Sara\s*4 replies\s*Dinner at 8\? Or 9/)
+      s.expect(Locator.text("Replied in a thread")).toBeAbsent()
+      s.click(card)
+        .expectExact(C.OpenThread.make({ rootId: "m_s" }), C.MarkThreadRead.make({ rootId: "m_s" }))
+        .resolve(C.OpenThread, Message.Ignored())
+        .resolve(C.MarkThreadRead, Message.Interacted())
+      s.expectMount(
+        Locator.inside(Locator.attr("data-pane", "thread"), Locator.attr("contenteditable")),
+        LiveEditor({ key: "t:m_s", text: "", sel: null, picking: false, multiline: false }),
+      )
     }),
   )
 

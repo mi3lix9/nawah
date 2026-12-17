@@ -205,6 +205,8 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         streaming: true,
         botTurnId: start.turnId,
         threadRootId: hello.id,
+        // The thread's root is already on top: no quote.
+        replyTo: null,
       })
       // The Bot never writes in the main flow.
       expect((yield* history(owner, chat.id)).map((m) => m.id)).toEqual([hello.id])
@@ -257,7 +259,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       )
       yield* fake.emit(bot.id, done("ok"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
-      yield* send(owner.id, chat.id, "two", { threadRootId: one.id })
+      const two = yield* send(owner.id, chat.id, "two", { threadRootId: one.id })
       yield* until(
         () => fake.starts().length,
         (n) => n === 2,
@@ -275,7 +277,9 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* fake.emit(bot.id, done("ok"))
       yield* waitFor(turnStates(bot.id), (s) => s.length === 3 && s.every((x) => x === "completed"))
       // The follow-up's answer is in the first thread; the new message got its own.
-      expect((yield* thread(owner, one.id)).replies.filter((m) => m.kind === "bot-reply")).toHaveLength(2)
+      const answers = (yield* thread(owner, one.id)).replies.filter((m) => m.kind === "bot-reply")
+      // The follow-up's answer quotes the message it answers.
+      expect(answers.map((m) => m.replyTo?.id ?? null)).toEqual([null, two.id])
       expect((yield* thread(owner, three.id)).replies.map((m) => m.kind)).toEqual(["bot-reply"])
       expect((yield* history(owner, chat.id)).map((m) => m.id)).toEqual([one.id, three.id])
     }),

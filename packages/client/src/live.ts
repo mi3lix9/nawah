@@ -70,8 +70,31 @@ export const loadThreadList = (store: Store, conversationId: string, page: Reado
     ...store,
     threadLists: { ...store.threadLists, [conversationId]: [...kept, ...page.map((t) => t.root)].sort(byLastReply) },
     threadUnread: { ...store.threadUnread, ...Object.fromEntries(page.map((t) => [t.root.id, t.unread])) },
+    threadSubscribed: {
+      ...store.threadSubscribed,
+      ...Object.fromEntries(page.map((t) => [t.root.id, t.subscribed])),
+    },
   }
 }
+
+/**
+ * I joined (or left) a thread: from my own click, opening it, or the server's ThreadSubscribed. A joined thread
+ * the sidebar's page didn't have (it loads only joined ones) joins its Room's list when its root is known.
+ */
+export const setThreadSubscribed = (store: Store, rootId: string, subscribed: boolean): Store => {
+  if (store.threadSubscribed[rootId] === subscribed) return store
+  const next = { ...store, threadSubscribed: { ...store.threadSubscribed, [rootId]: subscribed } }
+  const root = subscribed
+    ? Object.values(store.messages)
+        .flat()
+        .find((m) => m.id === rootId)
+    : undefined
+  return root && root.lastReplyAt !== null ? applyThreadRoot(next, root) : next
+}
+
+/** A thread counts as unread for me only while I follow it (Discord-style). */
+export const threadIsUnread = (store: Store, rootId: string): boolean =>
+  store.threadSubscribed[rootId] === true && store.threadUnread[rootId] === true
 
 export const markThreadReadLocal = (store: Store, rootId: string): Store =>
   store.threadUnread[rootId] ? { ...store, threadUnread: { ...store.threadUnread, [rootId]: false } } : store
@@ -88,6 +111,7 @@ const applyThreadRoot = (store: Store, root: Message): Store => {
 const removeThread = (store: Store, conversationId: string, rootId: string): Store => {
   const { [rootId]: _r, ...threads } = store.threads
   const { [rootId]: _u, ...threadUnread } = store.threadUnread
+  const { [rootId]: _s, ...threadSubscribed } = store.threadSubscribed
   const flow = store.messages[conversationId]
   const list = store.threadLists[conversationId]
   // The server drops the replies' Inbox items without an event; the badge counts `store.inbox`.
@@ -99,6 +123,7 @@ const removeThread = (store: Store, conversationId: string, rootId: string): Sto
     ...store,
     threads,
     threadUnread,
+    threadSubscribed,
     inbox: store.inbox.filter((i) => i.messageId === null || !replyIds.has(i.messageId)),
     messages: flow
       ? { ...store.messages, [conversationId]: flow.filter((m) => m.threadRootId !== rootId) }
@@ -176,7 +201,10 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     // or reactions yet, so one that does is an old message the server republished.
     message.replyCount === 0 &&
     message.reactions.length === 0
-  const mentionsMe = message.mentions.some((m) => sameId(m.memberId, meId))
+  // A mention, or a reply quoting my message: the "@" marker.
+  const mentionsMe =
+    message.mentions.some((m) => sameId(m.memberId, meId)) ||
+    (message.replyTo !== null && sameId(message.replyTo.authorId, meId))
 
   const inGroup = groupOfConversation(next, conversationId)
   if (inGroup) {
@@ -219,6 +247,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return applyMessage(store, event.message, ctx)
     case "ThreadDeleted":
       return removeThread(store, event.conversationId, event.rootMessageId)
+    case "ThreadSubscribed":
+      return setThreadSubscribed(store, event.rootMessageId, event.subscribed)
     case "Read": {
       const { marker } = event
       return sameId(marker.memberId, store.me?.person.id)
@@ -315,11 +345,12 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       }
     }
     case "Typing": {
-      const current = store.typing[event.conversationId] ?? {}
+      const where = typingWhere(event)
+      const current = store.typing[where] ?? {}
       const token = (current[event.memberId] ?? 0) + 1
       return {
         ...store,
-        typing: { ...store.typing, [event.conversationId]: { ...current, [event.memberId]: token } },
+        typing: { ...store.typing, [where]: { ...current, [event.memberId]: token } },
       }
     }
     case "BotStatusChanged":
@@ -345,10 +376,14 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
   }
 }
 
-/** Drops a typing entry unless a newer Typing event replaced it. */
-export const expireTyping = (store: Store, conversationId: string, memberId: string, token: number): Store => {
-  const current = store.typing[conversationId]
+/** Where a Typing event shows: its thread when it has one, else the conversation's main flow. */
+export const typingWhere = (event: { readonly conversationId: string; readonly threadRootId: string | null }) =>
+  event.threadRootId ?? event.conversationId
+
+/** Drops a typing entry (`where`: a conversationId or a thread root id) unless a newer Typing event replaced it. */
+export const expireTyping = (store: Store, where: string, memberId: string, token: number): Store => {
+  const current = store.typing[where]
   if (!current || current[memberId] !== token) return store
   const { [memberId]: _, ...rest } = current
-  return { ...store, typing: { ...store.typing, [conversationId]: rest } }
+  return { ...store, typing: { ...store.typing, [where]: rest } }
 }

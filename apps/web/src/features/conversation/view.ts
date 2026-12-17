@@ -1,7 +1,16 @@
 import { type Message as ChatMessage, type ReplyTo } from "@nawah/contracts"
-import { BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
+import {
+  BotBadge,
+  Button,
+  ContextMenu,
+  type ContextMenuItem,
+  Icon,
+  IconButton,
+  type IconName,
+  type MenuParts,
+} from "@nawah/ui"
 import { nameColor } from "@nawah/ui/theme"
-import { Mount } from "effect/ui"
+import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import type { Model, Pending } from "../../app/model.ts"
@@ -46,6 +55,7 @@ import { MembersButton } from "./members.ts"
 import { SearchField } from "./search.ts"
 import { BackPill, RoomCrumbs, ThreadCrumb, TopBar } from "./topbar.ts"
 import { BotChatHeader } from "../bot/chat.ts"
+import { Swipe } from "../../platform/swipe.ts"
 import { Markdown, mentionedHandles } from "./markdown.ts"
 import {
   draftTarget,
@@ -255,7 +265,7 @@ const Meta = (
 }
 
 /** The menu's first item for my message: who has it. A chat says when; a room, how many read. */
-const ReadBy = (h: H, model: Model, m: ChatMessage) => {
+const ReadBy = (h: H, model: Model, m: ChatMessage, mm: MenuParts) => {
   const rb = model.ui.readBy?.messageId === m.id ? model.ui.readBy : null
   const list = rb?.list ?? null
   const dir = directory(model.store)
@@ -264,15 +274,16 @@ const ReadBy = (h: H, model: Model, m: ChatMessage) => {
     .attr("data-read-by", "")
     .class("border-b border-[var(--rule)] pb-1")
     .children(
-      h.button
-        .attrs({
-          type: "button",
-          role: "menuitem",
-          "aria-expanded": rb?.open ? "true" : "false",
-          title: tClient("receipt.readBy"),
+      mm
+        .item({
+          element: h.div
+            .attrs({ "aria-expanded": rb?.open ? "true" : "false", title: tClient("receipt.readBy") })
+            .class(
+              "flex w-full cursor-default items-center gap-2 rounded-md px-2 py-2 text-start outline-none data-[highlighted]:bg-[var(--hover)]",
+            ),
+          value: "readBy",
+          closeOnClick: false,
         })
-        .class("flex w-full items-center gap-2 px-3 py-2 text-start hover:bg-[var(--hover)]")
-        .on("click", Message.ToggledReadBy())
         .children(
           Glyph(h, "read"),
           h.span.class("flex-1").children(label),
@@ -289,7 +300,7 @@ const ReadBy = (h: H, model: Model, m: ChatMessage) => {
                     const w = whoOf(dir, r.memberId)
                     return h.div
                       .key(r.memberId)
-                      .attrs({ role: "menuitem", "aria-disabled": "true" })
+                      .attr("role", "presentation")
                       .class("flex items-center gap-2 px-3 py-1.5")
                       .children(
                         WhoAvatar(h, model, w, { size: 24 }),
@@ -337,7 +348,7 @@ const Quote = (h: H, model: Model, q: ReplyTo, pane: "main" | "thread") =>
       "aria-label": t("showMessageFrom", { name: whoOf(directory(model.store), q.authorId).name }),
     })
     .class(
-      "flex w-full min-w-0 flex-col rounded-md border-s-2 border-current bg-[color-mix(in_srgb,currentColor_10%,transparent)] px-2 py-1 text-start text-[13px] leading-snug hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
+      "relative before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-current flex w-full min-w-0 flex-col rounded-md bg-[color-mix(in_srgb,currentColor_10%,transparent)] ps-3 pe-2 py-1 text-start text-[13px] leading-snug hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
     )
     .on("click", Message.ClickedQuote({ messageId: q.id, pane }))
     .children(
@@ -350,15 +361,52 @@ const Quote = (h: H, model: Model, q: ReplyTo, pane: "main" | "thread") =>
         : h.span.attr("dir", "auto").class("truncate opacity-80").children(oneLine(q.excerpt)),
     )
 
-const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: boolean, mine: boolean) => {
-  const open = model.ui.menuFor === m.id
-  const readBy = open && !inThread && messageReceipt(model.store, m.conversationId, m) !== null
-  return h.div
+/** On a thread reply also sent to the room: its thread's root, stacked like a deck; it opens the thread. */
+const ThreadQuote = (h: H, model: Model, rootId: string) => {
+  const root = findMessage(model, rootId)
+  const who = root ? whoOf(directory(model.store), root.authorId).name : null
+  return h.button
+    .attrs({ type: "button", "data-thread-quote": "" })
     .class(
-      // z-[5]: above the rows, below the top bar's capsules (z-10), so it never covers them.
-      "absolute -top-4 z-[5] flex items-center rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-0.5 shadow-sm",
-      // Opposite the bubble, so it covers no name or text; hidden, it mustn't catch clicks meant for the row above.
-      mine ? "inset-s-4" : "inset-e-4",
+      "relative mb-2 flex w-full min-w-0 flex-col rounded-md border-s-[3px] border-[var(--bot)] bg-[color-mix(in_srgb,var(--bot)_16%,transparent)] px-2 py-1 text-start text-[13px] leading-snug hover:bg-[color-mix(in_srgb,var(--bot)_24%,transparent)]",
+      // Two edges under the card: a thread is many messages, a plain reply quote is one.
+      "after:absolute after:inset-x-1.5 after:-bottom-1 after:h-1 after:rounded-b-md after:bg-[color-mix(in_srgb,var(--bot)_12%,transparent)]",
+    )
+    .on("click", Message.ClickedOpenThread({ rootId }))
+    .children(
+      h.span.class("flex min-w-0 items-center gap-1.5 font-semibold").children(
+        Icon(h, "thread", 14),
+        h.span
+          .attr("dir", "auto")
+          .class("truncate")
+          .children(who ? `${t("message.thread")} · ${who}` : t("message.thread")),
+        h.span
+          .class("ms-auto flex shrink-0 items-center gap-1 text-xs font-medium opacity-80")
+          .children(
+            root && root.replyCount > 0 ? t("replies.count", { count: root.replyCount }) : null,
+            h.span.class("rtl:-scale-x-100").children(Icon(h, "chevronRight", 14)),
+          ),
+      ),
+      root
+        ? root.deletedAt !== null
+          ? h.span.class("italic opacity-75").children(tClient("message.deleted"))
+          : h.span
+              .attr("dir", "auto")
+              .class("truncate opacity-80")
+              .children(root.threadTitle ?? oneLine(root.body))
+        : null,
+    )
+}
+
+const Actions = (h: H, m: ChatMessage, inThread: boolean, mm: MenuParts, open: boolean) =>
+  h.div
+    .class(
+      // In the row, beside the bubble's bottom on its open side: it covers nothing and never overflows the list
+      // (the bubble narrows instead).
+      "flex shrink-0 items-center self-end rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-0.5 shadow-sm",
+      // A phone has no hover: a tap would leave the bar stuck. Long press opens the menu, and a swipe replies
+      // (both phone-only, like this).
+      "max-md:[@media(hover:none)]:hidden",
       open
         ? "opacity-100"
         : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100",
@@ -381,40 +429,90 @@ const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: 
         : IconButton(h, { label: t("body.replyInThread"), icon: "thread", size: 16 })
             .class("h-7 w-7")
             .on("click", Message.ClickedOpenThread({ rootId: m.id })),
-      IconButton(h, { label: t("moreActions"), icon: "more", size: 16 })
-        .class("h-7 w-7")
-        .attrs({ "aria-haspopup": "menu", "aria-expanded": open ? "true" : "false" })
-        .on("click", Message.ToggledMessageMenu({ messageId: m.id })),
-      open
-        ? Menu(h, t("body.actions"))
-            // Near the composer it opens upward, so it isn't cut off.
-            .class("absolute", menuUp ? "bottom-8" : "top-8", mine ? "inset-s-0" : "inset-e-0", readBy && "w-72")
-            .children(
-              readBy ? ReadBy(h, model, m) : null,
-              h.div.class("flex gap-0.5 px-2 py-1").children(
-                QUICK.map((e) =>
-                  h.button
-                    .attrs({ type: "button", role: "menuitem", "aria-label": t("body.react", { emoji: e }) })
-                    .class("h-8 w-8 rounded-md text-lg hover:bg-[var(--hover)]")
-                    .on("click", Message.ClickedReact({ messageId: m.id, emoji: e, on: true }))
-                    .children(e),
-                ),
-              ),
-              mine && m.kind === "text"
-                ? MenuItem(h, { label: t("body.edit"), icon: "edit" }).on(
-                    "click",
-                    Message.ClickedEdit({ messageId: m.id }),
-                  )
-                : null,
-              mine
-                ? MenuItem(h, { label: t("body.delete"), icon: "trash", danger: true }).on(
-                    "click",
-                    Message.ClickedDelete({ messageId: m.id }),
-                  )
-                : null,
-            )
-        : null,
+      mm
+        .trigger({
+          element: h.button
+            .attrs({ "aria-label": t("moreActions"), title: t("moreActions") })
+            .class(
+              "inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
+            ),
+        })
+        .children(Icon(h, "more", 16)),
     )
+
+/**
+ * The message's menu (Telegram's): who read it first, quick reactions, then the actions. Right click or a long
+ * press on the message opens it at the pointer; ⋯ in the hover bar opens it there.
+ */
+const MessageMenu = (
+  h: H,
+  model: Model,
+  m: ChatMessage,
+  o: { readonly inThread: boolean; readonly mine: boolean },
+  view: (mm: MenuParts, popup: View.Content<Message>, open: boolean) => View.Content<Message>,
+) => {
+  const pane = o.inThread ? "thread" : "main"
+  const open = model.ui.menuFor === m.id && model.ui.menuPane === pane
+  const readBy = open && !o.inThread && messageReceipt(model.store, m.conversationId, m) !== null
+  const items = (
+    [
+      { value: "reply", label: t("body.reply"), icon: "reply" },
+      o.inThread ? null : { value: "thread", label: t("body.replyInThread"), icon: "thread" },
+      m.body !== "" ? { value: "copy", label: t("ctx.copyText"), icon: "copy" } : null,
+      o.mine && m.kind === "text" ? { value: "edit", label: t("body.edit"), icon: "edit" } : null,
+      o.mine ? { value: "delete", label: t("body.delete"), icon: "trash", danger: true, separated: true } : null,
+    ] satisfies ReadonlyArray<ContextMenuItem | null>
+  ).filter((i) => i !== null)
+  return ContextMenu(h, {
+    key: `msg-${pane}-${m.id}`,
+    label: t("body.actions"),
+    open,
+    items,
+    headerItems: [
+      ...(readBy ? [{ value: "readBy", label: tClient("receipt.readBy") }] : []),
+      ...QUICK.map((e) => ({ value: `react:${e}`, label: t("body.react", { emoji: e }) })),
+    ],
+    onOpen: Message.OpenedMessageMenu({ messageId: m.id, pane }),
+    onClose: Message.ClosedMessageMenu(),
+    onPick: (v) => {
+      if (v.startsWith("react:")) return Message.ClickedReact({ messageId: m.id, emoji: v.slice(6), on: true })
+      switch (v) {
+        case "readBy":
+          return Message.ToggledReadBy()
+        case "reply":
+          return Message.ClickedReply({ draftKey: replyKey(m, o.inThread), messageId: m.id })
+        case "thread":
+          return Message.ClickedOpenThread({ rootId: m.id })
+        case "copy":
+          return Message.ClickedCopy({ text: m.body })
+        case "edit":
+          return Message.ClickedEdit({ messageId: m.id })
+        case "delete":
+          return Message.ClickedDelete({ messageId: m.id })
+        default:
+          return undefined
+      }
+    },
+    header: (mm) => [
+      readBy ? ReadBy(h, model, m, mm) : null,
+      h.div.class("flex gap-0.5 px-1 pb-1").children(
+        QUICK.map((e) =>
+          mm
+            .item({
+              element: h.div
+                .attr("aria-label", t("body.react", { emoji: e }))
+                .class(
+                  "flex h-8 w-8 cursor-default items-center justify-center rounded-md text-lg outline-none data-[highlighted]:bg-[var(--hover)]",
+                ),
+              value: `react:${e}`,
+            })
+            .children(e),
+        ),
+      ),
+      h.div.class("-mx-1 mb-1 h-px bg-[var(--rule)]"),
+    ],
+    view: (mm, popup) => view(mm, popup, open),
+  })
 }
 
 /** Says how far over the limit `text` is, or nothing. */
@@ -485,6 +583,7 @@ const Body = (
     .class(m.streaming && "caret")
     .children(
       name,
+      m.alsoSentToRoom && m.threadRootId && !inThread ? ThreadQuote(h, model, m.threadRootId) : null,
       m.replyTo ? Quote(h, model, m.replyTo, inThread ? "thread" : "main") : null,
       reactions ? [text, row.children(reactions, meta?.class("ms-auto"))] : row.children(text, meta?.class("ms-auto")),
       m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? Replies(h, m, mine) : null,
@@ -502,8 +601,8 @@ const SenderLine = (h: H, model: Model, m: ChatMessage, who: Who) => {
     .attrs({ "data-sender": "", dir: "auto" })
     .class("-mb-1 flex min-w-0 items-center gap-2 text-[13px] leading-5 font-semibold")
     .children(
-      h.span
-        .class("truncate", who.bot && "text-[var(--bot)]")
+      SenderButton(h, who)
+        .class("truncate hover:underline", who.bot && "text-[var(--bot)]")
         .style(who.bot ? {} : { color: nameColor(who.color) })
         .children(who.name),
       who.bot
@@ -513,6 +612,16 @@ const SenderLine = (h: H, model: Model, m: ChatMessage, who: Who) => {
           : null,
     )
 }
+
+/** A sender's photo or name in a Room: resting the mouse on it shows their card, a click opens their profile. */
+const SenderButton = (h: H, who: Who) =>
+  h.button
+    .attrs({ type: "button", "aria-label": t("members.profileOf", { name: who.name }), "data-sender-open": who.id })
+    .on("pointerenter", ({ x, y, pointerType }) =>
+      pointerType === "mouse" ? Message.HoveredSender({ memberId: who.id, x, y }) : undefined,
+    )
+    .on("pointerleave", ({ pointerType }) => (pointerType === "mouse" ? Message.LeftSender() : undefined))
+    .on("click", Message.ClickedProfile({ memberId: who.id }))
 
 /** Mine at the end (right in LTR) in the accent color, others at the start; the last of a run gets a tail corner. */
 const Bubble = (h: H, mine: boolean, tail: boolean) =>
@@ -526,6 +635,9 @@ const Bubble = (h: H, mine: boolean, tail: boolean) =>
         : "rounded-bl-[5px] rtl:rounded-bl-xl rtl:rounded-br-[5px]"),
   )
 
+/** Telegram's reply swipe on the phone: a message dragged toward the line's start. */
+export const REPLY_SWIPE = { toStart: true, toEnd: false, edge: false, threshold: 64 }
+
 export const MessageRow = (
   h: H,
   model: Model,
@@ -533,7 +645,6 @@ export const MessageRow = (
   o: {
     readonly grouped: boolean
     readonly inThread: boolean
-    readonly menuUp?: boolean
     /** The last of a run from one sender: it gets the avatar and the bubble's tail. Default true. */
     readonly last?: boolean
   },
@@ -564,68 +675,79 @@ export const MessageRow = (
   // Names and avatars only where there are several others: a Room (and its threads), never a 1:1 or Bot chat.
   const named = room && !mine
   const bubbled = inBubble(model, m)
-  return h.li
-    .key(m.id)
-    .attrs({
-      "aria-label": `${who.name}, ${timeLabel(m.createdAt)}`,
-      "aria-current": !o.inThread && model.ui.threadRootId === m.id ? "true" : undefined,
-      "data-side": mine ? "me" : "other",
-      "data-message-id": m.id,
-    })
-    .class(
-      "group relative flex gap-2 px-4",
-      mine && "flex-row-reverse",
-      o.grouped ? "py-0.5" : "pt-2.5 pb-0.5",
-      !o.inThread && model.ui.threadRootId === m.id && "bg-[var(--selected)]",
-    )
-    .children(
-      // Telegram: the avatar sits beside the run's last bubble, at its bottom.
-      named
-        ? h.div
-            .attr("data-avatar-slot", "")
-            .class("w-8 shrink-0 self-end")
-            .children(last ? WhoAvatar(h, model, who, { size: 32, dot: bot ? botDot(model.store, bot) : null }) : null)
-        : null,
-      h.div
-        .class(
-          "flex max-w-[min(85%,42rem)] min-w-0 flex-col",
-          mine ? "items-end" : "items-start",
-          m.kind === "approval" && "w-full",
+  const row = (mm: MenuParts | null, popup: View.Content<Message> | null, open: boolean) =>
+    (mm && model.mobile
+      ? // Telegram: on the phone, swipe a message toward the line's start to reply to it.
+        h.li.onMount(
+          Swipe(REPLY_SWIPE).pipe(
+            Mount.map(() => Message.ClickedReply({ draftKey: replyKey(m, o.inThread), messageId: m.id })),
+          ),
         )
-        // Right-click opens the message menu, as in Telegram.
-        .on(
-          "contextmenu",
-          () =>
-            m.deletedAt === null && m.kind !== "approval" ? Message.OpenedMessageMenu({ messageId: m.id }) : undefined,
-          { preventDefault: m.deletedAt === null && m.kind !== "approval" },
-        )
-        .children(
-          // Only rows with no bubble (cards, deleted, editing) keep the name and time above.
-          o.grouped || bubbled || (mine && m.deletedAt === null)
-            ? null
-            : h.div.class("flex items-baseline gap-2 px-1 pb-0.5").children(
-                !named
-                  ? null
-                  : h.span
-                      .attr("dir", "auto")
-                      .class("text-[13px] font-semibold", who.bot && "text-[var(--bot)]")
-                      .children(who.name),
-                named && who.bot ? BotBadge(h) : null,
-                h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),
-              ),
-          Body(h, model, m, mine, last, o.inThread, meta, named && !o.grouped ? SenderLine(h, model, m, who) : null),
-          bubbled ? null : Reactions(h, model, m),
-          // In a thread, or in a "single" Bot chat's main flow: the turn's steps, folded under the reply.
-          m.kind === "bot-reply" && (o.inThread || m.botTurnId !== null) ? StepsDetails(h, model, m) : null,
-          m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread && !bubbled
-            ? h.div.class("mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5").children(Replies(h, m, false))
-            : null,
-          m.alsoSentToRoom && !o.inThread
-            ? h.p.class("px-1 text-xs text-[var(--muted)]").children(t("message.repliedInThread"))
-            : null,
-        ),
-      m.deletedAt === null && m.kind !== "approval" ? Actions(h, model, m, o.inThread, o.menuUp ?? false, mine) : null,
+      : h.li
     )
+      .key(m.id)
+      .attrs({
+        "aria-label": `${who.name}, ${timeLabel(m.createdAt)}`,
+        "aria-current": !o.inThread && model.ui.threadRootId === m.id ? "true" : undefined,
+        "data-side": mine ? "me" : "other",
+        "data-message-id": m.id,
+      })
+      .class(
+        "group relative flex gap-2 px-4",
+        mine && "flex-row-reverse",
+        o.grouped ? "py-0.5" : "pt-2.5 pb-0.5",
+        !o.inThread && model.ui.threadRootId === m.id && "bg-[var(--selected)]",
+      )
+      .children(
+        // Telegram: the avatar sits beside the run's last bubble, at its bottom.
+        named
+          ? h.div
+              .attr("data-avatar-slot", "")
+              .class("w-8 shrink-0 self-end")
+              .children(
+                last
+                  ? SenderButton(h, who)
+                      .class("block rounded-full")
+                      .children(WhoAvatar(h, model, who, { size: 32, dot: bot ? botDot(model.store, bot) : null }))
+                  : null,
+              )
+          : null,
+        // Right click or a long press on the message opens its menu, as in Telegram.
+        (mm ? mm.contextTrigger(h.div.attr("tabindex", "-1")) : h.div)
+          .class(
+            // A long press opens the menu (Copy text is in it), so a touch screen doesn't select the text too.
+            "flex max-w-[min(85%,42rem)] min-w-0 flex-col outline-none [@media(pointer:coarse)]:select-none",
+            mine ? "items-end" : "items-start",
+            m.kind === "approval" && "w-full",
+          )
+          .children(
+            // Only rows with no bubble (cards, deleted, editing) keep the name and time above.
+            o.grouped || bubbled || (mine && m.deletedAt === null)
+              ? null
+              : h.div.class("flex items-baseline gap-2 px-1 pb-0.5").children(
+                  !named
+                    ? null
+                    : SenderButton(h, who)
+                        .attr("dir", "auto")
+                        .class("text-[13px] font-semibold hover:underline", who.bot && "text-[var(--bot)]")
+                        .children(who.name),
+                  named && who.bot ? BotBadge(h) : null,
+                  h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),
+                ),
+            Body(h, model, m, mine, last, o.inThread, meta, named && !o.grouped ? SenderLine(h, model, m, who) : null),
+            bubbled ? null : Reactions(h, model, m),
+            // In a thread, or in a "single" Bot chat's main flow: the turn's steps, folded under the reply.
+            m.kind === "bot-reply" && (o.inThread || m.botTurnId !== null) ? StepsDetails(h, model, m) : null,
+            m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread && !bubbled
+              ? h.div.class("mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5").children(Replies(h, m, false))
+              : null,
+          ),
+        mm ? Actions(h, m, o.inThread, mm, open) : null,
+        popup,
+      )
+  return m.deletedAt === null && m.kind !== "approval"
+    ? MessageMenu(h, model, m, { inThread: o.inThread, mine }, row)
+    : row(null, null, false)
 }
 
 const replyToOf = (model: Model, messageId: string): ReplyTo | null => {
@@ -670,7 +792,7 @@ const ReplyStrip = (h: H, model: Model, draftKey: string) => {
   return h.div
     .attrs({ role: "status", "aria-label": t("body.reply") })
     .class(
-      "mb-1.5 flex items-center gap-2 rounded-md border-s-2 border-[var(--accent)] bg-[var(--surface-2)] py-1.5 ps-3 pe-1",
+      "relative before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-[var(--accent)] mb-1.5 flex items-center gap-2 rounded-md bg-[var(--surface-2)] py-1.5 ps-3 pe-1",
     )
     .children(
       Icon(h, "reply", 16),
@@ -702,7 +824,7 @@ const StartThreadStrip = (h: H, model: Model, draftKey: string) =>
     : h.div
         .attrs({ role: "status", "aria-label": t("threads.starting"), "data-starting-thread": "" })
         .class(
-          "mb-1.5 flex items-center gap-2 rounded-md border-s-2 border-[var(--accent)] bg-[var(--surface-2)] py-1.5 ps-3 pe-1",
+          "relative before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-[var(--accent)] mb-1.5 flex items-center gap-2 rounded-md bg-[var(--surface-2)] py-1.5 ps-3 pe-1",
         )
         .children(
           Icon(h, "thread", 16),
@@ -775,7 +897,6 @@ export const MessageList = (
       grouped: prev !== undefined && runs(prev, m) && o.unread?.messageId !== m.id,
       last: next === undefined || !runs(m, next) || o.unread?.messageId === next.id,
       inThread: o.inThread,
-      menuUp: i >= shown.length - 3,
     })
     const unread =
       o.unread?.messageId === m.id
@@ -796,12 +917,13 @@ export const MessageList = (
   })
 }
 
-/** Who is writing, as the last row of the messages: their photos beside a bubble of three bouncing dots. */
-const TypingRow = (h: H, model: Model, conversationId: string) => {
+/**
+ * Who is writing, as the last row of the messages: their photos beside a bubble of three bouncing dots.
+ * `where`: the conversationId for its main flow, or a thread root id for that thread.
+ */
+export const TypingRow = (h: H, model: Model, where: string) => {
   const dir = directory(model.store)
-  const ids = Object.keys(model.store.typing[conversationId] ?? {}).filter(
-    (id) => !sameId(id, model.store.me?.person.id),
-  )
+  const ids = Object.keys(model.store.typing[where] ?? {}).filter((id) => !sameId(id, model.store.me?.person.id))
   if (ids.length === 0) return null
   const label = t("typing.words", {
     names: ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", "),

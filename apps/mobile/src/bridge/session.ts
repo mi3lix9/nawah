@@ -30,6 +30,7 @@ import {
   describeFailure,
   emptyStore,
   expireTyping,
+  typingWhere,
   type LiveSignal,
   mergeMarks,
   NawahClient,
@@ -156,10 +157,11 @@ export const makeSession = (o: {
           const mark = ackFor(event, state.store)
           if (mark) ack(mark)
           if (event._tag === "Typing") {
-            const token = state.store.typing[event.conversationId]?.[event.memberId] ?? 0
+            const where = typingWhere(event)
+            const token = state.store.typing[where]?.[event.memberId] ?? 0
             const t = setTimeout(() => {
               timers.delete(t)
-              update((s) => expireTyping(s, event.conversationId, event.memberId, token))
+              update((s) => expireTyping(s, where, event.memberId, token))
             }, TYPING_MS)
             timers.add(t)
           }

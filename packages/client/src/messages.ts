@@ -294,6 +294,7 @@ export const clientEn = {
   "body.taskPlaceholder": "Tell the Bot about this task…",
   "body.replyPlaceholder": "Reply in thread…",
   "message.repliedInThread": "Replied in a thread",
+  "message.thread": "Thread",
   "message.edited": "(edited)",
   "message.steps": { one: "{count} step", other: "{count} steps" },
   "message.working": "· working",
@@ -691,6 +692,7 @@ export const clientAr: Translation<typeof clientEn> = {
   "body.taskPlaceholder": "أخبر البوت عن هذه المهمة…",
   "body.replyPlaceholder": "ردّ في السلسلة…",
   "message.repliedInThread": "ردّ في سلسلة",
+  "message.thread": "سلسلة",
   "message.edited": "(معدّلة)",
   "message.steps": {
     zero: "لا خطوات",

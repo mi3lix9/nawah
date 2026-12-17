@@ -219,7 +219,10 @@ export const useActions = () => {
         .then((a) => session.update((s) => ({ ...s, approvals: { ...s.approvals, [a.id]: a } })), toastError),
     stop: (botId: string, turnId: string) =>
       session.call("bots.stop", { botId: botId as never, turnId: turnId as never }).catch(toastError),
-    typing: (conversationId: string) =>
-      session.call("conversations.typing", { conversationId: conversationId as never }).catch(() => {}),
+    /** `threadRootId`: typing in that thread, not the main flow. */
+    typing: (conversationId: string, threadRootId: string | null) =>
+      session
+        .call("conversations.typing", { conversationId: conversationId as never, threadRootId: threadRootId as never })
+        .catch(() => {}),
   }
 }

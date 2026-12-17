@@ -94,6 +94,8 @@ const team = (o: { role?: "owner" | "admin" | "member"; ui?: Partial<Model["ui"]
       threads: { m_1: [] },
       threadLists: { c1: [...open, closed] },
       threadUnread: { m_1: true },
+      // I follow every thread here; a test unfollows one to see it leave the sidebar.
+      threadSubscribed: Object.fromEntries([...open, closed].map((m) => [m.id, true])),
     },
     ui: { ...m.ui, ...o.ui },
   }
@@ -103,7 +105,7 @@ const team = (o: { role?: "owner" | "admin" | "member"; ui?: Partial<Model["ui"]
 const loaded = (isClosed: boolean) =>
   Message.LoadedThreads({
     conversationId: "c1",
-    page: (isClosed ? [closed] : open).map((m) => ({ root: m, unread: m.id === "m_1" })),
+    page: (isClosed ? [closed] : open).map((m) => ({ root: m, unread: m.id === "m_1", subscribed: true })),
   })
 
 /** Opening a thread loads it and marks it read; its composer's editor mounts. */
@@ -111,7 +113,7 @@ const settleOpen = (s: {
   resolve: (...a: Array<any>) => unknown
   expectMount: (l: Locator.Locator, m: any) => unknown
 }) => {
-  s.resolve(C.OpenThread, Message.LoadedThread({ root: open[0]!, replies: [] }))
+  s.resolve(C.OpenThread, Message.LoadedThread({ root: open[0]!, replies: [], subscribed: true }))
   s.resolve(C.MarkThreadRead, Message.Interacted())
   s.expectMount(
     Locator.inside(Locator.attr("data-pane", "thread"), Locator.attr("contenteditable")),
@@ -154,6 +156,42 @@ describe("Rooms sidebar threads", () => {
         "aria-current",
         "true",
       )
+    }),
+  )
+})
+
+describe("Following a thread", () => {
+  it.effect(
+    "Leave drops it from the sidebar and its unread dot; it stays in the header list; Join brings it back",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(App, { ...props, route })
+        ackComposers(s, team({ ui: { threadRootId: "m_1" } }))
+        s.click(inPanel(HtmlLocator.role("button", { name: "Thread actions" })))
+        s.click(HtmlLocator.role("menuitem", { name: "Leave thread" })).expectExact(
+          C.FollowThread.make({ rootId: "m_1", on: false }),
+        )
+        s.resolve(C.FollowThread, Message.FollowedThread({ rootId: "m_1", on: false }))
+        s.expect(Locator.inside(sidebarThreads, HtmlLocator.role("button", { name: /^Launch plan/ }))).toBeAbsent()
+        // Topic 6 moves up into the five shown.
+        s.expect(Locator.inside(sidebarThreads, HtmlLocator.role("button", { name: "Topic 6" }))).toExist()
+
+        s.click(inPanel(HtmlLocator.role("button", { name: "Thread actions" })))
+        s.click(HtmlLocator.role("menuitem", { name: "Join thread" })).expectExact(
+          C.FollowThread.make({ rootId: "m_1", on: true }),
+        )
+        s.resolve(C.FollowThread, Message.FollowedThread({ rootId: "m_1", on: true }))
+        s.expect(Locator.inside(sidebarThreads, HtmlLocator.role("button", { name: /^Launch plan/ }))).toExist()
+      }),
+  )
+
+  it.effect("a thread I don't follow shows in the header list without an unread mark", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const m = team({ ui: { threadsPanel: { conversationId: "c1", closed: false, query: "" } } })
+      ackComposers(s, { ...m, store: { ...m.store, threadSubscribed: { ...m.store.threadSubscribed, m_1: false } } })
+      s.expect(inList(HtmlLocator.role("button", { name: "Launch plan" }))).toExist()
+      s.expect(Locator.inside(sidebarThreads, HtmlLocator.role("button", { name: /^Launch plan/ }))).toBeAbsent()
     }),
   )
 })
@@ -234,6 +272,32 @@ describe("Thread panel: close, reopen, delete", () => {
       )
       s.resolve(C.DeleteThread, Message.DeletedThread({ rootId: "m_1" }))
       s.expect(panel).toBeAbsent()
+    }),
+  )
+})
+
+describe("Typing in a thread", () => {
+  const typingRow = Locator.attr("data-typing")
+
+  it.effect("shows in the thread panel, not in the room", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const m = team({ ui: { threadRootId: "m_1" } })
+      ackComposers(s, { ...m, store: { ...m.store, typing: { m_1: { p_mama: 1 } } } })
+      s.expect(Locator.inside(panel, typingRow)).toHaveCount(1)
+      s.expect(Locator.inside(Locator.attr("data-pane", "main"), typingRow)).toHaveCount(0)
+    }),
+  )
+
+  it.effect("my typing in the thread composer tells the others it's in this thread", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, team({ ui: { threadRootId: "m_1" } }))
+      const box = Locator.inside(Locator.attr("data-pane", "thread"), Locator.attr("contenteditable"))
+      s.mounted(box, LiveEditor, { _tag: "Input", text: "hi" })
+        .expectMount(box, LiveEditor({ key: "t:m_1", text: "hi", sel: null, picking: false, multiline: false }))
+        .expectExact(C.SendTyping.make({ conversationId: "c1", threadRootId: "m_1" }))
+        .resolve(C.SendTyping, Message.CooledTyping({ where: "m_1" }))
     }),
   )
 })

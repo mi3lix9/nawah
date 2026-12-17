@@ -21,11 +21,13 @@ import {
   directory,
   EMOJI_CATEGORIES,
   expireTyping,
+  typingWhere,
   firstUnread,
   insertAt,
   loadThreadList,
   markConversationRead,
   markThreadReadLocal,
+  setThreadSubscribed,
   messageReceipt,
   needsOlder,
   PRELOAD_CONCURRENCY,
@@ -61,7 +63,7 @@ import {
   submitDraft,
   threadKey,
 } from "../features/conversation/update.ts"
-import { membersFit } from "../features/conversation/members.ts"
+import { memberRow, membersFit } from "../features/conversation/members.ts"
 import { photoKey } from "../features/group/photo.ts"
 import { GroupNameRef, GroupTabRef, RoomNameRef, SectionNameRef } from "../features/group/settings.ts"
 import { view } from "../shell/view.ts"
@@ -123,8 +125,6 @@ export const routeLoads = (model: ModelT): Array<Cmd> => {
         ...(open ? [C.OpenConversation.make({ conversationId: open })] : []),
       ]
     }
-    case "Inbox":
-      return [C.LoadInbox.make()]
     case "Settings":
     case "SettingsPage":
     case "Me":
@@ -273,7 +273,7 @@ const loadedConversation = (base: ModelT, view: ConversationViewT, messages: Rea
   const threadsMode = c.kind === "bot-chat" && chatModeOf(model, id) === "threads"
   if (model.ui.openLastThread && threadsMode && openConversationId(model) === id) {
     if (!model.store.threadLists[id])
-      cmds.push(C.LoadThreads.make({ conversationId: id, closed: false, limit: THREADS_PAGE }))
+      cmds.push(C.LoadThreads.make({ conversationId: id, closed: false, subscribed: false, limit: THREADS_PAGE }))
     const root = model.ui.threadRootId === null && model.windowWidth >= 768 ? lastActiveRoot(messages) : null
     model = { ...model, ui: { ...model.ui, openLastThread: false, threadRootId: root?.id ?? model.ui.threadRootId } }
     if (root) cmds.push(C.OpenThread.make({ rootId: root.id }))
@@ -612,6 +612,8 @@ export const App = Html.component({
           readBy: null,
           membersPeek: false,
           memberCard: null,
+          // A hover delay still running would bring the card back on the new page.
+          senderHover: $.model.ui.senderHover + 1,
           search: null,
           // The divider stays while I'm in the conversation (a Conversation → Room redirect included).
           unread: $.model.ui.unread?.conversationId === open ? $.model.ui.unread : null,
@@ -702,13 +704,53 @@ export const App = Html.component({
         cmds.push(...q.cmds)
       }
       if (event._tag === "Typing") {
-        const token = model.store.typing[event.conversationId]?.[event.memberId] ?? 0
-        cmds.push(C.ExpireTyping.make({ conversationId: event.conversationId, memberId: event.memberId, token }))
+        const where = typingWhere(event)
+        const token = model.store.typing[where]?.[event.memberId] ?? 0
+        cmds.push(C.ExpireTyping.make({ conversationId: where, memberId: event.memberId, token }))
       }
       const p = withPhotos(model)
       return $.set(p.model).run(...cmds, ...p.cmds)
     },
     ChangedListFilter: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, listFilter: value }) }),
+    OpenedRowMenu: ($, { id }) => $.evolve({ ui: (u) => ({ ...u, rowMenu: id }) }),
+    ClosedRowMenu: ($) => $.evolve({ ui: (u) => ({ ...u, rowMenu: null }) }),
+    SwipedBack: ($) => {
+      // One screen up the phone's stack: the thread, then the room to its Group's rooms, then the chat list.
+      if ($.model.ui.threadRootId)
+        return $.evolve({
+          ui: (u) => ({ ...u, threadRootId: null, threadRename: null, threadMenu: false, emoji: null }),
+        })
+      const r = $.model.route
+      switch (r._tag) {
+        case "Room":
+          return roomsShown($.model)
+            ? $.run(go(Nav.Group.push({ params: { groupId: r.params.groupId } })))
+            : $.run(go(Nav.Home.push()))
+        case "Group":
+        case "Conversation":
+          return $.run(go(Nav.Home.push()))
+        case "SettingsPage":
+          return $.run(go(Nav.Settings.push()))
+        case "Settings":
+        case "Me":
+          return $.run(go(Nav.Home.push()))
+        default:
+          return $.model
+      }
+    },
+    ClickedMarkRead: ($, { conversationId }) => {
+      const s = $.model.store
+      const row = s.home.find((r) => r.type === "conversation" && r.conversation.id === conversationId)
+      const known = Math.max(
+        s.conversations[conversationId]?.lastReadSeq ?? 0,
+        s.messages[conversationId]?.at(-1)?.seq ?? 0,
+        row?.type === "conversation" ? (row.lastMessage?.seq ?? 0) : 0,
+      )
+      // The server stops at the conversation's last message, so the largest seq reads them all.
+      return $.set({ ...$.model, store: markConversationRead(s, conversationId, known) }).run(
+        C.MarkRead.make({ conversationId, seq: 2_147_483_647 }),
+      )
+    },
     ToggledListKindMenu: ($) => $.evolve({ ui: (u) => ({ ...u, listKindMenu: !u.listKindMenu }) }),
     PickedListKind: ($, { kind }) => $.evolve({ ui: (u) => ({ ...u, listKind: kind, listKindMenu: false }) }),
     ToggledListPinned: ($) => {
@@ -801,7 +843,14 @@ export const App = Html.component({
         // The rooms sidebar lists each Room's newest open threads (a one-room Group has no sidebar).
         if (view.rooms.length > 1)
           for (const r of view.rooms)
-            cmds.push(C.LoadThreads.make({ conversationId: r.room.conversationId, closed: false, limit: SIDEBAR_LOAD }))
+            cmds.push(
+              C.LoadThreads.make({
+                conversationId: r.room.conversationId,
+                closed: false,
+                subscribed: true,
+                limit: SIDEBAR_LOAD,
+              }),
+            )
         const open = openConversationId(model)
         if (open) {
           if (!model.store.messages[open]) cmds.push(C.OpenConversation.make({ conversationId: open }))
@@ -1198,30 +1247,37 @@ export const App = Html.component({
       const s = settleUnread(model)
       return $.set(s.model).run(...s.cmds)
     },
-    LoadedThread: ($, { root, replies }) => {
+    LoadedThread: ($, { root, replies, subscribed }) => {
       // Live replies that arrived while the thread loaded aren't in the answer; keep them.
       const live = ($.model.store.threads[root.id] ?? []).filter((m) => !replies.some((r) => r.id === m.id))
       const unknown = unknownApprovals($.model.store, replies)
       return $.evolve({
-        store: (s) => ({
-          ...s,
-          threads: { ...s.threads, [root.id]: live.reduce(upsertMessage, replies) },
-          messages: s.messages[root.conversationId]
-            ? { ...s.messages, [root.conversationId]: upsertMessage(s.messages[root.conversationId]!, root) }
-            : s.messages,
-        }),
+        store: (s) =>
+          setThreadSubscribed(
+            {
+              ...s,
+              threads: { ...s.threads, [root.id]: live.reduce(upsertMessage, replies) },
+              messages: s.messages[root.conversationId]
+                ? { ...s.messages, [root.conversationId]: upsertMessage(s.messages[root.conversationId]!, root) }
+                : s.messages,
+            },
+            root.id,
+            subscribed,
+          ),
       }).run(...(unknown.length ? [C.LoadApprovals.make({ ids: unknown })] : []))
     },
     ChangedDraft: ($, { key, value }) => {
       const model = changeDraft($.model, key, value)
       const target = draftTarget(model, key)
-      if (!target || value === "" || model.ui.typingSent.includes(target.conversationId)) return $.set(model)
-      return $.set({ ...model, ui: { ...model.ui, typingSent: [...model.ui.typingSent, target.conversationId] } }).run(
-        C.SendTyping.make({ conversationId: target.conversationId }),
+      // Typing in a thread shows in that thread, not in the room; each place has its own cool-down.
+      const where = target?.threadRootId ?? target?.conversationId
+      if (!target || !where || value === "" || model.ui.typingSent.includes(where)) return $.set(model)
+      return $.set({ ...model, ui: { ...model.ui, typingSent: [...model.ui.typingSent, where] } }).run(
+        C.SendTyping.make({ conversationId: target.conversationId, threadRootId: target.threadRootId }),
       )
     },
-    CooledTyping: ($, { conversationId }) =>
-      $.evolve({ ui: (u) => ({ ...u, typingSent: u.typingSent.filter((c) => c !== conversationId) }) }),
+    CooledTyping: ($, { where }) =>
+      $.evolve({ ui: (u) => ({ ...u, typingSent: u.typingSent.filter((c) => c !== where) }) }),
     PressedComposerKey: ($, { key, draftKey }) => {
       const target = draftTarget($.model, draftKey)
       const q = mentionQuery($.model.ui.drafts[draftKey] ?? "")
@@ -1359,11 +1415,11 @@ export const App = Html.component({
       $.model.ui.threadsPanel?.conversationId === conversationId
         ? $.evolve({ ui: (u) => ({ ...u, threadsPanel: null }) })
         : $.evolve({ ui: (u) => ({ ...u, threadsPanel: { conversationId, closed: false, query: "" } }) }).run(
-            C.LoadThreads.make({ conversationId, closed: false, limit: THREADS_PAGE }),
+            C.LoadThreads.make({ conversationId, closed: false, subscribed: false, limit: THREADS_PAGE }),
           ),
     ClickedMoreThreads: ($, { groupId, roomId, conversationId }) => {
       const panel = { conversationId, closed: false, query: "" }
-      const load = C.LoadThreads.make({ conversationId, closed: false, limit: THREADS_PAGE })
+      const load = C.LoadThreads.make({ conversationId, closed: false, subscribed: false, limit: THREADS_PAGE })
       return conversationId === openConversationId($.model)
         ? $.evolve({ ui: (u) => ({ ...u, threadsPanel: panel }) }).run(load)
         : $.evolve({ ui: (u) => ({ ...u, threadsPanel: panel }) }).run(
@@ -1376,7 +1432,7 @@ export const App = Html.component({
       const p = $.model.ui.threadsPanel
       return p
         ? $.evolve({ ui: (u) => ({ ...u, threadsPanel: { ...p, closed } }) }).run(
-            C.LoadThreads.make({ conversationId: p.conversationId, closed, limit: THREADS_PAGE }),
+            C.LoadThreads.make({ conversationId: p.conversationId, closed, subscribed: false, limit: THREADS_PAGE }),
           )
         : $.model
     },
@@ -1414,6 +1470,13 @@ export const App = Html.component({
           )
         : $.model
     },
+    ClickedFollowThread: ($, { on }) => {
+      const root = rootOf($.model)
+      return root
+        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false }) }).run(C.FollowThread.make({ rootId: root.id, on }))
+        : $.model
+    },
+    FollowedThread: ($, { rootId, on }) => $.evolve({ store: (s) => setThreadSubscribed(s, rootId, on) }),
     ClickedDeleteThread: ($) => {
       const root = rootOf($.model)
       return root
@@ -1450,16 +1513,17 @@ export const App = Html.component({
     ClickedCancelStartThread: ($) => $.evolve({ ui: (u) => ({ ...u, startingThread: null }) }),
     ClickedNewThread: ($) =>
       $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }).run(C.FocusComposer.make({ pane: "main" })),
-    ToggledMessageMenu: ($, { messageId }) => {
-      if ($.model.ui.menuFor === messageId) return $.evolve({ ui: (u) => ({ ...u, menuFor: null, readBy: null }) })
-      const r = openMenu($.model, messageId)
-      return $.set(r.model).run(...r.cmds)
+    OpenedMessageMenu: ($, { messageId, pane }) => {
+      const menuPane = pane ?? "main"
+      if ($.model.ui.menuFor === messageId && $.model.ui.menuPane === menuPane) return $.model
+      // Who read it shows only in the main flow's menu.
+      const r =
+        menuPane === "thread"
+          ? { model: { ...$.model, ui: { ...$.model.ui, menuFor: messageId, readBy: null } }, cmds: [] }
+          : openMenu($.model, messageId)
+      return $.set({ ...r.model, ui: { ...r.model.ui, menuPane } }).run(...r.cmds)
     },
-    OpenedMessageMenu: ($, { messageId }) => {
-      if ($.model.ui.menuFor === messageId) return $.model
-      const r = openMenu($.model, messageId)
-      return $.set(r.model).run(...r.cmds)
-    },
+    ClosedMessageMenu: ($) => $.evolve({ ui: (u) => ({ ...u, menuFor: null, readBy: null }) }),
     LoadedReadBy: ($, { messageId, receipts }) =>
       $.model.ui.readBy?.messageId === messageId
         ? $.evolve({ ui: (u) => ({ ...u, readBy: u.readBy && { ...u.readBy, list: receipts } }) })
@@ -1505,6 +1569,36 @@ export const App = Html.component({
       }).run(C.SaveMembersOpen.make({ open }))
     },
     ClickedMember: ($, { memberId, y }) => $.evolve({ ui: (u) => ({ ...u, memberCard: { id: memberId, y } }) }),
+    HoveredSender: ($, { memberId, x, y }) => {
+      const u = $.model.ui
+      const token = u.senderHover + 1
+      const shown = u.memberCard?.id === memberId && u.memberCard.x !== undefined
+      const next = $.evolve({ ui: { ...u, senderHover: token } })
+      return shown ? next : next.run(C.SenderHoverDelay.make({ token, memberId, x, y, ms: 450 }))
+    },
+    LeftSender: ($) => {
+      const token = $.model.ui.senderHover + 1
+      return $.evolve({ ui: (u) => ({ ...u, senderHover: token }) }).run(
+        C.SenderHoverDelay.make({ token, memberId: "", x: 0, y: 0, ms: 250 }),
+      )
+    },
+    EnteredSenderCard: ($) => $.evolve({ ui: (u) => ({ ...u, senderHover: u.senderHover + 1 }) }),
+    ElapsedSenderHover: ($, { token, memberId, x, y }) => {
+      const u = $.model.ui
+      if (token !== u.senderHover) return $.model
+      if (memberId !== "") return $.evolve({ ui: { ...u, memberCard: { id: memberId, x, y } } })
+      return u.memberCard?.x === undefined ? $.model : $.evolve({ ui: { ...u, memberCard: null } })
+    },
+    ClickedProfile: ($, { memberId }) =>
+      $.evolve({
+        ui: (u) => ({ ...u, memberCard: null, senderHover: u.senderHover + 1, sheet: Sheet.Profile({ id: memberId }) }),
+      }),
+    ClickedViewMemberPhoto: ($, { memberId }) => {
+      const row = memberRow($.model, memberId)
+      const x = row?.kind === "person" ? row.p.person : row?.b.bot
+      const key = x && photoKey(x)
+      return key ? $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.PhotoView({ key, name: x.displayName }) }) }) : $.model
+    },
     ClosedMemberCard: ($) => $.evolve({ ui: (u) => ({ ...u, memberCard: null }) }),
     OpenedSearch: ($) => {
       const id = openConversationId($.model)
@@ -1549,10 +1643,10 @@ export const App = Html.component({
       const ui = { ...$.model.ui, search: $.model.mobile ? null : { ...s, open: false } }
       if (m.threadRootId !== null && !m.alsoSentToRoom) {
         const rootId = m.threadRootId
-        return $.set({ ...$.model, ui: { ...ui, threadRootId: rootId, menuFor: null, memberCard: null } }).run(
-          C.OpenThread.make({ rootId }),
-          C.RevealMessage.make({ messageId, pane: "thread" }),
-        )
+        return $.set({
+          ...$.model,
+          ui: { ...ui, threadRootId: rootId, menuFor: null, memberCard: null, senderHover: ui.senderHover + 1 },
+        }).run(C.OpenThread.make({ rootId }), C.RevealMessage.make({ messageId, pane: "thread" }))
       }
       const list = $.model.store.messages[m.conversationId] ?? []
       const oldest = list[0]?.seq ?? Number.MAX_SAFE_INTEGER
@@ -1632,23 +1726,6 @@ export const App = Html.component({
     },
     Stopped: ($, { turnId }) => $.set(done($.model, Busy.stop(turnId))),
     ClickedReview: ($, { approvalId }) => $.run(C.ScrollTo.make({ elementId: `approval-${approvalId}` })),
-
-    // ---- inbox -----------------------------------------------------------------------
-    LoadedInbox: ($, { items }) => $.evolve({ store: (s) => ({ ...s, inbox: items }) }),
-    ClickedInboxItem: ($, { id }) => {
-      const item = $.model.store.inbox.find((i) => i.id === id)
-      if (!item?.conversationId) return $.model
-      return $.evolve({
-        store: (s) => ({ ...s, inbox: s.inbox.map((i) => (i.id === id ? { ...i, readAt: i.readAt ?? 1 } : i)) }),
-      }).run(
-        C.MarkInboxRead.make({ ids: [id] }),
-        go(Nav.Conversation.push({ params: { conversationId: item.conversationId } })),
-      )
-    },
-    ClickedMarkAllRead: ($) => {
-      const ids = $.model.store.inbox.filter((i) => i.readAt === null).map((i) => i.id)
-      return ids.length === 0 ? $.model : $.run(C.MarkInboxRead.make({ ids }))
-    },
 
     // ---- me ----------------------------------------------------------------------------
     ChangedStatusField: ($, { field, value }) =>
@@ -1895,6 +1972,7 @@ export const App = Html.component({
       $.model.ui.link?.code === code ? $.evolve({ ui: (u) => ({ ...u, linkExpired: true }) }) : $.model,
     ResetCopied: ($) => $.evolve({ ui: (u) => ({ ...u, copied: false }) }),
     ClickedCopy: ($, { text }) => $.run(C.CopyText.make({ text })),
+    ClickedCopyLink: ($, { href }) => $.run(C.CopyLink.make({ href })),
     Copied: ($) => {
       const toast = withToast({ ...$.model, ui: { ...$.model.ui, copied: true } }, t("common.copied"))
       return $.set(toast.model).run(...toast.cmds, C.ResetCopied.make())
@@ -1971,7 +2049,7 @@ export const App = Html.component({
       ),
     PickedBotThreadsTab: ($, { conversationId, closed }) =>
       $.evolve({ ui: (u) => ({ ...u, botThreads: { ...u.botThreads, closed } }) }).run(
-        C.LoadThreads.make({ conversationId, closed, limit: THREADS_PAGE }),
+        C.LoadThreads.make({ conversationId, closed, subscribed: false, limit: THREADS_PAGE }),
       ),
     SavedBot: ($) => {
       const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("botSettings.saved"))

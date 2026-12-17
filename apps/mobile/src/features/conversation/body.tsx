@@ -277,12 +277,13 @@ const SheetItem = (p: {
   )
 }
 
-const TypingLine = ({ conversationId }: { conversationId: string }) => {
+/** `where`: the conversationId for its main flow, or a thread root id for that thread. */
+const TypingLine = ({ where }: { where: string }) => {
   const c = useColors()
   const { store } = useSessionState()
   return (
     <Text accessibilityLiveRegion="polite" style={[s.typing, { color: c.muted }]}>
-      {typingWords(store, conversationId)}
+      {typingWords(store, where)}
     </Text>
   )
 }
@@ -419,7 +420,7 @@ export const ConversationBody = ({
           settled={conv.settled}
           empty={t("body.empty")}
         />
-        <TypingLine conversationId={conversationId} />
+        <TypingLine where={conversationId} />
         <Composer
           conversationId={conversationId}
           threadRootId={null}
@@ -480,7 +481,7 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
             </View>
           }
         />
-        <TypingLine conversationId={root.conversationId} />
+        <TypingLine where={rootId} />
         <Composer
           conversationId={root.conversationId}
           threadRootId={rootId}

@@ -178,12 +178,6 @@ describe("editing", () => {
   )
 })
 
-describe("inbox", () => {
-  it("Mark all read with nothing unread calls nothing", () => {
-    signedIn(AppRoute.Inbox()).send(Message.ClickedMarkAllRead()).expectNone()
-  })
-})
-
 describe("approvals after a reload (D12)", () => {
   it("loads approvals that messages point at but the store doesn't have", () => {
     const view = {
@@ -470,13 +464,19 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
     const myBot = { bot: { id: "b1" }, status: {} } as never
     const s = signedIn(botRoute, (m) => ({ ...m, store: { ...m.store, bots: [myBot] } }))
     const card = msg({ id: "m_card", kind: "approval", ref: "a_old", authorId: "b1", threadRootId: "m1" })
-    s.send(Message.LoadedThread({ root: msg({}), replies: [card] })).expectExact(C.LoadApprovals)
+    s.send(Message.LoadedThread({ root: msg({}), replies: [card], subscribed: false })).expectExact(C.LoadApprovals)
   })
 
   it("a loaded thread keeps live replies that arrived while it loaded", () => {
     const live = msg({ id: "m_live", seq: 9, threadRootId: "m1" })
     const s = signedIn(botRoute, (m) => ({ ...m, store: { ...m.store, threads: { m1: [live] } } }))
-    s.send(Message.LoadedThread({ root: msg({}), replies: [msg({ id: "m_r", seq: 2, threadRootId: "m1" })] }))
+    s.send(
+      Message.LoadedThread({
+        root: msg({}),
+        replies: [msg({ id: "m_r", seq: 2, threadRootId: "m1" })],
+        subscribed: false,
+      }),
+    )
     assert.deepStrictEqual(
       s.model.store.threads["m1"]?.map((m) => m.id),
       ["m_r", "m_live"],
@@ -1005,6 +1005,50 @@ describe("open at the first unread", () => {
   })
 })
 
+describe("chat context menu", () => {
+  const home = (m: Model): Model => ({
+    ...withMe(m),
+    store: {
+      ...withMe(m).store,
+      home: [chatRow("c_a", 9, true), chatRow("c_b", 4, true)],
+      conversations: { c_a: chatView("c_a", 3) },
+    },
+  })
+
+  it("Mark as read clears only that row and reads to the end on the server", () => {
+    const s = signedIn(AppRoute.Home(), home)
+    s.send(Message.OpenedRowMenu({ id: "c_a" }))
+    assert.strictEqual(s.model.ui.rowMenu, "c_a")
+    s.send(Message.ClickedMarkRead({ conversationId: "c_a" })).expectExact(
+      C.MarkRead.make({ conversationId: "c_a", seq: 2_147_483_647 }),
+    )
+    const unread = s.model.store.home.map((r) => (r as { unread: boolean }).unread)
+    assert.deepStrictEqual(unread, [false, true])
+    // Locally only up to what this client has seen, so later messages still count as new.
+    assert.strictEqual(s.model.store.conversations["c_a"]?.lastReadSeq, 9)
+    s.resolve(C.MarkRead, Message.Ignored()).send(Message.ClosedRowMenu())
+    assert.isNull(s.model.ui.rowMenu)
+  })
+})
+
+describe("phone back swipe", () => {
+  it("closes an open thread first, without navigating", () => {
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c1" } }), (m) => ({
+      ...withMe(m),
+      ui: { ...m.ui, threadRootId: "r1" },
+    }))
+    s.send(Message.SwipedBack()).expectNone()
+    assert.isNull(s.model.ui.threadRootId)
+  })
+
+  // Navigation is a router command (checked in the browser); here: the top of the stack stays put.
+  it("does nothing at the top of the stack", () => {
+    const s = signedIn(AppRoute.Home(), withMe)
+    s.send(Message.SwipedBack()).expectNone()
+    assert.strictEqual(s.model.route._tag, "Home")
+  })
+})
+
 describe("Read by", () => {
   const route = AppRoute.Conversation({ params: { conversationId: "c1" } })
   const opened = (m: Model) => ({
@@ -1031,7 +1075,7 @@ describe("Read by", () => {
     s.send(Message.ToggledReadBy())
     assert.isTrue(s.model.ui.readBy?.open)
     s.send(Message.OpenedMessageMenu({ messageId: "mine" })).expectNone()
-    s.send(Message.ToggledMessageMenu({ messageId: "theirs" })).expectNone()
+    s.send(Message.OpenedMessageMenu({ messageId: "theirs" })).expectNone()
     assert.isNull(s.model.ui.readBy)
   })
 })
@@ -1041,7 +1085,7 @@ describe("the chat list rail", () => {
 
   it("shrinks to the rail when a page opens, and is full on the list itself", () => {
     assert.isTrue(listCollapsed(signedIn(chat).model))
-    assert.isTrue(listCollapsed(signedIn(AppRoute.Inbox()).model))
+    assert.isTrue(listCollapsed(signedIn(AppRoute.Settings()).model))
     assert.isFalse(listCollapsed(signedIn().model))
   })
 

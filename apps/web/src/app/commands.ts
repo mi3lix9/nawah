@@ -231,10 +231,16 @@ export const RenameThread = Command.make(
 
 export const LoadThreads = Command.make(
   "LoadThreads",
-  { args: { conversationId: Id, closed: Schema.Boolean, limit: Schema.Number } },
-  ({ conversationId, closed, limit }) =>
+  { args: { conversationId: Id, closed: Schema.Boolean, subscribed: Schema.Boolean, limit: Schema.Number } },
+  ({ conversationId, closed, subscribed, limit }) =>
     orFailed(
-      call("threads.inConversation", { conversationId: conversationId as never, closed, before: null, limit }),
+      call("threads.inConversation", {
+        conversationId: conversationId as never,
+        closed,
+        subscribed,
+        before: null,
+        limit,
+      }),
       (page) => Message.LoadedThreads({ conversationId, page }),
     ),
 )
@@ -250,6 +256,15 @@ export const SetThreadClosed = Command.make(
 
 export const DeleteThread = Command.make("DeleteThread", { args: { rootId: Id } }, ({ rootId }) =>
   orFailed(call("threads.delete", { rootMessageId: rootId as never }), () => Message.DeletedThread({ rootId })),
+)
+
+export const FollowThread = Command.make(
+  "FollowThread",
+  { args: { rootId: Id, on: Schema.Boolean } },
+  ({ rootId, on }) =>
+    orFailed(call("threads.subscribe", { rootMessageId: rootId as never, on }), () =>
+      Message.FollowedThread({ rootId, on }),
+    ),
 )
 
 /** Fire and forget: a failed mark only leaves the thread bold. */
@@ -316,12 +331,15 @@ export const MarkRead = Command.make(
     ),
 )
 
-export const SendTyping = Command.make("SendTyping", { args: { conversationId: Id } }, ({ conversationId }) =>
-  call("conversations.typing", { conversationId: conversationId as never }).pipe(
-    Effect.ignore,
-    Effect.andThen(Effect.sleep("3 seconds")),
-    Effect.as(Message.CooledTyping({ conversationId })),
-  ),
+export const SendTyping = Command.make(
+  "SendTyping",
+  { args: { conversationId: Id, threadRootId: Schema.NullOr(Id) } },
+  ({ conversationId, threadRootId }) =>
+    call("conversations.typing", { conversationId: conversationId as never, threadRootId: threadRootId as never }).pipe(
+      Effect.ignore,
+      Effect.andThen(Effect.sleep("3 seconds")),
+      Effect.as(Message.CooledTyping({ where: threadRootId ?? conversationId })),
+    ),
 )
 
 export const ExpireTyping = Command.make(
@@ -673,21 +691,6 @@ export const FocusThreadName = Command.make("FocusThreadName", {}, () =>
   ),
 )
 
-// ---- inbox ---------------------------------------------------------------------
-
-export const LoadInbox = Command.make("LoadInbox", {}, () =>
-  orFailed(call("inbox.list", { beforeCreatedAt: null, limit: 50 }), (items) => Message.LoadedInbox({ items })),
-)
-
-export const MarkInboxRead = Command.make("MarkInboxRead", { args: { ids: Schema.Array(Id) } }, ({ ids }) =>
-  orFailed(
-    call("inbox.markRead", { ids: ids as never }).pipe(
-      Effect.andThen(call("inbox.list", { beforeCreatedAt: null, limit: 50 })),
-    ),
-    (items) => Message.LoadedInbox({ items }),
-  ),
-)
-
 // ---- me ------------------------------------------------------------------------
 
 export const SetStatus = Command.make(
@@ -854,6 +857,16 @@ export const CopyText = Command.make("CopyText", { args: { text: Schema.String }
   ),
 )
 
+/** Copies `href` as a full link to this page. */
+export const CopyLink = Command.make("CopyLink", { args: { href: Schema.String } }, ({ href }) =>
+  Effect.tryPromise(() => navigator.clipboard.writeText(new URL(href, location.href).href)).pipe(
+    Effect.match({
+      onSuccess: () => Message.Copied(),
+      onFailure: () => Message.Failed({ reason: t("copyFailed") }),
+    }),
+  ),
+)
+
 export const ResetCopied = Command.make("ResetCopied", {}, () =>
   Effect.sleep("3 seconds").pipe(Effect.as(Message.ResetCopied())),
 )
@@ -976,6 +989,13 @@ export const FocusMenuItem = Command.make("FocusMenuItem", { args: { step: Schem
 )
 
 // ---- room frame: members panel and search ------------------------------------------
+
+/** Waits before a sender's hover card shows (or hides), so passing the pointer over a name does nothing. */
+export const SenderHoverDelay = Command.make(
+  "SenderHoverDelay",
+  { args: { token: Schema.Number, memberId: Schema.String, x: Schema.Number, y: Schema.Number, ms: Schema.Number } },
+  ({ ms, ...args }) => Effect.sleep(ms).pipe(Effect.as(Message.ElapsedSenderHover(args))),
+)
 
 export const SaveMembersOpen = Command.make("SaveMembersOpen", { args: { open: Schema.Boolean } }, ({ open }) =>
   Effect.sync(() => {

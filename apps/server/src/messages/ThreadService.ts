@@ -26,11 +26,12 @@ const IN_FLIGHT = ["queued", "starting", "running", "awaiting-approval"]
 export class ThreadService extends Context.Service<
   ThreadService,
   {
-    /** Open threads (or closed ones), newest reply first; members only. */
+    /** Open threads (or closed ones), newest reply first; only the ones I follow when `subscribed`. Members only. */
     inConversation(
       me: PersonId,
       conversationId: ConversationId,
       closed: boolean,
+      subscribed: boolean,
       before: ThreadCursor | null,
       limit: number,
     ): Effect.Effect<Array<ThreadSummary>, NotFound | Forbidden>
@@ -43,6 +44,8 @@ export class ThreadService extends Context.Service<
     /** The starter or a Group owner/admin removes every reply; the root stays a plain message. */
     delete(actor: PersonId, rootId: MessageId): Effect.Effect<void, NotFound | Forbidden | Invalid>
     markRead(me: PersonId, rootId: MessageId): Effect.Effect<void, NotFound | Forbidden | Invalid>
+    /** I follow the thread (`on`) or stop following it; my other sessions hear it. */
+    subscribe(me: PersonId, rootId: MessageId, on: boolean): Effect.Effect<void, NotFound | Forbidden | Invalid>
   }
 >()("@nawah/server/messages/ThreadService") {
   static readonly layer = Layer.effect(
@@ -99,22 +102,31 @@ export class ThreadService extends Context.Service<
         me: PersonId,
         conversationId: ConversationId,
         closed: boolean,
+        subscribed: boolean,
         before: ThreadCursor | null,
         limit: number,
       ) {
         yield* conversations.require(conversationId, me)
-        // Rides messages_threads_open / _closed: one range scan, newest reply first, stops at the limit.
+        // All threads ride messages_threads_open / _closed: one range scan, newest reply first, stops at the limit.
         // The predicates are literal SQL (not parameters) so the planner matches the partial index.
-        const rows = yield* sql<MessageRow & { unread: boolean }>`
-          SELECT ${sql.unsafe(MESSAGE_COLUMNS)}, m.last_reply_seq > COALESCE(tr.read_seq, 0) AS unread
-          FROM messages m
+        // Followed ones start from thread_subscriptions_member: my few threads in this conversation, then sort.
+        const rows = yield* sql<MessageRow & { unread: boolean; subscribed: boolean }>`
+          SELECT ${sql.unsafe(MESSAGE_COLUMNS)}, m.last_reply_seq > COALESCE(tr.read_seq, 0) AS unread,
+            ts.member_id IS NOT NULL AS subscribed
+          FROM ${subscribed ? sql`thread_subscriptions ts JOIN messages m ON m.id = ts.root_id` : sql`messages m LEFT JOIN thread_subscriptions ts ON ts.root_id = m.id`}
+            AND ts.member_id = ${me}
           LEFT JOIN thread_reads tr ON tr.root_id = m.id AND tr.member_id = ${me}
           WHERE m.conversation_id = ${conversationId} AND m.thread_root_id IS NULL AND m.last_reply_at IS NOT NULL
+            AND ${subscribed ? sql`ts.conversation_id = ${conversationId}` : sql`TRUE`}
             AND ${closed ? sql`m.thread_closed_at IS NOT NULL` : sql`m.thread_closed_at IS NULL`}
             AND ${before ? sql`(m.last_reply_at, m.id) < (${before.lastReplyAt}::float8, ${before.id}::text)` : sql`TRUE`}
           ORDER BY m.last_reply_at DESC, m.id DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
         const roots = yield* loadMessages(sql, rows).pipe(Effect.orDie)
-        return roots.map((root, i): ThreadSummary => ({ root, unread: rows[i]!.unread }))
+        return roots.map((root, i): ThreadSummary => ({
+          root,
+          unread: rows[i]!.unread,
+          subscribed: rows[i]!.subscribed,
+        }))
       })
 
       const setClosed = Effect.fn("ThreadService.setClosed")(function* (
@@ -148,6 +160,7 @@ export class ThreadService extends Context.Service<
               yield* sql`DELETE FROM inbox_items WHERE message_id IN (SELECT id FROM messages WHERE thread_root_id = ${rootId})`
               yield* sql`DELETE FROM messages WHERE thread_root_id = ${rootId}`
               yield* sql`DELETE FROM thread_reads WHERE root_id = ${rootId}`
+              yield* sql`DELETE FROM thread_subscriptions WHERE root_id = ${rootId}`
               yield* sql`
                 UPDATE messages SET reply_count = 0, last_reply_at = NULL, last_reply_seq = NULL, thread_title = NULL,
                   thread_title_by = NULL, thread_closed_at = NULL, thread_closed_by = NULL
@@ -173,7 +186,26 @@ export class ThreadService extends Context.Service<
         )
       })
 
-      return ThreadService.of({ inConversation, setClosed, delete: del, markRead })
+      const subscribe = Effect.fn("ThreadService.subscribe")(function* (me: PersonId, rootId: MessageId, on: boolean) {
+        const { row } = yield* loadThread(me, rootId)
+        const conversationId = row.conversationId as ConversationId
+        const changed = on
+          ? yield* sql`
+              INSERT INTO thread_subscriptions (root_id, member_id, conversation_id) VALUES (${rootId}, ${me}, ${conversationId})
+              ON CONFLICT DO NOTHING RETURNING 1`.pipe(Effect.orDie)
+          : yield* sql`DELETE FROM thread_subscriptions WHERE root_id = ${rootId} AND member_id = ${me} RETURNING 1`.pipe(
+              Effect.orDie,
+            )
+        if (changed.length > 0)
+          yield* events.publish([me], {
+            _tag: "ThreadSubscribed",
+            conversationId,
+            rootMessageId: rootId,
+            subscribed: on,
+          })
+      })
+
+      return ThreadService.of({ inConversation, setClosed, delete: del, markRead, subscribe })
     }),
   )
 }
