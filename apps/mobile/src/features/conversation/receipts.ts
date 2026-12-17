@@ -1,10 +1,6 @@
 // The checks in my bubble and the long-press "Read by" row. Pure; the store side is `@nawah/client`'s receipts.
-import { timeLabel, type ReceiptState } from "@nawah/client"
+import { timeLabel } from "@nawah/client"
 import type { Conversation, MessageReceipt } from "@nawah/contracts"
-
-/** What my bubble's meta slot draws: a clock while sending, else the checks; null for no checks. */
-export const metaChecks = (receipt: ReceiptState | null, pending: boolean): ReceiptState | "pending" | null =>
-  pending ? "pending" : receipt
 
 /** One member's line in the Read by list. */
 export const receiptWords = (r: MessageReceipt) =>

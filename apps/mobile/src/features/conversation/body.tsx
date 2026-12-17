@@ -4,6 +4,7 @@ import {
   directory,
   latestReadFaces,
   messageReceipt,
+  newMessagesLabel,
   pendingApprovalsFor,
   sameId,
   type Store,
@@ -32,15 +33,7 @@ import { useColors } from "../../theme.ts"
 import { type Editing, Composer } from "./composer.tsx"
 import { threadHref, useActions, useConversation, useThread } from "./hooks.ts"
 import { usePending } from "./local.ts"
-import {
-  alsoSendLabel,
-  listRows,
-  newMessagesLabel,
-  placeholderFor,
-  repliesWords,
-  type Row,
-  typingWords,
-} from "./logic.ts"
+import { alsoSendLabel, listRows, placeholderFor, repliesWords, type Row, typingWords } from "./logic.ts"
 import { type Faces, MessageRow, PendingRow } from "./message.tsx"
 import { readByLabel, receiptWords } from "./receipts.ts"
 

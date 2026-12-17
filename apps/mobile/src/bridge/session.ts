@@ -25,19 +25,20 @@ import {
   applyBootstrap,
   applyLive,
   bootstrap,
+  chunks,
   deliveredMarks,
   describeFailure,
   emptyStore,
   expireTyping,
   type LiveSignal,
+  mergeMarks,
   NawahClient,
   type NawahClientShape,
   preloadTargets,
   type Store,
+  withLoaded,
 } from "@nawah/client"
 import { Cause, Effect, Exit, Fiber, type Layer, ManagedRuntime, Option, Schedule, Stream } from "effect"
-import { withLoaded } from "../features/conversation/logic.ts"
-import { chunks, mergeMarks } from "./marks.ts"
 
 export type Connection = "connecting" | "online" | "offline"
 export interface SessionState {
@@ -95,7 +96,7 @@ export const makeSession = (o: {
     })
 
   const markDelivered = (marks: ReadonlyArray<Mark>) => {
-    for (const part of chunks(mergeMarks(marks), 100))
+    for (const part of chunks(mergeMarks(marks)))
       call("conversations.markDelivered", { marks: part as never }).catch(() => {})
   }
 

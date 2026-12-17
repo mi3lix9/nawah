@@ -7,6 +7,7 @@ import {
   applyBootstrap,
   applyFormat,
   applyLive,
+  chunks,
   deliveredMarks,
   expireTyping,
   firstUnread,
@@ -14,6 +15,7 @@ import {
   messageReceipt,
   needsOlder,
   preloadTargets,
+  UNREAD_PAGES,
   sameId,
 } from "@nawah/client"
 import { NawahClient } from "@nawah/client"
@@ -93,13 +95,13 @@ const withUnread = (model: ModelT, unread: ModelT["ui"]["unread"]): ModelT => ({
   ui: { ...model.ui, unread },
 })
 
-/** Opens the conversation at its first unread: loads older pages to reach it (at most 3), then scrolls to it once. */
+/** Opens the conversation at its first unread: loads older pages to reach it (at most UNREAD_PAGES), then scrolls to it once. */
 const settleUnread = (model: ModelT): Step => {
   const u = model.ui.unread
   const list = u ? model.store.messages[u.conversationId] : undefined
   if (!u || !list || u.scrolled || u.loading || u.conversationId !== openConversationId(model))
     return { model, cmds: [] }
-  if (needsOlder(list, u.seq) && u.pages < 3) {
+  if (needsOlder(list, u.seq) && u.pages < UNREAD_PAGES) {
     return {
       model: withUnread(model, { ...u, loading: true, pages: u.pages + 1 }),
       cmds: [C.LoadOlder.make({ conversationId: u.conversationId, beforeSeq: list[0]!.seq })],
@@ -123,10 +125,6 @@ const queueAcks = (model: ModelT, marks: ReadonlyArray<{ conversationId: string;
     cmds: model.ui.ackWait ? [] : [C.WaitAcks.make()],
   }
 }
-
-/** markDelivered takes at most 100 marks a call. */
-const chunks = <A>(xs: ReadonlyArray<A>, n = 100) =>
-  Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n))
 
 /** Opens a message's menu; for my main-flow message it also loads "Read by". */
 const openMenu = (model: ModelT, messageId: string): Step => {
@@ -645,7 +643,7 @@ export const App = Html.component({
       const u = model.ui.unread
       // An empty page means there's nothing older: stop looking.
       if (u?.conversationId === conversationId)
-        model = withUnread(model, { ...u, loading: false, pages: messages.length ? u.pages : 3 })
+        model = withUnread(model, { ...u, loading: false, pages: messages.length ? u.pages : UNREAD_PAGES })
       const s = settleUnread(model)
       return $.set(s.model).run(...s.cmds)
     },

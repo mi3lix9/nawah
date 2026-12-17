@@ -1,21 +1,11 @@
 import { describe, expect, it } from "@effect/vitest"
 import { timeLabel } from "@nawah/client"
 import type { MessageReceipt } from "@nawah/contracts"
-import { metaChecks, readByLabel, receiptWords } from "./receipts.ts"
+import { readByLabel, receiptWords } from "./receipts.ts"
 
 const T = new Date(2026, 11, 17, 14, 2).getTime()
 const r = (o: { memberId: string; deliveredAt?: number; readAt?: number }): MessageReceipt =>
   ({ deliveredAt: null, readAt: null, ...o }) as MessageReceipt
-
-describe("metaChecks", () => {
-  it("is the clock while pending, else the receipt, and nothing for messages without checks", () => {
-    expect(metaChecks(null, true)).toBe("pending")
-    expect(metaChecks("sent", false)).toBe("sent")
-    expect(metaChecks("delivered", false)).toBe("delivered")
-    expect(metaChecks("read", false)).toBe("read")
-    expect(metaChecks(null, false)).toBeNull()
-  })
-})
 
 describe("readByLabel", () => {
   it("a chat or Bot chat says when it was read, else Delivered, else Sent", () => {

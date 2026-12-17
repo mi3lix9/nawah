@@ -21,7 +21,6 @@ import { threadHref, useActions } from "./hooks.ts"
 import { Markdown, type Tone } from "./markdown.tsx"
 import { mentionHandles } from "./marks.ts"
 import { approvalCard, bubbleSide, repliesLabel, stepsChipWords, stepsOf, type Pending } from "./logic.ts"
-import { metaChecks } from "./receipts.ts"
 
 /** Room readers of my latest read message: up to 3 faces and "+N" (`latestReadFaces`). */
 export type Faces = { readonly memberIds: ReadonlyArray<string>; readonly more: number }
@@ -109,7 +108,7 @@ export const MessageRow = ({
           {mine ? (
             <Meta
               time={m.createdAt}
-              checks={metaChecks(messageReceipt(store, m.conversationId, m), false)}
+              checks={messageReceipt(store, m.conversationId, m)}
               faces={faces}
               room={store.conversations[m.conversationId]?.conversation.kind === "room"}
               store={store}
@@ -390,7 +389,7 @@ export const PendingRow = ({ p }: { p: Pending }) => {
       <View style={[s.main, s.mainMine]}>
         <View style={[s.bubble, { backgroundColor: c.accent }]}>
           <Text style={[s.body, { color: c.accentInk }]}>{p.body}</Text>
-          <Meta time={Date.now()} checks={metaChecks(null, true)} />
+          <Meta time={Date.now()} checks="pending" />
         </View>
         {p.failed ? (
           <Text style={[s.small, { color: c.danger }]}>

@@ -1,7 +1,7 @@
 // Checks, read faces, first unread and preloading: derived from the store. Pure, no DOM.
 import { isBotMember, type LiveEvent, type Message } from "@nawah/contracts"
 import { isMainFlow, sameId } from "./live.ts"
-import { sortHome, type Store } from "./store.ts"
+import { sortHome, type ConversationView, type Store } from "./store.ts"
 
 export type ReceiptState = "sent" | "delivered" | "read"
 
@@ -83,3 +83,36 @@ export const ackFor = (event: LiveEvent, store: Store) =>
   event._tag === "MessageUpserted" && isMainFlow(event.message) && !sameId(event.message.authorId, store.me?.person.id)
     ? { conversationId: event.message.conversationId, seq: event.message.seq }
     : null
+
+/** Delivered marks for one `conversations.markDelivered` call: one per conversation, its highest seq. */
+export const mergeMarks = <M extends { readonly conversationId: string; readonly seq: number }>(
+  marks: ReadonlyArray<M>,
+): ReadonlyArray<M> => {
+  const top = new Map<string, M>()
+  for (const m of marks) if ((top.get(m.conversationId)?.seq ?? -1) < m.seq) top.set(m.conversationId, m)
+  return [...top.values()]
+}
+
+/** `xs` in parts of at most `n`; `markDelivered` takes 100 marks a call. */
+export const chunks = <A>(xs: ReadonlyArray<A>, n = 100): ReadonlyArray<ReadonlyArray<A>> =>
+  Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n))
+
+/** Older pages an app loads on open to reach the first unread message. */
+export const UNREAD_PAGES = 3
+
+export const newMessagesLabel = (n: number) => `${n} new message${n === 1 ? "" : "s"}`
+
+/** A conversation and its newest page, loaded or preloaded; older pages already loaded stay, the page wins on overlap. */
+export const withLoaded = (
+  store: Store,
+  conversationId: string,
+  view: ConversationView,
+  messages: ReadonlyArray<Message>,
+): Store => {
+  const loaded = (store.messages[conversationId] ?? []).filter((m) => m.seq < (messages[0]?.seq ?? Infinity))
+  return {
+    ...store,
+    conversations: { ...store.conversations, [conversationId]: view },
+    messages: { ...store.messages, [conversationId]: [...loaded, ...messages] },
+  }
+}

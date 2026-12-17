@@ -7,7 +7,6 @@ import {
   botChatStop,
   bubbleSide,
   listRows,
-  newMessagesLabel,
   opensThread,
   type Pending,
   placeholderFor,
@@ -17,7 +16,6 @@ import {
   threadTitleInput,
   threadStop,
   typingWords,
-  withLoaded,
   withOlder,
   withThread,
 } from "./logic.ts"
@@ -128,11 +126,6 @@ describe("listRows", () => {
     expect(rows.find((r) => r.key === "new")).toMatchObject({ count: 1 })
   })
 
-  it("newMessagesLabel says how many", () => {
-    expect(newMessagesLabel(1)).toBe("1 new message")
-    expect(newMessagesLabel(14)).toBe("14 new messages")
-  })
-
   it("has no New messages divider when everything is read or mine", () => {
     const list = [msg({ id: "m1", seq: 1 }), msg({ id: "m2", seq: 2 })]
     expect(listRows(list, [], { readSeq: 0, meId: "p_me", now: T0 }).some((r) => r.type === "new")).toBe(false)
@@ -141,15 +134,6 @@ describe("listRows", () => {
 })
 
 describe("paging and threads", () => {
-  it("withLoaded stores the view and the newest page, keeping older loaded pages below it", () => {
-    const view = { lastReadSeq: 2 } as never
-    const s = { ...base, messages: { c1: [msg({ id: "m1", seq: 1 }), msg({ id: "m2", seq: 2, body: "old" })] } }
-    const next = withLoaded(s, "c1", view, [msg({ id: "m2", seq: 2, body: "new" }), msg({ id: "m3", seq: 3 })])
-    expect(next.conversations["c1"]).toBe(view)
-    expect(next.messages["c1"]!.map((m) => `${m.seq}${m.body}`)).toEqual(["1hi", "2new", "3hi"])
-    expect(withLoaded(base, "c2", view, []).messages["c2"]).toEqual([])
-  })
-
   it("withOlder puts an older page first without duplicates, and skips unloaded chats", () => {
     const s = { ...base, messages: { c1: [msg({ id: "m3", seq: 3 }), msg({ id: "m4", seq: 4 })] } }
     const next = withOlder(s, "c1", [msg({ id: "m1", seq: 1 }), msg({ id: "m2", seq: 2 }), msg({ id: "m3", seq: 3 })])

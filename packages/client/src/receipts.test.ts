@@ -2,12 +2,16 @@ import type { LiveEvent, Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import {
   ackFor,
+  chunks,
   deliveredMarks,
   firstUnread,
   latestReadFaces,
+  mergeMarks,
   messageReceipt,
   needsOlder,
+  newMessagesLabel,
   preloadTargets,
+  withLoaded,
 } from "./receipts.ts"
 import { emptyStore, type Store } from "./store.ts"
 
@@ -191,5 +195,55 @@ describe("preloadTargets / deliveredMarks / ackFor", () => {
     assert.isNull(ackFor(up(msg({ seq: 8 })), store))
     assert.isNull(ackFor(up(msg({ authorId: "p_b" as never, threadRootId: "m0" as never })), store))
     assert.isNull(ackFor({ _tag: "Typing" } as unknown as LiveEvent, store))
+  })
+})
+
+describe("marks and loading", () => {
+  it("mergeMarks keeps the highest seq per conversation", () => {
+    assert.deepStrictEqual(
+      mergeMarks([
+        { conversationId: "a", seq: 2 },
+        { conversationId: "b", seq: 5 },
+        { conversationId: "a", seq: 7 },
+        { conversationId: "a", seq: 3 },
+      ]),
+      [
+        { conversationId: "a", seq: 7 },
+        { conversationId: "b", seq: 5 },
+      ],
+    )
+    assert.deepStrictEqual(mergeMarks([]), [])
+  })
+  it("chunks splits in order and loses nothing", () => {
+    const xs = Array.from({ length: 205 }, (_, i) => i)
+    assert.deepStrictEqual(
+      chunks(xs).map((c) => c.length),
+      [100, 100, 5],
+    )
+    assert.deepStrictEqual(chunks(xs).flat(), xs)
+    assert.deepStrictEqual(chunks([]), [])
+  })
+  it("newMessagesLabel says how many", () => {
+    assert.strictEqual(newMessagesLabel(1), "1 new message")
+    assert.strictEqual(newMessagesLabel(14), "14 new messages")
+  })
+  it("withLoaded stores the view and the newest page, keeping older loaded pages below it", () => {
+    const view = { lastReadSeq: 2 } as never
+    const s = {
+      ...emptyStore,
+      messages: {
+        c1: [msg({ id: "m1" as never, seq: 1, body: "hi" }), msg({ id: "m2" as never, seq: 2, body: "old" })],
+      },
+    }
+    const next = withLoaded(s, "c1", view, [
+      msg({ id: "m2" as never, seq: 2, body: "new" }),
+      msg({ id: "m3" as never, seq: 3, body: "hi" }),
+    ])
+    assert.strictEqual(next.conversations["c1"], view)
+    assert.deepStrictEqual(
+      next.messages["c1"]!.map((m) => `${m.seq}${m.body}`),
+      ["1hi", "2new", "3hi"],
+    )
+    assert.deepStrictEqual(withLoaded(emptyStore, "c2", view, []).messages["c2"], [])
   })
 })

@@ -63,23 +63,6 @@ export const listRows = (
   return rows
 }
 
-export const newMessagesLabel = (n: number) => `${n} new message${n === 1 ? "" : "s"}`
-
-/** A conversation and its newest page, loaded or preloaded; older pages already loaded stay, the page wins on overlap. */
-export const withLoaded = (
-  store: Store,
-  conversationId: string,
-  view: ConversationView,
-  messages: ReadonlyArray<Message>,
-): Store => {
-  const loaded = (store.messages[conversationId] ?? []).filter((m) => m.seq < (messages[0]?.seq ?? Infinity))
-  return {
-    ...store,
-    conversations: { ...store.conversations, [conversationId]: view },
-    messages: { ...store.messages, [conversationId]: [...loaded, ...messages] },
-  }
-}
-
 /** Adds an older page under the loaded messages. */
 export const withOlder = (store: Store, conversationId: string, older: ReadonlyArray<Message>): Store => {
   const list = store.messages[conversationId]

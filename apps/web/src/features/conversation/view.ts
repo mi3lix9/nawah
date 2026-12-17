@@ -22,6 +22,7 @@ import {
   firstUnread,
   latestReadFaces,
   messageReceipt,
+  newMessagesLabel,
   parseMarkdown,
   type ReceiptState,
   sameId,
@@ -537,7 +538,7 @@ export const MessageList = (
               h.span.class("h-px flex-1 bg-[var(--accent)] opacity-40"),
               h.span
                 .class("rounded-full bg-[var(--accent-soft)] px-3 py-0.5 text-xs font-semibold text-[var(--accent)]")
-                .children(`${o.unread.count} new message${o.unread.count === 1 ? "" : "s"}`),
+                .children(newMessagesLabel(o.unread.count)),
               h.span.class("h-px flex-1 bg-[var(--accent)] opacity-40"),
             )
         : null

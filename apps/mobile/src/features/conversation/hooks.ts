@@ -1,4 +1,4 @@
-import { applyLive, markConversationRead, needsOlder, unknownApprovals } from "@nawah/client"
+import { applyLive, markConversationRead, needsOlder, UNREAD_PAGES, unknownApprovals, withLoaded } from "@nawah/client"
 import type { ApprovalDecision, Message } from "@nawah/contracts"
 import { router, useFocusEffect } from "expo-router"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -6,10 +6,7 @@ import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { PAGE, type Session } from "../../bridge/session.ts"
 import { toastError } from "../../components/toast.tsx"
 import { pendingStore, newClientId } from "./local.ts"
-import { findMessage, opensThread, withLoaded, withOlder, withThread } from "./logic.ts"
-
-/** Older pages loaded on open to reach the first unread message. */
-const UNREAD_PAGES = 3
+import { findMessage, opensThread, withOlder, withThread } from "./logic.ts"
 
 /** Loads approvals that cards point at but I haven't got (decided ones, after a reload). Owner only. */
 const loadApprovals = (session: Session, messages: ReadonlyArray<Message>) => {
