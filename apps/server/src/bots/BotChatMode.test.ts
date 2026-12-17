@@ -51,7 +51,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot chat mode", (it) => {
       yield* w.fake.emit(w.bot.id, step)
       yield* w.fake.emit(w.bot.id, done("hello"))
       yield* waitFor(turnStates(w.bot.id), (s) => s.join() === "completed")
-      yield* send(w.owner.id, w.chat.id, "again")
+      const again = yield* send(w.owner.id, w.chat.id, "again")
       yield* answer(w, 2, "still here")
 
       const [a, b] = w.fake.starts()
@@ -66,6 +66,8 @@ it.layer(TestApp, { timeout: 120_000 })("Bot chat mode", (it) => {
         ["text", "again", null],
         ["bot-reply", "still here", null],
       ])
+      // Each reply in the flow quotes the message it answers.
+      expect(flow.filter((m) => m.kind === "bot-reply").map((m) => m.replyTo?.id)).toEqual([first.id, again.id])
       // No thread was made.
       expect(flow.find((m) => m.id === first.id)?.replyCount).toBe(0)
     }),
