@@ -197,13 +197,19 @@ test("mobile: stacked screens with Back and a bottom bar", async ({ page }) => {
   await expect(composer(page, "Message #family")).toBeVisible()
 })
 
-test("a one-room Group still has its Group menu", async ({ page }) => {
+test("a one-room Group: its name opens Group settings, where Add people or Bots makes an invite link", async ({
+  page,
+}) => {
   await open(page)
   await page.getByRole("link", { name: /^Alshaikh Family/ }).click()
   await expect(composer(page, "Message #family")).toBeVisible()
-  await page.getByRole("button", { name: "Group menu" }).click()
-  await page.getByRole("menuitem", { name: "Invite people" }).click()
+  await page.getByRole("button", { name: /^Alshaikh Family/ }).click()
+  const settings = page.getByRole("dialog", { name: "Group settings" })
+  await expect(settings.getByRole("region", { name: "Members" })).toBeVisible()
+  await shot(page, "group-settings")
+  await settings.getByRole("button", { name: "Add people or Bots" }).click()
   await expect(page.getByRole("dialog").getByText(/#\/join\//)).toBeVisible()
+  await shot(page, "group-add-members")
 })
 
 test("an unknown conversation or Group shows Not found with a way home", async ({ page }) => {
@@ -235,11 +241,11 @@ test("a plain member gets no admin actions in someone else's Group", async ({ pa
   const rooms = page.getByRole("navigation", { name: "Rooms in Book Club" })
   await expect(rooms).toBeVisible()
   await expect(page.getByRole("button", { name: "Add room" })).toHaveCount(0)
-  await page.getByRole("button", { name: "Group menu" }).click()
-  const menu = page.getByRole("menu", { name: "Group menu" })
-  await expect(menu.getByRole("menuitem", { name: "Invite people" })).toBeVisible()
-  await expect(menu.getByRole("menuitem", { name: "Add room" })).toHaveCount(0)
-  await expect(menu.getByRole("menuitem", { name: "Leave Group" })).toBeVisible()
+  await page.getByRole("button", { name: /^Book Club/ }).click()
+  const settings = page.getByRole("dialog", { name: "Group settings" })
+  await expect(settings.getByRole("button", { name: "Add people or Bots" })).toBeVisible()
+  await expect(settings.getByRole("button", { name: "Add room" })).toHaveCount(0)
+  await expect(settings.getByRole("button", { name: "Leave Group" })).toBeVisible()
 })
 
 test("desktop: no bottom bar; Inbox and Settings are in the list header (SPEC §10.3)", async ({ page }) => {
@@ -465,8 +471,7 @@ test("the composer: a picked mention is one undo step (T16)", async ({ page }) =
 test("a transparent PNG becomes a Group photo on white, not black (T8)", async ({ page }) => {
   await open(page)
   await page.getByRole("link", { name: /^Alshaikh Family/ }).click()
-  await page.getByRole("button", { name: "Group menu" }).click()
-  await page.getByRole("menuitem", { name: "Settings" }).click()
+  await page.getByRole("button", { name: /^Alshaikh Family/ }).click()
   const dialog = page.getByRole("dialog")
   // A 4×4 PNG with every pixel fully transparent.
   const png = await page.evaluate(async () => {

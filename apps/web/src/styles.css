@@ -124,3 +124,126 @@ button:not(:disabled) {
   color: inherit;
   background: rgb(255 255 255 / 0.22);
 }
+
+/* ---- Motion ----------------------------------------------------------------------------------
+   Apple HIG: motion is brief, purposeful and follows the gesture; it never blocks input, and
+   Reduce Motion turns it off. One curve for everything: iOS's sheet spring as a bezier. */
+:root {
+  --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-1: 160ms;
+  --dur-2: 320ms;
+}
+
+/* The chat list: a rail of avatars that widens in place, or peeks over the page while hovered. */
+.sidebar-panel {
+  width: 100%;
+}
+.rail-only {
+  opacity: 0;
+}
+@media (min-width: 768px) {
+  .sidebar {
+    transition: width var(--dur-2) var(--ease-spring);
+  }
+  .sidebar-panel {
+    transition:
+      width var(--dur-2) var(--ease-spring),
+      box-shadow var(--dur-2) var(--ease-spring);
+  }
+  .sidebar-inner {
+    width: var(--list-w);
+  }
+  .sidebar-still,
+  .sidebar-still .sidebar-panel {
+    transition: none;
+  }
+  .rail-fade {
+    transition: opacity var(--dur-1) ease-out;
+  }
+  .rail-only {
+    transition: opacity var(--dur-1) ease-out;
+  }
+  [data-rail="collapsed"] .rail-fade {
+    opacity: 0;
+    pointer-events: none;
+  }
+  [data-rail="collapsed"] .rail-only {
+    opacity: 1;
+  }
+  /* Peek: a short delay so a pointer passing by doesn't open it; keyboard focus opens it at once. */
+  [data-rail="collapsed"]:hover .sidebar-panel,
+  [data-rail="collapsed"]:has(:focus-visible) .sidebar-panel {
+    width: var(--list-w);
+    box-shadow: var(--shadow, 0 12px 40px rgb(0 0 0 / 0.18));
+  }
+  [data-rail="collapsed"]:hover .sidebar-panel {
+    transition-delay: 120ms;
+  }
+  [data-rail="collapsed"]:hover .rail-fade,
+  [data-rail="collapsed"]:has(:focus-visible) .rail-fade {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  [data-rail="collapsed"]:hover .rail-only,
+  [data-rail="collapsed"]:has(:focus-visible) .rail-only {
+    opacity: 0;
+  }
+}
+
+/* A pane that appears: rooms, the thread and the page slide a few pixels and fade in. */
+@keyframes enter-from-start {
+  from {
+    opacity: 0;
+    transform: translateX(-12px);
+  }
+}
+@keyframes enter-from-end {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+@keyframes enter-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes enter-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+.enter-slide {
+  animation: enter-from-start var(--dur-2) var(--ease-spring) both;
+}
+.enter-end {
+  animation: enter-from-end var(--dur-2) var(--ease-spring) both;
+}
+.enter-rise {
+  animation: enter-rise var(--dur-2) var(--ease-spring) both;
+}
+:root[dir="rtl"] .enter-slide {
+  animation-name: enter-from-end;
+}
+:root[dir="rtl"] .enter-end {
+  animation-name: enter-from-start;
+}
+dialog[open],
+[role="dialog"] {
+  animation: enter-pop var(--dur-2) var(--ease-spring) both;
+}
+.fixed[role="status"][aria-live] {
+  animation: enter-rise var(--dur-2) var(--ease-spring) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+  }
+}

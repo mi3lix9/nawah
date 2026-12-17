@@ -67,12 +67,23 @@ const Row = (h: H, model: Model, row: HomeRow) => {
     h.a
       .attrs({ href, "aria-label": label, "aria-current": isActive(model, row) ? "page" : undefined })
       .class(
-        "mx-2 flex items-center gap-3 rounded-2xl px-2.5 py-2 transition hover:bg-[var(--hover)]",
+        "mx-2 flex items-center gap-3 rounded-2xl px-2.5 py-2 transition hover:bg-[var(--hover)] active:scale-[0.98]",
         isActive(model, row) && "bg-[var(--selected)] hover:bg-[var(--selected)]",
       )
       .children(
-        RowAvatar(h, model, row),
-        h.div.class("min-w-0 flex-1").children(
+        h.span.class("relative shrink-0").children(
+          RowAvatar(h, model, row),
+          // On the rail the badges are hidden, so a dot on the avatar says unread.
+          unread || row.mentioned
+            ? h.span
+                .attr("aria-hidden", "true")
+                .class(
+                  "rail-only absolute -top-0.5 -inset-e-0.5 h-3.5 w-3.5 rounded-full ring-2 ring-[var(--bg)]",
+                  row.mentioned ? "bg-[var(--mention)]" : "bg-[var(--accent)]",
+                )
+            : null,
+        ),
+        h.div.class("rail-fade min-w-0 flex-1").children(
           h.div.class("flex items-center gap-1.5").children(
             h.span
               .attr("dir", "auto")
@@ -110,7 +121,7 @@ const HeaderLink = (
   h.a
     .attrs({ href: o.href, "aria-label": o.label, title: o.label, "aria-current": o.active ? "page" : undefined })
     .class(
-      "relative inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--ink-2)] hover:bg-[var(--hover)] max-md:hidden",
+      "rail-fade relative inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--ink-2)] transition hover:bg-[var(--hover)] max-md:hidden",
       o.active && "bg-[var(--accent-soft)] text-[var(--accent)]",
     )
     .children(
@@ -130,8 +141,23 @@ export const HomeList = (h: H, model: Model) => {
   const inboxUnread = unreadInbox(model.store)
   const me = model.store.me
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
-    h.header.class("flex items-center gap-1 px-5 pt-5 pb-3").children(
-      h.h1.class("me-auto text-2xl font-bold tracking-tight").children(t("tabs.chats")),
+    h.header.class("flex items-center gap-1 ps-6 pe-5 pt-5 pb-3 max-md:ps-5").children(
+      // Desktop only: pin the list open, or let it shrink to the rail when a page opens.
+      h.button
+        .attrs({
+          type: "button",
+          "aria-label": model.ui.listPinned ? t("unpinList") : t("pinList"),
+          title: model.ui.listPinned ? t("unpinList") : t("pinList"),
+        })
+        .on("click", Message.ToggledListPinned())
+        .class(
+          "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-90 max-md:hidden",
+          model.ui.listPinned
+            ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+            : "text-[var(--ink-2)] hover:bg-[var(--hover)]",
+        )
+        .children(Icon(h, "sidebar", 19)),
+      h.h1.class("rail-fade me-auto ps-1 text-2xl font-bold tracking-tight max-md:ps-0").children(t("tabs.chats")),
       // Desktop has no bottom bar (SPEC §10.3), so Inbox and Settings live here.
       HeaderLink(h, {
         href: AppRoute.Inbox.href(),
@@ -151,11 +177,11 @@ export const HomeList = (h: H, model: Model) => {
         .attrs({ type: "button", "aria-label": t("newWhat"), title: t("title.new") })
         .on("click", Message.ClickedNew({}))
         .class(
-          "inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--ink)] text-[var(--bg)] hover:opacity-90",
+          "rail-fade inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--ink)] text-[var(--bg)] transition hover:opacity-90 active:scale-90",
         )
         .children(Icon(h, "plus", 18)),
     ),
-    h.div.class("px-4 pb-2").children(
+    h.div.class("rail-fade px-4 pb-2").children(
       h.label
         .class("flex items-center gap-2 rounded-full bg-[var(--surface-2)] px-3.5 py-2 text-[var(--muted)]")
         .children(

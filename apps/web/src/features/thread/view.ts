@@ -37,7 +37,7 @@ export const ThreadPanel = (h: H, model: Model, rootId: string) => {
   const rtl = dirOf(locale()) === "rtl"
   return h.aside
     .attrs({ "aria-label": isTask ? t("thread.task") : t("title.thread"), "data-pane": "thread" })
-    .class("relative flex min-h-0 shrink-0 flex-col border-s border-[var(--rule)] bg-[var(--bg)]")
+    .class("enter-end relative flex min-h-0 shrink-0 flex-col border-s border-[var(--rule)] bg-[var(--bg)]")
     .style({ width: `${width}px` })
     .children(
       h.div

@@ -50,10 +50,10 @@ export const AuthForm = Schema.Struct({
 export type AuthForm = typeof AuthForm.Type
 
 export const Sheet = UiSchema.TaggedEnum({
-  Invite: { invite: Schema.NullOr(Invite) },
+  /** One place to add people (an invite link) and Bots. */
+  AddMembers: { groupId: Schema.String, invite: Schema.NullOr(Invite) },
   AddRoom: { groupId: Schema.String, name: Schema.String, sectionId: Schema.String },
-  AddBot: { groupId: Schema.String },
-  /** Photo, name and members. Owner and admins edit; `error` is the server's answer, shown inline. */
+  /** Photo, name, rooms and members. Owner and admins edit; `error` is the server's answer, shown inline. */
   GroupSettings: {
     groupId: Schema.String,
     name: Schema.String,
@@ -93,7 +93,6 @@ export const Ui = Schema.Struct({
   threadRename: Schema.NullOr(Schema.String),
   /** Set on entering a route: the next Bot chat load opens its last active thread. */
   openLastThread: Schema.Boolean,
-  groupMenu: Schema.Boolean,
   collapsedSections: Schema.Array(Schema.String),
   sheet: Schema.NullOr(Sheet),
   toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
@@ -117,6 +116,8 @@ export const Ui = Schema.Struct({
   /** The saved language choice; the running locale is set once at startup (switching reloads). */
   locale: LocalePref,
   listWidth: Schema.Number,
+  /** Keep the chat list open on every page; otherwise it shrinks to a rail of avatars when a page opens. */
+  listPinned: Schema.Boolean,
   dragging: Schema.Boolean,
   threadWidth: Schema.Number,
   /** While dragging the thread panel's edge: where the drag started, and the window's right edge. */
@@ -231,6 +232,7 @@ export const initialUi = (
   threadWidth = THREAD_WIDTH,
   chatTheme: NawahTheme = DEFAULT_THEME,
   locale: LocalePref = "system",
+  listPinned = false,
 ): Ui => ({
   sessionId,
   nextClient: 0,
@@ -248,7 +250,6 @@ export const initialUi = (
   threadRootId: null,
   threadRename: null,
   openLastThread: false,
-  groupMenu: false,
   collapsedSections: [],
   sheet: null,
   toast: null,
@@ -262,6 +263,7 @@ export const initialUi = (
   sessions: null,
   locale,
   listWidth,
+  listPinned,
   dragging: false,
   threadWidth,
   threadDrag: null,
@@ -299,6 +301,7 @@ export const initialModel = (o: {
   readonly theme: Theme
   readonly locale?: LocalePref | undefined
   readonly listWidth: number
+  readonly listPinned?: boolean | undefined
   readonly threadWidth?: number | undefined
   readonly chatTheme?: NawahTheme | undefined
   readonly windowWidth: number
@@ -317,7 +320,7 @@ export const initialModel = (o: {
   store: emptyStore,
   auth: { mode: "sign-in", email: "", password: "", handle: "", displayName: "", error: null, busy: false },
   ui: {
-    ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth, o.chatTheme, o.locale),
+    ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth, o.chatTheme, o.locale, o.listPinned),
     recentEmoji: o.recentEmoji ?? [],
   },
 })

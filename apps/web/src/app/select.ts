@@ -33,9 +33,18 @@ export const roomsShown = (model: Model) => {
   return group !== undefined && orderedRooms(group).length > 1 ? group : undefined
 }
 
+/** The chat list's rail: avatars only, centered (8 + 10 + 48 + 10 + 8). */
+export const RAIL_WIDTH = 84
+
+/** On a wide screen the chat list shrinks to its rail whenever a page other than the list itself is open, unless pinned. */
+export const listCollapsed = (model: Model) => !model.mobile && !model.ui.listPinned && model.route._tag !== "Home"
+
+/** The width the chat list takes in the layout. */
+export const listShownWidth = (model: Model) => (listCollapsed(model) ? RAIL_WIDTH : model.ui.listWidth)
+
 /** The thread panel's width: at least 320 px, at most what leaves the main pane 360 px beside the list and rooms. */
 export const fitThreadWidth = (model: Model, width: number) => {
-  const cap = model.windowWidth - model.ui.listWidth - (roomsShown(model) ? 256 : 0) - 360
+  const cap = model.windowWidth - listShownWidth(model) - (roomsShown(model) ? 256 : 0) - 360
   return Math.round(Math.max(320, Math.min(width, cap)))
 }
 
