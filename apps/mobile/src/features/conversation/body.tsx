@@ -1,7 +1,19 @@
 // The message list and composer of a conversation or a thread. The Room screen renders
 // `ConversationBody` too, under its own header.
-import { pendingApprovalsFor, sameId, type Store } from "@nawah/client"
-import type { BotWithStatus, Message } from "@nawah/contracts"
+import {
+  directory,
+  latestReadFaces,
+  messageReceipt,
+  newMessagesLabel,
+  pendingApprovalsFor,
+  readByLabel,
+  receiptWords,
+  sameId,
+  type Store,
+  tClient,
+  whoOf,
+} from "@nawah/client"
+import type { BotWithStatus, Message, MessageReceipt } from "@nawah/contracts"
 import { LinearGradient } from "expo-linear-gradient"
 import { router } from "expo-router"
 import { useHeaderHeight } from "expo-router/react-navigation"
@@ -18,20 +30,23 @@ import {
   useWindowDimensions,
   View,
 } from "react-native"
-import { useSessionState } from "../../bridge/provider.tsx"
+import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { Sheet } from "../../components/sheet.tsx"
-import { Icon } from "../../components/ui.tsx"
+import { Avatar, Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
 import { useColors, useLook } from "../../theme.ts"
 import { type Editing, Composer } from "./composer.tsx"
 import { threadHref, useActions, useConversation, useThread } from "./hooks.ts"
 import { usePending } from "./local.ts"
 import { alsoSendLabel, listRows, placeholderFor, repliesWords, type Row, rowIndexOf, typingWords } from "./logic.ts"
-import { MessageRow, PendingRow } from "./message.tsx"
+import { type Faces, MessageRow, PendingRow } from "./message.tsx"
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀"]
 
-/** Rows newest first, in an inverted list: the newest message stays in view as more arrive. */
+/**
+ * Rows newest first, in an inverted list: the newest message stays in view as more arrive. It opens at the
+ * bottom, or with the "N new messages" divider at the top of the screen when there is one.
+ */
 const MessageList = (p: {
   store: Store
   rows: ReadonlyArray<Row>
@@ -43,10 +58,23 @@ const MessageList = (p: {
   /** The thread root, drawn in `top`: a quote of it scrolls to the top. */
   rootId?: string
   empty?: string
+  faces?: (Faces & { messageId: string }) | null
+  /** False while the conversation still loads or pages back to its first unread: the divider waits. */
+  settled?: boolean
 }) => {
   const c = useColors()
   const data = [...p.rows].reverse()
   const list = useRef<FlatList<Row>>(null)
+  // Where a scroll aims (1: the divider at the top, 0.5: a quoted message in the middle), for the retry.
+  const aim = useRef(1)
+  const unread = data.findIndex((r) => r.type === "new")
+  const opened = useRef(false)
+  const settled = p.settled ?? true
+  useEffect(() => {
+    if (opened.current || !settled) return
+    opened.current = true
+    if (unread >= 0) list.current?.scrollToIndex({ index: unread, viewPosition: 1, animated: false })
+  }, [unread, settled])
   const [highlight, setHighlight] = useState<string | null>(null)
   useEffect(() => {
     if (!highlight) return
@@ -56,7 +84,7 @@ const MessageList = (p: {
   /** Tapping a reply's quote: scroll to the quoted message when it is loaded, and flash it. */
   const onQuote = (id: string) => {
     const index = rowIndexOf(data, id)
-    if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 0.5 })
+    if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: (aim.current = 0.5) })
     else if (id === p.rootId) list.current?.scrollToEnd()
     else return
     setHighlight(id)
@@ -67,9 +95,12 @@ const MessageList = (p: {
       inverted
       extraData={highlight}
       onScrollToIndexFailed={(e) => {
-        // Not measured yet: jump near it, then try again once it renders.
-        list.current?.scrollToOffset({ offset: e.averageItemLength * e.index })
-        setTimeout(() => list.current?.scrollToIndex({ index: e.index, viewPosition: 0.5 }), 100)
+        // Not measured yet: jump near it, then aim again once it's laid out.
+        list.current?.scrollToOffset({ offset: e.averageItemLength * e.index, animated: false })
+        setTimeout(
+          () => list.current?.scrollToIndex({ index: e.index, viewPosition: aim.current, animated: false }),
+          50,
+        )
       }}
       accessibilityLabel={t("body.messages")}
       data={data}
@@ -92,7 +123,8 @@ const MessageList = (p: {
         ) : r.type === "new" ? (
           <View accessibilityRole="text" style={s.newLine}>
             <View style={[s.rule, { backgroundColor: c.danger }]} />
-            <Text style={[s.newWords, { color: c.danger }]}>{t("body.newMessages")}</Text>
+            <Text style={[s.newWords, { color: c.danger }]}>{newMessagesLabel(r.count)}</Text>
+            <View style={[s.rule, { backgroundColor: c.danger }]} />
           </View>
         ) : r.type === "pending" ? (
           <PendingRow p={r.pending} />
@@ -103,6 +135,7 @@ const MessageList = (p: {
             grouped={r.grouped}
             inThread={p.inThread}
             onLongPress={p.onLongPress}
+            faces={p.faces?.messageId === r.message.id ? p.faces : null}
             onQuote={onQuote}
             highlight={highlight === r.message.id}
           />
@@ -123,7 +156,10 @@ const Divider = ({ label }: { label: string }) => {
   )
 }
 
-/** Long press on a message: quick reactions, reply in thread, edit and delete my own. */
+/**
+ * Long press on a message: on my main-flow messages first who has it ("Read 14:02", "Delivered", "N read",
+ * tap for the list), then quick reactions, reply in thread, edit and delete my own.
+ */
 const ActionsSheet = (p: {
   m: Message | null
   inThread: boolean
@@ -132,15 +168,62 @@ const ActionsSheet = (p: {
   onReply: (m: Message) => void
 }) => {
   const c = useColors()
+  const session = useSession()
   const { store } = useSessionState()
   const actions = useActions()
   const m = p.m
   const mine = m !== null && sameId(m.authorId, store.me?.person.id)
   const act = (f: () => void) => () => (p.onClose(), f())
   const width = useWindowDimensions().width
+  const withReceipts = m !== null && messageReceipt(store, m.conversationId, m) !== null
+  const [receipts, setReceipts] = useState<ReadonlyArray<MessageReceipt> | null>(null)
+  const [readers, setReaders] = useState(false)
+  useEffect(() => {
+    setReceipts(null)
+    setReaders(false)
+    if (!m || !withReceipts) return
+    let live = true
+    session.call("messages.receipts", { messageId: m.id as never }).then(
+      (list) => live && setReceipts(list),
+      () => live && setReceipts([]),
+    )
+    return () => void (live = false)
+  }, [session, m?.id, withReceipts])
+  if (m && readers && receipts) {
+    const dir = directory(store)
+    return (
+      <Sheet open onClose={p.onClose}>
+        <View accessibilityLabel={tClient("receipt.readBy")} style={[s.sheet, { width }]}>
+          <Pressable accessibilityRole="button" onPress={() => setReaders(false)} style={s.item}>
+            <Icon name="back" size={20} color={c.ink} />
+            <Text style={[s.itemText, { color: c.ink, fontWeight: "600" }]}>{readByLabel(store, m, receipts)}</Text>
+          </Pressable>
+          {receipts.map((r) => {
+            const who = whoOf(dir, r.memberId)
+            return (
+              <View key={r.memberId} style={s.reader} accessible>
+                <Avatar name={who.name} color={who.color} size={32} bot={who.bot} />
+                <Text numberOfLines={1} style={[s.itemText, s.flex, { color: c.ink }]}>
+                  {who.name}
+                </Text>
+                <Text style={{ color: c.muted, fontSize: 14 }}>{receiptWords(r)}</Text>
+              </View>
+            )
+          })}
+        </View>
+      </Sheet>
+    )
+  }
   return (
     <Sheet open={m !== null} onClose={p.onClose}>
       <View accessibilityLabel={t("body.actions")} style={[s.sheet, { width }]}>
+        {withReceipts ? (
+          <SheetItem
+            icon="check"
+            label={m ? readByLabel(store, m, receipts) : ""}
+            onPress={() => receipts && receipts.length > 0 && setReaders(true)}
+          />
+        ) : null}
         <View style={s.quick}>
           {QUICK.map((e) => (
             <Pressable
@@ -174,7 +257,7 @@ const ActionsSheet = (p: {
 }
 
 const SheetItem = (p: {
-  icon: "reply" | "thread" | "edit" | "trash"
+  icon: "check" | "reply" | "thread" | "edit" | "trash"
   label: string
   danger?: boolean
   onPress: () => void
@@ -313,10 +396,12 @@ export const ConversationBody = ({
   if (!conv.view || !conv.list) return <Loading />
   const rows = listRows(conv.list, pending, {
     readSeq: conv.readSeq,
+    until: conv.until,
     meId: store.me?.person.id ?? null,
     now: Date.now(),
   })
   const bot = conv.view.conversation.kind === "bot-chat" ? conv.view.members.bots[0] : undefined
+  const faces = latestReadFaces(store, conversationId)
   return (
     <KeyboardFrame>
       <Wallpaper>
@@ -328,6 +413,8 @@ export const ConversationBody = ({
           onLongPress={setMenu}
           onOlder={conv.loadOlder}
           loadingOlder={conv.loadingOlder}
+          faces={faces}
+          settled={conv.settled}
           empty={t("body.empty")}
         />
         <TypingLine conversationId={conversationId} />
@@ -438,6 +525,7 @@ const s = StyleSheet.create({
   quickEmoji: { fontSize: 26 },
   item: { flexDirection: "row", alignItems: "center", gap: 14, borderRadius: 12, paddingHorizontal: 16, height: 52 },
   itemText: { fontSize: 16 },
+  reader: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, height: 52 },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8, padding: 24 },
   h2: { fontSize: 18, fontWeight: "600" },
   strip: {

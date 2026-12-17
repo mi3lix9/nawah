@@ -5,11 +5,14 @@ import {
   type ConversationView,
   dayLabel,
   directory,
+  firstUnread,
   mentionsBot,
+  needsOlder,
   runningTurn,
   sameDay,
   sameId,
   type Store,
+  UNREAD_PAGES,
   upsertMessage,
   whoOf,
 } from "@nawah/client"
@@ -29,27 +32,41 @@ export interface Pending {
 
 export type Row =
   | { readonly type: "day"; readonly key: string; readonly label: string }
-  | { readonly type: "new"; readonly key: string }
+  | { readonly type: "new"; readonly key: string; readonly count: number }
   | { readonly type: "message"; readonly key: string; readonly message: Message; readonly grouped: boolean }
   | { readonly type: "pending"; readonly key: string; readonly pending: Pending }
 
 /**
  * The list as rows, oldest first: day dividers, author grouping (same author, within 5 minutes, plain
- * messages) and a "New messages" divider before the first message from someone else after `readSeq`.
+ * messages) and an "N new messages" divider before `firstUnread` past `readSeq`, counting only up to `until`
+ * (the newest seq when it opened), so what arrives while I'm here isn't new.
  */
 export const listRows = (
   list: ReadonlyArray<Message>,
   pending: ReadonlyArray<Pending>,
-  o: { readonly readSeq: number | null; readonly meId: string | null; readonly now: number },
+  o: {
+    readonly readSeq: number | null
+    readonly until?: number | null
+    readonly meId: string | null
+    readonly now: number
+  },
 ): ReadonlyArray<Row> => {
   const rows: Array<Row> = []
-  const firstNew = o.readSeq === null ? undefined : list.find((m) => m.seq > o.readSeq! && !sameId(m.authorId, o.meId))
+  const until = o.until ?? Infinity
+  const firstNew =
+    o.readSeq === null
+      ? null
+      : firstUnread(
+          list.filter((m) => m.seq <= until),
+          o.readSeq,
+          o.meId,
+        )
   list.forEach((m, i) => {
     const prev = list[i - 1]
     const newDay = !prev || !sameDay(prev.createdAt, m.createdAt)
     if (newDay) rows.push({ type: "day", key: `day-${m.id}`, label: dayLabel(m.createdAt, o.now) })
-    const isNew = m === firstNew
-    if (isNew) rows.push({ type: "new", key: "new" })
+    const isNew = m.id === firstNew?.messageId
+    if (isNew) rows.push({ type: "new", key: "new", count: firstNew!.count })
     const grouped =
       !newDay &&
       !isNew &&
@@ -63,6 +80,13 @@ export const listRows = (
   for (const p of pending) rows.push({ type: "pending", key: p.clientId, pending: p })
   return rows
 }
+
+/** True once opening at the first unread is done: loaded, and paged back to it (or nothing older, or the cap). */
+export const unreadSettled = (
+  list: ReadonlyArray<Message>,
+  readSeq: number,
+  o: { readonly loaded: boolean; readonly hasOlder: boolean; readonly loadingOlder: boolean; readonly pages: number },
+) => o.loaded && !o.loadingOlder && (!needsOlder(list, readSeq) || !o.hasOlder || o.pages >= UNREAD_PAGES)
 
 /** Adds an older page under the loaded messages. */
 export const withOlder = (store: Store, conversationId: string, older: ReadonlyArray<Message>): Store => {

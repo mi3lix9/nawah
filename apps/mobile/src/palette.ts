@@ -40,6 +40,8 @@ const light = {
   botSoft: "#ecebfd",
   bubbleMe: "#0f766e",
   bubbleMeInk: "#ffffff",
+  /** Read checks on my bubble: the theme's `bubble-me-read`. */
+  read: "#6ee7b7",
 }
 export type Colors = typeof light
 
@@ -68,6 +70,7 @@ const dark: Colors = {
   botSoft: "#232448",
   bubbleMe: "#2dd4bf",
   bubbleMeInk: "#062723",
+  read: "#0b3b8c",
 }
 
 export const base = { light, dark }
@@ -99,6 +102,7 @@ export const lookFor = (theme: NawahTheme, scheme: Scheme): Look => {
       mention: t.mention,
       bubbleMe: t["bubble-me"],
       bubbleMeInk: t["bubble-me-ink"],
+      read: t["bubble-me-read"],
     },
     // Vertical, as the web draws it.
     bubble: bubble.length > 1 ? gradient(bubble, 180) : null,

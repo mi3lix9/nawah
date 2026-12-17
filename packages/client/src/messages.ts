@@ -296,6 +296,18 @@ export const clientEn = {
   "emoji.search": "Search emoji",
   "emoji.recent": "Recent",
   "emoji.none": "No emoji found",
+  "receipt.newMessages": { one: "{count} new message", other: "{count} new messages" },
+  "receipt.readBy": "Read by",
+  "receipt.readByNames": "Read by {names}",
+  "receipt.readByNamesMore": "Read by {names} and {more} more",
+  "receipt.readCount": { one: "{count} read", other: "{count} read" },
+  "receipt.read": "Read",
+  "receipt.readAt": "Read {time}",
+  "receipt.delivered": "Delivered",
+  "receipt.deliveredAt": "Delivered {time}",
+  "receipt.notDelivered": "Not delivered",
+  "receipt.sent": "Sent",
+  "receipt.sending": "Sending",
 } as const
 
 export const clientAr: Translation<typeof clientEn> = {
@@ -649,6 +661,32 @@ export const clientAr: Translation<typeof clientEn> = {
   "emoji.search": "ابحث عن رمز تعبيري",
   "emoji.recent": "الأخيرة",
   "emoji.none": "لا توجد رموز تعبيرية",
+  "receipt.newMessages": {
+    zero: "لا رسائل جديدة",
+    one: "رسالة جديدة واحدة",
+    two: "رسالتان جديدتان",
+    few: "{count} رسائل جديدة",
+    many: "{count} رسالة جديدة",
+    other: "{count} رسالة جديدة",
+  },
+  "receipt.readBy": "قرأها",
+  "receipt.readByNames": "قرأها {names}",
+  "receipt.readByNamesMore": "قرأها {names} و{more} آخرون",
+  "receipt.readCount": {
+    zero: "لم يقرأها أحد",
+    one: "قرأها واحد",
+    two: "قرأها اثنان",
+    few: "قرأها {count}",
+    many: "قرأها {count}",
+    other: "قرأها {count}",
+  },
+  "receipt.read": "مقروءة",
+  "receipt.readAt": "قُرئت {time}",
+  "receipt.delivered": "وصلت",
+  "receipt.deliveredAt": "وصلت {time}",
+  "receipt.notDelivered": "لم تصل",
+  "receipt.sent": "أُرسلت",
+  "receipt.sending": "جارٍ الإرسال",
 }
 
 export const tClient = makeT(clientEn, clientAr)

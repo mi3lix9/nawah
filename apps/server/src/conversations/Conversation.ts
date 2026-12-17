@@ -35,6 +35,7 @@ export const Conversation = Entity.make("Conversation", [
   rpc("Delete", { actor: PersonId, messageId: MessageId }, Schema.Void),
   rpc("React", { actor: PersonId, messageId: MessageId, emoji: Schema.String, on: Schema.Boolean }, Message),
   rpc("MarkRead", { actor: PersonId, conversationId: ConversationId, seq: Schema.Number }, Schema.Void),
+  rpc("MarkDelivered", { actor: PersonId, conversationId: ConversationId, seq: Schema.Number }, Schema.Void),
 ])
 
 export const ConversationEntityLayer = Conversation.toLayer(
@@ -57,6 +58,8 @@ export const ConversationEntityLayer = Conversation.toLayer(
       Delete: ({ payload }) => messages.delete(payload.actor, payload.messageId),
       React: ({ payload }) => messages.react(payload.actor, payload.messageId, payload.emoji, payload.on),
       MarkRead: ({ payload }) => conversations.markRead(payload.actor, payload.conversationId, payload.seq),
+      MarkDelivered: ({ payload }) =>
+        conversations.markDelivered(payload.actor, [{ conversationId: payload.conversationId, seq: payload.seq }]),
     })
   }),
   { maxIdleTime: "10 minutes" },

@@ -23,6 +23,8 @@ const check = (t: NawahTheme, s: Scheme) => {
   assert.isAtLeast(contrast(k.accent, BG[s]), 3, `${at}: accent on bg`)
   for (const c of hexes(k["bubble-me-bg"]))
     assert.isAtLeast(contrast(k["bubble-me-ink"], c), 4.5, `${at}: bubble ink on ${c}`)
+  for (const c of hexes(k["bubble-me-bg"]))
+    assert.isAtLeast(contrast(k["bubble-me-read"], c), 3, `${at}: read checks on ${c}`)
   if (t.wallpaper && s === "dark")
     for (const c of hexes(k.wallpaper)) assert.isAtLeast(contrast("#eef2f2", c), 7, `${at}: text on wallpaper ${c}`)
 }
@@ -71,6 +73,7 @@ describe("theme", () => {
       ["#2dd4bf", "#062723", "#123532", "#173a37", "#2dd4bf"],
     )
     assert.strictEqual(l["bubble-me"], l.accent)
+    assert.deepStrictEqual([l["bubble-me-read"], d["bubble-me-read"]], ["#6ee7b7", "#0b3b8c"])
     assert.strictEqual(l.wallpaper, "none")
   })
 

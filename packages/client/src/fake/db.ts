@@ -2,6 +2,7 @@
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
   findMentionTokens,
+  RECEIPT_TIMES_MS,
   type Approval,
   type ApprovalDecision,
   type ApprovalRule,
@@ -19,8 +20,10 @@ import {
   type LiveEvent,
   type Message,
   type MessageKind,
+  type MessageReceipt,
   type Person,
   type PersonWithStatus,
+  type Receipt,
   REPLY_EXCERPT,
   type Room,
   type Section,
@@ -72,6 +75,10 @@ export class FakeDb {
   readonly conversations = new Map<string, Conversation>()
   /** conversationId → memberId → lastReadSeq */
   readonly participants = new Map<string, Map<string, number>>()
+  /** conversationId → memberId → deliveredSeq (read implies delivered). */
+  readonly delivered = new Map<string, Map<string, number>>()
+  /** messageId → memberId → when the mark first covered it; seeded marks have no entry. */
+  private readonly markTimes = new Map<string, Map<string, { deliveredAt?: number; readAt?: number }>>()
   readonly messages = new Map<string, Array<Message>>()
   readonly sentByClientId = new Map<string, Message>()
   /** reply id → quoted id; `replyTo` is computed on read, like the server, so edits and deletes show. */
@@ -397,6 +404,11 @@ export class FakeDb {
     const replier = other ?? parts.find((p) => p.startsWith("p_") && p !== this.meId)
     if (!replier) return
     const name = this.people.get(replier)!.displayName.split(" ")[0]
+    // Every other person's app gets my message, then they read it: the checks turn.
+    for (const p of parts.filter((p) => p.startsWith("p_") && p !== this.meId)) {
+      this.later(500, () => this.setMark(c.id, p, "deliveredSeq", message.seq))
+      this.later(1500, () => this.setMark(c.id, p, "readSeq", message.seq))
+    }
     this.later(900, () => this.emit({ _tag: "Typing", conversationId: c.id, memberId: id(replier) }))
     this.later(2600, () => {
       const reply = this.insertMessage({
@@ -632,7 +644,73 @@ export class FakeDb {
       conversation,
       members: this.membersOf(conversationId),
       lastReadSeq: this.participants.get(conversationId)!.get(this.meId) ?? 0,
+      receipts: this.receiptsOf(conversationId),
     }
+  }
+
+  private receiptsOf(conversationId: string) {
+    const read = this.participants.get(conversationId)!
+    return [...read.keys()]
+      .filter((m) => m !== this.meId)
+      .map((m) => ({
+        memberId: id<Receipt["memberId"]>(m),
+        deliveredSeq: Math.max(this.delivered.get(conversationId)?.get(m) ?? 0, read.get(m) ?? 0),
+        readSeq: read.get(m) ?? 0,
+      }))
+  }
+
+  /** Moves another member's mark up (never down), stamps the messages it newly covers, and tells my sessions. */
+  private setMark(conversationId: string, memberId: string, field: "deliveredSeq" | "readSeq", seq: number) {
+    const before = this.receiptsOf(conversationId).find((r) => r.memberId === memberId)
+    if (!before || before[field] >= seq) return
+    const read = this.participants.get(conversationId)!
+    if (field === "readSeq") read.set(memberId, seq)
+    else this.delivered.set(conversationId, (this.delivered.get(conversationId) ?? new Map()).set(memberId, seq))
+    const at = this.now()
+    for (const m of this.mainFlow(conversationId)) {
+      if (m.seq <= before[field] || m.seq > seq) continue
+      const times = this.markTimes.get(m.id) ?? new Map()
+      const t = times.get(memberId) ?? {}
+      times.set(memberId, field === "readSeq" ? { deliveredAt: at, ...t, readAt: at } : { ...t, deliveredAt: at })
+      this.markTimes.set(m.id, times)
+    }
+    const receipt = this.receiptsOf(conversationId).find((r) => r.memberId === memberId)!
+    this.emit({ _tag: "ReceiptChanged", conversationId: id(conversationId), receipt })
+  }
+
+  /** My app has these conversations up to `seq` (marks only go up). */
+  markDelivered(marks: ReadonlyArray<{ conversationId: string; seq: number }>) {
+    for (const { conversationId, seq } of marks) {
+      this.conversation(conversationId)
+      const mine = this.delivered.get(conversationId) ?? new Map()
+      this.delivered.set(conversationId, mine.set(this.meId, Math.max(mine.get(this.meId) ?? 0, seq)))
+    }
+  }
+
+  /** After bootstrap: every conversation I'm in, rooms included, delivered up to its newest message. */
+  markAllDelivered() {
+    for (const [conversationId, parts] of this.participants)
+      if (parts.has(this.meId))
+        this.markDelivered([{ conversationId, seq: this.mainFlow(conversationId).at(-1)?.seq ?? 0 }])
+  }
+
+  /** Who has my message and since when; the author only. Times are kept 48 h. */
+  messageReceipts(messageId: string): Array<MessageReceipt> {
+    const m = this.find(messageId)
+    if (!m) throw new FakeError("NotFound", "message")
+    this.conversation(m.conversationId)
+    if (m.authorId !== this.meId) throw new FakeError("Forbidden", "Only the author can see who has a message")
+    return this.receiptsOf(m.conversationId).map((r) => {
+      const t = this.now() - m.createdAt > RECEIPT_TIMES_MS ? null : (this.markTimes.get(m.id)?.get(r.memberId) ?? {})
+      const delivered = r.deliveredSeq >= m.seq
+      const read = r.readSeq >= m.seq
+      return {
+        memberId: r.memberId,
+        state: read ? "read" : delivered ? "delivered" : "sent",
+        deliveredAt: delivered && t ? (t.deliveredAt ?? m.createdAt) : null,
+        readAt: read && t ? (t.readAt ?? m.createdAt) : null,
+      } as MessageReceipt
+    })
   }
 
   markRead(conversationId: string, seq: number) {

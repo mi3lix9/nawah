@@ -4,17 +4,19 @@ import {
   Invalid,
   NotFound,
   RateLimited,
+  RECEIPT_TIMES_MS,
   type ConversationId,
   type MemberId,
   type Mention,
   type Message,
   type MessageId,
+  type MessageReceipt,
   type PersonId,
   type TurnId,
 } from "@nawah/contracts"
 import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
-import { ConversationService } from "../conversations/ConversationService.ts"
+import { ConversationService, MEMBER_CAP } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { InboxService, type NewInboxItem } from "../inbox/InboxService.ts"
 import { asMember, asPerson, dedupe, newId, now } from "../util.ts"
@@ -82,6 +84,8 @@ export class MessageService extends Context.Service<
       beforeSeq: number | null,
       limit: number,
     ): Effect.Effect<{ root: Message; replies: Array<Message> }, NotFound | Forbidden | Invalid>
+    /** Who has the author's message and since when. Author only. */
+    receipts(actor: PersonId, messageId: MessageId): Effect.Effect<Array<MessageReceipt>, NotFound | Forbidden>
     /** Where a message lives, so the RPC layer can address its Conversation entity. */
     conversationOf(messageId: MessageId): Effect.Effect<ConversationId, NotFound>
     /** Replaces the body of a Bot message (a streaming reply, an approval card) and tells the conversation. */
@@ -235,9 +239,7 @@ export class MessageService extends Context.Service<
               // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
               if (inserted.length === 0) return yield* Effect.fail("duplicate" as const)
               if (mainFlow) {
-                // Sending catches the author up; a mention puts the "@" marker on everyone mentioned.
-                yield* sql`UPDATE participants SET last_read_seq = GREATEST(last_read_seq, ${seq})
-                           WHERE conversation_id = ${input.conversationId} AND member_id = ${input.authorId}`
+                // A mention puts the "@" marker on everyone mentioned.
                 const mentioned = dedupe(mentions.map((m) => m.memberId)).filter((m) => m !== input.authorId)
                 if (mentioned.length > 0)
                   yield* sql`UPDATE participants SET last_mention_seq = ${seq}
@@ -280,7 +282,11 @@ export class MessageService extends Context.Service<
                     preview,
                   })
               const created = yield* inbox.create(items)
-              return { id, created }
+              // Sending catches the author up (read and delivered), which others see as their messages read.
+              const moved = mainFlow
+                ? yield* conversations.moveMarks(input.authorId, input.conversationId, { readSeq: seq })
+                : null
+              return { id, created, moved }
             }),
           )
           .pipe(
@@ -294,6 +300,7 @@ export class MessageService extends Context.Service<
         }
 
         const message = yield* view(result.id).pipe(Effect.orDie)
+        if (result.moved) yield* conversations.announce(input.conversationId, result.moved)
         yield* publishMessage(input.conversationId, message)
         if (isReply) yield* publishMessage(input.conversationId, yield* view(input.threadRootId!).pipe(Effect.orDie))
         for (const item of result.created) yield* events.publish([item.personId], { _tag: "InboxCreated", item })
@@ -451,6 +458,46 @@ export class MessageService extends Context.Service<
         yield* publishMessage(message.conversationId, message)
       }, Effect.orDie)
 
+      const receipts = Effect.fn("MessageService.receipts")(
+        function* (actor: PersonId, messageId: MessageId) {
+          const { row } = yield* loadOwned(actor, messageId)
+          if (row.authorId !== actor)
+            return yield* new Forbidden({ message: "Only the author can see who read a message" })
+          // One query for every member. The state is the member's marks. A time is the first log row that reaches
+          // the seq: marks only move forward, so `at` rises with `seq` and ORDER BY seq LIMIT 1 is one index probe.
+          const rows = yield* sql<{
+            memberId: string
+            lastReadSeq: number
+            lastDeliveredSeq: number
+            deliveredAt: number | null
+            readAt: number | null
+          }>`
+            SELECT p.member_id, p.last_read_seq, p.last_delivered_seq,
+              (SELECT l.at FROM receipt_log l WHERE l.conversation_id = p.conversation_id
+                AND l.member_id = p.member_id AND l.kind = 'delivered' AND l.seq >= ${row.seq}
+                ORDER BY l.seq LIMIT 1) AS delivered_at,
+              (SELECT l.at FROM receipt_log l WHERE l.conversation_id = p.conversation_id
+                AND l.member_id = p.member_id AND l.kind = 'read' AND l.seq >= ${row.seq}
+                ORDER BY l.seq LIMIT 1) AS read_at
+            FROM participants p
+            WHERE p.conversation_id = ${row.conversationId} AND p.member_id <> ${actor}
+            ORDER BY p.member_id LIMIT ${MEMBER_CAP}`
+          // Log rows older than RECEIPT_TIMES_MS are pruned, so only a message inside the window has true times.
+          const timed = row.createdAt >= (yield* now) - RECEIPT_TIMES_MS
+          return rows.map((r) => ({
+            memberId: asMember(r.memberId),
+            state: (r.lastReadSeq >= row.seq
+              ? "read"
+              : r.lastDeliveredSeq >= row.seq
+                ? "delivered"
+                : "sent") as MessageReceipt["state"],
+            deliveredAt: timed ? r.deliveredAt : null,
+            readAt: timed ? r.readAt : null,
+          }))
+        },
+        Effect.catchTag("SqlError", Effect.die),
+      )
+
       const conversationOf = (messageId: MessageId) =>
         sql<{ conversationId: string }>`SELECT conversation_id FROM messages WHERE id = ${messageId}`.pipe(
           Effect.orDie,
@@ -484,6 +531,7 @@ export class MessageService extends Context.Service<
         react,
         list,
         thread,
+        receipts,
         conversationOf,
         setBody,
         rename,

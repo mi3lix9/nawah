@@ -90,6 +90,14 @@ export const handlers = Effect.gen(function* () {
     "chats.open": ({ personId }) => conversations.openChat(me, personId),
     "conversations.markRead": ({ conversationId, seq }) =>
       inConversation(conversationId).MarkRead({ actor: me, conversationId, seq }).pipe(dieCluster),
+    "conversations.markDelivered": ({ marks }) =>
+      Effect.forEach(
+        marks,
+        ({ conversationId, seq }) =>
+          inConversation(conversationId).MarkDelivered({ actor: me, conversationId, seq }).pipe(dieCluster),
+        { concurrency: 10, discard: true },
+      ),
+    "conversations.markAllDelivered": () => conversations.markAllDelivered(me),
     "conversations.typing": ({ conversationId }) =>
       conversations.require(conversationId, me).pipe(
         Effect.andThen(conversations.participantPersons(conversationId)),
@@ -122,6 +130,7 @@ export const handlers = Effect.gen(function* () {
       messages
         .conversationOf(messageId)
         .pipe(Effect.flatMap((c) => inConversation(c).Delete({ actor: me, messageId }).pipe(dieCluster))),
+    "messages.receipts": ({ messageId }) => messages.receipts(me, messageId),
     "messages.react": ({ messageId, emoji, on }) =>
       messages
         .conversationOf(messageId)

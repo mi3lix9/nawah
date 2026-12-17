@@ -134,7 +134,8 @@ All ids are branded strings (`Schema.String.pipe(Schema.brand("PersonId"))`), UU
 | **GroupMember** | groupId, memberId (PersonId or BotId), role `owner \| admin \| member`, joinedAt |
 | **Invite** | code (random 10 chars), groupId, createdBy, expiresAt, maxUses?, uses |
 | **Conversation** | id, kind `chat \| room \| bot-chat`, roomId?, createdAt |
-| **Participant** | conversationId, memberId, lastReadSeq, mutedUntil? |
+| **Participant** | conversationId, memberId, lastReadSeq, lastDeliveredSeq (≥ lastReadSeq, ≤ the conversation's last seq), mutedUntil? |
+| **ReceiptLog** | conversationId, memberId, kind `delivered \| read`, seq, at. One row each time a mark moves forward. **Kept 48 hours** (`RECEIPT_TIMES_MS`), then pruned |
 | **Message** | id, conversationId, seq (per conversation, gapless), authorId, body (text ≤ 8,000 chars), threadRootId?, alsoSentToRoom, mentions[], editedAt?, deletedAt?, createdAt, botTurnId? |
 | **Reaction** | messageId, memberId, emoji |
 | **Thread** | rootMessageId, replyCount, lastReplyAt, threadTitle? (1–120 chars, on the root; set by a member or by T3 Code's generated title, a member's name wins), participantIds (derived) |
@@ -213,6 +214,9 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 | `threads.list` | rootMessageId, before?, limit | Message[] |
 | `threads.rename` | rootMessageId, title \| null (any member; null clears) | Message (the root; pushes `MessageUpserted`) |
 | `conversations.markRead` | conversationId, seq | void |
+| `conversations.markDelivered` | marks `{ conversationId, seq }[]` (≤ 100; conversations I'm not in are skipped) | void |
+| `conversations.markAllDelivered` | – | void (delivered up to the last seq in every conversation I'm in) |
+| `messages.receipts` | messageId (author only) | MessageReceipt[] `{ memberId, state, deliveredAt?, readAt? }`, the other members |
 | `inbox.list` | before?, limit | InboxItem[] |
 | `inbox.markRead` | ids | void |
 | `connectors.list` | – | Connector[] (mine) |
@@ -227,6 +231,14 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 | `approvals.rules` / `approvals.removeRule` | botId / ruleId | ApprovalRule[] / void |
 | `events.subscribe` | – | **stream** of LiveEvent |
 
+Receipt rules (checks on my messages, "Read by"):
+- A member has two marks, `lastReadSeq ≤ lastDeliveredSeq ≤ lastSeq`. Marks only move forward and are clamped to `lastSeq`. Reading a message also delivers it.
+- **Delivered** means the member's app has the message: the app calls `conversations.markDelivered` for each live message and each conversation it loads, and `conversations.markAllDelivered` once after bootstrap (every conversation I'm in, every room of every Group, one statement). **Read** is `conversations.markRead`. Sending counts as reading what came before: the sender's own marks move inside the send's transaction.
+- A mark that moves publishes `ReceiptChanged` (the member's two marks) to the people who wrote the main-flow messages it newly covers. Only the newest 1,000 covered messages are searched for authors (a first mark on a huge conversation must not scan it; older authors have no check on screen). A mark that doesn't move publishes nothing.
+- The checks on a message are the weakest mark across the other members: one check = sent, two = delivered to all, filled = read by all. **A room's ✓✓ leaves Bots out** (a Bot reads only what it is asked about and would hold the checks back for ever); in a bot-chat the Bot counts.
+- A Bot is **delivered** while its computer is online: when a message lands in one of its conversations, and, when the connector says hello, in all of its conversations at once (`markAllDelivered` for the Bot). It has **read** a message when the turn that includes it starts.
+- `messages.receipts` (author only) lists every other member with a `state` (`sent | delivered | read`, always exact, from the member's marks) and `deliveredAt` / `readAt` from the ReceiptLog. Times exist only for a message younger than 48 hours, because older log rows are pruned (an hourly singleton job deletes rows with `at < now − 48 h`, 10,000 per statement); for an older message, or a state not reached, they are null.
+
 `events.subscribe` is the single live stream for a client. The server sends only events for conversations, Groups, Bots and inbox items the person can see.
 
 ### 7.3 LiveEvent
@@ -235,6 +247,7 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 message.created | message.updated | message.deleted | reaction.changed
 thread.updated (rootId, replyCount, lastReplyAt)
 conversation.read (conversationId, personId, seq)
+receipt.changed (conversationId, receipt)   // ReceiptChanged: a member's delivered and read marks, to the authors they cover
 conversation.added | conversation.removed
 group.updated | room.created | room.updated | member.joined | member.left
 presence.changed (memberId, presence, custom)
@@ -255,7 +268,7 @@ Every entity is an `Entity.make(name, [Rpc...])` with handlers in a Layer. Messa
 
 ### 8.1 `Conversation` (key: conversationId)
 
-- `Send`, `Edit`, `Delete`, `React`, `MarkRead`.
+- `Send`, `Edit`, `Delete`, `React`, `MarkRead`, `MarkDelivered`.
 - Serializes writes: assigns `seq`, writes the row, parses mentions, updates the thread counters, then publishes LiveEvents and InboxItems.
 - After a write it notifies `Bot` entities: every Bot mentioned, plus the Bot of a bot-chat, plus Bots with `replyIn = mention-or-reply` when the message is a reply in a thread where that Bot already answered.
 
@@ -284,6 +297,10 @@ Triggers are stored as `bot_turns` rows in state `queued`, so the queue survives
 - `Heartbeat(clientId)`, `Disconnect(clientId)`, `SetCustom`, `SetDnd`.
 - Online while any client sent a heartbeat in the last 60 s (heartbeat every 25 s). Away after 10 min without input (the client sends `idle: true`). DND and custom status are stored. A custom status with `until` clears itself on a timer.
 - Publishes `presence.changed` only on a real change.
+
+### 8.4 `ReceiptPruner` (singleton)
+
+One `Singleton` (not an entity): about hourly it deletes `receipt_log` rows older than 48 hours, 10,000 per statement. A failed round is logged and retried the next hour.
 
 ## 9. Nawah connector (`packages/connector`)
 
@@ -432,6 +449,7 @@ People and Bots share an `accounts` table (`id`, `kind` person or bot, `handle`,
 Indexes v0 needs:
 - `messages (conversation_id, seq)` unique; `messages (thread_root_id, seq)` partial where not null.
 - `participants (member_id)`, `group_members (member_id)`.
+- `receipt_log (conversation_id, member_id, kind, seq) include (at)` for `messages.receipts` (migration 0012); `receipt_log (at)` for the prune (migration 0013).
 - `inbox_items (person_id, created_at desc)` partial where `read_at is null`.
 - `bot_turns (bot_id, state)`; `approvals (bot_id, state)`.
 
@@ -453,7 +471,7 @@ Every list query is paged (limit ≤ 100) and scoped by the caller's membership.
 | Layer | Tests |
 |---|---|
 | contracts | schema round-trips, limits (body length, handle pattern) |
-| server services | `it.effect` with Testcontainers Postgres: send/edit/delete/react, seq is gapless under 50 concurrent sends, thread counters, mention parsing, unread and @ marker, inbox items, invites (expired, used up), presence timeouts, all deny tests from §13 |
+| server services | `it.effect` with Testcontainers Postgres: send/edit/delete/react, seq is gapless under 50 concurrent sends, thread counters, mention parsing, unread and @ marker, inbox items, invites (expired, used up), presence timeouts, receipts (marks only move forward, `markAllDelivered`, the 48 h prune, concurrent marks), all deny tests from §13 |
 | Bot entity | with a fake connector: queue order, one turn at a time, room context, streaming into one message, approval → decide → T3 decision mapping, Always-allow rule auto-accept, connector down → "off" and resume, stop |
 | connector | against a fake T3 RPC server built from `@t3tools/contracts`: create thread, dispatch, map events, respond, reconnect; one opt-in e2e against a real local T3 (`NAWAH_E2E_T3=1`) |
 | web | Effect UI update functions as pure tests; one Playwright run: two people chat, thread, mention, Bot reply with approval |
@@ -509,6 +527,8 @@ After v0, one slice per day: voice rooms, forums, Bot permissions, files, search
 7. **Markdown (2026-12-17):** messages are Markdown source, rendered as CommonMark + GFM and never as HTML. The composer styles it live, with a selection menu and a full editor (§10.3.1).
 8. **Thread names (2026-12-17):** a thread root can carry a name. Any member renames it (`threads.rename`); a T3 Code generated title names it only if no member did. Migration 0008.
 
+9. **Receipt times kept 48 hours (2026-12-17):** delivered and read marks are exact for ever, but the times behind "Read by" live in `receipt_log` for 48 hours only. Older messages show who read them without a time.
+
 ## 19. Drift from the stack contract (recorded, not silent)
 
 | Rat Stack says | v0 does | Why |
@@ -519,6 +539,7 @@ After v0, one slice per day: voice rooms, forums, Bot permissions, files, search
 | pnpm + Node | Bun | owner decision |
 | XState `6` + `@xstate/effect` for the Bot turn and connector session | `bots/turnMachine.ts`, a pure `(machine, event) → (machine, effects)` function with an exhaustive state × event unit test; the Bot entity runs the effects under one lock. The connector session is `ConnectorRegistry`, no machine | The turn is one small table, and a pure function is easier to test than an actor; XState can wrap it later without changing the entity |
 | `bot.stream` live event | the streamed reply is a `MessageUpserted` of the same message (contracts have no `bot.stream`) | one path for clients, the message list and the live stream agree |
+| `Conversation` entity serializes every write to a conversation (§8.1) | `conversations.markAllDelivered` and a Bot's catch-up run one SQL statement outside the entity | they span many conversations; the `participants` row lock keeps each mark monotonic, and the marks don't depend on `seq` assignment |
 | `Always allow` = "command prefix" | the exact request (tool + whole trimmed summary), never a prefix (§9.5) | a prefix or first-word rule would let `git commit …` allow `git push --force` |
 | `ConnectorOffline` to the client | `Invalid("Your computer is offline")`; `ConnectorOffline` is not in `ApiError` | contracts are frozen for this slice |
 | Entity passivation | the Bot entity's `maxIdleTime` is 12 hours instead of `Entity.keepAlive` while a turn waits | an approval can wait; a turn lost anyway becomes `interrupted` |

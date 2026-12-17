@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { afterEach, beforeEach, vi } from "vitest"
+import { RECEIPT_TIMES_MS, type LiveEvent } from "@nawah/contracts"
 import { FakeDb, FakeError } from "./db.ts"
 
 const refuses = (f: () => unknown, tag: FakeError["tag"], message?: RegExp) => {
@@ -234,6 +235,98 @@ describe("FakeDb Bot turns answer in a thread", () => {
     vi.runAllTimers()
     assert.isTrue(d.thread(q.id).replies.some((m) => m.kind === "bot-reply"))
     assert.isFalse(d.list(rel, null, 100).some((m) => m.kind === "bot-reply" && m.createdAt >= q.createdAt))
+  })
+})
+
+describe("FakeDb receipts", () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const setup = () => {
+    let t = 1_760_000_000_000
+    const d = new FakeDb(() => t)
+    const chat = d
+      .homeRows()
+      .flatMap((r) => (r.type === "conversation" && r.conversation.kind === "chat" ? [r] : []))[0]!
+    const other = chat.members.people[0]!.person.id as string
+    const events: Array<LiveEvent> = []
+    d.listen((e) => events.push(e))
+    const send = (body: string) =>
+      d.send({ conversationId: chat.conversation.id, body, clientId: body, threadRootId: null, alsoSentToRoom: false })
+    return {
+      d,
+      c: chat.conversation.id as string,
+      other,
+      events,
+      send,
+      tick: (ms: number) => ((t += ms), vi.advanceTimersByTime(ms)),
+    }
+  }
+
+  it("conversations.get lists every other member's marks, never mine", () => {
+    const { d, c, other } = setup()
+    const rs = d.conversationInfo(c).receipts
+    assert.deepStrictEqual(
+      rs.map((r) => r.memberId),
+      [other],
+    )
+    assert.isTrue(rs[0]!.deliveredSeq >= rs[0]!.readSeq)
+  })
+
+  it("the other person gets my message, then reads it, and ReceiptChanged says so", () => {
+    const { d, c, other, events, send, tick } = setup()
+    const m = send("are you there")
+    tick(500)
+    assert.strictEqual(d.conversationInfo(c).receipts[0]!.deliveredSeq, m.seq)
+    assert.isBelow(d.conversationInfo(c).receipts[0]!.readSeq, m.seq)
+    tick(2000)
+    assert.strictEqual(d.conversationInfo(c).receipts[0]!.readSeq, m.seq)
+    const changed = events.flatMap((e) => (e._tag === "ReceiptChanged" ? [e.receipt] : []))
+    assert.strictEqual(changed.at(-1)?.memberId, other)
+    assert.strictEqual(changed.at(-1)?.readSeq, m.seq)
+  })
+
+  it("messages.receipts gives each member's times, to the author only", () => {
+    const { d, other, send, tick } = setup()
+    const m = send("hello")
+    assert.deepStrictEqual(d.messageReceipts(m.id), [
+      { memberId: other as never, state: "sent", deliveredAt: null, readAt: null },
+    ])
+    tick(2000)
+    const [r] = d.messageReceipts(m.id)
+    assert.strictEqual(r!.state, "read")
+    assert.isNumber(r!.deliveredAt)
+    assert.isNumber(r!.readAt)
+    const theirs = d
+      .list(d.conversationInfo(m.conversationId).conversation.id, null, 100)
+      .find((x) => x.authorId === other)!
+    refuses(() => d.messageReceipts(theirs.id), "Forbidden")
+  })
+
+  it("after 48 h the state stays but the times are gone", () => {
+    const { d, send, tick } = setup()
+    const m = send("old news")
+    tick(2000)
+    tick(RECEIPT_TIMES_MS)
+    const [r] = d.messageReceipts(m.id)
+    assert.strictEqual(r!.state, "read")
+    assert.isNull(r!.deliveredAt)
+    assert.isNull(r!.readAt)
+  })
+
+  it("markAllDelivered marks every conversation I'm in up to its newest seq, rooms included", () => {
+    const { d, c, send } = setup()
+    const m = send("hi")
+    d.markAllDelivered()
+    assert.strictEqual(d.delivered.get(c)!.get(d.meId), m.seq)
+    const room = d.groupInfo("g_team").rooms[1]!.room.conversationId
+    assert.strictEqual(d.delivered.get(room)?.get(d.meId), d.list(room, null, 100).at(-1)?.seq ?? 0)
+  })
+
+  it("markDelivered keeps my mark and never moves it back", () => {
+    const { d, c } = setup()
+    d.markDelivered([{ conversationId: c, seq: 7 }])
+    d.markDelivered([{ conversationId: c, seq: 3 }])
+    assert.strictEqual(d.delivered.get(c)!.get(d.meId), 7)
   })
 })
 

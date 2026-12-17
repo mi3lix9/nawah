@@ -14,6 +14,7 @@ import {
   InvitePreview,
   LiveEvent,
   Message as ChatMessage,
+  MessageReceipt,
   Person,
   PersonWithStatus,
   ReplyIn,
@@ -111,6 +112,12 @@ const GroupMessages = {
 
 const ConversationMessages = {
   LoadedConversation: { view: ConversationView, messages: Schema.Array(ChatMessage) },
+  /** A preload finished; null when it failed. */
+  Preloaded: {
+    loaded: Schema.NullOr(Schema.Struct({ view: ConversationView, messages: Schema.Array(ChatMessage) })),
+  },
+  /** An older page of the open conversation, loaded to reach its first unread message. */
+  LoadedOlder: { conversationId: Schema.String, messages: Schema.Array(ChatMessage) },
   LoadedThread: { root: ChatMessage, replies: Schema.Array(ChatMessage) },
   ChangedDraft: { key: Schema.String, value: Schema.String },
   PressedComposerKey: { key: Schema.String, draftKey: Schema.String },
@@ -140,6 +147,12 @@ const ConversationMessages = {
   SubmittedThreadTitle: {},
   ClickedNewThread: {},
   ToggledMessageMenu: { messageId: Schema.String },
+  /** Right-click on a message: opens its menu (never closes it). */
+  OpenedMessageMenu: { messageId: Schema.String },
+  LoadedReadBy: { messageId: Schema.String, receipts: Schema.Array(MessageReceipt) },
+  ToggledReadBy: {},
+  /** The 1 s batch window for delivered marks ended. */
+  ElapsedAcks: {},
   ClickedEdit: { messageId: Schema.String },
   ChangedEdit: { body: Schema.String },
   SubmittedEdit: {},

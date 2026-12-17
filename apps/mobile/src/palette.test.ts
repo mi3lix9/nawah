@@ -62,6 +62,7 @@ describe("lookFor", () => {
         mention: t.mention,
         bubbleMe: t["bubble-me"],
         bubbleMeInk: t["bubble-me-ink"],
+        read: t["bubble-me-read"],
       })
       expect(l.bubble).toEqual({ colors: ["#0369a1", "#4f46e5"], start: { x: 0.5, y: 0 }, end: { x: 0.5, y: 1 } })
       // 135°: top left to bottom right.
