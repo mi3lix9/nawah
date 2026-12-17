@@ -153,6 +153,8 @@ export class GroupService extends Context.Service<
       sectionId: SectionId | null,
       position: number,
     ): Effect.Effect<Room, NotFound | Forbidden | Invalid>
+    /** Owner or admin; its messages go too. A Group keeps at least one room. */
+    deleteRoom(me: PersonId, roomId: RoomId): Effect.Effect<void, NotFound | Forbidden | Invalid>
     createInvite(
       me: PersonId,
       groupId: GroupId,
@@ -501,6 +503,31 @@ export class GroupService extends Context.Service<
         return toRoom({ ...room, sectionId, position })
       })
 
+      const deleteRoom = Effect.fn("GroupService.deleteRoom")(function* (me: PersonId, roomId: RoomId) {
+        const room = yield* roomGroup(roomId)
+        const groupId = room.groupId as GroupId
+        yield* requireRole(groupId, me, true)
+        const deleted = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              // Serializes with createRoom and other deletes, so two deletes can't remove the last two rooms.
+              yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR UPDATE`
+              const [{ n }] = (yield* sql<{ n: number }>`
+                SELECT count(*)::int AS n FROM rooms WHERE group_id = ${groupId}`) as [{ n: number }]
+              const gone = yield* sql`DELETE FROM rooms WHERE id = ${roomId} RETURNING id`
+              if (gone.length === 0) return false
+              if (n <= 1) return yield* new Invalid({ message: "A Group needs at least one room" })
+              // Messages, participants, receipts, bot turns and threads cascade from the conversation.
+              yield* sql`DELETE FROM inbox_items WHERE conversation_id = ${room.conversationId}`
+              yield* sql`DELETE FROM conversations WHERE id = ${room.conversationId}`
+              return true
+            }),
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die))
+        if (!deleted) return yield* new NotFound({ what: "room", id: roomId })
+        yield* publishChange(groupId)
+      })
+
       const createInvite = Effect.fn("GroupService.createInvite")(function* (
         me: PersonId,
         groupId: GroupId,
@@ -641,6 +668,7 @@ export class GroupService extends Context.Service<
         createRoom,
         updateRoom,
         moveRoom,
+        deleteRoom,
         createInvite,
         previewInvite,
         join,

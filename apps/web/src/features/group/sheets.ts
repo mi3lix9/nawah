@@ -149,7 +149,33 @@ const RoomSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "RoomSetting
         .attr("type", "submit")
         .disabled(s.name === "" || model.ui.busy.includes(Busy.saveRoom))
         .children(t("common.save")),
+      // The last room stays: a Group always has one.
+      (model.store.groups[s.groupId]?.rooms.length ?? 0) <= 1
+        ? null
+        : h.div.class("flex flex-col gap-1 border-t border-[var(--rule)] pt-4").children(
+            Button(h, "danger")
+              .attr("type", "button")
+              .disabled(model.ui.busy.includes(Busy.saveRoom))
+              .on("click", Message.ClickedDeleteRoom({ roomId: s.roomId }))
+              .children(Icon(h, "trash", 16), t("deleteRoom")),
+            h.p.class("text-xs text-[var(--muted)]").children(t("deleteRoomHint")),
+          ),
     )
+
+const DeleteRoomConfirm = (h: H, model: Model, s: Extract<Sheet, { _tag: "DeleteRoom" }>) =>
+  h.div.class("flex flex-col gap-4 p-5").children(
+    h.p
+      .attr("dir", "auto")
+      .class("text-sm text-[var(--ink-2)]")
+      .children(t("deleteRoomBody", { name: s.name })),
+    h.div.class("flex justify-end gap-2").children(
+      Button(h, "ghost").on("click", Message.ClosedSheet()).children(t("common.cancel")),
+      Button(h, "danger")
+        .disabled(model.ui.busy.includes(Busy.saveRoom))
+        .on("click", Message.ConfirmedDeleteRoom())
+        .children(Icon(h, "trash", 16), t("deleteRoom")),
+    ),
+  )
 
 const SectionSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "SectionSettings" }>) => {
   const busy = model.ui.busy.includes(Busy.saveSection)
@@ -209,7 +235,9 @@ const titleOf = (s: Sheet) =>
                         ? s.title
                         : s._tag === "Profile"
                           ? t("profile.title")
-                          : t("title.botSettings")
+                          : s._tag === "DeleteRoom"
+                            ? t("deleteRoom")
+                            : t("title.botSettings")
 
 const body = (h: H, model: Model, s: Sheet) => {
   switch (s._tag) {
@@ -243,6 +271,8 @@ const body = (h: H, model: Model, s: Sheet) => {
       return RoomSettings(h, model, s)
     case "SectionSettings":
       return SectionSettings(h, model, s)
+    case "DeleteRoom":
+      return DeleteRoomConfirm(h, model, s)
     case "AddRoom": {
       return h.form
         .class("flex flex-col gap-3 p-5")
@@ -289,7 +319,7 @@ export const SheetView = (h: H, model: Model) => {
     full,
   })
     .class(s?._tag === "ChangePassword" && "md:max-w-md")
-    .class(s?._tag === "DeleteThread" && "md:max-w-md")
+    .class((s?._tag === "DeleteThread" || s?._tag === "DeleteRoom") && "md:max-w-md")
     .class(s?._tag === "Status" && "md:max-w-[440px]")
     .class(s?._tag === "Profile" && "md:max-w-[420px]")
     .class(s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)]")

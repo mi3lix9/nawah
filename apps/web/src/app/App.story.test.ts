@@ -558,6 +558,63 @@ const settingsOpen = (m: Model): Model => ({
 /** What the server answers after a rename or a new photo. */
 const group = { id: "g_1", name: "Home", ownerId: "p_mama", photoUpdatedAt: T0 + 1, createdAt: 0 } as never
 
+describe("deleting rooms and Sections", () => {
+  const room = (n: number) => ({
+    id: `r_${n}`,
+    groupId: "g_1",
+    sectionId: null,
+    conversationId: `c_${n}`,
+    name: `room${n}`,
+    topic: null,
+    position: n,
+  })
+  const twoRooms =
+    (role: "admin" | "member") =>
+    (m: Model): Model => ({
+      ...m,
+      store: {
+        ...m.store,
+        groups: {
+          g_1: {
+            ...(familyView(role) as object),
+            rooms: [1, 2].map((n) => ({ room: room(n), unread: false, mentioned: false })),
+          } as never,
+        },
+      },
+    })
+
+  it("the sidebar's Delete section deletes it; a member can't", () => {
+    const s = signedIn(AppRoute.Home(), twoRooms("admin"))
+    s.send(Message.PickedDeleteSection({ groupId: "g_1", sectionId: "s_1" })).expectExact(
+      C.DeleteSection.make({ groupId: "g_1", sectionId: "s_1" }),
+    )
+    signedIn(AppRoute.Home(), twoRooms("member"))
+      .send(Message.PickedDeleteSection({ groupId: "g_1", sectionId: "s_1" }))
+      .expectNone()
+  })
+
+  it("someone deletes the room I'm in: I land on the Group", () => {
+    const s = signedIn(AppRoute.Room({ params: { groupId: "g_1", roomId: "r_2" } }), twoRooms("member"))
+    s.send(
+      Message.ReceivedEvent({
+        event: {
+          _tag: "GroupChanged",
+          group: (familyView("member") as { group: unknown }).group,
+          sections: [],
+          rooms: [room(1)],
+        } as never,
+      }),
+    )
+    assert.strictEqual(s.pending.length, 1)
+  })
+
+  it("a member can't open Delete room", () => {
+    const s = signedIn(AppRoute.Home(), twoRooms("member"))
+    s.send(Message.ClickedDeleteRoom({ roomId: "r_2" })).expectNone()
+    assert.isNull(s.model.ui.sheet)
+  })
+})
+
 describe("New popup and Escape", () => {
   it("New opens a popup over the current page; Escape closes it before the chat", () => {
     const chat = AppRoute.Conversation({ params: { conversationId: "c_1" } })

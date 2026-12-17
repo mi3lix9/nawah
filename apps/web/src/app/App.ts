@@ -408,6 +408,24 @@ const patchGroup = (
   return { ...model, store: applyLive(model.store, event, { openConversationId: openConversationId(model) }) }
 }
 
+/**
+ * After a Group's rooms change: a Group route whose first room changed opens the new one, and a room
+ * that's gone (deleted) falls back to its Group.
+ */
+const followRooms = (before: string | null, model: ModelT): Array<Cmd> => {
+  const route = model.route
+  if (route._tag === "Room") {
+    const view = model.store.groups[route.params.groupId]
+    return view && !view.rooms.some((r) => r.room.id === route.params.roomId)
+      ? [go(Nav.Group.replace({ params: { groupId: route.params.groupId } }))]
+      : []
+  }
+  const open = openConversationId(model)
+  return route._tag === "Group" && open && open !== before && !model.store.messages[open]
+    ? [C.OpenConversation.make({ conversationId: open })]
+    : []
+}
+
 const signedOut = (model: ModelT): ModelT => ({
   ...model,
   boot: "signed-out",
@@ -692,6 +710,7 @@ export const App = Html.component({
       }
       if (event._tag === "ThreadDeleted" && event.rootMessageId === openThread)
         model = { ...model, ui: { ...model.ui, threadRootId: null, threadMenu: false, threadRename: null } }
+      if (event._tag === "GroupChanged") cmds.push(...followRooms(open, model))
       if (event._tag === "MemberChanged") {
         // Conversation members aren't in the event: reload the Group's loaded rooms so names and counts catch up.
         const rooms = model.store.groups[event.member.groupId]?.rooms ?? []
@@ -1006,6 +1025,41 @@ export const App = Html.component({
         C.DeleteSection.make({ groupId: sheet.groupId, sectionId: sheet.sectionId }),
       )
       return $.set(r.model).run(...r.cmds)
+    },
+    PickedDeleteSection: ($, { groupId, sectionId }) => {
+      if (!canEditGroup($.model, groupId)) return $.model
+      const r = once(
+        { ...$.model, ui: { ...$.model.ui, rowMenu: null } },
+        Busy.saveSection,
+        C.DeleteSection.make({ groupId, sectionId }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    ClickedDeleteRoom: ($, { roomId }) => {
+      const view = Object.values($.model.store.groups).find((g) => g?.rooms.some((r) => r.room.id === roomId))
+      const room = view?.rooms.find((r) => r.room.id === roomId)?.room
+      if (!view || !room || view.me.role === "member") return $.model
+      return $.evolve({
+        ui: (u) => ({
+          ...u,
+          rowMenu: null,
+          sheet: Sheet.DeleteRoom({ groupId: view.group.id, roomId, name: room.name }),
+        }),
+      })
+    },
+    ConfirmedDeleteRoom: ($) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "DeleteRoom") return $.model
+      const r = once($.model, Busy.saveRoom, C.DeleteRoom.make({ groupId: sheet.groupId, roomId: sheet.roomId }))
+      return $.set(r.model).run(...r.cmds)
+    },
+    DeletedRoom: ($, { groupId, roomId }) => {
+      const view = $.model.store.groups[groupId]
+      const model = patchGroup(done($.model, Busy.saveRoom), groupId, {
+        rooms: view?.rooms.map((r) => r.room).filter((r) => r.id !== roomId) ?? [],
+      })
+      const sheet = model.ui.sheet?._tag === "DeleteRoom" ? null : model.ui.sheet
+      return $.set({ ...model, ui: { ...model.ui, sheet } }).run(...followRooms(openConversationId($.model), model))
     },
     SavedGroupLayout: ($, { groupId, busy }) => {
       const model = done($.model, busy)
