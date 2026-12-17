@@ -117,6 +117,8 @@ export const Sheet = UiSchema.TaggedEnum({
     icon: Schema.String,
     sectionId: Schema.String,
   },
+  /** Delete a room and its messages, after a confirm. */
+  DeleteRoom: { groupId: Schema.String, roomId: Schema.String, name: Schema.String },
   /** A new section (`sectionId` null) or one to rename or delete. */
   SectionSettings: { groupId: Schema.String, sectionId: Schema.NullOr(Schema.String), name: Schema.String },
   /** Photo, name, rooms and members. Owner and admins edit; `error` is the server's answer, shown inline. */

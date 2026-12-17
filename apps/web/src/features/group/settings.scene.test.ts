@@ -549,6 +549,30 @@ describe("rooms and sections in Group settings", () => {
     }),
   )
 
+  it.effect("an admin deletes a room from its settings, after a confirm", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ rooms: 2 }))
+      openRoomSettings(s as never, "plans")
+      s.click(HtmlLocator.role("button", { name: "Delete room" }))
+      const confirm = HtmlLocator.role("dialog", { name: "Delete room" })
+      s.expect(confirm).toHaveText(/#plans and every message in it/)
+      s.click(Locator.inside(confirm, HtmlLocator.role("button", { name: "Delete room" })))
+        .expectExact(C.DeleteRoom)
+        .resolve(C.DeleteRoom, Message.DeletedRoom({ groupId: "g1", roomId: "r2" }))
+      s.expect(confirm).toBeAbsent()
+    }),
+  )
+
+  it.effect("the last room has no Delete", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ rooms: 1 }))
+      openRoomSettings(s as never, "general")
+      s.expect(HtmlLocator.role("button", { name: "Delete room" })).toBeAbsent()
+    }),
+  )
+
   it.effect("a member sees the rooms as links, with no editing", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })

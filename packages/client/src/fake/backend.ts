@@ -110,6 +110,17 @@ export const fakeHandlers = (db: FakeDb) =>
           db.emitGroup(room.groupId)
           return next
         }),
+      "groups.deleteRoom": ({ roomId }) =>
+        run(() => {
+          const room = db.rooms.get(roomId)
+          if (!room) throw new FakeError("NotFound", "room")
+          db.requireRole(room.groupId, true)
+          if ([...db.rooms.values()].filter((r) => r.groupId === room.groupId).length <= 1)
+            throw new FakeError("Invalid", "A Group needs at least one room")
+          db.rooms.delete(roomId)
+          db.conversations.delete(room.conversationId)
+          db.emitGroup(room.groupId)
+        }),
       "groups.createInvite": ({ groupId, expiresInMs, maxUses }) =>
         run(() => db.createInvite(groupId, expiresInMs, maxUses)),
       "groups.previewInvite": ({ code }) => run(() => db.previewInvite(code)),

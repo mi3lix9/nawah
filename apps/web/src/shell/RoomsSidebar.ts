@@ -22,6 +22,9 @@ const RoomRow = (h: H, model: Model, view: GroupView, r: RoomWithUnread) => {
       r.unread ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
       { value: "copy", label: t("ctx.copyLink"), icon: "link" },
       view.me.role !== "member" ? { value: "settings", label: t("roomSettings"), icon: "gear", separated: true } : null,
+      view.me.role !== "member" && view.rooms.length > 1
+        ? { value: "delete", label: t("deleteRoom"), icon: "trash", danger: true }
+        : null,
     ] satisfies ReadonlyArray<ContextMenuItem | null>
   ).filter((i) => i !== null)
   return ContextMenu(h, {
@@ -38,7 +41,9 @@ const RoomRow = (h: H, model: Model, view: GroupView, r: RoomWithUnread) => {
           ? Message.ClickedCopyLink({ href })
           : v === "settings"
             ? Message.ClickedRoomSettings({ roomId: r.room.id })
-            : undefined,
+            : v === "delete"
+              ? Message.ClickedDeleteRoom({ roomId: r.room.id })
+              : undefined,
     view: (m, popup) =>
       h.li.key(r.room.id).children(
         m.contextTrigger(h.div.attr("tabindex", "-1").class("outline-none")).children(
@@ -76,6 +81,42 @@ const RoomRow = (h: H, model: Model, view: GroupView, r: RoomWithUnread) => {
         popup,
         SidebarThreads(h, model, view, r),
       ),
+  })
+}
+
+/** A Section's header: folds its rooms; for owner and admins, a right click edits or deletes it. */
+const SectionHead = (h: H, model: Model, view: GroupView, s: GroupView["sections"][number]) => {
+  const collapsed = model.ui.collapsedSections.includes(s.id)
+  const head = h.button
+    .attrs({ type: "button", "aria-expanded": collapsed ? "false" : "true" })
+    .class(
+      "flex w-full items-center gap-1 px-4 py-1.5 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase hover:text-[var(--ink)] rtl:normal-case rtl:tracking-normal",
+    )
+    .on("click", Message.ToggledSection({ sectionId: s.id }))
+    .children(
+      h.span.class(collapsed ? "-rotate-90 rtl:rotate-90" : "").children(Icon(h, "chevronDown", 14)),
+      h.span.attr("dir", "auto").children(s.name),
+    )
+  if (view.me.role === "member") return head
+  const id = `section-${s.id}`
+  return ContextMenu(h, {
+    key: id,
+    label: t("ctx.section"),
+    open: model.ui.rowMenu === id,
+    items: [
+      { value: "edit", label: t("ctx.editSection"), icon: "edit" },
+      { value: "delete", label: t("deleteSection"), icon: "trash", danger: true, separated: true },
+    ],
+    onOpen: Message.OpenedRowMenu({ id }),
+    onClose: Message.ClosedRowMenu(),
+    onPick: (v) =>
+      v === "edit"
+        ? Message.ClickedSectionSettings({ groupId: view.group.id, sectionId: s.id })
+        : v === "delete"
+          ? Message.PickedDeleteSection({ groupId: view.group.id, sectionId: s.id })
+          : undefined,
+    view: (m, popup) =>
+      h.div.children(m.contextTrigger(h.div.attr("tabindex", "-1").class("outline-none")).children(head), popup),
   })
 }
 
@@ -120,16 +161,7 @@ export const RoomsSidebar = (h: H, model: Model, view: GroupView) => {
             .key(s.id)
             .class("mb-2")
             .children(
-              h.button
-                .attrs({ type: "button", "aria-expanded": collapsed ? "false" : "true" })
-                .class(
-                  "flex w-full items-center gap-1 px-4 py-1.5 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase hover:text-[var(--ink)] rtl:normal-case rtl:tracking-normal",
-                )
-                .on("click", Message.ToggledSection({ sectionId: s.id }))
-                .children(
-                  h.span.class(collapsed ? "-rotate-90 rtl:rotate-90" : "").children(Icon(h, "chevronDown", 14)),
-                  h.span.attr("dir", "auto").children(s.name),
-                ),
+              SectionHead(h, model, view, s),
               collapsed ? null : h.ul.children(bySection(s.id).map((r) => RoomRow(h, model, view, r))),
             )
         }),

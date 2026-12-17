@@ -124,6 +124,11 @@ const GroupMessages = {
   ChangedSectionName: { value: Schema.String },
   SubmittedSection: {},
   ClickedDeleteSection: {},
+  /** From the sidebar's Section menu; its rooms stay, so no confirm. */
+  PickedDeleteSection: { groupId: Schema.String, sectionId: Schema.String },
+  ClickedDeleteRoom: { roomId: Schema.String },
+  ConfirmedDeleteRoom: {},
+  DeletedRoom: { groupId: Schema.String, roomId: Schema.String },
   /** A room or section was saved: back to Group settings. */
   SavedGroupLayout: { groupId: Schema.String, busy: Schema.String },
   SubmittedRoom: {},

@@ -291,9 +291,15 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       const view = store.groups[event.group.id]
       if (!view) return { ...store, home }
       const known = new Map(view.rooms.map((r) => [r.room.id as string, r]))
+      // A deleted room's Inbox items go with it on the server, without an event; the badge counts `store.inbox`.
+      const kept = new Set(event.rooms.map((r) => r.conversationId as string))
+      const gone = new Set(view.rooms.map((r) => r.room.conversationId as string).filter((c) => !kept.has(c)))
       return {
         ...store,
         home,
+        inbox: gone.size
+          ? store.inbox.filter((i) => i.conversationId === null || !gone.has(i.conversationId))
+          : store.inbox,
         groups: {
           ...store.groups,
           [event.group.id]: {
