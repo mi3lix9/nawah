@@ -396,7 +396,7 @@ Expo (React Native) with the web's phone layout (§10.3), sharing `packages/clie
 | Change server | Sign-in → **Change server**: the address must answer `GET /api/info` with `{ app: "nawah" }` within 5 s. No scheme means https, then http once if https is unreachable |
 | Account | (server, person). Signing in again to the same pair updates it; the same person on another server is another account |
 | Labels | Default server: the person's name. Other servers: name · server name (`NAWAH_SERVER_NAME`), or the host when it has none |
-| Switch, add, sign out | **Me → Accounts**. Sign out ends that account's server session (best effort) and keeps the others; the next one becomes active |
+| Switch, add, sign out | **Settings → Accounts**. Sign out ends that account's server session (best effort) and keeps the others; the next one becomes active |
 | Session ended | When a server refuses an account's session, that account is removed and the app returns to the chat list |
 | Invites | `nawah://join/<code>?server=<url>`. For a server with another account here: switch to it; with none: sign in there, then the invite opens |
 
