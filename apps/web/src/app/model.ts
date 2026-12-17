@@ -1,7 +1,7 @@
 import { ConnectorLink, ConversationMembers, Invite, InvitePreview, PersonWithStatus, ReplyIn } from "@nawah/contracts"
 import { Schema } from "effect"
 import { UiSchema } from "effect/ui"
-import { emptyStore, Store } from "../client/store.ts"
+import { emptyStore, Store } from "@nawah/client"
 import { AppRoute } from "./route.ts"
 
 export const Theme = Schema.Literals(["light", "dark", "system"])

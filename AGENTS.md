@@ -14,15 +14,16 @@ Before writing Effect code, read `node_modules/effect/AGENTS.md` and the matchin
 ## Layout
 
 ```
-packages/contracts   schemas, NawahRpcs, ConnectorRpcs. Imports only effect. The only shared code.
+packages/contracts   schemas, NawahRpcs, ConnectorRpcs. Imports only effect.
+packages/client      NawahClient (real + in-memory fake), store, selectors, form rules; used by the web app
 packages/connector   nawah-connector CLI: talks to the local T3 server and to the Nawah server
-packages/ui          tokens and Effect UI primitives
+packages/ui          tokens, Effect UI primitives, name helpers
 apps/server          Nawah server (Bun): src/<domain>/ folders
 apps/web             Effect UI app (Vite), runs in a browser and as a T3 custom frontend
 specs/               product specs
 ```
 
-- Server, web and connector import `@nawah/contracts`, never each other.
+- Shared code lives only in `packages/contracts`, `packages/client` and `packages/ui`. Apps and the connector import those, never each other.
 - One service per file: `export class X extends Context.Service<X, {...}>()("@nawah/<pkg>/<domain>/X")` with a static `layer`, and `X.test.ts` next to it.
 - Errors that cross the wire are the tagged errors in `packages/contracts/src/errors.ts` (plus `ConnectorRevoked` in `connector.ts`, for the connector socket).
 - Use `Effect.fn("Service.method")` for service methods, `Schema` for every parse of outside data.

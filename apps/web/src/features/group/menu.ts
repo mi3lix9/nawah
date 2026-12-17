@@ -2,7 +2,7 @@ import { IconButton, Menu, MenuItem } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import type { Model } from "../../app/model.ts"
-import type { GroupView } from "../../client/store.ts"
+import type { GroupView } from "@nawah/client"
 
 type H = Html.H<Message>
 

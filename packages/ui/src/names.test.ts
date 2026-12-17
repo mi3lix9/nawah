@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { colorFor, dotLabel, initials } from "./primitives.ts"
+import { colorFor, dotLabel, initials } from "./names.ts"
 
 describe("primitives", () => {
   it.effect("initials take the first and last word", () =>

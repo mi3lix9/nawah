@@ -7,15 +7,17 @@ flowchart TB
   contracts["packages/contracts<br/>schemas · errors · NawahRpcs · ConnectorRpcs"]
   server["apps/server<br/>Bun · Postgres · Cluster"]
   web["apps/web<br/>Effect UI · Vite"]
+  client["packages/client<br/>NawahClient · store · fake"]
   connector["packages/connector<br/>nawah-connector CLI"]
   ui["packages/ui<br/>tokens · primitives"]
   server --> contracts
-  web --> contracts
+  client --> contracts
+  web --> client
   connector --> contracts
   web --> ui
 ```
 
-The rule: server, web and connector import `@nawah/contracts`, **never each other**. `contracts` imports only `effect`. Only the connector speaks T3's protocol, through schemas it vendors in `packages/connector/src/t3/schema.ts` (T3's own contracts package is private).
+The rule: shared code lives only in `packages/contracts`, `packages/client` and `packages/ui`; apps and the connector import those, **never each other**. `contracts` imports only `effect`. Only the connector speaks T3's protocol, through schemas it vendors in `packages/connector/src/t3/schema.ts` (T3's own contracts package is private).
 
 ## 🖥️ Server (`apps/server/src/<domain>/`)
 
@@ -93,6 +95,6 @@ Postgres schema, one migration per change, in `apps/server/src/db/migrations/`. 
 
 ## 🖼️ Web app
 
-Effect UI. Each feature owns a Model, Messages, `update` and Commands. Commands call the RPC client, and views read the model. One app-level store holds the session, home list, open conversation and the live-event reducer. A fake in-memory backend (`apps/web/src/fake/`) lets the app and its Playwright tests run without a server.
+Effect UI. Each feature owns a Model, Messages, `update` and Commands. Commands call the RPC client, and views read the model. One app-level store holds the session, home list, open conversation and the live-event reducer. The client itself lives in `packages/client` so other apps can share it: `NawahClient` (`layerReal(url, tokens)`, with token storage injected per app), the store and live-event reducer, selectors and form rules. A fake in-memory backend (`packages/client/src/fake/`) lets the app and its Playwright tests run without a server.
 
 Next: [Testing](09-testing.md)

@@ -14,6 +14,7 @@ Read in `apps/server/src/config/ServerConfig.ts`. Each has a local default.
 | `DATABASE_URL` | `postgres://nawah:nawah@localhost:5433/nawah` | Postgres connection string |
 | `WEB_ORIGINS` | `http://localhost:4411` | Comma-separated origins allowed by CORS. `t3code://app` is always added |
 | `PUBLIC_URL` | `http://localhost:4410` | The address connectors dial. It is shown in the connect command |
+| `NAWAH_SERVER_NAME` | unset | This server's name, from `GET /api/info`. Clients may show it to tell servers apart |
 
 ## 🌐 Web app and connector settings
 
@@ -64,6 +65,7 @@ bun src/main.ts           # same as `bun run start`; `bun run dev` adds --watch
 | `GET /rpc?ticket=…` (WebSocket) | The client API, `NawahRpcs` |
 | `GET /connector` (WebSocket) | The connector API, `ConnectorRpcs`. Authenticated by the connector token in `Authorization: Bearer` |
 | `POST /api/connectors/claim` | Exchanges a link code for a connector token |
+| `GET /api/info` | `{ "app": "nawah", "name": <NAWAH_SERVER_NAME or null> }`, no auth. Lets a client check an address is a Nawah server |
 | `GET /healthz` | Liveness |
 
 The server does not serve the built web app. Serve `apps/web/dist` with any static host, or use Vite (`bun run dev`).

@@ -3,7 +3,7 @@
 import { Conflict, Forbidden, Invalid, NawahRpcs, NotFound, type LiveEvent } from "@nawah/contracts"
 import { Effect, Layer, Queue, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
-import { type Call, NawahClient, type NawahClientShape } from "../client/NawahClient.ts"
+import { type Call, NawahClient, type NawahClientShape } from "../NawahClient.ts"
 import { FakeDb, FakeError } from "./db.ts"
 
 const toApiError = (e: unknown) => {

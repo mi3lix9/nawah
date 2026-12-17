@@ -21,7 +21,7 @@ import {
 } from "@nawah/contracts"
 import { Schema } from "effect"
 import { UiSchema } from "effect/ui"
-import { ConversationView, GroupView } from "../client/store.ts"
+import { ConversationView, GroupView } from "@nawah/client"
 import { AppRoute } from "./route.ts"
 import { ClearAfter, NewKind, Theme } from "./model.ts"
 

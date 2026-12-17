@@ -3,7 +3,7 @@ import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model } from "../../app/model.ts"
 import { botOwnerId } from "../../app/select.ts"
-import { sameId } from "../../client/live.ts"
+import { sameId } from "@nawah/client"
 import { Composer, MessageList, MessageRow, PendingRow } from "../conversation/view.ts"
 import { pendingIn, threadKey } from "../conversation/update.ts"
 

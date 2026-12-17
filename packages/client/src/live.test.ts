@@ -1,7 +1,7 @@
 import type { Approval, Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { FakeDb } from "../fake/db.ts"
+import { FakeDb } from "./fake/db.ts"
 import { applyLive, expireTyping } from "./live.ts"
 import { emptyStore, type Store } from "./store.ts"
 

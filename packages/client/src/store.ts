@@ -19,7 +19,8 @@ import {
   T3Project,
   TurnStep,
 } from "@nawah/contracts"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+import type { Call } from "./NawahClient.ts"
 
 /** A Group as the rooms sidebar shows it. */
 export const GroupView = Schema.Struct({
@@ -120,3 +121,29 @@ export const groupOfConversation = (
   }
   return null
 }
+
+/** Everything the shell needs after sign-in and after every reconnect. */
+export const bootstrap = (call: Call) =>
+  Effect.all(
+    {
+      me: call("me.get", {}),
+      home: call("home.list", {}),
+      approvals: call("approvals.pending", {}),
+      inbox: call("inbox.list", { beforeCreatedAt: null, limit: 50 }),
+      bots: call("bots.list", {}),
+      connectors: call("connectors.list", {}),
+    },
+    { concurrency: "unbounded" },
+  )
+export type Bootstrap = Effect.Success<ReturnType<typeof bootstrap>>
+
+export const applyBootstrap = (s: Store, r: Bootstrap): Store => ({
+  ...s,
+  me: r.me,
+  home: r.home,
+  inbox: r.inbox,
+  bots: r.bots,
+  connectors: r.connectors,
+  approvals: { ...s.approvals, ...Object.fromEntries(r.approvals.map((a) => [a.id, a])) },
+  botStatus: { ...s.botStatus, ...Object.fromEntries(r.bots.map((b) => [b.bot.id, b.status])) },
+})

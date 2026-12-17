@@ -6,11 +6,13 @@ import { Command } from "effect/ui"
 import {
   type ApiPayload,
   type ApiTag,
+  bootstrap,
   type ClientFailure,
+  customStatus,
   describeFailure,
   NawahClient,
   Offline,
-} from "../client/NawahClient.ts"
+} from "@nawah/client"
 import { writePref } from "../client/session.ts"
 import { Message } from "./messages.ts"
 import { Busy, ClearAfter, Theme } from "./model.ts"
@@ -63,7 +65,7 @@ const orMissing = <A>(id: string, effect: Effect.Effect<A, ClientFailure>, f: (a
 export const Restore = Command.make("Restore", {}, () =>
   Effect.gen(function* () {
     const client = yield* NawahClient
-    return Message.Restored({ person: yield* client.restore })
+    return Message.Restored({ person: yield* client.restore.pipe(Effect.orElseSucceed(() => null)) })
   }),
 )
 
@@ -103,22 +105,7 @@ export const SignOut = Command.make("SignOut", {}, () =>
 )
 
 /** Everything the shell needs after sign-in and after every reconnect. */
-export const Bootstrap = Command.make("Bootstrap", {}, () =>
-  orFailed(
-    Effect.all(
-      {
-        me: call("me.get", {}),
-        home: call("home.list", {}),
-        approvals: call("approvals.pending", {}),
-        inbox: call("inbox.list", { beforeCreatedAt: null, limit: 50 }),
-        bots: call("bots.list", {}),
-        connectors: call("connectors.list", {}),
-      },
-      { concurrency: "unbounded" },
-    ),
-    (r) => Message.Bootstrapped(r),
-  ),
-)
+export const Bootstrap = Command.make("Bootstrap", {}, () => orFailed(bootstrap(call), (r) => Message.Bootstrapped(r)))
 
 /** SPEC §8.3: keeps me online. A missed beat is harmless; the next one is 25 s away. */
 export const Heartbeat = Command.make("Heartbeat", { args: { clientId: Id, idle: Schema.Boolean } }, (args) =>
@@ -371,14 +358,6 @@ export const MarkInboxRead = Command.make("MarkInboxRead", { args: { ids: Schema
 
 // ---- me ------------------------------------------------------------------------
 
-const clearAfterMs: Record<ClearAfter, number | null> = {
-  never: null,
-  "30m": 30 * 60_000,
-  "1h": 3_600_000,
-  "4h": 4 * 3_600_000,
-  today: null,
-}
-
 export const SetStatus = Command.make(
   "SetStatus",
   {
@@ -392,19 +371,7 @@ export const SetStatus = Command.make(
   },
   (a) =>
     Effect.gen(function* () {
-      const now = yield* Clock.currentTimeMillis
-      const endOfDay = new Date(now)
-      endOfDay.setHours(23, 59, 59, 999)
-      const ms = clearAfterMs[a.clearAfter]
-      const until = a.clearAfter === "today" ? endOfDay.getTime() : ms === null ? undefined : now + ms
-      const custom =
-        a.clear || (a.emoji === "" && a.text === "")
-          ? null
-          : {
-              ...(a.emoji ? { emoji: a.emoji } : {}),
-              ...(a.text ? { text: a.text } : {}),
-              ...(until !== undefined ? { until } : {}),
-            }
+      const custom = customStatus(a, yield* Clock.currentTimeMillis)
       return yield* orFailed(call("me.setStatus", { custom, dnd: a.dnd }), (status) => Message.SavedStatus({ status }))
     }),
 )

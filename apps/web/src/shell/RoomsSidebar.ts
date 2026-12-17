@@ -5,7 +5,7 @@ import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
 import { AppRoute, roomHref } from "../app/route.ts"
 import { openConversationId, orderedRooms } from "../app/select.ts"
-import type { GroupView } from "../client/store.ts"
+import type { GroupView } from "@nawah/client"
 import { GroupMenu, GroupMenuButton } from "../features/group/menu.ts"
 
 type H = Html.H<Message>
