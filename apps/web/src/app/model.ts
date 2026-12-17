@@ -75,6 +75,8 @@ export const AuthForm = Schema.Struct({
   /** A failure that names no field. */
   error: Schema.NullOr(Schema.String),
   busy: Schema.Boolean,
+  /** The new account's name while its celebration plays (right after sign-up), else null. */
+  celebrate: Schema.NullOr(Schema.String),
 })
 export type AuthForm = typeof AuthForm.Type
 
@@ -97,6 +99,7 @@ export const emptyAuth: AuthForm = {
   errors: {},
   error: null,
   busy: false,
+  celebrate: null,
 }
 
 /** Group settings tabs; Members is the default. */

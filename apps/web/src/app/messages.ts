@@ -57,6 +57,8 @@ const AuthMessages = {
   /** Sign in, sign-up Next, or Create account. */
   SubmittedAuth: {},
   SignedIn: { person: Person },
+  /** The celebration after sign-up ran out, or was clicked or dismissed with Escape. */
+  EndedCelebration: {},
   FailedAuth: { reason: Schema.String, field: Schema.optionalKey(AuthField) },
   ClickedSignOut: {},
   SignedOut: {},

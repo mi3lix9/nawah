@@ -14,6 +14,9 @@ export const storyTap = (x: number, width: number, rtl: boolean): -1 | 1 =>
 export const storyStep = (index: number, delta: number, count: number) =>
   Math.min(count - 1, Math.max(0, index + delta))
 
+/** Only a new account gets the celebration, and not under reduce motion. */
+export const celebrates = (mode: "sign-in" | "sign-up", reduceMotion: boolean) => mode === "sign-up" && !reduceMotion
+
 /** The sign-up step that holds a field. */
 export const stepOf = (field: SignUpField): 1 | 2 => (field === "email" || field === "password" ? 1 : 2)
 
@@ -44,3 +47,7 @@ export const formErrors = (e: unknown): { readonly fields: FieldErrors; readonly
   e instanceof AuthError && firstBad(e.fields) !== null
     ? { fields: e.fields, general: null }
     : { fields: {}, general: e instanceof Error ? e.message : String(e) }
+
+/** What Back does: during the celebration the account exists, so it goes on into the app; else a step back. */
+export const backAction = (celebrating: boolean, stage: string, step: 1 | 2): "app" | "step1" | "welcome" =>
+  celebrating ? "app" : stage === "sign-up" && step === 2 ? "step1" : "welcome"

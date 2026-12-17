@@ -1,5 +1,16 @@
 import { describe, expect, it } from "@effect/vitest"
-import { AuthError, firstBad, formErrors, fromAuthFailed, pick, stepOf, storyStep, storyTap } from "./logic.ts"
+import {
+  backAction,
+  AuthError,
+  celebrates,
+  firstBad,
+  formErrors,
+  fromAuthFailed,
+  pick,
+  stepOf,
+  storyStep,
+  storyTap,
+} from "./logic.ts"
 
 describe("story", () => {
   it("a tap on the start third goes back, elsewhere goes on", () => {
@@ -56,5 +67,24 @@ describe("auth errors", () => {
     const e = new AuthError({ email: "Enter your email.", password: "Too short." })
     expect(e.message).toBe("Enter your email. Too short.")
     expect(formErrors(e).fields).toEqual({ email: "Enter your email.", password: "Too short." })
+  })
+})
+
+describe("celebration", () => {
+  it("plays after a sign-up only", () => {
+    expect(celebrates("sign-up", false)).toBe(true)
+    expect(celebrates("sign-in", false)).toBe(false)
+  })
+  it("is skipped under reduce motion", () => {
+    expect(celebrates("sign-up", true)).toBe(false)
+  })
+})
+
+describe("backAction", () => {
+  it("during the celebration Back goes on into the app (the account exists)", () => {
+    expect(backAction(true, "sign-up", 2)).toBe("app")
+    expect(backAction(false, "sign-up", 2)).toBe("step1")
+    expect(backAction(false, "sign-up", 1)).toBe("welcome")
+    expect(backAction(false, "sign-in", 1)).toBe("welcome")
   })
 })
