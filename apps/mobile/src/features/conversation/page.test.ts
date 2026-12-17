@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest"
-import { pageHeight, pageNavigation } from "./page.ts"
+import { pageMessage, pageNavigation } from "./page.ts"
 
 describe("pageNavigation", () => {
   it("allows only the first load, of our page at about:blank", () => {
@@ -30,10 +30,20 @@ describe("pageNavigation", () => {
   })
 })
 
-describe("pageHeight", () => {
-  it("takes a height message, clamped", () => {
-    assert.strictEqual(pageHeight(JSON.stringify({ type: "nawah:html-height", height: 512.4 })), 512)
-    assert.strictEqual(pageHeight(JSON.stringify({ type: "nawah:html-height", height: 1e9 })), 2000)
+describe("pageMessage", () => {
+  it("takes a height message, clamped, and the leave message", () => {
+    assert.deepStrictEqual(pageMessage(JSON.stringify({ type: "nawah:html-height", height: 512.4 })), {
+      type: "height",
+      height: 512,
+    })
+    assert.deepStrictEqual(pageMessage(JSON.stringify({ type: "nawah:html-height", height: 1e9 })), {
+      type: "height",
+      height: 2000,
+    })
+    assert.deepStrictEqual(pageMessage(JSON.stringify({ type: "nawah:html-leave", token: "" })), {
+      type: "leave",
+      token: "",
+    })
   })
 
   it("ignores anything else", () => {
@@ -45,6 +55,6 @@ describe("pageHeight", () => {
       JSON.stringify({ type: "other", height: 400 }),
       JSON.stringify({ type: "nawah:html-height", height: "400" }),
     ])
-      assert.isNull(pageHeight(data), data)
+      assert.isNull(pageMessage(data), data)
   })
 })

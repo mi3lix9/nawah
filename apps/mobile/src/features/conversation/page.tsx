@@ -1,5 +1,5 @@
 // A Bot's page (a "bot-html" message) in a locked-down WebView: the web's `features/bot/page.ts` on the phone.
-import { HTML_HEIGHT, sandboxedHtml } from "@nawah/client"
+import { HTML_HEIGHT, pageLeaveGuard, sandboxedHtml } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { useMemo, useState } from "react"
 import { Modal, Pressable, StyleSheet, Text, useColorScheme, View } from "react-native"
@@ -8,7 +8,7 @@ import { WebView } from "react-native-webview"
 import { Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
-import { pageHeight, pageNavigation } from "./page.ts"
+import { pageMessage, pageNavigation } from "./page.ts"
 
 /**
  * The page in an opaque about:blank origin with no app bridge, storage, cookies, cache, files or new windows; the
@@ -18,14 +18,29 @@ import { pageHeight, pageNavigation } from "./page.ts"
 const PageView = ({ m, full }: { m: Message; full: boolean }) => {
   const scheme = useColorScheme() === "dark" ? "dark" : "light"
   const html = useMemo(() => sandboxedHtml(m.body, scheme, "webview"), [m.body, scheme])
-  const allow = useMemo(pageNavigation, [html])
+  // Bumped when the page leaves anyway (Android lets a navigation through when the JS thread is slow to answer
+  // `onShouldStartLoadWithRequest`): a new WebView shows it again from its source once, then it is emptied.
+  const [load, setLoad] = useState(0)
+  const [gone, setGone] = useState(false)
+  const leave = useMemo(pageLeaveGuard, [html])
+  const allow = useMemo(pageNavigation, [html, load])
   const [height, setHeight] = useState<number>(HTML_HEIGHT.initial)
+  if (gone) return <View style={[s.web, full ? s.full : { height }]} />
   return (
     <WebView
+      // A new WebView per theme too: swapping the source in place would unload our page and read as it leaving.
+      key={`${scheme}:${load}`}
       source={{ html, baseUrl: "about:blank" }}
       originWhitelist={["*"]}
       onShouldStartLoadWithRequest={(r) => allow(r.url)}
-      onMessage={(e) => setHeight((h) => pageHeight(e.nativeEvent.data) ?? h)}
+      onMessage={(e) => {
+        const msg = pageMessage(e.nativeEvent.data)
+        if (msg?.type === "height") setHeight(msg.height)
+        else if (msg?.type === "leave") {
+          if (leave() === "restore") setLoad((n) => n + 1)
+          else setGone(true)
+        }
+      }}
       setSupportMultipleWindows={false}
       javaScriptCanOpenWindowsAutomatically={false}
       allowFileAccess={false}

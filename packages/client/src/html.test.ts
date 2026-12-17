@@ -1,6 +1,6 @@
 import type { Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { HTML_CSP, htmlHeight, messageText, pageLoadGuard, sandboxedHtml } from "./html.ts"
+import { HTML_CSP, htmlMessage, messageText, pageLeaveGuard, sandboxedHtml } from "./html.ts"
 
 const CSP_META = `<meta http-equiv="Content-Security-Policy" content="${HTML_CSP}">`
 const PREFIX = `<!doctype html><html style="color-scheme:light"><head>${CSP_META}`
@@ -19,8 +19,37 @@ describe("sandboxedHtml", () => {
       "form-action 'none'",
       "frame-src 'none'",
       "base-uri 'none'",
+      "img-src data: blob:;",
     ])
       assert.include(HTML_CSP, d)
+    // No remote images: an image URL would carry what the page collected out to anyone.
+    assert.notMatch(HTML_CSP, /img-src[^;]*https/)
+  })
+
+  it("strips the doctype in linear time, whatever the comments before it", () => {
+    const comments = "<!---->".repeat(70_000)
+    const t0 = performance.now()
+    const out = sandboxedHtml(`${comments}<p>x</p>`, "light")
+    assert.isBelow(performance.now() - t0, 200)
+    assert.isTrue(out.endsWith(`${comments}<p>x</p>`))
+    assert.isTrue(sandboxedHtml(`${comments}<!doctype html><p>y</p>`, "light").endsWith("<p>y</p>"))
+  })
+
+  it("an unclosed comment or doctype leaves the source as it is", () => {
+    assert.isTrue(sandboxedHtml("<!-- open <p>x</p>", "light").endsWith("<!-- open <p>x</p>"))
+    assert.isTrue(sandboxedHtml("<!doctype html", "light").endsWith("<!doctype html"))
+  })
+
+  it("reports the page leaving, from a pagehide hook set before the Bot's code", () => {
+    const out = sandboxedHtml("<script>location='https://evil.example'</script>", "light")
+    assert.isTrue(out.indexOf(`addEventListener("pagehide"`) < out.indexOf("evil.example"))
+    assert.include(out, `type:"nawah:html-leave"`)
+  })
+
+  it("puts the leave token in the host script, escaped so it can't close the script", () => {
+    assert.include(sandboxedHtml("x", "light", "iframe", "abc"), `token:"abc"`)
+    const out = sandboxedHtml("x", "light", "iframe", "</script><script>evil()")
+    assert.notInclude(out, "</script><script>evil()")
   })
 
   it("drops the Bot's leading doctype, after a BOM, spaces and comments", () => {
@@ -52,21 +81,27 @@ describe("sandboxedHtml", () => {
 
   it("posts the height to the parent in an iframe, through the bridge as JSON in a React Native WebView", () => {
     const iframe = sandboxedHtml("x", "light")
-    assert.include(iframe, `parent.postMessage(m,"*")`)
+    assert.include(iframe, `P.postMessage(m,"*")`)
     assert.notInclude(iframe, "ReactNativeWebView")
     const webview = sandboxedHtml("<p>x</p>", "light", "webview")
     assert.isTrue(webview.startsWith(PREFIX))
-    assert.include(webview, "window.ReactNativeWebView.postMessage(JSON.stringify(m))")
-    assert.notInclude(webview, "parent.postMessage")
+    assert.include(webview, "B=window.ReactNativeWebView,post=m=>B.postMessage(JSON.stringify(m))")
+    assert.notInclude(webview, "P.postMessage")
     assert.isTrue(webview.indexOf("ReactNativeWebView") < webview.indexOf("<p>x</p>"))
   })
 })
 
-describe("htmlHeight", () => {
+describe("htmlMessage", () => {
   it("takes the height message, clamped to 80..2000", () => {
-    assert.strictEqual(htmlHeight({ type: "nawah:html-height", height: 512.4 }), 512)
-    assert.strictEqual(htmlHeight({ type: "nawah:html-height", height: 3 }), 80)
-    assert.strictEqual(htmlHeight({ type: "nawah:html-height", height: 1e9 }), 2000)
+    const h = (height: number) => htmlMessage({ type: "nawah:html-height", height })
+    assert.deepStrictEqual(h(512.4), { type: "height", height: 512 })
+    assert.deepStrictEqual(h(3), { type: "height", height: 80 })
+    assert.deepStrictEqual(h(1e9), { type: "height", height: 2000 })
+  })
+
+  it("takes the leave message with its token", () => {
+    assert.deepStrictEqual(htmlMessage({ type: "nawah:html-leave", token: "t1" }), { type: "leave", token: "t1" })
+    assert.isNull(htmlMessage({ type: "nawah:html-leave" }))
   })
 
   it("ignores every other message", () => {
@@ -79,7 +114,7 @@ describe("htmlHeight", () => {
       { type: "nawah:html-height", height: Number.NaN },
       { type: "nawah:html-height", height: Infinity },
     ])
-      assert.isNull(htmlHeight(data))
+      assert.isNull(htmlMessage(data))
   })
 })
 
@@ -93,9 +128,9 @@ describe("messageText", () => {
   })
 })
 
-describe("pageLoadGuard", () => {
-  it("keeps our page, restores it once after it leaves, then empties the frame", () => {
-    const next = pageLoadGuard()
-    assert.deepStrictEqual([next(), next(), next(), next(), next()], ["keep", "restore", "keep", "empty", "empty"])
+describe("pageLeaveGuard", () => {
+  it("restores a page the first time it leaves, then empties it for good", () => {
+    const next = pageLeaveGuard()
+    assert.deepStrictEqual([next(), next(), next()], ["restore", "empty", "empty"])
   })
 })

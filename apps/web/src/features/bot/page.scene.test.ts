@@ -8,7 +8,7 @@ import { App } from "../../app/App.ts"
 import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { ackComposers } from "../conversation/editor.testing.ts"
-import { GuardPage } from "./page.ts"
+import { GuardPage, pageToken } from "./page.ts"
 
 const ali = {
   person: {
@@ -118,7 +118,7 @@ describe("A Bot's HTML page", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, withFlow([ask, page, quoting]))
-      s.expectMount(frame, GuardPage({ fit: true }))
+      s.expectMount(frame, GuardPage({ fit: true, token: pageToken("m_p", "dark", false) }))
       s.expect(frame).toHaveAttribute("sandbox", "allow-scripts")
       s.expect(frame).toHaveAttribute("srcdoc", startsWith(csp))
       s.expect(frame).toHaveAttribute("referrerpolicy", "no-referrer")
@@ -133,14 +133,14 @@ describe("A Bot's HTML page", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, withFlow([ask, page]))
-      s.expectMount(frame, GuardPage({ fit: true }))
+      s.expectMount(frame, GuardPage({ fit: true, token: pageToken("m_p", "dark", false) }))
       s.click(Locator.inside(card, HtmlLocator.role("button", { name: "Open full screen" })))
       const dialog = HtmlLocator.role("dialog", { name: "Test report" })
       const full = Locator.inside(dialog, Locator.tag("iframe"))
       s.expect(full).toHaveAttribute("sandbox", "allow-scripts")
       s.expect(full).toHaveAttribute("srcdoc", startsWith(csp))
       // Full screen is guarded too: a page that navigates away is restored, then emptied.
-      s.expectMount(full, GuardPage({ fit: false }))
+      s.expectMount(full, GuardPage({ fit: false, token: pageToken("m_p", "dark", true) }))
     }),
   )
 })

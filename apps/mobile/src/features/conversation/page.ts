@@ -1,5 +1,5 @@
 // Pure rules for a Bot's page in a React Native WebView. The view is `page.tsx`.
-import { htmlHeight } from "@nawah/client"
+import { htmlMessage, type HtmlMessage } from "@nawah/client"
 
 /**
  * Whether a Bot's page WebView may load a URL: only its own first load (our HTML, at about:blank). Every later one
@@ -15,10 +15,10 @@ export const pageNavigation = () => {
   }
 }
 
-/** The height a page reported through the WebView bridge (a JSON string), clamped; null for anything else. */
-export const pageHeight = (data: string): number | null => {
+/** A message from the page's host script through the WebView bridge (a JSON string); null for anything else. */
+export const pageMessage = (data: string): HtmlMessage | null => {
   try {
-    return htmlHeight(JSON.parse(data))
+    return htmlMessage(JSON.parse(data))
   } catch {
     return null
   }

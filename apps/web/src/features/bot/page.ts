@@ -1,5 +1,5 @@
 import type { Message as ChatMessage } from "@nawah/contracts"
-import { HTML_HEIGHT, HTML_SANDBOX, htmlHeight, pageLoadGuard, sandboxedHtml } from "@nawah/client"
+import { HTML_HEIGHT, HTML_SANDBOX, htmlMessage, pageLeaveGuard, sandboxedHtml } from "@nawah/client"
 import { Icon } from "@nawah/ui"
 import { Effect, Schema, Stream } from "effect"
 import { Mount } from "effect/ui"
@@ -11,41 +11,41 @@ import { schemeOf } from "../settings/theme.ts"
 
 type H = Html.H<Message>
 
+/** Unguessable by a page: part of each frame's leave token, so no other window can empty or reload a frame. */
+const SALT = crypto.randomUUID()
+
+/** A frame's leave token: one per page, theme and place (card or full screen). */
+export const pageToken = (messageId: string, scheme: string, full: boolean) =>
+  `${SALT}:${messageId}:${scheme}:${full ? "full" : "card"}`
+
 /**
- * Guards a Bot's iframe. Keeps it on its srcdoc: a page that navigates its frame (leaving the CSP behind) is
- * restored once, then emptied. With `fit`, sizes the frame to the height its page reports; only messages whose
- * source is this iframe's own window count. Reports nothing to the Model.
+ * Guards a Bot's iframe, from what its host script reports: a height only from this iframe's own window, a leave
+ * only with this frame's token (it arrives after the page is gone, with no source). A page that leaves (it navigated, out from under its CSP) is shown again from its source once, then emptied
+ * for good. With `fit`, sizes the frame to the height the page reports. Reports nothing to the Model.
  */
 export const GuardPage = Mount.makeStream(
   "GuardPage",
-  { args: { fit: Schema.Boolean } },
-  (node: HTMLIFrameElement, { fit }) =>
+  { args: { fit: Schema.Boolean, token: Schema.String } },
+  (node: HTMLIFrameElement, { fit, token }) =>
     Stream.callback<never>(
       Effect.fnUntraced(function* () {
         const doc = node.srcdoc
-        const guard = pageLoadGuard()
-        const onLoad = () => {
-          const next = guard()
-          if (next === "restore") node.srcdoc = doc
-          else if (next === "empty") {
-            node.removeEventListener("load", onLoad)
-            node.removeAttribute("srcdoc")
-            node.src = "about:blank"
+        const leave = pageLeaveGuard()
+        const onMessage = (e: MessageEvent) => {
+          const m = htmlMessage(e.data)
+          const own = e.source !== null && e.source === node.contentWindow
+          if (m?.type === "height" && own && fit) node.style.height = `${m.height}px`
+          else if (m?.type === "leave" && m.token === token && (own || e.source === null)) {
+            if (leave() === "restore") node.srcdoc = doc
+            else {
+              removeEventListener("message", onMessage)
+              node.removeAttribute("srcdoc")
+              node.src = "about:blank"
+            }
           }
         }
-        const onMessage = (e: MessageEvent) => {
-          if (e.source === null || e.source !== node.contentWindow) return
-          const height = htmlHeight(e.data)
-          if (height !== null) node.style.height = `${height}px`
-        }
-        node.addEventListener("load", onLoad)
-        if (fit) addEventListener("message", onMessage)
-        yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            node.removeEventListener("load", onLoad)
-            removeEventListener("message", onMessage)
-          }),
-        )
+        addEventListener("message", onMessage)
+        yield* Effect.addFinalizer(() => Effect.sync(() => removeEventListener("message", onMessage)))
       }),
     ),
 )
@@ -55,16 +55,20 @@ export const GuardPage = Mount.makeStream(
  * Nawah's cookies, storage, DOM or server; the CSP in its srcdoc blocks its network calls.
  */
 export const PageFrame = (h: H, model: Model, m: ChatMessage, full: boolean) => {
+  const scheme = schemeOf(model)
+  const token = pageToken(m.id, scheme, full)
   const frame = h.iframe
+    // A theme change makes a new frame (and a new guard), so the guard never sees our own reload as the page leaving.
+    .key(`page-${scheme}`)
     .attrs({
       sandbox: HTML_SANDBOX,
-      srcdoc: sandboxedHtml(m.body, schemeOf(model)),
+      srcdoc: sandboxedHtml(m.body, scheme, "iframe", token),
       referrerpolicy: "no-referrer",
       loading: "lazy",
       title: m.ref ?? "",
     })
     .class("block w-full border-0 bg-transparent", full && "min-h-0 flex-1")
-    .onMount(GuardPage({ fit: !full }).pipe(Mount.map(() => Message.Ignored())))
+    .onMount(GuardPage({ fit: !full, token }).pipe(Mount.map(() => Message.Ignored())))
   return full ? frame : frame.style({ height: `${HTML_HEIGHT.initial}px` })
 }
 
