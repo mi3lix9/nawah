@@ -1,4 +1,5 @@
 import { AuthFailed } from "@nawah/client"
+import type { Person } from "@nawah/contracts"
 import { setLocale } from "@nawah/ui"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
@@ -10,6 +11,7 @@ import * as C from "../../app/commands.ts"
 import { Message } from "../../app/messages.ts"
 import { initialModel } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
+import { PlayLottie } from "./lottie.ts"
 
 const props = {
   sessionId: "s1",
@@ -21,12 +23,32 @@ const props = {
   route: AppRoute.Home(),
 } as const
 
-const scene = HtmlScene.make(App, props).pipe(
-  Effect.map((s) => {
-    s.given({ ...initialModel(props), boot: "signed-out" })
-    return s
-  }),
-)
+/** The slide's animation as the view asks for it. */
+const slideAnimation = (name: string, o: { playing?: boolean; still?: boolean } = {}) =>
+  PlayLottie({ src: `/onboarding/${name}.lottie`, loop: true, playing: o.playing ?? true, still: o.still ?? false })
+
+const sceneWith = (auth: Partial<ReturnType<typeof initialModel>["auth"]> = {}) =>
+  HtmlScene.make(App, props).pipe(
+    Effect.map((s) => {
+      const model = initialModel(props)
+      s.given({ ...model, boot: "signed-out", auth: { ...model.auth, ...auth } })
+      return s.expectMount(slideAnimation("s1-chats", { still: auth.still ?? false }))
+    }),
+  )
+const scene = sceneWith()
+
+const person = {
+  id: "p_ali",
+  handle: "ali",
+  displayName: "Ali",
+  avatarColor: "#0f766e",
+  photoUpdatedAt: null,
+  createdAt: 0,
+} as unknown as Person
+/** The signed-in app's chat list. */
+const app = Locator.attr("data-pane", "list")
+const once = (name: string) =>
+  PlayLottie({ src: `/onboarding/${name}.lottie`, loop: false, playing: true, still: false })
 
 const title = (name: string) => HtmlLocator.role("heading", { name })
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name })
@@ -95,7 +117,77 @@ describe("Welcome story", () => {
       s.click(button("I have an account")).expect(title("Welcome back")).toExist()
       s.click(button("Show password"))
       s.expect(button("Hide password")).toHaveAttribute("aria-pressed", "true")
-      s.click(button("Back")).expect(title("Chats and Groups")).toExist()
+      s.click(button("Back")).expectMount(slideAnimation("s1-chats")).expect(title("Chats and Groups")).toExist()
+    }),
+  )
+})
+
+describe("Welcome story animations", () => {
+  it.effect("each slide plays its own animation, paused while the story is paused", () =>
+    Effect.gen(function* () {
+      const s = yield* scene
+      s.expect(Locator.attr("data-lottie", "s1-chats")).toExist()
+      s.click(button("Next")).expectMount(slideAnimation("s2-threads"))
+      s.expect(Locator.attr("data-lottie", "s2-threads")).toExist()
+      s.expect(Locator.attr("data-lottie")).toHaveCount(1)
+      s.fireDocument("keydown", { key: " " }).expectMount(slideAnimation("s2-threads", { playing: false }))
+      s.fireDocument("keydown", { key: " " }).expectMount(slideAnimation("s2-threads"))
+      s.fire(button("Next"), "pointerdown", {}).expectMount(slideAnimation("s2-threads", { playing: false }))
+    }),
+  )
+
+  it.effect("with reduced motion the animation shows a still frame", () =>
+    Effect.gen(function* () {
+      const s = yield* sceneWith({ still: true })
+      s.click(button("Next")).expectMount(slideAnimation("s2-threads", { still: true }))
+    }),
+  )
+})
+
+describe("Celebration after sign-up", () => {
+  const signUp = (s: HtmlScene.Steps<typeof App>) => {
+    toStep2(s).type(box("Display name"), "Ali").click(button("Create account"))
+    return s.expectExact(C.SignUp).resolve(C.SignUp, Message.SignedIn({ person }))
+  }
+
+  it.effect("plays after Create account, then the app shows on its own or on a click", () =>
+    Effect.gen(function* () {
+      const s = signUp(yield* scene)
+      s.expect(title("Welcome, Ali!")).toExist()
+      s.expectMount(once("celebrate-confetti")).expectMount(once("celebrate-success"))
+      assert.include(s.subscriptions, "celebration")
+      s.click(title("Welcome, Ali!")).expect(title("Welcome, Ali!")).toBeAbsent()
+      assert.notInclude(s.subscriptions, "celebration")
+      s.expect(app).toExist()
+    }),
+  )
+
+  it.effect("Escape skips it", () =>
+    Effect.gen(function* () {
+      const s = signUp(yield* scene)
+      s.expectMount(once("celebrate-confetti")).expectMount(once("celebrate-success"))
+      s.fireDocument("keydown", { key: "Escape" }).expect(title("Welcome, Ali!")).toBeAbsent()
+    }),
+  )
+
+  it.effect("not after sign in", () =>
+    Effect.gen(function* () {
+      const s = yield* scene
+      s.click(button("I have an account"))
+        .type(box("Email"), "ali@example.com")
+        .type(HtmlLocator.label("Password"), "correct horse")
+        .click(button("Sign in"))
+      s.expectExact(C.SignIn).resolve(C.SignIn, Message.SignedIn({ person }))
+      s.expect(title("Welcome, Ali!")).toBeAbsent()
+      s.expect(app).toExist()
+    }),
+  )
+
+  it.effect("not with reduced motion", () =>
+    Effect.gen(function* () {
+      const s = signUp(yield* sceneWith({ still: true }))
+      s.expect(title("Welcome, Ali!")).toBeAbsent()
+      s.expect(app).toExist()
     }),
   )
 })

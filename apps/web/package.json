@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-arabic": "5",
+    "@lottiefiles/dotlottie-web": "0.83.2",
     "@nawah/client": "workspace:*",
     "@nawah/contracts": "workspace:*",
     "@nawah/ui": "workspace:*",

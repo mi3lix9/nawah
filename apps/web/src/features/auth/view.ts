@@ -1,11 +1,12 @@
 // Signed out: a story-style welcome (4 slides), sign in, and sign up in two steps.
 import { normalizeHandle } from "@nawah/contracts"
-import { Avatar, Badge, Button, Icon, StatusDot } from "@nawah/ui"
-import type { View } from "effect/ui"
+import { Button, Icon } from "@nawah/ui"
+import { Mount } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { type AuthField, type AuthForm, type Model, STORY_MS, STORY_SLIDES } from "../../app/model.ts"
 import { t } from "../../i18n.ts"
+import { PlayLottie } from "./lottie.ts"
 
 type H = Html.H<Message>
 
@@ -14,125 +15,24 @@ export const AuthFieldRef = Html.ref("Auth.field", "input")
 const input =
   "h-11 w-full rounded-md border bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)] aria-[invalid=true]:border-[var(--danger)]"
 
-/** A grey line standing in for text in the slide mock-ups. */
-const bar = (h: H, width: string, tone = "bg-[var(--rule-strong)]") =>
-  h.span.class("block h-2 rounded-full", tone).style({ width })
+const LOTTIES = ["s1-chats", "s2-threads", "s3-bot", "s4-approve"]
 
-const bubble = (h: H, mine: boolean, widths: ReadonlyArray<string>) =>
-  h.div
-    .class(
-      "flex max-w-[75%] flex-col gap-1.5 rounded-2xl px-3 py-2.5",
-      mine ? "self-end bg-[var(--accent)] [&>span]:bg-white/60" : "self-start bg-[var(--surface)]",
-    )
-    .style({ width: "100%" })
-    .children(...widths.map((w) => bar(h, w)))
-
-const mock = (h: H, ...children: ReadonlyArray<View.Content<Message, any>>) =>
-  h.div
-    .class(
-      "flex w-full max-w-[300px] flex-col gap-3 rounded-2xl border border-[var(--rule)] bg-[var(--bg)] p-4 shadow-[var(--shadow)]",
-    )
-    .attr("aria-hidden", "true")
-    .children(...children)
-
-const visuals: ReadonlyArray<(h: H) => View.Content<Message, any>> = [
-  // Chats and Groups
-  (h) =>
-    mock(
-      h,
-      h.div
-        .class("flex items-center gap-2")
-        .children(
-          Avatar(h, { name: "N", color: "#2c7dac", shape: "square", size: 32 }),
-          h.div.class("flex flex-1 flex-col gap-1.5").children(bar(h, "55%"), bar(h, "35%", "bg-[var(--rule)]")),
-        ),
-      h.div
-        .class("flex flex-col gap-1")
-        .children(
-          ...["60%", "45%", "52%"].map((w, i) =>
-            h.div
-              .class("flex items-center gap-2 rounded-md px-2 py-1.5", i === 0 && "bg-[var(--surface)]")
-              .children(Icon(h, "hash", 14), bar(h, w)),
-          ),
-        ),
-      bubble(h, false, ["80%", "50%"]),
-      bubble(h, true, ["70%"]),
-    ),
-  // Threads and mentions
-  (h) =>
-    mock(
-      h,
-      h.div
-        .class("flex gap-2")
-        .children(
-          Avatar(h, { name: "S", color: "#7c3aed", size: 32 }),
-          h.div.class("flex flex-1 flex-col gap-1.5 pt-1").children(bar(h, "40%"), bar(h, "90%"), bar(h, "65%")),
-        ),
-      h.div
-        .class("ms-5 flex flex-col gap-3 border-s-2 border-[var(--rule)] ps-4")
-        .children(
-          h.div
-            .class("flex items-center gap-2")
-            .children(
-              Avatar(h, { name: "A", color: "#1a8478", size: 24 }),
-              Badge(h, { tone: "mention", label: "" }),
-              bar(h, "45%"),
-            ),
-          h.div
-            .class("flex items-center gap-2")
-            .children(Avatar(h, { name: "M", color: "#b15f26", size: 24 }), bar(h, "60%")),
-        ),
-      h.div
-        .class("flex items-center gap-1.5 text-[var(--accent)]")
-        .children(Icon(h, "thread", 14), bar(h, "25%", "bg-[var(--accent)]")),
-    ),
-  // Bots on your own computer
-  (h) =>
-    mock(
-      h,
-      h.div
-        .class("flex flex-col items-center gap-3 py-2")
-        .children(
-          Avatar(h, { name: "Bot", color: "#6c61df", size: 72, bot: true, ring: "working" }),
-          h.span
-            .class(
-              "inline-flex items-center gap-1.5 rounded-full border border-[var(--rule)] bg-[var(--surface)] px-3 py-1 text-xs font-medium",
-            )
-            .children(StatusDot(h, "working", 8), Icon(h, "laptop", 14), t("thisComputer")),
-        ),
-      h.div
-        .class("flex items-center gap-2 rounded-md bg-[var(--surface)] px-3 py-2 font-mono")
-        .children(Icon(h, "terminal", 14), bar(h, "70%")),
-    ),
-  // You stay in control
-  (h) =>
-    mock(
-      h,
-      h.div
-        .class("flex items-center gap-2")
-        .children(
-          Avatar(h, { name: "Bot", color: "#6c61df", size: 32, bot: true }),
-          h.div.class("flex flex-1 flex-col gap-1.5").children(bar(h, "50%"), bar(h, "80%", "bg-[var(--rule)]")),
-        ),
-      h.div
-        .class("flex items-center gap-2 rounded-md bg-[var(--surface)] px-3 py-2")
-        .children(Icon(h, "shield", 14), bar(h, "65%")),
-      h.div
-        .class("flex gap-2")
-        .children(
-          h.span
-            .class(
-              "flex h-9 flex-1 items-center justify-center rounded-md bg-[var(--accent)] text-sm font-medium text-[var(--accent-ink)]",
-            )
-            .children(t("approval.allowOnce")),
-          h.span
-            .class(
-              "flex h-9 flex-1 items-center justify-center rounded-md border border-[var(--rule)] text-sm font-medium text-[var(--danger)]",
-            )
-            .children(t("approval.deny")),
-        ),
-    ),
-]
+/** The slide's animation on a light tile, so its baked-in colours read in dark mode too. One player, for the slide on
+ * screen. */
+const SlideAnimation = (h: H, a: AuthForm) =>
+  h.div.class("rounded-[28px] bg-[#f4f4f5] p-3 transition-opacity", a.paused && "opacity-85").children(
+    h.canvas
+      .attrs({ "aria-hidden": "true", "data-lottie": LOTTIES[a.slide]! })
+      .class("block size-[min(250px,34dvh)]")
+      .onMount(
+        PlayLottie({
+          src: `/onboarding/${LOTTIES[a.slide]}.lottie`,
+          loop: true,
+          playing: !a.paused,
+          still: a.still,
+        }).pipe(Mount.map(() => Message.Ignored())),
+      ),
+  )
 
 const slideText = [
   ["onboard.s1.title", "onboard.s1.body"],
@@ -186,7 +86,7 @@ const Welcome = (h: H, a: AuthForm) => {
               "aria-roledescription": "slide",
               "aria-label": t("onboard.step", { n: a.slide + 1, total: STORY_SLIDES }),
             })
-            .children(visuals[a.slide]!(h)),
+            .children(SlideAnimation(h, a)),
           h.div
             .class("px-6 pb-4 text-center")
             .children(
@@ -388,3 +288,25 @@ export const AuthView = (h: H, model: Model) => {
     .class("flex h-full items-stretch justify-center overflow-y-auto bg-[var(--surface)] md:items-center md:p-4")
     .children(a.stage === "welcome" ? Welcome(h, a) : a.stage === "sign-in" ? SignIn(h, a) : SignUp(h, a))
 }
+
+const once = (h: H, name: string, className: string) =>
+  h.canvas
+    .attrs({ "aria-hidden": "true", "data-lottie": name })
+    .class(className)
+    .onMount(
+      PlayLottie({ src: `/onboarding/${name}.lottie`, loop: false, playing: true, still: false }).pipe(
+        Mount.map(() => Message.Ignored()),
+      ),
+    )
+
+/** Right after Create account: confetti and a check over "Welcome, {name}!", then the app (on its own, or on a click). */
+export const Celebration = (h: H, name: string) =>
+  h.main
+    .attrs({ role: "status", "aria-live": "polite" })
+    .class("relative flex h-full flex-col items-center justify-center overflow-hidden bg-[var(--bg)] px-6")
+    .on("click", Message.EndedCelebration())
+    .children(
+      once(h, "celebrate-confetti", "pointer-events-none absolute inset-0 size-full"),
+      once(h, "celebrate-success", "relative size-[220px]"),
+      h.h1.class("enter-rise relative text-center text-2xl font-bold").children(t("onboard.welcome", { name })),
+    )

@@ -437,6 +437,8 @@ const go = <C extends Command.Command<any, any>>(cmd: C) => Command.asNoop(cmd)
 /** The welcome story plays until its last slide has run, unless held, paused or the system asks for less motion. */
 /** A press held this long only pauses the story; shorter is a tap. */
 const STORY_HOLD_MS = 250
+/** How long the celebration after sign-up plays before the app shows. */
+const CELEBRATION_MS = 2400
 
 const storyPlays = ({ boot, auth: a }: ModelT) =>
   boot === "signed-out" &&
@@ -559,11 +561,13 @@ export const App = Html.component({
         C.SignUp.make({ email: a.email, password: a.password, handle: a.handle, displayName: a.displayName }),
       )
     },
-    SignedIn: ($) =>
+    SignedIn: ($, { person }) =>
       $.evolve({
         boot: "signed-in",
         auth: (a) => ({
           ...a,
+          // A new account gets a moment of celebration first, unless the system asks for less motion.
+          celebrate: a.stage === "sign-up" && !a.still ? person.displayName : null,
           stage: "sign-in",
           step: 1,
           busy: false,
@@ -573,6 +577,7 @@ export const App = Html.component({
           error: null,
         }),
       }),
+    EndedCelebration: ($) => $.evolve({ auth: (a) => ({ ...a, celebrate: null }) }),
     FailedAuth: ($, { reason, field }) =>
       field
         ? showAuthErrors($, { ...$.model.auth, busy: false }, { [field]: reason })
@@ -789,6 +794,7 @@ export const App = Html.component({
         C.SaveThreadWidth.make({ width: $.model.ui.threadWidth }),
       ),
     PressedEscape: ($) => {
+      if ($.model.auth.celebrate !== null) return $.evolve({ auth: (a) => ({ ...a, celebrate: null }) })
       const u = $.model.ui
       if (u.accountMenu) return $.evolve({ ui: { ...u, accountMenu: false } })
       if (u.threadMenu) return $.evolve({ ui: { ...u, threadMenu: false } })
@@ -2249,6 +2255,11 @@ export const App = Html.component({
     HtmlSubscription.onMediaQuery("(prefers-reduced-motion: reduce)", (still) =>
       Message.ChangedReducedMotion({ still }),
     ),
+    model.auth.celebrate !== null &&
+      Subscription.make(
+        "celebration",
+        Stream.fromEffect(Effect.sleep(CELEBRATION_MS)).pipe(Stream.map(() => Message.EndedCelebration())),
+      ),
     storyPlays(model) && HtmlSubscription.onAnimationFrame((delta) => Message.TickedStory({ delta })),
     HtmlSubscription.keySequences([
       { key: "Escape", message: Message.PressedEscape(), whileTyping: true },
