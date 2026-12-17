@@ -32,10 +32,11 @@ export default defineRailway(() => {
       buildCommand: "bun run --cwd apps/web build",
       watchPatterns: ["/apps/web/**", "/packages/client/**", "/packages/contracts/**", "/packages/ui/**", "/bun.lock"],
     },
-    start: "bunx serve@14.2.4 --single --listen tcp://0.0.0.0:$PORT apps/web/dist",
+    // --config is relative to dist: apps/web/serve.json (index.html no-cache, hashed assets cached).
+    start: "bunx serve@14.2.4 --single --config ../serve.json --listen tcp://0.0.0.0:$PORT apps/web/dist",
     healthcheck: "/",
     env: {
-      // Read when the web app is built: redeploy `web` after the server's domain changes.
+      // Read when the web app is built: rebuild `web` (`railway redeploy --from-source`) after the server's domain changes.
       VITE_NAWAH_URL: "https://${{server.RAILWAY_PUBLIC_DOMAIN}}",
     },
   })
