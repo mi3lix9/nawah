@@ -70,7 +70,14 @@ export default function ProfilePage() {
           <Button
             label="Save"
             disabled={busy || trimmed === "" || trimmed === me.person.displayName}
-            onPress={() => run(() => session.call("me.update", { displayName: trimmed }), "Name saved")}
+            onPress={() =>
+              run(
+                () =>
+                  // Saved: the field follows my name again, so a rename on another device shows here.
+                  session.call("me.update", { displayName: trimmed }).then((p) => (setName(null), p)),
+                "Name saved",
+              )
+            }
           />
         </Inset>
       </Group>
