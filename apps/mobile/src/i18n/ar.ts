@@ -91,6 +91,7 @@ export const mobileAr: Translation<typeof mobileEn> = {
   "format.numbered": "قائمة مرقّمة",
   "body.newMessages": "رسائل جديدة",
   "message.quote": "ردّ على {name}: {text}",
+  "page.onWeb": "افتح هذه الصفحة على الويب",
   "emoji.keyboard": "لوحة المفاتيح",
   "emoji.backspace": "حذف",
   "message.byAt": "{name}، {time}",

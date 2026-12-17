@@ -78,6 +78,7 @@ export const mobileEn = {
   "format.numbered": "Numbered list",
   "body.newMessages": "New messages",
   "message.quote": "Reply to {name}: {text}",
+  "page.onWeb": "Open this page on the web",
   "emoji.keyboard": "Keyboard",
   "emoji.backspace": "Delete",
   "message.byAt": "{name}, {time}",

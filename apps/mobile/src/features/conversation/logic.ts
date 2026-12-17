@@ -7,6 +7,7 @@ import {
   directory,
   firstUnread,
   mentionsBot,
+  messageText,
   QUESTION_BODY,
   needsOlder,
   runningTurn,
@@ -266,7 +267,7 @@ export const repliesWords = (n: number) => t("replies.count", { count: n })
 export const threadName = (root: Message | undefined, fallback: string) =>
   root?.threadTitle ??
   (root?.deletedAt === null
-    ? root.body
+    ? messageText(root)
         .split("\n")
         .map((l) => l.trim())
         .find((l) => l !== "")
@@ -290,9 +291,15 @@ export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim()
 /** A reply's quote block: who wrote the quoted message and its one-line excerpt, or "Message deleted". */
 export const replyQuote = (store: Store, r: ReplyTo) => ({
   name: whoOf(directory(store), r.authorId).name,
-  text: r.deleted ? t("message.deleted") : oneLine(r.excerpt),
+  text: r.deleted ? t("message.deleted") : oneLine(pageTitleOf(store, r.id) ?? r.excerpt),
   deleted: r.deleted,
 })
+
+/** A loaded "bot-html" message's "📄 title", so a quote never shows its HTML, whatever the excerpt says. */
+const pageTitleOf = (store: Store, id: string) => {
+  const m = [...Object.values(store.messages), ...Object.values(store.threads)].flat().find((x) => x.id === id)
+  return m?.kind === "bot-html" ? messageText(m) : null
+}
 
 /** Where a message sits in the inverted list's data (newest first), or -1 when it isn't loaded. */
 export const rowIndexOf = (newestFirst: ReadonlyArray<Row>, messageId: string) =>

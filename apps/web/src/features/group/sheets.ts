@@ -15,6 +15,8 @@ import { RoomGlyph, RoomIconPicker } from "./header.ts"
 import { t } from "../../i18n.ts"
 import { DeleteThreadConfirm } from "../thread/threads.ts"
 import { ProfileView } from "../conversation/profile.ts"
+import { PageFrame } from "../bot/page.ts"
+import { findMessage } from "../conversation/update.ts"
 
 type H = Html.H<Message>
 
@@ -203,9 +205,11 @@ const titleOf = (s: Sheet) =>
                     ? t("mySettings.changePassword")
                     : s._tag === "PhotoView"
                       ? s.name
-                      : s._tag === "Profile"
-                        ? t("profile.title")
-                        : t("title.botSettings")
+                      : s._tag === "HtmlPage"
+                        ? s.title
+                        : s._tag === "Profile"
+                          ? t("profile.title")
+                          : t("title.botSettings")
 
 const body = (h: H, model: Model, s: Sheet) => {
   switch (s._tag) {
@@ -219,6 +223,10 @@ const body = (h: H, model: Model, s: Sheet) => {
       return PhotoLightbox(h, model, s.key, s.name)
     case "Profile":
       return ProfileView(h, model, s.id)
+    case "HtmlPage": {
+      const m = findMessage(model, s.messageId)
+      return m?.kind === "bot-html" ? PageFrame(h, model, m, true) : null
+    }
     case "ConfirmRevoke":
       return h.div.class("flex flex-col gap-4 p-5").children(
         h.p.class("text-sm text-[var(--ink-2)]").children(t("me.revokeBody")),
@@ -273,7 +281,7 @@ const back = (s: Sheet) =>
 
 export const SheetView = (h: H, model: Model) => {
   const s = model.ui.sheet
-  const full = s?._tag === "GroupSettings"
+  const full = s?._tag === "GroupSettings" || s?._tag === "HtmlPage"
   return SheetBox(h, {
     label: s ? titleOf(s) : t("dialog"),
     open: s !== null,
@@ -286,5 +294,9 @@ export const SheetView = (h: H, model: Model) => {
     .class(s?._tag === "Profile" && "md:max-w-[420px]")
     .class(s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)]")
     .class(s?._tag === "GroupSettings" && "md:h-[min(720px,85vh)] md:w-[min(720px,calc(100vw-48px))]")
+    .class(
+      s?._tag === "HtmlPage" &&
+        "flex-col overflow-hidden open:flex md:h-[calc(100dvh-48px)] md:max-h-none md:w-[calc(100vw-48px)] md:max-w-none",
+    )
     .children(s ? [Header(h, titleOf(s), full, back(s)), body(h, model, s)] : null)
 }

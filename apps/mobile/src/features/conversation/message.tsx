@@ -6,6 +6,7 @@ import {
   botDot,
   directory,
   messageReceipt,
+  messageText,
   parseMarkdown,
   pickAnswer,
   type ReceiptState,
@@ -296,6 +297,14 @@ const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "othe
   if (m.deletedAt !== null)
     return <Text style={[s.body, { color: tone.muted, fontStyle: "italic" }]}>{tClient("message.deleted")}</Text>
   if (m.kind === "approval" && m.ref) return <ApprovalCard store={store} m={m} />
+  // No web view on the phone: the page's title, and where to see it.
+  if (m.kind === "bot-html")
+    return (
+      <>
+        <Text style={[s.body, { color: tone.ink, fontWeight: "600" }]}>{messageText(m)}</Text>
+        <Text style={[s.small, { color: tone.muted }]}>{t("page.onWeb")}</Text>
+      </>
+    )
   return (
     <>
       <Markdown blocks={parseMarkdown(m.body)} tone={tone} handles={mentionHandles(m.body, m.mentions)} />

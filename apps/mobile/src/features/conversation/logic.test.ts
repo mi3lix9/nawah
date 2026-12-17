@@ -339,6 +339,14 @@ describe("reply quote", () => {
       replyQuote(store, { id: "m1", authorId: "p_sara", excerpt: "Login\nbroken", deleted: false } as never),
     ).toEqual({ name: "Sara Haddad", text: "Login broken", deleted: false })
   })
+  it("a Bot's page quotes and names its thread by its title, never its HTML", () => {
+    const page = msg({ id: "pg", seq: 1, kind: "bot-html", body: "<h1>x</h1>", ref: "Report" })
+    const loaded = { ...store, messages: { c2: [page] } }
+    expect(
+      replyQuote(loaded, { id: "pg", authorId: "p_sara", excerpt: "<h1>x</h1>", deleted: false } as never).text,
+    ).toBe("📄 Report")
+    expect(threadName(page, "Thread")).toBe("📄 Report")
+  })
   it("says Message deleted once the quoted message is deleted", () => {
     expect(replyQuote(store, { id: "m1", authorId: "p_sara", excerpt: "", deleted: true } as never)).toMatchObject({
       text: "Message deleted",

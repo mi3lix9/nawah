@@ -56,6 +56,10 @@ describe("homeRowPreview", () => {
       "You: \u2068yo\u2069",
     )
   })
+  it("a Bot's page shows its title, never its HTML", () => {
+    const m = { authorId: "p_b", kind: "bot-html", body: "<h1>x</h1>", ref: "Report" } as never
+    assert.strictEqual(homeRowPreview(store, row("chat", m)).text, "📄 Report")
+  })
   it("no message yet", () => {
     assert.strictEqual(homeRowPreview(store, row("chat", null)).text, "No messages yet")
   })

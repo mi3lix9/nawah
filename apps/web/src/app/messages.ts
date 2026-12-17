@@ -163,6 +163,7 @@ const GroupMessages = {
   ClickedLeave: { groupId: Schema.String },
   LeftGroup: {},
   ClosedSheet: {},
+  ClickedOpenPage: { messageId: Schema.String, title: Schema.String },
 }
 
 const ConversationMessages = {
