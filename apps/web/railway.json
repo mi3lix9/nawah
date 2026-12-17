@@ -1,0 +1,13 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "RAILPACK",
+    "buildCommand": "bun run --cwd apps/web build",
+    "watchPatterns": ["/apps/web/**", "/packages/client/**", "/packages/contracts/**", "/packages/ui/**", "/bun.lock"]
+  },
+  "deploy": {
+    "startCommand": "bunx serve@14.2.4 --single --listen tcp://0.0.0.0:$PORT apps/web/dist",
+    "healthcheckPath": "/",
+    "restartPolicyType": "ON_FAILURE"
+  }
+}

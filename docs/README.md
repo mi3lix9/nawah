@@ -27,7 +27,7 @@ flowchart LR
 | [Bots and threads](04-bots-and-threads.md) | Create a Bot, how threads start in a Bot chat and in rooms, status, Stop |
 | [Approvals](05-approvals.md) | Allow once, Always allow, Deny; who sees what; how rules match |
 | [Inside T3 Code](06-inside-t3-code.md) | Build the web app and load it as T3 desktop's custom frontend |
-| [Self-hosting](07-self-hosting.md) | Environment variables, ports, Postgres, CORS, health check |
+| [Self-hosting](07-self-hosting.md) | Environment variables, ports, Postgres, CORS, health check, Railway |
 | [Testing](09-testing.md) | Every suite, the opt-in real-T3 e2e, Playwright |
 
 ## 📚 Reference
