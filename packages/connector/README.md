@@ -62,7 +62,7 @@ The candidate must answer `GET /.well-known/t3/environment`, or `connect` fails 
 
 Over T3's WebSocket RPC (`ws://<t3>/ws?orchestrationProtocol=2&wsTicket=<ticket>`, JSON serialization), with a ticket from `POST /api/auth/websocket-ticket/rpc` (bearer session). One socket per call; a follower that loses its socket reconnects with backoff, replays from T3's snapshot, and fails the turn only after 8 tries.
 
-`orchestration.subscribeShell` (projects), `orchestration.dispatchCommand` (`thread.create` with the Bot's `runtimeMode` and model, `thread.runtime-mode.set`, `message.dispatch`, `runtime-request.respond` with a decision or answers, `thread.stop`), `server.getConfig` (models and each provider's permission modes), `orchestration.subscribeThread` (run, message and turn-item events). The schemas are vendored in `src/t3/schema.ts` (the header names the T3 version and source files).
+`orchestration.subscribeShell` (projects), `orchestration.dispatchCommand` (`thread.create` with the Bot's `runtimeMode` and model, `thread.model-selection.set`, `thread.runtime-mode.set`, `message.dispatch`, `runtime-request.respond` with a decision or answers, `thread.stop`), `server.getConfig` (models and each provider's permission modes), `orchestration.subscribeThread` (run, message and turn-item events). The schemas are vendored in `src/t3/schema.ts` (the header names the T3 version and source files).
 
 A new thread's model is the project's default, else the model of the newest thread in that project, else of any thread. A brand-new T3 project with no thread and no default can't be used until you start one thread in it.
 

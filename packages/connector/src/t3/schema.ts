@@ -85,6 +85,12 @@ export const T3Command = Schema.Union([
     threadId: Schema.String,
     runtimeMode: T3RuntimeMode,
   }),
+  Schema.Struct({
+    type: Schema.Literal("thread.model-selection.set"),
+    commandId: Schema.String,
+    threadId: Schema.String,
+    modelSelection: T3ModelSelection,
+  }),
   Schema.Struct({ type: Schema.Literal("thread.stop"), commandId: Schema.String, threadId: Schema.String }),
   Schema.Struct({ type: Schema.Literal("thread.archive"), commandId: Schema.String, threadId: Schema.String }),
   Schema.Struct({

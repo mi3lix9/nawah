@@ -62,7 +62,7 @@ export class T3Client extends Context.Service<
     ) => Effect.Effect<string, T3Error>
     /** Models of every enabled provider, for the Bot's model picker. */
     readonly listModels: Effect.Effect<ReadonlyArray<T3Model>, T3Error>
-    /** Puts an existing thread in the Bot's mode (with the "auto" fallback) unless it already runs in it. */
+    /** Puts an existing thread on the Bot's model (when set) and in its mode (with the "auto" fallback), changing only what differs. */
     readonly setRuntimeMode: (
       threadId: string,
       runtimeMode: RuntimeMode,
@@ -201,7 +201,15 @@ const make = (config: T3Config): T3Client["Service"] => {
     setRuntimeMode: Effect.fn("T3Client.setRuntimeMode")(function* (threadId, runtimeMode, model) {
       const { threads } = yield* shell
       const thread = threads.find((t) => t.id === threadId)
-      const mode = yield* effectiveMode(runtimeMode, (model ?? thread?.modelSelection)?.instanceId)
+      const current = thread?.modelSelection
+      if (model && (current?.instanceId !== model.instanceId || current.model !== model.model))
+        yield* dispatch({
+          type: "thread.model-selection.set",
+          commandId: newId("nawah-cmd"),
+          threadId,
+          modelSelection: model,
+        })
+      const mode = yield* effectiveMode(runtimeMode, (model ?? current)?.instanceId)
       if (thread?.runtimeMode === mode) return
       yield* dispatch({ type: "thread.runtime-mode.set", commandId: newId("nawah-cmd"), threadId, runtimeMode: mode })
     }),

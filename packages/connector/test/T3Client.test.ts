@@ -228,6 +228,24 @@ describe("T3Client against a fake T3 server", () => {
     ),
   )
 
+  it.live("moves an existing thread to the Bot's model first, and not when it already runs it", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        state.shellMode = "full-access"
+        const model = { instanceId: "claudeAgent", model: "claude-other" }
+        yield* t3.setRuntimeMode("old", "full-access", model)
+        expect(state.commands).toMatchObject([
+          { type: "thread.model-selection.set", threadId: "old", modelSelection: model },
+        ])
+        state.commands.length = 0
+        state.shellModel = model
+        yield* t3.setRuntimeMode("old", "full-access", model)
+        expect(state.commands).toEqual([])
+      }),
+    ),
+  )
+
   it.live("stops a thread", () =>
     Effect.scoped(
       Effect.gen(function* () {
