@@ -118,7 +118,7 @@ describe("in-flight guard (D8)", () => {
     signedIn().send(stop).expectExact(C.StopBot).keepPending(C.StopBot).send(stop).expectExact(C.StopBot)
     const room = (m: Model): Model => ({
       ...m,
-      ui: { ...m.ui, sheet: { _tag: "AddRoom", groupId: "g1", name: "dev", sectionId: "" } },
+      ui: { ...m.ui, sheet: { _tag: "AddRoom", groupId: "g1", name: "dev", sectionId: "", icon: "" } },
     })
     signedIn(AppRoute.Home(), room)
       .send(Message.SubmittedRoom())
@@ -1003,5 +1003,76 @@ describe("the emoji panel", () => {
     assert.isNull(thread.model.ui.emoji)
     const closed = opened().send(Message.ClickedCloseThread())
     assert.isNull(closed.model.ui.emoji)
+  })
+})
+
+describe("room and section editors", () => {
+  const withGroup = (role: "owner" | "admin" | "member") => (m: Model) => ({
+    ...m,
+    store: {
+      ...m.store,
+      groups: {
+        g1: {
+          group: { id: "g1", name: "Team", ownerId: "p_o", photoUpdatedAt: null, createdAt: 0 },
+          sections: [{ id: "s1", groupId: "g1", name: "Crew", position: 1 }],
+          rooms: [
+            {
+              room: {
+                id: "r1",
+                groupId: "g1",
+                sectionId: null,
+                conversationId: "c1",
+                name: "general",
+                topic: null,
+                icon: null,
+                position: 1,
+                kind: "chat",
+              },
+              unread: false,
+              mentioned: false,
+            },
+          ],
+          members: [],
+          me: { groupId: "g1", memberId: "p_me", role, joinedAt: 0 },
+        } as never,
+      },
+    },
+  })
+
+  it("deny: a member can't open them, even by message", () => {
+    const s = signedIn(AppRoute.Home(), withGroup("member"))
+    s.send(Message.ClickedRoomSettings({ roomId: "r1" }))
+    assert.isNull(s.model.ui.sheet)
+    s.send(Message.ClickedSectionSettings({ groupId: "g1", sectionId: "s1" }))
+    assert.isNull(s.model.ui.sheet)
+  })
+
+  it("saving a room moves it only when its section changed; an empty name is refused", () => {
+    const s = signedIn(AppRoute.Home(), withGroup("admin"))
+    s.send(Message.ClickedRoomSettings({ roomId: "r1" }))
+    s.send(Message.ChangedRoomSetting({ field: "icon", value: "💬" }))
+    const save = { groupId: "g1", roomId: "r1", name: "general", topic: null, icon: "💬" }
+    s.send(Message.SubmittedRoomSettings()).expectExact(C.SaveRoom.make({ ...save, move: null }))
+    s.resolve(C.SaveRoom, Message.Ignored())
+    const moved = signedIn(AppRoute.Home(), withGroup("admin"))
+    moved.send(Message.ClickedRoomSettings({ roomId: "r1" }))
+    moved.send(Message.ChangedRoomSetting({ field: "icon", value: "💬" }))
+    moved.send(Message.ChangedRoomSetting({ field: "sectionId", value: "s1" }))
+    moved
+      .send(Message.SubmittedRoomSettings())
+      .expectExact(C.SaveRoom.make({ ...save, move: { sectionId: "s1", position: 1 } }))
+      .resolve(C.SaveRoom, Message.Ignored())
+    moved.send(Message.ChangedRoomSetting({ field: "name", value: "" }))
+    moved.send(Message.SubmittedRoomSettings()).expectExact()
+  })
+
+  it("a save that finishes after its editor closed doesn't reopen Group settings", () => {
+    const s = signedIn(AppRoute.Home(), withGroup("admin"))
+    s.send(Message.ClickedRoomSettings({ roomId: "r1" }))
+    s.send(Message.SubmittedRoomSettings()).expectExact(C.SaveRoom).keepPending(C.SaveRoom)
+    s.send(Message.ClosedSheet())
+    s.resolve(C.SaveRoom, Message.SavedGroupLayout({ groupId: "g1", busy: "save-room" }))
+    assert.isNull(s.model.ui.sheet)
+    assert.notInclude(s.model.ui.busy, "save-room")
   })
 })

@@ -57,22 +57,45 @@ export const fakeHandlers = (db: FakeDb) =>
           db.emitGroup(groupId)
           return section
         }),
-      "groups.createRoom": ({ groupId, name, sectionId, topic }) =>
+      "groups.updateSection": ({ sectionId, name }) =>
+        run(() => {
+          const section = db.sections.get(sectionId)
+          if (!section) throw new FakeError("NotFound", "section")
+          db.requireRole(section.groupId, true)
+          const next = { ...section, name }
+          db.sections.set(sectionId, next)
+          db.emitGroup(section.groupId)
+          return next
+        }),
+      "groups.deleteSection": ({ sectionId }) =>
+        run(() => {
+          const section = db.sections.get(sectionId)
+          if (!section) throw new FakeError("NotFound", "section")
+          db.requireRole(section.groupId, true)
+          db.sections.delete(sectionId)
+          for (const r of db.rooms.values())
+            if (r.sectionId === sectionId) db.rooms.set(r.id, { ...r, sectionId: null })
+          db.emitGroup(section.groupId)
+        }),
+      "groups.createRoom": ({ groupId, name, sectionId, topic, icon }) =>
         run(() => {
           db.requireRole(groupId, true)
           if ([...db.rooms.values()].some((r) => r.groupId === groupId && r.name === name)) {
             throw new FakeError("Conflict", `#${name} already exists`)
           }
-          const room = db.addRoom(groupId, name, sectionId, topic)
+          const room = db.addRoom(groupId, name, sectionId, topic, icon ?? null)
           db.emitGroup(groupId)
           return room
         }),
-      "groups.updateRoom": ({ roomId, name, topic }) =>
+      "groups.updateRoom": ({ roomId, name, topic, icon }) =>
         run(() => {
           const room = db.rooms.get(roomId)
           if (!room) throw new FakeError("NotFound", "room")
           db.requireRole(room.groupId, true)
-          const next = { ...room, name, topic }
+          if ([...db.rooms.values()].some((r) => r.groupId === room.groupId && r.name === name && r.id !== roomId)) {
+            throw new FakeError("Conflict", `#${name} already exists`)
+          }
+          const next = { ...room, name, topic, icon: icon === undefined ? room.icon : icon }
           db.rooms.set(roomId, next)
           db.emitGroup(room.groupId)
           return next

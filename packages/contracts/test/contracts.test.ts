@@ -49,11 +49,23 @@ describe("contracts", () => {
       expect((yield* Effect.exit(Schema.decodeUnknownEffect(RoomTopic)("t".repeat(250))))._tag).toBe("Success")
       const create = Schema.decodeUnknownEffect(NawahRpcs.requests.get("groups.createRoom")!.payloadSchema)
       const update = Schema.decodeUnknownEffect(NawahRpcs.requests.get("groups.updateRoom")!.payloadSchema)
-      expect((yield* Effect.exit(create({ groupId: "g_1", name: "ok", sectionId: null, topic: long })))._tag).toBe(
+      expect(
+        (yield* Effect.exit(create({ groupId: "g_1", name: "ok", sectionId: null, topic: long, icon: null })))._tag,
+      ).toBe("Failure")
+      expect((yield* Effect.exit(update({ roomId: "r_1", name: "ok", topic: long, icon: null })))._tag).toBe("Failure")
+      expect((yield* Effect.exit(update({ roomId: "r_1", name: "ok", topic: "short", icon: "👨‍👩‍👧" })))._tag).toBe(
+        "Success",
+      )
+      // An icon is one emoji, not a sentence, and never empty.
+      expect((yield* Effect.exit(update({ roomId: "r_1", name: "ok", topic: null, icon: "x".repeat(17) })))._tag).toBe(
         "Failure",
       )
-      expect((yield* Effect.exit(update({ roomId: "r_1", name: "ok", topic: long })))._tag).toBe("Failure")
-      expect((yield* Effect.exit(update({ roomId: "r_1", name: "ok", topic: "short" })))._tag).toBe("Success")
+      expect((yield* Effect.exit(update({ roomId: "r_1", name: "ok", topic: null, icon: "" })))._tag).toBe("Failure")
+      // Apps from before icons send none; both calls still decode.
+      expect((yield* Effect.exit(update({ roomId: "r_1", name: "ok", topic: null })))._tag).toBe("Success")
+      expect((yield* Effect.exit(create({ groupId: "g_1", name: "ok", sectionId: null, topic: null })))._tag).toBe(
+        "Success",
+      )
     }),
   )
   it.effect("round-trips a live event", () =>

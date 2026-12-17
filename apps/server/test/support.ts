@@ -85,7 +85,9 @@ export const groupWith = (names: ReadonlyArray<string>, rooms: ReadonlyArray<str
     const people = yield* Effect.forEach(names, person)
     const owner = people[0]!
     const { group, room } = yield* groups.create(owner.id, "Team", rooms[0]!, [])
-    const extra = yield* Effect.forEach(rooms.slice(1), (r) => groups.createRoom(owner.id, group.id, r, null, null))
+    const extra = yield* Effect.forEach(rooms.slice(1), (r) =>
+      groups.createRoom(owner.id, group.id, r, null, null, null),
+    )
     for (const other of people.slice(1)) {
       const invite = yield* groups.createInvite(owner.id, group.id, 3_600_000, null)
       yield* groups.join(other.id, invite.code)

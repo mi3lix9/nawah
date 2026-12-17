@@ -48,6 +48,7 @@ interface RoomRow {
   readonly conversationId: string
   readonly name: string
   readonly topic: string | null
+  readonly icon: string | null
   readonly position: number
   readonly kind: string
 }
@@ -78,6 +79,7 @@ const toRoom = (r: RoomRow): Room => ({
   conversationId: r.conversationId as ConversationId,
   name: r.name,
   topic: r.topic,
+  icon: r.icon,
   position: r.position,
   kind: "chat",
 })
@@ -89,7 +91,7 @@ const toMember = (r: MemberRow): GroupMember => ({
 })
 
 const GROUP_COLUMNS = "id, name, owner_id, photo_updated_at, created_at"
-const ROOM_COLUMNS = "r.id, r.group_id, r.section_id, r.conversation_id, r.name, r.topic, r.position, r.kind"
+const ROOM_COLUMNS = "r.id, r.group_id, r.section_id, r.conversation_id, r.name, r.topic, r.icon, r.position, r.kind"
 const MEMBER_CAP = 500
 const INVITE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 const inviteCode = () =>
@@ -127,18 +129,23 @@ export class GroupService extends Context.Service<
     >
     members(me: PersonId, groupId: GroupId): Effect.Effect<ConversationMembers, NotFound | Forbidden>
     createSection(me: PersonId, groupId: GroupId, name: string): Effect.Effect<Section, NotFound | Forbidden>
+    updateSection(me: PersonId, sectionId: SectionId, name: string): Effect.Effect<Section, NotFound | Forbidden>
+    deleteSection(me: PersonId, sectionId: SectionId): Effect.Effect<void, NotFound | Forbidden>
     createRoom(
       me: PersonId,
       groupId: GroupId,
       name: string,
       sectionId: SectionId | null,
       topic: string | null,
+      icon: string | null,
     ): Effect.Effect<Room, NotFound | Forbidden | Invalid | Conflict>
     updateRoom(
       me: PersonId,
       roomId: RoomId,
       name: string,
       topic: string | null,
+      /** undefined keeps the room's icon. */
+      icon: string | null | undefined,
     ): Effect.Effect<Room, NotFound | Forbidden | Conflict>
     moveRoom(
       me: PersonId,
@@ -240,6 +247,7 @@ export class GroupService extends Context.Service<
         name: string,
         sectionId: SectionId | null,
         topic: string | null,
+        icon: string | null = null,
       ) {
         // Joins and new rooms exclude each other, so a member is never missed by a room being made.
         yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR UPDATE`
@@ -255,8 +263,8 @@ export class GroupService extends Context.Service<
         }>`SELECT COALESCE(max(position), 0) + 1 AS position FROM rooms WHERE group_id = ${groupId}`) as [
           { position: number },
         ]
-        yield* sql`INSERT INTO rooms (id, group_id, section_id, conversation_id, name, topic, position)
-                   VALUES (${roomId}, ${groupId}, ${sectionId}, ${conversationId}, ${name}, ${topic}, ${position})`
+        yield* sql`INSERT INTO rooms (id, group_id, section_id, conversation_id, name, topic, icon, position)
+                   VALUES (${roomId}, ${groupId}, ${sectionId}, ${conversationId}, ${name}, ${topic}, ${icon}, ${position})`
         yield* sql`INSERT INTO participants (conversation_id, member_id)
                    SELECT ${conversationId}, member_id FROM group_members WHERE group_id = ${groupId}`
         const [row] = yield* sql<RoomRow>`SELECT ${sql.unsafe(ROOM_COLUMNS)} FROM rooms r WHERE r.id = ${roomId}`
@@ -391,6 +399,35 @@ export class GroupService extends Context.Service<
         return toSection(row!)
       })
 
+      const sectionGroup = Effect.fnUntraced(function* (sectionId: SectionId) {
+        const [row] =
+          yield* sql<SectionRow>`SELECT id, group_id, name, position FROM sections WHERE id = ${sectionId}`.pipe(
+            Effect.orDie,
+          )
+        if (!row) return yield* new NotFound({ what: "section", id: sectionId })
+        return row
+      })
+
+      const updateSection = Effect.fn("GroupService.updateSection")(function* (
+        me: PersonId,
+        sectionId: SectionId,
+        name: string,
+      ) {
+        const section = yield* sectionGroup(sectionId)
+        yield* requireRole(section.groupId as GroupId, me, true)
+        yield* sql`UPDATE sections SET name = ${name} WHERE id = ${sectionId}`.pipe(Effect.orDie)
+        yield* publishGroup(section.groupId as GroupId)
+        return toSection({ ...section, name })
+      })
+
+      /** Its rooms stay in the Group with no section (the foreign key sets null). */
+      const deleteSection = Effect.fn("GroupService.deleteSection")(function* (me: PersonId, sectionId: SectionId) {
+        const section = yield* sectionGroup(sectionId)
+        yield* requireRole(section.groupId as GroupId, me, true)
+        yield* sql`DELETE FROM sections WHERE id = ${sectionId}`.pipe(Effect.orDie)
+        yield* publishGroup(section.groupId as GroupId)
+      })
+
       const checkSection = Effect.fnUntraced(function* (groupId: GroupId, sectionId: SectionId | null) {
         if (sectionId === null) return
         const rows = yield* sql`SELECT 1 FROM sections WHERE id = ${sectionId} AND group_id = ${groupId}`.pipe(
@@ -405,11 +442,12 @@ export class GroupService extends Context.Service<
         name: string,
         sectionId: SectionId | null,
         topic: string | null,
+        icon: string | null,
       ) {
         yield* requireRole(groupId, me, true)
         yield* checkSection(groupId, sectionId)
         const room = yield* sql
-          .withTransaction(insertRoom(groupId, name, sectionId, topic))
+          .withTransaction(insertRoom(groupId, name, sectionId, topic, icon))
           .pipe(Effect.catchTag("SqlError", Effect.die))
         yield* publishGroup(groupId)
         return room
@@ -428,13 +466,15 @@ export class GroupService extends Context.Service<
         roomId: RoomId,
         name: string,
         topic: string | null,
+        iconOrKeep: string | null | undefined,
       ) {
         const room = yield* roomGroup(roomId)
+        const icon = iconOrKeep === undefined ? room.icon : iconOrKeep
         yield* requireRole(room.groupId as GroupId, me, true)
         if (yield* nameTaken(room.groupId as GroupId, name, roomId))
           return yield* new Conflict({ message: "A room with this name exists" })
         // Two renames to one name: the unique index lets one win.
-        yield* sql`UPDATE rooms SET name = ${name}, topic = ${topic} WHERE id = ${roomId}`.pipe(
+        yield* sql`UPDATE rooms SET name = ${name}, topic = ${topic}, icon = ${icon} WHERE id = ${roomId}`.pipe(
           Effect.catchTag("SqlError", (e) =>
             Effect.flatMap(nameTaken(room.groupId as GroupId, name, roomId), (taken) =>
               taken ? Effect.fail(new Conflict({ message: "A room with this name exists" })) : Effect.die(e),
@@ -442,7 +482,7 @@ export class GroupService extends Context.Service<
           ),
         )
         yield* publishGroup(room.groupId as GroupId)
-        return toRoom({ ...room, name, topic })
+        return toRoom({ ...room, name, topic, icon })
       })
 
       const moveRoom = Effect.fn("GroupService.moveRoom")(function* (
@@ -596,6 +636,8 @@ export class GroupService extends Context.Service<
         get,
         members,
         createSection,
+        updateSection,
+        deleteSection,
         createRoom,
         updateRoom,
         moveRoom,

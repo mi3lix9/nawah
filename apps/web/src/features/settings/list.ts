@@ -8,7 +8,7 @@ type H = Html.H<Message>
 /** Telegram-style settings: a small heading over a card of rows. Shared by My settings and Group settings. */
 export const SettingsGroup = (
   h: H,
-  o: { readonly title?: string; readonly label?: string; readonly key?: string },
+  o: { readonly title?: string; readonly label?: string; readonly key?: string; readonly action?: View.Input<Message> },
   ...rows: ReadonlyArray<View.Input<Message>>
 ) =>
   h.section
@@ -16,7 +16,15 @@ export const SettingsGroup = (
     .attr("aria-label", o.label ?? o.title)
     .children(
       o.title
-        ? h.h3.class("px-3 pb-1 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase").children(o.title)
+        ? h.div
+            .class("flex items-center gap-2 px-3 pb-1")
+            .children(
+              h.h3
+                .attr("dir", "auto")
+                .class("min-w-0 flex-1 truncate text-xs font-semibold tracking-wide text-[var(--muted)] uppercase")
+                .children(o.title),
+              o.action ?? null,
+            )
         : null,
       h.ul.class("overflow-hidden rounded-xl bg-[var(--surface)]").children(...rows),
     )

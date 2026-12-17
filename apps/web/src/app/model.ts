@@ -54,7 +54,19 @@ export type AuthForm = typeof AuthForm.Type
 export const Sheet = UiSchema.TaggedEnum({
   /** One place to add people (an invite link) and Bots. */
   AddMembers: { groupId: Schema.String, invite: Schema.NullOr(Invite) },
-  AddRoom: { groupId: Schema.String, name: Schema.String, sectionId: Schema.String },
+  /** `icon` and `sectionId` are "" for none. */
+  AddRoom: { groupId: Schema.String, name: Schema.String, sectionId: Schema.String, icon: Schema.String },
+  /** Owner and admins edit a room's name, topic, icon and section. "" is none. */
+  RoomSettings: {
+    groupId: Schema.String,
+    roomId: Schema.String,
+    name: Schema.String,
+    topic: Schema.String,
+    icon: Schema.String,
+    sectionId: Schema.String,
+  },
+  /** A new section (`sectionId` null) or one to rename or delete. */
+  SectionSettings: { groupId: Schema.String, sectionId: Schema.NullOr(Schema.String), name: Schema.String },
   /** Photo, name, rooms and members. Owner and admins edit; `error` is the server's answer, shown inline. */
   GroupSettings: {
     groupId: Schema.String,
@@ -211,6 +223,8 @@ export const Busy = {
   createGroup: "create-group",
   saveGroup: "save-group",
   createRoom: "create-room",
+  saveRoom: "save-room",
+  saveSection: "save-section",
   createBot: "create-bot",
   join: "join",
   saveProfile: "save-profile",

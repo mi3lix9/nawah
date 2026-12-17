@@ -74,9 +74,11 @@ export const handlers = Effect.gen(function* () {
     "groups.get": ({ groupId }) => groups.get(me, groupId),
     "groups.members": ({ groupId }) => groups.members(me, groupId),
     "groups.createSection": ({ groupId, name }) => groups.createSection(me, groupId, name),
-    "groups.createRoom": ({ groupId, name, sectionId, topic }) =>
-      groups.createRoom(me, groupId, name, sectionId, topic),
-    "groups.updateRoom": ({ roomId, name, topic }) => groups.updateRoom(me, roomId, name, topic),
+    "groups.updateSection": ({ sectionId, name }) => groups.updateSection(me, sectionId, name),
+    "groups.deleteSection": ({ sectionId }) => groups.deleteSection(me, sectionId),
+    "groups.createRoom": ({ groupId, name, sectionId, topic, icon }) =>
+      groups.createRoom(me, groupId, name, sectionId, topic, icon ?? null),
+    "groups.updateRoom": ({ roomId, name, topic, icon }) => groups.updateRoom(me, roomId, name, topic, icon),
     "groups.moveRoom": ({ roomId, sectionId, position }) => groups.moveRoom(me, roomId, sectionId, position),
     "groups.createInvite": ({ groupId, expiresInMs, maxUses }) =>
       groups.createInvite(me, groupId, expiresInMs, maxUses),
