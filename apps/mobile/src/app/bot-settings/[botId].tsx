@@ -6,6 +6,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { toast, toastError } from "../../components/toast.tsx"
 import { Button, Field } from "../../components/ui.tsx"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
 /** The web's "Bot settings" sheet (`features/group/sheets.ts`): name, reply in, Always allowed rules, delete. */
@@ -32,49 +33,51 @@ export default function BotSettings() {
     if (name.trim() === "") return
     void session
       .call("bots.update", { botId: botId as never, displayName: name.trim(), replyIn })
-      .then(() => (toast("Bot saved"), reloadBots(), router.back()), toastError)
+      .then(() => (toast(t("botSettings.saved")), reloadBots(), router.back()), toastError)
   }
   const remove = () =>
-    Alert.alert(`Delete ${bot?.displayName ?? "this Bot"}?`, "Its chat and Group memberships go too.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete Bot",
-        style: "destructive",
-        onPress: () =>
-          void session
-            .call("bots.delete", { botId: botId as never })
-            .then(() => (toast("Bot deleted"), reloadBots(), router.back()), toastError),
-      },
-    ])
+    Alert.alert(
+      t("botSettings.deleteTitle", { name: bot?.displayName ?? t("botSettings.thisBot") }),
+      t("botSettings.deleteBody"),
+      [
+        { text: t("common.cancel"), style: "cancel" },
+        {
+          text: t("botSettings.delete"),
+          style: "destructive",
+          onPress: () =>
+            void session
+              .call("bots.delete", { botId: botId as never })
+              .then(() => (toast(t("botSettings.deleted")), reloadBots(), router.back()), toastError),
+        },
+      ],
+    )
 
   return (
     <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
       <Text accessibilityRole="header" style={[s.title, { color: c.ink }]}>
-        Bot settings
+        {t("title.botSettings")}
       </Text>
-      <Field label="Name" value={name} onChangeText={setName} maxLength={60} />
+      <Field label={t("new.name")} value={name} onChangeText={setName} maxLength={60} />
       <View style={s.field}>
-        <Text style={[s.label, { color: c.ink }]}>In Groups, reply when</Text>
+        <Text style={[s.label, { color: c.ink }]}>{t("new.replyWhen")}</Text>
         <Host matchContents={{ vertical: true }}>
           <Picker
             selectedValue={replyIn}
             onValueChange={(v) => setReplyIn(v as ReplyIn)}
-            accessibilityLabel="In Groups, reply when"
+            accessibilityLabel={t("new.replyWhen")}
           >
-            <Picker.Item label="Someone @mentions it" value="mention" />
-            <Picker.Item label="@mentioned, or a reply to it" value="mention-or-reply" />
+            <Picker.Item label={t("new.replyMention")} value="mention" />
+            <Picker.Item label={t("new.replyMentionOrReply")} value="mention-or-reply" />
           </Picker>
         </Host>
       </View>
-      <Button label="Save" onPress={save} disabled={name.trim() === ""} />
+      <Button label={t("common.save")} onPress={save} disabled={name.trim() === ""} />
 
-      <View accessibilityLabel="Always allowed" style={s.section}>
-        <Text style={[s.h3, { color: c.ink }]}>Always allowed</Text>
-        <Text style={[s.small, { color: c.muted }]}>
-          The Bot does these without asking. Remove one to be asked again.
-        </Text>
+      <View accessibilityLabel={t("botSettings.always")} style={s.section}>
+        <Text style={[s.h3, { color: c.ink }]}>{t("botSettings.always")}</Text>
+        <Text style={[s.small, { color: c.muted }]}>{t("botSettings.alwaysHint")}</Text>
         {rules.length === 0 ? (
-          <Text style={[s.body, { color: c.muted }]}>Nothing yet.</Text>
+          <Text style={[s.body, { color: c.muted }]}>{t("botSettings.nothing")}</Text>
         ) : (
           rules.map((r, i) => (
             <View
@@ -83,23 +86,23 @@ export default function BotSettings() {
             >
               <Text style={[s.mono, s.tool, { backgroundColor: c.surface2, color: c.ink }]}>{r.tool}</Text>
               <Text numberOfLines={1} style={[s.mono, s.flex, { color: c.ink }]}>
-                {r.pattern ?? "any"}
+                {r.pattern ?? t("botSettings.any")}
               </Text>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Remove rule ${r.tool} ${r.pattern ?? ""}`}
+                accessibilityLabel={t("botSettings.removeRule", { tool: r.tool, pattern: r.pattern ?? "" })}
                 onPress={() =>
                   void session.call("approvals.removeRule", { ruleId: r.id }).then(() => loadRules(), toastError)
                 }
                 style={[s.remove, { backgroundColor: c.dangerSoft }]}
               >
-                <Text style={{ color: c.danger, fontSize: 12, fontWeight: "600" }}>Remove</Text>
+                <Text style={{ color: c.danger, fontSize: 12, fontWeight: "600" }}>{t("common.remove")}</Text>
               </Pressable>
             </View>
           ))
         )}
       </View>
-      <Button label="Delete Bot" kind="danger" onPress={remove} />
+      <Button label={t("botSettings.delete")} kind="danger" onPress={remove} />
     </ScrollView>
   )
 }
@@ -114,7 +117,7 @@ const s = StyleSheet.create({
   small: { fontSize: 12 },
   body: { fontSize: 14 },
   rule: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8 },
-  mono: { fontFamily: "monospace", fontSize: 12 },
+  mono: { fontFamily: "monospace", fontSize: 12, writingDirection: "ltr" },
   tool: { borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, overflow: "hidden" },
   flex: { flex: 1 },
   remove: { borderRadius: 8, paddingHorizontal: 8, paddingVertical: 5 },

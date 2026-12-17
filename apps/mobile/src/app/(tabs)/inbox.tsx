@@ -9,16 +9,14 @@ import type { Session } from "../../bridge/session.ts"
 import { toast } from "../../components/toast.tsx"
 import { Avatar, Icon } from "../../components/ui.tsx"
 import { inboxTarget } from "../../features/inbox/target.ts"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
-const kindWords: Record<
-  InboxItem["kind"],
-  { readonly words: string; readonly icon: Parameters<typeof Icon>[0]["name"] }
-> = {
-  mention: { words: "mentioned you", icon: "chat" },
-  reply: { words: "replied to you", icon: "thread" },
-  approval: { words: "needs your OK", icon: "hand" },
-  invite: { words: "invited you", icon: "link" },
+const kindIcon: Record<InboxItem["kind"], Parameters<typeof Icon>[0]["name"]> = {
+  mention: "chat",
+  reply: "thread",
+  approval: "hand",
+  invite: "link",
 }
 
 const loadInbox = (session: Session) =>
@@ -68,7 +66,7 @@ export default function Inbox() {
     <View style={[s.screen, { backgroundColor: c.bg, paddingTop: top }]}>
       <View style={s.header}>
         <Text accessibilityRole="header" style={[s.h1, { color: c.ink }]}>
-          Inbox
+          {t("tabs.inbox")}
         </Text>
         {unread > 0 ? (
           <Pressable
@@ -81,7 +79,7 @@ export default function Inbox() {
               )
             }
           >
-            <Text style={[s.action, { color: c.accent }]}>Mark all read</Text>
+            <Text style={[s.action, { color: c.accent }]}>{t("inbox.markAllRead")}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -89,15 +87,19 @@ export default function Inbox() {
         data={store.inbox}
         keyExtractor={(i) => i.id}
         contentContainerStyle={s.list}
-        ListEmptyComponent={<Text style={[s.empty, { color: c.muted }]}>Nothing needs you right now.</Text>}
+        ListEmptyComponent={<Text style={[s.empty, { color: c.muted }]}>{t("inbox.empty")}</Text>}
         renderItem={({ item }) => {
           const who = whoOf(dir, item.actorId)
-          const k = kindWords[item.kind]
+          const words = t(`inbox.${item.kind}`)
           const isUnread = item.readAt === null
           return (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`${who.name} ${k.words}: ${item.preview}${isUnread ? ", unread" : ""}`}
+              accessibilityLabel={t(isUnread ? "inbox.itemUnread" : "inbox.item", {
+                name: who.name,
+                action: words,
+                preview: item.preview,
+              })}
               onPress={() => void open(item)}
               style={({ pressed }) => [
                 s.row,
@@ -108,12 +110,12 @@ export default function Inbox() {
               <View>
                 <Avatar name={who.name} color={who.color} bot={who.bot} size={40} />
                 <View style={[s.kind, { backgroundColor: c.bg, borderColor: c.rule }]}>
-                  <Icon name={k.icon} size={12} color={item.kind === "approval" ? c.warn : c.accent} />
+                  <Icon name={kindIcon[item.kind]} size={12} color={item.kind === "approval" ? c.warn : c.accent} />
                 </View>
               </View>
               <View style={s.text}>
                 <Text style={{ color: c.ink, fontSize: 14 }}>
-                  <Text style={{ fontWeight: "600" }}>{who.name}</Text> {k.words}
+                  <Text style={{ fontWeight: "600" }}>{who.name}</Text> {words}
                 </Text>
                 <Text numberOfLines={2} style={{ color: c.ink2, fontSize: 14, marginTop: 2 }}>
                   {item.preview}
@@ -155,7 +157,7 @@ const s = StyleSheet.create({
   },
   kind: {
     position: "absolute",
-    right: -4,
+    end: -4,
     bottom: -4,
     width: 20,
     height: 20,

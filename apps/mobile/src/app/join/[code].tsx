@@ -1,4 +1,5 @@
 import type { InvitePreview } from "@nawah/contracts"
+import { intlTag } from "@nawah/ui/i18n"
 import { colorFor } from "@nawah/ui/names"
 import { router, useLocalSearchParams } from "expo-router"
 import { useEffect, useState } from "react"
@@ -10,6 +11,7 @@ import { toast } from "../../components/toast.tsx"
 import { Avatar, Button } from "../../components/ui.tsx"
 import { inviteAccount, rememberInvite } from "../../features/group/invite.ts"
 import { normalizeServerUrl } from "../../accounts/accounts.ts"
+import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
 /** The web's Join page (`features/join/view.ts`). An invite for another server offers that server's account. */
@@ -34,11 +36,11 @@ export default function Join() {
             action={
               which._tag === "switch"
                 ? {
-                    label: `Switch to ${accounts.label(which.account)}`,
+                    label: t("join.switchTo", { account: accounts.label(which.account) }),
                     run: () => accounts.switchTo(which.account.id),
                   }
                 : {
-                    label: `Sign in to ${serverHost(server!)}`,
+                    label: t("join.signInTo", { host: serverHost(server!) }),
                     run: () =>
                       accounts.changeServer(server!).then(() => {
                         rememberInvite({ code, server: normalizeServerUrl(server!) })
@@ -62,8 +64,8 @@ const OtherServer = ({ host, action }: { host: string; action: { label: string; 
   const c = useColors()
   return (
     <>
-      <Text style={[s.h1, { color: c.ink }]}>This invite is for {host}</Text>
-      <Text style={[s.muted, { color: c.muted }]}>Accounts are per server. Use your account there to join.</Text>
+      <Text style={[s.h1, { color: c.ink }]}>{t("join.otherServer", { host })}</Text>
+      <Text style={[s.muted, { color: c.muted }]}>{t("join.perServer")}</Text>
       <View style={s.wide}>
         <Button label={action.label} onPress={() => void action.run().catch((e: Error) => toast(e.message))} />
       </View>
@@ -90,27 +92,30 @@ const Preview = ({ code }: { code: string }) => {
   if (error)
     return (
       <>
-        <Text style={[s.h1, { color: c.ink }]}>This invite doesn't work</Text>
+        <Text style={[s.h1, { color: c.ink }]}>{t("join.broken")}</Text>
         <Text accessibilityRole="alert" style={[s.muted, { color: c.muted }]}>
           {error}
         </Text>
         <Text accessibilityRole="link" style={[s.link, { color: c.accent }]} onPress={() => router.dismissTo("/")}>
-          Back to chats
+          {t("common.backToChats")}
         </Text>
       </>
     )
-  if (!preview) return <Text style={[s.muted, { color: c.muted }]}>Loading the invite…</Text>
+  if (!preview) return <Text style={[s.muted, { color: c.muted }]}>{t("join.loading")}</Text>
   return (
     <>
       <Avatar name={preview.group.name} color={colorFor(preview.group.name)} shape="square" size={72} />
-      <Text style={[s.muted, { color: c.muted }]}>You're invited to</Text>
+      <Text style={[s.muted, { color: c.muted }]}>{t("join.invited")}</Text>
       <Text style={[s.h1, { color: c.ink, fontSize: 24 }]}>{preview.group.name}</Text>
       <Text style={[s.muted, { color: c.muted }]}>
-        {`${preview.memberCount} member${preview.memberCount === 1 ? "" : "s"} · invite expires ${new Date(preview.expiresAt).toLocaleDateString()}`}
+        {t("join.meta", {
+          count: preview.memberCount,
+          date: new Date(preview.expiresAt).toLocaleDateString(intlTag()),
+        })}
       </Text>
       <View style={s.wide}>
         <Button
-          label="Join Group"
+          label={t("join.join")}
           disabled={busy}
           onPress={() => {
             setBusy(true)

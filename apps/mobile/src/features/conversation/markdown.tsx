@@ -109,7 +109,7 @@ const block = (b: Block, x: Ctx, key: number): ReactNode => {
             {[b.header, ...b.rows].map((row, r) => (
               <View key={r} style={[s.tr, r > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.rule }]}>
                 {row.map((cell, i) => (
-                  <Text key={i} style={[s.td, { color: t.ink, textAlign: b.align[i] ?? "left" }, r === 0 && s.strong]}>
+                  <Text key={i} style={[s.td, { color: t.ink, textAlign: b.align[i] ?? "auto" }, r === 0 && s.strong]}>
                     {inline(cell, x)}
                   </Text>
                 ))}
@@ -136,11 +136,11 @@ const s = StyleSheet.create({
   strong: { fontWeight: "700" },
   em: { fontStyle: "italic" },
   del: { textDecorationLine: "line-through" },
-  mono: { fontFamily: "monospace", fontSize: 13 },
+  mono: { fontFamily: "monospace", fontSize: 13, writingDirection: "ltr" },
   hscroll: { flexGrow: 0 },
   codeBlock: { borderRadius: 8 },
   codeText: { paddingHorizontal: 10, paddingVertical: 8, lineHeight: 19 },
-  quote: { borderLeftWidth: 3, paddingLeft: 10, gap: 6 },
+  quote: { borderStartWidth: 3, paddingStart: 10, gap: 6 },
   list: { gap: 2 },
   item: { flexDirection: "row", gap: 6 },
   marker: { minWidth: 16 },

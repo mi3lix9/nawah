@@ -8,6 +8,7 @@ import {
   timeLabel,
 } from "@nawah/client"
 import type { ConnectorLink } from "@nawah/contracts"
+import type { LocalePref } from "@nawah/ui/i18n"
 import { dotLabel } from "@nawah/ui/names"
 import * as Clipboard from "expo-clipboard"
 import { router, useFocusEffect } from "expo-router"
@@ -18,6 +19,8 @@ import { useAccounts } from "../../accounts/provider.tsx"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { toast, toastError } from "../../components/toast.tsx"
 import { Avatar, BotBadge, Icon, StatusDot } from "../../components/ui.tsx"
+import { t } from "../../i18n/index.ts"
+import { loadLocalePref, setLocalePref } from "../../locale.ts"
 import { loadThemePref, radius, setThemePref, type ThemePref, useColors } from "../../theme.ts"
 
 const EMOJI = ["🗓️", "🍽️", "🤒", "🌴", "🎧", "🚀"]
@@ -40,6 +43,8 @@ const Me = () => {
   const [copied, setCopied] = useState(false)
   const [theme, setTheme] = useState<ThemePref>("system")
   useEffect(() => void loadThemePref().then(setTheme), [])
+  const [language, setLanguage] = useState<LocalePref>("system")
+  useEffect(() => void loadLocalePref().then(setLanguage), [])
 
   const loadPage = useCallback(
     () =>
@@ -73,23 +78,23 @@ const Me = () => {
   const accountRow = account ? (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Accounts. Signed in as ${accounts.label(account)}`}
+      accessibilityLabel={t("me.accountsLabel", { name: accounts.label(account) })}
       onPress={() => router.push("/accounts")}
       style={[s.card, s.accountRow, { borderColor: c.rule }]}
     >
       <View style={s.flex}>
-        <Text style={[s.cardTitle, { color: c.ink, marginBottom: 0 }]}>Accounts</Text>
+        <Text style={[s.cardTitle, { color: c.ink, marginBottom: 0 }]}>{t("me.accounts")}</Text>
         <Text numberOfLines={1} style={[s.small, { color: c.muted }]}>
           {accounts.label(account)}
         </Text>
       </View>
-      <Text style={[s.link, { color: c.accent }]}>Switch</Text>
+      <Text style={[s.link, { color: c.accent }]}>{t("me.switch")}</Text>
     </Pressable>
   ) : null
   const signOutButton = (
     <Pressable accessibilityRole="button" onPress={signOut} style={s.ghost}>
       <Icon name="logout" size={16} />
-      <Text style={[s.ghostText, { color: c.ink2 }]}>Sign out</Text>
+      <Text style={[s.ghostText, { color: c.ink2 }]}>{t("common.signOut")}</Text>
     </Pressable>
   )
 
@@ -99,7 +104,7 @@ const Me = () => {
       <View style={[s.screen, s.page, { backgroundColor: c.bg, paddingTop: top + 20 }]}>
         <View style={s.header}>
           <Text accessibilityRole="text" style={[s.muted, s.flex, { color: c.muted }]}>
-            Loading…
+            {t("common.loading")}
           </Text>
           {signOutButton}
         </View>
@@ -113,7 +118,7 @@ const Me = () => {
     session.call("me.setStatus", { custom: customStatus(a, Date.now()), dnd: a.dnd }).then((saved) => {
       session.update((s) => (s.me ? { ...s, me: { ...s.me, status: saved } } : s))
       setForm({ emoji: "", text: "", clearAfter: "never" })
-      toast("Status updated")
+      toast(t("me.statusUpdated"))
     }, toastError)
 
   const connect = () =>
@@ -126,15 +131,15 @@ const Me = () => {
   const copy = async (text: string) => {
     await Clipboard.setStringAsync(text)
     setCopied(true)
-    toast("Copied")
+    toast(t("common.copied"))
     setTimeout(() => setCopied(false), 3000)
   }
 
   const revoke = (connectorId: string, name: string) =>
-    Alert.alert(`Revoke ${name}?`, "Its Bots stop answering until you connect it again.", [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(t("me.revokeTitle", { name }), t("me.revokeBody"), [
+      { text: t("common.cancel"), style: "cancel" },
       {
-        text: "Revoke",
+        text: t("me.revoke"),
         style: "destructive",
         onPress: () =>
           void session.call("connectors.revoke", { connectorId: connectorId as never }).then(loadPage, toastError),
@@ -168,18 +173,18 @@ const Me = () => {
 
       {accountRow}
 
-      <Card title="Status">
+      <Card title={t("me.status")}>
         <View style={s.statusTop}>
           <View style={[s.chip, { backgroundColor: c.surface2 }]}>
             <StatusDot dot={presence} />
             <Text style={[s.small, { color: c.ink }]}>
-              {status.dnd ? "Do not disturb" : `${dotLabel(status.presence)} (automatic)`}
+              {status.dnd ? t("me.dnd") : t("me.automatic", { presence: dotLabel(status.presence) })}
             </Text>
           </View>
           <View style={s.dnd}>
-            <Text style={[s.small, { color: c.ink }]}>Do not disturb</Text>
+            <Text style={[s.small, { color: c.ink }]}>{t("me.dnd")}</Text>
             <Switch
-              accessibilityLabel="Do not disturb"
+              accessibilityLabel={t("me.dnd")}
               value={status.dnd}
               trackColor={{ true: c.accent }}
               onValueChange={(dnd) =>
@@ -200,24 +205,26 @@ const Me = () => {
               {`${status.custom.emoji ?? ""} ${status.custom.text ?? ""}`.trim()}
             </Text>
             {status.custom.until ? (
-              <Text style={[s.tiny, { color: c.muted }]}>clears at {timeLabel(status.custom.until)}</Text>
+              <Text style={[s.tiny, { color: c.muted }]}>
+                {t("me.clearsAt", { time: timeLabel(status.custom.until) })}
+              </Text>
             ) : null}
             <Pressable
               accessibilityRole="button"
               style={s.clear}
               onPress={() => setStatus({ emoji: "", text: "", clearAfter: "never", dnd: status.dnd, clear: true })}
             >
-              <Text style={[s.tiny, { color: c.ink2 }]}>Clear</Text>
+              <Text style={[s.tiny, { color: c.ink2 }]}>{t("me.clear")}</Text>
             </Pressable>
           </View>
         ) : null}
-        <View accessibilityLabel="Set a custom status" style={s.form}>
-          <View accessibilityRole="radiogroup" accessibilityLabel="Emoji" style={s.emojis}>
+        <View accessibilityLabel={t("me.customStatus")} style={s.form}>
+          <View accessibilityRole="radiogroup" accessibilityLabel={t("me.emoji")} style={s.emojis}>
             {EMOJI.map((e) => (
               <Pressable
                 key={e}
                 accessibilityRole="button"
-                accessibilityLabel={`Emoji ${e}`}
+                accessibilityLabel={t("me.emojiNamed", { emoji: e })}
                 accessibilityState={{ selected: form.emoji === e }}
                 onPress={() => setForm({ ...form, emoji: form.emoji === e ? "" : e })}
                 style={[s.emoji, form.emoji === e && { backgroundColor: c.selected }]}
@@ -228,7 +235,7 @@ const Me = () => {
           </View>
           <View style={s.row}>
             <TextInput
-              accessibilityLabel="Status emoji"
+              accessibilityLabel={t("me.statusEmoji")}
               placeholder="🙂"
               maxLength={4}
               value={form.emoji}
@@ -237,8 +244,8 @@ const Me = () => {
               style={[field, s.emojiField]}
             />
             <TextInput
-              accessibilityLabel="Status text"
-              placeholder="What's your status?"
+              accessibilityLabel={t("me.statusText")}
+              placeholder={t("me.statusPlaceholder")}
               maxLength={100}
               value={form.text}
               onChangeText={(text) => setForm({ ...form, text })}
@@ -246,8 +253,8 @@ const Me = () => {
               style={[field, s.flex]}
             />
           </View>
-          <Text style={[s.small, { color: c.ink2 }]}>Clear after</Text>
-          <View accessibilityRole="radiogroup" accessibilityLabel="Clear after" style={s.chips}>
+          <Text style={[s.small, { color: c.ink2 }]}>{t("me.clearAfter")}</Text>
+          <View accessibilityRole="radiogroup" accessibilityLabel={t("me.clearAfter")} style={s.chips}>
             {clearAfterWords().map(([k, w]) => (
               <Pressable
                 key={k}
@@ -270,40 +277,41 @@ const Me = () => {
             onPress={() => setStatus({ ...form, dnd: status.dnd, clear: false })}
             style={[s.primary, { backgroundColor: c.ink }, form.emoji === "" && form.text === "" && { opacity: 0.5 }]}
           >
-            <Text style={[s.primaryText, { color: c.bg }]}>Set status</Text>
+            <Text style={[s.primaryText, { color: c.bg }]}>{t("me.setStatus")}</Text>
           </Pressable>
         </View>
       </Card>
 
-      <Card title="Theme">
-        <View accessibilityRole="radiogroup" accessibilityLabel="Theme" style={s.row}>
-          {(
-            [
-              ["light", "Light"],
-              ["dark", "Dark"],
-              ["system", "System"],
-            ] as const
-          ).map(([t, label]) => (
-            <Pressable
-              key={t}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: theme === t }}
-              onPress={() => (setTheme(t), setThemePref(t))}
-              style={[
-                s.theme,
-                { borderColor: theme === t ? c.accent : c.rule },
-                theme === t && { backgroundColor: c.accentSoft },
-              ]}
-            >
-              <Text style={[s.small, { color: c.ink, fontWeight: theme === t ? "600" : "400" }]}>{label}</Text>
-            </Pressable>
-          ))}
-        </View>
+      <Card title={t("me.theme")}>
+        <Choice
+          label={t("me.theme")}
+          value={theme}
+          options={[
+            ["light", t("me.light")],
+            ["dark", t("me.dark")],
+            ["system", t("me.system")],
+          ]}
+          onChange={(v) => (setTheme(v), setThemePref(v))}
+        />
       </Card>
 
-      <Card title="My computers">
+      <Card title={t("me.language")}>
+        <Choice
+          label={t("me.language")}
+          value={language}
+          options={[
+            ["system", t("me.system")],
+            // Each language in its own words, so anyone can find theirs.
+            ["en", "English"],
+            ["ar", "العربية"],
+          ]}
+          onChange={(v) => v !== language && (setLanguage(v), void setLocalePref(v))}
+        />
+      </Card>
+
+      <Card title={t("me.computers")}>
         {store.connectors.length === 0 ? (
-          <Text style={[s.small, { color: c.muted }]}>No computers yet. Connect one to run Bots on it.</Text>
+          <Text style={[s.small, { color: c.muted }]}>{t("me.noComputers")}</Text>
         ) : (
           store.connectors.map((k, i) => (
             <View
@@ -319,16 +327,23 @@ const Me = () => {
                   <StatusDot dot={k.online ? "online" : "offline"} size={8} />
                 </View>
                 <Text style={[s.tiny, { color: c.muted }]}>
-                  {`T3 ${k.t3Version} · ${k.online ? "online" : k.lastSeenAt ? `last seen ${rowTime(k.lastSeenAt, Date.now())}` : "never connected"}`}
+                  {t("me.computerLine", {
+                    version: k.t3Version,
+                    state: k.online
+                      ? t("me.online")
+                      : k.lastSeenAt
+                        ? t("me.lastSeen", { time: rowTime(k.lastSeenAt, Date.now()) })
+                        : t("me.neverConnected"),
+                  })}
                 </Text>
               </View>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Revoke ${k.name}`}
+                accessibilityLabel={t("me.revokeNamed", { name: k.name })}
                 onPress={() => revoke(k.id, k.name)}
                 style={[s.small_button, { borderColor: c.ruleStrong }]}
               >
-                <Text style={[s.small, { color: c.danger, fontWeight: "500" }]}>Revoke</Text>
+                <Text style={[s.small, { color: c.danger, fontWeight: "500" }]}>{t("me.revoke")}</Text>
               </Pressable>
             </View>
           ))
@@ -338,24 +353,22 @@ const Me = () => {
             linkExpired ? (
               <View style={s.row}>
                 <Text accessibilityRole="text" style={[s.small, s.flex, { color: c.ink2 }]}>
-                  That command expired.
+                  {t("me.expired")}
                 </Text>
                 <Pressable
                   accessibilityRole="button"
                   onPress={connect}
                   style={[s.small_button, { borderColor: c.ruleStrong }]}
                 >
-                  <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>New command</Text>
+                  <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>{t("me.newCommand")}</Text>
                 </Pressable>
               </View>
             ) : (
               <View>
-                <Text style={[s.small, { color: c.ink2 }]}>
-                  {`Run this on the computer, with T3 running. The code works once, until ${timeLabel(link.expiresAt)}.`}
-                </Text>
+                <Text style={[s.small, { color: c.ink2 }]}>{t("me.runThis", { time: timeLabel(link.expiresAt) })}</Text>
                 <View style={[s.command, { backgroundColor: c.surface2 }]}>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.flex}>
-                    <Text selectable accessibilityLabel="Connector command" style={[s.code, { color: c.ink }]}>
+                    <Text selectable accessibilityLabel={t("me.connectorCommand")} style={[s.code, { color: c.ink }]}>
                       {link.command}
                     </Text>
                   </ScrollView>
@@ -365,7 +378,9 @@ const Me = () => {
                     style={[s.copy, { borderColor: c.ruleStrong, backgroundColor: c.bg }]}
                   >
                     <Icon name={copied ? "check" : "copy"} size={15} />
-                    <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>{copied ? "Copied" : "Copy"}</Text>
+                    <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>
+                      {copied ? t("common.copied") : t("me.copy")}
+                    </Text>
                   </Pressable>
                 </View>
               </View>
@@ -377,19 +392,19 @@ const Me = () => {
               style={[s.secondary, { borderColor: c.ruleStrong }]}
             >
               <Icon name="plus" size={16} color={c.ink} />
-              <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>Connect this computer</Text>
+              <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>{t("me.connect")}</Text>
             </Pressable>
           )}
         </View>
       </Card>
 
-      <Card title="My Bots">
+      <Card title={t("me.bots")}>
         {store.bots.length === 0 ? (
-          <Text style={[s.small, { color: c.muted }]}>No Bots yet.</Text>
+          <Text style={[s.small, { color: c.muted }]}>{t("me.noBots")}</Text>
         ) : (
           store.bots.map((b, i) => {
             const st = store.botStatus[b.bot.id] ?? b.status
-            const machine = store.connectors.find((k) => k.id === b.bot.connectorId)?.name ?? "its owner's computer"
+            const machine = store.connectors.find((k) => k.id === b.bot.connectorId)?.name ?? t("common.ownersComputer")
             return (
               <View
                 key={b.bot.id}
@@ -403,18 +418,22 @@ const Me = () => {
                     <Text style={[s.tiny, { color: c.muted }]}>@{b.bot.handle}</Text>
                   </View>
                   <Text numberOfLines={1} style={[s.tiny, { color: c.muted }]}>
-                    {`${botStateWords(st.state, st.detail)} · Runs on: ${machine} · ${b.bot.t3ProjectName}`}
+                    {t("me.botLine", {
+                      state: botStateWords(st.state, st.detail),
+                      machine,
+                      project: b.bot.t3ProjectName,
+                    })}
                   </Text>
                 </View>
                 <Pressable accessibilityRole="button" onPress={() => void openBotChat(b.bot.id)} style={s.ghost}>
-                  <Text style={[s.small, { color: c.ink2, fontWeight: "500" }]}>Chat</Text>
+                  <Text style={[s.small, { color: c.ink2, fontWeight: "500" }]}>{t("me.chat")}</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => router.push(`/bot-settings/${b.bot.id}`)}
                   style={s.ghost}
                 >
-                  <Text style={[s.small, { color: c.ink2, fontWeight: "500" }]}>Settings</Text>
+                  <Text style={[s.small, { color: c.ink2, fontWeight: "500" }]}>{t("me.settings")}</Text>
                 </Pressable>
               </View>
             )
@@ -426,10 +445,39 @@ const Me = () => {
           style={[s.secondary, s.linkArea, { borderColor: c.ruleStrong }]}
         >
           <Icon name="plus" size={16} color={c.ink} />
-          <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>New Bot</Text>
+          <Text style={[s.small, { color: c.ink, fontWeight: "500" }]}>{t("me.newBot")}</Text>
         </Pressable>
       </Card>
     </ScrollView>
+  )
+}
+
+/** One of a few options, as equal-width buttons (Theme, Language). */
+const Choice = <T extends string>(p: {
+  label: string
+  value: T
+  options: ReadonlyArray<readonly [T, string]>
+  onChange: (v: T) => void
+}) => {
+  const c = useColors()
+  return (
+    <View accessibilityRole="radiogroup" accessibilityLabel={p.label} style={s.row}>
+      {p.options.map(([v, label]) => (
+        <Pressable
+          key={v}
+          accessibilityRole="radio"
+          accessibilityState={{ checked: p.value === v }}
+          onPress={() => p.onChange(v)}
+          style={[
+            s.theme,
+            { borderColor: p.value === v ? c.accent : c.rule },
+            p.value === v && { backgroundColor: c.accentSoft },
+          ]}
+        >
+          <Text style={[s.small, { color: c.ink, fontWeight: p.value === v ? "600" : "400" }]}>{label}</Text>
+        </Pressable>
+      ))}
+    </View>
   )
 }
 
@@ -469,7 +517,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  dnd: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: 8 },
+  dnd: { marginStart: "auto", flexDirection: "row", alignItems: "center", gap: 8 },
   current: {
     flexDirection: "row",
     alignItems: "center",
@@ -479,7 +527,7 @@ const s = StyleSheet.create({
     paddingVertical: 8,
     marginBottom: 12,
   },
-  clear: { marginLeft: "auto", paddingHorizontal: 8, paddingVertical: 4 },
+  clear: { marginStart: "auto", paddingHorizontal: 8, paddingVertical: 4 },
   form: { gap: 8 },
   emojis: { flexDirection: "row", flexWrap: "wrap", gap: 4 },
   emoji: { width: 36, height: 36, borderRadius: radius, alignItems: "center", justifyContent: "center" },
@@ -503,10 +551,10 @@ const s = StyleSheet.create({
     gap: 8,
     borderRadius: radius,
     padding: 8,
-    paddingLeft: 12,
+    paddingStart: 12,
     marginTop: 12,
   },
-  code: { fontFamily: "monospace", fontSize: 12 },
+  code: { fontFamily: "monospace", fontSize: 12, writingDirection: "ltr" },
   copy: {
     flexDirection: "row",
     alignItems: "center",
