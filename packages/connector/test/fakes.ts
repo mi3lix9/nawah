@@ -87,6 +87,8 @@ export class FakeT3State {
   readonly history = new Map<string, Array<T3ThreadItem>>()
   readonly live = new Map<string, PubSub.PubSub<T3ThreadItem>>()
   shellModel: { instanceId: string; model: string } | null = { instanceId: "claudeAgent", model: "claude-test" }
+  /** The project's own default model in T3, when it has one. */
+  projectDefault: { instanceId: string; model: string } | null = null
   /** T3's server config: what `server.getConfig` returns. */
   providers: Array<T3Config["providers"][number]> = [
     {
@@ -142,7 +144,7 @@ export const t3Server = (state: FakeT3State, port: number) => {
         {
           kind: "snapshot" as const,
           snapshot: {
-            projects: [PROJECT],
+            projects: [state.projectDefault ? { ...PROJECT, defaultModelSelection: state.projectDefault } : PROJECT],
             threads: state.shellModel
               ? [
                   {

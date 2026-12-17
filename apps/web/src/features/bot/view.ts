@@ -18,6 +18,7 @@ import {
   directory,
   modelKey,
   noAutoProvider,
+  projectDefaultMayLackAuto,
   pendingApprovalsFor,
   QUESTION_BODY,
   RUNTIME_MODES,
@@ -482,6 +483,7 @@ export const BotRunFields = (
   const models = model.store.models[o.connectorId] ?? []
   const picked = models.find((x) => modelKey(x.selection) === modelKey(o.model))
   const noAuto = noAutoProvider(o.runtimeMode, picked)
+  const maybeNoAuto = projectDefaultMayLackAuto(o.runtimeMode, o.model, models)
   return h.div.class("flex flex-col gap-3").children(
     h.div.class("flex flex-col gap-1.5 text-sm font-medium").children(
       h.span.children(t("permissions.title")),
@@ -509,7 +511,12 @@ export const BotRunFields = (
             .attr("role", "note")
             .class("rounded-lg bg-[var(--warn-soft)] px-3 py-2 text-xs font-normal text-[var(--ink)]")
             .children(t("permissions.noAuto", { provider: noAuto }))
-        : null,
+        : maybeNoAuto
+          ? h.p
+              .attr("role", "note")
+              .class("rounded-lg bg-[var(--warn-soft)] px-3 py-2 text-xs font-normal text-[var(--ink)]")
+              .children(t("permissions.noAutoDefault"))
+          : null,
     ),
     h.label.class("flex flex-col gap-1 text-sm font-medium").children(
       t("model.title"),

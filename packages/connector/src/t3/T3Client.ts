@@ -199,17 +199,19 @@ const make = (config: T3Config): T3Client["Service"] => {
     ),
 
     setRuntimeMode: Effect.fn("T3Client.setRuntimeMode")(function* (threadId, runtimeMode, model) {
-      const { threads } = yield* shell
+      const { projects, threads } = yield* shell
       const thread = threads.find((t) => t.id === threadId)
       const current = thread?.modelSelection
-      if (model && (current?.instanceId !== model.instanceId || current.model !== model.model))
+      // Project default (null): the project's own default model; without one, the thread keeps its model.
+      const target = model ?? projects.find((p) => p.id === thread?.projectId)?.defaultModelSelection ?? null
+      if (target && (current?.instanceId !== target.instanceId || current.model !== target.model))
         yield* dispatch({
           type: "thread.model-selection.set",
           commandId: newId("nawah-cmd"),
           threadId,
-          modelSelection: model,
+          modelSelection: target,
         })
-      const mode = yield* effectiveMode(runtimeMode, (model ?? current)?.instanceId)
+      const mode = yield* effectiveMode(runtimeMode, (target ?? current)?.instanceId)
       if (thread?.runtimeMode === mode) return
       yield* dispatch({ type: "thread.runtime-mode.set", commandId: newId("nawah-cmd"), threadId, runtimeMode: mode })
     }),

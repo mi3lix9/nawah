@@ -9,6 +9,7 @@ import {
   isRoomName,
   noAutoProvider,
   pickAnswer,
+  projectDefaultMayLackAuto,
   roomNameInput,
   RUNTIME_MODES,
   typeAnswer,
@@ -79,5 +80,14 @@ describe("Bot run settings", () => {
     expect(noAutoProvider("auto", model("Claude", ["auto", "full-access"]))).toBeNull()
     expect(noAutoProvider("auto", model("Any", []))).toBeNull()
     expect(noAutoProvider("auto", undefined)).toBeNull()
+  })
+
+  it("projectDefaultMayLackAuto: an Auto Bot on Project default, on a machine where some provider has no Auto", () => {
+    const codex = model("Codex", ["approval-required", "full-access"])
+    const claude = model("Claude", ["auto", "full-access"])
+    expect(projectDefaultMayLackAuto("auto", null, [claude, codex])).toBe(true)
+    expect(projectDefaultMayLackAuto("auto", null, [claude, model("Any", [])])).toBe(false)
+    expect(projectDefaultMayLackAuto("approval-required", null, [codex])).toBe(false)
+    expect(projectDefaultMayLackAuto("auto", claude.selection, [claude, codex])).toBe(false)
   })
 })

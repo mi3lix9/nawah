@@ -40,6 +40,14 @@ export const noAutoProvider = (mode: RuntimeMode, picked: T3Model | undefined) =
     ? picked.provider
     : null
 
+/** An Auto Bot on the project's default model, on a machine where some provider has no Auto: it may run with full access. */
+export const projectDefaultMayLackAuto = (
+  mode: RuntimeMode,
+  model: ModelSelection | null,
+  models: ReadonlyArray<T3Model>,
+) =>
+  mode === "auto" && model === null && models.some((m) => m.runtimeModes.length > 0 && !m.runtimeModes.includes("auto"))
+
 /** The owner's unsent answers, per question id: options picked and free text. */
 export type AnswerDraft = Readonly<
   Record<string, { readonly picked: ReadonlyArray<string>; readonly custom: string } | undefined>

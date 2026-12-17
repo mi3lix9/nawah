@@ -297,6 +297,8 @@ export const clientEn = {
   "permissions.full-access": "Full access",
   "permissions.full-access.hint": "Edits and runs anything on the computer without asking.",
   "permissions.noAuto": "{provider} has no Auto mode; this Bot runs with Full access.",
+  "permissions.noAutoDefault":
+    "If the project's default model has no Auto mode, this Bot runs with Full access. Pick a model to be sure.",
   "model.title": "Model",
   "model.projectDefault": "Project default",
   "emoji.smileys": "Smileys & people",
@@ -666,6 +668,8 @@ export const clientAr: Translation<typeof clientEn> = {
   "permissions.full-access": "وصول كامل",
   "permissions.full-access.hint": "يعدّل ويشغّل أي شيء على الحاسوب دون أن يسأل.",
   "permissions.noAuto": "لا يوفّر {provider} الوضع التلقائي؛ يعمل هذا البوت بوصول كامل.",
+  "permissions.noAutoDefault":
+    "إن لم يوفّر نموذج المشروع الافتراضي الوضع التلقائي، يعمل هذا البوت بوصول كامل. اختر نموذجًا لتتأكد.",
   "model.title": "النموذج",
   "model.projectDefault": "افتراضي المشروع",
   "emoji.smileys": "الوجوه والأشخاص",

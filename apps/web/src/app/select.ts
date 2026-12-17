@@ -17,6 +17,7 @@ export {
   mentionsBot,
   modelKey,
   noAutoProvider,
+  projectDefaultMayLackAuto,
   orderedRooms,
   pendingApprovalsFor,
   pickAnswer,

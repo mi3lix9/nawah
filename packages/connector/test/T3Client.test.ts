@@ -246,6 +246,25 @@ describe("T3Client against a fake T3 server", () => {
     ),
   )
 
+  it.live("back on Project default, an existing thread moves to the project's default model", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        state.shellMode = "full-access"
+        const projectDefault = { instanceId: "claudeAgent", model: "claude-default" }
+        state.projectDefault = projectDefault
+        yield* t3.setRuntimeMode("old", "full-access", null)
+        expect(state.commands).toMatchObject([
+          { type: "thread.model-selection.set", threadId: "old", modelSelection: projectDefault },
+        ])
+        state.commands.length = 0
+        state.projectDefault = null
+        yield* t3.setRuntimeMode("old", "full-access", null)
+        expect(state.commands).toEqual([])
+      }),
+    ),
+  )
+
   it.live("stops a thread", () =>
     Effect.scoped(
       Effect.gen(function* () {

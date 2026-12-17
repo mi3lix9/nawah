@@ -1,6 +1,6 @@
 // Permissions and model, for New Bot and Bot settings: the web's `BotRunFields`.
 import { Host, Picker } from "@expo/ui"
-import { modelKey, noAutoProvider, RUNTIME_MODES } from "@nawah/client"
+import { modelKey, noAutoProvider, projectDefaultMayLackAuto, RUNTIME_MODES } from "@nawah/client"
 import type { ModelSelection, RuntimeMode } from "@nawah/contracts"
 import { useEffect } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
@@ -28,6 +28,7 @@ export const RunFields = (p: {
   }, [session, p.connectorId, models])
   const picked = models?.find((x) => modelKey(x.selection) === modelKey(p.model))
   const noAuto = noAutoProvider(p.runtimeMode, picked)
+  const maybeNoAuto = projectDefaultMayLackAuto(p.runtimeMode, p.model, models ?? [])
   return (
     <>
       <View style={s.field}>
@@ -58,6 +59,10 @@ export const RunFields = (p: {
         {noAuto ? (
           <Text accessibilityRole="alert" style={[s.note, { backgroundColor: c.warnSoft, color: c.ink }]}>
             {t("permissions.noAuto", { provider: noAuto })}
+          </Text>
+        ) : maybeNoAuto ? (
+          <Text accessibilityRole="alert" style={[s.note, { backgroundColor: c.warnSoft, color: c.ink }]}>
+            {t("permissions.noAutoDefault")}
           </Text>
         ) : null}
       </View>
