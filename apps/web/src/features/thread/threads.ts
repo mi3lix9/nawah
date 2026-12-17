@@ -121,6 +121,13 @@ export const ThreadsPopover = (h: H, model: Model, conversationId: string, roomN
             .attr("dir", "auto")
             .class("min-w-0 flex-1 truncate text-sm font-semibold")
             .children(roomName ? t("threads.in", { room: roomName }) : t("threads.title")),
+          h.button
+            .attrs({ type: "button" })
+            .class(
+              "inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]",
+            )
+            .on("click", Message.ClickedStartThread({ conversationId }))
+            .children(Icon(h, "plus", 14), t("header.newThread")),
           IconButton(h, { label: t("common.close"), icon: "close", size: 16 })
             .class("h-7 w-7")
             .on("click", Message.ClosedThreadsPanel()),
