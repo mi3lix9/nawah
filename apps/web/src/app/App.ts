@@ -60,7 +60,7 @@ import {
   submitDraft,
   threadKey,
 } from "../features/conversation/update.ts"
-import { membersFit } from "../features/conversation/members.ts"
+import { memberRow, membersFit } from "../features/conversation/members.ts"
 import { photoKey } from "../features/group/photo.ts"
 import { GroupNameRef, GroupTabRef, RoomNameRef, SectionNameRef } from "../features/group/settings.ts"
 import { view } from "../shell/view.ts"
@@ -519,6 +519,8 @@ export const App = Html.component({
           readBy: null,
           membersPeek: false,
           memberCard: null,
+          // A hover delay still running would bring the card back on the new page.
+          senderHover: $.model.ui.senderHover + 1,
           search: null,
           // The divider stays while I'm in the conversation (a Conversation → Room redirect included).
           unread: $.model.ui.unread?.conversationId === open ? $.model.ui.unread : null,
@@ -1428,6 +1430,36 @@ export const App = Html.component({
       }).run(C.SaveMembersOpen.make({ open }))
     },
     ClickedMember: ($, { memberId, y }) => $.evolve({ ui: (u) => ({ ...u, memberCard: { id: memberId, y } }) }),
+    HoveredSender: ($, { memberId, x, y }) => {
+      const u = $.model.ui
+      const token = u.senderHover + 1
+      const shown = u.memberCard?.id === memberId && u.memberCard.x !== undefined
+      const next = $.evolve({ ui: { ...u, senderHover: token } })
+      return shown ? next : next.run(C.SenderHoverDelay.make({ token, memberId, x, y, ms: 450 }))
+    },
+    LeftSender: ($) => {
+      const token = $.model.ui.senderHover + 1
+      return $.evolve({ ui: (u) => ({ ...u, senderHover: token }) }).run(
+        C.SenderHoverDelay.make({ token, memberId: "", x: 0, y: 0, ms: 250 }),
+      )
+    },
+    EnteredSenderCard: ($) => $.evolve({ ui: (u) => ({ ...u, senderHover: u.senderHover + 1 }) }),
+    ElapsedSenderHover: ($, { token, memberId, x, y }) => {
+      const u = $.model.ui
+      if (token !== u.senderHover) return $.model
+      if (memberId !== "") return $.evolve({ ui: { ...u, memberCard: { id: memberId, x, y } } })
+      return u.memberCard?.x === undefined ? $.model : $.evolve({ ui: { ...u, memberCard: null } })
+    },
+    ClickedProfile: ($, { memberId }) =>
+      $.evolve({
+        ui: (u) => ({ ...u, memberCard: null, senderHover: u.senderHover + 1, sheet: Sheet.Profile({ id: memberId }) }),
+      }),
+    ClickedViewMemberPhoto: ($, { memberId }) => {
+      const row = memberRow($.model, memberId)
+      const x = row?.kind === "person" ? row.p.person : row?.b.bot
+      const key = x && photoKey(x)
+      return key ? $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.PhotoView({ key, name: x.displayName }) }) }) : $.model
+    },
     ClosedMemberCard: ($) => $.evolve({ ui: (u) => ({ ...u, memberCard: null }) }),
     OpenedSearch: ($) => {
       const id = openConversationId($.model)
@@ -1472,10 +1504,10 @@ export const App = Html.component({
       const ui = { ...$.model.ui, search: $.model.mobile ? null : { ...s, open: false } }
       if (m.threadRootId !== null && !m.alsoSentToRoom) {
         const rootId = m.threadRootId
-        return $.set({ ...$.model, ui: { ...ui, threadRootId: rootId, menuFor: null, memberCard: null } }).run(
-          C.OpenThread.make({ rootId }),
-          C.RevealMessage.make({ messageId, pane: "thread" }),
-        )
+        return $.set({
+          ...$.model,
+          ui: { ...ui, threadRootId: rootId, menuFor: null, memberCard: null, senderHover: ui.senderHover + 1 },
+        }).run(C.OpenThread.make({ rootId }), C.RevealMessage.make({ messageId, pane: "thread" }))
       }
       const list = $.model.store.messages[m.conversationId] ?? []
       const oldest = list[0]?.seq ?? Number.MAX_SAFE_INTEGER

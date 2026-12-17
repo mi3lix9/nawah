@@ -12,7 +12,7 @@ import { JoinView } from "../features/join/view.ts"
 import { SettingsNav, SettingsView } from "../features/settings/view.ts"
 import { NewDialog } from "../features/new/view.ts"
 import { ThreadPanel } from "../features/thread/view.ts"
-import { MembersPanel } from "../features/conversation/members.ts"
+import { MembersPanel, SenderCard } from "../features/conversation/members.ts"
 import { BotThreadsPage, BotThreadsSidebar, isBotThreads } from "../features/bot/chat.ts"
 import { botOfChat } from "../features/bot/mode.ts"
 import { BottomBar, HomeList } from "./HomeList.ts"
@@ -218,6 +218,7 @@ export const view = (h: H, model: Model) => {
           ),
         model.ui.threadRootId && !botThreads ? ThreadPanel(h, model, model.ui.threadRootId) : null,
         MembersPanel(h, model),
+        SenderCard(h, model),
       ),
     // While dragging the list edge, one overlay follows the pointer anywhere on the page.
     model.ui.dragging
