@@ -313,6 +313,30 @@ export const Delete = Command.make("Delete", { args: { messageId: Id } }, ({ mes
   orFailed(call("messages.delete", { messageId: messageId as never }), () => Message.Ignored()),
 )
 
+/** Select messages' Delete: one by one, stopping at the first failure. */
+export const DeleteMessages = Command.make("DeleteMessages", { args: { ids: Schema.Array(Id) } }, ({ ids }) =>
+  orFailed(
+    Effect.forEach(ids, (id) => call("messages.delete", { messageId: id as never }), { discard: true }),
+    () => Message.Ignored(),
+  ),
+)
+
+/** Copies `messageIds` into another Chat or Room, then opens it. */
+export const Forward = Command.make(
+  "Forward",
+  { args: { messageIds: Schema.Array(Id), toConversationId: Id, hideSender: Schema.Boolean, clientId: Id } },
+  (a) =>
+    orFailed(
+      call("messages.forward", {
+        messageIds: a.messageIds as never,
+        toConversationId: a.toConversationId as never,
+        hideSender: a.hideSender,
+        clientId: a.clientId,
+      }),
+      () => Message.OpenedConversation({ conversationId: a.toConversationId }),
+    ),
+)
+
 export const React = Command.make(
   "React",
   { args: { messageId: Id, emoji: Schema.String, on: Schema.Boolean } },

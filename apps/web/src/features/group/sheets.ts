@@ -17,6 +17,7 @@ import { DeleteThreadConfirm } from "../thread/threads.ts"
 import { ProfileView } from "../conversation/profile.ts"
 import { PageFrame } from "../bot/page.ts"
 import { findMessage } from "../conversation/update.ts"
+import { DeleteMessagesConfirm, ForwardPicker } from "../conversation/select.ts"
 
 type H = Html.H<Message>
 
@@ -209,7 +210,11 @@ const titleOf = (s: Sheet) =>
                         ? s.title
                         : s._tag === "Profile"
                           ? t("profile.title")
-                          : t("title.botSettings")
+                          : s._tag === "DeleteMessages"
+                            ? t("select.deleteTitle", { count: s.ids.length })
+                            : s._tag === "Forward"
+                              ? t("select.forwardTo")
+                              : t("title.botSettings")
 
 const body = (h: H, model: Model, s: Sheet) => {
   switch (s._tag) {
@@ -217,6 +222,10 @@ const body = (h: H, model: Model, s: Sheet) => {
       return StatusPicker(h, model)
     case "DeleteThread":
       return DeleteThreadConfirm(h, s.rootId)
+    case "DeleteMessages":
+      return DeleteMessagesConfirm(h, s.ids)
+    case "Forward":
+      return ForwardPicker(h, model, s)
     case "ChangePassword":
       return PasswordDialog(h, model)
     case "PhotoView":
@@ -289,7 +298,8 @@ export const SheetView = (h: H, model: Model) => {
     full,
   })
     .class(s?._tag === "ChangePassword" && "md:max-w-md")
-    .class(s?._tag === "DeleteThread" && "md:max-w-md")
+    .class((s?._tag === "DeleteThread" || s?._tag === "DeleteMessages") && "md:max-w-md")
+    .class(s?._tag === "Forward" && "md:max-w-[440px]")
     .class(s?._tag === "Status" && "md:max-w-[440px]")
     .class(s?._tag === "Profile" && "md:max-w-[420px]")
     .class(s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)]")

@@ -58,7 +58,7 @@ export const ackPhoneSwipes = <S extends Steps>(s: S, model: Model): S => {
     ...(root ? (model.store.threads[root] ?? []) : []),
   ]
   for (const m of shown) {
-    if (m.deletedAt !== null || m.kind === "approval") continue
+    if (m.deletedAt !== null || m.kind === "approval" || model.ui.selecting) continue
     const at = Locator.attr("data-message-id", m.id)
     if (s.current.query(at)) s.expectMount(at, Swipe(REPLY_SWIPE))
   }
