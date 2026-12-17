@@ -232,6 +232,14 @@ const ConversationMessages = {
 const FrameMessages = {
   ClickedMembers: {},
   ClickedMember: { memberId: Schema.String, y: Schema.Number },
+  // A message's sender (photo or name): hover shows their card at the pointer, click opens their profile.
+  HoveredSender: { memberId: Schema.String, x: Schema.Number, y: Schema.Number },
+  LeftSender: {},
+  EnteredSenderCard: {},
+  /** A hover delay ran out: show `memberId`'s card, or hide it when "". Stale unless `token` is still current. */
+  ElapsedSenderHover: { token: Schema.Number, memberId: Schema.String, x: Schema.Number, y: Schema.Number },
+  ClickedProfile: { memberId: Schema.String },
+  ClickedViewMemberPhoto: { memberId: Schema.String },
   ClosedMemberCard: {},
   OpenedSearch: {},
   ChangedSearch: { value: Schema.String },

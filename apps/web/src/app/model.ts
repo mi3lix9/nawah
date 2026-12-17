@@ -110,6 +110,8 @@ export const Sheet = UiSchema.TaggedEnum({
   ChangePassword: {},
   /** Delete a thread's replies, after a confirm. */
   DeleteThread: { rootId: Schema.String },
+  /** A person's or Bot's profile, opened from a message's sender or a member card. */
+  Profile: { id: Schema.String },
 })
 export type Sheet = typeof Sheet.Type
 
@@ -157,8 +159,12 @@ export const Ui = Schema.Struct({
   membersOpen: Schema.Boolean,
   /** The members panel over the page, when it's too narrow to dock. */
   membersPeek: Schema.Boolean,
-  /** The member whose profile card is open in the members panel, and the click's height on screen. */
-  memberCard: Schema.NullOr(Schema.Struct({ id: Schema.String, y: Schema.Number })),
+  /** The member whose card is open, and where on screen (`x` only for a message sender's hover card). */
+  memberCard: Schema.NullOr(
+    Schema.Struct({ id: Schema.String, y: Schema.Number, x: Schema.optionalKey(Schema.Number) }),
+  ),
+  /** Bumped by every sender hover change, so only the latest hover delay acts. */
+  senderHover: Schema.Number,
   /** Search in the open conversation: null while closed; `results` null while searching. */
   search: Schema.NullOr(
     Schema.Struct({
@@ -367,6 +373,7 @@ export const initialUi = (
   membersOpen: true,
   membersPeek: false,
   memberCard: null,
+  senderHover: 0,
   search: null,
   threadRename: null,
   openLastThread: false,

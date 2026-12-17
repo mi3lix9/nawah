@@ -122,7 +122,7 @@ export const MembersButton = (h: H, model: Model) => {
 
 const Row = (h: H, model: Model, row: MemberRow, over: boolean) => {
   const id = row.kind === "person" ? row.p.person.id : row.b.bot.id
-  const open = model.ui.memberCard?.id === id
+  const open = model.ui.memberCard?.id === id && model.ui.memberCard.x === undefined
   const dim = row.kind === "person" ? row.presence === "offline" : botDot(model.store, row.b) === "off"
   const name = row.kind === "person" ? row.p.person.displayName : row.b.bot.displayName
   const custom = row.kind === "person" ? customOf(model.store, row.p) : null
@@ -166,8 +166,14 @@ const Row = (h: H, model: Model, row: MemberRow, over: boolean) => {
   )
 }
 
-/** Name, @handle, presence and status, and Message; beside the panel when docked, under the row when over the page. */
+/**
+ * Name, @handle, presence and status, and Message; beside the panel when docked, under the row when over the page,
+ * at the click when opened from a message's sender.
+ */
 const Card = (h: H, model: Model, row: MemberRow, over: boolean) => {
+  const at = model.ui.memberCard
+  const hover = at?.x !== undefined
+  const name = row.kind === "person" ? row.p.person.displayName : row.b.bot.displayName
   const me = model.store.me?.person.id
   const person = row.kind === "person" ? row.p : null
   const bot = row.kind === "bot" ? row.b : null
@@ -182,7 +188,7 @@ const Card = (h: H, model: Model, row: MemberRow, over: boolean) => {
       : null
   return (
     h.div
-      .attrs({ role: "dialog", "aria-label": person?.person.displayName ?? bot!.bot.displayName })
+      .attrs({ role: "dialog", "aria-label": name, "data-sender-card": hover ? "" : undefined })
       .class(
         "enter-rise z-40 w-72 rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-4 text-[var(--ink)] shadow-[var(--shadow)]",
         over ? "mt-1" : "fixed",
@@ -191,30 +197,43 @@ const Card = (h: H, model: Model, row: MemberRow, over: boolean) => {
       .style(
         over
           ? {}
-          : {
-              top: `clamp(12px, ${(model.ui.memberCard?.y ?? 0) - 40}px, calc(100dvh - 340px))`,
-              insetInlineEnd: `${MEMBERS_WIDTH + 12}px`,
-            },
+          : hover
+            ? {
+                top: `clamp(12px, ${at!.y + 12}px, calc(100dvh - 340px))`,
+                left: `clamp(12px, ${at!.x! - 144}px, calc(100vw - 300px))`,
+              }
+            : {
+                top: `clamp(12px, ${(at?.y ?? 0) - 40}px, calc(100dvh - 340px))`,
+                insetInlineEnd: `${MEMBERS_WIDTH + 12}px`,
+              },
       )
+      .on("pointerenter", hover ? Message.EnteredSenderCard() : Message.Ignored())
+      .on("pointerleave", hover ? Message.LeftSender() : Message.Ignored())
       .children(
-        h.div.class("flex items-center gap-3").children(
-          person
-            ? PersonAvatar(h, model, person.person, { size: 56, dot })
-            : BotAvatar(h, model, bot!.bot, { size: 56, dot }),
-          h.div.class("min-w-0").children(
-            h.p.class("flex min-w-0 items-center gap-1.5").children(
-              h.span
-                .attr("dir", "auto")
-                .class("truncate text-base font-semibold")
-                .children(person?.person.displayName ?? bot!.bot.displayName),
-              bot ? BotBadge(h) : null,
+        // Photo and name open the full profile.
+        h.button
+          .attrs({ type: "button", "aria-label": t("members.profileOf", { name }) })
+          .class(
+            "-m-1 flex w-[calc(100%+8px)] items-center gap-3 rounded-lg p-1 text-start transition hover:bg-[var(--hover)]",
+          )
+          .on("click", Message.ClickedProfile({ memberId: row.kind === "person" ? row.p.person.id : row.b.bot.id }))
+          .children(
+            person
+              ? PersonAvatar(h, model, person.person, { size: 56, dot })
+              : BotAvatar(h, model, bot!.bot, { size: 56, dot }),
+            h.div.class("min-w-0").children(
+              h.p
+                .class("flex min-w-0 items-center gap-1.5")
+                .children(
+                  h.span.attr("dir", "auto").class("truncate text-base font-semibold").children(name),
+                  bot ? BotBadge(h) : null,
+                ),
+              h.p
+                .attr("dir", "ltr")
+                .class("truncate text-sm text-[var(--muted)]")
+                .children(`@${person?.person.handle ?? bot!.bot.handle}`),
             ),
-            h.p
-              .attr("dir", "ltr")
-              .class("truncate text-sm text-[var(--muted)]")
-              .children(`@${person?.person.handle ?? bot!.bot.handle}`),
           ),
-        ),
         h.div.class("mt-3 space-y-1.5 rounded-lg bg-[var(--surface-2)] px-3 py-2 text-sm").children(
           h.p
             .class("flex items-center gap-2")
@@ -247,7 +266,7 @@ export const MembersPanel = (h: H, model: Model) => {
   const over = shown === "over"
   const sections = memberSections(model, room.conversation.id)
   return [
-    over || model.ui.memberCard
+    over || (model.ui.memberCard && model.ui.memberCard.x === undefined)
       ? h.div
           .attr("data-members-scrim", "")
           .class("fixed inset-0 z-30", over && "bg-black/30")
@@ -284,4 +303,31 @@ export const MembersPanel = (h: H, model: Model) => {
           ),
       ),
   ]
+}
+
+/** A member of the open Room (or any loaded conversation) by id, as a panel row. */
+export const memberRow = (model: Model, id: string): MemberRow | null => {
+  const room = openRoom(model)
+  const views = [...(room ? [room] : []), ...Object.values(model.store.conversations)]
+  for (const view of views) {
+    const p = view.members.people.find((m) => sameId(m.person.id, id))
+    if (p) {
+      const groupId = view.conversation.groupId
+      const roles = groupId ? (model.store.groups[groupId]?.members ?? []) : []
+      const role = roles.find((r) => sameId(r.memberId, id))?.role ?? "member"
+      return { kind: "person", p, role, presence: presenceOf(model.store, p) }
+    }
+    const b = view.members.bots.find((m) => sameId(m.bot.id, id))
+    if (b) return { kind: "bot", b }
+  }
+  const b = model.store.bots.find((m) => sameId(m.bot.id, id))
+  return b ? { kind: "bot", b } : null
+}
+
+/** A Room message sender's card, shown while the pointer rests on their photo or name. */
+export const SenderCard = (h: H, model: Model) => {
+  const at = model.ui.memberCard
+  if (at?.x === undefined) return null
+  const row = memberRow(model, at.id)
+  return row ? Card(h, model, row, false) : null
 }

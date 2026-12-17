@@ -598,8 +598,8 @@ const SenderLine = (h: H, model: Model, m: ChatMessage, who: Who) => {
     .attrs({ "data-sender": "", dir: "auto" })
     .class("-mb-1 flex min-w-0 items-center gap-2 text-[13px] leading-5 font-semibold")
     .children(
-      h.span
-        .class("truncate", who.bot && "text-[var(--bot)]")
+      SenderButton(h, who)
+        .class("truncate hover:underline", who.bot && "text-[var(--bot)]")
         .style(who.bot ? {} : { color: nameColor(who.color) })
         .children(who.name),
       who.bot
@@ -609,6 +609,16 @@ const SenderLine = (h: H, model: Model, m: ChatMessage, who: Who) => {
           : null,
     )
 }
+
+/** A sender's photo or name in a Room: resting the mouse on it shows their card, a click opens their profile. */
+const SenderButton = (h: H, who: Who) =>
+  h.button
+    .attrs({ type: "button", "aria-label": t("members.profileOf", { name: who.name }), "data-sender-open": who.id })
+    .on("pointerenter", ({ x, y, pointerType }) =>
+      pointerType === "mouse" ? Message.HoveredSender({ memberId: who.id, x, y }) : undefined,
+    )
+    .on("pointerleave", ({ pointerType }) => (pointerType === "mouse" ? Message.LeftSender() : undefined))
+    .on("click", Message.ClickedProfile({ memberId: who.id }))
 
 /** Mine at the end (right in LTR) in the accent color, others at the start; the last of a run gets a tail corner. */
 const Bubble = (h: H, mine: boolean, tail: boolean) =>
@@ -681,7 +691,11 @@ export const MessageRow = (
               .attr("data-avatar-slot", "")
               .class("w-8 shrink-0 self-end")
               .children(
-                last ? WhoAvatar(h, model, who, { size: 32, dot: bot ? botDot(model.store, bot) : null }) : null,
+                last
+                  ? SenderButton(h, who)
+                      .class("block rounded-full")
+                      .children(WhoAvatar(h, model, who, { size: 32, dot: bot ? botDot(model.store, bot) : null }))
+                  : null,
               )
           : null,
         // Right click or a long press on the message opens its menu, as in Telegram.
@@ -698,9 +712,9 @@ export const MessageRow = (
               : h.div.class("flex items-baseline gap-2 px-1 pb-0.5").children(
                   !named
                     ? null
-                    : h.span
+                    : SenderButton(h, who)
                         .attr("dir", "auto")
-                        .class("text-[13px] font-semibold", who.bot && "text-[var(--bot)]")
+                        .class("text-[13px] font-semibold hover:underline", who.bot && "text-[var(--bot)]")
                         .children(who.name),
                   named && who.bot ? BotBadge(h) : null,
                   h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),

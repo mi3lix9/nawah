@@ -967,6 +967,13 @@ export const FocusMenuItem = Command.make("FocusMenuItem", { args: { step: Schem
 
 // ---- room frame: members panel and search ------------------------------------------
 
+/** Waits before a sender's hover card shows (or hides), so passing the pointer over a name does nothing. */
+export const SenderHoverDelay = Command.make(
+  "SenderHoverDelay",
+  { args: { token: Schema.Number, memberId: Schema.String, x: Schema.Number, y: Schema.Number, ms: Schema.Number } },
+  ({ ms, ...args }) => Effect.sleep(ms).pipe(Effect.as(Message.ElapsedSenderHover(args))),
+)
+
 export const SaveMembersOpen = Command.make("SaveMembersOpen", { args: { open: Schema.Boolean } }, ({ open }) =>
   Effect.sync(() => {
     writePref("membersOpen", open ? "1" : "0")

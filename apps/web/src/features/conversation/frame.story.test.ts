@@ -3,6 +3,7 @@ import { Story } from "effect/ui/testing"
 import { App } from "../../app/App.ts"
 import * as C from "../../app/commands.ts"
 import { Message } from "../../app/messages.ts"
+import { Sheet } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { inRoom, msg, props, route } from "./frame.testing.ts"
 import { memberCount, memberSections, membersShown } from "./members.ts"
@@ -133,6 +134,50 @@ describe("members panel: who's here", () => {
     s.send(Message.ClickedMember({ memberId: "p_cy", y: 200 }))
     s.send(Message.ChangedRoute({ route: AppRoute.Home() }))
     assert.isNull(s.model.ui.memberCard)
+  })
+
+  // Each delay comes back as the ElapsedSenderHover it was made with: `elapsed` replays the latest one.
+  const elapsed = (s: ReturnType<typeof start>) => {
+    const args = ran(s, "SenderHoverDelay").at(-1) as { token: number; memberId: string; x: number; y: number }
+    s.resolve(C.SenderHoverDelay, Message.ElapsedSenderHover(args))
+  }
+
+  it("resting on a sender shows their card after a delay; leaving hides it unless the pointer reaches the card", () => {
+    const s = start()
+    s.send(Message.HoveredSender({ memberId: "p_cy", x: 300, y: 200 }))
+    assert.isNull(s.model.ui.memberCard)
+    elapsed(s)
+    assert.deepStrictEqual(s.model.ui.memberCard, { id: "p_cy", x: 300, y: 200 })
+    // Leaving for the card: the hide is cancelled.
+    s.send(Message.LeftSender())
+    s.keepPending(C.SenderHoverDelay)
+    s.send(Message.EnteredSenderCard())
+    elapsed(s)
+    assert.strictEqual(s.model.ui.memberCard!.id, "p_cy")
+    // Leaving the card for nowhere: it hides.
+    s.send(Message.LeftSender())
+    elapsed(s)
+    assert.isNull(s.model.ui.memberCard)
+  })
+
+  it("a hover that left before its delay never shows", () => {
+    const s = start()
+    s.send(Message.HoveredSender({ memberId: "p_cy", x: 300, y: 200 }))
+    const show = ran(s, "SenderHoverDelay")[0] as { token: number; memberId: string; x: number; y: number }
+    s.keepPending(C.SenderHoverDelay)
+    s.send(Message.LeftSender())
+    s.resolve(C.SenderHoverDelay, Message.ElapsedSenderHover(show))
+    elapsed(s)
+    assert.isNull(s.model.ui.memberCard)
+  })
+
+  it("a sender's click opens their profile and closes the hover card", () => {
+    const s = start()
+    s.send(Message.HoveredSender({ memberId: "p_cy", x: 300, y: 200 }))
+    elapsed(s)
+    s.send(Message.ClickedProfile({ memberId: "p_cy" }))
+    assert.isNull(s.model.ui.memberCard)
+    assert.deepStrictEqual(s.model.ui.sheet, Sheet.Profile({ id: "p_cy" }))
   })
 })
 
