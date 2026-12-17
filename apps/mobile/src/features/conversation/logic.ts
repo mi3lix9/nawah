@@ -115,10 +115,13 @@ export const findMessage = (store: Store, id: string): Message | undefined =>
     .flat()
     .find((m) => m.id === id)
 
-/** Names of who is typing here, other than me: "Sara is typing…". Empty when nobody is. */
-export const typingWords = (store: Store, conversationId: string) => {
+/**
+ * Names of who is typing here, other than me: "Sara is typing…". Empty when nobody is.
+ * `where`: the conversationId for its main flow, or a thread root id for that thread.
+ */
+export const typingWords = (store: Store, where: string) => {
   const dir = directory(store)
-  const ids = Object.keys(store.typing[conversationId] ?? {}).filter((id) => !sameId(id, store.me?.person.id))
+  const ids = Object.keys(store.typing[where] ?? {}).filter((id) => !sameId(id, store.me?.person.id))
   if (ids.length === 0) return ""
   const names = ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", ")
   return t("typing.words", { names, count: ids.length })
