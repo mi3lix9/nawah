@@ -114,4 +114,22 @@ export const mobileEn = {
   "security.signOutOthers": "Sign out others",
   "security.sessions": "Sessions",
   "security.sessionsNote": "Signing out a session ends it on that device.",
+
+  // Select messages and Forward (SPEC decision 13)
+  "body.select": "Select",
+  "body.forward": "Forward",
+  "select.count": { one: "{count} selected", other: "{count} selected" },
+  "select.cancel": "Cancel selection",
+  "select.copy": "Copy",
+  "select.delete": "Delete",
+  "select.deleteTitle": { one: "Delete {count} message?", other: "Delete {count} messages?" },
+  "select.hint": "Tap to select or unselect",
+  "forward.title": "Forward",
+  "forward.search": "Search Chats and Rooms",
+  "forward.showNames": "Show sender names",
+  "forward.hideNames": "Hide sender names",
+  "forward.senders": "Sender names",
+  "forward.none": "No Chats or Rooms found",
+  "forward.to": "Forward to {name}",
+  "message.forwardedFrom": "Forwarded from {name}",
 } as const

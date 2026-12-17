@@ -6,6 +6,8 @@ import {
   approvalCard,
   botChatStop,
   bubbleSide,
+  forwardIds,
+  forwardTargets,
   listRows,
   oneLine,
   opensThread,
@@ -14,6 +16,8 @@ import {
   repliesLabel,
   replyQuote,
   rowIndexOf,
+  selectStart,
+  selectToggle,
   threadName,
   threadTitleInput,
   threadStop,
@@ -380,5 +384,70 @@ describe("zen bot turns", () => {
       ],
     } as Store["todos"]
     expect(workingLine({ ...base, steps, todos }, r)).toMatchObject({ progress: "2 of 5", words: "Test" })
+  })
+})
+
+describe("selection", () => {
+  it("starts with the long-pressed message and toggles others in and out", () => {
+    const a = selectStart("m1")
+    expect(a).toEqual(["m1"])
+    const b = selectToggle(a, "m2")
+    expect(b).toEqual(["m1", "m2"])
+    expect(selectToggle(b, "m1")).toEqual(["m2"])
+  })
+  it("ends when the last message is unselected, and a toggle outside selection does nothing", () => {
+    expect(selectToggle(["m1"], "m1")).toBeNull()
+    expect(selectToggle(null, "m1")).toBeNull()
+  })
+  it("forwards oldest first by seq, whatever the tap order", () => {
+    const list = [msg({ id: "a", seq: 3 }), msg({ id: "b", seq: 1 }), msg({ id: "c", seq: 2 })]
+    expect(forwardIds(list)).toEqual(["b", "c", "a"])
+  })
+})
+
+describe("forwardTargets", () => {
+  const chatRow = (id: string, other: PersonWithStatus, kind = "chat") =>
+    ({
+      type: "conversation",
+      conversation: { id, kind, groupId: null, roomId: null, title: null, createdAt: 0 },
+      members: { people: [other], bots: kind === "bot-chat" ? [bot("p_me")] : [] },
+      lastMessage: null,
+      unread: false,
+      mentioned: false,
+    }) as never
+  const groupRow = (id: string, name: string, single: string | null) =>
+    ({
+      type: "group",
+      group: { id, name },
+      unreadRooms: 0,
+      mentioned: false,
+      singleRoomConversationId: single,
+      lastActivityAt: 0,
+    }) as never
+  const room = (conversationId: string, name: string) =>
+    ({ room: { conversationId, name }, unread: false, mentioned: false }) as never
+  const store: Store = {
+    ...base,
+    home: [
+      chatRow("c_sara", sara),
+      chatRow("c_bot", sara, "bot-chat"),
+      groupRow("g1", "Team", null),
+      groupRow("g2", "Family", "c_fam"),
+    ],
+    groups: {
+      g1: { group: { id: "g1", name: "Team" }, rooms: [room("c_gen", "general"), room("c_dev", "dev")] } as never,
+    },
+  }
+  it("lists my Chats and every Room I can see (a one-room Group by its Group), no Bot chats", () => {
+    expect(forwardTargets(store, "").map((x) => [x.conversationId, x.title, x.sub])).toEqual([
+      ["c_sara", "Sara Haddad", null],
+      ["c_gen", "general", "Team"],
+      ["c_dev", "dev", "Team"],
+      ["c_fam", "Family", null],
+    ])
+  })
+  it("searches title and Group name, any case", () => {
+    expect(forwardTargets(store, "TEAM").map((x) => x.conversationId)).toEqual(["c_gen", "c_dev"])
+    expect(forwardTargets(store, "sar").map((x) => x.conversationId)).toEqual(["c_sara"])
   })
 })

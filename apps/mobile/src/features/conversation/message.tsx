@@ -10,6 +10,7 @@ import {
   pickAnswer,
   type ReceiptState,
   sameId,
+  selectable,
   tClient,
   timeLabel,
   type Store,
@@ -85,6 +86,8 @@ export const MessageRow = ({
   faces = null,
   onQuote,
   highlight = false,
+  selected = null,
+  onSelect,
 }: {
   store: Store
   m: Message
@@ -95,6 +98,9 @@ export const MessageRow = ({
   /** Tapping a reply's quote: show the quoted message. */
   onQuote?: (id: string) => void
   highlight?: boolean
+  /** While selecting messages: whether this one is selected; null when not selecting. */
+  selected?: boolean | null
+  onSelect?: (m: Message) => void
 }) => {
   const c = useColors()
   const actions = useActions()
@@ -104,6 +110,8 @@ export const MessageRow = ({
   const side = bubbleSide(m, meId)
   const mine = side === "me"
   const canAct = m.deletedAt === null && m.kind !== "approval"
+  const selecting = selected !== null
+  const canSelect = selecting && selectable(m)
   if (m.kind === "bot-reply" && m.body === "" && m.streaming && m.deletedAt === null)
     return (
       <View style={[s.row, grouped ? s.grouped : s.first]}>
@@ -116,109 +124,140 @@ export const MessageRow = ({
   const link = mine ? c.bubbleMeInk : c.accent
   return (
     <Pressable
-      // Not one element for screen readers: its reactions and reply chips are buttons of their own.
-      accessible={false}
-      onLongPress={canAct ? () => onLongPress(m) : undefined}
+      // Not one element for screen readers: its reactions and reply chips are buttons of their own. While
+      // selecting, the row is one checkbox and what's inside it doesn't take taps.
+      accessible={canSelect}
+      accessibilityRole={canSelect ? "checkbox" : undefined}
+      accessibilityState={canSelect ? { checked: selected } : undefined}
+      accessibilityLabel={canSelect ? `${who.name}, ${timeLabel(m.createdAt)}` : undefined}
+      accessibilityHint={canSelect ? t("select.hint") : undefined}
+      onPress={canSelect ? () => onSelect?.(m) : undefined}
+      onLongPress={canAct && !selecting ? () => onLongPress(m) : undefined}
       delayLongPress={350}
-      style={[s.row, grouped ? s.grouped : s.first, mine && s.rowMine, highlight && { backgroundColor: c.accentSoft }]}
+      style={[s.row, grouped ? s.grouped : s.first, (highlight || selected) && { backgroundColor: c.accentSoft }]}
     >
-      {mine ? null : (
-        <View style={s.gutter}>
-          {grouped ? null : (
-            <MemberAvatar
-              member={memberOf(store.conversations[m.conversationId]?.members, m.authorId)}
-              name={who.name}
-              color={who.color}
-              size={32}
-              bot={who.bot}
-              dot={bot ? botDot(store, bot) : null}
-            />
-          )}
-        </View>
-      )}
-      <View style={[s.main, side === "card" ? s.mainCard : mine ? s.mainMine : s.mainOther]}>
-        {grouped || mine ? null : (
-          <View
-            style={s.head}
-            accessible
-            accessibilityLabel={t("message.byAt", { name: who.name, time: timeLabel(m.createdAt) })}
-          >
-            <Text style={[s.name, { color: who.bot ? c.bot : c.ink }]}>{who.name}</Text>
-            {who.bot ? <BotBadge /> : null}
-            <Text style={[s.time, { color: c.muted }]}>{timeLabel(m.createdAt)}</Text>
+      {selecting ? <Check on={selected} shown={canSelect} /> : null}
+      <View pointerEvents={selecting ? "none" : "auto"} style={[s.content, mine && s.rowMine]}>
+        {mine ? null : (
+          <View style={s.gutter}>
+            {grouped ? null : (
+              <MemberAvatar
+                member={memberOf(store.conversations[m.conversationId]?.members, m.authorId)}
+                name={who.name}
+                color={who.color}
+                size={32}
+                bot={who.bot}
+                dot={bot ? botDot(store, bot) : null}
+              />
+            )}
           </View>
         )}
-        <Bubble side={side}>
-          <View
-            accessible={m.kind !== "approval"}
-            accessibilityHint={canAct ? t("message.hint") : undefined}
-            accessibilityActions={canAct ? [{ name: "longpress", label: t("body.actions") }] : undefined}
-            onAccessibilityAction={() => canAct && onLongPress(m)}
-          >
-            {m.replyTo && m.deletedAt === null ? (
-              <Quote store={store} m={m} side={side === "me" ? "me" : "other"} onPress={onQuote} />
-            ) : null}
-            <Body store={store} m={m} side={side === "me" ? "me" : "other"} />
-          </View>
-          {m.reactions.length > 0 ? (
-            <View style={s.reactions}>
-              {m.reactions.map((r) => {
-                const reacted = r.memberIds.some((id) => sameId(id, meId))
-                return (
-                  <Pressable
-                    key={r.emoji}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: reacted }}
-                    accessibilityLabel={`${r.emoji} ${r.memberIds.length}`}
-                    onPress={() => void actions.react(m.id, r.emoji, !reacted)}
-                    style={[
-                      s.reaction,
-                      { backgroundColor: tint(ink, reacted ? 0.22 : 0.1) },
-                      reacted && { borderColor: ink },
-                    ]}
-                  >
-                    <Text style={s.reactionText}>{r.emoji}</Text>
-                    <Text style={[s.reactionText, { color: ink }]}>{r.memberIds.length}</Text>
-                  </Pressable>
-                )
-              })}
-            </View>
-          ) : null}
-          {mine ? (
-            <Meta
-              time={m.createdAt}
-              checks={messageReceipt(store, m.conversationId, m)}
-              faces={faces}
-              room={store.conversations[m.conversationId]?.conversation.kind === "room"}
-              store={store}
-            />
-          ) : null}
-          {m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push(threadHref(m.id))}
-              style={({ pressed }) => [
-                s.replies,
-                side === "card" && s.repliesCard,
-                { borderTopColor: tint(ink, 0.15) },
-                pressed && { backgroundColor: tint(ink, 0.08) },
-              ]}
+        <View style={[s.main, side === "card" ? s.mainCard : mine ? s.mainMine : s.mainOther]}>
+          {grouped || mine ? null : (
+            <View
+              style={s.head}
+              accessible
+              accessibilityLabel={t("message.byAt", { name: who.name, time: timeLabel(m.createdAt) })}
             >
-              <Icon name="thread" size={16} color={link} />
-              <Text numberOfLines={1} style={[s.chipText, { flexShrink: 1, color: link }]}>
-                {repliesLabel(m)}
-              </Text>
-              <View style={{ flex: 1 }} />
-              <Icon name="chevronRight" size={16} color={link} />
-            </Pressable>
+              <Text style={[s.name, { color: who.bot ? c.bot : c.ink }]}>{who.name}</Text>
+              {who.bot ? <BotBadge /> : null}
+              <Text style={[s.time, { color: c.muted }]}>{timeLabel(m.createdAt)}</Text>
+            </View>
+          )}
+          <Bubble side={side}>
+            <View
+              accessible={m.kind !== "approval"}
+              accessibilityHint={canAct ? t("message.hint") : undefined}
+              accessibilityActions={canAct ? [{ name: "longpress", label: t("body.actions") }] : undefined}
+              onAccessibilityAction={() => canAct && onLongPress(m)}
+            >
+              {m.forwardedFrom && m.deletedAt === null ? (
+                <Text numberOfLines={1} style={[s.forwarded, { color: mine ? c.bubbleMeInk : c.accent }]}>
+                  {t("message.forwardedFrom", { name: whoOf(directory(store), m.forwardedFrom).name })}
+                </Text>
+              ) : null}
+              {m.replyTo && m.deletedAt === null ? (
+                <Quote store={store} m={m} side={side === "me" ? "me" : "other"} onPress={onQuote} />
+              ) : null}
+              <Body store={store} m={m} side={side === "me" ? "me" : "other"} />
+            </View>
+            {m.reactions.length > 0 ? (
+              <View style={s.reactions}>
+                {m.reactions.map((r) => {
+                  const reacted = r.memberIds.some((id) => sameId(id, meId))
+                  return (
+                    <Pressable
+                      key={r.emoji}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: reacted }}
+                      accessibilityLabel={`${r.emoji} ${r.memberIds.length}`}
+                      onPress={() => void actions.react(m.id, r.emoji, !reacted)}
+                      style={[
+                        s.reaction,
+                        { backgroundColor: tint(ink, reacted ? 0.22 : 0.1) },
+                        reacted && { borderColor: ink },
+                      ]}
+                    >
+                      <Text style={s.reactionText}>{r.emoji}</Text>
+                      <Text style={[s.reactionText, { color: ink }]}>{r.memberIds.length}</Text>
+                    </Pressable>
+                  )
+                })}
+              </View>
+            ) : null}
+            {mine ? (
+              <Meta
+                time={m.createdAt}
+                checks={messageReceipt(store, m.conversationId, m)}
+                faces={faces}
+                room={store.conversations[m.conversationId]?.conversation.kind === "room"}
+                store={store}
+              />
+            ) : null}
+            {m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.push(threadHref(m.id))}
+                style={({ pressed }) => [
+                  s.replies,
+                  side === "card" && s.repliesCard,
+                  { borderTopColor: tint(ink, 0.15) },
+                  pressed && { backgroundColor: tint(ink, 0.08) },
+                ]}
+              >
+                <Icon name="thread" size={16} color={link} />
+                <Text numberOfLines={1} style={[s.chipText, { flexShrink: 1, color: link }]}>
+                  {repliesLabel(m)}
+                </Text>
+                <View style={{ flex: 1 }} />
+                <Icon name="chevronRight" size={16} color={link} />
+              </Pressable>
+            ) : null}
+          </Bubble>
+          {m.kind === "bot-reply" && inThread ? <StepsDetails store={store} m={m} /> : null}
+          {m.alsoSentToRoom && !inThread ? (
+            <Text style={[s.small, { color: c.muted }]}>{t("message.repliedInThread")}</Text>
           ) : null}
-        </Bubble>
-        {m.kind === "bot-reply" && inThread ? <StepsDetails store={store} m={m} /> : null}
-        {m.alsoSentToRoom && !inThread ? (
-          <Text style={[s.small, { color: c.muted }]}>{t("message.repliedInThread")}</Text>
-        ) : null}
+        </View>
       </View>
     </Pressable>
+  )
+}
+
+/** Telegram's round check at a row's start while selecting; an empty slot for a message that can't be selected. */
+const Check = ({ on, shown }: { on: boolean; shown: boolean }) => {
+  const c = useColors()
+  const scale = useRef(new Animated.Value(on ? 1 : 0)).current
+  useEffect(() => {
+    Animated.timing(scale, { toValue: on ? 1 : 0, duration: 120, useNativeDriver: true }).start()
+  }, [on, scale])
+  if (!shown) return <View style={s.check} />
+  return (
+    <View style={[s.check, s.checkRing, { borderColor: on ? c.accent : c.ruleStrong }]}>
+      <Animated.View style={[s.checkFill, { backgroundColor: c.accent, transform: [{ scale }] }]}>
+        <Icon name="check" size={14} color={c.accentInk} />
+      </Animated.View>
+    </View>
   )
 }
 
@@ -661,7 +700,12 @@ export const PendingRow = ({ p }: { p: Pending }) => {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: "row", gap: 8, paddingHorizontal: 12 },
+  row: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12 },
+  content: { flex: 1, flexDirection: "row", gap: 8 },
+  check: { width: 22, height: 22 },
+  checkRing: { borderWidth: 1.5, borderRadius: 11, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  checkFill: { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
+  forwarded: { fontSize: 13, fontWeight: "500", marginBottom: 2, opacity: 0.9 },
   rowMine: { justifyContent: "flex-end" },
   first: { paddingTop: 10, paddingBottom: 2 },
   grouped: { paddingVertical: 2 },

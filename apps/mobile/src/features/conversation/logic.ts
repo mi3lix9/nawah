@@ -6,6 +6,7 @@ import {
   dayLabel,
   directory,
   firstUnread,
+  homeRowTitle,
   mentionsBot,
   messageText,
   QUESTION_BODY,
@@ -308,3 +309,49 @@ const pageTitleOf = (store: Store, id: string) => {
 /** Where a message sits in the inverted list's data (newest first), or -1 when it isn't loaded. */
 export const rowIndexOf = (newestFirst: ReadonlyArray<Row>, messageId: string) =>
   newestFirst.findIndex((r) => r.type === "message" && r.message.id === messageId)
+
+/** Select messages (SPEC decision 13): the selected ids in tap order, or null when not selecting. */
+export type Selection = ReadonlyArray<string> | null
+
+export const selectStart = (id: string): Selection => [id]
+
+/** A tap while selecting: in or out; unselecting the last one ends selection. */
+export const selectToggle = (sel: Selection, id: string): Selection => {
+  if (!sel) return null
+  const next = sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]
+  return next.length === 0 ? null : next
+}
+
+/** `messages.forward` takes the ids in the order the copies appear: oldest first. */
+export const forwardIds = (messages: ReadonlyArray<Message>) =>
+  [...messages].sort((a, b) => a.seq - b.seq).map((m) => m.id)
+
+export interface ForwardTarget {
+  readonly conversationId: string
+  readonly kind: "chat" | "room"
+  readonly title: string
+  /** A room's Group name; null for a chat or a one-room Group. */
+  readonly sub: string | null
+}
+
+/** Where Forward can send: my Chats and the Rooms of loaded Groups (a one-room Group by its name), in Home order. */
+export const forwardTargets = (store: Store, query: string): ReadonlyArray<ForwardTarget> => {
+  const all = store.home.flatMap((r): ReadonlyArray<ForwardTarget> => {
+    if (r.type === "conversation")
+      return r.conversation.kind === "chat"
+        ? [{ conversationId: r.conversation.id, kind: "chat", title: homeRowTitle(r), sub: null }]
+        : []
+    const g = store.groups[r.group.id]
+    if (g && g.rooms.length > 1)
+      return g.rooms.map((x) => ({
+        conversationId: x.room.conversationId,
+        kind: "room",
+        title: x.room.name,
+        sub: r.group.name,
+      }))
+    const only = g?.rooms[0]?.room.conversationId ?? r.singleRoomConversationId
+    return only ? [{ conversationId: only, kind: "room", title: r.group.name, sub: null }] : []
+  })
+  const q = query.trim().toLowerCase()
+  return q ? all.filter((x) => `${x.title} ${x.sub ?? ""}`.toLowerCase().includes(q)) : all
+}
