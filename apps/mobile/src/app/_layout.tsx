@@ -1,0 +1,70 @@
+import { Stack } from "expo-router"
+import { StatusBar } from "expo-status-bar"
+import { AccountsProvider, useAccounts } from "../accounts/provider.tsx"
+import { SessionProvider } from "../bridge/provider.tsx"
+import { Toaster } from "../components/toast.tsx"
+import { useColors } from "../theme.ts"
+
+const Routes = () => {
+  const { state, active } = useAccounts()
+  const c = useColors()
+  if (!state) return null // storage not read yet
+  return (
+    <Stack
+      screenOptions={{
+        headerStyle: { backgroundColor: c.bg },
+        headerTintColor: c.ink,
+        contentStyle: { backgroundColor: c.bg },
+      }}
+    >
+      <Stack.Protected guard={active !== null}>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="c/[id]" options={{ title: "Chat", headerShown: false }} />
+        <Stack.Screen name="t/[rootId]" options={{ title: "Thread", headerShown: false }} />
+        <Stack.Screen
+          name="bot-settings/[botId]"
+          options={{
+            title: "Bot settings",
+            presentation: "formSheet",
+            sheetAllowedDetents: [0.75, 1],
+            headerShown: false,
+          }}
+        />
+        <Stack.Screen name="g/[id]/index" options={{ title: "Group" }} />
+        <Stack.Screen name="g/[id]/r/[roomId]" options={{ title: "Room" }} />
+        {["menu", "invite", "members", "add-room", "add-bot"].map((sheet) => (
+          <Stack.Screen
+            key={sheet}
+            name={`g/[id]/${sheet}`}
+            options={{
+              presentation: "formSheet",
+              headerShown: false,
+              sheetAllowedDetents: sheet === "menu" ? "fitToContents" : [0.6, 1],
+              sheetGrabberVisible: true,
+            }}
+          />
+        ))}
+        <Stack.Screen name="new" options={{ title: "New", presentation: "modal" }} />
+        <Stack.Screen name="join/[code]" options={{ title: "Join" }} />
+        <Stack.Screen name="accounts" options={{ title: "Accounts", presentation: "modal" }} />
+      </Stack.Protected>
+      <Stack.Screen name="sign-in" options={{ headerShown: false, presentation: "modal" }} />
+      <Stack.Screen
+        name="change-server"
+        options={{ title: "Server", presentation: "formSheet", sheetAllowedDetents: [0.5], headerShown: false }}
+      />
+    </Stack>
+  )
+}
+
+export default function RootLayout() {
+  return (
+    <AccountsProvider>
+      <SessionProvider>
+        <StatusBar style="auto" />
+        <Routes />
+        <Toaster />
+      </SessionProvider>
+    </AccountsProvider>
+  )
+}

@@ -1,0 +1,35 @@
+import { router, Stack, useLocalSearchParams } from "expo-router"
+import { useSessionState } from "../../bridge/provider.tsx"
+import { ThreadBody } from "../../features/conversation/body.tsx"
+import { ThreadHeader } from "../../features/conversation/headers.tsx"
+import { findMessage, threadStop } from "../../features/conversation/logic.ts"
+import { focusRequests } from "../../features/conversation/local.ts"
+
+/** A thread, stacked over its chat on a phone (web: `features/thread/view.ts`, SPEC §10.3). */
+export default function Thread() {
+  const { rootId } = useLocalSearchParams<{ rootId: string }>()
+  const { store } = useSessionState()
+  const root = findMessage(store, rootId)
+  const replies = (store.threads[rootId] ?? []).filter((m) => m.kind !== "bot-step")
+  const conversationId = root?.conversationId
+  const botChat = conversationId !== undefined && store.conversations[conversationId]?.conversation.kind === "bot-chat"
+  return (
+    <>
+      <Stack.Screen options={{ headerShown: false }} />
+      <ThreadHeader
+        title={root?.kind === "bot-reply" ? "Task" : "Thread"}
+        stop={threadStop(store, root, replies)}
+        onNewThread={
+          botChat
+            ? () => {
+                // Back to the Bot chat, ready to type: the next message starts a thread.
+                focusRequests.add(conversationId)
+                router.back()
+              }
+            : null
+        }
+      />
+      <ThreadBody rootId={rootId} />
+    </>
+  )
+}

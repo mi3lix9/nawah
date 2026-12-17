@@ -1,0 +1,205 @@
+import { type Dot, initials } from "@nawah/ui/names"
+import { SymbolView, type SymbolViewProps } from "expo-symbols"
+import type { ReactNode } from "react"
+import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native"
+import { type Colors, radius, useColors } from "../theme.ts"
+
+/** The web's `Icon` names, as SF Symbols and Material Symbols. */
+const icons = {
+  bot: { ios: "cpu", android: "smart_toy" },
+  plus: { ios: "plus", android: "add" },
+  search: { ios: "magnifyingglass", android: "search" },
+  laptop: { ios: "laptopcomputer", android: "laptop" },
+  logout: { ios: "rectangle.portrait.and.arrow.right", android: "logout" },
+  copy: { ios: "doc.on.doc", android: "content_copy" },
+  check: { ios: "checkmark", android: "check" },
+  thread: { ios: "bubble.left.and.text.bubble.right", android: "forum" },
+  send: { ios: "arrow.up", android: "send" },
+  wrench: { ios: "wrench.and.screwdriver", android: "build" },
+  shield: { ios: "checkmark.shield", android: "shield" },
+  close: { ios: "xmark", android: "close" },
+  edit: { ios: "pencil", android: "edit" },
+  trash: { ios: "trash", android: "delete" },
+  hand: { ios: "hand.raised", android: "back_hand" },
+  terminal: { ios: "terminal", android: "terminal" },
+  file: { ios: "doc", android: "description" },
+  hash: { ios: "number", android: "tag" },
+  back: { ios: "chevron.left", android: "arrow_back" },
+  chevronDown: { ios: "chevron.down", android: "expand_more" },
+  link: { ios: "link", android: "link" },
+  users: { ios: "person.2", android: "group" },
+  chat: { ios: "bubble.left", android: "chat_bubble" },
+} satisfies Record<string, Extract<SymbolViewProps["name"], object>>
+
+export const Icon = ({ name, size = 18, color }: { name: keyof typeof icons; size?: number; color?: string }) => {
+  const c = useColors()
+  return <SymbolView name={icons[name]} size={size} tintColor={color ?? c.ink2} />
+}
+
+/** `packages/ui` StatusDot colors. */
+const dotColor = (c: Colors, dot: Dot) =>
+  ({
+    online: c.ok,
+    away: c.away,
+    dnd: c.dnd,
+    offline: c.offline,
+    idle: c.ok,
+    working: c.accent,
+    "needs-you": c.warn,
+    off: c.offline,
+  })[dot]
+
+export const StatusDot = ({ dot, size = 10 }: { dot: Dot; size?: number }) => {
+  const c = useColors()
+  return (
+    <View
+      style={{
+        width: size + 4,
+        height: size + 4,
+        borderRadius: 999,
+        borderWidth: 2,
+        borderColor: c.bg,
+        backgroundColor: dotColor(c, dot),
+      }}
+    />
+  )
+}
+
+/** The web's Avatar: initials on a color, round for people and Bots, a rounded square for Groups. */
+export const Avatar = (o: {
+  name: string
+  color: string
+  shape?: "round" | "square"
+  size?: number
+  dot?: Dot | null
+  bot?: boolean
+}) => {
+  const size = o.size ?? 40
+  return (
+    <View style={{ width: size, height: size }} importantForAccessibility="no-hide-descendants">
+      <View
+        style={[
+          s.avatar,
+          {
+            borderRadius: o.shape === "square" ? Math.round(size * 0.28) : 999,
+            backgroundColor: o.color,
+          },
+        ]}
+      >
+        {o.bot ? (
+          <Icon name="bot" size={Math.round(size * 0.5)} color="#ffffff" />
+        ) : (
+          <Text style={[s.initials, { fontSize: Math.round(size * 0.38) }]}>{initials(o.name)}</Text>
+        )}
+      </View>
+      {o.dot ? (
+        <View style={s.dot}>
+          <StatusDot dot={o.dot} size={Math.max(9, Math.round(size * 0.27))} />
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+export const BotBadge = () => {
+  const c = useColors()
+  return (
+    <View style={[s.botBadge, { backgroundColor: c.botSoft }]}>
+      <Icon name="bot" size={11} color={c.bot} />
+      <Text style={[s.botBadgeText, { color: c.bot }]}>BOT</Text>
+    </View>
+  )
+}
+
+/** A count pill; `mention` is the @ marker. */
+export const Badge = ({ count, mention, label }: { count?: number; mention?: boolean; label: string }) => {
+  const c = useColors()
+  return (
+    <Text accessibilityLabel={label} style={[s.badge, { backgroundColor: c.accent, color: c.accentInk }]}>
+      {mention ? "@" : String(count ?? "")}
+    </Text>
+  )
+}
+
+export const Button = (p: {
+  label: string
+  onPress: () => void
+  kind?: "primary" | "plain" | "danger"
+  disabled?: boolean
+}) => {
+  const c = useColors()
+  const kind = p.kind ?? "primary"
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={p.disabled}
+      onPress={p.onPress}
+      style={({ pressed }) => [
+        s.button,
+        kind === "primary" && { backgroundColor: c.accent },
+        (pressed || p.disabled) && { opacity: 0.7 },
+      ]}
+    >
+      <Text
+        style={[s.buttonText, { color: kind === "primary" ? c.accentInk : kind === "danger" ? c.danger : c.accent }]}
+      >
+        {p.label}
+      </Text>
+    </Pressable>
+  )
+}
+
+export const Field = ({ label, ...input }: TextInputProps & { label: string }) => {
+  const c = useColors()
+  return (
+    <View style={s.field}>
+      <Text style={[s.label, { color: c.ink }]}>{label}</Text>
+      <TextInput
+        placeholderTextColor={c.muted}
+        {...input}
+        style={[s.input, { borderColor: c.ruleStrong, backgroundColor: c.bg, color: c.ink }]}
+      />
+    </View>
+  )
+}
+
+export const ErrorText = ({ children }: { children: ReactNode }) => {
+  const c = useColors()
+  return (
+    <Text accessibilityRole="alert" style={[s.error, { backgroundColor: c.dangerSoft, color: c.danger }]}>
+      {children}
+    </Text>
+  )
+}
+
+const s = StyleSheet.create({
+  avatar: { flex: 1, alignItems: "center", justifyContent: "center" },
+  initials: { color: "#ffffff", fontWeight: "600" },
+  dot: { position: "absolute", right: -3, bottom: -3 },
+  botBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  botBadgeText: { fontSize: 10, fontWeight: "600", letterSpacing: 0.4 },
+  badge: {
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
+    textAlign: "center",
+    lineHeight: 20,
+    fontSize: 11,
+    fontWeight: "600",
+    overflow: "hidden",
+  },
+  button: { height: 44, borderRadius: radius, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
+  buttonText: { fontSize: 15, fontWeight: "600" },
+  field: { gap: 4 },
+  label: { fontSize: 14, fontWeight: "500" },
+  input: { height: 44, borderWidth: 1, borderRadius: radius, paddingHorizontal: 12, fontSize: 15 },
+  error: { borderRadius: radius, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, overflow: "hidden" },
+})

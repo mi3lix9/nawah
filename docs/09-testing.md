@@ -22,8 +22,10 @@ Run it before you call a change done. Parts:
 
 | Package | Tests | What they cover | Needs |
 |---|---|---|---|
-| `apps/server` | 238 | Services against real Postgres: messages, threads, mentions, inbox, groups, invites, presence, auth, the Bot entity with a fake connector, connector claim and revoke, and the deny cases | Docker (Testcontainers) |
-| `apps/web` | 83 | Effect UI `update` functions and views as pure tests, the fake backend | Nothing |
+| `apps/server` | 242 | Services against real Postgres: messages, threads, mentions, inbox, groups, invites, presence, auth, the Bot entity with a fake connector, connector claim and revoke, and the deny cases | Docker (Testcontainers) |
+| `apps/web` | 63 | Effect UI `update` functions and views as pure tests | Nothing |
+| `packages/client` | 58 | The real client (sessions, tokens per account), the fake backend, live-event reducer, selectors, form rules, server check | Nothing |
+| `apps/mobile` | 42 | Accounts (default server, change server, labels, sign-out, parallel writes), the session bridge, invite links | Nothing |
 | `apps/web` e2e | 19 | Playwright on the in-memory fake server | Chrome or Chromium |
 | `packages/connector` | 66 | Against a fake T3 server and a fake Nawah server: link, discovery, reconnect, event mapping, approvals, service files | Nothing |
 | `packages/contracts` | 7 | Schema round-trips and limits | Nothing |
@@ -37,6 +39,8 @@ Run one package:
 cd apps/server && bun run test          # runs `bun --bun vitest run`
 cd packages/connector && bun run test
 cd apps/web && bun run test
+cd packages/client && bun run test
+cd apps/mobile && bun run test
 ```
 
 The server and connector tests run on Bun (`bun --bun vitest run`), not Node.

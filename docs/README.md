@@ -46,8 +46,10 @@ flowchart LR
 |---|---|
 | `apps/server` | Nawah server (Bun) |
 | `apps/web` | Web app (Effect UI, Vite) |
-| `packages/contracts` | Schemas, errors, RPC groups. The only shared code |
+| `apps/mobile` | Mobile app (Expo, React Native), with accounts on several servers |
+| `packages/contracts` | Schemas, errors, RPC groups. Imports only `effect` |
+| `packages/client` | `NawahClient` (real and fake), store, selectors. Shared by web and mobile |
 | `packages/connector` | The `nawah-connector` CLI |
-| `packages/ui` | Tokens and UI primitives |
+| `packages/ui` | Tokens, UI primitives, name helpers |
 
 Next: [Getting started](01-getting-started.md)

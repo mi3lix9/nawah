@@ -15,11 +15,12 @@ Before writing Effect code, read `node_modules/effect/AGENTS.md` and the matchin
 
 ```
 packages/contracts   schemas, NawahRpcs, ConnectorRpcs. Imports only effect.
-packages/client      NawahClient (real + in-memory fake), store, selectors, form rules; used by the web app
+packages/client      NawahClient (real + in-memory fake), store, selectors, form rules; used by web and mobile
 packages/connector   nawah-connector CLI: talks to the local T3 server and to the Nawah server
 packages/ui          tokens, Effect UI primitives, name helpers
 apps/server          Nawah server (Bun): src/<domain>/ folders
 apps/web             Effect UI app (Vite), runs in a browser and as a T3 custom frontend
+apps/mobile          Expo (React Native) app: the web's phone layout, plus accounts on several servers
 specs/               product specs
 ```
 
@@ -27,7 +28,7 @@ specs/               product specs
 - One service per file: `export class X extends Context.Service<X, {...}>()("@nawah/<pkg>/<domain>/X")` with a static `layer`, and `X.test.ts` next to it.
 - Errors that cross the wire are the tagged errors in `packages/contracts/src/errors.ts` (plus `ConnectorRevoked` in `connector.ts`, for the connector socket).
 - Use `Effect.fn("Service.method")` for service methods, `Schema` for every parse of outside data.
-- UI copy uses only the vocabulary in SPEC §2 (Chat, Group chat, Group, Room, Section, Thread, Bot, Approval, Inbox).
+- UI copy uses only the vocabulary in SPEC §2 (Chat, Group chat, Group, Room, Section, Thread, Bot, Approval, Inbox, Server, Account).
 
 ## Commands
 
