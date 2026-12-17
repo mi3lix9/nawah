@@ -632,8 +632,7 @@ test("Group settings: give a room an icon, move it to a new section, then delete
 })
 
 test("select messages: forward two to another Room with sender names, then delete one of mine", async ({ page }) => {
-  await open(page)
-  await page.getByRole("link", { name: /^Nawah Team/ }).click()
+  await page.goto("/?fake=1#/g/g_team")
   await page.getByRole("link", { name: /^#general/ }).click()
   const messages = page.getByRole("list", { name: "Messages" })
   const row = (text: string) => messages.locator("[data-message-id]").filter({ hasText: text }).first()
