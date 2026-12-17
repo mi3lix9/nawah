@@ -177,6 +177,21 @@ const DeleteRoomConfirm = (h: H, model: Model, s: Extract<Sheet, { _tag: "Delete
     ),
   )
 
+const RemoveMemberConfirm = (h: H, model: Model, s: Extract<Sheet, { _tag: "RemoveMember" }>) =>
+  h.div.class("flex flex-col gap-4 p-5").children(
+    h.p
+      .attr("dir", "auto")
+      .class("text-sm text-[var(--ink-2)]")
+      .children(t("members.removeBody", { name: s.name })),
+    h.div.class("flex justify-end gap-2").children(
+      Button(h, "ghost").on("click", Message.ClosedSheet()).children(t("common.cancel")),
+      Button(h, "danger")
+        .disabled(model.ui.busy.includes(Busy.removeMember))
+        .on("click", Message.ConfirmedRemoveMember())
+        .children(Icon(h, "logout", 16), t("members.remove")),
+    ),
+  )
+
 const SectionSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "SectionSettings" }>) => {
   const busy = model.ui.busy.includes(Busy.saveSection)
   return h.form
@@ -237,7 +252,9 @@ const titleOf = (s: Sheet) =>
                           ? t("profile.title")
                           : s._tag === "DeleteRoom"
                             ? t("deleteRoom")
-                            : t("title.botSettings")
+                            : s._tag === "RemoveMember"
+                              ? t("members.remove")
+                              : t("title.botSettings")
 
 const body = (h: H, model: Model, s: Sheet) => {
   switch (s._tag) {
@@ -273,6 +290,8 @@ const body = (h: H, model: Model, s: Sheet) => {
       return SectionSettings(h, model, s)
     case "DeleteRoom":
       return DeleteRoomConfirm(h, model, s)
+    case "RemoveMember":
+      return RemoveMemberConfirm(h, model, s)
     case "AddRoom": {
       return h.form
         .class("flex flex-col gap-3 p-5")
@@ -319,7 +338,7 @@ export const SheetView = (h: H, model: Model) => {
     full,
   })
     .class(s?._tag === "ChangePassword" && "md:max-w-md")
-    .class((s?._tag === "DeleteThread" || s?._tag === "DeleteRoom") && "md:max-w-md")
+    .class((s?._tag === "DeleteThread" || s?._tag === "DeleteRoom" || s?._tag === "RemoveMember") && "md:max-w-md")
     .class(s?._tag === "Status" && "md:max-w-[440px]")
     .class(s?._tag === "Profile" && "md:max-w-[420px]")
     .class(s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)]")

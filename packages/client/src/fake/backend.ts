@@ -126,7 +126,7 @@ export const fakeHandlers = (db: FakeDb) =>
       "groups.previewInvite": ({ code }) => run(() => db.previewInvite(code)),
       "groups.join": ({ code }) => run(() => db.join(code)),
       "groups.addBot": ({ groupId, botId }) => run(() => db.addBotToGroup(groupId, botId)),
-      "groups.removeMember": () => Effect.fail(new Forbidden({ message: "Not in the fake" })),
+      "groups.removeMember": ({ groupId, memberId }) => run(() => db.removeMember(groupId, memberId)),
       "groups.leave": ({ groupId }) => run(() => db.leave(groupId)),
       "conversations.get": ({ conversationId }) => run(() => db.conversationInfo(conversationId)),
       "chats.open": ({ personId }) => run(() => db.openChat(personId)),

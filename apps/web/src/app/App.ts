@@ -63,7 +63,7 @@ import {
   submitDraft,
   threadKey,
 } from "../features/conversation/update.ts"
-import { memberRow, membersFit } from "../features/conversation/members.ts"
+import { canRemoveMember, memberRow, membersFit, openRoom } from "../features/conversation/members.ts"
 import { photoKey } from "../features/group/photo.ts"
 import { GroupNameRef, GroupTabRef, RoomNameRef, SectionNameRef } from "../features/group/settings.ts"
 import { view } from "../shell/view.ts"
@@ -1669,6 +1669,41 @@ export const App = Html.component({
       return key ? $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.PhotoView({ key, name: x.displayName }) }) }) : $.model
     },
     ClosedMemberCard: ($) => $.evolve({ ui: (u) => ({ ...u, memberCard: null }) }),
+    ClickedRemoveMember: ($, { memberId }) => {
+      const room = openRoom($.model)
+      const groupId = room?.conversation.groupId
+      const row = memberRow($.model, memberId)
+      if (!groupId || !row || !canRemoveMember($.model, groupId, memberId)) return $.model
+      const name = row.kind === "person" ? row.p.person.displayName : row.b.bot.displayName
+      return $.evolve({
+        ui: (u) => ({ ...u, rowMenu: null, memberCard: null, sheet: Sheet.RemoveMember({ groupId, memberId, name }) }),
+      })
+    },
+    ConfirmedRemoveMember: ($) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "RemoveMember") return $.model
+      const r = once(
+        $.model,
+        Busy.removeMember,
+        C.RemoveMember.make({ groupId: sheet.groupId, memberId: sheet.memberId }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    // The server's MemberChanged drops them from the Group and reloads its rooms.
+    RemovedMember: ($) => {
+      const model = done($.model, Busy.removeMember)
+      const sheet = model.ui.sheet?._tag === "RemoveMember" ? null : model.ui.sheet
+      return $.set({ ...model, ui: { ...model.ui, sheet } })
+    },
+    ClickedMentionMember: ($, { handle }) => {
+      const id = openConversationId($.model)
+      if (!id) return $.model
+      const draft = $.model.ui.drafts[id] ?? ""
+      const model = changeDraft($.model, id, `${draft}${draft === "" || /\s$/.test(draft) ? "" : " "}@${handle} `)
+      return $.set({ ...model, ui: { ...model.ui, rowMenu: null, memberCard: null, membersPeek: false } }).run(
+        C.FocusComposer.make({ pane: "main" }),
+      )
+    },
     OpenedSearch: ($) => {
       const id = openConversationId($.model)
       if (!id) return $.model

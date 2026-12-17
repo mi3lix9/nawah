@@ -119,6 +119,8 @@ export const Sheet = UiSchema.TaggedEnum({
   },
   /** Delete a room and its messages, after a confirm. */
   DeleteRoom: { groupId: Schema.String, roomId: Schema.String, name: Schema.String },
+  /** Remove a person or Bot from a Group, after a confirm. */
+  RemoveMember: { groupId: Schema.String, memberId: Schema.String, name: Schema.String },
   /** A new section (`sectionId` null) or one to rename or delete. */
   SectionSettings: { groupId: Schema.String, sectionId: Schema.NullOr(Schema.String), name: Schema.String },
   /** Photo, name, rooms and members. Owner and admins edit; `error` is the server's answer, shown inline. */
@@ -360,6 +362,7 @@ export const Busy = {
   saveRooms: "save-rooms",
   createRoom: "create-room",
   saveRoom: "save-room",
+  removeMember: "remove-member",
   saveSection: "save-section",
   createBot: "create-bot",
   join: "join",

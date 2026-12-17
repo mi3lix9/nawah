@@ -1088,6 +1088,100 @@ describe("chat context menu", () => {
   })
 })
 
+describe("member context menu", () => {
+  const room =
+    (draft: string) =>
+    (m: Model): Model => ({
+      ...withMe(m),
+      store: { ...withMe(m).store, conversations: { c_a: chatView("c_a", 3) } },
+      ui: { ...m.ui, drafts: { c_a: draft }, rowMenu: "member:p_b", membersPeek: true },
+    })
+
+  it("Mention adds @handle to the open draft with a space before it, closes the menu and focuses the composer", () => {
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_a" } }), room("hi"))
+    s.send(Message.ClickedMentionMember({ handle: "saeed" })).expectExact(C.FocusComposer.make({ pane: "main" }))
+    assert.strictEqual(s.model.ui.drafts["c_a"], "hi @saeed ")
+    assert.isNull(s.model.ui.rowMenu)
+    assert.isFalse(s.model.ui.membersPeek)
+  })
+
+  it("Mention into an empty draft has no leading space", () => {
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_a" } }), room(""))
+    s.send(Message.ClickedMentionMember({ handle: "saeed" })).expectExact(C.FocusComposer.make({ pane: "main" }))
+    assert.strictEqual(s.model.ui.drafts["c_a"], "@saeed ")
+  })
+
+  it("Mention with no open conversation changes nothing", () => {
+    const s = signedIn(AppRoute.Home(), withMe)
+    s.send(Message.ClickedMentionMember({ handle: "saeed" })).expectNone()
+    assert.isUndefined(s.model.ui.drafts["c_a"])
+  })
+})
+
+describe("removing a member", () => {
+  const people = ["p_me", "p_bob", "p_adm", "p_own"].map((id) => ({
+    person: { id, handle: id.slice(2), displayName: id, avatarColor: "#000", photoUpdatedAt: null, createdAt: 0 },
+    status: { presence: "online", dnd: false, custom: null },
+  }))
+  const inRoom =
+    (myRole: "owner" | "admin" | "member") =>
+    (m: Model): Model => {
+      return {
+        ...withMe(m),
+        store: {
+          ...withMe(m).store,
+          groups: {
+            g_1: {
+              ...(familyView(myRole) as object),
+              members: [
+                { groupId: "g_1", memberId: "p_me", role: myRole, joinedAt: 0 },
+                { groupId: "g_1", memberId: "p_bob", role: "member", joinedAt: 0 },
+                { groupId: "g_1", memberId: "p_adm", role: "admin", joinedAt: 0 },
+                { groupId: "g_1", memberId: "p_own", role: "owner", joinedAt: 0 },
+              ],
+              me: { groupId: "g_1", memberId: "p_me", role: myRole, joinedAt: 0 },
+            } as never,
+          },
+          conversations: { c_room: { ...roomView("c_room"), members: { people, bots: [] } } as never },
+        },
+      }
+    }
+  const at = (role: "owner" | "admin" | "member") =>
+    signedIn(AppRoute.Conversation({ params: { conversationId: "c_room" } }), inRoom(role))
+
+  it("the owner removes a member after a confirm; the dialog closes when the server says done", () => {
+    const s = at("owner").send(Message.ClickedRemoveMember({ memberId: "p_bob" }))
+    s.expectNone()
+    assert.deepInclude(s.model.ui.sheet as object, { _tag: "RemoveMember", memberId: "p_bob" })
+    s.send(Message.ConfirmedRemoveMember()).expectExact(C.RemoveMember.make({ groupId: "g_1", memberId: "p_bob" }))
+    s.resolve(C.RemoveMember, Message.RemovedMember())
+    assert.isNull(s.model.ui.sheet)
+  })
+
+  it("the owner can remove an admin", () => {
+    const s = at("owner").send(Message.ClickedRemoveMember({ memberId: "p_adm" }))
+    assert.strictEqual(s.model.ui.sheet?._tag, "RemoveMember")
+  })
+
+  it("is refused for a plain member, the owner as target, an admin removing an admin, and myself", () => {
+    for (const [role, target] of [
+      ["member", "p_bob"],
+      ["admin", "p_own"],
+      ["admin", "p_adm"],
+      ["owner", "p_me"],
+    ] as const) {
+      const s = at(role).send(Message.ClickedRemoveMember({ memberId: target }))
+      s.expectNone()
+      assert.isNull(s.model.ui.sheet, `${role} removing ${target}`)
+    }
+  })
+
+  it("an admin removes a plain member", () => {
+    const s = at("admin").send(Message.ClickedRemoveMember({ memberId: "p_bob" }))
+    assert.strictEqual(s.model.ui.sheet?._tag, "RemoveMember")
+  })
+})
+
 describe("phone back swipe", () => {
   it("closes an open thread first, without navigating", () => {
     const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c1" } }), (m) => ({

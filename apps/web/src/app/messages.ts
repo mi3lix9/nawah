@@ -268,6 +268,12 @@ const FrameMessages = {
   ClickedProfile: { memberId: Schema.String },
   ClickedViewMemberPhoto: { memberId: Schema.String },
   ClosedMemberCard: {},
+  /** "Mention" in a member's menu: "@handle " at the end of the open Room's draft. */
+  ClickedMentionMember: { handle: Schema.String },
+  /** "Remove from Group" in a member's menu: asks first. */
+  ClickedRemoveMember: { memberId: Schema.String },
+  ConfirmedRemoveMember: {},
+  RemovedMember: {},
   OpenedSearch: {},
   ChangedSearch: { value: Schema.String },
   ClosedSearch: {},
