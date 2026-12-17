@@ -1,0 +1,15 @@
+# Onboarding animations
+
+Downloaded from LottieFiles. Each source page
+says "Free to use under the Lottie Simple License": https://lottiefiles.com/page/license
+
+| File | Bytes | Animation | Author | Source |
+|---|---|---|---|---|
+| s1-chats.lottie | 4621 | Chat Bubble | hyahen21 | https://lottiefiles.com/free-animation/chat-bubble-za6sBxmDwi |
+| s2-threads.lottie | 2468 | Chat Bubbles Inside Phone | S.M.Saad Uddin | https://lottiefiles.com/free-animation/chat-bubbles-inside-phone-liurbTKhF2 |
+| s3-bot.lottie | 3455 | Bot | Max | https://lottiefiles.com/free-animation/bot-preview-hKU9dVb7fx |
+| s4-approve.lottie | 2056 | Security Check Mark | Rene | https://lottiefiles.com/free-animation/security-check-mark-8hLXrFiDO3 |
+| celebrate-success.lottie | 3967 | success confetti | Deepesh Reddy | https://lottiefiles.com/free-animation/success-confetti-f5PdexvrBK |
+| celebrate-confetti.lottie | 10746 | Confetti celebration | Eric Puigmarti | https://lottiefiles.com/free-animation/confetti-celebration-FWJDS5I0hD |
+
+Slide 2 is a loose fit: no free animation of a threaded reply was found; this one is a phone with bubbles.
