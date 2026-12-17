@@ -15,6 +15,9 @@ const LABEL = "Nawah connector"
 
 const t3Home = () => process.env.T3CODE_HOME ?? join(homedir(), ".t3")
 
+/** Where T3 keeps what `html_render` shows (`<id>.html`); `T3_ATTACHMENTS_DIR` overrides it. */
+export const t3AttachmentsDir = () => process.env.T3_ATTACHMENTS_DIR ?? join(t3Home(), "userdata", "attachments")
+
 const run = (cmd: string, args: ReadonlyArray<string>) =>
   Effect.callback<string, DiscoverError>((resume) => {
     execFile(cmd, [...args], { timeout: 30_000 }, (err, stdout, stderr) => {

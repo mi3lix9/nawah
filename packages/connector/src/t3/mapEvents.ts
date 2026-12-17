@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { Option, Schema } from "effect"
 import type { TurnEvent } from "@nawah/contracts"
-import { TurnId, T3RequestId } from "@nawah/contracts"
+import { MAX_HTML, TurnId, T3RequestId } from "@nawah/contracts"
+import { t3AttachmentsDir } from "../discover.ts"
 import { T3Message, T3Question, T3Run, T3TodoStep, T3TurnItem, type T3ThreadItem } from "./schema.ts"
 
 /**
@@ -47,9 +50,43 @@ const oneLine = (text: string, max = 120) => {
   const line = text.trim().split("\n")[0] ?? ""
   return line.length > max ? `${line.slice(0, max - 1)}…` : line
 }
+
+/** The `htmlRender` block of a finished `html_render` call's output (MCP `structuredContent`, or its JSON `content`). */
+const htmlRender = (output: unknown): { attachmentId: string; title: unknown } | null => {
+  const parse = (v: unknown): Option.Option<unknown> =>
+    typeof v === "string" ? Option.liftThrowable((text: string): unknown => JSON.parse(text))(v) : Option.none()
+  const block = (v: unknown): unknown =>
+    typeof v === "object" && v !== null && "htmlRender" in v ? v.htmlRender : undefined
+  const o = typeof output === "string" ? Option.getOrUndefined(parse(output)) : output
+  if (typeof o !== "object" || o === null) return null
+  const found =
+    block(o) ??
+    block((o as { structuredContent?: unknown }).structuredContent) ??
+    block(Option.getOrUndefined(parse((o as { content?: unknown }).content ?? "")))
+  if (typeof found !== "object" || found === null || !("attachmentId" in found)) return null
+  const id = found.attachmentId
+  return typeof id === "string" && /^[A-Za-z0-9_-]+$/u.test(id)
+    ? { attachmentId: id, title: "title" in found ? found.title : undefined }
+    : null
+}
+
+/** Reads a rendered page's source from T3's attachments dir; null when it is missing. */
+const readAttachment = (id: string): string | null => {
+  try {
+    return readFileSync(join(t3AttachmentsDir(), `${id}.html`), "utf8")
+  } catch {
+    return null
+  }
+}
+
 const str = (v: unknown): string | null => (typeof v === "string" && v.length > 0 ? v : null)
 
-export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper => {
+export const makeTurnMapper = (
+  turnId: string,
+  messageId: string,
+  /** Source of a rendered page by T3 attachment id; tests pass their own. */
+  readPage: (attachmentId: string) => string | null = readAttachment,
+): TurnMapper => {
   const id = Schema.decodeSync(TurnId)(turnId)
   let runId: string | null = null
   let finished = false
@@ -123,6 +160,19 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
     return out({ _tag: "Step", turnId: id, step: { kind, title, detail } }, () => void seen.delete(key))
   }
 
+  /** One Html event per finished `html_render` call; a missing or oversize page is skipped. */
+  const html = (item: T3TurnItem): ReadonlyArray<TurnEvent> => {
+    const key = `html:${item.id}`
+    if (item.status !== "completed" || !item.toolName?.endsWith("html_render") || seen.has(key)) return []
+    const render = htmlRender(item.output)
+    const source = render === null ? null : readPage(render.attachmentId)
+    if (source === null || source.length === 0 || source.length > MAX_HTML) return []
+    seen.add(key)
+    const title = typeof render?.title === "string" ? render.title.trim().slice(0, 200) : ""
+    const page = { title: title || "Page", html: source }
+    return out({ _tag: "Html", turnId: id, page }, () => void seen.delete(key))
+  }
+
   const onItem = (item: T3TurnItem): ReadonlyArray<TurnEvent> => {
     if (runId === null || item.runId !== runId) return []
     switch (item.type) {
@@ -135,7 +185,7 @@ export const makeTurnMapper = (turnId: string, messageId: string): TurnMapper =>
       case "web_search":
         return step(item.id, "search", `Web search ${(item.patterns ?? []).join(", ")}`.trim(), null)
       case "dynamic_tool":
-        return step(item.id, "tool", item.toolName ?? item.title ?? "Tool", null)
+        return [...step(item.id, "tool", item.toolName ?? item.title ?? "Tool", null), ...html(item)]
       case "error":
         lastError = item.failure?.message ?? lastError
         return step(item.id, "error", item.failure?.message ?? item.title ?? "Error", null)

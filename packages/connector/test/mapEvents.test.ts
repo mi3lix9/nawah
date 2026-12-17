@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { MAX_HTML } from "@nawah/contracts"
 import { makeTurnMapper } from "../src/t3/mapEvents.ts"
 import type { T3ThreadItem } from "../src/t3/schema.ts"
 
@@ -10,8 +11,9 @@ const assistant = (id: string, text: string, runId = RUN) =>
   ev("message.updated", { id, runId, role: "assistant", text })
 const item = (fields: Record<string, unknown>) => ev("turn-item.updated", { runId: RUN, status: "running", ...fields })
 
+const pages: Record<string, string> = { "th-u-html": "<html>hi</html>", "big-html": "x".repeat(MAX_HTML + 1) }
 const setup = () => {
-  const mapper = makeTurnMapper("t_1", MSG)
+  const mapper = makeTurnMapper("t_1", MSG, (id) => pages[id] ?? null)
   mapper.push(run("running"))
   return mapper
 }
@@ -308,5 +310,52 @@ describe("thread titles", () => {
     expect(m.push(thread("Nawah · x thread 1"))).toEqual([])
     expect(m.push(thread("Fix the deploy script"))).toEqual([titled("Fix the deploy script")])
     expect(m.titled()).toBe(true)
+  })
+
+  describe("html_render", () => {
+    const render = (attachmentId: string, extra: Record<string, unknown> = {}, id = "h1") =>
+      item({
+        id,
+        type: "dynamic_tool",
+        toolName: "mcp__t3-code__html_render",
+        status: "completed",
+        output: { structuredContent: { htmlRender: { attachmentId, title: "  Mock  ", height: 9 } }, ...extra },
+      })
+    const htmls = (events: ReadonlyArray<{ _tag: string }>) => events.filter((e) => e._tag === "Html")
+
+    it("sends the page once, when the call completes, besides its tool Step", () => {
+      const m = setup()
+      m.push(item({ id: "h1", type: "dynamic_tool", toolName: "mcp__t3-code__html_render", status: "running" }))
+      const events = m.push(render("th-u-html"))
+      expect(events).toEqual([{ _tag: "Html", turnId: "t_1", page: { title: "Mock", html: "<html>hi</html>" } }])
+      expect(m.push(render("th-u-html"))).toEqual([])
+    })
+
+    it("reads the JSON `content` form of the output, and falls back to the title Page", () => {
+      const m = setup()
+      const content = JSON.stringify({ htmlRender: { attachmentId: "th-u-html" } })
+      const events = htmls(m.push(render("ignored", { structuredContent: undefined, content })))
+      expect(events).toEqual([{ _tag: "Html", turnId: "t_1", page: { title: "Page", html: "<html>hi</html>" } }])
+    })
+
+    it("sends nothing for a bad id, a missing file or an oversize page", () => {
+      const m = setup()
+      expect(htmls(m.push(render("../etc/passwd", {}, "a")))).toEqual([])
+      expect(htmls(m.push(render("nope-html", {}, "b")))).toEqual([])
+      expect(htmls(m.push(render("big-html", {}, "c")))).toEqual([])
+    })
+
+    it("a take-back lets the page go out again", () => {
+      const m = setup()
+      m.push(render("th-u-html"))
+      m.forgetUndelivered()
+      expect(htmls(m.push(render("th-u-html")))).toHaveLength(1)
+    })
+
+    it("leaves other tools alone", () => {
+      const m = setup()
+      const other = item({ id: "o", type: "dynamic_tool", toolName: "Fetch", status: "completed", output: "x" })
+      expect(m.push(other).map((e) => e._tag)).toEqual(["Step"])
+    })
   })
 })
