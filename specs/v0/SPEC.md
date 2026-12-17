@@ -476,7 +476,7 @@ Every list query is paged (limit ≤ 100) and scoped by the caller's membership.
 - Closing, reopening and deleting a thread is for its starter or an owner/admin of the conversation's Group (a chat has no Group: only the starter). Renaming stays open to any member.
 - Every RPC checks the caller's membership of the conversation, Group or Bot. Deny tests cover: a non-member reading or sending, a member editing someone else's message, a non-owner deciding an approval, a non-owner creating a Bot on someone else's connector, a revoked or expired connector token, a used or expired link code and invite.
 - The connector token can only call `ConnectorRpcs`, and only for its own Bots' turns. A session cookie can't call `ConnectorRpcs`.
-- Message bodies are rendered as text with autolinks, never as HTML.
+- Message bodies are rendered as text with autolinks, never as HTML. The one exception is a Bot's HTML page (kind `bot-html`, from T3's `html_render`): it renders only inside an iframe with `sandbox="allow-scripts"` (opaque origin, no access to the app, its cookies or storage), from `srcdoc`, under a CSP that blocks network requests (`connect-src 'none'`, `form-action 'none'`); its source never enters the app's DOM or previews. On mobile it renders in a `react-native-webview` with the same CSP document at origin `null`, every navigation after the first load refused, and no file access, cookies, DOM storage, new windows or permissions.
 - Bot replies from T3 are untrusted text. The Bot entity never executes anything from them.
 - A Bot only runs on its owner's connector. A Bot in a Group answers only when someone mentions it. Any member may trigger it in v0 (§18.3).
 - Rate limits: 20 messages / 10 s per person per conversation; 5 connector link codes per hour per person.
@@ -547,6 +547,8 @@ After v0, one slice per day: voice rooms, forums, Bot permissions, files, search
 10. **Threads open and closed, Discord-style (2026-12-17):** a thread is open or closed. Its starter or a Group owner/admin closes, reopens or deletes it. A person's reply in a closed thread reopens it (Discord unarchives on a new message); a Bot's turn keeps working in a closed thread and leaves it closed. Delete removes the replies and keeps the root as a plain message (like deleting a Discord thread keeps its starter message), so the main flow never loses a message someone else wrote there; it waits until no Bot turn runs in the thread. The rooms sidebar shows each Room's newest open threads I joined under it; closed ones show only in the Threads list's Closed tab.
 
 11. **Bot chat modes (2026-12-17):** a Bot is set to `threads` (each new message is its own task, a T3 thread each; the chat reads like a Group with rooms, or ChatGPT's chat list) or `single` (one ongoing conversation in one T3 thread, reset with New conversation). Existing and new Bots start as `threads`, today's behaviour. A switch affects only new messages, since moving history between a thread and the flow would rewrite what people already read.
+
+12. **Bot HTML pages (2026-12-18):** when a Bot's agent calls T3 Code's `html_render`, the connector reads the page from T3's attachments and sends it (`TurnEvent` `Html`, ≤ 512,000 chars); the server posts it as a `bot-html` message (body = source, ref = title). Web shows it as a card with a sandboxed iframe and full screen, like T3; mobile does the same in a locked-down WebView; previews show the title, and Copy text copies the page source.
 
 ## 19. Drift from the stack contract (recorded, not silent)
 

@@ -27,6 +27,30 @@ it.layer(Server, { timeout: 60_000 })("the /rpc socket follows its session", (it
     ),
   )
 
+  it.effect(
+    "a person's message over 8000 characters is refused at decode; the bot-html limit does not reach them",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const url = yield* baseUrl
+          const ann = yield* signedUp("long")
+          const { room } = yield* (yield* GroupService).create(ann.person.id, "Team", "general", [])
+          const client = yield* connect(url, ann.token)
+          const refused = yield* Effect.exit(
+            client["messages.send"]({
+              conversationId: room.conversationId,
+              body: "x".repeat(8001),
+              clientId: "client-long-1",
+              threadRootId: null,
+              alsoSentToRoom: false,
+              replyToId: null,
+            }),
+          )
+          expect(Exit.isFailure(refused)).toBe(true)
+        }),
+      ),
+  )
+
   it.effect("a socket may heartbeat as 8 clients, not 9", () =>
     Effect.scoped(
       Effect.gen(function* () {

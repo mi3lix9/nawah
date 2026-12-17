@@ -158,6 +158,8 @@ export const Sheet = UiSchema.TaggedEnum({
   DeleteThread: { rootId: Schema.String },
   /** A person's or Bot's profile, opened from a message's sender or a member card. */
   Profile: { id: Schema.String },
+  /** A Bot's HTML page (a "bot-html" message), full screen. */
+  HtmlPage: { messageId: Schema.String, title: Schema.String },
 })
 export type Sheet = typeof Sheet.Type
 

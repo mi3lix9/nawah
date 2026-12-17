@@ -1,5 +1,6 @@
 // Search in the top bar: one conversation's messages (`messages.search`, thread replies included), newest first.
 import type { Message as ChatMessage } from "@nawah/contracts"
+import { messageText } from "@nawah/client"
 import { Icon, IconButton } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -72,7 +73,7 @@ const Result = (h: H, model: Model, m: ChatMessage, query: string) => {
             .attr("dir", "auto")
             .class("line-clamp-2 text-sm text-[var(--ink-2)]")
             .children(
-              splitHits(snippet(m.body, query), query).map((p) =>
+              splitHits(snippet(messageText(m), query), query).map((p) =>
                 p.hit
                   ? h.mark.class("rounded-sm bg-[var(--accent-soft)] px-0.5 text-[var(--ink)]").children(p.text)
                   : p.text,

@@ -29,6 +29,7 @@ import { type Colors, useColors, useLook } from "../../theme.ts"
 import { threadHref, useActions } from "./hooks.ts"
 import { Markdown, type Tone } from "./markdown.tsx"
 import { mentionHandles } from "./marks.ts"
+import { PageCard } from "./page.tsx"
 import { approvalCard, bubbleSide, repliesLabel, replyQuote, stepsOf, type Pending, workingLine } from "./logic.ts"
 
 /** Room readers of my latest read message: up to 3 faces and "+N" (`latestReadFaces`). */
@@ -296,6 +297,7 @@ const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "othe
   if (m.deletedAt !== null)
     return <Text style={[s.body, { color: tone.muted, fontStyle: "italic" }]}>{tClient("message.deleted")}</Text>
   if (m.kind === "approval" && m.ref) return <ApprovalCard store={store} m={m} />
+  if (m.kind === "bot-html") return <PageCard m={m} />
   return (
     <>
       <Markdown blocks={parseMarkdown(m.body)} tone={tone} handles={mentionHandles(m.body, m.mentions)} />

@@ -40,6 +40,7 @@ import {
   type TodoItem,
   type TurnStep,
 } from "@nawah/contracts"
+import { messageText } from "../html.ts"
 
 /** Branded ids are strings at runtime; the fake builds them freely. */
 const id = <T>(s: string | null) => s as T
@@ -324,7 +325,7 @@ export class FakeDb {
       replyTo: q && {
         id: q.id,
         authorId: q.authorId,
-        excerpt: q.deletedAt === null ? q.body.slice(0, REPLY_EXCERPT) : "",
+        excerpt: q.deletedAt === null ? messageText(q).slice(0, REPLY_EXCERPT) : "",
         deleted: q.deletedAt !== null,
       },
     }
@@ -377,7 +378,7 @@ export class FakeDb {
       messageId: input.message?.id ?? null,
       approvalId: input.approval?.id ?? null,
       groupId: null,
-      preview: input.message?.body.slice(0, 140) ?? input.approval?.summary ?? "",
+      preview: (input.message && messageText(input.message).slice(0, 140)) ?? input.approval?.summary ?? "",
       createdAt: this.now(),
       readAt: null,
     }
@@ -498,6 +499,7 @@ export class FakeDb {
       this.publish(reply)
     })
     if (/\bask\b/i.test(trigger.body)) return this.askTurn(turn)
+    if (/\b(page|html)\b/i.test(trigger.body)) return this.pageTurn(turn)
     const intro = `On it. ${trigger.body.replace(/@atlas\s*/i, "").trim() ? "Looking at your request now." : "What do you need?"} `
     words(intro).forEach((w, i) => at(400 + i * 90, () => this.stream(turn, w)))
     at(900, () =>
@@ -519,6 +521,26 @@ export class FakeDb {
     at(900, () => this.step(turn, { kind: "file", title: "Read apps/web/src/features/bot/view.ts", detail: null }))
     at(1200, () => this.todo(turn, 1))
     at(1800, () => this.askQuestions(turn))
+  }
+
+  /** "show me a page": a short reply, then an HTML page in the turn's flow (like T3's html_render). */
+  private pageTurn(turn: Turn) {
+    const at = (ms: number, f: () => void) => turn.timers.push(this.later(ms, () => !turn.done && f()))
+    words("Here is the test report as a page.").forEach((w, i) => at(300 + i * 60, () => this.stream(turn, w)))
+    at(900, () =>
+      this.publish(
+        this.insertMessage({
+          conversationId: turn.conversationId,
+          authorId: turn.botId,
+          body: SAMPLE_PAGE,
+          kind: "bot-html",
+          ref: "Test report",
+          threadRootId: turn.rootId,
+          botTurnId: turn.id,
+        }),
+      ),
+    )
+    at(1100, () => this.finish(turn))
   }
 
   /** Emits the to-do list with the first `done` items completed and the next one running. */
@@ -811,8 +833,8 @@ export class FakeDb {
     const q = query.trim().toLowerCase()
     if (q.length < 2) throw new FakeError("Invalid", "Type at least 2 characters")
     return (this.messages.get(conversationId) ?? [])
-      .filter((m) => m.deletedAt === null && (m.kind === "text" || m.kind === "bot-reply"))
-      .filter((m) => m.body.toLowerCase().includes(q))
+      .filter((m) => m.deletedAt === null && (m.kind === "text" || m.kind === "bot-reply" || m.kind === "bot-html"))
+      .filter((m) => messageText(m).toLowerCase().includes(q))
       .slice(-Math.min(limit, 50))
       .reverse()
       .map((m) => this.read(m))
@@ -1860,3 +1882,32 @@ const cannedReply = (body: string, name: string) => {
   if (/thanks|thank you/i.test(body)) return "Any time 🙌"
   return "Sounds good 👍"
 }
+
+/** The fake Bot's page: a small report, and a script that shows the sandbox holding (no parent DOM, no network). */
+export const SAMPLE_PAGE = `<!doctype html>
+<html><head><title>Test report</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 16px; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  .bar { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .bar span:first-child { width: 72px; }
+  .bar i { display: block; height: 14px; border-radius: 4px; background: #3b82f6; }
+  .bar.fail i { background: #ef4444; }
+  #probe { margin-top: 12px; font-size: 12px; opacity: .75; }
+</style></head>
+<body>
+  <h1>Checkout tests</h1>
+  <div class="bar"><span>Passed</span><i style="width: 210px"></i><b>42</b></div>
+  <div class="bar fail"><span>Failed</span><i style="width: 5px"></i><b>1</b></div>
+  <div class="bar"><span>Skipped</span><i style="width: 15px"></i><b>3</b></div>
+  <p id="probe">Sandbox: checking…</p>
+  <script>
+    const out = []
+    try { parent.document.title; out.push("parent DOM readable") } catch { out.push("parent DOM blocked") }
+    try { document.cookie; out.push("cookies readable") } catch { out.push("cookies blocked") }
+    fetch("https://example.com").then(
+      () => out.push("network open"),
+      () => out.push("network blocked"),
+    ).finally(() => { document.getElementById("probe").textContent = "Sandbox: " + out.join(", ") })
+  </script>
+</body></html>`

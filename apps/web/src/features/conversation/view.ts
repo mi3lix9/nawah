@@ -37,6 +37,7 @@ import {
   receiptWords,
   latestReadFaces,
   messageReceipt,
+  messageText,
   newMessagesLabel,
   parseMarkdown,
   type ReceiptState,
@@ -47,6 +48,7 @@ import {
 } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { ApprovalCard, NeedsYouStrip, StepsDetails, WorkingRow } from "../bot/view.ts"
+import { PageCard } from "../bot/page.ts"
 import { GroupTitle, RoomGlyph } from "../group/header.ts"
 import { ThreadsControl } from "../thread/threads.ts"
 import { PersonAvatar, WhoAvatar } from "../group/photo.ts"
@@ -340,6 +342,12 @@ const replyKey = (m: ChatMessage, inThread: boolean) =>
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
 
+/** A page's title even if the server's excerpt is its HTML. */
+const quoteText = (model: Model, q: ReplyTo) => {
+  const m = findMessage(model, q.id)
+  return m?.kind === "bot-html" ? messageText(m) : q.excerpt
+}
+
 /** The quoted message above a reply's body; it shows the original in `pane` when clicked. */
 const Quote = (h: H, model: Model, q: ReplyTo, pane: "main" | "thread") =>
   h.button
@@ -358,7 +366,10 @@ const Quote = (h: H, model: Model, q: ReplyTo, pane: "main" | "thread") =>
         .children(whoOf(directory(model.store), q.authorId).name),
       q.deleted
         ? h.span.class("italic opacity-75").children(tClient("message.deleted"))
-        : h.span.attr("dir", "auto").class("truncate opacity-80").children(oneLine(q.excerpt)),
+        : h.span
+            .attr("dir", "auto")
+            .class("truncate opacity-80")
+            .children(oneLine(quoteText(model, q))),
     )
 
 /** On a thread reply also sent to the room: its thread's root, stacked like a deck; it opens the thread. */
@@ -393,7 +404,7 @@ const ThreadQuote = (h: H, model: Model, rootId: string) => {
           : h.span
               .attr("dir", "auto")
               .class("truncate opacity-80")
-              .children(root.threadTitle ?? oneLine(root.body))
+              .children(root.threadTitle ?? oneLine(messageText(root)))
         : null,
     )
 }
@@ -526,6 +537,7 @@ const inBubble = (model: Model, m: ChatMessage) =>
   m.deletedAt === null &&
   model.ui.editing?.messageId !== m.id &&
   !(m.kind === "approval" && m.ref) &&
+  m.kind !== "bot-html" &&
   !(m.kind === "bot-reply" && m.body === "" && m.streaming)
 
 const Body = (
@@ -572,6 +584,7 @@ const Body = (
       )
   }
   if (m.kind === "approval" && m.ref) return ApprovalCard(h, model, m)
+  if (m.kind === "bot-html") return PageCard(h, model, m)
   if (m.kind === "bot-reply" && m.body === "" && m.streaming) return WorkingRow(h, model, m)
   const reactions = Reactions(h, model, m)
   // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
@@ -753,7 +766,12 @@ export const MessageRow = (
 const replyToOf = (model: Model, messageId: string): ReplyTo | null => {
   const q = findMessage(model, messageId)
   return q
-    ? { id: q.id, authorId: q.authorId, excerpt: q.deletedAt === null ? q.body : "", deleted: q.deletedAt !== null }
+    ? {
+        id: q.id,
+        authorId: q.authorId,
+        excerpt: q.deletedAt === null ? messageText(q) : "",
+        deleted: q.deletedAt !== null,
+      }
     : null
 }
 

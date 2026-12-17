@@ -190,7 +190,13 @@ export class ConversationService extends Context.Service<
             SELECT * FROM messages x WHERE x.conversation_id = c.id AND (x.thread_root_id IS NULL OR x.also_sent_to_room)
             ORDER BY x.seq DESC LIMIT 1
           ) m WHERE ${sql.in("c.id", ids)}`
-        const lastMessages = new Map((yield* loadMessages(sql, last)).map((m) => [m.conversationId as string, m]))
+        const lastMessages = new Map(
+          (yield* loadMessages(sql, last)).map((m) => [
+            m.conversationId as string,
+            // The list shows a page by its title; the source stays out of it.
+            m.kind === "bot-html" ? { ...m, body: m.ref ?? "" } : m,
+          ]),
+        )
         // Chats show the other person, bot-chats the Bot.
         const others =
           ids.length === 0

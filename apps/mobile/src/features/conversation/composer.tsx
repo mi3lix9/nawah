@@ -9,6 +9,7 @@ import {
   tooLongWords,
   type Who,
   whoOf,
+  messageText,
 } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { router, useFocusEffect } from "expo-router"
@@ -165,7 +166,7 @@ export const Composer = (p: {
               {t("composer.replyingTo", { name: whoOf(directory(store), p.replyTo.authorId).name })}
             </Text>
             <Text numberOfLines={1} style={{ color: c.muted, fontSize: 13 }}>
-              {oneLine(p.replyTo.body)}
+              {oneLine(messageText(p.replyTo))}
             </Text>
           </View>
           <Pressable

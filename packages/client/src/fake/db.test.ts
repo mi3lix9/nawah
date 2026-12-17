@@ -313,6 +313,26 @@ describe("FakeDb Bot turns answer in a thread", () => {
     assert.strictEqual(d.find(q.id)?.replyCount, 2, "reply and approval count; steps don't")
   })
 
+  it("asked for a page, the turn shows an HTML page; a reply to it quotes the title, not the HTML", () => {
+    const d = db()
+    const c = botChat(d)
+    const q = ask(d, c, "show me the report as a page")
+    vi.runAllTimers()
+    const page = d.thread(q.id).replies.find((m) => m.kind === "bot-html")!
+    assert.strictEqual(page.ref, "Test report")
+    assert.match(page.body, /^<!doctype html>/)
+    const r = d.send({
+      conversationId: c,
+      body: "nice",
+      clientId: "r",
+      threadRootId: q.id,
+      alsoSentToRoom: false,
+      replyToId: page.id,
+    })
+    assert.strictEqual(r.replyTo?.excerpt, "📄 Test report")
+    assert.strictEqual(d.searchMessages(c, "test report", 10)[0]?.id, page.id)
+  })
+
   it("deleting a thread is refused while a Bot works in it; searching needs 2 characters once trimmed", () => {
     const d = db()
     const c = botChat(d)

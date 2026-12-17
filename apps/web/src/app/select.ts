@@ -1,5 +1,5 @@
 // Derived data for views and update functions. Pure. The platform-free part lives in @nawah/client.
-import { modelKey, orderedRooms, RUNTIME_MODES } from "@nawah/client"
+import { messageText, modelKey, orderedRooms, RUNTIME_MODES } from "@nawah/client"
 import type { Store } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import type { Model } from "./model.ts"
@@ -94,7 +94,7 @@ export const rootOf = (model: Model): ChatMessage | undefined => {
 }
 
 /** A thread's name: its title, else the root's first line. */
-export const threadName = (root: ChatMessage) => root.threadTitle ?? root.body.trim().split("\n")[0]!.trim()
+export const threadName = (root: ChatMessage) => root.threadTitle ?? messageText(root).trim().split("\n")[0]!.trim()
 
 /** A Bot form's mode or model control, as the field it sets. Unknown values fall back to Auto and the default model. */
 export const runSetting = (store: Store, connectorId: string, field: "runtimeMode" | "model", value: string) =>

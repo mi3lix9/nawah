@@ -59,7 +59,7 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
     const quoted = new Map<string, ReplyTo>()
     if (quotedIds.length > 0) {
       const found = yield* sql<{ id: string; authorId: string; body: string; deletedAt: number | null }>`
-        SELECT id, author_id, body, deleted_at FROM messages WHERE ${sql.in("id", quotedIds)}`
+        SELECT id, author_id, CASE WHEN kind = 'bot-html' THEN COALESCE(ref, '') ELSE body END AS body, deleted_at FROM messages WHERE ${sql.in("id", quotedIds)}`
       for (const q of found)
         quoted.set(q.id, {
           id: q.id as MessageId,

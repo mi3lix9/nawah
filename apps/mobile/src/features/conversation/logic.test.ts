@@ -275,12 +275,13 @@ describe("Bots", () => {
 })
 
 describe("bubbles", () => {
-  it("mine on the right, others and Bot replies on the left, approvals and steps stay cards", () => {
+  it("mine on the right, others and Bot replies on the left, approvals, steps and pages stay cards", () => {
     expect(bubbleSide(msg({ id: "a", seq: 1 }), "p_me")).toBe("me")
     expect(bubbleSide(msg({ id: "b", seq: 2, authorId: "p_sara" }), "p_me")).toBe("other")
     expect(bubbleSide(msg({ id: "c", seq: 3, authorId: "b_atlas", kind: "bot-reply" }), "p_me")).toBe("other")
     expect(bubbleSide(msg({ id: "d", seq: 4, authorId: "b_atlas", kind: "approval" }), "p_me")).toBe("card")
     expect(bubbleSide(msg({ id: "e", seq: 5, authorId: "b_atlas", kind: "bot-step" }), "p_me")).toBe("card")
+    expect(bubbleSide(msg({ id: "g", seq: 7, authorId: "b_atlas", kind: "bot-html" }), "p_me")).toBe("card")
     expect(bubbleSide(msg({ id: "f", seq: 6 }), null)).toBe("other")
   })
 })
@@ -338,6 +339,14 @@ describe("reply quote", () => {
     expect(
       replyQuote(store, { id: "m1", authorId: "p_sara", excerpt: "Login\nbroken", deleted: false } as never),
     ).toEqual({ name: "Sara Haddad", text: "Login broken", deleted: false })
+  })
+  it("a Bot's page quotes and names its thread by its title, never its HTML", () => {
+    const page = msg({ id: "pg", seq: 1, kind: "bot-html", body: "<h1>x</h1>", ref: "Report" })
+    const loaded = { ...store, messages: { c2: [page] } }
+    expect(
+      replyQuote(loaded, { id: "pg", authorId: "p_sara", excerpt: "<h1>x</h1>", deleted: false } as never).text,
+    ).toBe("📄 Report")
+    expect(threadName(page, "Thread")).toBe("📄 Report")
   })
   it("says Message deleted once the quoted message is deleted", () => {
     expect(replyQuote(store, { id: "m1", authorId: "p_sara", excerpt: "", deleted: true } as never)).toMatchObject({

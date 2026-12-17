@@ -3,6 +3,7 @@ import type { BotWithStatus, CustomStatus, HomeRow, Message, PersonWithStatus, P
 import { intlTag } from "@nawah/ui/i18n"
 import { colorFor, type Dot } from "@nawah/ui/names"
 import { tClient } from "./messages.ts"
+import { messageText } from "./html.ts"
 import { sameId } from "./live.ts"
 import type { GroupView, Store } from "./store.ts"
 
@@ -198,7 +199,9 @@ export const homeRowPreview = (
   // The message text is isolated so its own direction cannot reorder "You: …" around it.
   const mine = sameId(m.authorId, store.me?.person.id)
   const author = mine ? tClient("home.you") : dir.get(m.authorId)?.name.split(" ")[0]
-  const text = m.deletedAt ? tClient("message.deleted") : m.body || (m.streaming ? tClient("message.writing") : "")
+  const text = m.deletedAt
+    ? tClient("message.deleted")
+    : messageText(m) || (m.streaming ? tClient("message.writing") : "")
   return {
     text:
       !author || (row.conversation.kind === "chat" && !mine)

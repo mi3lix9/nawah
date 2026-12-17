@@ -1206,6 +1206,8 @@ export const App = Html.component({
     LoadedPhoto: ($, { key, url }) => $.evolve({ ui: (u) => ({ ...u, photos: { ...u.photos, [key]: url } }) }),
     ClickedLeave: ($, { groupId }) => $.evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(C.Leave.make({ groupId })),
     LeftGroup: ($) => $.run(go(Nav.Home.push())),
+    ClickedOpenPage: ($, { messageId, title }) =>
+      $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.HtmlPage({ messageId, title }) }) }),
     ClosedSheet: ($) =>
       $.evolve({
         ui: (u) => ({
