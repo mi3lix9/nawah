@@ -299,7 +299,7 @@ const ReadBy = (h: H, model: Model, m: ChatMessage, mm: MenuParts) => {
                     const w = whoOf(dir, r.memberId)
                     return h.div
                       .key(r.memberId)
-                      .attrs({ role: "menuitem", "aria-disabled": "true" })
+                      .attr("role", "presentation")
                       .class("flex items-center gap-2 px-3 py-1.5")
                       .children(
                         WhoAvatar(h, model, w, { size: 24 }),

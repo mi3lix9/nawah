@@ -1377,7 +1377,11 @@ export const App = Html.component({
     OpenedMessageMenu: ($, { messageId, pane }) => {
       const menuPane = pane ?? "main"
       if ($.model.ui.menuFor === messageId && $.model.ui.menuPane === menuPane) return $.model
-      const r = openMenu($.model, messageId)
+      // Who read it shows only in the main flow's menu.
+      const r =
+        menuPane === "thread"
+          ? { model: { ...$.model, ui: { ...$.model.ui, menuFor: messageId, readBy: null } }, cmds: [] }
+          : openMenu($.model, messageId)
       return $.set({ ...r.model, ui: { ...r.model.ui, menuPane } }).run(...r.cmds)
     },
     ClosedMessageMenu: ($) => $.evolve({ ui: (u) => ({ ...u, menuFor: null, readBy: null }) }),

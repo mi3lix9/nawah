@@ -18,7 +18,7 @@ const RoomRow = (h: H, model: Model, view: GroupView, r: RoomWithUnread) => {
   const href = roomHref(view.group.id, r.room.id)
   const items = (
     [
-      { value: "open", label: t("ctx.open"), icon: "chevronRight", href },
+      { value: "open", label: t("ctx.open"), icon: "hash", href },
       r.unread ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
       { value: "copy", label: t("ctx.copyLink"), icon: "link" },
       view.me.role !== "member" ? { value: "settings", label: t("roomSettings"), icon: "gear", separated: true } : null,

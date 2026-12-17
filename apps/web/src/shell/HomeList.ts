@@ -80,7 +80,7 @@ const Row = (h: H, model: Model, row: HomeRow) => {
   const role = row.type === "group" ? model.store.groups[row.group.id]?.me.role : undefined
   const items = (
     [
-      { value: "open", label: t("ctx.open"), icon: "chevronRight", href },
+      { value: "open", label: t("ctx.open"), icon: "chat", href },
       row.type === "conversation" && row.unread ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
       { value: "copy", label: t("ctx.copyLink"), icon: "link" },
       row.type === "group" ? { value: "settings", label: t("settings.title"), icon: "gear", separated: true } : null,
