@@ -237,7 +237,8 @@ export class MessageService extends Context.Service<
                 SET last_seq = last_seq + 1, last_message_at = ${t},
                     last_main_seq = CASE WHEN ${mainFlow} THEN last_seq + 1 ELSE last_main_seq END
                 WHERE id = ${input.conversationId} RETURNING last_seq AS seq`) as [{ seq: number }]
-              const mentions = yield* resolveMentions(input.conversationId, input.body)
+              // Page source ("@media" in CSS) is not prose: it mentions nobody.
+              const mentions = input.kind === "bot-html" ? [] : yield* resolveMentions(input.conversationId, input.body)
               const id = newId("m") as MessageId
               const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, mentions,
@@ -284,7 +285,8 @@ export class MessageService extends Context.Service<
                       ON CONFLICT DO NOTHING RETURNING member_id`).map((r) => asPerson(r.memberId))
 
               // Inbox: a mention, or a reply to my message (one item per person, mention wins). Never for myself.
-              const preview = input.body.slice(0, 140)
+              // A page shows its title, never its source.
+              const preview = (input.kind === "bot-html" ? (input.ref ?? "") : input.body).slice(0, 140)
               const items: Array<NewInboxItem> = dedupe(mentions.map((m) => m.memberId))
                 .filter((m) => m.startsWith("p_") && m !== input.authorId)
                 .map((m) => ({

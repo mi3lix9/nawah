@@ -147,12 +147,12 @@ export const BotEntityLayer = Bot.toLayer(
         SELECT c.kind, r.name AS room_name FROM conversations c LEFT JOIN rooms r ON r.conversation_id = c.id
         WHERE c.id = ${run.conversationId}`
       const [trigger] = yield* sql<{ seq: number; body: string; name: string }>`
-        SELECT m.seq, m.body, COALESCE(a.display_name, 'Someone') AS name
+        SELECT m.seq, CASE WHEN m.kind = 'bot-html' THEN COALESCE(m.ref, '') ELSE m.body END AS body, COALESCE(a.display_name, 'Someone') AS name
         FROM messages m LEFT JOIN accounts a ON a.id = m.author_id
         WHERE m.id = ${run.triggerMessageId}`
       const botChat = conv?.kind === "bot-chat"
       const [root] = yield* sql<{ body: string }>`
-        SELECT body FROM messages WHERE id = ${run.threadRootId ?? run.triggerMessageId}`
+        SELECT CASE WHEN kind = 'bot-html' THEN COALESCE(ref, '') ELSE body END AS body FROM messages WHERE id = ${run.threadRootId ?? run.triggerMessageId}`
       const snippet = (root?.body ?? "").replace(/\s+/g, " ").trim().slice(0, 60)
       let context: ReadonlyArray<Line> = []
       if (!botChat && trigger) {
@@ -319,6 +319,23 @@ export const BotEntityLayer = Bot.toLayer(
               turnId: run.turnId,
               replyMessageId: run.replyId,
               step: eff.step,
+            })
+          })
+
+        case "PostHtml":
+          return Effect.gen(function* () {
+            if (run.replyId === null) return
+            // Not sliced: the page is whole or nothing (people's messages stay capped by the RPC schema).
+            yield* messages.send({
+              conversationId: run.conversationId,
+              authorId: botId,
+              body: eff.page.html,
+              clientId: null,
+              threadRootId: run.threadRootId,
+              alsoSentToRoom: false,
+              kind: "bot-html",
+              botTurnId: run.turnId,
+              ref: eff.page.title,
             })
           })
 
@@ -694,7 +711,7 @@ export const BotEntityLayer = Bot.toLayer(
                 })
               }
               default:
-                // Text, Step, Completed, Failed and Stopped are machine events as they come.
+                // Text, Step, Html, Completed, Failed and Stopped are machine events as they come.
                 return yield* step(run, event)
             }
           }),

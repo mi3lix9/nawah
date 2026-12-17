@@ -14,6 +14,7 @@ const events: Record<Event["_tag"], Event> = {
   StartFailed: { _tag: "StartFailed", error: "no thread" },
   Text: { _tag: "Text", text: "hi" },
   Step: { _tag: "Step", step },
+  Html: { _tag: "Html", page: { title: "Report", html: "<p>hi</p>" } },
   ApprovalNeeded: { _tag: "ApprovalNeeded", requestId: req, tool: "command", summary: "ls", detail: null },
   AutoAllowed: { _tag: "AutoAllowed", requestId: req, summary: "ls" },
   Decided: { _tag: "Decided" },
@@ -94,6 +95,13 @@ describe("turnMachine: scenarios", () => {
     expect(transition(machineIn("starting"), events.Step!).machine.state).toBe("running")
     expect(tags(machineIn("running"), events.Text!)).toEqual(["SetReplyText"])
     expect(tags(machineIn("running"), events.Step!)).toEqual(["PostStep"])
+  })
+
+  it("a page becomes a PostHtml effect and moves starting to running", () => {
+    expect(transition(machineIn("starting"), events.Html!).machine.state).toBe("running")
+    expect(transition(machineIn("running"), events.Html!).effects).toEqual([
+      { _tag: "PostHtml", page: { title: "Report", html: "<p>hi</p>" } },
+    ])
   })
 
   it("a failed StartTurn ends the turn with the error as the reply", () => {

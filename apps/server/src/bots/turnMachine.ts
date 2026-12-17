@@ -1,4 +1,4 @@
-import type { BotState, Question, T3RequestId, T3ThreadId, TurnState, TurnStep } from "@nawah/contracts"
+import type { BotState, HtmlPage, Question, T3RequestId, T3ThreadId, TurnState, TurnStep } from "@nawah/contracts"
 
 /**
  * The lifecycle of one Bot turn as a pure function: (machine, event) -> (machine, effects).
@@ -36,6 +36,7 @@ export type Event =
   | { readonly _tag: "StartFailed"; readonly error: string }
   | { readonly _tag: "Text"; readonly text: string }
   | { readonly _tag: "Step"; readonly step: TurnStep }
+  | { readonly _tag: "Html"; readonly page: HtmlPage }
   /** An approval no rule covers: the owner has to decide. */
   | ({ readonly _tag: "ApprovalNeeded" } & ApprovalAsk)
   | { readonly _tag: "AutoAllowed"; readonly requestId: T3RequestId; readonly summary: string }
@@ -57,6 +58,7 @@ export type Effect =
   | { readonly _tag: "SaveThread"; readonly t3ThreadId: T3ThreadId }
   | { readonly _tag: "SetReplyText"; readonly text: string }
   | { readonly _tag: "PostStep"; readonly step: TurnStep }
+  | { readonly _tag: "PostHtml"; readonly page: HtmlPage }
   | ({ readonly _tag: "CreateApproval" } & ApprovalAsk)
   | { readonly _tag: "AutoRespond"; readonly requestId: T3RequestId }
   | { readonly _tag: "SendStop" }
@@ -138,6 +140,8 @@ export const transition = (m: Machine, e: Event): Step => {
       return { machine: running(m), effects: [{ _tag: "SetReplyText", text: e.text }] }
     case "Step":
       return { machine: running(m), effects: [{ _tag: "PostStep", step: e.step }] }
+    case "Html":
+      return { machine: running(m), effects: [{ _tag: "PostHtml", page: e.page }] }
     case "AutoAllowed":
       return {
         machine: running(m),

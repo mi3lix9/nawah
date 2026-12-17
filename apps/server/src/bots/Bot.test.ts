@@ -249,6 +249,44 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
     }),
   )
 
+  it.effect(
+    "an Html page lands in the thread as one bot-html message: full source, title as ref, title in the Inbox/quote",
+    () =>
+      Effect.gen(function* () {
+        const { owner, bot, chat, fake } = yield* botWorld()
+        const hello = yield* send(owner.id, chat.id, "show me")
+        yield* until(
+          () => fake.starts().length,
+          (n) => n === 1,
+        )
+        const html = `<p>${"x".repeat(20_000)}</p>`
+        yield* fake.emit(bot.id, (turnId) => ({ _tag: "Html", turnId, page: { title: "Report", html } }))
+        const page = yield* waitFor(
+          Effect.map(thread(owner, hello.id), (t) => t.replies.find((m) => m.kind === "bot-html")),
+          (m) => m !== undefined,
+        )
+        expect(page).toMatchObject({ body: html, ref: "Report", authorId: bot.id, threadRootId: hello.id })
+
+        // Quoting it shows the title, not the source.
+        const quoting = yield* (yield* MessageService).send({
+          conversationId: chat.id,
+          authorId: owner.id,
+          body: "nice",
+          clientId: null,
+          threadRootId: hello.id,
+          alsoSentToRoom: false,
+          replyToId: page!.id,
+        })
+        expect(quoting.replyTo?.excerpt).toBe("Report")
+        expect(
+          (yield* (yield* InboxService).list(owner.id, null, 10)).find((i) => i.messageId === page!.id),
+        ).toMatchObject({
+          kind: "reply",
+          preview: "Report",
+        })
+      }),
+  )
+
   it.effect("a follow-up in the same thread reuses the T3 thread; a new top-level message starts a new one", () =>
     Effect.gen(function* () {
       const { owner, bot, chat, fake } = yield* botWorld()
