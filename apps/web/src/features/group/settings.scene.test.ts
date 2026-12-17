@@ -30,6 +30,7 @@ const room = (n: number) => ({
     conversationId: `c${n}`,
     name: n === 1 ? "general" : "plans",
     topic: null,
+    icon: n === 2 ? "📅" : null,
     position: n,
     kind: "chat",
   },
@@ -39,7 +40,13 @@ const room = (n: number) => ({
 
 /** Ali in the Family Group with `rooms` rooms, as `role`. */
 const family = (
-  o: { role?: "owner" | "admin" | "member"; rooms?: number; photo?: boolean; ui?: Partial<Model["ui"]> } = {},
+  o: {
+    role?: "owner" | "admin" | "member"
+    rooms?: number
+    photo?: boolean
+    sections?: ReadonlyArray<{ id: string; groupId: string; name: string; position: number }>
+    ui?: Partial<Model["ui"]>
+  } = {},
 ): Model => {
   const m = initialModel({ ...props, route })
   const role = o.role ?? "admin"
@@ -54,7 +61,7 @@ const family = (
       groups: {
         g1: {
           group: { id: "g1", name: "Family", ownerId: "p_mama", photoUpdatedAt, createdAt: 0 },
-          sections: [],
+          sections: o.sections ?? [],
           rooms: Array.from({ length: o.rooms ?? 1 }, (_, i) => room(i + 1)),
           members: [
             { groupId: "g1", memberId: "p_mama", role: "owner", joinedAt: 0 },
@@ -139,12 +146,10 @@ describe("one-room Group", () => {
       s.expect(dialog).toExist()
       s.resolve(C.LoadMembers, Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [] } }))
       s.expect(HtmlLocator.role("listitem", { name: /Mama/ })).toHaveText(/Owner/)
+      // An admin's room rows open the room's settings; the sidebar opens the room.
       const rooms = HtmlLocator.role("region", { name: "Rooms" })
-      s.expect(Locator.inside(rooms, HtmlLocator.role("link", { name: "#general" }))).toHaveAttribute(
-        "href",
-        "/g/g1/r/r1",
-      )
-      s.expect(Locator.inside(rooms, HtmlLocator.role("link", { name: "#plans" }))).toExist()
+      s.expect(Locator.inside(rooms, HtmlLocator.role("button", { name: "Edit #general" }))).toExist()
+      s.expect(Locator.inside(rooms, HtmlLocator.role("button", { name: "Edit #plans" }))).toHaveText(/📅/)
     }),
   )
 })
@@ -236,6 +241,81 @@ describe("Group settings popup", () => {
       ackComposers(s, settings({ role: "owner" }))
       s.expect(HtmlLocator.role("button", { name: "Add room" })).toExist()
       s.expect(HtmlLocator.role("button", { name: "Leave Group" })).toBeAbsent()
+    }),
+  )
+})
+
+describe("rooms and sections in Group settings", () => {
+  const team = [{ id: "s1", groupId: "g1", name: "Team", position: 1 }]
+  const editRoom = (name: string) => HtmlLocator.role("button", { name: `Edit #${name}` })
+
+  it.effect("the sidebar shows a room's icon instead of #", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, family({ rooms: 2 }))
+      s.expect(HtmlLocator.role("link", { name: "#plans" })).toHaveText(/📅/)
+    }),
+  )
+
+  it.effect("an admin edits a room: icon and section, saved, then back to Group settings", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ rooms: 2, sections: team }))
+      s.click(editRoom("general"))
+      const sheet = HtmlLocator.role("dialog", { name: "#general" })
+      s.expect(sheet).toExist()
+      s.click(HtmlLocator.role("button", { name: "🚀" }))
+      s.expect(HtmlLocator.role("button", { name: "🚀" })).toHaveAttribute("aria-pressed", "true")
+      s.change(HtmlLocator.role("combobox", { name: "Section" }), { value: "s1" })
+      s.click(HtmlLocator.role("button", { name: "Save" }))
+        .expectExact(C.SaveRoom)
+        .resolve(C.SaveRoom, Message.SavedGroupLayout({ groupId: "g1", busy: "save-room" }))
+        .expectExact(C.LoadMembers)
+        .resolve(C.LoadMembers, Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [] } }))
+      s.expect(dialog).toExist()
+    }),
+  )
+
+  it.effect("Back from a room's settings returns to Group settings", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ rooms: 2 }))
+      s.click(editRoom("plans"))
+      s.click(HtmlLocator.role("button", { name: "Back" }))
+        .expectExact(C.LoadMembers)
+        .resolve(C.LoadMembers, Message.Ignored())
+      s.expect(dialog).toExist()
+    }),
+  )
+
+  it.effect("an admin adds a section, then renames and deletes one", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ sections: team }))
+      s.expect(HtmlLocator.role("region", { name: "Team" })).toExist()
+      s.click(HtmlLocator.role("button", { name: "Add section" }))
+      s.type(HtmlLocator.role("textbox", { name: "Section name" }), "Fun")
+      s.click(HtmlLocator.role("button", { name: "Add section" }))
+        .expectExact(C.SaveSection)
+        .resolve(C.SaveSection, Message.SavedGroupLayout({ groupId: "g1", busy: "save-section" }))
+        .expectExact(C.LoadMembers)
+        .resolve(C.LoadMembers, Message.Ignored())
+      s.click(HtmlLocator.role("button", { name: "Edit section Team" }))
+      s.expect(HtmlLocator.role("textbox", { name: "Section name" })).toHaveValue("Team")
+      s.click(HtmlLocator.role("button", { name: "Delete section" }))
+        .expectExact(C.DeleteSection)
+        .resolve(C.DeleteSection, Message.Ignored())
+    }),
+  )
+
+  it.effect("a member sees the rooms as links, with no editing", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, settings({ role: "member", rooms: 2, sections: team }))
+      s.expect(Locator.inside(dialog, HtmlLocator.role("link", { name: "#general" }))).toExist()
+      s.expect(editRoom("general")).toBeAbsent()
+      s.expect(HtmlLocator.role("button", { name: "Add section" })).toBeAbsent()
+      s.expect(HtmlLocator.role("button", { name: "Edit section Team" })).toBeAbsent()
     }),
   )
 })

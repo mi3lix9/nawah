@@ -421,12 +421,68 @@ export const LoadPhoto = Command.make(
 
 export const CreateRoom = Command.make(
   "CreateRoom",
-  { args: { groupId: Id, name: Schema.String, sectionId: Schema.NullOr(Id) } },
-  ({ groupId, name, sectionId }) =>
+  { args: { groupId: Id, name: Schema.String, sectionId: Schema.NullOr(Id), icon: Schema.NullOr(Schema.String) } },
+  ({ groupId, name, sectionId, icon }) =>
     orFailed(
-      call("groups.createRoom", { groupId: groupId as never, name, sectionId: sectionId as never, topic: null }),
+      call("groups.createRoom", { groupId: groupId as never, name, sectionId: sectionId as never, topic: null, icon }),
       (room) => Message.CreatedRoom({ room }),
       Busy.createRoom,
+    ),
+)
+
+/** Name, topic and icon; then the section, only when it changed (moveRoom keeps the room's place). */
+export const SaveRoom = Command.make(
+  "SaveRoom",
+  {
+    args: {
+      groupId: Id,
+      roomId: Id,
+      name: Schema.String,
+      topic: Schema.NullOr(Schema.String),
+      icon: Schema.NullOr(Schema.String),
+      move: Schema.NullOr(Schema.Struct({ sectionId: Schema.NullOr(Id), position: Schema.Number })),
+    },
+  },
+  ({ groupId, roomId, name, topic, icon, move }) =>
+    orFailed(
+      call("groups.updateRoom", { roomId: roomId as never, name, topic, icon }).pipe(
+        Effect.andThen(
+          move
+            ? call("groups.moveRoom", {
+                roomId: roomId as never,
+                sectionId: move.sectionId as never,
+                position: move.position,
+              })
+            : Effect.void,
+        ),
+      ),
+      () => Message.SavedGroupLayout({ groupId, busy: Busy.saveRoom }),
+      Busy.saveRoom,
+    ),
+)
+
+/** A new section when `sectionId` is null, else a rename. */
+export const SaveSection = Command.make(
+  "SaveSection",
+  { args: { groupId: Id, sectionId: Schema.NullOr(Id), name: Schema.String } },
+  ({ groupId, sectionId, name }) =>
+    orFailed(
+      sectionId === null
+        ? call("groups.createSection", { groupId: groupId as never, name })
+        : call("groups.updateSection", { sectionId: sectionId as never, name }),
+      () => Message.SavedGroupLayout({ groupId, busy: Busy.saveSection }),
+      Busy.saveSection,
+    ),
+)
+
+export const DeleteSection = Command.make(
+  "DeleteSection",
+  { args: { groupId: Id, sectionId: Id } },
+  ({ groupId, sectionId }) =>
+    orFailed(
+      call("groups.deleteSection", { sectionId: sectionId as never }),
+      () => Message.SavedGroupLayout({ groupId, busy: Busy.saveSection }),
+      Busy.saveSection,
     ),
 )
 

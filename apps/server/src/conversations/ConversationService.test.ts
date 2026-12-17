@@ -84,7 +84,7 @@ it.layer(TestApp, { timeout: 120_000 })("ConversationService", (it) => {
         rooms: [room],
       } = yield* groupWith(["ann"])
       expect(groupRow(yield* conversations.home(owner.id)).singleRoomConversationId).toBe(room!.conversationId)
-      yield* groups.createRoom(owner.id, group.id, "second", null, null)
+      yield* groups.createRoom(owner.id, group.id, "second", null, null, null)
       expect(groupRow(yield* conversations.home(owner.id)).singleRoomConversationId).toBeNull()
     }),
   )

@@ -17,7 +17,7 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
         group,
         rooms: [first],
       } = yield* groupWith(["ann", "ben"])
-      const second = yield* groups.createRoom(ann!.id, group.id, "random", null, "chatter")
+      const second = yield* groups.createRoom(ann!.id, group.id, "random", null, "chatter", null)
       const view = yield* groups.get(ben!.id, group.id)
       expect(view.rooms.map((r) => r.room.name)).toEqual(["general", "random"])
       expect(view.me.role).toBe("member")
@@ -26,7 +26,9 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
       // The new room's conversation already has both members in it.
       expect(yield* send(ben!.id, second.conversationId, "first!")).toMatchObject({ seq: 1 })
       // Names are unique within a Group.
-      expect((yield* Effect.flip(groups.createRoom(ann!.id, group.id, "random", null, null)))._tag).toBe("Conflict")
+      expect((yield* Effect.flip(groups.createRoom(ann!.id, group.id, "random", null, null, null)))._tag).toBe(
+        "Conflict",
+      )
     }),
   )
 
@@ -124,17 +126,72 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
       } = yield* groupWith(["ann", "ben"])
       const eve = yield* person("eve")
       const denied = yield* Effect.all([
-        Effect.flip(groups.createRoom(ben!.id, group.id, "mine", null, null)),
+        Effect.flip(groups.createRoom(ben!.id, group.id, "mine", null, null, null)),
         Effect.flip(groups.createSection(ben!.id, group.id, "Section")),
-        Effect.flip(groups.updateRoom(ben!.id, room!.id, "renamed", null)),
+        Effect.flip(groups.updateRoom(ben!.id, room!.id, "renamed", null, null)),
         Effect.flip(groups.moveRoom(ben!.id, room!.id, null, 5)),
         Effect.flip(groups.get(eve.id, group.id)),
         Effect.flip(groups.members(eve.id, group.id)),
         Effect.flip(groups.createInvite(eve.id, group.id, 60_000, null)),
-        Effect.flip(groups.createRoom(eve.id, group.id, "mine", null, null)),
+        Effect.flip(groups.createRoom(eve.id, group.id, "mine", null, null, null)),
       ])
       expect(denied.map((e) => e._tag)).toEqual(Array(8).fill("Forbidden"))
       expect((yield* Effect.flip(groups.get(eve.id, "g_missing" as never)))._tag).toBe("NotFound")
+    }),
+  )
+
+  it.effect("rooms: an icon is set, changed and cleared; sections are renamed and deleted, their rooms kept", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const {
+        people: [ann, ben],
+        group,
+        rooms: [general],
+      } = yield* groupWith(["ann", "ben"])
+      const made = yield* groups.createRoom(ann!.id, group.id, "plans", null, null, "📅")
+      expect(made.icon).toBe("📅")
+      const changed = yield* groups.updateRoom(ann!.id, general!.id, "general", "hi", "💬")
+      expect(changed).toMatchObject({ name: "general", topic: "hi", icon: "💬" })
+      const section = yield* groups.createSection(ann!.id, group.id, "Team")
+      yield* groups.moveRoom(ann!.id, made.id, section.id, made.position)
+      expect(yield* groups.updateSection(ann!.id, section.id, "Crew")).toMatchObject({ name: "Crew" })
+      let view = yield* groups.get(ben!.id, group.id)
+      expect(view.sections.map((x) => x.name)).toEqual(["Crew"])
+      expect(view.rooms.map((r) => [r.room.name, r.room.icon, r.room.sectionId])).toEqual([
+        ["general", "💬", null],
+        ["plans", "📅", section.id],
+      ])
+      // An app from before icons sends no icon: the icon stays.
+      expect((yield* groups.updateRoom(ann!.id, general!.id, "general", "hi", undefined)).icon).toBe("💬")
+      yield* groups.updateRoom(ann!.id, general!.id, "general", "hi", null)
+      yield* groups.deleteSection(ann!.id, section.id)
+      view = yield* groups.get(ben!.id, group.id)
+      expect(view.sections).toEqual([])
+      expect(view.rooms.map((r) => [r.room.name, r.room.icon, r.room.sectionId])).toEqual([
+        ["general", null, null],
+        ["plans", "📅", null],
+      ])
+      expect((yield* Effect.flip(groups.updateSection(ann!.id, section.id, "Gone")))._tag).toBe("NotFound")
+    }),
+  )
+
+  it.effect("deny: a member, or someone in another Group, can't rename or delete a section", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const {
+        people: [ann, ben],
+        group,
+      } = yield* groupWith(["ann", "ben"])
+      const other = yield* groupWith(["olga"])
+      const section = yield* groups.createSection(ann!.id, group.id, "Team")
+      const denied = yield* Effect.all([
+        Effect.flip(groups.updateSection(ben!.id, section.id, "Mine")),
+        Effect.flip(groups.deleteSection(ben!.id, section.id)),
+        Effect.flip(groups.updateSection(other.owner.id, section.id, "Mine")),
+        Effect.flip(groups.deleteSection(other.people[0]!.id, section.id)),
+      ])
+      expect(denied.map((e) => e._tag)).toEqual(Array(4).fill("Forbidden"))
+      expect((yield* groups.get(ben!.id, group.id)).sections.map((x) => x.name)).toEqual(["Team"])
     }),
   )
 
@@ -195,7 +252,7 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
         joiners,
         (joiner, i) =>
           Effect.all(
-            [groups.join(joiner.id, invite.code), groups.createRoom(ann!.id, group.id, `race-${i}`, null, null)],
+            [groups.join(joiner.id, invite.code), groups.createRoom(ann!.id, group.id, `race-${i}`, null, null, null)],
             { concurrency: "unbounded" },
           ),
         { concurrency: 1 },
@@ -214,7 +271,7 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
       const sql = yield* SqlClient.SqlClient
       const { owner, group } = yield* groupWith(["ann"])
       const results = yield* Effect.all(
-        Array.from({ length: 8 }, () => Effect.exit(groups.createRoom(owner.id, group.id, "dup", null, null))),
+        Array.from({ length: 8 }, () => Effect.exit(groups.createRoom(owner.id, group.id, "dup", null, null, null))),
         { concurrency: "unbounded" },
       )
       expect(results.filter((r) => r._tag === "Success")).toHaveLength(1)
@@ -224,7 +281,7 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
       expect(yield* sql`SELECT 1 FROM rooms WHERE group_id = ${group.id} AND name = 'dup'`).toHaveLength(1)
       // Different names made at once get different positions.
       yield* Effect.all(
-        Array.from({ length: 6 }, (_, i) => groups.createRoom(owner.id, group.id, `r${i}`, null, null)),
+        Array.from({ length: 6 }, (_, i) => groups.createRoom(owner.id, group.id, `r${i}`, null, null, null)),
         { concurrency: "unbounded" },
       )
       const positions = yield* sql<{ position: number }>`SELECT position FROM rooms WHERE group_id = ${group.id}`
@@ -242,7 +299,7 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
         rooms: [a, b],
       } = yield* groupWith(["ann"], ["one", "two"])
       const results = yield* Effect.all(
-        [a!, b!].map((r) => Effect.exit(groups.updateRoom(owner.id, r.id, "same", null))),
+        [a!, b!].map((r) => Effect.exit(groups.updateRoom(owner.id, r.id, "same", null, null))),
         { concurrency: "unbounded" },
       )
       expect(results.filter((r) => r._tag === "Success")).toHaveLength(1)
@@ -264,7 +321,7 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
           group,
         } = yield* groupWith(["ann", "ben"])
         yield* Effect.all(
-          [groups.leave(ben!.id, group.id), groups.createRoom(ann!.id, group.id, "newroom", null, null)],
+          [groups.leave(ben!.id, group.id), groups.createRoom(ann!.id, group.id, "newroom", null, null, null)],
           {
             concurrency: "unbounded",
           },

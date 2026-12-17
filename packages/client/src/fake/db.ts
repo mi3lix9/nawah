@@ -1081,7 +1081,13 @@ export class FakeDb {
     return group
   }
 
-  addRoom(groupId: string, name: string, sectionId: string | null, topic: string | null): Room {
+  addRoom(
+    groupId: string,
+    name: string,
+    sectionId: string | null,
+    topic: string | null,
+    icon: string | null = null,
+  ): Room {
     const conv = this.addConversation("room", { groupId })
     const room: Room = {
       id: id(this.nextId("r")),
@@ -1090,6 +1096,7 @@ export class FakeDb {
       conversationId: conv.id,
       name,
       topic,
+      icon,
       position: [...this.rooms.values()].filter((r) => r.groupId === groupId).length,
       kind: "chat",
     }
@@ -1446,9 +1453,9 @@ export class FakeDb {
     const eng: Section = { id: id("s_eng"), groupId: team.id, name: "Engineering", position: 1 }
     this.sections.set(general.id, general)
     this.sections.set(eng.id, eng)
-    const rGeneral = this.addRoom(team.id, "general", general.id, "Anything about the team")
-    const rDesign = this.addRoom(team.id, "design", general.id, "Screens and flows")
-    const rReleases = this.addRoom(team.id, "releases", eng.id, "Ship log. Atlas and Codex Reviewer live here.")
+    const rGeneral = this.addRoom(team.id, "general", general.id, "Anything about the team", "💬")
+    const rDesign = this.addRoom(team.id, "design", general.id, "Screens and flows", "🎨")
+    const rReleases = this.addRoom(team.id, "releases", eng.id, "Ship log. Atlas and Codex Reviewer live here.", "🚀")
     const rBugs = this.addRoom(team.id, "bugs", eng.id, null)
 
     const g = rGeneral.conversationId

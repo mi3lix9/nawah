@@ -24,6 +24,7 @@ export default function AddRoom() {
         name: name as never,
         sectionId: (sectionId || null) as never,
         topic: null,
+        icon: null,
       })
       .then(
         (room) => router.replace(`/g/${id}/r/${room.id}`),

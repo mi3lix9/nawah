@@ -8,6 +8,7 @@ import { botDot, botStateWords, orderedRooms, presenceOf, presenceWords } from "
 import { BotRunFields } from "../bot/view.ts"
 import { SettingsGroup, SettingsRow } from "../settings/list.ts"
 import { CommandBox } from "../settings/view.ts"
+import { RoomGlyph, RoomIconPicker } from "./header.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar, PhotoButtons, PhotoError } from "./photo.ts"
 import { t } from "../../i18n.ts"
 
@@ -17,15 +18,22 @@ const field =
   "h-10 w-full rounded-xl border border-[var(--rule-strong)] bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)]"
 
 /** `full`: on mobile the sheet is a screen, so Close becomes a Back arrow on the left, like a native screen header. */
-const Header = (h: H, title: string, full: boolean) =>
+/** `back`: a Back arrow before the title, to the sheet this one was opened from. */
+const Header = (h: H, title: string, full: boolean, back: Message | null) =>
   h.header
     .class(
       "flex items-center justify-between border-b border-[var(--rule)] px-5 py-3",
+      back && "gap-2 ps-2",
       full &&
         "max-md:sticky max-md:top-0 max-md:z-10 max-md:justify-start max-md:gap-2 max-md:bg-[var(--bg)] max-md:px-2",
     )
     .children(
-      h.h2.class("text-lg font-semibold").children(title),
+      back
+        ? IconButton(h, { label: t("common.back"), icon: "back" })
+            .class("rtl:-scale-x-100")
+            .on("click", back)
+        : null,
+      h.h2.class("min-w-0 flex-1 truncate text-lg font-semibold").children(title),
       full
         ? h.button
             .attrs({ type: "button", "aria-label": t("common.close"), title: t("common.close") })
@@ -125,29 +133,62 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
               .children(t("common.save")),
           )
       : null,
-    SettingsGroup(
-      h,
-      { title: t("roomsTitle") },
-      ...rooms.map((r) =>
-        SettingsRow(h, {
-          key: r.room.id,
-          icon: "hash",
-          label: h.span.attr("dir", "auto").children(r.room.name),
-          sub: r.room.topic ?? undefined,
-          href: roomHref(groupId, r.room.id),
-          ariaLabel: `#${r.room.name}`,
-        }),
-      ),
-      canEdit
-        ? SettingsRow(h, {
+    // Rooms with no section first, then each section: the sidebar's order.
+    [{ id: null, name: t("roomsTitle") }, ...view.sections].map((sec) => {
+      const inSection = rooms.filter((r) => r.room.sectionId === sec.id)
+      if (sec.id === null && inSection.length === 0 && view.sections.length > 0) return null
+      return SettingsGroup(
+        h,
+        {
+          key: sec.id ?? "rooms",
+          title: sec.name,
+          action:
+            canEdit && sec.id !== null
+              ? h.button
+                  .attrs({ type: "button", "aria-label": t("editSection", { name: sec.name }) })
+                  .class("rounded-full p-1 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]")
+                  .on("click", Message.ClickedSectionSettings({ groupId, sectionId: sec.id }))
+                  .children(Icon(h, "edit", 13))
+              : null,
+        },
+        ...inSection.map((r) =>
+          SettingsRow(h, {
+            key: r.room.id,
+            lead: h.span
+              .class("flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-2)]")
+              .children(RoomGlyph(h, r.room.icon, 16)),
+            label: h.span.attr("dir", "auto").children(r.room.name),
+            sub: r.room.topic ?? undefined,
+            // Owner and admins edit a room here; the rooms sidebar opens it.
+            ...(canEdit
+              ? { onClick: Message.ClickedRoomSettings({ roomId: r.room.id }), chevron: true }
+              : { href: roomHref(groupId, r.room.id) }),
+            ariaLabel: canEdit ? t("editRoom", { name: r.room.name }) : `#${r.room.name}`,
+          }),
+        ),
+        inSection.length === 0 ? h.li.class("px-3 py-2 text-sm text-[var(--muted)]").children("—") : null,
+      )
+    }),
+    canEdit
+      ? SettingsGroup(
+          h,
+          { label: t("roomsTitle"), key: "room-actions" },
+          SettingsRow(h, {
             key: "add-room",
             icon: "plus",
             label: t("group.addRoom"),
             tone: "accent",
             onClick: Message.ClickedAddRoom({ groupId }),
-          })
-        : null,
-    ),
+          }),
+          SettingsRow(h, {
+            key: "add-section",
+            icon: "plus",
+            label: t("addSection"),
+            tone: "accent",
+            onClick: Message.ClickedSectionSettings({ groupId, sectionId: null }),
+          }),
+        )
+      : null,
     SettingsGroup(
       h,
       { title: t("group.members", { count }), label: t("membersTitle") },
@@ -251,16 +292,105 @@ const AddMembers = (h: H, model: Model, s: Extract<Sheet, { _tag: "AddMembers" }
   )
 }
 
+const SectionSelect = (h: H, model: Model, groupId: string, value: string, pick: (value: string) => Message) =>
+  h.label.class("flex flex-col gap-1 text-sm font-medium").children(
+    t("addRoom.section"),
+    h.select
+      .class(field)
+      .on("change", ({ value }) => pick(value))
+      .children(
+        h.option
+          .attr("value", "")
+          .selected(value === "")
+          .children(t("addRoom.noSection")),
+        (model.store.groups[groupId]?.sections ?? []).map((sec) =>
+          h.option
+            .attr("value", sec.id)
+            .selected(value === sec.id)
+            .children(sec.name),
+        ),
+      ),
+  )
+
+const RoomSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "RoomSettings" }>) =>
+  h.form
+    .attr("aria-label", t("roomSettings"))
+    .class("flex flex-col gap-4 p-5")
+    .on("submit", Message.SubmittedRoomSettings(), { preventDefault: true })
+    .children(
+      h.label.class("flex flex-col gap-1 text-sm font-medium").children(
+        t("addRoom.name"),
+        h.input
+          .attrs({ maxlength: "40", dir: "ltr" })
+          .class(field)
+          .value(s.name)
+          .on("input", ({ value }) => Message.ChangedRoomSetting({ field: "name", value })),
+      ),
+      h.label.class("flex flex-col gap-1 text-sm font-medium").children(
+        t("roomTopic"),
+        h.input
+          .attrs({ maxlength: "250", dir: "auto" })
+          .class(field)
+          .value(s.topic)
+          .on("input", ({ value }) => Message.ChangedRoomSetting({ field: "topic", value })),
+      ),
+      RoomIconPicker(h, s.icon, (value) => Message.ChangedRoomSetting({ field: "icon", value })),
+      SectionSelect(h, model, s.groupId, s.sectionId, (value) =>
+        Message.ChangedRoomSetting({ field: "sectionId", value }),
+      ),
+      Button(h, "primary")
+        .attr("type", "submit")
+        .disabled(s.name === "" || model.ui.busy.includes(Busy.saveRoom))
+        .children(t("common.save")),
+    )
+
+const SectionSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "SectionSettings" }>) => {
+  const busy = model.ui.busy.includes(Busy.saveSection)
+  return h.form
+    .class("flex flex-col gap-4 p-5")
+    .on("submit", Message.SubmittedSection(), { preventDefault: true })
+    .children(
+      h.label.class("flex flex-col gap-1 text-sm font-medium").children(
+        t("sectionName"),
+        h.input
+          .attrs({ maxlength: "40", dir: "auto", placeholder: t("newSection") })
+          .class(field)
+          .value(s.name)
+          .on("input", ({ value }) => Message.ChangedSectionName({ value })),
+      ),
+      Button(h, "primary")
+        .attr("type", "submit")
+        .disabled(s.name.trim() === "" || busy)
+        .children(s.sectionId === null ? t("addSection") : t("common.save")),
+      s.sectionId === null
+        ? null
+        : h.div.class("flex flex-col gap-1 border-t border-[var(--rule)] pt-4").children(
+            Button(h, "danger")
+              .attr("type", "button")
+              .disabled(busy)
+              .on("click", Message.ClickedDeleteSection())
+              .children(Icon(h, "trash", 16), t("deleteSection")),
+            h.p.class("text-xs text-[var(--muted)]").children(t("deleteSectionHint")),
+          ),
+    )
+}
+
 const titleOf = (s: Sheet) =>
-  s._tag === "AddMembers"
-    ? t("addMembers")
-    : s._tag === "AddRoom"
-      ? t("group.addRoom")
-      : s._tag === "GroupSettings"
-        ? t("settings.title")
-        : s._tag === "ConfirmRevoke"
-          ? t("me.revokeTitle", { name: s.name })
-          : t("title.botSettings")
+  s._tag === "RoomSettings"
+    ? `#${s.name}`
+    : s._tag === "SectionSettings"
+      ? s.sectionId === null
+        ? t("newSection")
+        : t("section")
+      : s._tag === "AddMembers"
+        ? t("addMembers")
+        : s._tag === "AddRoom"
+          ? t("group.addRoom")
+          : s._tag === "GroupSettings"
+            ? t("settings.title")
+            : s._tag === "ConfirmRevoke"
+              ? t("me.revokeTitle", { name: s.name })
+              : t("title.botSettings")
 
 const body = (h: H, model: Model, s: Sheet) => {
   switch (s._tag) {
@@ -276,8 +406,11 @@ const body = (h: H, model: Model, s: Sheet) => {
       )
     case "AddMembers":
       return AddMembers(h, model, s)
+    case "RoomSettings":
+      return RoomSettings(h, model, s)
+    case "SectionSettings":
+      return SectionSettings(h, model, s)
     case "AddRoom": {
-      const view = model.store.groups[s.groupId]
       return h.form
         .class("flex flex-col gap-3 p-5")
         .on("submit", Message.SubmittedRoom(), { preventDefault: true })
@@ -290,23 +423,9 @@ const body = (h: H, model: Model, s: Sheet) => {
               .value(s.name)
               .on("input", ({ value }) => Message.ChangedRoomField({ field: "name", value })),
           ),
-          h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-            t("addRoom.section"),
-            h.select
-              .class(field)
-              .on("change", ({ value }) => Message.ChangedRoomField({ field: "sectionId", value }))
-              .children(
-                h.option
-                  .attr("value", "")
-                  .selected(s.sectionId === "")
-                  .children(t("addRoom.noSection")),
-                (view?.sections ?? []).map((sec) =>
-                  h.option
-                    .attr("value", sec.id)
-                    .selected(s.sectionId === sec.id)
-                    .children(sec.name),
-                ),
-              ),
+          RoomIconPicker(h, s.icon, (value) => Message.ChangedRoomField({ field: "icon", value })),
+          SectionSelect(h, model, s.groupId, s.sectionId, (value) =>
+            Message.ChangedRoomField({ field: "sectionId", value }),
           ),
           Button(h, "primary")
             .attr("type", "submit")
@@ -409,6 +528,12 @@ const body = (h: H, model: Model, s: Sheet) => {
   }
 }
 
+/** Room and section editors go back to Group settings. */
+const back = (s: Sheet) =>
+  s._tag === "RoomSettings" || s._tag === "SectionSettings"
+    ? Message.ClickedGroupSettings({ groupId: s.groupId })
+    : null
+
 export const SheetView = (h: H, model: Model) => {
   const s = model.ui.sheet
   const full = s?._tag === "GroupSettings"
@@ -417,5 +542,5 @@ export const SheetView = (h: H, model: Model) => {
     open: s !== null,
     onCancel: Message.ClosedSheet(),
     full,
-  }).children(s ? [Header(h, titleOf(s), full), body(h, model, s)] : null)
+  }).children(s ? [Header(h, titleOf(s), full, back(s)), body(h, model, s)] : null)
 }

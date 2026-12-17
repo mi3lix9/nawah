@@ -6,7 +6,7 @@ import type { Model } from "../app/model.ts"
 import { AppRoute, roomHref } from "../app/route.ts"
 import { openConversationId, orderedRooms } from "../app/select.ts"
 import type { GroupView } from "@nawah/client"
-import { GroupTitle } from "../features/group/header.ts"
+import { GroupTitle, RoomGlyph } from "../features/group/header.ts"
 import { t } from "../i18n.ts"
 
 type H = Html.H<Message>
@@ -32,7 +32,7 @@ const RoomRow = (h: H, model: Model, view: GroupView, r: RoomWithUnread) => {
         r.unread ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-2)]",
       )
       .children(
-        h.span.class("text-[var(--muted)]").children(Icon(h, "hash", 17)),
+        h.span.class("text-[var(--muted)]").children(RoomGlyph(h, r.room.icon)),
         h.span.attr("dir", "auto").class("truncate").children(r.room.name),
         h.span
           .class("ms-auto flex items-center gap-1")
