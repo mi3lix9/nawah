@@ -620,6 +620,27 @@ export const App = Html.component({
     ChangedListFilter: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, listFilter: value }) }),
     OpenedRowMenu: ($, { id }) => $.evolve({ ui: (u) => ({ ...u, rowMenu: id }) }),
     ClosedRowMenu: ($) => $.evolve({ ui: (u) => ({ ...u, rowMenu: null }) }),
+    SwipedBack: ($) => {
+      // One screen up the phone's stack: the thread, then the room to its Group's rooms, then the chat list.
+      if ($.model.ui.threadRootId)
+        return $.evolve({
+          ui: (u) => ({ ...u, threadRootId: null, threadRename: null, threadMenu: false, emoji: null }),
+        })
+      const r = $.model.route
+      switch (r._tag) {
+        case "Room":
+          return roomsShown($.model)
+            ? $.run(go(Nav.Group.push({ params: { groupId: r.params.groupId } })))
+            : $.run(go(Nav.Home.push()))
+        case "Group":
+        case "Conversation":
+          return $.run(go(Nav.Home.push()))
+        case "SettingsPage":
+          return $.run(go(Nav.Settings.push()))
+        default:
+          return $.model
+      }
+    },
     ClickedMarkRead: ($, { conversationId }) => {
       const s = $.model.store
       const row = s.home.find((r) => r.type === "conversation" && r.conversation.id === conversationId)

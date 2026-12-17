@@ -10,7 +10,8 @@ import {
   type IconName,
   Menu,
 } from "@nawah/ui"
-import type { View } from "effect/ui"
+import { Mount, type View } from "effect/ui"
+import { Swipe } from "../platform/swipe.ts"
 import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
@@ -107,7 +108,18 @@ const Row = (h: H, model: Model, row: HomeRow) => {
               ? Message.ClickedLeave({ groupId: id })
               : undefined,
     view: (m, popup) =>
-      h.li.key(id).children(
+      (model.mobile
+        ? // On the phone, swipe an unread chat toward the line's end to mark it read (iOS Mail, WhatsApp).
+          h.li.key(id).onMount(
+            Swipe({
+              toStart: false,
+              toEnd: row.type === "conversation" && row.unread,
+              edge: false,
+              threshold: 72,
+            }).pipe(Mount.map(() => Message.ClickedMarkRead({ conversationId: id }))),
+          )
+        : h.li.key(id)
+      ).children(
         // Highlight and the rail's edge pill are styled in styles.css (.side-row), so the rail can draw them differently.
         // Right click or a long press opens the row's menu (the trigger wraps the link: the kit's trigger is a div).
         m.contextTrigger(h.div.attr("tabindex", "-1").class("ctx-target outline-none")).children(

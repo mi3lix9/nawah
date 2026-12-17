@@ -55,6 +55,7 @@ import { MembersButton } from "./members.ts"
 import { SearchField } from "./search.ts"
 import { BackPill, RoomCrumbs, ThreadCrumb, TopBar } from "./topbar.ts"
 import { BotChatHeader } from "../bot/chat.ts"
+import { Swipe } from "../../platform/swipe.ts"
 import { Markdown, mentionedHandles } from "./markdown.ts"
 import {
   draftTarget,
@@ -402,6 +403,8 @@ const Actions = (h: H, m: ChatMessage, inThread: boolean, mine: boolean, mm: Men
     .class(
       // z-[5]: above the rows, below the top bar's capsules (z-10), so it never covers them.
       "absolute -top-4 z-[5] flex items-center rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-0.5 shadow-sm",
+      // A touch screen has no hover: a tap would leave the bar stuck over the next message. Long press opens the menu.
+      "[@media(hover:none)]:hidden",
       // Opposite the bubble, so it covers no name or text; hidden, it mustn't catch clicks meant for the row above.
       mine ? "inset-s-4" : "inset-e-4",
       open
@@ -632,6 +635,9 @@ const Bubble = (h: H, mine: boolean, tail: boolean) =>
         : "rounded-bl-[5px] rtl:rounded-bl-xl rtl:rounded-br-[5px]"),
   )
 
+/** Telegram's reply swipe on the phone: a message dragged toward the line's start. */
+export const REPLY_SWIPE = { toStart: true, toEnd: false, edge: false, threshold: 64 }
+
 export const MessageRow = (
   h: H,
   model: Model,
@@ -670,7 +676,15 @@ export const MessageRow = (
   const named = room && !mine
   const bubbled = inBubble(model, m)
   const row = (mm: MenuParts | null, popup: View.Content<Message> | null, open: boolean) =>
-    h.li
+    (mm && model.mobile
+      ? // Telegram: on the phone, swipe a message toward the line's start to reply to it.
+        h.li.onMount(
+          Swipe(REPLY_SWIPE).pipe(
+            Mount.map(() => Message.ClickedReply({ draftKey: replyKey(m, o.inThread), messageId: m.id })),
+          ),
+        )
+      : h.li
+    )
       .key(m.id)
       .attrs({
         "aria-label": `${who.name}, ${timeLabel(m.createdAt)}`,
@@ -701,7 +715,8 @@ export const MessageRow = (
         // Right click or a long press on the message opens its menu, as in Telegram.
         (mm ? mm.contextTrigger(h.div.attr("tabindex", "-1")) : h.div)
           .class(
-            "flex max-w-[min(85%,42rem)] min-w-0 flex-col outline-none",
+            // A long press opens the menu (Copy text is in it), so a touch screen doesn't select the text too.
+            "flex max-w-[min(85%,42rem)] min-w-0 flex-col outline-none [@media(pointer:coarse)]:select-none",
             mine ? "items-end" : "items-start",
             m.kind === "approval" && "w-full",
           )
