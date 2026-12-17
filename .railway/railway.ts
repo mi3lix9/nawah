@@ -1,0 +1,44 @@
+// Nawah on Railway: Postgres, the server and the web app. Apply with `railway config apply`.
+// See docs/07-self-hosting.md ("Deploy on Railway").
+import { defineRailway, github, postgres, project, service } from "railway/iac"
+
+const repo = () => github("mi3lix9/nawah", { branch: "main" })
+
+export default defineRailway(() => {
+  const db = postgres("Postgres")
+
+  const server = service("server", {
+    source: repo(),
+    build: {
+      builder: "RAILPACK",
+      buildCommand: "echo 'The server runs from source with Bun; nothing to build.'",
+      watchPatterns: ["/apps/server/**", "/packages/contracts/**", "/bun.lock"],
+    },
+    start: "bun apps/server/src/main.ts",
+    healthcheck: "/healthz",
+    // The server is a single Cluster runner.
+    replicas: 1,
+    env: {
+      DATABASE_URL: db.env.DATABASE_URL,
+      PUBLIC_URL: "https://${{RAILWAY_PUBLIC_DOMAIN}}",
+      WEB_ORIGINS: "https://${{web.RAILWAY_PUBLIC_DOMAIN}}",
+    },
+  })
+
+  const web = service("web", {
+    source: repo(),
+    build: {
+      builder: "RAILPACK",
+      buildCommand: "bun run --cwd apps/web build",
+      watchPatterns: ["/apps/web/**", "/packages/client/**", "/packages/contracts/**", "/packages/ui/**", "/bun.lock"],
+    },
+    start: "bunx serve@14.2.4 --single --listen tcp://0.0.0.0:$PORT apps/web/dist",
+    healthcheck: "/",
+    env: {
+      // Read when the web app is built: redeploy `web` after the server's domain changes.
+      VITE_NAWAH_URL: "https://${{server.RAILWAY_PUBLIC_DOMAIN}}",
+    },
+  })
+
+  return project("nawah", { resources: [db, server, web] })
+})

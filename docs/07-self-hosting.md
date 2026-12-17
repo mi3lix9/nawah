@@ -70,4 +70,32 @@ bun src/main.ts           # same as `bun run start`; `bun run dev` adds --watch
 
 The server does not serve the built web app. Serve `apps/web/dist` with any static host, or use Vite (`bun run dev`).
 
+## 🚂 Deploy on Railway
+
+[`.railway/railway.ts`](../.railway/railway.ts) describes the whole Railway project with Railway's [Infrastructure as Code](https://docs.railway.com/infrastructure-as-code): a `Postgres` database, the `server` and the `web` app, built from this repo's `main` branch with their build and start commands, health checks, one server replica (the server is a single Cluster runner) and these variables:
+
+| Service | Variable | Value |
+|---|---|---|
+| `server` | `DATABASE_URL` | `Postgres`'s `DATABASE_URL` |
+| `server` | `PUBLIC_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` |
+| `server` | `WEB_ORIGINS` | `https://${{web.RAILWAY_PUBLIC_DOMAIN}}` |
+| `web` | `VITE_NAWAH_URL` | `https://${{server.RAILWAY_PUBLIC_DOMAIN}}`, read at build time |
+
+To deploy it, with the [Railway CLI](https://docs.railway.com/cli) from the repo root:
+
+```sh
+bun install                              # installs the `railway` IaC package
+railway login
+railway init --name nawah                # or `railway link` to an existing project
+railway config plan                      # review what will be created
+railway config apply
+railway domain --service server          # public domains for both services
+railway domain --service web
+railway redeploy --service web           # rebuild web now that the server has a domain
+```
+
+To deploy your own fork, change the repo name in `.railway/railway.ts`. Set `NAWAH_SERVER_NAME` on `server` if you want a name in the mobile app's account switcher.
+
+Then open the `web` domain and sign up. Connectors and the mobile app use the `server` domain. Turn on Postgres backups in Railway before you rely on the data.
+
 Next: [Architecture](08-architecture.md)

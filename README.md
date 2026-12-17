@@ -141,7 +141,7 @@ More in [Architecture](docs/08-architecture.md).
 | 🤖 [Bots and threads](docs/04-bots-and-threads.md) | Creating Bots, how threads start, status, Stop |
 | ✋ [Approvals](docs/05-approvals.md) | Allow once, Always allow, Deny, and what rules match |
 | 🖥️ [Inside T3 Code](docs/06-inside-t3-code.md) | Use the web app as T3 desktop's custom frontend |
-| 🏠 [Self-hosting](docs/07-self-hosting.md) | Environment variables, ports, Postgres, CORS |
+| 🏠 [Self-hosting](docs/07-self-hosting.md) | Environment variables, ports, Postgres, CORS, deploy on Railway |
 | 🏗️ [Architecture](docs/08-architecture.md) | Packages, services, entities, RPC, live events |
 | 🧪 [Testing](docs/09-testing.md) | The suites, the opt-in real-T3 e2e, Playwright |
 | 🚨 [Errors](docs/10-errors.md) | Every error: when it happens, retry or not, what to do |
