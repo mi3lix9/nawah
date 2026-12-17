@@ -111,6 +111,7 @@ export const MessageRow = ({
               time={m.createdAt}
               checks={metaChecks(messageReceipt(store, m.conversationId, m), false)}
               faces={faces}
+              room={store.conversations[m.conversationId]?.conversation.kind === "room"}
               store={store}
             />
           ) : null}
@@ -162,7 +163,14 @@ const checkWords = { pending: "sending", sent: "sent", delivered: "delivered", r
  * The bottom-right corner of my bubble: room readers' faces, the time and the checks. The checks slot keeps
  * its width whatever it shows, so a receipt arriving never moves the bubble.
  */
-const Meta = (p: { time: number; checks: ReceiptState | "pending" | null; faces?: Faces | null; store?: Store }) => {
+const Meta = (p: {
+  time: number
+  checks: ReceiptState | "pending" | null
+  faces?: Faces | null
+  /** In a room every bubble of mine keeps room for the faces, so they arrive without widening it. */
+  room?: boolean
+  store?: Store
+}) => {
   const c = useColors()
   const ink = c.accentInk
   const dir = p.faces && p.store ? directory(p.store) : null
@@ -174,17 +182,17 @@ const Meta = (p: { time: number; checks: ReceiptState | "pending" | null; faces?
         p.faces ? `, read by ${p.faces.memberIds.length + p.faces.more}` : ""
       }`}
     >
-      {p.faces && dir ? (
-        <View style={s.faces}>
-          {p.faces.memberIds.map((id, i) => {
-            const who = whoOf(dir, id)
+      {p.room || (p.faces && dir) ? (
+        <View style={[s.faces, p.room && s.facesSlot]}>
+          {(dir ? (p.faces?.memberIds ?? []) : []).map((id, i) => {
+            const who = whoOf(dir!, id)
             return (
               <View key={id} style={[s.face, { borderColor: c.accent, marginLeft: i === 0 ? 0 : -5 }]}>
                 <Avatar name={who.name} color={who.color} size={14} bot={who.bot} />
               </View>
             )
           })}
-          {p.faces.more > 0 ? (
+          {p.faces && p.faces.more > 0 ? (
             <Text style={[s.metaText, { color: ink, opacity: 0.8 }]}>{`+${p.faces.more}`}</Text>
           ) : null}
         </View>
@@ -412,6 +420,7 @@ const s = StyleSheet.create({
   meta: { flexDirection: "row", alignItems: "center", alignSelf: "flex-end", gap: 4, height: 16, marginTop: 1 },
   metaText: { fontSize: 11 },
   faces: { flexDirection: "row", alignItems: "center", gap: 2, marginRight: 2 },
+  facesSlot: { width: 52, justifyContent: "flex-end" },
   face: { borderWidth: 1.5, borderRadius: 999 },
   checks: { width: 16, alignItems: "flex-end" },
   checkText: { fontSize: 12, fontWeight: "700" },

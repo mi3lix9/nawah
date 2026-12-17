@@ -56,6 +56,11 @@ describe("messageReceipt", () => {
     assert.strictEqual(messageReceipt(storeWith("bot-chat", [receipt("b_atlas", 2, 1)]), "c1", m), "delivered")
     assert.strictEqual(messageReceipt(storeWith("bot-chat", [receipt("b_atlas", 2, 2)]), "c1", m), "read")
   })
+  it("a room ignores its Bots, which only read what they are asked", () => {
+    const m = msg({ seq: 5 })
+    const rs = [receipt("p_a", 5, 5), receipt("b_atlas", 0, 0)]
+    assert.strictEqual(messageReceipt(storeWith("room", rs), "c1", m), "read")
+  })
   it("no receipts loaded is sent", () => {
     assert.strictEqual(messageReceipt(storeWith("chat", []), "c1", msg({})), "sent")
   })

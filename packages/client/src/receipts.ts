@@ -1,5 +1,5 @@
 // Checks, read faces, first unread and preloading: derived from the store. Pure, no DOM.
-import type { LiveEvent, Message } from "@nawah/contracts"
+import { isBotMember, type LiveEvent, type Message } from "@nawah/contracts"
 import { isMainFlow, sameId } from "./live.ts"
 import { sortHome, type Store } from "./store.ts"
 
@@ -12,7 +12,9 @@ const isMineText = (store: Store, m: Message) =>
 /** The checks on one of my messages: the weakest mark across every other member. Null: no checks shown. */
 export const messageReceipt = (store: Store, conversationId: string, m: Message): ReceiptState | null => {
   if (!isMineText(store, m)) return null
-  const rs = store.conversations[conversationId]?.receipts ?? []
+  const conv = store.conversations[conversationId]
+  // In a room a Bot only reads what it is asked about, so it would hold the checks back forever.
+  const rs = (conv?.receipts ?? []).filter((r) => conv?.conversation.kind !== "room" || !isBotMember(r.memberId))
   if (rs.length === 0) return "sent"
   if (rs.every((r) => r.readSeq >= m.seq)) return "read"
   return rs.every((r) => r.deliveredSeq >= m.seq) ? "delivered" : "sent"
