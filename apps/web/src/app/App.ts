@@ -143,6 +143,7 @@ const withPhotos = (model: ModelT): { model: ModelT; cmds: Array<Cmd> } => {
   const members = [
     ...s.home.flatMap((r) => (r.type === "conversation" ? [r.members] : [])),
     ...Object.values(s.conversations).map((v) => v.members),
+    ...(model.ui.sheet?._tag === "GroupSettings" && model.ui.sheet.members ? [model.ui.sheet.members] : []),
   ]
   const accounts = [
     ...(s.me ? [s.me.person] : []),
@@ -450,9 +451,9 @@ export const App = Html.component({
     },
     LoadedMembers: ($, { groupId, members }) => {
       const sheet = $.model.ui.sheet
-      return sheet?._tag === "GroupSettings" && sheet.groupId === groupId
-        ? $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, members } }) })
-        : $.model
+      if (sheet?._tag !== "GroupSettings" || sheet.groupId !== groupId) return $.model
+      const p = withPhotos({ ...$.model, ui: { ...$.model.ui, sheet: { ...sheet, members } } })
+      return $.set(p.model).run(...p.cmds)
     },
     ChangedGroupName: ($, { value }) => {
       const sheet = $.model.ui.sheet

@@ -607,6 +607,22 @@ describe("Group settings", () => {
     s.send(Message.LoadedMePage({ connectors: [], bots: [bot] })).expectNone()
   })
 
+  it("Group settings loads the photos of members no open room names", () => {
+    const s = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), inFamily("admin"))
+    s.send(Message.ClickedGroupSettings({ groupId: "g_1" })).resolve(
+      C.LoadMembers,
+      Message.LoadedMembers({
+        groupId: "g_1",
+        members: {
+          people: [{ person: { id: "p_sara", displayName: "Sara", photoUpdatedAt: T0 }, status: {} }],
+          bots: [],
+        } as never,
+      }),
+    )
+    s.expectExact(C.LoadPhoto).keepPending(C.LoadPhoto)
+    assert.deepStrictEqual(s.pending[0]?.command.args, { id: "p_sara", group: false, key: `p_sara:${T0}` })
+  })
+
   it("a saved Bot photo replaces the Bot in my Bots and in chat rows, then loads", () => {
     const atlas = { id: "b_atlas", displayName: "Atlas", photoUpdatedAt: null }
     const row = {
