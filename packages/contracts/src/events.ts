@@ -16,6 +16,12 @@ export const LiveEvent = Schema.Union([
   Schema.TaggedStruct("MessageUpserted", { message: Message }),
   /** A thread's replies are gone; its root stays (a MessageUpserted of it follows). */
   Schema.TaggedStruct("ThreadDeleted", { conversationId: ConversationId, rootMessageId: MessageId }),
+  /** I started or stopped following a thread (by hand, by posting in it, or by being @mentioned there). */
+  Schema.TaggedStruct("ThreadSubscribed", {
+    conversationId: ConversationId,
+    rootMessageId: MessageId,
+    subscribed: Schema.Boolean,
+  }),
   /** I read a conversation (sent to my own sessions). */
   Schema.TaggedStruct("Read", { marker: ReadMarker }),
   /**

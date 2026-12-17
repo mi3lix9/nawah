@@ -2,7 +2,7 @@ import type { Approval, Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { FakeDb } from "./fake/db.ts"
-import { applyLive, expireTyping, loadThreadList, markThreadReadLocal } from "./live.ts"
+import { applyLive, expireTyping, loadThreadList, threadIsUnread, markThreadReadLocal } from "./live.ts"
 import { emptyStore, type Store } from "./store.ts"
 import { unreadInbox } from "./select.ts"
 
@@ -325,8 +325,8 @@ describe("applyLive", () => {
         const me = { person: { id: "p_ali" }, status: {} } as unknown as Store["me"]
         let store: Store = { ...emptyStore, me, messages: { [conv]: [older, root] } }
         store = loadThreadList(store, conv, [
-          { root: older, unread: false },
-          { root, unread: false },
+          { root: older, unread: false, subscribed: false },
+          { root, unread: false, subscribed: true },
         ])
         assert.deepStrictEqual(
           store.threadLists[conv]!.map((m) => m.id),
@@ -341,6 +341,33 @@ describe("applyLive", () => {
           none,
         )
         assert.strictEqual(store.threadUnread[older.id], true)
+        // Unread counts only for a thread I follow; ThreadSubscribed flips it.
+        assert.isFalse(threadIsUnread(store, older.id))
+        store = applyLive(
+          store,
+          { _tag: "ThreadSubscribed", conversationId: conv, rootMessageId: older.id, subscribed: true },
+          none,
+        )
+        assert.isTrue(threadIsUnread(store, older.id))
+        store = applyLive(
+          store,
+          { _tag: "ThreadSubscribed", conversationId: conv, rootMessageId: older.id, subscribed: false },
+          none,
+        )
+        assert.isFalse(threadIsUnread(store, older.id))
+        // Joining a thread the list didn't have (the sidebar loads only joined ones) adds its root.
+        const other = msg({ conversationId: conv, authorId: "p_omar" as never, replyCount: 1, lastReplyAt: T0 + 1 })
+        const before = store
+        const joined = applyLive(
+          { ...store, messages: { [conv]: [...store.messages[conv]!, other] } },
+          { _tag: "ThreadSubscribed", conversationId: conv, rootMessageId: other.id, subscribed: true },
+          none,
+        )
+        assert.include(
+          joined.threadLists[conv]!.map((m) => m.id),
+          other.id,
+        )
+        store = before
         assert.deepStrictEqual(
           store.threadLists[conv]!.map((m) => m.id),
           [older.id, root.id],

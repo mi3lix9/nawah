@@ -23,22 +23,26 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
       yield* send(ben!.id, c, "reply a", { threadRootId: a.id })
       yield* send(ben!.id, c, "reply b", { threadRootId: b.id })
 
-      const open = yield* threads.inConversation(ann!.id, c, false, null, 10)
+      const open = yield* threads.inConversation(ann!.id, c, false, false, null, 10)
       expect(open.map((t) => [t.root.body, t.unread])).toEqual([
         ["thread b", true],
         ["thread a", true],
       ])
       // Ben wrote the newest replies: nothing is unread for him.
-      expect((yield* threads.inConversation(ben!.id, c, false, null, 10)).every((t) => !t.unread)).toBe(true)
+      expect((yield* threads.inConversation(ben!.id, c, false, false, null, 10)).every((t) => !t.unread)).toBe(true)
 
       yield* threads.markRead(ann!.id, b.id)
-      expect((yield* threads.inConversation(ann!.id, c, false, null, 10)).map((t) => t.unread)).toEqual([false, true])
+      expect((yield* threads.inConversation(ann!.id, c, false, false, null, 10)).map((t) => t.unread)).toEqual([
+        false,
+        true,
+      ])
 
       // Pages: the cursor is the last thread shown.
-      const [first] = yield* threads.inConversation(ann!.id, c, false, null, 1)
+      const [first] = yield* threads.inConversation(ann!.id, c, false, false, null, 1)
       const next = yield* threads.inConversation(
         ann!.id,
         c,
+        false,
         false,
         { lastReplyAt: first!.root.lastReplyAt!, id: first!.root.id },
         10,
@@ -46,8 +50,10 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
       expect(next.map((t) => t.root.body)).toEqual(["thread a"])
 
       yield* threads.setClosed(ann!.id, a.id, true)
-      expect((yield* threads.inConversation(ann!.id, c, false, null, 10)).map((t) => t.root.body)).toEqual(["thread b"])
-      const closed = yield* threads.inConversation(ann!.id, c, true, null, 10)
+      expect((yield* threads.inConversation(ann!.id, c, false, false, null, 10)).map((t) => t.root.body)).toEqual([
+        "thread b",
+      ])
+      const closed = yield* threads.inConversation(ann!.id, c, true, false, null, 10)
       expect(closed.map((t) => t.root.body)).toEqual(["thread a"])
       expect(closed[0]!.root).toMatchObject({ threadClosedAt: expect.any(Number), threadClosedBy: ann!.id })
     }),
@@ -74,7 +80,7 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
       const seen: Array<string> = []
       let before: ThreadCursor | null = null
       for (let i = 0; i < 10; i++) {
-        const page: ReadonlyArray<ThreadSummary> = yield* threads.inConversation(ann!.id, c, false, before, 2)
+        const page: ReadonlyArray<ThreadSummary> = yield* threads.inConversation(ann!.id, c, false, false, before, 2)
         const last = page.at(-1)?.root
         if (!last) break
         seen.push(...page.map((t) => t.root.id))
@@ -107,6 +113,76 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
     }),
   )
 
+  it.effect(
+    "following: the root's author and repliers follow, an @mention follows, Unfollow hides it, posting follows again",
+    () =>
+      Effect.gen(function* () {
+        const threads = yield* ThreadService
+        const {
+          people: [ann, ben, cy, dee],
+          rooms: [room],
+        } = yield* groupWith(["ann", "ben", "cyrus", "dee"])
+        const c = room!.conversationId
+        const mine = (who: typeof ann) =>
+          threads.inConversation(who!.id, c, false, true, null, 10).pipe(Effect.map((p) => p.map((t) => t.root.body)))
+        const root = yield* send(ann!.id, c, "root")
+        const cySeen = yield* listen(cy!.id)
+        yield* send(ben!.id, c, `hi @${cy!.handle}`, { threadRootId: root.id })
+        yield* flush
+        expect(yield* mine(ann)).toEqual(["root"])
+        expect(yield* mine(ben)).toEqual(["root"])
+        expect(yield* mine(cy)).toEqual(["root"])
+        expect(yield* mine(dee)).toEqual([])
+        const messages = yield* MessageService
+        expect((yield* messages.thread(cy!.id, root.id, null, 10)).subscribed).toBe(true)
+        expect((yield* messages.thread(dee!.id, root.id, null, 10)).subscribed).toBe(false)
+        expect(cySeen).toContainEqual({
+          _tag: "ThreadSubscribed",
+          conversationId: c,
+          rootMessageId: root.id,
+          subscribed: true,
+        })
+        // Dee sees it in the full list, not followed.
+        const [all] = yield* threads.inConversation(dee!.id, c, false, false, null, 10)
+        expect(all).toMatchObject({ subscribed: false })
+
+        const annSeen = yield* listen(ann!.id)
+        yield* threads.subscribe(ann!.id, root.id, false)
+        yield* flush
+        expect(yield* mine(ann)).toEqual([])
+        expect(annSeen).toContainEqual({
+          _tag: "ThreadSubscribed",
+          conversationId: c,
+          rootMessageId: root.id,
+          subscribed: false,
+        })
+        // The root's author follows only when the thread starts: a later reply doesn't drag her back in.
+        yield* send(ben!.id, c, "more", { threadRootId: root.id })
+        expect(yield* mine(ann)).toEqual([])
+        yield* send(ann!.id, c, "back", { threadRootId: root.id })
+        expect(yield* mine(ann)).toEqual(["root"])
+        yield* threads.subscribe(dee!.id, root.id, true)
+        expect(yield* mine(dee)).toEqual(["root"])
+      }),
+  )
+
+  it.effect("deny: an outsider can't follow; a plain message isn't a thread to follow", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const zed = yield* person("zed")
+      const c = room!.conversationId
+      const root = yield* send(ann!.id, c, "root")
+      expect((yield* Effect.flip(threads.subscribe(ann!.id, root.id, true)))._tag).toBe("Invalid")
+      yield* send(ben!.id, c, "reply", { threadRootId: root.id })
+      expect((yield* Effect.flip(threads.subscribe(zed.id, root.id, true)))._tag).toBe("Forbidden")
+      expect((yield* Effect.flip(threads.inConversation(zed.id, c, false, true, null, 10)))._tag).toBe("Forbidden")
+    }),
+  )
+
   it.effect("deny: an outsider can't list, close, delete or mark read", () =>
     Effect.gen(function* () {
       const threads = yield* ThreadService
@@ -118,7 +194,7 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
       const c = room!.conversationId
       const root = yield* send(ann!.id, c, "root")
       yield* send(ben!.id, c, "reply", { threadRootId: root.id })
-      expect((yield* Effect.flip(threads.inConversation(zed.id, c, false, null, 10)))._tag).toBe("Forbidden")
+      expect((yield* Effect.flip(threads.inConversation(zed.id, c, false, false, null, 10)))._tag).toBe("Forbidden")
       expect((yield* Effect.flip(threads.setClosed(zed.id, root.id, true)))._tag).toBe("Forbidden")
       expect((yield* Effect.flip(threads.delete(zed.id, root.id)))._tag).toBe("Forbidden")
       expect((yield* Effect.flip(threads.markRead(zed.id, root.id)))._tag).toBe("Forbidden")
@@ -160,10 +236,10 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
       const root = yield* send(ann!.id, c, "root")
       yield* send(ben!.id, c, "reply", { threadRootId: root.id })
       yield* threads.setClosed(ann!.id, root.id, true)
-      const stillClosed = yield* threads.inConversation(ann!.id, c, true, null, 10)
+      const stillClosed = yield* threads.inConversation(ann!.id, c, true, false, null, 10)
       expect(stillClosed.map((t) => t.root.id)).toEqual([root.id])
       yield* send(ben!.id, c, "back again", { threadRootId: root.id })
-      const open = yield* threads.inConversation(ann!.id, c, false, null, 10)
+      const open = yield* threads.inConversation(ann!.id, c, false, false, null, 10)
       expect(open.map((t) => [t.root.id, t.root.threadClosedAt])).toEqual([[root.id, null]])
     }),
   )
@@ -188,8 +264,8 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
       yield* client(c).DeleteThread({ actor: ann!.id, rootMessageId: root.id as MessageId })
       yield* flush
 
-      expect((yield* threads.inConversation(ben!.id, c, false, null, 10)).length).toBe(0)
-      expect((yield* threads.inConversation(ben!.id, c, true, null, 10)).length).toBe(0)
+      expect((yield* threads.inConversation(ben!.id, c, false, false, null, 10)).length).toBe(0)
+      expect((yield* threads.inConversation(ben!.id, c, true, false, null, 10)).length).toBe(0)
       const main = yield* messages.list(ben!.id, c, null, 10)
       expect(main.map((m) => m.body)).toEqual(["root"])
       expect(main[0]).toMatchObject({ replyCount: 0, lastReplyAt: null, threadTitle: null, deletedAt: null })

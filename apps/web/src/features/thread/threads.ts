@@ -2,7 +2,7 @@
 // and the thread panel's menu (Close / Reopen / Rename / Delete) with its closed banner. Discord-style.
 import type { Message as ChatMessage, RoomWithUnread } from "@nawah/contracts"
 import type { GroupView } from "@nawah/client"
-import { rowTime } from "@nawah/client"
+import { rowTime, threadIsUnread } from "@nawah/client"
 import { Button, Icon, IconButton, Menu, MenuItem } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -13,7 +13,8 @@ import { canModerateThread, SIDEBAR_LOAD, SIDEBAR_THREADS, threadsOf } from "./u
 
 type H = Html.H<Message>
 
-const unread = (model: Model, root: ChatMessage) => model.store.threadUnread[root.id] === true
+/** Only a thread I follow counts as unread (Discord-style). */
+const unread = (model: Model, root: ChatMessage) => threadIsUnread(model.store, root.id)
 
 /** A click anywhere outside closes a popover; it sits under the popover, over the page. */
 const Backdrop = (h: H, close: Message) =>
@@ -190,9 +191,12 @@ const Connector = (h: H, last: boolean) => [
         .class("pointer-events-none absolute start-[27px] top-1/2 bottom-0 border-s border-[var(--rule-strong)]"),
 ]
 
-/** A Room's open threads under it in the rooms sidebar: newest first, the rest behind "N more". Closed ones hide. */
+/**
+ * The open threads I follow under their Room in the rooms sidebar: newest first, the rest behind "N more".
+ * Closed ones and ones I don't follow hide (they stay in the header's Threads list).
+ */
 export const SidebarThreads = (h: H, model: Model, view: GroupView, r: RoomWithUnread) => {
-  const all = threadsOf(model, r.room.conversationId, false)
+  const all = threadsOf(model, r.room.conversationId, false).filter((m) => model.store.threadSubscribed[m.id] === true)
   if (all.length === 0) return null
   const shown = all.slice(0, SIDEBAR_THREADS)
   const rest = all.length - shown.length
@@ -271,6 +275,7 @@ export const ThreadMenuButton = (h: H, model: Model) => {
   const isThread = root.lastReplyAt !== null
   const mod = isThread && canModerateThread(model, root)
   const closed = root.threadClosedAt !== null
+  const following = model.store.threadSubscribed[root.id] === true
   return h.div.class("relative").children(
     IconButton(h, { label: t("threads.menu"), icon: "more" })
       .attrs({ "aria-expanded": model.ui.threadMenu ? "true" : "false", "aria-haspopup": "menu" })
@@ -282,6 +287,12 @@ export const ThreadMenuButton = (h: H, model: Model) => {
           Menu(h, t("threads.menu"))
             .class("absolute end-0 top-full mt-1")
             .children(
+              isThread
+                ? MenuItem(h, { label: following ? t("threads.unfollow") : t("threads.follow"), icon: "bell" }).on(
+                    "click",
+                    Message.ClickedFollowThread({ on: !following }),
+                  )
+                : null,
               MenuItem(h, { label: t("thread.rename"), icon: "edit" }).on("click", Message.ClickedRenameThread()),
               mod
                 ? MenuItem(h, {

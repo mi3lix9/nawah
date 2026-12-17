@@ -96,6 +96,8 @@ export class FakeDb {
   /** Thread root → its newest reply's seq, and how far I read it (server: last_reply_seq, thread_reads). */
   private readonly lastReplySeq = new Map<string, number>()
   private readonly threadReads = new Map<string, number>()
+  /** Thread roots I follow (server: thread_subscriptions). */
+  private readonly following = new Set<string>()
   readonly inbox: Array<InboxItem> = []
   readonly connectors: Array<Connector> = []
   readonly projects = new Map<string, Array<T3Project>>()
@@ -287,6 +289,13 @@ export class FakeDb {
       if (root && message.kind !== "bot-step") {
         this.lastReplySeq.set(root.id, message.seq)
         if (message.authorId === this.meId) this.threadReads.set(root.id, message.seq)
+        // Discord-style: replying, being @mentioned in a reply, or my message starting the thread follows it.
+        if (
+          message.authorId === this.meId ||
+          message.mentions.some((x) => x.memberId === this.meId) ||
+          (root.lastReplyAt === null && root.authorId === this.meId)
+        )
+          this.follow(root, true)
         // A person's reply reopens a closed thread; a Bot keeps working in it as is.
         const person = message.authorId.startsWith("p_")
         this.replace({
@@ -818,6 +827,7 @@ export class FakeDb {
       replies: (this.messages.get(root.conversationId) ?? [])
         .filter((m) => m.threadRootId === rootId)
         .map((m) => this.read(m)),
+      subscribed: this.following.has(rootId),
     }
   }
 
@@ -1002,10 +1012,33 @@ export class FakeDb {
       throw new FakeError("Forbidden", `Only who started the thread or a Group admin can ${what} it`)
   }
 
-  threadsIn(conversationId: string, closed: boolean, before: ThreadCursor | null, limit: number): Array<ThreadSummary> {
+  private follow(root: Message, on: boolean) {
+    if (this.following.has(root.id) === on) return
+    if (on) this.following.add(root.id)
+    else this.following.delete(root.id)
+    this.emit({ _tag: "ThreadSubscribed", conversationId: root.conversationId, rootMessageId: root.id, subscribed: on })
+  }
+
+  subscribeThread(rootId: string, on: boolean) {
+    this.follow(this.ownedThread(rootId).m, on)
+  }
+
+  threadsIn(
+    conversationId: string,
+    closed: boolean,
+    subscribed: boolean,
+    before: ThreadCursor | null,
+    limit: number,
+  ): Array<ThreadSummary> {
     this.conversation(conversationId)
     return (this.messages.get(conversationId) ?? [])
-      .filter((m) => m.threadRootId === null && m.lastReplyAt !== null && (m.threadClosedAt !== null) === closed)
+      .filter(
+        (m) =>
+          m.threadRootId === null &&
+          m.lastReplyAt !== null &&
+          (m.threadClosedAt !== null) === closed &&
+          (!subscribed || this.following.has(m.id)),
+      )
       .sort((a, b) => b.lastReplyAt! - a.lastReplyAt! || (b.id < a.id ? -1 : 1))
       .filter(
         (m) =>
@@ -1015,6 +1048,7 @@ export class FakeDb {
       .map((m) => ({
         root: this.read(m),
         unread: (this.lastReplySeq.get(m.id) ?? 0) > (this.threadReads.get(m.id) ?? 0),
+        subscribed: this.following.has(m.id),
       }))
   }
 
@@ -1044,6 +1078,7 @@ export class FakeDb {
       if (this.inbox[i]!.messageId && gone.has(this.inbox[i]!.messageId!)) this.inbox.splice(i, 1)
     this.lastReplySeq.delete(rootId)
     this.threadReads.delete(rootId)
+    this.following.delete(rootId)
     this.emit({ _tag: "ThreadDeleted", conversationId: m.conversationId, rootMessageId: m.id })
     this.replace({
       ...m,

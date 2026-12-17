@@ -133,12 +133,13 @@ export const fakeHandlers = (db: FakeDb) =>
       "messages.react": ({ messageId, emoji, on }) => run(() => db.reactTo(messageId, emoji, on)),
       "threads.list": ({ rootMessageId }) => run(() => db.thread(rootMessageId)),
       "threads.rename": ({ rootMessageId, title }) => run(() => db.renameThread(rootMessageId, title)),
-      "threads.inConversation": ({ conversationId, closed, before, limit }) =>
-        run(() => db.threadsIn(conversationId, closed, before, limit)),
+      "threads.inConversation": ({ conversationId, closed, subscribed, before, limit }) =>
+        run(() => db.threadsIn(conversationId, closed, subscribed, before, limit)),
       "threads.close": ({ rootMessageId }) => run(() => db.setThreadClosed(rootMessageId, true)),
       "threads.reopen": ({ rootMessageId }) => run(() => db.setThreadClosed(rootMessageId, false)),
       "threads.delete": ({ rootMessageId }) => run(() => db.deleteThread(rootMessageId)),
       "threads.markRead": ({ rootMessageId }) => run(() => db.markThreadRead(rootMessageId)),
+      "threads.subscribe": ({ rootMessageId, on }) => run(() => db.subscribeThread(rootMessageId, on)),
       "inbox.list": ({ limit }) => run(() => db.inbox.slice(0, limit)),
       "inbox.markRead": ({ ids }) =>
         run(() => {
