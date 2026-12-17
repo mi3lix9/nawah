@@ -9,7 +9,6 @@ export const AppRoute = Route.union({
   Room: Route.make("/g/:groupId/r/:roomId", { params: { groupId: Schema.String, roomId: Schema.String } }),
   Inbox: Route.make("/inbox"),
   Me: Route.make("/me"),
-  New: Route.make("/new"),
   Join: Route.make("/join/:code", { params: { code: Schema.String } }),
   NotFound: Route.make("/*"),
 })

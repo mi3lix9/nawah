@@ -142,8 +142,9 @@ export const HomeList = (h: H, model: Model) => {
         icon: me ? PersonAvatar(h, model, me.person, { size: 24 }) : Icon(h, "user", 19),
         badge: 0,
       }),
-      h.a
-        .attrs({ href: AppRoute.New.href(), "aria-label": "New Chat, Group or Bot", title: "New" })
+      h.button
+        .attrs({ type: "button", "aria-label": "New Chat, Group or Bot", title: "New" })
+        .on("click", Message.ClickedNew({}))
         .class(
           "inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--ink)] text-[var(--bg)] hover:opacity-90",
         )

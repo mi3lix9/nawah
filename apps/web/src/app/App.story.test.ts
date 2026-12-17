@@ -96,7 +96,7 @@ describe("in-flight guard (D8)", () => {
   const withName = (m: Model): Model => ({ ...m, ui: { ...m.ui, newGroupName: "Team" } })
 
   it("a second Create Group while the first runs does nothing", () => {
-    const s = signedIn(AppRoute.New(), withName)
+    const s = signedIn(AppRoute.Home(), withName)
     s.send(Message.SubmittedGroup())
       .expectExact(C.CreateGroup)
       .keepPending(C.CreateGroup)
@@ -133,7 +133,7 @@ describe("in-flight guard (D8)", () => {
         bot: { connectorId: "k1", projectId: "", handle: "atlas", displayName: "Atlas", replyIn: "mention" },
       },
     })
-    signedIn(AppRoute.New(), bot)
+    signedIn(AppRoute.Home(), bot)
       .send(Message.SubmittedBot())
       .expectExact(C.CreateBot)
       .keepPending(C.CreateBot)
@@ -486,9 +486,46 @@ const settingsOpen = (m: Model): Model => ({
 /** What the server answers after a rename or a new photo. */
 const group = { id: "g_1", name: "Home", ownerId: "p_mama", photoUpdatedAt: T0 + 1, createdAt: 0 } as never
 
+describe("New popup and Escape", () => {
+  it("New opens a popup over the current page; Escape closes it before the chat", () => {
+    const chat = AppRoute.Conversation({ params: { conversationId: "c_1" } })
+    const s = signedIn(chat)
+    s.send(Message.ClickedNew({ kind: "bot" }))
+      .expectExact(C.LoadMePage)
+      .resolve(C.LoadMePage, Message.Ignored())
+    assert.isTrue(s.model.ui.newOpen)
+    assert.strictEqual(s.model.ui.newKind, "bot")
+    assert.strictEqual(s.model.route._tag, "Conversation")
+    s.send(Message.PressedEscape()).expectNone()
+    assert.isFalse(s.model.ui.newOpen)
+  })
+
+  it("Escape with nothing else open leaves the chat; on Home it does nothing", () => {
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_1" } }))
+    s.send(Message.PressedEscape())
+    assert.strictEqual(s.pending.length, 1)
+    signedIn().send(Message.PressedEscape()).expectNone()
+  })
+
+  it("Escape closes an open thread first, not the chat", () => {
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_1" } }), (m) => ({
+      ...m,
+      ui: { ...m.ui, threadRootId: "m_1" },
+    }))
+    s.send(Message.PressedEscape()).expectNone()
+    assert.isNull(s.model.ui.threadRootId)
+  })
+
+  it("a new Group closes the popup", () => {
+    const s = signedIn(AppRoute.Home(), (m) => ({ ...m, ui: { ...m.ui, newOpen: true } }))
+    s.send(Message.OpenedGroup({ groupId: "g_1" }))
+    assert.isFalse(s.model.ui.newOpen)
+  })
+})
+
 describe("New Group (no more group chats)", () => {
   it("creates a Group with the picked people and the first room name", () => {
-    const s = signedIn(AppRoute.New(), (m) => ({
+    const s = signedIn(AppRoute.Home(), (m) => ({
       ...m,
       ui: {
         ...m.ui,
@@ -503,7 +540,7 @@ describe("New Group (no more group chats)", () => {
   })
 
   it("an empty first room name falls back to general; picking people in Group mode doesn't open a Chat", () => {
-    const s = signedIn(AppRoute.New(), (m) => ({ ...m, ui: { ...m.ui, newKind: "group", newGroupName: "Trip" } }))
+    const s = signedIn(AppRoute.Home(), (m) => ({ ...m, ui: { ...m.ui, newKind: "group", newGroupName: "Trip" } }))
     s.send(Message.ToggledPick({ person: { person: { id: "p_omar" } } as never })).expectNone()
     assert.strictEqual(s.model.ui.newPicked.length, 1)
     s.send(Message.ChangedNewRoomName({ value: "" })).send(Message.SubmittedGroup())

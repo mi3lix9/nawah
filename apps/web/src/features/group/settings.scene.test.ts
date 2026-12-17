@@ -99,9 +99,9 @@ const dialog = HtmlLocator.role("dialog", { name: "Group settings" })
 describe("New (Groups only)", () => {
   it.effect("has no Group chat; New Group takes a name, people and a first room named general", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.New() })
+      const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.Home() })
       const m = family()
-      s.given({ ...m, route: AppRoute.New(), ui: { ...m.ui, newKind: "group" } })
+      s.given({ ...m, route: AppRoute.Home(), ui: { ...m.ui, newOpen: true, newKind: "group" } })
       s.expect(HtmlLocator.role("tab", { name: "Group chat" })).toBeAbsent()
       s.expect(Locator.text("Group chat")).toBeAbsent()
       s.expect(HtmlLocator.role("tab", { name: "Group" })).toHaveAttribute("aria-selected", "true")
