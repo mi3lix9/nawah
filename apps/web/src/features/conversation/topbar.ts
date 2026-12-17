@@ -36,31 +36,12 @@ export const ThreadCrumb = (h: H, model: Model) => {
       ]
 }
 
-/**
- * The Room's title line: `# founders`, or `# founders › thread` with the room part a link back to the room
- * (it closes the thread). The room name keeps its width; the thread name gives way first.
- */
-export const RoomCrumbs = (h: H, model: Model, roomName: string) => {
-  const thread = model.ui.threadRootId !== null
-  const room = h.span.attr("dir", "auto").class("truncate").children(roomName)
-  return h.h2
+/** The Room's title line: `# founders`. An open thread is named in the rooms sidebar, not here. */
+export const RoomCrumbs = (h: H, roomName: string) =>
+  h.h2
     .attrs({ "data-crumbs": "" })
     .class("flex min-w-0 items-center gap-1 text-[17px] font-semibold")
-    .children(
-      thread
-        ? h.button
-            .attrs({
-              type: "button",
-              title: t("crumb.backToRoom", { room: roomName }),
-              "aria-label": t("crumb.backToRoom", { room: roomName }),
-            })
-            .class("flex min-w-0 max-w-[60%] shrink-0 items-center rounded-md px-1 -mx-1 hover:bg-[var(--hover)]")
-            .on("click", Message.ClickedCloseThread())
-            .children(room)
-        : room,
-      ThreadCrumb(h, model),
-    )
-}
+    .children(h.span.attr("dir", "auto").class("truncate").children(roomName))
 
 /**
  * The top bar over the wallpaper: Back (phone), a title capsule and an actions capsule. On a phone the three sit in a
@@ -83,13 +64,13 @@ export const TopBar = <
       back,
       h.div
         .attr("data-title", "")
-        .class("glass-pill flex min-w-0 items-center gap-3 pe-4 max-md:gap-2")
+        .class("glass-pill flex min-w-0 items-center gap-3 pe-5 max-md:gap-2")
         .children(title),
       actions === null
         ? null
         : h.div
             .attr("data-header-actions", "")
-            .class("glass-pill ms-auto flex shrink-0 items-center gap-1 px-1.5")
+            .class("glass-pill ms-auto flex shrink-0 items-center gap-1.5 px-2.5")
             .children(actions),
     )
 

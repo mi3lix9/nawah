@@ -1,12 +1,12 @@
 import type { HomeRow } from "@nawah/contracts"
-import { Avatar, Badge, BotBadge, colorFor, Icon, type IconName } from "@nawah/ui"
+import { Avatar, Badge, BotBadge, colorFor, Icon, type IconName, Menu } from "@nawah/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
 import { AppRoute, conversationHref, groupHref, settingsRoute } from "../app/route.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar } from "../features/group/photo.ts"
-import { botDot, listCollapsed, openConversationId, presenceOf, rowTime } from "../app/select.ts"
+import { botDot, listCollapsed, listKeptOpen, openConversationId, presenceOf, rowTime } from "../app/select.ts"
 import { homeRowPreview, homeRowTitle, unreadConversations, unreadInbox } from "@nawah/client"
 import { t } from "../i18n.ts"
 import { AccountFooter } from "./AccountMenu.ts"
@@ -206,20 +206,22 @@ const RailNav = (h: H, model: Model) => {
   ]
 }
 
-const PinToggle = (h: H, model: Model) =>
-  h.button
+const PinToggle = (h: H, model: Model) => {
+  const open = listKeptOpen(model)
+  return h.button
     .attrs({
       type: "button",
-      "aria-label": model.ui.listPinned ? t("unpinList") : t("pinList"),
-      "aria-pressed": model.ui.listPinned ? "true" : "false",
-      title: model.ui.listPinned ? t("unpinList") : t("pinList"),
+      "aria-label": open ? t("unpinList") : t("pinList"),
+      "aria-pressed": open ? "true" : "false",
+      title: open ? t("unpinList") : t("pinList"),
     })
     .on("click", Message.ToggledListPinned())
     .class(
       "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[var(--hover)] max-md:hidden",
-      model.ui.listPinned ? "text-[var(--ink)]" : "text-[var(--muted)]",
+      open ? "text-[var(--ink)]" : "text-[var(--muted)]",
     )
     .children(Icon(h, "sidebar", 18))
+}
 
 const Search = (h: H, model: Model) =>
   h.label
@@ -235,18 +237,95 @@ const Search = (h: H, model: Model) =>
         .on("input", ({ value }) => Message.ChangedListFilter({ value })),
     )
 
-const NewButton = (h: H) =>
+type ListKind = Model["ui"]["listKind"]
+const KINDS: ReadonlyArray<ListKind> = ["all", "unread", "people", "groups", "bots"]
+
+/** Whether a row belongs under the chosen filter. */
+export const ofKind = (row: HomeRow, kind: ListKind) => {
+  const c = row.type === "conversation" ? row.conversation : null
+  switch (kind) {
+    case "all":
+      return true
+    case "unread":
+      return row.type === "group" ? row.unreadRooms > 0 : row.unread
+    case "people":
+      return c?.kind === "chat"
+    case "groups":
+      return c === null || c.kind === "room"
+    case "bots":
+      return c?.kind === "bot-chat"
+  }
+}
+
+/** Beside the search: which chats to show (All, Unread, People, Groups, Bots). Lit while one is picked. */
+const FilterButton = (h: H, model: Model) => {
+  const kind = model.ui.listKind
+  const label = kind === "all" ? t("filterChats") : `${t("filterChats")}: ${t(`listKind.${kind}`)}`
+  return h.div.class("relative shrink-0").children(
+    h.button
+      .attrs({
+        type: "button",
+        "aria-label": label,
+        title: label,
+        "aria-haspopup": "menu",
+        "aria-expanded": model.ui.listKindMenu ? "true" : "false",
+      })
+      .on("click", Message.ToggledListKindMenu())
+      .class(
+        "relative inline-flex h-9 w-9 items-center justify-center rounded-md border shadow-xs transition-colors hover:bg-[var(--hover)]",
+        kind === "all"
+          ? "border-[var(--rule)] bg-[var(--bg)] text-[var(--ink)]"
+          : "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]",
+      )
+      .children(Icon(h, "filter", 17)),
+    model.ui.listKindMenu
+      ? [
+          // A click anywhere else closes the menu.
+          h.button
+            .attrs({ type: "button", tabindex: "-1", "aria-hidden": "true" })
+            .class("fixed inset-0 z-20 cursor-default")
+            .on("click", Message.ToggledListKindMenu()),
+          Menu(h, t("filterChats"))
+            .class("absolute end-0 top-full mt-1.5")
+            .children(
+              KINDS.map((k) =>
+                h.button
+                  .attrs({ type: "button", role: "menuitemradio", "aria-checked": k === kind ? "true" : "false" })
+                  .class(
+                    "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)]",
+                  )
+                  .on("click", Message.PickedListKind({ kind: k }))
+                  .children(
+                    t(`listKind.${k}`),
+                    k === kind ? h.span.class("ms-auto text-[var(--accent)]").children(Icon(h, "check", 15)) : null,
+                  ),
+              ),
+            ),
+        ]
+      : null,
+  )
+}
+
+/** New, as a row shaped like a chat (ChatGPT's "New chat"): first in the list, or at the rail's bottom. */
+const NewRow = (h: H) =>
   h.button
-    .attrs({ type: "button", "aria-label": t("newWhat"), title: t("title.new") })
+    .attrs({ type: "button", "aria-label": t("newWhat"), title: t("newWhat") })
     .on("click", Message.ClickedNew({}))
-    .class(
-      "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[var(--rule)] bg-[var(--bg)] text-[var(--ink)] shadow-xs transition-colors hover:bg-[var(--hover)]",
+    .class("side-row mx-2 flex w-[calc(100%-1rem)] shrink-0 items-center gap-3 rounded-lg px-2 py-1.5 text-start")
+    .children(
+      h.span
+        .class(
+          "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--rule)] bg-[var(--surface-2)] text-[var(--ink)]",
+        )
+        .children(Icon(h, "compose", 18)),
+      h.span.class("rail-fade truncate text-sm font-semibold").children(t("newChat")),
     )
-    .children(Icon(h, "plus", 17))
 
 export const HomeList = (h: H, model: Model) => {
   const q = model.ui.listFilter.trim().toLowerCase()
-  const rows = model.store.home.filter((r) => q === "" || homeRowTitle(r).toLowerCase().includes(q))
+  const rows = model.store.home.filter(
+    (r) => ofKind(r, model.ui.listKind) && (q === "" || homeRowTitle(r).toLowerCase().includes(q)),
+  )
   const rail = listCollapsed(model)
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
     ...(rail
@@ -257,7 +336,9 @@ export const HomeList = (h: H, model: Model) => {
             .class("list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3")
             .children(
               PinToggle(h, model),
-              h.span.class("rail-fade flex min-w-0 flex-1 items-center gap-2").children(Search(h, model), NewButton(h)),
+              h.span
+                .class("rail-fade flex min-w-0 flex-1 items-center gap-2")
+                .children(Search(h, model), FilterButton(h, model)),
             ),
           ...RailNav(h, model),
         ]
@@ -270,10 +351,10 @@ export const HomeList = (h: H, model: Model) => {
               h.h1.class("me-auto ps-1 text-lg font-semibold tracking-tight max-md:ps-0").children(t("tabs.chats")),
               InboxCount(h, model),
             ),
-          // Middle: search with New beside it, then the list.
+          // Middle: search with the filter beside it, then the list.
           h.div
             .class("list-search flex shrink-0 items-center gap-2 px-3 pb-2")
-            .children(Search(h, model), NewButton(h)),
+            .children(Search(h, model), FilterButton(h, model)),
         ]),
     model.connection === "offline"
       ? h.p
@@ -285,12 +366,15 @@ export const HomeList = (h: H, model: Model) => {
       .attr("aria-label", t("tabs.chats"))
       .class("min-h-0 flex-1 overflow-y-auto pb-2")
       .children(
+        rail ? null : NewRow(h),
         rows.length === 0
           ? h.p
               .class("rail-fade px-6 py-10 text-center text-sm text-[var(--muted)]")
               .children(model.store.home.length === 0 ? t("home.empty") : t("home.noMatch"))
           : h.ul.class("flex flex-col gap-px").children(rows.map((row) => Row(h, model, row))),
       ),
+    // On the rail New sits at the bottom, above me.
+    rail ? h.div.class("shrink-0 py-1").children(NewRow(h)) : null,
     // Bottom: me, with the menu for status, Settings and the rest. The phone uses the bottom bar instead.
     h.div.class("shrink-0 max-md:hidden").children(AccountFooter(h, model)),
   )

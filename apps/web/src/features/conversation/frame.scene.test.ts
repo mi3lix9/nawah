@@ -59,7 +59,7 @@ describe("members panel", () => {
 })
 
 describe("top bar", () => {
-  it.effect("the title is a breadcrumb while a thread is open: # room › thread name", () =>
+  it.effect("the title stays the room while a thread is open: the rooms sidebar names the thread", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const crumbs = Locator.attr("data-crumbs")
@@ -72,8 +72,8 @@ describe("top bar", () => {
           messages: [msg({ id: "m1", seq: 1, threadTitle: "Release plan", replyCount: 1 })],
         }),
       )
-      s.expect(Locator.attr("data-crumb", "thread")).toHaveText("Release plan")
-      s.expect(HtmlLocator.role("button", { name: "Back to #founders" })).toExist()
+      s.expect(crumbs).toHaveText("founders")
+      s.expect(Locator.attr("data-crumb", "thread")).toBeAbsent()
     }),
   )
 

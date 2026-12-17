@@ -48,7 +48,44 @@ const signedIn = (route: Model["route"]): Model => {
 const row = HtmlLocator.role("link", { name: /^Sara/ })
 
 describe("the chat list sidebar", () => {
-  it.effect("top is the title and the Inbox count; search and New sit above the list", () =>
+  it.effect("New is the list's first row, and the rail's last item above me", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.Home() })
+      s.given(signedIn(AppRoute.Home()))
+      const nav = HtmlLocator.role("navigation", { name: "Chats" })
+      const newRow = HtmlLocator.role("button", { name: "New Chat, Group or Bot" })
+      s.expect(Locator.inside(nav, newRow)).toExist()
+      const route = AppRoute.Conversation({ params: { conversationId: "c1" } })
+      ackComposers(s, signedIn(route))
+      s.expect(Locator.attr("data-rail", "collapsed")).toExist()
+      s.expect(Locator.inside(nav, newRow)).toBeAbsent()
+      s.expect(newRow).toExist()
+    }),
+  )
+
+  it.effect("the filter beside the search shows one kind of chat", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.Home() })
+      s.given(signedIn(AppRoute.Home()))
+      const pick = (name: string) => {
+        s.click(HtmlLocator.role("button", { name: /^Filter chats/ }))
+        s.click(HtmlLocator.role("menuitemradio", { name }))
+      }
+      pick("Groups")
+      s.expect(row).toBeAbsent()
+      s.expect(HtmlLocator.role("button", { name: "Filter chats: Groups" })).toHaveAttribute("aria-expanded", "false")
+      pick("Unread")
+      s.expect(row).toExist()
+      pick("Bots")
+      s.expect(row).toBeAbsent()
+      pick("People")
+      s.expect(row).toExist()
+      pick("All")
+      s.expect(HtmlLocator.role("button", { name: "Filter chats" })).toExist()
+    }),
+  )
+
+  it.effect("top is the title and the Inbox count; search and its filter sit above the list", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.Home() })
       s.given(signedIn(AppRoute.Home()))

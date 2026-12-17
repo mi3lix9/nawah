@@ -37,48 +37,40 @@ const signedIn = (): Model => {
 
 const rooms = HtmlLocator.role("navigation", { name: /rooms/i })
 const roomLink = (name: string) => Locator.inside(rooms, HtmlLocator.role("link", { name: `#${name}` }))
-const search = HtmlLocator.role("searchbox", { name: "Search rooms" })
 
 describe("the Group card", () => {
-  it.effect("its head has the Group, ⋯, Back to the chat list and a room search", () =>
+  it.effect("its rooms column has the Group, ⋯ and Back to the chat list, and no room search", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       s.given(signedIn())
+      const column = Locator.attr("data-pane", "rooms")
       s.expect(
-        Locator.and(HtmlLocator.role("link", { name: "Back to chats" }), Locator.attr("title", "Back to chats")),
+        Locator.inside(
+          column,
+          Locator.and(HtmlLocator.role("link", { name: "Back to chats" }), Locator.attr("title", "Back to chats")),
+        ),
       ).toHaveAttribute("href", AppRoute.Home.href())
       s.expect(
-        HtmlLocator.role("button", { name: "Group settings" }).pipe((l) => Locator.and(l, Locator.tag("button"))),
+        Locator.inside(
+          column,
+          HtmlLocator.role("button", { name: "Group settings" }).pipe((l) => Locator.and(l, Locator.tag("button"))),
+        ),
       ).toExist()
-      s.expect(search).toHaveValue("")
+      s.expect(HtmlLocator.role("searchbox", { name: "Search rooms" })).toBeAbsent()
       for (const r of ["general", "releases", "bugs"]) s.expect(roomLink(r)).toExist()
     }),
   )
 
-  it.effect("the search keeps the rooms whose name has it, hides empty sections, and says when none match", () =>
-    Effect.gen(function* () {
-      const s = yield* HtmlScene.make(App, { ...props, route })
-      s.given(signedIn())
-      s.type(search, "REL")
-      s.expect(roomLink("releases")).toExist()
-      s.expect(roomLink("general")).toBeAbsent()
-      s.expect(roomLink("bugs")).toBeAbsent()
-      s.type(search, "zzz")
-      s.expect(Locator.and(HtmlLocator.role("status"), Locator.text("No rooms match"))).toExist()
-      s.expect(HtmlLocator.role("button", { name: "Engineering" })).toBeAbsent()
-    }),
-  )
-
-  it.effect("a search typed in another Group doesn't filter this one's rooms", () =>
+  it.effect("the chat list is icons only beside the rooms, even when pinned; its toggle opens it here only", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const m = signedIn()
-      s.given({ ...m, ui: { ...m.ui, roomFilter: { groupId: "g2", text: "zzz" } } })
-      s.expect(search).toHaveValue("")
-      for (const r of ["general", "releases", "bugs"]) s.expect(roomLink(r)).toExist()
-      s.type(search, "bug")
-      s.expect(roomLink("bugs")).toExist()
-      s.expect(roomLink("general")).toBeAbsent()
+      s.given({ ...m, ui: { ...m.ui, listPinned: true } })
+      s.expect(Locator.attr("data-rail", "collapsed")).toExist()
+      s.click(HtmlLocator.role("button", { name: "Keep the chat list open (⌘B)" }))
+      s.expect(Locator.attr("data-rail", "open")).toExist()
+      s.click(HtmlLocator.role("button", { name: "Shrink the chat list when a page opens (⌘B)" }))
+      s.expect(Locator.attr("data-rail", "collapsed")).toExist()
     }),
   )
 

@@ -55,17 +55,11 @@ const membersLine = (view: GroupView) => {
   return memberCount(people, view.members.length - people)
 }
 
-/** The rooms whose name has the search text; all of them without one. */
-const filtered = (model: Model, view: GroupView) => {
-  const q = model.ui.roomFilter?.groupId === view.group.id ? model.ui.roomFilter.text.trim().toLowerCase() : ""
-  const rooms = orderedRooms(view)
-  return { q, rooms: q ? rooms.filter((r) => r.room.name.toLowerCase().includes(q)) : rooms }
-}
-
-/** The top of the Group card (desktop): Back, name and member count, ⋯ across the card, then a room search. */
-export const GroupCardHead = (h: H, model: Model, view: GroupView) =>
-  h.div.class("group-card-head shrink-0 border-b border-[var(--glass-border)] px-3 pt-3 pb-2.5").children(
-    h.div.class("flex items-center gap-1").children(
+/** The top of the rooms column: Back, the Group's name and member count, and ⋯ (Group settings). */
+const GroupHead = (h: H, model: Model, view: GroupView) =>
+  h.header
+    .class("flex shrink-0 items-center gap-1 px-3 pt-3 pb-2 max-md:border-b max-md:border-[var(--rule)] max-md:pb-3")
+    .children(
       h.a
         .attrs({ href: AppRoute.Home.href(), "aria-label": t("common.backToChats"), title: t("common.backToChats") })
         .class(
@@ -77,35 +71,13 @@ export const GroupCardHead = (h: H, model: Model, view: GroupView) =>
       IconButton(h, { label: t("settings.title"), icon: "more", size: 18 })
         .class("h-9 w-9 shrink-0 rounded-md")
         .on("click", Message.ClickedGroupSettings({ groupId: view.group.id })),
-    ),
-    h.div.class("mt-2 flex items-center gap-1").children(
-      h.label
-        .class(
-          "flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md bg-[color-mix(in_srgb,var(--ink)_6%,transparent)] px-3 text-sm text-[var(--muted)] focus-within:outline-2 focus-within:outline-[var(--accent)]",
-        )
-        .children(
-          Icon(h, "search", 15),
-          h.input
-            .attrs({ type: "search", placeholder: t("searchRooms"), "aria-label": t("searchRooms") })
-            .class("min-w-0 flex-1 bg-transparent text-[var(--ink)] outline-none placeholder:text-[var(--muted)]")
-            .value(model.ui.roomFilter?.groupId === view.group.id ? model.ui.roomFilter.text : "")
-            .on("input", ({ value }) => Message.ChangedRoomFilter({ groupId: view.group.id, text: value })),
-        ),
-    ),
-  )
+    )
 
 export const RoomsSidebar = (h: H, model: Model, view: GroupView) => {
-  const { q, rooms } = filtered(model, view)
+  const rooms = orderedRooms(view)
   const bySection = (sectionId: string | null) => rooms.filter((r) => r.room.sectionId === sectionId)
   return h.div.class("relative flex min-h-0 flex-1 flex-col").children(
-    // The phone's header; on desktop the Group card's head says it.
-    h.header.class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3 md:hidden").children(
-      h.a
-        .attrs({ href: AppRoute.Home.href(), "aria-label": t("common.backToChats") })
-        .class("-ms-1 inline-flex h-9 w-9 items-center justify-center rounded-md hover:bg-[var(--hover)] md:hidden")
-        .children(Icon(h, "back", 20)),
-      GroupTitle(h, model, view, membersLine(view)),
-    ),
+    GroupHead(h, model, view),
     h.nav
       .attr("aria-label", t("group.roomsIn", { name: view.group.name }))
       .class("min-h-0 flex-1 overflow-y-auto py-2")
@@ -113,15 +85,8 @@ export const RoomsSidebar = (h: H, model: Model, view: GroupView) => {
         bySection(null).length
           ? h.ul.class("mb-2").children(bySection(null).map((r) => RoomRow(h, model, view, r)))
           : null,
-        q && rooms.length === 0
-          ? h.p
-              .attr("role", "status")
-              .class("px-4 py-6 text-center text-sm text-[var(--muted)]")
-              .children(t("noRoomsMatch"))
-          : null,
         view.sections.map((s) => {
-          const collapsed = model.ui.collapsedSections.includes(s.id) && !q
-          if (q && bySection(s.id).length === 0) return null
+          const collapsed = model.ui.collapsedSections.includes(s.id)
           return h.section
             .key(s.id)
             .class("mb-2")
