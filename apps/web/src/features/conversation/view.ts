@@ -1,4 +1,4 @@
-import { MAX_BODY, type Message as ChatMessage, type ReplyTo } from "@nawah/contracts"
+import { type Message as ChatMessage, type ReplyTo } from "@nawah/contracts"
 import { BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"

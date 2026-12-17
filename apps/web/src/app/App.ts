@@ -66,8 +66,11 @@ import {
 import { t } from "../i18n.ts"
 import { AppRoute, Nav, settingsRoute } from "./route.ts"
 import {
+  answersOf,
   fitThreadWidth,
   lastActiveRoot,
+  pickAnswer,
+  runSetting,
   mentionsBot,
   openConversationId,
   rootOf,
@@ -824,7 +827,49 @@ export const App = Html.component({
     Decided: ($, { approval }) =>
       $.set(done($.model, Busy.decide(approval.id))).evolve({
         store: (s) => ({ ...s, approvals: { ...s.approvals, [approval.id]: approval } }),
+        ui: (u) => {
+          const { [approval.id]: _, ...answering } = u.answering
+          return { ...u, answering }
+        },
       }),
+    PickedAnswer: ($, { approvalId, questionId, value }) => {
+      const q = $.model.store.approvals[approvalId]?.questions?.find((x) => x.id === questionId)
+      if (!q) return $.model
+      return $.evolve({
+        ui: (u) => {
+          const draft = u.answering[approvalId] ?? {}
+          return {
+            ...u,
+            answering: {
+              ...u.answering,
+              [approvalId]: { ...draft, [questionId]: pickAnswer(q, draft[questionId], value) },
+            },
+          }
+        },
+      })
+    },
+    TypedAnswer: ($, { approvalId, questionId, text }) => {
+      const q = $.model.store.approvals[approvalId]?.questions?.find((x) => x.id === questionId)
+      if (!q) return $.model
+      return $.evolve({
+        ui: (u) => {
+          const draft = u.answering[approvalId] ?? {}
+          // A single question takes one answer: typing drops the picked option.
+          const picked = q.multiSelect ? (draft[questionId]?.picked ?? []) : []
+          return {
+            ...u,
+            answering: { ...u.answering, [approvalId]: { ...draft, [questionId]: { picked, custom: text } } },
+          }
+        },
+      })
+    },
+    SubmittedAnswers: ($, { approvalId }) => {
+      const questions = $.model.store.approvals[approvalId]?.questions
+      const answers = questions ? answersOf(questions, $.model.ui.answering[approvalId]) : null
+      if (!answers) return $.model
+      const r = once($.model, Busy.decide(approvalId), C.Answer.make({ approvalId, answers }))
+      return $.set(r.model).run(...r.cmds)
+    },
     LoadedApprovals: ($, { approvals }) =>
       $.evolve({
         store: (s) => ({ ...s, approvals: { ...Object.fromEntries(approvals.map((a) => [a.id, a])), ...s.approvals } }),
@@ -988,6 +1033,7 @@ export const App = Html.component({
       const b = $.model.ui.bot
       const connectorId = b.connectorId || connectors[0]?.id || ""
       const needProjects = connectorId !== "" && !$.model.store.projects[connectorId]
+      const needModels = connectorId !== "" && !$.model.store.models[connectorId]
       const s = $.model.store
       const u = $.model.ui
       const p = withPhotos({
@@ -1005,7 +1051,11 @@ export const App = Html.component({
           link: connectors.some((c) => !s.connectors.some((k) => k.id === c.id)) ? null : u.link,
         },
       })
-      return $.set(p.model).run(...(needProjects ? [C.LoadProjects.make({ connectorId })] : []), ...p.cmds)
+      return $.set(p.model).run(
+        ...(needProjects ? [C.LoadProjects.make({ connectorId })] : []),
+        ...(needModels ? [C.LoadModels.make({ connectorId })] : []),
+        ...p.cmds,
+      )
     },
     ClickedConnect: ($) => $.evolve({ ui: (u) => ({ ...u, copied: false }) }).run(C.CreateLink.make()),
     CreatedLink: ($, { link }) =>
@@ -1031,9 +1081,13 @@ export const App = Html.component({
     ClickedBotSettings: ($, { botId }) => {
       const bot = $.model.store.bots.find((b) => b.bot.id === botId)?.bot
       if (!bot) return $.model
+      const { displayName, replyIn, runtimeMode, model } = bot
       return $.evolve({
-        ui: (u) => ({ ...u, sheet: Sheet.BotSettings({ botId, displayName: bot.displayName, replyIn: bot.replyIn }) }),
-      }).run(C.LoadRules.make({ botId }))
+        ui: (u) => ({ ...u, sheet: Sheet.BotSettings({ botId, displayName, replyIn, runtimeMode, model }) }),
+      }).run(
+        C.LoadRules.make({ botId }),
+        ...($.model.store.models[bot.connectorId] ? [] : [C.LoadModels.make({ connectorId: bot.connectorId })]),
+      )
     },
     ChangedBotSetting: ($, { field, value }) => {
       const sheet = $.model.ui.sheet
@@ -1041,7 +1095,20 @@ export const App = Html.component({
       return $.evolve({
         ui: (u) => ({
           ...u,
-          sheet: field === "replyIn" ? { ...sheet, replyIn: replyInValue(value) } : { ...sheet, displayName: value },
+          sheet:
+            field === "replyIn"
+              ? { ...sheet, replyIn: replyInValue(value) }
+              : field === "displayName"
+                ? { ...sheet, displayName: value }
+                : {
+                    ...sheet,
+                    ...runSetting(
+                      $.model.store,
+                      $.model.store.bots.find((b) => b.bot.id === sheet.botId)?.bot.connectorId ?? "",
+                      field,
+                      value,
+                    ),
+                  },
         }),
       })
     },
@@ -1049,7 +1116,13 @@ export const App = Html.component({
       const sheet = $.model.ui.sheet
       if (sheet?._tag !== "BotSettings" || sheet.displayName.trim() === "") return $.model
       return $.run(
-        C.UpdateBot.make({ botId: sheet.botId, displayName: sheet.displayName.trim(), replyIn: sheet.replyIn }),
+        C.UpdateBot.make({
+          botId: sheet.botId,
+          displayName: sheet.displayName.trim(),
+          replyIn: sheet.replyIn,
+          runtimeMode: sheet.runtimeMode,
+          model: sheet.model,
+        }),
       )
     },
     SavedBot: ($) => {
@@ -1140,13 +1213,19 @@ export const App = Html.component({
           bot:
             field === "replyIn"
               ? { ...u.bot, replyIn: replyInValue(v) }
-              : { ...u.bot, [field]: v, ...(field === "connectorId" ? { projectId: "" } : {}) },
+              : field === "runtimeMode" || field === "model"
+                ? { ...u.bot, ...runSetting($.model.store, u.bot.connectorId, field, v) }
+                : { ...u.bot, [field]: v, ...(field === "connectorId" ? { projectId: "", model: null } : {}) },
         }),
       })
-      return field === "connectorId" && v !== "" ? next.run(C.LoadProjects.make({ connectorId: v })) : next
+      return field === "connectorId" && v !== ""
+        ? next.run(C.LoadProjects.make({ connectorId: v }), C.LoadModels.make({ connectorId: v }))
+        : next
     },
     LoadedProjects: ($, { connectorId, projects }) =>
       $.evolve({ store: (s) => ({ ...s, projects: { ...s.projects, [connectorId]: projects } }) }),
+    LoadedModels: ($, { connectorId, models }) =>
+      $.evolve({ store: (s) => ({ ...s, models: { ...s.models, [connectorId]: models } }) }),
     SubmittedBot: ($) => {
       const b = $.model.ui.bot
       const projectId = b.projectId || $.model.store.projects[b.connectorId]?.[0]?.id || ""
@@ -1163,6 +1242,8 @@ export const App = Html.component({
           handle: b.handle,
           displayName: b.displayName.trim(),
           replyIn: b.replyIn,
+          runtimeMode: b.runtimeMode,
+          model: b.model,
         }),
       )
       return $.set(r.model).run(...r.cmds)
