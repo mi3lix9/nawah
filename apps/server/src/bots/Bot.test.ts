@@ -1101,7 +1101,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot questions and to-dos", (it) => {
       expect(yield* turnStates(bot.id)).toEqual(["awaiting-approval"])
       expect((yield* everything(owner, cid)).find((m) => m.kind === "approval")).toMatchObject({
         ref: approval.id,
-        body: "Needs approval",
+        body: "Asks a question",
       })
       const error = yield* Effect.flip(
         (yield* as(owner.id))["approvals.decide"]({ approvalId: approval.id, decision: "allow-once" }),

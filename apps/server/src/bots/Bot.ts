@@ -319,7 +319,8 @@ export const BotEntityLayer = Bot.toLayer(
             yield* messages.send({
               conversationId: run.conversationId,
               authorId: botId,
-              body: "Needs approval",
+              // The web and mobile read these exact words while the card is open.
+              body: eff.questions ? "Asks a question" : "Needs approval",
               clientId: null,
               threadRootId: run.threadRootId,
               alsoSentToRoom: false,
