@@ -30,6 +30,8 @@ const light = {
   botSoft: "#ecebfd",
   bubbleMe: "#111414",
   bubbleMeInk: "#ffffff",
+  /** Read checks on my (accent) bubble: mint, readable on `accent`. */
+  read: "#a7f3d0",
 }
 export type Colors = typeof light
 
@@ -58,6 +60,7 @@ const dark: Colors = {
   botSoft: "#232448",
   bubbleMe: "#e8eeee",
   bubbleMeInk: "#0f1212",
+  read: "#065f46",
 }
 
 export const colors = { light, dark }

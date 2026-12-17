@@ -5,6 +5,7 @@ import {
   type ConversationView,
   dayLabel,
   directory,
+  firstUnread,
   mentionsBot,
   runningTurn,
   sameDay,
@@ -27,13 +28,13 @@ export interface Pending {
 
 export type Row =
   | { readonly type: "day"; readonly key: string; readonly label: string }
-  | { readonly type: "new"; readonly key: string }
+  | { readonly type: "new"; readonly key: string; readonly count: number }
   | { readonly type: "message"; readonly key: string; readonly message: Message; readonly grouped: boolean }
   | { readonly type: "pending"; readonly key: string; readonly pending: Pending }
 
 /**
  * The list as rows, oldest first: day dividers, author grouping (same author, within 5 minutes, plain
- * messages) and a "New messages" divider before the first message from someone else after `readSeq`.
+ * messages) and an "N new messages" divider before `firstUnread` past `readSeq`.
  */
 export const listRows = (
   list: ReadonlyArray<Message>,
@@ -41,13 +42,13 @@ export const listRows = (
   o: { readonly readSeq: number | null; readonly meId: string | null; readonly now: number },
 ): ReadonlyArray<Row> => {
   const rows: Array<Row> = []
-  const firstNew = o.readSeq === null ? undefined : list.find((m) => m.seq > o.readSeq! && !sameId(m.authorId, o.meId))
+  const firstNew = o.readSeq === null ? null : firstUnread(list, o.readSeq, o.meId)
   list.forEach((m, i) => {
     const prev = list[i - 1]
     const newDay = !prev || !sameDay(prev.createdAt, m.createdAt)
     if (newDay) rows.push({ type: "day", key: `day-${m.id}`, label: dayLabel(m.createdAt, o.now) })
-    const isNew = m === firstNew
-    if (isNew) rows.push({ type: "new", key: "new" })
+    const isNew = m.id === firstNew?.messageId
+    if (isNew) rows.push({ type: "new", key: "new", count: firstNew!.count })
     const grouped =
       !newDay &&
       !isNew &&
@@ -60,6 +61,23 @@ export const listRows = (
   })
   for (const p of pending) rows.push({ type: "pending", key: p.clientId, pending: p })
   return rows
+}
+
+export const newMessagesLabel = (n: number) => `${n} new message${n === 1 ? "" : "s"}`
+
+/** A conversation and its newest page, loaded or preloaded; older pages already loaded stay, the page wins on overlap. */
+export const withLoaded = (
+  store: Store,
+  conversationId: string,
+  view: ConversationView,
+  messages: ReadonlyArray<Message>,
+): Store => {
+  const loaded = (store.messages[conversationId] ?? []).filter((m) => m.seq < (messages[0]?.seq ?? Infinity))
+  return {
+    ...store,
+    conversations: { ...store.conversations, [conversationId]: view },
+    messages: { ...store.messages, [conversationId]: [...loaded, ...messages] },
+  }
 }
 
 /** Adds an older page under the loaded messages. */

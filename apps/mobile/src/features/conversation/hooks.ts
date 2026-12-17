@@ -1,14 +1,15 @@
-import { applyLive, markConversationRead, unknownApprovals } from "@nawah/client"
+import { applyLive, markConversationRead, needsOlder, unknownApprovals } from "@nawah/client"
 import type { ApprovalDecision, Message } from "@nawah/contracts"
 import { router, useFocusEffect } from "expo-router"
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
-import type { Session } from "../../bridge/session.ts"
+import { PAGE, type Session } from "../../bridge/session.ts"
 import { toastError } from "../../components/toast.tsx"
 import { pendingStore, newClientId } from "./local.ts"
-import { findMessage, opensThread, withOlder, withThread } from "./logic.ts"
+import { findMessage, opensThread, withLoaded, withOlder, withThread } from "./logic.ts"
 
-const PAGE = 50
+/** Older pages loaded on open to reach the first unread message. */
+const UNREAD_PAGES = 3
 
 /** Loads approvals that cards point at but I haven't got (decided ones, after a reload). Owner only. */
 const loadApprovals = (session: Session, messages: ReadonlyArray<Message>) => {
@@ -22,8 +23,9 @@ const loadApprovals = (session: Session, messages: ReadonlyArray<Message>) => {
 }
 
 /**
- * One conversation on screen: loads it (again after every reconnect), pages back, marks it read
- * while it is open, and tells the session it is open so its live messages aren't unread.
+ * One conversation on screen: shows what's preloaded at once, loads it (again after every reconnect), pages
+ * back to the first unread message (at most 3 pages), marks it read while it is open, and tells the session it
+ * is open so its live messages aren't unread.
  */
 export const useConversation = (conversationId: string) => {
   const session = useSession()
@@ -31,8 +33,10 @@ export const useConversation = (conversationId: string) => {
   const [missing, setMissing] = useState(false)
   const [hasOlder, setHasOlder] = useState(false)
   const [loadingOlder, setLoadingOlder] = useState(false)
-  /** `lastReadSeq` when the conversation opened: the "New messages" divider sits after it. */
-  const [readSeq, setReadSeq] = useState<number | null>(null)
+  /** `lastReadSeq` when the conversation opened (preloaded or loaded): the "N new messages" divider sits after it. */
+  const [readSeq, setReadSeq] = useState<number | null>(
+    () => session.getState().store.conversations[conversationId]?.lastReadSeq ?? null,
+  )
 
   useEffect(() => {
     if (connection !== "online") return
@@ -45,15 +49,7 @@ export const useConversation = (conversationId: string) => {
         if (!live) return
         setReadSeq((r) => r ?? view.lastReadSeq)
         setHasOlder(messages.length === PAGE)
-        session.update((s) => {
-          // Keep older pages already loaded; the fresh page wins where they overlap.
-          const loaded = (s.messages[conversationId] ?? []).filter((m) => m.seq < (messages[0]?.seq ?? Infinity))
-          return {
-            ...s,
-            conversations: { ...s.conversations, [conversationId]: view },
-            messages: { ...s.messages, [conversationId]: [...loaded, ...messages] },
-          }
-        })
+        session.update((s) => withLoaded(s, conversationId, view, messages))
         loadApprovals(session, messages)
       },
       (e: Error) => {
@@ -100,6 +96,15 @@ export const useConversation = (conversationId: string) => {
       }, toastError)
       .finally(() => setLoadingOlder(false))
   }
+
+  // Open at the first unread message: page back until it's loaded, at most UNREAD_PAGES pages.
+  const unreadPages = useRef(0)
+  useEffect(() => {
+    if (!list || readSeq === null || !hasOlder || loadingOlder || unreadPages.current >= UNREAD_PAGES) return
+    if (!needsOlder(list, readSeq)) return
+    unreadPages.current++
+    loadOlder()
+  })
 
   return { view: store.conversations[conversationId], list, missing, readSeq, hasOlder, loadingOlder, loadOlder }
 }
