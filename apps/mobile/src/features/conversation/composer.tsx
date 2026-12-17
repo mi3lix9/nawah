@@ -10,28 +10,17 @@ import {
   whoOf,
 } from "@nawah/client"
 import { router, useFocusEffect } from "expo-router"
-import { type Ref, useCallback, useEffect, useRef, useState } from "react"
+import { type Ref, useCallback, useRef, useState } from "react"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { Keyboard, Pressable, StyleSheet, Switch, Text, type TextInputInstance, View } from "react-native"
+import { Pressable, StyleSheet, Switch, Text, type TextInputInstance, View } from "react-native"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { toast } from "../../components/toast.tsx"
 import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
 import { useColors } from "../../theme.ts"
+import { EmojiPanel, EmojiToggle, useEmojiPanel } from "./emoji-panel.tsx"
 import { useActions } from "./hooks.ts"
 import { draftKey, drafts } from "./local.ts"
 import { FormatBar, MarkdownInput, useFormatting } from "./markdown-input.tsx"
-
-/** The gesture bar's height while the keyboard is closed; the keyboard covers it when open. */
-const useBottomInset = () => {
-  const inset = useSafeAreaInsets().bottom
-  const [open, setOpen] = useState(false)
-  useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", () => setOpen(true))
-    const hide = Keyboard.addListener("keyboardDidHide", () => setOpen(false))
-    return () => (show.remove(), hide.remove())
-  }, [])
-  return open ? 0 : inset
-}
 
 export interface Editing {
   readonly messageId: string
@@ -49,7 +38,7 @@ export const Composer = (p: {
 }) => {
   const c = useColors()
   const { store } = useSessionState()
-  const bottom = useBottomInset()
+  const inset = useSafeAreaInsets().bottom
   const actions = useActions()
   const key = draftKey(p.conversationId, p.threadRootId)
   const [draft, setDraftState] = useState(() => drafts.get(key) ?? "")
@@ -116,10 +105,13 @@ export const Composer = (p: {
   }
 
   const formatting = useFormatting(text, setDraft)
+  const emoji = useEmojiPanel(text, setDraft, formatting)
+  // The gesture bar's height while neither the keyboard nor the panel covers it.
+  const bottom = emoji.covered ? 0 : inset
   const selected = formatting.sel.end > formatting.sel.start
   const tooLong = tooLongWords(text)
   return (
-    <View style={[s.wrap, { borderColor: c.rule, backgroundColor: c.bg, paddingBottom: 10 + bottom }]}>
+    <View style={[s.wrap, { borderColor: c.rule, backgroundColor: c.bg, paddingBottom: emoji.open ? 0 : 10 + bottom }]}>
       {candidates.length > 0 ? (
         <View accessibilityLabel="Mention someone" style={[s.mentions, { borderColor: c.rule, backgroundColor: c.bg }]}>
           {candidates.map((w) => (
@@ -162,6 +154,7 @@ export const Composer = (p: {
         </Text>
       ) : null}
       <View style={[s.box, { borderColor: c.ruleStrong, backgroundColor: c.bg }]}>
+        <EmojiToggle open={emoji.open} onPress={emoji.toggle} />
         <MarkdownInput
           inputRef={p.inputRef}
           value={text}
@@ -207,6 +200,7 @@ export const Composer = (p: {
       </View>
       {/* Under the box, above the keyboard: Android's own Cut/Copy menu opens above the selection. */}
       {selected ? <FormatBar floating onFormat={formatting.apply} /> : null}
+      {emoji.open ? <EmojiPanel {...emoji.panel} bottom={inset} /> : null}
     </View>
   )
 }
@@ -226,7 +220,7 @@ const s = StyleSheet.create({
     gap: 8,
     borderWidth: 1,
     borderRadius: 24,
-    paddingLeft: 16,
+    paddingLeft: 6,
     paddingRight: 6,
     paddingVertical: 6,
   },

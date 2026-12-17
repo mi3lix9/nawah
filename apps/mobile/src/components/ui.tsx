@@ -31,6 +31,10 @@ const icons = {
   chat: { ios: "bubble.left", android: "chat_bubble" },
   settings: { ios: "gearshape", android: "settings" },
   expand: { ios: "arrow.up.left.and.arrow.down.right", android: "open_in_full" },
+  emoji: { ios: "face.smiling", android: "mood" },
+  keyboard: { ios: "keyboard", android: "keyboard" },
+  backspace: { ios: "delete.left", android: "backspace" },
+  clock: { ios: "clock", android: "schedule" },
 } satisfies Record<string, Extract<SymbolViewProps["name"], object>>
 
 export const Icon = ({ name, size = 18, color }: { name: keyof typeof icons; size?: number; color?: string }) => {
