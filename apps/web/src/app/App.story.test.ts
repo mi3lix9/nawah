@@ -432,6 +432,13 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
     s.send(Message.Sent({ clientId: "s1-2", message: msg({ id: "m_next", conversationId: "c_room" }) }))
     assert.isNull(s.model.ui.threadRootId)
     assert.isNull(start().send(Message.PressedEscape()).model.ui.startingThread)
+    // Leaving the room cancels it; so does my message landing after I left.
+    const other = AppRoute.Conversation({ params: { conversationId: "c_other" } })
+    assert.isNull(start().send(Message.ChangedRoute({ route: other })).model.ui.startingThread)
+    const late = signedIn(other, (m) => ({ ...room(m), ui: { ...m.ui, startingThread: "c_room" } }))
+    late.send(Message.Sent({ clientId: "s1-3", message: msg({ id: "m_late", conversationId: "c_room" }) }))
+    assert.isNull(late.model.ui.startingThread)
+    assert.isNull(late.model.ui.threadRootId)
     assert.isNull(start().send(Message.ClickedCancelStartThread()).model.ui.startingThread)
   })
 

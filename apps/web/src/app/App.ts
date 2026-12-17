@@ -507,6 +507,8 @@ export const App = Html.component({
           openThreadAfterNav: null,
           // "N more" in the sidebar opens the Threads list of a room it navigates to.
           threadsPanel: $.model.ui.threadsPanel?.conversationId === open ? $.model.ui.threadsPanel : null,
+          // New thread is for the room it was picked in; leaving it cancels.
+          startingThread: $.model.ui.startingThread === open ? $.model.ui.startingThread : null,
           threadMenu: false,
           openLastThread: true,
           menuFor: null,
@@ -1219,7 +1221,8 @@ export const App = Html.component({
         (starts ||
           (kind === "bot-chat" && chatModeOf(model, message.conversationId) !== "single") ||
           mentionsBot(model.store, message))
-      if (!opens) return $.set(model)
+      // Sent after I left the room: it isn't opened, but it was the one that started the thread.
+      if (!opens) return $.set(starts ? { ...model, ui: { ...model.ui, startingThread: null } } : model)
       return $.set({
         ...model,
         store: { ...model.store, threads: { [message.id]: [], ...model.store.threads } },
