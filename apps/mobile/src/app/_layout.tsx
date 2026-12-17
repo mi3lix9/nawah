@@ -6,7 +6,18 @@ import { SessionProvider } from "../bridge/provider.tsx"
 import { Toaster } from "../components/toast.tsx"
 import { t } from "../i18n/index.ts"
 import { startLocale } from "../locale.ts"
-import { useColors } from "../theme.ts"
+import { loadThemeSettings, useColors } from "../theme.ts"
+
+/** Settings pages and their title keys; titles are read at render, after the locale is set. */
+const SETTINGS_PAGES = {
+  profile: "mySettings.profile",
+  status: "me.status",
+  chat: "home.chat",
+  language: "me.language",
+  computers: "me.computers",
+  bots: "me.bots",
+  security: "mySettings.security",
+} as const
 
 const Routes = () => {
   const { state, active } = useAccounts()
@@ -60,6 +71,17 @@ const Routes = () => {
         <Stack.Screen name="new" options={{ title: t("title.new"), presentation: "modal" }} />
         <Stack.Screen name="join/[code]" options={{ title: t("title.join") }} />
         <Stack.Screen name="accounts" options={{ title: t("title.accounts"), presentation: "modal" }} />
+        {Object.entries(SETTINGS_PAGES).map(([page, title]) => (
+          <Stack.Screen
+            key={page}
+            name={`settings/${page}`}
+            options={{
+              title: t(title),
+              headerStyle: { backgroundColor: c.surface },
+              contentStyle: { backgroundColor: c.surface },
+            }}
+          />
+        ))}
       </Stack.Protected>
       <Stack.Screen name="sign-in" options={{ headerShown: false, presentation: "modal" }} />
       <Stack.Screen
@@ -76,6 +98,7 @@ const Routes = () => {
 }
 
 export default function RootLayout() {
+  useEffect(() => void loadThemeSettings(), [])
   // Words and layout direction are set once, before anything renders.
   const [ready, setReady] = useState(false)
   useEffect(() => void startLocale().finally(() => setReady(true)), [])

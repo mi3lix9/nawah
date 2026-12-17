@@ -14,6 +14,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { BotService } from "../bots/BotService.ts"
 import { loadBots } from "../bots/rows.ts"
+import { LiveEvents } from "../events/LiveEvents.ts"
 import { PhotoStore, photoBytes, storedPhoto } from "../groups/PhotoStore.ts"
 import { now } from "../util.ts"
 import { PeopleService } from "./PeopleService.ts"
@@ -22,6 +23,7 @@ import { PeopleService } from "./PeopleService.ts"
 export class AccountPhotos extends Context.Service<
   AccountPhotos,
   {
+    /** Pushes PersonChanged to me and everyone who shares a conversation with me. */
     setMine(me: PersonId, photo: Photo | null): Effect.Effect<Person, Invalid | NotFound>
     setBot(me: PersonId, botId: BotId, photo: Photo | null): Effect.Effect<Bot, Invalid | NotFound | Forbidden>
     /** A person's: anyone. A Bot's: its owner and people who share a conversation with it. */
@@ -35,6 +37,7 @@ export class AccountPhotos extends Context.Service<
       const store = yield* PhotoStore
       const people = yield* PeopleService
       const bots = yield* BotService
+      const events = yield* LiveEvents
 
       const key = (id: string) => `accounts/${id}`
 
@@ -55,7 +58,9 @@ export class AccountPhotos extends Context.Service<
 
       const setMine = Effect.fn("AccountPhotos.setMine")(function* (me: PersonId, photo: Photo | null) {
         yield* write(me, photo)
-        return yield* people.get(me)
+        const person = yield* people.get(me)
+        yield* events.publish(yield* people.audience(me), { _tag: "PersonChanged", person })
+        return person
       })
 
       const setBot = Effect.fn("AccountPhotos.setBot")(function* (me: PersonId, botId: BotId, photo: Photo | null) {

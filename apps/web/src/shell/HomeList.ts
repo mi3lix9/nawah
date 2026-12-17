@@ -4,7 +4,7 @@ import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
-import { AppRoute, conversationHref, groupHref } from "../app/route.ts"
+import { AppRoute, conversationHref, groupHref, settingsRoute } from "../app/route.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar } from "../features/group/photo.ts"
 import { botDot, openConversationId, presenceOf, rowTime } from "../app/select.ts"
 import { homeRowPreview, homeRowTitle, unreadInbox } from "@nawah/client"
@@ -132,7 +132,7 @@ export const HomeList = (h: H, model: Model) => {
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
     h.header.class("flex items-center gap-1 px-5 pt-5 pb-3").children(
       h.h1.class("me-auto text-2xl font-bold tracking-tight").children(t("tabs.chats")),
-      // Desktop has no bottom bar (SPEC §10.3), so Inbox and Me live here.
+      // Desktop has no bottom bar (SPEC §10.3), so Inbox and Settings live here.
       HeaderLink(h, {
         href: AppRoute.Inbox.href(),
         label: inboxUnread > 0 ? t("withUnread", { label: t("tabs.inbox"), count: inboxUnread }) : t("tabs.inbox"),
@@ -141,9 +141,9 @@ export const HomeList = (h: H, model: Model) => {
         badge: inboxUnread,
       }),
       HeaderLink(h, {
-        href: AppRoute.Me.href(),
-        label: t("tabs.me"),
-        active: model.route._tag === "Me",
+        href: AppRoute.Settings.href(),
+        label: t("tabs.settings"),
+        active: settingsRoute(model.route) !== null,
         icon: me ? PersonAvatar(h, model, me.person, { size: 24 }) : Icon(h, "user", 19),
         badge: 0,
       }),
@@ -188,6 +188,7 @@ export const HomeList = (h: H, model: Model) => {
 
 export const BottomBar = (h: H, model: Model, unreadChats: number) => {
   const r = model.route._tag
+  const settings = settingsRoute(model.route) !== null
   const inboxUnread = unreadInbox(model.store)
   const me = model.store.me
   const tab = (o: { href: string; label: string; active: boolean; icon: View.Input<Message>; badge: number }) =>
@@ -226,7 +227,7 @@ export const BottomBar = (h: H, model: Model, unreadChats: number) => {
       tab({
         href: AppRoute.Home.href(),
         label: t("tabs.chats"),
-        active: r !== "Inbox" && r !== "Me",
+        active: r !== "Inbox" && !settings,
         icon: Icon(h, "chat", 20),
         badge: unreadChats,
       }),
@@ -238,9 +239,9 @@ export const BottomBar = (h: H, model: Model, unreadChats: number) => {
         badge: inboxUnread,
       }),
       tab({
-        href: AppRoute.Me.href(),
-        label: t("tabs.me"),
-        active: r === "Me",
+        href: AppRoute.Settings.href(),
+        label: t("tabs.settings"),
+        active: settings,
         icon: me ? PersonAvatar(h, model, me.person, { size: 22 }) : Icon(h, "user", 20),
         badge: 0,
       }),

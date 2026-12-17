@@ -184,13 +184,18 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 |---|---|---|
 | `me.get` | – | Person, Status |
 | `me.setStatus` | custom `{ emoji?, text?, until? }`, dnd? | Status |
+| `me.update` | displayName (pushes `PersonChanged`) | Person |
+| `me.changePassword` | current, next (≥ 8; wrong current → `Invalid` "Wrong password"; signs out my other sessions) | – |
+| `me.sessions` | – | SessionInfo[] (id, device from the User-Agent at sign-in, createdAt, expiresAt, current) |
+| `me.revokeSession` | sessionId (mine only, else `NotFound`; closes its socket) | – |
+| `me.revokeOtherSessions` | – (keeps the current session) | – |
 | `people.search` | query (≥ 2 chars), limit ≤ 20 | Person[] |
 | `home.list` | – | ConversationSummary[] (chats, Groups, bot-chats; a one-room Group carries `singleRoomConversationId`) |
 | `groups.create` | name, firstRoomName = "general", memberIds (people, optional) | Group, Room |
 | `groups.update` | groupId, name (owner or admin) | Group |
 | `groups.setPhoto` | groupId, photo `{ contentType, data }` (base64, ≤ 512 KB, 512 px square) \| null (owner or admin; needs S3, else `Invalid`) | Group |
 | `groups.photo` | groupId | GroupPhoto (any member) |
-| `me.setPhoto` | photo `{ contentType, data }` \| null (same limits as `groups.setPhoto`; needs S3, else `Invalid` "Photos need a bucket (S3_*)") | Person |
+| `me.setPhoto` | photo `{ contentType, data }` \| null (same limits as `groups.setPhoto`; needs S3, else `Invalid` "Photos need a bucket (S3_*)"; pushes `PersonChanged` to me and everyone who shares a conversation with me) | Person |
 | `bots.setPhoto` | botId, photo \| null (owner only; needs S3) | Bot |
 | `accounts.photo` | memberId | Photo (a person's: any signed-in person; a Bot's: its owner and people who share a conversation with it, else `Forbidden`; `NotFound` without one) |
 | `groups.get` | groupId | Group, Section[], Room[], members (with status), per-room unread |
@@ -233,6 +238,7 @@ conversation.read (conversationId, personId, seq)
 conversation.added | conversation.removed
 group.updated | room.created | room.updated | member.joined | member.left
 presence.changed (memberId, presence, custom)
+person.changed (person)                  // name or photo; to them and everyone sharing a conversation
 typing (conversationId, memberId)        // v0 optional
 bot.status (botId, state, detail)
 bot.stream (turnId, messageId, delta)    // streamed reply text
@@ -368,13 +374,13 @@ Per Rat Stack: each feature owns a Model, Messages, `update`, and named Commands
 |---|---|
 | Sign in / sign up | email, password, handle, display name |
 | Shell (desktop) | **list** (chats, Groups, Bots; unread badges, @ marker, status dots) · **rooms sidebar** (Group header + menu: Settings, Invite, Members, Add room, Add Bot, Leave; Sections with rooms; hidden while the Group has one room, which opens straight into its conversation) · **conversation** · optional **thread panel** on the right. Resizable list (collapse below 240 px is "later") and resizable thread panel (drag its left edge; 320 px to 60% of the window; remembered per browser) |
-| Shell (mobile ≤ 767 px) | stacked: list → rooms → conversation, with Back. Bottom bar: Chats, Inbox, Me |
-| Conversation | **bubbles**: my messages on the right in the accent color, others on the left with avatar and name (name on the first of a run; same author within 5 min groups). Day dividers, edit/delete/react menu, thread reply count. Bot steps and approval cards stay cards. Bodies render Markdown (§10.5). Composer with @mention picker (people and Bots in this conversation), "Also send to room" in threads. A one-room Group's header shows the Group photo and name, and a menu: Settings, Add room, Invite, Add Bot, Leave |
+| Shell (mobile ≤ 767 px) | stacked: list → rooms → conversation, with Back. Bottom bar: Chats, Inbox, Settings |
+| Conversation | **bubbles**: my messages on the right in the chat theme's bubble colors (the accent by default) on its wallpaper, others on the left with avatar and name (name on the first of a run; same author within 5 min groups). Day dividers, edit/delete/react menu, thread reply count. Bot steps and approval cards stay cards. Bodies render Markdown (§10.5). Composer with @mention picker (people and Bots in this conversation), "Also send to room" in threads. A one-room Group's header shows the Group photo and name, and a menu: Settings, Add room, Invite, Add Bot, Leave |
 | Group settings | popup: photo (cropped square, resized to 512 px), name, members (people and Bots, with role). Owner and admins edit; members see it read-only. Without S3 a photo change shows "Group photos need a bucket (S3_*)" |
 | Bot chat | header with avatar-as-status, state in words, "Runs on: <machine> · <project>"; a "needs you" strip while approvals are pending; reply streams in a thread, with its steps in the same thread; Stop button while working |
 | Approval card | Bot, what it wants to do (tool, command or path), **Allow once · Always allow · Deny**; others see "Waiting for <owner>" |
 | Inbox | mentions, replies to me, approvals, invites; click opens the message |
-| Me | status (online/away/DND + custom with emoji and "clear after"), theme, language (System / English / العربية; follows the system until chosen, and switching reloads the app), My computers (connectors list, Connect this computer, Revoke), My Bots (create, settings, Always-allow rules) |
+| Settings | `#/settings` and `#/settings/<page>` (`#/me` still opens it). Desktop: section list (profile card on top) beside the page, Profile by default; phone: the list, then a page with Back. **You**: Profile (photo set/remove, same crop as Group photos, "Photos need a bucket (S3_*)" without S3; display name; @handle read-only) · Status (online/away/DND + custom with emoji and "clear after"). **App**: Chat › Theme (Light/Dark/System; preset chat themes drawn as mini chats; Custom: accent, my bubbles 1–4 colors, wallpaper none or 1–4 colors + rotation; Copy/Paste theme JSON, the `@nawah/ui/theme` format shared with mobile; saved per device) · Language (System / English / العربية; follows the system until chosen, and switching reloads the app). **Bots**: My computers (connectors list, Connect this computer, Revoke) · My Bots (create, settings, Always-allow rules). **Account**: Security (change password: current + new + confirm, min 8, signs out my other sessions; active sessions with device, sign-in time, "This device", Sign out each or all others; Sign out). People's photos show wherever their avatar does and refresh on `PersonChanged` |
 | New | chat with a person, Group (name, optional people, first room `general`), Bot. The link is labelled "New Chat, Group or Bot" |
 | Join | `#/join/<code>` → Group preview → Join |
 
@@ -399,7 +405,8 @@ Expo (React Native) with the web's phone layout (§10.3), sharing `packages/clie
 | Change server | Sign-in → **Change server**: the address must answer `GET /api/info` with `{ app: "nawah" }` within 5 s. No scheme means https, then http once if https is unreachable |
 | Account | (server, person). Signing in again to the same pair updates it; the same person on another server is another account |
 | Labels | Default server: the person's name. Other servers: name · server name (`NAWAH_SERVER_NAME`), or the host when it has none |
-| Switch, add, sign out | **Me → Accounts**. Sign out ends that account's server session (best effort) and keeps the others; the next one becomes active |
+| Settings | The web's Settings pages (§10.3) as a grouped list and stack pages: Profile, Status, Chat (theme), Language, My computers, My Bots, Security. The theme is the same JSON as the web (`@nawah/ui/theme`), kept on the phone; gradient bubbles and wallpapers draw with `expo-linear-gradient` |
+| Switch, add, sign out | **Settings → Accounts**. Sign out ends that account's server session (best effort) and keeps the others; the next one becomes active |
 | Session ended | When a server refuses an account's session, that account is removed and the app returns to the chat list |
 | Invites | `nawah://join/<code>?server=<url>`. For a server with another account here: switch to it; with none: sign in there, then the invite opens |
 
@@ -428,7 +435,7 @@ Indexes v0 needs:
 - `inbox_items (person_id, created_at desc)` partial where `read_at is null`.
 - `bot_turns (bot_id, state)`; `approvals (bot_id, state)`.
 
-Group, person and Bot photos live in an S3-compatible bucket (`S3_*`, optional), never in Postgres (keys `groups/<id>`, `accounts/<id>`); `groups.photo_updated_at` and `accounts.photo_updated_at` are the cache keys. Migration `0009_account_photos` adds the account column. Migration `0007_groups_only` turns each group chat into a one-room Group (room `general`, same conversation id, the earliest person owns it, every other person is admin) and drops group chats with no person left. Migration `0008_thread_titles` adds the thread name and who set it (`member` or `t3`).
+Group, person and Bot photos live in an S3-compatible bucket (`S3_*`, optional), never in Postgres (keys `groups/<id>`, `accounts/<id>`); `groups.photo_updated_at` and `accounts.photo_updated_at` are the cache keys. Migration `0009_account_photos` adds the account column. Migration `0011_sessions` gives each session an id (not its token) and a device label, so a person can list and revoke them. Migration `0007_groups_only` turns each group chat into a one-room Group (room `general`, same conversation id, the earliest person owns it, every other person is admin) and drops group chats with no person left. Migration `0008_thread_titles` adds the thread name and who set it (`member` or `t3`).
 
 Every list query is paged (limit ≤ 100) and scoped by the caller's membership. No query reads a whole table.
 

@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { Millis, PersonId } from "./ids.ts"
+import { Millis, PersonId, SessionId } from "./ids.ts"
 
 export const Handle = Schema.String.check(Schema.isPattern(/^[a-z0-9_]{3,30}$/))
 export const DisplayName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60))
@@ -36,3 +36,15 @@ export type Status = typeof Status.Type
 
 export const PersonWithStatus = Schema.Struct({ person: Person, status: Status })
 export type PersonWithStatus = typeof PersonWithStatus.Type
+
+/** One of my signed-in sessions (Settings → Security). */
+export const SessionInfo = Schema.Struct({
+  id: SessionId,
+  /** A short label from the User-Agent at sign-in ("Chrome on macOS"), null when unknown. */
+  device: Schema.NullOr(Schema.String),
+  createdAt: Millis,
+  expiresAt: Millis,
+  /** The session this socket was opened with. */
+  current: Schema.Boolean,
+})
+export type SessionInfo = typeof SessionInfo.Type

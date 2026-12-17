@@ -33,12 +33,18 @@ const icons = {
   chat: { ios: "bubble.left", android: "chat_bubble" },
   settings: { ios: "gearshape", android: "settings" },
   expand: { ios: "arrow.up.left.and.arrow.down.right", android: "open_in_full" },
+  chevronRight: { ios: "chevron.right", android: "chevron_right" },
+  person: { ios: "person.crop.circle", android: "account_circle" },
+  smile: { ios: "face.smiling", android: "mood" },
+  palette: { ios: "paintpalette", android: "palette" },
+  globe: { ios: "globe", android: "language" },
+  lock: { ios: "lock", android: "lock" },
   emoji: { ios: "face.smiling", android: "mood" },
   keyboard: { ios: "keyboard", android: "keyboard" },
   backspace: { ios: "delete.left", android: "backspace" },
   clock: { ios: "clock", android: "schedule" },
 } satisfies Record<string, Extract<SymbolViewProps["name"], object>>
-const MIRRORED = new Set<keyof typeof icons>(["back", "send", "logout", "reply", "backspace"])
+const MIRRORED = new Set<keyof typeof icons>(["back", "send", "logout", "reply", "backspace", "chevronRight"])
 
 export const Icon = ({ name, size = 18, color }: { name: keyof typeof icons; size?: number; color?: string }) => {
   const c = useColors()
@@ -82,7 +88,7 @@ export const StatusDot = ({ dot, size = 10 }: { dot: Dot; size?: number }) => {
   )
 }
 
-/** The web's Avatar: initials on a color, round for people and Bots, a rounded square for Groups. */
+/** The web's Avatar: a photo, or initials on a color; round for people and Bots, a rounded square for Groups. */
 export const Avatar = (o: {
   name: string
   color: string

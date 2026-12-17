@@ -1,5 +1,6 @@
 import { Invalid, NawahRpcs, NotFound, type ConversationId, type PersonId } from "@nawah/contracts"
 import { Effect } from "effect"
+import { AuthService } from "../auth/AuthService.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { dieCluster } from "../cluster.ts"
 import { Conversation } from "../conversations/Conversation.ts"
@@ -11,6 +12,7 @@ import { MessageService } from "../messages/MessageService.ts"
 import { asMember } from "../util.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
 import { PeopleService } from "../people/PeopleService.ts"
+import { ProfileService } from "../people/ProfileService.ts"
 import { Presence } from "../presence/Presence.ts"
 import { botHandlers } from "./botHandlers.ts"
 
@@ -18,7 +20,9 @@ const MAX_HEARTBEAT_CLIENTS = 8
 
 /** The handlers of one socket: they run as the `CurrentPerson` its ticket named. */
 export const handlers = Effect.gen(function* () {
-  const { personId: me } = yield* CurrentPerson
+  const { personId: me, sessionId } = yield* CurrentPerson
+  const auth = yield* AuthService
+  const profile = yield* ProfileService
   const people = yield* PeopleService
   const photos = yield* AccountPhotos
   const groups = yield* GroupService
@@ -55,6 +59,11 @@ export const handlers = Effect.gen(function* () {
       heartbeatClients.add(clientId)
       return presenceClient(me).Heartbeat({ clientId, idle }).pipe(dieCluster)
     },
+    "me.update": ({ displayName }) => profile.update(me, displayName),
+    "me.changePassword": ({ current, next }) => auth.changePassword(me, sessionId, current, next),
+    "me.sessions": () => auth.sessions(me, sessionId),
+    "me.revokeSession": ({ sessionId: id }) => auth.revokeSession(me, id),
+    "me.revokeOtherSessions": () => auth.revokeOtherSessions(me, sessionId),
     "people.search": ({ query, limit }) => people.search(query, limit),
     "home.list": () => conversations.home(me),
 

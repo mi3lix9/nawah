@@ -11,7 +11,7 @@ alias connector='bun packages/connector/src/bin.ts'
 ## 🔗 Link
 
 1. Start T3 Code on this computer (or run `t3 serve`).
-2. In Nawah, open **Me → My computers → Get the command**. It gives a link code like `ABCD-1234-EFGH`. A code is valid for 10 minutes, works once, and you can make 5 per hour.
+2. In Nawah, open **Settings → My computers → Get the command**. It gives a link code like `ABCD-1234-EFGH`. A code is valid for 10 minutes, works once, and you can make 5 per hour.
 3. Run:
 
    ```sh
@@ -82,7 +82,7 @@ The unit restarts on failure but not on exit code 78, since a restart cannot hel
 
 | Command or action | Effect |
 |---|---|
-| **Revoke** under Me → My computers | Marks the connector token revoked, ends its live session and sets your Bots to **off**. A running connector revokes its T3 session, deletes its config file and exits with code 78 |
+| **Revoke** under Settings → My computers | Marks the connector token revoked, ends its live session and sets your Bots to **off**. A running connector revokes its T3 session, deletes its config file and exits with code 78 |
 | `connector forget` | Deletes the local config and revokes the T3 session the connector issued. It does not remove the computer in Nawah: do that under My computers |
 | T3 → Settings → Sharing & access | Where you can also remove the connector's T3 session by hand |
 

@@ -41,6 +41,8 @@ const hello = {
   createdAt: 0,
 } as unknown as ChatMessage
 
+const language = AppRoute.SettingsPage({ params: { page: "language" } })
+
 const props = { sessionId: "s1", theme: "system", listWidth: 340, windowWidth: 1400, mobile: false, t3: false } as const
 
 const signedIn = (route: Model["route"]): Model => {
@@ -90,18 +92,15 @@ describe("Arabic", () => {
     ),
   )
 
-  it.effect("the Me screen is in Arabic, with the Language choice in each language's own name", () =>
+  it.effect("Settings › Language is in Arabic, with each language in its own name", () =>
     inArabic(
       Effect.gen(function* () {
-        const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.Me() })
-        s.given(signedIn(AppRoute.Me()))
-        s.expect(HtmlLocator.role("region", { name: "الحالة" })).toExist()
-        const language = HtmlLocator.role("radiogroup", { name: "اللغة" })
-        s.expect(language).toExist()
+        const s = yield* HtmlScene.make(App, { ...props, route: language })
+        s.given(signedIn(language))
+        s.expect(HtmlLocator.role("radiogroup", { name: "اللغة" })).toExist()
         s.expect(HtmlLocator.role("radio", { name: "النظام" })).toExist()
         s.expect(HtmlLocator.role("radio", { name: "English" })).toExist()
         s.expect(HtmlLocator.role("radio", { name: "العربية" })).toExist()
-        s.expect(HtmlLocator.role("button", { name: "تسجيل الخروج" })).toExist()
       }),
     ),
   )
@@ -110,8 +109,8 @@ describe("Arabic", () => {
 describe("Language choice", () => {
   it.effect("picking العربية saves the choice and reloads", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(App, { ...props, route: AppRoute.Me() })
-      s.given(signedIn(AppRoute.Me()))
+      const s = yield* HtmlScene.make(App, { ...props, route: language })
+      s.given(signedIn(language))
       const choice = (name: string) =>
         Locator.inside(HtmlLocator.role("radiogroup", { name: "Language" }), HtmlLocator.role("radio", { name }))
       s.expect(choice("System")).toHaveAttribute("aria-checked", "true")

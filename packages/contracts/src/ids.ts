@@ -4,6 +4,9 @@ import { Schema } from "effect"
 // and a MemberId tells a person from a Bot without a lookup.
 export const PersonId = Schema.String.pipe(Schema.brand("PersonId"))
 export type PersonId = typeof PersonId.Type
+/** A sign-in session, safe to show to its owner (never the token or its hash). */
+export const SessionId = Schema.String.pipe(Schema.brand("SessionId"))
+export type SessionId = typeof SessionId.Type
 export const BotId = Schema.String.pipe(Schema.brand("BotId"))
 export type BotId = typeof BotId.Type
 /** A PersonId or a BotId: `p_…` or `b_…`. */

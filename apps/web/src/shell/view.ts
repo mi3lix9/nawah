@@ -9,7 +9,7 @@ import { ConversationPane, EmptyPane } from "../features/conversation/view.ts"
 import { SheetView } from "../features/group/sheets.ts"
 import { InboxView } from "../features/inbox/view.ts"
 import { JoinView } from "../features/join/view.ts"
-import { MeView } from "../features/me/view.ts"
+import { SettingsView } from "../features/settings/view.ts"
 import { NewDialog } from "../features/new/view.ts"
 import { ThreadPanel } from "../features/thread/view.ts"
 import { BottomBar, HomeList } from "./HomeList.ts"
@@ -56,8 +56,10 @@ const Main = (h: H, model: Model, t3: boolean) => {
   switch (route._tag) {
     case "Inbox":
       return InboxView(h, model)
+    case "Settings":
+    case "SettingsPage":
     case "Me":
-      return MeView(h, model, { t3 })
+      return SettingsView(h, model, { t3 })
     case "Join":
       return JoinView(h, model, route.params.code)
     case "NotFound":
@@ -82,7 +84,8 @@ export const view = (h: H, model: Model) => {
   const route = model.route
   const group = roomsShown(model)
   const multiRoom = group !== undefined
-  const listLevel = route._tag === "Home" || route._tag === "Inbox" || route._tag === "Me"
+  // A Settings page has its own Back; the Settings list keeps the bottom bar.
+  const listLevel = route._tag === "Home" || route._tag === "Inbox" || route._tag === "Settings" || route._tag === "Me"
   const unread = unreadConversations(model.store)
   // Pointer x from the inline-start edge: the list sits on the right in RTL.
   const fromStart = (x: number) => (dirOf(locale()) === "rtl" ? model.windowWidth - x : x)

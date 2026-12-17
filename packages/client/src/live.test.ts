@@ -348,4 +348,32 @@ describe("applyLive", () => {
       assert.strictEqual(teamRow(store).unreadRooms, 1)
     }),
   )
+
+  it.effect("PersonChanged updates me and that person wherever a conversation shows them, and nobody else", () =>
+    Effect.sync(() => {
+      const { store: base, db } = teamStore()
+      const chat = db.homeRows().find((r) => r.type === "conversation" && r.members.people.length > 0)
+      assert.ok(chat?.type === "conversation")
+      const other = chat.members.people[0]!.person
+      const store: Store = {
+        ...base,
+        home: [chat],
+        conversations: {
+          [chat.conversation.id]: { conversation: chat.conversation, members: chat.members, lastReadSeq: 0 },
+        },
+      }
+      const mine = { ...store.me!.person, displayName: "Ali B.", photoUpdatedAt: T0 }
+      let next = applyLive(store, { _tag: "PersonChanged", person: mine }, none)
+      assert.deepStrictEqual(next.me!.person, mine)
+      assert.deepStrictEqual(next.me!.status, store.me!.status)
+
+      const renamed = { ...other, displayName: "Renamed", photoUpdatedAt: T0 }
+      next = applyLive(next, { _tag: "PersonChanged", person: renamed }, none)
+      const row = next.home[0]
+      assert.ok(row?.type === "conversation")
+      assert.deepStrictEqual(row.members.people[0]!.person, renamed)
+      assert.deepStrictEqual(next.conversations[chat.conversation.id]!.members.people[0]!.person, renamed)
+      assert.deepStrictEqual(next.me!.person, mine)
+    }),
+  )
 })

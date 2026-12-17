@@ -6,7 +6,8 @@ import {
   type LiveEvent,
   type Person,
 } from "@nawah/contracts"
-import { Effect, Schema, Stream } from "effect"
+import { NawahTheme, parseTheme } from "@nawah/ui/theme"
+import { Effect, Option, Schema, Stream } from "effect"
 import { Command, Component, Router, Subscription } from "effect/ui"
 import { Html, HtmlSubscription } from "effect/ui/html"
 import {
@@ -16,6 +17,7 @@ import {
   insertAt,
   pushRecent,
   applyLive,
+  directory,
   expireTyping,
   markConversationRead,
   sameId,
@@ -51,6 +53,7 @@ import * as C from "./commands.ts"
 import { Message, replyInValue } from "./messages.ts"
 import {
   Busy,
+  emptyPassword,
   IDLE_TICKS,
   initialModel,
   initialUi,
@@ -61,7 +64,7 @@ import {
   type Model as ModelT,
 } from "./model.ts"
 import { t } from "../i18n.ts"
-import { AppRoute, Nav } from "./route.ts"
+import { AppRoute, Nav, settingsRoute } from "./route.ts"
 import {
   fitThreadWidth,
   lastActiveRoot,
@@ -93,8 +96,10 @@ export const routeLoads = (model: ModelT): Array<Cmd> => {
     }
     case "Inbox":
       return [C.LoadInbox.make()]
+    case "Settings":
+    case "SettingsPage":
     case "Me":
-      return [C.LoadMePage.make()]
+      return [C.LoadMePage.make(), ...(settingsRoute(route)?.page === "security" ? [C.LoadSessions.make()] : [])]
     case "Join":
       return [C.PreviewInvite.make({ code: route.params.code })]
     default:
@@ -155,7 +160,7 @@ const withAccount = (model: ModelT, a: { readonly person: Person } | { readonly 
   }
 }
 
-/** Starts loading the Group, person and Bot photos the store names that the cache doesn't have yet. */
+/** Starts loading the Group, person and Bot photos on screen that the cache doesn't have yet. */
 const withPhotos = (model: ModelT): { model: ModelT; cmds: Array<Cmd> } => {
   const s = model.store
   const groups = [
@@ -171,6 +176,9 @@ const withPhotos = (model: ModelT): { model: ModelT; cmds: Array<Cmd> } => {
     ...(s.me ? [s.me.person] : []),
     ...s.bots.map((b) => b.bot),
     ...members.flatMap((m) => [...m.people.map((p) => p.person), ...m.bots.map((b) => b.bot)]),
+    // Inbox actors and mentions (the directory), and people in New.
+    ...directory(s).values(),
+    ...[...model.ui.newResults, ...model.ui.newPicked].map((p) => p.person),
   ]
   const photos = { ...model.ui.photos }
   const cmds: Array<Cmd> = []
@@ -195,7 +203,14 @@ const signedOut = (model: ModelT): ModelT => ({
   connection: "connecting",
   store: emptyStore,
   ui: {
-    ...initialUi(model.ui.sessionId, model.ui.theme, model.ui.listWidth, model.ui.threadWidth, model.ui.locale),
+    ...initialUi(
+      model.ui.sessionId,
+      model.ui.theme,
+      model.ui.listWidth,
+      model.ui.threadWidth,
+      model.ui.chatTheme,
+      model.ui.locale,
+    ),
     recentEmoji: model.ui.recentEmoji,
   },
 })
@@ -219,8 +234,10 @@ export const App = Html.component({
     locale: Schema.optionalKey(LocalePref),
     listWidth: Schema.Number,
     threadWidth: Schema.optionalKey(Schema.Number),
+    chatTheme: Schema.optionalKey(NawahTheme),
     windowWidth: Schema.Number,
     mobile: Schema.Boolean,
+    dark: Schema.optionalKey(Schema.Boolean),
     t3: Schema.Boolean,
     recentEmoji: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
@@ -285,6 +302,12 @@ export const App = Html.component({
           sheet: null,
           newOpen: false,
           missing: null,
+          // Passwords never outlive the page they were typed on.
+          password: emptyPassword,
+          profileName: null,
+          profileError: null,
+          themePaste: null,
+          themeError: null,
         },
       }
       const read = readOpen(model)
@@ -874,7 +897,92 @@ export const App = Html.component({
       )
       return $.set(toast.model).run(...toast.cmds)
     },
-    ChangedTheme: ($, { theme }) => $.evolve({ ui: (u) => ({ ...u, theme }) }).run(C.ApplyTheme.make({ theme })),
+    ChangedTheme: ($, { theme }) =>
+      $.evolve({ ui: (u) => ({ ...u, theme }) }).run(C.ApplyTheme.make({ mode: theme, theme: $.model.ui.chatTheme })),
+    ChangedChatTheme: ($, { theme }) =>
+      $.evolve({ ui: (u) => ({ ...u, chatTheme: theme, themeError: null }) }).run(
+        C.ApplyTheme.make({ mode: $.model.ui.theme, theme }),
+      ),
+    ChangedSystemScheme: ($, { dark }) =>
+      $.model.ui.theme === "system"
+        ? $.evolve({ dark }).run(C.ApplyTheme.make({ mode: "system", theme: $.model.ui.chatTheme }))
+        : $.evolve({ dark }),
+    ToggledThemePaste: ($) =>
+      $.evolve({ ui: (u) => ({ ...u, themePaste: u.themePaste === null ? "" : null, themeError: null }) }),
+    ChangedThemePaste: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, themePaste: value, themeError: null }) }),
+    SubmittedThemePaste: ($) => {
+      const theme = parseTheme($.model.ui.themePaste ?? "")
+      if (Option.isNone(theme))
+        return $.evolve({
+          ui: (u) => ({ ...u, themeError: t("themeNotJson") }),
+        })
+      return $.evolve({ ui: (u) => ({ ...u, chatTheme: theme.value, themePaste: null, themeError: null }) }).run(
+        C.ApplyTheme.make({ mode: $.model.ui.theme, theme: theme.value }),
+      )
+    },
+    ChangedProfileName: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, profileName: value, profileError: null }) }),
+    SubmittedProfileName: ($) => {
+      const me = $.model.store.me
+      const name = ($.model.ui.profileName ?? "").trim()
+      if (!me || $.model.ui.profileName === null || name === me.person.displayName) return $.model
+      if (name === "" || name.length > 60)
+        return $.evolve({ ui: (u) => ({ ...u, profileError: t("mySettings.nameLength") }) })
+      const r = once(
+        { ...$.model, ui: { ...$.model.ui, profileError: null } },
+        Busy.saveProfile,
+        C.UpdateProfile.make({ displayName: name }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    SavedProfile: ($, { person }) => {
+      const model = done($.model, Busy.saveProfile)
+      const p = withPhotos({
+        ...model,
+        store: applyLive(
+          model.store,
+          { _tag: "PersonChanged", person },
+          { openConversationId: openConversationId(model) },
+        ),
+        ui: { ...model.ui, profileError: null, profileName: null },
+      })
+      return $.set(p.model).run(...p.cmds)
+    },
+    FailedProfile: ($, { reason }) =>
+      $.set(done($.model, Busy.saveProfile)).evolve({ ui: (u) => ({ ...u, profileError: reason }) }),
+    ChangedPasswordField: ($, { field, value }) =>
+      $.evolve({ ui: (u) => ({ ...u, password: { ...u.password, [field]: value, error: null } }) }),
+    SubmittedPassword: ($) => {
+      const pw = $.model.ui.password
+      const error =
+        pw.current === ""
+          ? t("enterCurrentPassword")
+          : pw.next.length < 8
+            ? t("mySettings.passwordShort")
+            : pw.next !== pw.confirm
+              ? t("mySettings.passwordMismatch")
+              : null
+      if (error) return $.evolve({ ui: (u) => ({ ...u, password: { ...u.password, error } }) })
+      const r = once($.model, Busy.changePassword, C.ChangePassword.make({ current: pw.current, next: pw.next }))
+      return $.set(r.model).run(...r.cmds)
+    },
+    ChangedPassword: ($) => {
+      const model = done($.model, Busy.changePassword)
+      const toasted = withToast(
+        { ...model, ui: { ...model.ui, password: emptyPassword } },
+        t("mySettings.passwordChanged"),
+      )
+      return $.set(toasted.model).run(...toasted.cmds, C.LoadSessions.make())
+    },
+    FailedPassword: ($, { reason }) =>
+      $.set(done($.model, Busy.changePassword)).evolve({
+        ui: (u) => ({ ...u, password: { ...u.password, error: reason } }),
+      }),
+    LoadedSessions: ($, { sessions }) => $.evolve({ ui: (u) => ({ ...u, sessions }) }),
+    ClickedRevokeSession: ($, { sessionId }) =>
+      $.model.ui.sessions?.find((x) => x.id === sessionId)?.current
+        ? $.run(C.SignOut.make())
+        : $.run(C.RevokeSession.make({ sessionId })),
+    ClickedRevokeOtherSessions: ($) => $.run(C.RevokeOtherSessions.make()),
     ChangedLocale: ($, { locale }) => $.evolve({ ui: (u) => ({ ...u, locale }) }).run(C.ApplyLocale.make({ locale })),
     LoadedMePage: ($, { connectors, bots }) => {
       const b = $.model.ui.bot
@@ -980,8 +1088,11 @@ export const App = Html.component({
       value.trim().length >= 2
         ? $.evolve({ ui: (u) => ({ ...u, newQuery: value }) }).run(C.SearchPeople.make({ query: value.trim() }))
         : $.evolve({ ui: (u) => ({ ...u, newQuery: value, newResults: [] }) }),
-    LoadedPeople: ($, { query, people }) =>
-      query === $.model.ui.newQuery.trim() ? $.evolve({ ui: (u) => ({ ...u, newResults: people }) }) : $.model,
+    LoadedPeople: ($, { query, people }) => {
+      if (query !== $.model.ui.newQuery.trim()) return $.model
+      const p = withPhotos({ ...$.model, ui: { ...$.model.ui, newResults: people } })
+      return $.set(p.model).run(...p.cmds)
+    },
     ToggledPick: ($, { person }) => {
       if ($.model.ui.newKind === "chat") return $.run(C.OpenChat.make({ personId: person.person.id }))
       return $.evolve({
@@ -1068,6 +1179,7 @@ export const App = Html.component({
   subscriptions: ({ model }) => [
     Router.subscription(AppRoute, model.route, (route) => Message.ChangedRoute({ route })),
     HtmlSubscription.onMediaQuery("(max-width: 767px)", (mobile) => Message.ChangedViewport({ mobile })),
+    HtmlSubscription.onMediaQuery("(prefers-color-scheme: dark)", (dark) => Message.ChangedSystemScheme({ dark })),
     HtmlSubscription.onWindow("resize", ({ width }) => Message.ResizedWindow({ width })),
     model.boot === "signed-in" &&
       Subscription.make(
@@ -1111,7 +1223,7 @@ export const App = Html.component({
       : []),
     // No live event for a new computer: while a link is on screen, look for it every few seconds.
     model.boot === "signed-in" &&
-      model.route._tag === "Me" &&
+      settingsRoute(model.route) !== null &&
       model.ui.link !== null &&
       !model.ui.linkExpired &&
       Subscription.make(

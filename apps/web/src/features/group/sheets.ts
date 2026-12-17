@@ -5,7 +5,7 @@ import { Message } from "../../app/messages.ts"
 import { Busy, type Model, type Sheet } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { botDot, botStateWords, presenceOf, presenceWords } from "../../app/select.ts"
-import { CommandBox } from "../me/view.ts"
+import { CommandBox } from "../settings/view.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar, PhotoButtons, PhotoError } from "./photo.ts"
 import { t } from "../../i18n.ts"
 

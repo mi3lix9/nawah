@@ -4,28 +4,29 @@ import { botDot, directory, parseMarkdown, sameId, tClient, timeLabel, type Stor
 import type { Message } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useState } from "react"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { LinearGradient } from "expo-linear-gradient"
+import { Pressable, StyleSheet, Text, View, type ViewProps } from "react-native"
 import { BotBadge, Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
 import { memberOf } from "../photo/logic.ts"
 import { MemberAvatar } from "../photo/photo.tsx"
-import { type Colors, useColors } from "../../theme.ts"
+import { type Colors, useColors, useLook } from "../../theme.ts"
 import { threadHref, useActions } from "./hooks.ts"
 import { Markdown, type Tone } from "./markdown.tsx"
 import { mentionHandles } from "./marks.ts"
 import { approvalCard, bubbleSide, repliesLabel, replyQuote, stepsChipWords, stepsOf, type Pending } from "./logic.ts"
 
-/** My bubble draws on the accent; everyone else's on the surface. */
+/** My bubble draws on the theme's bubble color(s); everyone else's on the surface. */
 const useTone = (side: "me" | "other"): Tone => {
   const c = useColors()
   return side === "me"
     ? {
-        ink: c.accentInk,
-        muted: c.accentInk,
-        link: c.accentInk,
+        ink: c.bubbleMeInk,
+        muted: c.bubbleMeInk,
+        link: c.bubbleMeInk,
         codeBg: "rgba(0,0,0,0.18)",
-        rule: c.accentInk,
-        mention: c.accentInk,
+        rule: c.bubbleMeInk,
+        mention: c.bubbleMeInk,
         mentionBg: "rgba(255,255,255,0.22)",
       }
     : {
@@ -37,6 +38,15 @@ const useTone = (side: "me" | "other"): Tone => {
         mention: c.mention,
         mentionBg: c.accentSoft,
       }
+}
+
+/** My bubble: the theme's gradient when it has 2+ colors, else its solid color. Others': the surface. A card: no bubble. */
+const Bubble = ({ side, ...view }: ViewProps & { side: "me" | "other" | "card" }) => {
+  const look = useLook()
+  if (side === "card") return <View {...view} />
+  if (side === "me" && look.bubble) return <LinearGradient {...look.bubble} {...view} style={s.bubble} />
+  const bg = side === "me" ? look.colors.bubbleMe : look.colors.surface2
+  return <View {...view} style={[s.bubble, { backgroundColor: bg }]} />
 }
 
 export const MessageRow = ({
@@ -102,20 +112,18 @@ export const MessageRow = ({
             <Text style={[s.time, { color: c.muted }]}>{timeLabel(m.createdAt)}</Text>
           </View>
         )}
-        <View
+        <Bubble
+          side={side}
           accessible={m.kind !== "approval"}
           accessibilityHint={canAct ? t("message.hint") : undefined}
           accessibilityActions={canAct ? [{ name: "longpress", label: t("body.actions") }] : undefined}
           onAccessibilityAction={() => canAct && onLongPress(m)}
-          style={
-            side === "card" ? null : [s.bubble, mine ? { backgroundColor: c.accent } : { backgroundColor: c.surface2 }]
-          }
         >
           {m.replyTo && m.deletedAt === null ? (
             <Quote store={store} m={m} side={side === "me" ? "me" : "other"} onPress={onQuote} />
           ) : null}
           <Body store={store} m={m} side={side === "me" ? "me" : "other"} />
-        </View>
+        </Bubble>
         {m.reactions.length > 0 ? (
           <View style={[s.reactions, mine && s.endRow]}>
             {m.reactions.map((r) => {
@@ -358,9 +366,9 @@ export const PendingRow = ({ p }: { p: Pending }) => {
   return (
     <View style={[s.row, s.grouped, s.rowMine, { opacity: 0.7 }]}>
       <View style={[s.main, s.mainMine]}>
-        <View style={[s.bubble, { backgroundColor: c.accent }]}>
-          <Text style={[s.body, { color: c.accentInk }]}>{p.body}</Text>
-        </View>
+        <Bubble side="me">
+          <Text style={[s.body, { color: c.bubbleMeInk }]}>{p.body}</Text>
+        </Bubble>
         {p.failed ? (
           <Text style={[s.small, { color: c.danger }]}>
             {t("message.notSent")}

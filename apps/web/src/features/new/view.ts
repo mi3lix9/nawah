@@ -2,7 +2,7 @@ import { Button, Icon, IconButton, Sheet } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model, type NewKind } from "../../app/model.ts"
-import { AppRoute } from "../../app/route.ts"
+import { settingsHref } from "../../app/route.ts"
 import { presenceOf } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { PersonAvatar } from "../group/photo.ts"
@@ -154,7 +154,7 @@ const NewBody = (h: H, model: Model) => {
                     .children(
                       t("new.connectFirst"),
                       h.a
-                        .attr("href", AppRoute.Me.href())
+                        .attr("href", settingsHref("computers"))
                         .class("font-semibold underline")
                         .children(t("new.meComputers")),
                       ".",

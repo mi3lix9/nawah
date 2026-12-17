@@ -281,7 +281,7 @@ const Bubble = (h: H, mine: boolean, first: boolean) =>
     .attrs({ "data-bubble": "", dir: "auto" })
     .class(
       "flex max-w-full min-w-0 flex-col gap-1.5 rounded-2xl px-3 py-1.5 text-[15px] leading-relaxed break-words",
-      mine ? "bubble-me bg-[var(--accent)] text-[var(--accent-ink)]" : "bg-[var(--surface-2)] text-[var(--ink)]",
+      mine ? "bubble-me" : "bg-[var(--surface-2)] text-[var(--ink)]",
       first && (mine ? "rounded-se-md" : "rounded-ss-md"),
     )
 
@@ -794,19 +794,23 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
     .children(
       ConversationHeader(h, model, view),
       bot ? NeedsYouStrip(h, model, bot) : null,
-      // column-reverse keeps the newest message in view as more arrive
-      h.div.class("flex min-h-0 flex-1 flex-col-reverse overflow-y-auto").children(
-        h.ol
-          .attr("aria-label", t("body.messages"))
-          .class("pt-4 pb-2")
-          .children(
-            list.length === 0
-              ? h.li.class("px-6 py-16 text-center text-sm text-[var(--muted)]").children(t("body.empty"))
-              : null,
-            MessageList(h, model, list, { inThread: false }),
-            pendingIn(model, conversationId, null).map((p) => PendingRow(h, model, p)),
-          ),
-      ),
+      // column-reverse keeps the newest message in view as more arrive; "none" leaves the plain background.
+      h.div
+        .attr("data-wallpaper", "")
+        .class("flex min-h-0 flex-1 flex-col-reverse overflow-y-auto")
+        .style({ background: "var(--wallpaper, none)" })
+        .children(
+          h.ol
+            .attr("aria-label", t("body.messages"))
+            .class("pt-4 pb-2")
+            .children(
+              list.length === 0
+                ? h.li.class("px-6 py-16 text-center text-sm text-[var(--muted)]").children(t("body.empty"))
+                : null,
+              MessageList(h, model, list, { inThread: false }),
+              pendingIn(model, conversationId, null).map((p) => PendingRow(h, model, p)),
+            ),
+        ),
       TypingLine(h, model, conversationId),
       Composer(h, model, { draftKey: conversationId, placeholder, alsoSendLabel: null }),
     )

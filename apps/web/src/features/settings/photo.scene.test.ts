@@ -11,7 +11,7 @@ import { AppRoute } from "../../app/route.ts"
 
 const T0 = 1_760_000_000_000
 const props = { sessionId: "s1", theme: "system", listWidth: 340, windowWidth: 1400, mobile: false, t3: false } as const
-const route = AppRoute.Me()
+const route = AppRoute.SettingsPage({ params: { page: "profile" } })
 
 const aliPerson = (photoUpdatedAt: number | null) =>
   ({ id: "p_ali", handle: "ali", displayName: "Ali", avatarColor: "#0f766e", photoUpdatedAt, createdAt: 0 }) as Person
@@ -29,9 +29,9 @@ const atlasBot = (photoUpdatedAt: number | null) =>
     createdAt: 0,
   }) as unknown as Bot
 
-/** Ali on the Me screen with the Atlas Bot; `photo` sets my photo (loaded). */
-const onMe = (o: { photo?: boolean; ui?: Partial<Model["ui"]> } = {}): Model => {
-  const m = initialModel({ ...props, route })
+/** Ali on Settings › Profile (or `at`) with the Atlas Bot; `photo` sets my photo (loaded). */
+const onMe = (o: { photo?: boolean; ui?: Partial<Model["ui"]>; at?: Model["route"] } = {}): Model => {
+  const m = initialModel({ ...props, route: o.at ?? route })
   const me = {
     person: aliPerson(o.photo ? T0 : null),
     status: { presence: "online", dnd: false, custom: null },
@@ -62,6 +62,8 @@ describe("my photo", () => {
       s.expectExact(C.LoadPhoto)
       s.resolve(C.LoadPhoto, Message.LoadedPhoto({ key: `p_ali:${T0}`, url: "blob:me" }))
       s.expect(myPhoto).toHaveAttribute("src", "blob:me")
+      // the page, the Settings profile card, the list header and the bottom bar
+      s.expect(Locator.and(Locator.tag("img"), Locator.attr("src", "blob:me"))).toHaveCount(4)
       s.expect(HtmlLocator.role("button", { name: "Remove photo" })).toExist()
     }),
   )
@@ -94,9 +96,13 @@ describe("my photo", () => {
 describe("a Bot's photo", () => {
   it.effect("its owner uploads one in Bot settings; it shows there", () =>
     Effect.gen(function* () {
-      const s = yield* HtmlScene.make(App, { ...props, route })
+      const bots = AppRoute.SettingsPage({ params: { page: "bots" } })
+      const s = yield* HtmlScene.make(App, { ...props, route: bots })
       s.given(
-        onMe({ ui: { sheet: { _tag: "BotSettings", botId: "b_atlas", displayName: "Atlas", replyIn: "mention" } } }),
+        onMe({
+          at: bots,
+          ui: { sheet: { _tag: "BotSettings", botId: "b_atlas", displayName: "Atlas", replyIn: "mention" } },
+        }),
       )
       const inSheet = (l: Locator.Locator) => Locator.inside(HtmlLocator.role("dialog"), l)
       s.expect(HtmlLocator.role("img", { name: "Atlas photo" })).toBeAbsent()

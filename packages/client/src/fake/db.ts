@@ -24,6 +24,7 @@ import {
   REPLY_EXCERPT,
   type Room,
   type Section,
+  type SessionInfo,
   type Status,
   type T3Project,
   type TurnStep,
@@ -84,7 +85,11 @@ export class FakeDb {
   readonly rules: Array<ApprovalRule> = []
   readonly invites = new Map<string, Invite>()
   readonly turns = new Map<string, Turn>()
+  /** Group and person photos, by id. */
   readonly photos = new Map<string, GroupPhoto>()
+  /** My signed-in sessions; the first is this browser. */
+  sessions: Array<SessionInfo> = []
+  password = "password"
   /** Speed of simulated people and Bots; tests can set it to 0. */
   delay = 1
 
@@ -94,6 +99,9 @@ export class FakeDb {
     readonly options: { readonly photoBucket?: boolean } = {},
   ) {
     this.seed()
+    this.sessions = [
+      { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
+    ]
   }
 
   // ---- plumbing ------------------------------------------------------------
@@ -767,6 +775,28 @@ export class FakeDb {
     return status
   }
 
+  private setMe(patch: Partial<Person>) {
+    const person = { ...this.people.get(this.meId)!, ...patch }
+    this.people.set(this.meId, person)
+    this.emit({ _tag: "PersonChanged", person })
+    return person
+  }
+
+  updateProfile(displayName: string) {
+    return this.setMe({ displayName })
+  }
+
+  changePassword(current: string, next: string) {
+    if (current !== this.password) throw new FakeError("Invalid", "Wrong password")
+    this.password = next
+    this.sessions = this.sessions.filter((s) => s.current)
+  }
+
+  revokeSession(sessionId: string) {
+    if (!this.sessions.some((s) => s.id === sessionId)) throw new FakeError("NotFound", `session ${sessionId}`)
+    this.sessions = this.sessions.filter((s) => s.id !== sessionId)
+  }
+
   createGroup(name: string, firstRoomName: string, memberIds: ReadonlyArray<string> = []) {
     const group: Group = {
       id: id(this.nextId("g")),
@@ -802,9 +832,7 @@ export class FakeDb {
 
   setMyPhoto(photo: GroupPhoto | null) {
     this.storePhoto(this.meId, photo)
-    const person = { ...this.people.get(this.meId)!, photoUpdatedAt: photo ? this.now() : null }
-    this.people.set(person.id, person)
-    return person
+    return this.setMe({ photoUpdatedAt: photo ? this.now() : null })
   }
 
   setBotPhoto(botId: string, photo: GroupPhoto | null) {
