@@ -73,17 +73,17 @@ describe("FakeDb refusals", () => {
   it("threads: list open and closed, unread, close/reopen/delete; a plain member can't close someone else's thread", () => {
     const d = db()
     const general = d.groupInfo("g_team").rooms.find((r) => r.room.name === "general")!.room.conversationId
-    const open = d.threadsIn(general, false, null, 100)
+    const open = d.threadsIn(general, false, false, null, 100)
     assert.isTrue(open.length > 3)
     assert.isTrue(open.every((t) => t.root.threadClosedAt === null && t.root.lastReplyAt !== null))
-    const closed = d.threadsIn(general, true, null, 100)
+    const closed = d.threadsIn(general, true, false, null, 100)
     assert.deepStrictEqual(
       closed.map((t) => t.root.threadTitle),
       ["Standup time"],
     )
     // Pages follow the cursor.
     const [first, ...rest] = open
-    const next = d.threadsIn(general, false, { lastReplyAt: first!.root.lastReplyAt!, id: first!.root.id }, 100)
+    const next = d.threadsIn(general, false, false, { lastReplyAt: first!.root.lastReplyAt!, id: first!.root.id }, 100)
     assert.deepStrictEqual(
       next.map((t) => t.root.id),
       rest.map((t) => t.root.id),
@@ -91,7 +91,7 @@ describe("FakeDb refusals", () => {
 
     const target = open.find((t) => t.unread)!
     d.markThreadRead(target.root.id)
-    assert.isFalse(d.threadsIn(general, false, null, 100).find((t) => t.root.id === target.root.id)!.unread)
+    assert.isFalse(d.threadsIn(general, false, false, null, 100).find((t) => t.root.id === target.root.id)!.unread)
 
     // Ali owns the Team: he may close Omar's thread; a reply of his reopens it.
     const omars = open.find((t) => t.root.authorId === "p_omar")!
@@ -108,10 +108,36 @@ describe("FakeDb refusals", () => {
     const events: Array<LiveEvent> = []
     d.listen((e) => events.push(e))
     d.deleteThread(omars.root.id)
-    assert.isFalse(d.threadsIn(general, false, null, 100).some((t) => t.root.id === omars.root.id))
+    assert.isFalse(d.threadsIn(general, false, false, null, 100).some((t) => t.root.id === omars.root.id))
     assert.isTrue(events.some((e) => e._tag === "ThreadDeleted" && e.rootMessageId === omars.root.id))
     assert.strictEqual(d.thread(omars.root.id).replies.length, 0)
     refuses(() => d.deleteThread(omars.root.id), "Invalid", /Not a thread/)
+  })
+
+  it("threads: replying or being mentioned follows a thread; I can stop following; only followed ones list as mine", () => {
+    const d = db()
+    d.delay = 0
+    const general = d.groupInfo("g_team").rooms.find((r) => r.room.name === "general")!.room.conversationId
+    const root = d.send({
+      conversationId: general,
+      body: "root",
+      clientId: "f0",
+      threadRootId: null,
+      alsoSentToRoom: false,
+    })
+    const mine = () => d.threadsIn(general, false, true, null, 100).map((t) => t.root.id)
+    assert.notInclude(mine(), root.id)
+    d.send({ conversationId: general, body: "first", clientId: "f1", threadRootId: root.id, alsoSentToRoom: false })
+    assert.include(mine(), root.id)
+    const events: Array<LiveEvent> = []
+    d.listen((e) => events.push(e))
+    d.subscribeThread(root.id, false)
+    assert.notInclude(mine(), root.id)
+    assert.isFalse(d.threadsIn(general, false, false, null, 100).find((t) => t.root.id === root.id)!.subscribed)
+    assert.isTrue(events.some((e) => e._tag === "ThreadSubscribed" && !e.subscribed && e.rootMessageId === root.id))
+    // Posting again follows it again, like Discord.
+    d.send({ conversationId: general, body: "again", clientId: "f2", threadRootId: root.id, alsoSentToRoom: false })
+    assert.include(mine(), root.id)
 
     // Book Club: Ali is a plain member. Replying to Zahraa's message makes it a thread he didn't start.
     const book = d.groupInfo("g_book").rooms[0]!.room.conversationId

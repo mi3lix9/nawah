@@ -242,12 +242,18 @@ export class NawahRpcs extends RpcGroup.make(
   /** Any member of the conversation; null clears the name. Pushes MessageUpserted of the root. */
   rpc("threads.rename", { rootMessageId: MessageId, title: Schema.NullOr(ThreadTitle) }, Message),
   /**
-   * A conversation's threads, newest reply first: open ones, or closed ones when `closed`. Members only.
-   * `before` is the last thread of the previous page.
+   * A conversation's threads, newest reply first: open ones, or closed ones when `closed`; only the ones I follow
+   * when `subscribed`. Members only. `before` is the last thread of the previous page.
    */
   rpc(
     "threads.inConversation",
-    { conversationId: ConversationId, closed: Schema.Boolean, before: Schema.NullOr(ThreadCursor), limit: Limit },
+    {
+      conversationId: ConversationId,
+      closed: Schema.Boolean,
+      subscribed: Schema.Boolean,
+      before: Schema.NullOr(ThreadCursor),
+      limit: Limit,
+    },
     Schema.Array(ThreadSummary),
   ),
   /** The thread's starter or a Group owner/admin. Pushes MessageUpserted of the root. */
@@ -257,6 +263,8 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("threads.delete", { rootMessageId: MessageId }, Schema.Void),
   /** I read the thread up to its newest reply. */
   rpc("threads.markRead", { rootMessageId: MessageId }, Schema.Void),
+  /** I follow (`on`) or stop following the thread. Members only. Pushes ThreadSubscribed to my sessions. */
+  rpc("threads.subscribe", { rootMessageId: MessageId, on: Schema.Boolean }, Schema.Void),
 
   // inbox
   rpc("inbox.list", { beforeCreatedAt: Schema.NullOr(Schema.Number), limit: Limit }, Schema.Array(InboxItem)),

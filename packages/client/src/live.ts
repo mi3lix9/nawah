@@ -70,8 +70,22 @@ export const loadThreadList = (store: Store, conversationId: string, page: Reado
     ...store,
     threadLists: { ...store.threadLists, [conversationId]: [...kept, ...page.map((t) => t.root)].sort(byLastReply) },
     threadUnread: { ...store.threadUnread, ...Object.fromEntries(page.map((t) => [t.root.id, t.unread])) },
+    threadSubscribed: {
+      ...store.threadSubscribed,
+      ...Object.fromEntries(page.map((t) => [t.root.id, t.subscribed])),
+    },
   }
 }
+
+/** I follow (or stop following) a thread: from my own click, or the server's ThreadSubscribed. */
+export const setThreadSubscribed = (store: Store, rootId: string, subscribed: boolean): Store =>
+  store.threadSubscribed[rootId] === subscribed
+    ? store
+    : { ...store, threadSubscribed: { ...store.threadSubscribed, [rootId]: subscribed } }
+
+/** A thread counts as unread for me only while I follow it (Discord-style). */
+export const threadIsUnread = (store: Store, rootId: string): boolean =>
+  store.threadSubscribed[rootId] === true && store.threadUnread[rootId] === true
 
 export const markThreadReadLocal = (store: Store, rootId: string): Store =>
   store.threadUnread[rootId] ? { ...store, threadUnread: { ...store.threadUnread, [rootId]: false } } : store
@@ -88,6 +102,7 @@ const applyThreadRoot = (store: Store, root: Message): Store => {
 const removeThread = (store: Store, conversationId: string, rootId: string): Store => {
   const { [rootId]: _r, ...threads } = store.threads
   const { [rootId]: _u, ...threadUnread } = store.threadUnread
+  const { [rootId]: _s, ...threadSubscribed } = store.threadSubscribed
   const flow = store.messages[conversationId]
   const list = store.threadLists[conversationId]
   // The server drops the replies' Inbox items without an event; the badge counts `store.inbox`.
@@ -99,6 +114,7 @@ const removeThread = (store: Store, conversationId: string, rootId: string): Sto
     ...store,
     threads,
     threadUnread,
+    threadSubscribed,
     inbox: store.inbox.filter((i) => i.messageId === null || !replyIds.has(i.messageId)),
     messages: flow
       ? { ...store.messages, [conversationId]: flow.filter((m) => m.threadRootId !== rootId) }
@@ -219,6 +235,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return applyMessage(store, event.message, ctx)
     case "ThreadDeleted":
       return removeThread(store, event.conversationId, event.rootMessageId)
+    case "ThreadSubscribed":
+      return setThreadSubscribed(store, event.rootMessageId, event.subscribed)
     case "Read": {
       const { marker } = event
       return sameId(marker.memberId, store.me?.person.id)

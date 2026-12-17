@@ -27,6 +27,7 @@ import {
   loadThreadList,
   markConversationRead,
   markThreadReadLocal,
+  setThreadSubscribed,
   messageReceipt,
   needsOlder,
   PRELOAD_CONCURRENCY,
@@ -267,7 +268,7 @@ const loadedConversation = (base: ModelT, view: ConversationViewT, messages: Rea
   const threadsMode = c.kind === "bot-chat" && chatModeOf(model, id) === "threads"
   if (model.ui.openLastThread && threadsMode && openConversationId(model) === id) {
     if (!model.store.threadLists[id])
-      cmds.push(C.LoadThreads.make({ conversationId: id, closed: false, limit: THREADS_PAGE }))
+      cmds.push(C.LoadThreads.make({ conversationId: id, closed: false, subscribed: false, limit: THREADS_PAGE }))
     const root = model.ui.threadRootId === null && model.windowWidth >= 768 ? lastActiveRoot(messages) : null
     model = { ...model, ui: { ...model.ui, openLastThread: false, threadRootId: root?.id ?? model.ui.threadRootId } }
     if (root) cmds.push(C.OpenThread.make({ rootId: root.id }))
@@ -710,7 +711,14 @@ export const App = Html.component({
         // The rooms sidebar lists each Room's newest open threads (a one-room Group has no sidebar).
         if (view.rooms.length > 1)
           for (const r of view.rooms)
-            cmds.push(C.LoadThreads.make({ conversationId: r.room.conversationId, closed: false, limit: SIDEBAR_LOAD }))
+            cmds.push(
+              C.LoadThreads.make({
+                conversationId: r.room.conversationId,
+                closed: false,
+                subscribed: true,
+                limit: SIDEBAR_LOAD,
+              }),
+            )
         const open = openConversationId(model)
         if (open) {
           if (!model.store.messages[open]) cmds.push(C.OpenConversation.make({ conversationId: open }))
@@ -1268,11 +1276,11 @@ export const App = Html.component({
       $.model.ui.threadsPanel?.conversationId === conversationId
         ? $.evolve({ ui: (u) => ({ ...u, threadsPanel: null }) })
         : $.evolve({ ui: (u) => ({ ...u, threadsPanel: { conversationId, closed: false, query: "" } }) }).run(
-            C.LoadThreads.make({ conversationId, closed: false, limit: THREADS_PAGE }),
+            C.LoadThreads.make({ conversationId, closed: false, subscribed: false, limit: THREADS_PAGE }),
           ),
     ClickedMoreThreads: ($, { groupId, roomId, conversationId }) => {
       const panel = { conversationId, closed: false, query: "" }
-      const load = C.LoadThreads.make({ conversationId, closed: false, limit: THREADS_PAGE })
+      const load = C.LoadThreads.make({ conversationId, closed: false, subscribed: false, limit: THREADS_PAGE })
       return conversationId === openConversationId($.model)
         ? $.evolve({ ui: (u) => ({ ...u, threadsPanel: panel }) }).run(load)
         : $.evolve({ ui: (u) => ({ ...u, threadsPanel: panel }) }).run(
@@ -1285,7 +1293,7 @@ export const App = Html.component({
       const p = $.model.ui.threadsPanel
       return p
         ? $.evolve({ ui: (u) => ({ ...u, threadsPanel: { ...p, closed } }) }).run(
-            C.LoadThreads.make({ conversationId: p.conversationId, closed, limit: THREADS_PAGE }),
+            C.LoadThreads.make({ conversationId: p.conversationId, closed, subscribed: false, limit: THREADS_PAGE }),
           )
         : $.model
     },
@@ -1323,6 +1331,13 @@ export const App = Html.component({
           )
         : $.model
     },
+    ClickedFollowThread: ($, { on }) => {
+      const root = rootOf($.model)
+      return root
+        ? $.evolve({ ui: (u) => ({ ...u, threadMenu: false }) }).run(C.FollowThread.make({ rootId: root.id, on }))
+        : $.model
+    },
+    FollowedThread: ($, { rootId, on }) => $.evolve({ store: (s) => setThreadSubscribed(s, rootId, on) }),
     ClickedDeleteThread: ($) => {
       const root = rootOf($.model)
       return root
@@ -1880,7 +1895,7 @@ export const App = Html.component({
       ),
     PickedBotThreadsTab: ($, { conversationId, closed }) =>
       $.evolve({ ui: (u) => ({ ...u, botThreads: { ...u.botThreads, closed } }) }).run(
-        C.LoadThreads.make({ conversationId, closed, limit: THREADS_PAGE }),
+        C.LoadThreads.make({ conversationId, closed, subscribed: false, limit: THREADS_PAGE }),
       ),
     SavedBot: ($) => {
       const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("botSettings.saved"))

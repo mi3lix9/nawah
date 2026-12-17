@@ -199,6 +199,8 @@ const ConversationMessages = {
   },
   ToggledThreadMenu: {},
   ClickedSetThreadClosed: { closed: Schema.Boolean },
+  ClickedFollowThread: { on: Schema.Boolean },
+  FollowedThread: { rootId: Schema.String, on: Schema.Boolean },
   ClickedDeleteThread: {},
   ConfirmedDeleteThread: { rootId: Schema.String },
   DeletedThread: { rootId: Schema.String },

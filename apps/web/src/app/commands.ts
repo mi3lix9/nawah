@@ -226,10 +226,16 @@ export const RenameThread = Command.make(
 
 export const LoadThreads = Command.make(
   "LoadThreads",
-  { args: { conversationId: Id, closed: Schema.Boolean, limit: Schema.Number } },
-  ({ conversationId, closed, limit }) =>
+  { args: { conversationId: Id, closed: Schema.Boolean, subscribed: Schema.Boolean, limit: Schema.Number } },
+  ({ conversationId, closed, subscribed, limit }) =>
     orFailed(
-      call("threads.inConversation", { conversationId: conversationId as never, closed, before: null, limit }),
+      call("threads.inConversation", {
+        conversationId: conversationId as never,
+        closed,
+        subscribed,
+        before: null,
+        limit,
+      }),
       (page) => Message.LoadedThreads({ conversationId, page }),
     ),
 )
@@ -245,6 +251,15 @@ export const SetThreadClosed = Command.make(
 
 export const DeleteThread = Command.make("DeleteThread", { args: { rootId: Id } }, ({ rootId }) =>
   orFailed(call("threads.delete", { rootMessageId: rootId as never }), () => Message.DeletedThread({ rootId })),
+)
+
+export const FollowThread = Command.make(
+  "FollowThread",
+  { args: { rootId: Id, on: Schema.Boolean } },
+  ({ rootId, on }) =>
+    orFailed(call("threads.subscribe", { rootMessageId: rootId as never, on }), () =>
+      Message.FollowedThread({ rootId, on }),
+    ),
 )
 
 /** Fire and forget: a failed mark only leaves the thread bold. */

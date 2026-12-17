@@ -134,7 +134,7 @@ describe("Bot chat in threads mode", () => {
         s.expect(HtmlLocator.role("heading", { name: "Start a thread with Atlas" })).toExist()
         s.expect(inPane(HtmlLocator.role("button", { name: "New thread" }))).toHaveAttribute("aria-current", "page")
         s.click(inPane(HtmlLocator.role("tab", { name: "Closed" })))
-          .expectExact(C.LoadThreads.make({ conversationId: "c_bot", closed: true, limit: 100 }))
+          .expectExact(C.LoadThreads.make({ conversationId: "c_bot", closed: true, subscribed: false, limit: 100 }))
           .resolve(C.LoadThreads, Message.Ignored())
         s.expect(row(/^rename the repo$/)).toExist()
         s.expect(row(/^Checkout flake$/)).toBeAbsent()

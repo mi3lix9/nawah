@@ -19,7 +19,7 @@ import { SqlClient } from "effect/sql"
 import { ConversationService, MEMBER_CAP } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { InboxService, type NewInboxItem } from "../inbox/InboxService.ts"
-import { asMember, asPerson, dedupe, newId, now } from "../util.ts"
+import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
 export const RATE_LIMIT = { messages: 20, windowMs: 10_000 }
@@ -181,14 +181,16 @@ export class MessageService extends Context.Service<
         if (isPerson) yield* checkRate(`${input.conversationId}:${input.authorId}`)
 
         let rootAuthor: string | null = null
+        let threadStarts = false
         if (input.threadRootId !== null) {
           const [root] = yield* sql<{
             conversationId: string
             threadRootId: string | null
             authorId: string
             deletedAt: number | null
+            lastReplyAt: number | null
           }>`
-            SELECT conversation_id, thread_root_id, author_id, deleted_at FROM messages WHERE id = ${input.threadRootId}`.pipe(
+            SELECT conversation_id, thread_root_id, author_id, deleted_at, last_reply_at FROM messages WHERE id = ${input.threadRootId}`.pipe(
             Effect.orDie,
           )
           if (!root || root.conversationId !== input.conversationId)
@@ -196,6 +198,7 @@ export class MessageService extends Context.Service<
           if (root.threadRootId !== null) return yield* new Invalid({ message: "Threads can't be nested" })
           if (root.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           rootAuthor = root.authorId
+          threadStarts = root.lastReplyAt === null
         }
         const replyToId = input.replyToId ?? null
         let quotedAuthor: string | null = null
@@ -263,6 +266,19 @@ export class MessageService extends Context.Service<
                   yield* sql`INSERT INTO thread_reads (root_id, member_id, read_seq) VALUES (${input.threadRootId}, ${input.authorId}, ${seq})
                              ON CONFLICT (root_id, member_id) DO UPDATE SET read_seq = GREATEST(thread_reads.read_seq, EXCLUDED.read_seq)`
               }
+              // Discord-style following: who replies, who is @mentioned in a reply, and the root's author when the
+              // thread starts. Following again after leaving is the point, so only new rows are announced.
+              const followers = isReply
+                ? dedupe([input.authorId, ...mentions.map((m) => m.memberId), ...(threadStarts ? [rootAuthor!] : [])])
+                    .filter((m) => m.startsWith("p_"))
+                    .map((m) => ({ root_id: input.threadRootId!, member_id: m, conversation_id: input.conversationId }))
+                : []
+              const followed =
+                followers.length === 0
+                  ? []
+                  : (yield* sql<{ memberId: string }>`
+                      INSERT INTO thread_subscriptions ${sql.insert(nonEmpty(followers))}
+                      ON CONFLICT DO NOTHING RETURNING member_id`).map((r) => asPerson(r.memberId))
 
               // Inbox: a mention, or a reply to my message (one item per person, mention wins). Never for myself.
               const preview = input.body.slice(0, 140)
@@ -302,7 +318,7 @@ export class MessageService extends Context.Service<
               const moved = mainFlow
                 ? yield* conversations.moveMarks(input.authorId, input.conversationId, { readSeq: seq })
                 : null
-              return { id, created, moved }
+              return { id, created, moved, followed }
             }),
           )
           .pipe(
@@ -320,6 +336,13 @@ export class MessageService extends Context.Service<
         yield* publishMessage(input.conversationId, message)
         if (isReply) yield* publishMessage(input.conversationId, yield* view(input.threadRootId!).pipe(Effect.orDie))
         for (const item of result.created) yield* events.publish([item.personId], { _tag: "InboxCreated", item })
+        if (result.followed.length > 0)
+          yield* events.publish(result.followed, {
+            _tag: "ThreadSubscribed",
+            conversationId: input.conversationId,
+            rootMessageId: input.threadRootId!,
+            subscribed: true,
+          })
         return message
       })
 

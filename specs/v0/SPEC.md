@@ -138,7 +138,7 @@ All ids are branded strings (`Schema.String.pipe(Schema.brand("PersonId"))`), UU
 | **ReceiptLog** | conversationId, memberId, kind `delivered \| read`, seq, at. One row each time a mark moves forward. **Kept 48 hours** (`RECEIPT_TIMES_MS`), then pruned |
 | **Message** | id, conversationId, seq (per conversation, assigned gaplessly; deleting a thread removes its replies and leaves gaps), authorId, body (text ≤ 8,000 chars), threadRootId?, alsoSentToRoom, mentions[], editedAt?, deletedAt?, createdAt, botTurnId? |
 | **Reaction** | messageId, memberId, emoji |
-| **Thread** | rootMessageId, replyCount, lastReplyAt, threadTitle? (1–120 chars, on the root; set by a member or by T3 Code's generated title, a member's name wins), threadClosedAt? and threadClosedBy? (on the root; null while open), participantIds (derived). A root is a thread once it has had a reply (`lastReplyAt` set). Per member: how far they read it (`thread_reads`); a thread is **unread** for me while its newest reply is past my mark (no mark: any reply counts; my own reply moves my mark) |
+| **Thread** | rootMessageId, replyCount, lastReplyAt, threadTitle? (1–120 chars, on the root; set by a member or by T3 Code's generated title, a member's name wins), threadClosedAt? and threadClosedBy? (on the root; null while open), participantIds (derived). A root is a thread once it has had a reply (`lastReplyAt` set). Per member: how far they read it (`thread_reads`); a thread is **unread** for me while its newest reply is past my mark (no mark: any reply counts; my own reply moves my mark). Per member: whether they **follow** it (`thread_subscriptions`, Discord-style): the root's author when the thread starts, everyone who replies, and every person @mentioned in a reply follow it; a member can follow or unfollow by hand, and replying or being mentioned follows again. Only followed threads show in the rooms sidebar and count as unread |
 | **InboxItem** | id, personId, kind `mention \| reply \| approval \| invite`, refs, createdAt, readAt? |
 | **Connector** | id, ownerId, name (machine name), t3Version, lastSeenAt, revokedAt? |
 | **Bot** | id, ownerId, handle, displayName, connectorId, t3ProjectId, t3ProjectName, runtimeMode `approval-required | auto-accept-edits | auto | full-access` (new Bots `auto`; Bots made before it existed `approval-required`), model? `{ instanceId, model }` (null: the project's default), replyIn `mention \| mention-or-reply`, chatMode `threads \| single` (how its bot-chat runs, §8.2; new Bots and Bots made before it existed `threads`), photoUpdatedAt? (cache key for `accounts.photo`), createdAt |
@@ -213,10 +213,11 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 | `messages.react` / `messages.unreact` | messageId, emoji | void |
 | `threads.list` | rootMessageId, before?, limit | Message[] |
 | `threads.rename` | rootMessageId, title \| null (any member; null clears) | Message (the root; pushes `MessageUpserted`) |
-| `threads.inConversation` | conversationId, closed (bool), before? `{ lastReplyAt, id }`, limit ≤ 100 | ThreadSummary[] `{ root, unread }`, newest reply first: open threads, or closed ones when `closed`. Members only |
+| `threads.inConversation` | conversationId, closed (bool), subscribed (bool: only threads I follow), before? `{ lastReplyAt, id }`, limit ≤ 100 | ThreadSummary[] `{ root, unread, subscribed }`, newest reply first: open threads, or closed ones when `closed`. Members only |
 | `threads.close` / `threads.reopen` | rootMessageId | Message (the root; pushes `MessageUpserted`). The thread's starter or a Group owner/admin; anyone else gets Forbidden |
 | `threads.delete` | rootMessageId | void. Starter or Group owner/admin. Removes every reply (and their reactions and Inbox items) and the thread's name and state; the root stays a plain message. Refused (Invalid) while a Bot turn runs in the thread. Pushes `ThreadDeleted`, then `MessageUpserted` of the root |
 | `threads.markRead` | rootMessageId | void. Moves my read mark of the thread to its newest reply |
+| `threads.subscribe` | rootMessageId, on (bool) | void. I follow or unfollow the thread. Members only. Pushes `ThreadSubscribed` to my sessions |
 | `conversations.markRead` | conversationId, seq | void |
 | `conversations.markDelivered` | marks `{ conversationId, seq }[]` (≤ 100; conversations I'm not in are skipped) | void |
 | `conversations.markAllDelivered` | – | void (delivered up to the last seq in every conversation I'm in) |
@@ -254,6 +255,7 @@ Receipt rules (checks on my messages, "Read by"):
 message.created | message.updated | message.deleted | reaction.changed
 thread.updated (rootId, replyCount, lastReplyAt)   // MessageUpserted of the root: counters, name, closed state
 thread.deleted (conversationId, rootMessageId)     // ThreadDeleted: drop the replies (also-sent ones too) and the thread
+thread.subscribed (conversationId, rootMessageId, subscribed)  // ThreadSubscribed: I started or stopped following it
 conversation.read (conversationId, personId, seq)
 receipt.changed (conversationId, receipt)   // ReceiptChanged: a member's delivered and read marks, to the authors they cover
 conversation.added | conversation.removed

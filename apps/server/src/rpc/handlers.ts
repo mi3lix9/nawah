@@ -143,8 +143,8 @@ export const handlers = Effect.gen(function* () {
     "threads.list": ({ rootMessageId, beforeSeq, limit }) => messages.thread(me, rootMessageId, beforeSeq, limit),
 
     "threads.rename": ({ rootMessageId, title }) => messages.rename(me, rootMessageId, title),
-    "threads.inConversation": ({ conversationId, closed, before, limit }) =>
-      threads.inConversation(me, conversationId, closed, before, limit),
+    "threads.inConversation": ({ conversationId, closed, subscribed, before, limit }) =>
+      threads.inConversation(me, conversationId, closed, subscribed, before, limit),
     "threads.close": ({ rootMessageId }) => threads.setClosed(me, rootMessageId, true),
     "threads.reopen": ({ rootMessageId }) => threads.setClosed(me, rootMessageId, false),
     "threads.delete": ({ rootMessageId }) =>
@@ -152,6 +152,7 @@ export const handlers = Effect.gen(function* () {
         .conversationOf(rootMessageId)
         .pipe(Effect.flatMap((c) => inConversation(c).DeleteThread({ actor: me, rootMessageId }).pipe(dieCluster))),
     "threads.markRead": ({ rootMessageId }) => threads.markRead(me, rootMessageId),
+    "threads.subscribe": ({ rootMessageId, on }) => threads.subscribe(me, rootMessageId, on),
 
     "inbox.list": ({ beforeCreatedAt, limit }) => inbox.list(me, beforeCreatedAt, limit),
     "inbox.markRead": ({ ids }) => inbox.markRead(me, ids),

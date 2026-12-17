@@ -69,8 +69,12 @@ export const Message = Schema.Struct({
 })
 export type Message = typeof Message.Type
 
-/** A thread as the Threads list and the rooms sidebar show it: its root, and whether it has replies I haven't read. */
-export const ThreadSummary = Schema.Struct({ root: Message, unread: Schema.Boolean })
+/**
+ * A thread as the Threads list and the rooms sidebar show it: its root, whether it has replies I haven't read,
+ * and whether I follow it (Discord-style: posting in it or being @mentioned there follows it; only followed
+ * threads show in the sidebar and count as unread).
+ */
+export const ThreadSummary = Schema.Struct({ root: Message, unread: Schema.Boolean, subscribed: Schema.Boolean })
 export type ThreadSummary = typeof ThreadSummary.Type
 
 /** Where a page of `threads.inConversation` stops: the last thread shown. */
