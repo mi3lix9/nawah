@@ -678,7 +678,7 @@ describe("FakeDb forward (SPEC decision 13)", () => {
   })
 
   it("hides the sender, and a resend with the same key returns the first copies", () => {
-    const { d, b, one } = setup()
+    const { d, a, b, one } = setup()
     const input = { messageIds: [one.id], toConversationId: b, hideSender: true, clientId: "fwd-0003" }
     const out = d.forward(input)
     assert.isNull(out[0]!.forwardedFrom)

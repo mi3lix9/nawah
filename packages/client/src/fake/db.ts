@@ -433,13 +433,15 @@ export class FakeDb {
     hideSender: boolean
     clientId: string
   }) {
-    const first = this.forwardedByClientId.get(input.clientId)
-    if (first) return first.map((m) => this.read(this.find(m.id) ?? m))
     const target = this.conversation(input.toConversationId)
+    const key = `${target.id}:${input.clientId}`
+    const first = this.forwardedByClientId.get(key)
+    if (first) return first.map((m) => this.read(this.find(m.id) ?? m))
     const sources = input.messageIds.map((messageId) => {
       const { m } = this.owned(messageId)
       if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
-      if (m.kind !== "text" && m.kind !== "bot-reply") throw new FakeError("Invalid", "This message can't be forwarded")
+      if ((m.kind !== "text" && m.kind !== "bot-reply") || m.streaming)
+        throw new FakeError("Invalid", "This message can't be forwarded")
       return m
     })
     const copies = sources.map((m) => {
@@ -449,10 +451,14 @@ export class FakeDb {
         body: m.body,
         threadRootId: null,
       })
-      // replace() pushes the labelled copy live.
-      return this.replace({ ...copy, forwardedFrom: input.hideSender ? null : (m.forwardedFrom ?? m.authorId) })
+      // replace() pushes the labelled copy live; a copy mentions no one (the server's rule).
+      return this.replace({
+        ...copy,
+        mentions: [],
+        forwardedFrom: input.hideSender ? null : (m.forwardedFrom ?? m.authorId),
+      })
     })
-    this.forwardedByClientId.set(input.clientId, copies)
+    this.forwardedByClientId.set(key, copies)
     this.participants.get(target.id)!.set(this.meId, copies.at(-1)!.seq)
     this.emitHomeFor(target.id)
     return copies

@@ -44,7 +44,7 @@ A Bot is an agent on its owner's computer. It can do what the owner's T3 project
 | Protection | Detail |
 |---|---|
 | Rendering | Message bodies are text with links, never HTML |
-| Rate limit | 20 messages per 10 seconds per person per conversation |
+| Rate limit | 20 messages per 10 seconds per person per conversation. One Forward counts once, though it may copy up to 100 messages |
 | CORS | Only `WEB_ORIGINS` and `t3code://app` |
 | Pagination | Every list query is paged (up to 100) and scoped to the caller |
 | Approval privacy | Command text is only in the owner's approval record. Others see "Waiting for <owner>" |

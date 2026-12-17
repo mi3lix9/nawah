@@ -613,8 +613,8 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
         [1, "one", ben!.id, ann!.id, null, null],
         [2, `two @${ann!.handle}`, ben!.id, ben!.id, null, null],
       ])
-      // Mentions are parsed again in the target.
-      expect(copies[1]!.mentions).toHaveLength(1)
+      // A copy mentions no one, so nobody is notified again (Telegram).
+      expect(copies[1]!.mentions).toEqual([])
       yield* flush
       expect(events.filter((e) => e._tag === "MessageUpserted" && e.message.forwardedFrom !== null)).toHaveLength(2)
       // Forwarding the copy again names ann, not ben.
@@ -671,13 +671,17 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
       // Not in the source conversation, nor in the target.
       expect(yield* tag(forward(outsider.id, [m.id], b!.conversationId, false))).toBe("Forbidden")
       const {
+        people: [amy],
         rooms: [other],
       } = yield* groupWith(["amy"])
       expect(yield* tag(forward(ann!.id, [m.id], other!.conversationId, false, "fwd-client-4"))).toBe("Forbidden")
       expect(yield* tag(forward(ann!.id, ["m_missing" as MessageId], b!.conversationId, false, "fwd-client-5"))).toBe(
         "NotFound",
       )
-      // Deleted, approval and bot-step messages are Invalid.
+      // In the target but not in the source: the message's conversation is not mine to read.
+      const foreign = yield* send(amy!.id, other!.conversationId, "private")
+      expect(yield* tag(forward(ben!.id, [foreign.id], b!.conversationId, false, "fwd-client-7"))).toBe("Forbidden")
+      // Deleted, streaming, approval and bot-step messages are Invalid.
       const gone = yield* send(ann!.id, a!.conversationId, "gone")
       yield* messages.delete(ann!.id, gone.id)
       expect(yield* tag(forward(ben!.id, [gone.id], b!.conversationId, false, "fwd-client-6"))).toBe("Invalid")
@@ -693,6 +697,17 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
         })
         expect(yield* tag(forward(ben!.id, [m.id, odd.id], b!.conversationId, false, `fwd-${kind}-1`))).toBe("Invalid")
       }
+      const writing = yield* messages.send({
+        conversationId: a!.conversationId,
+        authorId: ann!.id,
+        body: "half a rep",
+        clientId: null,
+        threadRootId: null,
+        alsoSentToRoom: false,
+        kind: "bot-reply",
+        streaming: true,
+      })
+      expect(yield* tag(forward(ben!.id, [writing.id], b!.conversationId, false, "fwd-client-8"))).toBe("Invalid")
       // Nothing was copied by any refused call.
       expect(yield* messages.list(ben!.id, b!.conversationId, null, 10)).toHaveLength(0)
     }),

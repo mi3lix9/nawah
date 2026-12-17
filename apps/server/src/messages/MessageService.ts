@@ -52,8 +52,8 @@ export interface SendInput {
   readonly streaming?: boolean
   /** Set by `forward`: the original author shown as "Forwarded from …". */
   readonly forwardedFrom?: MemberId | null
-  /** `forward` checks the rate once for all its copies. */
-  readonly unmetered?: boolean
+  /** A `forward` copy: the rate is checked once for all copies, and it mentions no one (Telegram: copies notify nobody). */
+  readonly forwarded?: boolean
 }
 
 export class MessageService extends Context.Service<
@@ -193,7 +193,7 @@ export class MessageService extends Context.Service<
           const dup = yield* findDup(input.conversationId, input.authorId, input.clientId)
           if (dup) return dup
         }
-        if (isPerson && !input.unmetered) yield* checkRate(`${input.conversationId}:${input.authorId}`)
+        if (isPerson && !input.forwarded) yield* checkRate(`${input.conversationId}:${input.authorId}`)
 
         let rootAuthor: string | null = null
         let threadStarts = false
@@ -253,7 +253,10 @@ export class MessageService extends Context.Service<
                     last_main_seq = CASE WHEN ${mainFlow} THEN last_seq + 1 ELSE last_main_seq END
                 WHERE id = ${input.conversationId} RETURNING last_seq AS seq`) as [{ seq: number }]
               // Page source ("@media" in CSS) is not prose: it mentions nobody.
-              const mentions = input.kind === "bot-html" ? [] : yield* resolveMentions(input.conversationId, input.body)
+              const mentions =
+                input.kind === "bot-html" || input.forwarded
+                  ? []
+                  : yield* resolveMentions(input.conversationId, input.body)
               const id = newId("m") as MessageId
               const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, mentions,
@@ -382,7 +385,7 @@ export class MessageService extends Context.Service<
             const row = yield* byId(id).pipe(Effect.catchTag("SqlError", Effect.die))
             yield* conversations.require(row.conversationId as ConversationId, me)
             if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
-            if (row.kind !== "text" && row.kind !== "bot-reply")
+            if ((row.kind !== "text" && row.kind !== "bot-reply") || row.streaming)
               return yield* new Invalid({ message: "This message can't be forwarded" })
             return row
           }),
@@ -397,7 +400,7 @@ export class MessageService extends Context.Service<
             threadRootId: null,
             alsoSentToRoom: false,
             forwardedFrom: hideSender ? null : ((row.forwardedFrom ?? row.authorId) as MemberId),
-            unmetered: true,
+            forwarded: true,
           }),
         )
       })
