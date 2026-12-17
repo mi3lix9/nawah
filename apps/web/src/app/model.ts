@@ -177,7 +177,6 @@ export const Ui = Schema.Struct({
   /** Why the last picked photo was refused. */
   wallpaperError: Schema.NullOr(Schema.String),
   /** The room search in a Group card, for that Group only. */
-  roomFilter: Schema.NullOr(Schema.Struct({ groupId: Schema.String, text: Schema.String })),
   /** The Paste theme JSON box, while open; its error. */
   themePaste: Schema.NullOr(Schema.String),
   themeError: Schema.NullOr(Schema.String),
@@ -204,11 +203,16 @@ export const Ui = Schema.Struct({
   listWidth: Schema.Number,
   /** Keep the chat list open on every page; otherwise it shrinks to a rail of avatars when a page opens. */
   listPinned: Schema.Boolean,
+  /** The chat list kept open beside a multi-room Group's rooms (this session only; closed by default). */
+  groupListOpen: Schema.Boolean,
   dragging: Schema.Boolean,
   threadWidth: Schema.Number,
   /** While dragging the thread panel's edge: where the drag started, and the window's right edge. */
   threadDrag: Schema.NullOr(Schema.Struct({ x: Schema.Number, width: Schema.Number })),
   listFilter: Schema.String,
+  /** Which chats the list shows, and whether its filter menu is open. */
+  listKind: Schema.Literals(["all", "unread", "people", "groups", "bots"]),
+  listKindMenu: Schema.Boolean,
   /** conversation ids I sent a typing ping for in the last few seconds */
   typingSent: Schema.Array(Schema.String),
   /** The Set a status draft; `dnd` saves with it. */
@@ -364,7 +368,6 @@ export const initialUi = (
   chatTheme,
   wallpaperImage: null,
   wallpaperError: null,
-  roomFilter: null,
   themePaste: null,
   themeError: null,
   profileName: null,
@@ -378,10 +381,13 @@ export const initialUi = (
   locale,
   listWidth,
   listPinned,
+  groupListOpen: false,
   dragging: false,
   threadWidth,
   threadDrag: null,
   listFilter: "",
+  listKind: "all",
+  listKindMenu: false,
   typingSent: [],
   status: { emoji: "", text: "", clearAfter: "never", dnd: false },
   accountMenu: false,

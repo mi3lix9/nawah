@@ -47,8 +47,11 @@ export const roomsShown = (model: Model) => {
 /** The chat list's rail: avatars only, centered (8 + 8 + 40 + 8 + 8), Discord's width. */
 export const RAIL_WIDTH = 72
 
-/** On a wide screen the chat list shrinks to its rail whenever a page other than the list itself is open, unless pinned. */
-export const listCollapsed = (model: Model) => !model.mobile && !model.ui.listPinned && model.route._tag !== "Home"
+/** Whether the chat list is kept open here: a multi-room Group has its own toggle, closed by default. */
+export const listKeptOpen = (model: Model) => (roomsShown(model) ? model.ui.groupListOpen : model.ui.listPinned)
+
+/** On a wide screen the chat list shrinks to its rail whenever a page other than the list itself is open, unless kept open. */
+export const listCollapsed = (model: Model) => !model.mobile && !listKeptOpen(model) && model.route._tag !== "Home"
 
 /** The width the chat list takes in the layout. */
 export const listShownWidth = (model: Model) => (listCollapsed(model) ? RAIL_WIDTH : model.ui.listWidth)

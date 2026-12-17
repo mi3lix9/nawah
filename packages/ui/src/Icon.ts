@@ -4,6 +4,8 @@ import type { Html } from "effect/ui/html"
 const paths = {
   back: ["M19 12H5", "M12 19l-7-7 7-7"],
   plus: ["M12 5v14", "M5 12h14"],
+  filter: ["M3 6h18", "M7 12h10", "M10 18h4"],
+  compose: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z", "M12 7v6", "M9 10h6"],
   hash: ["M4 9h16", "M4 15h16", "M10 3L8 21", "M16 3l-2 18"],
   chat: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"],
   inbox: [

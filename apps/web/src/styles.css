@@ -336,9 +336,6 @@ button:not(:disabled) {
 .group-card {
   display: contents;
 }
-.group-card-head {
-  display: none;
-}
 @media (max-width: 767px) {
   .group-card-body {
     display: contents;
@@ -361,9 +358,6 @@ button:not(:disabled) {
     box-shadow:
       0 0 0 1px var(--glass-border),
       var(--glass-shadow);
-  }
-  .group-card-head {
-    display: block;
   }
   .group-card-body {
     display: flex;

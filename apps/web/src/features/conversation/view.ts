@@ -96,7 +96,7 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
             h.div
               .class("min-w-0")
               .children(
-                RoomCrumbs(h, model, room?.name ?? t("room")),
+                RoomCrumbs(h, room?.name ?? t("room")),
                 h.p
                   .attr("dir", "auto")
                   .class("truncate text-xs text-[var(--muted)]")

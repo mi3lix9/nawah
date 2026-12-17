@@ -17,7 +17,7 @@ import { MembersPanel } from "../features/conversation/members.ts"
 import { BotThreadsPage, BotThreadsSidebar, isBotThreads } from "../features/bot/chat.ts"
 import { botOfChat } from "../features/bot/mode.ts"
 import { BottomBar, HomeList } from "./HomeList.ts"
-import { GroupCardHead, RoomsSidebar } from "./RoomsSidebar.ts"
+import { RoomsSidebar } from "./RoomsSidebar.ts"
 import { t } from "../i18n.ts"
 
 type H = Html.H<Message>
@@ -163,20 +163,19 @@ export const view = (h: H, model: Model) => {
   // The wallpaper fills the window behind every pane; pages that aren't a chat sit on one card over it (desktop).
   const plainPage = ["Inbox", "Settings", "SettingsPage", "Me", "Join"].includes(route._tag)
   // The rail and a second column as one glass card (desktop); on the phone the card steps aside (display: contents).
-  const card = (head: View.Input<Message>, side: View.Input<Message>) =>
-    h.div.class("group-card enter-slide").children(head, h.div.class("group-card-body").children(listPanes, side))
+  const card = (side: View.Input<Message>) =>
+    h.div.class("group-card enter-slide").children(h.div.class("group-card-body").children(listPanes, side))
 
   return h.div.class("chat-wallpaper flex h-full min-h-0 flex-col").children(
     h.div
       .attr("data-show", mobilePane(model, multiRoom))
       .class("flex min-h-0 flex-1", (model.ui.dragging || model.ui.threadDrag) && "cursor-col-resize select-none")
       .children(
-        // A Group open: the rail and its rooms are one glass card, the Group's name across its top (Telegram's
-        // forum view). On the phone the card steps aside (display: contents) and the panes stack as before.
+        // A Group open: the rail and its rooms are one glass card, the Group's name atop the rooms column.
+        // On the phone the card steps aside (display: contents) and the panes stack as before.
         multiRoom && group
-          ? // A Group: its name across the card's top (Telegram's forum view), its rooms beside the rail.
+          ? // A Group: its rooms beside the rail.
             card(
-              GroupCardHead(h, model, group),
               h.aside
                 .attrs({ "aria-label": t("groupRooms", { name: group.group.name }), "data-pane": "rooms" })
                 .class("flex min-h-0 w-64 shrink-0 flex-col max-md:bg-[var(--glass-bg)] max-md:backdrop-blur-xl")
@@ -185,7 +184,6 @@ export const view = (h: H, model: Model) => {
           : botThreads
             ? // A threads-mode Bot chat: its threads beside the rail (desktop; the phone shows them in the main pane).
               card(
-                null,
                 h.aside
                   .attrs({
                     "aria-label": t("botChat.threadsOf", {
@@ -199,7 +197,6 @@ export const view = (h: H, model: Model) => {
             : settings
               ? // Settings: its sections beside the rail; the page is the card on the end side.
                 card(
-                  null,
                   h.aside
                     .attrs({ "aria-label": t("tabs.settings"), "data-pane": "rooms" })
                     .class("flex min-h-0 w-64 shrink-0 flex-col max-md:bg-[var(--bg)]")
@@ -238,6 +235,14 @@ export const view = (h: H, model: Model) => {
             .on("pointermove", ({ x }) => Message.DraggedThreadEdge({ x: fromStart(x) }))
             .on("pointerup", Message.EndedThreadDrag())
         : null,
+    // The sidebar's glass (backdrop-filter) clips its menus' own click-away layer to the sidebar, so a click on the
+    // rest of the window closes them here, under the sidebar (z-20).
+    model.ui.listKindMenu || model.ui.accountMenu
+      ? h.div
+          .attrs({ "aria-hidden": "true", "data-menu-scrim": "" })
+          .class("fixed inset-0 z-[15]")
+          .on("click", model.ui.listKindMenu ? Message.ToggledListKindMenu() : Message.ClosedAccountMenu())
+      : null,
     SheetView(h, model),
     NewDialog(h, model),
     model.ui.toast ? Toast(h, { text: model.ui.toast.text, onClose: Message.ClickedDismissToast() }) : null,

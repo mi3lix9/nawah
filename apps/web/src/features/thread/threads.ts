@@ -191,65 +191,68 @@ export const SidebarThreads = (h: H, model: Model, view: GroupView, r: RoomWithU
   const rest = all.length - shown.length
   // The sidebar loads one page of SIDEBAR_LOAD; beyond it the count is "20+" until the Threads list loads more.
   const capped = all.length >= SIDEBAR_LOAD && model.ui.threadsPanel?.conversationId !== r.room.conversationId
-  return h.ul
-    .attr("aria-label", t("threads.of", { room: r.room.name }))
-    .class("mb-0.5")
-    .children(
-      shown.map((m, i) => {
-        const fresh = unread(model, m)
-        const current = model.ui.threadRootId === m.id
-        return h.li
-          .key(m.id)
-          .class("relative")
-          .children(
-            Connector(h, i === shown.length - 1 && rest === 0),
-            h.button
-              .attrs({
-                type: "button",
-                "aria-current": current ? "true" : undefined,
-                "aria-label": [threadName(m), fresh ? t("common.unread") : null].filter(Boolean).join(", "),
-              })
-              .class(
-                "me-2 ms-[44px] flex w-[calc(100%-52px)] items-center rounded-lg px-2 py-1 text-start text-[14px] transition hover:bg-[var(--hover)]",
-                current && "bg-[var(--selected)] hover:bg-[var(--selected)]",
-                fresh && "font-semibold",
-                fresh || current ? "text-[var(--ink)]" : "text-[var(--muted)]",
-              )
-              .on("click", Message.ClickedThreadRow({ groupId: view.group.id, roomId: r.room.id, rootId: m.id }))
-              .children(
-                h.span
-                  .attr("dir", "auto")
-                  .class("min-w-0 flex-1 truncate")
-                  .children(threadName(m) || t("title.thread")),
-                fresh
-                  ? h.span.attr("aria-hidden", "true").class("ms-2 h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]")
-                  : null,
-              ),
-          )
-      }),
-      rest > 0
-        ? h.li
-            .key("more")
-            .class("relative")
+  return (
+    h.ul
+      .attr("aria-label", t("threads.of", { room: r.room.name }))
+      // A small gap under the room, and between threads, so a highlighted one doesn't touch its neighbours.
+      .class("mt-1 mb-0.5")
+      .children(
+        shown.map((m, i) => {
+          const fresh = unread(model, m)
+          const current = model.ui.threadRootId === m.id
+          return h.li
+            .key(m.id)
+            .class("relative py-px")
             .children(
-              Connector(h, true),
+              Connector(h, i === shown.length - 1 && rest === 0),
               h.button
-                .attr("type", "button")
+                .attrs({
+                  type: "button",
+                  "aria-current": current ? "true" : undefined,
+                  "aria-label": [threadName(m), fresh ? t("common.unread") : null].filter(Boolean).join(", "),
+                })
                 .class(
-                  "me-2 ms-[44px] flex w-[calc(100%-52px)] items-center rounded-lg px-2 py-1 text-start text-xs text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
+                  "me-2 ms-[44px] flex w-[calc(100%-52px)] items-center rounded-lg px-2 py-1 text-start text-[14px] transition hover:bg-[var(--hover)]",
+                  current && "bg-[var(--selected)] hover:bg-[var(--selected)]",
+                  fresh && "font-semibold",
+                  fresh || current ? "text-[var(--ink)]" : "text-[var(--muted)]",
                 )
-                .on(
-                  "click",
-                  Message.ClickedMoreThreads({
-                    groupId: view.group.id,
-                    roomId: r.room.id,
-                    conversationId: r.room.conversationId,
-                  }),
-                )
-                .children(t("threads.more", { count: capped ? `${rest}+` : rest })),
+                .on("click", Message.ClickedThreadRow({ groupId: view.group.id, roomId: r.room.id, rootId: m.id }))
+                .children(
+                  h.span
+                    .attr("dir", "auto")
+                    .class("min-w-0 flex-1 truncate")
+                    .children(threadName(m) || t("title.thread")),
+                  fresh
+                    ? h.span.attr("aria-hidden", "true").class("ms-2 h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]")
+                    : null,
+                ),
             )
-        : null,
-    )
+        }),
+        rest > 0
+          ? h.li
+              .key("more")
+              .class("relative py-px")
+              .children(
+                Connector(h, true),
+                h.button
+                  .attr("type", "button")
+                  .class(
+                    "me-2 ms-[44px] flex w-[calc(100%-52px)] items-center rounded-lg px-2 py-1 text-start text-xs text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
+                  )
+                  .on(
+                    "click",
+                    Message.ClickedMoreThreads({
+                      groupId: view.group.id,
+                      roomId: r.room.id,
+                      conversationId: r.room.conversationId,
+                    }),
+                  )
+                  .children(t("threads.more", { count: capped ? `${rest}+` : rest })),
+              )
+          : null,
+      )
+  )
 }
 
 // ---- thread panel -----------------------------------------------------------------

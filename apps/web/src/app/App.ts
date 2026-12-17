@@ -92,6 +92,7 @@ import {
   mentionsBot,
   openConversationId,
   rootOf,
+  roomsShown,
   threadName,
   typeAnswer,
   unknownApprovals,
@@ -615,7 +616,10 @@ export const App = Html.component({
       return $.set(p.model).run(...cmds, ...p.cmds)
     },
     ChangedListFilter: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, listFilter: value }) }),
+    ToggledListKindMenu: ($) => $.evolve({ ui: (u) => ({ ...u, listKindMenu: !u.listKindMenu }) }),
+    PickedListKind: ($, { kind }) => $.evolve({ ui: (u) => ({ ...u, listKind: kind, listKindMenu: false }) }),
     ToggledListPinned: ($) => {
+      if (roomsShown($.model)) return $.evolve({ ui: (u) => ({ ...u, groupListOpen: !u.groupListOpen }) })
       const pinned = !$.model.ui.listPinned
       return $.evolve({ ui: (u) => ({ ...u, listPinned: pinned }) }).run(C.SaveListPinned.make({ pinned }))
     },
@@ -659,6 +663,7 @@ export const App = Html.component({
       if (u.membersPeek) return $.evolve({ ui: { ...u, membersPeek: false } })
       if (u.emoji) return $.evolve({ ui: { ...u, emoji: null } })
       if (u.photoMenu) return $.evolve({ ui: { ...u, photoMenu: false } })
+      if (u.listKindMenu) return $.evolve({ ui: { ...u, listKindMenu: false } })
       if (u.fullEditor) return $.evolve({ ui: { ...u, fullEditor: null } })
       if (u.sheet) return $.evolve({ ui: { ...u, sheet: null } })
       if (u.newOpen) return $.evolve({ ui: { ...u, newOpen: false } })
@@ -1621,7 +1626,6 @@ export const App = Html.component({
       $.evolve({ ui: (u) => ({ ...u, wallpaperImage: image, wallpaperError: null }) }).run(
         C.SaveWallpaperImage.make({ image }),
       ),
-    ChangedRoomFilter: ($, { groupId, text }) => $.evolve({ ui: (u) => ({ ...u, roomFilter: { groupId, text } }) }),
     FailedWallpaperImage: ($, { reason }) => $.evolve({ ui: (u) => ({ ...u, wallpaperError: reason }) }),
     RemovedWallpaperImage: ($) =>
       $.evolve({ ui: (u) => ({ ...u, wallpaperImage: null, wallpaperError: null }) }).run(

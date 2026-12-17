@@ -69,6 +69,8 @@ const ShellMessages = {
     connectors: Schema.Array(Connector),
   },
   ChangedListFilter: { value: Schema.String },
+  ToggledListKindMenu: {},
+  PickedListKind: { kind: Schema.Literals(["all", "unread", "people", "groups", "bots"]) },
   ToggledListPinned: {},
   StartedListDrag: {},
   DraggedListEdge: { width: Schema.Number },
@@ -274,7 +276,6 @@ const MeMessages = {
   LoadedWallpaperImage: { image: Schema.String },
   FailedWallpaperImage: { reason: Schema.String },
   RemovedWallpaperImage: {},
-  ChangedRoomFilter: { groupId: Schema.String, text: Schema.String },
   /** The system light/dark setting changed (only followed in "system"). */
   ChangedSystemScheme: { dark: Schema.Boolean },
   ToggledThemePaste: {},
