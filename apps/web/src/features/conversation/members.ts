@@ -305,15 +305,15 @@ export const MembersPanel = (h: H, model: Model) => {
   ]
 }
 
-/** A member of the open Room (or any loaded conversation) by id, as a panel row. */
+/** A member of the open Room (or any loaded conversation) by id, as a panel row; the role is the open Room's Group's. */
 export const memberRow = (model: Model, id: string): MemberRow | null => {
   const room = openRoom(model)
+  const groupId = room?.conversation.groupId
+  const roles = groupId ? (model.store.groups[groupId]?.members ?? []) : []
   const views = [...(room ? [room] : []), ...Object.values(model.store.conversations)]
   for (const view of views) {
     const p = view.members.people.find((m) => sameId(m.person.id, id))
     if (p) {
-      const groupId = view.conversation.groupId
-      const roles = groupId ? (model.store.groups[groupId]?.members ?? []) : []
       const role = roles.find((r) => sameId(r.memberId, id))?.role ?? "member"
       return { kind: "person", p, role, presence: presenceOf(model.store, p) }
     }

@@ -519,6 +519,8 @@ export const App = Html.component({
           readBy: null,
           membersPeek: false,
           memberCard: null,
+          // A hover delay still running would bring the card back on the new page.
+          senderHover: $.model.ui.senderHover + 1,
           search: null,
           // The divider stays while I'm in the conversation (a Conversation → Room redirect included).
           unread: $.model.ui.unread?.conversationId === open ? $.model.ui.unread : null,
@@ -1502,10 +1504,10 @@ export const App = Html.component({
       const ui = { ...$.model.ui, search: $.model.mobile ? null : { ...s, open: false } }
       if (m.threadRootId !== null && !m.alsoSentToRoom) {
         const rootId = m.threadRootId
-        return $.set({ ...$.model, ui: { ...ui, threadRootId: rootId, menuFor: null, memberCard: null } }).run(
-          C.OpenThread.make({ rootId }),
-          C.RevealMessage.make({ messageId, pane: "thread" }),
-        )
+        return $.set({
+          ...$.model,
+          ui: { ...ui, threadRootId: rootId, menuFor: null, memberCard: null, senderHover: ui.senderHover + 1 },
+        }).run(C.OpenThread.make({ rootId }), C.RevealMessage.make({ messageId, pane: "thread" }))
       }
       const list = $.model.store.messages[m.conversationId] ?? []
       const oldest = list[0]?.seq ?? Number.MAX_SAFE_INTEGER

@@ -171,6 +171,16 @@ describe("members panel: who's here", () => {
     assert.isNull(s.model.ui.memberCard)
   })
 
+  it("leaving the page before the hover delay ends never shows the card there", () => {
+    const s = start()
+    s.send(Message.HoveredSender({ memberId: "p_cy", x: 300, y: 200 }))
+    const show = ran(s, "SenderHoverDelay")[0] as { token: number; memberId: string; x: number; y: number }
+    s.keepPending(C.SenderHoverDelay)
+    s.send(Message.ChangedRoute({ route: AppRoute.Home() }))
+    s.resolve(C.SenderHoverDelay, Message.ElapsedSenderHover(show))
+    assert.isNull(s.model.ui.memberCard)
+  })
+
   it("a sender's click opens their profile and closes the hover card", () => {
     const s = start()
     s.send(Message.HoveredSender({ memberId: "p_cy", x: 300, y: 200 }))
