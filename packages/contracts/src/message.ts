@@ -50,6 +50,8 @@ export const Message = Schema.Struct({
   alsoSentToRoom: Schema.Boolean,
   /** A reply to one message, quoted above the body, in the same flow (main flow or one thread). */
   replyTo: Schema.NullOr(ReplyTo),
+  /** A forwarded copy's original author ("Forwarded from …"); null when forwarded with the sender hidden. Missing from older servers. */
+  forwardedFrom: Schema.optionalKey(Schema.NullOr(MemberId)),
   mentions: Schema.Array(Mention),
   reactions: Schema.Array(Reaction),
   /** For a thread root: replies and the last reply time. */

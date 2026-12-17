@@ -129,6 +129,7 @@ export const fakeHandlers = (db: FakeDb) =>
       "messages.send": (input) => run(() => db.send(input)),
       "messages.edit": ({ messageId, body }) => run(() => db.edit(messageId, body)),
       "messages.delete": ({ messageId }) => run(() => db.delete(messageId)),
+      "messages.forward": (input) => run(() => db.forward(input)),
       "messages.receipts": ({ messageId }) => run(() => db.messageReceipts(messageId)),
       "messages.react": ({ messageId, emoji, on }) => run(() => db.reactTo(messageId, emoji, on)),
       "threads.list": ({ rootMessageId }) => run(() => db.thread(rootMessageId)),

@@ -236,6 +236,23 @@ export class NawahRpcs extends RpcGroup.make(
   ),
   rpc("messages.edit", { messageId: MessageId, body: MessageBody }, Message),
   rpc("messages.delete", { messageId: MessageId }, Schema.Void),
+  /**
+   * Copies messages into another conversation's main flow, in the given order (Telegram's Forward). The caller must
+   * be a participant of every source and of the target; each message must be undeleted text or a Bot reply.
+   * `hideSender` false labels each copy "Forwarded from <author>" (an already forwarded message keeps its first
+   * author); true sends plain copies. Returns the copies in order.
+   */
+  rpc(
+    "messages.forward",
+    {
+      messageIds: Schema.Array(MessageId).check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+      toConversationId: ConversationId,
+      hideSender: Schema.Boolean,
+      /** Idempotency key; a resend with the same key returns the first copies. */
+      clientId: Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(64)),
+    },
+    Schema.Array(Message),
+  ),
   /** Who has my message and since when; the author only (others get Forbidden). */
   rpc("messages.receipts", { messageId: MessageId }, Schema.Array(MessageReceipt)),
   rpc("messages.react", { messageId: MessageId, emoji: Emoji, on: Schema.Boolean }, Message),
