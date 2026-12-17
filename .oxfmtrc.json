@@ -1,5 +1,9 @@
 {
   "semi": false,
   "printWidth": 120,
-  "ignorePatterns": ["specs/**", "*.md"]
+  "ignorePatterns": [
+    "specs/**",
+    "*.md",
+    "apps/mobile/assets/onboarding/*.json"
+  ]
 }
