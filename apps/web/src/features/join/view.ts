@@ -1,15 +1,16 @@
-import { Avatar, Button, colorFor } from "@nawah/ui"
+import { Avatar, Button, colorFor, intlTag } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
+import { t } from "../../i18n.ts"
 
 type H = Html.H<Message>
 
 export const JoinView = (h: H, model: Model, code: string) => {
   const { preview, error } = model.ui.join
   return h.section
-    .attr("aria-label", "Join a Group")
+    .attr("aria-label", t("joinGroup"))
     .class("flex flex-1 items-center justify-center p-5")
     .children(
       h.div
@@ -19,15 +20,15 @@ export const JoinView = (h: H, model: Model, code: string) => {
         .children(
           error
             ? [
-                h.h1.class("text-xl font-bold").children("This invite doesn't work"),
+                h.h1.class("text-xl font-bold").children(t("inviteBroken")),
                 h.p.attr("role", "alert").class("text-sm text-[var(--muted)]").children(error),
                 h.a
                   .attr("href", AppRoute.Home.href())
                   .class("text-sm font-semibold text-[var(--accent)]")
-                  .children("Back to chats"),
+                  .children(t("backToChats")),
               ]
             : !preview
-              ? h.p.attr("role", "status").class("text-sm text-[var(--muted)]").children("Loading the invite…")
+              ? h.p.attr("role", "status").class("text-sm text-[var(--muted)]").children(t("loadingInvite"))
               : [
                   Avatar(h, {
                     name: preview.group.name,
@@ -35,18 +36,19 @@ export const JoinView = (h: H, model: Model, code: string) => {
                     shape: "square",
                     size: 72,
                   }),
-                  h.p.class("text-sm text-[var(--muted)]").children("You're invited to"),
-                  h.h1.class("text-2xl font-bold").children(preview.group.name),
-                  h.p
-                    .class("text-sm text-[var(--muted)]")
-                    .children(
-                      `${preview.memberCount} member${preview.memberCount === 1 ? "" : "s"} · invite expires ${new Date(preview.expiresAt).toLocaleDateString()}`,
-                    ),
+                  h.p.class("text-sm text-[var(--muted)]").children(t("invitedTo")),
+                  h.h1.attr("dir", "auto").class("text-2xl font-bold").children(preview.group.name),
+                  h.p.class("text-sm text-[var(--muted)]").children(
+                    t("inviteMeta", {
+                      members: t("members", { count: preview.memberCount }),
+                      date: new Date(preview.expiresAt).toLocaleDateString(intlTag()),
+                    }),
+                  ),
                   Button(h, "primary")
                     .class("mt-2 w-full")
                     .disabled(model.ui.busy.includes(Busy.join))
                     .on("click", Message.ClickedJoin({ code }))
-                    .children("Join Group"),
+                    .children(t("joinButton")),
                 ],
         ),
     )

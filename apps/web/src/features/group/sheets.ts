@@ -7,6 +7,7 @@ import { AppRoute } from "../../app/route.ts"
 import { botDot, botStateWords, presenceOf, presenceWords } from "../../app/select.ts"
 import { CommandBox } from "../me/view.ts"
 import { GroupAvatar } from "./photo.ts"
+import { t } from "../../i18n.ts"
 
 type H = Html.H<Message>
 
@@ -18,17 +19,15 @@ const Header = (h: H, title: string) =>
     .class("flex items-center justify-between border-b border-[var(--rule)] px-5 py-3")
     .children(
       h.h2.class("text-lg font-semibold").children(title),
-      IconButton(h, { label: "Close", icon: "close" }).on("click", Message.ClosedSheet()),
+      IconButton(h, { label: t("close"), icon: "close" }).on("click", Message.ClosedSheet()),
     )
-
-const roleWords = { owner: "Owner", admin: "Admin", member: "Member" } as const
 
 const MemberRow = (
   h: H,
   name: string,
   avatar: View.Input<Message>,
-  sub: string,
-  role: string | undefined,
+  sub: View.Input<Message>,
+  role: "owner" | "admin" | "member" | undefined,
   extra?: View.Input<Message>,
 ) =>
   h.li
@@ -39,35 +38,34 @@ const MemberRow = (
       h.span
         .class("min-w-0 flex-1")
         .children(
-          h.span.class("flex items-center gap-1.5 font-medium").children(name, extra ?? null),
+          h.span
+            .class("flex items-center gap-1.5 font-medium")
+            .children(h.span.attr("dir", "auto").children(name), extra ?? null),
           h.span.class("block truncate text-xs text-[var(--muted)]").children(sub),
         ),
       role
         ? h.span
             .class(
               "rounded-md px-1.5 py-0.5 text-xs font-semibold",
-              role === "Member" ? "text-[var(--muted)]" : "bg-[var(--accent-soft)] text-[var(--accent)]",
+              role === "member" ? "text-[var(--muted)]" : "bg-[var(--accent-soft)] text-[var(--accent)]",
             )
-            .children(role)
+            .children(t(`role.${role}`))
         : null,
     )
 
 const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSettings" }>) => {
   const view = model.store.groups[s.groupId]
-  if (!view) return h.p.attr("role", "status").class("p-5 text-sm text-[var(--muted)]").children("Loading…")
+  if (!view) return h.p.attr("role", "status").class("p-5 text-sm text-[var(--muted)]").children(t("loading"))
   const canEdit = view.me.role !== "member"
-  const roleOf = (id: string) => {
-    const role = view.members.find((m) => m.memberId === id)?.role
-    return role ? roleWords[role] : undefined
-  }
+  const roleOf = (id: string) => view.members.find((m) => m.memberId === id)?.role
   const name = s.name.trim()
   const hasPhoto = view.group.photoUpdatedAt !== null
   return h.div.class("flex flex-col gap-5 p-5").children(
     h.section
-      .attr("aria-label", "Photo")
+      .attr("aria-label", t("photo"))
       .class("flex items-center gap-4")
       .children(
-        GroupAvatar(h, model, view.group, 72, `${view.group.name} photo`),
+        GroupAvatar(h, model, view.group, 72, t("groupPhoto", { name: view.group.name })),
         canEdit
           ? h.div.class("flex flex-wrap gap-2").children(
               h.label
@@ -75,7 +73,7 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
                   "inline-flex h-9 cursor-pointer items-center rounded-full border border-[var(--rule-strong)] px-4 text-sm font-semibold hover:bg-[var(--hover)] focus-within:outline-2 focus-within:outline-[var(--accent)]",
                 )
                 .children(
-                  "Change photo",
+                  t("changePhoto"),
                   h.input
                     .attrs({ type: "file", accept: "image/*" })
                     .class("sr-only")
@@ -83,7 +81,7 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
                     .on("change", ({ files }) => Message.PickedGroupPhoto({ files })),
                 ),
               hasPhoto
-                ? Button(h, "ghost").class("h-9").on("click", Message.ClickedRemovePhoto()).children("Remove photo")
+                ? Button(h, "ghost").class("h-9").on("click", Message.ClickedRemovePhoto()).children(t("removePhoto"))
                 : null,
             )
           : null,
@@ -95,28 +93,28 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
           .on("submit", Message.SubmittedGroupName(), { preventDefault: true })
           .children(
             h.label.class("flex flex-1 flex-col gap-1 text-sm font-medium").children(
-              "Name",
+              t("name"),
               h.input
-                .attrs({ "aria-label": "Group name", maxlength: "80" })
+                .attrs({ "aria-label": t("groupName"), maxlength: "80", dir: "auto" })
                 .class(field)
                 .value(s.name)
                 .on("input", ({ value }) => Message.ChangedGroupName({ value })),
             ),
             Button(h, "primary")
-              .attrs({ type: "submit", "aria-label": "Save name" })
+              .attrs({ type: "submit", "aria-label": t("saveName") })
               .disabled(
                 name === "" || name.length > 80 || name === view.group.name || model.ui.busy.includes(Busy.saveGroup),
               )
-              .children("Save"),
+              .children(t("save")),
           )
       : h.div.children(
-          h.p.class("text-sm font-medium text-[var(--muted)]").children("Name"),
-          h.p.class("text-[17px] font-semibold").children(view.group.name),
+          h.p.class("text-sm font-medium text-[var(--muted)]").children(t("name")),
+          h.p.attr("dir", "auto").class("text-[17px] font-semibold").children(view.group.name),
         ),
-    h.section.attr("aria-label", "Members").children(
-      h.h3.class("mb-1 text-sm font-semibold").children("Members"),
+    h.section.attr("aria-label", t("membersTitle")).children(
+      h.h3.class("mb-1 text-sm font-semibold").children(t("membersTitle")),
       !s.members
-        ? h.p.attr("role", "status").class("text-sm text-[var(--muted)]").children("Loading…")
+        ? h.p.attr("role", "status").class("text-sm text-[var(--muted)]").children(t("loading"))
         : h.ul.class("flex flex-col").children(
             s.members.people.map((p) =>
               MemberRow(
@@ -128,7 +126,10 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
                   size: 36,
                   dot: presenceOf(model.store, p),
                 }),
-                `@${p.person.handle} · ${presenceWords(presenceOf(model.store, p))}`,
+                [
+                  h.span.attr("dir", "ltr").children(`@${p.person.handle}`),
+                  ` · ${presenceWords(presenceOf(model.store, p))}`,
+                ],
                 roleOf(p.person.id),
               ),
             ),
@@ -143,7 +144,10 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
                   size: 36,
                   dot: botDot(model.store, b),
                 }),
-                `@${b.bot.handle} · ${botStateWords(b.status.state, b.status.detail)}`,
+                [
+                  h.span.attr("dir", "ltr").children(`@${b.bot.handle}`),
+                  ` · ${botStateWords(b.status.state, b.status.detail)}`,
+                ],
                 roleOf(b.bot.id),
                 BotBadge(h),
               ),
@@ -155,27 +159,27 @@ const GroupSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "GroupSetti
 
 const titleOf = (s: Sheet) =>
   s._tag === "Invite"
-    ? "Invite people"
+    ? t("invitePeople")
     : s._tag === "AddRoom"
-      ? "Add room"
+      ? t("addRoom")
       : s._tag === "AddBot"
-        ? "Add Bot"
+        ? t("addBot")
         : s._tag === "GroupSettings"
-          ? "Group settings"
+          ? t("groupSettings")
           : s._tag === "ConfirmRevoke"
-            ? `Revoke ${s.name}?`
-            : "Bot settings"
+            ? t("revokeQ", { name: s.name })
+            : t("botSettings")
 
 const body = (h: H, model: Model, s: Sheet) => {
   switch (s._tag) {
     case "ConfirmRevoke":
       return h.div.class("flex flex-col gap-4 p-5").children(
-        h.p.class("text-sm text-[var(--ink-2)]").children("Its Bots stop answering until you connect it again."),
+        h.p.class("text-sm text-[var(--ink-2)]").children(t("revokeBody")),
         h.div.class("flex justify-end gap-2").children(
-          Button(h, "ghost").on("click", Message.ClosedSheet()).children("Cancel"),
+          Button(h, "ghost").on("click", Message.ClosedSheet()).children(t("cancel")),
           Button(h, "danger")
             .on("click", Message.ConfirmedRevoke({ connectorId: s.connectorId }))
-            .children("Revoke"),
+            .children(t("revoke")),
         ),
       )
     case "Invite": {
@@ -185,10 +189,10 @@ const body = (h: H, model: Model, s: Sheet) => {
       return h.div
         .class("p-5")
         .children(
-          h.p.class("text-sm text-[var(--ink-2)]").children("Anyone with this link can join for 7 days."),
+          h.p.class("text-sm text-[var(--ink-2)]").children(t("inviteBody")),
           url
             ? CommandBox(h, model, url)
-            : h.p.attr("role", "status").class("mt-3 text-sm text-[var(--muted)]").children("Making a link…"),
+            : h.p.attr("role", "status").class("mt-3 text-sm text-[var(--muted)]").children(t("makingLink")),
         )
     }
     case "AddRoom": {
@@ -198,15 +202,15 @@ const body = (h: H, model: Model, s: Sheet) => {
         .on("submit", Message.SubmittedRoom(), { preventDefault: true })
         .children(
           h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-            "Room name",
+            t("roomName"),
             h.input
-              .attrs({ placeholder: "e.g. design-review", maxlength: "40" })
+              .attrs({ placeholder: t("roomExample"), maxlength: "40" })
               .class(field)
               .value(s.name)
               .on("input", ({ value }) => Message.ChangedRoomField({ field: "name", value })),
           ),
           h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-            "Section",
+            t("section"),
             h.select
               .class(field)
               .on("change", ({ value }) => Message.ChangedRoomField({ field: "sectionId", value }))
@@ -214,7 +218,7 @@ const body = (h: H, model: Model, s: Sheet) => {
                 h.option
                   .attr("value", "")
                   .selected(s.sectionId === "")
-                  .children("No section"),
+                  .children(t("noSection")),
                 (view?.sections ?? []).map((sec) =>
                   h.option
                     .attr("value", sec.id)
@@ -226,7 +230,7 @@ const body = (h: H, model: Model, s: Sheet) => {
           Button(h, "primary")
             .attr("type", "submit")
             .disabled(s.name === "" || model.ui.busy.includes(Busy.createRoom))
-            .children("Add room"),
+            .children(t("addRoom")),
         )
     }
     case "AddBot": {
@@ -234,7 +238,7 @@ const body = (h: H, model: Model, s: Sheet) => {
       const bots = model.store.bots
       return h.div.class("p-5").children(
         bots.length === 0
-          ? h.p.class("text-sm text-[var(--muted)]").children("You have no Bots yet. Make one under New → Bot.")
+          ? h.p.class("text-sm text-[var(--muted)]").children(t("noBotsYet"))
           : h.ul.class("flex flex-col gap-1").children(
               bots.map((b) =>
                 h.li
@@ -248,13 +252,13 @@ const body = (h: H, model: Model, s: Sheet) => {
                       size: 36,
                       dot: botDot(model.store, b),
                     }),
-                    h.span.class("flex-1 font-medium").children(b.bot.displayName),
+                    h.span.attr("dir", "auto").class("flex-1 font-medium").children(b.bot.displayName),
                     members.has(b.bot.id)
-                      ? h.span.class("text-sm text-[var(--muted)]").children("Already here")
+                      ? h.span.class("text-sm text-[var(--muted)]").children(t("alreadyHere"))
                       : Button(h, "primary")
                           .class("h-8")
                           .on("click", Message.ClickedAddBotTo({ groupId: s.groupId, botId: b.bot.id }))
-                          .children("Add"),
+                          .children(t("add")),
                   ),
               ),
             ),
@@ -270,15 +274,15 @@ const body = (h: H, model: Model, s: Sheet) => {
           .on("submit", Message.SubmittedBotSettings(), { preventDefault: true })
           .children(
             h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-              "Name",
+              t("name"),
               h.input
-                .attr("maxlength", "60")
+                .attrs({ maxlength: "60", dir: "auto" })
                 .class(field)
                 .value(s.displayName)
                 .on("input", ({ value }) => Message.ChangedBotSetting({ field: "displayName", value })),
             ),
             h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-              "In Groups, reply when",
+              t("replyWhen"),
               h.select
                 .class(field)
                 .on("change", ({ value }) => Message.ChangedBotSetting({ field: "replyIn", value }))
@@ -286,22 +290,20 @@ const body = (h: H, model: Model, s: Sheet) => {
                   h.option
                     .attr("value", "mention")
                     .selected(s.replyIn === "mention")
-                    .children("Someone @mentions it"),
+                    .children(t("replyMention")),
                   h.option
                     .attr("value", "mention-or-reply")
                     .selected(s.replyIn === "mention-or-reply")
-                    .children("@mentioned, or a reply to it"),
+                    .children(t("replyMentionOrReply")),
                 ),
             ),
-            Button(h, "primary").attr("type", "submit").children("Save"),
+            Button(h, "primary").attr("type", "submit").children(t("save")),
           ),
-        h.section.attr("aria-label", "Always allowed").children(
-          h.h3.class("mb-1 text-sm font-semibold").children("Always allowed"),
-          h.p
-            .class("mb-2 text-xs text-[var(--muted)]")
-            .children("The Bot does these without asking. Remove one to be asked again."),
+        h.section.attr("aria-label", t("alwaysAllowed")).children(
+          h.h3.class("mb-1 text-sm font-semibold").children(t("alwaysAllowed")),
+          h.p.class("mb-2 text-xs text-[var(--muted)]").children(t("alwaysAllowedBody")),
           rules.length === 0
-            ? h.p.class("text-sm text-[var(--muted)]").children("Nothing yet.")
+            ? h.p.class("text-sm text-[var(--muted)]").children(t("nothingYet"))
             : h.ul.class("flex flex-col divide-y divide-[var(--rule)]").children(
                 rules.map((r) =>
                   h.li
@@ -309,19 +311,24 @@ const body = (h: H, model: Model, s: Sheet) => {
                     .class("flex items-center gap-2 py-2")
                     .children(
                       h.span.class("rounded-md bg-[var(--surface-2)] px-1.5 py-0.5 font-mono text-xs").children(r.tool),
-                      h.code.class("min-w-0 flex-1 truncate font-mono text-xs").children(r.pattern ?? "any"),
+                      r.pattern
+                        ? h.code
+                            .attr("dir", "ltr")
+                            .class("min-w-0 flex-1 truncate text-start font-mono text-xs")
+                            .children(r.pattern)
+                        : h.span.class("min-w-0 flex-1 text-xs text-[var(--muted)]").children(t("anyPattern")),
                       Button(h, "danger")
                         .class("h-7 px-2 text-xs")
-                        .attr("aria-label", `Remove rule ${r.tool} ${r.pattern ?? ""}`)
+                        .attr("aria-label", t("removeRule", { tool: r.tool, pattern: r.pattern ?? "" }).trim())
                         .on("click", Message.ClickedRemoveRule({ botId: s.botId, ruleId: r.id }))
-                        .children("Remove"),
+                        .children(t("remove")),
                     ),
                 ),
               ),
         ),
         Button(h, "danger")
           .on("click", Message.ClickedDeleteBot({ botId: s.botId }))
-          .children("Delete Bot"),
+          .children(t("deleteBot")),
       )
     }
   }
@@ -329,7 +336,9 @@ const body = (h: H, model: Model, s: Sheet) => {
 
 export const SheetView = (h: H, model: Model) => {
   const s = model.ui.sheet
-  return SheetBox(h, { label: s ? titleOf(s) : "Dialog", open: s !== null, onCancel: Message.ClosedSheet() }).children(
-    s ? [Header(h, titleOf(s)), body(h, model, s)] : null,
-  )
+  return SheetBox(h, {
+    label: s ? titleOf(s) : t("dialog"),
+    open: s !== null,
+    onCancel: Message.ClosedSheet(),
+  }).children(s ? [Header(h, titleOf(s)), body(h, model, s)] : null)
 }

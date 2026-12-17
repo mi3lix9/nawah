@@ -30,7 +30,18 @@ import { photoKey } from "../features/group/photo.ts"
 import { view } from "../shell/view.ts"
 import * as C from "./commands.ts"
 import { Message, replyInValue } from "./messages.ts"
-import { Busy, IDLE_TICKS, initialModel, initialUi, Model, Sheet, Theme, type Model as ModelT } from "./model.ts"
+import {
+  Busy,
+  IDLE_TICKS,
+  initialModel,
+  initialUi,
+  LocalePref,
+  Model,
+  Sheet,
+  Theme,
+  type Model as ModelT,
+} from "./model.ts"
+import { t } from "../i18n.ts"
 import { AppRoute, Nav } from "./route.ts"
 import {
   fitThreadWidth,
@@ -133,7 +144,7 @@ const signedOut = (model: ModelT): ModelT => ({
   boot: "signed-out",
   connection: "connecting",
   store: emptyStore,
-  ui: initialUi(model.ui.sessionId, model.ui.theme, model.ui.listWidth, model.ui.threadWidth),
+  ui: initialUi(model.ui.sessionId, model.ui.theme, model.ui.listWidth, model.ui.threadWidth, model.ui.locale),
 })
 
 const isMain = (event: LiveEvent) =>
@@ -152,6 +163,7 @@ export const App = Html.component({
     route: AppRoute,
     sessionId: Schema.String,
     theme: Theme,
+    locale: Schema.optionalKey(LocalePref),
     listWidth: Schema.Number,
     threadWidth: Schema.optionalKey(Schema.Number),
     windowWidth: Schema.Number,
@@ -177,7 +189,7 @@ export const App = Html.component({
       const a = $.model.auth
       if (a.mode === "sign-in") {
         if (Schema.decodeUnknownOption(SignInRequest)(a)._tag === "None") {
-          return $.evolve({ auth: { ...a, error: "Enter your email and a password of at least 8 characters." } })
+          return $.evolve({ auth: { ...a, error: t("signInInvalid") } })
         }
         return $.evolve({ auth: { ...a, busy: true, error: null } }).run(
           C.SignIn.make({ email: a.email, password: a.password }),
@@ -187,8 +199,7 @@ export const App = Html.component({
         return $.evolve({
           auth: {
             ...a,
-            error:
-              "Use a real email, 8+ character password, a handle of 3–30 lowercase letters, digits or _, and a name.",
+            error: t("signUpInvalid"),
           },
         })
       }
@@ -201,8 +212,8 @@ export const App = Html.component({
     ClickedSignOut: ($) => $.run(C.SignOut.make()),
     SignedOut: ($) => $.set(signedOut($.model)),
     EndedSession: ($) => {
-      const t = withToast(signedOut($.model), "Your session ended. Sign in again.")
-      return $.set(t.model).run(...t.cmds)
+      const toast = withToast(signedOut($.model), t("sessionEnded"))
+      return $.set(toast.model).run(...toast.cmds)
     },
 
     // ---- shell ------------------------------------------------------------------
@@ -317,8 +328,8 @@ export const App = Html.component({
       return $.model
     },
     Failed: ($, { reason, busy }) => {
-      const t = withToast(busy ? done($.model, busy) : $.model, reason)
-      return $.set(t.model).run(...t.cmds)
+      const toast = withToast(busy ? done($.model, busy) : $.model, reason)
+      return $.set(toast.model).run(...toast.cmds)
     },
     FailedLoad: ($, { id }) => $.evolve({ ui: (u) => ({ ...u, missing: id }) }),
     ClearedToast: ($, { id }) =>
@@ -393,12 +404,12 @@ export const App = Html.component({
     ClickedAddBot: ($, { groupId }) =>
       $.evolve({ ui: (u) => ({ ...u, groupMenu: false, sheet: Sheet.AddBot({ groupId }) }) }).run(C.LoadMePage.make()),
     ClickedAddBotTo: ($, { groupId, botId }) => {
-      const name = $.model.store.bots.find((b) => b.bot.id === botId)?.bot.displayName ?? "Bot"
+      const name = $.model.store.bots.find((b) => b.bot.id === botId)?.bot.displayName ?? t("bot")
       return $.run(C.AddBotToGroup.make({ groupId, botId, name }))
     },
     AddedBot: ($, { name }) => {
-      const t = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, `${name} joined the Group`)
-      return $.set(t.model).run(...t.cmds)
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("botJoined", { name }))
+      return $.set(toast.model).run(...toast.cmds)
     },
     ClickedGroupSettings: ($, { groupId }) => {
       const name = $.model.store.groups[groupId]?.group.name ?? ""
@@ -606,8 +617,8 @@ export const App = Html.component({
       }).run(C.OpenThread.make({ rootId: message.id }))
     },
     FailedSend: ($, { clientId, reason }) => {
-      const t = withToast(sendFailed($.model, clientId), reason)
-      return $.set(t.model).run(...t.cmds)
+      const toast = withToast(sendFailed($.model, clientId), reason)
+      return $.set(toast.model).run(...toast.cmds)
     },
     ClickedRetry: ($, { clientId }) => {
       const r = retrySend($.model, clientId)
@@ -659,8 +670,8 @@ export const App = Html.component({
     },
     CancelledEdit: ($) => $.evolve({ ui: (u) => ({ ...u, editing: null }) }),
     FailedEdit: ($, { messageId, body, reason }) => {
-      const t = withToast({ ...$.model, ui: { ...$.model.ui, editing: { messageId, body } } }, reason)
-      return $.set(t.model).run(...t.cmds)
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, editing: { messageId, body } } }, reason)
+      return $.set(toast.model).run(...toast.cmds)
     },
     ClickedDelete: ($, { messageId }) =>
       $.evolve({ ui: (u) => ({ ...u, menuFor: null }) }).run(C.Delete.make({ messageId })),
@@ -746,17 +757,18 @@ export const App = Html.component({
     },
     SavedStatus: ($, { status }) => {
       const me = $.model.store.me
-      const t = withToast(
+      const toast = withToast(
         {
           ...$.model,
           store: { ...$.model.store, me: me ? { ...me, status } : me },
           ui: { ...$.model.ui, status: { emoji: "", text: "", clearAfter: "never" } },
         },
-        "Status updated",
+        t("statusUpdated"),
       )
-      return $.set(t.model).run(...t.cmds)
+      return $.set(toast.model).run(...toast.cmds)
     },
     ChangedTheme: ($, { theme }) => $.evolve({ ui: (u) => ({ ...u, theme }) }).run(C.ApplyTheme.make({ theme })),
+    ChangedLocale: ($, { locale }) => $.evolve({ ui: (u) => ({ ...u, locale }) }).run(C.ApplyLocale.make({ locale })),
     LoadedMePage: ($, { connectors, bots }) => {
       const b = $.model.ui.bot
       const connectorId = b.connectorId || connectors[0]?.id || ""
@@ -786,11 +798,11 @@ export const App = Html.component({
     ResetCopied: ($) => $.evolve({ ui: (u) => ({ ...u, copied: false }) }),
     ClickedCopy: ($, { text }) => $.run(C.CopyText.make({ text })),
     Copied: ($) => {
-      const t = withToast({ ...$.model, ui: { ...$.model.ui, copied: true } }, "Copied")
-      return $.set(t.model).run(...t.cmds, C.ResetCopied.make())
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, copied: true } }, t("copied"))
+      return $.set(toast.model).run(...toast.cmds, C.ResetCopied.make())
     },
     ClickedRevoke: ($, { connectorId }) => {
-      const name = $.model.store.connectors.find((c) => c.id === connectorId)?.name ?? "this computer"
+      const name = $.model.store.connectors.find((c) => c.id === connectorId)?.name ?? t("thisComputer")
       return $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.ConfirmRevoke({ connectorId, name }) }) })
     },
     ConfirmedRevoke: ($, { connectorId }) =>
@@ -822,12 +834,12 @@ export const App = Html.component({
       )
     },
     SavedBot: ($) => {
-      const t = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, "Bot saved")
-      return $.set(t.model).run(...t.cmds, C.LoadMePage.make())
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("botSaved"))
+      return $.set(toast.model).run(...toast.cmds, C.LoadMePage.make())
     },
     DeletedBot: ($) => {
-      const t = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, "Bot deleted")
-      return $.set(t.model).run(...t.cmds, C.LoadMePage.make())
+      const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("botDeleted"))
+      return $.set(toast.model).run(...toast.cmds, C.LoadMePage.make())
     },
     LoadedRules: ($, { botId, rules }) => $.evolve({ store: (s) => ({ ...s, rules: { ...s.rules, [botId]: rules } }) }),
     ClickedRemoveRule: ($, { botId, ruleId }) => $.run(C.RemoveRule.make({ botId, ruleId })),
@@ -891,8 +903,8 @@ export const App = Html.component({
       const b = $.model.ui.bot
       const projectId = b.projectId || $.model.store.projects[b.connectorId]?.[0]?.id || ""
       if (!b.connectorId || !projectId || !isBotHandle(b.handle) || b.displayName.trim() === "") {
-        const t = withToast($.model, botFormError())
-        return $.set(t.model).run(...t.cmds)
+        const toast = withToast($.model, botFormError())
+        return $.set(toast.model).run(...toast.cmds)
       }
       const r = once(
         $.model,

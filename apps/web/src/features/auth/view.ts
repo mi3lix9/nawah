@@ -2,6 +2,7 @@ import { Button } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import type { Model } from "../../app/model.ts"
+import { t } from "../../i18n.ts"
 
 type H = Html.H<Message>
 
@@ -32,7 +33,7 @@ export const AuthView = (h: H, model: Model) => {
   const up = a.mode === "sign-up"
   return h.main.class("flex min-h-full items-center justify-center bg-[var(--surface)] p-4").children(
     h.form
-      .attr("aria-label", up ? "Sign up" : "Sign in")
+      .attr("aria-label", up ? t("signUp") : t("signIn"))
       .class(
         "flex w-full max-w-sm flex-col gap-4 rounded-3xl border border-[var(--rule)] bg-[var(--bg)] p-6 shadow-[var(--shadow)]",
       )
@@ -40,23 +41,23 @@ export const AuthView = (h: H, model: Model) => {
       .children(
         h.div.children(
           h.img.attrs({ src: "/favicon.svg", alt: "", width: "44", height: "44" }).class("h-11 w-11"),
-          h.h1.class("mt-2 text-2xl font-bold").children(up ? "Make your Nawah account" : "Sign in to Nawah"),
-          h.p.class("text-sm text-[var(--muted)]").children("Chats, Groups and Bots that run on your own computer."),
+          h.h1.class("mt-2 text-2xl font-bold").children(up ? t("signUpTitle") : t("signInTitle")),
+          h.p.class("text-sm text-[var(--muted)]").children(t("tagline")),
         ),
-        Field(h, { label: "Email", name: "email", type: "email", value: a.email, autocomplete: "email" }),
+        Field(h, { label: t("email"), name: "email", type: "email", value: a.email, autocomplete: "email" }),
         Field(h, {
-          label: "Password",
+          label: t("password"),
           name: "password",
           type: "password",
           value: a.password,
           autocomplete: up ? "new-password" : "current-password",
         }),
         up
-          ? Field(h, { label: "Handle", name: "handle", type: "text", value: a.handle, autocomplete: "username" })
+          ? Field(h, { label: t("handle"), name: "handle", type: "text", value: a.handle, autocomplete: "username" })
           : null,
         up
           ? Field(h, {
-              label: "Display name",
+              label: t("displayName"),
               name: "displayName",
               type: "text",
               value: a.displayName,
@@ -73,14 +74,14 @@ export const AuthView = (h: H, model: Model) => {
           .attr("type", "submit")
           .class("h-11")
           .disabled(a.busy)
-          .children(a.busy ? "One moment…" : up ? "Sign up" : "Sign in"),
+          .children(a.busy ? t("oneMoment") : up ? t("signUp") : t("signIn")),
         h.p.class("text-center text-sm text-[var(--muted)]").children(
-          up ? "Have an account? " : "New here? ",
+          up ? t("haveAccount") : t("newHere"),
           h.button
             .attr("type", "button")
             .class("font-semibold text-[var(--accent)]")
             .on("click", Message.ToggledAuthMode())
-            .children(up ? "Sign in" : "Sign up"),
+            .children(up ? t("signIn") : t("signUp")),
         ),
       ),
   )
