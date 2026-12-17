@@ -1,5 +1,4 @@
 import {
-  Conflict,
   Invalid,
   NotFound,
   Unauthenticated,
@@ -10,8 +9,8 @@ import {
   type SignInRequest,
   type SignUpRequest,
 } from "@nawah/contracts"
-import { Context, Deferred, Effect, Layer, type Schema } from "effect"
-import { SqlClient } from "effect/sql"
+import { Context, Data, Deferred, Effect, Layer, type Schema } from "effect"
+import { SqlClient, type SqlError } from "effect/sql"
 import { PERSON_COLUMNS, PERSON_FROM, toPerson, type PersonRow } from "../people/rows.ts"
 import { avatarColor, newId, now, randomToken, sha256 } from "../util.ts"
 
@@ -21,14 +20,30 @@ const SESSION_CHECK_EVERY = "30 seconds"
 
 type Session = typeof SessionResponse.Type
 
+/** Sign-up refused: another account already has this email, or this handle. */
+export class Taken extends Data.TaggedError("Taken")<{ readonly field: "email" | "handle" }> {}
+
+/** A handle base from a name or an email's local part: `Ann Lee` → `annlee`; null when under 3 characters. */
+export const handleBase = (text: string) => {
+  const slug = text
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9_]/g, "")
+    .slice(0, 25)
+  return slug.length >= 3 ? slug : null
+}
+
 const hash = (password: string) => Effect.promise(() => Bun.password.hash(password, { algorithm: "argon2id" }))
 const verify = (password: string, hashed: string) => Effect.promise(() => Bun.password.verify(password, hashed))
 
 export class AuthService extends Context.Service<
   AuthService,
   {
-    /** `device` is the label stored with the new session (see `deviceLabel`). */
-    signUp(req: Schema.Schema.Type<typeof SignUpRequest>, device?: string | null): Effect.Effect<Session, Conflict>
+    /**
+     * `device` is the label stored with the new session (see `deviceLabel`). Without a handle it picks a free one
+     * from the name, else the email (`annlee`, then `annlee_4821`). Taken says which field another account has.
+     */
+    signUp(req: Schema.Schema.Type<typeof SignUpRequest>, device?: string | null): Effect.Effect<Session, Taken>
     signIn(
       req: Schema.Schema.Type<typeof SignInRequest>,
       device?: string | null,
@@ -110,28 +125,46 @@ export class AuthService extends Context.Service<
       const signUp = Effect.fn("AuthService.signUp")(
         function* (req: Schema.Schema.Type<typeof SignUpRequest>, device: string | null = null) {
           const email = req.email.trim().toLowerCase()
-          const taken =
-            yield* sql`SELECT 1 FROM people WHERE email = ${email} UNION ALL SELECT 1 FROM accounts WHERE handle = ${req.handle}`
-          if (taken.length > 0) return yield* new Conflict({ message: "Email or handle already taken" })
+          const emailTaken = sql`SELECT 1 FROM people WHERE email = ${email}`.pipe(Effect.map((r) => r.length > 0))
+          const handleFree = (h: string) =>
+            sql`SELECT 1 FROM accounts WHERE handle = ${h}`.pipe(Effect.map((r) => r.length === 0))
+          if (yield* emailTaken) return yield* new Taken({ field: "email" })
+          const base = handleBase(req.displayName) ?? handleBase(email.split("@")[0]!) ?? "user"
+          /** The first free of `base`, then `base_1234`s. */
+          const pickHandle = Effect.gen(function* () {
+            let h = base
+            while (!(yield* handleFree(h))) h = `${base}_${1000 + Math.floor(Math.random() * 9000)}`
+            return h
+          })
+          if (req.handle !== undefined && !(yield* handleFree(req.handle))) return yield* new Taken({ field: "handle" })
           const id = newId("p") as PersonId
           const passwordHash = yield* hash(req.password)
           const t = yield* now
-          yield* sql
-            .withTransaction(
+          const insert = (handle: string) =>
+            sql.withTransaction(
               Effect.gen(function* () {
                 yield* sql`INSERT INTO accounts (id, kind, handle, display_name, avatar_color)
-                           VALUES (${id}, 'person', ${req.handle}, ${req.displayName}, ${avatarColor(id)})`
+                           VALUES (${id}, 'person', ${handle}, ${req.displayName}, ${avatarColor(id)})`
                 yield* sql`INSERT INTO people (id, email, password_hash, created_at)
                            VALUES (${id}, ${email}, ${passwordHash}, ${t})`
                 yield* sql`INSERT INTO person_status (person_id) VALUES (${id})`
               }),
             )
-            .pipe(
-              // A racing sign-up or Bot create took the email or handle: the unique indexes decide.
+          // A racing sign-up or Bot create took the email or handle: the unique indexes decide. A handle the server
+          // picked is picked again (a few times), so the person never hears about a handle they didn't type.
+          const attempt = (tries: number): Effect.Effect<void, Taken | SqlError.SqlError> =>
+            Effect.flatMap(req.handle !== undefined ? Effect.succeed(req.handle) : pickHandle, insert).pipe(
               Effect.catchTag("SqlError", () =>
-                Effect.fail(new Conflict({ message: "Email or handle already taken" })),
+                Effect.flatMap(emailTaken, (e) =>
+                  e
+                    ? Effect.fail(new Taken({ field: "email" }))
+                    : req.handle === undefined && tries < 5
+                      ? attempt(tries + 1)
+                      : Effect.fail(new Taken({ field: "handle" })),
+                ),
               ),
             )
+          yield* attempt(0)
           // No verified hash, so no Unauthenticated.
           return yield* startSession(id, device).pipe(Effect.catchTag("Unauthenticated", Effect.die))
         },

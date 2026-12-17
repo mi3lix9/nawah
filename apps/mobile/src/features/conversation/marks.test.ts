@@ -53,6 +53,10 @@ describe("runStyle", () => {
 })
 
 describe("mentionHandles", () => {
+  it("is case-insensitive: @Sara is sara, as the parser says", () => {
+    expect(mentionHandles("hi @Sara", [{ start: 3, end: 8 }])).toEqual(new Set(["sara"]))
+  })
+
   it("only handles the server resolved at send time count as mentions", () => {
     const body = "hi @sara and @nobody"
     expect(mentionHandles(body, [{ start: 3, end: 8 }])).toEqual(new Set(["sara"]))

@@ -118,6 +118,10 @@ describe("parseMarkdown", () => {
     ])
   })
 
+  it("mentions are case-insensitive", () => {
+    expect(parseMarkdown("hi @Bob_1")).toEqual([para(t("hi "), { type: "mention", handle: "bob_1" })])
+  })
+
   it("finds mentions in text but not in code", () => {
     expect(parseMarkdown("hi @bob_1, **@alice**!")).toEqual([
       para(

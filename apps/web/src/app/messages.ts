@@ -37,13 +37,27 @@ const Format = Schema.Literals(["bold", "italic", "strike", "code", "link", "bul
 
 // Messages are facts, verb first in the past tense. Grouped by feature.
 
+const AuthField = Schema.Literals(["email", "password", "handle", "displayName"])
 const AuthMessages = {
   Restored: { person: Schema.NullOr(Person) },
-  ChangedAuthField: { field: Schema.Literals(["email", "password", "handle", "displayName"]), value: Schema.String },
-  ToggledAuthMode: {},
+  ChangedAuthField: { field: AuthField, value: Schema.String },
+  BlurredAuthField: { field: AuthField },
+  OpenedAuth: { stage: Schema.Literals(["welcome", "sign-in", "sign-up"]) },
+  ClickedAuthBack: {},
+  ToggledShowPassword: {},
+  /** Welcome story: `by` is +1 (next) or -1 (previous). */
+  /** `tap`: from a pointer, so a long hold's release is ignored. */
+  MovedStory: { by: Schema.Number, tap: Schema.optional(Schema.Boolean) },
+  SkippedStory: {},
+  TickedStory: { delta: Schema.Number },
+  /** `left`: released off the slide, so no click follows and the hold is forgotten. */
+  HeldStory: { held: Schema.Boolean, left: Schema.optional(Schema.Boolean) },
+  ToggledStoryPause: {},
+  ChangedReducedMotion: { still: Schema.Boolean },
+  /** Sign in, sign-up Next, or Create account. */
   SubmittedAuth: {},
   SignedIn: { person: Person },
-  FailedAuth: { reason: Schema.String },
+  FailedAuth: { reason: Schema.String, field: Schema.optionalKey(AuthField) },
   ClickedSignOut: {},
   SignedOut: {},
 }

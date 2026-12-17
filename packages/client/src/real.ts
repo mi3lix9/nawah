@@ -21,6 +21,7 @@ import { Socket } from "effect/socket"
 import {
   AuthFailed,
   type Call,
+  SignUpField,
   type ClientFailure,
   NawahClient,
   type NawahClientShape,
@@ -29,7 +30,7 @@ import {
   type TokenStore,
 } from "./NawahClient.ts"
 
-const ErrorBody = Schema.Struct({ message: Schema.optional(Schema.String) })
+const ErrorBody = Schema.Struct({ message: Schema.optional(Schema.String), field: Schema.optional(SignUpField) })
 
 const post = (url: string, body: unknown, token: string | null) =>
   Effect.tryPromise({
@@ -53,6 +54,7 @@ const readJson =
       if (!res.ok) {
         const body = Schema.decodeUnknownOption(ErrorBody)(json)
         return yield* new AuthFailed({
+          field: Option.getOrUndefined(Option.flatMap(body, (b) => Option.fromNullishOr(b.field))),
           message: Option.flatMap(body, (b) => Option.fromNullishOr(b.message)).pipe(
             Option.getOrElse(() =>
               res.status === 401 ? "Wrong email or password." : `The server answered ${res.status}.`,

@@ -15,8 +15,8 @@ export const tooLongWords = (text: string) =>
 
 /** The `@abc` being typed at the end of the draft, if any. */
 export const mentionQuery = (draft: string): { readonly query: string; readonly start: number } | null => {
-  const m = /(^|[\s(])@([a-z0-9_]{0,30})$/.exec(draft)
-  return m ? { query: m[2]!, start: m.index + m[1]!.length } : null
+  const m = /(^|[\s(])@([a-z0-9_]{0,30})$/i.exec(draft)
+  return m ? { query: m[2]!.toLowerCase(), start: m.index + m[1]!.length } : null
 }
 
 /** People and Bots of this conversation whose handle or name starts with the query. Me excluded. */

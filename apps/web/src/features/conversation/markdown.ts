@@ -7,7 +7,7 @@ type H = Html.H<Message>
 
 /** Handles the server resolved as mentions: `@handle` at each span of the body. */
 export const mentionedHandles = (body: string, mentions: ReadonlyArray<{ start: number; end: number }>) =>
-  new Set(mentions.map((m) => body.slice(m.start + 1, m.end)))
+  new Set(mentions.map((m) => body.slice(m.start + 1, m.end).toLowerCase()))
 
 const inlines = (
   h: H,

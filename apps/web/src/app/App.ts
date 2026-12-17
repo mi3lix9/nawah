@@ -1,6 +1,4 @@
 import {
-  SignInRequest,
-  SignUpRequest,
   type Bot,
   type ConversationMembers,
   type LiveEvent,
@@ -9,6 +7,7 @@ import {
   type Room,
   type Section,
 } from "@nawah/contracts"
+import { dirOf, locale } from "@nawah/ui"
 import { customTheme, NawahTheme, parseTheme } from "@nawah/ui/theme"
 import { Effect, Option, Schema, Stream } from "effect"
 import { Command, Component, Router, Subscription } from "effect/ui"
@@ -45,6 +44,8 @@ import {
   isBotHandle,
   isRoomName,
   roomNameInput,
+  signInErrors,
+  signUpErrors,
   upsertMessage,
 } from "@nawah/client"
 import {
@@ -66,11 +67,14 @@ import { memberRow, membersFit } from "../features/conversation/members.ts"
 import { photoKey } from "../features/group/photo.ts"
 import { GroupNameRef, GroupTabRef, RoomNameRef, SectionNameRef } from "../features/group/settings.ts"
 import { view } from "../shell/view.ts"
+import { AuthFieldRef } from "../features/auth/view.ts"
 import { SIDEBAR_LOAD, THREADS_PAGE } from "../features/thread/update.ts"
 import { chatModeOf } from "../features/bot/mode.ts"
 import * as C from "./commands.ts"
 import { Message, replyInValue } from "./messages.ts"
 import {
+  type AuthField,
+  type AuthForm as AuthFormT,
   Busy,
   emptyPassword,
   IDLE_TICKS,
@@ -79,6 +83,8 @@ import {
   LocalePref,
   Model,
   Sheet,
+  STORY_MS,
+  STORY_SLIDES,
   Theme,
   type Model as ModelT,
   type Sheet as SheetT,
@@ -401,6 +407,8 @@ const patchGroup = (
 const signedOut = (model: ModelT): ModelT => ({
   ...model,
   boot: "signed-out",
+  // Someone who just signed out has an account: the sign-in card, not the welcome story.
+  auth: { ...model.auth, stage: "sign-in", step: 1, errors: {}, error: null, busy: false },
   connection: "connecting",
   store: emptyStore,
   ui: {
@@ -426,7 +434,41 @@ const heartbeat = (model: ModelT) =>
 
 const go = <C extends Command.Command<any, any>>(cmd: C) => Command.asNoop(cmd)
 
-const AuthFields = { email: "email", password: "password", handle: "handle", displayName: "displayName" } as const
+/** The welcome story plays until its last slide has run, unless held, paused or the system asks for less motion. */
+/** A press held this long only pauses the story; shorter is a tap. */
+const STORY_HOLD_MS = 250
+
+const storyPlays = ({ boot, auth: a }: ModelT) =>
+  boot === "signed-out" &&
+  a.stage === "welcome" &&
+  (!a.paused || a.heldMs !== null) &&
+  !a.still &&
+  !(a.slide === STORY_SLIDES - 1 && a.elapsed >= STORY_MS)
+
+type AuthErrors = AuthFormT["errors"]
+/** Sign-up step 1 holds these; step 2 the rest. In screen order, so the first error is the first on screen. */
+const STEP_1: ReadonlyArray<AuthField> = ["email", "password"]
+const FIELD_ORDER: ReadonlyArray<AuthField> = ["email", "password", "displayName", "handle"]
+const pick = (errors: AuthErrors, fields: ReadonlyArray<AuthField>): AuthErrors =>
+  Object.fromEntries(fields.flatMap((f) => (errors[f] ? [[f, errors[f]]] : [])))
+const without = (errors: AuthErrors, field: AuthField): AuthErrors => {
+  const { [field]: _, ...rest } = errors
+  return rest
+}
+const authErrors = (a: AuthFormT): AuthErrors => (a.stage === "sign-in" ? signInErrors(a) : signUpErrors(a))
+
+/** Shows each error under its field, moves sign-up to the step of the first one and focuses it. */
+const showAuthErrors = <S extends { evolve: (patch: { auth: AuthFormT }) => any }>(
+  $: S,
+  a: AuthFormT,
+  errors: AuthErrors,
+) => {
+  const first = FIELD_ORDER.find((f) => errors[f] !== undefined) ?? "email"
+  const step = STEP_1.includes(first) ? 1 : 2
+  return $.evolve({ auth: { ...a, step, errors, error: null } }).run(
+    HtmlCommand.focus(AuthFieldRef.at(first), () => Component.noop),
+  )
+}
 
 export const App = Html.component({
   name: "App",
@@ -459,33 +501,82 @@ export const App = Html.component({
     Restored: ($, { person }) =>
       person ? $.evolve({ boot: "signed-in" }) : $.evolve({ boot: "signed-out", connection: "connecting" }),
     ChangedAuthField: ($, { field, value }) =>
-      $.evolve({ auth: (a) => ({ ...a, [AuthFields[field]]: value, error: null }) }),
-    ToggledAuthMode: ($) =>
-      $.evolve({ auth: (a) => ({ ...a, mode: a.mode === "sign-in" ? "sign-up" : "sign-in", error: null }) }),
+      $.evolve({ auth: (a) => ({ ...a, [field]: value, errors: without(a.errors, field), error: null }) }),
+    BlurredAuthField: ($, { field }) => {
+      const a = $.model.auth
+      if (a[field] === "") return $.model
+      return $.evolve({ auth: { ...a, errors: { ...without(a.errors, field), ...pick(authErrors(a), [field]) } } })
+    },
+    OpenedAuth: ($, { stage }) => $.evolve({ auth: (a) => ({ ...a, stage, step: 1, errors: {}, error: null }) }),
+    ClickedAuthBack: ($) =>
+      $.evolve({
+        auth: (a) =>
+          a.stage === "sign-up" && a.step === 2
+            ? { ...a, step: 1, error: null }
+            : { ...a, stage: "welcome", step: 1, errors: {}, error: null },
+      }),
+    ToggledShowPassword: ($) => $.evolve({ auth: (a) => ({ ...a, showPassword: !a.showPassword }) }),
+    MovedStory: ($, { by, tap }) =>
+      $.evolve({
+        auth: (a) =>
+          tap && (a.heldMs ?? 0) >= STORY_HOLD_MS
+            ? { ...a, heldMs: null }
+            : { ...a, slide: Math.min(STORY_SLIDES - 1, Math.max(0, a.slide + by)), elapsed: 0, heldMs: null },
+      }),
+    SkippedStory: ($) => $.evolve({ auth: (a) => ({ ...a, slide: STORY_SLIDES - 1, elapsed: STORY_MS }) }),
+    TickedStory: ($, { delta }) =>
+      $.evolve({
+        auth: (a) => {
+          // Held down: count the hold, not the slide.
+          if (a.paused && a.heldMs !== null) return { ...a, heldMs: a.heldMs + delta }
+          const elapsed = a.elapsed + delta
+          if (elapsed < STORY_MS) return { ...a, elapsed }
+          return a.slide < STORY_SLIDES - 1 ? { ...a, slide: a.slide + 1, elapsed: 0 } : { ...a, elapsed: STORY_MS }
+        },
+      }),
+    HeldStory: ($, { held, left }) =>
+      $.evolve({ auth: (a) => ({ ...a, paused: held, heldMs: held ? 0 : left ? null : a.heldMs }) }),
+    ToggledStoryPause: ($) => $.evolve({ auth: (a) => ({ ...a, paused: !a.paused, heldMs: null }) }),
+    ChangedReducedMotion: ($, { still }) => $.evolve({ auth: (a) => ({ ...a, still }) }),
     SubmittedAuth: ($) => {
       const a = $.model.auth
-      if (a.mode === "sign-in") {
-        if (Schema.decodeUnknownOption(SignInRequest)(a)._tag === "None") {
-          return $.evolve({ auth: { ...a, error: t("auth.signInInvalid") } })
-        }
-        return $.evolve({ auth: { ...a, busy: true, error: null } }).run(
+      if (a.busy) return $.model
+      if (a.stage === "sign-in") {
+        const errors = signInErrors(a)
+        if (Object.keys(errors).length > 0) return showAuthErrors($, a, errors)
+        return $.evolve({ auth: { ...a, busy: true, errors: {}, error: null } }).run(
           C.SignIn.make({ email: a.email, password: a.password }),
         )
       }
-      if (Schema.decodeUnknownOption(SignUpRequest)(a)._tag === "None") {
-        return $.evolve({
-          auth: {
-            ...a,
-            error: t("auth.signUpInvalid"),
-          },
-        })
+      const all = signUpErrors(a)
+      if (a.step === 1) {
+        const errors = pick(all, STEP_1)
+        if (Object.keys(errors).length > 0) return showAuthErrors($, a, errors)
+        return $.evolve({ auth: { ...a, step: 2, errors: {}, error: null } })
       }
-      return $.evolve({ auth: { ...a, busy: true, error: null } }).run(
+      if (Object.keys(all).length > 0) return showAuthErrors($, a, all)
+      return $.evolve({ auth: { ...a, busy: true, errors: {}, error: null } }).run(
         C.SignUp.make({ email: a.email, password: a.password, handle: a.handle, displayName: a.displayName }),
       )
     },
-    SignedIn: ($) => $.evolve({ boot: "signed-in", auth: (a) => ({ ...a, busy: false, password: "", error: null }) }),
-    FailedAuth: ($, { reason }) => $.evolve({ auth: (a) => ({ ...a, busy: false, error: reason }) }),
+    SignedIn: ($) =>
+      $.evolve({
+        boot: "signed-in",
+        auth: (a) => ({
+          ...a,
+          stage: "sign-in",
+          step: 1,
+          busy: false,
+          password: "",
+          showPassword: false,
+          errors: {},
+          error: null,
+        }),
+      }),
+    FailedAuth: ($, { reason, field }) =>
+      field
+        ? showAuthErrors($, { ...$.model.auth, busy: false }, { [field]: reason })
+        : $.evolve({ auth: (a) => ({ ...a, busy: false, error: reason }) }),
     ClickedSignOut: ($) => $.run(C.SignOut.make()),
     SignedOut: ($) => $.set(signedOut($.model)),
     EndedSession: ($) => {
@@ -2153,9 +2244,20 @@ export const App = Html.component({
           Stream.map(() => Message.TickedConnectors()),
         ),
       ),
+    HtmlSubscription.onMediaQuery("(prefers-reduced-motion: reduce)", (still) =>
+      Message.ChangedReducedMotion({ still }),
+    ),
+    storyPlays(model) && HtmlSubscription.onAnimationFrame((delta) => Message.TickedStory({ delta })),
     HtmlSubscription.keySequences([
       { key: "Escape", message: Message.PressedEscape(), whileTyping: true },
       { key: "b", mod: true, message: Message.ToggledListPinned(), whileTyping: true },
+      ...(model.boot === "signed-out" && model.auth.stage === "welcome"
+        ? [
+            { key: "ArrowLeft", message: Message.MovedStory({ by: dirOf(locale()) === "rtl" ? 1 : -1 }) },
+            { key: "ArrowRight", message: Message.MovedStory({ by: dirOf(locale()) === "rtl" ? -1 : 1 }) },
+            { key: " ", message: Message.ToggledStoryPause() },
+          ]
+        : []),
     ]),
   ],
   view,

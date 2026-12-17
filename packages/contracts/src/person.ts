@@ -2,6 +2,8 @@ import { Schema } from "effect"
 import { Millis, PersonId, SessionId } from "./ids.ts"
 
 export const Handle = Schema.String.check(Schema.isPattern(/^[a-z0-9_]{3,30}$/))
+/** Handles are case-insensitive: `@Ann` is `ann`. A leading `@` and spaces are dropped. */
+export const normalizeHandle = (value: string) => value.trim().replace(/^@/, "").toLowerCase()
 export const DisplayName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60))
 
 export const Person = Schema.Struct({

@@ -1,7 +1,17 @@
 import { type Dot, initials } from "@nawah/ui/names"
 import { SymbolView, type SymbolViewProps } from "expo-symbols"
-import type { ReactNode } from "react"
-import { I18nManager, Image, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native"
+import type { ReactNode, Ref } from "react"
+import {
+  I18nManager,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type TextInputInstance,
+  type TextInputProps,
+} from "react-native"
 import { t } from "../i18n/index.ts"
 import { type Colors, radius, useColors } from "../theme.ts"
 
@@ -44,6 +54,8 @@ const icons = {
   keyboard: { ios: "keyboard", android: "keyboard" },
   backspace: { ios: "delete.left", android: "backspace" },
   clock: { ios: "clock", android: "schedule" },
+  eye: { ios: "eye", android: "visibility" },
+  eyeOff: { ios: "eye.slash", android: "visibility_off" },
 } satisfies Record<string, Extract<SymbolViewProps["name"], object>>
 const MIRRORED = new Set<keyof typeof icons>(["back", "send", "logout", "reply", "backspace", "chevronRight"])
 
@@ -176,16 +188,36 @@ export const Button = (p: {
   )
 }
 
-export const Field = ({ label, ...input }: TextInputProps & { label: string }) => {
+/** A labelled input; `error` shows under it in red, `end` sits inside its end edge (a show-password toggle). */
+export const Field = ({
+  label,
+  error,
+  end,
+  ...input
+}: TextInputProps & { label: string; error?: string | undefined; end?: ReactNode; ref?: Ref<TextInputInstance> }) => {
   const c = useColors()
   return (
     <View style={s.field}>
       <Text style={[s.label, { color: c.ink }]}>{label}</Text>
-      <TextInput
-        placeholderTextColor={c.muted}
-        {...input}
-        style={[s.input, { borderColor: c.ruleStrong, backgroundColor: c.bg, color: c.ink }]}
-      />
+      <View>
+        <TextInput
+          placeholderTextColor={c.muted}
+          accessibilityLabel={label}
+          accessibilityHint={error}
+          {...input}
+          style={[
+            s.input,
+            { borderColor: error ? c.danger : c.ruleStrong, backgroundColor: c.bg, color: c.ink },
+            end ? s.inputWithEnd : null,
+          ]}
+        />
+        {end ? <View style={s.end}>{end}</View> : null}
+      </View>
+      {error ? (
+        <Text accessibilityLiveRegion="polite" style={[s.fieldError, { color: c.danger }]}>
+          {error}
+        </Text>
+      ) : null}
     </View>
   )
 }
@@ -229,5 +261,8 @@ const s = StyleSheet.create({
   field: { gap: 4 },
   label: { fontSize: 14, fontWeight: "500" },
   input: { height: 44, borderWidth: 1, borderRadius: radius, paddingHorizontal: 12, fontSize: 15 },
+  inputWithEnd: { paddingEnd: 44 },
+  end: { position: "absolute", end: 0, top: 0, bottom: 0, width: 44, alignItems: "center", justifyContent: "center" },
+  fieldError: { fontSize: 13 },
   error: { borderRadius: radius, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, overflow: "hidden" },
 })

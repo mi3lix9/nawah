@@ -30,7 +30,7 @@ Open <http://localhost:4411>. Stop with `Ctrl+C`; remove the database with `dock
 
 ## 👤 Sign up and meet someone
 
-1. Choose **Sign up**. Give an email, a password (8 to 200 characters), a handle (`a-z`, `0-9`, `_`, 3 to 30 characters) and a display name.
+1. Choose **Get started** (or **Skip** the welcome slides). Give an email and a password (8 to 200 characters), then a display name and, if you like, a handle (letters, `0-9`, `_`, 3 to 30 characters; capitals are fine, it is stored lowercase). Leave the handle empty and Nawah picks one from your name.
 2. Open a private window and sign up a second person.
 3. In the first window, choose **New → Chat** and pick the second person. Messages arrive live in both windows.
 

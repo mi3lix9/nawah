@@ -6,9 +6,10 @@
  */
 export const findMentionTokens = (body: string): ReadonlyArray<{ handle: string; start: number; end: number }> => {
   const out: Array<{ handle: string; start: number; end: number }> = []
-  for (const m of body.matchAll(/(^|[\s(])@([a-z0-9_]{3,30})(?![a-z0-9_])/g)) {
+  // Case-insensitive: `@Ann` mentions `ann`.
+  for (const m of body.matchAll(/(^|[\s(])@([a-z0-9_]{3,30})(?![a-z0-9_])/gi)) {
     const start = m.index + m[1]!.length
-    out.push({ handle: m[2]!, start, end: start + 1 + m[2]!.length })
+    out.push({ handle: m[2]!.toLowerCase(), start, end: start + 1 + m[2]!.length })
   }
   return out
 }

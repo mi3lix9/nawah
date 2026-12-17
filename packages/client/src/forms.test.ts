@@ -12,6 +12,9 @@ import {
   projectDefaultMayLackAuto,
   roomNameInput,
   RUNTIME_MODES,
+  signInErrors,
+  signUpErrors,
+  signUpRequest,
   typeAnswer,
 } from "./forms.ts"
 
@@ -33,6 +36,33 @@ describe("forms", () => {
     expect(botHandleInput("At-las_1")).toBe("atlas_1")
     expect(isBotHandle("ab")).toBe(false)
     expect(isBotHandle("atlas")).toBe(true)
+  })
+
+  const form = { email: "ann@test.dev", password: "correct horse", handle: "", displayName: "Ann" }
+
+  it("sign-up sends a lowercase handle, and leaves a blank one out", () => {
+    expect(signUpRequest({ ...form, handle: " @Ann_Lee " })).toEqual({ ...form, handle: "ann_lee" })
+    expect(signUpRequest({ ...form, email: " ann@test.dev ", displayName: " Ann " })).toEqual({
+      email: "ann@test.dev",
+      password: "correct horse",
+      displayName: "Ann",
+    })
+  })
+
+  it("sign-up errors name each wrong field; a blank handle is fine", () => {
+    expect(signUpErrors(form)).toEqual({})
+    expect(signUpErrors({ ...form, handle: "AnnLee" })).toEqual({})
+    expect(Object.keys(signUpErrors({ email: "", password: "short", handle: "a-b!", displayName: " " }))).toEqual([
+      "email",
+      "password",
+      "handle",
+      "displayName",
+    ])
+    expect(signUpErrors({ ...form, email: "ann@" }).email).toContain("name@example.com")
+    expect(signUpErrors({ ...form, password: "12345" }).password).toContain("3 more")
+    expect(signUpErrors({ ...form, handle: "ab" }).handle).toContain("at least 3")
+    expect(signUpErrors({ ...form, handle: "ann.lee" }).handle).toContain("only letters")
+    expect(signInErrors({ email: "ann@test.dev", password: "" })).toEqual({ password: "Enter your password." })
   })
 })
 

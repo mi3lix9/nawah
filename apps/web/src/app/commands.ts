@@ -16,12 +16,14 @@ import { Command } from "effect/ui"
 import {
   type ApiPayload,
   type ApiTag,
+  type AuthFailed,
   bootstrap,
   type ClientFailure,
   customStatus,
   describeFailure,
   NawahClient,
   Offline,
+  signUpRequest,
 } from "@nawah/client"
 import { encodeTheme, NawahTheme } from "@nawah/ui/theme"
 import { writePref } from "../client/session.ts"
@@ -83,6 +85,9 @@ export const Restore = Command.make("Restore", {}, () =>
   }),
 )
 
+const authFailed = (e: AuthFailed) =>
+  Message.FailedAuth(e.field ? { reason: e.message, field: e.field } : { reason: e.message })
+
 export const SignIn = Command.make("SignIn", { args: { email: Schema.String, password: Schema.String } }, (args) =>
   Effect.gen(function* () {
     const client = yield* NawahClient
@@ -90,7 +95,7 @@ export const SignIn = Command.make("SignIn", { args: { email: Schema.String, pas
   }).pipe(
     Effect.match({
       onSuccess: (person) => Message.SignedIn({ person }),
-      onFailure: (e) => Message.FailedAuth({ reason: e.message }),
+      onFailure: authFailed,
     }),
   ),
 )
@@ -101,11 +106,11 @@ export const SignUp = Command.make(
   (args) =>
     Effect.gen(function* () {
       const client = yield* NawahClient
-      return yield* client.signUp(args)
+      return yield* client.signUp(signUpRequest(args))
     }).pipe(
       Effect.match({
         onSuccess: (person) => Message.SignedIn({ person }),
-        onFailure: (e) => Message.FailedAuth({ reason: e.message }),
+        onFailure: authFailed,
       }),
     ),
 )

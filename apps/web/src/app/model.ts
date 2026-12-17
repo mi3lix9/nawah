@@ -42,16 +42,62 @@ export const Pending = Schema.Struct({
 })
 export type Pending = typeof Pending.Type
 
+/** A sign-up or sign-in field. */
+export const AuthField = Schema.Literals(["email", "password", "handle", "displayName"])
+export type AuthField = typeof AuthField.Type
+
+/** The signed-out screens: the welcome story, sign in, and sign up in two steps (account, then profile). */
 export const AuthForm = Schema.Struct({
-  mode: Schema.Literals(["sign-in", "sign-up"]),
+  stage: Schema.Literals(["welcome", "sign-in", "sign-up"]),
+  /** Sign-up step: 1 account (email, password), 2 profile (name, handle). */
+  step: Schema.Literals([1, 2]),
+  /** Welcome story: the slide on screen and how long it has played (ms). */
+  slide: Schema.Number,
+  elapsed: Schema.Number,
+  /** Held down or paused with Space. */
+  paused: Schema.Boolean,
+  /** How long the current press has been held (ms), null without one: a long hold only pauses, its release doesn't move. */
+  heldMs: Schema.NullOr(Schema.Number),
+  /** prefers-reduced-motion: no fill, no auto-advance. */
+  still: Schema.Boolean,
   email: Schema.String,
   password: Schema.String,
   handle: Schema.String,
   displayName: Schema.String,
+  showPassword: Schema.Boolean,
+  /** One line under each wrong field. */
+  errors: Schema.Struct({
+    email: Schema.optionalKey(Schema.String),
+    password: Schema.optionalKey(Schema.String),
+    handle: Schema.optionalKey(Schema.String),
+    displayName: Schema.optionalKey(Schema.String),
+  }),
+  /** A failure that names no field. */
   error: Schema.NullOr(Schema.String),
   busy: Schema.Boolean,
 })
 export type AuthForm = typeof AuthForm.Type
+
+export const STORY_SLIDES = 4
+export const STORY_MS = 5000
+
+export const emptyAuth: AuthForm = {
+  stage: "welcome",
+  step: 1,
+  slide: 0,
+  elapsed: 0,
+  paused: false,
+  heldMs: null,
+  still: false,
+  email: "",
+  password: "",
+  handle: "",
+  displayName: "",
+  showPassword: false,
+  errors: {},
+  error: null,
+  busy: false,
+}
 
 /** Group settings tabs; Members is the default. */
 export const GroupTab = Schema.Literals(["members", "rooms"])
@@ -465,7 +511,7 @@ export const initialModel = (o: {
   windowWidth: o.windowWidth,
   t3: o.t3,
   store: emptyStore,
-  auth: { mode: "sign-in", email: "", password: "", handle: "", displayName: "", error: null, busy: false },
+  auth: emptyAuth,
   ui: {
     ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth, o.chatTheme, o.locale, o.listPinned),
     recentEmoji: o.recentEmoji ?? [],

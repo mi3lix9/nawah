@@ -65,7 +65,7 @@ export type Selection = { readonly start: number; readonly end: number }
 // ---- parseMarkdown ----
 
 const SAFE_HREF = /^(https?:|mailto:)/i
-const MENTION = /@[a-z0-9_]{3,30}(?![a-z0-9_])/y
+const MENTION = /@[a-z0-9_]{3,30}(?![a-z0-9_])/iy
 
 /** Appends an inline, merging adjacent text so escapes and raw HTML don't fragment it. */
 const add = (out: Inline[], i: Inline) => {
@@ -82,7 +82,7 @@ const textWithMentions = (text: string, out: Inline[]) => {
     const m = MENTION.exec(text)
     if (!m) continue
     if (at > from) add(out, { type: "text", text: text.slice(from, at) })
-    out.push({ type: "mention", handle: m[0].slice(1) })
+    out.push({ type: "mention", handle: m[0].slice(1).toLowerCase() })
     from = at + m[0].length
   }
   if (from < text.length) add(out, { type: "text", text: text.slice(from) })

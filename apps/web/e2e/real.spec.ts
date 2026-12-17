@@ -12,13 +12,14 @@ const signUp = async (browser: Browser, who: string) => {
   const page = await (await browser.newContext()).newPage()
   const id = `${who}${Date.now() % 1_000_000}`
   await page.goto(`${base}/`)
-  await page.getByRole("button", { name: "Sign up" }).click()
+  await page.getByRole("button", { name: "Get started" }).click()
   const form = page.getByRole("form", { name: "Sign up" })
   await form.getByLabel("Email").fill(`${id}@nawah.test`)
-  await form.getByLabel("Password").fill("password123")
-  await form.getByLabel("Handle").fill(id)
+  await form.getByLabel("Password", { exact: true }).fill("password123")
+  await form.getByRole("button", { name: "Next" }).click()
+  await form.getByLabel("Handle (optional)").fill(id)
   await form.getByLabel("Display name").fill(who === "a" ? "Amal" : "Badr")
-  await form.getByRole("button", { name: "Sign up" }).click()
+  await form.getByRole("button", { name: "Create account" }).click()
   await expect(page.getByRole("heading", { name: "Chats" })).toBeVisible()
   return page
 }
