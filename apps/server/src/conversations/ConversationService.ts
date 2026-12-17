@@ -9,6 +9,7 @@ import {
   type GroupId,
   type HomeRow,
   type PersonId,
+  type Receipt,
   type RoomId,
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
@@ -43,7 +44,7 @@ export const toConversation = (r: ConversationRow): Conversation => ({
   createdAt: r.createdAt,
 })
 
-const MEMBER_CAP = 500
+export const MEMBER_CAP = 500
 
 export class ConversationService extends Context.Service<
   ConversationService,
@@ -60,7 +61,7 @@ export class ConversationService extends Context.Service<
       me: PersonId,
       conversationId: ConversationId,
     ): Effect.Effect<
-      { conversation: Conversation; members: ConversationMembers; lastReadSeq: number },
+      { conversation: Conversation; members: ConversationMembers; lastReadSeq: number; receipts: Array<Receipt> },
       NotFound | Forbidden
     >
     home(me: PersonId): Effect.Effect<Array<HomeRow>>
@@ -70,6 +71,20 @@ export class ConversationService extends Context.Service<
     /** The 1:1 between a person and a Bot, created on first use. The caller has checked the person may open it. */
     openBotChat(me: PersonId, botId: BotId): Effect.Effect<Conversation>
     markRead(me: PersonId, conversationId: ConversationId, seq: number): Effect.Effect<void, NotFound | Forbidden>
+    /** My app has these conversations' messages up to each seq. Conversations I'm not in are skipped. */
+    markDelivered(
+      me: PersonId,
+      marks: ReadonlyArray<{ conversationId: ConversationId; seq: number }>,
+    ): Effect.Effect<void>
+    /**
+     * Moves a member's (person or Bot) marks forward, clamped to the last seq, and tells the people who wrote
+     * the messages it newly covers. Null when the member is not in the conversation.
+     */
+    advance(
+      memberId: string,
+      conversationId: ConversationId,
+      marks: { readSeq?: number; deliveredSeq?: number },
+    ): Effect.Effect<Receipt | null>
   }
 >()("@nawah/server/conversations/ConversationService") {
   static readonly layer = Layer.effect(
@@ -114,14 +129,16 @@ export class ConversationService extends Context.Service<
 
       const get = Effect.fn("ConversationService.get")(function* (me: PersonId, conversationId: ConversationId) {
         const { conversation, lastReadSeq } = yield* require_(conversationId, me)
-        const ids = yield* sql<{ memberId: string }>`
-          SELECT member_id FROM participants WHERE conversation_id = ${conversationId} ORDER BY member_id LIMIT ${MEMBER_CAP}`.pipe(
-          Effect.orDie,
-        )
+        const rows = yield* sql<{ memberId: string; lastReadSeq: number; lastDeliveredSeq: number }>`
+          SELECT member_id, last_read_seq, last_delivered_seq FROM participants
+          WHERE conversation_id = ${conversationId} ORDER BY member_id LIMIT ${MEMBER_CAP}`.pipe(Effect.orDie)
         return {
           conversation: toConversation(conversation),
-          members: yield* membersOf(ids.map((r) => r.memberId)),
+          members: yield* membersOf(rows.map((r) => r.memberId)),
           lastReadSeq,
+          receipts: rows
+            .filter((r) => r.memberId !== me)
+            .map((r) => ({ memberId: asMember(r.memberId), deliveredSeq: r.lastDeliveredSeq, readSeq: r.lastReadSeq })),
         }
       })
 
@@ -287,20 +304,84 @@ export class ConversationService extends Context.Service<
         return toConversation(row!)
       })
 
+      const advance = Effect.fn("ConversationService.advance")(function* (
+        memberId: string,
+        conversationId: ConversationId,
+        marks: { readSeq?: number; deliveredSeq?: number },
+      ) {
+        const moved = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const [old] = yield* sql<{ lastReadSeq: number; lastDeliveredSeq: number; lastSeq: number }>`
+                SELECT p.last_read_seq, p.last_delivered_seq, c.last_seq
+                FROM participants p JOIN conversations c ON c.id = p.conversation_id
+                WHERE p.conversation_id = ${conversationId} AND p.member_id = ${memberId} FOR UPDATE OF p`
+              if (!old) return null
+              const clamp = (s: number) => Math.min(Math.max(0, Math.floor(s)), old.lastSeq)
+              const readSeq = Math.max(old.lastReadSeq, clamp(marks.readSeq ?? 0))
+              // Reading a message means having it.
+              const deliveredSeq = Math.max(old.lastDeliveredSeq, readSeq, clamp(marks.deliveredSeq ?? 0))
+              const readMoved = readSeq > old.lastReadSeq
+              const deliveredMoved = deliveredSeq > old.lastDeliveredSeq
+              if (readMoved || deliveredMoved) {
+                const t = yield* now
+                yield* sql`UPDATE participants SET last_read_seq = ${readSeq}, last_delivered_seq = ${deliveredSeq}
+                           WHERE conversation_id = ${conversationId} AND member_id = ${memberId}`
+                if (deliveredMoved)
+                  yield* sql`INSERT INTO receipt_log (conversation_id, member_id, kind, seq, at)
+                             VALUES (${conversationId}, ${memberId}, 'delivered', ${deliveredSeq}, ${t})`
+                if (readMoved)
+                  yield* sql`INSERT INTO receipt_log (conversation_id, member_id, kind, seq, at)
+                             VALUES (${conversationId}, ${memberId}, 'read', ${readSeq}, ${t})`
+              }
+              // The messages newly covered by a mark that moved.
+              const from = Math.min(
+                readMoved ? old.lastReadSeq : Infinity,
+                deliveredMoved ? old.lastDeliveredSeq : Infinity,
+              )
+              return {
+                receipt: { memberId: asMember(memberId), deliveredSeq, readSeq } satisfies Receipt,
+                range: readMoved || deliveredMoved ? { from, to: deliveredSeq } : null,
+              }
+            }),
+          )
+          .pipe(Effect.orDie)
+        if (!moved) return null
+        if (moved.range) {
+          // Only authors of main-flow messages in that range have a check to update.
+          const authors = yield* sql<{ authorId: string }>`
+            SELECT DISTINCT author_id FROM messages
+            WHERE conversation_id = ${conversationId} AND seq > ${moved.range.from} AND seq <= ${moved.range.to}
+              AND (thread_root_id IS NULL OR also_sent_to_room) AND author_id LIKE 'p\\_%' AND author_id <> ${memberId}`.pipe(
+            Effect.orDie,
+          )
+          yield* events.publish(
+            authors.map((a) => a.authorId as PersonId),
+            { _tag: "ReceiptChanged", conversationId, receipt: moved.receipt },
+          )
+        }
+        return moved.receipt
+      })
+
       const markRead = Effect.fn("ConversationService.markRead")(function* (
         me: PersonId,
         conversationId: ConversationId,
         seq: number,
       ) {
         yield* require_(conversationId, me)
-        const [row] = yield* sql<{ lastReadSeq: number }>`
-          UPDATE participants SET last_read_seq = GREATEST(last_read_seq, LEAST(${Math.max(0, Math.floor(seq))}, (SELECT last_seq FROM conversations WHERE id = ${conversationId})))
-          WHERE conversation_id = ${conversationId} AND member_id = ${me} RETURNING last_read_seq`.pipe(Effect.orDie)
+        const receipt = yield* advance(me, conversationId, { readSeq: seq })
         // Tell the person's other sessions.
         yield* events.publish([me], {
           _tag: "Read",
-          marker: { conversationId, memberId: asMember(me), seq: row!.lastReadSeq },
+          marker: { conversationId, memberId: asMember(me), seq: receipt?.readSeq ?? 0 },
         })
+      })
+
+      const markDelivered = Effect.fn("ConversationService.markDelivered")(function* (
+        me: PersonId,
+        marks: ReadonlyArray<{ conversationId: ConversationId; seq: number }>,
+      ) {
+        yield* Effect.forEach(marks, (m) => advance(me, m.conversationId, { deliveredSeq: m.seq }), { discard: true })
       })
 
       return ConversationService.of({
@@ -313,6 +394,8 @@ export class ConversationService extends Context.Service<
         openChat,
         openBotChat,
         markRead,
+        markDelivered,
+        advance,
       })
     }),
   )

@@ -440,6 +440,12 @@ export const BotEntityLayer = Bot.toLayer(
         }
         const run: Run = { ...next, t3ThreadId: null, machine: initial, text: "", seen: new Set() }
         current = run
+        // The turn includes the trigger: the Bot has read it.
+        const [trigger] = yield* sql<{
+          seq: number
+        }>`SELECT seq FROM messages WHERE id = ${next.triggerMessageId}`.pipe(Effect.orDie)
+        if (trigger)
+          yield* conversations.advance(botId, next.conversationId, { readSeq: trigger.seq, deliveredSeq: trigger.seq })
         yield* apply(run, { _tag: "Begin" })
       }
       yield* refreshStatus
