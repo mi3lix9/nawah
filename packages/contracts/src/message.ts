@@ -25,6 +25,17 @@ export type Reaction = typeof Reaction.Type
 export const MessageKind = Schema.Literals(["text", "bot-reply", "bot-step", "approval", "system"])
 export type MessageKind = typeof MessageKind.Type
 
+/** The message a reply quotes, as it is when the reply is read. */
+export const ReplyTo = Schema.Struct({
+  id: MessageId,
+  authorId: MemberId,
+  /** The quoted body's first REPLY_EXCERPT characters; "" once it is deleted. */
+  excerpt: Schema.String,
+  deleted: Schema.Boolean,
+})
+export type ReplyTo = typeof ReplyTo.Type
+export const REPLY_EXCERPT = 200
+
 export const Message = Schema.Struct({
   id: MessageId,
   conversationId: ConversationId,
@@ -36,6 +47,8 @@ export const Message = Schema.Struct({
   body: Schema.String,
   threadRootId: Schema.NullOr(MessageId),
   alsoSentToRoom: Schema.Boolean,
+  /** A reply to one message, quoted above the body, in the same flow (main flow or one thread). */
+  replyTo: Schema.NullOr(ReplyTo),
   mentions: Schema.Array(Mention),
   reactions: Schema.Array(Reaction),
   /** For a thread root: replies and the last reply time. */

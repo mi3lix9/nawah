@@ -118,6 +118,10 @@ const ConversationMessages = {
   ToggledFullEditor: { key: Schema.String },
   SubmittedDraft: { draftKey: Schema.String },
   ToggledAlsoSend: {},
+  ClickedReply: { draftKey: Schema.String, messageId: Schema.String },
+  ClickedCancelReply: { draftKey: Schema.String },
+  /** A quote above a reply: show the quoted message in that pane. */
+  ClickedQuote: { messageId: Schema.String, pane: Schema.Literals(["main", "thread"]) },
   Sent: { clientId: Schema.String, message: ChatMessage },
   FailedSend: { clientId: Schema.String, reason: Schema.String },
   ClickedRetry: { clientId: Schema.String },

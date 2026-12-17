@@ -40,6 +40,7 @@ const card = {
   ref: "a1",
   threadRootId: null,
   alsoSentToRoom: false,
+  replyTo: null,
   mentions: [],
   reactions: [],
   replyCount: 0,

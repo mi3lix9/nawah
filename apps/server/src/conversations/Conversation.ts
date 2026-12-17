@@ -27,6 +27,7 @@ export const Conversation = Entity.make("Conversation", [
       clientId: Schema.NullOr(Schema.String),
       threadRootId: Schema.NullOr(MessageId),
       alsoSentToRoom: Schema.Boolean,
+      replyToId: Schema.optionalKey(Schema.NullOr(MessageId)),
     },
     Message,
   ),

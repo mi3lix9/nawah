@@ -26,6 +26,9 @@ export const drafts = new Map<string, string>()
 export const draftKey = (conversationId: string, threadRootId: string | null) =>
   threadRootId ? `t:${threadRootId}` : conversationId
 
+/** Draft keys the full editor just sent from; the composer clears its reply target when shown again. */
+export const sentFromEditor = new Set<string>()
+
 let next = 0
 /** An idempotency key for `messages.send`; a retry reuses it. */
 export const newClientId = () => `m${Date.now().toString(36)}${(next++).toString(36)}`

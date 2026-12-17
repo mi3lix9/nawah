@@ -89,9 +89,17 @@ export const handlers = Effect.gen(function* () {
       ),
 
     "messages.list": ({ conversationId, beforeSeq, limit }) => messages.list(me, conversationId, beforeSeq, limit),
-    "messages.send": ({ conversationId, body, clientId, threadRootId, alsoSentToRoom }) =>
+    "messages.send": ({ conversationId, body, clientId, threadRootId, alsoSentToRoom, replyToId }) =>
       inConversation(conversationId)
-        .Send({ conversationId, authorId: me, body, clientId, threadRootId, alsoSentToRoom })
+        .Send({
+          conversationId,
+          authorId: me,
+          body,
+          clientId,
+          threadRootId,
+          alsoSentToRoom,
+          replyToId: replyToId ?? null,
+        })
         .pipe(dieCluster),
     "messages.edit": ({ messageId, body }) =>
       messages

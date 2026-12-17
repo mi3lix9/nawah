@@ -21,6 +21,22 @@ export interface SendArgs {
   readonly body: string
   readonly threadRootId: string | null
   readonly alsoSentToRoom: boolean
+  readonly replyToId: string | null
+}
+
+/** Sets (or with null, cancels) the message the composer under `key` replies to. */
+export const setReplyTo = (model: Model, key: string, messageId: string | null): Model => {
+  const { [key]: _, ...rest } = model.ui.replyingTo
+  return { ...model, ui: { ...model.ui, replyingTo: messageId ? { ...rest, [key]: messageId } : rest } }
+}
+
+/** A loaded message by id, in a conversation's main flow or an open thread. */
+export const findMessage = (model: Model, messageId: string): Message | undefined => {
+  for (const list of [...Object.values(model.store.messages), ...Object.values(model.store.threads)]) {
+    const m = list.find((x) => x.id === messageId)
+    if (m) return m
+  }
+  return undefined
 }
 
 /**
@@ -41,14 +57,17 @@ export const submitDraft = (
     body,
     threadRootId: target.threadRootId,
     alsoSentToRoom: target.threadRootId !== null && model.ui.alsoSendToRoom,
+    replyToId: model.ui.replyingTo[key] ?? null,
   }
   const pending: Pending = { ...send, failed: false }
+  const { [key]: _, ...replyingTo } = model.ui.replyingTo
   return {
     send,
     model: {
       ...model,
       ui: {
         ...model.ui,
+        replyingTo,
         nextClient: model.ui.nextClient + 1,
         drafts: { ...model.ui.drafts, [key]: "" },
         mentionIndex: 0,
@@ -95,6 +114,7 @@ export const retrySend = (
       body: p.body,
       threadRootId: p.threadRootId,
       alsoSentToRoom: p.alsoSentToRoom,
+      replyToId: p.replyToId,
     },
   }
 }

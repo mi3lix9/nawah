@@ -1,4 +1,5 @@
-// The web's `Composer`: @mention autocomplete, "Also send to …", the length limit, and editing a message.
+// The web's `Composer`: @mention autocomplete, "Also send to …", the length limit, editing a message and
+// "Replying to …".
 import {
   applyMention,
   directory,
@@ -9,6 +10,7 @@ import {
   type Who,
   whoOf,
 } from "@nawah/client"
+import type { Message } from "@nawah/contracts"
 import { router, useFocusEffect } from "expo-router"
 import { type Ref, useCallback, useEffect, useRef, useState } from "react"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -18,7 +20,8 @@ import { toast } from "../../components/toast.tsx"
 import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
 import { useColors } from "../../theme.ts"
 import { useActions } from "./hooks.ts"
-import { draftKey, drafts } from "./local.ts"
+import { draftKey, drafts, sentFromEditor } from "./local.ts"
+import { oneLine } from "./logic.ts"
 import { FormatBar, MarkdownInput, useFormatting } from "./markdown-input.tsx"
 
 /** The gesture bar's height while the keyboard is closed; the keyboard covers it when open. */
@@ -45,6 +48,9 @@ export const Composer = (p: {
   alsoSendLabel: string | null
   editing: Editing | null
   onEditDone: () => void
+  /** The message this draft replies to, quoted above the input until sent or cancelled. */
+  replyTo: Message | null
+  onReplyDone: () => void
   inputRef?: Ref<TextInputInstance>
 }) => {
   const c = useColors()
@@ -73,6 +79,7 @@ export const Composer = (p: {
       const d = drafts.get(key) ?? ""
       setDraftState(d)
       if (d === "") setAlsoSend(false)
+      if (sentFromEditor.delete(key)) p.onReplyDone()
     }, [key]),
   )
 
@@ -112,7 +119,15 @@ export const Composer = (p: {
     lastTyping.current = 0
     const also = p.threadRootId !== null && alsoSend
     setAlsoSend(false)
-    void actions.send({ conversationId: p.conversationId, body, threadRootId: p.threadRootId, alsoSentToRoom: also })
+    const replyToId = p.replyTo?.id ?? null
+    p.onReplyDone()
+    void actions.send({
+      conversationId: p.conversationId,
+      body,
+      threadRootId: p.threadRootId,
+      alsoSentToRoom: also,
+      replyToId,
+    })
   }
 
   const formatting = useFormatting(text, setDraft)
@@ -145,7 +160,23 @@ export const Composer = (p: {
             <Text style={[s.editWords, { color: c.ink2 }]}>Cancel</Text>
           </Pressable>
         </View>
-      ) : p.alsoSendLabel && p.threadRootId ? (
+      ) : null}
+      {!editing && p.replyTo ? (
+        <View accessibilityLabel="Reply" style={[s.replyBar, { borderColor: c.accent }]}>
+          <View style={s.replyWords}>
+            <Text numberOfLines={1} style={[s.editWords, { color: c.accent }]}>
+              {`Replying to ${whoOf(directory(store), p.replyTo.authorId).name}`}
+            </Text>
+            <Text numberOfLines={1} style={{ color: c.muted, fontSize: 13 }}>
+              {oneLine(p.replyTo.body)}
+            </Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel="Cancel reply" onPress={p.onReplyDone} hitSlop={8}>
+            <Icon name="close" size={18} color={c.muted} />
+          </Pressable>
+        </View>
+      ) : null}
+      {!editing && p.alsoSendLabel && p.threadRootId ? (
         <Pressable
           accessibilityRole="switch"
           accessibilityState={{ checked: alsoSend }}
@@ -183,6 +214,7 @@ export const Composer = (p: {
                   threadRootId: p.threadRootId ?? "",
                   placeholder: p.placeholder,
                   alsoSend: alsoSend ? "1" : "",
+                  replyToId: p.replyTo?.id ?? "",
                 },
               })
             }
@@ -218,6 +250,16 @@ const s = StyleSheet.create({
   mentionName: { fontSize: 14, fontWeight: "500" },
   editBar: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4, paddingBottom: 6 },
   editWords: { fontSize: 14, fontWeight: "500" },
+  replyBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderLeftWidth: 3,
+    marginHorizontal: 4,
+    marginBottom: 6,
+    paddingLeft: 10,
+  },
+  replyWords: { flex: 1, minWidth: 0 },
   also: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 2, paddingBottom: 4 },
   tooLong: { paddingHorizontal: 4, paddingBottom: 4, fontSize: 14 },
   box: {

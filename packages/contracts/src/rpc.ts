@@ -146,6 +146,8 @@ export class NawahRpcs extends RpcGroup.make(
       clientId: Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(64)),
       threadRootId: Schema.NullOr(MessageId),
       alsoSentToRoom: Schema.Boolean,
+      /** Quotes this message; it must be in the same conversation and flow, and not deleted. Optional for older clients. */
+      replyToId: Schema.optionalKey(Schema.NullOr(MessageId)),
     },
     Message,
   ),

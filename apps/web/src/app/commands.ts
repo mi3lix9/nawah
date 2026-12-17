@@ -159,6 +159,7 @@ export const Send = Command.make(
       body: Schema.String,
       threadRootId: Schema.NullOr(Id),
       alsoSentToRoom: Schema.Boolean,
+      replyToId: Schema.NullOr(Id),
     },
   },
   (args) =>
@@ -168,6 +169,7 @@ export const Send = Command.make(
       body: args.body,
       threadRootId: args.threadRootId as never,
       alsoSentToRoom: args.alsoSentToRoom,
+      replyToId: args.replyToId as never,
     }).pipe(
       Effect.match({
         onSuccess: (message) => Message.Sent({ clientId: args.clientId, message }),
@@ -419,10 +421,28 @@ export const ScrollTo = Command.make("ScrollTo", { args: { elementId: Schema.Str
   }),
 )
 
+/** Scrolls a pane to a loaded message and flashes it; nothing when it isn't loaded. */
+export const ShowMessage = Command.make(
+  "ShowMessage",
+  { args: { messageId: Schema.String, pane: Schema.String } },
+  ({ messageId, pane }) =>
+    Effect.sync(() => {
+      const row = document.querySelector<HTMLElement>(
+        `[data-pane=${pane}] [data-message-id="${CSS.escape(messageId)}"]`,
+      )
+      row?.scrollIntoView({ block: "center", behavior: "smooth" })
+      row?.animate([{ backgroundColor: "var(--selected)" }, { backgroundColor: "transparent" }], {
+        duration: 1600,
+        easing: "ease-out",
+      })
+      return Message.Ignored()
+    }),
+)
+
 /** After "New thread": the main composer, ready to type. */
-export const FocusComposer = Command.make("FocusComposer", {}, () =>
+export const FocusComposer = Command.make("FocusComposer", { args: { pane: Schema.String } }, ({ pane }) =>
   Effect.sync(() => {
-    document.querySelector<HTMLElement>("[data-pane=main] form [contenteditable]")?.focus()
+    document.querySelector<HTMLElement>(`[data-pane=${pane}] form [contenteditable]`)?.focus()
     return Message.Ignored()
   }),
 )
