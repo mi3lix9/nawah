@@ -10,11 +10,21 @@ import { t } from "../../i18n/index.ts"
 import { MemberAvatar } from "../photo/photo.tsx"
 import { useColors } from "../../theme.ts"
 import { useActions } from "./hooks.ts"
+import { selectionStore, useSelection } from "./local.ts"
 import { botChatStop } from "./logic.ts"
 
 export const Header = ({ children }: { children: ReactNode }) => {
   const c = useColors()
   const top = useSafeAreaInsets().top
+  const selected = useSelection()
+  // Selecting messages (SPEC decision 13): Cancel and "N selected" take the header's place.
+  if (selected)
+    return (
+      <View style={[s.header, s.selecting, { paddingTop: top + 8, borderColor: c.rule, backgroundColor: c.bg }]}>
+        <SelectionCancel />
+        <SelectionTitle count={selected.length} />
+      </View>
+    )
   return (
     <View style={[s.header, { paddingTop: top + 8, borderColor: c.rule, backgroundColor: c.bg }]}>
       <Pressable
@@ -28,6 +38,31 @@ export const Header = ({ children }: { children: ReactNode }) => {
       </Pressable>
       {children}
     </View>
+  )
+}
+
+/** Ends message selection; the native room header uses it too. */
+export const SelectionCancel = () => {
+  const c = useColors()
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={t("select.cancel")}
+      hitSlop={8}
+      onPress={() => selectionStore.end()}
+      style={({ pressed }) => [s.back, pressed && { backgroundColor: c.hover }]}
+    >
+      <Icon name="close" size={22} color={c.ink} />
+    </Pressable>
+  )
+}
+
+export const SelectionTitle = ({ count }: { count: number }) => {
+  const c = useColors()
+  return (
+    <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={[s.title, { color: c.ink }]}>
+      {t("select.count", { count })}
+    </Text>
   )
 }
 
@@ -203,6 +238,8 @@ const s = StyleSheet.create({
     paddingBottom: 10,
   },
   back: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", marginStart: -4 },
+  // About as tall as a chat header (40 px avatar), so the list barely moves when selection starts.
+  selecting: { paddingBottom: 14 },
   titles: { flex: 1, minWidth: 0 },
   line: { flexDirection: "row", alignItems: "center", gap: 6 },
   title: { flexShrink: 1, fontSize: 17, fontWeight: "600" },

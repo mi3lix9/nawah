@@ -25,6 +25,8 @@ const icons = {
   copy: { ios: "doc.on.doc", android: "content_copy" },
   check: { ios: "checkmark", android: "check" },
   reply: { ios: "arrowshape.turn.up.left", android: "reply" },
+  forward: { ios: "arrowshape.turn.up.right", android: "forward" },
+  select: { ios: "checkmark.circle", android: "check_circle" },
   thread: { ios: "bubble.left.and.text.bubble.right", android: "forum" },
   send: { ios: "arrow.up", android: "send" },
   wrench: { ios: "wrench.and.screwdriver", android: "build" },
@@ -57,7 +59,15 @@ const icons = {
   eye: { ios: "eye", android: "visibility" },
   eyeOff: { ios: "eye.slash", android: "visibility_off" },
 } satisfies Record<string, Extract<SymbolViewProps["name"], object>>
-const MIRRORED = new Set<keyof typeof icons>(["back", "send", "logout", "reply", "backspace", "chevronRight"])
+const MIRRORED = new Set<keyof typeof icons>([
+  "back",
+  "send",
+  "logout",
+  "reply",
+  "forward",
+  "backspace",
+  "chevronRight",
+])
 
 export const Icon = ({ name, size = 18, color }: { name: keyof typeof icons; size?: number; color?: string }) => {
   const c = useColors()
