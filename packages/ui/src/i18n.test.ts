@@ -38,6 +38,7 @@ describe("i18n", () => {
       assert.strictEqual(dirOf("ar"), "rtl")
       assert.strictEqual(dirOf("en"), "ltr")
       assert.strictEqual(intlTag("ar"), "ar-u-nu-latn")
+      assert.strictEqual(intlTag("en"), undefined)
     }),
   )
 

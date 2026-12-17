@@ -27,9 +27,9 @@ export const resolveLocale = (pref: string | null | undefined, system: ReadonlyA
 }
 
 export const dirOf = (l: Locale): "rtl" | "ltr" => (l === "ar" ? "rtl" : "ltr")
-/** The tag for Intl and toLocale*: Arabic keeps Latin digits (1, 2, 3), as most Arabic chat apps do. */
-export const intlTag = (l: Locale = current) => (l === "ar" ? "ar-u-nu-latn" : "en-US")
-export const formatNumber = (n: number) => n.toLocaleString(intlTag())
+/** The tag for dates and times: Arabic keeps Latin digits (1, 2, 3), as most Arabic chat apps do; English follows the system (24 h, day order). */
+export const intlTag = (l: Locale = current) => (l === "ar" ? "ar-u-nu-latn" : undefined)
+export const formatNumber = (n: number) => n.toLocaleString(intlTag() ?? "en-US")
 
 type Vars = Readonly<Record<string, string | number>>
 

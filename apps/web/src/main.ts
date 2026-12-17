@@ -1,6 +1,6 @@
 import "./styles.css"
 import { layerReal } from "@nawah/client"
-import { dirOf, resolveLocale, setLocale } from "@nawah/ui"
+import { resolveLocale } from "@nawah/ui"
 import { Effect, Layer } from "effect"
 import { Router } from "effect/ui"
 import { BrowserHost, BrowserRouter } from "effect/ui/html"
@@ -9,6 +9,7 @@ import type { LocalePref, Theme } from "./app/model.ts"
 import { AppRoute } from "./app/route.ts"
 import { localTokens, readPref } from "./client/session.ts"
 import { serverUrl } from "./platform/serverUrl.ts"
+import { applyLocale } from "./platform/locale.ts"
 import { isT3Desktop } from "./platform/t3.ts"
 
 const fake = new URLSearchParams(location.search).has("fake") || import.meta.env["VITE_FAKE"] === "1"
@@ -19,9 +20,7 @@ document.documentElement.dataset["theme"] = theme
 const localePref = readPref("locale")
 const localeChoice: LocalePref = localePref === "en" || localePref === "ar" ? localePref : "system"
 const locale = resolveLocale(localePref, navigator.languages)
-setLocale(locale)
-document.documentElement.lang = locale
-document.documentElement.dir = dirOf(locale)
+applyLocale(document.documentElement, locale)
 const listWidth = Number(readPref("listWidth")) || 340
 const threadWidth = Number(readPref("threadWidth")) || undefined
 
