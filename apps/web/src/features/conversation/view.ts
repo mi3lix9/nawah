@@ -110,10 +110,11 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
   )
 }
 
+/** Inside the bubble, Telegram-style: pills tinted from the bubble's own ink, mine outlined. */
 const Reactions = (h: H, model: Model, m: ChatMessage) =>
   m.reactions.length === 0
     ? null
-    : h.div.class("mt-1 flex flex-wrap gap-1").children(
+    : h.div.class("flex flex-wrap gap-1.5 py-0.5").children(
         m.reactions.map((r) => {
           const mine = r.memberIds.some((id) => sameId(id, model.store.me?.person.id))
           return h.button
@@ -123,13 +124,36 @@ const Reactions = (h: H, model: Model, m: ChatMessage) =>
               "aria-label": `${r.emoji} ${r.memberIds.length}`,
             })
             .class(
-              "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs",
-              mine ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--rule)] bg-[var(--surface)]",
+              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-sm",
+              mine
+                ? "bg-[color-mix(in_srgb,currentColor_22%,transparent)] ring-1 ring-current"
+                : "bg-[color-mix(in_srgb,currentColor_10%,transparent)] hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
             )
             .on("click", Message.ClickedReact({ messageId: m.id, emoji: r.emoji, on: !mine }))
-            .children(r.emoji, h.span.class("text-[var(--muted)]").children(String(r.memberIds.length)))
+            .children(r.emoji, h.span.class("tabular-nums").children(String(r.memberIds.length)))
         }),
       )
+
+/** The bubble's footer under a divider: "8 replies · title ›" opens the thread. */
+const Replies = (h: H, m: ChatMessage, mine: boolean) =>
+  h.button
+    .attr("type", "button")
+    .class(
+      "-mx-3 -mb-1.5 mt-0.5 flex min-w-48 items-center gap-2 rounded-b-2xl border-t border-[color-mix(in_srgb,currentColor_15%,transparent)] px-3 py-2 text-sm font-medium hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]",
+      !mine && "text-[var(--accent)]",
+    )
+    .on("click", Message.ClickedOpenThread({ rootId: m.id }))
+    .children(
+      Icon(h, "thread", 16),
+      t("replies.count", { count: m.replyCount }),
+      m.threadTitle
+        ? h.span
+            .attr("dir", "auto")
+            .class("max-w-64 min-w-0 truncate font-normal opacity-75", !mine && "text-[var(--ink-2)]")
+            .children(`· ${m.threadTitle}`)
+        : null,
+      h.span.class("ms-auto rtl:-scale-x-100").children(Icon(h, "chevronRight", 16)),
+    )
 
 /** The composer a reply to `m` goes in: its thread's when shown in a thread pane, else the main one. */
 const replyKey = (m: ChatMessage, inThread: boolean) =>
@@ -228,6 +252,13 @@ const TooLong = (h: H, text: string) =>
     ? h.p.attr("role", "alert").class("px-1 text-sm text-[var(--danger)]").children(tooLongWords(text))
     : null
 
+/** Whether Body draws a text bubble, which then holds the reactions and the replies footer. */
+const inBubble = (model: Model, m: ChatMessage) =>
+  m.deletedAt === null &&
+  model.ui.editing?.messageId !== m.id &&
+  !(m.kind === "approval" && m.ref) &&
+  !(m.kind === "bot-reply" && m.body === "" && m.streaming)
+
 const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean, inThread: boolean) => {
   if (m.deletedAt !== null)
     return h.p
@@ -272,6 +303,8 @@ const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean,
       m.replyTo ? Quote(h, model, m.replyTo, inThread ? "thread" : "main") : null,
       Markdown(h, parseMarkdown(m.body), mentionedHandles(m.body, m.mentions)),
       m.editedAt !== null ? h.span.class("text-xs opacity-70").children(t("message.edited")) : null,
+      Reactions(h, model, m),
+      m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? Replies(h, m, mine) : null,
     )
 }
 
@@ -337,25 +370,10 @@ export const MessageRow = (
                 h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),
               ),
           Body(h, model, m, mine, !o.grouped, o.inThread),
-          Reactions(h, model, m),
+          inBubble(model, m) ? null : Reactions(h, model, m),
           m.kind === "bot-reply" ? (o.inThread ? StepsDetails(h, model, m) : StepsChip(h, model, m)) : null,
-          m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread
-            ? h.button
-                .attr("type", "button")
-                .class(
-                  "mt-1 inline-flex items-center gap-1.5 rounded-lg px-1.5 py-0.5 text-sm font-medium text-[var(--accent)] hover:bg-[var(--accent-soft)]",
-                )
-                .on("click", Message.ClickedOpenThread({ rootId: m.id }))
-                .children(
-                  Icon(h, "thread", 14),
-                  t("replies.count", { count: m.replyCount }),
-                  m.threadTitle
-                    ? h.span
-                        .attr("dir", "auto")
-                        .class("max-w-64 truncate font-normal text-[var(--ink-2)]")
-                        .children(`· ${m.threadTitle}`)
-                    : null,
-                )
+          m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread && !inBubble(model, m)
+            ? h.div.class("mt-1 rounded-2xl bg-[var(--surface-2)] px-3 pb-1.5").children(Replies(h, m, false))
             : null,
           m.alsoSentToRoom && !o.inThread
             ? h.p.class("px-1 text-xs text-[var(--muted)]").children(t("message.repliedInThread"))
