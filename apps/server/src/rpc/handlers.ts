@@ -9,6 +9,7 @@ import { GroupService } from "../groups/GroupService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { asMember } from "../util.ts"
+import { AccountPhotos } from "../people/AccountPhotos.ts"
 import { PeopleService } from "../people/PeopleService.ts"
 import { Presence } from "../presence/Presence.ts"
 import { botHandlers } from "./botHandlers.ts"
@@ -19,6 +20,7 @@ const MAX_HEARTBEAT_CLIENTS = 8
 export const handlers = Effect.gen(function* () {
   const { personId: me } = yield* CurrentPerson
   const people = yield* PeopleService
+  const photos = yield* AccountPhotos
   const groups = yield* GroupService
   const conversations = yield* ConversationService
   const messages = yield* MessageService
@@ -45,6 +47,8 @@ export const handlers = Effect.gen(function* () {
         .withStatus([me])
         .pipe(Effect.flatMap(([p]) => (p ? Effect.succeed(p) : Effect.die(new NotFound({ what: "person", id: me }))))),
     "me.setStatus": ({ custom, dnd }) => presenceClient(me).SetStatus({ custom, dnd }).pipe(dieCluster),
+    "me.setPhoto": ({ photo }) => photos.setMine(me, photo),
+    "accounts.photo": ({ memberId }) => photos.photo(me, memberId),
     "me.heartbeat": ({ clientId, idle }) => {
       if (!heartbeatClients.has(clientId) && heartbeatClients.size >= MAX_HEARTBEAT_CLIENTS)
         return Effect.fail(new Invalid({ message: "Too many clients on this connection" }))
@@ -89,9 +93,17 @@ export const handlers = Effect.gen(function* () {
       ),
 
     "messages.list": ({ conversationId, beforeSeq, limit }) => messages.list(me, conversationId, beforeSeq, limit),
-    "messages.send": ({ conversationId, body, clientId, threadRootId, alsoSentToRoom }) =>
+    "messages.send": ({ conversationId, body, clientId, threadRootId, alsoSentToRoom, replyToId }) =>
       inConversation(conversationId)
-        .Send({ conversationId, authorId: me, body, clientId, threadRootId, alsoSentToRoom })
+        .Send({
+          conversationId,
+          authorId: me,
+          body,
+          clientId,
+          threadRootId,
+          alsoSentToRoom,
+          replyToId: replyToId ?? null,
+        })
         .pipe(dieCluster),
     "messages.edit": ({ messageId, body }) =>
       messages

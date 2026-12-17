@@ -25,7 +25,7 @@ export const useFormatting = (text: string, setText: (v: string) => void) => {
     })
   }
   const onSelectionChange = (e: { nativeEvent: { selection: Selection } }) => setSel(e.nativeEvent.selection)
-  return { sel, apply, input, onSelectionChange }
+  return { sel, setSel, apply, input, onSelectionChange }
 }
 
 export const MarkdownInput = (p: {

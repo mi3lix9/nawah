@@ -1,15 +1,6 @@
-// Group rules the screens share: who edits, the menu, header words, photos. No React here.
+// Group rules the screens share: who edits, the menu, header words. No React here.
 import type { GroupView } from "@nawah/client"
-import {
-  type ConversationMembers,
-  type Group,
-  type GroupMember,
-  type GroupPhoto,
-  type GroupRole,
-  isBotMember,
-  MAX_PHOTO_BYTES,
-  type Room,
-} from "@nawah/contracts"
+import { type ConversationMembers, type GroupMember, type GroupRole, isBotMember, type Room } from "@nawah/contracts"
 import { t } from "../../i18n/index.ts"
 
 export const canEditGroup = (role: GroupRole) => role !== "member"
@@ -37,39 +28,6 @@ export const groupTitles = (view: GroupView, room: Room | null) =>
   room && view.rooms.length > 1
     ? { title: `#${room.name}`, sub: view.group.name }
     : { title: view.group.name, sub: memberLine(view) }
-
-/** The cache key for `groups.photo`; null when there is no photo to fetch. */
-export const photoKey = (g: Group) => (g.photoUpdatedAt === null ? null : `${g.id}:${g.photoUpdatedAt}`)
-
-/** Photos by `photoKey`, the `limit` most recently used; a Group's new photo replaces its old one. */
-export const photoCache = (limit: number) => {
-  const m = new Map<string, string>()
-  return {
-    get: (key: string) => {
-      const v = m.get(key)
-      if (v !== undefined) {
-        m.delete(key)
-        m.set(key, v)
-      }
-      return v
-    },
-    /** Reads without touching the eviction order (safe during render). */
-    peek: (key: string) => m.get(key),
-    set: (key: string, uri: string) => {
-      const group = key.slice(0, key.lastIndexOf(":") + 1)
-      for (const k of m.keys()) if (k.startsWith(group)) m.delete(k)
-      m.set(key, uri)
-      if (m.size > limit) m.delete(m.keys().next().value!)
-    },
-    clear: () => m.clear(),
-  }
-}
-
-export const photoUri = (p: GroupPhoto) => `data:${p.contentType};base64,${p.data}`
-
-/** Whether base64 decodes to at most MAX_PHOTO_BYTES, the server's limit. */
-export const fitsPhoto = (base64: string) =>
-  (base64.length / 4) * 3 - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0) <= MAX_PHOTO_BYTES
 
 const rank = { owner: 0, admin: 1, member: 2 } satisfies Record<GroupRole, number>
 

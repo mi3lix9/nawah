@@ -1,5 +1,5 @@
 import "./styles.css"
-import { layerReal } from "@nawah/client"
+import { layerReal, parseRecent } from "@nawah/client"
 import { resolveLocale } from "@nawah/ui"
 import { Effect, Layer } from "effect"
 import { Router } from "effect/ui"
@@ -23,6 +23,7 @@ const locale = resolveLocale(localePref, navigator.languages)
 applyLocale(document.documentElement, locale)
 const listWidth = Number(readPref("listWidth")) || 340
 const threadWidth = Number(readPref("threadWidth")) || undefined
+const recentEmoji = parseRecent(readPref("emoji.recent"))
 
 // Only the fake is a dynamic import, so it stays out of the production bundle unless the flag is set.
 const backend: Promise<Layer.Layer<never>> = fake
@@ -51,6 +52,7 @@ const props = Router.props(AppRoute).pipe(
     windowWidth: innerWidth,
     mobile: matchMedia("(max-width: 767px)").matches,
     t3: isT3Desktop(),
+    recentEmoji,
   })),
 )
 

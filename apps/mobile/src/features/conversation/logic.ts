@@ -13,7 +13,7 @@ import {
   upsertMessage,
   whoOf,
 } from "@nawah/client"
-import type { Message } from "@nawah/contracts"
+import type { Message, ReplyTo } from "@nawah/contracts"
 import { t } from "../../i18n/index.ts"
 
 /** A message I sent that the server hasn't confirmed yet. */
@@ -23,6 +23,7 @@ export interface Pending {
   readonly body: string
   readonly threadRootId: string | null
   readonly alsoSentToRoom: boolean
+  readonly replyToId?: string | null
   readonly failed: boolean
 }
 
@@ -258,3 +259,17 @@ export const threadTitleInput = (v: string): { readonly title: string | null } |
   if (title.length > 120) return { error: t("thread.tooLong") }
   return { title: title === "" ? null : title }
 }
+
+/** Text squeezed to one line, for a reply's quote and the composer's "Replying to" strip. */
+export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim()
+
+/** A reply's quote block: who wrote the quoted message and its one-line excerpt, or "Message deleted". */
+export const replyQuote = (store: Store, r: ReplyTo) => ({
+  name: whoOf(directory(store), r.authorId).name,
+  text: r.deleted ? t("message.deleted") : oneLine(r.excerpt),
+  deleted: r.deleted,
+})
+
+/** Where a message sits in the inverted list's data (newest first), or -1 when it isn't loaded. */
+export const rowIndexOf = (newestFirst: ReadonlyArray<Row>, messageId: string) =>
+  newestFirst.findIndex((r) => r.type === "message" && r.message.id === messageId)

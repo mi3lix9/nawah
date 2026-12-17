@@ -5,8 +5,9 @@ import { type ReactNode, useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useSessionState } from "../../bridge/provider.tsx"
-import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
+import { BotBadge, Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
+import { MemberAvatar } from "../photo/photo.tsx"
 import { useColors } from "../../theme.ts"
 import { useActions } from "./hooks.ts"
 import { botChatStop } from "./logic.ts"
@@ -69,7 +70,13 @@ export const ConversationHeader = ({ view }: { view: ConversationView | undefine
   return (
     <Header>
       {other ? (
-        <Avatar name={other.person.displayName} color={other.person.avatarColor} size={40} dot={presence} />
+        <MemberAvatar
+          member={other.person}
+          name={other.person.displayName}
+          color={other.person.avatarColor}
+          size={40}
+          dot={presence}
+        />
       ) : null}
       <Titles
         title={other?.person.displayName ?? t("home.chat")}
@@ -95,7 +102,7 @@ export const BotHeader = ({ view, onNewThread }: { view: ConversationView; onNew
   const stateColor = { working: c.accent, "needs-you": c.warn, off: c.muted, idle: c.ok }[status.state] ?? c.muted
   return (
     <Header>
-      <Avatar name={b.bot.displayName} color="#4f46e5" bot size={44} dot={status.state} />
+      <MemberAvatar member={b.bot} name={b.bot.displayName} color="#4f46e5" bot size={44} dot={status.state} />
       <View style={s.titles}>
         <View style={s.line}>
           <Text accessibilityRole="header" numberOfLines={1} style={[s.title, { color: c.ink }]}>

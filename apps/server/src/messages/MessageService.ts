@@ -40,6 +40,8 @@ export interface SendInput {
   readonly clientId: string | null
   readonly threadRootId: MessageId | null
   readonly alsoSentToRoom: boolean
+  /** Quotes this message: same conversation and flow, not deleted. */
+  readonly replyToId?: MessageId | null
   /** Bot logic (round 2) sets these; people always send plain "text". */
   readonly kind?: Message["kind"]
   readonly botTurnId?: TurnId | null
@@ -139,6 +141,13 @@ export class MessageService extends Context.Service<
         })
       })
 
+      /** Replies that quote `id` show its current text: republish them after an edit or delete. */
+      const publishQuoting = Effect.fnUntraced(function* (conversationId: ConversationId, id: MessageId) {
+        const rows = yield* sql<MessageRow>`
+          SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m WHERE m.reply_to_id = ${id}`.pipe(Effect.orDie)
+        for (const m of yield* loadMessages(sql, rows).pipe(Effect.orDie)) yield* publishMessage(conversationId, m)
+      })
+
       const findDup = (conversationId: ConversationId, authorId: string, clientId: string) =>
         sql<MessageRow>`
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
@@ -177,6 +186,29 @@ export class MessageService extends Context.Service<
           if (root.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           rootAuthor = root.authorId
         }
+        const replyToId = input.replyToId ?? null
+        let quotedAuthor: string | null = null
+        if (replyToId !== null) {
+          const [q] = yield* sql<{
+            conversationId: string
+            threadRootId: string | null
+            alsoSentToRoom: boolean
+            authorId: string
+            deletedAt: number | null
+          }>`
+            SELECT conversation_id, thread_root_id, also_sent_to_room, author_id, deleted_at FROM messages WHERE id = ${replyToId}`.pipe(
+            Effect.orDie,
+          )
+          if (!q || q.conversationId !== input.conversationId)
+            return yield* new NotFound({ what: "message", id: replyToId })
+          const sameFlow =
+            input.threadRootId === null
+              ? q.threadRootId === null || q.alsoSentToRoom
+              : replyToId === input.threadRootId || q.threadRootId === input.threadRootId
+          if (!sameFlow) return yield* new Invalid({ message: "You can only reply to a message here" })
+          if (q.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+          quotedAuthor = q.authorId
+        }
         const isReply = input.threadRootId !== null
         const alsoSent = isReply && input.alsoSentToRoom
         const mainFlow = !isReply || alsoSent
@@ -194,10 +226,10 @@ export class MessageService extends Context.Service<
               const mentions = yield* resolveMentions(input.conversationId, input.body)
               const id = newId("m") as MessageId
               const inserted = yield* sql`
-                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, mentions,
+                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, mentions,
                                       bot_turn_id, ref, streaming, client_id, created_at)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
-                        ${input.threadRootId}, ${alsoSent}, ${JSON.stringify(mentions)}::jsonb,
+                        ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${JSON.stringify(mentions)}::jsonb,
                         ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t})
                 ON CONFLICT DO NOTHING RETURNING id`
               // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
@@ -226,24 +258,27 @@ export class MessageService extends Context.Service<
                   messageId: id,
                   preview,
                 }))
-              // A Bot's steps, approval cards and notices in a person's thread are not replies to them.
-              if (
-                rootAuthor !== null &&
-                rootAuthor.startsWith("p_") &&
-                (input.kind ?? "text") !== "bot-step" &&
-                (input.kind ?? "text") !== "approval" &&
-                (input.kind ?? "text") !== "system" &&
-                rootAuthor !== input.authorId &&
-                !items.some((i) => i.personId === rootAuthor)
-              )
-                items.push({
-                  personId: asPerson(rootAuthor),
-                  kind: "reply",
-                  actorId: asMember(input.authorId),
-                  conversationId: input.conversationId,
-                  messageId: id,
-                  preview,
-                })
+              // A reply to my thread or quoting me. A Bot's steps, approval cards and notices are not replies.
+              const kind = input.kind ?? "text"
+              const repliedTo = [
+                kind === "bot-step" || kind === "approval" || kind === "system" ? null : rootAuthor,
+                quotedAuthor,
+              ]
+              for (const author of repliedTo)
+                if (
+                  author !== null &&
+                  author.startsWith("p_") &&
+                  author !== input.authorId &&
+                  !items.some((i) => i.personId === author)
+                )
+                  items.push({
+                    personId: asPerson(author),
+                    kind: "reply",
+                    actorId: asMember(input.authorId),
+                    conversationId: input.conversationId,
+                    messageId: id,
+                    preview,
+                  })
               const created = yield* inbox.create(items)
               return { id, created }
             }),
@@ -289,6 +324,7 @@ export class MessageService extends Context.Service<
             .pipe(Effect.orDie)
           const message = yield* view(messageId).pipe(Effect.orDie)
           yield* publishMessage(message.conversationId, message)
+          yield* publishQuoting(message.conversationId, messageId)
           return message
         },
         Effect.catchTag("SqlError", Effect.die),
@@ -318,6 +354,7 @@ export class MessageService extends Context.Service<
           .pipe(Effect.orDie)
         const conversationId = row.conversationId as ConversationId
         yield* publishMessage(conversationId, yield* view(messageId).pipe(Effect.orDie))
+        yield* publishQuoting(conversationId, messageId)
         if (row.threadRootId !== null)
           yield* publishMessage(conversationId, yield* view(row.threadRootId).pipe(Effect.orDie))
       })

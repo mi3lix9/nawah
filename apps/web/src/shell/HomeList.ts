@@ -5,7 +5,7 @@ import type { Html } from "effect/ui/html"
 import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
 import { AppRoute, conversationHref, groupHref } from "../app/route.ts"
-import { GroupAvatar } from "../features/group/photo.ts"
+import { BotAvatar, GroupAvatar, PersonAvatar } from "../features/group/photo.ts"
 import { botDot, openConversationId, presenceOf, rowTime } from "../app/select.ts"
 import { homeRowPreview, homeRowTitle, unreadInbox } from "@nawah/client"
 import { t } from "../i18n.ts"
@@ -16,22 +16,10 @@ const RowAvatar = (h: H, model: Model, row: HomeRow) => {
   if (row.type === "group") return GroupAvatar(h, model, row.group, 48)
   const c = row.conversation
   const bot = row.members.bots[0]
-  if (c.kind === "bot-chat" && bot)
-    return Avatar(h, {
-      name: bot.bot.displayName,
-      color: "#4f46e5",
-      bot: true,
-      size: 48,
-      dot: botDot(model.store, bot),
-    })
+  if (c.kind === "bot-chat" && bot) return BotAvatar(h, model, bot.bot, { size: 48, dot: botDot(model.store, bot) })
   const person = row.members.people[0]
   if (c.kind === "chat" && person) {
-    return Avatar(h, {
-      name: person.person.displayName,
-      color: person.person.avatarColor,
-      size: 48,
-      dot: presenceOf(model.store, person),
-    })
+    return PersonAvatar(h, model, person.person, { size: 48, dot: presenceOf(model.store, person) })
   }
   return Avatar(h, { name: homeRowTitle(row), color: colorFor(homeRowTitle(row)), size: 48 })
 }
@@ -156,13 +144,12 @@ export const HomeList = (h: H, model: Model) => {
         href: AppRoute.Me.href(),
         label: t("tabs.me"),
         active: model.route._tag === "Me",
-        icon: me
-          ? Avatar(h, { name: me.person.displayName, color: me.person.avatarColor, size: 24 })
-          : Icon(h, "user", 19),
+        icon: me ? PersonAvatar(h, model, me.person, { size: 24 }) : Icon(h, "user", 19),
         badge: 0,
       }),
-      h.a
-        .attrs({ href: AppRoute.New.href(), "aria-label": t("newWhat"), title: t("title.new") })
+      h.button
+        .attrs({ type: "button", "aria-label": t("newWhat"), title: t("title.new") })
+        .on("click", Message.ClickedNew({}))
         .class(
           "inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--ink)] text-[var(--bg)] hover:opacity-90",
         )
@@ -254,9 +241,7 @@ export const BottomBar = (h: H, model: Model, unreadChats: number) => {
         href: AppRoute.Me.href(),
         label: t("tabs.me"),
         active: r === "Me",
-        icon: me
-          ? Avatar(h, { name: me.person.displayName, color: me.person.avatarColor, size: 22 })
-          : Icon(h, "user", 20),
+        icon: me ? PersonAvatar(h, model, me.person, { size: 22 }) : Icon(h, "user", 20),
         badge: 0,
       }),
     )

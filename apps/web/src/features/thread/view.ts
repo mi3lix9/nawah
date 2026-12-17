@@ -113,7 +113,7 @@ export const ThreadPanel = (h: H, model: Model, rootId: string) => {
                 ),
               h.ol.attr("aria-label", t("repliesList")).children(
                 MessageList(h, model, talk, { inThread: true }),
-                pendingIn(model, root.conversationId, rootId).map((p) => PendingRow(h, p)),
+                pendingIn(model, root.conversationId, rootId).map((p) => PendingRow(h, model, p)),
               ),
             ),
           ),

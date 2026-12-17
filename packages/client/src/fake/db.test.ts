@@ -139,6 +139,34 @@ describe("FakeDb Groups", () => {
   })
 })
 
+/** People set their own photo; a Bot's owner sets the Bot's. */
+describe("FakeDb account photos", () => {
+  const db = (opts?: { photoBucket?: boolean }) => new FakeDb(() => 1_760_000_000_000, opts)
+  const photo = { contentType: "image/jpeg" as const, data: "AAAA" }
+
+  it("me.setPhoto stores and removes my photo", () => {
+    const d = db()
+    assert.isNumber(d.setMyPhoto(photo).photoUpdatedAt)
+    assert.deepStrictEqual(d.accountPhoto(d.meId), photo)
+    assert.isNull(d.setMyPhoto(null).photoUpdatedAt)
+    refuses(() => d.accountPhoto(d.meId), "NotFound")
+  })
+
+  it("bots.setPhoto is the owner's only", () => {
+    const d = db()
+    assert.isNumber(d.setBotPhoto("b_atlas", photo).photoUpdatedAt)
+    assert.deepStrictEqual(d.accountPhoto("b_atlas"), photo)
+    refuses(() => d.setBotPhoto("b_reviewer", photo), "Forbidden")
+    refuses(() => d.accountPhoto("b_reviewer"), "NotFound")
+  })
+
+  it("without a photo bucket, both are Invalid", () => {
+    const d = db({ photoBucket: false })
+    refuses(() => d.setMyPhoto(photo), "Invalid", /Photos need a bucket/)
+    refuses(() => d.setBotPhoto("b_atlas", photo), "Invalid", /Photos need a bucket/)
+  })
+})
+
 /** Owner decision, mirrored from the server: a Bot never posts in the main flow. */
 describe("FakeDb Bot turns answer in a thread", () => {
   beforeEach(() => vi.useFakeTimers())
@@ -179,5 +207,104 @@ describe("FakeDb Bot turns answer in a thread", () => {
     vi.runAllTimers()
     assert.isTrue(d.thread(q.id).replies.some((m) => m.kind === "bot-reply"))
     assert.isFalse(d.list(rel, null, 100).some((m) => m.kind === "bot-reply" && m.createdAt >= q.createdAt))
+  })
+})
+
+/** specs/v0/reply-to.md: a reply quotes one message in the same conversation and flow. */
+describe("FakeDb reply to a message", () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const db = () => new FakeDb(() => 1_760_000_000_000)
+  const setup = () => {
+    const d = db()
+    const rooms = d.groupInfo("g_team").rooms
+    const a = rooms[0]!.room.conversationId
+    const b = rooms[1]!.room.conversationId
+    let n = 0
+    const send = (conversationId: string, o: { threadRootId?: string | null; replyToId?: string | null } = {}) =>
+      d.send({
+        conversationId,
+        body: `msg ${++n}`,
+        clientId: `client-${n}`,
+        threadRootId: o.threadRootId ?? null,
+        alsoSentToRoom: false,
+        replyToId: o.replyToId ?? null,
+      })
+    return { d, a, b, send }
+  }
+
+  it("quotes the message with its author and excerpt", () => {
+    const { d, a, send } = setup()
+    const q = send(a)
+    const r = send(a, { replyToId: q.id })
+    assert.deepStrictEqual(r.replyTo, { id: q.id, authorId: q.authorId, excerpt: q.body, deleted: false })
+    assert.deepStrictEqual(d.list(a, null, 100).at(-1)?.replyTo?.id, q.id)
+    assert.isNull(q.replyTo)
+  })
+
+  it("refuses a missing message or one in another conversation", () => {
+    const { a, b, send } = setup()
+    const other = send(b)
+    refuses(() => send(a, { replyToId: "m_nope" }), "NotFound")
+    refuses(() => send(a, { replyToId: other.id }), "NotFound")
+  })
+
+  it("stays in its flow: the main flow can't quote a thread reply, a thread can't quote the main flow", () => {
+    const { d, a, send } = setup()
+    const root = send(a)
+    const inThread = send(a, { threadRootId: root.id })
+    const elsewhere = send(a)
+    refuses(() => send(a, { replyToId: inThread.id }), "Invalid", /only reply to a message here/)
+    refuses(() => send(a, { threadRootId: root.id, replyToId: elsewhere.id }), "Invalid", /only reply/)
+    assert.strictEqual(send(a, { threadRootId: root.id, replyToId: root.id }).replyTo?.id, root.id)
+    assert.strictEqual(send(a, { threadRootId: root.id, replyToId: inThread.id }).replyTo?.id, inThread.id)
+    const shared = d.send({
+      conversationId: a,
+      body: "also in room",
+      clientId: "shared-1",
+      threadRootId: root.id,
+      alsoSentToRoom: true,
+    })
+    assert.strictEqual(send(a, { replyToId: shared.id }).replyTo?.id, shared.id, "also sent to the room")
+  })
+
+  it("refuses a deleted message", () => {
+    const { d, a, send } = setup()
+    const q = send(a)
+    d.delete(q.id)
+    refuses(() => send(a, { replyToId: q.id }), "Invalid", /deleted/)
+  })
+
+  it("is read fresh: an edit shows, a later delete keeps the quote with no excerpt", () => {
+    const { d, a, send } = setup()
+    const q = send(a)
+    const r = send(a, { replyToId: q.id })
+    const seen: Array<string | undefined> = []
+    d.listen((e) => e._tag === "MessageUpserted" && e.message.id === r.id && seen.push(e.message.replyTo?.excerpt))
+    d.edit(q.id, "x".repeat(300))
+    assert.strictEqual(d.list(a, null, 100).find((m) => m.id === r.id)?.replyTo?.excerpt, "x".repeat(200))
+    d.delete(q.id)
+    assert.deepStrictEqual(d.list(a, null, 100).find((m) => m.id === r.id)?.replyTo, {
+      id: q.id,
+      authorId: q.authorId,
+      excerpt: "",
+      deleted: true,
+    })
+    assert.deepStrictEqual(seen, ["x".repeat(200), ""], "live clients get both changes")
+  })
+
+  it("an answer quoting me puts one reply item in my Inbox", () => {
+    const { d, send } = setup()
+    const chat = d.openChat("p_hussein").id
+    const theirs = d.list(chat, null, 100).findLast((m) => m.authorId !== d.meId)
+    const mine = send(chat, theirs ? { replyToId: theirs.id } : {})
+    const before = d.inbox.length
+    vi.runAllTimers()
+    const answer = d.list(chat, null, 100).at(-1)!
+    assert.strictEqual(answer.replyTo?.id, mine.id, "the simulated answer quotes mine")
+    assert.deepStrictEqual(
+      d.inbox.slice(0, d.inbox.length - before).map((i) => [i.kind, i.messageId]),
+      [["reply", answer.id]],
+    )
   })
 })

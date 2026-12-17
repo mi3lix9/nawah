@@ -160,6 +160,7 @@ export const Send = Command.make(
       body: Schema.String,
       threadRootId: Schema.NullOr(Id),
       alsoSentToRoom: Schema.Boolean,
+      replyToId: Schema.NullOr(Id),
     },
   },
   (args) =>
@@ -169,6 +170,7 @@ export const Send = Command.make(
       body: args.body,
       threadRootId: args.threadRootId as never,
       alsoSentToRoom: args.alsoSentToRoom,
+      replyToId: args.replyToId as never,
     }).pipe(
       Effect.match({
         onSuccess: (message) => Message.Sent({ clientId: args.clientId, message }),
@@ -301,32 +303,49 @@ const bytesToBase64 = (bytes: Uint8Array) => {
   return btoa(s)
 }
 
+const photoOf = (file: File | null) =>
+  file ? Effect.map(squarePhoto(file), (data) => ({ contentType: "image/jpeg" as const, data })) : Effect.succeed(null)
+
 /** `file: null` removes the photo. */
 export const SetGroupPhoto = Command.make(
   "SetGroupPhoto",
   { args: { groupId: Id, file: Schema.NullOr(Schema.instanceOf(File)) }, mode: "switch" },
   ({ groupId, file }) =>
     orSettingsFailed(
-      Effect.gen(function* () {
-        const photo = file ? { contentType: "image/jpeg" as const, data: yield* squarePhoto(file) } : null
-        return yield* call("groups.setPhoto", { groupId: groupId as never, photo })
-      }),
+      Effect.flatMap(photoOf(file), (photo) => call("groups.setPhoto", { groupId: groupId as never, photo })),
       (group) => Message.SavedGroup({ group }),
     ),
 )
 
-/** A Group photo as an object URL; "" when it can't load, so the tile shows instead. */
-export const LoadGroupPhoto = Command.make(
-  "LoadGroupPhoto",
-  { args: { groupId: Id, key: Schema.String } },
-  ({ groupId, key }) =>
-    call("groups.photo", { groupId: groupId as never }).pipe(
+/** My photo (`botId: null`) or my Bot's; `file: null` removes it. */
+export const SetAccountPhoto = Command.make(
+  "SetAccountPhoto",
+  { args: { botId: Schema.NullOr(Id), file: Schema.NullOr(Schema.instanceOf(File)) }, mode: "switch" },
+  ({ botId, file }) =>
+    Effect.flatMap(photoOf(file), (photo): Effect.Effect<Message, Parameters<typeof describeFailure>[0]> =>
+      botId === null
+        ? Effect.map(call("me.setPhoto", { photo }), (person) => Message.SavedMyPhoto({ person }))
+        : Effect.map(call("bots.setPhoto", { botId: botId as never, photo }), (bot) => Message.SavedBotPhoto({ bot })),
+    ).pipe(
+      Effect.match({
+        onSuccess: (m) => m,
+        onFailure: (e) => Message.FailedAccountPhoto({ botId, reason: describeFailure(e) }),
+      }),
+    ),
+)
+
+/** A Group (`group: true`), person or Bot photo as an object URL; "" when it can't load, so the initials show instead. */
+export const LoadPhoto = Command.make(
+  "LoadPhoto",
+  { args: { id: Id, group: Schema.Boolean, key: Schema.String } },
+  ({ id, group, key }) =>
+    (group ? call("groups.photo", { groupId: id as never }) : call("accounts.photo", { memberId: id as never })).pipe(
       Effect.map((p) => {
         const bytes = Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0))
         return URL.createObjectURL(new Blob([bytes], { type: p.contentType }))
       }),
       Effect.orElseSucceed(() => ""),
-      Effect.map((url) => Message.LoadedGroupPhoto({ key, url })),
+      Effect.map((url) => Message.LoadedPhoto({ key, url })),
     ),
 )
 
@@ -420,10 +439,28 @@ export const ScrollTo = Command.make("ScrollTo", { args: { elementId: Schema.Str
   }),
 )
 
+/** Scrolls a pane to a loaded message and flashes it; nothing when it isn't loaded. */
+export const ShowMessage = Command.make(
+  "ShowMessage",
+  { args: { messageId: Schema.String, pane: Schema.String } },
+  ({ messageId, pane }) =>
+    Effect.sync(() => {
+      const row = document.querySelector<HTMLElement>(
+        `[data-pane=${pane}] [data-message-id="${CSS.escape(messageId)}"]`,
+      )
+      row?.scrollIntoView({ block: "center", behavior: "smooth" })
+      row?.animate([{ backgroundColor: "var(--selected)" }, { backgroundColor: "transparent" }], {
+        duration: 1600,
+        easing: "ease-out",
+      })
+      return Message.Ignored()
+    }),
+)
+
 /** After "New thread": the main composer, ready to type. */
-export const FocusComposer = Command.make("FocusComposer", {}, () =>
+export const FocusComposer = Command.make("FocusComposer", { args: { pane: Schema.String } }, ({ pane }) =>
   Effect.sync(() => {
-    document.querySelector<HTMLElement>("[data-pane=main] form [contenteditable]")?.focus()
+    document.querySelector<HTMLElement>(`[data-pane=${pane}] form [contenteditable]`)?.focus()
     return Message.Ignored()
   }),
 )
@@ -495,6 +532,16 @@ export const SaveThreadWidth = Command.make("SaveThreadWidth", { args: { width: 
     writePref("threadWidth", String(width))
     return Message.Ignored()
   }),
+)
+
+export const SaveRecentEmoji = Command.make(
+  "SaveRecentEmoji",
+  { args: { recent: Schema.Array(Schema.String) } },
+  ({ recent }) =>
+    Effect.sync(() => {
+      writePref("emoji.recent", JSON.stringify(recent))
+      return Message.Ignored()
+    }),
 )
 
 export const SaveListWidth = Command.make("SaveListWidth", { args: { width: Schema.Number } }, ({ width }) =>

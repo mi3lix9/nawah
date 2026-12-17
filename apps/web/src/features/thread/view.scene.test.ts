@@ -12,7 +12,14 @@ import { ackComposers } from "../conversation/editor.testing.ts"
 
 // Owner decision: a Bot answers in a thread under the person's message; its steps sit in that thread.
 const ali = {
-  person: { id: "p_ali", handle: "ali", displayName: "Ali Al-Shaikh", avatarColor: "#0f766e", createdAt: 0 },
+  person: {
+    id: "p_ali",
+    handle: "ali",
+    displayName: "Ali Al-Shaikh",
+    avatarColor: "#0f766e",
+    photoUpdatedAt: null,
+    createdAt: 0,
+  },
   status: { presence: "online", dnd: false, custom: null },
 } as unknown as PersonWithStatus
 const atlas = {
@@ -31,6 +38,7 @@ const msg = (over: Partial<Record<keyof ChatMessage, unknown>>) =>
     ref: null,
     threadRootId: null,
     alsoSentToRoom: false,
+    replyTo: null,
     mentions: [],
     reactions: [],
     replyCount: 0,

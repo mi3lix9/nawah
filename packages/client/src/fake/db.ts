@@ -21,6 +21,7 @@ import {
   type MessageKind,
   type Person,
   type PersonWithStatus,
+  REPLY_EXCERPT,
   type Room,
   type Section,
   type Status,
@@ -72,6 +73,8 @@ export class FakeDb {
   readonly participants = new Map<string, Map<string, number>>()
   readonly messages = new Map<string, Array<Message>>()
   readonly sentByClientId = new Map<string, Message>()
+  /** reply id → quoted id; `replyTo` is computed on read, like the server, so edits and deletes show. */
+  private readonly replyToIds = new Map<string, string>()
   readonly inbox: Array<InboxItem> = []
   readonly connectors: Array<Connector> = []
   readonly projects = new Map<string, Array<T3Project>>()
@@ -106,6 +109,7 @@ export class FakeDb {
   }
 
   private emit(e: LiveEvent) {
+    if (e._tag === "MessageUpserted") e = { ...e, message: this.read(e.message) }
     for (const f of this.listeners) f(e)
   }
 
@@ -166,7 +170,7 @@ export class FakeDb {
         type: "conversation",
         conversation: c,
         members,
-        lastMessage: flow.at(-1) ?? null,
+        lastMessage: flow.length ? this.read(flow.at(-1)!) : null,
         ...this.unreadOf(c.id),
       })
     }
@@ -234,6 +238,7 @@ export class FakeDb {
       body: input.body,
       threadRootId: id(input.threadRootId ?? null),
       alsoSentToRoom: input.alsoSentToRoom ?? false,
+      replyTo: null,
       mentions,
       reactions: [],
       replyCount: 0,
@@ -262,6 +267,21 @@ export class FakeDb {
     return null
   }
 
+  /** The message as a reader gets it: `replyTo` from the quoted message as it is now. */
+  read(m: Message): Message {
+    const quotedId = this.replyToIds.get(m.id)
+    const q = quotedId ? this.find(quotedId) : null
+    return {
+      ...m,
+      replyTo: q && {
+        id: q.id,
+        authorId: q.authorId,
+        excerpt: q.deletedAt === null ? q.body.slice(0, REPLY_EXCERPT) : "",
+        deleted: q.deletedAt !== null,
+      },
+    }
+  }
+
   find(messageId: string) {
     for (const list of this.messages.values()) {
       const m = list.find((x) => x.id === messageId)
@@ -275,7 +295,7 @@ export class FakeDb {
     const at = list.findIndex((m) => m.id === message.id)
     list[at] = message
     this.emit({ _tag: "MessageUpserted", message })
-    return message
+    return this.read(message)
   }
 
   private publish(message: Message) {
@@ -285,16 +305,17 @@ export class FakeDb {
       if (root) this.emit({ _tag: "MessageUpserted", message: root })
     }
     this.emitHomeFor(message.conversationId)
-    for (const m of message.mentions) {
-      if (m.memberId === this.meId && message.authorId !== this.meId) {
-        this.addInbox({ kind: "mention", actorId: message.authorId, message })
-      }
+    if (message.authorId === this.meId || message.kind === "bot-step") return
+    // One item for me: a mention wins over a reply (to my thread or quoting me).
+    if (message.mentions.some((m) => m.memberId === this.meId)) {
+      this.addInbox({ kind: "mention", actorId: message.authorId, message })
+      return
     }
-    if (message.threadRootId && message.authorId !== this.meId) {
-      const root = this.find(message.threadRootId)
-      if (root?.authorId === this.meId && message.kind !== "bot-step") {
-        this.addInbox({ kind: "reply", actorId: message.authorId, message })
-      }
+    const root = message.threadRootId ? this.find(message.threadRootId) : null
+    const quotedId = this.replyToIds.get(message.id)
+    const quoted = quotedId ? this.find(quotedId) : null
+    if (root?.authorId === this.meId || quoted?.authorId === this.meId) {
+      this.addInbox({ kind: "reply", actorId: message.authorId, message })
     }
   }
 
@@ -322,25 +343,37 @@ export class FakeDb {
     clientId: string
     threadRootId: string | null
     alsoSentToRoom: boolean
+    replyToId?: string | null | undefined
   }): Message {
     const first = this.sentByClientId.get(input.clientId)
-    if (first) return first
+    if (first) return this.read(first)
     const c = this.conversation(input.conversationId)
     if (input.threadRootId) {
       const root = this.find(input.threadRootId)
       if (!root || root.conversationId !== c.id) throw new FakeError("NotFound", "message")
       if (root.threadRootId !== null) throw new FakeError("Invalid", "Threads can't be nested")
     }
+    if (input.replyToId) {
+      const q = this.find(input.replyToId)
+      if (!q || q.conversationId !== c.id) throw new FakeError("NotFound", "message")
+      const sameFlow =
+        input.threadRootId === null
+          ? q.threadRootId === null || q.alsoSentToRoom
+          : q.id === input.threadRootId || q.threadRootId === input.threadRootId
+      if (!sameFlow) throw new FakeError("Invalid", "You can only reply to a message here")
+      if (q.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
+    }
     const message = this.insertMessage({
       ...input,
       authorId: this.meId,
       alsoSentToRoom: input.threadRootId !== null && input.alsoSentToRoom,
     })
+    if (input.replyToId) this.replyToIds.set(message.id, input.replyToId)
     this.sentByClientId.set(input.clientId, message)
     this.participants.get(c.id)!.set(this.meId, message.seq)
     this.publish(message)
     this.react(c, message)
-    return message
+    return this.read(message)
   }
 
   /** What the simulated world does after I send something. */
@@ -364,6 +397,8 @@ export class FakeDb {
         body: cannedReply(message.body, name ?? "I"),
         threadRootId: message.threadRootId,
       })
+      // A reply gets a reply: the answer quotes mine.
+      if (this.replyToIds.has(message.id)) this.replyToIds.set(reply.id, message.id)
       this.publish(reply)
     })
   }
@@ -568,14 +603,19 @@ export class FakeDb {
   list(conversationId: string, beforeSeq: number | null, limit: number) {
     this.conversation(conversationId)
     const flow = this.mainFlow(conversationId).filter((m) => beforeSeq === null || m.seq < beforeSeq)
-    return flow.slice(-limit)
+    return flow.slice(-limit).map((m) => this.read(m))
   }
 
   thread(rootId: string) {
     const root = this.find(rootId)
     if (!root) throw new FakeError("NotFound", "message")
     this.conversation(root.conversationId)
-    return { root, replies: (this.messages.get(root.conversationId) ?? []).filter((m) => m.threadRootId === rootId) }
+    return {
+      root: this.read(root),
+      replies: (this.messages.get(root.conversationId) ?? [])
+        .filter((m) => m.threadRootId === rootId)
+        .map((m) => this.read(m)),
+    }
   }
 
   conversationInfo(conversationId: string) {
@@ -664,7 +704,9 @@ export class FakeDb {
     const { m } = this.owned(messageId)
     if (m.authorId !== this.meId) throw new FakeError("Forbidden", "Only the author can edit a message")
     if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
-    return this.replace({ ...m, body, editedAt: this.now() })
+    const edited = this.replace({ ...m, body, editedAt: this.now() })
+    this.republishReplies(m.id)
+    return edited
   }
 
   /** Any member; a root only. Mirrors MessageService.rename. */
@@ -685,6 +727,15 @@ export class FakeDb {
     }
     if (m.deletedAt !== null) return
     this.replace({ ...m, body: "", deletedAt: this.now() })
+    this.republishReplies(m.id)
+  }
+
+  /** Live clients see a quote change when the quoted message is edited or deleted. */
+  private republishReplies(quotedId: string) {
+    for (const [replyId, q] of this.replyToIds) {
+      const reply = q === quotedId ? this.find(replyId) : null
+      if (reply) this.emit({ _tag: "MessageUpserted", message: reply })
+    }
   }
 
   reactTo(messageId: string, emoji: string, on: boolean) {
@@ -747,6 +798,33 @@ export class FakeDb {
     if (photo) this.photos.set(groupId, photo)
     else this.photos.delete(groupId)
     return this.setGroup(groupId, { photoUpdatedAt: photo ? this.now() : null })
+  }
+
+  setMyPhoto(photo: GroupPhoto | null) {
+    this.storePhoto(this.meId, photo)
+    const person = { ...this.people.get(this.meId)!, photoUpdatedAt: photo ? this.now() : null }
+    this.people.set(person.id, person)
+    return person
+  }
+
+  setBotPhoto(botId: string, photo: GroupPhoto | null) {
+    this.ownBot(botId)
+    this.storePhoto(botId, photo)
+    const bot = { ...this.bots.get(botId)!, photoUpdatedAt: photo ? this.now() : null }
+    this.bots.set(botId, bot)
+    return bot
+  }
+
+  accountPhoto(memberId: string) {
+    const photo = this.photos.get(memberId)
+    if (!photo) throw new FakeError("NotFound", "photo")
+    return photo
+  }
+
+  private storePhoto(key: string, photo: GroupPhoto | null) {
+    if (this.options.photoBucket === false) throw new FakeError("Invalid", "Photos need a bucket (S3_*)")
+    if (photo) this.photos.set(key, photo)
+    else this.photos.delete(key)
   }
 
   groupPhoto(groupId: string) {
@@ -932,6 +1010,7 @@ export class FakeDb {
       t3ProjectId: project.id,
       t3ProjectName: project.name,
       replyIn: input.replyIn,
+      photoUpdatedAt: null,
       createdAt: this.now(),
     }
     this.bots.set(bot.id, bot)
@@ -990,7 +1069,14 @@ export class FakeDb {
       presence: Status["presence"],
       custom: Status["custom"] = null,
     ) => {
-      const p: Person = { id: id(`p_${key}`), handle, displayName, avatarColor, createdAt: t0 - 90 * DAY }
+      const p: Person = {
+        id: id(`p_${key}`),
+        handle,
+        displayName,
+        avatarColor,
+        photoUpdatedAt: null,
+        createdAt: t0 - 90 * DAY,
+      }
       this.people.set(p.id, p)
       this.status.set(p.id, { personId: p.id, presence, dnd: false, custom })
       return p.id as string
@@ -1037,6 +1123,7 @@ export class FakeDb {
         t3ProjectId: id(`t3p_${project}`),
         t3ProjectName: project,
         replyIn: "mention",
+        photoUpdatedAt: null,
         createdAt: t0 - 5 * DAY,
       }
       this.bots.set(b.id, b)

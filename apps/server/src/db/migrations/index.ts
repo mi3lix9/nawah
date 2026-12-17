@@ -6,6 +6,8 @@ import { botTurnThreadRoot } from "./0005_bot_turn_thread_root.ts"
 import { accounts } from "./0006_accounts.ts"
 import { groupsOnly } from "./0007_groups_only.ts"
 import { threadTitles } from "./0008_thread_titles.ts"
+import { accountPhotos } from "./0009_account_photos.ts"
+import { replyTo } from "./0010_reply_to.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -16,4 +18,6 @@ export const migrations = {
   "0006_accounts": accounts,
   "0007_groups_only": groupsOnly,
   "0008_thread_titles": threadTitles,
+  "0009_account_photos": accountPhotos,
+  "0010_reply_to": replyTo,
 }

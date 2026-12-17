@@ -21,6 +21,7 @@ export interface Who {
   readonly handle: string
   readonly color: string
   readonly bot: boolean
+  readonly photoUpdatedAt: number | null
 }
 
 /** Everyone the store knows about, by member id. */
@@ -33,10 +34,17 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
       handle: p.person.handle,
       color: p.person.avatarColor,
       bot: false,
+      photoUpdatedAt: p.person.photoUpdatedAt,
     })
   const bot = (b: BotWithStatus) =>
-    out.set(b.bot.id, { id: b.bot.id, name: b.bot.displayName, handle: b.bot.handle, color: "#4f46e5", bot: true })
-  if (store.me) person(store.me)
+    out.set(b.bot.id, {
+      id: b.bot.id,
+      name: b.bot.displayName,
+      handle: b.bot.handle,
+      color: "#4f46e5",
+      bot: true,
+      photoUpdatedAt: b.bot.photoUpdatedAt,
+    })
   for (const row of store.home) {
     if (row.type === "conversation") {
       row.members.people.forEach(person)
@@ -47,7 +55,9 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
     c.members.people.forEach(person)
     c.members.bots.forEach(bot)
   }
+  // Last, so my own and my Bots' latest names and photos win over older copies in rows.
   store.bots.forEach(bot)
+  if (store.me) person(store.me)
   return out
 }
 
@@ -58,6 +68,7 @@ export const whoOf = (dir: ReadonlyMap<string, Who>, id: string): Who =>
     handle: "",
     color: colorFor(id),
     bot: id.startsWith("b_"),
+    photoUpdatedAt: null,
   }
 
 /** A person's presence, live events first. */
@@ -184,11 +195,15 @@ export const homeRowPreview = (
   const m = row.lastMessage
   if (!m) return { text: tClient("home.noMessages"), tone: "muted" }
   // An author not in the directory shows the text alone.
+  // The message text is isolated so its own direction cannot reorder "You: …" around it.
   const mine = sameId(m.authorId, store.me?.person.id)
   const author = mine ? tClient("home.you") : dir.get(m.authorId)?.name.split(" ")[0]
   const text = m.deletedAt ? tClient("message.deleted") : m.body || (m.streaming ? tClient("message.writing") : "")
   return {
-    text: !author || (row.conversation.kind === "chat" && !mine) ? text : tClient("home.byAuthor", { author, text }),
+    text:
+      !author || (row.conversation.kind === "chat" && !mine)
+        ? text
+        : tClient("home.byAuthor", { author, text: `\u2068${text}\u2069` }),
     tone: "muted",
   }
 }

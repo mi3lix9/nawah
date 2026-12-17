@@ -5,7 +5,7 @@ import { KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } fro
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { Icon } from "../components/ui.tsx"
 import { useActions } from "../features/conversation/hooks.ts"
-import { draftKey, drafts } from "../features/conversation/local.ts"
+import { draftKey, drafts, sentFromEditor } from "../features/conversation/local.ts"
 import { FormatBar, MarkdownInput, useFormatting } from "../features/conversation/markdown-input.tsx"
 import { t } from "../i18n/index.ts"
 import { useColors } from "../theme.ts"
@@ -17,6 +17,7 @@ export default function Compose() {
     threadRootId: string
     placeholder: string
     alsoSend: string
+    replyToId: string
   }>()
   const c = useColors()
   const actions = useActions()
@@ -31,12 +32,14 @@ export default function Compose() {
   const send = () => {
     if (!canSend) return
     drafts.set(key, "")
+    sentFromEditor.add(key)
     router.back()
     void actions.send({
       conversationId: p.conversationId,
       body,
       threadRootId,
       alsoSentToRoom: threadRootId !== null && p.alsoSend === "1",
+      replyToId: p.replyToId || null,
     })
   }
   const tooLong = tooLongWords(text)

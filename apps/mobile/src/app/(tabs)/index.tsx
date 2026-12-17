@@ -7,7 +7,7 @@ import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-na
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { Avatar, Badge, BotBadge, Icon } from "../../components/ui.tsx"
-import { GroupAvatar } from "../../features/group/photo.tsx"
+import { GroupAvatar, MemberAvatar } from "../../features/photo/photo.tsx"
 import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
@@ -72,12 +72,22 @@ const RowAvatar = ({ store, row }: { store: Store; row: HomeRow }) => {
   if (row.type === "group") return <GroupAvatar group={row.group} size={48} />
   const bot = row.members.bots[0]
   if (row.conversation.kind === "bot-chat" && bot) {
-    return <Avatar name={bot.bot.displayName} color="#4f46e5" bot size={48} dot={botDot(store, bot)} />
+    return (
+      <MemberAvatar
+        member={bot.bot}
+        name={bot.bot.displayName}
+        color="#4f46e5"
+        bot
+        size={48}
+        dot={botDot(store, bot)}
+      />
+    )
   }
   const person = row.members.people[0]
   if (row.conversation.kind === "chat" && person) {
     return (
-      <Avatar
+      <MemberAvatar
+        member={person.person}
         name={person.person.displayName}
         color={person.person.avatarColor}
         size={48}

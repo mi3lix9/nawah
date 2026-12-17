@@ -12,6 +12,7 @@ import {
   retrySend,
   sendFailed,
   sendSucceeded,
+  setReplyTo,
   submitDraft,
   threadKey,
 } from "./update.ts"
@@ -41,6 +42,7 @@ const serverMessage = (body: string): Message => ({
   threadRootId: null,
   threadTitle: null,
   alsoSentToRoom: false,
+  replyTo: null,
   mentions: [],
   reactions: [],
   replyCount: 0,
@@ -70,6 +72,7 @@ describe("sending", () => {
         body: "hello",
         threadRootId: null,
         alsoSentToRoom: false,
+        replyToId: null,
       })
       assert.strictEqual(r.model.ui.drafts[conv], "")
       assert.strictEqual(r.model.ui.pending["s1-0"]?.body, "hello")
@@ -118,12 +121,43 @@ describe("sending", () => {
   )
 })
 
+describe("reply to a message", () => {
+  it.effect("each composer has its own reply target; cancel clears only that one", () =>
+    Effect.sync(() => {
+      const m = setReplyTo(setReplyTo(model(), conv, "m_a"), threadKey("m_root"), "m_b")
+      assert.deepStrictEqual(m.ui.replyingTo, { [conv]: "m_a", "t:m_root": "m_b" })
+      assert.deepStrictEqual(setReplyTo(m, conv, null).ui.replyingTo, { "t:m_root": "m_b" })
+      assert.deepStrictEqual(setReplyTo(m, conv, "m_c").ui.replyingTo[conv], "m_c", "a new target replaces the old")
+    }),
+  )
+
+  it.effect("the send and the pending message carry it; it's cleared after send and kept for a retry", () =>
+    Effect.sync(() => {
+      const m = setReplyTo(changeDraft(model(), conv, "yes"), conv, "m_a")
+      const r = submitDraft(m, conv, { conversationId: conv, threadRootId: null })
+      assert.strictEqual(r.send?.replyToId, "m_a")
+      assert.strictEqual(r.model.ui.pending["s1-0"]?.replyToId, "m_a")
+      assert.deepStrictEqual(r.model.ui.replyingTo, {})
+      assert.strictEqual(retrySend(sendFailed(r.model, "s1-0"), "s1-0").send?.replyToId, "m_a")
+    }),
+  )
+
+  it.effect("an empty draft keeps the reply target", () =>
+    Effect.sync(() => {
+      const m = setReplyTo(model(), conv, "m_a")
+      const r = submitDraft(m, conv, { conversationId: conv, threadRootId: null })
+      assert.isNull(r.send)
+      assert.strictEqual(r.model.ui.replyingTo[conv], "m_a")
+    }),
+  )
+})
+
 describe("@mentions", () => {
   const people = [
-    { id: "p_ali", name: "Ali Al-Shaikh", handle: "ali", color: "#000", bot: false },
-    { id: "p_hussein", name: "Hussein Al-Hakim", handle: "hussein", color: "#000", bot: false },
-    { id: "p_hassan", name: "Hassan Kareem", handle: "hassan", color: "#000", bot: false },
-    { id: "b_atlas", name: "Atlas", handle: "atlas", color: "#000", bot: true },
+    { id: "p_ali", name: "Ali Al-Shaikh", handle: "ali", color: "#000", bot: false, photoUpdatedAt: null },
+    { id: "p_hussein", name: "Hussein Al-Hakim", handle: "hussein", color: "#000", bot: false, photoUpdatedAt: null },
+    { id: "p_hassan", name: "Hassan Kareem", handle: "hassan", color: "#000", bot: false, photoUpdatedAt: null },
+    { id: "b_atlas", name: "Atlas", handle: "atlas", color: "#000", bot: true, photoUpdatedAt: null },
   ]
 
   it.effect("finds the @word being typed at the end", () =>

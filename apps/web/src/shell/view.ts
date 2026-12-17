@@ -10,7 +10,7 @@ import { SheetView } from "../features/group/sheets.ts"
 import { InboxView } from "../features/inbox/view.ts"
 import { JoinView } from "../features/join/view.ts"
 import { MeView } from "../features/me/view.ts"
-import { NewView } from "../features/new/view.ts"
+import { NewDialog } from "../features/new/view.ts"
 import { ThreadPanel } from "../features/thread/view.ts"
 import { BottomBar, HomeList } from "./HomeList.ts"
 import { RoomsSidebar } from "./RoomsSidebar.ts"
@@ -58,8 +58,6 @@ const Main = (h: H, model: Model, t3: boolean) => {
       return InboxView(h, model)
     case "Me":
       return MeView(h, model, { t3 })
-    case "New":
-      return NewView(h, model)
     case "Join":
       return JoinView(h, model, route.params.code)
     case "NotFound":
@@ -150,6 +148,7 @@ export const view = (h: H, model: Model) => {
             .on("pointerup", Message.EndedThreadDrag())
         : null,
     SheetView(h, model),
+    NewDialog(h, model),
     model.ui.toast ? Toast(h, { text: model.ui.toast.text, onClose: Message.ClickedDismissToast() }) : null,
   )
 }

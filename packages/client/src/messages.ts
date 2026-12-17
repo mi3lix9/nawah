@@ -244,6 +244,19 @@ export const clientEn = {
   "approval.allowOnce": "Allow once",
   "approval.alwaysAllow": "Always allow",
   "approval.deny": "Deny",
+  "emoji.smileys": "Smileys & people",
+  "emoji.nature": "Animals & nature",
+  "emoji.food": "Food & drink",
+  "emoji.activity": "Activity",
+  "emoji.travel": "Travel & places",
+  "emoji.objects": "Objects",
+  "emoji.symbols": "Symbols",
+  "body.reply": "Reply",
+  "composer.replyingTo": "Replying to {name}",
+  "composer.cancelReply": "Cancel reply",
+  "emoji.search": "Search emoji",
+  "emoji.recent": "Recent",
+  "emoji.none": "No emoji found",
 } as const
 
 export const clientAr: Translation<typeof clientEn> = {
@@ -545,6 +558,19 @@ export const clientAr: Translation<typeof clientEn> = {
   "approval.allowOnce": "اسمح مرة واحدة",
   "approval.alwaysAllow": "اسمح دائمًا",
   "approval.deny": "ارفض",
+  "emoji.smileys": "الوجوه والأشخاص",
+  "emoji.nature": "الحيوانات والطبيعة",
+  "emoji.food": "الطعام والشراب",
+  "emoji.activity": "الأنشطة",
+  "emoji.travel": "السفر والأماكن",
+  "emoji.objects": "الأشياء",
+  "emoji.symbols": "الرموز",
+  "body.reply": "ردّ",
+  "composer.replyingTo": "ردًّا على {name}",
+  "composer.cancelReply": "إلغاء الردّ",
+  "emoji.search": "ابحث عن رمز تعبيري",
+  "emoji.recent": "الأخيرة",
+  "emoji.none": "لا توجد رموز تعبيرية",
 }
 
 export const tClient = makeT(clientEn, clientAr)

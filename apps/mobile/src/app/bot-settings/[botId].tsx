@@ -6,6 +6,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { toast, toastError } from "../../components/toast.tsx"
 import { Button, Field } from "../../components/ui.tsx"
+import { MemberAvatar, PhotoButtons } from "../../features/photo/photo.tsx"
 import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
@@ -57,6 +58,21 @@ export default function BotSettings() {
       <Text accessibilityRole="header" style={[s.title, { color: c.ink }]}>
         {t("title.botSettings")}
       </Text>
+      {bot ? (
+        <View style={s.photo}>
+          <MemberAvatar member={bot} name={bot.displayName} color="#4f46e5" bot size={96} />
+          <PhotoButtons
+            has={bot.photoUpdatedAt !== null}
+            save={(photo) => session.call("bots.setPhoto", { botId: bot.id, photo })}
+            onSaved={(next) =>
+              session.update((s) => ({
+                ...s,
+                bots: s.bots.map((b) => (b.bot.id === next.id ? { ...b, bot: next } : b)),
+              }))
+            }
+          />
+        </View>
+      ) : null}
       <Field label={t("new.name")} value={name} onChangeText={setName} maxLength={60} />
       <View style={s.field}>
         <Text style={[s.label, { color: c.ink }]}>{t("new.replyWhen")}</Text>
@@ -110,6 +126,7 @@ export default function BotSettings() {
 const s = StyleSheet.create({
   page: { gap: 16, padding: 20, paddingBottom: 40 },
   title: { fontSize: 20, fontWeight: "700" },
+  photo: { alignItems: "center", gap: 8 },
   field: { gap: 4 },
   label: { fontSize: 14, fontWeight: "500" },
   section: { gap: 6 },

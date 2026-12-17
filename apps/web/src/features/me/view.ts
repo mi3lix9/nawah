@@ -1,14 +1,14 @@
 import type { ConnectorLink } from "@nawah/contracts"
-import { Avatar, BotBadge, Button, Icon, StatusDot, dotLabel } from "@nawah/ui"
+import { BotBadge, Button, Icon, StatusDot, dotLabel } from "@nawah/ui"
 import { clearAfterWords } from "@nawah/client"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import type { LocalePref, Model, Theme } from "../../app/model.ts"
-import { AppRoute } from "../../app/route.ts"
 import { botDot, botStateWords, rowTime, timeLabel } from "../../app/select.ts"
 import { runsOn } from "../bot/view.ts"
 import { t } from "../../i18n.ts"
+import { BotAvatar, PersonAvatar, PhotoButtons, PhotoError } from "../group/photo.ts"
 
 type H = Html.H<Message>
 
@@ -90,7 +90,7 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
     .children(
       h.div.class("mx-auto flex max-w-2xl flex-col gap-4 p-5").children(
         h.header.class("flex items-center gap-4").children(
-          Avatar(h, { name: me.person.displayName, color: me.person.avatarColor, size: 64, dot: presence }),
+          PersonAvatar(h, model, me.person, { size: 64, dot: presence, alt: t("myPhoto") }),
           h.div
             .class("min-w-0 flex-1")
             .children(
@@ -107,6 +107,16 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
             .on("click", Message.ClickedSignOut())
             .children(Icon(h, "logout", 16), t("common.signOut")),
         ),
+        h.section
+          .attr("aria-label", t("photo"))
+          .children(
+            PhotoButtons(
+              h,
+              (files) => Message.PickedAccountPhoto({ botId: null, files }),
+              me.person.photoUpdatedAt !== null ? Message.ClickedRemoveAccountPhoto({ botId: null }) : null,
+            ),
+          ),
+        PhotoError(h, model.ui.photoError?.botId === null ? model.ui.photoError.reason : null),
 
         Card(h, t("me.status")).children(
           h.div
@@ -310,13 +320,7 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
                     .key(b.bot.id)
                     .class("flex items-center gap-3 py-2.5")
                     .children(
-                      Avatar(h, {
-                        name: b.bot.displayName,
-                        color: "#4f46e5",
-                        bot: true,
-                        size: 40,
-                        dot: botDot(model.store, b),
-                      }),
+                      BotAvatar(h, model, b.bot, { size: 40, dot: botDot(model.store, b) }),
                       h.div
                         .class("min-w-0 flex-1")
                         .children(
@@ -346,8 +350,9 @@ export const MeView = (h: H, model: Model, o: { readonly t3: boolean }) => {
                     )
                 }),
               ),
-          h.a
-            .attr("href", AppRoute.New.href())
+          h.button
+            .attr("type", "button")
+            .on("click", Message.ClickedNew({ kind: "bot" }))
             .class(
               "mt-3 inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--rule-strong)] px-4 text-sm font-medium hover:bg-[var(--hover)]",
             )
