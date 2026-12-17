@@ -49,10 +49,10 @@ export const AuthForm = Schema.Struct({
 export type AuthForm = typeof AuthForm.Type
 
 export const Sheet = UiSchema.TaggedEnum({
-  Invite: { invite: Schema.NullOr(Invite) },
+  /** One place to add people (an invite link) and Bots. */
+  AddMembers: { groupId: Schema.String, invite: Schema.NullOr(Invite) },
   AddRoom: { groupId: Schema.String, name: Schema.String, sectionId: Schema.String },
-  AddBot: { groupId: Schema.String },
-  /** Photo, name and members. Owner and admins edit; `error` is the server's answer, shown inline. */
+  /** Photo, name, rooms and members. Owner and admins edit; `error` is the server's answer, shown inline. */
   GroupSettings: {
     groupId: Schema.String,
     name: Schema.String,
@@ -92,7 +92,6 @@ export const Ui = Schema.Struct({
   threadRename: Schema.NullOr(Schema.String),
   /** Set on entering a route: the next Bot chat load opens its last active thread. */
   openLastThread: Schema.Boolean,
-  groupMenu: Schema.Boolean,
   collapsedSections: Schema.Array(Schema.String),
   sheet: Schema.NullOr(Sheet),
   toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
@@ -221,7 +220,6 @@ export const initialUi = (
   threadRootId: null,
   threadRename: null,
   openLastThread: false,
-  groupMenu: false,
   collapsedSections: [],
   sheet: null,
   toast: null,

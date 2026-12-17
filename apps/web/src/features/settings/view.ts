@@ -9,11 +9,12 @@ import { botDot, botStateWords, rowTime, timeLabel } from "../../app/select.ts"
 import { runsOn } from "../bot/view.ts"
 import { type AllKey, t } from "../../i18n.ts"
 import { BotAvatar, PersonAvatar, PhotoButtons, PhotoError } from "../group/photo.ts"
+import { SettingsGroup, SettingsRow } from "./list.ts"
 import { ThemeSection } from "./theme.ts"
 
 type H = Html.H<Message>
 
-const Panel = (h: H) => h.div.class("rounded-2xl border border-[var(--rule)] p-4")
+const Panel = (h: H) => h.div.class("rounded-xl bg-[var(--surface)] p-3")
 
 const alert = (h: H, text: string | null) =>
   text ? h.p.attr("role", "alert").class("rounded-xl bg-[var(--warn-soft)] p-3 text-sm").children(text) : null
@@ -93,53 +94,36 @@ const MeAvatar = (h: H, model: Model, me: Me, size: number) => {
 }
 
 const SectionList = (h: H, model: Model, me: Me, shown: SettingsPage) =>
-  h.div.class("flex flex-col gap-4 px-3 pt-5 pb-6").children(
-    h.h1.class("px-2 text-2xl font-bold tracking-tight").children(t("tabs.settings")),
-    h.a
-      .attrs({ href: settingsHref("profile"), "aria-label": t("profileOf", { name: me.person.displayName }) })
-      .class("flex items-center gap-3 rounded-2xl bg-[var(--surface)] p-3 hover:bg-[var(--hover)]")
-      .children(
-        MeAvatar(h, model, me, 52),
-        h.div
-          .class("min-w-0 flex-1")
-          .children(
-            h.p
-              .class("truncate text-[17px] font-semibold")
-              .children(h.span.attr("dir", "auto").children(me.person.displayName)),
-            h.p
-              .class("truncate text-sm text-[var(--muted)]")
-              .children(h.span.attr("dir", "ltr").children(`@${me.person.handle}`)),
-            h.p.class("truncate text-xs text-[var(--muted)]").children(statusLine(model, me)),
-          ),
-      ),
+  h.div.class("flex flex-col gap-4 px-3 pt-4 pb-6").children(
+    h.h1.class("px-3 text-xl font-bold tracking-tight").children(t("tabs.settings")),
+    SettingsGroup(
+      h,
+      { key: "me" },
+      SettingsRow(h, {
+        key: "me",
+        href: settingsHref("profile"),
+        ariaLabel: t("profileOf", { name: me.person.displayName }),
+        lead: MeAvatar(h, model, me, 44),
+        label: h.span.attr("dir", "auto").class("text-[16px] font-semibold").children(me.person.displayName),
+        sub: [h.span.attr("dir", "ltr").children(`@${me.person.handle}`), ` · ${statusLine(model, me)}`],
+        chevron: true,
+      }),
+    ),
     SECTIONS.map(([section, items]) =>
-      h.section
-        .key(section)
-        .attr("aria-label", t(section))
-        .children(
-          h.h2
-            .class("px-2 pb-1 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase")
-            .children(t(section)),
-          h.ul.children(
-            items.map(([page, title, icon]) =>
-              h.li.key(page).children(
-                h.a
-                  .attrs({ href: settingsHref(page), "aria-current": shown === page ? "page" : undefined })
-                  .class(
-                    "flex items-center gap-3 rounded-xl px-2.5 py-2 text-[15px] hover:bg-[var(--hover)]",
-                    shown === page && "md:bg-[var(--selected)] md:font-semibold md:hover:bg-[var(--selected)]",
-                  )
-                  .children(
-                    h.span
-                      .class("flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--surface-2)]")
-                      .children(Icon(h, icon, 17)),
-                    t(title),
-                    h.span.attr("aria-hidden", "true").class("ms-auto text-[var(--muted)] md:hidden").children("›"),
-                  ),
-              ),
-            ),
-          ),
+      SettingsGroup(
+        h,
+        { title: t(section) },
+        ...items.map(([page, title, icon]) =>
+          SettingsRow(h, {
+            key: page,
+            href: settingsHref(page),
+            current: shown === page,
+            icon,
+            label: t(title),
+            chevron: true,
+          }),
         ),
+      ),
     ),
   )
 
@@ -161,13 +145,13 @@ export const SettingsView = (h: H, model: Model, o: { readonly t3: boolean }) =>
       .attr("aria-label", titleOf(shown))
       .class("min-h-0 min-w-0 flex-1 overflow-y-auto", page === null && "max-md:hidden")
       .children(
-        h.div.class("mx-auto flex max-w-2xl flex-col gap-4 p-5").children(
+        h.div.class("mx-auto flex max-w-2xl flex-col gap-3 px-4 py-4").children(
           h.header.class("flex items-center gap-2").children(
             h.a
               .attrs({ href: AppRoute.Settings.href(), "aria-label": t("backToSettings") })
               .class("-ms-2 rounded-full p-2 hover:bg-[var(--hover)] md:hidden")
               .children(Icon(h, "back", 20)),
-            h.h2.class("text-xl font-bold").children(titleOf(shown)),
+            h.h2.class("text-lg font-bold").children(titleOf(shown)),
           ),
           Page(h, model, me, shown, o.t3),
         ),
