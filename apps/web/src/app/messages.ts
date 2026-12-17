@@ -153,7 +153,7 @@ const ConversationMessages = {
   },
   /** An older page of the open conversation, loaded to reach its first unread message. */
   LoadedOlder: { conversationId: Schema.String, messages: Schema.Array(ChatMessage) },
-  LoadedThread: { root: ChatMessage, replies: Schema.Array(ChatMessage) },
+  LoadedThread: { root: ChatMessage, replies: Schema.Array(ChatMessage), subscribed: Schema.Boolean },
   ChangedDraft: { key: Schema.String, value: Schema.String },
   PressedComposerKey: { key: Schema.String, draftKey: Schema.String },
   PickedMention: { draftKey: Schema.String, handle: Schema.String },

@@ -90,7 +90,7 @@ export class MessageService extends Context.Service<
       rootId: MessageId,
       beforeSeq: number | null,
       limit: number,
-    ): Effect.Effect<{ root: Message; replies: Array<Message> }, NotFound | Forbidden | Invalid>
+    ): Effect.Effect<{ root: Message; replies: Array<Message>; subscribed: boolean }, NotFound | Forbidden | Invalid>
     /** Who has the author's message and since when. Author only. */
     receipts(actor: PersonId, messageId: MessageId): Effect.Effect<Array<MessageReceipt>, NotFound | Forbidden>
     /** Where a message lives, so the RPC layer can address its Conversation entity. */
@@ -482,7 +482,11 @@ export class MessageService extends Context.Service<
           WHERE m.thread_root_id = ${rootId} AND (${beforeSeq}::int IS NULL OR m.seq < ${beforeSeq})
           ORDER BY m.seq DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
         const [root, ...rest] = yield* loadMessages(sql, [row, ...[...replies].reverse()]).pipe(Effect.orDie)
-        return { root: root!, replies: rest }
+        const joined =
+          yield* sql`SELECT 1 FROM thread_subscriptions WHERE root_id = ${rootId} AND member_id = ${me}`.pipe(
+            Effect.orDie,
+          )
+        return { root: root!, replies: rest, subscribed: joined.length > 0 }
       })
 
       const rename = Effect.fn("MessageService.rename")(

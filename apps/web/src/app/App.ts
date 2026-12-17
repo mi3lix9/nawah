@@ -1115,18 +1115,23 @@ export const App = Html.component({
       const s = settleUnread(model)
       return $.set(s.model).run(...s.cmds)
     },
-    LoadedThread: ($, { root, replies }) => {
+    LoadedThread: ($, { root, replies, subscribed }) => {
       // Live replies that arrived while the thread loaded aren't in the answer; keep them.
       const live = ($.model.store.threads[root.id] ?? []).filter((m) => !replies.some((r) => r.id === m.id))
       const unknown = unknownApprovals($.model.store, replies)
       return $.evolve({
-        store: (s) => ({
-          ...s,
-          threads: { ...s.threads, [root.id]: live.reduce(upsertMessage, replies) },
-          messages: s.messages[root.conversationId]
-            ? { ...s.messages, [root.conversationId]: upsertMessage(s.messages[root.conversationId]!, root) }
-            : s.messages,
-        }),
+        store: (s) =>
+          setThreadSubscribed(
+            {
+              ...s,
+              threads: { ...s.threads, [root.id]: live.reduce(upsertMessage, replies) },
+              messages: s.messages[root.conversationId]
+                ? { ...s.messages, [root.conversationId]: upsertMessage(s.messages[root.conversationId]!, root) }
+                : s.messages,
+            },
+            root.id,
+            subscribed,
+          ),
       }).run(...(unknown.length ? [C.LoadApprovals.make({ ids: unknown })] : []))
     },
     ChangedDraft: ($, { key, value }) => {

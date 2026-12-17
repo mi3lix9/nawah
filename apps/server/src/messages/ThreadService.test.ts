@@ -133,6 +133,9 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
         expect(yield* mine(ben)).toEqual(["root"])
         expect(yield* mine(cy)).toEqual(["root"])
         expect(yield* mine(dee)).toEqual([])
+        const messages = yield* MessageService
+        expect((yield* messages.thread(cy!.id, root.id, null, 10)).subscribed).toBe(true)
+        expect((yield* messages.thread(dee!.id, root.id, null, 10)).subscribed).toBe(false)
         expect(cySeen).toContainEqual({
           _tag: "ThreadSubscribed",
           conversationId: c,

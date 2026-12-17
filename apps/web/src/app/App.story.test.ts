@@ -465,13 +465,19 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
     const myBot = { bot: { id: "b1" }, status: {} } as never
     const s = signedIn(botRoute, (m) => ({ ...m, store: { ...m.store, bots: [myBot] } }))
     const card = msg({ id: "m_card", kind: "approval", ref: "a_old", authorId: "b1", threadRootId: "m1" })
-    s.send(Message.LoadedThread({ root: msg({}), replies: [card] })).expectExact(C.LoadApprovals)
+    s.send(Message.LoadedThread({ root: msg({}), replies: [card], subscribed: false })).expectExact(C.LoadApprovals)
   })
 
   it("a loaded thread keeps live replies that arrived while it loaded", () => {
     const live = msg({ id: "m_live", seq: 9, threadRootId: "m1" })
     const s = signedIn(botRoute, (m) => ({ ...m, store: { ...m.store, threads: { m1: [live] } } }))
-    s.send(Message.LoadedThread({ root: msg({}), replies: [msg({ id: "m_r", seq: 2, threadRootId: "m1" })] }))
+    s.send(
+      Message.LoadedThread({
+        root: msg({}),
+        replies: [msg({ id: "m_r", seq: 2, threadRootId: "m1" })],
+        subscribed: false,
+      }),
+    )
     assert.deepStrictEqual(
       s.model.store.threads["m1"]?.map((m) => m.id),
       ["m_r", "m_live"],

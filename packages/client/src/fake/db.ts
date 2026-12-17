@@ -825,6 +825,7 @@ export class FakeDb {
       replies: (this.messages.get(root.conversationId) ?? [])
         .filter((m) => m.threadRootId === rootId)
         .map((m) => this.read(m)),
+      subscribed: this.following.has(rootId),
     }
   }
 

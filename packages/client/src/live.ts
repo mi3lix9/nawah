@@ -77,11 +77,20 @@ export const loadThreadList = (store: Store, conversationId: string, page: Reado
   }
 }
 
-/** I follow (or stop following) a thread: from my own click, or the server's ThreadSubscribed. */
-export const setThreadSubscribed = (store: Store, rootId: string, subscribed: boolean): Store =>
-  store.threadSubscribed[rootId] === subscribed
-    ? store
-    : { ...store, threadSubscribed: { ...store.threadSubscribed, [rootId]: subscribed } }
+/**
+ * I joined (or left) a thread: from my own click, opening it, or the server's ThreadSubscribed. A joined thread
+ * the sidebar's page didn't have (it loads only joined ones) joins its Room's list when its root is known.
+ */
+export const setThreadSubscribed = (store: Store, rootId: string, subscribed: boolean): Store => {
+  if (store.threadSubscribed[rootId] === subscribed) return store
+  const next = { ...store, threadSubscribed: { ...store.threadSubscribed, [rootId]: subscribed } }
+  const root = subscribed
+    ? Object.values(store.messages)
+        .flat()
+        .find((m) => m.id === rootId)
+    : undefined
+  return root && root.lastReplyAt !== null ? applyThreadRoot(next, root) : next
+}
 
 /** A thread counts as unread for me only while I follow it (Discord-style). */
 export const threadIsUnread = (store: Store, rootId: string): boolean =>

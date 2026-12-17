@@ -340,6 +340,19 @@ describe("applyLive", () => {
           none,
         )
         assert.isFalse(threadIsUnread(store, older.id))
+        // Joining a thread the list didn't have (the sidebar loads only joined ones) adds its root.
+        const other = msg({ conversationId: conv, authorId: "p_omar" as never, replyCount: 1, lastReplyAt: T0 + 1 })
+        const before = store
+        const joined = applyLive(
+          { ...store, messages: { [conv]: [...store.messages[conv]!, other] } },
+          { _tag: "ThreadSubscribed", conversationId: conv, rootMessageId: other.id, subscribed: true },
+          none,
+        )
+        assert.include(
+          joined.threadLists[conv]!.map((m) => m.id),
+          other.id,
+        )
+        store = before
         assert.deepStrictEqual(
           store.threadLists[conv]!.map((m) => m.id),
           [older.id, root.id],

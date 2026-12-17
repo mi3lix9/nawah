@@ -113,7 +113,7 @@ const settleOpen = (s: {
   resolve: (...a: Array<any>) => unknown
   expectMount: (l: Locator.Locator, m: any) => unknown
 }) => {
-  s.resolve(C.OpenThread, Message.LoadedThread({ root: open[0]!, replies: [] }))
+  s.resolve(C.OpenThread, Message.LoadedThread({ root: open[0]!, replies: [], subscribed: true }))
   s.resolve(C.MarkThreadRead, Message.Interacted())
   s.expectMount(
     Locator.inside(Locator.attr("data-pane", "thread"), Locator.attr("contenteditable")),

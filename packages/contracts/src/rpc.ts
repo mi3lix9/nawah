@@ -237,7 +237,8 @@ export class NawahRpcs extends RpcGroup.make(
   rpc(
     "threads.list",
     { rootMessageId: MessageId, beforeSeq: BeforeSeq, limit: Limit },
-    Schema.Struct({ root: Message, replies: Schema.Array(Message) }),
+    /** `subscribed`: I joined the thread. */
+    Schema.Struct({ root: Message, replies: Schema.Array(Message), subscribed: Schema.Boolean }),
   ),
   /** Any member of the conversation; null clears the name. Pushes MessageUpserted of the root. */
   rpc("threads.rename", { rootMessageId: MessageId, title: Schema.NullOr(ThreadTitle) }, Message),
