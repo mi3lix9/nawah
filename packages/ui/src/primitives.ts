@@ -30,8 +30,9 @@ export interface AvatarOptions {
   /** Bot header: the avatar's ring is the state (avatar-as-status). */
   readonly ring?: Dot | null
   readonly emoji?: string | null
-  /** A photo URL; shown instead of the initials. */
+  /** An image URL shown instead of the initials; `alt` names it (decorative without). */
   readonly photo?: string | null
+  readonly alt?: string
 }
 
 export const Avatar = <M>(h: Html.H<M>, o: AvatarOptions) => {
@@ -40,21 +41,25 @@ export const Avatar = <M>(h: Html.H<M>, o: AvatarOptions) => {
   return h.span
     .class("relative inline-flex shrink-0")
     .style({ width: `${size}px`, height: `${size}px` })
-    .attr("aria-hidden", "true")
+    .attr("aria-hidden", o.photo && o.alt ? undefined : "true")
     .children(
-      h.span
-        .class("flex h-full w-full items-center justify-center font-semibold text-white select-none")
-        .style({
-          borderRadius: radius,
-          background: o.color,
-          fontSize: `${Math.round(size * (o.emoji ? 0.5 : 0.38))}px`,
-          boxShadow: o.ring ? `0 0 0 2px var(--bg), 0 0 0 4px ${dotColor[o.ring]}` : undefined,
-        })
-        .children(
-          o.photo
-            ? h.img.attrs({ src: o.photo, alt: "" }).class("h-full w-full object-cover").style({ borderRadius: radius })
-            : (o.emoji ?? (o.bot ? Icon(h, "bot", Math.round(size * 0.5)) : initials(o.name))),
-        ),
+      o.photo
+        ? h.img
+            .attrs({ src: o.photo, alt: o.alt ?? "", width: String(size), height: String(size) })
+            .class("h-full w-full object-cover")
+            .style({
+              borderRadius: radius,
+              boxShadow: o.ring ? `0 0 0 2px var(--bg), 0 0 0 4px ${dotColor[o.ring]}` : undefined,
+            })
+        : h.span
+            .class("flex h-full w-full items-center justify-center font-semibold text-white select-none")
+            .style({
+              borderRadius: radius,
+              background: o.color,
+              fontSize: `${Math.round(size * (o.emoji ? 0.5 : 0.38))}px`,
+              boxShadow: o.ring ? `0 0 0 2px var(--bg), 0 0 0 4px ${dotColor[o.ring]}` : undefined,
+            })
+            .children(o.emoji ?? (o.bot ? Icon(h, "bot", Math.round(size * 0.5)) : initials(o.name))),
       o.dot
         ? h.span
             .class("absolute")
@@ -119,14 +124,19 @@ export const IconButton = <M>(
     )
     .children(Icon(h, o.icon, o.size ?? 20))
 
-/** A modal sheet: centered card on desktop, bottom sheet on mobile. `open` comes from the Model. */
-export const Sheet = <M>(h: Html.H<M>, o: { readonly label: string; readonly open: boolean; readonly onCancel: M }) =>
+/** A modal sheet: centered card on desktop; on mobile a bottom sheet, or a full screen with `full`. `open` comes from the Model. */
+export const Sheet = <M>(
+  h: Html.H<M>,
+  o: { readonly label: string; readonly open: boolean; readonly onCancel: M; readonly full?: boolean },
+) =>
   h.dialog
     .attr("aria-label", o.label)
     .modal(o.open)
     .on("cancel", o.onCancel)
     .class(
       "m-auto w-[min(560px,calc(100vw-24px))] max-h-[85vh] overflow-auto rounded-2xl border border-[var(--rule)] bg-[var(--bg)] p-0 text-[var(--ink)] shadow-[var(--shadow)] backdrop:bg-black/40 max-md:mb-0 max-md:w-full max-md:rounded-b-none",
+      o.full === true &&
+        "max-md:m-0 max-md:h-dvh max-md:max-h-none max-md:max-w-none max-md:rounded-none max-md:border-0 max-md:shadow-none",
     )
 
 /** A small floating menu anchored by the caller's layout. Items are buttons with role menuitem. */

@@ -39,6 +39,7 @@ import {
 import { InboxItem } from "./inbox.ts"
 import { Message, MessageBody, ThreadTitle } from "./message.ts"
 import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, SessionInfo, Status } from "./person.ts"
+import { Photo } from "./photo.ts"
 
 const Limit = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
 /** One browser tab or app instance; bounded so a client can't grow the presence table. */
@@ -67,19 +68,19 @@ export class NawahRpcs extends RpcGroup.make(
   // me and people
   rpc("me.get", {}, PersonWithStatus),
   rpc("me.setStatus", { custom: Schema.NullOr(CustomStatus), dnd: Schema.Boolean }, Status),
+  /** null removes it. Invalid when the server has no photo bucket (S3_*). Pushes PersonChanged. */
+  rpc("me.setPhoto", { photo: Schema.NullOr(Photo) }, Person),
+  /** A person's photo: any signed-in person. A Bot's: its owner and people who share a conversation with it. NotFound without one. */
+  rpc("accounts.photo", { memberId: MemberId }, Photo),
   rpc("me.heartbeat", { clientId: ClientId, idle: Schema.Boolean }, Schema.Void),
   /** Pushes PersonChanged. */
   rpc("me.update", { displayName: DisplayName }, Person),
-  /** Same rules as `groups.setPhoto` (square, ≤ 512 KB, type matches the bytes, needs S3_*); null removes it. Pushes PersonChanged. */
-  rpc("me.setPhoto", { photo: Schema.NullOr(GroupPhoto) }, Person),
   /** Invalid when `current` is wrong. Signs out every other session of mine. */
   rpc("me.changePassword", { current: Password, next: Password }, Schema.Void),
   rpc("me.sessions", {}, Schema.Array(SessionInfo)),
   /** Only my own sessions (NotFound otherwise). Revoking the current one signs this client out. */
   rpc("me.revokeSession", { sessionId: SessionId }, Schema.Void),
   rpc("me.revokeOtherSessions", {}, Schema.Void),
-  /** Any signed-in person. NotFound when the person has no photo. */
-  rpc("people.photo", { personId: PersonId }, GroupPhoto),
   rpc(
     "people.search",
     { query: Schema.String.check(Schema.isMinLength(2)), limit: Limit },
@@ -162,6 +163,8 @@ export class NawahRpcs extends RpcGroup.make(
       clientId: Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(64)),
       threadRootId: Schema.NullOr(MessageId),
       alsoSentToRoom: Schema.Boolean,
+      /** Quotes this message; it must be in the same conversation and flow, and not deleted. Optional for older clients. */
+      replyToId: Schema.optionalKey(Schema.NullOr(MessageId)),
     },
     Message,
   ),
@@ -194,6 +197,8 @@ export class NawahRpcs extends RpcGroup.make(
     Bot,
   ),
   rpc("bots.update", { botId: BotId, displayName: DisplayName, replyIn: ReplyIn }, Bot),
+  /** Owner only; null removes it. Invalid when the server has no photo bucket (S3_*). */
+  rpc("bots.setPhoto", { botId: BotId, photo: Schema.NullOr(Photo) }, Bot),
   rpc("bots.delete", { botId: BotId }, Schema.Void),
   rpc("bots.openChat", { botId: BotId }, Conversation),
   rpc("bots.stop", { botId: BotId, turnId: TurnId }, Schema.Void),

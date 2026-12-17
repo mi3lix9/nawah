@@ -9,7 +9,7 @@ export const Person = Schema.Struct({
   handle: Handle,
   displayName: DisplayName,
   avatarColor: Schema.String,
-  /** When the photo last changed, null without one. Also the cache key for `people.photo`. */
+  /** When the photo last changed, null without one. Also the cache key for `accounts.photo`. */
   photoUpdatedAt: Schema.NullOr(Millis),
   createdAt: Millis,
 })

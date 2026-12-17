@@ -37,6 +37,7 @@ const msg = (over: Partial<Message> & Pick<Message, "conversationId" | "authorId
   threadRootId: null,
   threadTitle: null,
   alsoSentToRoom: false,
+  replyTo: null,
   mentions: [],
   reactions: [],
   replyCount: 0,

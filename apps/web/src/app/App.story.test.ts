@@ -96,7 +96,7 @@ describe("in-flight guard (D8)", () => {
   const withName = (m: Model): Model => ({ ...m, ui: { ...m.ui, newGroupName: "Team" } })
 
   it("a second Create Group while the first runs does nothing", () => {
-    const s = signedIn(AppRoute.New(), withName)
+    const s = signedIn(AppRoute.Home(), withName)
     s.send(Message.SubmittedGroup())
       .expectExact(C.CreateGroup)
       .keepPending(C.CreateGroup)
@@ -133,7 +133,7 @@ describe("in-flight guard (D8)", () => {
         bot: { connectorId: "k1", projectId: "", handle: "atlas", displayName: "Atlas", replyIn: "mention" },
       },
     })
-    signedIn(AppRoute.New(), bot)
+    signedIn(AppRoute.Home(), bot)
       .send(Message.SubmittedBot())
       .expectExact(C.CreateBot)
       .keepPending(C.CreateBot)
@@ -279,6 +279,7 @@ const msg = (over: Record<string, unknown>) =>
     body: "hi",
     threadRootId: null,
     alsoSentToRoom: false,
+    replyTo: null,
     mentions: [],
     reactions: [],
     replyCount: 0,
@@ -380,6 +381,19 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
     assert.isNull(s.model.ui.threadRootId)
   })
 
+  it("Esc cancels the thread's reply before closing it, then the main one", () => {
+    const s = signedIn(botRoute, (m) => ({
+      ...m,
+      ui: { ...m.ui, threadRootId: "m_busy", replyingTo: { c_bot: "m_a", "t:m_busy": "m_b" } },
+    }))
+    s.send(Message.PressedEscape())
+    assert.deepStrictEqual(s.model.ui.replyingTo, { c_bot: "m_a" })
+    assert.strictEqual(s.model.ui.threadRootId, "m_busy")
+    s.send(Message.PressedEscape()).send(Message.PressedEscape())
+    assert.isNull(s.model.ui.threadRootId)
+    assert.deepStrictEqual(s.model.ui.replyingTo, {})
+  })
+
   it("a thread whose approvals I can't see yet loads them (decided cards after a reload)", () => {
     const myBot = { bot: { id: "b1" }, status: {} } as never
     const s = signedIn(botRoute, (m) => ({ ...m, store: { ...m.store, bots: [myBot] } }))
@@ -472,9 +486,46 @@ const settingsOpen = (m: Model): Model => ({
 /** What the server answers after a rename or a new photo. */
 const group = { id: "g_1", name: "Home", ownerId: "p_mama", photoUpdatedAt: T0 + 1, createdAt: 0 } as never
 
+describe("New popup and Escape", () => {
+  it("New opens a popup over the current page; Escape closes it before the chat", () => {
+    const chat = AppRoute.Conversation({ params: { conversationId: "c_1" } })
+    const s = signedIn(chat)
+    s.send(Message.ClickedNew({ kind: "bot" }))
+      .expectExact(C.LoadMePage)
+      .resolve(C.LoadMePage, Message.Ignored())
+    assert.isTrue(s.model.ui.newOpen)
+    assert.strictEqual(s.model.ui.newKind, "bot")
+    assert.strictEqual(s.model.route._tag, "Conversation")
+    s.send(Message.PressedEscape()).expectNone()
+    assert.isFalse(s.model.ui.newOpen)
+  })
+
+  it("Escape with nothing else open leaves the chat; on Home it does nothing", () => {
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_1" } }))
+    s.send(Message.PressedEscape())
+    assert.strictEqual(s.pending.length, 1)
+    signedIn().send(Message.PressedEscape()).expectNone()
+  })
+
+  it("Escape closes an open thread first, not the chat", () => {
+    const s = signedIn(AppRoute.Conversation({ params: { conversationId: "c_1" } }), (m) => ({
+      ...m,
+      ui: { ...m.ui, threadRootId: "m_1" },
+    }))
+    s.send(Message.PressedEscape()).expectNone()
+    assert.isNull(s.model.ui.threadRootId)
+  })
+
+  it("a new Group closes the popup", () => {
+    const s = signedIn(AppRoute.Home(), (m) => ({ ...m, ui: { ...m.ui, newOpen: true } }))
+    s.send(Message.OpenedGroup({ groupId: "g_1" }))
+    assert.isFalse(s.model.ui.newOpen)
+  })
+})
+
 describe("New Group (no more group chats)", () => {
   it("creates a Group with the picked people and the first room name", () => {
-    const s = signedIn(AppRoute.New(), (m) => ({
+    const s = signedIn(AppRoute.Home(), (m) => ({
       ...m,
       ui: {
         ...m.ui,
@@ -489,7 +540,7 @@ describe("New Group (no more group chats)", () => {
   })
 
   it("an empty first room name falls back to general; picking people in Group mode doesn't open a Chat", () => {
-    const s = signedIn(AppRoute.New(), (m) => ({ ...m, ui: { ...m.ui, newKind: "group", newGroupName: "Trip" } }))
+    const s = signedIn(AppRoute.Home(), (m) => ({ ...m, ui: { ...m.ui, newKind: "group", newGroupName: "Trip" } }))
     s.send(Message.ToggledPick({ person: { person: { id: "p_omar" } } as never })).expectNone()
     assert.strictEqual(s.model.ui.newPicked.length, 1)
     s.send(Message.ChangedNewRoomName({ value: "" })).send(Message.SubmittedGroup())
@@ -552,8 +603,8 @@ describe("Group settings", () => {
       (s.pending.find((p) => p.command.name === "SetGroupPhoto")!.command.args as { file: File | null }).file
     assert.strictEqual(fileArg(), file)
     s.resolve(C.SetGroupPhoto, Message.SavedGroup({ group }))
-      .expectExact(C.LoadGroupPhoto)
-      .resolve(C.LoadGroupPhoto, Message.LoadedGroupPhoto({ key: `g_1:${T0 + 1}`, url: "blob:2" }))
+      .expectExact(C.LoadPhoto)
+      .resolve(C.LoadPhoto, Message.LoadedPhoto({ key: `g_1:${T0 + 1}`, url: "blob:2" }))
     s.send(Message.ClickedRemovePhoto()).expectExact(C.SetGroupPhoto)
     assert.isNull(fileArg())
   })
@@ -562,7 +613,7 @@ describe("Group settings", () => {
     const s = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), (m) => settingsOpen(inFamily("owner")(m)))
     s.send(Message.ChangedGroupName({ value: "Draft name" }))
     s.send(Message.PickedGroupPhoto({ files: [new File(["x"], "a.png")] })).expectExact(C.SetGroupPhoto)
-    s.resolve(C.SetGroupPhoto, Message.SavedGroup({ group })).keepPending(C.LoadGroupPhoto)
+    s.resolve(C.SetGroupPhoto, Message.SavedGroup({ group })).keepPending(C.LoadPhoto)
     assert.strictEqual(s.model.ui.sheet?._tag === "GroupSettings" && s.model.ui.sheet.name, "Draft name")
   })
 
@@ -579,14 +630,68 @@ describe("Group settings", () => {
 
   it("a Group with a photo loads it once per photoUpdatedAt, and a new photo loads again", () => {
     const s = signedIn(AppRoute.Home())
-    const args = () => s.pending.filter((p) => p.command.name === "LoadGroupPhoto").map((p) => p.command.args)
-    s.send(Message.LoadedGroup({ view: familyView("owner", T0) })).expectExact(C.LoadGroupPhoto)
-    assert.deepStrictEqual(args(), [{ groupId: "g_1", key: `g_1:${T0}` }])
-    s.resolve(C.LoadGroupPhoto, Message.LoadedGroupPhoto({ key: `g_1:${T0}`, url: "blob:1" }))
+    const args = () => s.pending.filter((p) => p.command.name === "LoadPhoto").map((p) => p.command.args)
+    s.send(Message.LoadedGroup({ view: familyView("owner", T0) })).expectExact(C.LoadPhoto)
+    assert.deepStrictEqual(args(), [{ id: "g_1", group: true, key: `g_1:${T0}` }])
+    s.resolve(C.LoadPhoto, Message.LoadedPhoto({ key: `g_1:${T0}`, url: "blob:1" }))
     assert.strictEqual(s.model.ui.photos[`g_1:${T0}`], "blob:1")
     s.send(Message.LoadedGroup({ view: familyView("owner", T0) })).expectNone()
-    s.send(Message.SavedGroup({ group })).expectExact(C.LoadGroupPhoto).keepPending(C.LoadGroupPhoto)
-    assert.deepStrictEqual(args(), [{ groupId: "g_1", key: `g_1:${T0 + 1}` }])
+    s.send(Message.SavedGroup({ group })).expectExact(C.LoadPhoto).keepPending(C.LoadPhoto)
+    assert.deepStrictEqual(args(), [{ id: "g_1", group: true, key: `g_1:${T0 + 1}` }])
+  })
+
+  it("my photo and my Bots' photos load once through accounts.photo", () => {
+    const me = {
+      person: { id: "p_ali", handle: "ali", displayName: "Ali", avatarColor: "#000", photoUpdatedAt: T0, createdAt: 0 },
+      status: { presence: "online", dnd: false, custom: null },
+    } as never
+    const bot = { bot: { id: "b_atlas", displayName: "Atlas", photoUpdatedAt: T0 }, status: { state: "idle" } } as never
+    const s = signedIn(AppRoute.Me(), (m) => ({ ...m, store: { ...m.store, me } }))
+    const args = () => s.pending.filter((p) => p.command.name === "LoadPhoto").map((p) => p.command.args)
+    s.send(Message.LoadedMePage({ connectors: [], bots: [bot] })).expectExact(C.LoadPhoto, C.LoadPhoto)
+    assert.deepStrictEqual(args(), [
+      { id: "p_ali", group: false, key: `p_ali:${T0}` },
+      { id: "b_atlas", group: false, key: `b_atlas:${T0}` },
+    ])
+    s.resolve(C.LoadPhoto, Message.LoadedPhoto({ key: `p_ali:${T0}`, url: "blob:me" }))
+    s.resolve(C.LoadPhoto, Message.LoadedPhoto({ key: `b_atlas:${T0}`, url: "blob:atlas" }))
+    s.send(Message.LoadedMePage({ connectors: [], bots: [bot] })).expectNone()
+  })
+
+  it("Group settings loads the photos of members no open room names", () => {
+    const s = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), inFamily("admin"))
+    s.send(Message.ClickedGroupSettings({ groupId: "g_1" })).resolve(
+      C.LoadMembers,
+      Message.LoadedMembers({
+        groupId: "g_1",
+        members: {
+          people: [{ person: { id: "p_sara", displayName: "Sara", photoUpdatedAt: T0 }, status: {} }],
+          bots: [],
+        } as never,
+      }),
+    )
+    s.expectExact(C.LoadPhoto).keepPending(C.LoadPhoto)
+    assert.deepStrictEqual(s.pending[0]?.command.args, { id: "p_sara", group: false, key: `p_sara:${T0}` })
+  })
+
+  it("a saved Bot photo replaces the Bot in my Bots and in chat rows, then loads", () => {
+    const atlas = { id: "b_atlas", displayName: "Atlas", photoUpdatedAt: null }
+    const row = {
+      type: "conversation",
+      conversation: { id: "c_bot", kind: "bot-chat" },
+      members: { people: [], bots: [{ bot: atlas, status: { state: "idle" } }] },
+    } as never
+    const s = signedIn(AppRoute.Me(), (m) => ({
+      ...m,
+      store: { ...m.store, home: [row], bots: [{ bot: atlas, status: { state: "idle" } }] as never },
+    }))
+    const saved = { ...atlas, photoUpdatedAt: T0 } as never
+    s.send(Message.SavedBotPhoto({ bot: saved }))
+      .expectExact(C.LoadPhoto)
+      .keepPending(C.LoadPhoto)
+    const home = s.model.store.home[0]
+    assert.strictEqual(home?.type === "conversation" && home.members.bots[0]?.bot.photoUpdatedAt, T0)
+    assert.strictEqual(s.model.store.bots[0]?.bot.photoUpdatedAt, T0)
   })
 })
 
@@ -665,5 +770,19 @@ describe("thread panel width", () => {
     t.expectExact(C.Restore).keepPending(C.Restore)
     t.send(Message.NudgedThreadEdge({ by: 20 }))
     assert.strictEqual(t.model.ui.threadWidth, 900)
+  })
+})
+
+describe("the emoji panel", () => {
+  it("closes when I go to another chat or thread, so Escape isn't spent on a hidden panel", () => {
+    const opened = () => signedIn().send(Message.ToggledEmoji({ key: "c1" }))
+    const nav = opened().send(Message.Navigated())
+    assert.isNull(nav.model.ui.emoji)
+    const thread = opened()
+    thread.send(Message.ClickedOpenThread({ rootId: "m1" }))
+    thread.keepPending(C.OpenThread)
+    assert.isNull(thread.model.ui.emoji)
+    const closed = opened().send(Message.ClickedCloseThread())
+    assert.isNull(closed.model.ui.emoji)
   })
 })

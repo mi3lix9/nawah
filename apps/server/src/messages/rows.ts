@@ -1,4 +1,13 @@
-import type { ConversationId, MemberId, Mention, Message, MessageId, TurnId } from "@nawah/contracts"
+import {
+  REPLY_EXCERPT,
+  type ConversationId,
+  type MemberId,
+  type Mention,
+  type Message,
+  type MessageId,
+  type ReplyTo,
+  type TurnId,
+} from "@nawah/contracts"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/sql"
 
@@ -11,6 +20,7 @@ export interface MessageRow {
   readonly body: string
   readonly threadRootId: string | null
   readonly alsoSentToRoom: boolean
+  readonly replyToId: string | null
   readonly mentions: ReadonlyArray<Mention>
   readonly replyCount: number
   readonly lastReplyAt: number | null
@@ -24,7 +34,7 @@ export interface MessageRow {
 }
 
 export const MESSAGE_COLUMNS =
-  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at"
+  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at"
 
 /** Rows to wire Messages, with their reactions loaded in one query. */
 export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<MessageRow>) =>
@@ -43,6 +53,19 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       list.push({ emoji: r.emoji, memberIds: r.memberIds as Array<MemberId> })
       byMessage.set(r.messageId, list)
     }
+    const quotedIds = [...new Set(rows.flatMap((r) => (r.replyToId ? [r.replyToId] : [])))]
+    const quoted = new Map<string, ReplyTo>()
+    if (quotedIds.length > 0) {
+      const found = yield* sql<{ id: string; authorId: string; body: string; deletedAt: number | null }>`
+        SELECT id, author_id, body, deleted_at FROM messages WHERE ${sql.in("id", quotedIds)}`
+      for (const q of found)
+        quoted.set(q.id, {
+          id: q.id as MessageId,
+          authorId: q.authorId as MemberId,
+          excerpt: q.deletedAt === null ? q.body.slice(0, REPLY_EXCERPT) : "",
+          deleted: q.deletedAt !== null,
+        })
+    }
     return rows.map((r): Message => ({
       id: r.id as MessageId,
       conversationId: r.conversationId as ConversationId,
@@ -52,6 +75,7 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       body: r.body,
       threadRootId: r.threadRootId as MessageId | null,
       alsoSentToRoom: r.alsoSentToRoom,
+      replyTo: (r.replyToId && quoted.get(r.replyToId)) || null,
       mentions: r.mentions,
       reactions: byMessage.get(r.id) ?? [],
       replyCount: r.replyCount,

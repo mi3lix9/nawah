@@ -1,4 +1,5 @@
-import { Invalid, MAX_PHOTO_BYTES, NotFound, type GroupPhoto, type PhotoContentType } from "@nawah/contracts"
+import { Invalid, MAX_PHOTO_BYTES, type Photo, type PhotoContentType } from "@nawah/contracts"
+import { Buffer } from "node:buffer"
 import { Context, Effect, Layer } from "effect"
 
 /** The type a photo's first bytes announce, or null if they announce none we accept. */
@@ -9,24 +10,6 @@ export const photoType = (b: Uint8Array): PhotoContentType | null => {
   // "RIFF" <size> "WEBP"
   if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp"
   return null
-}
-
-/** An uploaded photo's bytes, if they fit and are the type the client announced (its word isn't enough). */
-export const decodePhoto = Effect.fn("PhotoStore.decodePhoto")(function* (photo: GroupPhoto) {
-  const bytes = Buffer.from(photo.data, "base64")
-  if (bytes.length === 0 || bytes.length > MAX_PHOTO_BYTES)
-    return yield* new Invalid({ message: `A photo is at most ${MAX_PHOTO_BYTES / 1024} KB` })
-  if (photoType(bytes) !== photo.contentType)
-    return yield* new Invalid({ message: `The photo is not a ${photo.contentType} image` })
-  return bytes
-})
-
-/** A stored photo as the wire has it; `NotFound` when there is none or it is not an image we accept. */
-export const encodePhoto = (bytes: Uint8Array | null, id: string) => {
-  const contentType = bytes && photoType(bytes)
-  return bytes && contentType
-    ? Effect.succeed({ contentType, data: Buffer.from(bytes).toString("base64") } satisfies GroupPhoto)
-    : Effect.fail(new NotFound({ what: "photo", id }))
 }
 
 export interface S3Options {
@@ -84,3 +67,23 @@ export class PhotoStore extends Context.Service<
       })
     })
 }
+
+/** The bytes of a photo to store, or why not: no bucket, wrong size, or bytes that aren't the announced type. */
+export const photoBytes = (store: { readonly enabled: boolean }, photo: Photo, noBucket: string) =>
+  Effect.gen(function* () {
+    if (!store.enabled) return yield* new Invalid({ message: noBucket })
+    const bytes = Buffer.from(photo.data, "base64")
+    if (bytes.length === 0 || bytes.length > MAX_PHOTO_BYTES)
+      return yield* new Invalid({ message: `A photo is at most ${MAX_PHOTO_BYTES / 1024} KB` })
+    // The announced type must match the bytes: the client's word isn't enough.
+    if (photoType(bytes) !== photo.contentType)
+      return yield* new Invalid({ message: `The photo is not a ${photo.contentType} image` })
+    return bytes
+  })
+
+/** A stored photo as the client gets it, or null when there is none (or it isn't an image we accept). */
+export const storedPhoto = (store: { get(key: string): Effect.Effect<Uint8Array | null> }, key: string) =>
+  Effect.map(store.get(key), (bytes): Photo | null => {
+    const contentType = bytes && photoType(bytes)
+    return bytes && contentType ? { contentType, data: Buffer.from(bytes).toString("base64") } : null
+  })

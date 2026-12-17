@@ -6,8 +6,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useAccounts } from "../../accounts/provider.tsx"
 import { useSessionState } from "../../bridge/provider.tsx"
-import { PersonAvatar } from "../../components/photo.tsx"
 import { Icon } from "../../components/ui.tsx"
+import { MemberAvatar } from "../../features/photo/photo.tsx"
 import { pageHref, SECTIONS } from "../../features/settings/sections.ts"
 import { Divider, Group, Page, Row } from "../../features/settings/ui.tsx"
 import { useColors } from "../../theme.ts"
@@ -45,7 +45,13 @@ export default function SettingsTab() {
           style={({ pressed }) => [s.profile, pressed && { backgroundColor: c.hover }]}
         >
           {me ? (
-            <PersonAvatar person={me.person} size={60} dot={presence} />
+            <MemberAvatar
+              member={me.person}
+              name={me.person.displayName}
+              color={me.person.avatarColor}
+              size={60}
+              dot={presence}
+            />
           ) : (
             <View style={[s.blank, { backgroundColor: c.surface2 }]} />
           )}

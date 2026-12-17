@@ -140,6 +140,7 @@ export const useActions = () => {
     body: string
     threadRootId: string | null
     alsoSentToRoom: boolean
+    replyToId?: string | null
   }) => {
     const clientId = p.clientId ?? newClientId()
     pendingStore.add({ ...p, clientId, failed: false })
@@ -150,6 +151,7 @@ export const useActions = () => {
         body: p.body,
         threadRootId: p.threadRootId as never,
         alsoSentToRoom: p.alsoSentToRoom,
+        replyToId: (p.replyToId ?? null) as never,
       })
       .then(
         (message) => {

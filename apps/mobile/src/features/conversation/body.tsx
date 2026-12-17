@@ -5,7 +5,7 @@ import type { BotWithStatus, Message } from "@nawah/contracts"
 import { LinearGradient } from "expo-linear-gradient"
 import { router } from "expo-router"
 import { useHeaderHeight } from "expo-router/react-navigation"
-import { type ReactElement, type ReactNode, type Ref, useState } from "react"
+import { type ReactElement, type ReactNode, type Ref, useEffect, useRef, useState } from "react"
 import {
   ActivityIndicator,
   FlatList,
@@ -25,7 +25,7 @@ import { useColors, useLook } from "../../theme.ts"
 import { type Editing, Composer } from "./composer.tsx"
 import { threadHref, useActions, useConversation, useThread } from "./hooks.ts"
 import { usePending } from "./local.ts"
-import { alsoSendLabel, listRows, placeholderFor, repliesWords, type Row, typingWords } from "./logic.ts"
+import { alsoSendLabel, listRows, placeholderFor, repliesWords, type Row, rowIndexOf, typingWords } from "./logic.ts"
 import { MessageRow, PendingRow } from "./message.tsx"
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀"]
@@ -39,13 +39,37 @@ const MessageList = (p: {
   onOlder?: () => void
   loadingOlder?: boolean
   top?: ReactElement | null
+  /** The thread root, drawn in `top`: a quote of it scrolls to the top. */
+  rootId?: string
   empty?: string
 }) => {
   const c = useColors()
   const data = [...p.rows].reverse()
+  const list = useRef<FlatList<Row>>(null)
+  const [highlight, setHighlight] = useState<string | null>(null)
+  useEffect(() => {
+    if (!highlight) return
+    const t = setTimeout(() => setHighlight(null), 1500)
+    return () => clearTimeout(t)
+  }, [highlight])
+  /** Tapping a reply's quote: scroll to the quoted message when it is loaded, and flash it. */
+  const onQuote = (id: string) => {
+    const index = rowIndexOf(data, id)
+    if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 0.5 })
+    else if (id === p.rootId) list.current?.scrollToEnd()
+    else return
+    setHighlight(id)
+  }
   return (
     <FlatList
+      ref={list}
       inverted
+      extraData={highlight}
+      onScrollToIndexFailed={(e) => {
+        // Not measured yet: jump near it, then try again once it renders.
+        list.current?.scrollToOffset({ offset: e.averageItemLength * e.index })
+        setTimeout(() => list.current?.scrollToIndex({ index: e.index, viewPosition: 0.5 }), 100)
+      }}
       accessibilityLabel="Messages"
       data={data}
       keyExtractor={(r) => r.key}
@@ -78,6 +102,8 @@ const MessageList = (p: {
             grouped={r.grouped}
             inThread={p.inThread}
             onLongPress={p.onLongPress}
+            onQuote={onQuote}
+            highlight={highlight === r.message.id}
           />
         )
       }
@@ -102,6 +128,7 @@ const ActionsSheet = (p: {
   inThread: boolean
   onClose: () => void
   onEdit: (m: Message) => void
+  onReply: (m: Message) => void
 }) => {
   const c = useColors()
   const { store } = useSessionState()
@@ -126,6 +153,7 @@ const ActionsSheet = (p: {
             </Pressable>
           ))}
         </View>
+        <SheetItem icon="reply" label="Reply" onPress={act(() => m && p.onReply(m))} />
         {p.inThread ? null : (
           <SheetItem icon="thread" label="Reply in thread" onPress={act(() => m && router.push(threadHref(m.id)))} />
         )}
@@ -138,7 +166,12 @@ const ActionsSheet = (p: {
   )
 }
 
-const SheetItem = (p: { icon: "thread" | "edit" | "trash"; label: string; danger?: boolean; onPress: () => void }) => {
+const SheetItem = (p: {
+  icon: "reply" | "thread" | "edit" | "trash"
+  label: string
+  danger?: boolean
+  onPress: () => void
+}) => {
   const c = useColors()
   const color = p.danger ? c.danger : c.ink
   return (
@@ -266,6 +299,7 @@ export const ConversationBody = ({
   const pending = usePending(conversationId, null)
   const [menu, setMenu] = useState<Message | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
+  const [replyTo, setReplyTo] = useState<Message | null>(null)
   if (conv.missing) return <NotFound />
   if (!conv.view || !conv.list) return <Loading />
   const rows = listRows(conv.list, pending, {
@@ -295,6 +329,8 @@ export const ConversationBody = ({
           alsoSendLabel={null}
           editing={editing}
           onEditDone={() => setEditing(null)}
+          replyTo={replyTo}
+          onReplyDone={() => setReplyTo(null)}
           inputRef={inputRef}
         />
         <ActionsSheet
@@ -302,6 +338,7 @@ export const ConversationBody = ({
           inThread={false}
           onClose={() => setMenu(null)}
           onEdit={(m) => setEditing({ messageId: m.id, body: m.body })}
+          onReply={(m) => (setEditing(null), setReplyTo(m))}
         />
       </Wallpaper>
     </KeyboardFrame>
@@ -317,6 +354,7 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
   const pending = usePending(conversationId, rootId)
   const [menu, setMenu] = useState<Message | null>(null)
   const [editing, setEditing] = useState<Editing | null>(null)
+  const [replyTo, setReplyTo] = useState<Message | null>(null)
   if (t.missing) return <NotFound />
   if (!t.root || !t.replies) return <Loading />
   const root = t.root
@@ -332,6 +370,7 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
           rows={rows}
           inThread
           onLongPress={setMenu}
+          rootId={rootId}
           top={
             <View style={s.root}>
               <MessageRow store={store} m={root} grouped={false} inThread onLongPress={setMenu} />
@@ -351,12 +390,15 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
           alsoSendLabel={alsoSendLabel(kind)}
           editing={editing}
           onEditDone={() => setEditing(null)}
+          replyTo={replyTo}
+          onReplyDone={() => setReplyTo(null)}
         />
         <ActionsSheet
           m={menu}
           inThread
           onClose={() => setMenu(null)}
           onEdit={(m) => setEditing({ messageId: m.id, body: m.body })}
+          onReply={(m) => (setEditing(null), setReplyTo(m))}
         />
       </Wallpaper>
     </KeyboardFrame>

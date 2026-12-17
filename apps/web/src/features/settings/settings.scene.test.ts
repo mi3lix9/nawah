@@ -109,30 +109,6 @@ describe("Settings › Profile", () => {
       s.expect(button("Save name")).toBeDisabled()
     }),
   )
-
-  it.effect("a photo: no bucket shows inline; set, it loads and shows; Remove takes it off", () =>
-    Effect.gen(function* () {
-      const s = yield* scene(page("profile"))
-      const file = new File(["x"], "me.png", { type: "image/png" })
-      s.change(HtmlLocator.label("Add photo"), { files: [file] }).expectExact(C.SetProfilePhoto)
-      s.resolve(C.SetProfilePhoto, Message.FailedProfile({ reason: "Profile photos need a bucket (S3_*)" }))
-      s.expect(alert).toHaveText("Profile photos need a bucket (S3_*)")
-
-      s.change(HtmlLocator.label("Add photo"), { files: [file] }).expectExact(C.SetProfilePhoto)
-      s.expect(alert).toBeAbsent()
-      s.resolve(C.SetProfilePhoto, Message.SavedProfile({ person: { ...person, photoUpdatedAt: T0 as never } }))
-      const key = `p:p_ali:${T0}`
-      s.expectExact(C.LoadPersonPhoto.make({ personId: "p_ali", key }))
-      s.resolve(C.LoadPersonPhoto, Message.LoadedGroupPhoto({ key, url: "blob:me" }))
-      s.expect(HtmlLocator.role("img", { name: "Your photo" })).toExist()
-      s.expect(Locator.and(Locator.tag("img"), Locator.attr("src", "blob:me"))).toHaveCount(4) // the page, the card, the list header and the bottom bar
-
-      s.click(button("Remove photo")).expectExact(C.SetProfilePhoto.make({ file: null }))
-      s.resolve(C.SetProfilePhoto, Message.SavedProfile({ person }))
-      s.expect(Locator.attr("src", "blob:me")).toBeAbsent()
-      s.expect(HtmlLocator.label("Add photo")).toExist()
-    }),
-  )
 })
 
 describe("a person's name and photo change everywhere (PersonChanged)", () => {
@@ -155,7 +131,7 @@ describe("a person's name and photo change everywhere (PersonChanged)", () => {
     const row = s.model.store.home.find((r) => r.type === "conversation" && r.conversation.id === chat.conversation.id)
     assert.ok(row?.type === "conversation")
     assert.strictEqual(row.members.people[0]!.person.displayName, "Renamed")
-    s.expectExact(C.LoadPersonPhoto.make({ personId: other.id, key: `p:${other.id}:${T0}` }))
+    s.expectExact(C.LoadPhoto.make({ id: other.id, group: false, key: `${other.id}:${T0}` }))
   })
 })
 

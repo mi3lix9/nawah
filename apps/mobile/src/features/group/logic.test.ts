@@ -1,16 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
-import type { GroupView, Store } from "@nawah/client"
-import type { BotWithStatus, ConversationMembers, GroupMember, Person, PersonWithStatus } from "@nawah/contracts"
-import {
-  canEditGroup,
-  fitsPhoto,
-  groupMenu,
-  groupTitles,
-  personOf,
-  photoCache,
-  photoUri,
-  settingsMembers,
-} from "./logic.ts"
+import type { GroupView } from "@nawah/client"
+import type { BotWithStatus, ConversationMembers, GroupMember, PersonWithStatus } from "@nawah/contracts"
+import { canEditGroup, groupMenu, groupTitles, settingsMembers } from "./logic.ts"
 
 const group = (photoUpdatedAt: number | null) =>
   ({ id: "g_1", name: "Design", ownerId: "p_owner", photoUpdatedAt, createdAt: 0 }) as GroupView["group"]
@@ -81,21 +72,6 @@ describe("the Group header", () => {
   })
 })
 
-describe("Group photos", () => {
-  it("show as a data URI", () => {
-    expect(photoUri({ contentType: "image/jpeg", data: "AAAA" })).toBe("data:image/jpeg;base64,AAAA")
-  })
-  it("fit when the decoded bytes are at most 512 KB", () => {
-    // Base64 of n bytes: 4 chars per 3 bytes, "=" padding the last group.
-    const b64 = (n: number) => {
-      const pad = (3 - (n % 3)) % 3
-      return "A".repeat(Math.ceil(n / 3) * 4 - pad) + "=".repeat(pad)
-    }
-    expect(fitsPhoto(b64(512 * 1024))).toBe(true)
-    expect(fitsPhoto(b64(512 * 1024 + 1))).toBe(false)
-  })
-})
-
 const person = (id: string, displayName: string) =>
   ({
     person: { id, handle: id.slice(2), displayName, avatarColor: "#000" },
@@ -121,65 +97,5 @@ describe("Group settings members", () => {
       ["p_sara", "member"],
       ["b_atlas", "member"],
     ])
-  })
-})
-
-describe("the photo cache", () => {
-  it("keeps only the most recently used photos", () => {
-    const c = photoCache(2)
-    c.set("g_1:1", "a")
-    c.set("g_2:1", "b")
-    c.get("g_1:1")
-    c.set("g_3:1", "c")
-    expect([c.get("g_1:1"), c.get("g_2:1"), c.get("g_3:1")]).toEqual(["a", undefined, "c"])
-  })
-  it("peek reads without changing which entry is evicted next", () => {
-    const c = photoCache(2)
-    c.set("g_1:1", "a")
-    c.set("g_2:1", "b")
-    expect(c.peek("g_1:1")).toBe("a")
-    c.set("g_3:1", "c")
-    expect([c.peek("g_1:1"), c.peek("g_2:1")]).toEqual([undefined, "b"])
-  })
-  it("drops a Group's old photo when it changes", () => {
-    const c = photoCache(20)
-    c.set("g_1:1", "old")
-    c.set("g_10:1", "other")
-    c.set("g_1:2", "new")
-    expect([c.get("g_1:1"), c.get("g_1:2"), c.get("g_10:1")]).toEqual([undefined, "new", "other"])
-  })
-  it("forgets everything on clear", () => {
-    const c = photoCache(20)
-    c.set("g_1:1", "a")
-    c.clear()
-    expect(c.get("g_1:1")).toBeUndefined()
-  })
-})
-
-describe("person photos", () => {
-  const person = (id: string, photoUpdatedAt: number | null) =>
-    ({ id, handle: id, displayName: id, avatarColor: "#000000", photoUpdatedAt, createdAt: 0 }) as Person
-
-  it("a person's new photo replaces their old one in the cache, not someone else's", () => {
-    const c = photoCache(20)
-    c.set("p:p_1:1", "old")
-    c.set("p:p_12:1", "other")
-    c.set("p:p_1:2", "new")
-    expect(c.peek("p:p_1:1")).toBeUndefined()
-    expect(c.peek("p:p_12:1")).toBe("other")
-    expect(c.peek("p:p_1:2")).toBe("new")
-  })
-
-  it("personOf finds me, a conversation member, or nobody", () => {
-    const me = { person: person("p_me", null) } as PersonWithStatus
-    const ana = { person: person("p_ana", 3) } as PersonWithStatus
-    const store = {
-      me,
-      home: [],
-      conversations: { c_1: { members: { people: [ana], bots: [] } } },
-    } as unknown as Store
-    expect(personOf(store, "p_me")).toBe(me.person)
-    expect(personOf(store, "p_ana")).toBe(ana.person)
-    expect(personOf(store, "p_nobody")).toBeNull()
   })
 })

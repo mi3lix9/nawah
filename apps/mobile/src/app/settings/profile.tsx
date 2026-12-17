@@ -1,12 +1,10 @@
-import { personPhotoKey } from "@nawah/client"
 import type { Person } from "@nawah/contracts"
 import { useState } from "react"
 import { StyleSheet, Text, View } from "react-native"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
-import { PersonAvatar, pickPhoto, rememberPhoto } from "../../components/photo.tsx"
 import { toast } from "../../components/toast.tsx"
 import { Button, ErrorText, Field } from "../../components/ui.tsx"
-import { photoUri } from "../../features/group/logic.ts"
+import { MemberAvatar, PhotoButtons } from "../../features/photo/photo.tsx"
 import { Group, Inset, Page } from "../../features/settings/ui.tsx"
 import { useColors } from "../../theme.ts"
 
@@ -37,31 +35,17 @@ export default function ProfilePage() {
       (e: Error) => (setError(e.message), setBusy(false)),
     )
   }
-  const changePhoto = () =>
-    run(async () => {
-      const data = await pickPhoto()
-      if (!data) return null
-      const p = await session.call("me.setPhoto", { photo: { contentType: "image/jpeg", data } })
-      rememberPhoto(personPhotoKey(p), photoUri({ contentType: "image/jpeg", data }))
-      return p
-    })
   const trimmed = name.trim()
 
   return (
     <Page>
       <View style={s.photo}>
-        <PersonAvatar person={me.person} size={104} />
-        <View style={s.buttons}>
-          <Button label="Change photo" kind="plain" disabled={busy} onPress={changePhoto} />
-          {me.person.photoUpdatedAt !== null ? (
-            <Button
-              label="Remove photo"
-              kind="danger"
-              disabled={busy}
-              onPress={() => run(() => session.call("me.setPhoto", { photo: null }))}
-            />
-          ) : null}
-        </View>
+        <MemberAvatar member={me.person} name={me.person.displayName} color={me.person.avatarColor} size={104} />
+        <PhotoButtons
+          has={me.person.photoUpdatedAt !== null}
+          save={(photo) => session.call("me.setPhoto", { photo })}
+          onSaved={(person) => session.update((s) => (s.me ? { ...s, me: { ...s.me, person } } : s))}
+        />
       </View>
       {error ? <ErrorText>{error}</ErrorText> : null}
       <Group title="Name">
@@ -94,6 +78,5 @@ export default function ProfilePage() {
 
 const s = StyleSheet.create({
   photo: { alignItems: "center", gap: 8 },
-  buttons: { flexDirection: "row", gap: 8 },
   handle: { fontSize: 16 },
 })

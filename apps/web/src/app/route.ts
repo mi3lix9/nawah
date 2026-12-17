@@ -15,7 +15,6 @@ export const AppRoute = Route.union({
   SettingsPage: Route.make("/settings/:page", { params: { page: SettingsPage } }),
   /** The old Me page: shows Settings. */
   Me: Route.make("/me"),
-  New: Route.make("/new"),
   Join: Route.make("/join/:code", { params: { code: Schema.String } }),
   NotFound: Route.make("/*"),
 })

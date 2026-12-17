@@ -13,6 +13,7 @@ const icons = {
   logout: { ios: "rectangle.portrait.and.arrow.right", android: "logout" },
   copy: { ios: "doc.on.doc", android: "content_copy" },
   check: { ios: "checkmark", android: "check" },
+  reply: { ios: "arrowshape.turn.up.left", android: "reply" },
   thread: { ios: "bubble.left.and.text.bubble.right", android: "forum" },
   send: { ios: "arrow.up", android: "send" },
   wrench: { ios: "wrench.and.screwdriver", android: "build" },
@@ -36,6 +37,10 @@ const icons = {
   smile: { ios: "face.smiling", android: "mood" },
   palette: { ios: "paintpalette", android: "palette" },
   lock: { ios: "lock", android: "lock" },
+  emoji: { ios: "face.smiling", android: "mood" },
+  keyboard: { ios: "keyboard", android: "keyboard" },
+  backspace: { ios: "delete.left", android: "backspace" },
+  clock: { ios: "clock", android: "schedule" },
 } satisfies Record<string, Extract<SymbolViewProps["name"], object>>
 
 export const Icon = ({ name, size = 18, color }: { name: keyof typeof icons; size?: number; color?: string }) => {
@@ -80,15 +85,19 @@ export const Avatar = (o: {
   size?: number
   dot?: Dot | null
   bot?: boolean
-  /** A data URI; drawn instead of the initials. */
-  photo?: string | null
+  /** A photo (data URI) in place of the initials tile. */
+  uri?: string | null
 }) => {
   const size = o.size ?? 40
   const borderRadius = o.shape === "square" ? Math.round(size * 0.28) : 999
   return (
     <View style={{ width: size, height: size }} importantForAccessibility="no-hide-descendants">
-      {o.photo ? (
-        <Image source={{ uri: o.photo }} accessibilityIgnoresInvertColors style={[s.avatar, { borderRadius }]} />
+      {o.uri ? (
+        <Image
+          source={{ uri: o.uri }}
+          accessibilityIgnoresInvertColors
+          style={{ width: size, height: size, borderRadius }}
+        />
       ) : (
         <View style={[s.avatar, { borderRadius, backgroundColor: o.color }]}>
           {o.bot ? (

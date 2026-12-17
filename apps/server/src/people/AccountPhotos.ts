@@ -1,0 +1,88 @@
+import {
+  Forbidden,
+  NotFound,
+  isBotMember,
+  type Bot,
+  type BotId,
+  type Invalid,
+  type MemberId,
+  type Person,
+  type PersonId,
+  type Photo,
+} from "@nawah/contracts"
+import { Context, Effect, Layer } from "effect"
+import { SqlClient } from "effect/sql"
+import { BotService } from "../bots/BotService.ts"
+import { loadBots } from "../bots/rows.ts"
+import { LiveEvents } from "../events/LiveEvents.ts"
+import { PhotoStore, photoBytes, storedPhoto } from "../groups/PhotoStore.ts"
+import { now } from "../util.ts"
+import { PeopleService } from "./PeopleService.ts"
+
+/** Photos of people and Bots: the image is in the PhotoStore, `accounts.photo_updated_at` is its cache key. */
+export class AccountPhotos extends Context.Service<
+  AccountPhotos,
+  {
+    /** Pushes PersonChanged to me and everyone who shares a conversation with me. */
+    setMine(me: PersonId, photo: Photo | null): Effect.Effect<Person, Invalid | NotFound>
+    setBot(me: PersonId, botId: BotId, photo: Photo | null): Effect.Effect<Bot, Invalid | NotFound | Forbidden>
+    /** A person's: anyone. A Bot's: its owner and people who share a conversation with it. */
+    photo(me: PersonId, memberId: MemberId): Effect.Effect<Photo, NotFound | Forbidden>
+  }
+>()("@nawah/server/people/AccountPhotos") {
+  static readonly layer = Layer.effect(
+    AccountPhotos,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const store = yield* PhotoStore
+      const people = yield* PeopleService
+      const bots = yield* BotService
+      const events = yield* LiveEvents
+
+      const key = (id: string) => `accounts/${id}`
+
+      const write = Effect.fn("AccountPhotos.write")(function* (id: string, photo: Photo | null) {
+        if (photo === null) {
+          yield* store.remove(key(id))
+          yield* sql`UPDATE accounts SET photo_updated_at = NULL WHERE id = ${id}`.pipe(Effect.orDie)
+          return
+        }
+        const bytes = yield* photoBytes(store, photo, "Photos need a bucket (S3_*)")
+        yield* store.put(key(id), bytes)
+        const t = yield* now
+        // Strictly increasing, since clients cache the photo by this value.
+        yield* sql`UPDATE accounts SET photo_updated_at = GREATEST(COALESCE(photo_updated_at, 0) + 1, ${t}) WHERE id = ${id}`.pipe(
+          Effect.orDie,
+        )
+      })
+
+      const setMine = Effect.fn("AccountPhotos.setMine")(function* (me: PersonId, photo: Photo | null) {
+        yield* write(me, photo)
+        const person = yield* people.get(me)
+        yield* events.publish(yield* people.audience(me), { _tag: "PersonChanged", person })
+        return person
+      })
+
+      const setBot = Effect.fn("AccountPhotos.setBot")(function* (me: PersonId, botId: BotId, photo: Photo | null) {
+        yield* bots.requireOwner(me, botId)
+        yield* write(botId, photo)
+        const [b] = yield* loadBots(sql, [botId]).pipe(Effect.orDie)
+        return b!.bot
+      })
+
+      const photo = Effect.fn("AccountPhotos.photo")(function* (me: PersonId, memberId: MemberId) {
+        const [row] = yield* sql<{
+          photoUpdatedAt: number | null
+        }>`SELECT photo_updated_at FROM accounts WHERE id = ${memberId}`.pipe(Effect.orDie)
+        if (!row) return yield* new NotFound({ what: "account", id: memberId })
+        if (isBotMember(memberId) && !(yield* bots.audience(memberId as string as BotId)).includes(me))
+          return yield* new Forbidden({ message: "You can't see this Bot" })
+        const found = row.photoUpdatedAt === null ? null : yield* storedPhoto(store, key(memberId))
+        if (!found) return yield* new NotFound({ what: "photo", id: memberId })
+        return found
+      })
+
+      return AccountPhotos.of({ setMine, setBot, photo })
+    }),
+  )
+}

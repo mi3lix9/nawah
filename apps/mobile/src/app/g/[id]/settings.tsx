@@ -1,14 +1,14 @@
-import { botDot, customOf, photoKey, presenceOf, presenceWords, type Store } from "@nawah/client"
+import { botDot, customOf, presenceOf, presenceWords, type Store } from "@nawah/client"
 import type { ConversationMembers, Group, GroupRole } from "@nawah/contracts"
 import { useLocalSearchParams } from "expo-router"
 import { useEffect, useState } from "react"
 import { StyleSheet, Text, View } from "react-native"
 import { useSession, useSessionState } from "../../../bridge/provider.tsx"
 import { toast } from "../../../components/toast.tsx"
-import { Avatar, BotBadge, Button, ErrorText, Field } from "../../../components/ui.tsx"
-import { PersonAvatar, pickPhoto, rememberPhoto } from "../../../components/photo.tsx"
-import { canEditGroup, photoUri, settingsMembers } from "../../../features/group/logic.ts"
-import { GroupAvatar } from "../../../features/group/photo.tsx"
+import { BotBadge, Button, ErrorText, Field } from "../../../components/ui.tsx"
+import { canEditGroup, settingsMembers } from "../../../features/group/logic.ts"
+import { photoUri } from "../../../features/photo/logic.ts"
+import { GroupAvatar, MemberAvatar, pickPhoto, rememberPhoto } from "../../../features/photo/photo.tsx"
 import { Sheet } from "../../../features/group/sheet.tsx"
 import { useColors } from "../../../theme.ts"
 
@@ -55,7 +55,7 @@ export default function GroupSettings() {
         groupId: id as never,
         photo: { contentType: "image/jpeg", data },
       })
-      rememberPhoto(photoKey(g), photoUri({ contentType: "image/jpeg", data }))
+      rememberPhoto(g, photoUri({ contentType: "image/jpeg", data }))
       return g
     })
   const trimmed = name.trim()
@@ -105,9 +105,22 @@ export default function GroupSettings() {
           return (
             <View key={m.id} style={s.row}>
               {m.kind === "person" ? (
-                <PersonAvatar person={m.person.person} size={36} dot={presence} />
+                <MemberAvatar
+                  member={m.person.person}
+                  name={m.person.person.displayName}
+                  color={m.person.person.avatarColor}
+                  size={36}
+                  dot={presence}
+                />
               ) : (
-                <Avatar name={m.bot.bot.displayName} color="#4f46e5" bot size={36} dot={botDot(store, m.bot)} />
+                <MemberAvatar
+                  member={m.bot.bot}
+                  name={m.bot.bot.displayName}
+                  color="#4f46e5"
+                  bot
+                  size={36}
+                  dot={botDot(store, m.bot)}
+                />
               )}
               <View style={s.who}>
                 <View style={s.line}>

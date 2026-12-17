@@ -19,7 +19,6 @@ export interface Who {
   readonly handle: string
   readonly color: string
   readonly bot: boolean
-  /** The person's photo cache key part; null for Bots and people without a photo. */
   readonly photoUpdatedAt: number | null
 }
 
@@ -42,9 +41,8 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
       handle: b.bot.handle,
       color: "#4f46e5",
       bot: true,
-      photoUpdatedAt: null,
+      photoUpdatedAt: b.bot.photoUpdatedAt,
     })
-  if (store.me) person(store.me)
   for (const row of store.home) {
     if (row.type === "conversation") {
       row.members.people.forEach(person)
@@ -55,7 +53,9 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
     c.members.people.forEach(person)
     c.members.bots.forEach(bot)
   }
+  // Last, so my own and my Bots' latest names and photos win over older copies in rows.
   store.bots.forEach(bot)
+  if (store.me) person(store.me)
   return out
 }
 
@@ -238,11 +238,3 @@ export const customStatus = (
     ...(until !== undefined ? { until } : {}),
   } as CustomStatus
 }
-
-type Photoed = { readonly id: string; readonly photoUpdatedAt: number | null }
-
-/** The photo cache key of a Group: a new photo gets a new `photoUpdatedAt`, so a new key. Null without a photo. */
-export const photoKey = (g: Photoed) => (g.photoUpdatedAt === null ? null : `${g.id}:${g.photoUpdatedAt}`)
-
-/** A person's photo cache key, `p:<personId>:<photoUpdatedAt>`; never a Group's. Null without a photo. */
-export const personPhotoKey = (p: Photoed) => (p.photoUpdatedAt === null ? null : `p:${p.id}:${p.photoUpdatedAt}`)

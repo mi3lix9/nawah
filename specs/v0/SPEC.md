@@ -126,7 +126,7 @@ All ids are branded strings (`Schema.String.pipe(Schema.brand("PersonId"))`), UU
 
 | Entity | Fields (v0) |
 |---|---|
-| **Person** | id, handle (unique, `a-z0-9_`, 3–30), displayName, avatarColor, createdAt |
+| **Person** | id, handle (unique, `a-z0-9_`, 3–30), displayName, avatarColor, photoUpdatedAt? (null without a photo; the cache key for `accounts.photo`), createdAt |
 | **Status** | personId, presence `online \| away \| dnd \| offline` (derived), custom `{ emoji?, text?, until? }` |
 | **Group** | id, name, ownerId, photoUpdatedAt? (null without a photo; the cache key for `groups.photo`; the image is in S3, §12), createdAt |
 | **Section** | id, groupId, name, position |
@@ -140,7 +140,7 @@ All ids are branded strings (`Schema.String.pipe(Schema.brand("PersonId"))`), UU
 | **Thread** | rootMessageId, replyCount, lastReplyAt, threadTitle? (1–120 chars, on the root; set by a member or by T3 Code's generated title, a member's name wins), participantIds (derived) |
 | **InboxItem** | id, personId, kind `mention \| reply \| approval \| invite`, refs, createdAt, readAt? |
 | **Connector** | id, ownerId, name (machine name), t3Version, lastSeenAt, revokedAt? |
-| **Bot** | id, ownerId, handle, displayName, connectorId, t3ProjectId, t3ProjectName, provider?, model?, replyIn `mention \| mention-or-reply`, createdAt |
+| **Bot** | id, ownerId, handle, displayName, connectorId, t3ProjectId, t3ProjectName, provider?, model?, replyIn `mention \| mention-or-reply`, photoUpdatedAt? (cache key for `accounts.photo`), createdAt |
 | **BotStatus** | botId, state `idle \| working \| needs-you \| off`, detail? |
 | **BotTurn** | id, botId, conversationId, triggerMessageId, t3ThreadId, state, startedAt, endedAt? |
 | **Approval** | id, botId, turnId, t3RequestId, summary, detail (tool, command or path), state `pending \| allowed \| denied \| expired`, decidedBy?, decidedAt? |
@@ -190,6 +190,9 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 | `groups.update` | groupId, name (owner or admin) | Group |
 | `groups.setPhoto` | groupId, photo `{ contentType, data }` (base64, ≤ 512 KB, 512 px square) \| null (owner or admin; needs S3, else `Invalid`) | Group |
 | `groups.photo` | groupId | GroupPhoto (any member) |
+| `me.setPhoto` | photo `{ contentType, data }` \| null (same limits as `groups.setPhoto`; needs S3, else `Invalid` "Photos need a bucket (S3_*)"; pushes `PersonChanged` to me and everyone who shares a conversation with me) | Person |
+| `bots.setPhoto` | botId, photo \| null (owner only; needs S3) | Bot |
+| `accounts.photo` | memberId | Photo (a person's: any signed-in person; a Bot's: its owner and people who share a conversation with it, else `Forbidden`; `NotFound` without one) |
 | `groups.get` | groupId | Group, Section[], Room[], members (with status), per-room unread |
 | `groups.createSection` / `groups.createRoom` / `groups.renameRoom` / `groups.moveRoom` | … | Section / Room |
 | `groups.createInvite` | groupId, expiresIn ≤ 30 days, maxUses? | Invite |
@@ -371,7 +374,7 @@ Per Rat Stack: each feature owns a Model, Messages, `update`, and named Commands
 | Bot chat | header with avatar-as-status, state in words, "Runs on: <machine> · <project>"; a "needs you" strip while approvals are pending; reply streams in a thread, with its steps in the same thread; Stop button while working |
 | Approval card | Bot, what it wants to do (tool, command or path), **Allow once · Always allow · Deny**; others see "Waiting for <owner>" |
 | Inbox | mentions, replies to me, approvals, invites; click opens the message |
-| Settings | `#/settings` and `#/settings/<page>` (`#/me` still opens it). Desktop: section list (profile card on top) beside the page, Profile by default; phone: the list, then a page with Back. **You**: Profile (photo set/remove, same crop as Group photos, "Profile photos need a bucket (S3_*)" without S3; display name; @handle read-only) · Status (online/away/DND + custom with emoji and "clear after"). **App**: Chat › Theme (Light/Dark/System; preset chat themes drawn as mini chats; Custom: accent, my bubbles 1–4 colors, wallpaper none or 1–4 colors + rotation; Copy/Paste theme JSON, the `@nawah/ui/theme` format shared with mobile; saved per device). **Bots**: My computers (connectors list, Connect this computer, Revoke) · My Bots (create, settings, Always-allow rules). **Account**: Security (change password: current + new + confirm, min 8, signs out my other sessions; active sessions with device, sign-in time, "This device", Sign out each or all others; Sign out). People's photos show wherever their avatar does and refresh on `PersonChanged` |
+| Settings | `#/settings` and `#/settings/<page>` (`#/me` still opens it). Desktop: section list (profile card on top) beside the page, Profile by default; phone: the list, then a page with Back. **You**: Profile (photo set/remove, same crop as Group photos, "Photos need a bucket (S3_*)" without S3; display name; @handle read-only) · Status (online/away/DND + custom with emoji and "clear after"). **App**: Chat › Theme (Light/Dark/System; preset chat themes drawn as mini chats; Custom: accent, my bubbles 1–4 colors, wallpaper none or 1–4 colors + rotation; Copy/Paste theme JSON, the `@nawah/ui/theme` format shared with mobile; saved per device). **Bots**: My computers (connectors list, Connect this computer, Revoke) · My Bots (create, settings, Always-allow rules). **Account**: Security (change password: current + new + confirm, min 8, signs out my other sessions; active sessions with device, sign-in time, "This device", Sign out each or all others; Sign out). People's photos show wherever their avatar does and refresh on `PersonChanged` |
 | New | chat with a person, Group (name, optional people, first room `general`), Bot. The link is labelled "New Chat, Group or Bot" |
 | Join | `#/join/<code>` → Group preview → Join |
 
@@ -417,7 +420,7 @@ CORS allows the configured web origin and `t3code://app`.
 
 Postgres schema in `apps/server/src/db/migrations/` (Effect SQL migrator, one file per change). Tables follow §6 one to one, plus `sessions`, `ws_tickets` and the Cluster's message and runner tables.
 
-People and Bots share an `accounts` table (`id`, `kind` person or bot, `handle`, `display_name`, `avatar_color`): its unique index keeps a handle unique across both. `people` keeps email, password hash and `created_at`; `bots` keeps owner, connector, project and `reply_in`. Both point at their account, and deleting a Bot deletes its account, which frees the handle. `participants`, `group_members` and `reactions` reference `accounts`; message authors and Inbox actors don't, so a deleted Bot's messages stay.
+People and Bots share an `accounts` table (`id`, `kind` person or bot, `handle`, `display_name`, `avatar_color`, `photo_updated_at`): its unique index keeps a handle unique across both. `people` keeps email, password hash and `created_at`; `bots` keeps owner, connector, project and `reply_in`. Both point at their account, and deleting a Bot deletes its account, which frees the handle. `participants`, `group_members` and `reactions` reference `accounts`; message authors and Inbox actors don't, so a deleted Bot's messages stay.
 
 Indexes v0 needs:
 - `messages (conversation_id, seq)` unique; `messages (thread_root_id, seq)` partial where not null.
@@ -425,7 +428,7 @@ Indexes v0 needs:
 - `inbox_items (person_id, created_at desc)` partial where `read_at is null`.
 - `bot_turns (bot_id, state)`; `approvals (bot_id, state)`.
 
-Group photos live in an S3-compatible bucket (`S3_*`, optional), never in Postgres; `groups.photo_updated_at` is the cache key. Migration `0007_groups_only` turns each group chat into a one-room Group (room `general`, same conversation id, the earliest person owns it, every other person is admin) and drops group chats with no person left. Migration `0008_thread_titles` adds the thread name and who set it (`member` or `t3`).
+Group, person and Bot photos live in an S3-compatible bucket (`S3_*`, optional), never in Postgres (keys `groups/<id>`, `accounts/<id>`); `groups.photo_updated_at` and `accounts.photo_updated_at` are the cache keys. Migration `0009_account_photos` adds the account column. Migration `0011_sessions` gives each session an id (not its token) and a device label, so a person can list and revoke them. Migration `0007_groups_only` turns each group chat into a one-room Group (room `general`, same conversation id, the earliest person owns it, every other person is admin) and drops group chats with no person left. Migration `0008_thread_titles` adds the thread name and who set it (`member` or `t3`).
 
 Every list query is paged (limit ≤ 100) and scoped by the caller's membership. No query reads a whole table.
 

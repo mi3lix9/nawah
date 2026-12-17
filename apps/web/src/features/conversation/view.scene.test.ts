@@ -4,6 +4,8 @@ import { Effect } from "effect"
 import { Locator } from "effect/ui/testing"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { App } from "../../app/App.ts"
+import * as C from "../../app/commands.ts"
+import { Message } from "../../app/messages.ts"
 import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { ackComposers } from "./editor.testing.ts"
@@ -30,6 +32,7 @@ const mine = {
   ref: null,
   threadRootId: null,
   alsoSentToRoom: false,
+  replyTo: null,
   mentions: [],
   reactions: [],
   replyCount: 0,
@@ -233,6 +236,69 @@ describe("bubbles", () => {
       )
       s.expect(Locator.and(Locator.tag("strong"), Locator.text("ship", { exact: true }))).toExist()
       s.expect(Locator.attr("data-bubble")).toHaveCount(1)
+    }),
+  )
+})
+
+describe("reply to a message", () => {
+  const sara = {
+    person: { id: "p_sara", handle: "sara", displayName: "Sara", avatarColor: "#7c3aed", createdAt: 0 },
+    status: { presence: "online", dnd: false, custom: null },
+  } as unknown as PersonWithStatus
+  const theirs = { ...mine, id: "m_s", authorId: "p_sara", body: "Dinner at 8?\nOr 9", createdAt: 0 } as ChatMessage
+  const withList = (list: ReadonlyArray<ChatMessage>, ui: Partial<Model["ui"]> = {}) => {
+    const base = open(ui)
+    const c1 = base.store.conversations["c1"]!
+    return {
+      ...base,
+      store: {
+        ...base.store,
+        conversations: { c1: { ...c1, members: { people: [ali, sara], bots: [] } } },
+        messages: { c1: list },
+      },
+    }
+  }
+  const strip = HtmlLocator.role("status", { name: "Reply" })
+  const quote = (name: string) => HtmlLocator.role("button", { name: `Show the message from ${name}` })
+
+  it.effect("Reply sets the composer's strip: who, a one-line excerpt, and ✕ cancels it", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, withList([theirs]))
+      s.expect(strip).toBeAbsent()
+      s.click(HtmlLocator.role("button", { name: "Reply" })).resolve(C.FocusComposer, Message.Ignored())
+      s.expect(strip).toHaveText(/Replying to Sara\s*Dinner at 8\? Or 9/)
+      s.click(HtmlLocator.role("button", { name: "Cancel reply" }))
+      s.expect(strip).toBeAbsent()
+    }),
+  )
+
+  it.effect("a reply shows the quote above its body, on both sides; a deleted one says so", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const replyTo = { id: "m_s", authorId: "p_sara", excerpt: "Dinner at 8?", deleted: false }
+      ackComposers(
+        s,
+        withList([
+          theirs,
+          { ...mine, id: "m_r", body: "8 works", createdAt: 60_000, replyTo } as ChatMessage,
+          {
+            ...mine,
+            id: "m_d",
+            authorId: "p_sara",
+            body: "late",
+            createdAt: 120_000,
+            replyTo: { id: "m_x", authorId: "p_ali", excerpt: "", deleted: true },
+          } as ChatMessage,
+        ]),
+      )
+      s.expect(quote("Sara")).toHaveText(/Sara\s*Dinner at 8\?/)
+      s.expect(
+        Locator.inside(quote("Ali"), Locator.and(Locator.tag("span"), Locator.attr("class", /italic/))),
+      ).toHaveText("Message deleted")
+      s.click(quote("Sara"))
+        .expectExact(C.ShowMessage.make({ messageId: "m_s", pane: "main" }))
+        .resolve(C.ShowMessage, Message.Ignored())
     }),
   )
 })

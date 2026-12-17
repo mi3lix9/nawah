@@ -29,6 +29,7 @@ export const Pending = Schema.Struct({
   body: Schema.String,
   threadRootId: Schema.NullOr(Schema.String),
   alsoSentToRoom: Schema.Boolean,
+  replyToId: Schema.NullOr(Schema.String),
   failed: Schema.Boolean,
 })
 export type Pending = typeof Pending.Type
@@ -67,12 +68,18 @@ export const Ui = Schema.Struct({
   /** Composer drafts by key: a conversation id, or `t:<rootId>` for a thread. */
   drafts: Schema.Record(Schema.String, Schema.String),
   alsoSendToRoom: Schema.Boolean,
+  /** The message each composer replies to, by draft key; sent with the draft. */
+  replyingTo: Schema.Record(Schema.String, Schema.String),
   /** The selection in a composer, by draft key; x/y place the format menu over it. */
   selection: Schema.NullOr(
     Schema.Struct({ key: Schema.String, start: Schema.Number, end: Schema.Number, x: Schema.Number, y: Schema.Number }),
   ),
   /** The draft key whose composer is open as the full editor. */
   fullEditor: Schema.NullOr(Schema.String),
+  /** The open emoji panel: its draft key, search and tab ("recent" or a category id; null is the first). */
+  emoji: Schema.NullOr(Schema.Struct({ key: Schema.String, query: Schema.String, tab: Schema.String })),
+  /** Emojis I picked, newest first; kept on this device. */
+  recentEmoji: Schema.Array(Schema.String),
   mentionIndex: Schema.Number,
   pending: Schema.Record(Schema.String, Pending),
   editing: Schema.NullOr(Schema.Struct({ messageId: Schema.String, body: Schema.String })),
@@ -116,14 +123,18 @@ export const Ui = Schema.Struct({
   copied: Schema.Boolean,
   /** The connector link's `expiresAt` has passed. */
   linkExpired: Schema.Boolean,
+  /** The New dialog (Chat, Group or Bot) is open. */
+  newOpen: Schema.Boolean,
   newKind: NewKind,
   newQuery: Schema.String,
   newResults: Schema.Array(PersonWithStatus),
   newPicked: Schema.Array(PersonWithStatus),
   newGroupName: Schema.String,
   newRoomName: Schema.String,
-  /** Group photo object URLs by `groupId:photoUpdatedAt`; "" while loading or when it failed. */
+  /** Group, person and Bot photo object URLs by `id:photoUpdatedAt`; "" while loading or when it failed. */
   photos: Schema.Record(Schema.String, Schema.String),
+  /** The last photo upload that failed: mine (`botId: null`) or a Bot's; shown inline next to it. */
+  photoError: Schema.NullOr(Schema.Struct({ botId: Schema.NullOr(Schema.String), reason: Schema.String })),
   bot: Schema.Struct({
     connectorId: Schema.String,
     projectId: Schema.String,
@@ -189,8 +200,11 @@ export const initialUi = (
   nextClient: 0,
   drafts: {},
   alsoSendToRoom: false,
+  replyingTo: {},
   selection: null,
   fullEditor: null,
+  emoji: null,
+  recentEmoji: [],
   mentionIndex: 0,
   pending: {},
   editing: null,
@@ -220,6 +234,7 @@ export const initialUi = (
   link: null,
   copied: false,
   linkExpired: false,
+  newOpen: false,
   newKind: "chat",
   newQuery: "",
   newResults: [],
@@ -227,6 +242,7 @@ export const initialUi = (
   newGroupName: "",
   newRoomName: "general",
   photos: {},
+  photoError: null,
   bot: { connectorId: "", projectId: "", handle: "", displayName: "", replyIn: "mention" },
   join: { preview: null, error: null },
   missing: null,
@@ -245,6 +261,7 @@ export const initialModel = (o: {
   readonly mobile: boolean
   readonly dark?: boolean | undefined
   readonly t3: boolean
+  readonly recentEmoji?: ReadonlyArray<string> | undefined
 }): Model => ({
   boot: "checking",
   connection: "connecting",
@@ -255,5 +272,5 @@ export const initialModel = (o: {
   t3: o.t3,
   store: emptyStore,
   auth: { mode: "sign-in", email: "", password: "", handle: "", displayName: "", error: null, busy: false },
-  ui: initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth, o.chatTheme),
+  ui: { ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth, o.chatTheme), recentEmoji: o.recentEmoji ?? [] },
 })

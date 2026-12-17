@@ -4,7 +4,8 @@ import { Fragment } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { toastError } from "../../components/toast.tsx"
-import { Avatar, BotBadge } from "../../components/ui.tsx"
+import { BotBadge } from "../../components/ui.tsx"
+import { MemberAvatar } from "../../features/photo/photo.tsx"
 import { useBotsAndComputers } from "../../features/settings/hooks.ts"
 import { Divider, Group, Inset, Page, Row } from "../../features/settings/ui.tsx"
 import { useColors } from "../../theme.ts"
@@ -33,7 +34,14 @@ export default function BotsPage() {
               <Fragment key={b.bot.id}>
                 {i > 0 ? <Divider /> : null}
                 <View style={s.item}>
-                  <Avatar name={b.bot.displayName} color="#4f46e5" bot size={40} dot={botDot(store, b)} />
+                  <MemberAvatar
+                    member={b.bot}
+                    name={b.bot.displayName}
+                    color="#4f46e5"
+                    bot
+                    size={40}
+                    dot={botDot(store, b)}
+                  />
                   <View style={s.flex}>
                     <View style={s.row}>
                       <Text numberOfLines={1} style={[s.itemTitle, { color: c.ink }]}>

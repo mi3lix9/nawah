@@ -6,9 +6,8 @@ import { useState } from "react"
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useSessionState } from "../../bridge/provider.tsx"
-import { PersonAvatar } from "../../components/photo.tsx"
 import { Avatar, Badge, BotBadge, Icon } from "../../components/ui.tsx"
-import { GroupAvatar } from "../../features/group/photo.tsx"
+import { GroupAvatar, MemberAvatar } from "../../features/photo/photo.tsx"
 import { useColors } from "../../theme.ts"
 
 /** The web's phone Home list (`apps/web/src/shell/HomeList.ts`): same rows, order, words and badges. */
@@ -72,11 +71,28 @@ const RowAvatar = ({ store, row }: { store: Store; row: HomeRow }) => {
   if (row.type === "group") return <GroupAvatar group={row.group} size={48} />
   const bot = row.members.bots[0]
   if (row.conversation.kind === "bot-chat" && bot) {
-    return <Avatar name={bot.bot.displayName} color="#4f46e5" bot size={48} dot={botDot(store, bot)} />
+    return (
+      <MemberAvatar
+        member={bot.bot}
+        name={bot.bot.displayName}
+        color="#4f46e5"
+        bot
+        size={48}
+        dot={botDot(store, bot)}
+      />
+    )
   }
   const person = row.members.people[0]
   if (row.conversation.kind === "chat" && person) {
-    return <PersonAvatar person={person.person} size={48} dot={presenceOf(store, person)} />
+    return (
+      <MemberAvatar
+        member={person.person}
+        name={person.person.displayName}
+        color={person.person.avatarColor}
+        size={48}
+        dot={presenceOf(store, person)}
+      />
+    )
   }
   return <Avatar name={homeRowTitle(row)} color={colorFor(homeRowTitle(row))} size={48} />
 }

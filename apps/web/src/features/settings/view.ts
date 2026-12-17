@@ -1,12 +1,12 @@
 import type { ConnectorLink } from "@nawah/contracts"
-import { Avatar, BotBadge, Button, Icon, type IconName, StatusDot, dotLabel } from "@nawah/ui"
+import { BotBadge, Button, Icon, type IconName, StatusDot, dotLabel } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type ClearAfter, type Model } from "../../app/model.ts"
 import { AppRoute, type SettingsPage, settingsHref, settingsRoute } from "../../app/route.ts"
 import { botDot, botStateWords, rowTime, timeLabel } from "../../app/select.ts"
 import { runsOn } from "../bot/view.ts"
-import { PersonAvatar } from "../group/photo.ts"
+import { BotAvatar, PersonAvatar, PhotoButtons, PhotoError } from "../group/photo.ts"
 import { ThemeSection } from "./theme.ts"
 
 type H = Html.H<Message>
@@ -87,14 +87,9 @@ const statusLine = (model: Model, me: Me) => {
   return [dotLabel(status.dnd ? "dnd" : status.presence), custom].filter(Boolean).join(" · ")
 }
 
-const MeAvatar = (h: H, model: Model, me: Me, size: number, dot = true) => {
+const MeAvatar = (h: H, model: Model, me: Me, size: number) => {
   const s = statusOf(model, me)
-  return PersonAvatar(h, model, me.person, {
-    name: me.person.displayName,
-    color: me.person.avatarColor,
-    size,
-    dot: dot ? (s.dnd ? "dnd" : s.presence) : null,
-  })
+  return PersonAvatar(h, model, me.person, { size, dot: s.dnd ? "dnd" : s.presence })
 }
 
 const SectionList = (h: H, model: Model, me: Me, shown: SettingsPage) =>
@@ -199,27 +194,14 @@ const ProfilePage = (h: H, model: Model, me: Me) => {
       .attrs({ role: "group", "aria-label": "Photo" })
       .class("flex flex-wrap items-center gap-5")
       .children(
-        h.span
-          .attrs(me.person.photoUpdatedAt === null ? {} : { role: "img", "aria-label": "Your photo" })
-          .children(MeAvatar(h, model, me, 112, false)),
-        h.div.class("flex flex-wrap gap-2").children(
-          h.label
-            .class(
-              "inline-flex h-9 cursor-pointer items-center rounded-full border border-[var(--rule-strong)] px-4 text-sm font-semibold hover:bg-[var(--hover)] focus-within:outline-2 focus-within:outline-[var(--accent)]",
-            )
-            .children(
-              me.person.photoUpdatedAt === null ? "Add photo" : "Change photo",
-              h.input
-                .attrs({ type: "file", accept: "image/*" })
-                .class("sr-only")
-                .value("")
-                .on("change", ({ files }) => Message.PickedProfilePhoto({ files })),
-            ),
-          me.person.photoUpdatedAt === null
-            ? null
-            : Button(h, "ghost").class("h-9").on("click", Message.ClickedRemoveProfilePhoto()).children("Remove photo"),
+        PersonAvatar(h, model, me.person, { size: 112, alt: "My photo" }),
+        PhotoButtons(
+          h,
+          (files) => Message.PickedAccountPhoto({ botId: null, files }),
+          me.person.photoUpdatedAt !== null ? Message.ClickedRemoveAccountPhoto({ botId: null }) : null,
         ),
       ),
+    PhotoError(h, model.ui.photoError?.botId === null ? model.ui.photoError.reason : null),
     alert(h, model.ui.profileError),
     h.form
       .attr("aria-label", "Name")
@@ -421,13 +403,7 @@ const BotsPage = (h: H, model: Model) =>
               .key(b.bot.id)
               .class("flex items-center gap-3 py-2.5")
               .children(
-                Avatar(h, {
-                  name: b.bot.displayName,
-                  color: "#4f46e5",
-                  bot: true,
-                  size: 40,
-                  dot: botDot(model.store, b),
-                }),
+                BotAvatar(h, model, b.bot, { size: 40, dot: botDot(model.store, b) }),
                 h.div
                   .class("min-w-0 flex-1")
                   .children(
@@ -454,8 +430,9 @@ const BotsPage = (h: H, model: Model) =>
               )
           }),
         ),
-    h.a
-      .attr("href", AppRoute.New.href())
+    h.button
+      .attr("type", "button")
+      .on("click", Message.ClickedNew({ kind: "bot" }))
       .class(
         "mt-3 inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--rule-strong)] px-4 text-sm font-medium hover:bg-[var(--hover)]",
       )

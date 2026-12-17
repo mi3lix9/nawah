@@ -462,4 +462,86 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
       expect(error).toMatchObject({ _tag: "Invalid", message: "This message was deleted" })
     }),
   )
+
+  it.effect("a reply quotes a message of its own flow, and the quote follows edits and deletes", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const cid = room!.conversationId
+      const long = "x".repeat(300)
+      const q = yield* send(ann!.id, cid, long)
+      const r = yield* send(ben!.id, cid, "yes", { replyToId: q.id })
+      expect(r.replyTo).toEqual({ id: q.id, authorId: ann!.id, excerpt: "x".repeat(200), deleted: false })
+      expect(q.replyTo).toBeNull()
+
+      // In a thread: the root and a reply of that thread can be quoted.
+      const root = yield* send(ann!.id, cid, "root")
+      const t1 = yield* send(ben!.id, cid, "t1", { threadRootId: root.id, replyToId: root.id })
+      const t2 = yield* send(ann!.id, cid, "t2", { threadRootId: root.id, replyToId: t1.id })
+      expect([t1.replyTo?.id, t2.replyTo?.id]).toEqual([root.id, t1.id])
+      // A thread reply sent also to the room is quotable from the main flow.
+      const both = yield* send(ben!.id, cid, "both", { threadRootId: root.id, alsoSentToRoom: true })
+      expect((yield* send(ann!.id, cid, "ok", { replyToId: both.id })).replyTo?.id).toBe(both.id)
+
+      // Open clients hear the reply again with the new quote, on edit and on delete.
+      const seen = yield* listen(ben!.id)
+      const quoteOf = () =>
+        seen.flatMap((e) => (e._tag === "MessageUpserted" && e.message.id === r.id ? [e.message.replyTo] : []))
+      yield* messages.edit(ann!.id, q.id, "edited")
+      yield* flush
+      expect(quoteOf().at(-1)).toMatchObject({ excerpt: "edited", deleted: false })
+      yield* messages.delete(ann!.id, q.id)
+      yield* flush
+      expect(quoteOf().at(-1)).toMatchObject({ excerpt: "", deleted: true })
+      const [reread] = (yield* messages.list(ben!.id, cid, null, 100)).filter((m) => m.id === r.id)
+      expect(reread!.replyTo).toEqual({ id: q.id, authorId: ann!.id, excerpt: "", deleted: true })
+    }),
+  )
+
+  it.effect("deny: a quote must exist here, in the same flow, and not be deleted", () =>
+    Effect.gen(function* () {
+      const messages = yield* MessageService
+      const {
+        people: [ann],
+        rooms: [room, other],
+      } = yield* groupWith(["ann"], ["general", "other"])
+      const cid = room!.conversationId
+      const main = yield* send(ann!.id, cid, "main")
+      const root = yield* send(ann!.id, cid, "root")
+      const root2 = yield* send(ann!.id, cid, "root2")
+      const inThread = yield* send(ann!.id, cid, "only in thread", { threadRootId: root.id })
+      const foreign = yield* send(ann!.id, other!.conversationId, "elsewhere")
+      const tag = (opts: Parameters<typeof send>[3]) => Effect.flip(send(ann!.id, cid, "x", opts))
+
+      expect(yield* tag({ replyToId: foreign.id })).toMatchObject({ _tag: "NotFound" })
+      expect(yield* tag({ replyToId: "m_nope" as typeof main.id })).toMatchObject({ _tag: "NotFound" })
+      const wrongFlow = { _tag: "Invalid", message: "You can only reply to a message here" }
+      expect(yield* tag({ replyToId: inThread.id })).toMatchObject(wrongFlow)
+      expect(yield* tag({ threadRootId: root.id, replyToId: main.id })).toMatchObject(wrongFlow)
+      expect(yield* tag({ threadRootId: root.id, replyToId: root2.id })).toMatchObject(wrongFlow)
+      yield* messages.delete(ann!.id, main.id)
+      expect(yield* tag({ replyToId: main.id })).toMatchObject({ _tag: "Invalid", message: "This message was deleted" })
+    }),
+  )
+
+  it.effect("a quote notifies its author once: not myself, and a mention wins", () =>
+    Effect.gen(function* () {
+      const inbox = yield* InboxService
+      const {
+        people: [ann, ben, cy],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben", "cy"])
+      const cid = room!.conversationId
+      const q = yield* send(ann!.id, cid, "question")
+      yield* send(ben!.id, cid, "answer", { replyToId: q.id })
+      yield* send(ann!.id, cid, "to self", { replyToId: q.id })
+      expect((yield* inbox.list(ann!.id, null, 20)).map((i) => i.kind)).toEqual(["reply"])
+      const q2 = yield* send(cy!.id, cid, "another")
+      yield* send(ben!.id, cid, `@${cy!.handle} hi`, { replyToId: q2.id })
+      expect((yield* inbox.list(cy!.id, null, 20)).map((i) => i.kind)).toEqual(["mention"])
+    }),
+  )
 })

@@ -1,4 +1,4 @@
-import { MAX_BODY, type Message as ChatMessage } from "@nawah/contracts"
+import { MAX_BODY, type Message as ChatMessage, type ReplyTo } from "@nawah/contracts"
 import { BotBadge, Button, Icon, IconButton, type IconName, Menu, MenuItem } from "@nawah/ui"
 import { Mount } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -17,14 +17,23 @@ import {
   type Who,
   whoOf,
 } from "../../app/select.ts"
-import { type Format, parseMarkdown, sameId } from "@nawah/client"
+import { EMOJI_CATEGORIES, type Emoji, type Format, parseMarkdown, sameId, searchEmoji } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { ApprovalCard, BotHeader, NeedsYouStrip, StepsChip, StepsDetails } from "../bot/view.ts"
 import { GroupMenu, GroupMenuButton } from "../group/menu.ts"
-import { GroupAvatar, PersonAvatar } from "../group/photo.ts"
+import { GroupAvatar, PersonAvatar, WhoAvatar } from "../group/photo.ts"
 import { type EditorEvent, LiveEditor } from "./editor.ts"
 import { Markdown, mentionedHandles } from "./markdown.ts"
-import { draftTarget, mentionCandidates, mentionMembers, mentionQuery, overLimit, pendingIn } from "./update.ts"
+import {
+  draftTarget,
+  findMessage,
+  mentionCandidates,
+  mentionMembers,
+  mentionQuery,
+  overLimit,
+  pendingIn,
+  threadKey,
+} from "./update.ts"
 
 type H = Html.H<Message>
 
@@ -71,29 +80,24 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
   const other = view.members.people.find((p) => !sameId(p.person.id, model.store.me?.person.id))
   const presence = other ? presenceOf(model.store, other) : "offline"
   const custom = other ? customOf(model.store, other) : null
-  return h.header.class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3").children(
-    back(AppRoute.Home.href()),
-    other
-      ? PersonAvatar(h, model, other.person, {
-          name: other.person.displayName,
-          color: other.person.avatarColor,
-          size: 40,
-          dot: presence,
-        })
-      : null,
-    h.div
-      .class("min-w-0")
-      .children(
-        h.h2.class("truncate text-[17px] font-semibold").children(other?.person.displayName ?? "Chat"),
-        h.p
-          .class("truncate text-xs text-[var(--muted)]")
-          .children(
-            [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
-              .filter(Boolean)
-              .join(" · "),
-          ),
-      ),
-  )
+  return h.header
+    .class("flex items-center gap-3 border-b border-[var(--rule)] px-4 py-3")
+    .children(
+      back(AppRoute.Home.href()),
+      other ? PersonAvatar(h, model, other.person, { size: 40, dot: presence }) : null,
+      h.div
+        .class("min-w-0")
+        .children(
+          h.h2.class("truncate text-[17px] font-semibold").children(other?.person.displayName ?? "Chat"),
+          h.p
+            .class("truncate text-xs text-[var(--muted)]")
+            .children(
+              [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
+                .filter(Boolean)
+                .join(" · "),
+            ),
+        ),
+    )
 }
 
 const Reactions = (h: H, model: Model, m: ChatMessage) =>
@@ -117,6 +121,27 @@ const Reactions = (h: H, model: Model, m: ChatMessage) =>
         }),
       )
 
+/** The composer a reply to `m` goes in: its thread's when shown in a thread pane, else the main one. */
+const replyKey = (m: ChatMessage, inThread: boolean) =>
+  inThread ? threadKey(m.threadRootId ?? m.id) : (m.conversationId as string)
+
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
+
+/** The quoted message above a reply's body; it shows the original in `pane` when clicked. */
+const Quote = (h: H, model: Model, q: ReplyTo, pane: "main" | "thread") =>
+  h.button
+    .attrs({ type: "button", "aria-label": `Show the message from ${whoOf(directory(model.store), q.authorId).name}` })
+    .class(
+      "flex w-full min-w-0 flex-col rounded-lg border-l-2 border-current bg-[color-mix(in_srgb,currentColor_10%,transparent)] px-2 py-1 text-left text-[13px] leading-snug hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
+    )
+    .on("click", Message.ClickedQuote({ messageId: q.id, pane }))
+    .children(
+      h.span.class("truncate font-semibold").children(whoOf(directory(model.store), q.authorId).name),
+      q.deleted
+        ? h.span.class("italic opacity-75").children("Message deleted")
+        : h.span.class("truncate opacity-80").children(oneLine(q.excerpt)),
+    )
+
 const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: boolean, mine: boolean) => {
   const open = model.ui.menuFor === m.id
   return h.div
@@ -134,6 +159,9 @@ const Actions = (h: H, model: Model, m: ChatMessage, inThread: boolean, menuUp: 
         .class("h-7 w-7 rounded-full text-sm hover:bg-[var(--hover)]")
         .on("click", Message.ClickedReact({ messageId: m.id, emoji: "👍", on: true }))
         .children("👍"),
+      IconButton(h, { label: "Reply", icon: "reply", size: 16 })
+        .class("h-7 w-7")
+        .on("click", Message.ClickedReply({ draftKey: replyKey(m, inThread), messageId: m.id })),
       inThread
         ? null
         : IconButton(h, { label: "Reply in thread", icon: "thread", size: 16 })
@@ -182,7 +210,7 @@ const TooLong = (h: H, text: string) =>
         )
     : null
 
-const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean) => {
+const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean, inThread: boolean) => {
   if (m.deletedAt !== null)
     return h.p
       .class("rounded-2xl border border-[var(--rule)] px-3 py-1.5 text-sm text-[var(--muted)] italic")
@@ -219,6 +247,7 @@ const Body = (h: H, model: Model, m: ChatMessage, mine: boolean, first: boolean)
   return Bubble(h, mine, first)
     .class(m.streaming && "caret")
     .children(
+      m.replyTo ? Quote(h, model, m.replyTo, inThread ? "thread" : "main") : null,
       Markdown(h, parseMarkdown(m.body), mentionedHandles(m.body, m.mentions)),
       m.editedAt !== null ? h.span.class("text-xs opacity-70").children("(edited)") : null,
     )
@@ -250,6 +279,7 @@ export const MessageRow = (
       "aria-label": `${who.name}, ${timeLabel(m.createdAt)}`,
       "aria-current": !o.inThread && model.ui.threadRootId === m.id ? "true" : undefined,
       "data-side": mine ? "me" : "other",
+      "data-message-id": m.id,
     })
     .class(
       "group relative flex gap-2 px-4",
@@ -260,17 +290,11 @@ export const MessageRow = (
     .children(
       mine
         ? null
-        : h.div.class("w-8 shrink-0 pt-0.5").children(
-            o.grouped
-              ? null
-              : PersonAvatar(h, model, who, {
-                  name: who.name,
-                  color: who.color,
-                  size: 32,
-                  bot: who.bot,
-                  dot: bot ? botDot(model.store, bot) : null,
-                }),
-          ),
+        : h.div
+            .class("w-8 shrink-0 pt-0.5")
+            .children(
+              o.grouped ? null : WhoAvatar(h, model, who, { size: 32, dot: bot ? botDot(model.store, bot) : null }),
+            ),
       h.div
         .class(
           "flex max-w-[min(85%,42rem)] min-w-0 flex-col",
@@ -289,7 +313,7 @@ export const MessageRow = (
                   who.bot ? BotBadge(h) : null,
                   h.time.class("text-xs text-[var(--muted)]").children(timeLabel(m.createdAt)),
                 ),
-          Body(h, model, m, mine, !o.grouped),
+          Body(h, model, m, mine, !o.grouped, o.inThread),
           Reactions(h, model, m),
           m.kind === "bot-reply" ? (o.inThread ? StepsDetails(h, model, m) : StepsChip(h, model, m)) : null,
           m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread
@@ -315,13 +339,26 @@ export const MessageRow = (
     )
 }
 
-export const PendingRow = (h: H, p: Pending) =>
-  h.li
+const replyToOf = (model: Model, messageId: string): ReplyTo | null => {
+  const q = findMessage(model, messageId)
+  return q
+    ? { id: q.id, authorId: q.authorId, excerpt: q.deletedAt === null ? q.body : "", deleted: q.deletedAt !== null }
+    : null
+}
+
+export const PendingRow = (h: H, model: Model, p: Pending) => {
+  const quoted = p.replyToId ? replyToOf(model, p.replyToId) : null
+  return h.li
     .key(p.clientId)
     .attr("data-side", "me")
     .class("flex flex-col items-end gap-0.5 px-4 py-0.5 opacity-70")
     .children(
-      Bubble(h, true, false).class("max-w-[min(85%,42rem)] whitespace-pre-wrap").children(p.body),
+      Bubble(h, true, false)
+        .class("max-w-[min(85%,42rem)]")
+        .children(
+          quoted ? Quote(h, model, quoted, p.threadRootId ? "thread" : "main") : null,
+          h.span.class("whitespace-pre-wrap").children(p.body),
+        ),
       p.failed
         ? h.p.class("text-xs text-[var(--danger)]").children(
             "Not sent · ",
@@ -333,6 +370,34 @@ export const PendingRow = (h: H, p: Pending) =>
           )
         : h.p.class("text-xs text-[var(--muted)]").children("Sending…"),
     )
+}
+
+/** Above the composer while it replies to a message: who and what, and ✕ to cancel (Esc too). */
+const ReplyStrip = (h: H, model: Model, draftKey: string) => {
+  const id = model.ui.replyingTo[draftKey]
+  if (!id) return null
+  const q = replyToOf(model, id)
+  return h.div
+    .attrs({ role: "status", "aria-label": "Reply" })
+    .class(
+      "mb-1.5 flex items-center gap-2 rounded-2xl border-l-2 border-[var(--accent)] bg-[var(--surface-2)] py-1.5 pr-1 pl-3",
+    )
+    .children(
+      Icon(h, "reply", 16),
+      h.div
+        .class("flex min-w-0 flex-1 flex-col text-[13px] leading-snug")
+        .children(
+          h.span
+            .class("font-semibold text-[var(--accent)]")
+            .children(`Replying to ${q ? whoOf(directory(model.store), q.authorId).name : "a message"}`),
+          q ? h.span.class("truncate text-[var(--ink-2)]").children(oneLine(q.excerpt) || "Message deleted") : null,
+        ),
+      IconButton(h, { label: "Cancel reply", icon: "close", size: 16 })
+        .class("h-7 w-7 shrink-0")
+        .on("click", Message.ClickedCancelReply({ draftKey })),
+    )
+}
+
 /** Day dividers and author grouping (same author, within 5 minutes, plain messages). */
 export const MessageList = (
   h: H,
@@ -410,6 +475,80 @@ const ToolButton = (h: H, key: string, t: FormatTool) =>
     .on("click", Message.ClickedFormat({ key, format: t.format }))
     .children(Icon(h, t.icon, 16))
 
+const EmojiButton = (h: H, key: string, open: boolean) =>
+  IconButton(h, { label: "Emoji", icon: "smile", size: 18 })
+    .class("h-9 w-9 shrink-0")
+    .attrs({ "aria-expanded": open ? "true" : "false", "aria-haspopup": "dialog" })
+    // Keep the editor's selection: the button mustn't take focus.
+    .on("mousedown", Message.Ignored(), { preventDefault: true })
+    .on("click", Message.ToggledEmoji({ key }))
+
+/** Search, category tabs (Recent first when there are some), and one category's grid. Stays open while picking. */
+const EmojiPanel = (h: H, model: Model, key: string, full: boolean) => {
+  const e = model.ui.emoji!
+  const recent = model.ui.recentEmoji
+  const tab = e.tab
+  const category = EMOJI_CATEGORIES.find((c) => c.id === tab)
+  const [heading, list]: [string, ReadonlyArray<Emoji>] = e.query.trim()
+    ? ["Search emoji", searchEmoji(e.query)]
+    : tab === "recent" && recent.length > 0
+      ? ["Recent", recent.map((char) => ({ char, words: [] }))]
+      : [category?.label ?? EMOJI_CATEGORIES[0]!.label, category?.emojis ?? EMOJI_CATEGORIES[0]!.emojis]
+  const tabButton = (id: string, label: string, icon: string | null) =>
+    h.button
+      .attrs({ type: "button", role: "tab", "aria-label": label, title: label })
+      .attr("aria-selected", !e.query.trim() && id === tab ? "true" : "false")
+      .class(
+        "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-lg text-[var(--ink-2)] hover:bg-[var(--hover)]",
+        !e.query.trim() && id === tab && "bg-[var(--selected)]",
+      )
+      .on("mousedown", Message.Ignored(), { preventDefault: true })
+      .on("click", Message.PickedEmojiTab({ tab: id }))
+      .children(icon ?? Icon(h, "clock", 16))
+  return h.div
+    .attrs({ role: "dialog", "aria-label": "Emoji" })
+    .class(
+      "absolute left-0 z-30 flex h-80 w-[min(100%,360px)] flex-col overflow-hidden rounded-2xl border border-[var(--rule)] bg-[var(--bg)] shadow-[var(--shadow)]",
+      full ? "top-12" : "bottom-full mb-2",
+    )
+    .children(
+      h.div.class("p-2 pb-1").children(
+        h.input
+          .attrs({ type: "search", "aria-label": "Search emoji", placeholder: "Search emoji" })
+          .class(
+            "h-9 w-full rounded-xl border border-[var(--rule)] bg-[var(--surface)] px-3 text-sm outline-none focus:border-[var(--accent)]",
+          )
+          .value(e.query)
+          .on("input", ({ value }) => Message.ChangedEmojiQuery({ value }))
+          // Enter mustn't submit the composer's form, which would send the draft.
+          .on("keydown", (k) => (k.key === "Enter" ? Message.Ignored() : undefined), { preventDefault: true }),
+      ),
+      h.div
+        .attrs({ role: "tablist", "aria-label": "Emoji categories" })
+        .class("flex gap-0.5 overflow-x-auto border-b border-[var(--rule)] px-2 pb-1")
+        .children(
+          recent.length > 0 ? tabButton("recent", "Recent", null) : null,
+          EMOJI_CATEGORIES.map((c) => tabButton(c.id, c.label, c.icon)),
+        ),
+      h.div.class("min-h-0 flex-1 overflow-y-auto px-2 pb-2").children(
+        h.p.class("sticky top-0 bg-[var(--bg)] py-1.5 text-xs font-medium text-[var(--muted)]").children(heading),
+        list.length === 0
+          ? h.p.class("py-8 text-center text-sm text-[var(--muted)]").children("No emoji found")
+          : h.div.class("grid grid-cols-8").children(
+              list.map((x) =>
+                h.button
+                  .key(x.char)
+                  .attrs({ type: "button", "aria-label": x.char, title: x.words[0] ?? x.char })
+                  .class("flex h-9 w-full items-center justify-center rounded-lg text-2xl hover:bg-[var(--hover)]")
+                  .on("mousedown", Message.Ignored(), { preventDefault: true })
+                  .on("click", Message.PickedEmoji({ key, char: x.char }))
+                  .children(x.char),
+              ),
+            ),
+      ),
+    )
+}
+
 const editorEvent = (key: string) => (e: EditorEvent) => {
   switch (e._tag) {
     case "Input":
@@ -441,6 +580,10 @@ export const Composer = (
   const listId = `mentions-${o.draftKey.replace(/[^a-z0-9]/gi, "")}`
   const at = model.ui.selection?.key === o.draftKey ? model.ui.selection : null
   const full = model.ui.fullEditor === o.draftKey
+  const emojiOpen = model.ui.emoji?.key === o.draftKey
+  const emoji = EmojiButton(h, o.draftKey, emojiOpen)
+  // A click anywhere else closes the panel; the composer sits above this so its own clicks still land.
+  const outside = emojiOpen ? h.div.class("fixed inset-0 z-10").on("click", Message.ClosedEmoji()) : null
   const send = h.button
     .attrs({ type: "submit", "aria-label": "Send", title: full ? "Send (⌘Enter)" : "Send (Enter)" })
     .class(
@@ -494,7 +637,8 @@ export const Composer = (
     .class(
       full
         ? "relative flex flex-col gap-2"
-        : "relative flex items-end gap-1 rounded-3xl border border-[var(--rule-strong)] bg-[var(--bg)] py-1.5 pr-1.5 pl-4 focus-within:border-[var(--accent)]",
+        : "relative flex items-end gap-1 rounded-3xl border border-[var(--rule-strong)] bg-[var(--bg)] py-1.5 pr-1.5 pl-1.5 focus-within:border-[var(--accent)]",
+      emojiOpen && "z-20",
     )
     .on("submit", Message.SubmittedDraft({ draftKey: o.draftKey }), { preventDefault: true })
     .children(
@@ -507,6 +651,8 @@ export const Composer = (
                 INLINE_TOOLS.map((t) => ToolButton(h, o.draftKey, t)),
                 h.span.class("mx-1 h-5 w-px bg-[var(--rule)]"),
                 BLOCK_TOOLS.map((t) => ToolButton(h, o.draftKey, t)),
+                h.span.class("mx-1 h-5 w-px bg-[var(--rule)]"),
+                emoji,
                 h.span.class("flex-1"),
                 expand,
               ),
@@ -515,15 +661,16 @@ export const Composer = (
               .class("flex items-center justify-end gap-2")
               .children(h.span.class("text-xs text-[var(--muted)]").children("⌘Enter to send"), send),
           ]
-        : [editor, expand, send],
+        : [emoji, editor, expand, send],
       menu,
+      emojiOpen ? EmojiPanel(h, model, o.draftKey, full) : null,
     )
   return h.div.class("relative shrink-0 px-3 pb-3").children(
     candidates.length > 0
       ? h.ul
           .attrs({ id: listId, role: "listbox", "aria-label": "Mention someone" })
           .class(
-            "absolute right-3 bottom-full left-3 z-20 mb-1 overflow-hidden rounded-2xl border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]",
+            "absolute right-3 bottom-full left-3 z-40 mb-1 overflow-hidden rounded-2xl border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]",
           )
           .children(
             candidates.map((w, i) =>
@@ -537,7 +684,7 @@ export const Composer = (
                   .on("mousedown", Message.Ignored(), { preventDefault: true })
                   .on("click", Message.PickedMention({ draftKey: o.draftKey, handle: w.handle }))
                   .children(
-                    PersonAvatar(h, model, w, { name: w.name, color: w.color, size: 26, bot: w.bot }),
+                    WhoAvatar(h, model, w, { size: 26 }),
                     h.span.class("font-medium").children(w.name),
                     w.bot ? BotBadge(h) : null,
                     h.span.class("text-[var(--muted)]").children(`@${w.handle}`),
@@ -554,20 +701,20 @@ export const Composer = (
             o.alsoSendLabel,
           )
       : null,
+    full ? null : ReplyStrip(h, model, o.draftKey),
     TooLong(h, draft),
     full
       ? // The full editor: a large panel over the page; the draft is the same one.
-        h.div
-          .class("fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4")
-          .children(
-            h.div
-              .attrs({ role: "dialog", "aria-modal": "true", "aria-label": "Write a message" })
-              .class(
-                "flex w-full max-w-3xl flex-col rounded-2xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
-              )
-              .children(form),
-          )
-      : form,
+        h.div.class("fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4").children(
+          h.div
+            .attrs({ role: "dialog", "aria-modal": "true", "aria-label": "Write a message" })
+            .class(
+              "flex w-full max-w-3xl flex-col rounded-2xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
+            )
+            // In the dialog, so the overlay doesn't hide which message this replies to.
+            .children(outside, ReplyStrip(h, model, o.draftKey), form),
+        )
+      : [outside, form],
   )
 }
 
@@ -613,7 +760,7 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
                     .children("No messages yet. Say hello 👋")
                 : null,
               MessageList(h, model, list, { inThread: false }),
-              pendingIn(model, conversationId, null).map((p) => PendingRow(h, p)),
+              pendingIn(model, conversationId, null).map((p) => PendingRow(h, model, p)),
             ),
         ),
       TypingLine(h, model, conversationId),

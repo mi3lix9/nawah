@@ -27,10 +27,10 @@ const migrate = (url: string, record: Record<string, unknown>) =>
     Effect.provide(PgClient.layer({ url: Redacted.make(url), maxConnections: 1 })),
   )
 
-it.effect("0009 gives sessions that already exist distinct ids and keeps them", () =>
+it.effect("0011 gives sessions that already exist distinct ids and keeps them", () =>
   Effect.gen(function* () {
     const url = yield* freshDb
-    const before = Object.fromEntries(Object.entries(migrations).filter(([k]) => k < "0009"))
+    const before = Object.fromEntries(Object.entries(migrations).filter(([k]) => k < "0011"))
     yield* migrate(url, before)
     const rows = yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
