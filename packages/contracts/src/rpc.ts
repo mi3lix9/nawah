@@ -32,12 +32,13 @@ import {
   PersonId,
   RoomId,
   SectionId,
+  SessionId,
   T3ProjectId,
   TurnId,
 } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
 import { Message, MessageBody, ThreadTitle } from "./message.ts"
-import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, Status } from "./person.ts"
+import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, SessionInfo, Status } from "./person.ts"
 
 const Limit = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
 /** One browser tab or app instance; bounded so a client can't grow the presence table. */
@@ -47,6 +48,9 @@ export const BeforeSeq = Schema.NullOr(
   Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 })),
 )
 const Emoji = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))
+
+export const Password = Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(200))
+export const Email = Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/), Schema.isMaxLength(254))
 
 const rpc = <const Tag extends string, Payload extends Schema.Struct.Fields, Success extends Schema.Top>(
   tag: Tag,
@@ -64,6 +68,18 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("me.get", {}, PersonWithStatus),
   rpc("me.setStatus", { custom: Schema.NullOr(CustomStatus), dnd: Schema.Boolean }, Status),
   rpc("me.heartbeat", { clientId: ClientId, idle: Schema.Boolean }, Schema.Void),
+  /** Pushes PersonChanged. */
+  rpc("me.update", { displayName: DisplayName }, Person),
+  /** Same rules as `groups.setPhoto` (square, ≤ 512 KB, type matches the bytes, needs S3_*); null removes it. Pushes PersonChanged. */
+  rpc("me.setPhoto", { photo: Schema.NullOr(GroupPhoto) }, Person),
+  /** Invalid when `current` is wrong. Signs out every other session of mine. */
+  rpc("me.changePassword", { current: Password, next: Password }, Schema.Void),
+  rpc("me.sessions", {}, Schema.Array(SessionInfo)),
+  /** Only my own sessions (NotFound otherwise). Revoking the current one signs this client out. */
+  rpc("me.revokeSession", { sessionId: SessionId }, Schema.Void),
+  rpc("me.revokeOtherSessions", {}, Schema.Void),
+  /** Any signed-in person. NotFound when the person has no photo. */
+  rpc("people.photo", { personId: PersonId }, GroupPhoto),
   rpc(
     "people.search",
     { query: Schema.String.check(Schema.isMinLength(2)), limit: Limit },
@@ -195,8 +211,6 @@ export class NawahRpcs extends RpcGroup.make(
 
 // ---- HTTP auth (outside RPC, so the socket can be authenticated) ----------
 
-export const Password = Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(200))
-export const Email = Schema.String.check(Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/), Schema.isMaxLength(254))
 
 /** `POST /api/auth/sign-up` */
 export const SignUpRequest = Schema.Struct({

@@ -5,7 +5,7 @@ import { Group, GroupMember, Room, Section } from "./group.ts"
 import { BotId, ConversationId, GroupId, MemberId, MessageId, TurnId } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
 import { Message } from "./message.ts"
-import { CustomStatus, Presence } from "./person.ts"
+import { CustomStatus, Person, Presence } from "./person.ts"
 
 /**
  * What the server pushes on `events.subscribe`. A person only gets events for
@@ -33,6 +33,8 @@ export const LiveEvent = Schema.Union([
     dnd: Schema.Boolean,
     custom: Schema.NullOr(CustomStatus),
   }),
+  /** A person's name or photo changed; sent to them and to everyone who shares a conversation with them. */
+  Schema.TaggedStruct("PersonChanged", { person: Person }),
   Schema.TaggedStruct("Typing", { conversationId: ConversationId, memberId: MemberId }),
   Schema.TaggedStruct("BotStatusChanged", { status: BotStatus }),
   /** A step of a Bot turn; also stored as a "bot-step" message in the Task thread. */
