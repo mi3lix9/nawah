@@ -1,7 +1,11 @@
 import {
   Conflict,
+  Invalid,
+  NotFound,
   Unauthenticated,
   type PersonId,
+  type SessionId,
+  type SessionInfo,
   type SessionResponse,
   type SignInRequest,
   type SignUpRequest,
@@ -23,8 +27,12 @@ const verify = (password: string, hashed: string) => Effect.promise(() => Bun.pa
 export class AuthService extends Context.Service<
   AuthService,
   {
-    signUp(req: Schema.Schema.Type<typeof SignUpRequest>): Effect.Effect<Session, Conflict>
-    signIn(req: Schema.Schema.Type<typeof SignInRequest>): Effect.Effect<Session, Unauthenticated>
+    /** `device` is the label stored with the new session (see `deviceLabel`). */
+    signUp(req: Schema.Schema.Type<typeof SignUpRequest>, device?: string | null): Effect.Effect<Session, Conflict>
+    signIn(
+      req: Schema.Schema.Type<typeof SignInRequest>,
+      device?: string | null,
+    ): Effect.Effect<Session, Unauthenticated>
     signOut(token: string): Effect.Effect<void>
     /** The person behind a session token; fails when it is unknown or expired. */
     authenticate(token: string): Effect.Effect<PersonId, Unauthenticated>
@@ -34,9 +42,23 @@ export class AuthService extends Context.Service<
      * Consumes a ticket. Exactly one caller wins; unknown, used and expired tickets fail, and so does a
      * ticket whose session was signed out or expired.
      */
-    redeemTicket(ticket: string): Effect.Effect<{ personId: PersonId; sessionHash: string }, Unauthenticated>
+    redeemTicket(
+      ticket: string,
+    ): Effect.Effect<{ personId: PersonId; sessionHash: string; sessionId: SessionId }, Unauthenticated>
     /** Completes once the session is signed out or expired (checked every 30 s); an open socket ends then. */
     sessionEnded(sessionHash: string): Effect.Effect<void>
+    /** The person's unexpired sessions, newest first; `currentId` is marked `current`. */
+    sessions(personId: PersonId, currentId: SessionId): Effect.Effect<Array<SessionInfo>>
+    /** Signs out one of the person's own sessions and closes its socket; another person's id is NotFound. */
+    revokeSession(personId: PersonId, sessionId: SessionId): Effect.Effect<void, NotFound>
+    revokeOtherSessions(personId: PersonId, currentId: SessionId): Effect.Effect<void>
+    /** Invalid when `current` is wrong. Signs out every session but `currentId`. */
+    changePassword(
+      personId: PersonId,
+      currentId: SessionId,
+      current: string,
+      next: string,
+    ): Effect.Effect<void, Invalid>
   }
 >()("@nawah/server/auth/AuthService") {
   static readonly layer = Layer.effect(
@@ -49,21 +71,28 @@ export class AuthService extends Context.Service<
       /** Sockets waiting on a session, by session hash: sign-out wakes them at once. */
       const watchers = new Map<string, Set<Deferred.Deferred<void>>>()
 
-      const startSession = Effect.fnUntraced(function* (personId: PersonId) {
+      const wake = (hashes: ReadonlyArray<{ tokenHash: string }>) =>
+        Effect.forEach(
+          hashes.flatMap((h) => [...(watchers.get(h.tokenHash) ?? [])]),
+          (d) => Deferred.succeed(d, undefined),
+          { discard: true },
+        )
+
+      const startSession = Effect.fnUntraced(function* (personId: PersonId, device: string | null) {
         const token = randomToken()
         const t = yield* now
         const expiresAt = t + SESSION_TTL_MS
         // Housekeeping: expired sessions are never read again, so sign-in clears them.
         yield* sql`DELETE FROM sessions WHERE expires_at <= ${t}`
-        yield* sql`INSERT INTO sessions (token_hash, person_id, created_at, expires_at)
-                   VALUES (${sha256(token)}, ${personId}, ${t}, ${expiresAt})`
+        yield* sql`INSERT INTO sessions (token_hash, id, person_id, device, created_at, expires_at)
+                   VALUES (${sha256(token)}, ${Bun.randomUUIDv7()}, ${personId}, ${device}, ${t}, ${expiresAt})`
         const [row] =
           yield* sql<PersonRow>`SELECT ${sql.unsafe(PERSON_COLUMNS)} FROM ${sql.unsafe(PERSON_FROM)} WHERE id = ${personId}`
         return { token, person: toPerson(row!), expiresAt }
       })
 
       const signUp = Effect.fn("AuthService.signUp")(
-        function* (req: Schema.Schema.Type<typeof SignUpRequest>) {
+        function* (req: Schema.Schema.Type<typeof SignUpRequest>, device: string | null = null) {
           const email = req.email.trim().toLowerCase()
           const taken =
             yield* sql`SELECT 1 FROM people WHERE email = ${email} UNION ALL SELECT 1 FROM accounts WHERE handle = ${req.handle}`
@@ -87,13 +116,13 @@ export class AuthService extends Context.Service<
                 Effect.fail(new Conflict({ message: "Email or handle already taken" })),
               ),
             )
-          return yield* startSession(id)
+          return yield* startSession(id, device)
         },
         Effect.catchTag("SqlError", Effect.die),
       )
 
       const signIn = Effect.fn("AuthService.signIn")(
-        function* (req: Schema.Schema.Type<typeof SignInRequest>) {
+        function* (req: Schema.Schema.Type<typeof SignInRequest>, device: string | null = null) {
           const email = req.email.trim().toLowerCase()
           const [row] = yield* sql<{
             id: string
@@ -101,7 +130,7 @@ export class AuthService extends Context.Service<
           }>`SELECT id, password_hash FROM people WHERE email = ${email}`
           const ok = yield* verify(req.password, row?.passwordHash ?? dummyHash)
           if (!row || !ok) return yield* new Unauthenticated({})
-          return yield* startSession(row.id as PersonId)
+          return yield* startSession(row.id as PersonId, device)
         },
         Effect.catchTag("SqlError", Effect.die),
       )
@@ -145,13 +174,18 @@ export class AuthService extends Context.Service<
         function* (ticket: string) {
           const t = yield* now
           // One statement: of two racing redeems exactly one sees `used_at IS NULL`; the session must still be alive.
-          const [row] = yield* sql<{ personId: string; sessionHash: string }>`
+          const [row] = yield* sql<{ personId: string; sessionHash: string; sessionId: string }>`
           UPDATE ws_tickets SET used_at = ${t}
           WHERE ticket_hash = ${sha256(ticket)} AND used_at IS NULL AND expires_at > ${t}
             AND session_hash IN (SELECT token_hash FROM sessions WHERE expires_at > ${t})
-          RETURNING person_id, session_hash`
+          RETURNING person_id, session_hash,
+            (SELECT id FROM sessions WHERE token_hash = ws_tickets.session_hash) AS session_id`
           if (!row) return yield* new Unauthenticated({})
-          return { personId: row.personId as PersonId, sessionHash: row.sessionHash }
+          return {
+            personId: row.personId as PersonId,
+            sessionHash: row.sessionHash,
+            sessionId: row.sessionId as SessionId,
+          }
         },
         Effect.catchTag("SqlError", Effect.die),
       )
@@ -180,7 +214,73 @@ export class AuthService extends Context.Service<
           )
         })
 
-      return AuthService.of({ signUp, signIn, signOut, authenticate, issueTicket, redeemTicket, sessionEnded })
+      const sessions = Effect.fn("AuthService.sessions")(function* (personId: PersonId, currentId: SessionId) {
+        const t = yield* now
+        const rows = yield* sql<{ id: string; device: string | null; createdAt: number; expiresAt: number }>`
+          SELECT id, device, created_at, expires_at FROM sessions
+          WHERE person_id = ${personId} AND expires_at > ${t} ORDER BY created_at DESC, id DESC`
+        return rows.map((r): SessionInfo => ({ ...r, id: r.id as SessionId, current: r.id === currentId }))
+      }, Effect.orDie)
+
+      const revokeSession = Effect.fn("AuthService.revokeSession")(function* (
+        personId: PersonId,
+        sessionId: SessionId,
+      ) {
+        const rows = yield* sql<{ tokenHash: string }>`
+          DELETE FROM sessions WHERE id = ${sessionId} AND person_id = ${personId} RETURNING token_hash`.pipe(
+          Effect.orDie,
+        )
+        if (rows.length === 0) return yield* new NotFound({ what: "session", id: sessionId })
+        yield* wake(rows)
+      })
+
+      const revokeOtherSessions = Effect.fn("AuthService.revokeOtherSessions")(function* (
+        personId: PersonId,
+        currentId: SessionId,
+      ) {
+        yield* wake(
+          yield* sql<{ tokenHash: string }>`
+            DELETE FROM sessions WHERE person_id = ${personId} AND id <> ${currentId} RETURNING token_hash`,
+        )
+      }, Effect.orDie)
+
+      const changePassword = Effect.fn("AuthService.changePassword")(function* (
+        personId: PersonId,
+        currentId: SessionId,
+        current: string,
+        next: string,
+      ) {
+        const [row] = yield* sql<{
+          passwordHash: string
+        }>`SELECT password_hash FROM people WHERE id = ${personId}`.pipe(Effect.orDie)
+        if (!row || !(yield* verify(current, row.passwordHash)))
+          return yield* new Invalid({ message: "Wrong password" })
+        const newHash = yield* hash(next)
+        const gone = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`UPDATE people SET password_hash = ${newHash} WHERE id = ${personId}`
+              return yield* sql<{ tokenHash: string }>`
+                DELETE FROM sessions WHERE person_id = ${personId} AND id <> ${currentId} RETURNING token_hash`
+            }),
+          )
+          .pipe(Effect.orDie)
+        yield* wake(gone)
+      })
+
+      return AuthService.of({
+        signUp,
+        signIn,
+        signOut,
+        authenticate,
+        issueTicket,
+        redeemTicket,
+        sessionEnded,
+        sessions,
+        revokeSession,
+        revokeOtherSessions,
+        changePassword,
+      })
     }),
   )
 }

@@ -139,6 +139,39 @@ describe("FakeDb Groups", () => {
   })
 })
 
+describe("FakeDb profile and sessions", () => {
+  const db = (opts?: { photoBucket?: boolean }) => new FakeDb(() => 1_760_000_000_000, opts)
+  const photo = { contentType: "image/png" as const, data: "AAAA" }
+
+  it("update and setPhoto change me, emit PersonChanged, and the photo reads back until removed", () => {
+    const d = db()
+    const seen: Array<string> = []
+    d.listen((e) => e._tag === "PersonChanged" && seen.push(e.person.displayName))
+    assert.strictEqual(d.updateProfile("Ali B.").displayName, "Ali B.")
+    assert.isNumber(d.setMyPhoto(photo).photoUpdatedAt)
+    assert.deepStrictEqual(d.personPhoto("p_ali"), photo)
+    assert.isNull(d.setMyPhoto(null).photoUpdatedAt)
+    refuses(() => d.personPhoto("p_ali"), "NotFound")
+    assert.deepStrictEqual(seen, ["Ali B.", "Ali B.", "Ali B."])
+  })
+
+  it("without a photo bucket, setPhoto is Invalid", () => {
+    refuses(() => db({ photoBucket: false }).setMyPhoto(photo), "Invalid", /Profile photos need a bucket/)
+  })
+
+  it("changePassword refuses a wrong current password; revoking an unknown session is NotFound", () => {
+    const d = db()
+    refuses(() => d.changePassword("nope", "new password"), "Invalid", /Wrong password/)
+    d.changePassword("password", "new password")
+    assert.strictEqual(d.password, "new password")
+    assert.deepStrictEqual(
+      d.sessions.map((s) => s.current),
+      [true],
+    )
+    refuses(() => d.revokeSession("ses_nope"), "NotFound")
+  })
+})
+
 /** Owner decision, mirrored from the server: a Bot never posts in the main flow. */
 describe("FakeDb Bot turns answer in a thread", () => {
   beforeEach(() => vi.useFakeTimers())

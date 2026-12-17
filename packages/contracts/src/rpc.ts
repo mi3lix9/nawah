@@ -211,7 +211,6 @@ export class NawahRpcs extends RpcGroup.make(
 
 // ---- HTTP auth (outside RPC, so the socket can be authenticated) ----------
 
-
 /** `POST /api/auth/sign-up` */
 export const SignUpRequest = Schema.Struct({
   email: Email,

@@ -30,6 +30,16 @@ export const fakeHandlers = (db: FakeDb) =>
       "me.get": () => run(() => ({ person: db.people.get(db.meId)!, status: db.status.get(db.meId)! })),
       "me.setStatus": ({ custom, dnd }) => run(() => db.setStatus(custom, dnd)),
       "me.heartbeat": () => Effect.void,
+      "me.update": ({ displayName }) => run(() => db.updateProfile(displayName)),
+      "me.setPhoto": ({ photo }) => run(() => db.setMyPhoto(photo)),
+      "me.changePassword": ({ current, next }) => run(() => db.changePassword(current, next)),
+      "me.sessions": () => run(() => db.sessions),
+      "me.revokeSession": ({ sessionId }) => run(() => db.revokeSession(sessionId)),
+      "me.revokeOtherSessions": () =>
+        run(() => {
+          db.sessions = db.sessions.filter((s) => s.current)
+        }),
+      "people.photo": ({ personId }) => run(() => db.personPhoto(personId)),
       "people.search": ({ query, limit }) => run(() => db.search(query, limit)),
       "home.list": () => run(() => db.homeRows()),
       "groups.create": ({ name, firstRoomName, memberIds }) =>

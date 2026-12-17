@@ -29,3 +29,32 @@ export const asPerson = (id: string): import("@nawah/contracts").PersonId => id 
 /** `sql.insert` wants a non-empty array. */
 export const nonEmpty = <A>(xs: ReadonlyArray<A>): readonly [A, ...Array<A>] =>
   xs as unknown as readonly [A, ...Array<A>]
+
+/** A short device label from a User-Agent ("Chrome on macOS"), null when it names no browser or app. */
+export const deviceLabel = (ua: string | null | undefined): string | null => {
+  if (!ua) return null
+  const os = /Android/.test(ua)
+    ? "Android"
+    : /iPhone|iPad|iOS|CFNetwork/.test(ua)
+      ? "iOS"
+      : /Mac OS X|Macintosh/.test(ua)
+        ? "macOS"
+        : /Windows/.test(ua)
+          ? "Windows"
+          : /Linux|X11/.test(ua)
+            ? "Linux"
+            : null
+  const app = !ua.startsWith("Mozilla") && /okhttp|CFNetwork|Nawah/.test(ua)
+  const client = app
+    ? "Nawah app"
+    : /Edg\//.test(ua)
+      ? "Edge"
+      : /Firefox\//.test(ua)
+        ? "Firefox"
+        : /Chrome\//.test(ua)
+          ? "Chrome"
+          : /Safari\//.test(ua)
+            ? "Safari"
+            : null
+  return client && (os ? `${client} on ${os}` : client)
+}

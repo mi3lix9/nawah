@@ -23,6 +23,7 @@ import {
   type PersonWithStatus,
   type Room,
   type Section,
+  type SessionInfo,
   type Status,
   type T3Project,
   type TurnStep,
@@ -81,7 +82,11 @@ export class FakeDb {
   readonly rules: Array<ApprovalRule> = []
   readonly invites = new Map<string, Invite>()
   readonly turns = new Map<string, Turn>()
+  /** Group and person photos, by id. */
   readonly photos = new Map<string, GroupPhoto>()
+  /** My signed-in sessions; the first is this browser. */
+  sessions: Array<SessionInfo> = []
+  password = "password"
   /** Speed of simulated people and Bots; tests can set it to 0. */
   delay = 1
 
@@ -91,6 +96,9 @@ export class FakeDb {
     readonly options: { readonly photoBucket?: boolean } = {},
   ) {
     this.seed()
+    this.sessions = [
+      { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
+    ]
   }
 
   // ---- plumbing ------------------------------------------------------------
@@ -716,6 +724,42 @@ export class FakeDb {
     return status
   }
 
+  private setMe(patch: Partial<Person>) {
+    const person = { ...this.people.get(this.meId)!, ...patch }
+    this.people.set(this.meId, person)
+    this.emit({ _tag: "PersonChanged", person })
+    return person
+  }
+
+  updateProfile(displayName: string) {
+    return this.setMe({ displayName })
+  }
+
+  setMyPhoto(photo: GroupPhoto | null) {
+    if (photo && this.options.photoBucket === false)
+      throw new FakeError("Invalid", "Profile photos need a bucket (S3_*)")
+    if (photo) this.photos.set(this.meId, photo)
+    else this.photos.delete(this.meId)
+    return this.setMe({ photoUpdatedAt: photo ? this.now() : null })
+  }
+
+  personPhoto(personId: string) {
+    const photo = this.photos.get(personId)
+    if (!photo || !this.people.has(personId)) throw new FakeError("NotFound", "photo")
+    return photo
+  }
+
+  changePassword(current: string, next: string) {
+    if (current !== this.password) throw new FakeError("Invalid", "Wrong password")
+    this.password = next
+    this.sessions = this.sessions.filter((s) => s.current)
+  }
+
+  revokeSession(sessionId: string) {
+    if (!this.sessions.some((s) => s.id === sessionId)) throw new FakeError("NotFound", `session ${sessionId}`)
+    this.sessions = this.sessions.filter((s) => s.id !== sessionId)
+  }
+
   createGroup(name: string, firstRoomName: string, memberIds: ReadonlyArray<string> = []) {
     const group: Group = {
       id: id(this.nextId("g")),
@@ -990,7 +1034,14 @@ export class FakeDb {
       presence: Status["presence"],
       custom: Status["custom"] = null,
     ) => {
-      const p: Person = { id: id(`p_${key}`), handle, displayName, avatarColor, createdAt: t0 - 90 * DAY }
+      const p: Person = {
+        id: id(`p_${key}`),
+        handle,
+        displayName,
+        avatarColor,
+        photoUpdatedAt: null,
+        createdAt: t0 - 90 * DAY,
+      }
       this.people.set(p.id, p)
       this.status.set(p.id, { personId: p.id, presence, dnd: false, custom })
       return p.id as string
