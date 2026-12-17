@@ -239,6 +239,19 @@ const ConversationMessages = {
   CancelledEdit: {},
   FailedEdit: { messageId: Schema.String, body: Schema.String, reason: Schema.String },
   ClickedDelete: { messageId: Schema.String },
+  // Select messages (SPEC decision 13)
+  ClickedSelect: { messageId: Schema.String, pane: Schema.Literals(["main", "thread"]) },
+  ToggledSelected: { messageId: Schema.String },
+  ClickedCancelSelect: {},
+  ClickedCopySelected: {},
+  ClickedDeleteSelected: {},
+  ConfirmedDeleteMessages: { ids: Schema.Array(Schema.String) },
+  ClickedForwardSelected: {},
+  /** Forward in one message's menu. */
+  ClickedForward: { messageId: Schema.String },
+  ChangedForwardQuery: { value: Schema.String },
+  ToggledHideSender: { hide: Schema.Boolean },
+  PickedForwardTarget: { conversationId: Schema.String },
   ClickedReact: { messageId: Schema.String, emoji: Schema.String, on: Schema.Boolean },
   ExpiredTyping: { conversationId: Schema.String, memberId: Schema.String, token: Schema.Number },
   /** `where`: the conversationId, or the thread root id when typing in a thread. */

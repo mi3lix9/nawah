@@ -160,6 +160,10 @@ export const Sheet = UiSchema.TaggedEnum({
   Profile: { id: Schema.String },
   /** A Bot's HTML page (a "bot-html" message), full screen. */
   HtmlPage: { messageId: Schema.String, title: Schema.String },
+  /** Delete the selected messages, after a confirm. */
+  DeleteMessages: { ids: Schema.Array(Schema.String) },
+  /** Pick a Chat or Room to forward `ids` to (oldest first); the search and Show/Hide sender names. */
+  Forward: { ids: Schema.Array(Schema.String), query: Schema.String, hideSender: Schema.Boolean },
 })
 export type Sheet = typeof Sheet.Type
 
@@ -186,6 +190,10 @@ export const Ui = Schema.Struct({
   pending: Schema.Record(Schema.String, Pending),
   editing: Schema.NullOr(Schema.Struct({ messageId: Schema.String, body: Schema.String })),
   menuFor: Schema.NullOr(Schema.String),
+  /** Select messages (Telegram): the flow it runs in and what's picked, in pick order. */
+  selecting: Schema.NullOr(
+    Schema.Struct({ pane: Schema.Literals(["main", "thread"]), ids: Schema.Array(Schema.String) }),
+  ),
   /** Which list the message menu opened in: a thread's root shows in both. */
   menuPane: Schema.Literals(["main", "thread"]),
   /** The chat or room row whose context menu is open. */
@@ -414,6 +422,7 @@ export const initialUi = (
   pending: {},
   editing: null,
   menuFor: null,
+  selecting: null,
   menuPane: "main",
   rowMenu: null,
   threadRootId: null,
