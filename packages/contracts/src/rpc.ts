@@ -1,6 +1,17 @@
 import { Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
-import { Approval, ApprovalDecision, ApprovalRule, Bot, BotWithStatus, ReplyIn } from "./bot.ts"
+import {
+  Answers,
+  Approval,
+  ApprovalDecision,
+  ApprovalRule,
+  Bot,
+  BotWithStatus,
+  ModelSelection,
+  ReplyIn,
+  RuntimeMode,
+  T3Model,
+} from "./bot.ts"
 import { Connector, ConnectorLink, T3Project } from "./connector.ts"
 import { Conversation, ConversationMembers, HomeRow } from "./conversation.ts"
 import { ApiError } from "./errors.ts"
@@ -188,15 +199,35 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("connectors.createLink", {}, ConnectorLink),
   rpc("connectors.revoke", { connectorId: ConnectorId }, Schema.Void),
   rpc("connectors.projects", { connectorId: ConnectorId }, Schema.Array(T3Project)),
+  /** The models the machine's T3 offers, with each provider's permission modes. Owner only. */
+  rpc("connectors.models", { connectorId: ConnectorId }, Schema.Array(T3Model)),
 
   // bots
   rpc("bots.list", {}, Schema.Array(BotWithStatus)),
   rpc(
     "bots.create",
-    { connectorId: ConnectorId, t3ProjectId: T3ProjectId, handle: Handle, displayName: DisplayName, replyIn: ReplyIn },
+    {
+      connectorId: ConnectorId,
+      t3ProjectId: T3ProjectId,
+      handle: Handle,
+      displayName: DisplayName,
+      replyIn: ReplyIn,
+      runtimeMode: RuntimeMode,
+      model: Schema.NullOr(ModelSelection),
+    },
     Bot,
   ),
-  rpc("bots.update", { botId: BotId, displayName: DisplayName, replyIn: ReplyIn }, Bot),
+  rpc(
+    "bots.update",
+    {
+      botId: BotId,
+      displayName: DisplayName,
+      replyIn: ReplyIn,
+      runtimeMode: RuntimeMode,
+      model: Schema.NullOr(ModelSelection),
+    },
+    Bot,
+  ),
   /** Owner only; null removes it. Invalid when the server has no photo bucket (S3_*). */
   rpc("bots.setPhoto", { botId: BotId, photo: Schema.NullOr(Photo) }, Bot),
   rpc("bots.delete", { botId: BotId }, Schema.Void),
@@ -207,6 +238,8 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("approvals.get", { approvalId: ApprovalId }, Approval),
   rpc("approvals.pending", {}, Schema.Array(Approval)),
   rpc("approvals.decide", { approvalId: ApprovalId, decision: ApprovalDecision }, Approval),
+  /** Answers a question approval. Owner only; every answer must name a question, and a choice must be one of its options unless it allows free text. */
+  rpc("approvals.answer", { approvalId: ApprovalId, answers: Answers }, Approval),
   rpc("approvals.rules", { botId: BotId }, Schema.Array(ApprovalRule)),
   rpc("approvals.removeRule", { ruleId: ApprovalRuleId }, Schema.Void),
 
