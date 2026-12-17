@@ -74,7 +74,7 @@ export const Store = Schema.Struct({
   /** The live to-do list per streaming Bot reply, from BotTodos; gone once the reply stops streaming. */
   todos: Schema.Record(Schema.String, Schema.Array(TodoItem)),
   presence: Schema.Record(Schema.String, PresenceRow),
-  /** conversationId → memberId → token of the latest Typing event. */
+  /** Where (a conversationId for its main flow, or a thread root id) → memberId → token of the latest Typing event. */
   typing: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Number)),
   inbox: Schema.Array(InboxItem),
   connectors: Schema.Array(Connector),

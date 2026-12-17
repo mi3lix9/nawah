@@ -225,7 +225,7 @@ export const Ui = Schema.Struct({
   /** Which chats the list shows, and whether its filter menu is open. */
   listKind: Schema.Literals(["all", "unread", "mentions", "people", "groups", "bots"]),
   listKindMenu: Schema.Boolean,
-  /** conversation ids I sent a typing ping for in the last few seconds */
+  /** conversation ids (main flow) and thread root ids I sent a typing ping for in the last few seconds */
   typingSent: Schema.Array(Schema.String),
   /** The Set a status draft; `dnd` saves with it. */
   status: Schema.Struct({ emoji: Schema.String, text: Schema.String, clearAfter: ClearAfter, dnd: Schema.Boolean }),

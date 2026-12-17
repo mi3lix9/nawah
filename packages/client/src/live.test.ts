@@ -408,15 +408,32 @@ describe("applyLive", () => {
     Effect.sync(() => {
       let store = applyLive(
         emptyStore,
-        { _tag: "Typing", conversationId: "c" as never, memberId: "p_h" as never },
+        { _tag: "Typing", conversationId: "c" as never, threadRootId: null, memberId: "p_h" as never },
         none,
       )
-      store = applyLive(store, { _tag: "Typing", conversationId: "c" as never, memberId: "p_h" as never }, none)
+      store = applyLive(
+        store,
+        { _tag: "Typing", conversationId: "c" as never, threadRootId: null, memberId: "p_h" as never },
+        none,
+      )
       assert.strictEqual(store.typing["c"]!["p_h"], 2)
       store = expireTyping(store, "c", "p_h", 1)
       assert.strictEqual(store.typing["c"]!["p_h"], 2, "a stale timer leaves a newer ping alone")
       store = expireTyping(store, "c", "p_h", 2)
       assert.isUndefined(store.typing["c"]!["p_h"])
+    }),
+  )
+
+  it.effect("typing in a thread shows in that thread, not in the room's main flow", () =>
+    Effect.sync(() => {
+      const store = applyLive(
+        emptyStore,
+        { _tag: "Typing", conversationId: "c" as never, threadRootId: "m_root" as never, memberId: "p_h" as never },
+        none,
+      )
+      assert.isUndefined(store.typing["c"]?.["p_h"])
+      assert.strictEqual(store.typing["m_root"]!["p_h"], 1)
+      assert.isUndefined(expireTyping(store, "m_root", "p_h", 1).typing["m_root"]!["p_h"])
     }),
   )
 

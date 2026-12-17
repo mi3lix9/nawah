@@ -433,7 +433,9 @@ export class FakeDb {
       this.later(500, () => this.setMark(c.id, p, "deliveredSeq", message.seq))
       this.later(1500, () => this.setMark(c.id, p, "readSeq", message.seq))
     }
-    this.later(900, () => this.emit({ _tag: "Typing", conversationId: c.id, memberId: id(replier) }))
+    this.later(900, () =>
+      this.emit({ _tag: "Typing", conversationId: c.id, threadRootId: null, memberId: id(replier) }),
+    )
     this.later(2600, () => {
       const reply = this.insertMessage({
         conversationId: c.id,

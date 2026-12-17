@@ -60,7 +60,7 @@ describe("live Markdown composer", () => {
         .mounted(box, LiveEditor, { _tag: "Input", text: "**hi**" })
         .expectMount(editor("**hi**"))
         // Typing still tells the others.
-        .resolve(C.SendTyping, Message.CooledTyping({ conversationId: "c1" }))
+        .resolve(C.SendTyping, Message.CooledTyping({ where: "c1" }))
       s.expect(HtmlLocator.role("button", { name: "Send" })).toBeDisabled(false)
     }),
   )

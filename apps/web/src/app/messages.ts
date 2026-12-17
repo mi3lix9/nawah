@@ -224,7 +224,8 @@ const ConversationMessages = {
   ClickedDelete: { messageId: Schema.String },
   ClickedReact: { messageId: Schema.String, emoji: Schema.String, on: Schema.Boolean },
   ExpiredTyping: { conversationId: Schema.String, memberId: Schema.String, token: Schema.Number },
-  CooledTyping: { conversationId: Schema.String },
+  /** `where`: the conversationId, or the thread root id when typing in a thread. */
+  CooledTyping: { where: Schema.String },
   ClickedOpenChat: { personId: Schema.String },
   ClickedOpenBotChat: { botId: Schema.String },
   OpenedConversation: { conversationId: Schema.String },
