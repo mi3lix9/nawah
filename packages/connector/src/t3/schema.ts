@@ -188,10 +188,14 @@ export type T3TurnItem = typeof T3TurnItem.Type
 /** One entry of `user_input_request.questions`. */
 export const T3Question = Schema.Struct({
   id: Schema.String,
-  header: Schema.String,
+  header: Schema.optional(Schema.String),
   question: Schema.String,
   options: Schema.Array(
-    Schema.Struct({ label: Schema.String, description: Schema.String, value: Schema.optional(Schema.String) }),
+    Schema.Struct({
+      label: Schema.String,
+      description: Schema.optional(Schema.String),
+      value: Schema.optional(Schema.String),
+    }),
   ),
   multiSelect: Schema.optional(Schema.Boolean),
   allowCustomAnswer: Schema.optional(Schema.Boolean),

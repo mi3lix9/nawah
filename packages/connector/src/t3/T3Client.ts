@@ -274,6 +274,12 @@ const make = (config: T3Config): T3Client["Service"] => {
                 if (out.length > 0) progressed = true
                 return Stream.fromIterable(out)
               }),
+              // A question Nawah can't read leaves T3 waiting forever: stop the thread before reporting.
+              Stream.tap((e) =>
+                e._tag === "Failed" && mapper.stuck()
+                  ? dispatch({ type: "thread.stop", commandId: newId("nawah-cmd"), threadId }).pipe(Effect.ignore)
+                  : Effect.void,
+              ),
               Stream.takeUntil((e) => e._tag === "Completed" || e._tag === "Failed" || e._tag === "Stopped"),
               // The server closing the stream before the run ended is a drop too.
               Stream.concat(

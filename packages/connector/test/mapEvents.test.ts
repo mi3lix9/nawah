@@ -170,11 +170,21 @@ describe("TurnEvent mapping", () => {
     expect(m.push(ask())).toEqual([])
   })
 
-  it("ignores a malformed questions list instead of crashing", () => {
+  it("a question with no header or option description still reaches Nawah", () => {
     const m = setup()
-    expect(m.push(ask({ questions: "nope" }))).toEqual([])
-    expect(m.push(ask({ questions: [{ id: 1 }] }))).toEqual([])
-    expect(m.done()).toBe(false)
+    const out = m.push(ask({ questions: [{ id: "q1", question: "Which?", options: [{ label: "A" }] }] }))
+    expect(out).toMatchObject([
+      { _tag: "QuestionAsked", questions: [{ id: "q1", header: "", options: [{ label: "A", description: "" }] }] },
+    ])
+  })
+
+  it("a question Nawah can't read fails the turn and asks for a stop, instead of hanging", () => {
+    const m = setup()
+    expect(m.push(ask({ questions: [{ id: 1 }] }))).toMatchObject([
+      { _tag: "Failed", turnId: "t_1", reason: expect.stringMatching(/question/) },
+    ])
+    expect(m.done()).toBe(true)
+    expect(m.stuck()).toBe(true)
   })
 
   const todo = (steps: Array<{ id: string; text: string; status: string }>) =>
