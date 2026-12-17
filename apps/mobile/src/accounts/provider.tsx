@@ -5,15 +5,16 @@ import {
   type NawahClientShape,
   probeServer,
   type SignUpForm,
+  signInErrors,
   signUpErrors,
   signUpRequest,
   type TokenStore,
 } from "@nawah/client"
-import { SignInRequest } from "@nawah/contracts"
-import { Effect, Option, Schema } from "effect"
+import { Effect } from "effect"
 import * as SecureStore from "expo-secure-store"
 import { createContext, use, useEffect, useState, type ReactNode } from "react"
 import { toast } from "../components/toast.tsx"
+import { AuthError, fromAuthFailed } from "../features/onboarding/logic.ts"
 import { t } from "../i18n/index.ts"
 import { type Account, defaultServerUrl, makeAccounts, type AccountsState } from "./accounts.ts"
 
@@ -84,22 +85,18 @@ const useAccountsState = () => {
       const { url, info } = await run(probeServer(input))
       setServer({ url, name: info.name })
     },
-    /** Signs in or up against `server` and makes that account active. Rejects with words for the form. */
+    /** Signs in or up against `server` and makes that account active. Rejects with an `AuthError` for the form. */
     authenticate: async ({ mode, ...input }: AuthInput) => {
-      // The web's checks and words (`apps/web/src/app/App.ts` SubmittedAuth).
-      if (mode === "sign-in" && Option.isNone(Schema.decodeUnknownOption(SignInRequest)(input))) {
-        throw new Error(t("auth.signInInvalid"))
-      }
-      const errors = mode === "sign-up" ? Object.values(signUpErrors(input)) : []
-      if (errors.length > 0) throw new Error(errors.join(" "))
+      const fields = mode === "sign-up" ? signUpErrors(input) : signInErrors(input)
+      if (Object.keys(fields).length > 0) throw new AuthError(fields)
       let token: string | null = null
       const memory: TokenStore = { get: Effect.sync(() => token), set: (t) => Effect.sync(() => void (token = t)) }
-      const person = await run(
+      const person = await Effect.runPromise(
         withClient(server.url, memory, (c) =>
           mode === "sign-up"
             ? c.signUp(signUpRequest(input))
-            : c.signIn({ email: input.email, password: input.password }),
-        ),
+            : c.signIn({ email: input.email.trim(), password: input.password }),
+        ).pipe(Effect.mapError(fromAuthFailed)),
       )
       if (token === null) throw new Error(t("fail.unexpected"))
       const { id, handle, displayName, avatarColor } = person
