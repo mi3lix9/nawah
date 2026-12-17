@@ -398,7 +398,7 @@ const ThreadQuote = (h: H, model: Model, rootId: string) => {
     )
 }
 
-const Actions = (h: H, m: ChatMessage, inThread: boolean, mine: boolean, mm: MenuParts, open: boolean) =>
+const Actions = (h: H, m: ChatMessage, inThread: boolean, mm: MenuParts, open: boolean) =>
   h.div
     .class(
       // In the row, beside the bubble's bottom on its open side: it covers nothing and never overflows the list
@@ -742,7 +742,7 @@ export const MessageRow = (
               ? h.div.class("mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5").children(Replies(h, m, false))
               : null,
           ),
-        mm ? Actions(h, m, o.inThread, mine, mm, open) : null,
+        mm ? Actions(h, m, o.inThread, mm, open) : null,
         popup,
       )
   return m.deletedAt === null && m.kind !== "approval"
