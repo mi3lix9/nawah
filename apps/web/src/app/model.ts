@@ -116,6 +116,8 @@ export const Ui = Schema.Struct({
   /** The saved language choice; the running locale is set once at startup (switching reloads). */
   locale: LocalePref,
   listWidth: Schema.Number,
+  /** Keep the chat list open on every page; otherwise it shrinks to a rail of avatars when a page opens. */
+  listPinned: Schema.Boolean,
   dragging: Schema.Boolean,
   threadWidth: Schema.Number,
   /** While dragging the thread panel's edge: where the drag started, and the window's right edge. */
@@ -201,6 +203,7 @@ export const initialUi = (
   threadWidth = THREAD_WIDTH,
   chatTheme: NawahTheme = DEFAULT_THEME,
   locale: LocalePref = "system",
+  listPinned = false,
 ): Ui => ({
   sessionId,
   nextClient: 0,
@@ -232,6 +235,7 @@ export const initialUi = (
   sessions: null,
   locale,
   listWidth,
+  listPinned,
   dragging: false,
   threadWidth,
   threadDrag: null,
@@ -263,6 +267,7 @@ export const initialModel = (o: {
   readonly theme: Theme
   readonly locale?: LocalePref | undefined
   readonly listWidth: number
+  readonly listPinned?: boolean | undefined
   readonly threadWidth?: number | undefined
   readonly chatTheme?: NawahTheme | undefined
   readonly windowWidth: number
@@ -281,7 +286,7 @@ export const initialModel = (o: {
   store: emptyStore,
   auth: { mode: "sign-in", email: "", password: "", handle: "", displayName: "", error: null, busy: false },
   ui: {
-    ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth, o.chatTheme, o.locale),
+    ...initialUi(o.sessionId, o.theme, o.listWidth, o.threadWidth, o.chatTheme, o.locale, o.listPinned),
     recentEmoji: o.recentEmoji ?? [],
   },
 })

@@ -65,6 +65,7 @@ const ShellMessages = {
     connectors: Schema.Array(Connector),
   },
   ChangedListFilter: { value: Schema.String },
+  ToggledListPinned: {},
   StartedListDrag: {},
   DraggedListEdge: { width: Schema.Number },
   EndedListDrag: {},
