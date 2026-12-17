@@ -20,6 +20,8 @@ import {
 import {
   type Format,
   firstUnread,
+  readByLabel,
+  receiptWords,
   latestReadFaces,
   messageReceipt,
   newMessagesLabel,
@@ -208,24 +210,10 @@ const Meta = (
 
 /** The menu's first item for my message: who has it. A chat says when; a room, how many read. */
 const ReadBy = (h: H, model: Model, m: ChatMessage) => {
-  const conv = model.store.conversations[m.conversationId]
   const rb = model.ui.readBy?.messageId === m.id ? model.ui.readBy : null
   const list = rb?.list ?? null
   const dir = directory(model.store)
-  const when = (r: { readonly readAt: number | null; readonly deliveredAt: number | null }) =>
-    r.readAt !== null
-      ? `Read ${timeLabel(r.readAt)}`
-      : r.deliveredAt !== null
-        ? `Delivered ${timeLabel(r.deliveredAt)}`
-        : ""
-  const label =
-    conv?.conversation.kind === "room"
-      ? `${(conv.receipts ?? []).filter((r) => r.readSeq >= m.seq).length} read`
-      : list === null
-        ? "Loading…"
-        : list[0]
-          ? when(list[0]) || "Sent"
-          : "Sent"
+  const label = readByLabel(model.store, m, list)
   return h.div
     .attr("data-read-by", "")
     .class("border-b border-[var(--rule)] pb-1")
@@ -255,7 +243,7 @@ const ReadBy = (h: H, model: Model, m: ChatMessage) => {
                       .children(
                         Avatar(h, { name: w.name, color: w.color, size: 24, bot: w.bot }),
                         h.span.class("min-w-0 flex-1 truncate").children(w.name),
-                        h.span.class("text-xs text-[var(--muted)] tabular-nums").children(when(r)),
+                        h.span.class("text-xs text-[var(--muted)] tabular-nums").children(receiptWords(r)),
                       )
                   }),
             )

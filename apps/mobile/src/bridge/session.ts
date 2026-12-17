@@ -11,8 +11,9 @@
  *
  * `store` is `@nawah/client`'s `Store`, kept current by `live` through `applyLive` exactly as the web does;
  * pure selectors (`homeRowTitle`, `presenceOf`, `unreadConversations`, …) are in `@nawah/client` too.
- * After every (re)connect the session reloads `bootstrap`, preloads `preloadTargets` (nothing marked read), then
- * marks every Home conversation delivered; live messages from others are acked in one call about every second.
+ * After every (re)connect the session reloads `bootstrap`, marks every conversation delivered (one
+ * `markAllDelivered`) and preloads `preloadTargets`, 4 at a time (nothing marked read, failures silent);
+ * live messages from others are acked in one call about every second.
  * It sends a heartbeat every 25 s (SPEC §8.3).
  * `connection`: "connecting" until the socket opens, then "online" / "offline".
  * When the server refuses the session (`Ended`), `onEnded` runs once: the provider removes that account.
@@ -26,7 +27,6 @@ import {
   applyLive,
   bootstrap,
   chunks,
-  deliveredMarks,
   describeFailure,
   emptyStore,
   expireTyping,
@@ -34,6 +34,7 @@ import {
   mergeMarks,
   NawahClient,
   type NawahClientShape,
+  PRELOAD_CONCURRENCY,
   preloadTargets,
   type Store,
   withLoaded,
@@ -107,10 +108,14 @@ export const makeSession = (o: {
       call("messages.list", { conversationId: conversationId as never, beforeSeq: null, limit: PAGE }),
     ]).then(([view, messages]) => update((s) => withLoaded(s, conversationId, view, messages)))
 
-  const afterBootstrap = () =>
-    void Promise.allSettled(preloadTargets(state.store).map(preload)).then(() =>
-      markDelivered(deliveredMarks(state.store)),
-    )
+  const afterBootstrap = () => {
+    call("conversations.markAllDelivered", {}).catch(() => {})
+    const ids = [...preloadTargets(state.store)]
+    const worker = async () => {
+      for (let id = ids.shift(); id !== undefined; id = ids.shift()) await preload(id).catch(() => {})
+    }
+    for (let i = 0; i < PRELOAD_CONCURRENCY; i++) void worker()
+  }
 
   let acks: Array<Mark> = []
   const ack = (mark: Mark) => {

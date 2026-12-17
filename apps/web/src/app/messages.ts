@@ -110,6 +110,10 @@ const GroupMessages = {
 
 const ConversationMessages = {
   LoadedConversation: { view: ConversationView, messages: Schema.Array(ChatMessage) },
+  /** A preload finished; null when it failed. */
+  Preloaded: {
+    loaded: Schema.NullOr(Schema.Struct({ view: ConversationView, messages: Schema.Array(ChatMessage) })),
+  },
   /** An older page of the open conversation, loaded to reach its first unread message. */
   LoadedOlder: { conversationId: Schema.String, messages: Schema.Array(ChatMessage) },
   LoadedThread: { root: ChatMessage, replies: Schema.Array(ChatMessage) },

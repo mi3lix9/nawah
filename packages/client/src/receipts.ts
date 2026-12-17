@@ -1,6 +1,7 @@
 // Checks, read faces, first unread and preloading: derived from the store. Pure, no DOM.
-import { isBotMember, type LiveEvent, type Message } from "@nawah/contracts"
+import { isBotMember, type LiveEvent, type Message, type MessageReceipt } from "@nawah/contracts"
 import { isMainFlow, sameId } from "./live.ts"
+import { timeLabel } from "./select.ts"
 import { sortHome, type ConversationView, type Store } from "./store.ts"
 
 export type ReceiptState = "sent" | "delivered" | "read"
@@ -54,29 +55,21 @@ export const needsOlder = (messages: ReadonlyArray<Message>, lastReadSeq: number
 const rowConversationId = (row: Store["home"][number]) =>
   row.type === "conversation" ? row.conversation.id : row.singleRoomConversationId
 
-/** Conversations to load before they are opened: every unread one, then the newest `limit`, minus loaded ones. */
-export const preloadTargets = (store: Store, limit = 10): ReadonlyArray<string> => {
-  const open = sortHome(store.home).flatMap((row) => {
+/** Preloads in flight at once. */
+export const PRELOAD_CONCURRENCY = 4
+
+/**
+ * Conversations to load before they are opened: the newest `unread` unread ones, then the newest `newest`.
+ * Loaded ones count too, so a reconnect refreshes them.
+ */
+export const preloadTargets = (store: Store, cap = { unread: 20, newest: 10 }): ReadonlyArray<string> => {
+  const rows = sortHome(store.home).flatMap((row) => {
     const id = rowConversationId(row)
-    return id !== null && !store.messages[id]
-      ? [{ id, unread: row.type === "group" ? row.unreadRooms > 0 : row.unread }]
-      : []
+    return id !== null ? [{ id, unread: row.type === "group" ? row.unreadRooms > 0 : row.unread }] : []
   })
-  const ids = [...open.filter((r) => r.unread), ...open.slice(0, limit)].map((r) => r.id)
+  const ids = [...rows.filter((r) => r.unread).slice(0, cap.unread), ...rows.slice(0, cap.newest)].map((r) => r.id)
   return [...new Set(ids)]
 }
-
-/** Delivered marks for every Home conversation whose last seq is known (the Home row's, or a loaded one-room Group's). */
-export const deliveredMarks = (store: Store) =>
-  store.home.flatMap((row) => {
-    const conversationId = rowConversationId(row)
-    if (conversationId === null) return []
-    const seq =
-      row.type === "conversation"
-        ? row.lastMessage?.seq
-        : store.messages[conversationId]?.reduce((top, m) => Math.max(top, m.seq), 0)
-    return seq ? [{ conversationId, seq }] : []
-  })
 
 /** The mark to send for a live message someone else wrote in the main flow; the apps batch these. */
 export const ackFor = (event: LiveEvent, store: Store) =>
@@ -96,6 +89,26 @@ export const mergeMarks = <M extends { readonly conversationId: string; readonly
 /** `xs` in parts of at most `n`; `markDelivered` takes 100 marks a call. */
 export const chunks = <A>(xs: ReadonlyArray<A>, n = 100): ReadonlyArray<ReadonlyArray<A>> =>
   Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n))
+
+/** One member's line in "Read by": "Read 14:02", "Read" once the time is gone (48 h), "Delivered 14:01", … */
+export const receiptWords = (r: MessageReceipt) =>
+  r.state === "read"
+    ? r.readAt === null
+      ? "Read"
+      : `Read ${timeLabel(r.readAt)}`
+    : r.state === "delivered"
+      ? r.deliveredAt === null
+        ? "Delivered"
+        : `Delivered ${timeLabel(r.deliveredAt)}`
+      : "Not delivered"
+
+/** The first item of my message's menu: a room counts readers from the store; a chat says the other member's state. */
+export const readByLabel = (store: Store, m: Message, list: ReadonlyArray<MessageReceipt> | null) => {
+  const conv = store.conversations[m.conversationId]
+  if (conv?.conversation.kind === "room") return `${conv.receipts.filter((r) => r.readSeq >= m.seq).length} read`
+  if (list === null) return "Loading…"
+  return !list[0] || list[0].state === "sent" ? "Sent" : receiptWords(list[0])
+}
 
 /** Older pages an app loads on open to reach the first unread message. */
 export const UNREAD_PAGES = 3

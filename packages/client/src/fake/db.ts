@@ -2,6 +2,7 @@
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
   findMentionTokens,
+  RECEIPT_TIMES_MS,
   type Approval,
   type ApprovalDecision,
   type ApprovalRule,
@@ -638,18 +639,28 @@ export class FakeDb {
     }
   }
 
-  /** Who has my message and since when; the author only. */
+  /** After bootstrap: every conversation I'm in, rooms included, delivered up to its newest message. */
+  markAllDelivered() {
+    for (const [conversationId, parts] of this.participants)
+      if (parts.has(this.meId))
+        this.markDelivered([{ conversationId, seq: this.mainFlow(conversationId).at(-1)?.seq ?? 0 }])
+  }
+
+  /** Who has my message and since when; the author only. Times are kept 48 h. */
   messageReceipts(messageId: string): Array<MessageReceipt> {
     const m = this.find(messageId)
     if (!m) throw new FakeError("NotFound", "message")
     this.conversation(m.conversationId)
     if (m.authorId !== this.meId) throw new FakeError("Forbidden", "Only the author can see who has a message")
     return this.receiptsOf(m.conversationId).map((r) => {
-      const t = this.markTimes.get(m.id)?.get(r.memberId)
+      const t = this.now() - m.createdAt > RECEIPT_TIMES_MS ? null : (this.markTimes.get(m.id)?.get(r.memberId) ?? {})
+      const delivered = r.deliveredSeq >= m.seq
+      const read = r.readSeq >= m.seq
       return {
         memberId: r.memberId,
-        deliveredAt: r.deliveredSeq >= m.seq ? (t?.deliveredAt ?? m.createdAt) : null,
-        readAt: r.readSeq >= m.seq ? (t?.readAt ?? m.createdAt) : null,
+        state: read ? "read" : delivered ? "delivered" : "sent",
+        deliveredAt: delivered && t ? (t.deliveredAt ?? m.createdAt) : null,
+        readAt: read && t ? (t.readAt ?? m.createdAt) : null,
       } as MessageReceipt
     })
   }

@@ -5,10 +5,10 @@ import { Effect, Layer, Queue, Stream } from "effect"
 import { makeSession, makeSwitcher } from "./session.ts"
 
 /** A NawahClient whose live stream the test drives, and whose teardown it can see. */
-const fakeClient = () => {
+const fakeClient = (home: ReadonlyArray<HomeRow> = [], failing = "connectors.list") => {
   const log: Array<string> = []
   let push: (s: LiveSignal) => void = () => {}
-  const home: ReadonlyArray<HomeRow> = []
+  const loads = { now: 0, max: 0 }
   const layer = Layer.effect(
     NawahClient,
     Effect.gen(function* () {
@@ -19,9 +19,21 @@ const fakeClient = () => {
       const call = ((tag: string) =>
         Effect.suspend(() => {
           log.push(tag)
-          if (tag === "connectors.list") return Effect.fail(new Offline({ message: "Lost the connection." }))
+          if (tag === failing) return Effect.fail(new Offline({ message: "Lost the connection." }))
           if (tag === "home.list") return Effect.succeed(home)
           if (tag === "me.get") return Effect.succeed(null)
+          if (tag === "conversations.get")
+            return Effect.promise(async () => {
+              loads.max = Math.max(loads.max, ++loads.now)
+              await new Promise((r) => setTimeout(r, 2))
+              loads.now--
+              return {
+                conversation: { id: "c" },
+                members: { people: [], bots: [] },
+                lastReadSeq: 0,
+                receipts: [],
+              } as never
+            })
           return Effect.succeed([])
         })) as unknown as NawahClientShape["call"]
       return {
@@ -36,7 +48,7 @@ const fakeClient = () => {
       } satisfies NawahClientShape
     }),
   )
-  return { layer, log, push: (s: LiveSignal) => push(s), built: () => until(() => log.includes("built")) }
+  return { layer, log, loads, push: (s: LiveSignal) => push(s), built: () => until(() => log.includes("built")) }
 }
 
 const until = async (check: () => boolean) => {
@@ -109,6 +121,30 @@ describe("session", () => {
     s.setOpenConversation(null)
     f.push(event(message({ id: "m2" as Message["id"], seq: 3 })))
     await until(() => (s.getState().store.home[0] as { unread: boolean }).unread)
+    await s.dispose()
+  })
+
+  it("after bootstrap: one markAllDelivered and at most 20 preloads, 4 at a time", async () => {
+    const rows = Array.from(
+      { length: 300 },
+      (_, i) =>
+        ({
+          ...chatRow,
+          conversation: { id: `c${i}`, kind: "chat", createdAt: 1 },
+          lastMessage: message({ id: `m${i}` as Message["id"], conversationId: `c${i}` as never, createdAt: 1000 - i }),
+          unread: true,
+        }) as unknown as HomeRow,
+    )
+    const f = fakeClient(rows, "none")
+    const s = makeSession({ accountId: "a1", layer: f.layer, onEnded: () => {} })
+    await f.built()
+    f.push({ _tag: "Connected" })
+    await until(() => f.log.filter((t) => t === "messages.list").length === 20)
+    await new Promise((r) => setTimeout(r, 20))
+    expect(f.log.filter((t) => t === "conversations.get")).toHaveLength(20)
+    expect(f.log.filter((t) => t === "conversations.markAllDelivered")).toHaveLength(1)
+    expect(f.log).not.toContain("conversations.markDelivered")
+    expect(f.loads.max).toBeLessThanOrEqual(4)
     await s.dispose()
   })
 

@@ -88,6 +88,7 @@ export const fakeHandlers = (db: FakeDb) =>
       "chats.open": ({ personId }) => run(() => db.openChat(personId)),
       "conversations.markRead": ({ conversationId, seq }) => run(() => db.markRead(conversationId, seq)),
       "conversations.markDelivered": ({ marks }) => run(() => db.markDelivered(marks)),
+      "conversations.markAllDelivered": () => run(() => db.markAllDelivered()),
       "conversations.typing": () => Effect.void,
       "messages.list": ({ conversationId, beforeSeq, limit }) => run(() => db.list(conversationId, beforeSeq, limit)),
       "messages.send": (input) => run(() => db.send(input)),

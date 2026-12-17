@@ -1,9 +1,8 @@
-import type { LiveEvent, Message } from "@nawah/contracts"
+import type { LiveEvent, Message, MessageReceipt } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import {
   ackFor,
   chunks,
-  deliveredMarks,
   firstUnread,
   latestReadFaces,
   mergeMarks,
@@ -11,8 +10,11 @@ import {
   needsOlder,
   newMessagesLabel,
   preloadTargets,
+  readByLabel,
+  receiptWords,
   withLoaded,
 } from "./receipts.ts"
+import { timeLabel } from "./select.ts"
 import { emptyStore, type Store } from "./store.ts"
 
 const ME = "p_me"
@@ -138,7 +140,7 @@ describe("firstUnread / needsOlder", () => {
   })
 })
 
-describe("preloadTargets / deliveredMarks / ackFor", () => {
+describe("preloadTargets / ackFor", () => {
   const chat = (id: string, at: number, unread: boolean, seq = 3) => ({
     type: "conversation",
     conversation: { id, kind: "chat", createdAt: 0 },
@@ -169,21 +171,25 @@ describe("preloadTargets / deliveredMarks / ackFor", () => {
     messages: { c_loaded: [msg({ seq: 3 })] },
   } as unknown as Store
 
-  it("unread first, then newest by activity; deduped, multi-room Groups and loaded ones skipped", () => {
-    assert.deepStrictEqual(preloadTargets(store, 2), ["c_g1", "c_old_unread", "c_new"])
-    assert.deepStrictEqual(preloadTargets(store), ["c_g1", "c_old_unread", "c_new", "c_mid"])
+  it("unread first, then newest by activity; deduped, multi-room Groups skipped, loaded ones refreshed", () => {
+    assert.deepStrictEqual(preloadTargets(store, { unread: 20, newest: 2 }), [
+      "c_g1",
+      "c_old_unread",
+      "c_loaded",
+      "c_new",
+    ])
+    assert.deepStrictEqual(preloadTargets(store), ["c_g1", "c_old_unread", "c_loaded", "c_new", "c_mid"])
   })
-  it("marks every home conversation at its last message, single-room Groups from loaded messages", () => {
-    const withGroup = { ...store, messages: { ...store.messages, c_g1: [msg({ seq: 9 })] } } as Store
+  it("caps a long unread list: the newest 20 unread plus the top 10, never one per chat", () => {
+    const many = {
+      ...store,
+      home: Array.from({ length: 300 }, (_, i) => chat(`c${i}`, 1000 - i, true)),
+    } as unknown as Store
+    const ids = preloadTargets(many)
+    assert.lengthOf(ids, 20)
     assert.deepStrictEqual(
-      deliveredMarks(withGroup).sort((a, b) => a.conversationId.localeCompare(b.conversationId)),
-      [
-        { conversationId: "c_g1", seq: 9 },
-        { conversationId: "c_loaded", seq: 3 },
-        { conversationId: "c_mid", seq: 3 },
-        { conversationId: "c_new", seq: 3 },
-        { conversationId: "c_old_unread", seq: 3 },
-      ],
+      ids,
+      Array.from({ length: 20 }, (_, i) => `c${i}`),
     )
   })
   it("acks a main-flow message from someone else, nothing else", () => {
@@ -195,6 +201,37 @@ describe("preloadTargets / deliveredMarks / ackFor", () => {
     assert.isNull(ackFor(up(msg({ seq: 8 })), store))
     assert.isNull(ackFor(up(msg({ authorId: "p_b" as never, threadRootId: "m0" as never })), store))
     assert.isNull(ackFor({ _tag: "Typing" } as unknown as LiveEvent, store))
+  })
+})
+
+const rc = (memberId: string, state: MessageReceipt["state"], deliveredAt: number | null, readAt: number | null) =>
+  ({ memberId, state, deliveredAt, readAt }) as MessageReceipt
+
+describe("receiptWords / readByLabel", () => {
+  const T = new Date(2026, 11, 17, 14, 2).getTime()
+  const U = new Date(2026, 11, 17, 14, 1).getTime()
+  it("one member's words: the time when kept, the state alone when it's past 48 h", () => {
+    assert.strictEqual(receiptWords(rc("p_a", "read", U, T)), `Read ${timeLabel(T)}`)
+    assert.strictEqual(receiptWords(rc("p_a", "read", null, null)), "Read")
+    assert.strictEqual(receiptWords(rc("p_a", "delivered", U, null)), `Delivered ${timeLabel(U)}`)
+    assert.strictEqual(receiptWords(rc("p_a", "delivered", null, null)), "Delivered")
+    assert.strictEqual(receiptWords(rc("p_a", "sent", null, null)), "Not delivered")
+  })
+  it("a chat or Bot chat row says the other member's state, Sent when not delivered", () => {
+    const m = msg({ seq: 4 })
+    const chat = storeWith("chat", [receipt("p_s", 4, 4)])
+    assert.strictEqual(readByLabel(chat, m, [rc("p_s", "read", U, T)]), `Read ${timeLabel(T)}`)
+    assert.strictEqual(readByLabel(chat, m, [rc("p_s", "read", null, null)]), "Read")
+    assert.strictEqual(readByLabel(chat, m, [rc("p_s", "delivered", U, null)]), `Delivered ${timeLabel(U)}`)
+    assert.strictEqual(readByLabel(storeWith("bot-chat", []), m, [rc("b_a", "delivered", null, null)]), "Delivered")
+    assert.strictEqual(readByLabel(chat, m, [rc("p_s", "sent", null, null)]), "Sent")
+    assert.strictEqual(readByLabel(chat, m, []), "Sent")
+    assert.strictEqual(readByLabel(chat, m, null), "Loading…")
+  })
+  it("a room counts readers from the store's marks, before the list loads", () => {
+    const room = storeWith("room", [receipt("p_a", 5, 5), receipt("p_b", 5, 4), receipt("p_c", 5, 3)])
+    assert.strictEqual(readByLabel(room, msg({ seq: 4 }), null), "2 read")
+    assert.strictEqual(readByLabel(room, msg({ seq: 6 }), []), "0 read")
   })
 })
 

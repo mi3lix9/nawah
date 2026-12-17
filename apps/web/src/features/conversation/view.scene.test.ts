@@ -355,7 +355,11 @@ describe("read receipts (WhatsApp/Telegram)", () => {
       s.expect(menu).toExist()
       s.expect(Locator.attr("data-read-by")).toBeAbsent()
       // Expanded, with the loaded list.
-      const readBy = { messageId: "a", open: true, list: [{ memberId: "p_sara", deliveredAt: 0, readAt: 0 }] }
+      const readBy = {
+        messageId: "a",
+        open: true,
+        list: [{ memberId: "p_sara", state: "read", deliveredAt: 0, readAt: 0 }],
+      }
       ackComposers(s, withConv(list, { receipts, ui: { menuFor: "a", readBy: readBy as never } }))
       s.expect(HtmlLocator.role("group", { name: "Read by" })).toHaveText(/Sara.*Read /)
       s.expect(Locator.inside(Locator.attr("data-read-by"), Locator.attr("aria-expanded", "true"))).toExist()

@@ -7,10 +7,12 @@ import {
   directory,
   firstUnread,
   mentionsBot,
+  needsOlder,
   runningTurn,
   sameDay,
   sameId,
   type Store,
+  UNREAD_PAGES,
   upsertMessage,
   whoOf,
 } from "@nawah/client"
@@ -34,15 +36,29 @@ export type Row =
 
 /**
  * The list as rows, oldest first: day dividers, author grouping (same author, within 5 minutes, plain
- * messages) and an "N new messages" divider before `firstUnread` past `readSeq`.
+ * messages) and an "N new messages" divider before `firstUnread` past `readSeq`, counting only up to `until`
+ * (the newest seq when it opened), so what arrives while I'm here isn't new.
  */
 export const listRows = (
   list: ReadonlyArray<Message>,
   pending: ReadonlyArray<Pending>,
-  o: { readonly readSeq: number | null; readonly meId: string | null; readonly now: number },
+  o: {
+    readonly readSeq: number | null
+    readonly until?: number | null
+    readonly meId: string | null
+    readonly now: number
+  },
 ): ReadonlyArray<Row> => {
   const rows: Array<Row> = []
-  const firstNew = o.readSeq === null ? null : firstUnread(list, o.readSeq, o.meId)
+  const until = o.until ?? Infinity
+  const firstNew =
+    o.readSeq === null
+      ? null
+      : firstUnread(
+          list.filter((m) => m.seq <= until),
+          o.readSeq,
+          o.meId,
+        )
   list.forEach((m, i) => {
     const prev = list[i - 1]
     const newDay = !prev || !sameDay(prev.createdAt, m.createdAt)
@@ -62,6 +78,13 @@ export const listRows = (
   for (const p of pending) rows.push({ type: "pending", key: p.clientId, pending: p })
   return rows
 }
+
+/** True once opening at the first unread is done: loaded, and paged back to it (or nothing older, or the cap). */
+export const unreadSettled = (
+  list: ReadonlyArray<Message>,
+  readSeq: number,
+  o: { readonly loaded: boolean; readonly hasOlder: boolean; readonly loadingOlder: boolean; readonly pages: number },
+) => o.loaded && !o.loadingOlder && (!needsOlder(list, readSeq) || !o.hasOlder || o.pages >= UNREAD_PAGES)
 
 /** Adds an older page under the loaded messages. */
 export const withOlder = (store: Store, conversationId: string, older: ReadonlyArray<Message>): Store => {

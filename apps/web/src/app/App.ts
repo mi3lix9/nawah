@@ -1,4 +1,4 @@
-import { SignInRequest, SignUpRequest, type LiveEvent } from "@nawah/contracts"
+import { SignInRequest, SignUpRequest, type LiveEvent, type Message as ChatMessageT } from "@nawah/contracts"
 import { Effect, Schema, Stream } from "effect"
 import { Command, Component, Router, Subscription } from "effect/ui"
 import { Html, HtmlSubscription } from "effect/ui/html"
@@ -8,17 +8,17 @@ import {
   applyFormat,
   applyLive,
   chunks,
-  deliveredMarks,
   expireTyping,
   firstUnread,
   markConversationRead,
   messageReceipt,
   needsOlder,
+  PRELOAD_CONCURRENCY,
   preloadTargets,
   UNREAD_PAGES,
   sameId,
 } from "@nawah/client"
-import { NawahClient } from "@nawah/client"
+import { type ConversationView as ConversationViewT, NawahClient } from "@nawah/client"
 import {
   BOT_FORM_ERROR,
   botHandleInput,
@@ -170,6 +170,73 @@ const readOpen = (model: ModelT): Step => {
   return {
     model: settled.model,
     cmds: [...(last > known || row ? [C.MarkRead.make({ conversationId: open, seq: last })] : []), ...settled.cmds],
+  }
+}
+
+/** A conversation's newest page arrived (opened, refetched or preloaded). */
+const loadedConversation = (base: ModelT, view: ConversationViewT, messages: ReadonlyArray<ChatMessageT>): Step => {
+  const id = view.conversation.id
+  const unknown = unknownApprovals(base.store, messages)
+  const loadApprovals = unknown.length ? [C.LoadApprovals.make({ ids: unknown })] : []
+  // A refetch brings the newest page: keep older pages loaded before it.
+  const first = messages[0]?.seq ?? Infinity
+  const older = (base.store.messages[id] ?? []).filter((m) => m.seq < first)
+  const last = messages.at(-1)?.seq
+  const acked = queueAcks(
+    {
+      ...base,
+      store: {
+        ...base.store,
+        conversations: { ...base.store.conversations, [id]: view },
+        messages: { ...base.store.messages, [id]: [...older, ...messages] },
+      },
+    },
+    last ? [{ conversationId: id, seq: last }] : [],
+  )
+  let model = acked.model
+  const c = view.conversation
+  if (
+    model.route._tag === "Conversation" &&
+    model.route.params.conversationId === id &&
+    c.kind === "room" &&
+    c.groupId &&
+    c.roomId
+  ) {
+    return {
+      model,
+      cmds: [
+        go(Nav.Room.replace({ params: { groupId: c.groupId, roomId: c.roomId } })),
+        ...loadApprovals,
+        ...acked.cmds,
+      ],
+    }
+  }
+  // Messages missed while offline sit past `until`: count them as new.
+  const u = model.ui.unread
+  if (u?.conversationId === id && last !== undefined && u.until < last && u.seq < last)
+    model = withUnread(model, { ...u, until: last })
+  const read = readOpen(model)
+  model = read.model
+  const cmds = [...read.cmds, ...loadApprovals, ...acked.cmds]
+  // Owner decision: opening a Bot chat opens its last active thread, once per visit.
+  if (model.ui.openLastThread && c.kind === "bot-chat" && openConversationId(model) === id) {
+    const root = model.ui.threadRootId === null ? lastActiveRoot(messages) : null
+    model = { ...model, ui: { ...model.ui, openLastThread: false, threadRootId: root?.id ?? null } }
+    if (root) cmds.push(C.OpenThread.make({ rootId: root.id }))
+  }
+  return { model, cmds }
+}
+
+/** Starts queued preloads while fewer than PRELOAD_CONCURRENCY are in flight. */
+const startPreloads = (model: ModelT): Step => {
+  const n = Math.max(0, PRELOAD_CONCURRENCY - model.ui.preloading)
+  const ids = model.ui.preloads.slice(0, n)
+  return {
+    model: {
+      ...model,
+      ui: { ...model.ui, preloads: model.ui.preloads.slice(n), preloading: model.ui.preloading + ids.length },
+    },
+    cmds: ids.map((conversationId) => C.Preload.make({ conversationId })),
   }
 }
 
@@ -331,9 +398,8 @@ export const App = Html.component({
     Bootstrapped: ($, r) => {
       const p = withPhotos({ ...$.model, store: applyBootstrap($.model.store, r) })
       // Preloaded like WhatsApp: opening a chat shows its messages at once.
-      const preload = preloadTargets(p.model.store).map((id) => C.OpenConversation.make({ conversationId: id }))
-      const delivered = chunks(deliveredMarks(p.model.store)).map((marks) => C.MarkDelivered.make({ marks }))
-      return $.set(p.model).run(...p.cmds, ...preload, ...delivered)
+      const q = startPreloads({ ...p.model, ui: { ...p.model.ui, preloads: preloadTargets(p.model.store) } })
+      return $.set(q.model).run(...p.cmds, ...q.cmds, C.MarkAllDelivered.make())
     },
     ElapsedAcks: ($) =>
       $.evolve({ ui: (u) => ({ ...u, acks: [], ackWait: false }) }).run(
@@ -587,49 +653,14 @@ export const App = Html.component({
 
     // ---- conversation -----------------------------------------------------------------
     LoadedConversation: ($, { view, messages }) => {
-      const id = view.conversation.id
-      const unknown = unknownApprovals($.model.store, messages)
-      const loadApprovals = unknown.length ? [C.LoadApprovals.make({ ids: unknown })] : []
-      // A refetch brings the newest page: keep older pages loaded before it.
-      const first = messages[0]?.seq ?? Infinity
-      const older = ($.model.store.messages[id] ?? []).filter((m) => m.seq < first)
-      const last = messages.at(-1)?.seq
-      const acked = queueAcks(
-        {
-          ...$.model,
-          store: {
-            ...$.model.store,
-            conversations: { ...$.model.store.conversations, [id]: view },
-            messages: { ...$.model.store.messages, [id]: [...older, ...messages] },
-          },
-        },
-        last ? [{ conversationId: id, seq: last }] : [],
-      )
-      let model = acked.model
-      const c = view.conversation
-      if (
-        model.route._tag === "Conversation" &&
-        model.route.params.conversationId === id &&
-        c.kind === "room" &&
-        c.groupId &&
-        c.roomId
-      ) {
-        return $.set(model).run(
-          go(Nav.Room.replace({ params: { groupId: c.groupId, roomId: c.roomId } })),
-          ...loadApprovals,
-          ...acked.cmds,
-        )
-      }
-      const read = readOpen(model)
-      model = read.model
-      const cmds = [...read.cmds, ...loadApprovals, ...acked.cmds]
-      // Owner decision: opening a Bot chat opens its last active thread, once per visit.
-      if (model.ui.openLastThread && c.kind === "bot-chat" && openConversationId(model) === id) {
-        const root = model.ui.threadRootId === null ? lastActiveRoot(messages) : null
-        model = { ...model, ui: { ...model.ui, openLastThread: false, threadRootId: root?.id ?? null } }
-        if (root) cmds.push(C.OpenThread.make({ rootId: root.id }))
-      }
-      return $.set(model).run(...cmds)
+      const l = loadedConversation($.model, view, messages)
+      return $.set(l.model).run(...l.cmds)
+    },
+    Preloaded: ($, { loaded }) => {
+      const model: ModelT = { ...$.model, ui: { ...$.model.ui, preloading: Math.max(0, $.model.ui.preloading - 1) } }
+      const l = loaded ? loadedConversation(model, loaded.view, loaded.messages) : { model, cmds: [] }
+      const p = startPreloads(l.model)
+      return $.set(p.model).run(...l.cmds, ...p.cmds)
     },
     LoadedOlder: ($, { conversationId, messages }) => {
       const list = $.model.store.messages[conversationId] ?? []

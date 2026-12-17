@@ -139,6 +139,9 @@ export const Ui = Schema.Struct({
   /** Delivered marks waiting for the next batched markDelivered; `ackWait` while the 1 s wait runs. */
   acks: Schema.Array(Schema.Struct({ conversationId: Schema.String, seq: Schema.Number })),
   ackWait: Schema.Boolean,
+  /** Conversations waiting to preload, and how many preloads are in flight (at most PRELOAD_CONCURRENCY). */
+  preloads: Schema.Array(Schema.String),
+  preloading: Schema.Number,
   /** The open message menu's "Read by": who has my message (null while loading), and if it's expanded. */
   readBy: Schema.NullOr(
     Schema.Struct({
@@ -225,6 +228,8 @@ export const initialUi = (sessionId: string, theme: Theme, listWidth: number, th
   unread: null,
   acks: [],
   ackWait: false,
+  preloads: [],
+  preloading: 0,
   readBy: null,
 })
 

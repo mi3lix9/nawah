@@ -689,42 +689,51 @@ const names = (s: { pending: ReadonlyArray<{ command: { name: string } }> }, nam
   s.pending.filter((p) => p.command.name === name)
 
 describe("preload and delivered (WhatsApp-style)", () => {
-  it("after bootstrap it preloads the Home targets and sends their delivered marks, without marking anything read", () => {
+  const boot = (home: ReadonlyArray<never>) =>
+    Message.Bootstrapped({ me, home, approvals: [], inbox: [], bots: [], connectors: [] })
+  const args = (s: { pending: ReadonlyArray<{ command: { name: string } }> }, name: string) =>
+    names(s, name).map((p) => (p.command as never as { args: { conversationId: string } }).args.conversationId)
+
+  it("after bootstrap: one markAllDelivered, and silent preloads four at a time, nothing marked read", () => {
     const s = signedIn(AppRoute.Home(), withMe)
-    s.send(
-      Message.Bootstrapped({
-        me,
-        home: [chatRow("c_a", 5, true), chatRow("c_b", 3, false)],
-        approvals: [],
-        inbox: [],
-        bots: [],
-        connectors: [],
-      }),
-    )
-    assert.deepStrictEqual(
-      names(s, "OpenConversation").map((p) => (p.command as never as { args: unknown }).args),
-      [{ conversationId: "c_a" }, { conversationId: "c_b" }],
-    )
-    assert.deepStrictEqual(
-      names(s, "MarkDelivered").map((p) => (p.command as never as { args: unknown }).args),
-      [
-        {
-          marks: [
-            { conversationId: "c_a", seq: 5 },
-            { conversationId: "c_b", seq: 3 },
-          ],
-        },
-      ],
-    )
-    const list = [msg({ id: "a1", conversationId: "c_a", seq: 5, authorId: "p_sara" })]
-    s.resolve(C.OpenConversation, Message.LoadedConversation({ view: chatView("c_a", 2), messages: list }))
+    s.send(boot([chatRow("c_a", 9, true), ...[8, 7, 6, 5, 4].map((n) => chatRow(`c_${n}`, n, false))]))
+    s.expectHas(C.MarkAllDelivered)
+    assert.lengthOf(names(s, "MarkAllDelivered"), 1)
+    assert.lengthOf(names(s, "MarkDelivered"), 0)
+    assert.lengthOf(names(s, "OpenConversation"), 0)
+    assert.deepStrictEqual(args(s, "Preload"), ["c_a", "c_8", "c_7", "c_6"])
+    // A failed preload says nothing and starts the next one.
+    s.resolve(C.Preload, Message.Preloaded({ loaded: null }))
+    assert.isNull(s.model.ui.toast)
+    assert.deepStrictEqual(args(s, "Preload"), ["c_8", "c_7", "c_6", "c_5"])
+    const list = [msg({ id: "a1", conversationId: "c_8", seq: 8, authorId: "p_sara" })]
+    s.resolve(C.Preload, Message.Preloaded({ loaded: { view: chatView("c_8", 2), messages: list } }))
+    assert.deepStrictEqual(args(s, "Preload"), ["c_7", "c_6", "c_5", "c_4"])
     // Not open: no read mark, no scroll, no redirect; only its delivered mark joins the batch.
     s.expectHas(C.WaitAcks)
     assert.lengthOf(names(s, "MarkRead"), 0)
     assert.lengthOf(names(s, "ScrollToUnread"), 0)
-    assert.strictEqual(s.model.store.conversations["c_a"]?.lastReadSeq, 2)
+    assert.strictEqual(s.model.store.conversations["c_8"]?.lastReadSeq, 2)
+    assert.strictEqual(s.model.store.messages["c_8"]?.length, 1)
     assert.isNull(s.model.ui.unread)
     assert.strictEqual(s.model.route._tag, "Home")
+  })
+
+  it("300 unread chats preload 20, not 600 calls; a reconnect preloads loaded ones again", () => {
+    const s = signedIn(AppRoute.Home(), withMe)
+    const home = Array.from({ length: 300 }, (_, i) => chatRow(`c${i}`, 1000 - i, true))
+    s.send(boot(home))
+    assert.lengthOf(names(s, "Preload"), 4)
+    assert.lengthOf(s.model.ui.preloads, 16)
+    for (let i = 0; i < 20; i++) s.resolve(C.Preload, Message.Preloaded({ loaded: null }))
+    assert.lengthOf(names(s, "Preload"), 0)
+    s.keepPending(C.MarkAllDelivered)
+    const t = signedIn(AppRoute.Home(), (m) => ({
+      ...withMe(m),
+      store: { ...withMe(m).store, messages: { c_a: [msg({ id: "x", conversationId: "c_a" })] } },
+    }))
+    t.send(boot([chatRow("c_a", 9, false)]))
+    assert.deepStrictEqual(args(t, "Preload"), ["c_a"])
   })
 
   it("live messages from others batch into one markDelivered call, highest seq per conversation", () => {
@@ -795,6 +804,16 @@ describe("open at the first unread", () => {
     assert.strictEqual(s.model.ui.unread?.pages, 3)
   })
 
+  it("messages missed while offline count as new when the open conversation reloads", () => {
+    const s = signedIn(AppRoute.Home(), preloaded(2, list(1, 5)))
+    s.send(Message.ChangedRoute({ route }))
+    assert.strictEqual(s.model.ui.unread?.until, 5)
+    s.keepPending(C.MarkRead).keepPending(C.ScrollToUnread).keepPending(C.OpenConversation)
+    s.send(Message.LoadedConversation({ view: chatView("c1", 5), messages: list(1, 8) }))
+    assert.strictEqual(s.model.ui.unread?.until, 8)
+    assert.strictEqual(s.model.ui.unread?.seq, 2)
+  })
+
   it("with nothing unread it neither loads older nor scrolls; leaving clears the mark", () => {
     const s = signedIn(AppRoute.Home(), preloaded(5, list(1, 5)))
     s.send(Message.ChangedRoute({ route })).expectExact(C.OpenConversation)
@@ -824,7 +843,7 @@ describe("Read by", () => {
     const s = signedIn(route, opened)
     s.send(Message.OpenedMessageMenu({ messageId: "mine" })).expectExact(C.LoadReadBy)
     assert.strictEqual(s.model.ui.menuFor, "mine")
-    const receipts = [{ memberId: "p_sara", deliveredAt: 1, readAt: 2 }] as never
+    const receipts = [{ memberId: "p_sara", state: "read", deliveredAt: 1, readAt: 2 }] as never
     s.resolve(C.LoadReadBy, Message.LoadedReadBy({ messageId: "mine", receipts }))
     assert.deepStrictEqual(s.model.ui.readBy?.list, receipts)
     s.send(Message.ToggledReadBy())

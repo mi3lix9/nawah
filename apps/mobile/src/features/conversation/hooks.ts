@@ -1,4 +1,4 @@
-import { applyLive, markConversationRead, needsOlder, UNREAD_PAGES, unknownApprovals, withLoaded } from "@nawah/client"
+import { applyLive, markConversationRead, unknownApprovals, withLoaded } from "@nawah/client"
 import type { ApprovalDecision, Message } from "@nawah/contracts"
 import { router, useFocusEffect } from "expo-router"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -6,7 +6,7 @@ import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { PAGE, type Session } from "../../bridge/session.ts"
 import { toastError } from "../../components/toast.tsx"
 import { pendingStore, newClientId } from "./local.ts"
-import { findMessage, opensThread, withOlder, withThread } from "./logic.ts"
+import { findMessage, opensThread, unreadSettled, withOlder, withThread } from "./logic.ts"
 
 /** Loads approvals that cards point at but I haven't got (decided ones, after a reload). Owner only. */
 const loadApprovals = (session: Session, messages: ReadonlyArray<Message>) => {
@@ -34,6 +34,11 @@ export const useConversation = (conversationId: string) => {
   const [readSeq, setReadSeq] = useState<number | null>(
     () => session.getState().store.conversations[conversationId]?.lastReadSeq ?? null,
   )
+  /** The newest seq when it opened (raised by each load, for messages missed offline); later ones aren't new. */
+  const [until, setUntil] = useState<number | null>(
+    () => session.getState().store.messages[conversationId]?.at(-1)?.seq ?? null,
+  )
+  const [loaded, setLoaded] = useState(false)
 
   useEffect(() => {
     if (connection !== "online") return
@@ -45,7 +50,9 @@ export const useConversation = (conversationId: string) => {
       ([view, messages]) => {
         if (!live) return
         setReadSeq((r) => r ?? view.lastReadSeq)
+        setUntil((u) => Math.max(u ?? 0, messages.at(-1)?.seq ?? 0))
         setHasOlder(messages.length === PAGE)
+        setLoaded(true)
         session.update((s) => withLoaded(s, conversationId, view, messages))
         loadApprovals(session, messages)
       },
@@ -94,16 +101,29 @@ export const useConversation = (conversationId: string) => {
       .finally(() => setLoadingOlder(false))
   }
 
-  // Open at the first unread message: page back until it's loaded, at most UNREAD_PAGES pages.
+  // Open at the first unread message: page back until it's loaded, at most UNREAD_PAGES pages; then scroll.
   const unreadPages = useRef(0)
+  const settled =
+    !!list &&
+    readSeq !== null &&
+    unreadSettled(list, readSeq, { loaded, hasOlder, loadingOlder, pages: unreadPages.current })
   useEffect(() => {
-    if (!list || readSeq === null || !hasOlder || loadingOlder || unreadPages.current >= UNREAD_PAGES) return
-    if (!needsOlder(list, readSeq)) return
+    if (!list || readSeq === null || settled || !loaded || loadingOlder) return
     unreadPages.current++
     loadOlder()
   })
 
-  return { view: store.conversations[conversationId], list, missing, readSeq, hasOlder, loadingOlder, loadOlder }
+  return {
+    view: store.conversations[conversationId],
+    list,
+    missing,
+    readSeq,
+    until,
+    settled,
+    hasOlder,
+    loadingOlder,
+    loadOlder,
+  }
 }
 
 /** One thread on screen: the root and its replies, loaded again after every reconnect. */

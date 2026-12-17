@@ -145,7 +145,28 @@ export const LoadOlder = Command.make(
     ),
 )
 
-/** My app has these conversations up to `seq`. A miss is harmless: the next bootstrap sends them again. */
+/** A conversation's newest page before it's opened. Silent: a failure just moves on to the next one. */
+export const Preload = Command.make("Preload", { args: { conversationId: Id } }, ({ conversationId }) =>
+  Effect.all(
+    [
+      call("conversations.get", { conversationId: conversationId as never }),
+      call("messages.list", { conversationId: conversationId as never, beforeSeq: null, limit: 100 }),
+    ],
+    { concurrency: 2 },
+  ).pipe(
+    Effect.match({
+      onSuccess: ([view, messages]) => Message.Preloaded({ loaded: { view, messages } }),
+      onFailure: () => Message.Preloaded({ loaded: null }),
+    }),
+  ),
+)
+
+/** After each bootstrap: every conversation I'm in is delivered. A miss is harmless: the next bootstrap sends it again. */
+export const MarkAllDelivered = Command.make("MarkAllDelivered", {}, () =>
+  call("conversations.markAllDelivered", {}).pipe(Effect.ignore, Effect.as(Message.Ignored())),
+)
+
+/** My app has these conversations up to `seq`. A miss is harmless: the next bootstrap's markAllDelivered covers it. */
 export const MarkDelivered = Command.make(
   "MarkDelivered",
   { args: { marks: Schema.Array(Schema.Struct({ conversationId: Id, seq: Schema.Number })) } },

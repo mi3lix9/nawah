@@ -6,6 +6,8 @@ import {
   messageReceipt,
   newMessagesLabel,
   pendingApprovalsFor,
+  readByLabel,
+  receiptWords,
   sameId,
   type Store,
   whoOf,
@@ -35,7 +37,6 @@ import { threadHref, useActions, useConversation, useThread } from "./hooks.ts"
 import { usePending } from "./local.ts"
 import { alsoSendLabel, listRows, placeholderFor, repliesWords, type Row, typingWords } from "./logic.ts"
 import { type Faces, MessageRow, PendingRow } from "./message.tsx"
-import { readByLabel, receiptWords } from "./receipts.ts"
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀"]
 
@@ -53,17 +54,20 @@ const MessageList = (p: {
   top?: ReactElement | null
   empty?: string
   faces?: (Faces & { messageId: string }) | null
+  /** False while the conversation still loads or pages back to its first unread: the divider waits. */
+  settled?: boolean
 }) => {
   const c = useColors()
   const data = [...p.rows].reverse()
   const list = useRef<FlatList<Row>>(null)
   const unread = data.findIndex((r) => r.type === "new")
   const opened = useRef(false)
+  const settled = p.settled ?? true
   useEffect(() => {
-    if (opened.current || unread < 0) return
+    if (opened.current || !settled) return
     opened.current = true
-    list.current?.scrollToIndex({ index: unread, viewPosition: 1, animated: false })
-  }, [unread])
+    if (unread >= 0) list.current?.scrollToIndex({ index: unread, viewPosition: 1, animated: false })
+  }, [unread, settled])
   return (
     <FlatList
       ref={list}
@@ -157,7 +161,6 @@ const ActionsSheet = (p: {
     )
     return () => void (live = false)
   }, [session, m?.id, withReceipts])
-  const kind = m ? store.conversations[m.conversationId]?.conversation.kind : undefined
   if (m && readers && receipts) {
     const dir = directory(store)
     return (
@@ -165,9 +168,7 @@ const ActionsSheet = (p: {
         <View accessibilityLabel="Read by" style={[s.sheet, { width }]}>
           <Pressable accessibilityRole="button" onPress={() => setReaders(false)} style={s.item}>
             <Icon name="back" size={20} color={c.ink} />
-            <Text style={[s.itemText, { color: c.ink, fontWeight: "600" }]}>
-              {readByLabel(kind ?? "chat", receipts)}
-            </Text>
+            <Text style={[s.itemText, { color: c.ink, fontWeight: "600" }]}>{readByLabel(store, m, receipts)}</Text>
           </Pressable>
           {receipts.map((r) => {
             const who = whoOf(dir, r.memberId)
@@ -191,7 +192,7 @@ const ActionsSheet = (p: {
         {withReceipts ? (
           <SheetItem
             icon="check"
-            label={readByLabel(kind ?? "chat", receipts)}
+            label={m ? readByLabel(store, m, receipts) : ""}
             onPress={() => receipts && receipts.length > 0 && setReaders(true)}
           />
         ) : null}
@@ -347,6 +348,7 @@ export const ConversationBody = ({
   if (!conv.view || !conv.list) return <Loading />
   const rows = listRows(conv.list, pending, {
     readSeq: conv.readSeq,
+    until: conv.until,
     meId: store.me?.person.id ?? null,
     now: Date.now(),
   })
@@ -364,6 +366,7 @@ export const ConversationBody = ({
           onOlder={conv.loadOlder}
           loadingOlder={conv.loadingOlder}
           faces={faces}
+          settled={conv.settled}
           empty="No messages yet. Say hello 👋"
         />
         <TypingLine conversationId={conversationId} />

@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { afterEach, beforeEach, vi } from "vitest"
-import type { LiveEvent } from "@nawah/contracts"
+import { RECEIPT_TIMES_MS, type LiveEvent } from "@nawah/contracts"
 import { FakeDb, FakeError } from "./db.ts"
 
 const refuses = (f: () => unknown, tag: FakeError["tag"], message?: RegExp) => {
@@ -233,15 +233,38 @@ describe("FakeDb receipts", () => {
   it("messages.receipts gives each member's times, to the author only", () => {
     const { d, other, send, tick } = setup()
     const m = send("hello")
-    assert.deepStrictEqual(d.messageReceipts(m.id), [{ memberId: other as never, deliveredAt: null, readAt: null }])
+    assert.deepStrictEqual(d.messageReceipts(m.id), [
+      { memberId: other as never, state: "sent", deliveredAt: null, readAt: null },
+    ])
     tick(2000)
     const [r] = d.messageReceipts(m.id)
+    assert.strictEqual(r!.state, "read")
     assert.isNumber(r!.deliveredAt)
     assert.isNumber(r!.readAt)
     const theirs = d
       .list(d.conversationInfo(m.conversationId).conversation.id, null, 100)
       .find((x) => x.authorId === other)!
     refuses(() => d.messageReceipts(theirs.id), "Forbidden")
+  })
+
+  it("after 48 h the state stays but the times are gone", () => {
+    const { d, send, tick } = setup()
+    const m = send("old news")
+    tick(2000)
+    tick(RECEIPT_TIMES_MS)
+    const [r] = d.messageReceipts(m.id)
+    assert.strictEqual(r!.state, "read")
+    assert.isNull(r!.deliveredAt)
+    assert.isNull(r!.readAt)
+  })
+
+  it("markAllDelivered marks every conversation I'm in up to its newest seq, rooms included", () => {
+    const { d, c, send } = setup()
+    const m = send("hi")
+    d.markAllDelivered()
+    assert.strictEqual(d.delivered.get(c)!.get(d.meId), m.seq)
+    const room = d.groupInfo("g_team").rooms[1]!.room.conversationId
+    assert.strictEqual(d.delivered.get(room)?.get(d.meId), d.list(room, null, 100).at(-1)?.seq ?? 0)
   })
 
   it("markDelivered keeps my mark and never moves it back", () => {
