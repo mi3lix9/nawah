@@ -2,6 +2,7 @@
 // "Replying to …".
 import {
   applyMention,
+  botWho,
   directory,
   mentionCandidates,
   mentionQuery,
@@ -13,11 +14,11 @@ import {
 } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { router, useFocusEffect } from "expo-router"
-import { type Ref, useCallback, useRef, useState } from "react"
+import { type Ref, useCallback, useEffect, useRef, useState } from "react"
 import Animated, { LinearTransition } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { Pressable, StyleSheet, Text, type TextInputInstance, View } from "react-native"
-import { useSessionState } from "../../bridge/provider.tsx"
+import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { toast } from "../../components/toast.tsx"
 import { MemberAvatar } from "../photo/photo.tsx"
 import { BotBadge, Icon } from "../../components/ui.tsx"
@@ -98,7 +99,26 @@ export const Composer = (p: {
     ]
   })()
   const q = editing ? null : mentionQuery(draft)
-  const candidates = q ? mentionCandidates(members, q.query, store.me?.person.id ?? null) : []
+  // Bots that may answer here as guests, for the @query being typed (`bots.guests`).
+  const session = useSession()
+  const [guests, setGuests] = useState({ key: "", bots: [] as ReadonlyArray<Who> })
+  const guestKey = q ? `${p.conversationId}:${q.query}` : ""
+  useEffect(() => {
+    if (!q) return
+    const query = q.query
+    const timer = setTimeout(
+      () =>
+        session.call("bots.guests", { conversationId: p.conversationId as never, query, limit: 5 }).then(
+          (bots) => setGuests({ key: guestKey, bots: bots.map(botWho) }),
+          () => {}, // the picker keeps the members
+        ),
+      150,
+    )
+    return () => clearTimeout(timer)
+  }, [guestKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const candidates = q
+    ? mentionCandidates(members, q.query, store.me?.person.id ?? null, guests.key === guestKey ? guests.bots : [])
+    : []
 
   const submit = () => {
     const body = text.trim()
@@ -150,6 +170,9 @@ export const Composer = (p: {
               <Text style={[s.mentionName, { color: c.ink }]}>{w.name}</Text>
               {w.bot ? <BotBadge /> : null}
               <Text style={[s.mentionName, { color: c.muted, fontWeight: "400" }]}>@{w.handle}</Text>
+              {w.guest ? (
+                <Text style={{ color: c.muted, fontSize: 12, marginStart: "auto" }}>{t("composer.guest")}</Text>
+              ) : null}
             </Pressable>
           ))}
         </View>

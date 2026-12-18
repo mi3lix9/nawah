@@ -165,8 +165,9 @@ export const fakeHandlers = (db: FakeDb) =>
       "connectors.models": ({ connectorId }) => run(() => db.models(connectorId)),
       "bots.list": () => run(() => db.botsList()),
       "bots.create": (input) => run(() => db.createBot(input)),
-      "bots.update": ({ botId, displayName, replyIn, runtimeMode, model, chatMode }) =>
-        run(() => db.updateBot(botId, displayName, replyIn, runtimeMode, model, chatMode)),
+      "bots.update": ({ botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess }) =>
+        run(() => db.updateBot(botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess)),
+      "bots.guests": ({ conversationId, query, limit }) => run(() => db.guestBots(conversationId, query, limit)),
       "bots.newConversation": ({ conversationId }) => run(() => db.newConversation(conversationId)),
       "bots.setPhoto": ({ botId, photo }) => run(() => db.setBotPhoto(botId, photo)),
       "bots.delete": ({ botId }) => run(() => db.deleteBot(botId)),

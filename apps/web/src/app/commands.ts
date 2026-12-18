@@ -7,6 +7,7 @@ import {
   MAX_PHOTO_BYTES,
   ModelSelection,
   ChatMode,
+  GuestAccess,
   ReplyIn,
   RuntimeMode,
 } from "@nawah/contracts"
@@ -950,6 +951,7 @@ export const UpdateBot = Command.make(
       displayName: Schema.String,
       replyIn: ReplyIn,
       chatMode: ChatMode,
+      guestAccess: GuestAccess,
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
@@ -1045,6 +1047,30 @@ export const SaveMembersOpen = Command.make("SaveMembersOpen", { args: { open: S
     writePref("membersOpen", open ? "1" : "0")
     return Message.Ignored()
   }),
+)
+
+let latestGuestSearch = 0
+
+/** Guest Bots I may @mention here for the query being typed; failures just leave the picker to members. */
+export const SearchGuests = Command.make(
+  "SearchGuests",
+  { args: { conversationId: Id, query: Schema.String } },
+  ({ conversationId, query }) => {
+    const mine = ++latestGuestSearch
+    return Effect.sleep("150 millis").pipe(
+      // Debounce: a newer keystroke started meanwhile, so this one never calls.
+      Effect.andThen(() =>
+        latestGuestSearch !== mine
+          ? Effect.succeed(Message.Ignored())
+          : call("bots.guests", { conversationId: conversationId as never, query, limit: 5 }).pipe(
+              Effect.match({
+                onSuccess: (bots) => Message.LoadedGuests({ conversationId, query, bots }),
+                onFailure: () => Message.Ignored(),
+              }),
+            ),
+      ),
+    )
+  },
 )
 
 export const SearchMessages = Command.make(

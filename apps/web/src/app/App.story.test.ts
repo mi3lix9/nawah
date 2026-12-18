@@ -65,7 +65,7 @@ const roomView = (id: string) => ({
     botId: null,
     createdAt: 0,
   },
-  members: { people: [], bots: [] },
+  members: { people: [], bots: [], guests: [] },
   lastReadSeq: 0,
   receipts: [],
 })
@@ -356,7 +356,7 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
   it("in a single-mode Bot chat my message stays in the flow and opens no thread", () => {
     const single = {
       ...botChatView,
-      members: { people: [], bots: [{ bot: { id: "b_atlas", chatMode: "single" }, status: {} } as never] },
+      members: { people: [], bots: [{ bot: { id: "b_atlas", chatMode: "single" }, status: {} } as never], guests: [] },
     }
     const s = signedIn(botRoute, (m) => ({
       ...m,
@@ -516,6 +516,25 @@ describe("new members (QA: tabs said Someone with a stale count)", () => {
     const member = { groupId: "g_1", memberId: "p_new", role: "member", joinedAt: 1 } as never
     s.send(Message.ReceivedEvent({ event: { _tag: "MemberChanged", member, removed: false } }))
     s.expectExact(C.OpenConversation)
+  })
+})
+
+describe("a guest Bot's first live reply", () => {
+  it("reloads the loaded conversation so its name and photo arrive", () => {
+    const s = signedIn(AppRoute.Home(), (m) => ({
+      ...m,
+      store: { ...m.store, conversations: { c_room: roomView("c_room") } },
+    }))
+    const message = {
+      id: "m_g",
+      conversationId: "c_room",
+      authorId: "b_guest",
+      threadRootId: null,
+      mentions: [],
+      replyTo: null,
+    } as never
+    s.send(Message.ReceivedEvent({ event: { _tag: "MessageUpserted", message } }))
+    s.expectHas(C.OpenConversation)
   })
 })
 
@@ -824,7 +843,7 @@ describe("Group settings", () => {
     const row = {
       type: "conversation",
       conversation: { id: "c_bot", kind: "bot-chat" },
-      members: { people: [], bots: [{ bot: atlas, status: { state: "idle" } }] },
+      members: { people: [], bots: [{ bot: atlas, status: { state: "idle" } }], guests: [] },
     } as never
     const s = signedIn(AppRoute.Me(), (m) => ({
       ...m,
@@ -935,7 +954,7 @@ const chatRow = (id: string, seq: number, unread: boolean) =>
   ({
     type: "conversation",
     conversation: chatView(id).conversation,
-    members: { people: [], bots: [] },
+    members: { people: [], bots: [], guests: [] },
     lastMessage: msg({ id: `last_${id}`, conversationId: id, seq, createdAt: seq }),
     unread,
     mentioned: false,
@@ -1158,7 +1177,7 @@ describe("removing a member", () => {
               me: { groupId: "g_1", memberId: "p_me", role: myRole, joinedAt: 0 },
             } as never,
           },
-          conversations: { c_room: { ...roomView("c_room"), members: { people, bots: [] } } as never },
+          conversations: { c_room: { ...roomView("c_room"), members: { people, bots: [], guests: [] } } as never },
         },
       }
     }

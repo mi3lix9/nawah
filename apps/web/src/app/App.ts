@@ -54,6 +54,7 @@ import {
   applyMention,
   changeDraft,
   draftTarget,
+  mentionGuests,
   mentionMembers,
   mentionCandidates,
   mentionQuery,
@@ -80,7 +81,7 @@ import { AuthFieldRef } from "../features/auth/view.ts"
 import { SIDEBAR_LOAD, THREADS_PAGE } from "../features/thread/update.ts"
 import { chatModeOf } from "../features/bot/mode.ts"
 import * as C from "./commands.ts"
-import { Message, replyInValue } from "./messages.ts"
+import { guestAccessValue, Message, replyInValue } from "./messages.ts"
 import {
   type AuthField,
   type AuthForm as AuthFormT,
@@ -114,6 +115,7 @@ import {
   timeLabel,
   typeAnswer,
   unknownApprovals,
+  unknownBotAuthor,
   whoOf,
 } from "./select.ts"
 
@@ -737,6 +739,9 @@ export const App = Html.component({
       if (event._tag === "ThreadDeleted" && event.rootMessageId === openThread)
         model = { ...model, ui: { ...model.ui, threadRootId: null, threadMenu: false, threadRename: null } }
       if (event._tag === "GroupChanged") cmds.push(...followRooms(open, model))
+      // A guest Bot's first reply: reload the conversation so its name and photo arrive (the store knows it after).
+      const guestIn = unknownBotAuthor($.model.store, event)
+      if (guestIn) cmds.push(C.OpenConversation.make({ conversationId: guestIn }))
       if (event._tag === "MemberChanged") {
         // Conversation members aren't in the event: reload the Group's loaded rooms so names and counts catch up.
         const rooms = model.store.groups[event.member.groupId]?.rooms ?? []
@@ -1371,13 +1376,19 @@ export const App = Html.component({
     ChangedDraft: ($, { key, value }) => {
       const model = changeDraft($.model, key, value)
       const target = draftTarget(model, key)
+      // A new @query asks which Bots may answer here as guests.
+      const q = mentionQuery(value)
+      const guests = target && q ? [C.SearchGuests.make({ conversationId: target.conversationId, query: q.query })] : []
       // Typing in a thread shows in that thread, not in the room; each place has its own cool-down.
       const where = target?.threadRootId ?? target?.conversationId
-      if (!target || !where || value === "" || model.ui.typingSent.includes(where)) return $.set(model)
+      if (!target || !where || value === "" || model.ui.typingSent.includes(where)) return $.set(model).run(...guests)
       return $.set({ ...model, ui: { ...model.ui, typingSent: [...model.ui.typingSent, where] } }).run(
         C.SendTyping.make({ conversationId: target.conversationId, threadRootId: target.threadRootId }),
+        ...guests,
       )
     },
+    LoadedGuests: ($, { conversationId, query, bots }) =>
+      $.evolve({ ui: (u) => ({ ...u, mentionGuests: { conversationId, query, bots } }) }),
     CooledTyping: ($, { where }) =>
       $.evolve({ ui: (u) => ({ ...u, typingSent: u.typingSent.filter((c) => c !== where) }) }),
     PressedComposerKey: ($, { key, draftKey }) => {
@@ -1388,6 +1399,7 @@ export const App = Html.component({
         mentionMembers($.model, target.conversationId),
         q.query,
         $.model.store.me?.person.id ?? null,
+        mentionGuests($.model, target.conversationId, q.query),
       )
       if (list.length === 0) return $.model
       const i = $.model.ui.mentionIndex
@@ -2204,9 +2216,12 @@ export const App = Html.component({
     ClickedBotSettings: ($, { botId }) => {
       const bot = $.model.store.bots.find((b) => b.bot.id === botId)?.bot
       if (!bot) return $.model
-      const { displayName, replyIn, chatMode, runtimeMode, model } = bot
+      const { displayName, replyIn, chatMode, guestAccess, runtimeMode, model } = bot
       return $.evolve({
-        ui: (u) => ({ ...u, sheet: Sheet.BotSettings({ botId, displayName, replyIn, chatMode, runtimeMode, model }) }),
+        ui: (u) => ({
+          ...u,
+          sheet: Sheet.BotSettings({ botId, displayName, replyIn, chatMode, guestAccess, runtimeMode, model }),
+        }),
       }).run(
         C.LoadRules.make({ botId }),
         ...($.model.store.models[bot.connectorId] ? [] : [C.LoadModels.make({ connectorId: bot.connectorId })]),
@@ -2223,17 +2238,19 @@ export const App = Html.component({
               ? { ...sheet, replyIn: replyInValue(value) }
               : field === "chatMode"
                 ? { ...sheet, chatMode: value === "single" ? "single" : "threads" }
-                : field === "displayName"
-                  ? { ...sheet, displayName: value }
-                  : {
-                      ...sheet,
-                      ...runSetting(
-                        $.model.store,
-                        $.model.store.bots.find((b) => b.bot.id === sheet.botId)?.bot.connectorId ?? "",
-                        field,
-                        value,
-                      ),
-                    },
+                : field === "guestAccess"
+                  ? { ...sheet, guestAccess: guestAccessValue(value) }
+                  : field === "displayName"
+                    ? { ...sheet, displayName: value }
+                    : {
+                        ...sheet,
+                        ...runSetting(
+                          $.model.store,
+                          $.model.store.bots.find((b) => b.bot.id === sheet.botId)?.bot.connectorId ?? "",
+                          field,
+                          value,
+                        ),
+                      },
         }),
       })
     },
@@ -2246,6 +2263,7 @@ export const App = Html.component({
           displayName: sheet.displayName.trim(),
           replyIn: sheet.replyIn,
           chatMode: sheet.chatMode,
+          guestAccess: sheet.guestAccess,
           runtimeMode: sheet.runtimeMode,
           model: sheet.model,
         }),

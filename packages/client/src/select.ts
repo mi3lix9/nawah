@@ -1,5 +1,13 @@
 // Derived data for views on any platform (web, phone). Pure, no DOM.
-import type { BotWithStatus, CustomStatus, HomeRow, Message, PersonWithStatus, Presence } from "@nawah/contracts"
+import type {
+  BotWithStatus,
+  CustomStatus,
+  HomeRow,
+  LiveEvent,
+  Message,
+  PersonWithStatus,
+  Presence,
+} from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { colorFor, type Dot } from "@nawah/ui/names"
 import { tClient } from "./messages.ts"
@@ -25,6 +33,15 @@ export interface Who {
   readonly photoUpdatedAt: number | null
 }
 
+export const botWho = (b: BotWithStatus): Who => ({
+  id: b.bot.id,
+  name: b.bot.displayName,
+  handle: b.bot.handle,
+  color: "#4f46e5",
+  bot: true,
+  photoUpdatedAt: b.bot.photoUpdatedAt,
+})
+
 /** Everyone the store knows about, by member id. */
 export const directory = (store: Store): ReadonlyMap<string, Who> => {
   const out = new Map<string, Who>()
@@ -37,15 +54,7 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
       bot: false,
       photoUpdatedAt: p.person.photoUpdatedAt,
     })
-  const bot = (b: BotWithStatus) =>
-    out.set(b.bot.id, {
-      id: b.bot.id,
-      name: b.bot.displayName,
-      handle: b.bot.handle,
-      color: "#4f46e5",
-      bot: true,
-      photoUpdatedAt: b.bot.photoUpdatedAt,
-    })
+  const bot = (b: BotWithStatus) => out.set(b.bot.id, botWho(b))
   for (const row of store.home) {
     if (row.type === "conversation") {
       row.members.people.forEach(person)
@@ -53,6 +62,8 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
     }
   }
   for (const c of Object.values(store.conversations)) {
+    // Guests first, so a member copy of the same Bot wins.
+    c.members.guests.forEach(bot)
     c.members.people.forEach(person)
     c.members.bots.forEach(bot)
   }
@@ -156,10 +167,8 @@ export const unknownApprovals = (store: Store, messages: ReadonlyArray<Message>)
   ),
 ]
 
-export const mentionsBot = (store: Store, m: Message) => {
-  const dir = directory(store)
-  return m.mentions.some((x) => dir.get(x.memberId)?.bot === true)
-}
+/** By id, not the directory: a guest Bot mentioned for the first time isn't in the store yet. */
+export const mentionsBot = (_store: Store, m: Message) => m.mentions.some((x) => x.memberId.startsWith("b_"))
 
 export const pendingApprovalsFor = (store: Store, botId: string) =>
   Object.values(store.approvals).filter((a) => a.botId === botId && a.state === "pending")
@@ -261,3 +270,12 @@ export const todoProgress = (todos: ReadonlyArray<{ readonly text: string; reado
   total: todos.length,
   now: todos.find((i) => i.status === "running") ?? todos.find((i) => i.status === "pending"),
 })
+
+/** A live message from a Bot the store can't name (a guest's first reply): the loaded conversation to reload so `members.guests` catches up. */
+export const unknownBotAuthor = (store: Store, event: LiveEvent): string | null => {
+  if (event._tag !== "MessageUpserted") return null
+  const { conversationId, authorId } = event.message
+  return store.conversations[conversationId] && (authorId as string).startsWith("b_") && !directory(store).has(authorId)
+    ? conversationId
+    : null
+}

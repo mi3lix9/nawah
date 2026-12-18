@@ -1,7 +1,7 @@
 // Pure logic for drafts, @mentions and sending. The App's handlers call these
 // and add the Commands; tests call them directly.
 import type { Message } from "@nawah/contracts"
-import { applyLive, overLimit } from "@nawah/client"
+import { applyLive, botWho, overLimit } from "@nawah/client"
 import type { Model, Pending } from "../../app/model.ts"
 import { directory, openConversationId, whoOf } from "../../app/select.ts"
 
@@ -133,6 +133,12 @@ export const draftTarget = (
     if (list.some((m) => m.id === rootId)) return { conversationId, threadRootId: rootId }
   }
   return null
+}
+
+/** Guest Bots loaded for this @query here (`SearchGuests`), as picker rows. */
+export const mentionGuests = (model: Model, conversationId: string, query: string) => {
+  const g = model.ui.mentionGuests
+  return g && g.conversationId === conversationId && g.query === query ? g.bots.map(botWho) : []
 }
 
 export const mentionMembers = (model: Model, conversationId: string) => {

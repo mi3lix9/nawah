@@ -572,6 +572,24 @@ export const ReplyWhenField = (h: H, model: Model, key: string, value: string, c
     onPick: change,
   })
 
+/** Guest mode: who may @mention the Bot where it isn't a member. Bot settings only. */
+const GuestAccessField = (h: H, model: Model, value: string) =>
+  h.div.class("flex flex-col gap-1.5").children(
+    Select(h, {
+      key: "bot.guestAccess",
+      label: t("bot.guestMode"),
+      value,
+      options: [
+        { value: "off", label: t("bot.guestOff") },
+        { value: "groups", label: t("bot.guestGroups") },
+        { value: "everyone", label: t("bot.guestEveryone") },
+      ],
+      ...selectState(model, "bot.guestAccess"),
+      onPick: (value) => Message.ChangedBotSetting({ field: "guestAccess", value }),
+    }),
+    h.p.class("text-xs text-[var(--muted)]").children(t("bot.guestHint")),
+  )
+
 const fieldClass =
   "h-9 w-full rounded-md border border-[var(--rule)] bg-transparent px-3 text-sm font-normal shadow-xs outline-none focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[color-mix(in_srgb,var(--accent)_25%,transparent)]"
 
@@ -616,6 +634,7 @@ export const BotSettingsDialog = (h: H, model: Model, s: Extract<Sheet, { _tag: 
           Message.ChangedBotSetting({ field: "replyIn", value }),
         ),
         ChatModeField(h, s.chatMode, (value) => Message.ChangedBotSetting({ field: "chatMode", value })),
+        GuestAccessField(h, model, s.guestAccess),
         BotRunFields(h, model, {
           connectorId: bot?.connectorId ?? "",
           runtimeMode: s.runtimeMode,

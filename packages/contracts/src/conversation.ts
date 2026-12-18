@@ -23,6 +23,8 @@ export type Conversation = typeof Conversation.Type
 export const ConversationMembers = Schema.Struct({
   people: Schema.Array(PersonWithStatus),
   bots: Schema.Array(BotWithStatus),
+  /** Bots that answered here as guests (not members), so their replies show a name and photo. */
+  guests: Schema.Array(BotWithStatus),
 })
 export type ConversationMembers = typeof ConversationMembers.Type
 

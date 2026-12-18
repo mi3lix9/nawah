@@ -1,6 +1,17 @@
 import type { Approval, HomeRow, Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { approvalClosed, customStatus, homeRowPreview, runningTurn, todoProgress } from "./select.ts"
+import { mentionCandidates } from "./compose.ts"
+import {
+  approvalClosed,
+  botWho,
+  customStatus,
+  directory,
+  homeRowPreview,
+  mentionsBot,
+  runningTurn,
+  todoProgress,
+  unknownBotAuthor,
+} from "./select.ts"
 import { emptyStore, type Store } from "./store.ts"
 
 const reply = (over: Partial<Message>): Message =>
@@ -42,7 +53,7 @@ describe("homeRowPreview", () => {
     ({
       type: "conversation",
       conversation: { id: "c1", kind },
-      members: { people: [{ person: { id: "p_b", displayName: "Badr Hamad" } }], bots: [] },
+      members: { people: [{ person: { id: "p_b", displayName: "Badr Hamad" } }], bots: [], guests: [] },
       lastMessage: lastMessage && { deletedAt: null, streaming: false, ...lastMessage },
     }) as unknown as HomeRow
   const store = { ...emptyStore, me }
@@ -88,5 +99,63 @@ describe("zen bot turns", () => {
     ]
     assert.deepStrictEqual(todoProgress(todos), { done: 1, total: 3, now: todos[1] })
     assert.strictEqual(todoProgress([todos[0]!, todos[2]!]).now, todos[2])
+  })
+})
+
+describe("guest Bots", () => {
+  const bot = (id: string, handle: string, displayName: string) =>
+    ({ bot: { id, handle, displayName, photoUpdatedAt: null }, status: {} }) as never
+  const atlas = bot("b_atlas", "atlas", "Atlas")
+  const helper = bot("b_helper", "helper", "Helper")
+  const store = {
+    ...emptyStore,
+    conversations: {
+      c1: { members: { people: [], bots: [atlas], guests: [helper, bot("b_atlas", "atlas", "Old Atlas")] } },
+    },
+  } as unknown as Store
+  it("directory shows a guest Bot's name; a member copy wins", () => {
+    const dir = directory(store)
+    assert.strictEqual(dir.get("b_helper")?.name, "Helper")
+    assert.strictEqual(dir.get("b_atlas")?.name, "Atlas")
+  })
+  it("mention picker lists members, then guest Bots not already listed, marked guest", () => {
+    const list = mentionCandidates([botWho(atlas)], "", null, [botWho(atlas), botWho(helper)])
+    assert.deepStrictEqual(
+      list.map((w) => [w.handle, w.guest ?? false]),
+      [
+        ["atlas", false],
+        ["helper", true],
+      ],
+    )
+  })
+})
+
+describe("unknownBotAuthor", () => {
+  const bot = (id: string) => ({ bot: { id, handle: id, displayName: id, photoUpdatedAt: null }, status: {} }) as never
+  const store = {
+    ...emptyStore,
+    conversations: { c1: { members: { people: [], bots: [bot("b_member")], guests: [bot("b_guest")] } } },
+  } as unknown as Store
+  const upsert = (conversationId: string, authorId: string) =>
+    ({ _tag: "MessageUpserted", message: { conversationId, authorId } }) as never
+  it("a Bot the store doesn't know, in a loaded conversation, names the conversation to reload", () => {
+    assert.strictEqual(unknownBotAuthor(store, upsert("c1", "b_new")), "c1")
+  })
+  it("known member, known guest, a person, an unloaded conversation, or another event: null", () => {
+    assert.isNull(unknownBotAuthor(store, upsert("c1", "b_member")))
+    assert.isNull(unknownBotAuthor(store, upsert("c1", "b_guest")))
+    assert.isNull(unknownBotAuthor(store, upsert("c1", "p_someone")))
+    assert.isNull(unknownBotAuthor(store, upsert("c2", "b_new")))
+    assert.isNull(unknownBotAuthor(store, { _tag: "Typing" } as never))
+  })
+})
+
+describe("mentionsBot", () => {
+  const mention = (memberId: string) => ({ mentions: [{ memberId, start: 0, end: 4 }] }) as unknown as Message
+  it("a guest Bot this conversation has never seen still counts, so the sender's thread opens", () => {
+    assert.isTrue(mentionsBot(emptyStore, mention("b_guest")))
+  })
+  it("a person does not", () => {
+    assert.isFalse(mentionsBot(emptyStore, mention("p_ann")))
   })
 })

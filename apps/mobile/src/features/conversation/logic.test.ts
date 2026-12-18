@@ -80,7 +80,7 @@ const base: Store = { ...emptyStore, me }
 const botChat = (ownerId: string) =>
   ({
     conversation: { id: "c1", kind: "bot-chat", groupId: null, roomId: null, title: null, createdAt: 0 },
-    members: { people: [me], bots: [bot(ownerId)] },
+    members: { people: [me], bots: [bot(ownerId)], guests: [] },
     lastReadSeq: 0,
   }) as never
 
@@ -226,7 +226,9 @@ describe("words", () => {
   it("typingWords names others, never me", () => {
     const s = {
       ...base,
-      conversations: { c1: { ...(botChat("p_me") as object), members: { people: [me, sara], bots: [] } } as never },
+      conversations: {
+        c1: { ...(botChat("p_me") as object), members: { people: [me, sara], bots: [], guests: [] } } as never,
+      },
       typing: { c1: { p_me: 1, p_sara: 1 } },
     }
     expect(typingWords(s, "c1")).toBe("Sara is typing…")
@@ -238,7 +240,10 @@ describe("words", () => {
 
   it("placeholderFor and alsoSendLabel match the web", () => {
     expect(placeholderFor(base, botChat("p_me"))).toBe("Ask Atlas to do something…")
-    const chat = { conversation: { id: "c2", kind: "chat" }, members: { people: [me, sara], bots: [] } } as never
+    const chat = {
+      conversation: { id: "c2", kind: "chat" },
+      members: { people: [me, sara], bots: [], guests: [] },
+    } as never
     expect(placeholderFor(base, chat)).toBe("Message Sara Haddad")
     expect(alsoSendLabel("room")).toBe("Also send to room")
     expect(alsoSendLabel("chat")).toBe("Also send to chat")
@@ -303,7 +308,10 @@ describe("Bots", () => {
       ...base,
       me: sara,
       conversations: {
-        c1: { ...(botChat("p_me") as object), members: { people: [me, sara], bots: [bot("p_me")] } } as never,
+        c1: {
+          ...(botChat("p_me") as object),
+          members: { people: [me, sara], bots: [bot("p_me")], guests: [] },
+        } as never,
       },
     }
     expect(approvalCard(other, card)).toMatchObject({
@@ -389,7 +397,7 @@ describe("reply quote", () => {
   const store: Store = {
     ...base,
     conversations: {
-      c2: { conversation: { id: "c2", kind: "chat" }, members: { people: [me, sara], bots: [] } } as never,
+      c2: { conversation: { id: "c2", kind: "chat" }, members: { people: [me, sara], bots: [], guests: [] } } as never,
     },
   }
   it("squeezes the excerpt to one line", () => {

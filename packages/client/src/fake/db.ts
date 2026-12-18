@@ -173,6 +173,10 @@ export class FakeDb {
     return {
       people: ids.filter((m) => m.startsWith("p_")).map((m) => this.personWithStatus(m)),
       bots: ids.filter((m) => m.startsWith("b_") && this.bots.has(m)).map((m) => this.botWithStatus(m)),
+      // Bots that wrote here without being members: guests.
+      guests: [...new Set((this.messages.get(conversationId) ?? []).map((m) => m.authorId as string))]
+        .filter((m) => this.bots.has(m) && !ids.includes(m))
+        .map((m) => this.botWithStatus(m)),
     }
   }
 
@@ -196,7 +200,7 @@ export class FakeDb {
     for (const c of this.conversations.values()) {
       if (c.kind === "room" || !this.participants.get(c.id)?.has(this.meId)) continue
       const all = this.membersOf(c.id)
-      const members = { people: all.people.filter((p) => p.person.id !== this.meId), bots: all.bots }
+      const members = { ...all, people: all.people.filter((p) => p.person.id !== this.meId) }
       const flow = this.mainFlow(c.id)
       rows.push({
         type: "conversation",
@@ -1028,6 +1032,7 @@ export class FakeDb {
     return {
       people: ids.filter((m) => m.startsWith("p_")).map((m) => this.personWithStatus(m)),
       bots: ids.filter((m) => this.bots.has(m)).map((m) => this.botWithStatus(m)),
+      guests: [],
     }
   }
 
@@ -1508,6 +1513,7 @@ export class FakeDb {
     displayName: string
     replyIn: Bot["replyIn"]
     chatMode?: Bot["chatMode"] | undefined
+    guestAccess?: Bot["guestAccess"] | undefined
     runtimeMode: RuntimeMode
     model: ModelSelection | null
   }) {
@@ -1526,6 +1532,7 @@ export class FakeDb {
       t3ProjectName: project.name,
       replyIn: input.replyIn,
       chatMode: input.chatMode ?? "threads",
+      guestAccess: input.guestAccess ?? "off",
       runtimeMode: input.runtimeMode,
       model: input.model,
       photoUpdatedAt: null,
@@ -1543,9 +1550,18 @@ export class FakeDb {
     runtimeMode: RuntimeMode,
     model: ModelSelection | null,
     chatMode?: Bot["chatMode"],
+    guestAccess?: Bot["guestAccess"],
   ) {
     const bot = this.ownBot(botId)
-    const next = { ...bot, displayName, replyIn, runtimeMode, model, chatMode: chatMode ?? bot.chatMode }
+    const next = {
+      ...bot,
+      displayName,
+      replyIn,
+      runtimeMode,
+      model,
+      chatMode: chatMode ?? bot.chatMode,
+      guestAccess: guestAccess ?? bot.guestAccess,
+    }
     this.bots.set(botId, next)
     return next
   }
@@ -1564,6 +1580,21 @@ export class FakeDb {
 
   botsList() {
     return [...this.bots.values()].filter((b) => b.ownerId === this.meId).map((b) => this.botWithStatus(b.id))
+  }
+
+  /** Bots I may @mention as guests here: not members, guest mode on (and, for "groups", their owner shares a Group with me). */
+  guestBots(conversationId: string, query: string, limit: number) {
+    this.conversation(conversationId)
+    const parts = this.participants.get(conversationId)!
+    const groupsOf = (who: string) => new Set(this.members.filter((m) => m.memberId === who).map((m) => m.groupId))
+    const mine = groupsOf(this.meId)
+    const q = query.toLowerCase()
+    return [...this.bots.values()]
+      .filter((b) => !parts.has(b.id) && b.guestAccess !== "off")
+      .filter((b) => b.guestAccess === "everyone" || [...groupsOf(b.ownerId)].some((g) => mine.has(g)))
+      .filter((b) => b.handle.startsWith(q) || b.displayName.toLowerCase().startsWith(q))
+      .slice(0, limit)
+      .map((b) => this.botWithStatus(b.id))
   }
 
   search(query: string, limit: number) {
@@ -1649,6 +1680,7 @@ export class FakeDb {
         t3ProjectName: project,
         replyIn: "mention",
         chatMode: "threads",
+        guestAccess: "off",
         runtimeMode: "auto",
         model: null,
         photoUpdatedAt: null,

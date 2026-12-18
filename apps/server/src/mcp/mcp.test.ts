@@ -4,8 +4,9 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
 import { botWorld, makeConnector, until, waitFor } from "../../test/bots.ts"
-import { person, send, TestApp } from "../../test/support.ts"
+import { groupWith, person, send, TestApp } from "../../test/support.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
+import { BotService } from "../bots/BotService.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { authenticate, handleMcp } from "./mcp.ts"
 import { BOT_ENDPOINTS, botTools } from "./tools.ts"
@@ -131,6 +132,46 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
         conversationId: w.secret.conversationId,
         body: "hi",
         clientId: "mcp-test-0002",
+        threadRootId: null,
+        alsoSentToRoom: false,
+      })
+      expect(post.isError).toBe(true)
+    }),
+  )
+
+  it.effect("during a guest turn the Bot's tools cannot read or write the conversation it was summoned in", () =>
+    Effect.gen(function* () {
+      const w = yield* botWorld()
+      const sql = yield* SqlClient.SqlClient
+      yield* (yield* BotService).update(w.owner.id, w.bot.id, {
+        displayName: w.bot.displayName,
+        replyIn: w.bot.replyIn,
+        runtimeMode: w.bot.runtimeMode,
+        model: w.bot.model,
+        guestAccess: "everyone",
+      })
+      const { people, rooms } = yield* groupWith(["cat", "dan"])
+      const cid = rooms[0]!.conversationId
+      yield* send(people[0]!.id, cid, `@${w.bot.handle} hello`)
+      yield* until(
+        () => w.fake.starts().length,
+        (n) => n === 1,
+      )
+      const [row] = yield* waitFor(
+        sql<{ t3ThreadId: string | null }>`SELECT t3_thread_id FROM bot_turns WHERE bot_id = ${w.bot.id}`,
+        (rows) => rows[0]?.t3ThreadId != null,
+      )
+      const t3 = row!.t3ThreadId!
+      const read = yield* call(w.token, t3, "messages_list", { conversationId: cid, beforeSeq: null, limit: 20 })
+      expect(read).toMatchObject({ isError: true })
+      expect(read.text).toMatch(/Forbidden/)
+      const get = yield* call(w.token, t3, "conversations_get", { conversationId: cid })
+      expect(get).toMatchObject({ isError: true })
+      expect(get.text).toMatch(/Forbidden/)
+      const post = yield* call(w.token, t3, "messages_send", {
+        conversationId: cid,
+        body: "hi",
+        clientId: "mcp-guest-0001",
         threadRootId: null,
         alsoSentToRoom: false,
       })

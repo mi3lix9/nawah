@@ -38,6 +38,7 @@ const atlasIn = (chatMode: "threads" | "single") =>
       runtimeMode: "auto",
       model: null,
       chatMode,
+      guestAccess: "off",
       photoUpdatedAt: null,
     },
     status: { botId: "b_atlas", state: "idle", detail: null },
@@ -101,7 +102,7 @@ const world = (
       conversations: {
         c_bot: {
           conversation: { id: "c_bot", kind: "bot-chat", roomId: null, groupId: null, botId: "b_atlas", title: null },
-          members: { people: [ali], bots: [atlas] },
+          members: { people: [ali], bots: [atlas], guests: [] },
           lastReadSeq: 9,
         } as never,
       },
@@ -342,6 +343,7 @@ describe("Bot settings: chat mode", () => {
           displayName: "Atlas",
           replyIn: "mention",
           chatMode: "single",
+          guestAccess: "off",
           runtimeMode: "auto",
           model: null,
         }),

@@ -8,6 +8,7 @@ import {
   ConnectorLink,
   ConversationMembers,
   Group,
+  GuestAccess,
   HomeRow,
   InboxItem,
   Invite,
@@ -183,6 +184,7 @@ const ConversationMessages = {
   LoadedOlder: { conversationId: Schema.String, messages: Schema.Array(ChatMessage) },
   LoadedThread: { root: ChatMessage, replies: Schema.Array(ChatMessage), subscribed: Schema.Boolean },
   ChangedDraft: { key: Schema.String, value: Schema.String },
+  LoadedGuests: { conversationId: Schema.String, query: Schema.String, bots: Schema.Array(BotWithStatus) },
   PressedComposerKey: { key: Schema.String, draftKey: Schema.String },
   PickedMention: { draftKey: Schema.String, handle: Schema.String },
   SelectedDraft: { key: Schema.String, start: Schema.Number, end: Schema.Number, x: Schema.Number, y: Schema.Number },
@@ -374,7 +376,7 @@ const MeMessages = {
   Revoked: {},
   ClickedBotSettings: { botId: Schema.String },
   ChangedBotSetting: {
-    field: Schema.Literals(["displayName", "replyIn", "chatMode", "runtimeMode", "model"]),
+    field: Schema.Literals(["displayName", "replyIn", "chatMode", "guestAccess", "runtimeMode", "model"]),
     value: Schema.String,
   },
   SubmittedBotSettings: {},
@@ -438,3 +440,4 @@ export const Message = UiSchema.TaggedEnum({
 export type Message = typeof Message.Type
 
 export const replyInValue = (v: string): ReplyIn => (v === "mention-or-reply" ? "mention-or-reply" : "mention")
+export const guestAccessValue = (v: string): GuestAccess => (v === "groups" || v === "everyone" ? v : "off")

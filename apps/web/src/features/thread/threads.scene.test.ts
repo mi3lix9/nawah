@@ -86,7 +86,7 @@ const team = (o: { role?: "owner" | "admin" | "member"; ui?: Partial<Model["ui"]
       conversations: {
         c1: {
           conversation: { id: "c1", kind: "room", roomId: "r1", groupId: "g1", botId: null, createdAt: 0 },
-          members: { people: [ali, mama], bots: [] },
+          members: { people: [ali, mama], bots: [], guests: [] },
           lastReadSeq: 99,
           receipts: [],
         } as never,

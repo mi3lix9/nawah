@@ -8,7 +8,7 @@ import { Bot } from "./Bot.ts"
 
 /**
  * After a send commits, wakes the Bots it is for (SPEC §8.1, §18.3). No permission check: any member of
- * a conversation may mention a Bot in it. A Bot's own messages, and any other Bot's, never trigger one.
+ * a conversation may mention a Bot in it. A Bot's own messages, and any other Bot's, never trigger one. A guest Bot (not a member) answers only a mention.
  */
 export const BotMessageHooks = Layer.effect(
   MessageHooks,
@@ -46,7 +46,8 @@ export const BotMessageHooks = Layer.effect(
           const rows = yield* sql<{ authorId: string }>`
             SELECT DISTINCT m.author_id FROM messages m JOIN bots b ON b.id = m.author_id
             WHERE (m.thread_root_id = ${message.threadRootId} OR m.id = ${message.threadRootId})
-              AND m.kind = 'bot-reply' AND b.reply_in = 'mention-or-reply'`
+              AND m.kind = 'bot-reply' AND b.reply_in = 'mention-or-reply'
+              AND EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = ${message.conversationId} AND p.member_id = b.id)`
           for (const r of rows) targets.add(r.authorId)
         }
         yield* Effect.forEach(

@@ -93,6 +93,7 @@ describe("Group settings members", () => {
   const members: ConversationMembers = {
     people: [person("p_sara", "Sara"), person("p_admin", "Ali"), person("p_owner", "Noor")],
     bots: [bot("b_atlas", "Atlas")],
+    guests: [],
   }
   const roles = [
     { memberId: "p_sara", role: "member" },
@@ -112,6 +113,7 @@ describe("Group settings members", () => {
     const more: ConversationMembers = {
       people: [...members.people, person("p_zed", "Zed"), person("p_away", "Bo")],
       bots: [bot("b_z", "Zeta"), bot("b_atlas", "Atlas")],
+      guests: [],
     }
     const presence = { p_owner: "offline", p_admin: "dnd", p_sara: "dnd", p_zed: "online", p_away: "away" } as const
     const sections = memberSections(more, roles, (p) => presence[p.person.id as keyof typeof presence])
@@ -124,7 +126,7 @@ describe("Group settings members", () => {
         ["bots", ["b_atlas", "b_z"]],
       ],
     )
-    expect(memberSections({ people: [], bots: [] }, roles, () => "online")).toEqual([])
+    expect(memberSections({ people: [], bots: [], guests: [] }, roles, () => "online")).toEqual([])
   })
 })
 
