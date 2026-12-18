@@ -1,7 +1,16 @@
 import type { Approval, HomeRow, Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { mentionCandidates } from "./compose.ts"
-import { approvalClosed, botWho, customStatus, directory, homeRowPreview, runningTurn, todoProgress } from "./select.ts"
+import {
+  approvalClosed,
+  botWho,
+  customStatus,
+  directory,
+  homeRowPreview,
+  runningTurn,
+  todoProgress,
+  unknownBotAuthor,
+} from "./select.ts"
 import { emptyStore, type Store } from "./store.ts"
 
 const reply = (over: Partial<Message>): Message =>
@@ -117,5 +126,25 @@ describe("guest Bots", () => {
         ["helper", true],
       ],
     )
+  })
+})
+
+describe("unknownBotAuthor", () => {
+  const bot = (id: string) => ({ bot: { id, handle: id, displayName: id, photoUpdatedAt: null }, status: {} }) as never
+  const store = {
+    ...emptyStore,
+    conversations: { c1: { members: { people: [], bots: [bot("b_member")], guests: [bot("b_guest")] } } },
+  } as unknown as Store
+  const upsert = (conversationId: string, authorId: string) =>
+    ({ _tag: "MessageUpserted", message: { conversationId, authorId } }) as never
+  it("a Bot the store doesn't know, in a loaded conversation, names the conversation to reload", () => {
+    assert.strictEqual(unknownBotAuthor(store, upsert("c1", "b_new")), "c1")
+  })
+  it("known member, known guest, a person, an unloaded conversation, or another event: null", () => {
+    assert.isNull(unknownBotAuthor(store, upsert("c1", "b_member")))
+    assert.isNull(unknownBotAuthor(store, upsert("c1", "b_guest")))
+    assert.isNull(unknownBotAuthor(store, upsert("c1", "p_someone")))
+    assert.isNull(unknownBotAuthor(store, upsert("c2", "b_new")))
+    assert.isNull(unknownBotAuthor(store, { _tag: "Typing" } as never))
   })
 })

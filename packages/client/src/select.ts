@@ -1,5 +1,13 @@
 // Derived data for views on any platform (web, phone). Pure, no DOM.
-import type { BotWithStatus, CustomStatus, HomeRow, Message, PersonWithStatus, Presence } from "@nawah/contracts"
+import type {
+  BotWithStatus,
+  CustomStatus,
+  HomeRow,
+  LiveEvent,
+  Message,
+  PersonWithStatus,
+  Presence,
+} from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { colorFor, type Dot } from "@nawah/ui/names"
 import { tClient } from "./messages.ts"
@@ -264,3 +272,12 @@ export const todoProgress = (todos: ReadonlyArray<{ readonly text: string; reado
   total: todos.length,
   now: todos.find((i) => i.status === "running") ?? todos.find((i) => i.status === "pending"),
 })
+
+/** A live message from a Bot the store can't name (a guest's first reply): the loaded conversation to reload so `members.guests` catches up. */
+export const unknownBotAuthor = (store: Store, event: LiveEvent): string | null => {
+  if (event._tag !== "MessageUpserted") return null
+  const { conversationId, authorId } = event.message
+  return store.conversations[conversationId] && (authorId as string).startsWith("b_") && !directory(store).has(authorId)
+    ? conversationId
+    : null
+}

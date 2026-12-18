@@ -519,6 +519,25 @@ describe("new members (QA: tabs said Someone with a stale count)", () => {
   })
 })
 
+describe("a guest Bot's first live reply", () => {
+  it("reloads the loaded conversation so its name and photo arrive", () => {
+    const s = signedIn(AppRoute.Home(), (m) => ({
+      ...m,
+      store: { ...m.store, conversations: { c_room: roomView("c_room") } },
+    }))
+    const message = {
+      id: "m_g",
+      conversationId: "c_room",
+      authorId: "b_guest",
+      threadRootId: null,
+      mentions: [],
+      replyTo: null,
+    } as never
+    s.send(Message.ReceivedEvent({ event: { _tag: "MessageUpserted", message } }))
+    s.expectHas(C.OpenConversation)
+  })
+})
+
 describe("revoking a computer asks first (QA)", () => {
   it("Revoke opens a confirm sheet; only Confirm revokes", () => {
     const s = signedIn(AppRoute.Me()).send(Message.ClickedRevoke({ connectorId: "k1" }))

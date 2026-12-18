@@ -25,6 +25,7 @@ import {
   type ApiTag,
   applyBootstrap,
   applyLive,
+  unknownBotAuthor,
   bootstrap,
   chunks,
   describeFailure,
@@ -153,7 +154,10 @@ export const makeSession = (o: {
           return o.onEnded()
         case "Event": {
           const event = signal.event
+          // A guest Bot's first reply: reload the conversation so its name and photo arrive.
+          const guestIn = unknownBotAuthor(state.store, event)
           update((s) => applyLive(s, event, { openConversationId }))
+          if (guestIn) void preload(guestIn).catch(() => {})
           const mark = ackFor(event, state.store)
           if (mark) ack(mark)
           if (event._tag === "Typing") {

@@ -33,6 +33,7 @@ export {
   todoProgress,
   typeAnswer,
   unknownApprovals,
+  unknownBotAuthor,
   unreadConversations,
   whoOf,
   type MentionCandidate,

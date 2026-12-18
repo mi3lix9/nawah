@@ -115,6 +115,7 @@ import {
   timeLabel,
   typeAnswer,
   unknownApprovals,
+  unknownBotAuthor,
   whoOf,
 } from "./select.ts"
 
@@ -738,6 +739,9 @@ export const App = Html.component({
       if (event._tag === "ThreadDeleted" && event.rootMessageId === openThread)
         model = { ...model, ui: { ...model.ui, threadRootId: null, threadMenu: false, threadRename: null } }
       if (event._tag === "GroupChanged") cmds.push(...followRooms(open, model))
+      // A guest Bot's first reply: reload the conversation so its name and photo arrive (the store knows it after).
+      const guestIn = unknownBotAuthor($.model.store, event)
+      if (guestIn) cmds.push(C.OpenConversation.make({ conversationId: guestIn }))
       if (event._tag === "MemberChanged") {
         // Conversation members aren't in the event: reload the Group's loaded rooms so names and counts catch up.
         const rooms = model.store.groups[event.member.groupId]?.rooms ?? []
