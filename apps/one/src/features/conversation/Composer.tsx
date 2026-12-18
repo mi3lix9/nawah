@@ -409,7 +409,10 @@ export const Composer = (p: ComposerProps) => {
                 <AlsoSend label={alsoSend} />
               </div>
             ) : null}
-            <span className="text-xs text-[var(--muted)]">{t("cmdEnterToSend")}</span>
+            {/* A keyboard shortcut: phones have no ⌘. */}
+            {process.env.ONE_PLATFORM === "web" ? (
+              <span className="text-xs text-[var(--muted)]">{t("cmdEnterToSend")}</span>
+            ) : null}
             {send}
           </div>
         </>

@@ -2,7 +2,11 @@
 // (backend.ts); the web is fixed to its origin (backend.web.ts).
 export type Server =
   | { readonly kind: "demo" }
-  | { readonly kind: "real"; readonly url: string; /** From `/api/info`; null when the server has none. */ readonly name: string | null }
+  | {
+      readonly kind: "real"
+      readonly url: string
+      /** From `/api/info`; null when the server has none. */ readonly name: string | null
+    }
 
 export const demo: Server = { kind: "demo" }
 

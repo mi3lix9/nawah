@@ -288,8 +288,18 @@ export const MessageRow = (p: MessageRowProps) => {
           </div>
         ) : null}
         {menu ? (
-          <MessageMenu m={m} store={store} pane={pane} mine={mine} act={act}>
-            <div className={columnClass}>{column}</div>
+          // The menu's trigger box is the row's flex item, so it is the column (a wrapper around it would let the
+          // column's % width limit resolve against the unwrapped text: long bubbles ran off screen on Android).
+          // The web's trigger box is a wrapper, so there the column keeps its own element.
+          <MessageMenu
+            m={m}
+            store={store}
+            pane={pane}
+            mine={mine}
+            act={act}
+            className={process.env.ONE_PLATFORM === "web" ? undefined : columnClass}
+          >
+            {process.env.ONE_PLATFORM === "web" ? <div className={columnClass}>{column}</div> : column}
           </MessageMenu>
         ) : (
           <div className={columnClass}>{column}</div>

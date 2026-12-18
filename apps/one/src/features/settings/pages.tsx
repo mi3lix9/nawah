@@ -412,7 +412,15 @@ export const SecurityPage = () => {
           <SettingsRow
             lead={<Tile icon="globe" color="#0ea5e9" />}
             label={serverLabel(server)}
-            sub={server?.kind === "real" ? (server.name ? <span dir="ltr">{hostOf(server.url)}</span> : undefined) : t("server.demoAbout")}
+            sub={
+              server?.kind === "real" ? (
+                server.name ? (
+                  <span dir="ltr">{hostOf(server.url)}</span>
+                ) : undefined
+              ) : (
+                t("server.demoAbout")
+              )
+            }
             ariaLabel={t("server.change")}
             onClick={() => setServerOpen(true)}
             chevron="always"

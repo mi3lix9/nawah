@@ -443,11 +443,14 @@ export const AuthView = () => {
     )
   }
 
+  // The sheet stays outside the scrolling <main>: on Android, opening it inside scrolled main sideways.
   return (
-    <main className="flex h-full flex-1 items-stretch justify-center overflow-y-auto bg-[var(--surface)] md:items-center md:p-4">
-      {body}
+    <>
+      <main className="flex h-full flex-1 items-stretch justify-center overflow-y-auto bg-[var(--surface)] md:items-center md:p-4">
+        {body}
+      </main>
       {serverOpen ? <ServerSheet open onClose={() => setServerOpen(false)} /> : null}
-    </main>
+    </>
   )
 }
 

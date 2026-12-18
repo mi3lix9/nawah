@@ -62,6 +62,7 @@ export const MessageMenu = ({
   pane,
   mine,
   act,
+  className,
   children,
 }: {
   m: Message
@@ -69,6 +70,8 @@ export const MessageMenu = ({
   pane: Pane
   mine: boolean
   act: MessageActions
+  /** The trigger box's class: it is the row's flex item, so the bubble column's width limit goes on it. */
+  className?: string
   children: ReactNode
 }) => {
   const inThread = pane === "thread"
@@ -159,6 +162,7 @@ export const MessageMenu = ({
     <>
       <ContextMenu
         label={t("body.actions")}
+        className={className}
         open={open}
         onOpenChange={(o) => {
           if (o && readBy && drawn) loadReceipts()
@@ -185,7 +189,8 @@ export const MessageMenu = ({
                 <div
                   role="group"
                   aria-label={t("moreReactions")}
-                  className="flex h-80 w-[min(calc(100vw-16px),360px)] flex-col overflow-hidden rounded-2xl"
+                  // Android draws no menu card when there are no items, so the picker brings its own.
+                  className={`flex h-80 w-[min(calc(100vw-16px),360px)] flex-col overflow-hidden rounded-2xl ${process.env.ONE_PLATFORM === "android" ? frosted : ""}`}
                 >
                   <EmojiPicker recent={recent} onPick={(c) => react(c, true)} />
                 </div>

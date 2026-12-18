@@ -487,7 +487,7 @@ const WallpaperSection = ({ scheme }: { scheme: Scheme }) => {
         ) : (
           <>
             <Line name={t("pattern")}>
-              <div role="radiogroup" aria-label={t("pattern")} className="flex flex-wrap gap-1.5">
+              <div role="radiogroup" aria-label={t("pattern")} className="flex max-w-full flex-wrap gap-1.5">
                 {chip(null)}
                 {PATTERN_IDS.map(chip)}
               </div>

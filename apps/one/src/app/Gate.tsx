@@ -13,12 +13,14 @@ export const Gate = ({ children }: { children: ReactNode }) => {
         {t("starting")}
       </div>
     )
-  // Android: no native header out here, so the auth screens pad themselves clear of the system bars.
+  // Android: no native header out here, so the auth screens pad themselves clear of the system bars (the web needs no wrapper).
   if (boot === "signed-out")
-    return (
+    return insets ? (
       <div className="flex min-h-0 flex-1 flex-col" style={insets}>
         <AuthView />
       </div>
+    ) : (
+      <AuthView />
     )
   return <SignedIn>{children}</SignedIn>
 }

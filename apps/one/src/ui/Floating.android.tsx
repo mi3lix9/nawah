@@ -32,7 +32,8 @@ export function OverlayScope({ children }: { children: ReactNode }) {
       {children}
       {/* Measures the host's box; empty and untouchable, so it never takes a tap. */}
       <div ref={box} className="pointer-events-none absolute inset-0" />
-      <PortalHost name={name} style={{ position: "absolute", inset: 0 }} />
+      {/* Over the sheet's sticky headers (z-10), which would otherwise paint over a drawn menu. */}
+      <PortalHost name={name} style={{ position: "absolute", inset: 0, zIndex: 20 }} />
     </Scope.Provider>
   )
 }
