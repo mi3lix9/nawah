@@ -34,7 +34,7 @@ export const GroupMenuButton = ({ groupId }: { groupId: string }) => (
     hitSlop={8}
     onPress={() => router.push(`/g/${groupId}/menu`)}
   >
-    <Icon name="chevronDown" size={22} />
+    <Icon name="more" size={20} />
   </Pressable>
 )
 

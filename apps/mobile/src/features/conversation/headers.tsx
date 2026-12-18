@@ -1,43 +1,96 @@
 // Screen headers, as the web's phone layout draws them: back, avatar, title, a second line.
-import { botStateWords, customOf, presenceOf, presenceWords, sameId, type ConversationView } from "@nawah/client"
+import {
+  botStateWords,
+  customOf,
+  type GroupView,
+  presenceOf,
+  presenceWords,
+  sameId,
+  type ConversationView,
+} from "@nawah/client"
+import type { BotWithStatus } from "@nawah/contracts"
+import type { Room } from "@nawah/contracts"
 import { router } from "expo-router"
-import { type ReactNode, useState } from "react"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { type ReactNode, useRef, useState } from "react"
+import { Pressable, StyleSheet, Text, View, type ViewInstance } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { BotBadge, Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
-import { MemberAvatar } from "../photo/photo.tsx"
+import { GroupAvatar, MemberAvatar } from "../photo/photo.tsx"
+import { groupTitles } from "../group/logic.ts"
 import { useColors } from "../../theme.ts"
 import { useActions } from "./hooks.ts"
+import { glass } from "./motion.tsx"
 import { selectionStore, useSelection } from "./local.ts"
 import { botChatStop } from "./logic.ts"
 
-/** `where`: the flow under it (a conversation id, or `t:<rootId>`), whose message selection takes its place. */
-export const Header = ({ where, children }: { where: string; children: ReactNode }) => {
+/** Goes back, or home when there's nothing to go back to. */
+const goBack = () => (router.canGoBack() ? router.back() : router.replace("/"))
+
+/**
+ * A chat's header, floating over the wallpaper: Back as its own glass circle, then one joined glass bar (avatar,
+ * titles, actions). `where`: the flow under it (a conversation id, or `t:<rootId>`), whose message selection takes
+ * its place (Cancel in the circle, "N selected" in the bar). The status bar inset is added only when the header
+ * really sits at the window's top (not inside a pane under something else). `onBack` null: no Back (a pane).
+ */
+export const Header = ({
+  where,
+  children,
+  onBack = goBack,
+  onThreads = null,
+}: {
+  where: string
+  children: ReactNode
+  onBack?: (() => void) | null
+  /** A Bot's threads drawer: a round capsule of its own after the bar (web `DrawerButton`). */
+  onThreads?: (() => void) | null
+}) => {
   const c = useColors()
-  const top = useSafeAreaInsets().top
+  const inset = useSafeAreaInsets().top
+  const [atTop, setAtTop] = useState(true)
+  const box = useRef<ViewInstance>(null)
   const selected = useSelection(where)
-  // Selecting messages (SPEC decision 13): Cancel and "N selected" take the header's place.
-  if (selected)
-    return (
-      <View style={[s.header, s.selecting, { paddingTop: top + 8, borderColor: c.rule, backgroundColor: c.bg }]}>
-        <SelectionCancel />
-        <SelectionTitle count={selected.length} />
-      </View>
-    )
   return (
-    <View style={[s.header, { paddingTop: top + 8, borderColor: c.rule, backgroundColor: c.bg }]}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t("common.back")}
-        hitSlop={8}
-        onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-        style={({ pressed }) => [s.back, pressed && { backgroundColor: c.hover }]}
-      >
-        <Icon name="back" size={22} color={c.ink} />
-      </Pressable>
-      {children}
+    <View
+      ref={box}
+      onLayout={() => box.current?.measureInWindow((_x, y) => setAtTop(y < inset))}
+      style={[s.header, { paddingTop: (atTop ? inset : 0) + 8 }]}
+    >
+      {selected ? (
+        <>
+          <SelectionCancel />
+          <View style={[s.bar, glass(c)]}>
+            <SelectionTitle count={selected.length} />
+          </View>
+        </>
+      ) : (
+        <>
+          {onBack ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("common.back")}
+              hitSlop={6}
+              onPress={onBack}
+              style={({ pressed }) => [s.circle, glass(c), pressed && { opacity: 0.7 }]}
+            >
+              <Icon name="back" size={20} color={c.ink} />
+            </Pressable>
+          ) : null}
+          <View style={[s.bar, glass(c)]}>{children}</View>
+          {onThreads ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("header.threads")}
+              hitSlop={6}
+              onPress={onThreads}
+              style={({ pressed }) => [s.circle, glass(c), pressed && { opacity: 0.7 }]}
+            >
+              <Icon name="sidebar" size={20} color={c.ink} />
+            </Pressable>
+          ) : null}
+        </>
+      )}
     </View>
   )
 }
@@ -51,7 +104,7 @@ export const SelectionCancel = () => {
       accessibilityLabel={t("select.cancel")}
       hitSlop={8}
       onPress={() => selectionStore.end()}
-      style={({ pressed }) => [s.back, pressed && { backgroundColor: c.hover }]}
+      style={({ pressed }) => [s.circle, glass(c), pressed && { opacity: 0.7 }]}
     >
       <Icon name="close" size={22} color={c.ink} />
     </Pressable>
@@ -97,15 +150,30 @@ const Titles = ({
 }
 
 /** Chat header (a room has its own screen, a Bot chat its own header). */
-export const ConversationHeader = ({ view }: { view: ConversationView | undefined }) => {
+export const ConversationHeader = ({
+  view,
+  onBack: back,
+  hideBack = false,
+}: {
+  view: ConversationView | undefined
+  /** null, or `hideBack`: no Back (in a pane beside the chat list). */
+  onBack?: (() => void) | null
+  hideBack?: boolean
+}) => {
   const { store } = useSessionState()
+  const onBack = hideBack ? null : back
   const where = view?.conversation.id ?? ""
-  if (view?.conversation.kind !== "chat") return <Header where={where}>{null}</Header>
+  if (view?.conversation.kind !== "chat")
+    return (
+      <Header where={where} onBack={onBack}>
+        {null}
+      </Header>
+    )
   const other = view.members.people.find((p) => !sameId(p.person.id, store.me?.person.id))
   const presence = other ? presenceOf(store, other) : "offline"
   const custom = other ? customOf(store, other) : null
   return (
-    <Header where={where}>
+    <Header where={where} onBack={onBack}>
       {other ? (
         <MemberAvatar
           member={other.person}
@@ -125,41 +193,105 @@ export const ConversationHeader = ({ view }: { view: ConversationView | undefine
   )
 }
 
-/** Bot chat header: state in words, where it runs, New thread, and Stop while it works. */
-export const BotHeader = ({ view, onNewThread }: { view: ConversationView; onNewThread: () => void }) => {
+/**
+ * A room's header on a phone, the web's: the room (its icon in a round tile, its name, "Group · topic"), and Members.
+ * A one-room Group shows the Group instead. The title opens the Group menu.
+ */
+export const RoomHeader = ({ view, room }: { view: GroupView; room: Room }) => {
+  const c = useColors()
+  const single = view.rooms.length === 1
+  const titles = groupTitles(view, room)
+  const members = useSessionState().store.conversations[room.conversationId]?.members
+  // Web `MembersButton`: people and Bots.
+  const people = (members?.people.length ?? 0) + (members?.bots.length ?? 0)
+  return (
+    <Header where={room.conversationId}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("group.menu")}
+        onPress={() => router.push(`/g/${view.group.id}/menu`)}
+        style={[s.titles, s.line, s.titleButton]}
+      >
+        {single ? (
+          <GroupAvatar group={view.group} size={40} />
+        ) : (
+          <View style={[s.roomTile, { backgroundColor: c.surface2 }]}>
+            {room.icon ? <Text style={s.roomIcon}>{room.icon}</Text> : <Icon name="hash" size={20} color={c.muted} />}
+          </View>
+        )}
+        <Titles
+          title={single ? titles.title : room.name}
+          sub={single ? titles.sub : [view.group.name, room.topic].filter(Boolean).join(" · ")}
+        />
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("group.members", { count: people })}
+        onPress={() => router.push(`/g/${view.group.id}/settings`)}
+        style={({ pressed }) => [s.members, pressed && { backgroundColor: c.hover }]}
+      >
+        <Icon name="users" size={20} color={c.ink2} />
+        <Text style={[s.count, { color: c.ink2 }]}>{people}</Text>
+      </Pressable>
+    </Header>
+  )
+}
+
+/** Bot chat header: its state and where it runs, the threads drawer, New thread, and Stop while it works. */
+export const BotHeader = ({
+  view,
+  onNewThread,
+  onThreads = null,
+  onBack: back,
+  hideBack = false,
+}: {
+  view: ConversationView
+  onNewThread: () => void
+  /** A threads-mode Bot: opens its threads (Telegram's topics button). */
+  onThreads?: (() => void) | null
+  /** null, or `hideBack`: no Back (in a pane beside the chat list). */
+  onBack?: (() => void) | null
+  hideBack?: boolean
+}) => {
+  const onBack = hideBack ? null : back
   const c = useColors()
   const { store } = useSessionState()
   const actions = useActions()
   const b = view.members.bots[0]
-  if (!b) return <Header where={view.conversation.id}>{null}</Header>
+  if (!b)
+    return (
+      <Header where={view.conversation.id} onBack={onBack}>
+        {null}
+      </Header>
+    )
   const status = store.botStatus[b.bot.id] ?? b.status
   const mine = sameId(b.bot.ownerId, store.me?.person.id)
   const machine = store.connectors.find((k) => k.id === b.bot.connectorId)?.name ?? t("common.ownersComputer")
   const stop = botChatStop(store, view)
-  const stateColor = { working: c.accent, "needs-you": c.warn, off: c.muted, idle: c.ok }[status.state] ?? c.muted
   return (
-    <Header where={view.conversation.id}>
-      <MemberAvatar member={b.bot} name={b.bot.displayName} color="#4f46e5" bot size={44} dot={status.state} />
-      <View style={s.titles}>
+    <Header where={view.conversation.id} onBack={onBack} onThreads={onThreads}>
+      <MemberAvatar member={b.bot} name={b.bot.displayName} color="#4f46e5" bot size={40} dot={status.state} />
+      <View
+        style={s.titles}
+        accessible
+        accessibilityLabel={t("header.botLine", {
+          made: mine ? t("header.madeByYou") : t("header.madeByOwner"),
+          machine,
+          project: b.bot.t3ProjectName,
+        })}
+      >
         <View style={s.line}>
           <Text accessibilityRole="header" numberOfLines={1} style={[s.title, { color: c.ink }]}>
             {b.bot.displayName}
           </Text>
           <BotBadge />
         </View>
-        <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[s.state, { color: stateColor }]}>
+        <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[s.sub, { color: c.muted }]}>
           {botStateWords(status.state, status.detail)}
         </Text>
-        <Text numberOfLines={1} style={[s.sub, { color: c.muted }]}>
-          {t("header.botLine", {
-            made: mine ? t("header.madeByYou") : t("header.madeByOwner"),
-            machine,
-            project: b.bot.t3ProjectName,
-          })}
-        </Text>
       </View>
-      <HeaderButton label={t("header.newThread")} icon="plus" onPress={onNewThread} />
       {stop ? <StopButton onPress={() => void actions.stop(stop.botId, stop.turnId)} name={b.bot.displayName} /> : null}
+      <HeaderButton label={t("header.newThread")} icon="plus" onPress={onNewThread} />
     </Header>
   )
 }
@@ -169,52 +301,64 @@ export const ThreadHeader = ({
   rootId,
   title,
   stop,
-  onNewThread,
+  bot,
   onRename,
-  onThreads,
+  onThreads = null,
+  onBack,
 }: {
   rootId: string
   title: string
   stop: { botId: string; turnId: string } | null
-  onNewThread: (() => void) | null
+  /** A Bot's thread: its photo and state beside the thread's name (web `ThreadHeader`). */
+  bot?: BotWithStatus | undefined
   onRename: (() => void) | null
-  /** A Bot's thread: its threads list (Telegram's topics button). */
-  onThreads: (() => void) | null
+  /** A Bot's thread: its threads drawer (Telegram's topics button). */
+  onThreads?: (() => void) | null
+  /** Where Back goes; null hides it. Default: the previous screen. */
+  onBack?: (() => void) | null
 }) => {
   const c = useColors()
+  const { store } = useSessionState()
   const actions = useActions()
+  const status = bot ? (store.botStatus[bot.bot.id] ?? bot.status) : null
   return (
-    <Header where={`t:${rootId}`}>
+    <Header where={`t:${rootId}`} onThreads={onThreads} {...(onBack !== undefined && { onBack })}>
+      {bot && status ? (
+        <MemberAvatar member={bot.bot} name={bot.bot.displayName} color="#4f46e5" bot size={40} dot={status.state} />
+      ) : null}
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t("header.threadMenu")}
         accessibilityHint={t("header.renameHint")}
         disabled={!onRename}
         onPress={onRename ?? undefined}
-        style={[s.titles, s.line]}
+        style={s.titles}
       >
-        <Text accessibilityRole="header" numberOfLines={1} style={[s.title, { color: c.ink }]}>
+        <Text accessibilityRole="header" numberOfLines={1} style={[s.title, bot && s.botThread, { color: c.ink }]}>
           {title}
         </Text>
-        {onRename ? <Icon name="chevronDown" size={16} color={c.muted} /> : null}
+        {status ? (
+          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[s.sub, { color: c.muted }]}>
+            {botStateWords(status.state, status.detail)}
+          </Text>
+        ) : null}
       </Pressable>
-      {onNewThread ? <HeaderButton label={t("header.newThread")} icon="plus" onPress={onNewThread} /> : null}
       {stop ? <StopButton onPress={() => void actions.stop(stop.botId, stop.turnId)} /> : null}
-      {onThreads ? <HeaderButton label={t("header.threads")} icon="sidebar" onPress={onThreads} /> : null}
     </Header>
   )
 }
 
-const HeaderButton = ({ label, icon, onPress }: { label: string; icon: "plus" | "sidebar"; onPress: () => void }) => {
+const HeaderButton = ({ label, icon, onPress }: { label: string; icon: "plus"; onPress: () => void }) => {
   const c = useColors()
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
-      style={({ pressed }) => [s.small, { borderColor: c.ruleStrong }, pressed && { backgroundColor: c.hover }]}
+      hitSlop={4}
+      style={({ pressed }) => [s.small, pressed && { backgroundColor: c.hover }]}
     >
-      <Icon name={icon} size={16} color={c.ink} />
+      <Icon name={icon} size={18} color={c.ink2} />
     </Pressable>
   )
 }
@@ -237,23 +381,32 @@ const StopButton = ({ onPress, name }: { onPress: () => void; name?: string }) =
 }
 
 const s = StyleSheet.create({
-  header: {
+  // Web `.glass-top` (8 px 12 px, gap-2), `.glass-pill` (min-h-12, p-1, round), Back a 48 px circle.
+  header: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingBottom: 8 },
+  circle: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
+  bar: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 48,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 12,
-    paddingBottom: 10,
+    gap: 6,
+    borderRadius: 24,
+    padding: 4,
+    paddingEnd: 8,
   },
-  back: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", marginStart: -4 },
-  // About as tall as a chat header (40 px avatar), so the list barely moves when selection starts.
-  selecting: { paddingBottom: 14 },
-  titles: { flex: 1, minWidth: 0 },
+  titles: { flex: 1, minWidth: 0, paddingStart: 4 },
+  titleButton: { gap: 8, paddingStart: 0 },
   line: { flexDirection: "row", alignItems: "center", gap: 6 },
   title: { flexShrink: 1, fontSize: 17, fontWeight: "600" },
-  state: { fontSize: 13, fontWeight: "500" },
+  botThread: { fontSize: 15 },
+  state: { fontSize: 12, fontWeight: "600" },
   sub: { fontSize: 12 },
-  small: { width: 34, height: 34, borderRadius: 10, borderWidth: 1, alignItems: "center", justifyContent: "center" },
-  stop: { flexDirection: "row", alignItems: "center", gap: 6, height: 34, borderRadius: 10, paddingHorizontal: 10 },
+  small: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  members: { flexDirection: "row", alignItems: "center", gap: 4, height: 36, borderRadius: 18, paddingHorizontal: 8 },
+  count: { fontSize: 14 },
+  roomTile: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
+  roomIcon: { fontSize: 20 },
+  stop: { flexDirection: "row", alignItems: "center", gap: 6, height: 34, borderRadius: 17, paddingHorizontal: 10 },
   stopSquare: { width: 10, height: 10, borderRadius: 2 },
 })

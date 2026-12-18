@@ -1,4 +1,4 @@
-import type { InvitePreview } from "@nawah/contracts"
+import type { Group, InvitePreview } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { colorFor } from "@nawah/ui/names"
 import { router, useLocalSearchParams } from "expo-router"
@@ -7,9 +7,11 @@ import { StyleSheet, Text, View } from "react-native"
 import { serverHost } from "../../accounts/accounts.ts"
 import { useAccounts } from "../../accounts/provider.tsx"
 import { useSession } from "../../bridge/provider.tsx"
+import { success } from "../../components/feel.ts"
 import { toast } from "../../components/toast.tsx"
 import { Avatar, Button } from "../../components/ui.tsx"
 import { inviteAccount, rememberInvite } from "../../features/group/invite.ts"
+import { Celebration } from "../../features/onboarding/celebration.tsx"
 import { normalizeServerUrl } from "../../accounts/accounts.ts"
 import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
@@ -20,6 +22,8 @@ export default function Join() {
   const { code, server } = useLocalSearchParams<{ code: string; server?: string }>()
   // Open now: no sign-in needs to open it later.
   useEffect(() => rememberInvite(null), [])
+  // Joined: a moment of confetti over the card, then the Group.
+  const [joined, setJoined] = useState<Group | null>(null)
   const which = inviteAccount(
     accounts.state?.accounts ?? [],
     accounts.active!,
@@ -29,7 +33,7 @@ export default function Join() {
     <View style={s.screen}>
       <Card>
         {which._tag === "active" ? (
-          <Preview code={code} />
+          <Preview code={code} onJoined={(g) => (success(), setJoined(g))} />
         ) : (
           <OtherServer
             host={serverHost(server!)}
@@ -51,6 +55,13 @@ export default function Join() {
           />
         )}
       </Card>
+      {joined ? (
+        <Celebration
+          hero="success"
+          line={t("moment.joined", { name: joined.name })}
+          onDone={() => router.replace(`/g/${joined.id}`)}
+        />
+      ) : null}
     </View>
   )
 }
@@ -73,7 +84,7 @@ const OtherServer = ({ host, action }: { host: string; action: { label: string; 
   )
 }
 
-const Preview = ({ code }: { code: string }) => {
+const Preview = ({ code, onJoined }: { code: string; onJoined: (g: Group) => void }) => {
   const c = useColors()
   const session = useSession()
   const [state, setState] = useState<{ preview: InvitePreview | null; error: string | null }>({
@@ -120,7 +131,7 @@ const Preview = ({ code }: { code: string }) => {
           onPress={() => {
             setBusy(true)
             session.call("groups.join", { code }).then(
-              (g) => router.replace(`/g/${g.id}`),
+              (g) => onJoined(g),
               (e: Error) => (toast(e.message), setBusy(false)),
             )
           }}

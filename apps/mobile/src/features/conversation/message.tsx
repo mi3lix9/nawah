@@ -6,6 +6,7 @@ import {
   botDot,
   directory,
   messageReceipt,
+  messageText,
   parseMarkdown,
   pickAnswer,
   type ReceiptState,
@@ -21,6 +22,8 @@ import type { Message, Question } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useEffect, useRef, useState } from "react"
 import { LinearGradient } from "expo-linear-gradient"
+import { nameInk } from "@nawah/ui/theme"
+import Svg, { Path } from "react-native-svg"
 import { Animated, Pressable, StyleSheet, Text, TextInput, View, type ViewProps } from "react-native"
 import { Avatar, BotBadge, Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
@@ -31,7 +34,17 @@ import { threadHref, useActions } from "./hooks.ts"
 import { Markdown, type Tone } from "./markdown.tsx"
 import { mentionHandles } from "./marks.ts"
 import { PageCard } from "./page.tsx"
-import { approvalCard, bubbleSide, repliesLabel, replyQuote, stepsOf, type Pending, workingLine } from "./logic.ts"
+import {
+  approvalCard,
+  bubbleSide,
+  findMessage,
+  oneLine,
+  repliesWords,
+  replyQuote,
+  stepsOf,
+  type Pending,
+  workingLine,
+} from "./logic.ts"
 
 /** Room readers of my latest read message: up to 3 faces and "+N" (`latestReadFaces`). */
 export type Faces = { readonly memberIds: ReadonlyArray<string>; readonly more: number }
@@ -68,19 +81,22 @@ const tint = (hex: string, alpha: number) =>
         .padStart(2, "0")}`
     : `rgba(127,127,127,${alpha})`
 
-/** My bubble: the theme's gradient when it has 2+ colors, else its solid color. Others': the surface. A card: no bubble. */
-const Bubble = ({ side, ...view }: ViewProps & { side: "me" | "other" | "card" }) => {
+/** Mine at the end in the theme's bubble color(s), others' on the surface; the last of a run gets a tail corner
+ *  (web `Bubble`: rounded-xl, the tail corner 5 px). A card: no bubble. */
+const Bubble = ({ side, tail, ...view }: ViewProps & { side: "me" | "other" | "card"; tail: boolean }) => {
   const look = useLook()
   if (side === "card") return <View {...view} />
-  if (side === "me" && look.bubble) return <LinearGradient {...look.bubble} {...view} style={s.bubble} />
+  const style = [s.bubble, tail && (side === "me" ? s.tailMe : s.tailOther)]
+  if (side === "me" && look.bubble) return <LinearGradient {...look.bubble} {...view} style={style} />
   const bg = side === "me" ? look.colors.bubbleMe : look.colors.surface2
-  return <View {...view} style={[s.bubble, { backgroundColor: bg }]} />
+  return <View {...view} style={[style, { backgroundColor: bg }]} />
 }
 
 export const MessageRow = ({
   store,
   m,
   grouped,
+  last = true,
   inThread,
   onMenu,
   faces = null,
@@ -92,6 +108,8 @@ export const MessageRow = ({
   store: Store
   m: Message
   grouped: boolean
+  /** The last of a run from one sender: it gets the avatar and the bubble's tail. */
+  last?: boolean
   inThread: boolean
   /** A tap: the reactions row and actions sheet. */
   onMenu: (m: Message) => void
@@ -111,23 +129,102 @@ export const MessageRow = ({
   const meId = store.me?.person.id ?? null
   const side = bubbleSide(m, meId)
   const mine = side === "me"
+  const room = store.conversations[m.conversationId]?.conversation.kind === "room"
+  // Names and avatars only where there are several others: a Room (and its threads), never a 1:1 or Bot chat.
+  const named = room && !mine
+  const bubbled = side !== "card" && m.deletedAt === null
   const canAct = m.deletedAt === null && m.kind !== "approval"
   const selecting = selected !== null
   const canSelect = selecting && selectable(m)
   // Not selecting: a tap opens the menu; a long press selects it, or opens the menu if it can't be selected.
   const longPress = !canAct ? undefined : onSelect && selectable(m) ? () => onSelect(m) : () => onMenu(m)
   const tap = selecting ? (canSelect ? () => onSelect?.(m) : undefined) : canAct ? () => onMenu(m) : undefined
+  const gutter = named ? (
+    <View style={s.gutter}>
+      {last ? (
+        <MemberAvatar
+          member={memberOf(store.conversations[m.conversationId]?.members, m.authorId)}
+          name={who.name}
+          color={who.color}
+          size={32}
+          bot={who.bot}
+          dot={bot ? botDot(store, bot) : null}
+        />
+      ) : null}
+    </View>
+  ) : null
   if (m.kind === "bot-reply" && m.body === "" && m.streaming && m.deletedAt === null)
     return (
       <View style={[s.row, grouped ? s.grouped : s.first]}>
         {selecting ? <View style={s.check} /> : null}
-        <View style={s.gutter} />
+        {gutter}
         <WorkingLine store={store} m={m} />
       </View>
     )
   // Reactions and the replies footer sit inside the bubble, so they take its ink.
   const ink = mine ? c.bubbleMeInk : c.ink
-  const link = mine ? c.bubbleMeInk : c.accent
+  const meta = (
+    <Meta
+      time={m.createdAt}
+      edited={m.editedAt !== null}
+      ink={ink}
+      {...(mine && {
+        checks: inThread ? null : messageReceipt(store, m.conversationId, m),
+        faces,
+        room: room && !inThread,
+        store,
+      })}
+    />
+  )
+  const reactions =
+    m.reactions.length > 0 ? (
+      <View style={s.reactions}>
+        {m.reactions.map((r) => {
+          const reacted = r.memberIds.some((id) => sameId(id, meId))
+          return (
+            <Pressable
+              key={r.emoji}
+              accessibilityRole="button"
+              accessibilityState={{ selected: reacted }}
+              accessibilityLabel={`${r.emoji} ${r.memberIds.length}`}
+              onPress={() => void actions.react(m.id, r.emoji, !reacted)}
+              style={[
+                s.reaction,
+                { backgroundColor: tint(ink, reacted ? 0.22 : 0.1) },
+                reacted && { borderColor: ink },
+              ]}
+            >
+              <Text style={s.reactionText}>{r.emoji}</Text>
+              <Text style={[s.reactionText, s.tabular, { color: ink }]}>{r.memberIds.length}</Text>
+            </Pressable>
+          )
+        })}
+      </View>
+    ) : null
+  const replies =
+    m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? (
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.push(threadHref(m.id))}
+        style={({ pressed }) => [
+          s.replies,
+          !bubbled && [s.repliesCard, { backgroundColor: c.surface2 }],
+          { borderTopColor: tint(ink, 0.15) },
+          pressed && { backgroundColor: tint(ink, 0.08) },
+        ]}
+      >
+        {/* The words in the bubble's ink, the accent on the icon only (web `Replies`). */}
+        <Icon name="thread" size={16} color={mine ? ink : c.accent} />
+        <Text style={[s.chipText, { color: ink }]}>{repliesWords(m.replyCount)}</Text>
+        {m.threadTitle ? (
+          <Text numberOfLines={1} style={[s.chipText, s.threadTitle, { color: mine ? ink : c.ink2 }]}>
+            {`· ${m.threadTitle}`}
+          </Text>
+        ) : null}
+        <View style={s.flex} />
+        <Icon name="chevronRight" size={16} color={ink} />
+      </Pressable>
+    ) : null
   return (
     <Pressable
       // Not one element for screen readers: its reactions and reply chips are buttons of their own. While
@@ -145,118 +242,105 @@ export const MessageRow = ({
     >
       {selecting ? <Check on={selected} shown={canSelect} /> : null}
       <View pointerEvents={selecting ? "none" : "auto"} style={[s.content, mine && s.rowMine]}>
-        {mine ? null : (
-          <View style={s.gutter}>
-            {grouped ? null : (
-              <MemberAvatar
-                member={memberOf(store.conversations[m.conversationId]?.members, m.authorId)}
-                name={who.name}
-                color={who.color}
-                size={32}
-                bot={who.bot}
-                dot={bot ? botDot(store, bot) : null}
-              />
-            )}
-          </View>
-        )}
+        {/* Telegram: the avatar sits beside the run's last bubble, at its bottom. */}
+        {gutter}
         <View style={[s.main, side === "card" ? s.mainCard : mine ? s.mainMine : s.mainOther]}>
-          {grouped || mine ? null : (
+          {/* Only rows with no bubble (cards, deleted) keep the name and time above. */}
+          {grouped || bubbled || (mine && m.deletedAt === null) ? null : (
             <View
               style={s.head}
               accessible
               accessibilityLabel={t("message.byAt", { name: who.name, time: timeLabel(m.createdAt) })}
             >
-              <Text style={[s.name, { color: who.bot ? c.bot : c.ink }]}>{who.name}</Text>
-              {who.bot ? <BotBadge /> : null}
+              {named ? <Text style={[s.name, { color: who.bot ? c.bot : c.ink }]}>{who.name}</Text> : null}
+              {named && who.bot ? <BotBadge /> : null}
               <Text style={[s.time, { color: c.muted }]}>{timeLabel(m.createdAt)}</Text>
             </View>
           )}
-          <Bubble side={side}>
-            <View
-              accessible={m.kind !== "approval"}
-              accessibilityHint={canAct ? t("message.hint") : undefined}
-              accessibilityActions={
-                canAct
-                  ? [
-                      { name: "activate", label: t("body.actions") },
-                      ...(onSelect && selectable(m) ? [{ name: "longpress", label: t("body.select") }] : []),
-                    ]
-                  : undefined
-              }
-              onAccessibilityAction={(e) =>
-                canAct && (e.nativeEvent.actionName === "longpress" ? longPress?.() : onMenu(m))
-              }
-            >
-              {m.forwardedFrom && m.deletedAt === null ? (
-                <Text numberOfLines={1} style={[s.forwarded, { color: mine ? c.bubbleMeInk : c.accent }]}>
-                  {t("message.forwardedFrom", { name: whoOf(directory(store), m.forwardedFrom).name })}
-                </Text>
-              ) : null}
-              {m.replyTo && m.deletedAt === null ? (
-                <Quote store={store} m={m} side={side === "me" ? "me" : "other"} onPress={onQuote} />
-              ) : null}
-              <Body store={store} m={m} side={side === "me" ? "me" : "other"} />
-            </View>
-            {m.reactions.length > 0 ? (
-              <View style={s.reactions}>
-                {m.reactions.map((r) => {
-                  const reacted = r.memberIds.some((id) => sameId(id, meId))
-                  return (
-                    <Pressable
-                      key={r.emoji}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: reacted }}
-                      accessibilityLabel={`${r.emoji} ${r.memberIds.length}`}
-                      onPress={() => void actions.react(m.id, r.emoji, !reacted)}
-                      style={[
-                        s.reaction,
-                        { backgroundColor: tint(ink, reacted ? 0.22 : 0.1) },
-                        reacted && { borderColor: ink },
-                      ]}
-                    >
-                      <Text style={s.reactionText}>{r.emoji}</Text>
-                      <Text style={[s.reactionText, { color: ink }]}>{r.memberIds.length}</Text>
-                    </Pressable>
-                  )
-                })}
-              </View>
-            ) : null}
-            {mine ? (
-              <Meta
-                time={m.createdAt}
-                checks={messageReceipt(store, m.conversationId, m)}
-                faces={faces}
-                room={store.conversations[m.conversationId]?.conversation.kind === "room"}
-                store={store}
-              />
-            ) : null}
-            {m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => router.push(threadHref(m.id))}
-                style={({ pressed }) => [
-                  s.replies,
-                  side === "card" && s.repliesCard,
-                  { borderTopColor: tint(ink, 0.15) },
-                  pressed && { backgroundColor: tint(ink, 0.08) },
-                ]}
+          {m.deletedAt !== null ? (
+            <Text style={[s.deleted, { borderColor: c.rule, color: c.muted }]}>{tClient("message.deleted")}</Text>
+          ) : (
+            <Bubble side={side} tail={last}>
+              <View
+                style={s.inside}
+                accessible={m.kind !== "approval"}
+                accessibilityHint={canAct ? t("message.hint") : undefined}
+                accessibilityActions={
+                  canAct
+                    ? [
+                        { name: "activate", label: t("body.actions") },
+                        ...(onSelect && selectable(m) ? [{ name: "longpress", label: t("body.select") }] : []),
+                      ]
+                    : undefined
+                }
+                onAccessibilityAction={(e) =>
+                  canAct && (e.nativeEvent.actionName === "longpress" ? longPress?.() : onMenu(m))
+                }
               >
-                <Icon name="thread" size={16} color={link} />
-                <Text numberOfLines={1} style={[s.chipText, { flexShrink: 1, color: link }]}>
-                  {repliesLabel(m)}
-                </Text>
-                <View style={{ flex: 1 }} />
-                <Icon name="chevronRight" size={16} color={link} />
-              </Pressable>
-            ) : null}
-          </Bubble>
-          {m.kind === "bot-reply" && inThread ? <StepsDetails store={store} m={m} /> : null}
-          {m.alsoSentToRoom && !inThread ? (
-            <Text style={[s.small, { color: c.muted }]}>{t("message.repliedInThread")}</Text>
-          ) : null}
+                {named && !grouped && bubbled ? <SenderLine store={store} m={m} /> : null}
+                {m.forwardedFrom ? (
+                  <Text numberOfLines={1} style={[s.forwarded, { color: ink }]}>
+                    {t("message.forwardedFrom", { name: whoOf(directory(store), m.forwardedFrom).name })}
+                  </Text>
+                ) : null}
+                {m.alsoSentToRoom && m.threadRootId && !inThread ? (
+                  <ThreadQuote store={store} rootId={m.threadRootId} />
+                ) : null}
+                {m.replyTo ? <Quote store={store} m={m} ink={ink} onPress={onQuote} /> : null}
+                {!bubbled ? (
+                  <Body store={store} m={m} side="other" />
+                ) : reactions ? (
+                  <>
+                    <Body store={store} m={m} side={side === "me" ? "me" : "other"} />
+                    <View style={s.metaRow}>
+                      {reactions}
+                      {meta}
+                    </View>
+                  </>
+                ) : (
+                  // The time sits on the text's last line when it fits, else under it (the web's flex-wrap).
+                  <View style={s.metaRow}>
+                    <View style={s.text}>
+                      <Body store={store} m={m} side={side === "me" ? "me" : "other"} />
+                    </View>
+                    {meta}
+                  </View>
+                )}
+              </View>
+              {replies}
+            </Bubble>
+          )}
+          {/* In a thread, or in a "single" Bot chat's main flow: the turn's steps, folded under the reply. */}
+          {m.kind === "bot-reply" && (inThread || m.botTurnId !== null) ? <StepsDetails store={store} m={m} /> : null}
         </View>
       </View>
     </Pressable>
+  )
+}
+
+/** The first line inside the first bubble of a run in a Room: the sender in their own color, and a role tag. */
+const SenderLine = ({ store, m }: { store: Store; m: Message }) => {
+  const look = useLook()
+  const c = look.colors
+  const who = whoOf(directory(store), m.authorId)
+  const groupId = store.conversations[m.conversationId]?.conversation.groupId
+  const role = groupId ? store.groups[groupId]?.members.find((r) => sameId(r.memberId, m.authorId))?.role : undefined
+  return (
+    <View style={s.sender}>
+      <Text
+        numberOfLines={1}
+        style={[s.senderName, { color: who.bot ? c.bot : (nameInk(who.color, look.scheme) ?? c.ink) }]}
+      >
+        {who.name}
+      </Text>
+      {who.bot ? (
+        <View style={s.end}>
+          <BotBadge />
+        </View>
+      ) : role && role !== "member" ? (
+        <Text style={[s.role, { color: c.muted }]}>{tClient(`role.${role}`)}</Text>
+      ) : null}
+    </View>
   )
 }
 
@@ -284,64 +368,83 @@ const checkWords = {
   read: "receipt.read",
 } as const
 
+/** Receipt glyphs, the web's: one check (sent), two (delivered, read), a clock (not sent yet). */
+const GLYPHS = {
+  sent: ["M5 12.5l4 4L19 6.5"],
+  delivered: ["M1 12.5l4.5 4.5L14 7.5", "M11.5 16l1 1L22 7.5"],
+  read: ["M1 12.5l4.5 4.5L14 7.5", "M11.5 16l1 1L22 7.5"],
+  pending: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"],
+} as const
+
+const Glyph = ({ state, color }: { state: keyof typeof GLYPHS; color: string }) => (
+  <Svg
+    width={16}
+    height={16}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke={color}
+    strokeWidth={2.5}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    {GLYPHS[state].map((d) => (
+      <Path key={d} d={d} />
+    ))}
+  </Svg>
+)
+
 /**
- * The bottom-right corner of my bubble: room readers' faces, the time and the checks. The checks slot keeps
- * its width whatever it shows, so a receipt arriving never moves the bubble.
+ * The bubble's bottom-end corner (web `Meta`): the edited mark and the time; on mine, room readers' faces and the
+ * checks too. Every box has a fixed size, so a receipt arriving never moves the bubble.
  */
 const Meta = (p: {
-  time: number
-  checks: ReceiptState | "pending" | null
+  time: number | null
+  ink: string
+  edited?: boolean
+  /** Mine only (else no checks box): the receipt, or null for an empty box. */
+  checks?: ReceiptState | "pending" | null
   faces?: Faces | null
   /** In a room every bubble of mine keeps room for the faces, so they arrive without widening it. */
   room?: boolean
   store?: Store
 }) => {
   const c = useColors()
-  const ink = c.bubbleMeInk
   const dir = p.faces && p.store ? directory(p.store) : null
   return (
     <View
       style={s.meta}
       accessible
       accessibilityLabel={[
-        timeLabel(p.time),
+        p.edited ? t("message.edited") : null,
+        p.time !== null ? timeLabel(p.time) : null,
         p.checks ? tClient(checkWords[p.checks]) : null,
         p.faces ? tClient("receipt.readCount", { count: p.faces.memberIds.length + p.faces.more }) : null,
       ]
         .filter(Boolean)
         .join(", ")}
     >
-      {p.room || (p.faces && dir) ? (
-        <View style={[s.faces, p.room && s.facesSlot]}>
+      {p.room ? (
+        <View style={s.faces}>
           {(dir ? (p.faces?.memberIds ?? []) : []).map((id, i) => {
             const who = whoOf(dir!, id)
             return (
-              <View key={id} style={[s.face, { borderColor: c.bubbleMe, marginStart: i === 0 ? 0 : -5 }]}>
+              <View key={id} style={[s.face, { borderColor: c.bubbleMe, marginStart: i === 0 ? 0 : -6 }]}>
                 <Avatar name={who.name} color={who.color} size={14} bot={who.bot} />
               </View>
             )
           })}
-          {p.faces && p.faces.more > 0 ? (
-            <Text style={[s.metaText, { color: ink, opacity: 0.8 }]}>{`+${p.faces.more}`}</Text>
-          ) : null}
+          {p.faces && p.faces.more > 0 ? <Text style={[s.more, { color: p.ink }]}>{`+${p.faces.more}`}</Text> : null}
         </View>
       ) : null}
-      <Text style={[s.metaText, { color: ink, opacity: 0.8 }]}>{timeLabel(p.time)}</Text>
-      <View style={s.checks}>
-        {p.checks === "pending" ? (
-          <Icon name="clock" size={12} color={ink} />
-        ) : p.checks ? (
-          <Text
-            style={[
-              s.checkText,
-              p.checks === "read" ? { color: c.read } : { color: ink, opacity: 0.7 },
-              p.checks !== "sent" && s.double,
-            ]}
-          >
-            {p.checks === "sent" ? "✓" : "✓✓"}
-          </Text>
-        ) : null}
-      </View>
+      {p.edited ? <Text style={[s.metaText, { color: p.ink, opacity: 0.7 }]}>{t("message.edited")}</Text> : null}
+      {p.time !== null ? (
+        <Text style={[s.metaText, s.tabular, { color: p.ink, opacity: 0.75 }]}>{timeLabel(p.time)}</Text>
+      ) : null}
+      {p.checks === undefined ? null : (
+        <View style={[s.checks, p.checks !== "read" && { opacity: 0.6 }]}>
+          {p.checks ? <Glyph state={p.checks} color={p.checks === "read" ? c.read : p.ink} /> : null}
+        </View>
+      )}
     </View>
   )
 }
@@ -349,26 +452,18 @@ const Meta = (p: {
 const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "other" }) => {
   const c = useColors()
   const tone = useTone(side)
-  if (m.deletedAt !== null)
-    return <Text style={[s.body, { color: tone.muted, fontStyle: "italic" }]}>{tClient("message.deleted")}</Text>
   if (m.kind === "approval" && m.ref) return <ApprovalCard store={store} m={m} />
   if (m.kind === "bot-html") return <PageCard m={m} />
   return (
     <>
       <Markdown blocks={parseMarkdown(m.body)} tone={tone} handles={mentionHandles(m.body, m.mentions)} />
-      {m.streaming || m.editedAt !== null ? (
-        <Text style={[s.small, { color: tone.muted, opacity: 0.8 }]}>
-          {m.streaming ? <Text style={{ color: side === "me" ? tone.ink : c.accent }}>▍</Text> : null}
-          {m.editedAt !== null ? t("message.edited") : null}
-        </Text>
-      ) : null}
+      {m.streaming ? <Text style={[s.small, { color: side === "me" ? tone.ink : c.accent }]}>▍</Text> : null}
     </>
   )
 }
 
-/** Above a reply's body: the quoted message's author and one line of it. */
-const Quote = (p: { store: Store; m: Message; side: "me" | "other"; onPress?: (id: string) => void }) => {
-  const tone = useTone(p.side)
+/** Above a reply's body: the quoted message's author and one line of it, in the bubble's own ink (web `Quote`). */
+const Quote = (p: { store: Store; m: Message; ink: string; onPress?: (id: string) => void }) => {
   const replyTo = p.m.replyTo!
   const q = replyQuote(p.store, replyTo)
   return (
@@ -376,14 +471,52 @@ const Quote = (p: { store: Store; m: Message; side: "me" | "other"; onPress?: (i
       accessibilityRole="button"
       accessibilityLabel={t("message.quote", { name: q.name, text: q.text })}
       onPress={() => p.onPress?.(replyTo.id)}
-      style={[s.quote, { borderColor: tone.rule, backgroundColor: tone.codeBg }]}
+      style={({ pressed }) => [s.quote, { backgroundColor: tint(p.ink, pressed ? 0.16 : 0.1) }]}
     >
-      <Text numberOfLines={1} style={[s.quoteName, { color: tone.ink }]}>
+      <View style={[s.quoteBar, { backgroundColor: p.ink }]} />
+      <Text numberOfLines={1} style={[s.quoteName, { color: p.ink }]}>
         {q.name}
       </Text>
-      <Text numberOfLines={1} style={[s.quoteText, { color: tone.muted }, q.deleted && { fontStyle: "italic" }]}>
+      <Text numberOfLines={1} style={[s.quoteText, { color: p.ink }, q.deleted && { fontStyle: "italic" }]}>
         {q.text}
       </Text>
+    </Pressable>
+  )
+}
+
+/** On a thread reply also sent to the room: its thread's root, stacked like a deck; it opens the thread. */
+const ThreadQuote = ({ store, rootId }: { store: Store; rootId: string }) => {
+  const c = useColors()
+  const root = findMessage(store, rootId)
+  const who = root ? whoOf(directory(store), root.authorId).name : null
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => router.push(threadHref(rootId))}
+      style={({ pressed }) => [
+        s.threadQuote,
+        { borderColor: c.bot, backgroundColor: tint(c.bot, pressed ? 0.24 : 0.16) },
+      ]}
+    >
+      <View style={s.threadQuoteHead}>
+        <Icon name="thread" size={14} color={c.ink} />
+        <Text numberOfLines={1} style={[s.quoteName, s.flex, { color: c.ink }]}>
+          {who ? `${t("message.thread")} · ${who}` : t("message.thread")}
+        </Text>
+        {root && root.replyCount > 0 ? (
+          <Text style={[s.threadQuoteCount, { color: c.ink }]}>{repliesWords(root.replyCount)}</Text>
+        ) : null}
+        <Icon name="chevronRight" size={14} color={c.ink} />
+      </View>
+      {root ? (
+        <Text
+          numberOfLines={1}
+          style={[s.quoteText, { color: c.ink }, root.deletedAt !== null && { fontStyle: "italic" }]}
+        >
+          {root.deletedAt !== null ? tClient("message.deleted") : (root.threadTitle ?? oneLine(messageText(root)))}
+        </Text>
+      ) : null}
+      <View style={[s.deck, { backgroundColor: tint(c.bot, 0.12) }]} />
     </Pressable>
   )
 }
@@ -698,9 +831,11 @@ export const PendingRow = ({ p }: { p: Pending }) => {
   return (
     <View style={[s.row, s.grouped, s.rowMine, { opacity: 0.7 }]}>
       <View style={[s.main, s.mainMine]}>
-        <Bubble side="me">
-          <Text style={[s.body, { color: c.bubbleMeInk }]}>{p.body}</Text>
-          <Meta time={Date.now()} checks="pending" />
+        <Bubble side="me" tail={false}>
+          <View style={s.inside}>
+            <Text style={[s.body, { color: c.bubbleMeInk }]}>{p.body}</Text>
+            {p.failed ? null : <Meta time={null} ink={c.bubbleMeInk} checks="pending" />}
+          </View>
         </Bubble>
         {p.failed ? (
           <Text style={[s.small, { color: c.danger }]}>
@@ -716,75 +851,111 @@ export const PendingRow = ({ p }: { p: Pending }) => {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12 },
+  // Web `MessageRow`: px-4 gap-2; a run's first row pt-2.5 pb-0.5, the rest py-0.5.
+  row: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16 },
   content: { flex: 1, flexDirection: "row", gap: 8 },
   check: { width: 22, height: 22 },
   checkRing: { borderWidth: 1.5, borderRadius: 11, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   checkFill: { width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" },
-  forwarded: { fontSize: 13, fontWeight: "500", marginBottom: 2, opacity: 0.9 },
+  forwarded: { marginBottom: -4, fontSize: 13, lineHeight: 20, opacity: 0.8 },
   rowMine: { justifyContent: "flex-end" },
   first: { paddingTop: 10, paddingBottom: 2 },
   grouped: { paddingVertical: 2 },
-  gutter: { width: 32, justifyContent: "flex-start" },
-  main: { minWidth: 0, gap: 2 },
+  gutter: { width: 32, alignSelf: "flex-end" },
+  main: { minWidth: 0 },
   mainCard: { flex: 1 },
-  mainOther: { maxWidth: "80%", alignItems: "flex-start" },
-  mainMine: { maxWidth: "80%", alignItems: "flex-end" },
-  bubble: { borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7, maxWidth: "100%" },
-  head: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 4 },
-  meta: { flexDirection: "row", alignItems: "center", alignSelf: "flex-end", gap: 4, height: 16, marginTop: 1 },
-  metaText: { fontSize: 11 },
-  faces: { flexDirection: "row", alignItems: "center", gap: 2, marginEnd: 2 },
-  facesSlot: { width: 52, justifyContent: "flex-end" },
-  face: { borderWidth: 1.5, borderRadius: 999 },
-  checks: { width: 16, alignItems: "flex-end" },
-  checkText: { fontSize: 12, fontWeight: "700" },
-  double: { letterSpacing: -5 },
-  name: { fontSize: 15, fontWeight: "600" },
-  time: { fontSize: 12 },
-  body: { fontSize: 15, lineHeight: 22 },
-  small: { fontSize: 12 },
-  quote: {
-    borderStartWidth: 3,
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    marginTop: 2,
-    marginBottom: 4,
+  mainOther: { maxWidth: "85%", alignItems: "flex-start" },
+  mainMine: { maxWidth: "85%", alignItems: "flex-end" },
+  // Web `Bubble`: rounded-xl px-3 py-1.5 gap-1.5, 15 px text at leading-relaxed; the tail corner 5 px.
+  bubble: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 6, gap: 6, maxWidth: "100%" },
+  tailMe: { borderBottomEndRadius: 5 },
+  tailOther: { borderBottomStartRadius: 5 },
+  inside: { gap: 6 },
+  sender: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: -4, minWidth: 0 },
+  senderName: { flexShrink: 1, fontSize: 13, lineHeight: 20, fontWeight: "600" },
+  end: { marginStart: "auto" },
+  role: { marginStart: "auto", paddingStart: 8, fontSize: 12 },
+  head: { flexDirection: "row", alignItems: "baseline", gap: 8, paddingHorizontal: 4, paddingBottom: 2 },
+  metaRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-end", columnGap: 8, rowGap: 2 },
+  text: { maxWidth: "100%", flexShrink: 1, minWidth: 0 },
+  meta: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 4,
+    height: 16,
+    marginBottom: -2,
+    marginStart: "auto",
+    alignSelf: "flex-end",
   },
-  quoteName: { fontSize: 13, fontWeight: "600" },
-  quoteText: { fontSize: 13 },
-  reactions: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6, marginBottom: 2 },
+  metaText: { fontSize: 11, lineHeight: 16 },
+  tabular: { fontVariant: ["tabular-nums"] },
+  faces: { width: 48, height: 16, flexDirection: "row", alignItems: "center", justifyContent: "flex-end" },
+  face: { borderWidth: 1, borderRadius: 999 },
+  more: { marginStart: 2, fontSize: 10, opacity: 0.8 },
+  checks: { width: 16, height: 16, alignItems: "center", justifyContent: "center" },
+  name: { fontSize: 13, fontWeight: "600" },
+  time: { fontSize: 12 },
+  deleted: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    fontSize: 14,
+    fontStyle: "italic",
+    overflow: "hidden",
+  },
+  body: { fontSize: 15, lineHeight: 24 },
+  small: { fontSize: 12 },
+  quote: { borderRadius: 6, paddingStart: 12, paddingEnd: 8, paddingVertical: 4 },
+  quoteBar: { position: "absolute", top: 4, bottom: 4, start: 4, width: 3, borderRadius: 999 },
+  quoteName: { fontSize: 13, lineHeight: 18, fontWeight: "600" },
+  quoteText: { fontSize: 13, lineHeight: 18, opacity: 0.8 },
+  threadQuote: { borderStartWidth: 3, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4, marginBottom: 8 },
+  threadQuoteHead: { flexDirection: "row", alignItems: "center", gap: 6 },
+  threadQuoteCount: { fontSize: 12, fontWeight: "500", opacity: 0.8 },
+  deck: {
+    position: "absolute",
+    start: 6,
+    end: 6,
+    bottom: -4,
+    height: 4,
+    borderBottomStartRadius: 6,
+    borderBottomEndRadius: 6,
+  },
+  reactions: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingVertical: 2 },
   reaction: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: 6,
     borderWidth: 1,
     borderColor: "transparent",
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 1,
   },
-  reactionText: { fontSize: 14 },
+  reactionText: { fontSize: 14, lineHeight: 20 },
+  // Web `Replies`: -mx-3 -mb-1.5 mt-0.5 min-w-48 px-3 py-2 border-t, rounded-b-xl.
   replies: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    minWidth: 200,
-    marginTop: 6,
+    minWidth: 192,
+    marginTop: 2,
     marginHorizontal: -12,
-    marginBottom: -7,
+    marginBottom: -6,
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomStartRadius: 18,
-    borderBottomEndRadius: 18,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderBottomStartRadius: 12,
+    borderBottomEndRadius: 12,
   },
-  repliesCard: { marginHorizontal: 0, marginBottom: 0 },
-  chipText: { fontSize: 14, fontWeight: "500" },
+  repliesCard: { marginHorizontal: 0, marginBottom: 0, marginTop: 4, borderTopWidth: 0, borderRadius: 12 },
+  threadTitle: { flexShrink: 1, maxWidth: 256, fontWeight: "400", opacity: 0.75 },
+  chipText: { fontSize: 14, lineHeight: 20, fontWeight: "500" },
   steps: { marginTop: 4, borderWidth: 1, borderRadius: 12 },
-  stepsHead: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 6 },
-  step: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingHorizontal: 14, paddingVertical: 5 },
+  stepsHead: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 4 },
+  step: { flexDirection: "row", alignItems: "flex-start", gap: 10, paddingHorizontal: 16, paddingVertical: 6 },
   stepText: { flex: 1, fontSize: 14 },
   card: { marginTop: 4, borderWidth: 1, borderRadius: 16, padding: 14 },
   cardHead: { flexDirection: "row", alignItems: "center", gap: 8 },

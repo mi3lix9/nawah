@@ -94,7 +94,7 @@ export const EmojiToggle = ({ open, onPress }: { open: boolean; onPress: () => v
       onPress={onPress}
       style={s.toggle}
     >
-      <Icon name={open ? "keyboard" : "emoji"} size={20} color={c.muted} />
+      <Icon name={open ? "keyboard" : "emoji"} size={18} color={c.ink2} />
     </Pressable>
   )
 }
@@ -221,7 +221,7 @@ export const EmojiPanel = (p: ReturnType<typeof useEmojiPanel>["panel"] & { bott
 
 const s = StyleSheet.create({
   flex: { flex: 1 },
-  toggle: { width: 30, height: 36, alignItems: "center", justifyContent: "center" },
+  toggle: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   panel: { marginTop: 8, marginHorizontal: -12, borderTopWidth: StyleSheet.hairlineWidth },
   searchRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingTop: 8 },
   search: {

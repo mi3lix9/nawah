@@ -5,9 +5,13 @@ import { LinearGradient } from "expo-linear-gradient"
 import { Option } from "effect"
 import { useState } from "react"
 import { Pressable, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native"
+import Animated, { useAnimatedStyle, withSpring, withTiming } from "react-native-reanimated"
+import { tick } from "../../components/feel.ts"
+import { Segmented } from "../../components/segmented.tsx"
 import { toast } from "../../components/toast.tsx"
 import { Icon } from "../../components/ui.tsx"
 import { Group, Inset, Page, Row } from "../../features/settings/ui.tsx"
+import { Doodles } from "../../components/wallpaper.tsx"
 import { lookFor } from "../../palette.ts"
 import { t } from "../../i18n/index.ts"
 import { radius, setTheme, setThemePref, useColors, useThemeSettings } from "../../theme.ts"
@@ -29,7 +33,6 @@ const colorList = (s: string) =>
 
 /** Chat: Light/Dark/System, theme presets, a custom theme, and the theme JSON the web uses too. */
 export default function ChatPage() {
-  const c = useColors()
   const { mode, theme } = useThemeSettings()
   // Bumped when a preset or a paste replaces the theme, so the custom fields start over from it.
   const [draftKey, setDraftKey] = useState(0)
@@ -48,55 +51,30 @@ export default function ChatPage() {
     })
   }
 
+  const c = useColors()
+  // The web's order (`apps/web/src/features/settings/theme.ts`): the big live chat, Themes, Light or dark, Custom.
   return (
     <Page>
-      <Group title={t("chat.mode")}>
-        <Inset>
-          <View accessibilityRole="radiogroup" accessibilityLabel={t("chat.mode")} style={s.row}>
-            {MODES.map(([m, label]) => (
-              <Pressable
-                key={m}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: mode === m }}
-                onPress={() => setThemePref(m)}
-                style={[
-                  s.mode,
-                  { borderColor: mode === m ? c.accent : c.rule },
-                  mode === m && { backgroundColor: c.accentSoft },
-                ]}
-              >
-                <Text style={[s.small, { color: c.ink, fontWeight: mode === m ? "600" : "400" }]}>{t(label)}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </Inset>
+      <View style={[s.card, s.previewCard, { backgroundColor: c.bg, borderColor: c.rule }]}>
+        <MiniChat theme={theme} big />
+      </View>
+
+      <Group title={t("chat.themes")} bare>
+        <View accessibilityRole="radiogroup" accessibilityLabel={t("me.theme")} style={s.grid}>
+          {PRESETS.map((p) => (
+            <Preset key={p.name} theme={p} on={encodeTheme(p) === current} onPress={() => (tick(), choose(p))} />
+          ))}
+        </View>
       </Group>
 
-      <Group title={t("me.theme")}>
-        <Inset>
-          <View accessibilityRole="radiogroup" accessibilityLabel={t("me.theme")} style={s.grid}>
-            {PRESETS.map((p) => {
-              const on = encodeTheme(p) === current
-              return (
-                <Pressable
-                  key={p.name}
-                  accessibilityRole="radio"
-                  accessibilityLabel={themeName(p.name)}
-                  accessibilityState={{ checked: on }}
-                  onPress={() => choose(p)}
-                  style={s.preset}
-                >
-                  <View style={[s.frame, { borderColor: on ? c.accent : c.rule }]}>
-                    <MiniChat theme={p} />
-                  </View>
-                  <Text numberOfLines={1} style={[s.tiny, { color: on ? c.accent : c.ink2, fontWeight: "600" }]}>
-                    {themeName(p.name)}
-                  </Text>
-                </Pressable>
-              )
-            })}
-          </View>
-        </Inset>
+      <Group title={t("chat.lightOrDark")} note={t("chat.lightDarkHint")} bare>
+        <Segmented
+          role="radiogroup"
+          label={t("chat.lightOrDark")}
+          value={mode}
+          options={MODES.map(([m, label]) => ({ value: m, label: t(label) }))}
+          onChange={setThemePref}
+        />
       </Group>
 
       <Group title={t("mySettings.custom")}>
@@ -111,37 +89,57 @@ export default function ChatPage() {
   )
 }
 
-/** The chat in miniature: wallpaper, one incoming bubble and one of mine. */
+/** One theme: its chat in miniature over its name; the chosen one wears the accent outline and a check. */
+const Preset = ({ theme, on, onPress }: { theme: NawahTheme; on: boolean; onPress: () => void }) => {
+  const c = useColors()
+  const ring = useAnimatedStyle(
+    () => ({
+      opacity: withTiming(on ? 1 : 0, { duration: 160 }),
+      transform: [{ scale: withSpring(on ? 1 : 0.96, { damping: 16, stiffness: 240 }) }],
+    }),
+    [on],
+  )
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityLabel={themeName(theme.name)}
+      accessibilityState={{ checked: on }}
+      onPress={onPress}
+      style={({ pressed }) => [s.preset, pressed && { backgroundColor: c.hover }]}
+    >
+      <Animated.View pointerEvents="none" style={[s.ring, { borderColor: c.accent }, ring]} />
+      <MiniChat theme={theme} />
+      <View style={s.presetName}>
+        {on ? <Icon name="check" size={12} color={c.accent} /> : null}
+        <Text numberOfLines={1} style={[s.tiny, on ? { color: c.accent, fontWeight: "600" } : { color: c.ink }]}>
+          {themeName(theme.name)}
+        </Text>
+      </View>
+    </Pressable>
+  )
+}
+
+/** The web's ThemePreview: the theme's wallpaper, a bubble from someone, one of mine. */
 const MiniChat = ({ theme, big }: { theme: NawahTheme; big?: boolean }) => {
   const scheme = useColorScheme() === "dark" ? "dark" : "light"
-  const { colors: c, bubble, wallpaper } = lookFor(theme, scheme)
-  const line = big ? s.lineBig : s.line
+  const { colors: c, bubble, wallpaper, pattern } = lookFor(theme, scheme)
+  const text = big ? s.small : s.micro
+  const mine = (
+    <Text style={[text, { color: c.bubbleMeInk }]}>{big ? t("chat.previewAnswer") : t("chat.previewHello")}</Text>
+  )
   return (
-    <View style={[s.mini, big && s.miniBig, { backgroundColor: c.bg }]}>
+    <View style={[s.mini, big ? s.miniBig : { borderColor: c.rule }, { backgroundColor: c.bg }]}>
       {wallpaper ? <LinearGradient {...wallpaper} style={StyleSheet.absoluteFill} /> : null}
-      <View style={[s.bubbleOther, big && s.bubbleBig, { backgroundColor: c.surface2 }]}>
-        {big ? (
-          <Text style={[s.small, { color: c.ink }]}>{t("chat.previewAsk")}</Text>
-        ) : (
-          <View style={[line, s.wOther, { backgroundColor: c.muted }]} />
-        )}
+      {pattern ? <Doodles tile={pattern} size={big ? 288 : 144} /> : null}
+      <View style={[s.bubble, s.other, { backgroundColor: c.surface2 }]}>
+        <Text style={[text, { color: c.ink }]}>{big ? t("chat.previewAsk") : t("chat.previewHi")}</Text>
       </View>
       {bubble ? (
-        <LinearGradient {...bubble} style={[s.bubbleMe, big && s.bubbleBig]}>
-          {big ? (
-            <Text style={[s.small, { color: c.bubbleMeInk }]}>{t("chat.previewAnswer")}</Text>
-          ) : (
-            <View style={[line, s.wMe, { backgroundColor: c.bubbleMeInk }]} />
-          )}
+        <LinearGradient {...bubble} style={[s.bubble, s.me]}>
+          {mine}
         </LinearGradient>
       ) : (
-        <View style={[s.bubbleMe, big && s.bubbleBig, { backgroundColor: c.bubbleMe }]}>
-          {big ? (
-            <Text style={[s.small, { color: c.bubbleMeInk }]}>{t("chat.previewAnswer")}</Text>
-          ) : (
-            <View style={[line, s.wMe, { backgroundColor: c.bubbleMeInk }]} />
-          )}
-        </View>
+        <View style={[s.bubble, s.me, { backgroundColor: c.bubbleMe }]}>{mine}</View>
       )}
     </View>
   )
@@ -167,7 +165,7 @@ const Custom = ({ theme }: { theme: NawahTheme }) => {
       name: "Custom",
       accent: next.accent.startsWith("#") ? next.accent : `#${next.accent}`,
       ...(b.length ? { bubble: b } : {}),
-      // The pattern is kept as it is (drawn on the web; the phone shows the fill for now).
+      // The pattern is kept as it is.
       ...(w.length
         ? {
             wallpaper: {
@@ -198,7 +196,7 @@ const Custom = ({ theme }: { theme: NawahTheme }) => {
             accessibilityRole="radio"
             accessibilityLabel={hex}
             accessibilityState={{ checked: accent === hex }}
-            onPress={() => apply({ ...all, accent: hex })}
+            onPress={() => (tick(), apply({ ...all, accent: hex }))}
             style={[s.swatch, { backgroundColor: hex, borderColor: accent === hex ? c.ink : "transparent" }]}
           >
             {accent === hex ? <Icon name="check" size={14} color="#ffffff" /> : null}
@@ -260,23 +258,32 @@ const Custom = ({ theme }: { theme: NawahTheme }) => {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: "row", gap: 8 },
-  small: { fontSize: 14 },
+  small: { fontSize: 14, lineHeight: 19 },
+  micro: { fontSize: 11, lineHeight: 15 },
   tiny: { fontSize: 12 },
-  label: { fontSize: 14, fontWeight: "500" },
-  mode: { flex: 1, alignItems: "center", borderWidth: 1, borderRadius: radius, paddingVertical: 10 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  preset: { width: "30%", flexGrow: 1, alignItems: "center", gap: 4 },
-  frame: { alignSelf: "stretch", borderWidth: 2, borderRadius: 14, padding: 2 },
-  mini: { height: 74, borderRadius: 10, overflow: "hidden", padding: 8, gap: 6, justifyContent: "center" },
-  miniBig: { height: 120, padding: 14, gap: 8 },
-  bubbleOther: { alignSelf: "flex-start", borderRadius: 9, paddingHorizontal: 7, paddingVertical: 6, width: "62%" },
-  bubbleMe: { alignSelf: "flex-end", borderRadius: 9, paddingHorizontal: 7, paddingVertical: 6, width: "62%" },
-  bubbleBig: { width: "auto", borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7 },
-  line: { height: 4, borderRadius: 2, opacity: 0.7 },
-  lineBig: { height: 6, borderRadius: 3 },
-  wOther: { width: "80%" },
-  wMe: { width: "90%" },
+  label: { fontSize: 14, fontWeight: "600" },
+  card: { borderRadius: radius + 4, borderWidth: 1, boxShadow: "0 1px 2px rgba(0,0,0,0.05)" },
+  previewCard: { padding: 6 },
+  // grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2: three across a phone.
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 4, paddingBottom: 8 },
+  preset: { flexGrow: 1, flexBasis: 104, maxWidth: "33%", gap: 6, borderRadius: radius, padding: 4 },
+  presetName: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 4 },
+  ring: { ...StyleSheet.absoluteFill, borderWidth: 2, borderRadius: radius },
+  // h-24 rounded-xl border p-2.5 gap-1.5; big: h-48 rounded-lg p-4
+  mini: {
+    height: 96,
+    borderRadius: radius + 4,
+    borderWidth: 1,
+    overflow: "hidden",
+    padding: 10,
+    gap: 6,
+    justifyContent: "flex-end",
+  },
+  miniBig: { height: 192, borderRadius: radius, borderWidth: 0, padding: 16 },
+  // max-w-[75%] rounded-xl px-2.5 py-1, the tail corner rounded-md
+  bubble: { maxWidth: "75%", borderRadius: radius + 4, paddingHorizontal: 10, paddingVertical: 4 },
+  other: { alignSelf: "flex-start", borderTopStartRadius: radius - 2 },
+  me: { alignSelf: "flex-end", borderTopEndRadius: radius - 2 },
   swatches: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   swatch: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   field: {

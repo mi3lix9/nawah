@@ -1,5 +1,11 @@
 {
   "semi": false,
   "printWidth": 120,
-  "ignorePatterns": ["specs/**", "*.md", "apps/mobile/assets/onboarding/*.json", "apps/one/routes/routes.d.ts"]
+  "ignorePatterns": [
+    "specs/**",
+    "*.md",
+    "apps/mobile/assets/onboarding/*.json",
+    "apps/mobile/assets/lottie/*.json",
+    "apps/one/routes/routes.d.ts"
+  ]
 }

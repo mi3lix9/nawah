@@ -6,7 +6,7 @@ import { pageHref, SECTIONS, sessionWords } from "./sections.ts"
 describe("the Settings list", () => {
   it("has You, App, Bots and Account, with their pages in order", () => {
     expect(SECTIONS.map((s) => [t(s.title), s.rows.map((r) => t(r.label))])).toEqual([
-      ["You", ["Profile", "Status"]],
+      ["You", ["Status"]],
       ["App", ["Chat", "Language"]],
       ["Bots", ["My computers", "My Bots"]],
       ["Account", ["Security"]],
@@ -16,7 +16,7 @@ describe("the Settings list", () => {
   it("every row opens its own page", () => {
     const hrefs = SECTIONS.flatMap((s) => s.rows.map((r) => pageHref(r.page)))
     expect(new Set(hrefs).size).toBe(hrefs.length)
-    expect(hrefs[0]).toBe("/settings/profile")
+    expect(hrefs[0]).toBe("/settings/status")
   })
 
   it("a session row names the device, or says it's unknown, and marks this device", () => {

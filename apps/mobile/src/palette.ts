@@ -83,10 +83,19 @@ export interface Look {
   readonly colors: Colors
   readonly bubble: Gradient | null
   readonly wallpaper: Gradient | null
+  /** The doodle tile (`PATTERN_TILE` square) as SVG markup, in the theme's ink for this scheme; null without doodles. */
+  readonly pattern: string | null
+  readonly scheme: Scheme
 }
 
 /** The hex colors of a token's CSS value, in order: the contrast-fitted ones `themeTokens` drew with. */
 const hexes = (css: string) => css.match(/#[0-9a-f]{6}/g) ?? []
+
+/** The SVG inside the token's `url("data:image/svg+xml,…")` (only `%#<>` are escaped there). */
+const patternOf = (css: string) => {
+  const m = /^url\("data:image\/svg\+xml,(.*)"\)$/.exec(css)
+  return m ? decodeURIComponent(m[1]!) : null
+}
 
 export const lookFor = (theme: NawahTheme, scheme: Scheme): Look => {
   const t = themeTokens(theme, scheme)
@@ -119,6 +128,8 @@ export const lookFor = (theme: NawahTheme, scheme: Scheme): Look => {
     // Vertical, as the web draws it.
     bubble: bubble.length > 1 ? gradient(bubble, 180) : null,
     wallpaper: theme.wallpaper && wall.length > 0 ? gradient(wall, theme.wallpaper.rotation) : null,
+    pattern: patternOf(t["wallpaper-pattern"]),
+    scheme,
   }
 }
 

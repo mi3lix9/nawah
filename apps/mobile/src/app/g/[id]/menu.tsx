@@ -1,7 +1,8 @@
 import { router, useLocalSearchParams } from "expo-router"
-import { Pressable, StyleSheet, Text, View } from "react-native"
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useSession, useSessionState } from "../../../bridge/provider.tsx"
+import { confirmDestructive } from "../../../components/feel.ts"
 import { toast } from "../../../components/toast.tsx"
 import { Icon } from "../../../components/ui.tsx"
 import { type GroupMenuItem, groupMenu } from "../../../features/group/logic.ts"
@@ -28,10 +29,16 @@ export default function GroupMenu() {
       icon: "logout",
       danger: true,
       onPress: () =>
-        session.call("groups.leave", { groupId: id as never }).then(
-          () => router.dismissTo("/"),
-          (e: Error) => toast(e.message),
-        ),
+        confirmDestructive({
+          title: t("gs.leaveTitle", { name: view?.group.name ?? "" }),
+          body: t("gs.leaveHint"),
+          action: t("group.leave"),
+          onConfirm: () =>
+            void session.call("groups.leave", { groupId: id as never }).then(
+              () => router.dismissTo("/"),
+              (e: Error) => toast(e.message),
+            ),
+        }),
     },
   }
   const items = view ? groupMenu(view.me.role).map((k) => all[k]) : []
@@ -46,7 +53,8 @@ export default function GroupMenu() {
           key={it.label}
           accessibilityRole="menuitem"
           onPress={it.onPress}
-          style={({ pressed }) => [s.item, pressed && { backgroundColor: c.hover }]}
+          android_ripple={{ color: c.hover }}
+          style={({ pressed }) => [s.item, pressed && Platform.OS === "ios" && { backgroundColor: c.hover }]}
         >
           <Icon name={it.icon} size={20} color={it.danger ? c.danger : c.ink2} />
           <Text style={[s.label, { color: it.danger ? c.danger : c.ink }]}>{it.label}</Text>
