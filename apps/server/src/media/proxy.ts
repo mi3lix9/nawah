@@ -47,3 +47,13 @@ export const fetchImage = (url: string) => {
     }
   }).pipe(Effect.timeoutOrElse({ duration: "10 seconds", orElse: () => Effect.fail(fail("it took too long")) }))
 }
+
+/** A fetched image's file name: the URL's last path segment, decoded when it can be (`%FF` stays as it is), else "image". */
+export const remoteName = (url: string): string => {
+  const last = new URL(url).pathname.split("/").pop() || "image"
+  try {
+    return decodeURIComponent(last).slice(0, 255)
+  } catch {
+    return last.slice(0, 255)
+  }
+}

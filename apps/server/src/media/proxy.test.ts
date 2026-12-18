@@ -2,7 +2,7 @@ import { it } from "@effect/vitest"
 import { Effect, Fiber, Layer } from "effect"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
-import { fetchImage, MAX_REMOTE_BYTES } from "./proxy.ts"
+import { fetchImage, MAX_REMOTE_BYTES, remoteName } from "./proxy.ts"
 import { Remote, RemoteError, type RemoteResponse } from "./Remote.ts"
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
@@ -161,3 +161,9 @@ it.effect("the announced type must not matter: the bytes decide", () =>
     expect((yield* fetchImage("https://img.example/a").pipe(Effect.provide(net.layer))).contentType).toBe("image/jpeg")
   }),
 )
+
+it("names a remote image by its URL's last segment, and never throws on a bad escape", () => {
+  expect(remoteName("https://img.example/cats/t%C3%A9.png")).toBe("té.png")
+  expect(remoteName("https://img.example/bad%FF.png")).toBe("bad%FF.png")
+  expect(remoteName("https://img.example/")).toBe("image")
+})

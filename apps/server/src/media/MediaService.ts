@@ -11,7 +11,7 @@ import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
 import { type MediaRow, MEDIA_COLUMNS, toMedia } from "../messages/content.ts"
 import { newId, now, randomToken, sha256 } from "../util.ts"
-import { fetchImage, sniffImage } from "./proxy.ts"
+import { fetchImage, remoteName, sniffImage } from "./proxy.ts"
 import { MediaStore, type StoredFile } from "./MediaStore.ts"
 import { Remote } from "./Remote.ts"
 
@@ -145,7 +145,7 @@ export class MediaService extends Context.Service<
         // Keyed by the URL, so two racing fetches write the same file and never orphan one.
         const key = `url-${hash}`
         yield* store.put(key, image.bytes)
-        const name = decodeURIComponent(new URL(url).pathname.split("/").pop() || "image").slice(0, 255)
+        const name = remoteName(url)
         const [row] = yield* sql<MediaRow>`
           INSERT INTO media (id, uploader_id, kind, content_type, name, size, storage_key, source_url_hash, fetched_at, created_at)
           VALUES (${newId("md")}, ${memberId}, 'image', ${image.contentType}, ${name}, ${image.bytes.length}, ${key}, ${hash}, ${t}, ${t})
