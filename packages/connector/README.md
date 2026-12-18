@@ -15,7 +15,7 @@ bun packages/connector/src/bin.ts connect https://<nawah-host> <code>
 `connect` does three things, then starts the connector:
 
 1. Finds T3 (below) and checks it speaks orchestration protocol 2.
-2. Issues its own T3 session with `t3 auth session issue --scope orchestration:read --scope orchestration:operate --label "Nawah connector"`. You never copy a T3 code. If the `t3` CLI can't do this, run `t3 auth pairing create` and pass the code: `--t3-pairing-code <code>`.
+2. Issues its own T3 session with `t3 auth session issue --scope orchestration:read --scope orchestration:operate --scope providers:manage --label "Nawah connector"` (`providers:manage` lets it add the Nawah MCP server to T3's settings). You never copy a T3 code. If the `t3` CLI can't do this, run `t3 auth pairing create` and pass the code: `--t3-pairing-code <code>`.
 3. Claims the link code (`POST <nawah>/api/connectors/claim`) and saves `{ nawahUrl, connectorToken, t3Url, t3Token, t3SessionId }` to `~/.config/nawah/connector.json` (mode 0600; override with `NAWAH_CONNECTOR_CONFIG`).
 
 The link code is one-time. If the claim fails, the T3 session just issued is revoked again.
@@ -29,6 +29,7 @@ The link code is one-time. If the claim fails, the T3 session just issued is rev
 | `status` | what you're linked to, T3 version, whether T3 accepts the session |
 | `install-service` | write `~/.config/systemd/user/nawah-connector.service` (Linux); on macOS print a launchd plist |
 | `forget` | delete the config and revoke the T3 session this connector issued |
+| `mcp` | the stdio MCP server T3 runs for each agent; `start` adds it to T3 (`settings.mcpServers.nawah`), never run it by hand |
 
 ### Run in the background
 
@@ -63,6 +64,8 @@ The candidate must answer `GET /.well-known/t3/environment`, or `connect` fails 
 Over T3's WebSocket RPC (`ws://<t3>/ws?orchestrationProtocol=2&wsTicket=<ticket>`, JSON serialization), with a ticket from `POST /api/auth/websocket-ticket/rpc` (bearer session). One socket per call; a follower that loses its socket reconnects with backoff, replays from T3's snapshot, and fails the turn only after 8 tries.
 
 `orchestration.subscribeShell` (projects), `orchestration.dispatchCommand` (`thread.create` with the Bot's `runtimeMode` and model, `thread.model-selection.set`, `thread.runtime-mode.set`, `message.dispatch`, `runtime-request.respond` with a decision or answers, `thread.stop`), `server.getConfig` (models and each provider's permission modes), `orchestration.subscribeThread` (run, message and turn-item events). The schemas are vendored in `src/t3/schema.ts` (the header names the T3 version and source files).
+
+`server.updateSettings` (once per `start`): adds `mcpServers.nawah`, so Bot agents get Nawah's tools (`mcp__nawah__*`: read the chats the Bot is in, post, manage a Group when the Bot is admin). The tools live on the Nawah server (`POST /api/mcp`, SPEC §9.6); `mcp` only forwards each message with the agent's `T3CODE_THREAD_ID`. A link made before this lacks the scope: run `connect` again.
 
 A new thread's model is the project's default, else the model of the newest thread in that project, else of any thread. A brand-new T3 project with no thread and no default can't be used until you start one thread in it.
 

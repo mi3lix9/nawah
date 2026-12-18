@@ -10,6 +10,7 @@ import {
   T3Rpcs,
   T3TicketResult,
   type T3Command,
+  type T3McpServer,
   type T3ModelSelection,
   type T3ProjectShell,
   type T3ThreadShell,
@@ -94,6 +95,8 @@ export class T3Client extends Context.Service<
     /** Answers a user_input_request. */
     readonly answer: (threadId: string, requestId: string, answers: Answers) => Effect.Effect<void, T3Error>
     readonly stop: (threadId: string) => Effect.Effect<void, T3Error>
+    /** Adds or replaces one MCP server every agent in this T3 gets (T3 settings; the session needs `providers:manage`). */
+    readonly setMcpServer: (name: string, server: T3McpServer) => Effect.Effect<void, T3Error>
     /** Not used by commands; lets the opt-in e2e tidy up the threads it made. */
     readonly archive: (threadId: string) => Effect.Effect<void, T3Error>
   }
@@ -160,6 +163,11 @@ const make = (config: T3Config): T3Client["Service"] => {
   )
 
   const serverConfig = withClient((c) => c[T3_METHODS.getConfig]({}))
+
+  const setMcpServer = (name: string, server: T3McpServer) =>
+    withClient((c) =>
+      c[T3_METHODS.updateSettings]({ patch: { mcpServers: { [name]: server } }, sparseResult: true }),
+    ).pipe(Effect.asVoid)
 
   /** Modes the provider of `instanceId` supports: undefined when T3 lists none or does not know the provider. */
   const effectiveMode = (mode: RuntimeMode, instanceId: string | undefined) =>
@@ -316,6 +324,7 @@ const make = (config: T3Config): T3Client["Service"] => {
 
     stop: (threadId) => dispatch({ type: "thread.stop", commandId: newId("nawah-cmd"), threadId }),
 
+    setMcpServer,
     archive: (threadId) => dispatch({ type: "thread.archive", commandId: newId("nawah-cmd"), threadId }),
   }
 }

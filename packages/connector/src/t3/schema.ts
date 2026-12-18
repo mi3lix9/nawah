@@ -26,6 +26,8 @@ export const T3_METHODS = {
   subscribeThread: "orchestration.subscribeThread",
   /** `server.getConfig`: the server config; `providers` lists provider instances and their models. */
   getConfig: "server.getConfig",
+  /** `server.updateSettings`: a settings patch; `mcpServers` entries merge by name (T3 asks the `providers:manage` scope). */
+  updateSettings: "server.updateSettings",
 } as const
 
 /** `ProviderApprovalDecision` also has `acceptForSession` and `cancel`; the connector sends these three. */
@@ -240,12 +242,32 @@ export const T3Config = Schema.Struct({
 })
 export type T3Config = typeof T3Config.Type
 
+/** An MCP server T3 gives every agent on the machine (`settings.mcpServers.<name>`), as T3 0.1.16 stores it. */
+export const T3McpServer = Schema.Struct({
+  enabled: Schema.Boolean,
+  transport: Schema.Struct({
+    type: Schema.Literal("stdio"),
+    command: Schema.String,
+    args: Schema.Array(Schema.String),
+    env: Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String })),
+  }),
+})
+export type T3McpServer = typeof T3McpServer.Type
+
 /** Errors on the T3 socket are tagged structs; the connector only reads `message`. */
 export const T3RpcError = Schema.Unknown
 
 export const T3Rpcs = RpcGroup.make(
   Rpc.make(T3_METHODS.dispatchCommand, { payload: T3Command, success: T3DispatchResult, error: T3RpcError }),
   Rpc.make(T3_METHODS.getConfig, { payload: Schema.Struct({}), success: T3Config, error: T3RpcError }),
+  Rpc.make(T3_METHODS.updateSettings, {
+    payload: Schema.Struct({
+      patch: Schema.Struct({ mcpServers: Schema.Record(Schema.String, T3McpServer) }),
+      sparseResult: Schema.Boolean,
+    }),
+    success: Schema.Unknown,
+    error: T3RpcError,
+  }),
   Rpc.make(T3_METHODS.subscribeShell, {
     payload: Schema.Struct({
       afterSequence: Schema.optionalKey(Schema.Number),

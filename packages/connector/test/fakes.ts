@@ -102,6 +102,9 @@ export class FakeT3State {
   /** The runtime mode T3 reports for the shell thread `old`. */
   shellMode: string | undefined = undefined
   failDispatch: string | null = null
+  /** `settings.mcpServers`, as `server.updateSettings` patches it; failSettings: the session lacks `providers:manage`. */
+  readonly mcpServers: Record<string, unknown> = {}
+  failSettings = false
   version = "0.1.16"
   protocol = 2
 
@@ -139,6 +142,13 @@ export const t3Server = (state: FakeT3State, port: number) => {
           })
         : Effect.fail({ _tag: "OrchestrationV2DispatchCommandError", message: state.failDispatch }),
     "server.getConfig": () => Effect.succeed({ providers: state.providers }),
+    "server.updateSettings": ({ patch }) =>
+      state.failSettings
+        ? Effect.fail({
+            _tag: "EnvironmentAuthorizationError",
+            message: "The authenticated token is missing required scope: providers:manage.",
+          })
+        : Effect.sync(() => (Object.assign(state.mcpServers, patch.mcpServers), {})),
     "orchestration.subscribeShell": () =>
       Stream.fromIterable([
         {

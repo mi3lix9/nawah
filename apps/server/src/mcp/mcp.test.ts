@@ -1,0 +1,202 @@
+import { it } from "@effect/vitest"
+import { NawahRpcs, type BotId, type TurnEvent, type TurnId } from "@nawah/contracts"
+import { Effect } from "effect"
+import { SqlClient } from "effect/sql"
+import { expect } from "vitest"
+import { botWorld, makeConnector, until, waitFor } from "../../test/bots.ts"
+import { person, send, TestApp } from "../../test/support.ts"
+import { ConnectorService } from "../connectors/ConnectorService.ts"
+import { GroupService } from "../groups/GroupService.ts"
+import { authenticate, handleMcp } from "./mcp.ts"
+import { BOT_ENDPOINTS, botTools } from "./tools.ts"
+
+/** A Bot in a Group room with its owner and ben, and a turn running in T3 thread `t3`. */
+const world = Effect.gen(function* () {
+  const w = yield* botWorld()
+  const groups = yield* GroupService
+  const sql = yield* SqlClient.SqlClient
+  const ben = yield* person("ben")
+  const { group, room } = yield* groups.create(w.owner.id, "Team", "general", [ben.id])
+  yield* groups.addBot(w.owner.id, group.id, w.bot.id)
+  // A chat the Bot is not in.
+  const { room: secret } = yield* groups.create(w.owner.id, "Private", "secret", [ben.id])
+  const trigger = yield* send(ben.id, room.conversationId, `@${w.bot.handle} who is here?`)
+  yield* until(
+    () => w.fake.starts().length,
+    (n) => n === 1,
+  )
+  const [row] = yield* waitFor(
+    sql<{ t3ThreadId: string | null }>`SELECT t3_thread_id FROM bot_turns WHERE bot_id = ${w.bot.id}`,
+    (rows) => rows[0]?.t3ThreadId != null,
+  )
+  return { ...w, ben, group, room, secret, trigger, t3: row!.t3ThreadId! }
+})
+
+let ids = 0
+/** One JSON-RPC message, as the route answers it: null for a refused token. */
+const rpc = (token: string, t3: string | null, method: string, params?: Record<string, unknown>) =>
+  Effect.gen(function* () {
+    const auth = yield* authenticate(token, t3, false)
+    if (!auth) return null
+    return (yield* handleMcp(auth.thread, { jsonrpc: "2.0", id: ++ids, method, params })) as {
+      result?: { tools?: Array<{ name: string }>; content?: Array<{ text: string }>; isError?: boolean }
+      error?: { code: number }
+    }
+  })
+
+const call = (token: string, t3: string, name: string, args: Record<string, unknown> = {}) =>
+  Effect.map(rpc(token, t3, "tools/call", { name, arguments: args }), (r) => {
+    const text = r?.result?.content?.[0]?.text ?? ""
+    return { isError: r?.result?.isError === true, text, json: () => JSON.parse(text) as unknown }
+  })
+
+it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
+  it.effect("every listed endpoint exists, with an object schema; private ones are not listed", () =>
+    Effect.sync(() => {
+      for (const tag of Object.keys(BOT_ENDPOINTS)) expect(NawahRpcs.requests.has(tag)).toBe(true)
+      const names = botTools().map((t) => t.name)
+      expect(names).toContain("messages_send")
+      for (const t of botTools()) expect(t.inputSchema).toMatchObject({ type: "object" })
+      for (const hidden of [
+        "me_changePassword",
+        "me_sessions",
+        "connectors_createLink",
+        "bots_delete",
+        "approvals_decide",
+      ])
+        expect(names).not.toContain(hidden)
+    }),
+  )
+
+  it.effect("a Bot thread lists the tools and knows where its turn is", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const init = yield* rpc(w.token, w.t3, "initialize", { protocolVersion: "2025-06-18" })
+      expect(init?.result).toMatchObject({ protocolVersion: "2025-06-18", serverInfo: { name: "nawah" } })
+      const list = yield* rpc(w.token, w.t3, "tools/list")
+      expect(list?.result?.tools?.map((t) => t.name)).toEqual(
+        expect.arrayContaining(["nawah_context", "groups_members"]),
+      )
+      const ctx = yield* call(w.token, w.t3, "nawah_context")
+      expect(ctx.json()).toMatchObject({
+        you: { botId: w.bot.id, handle: w.bot.handle },
+        ownerId: w.owner.id,
+        conversationId: w.room.conversationId,
+        triggerMessageId: w.trigger.id,
+      })
+    }),
+  )
+
+  it.effect("the Bot reads and writes the chats it is in, as itself", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const members = yield* call(w.token, w.t3, "groups_members", { groupId: w.group.id })
+      expect(members.isError).toBe(false)
+      expect(members.text).toContain(w.ben.id)
+      const history = yield* call(w.token, w.t3, "messages_list", {
+        conversationId: w.room.conversationId,
+        beforeSeq: null,
+        limit: 20,
+      })
+      expect(history.text).toContain("who is here?")
+      const sent = yield* call(w.token, w.t3, "messages_send", {
+        conversationId: w.room.conversationId,
+        body: "Ann and Ben are here.",
+        clientId: "mcp-test-0001",
+        threadRootId: null,
+        alsoSentToRoom: false,
+      })
+      expect(sent.isError).toBe(false)
+      expect(sent.json()).toMatchObject({ authorId: w.bot.id, body: "Ann and Ben are here." })
+      const home = yield* call(w.token, w.t3, "home_list")
+      expect(home.isError).toBe(false)
+    }),
+  )
+
+  it.effect("a Bot never sees a chat it is not in", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const read = yield* call(w.token, w.t3, "messages_list", {
+        conversationId: w.secret.conversationId,
+        beforeSeq: null,
+        limit: 20,
+      })
+      expect(read).toMatchObject({ isError: true })
+      expect(read.text).toMatch(/Forbidden/)
+      const post = yield* call(w.token, w.t3, "messages_send", {
+        conversationId: w.secret.conversationId,
+        body: "hi",
+        clientId: "mcp-test-0002",
+        threadRootId: null,
+        alsoSentToRoom: false,
+      })
+      expect(post.isError).toBe(true)
+    }),
+  )
+
+  it.effect("admin actions need an admin Bot", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const sql = yield* SqlClient.SqlClient
+      const rename = () => call(w.token, w.t3, "groups_update", { groupId: w.group.id, name: "Renamed by Bot" })
+      const denied = yield* rename()
+      expect(denied.isError).toBe(true)
+      expect(denied.text).toMatch(/Only admins/)
+      yield* sql`UPDATE group_members SET role = 'admin' WHERE group_id = ${w.group.id} AND member_id = ${w.bot.id}`
+      const allowed = yield* rename()
+      expect(allowed.isError).toBe(false)
+      expect(allowed.json()).toMatchObject({ name: "Renamed by Bot" })
+    }),
+  )
+
+  it.effect("bad arguments and unknown tools are tool errors", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const bad = yield* call(w.token, w.t3, "messages_list", { conversationId: w.room.conversationId, limit: 0 })
+      expect(bad).toMatchObject({ isError: true })
+      expect(bad.text).toMatch(/Invalid arguments/)
+      expect(yield* call(w.token, w.t3, "me_changePassword", { current: "x", next: "y" })).toMatchObject({
+        isError: true,
+        text: "Unknown tool me_changePassword",
+      })
+    }),
+  )
+
+  it.effect("another person's computer, a revoked or unknown token, or any other thread gets nothing", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const connectors = yield* ConnectorService
+      // Someone else's computer naming this Bot's thread is not this Bot.
+      const mallory = yield* person("mallory")
+      const other = yield* makeConnector(mallory)
+      expect((yield* rpc(other.token, w.t3, "tools/list"))?.result?.tools).toEqual([])
+      expect(yield* call(other.token, w.t3, "messages_send", { body: "x" })).toMatchObject({ isError: true })
+      // A second computer of the same owner does not run this Bot either.
+      const second = yield* makeConnector(w.owner)
+      expect((yield* rpc(second.token, w.t3, "tools/list"))?.result?.tools).toEqual([])
+      // Not a Bot's thread, or no thread.
+      expect((yield* rpc(w.token, "t3-not-a-bot", "tools/list"))?.result?.tools).toEqual([])
+      expect((yield* rpc(w.token, null, "tools/list"))?.result?.tools).toEqual([])
+      // Unknown and revoked tokens are refused outright.
+      expect(yield* rpc("nope", w.t3, "tools/list")).toBeNull()
+      yield* connectors.revoke(w.owner.id, w.connectorId)
+      expect(yield* rpc(w.token, w.t3, "tools/list")).toBeNull()
+    }),
+  )
+
+  it.effect("a finished turn's thread can no longer act", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const done = (turnId: TurnId): TurnEvent => ({ _tag: "Completed", turnId, text: "Ann and Ben." })
+      yield* w.fake.emit(w.bot.id as BotId, done)
+      const sql = yield* SqlClient.SqlClient
+      yield* waitFor(
+        sql<{ state: string }>`SELECT state FROM bot_turns WHERE bot_id = ${w.bot.id}`,
+        (rows) => rows[0]?.state === "completed",
+      )
+      const after = yield* call(w.token, w.t3, "groups_members", { groupId: w.group.id })
+      expect(after).toMatchObject({ isError: true })
+      expect(after.text).toMatch(/only while Nawah runs a turn/)
+    }),
+  )
+})
