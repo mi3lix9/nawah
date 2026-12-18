@@ -6,7 +6,7 @@ import type { MediaId, Message, NewContent } from "@nawah/contracts"
 import { openThread } from "../../../app/nav.ts"
 import { getUi, type Pending, setUi } from "../../../app/ui.ts"
 import type { Session } from "../../../session/session.ts"
-import { type Picked, typedBlob } from "../attach/picked.ts"
+import { mixesKinds, type Picked, typedBlob } from "../attach/picked.ts"
 
 export const threadKey = (rootId: string) => `t:${rootId}`
 
@@ -81,11 +81,15 @@ const mediaOf = async (session: Session, p: Pending): Promise<NewContent | null>
   const files = p.files ?? []
   if (files.length === 0) return p.content ?? null
   const ids: Array<MediaId> = []
+  const asFiles = mixesKinds(files) // an album can't mix kinds: a photo dropped with a PDF goes up as a file too
   for (const [i, f] of files.entries()) {
     const blob = await (await fetch(f.uri)).blob()
     const media = await session.upload(
       typedBlob(blob, f.type),
-      uploadMetaOf({ ...f, kind: f.kind === "voice" || f.kind === "file" ? f.kind : undefined }),
+      uploadMetaOf({
+        ...f,
+        kind: asFiles || f.kind === "voice" || f.kind === "file" ? (asFiles ? "file" : f.kind) : undefined,
+      }),
       (x) => setPending(p.clientId, () => ({ progress: (i + x) / files.length })),
     )
     ids.push(media.id)

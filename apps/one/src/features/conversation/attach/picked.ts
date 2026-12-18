@@ -16,5 +16,12 @@ export interface Picked {
   readonly waveform?: ReadonlyArray<number>
 }
 
+/** Gallery's: a photo the server stores as an image (`kindOfType`), or a video. */
+export const isAlbumPick = (p: Picked) => p.kind === "image" || p.kind === "video"
+
+/** Photos and videos mix; files go with files and audio with audio. Anything else in one message is refused by the server. */
+export const mixesKinds = (files: ReadonlyArray<Picked>) =>
+  new Set(files.map((f) => (isAlbumPick(f) ? "visual" : f.kind))).size > 1
+
 /** `blob` as the upload body: a file:// fetch can come back with no type, which the server would store as a plain file. */
 export const typedBlob = (blob: Blob, type: string) => (blob.type ? blob : new Blob([blob], { type }))

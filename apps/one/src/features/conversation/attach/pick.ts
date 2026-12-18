@@ -2,9 +2,10 @@
 // on every target: on the web the pickers are file dialogs, the camera a capture input, the library absent.
 import { MAX_ALBUM, type MediaKind } from "@nawah/contracts"
 import { One } from "one"
-import type { Picked } from "./picked.ts"
+import { isAlbumPick, type Picked } from "./picked.ts"
 import { samplesOf } from "./samples"
 import { kindOfType, waveformFromSamples } from "@nawah/client"
+import { t } from "../../../i18n.ts"
 
 let n = 0
 const key = (uri: string) => `${uri}#${n++}`
@@ -39,7 +40,13 @@ const fromImage = (a: ImageAsset): Picked => {
 /** The system photo picker (a file dialog on the web): photos and videos, up to an album. */
 export const pickGallery = async (limit = MAX_ALBUM): Promise<Array<Picked>> => {
   const r = await One.ImagePicker.launchLibrary({ mediaTypes: ["images", "videos"], selectionLimit: limit })
-  return r.canceled ? [] : r.assets.map(fromImage)
+  return r.canceled ? [] : albumOnly(r.assets.map(fromImage))
+}
+
+/** Gallery never takes what the server stores as a file (svg, heic…): it is refused, to be sent from File. */
+const albumOnly = (picks: Array<Picked>) => {
+  if (!picks.every(isAlbumPick)) throw new Error(t("attach.notAlbum"))
+  return picks
 }
 
 /** A new photo from the camera; null when cancelled or the camera isn't allowed. */
@@ -116,18 +123,20 @@ export const exportRecent = async (r: Recent): Promise<Picked> => {
   const ext = name.split(".").pop()?.toLowerCase() ?? ""
   const type = r.video
     ? `video/${ext === "webm" ? "webm" : "mp4"}`
-    : `image/${ext === "png" ? "png" : ext === "webp" ? "webp" : ext === "gif" ? "gif" : "jpeg"}`
-  return {
+    : `image/${/^(heic|heif|bmp|tiff?|svg)$/.test(ext) ? ext : (({ png: "png", webp: "webp", gif: "gif" } as Record<string, string>)[ext] ?? "jpeg")}`
+  const picked: Picked = {
     key: r.key,
     uri,
     name,
     type,
     size: 0,
-    kind: r.video ? "video" : "image",
+    kind: kindOfType(type),
     width: r.width,
     height: r.height,
     ...(r.video ? { durationMs: r.durationMs } : {}),
   }
+  albumOnly([picked])
+  return picked
 }
 
 // ── voice ─────────────────────────────────────────────────────────────────────────────────────────
