@@ -232,9 +232,13 @@ export const LiveEditor = Mount.makeStream(
               histories.set(current.key, history)
               history = histories.get(next.key) ?? empty
             }
+            const before = current.text
             current = next
             const echo = echoes.indexOf(next.text)
             if (echo >= 0) return void echoes.splice(0, echo + 1)
+            // A redraw for anything else (live status, a resize) leaves the DOM alone: it may hold a word the
+            // keyboard is still composing, which isn't in the Model yet.
+            if (!switched && next.text === before) return
             if ((node.textContent ?? "") === next.text) return
             // The Model changed the text (a format, a picked mention, a send): one undo step.
             if (!switched) history = record(history, prev, Date.now(), false)
