@@ -30,9 +30,9 @@ import {
 import { Schema } from "effect"
 import { UiSchema } from "effect/ui"
 import { NawahTheme, Wallpaper } from "@nawah/ui/theme"
-import { ConversationView, GroupView } from "@nawah/client"
+import { ATTACH_TABS, ConversationView, GroupView } from "@nawah/client"
 import { AppRoute } from "./route.ts"
-import { ClearAfter, GroupTab, LocalePref, NewKind, Theme } from "./model.ts"
+import { ClearAfter, GroupTab, LocalePref, NewKind, Picked, Theme } from "./model.ts"
 
 const Format = Schema.Literals(["bold", "italic", "strike", "code", "link", "bullet", "numbered", "quote", "codeblock"])
 
@@ -420,6 +420,69 @@ const NewMessages = {
   SubmittedBot: {},
 }
 
+const Files = Schema.Array(Schema.instanceOf(File))
+
+/** The attach sheet, voice messages, and what content messages do (specs/rich-messages/SPEC.md, PR 1). */
+const ContentMessages = {
+  ToggledAttach: { draftKey: Schema.String },
+  ClosedAttach: {},
+  PickedAttachTab: { tab: Schema.Literals(ATTACH_TABS) },
+  ExpandedAttach: { expanded: Schema.Boolean },
+  /** Opens the system picker for the gallery (photos and videos), the camera, any file or audio. */
+  ClickedAttachPick: { source: Schema.Literals(["gallery", "camera", "file", "audio"]) },
+  PickedFiles: { files: Files },
+  /** Files dropped on or pasted into a conversation: they open the attach sheet. */
+  DroppedFiles: { draftKey: Schema.String, files: Files },
+  DraggedFiles: { over: Schema.Boolean },
+  ProbedFiles: { items: Schema.Array(Picked) },
+  ToggledPicked: { key: Schema.String },
+  ChangedCaption: { value: Schema.String },
+  ChangedPollQuestion: { value: Schema.String },
+  ChangedPollOption: { index: Schema.Number, value: Schema.String },
+  AddedPollOption: {},
+  RemovedPollOption: { index: Schema.Number },
+  ToggledPollFlag: { flag: Schema.Literals(["multiple", "anonymous"]) },
+  ChangedTodoTitle: { value: Schema.String },
+  ChangedTodoItem: { index: Schema.Number, value: Schema.String },
+  AddedTodoItem: {},
+  RemovedTodoItem: { index: Schema.Number },
+  ToggledTodoOthers: {},
+  ChangedLocation: { field: Schema.Literals(["latitude", "longitude", "link", "title"]), value: Schema.String },
+  ClickedLocate: {},
+  Located: { latitude: Schema.Number, longitude: Schema.Number },
+  FailedLocate: { reason: Schema.String },
+  ChangedContact: { field: Schema.Literals(["query", "name", "phone", "email"]), value: Schema.String },
+  PickedContactMember: { memberId: Schema.String },
+  SentAttach: {},
+  UploadProgressed: { clientId: Schema.String, fraction: Schema.Number },
+  UploadedFile: { clientId: Schema.String, key: Schema.String, mediaId: Schema.String },
+  /** The mic pressed, moved and let go (hold to record; slide toward the line's start to cancel). */
+  PressedMic: { draftKey: Schema.String, x: Schema.Number },
+  MovedMic: { x: Schema.Number },
+  ReleasedMic: { cancel: Schema.Boolean },
+  TickedRecording: { ms: Schema.Number },
+  RecordedVoice: {
+    draftKey: Schema.String,
+    /** The recording, kept in `content/files.ts`. */
+    key: Schema.String,
+    name: Schema.String,
+    type: Schema.String,
+    size: Schema.Number,
+    durationMs: Schema.Number,
+    waveform: Schema.Array(Schema.Number),
+  },
+  CancelledRecording: {},
+  FailedRecording: { reason: Schema.String },
+  ClickedPollOption: { messageId: Schema.String, optionId: Schema.String },
+  ClickedVote: { messageId: Schema.String },
+  ClickedRetractVote: { messageId: Schema.String },
+  ClickedClosePoll: { messageId: Schema.String },
+  ClickedTodoItem: { messageId: Schema.String, itemId: Schema.String, done: Schema.Boolean },
+  OpenedMedia: { messageId: Schema.String, index: Schema.Number },
+  MovedMedia: { delta: Schema.Number },
+  ToggledZoom: {},
+}
+
 const JoinMessages = {
   LoadedInvite: { preview: InvitePreview },
   FailedInvite: { reason: Schema.String },
@@ -436,6 +499,7 @@ export const Message = UiSchema.TaggedEnum({
   ...MeMessages,
   ...NewMessages,
   ...JoinMessages,
+  ...ContentMessages,
 })
 export type Message = typeof Message.Type
 

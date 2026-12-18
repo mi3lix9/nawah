@@ -575,3 +575,36 @@ dialog[open],
     min-width: anchor-size(width);
   }
 }
+
+/* Rich messages: a player's clock is the attribute its mount keeps current. */
+[data-clock]::after {
+  content: attr(data-clock);
+}
+/* A location card's map, drawn locally (no tile server): blocks, two roads and a river in the theme's colors. */
+.map-tile {
+  background-color: color-mix(in srgb, var(--accent) 8%, var(--surface-2));
+  background-image:
+    linear-gradient(
+      105deg,
+      transparent 46%,
+      color-mix(in srgb, var(--accent) 30%, transparent) 46% 52%,
+      transparent 52%
+    ),
+    linear-gradient(0deg, transparent 58%, var(--bg) 58% 62%, transparent 62%),
+    linear-gradient(90deg, transparent 30%, var(--bg) 30% 33%, transparent 33%),
+    linear-gradient(90deg, color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px),
+    linear-gradient(0deg, color-mix(in srgb, var(--ink) 6%, transparent) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    100% 100%,
+    100% 100%,
+    22px 22px,
+    22px 22px;
+}
+/* The attach sheet's tab bar scrolls sideways without a bar. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

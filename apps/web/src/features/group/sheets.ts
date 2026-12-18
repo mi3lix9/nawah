@@ -17,6 +17,7 @@ import { DeleteThreadConfirm } from "../thread/threads.ts"
 import { ProfileView } from "../conversation/profile.ts"
 import { PageFrame } from "../bot/page.ts"
 import { findMessage } from "../conversation/update.ts"
+import { MediaViewerBody } from "../content/view.ts"
 import { DeleteMessagesConfirm, ForwardPicker } from "../conversation/select.ts"
 
 type H = Html.H<Message>
@@ -248,19 +249,21 @@ const titleOf = (s: Sheet) =>
                     ? t("mySettings.changePassword")
                     : s._tag === "PhotoView"
                       ? s.name
-                      : s._tag === "HtmlPage"
-                        ? s.title
-                        : s._tag === "Profile"
-                          ? t("profile.title")
-                          : s._tag === "DeleteMessages"
-                            ? t("select.deleteTitle", { count: s.ids.length })
-                            : s._tag === "Forward"
-                              ? t("select.forwardTo")
-                              : s._tag === "DeleteRoom"
-                                ? t("deleteRoom")
-                                : s._tag === "RemoveMember"
-                                  ? t("members.remove")
-                                  : t("title.botSettings")
+                      : s._tag === "MediaViewer"
+                        ? t("viewer.title")
+                        : s._tag === "HtmlPage"
+                          ? s.title
+                          : s._tag === "Profile"
+                            ? t("profile.title")
+                            : s._tag === "DeleteMessages"
+                              ? t("select.deleteTitle", { count: s.ids.length })
+                              : s._tag === "Forward"
+                                ? t("select.forwardTo")
+                                : s._tag === "DeleteRoom"
+                                  ? t("deleteRoom")
+                                  : s._tag === "RemoveMember"
+                                    ? t("members.remove")
+                                    : t("title.botSettings")
 
 const body = (h: H, model: Model, s: Sheet) => {
   switch (s._tag) {
@@ -276,6 +279,8 @@ const body = (h: H, model: Model, s: Sheet) => {
       return PasswordDialog(h, model)
     case "PhotoView":
       return PhotoLightbox(h, model, s.key, s.name)
+    case "MediaViewer":
+      return MediaViewerBody(h, model, s.messageId, s.index, s.zoom)
     case "Profile":
       return ProfileView(h, model, s.id)
     case "HtmlPage": {
@@ -341,7 +346,11 @@ const back = (s: Sheet) =>
 export const SheetView = (h: H, model: Model) => {
   const s = model.ui.sheet
   const full =
-    s?._tag === "GroupSettings" || s?._tag === "HtmlPage" || s?._tag === "RoomSettings" || s?._tag === "SectionSettings"
+    s?._tag === "GroupSettings" ||
+    s?._tag === "HtmlPage" ||
+    s?._tag === "RoomSettings" ||
+    s?._tag === "SectionSettings" ||
+    s?._tag === "MediaViewer"
   return SheetBox(h, {
     label: s ? titleOf(s) : t("dialog"),
     open: s !== null,
@@ -361,6 +370,10 @@ export const SheetView = (h: H, model: Model) => {
     .class(s?._tag === "Profile" && "md:max-w-[420px]")
     .class(s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)]")
     .class(s?._tag === "GroupSettings" && "md:h-[min(720px,85vh)] md:w-[min(720px,calc(100vw-48px))]")
+    .class(
+      s?._tag === "MediaViewer" &&
+        "flex-col overflow-hidden border-0 bg-black text-white open:flex md:h-[calc(100dvh-48px)] md:max-h-none md:w-[calc(100vw-48px)] md:max-w-none [&>header]:border-white/10 [&>header]:bg-black [&>header_button]:text-white",
+    )
     .class(
       s?._tag === "HtmlPage" &&
         "flex-col overflow-hidden open:flex md:h-[calc(100dvh-48px)] md:max-h-none md:w-[calc(100vw-48px)] md:max-w-none",

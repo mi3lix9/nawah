@@ -85,7 +85,9 @@ describe("Arabic", () => {
         ackComposers(s, signedIn(route))
         // The chat list shows beside the chat, with its search.
         s.expect(HtmlLocator.role("searchbox", { name: "ابحث عن محادثة أو مجموعة" })).toExist()
-        s.expect(HtmlLocator.role("button", { name: "إرسال" })).toExist()
+        // An empty composer's send circle is the mic (hold to record), with the paperclip in the pill.
+        s.expect(HtmlLocator.role("button", { name: "اضغط مطولًا لتسجيل رسالة صوتية" })).toExist()
+        s.expect(HtmlLocator.role("button", { name: "إرفاق" })).toExist()
         s.expect(Locator.text("ردّان", { exact: true })).toExist()
         s.expect(Locator.and(Locator.attr("data-bubble"), Locator.attr("dir", "auto"))).toHaveText(/مرحبا/)
       }),
