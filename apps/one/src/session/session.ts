@@ -29,6 +29,7 @@ import {
   unknownBotAuthor,
   bootstrap,
   chunks,
+  type ClientFailure,
   describeFailure,
   emptyStore,
   expireTyping,
@@ -42,6 +43,7 @@ import {
   type Store,
   withLoaded,
 } from "@nawah/client"
+import type { Media, MediaId, MediaUpload } from "@nawah/contracts"
 import { Cause, Effect, Exit, Fiber, type ManagedRuntime, Option, Schedule, Stream } from "effect"
 import { t } from "../i18n.ts"
 
@@ -57,6 +59,10 @@ export interface Session {
   readonly subscribe: (listener: () => void) => () => void
   readonly call: <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => Promise<ApiSuccess<T>>
   readonly update: (f: (store: Store) => Store) => void
+  /** `NawahClient.upload` as a Promise; rejects like `call`. */
+  readonly upload: (file: Blob, meta: MediaUpload, onProgress?: (fraction: number) => void) => Promise<Media>
+  /** `NawahClient.mediaUrl` as a Promise: resolve once per mounted viewer. */
+  readonly mediaUrl: (id: MediaId) => Promise<string>
   readonly setOpenConversation: (conversationId: string | null) => void
   /** Stops live and the heartbeat. Idempotent. */
   readonly dispose: () => Promise<void>
@@ -93,14 +99,15 @@ export const makeSession = (o: {
       return yield* f(yield* NawahClient)
     })
 
-  const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) =>
-    runtime.runPromiseExit(withClient((c) => c.call(tag, payload))).then((exit) => {
+  const run = <A>(f: (c: NawahClientShape) => Effect.Effect<A, ClientFailure>) =>
+    runtime.runPromiseExit(withClient(f)).then((exit) => {
       if (Exit.isSuccess(exit)) return exit.value
       const failure = Cause.findErrorOption(exit.cause)
       throw Option.isSome(failure)
         ? Object.assign(new Error(describeFailure(failure.value)), { _tag: failure.value._tag })
         : new Error(t("common.error"))
     })
+  const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => run((c) => c.call(tag, payload))
 
   const markDelivered = (marks: ReadonlyArray<Mark>) => {
     for (const part of chunks(mergeMarks(marks)))
@@ -204,6 +211,8 @@ export const makeSession = (o: {
     subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)),
     call,
     update,
+    upload: (file, meta, onProgress) => run((c) => c.upload(file, meta, onProgress)),
+    mediaUrl: (id) => run((c) => c.mediaUrl(id)),
     setOpenConversation: (id) => void (openConversationId = id),
     dispose,
   }

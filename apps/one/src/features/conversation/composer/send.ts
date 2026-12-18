@@ -1,11 +1,12 @@
 // Port of the draft/send logic in apps/web/src/features/conversation/update.ts and the Send, SendTyping and
 // SearchGuests commands (apps/web/src/app/commands.ts): optimistic pending rows, idempotent retries (same clientId),
 // typing with a cool-down per place, replies, and the thread a send opens.
-import { applyLive, mentionsBot, overLimit, sameId, type Store } from "@nawah/client"
-import type { Message } from "@nawah/contracts"
+import { applyLive, mentionsBot, overLimit, sameId, type Store, uploadMetaOf } from "@nawah/client"
+import type { MediaId, Message, NewContent } from "@nawah/contracts"
 import { openThread } from "../../../app/nav.ts"
 import { getUi, type Pending, setUi } from "../../../app/ui.ts"
 import type { Session } from "../../../session/session.ts"
+import { mixesKinds, type Picked, typedBlob } from "../attach/picked.ts"
 
 export const threadKey = (rootId: string) => `t:${rootId}`
 
@@ -69,23 +70,50 @@ const chatModeOf = (store: Store, conversationId: string) => {
   return (store.bots.find((b) => sameId(b.bot.id, member?.bot.id)) ?? member)?.bot.chatMode ?? "threads"
 }
 
+const setPending = (clientId: string, f: (p: Pending) => Partial<Pending>) =>
+  setUi((u) => {
+    const q = u.pending[clientId]
+    return q ? { pending: { ...u.pending, [clientId]: { ...q, ...f(q) } } } : {}
+  })
+
+/** Uploads `p.files` one by one (progress on the pending bubble), then the media content that sends them. */
+const mediaOf = async (session: Session, p: Pending): Promise<NewContent | null> => {
+  const files = p.files ?? []
+  if (files.length === 0) return p.content ?? null
+  const ids: Array<MediaId> = []
+  const asFiles = mixesKinds(files) // an album can't mix kinds: a photo dropped with a PDF goes up as a file too
+  for (const [i, f] of files.entries()) {
+    const blob = await (await fetch(f.uri)).blob()
+    const media = await session.upload(
+      typedBlob(blob, f.type),
+      uploadMetaOf({
+        ...f,
+        kind: asFiles || f.kind === "voice" || f.kind === "file" ? (asFiles ? "file" : f.kind) : undefined,
+      }),
+      (x) => setPending(p.clientId, () => ({ progress: (i + x) / files.length })),
+    )
+    ids.push(media.id)
+  }
+  return { _tag: "media", items: ids.map((mediaId) => ({ _tag: "upload", mediaId })) }
+}
+
 const post = (session: Session, p: Pending, draftKey: string, toast: (text: string) => void) =>
-  session
-    .call("messages.send", {
-      clientId: p.clientId,
-      conversationId: p.conversationId as never,
-      body: p.body,
-      threadRootId: p.threadRootId as never,
-      alsoSentToRoom: p.alsoSentToRoom,
-      replyToId: p.replyToId as never,
-    })
+  mediaOf(session, p)
+    .then((content) =>
+      session.call("messages.send", {
+        clientId: p.clientId,
+        conversationId: p.conversationId as never,
+        body: p.body,
+        threadRootId: p.threadRootId as never,
+        alsoSentToRoom: p.alsoSentToRoom,
+        replyToId: p.replyToId as never,
+        ...(content ? { content } : {}),
+      }),
+    )
     .then(
       (message) => sent(session, p.clientId, message, draftKey),
       (e: Error) => {
-        setUi((u) => {
-          const q = u.pending[p.clientId]
-          return q ? { pending: { ...u.pending, [p.clientId]: { ...q, failed: true } } } : {}
-        })
+        setPending(p.clientId, () => ({ failed: true }))
         toast(e.message)
       },
     )
@@ -136,6 +164,37 @@ export const submitDraft = (session: Session, key: string, toast: (text: string)
     fullEditor: null,
     pending: { ...u.pending, [p.clientId]: p },
   }))
+  void post(session, p, key, toast)
+  return true
+}
+
+/**
+ * Sends content (a poll, to-do list, location, contact) or files to upload from the composer under `key`, with
+ * `caption` as the body; the reply it was answering goes with it. False when there is nowhere to send.
+ */
+export const sendContent = (
+  session: Session,
+  key: string,
+  what: { readonly content?: NewContent; readonly files?: ReadonlyArray<Picked> },
+  caption: string,
+  toast: (text: string) => void,
+) => {
+  const ui = getUi()
+  const target = draftTarget(session.getState().store, key)
+  if (!target || overLimit(caption)) return false
+  const p: Pending = {
+    clientId: `${sessionId}-${nextClient++}`,
+    conversationId: target.conversationId,
+    body: caption.trim(),
+    threadRootId: target.threadRootId,
+    alsoSentToRoom: false,
+    replyToId: ui.replyingTo[key] ?? null,
+    failed: false,
+    content: what.content ?? null,
+    ...(what.files ? { files: what.files, progress: 0 } : {}),
+  }
+  const { [key]: _, ...replyingTo } = ui.replyingTo
+  setUi((u) => ({ replyingTo, pending: { ...u.pending, [p.clientId]: p } }))
   void post(session, p, key, toast)
   return true
 }

@@ -29,6 +29,7 @@ import { PageCard } from "../bot/message/PageCard.tsx"
 import { StepsDetails, WorkingRow } from "../bot/message/Working.tsx"
 import { type MessageActions, useMessageActions } from "./message/actions.ts"
 import { Markdown, mentionedHandles } from "./message/Markdown.tsx"
+import { MessageContent } from "./message/Content.tsx"
 import { MessageMenu } from "./message/MessageMenu.tsx"
 import { CheckCircle } from "./select.tsx"
 import {
@@ -174,11 +175,15 @@ export const MessageRow = (p: MessageRowProps) => {
     if (m.kind === "bot-reply" && m.body === "" && m.streaming) return <WorkingRow m={m} store={store} />
     const reactions = <Reactions m={m} store={store} act={act} />
     // Message text is the one thing in a chat you can select (with a mouse; touch long-presses for the menu).
-    const text = (
-      <div className="flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
-        <Markdown blocks={parseMarkdown(m.body)} mentioned={mentionedHandles(m.body, m.mentions)} />
-      </div>
-    )
+    // A content message's body is its caption, under the content; it may be empty.
+    const text =
+      m.body === "" && m.content ? (
+        <span className="flex-1" />
+      ) : (
+        <div className="flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
+          <Markdown blocks={parseMarkdown(m.body)} mentioned={mentionedHandles(m.body, m.mentions)} />
+        </div>
+      )
     // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
     return (
       <div data-bubble="" dir="auto" className={cn(bubbleClass(mine, last), m.streaming && "caret")}>
@@ -188,6 +193,7 @@ export const MessageRow = (p: MessageRowProps) => {
           <ThreadQuote rootId={m.threadRootId} store={store} act={act} />
         ) : null}
         {m.replyTo ? <Quote q={m.replyTo} store={store} pane={pane} act={act} /> : null}
+        {m.content ? <MessageContent m={m} content={m.content} act={act} mine={mine} /> : null}
         {m.reactions.length > 0 ? (
           <>
             {text}

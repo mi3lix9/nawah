@@ -30,7 +30,17 @@ import { WhoAvatar } from "../shell/avatars.tsx"
 import { EmojiPicker } from "./composer/EmojiPicker.tsx"
 import type { Sel } from "./composer/editing.ts"
 import { LiveEditor } from "./composer/LiveEditor"
-import { draftTarget, mountedComposers, sendTyping, setReplyTo, submitDraft, threadKey } from "./composer/send.ts"
+import { Attach } from "./attach/Attach.tsx"
+import { type Recording, RecordingStrip, VoiceButton } from "./attach/Voice.tsx"
+import {
+  draftTarget,
+  mountedComposers,
+  sendContent,
+  sendTyping,
+  setReplyTo,
+  submitDraft,
+  threadKey,
+} from "./composer/send.ts"
 
 export interface ComposerProps {
   readonly conversationId: string
@@ -234,6 +244,7 @@ export const Composer = (p: ComposerProps) => {
   const sel = selRef.current
   const [mentionIndex, setMentionIndex] = useState(0)
   const [emojiOpen, setEmojiOpen] = useState(false)
+  const [recording, setRecording] = useState<Recording>(null)
   const dir = useMemo(() => directory(store), [store])
   const target = draftTarget(store, draftKey)
   const q = mentionQuery(draft)
@@ -323,6 +334,15 @@ export const Composer = (p: ComposerProps) => {
       </button>
     </Tooltip>
   )
+  const attach = <Attach draftKey={draftKey} drop={p.threadRootId === null} />
+  // An empty composer's circle is the mic (hold to record), as in Telegram.
+  const mic =
+    draft.trim() === "" && !full ? (
+      <VoiceButton
+        onState={setRecording}
+        onSend={(voice) => sendContent(session, draftKey, { files: [voice] }, "", toast)}
+      />
+    ) : null
   const expand = (
     <IconButton
       label={full ? t("collapseEditor") : t("expandEditor")}
@@ -399,6 +419,7 @@ export const Composer = (p: ComposerProps) => {
             {BLOCK_TOOLS.map(tool)}
             <span className="mx-1 h-5 w-px bg-[var(--rule)]" />
             {emoji}
+            {attach}
             <span className="flex-1" />
             {expand}
           </div>
@@ -418,11 +439,18 @@ export const Composer = (p: ComposerProps) => {
         </>
       ) : (
         <>
-          {/* A floating glass pill: emoji, the text, expand; the send circle sits beside it. */}
-          <div className="glass flex min-h-12 min-w-0 flex-1 flex-col rounded-3xl p-1.5 focus-within:outline-2 focus-within:outline-[var(--accent)]">
+          {/* A floating glass pill: emoji, the text, attach, expand; the send (or mic) circle sits beside it. */}
+          {recording ? <RecordingStrip r={recording} /> : null}
+          <div
+            className={cn(
+              "glass flex min-h-12 min-w-0 flex-1 flex-col rounded-3xl p-1.5 focus-within:outline-2 focus-within:outline-[var(--accent)]",
+              recording && "hidden",
+            )}
+          >
             <div className="flex min-w-0 items-end gap-1">
               {emoji}
               {editor}
+              {attach}
               {expand}
             </div>
             {alsoSend ? (
@@ -431,7 +459,7 @@ export const Composer = (p: ComposerProps) => {
               </div>
             ) : null}
           </div>
-          {send}
+          {mic ?? send}
         </>
       )}
       {menu}
