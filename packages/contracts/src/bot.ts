@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import {
   ApprovalId,
   ApprovalRuleId,
@@ -64,7 +64,8 @@ export const Bot = Schema.Struct({
   t3ProjectName: Schema.String,
   replyIn: ReplyIn,
   chatMode: ChatMode,
-  guestAccess: GuestAccess,
+  /** A server from before guest mode sends no key: "off", so one old Bot doesn't fail the whole bootstrap. */
+  guestAccess: GuestAccess.pipe(Schema.withDecodingDefaultKey(Effect.succeed("off" as const))),
   /** The permission mode asked for. A turn runs "full-access" when the model's provider has no "auto". */
   runtimeMode: RuntimeMode,
   /** null: the T3 project's default model. */

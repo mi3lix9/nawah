@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { BotWithStatus } from "./bot.ts"
 import { Group } from "./group.ts"
 import { BotId, ConversationId, GroupId, MemberId, Millis, RoomId } from "./ids.ts"
@@ -24,7 +24,8 @@ export const ConversationMembers = Schema.Struct({
   people: Schema.Array(PersonWithStatus),
   bots: Schema.Array(BotWithStatus),
   /** Bots that answered here as guests (not members), so their replies show a name and photo. */
-  guests: Schema.Array(BotWithStatus),
+  // A server from before guest mode sends no key: none, so its rows still decode.
+  guests: Schema.Array(BotWithStatus).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 })
 export type ConversationMembers = typeof ConversationMembers.Type
 

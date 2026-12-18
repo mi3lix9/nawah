@@ -12,6 +12,8 @@ import {
   MessageBody,
   NawahRpcs,
   ConnectorRpcs,
+  Bot,
+  ConversationMembers,
 } from "../src/index.ts"
 
 describe("contracts", () => {
@@ -98,5 +100,29 @@ describe("contracts", () => {
       "connector.result",
       "connector.turnEvent",
     ])
+  })
+
+  it("decodes a Bot from a server older than guest mode as guestAccess off", () => {
+    // A server deployed before guest mode sends Bots without the key; one such Bot must not fail the whole bootstrap.
+    const bot = Schema.decodeUnknownSync(Bot)({
+      id: "b_1",
+      ownerId: "p_1",
+      handle: "jai2",
+      displayName: "Jai2",
+      connectorId: "k_1",
+      t3ProjectId: "proj",
+      t3ProjectName: "apps",
+      replyIn: "mention-or-reply",
+      chatMode: "threads",
+      runtimeMode: "approval-required",
+      model: null,
+      photoUpdatedAt: null,
+      createdAt: 1797522998233,
+    })
+    expect(bot.guestAccess).toBe("off")
+  })
+
+  it("decodes conversation members from a server older than guest mode with no guests", () => {
+    expect(Schema.decodeUnknownSync(ConversationMembers)({ people: [], bots: [] }).guests).toEqual([])
   })
 })
