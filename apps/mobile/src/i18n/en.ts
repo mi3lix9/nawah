@@ -17,6 +17,12 @@ export const mobileEn = {
   "home.unreadRooms": { one: "{count} unread room", other: "{count} unread rooms" },
 
   // Inbox
+  // Split screens (foldable, tablet)
+  "shell.pickChat": "Pick a chat to open it here",
+  "shell.pickRoom": "Pick a room to open it here",
+  "shell.members": "Members",
+  "shell.toggleMembers": "Show or hide members",
+
   "inbox.item": "{name} {action}: {preview}",
   "inbox.itemUnread": "{name} {action}: {preview}, unread",
 

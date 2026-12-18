@@ -23,6 +23,11 @@ export const mobileAr: Translation<typeof mobileEn> = {
     other: "{count} غرفة غير مقروءة",
   },
 
+  "shell.pickChat": "اختر محادثة لتفتحها هنا",
+  "shell.pickRoom": "اختر غرفة لتفتحها هنا",
+  "shell.members": "الأعضاء",
+  "shell.toggleMembers": "إظهار الأعضاء أو إخفاؤهم",
+
   "inbox.item": "{name} {action}: {preview}",
   "inbox.itemUnread": "{name} {action}: {preview}، غير مقروء",
 

@@ -7,7 +7,11 @@ import { SessionProvider } from "../bridge/provider.tsx"
 import { Toaster } from "../components/toast.tsx"
 import { t } from "../i18n/index.ts"
 import { startLocale } from "../locale.ts"
-import { loadThemeSettings, useColors } from "../theme.ts"
+import { useHeaderLook } from "../layout/header.ts"
+import { FULL_ON_PHONE } from "../layout/sheets.ts"
+import { barColor, isDark } from "../layout/tint.ts"
+import { useSizeClass } from "../layout/useSizeClass.ts"
+import { loadThemeSettings, useLook } from "../theme.ts"
 
 /** Settings pages and their title keys; titles are read at render, after the locale is set. */
 const SETTINGS_PAGES = {
@@ -22,16 +26,14 @@ const SETTINGS_PAGES = {
 
 const Routes = () => {
   const { state, active } = useAccounts()
-  const c = useColors()
+  const { colors: c, wallpaper } = useLook()
+  const header = useHeaderLook()
+  const phone = useSizeClass() === "phone"
+  // Group headers sit over the wallpapered room: the same glass tint as the tab bar.
+  const groupHeader = { headerStyle: { backgroundColor: barColor(c, wallpaper) } }
   if (!state) return null // storage not read yet
   return (
-    <Stack
-      screenOptions={{
-        headerStyle: { backgroundColor: c.bg },
-        headerTintColor: c.ink,
-        contentStyle: { backgroundColor: c.bg },
-      }}
-    >
+    <Stack screenOptions={header}>
       <Stack.Protected guard={active !== null}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="c/[id]" options={{ title: t("home.chat"), headerShown: false }} />
@@ -63,18 +65,32 @@ const Routes = () => {
             headerShown: false,
           }}
         />
-        <Stack.Screen name="g/[id]/index" options={{ title: t("title.group") }} />
-        <Stack.Screen name="g/[id]/r/[roomId]" options={{ title: t("title.room") }} />
-        {["menu", "settings", "invite", "add-room", "add-bot"].map((sheet) => (
+        <Stack.Screen name="g/[id]/index" options={{ title: t("title.group"), ...groupHeader }} />
+        <Stack.Screen name="g/[id]/r/[roomId]" options={{ title: t("title.room"), ...groupHeader }} />
+        <Stack.Screen
+          name="g/[id]/menu"
+          options={{
+            presentation: "formSheet",
+            headerShown: false,
+            sheetAllowedDetents: "fitToContents",
+            sheetGrabberVisible: true,
+          }}
+        />
+        {/* Group settings and its room/Section sheets: full screen on a phone, a form sheet on wider screens. */}
+        {FULL_ON_PHONE.map((sheet) => (
           <Stack.Screen
             key={sheet}
             name={`g/[id]/${sheet}`}
-            options={{
-              presentation: "formSheet",
-              headerShown: false,
-              sheetAllowedDetents: sheet === "menu" ? "fitToContents" : [0.6, 1],
-              sheetGrabberVisible: true,
-            }}
+            options={
+              phone
+                ? { presentation: "fullScreenModal", headerShown: false, animation: "slide_from_bottom" }
+                : {
+                    presentation: "formSheet",
+                    headerShown: false,
+                    sheetAllowedDetents: [0.6, 1],
+                    sheetGrabberVisible: true,
+                  }
+            }
           />
         ))}
         <Stack.Screen name="compose" options={{ title: t("title.message"), presentation: "fullScreenModal" }} />
@@ -107,6 +123,9 @@ const Routes = () => {
   )
 }
 
+/** Light or dark status bar text from the theme's page color, so Mono, Clay and dark gradients read right. */
+const Bar = () => <StatusBar style={isDark(useLook().colors.bg) ? "light" : "dark"} />
+
 export default function RootLayout() {
   useEffect(() => void loadThemeSettings(), [])
   // Words and layout direction are set once, before anything renders.
@@ -117,7 +136,7 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AccountsProvider>
         <SessionProvider>
-          <StatusBar style="auto" />
+          <Bar />
           <Routes />
           <Toaster />
         </SessionProvider>
