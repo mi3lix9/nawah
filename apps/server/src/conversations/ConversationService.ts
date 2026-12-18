@@ -217,7 +217,7 @@ export class ConversationService extends Context.Service<
             ORDER BY x.seq DESC LIMIT 1
           ) m WHERE ${sql.in("c.id", ids)}`
         const lastMessages = new Map(
-          (yield* loadMessages(sql, last)).map((m) => [
+          (yield* loadMessages(sql, last, me)).map((m) => [
             m.conversationId as string,
             // The list shows a page by its title; the source stays out of it.
             m.kind === "bot-html" ? { ...m, body: m.ref ?? "" } : m,

@@ -1,4 +1,4 @@
-import { ApiError, ConversationId, Message, MessageBody, MessageId, PersonId } from "@nawah/contracts"
+import { ApiError, ConversationId, Message, MessageCaption, MessageId, NewContent, PersonId } from "@nawah/contracts"
 import { Effect, Schema } from "effect"
 import { Entity } from "effect/cluster"
 import { Rpc } from "effect/rpc"
@@ -24,7 +24,8 @@ export const Conversation = Entity.make("Conversation", [
     {
       conversationId: ConversationId,
       authorId: PersonId,
-      body: MessageBody,
+      body: MessageCaption,
+      content: Schema.optionalKey(Schema.NullOr(NewContent)),
       clientId: Schema.NullOr(Schema.String),
       threadRootId: Schema.NullOr(MessageId),
       alsoSentToRoom: Schema.Boolean,
@@ -44,7 +45,7 @@ export const Conversation = Entity.make("Conversation", [
     },
     Schema.Array(Message),
   ),
-  rpc("Edit", { actor: PersonId, messageId: MessageId, body: MessageBody }, Message),
+  rpc("Edit", { actor: PersonId, messageId: MessageId, body: MessageCaption }, Message),
   rpc("Delete", { actor: PersonId, messageId: MessageId }, Schema.Void),
   rpc("React", { actor: PersonId, messageId: MessageId, emoji: Schema.String, on: Schema.Boolean }, Message),
   /** Serialized with Send, so no reply lands between the delete and the counters reset. */

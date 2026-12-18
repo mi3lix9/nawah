@@ -1,0 +1,161 @@
+import {
+  Invalid,
+  RateLimited,
+  type Media,
+  type MediaTicket,
+  type MediaUpload,
+  type PersonId,
+  type SessionId,
+} from "@nawah/contracts"
+import { Context, Effect, Layer, Ref } from "effect"
+import { SqlClient } from "effect/sql"
+import { type MediaRow, MEDIA_COLUMNS, toMedia } from "../messages/content.ts"
+import { newId, now, randomToken, sha256 } from "../util.ts"
+import { fetchImage, sniffImage } from "./proxy.ts"
+import { MediaStore, type StoredFile } from "./MediaStore.ts"
+import { Remote } from "./Remote.ts"
+
+export const UPLOADS_PER_MINUTE = 30
+export const TICKET_TTL_MS = 60 * 60_000
+const SNIFFED = new Set("image/jpeg image/png image/webp image/gif".split(" "))
+const REMOTE_TTL_MS = 24 * 60 * 60_000
+
+const kindOf = (contentType: string): Media["kind"] =>
+  contentType.startsWith("image/")
+    ? "image"
+    : contentType.startsWith("video/")
+      ? "video"
+      : contentType.startsWith("audio/")
+        ? "audio"
+        : "file"
+
+export interface MediaFile {
+  readonly media: MediaRow & { readonly storageKey: string }
+  readonly file: StoredFile
+}
+
+export class MediaService extends Context.Service<
+  MediaService,
+  {
+    /** Counts one upload against the member's 30 a minute. */
+    admit(memberId: string): Effect.Effect<void, RateLimited>
+    /** Checks and stores uploaded bytes. Invalid when they are empty or aren't what they say they are. */
+    upload(memberId: string, contentType: string, bytes: Uint8Array, meta: MediaUpload): Effect.Effect<Media, Invalid>
+    ticket(personId: PersonId, sessionId: SessionId): Effect.Effect<MediaTicket>
+    /** The file `ticket` may read (its owner is the uploader, or in a conversation with an undeleted message using it), else null. */
+    open(ticket: string, mediaId: string): Effect.Effect<MediaFile | null>
+    /** A remote image fetched through the proxy and kept (one row per URL, refetched after 24 h). */
+    fromUrl(memberId: string, url: string): Effect.Effect<MediaRow, Invalid | RateLimited>
+  }
+>()("@nawah/server/media/MediaService") {
+  static readonly layer = Layer.effect(
+    MediaService,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const store = yield* MediaStore
+      const remote = yield* Remote
+      const windows = yield* Ref.make(new Map<string, Array<number>>())
+
+      const admit = Effect.fn("MediaService.admit")(function* (memberId: string) {
+        const t = yield* now
+        const result = yield* Ref.modify(windows, (m) => {
+          const recent = (m.get(memberId) ?? []).filter((s) => t - s < 60_000)
+          const next = new Map(m)
+          if (recent.length >= UPLOADS_PER_MINUTE) return [{ retryAfterMs: 60_000 - (t - recent[0]!) }, next] as const
+          next.set(memberId, [...recent, t])
+          return [null, next] as const
+        })
+        if (result) return yield* new RateLimited(result)
+      })
+
+      const upload = Effect.fn("MediaService.upload")(function* (
+        memberId: string,
+        rawType: string,
+        bytes: Uint8Array,
+        meta: MediaUpload,
+      ) {
+        const contentType = rawType.split(";")[0]!.trim().toLowerCase() || "application/octet-stream"
+        // An image type we can't sniff (svg, bmp, tiff, ...) is only ever a file: stored, and served as a download.
+        const sniffable = SNIFFED.has(contentType)
+        const kind = contentType.startsWith("image/") && !sniffable ? "file" : (meta.kind ?? kindOf(contentType))
+        if (bytes.length === 0) return yield* new Invalid({ message: "The file is empty" })
+        // The announced type must match the bytes for the images we sniff: the client's word isn't enough.
+        if (sniffable && sniffImage(bytes) !== contentType)
+          return yield* new Invalid({ message: `The file is not a ${contentType} image` })
+        const fits = { image: "image/", video: "video/", audio: "audio/", voice: "audio/", file: "" }[kind]
+        if (!contentType.startsWith(fits)) return yield* new Invalid({ message: `A ${kind} can't be ${contentType}` })
+        if (meta.waveform?.some((v) => v > 31)) return yield* new Invalid({ message: "Waveform levels are 0 to 31" })
+        const id = newId("md")
+        yield* store.put(id, bytes)
+        yield* sql`
+          INSERT INTO media (id, uploader_id, kind, content_type, name, size, width, height, duration_ms, waveform, storage_key, created_at)
+          VALUES (${id}, ${memberId}, ${kind}, ${contentType}, ${meta.name}, ${bytes.length}, ${meta.width ?? null},
+                  ${meta.height ?? null}, ${meta.durationMs ?? null}, ${meta.waveform ? JSON.stringify(meta.waveform) : null}::jsonb,
+                  ${id}, ${yield* now})`.pipe(Effect.orDie)
+        return toMedia({
+          id,
+          kind,
+          contentType,
+          name: meta.name,
+          size: bytes.length,
+          width: meta.width ?? null,
+          height: meta.height ?? null,
+          durationMs: meta.durationMs ?? null,
+          waveform: meta.waveform ?? null,
+        })
+      })
+
+      const ticket = Effect.fn("MediaService.ticket")(function* (personId: PersonId, sessionId: SessionId) {
+        const t = yield* now
+        const value = randomToken()
+        yield* sql`DELETE FROM media_tickets WHERE expires_at <= ${t}`.pipe(Effect.orDie)
+        yield* sql`INSERT INTO media_tickets (ticket_hash, person_id, session_id, expires_at)
+                   VALUES (${sha256(value)}, ${personId}, ${sessionId}, ${t + TICKET_TTL_MS})`.pipe(Effect.orDie)
+        return { ticket: value, expiresAt: t + TICKET_TTL_MS }
+      })
+
+      const open = Effect.fn("MediaService.open")(function* (ticketValue: string, mediaId: string) {
+        const t = yield* now
+        const [who] = yield* sql<{ personId: string }>`
+          SELECT k.person_id FROM media_tickets k JOIN sessions s ON s.id = k.session_id
+          WHERE k.ticket_hash = ${sha256(ticketValue)} AND k.expires_at > ${t} AND s.expires_at > ${t}`.pipe(
+          Effect.orDie,
+        )
+        if (!who) return null
+        const [media] = yield* sql<MediaRow & { storageKey: string }>`
+          SELECT ${sql.unsafe(MEDIA_COLUMNS)}, storage_key FROM media m
+          WHERE m.id = ${mediaId} AND (m.uploader_id = ${who.personId} OR EXISTS (
+            SELECT 1 FROM message_media mm
+            JOIN messages x ON x.id = mm.message_id AND x.deleted_at IS NULL
+            JOIN participants p ON p.conversation_id = x.conversation_id AND p.member_id = ${who.personId}
+            WHERE mm.media_id = m.id))`.pipe(Effect.orDie)
+        if (!media) return null
+        const file = yield* store.open(media.storageKey)
+        return file ? { media, file } : null
+      })
+
+      const fromUrl = Effect.fn("MediaService.fromUrl")(function* (memberId: string, url: string) {
+        const hash = sha256(url)
+        const t = yield* now
+        const [cached] = yield* sql<MediaRow & { fetchedAt: number }>`
+          SELECT ${sql.unsafe(MEDIA_COLUMNS)}, fetched_at FROM media WHERE source_url_hash = ${hash}`.pipe(Effect.orDie)
+        if (cached && cached.fetchedAt > t - REMOTE_TTL_MS) return cached
+        yield* admit(memberId)
+        const image = yield* fetchImage(url).pipe(Effect.provideService(Remote, remote))
+        // Keyed by the URL, so two racing fetches write the same file and never orphan one.
+        const key = `url-${hash}`
+        yield* store.put(key, image.bytes)
+        const name = decodeURIComponent(new URL(url).pathname.split("/").pop() || "image").slice(0, 255)
+        const [row] = yield* sql<MediaRow>`
+          INSERT INTO media (id, uploader_id, kind, content_type, name, size, storage_key, source_url_hash, fetched_at, created_at)
+          VALUES (${newId("md")}, ${memberId}, 'image', ${image.contentType}, ${name}, ${image.bytes.length}, ${key}, ${hash}, ${t}, ${t})
+          ON CONFLICT (source_url_hash) DO UPDATE
+            SET content_type = EXCLUDED.content_type, size = EXCLUDED.size, fetched_at = EXCLUDED.fetched_at
+          RETURNING ${sql.unsafe(MEDIA_COLUMNS)}`.pipe(Effect.orDie)
+        return row!
+      })
+
+      return MediaService.of({ admit, upload, ticket, open, fromUrl })
+    }),
+  )
+}

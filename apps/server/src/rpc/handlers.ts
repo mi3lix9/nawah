@@ -8,6 +8,7 @@ import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
+import { MediaService } from "../media/MediaService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { ThreadService } from "../messages/ThreadService.ts"
 import { asMember } from "../util.ts"
@@ -30,6 +31,7 @@ export const handlers = Effect.gen(function* () {
   const conversations = yield* ConversationService
   const messages = yield* MessageService
   const threads = yield* ThreadService
+  const media = yield* MediaService
   const inbox = yield* InboxService
   const events = yield* LiveEvents
   const conversationClient = yield* Conversation.client
@@ -116,12 +118,13 @@ export const handlers = Effect.gen(function* () {
 
     "messages.list": ({ conversationId, beforeSeq, limit }) => messages.list(me, conversationId, beforeSeq, limit),
     "messages.search": ({ conversationId, query, limit }) => messages.search(me, conversationId, query, limit),
-    "messages.send": ({ conversationId, body, clientId, threadRootId, alsoSentToRoom, replyToId }) =>
+    "messages.send": ({ conversationId, body, content, clientId, threadRootId, alsoSentToRoom, replyToId }) =>
       inConversation(conversationId)
         .Send({
           conversationId,
           authorId: me,
           body,
+          content: content ?? null,
           clientId,
           threadRootId,
           alsoSentToRoom,
@@ -136,6 +139,10 @@ export const handlers = Effect.gen(function* () {
       messages
         .conversationOf(messageId)
         .pipe(Effect.flatMap((c) => inConversation(c).Edit({ actor: me, messageId, body }).pipe(dieCluster))),
+    "media.ticket": () => media.ticket(me, sessionId),
+    "polls.vote": ({ messageId, optionIds }) => messages.vote(me, messageId, optionIds),
+    "polls.close": ({ messageId }) => messages.closePoll(me, messageId),
+    "todos.mark": ({ messageId, itemId, done }) => messages.mark(me, messageId, itemId, done),
     "messages.delete": ({ messageId }) =>
       messages
         .conversationOf(messageId)

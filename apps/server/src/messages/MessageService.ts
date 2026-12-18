@@ -1,5 +1,6 @@
 import {
   findMentionTokens,
+  type LocalId as LocalIdSchema,
   Forbidden,
   Invalid,
   NotFound,
@@ -11,6 +12,7 @@ import {
   type Message,
   type MessageId,
   type MessageReceipt,
+  type NewContent,
   type PersonId,
   type TurnId,
 } from "@nawah/contracts"
@@ -21,7 +23,12 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { guestAllowed, MAX_GUESTS } from "../bots/guest.ts"
 import { InboxService, type NewInboxItem } from "../inbox/InboxService.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
+import { MediaService } from "../media/MediaService.ts"
+import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
+import { publishMessage as publishTo } from "./publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
+
+type LocalId = typeof LocalIdSchema.Type
 
 export const RATE_LIMIT = { messages: 20, windowMs: 10_000 }
 const MAX_REACTION_KINDS = 20
@@ -39,6 +46,8 @@ export interface SendInput {
   readonly conversationId: ConversationId
   readonly authorId: string
   readonly body: string
+  /** Media, location, contact, poll or to-do list; `body` is then its caption. */
+  readonly content?: NewContent | null
   /** Idempotency key: a resend returns the first message. */
   readonly clientId: string | null
   readonly threadRootId: MessageId | null
@@ -75,6 +84,21 @@ export class MessageService extends Context.Service<
       clientId: string,
     ): Effect.Effect<Array<Message>, NotFound | Forbidden | Invalid | RateLimited>
     edit(actor: PersonId, messageId: MessageId, body: string): Effect.Effect<Message, NotFound | Forbidden | Invalid>
+    /** Sets my votes in a poll (`[]` takes them back); pushes the message to its participants. */
+    vote(
+      actor: PersonId | MemberId,
+      messageId: MessageId,
+      optionIds: ReadonlyArray<LocalId>,
+    ): Effect.Effect<Message, NotFound | Invalid>
+    /** The poll's author stops it for good. */
+    closePoll(actor: PersonId | MemberId, messageId: MessageId): Effect.Effect<Message, NotFound | Forbidden | Invalid>
+    /** Marks a to-do item done or not: the author, or anyone when the list lets others. */
+    mark(
+      actor: PersonId | MemberId,
+      messageId: MessageId,
+      itemId: LocalId,
+      done: boolean,
+    ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
     delete(actor: PersonId, messageId: MessageId): Effect.Effect<void, NotFound | Forbidden>
     react(
       actor: PersonId,
@@ -123,6 +147,7 @@ export class MessageService extends Context.Service<
       const sql = yield* SqlClient.SqlClient
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
+      const mediaService = yield* MediaService
       const inbox = yield* InboxService
       const windows = yield* Ref.make(new Map<string, Array<number>>())
 
@@ -143,9 +168,10 @@ export class MessageService extends Context.Service<
           Effect.flatMap(([row]) => (row ? Effect.succeed(row) : Effect.fail(new NotFound({ what: "message", id })))),
         )
 
-      const view = Effect.fnUntraced(function* (id: string) {
+      /** One message as `viewer` reads it; without one, a poll has no `mine` (what `publishMessage` fills in per person). */
+      const view = Effect.fnUntraced(function* (id: string, viewer: string | null = null) {
         const row = yield* byId(id)
-        return (yield* loadMessages(sql, [row]))[0]!
+        return (yield* loadMessages(sql, [row], viewer))[0]!
       })
 
       /**
@@ -185,10 +211,7 @@ export class MessageService extends Context.Service<
       })
 
       const publishMessage = Effect.fnUntraced(function* (conversationId: ConversationId, message: Message) {
-        yield* events.publish(yield* conversations.participantPersons(conversationId), {
-          _tag: "MessageUpserted",
-          message,
-        })
+        yield* publishTo(sql, events, yield* conversations.participantPersons(conversationId), message)
       })
 
       /** Replies that quote `id` show its current text: republish them after an edit or delete. */
@@ -203,10 +226,51 @@ export class MessageService extends Context.Service<
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
           WHERE m.conversation_id = ${conversationId} AND m.author_id = ${authorId} AND m.client_id = ${clientId}`.pipe(
           Effect.flatMap(([dup]) =>
-            dup ? loadMessages(sql, [dup]).pipe(Effect.map((r) => r[0]!)) : Effect.succeed(null),
+            dup ? loadMessages(sql, [dup], authorId).pipe(Effect.map((r) => r[0]!)) : Effect.succeed(null),
           ),
           Effect.orDie,
         )
+
+      /**
+       * The content to store, checked: null for plain text (Invalid when there is no text either). Uploaded media must be
+       * the author's own (a forward copies another's, which the forwarder could already see) and the album must make sense.
+       */
+      const resolveContent = Effect.fnUntraced(function* (input: SendInput) {
+        const content = input.content ?? null
+        if (content === null) {
+          if (input.body === "" && (input.kind ?? "text") === "text")
+            return yield* new Invalid({ message: "A message needs text or content" })
+          return null
+        }
+        const fault = contentFault(content)
+        if (fault) return yield* new Invalid({ message: fault })
+        if (content._tag !== "media")
+          return { stored: content, mediaIds: [] as Array<string>, preview: storedSummary(content, [], input.body) }
+        // A remote image is fetched now (once per URL a day) and kept; viewers never contact its source.
+        const ids = yield* Effect.forEach(content.items, (i) =>
+          i._tag === "upload"
+            ? Effect.succeed(i.mediaId as string)
+            : Effect.map(mediaService.fromUrl(input.authorId, i.url), (m) => m.id),
+        )
+        if (new Set(ids).size !== ids.length)
+          return yield* new Invalid({ message: "The same file is in the album twice" })
+        const uploaded = new Set(content.items.flatMap((i) => (i._tag === "upload" ? [i.mediaId as string] : [])))
+        const rows = yield* sql<MediaRow & { uploaderId: string }>`
+          SELECT uploader_id, ${sql.unsafe(MEDIA_COLUMNS)} FROM media WHERE ${sql.in("id", ids)}`.pipe(Effect.orDie)
+        const byMedia = new Map(rows.map((r) => [r.id, r]))
+        for (const id of ids) {
+          const m = byMedia.get(id)
+          if (!m || (uploaded.has(id) && m.uploaderId !== input.authorId && !input.forwarded))
+            return yield* new NotFound({ what: "media", id })
+        }
+        const albumProblem = albumFault(ids.map((id) => byMedia.get(id)!.kind))
+        if (albumProblem) return yield* new Invalid({ message: albumProblem })
+        const stored: NewContent = {
+          _tag: "media",
+          items: ids.map((mediaId) => ({ _tag: "upload", mediaId }) as never),
+        }
+        return { stored, mediaIds: ids, preview: storedSummary(stored, rows, input.body) }
+      })
 
       const send = Effect.fn("MessageService.send")(function* (input: SendInput) {
         if (!input.guest) yield* conversations.require(input.conversationId, input.authorId)
@@ -217,7 +281,9 @@ export class MessageService extends Context.Service<
           const dup = yield* findDup(input.conversationId, input.authorId, input.clientId)
           if (dup) return dup
         }
+        // Before resolving content: a refused send must not make remote fetches.
         if (isPerson && !input.forwarded) yield* checkRate(`${input.conversationId}:${input.authorId}`)
+        const rich = yield* resolveContent(input)
 
         let rootAuthor: string | null = null
         let threadStarts = false
@@ -284,13 +350,16 @@ export class MessageService extends Context.Service<
               const id = newId("m") as MessageId
               const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, mentions,
-                                      bot_turn_id, ref, streaming, client_id, created_at)
+                                      bot_turn_id, ref, streaming, client_id, created_at, content)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
                         ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${JSON.stringify(mentions)}::jsonb,
-                        ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t})
+                        ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t},
+                        ${rich === null ? null : JSON.stringify(rich.stored)}::jsonb)
                 ON CONFLICT DO NOTHING RETURNING id`
               // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
               if (inserted.length === 0) return yield* Effect.fail("duplicate" as const)
+              if (rich && rich.mediaIds.length > 0)
+                yield* sql`INSERT INTO message_media ${sql.insert(rich.mediaIds.map((media_id) => ({ message_id: id, media_id })) as never)}`
               if (mainFlow) {
                 // A mention, or a reply quoting my message, puts the "@" marker on me.
                 const mentioned = dedupe([
@@ -328,7 +397,10 @@ export class MessageService extends Context.Service<
 
               // Inbox: a mention, or a reply to my message (one item per person, mention wins). Never for myself.
               // A page shows its title, never its source.
-              const preview = (input.kind === "bot-html" ? (input.ref ?? "") : input.body).slice(0, 140)
+              const preview = (input.kind === "bot-html" ? (input.ref ?? "") : (rich?.preview ?? input.body)).slice(
+                0,
+                140,
+              )
               const items: Array<NewInboxItem> = dedupe(mentions.map((m) => m.memberId))
                 .filter((m) => m.startsWith("p_") && m !== input.authorId)
                 .map((m) => ({
@@ -378,7 +450,7 @@ export class MessageService extends Context.Service<
           return dup ?? (yield* Effect.die("duplicate clientId without a stored message"))
         }
 
-        const message = yield* view(result.id).pipe(Effect.orDie)
+        const message = yield* view(result.id, input.authorId).pipe(Effect.orDie)
         if (result.moved) yield* conversations.announce(input.conversationId, result.moved)
         yield* publishMessage(input.conversationId, message)
         if (isReply) yield* publishMessage(input.conversationId, yield* view(input.threadRootId!).pipe(Effect.orDie))
@@ -420,6 +492,7 @@ export class MessageService extends Context.Service<
             conversationId: toConversationId,
             authorId: me,
             body: row.body,
+            content: row.content,
             clientId: `${clientId}:${i}`,
             threadRootId: null,
             alsoSentToRoom: false,
@@ -440,18 +513,21 @@ export class MessageService extends Context.Service<
           const { row } = yield* loadOwned(actor, messageId)
           if (row.authorId !== actor) return yield* new Forbidden({ message: "Only the author can edit a message" })
           if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+          if (body === "" && row.content === null) return yield* new Invalid({ message: "A message needs text" })
           const t = yield* now
           const mentions = yield* resolveMentions(row.conversationId as ConversationId, actor, body)
+          const content = (yield* view(messageId, actor).pipe(Effect.orDie)).content
           yield* sql
             .withTransaction(
               Effect.gen(function* () {
                 yield* sql`UPDATE messages SET body = ${body}, mentions = ${JSON.stringify(mentions)}::jsonb, edited_at = ${t} WHERE id = ${messageId}`
                 // The Inbox shows what the message says now.
-                yield* sql`UPDATE inbox_items SET preview = ${body.slice(0, 140)} WHERE message_id = ${messageId}`
+                const preview = content ? contentSummary(content, body) : body
+                yield* sql`UPDATE inbox_items SET preview = ${preview.slice(0, 140)} WHERE message_id = ${messageId}`
               }),
             )
             .pipe(Effect.orDie)
-          const message = yield* view(messageId).pipe(Effect.orDie)
+          const message = yield* view(messageId, actor).pipe(Effect.orDie)
           yield* publishMessage(message.conversationId, message)
           yield* publishQuoting(message.conversationId, messageId)
           return message
@@ -473,7 +549,9 @@ export class MessageService extends Context.Service<
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              yield* sql`UPDATE messages SET body = '', mentions = '[]'::jsonb, thread_title = NULL, thread_title_by = NULL, deleted_at = ${t} WHERE id = ${messageId}`
+              yield* sql`UPDATE messages SET body = '', content = NULL, poll_closed_at = NULL, mentions = '[]'::jsonb, thread_title = NULL, thread_title_by = NULL, deleted_at = ${t} WHERE id = ${messageId}`
+              yield* sql`DELETE FROM poll_votes WHERE message_id = ${messageId}`
+              yield* sql`DELETE FROM todo_marks WHERE message_id = ${messageId}`
               // A deleted message's text must not live on in anyone's Inbox.
               yield* sql`UPDATE inbox_items SET preview = '' WHERE message_id = ${messageId}`
               if (row.threadRootId !== null)
@@ -512,7 +590,7 @@ export class MessageService extends Context.Service<
             Effect.orDie,
           )
         }
-        const message = yield* view(messageId).pipe(Effect.orDie)
+        const message = yield* view(messageId, actor).pipe(Effect.orDie)
         yield* publishMessage(message.conversationId, message)
         return message
       })
@@ -529,7 +607,7 @@ export class MessageService extends Context.Service<
           WHERE m.conversation_id = ${conversationId} AND (m.thread_root_id IS NULL OR m.also_sent_to_room)
             AND (${beforeSeq}::int IS NULL OR m.seq < ${beforeSeq})
           ORDER BY m.seq DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
-        return (yield* loadMessages(sql, [...rows].reverse()).pipe(Effect.orDie)) as Array<Message>
+        return (yield* loadMessages(sql, [...rows].reverse(), me).pipe(Effect.orDie)) as Array<Message>
       })
 
       // Walks the conversation newest first on messages_conversation_seq and stops at `limit` hits; no
@@ -549,7 +627,7 @@ export class MessageService extends Context.Service<
           WHERE m.conversation_id = ${conversationId} AND m.deleted_at IS NULL
             AND m.kind IN ('text', 'bot-reply') AND m.body ILIKE ${pattern}
           ORDER BY m.seq DESC LIMIT ${Math.min(limit, 50)}`.pipe(Effect.orDie)
-        return (yield* loadMessages(sql, rows).pipe(Effect.orDie)) as Array<Message>
+        return (yield* loadMessages(sql, rows, me).pipe(Effect.orDie)) as Array<Message>
       })
 
       const thread = Effect.fn("MessageService.thread")(function* (
@@ -564,7 +642,7 @@ export class MessageService extends Context.Service<
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
           WHERE m.thread_root_id = ${rootId} AND (${beforeSeq}::int IS NULL OR m.seq < ${beforeSeq})
           ORDER BY m.seq DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
-        const [root, ...rest] = yield* loadMessages(sql, [row, ...[...replies].reverse()]).pipe(Effect.orDie)
+        const [root, ...rest] = yield* loadMessages(sql, [row, ...[...replies].reverse()], me).pipe(Effect.orDie)
         const joined =
           yield* sql`SELECT 1 FROM thread_subscriptions WHERE root_id = ${rootId} AND member_id = ${me}`.pipe(
             Effect.orDie,
@@ -581,7 +659,7 @@ export class MessageService extends Context.Service<
           if (title !== null && title.length > MAX_THREAD_TITLE)
             return yield* new Invalid({ message: `A thread name is at most ${MAX_THREAD_TITLE} characters` })
           yield* sql`UPDATE messages SET thread_title = ${title}, thread_title_by = ${title === null ? null : "member"} WHERE id = ${rootId}`
-          const message = yield* view(rootId)
+          const message = yield* view(rootId, actor)
           yield* publishMessage(message.conversationId, message)
           return message
         },
@@ -644,6 +722,90 @@ export class MessageService extends Context.Service<
         Effect.catchTag("SqlError", Effect.die),
       )
 
+      /** An undeleted message with `tag` content in a conversation `actor` is in; anyone else gets NotFound. */
+      const loadContentMessage = Effect.fnUntraced(function* (
+        actor: string,
+        messageId: MessageId,
+        tag: "poll" | "todo",
+      ) {
+        const row = yield* byId(messageId).pipe(Effect.catchTag("SqlError", Effect.die))
+        yield* conversations
+          .require(row.conversationId as ConversationId, actor)
+          .pipe(Effect.catchTag("Forbidden", () => Effect.fail(new NotFound({ what: "message", id: messageId }))))
+        if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+        const content = row.content
+        if (content?._tag !== tag) return yield* new Invalid({ message: `This message has no ${tag}` })
+        return { row, content }
+      })
+
+      const vote = Effect.fn("MessageService.vote")(function* (
+        actor: string,
+        messageId: MessageId,
+        optionIds: ReadonlyArray<LocalId>,
+      ) {
+        const { content } = yield* loadContentMessage(actor, messageId, "poll")
+        if (content._tag !== "poll") return yield* Effect.die("unreachable")
+        const { options, multiple } = content.poll
+        if (new Set(optionIds).size !== optionIds.length || !optionIds.every((o) => options.some((x) => x.id === o)))
+          return yield* new Invalid({ message: "Unknown option" })
+        if (optionIds.length > 1 && !multiple) return yield* new Invalid({ message: "This poll takes one answer" })
+        yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              // Exclusive row lock: a member's votes run one at a time, a `closePoll` waits for the votes in flight, and a vote after it sees the poll closed.
+              const [m] = yield* sql<{ pollClosedAt: number | null }>`
+                SELECT poll_closed_at FROM messages WHERE id = ${messageId} FOR UPDATE`
+              if (m?.pollClosedAt != null) return yield* new Invalid({ message: "This poll is closed" })
+              yield* sql`DELETE FROM poll_votes WHERE message_id = ${messageId} AND member_id = ${actor}`
+              if (optionIds.length > 0)
+                yield* sql`INSERT INTO poll_votes ${sql.insert(
+                  optionIds.map((option_id) => ({ message_id: messageId, option_id, member_id: actor })) as never,
+                )} ON CONFLICT DO NOTHING`
+            }),
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die))
+        const message = yield* view(messageId, actor).pipe(Effect.orDie)
+        yield* publishMessage(message.conversationId, message)
+        return message
+      })
+
+      const closePoll = Effect.fn("MessageService.closePoll")(function* (actor: string, messageId: MessageId) {
+        const { row } = yield* loadContentMessage(actor, messageId, "poll")
+        if (row.authorId !== actor) return yield* new Forbidden({ message: "Only the author can close a poll" })
+        const t = yield* now
+        const closed = yield* sql`
+          UPDATE messages SET poll_closed_at = ${t} WHERE id = ${messageId} AND poll_closed_at IS NULL RETURNING id`.pipe(
+          Effect.orDie,
+        )
+        const message = yield* view(messageId, actor).pipe(Effect.orDie)
+        if (closed.length > 0) yield* publishMessage(message.conversationId, message)
+        return message
+      })
+
+      const mark = Effect.fn("MessageService.mark")(function* (
+        actor: string,
+        messageId: MessageId,
+        itemId: LocalId,
+        done: boolean,
+      ) {
+        const { row, content } = yield* loadContentMessage(actor, messageId, "todo")
+        if (content._tag !== "todo") return yield* Effect.die("unreachable")
+        if (!content.todo.items.some((i) => i.id === itemId)) return yield* new Invalid({ message: "Unknown item" })
+        if (row.authorId !== actor && !content.todo.othersCanMark)
+          return yield* new Forbidden({ message: "Only the author can mark items on this list" })
+        const t = yield* now
+        const changed = done
+          ? yield* sql`
+              INSERT INTO todo_marks (message_id, item_id, member_id, at) VALUES (${messageId}, ${itemId}, ${actor}, ${t})
+              ON CONFLICT DO NOTHING RETURNING item_id`.pipe(Effect.orDie)
+          : yield* sql`DELETE FROM todo_marks WHERE message_id = ${messageId} AND item_id = ${itemId} RETURNING item_id`.pipe(
+              Effect.orDie,
+            )
+        const message = yield* view(messageId, actor).pipe(Effect.orDie)
+        if (changed.length > 0) yield* publishMessage(message.conversationId, message)
+        return message
+      })
+
       const conversationOf = (messageId: MessageId) =>
         sql<{ conversationId: string }>`SELECT conversation_id FROM messages WHERE id = ${messageId}`.pipe(
           Effect.orDie,
@@ -674,6 +836,9 @@ export class MessageService extends Context.Service<
         send,
         forward,
         edit,
+        vote,
+        closePoll,
+        mark,
         delete: del,
         react,
         list,

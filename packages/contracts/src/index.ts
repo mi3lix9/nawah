@@ -1,5 +1,6 @@
 export * from "./bot.ts"
 export * from "./connector.ts"
+export * from "./content.ts"
 export * from "./conversation.ts"
 export * from "./errors.ts"
 export * from "./events.ts"

@@ -1,5 +1,5 @@
 import { tClient } from "./messages.ts"
-import type { ApiError, LiveEvent, NawahRpcs, Person } from "@nawah/contracts"
+import type { ApiError, LiveEvent, Media, MediaId, MediaUpload, NawahRpcs, Person } from "@nawah/contracts"
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Rpc, RpcGroup } from "effect/rpc"
 
@@ -49,6 +49,9 @@ export interface SignUp {
   readonly displayName: string
 }
 
+/** Called with the share of bytes sent, 0–1 (only where the platform reports upload progress; always once with 1 at the end). */
+export type UploadProgress = (fraction: number) => void
+
 export interface NawahClientShape {
   readonly mode: "real" | "fake"
   /** The Nawah server the connector command points at. */
@@ -59,6 +62,18 @@ export interface NawahClientShape {
   readonly signUp: (input: SignUp) => Effect.Effect<Person, AuthFailed>
   readonly signOut: Effect.Effect<void>
   readonly call: Call
+  /**
+   * Uploads one file (`POST /api/media`; in fake mode, into memory) and answers its `Media`, which a message then
+   * sends as `{ _tag: "media", items: [{ _tag: "upload", mediaId: media.id }] }`. Works with a browser File or Blob and
+   * with React Native's. Fails with Invalid (too big, wrong type), RateLimited (30 a minute), Unauthenticated or Offline.
+   */
+  readonly upload: (file: Blob, meta: MediaUpload, onProgress?: UploadProgress) => Effect.Effect<Media, ClientFailure>
+  /**
+   * A URL for an <img>, <video>, <audio> or expo-image source: `${server}/api/media/${id}?ticket=…` (real) or a blob:/data:
+   * URL (fake). The ticket is cached and renewed a minute before it expires; call this again to render later (cheap after
+   * the first call). Resolve it once per mounted viewer rather than per frame.
+   */
+  readonly mediaUrl: (id: MediaId) => Effect.Effect<string, ClientFailure>
   /** Never fails: it reconnects with backoff and says so with Connected/Disconnected, and ends with Ended when the session is gone. */
   readonly live: Stream.Stream<LiveSignal>
 }
@@ -79,6 +94,8 @@ export const NawahClient = Context.Reference<NawahClientShape>("@nawah/client/Na
     signUp: () => missing,
     signOut: missing,
     call: () => missing,
+    upload: () => missing,
+    mediaUrl: () => missing,
     live: Stream.die("NawahClient is not provided"),
   }),
 })

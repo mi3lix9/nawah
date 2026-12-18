@@ -61,6 +61,10 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
       for (const tag of Object.keys(BOT_ENDPOINTS)) expect(NawahRpcs.requests.has(tag)).toBe(true)
       const names = botTools().map((t) => t.name)
       expect(names).toContain("messages_send")
+      for (const tool of ["polls_vote", "polls_close", "todos_mark"]) expect(names).toContain(tool)
+      expect(botTools().find((t) => t.name === "messages_send")!.description).toContain("content")
+      // The schema a Bot reads for `content` offers every kind, and media by upload or URL.
+      expect(JSON.stringify(botTools().find((t) => t.name === "messages_send")!.inputSchema)).toContain("location")
       for (const t of botTools()) expect(t.inputSchema).toMatchObject({ type: "object" })
       for (const hidden of [
         "me_changePassword",

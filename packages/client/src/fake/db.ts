@@ -10,6 +10,7 @@ import {
   type Bot,
   type BotStatus,
   type Connector,
+  type Content,
   type Conversation,
   type ThreadCursor,
   type ThreadSummary,
@@ -21,6 +22,10 @@ import {
   type InboxItem,
   type Invite,
   type LiveEvent,
+  type LocalId as LocalIdSchema,
+  MAX_MEDIA_BYTES,
+  type Media,
+  type MediaUpload,
   type Message,
   type MessageKind,
   type MessageReceipt,
@@ -28,6 +33,7 @@ import {
   type PersonWithStatus,
   type Receipt,
   REPLY_EXCERPT,
+  type NewContent,
   type Room,
   type Section,
   type SessionInfo,
@@ -38,12 +44,17 @@ import {
   type T3Model,
   type T3Project,
   type TodoItem,
+  type TodoMark,
   type TurnStep,
 } from "@nawah/contracts"
 import { messageText } from "../html.ts"
 
 /** Branded ids are strings at runtime; the fake builds them freely. */
 const id = <T>(s: string | null) => s as T
+type LocalId = typeof LocalIdSchema.Type
+const uuid = () =>
+  "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16))
+const unique = (ids: ReadonlyArray<string>) => new Set(ids).size === ids.length
 
 export class FakeError extends Error {
   constructor(
@@ -109,6 +120,12 @@ export class FakeDb {
   readonly rules: Array<ApprovalRule> = []
   readonly invites = new Map<string, Invite>()
   readonly turns = new Map<string, Turn>()
+  /** Uploads by media id; `url` is what an <img> loads (blob:, data: or a remote https image). */
+  readonly media = new Map<string, { readonly media: Media; readonly url: string }>()
+  /** Poll votes (message → member → option ids), closed polls and to-do marks, kept apart from `Message.content` like the server's tables. */
+  private readonly votes = new Map<string, Map<string, Array<LocalId>>>()
+  private readonly closedPolls = new Set<string>()
+  private readonly marks = new Map<string, Array<TodoMark>>()
   /** Group and person photos, by id. */
   readonly photos = new Map<string, GroupPhoto>()
   /** My signed-in sessions; the first is this browser. */
@@ -256,6 +273,7 @@ export class FakeDb {
     ref?: string | null
     streaming?: boolean
     createdAt?: number
+    content?: Content | null
   }): Message {
     const list = this.messages.get(input.conversationId) ?? []
     this.messages.set(input.conversationId, list)
@@ -285,6 +303,7 @@ export class FakeDb {
       botTurnId: id(input.botTurnId ?? null),
       ref: input.ref ?? null,
       streaming: input.streaming ?? false,
+      ...(input.content ? { content: input.content } : {}),
       editedAt: null,
       deletedAt: null,
       createdAt: input.createdAt ?? this.now(),
@@ -327,12 +346,92 @@ export class FakeDb {
     const q = quotedId ? this.find(quotedId) : null
     return {
       ...m,
+      ...(m.content ? { content: this.project(m.id, m.content) } : {}),
       replyTo: q && {
         id: q.id,
         authorId: q.authorId,
         excerpt: q.deletedAt === null ? messageText(q).slice(0, REPLY_EXCERPT) : "",
         deleted: q.deletedAt !== null,
       },
+    }
+  }
+
+  /** A poll's tallies and my votes, or a to-do list's marks, as I read them now. */
+  private project(messageId: string, c: Content): Content {
+    if (c._tag === "poll") {
+      const votes = this.votes.get(messageId) ?? new Map<string, Array<LocalId>>()
+      return {
+        ...c,
+        tallies: c.poll.options.map((o) => {
+          const by = [...votes].filter(([, ids]) => ids.includes(o.id)).map(([member]) => id<never>(member))
+          return { optionId: o.id, count: by.length, memberIds: c.poll.anonymous ? [] : by }
+        }),
+        voters: votes.size,
+        mine: votes.get(this.meId) ?? [],
+        closed: this.closedPolls.has(messageId),
+      }
+    }
+    return c._tag === "todo" ? { ...c, done: this.marks.get(messageId) ?? [] } : c
+  }
+
+  /** A file the fake keeps; `kind` follows the type like the server's, `size` is checked against MAX_MEDIA_BYTES. */
+  addMedia(meta: MediaUpload, contentType: string, size: number, url: string): Media {
+    if (size > MAX_MEDIA_BYTES) throw new FakeError("Invalid", "This file is too big")
+    const kind =
+      meta.kind ??
+      (contentType.startsWith("image/")
+        ? "image"
+        : contentType.startsWith("video/")
+          ? "video"
+          : contentType.startsWith("audio/")
+            ? "audio"
+            : "file")
+    const media: Media = {
+      id: id(`md_${uuid()}`),
+      kind,
+      contentType,
+      name: meta.name,
+      size,
+      width: meta.width ?? null,
+      height: meta.height ?? null,
+      durationMs: meta.durationMs ?? null,
+      waveform: meta.waveform ?? null,
+    }
+    this.media.set(media.id, { media, url })
+    return media
+  }
+
+  /** The send rules of the server's `content` handling: known uploads, no mixed albums, a usable contact, unique ids. */
+  resolve(c: NewContent): Content {
+    switch (c._tag) {
+      case "media": {
+        const items = c.items.map((ref) => {
+          // shortcut: the fake can't fetch a URL, so a remote image is shown from its own address.
+          if (ref._tag === "url")
+            return this.addMedia({ name: ref.url.split("/").pop() || "image", kind: "image" }, "image/jpeg", 0, ref.url)
+          const found = this.media.get(ref.mediaId)
+          if (!found) throw new FakeError("Invalid", "Unknown upload")
+          return found.media
+        })
+        const visual = items.map((i) => i.kind === "image" || i.kind === "video")
+        if (items.some((i) => i.kind === "voice") && items.length > 1)
+          throw new FakeError("Invalid", "A voice message is sent alone")
+        if (visual.some(Boolean) && !visual.every(Boolean))
+          throw new FakeError("Invalid", "Photos and videos can't be sent with files")
+        return { _tag: "media", items }
+      }
+      case "contact":
+        if (!c.contact.phone && !c.contact.email && !c.contact.memberId)
+          throw new FakeError("Invalid", "A contact needs a phone, an email or a member")
+        return c
+      case "poll":
+        if (!unique(c.poll.options.map((o) => o.id))) throw new FakeError("Invalid", "Poll options need unique ids")
+        return { _tag: "poll", poll: c.poll, tallies: [], voters: 0, mine: [], closed: false }
+      case "todo":
+        if (!unique(c.todo.items.map((i) => i.id))) throw new FakeError("Invalid", "To-do items need unique ids")
+        return { _tag: "todo", todo: c.todo, done: [] }
+      default:
+        return c
     }
   }
 
@@ -394,6 +493,7 @@ export class FakeDb {
   send(input: {
     conversationId: string
     body: string
+    content?: NewContent | null | undefined
     clientId: string
     threadRootId: string | null
     alsoSentToRoom: boolean
@@ -402,6 +502,8 @@ export class FakeDb {
     const first = this.sentByClientId.get(input.clientId)
     if (first) return this.read(first)
     const c = this.conversation(input.conversationId)
+    if (input.body === "" && !input.content) throw new FakeError("Invalid", "Write something first")
+    const content = input.content ? this.resolve(input.content) : null
     if (input.threadRootId) {
       const root = this.find(input.threadRootId)
       if (!root || root.conversationId !== c.id) throw new FakeError("NotFound", "message")
@@ -419,6 +521,7 @@ export class FakeDb {
     }
     const message = this.insertMessage({
       ...input,
+      content,
       authorId: this.meId,
       alsoSentToRoom: input.threadRootId !== null && input.alsoSentToRoom,
     })
@@ -454,6 +557,8 @@ export class FakeDb {
         authorId: this.meId,
         body: m.body,
         threadRootId: null,
+        // A poll or to-do list is copied fresh: the copy has its own id, so no votes or marks come along.
+        content: m.content ?? null,
       })
       // replace() pushes the labelled copy live; a copy mentions no one (the server's rule).
       return this.replace({
@@ -1049,6 +1154,7 @@ export class FakeDb {
     const { m } = this.owned(messageId)
     if (m.authorId !== this.meId) throw new FakeError("Forbidden", "Only the author can edit a message")
     if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
+    if (body === "" && !m.content) throw new FakeError("Invalid", "A message can't be empty")
     const edited = this.replace({ ...m, body, editedAt: this.now() })
     this.republishReplies(m.id)
     return edited
@@ -1170,8 +1276,58 @@ export class FakeDb {
         throw new FakeError("Forbidden", "Only the author or a Group admin can delete a message")
     }
     if (m.deletedAt !== null) return
-    this.replace({ ...m, body: "", deletedAt: this.now() })
+    this.votes.delete(m.id)
+    this.closedPolls.delete(m.id)
+    this.marks.delete(m.id)
+    this.replace({ ...m, body: "", content: null, deletedAt: this.now() })
     this.republishReplies(m.id)
+  }
+
+  /** The message as a live poll or to-do list; anything else, or a deleted message, is Invalid. */
+  private rich<T extends "poll" | "todo">(messageId: string, tag: T) {
+    const { m } = this.owned(messageId)
+    if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
+    if (m.content?._tag !== tag)
+      throw new FakeError("Invalid", `This message has no ${tag === "poll" ? "poll" : "to-do list"}`)
+    return { m, c: m.content as Extract<Content, { _tag: T }> }
+  }
+
+  vote(messageId: string, optionIds: ReadonlyArray<LocalId>) {
+    const { m, c } = this.rich(messageId, "poll")
+    if (this.closedPolls.has(m.id)) throw new FakeError("Invalid", "This poll is closed")
+    const ids = [...new Set(optionIds)]
+    if (ids.some((o) => !c.poll.options.some((x) => x.id === o))) throw new FakeError("Invalid", "Unknown option")
+    if (ids.length > 1 && !c.poll.multiple) throw new FakeError("Invalid", "Pick one option")
+    const votes = this.votes.get(m.id) ?? new Map<string, Array<LocalId>>()
+    this.votes.set(m.id, votes)
+    if (ids.length === 0) votes.delete(this.meId)
+    else votes.set(this.meId, ids)
+    return this.replace(m)
+  }
+
+  closePoll(messageId: string) {
+    const { m } = this.rich(messageId, "poll")
+    if (m.authorId !== this.meId) throw new FakeError("Forbidden", "Only the author can close a poll")
+    this.closedPolls.add(m.id)
+    return this.replace(m)
+  }
+
+  markTodo(messageId: string, itemId: LocalId, done: boolean) {
+    const { m, c } = this.rich(messageId, "todo")
+    if (m.authorId !== this.meId && !c.todo.othersCanMark)
+      throw new FakeError("Forbidden", "Only the author can mark items")
+    if (!c.todo.items.some((i) => i.id === itemId)) throw new FakeError("Invalid", "Unknown item")
+    const marks = this.marks.get(m.id) ?? []
+    const has = marks.some((x) => x.itemId === itemId)
+    // Marking an item again changes nothing, and keeps who marked it first.
+    if (has === done) return this.read(m)
+    this.marks.set(
+      m.id,
+      done
+        ? [...marks, { itemId, by: id(this.meId), at: this.now() as never }]
+        : marks.filter((x) => x.itemId !== itemId),
+    )
+    return this.replace(m)
   }
 
   /** Live clients see a quote change when the quoted message is edited or deleted. */

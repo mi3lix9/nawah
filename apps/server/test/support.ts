@@ -1,5 +1,5 @@
 import { PgClient } from "@effect/sql-pg"
-import type { ConversationId, LiveEvent, Message, MessageId, Person, PersonId } from "@nawah/contracts"
+import type { ConversationId, LiveEvent, Message, MessageId, NewContent, Person, PersonId } from "@nawah/contracts"
 import { Effect, Layer, Redacted, Stream } from "effect"
 import { SqlClient } from "effect/sql"
 import { inject } from "vitest"
@@ -11,6 +11,7 @@ import { ConversationService } from "../src/conversations/ConversationService.ts
 import { LiveEvents } from "../src/events/LiveEvents.ts"
 import { GroupService } from "../src/groups/GroupService.ts"
 import { PhotoStore } from "../src/groups/PhotoStore.ts"
+import { Remote, RemoteError } from "../src/media/Remote.ts"
 
 /** A fresh database in the shared container, so test files never see each other's rows or cluster state. */
 const freshDatabaseUrl = Effect.gen(function* () {
@@ -23,11 +24,21 @@ const freshDatabaseUrl = Effect.gen(function* () {
 }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(inject("pgUri")), maxConnections: 1 })))
 
 /** The whole app (services, entities, single-runner cluster) on a fresh database. */
-export const makeTestApp = (photos: Layer.Layer<PhotoStore>) =>
+export const makeTestApp = (photos: Layer.Layer<PhotoStore>, extra: { readonly remote?: Layer.Layer<Remote> } = {}) =>
   Layer.unwrap(
     Effect.map(freshDatabaseUrl, (url) =>
       makeAppLayer(dbLayer(url), {
         photos,
+        // Nothing reaches the real internet unless a test says so.
+        remote:
+          extra.remote ??
+          Layer.succeed(
+            Remote,
+            Remote.of({
+              resolve: () => Effect.fail(new RemoteError({ reason: "offline" })),
+              get: () => Effect.fail(new RemoteError({ reason: "offline" })),
+            }),
+          ),
         // Tests move the TestClock by minutes; the cluster must not think its shard locks expired meanwhile.
         shardingConfig: { shardLockRefreshInterval: "1 hour", shardLockExpiration: "7 days" },
       }),
@@ -63,6 +74,7 @@ export const send = (
     threadRootId?: MessageId | null
     alsoSentToRoom?: boolean
     replyToId?: MessageId | null
+    content?: NewContent | null
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -75,6 +87,7 @@ export const send = (
       threadRootId: opts.threadRootId ?? null,
       alsoSentToRoom: opts.alsoSentToRoom ?? false,
       replyToId: opts.replyToId ?? null,
+      content: opts.content ?? null,
     })) as Message
   })
 

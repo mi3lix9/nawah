@@ -3,11 +3,12 @@ import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { AuthRoutes } from "../src/auth/routes.ts"
 import { ConnectorRoutes } from "../src/connectors/routes.ts"
+import { MediaRoutes } from "../src/media/routes.ts"
 import { RpcRoute } from "../src/rpc/route.ts"
 import { TestApp } from "./support.ts"
 
 /** The real HTTP server (random port) in front of the test app, on a fresh database. */
-export const Server = HttpRouter.serve(Layer.mergeAll(AuthRoutes, RpcRoute, ConnectorRoutes)).pipe(
+export const Server = HttpRouter.serve(Layer.mergeAll(AuthRoutes, RpcRoute, ConnectorRoutes, MediaRoutes)).pipe(
   Layer.provideMerge(BunHttpServer.layer({ port: 0 })),
   Layer.provideMerge(TestApp),
 )

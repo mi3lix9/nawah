@@ -22,8 +22,11 @@ export const ServerConfig = Effect.gen(function* () {
     secretAccessKey: yield* Config.String("S3_SECRET_ACCESS_KEY").pipe(Config.withDefault("")),
     region: yield* Config.String("S3_REGION").pipe(Config.withDefault("auto")),
   }
+  /** Without a bucket, uploaded media live in this directory. */
+  const mediaDir = yield* Config.String("MEDIA_DIR").pipe(Config.withDefault(".data/media"))
   return {
     port,
+    mediaDir,
     photos: s3.endpoint && s3.bucket && s3.accessKeyId && s3.secretAccessKey ? s3 : null,
     serverName,
     databaseUrl,
