@@ -5,8 +5,10 @@ import type { Person } from "@nawah/contracts"
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { t } from "../i18n.ts"
-import { backend } from "./backend.ts"
+import { backend, pickable, savedServer, saveServer } from "./backend.ts"
+import type { Server } from "./server.ts"
 import { makeSession, type Session, type SessionState } from "./session.ts"
+import { writeToken } from "./storage.ts"
 
 type Runtime = ManagedRuntime.ManagedRuntime<never, never>
 export type Boot = "checking" | "signed-out" | "signed-in"
@@ -19,9 +21,20 @@ export interface Auth {
   readonly signIn: (input: { readonly email: string; readonly password: string }) => Promise<Person>
   readonly signUp: (input: SignUp) => Promise<Person>
   readonly signOut: () => Promise<void>
+  /** The server in use; null until the person picks one (native without a saved choice or build default). */
+  readonly server: Server | null
+  /** Whether the person may change it (native); the web sticks to its origin. */
+  readonly pickable: boolean
+  /** Signs out of the current server (if signed in), then uses `next` from now on, also after a restart. */
+  readonly changeServer: (next: Server) => Promise<void>
 }
 
-type State = { readonly boot: Boot; readonly session: Session | null; readonly ended: string | null }
+type State = {
+  readonly boot: Boot
+  readonly session: Session | null
+  readonly ended: string | null
+  readonly server: Server | null
+}
 
 const AuthCtx = createContext<Auth | null>(null)
 const SessionCtx = createContext<Session | null>(null)
@@ -40,12 +53,16 @@ const run = <A, E>(rt: Runtime, f: (c: NawahClientShape) => Effect.Effect<A, E>)
       throw Option.isSome(e) ? e.value : new Error(t("common.error"))
     })
 
-// One client per page load, shared by every provider mount (StrictMode mounts twice).
+// One client per server, shared by every provider mount (StrictMode mounts twice); changeServer replaces it.
+let server = savedServer()
 let runtime: Promise<Runtime> | null = null
-const getRuntime = () => (runtime ??= backend().then((layer) => ManagedRuntime.make(layer)))
+const getRuntime = () =>
+  (runtime ??= server
+    ? backend(server).then((layer) => ManagedRuntime.make(layer))
+    : Promise.reject(new Error(t("server.none"))))
 
 export const SessionProvider = ({ children }: { children: ReactNode }) => {
-  const [state, setState] = useState<State>({ boot: "checking", session: null, ended: null })
+  const [state, setState] = useState<State>({ boot: "checking", session: null, ended: null, server })
 
   const current = useRef<Session | null>(null)
 
@@ -53,13 +70,13 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
     const signedOut = (ended: string | null) => {
       void current.current?.dispose()
       current.current = null
-      setState({ boot: "signed-out", session: null, ended })
+      setState((s) => ({ ...s, boot: "signed-out", session: null, ended }))
     }
     const start = (rt: Runtime) => {
       if (current.current) return
       const session = makeSession({ accountId: "me", runtime: rt, onEnded: () => signedOut(t("fail.session")) })
       current.current = session
-      setState({ boot: "signed-in", session, ended: null })
+      setState((s) => ({ ...s, boot: "signed-in", session, ended: null }))
     }
     const enter = async (f: (c: NawahClientShape) => Effect.Effect<Person, AuthFailed>) => {
       const rt = await getRuntime()
@@ -77,11 +94,31 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         signedOut(null)
         await run(rt, (c) => c.signOut)
       },
+      changeServer: async (next: Server) => {
+        const old = runtime
+        // Signed in: end the session on the old server first (a dead server gets 3 seconds), without the
+        // "session ended" notice its closing socket would raise.
+        if (current.current && old) {
+          void current.current.dispose()
+          current.current = null
+          await run(await old, (c) => c.signOut.pipe(Effect.timeout("3 seconds"))).catch(() => {})
+        }
+        server = next
+        runtime = null
+        saveServer(next)
+        writeToken(null)
+        void old?.then((rt) => rt.dispose())
+        setState({ boot: "signed-out", session: null, ended: null, server: next })
+      },
     }
   }, [])
 
   useEffect(() => {
     let live = true
+    if (!server) {
+      setState((s) => (s.boot === "checking" ? { ...s, boot: "signed-out" } : s))
+      return
+    }
     void getRuntime().then((rt) =>
       run(rt, (c) => c.restore)
         // Offline or a server error at start: the auth screen, as on the web.
@@ -104,8 +141,11 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       signIn: actions.signIn,
       signUp: actions.signUp,
       signOut: actions.signOut,
+      server: state.server,
+      pickable,
+      changeServer: actions.changeServer,
     }),
-    [actions, state.boot, state.ended],
+    [actions, state.boot, state.ended, state.server],
   )
   return (
     <AuthCtx value={auth}>

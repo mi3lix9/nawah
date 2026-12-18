@@ -236,8 +236,18 @@ const FilterButton = ({ kind, pick }: { kind: ListKind; pick: (k: ListKind) => v
       type="button"
       aria-label={label}
       className={cn(
-        "relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover)]",
-        kind === "all" ? "text-[var(--ink-2)]" : "bg-[var(--accent-soft)] text-[var(--accent)]",
+        "relative inline-flex shrink-0 items-center justify-center transition-colors hover:bg-[var(--hover)]",
+        process.env.ONE_PLATFORM === "web"
+          ? cn(
+              "h-9 w-9 rounded-md border shadow-xs",
+              kind === "all"
+                ? "border-[var(--rule)] bg-[var(--bg)] text-[var(--ink)]"
+                : "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]",
+            )
+          : cn(
+              "h-8 w-8 rounded-full",
+              kind === "all" ? "text-[var(--ink-2)]" : "bg-[var(--accent-soft)] text-[var(--accent)]",
+            ),
       )}
     >
       <Icon name="filter" size={17} />
@@ -317,8 +327,8 @@ export const HomeList = ({ rail }: { rail: boolean }) => {
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Top: the toggle, then search and its filter (no title: the list names itself). On the rail only the toggle
           shows; the peek fades the search in beside it. */}
-      {mobile ? (
-        // Phone: Telegram's top bar. A big accent title with New at the end, then a pill search holding the filter.
+      {mobile && process.env.ONE_PLATFORM !== "web" ? (
+        // Phone (native): Telegram's top bar. A big accent title with New at the end, then a pill search holding the filter.
         <header
           className="flex shrink-0 flex-col gap-3 px-4 pt-2 pb-3"
           style={
@@ -346,16 +356,17 @@ export const HomeList = ({ rail }: { rail: boolean }) => {
           />
         </header>
       ) : (
-        <header className="list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3">
-          <PinToggle open={keptOpen} toggle={toggle} />
+        <header className="list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3 max-md:ps-3">
+          {mobile ? null : <PinToggle open={keptOpen} toggle={toggle} />}
           <div className="rail-fade flex min-w-0 flex-1 items-center gap-2">
             <SearchField
               label={t("home.find")}
               value={query}
               onChange={setQuery}
               className="flex-1"
-              trailing={<FilterButton kind={kind} pick={setKind} />}
+              trailing={process.env.ONE_PLATFORM === "web" ? undefined : <FilterButton kind={kind} pick={setKind} />}
             />
+            {process.env.ONE_PLATFORM === "web" ? <FilterButton kind={kind} pick={setKind} /> : null}
           </div>
         </header>
       )}
@@ -386,7 +397,7 @@ export const HomeList = ({ rail }: { rail: boolean }) => {
         )}
       </nav>
       {/* Bottom: New, above me. The phone has New in its top bar. */}
-      {!mobile ? (
+      {process.env.ONE_PLATFORM === "web" || !mobile ? (
         <div className="shrink-0 py-1">
           <NewRow />
         </div>

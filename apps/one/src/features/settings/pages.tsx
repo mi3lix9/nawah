@@ -8,11 +8,13 @@ import { conversationHref, navigate } from "../../app/nav.ts"
 import { openSheet, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useAuth, useSession, useSessionState } from "../../session/provider.tsx"
+import { hostOf } from "../../session/server.ts"
 import { readPref, writePref } from "../../session/storage.ts"
 import { Avatar, BotBadge, Button, cn, Icon, StatusDot, useToast } from "../../ui/index.ts"
 import { loadMePage, useSessions } from "./data.ts"
 import { SettingsGroup, SettingsRow, Tile } from "./parts.tsx"
 import { usePhoto } from "./photo.ts"
+import { ServerSheet, serverLabel } from "../auth/ServerSheet.tsx"
 import { isT3Desktop } from "./t3.ts"
 
 // ── Language ────────────────────────────────────────────────────────────────
@@ -329,7 +331,8 @@ export const BotsPage = () => {
 
 export const SecurityPage = () => {
   const session = useSession()
-  const { signOut } = useAuth()
+  const { signOut, server, pickable } = useAuth()
+  const [serverOpen, setServerOpen] = useState(false)
   const [sessions, reload] = useSessions()
   const others = sessions?.filter((x) => !x.current) ?? []
   const revoke = (f: () => Promise<void>) => void f().then(reload, () => {})
@@ -404,9 +407,22 @@ export const SecurityPage = () => {
           />
         ) : null}
       </SettingsGroup>
+      {pickable ? (
+        <SettingsGroup title={t("server.title")} hint={t("server.signsOut")}>
+          <SettingsRow
+            lead={<Tile icon="globe" color="#0ea5e9" />}
+            label={serverLabel(server)}
+            sub={server?.kind === "real" ? (server.name ? <span dir="ltr">{hostOf(server.url)}</span> : undefined) : t("server.demoAbout")}
+            ariaLabel={t("server.change")}
+            onClick={() => setServerOpen(true)}
+            chevron="always"
+          />
+        </SettingsGroup>
+      ) : null}
       <SettingsGroup label={t("common.signOut")} hint={t("thisDeviceSignOut")}>
         <SettingsRow icon="logout" tone="danger" label={t("common.signOut")} onClick={() => void signOut()} />
       </SettingsGroup>
+      {serverOpen ? <ServerSheet open onClose={() => setServerOpen(false)} /> : null}
     </>
   )
 }

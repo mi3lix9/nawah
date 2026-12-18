@@ -8,6 +8,7 @@ import { t } from "../../i18n.ts"
 import { useAuth } from "../../session/provider.tsx"
 import { Button, cn, Icon } from "../../ui/index.ts"
 import { Lottie } from "./Lottie.tsx"
+import { ServerLine, ServerSheet } from "./ServerSheet.tsx"
 import { useEscape, useReducedMotion, useStoryKeys } from "./story.ts"
 
 type Field = "email" | "password" | "handle" | "displayName"
@@ -105,6 +106,9 @@ export const AuthView = () => {
     setA((a) => ({ ...a, ...(typeof p === "function" ? p(a) : p) }))
   }, [])
   const refs = useRef<Partial<Record<Field, HTMLInputElement | null>>>({})
+  // Native: which server to use; without one, the welcome's buttons ask for it first.
+  const [serverOpen, setServerOpen] = useState(false)
+  const serverLine = auth.pickable ? <ServerLine onChange={() => setServerOpen(true)} /> : null
 
   // Errors under their fields; sign-up moves to the step of the first one, which gets the focus.
   const [focus, setFocus] = useState<{ field: Field } | null>(null)
@@ -157,7 +161,8 @@ export const AuthView = () => {
     patch((a) => ({ paused: held, heldMs: held ? 0 : left ? null : a.heldMs }))
 
   // ---- forms -----------------------------------------------------------------------------------
-  const open = (stage: Form["stage"]) => patch({ stage, step: 1, errors: {}, error: null })
+  const open = (stage: Form["stage"]) =>
+    auth.pickable && !auth.server ? setServerOpen(true) : patch({ stage, step: 1, errors: {}, error: null })
   const back = () =>
     patch((a) =>
       a.stage === "sign-up" && a.step === 2
@@ -358,6 +363,7 @@ export const AuthView = () => {
           />
         </div>
         <div className="flex flex-col gap-2 px-6 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+          {serverLine ? <div className="pb-1">{serverLine}</div> : null}
           <Button variant="primary" className="h-11" onClick={() => open("sign-up")}>
             {t("onboard.getStarted")}
           </Button>
@@ -383,6 +389,7 @@ export const AuthView = () => {
           {a.busy ? t("auth.oneMoment") : t("auth.signIn")}
         </Button>
         {switchTo(t("auth.newHere"), "sign-up", t("auth.signUp"))}
+        {serverLine}
       </>,
     )
   } else {
@@ -431,6 +438,7 @@ export const AuthView = () => {
           {a.busy ? t("auth.oneMoment") : a.step === 1 ? t("onboard.next") : t("onboard.createAccount")}
         </Button>
         {switchTo(t("auth.haveAccount"), "sign-in", t("auth.signIn"))}
+        {serverLine}
       </>,
     )
   }
@@ -438,6 +446,7 @@ export const AuthView = () => {
   return (
     <main className="flex h-full flex-1 items-stretch justify-center overflow-y-auto bg-[var(--surface)] md:items-center md:p-4">
       {body}
+      {serverOpen ? <ServerSheet open onClose={() => setServerOpen(false)} /> : null}
     </main>
   )
 }
