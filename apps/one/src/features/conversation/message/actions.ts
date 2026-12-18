@@ -8,7 +8,7 @@ import { t } from "../../../i18n.ts"
 import { useSession } from "../../../session/provider.tsx"
 import { useToast } from "../../../ui/index.ts"
 import { replyTo } from "../composer/send.ts"
-import { focusComposer, showMessage } from "./dom.ts"
+import { showMessage } from "./dom.ts"
 
 export type Pane = "main" | "thread"
 

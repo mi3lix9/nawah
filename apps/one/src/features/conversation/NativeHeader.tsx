@@ -1,6 +1,14 @@
 // iOS: the conversation's native Stack header (title, the web top bar's sub line, its actions on the right),
 // plus what the web's header opens in place: the Threads list as a sheet, the search field under the header.
-import { botStateWords, type ConversationView, customOf, presenceOf, presenceWords, runningTurn, sameId } from "@nawah/client"
+import {
+  botStateWords,
+  type ConversationView,
+  customOf,
+  presenceOf,
+  presenceWords,
+  runningTurn,
+  sameId,
+} from "@nawah/client"
 import { Stack } from "one"
 import { ownTopBar } from "../../app/chrome.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
@@ -48,7 +56,9 @@ const IosHeader = ({ view }: { view: ConversationView }) => {
     const presence = other ? presenceOf(store, other) : "offline"
     const custom = other ? customOf(store, other) : null
     title = other?.person.displayName ?? t("home.chat")
-    sub = [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null].filter(Boolean).join(" · ")
+    sub = [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
+      .filter(Boolean)
+      .join(" · ")
   }
 
   const mine = bot !== undefined && sameId(bot.bot.ownerId, store.me?.person.id)
@@ -65,10 +75,17 @@ const IosHeader = ({ view }: { view: ConversationView }) => {
               focusComposer(c.id)
             }}
           />
-          <IconButton label={t("threads.title")} icon="sidebar" onClick={() => setUi((u) => ({ botDrawer: !u.botDrawer }))} />
+          <IconButton
+            label={t("threads.title")}
+            icon="sidebar"
+            onClick={() => setUi((u) => ({ botDrawer: !u.botDrawer }))}
+          />
         </>
       ) : mine ? (
-        <IconButton label={t("botChat.newConversation")} icon="edit" disabled={turn !== null}
+        <IconButton
+          label={t("botChat.newConversation")}
+          icon="edit"
+          disabled={turn !== null}
           onClick={() =>
             session.call("bots.newConversation", { conversationId: c.id as never }).then(
               () => focusComposer(c.id),
@@ -80,14 +97,18 @@ const IosHeader = ({ view }: { view: ConversationView }) => {
       <IconButton
         label={mine ? t("title.botSettings") : t("profile.title")}
         icon="more"
-        onClick={() => openSheet(mine ? { _tag: "BotSettings", botId: bot.bot.id } : { _tag: "Profile", id: bot.bot.id })}
+        onClick={() =>
+          openSheet(mine ? { _tag: "BotSettings", botId: bot.bot.id } : { _tag: "Profile", id: bot.bot.id })
+        }
       />
     </>
   ) : (
     <>
       <span className="relative inline-flex">
         <IconButton label={t("threads.title")} icon="thread" onClick={() => toggleThreads(c.id)} />
-        {fresh ? <span aria-hidden="true" className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--accent)]" /> : null}
+        {fresh ? (
+          <span aria-hidden="true" className="absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--accent)]" />
+        ) : null}
       </span>
       {c.kind === "room" ? (
         <IconButton

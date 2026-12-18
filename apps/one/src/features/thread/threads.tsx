@@ -7,7 +7,17 @@ import { openThread } from "../../app/nav.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Button, cn, ContextMenu, type ContextMenuItem, Icon, IconButton, Menu, type MenuItem, Popover } from "../../ui/index.ts"
+import {
+  Button,
+  cn,
+  ContextMenu,
+  type ContextMenuItem,
+  Icon,
+  IconButton,
+  Menu,
+  type MenuItem,
+  Popover,
+} from "../../ui/index.ts"
 import { focusComposer } from "../conversation/composer/send.ts"
 import { canModerateThread, threadsOf, useThreadActions } from "./actions.ts"
 
@@ -39,7 +49,10 @@ const ThreadRow = ({ root }: { root: ChatMessage }) => {
         <span className="min-w-0 flex-1">
           <span
             dir="auto"
-            className={cn("block truncate text-sm", fresh ? "font-semibold text-[var(--ink)]" : "font-medium text-[var(--ink-2)]")}
+            className={cn(
+              "block truncate text-sm",
+              fresh ? "font-semibold text-[var(--ink)]" : "font-medium text-[var(--ink-2)]",
+            )}
           >
             {act.name(root)}
           </span>
@@ -82,7 +95,12 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
   const loaded = store.threadLists[conversationId] !== undefined
   const query = p?.query ?? ""
   const rows = threadsOf(store, conversationId, closed, query)
-  const empty = query.trim() !== "" ? t("threads.noMatch", { query: query.trim() }) : closed ? t("threads.noneClosed") : t("threads.none")
+  const empty =
+    query.trim() !== ""
+      ? t("threads.noMatch", { query: query.trim() })
+      : closed
+        ? t("threads.noneClosed")
+        : t("threads.none")
   const title = threadsTitle(roomName)
   const setPanel = (patch: Partial<{ closed: boolean; query: string }>) =>
     setUi((u) => (u.threadsPanel ? { threadsPanel: { ...u.threadsPanel, ...patch } } : {}))
@@ -106,7 +124,13 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
           <Icon name="plus" size={14} />
           {t("header.newThread")}
         </button>
-        <IconButton label={t("common.close")} icon="close" size={16} className="h-7 w-7" onClick={() => setUi({ threadsPanel: null })} />
+        <IconButton
+          label={t("common.close")}
+          icon="close"
+          size={16}
+          className="h-7 w-7"
+          onClick={() => setUi({ threadsPanel: null })}
+        />
       </div>
       <div className="flex flex-col gap-2 border-b border-[var(--rule)] p-3">
         <div role="tablist" className="flex gap-1 rounded-lg bg-[var(--surface-2)] p-1">
@@ -153,7 +177,10 @@ const threadsTitle = (roomName: string | null) => (roomName ? t("threads.in", { 
 
 /** Opens (or closes) a conversation's Threads list. */
 export const toggleThreads = (conversationId: string) =>
-  setUi((u) => ({ threadsPanel: u.threadsPanel?.conversationId === conversationId ? null : { conversationId, closed: false, query: "" } }))
+  setUi((u) => ({
+    threadsPanel:
+      u.threadsPanel?.conversationId === conversationId ? null : { conversationId, closed: false, query: "" },
+  }))
 
 /** Whether a thread here has unread replies (the Threads button's dot). */
 export const useFreshThreads = (conversationId: string) => {
@@ -272,9 +299,17 @@ export const ThreadMenuButton = ({ root }: { root: ChatMessage }) => {
   const following = store.threadSubscribed[root.id] === true
   const items = (
     [
-      isThread ? { value: "follow", label: following ? t("threads.unfollow") : t("threads.follow"), icon: "bell" } : null,
+      isThread
+        ? { value: "follow", label: following ? t("threads.unfollow") : t("threads.follow"), icon: "bell" }
+        : null,
       { value: "rename", label: t("thread.rename"), icon: "edit" },
-      closable ? { value: "close", label: closed ? t("threads.reopenThread") : t("threads.close"), icon: closed ? "thread" : "lock" } : null,
+      closable
+        ? {
+            value: "close",
+            label: closed ? t("threads.reopenThread") : t("threads.close"),
+            icon: closed ? "thread" : "lock",
+          }
+        : null,
       mod ? { value: "delete", label: t("threads.delete"), icon: "trash", danger: true, separated: true } : null,
     ] satisfies ReadonlyArray<MenuItem | null>
   ).filter((i) => i !== null)

@@ -200,7 +200,17 @@ const quoteText = (store: Store, q: ReplyTo) => {
 }
 
 /** The quoted message above a reply's body; it shows the original in `pane` when clicked. */
-export const Quote = ({ q, store, pane, act }: { q: ReplyTo; store: Store; pane: "main" | "thread"; act: MessageActions }) => {
+export const Quote = ({
+  q,
+  store,
+  pane,
+  act,
+}: {
+  q: ReplyTo
+  store: Store
+  pane: "main" | "thread"
+  act: MessageActions
+}) => {
   const name = whoOf(directory(store), q.authorId).name
   return (
     <button
@@ -368,7 +378,7 @@ export const DayDivider = ({ label }: { label: string }) => (
   <li role="separator" className="flex items-center gap-3 px-4 py-3">
     <span className="h-px flex-1 bg-[var(--rule)]" />
     {/* Opaque: the chip stays readable on any wallpaper or photo. */}
-    <span className="shrink-0 rounded-md border border-[var(--rule)] bg-[var(--bg)] px-3 py-0.5 text-xs font-medium text-[var(--muted)]">
+    <span className="shrink-0 rounded-md whitespace-nowrap border border-[var(--rule)] bg-[var(--bg)] px-3 py-0.5 text-xs font-medium text-[var(--muted)]">
       {label}
     </span>
     <span className="h-px flex-1 bg-[var(--rule)]" />
@@ -379,7 +389,7 @@ export const DayDivider = ({ label }: { label: string }) => (
 export const UnreadDivider = ({ count }: { count: number }) => (
   <li id="unread-divider" role="separator" className="flex scroll-mt-2 items-center gap-3 px-4 py-2">
     <span className="h-px flex-1 bg-[var(--accent)] opacity-40" />
-    <span className="shrink-0 rounded-md bg-[var(--accent-soft)] px-3 py-0.5 text-xs font-semibold text-[var(--accent)]">
+    <span className="shrink-0 rounded-md whitespace-nowrap bg-[var(--accent-soft)] px-3 py-0.5 text-xs font-semibold text-[var(--accent)]">
       {newMessagesLabel(count)}
     </span>
     <span className="h-px flex-1 bg-[var(--accent)] opacity-40" />
@@ -457,7 +467,12 @@ export const PendingRow = ({
       <div dir="auto" data-bubble="" className={cn(bubbleClass(true, false), "max-w-[min(85%,42rem)]")}>
         {q ? (
           <Quote
-            q={{ id: q.id, authorId: q.authorId, excerpt: q.deletedAt === null ? messageText(q) : "", deleted: q.deletedAt !== null }}
+            q={{
+              id: q.id,
+              authorId: q.authorId,
+              excerpt: q.deletedAt === null ? messageText(q) : "",
+              deleted: q.deletedAt !== null,
+            }}
             store={store}
             pane={inThread ? "thread" : "main"}
             act={act}

@@ -14,7 +14,10 @@ import { loadUntil } from "./load.ts"
 import { revealMessage } from "./reveal.ts"
 
 /** Text split around every case-insensitive hit of `query`, for <mark>. */
-export const splitHits = (text: string, query: string): ReadonlyArray<{ readonly text: string; readonly hit: boolean }> => {
+export const splitHits = (
+  text: string,
+  query: string,
+): ReadonlyArray<{ readonly text: string; readonly hit: boolean }> => {
   const q = query.trim().toLowerCase()
   if (!q) return [{ text, hit: false }]
   const out: Array<{ text: string; hit: boolean }> = []
@@ -38,7 +41,12 @@ export const snippet = (body: string, query: string, room = 40) => {
 
 const open = (conversationId: string) => {
   const s = getUi().search
-  setUi({ search: s?.conversationId === conversationId ? { ...s, open: true } : { conversationId, query: "", results: null, open: true } })
+  setUi({
+    search:
+      s?.conversationId === conversationId
+        ? { ...s, open: true }
+        : { conversationId, query: "", results: null, open: true },
+  })
 }
 /** Phones close the field; desktop keeps the words and hides the results. */
 const close = (mobile: boolean) => setUi((u) => ({ search: mobile || !u.search ? null : { ...u.search, open: false } }))
@@ -77,7 +85,9 @@ const useGoToResult = (mobile: boolean) => {
     }
     if (mobile) setUi({ threadRootId: null })
     const loaded = (session.getState().store.messages[m.conversationId] ?? []).some((x) => x.id === m.id)
-    void (loaded ? Promise.resolve() : loadUntil(session, m.conversationId, m.seq)).then(() => revealMessage(m.id, "main"))
+    void (loaded ? Promise.resolve() : loadUntil(session, m.conversationId, m.seq)).then(() =>
+      revealMessage(m.id, "main"),
+    )
   }
 }
 
@@ -133,7 +143,8 @@ export const SearchField = ({ conversationId, label }: { conversationId: string;
   const search = useUi((u) => (u.search?.conversationId === conversationId ? u.search : null))
   const go = useGoToResult(mobile)
   useSearchResults(conversationId)
-  if (mobile && !search) return <IconButton label={label} icon="search" size={20} onClick={() => open(conversationId)} />
+  if (mobile && !search)
+    return <IconButton label={label} icon="search" size={20} onClick={() => open(conversationId)} />
   const showing = search !== null && search.open && search.query.trim().length >= 2
   const q = search?.query.trim() ?? ""
   return (

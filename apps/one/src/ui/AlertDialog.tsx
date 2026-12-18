@@ -35,10 +35,7 @@ export function AlertDialog({
           </div>
           {/* Confirm first: Android's Material alert lays the buttons out right to left. */}
           <div className="flex flex-col gap-2 sm:flex-row-reverse sm:justify-start">
-            <OneAlert.Close
-              className={cn(buttonBase, buttonClass(danger ? "danger" : "primary"))}
-              onClick={onConfirm}
-            >
+            <OneAlert.Close className={cn(buttonBase, buttonClass(danger ? "danger" : "primary"))} onClick={onConfirm}>
               {confirmLabel}
             </OneAlert.Close>
             <OneAlert.Close className={cn(buttonBase, buttonClass("ghost"))}>{cancelLabel}</OneAlert.Close>

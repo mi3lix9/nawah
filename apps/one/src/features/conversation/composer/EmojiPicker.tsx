@@ -20,23 +20,23 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
       : [category?.label ?? EMOJI_CATEGORIES[0]!.label, category?.emojis ?? EMOJI_CATEGORIES[0]!.emojis]
   const tabButton = (id: string, label: string, icon: string | null) => (
     <Tooltip key={id} label={label}>
-    <button
-      type="button"
-      role="tab"
-      aria-label={label}
-      aria-selected={!searching && id === tab ? "true" : "false"}
-      className={cn(
-        "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-lg text-[var(--ink-2)] hover:bg-[var(--hover)]",
-        !searching && id === tab && "bg-[var(--selected)]",
-      )}
-      onMouseDown={keepFocus}
-      onClick={() => {
-        setQuery("")
-        setTab(id)
-      }}
-    >
-      {icon ?? <Icon name="clock" size={16} />}
-    </button>
+      <button
+        type="button"
+        role="tab"
+        aria-label={label}
+        aria-selected={!searching && id === tab ? "true" : "false"}
+        className={cn(
+          "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-lg text-[var(--ink-2)] hover:bg-[var(--hover)]",
+          !searching && id === tab && "bg-[var(--selected)]",
+        )}
+        onMouseDown={keepFocus}
+        onClick={() => {
+          setQuery("")
+          setTab(id)
+        }}
+      >
+        {icon ?? <Icon name="clock" size={16} />}
+      </button>
     </Tooltip>
   )
   return (

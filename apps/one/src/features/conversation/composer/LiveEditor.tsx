@@ -12,7 +12,13 @@ type Field = { value: string; selectionStart: number | null; selectionEnd: numbe
 
 export function LiveEditor(p: EditorProps) {
   const ref = useRef<Field | null>(null)
-  const s = useRef({ key: p.draftKey, mine: p.text, history: empty as History, prev: { text: p.text, start: p.text.length, end: p.text.length } as Snap, histories: new Map<string, History>() })
+  const s = useRef({
+    key: p.draftKey,
+    mine: p.text,
+    history: empty as History,
+    prev: { text: p.text, start: p.text.length, end: p.text.length } as Snap,
+    histories: new Map<string, History>(),
+  })
 
   const snap = (text: string): Snap => {
     const f = ref.current

@@ -31,7 +31,17 @@ import { LIST_KINDS, type ListKind, ofKind } from "../../app/select.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Avatar, Badge, BotBadge, cn, ContextMenu, type ContextMenuItem, Icon, Tooltip, useToast } from "../../ui/index.ts"
+import {
+  Avatar,
+  Badge,
+  BotBadge,
+  cn,
+  ContextMenu,
+  type ContextMenuItem,
+  Icon,
+  Tooltip,
+  useToast,
+} from "../../ui/index.ts"
 import { menuPopupClass } from "../../ui/Menu.tsx"
 import { AccountFooter } from "./AccountMenu.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar } from "./avatars.tsx"
@@ -46,7 +56,8 @@ const RowAvatar = ({ row }: { row: HomeRow }) => {
   const bot = row.members.bots[0]
   if (c.kind === "bot-chat" && bot) return <BotAvatar bot={bot.bot} size={AVATAR} dot={botDot(store, bot)} />
   const person = row.members.people[0]
-  if (c.kind === "chat" && person) return <PersonAvatar person={person.person} size={AVATAR} dot={presenceOf(store, person)} />
+  if (c.kind === "chat" && person)
+    return <PersonAvatar person={person.person} size={AVATAR} dot={presenceOf(store, person)} />
   const title = homeRowTitle(row)
   return <Avatar name={title} color={colorFor(title)} size={AVATAR} />
 }
@@ -66,7 +77,9 @@ const useRowActions = () => {
       )
       session.update((st) => markConversationRead(st, conversationId, known))
       // The server stops at the conversation's last message, so the largest seq reads them all.
-      session.call("conversations.markRead", { conversationId: conversationId as never, seq: 2_147_483_647 }).catch(() => {})
+      session
+        .call("conversations.markRead", { conversationId: conversationId as never, seq: 2_147_483_647 })
+        .catch(() => {})
     },
     copyLink: (href: string) =>
       void One.Clipboard.setString(absoluteHref(href)).then((ok) => toast(ok ? t("common.copied") : t("copyFailed"))),
@@ -109,7 +122,9 @@ const Row = ({ row, active, mobile }: { row: HomeRow; active: boolean; mobile: b
       row.type === "conversation" && row.unread ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
       { value: "copy", label: t("ctx.copyLink"), icon: "link" },
       row.type === "group" ? { value: "settings", label: t("settings.title"), icon: "gear", separated: true } : null,
-      role !== undefined && role !== "owner" ? { value: "leave", label: t("group.leave"), icon: "logout", danger: true } : null,
+      role !== undefined && role !== "owner"
+        ? { value: "leave", label: t("group.leave"), icon: "logout", danger: true }
+        : null,
     ] satisfies ReadonlyArray<ContextMenuItem | null>
   ).filter((i) => i !== null)
   return (
@@ -310,7 +325,10 @@ export const HomeList = ({ rail }: { rail: boolean }) => {
         </div>
       </header>
       {connection === "offline" ? (
-        <p role="status" className="rail-fade mx-3 mb-2 rounded-md bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]">
+        <p
+          role="status"
+          className="rail-fade mx-3 mb-2 rounded-md bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]"
+        >
           {t("home.reconnecting")}
         </p>
       ) : null}
@@ -359,7 +377,12 @@ const Tab = (o: { href: string; label: string; active: boolean; icon: ReactNode;
         o.active ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]",
       )}
     >
-      <span className={cn("relative flex h-7 w-12 items-center justify-center rounded-lg", o.active && "bg-[var(--accent-soft)]")}>
+      <span
+        className={cn(
+          "relative flex h-7 w-12 items-center justify-center rounded-lg",
+          o.active && "bg-[var(--accent-soft)]",
+        )}
+      >
         {o.icon}
         {o.badge > 0 ? (
           <span className="absolute -top-1 inset-e-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-[var(--accent-ink)] ring-2 ring-[var(--bg)]">

@@ -1,11 +1,5 @@
 // Port of BotRunFields and ReplyWhenField (apps/web/src/features/bot/view.ts): for New Bot, and for Bot settings.
-import {
-  modelKey,
-  noAutoProvider,
-  projectDefaultMayLackAuto,
-  RUNTIME_MODES,
-  type Store,
-} from "@nawah/client"
+import { modelKey, noAutoProvider, projectDefaultMayLackAuto, RUNTIME_MODES, type Store } from "@nawah/client"
 import type { ModelSelection, RuntimeMode } from "@nawah/contracts"
 import { t } from "../../i18n.ts"
 import { cn, Icon, type IconName, Select } from "../../ui/index.ts"
@@ -37,7 +31,11 @@ export function BotRunFields(o: {
   const picked = models.find((x) => modelKey(x.selection) === modelKey(o.model))
   const noAuto = noAutoProvider(o.runtimeMode, picked)
   const maybeNoAuto = projectDefaultMayLackAuto(o.runtimeMode, o.model, models)
-  const note = noAuto ? t("permissions.noAuto", { provider: noAuto }) : maybeNoAuto ? t("permissions.noAutoDefault") : null
+  const note = noAuto
+    ? t("permissions.noAuto", { provider: noAuto })
+    : maybeNoAuto
+      ? t("permissions.noAutoDefault")
+      : null
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1.5 text-sm font-medium">

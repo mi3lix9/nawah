@@ -143,14 +143,14 @@ export const MessageMenu = ({
         </button>
       ))}
       {web ? (
-      <button
-        type="button"
-        aria-label={t("moreReactions")}
-        className="ms-0.5 flex h-8 w-8 cursor-default items-center justify-center rounded-full bg-[var(--hover)] text-[var(--ink-2)] outline-none hover:bg-[var(--selected)]"
-        onClick={() => setPicking(true)}
-      >
-        <Icon name="chevronDown" size={18} />
-      </button>
+        <button
+          type="button"
+          aria-label={t("moreReactions")}
+          className="ms-0.5 flex h-8 w-8 cursor-default items-center justify-center rounded-full bg-[var(--hover)] text-[var(--ink-2)] outline-none hover:bg-[var(--selected)]"
+          onClick={() => setPicking(true)}
+        >
+          <Icon name="chevronDown" size={18} />
+        </button>
       ) : null}
     </div>
   )

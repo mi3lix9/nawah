@@ -39,7 +39,12 @@ export function Avatar({ name, color, shape, size = 40, dot, bot, ring, emoji, p
       ) : (
         <span
           className="flex h-full w-full items-center justify-center font-semibold text-white select-none"
-          style={{ borderRadius: radius, background: color, fontSize: Math.round(size * (emoji ? 0.5 : 0.38)), boxShadow }}
+          style={{
+            borderRadius: radius,
+            background: color,
+            fontSize: Math.round(size * (emoji ? 0.5 : 0.38)),
+            boxShadow,
+          }}
         >
           {emoji ?? (bot ? <Icon name="bot" size={Math.round(size * 0.5)} /> : initials(name))}
         </span>

@@ -405,9 +405,7 @@ export const AuthView = () => {
           </div>
         </div>
         <div>
-          <h1 className="text-2xl font-bold">
-            {a.step === 1 ? t("onboard.accountTitle") : t("onboard.profileTitle")}
-          </h1>
+          <h1 className="text-2xl font-bold">{a.step === 1 ? t("onboard.accountTitle") : t("onboard.profileTitle")}</h1>
           <p className="mt-1 text-sm text-[var(--muted)]">
             {a.step === 1 ? t("onboard.accountSub") : t("onboard.profileSub")}
           </p>

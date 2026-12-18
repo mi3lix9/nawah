@@ -48,7 +48,10 @@ const EmojiPicker = ({ emoji, pick }: { emoji: string; pick: (e: string) => void
               key={e}
               type="button"
               aria-label={t("me.emojiNamed", { emoji: e })}
-              className={cn("h-8 w-8 rounded-md text-lg hover:bg-[var(--hover)]", emoji === e && "bg-[var(--selected)]")}
+              className={cn(
+                "h-8 w-8 rounded-md text-lg hover:bg-[var(--hover)]",
+                emoji === e && "bg-[var(--selected)]",
+              )}
               onClick={() => {
                 pick(e)
                 setOpen(false)

@@ -26,9 +26,10 @@ export const usePhoto = (x: Photoed, group = false): string | null => {
   useEffect(() => {
     if (key === null || photos.has(key)) return
     photos.set(key, "")
-    void (group
-      ? session.call("groups.photo", { groupId: x.id as never })
-      : session.call("accounts.photo", { memberId: x.id as never })
+    void (
+      group
+        ? session.call("groups.photo", { groupId: x.id as never })
+        : session.call("accounts.photo", { memberId: x.id as never })
     )
       .then((p) => `data:${p.contentType};base64,${p.data}`)
       .catch(() => "")

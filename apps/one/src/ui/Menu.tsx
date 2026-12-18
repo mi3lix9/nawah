@@ -22,7 +22,10 @@ export interface MenuItem {
 export const frosted =
   "border border-[var(--rule)] bg-[color-mix(in_srgb,var(--bg)_80%,transparent)] shadow-[var(--shadow)] backdrop-blur-xl backdrop-saturate-150"
 
-export const menuPopupClass = cn("z-50 max-h-[var(--available-height)] min-w-52 overflow-y-auto rounded-xl p-1 text-sm text-[var(--ink)] outline-none", frosted)
+export const menuPopupClass = cn(
+  "z-50 max-h-[var(--available-height)] min-w-52 overflow-y-auto rounded-xl p-1 text-sm text-[var(--ink)] outline-none",
+  frosted,
+)
 
 const itemClass = (i: MenuItem) =>
   cn(
@@ -35,7 +38,11 @@ export function menuItems(items: ReadonlyArray<MenuItem>, onPick: (value: string
   return items.map((i) => [
     i.separated ? <OneMenu.Separator key={`${i.value}-sep`} className="-mx-1 my-1 h-px bg-[var(--rule)]" /> : null,
     i.heading ? (
-      <div key={`${i.value}-head`} role="presentation" className="px-2 pt-1 pb-1 text-xs font-medium text-[var(--muted)]">
+      <div
+        key={`${i.value}-head`}
+        role="presentation"
+        className="px-2 pt-1 pb-1 text-xs font-medium text-[var(--muted)]"
+      >
         {i.heading}
       </div>
     ) : null,
@@ -77,7 +84,10 @@ export function Menu({
   onOpenChange?: (open: boolean) => void
 }) {
   return (
-    <OneMenu.Root {...(open === undefined ? {} : { open })} {...(onOpenChange ? { onOpenChange: (o: boolean) => onOpenChange(o) } : {})}>
+    <OneMenu.Root
+      {...(open === undefined ? {} : { open })}
+      {...(onOpenChange ? { onOpenChange: (o: boolean) => onOpenChange(o) } : {})}
+    >
       <OneMenu.Trigger render={trigger} />
       <OneMenu.Popup aria-label={label} side={side} align={align} sideOffset={4} className={menuPopupClass}>
         {menuItems(items, onPick)}

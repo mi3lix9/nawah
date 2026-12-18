@@ -40,7 +40,9 @@ export function Select({
       <OneSelect.Popup
         sideOffset={4}
         alignItemWithTrigger={false}
-        className="z-50 max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-1 text-sm text-[var(--ink)] shadow-[var(--shadow)] outline-none"
+        // `[position-try-order:normal]!`: One's inline "most-height" flips the list above whenever there's more room
+        // there; the old web always opened below (and flipped only when it didn't fit).
+        className="z-50 [position-try-order:normal]! max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-1 text-sm text-[var(--ink)] shadow-[var(--shadow)] outline-none"
       >
         {options.map((o) => (
           <OneSelect.Item

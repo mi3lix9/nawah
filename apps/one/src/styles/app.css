@@ -662,3 +662,36 @@ dialog[open],
     min-width: anchor-size(width);
   }
 }
+
+/* Native: the theme attributes sit on the app's root <div> (src/app/appearance.ts), which `:root` doesn't match
+   there, so tokens.css's dark block is repeated for it (the web puts them on <html>). Keep in step with tokens.css. */
+div[data-theme="dark"] {
+  --bg: #0a0a0a;
+  --surface: #171717;
+  --surface-2: #262626;
+  --hover: #262626;
+  --selected: #2e2e30;
+  --ink: #fafafa;
+  --ink-2: #d4d4d8;
+  --muted: #a1a1aa;
+  --rule: #27272a;
+  --rule-strong: #3f3f46;
+  --accent: #64b5ef;
+  --accent-ink: #0c161d;
+  --accent-soft: #1b2931;
+  --mention: #64b5ef;
+  --warn: #f59e0b;
+  --warn-ink: #1a1206;
+  --warn-soft: #2d2412;
+  --danger: #f87171;
+  --danger-soft: #331b1b;
+  --bot: #a5b4fc;
+  --bot-soft: #232448;
+  --bubble-me: #2b5278;
+  --bubble-me-ink: #ffffff;
+  --shadow: 0 10px 15px -3px rgb(0 0 0 / 0.5), 0 4px 6px -4px rgb(0 0 0 / 0.5);
+  --glass-mix: 66%;
+  --glass-border: color-mix(in srgb, var(--ink) 10%, transparent);
+  --glass-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -10px rgb(0 0 0 / 0.5);
+  color-scheme: dark;
+}

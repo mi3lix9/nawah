@@ -85,7 +85,11 @@ const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store: Store
   const groupId = store.conversations[m.conversationId]?.conversation.groupId
   const role = groupId ? store.groups[groupId]?.members.find((r) => sameId(r.memberId, m.authorId))?.role : undefined
   return (
-    <div data-sender="" dir="auto" className="-mb-1 flex min-w-0 items-center gap-2 text-[13px] leading-5 font-semibold">
+    <div
+      data-sender=""
+      dir="auto"
+      className="-mb-1 flex min-w-0 items-center gap-2 text-[13px] leading-5 font-semibold"
+    >
       <span className="truncate" style={who.bot ? undefined : { color: nameColor(who.color) }}>
         <SenderButton who={who} act={act} className={cn("truncate hover:underline", who.bot && "text-[var(--bot)]")}>
           {who.name}
@@ -294,4 +298,3 @@ export const MessageRow = (p: MessageRowProps) => {
     </>
   )
 }
-

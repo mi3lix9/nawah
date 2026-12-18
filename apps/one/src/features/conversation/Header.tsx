@@ -43,7 +43,12 @@ export const MembersButton = ({ view }: { view: ConversationView }) => {
         setUi((u) =>
           mobile
             ? { membersPeek: !u.membersPeek, memberCard: null }
-            : { membersOpen: u.threadRootId !== null || !u.membersOpen, threadRootId: null, threadRename: null, memberCard: null },
+            : {
+                membersOpen: u.threadRootId !== null || !u.membersOpen,
+                threadRootId: null,
+                threadRename: null,
+                memberCard: null,
+              },
         )
       }
     >
@@ -128,7 +133,9 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
         <ChatTitle
           avatar={other ? <PersonAvatar person={other.person} size={40} dot={presence} /> : null}
           name={other?.person.displayName ?? t("home.chat")}
-          sub={[presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null].filter(Boolean).join(" · ")}
+          sub={[presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
+            .filter(Boolean)
+            .join(" · ")}
           label={t("profile.title")}
           onClick={() => other && openSheet({ _tag: "Profile", id: other.person.id })}
         />

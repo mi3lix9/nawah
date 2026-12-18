@@ -49,28 +49,36 @@ export const findRoot = (store: Store, rootId: string): ChatMessage | undefined 
 
 /** Loads a thread's root and replies into the store; live replies that arrived meanwhile stay. */
 export const loadThread = (session: Session, rootId: string) =>
-  session.call("threads.list", { rootMessageId: rootId as never, beforeSeq: null, limit: 100 }).then(({ root, replies, subscribed }) => {
-    session.update((s) => {
-      const live = (s.threads[root.id] ?? []).filter((m) => !replies.some((r) => r.id === m.id))
-      return setThreadSubscribed(
-        {
-          ...s,
-          threads: { ...s.threads, [root.id]: live.reduce(upsertMessage, replies) },
-          messages: s.messages[root.conversationId]
-            ? { ...s.messages, [root.conversationId]: upsertMessage(s.messages[root.conversationId]!, root) }
-            : s.messages,
-        },
-        root.id,
-        subscribed,
-      )
+  session
+    .call("threads.list", { rootMessageId: rootId as never, beforeSeq: null, limit: 100 })
+    .then(({ root, replies, subscribed }) => {
+      session.update((s) => {
+        const live = (s.threads[root.id] ?? []).filter((m) => !replies.some((r) => r.id === m.id))
+        return setThreadSubscribed(
+          {
+            ...s,
+            threads: { ...s.threads, [root.id]: live.reduce(upsertMessage, replies) },
+            messages: s.messages[root.conversationId]
+              ? { ...s.messages, [root.conversationId]: upsertMessage(s.messages[root.conversationId]!, root) }
+              : s.messages,
+          },
+          root.id,
+          subscribed,
+        )
+      })
+      if (unknownApprovals(session.getState().store, replies).length) loadApprovals(session, replies)
     })
-    if (unknownApprovals(session.getState().store, replies).length) loadApprovals(session, replies)
-  })
 
 /** A conversation's open or closed threads, into its threads list. */
 export const loadThreads = (session: Session, conversationId: string, closed: boolean, limit = THREADS_PAGE) =>
   session
-    .call("threads.inConversation", { conversationId: conversationId as never, closed, subscribed: false, before: null, limit })
+    .call("threads.inConversation", {
+      conversationId: conversationId as never,
+      closed,
+      subscribed: false,
+      before: null,
+      limit,
+    })
     .then((page) => session.update((s) => loadThreadList(s, conversationId, page)))
 
 /** Marks a thread read here, and on the server (fire and forget: a failed mark only leaves it bold). */
@@ -84,7 +92,9 @@ export const useThreadActions = () => {
   const toast = useToast()
   const fail = (e: Error) => toast(e.message)
   const upsert = (message: ChatMessage) =>
-    session.update((s) => applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }))
+    session.update((s) =>
+      applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
+    )
   return {
     follow: (rootId: string, on: boolean) =>
       session

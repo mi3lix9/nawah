@@ -13,6 +13,8 @@ export const Scroller = (o: {
   className?: string
   listClassName?: string
   onTop?: () => void
+  /** Web only (Scroller.web.tsx). */
+  keepScrollOn?: unknown
 }) => (
   <div aria-label={o.label} className={cn("flex min-h-0 flex-1 flex-col", o.className)}>
     <UI.VirtualList

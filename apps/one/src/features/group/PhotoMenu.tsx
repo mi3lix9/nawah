@@ -70,7 +70,9 @@ export const PhotoMenu = ({
       items={[
         ...(view ? [{ value: "view", label: t("settings.viewPhoto"), icon: "image" as const }] : []),
         { value: "change", label: t("settings.changePhoto"), icon: "camera" },
-        ...(remove ? [{ value: "remove", label: t("settings.removePhoto"), icon: "trash" as const, danger: true }] : []),
+        ...(remove
+          ? [{ value: "remove", label: t("settings.removePhoto"), icon: "trash" as const, danger: true }]
+          : []),
       ]}
       onPick={(v) => (v === "view" ? view?.() : v === "remove" ? remove?.() : pick())}
       trigger={

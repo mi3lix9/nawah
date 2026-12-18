@@ -17,7 +17,9 @@ export function Badge({
       aria-label={label}
       className={cn(
         "inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold",
-        tone === "muted" ? "bg-[var(--rule-strong)] text-[var(--ink-2)]" : "bg-[var(--accent)] text-[var(--accent-ink)]",
+        tone === "muted"
+          ? "bg-[var(--rule-strong)] text-[var(--ink-2)]"
+          : "bg-[var(--accent)] text-[var(--accent-ink)]",
         className,
       )}
     >

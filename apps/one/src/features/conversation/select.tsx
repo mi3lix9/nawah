@@ -130,7 +130,9 @@ export const CheckCircle = ({ on }: { on: boolean }) => (
     data-check={on ? "on" : "off"}
     className={cn(
       "absolute start-3 top-1/2 flex h-[22px] w-[22px] -translate-y-1/2 items-center justify-center rounded-full border-2 transition-colors duration-150",
-      on ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]" : "border-[var(--rule-strong)] bg-[var(--bg)]",
+      on
+        ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]"
+        : "border-[var(--rule-strong)] bg-[var(--bg)]",
     )}
   >
     {on ? <Icon name="check" size={14} /> : null}
@@ -226,7 +228,11 @@ export const ForwardPicker = ({ ids }: { ids: ReadonlyArray<string> }) => {
   }
   return (
     <div className="flex min-h-0 flex-col gap-3 p-5 pt-2">
-      <div role="radiogroup" aria-label={t("select.senderNames")} className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--surface-2)] p-1">
+      <div
+        role="radiogroup"
+        aria-label={t("select.senderNames")}
+        className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--surface-2)] p-1"
+      >
         <SenderChoice on={!hideSender} label={t("select.showNames")} onClick={() => setHideSender(false)} />
         <SenderChoice on={hideSender} label={t("select.hideNames")} onClick={() => setHideSender(true)} />
       </div>
@@ -244,7 +250,11 @@ export const ForwardPicker = ({ ids }: { ids: ReadonlyArray<string> }) => {
           {t("select.none")}
         </p>
       ) : (
-        <ul aria-label={t("select.forwardTo")} data-forward-targets="" className="-mx-2 max-h-[min(50vh,420px)] overflow-y-auto">
+        <ul
+          aria-label={t("select.forwardTo")}
+          data-forward-targets=""
+          className="-mx-2 max-h-[min(50vh,420px)] overflow-y-auto"
+        >
           {targets.map((x) => (
             <li key={x.conversationId}>
               <button

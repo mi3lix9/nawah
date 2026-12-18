@@ -11,7 +11,11 @@ export function Separator({
     <div
       role="separator"
       aria-orientation={orientation}
-      className={cn("shrink-0 bg-[var(--rule)]", orientation === "horizontal" ? "h-px w-full" : "w-px self-stretch", className)}
+      className={cn(
+        "shrink-0 bg-[var(--rule)]",
+        orientation === "horizontal" ? "h-px w-full" : "w-px self-stretch",
+        className,
+      )}
     />
   )
 }

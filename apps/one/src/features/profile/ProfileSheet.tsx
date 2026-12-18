@@ -1,14 +1,6 @@
 // Port of apps/web/src/features/conversation/profile.ts: a person's or Bot's profile, as in chat apps: big photo,
 // name and presence, actions, details, Groups in common. The body only: SheetHost frames it.
-import {
-  botDot,
-  botStateWords,
-  customOf,
-  presenceOf,
-  presenceWords,
-  sameId,
-  type Store,
-} from "@nawah/client"
+import { botDot, botStateWords, customOf, presenceOf, presenceWords, sameId, type Store } from "@nawah/client"
 import type { BotWithStatus, GroupRole, PersonWithStatus } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { Link, One } from "one"
@@ -40,7 +32,11 @@ const memberRow = (store: Store, route: AppRoute, id: string): Row | null => {
 
 /** A round action with its label under it. */
 const Action = ({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) => (
-  <button type="button" className="group flex w-20 flex-col items-center gap-1.5 text-xs text-[var(--ink-2)]" onClick={onClick}>
+  <button
+    type="button"
+    className="group flex w-20 flex-col items-center gap-1.5 text-xs text-[var(--ink-2)]"
+    onClick={onClick}
+  >
     <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--ink)] transition group-hover:bg-[var(--hover)]">
       <Icon name={icon} size={20} />
     </span>
@@ -137,11 +133,15 @@ export const ProfileSheet = ({ id }: { id: string }) => {
         <Detail label={t("profile.username")} dir="ltr">
           <span className="text-[var(--accent)]">@{subject.handle}</span>
         </Detail>
-        {custom ? <Detail label={t("profile.status")}>{`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()}</Detail> : null}
+        {custom ? (
+          <Detail label={t("profile.status")}>{`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()}</Detail>
+        ) : null}
         {row.kind === "person" && row.role !== "member" ? (
           <Detail label={t("profile.role")}>{t(`role.${row.role}`)}</Detail>
         ) : null}
-        {bot && owner?.kind === "person" ? <Detail label={t("profile.owner")}>{owner.p.person.displayName}</Detail> : null}
+        {bot && owner?.kind === "person" ? (
+          <Detail label={t("profile.owner")}>{owner.p.person.displayName}</Detail>
+        ) : null}
         {bot ? <Detail label={t("profile.project")}>{bot.bot.t3ProjectName}</Detail> : null}
         {person ? (
           <Detail label={t("profile.joined")}>

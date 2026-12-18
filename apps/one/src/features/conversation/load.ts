@@ -88,7 +88,9 @@ export const useOpenConversation = (conversationId: string): Unread | null => {
         loadApprovals(session, messages)
         const last = messages.at(-1)?.seq
         if (last !== undefined)
-          session.call("conversations.markDelivered", { marks: [{ conversationId, seq: last }] as never }).catch(() => {})
+          session
+            .call("conversations.markDelivered", { marks: [{ conversationId, seq: last }] as never })
+            .catch(() => {})
         const c = view.conversation
         if (route._tag === "Conversation" && c.kind === "room" && c.groupId && c.roomId)
           void router.replace(roomHref(c.groupId, c.roomId))

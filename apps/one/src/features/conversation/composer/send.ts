@@ -48,8 +48,11 @@ export const mentionInDraft = (key: string, handle: string) => {
   focusComposer(key)
 }
 
-export const pendingIn = (pending: Readonly<Record<string, Pending>>, conversationId: string, threadRootId: string | null) =>
-  Object.values(pending).filter((p) => p.conversationId === conversationId && p.threadRootId === threadRootId)
+export const pendingIn = (
+  pending: Readonly<Record<string, Pending>>,
+  conversationId: string,
+  threadRootId: string | null,
+) => Object.values(pending).filter((p) => p.conversationId === conversationId && p.threadRootId === threadRootId)
 
 // One id per page load: a clientId is `<session>-<n>`, so a retry sends the same one and the server returns the first.
 const sessionId = Math.random().toString(36).slice(2, 10)
@@ -104,7 +107,10 @@ const sent = (session: Session, clientId: string, message: Message, draftKey: st
   setUi((u) => ({ pending, startingThread: starts ? null : u.startingThread, ...(opens && { alsoSendToRoom: false }) }))
   if (!opens) return
   session.update((s) => ({ ...s, threads: { [message.id]: [], ...s.threads } }))
-  openThread(message.id)
+  // A threads-mode Bot chat shows its thread as the page itself (native would otherwise push an empty /t/ screen).
+  if (chatModeOf(store, message.conversationId) === "threads")
+    setUi({ threadRootId: message.id, threadRename: null, botDrawer: false })
+  else openThread(message.id)
 }
 
 /** Turns the draft under `key` into a pending message and sends it; false when there is nothing to send. */
@@ -145,7 +151,10 @@ export const retrySend = (session: Session, clientId: string, toast: (text: stri
 // Typing in a thread shows in that thread, not in the room; each place has its own 3 s cool-down.
 const cooling = new Set<string>()
 
-export const sendTyping = (session: Session, target: { readonly conversationId: string; readonly threadRootId: string | null }) => {
+export const sendTyping = (
+  session: Session,
+  target: { readonly conversationId: string; readonly threadRootId: string | null },
+) => {
   const where = target.threadRootId ?? target.conversationId
   if (cooling.has(where)) return
   cooling.add(where)

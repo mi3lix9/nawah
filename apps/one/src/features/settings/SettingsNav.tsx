@@ -62,7 +62,8 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
   const custom = status.custom ? `${status.custom.emoji ?? ""} ${status.custom.text ?? ""}`.trim() : ""
   const line = [dotLabel(status.dnd ? "dnd" : status.presence), custom].filter(Boolean).join(" · ")
   return (
-    <div className="flex flex-col gap-5 px-3 pt-5 pb-8">
+    // w-full: a native scroll view sizes its content to the content, not to itself.
+    <div className="flex w-full flex-col gap-5 px-3 pt-5 pb-8">
       {web ? <h1 className="px-2 text-xl font-semibold tracking-tight">{t("tabs.settings")}</h1> : null}
       <RowLink
         href={settingsHref("profile")}

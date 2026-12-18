@@ -306,7 +306,6 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
                 <Tool
                   label={t("renameGroup")}
                   icon="edit"
-                  className="h-7 w-7"
                   onClick={() => {
                     setName(view.group.name)
                     setError(null)
@@ -328,7 +327,7 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
         </div>
         <Button
           variant="secondary"
-          className="h-8 gap-1.5 px-3 text-sm max-sm:w-full max-sm:justify-center"
+          className="gap-1.5 text-sm max-sm:w-full max-sm:justify-center"
           onClick={() => openSheet({ _tag: "AddMembers", groupId })}
         >
           <Icon name="plus" size={16} />

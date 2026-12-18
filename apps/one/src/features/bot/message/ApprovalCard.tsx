@@ -63,7 +63,9 @@ const QuestionForm = ({
                   disabled={busy}
                   className={cn(
                     "flex items-start gap-2.5 rounded-lg border px-3 py-2 text-start text-sm",
-                    on ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-[var(--rule)] hover:bg-[var(--hover)]",
+                    on
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                      : "border-[var(--rule)] hover:bg-[var(--hover)]",
                   )}
                   onClick={() => setDraft({ ...draft, [q.id]: pickAnswer(q, d, value) })}
                 >

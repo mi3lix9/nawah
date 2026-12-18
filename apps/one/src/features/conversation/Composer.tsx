@@ -40,7 +40,12 @@ export interface ComposerProps {
   readonly placeholder?: string
 }
 
-type FormatTool = { readonly format: Format; readonly label: Parameters<typeof t>[0]; readonly icon: IconName; readonly keys?: string }
+type FormatTool = {
+  readonly format: Format
+  readonly label: Parameters<typeof t>[0]
+  readonly icon: IconName
+  readonly keys?: string
+}
 const INLINE_TOOLS: ReadonlyArray<FormatTool> = [
   { format: "bold", label: "format.bold", icon: "bold", keys: "⌘B" },
   { format: "italic", label: "format.italic", icon: "italic", keys: "⌘I" },
@@ -103,7 +108,15 @@ const labels = (store: Store, conversationId: string, threadRootId: string | nul
   }
 }
 
-const Strip = (p: { label: string; icon: IconName; title: string; sub: string | null; close: string; onClose: () => void; starting?: boolean }) => (
+const Strip = (p: {
+  label: string
+  icon: IconName
+  title: string
+  sub: string | null
+  close: string
+  onClose: () => void
+  starting?: boolean
+}) => (
   <div
     role="status"
     aria-label={p.label}
@@ -227,7 +240,12 @@ export const Composer = (p: ComposerProps) => {
   const guests = useGuests(q && target ? target.conversationId : null, q?.query ?? null)
   const candidates =
     q && target
-      ? mentionCandidates(mentionMembers(store, dir, target.conversationId), q.query, store.me?.person.id ?? null, guests)
+      ? mentionCandidates(
+          mentionMembers(store, dir, target.conversationId),
+          q.query,
+          store.me?.person.id ?? null,
+          guests,
+        )
       : []
   const index = Math.min(mentionIndex, Math.max(0, candidates.length - 1))
   const listId = `mentions-${draftKey.replace(/[^a-z0-9]/gi, "")}`
@@ -288,21 +306,21 @@ export const Composer = (p: ComposerProps) => {
   const disabled = draft.trim() === "" || overLimit(draft)
   const send = (
     <Tooltip label={full ? t("sendCmdEnter") : t("sendEnter")}>
-    <button
-      type="button"
-      aria-label={t("composer.send")}
-      disabled={disabled}
-      onMouseDown={keepFocus}
-      onClick={submit}
-      className={
-        full
-          ? "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--accent)] text-[var(--accent-ink)] disabled:opacity-40"
-          : // Its own glass circle beside the pill (Telegram); filled with the accent once there's something to send.
-            "glass glass-send inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[var(--muted)] transition-colors"
-      }
-    >
-      <Icon name="send" size={17} />
-    </button>
+      <button
+        type="button"
+        aria-label={t("composer.send")}
+        disabled={disabled}
+        onMouseDown={keepFocus}
+        onClick={submit}
+        className={
+          full
+            ? "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--accent)] text-[var(--accent-ink)] disabled:opacity-40"
+            : // Its own glass circle beside the pill (Telegram); filled with the accent once there's something to send.
+              "glass glass-send inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[var(--muted)] transition-colors"
+        }
+      >
+        <Icon name="send" size={17} />
+      </button>
     </Tooltip>
   )
   const expand = (
@@ -316,15 +334,15 @@ export const Composer = (p: ComposerProps) => {
   )
   const tool = (x: FormatTool) => (
     <Tooltip key={x.format} label={x.keys ? `${t(x.label)} (${x.keys})` : t(x.label)}>
-    <button
-      type="button"
-      aria-label={t(x.label)}
-      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--hover)]"
-      onMouseDown={keepFocus}
-      onClick={() => format(x.format)}
-    >
-      <Icon name={x.icon} size={16} />
-    </button>
+      <button
+        type="button"
+        aria-label={t(x.label)}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--hover)]"
+        onMouseDown={keepFocus}
+        onClick={() => format(x.format)}
+      >
+        <Icon name={x.icon} size={16} />
+      </button>
     </Tooltip>
   )
   const editor = (
@@ -371,7 +389,11 @@ export const Composer = (p: ComposerProps) => {
     <div className={cn(full ? "relative flex flex-col gap-2" : "relative flex items-end gap-2", emojiOpen && "z-20")}>
       {full ? (
         <>
-          <div role="toolbar" aria-label={t("formatting")} className="flex flex-wrap items-center gap-0.5 border-b border-[var(--rule)] pb-2">
+          <div
+            role="toolbar"
+            aria-label={t("formatting")}
+            className="flex flex-wrap items-center gap-0.5 border-b border-[var(--rule)] pb-2"
+          >
             {INLINE_TOOLS.map(tool)}
             <span className="mx-1 h-5 w-px bg-[var(--rule)]" />
             {BLOCK_TOOLS.map(tool)}

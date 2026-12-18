@@ -2,15 +2,7 @@
 // Bots with their run state), a context menu and a card per member, and the sender card a message's photo or name
 // shows on hover (`hoverSender` / `leaveSender`). Docked beside the messages on a wide screen, over the page on a
 // phone; native has no panel (members live in Group settings).
-import {
-  botDot,
-  botStateWords,
-  customOf,
-  presenceOf,
-  presenceWords,
-  sameId,
-  type Store,
-} from "@nawah/client"
+import { botDot, botStateWords, customOf, presenceOf, presenceWords, sameId, type Store } from "@nawah/client"
 import type { BotWithStatus, GroupRole, PersonWithStatus, Presence } from "@nawah/contracts"
 import { One } from "one"
 import { useMobile } from "../../app/mobile.ts"
@@ -18,7 +10,17 @@ import { conversationHref, navigate } from "../../app/nav.ts"
 import { getUi, openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { BotBadge, Button, cn, ContextMenu, type ContextMenuItem, IconButton, StatusDot, useToast } from "../../ui/index.ts"
+import {
+  BotBadge,
+  Button,
+  cn,
+  ContextMenu,
+  type ContextMenuItem,
+  IconButton,
+  StatusDot,
+  useToast,
+} from "../../ui/index.ts"
+import { useEscape } from "../auth/story.ts"
 import { BotAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { mentionInDraft } from "./composer/send.ts"
 
@@ -27,7 +29,10 @@ export const MEMBERS_WIDTH = 240
 type MemberRow =
   | { readonly kind: "person"; readonly p: PersonWithStatus; readonly role: GroupRole; readonly presence: Presence }
   | { readonly kind: "bot"; readonly b: BotWithStatus }
-type Section = { readonly key: "admins" | "online" | "away" | "offline" | "bots"; readonly rows: ReadonlyArray<MemberRow> }
+type Section = {
+  readonly key: "admins" | "online" | "away" | "offline" | "bots"
+  readonly rows: ReadonlyArray<MemberRow>
+}
 
 const roomOf = (store: Store, conversationId: string) => {
   const view = store.conversations[conversationId]
@@ -45,7 +50,12 @@ const memberSections = (store: Store, conversationId: string): ReadonlyArray<Sec
   const roleOf = (id: string): GroupRole => roles.find((r) => sameId(r.memberId, id))?.role ?? "member"
   const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" })
   const people = view.members.people
-    .map((p): MemberRow & { kind: "person" } => ({ kind: "person", p, role: roleOf(p.person.id), presence: presenceOf(store, p) }))
+    .map((p): MemberRow & { kind: "person" } => ({
+      kind: "person",
+      p,
+      role: roleOf(p.person.id),
+      presence: presenceOf(store, p),
+    }))
     .sort((a, b) => byName(a.p.person.displayName, b.p.person.displayName))
   const admins = people.filter((r) => r.presence !== "offline" && r.role !== "member")
   const rest = people.filter((r) => !admins.includes(r))
@@ -56,7 +66,9 @@ const memberSections = (store: Store, conversationId: string): ReadonlyArray<Sec
     { key: "offline", rows: rest.filter((r) => r.presence === "offline") },
     {
       key: "bots",
-      rows: [...view.members.bots].sort((a, b) => byName(a.bot.displayName, b.bot.displayName)).map((b) => ({ kind: "bot", b })),
+      rows: [...view.members.bots]
+        .sort((a, b) => byName(a.bot.displayName, b.bot.displayName))
+        .map((b) => ({ kind: "bot", b })),
     },
   ]
   return sections.filter((s) => s.rows.length > 0)
@@ -145,6 +157,7 @@ const Card = ({ store, row, over }: { store: Store; row: MemberRow; over: boolea
   const custom = person ? customOf(store, person) : null
   const dot = person ? presenceOf(store, person) : botDot(store, bot!)
   const message = useMessage(store, row)
+  useEscape(closeCard)
   return (
     <div
       role="dialog"
@@ -178,7 +191,11 @@ const Card = ({ store, row, over }: { store: Store; row: MemberRow; over: boolea
         className="-m-1 flex w-[calc(100%+8px)] items-center gap-3 rounded-lg p-1 text-start transition hover:bg-[var(--hover)]"
         onClick={() => profile(idOf(row))}
       >
-        {person ? <PersonAvatar person={person.person} size={56} dot={dot} /> : <BotAvatar bot={bot!.bot} size={56} dot={dot} />}
+        {person ? (
+          <PersonAvatar person={person.person} size={56} dot={dot} />
+        ) : (
+          <BotAvatar bot={bot!.bot} size={56} dot={dot} />
+        )}
         <div className="min-w-0">
           <p className="flex min-w-0 items-center gap-1.5">
             <span dir="auto" className="truncate text-base font-semibold">
@@ -203,7 +220,9 @@ const Card = ({ store, row, over }: { store: Store; row: MemberRow; over: boolea
             {`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()}
           </p>
         ) : null}
-        {row.kind === "person" && row.role !== "member" ? <p className="text-[var(--muted)]">{t(`role.${row.role}`)}</p> : null}
+        {row.kind === "person" && row.role !== "member" ? (
+          <p className="text-[var(--muted)]">{t(`role.${row.role}`)}</p>
+        ) : null}
       </div>
       {message ? (
         <Button variant="primary" className="mt-3 w-full" onClick={message}>
@@ -214,7 +233,17 @@ const Card = ({ store, row, over }: { store: Store; row: MemberRow; over: boolea
   )
 }
 
-const Row = ({ store, conversationId, row, over }: { store: Store; conversationId: string; row: MemberRow; over: boolean }) => {
+const Row = ({
+  store,
+  conversationId,
+  row,
+  over,
+}: {
+  store: Store
+  conversationId: string
+  row: MemberRow
+  over: boolean
+}) => {
   const toast = useToast()
   const id = idOf(row)
   const open = useUi((u) => u.memberCard?.id === id && u.memberCard.x === undefined)

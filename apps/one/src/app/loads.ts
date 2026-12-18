@@ -17,7 +17,8 @@ export const useGroupLoad = (groupId: string, roomId?: string): { readonly missi
       .then((view) => {
         if (!live) return
         session.update((s) => ({ ...s, groups: { ...s.groups, [view.group.id]: view } }))
-        if (roomId !== undefined && !view.rooms.some((r) => r.room.id === roomId)) void router.replace(groupHref(groupId))
+        if (roomId !== undefined && !view.rooms.some((r) => r.room.id === roomId))
+          void router.replace(groupHref(groupId))
       })
       .catch((e: { _tag?: string }) => {
         // Other failures (offline) keep what the store has; the next visit tries again.

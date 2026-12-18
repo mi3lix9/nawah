@@ -2,6 +2,7 @@
 import type { ReactNode } from "react"
 import { AuthView, SignedIn } from "../features/auth/AuthView.tsx"
 import { t } from "../i18n.ts"
+import { insets } from "./chrome.ts"
 import { useAuth } from "../session/provider.tsx"
 
 export const Gate = ({ children }: { children: ReactNode }) => {
@@ -12,6 +13,12 @@ export const Gate = ({ children }: { children: ReactNode }) => {
         {t("starting")}
       </div>
     )
-  if (boot === "signed-out") return <AuthView />
+  // Android: no native header out here, so the auth screens pad themselves clear of the system bars.
+  if (boot === "signed-out")
+    return (
+      <div className="flex min-h-0 flex-1 flex-col" style={insets}>
+        <AuthView />
+      </div>
+    )
   return <SignedIn>{children}</SignedIn>
 }

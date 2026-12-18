@@ -28,7 +28,11 @@ const parse = (svg: string): Node => {
     defs.set(d.attrs["id"] ?? "", d.kids)
   const resolve = (n: Node): Node =>
     n.tag === "use"
-      ? { tag: "g", attrs: { transform: n.attrs["transform"] ?? "" }, kids: defs.get((n.attrs["href"] ?? "").slice(1)) ?? [] }
+      ? {
+          tag: "g",
+          attrs: { transform: n.attrs["transform"] ?? "" },
+          kids: defs.get((n.attrs["href"] ?? "").slice(1)) ?? [],
+        }
       : { ...n, kids: n.kids.filter((k) => k.tag !== "defs").map(resolve) }
   return resolve(svgNode)
 }

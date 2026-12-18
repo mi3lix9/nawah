@@ -35,7 +35,13 @@ const inlines = (list: ReadonlyArray<Inline>, mentioned: ReadonlySet<string>): R
         )
       case "link":
         return (
-          <Link key={i} href={n.href as never} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+          <Link
+            key={i}
+            href={n.href as never}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline underline-offset-2"
+          >
             {inlines(n.children, mentioned)}
           </Link>
         )

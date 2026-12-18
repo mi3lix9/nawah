@@ -172,7 +172,10 @@ export const ThreadPanel = ({
         glass
         label={t("body.messages")}
         listClassName={cn("pt-3 pb-2", column)}
-        rows={[...messageRows(store, [root, ...talk], { conversationId: root.conversationId, context: "thread" }), ...tail]}
+        rows={[
+          ...messageRows(store, [root, ...talk], { conversationId: root.conversationId, context: "thread" }),
+          ...tail,
+        ]}
       />
     ) : (
       <Scroller
@@ -191,7 +194,10 @@ export const ThreadPanel = ({
             </ol>
           </>
         }
-        rows={[...messageRows(store, talk, { conversationId: root.conversationId, context: "thread", after: root }), ...tail]}
+        rows={[
+          ...messageRows(store, talk, { conversationId: root.conversationId, context: "thread", after: root }),
+          ...tail,
+        ]}
       />
     )
 
@@ -202,7 +208,9 @@ export const ThreadPanel = ({
         threadRootId={rootId}
         // A Bot's thread is the conversation: no "Reply in thread".
         placeholder={
-          botPage ? t("placeholder.botThread", { name: botOfChat(store, root.conversationId)?.bot.displayName ?? "" }) : undefined
+          botPage
+            ? t("placeholder.botThread", { name: botOfChat(store, root.conversationId)?.bot.displayName ?? "" })
+            : undefined
         }
       />
     </div>
@@ -210,7 +218,11 @@ export const ThreadPanel = ({
 
   if (full)
     return (
-      <section aria-label={label} data-thread="full" className="glass-frame relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <section
+        aria-label={label}
+        data-thread="full"
+        className="glass-frame relative flex min-h-0 min-w-0 flex-1 flex-col"
+      >
         {header}
         <ClosedBanner root={root} />
         {body}

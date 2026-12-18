@@ -12,11 +12,21 @@ import { SessionProvider } from "../src/session/provider.tsx"
 export default function RootLayout() {
   const { attrs, vars, scheme } = useAppearance()
   return (
-    <div {...attrs} className="flex h-full flex-1 flex-col" style={{ ...vars, colorScheme: scheme }}>
+    <div
+      {...attrs}
+      className="flex h-full flex-1 flex-col bg-[var(--bg)] text-[var(--ink)]"
+      style={{ ...vars, colorScheme: scheme }}
+    >
       <ToastHost>
         <SessionProvider>
           <Gate>
-            <Stack screenOptions={{ headerShown: true }}>
+            {/* Android draws a header only when asked; its bar takes the page's --bg (tokens.css), as a hex. */}
+            <Stack
+              screenOptions={{
+                headerShown: true,
+                headerStyle: { backgroundColor: scheme === "dark" ? "#0a0a0a" : "#ffffff" },
+              }}
+            >
               <Stack.Screen name="settings/[page]" options={{ title: t("tabs.settings") }} />
             </Stack>
             <SheetHost />

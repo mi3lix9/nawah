@@ -24,7 +24,10 @@ export function Popover({
   children: ReactNode
 }) {
   return (
-    <OnePopover.Root {...(open === undefined ? {} : { open })} {...(onOpenChange ? { onOpenChange: (o: boolean) => onOpenChange(o) } : {})}>
+    <OnePopover.Root
+      {...(open === undefined ? {} : { open })}
+      {...(onOpenChange ? { onOpenChange: (o: boolean) => onOpenChange(o) } : {})}
+    >
       <OnePopover.Trigger render={trigger} />
       <OnePopover.Popup
         aria-label={label}

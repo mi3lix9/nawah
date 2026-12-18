@@ -40,7 +40,14 @@ export default function TabsLayout() {
         </Stack.Toolbar>
       </Stack.Screen>
       <Tabs>
-        <Tabs.Screen name="index" options={{ title: t("tabs.chats"), tabBarIcon: tabIcon("chat"), ...(unread > 0 ? { tabBarBadge: unread } : {}) }} />
+        <Tabs.Screen
+          name="index"
+          options={{
+            title: t("tabs.chats"),
+            tabBarIcon: tabIcon("chat"),
+            ...(unread > 0 ? { tabBarBadge: unread } : {}),
+          }}
+        />
         <Tabs.Screen name="settings" options={{ title: t("tabs.settings"), tabBarIcon: tabIcon("gear") }} />
       </Tabs>
     </>

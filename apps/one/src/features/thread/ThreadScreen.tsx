@@ -25,7 +25,11 @@ const IosThreadScreen = ({ rootId }: { rootId: string }) => {
   const root = findRoot(store, rootId)
   return (
     <>
-      <Stack.Screen options={{ title: (root && threadName(root)) || (root?.kind === "bot-reply" ? t("thread.task") : t("title.thread")) }}>
+      <Stack.Screen
+        options={{
+          title: (root && threadName(root)) || (root?.kind === "bot-reply" ? t("thread.task") : t("title.thread")),
+        }}
+      >
         <Stack.Toolbar placement="right" asChild>
           {root ? <ThreadMenuButton root={root} /> : <span />}
         </Stack.Toolbar>

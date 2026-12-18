@@ -65,13 +65,19 @@ export const TopBar = ({
     {back}
     {/* On a phone the title and actions join into one capsule; on desktop the wrapper is `display: contents`. */}
     <div data-bar="" className="glass-pill flex min-w-0 items-center md:contents">
-      <div data-title="" className="glass-pill flex min-w-0 items-center gap-3 pe-5 max-md:flex-1 max-md:gap-2 max-md:pe-2">
+      <div
+        data-title=""
+        className="glass-pill flex min-w-0 items-center gap-3 pe-5 max-md:flex-1 max-md:gap-2 max-md:pe-2"
+      >
         {title}
       </div>
       {actions === null ? null : (
         <div
           data-header-actions=""
-          className={cn("glass-pill ms-auto flex shrink-0 items-center gap-1.5 px-2", actionsDesktopOnly && "max-md:hidden")}
+          className={cn(
+            "glass-pill ms-auto flex shrink-0 items-center gap-1.5 px-2",
+            actionsDesktopOnly && "max-md:hidden",
+          )}
         >
           {actions}
         </div>

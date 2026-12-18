@@ -154,17 +154,21 @@ export const Shell = ({ children }: { children: ReactNode }) => {
                 </aside>,
               )
             : settings
-            ? card(
-                <aside aria-label={t("tabs.settings")} data-pane="rooms" className={clsx(COLUMN, "max-md:bg-[var(--bg)]")}>
-                  <SettingsNav />
-                  {settings.page === null ? (
-                    <div className="md:hidden">
-                      <BottomBar />
-                    </div>
-                  ) : null}
-                </aside>,
-              )
-            : card(null)}
+              ? card(
+                  <aside
+                    aria-label={t("tabs.settings")}
+                    data-pane="rooms"
+                    className={clsx(COLUMN, "max-md:bg-[var(--bg)]")}
+                  >
+                    <SettingsNav />
+                    {settings.page === null ? (
+                      <div className="md:hidden">
+                        <BottomBar />
+                      </div>
+                    ) : null}
+                  </aside>,
+                )
+              : card(null)}
         <main data-pane="main" className={clsx("flex min-h-0 min-w-0 flex-1 flex-col", plainPage && "page-card")}>
           {/* Keyed by page, so each page fades up once as it opens; updates within a page don't replay it. */}
           <div key={pathname} className="enter-rise flex min-h-0 min-w-0 flex-1 flex-col">

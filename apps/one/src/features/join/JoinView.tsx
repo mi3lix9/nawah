@@ -6,6 +6,7 @@ import { intlTag } from "@nawah/ui/i18n"
 import { Link } from "one"
 import { useEffect, useState } from "react"
 import { groupHref, homeHref, navigate } from "../../app/nav.ts"
+import { ScreenTitle } from "../../app/ScreenTitle.tsx"
 import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
 import { Avatar, Button, useToast } from "../../ui/index.ts"
@@ -45,6 +46,7 @@ export const JoinView = ({ code }: { code: string }) => {
   const { preview, error } = state
   return (
     <section aria-label={t("joinGroup")} className="flex flex-1 items-center justify-center p-5">
+      <ScreenTitle title={t("joinGroup")} />
       <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border border-[var(--rule)] p-6 text-center">
         {error ? (
           <>

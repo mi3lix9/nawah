@@ -1,7 +1,15 @@
 // Port of apps/web/src/features/bot/chat.ts (+ NeedsYouStrip and runsOn from view.ts): a Bot chat in "threads" mode,
 // laid out like a Group with rooms: a threads pane beside the page, the open thread full width, a start screen with the
 // composer when none is open; on a phone the threads are a drawer from the end edge. Also the one-chat Bot header.
-import { botStateWords, lastActiveRoot, pendingApprovalsFor, rowTime, runningTurn, sameId, type Store } from "@nawah/client"
+import {
+  botStateWords,
+  lastActiveRoot,
+  pendingApprovalsFor,
+  rowTime,
+  runningTurn,
+  sameId,
+  type Store,
+} from "@nawah/client"
 import type { BotWithStatus } from "@nawah/contracts"
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react"
 import { ownTopBar } from "../../app/chrome.ts"
@@ -32,8 +40,7 @@ export const runsOn = (store: Store, b: BotWithStatus) => {
 const statusOf = (store: Store, b: BotWithStatus) => store.botStatus[b.bot.id] ?? b.status
 
 /** Opens a Bot thread as the page (both platforms: the Bot chat shows it full width). */
-const openBotThread = (rootId: string) =>
-  setUi({ threadRootId: rootId, threadRename: null, botDrawer: false })
+const openBotThread = (rootId: string) => setUi({ threadRootId: rootId, threadRename: null, botDrawer: false })
 
 /** New thread: the start screen with its composer (on a phone, the composer for a new thread). */
 const newThread = (conversationId: string, mobile: boolean) => {
@@ -115,12 +122,22 @@ const StateMark = ({ state, unread }: { state: ThreadState; unread: boolean }) =
         </span>
       )
     default:
-      return <span className={slot}>{unread ? <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[var(--accent)]" /> : null}</span>
+      return (
+        <span className={slot}>
+          {unread ? <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[var(--accent)]" /> : null}
+        </span>
+      )
   }
 }
 
 const stateWords = (state: ThreadState) =>
-  state === "working" ? t("botChat.working") : state === "needs-you" ? t("botChat.needsYou") : state === "waiting" ? t("botChat.waiting") : null
+  state === "working"
+    ? t("botChat.working")
+    : state === "needs-you"
+      ? t("botChat.needsYou")
+      : state === "waiting"
+        ? t("botChat.waiting")
+        : null
 
 /**
  * Search and rows (a Bot's threads are all open, no tabs): in the threads pane, on a phone's start screen, and in its
@@ -138,9 +155,6 @@ export const BotThreadList = ({ conversationId, menus = false }: { conversationI
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col gap-2 px-3 pb-2">
         <label className="relative block">
-          <span className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]">
-            <Icon name="search" size={15} />
-          </span>
           <input
             type="search"
             aria-label={t("threads.search")}
@@ -151,6 +165,10 @@ export const BotThreadList = ({ conversationId, menus = false }: { conversationI
             value={query}
             onChange={(e) => setUi({ botThreadsQuery: e.currentTarget.value })}
           />
+          {/* After the field, so native (which paints in document order) draws it on top. */}
+          <span className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]">
+            <Icon name="search" size={15} />
+          </span>
         </label>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
@@ -185,11 +203,19 @@ export const BotThreadList = ({ conversationId, menus = false }: { conversationI
                   <span className="min-w-0 flex-1">
                     <span
                       dir="auto"
-                      className={cn("block truncate text-[14px]", unread || on ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-2)]")}
+                      className={cn(
+                        "block truncate text-[14px]",
+                        unread || on ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-2)]",
+                      )}
                     >
                       {name}
                     </span>
-                    <span className={cn("block truncate text-xs", state === "needs-you" ? "text-[var(--warn)]" : "text-[var(--muted)]")}>
+                    <span
+                      className={cn(
+                        "block truncate text-xs",
+                        state === "needs-you" ? "text-[var(--warn)]" : "text-[var(--muted)]",
+                      )}
+                    >
                       {[words, rowTime(root.lastReplyAt ?? root.createdAt, now)].filter(Boolean).join(" · ")}
                     </span>
                   </span>
@@ -299,13 +325,21 @@ export const ThreadsDrawer = ({ conversationId, bot: b }: { conversationId: stri
         role="dialog"
         aria-modal="true"
         aria-label={t("botChat.threadsOf", { name: b.bot.displayName })}
-        className="drawer-end absolute inset-y-0 end-0 flex w-[85%] max-w-sm flex-col bg-[var(--bg)] pt-2 shadow-[var(--shadow)]"
+        className="drawer-end absolute inset-y-0 end-0 flex w-[85%] max-w-sm flex-col bg-[var(--bg)] shadow-[var(--shadow)]"
+        // Clear of the status and navigation bars on a phone with edge-to-edge drawing (8px on the web).
+        style={{ paddingTop: "calc(8px + env(safe-area-inset-top))", paddingBottom: "env(safe-area-inset-bottom)" }}
       >
         <header className="flex items-center gap-2 px-3 pt-1 pb-3">
           <div className="min-w-0 flex-1">
             <BotTitle bot={b} size={40} />
           </div>
-          <IconButton label={t("header.newThread")} icon="plus" size={18} className="h-10 w-10" onClick={() => newThread(conversationId, true)} />
+          <IconButton
+            label={t("header.newThread")}
+            icon="plus"
+            size={18}
+            className="h-10 w-10"
+            onClick={() => newThread(conversationId, true)}
+          />
         </header>
         <BotThreadList conversationId={conversationId} menus />
       </div>
@@ -379,14 +413,27 @@ export const BotChatHeader = ({
         />
       ) : null
     ) : (
-      <IconButton label={t("header.newThread")} icon="plus" size={18} className="h-10 w-10" onClick={() => newThread(conversationId, mobile)} />
+      <IconButton
+        label={t("header.newThread")}
+        icon="plus"
+        size={18}
+        className="h-10 w-10"
+        onClick={() => newThread(conversationId, mobile)}
+      />
     )
   const stop = turn && mine ? <StopTurn bot={b} turnId={turn.botTurnId} /> : null
   return (
     <TopBar
       back={back}
       title={<BotTitle bot={b} size={40} />}
-      actions={first || stop ? <>{first}{stop}</> : null}
+      actions={
+        first || stop ? (
+          <>
+            {first}
+            {stop}
+          </>
+        ) : null
+      }
       end={drawer ? <DrawerButton /> : undefined}
     />
   )
@@ -516,7 +563,8 @@ const useOpenLastThread = (conversationId: string) => {
   const done = useRef<string | null>(null)
   const messages = store.messages[conversationId]
   useEffect(() => {
-    if (!session.getState().store.threadLists[conversationId]) void loadThreads(session, conversationId, false).catch(() => {})
+    if (!session.getState().store.threadLists[conversationId])
+      void loadThreads(session, conversationId, false).catch(() => {})
   }, [session, conversationId])
   useEffect(() => {
     if (!messages || done.current === conversationId) return

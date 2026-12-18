@@ -29,7 +29,12 @@ export function Popover({
     <>
       {cloneElement(trigger, { onClick: () => set(true) })}
       {/* Full width: `className` sizes the web's anchored popup, not a sheet. */}
-      <BottomSheet label={label} open={open ?? own} onOpenChange={set} {...(className ? { className: className.replace(/(^|\s)(\S+:)?w-\S+/g, "") } : {})}>
+      <BottomSheet
+        label={label}
+        open={open ?? own}
+        onOpenChange={set}
+        {...(className ? { className: className.replace(/(^|\s)(\S+:)?w-\S+/g, "") } : {})}
+      >
         {children}
       </BottomSheet>
     </>

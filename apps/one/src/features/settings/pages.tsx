@@ -315,7 +315,12 @@ export const BotsPage = () => {
       ) : (
         store.bots.map((b) => <BotRow key={b.bot.id} b={b} />)
       )}
-      <SettingsRow icon="plus" tone="accent" label={t("me.newBot")} onClick={() => setUi({ newOpen: true, newKind: "bot" })} />
+      <SettingsRow
+        icon="plus"
+        tone="accent"
+        label={t("me.newBot")}
+        onClick={() => setUi({ newOpen: true, newKind: "bot" })}
+      />
     </SettingsGroup>
   )
 }

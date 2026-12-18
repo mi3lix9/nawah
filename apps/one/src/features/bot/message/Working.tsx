@@ -20,7 +20,9 @@ const TodoRow = ({ todos }: { todos: ReadonlyArray<{ readonly text: string; read
         onClick={() => setOpen(!open)}
       >
         <Dot />
-        <span className="shrink-0 font-medium text-[var(--ink-2)] tabular-nums">{t("todo.progress", { done, total })}</span>
+        <span className="shrink-0 font-medium text-[var(--ink-2)] tabular-nums">
+          {t("todo.progress", { done, total })}
+        </span>
         {now ? <span className="truncate">{now.text}</span> : null}
         <span className={cn("flex transition-transform", open && "rotate-180")}>
           <Icon name="chevronDown" size={14} />
@@ -68,7 +70,11 @@ export const WorkingRow = ({ m, store }: { m: Message; store: Store }) => {
   if (todos.length > 0) return <TodoRow todos={todos} />
   const last = store.steps[m.id]?.at(-1)
   return (
-    <p role="status" dir="auto" className="flex max-w-full min-w-0 items-center gap-2 px-1 py-1 text-sm text-[var(--muted)]">
+    <p
+      role="status"
+      dir="auto"
+      className="flex max-w-full min-w-0 items-center gap-2 px-1 py-1 text-sm text-[var(--muted)]"
+    >
       <Dot />
       <span className="truncate">{last ? last.title : t("thinking")}</span>
     </p>

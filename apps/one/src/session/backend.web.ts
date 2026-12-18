@@ -23,5 +23,8 @@ export const backend = (): Promise<Layer.Layer<never>> =>
         (m) => m.layerFake(new m.FakeDb(Date.now, { photoBucket: !query.has("nobucket") })) as Layer.Layer<never>,
       )
     : Promise.resolve(
-        layerReal(parseServerUrl(process.env.ONE_PUBLIC_NAWAH_URL) ?? location.origin, localTokens) as Layer.Layer<never>,
+        layerReal(
+          parseServerUrl(process.env.ONE_PUBLIC_NAWAH_URL) ?? location.origin,
+          localTokens,
+        ) as Layer.Layer<never>,
       )

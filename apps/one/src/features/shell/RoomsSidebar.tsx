@@ -163,7 +163,9 @@ const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread;
                 <span dir="auto" className="min-w-0 flex-1 truncate">
                   {threadName(m) || t("title.thread")}
                 </span>
-                {fresh ? <span aria-hidden="true" className="ms-2 h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" /> : null}
+                {fresh ? (
+                  <span aria-hidden="true" className="ms-2 h-2 w-2 shrink-0 rounded-full bg-[var(--accent)]" />
+                ) : null}
               </button>
             </ContextMenu>
           </li>
@@ -231,7 +233,14 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
           <a
             href={href}
             aria-current={active ? "page" : undefined}
-            aria-label={[`#${r.room.name}`, r.mentioned ? t("common.mentionsYou") : null, r.unread ? t("common.unread") : null]
+            // Already open (e.g. /g/:id showing its first room): stay put, like the old web, so the pane keeps its
+            // "new messages" divider instead of remounting under /g/:id/r/:room.
+            onClick={active ? (e: { preventDefault?: () => void }) => e.preventDefault?.() : undefined}
+            aria-label={[
+              `#${r.room.name}`,
+              r.mentioned ? t("common.mentionsYou") : null,
+              r.unread ? t("common.unread") : null,
+            ]
               .filter(Boolean)
               .join(", ")}
             // The open room is a filled accent pill (Telegram's selected topic).
@@ -340,7 +349,12 @@ const GroupHead = ({ view }: { view: GroupView }) => {
           </a>
         </Link>
       ) : process.env.ONE_PLATFORM === "android" ? (
-        <IconButton label={t("common.backToChats")} icon="back" className="-ms-1 h-9 w-9 shrink-0" onClick={() => void back()} />
+        <IconButton
+          label={t("common.backToChats")}
+          icon="back"
+          className="-ms-1 h-9 w-9 shrink-0"
+          onClick={() => void back()}
+        />
       ) : null}
       <button
         type="button"
@@ -361,7 +375,13 @@ const GroupHead = ({ view }: { view: GroupView }) => {
           </span>
         </span>
       </button>
-      <IconButton label={t("settings.title")} icon="more" size={18} className="h-9 w-9 shrink-0 rounded-md" onClick={settings} />
+      <IconButton
+        label={t("settings.title")}
+        icon="more"
+        size={18}
+        className="h-9 w-9 shrink-0 rounded-md"
+        onClick={settings}
+      />
     </header>
   )
 }

@@ -1,14 +1,18 @@
 // Ported from apps/web/src/client/session.ts. The session token and small device preferences live in
-// localStorage (a portable global on web and native). Storage can throw (private mode, blocked site data),
+// localStorage on the web, One.Storage on native. Storage can throw (private mode, blocked site data),
 // so every access is guarded and falls back to "nothing saved".
 import type { TokenStore } from "@nawah/client"
 import { Effect } from "effect"
+import { One } from "one"
 
 const TOKEN = "nawah.session"
 
+// Native keeps these in One.Storage (SharedPreferences on Android): its `localStorage` is gone after a restart.
+const store = () => (process.env.ONE_PLATFORM === "web" ? globalThis.localStorage : One.Storage)
+
 const get = (key: string): string | null => {
   try {
-    return globalThis.localStorage?.getItem(key) ?? null
+    return store()?.getItem(key) ?? null
   } catch {
     return null
   }
@@ -16,8 +20,8 @@ const get = (key: string): string | null => {
 
 const set = (key: string, value: string | null): void => {
   try {
-    if (value === null) globalThis.localStorage?.removeItem(key)
-    else globalThis.localStorage?.setItem(key, value)
+    if (value === null) store()?.removeItem(key)
+    else store()?.setItem(key, value)
   } catch {
     // storage unavailable: the value lasts until reload
   }

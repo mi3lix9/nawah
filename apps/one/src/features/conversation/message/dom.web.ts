@@ -12,4 +12,6 @@ export const showMessage = (messageId: string, pane: "main" | "thread") => {
 
 /** The pane's composer, ready to type (web `FocusComposer`). */
 export const focusComposer = (pane: "main" | "thread") =>
-  document.querySelector<HTMLElement>(`[data-pane=${pane}] form [contenteditable], [data-pane=${pane}] form textarea`)?.focus()
+  document
+    .querySelector<HTMLElement>(`[data-pane=${pane}] form [contenteditable], [data-pane=${pane}] form textarea`)
+    ?.focus()

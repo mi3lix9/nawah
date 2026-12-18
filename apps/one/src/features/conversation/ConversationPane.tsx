@@ -79,40 +79,41 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
   )
   return (
     <Frame>
-    <section aria-label={t("conversation")} className="glass-frame flex min-h-0 min-w-0 flex-1 flex-col">
-      <NativeHeader view={view} />
-      {header}
-      {bot ? <NeedsYouStrip bot={bot} /> : null}
-      <Scroller
-        glass
-        label={t("body.messages")}
-        listClassName="pt-4 pb-2"
-        onTop={onTop}
-        empty={
-          list.length === 0 ? (
-            <li className="px-6 py-16 text-center text-sm text-[var(--muted)]">
-              <span className="rounded-md bg-[var(--bg)] px-3 py-1">{t("body.empty")}</span>
-            </li>
-          ) : null
-        }
-        rows={[
-          ...messageRows(store, list, {
-            conversationId,
-            context: "main",
-            unread: unread
-              ? // What arrives while I'm here isn't new to me: the count stays as it opened.
-                firstUnread(
-                  list.filter((m) => m.seq <= unread.until),
-                  unread.seq,
-                  store.me?.person.id ?? null,
-                )
-              : null,
-          }),
-          ...tail,
-        ]}
-      />
-      <Composer conversationId={conversationId} threadRootId={null} />
-    </section>
+      <section aria-label={t("conversation")} className="glass-frame flex min-h-0 min-w-0 flex-1 flex-col">
+        <NativeHeader view={view} />
+        {header}
+        {bot ? <NeedsYouStrip bot={bot} /> : null}
+        <Scroller
+          glass
+          keepScrollOn={selected !== null}
+          label={t("body.messages")}
+          listClassName="pt-4 pb-2"
+          onTop={onTop}
+          empty={
+            list.length === 0 ? (
+              <li className="px-6 py-16 text-center text-sm text-[var(--muted)]">
+                <span className="rounded-md bg-[var(--bg)] px-3 py-1">{t("body.empty")}</span>
+              </li>
+            ) : null
+          }
+          rows={[
+            ...messageRows(store, list, {
+              conversationId,
+              context: "main",
+              unread: unread
+                ? // What arrives while I'm here isn't new to me: the count stays as it opened.
+                  firstUnread(
+                    list.filter((m) => m.seq <= unread.until),
+                    unread.seq,
+                    store.me?.person.id ?? null,
+                  )
+                : null,
+            }),
+            ...tail,
+          ]}
+        />
+        <Composer conversationId={conversationId} threadRootId={null} />
+      </section>
     </Frame>
   )
 }
