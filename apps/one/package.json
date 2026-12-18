@@ -12,12 +12,15 @@
     "verify": "one verify"
   },
   "dependencies": {
+    "@fontsource/ibm-plex-sans-arabic": "5",
     "@nawah/client": "workspace:*",
     "@nawah/contracts": "workspace:*",
     "@nawah/ui": "workspace:*",
+    "clsx": "2.1.1",
     "effect": "catalog:",
     "one": "3.11.1",
-    "react": "19.3.0"
+    "react": "19.3.0",
+    "tailwind-merge": "3.3.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",

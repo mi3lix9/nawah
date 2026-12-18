@@ -1,11 +1,12 @@
 /**
- * The data bridge: one Effect runtime per signed-in account, exposed to React as a plain store.
+ * The data bridge: the signed-in account's live store, exposed to React as a plain store.
  *
  * Screens use the hooks in `./provider.tsx`, not this file:
  *   const { store, connection } = useSessionState()   // re-renders on every change; derive in render
  *   const session = useSession()
  *   await session.call("conversations.send", {...})   // Promise; rejects with an Error whose message is
- *                                                     // `describeFailure` (show it with `toast(e.message)`)
+ *                                                     // `describeFailure` (show it with `toast(e.message)`) and
+ *                                                     // whose `_tag` is the failure's ("NotFound", "Offline", …)
  *   session.update((s) => markConversationRead(s, id, seq))  // local changes: loaded pages, optimistic sends
  *   session.setOpenConversation(id) / (null)          // the conversation on screen: its live messages aren't unread
  *
@@ -16,7 +17,7 @@
  * live messages from others are acked in one call about every second.
  * It sends a heartbeat every 25 s (SPEC §8.3).
  * `connection`: "connecting" until the socket opens, then "online" / "offline".
- * When the server refuses the session (`Ended`), `onEnded` runs once: the provider removes that account.
+ * When the server refuses the session (`Ended`), `onEnded` runs once: the provider signs out.
  */
 import {
   ackFor,
@@ -41,8 +42,8 @@ import {
   type Store,
   withLoaded,
 } from "@nawah/client"
-import { Cause, Effect, Exit, Fiber, type Layer, ManagedRuntime, Option, Schedule, Stream } from "effect"
-const t = (_: string) => "Something went wrong"
+import { Cause, Effect, Exit, Fiber, type ManagedRuntime, Option, Schedule, Stream } from "effect"
+import { t } from "../i18n.ts"
 
 export type Connection = "connecting" | "online" | "offline"
 export interface SessionState {
@@ -57,7 +58,7 @@ export interface Session {
   readonly call: <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => Promise<ApiSuccess<T>>
   readonly update: (f: (store: Store) => Store) => void
   readonly setOpenConversation: (conversationId: string | null) => void
-  /** Stops live, the heartbeat and the socket. Idempotent. */
+  /** Stops live and the heartbeat. Idempotent. */
   readonly dispose: () => Promise<void>
 }
 
@@ -68,11 +69,11 @@ type Mark = { readonly conversationId: string; readonly seq: number }
 
 export const makeSession = (o: {
   readonly accountId: string
-  /** Provides the `NawahClient` reference (`layerReal`); a Reference, so the layer's output type is never. */
-  readonly layer: Layer.Layer<never>
+  /** Provides the `NawahClient` reference; owned by the provider (it outlives a session: sign-in runs on it). */
+  readonly runtime: ManagedRuntime.ManagedRuntime<never, never>
   readonly onEnded: () => void
 }): Session => {
-  const runtime = ManagedRuntime.make(o.layer)
+  const runtime = o.runtime
   const listeners = new Set<() => void>()
   let state: SessionState = { store: emptyStore, connection: "connecting" }
   let openConversationId: string | null = null
@@ -96,7 +97,9 @@ export const makeSession = (o: {
     runtime.runPromiseExit(withClient((c) => c.call(tag, payload))).then((exit) => {
       if (Exit.isSuccess(exit)) return exit.value
       const failure = Cause.findErrorOption(exit.cause)
-      throw new Error(Option.isSome(failure) ? describeFailure(failure.value) : t("common.error"))
+      throw Option.isSome(failure)
+        ? Object.assign(new Error(describeFailure(failure.value)), { _tag: failure.value._tag })
+        : new Error(t("common.error"))
     })
 
   const markDelivered = (marks: ReadonlyArray<Mark>) => {
@@ -191,7 +194,7 @@ export const makeSession = (o: {
     disposed = true
     timers.forEach(clearTimeout)
     listeners.clear()
-    disposing ??= Effect.runPromise(Fiber.interrupt(fiber)).then(() => runtime.dispose())
+    disposing ??= Effect.runPromise(Fiber.interrupt(fiber))
     return disposing
   }
 
@@ -203,25 +206,5 @@ export const makeSession = (o: {
     update,
     setOpenConversation: (id) => void (openConversationId = id),
     dispose,
-  }
-}
-
-/** Holds the active account's session: `use` builds the next one and tears the old one down. */
-export const makeSwitcher = (o: {
-  readonly layerFor: (accountId: string) => Layer.Layer<never>
-  readonly onEnded: (accountId: string) => void
-}) => {
-  let current: Session | null = null
-  return {
-    current: () => current,
-    use: (accountId: string | null): Session | null => {
-      if (current?.accountId === accountId) return current
-      void current?.dispose()
-      current =
-        accountId === null
-          ? null
-          : makeSession({ accountId, layer: o.layerFor(accountId), onEnded: () => o.onEnded(accountId) })
-      return current
-    },
   }
 }

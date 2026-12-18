@@ -8,7 +8,9 @@
     "./tokens.css": "./src/tokens.css",
     "./names": "./src/names.ts",
     "./theme": "./src/theme.ts",
-    "./i18n": "./src/i18n.ts"
+    "./i18n": "./src/i18n.ts",
+    "./iconPaths": "./src/iconPaths.ts",
+    "./messages": "./src/messages.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
