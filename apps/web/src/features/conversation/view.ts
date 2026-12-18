@@ -18,6 +18,7 @@ import type { Model, Pending } from "../../app/model.ts"
 import { AppRoute, groupHref } from "../../app/route.ts"
 import {
   approvalClosed,
+  deletedGone,
   botDot,
   customOf,
   dayLabel,
@@ -913,7 +914,7 @@ export const MessageList = (
 ) => {
   const now = Date.now()
   // Steps show folded under their reply (StepsDetails), never as rows of their own.
-  const shown = list.filter((m) => !approvalClosed(model.store, m) && m.kind !== "bot-step")
+  const shown = list.filter((m) => !approvalClosed(model.store, m) && m.kind !== "bot-step" && !deletedGone(m))
   return shown.flatMap((m, i) => {
     const prev = shown[i - 1]
     // A "single" Bot chat started over here.

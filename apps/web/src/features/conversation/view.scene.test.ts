@@ -580,6 +580,21 @@ describe("reply to a message", () => {
     }),
   )
 
+  it.effect("a deleted message is hidden; a deleted thread root with replies stays as Message deleted", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(
+        s,
+        withList([
+          theirs,
+          { ...mine, id: "m_gone", body: "", createdAt: 60_000, deletedAt: 61_000 } as ChatMessage,
+          { ...mine, id: "m_root", body: "", createdAt: 90_000, deletedAt: 91_000, replyCount: 2 } as ChatMessage,
+        ]),
+      )
+      s.expect(Locator.text("Message deleted")).toHaveCount(1)
+    }),
+  )
+
   it.effect("a reply shows the quote above its body, on both sides; a deleted one says so", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })

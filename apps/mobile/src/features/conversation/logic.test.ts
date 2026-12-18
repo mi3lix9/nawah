@@ -145,6 +145,18 @@ describe("listRows", () => {
     expect(listRows(list, [], { readSeq: 0, meId: "p_me", now: T0 }).some((r) => r.type === "new")).toBe(false)
     expect(listRows([], [], { readSeq: 0, meId: "p_me", now: T0 })).toEqual([])
   })
+
+  it("hides a deleted message and leaves it out of New messages; a deleted thread root with replies stays", () => {
+    const list = [
+      msg({ id: "m1", seq: 1, authorId: "p_sara" }),
+      msg({ id: "m2", seq: 2, authorId: "p_sara", deletedAt: T0 }),
+      msg({ id: "m3", seq: 3, authorId: "p_sara", deletedAt: T0, replyCount: 2 }),
+      msg({ id: "m4", seq: 4, authorId: "p_sara" }),
+    ]
+    const rows = listRows(list, [], { readSeq: 1, meId: "p_me", now: T0 })
+    expect(rows.map((r) => r.key)).toEqual(["day-m1", "m1", "m3", "new", "m4"])
+    expect(rows.find((r) => r.key === "new")).toMatchObject({ count: 1 })
+  })
 })
 
 describe("paging and threads", () => {

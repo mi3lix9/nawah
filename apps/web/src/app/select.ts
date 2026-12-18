@@ -12,6 +12,7 @@ export {
   botStateWords,
   customOf,
   dayLabel,
+  deletedGone,
   directory,
   lastActiveRoot,
   mentionsBot,

@@ -188,6 +188,7 @@ export class ConversationService extends Context.Service<
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM conversations c
           CROSS JOIN LATERAL (
             SELECT * FROM messages x WHERE x.conversation_id = c.id AND (x.thread_root_id IS NULL OR x.also_sent_to_room)
+              AND (x.deleted_at IS NULL OR x.reply_count > 0)
             ORDER BY x.seq DESC LIMIT 1
           ) m WHERE ${sql.in("c.id", ids)}`
         const lastMessages = new Map(
