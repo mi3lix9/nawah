@@ -13,6 +13,7 @@ import { GroupAvatar, MemberAvatar } from "../../../features/photo/photo.tsx"
 import { t } from "../../../i18n/index.ts"
 import { CHATS, chatOfPath, setOpen, useOpen } from "../../../layout/open.ts"
 import { ChatPane, EmptyPane } from "../../../layout/panes.tsx"
+import { isDark } from "../../../layout/tint.ts"
 import { useSizeClass } from "../../../layout/useSizeClass.ts"
 import { useColors } from "../../../theme.ts"
 
@@ -63,7 +64,8 @@ export default function Home() {
       ListEmptyComponent={
         store.home.length === 0 ? (
           <View style={s.emptyArt}>
-            <LottieView source={emptyArt} autoPlay loop style={s.lottie} />
+            {/* Its art is light; dim it on a dark page. */}
+            <LottieView source={emptyArt} autoPlay loop style={[s.lottie, isDark(c.bg) && { opacity: 0.7 }]} />
             <Text style={[s.empty, { color: c.muted }]}>{t("home.empty")}</Text>
           </View>
         ) : (
