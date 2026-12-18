@@ -35,7 +35,7 @@ export class ThreadService extends Context.Service<
       before: ThreadCursor | null,
       limit: number,
     ): Effect.Effect<Array<ThreadSummary>, NotFound | Forbidden>
-    /** The starter or a Group owner/admin closes (`closed`) or reopens it. */
+    /** The starter or a Group owner/admin closes (`closed`) or reopens it. Never closes a Bot chat's thread. */
     setClosed(
       actor: PersonId,
       rootId: MessageId,
@@ -135,6 +135,9 @@ export class ThreadService extends Context.Service<
         closed: boolean,
       ) {
         const { row, conversation } = yield* loadThread(actor, rootId)
+        // A Bot chat's threads are all open: its list has no Closed tab to find one again.
+        if (closed && conversation.kind === "bot-chat")
+          return yield* new Forbidden({ message: "A Bot chat's threads can't be closed" })
         yield* requireModerator(actor, row, conversation.groupId, closed ? "close" : "reopen")
         const t = yield* now
         yield* sql`

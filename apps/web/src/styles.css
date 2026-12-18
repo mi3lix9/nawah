@@ -647,6 +647,23 @@ button:not(:disabled) {
 .enter-rise {
   animation: enter-rise var(--dur-2) var(--ease-out) both;
 }
+/* A phone's threads drawer in a Bot chat slides in from the end edge, like Telegram's topics. */
+@keyframes drawer-from-start {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes drawer-from-end {
+  from {
+    transform: translateX(100%);
+  }
+}
+.drawer-end[role="dialog"] {
+  animation: drawer-from-end var(--dur-2) var(--ease-out) both;
+}
+:root[dir="rtl"] .drawer-end[role="dialog"] {
+  animation-name: drawer-from-start;
+}
 :root[dir="rtl"] .enter-slide {
   animation-name: enter-from-end;
 }

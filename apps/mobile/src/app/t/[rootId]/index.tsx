@@ -22,6 +22,7 @@ export default function Thread() {
         title={threadName(root, root?.kind === "bot-reply" ? t("thread.task") : t("title.thread"))}
         onRename={root ? () => router.push(`/t/${rootId}/rename`) : null}
         stop={threadStop(store, root, replies)}
+        onThreads={botChat ? () => (router.canGoBack() ? router.back() : router.replace(`/c/${conversationId}`)) : null}
         onNewThread={
           botChat
             ? () => {

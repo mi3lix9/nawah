@@ -23,29 +23,26 @@ export type ThreadState = "working" | "needs-you" | "waiting" | null
 
 /**
  * A threads-mode Bot chat's threads, newest activity first: the server's thread list, plus my top-level messages the
- * Bot hasn't answered yet (queued, or its computer is off), which are threads-to-be. Closed ones only on the Closed tab.
+ * Bot hasn't answered yet (queued, or its computer is off), which are threads-to-be. A Bot's threads can't be closed.
  */
 export const botThreadRows = (
   model: Model,
   conversationId: string,
-  closed: boolean,
   query = "",
 ): Array<{ readonly root: ChatMessage; readonly state: ThreadState }> => {
-  const listed = threadsOf(model, conversationId, closed, query)
+  const listed = threadsOf(model, conversationId, false, query)
   const ids = new Set(listed.map((m) => m.id))
   const q = query.trim().toLowerCase()
-  const waiting = closed
-    ? []
-    : (model.store.messages[conversationId] ?? []).filter(
-        (m) =>
-          m.threadRootId === null &&
-          m.replyCount === 0 &&
-          m.kind === "text" &&
-          m.deletedAt === null &&
-          !ids.has(m.id) &&
-          sameId(m.authorId, model.store.me?.person.id) &&
-          (q === "" || threadName(m).toLowerCase().includes(q)),
-      )
+  const waiting = (model.store.messages[conversationId] ?? []).filter(
+    (m) =>
+      m.threadRootId === null &&
+      m.replyCount === 0 &&
+      m.kind === "text" &&
+      m.deletedAt === null &&
+      !ids.has(m.id) &&
+      sameId(m.authorId, model.store.me?.person.id) &&
+      (q === "" || threadName(m).toLowerCase().includes(q)),
+  )
   const at = (m: ChatMessage) => m.lastReplyAt ?? m.createdAt
   return [...listed, ...waiting]
     .sort((a, b) => at(b) - at(a))

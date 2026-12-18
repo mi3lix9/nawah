@@ -1,6 +1,7 @@
 import type { BotWithStatus, Message as ChatMessage, PersonWithStatus } from "@nawah/contracts"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
+import { Menu as KitMenu, MenuEvents } from "effect/ui/kit"
 import { Locator } from "effect/ui/testing"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { App } from "../../app/App.ts"
@@ -121,7 +122,7 @@ const row = (name: RegExp) => inPane(HtmlLocator.role("button", { name }))
 
 describe("Bot chat in threads mode", () => {
   it.effect(
-    "a threads pane beside the page lists open threads, newest first, with waiting ones; closed ones hide",
+    "a threads pane beside the page lists its threads, newest first, with waiting ones; no Active / Closed tabs",
     () =>
       Effect.gen(function* () {
         const s = yield* HtmlScene.make(App, { ...props, route })
@@ -133,11 +134,8 @@ describe("Bot chat in threads mode", () => {
         // No thread open: the start screen, with the composer that starts one.
         s.expect(HtmlLocator.role("heading", { name: "Start a thread with Atlas" })).toExist()
         s.expect(inPane(HtmlLocator.role("button", { name: "New thread" }))).toHaveAttribute("aria-current", "page")
-        s.click(inPane(HtmlLocator.role("tab", { name: "Closed" })))
-          .expectExact(C.LoadThreads.make({ conversationId: "c_bot", closed: true, subscribed: false, limit: 100 }))
-          .resolve(C.LoadThreads, Message.Ignored())
-        s.expect(row(/^rename the repo$/)).toExist()
-        s.expect(row(/^Checkout flake$/)).toBeAbsent()
+        s.expect(inPane(HtmlLocator.role("tab", { name: "Closed" }))).toBeAbsent()
+        s.expect(inPane(HtmlLocator.role("tab", { name: "Active" }))).toBeAbsent()
       }),
   )
 
@@ -186,6 +184,59 @@ describe("Bot chat in threads mode", () => {
       s.expect(row(/^Checkout flake, Working$/)).toExist()
       s.expect(row(/^deploy the gateway, Needs you$/)).toExist()
       s.expect(row(/^write the changelog, Waiting$/)).toExist()
+    }),
+  )
+
+  it.effect("deny: a Bot's thread menu has no Close thread, even for who started it", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, world("threads", { root: "m_flake" }))
+      s.click(HtmlLocator.role("button", { name: "Thread actions" }))
+      s.expect(HtmlLocator.role("menuitem", { name: "Rename thread" })).toExist()
+      s.expect(HtmlLocator.role("menuitem", { name: "Delete thread" })).toExist()
+      s.expect(HtmlLocator.role("menuitem", { name: "Close thread" })).toBeAbsent()
+    }),
+  )
+
+  it.effect("phone: the button by the composer opens the threads drawer; a row opens its thread and closes it", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, world("threads", { root: "m_flake" }))
+      const drawer = HtmlLocator.role("dialog", { name: "Threads with Atlas" })
+      const inDrawer = (l: Locator.Locator) => Locator.inside(drawer, l)
+      s.expect(drawer).toBeAbsent()
+      s.expect(HtmlLocator.role("textbox", { name: "Message Atlas…" })).toExist()
+      s.click(HtmlLocator.role("button", { name: "Threads" }))
+      s.expect(inDrawer(HtmlLocator.role("button", { name: "New thread" }))).toExist()
+      s.click(inDrawer(HtmlLocator.role("button", { name: /^deploy the gateway$/ })))
+        .expectExact(C.OpenThread.make({ rootId: "m_deploy" }))
+        .resolve(C.OpenThread, Message.Ignored())
+      s.expect(drawer).toBeAbsent()
+      s.click(HtmlLocator.role("button", { name: "Threads" }))
+      s.click(inDrawer(HtmlLocator.role("button", { name: "New thread" }))).resolve(C.FocusComposer, Message.Ignored())
+      s.expect(drawer).toBeAbsent()
+      s.expectMount(main(Locator.attr("contenteditable")), editor("c_bot"))
+      s.expect(HtmlLocator.role("heading", { name: "Start a thread with Atlas" })).toExist()
+    }),
+  )
+
+  it.effect("phone drawer: a long-press on a thread renames it (opening it first); no Close thread", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, world("threads", { root: "m_flake" }))
+      const menu = HtmlLocator.role("menu", { name: "Thread actions" })
+      const item = (name: string) => Locator.inside(menu, HtmlLocator.role("menuitem", { name }))
+      s.click(HtmlLocator.role("button", { name: "Threads" }))
+      s.childEmit(KitMenu, "thread-m_deploy", MenuEvents.RequestedOpen({ reason: "trigger-press", triggerId: null }))
+      s.expect(item("Rename thread")).toExist()
+      s.expect(item("Delete thread")).toExist()
+      s.expect(item("Close thread")).toBeAbsent()
+      s.childEmit(KitMenu, "thread-m_deploy", MenuEvents.Picked({ value: "rename" }))
+        .expectExact(C.OpenThread.make({ rootId: "m_deploy" }), C.FocusThreadName.make())
+        .resolve(C.OpenThread, Message.Ignored())
+        .resolve(C.FocusThreadName, Message.Ignored())
+      s.expect(HtmlLocator.role("dialog", { name: "Threads with Atlas" })).toBeAbsent()
+      s.expect(HtmlLocator.role("textbox", { name: "Thread name" })).toHaveValue("deploy the gateway")
     }),
   )
 

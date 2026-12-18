@@ -367,15 +367,31 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
     assert.isUndefined(s.pending.find((p) => p.command.name === "OpenThread"))
   })
 
-  it("on a phone, opening a Bot chat shows its threads list first, not the last thread", () => {
+  it("on a phone too, opening a Bot chat opens its last active thread; back shows the list", () => {
     const s = signedIn(botRoute, (m) => ({ ...m, windowWidth: 390, ui: { ...m.ui, openLastThread: true } }))
     s.send(Message.LoadedConversation({ view: botChatView, messages: roots }))
-    assert.isNull(s.model.ui.threadRootId)
-    assert.isUndefined(s.pending.find((p) => p.command.name === "OpenThread"))
+    assert.strictEqual(s.model.ui.threadRootId, "m_busy")
+    assert.isDefined(s.pending.find((p) => p.command.name === "OpenThread"))
     assert.isDefined(
       s.pending.find((p) => p.command.name === "LoadThreads"),
       "the list loads",
     )
+  })
+
+  it("New thread in a Bot chat: a phone marks it as starting (its composer shows); a desktop doesn't", () => {
+    const at = (windowWidth: number) =>
+      signedIn(botRoute, (m) => ({
+        ...m,
+        windowWidth,
+        store: { ...m.store, conversations: { c_bot: botChatView }, messages: { c_bot: roots } },
+        ui: { ...m.ui, threadRootId: "m_busy" },
+      })).send(Message.ClickedNewThread())
+    const phone = at(390)
+    assert.isNull(phone.model.ui.threadRootId)
+    assert.strictEqual(phone.model.ui.startingThread, "c_bot")
+    const desk = at(1280)
+    assert.isNull(desk.model.ui.threadRootId)
+    assert.isNull(desk.model.ui.startingThread)
   })
 
   it("in a room, my message that mentions a Bot opens its thread; a plain one doesn't", () => {
