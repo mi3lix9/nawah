@@ -17,7 +17,11 @@ const ART = {
   },
   computers: {
     source: require("../../../assets/lottie/settings-empty-computers.json"),
-    filters: (c: Colors) => ["Layer 1", "Layer 4", "Layer 5"].map((keypath) => ({ keypath, color: c.accent })),
+    filters: (c: Colors) => [
+      ...["Layer 1", "Layer 4", "Layer 5"].map((keypath) => ({ keypath, color: c.accent })),
+      // The screen: paper, not a white glare in dark mode.
+      ...["Layer 2", "Layer 3"].map((keypath) => ({ keypath, color: c.surface2 })),
+    ],
     size: 120,
   },
   search: {

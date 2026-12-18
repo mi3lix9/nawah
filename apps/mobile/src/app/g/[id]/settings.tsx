@@ -124,9 +124,11 @@ export default function GroupSettings() {
   ]
 
   return (
-    <SafeAreaView edges={["top"]} style={[s.screen, { backgroundColor: c.surface }]}>
+    // The top inset takes the bar's color, so a sheet's top reads as part of the bar.
+    <SafeAreaView edges={["top"]} style={[s.screen, { backgroundColor: c.bg }]}>
       {bar}
       <ScrollView
+        style={{ backgroundColor: c.surface }}
         contentContainerStyle={s.body}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
