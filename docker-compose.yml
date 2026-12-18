@@ -5,11 +5,34 @@ services:
       POSTGRES_USER: nawah
       POSTGRES_PASSWORD: nawah
       POSTGRES_DB: nawah
-    ports: ["5433:5432"]
+    ports: ["${NAWAH_PG_PORT:-5433}:5432"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U nawah"]
       interval: 2s
       retries: 30
     volumes: [nawah-pg:/var/lib/postgresql/data]
+
+  # The whole app in containers: `docker compose --profile app up --build`, then open http://localhost:4420.
+  # `bun run db:up` still starts Postgres alone for local development.
+  server:
+    profiles: [app]
+    build: { context: ., target: server }
+    environment:
+      DATABASE_URL: postgres://nawah:nawah@postgres:5432/nawah
+      PUBLIC_URL: http://localhost:4410
+      WEB_ORIGINS: http://localhost:4420
+    ports: ["4410:4410"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  one:
+    profiles: [app]
+    build:
+      context: .
+      target: one
+      args: { ONE_PUBLIC_NAWAH_URL: http://localhost:4410 }
+    ports: ["4420:3000"]
+    depends_on: [server]
+
 volumes:
   nawah-pg:

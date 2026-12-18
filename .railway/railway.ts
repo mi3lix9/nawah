@@ -1,4 +1,4 @@
-// Nawah on Railway: Postgres, the server and the web app. Apply with `railway config apply`.
+// Nawah on Railway: Postgres, the server, the web app and the One app (web build of apps/one). Apply with `railway config apply`.
 // See docs/07-self-hosting.md ("Deploy on Railway").
 import { bucket, defineRailway, github, postgres, project, service } from "railway/iac"
 
@@ -23,7 +23,7 @@ export default defineRailway(() => {
     env: {
       DATABASE_URL: db.env.DATABASE_URL,
       PUBLIC_URL: "https://${{RAILWAY_PUBLIC_DOMAIN}}",
-      WEB_ORIGINS: "https://${{web.RAILWAY_PUBLIC_DOMAIN}}",
+      WEB_ORIGINS: "https://${{web.RAILWAY_PUBLIC_DOMAIN}},https://${{one.RAILWAY_PUBLIC_DOMAIN}}",
       S3_ENDPOINT: "${{photos.ENDPOINT}}",
       S3_BUCKET: "${{photos.BUCKET}}",
       S3_ACCESS_KEY_ID: "${{photos.ACCESS_KEY_ID}}",
@@ -48,5 +48,28 @@ export default defineRailway(() => {
     },
   })
 
-  return project("nawah", { resources: [db, photos, server, web] })
+  // apps/one (One 3) from the repo's Dockerfile (its last stage, `one`). Railway passes service variables to the
+  // Dockerfile's ARGs, so ONE_PUBLIC_NAWAH_URL is baked in at build time like VITE_NAWAH_URL: rebuild after the
+  // server's domain changes.
+  const one = service("one", {
+    source: repo(),
+    build: {
+      builder: "DOCKERFILE",
+      dockerfilePath: "Dockerfile",
+      watchPatterns: [
+        "/apps/one/**",
+        "/packages/client/**",
+        "/packages/contracts/**",
+        "/packages/ui/**",
+        "/bun.lock",
+        "/Dockerfile",
+      ],
+    },
+    healthcheck: "/",
+    env: {
+      ONE_PUBLIC_NAWAH_URL: "https://${{server.RAILWAY_PUBLIC_DOMAIN}}",
+    },
+  })
+
+  return project("nawah", { resources: [db, photos, server, web, one] })
 })
