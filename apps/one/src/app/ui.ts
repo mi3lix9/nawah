@@ -3,6 +3,8 @@
 import { parseRecent } from "@nawah/client"
 import { DEFAULT_THEME, type NawahTheme, parseTheme, type ThemeMode } from "@nawah/ui/theme"
 import { Option } from "effect"
+import type { NewContent } from "@nawah/contracts"
+import type { Picked } from "../features/conversation/attach/picked.ts"
 import { useSyncExternalStore } from "react"
 import { readPref, writePref } from "../session/storage.ts"
 
@@ -112,6 +114,12 @@ export interface Pending {
   readonly alsoSentToRoom: boolean
   readonly replyToId: string | null
   readonly failed: boolean
+  /** A poll, to-do list, location or contact; media is sent from `files` once they are uploaded. */
+  readonly content?: NewContent | null
+  /** Files to upload first (shown on the pending bubble), then sent as one media message. */
+  readonly files?: ReadonlyArray<Picked>
+  /** Upload progress of `files`, 0–1. */
+  readonly progress?: number
 }
 
 const themePref = readPref("theme")

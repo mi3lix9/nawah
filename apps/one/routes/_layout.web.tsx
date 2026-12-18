@@ -7,6 +7,7 @@ import "@fontsource/ibm-plex-sans-arabic/700.css"
 import "../src/styles/app.css"
 import "../src/styles/browser.web.css"
 import { router, Slot, usePathname } from "one"
+import { PortalHost } from "one/ui"
 import { useEffect } from "react"
 import { useAppearance } from "../src/app/appearance.ts"
 import { Gate } from "../src/app/Gate.tsx"
@@ -43,6 +44,10 @@ export default function RootLayout() {
                 </Shell>
               </Gate>
             )}
+            {/* Full-screen layers (the attach sheet, the media viewer) draw here, above the shell; empty, it takes no taps. */}
+            <div className="pointer-events-none fixed inset-0 z-50">
+              <PortalHost name="overlay" style={{ position: "absolute", inset: 0 }} />
+            </div>
           </SessionProvider>
         </ToastHost>
       </body>

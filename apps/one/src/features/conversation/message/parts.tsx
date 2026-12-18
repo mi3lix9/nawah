@@ -19,6 +19,7 @@ import { Button, cn, Icon } from "../../../ui/index.ts"
 import { WhoAvatar } from "../../shell/avatars.tsx"
 import { hoverSender, leaveSender } from "../MembersPanel.tsx"
 import type { MessageActions } from "./actions.ts"
+import type { Picked } from "../attach/picked.ts"
 
 /** Anyone in the member directory, as an avatar: their photo, or initials while there is none. */
 export { WhoAvatar }
@@ -444,6 +445,51 @@ export const TypingRow = ({ store, where }: { store: Store; where: string }) => 
 }
 
 /** My message on its way: dimmed with a clock, or "Not sent · Retry". */
+/** The picked files as small tiles (photos) or names, and a bar for the upload. */
+const PendingFiles = ({
+  files,
+  progress,
+  failed,
+}: {
+  files: ReadonlyArray<Picked>
+  progress: number
+  failed: boolean
+}) => (
+  <div className="flex flex-col gap-1.5">
+    <div className="flex max-w-[260px] flex-wrap gap-1">
+      {files.map((f) =>
+        f.kind === "image" ? (
+          <img key={f.key} src={f.uri} alt="" className="h-16 w-16 rounded-md object-cover" />
+        ) : (
+          <span key={f.key} className="flex max-w-full items-center gap-1.5 text-sm">
+            <Icon
+              name={f.kind === "video" ? "play" : f.kind === "voice" ? "mic" : f.kind === "audio" ? "music" : "file"}
+              size={16}
+            />
+            <span dir="auto" className="truncate">
+              {f.kind === "voice" ? t("voice.label") : f.name}
+            </span>
+          </span>
+        ),
+      )}
+    </div>
+    {failed ? null : (
+      <div
+        role="progressbar"
+        aria-label={t("media.uploading", { percent: Math.round(progress * 100) })}
+        aria-valuenow={Math.round(progress * 100)}
+        className="relative h-1 w-full overflow-hidden rounded-full"
+      >
+        <div className="absolute inset-0 bg-current opacity-20" />
+        <div
+          className="relative h-full bg-current transition-[width]"
+          style={{ width: `${Math.max(4, progress * 100)}%` }}
+        />
+      </div>
+    )}
+  </div>
+)
+
 export const PendingRow = ({
   store,
   body,
@@ -452,6 +498,9 @@ export const PendingRow = ({
   failed,
   onRetry,
   act,
+  files,
+  progress,
+  summary,
 }: {
   store: Store
   body: string
@@ -460,6 +509,11 @@ export const PendingRow = ({
   failed: boolean
   onRetry: () => void
   act: MessageActions
+  /** Files on their way up, with the share sent so far. */
+  files?: ReadonlyArray<Picked> | undefined
+  progress?: number | undefined
+  /** A poll, list, location or contact being sent, in one line. */
+  summary?: string | null | undefined
 }) => {
   const q = replyToId ? findMessage(store, replyToId) : undefined
   return (
@@ -478,7 +532,9 @@ export const PendingRow = ({
             act={act}
           />
         ) : null}
-        <span className="whitespace-pre-wrap">{body}</span>
+        {files && files.length > 0 ? <PendingFiles files={files} progress={progress ?? 0} failed={failed} /> : null}
+        {summary ? <span className="font-medium">{summary}</span> : null}
+        {body ? <span className="whitespace-pre-wrap">{body}</span> : null}
         {failed ? null : <Meta store={store} time={null} state="pending" room={false} />}
       </div>
       {failed ? (

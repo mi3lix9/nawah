@@ -1,6 +1,6 @@
 // Port of MessageList (apps/web/src/features/conversation/view.ts): the rows of a conversation or a thread, with the
 // "N new messages" divider. MessageRow draws each message with its day and unread dividers and its grouping.
-import { approvalClosed, deletedGone, type Store } from "@nawah/client"
+import { approvalClosed, deletedGone, pendingSummary, type Store } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import type { ReactNode } from "react"
 import { useUi } from "../../app/ui.ts"
@@ -68,6 +68,9 @@ export const useTailRows = (conversationId: string, threadRootId: string | null)
           replyToId={p.replyToId}
           inThread={threadRootId !== null}
           failed={p.failed}
+          files={p.files}
+          progress={p.progress}
+          summary={pendingSummary(p)}
           onRetry={() => retrySend(session, p.clientId, toast)}
           act={act}
         />
