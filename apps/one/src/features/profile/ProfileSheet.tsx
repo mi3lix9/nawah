@@ -1,0 +1,178 @@
+// Port of apps/web/src/features/conversation/profile.ts: a person's or Bot's profile, as in chat apps: big photo,
+// name and presence, actions, details, Groups in common. The body only: SheetHost frames it.
+import { botDot, botStateWords, customOf, presenceOf, presenceWords, sameId, type Store } from "@nawah/client"
+import type { BotWithStatus, GroupRole, PersonWithStatus } from "@nawah/contracts"
+import { intlTag } from "@nawah/ui/i18n"
+import { Link, One } from "one"
+import type { ReactNode } from "react"
+import { type AppRoute, conversationHref, groupHref, navigate, useAppRoute } from "../../app/nav.ts"
+import { openSheet } from "../../app/ui.ts"
+import { t } from "../../i18n.ts"
+import { useSession, useSessionState } from "../../session/provider.tsx"
+import { BotBadge, Icon, type IconName, useToast } from "../../ui/index.ts"
+import { BotAvatar, GroupAvatar, PersonAvatar, photoKey } from "../shell/avatars.tsx"
+
+type Row =
+  | { readonly kind: "person"; readonly p: PersonWithStatus; readonly role: GroupRole }
+  | { readonly kind: "bot"; readonly b: BotWithStatus }
+
+/** Anyone in a loaded conversation or my Bots (web `memberRow`); the role is the open Group's. */
+const memberRow = (store: Store, route: AppRoute, id: string): Row | null => {
+  const groupId = route._tag === "Group" || route._tag === "Room" ? route.groupId : null
+  const roles = groupId ? (store.groups[groupId]?.members ?? []) : []
+  for (const view of Object.values(store.conversations)) {
+    const p = view.members.people.find((m) => sameId(m.person.id, id))
+    if (p) return { kind: "person", p, role: roles.find((r) => sameId(r.memberId, id))?.role ?? "member" }
+    const b = view.members.bots.find((m) => sameId(m.bot.id, id))
+    if (b) return { kind: "bot", b }
+  }
+  const b = store.bots.find((m) => sameId(m.bot.id, id))
+  return b ? { kind: "bot", b } : null
+}
+
+/** A round action with its label under it. */
+const Action = ({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) => (
+  <button
+    type="button"
+    className="group flex w-20 flex-col items-center gap-1.5 text-xs text-[var(--ink-2)]"
+    onClick={onClick}
+  >
+    <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--ink)] transition group-hover:bg-[var(--hover)]">
+      <Icon name={icon} size={20} />
+    </span>
+    {label}
+  </button>
+)
+
+/** One detail: a small label over its value. */
+const Detail = ({ label, children, dir = "auto" }: { label: string; children: ReactNode; dir?: "auto" | "ltr" }) => (
+  <div className="px-4 py-2.5">
+    <p className="text-xs text-[var(--muted)]">{label}</p>
+    <p dir={dir} className="truncate text-[15px]">
+      {children}
+    </p>
+  </div>
+)
+
+export const ProfileSheet = ({ id }: { id: string }) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const route = useAppRoute()
+  const toast = useToast()
+  const row = memberRow(store, route, id)
+  if (!row) return <p className="p-6 text-center text-sm text-[var(--muted)]">{t("profile.gone")}</p>
+  const me = store.me?.person.id
+  const person = row.kind === "person" ? row.p : null
+  const bot = row.kind === "bot" ? row.b : null
+  const subject = person?.person ?? bot!.bot
+  const dot = person ? presenceOf(store, person) : botDot(store, bot!)
+  const custom = person ? customOf(store, person) : null
+  const open = (f: () => Promise<{ readonly id: string }>) => () =>
+    void f().then(
+      (c) => {
+        openSheet(null)
+        void navigate(conversationHref(c.id))
+      },
+      (e: Error) => toast(e.message),
+    )
+  const message = person
+    ? sameId(person.person.id, me)
+      ? null
+      : open(() => session.call("chats.open", { personId: person.person.id }))
+    : sameId(bot!.bot.ownerId, me)
+      ? open(() => session.call("bots.openChat", { botId: bot!.bot.id }))
+      : null
+  const owner = bot ? memberRow(store, route, bot.bot.ownerId) : null
+  const common =
+    person && !sameId(person.person.id, me)
+      ? Object.values(store.groups).filter((g) => g.members.some((m) => sameId(m.memberId, person.person.id)))
+      : []
+  const key = photoKey(subject)
+  const avatar = person ? (
+    <PersonAvatar person={person.person} size={112} dot={dot} />
+  ) : (
+    <BotAvatar bot={bot!.bot} size={112} dot={dot} />
+  )
+  const copy = () =>
+    void One.Clipboard.setString(`@${subject.handle}`).then(
+      () => toast(t("common.copied")),
+      () => toast(t("copyFailed")),
+    )
+  return (
+    <div data-profile={id} className="flex flex-col gap-4 pb-5 select-text">
+      <div className="flex flex-col items-center gap-1 px-5 pt-6 text-center">
+        {key ? (
+          <button
+            type="button"
+            aria-label={t("settings.viewPhoto")}
+            className="rounded-full transition hover:opacity-90"
+            onClick={() => openSheet({ _tag: "PhotoView", key, name: subject.displayName })}
+          >
+            {avatar}
+          </button>
+        ) : (
+          avatar
+        )}
+        <h3 className="mt-3 flex max-w-full items-center gap-1.5 text-xl font-semibold">
+          <span dir="auto" className="truncate">
+            {subject.displayName}
+          </span>
+          {bot ? <BotBadge /> : null}
+        </h3>
+        <p className="text-sm text-[var(--muted)]">
+          {person
+            ? presenceWords(presenceOf(store, person))
+            : botStateWords(dot, (store.botStatus[bot!.bot.id] ?? bot!.status).detail)}
+        </p>
+      </div>
+      <div className="flex justify-center gap-2">
+        {message ? <Action icon="chat" label={t("members.message")} onClick={message} /> : null}
+        <Action icon="copy" label={t("profile.copy")} onClick={copy} />
+      </div>
+      <div className="mx-4 divide-y divide-[var(--rule)] rounded-xl bg-[var(--surface-2)]">
+        <Detail label={t("profile.username")} dir="ltr">
+          <span className="text-[var(--accent)]">@{subject.handle}</span>
+        </Detail>
+        {custom ? (
+          <Detail label={t("profile.status")}>{`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()}</Detail>
+        ) : null}
+        {row.kind === "person" && row.role !== "member" ? (
+          <Detail label={t("profile.role")}>{t(`role.${row.role}`)}</Detail>
+        ) : null}
+        {bot && owner?.kind === "person" ? (
+          <Detail label={t("profile.owner")}>{owner.p.person.displayName}</Detail>
+        ) : null}
+        {bot ? <Detail label={t("profile.project")}>{bot.bot.t3ProjectName}</Detail> : null}
+        {person ? (
+          <Detail label={t("profile.joined")}>
+            {new Date(person.person.createdAt).toLocaleDateString(intlTag(), { month: "long", year: "numeric" })}
+          </Detail>
+        ) : null}
+      </div>
+      {common.length > 0 ? (
+        <section aria-label={t("profile.groups")} className="mx-4">
+          <h4 className="px-1 pb-1.5 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">
+            {`${t("profile.groups")} — ${common.length.toLocaleString()}`}
+          </h4>
+          <ul className="overflow-hidden rounded-xl bg-[var(--surface-2)]">
+            {common.map((g) => (
+              <li key={g.group.id}>
+                <Link
+                  href={groupHref(g.group.id) as never}
+                  className="flex items-center gap-3 px-3 py-2 transition hover:bg-[var(--hover)]"
+                  onClick={() => openSheet(null)}
+                >
+                  <GroupAvatar group={g.group} size={36} />
+                  <span dir="auto" className="min-w-0 flex-1 truncate text-[15px]">
+                    {g.group.name}
+                  </span>
+                  <span className="text-xs text-[var(--muted)]">{t("group.members", { count: g.members.length })}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  )
+}

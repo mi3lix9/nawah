@@ -1,0 +1,62 @@
+// Ports apps/web/src/platform/{theme,wallpaper,locale}.ts: the light/dark scheme, the chat theme's tokens as CSS
+// variables, the wallpaper photo, and the locale with its direction. The root layout puts these on its root element
+// (<html> on the web, the app's root <div> on native), so tokens.css and every `var(--token)` follow them.
+import { darkTokens } from "./darkTokens.ts"
+import { dirOf, type Locale, resolveLocale, setLocale } from "@nawah/ui/i18n"
+import { themeTokens } from "@nawah/ui/theme"
+import { One, setUserScheme, useSystemScheme } from "one"
+import { useEffect, useMemo } from "react"
+import { readPref } from "../session/storage.ts"
+import { useUi } from "./ui.ts"
+
+// Set once at startup, before any view reads it (as on the web, where switching reloads the page).
+export const locale: Locale = resolveLocale(
+  readPref("locale"),
+  One.Localization.getLocales().map((l) => l.languageTag),
+)
+setLocale(locale)
+export const dir = dirOf(locale)
+
+export interface Appearance {
+  readonly scheme: "light" | "dark"
+  /** Root attributes: tokens.css switches on data-theme; glass turns solid with no wallpaper to show through. */
+  readonly attrs: {
+    readonly lang: Locale
+    readonly dir: "ltr" | "rtl"
+    readonly "data-theme": "light" | "dark"
+    readonly "data-wallpaper": "fill" | "none"
+    readonly "data-wallpaper-photo"?: ""
+  }
+  /** The chat theme's tokens (and the wallpaper photo) as CSS custom properties, for the root's style. */
+  readonly vars: Readonly<Record<`--${string}`, string>>
+}
+
+export const useAppearance = (): Appearance => {
+  const theme = useUi((u) => u.theme)
+  const chatTheme = useUi((u) => u.chatTheme)
+  const image = useUi((u) => u.wallpaperImage)
+  const system = useSystemScheme()
+  const scheme = theme === "system" ? system : theme
+  // Native chrome (headers, tabs, sheets) follows the same choice.
+  useEffect(() => setUserScheme(theme), [theme])
+  return useMemo(() => {
+    const vars: Record<`--${string}`, string> = {}
+    if (process.env.ONE_PLATFORM !== "web" && scheme === "dark") Object.assign(vars, darkTokens)
+    for (const [k, v] of Object.entries(themeTokens(chatTheme, scheme))) vars[`--${k}`] = v
+    // The dim (dark mode only) is a theme token, so it follows light/dark.
+    if (image)
+      vars["--wallpaper-image"] =
+        `linear-gradient(var(--wallpaper-dim), var(--wallpaper-dim)), url("${image}") center / cover no-repeat`
+    return {
+      scheme,
+      vars,
+      attrs: {
+        lang: locale,
+        dir,
+        "data-theme": scheme,
+        "data-wallpaper": chatTheme.wallpaper ? "fill" : "none",
+        ...(image ? { "data-wallpaper-photo": "" as const } : {}),
+      },
+    }
+  }, [chatTheme, scheme, image])
+}

@@ -1,0 +1,51 @@
+// The web's URLs (apps/web/src/app/route.ts) as One path routes. Pure: no router, no store.
+// `/t/:rootId` is new: native pushes a thread as its own screen; the web keeps threads in a side panel.
+
+export const SETTINGS_PAGES = ["profile", "status", "chat", "language", "computers", "bots", "security"] as const
+export type SettingsPage = (typeof SETTINGS_PAGES)[number]
+
+export type AppRoute =
+  | { readonly _tag: "Home" }
+  | { readonly _tag: "Conversation"; readonly conversationId: string }
+  | { readonly _tag: "Group"; readonly groupId: string }
+  | { readonly _tag: "Room"; readonly groupId: string; readonly roomId: string }
+  | { readonly _tag: "Thread"; readonly rootId: string }
+  | { readonly _tag: "Settings" }
+  | { readonly _tag: "SettingsPage"; readonly page: SettingsPage }
+  /** The old Me page: shows Settings. */
+  | { readonly _tag: "Me" }
+  | { readonly _tag: "Join"; readonly code: string }
+  | { readonly _tag: "NotFound" }
+
+export const parseRoute = (pathname: string): AppRoute => {
+  const p = pathname.split(/[?#]/)[0]!.split("/").filter(Boolean).map(decodeURIComponent)
+  const [a, b, c, d] = p
+  if (p.length === 0) return { _tag: "Home" }
+  if (a === "c" && b && p.length === 2) return { _tag: "Conversation", conversationId: b }
+  if (a === "g" && b && p.length === 2) return { _tag: "Group", groupId: b }
+  if (a === "g" && b && c === "r" && d && p.length === 4) return { _tag: "Room", groupId: b, roomId: d }
+  if (a === "t" && b && p.length === 2) return { _tag: "Thread", rootId: b }
+  if (a === "settings" && p.length === 1) return { _tag: "Settings" }
+  if (a === "settings" && p.length === 2 && SETTINGS_PAGES.includes(b as SettingsPage))
+    return { _tag: "SettingsPage", page: b as SettingsPage }
+  if (a === "me" && p.length === 1) return { _tag: "Me" }
+  if (a === "join" && b && p.length === 2) return { _tag: "Join", code: b }
+  return { _tag: "NotFound" }
+}
+
+const seg = encodeURIComponent
+export const homeHref = "/"
+export const conversationHref = (conversationId: string) => `/c/${seg(conversationId)}`
+export const groupHref = (groupId: string) => `/g/${seg(groupId)}`
+export const roomHref = (groupId: string, roomId: string) => `/g/${seg(groupId)}/r/${seg(roomId)}`
+export const threadHref = (rootId: string) => `/t/${seg(rootId)}`
+export const settingsHref = (page?: SettingsPage) => (page ? `/settings/${page}` : "/settings")
+export const joinHref = (code: string) => `/join/${seg(code)}`
+
+/** Settings, Settings › a page, or the old /me; null elsewhere. `page` is null on the bare list. */
+export const settingsRoute = (route: AppRoute): { page: SettingsPage | null } | null =>
+  route._tag === "SettingsPage"
+    ? { page: route.page }
+    : route._tag === "Settings" || route._tag === "Me"
+      ? { page: null }
+      : null

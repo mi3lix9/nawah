@@ -1,0 +1,51 @@
+// Web root: the document, the self-hosted font, theme and locale on <html>, then the auth gate and the shell.
+// IBM Plex Sans Arabic for both scripts; each file splits by unicode-range, so the browser loads only what a page uses.
+import "@fontsource/ibm-plex-sans-arabic/400.css"
+import "@fontsource/ibm-plex-sans-arabic/500.css"
+import "@fontsource/ibm-plex-sans-arabic/600.css"
+import "@fontsource/ibm-plex-sans-arabic/700.css"
+import "../src/styles/app.css"
+import "../src/styles/browser.web.css"
+import { router, Slot, usePathname } from "one"
+import { useEffect } from "react"
+import { useAppearance } from "../src/app/appearance.ts"
+import { Gate } from "../src/app/Gate.tsx"
+import { ToastHost } from "../src/ui/index.ts"
+import { Shell } from "../src/app/Shell.web.tsx"
+import { SessionProvider } from "../src/session/provider.tsx"
+
+export default function RootLayout() {
+  const { attrs, vars } = useAppearance()
+  const pathname = usePathname()
+  // Old hash links (#/c/…) from apps/web open the same page.
+  useEffect(() => {
+    // Keeps the page's query (?fake=1) unless the hash route has its own.
+    const to = location.hash.slice(1)
+    if (to.startsWith("/")) void router.replace(to.includes("?") ? to : to + location.search)
+  }, [])
+  return (
+    <html {...attrs} style={vars}>
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <title>Nawah</title>
+      </head>
+      <body>
+        <ToastHost>
+          <SessionProvider>
+            {/* The component kit's gallery stands alone. */}
+            {pathname === "/kit" ? (
+              <Slot />
+            ) : (
+              <Gate>
+                <Shell>
+                  <Slot />
+                </Shell>
+              </Gate>
+            )}
+          </SessionProvider>
+        </ToastHost>
+      </body>
+    </html>
+  )
+}

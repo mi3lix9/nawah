@@ -72,6 +72,17 @@ bun src/main.ts           # same as `bun run start`; `bun run dev` adds --watch
 
 The server does not serve the built web app. Serve `apps/web/dist` with any static host, or use Vite (`bun run dev`).
 
+## 🐳 Run everything with Docker
+
+The root `Dockerfile` has a `server` target (runs `apps/server` from source) and a `one` target (the web build of `apps/one`, served by `bun dist/server/serve.mjs`). `docker-compose.yml` runs both with Postgres:
+
+```sh
+docker compose --profile app up --build   # server on :4410, the One app on http://localhost:4420
+NAWAH_PG_PORT=5543 docker compose --profile app up --build   # when 5433 is taken
+```
+
+Without `--profile app`, Compose starts only Postgres, as `bun run db:up` does.
+
 ## 🚂 Deploy on Railway
 
 [`.railway/railway.ts`](../.railway/railway.ts) describes the whole Railway project with Railway's [Infrastructure as Code](https://docs.railway.com/infrastructure-as-code): a `Postgres` database, a `photos` bucket, the `server` and the `web` app, built from this repo's `main` branch with their build and start commands, health checks, one server replica (the server is a single Cluster runner) and these variables:
@@ -83,6 +94,7 @@ The server does not serve the built web app. Serve `apps/web/dist` with any stat
 | `server` | `WEB_ORIGINS` | `https://${{web.RAILWAY_PUBLIC_DOMAIN}}` |
 | `server` | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` | The `photos` bucket's `ENDPOINT`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `REGION` |
 | `web` | `VITE_NAWAH_URL` | `https://${{server.RAILWAY_PUBLIC_DOMAIN}}`, read at build time |
+| `one` | `ONE_PUBLIC_NAWAH_URL` | `https://${{server.RAILWAY_PUBLIC_DOMAIN}}`, a Dockerfile build arg read at build time |
 
 `web` is built with the server's address, so it must be built after the server has a domain. On the first `railway config apply` the server has none yet, `VITE_NAWAH_URL` comes out as `https://`, and the web build **fails by design** with `VITE_NAWAH_URL is "https://", which has no host` instead of shipping an app that can't reach its server. Rebuild `web` after `railway domain --service server`, as below: a plain `railway redeploy` reuses the old build, so pass `--from-source`.
 
@@ -97,6 +109,8 @@ railway config apply
 railway domain --service server          # public domains for both services
 railway domain --service web
 railway redeploy --service web --from-source  # rebuild web; its first build fails until the server has a domain
+railway domain --service one             # the One app (apps/one), built from the repo's Dockerfile
+railway redeploy --service one --from-source  # rebuild it once the server has a domain
 ```
 
 To deploy your own fork, change the repo name in `.railway/railway.ts`. Set `NAWAH_SERVER_NAME` on `server` if you want a name in the mobile app's account switcher.

@@ -1,0 +1,80 @@
+// Port of apps/web/src/features/settings/view.ts (SettingsView): one Settings page (SPEC §10.3); page null is the bare
+// /settings, which shows Profile beside the list. Native: a pushed screen, its title in the native header.
+import { settingsHref, type SettingsPage } from "../../app/nav.ts"
+import { ScreenTitle } from "../../app/ScreenTitle.tsx"
+import { openSheet } from "../../app/ui.ts"
+import { useEffect } from "react"
+import { type AllKey, t } from "../../i18n.ts"
+import { useSessionState } from "../../session/provider.tsx"
+import { Icon } from "../../ui/index.ts"
+import { useMePageLoad } from "./data.ts"
+import { BotsPage, ComputersPage, LanguagePage, SecurityPage } from "./pages.tsx"
+import { RowLink } from "./parts.tsx"
+import { ProfilePage } from "./ProfilePage.tsx"
+import { shownOf, titleOf } from "./SettingsNav.tsx"
+import { ThemePage } from "./ThemePage.tsx"
+
+const web = process.env.ONE_PLATFORM === "web"
+
+/** The one line under each page's title. */
+const ABOUT: Partial<Record<SettingsPage, AllKey>> = {
+  chat: "aboutChat",
+  language: "aboutLanguage",
+  computers: "aboutComputers",
+  bots: "aboutBots",
+  security: "aboutSecurity",
+}
+
+export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
+  useMePageLoad()
+  // The old Settings › Status page opens Set a status instead (web App.ts ChangedRoute).
+  useEffect(() => {
+    if (page === "status") openSheet({ _tag: "Status" })
+  }, [page])
+  const me = useSessionState().store.me
+  const shown = shownOf(page)
+  if (!me)
+    return (
+      <p role="status" className="p-6 text-sm text-[var(--muted)]">
+        {t("common.loading")}
+      </p>
+    )
+  const about = ABOUT[shown]
+  return (
+    <section aria-label={titleOf(shown)} className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <ScreenTitle title={titleOf(shown)} />
+      <div className="mx-auto flex max-w-3xl flex-col gap-6 px-4 pt-4 pb-10 md:px-10 md:pt-10">
+        {web ? (
+          <header className="flex items-start gap-2 border-b border-[var(--rule)] pb-5">
+            <RowLink
+              href={settingsHref()}
+              aria-label={t("backToSettings")}
+              className="-ms-2 rounded-md p-2 hover:bg-[var(--hover)] md:hidden"
+            >
+              <Icon name="back" size={20} />
+            </RowLink>
+            <div className="min-w-0">
+              <h2 className="text-xl font-semibold tracking-tight md:text-2xl">{titleOf(shown)}</h2>
+              {about ? <p className="mt-1 text-sm text-[var(--muted)]">{t(about)}</p> : null}
+            </div>
+          </header>
+        ) : about ? (
+          <p className="text-sm text-[var(--muted)]">{t(about)}</p>
+        ) : null}
+        {shown === "profile" || shown === "status" ? (
+          <ProfilePage me={me} />
+        ) : shown === "chat" ? (
+          <ThemePage />
+        ) : shown === "language" ? (
+          <LanguagePage />
+        ) : shown === "computers" ? (
+          <ComputersPage />
+        ) : shown === "bots" ? (
+          <BotsPage />
+        ) : (
+          <SecurityPage />
+        )}
+      </div>
+    </section>
+  )
+}

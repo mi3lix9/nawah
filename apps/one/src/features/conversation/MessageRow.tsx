@@ -1,0 +1,310 @@
+// Port of the message parts of apps/web/src/features/conversation/view.ts, markdown.ts and features/bot/{view,page}.ts.
+// Contract: one message (bubble, body, reactions, receipts, Bot steps/todos/approval, menus). Used by the conversation
+// and thread screens.
+import {
+  approvalClosed,
+  botDot,
+  dayLabel,
+  deletedGone,
+  directory,
+  latestReadFaces,
+  messageReceipt,
+  parseMarkdown,
+  sameDay,
+  sameId,
+  selectable,
+  type Store,
+  timeLabel,
+  type Who,
+  whoOf,
+} from "@nawah/client"
+import type { Message } from "@nawah/contracts"
+import { nameColor } from "@nawah/ui/theme"
+import { useUi } from "../../app/ui.ts"
+import { t } from "../../i18n.ts"
+import { useSessionState } from "../../session/provider.tsx"
+import { BotBadge, cn } from "../../ui/index.ts"
+import { ApprovalCard } from "../bot/message/ApprovalCard.tsx"
+import { PageCard } from "../bot/message/PageCard.tsx"
+import { StepsDetails, WorkingRow } from "../bot/message/Working.tsx"
+import { type MessageActions, useMessageActions } from "./message/actions.ts"
+import { Markdown, mentionedHandles } from "./message/Markdown.tsx"
+import { MessageMenu } from "./message/MessageMenu.tsx"
+import { CheckCircle } from "./select.tsx"
+import {
+  bubbleClass,
+  DayDivider,
+  EditForm,
+  ForwardedFrom,
+  Meta,
+  NewConversationDivider,
+  Quote,
+  Reactions,
+  Replies,
+  SenderButton,
+  ThreadQuote,
+  UnreadDivider,
+  WhoAvatar,
+} from "./message/parts.tsx"
+
+export interface MessageRowProps {
+  readonly message: Message
+  readonly conversationId: string
+  /** "main": the conversation's flow (shows the replies row); "thread": inside a thread; "root": a thread's root. */
+  readonly context: "main" | "thread" | "root"
+  /** The previous message in the list, for grouping (same sender within a few minutes) and day dividers. */
+  readonly previous: Message | null
+  /** The next message in the list: the last of a run gets the avatar and the bubble's tail. Omitted: every row is last. */
+  readonly next?: Message | null
+  /** "N new messages" above this row (after its day divider); it also starts a new run. */
+  readonly unread?: number | null
+}
+
+/** `b` continues `a`'s run: same author, same day, within 5 minutes, plain messages. */
+const runs = (a: Message, b: Message) =>
+  a.authorId === b.authorId &&
+  sameDay(a.createdAt, b.createdAt) &&
+  b.createdAt - a.createdAt < 5 * 60_000 &&
+  a.kind === "text" &&
+  b.kind === "text"
+
+/** Steps show folded under their reply, closed approvals and gone deletions not at all. */
+export const shownInList = (store: Store, m: Message) =>
+  !approvalClosed(store, m) && m.kind !== "bot-step" && !deletedGone(m)
+
+/** Whether Body draws a text bubble, which then holds the reactions and the replies footer. */
+const inBubble = (m: Message, editing: boolean) =>
+  m.deletedAt === null &&
+  !editing &&
+  !(m.kind === "approval" && m.ref) &&
+  m.kind !== "bot-html" &&
+  !(m.kind === "bot-reply" && m.body === "" && m.streaming)
+
+/** The first line inside the first bubble of a run in a Room: the sender in their own color, and a role tag. */
+const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store: Store; act: MessageActions }) => {
+  const groupId = store.conversations[m.conversationId]?.conversation.groupId
+  const role = groupId ? store.groups[groupId]?.members.find((r) => sameId(r.memberId, m.authorId))?.role : undefined
+  return (
+    <div
+      data-sender=""
+      dir="auto"
+      className="-mb-1 flex min-w-0 items-center gap-2 text-[13px] leading-5 font-semibold"
+    >
+      <span className="truncate" style={who.bot ? undefined : { color: nameColor(who.color) }}>
+        <SenderButton who={who} act={act} className={cn("truncate hover:underline", who.bot && "text-[var(--bot)]")}>
+          {who.name}
+        </SenderButton>
+      </span>
+      {who.bot ? (
+        <span className="ms-auto flex">
+          <BotBadge />
+        </span>
+      ) : role && role !== "member" ? (
+        <span className="ms-auto ps-2 text-xs font-normal text-[var(--muted)]">{t(`role.${role}`)}</span>
+      ) : null}
+    </div>
+  )
+}
+
+export const MessageRow = (p: MessageRowProps) => {
+  const { store } = useSessionState()
+  const act = useMessageActions()
+  const m = p.message
+  const editingBody = useUi((u) => (u.editing?.messageId === m.id ? u.editing.body : null))
+  const threadRootId = useUi((u) => u.threadRootId)
+  const selecting = useUi((u) => u.selecting)
+  if (!shownInList(store, m)) return null
+  const inThread = p.context !== "main"
+  const pane = inThread ? "thread" : "main"
+  const prev = p.previous
+  const newDay = !prev || !sameDay(prev.createdAt, m.createdAt)
+  const day = newDay ? <DayDivider label={dayLabel(m.createdAt, Date.now())} /> : null
+  const unread = p.unread ? <UnreadDivider count={p.unread} /> : null
+  // A "single" Bot chat started over here.
+  if (m.kind === "system" && m.ref === "new-conversation")
+    return (
+      <>
+        {day}
+        {unread}
+        <NewConversationDivider />
+      </>
+    )
+  const grouped = prev !== null && !p.unread && runs(prev, m)
+  const last = !p.next || !runs(m, p.next)
+
+  const dir = directory(store)
+  const who = whoOf(dir, m.authorId)
+  const bot = store.bots.find((b) => sameId(b.bot.id, m.authorId))
+  const mine = sameId(m.authorId, store.me?.person.id)
+  const room = store.conversations[m.conversationId]?.conversation.kind === "room"
+  const faces = inThread || !room ? null : latestReadFaces(store, m.conversationId)
+  const editing = editingBody !== null
+  // Every bubble carries its own time and edited mark (mine, in the main flow, the checks too).
+  const meta = (
+    <Meta
+      store={store}
+      time={timeLabel(m.createdAt)}
+      state={mine && !inThread ? messageReceipt(store, m.conversationId, m) : null}
+      room={mine && room && !inThread}
+      faces={mine && faces?.messageId === m.id ? faces : null}
+      edited={m.editedAt !== null}
+      receipt={mine}
+      className="ms-auto"
+    />
+  )
+  // Names and avatars only where there are several others: a Room (and its threads), never a 1:1 or Bot chat.
+  const named = room && !mine
+  const bubbled = inBubble(m, editing)
+  // Selecting in this flow: no menu, and a click anywhere on the row picks it (Telegram).
+  const selectingHere = selecting?.pane === pane ? selecting : null
+  const pickable = selectingHere !== null && selectable(m)
+  const picked = pickable && selectingHere.ids.includes(m.id)
+  const current = !inThread && threadRootId === m.id
+
+  const body = (() => {
+    if (m.deletedAt !== null)
+      return (
+        <p className="rounded-xl border border-[var(--rule)] px-3 py-1.5 text-sm text-[var(--muted)] italic">
+          {t("message.deleted")}
+        </p>
+      )
+    if (editingBody !== null) return <EditForm body={editingBody} act={act} />
+    if (m.kind === "approval" && m.ref) return <ApprovalCard m={m} store={store} act={act} />
+    if (m.kind === "bot-html") return <PageCard m={m} act={act} />
+    if (m.kind === "bot-reply" && m.body === "" && m.streaming) return <WorkingRow m={m} store={store} />
+    const reactions = <Reactions m={m} store={store} act={act} />
+    // Message text is the one thing in a chat you can select (with a mouse; touch long-presses for the menu).
+    const text = (
+      <div className="flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
+        <Markdown blocks={parseMarkdown(m.body)} mentioned={mentionedHandles(m.body, m.mentions)} />
+      </div>
+    )
+    // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
+    return (
+      <div data-bubble="" dir="auto" className={cn(bubbleClass(mine, last), m.streaming && "caret")}>
+        {named && !grouped ? <SenderLine m={m} who={who} store={store} act={act} /> : null}
+        {m.forwardedFrom ? <ForwardedFrom who={whoOf(dir, m.forwardedFrom)} act={act} /> : null}
+        {m.alsoSentToRoom && m.threadRootId && !inThread ? (
+          <ThreadQuote rootId={m.threadRootId} store={store} act={act} />
+        ) : null}
+        {m.replyTo ? <Quote q={m.replyTo} store={store} pane={pane} act={act} /> : null}
+        {m.reactions.length > 0 ? (
+          <>
+            {text}
+            <div data-meta-row="" className="flex flex-wrap items-end gap-x-2 gap-y-0.5">
+              {reactions}
+              {meta}
+            </div>
+          </>
+        ) : (
+          <div data-meta-row="" className="flex flex-wrap items-end gap-x-2 gap-y-0.5">
+            {text}
+            {meta}
+          </div>
+        )}
+        {m.kind !== "bot-reply" && m.replyCount > 0 && p.context === "main" ? (
+          <Replies m={m} mine={mine} act={act} />
+        ) : null}
+      </div>
+    )
+  })()
+
+  const columnClass = cn(
+    // A long press opens the menu (Copy text is in it), so a touch screen doesn't select the text too.
+    "flex max-w-[min(85%,42rem)] min-w-0 flex-col rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--accent)] [@media(pointer:coarse)]:select-none",
+    mine ? "items-end" : "items-start",
+    m.kind === "approval" && "w-full",
+  )
+  const column = (
+    <>
+      {/* Only rows with no bubble (cards, deleted, editing) keep the name and time above. */}
+      {grouped || bubbled || (mine && m.deletedAt === null) ? null : (
+        <div className="flex items-baseline gap-2 px-1 pb-0.5">
+          {named ? (
+            <SenderButton
+              who={who}
+              act={act}
+              dir="auto"
+              className={cn("text-[13px] font-semibold hover:underline", who.bot && "text-[var(--bot)]")}
+            >
+              {who.name}
+            </SenderButton>
+          ) : null}
+          {named && who.bot ? <BotBadge /> : null}
+          <time className="text-xs text-[var(--muted)]">{timeLabel(m.createdAt)}</time>
+        </div>
+      )}
+      {body}
+      {bubbled ? null : <Reactions m={m} store={store} act={act} />}
+      {/* In a thread, or in a "single" Bot chat's main flow: the turn's steps, folded under the reply. */}
+      {m.kind === "bot-reply" && (inThread || m.botTurnId !== null) ? <StepsDetails m={m} store={store} /> : null}
+      {m.kind !== "bot-reply" && m.replyCount > 0 && p.context === "main" && !bubbled ? (
+        <div className="mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5">
+          <Replies m={m} mine={false} act={act} />
+        </div>
+      ) : null}
+    </>
+  )
+  const menu = m.deletedAt === null && m.kind !== "approval" && selectingHere === null && !editing
+
+  return (
+    <>
+      {day}
+      {unread}
+      <li
+        aria-label={`${who.name}, ${timeLabel(m.createdAt)}`}
+        aria-current={current ? "true" : undefined}
+        aria-selected={pickable ? picked : undefined}
+        data-side={mine ? "me" : "other"}
+        data-message-id={m.id}
+        className={cn(
+          "group relative flex gap-2 px-4",
+          mine && "flex-row-reverse",
+          grouped ? "py-0.5" : "pt-2.5 pb-0.5",
+          current && "bg-[var(--selected)]",
+          selectingHere && "ps-12 transition-[padding,background-color] duration-150",
+          pickable && "cursor-pointer select-none [&>*:not([data-check])]:pointer-events-none",
+          picked && "bg-[var(--selected)]",
+        )}
+        onClick={
+          pickable
+            ? (e) => {
+                // A click inside a portal (the menu's Select) bubbles here through React too: only the row's own count.
+                const row = e.currentTarget as unknown as { contains?: (n: unknown) => boolean }
+                if (!row.contains || row.contains(e.target)) act.toggleSelected(m.id)
+              }
+            : undefined
+        }
+      >
+        {pickable ? <CheckCircle on={picked} /> : null}
+        {/* Telegram: the avatar sits beside the run's last bubble, at its bottom. */}
+        {named ? (
+          <div data-avatar-slot="" className="w-8 shrink-0 self-end">
+            {last ? (
+              <SenderButton who={who} act={act} className="block rounded-full">
+                <WhoAvatar who={who} size={32} dot={bot ? botDot(store, bot) : null} />
+              </SenderButton>
+            ) : null}
+          </div>
+        ) : null}
+        {menu ? (
+          // The menu's trigger box is the row's flex item, so it is the column (a wrapper around it would let the
+          // column's % width limit resolve against the unwrapped text: long bubbles ran off screen on Android).
+          // The web's trigger box is a wrapper, so there the column keeps its own element.
+          <MessageMenu
+            m={m}
+            store={store}
+            pane={pane}
+            mine={mine}
+            act={act}
+            className={process.env.ONE_PLATFORM === "web" ? undefined : columnClass}
+          >
+            {process.env.ONE_PLATFORM === "web" ? <div className={columnClass}>{column}</div> : column}
+          </MessageMenu>
+        ) : (
+          <div className={columnClass}>{column}</div>
+        )}
+      </li>
+    </>
+  )
+}

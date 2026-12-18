@@ -1,0 +1,210 @@
+/**
+ * The data bridge: the signed-in account's live store, exposed to React as a plain store.
+ *
+ * Screens use the hooks in `./provider.tsx`, not this file:
+ *   const { store, connection } = useSessionState()   // re-renders on every change; derive in render
+ *   const session = useSession()
+ *   await session.call("conversations.send", {...})   // Promise; rejects with an Error whose message is
+ *                                                     // `describeFailure` (show it with `toast(e.message)`) and
+ *                                                     // whose `_tag` is the failure's ("NotFound", "Offline", …)
+ *   session.update((s) => markConversationRead(s, id, seq))  // local changes: loaded pages, optimistic sends
+ *   session.setOpenConversation(id) / (null)          // the conversation on screen: its live messages aren't unread
+ *
+ * `store` is `@nawah/client`'s `Store`, kept current by `live` through `applyLive` exactly as the web does;
+ * pure selectors (`homeRowTitle`, `presenceOf`, `unreadConversations`, …) are in `@nawah/client` too.
+ * After every (re)connect the session reloads `bootstrap`, marks every conversation delivered (one
+ * `markAllDelivered`) and preloads `preloadTargets`, 4 at a time (nothing marked read, failures silent);
+ * live messages from others are acked in one call about every second.
+ * It sends a heartbeat every 25 s (SPEC §8.3).
+ * `connection`: "connecting" until the socket opens, then "online" / "offline".
+ * When the server refuses the session (`Ended`), `onEnded` runs once: the provider signs out.
+ */
+import {
+  ackFor,
+  type ApiPayload,
+  type ApiSuccess,
+  type ApiTag,
+  applyBootstrap,
+  applyLive,
+  unknownBotAuthor,
+  bootstrap,
+  chunks,
+  describeFailure,
+  emptyStore,
+  expireTyping,
+  typingWhere,
+  type LiveSignal,
+  mergeMarks,
+  NawahClient,
+  type NawahClientShape,
+  PRELOAD_CONCURRENCY,
+  preloadTargets,
+  type Store,
+  withLoaded,
+} from "@nawah/client"
+import { Cause, Effect, Exit, Fiber, type ManagedRuntime, Option, Schedule, Stream } from "effect"
+import { t } from "../i18n.ts"
+
+export type Connection = "connecting" | "online" | "offline"
+export interface SessionState {
+  readonly store: Store
+  readonly connection: Connection
+}
+
+export interface Session {
+  readonly accountId: string
+  readonly getState: () => SessionState
+  readonly subscribe: (listener: () => void) => () => void
+  readonly call: <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => Promise<ApiSuccess<T>>
+  readonly update: (f: (store: Store) => Store) => void
+  readonly setOpenConversation: (conversationId: string | null) => void
+  /** Stops live and the heartbeat. Idempotent. */
+  readonly dispose: () => Promise<void>
+}
+
+const TYPING_MS = 4000
+/** Messages a page: the conversation screen and the preload load the same page. */
+export const PAGE = 50
+type Mark = { readonly conversationId: string; readonly seq: number }
+
+export const makeSession = (o: {
+  readonly accountId: string
+  /** Provides the `NawahClient` reference; owned by the provider (it outlives a session: sign-in runs on it). */
+  readonly runtime: ManagedRuntime.ManagedRuntime<never, never>
+  readonly onEnded: () => void
+}): Session => {
+  const runtime = o.runtime
+  const listeners = new Set<() => void>()
+  let state: SessionState = { store: emptyStore, connection: "connecting" }
+  let openConversationId: string | null = null
+  let disposed = false
+  let disposing: Promise<void> | null = null
+  const timers = new Set<ReturnType<typeof setTimeout>>()
+
+  const set = (next: SessionState) => {
+    if (disposed || next === state) return
+    state = next
+    listeners.forEach((l) => l())
+  }
+  const update = (f: (s: Store) => Store) => set({ ...state, store: f(state.store) })
+
+  const withClient = <A, E>(f: (c: NawahClientShape) => Effect.Effect<A, E>) =>
+    Effect.gen(function* () {
+      return yield* f(yield* NawahClient)
+    })
+
+  const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) =>
+    runtime.runPromiseExit(withClient((c) => c.call(tag, payload))).then((exit) => {
+      if (Exit.isSuccess(exit)) return exit.value
+      const failure = Cause.findErrorOption(exit.cause)
+      throw Option.isSome(failure)
+        ? Object.assign(new Error(describeFailure(failure.value)), { _tag: failure.value._tag })
+        : new Error(t("common.error"))
+    })
+
+  const markDelivered = (marks: ReadonlyArray<Mark>) => {
+    for (const part of chunks(mergeMarks(marks)))
+      call("conversations.markDelivered", { marks: part as never }).catch(() => {})
+  }
+
+  /** A conversation's newest page in the store before it's opened; reads nothing. */
+  const preload = (conversationId: string) =>
+    Promise.all([
+      call("conversations.get", { conversationId: conversationId as never }),
+      call("messages.list", { conversationId: conversationId as never, beforeSeq: null, limit: PAGE }),
+    ]).then(([view, messages]) => update((s) => withLoaded(s, conversationId, view, messages)))
+
+  const afterBootstrap = () => {
+    call("conversations.markAllDelivered", {}).catch(() => {})
+    const ids = [...preloadTargets(state.store)]
+    const worker = async () => {
+      for (let id = ids.shift(); id !== undefined; id = ids.shift()) await preload(id).catch(() => {})
+    }
+    for (let i = 0; i < PRELOAD_CONCURRENCY; i++) void worker()
+  }
+
+  let acks: Array<Mark> = []
+  const ack = (mark: Mark) => {
+    acks.push(mark)
+    if (acks.length > 1) return
+    const t = setTimeout(() => {
+      timers.delete(t)
+      markDelivered(acks)
+      acks = []
+    }, 1000)
+    timers.add(t)
+  }
+
+  const onSignal = (signal: LiveSignal) =>
+    Effect.gen(function* () {
+      switch (signal._tag) {
+        case "Connected": {
+          set({ ...state, connection: "online" })
+          const client = yield* NawahClient
+          // A failed load leaves the last store; the next reconnect tries again.
+          yield* Effect.forkChild(
+            bootstrap(client.call).pipe(
+              Effect.tap((r) => Effect.sync(() => update((s) => applyBootstrap(s, r)))),
+              Effect.tap(() => Effect.sync(afterBootstrap)),
+              Effect.ignore,
+            ),
+          )
+          return
+        }
+        case "Disconnected":
+          return set({ ...state, connection: "offline" })
+        case "Ended":
+          return o.onEnded()
+        case "Event": {
+          const event = signal.event
+          // A guest Bot's first reply: reload the conversation so its name and photo arrive.
+          const guestIn = unknownBotAuthor(state.store, event)
+          update((s) => applyLive(s, event, { openConversationId }))
+          if (guestIn) void preload(guestIn).catch(() => {})
+          const mark = ackFor(event, state.store)
+          if (mark) ack(mark)
+          if (event._tag === "Typing") {
+            const where = typingWhere(event)
+            const token = state.store.typing[where]?.[event.memberId] ?? 0
+            const t = setTimeout(() => {
+              timers.delete(t)
+              update((s) => expireTyping(s, where, event.memberId, token))
+            }, TYPING_MS)
+            timers.add(t)
+          }
+        }
+      }
+    })
+
+  const clientId = `m_${o.accountId}_${Date.now().toString(36)}`.slice(0, 64)
+  const heartbeat = Effect.gen(function* () {
+    const client = yield* NawahClient
+    if (state.connection === "online") yield* client.call("me.heartbeat", { clientId, idle: false }).pipe(Effect.ignore)
+  }).pipe(Effect.repeat(Schedule.spaced("25 seconds")))
+
+  const fiber = runtime.runFork(
+    Effect.gen(function* () {
+      const client = yield* NawahClient
+      yield* Effect.forkChild(heartbeat)
+      yield* client.live.pipe(Stream.runForEach(onSignal))
+    }),
+  )
+
+  const dispose = () => {
+    disposed = true
+    timers.forEach(clearTimeout)
+    listeners.clear()
+    disposing ??= Effect.runPromise(Fiber.interrupt(fiber))
+    return disposing
+  }
+
+  return {
+    accountId: o.accountId,
+    getState: () => state,
+    subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)),
+    call,
+    update,
+    setOpenConversation: (id) => void (openConversationId = id),
+    dispose,
+  }
+}

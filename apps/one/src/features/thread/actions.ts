@@ -1,0 +1,127 @@
+// What threads do, from apps/web/src/app/App.ts + commands.ts (OpenThread, LoadThreads, Follow, Close, Rename,
+// Delete, MarkThreadRead) and apps/web/src/features/thread/update.ts.
+import {
+  applyLive,
+  loadThreadList,
+  markThreadReadLocal,
+  sameId,
+  setThreadSubscribed,
+  type Store,
+  unknownApprovals,
+  upsertMessage,
+} from "@nawah/client"
+import type { Message as ChatMessage } from "@nawah/contracts"
+import { getUi, openSheet, setUi } from "../../app/ui.ts"
+import { threadName } from "../../app/select.ts"
+import { t } from "../../i18n.ts"
+import { useSession } from "../../session/provider.tsx"
+import type { Session } from "../../session/session.ts"
+import { useToast } from "../../ui/index.ts"
+import { loadApprovals } from "../conversation/load.ts"
+
+/** One page of the header's Threads list (the server's cap). */
+export const THREADS_PAGE = 100
+
+/** A conversation's threads, newest reply first: open ones, or closed ones; filtered by the search. */
+export const threadsOf = (store: Store, conversationId: string, closed: boolean, query = ""): Array<ChatMessage> => {
+  const q = query.trim().toLowerCase()
+  return (store.threadLists[conversationId] ?? []).filter(
+    (m) => (m.threadClosedAt !== null) === closed && (q === "" || threadName(m).toLowerCase().includes(q)),
+  )
+}
+
+/** The thread's starter or a Group owner/admin may close, reopen and delete it (server: ThreadService). */
+export const canModerateThread = (store: Store, root: ChatMessage): boolean => {
+  if (sameId(root.authorId, store.me?.person.id)) return true
+  const groupId = store.conversations[root.conversationId]?.conversation.groupId
+  const role = groupId ? store.groups[groupId]?.me.role : undefined
+  return role === "owner" || role === "admin"
+}
+
+/** A root message by id, wherever it's loaded (a main flow or a threads list). */
+export const findRoot = (store: Store, rootId: string): ChatMessage | undefined =>
+  Object.values(store.messages)
+    .flat()
+    .find((m) => m.id === rootId) ??
+  Object.values(store.threadLists)
+    .flat()
+    .find((m) => m.id === rootId)
+
+/** Loads a thread's root and replies into the store; live replies that arrived meanwhile stay. */
+export const loadThread = (session: Session, rootId: string) =>
+  session
+    .call("threads.list", { rootMessageId: rootId as never, beforeSeq: null, limit: 100 })
+    .then(({ root, replies, subscribed }) => {
+      session.update((s) => {
+        const live = (s.threads[root.id] ?? []).filter((m) => !replies.some((r) => r.id === m.id))
+        return setThreadSubscribed(
+          {
+            ...s,
+            threads: { ...s.threads, [root.id]: live.reduce(upsertMessage, replies) },
+            messages: s.messages[root.conversationId]
+              ? { ...s.messages, [root.conversationId]: upsertMessage(s.messages[root.conversationId]!, root) }
+              : s.messages,
+          },
+          root.id,
+          subscribed,
+        )
+      })
+      if (unknownApprovals(session.getState().store, replies).length) loadApprovals(session, replies)
+    })
+
+/** A conversation's open or closed threads, into its threads list. */
+export const loadThreads = (session: Session, conversationId: string, closed: boolean, limit = THREADS_PAGE) =>
+  session
+    .call("threads.inConversation", {
+      conversationId: conversationId as never,
+      closed,
+      subscribed: false,
+      before: null,
+      limit,
+    })
+    .then((page) => session.update((s) => loadThreadList(s, conversationId, page)))
+
+/** Marks a thread read here, and on the server (fire and forget: a failed mark only leaves it bold). */
+export const markThreadRead = (session: Session, rootId: string) => {
+  session.update((s) => markThreadReadLocal(s, rootId))
+  session.call("threads.markRead", { rootMessageId: rootId as never }).catch(() => {})
+}
+
+export const useThreadActions = () => {
+  const session = useSession()
+  const toast = useToast()
+  const fail = (e: Error) => toast(e.message)
+  const upsert = (message: ChatMessage) =>
+    session.update((s) =>
+      applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
+    )
+  return {
+    follow: (rootId: string, on: boolean) =>
+      session
+        .call("threads.subscribe", { rootMessageId: rootId as never, on })
+        .then(() => session.update((s) => setThreadSubscribed(s, rootId, on)), fail),
+    setClosed: (rootId: string, closed: boolean) =>
+      session.call(closed ? "threads.close" : "threads.reopen", { rootMessageId: rootId as never }).then(upsert, fail),
+    /** Opens the rename field in the thread's header (opening the thread first). */
+    startRename: (root: ChatMessage) => {
+      setUi({ threadRootId: root.id, threadRename: threadName(root), botDrawer: false })
+    },
+    submitRename: (rootId: string) => {
+      const title = getUi().threadRename?.trim() ?? ""
+      if (title.length > 120) return
+      setUi({ threadRename: null })
+      session.call("threads.rename", { rootMessageId: rootId as never, title: title || null }).then(upsert, fail)
+    },
+    askDelete: (rootId: string) => openSheet({ _tag: "DeleteThread", rootId }),
+    confirmDelete: (rootId: string) => {
+      openSheet(null)
+      session.call("threads.delete", { rootMessageId: rootId as never }).then(() => {
+        if (getUi().threadRootId === rootId) setUi({ threadRootId: null, threadRename: null })
+      }, fail)
+    },
+    markRead: (rootId: string) => markThreadRead(session, rootId),
+    loadThreads: (conversationId: string, closed: boolean) => loadThreads(session, conversationId, closed).catch(fail),
+    /** "Thread" when a root has no name of its own. */
+    name: (root: ChatMessage) => threadName(root) || t("title.thread"),
+  }
+}

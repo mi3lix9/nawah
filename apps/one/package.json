@@ -1,0 +1,31 @@
+{
+  "name": "@nawah/one",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "one dev",
+    "build": "one build",
+    "serve": "one serve",
+    "check": "one check",
+    "typecheck": "one check",
+    "verify": "one verify"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-sans-arabic": "5",
+    "@lottiefiles/dotlottie-web": "0.83.2",
+    "@nawah/client": "workspace:*",
+    "@nawah/contracts": "workspace:*",
+    "@nawah/ui": "workspace:*",
+    "clsx": "2.1.1",
+    "effect": "catalog:",
+    "one": "3.11.1",
+    "react": "19.3.0",
+    "tailwind-merge": "3.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "postcss": "8.5.6",
+    "tailwindcss": "4.3.5"
+  }
+}

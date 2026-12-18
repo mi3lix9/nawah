@@ -1,0 +1,168 @@
+// Port of the draft/send logic in apps/web/src/features/conversation/update.ts and the Send, SendTyping and
+// SearchGuests commands (apps/web/src/app/commands.ts): optimistic pending rows, idempotent retries (same clientId),
+// typing with a cool-down per place, replies, and the thread a send opens.
+import { applyLive, mentionsBot, overLimit, sameId, type Store } from "@nawah/client"
+import type { Message } from "@nawah/contracts"
+import { openThread } from "../../../app/nav.ts"
+import { getUi, type Pending, setUi } from "../../../app/ui.ts"
+import type { Session } from "../../../session/session.ts"
+
+export const threadKey = (rootId: string) => `t:${rootId}`
+
+/** Where a draft goes: `t:<rootId>` is a thread, anything else a conversation id. */
+export const draftTarget = (
+  store: Store,
+  key: string,
+): { readonly conversationId: string; readonly threadRootId: string | null } | null => {
+  if (!key.startsWith("t:")) return { conversationId: key, threadRootId: null }
+  const rootId = key.slice(2)
+  for (const [conversationId, list] of Object.entries(store.messages)) {
+    if (list.some((m) => m.id === rootId)) return { conversationId, threadRootId: rootId }
+  }
+  return null
+}
+
+/** Asks the composer under `key` to take focus (web `FocusComposer`). */
+export const focusComposer = (key: string) =>
+  setUi((u) => ({ composerFocus: { key, n: (u.composerFocus?.n ?? 0) + 1 } }))
+
+/** Sets (or with null, cancels) the message the composer under `key` replies to. */
+export const setReplyTo = (key: string, messageId: string | null) =>
+  setUi((u) => {
+    const { [key]: _, ...rest } = u.replyingTo
+    return { replyingTo: messageId ? { ...rest, [key]: messageId } : rest }
+  })
+
+/** Reply to `messageId` from the composer under `key`, ready to type. */
+export const replyTo = (key: string, messageId: string) => {
+  setReplyTo(key, messageId)
+  focusComposer(key)
+}
+
+/** Appends `@handle ` to the draft under `key` and focuses it (members panel › Mention). */
+export const mentionInDraft = (key: string, handle: string) => {
+  setUi((u) => {
+    const d = u.drafts[key] ?? ""
+    return { drafts: { ...u.drafts, [key]: `${d}${d === "" || /\s$/.test(d) ? "" : " "}@${handle} ` } }
+  })
+  focusComposer(key)
+}
+
+export const pendingIn = (
+  pending: Readonly<Record<string, Pending>>,
+  conversationId: string,
+  threadRootId: string | null,
+) => Object.values(pending).filter((p) => p.conversationId === conversationId && p.threadRootId === threadRootId)
+
+// One id per page load: a clientId is `<session>-<n>`, so a retry sends the same one and the server returns the first.
+const sessionId = Math.random().toString(36).slice(2, 10)
+let nextClient = 0
+
+/** Draft keys whose composer is on screen: a send from one of them may open its Bot's thread. */
+export const mountedComposers = new Set<string>()
+
+/** A bot-chat's mode ("threads" until its Bot is known); null for any other conversation. */
+const chatModeOf = (store: Store, conversationId: string) => {
+  const view = store.conversations[conversationId]
+  if (view?.conversation.kind !== "bot-chat") return null
+  const member = view.members.bots[0]
+  return (store.bots.find((b) => sameId(b.bot.id, member?.bot.id)) ?? member)?.bot.chatMode ?? "threads"
+}
+
+const post = (session: Session, p: Pending, draftKey: string, toast: (text: string) => void) =>
+  session
+    .call("messages.send", {
+      clientId: p.clientId,
+      conversationId: p.conversationId as never,
+      body: p.body,
+      threadRootId: p.threadRootId as never,
+      alsoSentToRoom: p.alsoSentToRoom,
+      replyToId: p.replyToId as never,
+    })
+    .then(
+      (message) => sent(session, p.clientId, message, draftKey),
+      (e: Error) => {
+        setUi((u) => {
+          const q = u.pending[p.clientId]
+          return q ? { pending: { ...u.pending, [p.clientId]: { ...q, failed: true } } } : {}
+        })
+        toast(e.message)
+      },
+    )
+
+/** The server confirmed a send. The message may already be here from the live stream. */
+const sent = (session: Session, clientId: string, message: Message, draftKey: string) => {
+  session.update((s) =>
+    applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
+  )
+  const { [clientId]: _, ...pending } = getUi().pending
+  const store = session.getState().store
+  // New thread was picked here: this message starts it.
+  const starts = message.threadRootId === null && getUi().startingThread === message.conversationId
+  // A Bot answers in a thread under my message: open it so the reply streams in view.
+  const opens =
+    message.threadRootId === null &&
+    mountedComposers.has(draftKey) &&
+    (starts || (chatModeOf(store, message.conversationId) ?? "single") !== "single" || mentionsBot(store, message))
+  setUi((u) => ({ pending, startingThread: starts ? null : u.startingThread, ...(opens && { alsoSendToRoom: false }) }))
+  if (!opens) return
+  session.update((s) => ({ ...s, threads: { [message.id]: [], ...s.threads } }))
+  // A threads-mode Bot chat shows its thread as the page itself (native would otherwise push an empty /t/ screen).
+  if (chatModeOf(store, message.conversationId) === "threads")
+    setUi({ threadRootId: message.id, threadRename: null, botDrawer: false })
+  else openThread(message.id)
+}
+
+/** Turns the draft under `key` into a pending message and sends it; false when there is nothing to send. */
+export const submitDraft = (session: Session, key: string, toast: (text: string) => void) => {
+  const ui = getUi()
+  const target = draftTarget(session.getState().store, key)
+  const body = (ui.drafts[key] ?? "").trim()
+  if (!target || body === "" || overLimit(body)) return false
+  const p: Pending = {
+    clientId: `${sessionId}-${nextClient++}`,
+    conversationId: target.conversationId,
+    body,
+    threadRootId: target.threadRootId,
+    alsoSentToRoom: target.threadRootId !== null && ui.alsoSendToRoom,
+    replyToId: ui.replyingTo[key] ?? null,
+    failed: false,
+  }
+  const { [key]: _, ...replyingTo } = ui.replyingTo
+  setUi((u) => ({
+    replyingTo,
+    drafts: { ...u.drafts, [key]: "" },
+    alsoSendToRoom: false,
+    fullEditor: null,
+    pending: { ...u.pending, [p.clientId]: p },
+  }))
+  void post(session, p, key, toast)
+  return true
+}
+
+/** Resends a failed message with the same clientId, so the server returns the first one if it did get it. */
+export const retrySend = (session: Session, clientId: string, toast: (text: string) => void) => {
+  const p = getUi().pending[clientId]
+  if (!p) return
+  setUi((u) => ({ pending: { ...u.pending, [clientId]: { ...p, failed: false } } }))
+  void post(session, p, p.threadRootId ? threadKey(p.threadRootId) : p.conversationId, toast)
+}
+
+// Typing in a thread shows in that thread, not in the room; each place has its own 3 s cool-down.
+const cooling = new Set<string>()
+
+export const sendTyping = (
+  session: Session,
+  target: { readonly conversationId: string; readonly threadRootId: string | null },
+) => {
+  const where = target.threadRootId ?? target.conversationId
+  if (cooling.has(where)) return
+  cooling.add(where)
+  void session
+    .call("conversations.typing", {
+      conversationId: target.conversationId as never,
+      threadRootId: target.threadRootId as never,
+    })
+    .catch(() => {})
+    .finally(() => setTimeout(() => cooling.delete(where), 3000))
+}
