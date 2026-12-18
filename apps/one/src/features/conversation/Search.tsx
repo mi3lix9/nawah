@@ -8,7 +8,7 @@ import { openThread } from "../../app/nav.ts"
 import { getUi, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Icon, IconButton, useToast } from "../../ui/index.ts"
+import { Icon, IconButton, SearchField as Field, useToast } from "../../ui/index.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { loadUntil } from "./load.ts"
 import { revealMessage } from "./reveal.ts"
@@ -162,27 +162,20 @@ export const SearchField = ({ conversationId, label }: { conversationId: string;
             if (first) go(first)
           }}
         >
-          <input
-            type="search"
-            aria-label={label}
-            placeholder={label}
+          <Field
+            label={label}
             autoComplete="off"
             enterKeyHint="search"
             maxLength={100}
             data-search-field=""
             autoFocus={mobile}
-            className="h-8 w-56 rounded-lg border border-[var(--rule)] bg-[var(--surface-2)] ps-9 pe-4 text-sm shadow-xs outline-none transition-[width,background-color] placeholder:text-[var(--muted)] focus:w-72 focus:border-[var(--rule-strong)] focus:bg-[var(--bg)] focus:ring-2 focus:ring-[var(--accent-soft)] max-lg:w-44 max-lg:focus:w-60 max-md:h-9 max-md:w-full max-md:focus:w-full"
+            // Grows while focused (desktop), the header's full width on the phone.
+            className="h-8 w-56 transition-[width] focus-within:w-72 max-lg:w-44 max-lg:focus-within:w-60 max-md:h-9 max-md:w-full max-md:focus-within:w-full"
             value={search?.query ?? ""}
             onFocus={() => open(conversationId)}
             onKeyDown={(k) => k.key === "Escape" && close(mobile)}
-            onChange={(e) =>
-              setUi({ search: { conversationId, query: e.currentTarget.value, results: null, open: true } })
-            }
+            onChange={(query) => setUi({ search: { conversationId, query, results: null, open: true } })}
           />
-          {/* After the field, so native (which paints in document order) draws it on top. */}
-          <span className="pointer-events-none absolute inset-y-0 start-3 flex items-center text-[var(--muted)]">
-            <Icon name="search" size={15} />
-          </span>
         </form>
         {showing ? (
           <div

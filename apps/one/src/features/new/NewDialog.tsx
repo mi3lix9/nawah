@@ -15,7 +15,7 @@ import { conversationHref, groupHref, navigate, settingsHref } from "../../app/n
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Avatar, Button, cn, Icon, IconButton, Select, Sheet, useToast } from "../../ui/index.ts"
+import { Avatar, Button, cn, Icon, IconButton, SearchField, Select, Sheet, useToast } from "../../ui/index.ts"
 import { loadMePage } from "../settings/data.ts"
 import { BotRunFields, ReplyWhenField, runSetting } from "./BotFields.tsx"
 
@@ -231,13 +231,12 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
           ))}
         </div>
       ) : null}
-      <input
-        type="search"
-        aria-label={t("new.searchPeople")}
+      <SearchField
+        label={t("new.searchPeople")}
         placeholder={t("new.searchPlaceholder")}
-        className={field}
         value={query}
-        onChange={(e) => changeQuery(e.currentTarget.value)}
+        onChange={changeQuery}
+        className="h-10"
       />
       {!typing && people.length > 0 ? (
         <h3 className="-mb-2 px-2 text-xs font-medium text-[var(--muted)]">{t("recentPeople")}</h3>

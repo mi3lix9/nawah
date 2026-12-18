@@ -61,26 +61,36 @@ export const RoomGlyph = ({ icon, size = 17 }: { icon: string | null; size?: num
   )
 
 /** One elbow of the tree: the line comes down from the Room's "#", then turns toward the thread. */
-const Connector = ({ last }: { last: boolean }) => (
+const Connector = ({ last, roomy }: { last: boolean; roomy: boolean }) => (
   <>
     <span
       aria-hidden="true"
-      className="pointer-events-none absolute start-[27px] top-0 h-1/2 w-3 rounded-es-[7px] border-s border-b border-[var(--rule-strong)]"
+      className={cn(
+        "pointer-events-none absolute top-0 h-1/2 w-3 rounded-es-[7px] border-s border-b border-[var(--rule-strong)]",
+        roomy ? "start-[32px] w-4" : "start-[27px]",
+      )}
     />
     {last ? null : (
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute start-[27px] top-1/2 bottom-0 border-s border-[var(--rule-strong)]"
+        className={cn(
+          "pointer-events-none absolute top-1/2 bottom-0 border-s border-[var(--rule-strong)]",
+          roomy ? "start-[32px]" : "start-[27px]",
+        )}
       />
     )}
   </>
 )
+
+/** The phone (touch) layout: taller rows and more air between rooms, sections and threads (Telegram/Discord mobile). */
+const useRoomy = useMobile
 
 const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread; here: boolean }) => {
   const { store } = useSessionState()
   const session = useSession()
   const toast = useToast()
   const current = useUi((u) => u.threadRootId)
+  const roomy = useRoomy()
   const all = (store.threadLists[r.room.conversationId] ?? []).filter(
     (m) => m.threadClosedAt === null && store.threadSubscribed[m.id] === true,
   )
@@ -102,7 +112,7 @@ const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread;
   const fail = (e: Error) => toast(e.message)
   return (
     // A small gap under the room, and between threads, so a highlighted one doesn't touch its neighbours.
-    <ul aria-label={t("threads.of", { room: r.room.name })} className="mt-1 mb-0.5">
+    <ul aria-label={t("threads.of", { room: r.room.name })} className={roomy ? "mt-0.5 mb-2" : "mt-1 mb-0.5"}>
       {shown.map((m, i) => {
         const fresh = threadIsUnread(store, m.id)
         const mod = sameId(m.authorId, store.me?.person.id) || role === "owner" || role === "admin"
@@ -116,8 +126,8 @@ const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread;
           ] satisfies ReadonlyArray<ContextMenuItem | null>
         ).filter((x) => x !== null)
         return (
-          <li key={m.id} className="relative py-px">
-            <Connector last={i === shown.length - 1 && rest === 0} />
+          <li key={m.id} className={cn("relative", roomy ? "py-0.5" : "py-px")}>
+            <Connector last={i === shown.length - 1 && rest === 0} roomy={roomy} />
             <ContextMenu
               label={t("threads.menu")}
               items={items}
@@ -153,7 +163,10 @@ const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread;
                 aria-current={current === m.id ? "true" : undefined}
                 aria-label={[threadName(m), fresh ? t("common.unread") : null].filter(Boolean).join(", ")}
                 className={cn(
-                  "me-2 ms-[44px] flex w-[calc(100%-52px)] items-center rounded-lg px-2 py-1 text-start text-[14px] transition hover:bg-[var(--hover)]",
+                  "me-2 flex items-center rounded-lg text-start transition hover:bg-[var(--hover)]",
+                  roomy
+                    ? "ms-[52px] min-h-10 w-[calc(100%-60px)] px-3 text-[15px]"
+                    : "ms-[44px] w-[calc(100%-52px)] px-2 py-1 text-[14px]",
                   current === m.id && "bg-[var(--selected)] hover:bg-[var(--selected)]",
                   fresh && "font-semibold",
                   fresh || current === m.id ? "text-[var(--ink)]" : "text-[var(--muted)]",
@@ -172,12 +185,17 @@ const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread;
         )
       })}
       {rest > 0 ? (
-        <li className="relative py-px">
-          <Connector last />
+        <li className={cn("relative", roomy ? "py-0.5" : "py-px")}>
+          <Connector last roomy={roomy} />
           {/* The room's Threads list lives in its header (the thread slice); this opens the room. */}
           <button
             type="button"
-            className="me-2 ms-[44px] flex w-[calc(100%-52px)] items-center rounded-lg px-2 py-1 text-start text-xs text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
+            className={cn(
+              "me-2 flex items-center rounded-lg text-start text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
+              roomy
+                ? "ms-[52px] min-h-10 w-[calc(100%-60px)] px-3 text-[13px]"
+                : "ms-[44px] w-[calc(100%-52px)] px-2 py-1 text-xs",
+            )}
             onClick={() => navigate(roomHref(view.group.id, r.room.id))}
           >
             {t("threads.more", { count: capped ? `${rest}+` : rest })}
@@ -193,6 +211,7 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
   const toast = useToast()
   const href = roomHref(view.group.id, r.room.id)
   const admin = view.me.role !== "member"
+  const roomy = useRoomy()
   const items = (
     [
       { value: "open", label: t("ctx.open"), icon: "hash", href },
@@ -245,7 +264,8 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
               .join(", ")}
             // The open room is a filled accent pill (Telegram's selected topic).
             className={cn(
-              "mx-2 flex items-center gap-2 rounded-md px-3 py-1.5 text-[15px] transition",
+              "mx-2 flex items-center rounded-md px-3 transition",
+              roomy ? "min-h-12 gap-3 rounded-xl text-[16px]" : "gap-2 py-1.5 text-[15px]",
               active
                 ? "bg-[var(--accent)] text-[var(--accent-ink)]"
                 : "hover:bg-[color-mix(in_srgb,var(--ink)_7%,transparent)]",
@@ -253,7 +273,7 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
             )}
           >
             <span className={active ? "opacity-80" : "text-[var(--muted)]"}>
-              <RoomGlyph icon={r.room.icon} />
+              <RoomGlyph icon={r.room.icon} size={roomy ? 20 : 17} />
             </span>
             <span dir="auto" className="truncate">
               {r.room.name}
@@ -284,12 +304,16 @@ const SectionHead = ({
 }) => {
   const session = useSession()
   const toast = useToast()
+  const roomy = useRoomy()
   const head = (
     <button
       type="button"
       aria-expanded={!collapsed}
       onClick={toggle}
-      className="flex w-full items-center gap-1 px-4 py-1.5 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase hover:text-[var(--ink)] rtl:normal-case rtl:tracking-normal"
+      className={cn(
+        "flex w-full items-center gap-1 px-4 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase hover:text-[var(--ink)] rtl:normal-case rtl:tracking-normal",
+        roomy ? "min-h-10 pt-3 pb-1 text-[13px]" : "py-1.5",
+      )}
     >
       <span className={collapsed ? "-rotate-90 rtl:rotate-90" : ""}>
         <Icon name="chevronDown" size={14} />
@@ -408,19 +432,24 @@ export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <GroupHead view={view} />
-      <nav aria-label={t("group.roomsIn", { name: view.group.name })} className="min-h-0 flex-1 overflow-y-auto py-2">
-        {bySection(null).length ? <ul className="mb-2">{bySection(null).map(row)}</ul> : null}
+      <nav
+        aria-label={t("group.roomsIn", { name: view.group.name })}
+        className={cn("min-h-0 flex-1 overflow-y-auto", mobile ? "px-1 pt-2 pb-6" : "py-2")}
+      >
+        {bySection(null).length ? (
+          <ul className={cn("mb-2", mobile && "flex flex-col gap-1")}>{bySection(null).map(row)}</ul>
+        ) : null}
         {view.sections.map((s) => {
           const folded = collapsed.includes(s.id)
           return (
-            <section key={s.id} className="mb-2">
+            <section key={s.id} className={mobile ? "mb-4" : "mb-2"}>
               <SectionHead
                 view={view}
                 s={s}
                 collapsed={folded}
                 toggle={() => setCollapsed((c) => (folded ? c.filter((x) => x !== s.id) : [...c, s.id]))}
               />
-              {folded ? null : <ul>{bySection(s.id).map(row)}</ul>}
+              {folded ? null : <ul className={cn(mobile && "flex flex-col gap-1")}>{bySection(s.id).map(row)}</ul>}
             </section>
           )
         })}

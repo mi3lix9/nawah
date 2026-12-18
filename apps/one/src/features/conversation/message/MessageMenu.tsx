@@ -11,11 +11,12 @@ import { EmojiPicker } from "../composer/EmojiPicker.tsx"
 import { Glyph, WhoAvatar } from "./parts.tsx"
 
 const QUICK = ["👍", "❤️", "😂", "🔥", "🎉", "👀", "🙏"]
-const web = process.env.ONE_PLATFORM === "web"
+/** Web and Android draw the menu (reactions capsule, who read it); iOS presents a native menu of items alone. */
+const drawn = process.env.ONE_PLATFORM !== "ios"
 
 /** Who has my message: a chat says when; a room, how many read. Opens to the list. */
 const ReadBy = ({ store, m, list }: { store: Store; m: Message; list: ReadonlyArray<MessageReceipt> | null }) => {
-  const [open, setOpen] = useState(!web)
+  const [open, setOpen] = useState(!drawn)
   const dir = directory(store)
   return (
     <div data-read-by="" className="border-b border-[var(--rule)] pb-1">
@@ -73,7 +74,7 @@ export const MessageMenu = ({
   const inThread = pane === "thread"
   const [open, setOpen] = useState(false)
   const [picking, setPicking] = useState(false)
-  /** Native: the reactions or who read it, in a bottom sheet (native menus draw items only). */
+  /** iOS: the reactions or who read it, in a bottom sheet (its native menu draws items only). */
   const [sheet, setSheet] = useState<"react" | "readBy" | null>(null)
   const [receipts, setReceipts] = useState<ReadonlyArray<MessageReceipt> | null>(null)
   const recent = useUi((u) => u.recentEmoji)
@@ -85,8 +86,8 @@ export const MessageMenu = ({
   }
   const items = (
     [
-      web ? null : { value: "moreReactions", label: t("moreReactions"), icon: "smile" },
-      web || !readBy ? null : { value: "readBy", label: t("receipt.readBy"), icon: "check" },
+      drawn ? null : { value: "moreReactions", label: t("moreReactions"), icon: "smile" },
+      drawn || !readBy ? null : { value: "readBy", label: t("receipt.readBy"), icon: "check" },
       { value: "reply", label: t("body.reply"), icon: "reply" },
       inThread ? null : { value: "thread", label: t("body.replyInThread"), icon: "thread" },
       m.body !== "" ? { value: "copy", label: t("ctx.copyText"), icon: "copy" } : null,
@@ -142,7 +143,7 @@ export const MessageMenu = ({
           {e}
         </button>
       ))}
-      {web ? (
+      {drawn ? (
         <button
           type="button"
           aria-label={t("moreReactions")}
@@ -160,17 +161,26 @@ export const MessageMenu = ({
         label={t("body.actions")}
         open={open}
         onOpenChange={(o) => {
-          if (o && readBy && web) loadReceipts()
+          if (o && readBy && drawn) loadReceipts()
           if (o) setOpen(true)
           else close()
         }}
         items={picking ? [] : items}
         onPick={pick}
-        header={web && readBy && !picking ? <ReadBy store={store} m={m} list={receipts} /> : null}
+        header={drawn && readBy && !picking ? <ReadBy store={store} m={m} list={receipts} /> : null}
         // Telegram: the reactions float in their own capsule over the menu; ⌄ opens every emoji in its place.
         above={
-          web ? (
-            <div className={picking ? "" : "absolute start-0 bottom-full mb-2"}>
+          drawn ? (
+            // Android: in the menu's measured box (above the card), so the bar stays on screen too.
+            <div
+              className={
+                picking
+                  ? ""
+                  : process.env.ONE_PLATFORM === "android"
+                    ? "mb-2 self-start"
+                    : "absolute start-0 bottom-full mb-2"
+              }
+            >
               {picking ? (
                 <div
                   role="group"
@@ -188,7 +198,7 @@ export const MessageMenu = ({
       >
         {children}
       </ContextMenu>
-      {web ? null : (
+      {drawn ? null : (
         <BottomSheet
           label={sheet === "readBy" ? t("receipt.readBy") : t("moreReactions")}
           open={sheet !== null}

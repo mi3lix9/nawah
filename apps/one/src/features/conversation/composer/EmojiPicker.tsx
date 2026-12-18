@@ -3,7 +3,7 @@
 import { EMOJI_CATEGORIES, type Emoji, searchEmoji } from "@nawah/client"
 import { useState } from "react"
 import { t } from "../../../i18n.ts"
-import { cn, Icon, Tooltip } from "../../../ui/index.ts"
+import { cn, Icon, SearchField, Tooltip } from "../../../ui/index.ts"
 
 // Keep the editor's selection: a button in the picker mustn't take focus.
 const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault()
@@ -42,13 +42,10 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
   return (
     <>
       <div className="p-2 pb-1">
-        <input
-          type="search"
-          aria-label={t("emoji.search")}
-          placeholder={t("emoji.search")}
-          className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)] outline-none focus:border-[var(--accent)]"
+        <SearchField
+          label={t("emoji.search")}
           value={query}
-          onChange={(e) => setQuery((e.target as unknown as { value: string }).value)}
+          onChange={setQuery}
           // Enter mustn't reach the composer, which would send the draft.
           onKeyDown={(e) => {
             if (e.key === "Enter") e.preventDefault()

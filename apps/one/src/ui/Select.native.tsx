@@ -1,8 +1,8 @@
-// Native: one/ui's Select only takes focus on Android (3.11.1), so the options open as the platform's menu (Menu),
-// under a trigger drawn like the web's (./Select.tsx). Same props.
+// Native: one/ui's Select only takes focus on Android (3.11.1), so the options open as a Menu (the kit's drawn card
+// on Android, the platform's menu on iOS) under a trigger drawn like the web's (./Select.tsx). Same props.
 import { cn } from "./cn.ts"
 import { Icon } from "./Icon.tsx"
-import { Menu } from "./Menu.tsx"
+import { Menu } from "./Menu"
 import type { SelectOption } from "./Select.tsx"
 
 export type { SelectOption } from "./Select.tsx"
@@ -30,7 +30,7 @@ export function Select({
         items={options.map((o) => ({
           value: o.value,
           label: o.label,
-          ...(o.value === value ? { icon: "check" as const } : {}),
+          checked: o.value === value,
         }))}
         onPick={onPick}
         trigger={

@@ -28,6 +28,7 @@ Imports: `@nawah/client`, `@nawah/contracts`, `@nawah/ui/names`, `@nawah/ui/them
 - React 19 function components, `.tsx`. Tailwind classes copied from the web view (keep `var(--token)` colors).
 - Shared files must pass `one check` for every target. Browser-only code (`document`, `window`, `navigator`, hover-only behaviour, contenteditable) goes in `*.web.tsx`; native-only in `*.native.tsx` (or `*.android.tsx`/`*.ios.tsx`), imported without the suffix.
 - Overlays (dialogs, sheets, menus, context menus, selects, popovers, tooltips, toasts) use `one/ui` through the wrappers in `src/ui/`; they present natively on Android/iOS and as DOM on the web.
+- Android exception: menus, context menus, selects and `AlertDialog` are drawn by the kit (`src/ui/*.android.tsx`, `Floating.android.tsx`), not one/ui's Material popups. They portal into the root `OverlayHost`, or a sheet's `OverlayScope` (a sheet is its own native window). Never call one/ui's `Menu`/`ContextMenu`/`Select`/`AlertDialog` directly from a feature.
 - Never import React Native (`View`, `Text`, ...), Radix, or `react-dom` in shared files.
 - Data: `useSessionState()` for the store, `useSession().call(tag, payload)` for RPCs (Promise), `session.update(f)` for local changes. Selectors from `@nawah/client` (`homeRowTitle`, `presenceOf`, ...). Port logic from `apps/web/src/app/commands.ts`/`App.ts` into hooks next to the screen that needs it.
 - Strings through `t(...)` from `src/i18n.ts`; RTL via logical classes (`ps-`, `me-`, `start-`, `text-start`).

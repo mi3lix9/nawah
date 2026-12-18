@@ -16,6 +16,8 @@ export interface MenuItem {
   readonly separated?: boolean
   /** A small muted heading above it (after the rule), naming the items that follow ("Move to Section"). */
   readonly heading?: string
+  /** The picked one of a choice (Select, filters): a check at the end. Drawn menus (Android) only. */
+  readonly checked?: boolean
 }
 
 /** A frosted surface, like Telegram's menus: the chat shows through, blurred. */

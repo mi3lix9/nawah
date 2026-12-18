@@ -1,6 +1,7 @@
 import { Sheet as OneSheet } from "one/ui"
 import type { ReactNode } from "react"
 import { cn } from "./cn.ts"
+import { OverlayScope } from "./OverlayHost"
 
 /** Always a bottom sheet (drag to dismiss), on every width. `snapPoints` are viewport fractions or pixels. */
 export function BottomSheet({
@@ -29,7 +30,7 @@ export function BottomSheet({
             className,
           )}
         >
-          {children}
+          <OverlayScope>{children}</OverlayScope>
         </OneSheet.Popup>
       </OneSheet.Viewport>
     </OneSheet.Root>

@@ -39,10 +39,13 @@ import {
   ContextMenu,
   type ContextMenuItem,
   Icon,
+  IconButton,
+  Menu,
   Tooltip,
   useToast,
 } from "../../ui/index.ts"
 import { menuPopupClass } from "../../ui/Menu.tsx"
+import { SearchField } from "../../ui/SearchField.tsx"
 import { AccountFooter } from "./AccountMenu.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar } from "./avatars.tsx"
 import { absoluteHref, useListShortcut, useSwipeToEnd } from "./platform.ts"
@@ -224,27 +227,34 @@ const PinToggle = ({ open, toggle }: { open: boolean; toggle: () => void }) => (
   </Tooltip>
 )
 
-/** Beside the search: which chats to show (All, Unread, Mentions, People, Groups, Bots). Lit while one is picked. */
+/** Inside the search pill, at its end: which chats to show (All, Unread, Mentions, People, Groups, Bots). Lit while
+ *  one is picked. Android draws the kit's menu card. */
 const FilterButton = ({ kind, pick }: { kind: ListKind; pick: (k: ListKind) => void }) => {
   const label = kind === "all" ? t("filterChats") : `${t("filterChats")}: ${t(`listKind.${kind}`)}`
+  const trigger = (
+    <button
+      type="button"
+      aria-label={label}
+      className={cn(
+        "relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-[var(--hover)]",
+        kind === "all" ? "text-[var(--ink-2)]" : "bg-[var(--accent-soft)] text-[var(--accent)]",
+      )}
+    >
+      <Icon name="filter" size={17} />
+    </button>
+  )
+  if (process.env.ONE_PLATFORM === "android")
+    return (
+      <Menu
+        label={t("filterChats")}
+        items={LIST_KINDS.map((k) => ({ value: k, label: t(`listKind.${k}`), checked: k === kind }))}
+        onPick={(v) => pick(v as ListKind)}
+        trigger={trigger}
+      />
+    )
   return (
     <OneMenu.Root>
-      <OneMenu.Trigger
-        render={
-          <button
-            type="button"
-            aria-label={label}
-            className={cn(
-              "relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border shadow-xs transition-colors hover:bg-[var(--hover)]",
-              kind === "all"
-                ? "border-[var(--rule)] bg-[var(--bg)] text-[var(--ink)]"
-                : "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]",
-            )}
-          >
-            <Icon name="filter" size={17} />
-          </button>
-        }
-      />
+      <OneMenu.Trigger render={trigger} />
       <OneMenu.Popup aria-label={t("filterChats")} side="bottom" align="end" sideOffset={6} className={menuPopupClass}>
         <OneMenu.RadioGroup value={kind} onValueChange={(v) => pick(v as ListKind)}>
           {LIST_KINDS.map((k) => (
@@ -307,23 +317,48 @@ export const HomeList = ({ rail }: { rail: boolean }) => {
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Top: the toggle, then search and its filter (no title: the list names itself). On the rail only the toggle
           shows; the peek fades the search in beside it. */}
-      <header className="list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3 max-md:ps-3">
-        {mobile ? null : <PinToggle open={keptOpen} toggle={toggle} />}
-        <div className="rail-fade flex min-w-0 flex-1 items-center gap-2">
-          <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md border border-[var(--rule)] bg-[var(--bg)] px-2.5 text-[var(--muted)] shadow-xs focus-within:border-[var(--ink-2)]">
-            <Icon name="search" size={15} />
-            <input
-              type="search"
-              placeholder={t("home.find")}
-              aria-label={t("home.find")}
-              className="w-full min-w-0 bg-transparent text-sm text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
-              value={query}
-              onChange={(e) => setQuery(e.currentTarget.value)}
+      {mobile ? (
+        // Phone: Telegram's top bar. A big accent title with New at the end, then a pill search holding the filter.
+        <header
+          className="flex shrink-0 flex-col gap-3 px-4 pt-2 pb-3"
+          style={
+            process.env.ONE_PLATFORM === "android" ? { paddingTop: "calc(env(safe-area-inset-top) + 8px)" } : undefined
+          }
+        >
+          <div className="flex h-11 items-center gap-2">
+            <h1 className="m-0 min-w-0 flex-1 truncate text-[26px] font-bold text-[var(--accent)]">
+              {t("tabs.chats")}
+            </h1>
+            <IconButton
+              label={t("newWhat")}
+              icon="compose"
+              size={22}
+              className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
+              onClick={() => setUi({ newOpen: true })}
             />
-          </label>
-          <FilterButton kind={kind} pick={setKind} />
-        </div>
-      </header>
+          </div>
+          <SearchField
+            label={t("home.find")}
+            value={query}
+            onChange={setQuery}
+            className="h-12 gap-3 ps-4 pe-2"
+            trailing={<FilterButton kind={kind} pick={setKind} />}
+          />
+        </header>
+      ) : (
+        <header className="list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3">
+          <PinToggle open={keptOpen} toggle={toggle} />
+          <div className="rail-fade flex min-w-0 flex-1 items-center gap-2">
+            <SearchField
+              label={t("home.find")}
+              value={query}
+              onChange={setQuery}
+              className="flex-1"
+              trailing={<FilterButton kind={kind} pick={setKind} />}
+            />
+          </div>
+        </header>
+      )}
       {connection === "offline" ? (
         <p
           role="status"
@@ -350,8 +385,8 @@ export const HomeList = ({ rail }: { rail: boolean }) => {
           </ul>
         )}
       </nav>
-      {/* Bottom: New, above me. Native has New in the Chats header. */}
-      {process.env.ONE_PLATFORM === "web" ? (
+      {/* Bottom: New, above me. The phone has New in its top bar. */}
+      {!mobile ? (
         <div className="shrink-0 py-1">
           <NewRow />
         </div>

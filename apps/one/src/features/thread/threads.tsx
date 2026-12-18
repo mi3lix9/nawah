@@ -17,6 +17,7 @@ import {
   Menu,
   type MenuItem,
   Popover,
+  SearchField,
 } from "../../ui/index.ts"
 import { focusComposer } from "../conversation/composer/send.ts"
 import { canModerateThread, threadsOf, useThreadActions } from "./actions.ts"
@@ -137,21 +138,7 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
           <Tab on={!closed} label={t("threads.active")} onClick={() => setPanel({ closed: false })} />
           <Tab on={closed} label={t("threads.closed")} onClick={() => setPanel({ closed: true })} />
         </div>
-        <label className="relative block">
-          <input
-            type="search"
-            aria-label={t("threads.search")}
-            placeholder={t("threads.search")}
-            dir="auto"
-            className="h-8 w-full rounded-md border border-[var(--rule)] bg-[var(--bg)] ps-9 pe-2 text-sm shadow-xs outline-none placeholder:text-[var(--muted)] focus:border-[var(--ring,var(--accent))]"
-            value={query}
-            onChange={(e) => setPanel({ query: e.currentTarget.value })}
-          />
-          {/* After the field, so native (which paints in document order) draws it on top. */}
-          <span className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]">
-            <Icon name="search" size={15} />
-          </span>
-        </label>
+        <SearchField label={t("threads.search")} value={query} onChange={(v) => setPanel({ query: v })} />
       </div>
       {/* flex-auto, not flex-1: in an auto-height popup a 0 basis is 0 tall on native. */}
       <div className="min-h-0 flex-auto overflow-y-auto p-1">

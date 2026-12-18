@@ -5,6 +5,7 @@ import { Stack } from "one"
 import { useAppearance } from "../src/app/appearance.ts"
 import { Gate } from "../src/app/Gate.tsx"
 import { ToastHost } from "../src/ui/index.ts"
+import { OverlayHost } from "../src/ui/OverlayHost"
 import { SheetHost } from "../src/features/group/SheetHost.tsx"
 import { t } from "../src/i18n.ts"
 import { SessionProvider } from "../src/session/provider.tsx"
@@ -31,6 +32,7 @@ export default function RootLayout() {
             </Stack>
             <SheetHost />
           </Gate>
+          <OverlayHost />
         </SessionProvider>
       </ToastHost>
     </div>

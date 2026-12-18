@@ -18,7 +18,7 @@ import { threadName } from "../../app/select.ts"
 import { getUi, openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { BotBadge, Button, cn, Icon, IconButton, useToast } from "../../ui/index.ts"
+import { BotBadge, Button, cn, Icon, IconButton, SearchField, useToast } from "../../ui/index.ts"
 import { Composer } from "../conversation/Composer.tsx"
 import { focusComposer } from "../conversation/composer/send.ts"
 import { useTailRows } from "../conversation/MessageList.tsx"
@@ -154,22 +154,7 @@ export const BotThreadList = ({ conversationId, menus = false }: { conversationI
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col gap-2 px-3 pb-2">
-        <label className="relative block">
-          <input
-            type="search"
-            aria-label={t("threads.search")}
-            placeholder={t("threads.search")}
-            // Empty, dir=auto is LTR and the padding lands on the wrong side in RTL: follow the page until typed.
-            dir={query === "" ? undefined : "auto"}
-            className="h-8 w-full rounded-md border border-[var(--rule)] bg-[var(--bg)] ps-9 pe-2 text-sm shadow-xs outline-none placeholder:text-[var(--muted)] focus:border-[var(--accent)]"
-            value={query}
-            onChange={(e) => setUi({ botThreadsQuery: e.currentTarget.value })}
-          />
-          {/* After the field, so native (which paints in document order) draws it on top. */}
-          <span className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]">
-            <Icon name="search" size={15} />
-          </span>
-        </label>
+        <SearchField label={t("threads.search")} value={query} onChange={(v) => setUi({ botThreadsQuery: v })} />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
         {!loaded ? (

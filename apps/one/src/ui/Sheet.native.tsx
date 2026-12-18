@@ -2,6 +2,7 @@ import { Dialog } from "one/ui"
 import { useWindowSize } from "one"
 import type { ReactNode } from "react"
 import { cn } from "./cn.ts"
+import { OverlayScope } from "./OverlayHost"
 
 /**
  * The app's modal (primitives' `Sheet`): a centered card on wide screens; on phones a bottom sheet, or the full
@@ -42,7 +43,7 @@ export function Sheet({
             className,
           )}
         >
-          {children}
+          <OverlayScope>{children}</OverlayScope>
         </Dialog.Popup>
       </Dialog.Viewport>
     </Dialog.Root>

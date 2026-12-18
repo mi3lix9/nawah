@@ -19,7 +19,17 @@ import { homeHref, navigate, roomHref } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { BotBadge, Button, cn, Icon, type IconName, Menu, type MenuItem, useToast } from "../../ui/index.ts"
+import {
+  BotBadge,
+  Button,
+  cn,
+  Icon,
+  type IconName,
+  Menu,
+  type MenuItem,
+  SearchField,
+  useToast,
+} from "../../ui/index.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar, photoKey } from "../shell/avatars.tsx"
 import { reloadGroup } from "./data.ts"
 import { RoomGlyph } from "./header.tsx"
@@ -452,18 +462,7 @@ const Members = ({
   }
   return (
     <>
-      <label className="flex h-9 items-center gap-2 rounded-lg border border-[var(--rule)] bg-[var(--bg)] px-3 text-[var(--muted)] shadow-xs focus-within:border-[var(--ink-2)] focus-within:ring-2 focus-within:ring-[var(--ring,var(--rule))]">
-        <Icon name="search" size={16} />
-        <input
-          type="search"
-          aria-label={t("searchMembers")}
-          placeholder={t("searchMembers")}
-          dir="auto"
-          className="min-w-0 flex-1 bg-transparent text-sm text-[var(--ink)] outline-none"
-          value={query}
-          onChange={(e) => setQuery(e.currentTarget.value)}
-        />
-      </label>
+      <SearchField label={t("searchMembers")} value={query} onChange={setQuery} />
       {people.length === 0 && bots.length === 0 ? (
         <p role="status" className="px-3 text-sm text-[var(--muted)]">
           {t("noMembersMatch", { query })}

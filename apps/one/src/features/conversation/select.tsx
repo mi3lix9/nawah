@@ -17,7 +17,7 @@ import { type ReactNode, useEffect, useState } from "react"
 import { getUi, openSheet, setUi, type Ui, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Icon, IconButton, useToast } from "../../ui/index.ts"
+import { Button, cn, Icon, IconButton, SearchField, useToast } from "../../ui/index.ts"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { navigate, conversationHref } from "../../app/nav.ts"
 import { RoomGlyph } from "./topbar.tsx"
@@ -236,15 +236,7 @@ export const ForwardPicker = ({ ids }: { ids: ReadonlyArray<string> }) => {
         <SenderChoice on={!hideSender} label={t("select.showNames")} onClick={() => setHideSender(false)} />
         <SenderChoice on={hideSender} label={t("select.hideNames")} onClick={() => setHideSender(true)} />
       </div>
-      <input
-        type="search"
-        aria-label={t("select.search")}
-        placeholder={t("select.search")}
-        dir="auto"
-        className="h-10 w-full rounded-md border border-[var(--rule-strong)] bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)]"
-        value={query}
-        onChange={(e) => setQuery(e.currentTarget.value)}
-      />
+      <SearchField label={t("select.search")} value={query} onChange={setQuery} className="h-10" />
       {targets.length === 0 ? (
         <p role="status" className="py-6 text-center text-sm text-[var(--muted)]">
           {t("select.none")}
