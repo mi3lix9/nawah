@@ -188,6 +188,25 @@ it.layer(TestApp, { timeout: 120_000 })("Bot guest mode", (it) => {
     }),
   )
 
+  it.effect("a guest turn sends T3 only the trigger and its quote: no thread root, no room name", () =>
+    Effect.gen(function* () {
+      const w = yield* botWorld()
+      yield* setAccess(w, "everyone")
+      const { people, rooms } = yield* groupWith(["cat", "dan"], ["warroom-77"])
+      const cid = rooms[0]!.conversationId
+      const root = yield* send(people[1]!.id, cid, "SECRET-ROOT launch codes")
+      yield* send(people[0]!.id, cid, `@${w.bot.handle} hello`, { threadRootId: root.id })
+      yield* until(
+        () => w.fake.starts().length,
+        (n) => n === 1,
+      )
+      const start = w.fake.starts()[0]!
+      const sent = JSON.stringify([start.title, start.titleSeed, start.text])
+      expect(sent).not.toContain("SECRET-ROOT")
+      expect(sent).not.toContain("warroom-77")
+    }),
+  )
+
   it.effect("mention-or-reply does not follow a thread for a Bot that isn't a member", () =>
     Effect.gen(function* () {
       const { bot, fake, cat, dan, cid } = yield* guestWorld("everyone", "mention-or-reply")
@@ -283,6 +302,25 @@ it.layer(TestApp, { timeout: 120_000 })("Bot guest mode", (it) => {
         (r) => r.type === "conversation" && r.conversation.id === chat.id,
       )
       expect(row?.type === "conversation" && row.members.guests.map((g) => g.bot.id)).toEqual([w.bot.id])
+    }),
+  )
+
+  it.effect("home rows list guests per chat: the cap is not shared by 50+ chats", () =>
+    Effect.gen(function* () {
+      const w = yield* botWorld()
+      const db = yield* sql
+      const me = yield* person("me")
+      const conversations = yield* ConversationService
+      const chats = yield* Effect.forEach(
+        Array.from({ length: 55 }, (_, i) => `u${i}`),
+        (n) => Effect.flatMap(person(n), (p) => conversations.openChat(me.id, p.id)),
+      )
+      for (const [i, c] of chats.entries())
+        yield* db`INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, guest, started_at)
+                  VALUES (${`t_g${i}`}, ${w.bot.id}, ${c.id}, 'm_x', 'completed', true, ${i})`
+      const rows = (yield* conversations.home(me.id)).flatMap((r) => (r.type === "conversation" ? [r] : []))
+      expect(rows).toHaveLength(55)
+      expect(rows.filter((r) => r.members.guests.length === 1)).toHaveLength(55)
     }),
   )
 

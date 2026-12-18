@@ -339,7 +339,6 @@ export class NawahRpcs extends RpcGroup.make(
     },
     Bot,
   ),
-  /** Owner only; null removes it. Invalid when the server has no photo bucket (S3_*). */
   /**
    * Bots I may @mention as a guest in this conversation (not its members; guest access lets me), whose handle
    * or name starts with `query` (may be empty), at most `limit` (≤ 20). For the mention picker. Members only.
@@ -353,6 +352,7 @@ export class NawahRpcs extends RpcGroup.make(
     },
     Schema.Array(BotWithStatus),
   ),
+  /** Owner only; null removes it. Invalid when the server has no photo bucket (S3_*). */
   rpc("bots.setPhoto", { botId: BotId, photo: Schema.NullOr(Photo) }, Bot),
   rpc("bots.delete", { botId: BotId }, Schema.Void),
   rpc("bots.openChat", { botId: BotId }, Conversation),

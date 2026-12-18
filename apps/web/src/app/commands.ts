@@ -1049,18 +1049,28 @@ export const SaveMembersOpen = Command.make("SaveMembersOpen", { args: { open: S
   }),
 )
 
+let latestGuestSearch = 0
+
 /** Guest Bots I may @mention here for the query being typed; failures just leave the picker to members. */
 export const SearchGuests = Command.make(
   "SearchGuests",
   { args: { conversationId: Id, query: Schema.String } },
-  ({ conversationId, query }) =>
-    Effect.sleep("150 millis").pipe(
-      Effect.andThen(call("bots.guests", { conversationId: conversationId as never, query, limit: 5 })),
-      Effect.match({
-        onSuccess: (bots) => Message.LoadedGuests({ conversationId, query, bots }),
-        onFailure: () => Message.Ignored(),
-      }),
-    ),
+  ({ conversationId, query }) => {
+    const mine = ++latestGuestSearch
+    return Effect.sleep("150 millis").pipe(
+      // Debounce: a newer keystroke started meanwhile, so this one never calls.
+      Effect.andThen(() =>
+        latestGuestSearch !== mine
+          ? Effect.succeed(Message.Ignored())
+          : call("bots.guests", { conversationId: conversationId as never, query, limit: 5 }).pipe(
+              Effect.match({
+                onSuccess: (bots) => Message.LoadedGuests({ conversationId, query, bots }),
+                onFailure: () => Message.Ignored(),
+              }),
+            ),
+      ),
+    )
+  },
 )
 
 export const SearchMessages = Command.make(

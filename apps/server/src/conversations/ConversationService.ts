@@ -152,14 +152,16 @@ export class ConversationService extends Context.Service<
         return { people: persons, bots, guests: [] } satisfies ConversationMembers
       })
 
-      /** Bots that answered in each conversation as guests and are not members, at most 50 rows in all. */
+      /** Bots that answered in each conversation as guests and are not members, the first 20 by id per conversation. */
       const guestsOf = Effect.fn("ConversationService.guestsOf")(function* (conversationIds: ReadonlyArray<string>) {
         if (conversationIds.length === 0) return new Map<string, ConversationMembers["guests"]>()
         const rows = yield* sql<{ conversationId: string; botId: string }>`
-          SELECT DISTINCT t.conversation_id, t.bot_id FROM bot_turns t
-          WHERE t.guest AND ${sql.in("t.conversation_id", conversationIds)}
-            AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = t.conversation_id AND p.member_id = t.bot_id)
-          LIMIT 50`.pipe(Effect.orDie)
+          SELECT conversation_id, bot_id FROM (
+            SELECT g.conversation_id, g.bot_id, row_number() OVER (PARTITION BY g.conversation_id ORDER BY g.bot_id) AS n
+            FROM (SELECT DISTINCT t.conversation_id, t.bot_id FROM bot_turns t
+                  WHERE t.guest AND ${sql.in("t.conversation_id", conversationIds)}
+                    AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = t.conversation_id AND p.member_id = t.bot_id)) g
+          ) x WHERE n <= 20 ORDER BY conversation_id, bot_id`.pipe(Effect.orDie)
         const bots = yield* loadBots(
           sql,
           rows.map((r) => r.botId),

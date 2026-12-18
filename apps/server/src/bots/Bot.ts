@@ -153,8 +153,11 @@ export const BotEntityLayer = Bot.toLayer(
         FROM messages m LEFT JOIN accounts a ON a.id = m.author_id
         WHERE m.id = ${run.triggerMessageId}`
       const botChat = conv?.kind === "bot-chat"
-      const [root] = yield* sql<{ body: string }>`
-        SELECT CASE WHEN kind = 'bot-html' THEN COALESCE(ref, '') ELSE body END AS body FROM messages WHERE id = ${run.threadRootId ?? run.triggerMessageId}`
+      // A guest sends T3 nothing beyond the trigger and its quote: not the thread root, not the room's name.
+      const [root] = run.guest
+        ? [trigger]
+        : yield* sql<{ body: string }>`
+            SELECT CASE WHEN kind = 'bot-html' THEN COALESCE(ref, '') ELSE body END AS body FROM messages WHERE id = ${run.threadRootId ?? run.triggerMessageId}`
       const snippet = (root?.body ?? "").replace(/\s+/g, " ").trim().slice(0, 60)
       let context: ReadonlyArray<Line> = []
       if (run.guest && trigger) {
@@ -193,7 +196,7 @@ export const BotEntityLayer = Bot.toLayer(
               WHERE bot_id = ${botId} AND conversation_id = ${run.conversationId}
                 AND thread_root_id = ${run.threadRootId} AND t3_thread_id IS NOT NULL
               ORDER BY id DESC LIMIT 1`
-      const where = conv?.roomName ? `#${conv.roomName} · ` : ""
+      const where = conv?.roomName && !run.guest ? `#${conv.roomName} · ` : ""
       return {
         bot,
         t3ThreadId: (thread?.t3ThreadId ?? null) as T3ThreadId | null,
