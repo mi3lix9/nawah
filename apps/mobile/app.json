@@ -3,7 +3,7 @@
     "name": "Nawah",
     "slug": "nawah",
     "version": "0.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "scheme": "nawah",
     "userInterfaceStyle": "automatic",

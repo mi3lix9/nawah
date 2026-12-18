@@ -43,11 +43,12 @@ import {
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
+import { Wallpaper } from "../../components/wallpaper.tsx"
 import { Sheet } from "../../components/sheet.tsx"
 import { toast } from "../../components/toast.tsx"
 import { Avatar, Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
-import { useColors, useLook } from "../../theme.ts"
+import { useColors } from "../../theme.ts"
 import { type Editing, Composer } from "./composer.tsx"
 import { threadHref, useActions, useConversation, useThread } from "./hooks.ts"
 import { forwardRequest, selectionStore, usePending, useSelection } from "./local.ts"
@@ -487,17 +488,6 @@ export const NeedsYouStrip = ({ bot }: { bot: BotWithStatus }) => {
           <Text style={{ color: c.warnInk, fontWeight: "600", fontSize: 14 }}>{t("body.review")}</Text>
         </Pressable>
       ) : null}
-    </View>
-  )
-}
-
-/** The theme's wallpaper behind a conversation, else the page color. */
-const Wallpaper = ({ children }: { children: ReactNode }) => {
-  const { colors, wallpaper } = useLook()
-  return (
-    <View style={[s.flex, { backgroundColor: colors.bg }]}>
-      {wallpaper ? <LinearGradient {...wallpaper} style={StyleSheet.absoluteFill} /> : null}
-      {children}
     </View>
   )
 }

@@ -1,5 +1,6 @@
 import { Stack } from "expo-router"
 import { StatusBar } from "expo-status-bar"
+import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { useEffect, useState } from "react"
 import { AccountsProvider, useAccounts } from "../accounts/provider.tsx"
 import { SessionProvider } from "../bridge/provider.tsx"
@@ -113,12 +114,14 @@ export default function RootLayout() {
   useEffect(() => void startLocale().finally(() => setReady(true)), [])
   if (!ready) return null
   return (
-    <AccountsProvider>
-      <SessionProvider>
-        <StatusBar style="auto" />
-        <Routes />
-        <Toaster />
-      </SessionProvider>
-    </AccountsProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <AccountsProvider>
+        <SessionProvider>
+          <StatusBar style="auto" />
+          <Routes />
+          <Toaster />
+        </SessionProvider>
+      </AccountsProvider>
+    </GestureHandlerRootView>
   )
 }
