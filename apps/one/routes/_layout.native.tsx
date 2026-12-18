@@ -5,6 +5,7 @@ import { Stack } from "one"
 import { useAppearance } from "../src/app/appearance.ts"
 import { Gate } from "../src/app/Gate.tsx"
 import { ToastHost } from "../src/ui/index.ts"
+import { ThemeContext } from "../src/ui/theme.ts"
 import { OverlayHost } from "../src/ui/OverlayHost"
 import { SheetHost } from "../src/features/group/SheetHost.tsx"
 import { t } from "../src/i18n.ts"
@@ -18,23 +19,25 @@ export default function RootLayout() {
       className="flex h-full flex-1 flex-col bg-[var(--bg)] text-[var(--ink)]"
       style={{ ...vars, colorScheme: scheme }}
     >
-      <ToastHost>
-        <SessionProvider>
-          <Gate>
-            {/* Android draws a header only when asked; its bar takes the page's --bg (tokens.css), as a hex. */}
-            <Stack
-              screenOptions={{
-                headerShown: true,
-                headerStyle: { backgroundColor: scheme === "dark" ? "#0a0a0a" : "#ffffff" },
-              }}
-            >
-              <Stack.Screen name="settings/[page]" options={{ title: t("tabs.settings") }} />
-            </Stack>
-            <SheetHost />
-          </Gate>
-          <OverlayHost />
-        </SessionProvider>
-      </ToastHost>
+      <ThemeContext value={{ style: { ...vars, colorScheme: scheme }, attrs: { ...attrs } }}>
+        <ToastHost>
+          <SessionProvider>
+            <Gate>
+              {/* Android draws a header only when asked; its bar takes the page's --bg (tokens.css), as a hex. */}
+              <Stack
+                screenOptions={{
+                  headerShown: true,
+                  headerStyle: { backgroundColor: scheme === "dark" ? "#0a0a0a" : "#ffffff" },
+                }}
+              >
+                <Stack.Screen name="settings/[page]" options={{ title: t("tabs.settings") }} />
+              </Stack>
+              <SheetHost />
+            </Gate>
+            <OverlayHost />
+          </SessionProvider>
+        </ToastHost>
+      </ThemeContext>
     </div>
   )
 }

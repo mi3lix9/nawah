@@ -333,8 +333,15 @@ export const AuthView = () => {
             role="group"
             aria-label={t("onboard.step", { n: a.slide + 1, total: STORY_SLIDES })}
           >
-            {/* The animation on a light tile, so its baked-in colours read in dark mode too. */}
-            <div className={cn("rounded-[28px] bg-[#f4f4f5] p-3 transition-opacity", a.paused && "opacity-85")}>
+            {/* The web's animation sits on a light tile so its baked-in colours read in dark mode; native draws an icon
+                in the theme's colours instead, so its tile follows the theme. */}
+            <div
+              className={cn(
+                "rounded-[28px] p-3 transition-opacity",
+                process.env.ONE_PLATFORM === "web" ? "bg-[#f4f4f5]" : "bg-[var(--surface-2)]",
+                a.paused && "opacity-85",
+              )}
+            >
               <Lottie
                 name={LOTTIES[a.slide]!}
                 loop
