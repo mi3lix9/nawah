@@ -219,8 +219,8 @@ describe("Thread panel width", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const m = withThread(root, [])
-      // 1000 − 72 rail − 360 main leaves 568, so a remembered 900 shows clamped; it stays in the model.
-      ackComposers(s, { ...m, windowWidth: 1000, ui: { ...m.ui, threadWidth: 900 } })
+      // 1268 − 340 list − 360 main leaves 568, so a remembered 900 shows clamped; it stays in the model.
+      ackComposers(s, { ...m, windowWidth: 1268, ui: { ...m.ui, threadWidth: 900 } })
       s.expect(HtmlLocator.role("complementary", { name: "Thread" })).toHaveAttribute("style", /width: ?568px/)
       s.expect(HtmlLocator.role("separator", { name: "Resize the thread" })).toHaveAttribute("aria-valuenow", "568")
     }),

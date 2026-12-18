@@ -4,6 +4,8 @@ import { Effect } from "effect"
 import { Locator } from "effect/ui/testing"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { App } from "../app/App.ts"
+import * as C from "../app/commands.ts"
+import { Message } from "../app/messages.ts"
 import { initialModel, type Model } from "../app/model.ts"
 import { AppRoute } from "../app/route.ts"
 import { ackComposers } from "../features/conversation/editor.testing.ts"
@@ -62,16 +64,24 @@ describe("the Group card", () => {
     }),
   )
 
-  it.effect("the chat list is icons only beside the rooms, even when pinned; its toggle opens it here only", () =>
+  it.effect("the chat list sits beside the rooms; closed, only the rooms show and their header reopens it", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
-      const m = signedIn()
-      s.given({ ...m, ui: { ...m.ui, listPinned: true } })
-      s.expect(Locator.attr("data-rail", "collapsed")).toExist()
-      s.click(HtmlLocator.role("button", { name: "Keep the chat list open (⌘B)" }))
-      s.expect(Locator.attr("data-rail", "open")).toExist()
-      s.click(HtmlLocator.role("button", { name: "Shrink the chat list when a page opens (⌘B)" }))
-      s.expect(Locator.attr("data-rail", "collapsed")).toExist()
+      s.given(signedIn())
+      const list = Locator.attr("data-pane", "list")
+      const rooms = Locator.attr("data-pane", "rooms")
+      s.expect(list).toExist()
+      s.expect(rooms).toExist()
+      s.click(HtmlLocator.role("button", { name: "Hide the chat list (⌘B)" }))
+      s.expectExact(C.SaveListPinned.make({ pinned: false })).resolve(C.SaveListPinned, Message.Ignored())
+      s.expect(list).toBeAbsent()
+      s.expect(rooms).toExist()
+      // The card (rooms column) is the first pane, not the main one.
+      s.expect(Locator.and(Locator.attr("data-pane", "main"), Locator.attr("data-list-closed"))).toBeAbsent()
+      const card = Locator.and(Locator.className("group-card"), Locator.attr("data-list-closed"))
+      s.click(Locator.inside(card, HtmlLocator.role("button", { name: "Show the chat list (⌘B)" })))
+      s.expectExact(C.SaveListPinned.make({ pinned: true })).resolve(C.SaveListPinned, Message.Ignored())
+      s.expect(list).toExist()
     }),
   )
 

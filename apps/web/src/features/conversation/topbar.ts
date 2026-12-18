@@ -69,6 +69,7 @@ export const TopBar = <
       end === null ? "max-md:grid-cols-[auto_minmax(0,1fr)]" : "max-md:grid-cols-[auto_minmax(0,1fr)_auto]",
     )
     .children(
+      OpenListButton(h),
       back,
       // On a phone the title and actions join into one capsule; Back stays its own. On desktop the wrapper is
       // `display: contents`, so the two capsules float apart as before.
@@ -92,6 +93,23 @@ export const TopBar = <
         ),
       end,
     )
+
+/**
+ * Brings the closed chat list back (⌘B). Hidden (styles.css `.open-list`) unless the first pane on screen is marked
+ * `data-list-closed`: a round capsule in a top bar, or a plain icon button in a column's header.
+ */
+export const OpenListButton = (h: H, look: "pill" | "plain" = "pill", hides = true) =>
+  h.button
+    .attrs({ type: "button", "aria-label": t("pinList"), title: t("pinList"), "data-open-list": "" })
+    .class(
+      hides ? "open-list" : "inline-flex",
+      "shrink-0 items-center justify-center",
+      look === "pill"
+        ? "glass-pill w-12"
+        : "h-9 w-9 rounded-md text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
+    )
+    .on("click", Message.ToggledListPinned())
+    .children(Icon(h, "sidebar", 18))
 
 /** Back to `href`, a round capsule of its own on a phone. */
 export const BackPill = (h: H, href: string) =>

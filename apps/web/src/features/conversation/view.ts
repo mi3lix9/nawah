@@ -60,7 +60,7 @@ import { type EditorEvent, LiveEditor } from "./editor.ts"
 import { MembersButton } from "./members.ts"
 import { SearchField } from "./search.ts"
 import { activeSelection, CheckCircle, SelectBar } from "./select.ts"
-import { BackPill, ChatTitle, RoomCrumbs, ThreadCrumb, TopBar } from "./topbar.ts"
+import { BackPill, ChatTitle, OpenListButton, RoomCrumbs, ThreadCrumb, TopBar } from "./topbar.ts"
 import { BotChatHeader } from "../bot/chat.ts"
 import { Swipe } from "../../platform/swipe.ts"
 import { Markdown, mentionedHandles } from "./markdown.ts"
@@ -1371,5 +1371,10 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
 
 export const EmptyPane = (h: H) =>
   h.div
-    .class("flex flex-1 flex-col items-center justify-center gap-2 text-center text-[var(--muted)]")
-    .children(Icon(h, "chat", 40), h.p.class("text-sm").children(t("pickChat")))
+    .class("flex flex-1 flex-col")
+    .children(
+      h.div.class("open-list p-2 ps-3").children(OpenListButton(h, "pill", false)),
+      h.div
+        .class("flex flex-1 flex-col items-center justify-center gap-2 text-center text-[var(--muted)]")
+        .children(Icon(h, "chat", 40), h.p.class("text-sm").children(t("pickChat"))),
+    )

@@ -1,6 +1,5 @@
 // Port of apps/web/src/shell/HomeList.ts: the chat list (search, filter, rows, New, me) and the phone's bottom bar.
-// One layout, pinned or not: the rail is this same list narrowed to its first column (toggle, New, avatars), and its
-// peek widens it in place (styles in app.css: .side-row, .rail-pill, .rail-fade, .rail-only).
+// Desktop: one layout, open or closed to nothing (the Shell); its button is ./SidebarToggle.tsx.
 import {
   homeRowPreview,
   homeRowTitle,
@@ -20,7 +19,6 @@ import {
   conversationHref,
   groupHref,
   homeHref,
-  multiRoomGroup,
   navigate,
   openConversationId,
   settingsHref,
@@ -28,7 +26,7 @@ import {
   useAppRoute,
 } from "../../app/nav.ts"
 import { LIST_KINDS, type ListKind, ofKind } from "../../app/select.ts"
-import { openSheet, setUi, useUi } from "../../app/ui.ts"
+import { openSheet, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
@@ -41,14 +39,14 @@ import {
   Icon,
   IconButton,
   Menu,
-  Tooltip,
   useToast,
 } from "../../ui/index.ts"
 import { menuPopupClass } from "../../ui/Menu.tsx"
 import { SearchField } from "../../ui/SearchField.tsx"
 import { AccountFooter } from "./AccountMenu.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar } from "./avatars.tsx"
-import { absoluteHref, useListShortcut, useSwipeToEnd } from "./platform.ts"
+import { absoluteHref, useSwipeToEnd } from "./platform.ts"
+import { SidebarToggle } from "./SidebarToggle.tsx"
 
 const AVATAR = 40
 
@@ -157,18 +155,10 @@ const Row = ({ row, active, mobile }: { row: HomeRow; active: boolean; mobile: b
             data-unread={unread ? "" : undefined}
             className="side-row relative mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5"
           >
-            <span aria-hidden="true" className="rail-pill" />
-            <span className="relative shrink-0">
+            <span className="shrink-0">
               <RowAvatar row={row} />
-              {/* On the rail the badges hide: unread shows as the edge pill, a mention as a dot on the avatar. */}
-              {row.mentioned ? (
-                <span
-                  aria-hidden="true"
-                  className="rail-only absolute -top-0.5 -inset-e-0.5 h-3 w-3 rounded-full bg-[var(--mention)] ring-2 ring-[var(--surface)]"
-                />
-              ) : null}
             </span>
-            <div className="rail-fade min-w-0 flex-1">
+            <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <span dir="auto" className={cn("truncate text-sm", unread ? "font-semibold" : "font-medium")}>
                   {title}
@@ -208,24 +198,6 @@ const Row = ({ row, active, mobile }: { row: HomeRow; active: boolean; mobile: b
     </li>
   )
 }
-
-/** Keeps the chat list open, or lets it shrink to its rail when a page opens (⌘B). A multi-room Group has its own. */
-const PinToggle = ({ open, toggle }: { open: boolean; toggle: () => void }) => (
-  <Tooltip label={open ? t("unpinList") : t("pinList")} side="bottom">
-    <button
-      type="button"
-      aria-label={open ? t("unpinList") : t("pinList")}
-      aria-pressed={open}
-      onClick={toggle}
-      className={cn(
-        "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-[var(--hover)]",
-        open ? "text-[var(--ink)]" : "text-[var(--muted)]",
-      )}
-    >
-      <Icon name="sidebar" size={18} />
-    </button>
-  </Tooltip>
-)
 
 /** Inside the search pill, at its end: which chats to show (All, Unread, Mentions, People, Groups, Bots). Lit while
  *  one is picked. Android draws the kit's menu card. */
@@ -288,35 +260,26 @@ const NewRow = () => (
     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--rule)] bg-[var(--surface-2)] text-[var(--ink)]">
       <Icon name="compose" size={18} />
     </span>
-    <span className="rail-fade truncate text-sm font-semibold">{t("newChat")}</span>
+    <span className="truncate text-sm font-semibold">{t("newChat")}</span>
   </button>
 )
 
-/** `rail`: the collapsed list (avatars only) on a wide screen. */
-export const HomeList = ({ rail }: { rail: boolean }) => {
+export const HomeList = () => {
   const { store, connection } = useSessionState()
   const route = useAppRoute()
   const mobile = useMobile()
   const [query, setQuery] = useState("")
   const [kind, setKind] = useState<ListKind>("all")
-  const group = multiRoomGroup(route, store)
-  const keptOpen = useUi((u) => (group ? u.groupListOpen : u.listPinned))
-  const toggle = () => setUi((u) => (group ? { groupListOpen: !u.groupListOpen } : { listPinned: !u.listPinned }))
-  useListShortcut(toggle)
   const open = openConversationId(route, store, mobile)
   const q = query.trim().toLowerCase()
-  // The rail has no filter control, so it shows every chat.
-  const rows = store.home.filter(
-    (r) => (rail || ofKind(r, kind)) && (q === "" || homeRowTitle(r).toLowerCase().includes(q)),
-  )
+  const rows = store.home.filter((r) => ofKind(r, kind) && (q === "" || homeRowTitle(r).toLowerCase().includes(q)))
   const isActive = (row: HomeRow) =>
     row.type === "group"
       ? (route._tag === "Group" || route._tag === "Room") && route.groupId === row.group.id
       : open === row.conversation.id
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {/* Top: the toggle, then search and its filter (no title: the list names itself). On the rail only the toggle
-          shows; the peek fades the search in beside it. */}
+      {/* Top: the toggle, then search and its filter (no title: the list names itself). */}
       {mobile ? (
         // Phone: Telegram's top bar. A big accent title with New at the end, then a pill search holding the filter.
         <header
@@ -347,29 +310,24 @@ export const HomeList = ({ rail }: { rail: boolean }) => {
         </header>
       ) : (
         <header className="list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3">
-          <PinToggle open={keptOpen} toggle={toggle} />
-          <div className="rail-fade flex min-w-0 flex-1 items-center gap-2">
-            <SearchField
-              label={t("home.find")}
-              value={query}
-              onChange={setQuery}
-              className="flex-1"
-              trailing={<FilterButton kind={kind} pick={setKind} />}
-            />
-          </div>
+          <SidebarToggle />
+          <SearchField
+            label={t("home.find")}
+            value={query}
+            onChange={setQuery}
+            className="min-w-0 flex-1"
+            trailing={<FilterButton kind={kind} pick={setKind} />}
+          />
         </header>
       )}
       {connection === "offline" ? (
-        <p
-          role="status"
-          className="rail-fade mx-3 mb-2 rounded-md bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]"
-        >
+        <p role="status" className="mx-3 mb-2 rounded-md bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]">
           {t("home.reconnecting")}
         </p>
       ) : null}
       <nav aria-label={t("tabs.chats")} className="min-h-0 flex-1 overflow-y-auto pb-2">
         {rows.length === 0 ? (
-          <p className="rail-fade px-6 py-10 text-center text-sm text-[var(--muted)]">
+          <p className="px-6 py-10 text-center text-sm text-[var(--muted)]">
             {store.home.length === 0 ? t("home.empty") : t("home.noMatch")}
           </p>
         ) : (

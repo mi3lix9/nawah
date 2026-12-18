@@ -24,6 +24,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Badge, cn, ContextMenu, type ContextMenuItem, Icon, IconButton, useToast } from "../../ui/index.ts"
 import { GroupAvatar } from "./avatars.tsx"
 import { absoluteHref } from "./platform.ts"
+import { SidebarToggle } from "./SidebarToggle.tsx"
 
 const SIDEBAR_THREADS = 5
 /** The sidebar's page per Room: enough to say "N more" exactly up to 20. */
@@ -358,6 +359,7 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   const settings = () => openSheet({ _tag: "GroupSettings", groupId: view.group.id })
   return (
     <header className="flex shrink-0 items-center gap-1 px-3 pt-3 pb-2 max-md:border-b max-md:border-[var(--rule)] max-md:pb-3">
+      <SidebarToggle reopen className="-ms-1" />
       {/* iOS: the stack header has Back. */}
       {process.env.ONE_PLATFORM === "web" ? (
         <Link href={homeHref} asChild>

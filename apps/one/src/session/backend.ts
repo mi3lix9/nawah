@@ -9,6 +9,9 @@ import { localTokens, readPref, writePref } from "./storage.ts"
 /** The person can change the server here (no page origin to stick to). */
 export const pickable = true
 
+/** Demo data is for development builds (ONE_PUBLIC_NAWAH_FAKE=1) only: production offers its server and any other. */
+export const demoAllowed = process.env.ONE_PUBLIC_NAWAH_FAKE === "1"
+
 const envServer = (): Server | null => {
   const url = process.env.ONE_PUBLIC_NAWAH_URL?.replace(/\/+$/, "")
   if (url) return { kind: "real", url, name: null }
@@ -17,7 +20,7 @@ const envServer = (): Server | null => {
 
 export const savedServer = (): Server | null => {
   const v = readPref("server")
-  if (v === "demo") return demo
+  if (v === "demo") return demoAllowed ? demo : envServer()
   try {
     const s = JSON.parse(v ?? "null") as { url?: unknown; name?: unknown } | null
     if (s && typeof s.url === "string")

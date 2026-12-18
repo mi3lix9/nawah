@@ -26,6 +26,7 @@ import { scrollToId } from "../conversation/reveal.ts"
 import { BackPill, ChatTitle, ThreadCrumb, TopBar } from "../conversation/topbar.tsx"
 import { useOpenThreadName } from "../conversation/Header.tsx"
 import { BotAvatar } from "../shell/avatars.tsx"
+import { SidebarToggle } from "../shell/SidebarToggle.tsx"
 import { findRoot, loadThreads } from "../thread/actions.ts"
 import { ThreadPanel } from "../thread/ThreadPanel.tsx"
 import { ThreadContextMenu, ThreadMenuButton } from "../thread/threads.tsx"
@@ -254,7 +255,8 @@ export const BotThreadsSidebar = ({ conversationId }: { conversationId: string }
   if (!b) return null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center px-4 pt-3 pb-3">
+      <header className="flex items-center gap-2 px-4 pt-3 pb-3">
+        <SidebarToggle reopen className="-ms-2" />
         <BotTitle bot={b} size={36} />
       </header>
       <BotThreadList conversationId={conversationId} />

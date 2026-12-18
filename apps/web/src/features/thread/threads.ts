@@ -89,11 +89,14 @@ export const ThreadsPopover = (h: H, model: Model, conversationId: string, roomN
   const p = model.ui.threadsPanel
   if (!p || p.conversationId !== conversationId) return null
   const loaded = model.store.threadLists[conversationId] !== undefined
-  const rows = threadsOf(model, conversationId, p.closed, p.query)
+  // A Bot chat's threads are never closed: no Active / Closed tabs there, just every thread.
+  const bot = model.store.conversations[conversationId]?.conversation.kind === "bot-chat"
+  const closed = !bot && p.closed
+  const rows = threadsOf(model, conversationId, closed, p.query)
   const empty =
     p.query.trim() !== ""
       ? t("threads.noMatch", { query: p.query.trim() })
-      : p.closed
+      : closed
         ? t("threads.noneClosed")
         : t("threads.none")
   const tab = (closed: boolean, label: string) =>
@@ -134,10 +137,12 @@ export const ThreadsPopover = (h: H, model: Model, conversationId: string, roomN
             .on("click", Message.ClosedThreadsPanel()),
         ),
         h.div.class("flex flex-col gap-2 border-b border-[var(--rule)] p-3").children(
-          h.div
-            .attr("role", "tablist")
-            .class("flex gap-1 rounded-lg bg-[var(--surface-2)] p-1")
-            .children(tab(false, t("threads.active")), tab(true, t("threads.closed"))),
+          bot
+            ? null
+            : h.div
+                .attr("role", "tablist")
+                .class("flex gap-1 rounded-lg bg-[var(--surface-2)] p-1")
+                .children(tab(false, t("threads.active")), tab(true, t("threads.closed"))),
           h.label.class("relative block").children(
             h.span
               .class("pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]")

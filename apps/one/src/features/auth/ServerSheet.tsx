@@ -4,6 +4,7 @@ import { probeServer } from "@nawah/client"
 import { Cause, Effect, Exit, Option } from "effect"
 import { useState } from "react"
 import { t } from "../../i18n.ts"
+import { demoAllowed } from "../../session/backend.ts"
 import { useAuth } from "../../session/provider.tsx"
 import { demo, hostOf, type Server } from "../../session/server.ts"
 import { Button, cn, Icon, Input, Sheet } from "../../ui/index.ts"
@@ -61,14 +62,13 @@ export const ServerSheet = ({ open, onClose }: { open: boolean; onClose: () => v
       >
         <div>
           <h2 className="text-lg font-semibold">{current ? t("server.change") : t("server.choose")}</h2>
-          <p className="mt-1 text-sm text-[var(--muted)]">{t("server.sub")}</p>
+          <p className="mt-1 text-sm text-[var(--muted)]">{demoAllowed ? t("server.sub") : t("server.subReal")}</p>
         </div>
         <label className="flex flex-col gap-1.5 text-sm font-medium">
           {t("server.address")}
           <Input
             aria-label={t("server.address")}
             aria-invalid={error ? "true" : "false"}
-            dir="ltr"
             inputMode="url"
             autoCapitalize="none"
             autoCorrect="off"
@@ -91,21 +91,25 @@ export const ServerSheet = ({ open, onClose }: { open: boolean; onClose: () => v
           {busy ? t("server.checking") : t("server.connect")}
         </Button>
         {signedIn ? <p className="-mt-2 text-xs text-[var(--muted)]">{t("server.signsOut")}</p> : null}
-        <div className="flex items-center gap-3 text-xs text-[var(--muted)]" aria-hidden="true">
-          <span className="h-px flex-1 bg-[var(--rule)]" />
-          {t("server.or")}
-          <span className="h-px flex-1 bg-[var(--rule)]" />
-        </div>
-        <Button
-          variant="secondary"
-          className="h-11"
-          disabled={busy || current?.kind === "demo"}
-          onClick={() => void use(demo)}
-        >
-          {current?.kind === "demo" ? <Icon name="check" size={16} /> : null}
-          {t("server.useDemo")}
-        </Button>
-        <p className="-mt-2 text-center text-xs text-[var(--muted)]">{t("server.demoAbout")}</p>
+        {demoAllowed ? (
+          <>
+            <div className="flex items-center gap-3 text-xs text-[var(--muted)]" aria-hidden="true">
+              <span className="h-px flex-1 bg-[var(--rule)]" />
+              {t("server.or")}
+              <span className="h-px flex-1 bg-[var(--rule)]" />
+            </div>
+            <Button
+              variant="secondary"
+              className="h-11"
+              disabled={busy || current?.kind === "demo"}
+              onClick={() => void use(demo)}
+            >
+              {current?.kind === "demo" ? <Icon name="check" size={16} /> : null}
+              {t("server.useDemo")}
+            </Button>
+            <p className="-mt-2 text-center text-xs text-[var(--muted)]">{t("server.demoAbout")}</p>
+          </>
+        ) : null}
       </form>
     </Sheet>
   )

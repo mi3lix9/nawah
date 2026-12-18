@@ -40,27 +40,24 @@ export {
   type Who,
 } from "@nawah/client"
 
-/** The open Group shows its rooms sidebar (the list width less the rail) once it has 2+ rooms. */
+/** The open Group shows its rooms column once it has 2+ rooms. */
 export const roomsShown = (model: Model) => {
   const route = model.route
   const group = route._tag === "Group" || route._tag === "Room" ? model.store.groups[route.params.groupId] : undefined
   return group !== undefined && orderedRooms(group).length > 1 ? group : undefined
 }
 
-/** The chat list's rail: avatars only, centered (8 + 8 + 40 + 8 + 8), Discord's width. */
-export const RAIL_WIDTH = 72
+/** The rooms (or Bot threads, Settings) column beside the chat list (desktop). */
+export const COLUMN_WIDTH = 280
 
-/** Whether the chat list is kept open here: a multi-room Group has its own toggle, closed by default. */
-export const listKeptOpen = (model: Model) => (roomsShown(model) ? model.ui.groupListOpen : model.ui.listPinned)
+/** Whether the chat list shows: always on a phone (its own screen); on a wide screen unless closed (⌘B). */
+export const listOpen = (model: Model) => model.mobile || model.ui.listPinned
 
-/** On a wide screen the chat list shrinks to its rail whenever a page other than the list itself is open, unless kept open. */
-export const listCollapsed = (model: Model) => !model.mobile && !listKeptOpen(model) && model.route._tag !== "Home"
+/** The width the chat list takes in the layout: all of it, or none when closed. */
+export const listShownWidth = (model: Model) => (listOpen(model) ? model.ui.listWidth : 0)
 
-/** The width the chat list takes in the layout. */
-export const listShownWidth = (model: Model) => (listCollapsed(model) ? RAIL_WIDTH : model.ui.listWidth)
-
-/** The rooms (or Bot threads, Settings) column beside the rail: rail + column = the pinned list's width. */
-export const roomsWidth = (model: Model) => (roomsShown(model) ? model.ui.listWidth - RAIL_WIDTH : 0)
+/** The rooms column beside the chat list, when a multi-room Group is open. */
+export const roomsWidth = (model: Model) => (roomsShown(model) ? COLUMN_WIDTH : 0)
 
 /** The thread panel's width: at least 320 px, at most what leaves the main pane 360 px beside the list and rooms. */
 export const fitThreadWidth = (model: Model, width: number) => {

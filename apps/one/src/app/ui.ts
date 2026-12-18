@@ -57,9 +57,8 @@ export interface Ui {
   } | null
   /** Persisted per device (`nawah.<key>` in localStorage). */
   readonly listWidth: number
-  readonly listPinned: boolean
-  /** The chat list kept open beside a multi-room Group's rooms (this session only; closed by default). */
-  readonly groupListOpen: boolean
+  /** The chat list (desktop): open, or closed to nothing with its button in the next header. Open by default. */
+  readonly listOpen: boolean
   readonly membersOpen: boolean
   readonly recentEmoji: ReadonlyArray<string>
   readonly theme: ThemeMode
@@ -127,8 +126,7 @@ let state: Ui = {
   threadRootId: null,
   selecting: null,
   listWidth: Number(readPref("listWidth")) || 340,
-  listPinned: readPref("listPinned") === "1",
-  groupListOpen: false,
+  listOpen: readPref("listOpen") !== "0",
   membersOpen: readPref("membersOpen") !== "0",
   recentEmoji: parseRecent(readPref("emoji.recent")),
   theme: themePref === "light" || themePref === "dark" ? themePref : "system",
@@ -156,7 +154,7 @@ let state: Ui = {
 const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => string | null] } = {
   listWidth: ["listWidth", String],
   threadWidth: ["threadWidth", String],
-  listPinned: ["listPinned", (v) => (v ? "1" : "0")],
+  listOpen: ["listOpen", (v) => (v ? "1" : "0")],
   membersOpen: ["membersOpen", (v) => (v ? "1" : "0")],
   recentEmoji: ["emoji.recent", (v) => JSON.stringify(v)],
   theme: ["theme", (v) => v],

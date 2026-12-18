@@ -20,6 +20,9 @@ const fake = query.has("fake") || process.env.ONE_PUBLIC_NAWAH_FAKE === "1"
 
 export const pickable = false
 
+/** The server sheet never shows on the web (its server is the page origin); `?fake=1` is the web's demo. */
+export const demoAllowed = false
+
 export const savedServer = (): Server | null =>
   fake ? demo : { kind: "real", url: parseServerUrl(process.env.ONE_PUBLIC_NAWAH_URL) ?? location.origin, name: null }
 

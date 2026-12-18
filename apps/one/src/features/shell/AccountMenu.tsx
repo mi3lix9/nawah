@@ -1,5 +1,5 @@
 // Port of apps/web/src/shell/AccountMenu.ts: the bottom of the chat list (me, my status) and the account menu
-// (status, Do not disturb, Profile, Settings, Sign out), shadcn's NavUser. The rail shows the avatar alone.
+// (status, Do not disturb, Profile, Settings, Sign out), shadcn's NavUser.
 import { timeLabel } from "@nawah/client"
 import type { PersonWithStatus } from "@nawah/contracts"
 import { dotLabel } from "@nawah/ui/names"
@@ -134,7 +134,7 @@ export const AccountFooter = () => {
       )}
     >
       <PersonAvatar person={me.person} size={40} dot={st.dnd ? "dnd" : st.presence} />
-      <span className="rail-fade min-w-0 flex-1 leading-tight">
+      <span className="min-w-0 flex-1 leading-tight">
         <span dir="auto" className="block truncate text-sm font-semibold">
           {me.person.displayName}
         </span>
@@ -142,7 +142,7 @@ export const AccountFooter = () => {
           {line}
         </span>
       </span>
-      <span className="rail-fade shrink-0 text-[var(--muted)]">
+      <span className="shrink-0 text-[var(--muted)]">
         <Icon name="chevronsUpDown" size={16} />
       </span>
     </button>
