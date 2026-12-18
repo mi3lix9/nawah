@@ -132,7 +132,7 @@ export const Markdown = (p: { blocks: ReadonlyArray<Block>; tone: Tone; handles:
 const s = StyleSheet.create({
   body: { gap: 6 },
   flex: { flexShrink: 1, minWidth: 0, gap: 4 },
-  text: { fontSize: 15, lineHeight: 22 },
+  text: { fontSize: 15, lineHeight: 24 },
   strong: { fontWeight: "700" },
   em: { fontStyle: "italic" },
   del: { textDecorationLine: "line-through" },

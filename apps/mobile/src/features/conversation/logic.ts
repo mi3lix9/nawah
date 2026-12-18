@@ -33,12 +33,22 @@ export interface Pending {
   readonly alsoSentToRoom: boolean
   readonly replyToId?: string | null
   readonly failed: boolean
+  /** When I sent it (ms). */
+  readonly at: number
 }
 
 export type Row =
   | { readonly type: "day"; readonly key: string; readonly label: string }
   | { readonly type: "new"; readonly key: string; readonly count: number }
-  | { readonly type: "message"; readonly key: string; readonly message: Message; readonly grouped: boolean }
+  | {
+      readonly type: "message"
+      readonly key: string
+      readonly message: Message
+      /** Continues the run above: no name. */
+      readonly grouped: boolean
+      /** Ends its run: the avatar and the bubble's tail. */
+      readonly last: boolean
+    }
   | { readonly type: "pending"; readonly key: string; readonly pending: Pending }
 
 /**
@@ -54,6 +64,8 @@ export const listRows = (
     readonly until?: number | null
     readonly meId: string | null
     readonly now: number
+    /** What's shown just above the list (a thread's root): no day divider before the first row on its day. */
+    readonly after?: Message
   },
 ): ReadonlyArray<Row> => {
   const rows: Array<Row> = []
@@ -69,7 +81,8 @@ export const listRows = (
         )
   list.forEach((m, i) => {
     const prev = list[i - 1]
-    const newDay = !prev || !sameDay(prev.createdAt, m.createdAt)
+    const above = prev ?? o.after
+    const newDay = !above || !sameDay(above.createdAt, m.createdAt)
     if (newDay) rows.push({ type: "day", key: `day-${m.id}`, label: dayLabel(m.createdAt, o.now) })
     const isNew = m.id === firstNew?.messageId
     if (isNew) rows.push({ type: "new", key: "new", count: firstNew!.count })
@@ -81,9 +94,17 @@ export const listRows = (
       m.createdAt - prev.createdAt < 5 * 60_000 &&
       prev.kind === "text" &&
       m.kind === "text"
-    rows.push({ type: "message", key: m.id, message: m, grouped })
+    const before = rows.at(-1)
+    if (grouped && before?.type === "message") rows[rows.length - 1] = { ...before, last: false }
+    rows.push({ type: "message", key: m.id, message: m, grouped, last: true })
   })
-  for (const p of pending) rows.push({ type: "pending", key: p.clientId, pending: p })
+  // The live event can land before the send's reply: a send already in the list shows once, not twice.
+  const mine = list.filter((m) => m.authorId === o.meId)
+  for (const p of pending) {
+    const i = mine.findIndex((m) => m.body === p.body && m.createdAt >= p.at - 60_000)
+    if (i >= 0) mine.splice(i, 1)
+    else rows.push({ type: "pending", key: p.clientId, pending: p })
+  }
   return rows
 }
 
@@ -119,13 +140,17 @@ export const findMessage = (store: Store, id: string): Message | undefined =>
     .flat()
     .find((m) => m.id === id)
 
+/** Who is typing here, other than me. */
+export const typingIds = (store: Store, where: string) =>
+  Object.keys(store.typing[where] ?? {}).filter((id) => !sameId(id, store.me?.person.id))
+
 /**
  * Names of who is typing here, other than me: "Sara is typing…". Empty when nobody is.
  * `where`: the conversationId for its main flow, or a thread root id for that thread.
  */
 export const typingWords = (store: Store, where: string) => {
   const dir = directory(store)
-  const ids = Object.keys(store.typing[where] ?? {}).filter((id) => !sameId(id, store.me?.person.id))
+  const ids = typingIds(store, where)
   if (ids.length === 0) return ""
   const names = ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", ")
   return t("typing.words", { names, count: ids.length })
@@ -319,4 +344,20 @@ export type Selection = ReadonlyArray<string> | null
 export const liveSelection = (ids: ReadonlyArray<string>, messages: ReadonlyArray<Message>): Selection => {
   const kept = ids.filter((id) => messages.some((m) => m.id === id && selectable(m)))
   return kept.length === 0 ? null : kept
+}
+
+/**
+ * In the list's order (newest first, as the inverted list draws it): how many messages sit below the lowest one on
+ * screen (`first`, the smallest visible index). The scroll-to-bottom button shows it.
+ */
+export const unseenBelow = (data: ReadonlyArray<Row>, first: number) =>
+  data.slice(0, Math.max(0, first)).filter((r) => r.type === "message" || r.type === "pending").length
+
+/** The day of the row at `index` (newest first): the day divider at or above it, which comes later in this order. */
+export const dayAt = (data: ReadonlyArray<Row>, index: number) => {
+  for (let i = Math.max(0, index); i < data.length; i++) {
+    const r = data[i]!
+    if (r.type === "day") return r.label
+  }
+  return null
 }

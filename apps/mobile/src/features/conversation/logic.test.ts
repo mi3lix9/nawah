@@ -15,6 +15,9 @@ import {
   repliesLabel,
   replyQuote,
   rowIndexOf,
+  type Row,
+  dayAt,
+  unseenBelow,
   threadName,
   threadTitleInput,
   threadStop,
@@ -94,6 +97,7 @@ describe("listRows", () => {
       threadRootId: null,
       alsoSentToRoom: false,
       failed: false,
+      at: T0,
     }
     const rows = listRows([yesterday, a, b, later], [p], { readSeq: null, meId: "p_me", now: T0 })
     expect(rows.map((r) => (r.type === "message" ? `${r.key}${r.grouped ? "+" : ""}` : r.type))).toEqual([
@@ -107,6 +111,47 @@ describe("listRows", () => {
     ])
     expect(rows[0]).toMatchObject({ label: "Yesterday" })
     expect(rows[2]).toMatchObject({ label: "Today" })
+  })
+
+  it("marks the last of each run (avatar and tail), as the web's MessageList does", () => {
+    const a = msg({ id: "m1", seq: 1 })
+    const b = msg({ id: "m2", seq: 2 })
+    const other = msg({ id: "m3", seq: 3, authorId: "p_sara" })
+    const later = msg({ id: "m4", seq: 4, createdAt: T0 + 20 * 60_000 })
+    const rows = listRows([a, b, other, later], [], { readSeq: null, meId: "p_me", now: T0 })
+    const flags = rows.flatMap((r) =>
+      r.type === "message" ? [`${r.key}${r.grouped ? "+" : ""}${r.last ? "!" : ""}`] : [],
+    )
+    expect(flags).toEqual(["m1", "m2+!", "m3!", "m4!"])
+  })
+
+  it("drops the day divider before a thread's first reply on its root's day", () => {
+    const root = msg({ id: "r", seq: 1, createdAt: T0 - 60_000 })
+    const reply = msg({ id: "m1", seq: 2 })
+    const types = (after?: Message) =>
+      listRows([reply], [], { readSeq: null, meId: "p_me", now: T0, ...(after && { after }) }).map((r) => r.type)
+    expect(types(root)).toEqual(["message"])
+    expect(types(msg({ id: "r0", seq: 0, createdAt: T0 - 86_400_000 }))).toEqual(["day", "message"])
+    expect(types()).toEqual(["day", "message"])
+  })
+
+  it("shows a send once when its message arrives live before the send's reply", () => {
+    const p: Pending = {
+      clientId: "x",
+      conversationId: "c1",
+      body: "yo",
+      threadRootId: null,
+      alsoSentToRoom: false,
+      failed: false,
+      at: T0,
+    }
+    const arrived = msg({ id: "m1", seq: 1, authorId: "p_me", body: "yo", createdAt: T0 + 300 })
+    const old = msg({ id: "m0", seq: 0, authorId: "p_me", body: "yo", createdAt: T0 - 10 * 60_000 })
+    const keys = (all: Parameters<typeof listRows>[0]) =>
+      listRows(all, [p], { readSeq: null, meId: "p_me", now: T0 }).map((r) => r.type)
+    expect(keys([arrived])).toEqual(["day", "message"])
+    // The same words sent long before don't hide the new send.
+    expect(keys([old])).toEqual(["day", "message", "pending"])
   })
 
   it("puts New messages before the first unread message from someone else, and breaks grouping there", () => {
@@ -416,5 +461,26 @@ describe("liveSelection", () => {
   })
   it("is null when none are left, so selection ends", () => {
     expect(liveSelection(["b"], [msg({ id: "b", seq: 1, deletedAt: 5 })])).toBeNull()
+  })
+})
+
+describe("unseenBelow and dayAt", () => {
+  const data = [
+    { type: "message", key: "m3" },
+    { type: "pending", key: "p1" },
+    { type: "day", key: "d2", label: "Today" },
+    { type: "message", key: "m2" },
+    { type: "new", key: "new", count: 1 },
+    { type: "day", key: "d1", label: "Yesterday" },
+  ] as unknown as ReadonlyArray<Row>
+  it("counts the messages under the lowest visible row", () => {
+    expect(unseenBelow(data, 0)).toBe(0)
+    expect(unseenBelow(data, 2)).toBe(2)
+    expect(unseenBelow(data, 6)).toBe(3)
+  })
+  it("finds the day of a row from the divider above it", () => {
+    expect(dayAt(data, 0)).toBe("Today")
+    expect(dayAt(data, 3)).toBe("Yesterday")
+    expect(dayAt([], 0)).toBe(null)
   })
 })

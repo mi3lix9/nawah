@@ -19,7 +19,9 @@ import { type Colors, radius, useColors } from "../theme.ts"
 const icons = {
   bot: { ios: "cpu", android: "smart_toy" },
   plus: { ios: "plus", android: "add" },
-  sidebar: { ios: "sidebar.left", android: "menu" },
+  compose: { ios: "square.and.pencil", android: "edit_square" },
+  more: { ios: "ellipsis", android: "more_horiz" },
+  sidebar: { ios: "sidebar.left", android: "side_navigation" },
   search: { ios: "magnifyingglass", android: "search" },
   laptop: { ios: "laptopcomputer", android: "laptop" },
   logout: { ios: "rectangle.portrait.and.arrow.right", android: "logout" },
@@ -184,10 +186,12 @@ export const Button = (p: {
       accessibilityRole="button"
       disabled={p.disabled}
       onPress={p.onPress}
+      hitSlop={6}
       style={({ pressed }) => [
         s.button,
         kind === "primary" && { backgroundColor: c.accent },
-        (pressed || p.disabled) && { opacity: 0.7 },
+        pressed && { opacity: 0.9, transform: [{ scale: 0.98 }] },
+        p.disabled && { opacity: 0.5 },
       ]}
     >
       <Text
@@ -267,11 +271,18 @@ const s = StyleSheet.create({
     fontWeight: "600",
     overflow: "hidden",
   },
-  button: { height: 44, borderRadius: radius, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
-  buttonText: { fontSize: 15, fontWeight: "600" },
+  // Web Button: h-9 rounded-md px-4 text-sm font-medium.
+  button: {
+    height: 36,
+    borderRadius: radius - 2,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 16,
+  },
+  buttonText: { fontSize: 14, fontWeight: "500" },
   field: { gap: 4 },
   label: { fontSize: 14, fontWeight: "500" },
-  input: { height: 44, borderWidth: 1, borderRadius: radius, paddingHorizontal: 12, fontSize: 15 },
+  input: { height: 40, borderWidth: 1, borderRadius: radius - 2, paddingHorizontal: 12, fontSize: 15 },
   inputWithEnd: { paddingEnd: 44 },
   end: { position: "absolute", end: 0, top: 0, bottom: 0, width: 44, alignItems: "center", justifyContent: "center" },
   fieldError: { fontSize: 13 },

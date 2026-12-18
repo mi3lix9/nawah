@@ -1,4 +1,4 @@
-import { applyLive, markConversationRead, unknownApprovals, withLoaded } from "@nawah/client"
+import { applyLive, lastActiveRoot, markConversationRead, unknownApprovals, withLoaded } from "@nawah/client"
 import type { Answers, ApprovalDecision, Message } from "@nawah/contracts"
 import { router, useFocusEffect } from "expo-router"
 import { useCallback, useEffect, useRef, useState } from "react"
@@ -6,6 +6,7 @@ import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { PAGE, type Session } from "../../bridge/session.ts"
 import { toastError } from "../../components/toast.tsx"
 import { pendingStore, newClientId } from "./local.ts"
+import { botThreads } from "../bot/logic.ts"
 import { findMessage, opensThread, unreadSettled, withOlder, withThread } from "./logic.ts"
 
 /** Loads approvals that cards point at but I haven't got (decided ones, after a reload). Owner only. */
@@ -153,6 +154,27 @@ export const useThread = (rootId: string) => {
 
 export const threadHref = (rootId: string) => `/t/${rootId}` as const
 
+/**
+ * Opening a threads Bot chat opens its last active thread, once per visit (per `conversationId`); other chats do
+ * nothing. `open` defaults to pushing the thread screen; a pane can show it in place instead.
+ */
+export const useOpenLastThread = (
+  conversationId: string,
+  open: (rootId: string) => void = (rootId) => router.push(threadHref(rootId)),
+  enabled = true,
+) => {
+  const { store } = useSessionState()
+  const threads = botThreads(store, conversationId)
+  const list = store.messages[conversationId]
+  const opened = useRef<string | null>(null)
+  useEffect(() => {
+    if (!enabled || opened.current === conversationId || !threads || !list) return
+    opened.current = conversationId
+    const root = lastActiveRoot(list)
+    if (root) open(root.id)
+  }, [conversationId, threads, list])
+}
+
 /** Sending, editing, reacting, deciding and stopping: the web's Commands, as promises. */
 export const useActions = () => {
   const session = useSession()
@@ -165,7 +187,7 @@ export const useActions = () => {
     replyToId?: string | null
   }) => {
     const clientId = p.clientId ?? newClientId()
-    pendingStore.add({ ...p, clientId, failed: false })
+    pendingStore.add({ ...p, clientId, failed: false, at: Date.now() })
     return session
       .call("messages.send", {
         clientId,

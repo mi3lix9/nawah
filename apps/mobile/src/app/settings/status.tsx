@@ -3,6 +3,7 @@ import { dotLabel } from "@nawah/ui/names"
 import { useState } from "react"
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from "react-native"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
+import { tick } from "../../components/feel.ts"
 import { toast, toastError } from "../../components/toast.tsx"
 import { StatusDot } from "../../components/ui.tsx"
 import { Group, Inset, Page } from "../../features/settings/ui.tsx"
@@ -45,8 +46,10 @@ export default function StatusPage() {
               <Switch
                 accessibilityLabel={t("presence.dnd")}
                 value={status.dnd}
-                trackColor={{ true: c.accent }}
-                onValueChange={(dnd) =>
+                trackColor={{ true: c.accent, false: c.ruleStrong }}
+                ios_backgroundColor={c.ruleStrong}
+                onValueChange={(dnd) => (
+                  tick(),
                   setStatus({
                     emoji: status.custom?.emoji ?? "",
                     text: status.custom?.text ?? "",
@@ -54,7 +57,7 @@ export default function StatusPage() {
                     dnd,
                     clear: !status.custom,
                   })
-                }
+                )}
               />
             </View>
           </View>

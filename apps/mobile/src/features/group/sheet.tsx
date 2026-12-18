@@ -1,16 +1,22 @@
 import type { ReactNode } from "react"
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
-import { router } from "expo-router"
+import { router, usePathname } from "expo-router"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
+import { isFullOnPhone } from "../../layout/sheets.ts"
+import { useSizeClass } from "../../layout/useSizeClass.ts"
 import { useColors } from "../../theme.ts"
 
 /** The web's Sheet: a title, a close button and a body. Shown as a native form sheet. */
 export const Sheet = ({ title, children }: { title: string; children: ReactNode }) => {
   const c = useColors()
+  const top = useSafeAreaInsets().top
+  // Full screen on a phone: clear the status bar, as a form sheet does by itself.
+  const full = useSizeClass() === "phone" && isFullOnPhone(usePathname())
   return (
     <View style={[s.sheet, { backgroundColor: c.bg }]}>
-      <View style={[s.header, { borderBottomColor: c.rule }]}>
+      <View style={[s.header, { borderBottomColor: c.rule }, full && { paddingTop: top + 14 }]}>
         <Text accessibilityRole="header" style={[s.title, { color: c.ink }]}>
           {title}
         </Text>
