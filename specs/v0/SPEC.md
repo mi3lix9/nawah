@@ -327,7 +327,7 @@ A Bun CLI, published as `nawah-connector` (run with `bunx nawah-connector`). It 
    `bunx nawah-connector connect https://<nawah-host> <code>`
 2. The connector:
    1. Finds the local T3 server: `T3_URL` env var, else `t3 environment` / the T3 CLI's default local address. It fails with a clear message if T3 isn't running ("Start T3 Code or run `t3 serve`").
-   2. Gets its own T3 session on the same machine: `t3 auth session issue --scope orchestration:read --scope orchestration:operate` (label `Nawah connector`). It never asks the user to copy a T3 code. It verifies the exact CLI flags against the pinned T3 version.
+   2. Gets its own T3 session on the same machine: `t3 auth session issue --scope orchestration:read --scope orchestration:operate --scope providers:manage` (label `Nawah connector`; `providers:manage` is what T3 0.1.16 asks for `server.updateSettings`, §9.6). It never asks the user to copy a T3 code. It verifies the exact CLI flags against the pinned T3 version.
    3. Exchanges the Nawah link code for a long-lived **connector token** (`POST /api/connectors/claim`, body `{ code, machineName }`). The code is `XXXX-XXXX-XXXX` (60 bits, valid 10 minutes, one use, stored as a sha-256 hash, at most 5 per hour per person). The token is random 32 bytes, stored as a sha-256 hash, and bound to one person and one machine. A wrong, used or expired code all answer 401.
    4. Saves both credentials in `~/.config/nawah/connector.json` (file mode 0600).
 3. `bunx nawah-connector start` (or `connect` keeps running) opens the WebSocket and registers the machine name and T3 version. It reconnects with backoff (1 s → 30 s, jitter).
@@ -349,7 +349,7 @@ From `@t3tools/contracts` (pinned). Names checked in `/workspace/t3code/packages
 | Answer an approval | `orchestration.dispatchCommand` with `{ type: "runtime-request.respond", threadId, requestId, decision }` |
 | Stop | `orchestration.dispatchCommand` with `{ type: "thread.stop", threadId }` |
 
-T3's MCP endpoint is **not** used, because it cannot approve permission requests (`apps/server/src/mcp/toolkits/thread/tools.ts:152`: "this cannot approve a permission request").
+T3's MCP endpoint is **not** used, because it cannot approve permission requests (`apps/server/src/mcp/toolkits/thread/tools.ts:152`: "this cannot approve a permission request"). The connector also calls `server.updateSettings` once per `start`, to give T3's agents the Nawah MCP server (§9.6).
 
 ### 9.4 Connector API (`ConnectorRpcs`, server ⇄ connector)
 
@@ -380,6 +380,18 @@ A turn's reply message is created when the turn starts (kind `bot-reply`, empty,
 - A rule is `tool` plus a pattern. Always allow stores the whole `summary`, trimmed at both ends and otherwise unchanged (inner spaces and newlines stay, because they can change what a command does), however long. A rule matches only a request with the same tool and the same trimmed summary, so approving one command never allows another.
 - Approval cards go only to the Bot owner. The conversation gets a message of kind `approval` (`ref` = approvalId, body "Needs approval", or "Asks a question" for questions; later "Allowed", "Always allowed", "Denied", "Expired" or "Answered") that does not contain the command, so other members see "Waiting for <owner>". `approvals.get`, `approvals.pending`, `ApprovalUpserted` and the Inbox item are the owner's alone. Deciding and answering are serialized in the Bot entity: the first answer wins, a second gets `Conflict`. A decided card leaves the conversation (zen, §10).
 - A pending approval expires when the turn ends or is stopped.
+
+### 9.6 Nawah tools for Bots (MCP)
+
+A Bot's agent reads and acts in Nawah through MCP tools, with nothing to install:
+
+1. `start` writes T3's `settings.mcpServers.nawah` = stdio `<bun> <connector bin.ts> mcp` (plus `NAWAH_CONNECTOR_CONFIG` when set). T3 starts it for every agent; its tools show as `mcp__nawah__*`. A T3 session without `providers:manage` (linked before this) logs "run `connect` again" and Bots keep answering without tools.
+2. `nawah-connector mcp` is a pipe: each stdin JSON-RPC line goes to `POST /api/mcp` with the connector token and the agent's T3 thread (`T3CODE_THREAD_ID`, header `x-nawah-t3-thread`). Offline or not linked, it answers `initialize` and an empty tool list itself.
+3. The server picks the Bot from the thread: the latest `bot_turns` row with that `t3_thread_id` whose Bot runs on **that** connector. Any other thread (the owner's own T3 work, another computer, another owner) gets no tools. A call works only while that turn is in flight (`starting`, `running`, `awaiting-approval`); a T3 thread used by hand later cannot act as the Bot. A new turn in a reused T3 thread counts before its start result arrives (the current turn is the latest of that Nawah thread). Only while a turn on that computer is starting without a thread does an unknown thread wait (≤ 3 s) on `initialize` / `tools/list`; any other thread is answered at once.
+4. Tools are Nawah endpoints run **as the Bot** through the same handlers as a person's socket, so membership and role checks apply unchanged: a Bot sees only conversations it is in, and Group admin actions need the Bot to be an admin. `apps/server/src/mcp/tools.ts` (`BOT_ENDPOINTS`) lists them; adding an endpoint there is all it takes (its JSON Schema comes from the RPC payload). Plus `nawah_context`: the Bot, its owner, and the conversation, thread and message of the turn. Left out: sign-in and sessions, presence, photos, computers, Bots and approvals, the event stream.
+5. A turn the **owner** started may reach every conversation the Bot is in. A turn anyone else started may act only in its own conversation and that conversation's Group (every `conversationId`, `groupId`, message, room and section id in the arguments is checked; `home_list` is refused), so a member can't make the Bot read out the owner's other chats.
+6. Through tools a Bot edits or deletes only its plain `text` messages (never replies, approval cards or pages), and `messages_send` has the person rate (20 per 10 s).
+7. `initialize` tells the agent its final answer is already posted as its reply, so `messages_send` is for writing elsewhere.
 
 ## 10. Web app (`apps/web`)
 
@@ -447,6 +459,7 @@ Expo (React Native) with the web's phone layout (§10.3), sharing `packages/clie
 |---|---|
 | `GET /rpc?ticket=` (WebSocket) | `NawahRpcs`, one-use ticket from `/api/auth/ws-ticket` |
 | `GET /connector` (WebSocket) | `ConnectorRpcs`, connector token in `Authorization: Bearer`; 401 for an unknown token (a session token is one); a revoked token is let in and answered `ConnectorRevoked` (see §9.2) |
+| `POST /api/mcp` | MCP (JSON-RPC, one message per request) for Bot agents, §9.6: connector token in `Authorization: Bearer` (401 when unknown or revoked), T3 thread in `x-nawah-t3-thread`; 202 for a notification |
 | `POST /api/connectors/claim` | `{ code, machineName }` → `{ connectorId, token }` (one use, 10 min; 400 for a malformed body, 401 for any bad code) |
 | `GET /api/info` | `{ app: "nawah", name }`, no auth; `name` from `NAWAH_SERVER_NAME` |
 | `GET /healthz` | liveness |

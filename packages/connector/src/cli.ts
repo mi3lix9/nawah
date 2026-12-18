@@ -13,6 +13,7 @@ import {
   saveConfig,
 } from "./config.ts"
 import { DiscoverError, exchangePairingCode, findT3, issueSession, machineName, revokeSession } from "./discover.ts"
+import { MCP_SERVER_NAME, mcpServerEntry, runBridge } from "./mcpBridge.ts"
 import { launchdPlist, SERVICE_NAME, systemdUnit } from "./service.ts"
 import { T3Client } from "./t3/T3Client.ts"
 import { T3Environment } from "./t3/schema.ts"
@@ -55,6 +56,23 @@ const revokeOrTell = (revoke: typeof revokeSession, id: string) =>
     ),
   )
 
+/**
+ * Gives every agent in this T3 the Nawah MCP server, so a Bot's agent can read and act in its chats
+ * without the user installing anything. Never stops the connector: Bots still answer without it.
+ */
+export const registerMcpServer = (spec: { bun: string; script: string; configPath?: string }) =>
+  Effect.gen(function* () {
+    const t3 = yield* T3Client
+    yield* t3.setMcpServer(MCP_SERVER_NAME, mcpServerEntry(spec)).pipe(
+      Effect.andThen(Console.log(`Bots can use Nawah tools (T3 MCP server "${MCP_SERVER_NAME}").`)),
+      Effect.catch((e) =>
+        Console.log(
+          `Could not add the Nawah MCP server to T3 (${e.message}); Bots answer, but without Nawah tools. Run \`nawah-connector connect\` again to allow it.`,
+        ),
+      ),
+    )
+  })
+
 /** `revoke` is injectable so tests do not need the `t3` CLI. */
 export const startLink = (revoke: typeof revokeSession = revokeSession) =>
   Effect.gen(function* () {
@@ -62,16 +80,23 @@ export const startLink = (revoke: typeof revokeSession = revokeSession) =>
     const t3Url = process.env.T3_URL?.replace(/\/+$/, "") ?? config.t3Url
     const t3Version = yield* t3VersionOf(t3Url)
     yield* Console.log(`Linked to ${config.nawahUrl}; T3 at ${t3Url} (${t3Version}).`)
-    const end = yield* keepLinked(
-      {
-        nawahUrl: config.nawahUrl,
-        connectorToken: config.connectorToken,
-        machineName: machineName(),
-        t3Version,
-        connectorVersion: VERSION,
-      },
-      Console.log,
-    ).pipe(Effect.provide(T3Client.layer({ url: t3Url, token: config.t3Token })))
+    const end = yield* Effect.gen(function* () {
+      yield* registerMcpServer({
+        bun: process.execPath,
+        script: process.argv[1] ?? "nawah-connector",
+        ...(process.env.NAWAH_CONNECTOR_CONFIG ? { configPath: defaultConfigPath() } : {}),
+      })
+      return yield* keepLinked(
+        {
+          nawahUrl: config.nawahUrl,
+          connectorToken: config.connectorToken,
+          machineName: machineName(),
+          t3Version,
+          connectorVersion: VERSION,
+        },
+        Console.log,
+      )
+    }).pipe(Effect.provide(T3Client.layer({ url: t3Url, token: config.t3Token })))
     if (end === "revoked") {
       // The T3 session is only findable through the config, so revoke it first.
       if (config.t3SessionId !== undefined) yield* revokeOrTell(revoke, config.t3SessionId)
@@ -163,6 +188,23 @@ const connect = Command.make(
   Command.withDescription("Link this computer: get a T3 session, claim the Nawah link code, save both, then start"),
 )
 
+/** Run by T3 for each agent, never by hand: stdio MCP, forwarded to Nawah (see mcpBridge.ts). */
+const mcp = Command.make("mcp", {}, () =>
+  Effect.gen(function* () {
+    const config = yield* loadConfig().pipe(Effect.orElseSucceed(() => Option.none<ConnectorConfig>()))
+    const link = Option.match(config, {
+      onNone: () => null,
+      onSome: (c) => ({ nawahUrl: c.nawahUrl, connectorToken: c.connectorToken }),
+    })
+    yield* Effect.promise(() =>
+      runBridge(process.stdin as AsyncIterable<Uint8Array>, (line) => void process.stdout.write(line), {
+        link,
+        t3ThreadId: process.env.T3CODE_THREAD_ID?.trim() || null,
+      }),
+    )
+  }),
+).pipe(Command.withDescription("The MCP server T3 runs for each agent (stdio); `start` adds it to T3 for you"))
+
 const startCmd = Command.make("start", {}, () => start).pipe(
   Command.withDescription("Connect to Nawah and run Bot turns in the local T3 Code (reconnects on its own)"),
 )
@@ -253,6 +295,6 @@ const forget = Command.make("forget", {}, () => forgetLink()).pipe(
 )
 
 export const cli = Command.make("nawah-connector").pipe(
-  Command.withSubcommands([connect, startCmd, status, installService, forget]),
+  Command.withSubcommands([connect, startCmd, status, installService, forget, mcp]),
   Command.run({ version: VERSION }),
 )

@@ -10,7 +10,8 @@ export class DiscoverError extends Schema.TaggedError<DiscoverError>()("Discover
 /** T3 versions the connector has been run against. Other versions work if the protocol number matches. */
 export const KNOWN_T3_VERSIONS = ["0.1.16"]
 
-const SCOPES = ["orchestration:read", "orchestration:operate"] as const
+/** `providers:manage`: T3 0.1.16 asks it for `server.updateSettings`, which gives its agents the Nawah MCP server. */
+const SCOPES = ["orchestration:read", "orchestration:operate", "providers:manage"] as const
 const LABEL = "Nawah connector"
 
 const t3Home = () => process.env.T3CODE_HOME ?? join(homedir(), ".t3")
