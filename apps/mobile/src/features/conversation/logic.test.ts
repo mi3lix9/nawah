@@ -97,6 +97,7 @@ describe("listRows", () => {
       threadRootId: null,
       alsoSentToRoom: false,
       failed: false,
+      at: T0,
     }
     const rows = listRows([yesterday, a, b, later], [p], { readSeq: null, meId: "p_me", now: T0 })
     expect(rows.map((r) => (r.type === "message" ? `${r.key}${r.grouped ? "+" : ""}` : r.type))).toEqual([
@@ -110,6 +111,25 @@ describe("listRows", () => {
     ])
     expect(rows[0]).toMatchObject({ label: "Yesterday" })
     expect(rows[2]).toMatchObject({ label: "Today" })
+  })
+
+  it("shows a send once when its message arrives live before the send's reply", () => {
+    const p: Pending = {
+      clientId: "x",
+      conversationId: "c1",
+      body: "yo",
+      threadRootId: null,
+      alsoSentToRoom: false,
+      failed: false,
+      at: T0,
+    }
+    const arrived = msg({ id: "m1", seq: 1, authorId: "p_me", body: "yo", createdAt: T0 + 300 })
+    const old = msg({ id: "m0", seq: 0, authorId: "p_me", body: "yo", createdAt: T0 - 10 * 60_000 })
+    const keys = (all: Parameters<typeof listRows>[0]) =>
+      listRows(all, [p], { readSeq: null, meId: "p_me", now: T0 }).map((r) => r.type)
+    expect(keys([arrived])).toEqual(["day", "message"])
+    // The same words sent long before don't hide the new send.
+    expect(keys([old])).toEqual(["day", "message", "pending"])
   })
 
   it("puts New messages before the first unread message from someone else, and breaks grouping there", () => {

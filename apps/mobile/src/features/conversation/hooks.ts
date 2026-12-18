@@ -161,13 +161,14 @@ export const threadHref = (rootId: string) => `/t/${rootId}` as const
 export const useOpenLastThread = (
   conversationId: string,
   open: (rootId: string) => void = (rootId) => router.push(threadHref(rootId)),
+  enabled = true,
 ) => {
   const { store } = useSessionState()
   const threads = botThreads(store, conversationId)
   const list = store.messages[conversationId]
   const opened = useRef<string | null>(null)
   useEffect(() => {
-    if (opened.current === conversationId || !threads || !list) return
+    if (!enabled || opened.current === conversationId || !threads || !list) return
     opened.current = conversationId
     const root = lastActiveRoot(list)
     if (root) open(root.id)
@@ -186,7 +187,7 @@ export const useActions = () => {
     replyToId?: string | null
   }) => {
     const clientId = p.clientId ?? newClientId()
-    pendingStore.add({ ...p, clientId, failed: false })
+    pendingStore.add({ ...p, clientId, failed: false, at: Date.now() })
     return session
       .call("messages.send", {
         clientId,

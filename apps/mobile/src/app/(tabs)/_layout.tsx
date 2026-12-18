@@ -18,7 +18,8 @@ export default function TabsLayout() {
       rippleColor={c.accentSoft}
       tintColor={c.accent}
       iconColor={{ default: c.muted, selected: c.accent }}
-      labelStyle={{ default: { color: c.muted }, selected: { color: c.accent } }}
+      // Material 3's selected label is the ink: the accent is only held to 3:1 (Aurora's teal on dark reads dim).
+      labelStyle={{ default: { color: c.muted }, selected: { color: c.ink } }}
       badgeBackgroundColor={c.accent}
       badgeTextColor={c.accentInk}
       screenListeners={{ tabPress: () => void Haptics.selectionAsync() }}

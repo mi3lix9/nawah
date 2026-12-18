@@ -197,11 +197,12 @@ const MessageList = (p: {
           onEndReachedThreshold={0.5}
           contentContainerStyle={s.list}
           ListFooterComponent={
+            // The footer is one flipped cell, so its inside keeps reading order: the header's room goes first.
             <>
+              <View style={{ height: inset }} />
               {p.loadingOlder ? <ActivityIndicator style={s.older} color={c.muted} /> : null}
               {p.top}
               {p.rows.length === 0 && p.empty ? p.empty : null}
-              <View style={{ height: inset }} />
             </>
           }
           renderItem={({ item: r, index }) => (
@@ -838,7 +839,7 @@ const s = StyleSheet.create({
   typingSlot: { height: 26, paddingHorizontal: 12, justifyContent: "center", alignItems: "flex-start" },
   typing: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingHorizontal: 10, height: 22 },
   typingText: { fontSize: 12, flexShrink: 1 },
-  floating: { position: "absolute", top: 0, start: 0, end: 0 },
+  floating: { position: "absolute", top: 0, start: 0, end: 0, zIndex: 1, elevation: 1 },
   sheet: { paddingHorizontal: 8, paddingTop: 4, paddingBottom: 24, gap: 2 },
   quick: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 8, paddingBottom: 12 },
   quickButton: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center" },

@@ -12,18 +12,21 @@ import { focusRequests } from "./local.ts"
 
 /**
  * A chat or Bot chat with its header (web: `features/conversation/view.ts`, `features/bot/chat.ts`).
- * `openThread` opens a Bot thread (default: push the thread screen); `hideBack` inside a pane.
+ * `openThread` opens a Bot thread (default: push the thread screen); `hideBack` inside a pane; `openLast` false skips
+ * opening the last thread (a pane coming back from one).
  */
 export const ChatView = ({
   id,
   input,
   hideBack = false,
   openThread = (rootId) => router.push(threadHref(rootId)),
+  openLast = true,
 }: {
   id: string
   input: RefObject<TextInputInstance | null>
   hideBack?: boolean
   openThread?: (rootId: string) => void
+  openLast?: boolean
 }) => {
   const { store } = useSessionState()
   const view = store.conversations[id]
@@ -40,7 +43,7 @@ export const ChatView = ({
     setTimeout(() => input.current?.focus(), 250)
   }
 
-  useOpenLastThread(id, openThread)
+  useOpenLastThread(id, openThread, openLast)
 
   // New thread from a thread's header comes back here ready to type; leaving hides the composer again.
   useFocusEffect(

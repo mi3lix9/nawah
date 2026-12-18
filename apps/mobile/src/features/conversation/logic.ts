@@ -33,6 +33,8 @@ export interface Pending {
   readonly alsoSentToRoom: boolean
   readonly replyToId?: string | null
   readonly failed: boolean
+  /** When I sent it (ms). */
+  readonly at: number
 }
 
 export type Row =
@@ -83,7 +85,13 @@ export const listRows = (
       m.kind === "text"
     rows.push({ type: "message", key: m.id, message: m, grouped })
   })
-  for (const p of pending) rows.push({ type: "pending", key: p.clientId, pending: p })
+  // The live event can land before the send's reply: a send already in the list shows once, not twice.
+  const mine = list.filter((m) => m.authorId === o.meId)
+  for (const p of pending) {
+    const i = mine.findIndex((m) => m.body === p.body && m.createdAt >= p.at - 60_000)
+    if (i >= 0) mine.splice(i, 1)
+    else rows.push({ type: "pending", key: p.clientId, pending: p })
+  }
   return rows
 }
 

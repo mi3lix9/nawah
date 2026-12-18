@@ -27,7 +27,7 @@ import { t } from "../../i18n/index.ts"
 import { type Colors, useColors } from "../../theme.ts"
 
 /** The theme's page color, see-through, with a hairline: chrome floating over the wallpaper. */
-export const glass = (c: Colors, alpha = 0.86): ViewStyle => ({
+export const glass = (c: Colors, alpha = 0.95): ViewStyle => ({
   backgroundColor: /^#[0-9a-f]{6}$/i.test(c.bg)
     ? `${c.bg}${Math.round(alpha * 255)
         .toString(16)
