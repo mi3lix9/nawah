@@ -23,9 +23,9 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Nawah uses your photos to set a Group photo.",
-          "cameraPermission": false,
-          "microphonePermission": false
+          "photosPermission": "Nawah uses your photos to set a Group photo and to send them in chats.",
+          "cameraPermission": "Nawah uses the camera to take photos and videos you send.",
+          "microphonePermission": "Nawah uses the microphone to record videos and voice messages."
         }
       ],
       [
@@ -37,7 +37,29 @@
         }
       ],
       "expo-localization",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Nawah uses the microphone to record voice messages."
+        }
+      ],
+      "expo-video",
+      "expo-image",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Nawah shows your recent photos and videos so you can send them.",
+          "savePhotosPermission": false,
+          "granularPermissions": ["photo", "video"]
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Nawah uses your location only when you send it in a chat."
+        }
+      ]
     ],
     "extra": {
       "supportsRTL": true

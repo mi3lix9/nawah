@@ -10,7 +10,7 @@ import {
   signUpRequest,
   type TokenStore,
 } from "@nawah/client"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 import * as SecureStore from "expo-secure-store"
 import { createContext, use, useEffect, useState, type ReactNode } from "react"
 import { toast } from "../components/toast.tsx"
@@ -25,14 +25,29 @@ const accounts = makeAccounts({
   endSession: (a) => withClient(a.serverUrl, accounts.tokens(a.id), (c) => c.signOut),
 })
 
+/**
+ * `EXPO_PUBLIC_NAWAH_FAKE=1` (dev only): every account talks to one in-memory fake server (`@nawah/client/fake`),
+ * signed in as its seed person with any password; it is gone when the app reloads. For trying the UI with no server.
+ */
+type Fake = typeof import("@nawah/client/fake")
+const fake =
+  __DEV__ && process.env.EXPO_PUBLIC_NAWAH_FAKE === "1"
+    ? (() => {
+        const m = require("@nawah/client/fake") as Fake
+        return { layer: m.layerFake, db: new m.FakeDb() }
+      })()
+    : null
+const clientLayer = (serverUrl: string, tokens: TokenStore) =>
+  fake ? Layer.merge(fake.layer(fake.db), Layer.effectDiscard(tokens.set("fake"))) : layerReal(serverUrl, tokens)
+
 /** One account's client, for the bridge. */
-export const layerFor = (a: Account) => layerReal(a.serverUrl, accounts.tokens(a.id))
+export const layerFor = (a: Account) => clientLayer(a.serverUrl, accounts.tokens(a.id))
 
 /** Runs `f` against a server with a client that lives only as long as `f`. */
 const withClient = <A, E>(serverUrl: string, tokens: TokenStore, f: (c: NawahClientShape) => Effect.Effect<A, E>) =>
   Effect.gen(function* () {
     return yield* f(yield* NawahClient)
-  }).pipe(Effect.provide(layerReal(serverUrl, tokens)))
+  }).pipe(Effect.provide(clientLayer(serverUrl, tokens)))
 
 /** Rejects with the failure's own words, for the form. */
 const run = <A, E extends { readonly message: string }>(e: Effect.Effect<A, E>) =>

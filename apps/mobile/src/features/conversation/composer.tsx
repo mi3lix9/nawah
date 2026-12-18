@@ -30,6 +30,8 @@ import { glass, tap } from "./motion.tsx"
 import { draftKey, drafts, sentFromEditor } from "./local.ts"
 import { oneLine } from "./logic.ts"
 import { FormatBar, MarkdownInput, useFormatting } from "./markdown-input.tsx"
+import { type AttachSend, AttachSheet } from "./attach/sheet.tsx"
+import { MicButton, RecordingStrip, useVoice } from "./composer/voice.tsx"
 
 export interface Editing {
   readonly messageId: string
@@ -145,6 +147,22 @@ export const Composer = (p: {
     })
   }
 
+  const [attachOpen, setAttachOpen] = useState(false)
+  /** A voice message or what the attach sheet sends: into this flow, as a reply when one is set. */
+  const sendAttached = (x: AttachSend) => {
+    const replyToId = p.replyTo?.id ?? null
+    p.onReplyDone()
+    void actions.send({
+      conversationId: p.conversationId,
+      threadRootId: p.threadRootId,
+      alsoSentToRoom: false,
+      replyToId,
+      ...x,
+    })
+  }
+  const voice = useVoice((v) => sendAttached({ body: "", files: [v] }))
+  const recording = voice.live !== null
+
   const formatting = useFormatting(text, setDraft)
   const emoji = useEmojiPanel(text, setDraft, formatting)
   // The gesture bar's height while neither the keyboard nor the panel covers it.
@@ -216,39 +234,57 @@ export const Composer = (p: {
               {tooLong}
             </Text>
           ) : null}
-          <View style={s.box}>
-            <EmojiToggle open={emoji.open} onPress={emoji.toggle} />
-            <MarkdownInput
-              inputRef={p.inputRef}
-              value={text}
-              onChangeText={setDraft}
-              placeholder={editing ? t("composer.edit") : p.placeholder}
-              formatting={formatting}
-              style={s.input}
-            />
-            {editing ? null : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("composer.fullEditor")}
-                hitSlop={6}
-                onPress={() =>
-                  router.push({
-                    pathname: "/compose",
-                    params: {
-                      conversationId: p.conversationId,
-                      threadRootId: p.threadRootId ?? "",
-                      placeholder: p.placeholder,
-                      alsoSend: alsoSend ? "1" : "",
-                      replyToId: p.replyTo?.id ?? "",
-                    },
-                  })
-                }
-                style={s.expand}
-              >
-                <Icon name="expand" size={16} color={c.ink2} />
-              </Pressable>
-            )}
-          </View>
+          {recording ? (
+            <RecordingStrip ms={voice.live!.ms} slide={voice.slide} />
+          ) : (
+            <View style={s.box}>
+              <EmojiToggle open={emoji.open} onPress={emoji.toggle} />
+              <MarkdownInput
+                inputRef={p.inputRef}
+                value={text}
+                onChangeText={setDraft}
+                placeholder={editing ? t("composer.edit") : p.placeholder}
+                formatting={formatting}
+                style={s.input}
+              />
+              {editing ? null : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("attach.open")}
+                  hitSlop={6}
+                  onPress={() => {
+                    tap()
+                    setAttachOpen(true)
+                  }}
+                  style={s.expand}
+                >
+                  <Icon name="attach" size={20} color={c.ink2} />
+                </Pressable>
+              )}
+              {editing ? null : (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("composer.fullEditor")}
+                  hitSlop={6}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/compose",
+                      params: {
+                        conversationId: p.conversationId,
+                        threadRootId: p.threadRootId ?? "",
+                        placeholder: p.placeholder,
+                        alsoSend: alsoSend ? "1" : "",
+                        replyToId: p.replyTo?.id ?? "",
+                      },
+                    })
+                  }
+                  style={s.expand}
+                >
+                  <Icon name="expand" size={16} color={c.ink2} />
+                </Pressable>
+              )}
+            </View>
+          )}
           {!editing && p.alsoSendLabel && p.threadRootId ? (
             <Pressable
               accessibilityRole="checkbox"
@@ -270,24 +306,36 @@ export const Composer = (p: {
             </Pressable>
           ) : null}
         </Animated.View>
-        {/* Its own glass circle beside the pill (Telegram); filled with the accent once there's something to send. */}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={editing ? t("common.save") : t("composer.send")}
-          disabled={!canSend}
-          onPress={submit}
-          style={({ pressed }) => [
-            s.send,
-            canSend ? { backgroundColor: c.accent } : glass(c),
-            pressed && { opacity: 0.7 },
-          ]}
-        >
-          <Icon name={editing ? "check" : "send"} size={17} color={canSend ? c.accentInk : c.muted} />
-        </Pressable>
+        {/* Its own glass circle beside the pill (Telegram); filled with the accent once there's something to send. An
+            empty composer holds the mic there instead. */}
+        {!editing && (text.trim() === "" || recording) ? (
+          <MicButton voice={voice} />
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={editing ? t("common.save") : t("composer.send")}
+            disabled={!canSend}
+            onPress={submit}
+            style={({ pressed }) => [
+              s.send,
+              canSend ? { backgroundColor: c.accent } : glass(c),
+              pressed && { opacity: 0.7 },
+            ]}
+          >
+            <Icon name={editing ? "check" : "send"} size={17} color={canSend ? c.accentInk : c.muted} />
+          </Pressable>
+        )}
       </View>
       {/* Under the box, above the keyboard: Android's own Cut/Copy menu opens above the selection. */}
       {selected ? <FormatBar floating onFormat={formatting.apply} /> : null}
       {emoji.open ? <EmojiPanel {...emoji.panel} bottom={inset} /> : null}
+      <AttachSheet
+        open={attachOpen}
+        onClose={() => setAttachOpen(false)}
+        store={store}
+        conversationId={p.conversationId}
+        onSend={sendAttached}
+      />
     </View>
   )
 }
