@@ -1,5 +1,12 @@
-import { applyLive, lastActiveRoot, markConversationRead, unknownApprovals, withLoaded } from "@nawah/client"
-import type { Answers, ApprovalDecision, Message } from "@nawah/contracts"
+import {
+  applyLive,
+  lastActiveRoot,
+  markConversationRead,
+  unknownApprovals,
+  uploadMetaOf,
+  withLoaded,
+} from "@nawah/client"
+import type { Answers, ApprovalDecision, MediaRef, Message, NewContent } from "@nawah/contracts"
 import { router, useFocusEffect } from "expo-router"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
@@ -7,7 +14,9 @@ import { PAGE, type Session } from "../../bridge/session.ts"
 import { toastError } from "../../components/toast.tsx"
 import { pendingStore, newClientId } from "./local.ts"
 import { botThreads } from "../bot/logic.ts"
-import { findMessage, opensThread, unreadSettled, withOlder, withThread } from "./logic.ts"
+import { t } from "../../i18n/index.ts"
+
+import { findMessage, type Picked, opensThread, unreadSettled, withOlder, withThread } from "./logic.ts"
 
 /** Loads approvals that cards point at but I haven't got (decided ones, after a reload). Owner only. */
 const loadApprovals = (session: Session, messages: ReadonlyArray<Message>) => {
@@ -175,6 +184,20 @@ export const useOpenLastThread = (
   }, [conversationId, threads, list])
 }
 
+/**
+ * A picked file (file:// or content://) as React Native's own Blob, kept in its native blob store: XHR uploads it from
+ * there with progress, and nothing passes through JS as base64 (`fetch().blob()` does).
+ */
+const fileBlob = (uri: string) =>
+  new Promise<Blob>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.responseType = "blob"
+    xhr.onload = () => resolve(xhr.response as Blob)
+    xhr.onerror = () => reject(new Error(t("content.cantRead")))
+    xhr.open("GET", uri)
+    xhr.send()
+  })
+
 /** Sending, editing, reacting, deciding and stopping: the web's Commands, as promises. */
 export const useActions = () => {
   const session = useSession()
@@ -185,18 +208,39 @@ export const useActions = () => {
     threadRootId: string | null
     alsoSentToRoom: boolean
     replyToId?: string | null
+    content?: NewContent | null
+    files?: ReadonlyArray<Picked>
   }) => {
     const clientId = p.clientId ?? newClientId()
-    pendingStore.add({ ...p, clientId, failed: false, at: Date.now() })
-    return session
-      .call("messages.send", {
-        clientId,
-        conversationId: p.conversationId as never,
-        body: p.body,
-        threadRootId: p.threadRootId as never,
-        alsoSentToRoom: p.alsoSentToRoom,
-        replyToId: (p.replyToId ?? null) as never,
-      })
+    const files = p.files ?? []
+    pendingStore.add({ ...p, clientId, failed: false, at: Date.now(), ...(files.length > 0 && { progress: 0 }) })
+    // Files go up one by one (progress is their share), then the message names them.
+    const upload = async (): Promise<NewContent | null> => {
+      if (files.length === 0) return p.content ?? null
+      const items: Array<MediaRef> = []
+      for (const [i, f] of files.entries()) {
+        const blob = await fileBlob(f.uri)
+        const media = await session.upload(
+          blob.type ? blob : new Blob([blob], { type: f.mime }),
+          uploadMetaOf(f),
+          (share) => pendingStore.setProgress(clientId, (i + share) / files.length),
+        )
+        items.push({ _tag: "upload", mediaId: media.id })
+      }
+      return { _tag: "media", items }
+    }
+    return upload()
+      .then((content) =>
+        session.call("messages.send", {
+          clientId,
+          conversationId: p.conversationId as never,
+          body: p.body,
+          content,
+          threadRootId: p.threadRootId as never,
+          alsoSentToRoom: p.alsoSentToRoom,
+          replyToId: (p.replyToId ?? null) as never,
+        }),
+      )
       .then(
         (message) => {
           pendingStore.remove(clientId)
@@ -234,6 +278,19 @@ export const useActions = () => {
         () => true,
         (e) => (toastError(e), false),
       ),
+    /** True once the vote is in; false after toasting the error. */
+    vote: (messageId: string, optionIds: ReadonlyArray<string>) =>
+      session.call("polls.vote", { messageId: messageId as never, optionIds: optionIds as never }).then(
+        (m) => {
+          upsert(m)
+          return true
+        },
+        (e) => (toastError(e), false),
+      ),
+    closePoll: (messageId: string) =>
+      session.call("polls.close", { messageId: messageId as never }).then(upsert, toastError),
+    markTodo: (messageId: string, itemId: string, done: boolean) =>
+      session.call("todos.mark", { messageId: messageId as never, itemId, done }).then(upsert, toastError),
     react: (messageId: string, emoji: string, on: boolean) =>
       session.call("messages.react", { messageId: messageId as never, emoji, on }).then(upsert, toastError),
     decide: (approvalId: string, decision: ApprovalDecision) =>

@@ -12,6 +12,8 @@ export const pendingStore = {
   remove: (clientId: string) => set(pending.filter((p) => p.clientId !== clientId)),
   setFailed: (clientId: string, failed: boolean) =>
     set(pending.map((p) => (p.clientId === clientId ? { ...p, failed } : p))),
+  setProgress: (clientId: string, progress: number) =>
+    set(pending.map((p) => (p.clientId === clientId ? { ...p, progress } : p))),
   get: (clientId: string) => pending.find((p) => p.clientId === clientId),
 }
 

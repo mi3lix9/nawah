@@ -21,10 +21,25 @@ import {
   upsertMessage,
   whoOf,
 } from "@nawah/client"
-import type { Message, Question, ReplyTo, TodoItem } from "@nawah/contracts"
+import type { MediaKind, Message, NewContent, Question, ReplyTo, TodoItem } from "@nawah/contracts"
 import { t } from "../../i18n/index.ts"
 
 /** A message I sent that the server hasn't confirmed yet. */
+/** A file picked in the attach sheet or recorded in the composer, before it is uploaded. */
+export interface Picked {
+  readonly key: string
+  readonly uri: string
+  readonly name: string
+  readonly mime: string
+  /** Bytes, when the picker says. */
+  readonly size?: number
+  readonly kind?: MediaKind
+  readonly width?: number | null
+  readonly height?: number | null
+  readonly durationMs?: number | null
+  readonly waveform?: ReadonlyArray<number>
+}
+
 export interface Pending {
   readonly clientId: string
   readonly conversationId: string
@@ -32,6 +47,12 @@ export interface Pending {
   readonly threadRootId: string | null
   readonly alsoSentToRoom: boolean
   readonly replyToId?: string | null
+  /** A location, contact, poll or to-do list to send as it is. */
+  readonly content?: NewContent | null
+  /** Files to upload first, then send as one media message (the body is its caption). */
+  readonly files?: ReadonlyArray<Picked>
+  /** While `files` upload: the share sent, 0–1. */
+  readonly progress?: number
   readonly failed: boolean
   /** When I sent it (ms). */
   readonly at: number

@@ -34,6 +34,9 @@ import { threadHref, useActions } from "./hooks.ts"
 import { Markdown, type Tone } from "./markdown.tsx"
 import { mentionHandles } from "./marks.ts"
 import { PageCard } from "./page.tsx"
+import { pendingSummary } from "./content/summary.ts"
+import { tint } from "./content/tint.ts"
+import { ContentView } from "./content/view.tsx"
 import {
   approvalCard,
   bubbleSide,
@@ -72,14 +75,6 @@ const useTone = (side: "me" | "other"): Tone => {
         mentionBg: c.accentSoft,
       }
 }
-
-/** `hex` at `alpha`, for tints drawn from the bubble's ink. */
-const tint = (hex: string, alpha: number) =>
-  /^#[0-9a-f]{6}$/i.test(hex)
-    ? `${hex}${Math.round(alpha * 255)
-        .toString(16)
-        .padStart(2, "0")}`
-    : `rgba(127,127,127,${alpha})`
 
 /** Mine at the end in the theme's bubble color(s), others' on the surface; the last of a run gets a tail corner
  *  (web `Bubble`: rounded-xl, the tail corner 5 px). A card: no bubble. */
@@ -289,7 +284,7 @@ export const MessageRow = ({
                 {m.replyTo ? <Quote store={store} m={m} ink={ink} onPress={onQuote} /> : null}
                 {!bubbled ? (
                   <Body store={store} m={m} side="other" />
-                ) : reactions ? (
+                ) : reactions || m.content ? (
                   <>
                     <Body store={store} m={m} side={side === "me" ? "me" : "other"} />
                     <View style={s.metaRow}>
@@ -456,7 +451,10 @@ const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "othe
   if (m.kind === "bot-html") return <PageCard m={m} />
   return (
     <>
-      <Markdown blocks={parseMarkdown(m.body)} tone={tone} handles={mentionHandles(m.body, m.mentions)} />
+      {m.content ? <ContentView store={store} m={m} ink={tone.ink} mine={side === "me"} /> : null}
+      {m.body !== "" || !m.content ? (
+        <Markdown blocks={parseMarkdown(m.body)} tone={tone} handles={mentionHandles(m.body, m.mentions)} />
+      ) : null}
       {m.streaming ? <Text style={[s.small, { color: side === "me" ? tone.ink : c.accent }]}>▍</Text> : null}
     </>
   )
@@ -833,7 +831,21 @@ export const PendingRow = ({ p }: { p: Pending }) => {
       <View style={[s.main, s.mainMine]}>
         <Bubble side="me" tail={false}>
           <View style={s.inside}>
-            <Text style={[s.body, { color: c.bubbleMeInk }]}>{p.body}</Text>
+            {p.files?.length || p.content ? (
+              <View style={s.attaching}>
+                <Text style={[s.body, { color: c.bubbleMeInk }]}>{pendingSummary(p)}</Text>
+                {p.progress !== undefined && !p.failed ? (
+                  <View
+                    accessibilityRole="progressbar"
+                    accessibilityValue={{ min: 0, max: 100, now: Math.round(p.progress * 100) }}
+                    style={[s.progress, { backgroundColor: tint(c.bubbleMeInk, 0.15) }]}
+                  >
+                    <View style={[s.progressFill, { width: `${p.progress * 100}%`, backgroundColor: c.bubbleMeInk }]} />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+            {p.body !== "" ? <Text style={[s.body, { color: c.bubbleMeInk }]}>{p.body}</Text> : null}
             {p.failed ? null : <Meta time={null} ink={c.bubbleMeInk} checks="pending" />}
           </View>
         </Bubble>
@@ -1004,4 +1016,7 @@ const s = StyleSheet.create({
   optionMark: { width: 18, height: 18, marginTop: 2, borderWidth: 1.5, alignItems: "center", justifyContent: "center" },
   custom: { height: 42, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, fontSize: 15 },
   retry: { fontWeight: "600", textDecorationLine: "underline" },
+  attaching: { minWidth: 200, gap: 6 },
+  progress: { height: 3, borderRadius: 2, overflow: "hidden" },
+  progressFill: { height: 3 },
 })
