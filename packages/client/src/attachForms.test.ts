@@ -4,6 +4,7 @@ import { Effect } from "effect"
 import {
   addRow,
   contactOf,
+  isAlbumImage,
   kindOfType,
   parseCoords,
   pendingSummary,
@@ -181,6 +182,24 @@ describe("kindOfType", () => {
         ["image", "video", "audio", "file", "file"],
       )
       assert.strictEqual(kindOfType("", "image"), "image")
+    }),
+  )
+  it.effect("keeps images the server won't store as images as files", () =>
+    Effect.sync(() => {
+      assert.deepStrictEqual(
+        ["image/svg+xml", "image/bmp", "image/tiff", "image/heic", "image/heif"].map((t) => kindOfType(t)),
+        ["file", "file", "file", "file", "file"],
+      )
+      assert.deepStrictEqual(
+        ["image/jpeg", "image/png", "image/webp", "image/gif"].map((t) => kindOfType(t)),
+        ["image", "image", "image", "image"],
+      )
+    }),
+  )
+  it.effect("isAlbumImage is true only for jpeg, png, webp and gif", () =>
+    Effect.sync(() => {
+      assert.isTrue(["image/jpeg", "image/png", "image/webp", "image/gif"].every(isAlbumImage))
+      assert.isFalse(["image/svg+xml", "image/heic", "video/mp4", ""].some(isAlbumImage))
     }),
   )
 })

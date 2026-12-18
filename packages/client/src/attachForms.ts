@@ -93,10 +93,17 @@ export const contactOf = (name: string, reach: string): Contact | null => {
   return null
 }
 
-/** A file's kind from its type: image, video or audio, else `fallback`. */
+/** The only image types the server stores as images (it sniffs them); any other `image/*` is kept as a file. */
+export const ALBUM_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const
+
+export const isAlbumImage = (type: string) => (ALBUM_IMAGE_TYPES as ReadonlyArray<string>).includes(type)
+
+/** A file's kind from its type: image (album types only), video or audio, else `fallback`; other images are files. */
 export const kindOfType = (type: string, fallback: Exclude<MediaKind, "voice"> = "file"): Exclude<MediaKind, "voice"> =>
   type.startsWith("image/")
-    ? "image"
+    ? isAlbumImage(type)
+      ? "image"
+      : "file"
     : type.startsWith("video/")
       ? "video"
       : type.startsWith("audio/")

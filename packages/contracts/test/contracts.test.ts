@@ -14,6 +14,7 @@ import {
   ConnectorRpcs,
   Bot,
   ConversationMembers,
+  Message,
 } from "../src/index.ts"
 
 describe("contracts", () => {
@@ -124,5 +125,33 @@ describe("contracts", () => {
 
   it("decodes conversation members from a server older than guest mode with no guests", () => {
     expect(Schema.decodeUnknownSync(ConversationMembers)({ people: [], bots: [] }).guests).toEqual([])
+  })
+
+  it("decodes a Message from a server older than rich messages as content null", () => {
+    const msg = Schema.decodeUnknownSync(Message)({
+      id: "m_1",
+      conversationId: "c_1",
+      seq: 1,
+      authorId: "p_1",
+      kind: "text",
+      body: "hi",
+      threadRootId: null,
+      alsoSentToRoom: false,
+      replyTo: null,
+      mentions: [],
+      reactions: [],
+      replyCount: 0,
+      lastReplyAt: null,
+      threadTitle: null,
+      threadClosedAt: null,
+      threadClosedBy: null,
+      botTurnId: null,
+      ref: null,
+      streaming: false,
+      createdAt: 1,
+      editedAt: null,
+      deletedAt: null,
+    })
+    expect(msg.content).toBeNull()
   })
 })

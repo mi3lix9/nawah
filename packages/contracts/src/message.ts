@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { Content } from "./content.ts"
 import { ConversationId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
 
@@ -55,8 +55,8 @@ export const Message = Schema.Struct({
   replyTo: Schema.NullOr(ReplyTo),
   /** A forwarded copy's original author ("Forwarded from …"); null when forwarded with the sender hidden. Missing from older servers. */
   forwardedFrom: Schema.optionalKey(Schema.NullOr(MemberId)),
-  /** Media, location, contact, poll or to-do list; `body` is then its caption. Null after delete. Missing from older servers. */
-  content: Schema.optionalKey(Schema.NullOr(Content)),
+  /** Media, location, contact, poll or to-do list; `body` is then its caption. Null after delete, and from older servers. */
+  content: Schema.NullOr(Content).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   mentions: Schema.Array(Mention),
   reactions: Schema.Array(Reaction),
   /** For a thread root: replies and the last reply time. */

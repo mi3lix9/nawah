@@ -47,6 +47,7 @@ const msg = (over: Partial<Message> & Pick<Message, "conversationId" | "authorId
   lastReplyAt: null,
   botTurnId: null,
   ref: null,
+  content: null,
   streaming: false,
   editedAt: null,
   deletedAt: null,

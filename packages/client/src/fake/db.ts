@@ -303,7 +303,7 @@ export class FakeDb {
       botTurnId: id(input.botTurnId ?? null),
       ref: input.ref ?? null,
       streaming: input.streaming ?? false,
-      ...(input.content ? { content: input.content } : {}),
+      content: input.content ?? null,
       editedAt: null,
       deletedAt: null,
       createdAt: input.createdAt ?? this.now(),
