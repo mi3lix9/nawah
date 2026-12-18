@@ -1,7 +1,16 @@
 import { describe, expect, it } from "@effect/vitest"
 import type { GroupView } from "@nawah/client"
 import type { BotWithStatus, ConversationMembers, GroupMember, PersonWithStatus } from "@nawah/contracts"
-import { canEditGroup, groupMenu, groupTitles, settingsMembers } from "./logic.ts"
+import {
+  canEditGroup,
+  endOf,
+  groupMenu,
+  groupTitles,
+  matches,
+  roomBuckets,
+  settingsMembers,
+  stepPosition,
+} from "./logic.ts"
 
 const group = (photoUpdatedAt: number | null) =>
   ({ id: "g_1", name: "Design", ownerId: "p_owner", photoUpdatedAt, createdAt: 0 }) as GroupView["group"]
@@ -97,5 +106,58 @@ describe("Group settings members", () => {
       ["p_sara", "member"],
       ["b_atlas", "member"],
     ])
+  })
+})
+
+describe("the Rooms tab", () => {
+  const at = (id: string, sectionId: string | null, position: number) => {
+    const r = room(id, id)
+    return { ...r, room: { ...r.room, sectionId, position } } as GroupView["rooms"][number]
+  }
+  const withSections = (rooms: GroupView["rooms"]) =>
+    ({
+      ...view(rooms),
+      sections: [
+        { id: "s_b", groupId: "g_1", name: "Later", position: 1 },
+        { id: "s_a", groupId: "g_1", name: "First", position: 0 },
+      ],
+    }) as unknown as GroupView
+
+  it("puts rooms with no Section first, then Sections in order, rooms by position", () => {
+    const v = withSections([at("x", "s_b", 0), at("y", null, 1), at("z", "s_a", 2), at("w", "s_a", 1)])
+    expect(roomBuckets(v, false).map((g) => [g.section.name, g.rooms.map((r) => r.room.id)])).toEqual([
+      [null, ["y"]],
+      ["First", ["w", "z"]],
+      ["Later", ["x"]],
+    ])
+  })
+
+  it("shows an empty Section only to editors, and never an empty no-Section bucket", () => {
+    const v = withSections([at("x", "s_b", 0)])
+    expect(roomBuckets(v, false).map((g) => g.section.name)).toEqual(["Later"])
+    expect(roomBuckets(v, true).map((g) => g.section.name)).toEqual(["First", "Later"])
+  })
+
+  it("moves a room between its neighbours, or one past the end, and not past the edge", () => {
+    const rooms = [at("a", null, 0), at("b", null, 1), at("c", null, 2)]
+    expect(stepPosition(rooms, 0, 1)).toBe(1.5)
+    expect(stepPosition(rooms, 1, 1)).toBe(3)
+    expect(stepPosition(rooms, 2, -1)).toBe(0.5)
+    expect(stepPosition(rooms, 0, -1)).toBeNull()
+    expect(stepPosition(rooms, 2, 1)).toBeNull()
+  })
+
+  it("puts a moved room after the last one of its new Section", () => {
+    const v = withSections([at("x", "s_b", 4), at("y", null, 1)])
+    expect(endOf(v, "s_b")).toBe(5)
+    expect(endOf(v, "s_a")).toBe(0)
+  })
+})
+
+describe("the member search", () => {
+  it("matches any word, any case; empty or spaces match all", () => {
+    expect(matches("SAR", "Sara Ali", "sara")).toBe(true)
+    expect(matches("  ", "anyone")).toBe(true)
+    expect(matches("zed", "Sara", "sara")).toBe(false)
   })
 })

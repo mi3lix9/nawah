@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react"
-import { StyleSheet, Text } from "react-native"
+import { StyleSheet } from "react-native"
+import Animated, { FadeOut, SlideInDown } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useColors } from "../theme.ts"
 
@@ -28,13 +29,17 @@ export const Toaster = () => {
   }, [t])
   if (!t) return null
   return (
-    <Text
+    // Springs up from the bottom edge; the next toast replaces it (a new key), the last one fades.
+    <Animated.Text
+      key={t.id}
+      entering={SlideInDown.springify().damping(18).stiffness(220)}
+      exiting={FadeOut.duration(160)}
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
       style={[s.toast, { bottom: bottom + 88, backgroundColor: c.ink, color: c.bg }]}
     >
       {t.text}
-    </Text>
+    </Animated.Text>
   )
 }
 
