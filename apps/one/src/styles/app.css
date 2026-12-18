@@ -1,0 +1,19 @@
+@import "tailwindcss";
+@import "@nawah/ui/tokens.css";
+@source "../../routes";
+@source "../../src";
+
+@theme inline {
+  --font-sans:
+    "IBM Plex Sans Arabic", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic", sans-serif;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
