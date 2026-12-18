@@ -43,6 +43,7 @@ import {
   messageText,
   newMessagesLabel,
   parseMarkdown,
+  pendingSummary,
   type ReceiptState,
   sameId,
   searchEmoji,
@@ -76,6 +77,9 @@ import {
   threadKey,
 } from "./update.ts"
 import { t } from "../../i18n.ts"
+import { CIcon } from "../content/icons.ts"
+import { AttachPanel, RecordingStrip } from "../content/sheet.ts"
+import { ContentBlock, isAlbum } from "../content/view.ts"
 
 type H = Html.H<Message>
 
@@ -591,9 +595,15 @@ const Body = (
   // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
   const row = h.div.attr("data-meta-row", "").class("flex flex-wrap items-end gap-x-2 gap-y-0.5")
   // Message text is the one thing in a chat you can select (with a mouse; touch long-presses for the menu).
-  const text = h.div
-    .class("flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text")
-    .children(Markdown(h, parseMarkdown(m.body), mentionedHandles(m.body, m.mentions)))
+  const text =
+    m.body === "" && m.content
+      ? null
+      : h.div
+          .class("flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text")
+          .children(Markdown(h, parseMarkdown(m.body), mentionedHandles(m.body, m.mentions)))
+  // An album without a caption carries its time on the picture (Telegram).
+  const onPicture = isAlbum(m.content) && m.body === "" && !reactions
+  const content = m.content ? ContentBlock(h, model, m, mine, onPicture ? meta : null) : null
   return Bubble(h, mine, tail)
     .class(m.streaming && "caret")
     .children(
@@ -601,7 +611,12 @@ const Body = (
       m.forwardedFrom ? ForwardedFrom(h, whoOf(directory(model.store), m.forwardedFrom)) : null,
       m.alsoSentToRoom && m.threadRootId && !inThread ? ThreadQuote(h, model, m.threadRootId) : null,
       m.replyTo ? Quote(h, model, m.replyTo, inThread ? "thread" : "main") : null,
-      reactions ? [text, row.children(reactions, meta?.class("ms-auto"))] : row.children(text, meta?.class("ms-auto")),
+      content,
+      onPicture
+        ? null
+        : reactions
+          ? [text, row.children(reactions, meta?.class("ms-auto"))]
+          : row.children(text, meta?.class("ms-auto")),
       m.kind !== "bot-reply" && m.replyCount > 0 && !inThread ? Replies(h, m, mine) : null,
     )
 }
@@ -799,6 +814,46 @@ const replyToOf = (model: Model, messageId: string): ReplyTo | null => {
     : null
 }
 
+/** What a pending message carries: its photos (as picked) or its summary, and the upload's progress. */
+const PendingContent = (h: H, p: Pending) => {
+  const summary = pendingSummary(p)
+  if (summary === null) return null
+  const previews = (p.uploads ?? []).filter((u) => u.preview !== "" && u.type.startsWith("image/"))
+  return h.div
+    .attr("data-pending-content", "")
+    .class("flex flex-col gap-1.5")
+    .children(
+      previews.length > 0
+        ? h.div
+            .class("-mx-2 -mt-0.5 grid gap-0.5 overflow-hidden rounded-[10px]", previews.length > 1 && "grid-cols-2")
+            .style({ width: "min(340px, 72vw)" })
+            .children(
+              previews.map((u) =>
+                h.img.key(u.preview).attrs({ src: u.preview, alt: "" }).class("aspect-square w-full object-cover"),
+              ),
+            )
+        : h.span.attr("dir", "auto").class("font-medium").children(summary),
+      p.progress !== undefined && !p.failed
+        ? h.div
+            .attrs({
+              role: "progressbar",
+              "aria-label": t("attach.uploading"),
+              "aria-valuemin": "0",
+              "aria-valuemax": "100",
+              "aria-valuenow": String(Math.round(p.progress * 100)),
+            })
+            .class(
+              "h-1 w-full min-w-40 overflow-hidden rounded-full bg-[color-mix(in_srgb,currentColor_15%,transparent)]",
+            )
+            .children(
+              h.div
+                .class("h-full rounded-full bg-current transition-[width] duration-200")
+                .style({ width: `${Math.max(4, Math.round(p.progress * 100))}%` }),
+            )
+        : null,
+    )
+}
+
 export const PendingRow = (h: H, model: Model, p: Pending) => {
   const quoted = p.replyToId ? replyToOf(model, p.replyToId) : null
   return h.li
@@ -810,7 +865,8 @@ export const PendingRow = (h: H, model: Model, p: Pending) => {
         .class("max-w-[min(85%,42rem)]")
         .children(
           quoted ? Quote(h, model, quoted, p.threadRootId ? "thread" : "main") : null,
-          h.span.class("whitespace-pre-wrap").children(p.body),
+          PendingContent(h, p),
+          p.body === "" ? null : h.span.class("whitespace-pre-wrap").children(p.body),
           p.failed ? null : Meta(h, model, { time: null, state: "pending", room: false }),
         ),
       p.failed
@@ -1170,6 +1226,35 @@ export const Composer = (
     )
     .disabled(draft.trim() === "" || overLimit(draft))
     .children(Icon(h, "send", 17))
+  // An empty composer's send circle is the mic: hold to record a voice message (Telegram).
+  const mic = h.button
+    .attrs({ type: "button", "aria-label": t("voice.hold"), title: t("voice.hold"), "data-mic": "" })
+    .class(
+      "glass inline-flex h-12 w-12 shrink-0 touch-none items-center justify-center rounded-full text-[var(--ink-2)] transition-colors select-none",
+      model.ui.recording?.draftKey === o.draftKey && "scale-110 !bg-[var(--danger)] !text-white",
+    )
+    .on("pointerdown", ({ x }) => Message.PressedMic({ draftKey: o.draftKey, x }), { capturePointer: true })
+    .on("pointermove", ({ x }) => (model.ui.recording ? Message.MovedMic({ x }) : undefined))
+    .on("pointerup", Message.ReleasedMic({ cancel: false }))
+    .on("pointercancel", Message.ReleasedMic({ cancel: true }))
+    .children(CIcon(h, "mic", 20))
+  const attachOpen = model.ui.attach?.draftKey === o.draftKey
+  const clip = h.button
+    .attrs({
+      type: "button",
+      "aria-label": t("attach.title.menu"),
+      title: t("attach.title.menu"),
+      "aria-expanded": attachOpen ? "true" : "false",
+      "aria-haspopup": "dialog",
+      "data-attach": "",
+    })
+    .class(
+      "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-[var(--ink-2)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
+      attachOpen && "text-[var(--accent)]",
+    )
+    .on("mousedown", Message.Ignored(), { preventDefault: true })
+    .on("click", Message.ToggledAttach({ draftKey: o.draftKey }))
+    .children(CIcon(h, "paperclip", 19))
   const expand = IconButton(h, {
     label: full ? t("collapseEditor") : t("expandEditor"),
     icon: full ? "collapse" : "expand",
@@ -1215,7 +1300,7 @@ export const Composer = (
           .children(INLINE_TOOLS.map((t) => ToolButton(h, o.draftKey, t)))
       : null
   const form = h.form
-    .class(full ? "relative flex flex-col gap-2" : "relative flex items-end gap-2", emojiOpen && "z-20")
+    .class(full ? "relative flex flex-col gap-2" : "relative flex items-end gap-2", (emojiOpen || attachOpen) && "z-20")
     .on("submit", Message.SubmittedDraft({ draftKey: o.draftKey }), { preventDefault: true })
     .children(
       full
@@ -1248,61 +1333,77 @@ export const Composer = (
                 "glass flex min-h-12 min-w-0 flex-1 flex-col rounded-3xl p-1.5 focus-within:outline-2 focus-within:outline-[var(--accent)]",
               )
               .children(
-                h.div.class("flex min-w-0 items-end gap-1").children(emoji, editor, expand),
+                h.div.class("flex min-w-0 items-end gap-1").children(emoji, editor, clip, expand),
                 o.alsoSendLabel
                   ? h.div
                       .class("mx-2 mb-0.5 border-t border-[var(--rule)] pt-1.5")
                       .children(AlsoSend(h, model, o.alsoSendLabel))
                   : null,
               ),
-            send,
+            draft.trim() === "" ? mic : send,
           ],
       menu,
       emojiOpen ? EmojiPanel(h, model, o.draftKey, full) : null,
     )
-  return h.div.class("relative shrink-0 px-3 pb-3").children(
-    candidates.length > 0
-      ? h.ul
-          .attrs({ id: listId, role: "listbox", "aria-label": t("composer.mention") })
-          .class(
-            "absolute inset-x-3 bottom-full z-40 mb-1 overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]",
-          )
-          .children(
-            candidates.map((w, i) =>
-              h.li.key(w.id).children(
-                h.button
-                  .attrs({ type: "button", role: "option", "aria-selected": i === index ? "true" : "false" })
-                  .class(
-                    "flex w-full items-center gap-2.5 px-3 py-2 text-start text-sm",
-                    i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
-                  )
-                  .on("mousedown", Message.Ignored(), { preventDefault: true })
-                  .on("click", Message.PickedMention({ draftKey: o.draftKey, handle: w.handle }))
-                  .children(
-                    WhoAvatar(h, model, w, { size: 26 }),
-                    h.span.attr("dir", "auto").class("font-medium").children(w.name),
-                    w.bot ? BotBadge(h) : null,
-                    h.span.attrs({ dir: "ltr" }).class("text-[var(--muted)]").children(`@${w.handle}`),
-                    w.guest ? h.span.class("ms-auto text-xs text-[var(--muted)]").children(t("composer.guest")) : null,
+  return (
+    h.div
+      .class("relative shrink-0 px-3 pb-3", attachOpen && "z-20")
+      // Pasted files (a screenshot) open the attach menu with them; pasted text stays the editor's.
+      .on(
+        "paste",
+        ({ files }) => (files.length > 0 ? Message.DroppedFiles({ draftKey: o.draftKey, files }) : undefined),
+        {
+          preventDefault: true,
+        },
+      )
+      .children(
+        candidates.length > 0
+          ? h.ul
+              .attrs({ id: listId, role: "listbox", "aria-label": t("composer.mention") })
+              .class(
+                "absolute inset-x-3 bottom-full z-40 mb-1 overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]",
+              )
+              .children(
+                candidates.map((w, i) =>
+                  h.li.key(w.id).children(
+                    h.button
+                      .attrs({ type: "button", role: "option", "aria-selected": i === index ? "true" : "false" })
+                      .class(
+                        "flex w-full items-center gap-2.5 px-3 py-2 text-start text-sm",
+                        i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
+                      )
+                      .on("mousedown", Message.Ignored(), { preventDefault: true })
+                      .on("click", Message.PickedMention({ draftKey: o.draftKey, handle: w.handle }))
+                      .children(
+                        WhoAvatar(h, model, w, { size: 26 }),
+                        h.span.attr("dir", "auto").class("font-medium").children(w.name),
+                        w.bot ? BotBadge(h) : null,
+                        h.span.attrs({ dir: "ltr" }).class("text-[var(--muted)]").children(`@${w.handle}`),
+                        w.guest
+                          ? h.span.class("ms-auto text-xs text-[var(--muted)]").children(t("composer.guest"))
+                          : null,
+                      ),
                   ),
-              ),
-            ),
-          )
-      : null,
-    full ? null : [StartThreadStrip(h, model, o.draftKey), ReplyStrip(h, model, o.draftKey)],
-    TooLong(h, draft),
-    full
-      ? // The full editor: a large panel over the page; the draft is the same one.
-        h.div.class("fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4").children(
-          h.div
-            .attrs({ role: "dialog", "aria-modal": "true", "aria-label": t("writeMessage") })
-            .class(
-              "flex w-full max-w-3xl flex-col rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
+                ),
+              )
+          : null,
+        full ? null : [StartThreadStrip(h, model, o.draftKey), ReplyStrip(h, model, o.draftKey)],
+        TooLong(h, draft),
+        full
+          ? // The full editor: a large panel over the page; the draft is the same one.
+            h.div.class("fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4").children(
+              h.div
+                .attrs({ role: "dialog", "aria-modal": "true", "aria-label": t("writeMessage") })
+                .class(
+                  "flex w-full max-w-3xl flex-col rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
+                )
+                // In the dialog, so the overlay doesn't hide which message this replies to.
+                .children(outside, StartThreadStrip(h, model, o.draftKey), ReplyStrip(h, model, o.draftKey), form),
             )
-            // In the dialog, so the overlay doesn't hide which message this replies to.
-            .children(outside, StartThreadStrip(h, model, o.draftKey), ReplyStrip(h, model, o.draftKey), form),
-        )
-      : [outside, form],
+          : [outside, form],
+        full ? null : RecordingStrip(h, model, o.draftKey),
+        full ? null : AttachPanel(h, model, o.draftKey),
+      )
   )
 }
 
@@ -1329,44 +1430,59 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
           name:
             view.members.people.find((p) => !sameId(p.person.id, model.store.me?.person.id))?.person.displayName ?? "",
         }).trim()
-  return h.section
-    .attr("aria-label", t("conversation"))
-    .class("glass-frame flex min-h-0 min-w-0 flex-1 flex-col")
-    .children(
-      activeSelection(model)?.pane === "main" ? SelectBar(h, model, true) : ConversationHeader(h, model, view),
-      bot ? NeedsYouStrip(h, model, bot) : null,
-      // column-reverse keeps the newest message in view as more arrive; "none" leaves the plain background.
-      h.div
-        .attr("data-wallpaper", "")
-        .class("glass-scroll flex min-h-0 flex-1 flex-col-reverse overflow-y-auto")
-        .children(
-          h.ol
-            .attr("aria-label", t("body.messages"))
-            .class("pt-4 pb-2")
-            .children(
-              list.length === 0
-                ? h.li
-                    .class("px-6 py-16 text-center text-sm text-[var(--muted)]")
-                    .children(h.span.class("rounded-md bg-[var(--bg)] px-3 py-1").children(t("body.empty")))
-                : null,
-              MessageList(h, model, list, {
-                inThread: false,
-                unread:
-                  model.ui.unread?.conversationId === conversationId
-                    ? firstUnread(
-                        // What arrives while I'm here isn't new to me: the count stays as it opened.
-                        list.filter((m) => m.seq <= model.ui.unread!.until),
-                        model.ui.unread.seq,
-                        model.store.me?.person.id ?? null,
-                      )
-                    : null,
-              }),
-              pendingIn(model, conversationId, null).map((p) => PendingRow(h, model, p)),
-              TypingRow(h, model, conversationId),
-            ),
-        ),
-      Composer(h, model, { draftKey: conversationId, placeholder, alsoSendLabel: null }),
-    )
+  return (
+    h.section
+      .attr("aria-label", t("conversation"))
+      .class("glass-frame relative flex min-h-0 min-w-0 flex-1 flex-col")
+      // Files dropped anywhere on the conversation open the attach menu with them.
+      .dropTarget({ accepts: ["Files"], dropEffect: "copy" })
+      .on("dragenter", Message.DraggedFiles({ over: true }))
+      .on("dragleave", Message.DraggedFiles({ over: false }))
+      .on("drop", ({ files }) => Message.DroppedFiles({ draftKey: conversationId, files }))
+      .children(
+        model.ui.dropping
+          ? h.div
+              .attr("aria-hidden", "true")
+              .class(
+                "pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--accent)] bg-[color-mix(in_srgb,var(--bg)_85%,transparent)] text-[var(--accent)] backdrop-blur-sm",
+              )
+              .children(CIcon(h, "paperclip", 32), h.span.class("text-sm font-semibold").children(t("attach.dropHere")))
+          : null,
+        activeSelection(model)?.pane === "main" ? SelectBar(h, model, true) : ConversationHeader(h, model, view),
+        bot ? NeedsYouStrip(h, model, bot) : null,
+        // column-reverse keeps the newest message in view as more arrive; "none" leaves the plain background.
+        h.div
+          .attr("data-wallpaper", "")
+          .class("glass-scroll flex min-h-0 flex-1 flex-col-reverse overflow-y-auto")
+          .children(
+            h.ol
+              .attr("aria-label", t("body.messages"))
+              .class("pt-4 pb-2")
+              .children(
+                list.length === 0
+                  ? h.li
+                      .class("px-6 py-16 text-center text-sm text-[var(--muted)]")
+                      .children(h.span.class("rounded-md bg-[var(--bg)] px-3 py-1").children(t("body.empty")))
+                  : null,
+                MessageList(h, model, list, {
+                  inThread: false,
+                  unread:
+                    model.ui.unread?.conversationId === conversationId
+                      ? firstUnread(
+                          // What arrives while I'm here isn't new to me: the count stays as it opened.
+                          list.filter((m) => m.seq <= model.ui.unread!.until),
+                          model.ui.unread.seq,
+                          model.store.me?.person.id ?? null,
+                        )
+                      : null,
+                }),
+                pendingIn(model, conversationId, null).map((p) => PendingRow(h, model, p)),
+                TypingRow(h, model, conversationId),
+              ),
+          ),
+        Composer(h, model, { draftKey: conversationId, placeholder, alsoSendLabel: null }),
+      )
+  )
 }
 
 export const EmptyPane = (h: H) =>

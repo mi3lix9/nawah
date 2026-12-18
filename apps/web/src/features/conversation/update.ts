@@ -103,9 +103,15 @@ export const sendFailed = (model: Model, clientId: string): Model => {
 export const retrySend = (
   model: Model,
   clientId: string,
-): { readonly model: Model; readonly send: SendArgs | null } => {
+): {
+  readonly model: Model
+  readonly send: SendArgs | null
+  /** A content message's: what it sends besides the text (`SendContent`). */
+  readonly content?: { readonly content: Pending["content"] | null; readonly uploads: NonNullable<Pending["uploads"]> }
+} => {
   const p = model.ui.pending[clientId]
   if (!p) return { model, send: null }
+  const content = p.content || p.uploads?.length ? { content: p.content ?? null, uploads: p.uploads ?? [] } : undefined
   return {
     model: { ...model, ui: { ...model.ui, pending: { ...model.ui.pending, [clientId]: { ...p, failed: false } } } },
     send: {
@@ -116,6 +122,7 @@ export const retrySend = (
       alsoSentToRoom: p.alsoSentToRoom,
       replyToId: p.replyToId,
     },
+    ...(content ? { content } : {}),
   }
 }
 

@@ -13,11 +13,13 @@ import {
   ReplyIn,
   RuntimeMode,
   SessionInfo,
+  MediaUpload,
+  NewContent,
 } from "@nawah/contracts"
 import { DEFAULT_THEME, NawahTheme } from "@nawah/ui/theme"
 import { Schema } from "effect"
 import { UiSchema } from "effect/ui"
-import { emptyStore, Store } from "@nawah/client"
+import { ATTACH_TABS, emptyStore, Store } from "@nawah/client"
 import { AppRoute } from "./route.ts"
 
 export const Theme = Schema.Literals(["light", "dark", "system"])
@@ -32,6 +34,21 @@ export type ClearAfter = typeof ClearAfter.Type
 export const NewKind = Schema.Literals(["chat", "group", "bot"])
 export type NewKind = typeof NewKind.Type
 
+/**
+ * A file a message uploads before it sends: `key` finds it (`content/files.ts`), `preview` is an object URL for the
+ * pending bubble ("" for none).
+ */
+export const Upload = Schema.Struct({
+  key: Schema.String,
+  type: Schema.String,
+  size: Schema.Number,
+  meta: MediaUpload,
+  preview: Schema.String,
+  /** Set once the file is uploaded, so a retry of the send doesn't upload it again. */
+  mediaId: Schema.optionalKey(Schema.String),
+})
+export type Upload = typeof Upload.Type
+
 /** A message I sent that the server hasn't confirmed yet. */
 export const Pending = Schema.Struct({
   clientId: Schema.String,
@@ -41,7 +58,54 @@ export const Pending = Schema.Struct({
   alsoSentToRoom: Schema.Boolean,
   replyToId: Schema.NullOr(Schema.String),
   failed: Schema.Boolean,
+  /** A location, contact, poll or to-do list. */
+  content: Schema.optionalKey(Schema.NullOr(NewContent)),
+  /** Files that become a media message once uploaded, and how far the upload is (0–1). */
+  uploads: Schema.optionalKey(Schema.Array(Upload)),
+  progress: Schema.optionalKey(Schema.Number),
 })
+
+/** A file picked in the attach sheet, measured (`ProbeFiles`): `key` finds the File, `url` is its preview tile's. */
+export const Picked = Schema.Struct({
+  key: Schema.String,
+  name: Schema.String,
+  type: Schema.String,
+  size: Schema.Number,
+  url: Schema.String,
+  kind: Schema.Literals(["image", "video", "audio", "file"]),
+  width: Schema.NullOr(Schema.Number),
+  height: Schema.NullOr(Schema.Number),
+  durationMs: Schema.NullOr(Schema.Number),
+})
+export type Picked = typeof Picked.Type
+
+/** The attach sheet (phone) or popover (desktop) of one composer, and each tab's form. */
+export const Attach = Schema.Struct({
+  draftKey: Schema.String,
+  tab: Schema.Literals(ATTACH_TABS),
+  expanded: Schema.Boolean,
+  /** Everything picked in this tab, in pick order; `selected` is what sends. */
+  pool: Schema.Array(Picked),
+  selected: Schema.Array(Picked),
+  caption: Schema.String,
+  poll: Schema.Struct({
+    question: Schema.String,
+    options: Schema.Array(Schema.String),
+    multiple: Schema.Boolean,
+    anonymous: Schema.Boolean,
+  }),
+  todo: Schema.Struct({ title: Schema.String, items: Schema.Array(Schema.String), othersCanMark: Schema.Boolean }),
+  location: Schema.Struct({
+    latitude: Schema.String,
+    longitude: Schema.String,
+    link: Schema.String,
+    title: Schema.String,
+    locating: Schema.Boolean,
+  }),
+  contact: Schema.Struct({ query: Schema.String, name: Schema.String, phone: Schema.String, email: Schema.String }),
+  error: Schema.NullOr(Schema.String),
+})
+export type Attach = typeof Attach.Type
 export type Pending = typeof Pending.Type
 
 /** A sign-up or sign-in field. */
@@ -176,6 +240,8 @@ export const Sheet = UiSchema.TaggedEnum({
   Profile: { id: Schema.String },
   /** A Bot's HTML page (a "bot-html" message), full screen. */
   HtmlPage: { messageId: Schema.String, title: Schema.String },
+  /** A media message's photos and videos, full screen, at `index`; `zoom` on an image. */
+  MediaViewer: { messageId: Schema.String, index: Schema.Number, zoom: Schema.Boolean },
   /** Delete the selected messages, after a confirm. */
   DeleteMessages: { ids: Schema.Array(Schema.String) },
   /** Pick a Chat or Room to forward `ids` to (oldest first); the search and Show/Hide sender names. */
@@ -208,6 +274,15 @@ export const Ui = Schema.Struct({
     Schema.Struct({ conversationId: Schema.String, query: Schema.String, bots: Schema.Array(BotWithStatus) }),
   ),
   pending: Schema.Record(Schema.String, Pending),
+  attach: Schema.NullOr(Attach),
+  /** A voice message being recorded by holding the mic: how long so far, and whether the slide passed cancel. */
+  recording: Schema.NullOr(
+    Schema.Struct({ draftKey: Schema.String, ms: Schema.Number, startX: Schema.Number, cancelling: Schema.Boolean }),
+  ),
+  /** A multiple-answer poll's picks before Vote, by message id. */
+  pollPicks: Schema.Record(Schema.String, Schema.Array(Schema.String)),
+  /** Files dragged over the conversation. */
+  dropping: Schema.Boolean,
   editing: Schema.NullOr(Schema.Struct({ messageId: Schema.String, body: Schema.String })),
   menuFor: Schema.NullOr(Schema.String),
   /**
@@ -450,6 +525,10 @@ export const initialUi = (
   mentionIndex: 0,
   mentionGuests: null,
   pending: {},
+  attach: null,
+  recording: null,
+  pollPicks: {},
+  dropping: false,
   editing: null,
   menuFor: null,
   selecting: null,

@@ -6,12 +6,14 @@ import {
   type Person,
   type Room,
   type Section,
+  MAX_POLL_OPTIONS,
+  MAX_TODO_ITEMS,
 } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui"
 import { customTheme, NawahTheme, parseTheme } from "@nawah/ui/theme"
 import { Effect, Option, Schema, Stream } from "effect"
 import { Command, Component, Router, Subscription } from "effect/ui"
-import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html"
+import { Html, HtmlCommand, HtmlFiles, HtmlSubscription } from "effect/ui/html"
 import {
   ackFor,
   applyBootstrap,
@@ -37,6 +39,8 @@ import {
   sameId,
   canDeleteAll,
   copyText,
+  attachReduce,
+  canVote,
 } from "@nawah/client"
 import { type ConversationView as ConversationViewT, NawahClient } from "@nawah/client"
 import {
@@ -45,6 +49,7 @@ import {
   emptyStore,
   isBotHandle,
   isRoomName,
+  kindOfType,
   roomNameInput,
   signInErrors,
   signUpErrors,
@@ -54,6 +59,7 @@ import {
   applyMention,
   changeDraft,
   draftTarget,
+  findMessage,
   mentionGuests,
   mentionMembers,
   mentionCandidates,
@@ -81,6 +87,15 @@ import { AuthFieldRef } from "../features/auth/view.ts"
 import { SIDEBAR_LOAD, THREADS_PAGE } from "../features/thread/update.ts"
 import { chatModeOf } from "../features/bot/mode.ts"
 import * as C from "./commands.ts"
+import * as CC from "../features/content/commands.ts"
+import {
+  emptyAttach,
+  type Payload,
+  payloadOf,
+  pickAttach,
+  submitContent,
+  withinLimit,
+} from "../features/content/attach.ts"
 import { guestAccessValue, Message, replyInValue } from "./messages.ts"
 import {
   type AuthField,
@@ -98,6 +113,7 @@ import {
   Theme,
   type Model as ModelT,
   type Sheet as SheetT,
+  type Attach as AttachT,
 } from "./model.ts"
 import { t } from "../i18n.ts"
 import { AppRoute, Nav, settingsRoute } from "./route.ts"
@@ -327,6 +343,26 @@ const openForward = (model: ModelT, ids: ReadonlyArray<string>): { model: ModelT
     r.type === "group" && !model.store.groups[r.group.id] ? [C.OpenGroup.make({ groupId: r.group.id })] : [],
   ),
 })
+
+/** Sliding the held mic this far toward the line's start cancels the recording (Telegram). */
+const MIC_CANCEL_PX = 120
+
+/** Changes the open attach menu's state; nothing while it's closed. */
+const withAttach = (model: ModelT, f: (a: AttachT) => AttachT): ModelT =>
+  model.ui.attach ? { ...model, ui: { ...model.ui, attach: f(model.ui.attach) } } : model
+
+/** Sends what the attach menu (or the mic) made from the composer under `draftKey`, and closes the menu. */
+const sendAttach = <S extends { readonly model: ModelT; set: (m: ModelT) => any }>(
+  $: S,
+  draftKey: string,
+  payload: Payload | null,
+  model: ModelT = $.model,
+) => {
+  const target = draftTarget(model, draftKey)
+  if (!payload || !target) return $.set(model)
+  const r = submitContent(model, draftKey, target, payload)
+  return $.set(r.model).run(CC.SendContent.make({ ...r.send, uploads: [...r.send.uploads] }))
+}
 
 const withToast = (model: ModelT, text: string): { model: ModelT; cmds: Array<Cmd> } => {
   const id = (model.ui.toast?.id ?? 0) + 1
@@ -844,6 +880,7 @@ export const App = Html.component({
     PressedEscape: ($) => {
       if ($.model.auth.celebrate !== null) return $.evolve({ auth: (a) => ({ ...a, celebrate: null }) })
       const u = $.model.ui
+      if (u.attach) return $.evolve({ ui: { ...u, attach: null } })
       if (u.accountMenu) return $.evolve({ ui: { ...u, accountMenu: false } })
       if (u.threadMenu) return $.evolve({ ui: { ...u, threadMenu: false } })
       if (u.botDrawer) return $.evolve({ ui: { ...u, botDrawer: false } })
@@ -1501,7 +1538,260 @@ export const App = Html.component({
     },
     ClickedRetry: ($, { clientId }) => {
       const r = retrySend($.model, clientId)
-      return r.send ? $.set(r.model).run(C.Send.make(r.send)) : $.model
+      if (!r.send) return $.model
+      return $.set(r.model).run(
+        r.content
+          ? CC.SendContent.make({ ...r.send, content: r.content.content ?? null, uploads: r.content.uploads })
+          : C.Send.make(r.send),
+      )
+    },
+    // ---- attach menu, voice and content -------------------------------------------
+    ToggledAttach: ($, { draftKey }) =>
+      $.evolve({
+        ui: (u) => ({
+          ...u,
+          emoji: null,
+          attach: u.attach?.draftKey === draftKey ? null : emptyAttach(draftKey, "gallery"),
+        }),
+      }),
+    ClosedAttach: ($) => $.evolve({ ui: (u) => ({ ...u, attach: null }) }),
+    PickedAttachTab: ($, { tab }) =>
+      $.set(
+        withAttach($.model, (a) => {
+          const r = attachReduce(a, { _tag: "Tab", tab })
+          return {
+            ...a,
+            ...r,
+            pool: r.tab === a.tab ? a.pool : [],
+            caption: r.tab === a.tab ? a.caption : "",
+            error: null,
+          }
+        }),
+      ),
+    ExpandedAttach: ($, { expanded }) =>
+      $.set(withAttach($.model, (a) => ({ ...a, ...attachReduce(a, { _tag: "Expand", expanded }) }))),
+    ClickedAttachPick: ($, { source }) =>
+      $.run(
+        HtmlFiles.pick(
+          ({ files }) => Message.PickedFiles({ files }),
+          source === "gallery"
+            ? { accept: ["image/*", "video/*"], multiple: true }
+            : source === "camera"
+              ? { accept: ["image/*", "video/*"], capture: "environment" }
+              : source === "audio"
+                ? { accept: ["audio/*"], multiple: true }
+                : { multiple: true },
+        ),
+      ),
+    PickedFiles: ($, { files }) => {
+      if (files.length === 0) return $.model
+      const { ok, tooBig } = withinLimit(files)
+      const model = withAttach($.model, (a) => ({ ...a, error: tooBig ? t("attach.tooBig") : null }))
+      return ok.length === 0 ? $.set(model) : $.set(model).run(CC.ProbeFiles.make({ files: ok }))
+    },
+    DroppedFiles: ($, { draftKey, files }) => {
+      if (files.length === 0) return $.evolve({ ui: (u) => ({ ...u, dropping: false }) })
+      const { ok, tooBig } = withinLimit(files)
+      const kinds = ok.map((f) => kindOfType(f.type))
+      const tab = kinds.every((k) => k === "image" || k === "video")
+        ? "gallery"
+        : kinds.every((k) => k === "audio")
+          ? "audio"
+          : "file"
+      const dropped = $.evolve({
+        ui: (u) => ({
+          ...u,
+          dropping: false,
+          emoji: null,
+          attach: {
+            ...(u.attach?.draftKey === draftKey && u.attach.tab === tab ? u.attach : emptyAttach(draftKey, tab)),
+            error: tooBig ? t("attach.tooBig") : null,
+          },
+        }),
+      })
+      return ok.length === 0 ? dropped : dropped.run(CC.ProbeFiles.make({ files: ok }))
+    },
+    DraggedFiles: ($, { over }) => $.evolve({ ui: (u) => ({ ...u, dropping: over }) }),
+    ProbedFiles: ($, { items }) => $.set(withAttach($.model, (a) => ({ ...pickAttach(a, items), error: a.error }))),
+    ToggledPicked: ($, { key }) =>
+      $.set(
+        withAttach($.model, (a) => {
+          const item = a.pool.find((p) => p.key === key)
+          return item ? { ...a, ...attachReduce(a, { _tag: "Toggle", item }) } : a
+        }),
+      ),
+    ChangedCaption: ($, { value }) => $.set(withAttach($.model, (a) => ({ ...a, caption: value }))),
+    ChangedPollQuestion: ($, { value }) =>
+      $.set(withAttach($.model, (a) => ({ ...a, poll: { ...a.poll, question: value } }))),
+    ChangedPollOption: ($, { index, value }) =>
+      $.set(
+        withAttach($.model, (a) => ({
+          ...a,
+          poll: { ...a.poll, options: a.poll.options.map((o, i) => (i === index ? value : o)) },
+        })),
+      ),
+    AddedPollOption: ($) =>
+      $.set(
+        withAttach($.model, (a) =>
+          a.poll.options.length >= MAX_POLL_OPTIONS
+            ? a
+            : { ...a, poll: { ...a.poll, options: [...a.poll.options, ""] } },
+        ),
+      ),
+    RemovedPollOption: ($, { index }) =>
+      $.set(
+        withAttach($.model, (a) =>
+          a.poll.options.length <= 2
+            ? a
+            : { ...a, poll: { ...a.poll, options: a.poll.options.filter((_, i) => i !== index) } },
+        ),
+      ),
+    ToggledPollFlag: ($, { flag }) =>
+      $.set(withAttach($.model, (a) => ({ ...a, poll: { ...a.poll, [flag]: !a.poll[flag] } }))),
+    ChangedTodoTitle: ($, { value }) =>
+      $.set(withAttach($.model, (a) => ({ ...a, todo: { ...a.todo, title: value } }))),
+    ChangedTodoItem: ($, { index, value }) =>
+      $.set(
+        withAttach($.model, (a) => ({
+          ...a,
+          todo: { ...a.todo, items: a.todo.items.map((o, i) => (i === index ? value : o)) },
+        })),
+      ),
+    AddedTodoItem: ($) =>
+      $.set(
+        withAttach($.model, (a) =>
+          a.todo.items.length >= MAX_TODO_ITEMS ? a : { ...a, todo: { ...a.todo, items: [...a.todo.items, ""] } },
+        ),
+      ),
+    RemovedTodoItem: ($, { index }) =>
+      $.set(
+        withAttach($.model, (a) =>
+          a.todo.items.length <= 1
+            ? a
+            : { ...a, todo: { ...a.todo, items: a.todo.items.filter((_, i) => i !== index) } },
+        ),
+      ),
+    ToggledTodoOthers: ($) =>
+      $.set(withAttach($.model, (a) => ({ ...a, todo: { ...a.todo, othersCanMark: !a.todo.othersCanMark } }))),
+    ChangedLocation: ($, { field, value }) =>
+      $.set(withAttach($.model, (a) => ({ ...a, location: { ...a.location, [field]: value }, error: null }))),
+    ClickedLocate: ($) =>
+      $.set(withAttach($.model, (a) => ({ ...a, location: { ...a.location, locating: true }, error: null }))).run(
+        CC.Locate.make(),
+      ),
+    Located: ($, { latitude, longitude }) =>
+      $.set(
+        withAttach($.model, (a) => ({
+          ...a,
+          location: {
+            ...a.location,
+            latitude: latitude.toFixed(6),
+            longitude: longitude.toFixed(6),
+            link: "",
+            locating: false,
+          },
+        })),
+      ),
+    FailedLocate: ($, { reason }) =>
+      $.set(withAttach($.model, (a) => ({ ...a, location: { ...a.location, locating: false }, error: reason }))),
+    ChangedContact: ($, { field, value }) =>
+      $.set(withAttach($.model, (a) => ({ ...a, contact: { ...a.contact, [field]: value } }))),
+    PickedContactMember: ($, { memberId }) => {
+      const a = $.model.ui.attach
+      if (!a) return $.model
+      const who = whoOf(directory($.model.store), memberId)
+      return sendAttach($, a.draftKey, payloadOf(a, { id: memberId, name: who.name }))
+    },
+    SentAttach: ($) => {
+      const a = $.model.ui.attach
+      return a ? sendAttach($, a.draftKey, payloadOf(a, null)) : $.model
+    },
+    UploadProgressed: ($, { clientId, fraction }) =>
+      $.evolve({
+        ui: (u) => {
+          const p = u.pending[clientId]
+          return p ? { ...u, pending: { ...u.pending, [clientId]: { ...p, progress: fraction } } } : u
+        },
+      }),
+    UploadedFile: ($, { clientId, key, mediaId }) =>
+      $.evolve({
+        ui: (u) => {
+          const p = u.pending[clientId]
+          const uploads = p?.uploads?.map((x) => (x.key === key ? { ...x, mediaId } : x))
+          return p && uploads ? { ...u, pending: { ...u.pending, [clientId]: { ...p, uploads } } } : u
+        },
+      }),
+    PressedMic: ($, { draftKey, x }) =>
+      $.model.ui.recording
+        ? $.model
+        : $.evolve({ ui: (u) => ({ ...u, recording: { draftKey, ms: 0, startX: x, cancelling: false } }) }).run(
+            CC.RecordVoice.make({ draftKey }),
+          ),
+    MovedMic: ($, { x }) => {
+      const r = $.model.ui.recording
+      if (!r) return $.model
+      const toStart = dirOf(locale()) === "rtl" ? x - r.startX : r.startX - x
+      const cancelling = toStart > MIC_CANCEL_PX
+      return cancelling === r.cancelling
+        ? $.model
+        : $.evolve({ ui: (u) => ({ ...u, recording: { ...r, cancelling } }) })
+    },
+    ReleasedMic: ($, { cancel }) => {
+      const r = $.model.ui.recording
+      return r ? $.run(CC.StopRecording.make({ send: !cancel && !r.cancelling })) : $.model
+    },
+    TickedRecording: ($, { ms }) =>
+      $.evolve({ ui: (u) => ({ ...u, recording: u.recording && { ...u.recording, ms } }) }),
+    CancelledRecording: ($) => $.evolve({ ui: (u) => ({ ...u, recording: null }) }),
+    FailedRecording: ($, { reason }) => {
+      const r = withToast({ ...$.model, ui: { ...$.model.ui, recording: null } }, reason)
+      return $.set(r.model).run(...r.cmds)
+    },
+    RecordedVoice: ($, { draftKey, key, name, type, size, durationMs, waveform }) => {
+      const model = { ...$.model, ui: { ...$.model.ui, recording: null } }
+      return sendAttach(
+        $,
+        draftKey,
+        {
+          body: "",
+          content: null,
+          uploads: [
+            { key, type, size, meta: { name, kind: "voice", durationMs, waveform: [...waveform] }, preview: "" },
+          ],
+        },
+        model,
+      )
+    },
+    ClickedPollOption: ($, { messageId, optionId }) => {
+      const m = findMessage($.model, messageId)
+      if (m?.content?._tag !== "poll" || !canVote(m.content)) return $.model
+      if (!m.content.poll.multiple) return $.run(CC.Vote.make({ messageId, optionIds: [optionId] }))
+      const picks = $.model.ui.pollPicks[messageId] ?? []
+      const next = picks.includes(optionId) ? picks.filter((x) => x !== optionId) : [...picks, optionId]
+      return $.evolve({ ui: (u) => ({ ...u, pollPicks: { ...u.pollPicks, [messageId]: next } }) })
+    },
+    ClickedVote: ($, { messageId }) => {
+      const picks = $.model.ui.pollPicks[messageId] ?? []
+      if (picks.length === 0) return $.model
+      const { [messageId]: _, ...pollPicks } = $.model.ui.pollPicks
+      return $.evolve({ ui: (u) => ({ ...u, pollPicks }) }).run(CC.Vote.make({ messageId, optionIds: picks }))
+    },
+    ClickedRetractVote: ($, { messageId }) => $.run(CC.Vote.make({ messageId, optionIds: [] })),
+    ClickedClosePoll: ($, { messageId }) => $.run(CC.ClosePoll.make({ messageId })),
+    ClickedTodoItem: ($, { messageId, itemId, done }) => $.run(CC.MarkTodo.make({ messageId, itemId, done })),
+    OpenedMedia: ($, { messageId, index }) =>
+      $.evolve({ ui: (u) => ({ ...u, menuFor: null, sheet: Sheet.MediaViewer({ messageId, index, zoom: false }) }) }),
+    MovedMedia: ($, { delta }) => {
+      const s = $.model.ui.sheet
+      if (s?._tag !== "MediaViewer") return $.model
+      const m = findMessage($.model, s.messageId)
+      const n = m?.content?._tag === "media" ? m.content.items.length : 0
+      const index = Math.max(0, Math.min(n - 1, s.index + delta))
+      return index === s.index ? $.model : $.evolve({ ui: (u) => ({ ...u, sheet: { ...s, index, zoom: false } }) })
+    },
+    ToggledZoom: ($) => {
+      const s = $.model.ui.sheet
+      return s?._tag === "MediaViewer" ? $.evolve({ ui: (u) => ({ ...u, sheet: { ...s, zoom: !s.zoom } }) }) : $.model
     },
     Upserted: ($, { message }) =>
       $.evolve({

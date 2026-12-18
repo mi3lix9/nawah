@@ -8,6 +8,7 @@ import { Message } from "../../app/messages.ts"
 import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { LiveEditor } from "./editor.ts"
+import { ackComposers } from "./editor.testing.ts"
 
 const ali = {
   person: {
@@ -85,6 +86,14 @@ describe("live Markdown composer", () => {
       s.expectMount(editor("so", { sel: { start: 0, end: 2 } }))
         .mounted(box, LiveEditor, { _tag: "Format", format: "italic" })
         .expectMount(editor("_so_", { sel: { start: 1, end: 3 } }))
+    }),
+  )
+
+  it.effect("on a phone the pill still has the expand button next to the paperclip", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, { ...open({}), mobile: true })
+      s.expect(HtmlLocator.role("button", { name: "Expand editor" })).toExist()
     }),
   )
 
