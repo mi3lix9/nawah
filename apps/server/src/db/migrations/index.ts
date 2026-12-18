@@ -18,6 +18,7 @@ import { botChatMode } from "./0017_bot_chat_mode.ts"
 import { threadSubscriptions } from "./0018_thread_subscriptions.ts"
 import { forwardedFrom } from "./0019_forwarded_from.ts"
 import { botTurnsT3Thread } from "./0020_bot_turns_t3_thread.ts"
+import { openBotThreads } from "./0021_open_bot_threads.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -40,4 +41,5 @@ export const migrations = {
   "0018_thread_subscriptions": threadSubscriptions,
   "0019_forwarded_from": forwardedFrom,
   "0020_bot_turns_t3_thread": botTurnsT3Thread,
+  "0021_open_bot_threads": openBotThreads,
 }

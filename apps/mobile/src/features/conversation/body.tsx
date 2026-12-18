@@ -502,13 +502,18 @@ const Wallpaper = ({ children }: { children: ReactNode }) => {
   )
 }
 
-/** A conversation's messages, typing line and composer. Takes the conversation id; the screen draws the header. */
+/**
+ * A conversation's messages, typing line and composer. Takes the conversation id; the screen draws the header.
+ * `composer: false` hides the composer (a Bot's threads list, until New thread).
+ */
 export const ConversationBody = ({
   conversationId,
   inputRef,
+  composer = true,
 }: {
   conversationId: string
   inputRef?: Ref<TextInputInstance>
+  composer?: boolean
 }) => {
   const { store } = useSessionState()
   const conv = useConversation(conversationId)
@@ -547,7 +552,7 @@ export const ConversationBody = ({
         />
         {select.selected ? (
           <SelectionBar where={conversationId} messages={shown.filter((m) => select.selected!.includes(m.id))} />
-        ) : (
+        ) : composer ? (
           <>
             <TypingLine where={conversationId} />
             <Composer
@@ -562,7 +567,7 @@ export const ConversationBody = ({
               inputRef={inputRef}
             />
           </>
-        )}
+        ) : null}
         <ActionsSheet
           m={menu}
           inThread={false}
@@ -593,6 +598,8 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
   const talk = thread.replies.filter((m) => m.kind !== "bot-step" && !approvalClosed(store, m))
   const kind = store.conversations[root.conversationId]?.conversation.kind
   const isTask = root.kind === "bot-reply"
+  // A Bot's thread is the conversation: no "Reply in thread".
+  const bot = kind === "bot-chat" ? store.conversations[root.conversationId]?.members.bots[0] : undefined
   const rows = listRows(talk, pending, { readSeq: null, meId: store.me?.person.id ?? null, now: Date.now() })
   return (
     <KeyboardFrame>
@@ -635,7 +642,13 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
             <Composer
               conversationId={root.conversationId}
               threadRootId={rootId}
-              placeholder={isTask ? t("body.taskPlaceholder") : t("body.replyPlaceholder")}
+              placeholder={
+                bot
+                  ? t("placeholder.botThread", { name: bot.bot.displayName })
+                  : isTask
+                    ? t("body.taskPlaceholder")
+                    : t("body.replyPlaceholder")
+              }
               alsoSendLabel={alsoSendLabel(kind)}
               editing={editing}
               onEditDone={() => setEditing(null)}

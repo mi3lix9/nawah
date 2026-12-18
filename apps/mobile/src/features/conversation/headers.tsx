@@ -171,12 +171,15 @@ export const ThreadHeader = ({
   stop,
   onNewThread,
   onRename,
+  onThreads,
 }: {
   rootId: string
   title: string
   stop: { botId: string; turnId: string } | null
   onNewThread: (() => void) | null
   onRename: (() => void) | null
+  /** A Bot's thread: its threads list (Telegram's topics button). */
+  onThreads: (() => void) | null
 }) => {
   const c = useColors()
   const actions = useActions()
@@ -197,11 +200,12 @@ export const ThreadHeader = ({
       </Pressable>
       {onNewThread ? <HeaderButton label={t("header.newThread")} icon="plus" onPress={onNewThread} /> : null}
       {stop ? <StopButton onPress={() => void actions.stop(stop.botId, stop.turnId)} /> : null}
+      {onThreads ? <HeaderButton label={t("header.threads")} icon="sidebar" onPress={onThreads} /> : null}
     </Header>
   )
 }
 
-const HeaderButton = ({ label, icon, onPress }: { label: string; icon: "plus"; onPress: () => void }) => {
+const HeaderButton = ({ label, icon, onPress }: { label: string; icon: "plus" | "sidebar"; onPress: () => void }) => {
   const c = useColors()
   return (
     <Pressable

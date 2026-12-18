@@ -226,9 +226,11 @@ export const Ui = Schema.Struct({
     Schema.Struct({ conversationId: Schema.String, closed: Schema.Boolean, query: Schema.String }),
   ),
   /** A Bot chat's threads list (threads mode): the Active/Closed tab and the search. */
-  botThreads: Schema.Struct({ closed: Schema.Boolean, query: Schema.String }),
+  botThreads: Schema.Struct({ query: Schema.String }),
   /** The open thread's "…" menu. */
   threadMenu: Schema.Boolean,
+  /** A phone's threads drawer in a Bot chat (Telegram's topics list), opened from the composer. */
+  botDrawer: Schema.Boolean,
   /** A thread picked in the rooms sidebar of another room: opened once its route is entered. */
   openThreadAfterNav: Schema.NullOr(Schema.String),
   /** A Room's members panel when the page is wide enough to dock it; per device. */
@@ -429,8 +431,9 @@ export const initialUi = (
   sessionId,
   nextClient: 0,
   threadsPanel: null,
-  botThreads: { closed: false, query: "" },
+  botThreads: { query: "" },
   threadMenu: false,
+  botDrawer: false,
   openThreadAfterNav: null,
   drafts: {},
   alsoSendToRoom: false,

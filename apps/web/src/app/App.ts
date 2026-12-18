@@ -283,13 +283,13 @@ const loadedConversation = (base: ModelT, view: ConversationViewT, messages: Rea
   const read = readOpen(model)
   model = read.model
   const cmds = [...read.cmds, ...loadApprovals, ...acked.cmds]
-  // Owner decision: opening a threads-mode Bot chat opens its last active thread, once per visit. On a phone the
-  // threads list comes first, like a Group's rooms; a "single" chat has no threads to open.
+  // Owner decision: opening a threads-mode Bot chat opens its last active thread, once per visit, on a phone too
+  // (back shows the list); a "single" chat has no threads to open.
   const threadsMode = c.kind === "bot-chat" && chatModeOf(model, id) === "threads"
   if (model.ui.openLastThread && threadsMode && openConversationId(model) === id) {
     if (!model.store.threadLists[id])
       cmds.push(C.LoadThreads.make({ conversationId: id, closed: false, subscribed: false, limit: THREADS_PAGE }))
-    const root = model.ui.threadRootId === null && model.windowWidth >= 768 ? lastActiveRoot(messages) : null
+    const root = model.ui.threadRootId === null ? lastActiveRoot(messages) : null
     model = { ...model, ui: { ...model.ui, openLastThread: false, threadRootId: root?.id ?? model.ui.threadRootId } }
     if (root) cmds.push(C.OpenThread.make({ rootId: root.id }))
   }
@@ -647,6 +647,7 @@ export const App = Html.component({
           // New thread is for the room it was picked in; leaving it cancels.
           startingThread: $.model.ui.startingThread === open ? $.model.ui.startingThread : null,
           threadMenu: false,
+          botDrawer: false,
           openLastThread: true,
           menuFor: null,
           selecting: null,
@@ -841,6 +842,7 @@ export const App = Html.component({
       const u = $.model.ui
       if (u.accountMenu) return $.evolve({ ui: { ...u, accountMenu: false } })
       if (u.threadMenu) return $.evolve({ ui: { ...u, threadMenu: false } })
+      if (u.botDrawer) return $.evolve({ ui: { ...u, botDrawer: false } })
       if (u.threadsPanel) return $.evolve({ ui: { ...u, threadsPanel: null } })
       if (u.memberCard) return $.evolve({ ui: { ...u, memberCard: null } })
       if (u.search) return $.evolve({ ui: { ...u, search: null } })
@@ -1597,13 +1599,20 @@ export const App = Html.component({
       $.model.ui.threadRootId === rootId
         ? $.evolve({ ui: (u) => ({ ...u, threadRootId: null, threadMenu: false, threadRename: null }) })
         : $.model,
-    ClickedRenameThread: ($) => {
-      const root = rootOf($.model)
-      return root
-        ? $.evolve({ ui: (u) => ({ ...u, threadRename: threadName(root), threadMenu: false }) }).run(
-            C.FocusThreadName.make(),
-          )
-        : $.model
+    // From a Bot chat's drawer (`rootId`): opens that thread first, then renames it in its header.
+    ClickedRenameThread: ($, { rootId }) => {
+      const id = rootId ?? $.model.ui.threadRootId
+      const root =
+        rootId === undefined
+          ? rootOf($.model)
+          : Object.values($.model.store.threadLists)
+              .flat()
+              .find((m) => m.id === id)
+      if (!root || !id) return $.model
+      const opens = id !== $.model.ui.threadRootId
+      return $.evolve({
+        ui: (u) => ({ ...u, threadRootId: id, threadRename: threadName(root), threadMenu: false, botDrawer: false }),
+      }).run(...(opens ? [C.OpenThread.make({ rootId: id })] : []), C.FocusThreadName.make())
     },
     ChangedThreadTitle: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, threadRename: value }) }),
     SubmittedThreadTitle: ($) => {
@@ -1619,8 +1628,16 @@ export const App = Html.component({
         ui: (u) => ({ ...u, startingThread: conversationId, threadsPanel: null, threadRootId: null }),
       }).run(C.FocusComposer.make({ pane: "main" })),
     ClickedCancelStartThread: ($) => $.evolve({ ui: (u) => ({ ...u, startingThread: null }) }),
+    // A Bot chat's New thread. A phone shows the composer only for it (StartScreen), with the New thread strip.
     ClickedNewThread: ($) =>
-      $.evolve({ ui: (u) => ({ ...u, threadRootId: null }) }).run(C.FocusComposer.make({ pane: "main" })),
+      $.evolve({
+        ui: (u) => ({
+          ...u,
+          threadRootId: null,
+          botDrawer: false,
+          startingThread: $.model.windowWidth < 768 ? openConversationId($.model) : u.startingThread,
+        }),
+      }).run(C.FocusComposer.make({ pane: "main" })),
     OpenedMessageMenu: ($, { messageId, pane }) => {
       const menuPane = pane ?? "main"
       if ($.model.ui.menuFor === messageId && $.model.ui.menuPane === menuPane) return $.model
@@ -2236,19 +2253,24 @@ export const App = Html.component({
     },
     ClickedNewConversation: ($, { conversationId }) =>
       $.run(C.NewConversation.make({ conversationId }), C.FocusComposer.make({ pane: "main" })),
+    ToggledBotDrawer: ($) => $.evolve({ ui: (u) => ({ ...u, botDrawer: !u.botDrawer }) }),
     ChangedBotThreadsQuery: ($, { value }) =>
       $.evolve({ ui: (u) => ({ ...u, botThreads: { ...u.botThreads, query: value } }) }),
     ClickedBotThread: ($, { rootId }) =>
       $.evolve({
         store: (s) => markThreadReadLocal(s, rootId),
-        ui: (u) => ({ ...u, threadRootId: rootId, threadMenu: false, threadRename: null, menuFor: null, emoji: null }),
+        ui: (u) => ({
+          ...u,
+          threadRootId: rootId,
+          threadMenu: false,
+          threadRename: null,
+          menuFor: null,
+          emoji: null,
+          botDrawer: false,
+        }),
       }).run(
         C.OpenThread.make({ rootId }),
         ...($.model.store.threadUnread[rootId] ? [go(C.MarkThreadRead.make({ rootId }))] : []),
-      ),
-    PickedBotThreadsTab: ($, { conversationId, closed }) =>
-      $.evolve({ ui: (u) => ({ ...u, botThreads: { ...u.botThreads, closed } }) }).run(
-        C.LoadThreads.make({ conversationId, closed, subscribed: false, limit: THREADS_PAGE }),
       ),
     SavedBot: ($) => {
       const toast = withToast({ ...$.model, ui: { ...$.model.ui, sheet: null } }, t("botSettings.saved"))

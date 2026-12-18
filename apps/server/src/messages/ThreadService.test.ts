@@ -4,7 +4,9 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
 import { Conversation } from "../conversations/Conversation.ts"
+import { fakeConnector, makeConnector } from "../../test/bots.ts"
 import { flush, groupWith, listen, person, send, TestApp } from "../../test/support.ts"
+import { BotService } from "../bots/BotService.ts"
 import { MessageService } from "./MessageService.ts"
 import { ThreadService } from "./ThreadService.ts"
 
@@ -223,6 +225,31 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
         const plain = yield* send(ben!.id, c, "plain")
         expect((yield* Effect.flip(threads.setClosed(ben!.id, plain.id, true)))._tag).toBe("Invalid")
       }),
+  )
+
+  it.effect("deny: no one closes a Bot chat's thread, not even its starter", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadService
+      const owner = yield* person("ann")
+      const { connectorId } = yield* makeConnector(owner)
+      yield* fakeConnector(connectorId)
+      const bots = yield* BotService
+      const bot = yield* bots.create(owner.id, {
+        connectorId,
+        t3ProjectId: "proj-1" as never,
+        handle: `nc${Math.random().toString(36).slice(2, 8)}`,
+        displayName: "Nc",
+        replyIn: "mention",
+        runtimeMode: "auto",
+        model: null,
+      })
+      const chat = yield* bots.openChat(owner.id, bot.id)
+      const root = yield* send(owner.id, chat.id, "root")
+      yield* send(owner.id, chat.id, "more", { threadRootId: root.id })
+      expect((yield* Effect.flip(threads.setClosed(owner.id, root.id, true)))._tag).toBe("Forbidden")
+      const open = yield* threads.inConversation(owner.id, chat.id, false, false, null, 10)
+      expect(open.map((t) => [t.root.id, t.root.threadClosedAt])).toEqual([[root.id, null]])
+    }),
   )
 
   it.effect("a person's reply reopens a closed thread", () =>

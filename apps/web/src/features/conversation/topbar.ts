@@ -51,15 +51,23 @@ export const TopBar = <
   B extends View.Children<Message>,
   T extends View.Children<Message>,
   A extends View.Children<Message>,
+  E extends View.Children<Message>,
 >(
   h: H,
   back: B,
   title: T,
   actions: A | null,
+  /** After the actions, a round capsule of its own (a Bot chat's threads drawer on a phone). */
+  end: E | null = null,
+  /** The actions capsule has nothing on a phone: hide it there. */
+  actionsDesktopOnly = false,
 ) =>
   h.header
     .attr("data-topbar", "")
-    .class("glass-top relative flex items-center gap-2 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)]")
+    .class(
+      "glass-top relative flex items-center gap-2 max-md:grid",
+      end === null ? "max-md:grid-cols-[auto_minmax(0,1fr)]" : "max-md:grid-cols-[auto_minmax(0,1fr)_auto]",
+    )
     .children(
       back,
       // On a phone the title and actions join into one capsule; Back stays its own. On desktop the wrapper is
@@ -76,9 +84,13 @@ export const TopBar = <
             ? null
             : h.div
                 .attr("data-header-actions", "")
-                .class("glass-pill ms-auto flex shrink-0 items-center gap-1.5 px-2")
+                .class(
+                  "glass-pill ms-auto flex shrink-0 items-center gap-1.5 px-2",
+                  actionsDesktopOnly && "max-md:hidden",
+                )
                 .children(actions),
         ),
+      end,
     )
 
 /** Back to `href`, a round capsule of its own on a phone. */

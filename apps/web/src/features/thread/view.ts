@@ -28,7 +28,10 @@ export const ThreadPanel = (
   model: Model,
   rootId: string,
   /** A threads-mode Bot chat: the thread is the page, full width under its own header, centred like a chat. */
-  full?: { readonly header: View.Input<Message> },
+  full?: {
+    readonly header: View.Input<Message, any>
+    readonly placeholder: string
+  },
 ) => {
   const root = rootOf(model)
   const replies = model.store.threads[rootId]
@@ -163,7 +166,7 @@ export const ThreadPanel = (
       ? h.div.class(column ?? "contents").children(
           Composer(h, model, {
             draftKey: threadKey(rootId),
-            placeholder: isTask ? t("body.taskPlaceholder") : t("body.replyPlaceholder"),
+            placeholder: full?.placeholder ?? (isTask ? t("body.taskPlaceholder") : t("body.replyPlaceholder")),
             alsoSendLabel: room ? t("also.room") : conv?.conversation.kind === "bot-chat" ? null : t("also.chat"),
           }),
         )

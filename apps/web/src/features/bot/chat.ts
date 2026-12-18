@@ -12,10 +12,10 @@ import { Busy, type Model } from "../../app/model.ts"
 import { botStateWords, runningTurn, threadName } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { Composer, PendingRow } from "../conversation/view.ts"
-import { BackPill, ChatTitle, ThreadCrumb, TopBar } from "../conversation/topbar.ts"
+import { BackPill, ChatTitle, openThreadName, ThreadCrumb, TopBar } from "../conversation/topbar.ts"
 import { pendingIn } from "../conversation/update.ts"
 import { BotAvatar } from "../group/photo.ts"
-import { ThreadMenuButton } from "../thread/threads.ts"
+import { ThreadContextMenu, ThreadMenuButton } from "../thread/threads.ts"
 import { ThreadPanel } from "../thread/view.ts"
 import { botOfChat, botThreadRows, chatModeOf, type ThreadState } from "./mode.ts"
 import { NeedsYouStrip, runsOn } from "./view.ts"
@@ -65,23 +65,16 @@ const stateWords = (state: ThreadState) =>
         ? t("botChat.waiting")
         : null
 
-/** Tabs, search and rows: in the threads pane, and on a phone's start screen. */
-export const BotThreadList = (h: H, model: Model, conversationId: string) => {
-  const { closed, query } = model.ui.botThreads
-  const rows = botThreadRows(model, conversationId, closed, query)
+/**
+ * Search and rows (a Bot's threads are all open, no tabs): in the threads pane, on a phone's start screen, and in its
+ * drawer, where a long-press on a thread (`menus`) has Rename, Leave and Delete: the drawer replaced the header's "…".
+ */
+export const BotThreadList = (h: H, model: Model, conversationId: string, menus = false) => {
+  const { query } = model.ui.botThreads
+  const rows = botThreadRows(model, conversationId, query)
   const loaded = model.store.threadLists[conversationId] !== undefined || rows.length > 0
   const now = Date.now()
-  const tab = (value: boolean, label: string) =>
-    h.button
-      .attrs({ type: "button", role: "tab", "aria-selected": closed === value ? "true" : "false" })
-      .class(
-        "h-7 flex-1 rounded-md text-xs font-medium transition",
-        closed === value ? "bg-[var(--bg)] text-[var(--ink)] shadow-xs" : "text-[var(--muted)] hover:text-[var(--ink)]",
-      )
-      .on("click", Message.PickedBotThreadsTab({ conversationId, closed: value }))
-      .children(label)
-  const empty =
-    query.trim() !== "" ? t("threads.noMatch", { query: query.trim() }) : closed ? t("threads.noneClosed") : null
+  const empty = query.trim() !== "" ? t("threads.noMatch", { query: query.trim() }) : null
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
     h.div.class("flex flex-col gap-2 px-3 pb-2").children(
       h.label.class("relative block").children(
@@ -102,10 +95,6 @@ export const BotThreadList = (h: H, model: Model, conversationId: string) => {
           .value(query)
           .on("input", ({ value }) => Message.ChangedBotThreadsQuery({ value })),
       ),
-      h.div
-        .attr("role", "tablist")
-        .class("flex gap-1 rounded-lg bg-[var(--surface-2)] p-1")
-        .children(tab(false, t("threads.active")), tab(true, t("threads.closed"))),
     ),
     h.div.class("min-h-0 flex-1 overflow-y-auto px-2 pb-2").children(
       !loaded
@@ -121,39 +110,55 @@ export const BotThreadList = (h: H, model: Model, conversationId: string) => {
                 const unread = model.store.threadUnread[root.id] === true
                 const words = stateWords(state)
                 const name = threadName(root) || t("title.thread")
-                return h.li.key(root.id).children(
-                  h.button
-                    .attrs({
-                      type: "button",
-                      "aria-current": current ? "true" : undefined,
-                      "aria-label": [name, words, unread ? t("common.unread") : null].filter(Boolean).join(", "),
-                    })
-                    .class(
-                      "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start transition hover:bg-[var(--hover)]",
-                      current && "bg-[var(--selected)] hover:bg-[var(--selected)]",
-                    )
-                    .on("click", Message.ClickedBotThread({ rootId: root.id }))
-                    .children(
-                      StateMark(h, state, unread),
-                      h.span.class("min-w-0 flex-1").children(
-                        h.span
-                          .attr("dir", "auto")
-                          .class(
-                            "block truncate text-[14px]",
-                            unread || current ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-2)]",
-                          )
-                          .children(name),
-                        h.span
-                          .class(
-                            "block truncate text-xs",
-                            state === "needs-you" ? "text-[var(--warn)]" : "text-[var(--muted)]",
-                          )
-                          .children(
-                            [words, rowTime(root.lastReplyAt ?? root.createdAt, now)].filter(Boolean).join(" · "),
-                          ),
-                      ),
+                const open = Message.ClickedBotThread({ rootId: root.id })
+                const button = h.button
+                  .attrs({
+                    type: "button",
+                    "aria-current": current ? "true" : undefined,
+                    "aria-label": [name, words, unread ? t("common.unread") : null].filter(Boolean).join(", "),
+                  })
+                  .class(
+                    "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-start transition hover:bg-[var(--hover)]",
+                    current && "bg-[var(--selected)] hover:bg-[var(--selected)]",
+                  )
+                  .on("click", open)
+                  .children(
+                    StateMark(h, state, unread),
+                    h.span.class("min-w-0 flex-1").children(
+                      h.span
+                        .attr("dir", "auto")
+                        .class(
+                          "block truncate text-[14px]",
+                          unread || current ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-2)]",
+                        )
+                        .children(name),
+                      h.span
+                        .class(
+                          "block truncate text-xs",
+                          state === "needs-you" ? "text-[var(--warn)]" : "text-[var(--muted)]",
+                        )
+                        .children(
+                          [words, rowTime(root.lastReplyAt ?? root.createdAt, now)].filter(Boolean).join(" · "),
+                        ),
                     ),
-                )
+                  )
+                // A message the Bot hasn't answered yet isn't a thread: nothing to rename or delete.
+                return menus && root.lastReplyAt !== null
+                  ? ThreadContextMenu(
+                      h,
+                      model,
+                      root,
+                      open,
+                      (cm, popup) =>
+                        h.li
+                          .key(root.id)
+                          .children(
+                            cm.contextTrigger(h.div.attr("tabindex", "-1").class("outline-none")).children(button),
+                            popup,
+                          ),
+                      true,
+                    )
+                  : h.li.key(root.id).children(button)
               }),
             ),
     ),
@@ -169,6 +174,50 @@ const NewThreadButton = (h: H, model: Model) =>
     )
     .on("click", Message.ClickedNewThread())
     .children(Icon(h, "plus", 16), t("header.newThread"))
+
+/** Phone: the header's threads button (in place of a thread's "…"), Telegram's topics; opens the threads drawer. */
+const DrawerButton = (h: H, model: Model) =>
+  // A round capsule of its own, like Back.
+  h.button
+    .attrs({
+      type: "button",
+      "aria-label": t("threads.title"),
+      title: t("threads.title"),
+      "aria-haspopup": "dialog",
+      "aria-expanded": model.ui.botDrawer ? "true" : "false",
+    })
+    .class("glass-pill flex w-12 shrink-0 items-center justify-center text-[var(--ink)] md:hidden")
+    .on("click", Message.ToggledBotDrawer())
+    .children(Icon(h, "sidebar", 20))
+
+/** Phone: the threads, sliding in from the end edge over the thread (Telegram's topics); New thread on top. */
+const ThreadsDrawer = (h: H, model: Model, conversationId: string, b: BotWithStatus) =>
+  !model.ui.botDrawer
+    ? null
+    : h.div.class("fixed inset-0 z-40 md:hidden").children(
+        h.button
+          .attrs({ type: "button", tabindex: "-1", "aria-hidden": "true" })
+          .class("absolute inset-0 cursor-default bg-black/40")
+          .on("click", Message.ToggledBotDrawer()),
+        h.div
+          .attrs({
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-label": t("botChat.threadsOf", { name: b.bot.displayName }),
+          })
+          .class(
+            "drawer-end absolute inset-y-0 end-0 flex w-[85%] max-w-sm flex-col bg-[var(--bg)] pt-2 shadow-[var(--shadow)]",
+          )
+          .children(
+            h.header.class("flex items-center gap-2 px-3 pt-1 pb-3").children(
+              h.div.class("min-w-0 flex-1").children(BotTitle(h, model, b, 40)),
+              IconButton(h, { label: t("header.newThread"), icon: "plus", size: 18 })
+                .class("h-10 w-10")
+                .on("click", Message.ClickedNewThread()),
+            ),
+            BotThreadList(h, model, conversationId, true),
+          ),
+      )
 
 /** The Bot in a header, as any chat's title: its photo and state; a tap opens its settings (mine) or its profile. */
 const BotTitle = (h: H, model: Model, b: BotWithStatus, size: number) => {
@@ -209,6 +258,8 @@ export const BotChatHeader = <B extends View.Children<Message>>(
   model: Model,
   conversationId: string,
   back: B,
+  /** Phone, writing a new thread: the threads drawer's button too. */
+  drawer = false,
 ) => {
   const b = botOfChat(model, conversationId)
   if (!b) return TopBar(h, back, [], null)
@@ -241,73 +292,96 @@ export const BotChatHeader = <B extends View.Children<Message>>(
           .children(h.span.class("h-2.5 w-2.5 rounded-sm bg-[var(--danger)]"), t("header.stop"))
       : null,
   ].filter((x) => x !== null)
-  return TopBar(h, back, [BotTitle(h, model, b, 40)], actions.length === 0 ? null : actions)
+  return TopBar(
+    h,
+    back,
+    [BotTitle(h, model, b, 40)],
+    actions.length === 0 ? null : actions,
+    drawer ? [DrawerButton(h, model)] : null,
+  )
 }
 
-/** The open thread's header: `Atlas › Fix the deploy`, the Bot's state, the thread menu and Stop. */
+/**
+ * The open thread's header, in capsules like every top bar: Back (phone), `Atlas › Fix the deploy` with the Bot's state,
+ * then the thread menu and Stop (desktop) or the threads drawer's round button (phone, in place of "…").
+ */
 const ThreadHeader = (h: H, model: Model, b: BotWithStatus, rootId: string) => {
   const status = model.store.botStatus[b.bot.id] ?? b.status
   const turn = runningTurn(model.store.threads[rootId] ?? [], b.bot.id)
   const mine = sameId(b.bot.ownerId, model.store.me?.person.id)
-  // glass-top: a floating glass bar over the wallpaper (styles.css).
-  return h.header.class("glass-top flex items-center gap-2 border-b border-[var(--rule)] px-4 py-2.5").children(
-    IconButton(h, { label: t("botChat.backTo", { name: b.bot.displayName }), icon: "back" })
-      .class("-ms-1 md:hidden")
-      .on("click", Message.ClickedCloseThread()),
-    BotAvatar(h, model, b.bot, { size: 32, ring: status.state, dot: status.state }),
-    h.div.class("min-w-0 flex-1").children(
-      h.h2
-        .attrs({ "data-crumbs": "" })
-        .class("flex min-w-0 items-center gap-1 text-[15px] font-semibold")
-        .children(
-          h.button
-            .attrs({
-              type: "button",
-              title: t("botChat.allThreads"),
-              "aria-label": t("botChat.backTo", { name: b.bot.displayName }),
-            })
-            .class("flex max-w-[45%] shrink-0 items-center rounded-md px-1 -mx-1 hover:bg-[var(--hover)]")
-            .on("click", Message.ClickedCloseThread())
-            .children(h.span.attr("dir", "auto").class("truncate").children(b.bot.displayName)),
-          ThreadCrumb(h, model),
-        ),
-      h.p
-        .attrs({ role: "status", "aria-live": "polite" })
-        .class("truncate text-xs text-[var(--muted)]")
-        .children(botStateWords(status.state, status.detail)),
-    ),
-    ThreadMenuButton(h, model),
+  const stop =
     turn && mine
       ? Button(h, "danger")
-          .class("h-8 px-3")
+          // Phone: a round button, only its square, so the thread's name keeps the room.
+          .class("h-9 px-3 max-md:w-10 max-md:px-0")
           .attr("aria-label", t("header.stopNamed", { name: b.bot.displayName }))
           .disabled(model.ui.busy.includes(Busy.stop(turn.botTurnId)))
           .on("click", Message.ClickedStop({ botId: b.bot.id, turnId: turn.botTurnId }))
-          .children(h.span.class("h-2.5 w-2.5 rounded-sm bg-[var(--danger)]"), t("header.stop"))
-      : null,
+          .children(
+            h.span.class("h-2.5 w-2.5 rounded-sm bg-[var(--danger)]"),
+            h.span.class("max-md:sr-only").children(t("header.stop")),
+          )
+      : null
+  return TopBar(
+    h,
+    // Phone: back leaves the chat, as in any chat; the threads are in the drawer.
+    [BackPill(h, AppRoute.Home.href())],
+    [
+      BotAvatar(h, model, b.bot, { size: 40, dot: status.state }),
+      h.div.class("min-w-0 flex-1").children(
+        h.h2
+          .attrs({ "data-crumbs": "" })
+          .class("flex min-w-0 items-center gap-1 text-[15px] font-semibold")
+          .children(
+            h.button
+              .attrs({
+                type: "button",
+                title: t("botChat.allThreads"),
+                "aria-label": t("botChat.backTo", { name: b.bot.displayName }),
+              })
+              // Phone: the photo says whose thread it is; the name is the thread's alone.
+              .class("flex max-w-[45%] shrink-0 items-center px-1 -mx-1 hover:bg-[var(--hover)] max-md:hidden")
+              .on("click", Message.ClickedCloseThread())
+              .children(h.span.attr("dir", "auto").class("truncate").children(b.bot.displayName)),
+            h.span.class("contents max-md:hidden").children(ThreadCrumb(h, model)),
+            h.span.attr("dir", "auto").class("min-w-0 truncate md:hidden").children(openThreadName(model)),
+          ),
+        h.p
+          .attrs({ role: "status", "aria-live": "polite" })
+          .class("truncate text-xs text-[var(--muted)]")
+          .children(botStateWords(status.state, status.detail)),
+      ),
+    ],
+    // Phone: only Stop stays in this capsule; Rename / Leave / Delete are a long-press in the drawer.
+    [h.div.class("flex max-md:hidden").children(ThreadMenuButton(h, model)), stop],
+    [DrawerButton(h, model)],
+    stop === null,
   )
 }
 
-/** No thread open: who the Bot is (on a phone, its threads instead once it has any), and the composer. */
+/**
+ * No thread open: who the Bot is (on a phone, its threads instead once it has any), and the composer. On a phone the
+ * composer waits for New thread once there are threads: typing happens in a thread, the list is for picking one.
+ */
 const StartScreen = (h: H, model: Model, conversationId: string, b: BotWithStatus) => {
   const status = model.store.botStatus[b.bot.id] ?? b.status
-  // Any thread, active or closed: then a phone shows the list, not the intro.
-  const hasThreads =
-    botThreadRows(model, conversationId, false).length > 0 || botThreadRows(model, conversationId, true).length > 0
+  const hasThreads = botThreadRows(model, conversationId).length > 0
+  const composing = !hasThreads || model.ui.startingThread === conversationId
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
     // Phone: the same top bar as any chat, since the threads pane is hidden there.
-    h.div.class("md:hidden").children(BotChatHeader(h, model, conversationId, [BackPill(h, AppRoute.Home.href())])),
-    // Phone: the threads first (search and tabs on top), since the pane beside is hidden there.
-    h.section
-      .attr("aria-label", t("botChat.threadsOf", { name: b.bot.displayName }))
-      // On a glass card like the sidebar's, not bare on the wallpaper.
-      .class(
-        "glass mx-3 mt-1 flex min-h-0 flex-col rounded-2xl pt-3 md:hidden",
-        hasThreads ? "mb-2 flex-1" : "shrink-0",
-      )
-      .children(BotThreadList(h, model, conversationId)),
-    // Who the Bot is; on a phone only until the first thread, the list says the rest.
-    h.div.class("flex min-h-0 flex-1 flex-col overflow-y-auto", hasThreads && "max-md:hidden").children(
+    h.div
+      .class("md:hidden")
+      .children(BotChatHeader(h, model, conversationId, [BackPill(h, AppRoute.Home.href())], hasThreads && composing)),
+    // Phone, no thread open and not starting one: the threads (the pane beside is hidden there).
+    composing
+      ? null
+      : h.section
+          .attr("aria-label", t("botChat.threadsOf", { name: b.bot.displayName }))
+          // On a glass card like the sidebar's, not bare on the wallpaper.
+          .class("glass mx-3 mt-1 mb-2 flex min-h-0 flex-1 flex-col rounded-2xl pt-3 md:hidden")
+          .children(BotThreadList(h, model, conversationId)),
+    // Who the Bot is, over a new thread's composer; on a phone not over the list.
+    h.div.class("flex min-h-0 flex-1 flex-col overflow-y-auto", !composing && "max-md:hidden").children(
       h.div.class("mx-auto flex w-full max-w-2xl flex-1 flex-col justify-center gap-5 px-4 py-8").children(
         // Who the Bot is, on a small glass card over the wallpaper (Telegram's empty chat).
         h.div
@@ -326,12 +400,14 @@ const StartScreen = (h: H, model: Model, conversationId: string, b: BotWithStatu
         h.ol.class("empty:hidden").children(pendingIn(model, conversationId, null).map((p) => PendingRow(h, model, p))),
       ),
     ),
-    // The composer sits at the bottom, where it is in every chat.
-    Composer(h, model, {
-      draftKey: conversationId,
-      placeholder: t("placeholder.bot", { name: b.bot.displayName }),
-      alsoSendLabel: null,
-    }),
+    // The composer sits at the bottom, where it is in every chat; on a phone only for a new thread.
+    h.div.class("flex flex-col", !composing && "max-md:hidden").children(
+      Composer(h, model, {
+        draftKey: conversationId,
+        placeholder: t("placeholder.bot", { name: b.bot.displayName }),
+        alsoSendLabel: null,
+      }),
+    ),
   )
 }
 
@@ -346,8 +422,13 @@ export const BotThreadsPage = (h: H, model: Model, conversationId: string) => {
     .children(
       NeedsYouStrip(h, model, b),
       rootId
-        ? ThreadPanel(h, model, rootId, { header: ThreadHeader(h, model, b, rootId) })
+        ? ThreadPanel(h, model, rootId, {
+            header: ThreadHeader(h, model, b, rootId),
+            // A Bot's thread is the conversation: no "Reply in thread".
+            placeholder: t("placeholder.botThread", { name: b.bot.displayName }),
+          })
         : StartScreen(h, model, conversationId, b),
+      ThreadsDrawer(h, model, conversationId, b),
     )
 }
 

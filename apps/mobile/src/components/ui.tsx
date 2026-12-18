@@ -19,6 +19,7 @@ import { type Colors, radius, useColors } from "../theme.ts"
 const icons = {
   bot: { ios: "cpu", android: "smart_toy" },
   plus: { ios: "plus", android: "add" },
+  sidebar: { ios: "sidebar.left", android: "menu" },
   search: { ios: "magnifyingglass", android: "search" },
   laptop: { ios: "laptopcomputer", android: "laptop" },
   logout: { ios: "rectangle.portrait.and.arrow.right", android: "logout" },
