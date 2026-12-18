@@ -134,7 +134,7 @@ export default function GroupSettings() {
         automaticallyAdjustKeyboardInsets
         stickyHeaderIndices={[1]}
       >
-        <View style={s.profile} accessibilityLabel={view.group.name}>
+        <View style={[s.profile, { backgroundColor: c.bg }]} accessibilityLabel={view.group.name}>
           <Pressable
             accessibilityRole={edit ? "button" : "image"}
             accessibilityLabel={t("gs.photo")}
@@ -215,7 +215,7 @@ export default function GroupSettings() {
             </Text>
           </View>
         </View>
-        {/* Web: the actions (secondary buttons) and the tabs sit on the page color, the panel below on surface. */}
+        {/* Web: the profile, actions (secondary buttons) and tabs sit on the page color, the panel below on surface. */}
         <View style={{ backgroundColor: c.bg }}>
           <View style={s.tiles}>
             {tiles.map((x) => (

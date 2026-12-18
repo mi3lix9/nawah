@@ -10,7 +10,7 @@ import {
 import type { HomeRow, ModelSelection, PersonWithStatus, RuntimeMode } from "@nawah/contracts"
 import { router, useLocalSearchParams } from "expo-router"
 import { useEffect, useState } from "react"
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
+import { I18nManager, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 import { useSession, useSessionState } from "../bridge/provider.tsx"
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated"
 import { success, tick } from "../components/feel.ts"
@@ -379,7 +379,10 @@ const PeoplePicker = (p: {
                   dot={p.presence(x)}
                 />
                 <Text style={{ flex: 1 }}>
-                  <Text style={{ color: c.ink, fontWeight: "500", fontSize: 15 }}>{x.person.displayName}</Text>
+                  {/* A mark of the app's direction first: an Arabic name must not turn the row (and its @handle) around. */}
+                  <Text style={{ color: c.ink, fontWeight: "500", fontSize: 15 }}>
+                    {`${I18nManager.isRTL ? "\u200f" : "\u200e"}${x.person.displayName}`}
+                  </Text>
                   <Text style={{ color: c.muted, fontSize: 14 }}>{`  @${x.person.handle}`}</Text>
                 </Text>
                 {on ? <Icon name="check" size={16} color={c.accent} /> : null}

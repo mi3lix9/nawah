@@ -768,9 +768,11 @@ export const ThreadBody = ({
   const rows = bot
     ? listRows([root, ...talk], pending, { readSeq: null, meId, now })
     : listRows(talk, pending, { readSeq: null, meId, now, after: root })
+  // A room's thread is the web's thread panel, on the page; a Bot's thread is its chat, on the wallpaper.
+  const Back = bot ? Wallpaper : Page
   return (
     <KeyboardFrame>
-      <Wallpaper>
+      <Back>
         <MessageList
           store={store}
           rows={rows}
@@ -835,10 +837,14 @@ export const ThreadBody = ({
           onSelect={select.pick}
         />
         {header ? <Floating onHeight={setHeadH}>{header}</Floating> : null}
-      </Wallpaper>
+      </Back>
     </KeyboardFrame>
   )
 }
+
+const Page = ({ children }: { children: ReactNode }) => (
+  <View style={[s.flex, { backgroundColor: useColors().bg }]}>{children}</View>
+)
 
 const s = StyleSheet.create({
   flex: { flex: 1 },

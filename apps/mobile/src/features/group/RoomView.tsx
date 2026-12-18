@@ -3,7 +3,6 @@ import type { Room } from "@nawah/contracts"
 import { Stack } from "expo-router"
 import type { ReactNode } from "react"
 import { StyleSheet, View } from "react-native"
-import { useColors } from "../../theme.ts"
 import { ConversationBody } from "../conversation/index.ts"
 import { RoomHeader, SelectionCancel, SelectionTitle } from "../conversation/headers.tsx"
 import { useSelection } from "../conversation/local.ts"
@@ -23,7 +22,6 @@ export const RoomView = ({
   /** A split screen's own header buttons (Group menu, members) under the native bar; else (a phone) the floating one. */
   headerRight?: () => ReactNode
 }) => {
-  const c = useColors()
   const selected = useSelection(room.conversationId)
   // A phone (no split-screen buttons): the web's floating header over the wallpaper, not the native bar.
   if (!headerRight)
@@ -34,7 +32,7 @@ export const RoomView = ({
       </View>
     )
   return (
-    <View style={[s.screen, { backgroundColor: c.bg }]}>
+    <View style={s.screen}>
       <Stack.Screen
         options={
           selected

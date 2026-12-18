@@ -11,6 +11,7 @@ import { Segmented } from "../../components/segmented.tsx"
 import { toast } from "../../components/toast.tsx"
 import { Icon } from "../../components/ui.tsx"
 import { Group, Inset, Page, Row } from "../../features/settings/ui.tsx"
+import { Doodles } from "../../components/wallpaper.tsx"
 import { lookFor } from "../../palette.ts"
 import { t } from "../../i18n/index.ts"
 import { radius, setTheme, setThemePref, useColors, useThemeSettings } from "../../theme.ts"
@@ -121,7 +122,7 @@ const Preset = ({ theme, on, onPress }: { theme: NawahTheme; on: boolean; onPres
 /** The web's ThemePreview: the theme's wallpaper, a bubble from someone, one of mine. */
 const MiniChat = ({ theme, big }: { theme: NawahTheme; big?: boolean }) => {
   const scheme = useColorScheme() === "dark" ? "dark" : "light"
-  const { colors: c, bubble, wallpaper } = lookFor(theme, scheme)
+  const { colors: c, bubble, wallpaper, pattern } = lookFor(theme, scheme)
   const text = big ? s.small : s.micro
   const mine = (
     <Text style={[text, { color: c.bubbleMeInk }]}>{big ? t("chat.previewAnswer") : t("chat.previewHello")}</Text>
@@ -129,6 +130,7 @@ const MiniChat = ({ theme, big }: { theme: NawahTheme; big?: boolean }) => {
   return (
     <View style={[s.mini, big ? s.miniBig : { borderColor: c.rule }, { backgroundColor: c.bg }]}>
       {wallpaper ? <LinearGradient {...wallpaper} style={StyleSheet.absoluteFill} /> : null}
+      {pattern ? <Doodles tile={pattern} size={big ? 288 : 144} /> : null}
       <View style={[s.bubble, s.other, { backgroundColor: c.surface2 }]}>
         <Text style={[text, { color: c.ink }]}>{big ? t("chat.previewAsk") : t("chat.previewHi")}</Text>
       </View>
@@ -163,7 +165,7 @@ const Custom = ({ theme }: { theme: NawahTheme }) => {
       name: "Custom",
       accent: next.accent.startsWith("#") ? next.accent : `#${next.accent}`,
       ...(b.length ? { bubble: b } : {}),
-      // The pattern is kept as it is (drawn on the web; the phone shows the fill for now).
+      // The pattern is kept as it is.
       ...(w.length
         ? {
             wallpaper: {

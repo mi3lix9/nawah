@@ -21,7 +21,7 @@ const icons = {
   plus: { ios: "plus", android: "add" },
   compose: { ios: "square.and.pencil", android: "edit_square" },
   more: { ios: "ellipsis", android: "more_horiz" },
-  sidebar: { ios: "sidebar.left", android: "menu" },
+  sidebar: { ios: "sidebar.left", android: "side_navigation" },
   search: { ios: "magnifyingglass", android: "search" },
   laptop: { ios: "laptopcomputer", android: "laptop" },
   logout: { ios: "rectangle.portrait.and.arrow.right", android: "logout" },

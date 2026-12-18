@@ -26,13 +26,17 @@ import { Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
 import { type Colors, useColors } from "../../theme.ts"
 
-/** The theme's page color, see-through, with a hairline: chrome floating over the wallpaper. */
-export const glass = (c: Colors, alpha = 0.95): ViewStyle => ({
-  backgroundColor: /^#[0-9a-f]{6}$/i.test(c.bg)
-    ? `${c.bg}${Math.round(alpha * 255)
-        .toString(16)
-        .padStart(2, "0")}`
-    : c.bg,
+/**
+ * The theme's page color with a hairline: chrome floating over the wallpaper. Opaque by default: the web's glass
+ * blurs what's behind it (`backdrop-filter`), native can't, so any see-through shows the messages under it sharply.
+ */
+export const glass = (c: Colors, alpha = 1): ViewStyle => ({
+  backgroundColor:
+    alpha < 1 && /^#[0-9a-f]{6}$/i.test(c.bg)
+      ? `${c.bg}${Math.round(alpha * 255)
+          .toString(16)
+          .padStart(2, "0")}`
+      : c.bg,
   // Web `--glass-border`: a 1 px ring of the ink at 9%.
   borderColor: /^#[0-9a-f]{6}$/i.test(c.ink) ? `${c.ink}17` : c.rule,
   borderWidth: 1,

@@ -250,7 +250,7 @@ export const NewThreadBar = ({
       <Pressable
         accessibilityRole="button"
         onPress={onNewThread}
-        style={({ pressed }) => [s.barNew, glass(c, 0.95), pressed && { opacity: 0.7 }]}
+        style={({ pressed }) => [s.barNew, glass(c), pressed && { opacity: 0.7 }]}
       >
         <Icon name="plus" size={18} color={c.accent} />
         <Text style={[s.newThreadText, { color: c.accent }]}>{t("header.newThread")}</Text>
@@ -267,7 +267,7 @@ export const ThreadsButton = ({ onPress }: { onPress: () => void }) => {
       accessibilityRole="button"
       accessibilityLabel={t("header.threads")}
       onPress={onPress}
-      style={({ pressed }) => [s.round, glass(c, 0.95), pressed && { opacity: 0.7 }]}
+      style={({ pressed }) => [s.round, glass(c), pressed && { opacity: 0.7 }]}
     >
       <Icon name="sidebar" size={20} color={c.ink2} />
     </Pressable>
