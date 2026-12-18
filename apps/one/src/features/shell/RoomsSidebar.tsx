@@ -83,7 +83,7 @@ const Connector = ({ last, roomy }: { last: boolean; roomy: boolean }) => (
 )
 
 /** The phone (touch) layout: taller rows and more air between rooms, sections and threads (Telegram/Discord mobile). */
-const useRoomy = () => useMobile() && process.env.ONE_PLATFORM !== "web"
+const useRoomy = useMobile
 
 const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread; here: boolean }) => {
   const { store } = useSessionState()
@@ -415,7 +415,6 @@ export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
   const session = useSession()
   const route = useAppRoute()
   const mobile = useMobile()
-  const roomy = mobile && process.env.ONE_PLATFORM !== "web"
   const [collapsed, setCollapsed] = useState<ReadonlyArray<string>>([])
   const view = store.groups[groupId]
   const roomIds = view?.rooms.map((r) => r.room.id).join(",")
@@ -435,22 +434,22 @@ export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
       <GroupHead view={view} />
       <nav
         aria-label={t("group.roomsIn", { name: view.group.name })}
-        className={cn("min-h-0 flex-1 overflow-y-auto", roomy ? "px-1 pt-2 pb-6" : "py-2")}
+        className={cn("min-h-0 flex-1 overflow-y-auto", mobile ? "px-1 pt-2 pb-6" : "py-2")}
       >
         {bySection(null).length ? (
-          <ul className={cn("mb-2", roomy && "flex flex-col gap-1")}>{bySection(null).map(row)}</ul>
+          <ul className={cn("mb-2", mobile && "flex flex-col gap-1")}>{bySection(null).map(row)}</ul>
         ) : null}
         {view.sections.map((s) => {
           const folded = collapsed.includes(s.id)
           return (
-            <section key={s.id} className={roomy ? "mb-4" : "mb-2"}>
+            <section key={s.id} className={mobile ? "mb-4" : "mb-2"}>
               <SectionHead
                 view={view}
                 s={s}
                 collapsed={folded}
                 toggle={() => setCollapsed((c) => (folded ? c.filter((x) => x !== s.id) : [...c, s.id]))}
               />
-              {folded ? null : <ul className={cn(roomy && "flex flex-col gap-1")}>{bySection(s.id).map(row)}</ul>}
+              {folded ? null : <ul className={cn(mobile && "flex flex-col gap-1")}>{bySection(s.id).map(row)}</ul>}
             </section>
           )
         })}

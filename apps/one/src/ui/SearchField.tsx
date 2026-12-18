@@ -26,14 +26,8 @@ export function SearchField({
   return (
     <label
       className={cn(
-        "flex h-9 min-w-0 items-center gap-2 text-[var(--muted)] transition-shadow",
-        // The web keeps its own outlined field; native gets Telegram's pill.
-        process.env.ONE_PLATFORM === "web"
-          ? "rounded-md border border-[var(--rule)] bg-[var(--bg)] px-2.5 shadow-xs focus-within:border-[var(--ink-2)]"
-          : cn(
-              "rounded-full bg-[var(--surface-2)] ps-3 focus-within:ring-2 focus-within:ring-[var(--accent-soft)]",
-              trailing == null ? "pe-3" : "pe-1",
-            ),
+        "flex h-9 min-w-0 items-center gap-2 rounded-full bg-[var(--surface-2)] ps-3 text-[var(--muted)] transition-shadow focus-within:ring-2 focus-within:ring-[var(--accent-soft)]",
+        trailing == null ? "pe-3" : "pe-1",
         className,
       )}
     >
