@@ -40,7 +40,15 @@ export interface Pending {
 export type Row =
   | { readonly type: "day"; readonly key: string; readonly label: string }
   | { readonly type: "new"; readonly key: string; readonly count: number }
-  | { readonly type: "message"; readonly key: string; readonly message: Message; readonly grouped: boolean }
+  | {
+      readonly type: "message"
+      readonly key: string
+      readonly message: Message
+      /** Continues the run above: no name. */
+      readonly grouped: boolean
+      /** Ends its run: the avatar and the bubble's tail. */
+      readonly last: boolean
+    }
   | { readonly type: "pending"; readonly key: string; readonly pending: Pending }
 
 /**
@@ -56,6 +64,8 @@ export const listRows = (
     readonly until?: number | null
     readonly meId: string | null
     readonly now: number
+    /** What's shown just above the list (a thread's root): no day divider before the first row on its day. */
+    readonly after?: Message
   },
 ): ReadonlyArray<Row> => {
   const rows: Array<Row> = []
@@ -71,7 +81,8 @@ export const listRows = (
         )
   list.forEach((m, i) => {
     const prev = list[i - 1]
-    const newDay = !prev || !sameDay(prev.createdAt, m.createdAt)
+    const above = prev ?? o.after
+    const newDay = !above || !sameDay(above.createdAt, m.createdAt)
     if (newDay) rows.push({ type: "day", key: `day-${m.id}`, label: dayLabel(m.createdAt, o.now) })
     const isNew = m.id === firstNew?.messageId
     if (isNew) rows.push({ type: "new", key: "new", count: firstNew!.count })
@@ -83,7 +94,9 @@ export const listRows = (
       m.createdAt - prev.createdAt < 5 * 60_000 &&
       prev.kind === "text" &&
       m.kind === "text"
-    rows.push({ type: "message", key: m.id, message: m, grouped })
+    const before = rows.at(-1)
+    if (grouped && before?.type === "message") rows[rows.length - 1] = { ...before, last: false }
+    rows.push({ type: "message", key: m.id, message: m, grouped, last: true })
   })
   // The live event can land before the send's reply: a send already in the list shows once, not twice.
   const mine = list.filter((m) => m.authorId === o.meId)
@@ -127,13 +140,17 @@ export const findMessage = (store: Store, id: string): Message | undefined =>
     .flat()
     .find((m) => m.id === id)
 
+/** Who is typing here, other than me. */
+export const typingIds = (store: Store, where: string) =>
+  Object.keys(store.typing[where] ?? {}).filter((id) => !sameId(id, store.me?.person.id))
+
 /**
  * Names of who is typing here, other than me: "Sara is typing…". Empty when nobody is.
  * `where`: the conversationId for its main flow, or a thread root id for that thread.
  */
 export const typingWords = (store: Store, where: string) => {
   const dir = directory(store)
-  const ids = Object.keys(store.typing[where] ?? {}).filter((id) => !sameId(id, store.me?.person.id))
+  const ids = typingIds(store, where)
   if (ids.length === 0) return ""
   const names = ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", ")
   return t("typing.words", { names, count: ids.length })

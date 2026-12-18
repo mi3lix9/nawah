@@ -5,9 +5,9 @@ import type { ReactNode } from "react"
 import { StyleSheet, View } from "react-native"
 import { useColors } from "../../theme.ts"
 import { ConversationBody } from "../conversation/index.ts"
-import { SelectionCancel, SelectionTitle } from "../conversation/headers.tsx"
+import { RoomHeader, SelectionCancel, SelectionTitle } from "../conversation/headers.tsx"
 import { useSelection } from "../conversation/local.ts"
-import { GroupMenuButton, GroupTitle } from "./header.tsx"
+import { GroupTitle } from "./header.tsx"
 
 /**
  * A room: header with the room and its Group, and its messages. A one-room Group's header is the Group's
@@ -20,11 +20,19 @@ export const RoomView = ({
 }: {
   view: GroupView
   room: Room
-  /** A split screen's own header buttons (Group menu, members); else the one-room Group's menu. */
+  /** A split screen's own header buttons (Group menu, members) under the native bar; else (a phone) the floating one. */
   headerRight?: () => ReactNode
 }) => {
   const c = useColors()
   const selected = useSelection(room.conversationId)
+  // A phone (no split-screen buttons): the web's floating header over the wallpaper, not the native bar.
+  if (!headerRight)
+    return (
+      <View style={s.screen}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <ConversationBody conversationId={room.conversationId} header={<RoomHeader view={view} room={room} />} />
+      </View>
+    )
   return (
     <View style={[s.screen, { backgroundColor: c.bg }]}>
       <Stack.Screen
@@ -41,9 +49,7 @@ export const RoomView = ({
                 headerBackVisible: true,
                 headerLeft: undefined,
                 headerTitle: () => <GroupTitle view={view} room={room} />,
-                headerRight:
-                  headerRight ??
-                  (view.rooms.length === 1 ? () => <GroupMenuButton groupId={view.group.id} /> : undefined),
+                headerRight,
               }
         }
       />

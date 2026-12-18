@@ -13,10 +13,10 @@ import {
 } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { router, useFocusEffect } from "expo-router"
-import { type ReactNode, type Ref, useCallback, useRef, useState } from "react"
+import { type Ref, useCallback, useRef, useState } from "react"
 import Animated, { LinearTransition } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { Pressable, StyleSheet, Switch, Text, type TextInputInstance, View } from "react-native"
+import { Pressable, StyleSheet, Text, type TextInputInstance, View } from "react-native"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { toast } from "../../components/toast.tsx"
 import { MemberAvatar } from "../photo/photo.tsx"
@@ -25,7 +25,7 @@ import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 import { EmojiPanel, EmojiToggle, useEmojiPanel } from "./emoji-panel.tsx"
 import { useActions } from "./hooks.ts"
-import { glass, PopIn, tap } from "./motion.tsx"
+import { glass, tap } from "./motion.tsx"
 import { draftKey, drafts, sentFromEditor } from "./local.ts"
 import { oneLine } from "./logic.ts"
 import { FormatBar, MarkdownInput, useFormatting } from "./markdown-input.tsx"
@@ -46,8 +46,6 @@ export const Composer = (p: {
   replyTo: Message | null
   onReplyDone: () => void
   inputRef?: Ref<TextInputInstance>
-  /** A round button before the pill (a Bot chat's threads drawer). */
-  leading?: ReactNode
 }) => {
   const c = useColors()
   const { store } = useSessionState()
@@ -133,10 +131,14 @@ export const Composer = (p: {
   const bottom = emoji.covered ? 0 : inset
   const selected = formatting.sel.end > formatting.sel.start
   const tooLong = tooLongWords(text)
+  const canSend = text.trim() !== "" && !overLimit(text)
   return (
-    <View style={[s.wrap, { paddingBottom: emoji.open ? 0 : 8 + bottom }]}>
+    <View style={[s.wrap, { paddingBottom: emoji.open ? 0 : 12 + bottom }]}>
       {candidates.length > 0 ? (
-        <View accessibilityLabel={t("composer.mention")} style={[s.mentions, glass(c, 0.97)]}>
+        <View
+          accessibilityLabel={t("composer.mention")}
+          style={[s.mentions, { borderColor: c.rule, backgroundColor: c.bg }]}
+        >
           {candidates.map((w) => (
             <Pressable
               key={w.id}
@@ -147,13 +149,35 @@ export const Composer = (p: {
               <MemberAvatar member={w} name={w.name} color={w.color} bot={w.bot} size={26} />
               <Text style={[s.mentionName, { color: c.ink }]}>{w.name}</Text>
               {w.bot ? <BotBadge /> : null}
-              <Text style={{ color: c.muted, fontSize: 14 }}>@{w.handle}</Text>
+              <Text style={[s.mentionName, { color: c.muted, fontWeight: "400" }]}>@{w.handle}</Text>
             </Pressable>
           ))}
         </View>
       ) : null}
+      {!editing && p.replyTo ? (
+        <View accessibilityLabel={t("body.reply")} style={[s.strip, { backgroundColor: c.surface2 }]}>
+          <View style={[s.stripBar, { backgroundColor: c.accent }]} />
+          <Icon name="reply" size={16} color={c.ink2} />
+          <View style={s.replyWords}>
+            <Text numberOfLines={1} style={[s.stripName, { color: c.accent }]}>
+              {t("composer.replyingTo", { name: whoOf(directory(store), p.replyTo.authorId).name })}
+            </Text>
+            <Text numberOfLines={1} style={[s.stripText, { color: c.ink2 }]}>
+              {oneLine(messageText(p.replyTo))}
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("composer.cancelReply")}
+            onPress={p.onReplyDone}
+            hitSlop={8}
+            style={s.stripClose}
+          >
+            <Icon name="close" size={16} color={c.ink2} />
+          </Pressable>
+        </View>
+      ) : null}
       <View style={s.row}>
-        {p.leading}
         <Animated.View layout={LinearTransition.duration(160)} style={[s.pill, glass(c, 0.95)]}>
           {editing ? (
             <View style={s.editBar}>
@@ -163,37 +187,6 @@ export const Composer = (p: {
                 <Text style={[s.editWords, { color: c.ink2 }]}>{t("common.cancel")}</Text>
               </Pressable>
             </View>
-          ) : null}
-          {!editing && p.replyTo ? (
-            <View accessibilityLabel={t("body.reply")} style={[s.replyBar, { borderColor: c.accent }]}>
-              <View style={s.replyWords}>
-                <Text numberOfLines={1} style={[s.editWords, { color: c.accent }]}>
-                  {t("composer.replyingTo", { name: whoOf(directory(store), p.replyTo.authorId).name })}
-                </Text>
-                <Text numberOfLines={1} style={{ color: c.muted, fontSize: 13 }}>
-                  {oneLine(messageText(p.replyTo))}
-                </Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={t("composer.cancelReply")}
-                onPress={p.onReplyDone}
-                hitSlop={8}
-              >
-                <Icon name="close" size={18} color={c.muted} />
-              </Pressable>
-            </View>
-          ) : null}
-          {!editing && p.alsoSendLabel && p.threadRootId ? (
-            <Pressable
-              accessibilityRole="switch"
-              accessibilityState={{ checked: alsoSend }}
-              onPress={() => setAlsoSend(!alsoSend)}
-              style={s.also}
-            >
-              <Switch value={alsoSend} onValueChange={setAlsoSend} trackColor={{ true: c.accent }} />
-              <Text style={{ color: c.ink2, fontSize: 14 }}>{p.alsoSendLabel}</Text>
-            </Pressable>
           ) : null}
           {tooLong ? (
             <Text accessibilityRole="alert" style={[s.tooLong, { color: c.danger }]}>
@@ -229,28 +222,45 @@ export const Composer = (p: {
                 }
                 style={s.expand}
               >
-                <Icon name="expand" size={16} color={c.muted} />
+                <Icon name="expand" size={16} color={c.ink2} />
               </Pressable>
             )}
           </View>
-        </Animated.View>
-        {text.trim() !== "" || editing ? (
-          <PopIn>
+          {!editing && p.alsoSendLabel && p.threadRootId ? (
             <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={editing ? t("common.save") : t("composer.send")}
-              disabled={text.trim() === "" || overLimit(text)}
-              onPress={submit}
-              style={({ pressed }) => [
-                s.send,
-                { backgroundColor: c.accent },
-                (text.trim() === "" || overLimit(text) || pressed) && { opacity: 0.5 },
-              ]}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: alsoSend }}
+              onPress={() => setAlsoSend(!alsoSend)}
+              style={[s.also, { borderTopColor: c.rule }]}
             >
-              <Icon name={editing ? "check" : "send"} size={20} color={c.accentInk} />
+              <View
+                style={[
+                  s.box16,
+                  alsoSend
+                    ? { borderColor: c.accent, backgroundColor: c.accent }
+                    : { borderColor: c.ruleStrong, backgroundColor: c.bg },
+                ]}
+              >
+                {alsoSend ? <Icon name="check" size={12} color={c.accentInk} /> : null}
+              </View>
+              <Text style={[s.alsoText, { color: c.ink2 }]}>{p.alsoSendLabel}</Text>
             </Pressable>
-          </PopIn>
-        ) : null}
+          ) : null}
+        </Animated.View>
+        {/* Its own glass circle beside the pill (Telegram); filled with the accent once there's something to send. */}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={editing ? t("common.save") : t("composer.send")}
+          disabled={!canSend}
+          onPress={submit}
+          style={({ pressed }) => [
+            s.send,
+            canSend ? { backgroundColor: c.accent } : glass(c),
+            pressed && { opacity: 0.7 },
+          ]}
+        >
+          <Icon name={editing ? "check" : "send"} size={17} color={canSend ? c.accentInk : c.muted} />
+        </Pressable>
       </View>
       {/* Under the box, above the keyboard: Android's own Cut/Copy menu opens above the selection. */}
       {selected ? <FormatBar floating onFormat={formatting.apply} /> : null}
@@ -260,37 +270,61 @@ export const Composer = (p: {
 }
 
 const s = StyleSheet.create({
-  wrap: { paddingHorizontal: 8, paddingTop: 4 },
-  mentions: { borderRadius: 18, paddingVertical: 4, marginBottom: 6, marginHorizontal: 4, overflow: "hidden" },
+  // Web: px-3 pb-3; the pill is glass, rounded-3xl, p-1.5, min-h-12; the send circle is 48.
+  wrap: { paddingHorizontal: 12, paddingTop: 4 },
+  mentions: { borderWidth: 1, borderRadius: 8, paddingVertical: 4, marginBottom: 4, overflow: "hidden" },
   mention: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 8 },
   mentionName: { fontSize: 14, fontWeight: "500" },
-  editBar: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingTop: 8 },
+  editBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingTop: 2,
+    paddingBottom: 4,
+  },
   editWords: { fontSize: 14, fontWeight: "500" },
-  replyBar: {
+  // Web `ReplyStrip`: rounded-md surface-2, an accent bar at the start, 13 px words.
+  strip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    borderStartWidth: 3,
-    marginStart: 12,
-    marginEnd: 12,
-    marginTop: 8,
-    paddingStart: 10,
+    borderRadius: 6,
+    marginBottom: 6,
+    paddingVertical: 6,
+    paddingStart: 12,
+    paddingEnd: 4,
   },
+  stripBar: { position: "absolute", top: 4, bottom: 4, start: 4, width: 3, borderRadius: 999 },
+  stripName: { fontSize: 13, lineHeight: 18, fontWeight: "600" },
+  stripText: { fontSize: 13, lineHeight: 18 },
+  stripClose: { width: 28, height: 28, alignItems: "center", justifyContent: "center" },
   replyWords: { flex: 1, minWidth: 0 },
-  also: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, paddingTop: 4 },
-  tooLong: { paddingHorizontal: 14, paddingTop: 6, fontSize: 14 },
-  row: { flexDirection: "row", alignItems: "flex-end", gap: 6 },
-  pill: { flex: 1, minWidth: 0, borderRadius: 24, overflow: "hidden" },
-  box: { flexDirection: "row", alignItems: "flex-end", gap: 6, paddingStart: 6, paddingEnd: 8, paddingVertical: 4 },
+  also: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginHorizontal: 8,
+    marginBottom: 2,
+    paddingTop: 6,
+    borderTopWidth: 1,
+  },
+  box16: { width: 16, height: 16, borderWidth: 1, borderRadius: 4, alignItems: "center", justifyContent: "center" },
+  alsoText: { fontSize: 13 },
+  tooLong: { paddingHorizontal: 8, paddingBottom: 4, fontSize: 14 },
+  row: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
+  pill: { flex: 1, minWidth: 0, minHeight: 48, borderRadius: 24, padding: 6, overflow: "hidden" },
+  box: { flexDirection: "row", alignItems: "flex-end", gap: 4 },
   input: {
     flex: 1,
     minWidth: 0,
-    fontSize: 16,
-    lineHeight: 22,
-    paddingVertical: 8,
+    minHeight: 36,
+    fontSize: 15,
+    lineHeight: 24,
+    paddingVertical: 6,
     paddingHorizontal: 0,
-    maxHeight: 160,
+    maxHeight: 192,
   },
-  expand: { width: 28, height: 40, alignItems: "center", justifyContent: "center" },
+  expand: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
   send: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
 })

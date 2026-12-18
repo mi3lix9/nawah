@@ -4,6 +4,7 @@ import {
   approvalClosed,
   canDeleteAll,
   copyText,
+  dayLabel,
   directory,
   latestReadFaces,
   messageReceipt,
@@ -66,6 +67,7 @@ import {
   type Row,
   rowIndexOf,
   type Selection,
+  typingIds,
   typingWords,
   dayAt,
   unseenBelow,
@@ -114,6 +116,8 @@ const MessageList = (p: {
   selected: Selection
   /** Long press starts selection with a message; a tap while selecting toggles one. */
   onSelect: (m: Message) => void
+  /** Whose typing shows as the last row: the conversation id, or a thread root id. */
+  typing: string
 }) => {
   const c = useColors()
   const data = [...p.rows].reverse()
@@ -196,6 +200,7 @@ const MessageList = (p: {
           onEndReached={p.onOlder}
           onEndReachedThreshold={0.5}
           contentContainerStyle={s.list}
+          ListHeaderComponent={<TypingRow where={p.typing} />}
           ListFooterComponent={
             // The footer is one flipped cell, so its inside keeps reading order: the header's room goes first.
             <>
@@ -211,9 +216,11 @@ const MessageList = (p: {
                 <Divider label={r.label} />
               ) : r.type === "new" ? (
                 <View accessibilityRole="text" style={s.newLine}>
-                  <View style={[s.rule, { backgroundColor: c.danger }]} />
-                  <Text style={[s.newWords, { color: c.danger }]}>{newMessagesLabel(r.count)}</Text>
-                  <View style={[s.rule, { backgroundColor: c.danger }]} />
+                  <View style={[s.rule, s.newRule, { backgroundColor: c.accent }]} />
+                  <Text style={[s.chip, s.newWords, { backgroundColor: c.accentSoft, color: c.accent }]}>
+                    {newMessagesLabel(r.count)}
+                  </Text>
+                  <View style={[s.rule, s.newRule, { backgroundColor: c.accent }]} />
                 </View>
               ) : r.type === "pending" ? (
                 <PendingRow p={r.pending} />
@@ -226,6 +233,7 @@ const MessageList = (p: {
                     store={p.store}
                     m={r.message}
                     grouped={r.grouped}
+                    last={r.last}
                     inThread={p.inThread}
                     onMenu={p.onMenu}
                     faces={p.faces?.messageId === r.message.id ? p.faces : null}
@@ -253,12 +261,14 @@ const MessageList = (p: {
 
 const VIEWABLE = { itemVisiblePercentThreshold: 10 }
 
+/** A labelled rule across the list: the day, or "2 replies" under a thread's root (web `DayDivider`). */
 const Divider = ({ label }: { label: string }) => {
   const c = useColors()
   return (
     <View accessibilityRole="text" style={s.day}>
       <View style={[s.rule, { backgroundColor: c.rule }]} />
-      <Text style={[s.dayLabel, glass(c, 0.86), { color: c.ink2 }]}>{label}</Text>
+      {/* Opaque: the chip stays readable on any wallpaper. */}
+      <Text style={[s.chip, { borderColor: c.rule, backgroundColor: c.bg, color: c.muted }]}>{label}</Text>
       <View style={[s.rule, { backgroundColor: c.rule }]} />
     </View>
   )
@@ -478,22 +488,37 @@ const SelectionBar = ({ where, messages }: { where: string; messages: ReadonlyAr
   )
 }
 
-/** `where`: the conversationId for its main flow, or a thread root id for that thread. */
-const TypingLine = ({ where }: { where: string }) => {
+/**
+ * Who is writing, as the last row of the messages: their photos beside a bubble of three bouncing dots (web
+ * `TypingRow`). `where`: the conversationId for its main flow, or a thread root id for that thread.
+ */
+const TypingRow = ({ where }: { where: string }) => {
   const c = useColors()
   const { store } = useSessionState()
-  const words = typingWords(store, where)
+  const ids = typingIds(store, where)
+  if (ids.length === 0) return null
+  const dir = directory(store)
   return (
-    <View style={s.typingSlot}>
-      {words ? (
-        <Animated.View entering={FadeIn.duration(150)} style={[s.typing, glass(c, 0.86)]}>
-          <TypingDots color={c.accent} />
-          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[s.typingText, { color: c.ink2 }]}>
-            {words}
-          </Text>
-        </Animated.View>
-      ) : null}
-    </View>
+    <Animated.View
+      entering={FadeIn.duration(150)}
+      accessibilityLiveRegion="polite"
+      accessibilityLabel={typingWords(store, where)}
+      style={s.typing}
+    >
+      <View style={s.typingFaces}>
+        {ids.slice(0, 3).map((id, i) => {
+          const who = whoOf(dir, id)
+          return (
+            <View key={id} style={i > 0 && s.typingFace}>
+              <Avatar name={who.name} color={who.color} size={32} bot={who.bot} />
+            </View>
+          )
+        })}
+      </View>
+      <View style={[s.typingBubble, { backgroundColor: c.surface2 }]}>
+        <TypingDots color={c.muted} />
+      </View>
+    </Animated.View>
   )
 }
 
@@ -603,7 +628,6 @@ export const ConversationBody = ({
   header = null,
   composer = true,
   footer = null,
-  composerLeading,
   onSwipeEnd,
 }: {
   conversationId: string
@@ -611,8 +635,6 @@ export const ConversationBody = ({
   header?: ReactNode
   composer?: boolean
   footer?: ReactNode
-  /** A round button before the composer's pill. */
-  composerLeading?: ReactNode
   onSwipeEnd?: () => void
 }) => {
   const { store } = useSessionState()
@@ -653,6 +675,7 @@ export const ConversationBody = ({
           loadingOlder={conv.loadingOlder}
           faces={faces}
           settled={conv.settled}
+          typing={conversationId}
           empty={
             bot ? (
               <EmptyChat bot words={t("body.botEmpty", { name: bot.bot.displayName })} />
@@ -672,7 +695,6 @@ export const ConversationBody = ({
           footer
         ) : (
           <>
-            <TypingLine where={conversationId} />
             <Composer
               conversationId={conversationId}
               threadRootId={null}
@@ -683,7 +705,6 @@ export const ConversationBody = ({
               replyTo={replyTo}
               onReplyDone={() => setReplyTo(null)}
               inputRef={inputRef}
-              leading={composerLeading}
             />
           </>
         )}
@@ -710,16 +731,13 @@ export const ConversationBody = ({
 export const ThreadBody = ({
   rootId,
   header = null,
-  composerLeading,
   onSwipeEnd,
 }: {
   rootId: string
   /** Floats over the list's top, as in `ConversationBody`. */
   header?: ReactNode
-  composerLeading?: ReactNode
   onSwipeEnd?: () => void
 }) => {
-  const c = useColors()
   const { store } = useSessionState()
   const thread = useThread(rootId)
   const conversationId = thread.root?.conversationId
@@ -744,7 +762,12 @@ export const ThreadBody = ({
   const isTask = root.kind === "bot-reply"
   // A Bot's thread is the conversation itself: no "Reply in thread", its own placeholder.
   const bot = kind === "bot-chat" ? store.conversations[root.conversationId]?.members.bots[0] : undefined
-  const rows = listRows(talk, pending, { readSeq: null, meId: store.me?.person.id ?? null, now: Date.now() })
+  // A Bot's thread reads as one chat (web `full`): the root is its first message. Else the root, then "N replies".
+  const now = Date.now()
+  const meId = store.me?.person.id ?? null
+  const rows = bot
+    ? listRows([root, ...talk], pending, { readSeq: null, meId, now })
+    : listRows(talk, pending, { readSeq: null, meId, now, after: root })
   return (
     <KeyboardFrame>
       <Wallpaper>
@@ -759,23 +782,23 @@ export const ThreadBody = ({
           onReply={(m) => (setEditing(null), setReplyTo(m))}
           selected={select.selected}
           onSelect={select.pick}
+          typing={rootId}
           top={
-            <View style={s.root}>
-              <MessageRow
-                store={store}
-                m={root}
-                grouped={false}
-                inThread
-                onMenu={setMenu}
-                selected={select.selected ? select.selected.includes(root.id) : null}
-                onSelect={select.pick}
-              />
-              <View style={s.day}>
-                <View style={[s.rule, { backgroundColor: c.rule }]} />
-                <Text style={{ color: c.muted, fontSize: 12 }}>{repliesWords(talk.length)}</Text>
-                <View style={[s.rule, { backgroundColor: c.rule }]} />
+            bot ? null : (
+              <View>
+                <Divider label={dayLabel(root.createdAt, now)} />
+                <MessageRow
+                  store={store}
+                  m={root}
+                  grouped={false}
+                  inThread
+                  onMenu={setMenu}
+                  selected={select.selected ? select.selected.includes(root.id) : null}
+                  onSelect={select.pick}
+                />
+                <Divider label={repliesWords(talk.length)} />
               </View>
-            </View>
+            )
           }
         />
         {select.selected ? (
@@ -785,7 +808,6 @@ export const ThreadBody = ({
           />
         ) : (
           <>
-            <TypingLine where={rootId} />
             <Composer
               conversationId={root.conversationId}
               threadRootId={rootId}
@@ -801,7 +823,6 @@ export const ThreadBody = ({
               onEditDone={() => setEditing(null)}
               replyTo={replyTo}
               onReplyDone={() => setReplyTo(null)}
-              leading={composerLeading}
             />
           </>
         )}
@@ -825,20 +846,39 @@ const s = StyleSheet.create({
   older: { paddingVertical: 12 },
   empty: { paddingHorizontal: 24, paddingVertical: 64, textAlign: "center", fontSize: 14 },
   day: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
-  rule: { flex: 1, height: StyleSheet.hairlineWidth },
-  dayLabel: {
+  rule: { flex: 1, height: 1 },
+  // Web: rounded-md border px-3 py-0.5 text-xs font-medium.
+  chip: {
     overflow: "hidden",
-    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "transparent",
+    borderRadius: 6,
     paddingHorizontal: 12,
     paddingVertical: 2,
     fontSize: 12,
+    lineHeight: 16,
     fontWeight: "500",
   },
-  newLine: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 6 },
-  newWords: { fontSize: 12, fontWeight: "600" },
-  typingSlot: { height: 26, paddingHorizontal: 12, justifyContent: "center", alignItems: "flex-start" },
-  typing: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingHorizontal: 10, height: 22 },
-  typingText: { fontSize: 12, flexShrink: 1 },
+  newLine: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 8 },
+  newRule: { height: 1, opacity: 0.4 },
+  newWords: { fontWeight: "600" },
+  typing: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 2,
+  },
+  typingFaces: { flexDirection: "row" },
+  typingFace: { marginStart: -12 },
+  typingBubble: {
+    height: 36,
+    justifyContent: "center",
+    borderRadius: 12,
+    borderBottomStartRadius: 5,
+    paddingHorizontal: 14,
+  },
   floating: { position: "absolute", top: 0, start: 0, end: 0, zIndex: 1, elevation: 1 },
   sheet: { paddingHorizontal: 8, paddingTop: 4, paddingBottom: 24, gap: 2 },
   quick: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 8, paddingBottom: 12 },
@@ -859,7 +899,6 @@ const s = StyleSheet.create({
   },
   stripTitle: { fontSize: 14, fontWeight: "600" },
   review: { height: 34, borderRadius: 10, paddingHorizontal: 14, justifyContent: "center" },
-  root: { paddingTop: 4 },
   bar: {
     flexDirection: "row",
     justifyContent: "space-around",

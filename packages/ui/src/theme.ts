@@ -188,9 +188,15 @@ const readOn = (ink: string, colors: ReadonlyArray<string>) =>
  * Checked against the darkest light and lightest dark surface-2 any preset draws (Clay's, with a little room).
  */
 export const nameColor = (c: string) =>
-  /^#[0-9a-f]{6}$/i.test(c)
-    ? `light-dark(${push(c, BLACK, (x) => contrastRatio(x, "#ececec") >= 4.5)}, ${push(c, WHITE, (x) => contrastRatio(x, "#333333") >= 4.5)})`
-    : "inherit"
+  /^#[0-9a-f]{6}$/i.test(c) ? `light-dark(${nameInk(c, "light")}, ${nameInk(c, "dark")})` : "inherit"
+
+/** `nameColor` for one scheme, as a hex (the phone app has no `light-dark()`); null for a color that isn't hex. */
+export const nameInk = (c: string, s: Scheme) =>
+  !/^#[0-9a-f]{6}$/i.test(c)
+    ? null
+    : s === "light"
+      ? push(c, BLACK, (x) => contrastRatio(x, "#ececec") >= 4.5)
+      : push(c, WHITE, (x) => contrastRatio(x, "#333333") >= 4.5)
 
 // ── gradients ───────────────────────────────────────────────────────────────
 const FREEFORM_ROTATION = 135

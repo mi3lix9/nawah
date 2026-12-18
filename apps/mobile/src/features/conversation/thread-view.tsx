@@ -3,7 +3,7 @@ import { useState } from "react"
 import { StyleSheet, View } from "react-native"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { botThreads } from "../bot/logic.ts"
-import { PinnedThreads, ThreadsButton, ThreadsDrawer, useBotThreadList } from "../bot/threads.tsx"
+import { PinnedThreads, ThreadsDrawer, useBotThreadList } from "../bot/threads.tsx"
 import { t } from "../../i18n/index.ts"
 import { useSizeClass } from "../../layout/useSizeClass.ts"
 import { ThreadBody } from "./body.tsx"
@@ -56,7 +56,7 @@ export const ThreadView = ({
       title={threadName(root, root?.kind === "bot-reply" ? t("thread.task") : t("title.thread"))}
       onRename={root ? () => router.push(`/t/${rootId}/rename`) : null}
       stop={threadStop(store, root, replies)}
-      onNewThread={newThread}
+      bot={botChat ? store.conversations[conversationId!]?.members.bots[0] : undefined}
       onThreads={openDrawer}
       {...(onBack !== undefined && { onBack })}
     />
@@ -68,13 +68,7 @@ export const ThreadView = ({
           <PinnedThreads conversationId={conversationId} current={rootId} onPick={pick} onNewThread={newThread!} />
         ) : null}
         <View style={s.flex}>
-          <ThreadBody
-            key={rootId}
-            rootId={rootId}
-            header={header}
-            composerLeading={openDrawer ? <ThreadsButton onPress={openDrawer} /> : undefined}
-            onSwipeEnd={openDrawer ?? undefined}
-          />
+          <ThreadBody key={rootId} rootId={rootId} header={header} onSwipeEnd={openDrawer ?? undefined} />
         </View>
       </View>
       {threads && !pinned && conversationId ? (

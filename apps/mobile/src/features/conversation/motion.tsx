@@ -33,8 +33,9 @@ export const glass = (c: Colors, alpha = 0.95): ViewStyle => ({
         .toString(16)
         .padStart(2, "0")}`
     : c.bg,
-  borderColor: c.rule,
-  borderWidth: StyleSheet.hairlineWidth,
+  // Web `--glass-border`: a 1 px ring of the ink at 9%.
+  borderColor: /^#[0-9a-f]{6}$/i.test(c.ink) ? `${c.ink}17` : c.rule,
+  borderWidth: 1,
 })
 
 export const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {})
@@ -185,7 +186,7 @@ export const DatePill = ({ label, top }: { label: string; top: number }) => {
       exiting={FadeOut.duration(300)}
       style={[s.pill, { top }]}
     >
-      <Text style={[s.pillText, glass(c, 0.9), { color: c.ink2 }]}>{label}</Text>
+      <Text style={[s.pillText, { borderColor: c.rule, backgroundColor: c.bg, color: c.muted }]}>{label}</Text>
     </Animated.View>
   )
 }
@@ -239,8 +240,9 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  dots: { flexDirection: "row", alignItems: "center", gap: 3, height: 12 },
-  dot: { width: 5, height: 5, borderRadius: 2.5 },
+  // Web `.typing-dots`: 7 px dots, gap-1.
+  dots: { flexDirection: "row", alignItems: "center", gap: 4, height: 12 },
+  dot: { width: 7, height: 7, borderRadius: 3.5 },
   down: { position: "absolute", end: 14, bottom: 12 },
   downButton: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center" },
   badge: {
@@ -256,13 +258,16 @@ const s = StyleSheet.create({
   },
   badgeText: { fontSize: 11, fontWeight: "700" },
   pill: { position: "absolute", alignSelf: "center" },
+  // The day divider's chip (web `DayDivider`), floating.
   pillText: {
     overflow: "hidden",
-    borderRadius: 999,
+    borderWidth: 1,
+    borderRadius: 6,
     paddingHorizontal: 12,
-    paddingVertical: 3,
+    paddingVertical: 2,
     fontSize: 12,
-    fontWeight: "600",
+    lineHeight: 16,
+    fontWeight: "500",
   },
   empty: {
     alignSelf: "center",

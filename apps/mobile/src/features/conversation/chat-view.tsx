@@ -4,7 +4,7 @@ import { StyleSheet, type TextInputInstance, View } from "react-native"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { useSizeClass } from "../../layout/useSizeClass.ts"
 import { botThreadRows, botThreads } from "../bot/logic.ts"
-import { NewThreadBar, PinnedThreads, ThreadsButton, ThreadsDrawer, useBotThreadList } from "../bot/threads.tsx"
+import { NewThreadBar, PinnedThreads, ThreadsDrawer, useBotThreadList } from "../bot/threads.tsx"
 import { ConversationBody } from "./body.tsx"
 import { BotHeader, ConversationHeader } from "./headers.tsx"
 import { threadHref, useOpenLastThread } from "./hooks.ts"
@@ -77,7 +77,6 @@ export const ChatView = ({
             header={header}
             composer={showComposer}
             footer={<NewThreadBar onThreads={openDrawer} onNewThread={compose} />}
-            composerLeading={openDrawer ? <ThreadsButton onPress={openDrawer} /> : undefined}
             onSwipeEnd={openDrawer ?? undefined}
           />
         </View>

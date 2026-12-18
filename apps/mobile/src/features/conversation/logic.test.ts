@@ -113,6 +113,28 @@ describe("listRows", () => {
     expect(rows[2]).toMatchObject({ label: "Today" })
   })
 
+  it("marks the last of each run (avatar and tail), as the web's MessageList does", () => {
+    const a = msg({ id: "m1", seq: 1 })
+    const b = msg({ id: "m2", seq: 2 })
+    const other = msg({ id: "m3", seq: 3, authorId: "p_sara" })
+    const later = msg({ id: "m4", seq: 4, createdAt: T0 + 20 * 60_000 })
+    const rows = listRows([a, b, other, later], [], { readSeq: null, meId: "p_me", now: T0 })
+    const flags = rows.flatMap((r) =>
+      r.type === "message" ? [`${r.key}${r.grouped ? "+" : ""}${r.last ? "!" : ""}`] : [],
+    )
+    expect(flags).toEqual(["m1", "m2+!", "m3!", "m4!"])
+  })
+
+  it("drops the day divider before a thread's first reply on its root's day", () => {
+    const root = msg({ id: "r", seq: 1, createdAt: T0 - 60_000 })
+    const reply = msg({ id: "m1", seq: 2 })
+    const types = (after?: Message) =>
+      listRows([reply], [], { readSeq: null, meId: "p_me", now: T0, ...(after && { after }) }).map((r) => r.type)
+    expect(types(root)).toEqual(["message"])
+    expect(types(msg({ id: "r0", seq: 0, createdAt: T0 - 86_400_000 }))).toEqual(["day", "message"])
+    expect(types()).toEqual(["day", "message"])
+  })
+
   it("shows a send once when its message arrives live before the send's reply", () => {
     const p: Pending = {
       clientId: "x",
