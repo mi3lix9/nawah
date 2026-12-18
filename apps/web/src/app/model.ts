@@ -111,8 +111,9 @@ export const Sheet = UiSchema.TaggedEnum({
   AddMembers: { groupId: Schema.String, invite: Schema.NullOr(Invite) },
   /** `icon` and `sectionId` are "" for none. */
   AddRoom: { groupId: Schema.String, name: Schema.String, sectionId: Schema.String, icon: Schema.String },
-  /** Owner and admins edit a room's name, topic, icon and section. "" is none. */
+  /** Owner and admins edit a room's name, topic, icon and section. "" is none. `fromGroup`: Back returns to Group settings. */
   RoomSettings: {
+    fromGroup: Schema.Boolean,
     groupId: Schema.String,
     roomId: Schema.String,
     name: Schema.String,
@@ -124,8 +125,13 @@ export const Sheet = UiSchema.TaggedEnum({
   DeleteRoom: { groupId: Schema.String, roomId: Schema.String, name: Schema.String },
   /** Remove a person or Bot from a Group, after a confirm. */
   RemoveMember: { groupId: Schema.String, memberId: Schema.String, name: Schema.String },
-  /** A new section (`sectionId` null) or one to rename or delete. */
-  SectionSettings: { groupId: Schema.String, sectionId: Schema.NullOr(Schema.String), name: Schema.String },
+  /** A new section (`sectionId` null) or one to rename or delete. `fromGroup`: Back returns to Group settings. */
+  SectionSettings: {
+    fromGroup: Schema.Boolean,
+    groupId: Schema.String,
+    sectionId: Schema.NullOr(Schema.String),
+    name: Schema.String,
+  },
   /** Photo, name, rooms and members. Owner and admins edit; `error` is the server's answer, shown inline. */
   GroupSettings: {
     groupId: Schema.String,

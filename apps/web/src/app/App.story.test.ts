@@ -1336,6 +1336,27 @@ describe("room and section editors", () => {
     moved.send(Message.SubmittedRoomSettings()).expectExact()
   })
 
+  it("opened outside Group settings, Back and a save close the editor; opened from it, both return there", () => {
+    // Read through a function, so TypeScript doesn't keep the sheet narrowed after an assert.
+    const fromGroup = (x: { readonly model: { readonly ui: { readonly sheet: unknown } } }) =>
+      (x.model.ui.sheet as { fromGroup?: boolean } | null)?.fromGroup
+    const s = signedIn(AppRoute.Home(), withGroup("admin"))
+    s.send(Message.ClickedRoomSettings({ roomId: "r1" }))
+    assert.isFalse(fromGroup(s))
+    s.send(Message.SubmittedRoomSettings()).expectExact(C.SaveRoom)
+    s.resolve(C.SaveRoom, Message.SavedGroupLayout({ groupId: "g1", busy: "save-room" })).expectExact()
+    assert.isNull(s.model.ui.sheet)
+    s.send(Message.ClickedSectionSettings({ groupId: "g1", sectionId: "s1" }))
+    assert.isFalse(fromGroup(s))
+
+    const g = signedIn(AppRoute.Home(), withGroup("admin"))
+    g.send(Message.ClickedGroupSettings({ groupId: "g1" }))
+      .expectExact(C.LoadMembers)
+      .resolve(C.LoadMembers, Message.Ignored())
+    g.send(Message.ClickedRoomSettings({ roomId: "r1" }))
+    assert.isTrue(fromGroup(g))
+  })
+
   it("a save that finishes after its editor closed doesn't reopen Group settings", () => {
     const s = signedIn(AppRoute.Home(), withGroup("admin"))
     s.send(Message.ClickedRoomSettings({ roomId: "r1" }))

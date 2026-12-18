@@ -25,7 +25,7 @@ const field =
   "h-10 w-full rounded-md border border-[var(--rule-strong)] bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)]"
 
 /** `full`: on mobile the sheet is a screen, so Close becomes a Back arrow on the left, like a native screen header. */
-/** `back`: a Back arrow before the title, to the sheet this one was opened from. */
+/** `back`: a Back arrow before the title, to the sheet this one was opened from; on a full mobile screen it is the only arrow. */
 const Header = (h: H, title: string, full: boolean, back: Message | null) =>
   h.header
     .class(
@@ -46,6 +46,7 @@ const Header = (h: H, title: string, full: boolean, back: Message | null) =>
             .attrs({ type: "button", "aria-label": t("common.close"), title: t("common.close") })
             .class(
               "inline-flex h-9 w-9 items-center justify-center rounded-md text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)] max-md:order-first",
+              back && "max-md:hidden",
             )
             .on("click", Message.ClosedSheet())
             .children(
@@ -331,15 +332,16 @@ const body = (h: H, model: Model, s: Sheet) => {
   }
 }
 
-/** Room and section editors go back to Group settings. */
+/** Room and section editors opened from Group settings go back to it; opened elsewhere, Back closes them. */
 const back = (s: Sheet) =>
-  s._tag === "RoomSettings" || s._tag === "SectionSettings"
+  (s._tag === "RoomSettings" || s._tag === "SectionSettings") && s.fromGroup
     ? Message.ClickedGroupSettings({ groupId: s.groupId })
     : null
 
 export const SheetView = (h: H, model: Model) => {
   const s = model.ui.sheet
-  const full = s?._tag === "GroupSettings" || s?._tag === "HtmlPage"
+  const full =
+    s?._tag === "GroupSettings" || s?._tag === "HtmlPage" || s?._tag === "RoomSettings" || s?._tag === "SectionSettings"
   return SheetBox(h, {
     label: s ? titleOf(s) : t("dialog"),
     open: s !== null,
