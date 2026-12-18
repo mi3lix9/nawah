@@ -18,9 +18,12 @@ export const BOT_ENDPOINTS = {
   "messages.list": "Messages of a conversation, newest last. beforeSeq null starts from the newest.",
   "messages.search": "Messages of a conversation whose text has the query, thread replies too, newest first.",
   "messages.send":
-    "Post a message as yourself. threadRootId null posts in the main flow; clientId: any new unique string (8-64 chars); resending it returns the first message.",
+    'Post a message as yourself. threadRootId null posts in the main flow; clientId: any new unique string (8-64 chars); resending it returns the first message. body is the text, or the caption of content (then it may be empty); content is optional: {_tag:"media", items} (up to 10; each item is an uploaded file {_tag:"upload", mediaId} or an https image {_tag:"url", url} that Nawah fetches and keeps; upload files first with POST /api/media), or location, contact, poll or todo.',
   "messages.edit": "Edit a message you wrote.",
   "messages.delete": "Delete a message you wrote (admins: any message in their Group).",
+  "polls.vote": "Set your votes in a poll message: optionIds replaces them, [] takes them back.",
+  "polls.close": "Close a poll you sent, for good.",
+  "todos.mark": "Mark a to-do list item done (done: true) or not.",
   "messages.react": "Add (on: true) or remove an emoji reaction.",
   "threads.list": "Replies in a thread, by its root message.",
   "threads.inConversation": "Threads of a conversation; closed picks closed or open ones.",

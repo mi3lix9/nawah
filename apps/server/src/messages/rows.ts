@@ -5,11 +5,13 @@ import {
   type Mention,
   type Message,
   type MessageId,
+  type NewContent,
   type ReplyTo,
   type TurnId,
 } from "@nawah/contracts"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/sql"
+import { contentSummary, loadContents } from "./content.ts"
 
 export interface MessageRow {
   readonly id: string
@@ -34,13 +36,15 @@ export interface MessageRow {
   readonly editedAt: number | null
   readonly deletedAt: number | null
   readonly createdAt: number
+  readonly content: NewContent | null
+  readonly pollClosedAt: number | null
 }
 
 export const MESSAGE_COLUMNS =
-  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at"
+  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at"
 
-/** Rows to wire Messages, with their reactions loaded in one query. */
-export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<MessageRow>) =>
+/** Rows to wire Messages as `viewer` reads them (a poll shows the viewer's own votes), with reactions and content loaded in a query each. */
+export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<MessageRow>, viewer: string | null = null) =>
   Effect.gen(function* () {
     if (rows.length === 0) return [] as Array<Message>
     const reactions = yield* sql<{ messageId: string; emoji: string; memberIds: Array<string> }>`
@@ -59,16 +63,31 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
     const quotedIds = [...new Set(rows.flatMap((r) => (r.replyToId ? [r.replyToId] : [])))]
     const quoted = new Map<string, ReplyTo>()
     if (quotedIds.length > 0) {
-      const found = yield* sql<{ id: string; authorId: string; body: string; deletedAt: number | null }>`
-        SELECT id, author_id, CASE WHEN kind = 'bot-html' THEN COALESCE(ref, '') ELSE body END AS body, deleted_at FROM messages WHERE ${sql.in("id", quotedIds)}`
+      const found = yield* sql<{
+        id: string
+        authorId: string
+        body: string
+        deletedAt: number | null
+        content: NewContent | null
+        pollClosedAt: number | null
+      }>`
+        SELECT id, author_id, CASE WHEN kind = 'bot-html' THEN COALESCE(ref, '') ELSE body END AS body, deleted_at, content, poll_closed_at FROM messages WHERE ${sql.in("id", quotedIds)}`
+      const quotedContents = yield* loadContents(sql, found, null)
       for (const q of found)
         quoted.set(q.id, {
           id: q.id as MessageId,
           authorId: q.authorId as MemberId,
-          excerpt: q.deletedAt === null ? q.body.slice(0, REPLY_EXCERPT) : "",
+          excerpt:
+            q.deletedAt !== null
+              ? ""
+              : (quotedContents.has(q.id) ? contentSummary(quotedContents.get(q.id)!, q.body) : q.body).slice(
+                  0,
+                  REPLY_EXCERPT,
+                ),
           deleted: q.deletedAt !== null,
         })
     }
+    const contents = yield* loadContents(sql, rows, viewer)
     return rows.map((r): Message => ({
       id: r.id as MessageId,
       conversationId: r.conversationId as ConversationId,
@@ -80,6 +99,7 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       alsoSentToRoom: r.alsoSentToRoom,
       replyTo: (r.replyToId && quoted.get(r.replyToId)) || null,
       forwardedFrom: r.forwardedFrom as MemberId | null,
+      content: contents.get(r.id) ?? null,
       mentions: r.mentions,
       reactions: byMessage.get(r.id) ?? [],
       replyCount: r.replyCount,

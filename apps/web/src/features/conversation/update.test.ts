@@ -51,6 +51,7 @@ const serverMessage = (body: string): Message => ({
   lastReplyAt: null,
   botTurnId: null,
   ref: null,
+  content: null,
   streaming: false,
   editedAt: null,
   deletedAt: null,

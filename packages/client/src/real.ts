@@ -1,5 +1,6 @@
 // The real backend: email + password over HTTP, then NawahRpcs over a WebSocket
 // opened with a one-use ticket. A fresh ticket is fetched for every (re)connect.
+import { ticketCache, uploadMedia } from "./media.ts"
 import { tClient } from "./messages.ts"
 import { ApiError, NawahRpcs, SessionResponse, TicketResponse, Unauthenticated } from "@nawah/contracts"
 import {
@@ -155,10 +156,13 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
           ),
         )) as unknown as Call
 
+      const tickets = ticketCache(call("media.ticket", {}))
+
       const session = (path: string, body: unknown) =>
         post(api(path), body, null).pipe(
           Effect.flatMap(readJson(SessionResponse)),
           Effect.tap((s) => tokens.set(s.token)),
+          Effect.tap(() => Effect.sync(tickets.clear)),
           Effect.tap(() => drop),
           Effect.tap(() => Ref.set(ended, false)),
           Effect.map((s) => s.person),
@@ -221,9 +225,14 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
           Effect.flatMap((token) => post(api("sign-out"), {}, token)),
           Effect.ignore,
           Effect.andThen(tokens.set(null)),
+          Effect.andThen(Effect.sync(tickets.clear)),
           Effect.andThen(drop),
         ),
         call,
+        upload: (file, meta, onProgress) =>
+          tokens.get.pipe(Effect.flatMap((token) => uploadMedia(baseUrl, token, file, meta, onProgress))),
+        mediaUrl: (id) =>
+          tickets.get.pipe(Effect.map((ticket) => `${baseUrl}/api/media/${id}?ticket=${encodeURIComponent(ticket)}`)),
         live,
       } satisfies NawahClientShape
     }),

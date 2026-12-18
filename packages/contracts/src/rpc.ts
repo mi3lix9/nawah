@@ -51,7 +51,8 @@ import {
   TurnId,
 } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
-import { Message, MessageBody, ThreadCursor, ThreadSummary, ThreadTitle } from "./message.ts"
+import { LocalId, MAX_POLL_OPTIONS, MediaTicket, NewContent } from "./content.ts"
+import { Message, MessageCaption, ThreadCursor, ThreadSummary, ThreadTitle } from "./message.ts"
 import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, SessionInfo, Status } from "./person.ts"
 import { Photo } from "./photo.ts"
 
@@ -227,7 +228,10 @@ export class NawahRpcs extends RpcGroup.make(
     "messages.send",
     {
       conversationId: ConversationId,
-      body: MessageBody,
+      /** The text, or the caption of `content` (then it may be ""). Invalid when both are empty. */
+      body: MessageCaption,
+      /** Media, location, contact, poll or to-do list. Optional for older clients. */
+      content: Schema.optionalKey(Schema.NullOr(NewContent)),
       /** Idempotency key; a resend with the same key returns the first message. */
       clientId: Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(64)),
       threadRootId: Schema.NullOr(MessageId),
@@ -237,7 +241,23 @@ export class NawahRpcs extends RpcGroup.make(
     },
     Message,
   ),
-  rpc("messages.edit", { messageId: MessageId, body: MessageBody }, Message),
+  /** Edits the text, or a content message's caption (then "" is allowed). The content itself never changes. */
+  rpc("messages.edit", { messageId: MessageId, body: MessageCaption }, Message),
+  /** A ticket for `GET /api/media/:id?ticket=`, valid for this session until `expiresAt` (1 h); fetch a new one before then. */
+  rpc("media.ticket", {}, MediaTicket),
+  /**
+   * Sets my votes in a poll: [] takes them back, more than one only in a `multiple` poll. Any participant who can see
+   * the message; Invalid once it is closed or for an unknown option. Pushes MessageUpserted.
+   */
+  rpc(
+    "polls.vote",
+    { messageId: MessageId, optionIds: Schema.Array(LocalId).check(Schema.isMaxLength(MAX_POLL_OPTIONS)) },
+    Message,
+  ),
+  /** Stops a poll for good: its author only. Pushes MessageUpserted. */
+  rpc("polls.close", { messageId: MessageId }, Message),
+  /** Marks a to-do item done or not: the author, or any participant when `othersCanMark`. Pushes MessageUpserted. */
+  rpc("todos.mark", { messageId: MessageId, itemId: LocalId, done: Schema.Boolean }, Message),
   rpc("messages.delete", { messageId: MessageId }, Schema.Void),
   /**
    * Copies messages into another conversation's main flow, in the given order (Telegram's Forward). The caller must

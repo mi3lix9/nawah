@@ -328,4 +328,35 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
       yield* sql`DELETE FROM bot_turns WHERE id = 't_busy'`
     }),
   )
+
+  it.effect("closing and reopening a poll's thread returns the poll with the actor's own `mine`", () =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadService
+      const messages = yield* MessageService
+      const {
+        people: [ann, ben],
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const c = room!.conversationId
+      const poll = yield* send(ann!.id, c, "", {
+        content: {
+          _tag: "poll",
+          poll: {
+            question: "Lunch?",
+            options: [
+              { id: "a", text: "Pizza" },
+              { id: "b", text: "Sushi" },
+            ],
+            multiple: false,
+            anonymous: false,
+          },
+        } as never,
+      })
+      yield* send(ben!.id, c, "reply", { threadRootId: poll.id })
+      yield* messages.vote(ann!.id, poll.id, ["b"] as never)
+      const mine = (m: { content?: unknown }) => (m.content as { mine: ReadonlyArray<string> }).mine
+      expect(mine(yield* threads.setClosed(ann!.id, poll.id, true))).toEqual(["b"])
+      expect(mine(yield* threads.setClosed(ann!.id, poll.id, false))).toEqual(["b"])
+    }),
+  )
 })

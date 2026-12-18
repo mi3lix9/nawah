@@ -200,6 +200,7 @@ const mcp = Command.make("mcp", {}, () =>
       runBridge(process.stdin as AsyncIterable<Uint8Array>, (line) => void process.stdout.write(line), {
         link,
         t3ThreadId: process.env.T3CODE_THREAD_ID?.trim() || null,
+        root: process.cwd(),
       }),
     )
   }),

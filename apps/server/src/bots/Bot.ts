@@ -25,6 +25,7 @@ import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { InboxService } from "../inbox/InboxService.ts"
+import { type ContentRow, textOf } from "../messages/content.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { asMember, newId, now } from "../util.ts"
 import { ApprovalService } from "./ApprovalService.ts"
@@ -143,15 +144,27 @@ export const BotEntityLayer = Bot.toLayer(
         yield* registry.send(connectorId, build, "20 seconds")
       }).pipe(Effect.ignoreCause, Effect.forkIn(scope), Effect.asVoid)
 
+    type LineRow = { id: string; name: string; body: string } & ContentRow
+    /** Rows of messages as prompt lines: a content message is its summary. */
+    const lines = (rows: Effect.Effect<ReadonlyArray<LineRow>, unknown>) =>
+      Effect.gen(function* () {
+        const found = yield* rows
+        const texts = yield* textOf(sql, found)
+        return found.map((r): Line => ({ name: r.name, text: texts.get(r.id)! }))
+      }).pipe(Effect.orDie)
+
     const promptFor = Effect.fnUntraced(function* (run: Run) {
       const bot = yield* requireBot()
       const [conv] = yield* sql<{ kind: string; roomName: string | null }>`
         SELECT c.kind, r.name AS room_name FROM conversations c LEFT JOIN rooms r ON r.conversation_id = c.id
         WHERE c.id = ${run.conversationId}`
-      const [trigger] = yield* sql<{ seq: number; body: string; name: string }>`
-        SELECT m.seq, CASE WHEN m.kind = 'bot-html' THEN COALESCE(m.ref, '') ELSE m.body END AS body, COALESCE(a.display_name, 'Someone') AS name
+      const [triggerRow] = yield* sql<{ id: string; seq: number; body: string; name: string } & ContentRow>`
+        SELECT m.id, m.seq, CASE WHEN m.kind = 'bot-html' THEN COALESCE(m.ref, '') ELSE m.body END AS body, COALESCE(a.display_name, 'Someone') AS name,
+               m.content, m.poll_closed_at, m.deleted_at
         FROM messages m LEFT JOIN accounts a ON a.id = m.author_id
         WHERE m.id = ${run.triggerMessageId}`
+      // Content messages reach the Bot as their one-line summary, then the caption.
+      const trigger = triggerRow && { ...triggerRow, body: (yield* textOf(sql, [triggerRow])).get(triggerRow.id)! }
       const botChat = conv?.kind === "bot-chat"
       // A guest sends T3 nothing beyond the trigger and its quote: not the thread root, not the room's name.
       const [root] = run.guest
@@ -162,10 +175,10 @@ export const BotEntityLayer = Bot.toLayer(
       let context: ReadonlyArray<Line> = []
       if (run.guest && trigger) {
         // A guest sees the message that mentions it and the one that message quotes (Telegram's reference_messages).
-        context = yield* sql<Line>`
-          SELECT COALESCE(a.display_name, 'Someone') AS name, q.body AS text
+        context = yield* lines(sql<LineRow>`
+          SELECT q.id, COALESCE(a.display_name, 'Someone') AS name, q.body, q.content, q.poll_closed_at, q.deleted_at
           FROM messages m JOIN messages q ON q.id = m.reply_to_id LEFT JOIN accounts a ON a.id = q.author_id
-          WHERE m.id = ${run.triggerMessageId} AND q.deleted_at IS NULL AND q.kind IN ('text', 'bot-reply') AND q.body <> ''`
+          WHERE m.id = ${run.triggerMessageId} AND q.deleted_at IS NULL AND q.kind IN ('text', 'bot-reply') AND (q.body <> '' OR q.content IS NOT NULL)`)
       } else if (!botChat && trigger) {
         const inThread = run.threadRootId !== run.triggerMessageId
         // What the Bot missed: since the message that triggered its previous turn here (in this thread, for a thread).
@@ -174,15 +187,15 @@ export const BotEntityLayer = Bot.toLayer(
           WHERE t.bot_id = ${botId} AND t.conversation_id = ${run.conversationId} AND t.id < ${run.turnId}
             AND t.reply_message_id IS NOT NULL
             AND (${!inThread} OR t.thread_root_id = ${run.threadRootId})`
-        const rows = yield* sql<Line>`
-          SELECT COALESCE(a.display_name, 'Someone') AS name, m.body AS text
+        const rows = yield* lines(sql<LineRow>`
+          SELECT m.id, COALESCE(a.display_name, 'Someone') AS name, m.body, m.content, m.poll_closed_at, m.deleted_at
           FROM messages m LEFT JOIN accounts a ON a.id = m.author_id
           WHERE m.conversation_id = ${run.conversationId} AND m.seq > ${prev?.seq ?? 0} AND m.seq < ${trigger.seq}
             AND (CASE WHEN ${inThread} THEN m.id = ${run.threadRootId} OR m.thread_root_id = ${run.threadRootId}
                       ELSE m.thread_root_id IS NULL OR m.also_sent_to_room END)
             AND m.deleted_at IS NULL
-            AND m.kind IN ('text', 'bot-reply') AND m.author_id <> ${botId} AND m.body <> ''
-          ORDER BY m.seq DESC LIMIT ${CONTEXT_LIMIT}`
+            AND m.kind IN ('text', 'bot-reply') AND m.author_id <> ${botId} AND (m.body <> '' OR m.content IS NOT NULL)
+          ORDER BY m.seq DESC LIMIT ${CONTEXT_LIMIT}`)
         context = [...rows].reverse()
       }
       // One T3 thread per Nawah thread; a "single" bot-chat keeps its one T3 thread on the conversation.

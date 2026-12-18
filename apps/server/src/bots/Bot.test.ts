@@ -416,6 +416,37 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
     }),
   )
 
+  it.effect("content messages reach the Bot as their one-line summary, as context and as the trigger", () =>
+    Effect.gen(function* () {
+      const { owner, ben, bot, cid, fake } = yield* roomWorld()
+      yield* send(ben.id, cid, "", {
+        content: { _tag: "location", location: { latitude: 1, longitude: 2, title: null, address: null } },
+      })
+      yield* send(owner.id, cid, "", {
+        content: {
+          _tag: "poll",
+          poll: {
+            question: "Lunch?",
+            options: [
+              { id: "a", text: "x" },
+              { id: "b", text: "y" },
+            ] as never,
+            multiple: false,
+            anonymous: false,
+          },
+        },
+      })
+      yield* send(ben.id, cid, `@${bot.handle} thoughts?`, {
+        content: { _tag: "contact", contact: { name: "Zed", phone: "1", email: null, memberId: null } },
+      })
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      expect(fake.starts()[0]!.text).toBe(`ben: 📍 Location\nann: 📊 Lunch?\n\nben: 👤 Zed @${bot.handle} thoughts?`)
+    }),
+  )
+
   it.effect("a Bot never triggers on its own messages", () =>
     Effect.gen(function* () {
       const { owner, bot, chat, fake } = yield* botWorld()

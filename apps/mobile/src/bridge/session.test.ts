@@ -44,6 +44,8 @@ const fakeClient = (home: ReadonlyArray<HomeRow> = [], failing = "connectors.lis
         signUp: () => Effect.die("unused"),
         signOut: Effect.sync(() => void log.push("signOut")),
         call,
+        upload: () => Effect.die("unused"),
+        mediaUrl: () => Effect.die("unused"),
         live: Stream.fromQueue(q),
       } satisfies NawahClientShape
     }),

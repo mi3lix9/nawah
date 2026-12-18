@@ -1,4 +1,5 @@
 import type { Message } from "@nawah/contracts"
+import { contentSummary } from "./content.ts"
 
 /**
  * What a Bot's page may load. No network calls, forms, frames, <base> or remote images (an image URL is an outbound
@@ -83,5 +84,5 @@ export const pageLeaveGuard = () => {
 }
 
 /** A message's text wherever it's shown as text (previews, quotes, search): a page shows its title, never its HTML. */
-export const messageText = (m: Pick<Message, "kind" | "body" | "ref">) =>
-  m.kind === "bot-html" ? `📄 ${m.ref ?? ""}`.trim() : m.body
+export const messageText = (m: Pick<Message, "kind" | "body" | "ref" | "content">) =>
+  m.kind === "bot-html" ? `📄 ${m.ref ?? ""}`.trim() : m.content ? contentSummary(m.content, m.body) : m.body

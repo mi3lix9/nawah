@@ -14,6 +14,7 @@ import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { now } from "../util.ts"
+import { publishMessage as publishTo } from "./publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
 /** A Bot turn still in flight writes into its thread: a thread can't be deleted under it. */
@@ -55,9 +56,9 @@ export class ThreadService extends Context.Service<
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
 
-      const view = (id: string) =>
+      const view = (id: string, viewer: string | null = null) =>
         sql<MessageRow>`SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m WHERE m.id = ${id}`.pipe(
-          Effect.flatMap((rows) => loadMessages(sql, rows)),
+          Effect.flatMap((rows) => loadMessages(sql, rows, viewer)),
           Effect.map((r) => r[0]!),
           Effect.orDie,
         )
@@ -92,10 +93,7 @@ export class ThreadService extends Context.Service<
       })
 
       const publish = Effect.fnUntraced(function* (conversationId: ConversationId, message: Message) {
-        yield* events.publish(yield* conversations.participantPersons(conversationId), {
-          _tag: "MessageUpserted",
-          message,
-        })
+        yield* publishTo(sql, events, yield* conversations.participantPersons(conversationId), message)
       })
 
       const inConversation = Effect.fn("ThreadService.inConversation")(function* (
@@ -121,7 +119,7 @@ export class ThreadService extends Context.Service<
             AND ${closed ? sql`m.thread_closed_at IS NOT NULL` : sql`m.thread_closed_at IS NULL`}
             AND ${before ? sql`(m.last_reply_at, m.id) < (${before.lastReplyAt}::float8, ${before.id}::text)` : sql`TRUE`}
           ORDER BY m.last_reply_at DESC, m.id DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
-        const roots = yield* loadMessages(sql, rows).pipe(Effect.orDie)
+        const roots = yield* loadMessages(sql, rows, me).pipe(Effect.orDie)
         return roots.map((root, i): ThreadSummary => ({
           root,
           unread: rows[i]!.unread,
@@ -143,7 +141,7 @@ export class ThreadService extends Context.Service<
         yield* sql`
           UPDATE messages SET thread_closed_at = ${closed ? t : null}, thread_closed_by = ${closed ? actor : null}
           WHERE id = ${rootId} AND (thread_closed_at IS NOT NULL) <> ${closed}`.pipe(Effect.orDie)
-        const message = yield* view(rootId)
+        const message = yield* view(rootId, actor)
         yield* publish(message.conversationId, message)
         return message
       })

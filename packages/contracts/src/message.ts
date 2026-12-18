@@ -1,9 +1,12 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
+import { Content } from "./content.ts"
 import { ConversationId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
 
 export const MAX_BODY = 8000
 
 export const MessageBody = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_BODY))
+/** A caption: may be empty when the message has content. */
+export const MessageCaption = Schema.String.check(Schema.isMaxLength(MAX_BODY))
 
 /** A mention resolved at send time: `@handle` at [start, end) in the body. */
 /** A thread's name: set by a member (`threads.rename`) or, for a Bot's thread, by T3 Code's generated title. */
@@ -52,6 +55,8 @@ export const Message = Schema.Struct({
   replyTo: Schema.NullOr(ReplyTo),
   /** A forwarded copy's original author ("Forwarded from …"); null when forwarded with the sender hidden. Missing from older servers. */
   forwardedFrom: Schema.optionalKey(Schema.NullOr(MemberId)),
+  /** Media, location, contact, poll or to-do list; `body` is then its caption. Null after delete, and from older servers. */
+  content: Schema.NullOr(Content).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   mentions: Schema.Array(Mention),
   reactions: Schema.Array(Reaction),
   /** For a thread root: replies and the last reply time. */

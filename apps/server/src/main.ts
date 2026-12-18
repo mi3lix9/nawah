@@ -9,18 +9,20 @@ import { McpRoutes } from "./mcp/routes.ts"
 import { ServerConfig } from "./config/ServerConfig.ts"
 import { dbLayer } from "./db/Db.ts"
 import { PhotoStore } from "./groups/PhotoStore.ts"
+import { MediaRoutes } from "./media/routes.ts"
+import { MediaStore } from "./media/MediaStore.ts"
 import { RpcRoute } from "./rpc/route.ts"
 
 const Health = HttpRouter.add("GET", "/healthz", HttpServerResponse.text("ok"))
 
-const Routes = Layer.mergeAll(AuthRoutes, RpcRoute, ConnectorRoutes, McpRoutes, InfoRoutes, Health)
+const Routes = Layer.mergeAll(AuthRoutes, RpcRoute, ConnectorRoutes, McpRoutes, MediaRoutes, InfoRoutes, Health)
 
 const Server = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig
     const cors = HttpRouter.cors({
       allowedOrigins: config.corsOrigins,
-      allowedHeaders: ["authorization", "content-type"],
+      allowedHeaders: ["authorization", "content-type", "x-nawah-media"],
       maxAge: 600,
     })
     return HttpRouter.serve(Layer.mergeAll(Routes, cors)).pipe(
@@ -28,6 +30,7 @@ const Server = Layer.unwrap(
       Layer.provide(
         makeAppLayer(dbLayer(config.databaseUrl), {
           photos: config.photos ? PhotoStore.layerS3(config.photos) : PhotoStore.layerNone,
+          media: config.photos ? MediaStore.layerS3(config.photos) : MediaStore.layerLocal(config.mediaDir),
         }),
       ),
     )

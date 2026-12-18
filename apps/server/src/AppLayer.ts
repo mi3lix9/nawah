@@ -16,6 +16,9 @@ import { ClusterSql } from "./db/Db.ts"
 import { LiveEvents } from "./events/LiveEvents.ts"
 import { GroupService } from "./groups/GroupService.ts"
 import { PhotoStore } from "./groups/PhotoStore.ts"
+import { MediaService } from "./media/MediaService.ts"
+import { MediaStore } from "./media/MediaStore.ts"
+import { Remote } from "./media/Remote.ts"
 import { InboxService } from "./inbox/InboxService.ts"
 import { MessageService } from "./messages/MessageService.ts"
 import { ThreadService } from "./messages/ThreadService.ts"
@@ -45,7 +48,12 @@ const PresenceReset = Layer.effectDiscard(
  */
 export const makeAppLayer = <E, R>(
   db: Layer.Layer<SqlClient.SqlClient | ClusterSql, E, R>,
-  options?: { readonly shardingConfig?: ShardingConfig; readonly photos?: Layer.Layer<PhotoStore> },
+  options?: {
+    readonly shardingConfig?: ShardingConfig
+    readonly photos?: Layer.Layer<PhotoStore>
+    readonly media?: Layer.Layer<MediaStore>
+    readonly remote?: Layer.Layer<Remote>
+  },
 ) => {
   const leaves = Layer.mergeAll(
     LiveEvents.layer,
@@ -62,11 +70,14 @@ export const makeAppLayer = <E, R>(
     AccountPhotos.layer,
     ProfileService.layer,
   ).pipe(
+    Layer.provideMerge(MediaService.layer),
     Layer.provideMerge(BotService.layer),
     Layer.provideMerge(ConnectorService.layer),
     Layer.provideMerge(ConversationService.layer),
     Layer.provideMerge(leaves),
     Layer.provideMerge(options?.photos ?? PhotoStore.layerNone),
+    Layer.provideMerge(options?.media ?? MediaStore.layerMemory),
+    Layer.provideMerge(options?.remote ?? Remote.layer),
     Layer.provideMerge(db),
   )
   // The hooks start Bot turns, so they need the cluster's `Sharding`, which the next layer provides.

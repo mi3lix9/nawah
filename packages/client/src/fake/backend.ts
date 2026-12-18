@@ -1,6 +1,6 @@
 // `?fake=1`: every NawahRpcs handler over the in-memory FakeDb, served to the
 // app through RpcTest, so the app uses the same typed client as with a server.
-import { Conflict, Forbidden, Invalid, NawahRpcs, NotFound, type LiveEvent } from "@nawah/contracts"
+import { Conflict, Forbidden, Invalid, NawahRpcs, NotFound, type LiveEvent, type Media } from "@nawah/contracts"
 import { Effect, Layer, Queue, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
 import { type Call, NawahClient, type NawahClientShape } from "../NawahClient.ts"
@@ -20,6 +20,23 @@ const toApiError = (e: unknown) => {
     }
   }
   return new Invalid({ message: String(e) })
+}
+
+/** blob: where the platform has it (browser, Bun), else a data: URL (React Native). */
+const fileUrl = async (file: Blob) => {
+  // React Native's Blob has no arrayBuffer() and its createObjectURL throws; its FileReader reads a data: URL.
+  if (typeof file.arrayBuffer !== "function")
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result))
+      reader.onerror = () => reject(reader.error ?? new Error("Can't read the file"))
+      reader.readAsDataURL(file)
+    })
+  if (typeof URL.createObjectURL === "function") return URL.createObjectURL(file)
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  let binary = ""
+  for (const b of bytes) binary += String.fromCharCode(b)
+  return `data:${file.type || "application/octet-stream"};base64,${btoa(binary)}`
 }
 
 const run = <A>(f: () => A) => Effect.try({ try: f, catch: toApiError })
@@ -140,6 +157,10 @@ export const fakeHandlers = (db: FakeDb) =>
       "messages.send": (input) => run(() => db.send(input)),
       "messages.edit": ({ messageId, body }) => run(() => db.edit(messageId, body)),
       "messages.delete": ({ messageId }) => run(() => db.delete(messageId)),
+      "media.ticket": () => Effect.succeed({ ticket: "fake", expiresAt: db.now() + 60 * 60_000 }),
+      "polls.vote": ({ messageId, optionIds }) => run(() => db.vote(messageId, optionIds)),
+      "polls.close": ({ messageId }) => run(() => db.closePoll(messageId)),
+      "todos.mark": ({ messageId, itemId, done }) => run(() => db.markTodo(messageId, itemId, done)),
       "messages.forward": (input) => run(() => db.forward(input)),
       "messages.receipts": ({ messageId }) => run(() => db.messageReceipts(messageId)),
       "messages.react": ({ messageId, emoji, on }) => run(() => db.reactTo(messageId, emoji, on)),
@@ -219,6 +240,18 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
           signedIn = false
         }),
         call: client as unknown as Call,
+        upload: (file, meta, onProgress) =>
+          Effect.tryPromise({ try: () => fileUrl(file), catch: toApiError }).pipe(
+            Effect.flatMap((url) =>
+              run((): Media => db.addMedia(meta, file.type || "application/octet-stream", file.size, url)),
+            ),
+            Effect.tap(() => Effect.sync(() => onProgress?.(1))),
+          ),
+        mediaUrl: (mediaId) =>
+          Effect.suspend(() => {
+            const found = db.media.get(mediaId)
+            return found ? Effect.succeed(found.url) : Effect.fail(new NotFound({ what: "media", id: mediaId }))
+          }),
         live: Stream.concat(
           Stream.make({ _tag: "Connected" } as const),
           client("events.subscribe", undefined).pipe(
