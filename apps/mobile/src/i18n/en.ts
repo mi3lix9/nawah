@@ -213,6 +213,7 @@ export const mobileEn = {
   "attach.audio": "Audio",
   "attach.camera": "Camera",
   "attach.openGallery": "Open gallery",
+  "attach.notAlbum": "Gallery takes photos (JPEG, PNG, WebP, GIF) and videos. Use File for others.",
   "attach.select": "Select",
   "attach.selected": { one: "{count} selected", other: "{count} selected" },
   "attach.caption": "Add a caption…",

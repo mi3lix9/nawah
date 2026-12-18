@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { mimeOf, voiceLevel } from "./logic.ts"
+import { isAlbumPick, mimeOf, voiceLevel } from "./logic.ts"
 
 describe("voiceLevel", () => {
   it.effect("maps metering dB to 0–1, silence and missing to 0", () =>
@@ -26,6 +26,25 @@ describe("mimeOf", () => {
       assert.strictEqual(mimeOf("noext", "video"), "video/mp4")
       assert.strictEqual(mimeOf("report.pdf", "unknown"), "application/pdf")
       assert.strictEqual(mimeOf("blob", "unknown"), "application/octet-stream")
+    }),
+  )
+})
+
+describe("isAlbumPick", () => {
+  it.effect("Gallery takes photos the server stores as images, and video; anything else is a file", () =>
+    Effect.sync(() => {
+      const of = (mime: string) => isAlbumPick({ mime })
+      assert.deepStrictEqual(
+        ["image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4", "video/quicktime"].map(of),
+        [true, true, true, true, true, true],
+      )
+      assert.deepStrictEqual(["image/heic", "image/svg+xml", "image/bmp", "application/pdf", "audio/mpeg"].map(of), [
+        false,
+        false,
+        false,
+        false,
+        false,
+      ])
     }),
   )
 })

@@ -256,6 +256,7 @@ export const mobileAr: Translation<typeof mobileEn> = {
   "attach.audio": "مقطع صوتي",
   "attach.camera": "الكاميرا",
   "attach.openGallery": "فتح المعرض",
+  "attach.notAlbum": "المعرض يقبل الصور (JPEG وPNG وWebP وGIF) والفيديو. استخدم «ملف» لغيرها.",
   "attach.select": "تحديد",
   "attach.selected": {
     zero: "لم يُحدَّد شيء",

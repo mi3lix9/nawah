@@ -20,6 +20,7 @@ import Animated, {
 } from "react-native-reanimated"
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context"
 import { scheduleOnRN } from "react-native-worklets"
+import { toast } from "../../../components/toast.tsx"
 import { Icon } from "../../../components/ui.tsx"
 import { t } from "../../../i18n/index.ts"
 import { useColors } from "../../../theme.ts"
@@ -27,7 +28,7 @@ import type { Picked } from "../logic.ts"
 import { glass, tap, tick } from "../motion.tsx"
 import { ContactForm, LocationForm, PollForm, TodoForm } from "./forms.tsx"
 import { type Album, Gallery, useAlbums, useLibraryAccess } from "./gallery.tsx"
-import { mimeOf } from "./logic.ts"
+import { isAlbumPick, mimeOf } from "./logic.ts"
 import { Preview } from "./preview.tsx"
 
 export interface AttachSend {
@@ -142,7 +143,12 @@ const Sheet = (p: {
   const foot = TAB_BAR + insets.bottom + (state.expanded ? 0 : half)
   const lift = useAnimatedStyle(() => ({ paddingBottom: foot + keyboard.height.value }))
 
-  const toggle = (item: Picked) => dispatch({ _tag: "Toggle", item })
+  const toggle = (item: Picked) => {
+    // Never mix a file into an album: refuse it here, and it goes from File.
+    if (state.tab === "gallery" && !isAlbumPick(item) && !state.selected.some((x) => x.key === item.key))
+      return toast(t("attach.notAlbum"))
+    dispatch({ _tag: "Toggle", item })
+  }
   const pickFiles = async (tab: "file" | "audio") => {
     const r = await DocumentPicker.getDocumentAsync({
       multiple: true,

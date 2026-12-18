@@ -1,4 +1,9 @@
 // Phone-only helpers of the attach sheet and the voice recorder.
+import { isAlbumImage } from "@nawah/client"
+
+/** Gallery takes photos the server stores as images, and video; the rest (heic, svg…) is sent from File. */
+export const isAlbumPick = (p: { readonly mime: string }) => isAlbumImage(p.mime) || p.mime.startsWith("video/")
+
 /** A recorder's metering level (dB, 0 = loudest) as 0–1 over the last 60 dB. */
 export const voiceLevel = (db: number | undefined) =>
   db === undefined ? 0 : Math.round(Math.min(1, Math.max(0, (db + 60) / 60)) * 100) / 100
