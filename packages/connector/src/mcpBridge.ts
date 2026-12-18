@@ -1,6 +1,6 @@
 import { MAX_MEDIA_BYTES } from "@nawah/contracts"
 import { constants } from "node:fs"
-import { open, realpath } from "node:fs/promises"
+import { open, realpath, stat } from "node:fs/promises"
 import { basename, extname, isAbsolute, relative, sep } from "node:path"
 import type { T3McpServer } from "./t3/schema.ts"
 
@@ -88,6 +88,12 @@ const uploadFile = async (msg: Message, link: NonNullable<BridgeOptions["link"]>
     try {
       const info = await file.stat()
       if (!info.isFile()) return toolResult(msg.id, `${path} is not a regular file.`, true)
+      // Node has no openat: re-check after opening. A folder swapped for a link since the check makes the path resolve
+      // elsewhere, or name a different file than the one opened; either way it is refused.
+      const again = await realpath(real)
+      const named = await stat(again)
+      if (again !== real || named.dev !== info.dev || named.ino !== info.ino)
+        return toolResult(msg.id, `${path} changed while it was being read.`, true)
       if (info.size > MAX_MEDIA_BYTES) return toolResult(msg.id, `${path} is over 100 MB.`, true)
       bytes = await file.readFile()
     } finally {
