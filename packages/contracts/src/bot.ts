@@ -26,6 +26,14 @@ export type ReplyIn = typeof ReplyIn.Type
 export const ChatMode = Schema.Literals(["threads", "single"])
 export type ChatMode = typeof ChatMode.Type
 
+/**
+ * Guest mode (Telegram's `supports_guest_queries`): who may @mention the Bot in a chat or room it is not a member of.
+ * "off": nobody; "groups": people who share a Group with its owner; "everyone": anyone on the server.
+ * A guest turn sees only the message that mentions it and the message that one replies to.
+ */
+export const GuestAccess = Schema.Literals(["off", "groups", "everyone"])
+export type GuestAccess = typeof GuestAccess.Type
+
 /** T3's runtime modes (permission levels), strictest first. */
 export const RuntimeMode = Schema.Literals(["approval-required", "auto-accept-edits", "auto", "full-access"])
 export type RuntimeMode = typeof RuntimeMode.Type
@@ -56,6 +64,7 @@ export const Bot = Schema.Struct({
   t3ProjectName: Schema.String,
   replyIn: ReplyIn,
   chatMode: ChatMode,
+  guestAccess: GuestAccess,
   /** The permission mode asked for. A turn runs "full-access" when the model's provider has no "auto". */
   runtimeMode: RuntimeMode,
   /** null: the T3 project's default model. */
