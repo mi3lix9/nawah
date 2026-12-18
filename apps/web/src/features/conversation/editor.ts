@@ -110,6 +110,8 @@ export const LiveEditor = Mount.makeStream(
         const emit = (e: EditorEvent) => Queue.offerUnsafe(queue, e)
         let current = args
         let composing = false
+        // Ending a composition on purpose: its compositionend is not an edit.
+        let resetting = false
         // Texts I reported that the Model hasn't echoed back yet: not external changes.
         const echoes: Array<string> = []
         let last = { start: -1, end: -1 }
@@ -166,7 +168,7 @@ export const LiveEditor = Mount.makeStream(
         }
         const onCompositionEnd = () => {
           composing = false
-          changed()
+          if (!resetting) changed()
         }
         const onKey = (e: KeyboardEvent) => {
           if (e.isComposing || e.keyCode === 229) return
@@ -244,6 +246,13 @@ export const LiveEditor = Mount.makeStream(
             if (!switched) history = record(history, prev, Date.now(), false)
             const sel = next.sel ?? { start: next.text.length, end: next.text.length }
             prev = { text: next.text, ...sel }
+            // Repainting drops the keyboard's half-typed word without telling it, so it goes on editing its own
+            // copy and garbles the text (Android). Blur ends the composition properly; focus starts it fresh.
+            if (composing) {
+              resetting = true
+              node.blur()
+              resetting = composing = false
+            }
             paint(node, next.text)
             node.focus()
             writeSel(node, sel)

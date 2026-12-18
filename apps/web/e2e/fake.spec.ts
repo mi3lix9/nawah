@@ -338,6 +338,29 @@ test("the composer: a redraw while a phone keyboard is still composing a word ke
   await expect(page.getByRole("button", { name: "Send" })).toBeEnabled()
 })
 
+test("the composer: picking a mention while a phone keyboard composes a word ends the composition", async ({
+  page,
+}) => {
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#design/ }).click()
+  const box = composer(page, "Message #design")
+  await box.click()
+  await box.pressSequentially("hi @")
+  await box.evaluate((n) => {
+    const w = window as unknown as { ends: number }
+    w.ends = 0
+    n.addEventListener("compositionend", () => w.ends++)
+  })
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send("Input.imeSetComposition", { text: "ha", selectionStart: 2, selectionEnd: 2 })
+  await page.getByRole("option", { name: /Hassan Kareem/ }).click()
+  await expect(box).toHaveText("hi @hassan ")
+  // Without a compositionend the keyboard never learns its word is gone and keeps editing it (Android).
+  expect(await page.evaluate(() => (window as unknown as { ends: number }).ends)).toBe(1)
+  await box.pressSequentially("yo")
+  await expect(box).toHaveText("hi @hassan yo")
+})
+
 const caretIn = (box: ReturnType<typeof composer>) =>
   box.evaluate((e) => {
     const s = getSelection()!
