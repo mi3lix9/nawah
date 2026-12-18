@@ -1,17 +1,22 @@
-import { botDot, customOf, presenceOf, presenceWords, type Store } from "@nawah/client"
-import type { ConversationMembers, Group, GroupRole } from "@nawah/contracts"
-import { useLocalSearchParams } from "expo-router"
+import { presenceOf, type Store } from "@nawah/client"
+import { type ConversationMembers, type Group, isBotMember } from "@nawah/contracts"
+import { router, useLocalSearchParams } from "expo-router"
 import { useEffect, useState } from "react"
-import { StyleSheet, Text, View } from "react-native"
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
+import Animated, { FadeIn } from "react-native-reanimated"
+import { SafeAreaView } from "react-native-safe-area-context"
 import { useSession, useSessionState } from "../../../bridge/provider.tsx"
+import { tick } from "../../../components/feel.ts"
+import { Segmented } from "../../../components/segmented.tsx"
 import { toast } from "../../../components/toast.tsx"
-import { BotBadge, Button, ErrorText, Field } from "../../../components/ui.tsx"
-import { canEditGroup, settingsMembers } from "../../../features/group/logic.ts"
+import { ErrorText, Icon } from "../../../components/ui.tsx"
+import { canEditGroup } from "../../../features/group/logic.ts"
+import { MembersTab } from "../../../features/group/members-tab.tsx"
+import { RoomsTab } from "../../../features/group/rooms-tab.tsx"
 import { photoUri } from "../../../features/photo/logic.ts"
-import { GroupAvatar, MemberAvatar, pickPhoto, rememberPhoto } from "../../../features/photo/photo.tsx"
-import { Sheet } from "../../../features/group/sheet.tsx"
+import { GroupAvatar, pickPhoto, rememberPhoto } from "../../../features/photo/photo.tsx"
 import { t } from "../../../i18n/index.ts"
-import { useColors } from "../../../theme.ts"
+import { radius, useColors } from "../../../theme.ts"
 
 /** The Group changed here: show it now (GroupChanged confirms it) on this screen and the home row. */
 const withGroup = (s: Store, g: Group): Store => ({
@@ -20,7 +25,13 @@ const withGroup = (s: Store, g: Group): Store => ({
   home: s.home.map((r) => (r.type === "group" && r.group.id === g.id ? { ...r, group: g } : r)),
 })
 
-/** Group settings: photo, name and members. Owner and admins edit; members see it read-only. */
+type Tab = "members" | "rooms"
+
+/**
+ * Group settings, as on the web: a compact profile (photo, name with a pen to rename in place, counts) with Telegram's
+ * action tiles, over two tabs: Members (ends with Leave Group) and Rooms (by Section; owner and admins edit there).
+ * Its own title bar, so it reads the same as a sheet or full screen.
+ */
 export default function GroupSettings() {
   const c = useColors()
   const session = useSession()
@@ -28,21 +39,47 @@ export default function GroupSettings() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const view = store.groups[id]
   const [members, setMembers] = useState<ConversationMembers | null>(null)
-  const [name, setName] = useState(view?.group.name ?? "")
+  const [tab, setTab] = useState<Tab>("members")
+  const [renaming, setRenaming] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  // Again when the member list changes (someone joined or left while this is open).
+  const memberIds = view?.members.map((m) => m.memberId).join(",")
   useEffect(() => {
     session.call("groups.members", { groupId: id as never }).then(setMembers, (e: Error) => toast(e.message))
-  }, [session, id])
-  if (!view) return <Sheet title={t("settings.title")}>{null}</Sheet>
-  const edit = canEditGroup(view.me.role)
+  }, [session, id, memberIds])
 
-  const run = (f: () => Promise<Group | null>) => {
+  const bar = (
+    <View style={[s.bar, { borderBottomColor: c.rule, backgroundColor: c.bg }]}>
+      <Text accessibilityRole="header" numberOfLines={1} style={[s.barTitle, { color: c.ink }]}>
+        {t("gs.tabs")}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("common.close")}
+        hitSlop={8}
+        onPress={() => router.back()}
+        style={[s.close, { backgroundColor: c.surface2 }]}
+      >
+        <Icon name="close" size={16} />
+      </Pressable>
+    </View>
+  )
+  if (!view)
+    return (
+      <SafeAreaView edges={["top"]} style={[s.screen, { backgroundColor: c.bg }]}>
+        {bar}
+      </SafeAreaView>
+    )
+  const edit = canEditGroup(view.me.role)
+  const hasPhoto = view.group.photoUpdatedAt !== null
+
+  const run = (f: () => Promise<Group | null>, after?: () => void) => {
     if (busy) return
     setBusy(true)
     setError(null)
     f().then(
-      (g) => (g && session.update((s) => withGroup(s, g)), setBusy(false)),
+      (g) => (g && session.update((s) => withGroup(s, g)), setBusy(false), after?.()),
       (e: Error) => (setError(e.message), setBusy(false)),
     )
   }
@@ -57,117 +94,221 @@ export default function GroupSettings() {
       rememberPhoto(g, photoUri({ contentType: "image/jpeg", data }))
       return g
     })
-  const trimmed = name.trim()
+  const removePhoto = () => run(() => session.call("groups.setPhoto", { groupId: id as never, photo: null }))
+  const photoMenu = () =>
+    hasPhoto
+      ? Alert.alert(t("gs.photo"), undefined, [
+          { text: t("settings.changePhoto"), onPress: changePhoto },
+          { text: t("settings.removePhoto"), style: "destructive", onPress: removePhoto },
+          { text: t("common.cancel"), style: "cancel" },
+        ])
+      : changePhoto()
+
+  const count = members ? members.people.length + members.bots.length : view.members.length
+  const bots = members ? members.bots.length : view.members.filter((m) => isBotMember(m.memberId)).length
+  const online = members?.people.filter((p) => presenceOf(store, p) === "online").length ?? 0
+  const words = [
+    bots
+      ? `${t("group.members", { count: count - bots })} · ${t("group.bots", { count: bots })}`
+      : t("group.members", { count }),
+    online > 0 ? t("gs.online", { count: online }) : null,
+    t("gs.roomsCount", { count: view.rooms.length }),
+  ]
+    .filter(Boolean)
+    .join(" · ")
+  const name = renaming?.trim() ?? ""
+  const tiles: ReadonlyArray<{ label: string; icon: Parameters<typeof Icon>[0]["name"]; to: string }> = [
+    { label: t("group.invite"), icon: "link", to: `/g/${id}/invite` },
+    { label: t("group.addBot"), icon: "bot", to: `/g/${id}/add-bot` },
+    ...(edit ? [{ label: t("group.addRoom"), icon: "plus" as const, to: `/g/${id}/add-room` }] : []),
+  ]
 
   return (
-    <Sheet title={t("settings.title")}>
-      <View style={s.photo}>
-        <GroupAvatar group={view.group} size={96} />
-        {edit ? (
-          <View style={s.photoButtons}>
-            <Button label={t("settings.changePhoto")} kind="plain" disabled={busy} onPress={changePhoto} />
-            {view.group.photoUpdatedAt !== null ? (
-              <Button
-                label={t("settings.removePhoto")}
-                kind="danger"
-                disabled={busy}
-                onPress={() => run(() => session.call("groups.setPhoto", { groupId: id as never, photo: null }))}
-              />
-            ) : null}
-          </View>
-        ) : null}
-      </View>
-      {error ? <ErrorText>{error}</ErrorText> : null}
-      {edit ? (
-        <>
-          <Field label={t("new.name")} maxLength={80} value={name} onChangeText={setName} />
-          <Button
-            label={t("settings.saveName")}
-            disabled={busy || trimmed === "" || trimmed === view.group.name}
-            onPress={() => run(() => session.call("groups.update", { groupId: id as never, name: trimmed }))}
-          />
-        </>
-      ) : (
-        <Text accessibilityRole="header" style={[s.name, { color: c.ink }]}>
-          {view.group.name}
-        </Text>
-      )}
-      <Text style={[s.heading, { color: c.muted }]}>
-        {members
-          ? t("settings.membersCount", { count: members.people.length + members.bots.length })
-          : t("settings.members")}
-      </Text>
-      {!members ? (
-        <Text style={{ color: c.muted, fontSize: 14 }}>{t("common.loading")}</Text>
-      ) : (
-        settingsMembers(members, view.members).map((m) => {
-          const presence = m.kind === "person" ? presenceOf(store, m.person) : null
-          const custom = m.kind === "person" ? customOf(store, m.person) : null
-          return (
-            <View key={m.id} style={s.row}>
-              {m.kind === "person" ? (
-                <MemberAvatar
-                  member={m.person.person}
-                  name={m.person.person.displayName}
-                  color={m.person.person.avatarColor}
-                  size={36}
-                  dot={presence}
-                />
-              ) : (
-                <MemberAvatar
-                  member={m.bot.bot}
-                  name={m.bot.bot.displayName}
-                  color="#4f46e5"
-                  bot
-                  size={36}
-                  dot={botDot(store, m.bot)}
-                />
-              )}
-              <View style={s.who}>
-                <View style={s.line}>
-                  <Text numberOfLines={1} style={[s.memberName, { color: c.ink }]}>
-                    {m.kind === "person" ? m.person.person.displayName : m.bot.bot.displayName}
-                  </Text>
-                  {m.kind === "bot" ? <BotBadge /> : null}
-                </View>
-                <Text numberOfLines={1} style={{ color: c.muted, fontSize: 13 }}>
-                  {m.kind === "person"
-                    ? [
-                        `@${m.person.person.handle}`,
-                        presence ? presenceWords(presence) : null,
-                        custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")
-                    : `@${m.bot.bot.handle}`}
-                </Text>
+    // The top inset takes the bar's color, so a sheet's top reads as part of the bar.
+    <SafeAreaView edges={["top"]} style={[s.screen, { backgroundColor: c.bg }]}>
+      {bar}
+      <ScrollView
+        style={{ backgroundColor: c.surface }}
+        contentContainerStyle={s.body}
+        keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
+        stickyHeaderIndices={[1]}
+      >
+        <View style={s.profile} accessibilityLabel={view.group.name}>
+          <Pressable
+            accessibilityRole={edit ? "button" : "image"}
+            accessibilityLabel={t("gs.photo")}
+            disabled={!edit || busy}
+            onPress={photoMenu}
+          >
+            <GroupAvatar group={view.group} size={72} />
+            {edit ? (
+              <View style={[s.camera, { backgroundColor: c.accent, borderColor: c.surface }]}>
+                <Icon name="edit" size={12} color={c.accentInk} />
               </View>
-              {m.role !== "member" ? (
-                <Text style={[s.role, { color: c.ink2, backgroundColor: c.surface2 }]}>{t(`role.${m.role}`)}</Text>
-              ) : null}
-            </View>
-          )
-        })
-      )}
-    </Sheet>
+            ) : null}
+          </Pressable>
+          <View style={s.flex}>
+            {renaming !== null ? (
+              <Animated.View entering={FadeIn.duration(150)} style={s.nameRow}>
+                <TextInput
+                  accessibilityLabel={t("gs.rename")}
+                  autoFocus
+                  maxLength={80}
+                  value={renaming}
+                  onChangeText={setRenaming}
+                  onSubmitEditing={() =>
+                    name &&
+                    name !== view.group.name &&
+                    run(
+                      () => session.call("groups.update", { groupId: id as never, name }),
+                      () => setRenaming(null),
+                    )
+                  }
+                  style={[s.nameInput, { color: c.ink, borderColor: c.ruleStrong, backgroundColor: c.bg }]}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("common.cancel")}
+                  hitSlop={6}
+                  onPress={() => setRenaming(null)}
+                  style={s.tool}
+                >
+                  <Icon name="close" size={18} color={c.muted} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("settings.saveName")}
+                  hitSlop={6}
+                  disabled={busy || name === "" || name === view.group.name}
+                  onPress={() =>
+                    run(
+                      () => session.call("groups.update", { groupId: id as never, name }),
+                      () => setRenaming(null),
+                    )
+                  }
+                  style={[s.tool, (busy || name === "" || name === view.group.name) && { opacity: 0.4 }]}
+                >
+                  <Icon name="check" size={18} color={c.accent} />
+                </Pressable>
+              </Animated.View>
+            ) : (
+              <View style={s.nameRow}>
+                <Text numberOfLines={2} style={[s.name, { color: c.ink }]}>
+                  {view.group.name}
+                </Text>
+                {edit ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("gs.rename")}
+                    hitSlop={8}
+                    onPress={() => (tick(), setRenaming(view.group.name))}
+                    style={s.tool}
+                  >
+                    <Icon name="edit" size={16} color={c.muted} />
+                  </Pressable>
+                ) : null}
+              </View>
+            )}
+            <Text numberOfLines={2} style={[s.words, { color: c.muted }]}>
+              {words}
+            </Text>
+          </View>
+        </View>
+        <View style={{ backgroundColor: c.surface }}>
+          <View style={s.tiles}>
+            {tiles.map((x) => (
+              <Pressable
+                key={x.to}
+                accessibilityRole="button"
+                onPress={() => router.push(x.to as never)}
+                style={({ pressed }) => [
+                  s.tile,
+                  { backgroundColor: c.bg, borderColor: c.rule },
+                  pressed && { opacity: 0.7 },
+                ]}
+              >
+                <Icon name={x.icon} size={20} color={c.accent} />
+                <Text numberOfLines={1} style={[s.tileText, { color: c.accent }]}>
+                  {x.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <View style={s.tabs}>
+            <Segmented
+              label={t("gs.tabs")}
+              value={tab}
+              options={[
+                { value: "members", label: t("gs.members"), count },
+                { value: "rooms", label: t("gs.rooms"), count: view.rooms.length },
+              ]}
+              onChange={setTab}
+            />
+          </View>
+        </View>
+        <View style={s.panel}>
+          {error ? <ErrorText>{error}</ErrorText> : null}
+          {tab === "members" ? (
+            <MembersTab view={view} members={members} store={store} />
+          ) : (
+            <RoomsTab view={view} canEdit={edit} />
+          )}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   )
 }
 
 const s = StyleSheet.create({
-  photo: { alignItems: "center", gap: 8 },
-  photoButtons: { flexDirection: "row", gap: 8 },
-  name: { fontSize: 18, fontWeight: "600", textAlign: "center" },
-  heading: { marginTop: 8, fontSize: 12, fontWeight: "600", letterSpacing: 0.6 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 4 },
-  who: { flex: 1, minWidth: 0 },
-  line: { flexDirection: "row", alignItems: "center", gap: 6 },
-  memberName: { flexShrink: 1, fontSize: 15, fontWeight: "500" },
-  role: {
-    fontSize: 12,
-    fontWeight: "600",
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    overflow: "hidden",
+  screen: { flex: 1 },
+  flex: { flex: 1, minWidth: 0 },
+  bar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  barTitle: { flex: 1, fontSize: 17, fontWeight: "600" },
+  close: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
+  body: { paddingBottom: 40, width: "100%", maxWidth: 720, alignSelf: "center" },
+  profile: { flexDirection: "row", alignItems: "center", gap: 16, padding: 16 },
+  camera: {
+    position: "absolute",
+    end: -2,
+    bottom: -2,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  nameRow: { flexDirection: "row", alignItems: "center", gap: 2 },
+  name: { flexShrink: 1, fontSize: 20, fontWeight: "700" },
+  nameInput: {
+    flex: 1,
+    height: 40,
+    borderWidth: 1,
+    borderRadius: radius,
+    paddingHorizontal: 10,
+    fontSize: 17,
+    fontWeight: "600",
+  },
+  tool: { width: 34, height: 34, borderRadius: 8, alignItems: "center", justifyContent: "center" },
+  words: { fontSize: 13, marginTop: 2 },
+  tiles: { flexDirection: "row", gap: 8, paddingHorizontal: 16 },
+  tile: {
+    flex: 1,
+    alignItems: "center",
+    gap: 4,
+    paddingVertical: 10,
+    borderRadius: radius,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  tileText: { fontSize: 12, fontWeight: "600" },
+  tabs: { paddingHorizontal: 16, paddingVertical: 12 },
+  panel: { gap: 16, paddingHorizontal: 16 },
 })

@@ -1,13 +1,14 @@
 import { botDot, botStateWords } from "@nawah/client"
 import { router } from "expo-router"
-import { Fragment } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { toastError } from "../../components/toast.tsx"
 import { BotBadge } from "../../components/ui.tsx"
 import { MemberAvatar } from "../../features/photo/photo.tsx"
 import { useBotsAndComputers } from "../../features/settings/hooks.ts"
-import { Divider, Group, Inset, Page, Row } from "../../features/settings/ui.tsx"
+import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated"
+import { EmptyState } from "../../features/settings/empty.tsx"
+import { Divider, Group, Page, Row } from "../../features/settings/ui.tsx"
 import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
@@ -24,16 +25,14 @@ export default function BotsPage() {
     <Page>
       <Group title={t("me.bots")}>
         {store.bots.length === 0 ? (
-          <Inset>
-            <Text style={[s.small, { color: c.muted }]}>{t("me.noBots")}</Text>
-          </Inset>
+          <EmptyState art="bots" title={t("me.noBots")} />
         ) : (
           store.bots.map((b, i) => {
             const st = store.botStatus[b.bot.id] ?? b.status
             const machine = store.connectors.find((k) => k.id === b.bot.connectorId)?.name ?? t("common.ownersComputer")
             return (
-              <Fragment key={b.bot.id}>
-                {i > 0 ? <Divider /> : null}
+              <Animated.View key={b.bot.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
+                {i > 0 ? <Divider inset={false} /> : null}
                 <View style={s.item}>
                   <MemberAvatar
                     member={b.bot}
@@ -70,13 +69,18 @@ export default function BotsPage() {
                     <Text style={[s.small, { color: c.accent, fontWeight: "500" }]}>{t("me.settings")}</Text>
                   </Pressable>
                 </View>
-              </Fragment>
+              </Animated.View>
             )
           })
         )}
       </Group>
       <Group>
-        <Row icon="plus" label={t("me.newBot")} onPress={() => router.push("/new")} />
+        <Row
+          icon="plus"
+          accent
+          label={t("me.newBot")}
+          onPress={() => router.push({ pathname: "/new", params: { kind: "bot" } })}
+        />
       </Group>
     </Page>
   )

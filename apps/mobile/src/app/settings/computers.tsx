@@ -1,11 +1,14 @@
 import { rowTime, timeLabel } from "@nawah/client"
 import * as Clipboard from "expo-clipboard"
-import { Fragment, useState } from "react"
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import { useState } from "react"
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
+import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated"
+import { confirmDestructive } from "../../components/feel.ts"
 import { toast, toastError } from "../../components/toast.tsx"
 import { Icon, StatusDot } from "../../components/ui.tsx"
 import { useBotsAndComputers } from "../../features/settings/hooks.ts"
+import { EmptyState } from "../../features/settings/empty.tsx"
 import { Divider, Group, Inset, Page } from "../../features/settings/ui.tsx"
 import { t } from "../../i18n/index.ts"
 import { radius, useColors } from "../../theme.ts"
@@ -25,27 +28,23 @@ export default function ComputersPage() {
     setTimeout(() => setCopied(false), 3000)
   }
   const revoke = (connectorId: string, name: string) =>
-    Alert.alert(t("me.revokeTitle", { name }), t("me.revokeBody"), [
-      { text: t("common.cancel"), style: "cancel" },
-      {
-        text: t("me.revoke"),
-        style: "destructive",
-        onPress: () =>
-          void session.call("connectors.revoke", { connectorId: connectorId as never }).then(load, toastError),
-      },
-    ])
+    confirmDestructive({
+      title: t("me.revokeTitle", { name }),
+      body: t("me.revokeBody"),
+      action: t("me.revoke"),
+      onConfirm: () =>
+        void session.call("connectors.revoke", { connectorId: connectorId as never }).then(load, toastError),
+    })
 
   return (
     <Page>
       <Group title={t("computers.list")}>
         {store.connectors.length === 0 ? (
-          <Inset>
-            <Text style={[s.small, { color: c.muted }]}>{t("me.noComputers")}</Text>
-          </Inset>
+          <EmptyState art="computers" title={t("me.noComputers")} />
         ) : (
           store.connectors.map((k, i) => (
-            <Fragment key={k.id}>
-              {i > 0 ? <Divider /> : null}
+            <Animated.View key={k.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
+              {i > 0 ? <Divider inset={false} /> : null}
               <View style={s.item}>
                 <View style={[s.tile, { backgroundColor: c.surface2 }]}>
                   <Icon name="laptop" size={20} />
@@ -75,7 +74,7 @@ export default function ComputersPage() {
                   <Text style={[s.small, { color: c.danger, fontWeight: "500" }]}>{t("me.revoke")}</Text>
                 </Pressable>
               </View>
-            </Fragment>
+            </Animated.View>
           ))
         )}
       </Group>

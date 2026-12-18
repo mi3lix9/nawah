@@ -4,7 +4,10 @@ import * as Clipboard from "expo-clipboard"
 import { LinearGradient } from "expo-linear-gradient"
 import { Option } from "effect"
 import { useState } from "react"
-import { Pressable, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native"
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native"
+import Animated, { useAnimatedStyle, withSpring, withTiming } from "react-native-reanimated"
+import { tick } from "../../components/feel.ts"
+import { Segmented } from "../../components/segmented.tsx"
 import { toast } from "../../components/toast.tsx"
 import { Icon } from "../../components/ui.tsx"
 import { Group, Inset, Page, Row } from "../../features/settings/ui.tsx"
@@ -29,7 +32,6 @@ const colorList = (s: string) =>
 
 /** Chat: Light/Dark/System, theme presets, a custom theme, and the theme JSON the web uses too. */
 export default function ChatPage() {
-  const c = useColors()
   const { mode, theme } = useThemeSettings()
   // Bumped when a preset or a paste replaces the theme, so the custom fields start over from it.
   const [draftKey, setDraftKey] = useState(0)
@@ -52,51 +54,29 @@ export default function ChatPage() {
     <Page>
       <Group title={t("chat.mode")}>
         <Inset>
-          <View accessibilityRole="radiogroup" accessibilityLabel={t("chat.mode")} style={s.row}>
-            {MODES.map(([m, label]) => (
-              <Pressable
-                key={m}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: mode === m }}
-                onPress={() => setThemePref(m)}
-                style={[
-                  s.mode,
-                  { borderColor: mode === m ? c.accent : c.rule },
-                  mode === m && { backgroundColor: c.accentSoft },
-                ]}
-              >
-                <Text style={[s.small, { color: c.ink, fontWeight: mode === m ? "600" : "400" }]}>{t(label)}</Text>
-              </Pressable>
-            ))}
-          </View>
+          <Segmented
+            role="radiogroup"
+            label={t("chat.mode")}
+            value={mode}
+            options={MODES.map(([m, label]) => ({ value: m, label: t(label) }))}
+            onChange={setThemePref}
+          />
         </Inset>
       </Group>
 
       <Group title={t("me.theme")}>
-        <Inset>
-          <View accessibilityRole="radiogroup" accessibilityLabel={t("me.theme")} style={s.grid}>
-            {PRESETS.map((p) => {
-              const on = encodeTheme(p) === current
-              return (
-                <Pressable
-                  key={p.name}
-                  accessibilityRole="radio"
-                  accessibilityLabel={themeName(p.name)}
-                  accessibilityState={{ checked: on }}
-                  onPress={() => choose(p)}
-                  style={s.preset}
-                >
-                  <View style={[s.frame, { borderColor: on ? c.accent : c.rule }]}>
-                    <MiniChat theme={p} />
-                  </View>
-                  <Text numberOfLines={1} style={[s.tiny, { color: on ? c.accent : c.ink2, fontWeight: "600" }]}>
-                    {themeName(p.name)}
-                  </Text>
-                </Pressable>
-              )
-            })}
-          </View>
-        </Inset>
+        {/* Telegram's chat themes: a row of live chats in miniature; the chosen one wears the ring. */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          accessibilityRole="radiogroup"
+          accessibilityLabel={t("me.theme")}
+          contentContainerStyle={s.presets}
+        >
+          {PRESETS.map((p) => (
+            <Preset key={p.name} theme={p} on={encodeTheme(p) === current} onPress={() => (tick(), choose(p))} />
+          ))}
+        </ScrollView>
       </Group>
 
       <Group title={t("mySettings.custom")}>
@@ -111,13 +91,42 @@ export default function ChatPage() {
   )
 }
 
+/** One preset: its chat in miniature and its name; the ring springs in when it's the one in use. */
+const Preset = ({ theme, on, onPress }: { theme: NawahTheme; on: boolean; onPress: () => void }) => {
+  const c = useColors()
+  const ring = useAnimatedStyle(
+    () => ({
+      opacity: withTiming(on ? 1 : 0, { duration: 160 }),
+      transform: [{ scale: withSpring(on ? 1 : 0.92, { damping: 16, stiffness: 240 }) }],
+    }),
+    [on],
+  )
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityLabel={themeName(theme.name)}
+      accessibilityState={{ checked: on }}
+      onPress={onPress}
+      style={({ pressed }) => [s.preset, pressed && { transform: [{ scale: 0.97 }] }]}
+    >
+      <View style={s.tile}>
+        <Animated.View pointerEvents="none" style={[s.ring, { borderColor: c.accent }, ring]} />
+        <MiniChat theme={theme} tall />
+      </View>
+      <Text numberOfLines={1} style={[s.tiny, { color: on ? c.accent : c.ink2, fontWeight: "600" }]}>
+        {themeName(theme.name)}
+      </Text>
+    </Pressable>
+  )
+}
+
 /** The chat in miniature: wallpaper, one incoming bubble and one of mine. */
-const MiniChat = ({ theme, big }: { theme: NawahTheme; big?: boolean }) => {
+const MiniChat = ({ theme, big, tall }: { theme: NawahTheme; big?: boolean; tall?: boolean }) => {
   const scheme = useColorScheme() === "dark" ? "dark" : "light"
   const { colors: c, bubble, wallpaper } = lookFor(theme, scheme)
   const line = big ? s.lineBig : s.line
   return (
-    <View style={[s.mini, big && s.miniBig, { backgroundColor: c.bg }]}>
+    <View style={[s.mini, big && s.miniBig, tall && s.miniTall, { backgroundColor: c.bg }]}>
       {wallpaper ? <LinearGradient {...wallpaper} style={StyleSheet.absoluteFill} /> : null}
       <View style={[s.bubbleOther, big && s.bubbleBig, { backgroundColor: c.surface2 }]}>
         {big ? (
@@ -198,7 +207,7 @@ const Custom = ({ theme }: { theme: NawahTheme }) => {
             accessibilityRole="radio"
             accessibilityLabel={hex}
             accessibilityState={{ checked: accent === hex }}
-            onPress={() => apply({ ...all, accent: hex })}
+            onPress={() => (tick(), apply({ ...all, accent: hex }))}
             style={[s.swatch, { backgroundColor: hex, borderColor: accent === hex ? c.ink : "transparent" }]}
           >
             {accent === hex ? <Icon name="check" size={14} color="#ffffff" /> : null}
@@ -264,10 +273,11 @@ const s = StyleSheet.create({
   small: { fontSize: 14 },
   tiny: { fontSize: 12 },
   label: { fontSize: 14, fontWeight: "500" },
-  mode: { flex: 1, alignItems: "center", borderWidth: 1, borderRadius: radius, paddingVertical: 10 },
-  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  preset: { width: "30%", flexGrow: 1, alignItems: "center", gap: 4 },
-  frame: { alignSelf: "stretch", borderWidth: 2, borderRadius: 14, padding: 2 },
+  presets: { gap: 12, padding: 14 },
+  preset: { width: 92, alignItems: "center", gap: 6 },
+  tile: { padding: 4 },
+  ring: { ...StyleSheet.absoluteFill, borderWidth: 2.5, borderRadius: 16 },
+  miniTall: { width: 84, height: 120, borderRadius: 12, justifyContent: "flex-end", paddingBottom: 12 },
   mini: { height: 74, borderRadius: 10, overflow: "hidden", padding: 8, gap: 6, justifyContent: "center" },
   miniBig: { height: 120, padding: 14, gap: 8 },
   bubbleOther: { alignSelf: "flex-start", borderRadius: 9, paddingHorizontal: 7, paddingVertical: 6, width: "62%" },
