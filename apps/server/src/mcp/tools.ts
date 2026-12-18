@@ -40,10 +40,26 @@ export const BOT_ENDPOINTS = {
 
 export type BotEndpoint = keyof typeof BOT_ENDPOINTS
 
+/**
+ * Group tools, and who in the turn's Group sees them: any member, or only an owner or admin.
+ * A turn outside a Group (a chat, a bot-chat) sees none of them.
+ */
+export const GROUP_ENDPOINTS: Partial<Record<BotEndpoint, "member" | "admin">> = {
+  "groups.get": "member",
+  "groups.members": "member",
+  "groups.createInvite": "member",
+  "groups.update": "admin",
+  "groups.createSection": "admin",
+  "groups.updateSection": "admin",
+  "groups.createRoom": "admin",
+  "groups.updateRoom": "admin",
+  "groups.removeMember": "admin",
+}
+
 /** MCP tool names allow `[a-zA-Z0-9_-]` only: `messages.send` → `messages_send`. */
 export const toolName = (tag: string) => tag.replace(/\./g, "_")
 
-const byTool = new Map<string, BotEndpoint>(
+export const byTool = new Map<string, BotEndpoint>(
   (Object.keys(BOT_ENDPOINTS) as Array<BotEndpoint>).map((tag) => [toolName(tag), tag]),
 )
 

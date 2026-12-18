@@ -179,6 +179,36 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
     }),
   )
 
+  it.effect("tools fit the turn: no Group tools in the bot-chat, admin ones only for an admin Bot", () =>
+    Effect.gen(function* () {
+      const w = yield* botWorld()
+      const sql = yield* SqlClient.SqlClient
+      yield* send(w.owner.id, w.chat.id, "hello")
+      const [row] = yield* waitFor(
+        sql<{ t3ThreadId: string | null }>`SELECT t3_thread_id FROM bot_turns WHERE bot_id = ${w.bot.id}`,
+        (rows) => rows[0]?.t3ThreadId != null,
+      )
+      const names = (t3: string) =>
+        Effect.map(rpc(w.token, t3, "tools/list"), (r) => r?.result?.tools?.map((t) => t.name) ?? [])
+      const dm = yield* names(row!.t3ThreadId!)
+      expect(dm).toEqual(expect.arrayContaining(["nawah_context", "messages_send", "home_list"]))
+      expect(dm.filter((n) => n.startsWith("groups_"))).toEqual([])
+      const call0 = yield* call(w.token, row!.t3ThreadId!, "groups_members", { groupId: "g-any" })
+      expect(call0).toMatchObject({ isError: true })
+      expect(call0.text).toMatch(/not in a Group/)
+
+      // In a Group as a plain member: member tools only; someone else asked, so no home_list.
+      const g = yield* world
+      const member = yield* Effect.map(rpc(g.token, g.t3, "tools/list"), (r) => r?.result?.tools?.map((t) => t.name))
+      expect(member).toEqual(expect.arrayContaining(["groups_get", "groups_members", "groups_createInvite"]))
+      for (const admin of ["groups_update", "groups_createRoom", "groups_removeMember", "home_list"])
+        expect(member).not.toContain(admin)
+      yield* sql`UPDATE group_members SET role = 'admin' WHERE group_id = ${g.group.id} AND member_id = ${g.bot.id}`
+      const admin = yield* Effect.map(rpc(g.token, g.t3, "tools/list"), (r) => r?.result?.tools?.map((t) => t.name))
+      expect(admin).toEqual(expect.arrayContaining(["groups_update", "groups_createRoom", "groups_removeMember"]))
+    }),
+  )
+
   it.effect("admin actions need an admin Bot", () =>
     Effect.gen(function* () {
       const w = yield* world

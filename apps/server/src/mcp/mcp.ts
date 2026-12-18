@@ -1,10 +1,10 @@
-import type { BotId, ConnectorId, ConversationId, MessageId } from "@nawah/contracts"
+import type { BotId, ConnectorId, ConversationId, GroupRole, MessageId } from "@nawah/contracts"
 import { Effect, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { RATE_LIMIT } from "../messages/MessageService.ts"
 import { now } from "../util.ts"
-import { botTools, callBotTool, type McpTool } from "./tools.ts"
+import { botTools, byTool, callBotTool, GROUP_ENDPOINTS, type McpTool } from "./tools.ts"
 
 const IN_FLIGHT = ["starting", "running", "awaiting-approval"]
 
@@ -131,6 +131,39 @@ export const authenticate = (token: string, t3ThreadId: string | null, waitForTh
       : Effect.map(resolveThread(connectorId, t3ThreadId, waitForThread), (thread) => ({ thread })),
   )
 
+// ---- which tools a turn has -------------------------------------------------
+
+const outsideMessage = (thread: BotThread) =>
+  `This turn was started by someone other than your owner, so you may act only in the conversation that called you${thread.groupId ? " and its Group" : ""}.`
+
+/** The Bot's role in the turn's Group, read on every list and call: a promotion counts at once. */
+const groupRoleOf = (thread: BotThread) =>
+  thread.groupId === null
+    ? Effect.succeed(null)
+    : Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
+        sql<{ role: GroupRole }>`
+          SELECT role FROM group_members WHERE group_id = ${thread.groupId} AND member_id = ${thread.botId}`.pipe(
+          Effect.map((rows) => rows[0]?.role ?? null),
+          Effect.orDie,
+        ),
+      )
+
+/**
+ * Why `tool` is not offered in this turn, or null when it is. Group tools only in a Group's
+ * conversation, admin ones only if the Bot is an owner or admin there; home_list only when the owner asked.
+ * Unknown names pass: the call answers "Unknown tool" itself.
+ */
+const unavailable = (thread: BotThread, role: GroupRole | null, tool: string): string | null => {
+  const tag = byTool.get(tool)
+  if (tag === "home.list" && !thread.ownerAsked) return outsideMessage(thread)
+  const access = tag && GROUP_ENDPOINTS[tag]
+  if (!access) return null
+  if (thread.groupId === null) return "This turn is not in a Group, so Group tools are not available."
+  if (role === null) return "You are not a member of this turn's Group."
+  if (access === "admin" && role === "member") return "Only admins can do this: you are not an admin of this Group."
+  return null
+}
+
 // ---- scope of a turn someone other than the owner started ------------------
 
 const ID_FIELDS = ["conversationId", "groupId", "messageId", "rootMessageId", "roomId", "sectionId"] as const
@@ -162,8 +195,7 @@ const refuse = Effect.fn("BotMcp.refuse")(function* (thread: BotThread, tool: st
   }
   if (thread.ownerAsked) return null
 
-  const outside = `This turn was started by someone other than your owner, so you may act only in the conversation that called you${thread.groupId ? " and its Group" : ""}.`
-  if (tool === "home_list") return outside
+  const outside = outsideMessage(thread)
   for (const field of ID_FIELDS) {
     const value = id(field)
     if (value === null) continue
@@ -207,7 +239,7 @@ const instructionsFor = (thread: BotThread) =>
     `You are @${thread.handle} ("${thread.displayName}"), a Bot in Nawah, a chat app. The nawah_* tools call Nawah as you.`,
     "Your final answer is posted as your reply in the conversation that called you; do not also post it with messages_send.",
     "Use messages_send only to write somewhere else, or a separate message on purpose.",
-    "You see only the conversations and Groups you are a member of; Group admin actions work only if you are an admin there.",
+    "You see only the conversations and Groups you are a member of. Your tools fit this turn: Group tools only in a Group, admin tools only if you are an admin there.",
     "When someone other than your owner calls you, you may act only in that conversation and its Group.",
   ].join(" ")
 
@@ -252,8 +284,13 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
     }
     case "ping":
       return reply(req.id, {})
-    case "tools/list":
-      return reply(req.id, { tools: thread ? [CONTEXT_TOOL, ...botTools()] : [] })
+    case "tools/list": {
+      if (!thread) return reply(req.id, { tools: [] })
+      const role = yield* groupRoleOf(thread)
+      return reply(req.id, {
+        tools: [CONTEXT_TOOL, ...botTools().filter((t) => unavailable(thread, role, t.name) === null)],
+      })
+    }
     case "tools/call": {
       const name = req.params?.name
       if (typeof name !== "string") return error(req.id, -32602, "Missing tool name")
@@ -273,6 +310,8 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
             onlyThisConversation: !thread.ownerAsked,
           }),
         )
+      const hidden = unavailable(thread, yield* groupRoleOf(thread), name)
+      if (hidden !== null) return reply(req.id, text(hidden, true))
       const refused = yield* refuse(thread, name, req.params?.arguments)
       if (refused !== null) return reply(req.id, text(refused, true))
       const outcome = yield* callBotTool(thread.botId, name, req.params?.arguments)
