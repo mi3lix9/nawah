@@ -44,8 +44,8 @@ export const RoomCrumbs = (h: H, roomName: string) =>
     .children(h.span.attr("dir", "auto").class("truncate").children(roomName))
 
 /**
- * The top bar over the wallpaper: Back (phone), a title capsule and an actions capsule. On a phone the three sit in a
- * grid (auto · 1fr · auto), so the title takes what's left and nothing overlaps in either direction.
+ * The top bar over the wallpaper: Back (phone), a title capsule and an actions capsule. On a phone Back and one joined
+ * title-and-actions capsule sit in a grid (auto · 1fr), so the title takes what's left and nothing overlaps.
  */
 export const TopBar = <
   B extends View.Children<Message>,
@@ -59,19 +59,26 @@ export const TopBar = <
 ) =>
   h.header
     .attr("data-topbar", "")
-    .class("glass-top relative flex items-center gap-2 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)_auto]")
+    .class("glass-top relative flex items-center gap-2 max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)]")
     .children(
       back,
+      // On a phone the title and actions join into one capsule; Back stays its own. On desktop the wrapper is
+      // `display: contents`, so the two capsules float apart as before.
       h.div
-        .attr("data-title", "")
-        .class("glass-pill flex min-w-0 items-center gap-3 pe-5 max-md:gap-2")
-        .children(title),
-      actions === null
-        ? null
-        : h.div
-            .attr("data-header-actions", "")
-            .class("glass-pill ms-auto flex shrink-0 items-center gap-1.5 px-2")
-            .children(actions),
+        .attr("data-bar", "")
+        .class("glass-pill flex min-w-0 items-center md:contents")
+        .children(
+          h.div
+            .attr("data-title", "")
+            .class("glass-pill flex min-w-0 items-center gap-3 pe-5 max-md:flex-1 max-md:gap-2 max-md:pe-2")
+            .children(title),
+          actions === null
+            ? null
+            : h.div
+                .attr("data-header-actions", "")
+                .class("glass-pill ms-auto flex shrink-0 items-center gap-1.5 px-2")
+                .children(actions),
+        ),
     )
 
 /** Back to `href`, a round capsule of its own on a phone. */

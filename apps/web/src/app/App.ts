@@ -984,6 +984,7 @@ export const App = Html.component({
         ui: (u) => ({
           ...u,
           sheet: Sheet.RoomSettings({
+            fromGroup: $.model.ui.sheet?._tag === "GroupSettings",
             groupId: view.group.id,
             roomId,
             name: room.name,
@@ -1024,7 +1025,17 @@ export const App = Html.component({
       const view = $.model.store.groups[groupId]
       if (!view || view.me.role === "member") return $.model
       const name = view.sections.find((s) => s.id === sectionId)?.name ?? ""
-      return $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.SectionSettings({ groupId, sectionId, name }) }) })
+      return $.evolve({
+        ui: (u) => ({
+          ...u,
+          sheet: Sheet.SectionSettings({
+            fromGroup: $.model.ui.sheet?._tag === "GroupSettings",
+            groupId,
+            sectionId,
+            name,
+          }),
+        }),
+      })
     },
     ChangedSectionName: ($, { value }) => {
       const sheet = $.model.ui.sheet
@@ -1094,6 +1105,8 @@ export const App = Html.component({
       const sheet = model.ui.sheet
       if ((sheet?._tag !== "RoomSettings" && sheet?._tag !== "SectionSettings") || sheet.groupId !== groupId)
         return $.set(model)
+      // Opened from elsewhere (the room's title, the sidebar), a save just closes the editor.
+      if (!sheet.fromGroup) return $.set({ ...model, ui: { ...model.ui, sheet: null } })
       const name = model.store.groups[groupId]?.group.name ?? ""
       return $.set({
         ...model,

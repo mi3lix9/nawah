@@ -315,10 +315,22 @@ button:not(:disabled) {
 }
 /* The top bar's capsules and the composer are more opaque than the sidebar glass: text sits right under them. */
 .glass-top > .glass-pill,
+.glass-top > [data-bar] > .glass-pill,
 .glass-scroll ~ * .glass {
   background: color-mix(in srgb, var(--glass-bg), var(--bg) 60%);
   -webkit-backdrop-filter: blur(16px) saturate(1.4);
   backdrop-filter: blur(16px) saturate(1.4);
+}
+/* Phone: the joined capsule carries the glass, so the title and actions inside it drop their own. */
+@media (max-width: 767px) {
+  .glass-top > [data-bar] > .glass-pill {
+    min-height: 40px;
+    padding-block: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+  }
 }
 /* The thread beside a conversation: a floating card like the Members panel, its own glass over the wallpaper. */
 .thread-card {
