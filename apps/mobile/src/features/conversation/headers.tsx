@@ -238,6 +238,7 @@ export const ThreadHeader = ({
   onNewThread,
   onRename,
   onThreads = null,
+  onBack,
 }: {
   rootId: string
   title: string
@@ -246,11 +247,13 @@ export const ThreadHeader = ({
   onRename: (() => void) | null
   /** A Bot's thread: its threads drawer (Telegram's topics button). */
   onThreads?: (() => void) | null
+  /** Where Back goes; null hides it. Default: the previous screen. */
+  onBack?: (() => void) | null
 }) => {
   const c = useColors()
   const actions = useActions()
   return (
-    <Header where={`t:${rootId}`}>
+    <Header where={`t:${rootId}`} {...(onBack !== undefined && { onBack })}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t("header.threadMenu")}

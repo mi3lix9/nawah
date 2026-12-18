@@ -1,11 +1,10 @@
 // The right side of a split screen: the open chat, or a calm empty pane over the wallpaper.
-import { useRef } from "react"
+import { useRef, useState } from "react"
 import { StyleSheet, Text, type TextInputInstance, View } from "react-native"
 import Animated, { FadeIn } from "react-native-reanimated"
-import { useSessionState } from "../bridge/provider.tsx"
 import { Wallpaper } from "../components/wallpaper.tsx"
-import { ConversationBody } from "../features/conversation/body.tsx"
-import { BotHeader, ConversationHeader } from "../features/conversation/headers.tsx"
+import { ChatView } from "../features/conversation/chat-view.tsx"
+import { ThreadView } from "../features/conversation/thread-view.tsx"
 import { useColors } from "../theme.ts"
 
 /** Nothing open: the wallpaper and one short line on a soft pill, as Telegram's iPad empty chat pane. */
@@ -20,18 +19,27 @@ export const EmptyPane = ({ line }: { line: string }) => {
   )
 }
 
-/** A chat or Bot chat beside the Chats list: the same header and body as `app/c/[id].tsx`. */
+/**
+ * A chat or Bot chat beside the Chats list, with no Back (the list is right there).
+ * A Bot chat's threads open and switch inside the pane.
+ */
 export const ChatPane = ({ id }: { id: string }) => {
-  const view = useSessionState().store.conversations[id]
   const input = useRef<TextInputInstance>(null)
+  const [thread, setThread] = useState<{ chat: string; rootId: string } | null>(null)
+  const open = (rootId: string) => setThread({ chat: id, rootId })
+  const toChat = () => {
+    setThread(null)
+    setTimeout(() => input.current?.focus(), 250)
+  }
+  if (thread?.chat === id)
+    return (
+      <Animated.View key={thread.rootId} entering={FadeIn.duration(160)} style={s.flex}>
+        <ThreadView rootId={thread.rootId} onPick={open} onNewThread={toChat} onBack={() => setThread(null)} />
+      </Animated.View>
+    )
   return (
     <Animated.View key={id} entering={FadeIn.duration(160)} style={s.flex}>
-      {view?.conversation.kind === "bot-chat" ? (
-        <BotHeader view={view} onNewThread={() => input.current?.focus()} />
-      ) : (
-        <ConversationHeader view={view} />
-      )}
-      <ConversationBody conversationId={id} inputRef={input} />
+      <ChatView id={id} input={input} hideBack openThread={open} />
     </Animated.View>
   )
 }
