@@ -1,4 +1,3 @@
-import { lastActiveRoot } from "@nawah/client"
 import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { StyleSheet, type TextInputInstance, View } from "react-native"
@@ -13,7 +12,7 @@ import {
 } from "../../features/bot/threads.tsx"
 import { ConversationBody } from "../../features/conversation/body.tsx"
 import { BotHeader, ConversationHeader } from "../../features/conversation/headers.tsx"
-import { threadHref } from "../../features/conversation/hooks.ts"
+import { threadHref, useOpenLastThread } from "../../features/conversation/hooks.ts"
 import { focusRequests } from "../../features/conversation/local.ts"
 import { useSizeClass } from "../../layout/useSizeClass.ts"
 
@@ -22,7 +21,6 @@ export default function Conversation() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const { store } = useSessionState()
   const view = store.conversations[id]
-  const list = store.messages[id]
   const input = useRef<TextInputInstance>(null)
   const kind = view?.conversation.kind
   // A threads Bot chat: talk happens in threads; the list is for picking one, the drawer holds them all.
@@ -44,14 +42,7 @@ export default function Conversation() {
     if (c?.kind === "room" && c.groupId && c.roomId) router.replace(`/g/${c.groupId}/r/${c.roomId}`)
   }, [c])
 
-  // Opening a threads Bot chat opens its last active thread, once per visit.
-  const opened = useRef(false)
-  useEffect(() => {
-    if (opened.current || !threads || !list) return
-    opened.current = true
-    const root = lastActiveRoot(list)
-    if (root) router.push(threadHref(root.id))
-  }, [threads, list])
+  useOpenLastThread(id)
 
   // New thread from a thread's header comes back here ready to type; leaving hides the composer again.
   useFocusEffect(

@@ -127,13 +127,16 @@ const Titles = ({
 /** Chat header (a room has its own screen, a Bot chat its own header). */
 export const ConversationHeader = ({
   view,
-  onBack,
+  onBack: back,
+  hideBack = false,
 }: {
   view: ConversationView | undefined
-  /** null: no Back (beside the chat list on a wide screen). */
+  /** null, or `hideBack`: no Back (in a pane beside the chat list). */
   onBack?: (() => void) | null
+  hideBack?: boolean
 }) => {
   const { store } = useSessionState()
+  const onBack = hideBack ? null : back
   const where = view?.conversation.id ?? ""
   if (view?.conversation.kind !== "chat")
     return (
@@ -170,14 +173,18 @@ export const BotHeader = ({
   view,
   onNewThread,
   onThreads = null,
-  onBack,
+  onBack: back,
+  hideBack = false,
 }: {
   view: ConversationView
   onNewThread: () => void
   /** A threads-mode Bot: opens its threads (Telegram's topics button). */
   onThreads?: (() => void) | null
+  /** null, or `hideBack`: no Back (in a pane beside the chat list). */
   onBack?: (() => void) | null
+  hideBack?: boolean
 }) => {
+  const onBack = hideBack ? null : back
   const c = useColors()
   const { store } = useSessionState()
   const actions = useActions()
