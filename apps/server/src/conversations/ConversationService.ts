@@ -149,7 +149,27 @@ export class ConversationService extends Context.Service<
             ids.filter((m) => m.startsWith("b_")),
           ).pipe(Effect.orDie),
         ])
-        return { people: persons, bots } satisfies ConversationMembers
+        return { people: persons, bots, guests: [] } satisfies ConversationMembers
+      })
+
+      /** Bots that answered in each conversation as guests and are not members, at most 50 rows in all. */
+      const guestsOf = Effect.fn("ConversationService.guestsOf")(function* (conversationIds: ReadonlyArray<string>) {
+        if (conversationIds.length === 0) return new Map<string, ConversationMembers["guests"]>()
+        const rows = yield* sql<{ conversationId: string; botId: string }>`
+          SELECT DISTINCT t.conversation_id, t.bot_id FROM bot_turns t
+          WHERE t.guest AND ${sql.in("t.conversation_id", conversationIds)}
+            AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = t.conversation_id AND p.member_id = t.bot_id)
+          LIMIT 50`.pipe(Effect.orDie)
+        const bots = yield* loadBots(
+          sql,
+          rows.map((r) => r.botId),
+        ).pipe(Effect.orDie)
+        const byConversation = new Map<string, ConversationMembers["guests"][number][]>()
+        for (const r of rows) {
+          const b = bots.find((x) => x.bot.id === r.botId)
+          if (b) byConversation.set(r.conversationId, [...(byConversation.get(r.conversationId) ?? []), b])
+        }
+        return byConversation
       })
 
       const get = Effect.fn("ConversationService.get")(function* (me: PersonId, conversationId: ConversationId) {
@@ -159,7 +179,10 @@ export class ConversationService extends Context.Service<
           WHERE conversation_id = ${conversationId} ORDER BY member_id LIMIT ${MEMBER_CAP}`.pipe(Effect.orDie)
         return {
           conversation: toConversation(conversation),
-          members: yield* membersOf(rows.map((r) => r.memberId)),
+          members: {
+            ...(yield* membersOf(rows.map((r) => r.memberId))),
+            guests: (yield* guestsOf([conversationId])).get(conversationId) ?? [],
+          },
           lastReadSeq,
           receipts: rows
             .filter((r) => r.memberId !== me)
@@ -206,12 +229,18 @@ export class ConversationService extends Context.Service<
           SELECT p.conversation_id, p.member_id FROM participants p JOIN conversations c ON c.id = p.conversation_id
           WHERE ${sql.in("p.conversation_id", ids)} AND c.kind IN ('chat', 'bot-chat') AND p.member_id <> ${me}`
         const members = yield* membersOf(others.map((o) => o.memberId))
+        const guests = yield* guestsOf(convs.filter((c) => c.kind === "chat").map((c) => c.id))
         const memberById = new Map<string, ConversationMembers>()
         for (const o of others) {
-          const m = memberById.get(o.conversationId) ?? { people: [], bots: [] }
+          const m = memberById.get(o.conversationId) ?? {
+            people: [],
+            bots: [],
+            guests: guests.get(o.conversationId) ?? [],
+          }
           memberById.set(o.conversationId, {
             people: [...m.people, ...members.people.filter((p) => p.person.id === o.memberId)],
             bots: [...m.bots, ...members.bots.filter((b) => b.bot.id === o.memberId)],
+            guests: m.guests,
           })
         }
         const rows: Array<{ at: number; row: HomeRow }> = convs.map((c) => ({
@@ -219,7 +248,7 @@ export class ConversationService extends Context.Service<
           row: {
             type: "conversation",
             conversation: toConversation(c),
-            members: memberById.get(c.id) ?? { people: [], bots: [] },
+            members: memberById.get(c.id) ?? { people: [], bots: [], guests: [] },
             lastMessage: lastMessages.get(c.id) ?? null,
             unread: c.lastMainSeq > c.lastReadSeq,
             mentioned: c.lastMentionSeq > c.lastReadSeq,

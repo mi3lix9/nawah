@@ -1,6 +1,7 @@
 import type { Approval, HomeRow, Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { approvalClosed, customStatus, homeRowPreview, runningTurn, todoProgress } from "./select.ts"
+import { mentionCandidates } from "./compose.ts"
+import { approvalClosed, botWho, customStatus, directory, homeRowPreview, runningTurn, todoProgress } from "./select.ts"
 import { emptyStore, type Store } from "./store.ts"
 
 const reply = (over: Partial<Message>): Message =>
@@ -42,7 +43,7 @@ describe("homeRowPreview", () => {
     ({
       type: "conversation",
       conversation: { id: "c1", kind },
-      members: { people: [{ person: { id: "p_b", displayName: "Badr Hamad" } }], bots: [] },
+      members: { people: [{ person: { id: "p_b", displayName: "Badr Hamad" } }], bots: [], guests: [] },
       lastMessage: lastMessage && { deletedAt: null, streaming: false, ...lastMessage },
     }) as unknown as HomeRow
   const store = { ...emptyStore, me }
@@ -88,5 +89,33 @@ describe("zen bot turns", () => {
     ]
     assert.deepStrictEqual(todoProgress(todos), { done: 1, total: 3, now: todos[1] })
     assert.strictEqual(todoProgress([todos[0]!, todos[2]!]).now, todos[2])
+  })
+})
+
+describe("guest Bots", () => {
+  const bot = (id: string, handle: string, displayName: string) =>
+    ({ bot: { id, handle, displayName, photoUpdatedAt: null }, status: {} }) as never
+  const atlas = bot("b_atlas", "atlas", "Atlas")
+  const helper = bot("b_helper", "helper", "Helper")
+  const store = {
+    ...emptyStore,
+    conversations: {
+      c1: { members: { people: [], bots: [atlas], guests: [helper, bot("b_atlas", "atlas", "Old Atlas")] } },
+    },
+  } as unknown as Store
+  it("directory shows a guest Bot's name; a member copy wins", () => {
+    const dir = directory(store)
+    assert.strictEqual(dir.get("b_helper")?.name, "Helper")
+    assert.strictEqual(dir.get("b_atlas")?.name, "Atlas")
+  })
+  it("mention picker lists members, then guest Bots not already listed, marked guest", () => {
+    const list = mentionCandidates([botWho(atlas)], "", null, [botWho(atlas), botWho(helper)])
+    assert.deepStrictEqual(
+      list.map((w) => [w.handle, w.guest ?? false]),
+      [
+        ["atlas", false],
+        ["helper", true],
+      ],
+    )
   })
 })

@@ -551,7 +551,12 @@ describe("applyLive", () => {
       store = {
         ...store,
         conversations: {
-          [design]: { conversation: {} as never, members: { people: [], bots: [] }, lastReadSeq: 50, receipts: [] },
+          [design]: {
+            conversation: {} as never,
+            members: { people: [], bots: [], guests: [] },
+            lastReadSeq: 50,
+            receipts: [],
+          },
         },
       }
       store = applyLive(
@@ -632,7 +637,7 @@ describe("ReceiptChanged", () => {
     ({
       ...emptyStore,
       conversations: {
-        c1: { conversation: { id: "c1" }, members: { people: [], bots: [] }, lastReadSeq: 0, receipts },
+        c1: { conversation: { id: "c1" }, members: { people: [], bots: [], guests: [] }, lastReadSeq: 0, receipts },
       },
     }) as unknown as Store
   const changed = (receipt: { memberId: string; deliveredSeq: number; readSeq: number }) =>

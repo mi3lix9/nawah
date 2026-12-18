@@ -26,6 +26,15 @@ export interface Who {
 }
 
 /** Everyone the store knows about, by member id. */
+export const botWho = (b: BotWithStatus): Who => ({
+  id: b.bot.id,
+  name: b.bot.displayName,
+  handle: b.bot.handle,
+  color: "#4f46e5",
+  bot: true,
+  photoUpdatedAt: b.bot.photoUpdatedAt,
+})
+
 export const directory = (store: Store): ReadonlyMap<string, Who> => {
   const out = new Map<string, Who>()
   const person = (p: PersonWithStatus) =>
@@ -37,15 +46,7 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
       bot: false,
       photoUpdatedAt: p.person.photoUpdatedAt,
     })
-  const bot = (b: BotWithStatus) =>
-    out.set(b.bot.id, {
-      id: b.bot.id,
-      name: b.bot.displayName,
-      handle: b.bot.handle,
-      color: "#4f46e5",
-      bot: true,
-      photoUpdatedAt: b.bot.photoUpdatedAt,
-    })
+  const bot = (b: BotWithStatus) => out.set(b.bot.id, botWho(b))
   for (const row of store.home) {
     if (row.type === "conversation") {
       row.members.people.forEach(person)
@@ -53,6 +54,8 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
     }
   }
   for (const c of Object.values(store.conversations)) {
+    // Guests first, so a member copy of the same Bot wins.
+    c.members.guests.forEach(bot)
     c.members.people.forEach(person)
     c.members.bots.forEach(bot)
   }

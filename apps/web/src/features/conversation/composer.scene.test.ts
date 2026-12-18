@@ -36,7 +36,7 @@ const open = (ui: Partial<Model["ui"]>): Model => {
       conversations: {
         c1: {
           conversation: { id: "c1", kind: "chat", roomId: null, groupId: null, botId: null, createdAt: 0 },
-          members: { people: [ali], bots: [] },
+          members: { people: [ali], bots: [], guests: [] },
           lastReadSeq: 0,
         } as never,
       },
@@ -130,7 +130,7 @@ describe("a picked mention", () => {
       const c1 = m.store.conversations["c1"]!
       s.given({
         ...m,
-        store: { ...m.store, conversations: { c1: { ...c1, members: { people: [ali, sara], bots: [] } } } },
+        store: { ...m.store, conversations: { c1: { ...c1, members: { people: [ali, sara], bots: [], guests: [] } } } },
       })
       s.expectMount(
         LiveEditor({ key: "c1", text: "hi @sa", sel: { start: 6, end: 6 }, picking: true, multiline: false }),

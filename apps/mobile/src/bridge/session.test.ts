@@ -29,7 +29,7 @@ const fakeClient = (home: ReadonlyArray<HomeRow> = [], failing = "connectors.lis
               loads.now--
               return {
                 conversation: { id: "c" },
-                members: { people: [], bots: [] },
+                members: { people: [], bots: [], guests: [] },
                 lastReadSeq: 0,
                 receipts: [],
               } as never
@@ -83,7 +83,7 @@ const chatRow = {
   lastMessage: null,
   unread: false,
   mentioned: false,
-  members: { people: [], bots: [] },
+  members: { people: [], bots: [], guests: [] },
 } as unknown as HomeRow
 
 describe("session", () => {

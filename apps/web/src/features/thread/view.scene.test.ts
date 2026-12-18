@@ -122,7 +122,7 @@ const withThread = (
             title: null,
             createdAt: 0,
           },
-          members: { people: [ali], bots: [atlas] },
+          members: { people: [ali], bots: [atlas], guests: [] },
           lastReadSeq: 9,
         } as never,
       },

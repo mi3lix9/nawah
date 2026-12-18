@@ -27,6 +27,7 @@ import {
   presenceWords,
   sameDay,
   timeLabel,
+  type MentionCandidate,
   type Who,
   whoOf,
 } from "../../app/select.ts"
@@ -67,6 +68,7 @@ import {
   draftTarget,
   findMessage,
   mentionCandidates,
+  mentionGuests,
   mentionMembers,
   mentionQuery,
   overLimit,
@@ -1141,9 +1143,14 @@ export const Composer = (
   const draft = model.ui.drafts[o.draftKey] ?? ""
   const target = draftTarget(model, o.draftKey)
   const q = mentionQuery(draft)
-  const candidates: ReadonlyArray<Who> =
+  const candidates: ReadonlyArray<MentionCandidate> =
     q && target
-      ? mentionCandidates(mentionMembers(model, target.conversationId), q.query, model.store.me?.person.id ?? null)
+      ? mentionCandidates(
+          mentionMembers(model, target.conversationId),
+          q.query,
+          model.store.me?.person.id ?? null,
+          mentionGuests(model, target.conversationId, q.query),
+        )
       : []
   const index = Math.min(model.ui.mentionIndex, Math.max(0, candidates.length - 1))
   const listId = `mentions-${o.draftKey.replace(/[^a-z0-9]/gi, "")}`
@@ -1276,6 +1283,7 @@ export const Composer = (
                     h.span.attr("dir", "auto").class("font-medium").children(w.name),
                     w.bot ? BotBadge(h) : null,
                     h.span.attrs({ dir: "ltr" }).class("text-[var(--muted)]").children(`@${w.handle}`),
+                    w.guest ? h.span.class("ms-auto text-xs text-[var(--muted)]").children(t("composer.guest")) : null,
                   ),
               ),
             ),

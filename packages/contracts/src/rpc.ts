@@ -346,7 +346,11 @@ export class NawahRpcs extends RpcGroup.make(
    */
   rpc(
     "bots.guests",
-    { conversationId: ConversationId, query: Schema.String, limit: Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 20 })) },
+    {
+      conversationId: ConversationId,
+      query: Schema.String,
+      limit: Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 20 })),
+    },
     Schema.Array(BotWithStatus),
   ),
   rpc("bots.setPhoto", { botId: BotId, photo: Schema.NullOr(Photo) }, Bot),

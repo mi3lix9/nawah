@@ -65,7 +65,7 @@ const roomView = (id: string) => ({
     botId: null,
     createdAt: 0,
   },
-  members: { people: [], bots: [] },
+  members: { people: [], bots: [], guests: [] },
   lastReadSeq: 0,
   receipts: [],
 })
@@ -356,7 +356,7 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
   it("in a single-mode Bot chat my message stays in the flow and opens no thread", () => {
     const single = {
       ...botChatView,
-      members: { people: [], bots: [{ bot: { id: "b_atlas", chatMode: "single" }, status: {} } as never] },
+      members: { people: [], bots: [{ bot: { id: "b_atlas", chatMode: "single" }, status: {} } as never], guests: [] },
     }
     const s = signedIn(botRoute, (m) => ({
       ...m,
@@ -824,7 +824,7 @@ describe("Group settings", () => {
     const row = {
       type: "conversation",
       conversation: { id: "c_bot", kind: "bot-chat" },
-      members: { people: [], bots: [{ bot: atlas, status: { state: "idle" } }] },
+      members: { people: [], bots: [{ bot: atlas, status: { state: "idle" } }], guests: [] },
     } as never
     const s = signedIn(AppRoute.Me(), (m) => ({
       ...m,
@@ -935,7 +935,7 @@ const chatRow = (id: string, seq: number, unread: boolean) =>
   ({
     type: "conversation",
     conversation: chatView(id).conversation,
-    members: { people: [], bots: [] },
+    members: { people: [], bots: [], guests: [] },
     lastMessage: msg({ id: `last_${id}`, conversationId: id, seq, createdAt: seq }),
     unread,
     mentioned: false,
@@ -1158,7 +1158,7 @@ describe("removing a member", () => {
               me: { groupId: "g_1", memberId: "p_me", role: myRole, joinedAt: 0 },
             } as never,
           },
-          conversations: { c_room: { ...roomView("c_room"), members: { people, bots: [] } } as never },
+          conversations: { c_room: { ...roomView("c_room"), members: { people, bots: [], guests: [] } } as never },
         },
       }
     }

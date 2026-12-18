@@ -72,6 +72,8 @@ interface Queued {
    * null: the main flow, for a top-level message in a "single" bot-chat.
    */
   readonly threadRootId: MessageId | null
+  /** The Bot isn't a participant here: summoned by a mention under its guest access (SPEC §8.2). */
+  readonly guest: boolean
   /** Set when the turn was requeued after it had begun: its reply message already exists. */
   readonly replyId: MessageId | null
 }
@@ -155,7 +157,13 @@ export const BotEntityLayer = Bot.toLayer(
         SELECT CASE WHEN kind = 'bot-html' THEN COALESCE(ref, '') ELSE body END AS body FROM messages WHERE id = ${run.threadRootId ?? run.triggerMessageId}`
       const snippet = (root?.body ?? "").replace(/\s+/g, " ").trim().slice(0, 60)
       let context: ReadonlyArray<Line> = []
-      if (!botChat && trigger) {
+      if (run.guest && trigger) {
+        // A guest sees the message that mentions it and the one that message quotes (Telegram's reference_messages).
+        context = yield* sql<Line>`
+          SELECT COALESCE(a.display_name, 'Someone') AS name, q.body AS text
+          FROM messages m JOIN messages q ON q.id = m.reply_to_id LEFT JOIN accounts a ON a.id = q.author_id
+          WHERE m.id = ${run.triggerMessageId} AND q.deleted_at IS NULL AND q.kind IN ('text', 'bot-reply') AND q.body <> ''`
+      } else if (!botChat && trigger) {
         const inThread = run.threadRootId !== run.triggerMessageId
         // What the Bot missed: since the message that triggered its previous turn here (in this thread, for a thread).
         const [prev] = yield* sql<{ seq: number }>`
@@ -225,6 +233,7 @@ export const BotEntityLayer = Bot.toLayer(
               kind: "bot-reply",
               botTurnId: run.turnId,
               streaming: true,
+              guest: run.guest,
             })
             run.replyId = reply.id
             yield* sql`UPDATE bot_turns SET reply_message_id = ${reply.id} WHERE id = ${run.turnId}`
@@ -310,6 +319,7 @@ export const BotEntityLayer = Bot.toLayer(
               alsoSentToRoom: false,
               kind: "bot-step",
               botTurnId: run.turnId,
+              guest: run.guest,
               // The step's kind, for its icon.
               ref: eff.step.kind,
             })
@@ -335,6 +345,7 @@ export const BotEntityLayer = Bot.toLayer(
               alsoSentToRoom: false,
               kind: "bot-html",
               botTurnId: run.turnId,
+              guest: run.guest,
               ref: eff.page.title,
             })
           })
@@ -363,6 +374,7 @@ export const BotEntityLayer = Bot.toLayer(
               alsoSentToRoom: false,
               kind: "approval",
               botTurnId: run.turnId,
+              guest: run.guest,
               ref: approval.id,
             })
             const [item] = yield* inbox.create([
@@ -420,6 +432,7 @@ export const BotEntityLayer = Bot.toLayer(
               conversationId: run.conversationId,
               triggerMessageId: run.triggerMessageId,
               threadRootId: run.threadRootId,
+              guest: run.guest,
               replyId: run.replyId,
             })
             run.t3ThreadId = null
@@ -524,8 +537,9 @@ export const BotEntityLayer = Bot.toLayer(
       conversationId: string
       triggerMessageId: string
       threadRootId: string | null
+      guest: boolean
       replyMessageId: string | null
-    }>`SELECT t.id, t.conversation_id, t.trigger_message_id, t.reply_message_id,
+    }>`SELECT t.id, t.conversation_id, t.trigger_message_id, t.reply_message_id, t.guest,
               CASE WHEN t.in_flow THEN NULL ELSE COALESCE(t.thread_root_id, m.thread_root_id, m.id) END AS thread_root_id
        FROM bot_turns t JOIN messages m ON m.id = t.trigger_message_id
        WHERE t.bot_id = ${botId} AND t.state = 'queued' ORDER BY t.id`)
@@ -534,6 +548,7 @@ export const BotEntityLayer = Bot.toLayer(
         conversationId: q.conversationId as ConversationId,
         triggerMessageId: q.triggerMessageId as MessageId,
         threadRootId: q.threadRootId as MessageId | null,
+        guest: q.guest,
         replyId: q.replyMessageId as MessageId | null,
       })
     yield* pump
@@ -546,8 +561,9 @@ export const BotEntityLayer = Bot.toLayer(
           Effect.gen(function* () {
             const bot = yield* bots.load(botId)
             if (!bot) return
-            const [trigger] = yield* sql<{ threadRootId: string | null; botChat: boolean }>`
-              SELECT m.thread_root_id, c.kind = 'bot-chat' AS bot_chat
+            const [trigger] = yield* sql<{ threadRootId: string | null; botChat: boolean; guest: boolean }>`
+              SELECT m.thread_root_id, c.kind = 'bot-chat' AS bot_chat,
+                     NOT EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = m.conversation_id AND p.member_id = ${botId}) AS guest
               FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ${payload.messageId}`
             if (!trigger) return
             // A "single" bot-chat answers a top-level message in the main flow. A reply in an older thread
@@ -563,19 +579,21 @@ export const BotEntityLayer = Bot.toLayer(
                 threadRootId,
                 alsoSentToRoom: false,
                 kind: "system",
+                guest: trigger.guest,
               })
             const turnId = newId("t") as TurnId
             const t = yield* now
             yield* sql`
-              INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, thread_root_id, in_flow, state,
+              INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, thread_root_id, in_flow, guest, state,
                                      started_at)
               VALUES (${turnId}, ${botId}, ${payload.conversationId}, ${payload.messageId}, ${threadRootId}, ${inFlow},
-                      'queued', ${t})`
+                      ${trigger.guest}, 'queued', ${t})`
             queue.push({
               turnId,
               conversationId: payload.conversationId,
               triggerMessageId: payload.messageId,
               threadRootId,
+              guest: trigger.guest,
               replyId: null,
             })
             yield* pump

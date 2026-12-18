@@ -35,6 +35,7 @@ export {
   unknownApprovals,
   unreadConversations,
   whoOf,
+  type MentionCandidate,
   type Who,
 } from "@nawah/client"
 

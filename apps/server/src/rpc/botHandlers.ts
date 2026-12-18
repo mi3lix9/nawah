@@ -7,6 +7,7 @@ import {
   type BotId,
   type ChatMode,
   type ConversationId,
+  type GuestAccess,
   type ConnectorId,
   type ModelSelection,
   type Photo,
@@ -20,7 +21,10 @@ import { SqlClient } from "effect/sql"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { ApprovalService } from "../bots/ApprovalService.ts"
 import { Bot } from "../bots/Bot.ts"
+import { guestAllowed } from "../bots/guest.ts"
 import { BotService } from "../bots/BotService.ts"
+import { loadBots } from "../bots/rows.ts"
+import { ConversationService } from "../conversations/ConversationService.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
 import { dieCluster } from "../cluster.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
@@ -33,6 +37,7 @@ export const botHandlers = Effect.gen(function* () {
   const bots = yield* BotService
   const photos = yield* AccountPhotos
   const approvals = yield* ApprovalService
+  const conversations = yield* ConversationService
   const botClient = yield* Bot.client
   const sql = yield* SqlClient.SqlClient
 
@@ -53,6 +58,7 @@ export const botHandlers = Effect.gen(function* () {
       displayName: string
       replyIn: ReplyIn
       chatMode?: ChatMode
+      guestAccess?: GuestAccess
       runtimeMode: RuntimeMode
       model: ModelSelection | null
     }) => bots.create(me, p).pipe(Effect.tap((bot) => syncBot(bot.connectorId))),
@@ -61,9 +67,25 @@ export const botHandlers = Effect.gen(function* () {
       displayName: string
       replyIn: ReplyIn
       chatMode?: ChatMode
+      guestAccess?: GuestAccess
       runtimeMode: RuntimeMode
       model: ModelSelection | null
     }) => bots.update(me, p.botId, p),
+    "bots.guests": (p: { conversationId: ConversationId; query: string; limit: number }) =>
+      Effect.gen(function* () {
+        const { conversation } = yield* conversations.require(p.conversationId, me)
+        if (conversation.kind !== "chat" && conversation.kind !== "room") return []
+        const prefix = `${p.query.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
+        const ids = yield* sql<{ id: string }>`
+          SELECT b.id FROM bots b JOIN accounts a ON a.id = b.id
+          WHERE ${guestAllowed(sql, me)} AND (a.handle ILIKE ${prefix} OR a.display_name ILIKE ${prefix})
+            AND NOT EXISTS (SELECT 1 FROM participants pp WHERE pp.conversation_id = ${p.conversationId} AND pp.member_id = b.id)
+          ORDER BY a.handle LIMIT ${p.limit}`.pipe(Effect.orDie)
+        return yield* loadBots(
+          sql,
+          ids.map((r) => r.id),
+        ).pipe(Effect.orDie)
+      }),
     "bots.setPhoto": (p: { botId: BotId; photo: Photo | null }) => photos.setBot(me, p.botId, p.photo),
     "bots.delete": (p: { botId: BotId }) =>
       bots
