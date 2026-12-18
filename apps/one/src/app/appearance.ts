@@ -1,6 +1,7 @@
 // Ports apps/web/src/platform/{theme,wallpaper,locale}.ts: the light/dark scheme, the chat theme's tokens as CSS
 // variables, the wallpaper photo, and the locale with its direction. The root layout puts these on its root element
 // (<html> on the web, the app's root <div> on native), so tokens.css and every `var(--token)` follow them.
+import { darkTokens } from "./darkTokens.ts"
 import { dirOf, type Locale, resolveLocale, setLocale } from "@nawah/ui/i18n"
 import { themeTokens } from "@nawah/ui/theme"
 import { One, setUserScheme, useSystemScheme } from "one"
@@ -40,6 +41,7 @@ export const useAppearance = (): Appearance => {
   useEffect(() => setUserScheme(theme), [theme])
   return useMemo(() => {
     const vars: Record<`--${string}`, string> = {}
+    if (process.env.ONE_PLATFORM !== "web" && scheme === "dark") Object.assign(vars, darkTokens)
     for (const [k, v] of Object.entries(themeTokens(chatTheme, scheme))) vars[`--${k}`] = v
     // The dim (dark mode only) is a theme token, so it follows light/dark.
     if (image)
