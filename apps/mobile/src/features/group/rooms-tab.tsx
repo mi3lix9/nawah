@@ -302,7 +302,7 @@ export const RoomsTab = ({ view, canEdit }: { view: GroupView; canEdit: boolean 
             ) : (
               rooms.map((r, i) => (
                 <Animated.View key={r.room.id} {...MOTION}>
-                  {i > 0 ? <Divider inset={false} /> : null}
+                  {i > 0 ? <Divider /> : null}
                   {roomRow(r, rooms, i)}
                 </Animated.View>
               ))

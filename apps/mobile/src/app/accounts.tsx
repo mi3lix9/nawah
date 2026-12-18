@@ -20,7 +20,7 @@ export default function Accounts() {
           const active = a.id === state?.activeId
           return (
             <Animated.View key={a.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
-              {i > 0 ? <Divider inset={false} /> : null}
+              {i > 0 ? <Divider /> : null}
               <View style={s.row}>
                 <Pressable
                   accessibilityRole="button"

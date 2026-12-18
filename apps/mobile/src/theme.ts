@@ -6,8 +6,8 @@ import { type Colors, type Look, loadSettings, lookFor, saveMode, saveTheme, typ
 
 export type { Colors, Look } from "./palette.ts"
 
-/** `--radius`. */
-export const radius = 12
+/** `--radius` (packages/ui tokens.css): rounded-lg; rounded-md is radius - 2, rounded-xl radius + 4. */
+export const radius = 10
 
 // The theme settings, one store for every screen: a change re-renders everything that draws with them.
 let settings: ThemeSettings = { mode: "system", theme: DEFAULT_THEME }

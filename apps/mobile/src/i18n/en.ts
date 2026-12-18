@@ -14,6 +14,8 @@ export const mobileEn = {
 
   // Home
   "home.new": "New chat, Group or Bot",
+  "home.newChat": "New Chat",
+  "new.recent": "Recent",
   "home.unreadRooms": { one: "{count} unread room", other: "{count} unread rooms" },
 
   // Inbox
@@ -21,6 +23,12 @@ export const mobileEn = {
   "shell.pickChat": "Pick a chat to open it here",
   "shell.pickRoom": "Pick a room to open it here",
   "shell.members": "Members",
+  "members.hide": "Hide members",
+  "members.admins": "Admins",
+  "members.online": "Online",
+  "members.away": "Away",
+  "members.offline": "Offline",
+  "members.bots": "Bots",
   "shell.toggleMembers": "Show or hide members",
 
   "inbox.item": "{name} {action}: {preview}",
@@ -88,6 +96,7 @@ export const mobileEn = {
   "body.sayHi": "No messages yet. Say hi",
   "body.botEmpty": "Ask {name} to do something. Each request starts a thread.",
   "threads.of": "{name}'s threads",
+  "threads.more": "{count} more",
   "threads.search": "Search threads",
   "threads.none": "No threads yet",
   "threads.noMatch": "No thread matches “{query}”",
@@ -121,8 +130,13 @@ export const mobileEn = {
   "chat.themeApplied": "Theme “{name}” applied",
   "chat.share": "Share",
   "chat.shareNote": "The same JSON works on the web: copy it there, paste it here.",
-  "chat.previewAsk": "Lunch at 1?",
-  "chat.previewAnswer": "Sounds good 👍",
+  "chat.previewAsk": "Did the build pass?",
+  "chat.previewAnswer": "Yes, all green. Shipping it now 🚀",
+  "chat.previewHi": "Hi! 👋",
+  "chat.previewHello": "Hello",
+  "chat.themes": "Themes",
+  "chat.lightOrDark": "Light or dark",
+  "chat.lightDarkHint": "System follows your device's light or dark setting.",
   "chat.badColors": "Use colors like #2a77c5: 1 accent, up to 4 bubble and 4 wallpaper colors.",
   "chat.accentHex": "Accent hex",
   "chat.bubblesLabel": "My bubbles (1–4 colors; empty: the accent)",

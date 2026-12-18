@@ -1,4 +1,5 @@
-// Grouped-list pieces for Settings: iOS's inset grouped list and Android's Material 3 list, in the theme's colors.
+// Grouped-list pieces for Settings, as the web's (`apps/web/src/features/settings/list.ts`): a small heading over a
+// bordered card of rows, each with a soft icon tile.
 import type { ReactNode } from "react"
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native"
 import { tick } from "../../components/feel.ts"
@@ -10,7 +11,7 @@ export const Page = ({ children, top = 0 }: { children: ReactNode; top?: number 
   const c = useColors()
   return (
     <ScrollView
-      style={{ backgroundColor: c.surface }}
+      style={{ backgroundColor: c.bg }}
       contentContainerStyle={[s.page, { paddingTop: top + 16 }]}
       keyboardShouldPersistTaps="handled"
       contentInsetAdjustmentBehavior="automatic"
@@ -21,16 +22,27 @@ export const Page = ({ children, top = 0 }: { children: ReactNode; top?: number 
 }
 
 /** A titled group of rows on a card; `note` is the small print under it. */
-export const Group = ({ title, note, children }: { title?: string; note?: string; children: ReactNode }) => {
+export const Group = ({
+  title,
+  note,
+  bare,
+  children,
+}: {
+  title?: string
+  note?: string
+  /** No card: the children stand on the page (the theme grid, a segmented control). */
+  bare?: boolean
+  children: ReactNode
+}) => {
   const c = useColors()
   return (
     <View accessibilityLabel={title}>
       {title ? (
-        <Text accessibilityRole="header" style={[s.title, { color: c.muted }]}>
-          {Platform.OS === "ios" ? title.toUpperCase() : title}
+        <Text accessibilityRole="header" numberOfLines={1} style={[s.title, { color: c.muted }]}>
+          {title}
         </Text>
       ) : null}
-      <View style={[s.card, { backgroundColor: c.bg, borderColor: c.rule }]}>{children}</View>
+      {bare ? children : <View style={[s.card, { backgroundColor: c.bg, borderColor: c.rule }]}>{children}</View>}
       {note ? <Text style={[s.note, { color: c.muted }]}>{note}</Text> : null}
     </View>
   )
@@ -39,18 +51,23 @@ export const Group = ({ title, note, children }: { title?: string; note?: string
 /** Padding inside a Group for anything that isn't a Row. */
 export const Inset = ({ children }: { children: ReactNode }) => <View style={s.inset}>{children}</View>
 
-/** A hairline between rows, starting after the icon tile like iOS's. */
-export const Divider = ({ inset = true }: { inset?: boolean }) => {
+/** The rule between rows: the card's full width, as the web's `border-b`. */
+export const Divider = () => {
   const c = useColors()
-  return <View style={[s.divider, { backgroundColor: c.rule, marginStart: inset ? 58 : 16 }]} />
+  return <View style={[s.divider, { backgroundColor: c.rule }]} />
 }
 
-/** The icon tile: the accent, filled, as iOS Settings and Telegram draw theirs. */
-const Tile = ({ icon, danger }: { icon: Parameters<typeof Icon>[0]["name"]; danger?: boolean | undefined }) => {
+type IconName = Parameters<typeof Icon>[0]["name"]
+
+/** The web's lead tile: soft (`--surface-2`, or the row's tone at 12%), or a white icon on `color` (`Tile`). */
+export const Tile = (p: { icon: IconName; color?: string; tone?: "accent" | "danger"; size?: number }) => {
   const c = useColors()
+  const size = p.size ?? 28
+  const bg = p.color ?? (p.tone === "danger" ? c.dangerSoft : p.tone === "accent" ? c.accentSoft : c.surface2)
+  const ink = p.color ? "#ffffff" : p.tone === "danger" ? c.danger : p.tone === "accent" ? c.accent : c.ink
   return (
-    <View style={[s.tile, { backgroundColor: danger ? c.dangerSoft : c.accent }]}>
-      <Icon name={icon} size={16} color={danger ? c.danger : c.accentInk} />
+    <View style={[s.tile, { width: size, height: size, backgroundColor: bg }]}>
+      <Icon name={p.icon} size={p.color ? Math.round(size * 0.57) : 16} color={ink} />
     </View>
   )
 }
@@ -76,7 +93,7 @@ export const Row = (p: {
       android_ripple={{ color: c.hover }}
       style={({ pressed }) => [s.row, pressed && Platform.OS === "ios" && { backgroundColor: c.hover }]}
     >
-      {p.icon ? <Tile icon={p.icon} danger={p.danger} /> : null}
+      {p.icon ? <Tile icon={p.icon} tone={p.danger ? "danger" : p.accent ? "accent" : undefined} /> : null}
       <View style={s.flex}>
         <Text numberOfLines={1} style={[s.label, { color: p.danger ? c.danger : p.accent ? c.accent : c.ink }]}>
           {p.label}
@@ -92,7 +109,7 @@ export const Row = (p: {
           {p.value}
         </Text>
       ) : null}
-      {p.chevron === false || p.danger ? null : <Icon name="chevronRight" size={14} color={c.muted} />}
+      {p.chevron === false || p.danger ? null : <Icon name="chevronRight" size={16} color={c.muted} />}
     </Pressable>
   )
 }
@@ -132,24 +149,32 @@ export const Toggle = (p: {
 }
 
 const s = StyleSheet.create({
+  // Web: max-w-3xl, px-4, gap-6.
   page: { paddingHorizontal: 16, paddingBottom: 40 },
-  column: { gap: 24, width: "100%", maxWidth: 680, alignSelf: "center" },
-  title: { fontSize: 12, fontWeight: "600", letterSpacing: 0.4, marginStart: 16, marginBottom: 6 },
-  card: { borderRadius: radius + 4, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
-  note: { fontSize: 12, marginHorizontal: 16, marginTop: 6 },
+  column: { gap: 24, width: "100%", maxWidth: 768, alignSelf: "center" },
+  title: { fontSize: 13, lineHeight: 18, fontWeight: "500", paddingHorizontal: 4, paddingBottom: 8 },
+  // rounded-xl border bg shadow-xs
+  card: {
+    borderRadius: radius + 4,
+    borderWidth: 1,
+    overflow: "hidden",
+    boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
+  },
+  note: { fontSize: 12, lineHeight: 20, paddingHorizontal: 4, paddingTop: 8 },
   inset: { padding: 16, gap: 12 },
   divider: { height: StyleSheet.hairlineWidth },
   flex: { flex: 1, minWidth: 0 },
+  // min-h-12 gap-3 px-3.5 py-2.5 text-sm, label font-medium, sub text-xs
   row: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    minHeight: 50,
+    minHeight: 48,
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 10,
   },
-  tile: { width: 30, height: 30, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  label: { fontSize: 16 },
-  sub: { fontSize: 13, marginTop: 1 },
-  value: { fontSize: 15, maxWidth: "45%" },
+  tile: { borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  label: { fontSize: 14, lineHeight: 20, fontWeight: "500" },
+  sub: { fontSize: 12, lineHeight: 16 },
+  value: { fontSize: 14, maxWidth: "45%" },
 })

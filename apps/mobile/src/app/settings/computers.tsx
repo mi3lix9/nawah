@@ -44,7 +44,7 @@ export default function ComputersPage() {
         ) : (
           store.connectors.map((k, i) => (
             <Animated.View key={k.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
-              {i > 0 ? <Divider inset={false} /> : null}
+              {i > 0 ? <Divider /> : null}
               <View style={s.item}>
                 <View style={[s.tile, { backgroundColor: c.surface2 }]}>
                   <Icon name="laptop" size={20} />

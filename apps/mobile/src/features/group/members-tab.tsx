@@ -1,4 +1,4 @@
-import { botDot, botStateWords, customOf, type GroupView, presenceOf, presenceWords, type Store } from "@nawah/client"
+import { botDot, botStateWords, type GroupView, presenceOf, presenceWords, type Store } from "@nawah/client"
 import type { ConversationMembers, GroupRole } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useState } from "react"
@@ -17,8 +17,13 @@ import { matches } from "./logic.ts"
 /** Owner and Admin in the accent (Telegram's role words at the row's end); Member says nothing. */
 const RoleTag = ({ role }: { role: GroupRole | undefined }) => {
   const c = useColors()
-  if (!role || role === "member") return null
-  return <Text style={[s.role, { color: c.accent, backgroundColor: c.accentSoft }]}>{t(`role.${role}`)}</Text>
+  if (!role) return null
+  // Web: the owner and admins on an accent pill, everyone else in plain muted words.
+  return role === "member" ? (
+    <Text style={[s.roleText, { color: c.muted }]}>{t("role.member")}</Text>
+  ) : (
+    <Text style={[s.role, { color: c.accent, backgroundColor: c.accentSoft }]}>{t(`role.${role}`)}</Text>
+  )
 }
 
 const Member = (p: {
@@ -76,7 +81,7 @@ export const MembersTab = ({
   return (
     <>
       <View style={[s.search, { backgroundColor: c.bg, borderColor: c.rule }]}>
-        <Icon name="search" size={16} color={c.muted} />
+        <Icon name="search" size={15} color={c.muted} />
         <TextInput
           accessibilityLabel={t("gs.search")}
           placeholder={t("gs.search")}
@@ -96,28 +101,21 @@ export const MembersTab = ({
         <Group title={`${t("new.people")} · ${people.length}`}>
           {people.map((p, i) => {
             const presence = presenceOf(store, p)
-            const custom = customOf(store, p)
             return (
               <Animated.View key={p.person.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
-                {i > 0 ? <Divider inset={false} /> : null}
+                {i > 0 ? <Divider /> : null}
                 <Member
                   lead={
                     <MemberAvatar
                       member={p.person}
                       name={p.person.displayName}
                       color={p.person.avatarColor}
-                      size={40}
+                      size={36}
                       dot={presence}
                     />
                   }
                   name={p.person.displayName}
-                  sub={[
-                    `@${p.person.handle}`,
-                    presenceWords(presence),
-                    custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  sub={`@${p.person.handle} · ${presenceWords(presence)}`}
                   role={roleOf(p.person.id)}
                 />
               </Animated.View>
@@ -129,7 +127,7 @@ export const MembersTab = ({
         <Group title={`${t("mySettings.botsSection")} · ${bots.length}`}>
           {bots.map((b, i) => (
             <Animated.View key={b.bot.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
-              {i > 0 ? <Divider inset={false} /> : null}
+              {i > 0 ? <Divider /> : null}
               <Member
                 lead={
                   <MemberAvatar
@@ -137,7 +135,7 @@ export const MembersTab = ({
                     name={b.bot.displayName}
                     color="#4f46e5"
                     bot
-                    size={40}
+                    size={36}
                     dot={botDot(store, b)}
                   />
                 }
@@ -164,24 +162,33 @@ const s = StyleSheet.create({
   flex: { flex: 1, minWidth: 0 },
   pad: { paddingHorizontal: 16 },
   line: { flexDirection: "row", alignItems: "center", gap: 6 },
-  member: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 9 },
-  name: { flexShrink: 1, fontSize: 16, fontWeight: "500" },
-  sub: { fontSize: 13 },
+  // SettingsRow: min-h-12 gap-3 px-3.5 py-2.5 text-sm; sub text-xs; role rounded-md px-1.5 py-0.5 text-xs font-medium
+  member: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 48,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  name: { flexShrink: 1, fontSize: 14, lineHeight: 20, fontWeight: "500" },
+  sub: { fontSize: 12, lineHeight: 16 },
   role: {
     fontSize: 12,
-    fontWeight: "600",
-    borderRadius: 6,
-    paddingHorizontal: 7,
+    fontWeight: "500",
+    borderRadius: radius - 2,
+    paddingHorizontal: 6,
     paddingVertical: 2,
     overflow: "hidden",
   },
+  roleText: { fontSize: 12 },
   search: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    height: 40,
+    height: 36,
     borderRadius: radius,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     paddingHorizontal: 12,
   },
   searchInput: { flex: 1, fontSize: 15, paddingVertical: 0 },

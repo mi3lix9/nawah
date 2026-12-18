@@ -2,7 +2,7 @@
 import { t } from "../../i18n/index.ts"
 
 export type SettingsPage = "profile" | "status" | "chat" | "language" | "computers" | "bots" | "security"
-export type SettingsIcon = "person" | "smile" | "palette" | "globe" | "laptop" | "bot" | "lock"
+export type SettingsIcon = "smile" | "chat" | "globe" | "laptop" | "bot" | "shield" | "users"
 type Key = Parameters<typeof t>[0]
 
 export interface SettingsRow {
@@ -10,31 +10,34 @@ export interface SettingsRow {
   /** Looked up at render, in the running language. */
   readonly label: Key
   readonly icon: SettingsIcon
+  /** The web's tile color behind the white icon. */
+  readonly color: string
 }
 
 export const SECTIONS: ReadonlyArray<{ readonly title: Key; readonly rows: ReadonlyArray<SettingsRow> }> = [
   {
+    // Profile is the card above the list (web); Status sits here because the phone has no account menu.
     title: "mySettings.you",
-    rows: [
-      { page: "profile", label: "mySettings.profile", icon: "person" },
-      { page: "status", label: "me.status", icon: "smile" },
-    ],
+    rows: [{ page: "status", label: "me.status", icon: "smile", color: "#eab308" }],
   },
   {
     title: "mySettings.app",
     rows: [
-      { page: "chat", label: "home.chat", icon: "palette" },
-      { page: "language", label: "me.language", icon: "globe" },
+      { page: "chat", label: "home.chat", icon: "chat", color: "#3b82f6" },
+      { page: "language", label: "me.language", icon: "globe", color: "#8b5cf6" },
     ],
   },
   {
     title: "mySettings.botsSection",
     rows: [
-      { page: "computers", label: "me.computers", icon: "laptop" },
-      { page: "bots", label: "me.bots", icon: "bot" },
+      { page: "computers", label: "me.computers", icon: "laptop", color: "#f97316" },
+      { page: "bots", label: "me.bots", icon: "bot", color: "#14b8a6" },
     ],
   },
-  { title: "mySettings.account", rows: [{ page: "security", label: "mySettings.security", icon: "lock" }] },
+  {
+    title: "mySettings.account",
+    rows: [{ page: "security", label: "mySettings.security", icon: "shield", color: "#64748b" }],
+  },
 ]
 
 export const pageHref = (page: SettingsPage) => `/settings/${page}` as const

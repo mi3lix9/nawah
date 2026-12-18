@@ -74,6 +74,6 @@ const s = StyleSheet.create({
     elevation: 1,
   },
   segment: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
-  label: { fontSize: 14, fontWeight: "600" },
+  label: { fontSize: 14, fontWeight: "500" },
   count: { fontSize: 11, fontWeight: "600", borderRadius: 999, paddingHorizontal: 6, overflow: "hidden" },
 })
