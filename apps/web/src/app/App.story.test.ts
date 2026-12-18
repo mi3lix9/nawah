@@ -367,15 +367,31 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
     assert.isUndefined(s.pending.find((p) => p.command.name === "OpenThread"))
   })
 
-  it("on a phone, opening a Bot chat shows its threads list first, not the last thread", () => {
+  it("on a phone too, opening a Bot chat opens its last active thread; back shows the list", () => {
     const s = signedIn(botRoute, (m) => ({ ...m, windowWidth: 390, ui: { ...m.ui, openLastThread: true } }))
     s.send(Message.LoadedConversation({ view: botChatView, messages: roots }))
-    assert.isNull(s.model.ui.threadRootId)
-    assert.isUndefined(s.pending.find((p) => p.command.name === "OpenThread"))
+    assert.strictEqual(s.model.ui.threadRootId, "m_busy")
+    assert.isDefined(s.pending.find((p) => p.command.name === "OpenThread"))
     assert.isDefined(
       s.pending.find((p) => p.command.name === "LoadThreads"),
       "the list loads",
     )
+  })
+
+  it("New thread in a Bot chat: a phone marks it as starting (its composer shows); a desktop doesn't", () => {
+    const at = (windowWidth: number) =>
+      signedIn(botRoute, (m) => ({
+        ...m,
+        windowWidth,
+        store: { ...m.store, conversations: { c_bot: botChatView }, messages: { c_bot: roots } },
+        ui: { ...m.ui, threadRootId: "m_busy" },
+      })).send(Message.ClickedNewThread())
+    const phone = at(390)
+    assert.isNull(phone.model.ui.threadRootId)
+    assert.strictEqual(phone.model.ui.startingThread, "c_bot")
+    const desk = at(1280)
+    assert.isNull(desk.model.ui.threadRootId)
+    assert.isNull(desk.model.ui.startingThread)
   })
 
   it("in a room, my message that mentions a Bot opens its thread; a plain one doesn't", () => {
@@ -1334,6 +1350,27 @@ describe("room and section editors", () => {
       .resolve(C.SaveRoom, Message.Ignored())
     moved.send(Message.ChangedRoomSetting({ field: "name", value: "" }))
     moved.send(Message.SubmittedRoomSettings()).expectExact()
+  })
+
+  it("opened outside Group settings, Back and a save close the editor; opened from it, both return there", () => {
+    // Read through a function, so TypeScript doesn't keep the sheet narrowed after an assert.
+    const fromGroup = (x: { readonly model: { readonly ui: { readonly sheet: unknown } } }) =>
+      (x.model.ui.sheet as { fromGroup?: boolean } | null)?.fromGroup
+    const s = signedIn(AppRoute.Home(), withGroup("admin"))
+    s.send(Message.ClickedRoomSettings({ roomId: "r1" }))
+    assert.isFalse(fromGroup(s))
+    s.send(Message.SubmittedRoomSettings()).expectExact(C.SaveRoom)
+    s.resolve(C.SaveRoom, Message.SavedGroupLayout({ groupId: "g1", busy: "save-room" })).expectExact()
+    assert.isNull(s.model.ui.sheet)
+    s.send(Message.ClickedSectionSettings({ groupId: "g1", sectionId: "s1" }))
+    assert.isFalse(fromGroup(s))
+
+    const g = signedIn(AppRoute.Home(), withGroup("admin"))
+    g.send(Message.ClickedGroupSettings({ groupId: "g1" }))
+      .expectExact(C.LoadMembers)
+      .resolve(C.LoadMembers, Message.Ignored())
+    g.send(Message.ClickedRoomSettings({ roomId: "r1" }))
+    assert.isTrue(fromGroup(g))
   })
 
   it("a save that finishes after its editor closed doesn't reopen Group settings", () => {

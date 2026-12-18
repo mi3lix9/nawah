@@ -191,21 +191,26 @@ const Connector = (h: H, last: boolean) => [
         .class("pointer-events-none absolute start-[27px] top-1/2 bottom-0 border-s border-[var(--rule-strong)]"),
 ]
 
-/** A sidebar thread's right-click / long-press menu: Open, Mark as read, Leave, and Close / Delete for who may. */
-const ThreadContextMenu = (
+/**
+ * A sidebar thread's right-click / long-press menu: Open, Mark as read, Leave, and Close / Delete for who may. A Bot
+ * chat's drawer (`bot`) has Rename in place of Close: its threads are never closed.
+ */
+export const ThreadContextMenu = (
   h: H,
   model: Model,
   m: ChatMessage,
   open: Message,
   view: Parameters<typeof ContextMenu<Message>>[1]["view"],
+  bot = false,
 ) => {
   const mod = canModerateThread(model, m)
   const items = (
     [
       { value: "open", label: t("ctx.open"), icon: "thread" },
       unread(model, m) ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
+      bot ? { value: "rename", label: t("thread.rename"), icon: "edit" } : null,
       { value: "leave", label: t("threads.unfollow"), icon: "bell" },
-      mod ? { value: "close", label: t("threads.close"), icon: "lock", separated: true } : null,
+      mod && !bot ? { value: "close", label: t("threads.close"), icon: "lock", separated: true } : null,
       mod ? { value: "delete", label: t("threads.delete"), icon: "trash", danger: true } : null,
     ] satisfies ReadonlyArray<ContextMenuItem | null>
   ).filter((i) => i !== null)
@@ -221,13 +226,15 @@ const ThreadContextMenu = (
         ? open
         : v === "read"
           ? Message.ClickedMarkThreadRead({ rootId: m.id })
-          : v === "leave"
-            ? Message.ClickedFollowThread({ on: false, rootId: m.id })
-            : v === "close"
-              ? Message.ClickedSetThreadClosed({ closed: true, rootId: m.id })
-              : v === "delete"
-                ? Message.ClickedDeleteThread({ rootId: m.id })
-                : undefined,
+          : v === "rename"
+            ? Message.ClickedRenameThread({ rootId: m.id })
+            : v === "leave"
+              ? Message.ClickedFollowThread({ on: false, rootId: m.id })
+              : v === "close"
+                ? Message.ClickedSetThreadClosed({ closed: true, rootId: m.id })
+                : v === "delete"
+                  ? Message.ClickedDeleteThread({ rootId: m.id })
+                  : undefined,
     view,
   })
 }
@@ -317,13 +324,17 @@ export const SidebarThreads = (h: H, model: Model, view: GroupView, r: RoomWithU
 
 // ---- thread panel -----------------------------------------------------------------
 
-/** The thread panel's "…": Rename for any member; Close / Reopen and Delete for the starter or a Group admin. */
+/**
+ * The thread panel's "…": Rename for any member; Close / Reopen and Delete for the starter or a Group admin. A Bot
+ * chat's threads are never closed (server: ThreadService.setClosed), so no Close / Reopen there.
+ */
 export const ThreadMenuButton = (h: H, model: Model) => {
   const root = rootOf(model)
   if (!root || root.threadRootId !== null) return null
   const isThread = root.lastReplyAt !== null
   const mod = isThread && canModerateThread(model, root)
   const closed = root.threadClosedAt !== null
+  const closable = mod && model.store.conversations[root.conversationId]?.conversation.kind !== "bot-chat"
   const following = model.store.threadSubscribed[root.id] === true
   return h.div.class("relative").children(
     IconButton(h, { label: t("threads.menu"), icon: "more" })
@@ -342,8 +353,8 @@ export const ThreadMenuButton = (h: H, model: Model) => {
                     Message.ClickedFollowThread({ on: !following }),
                   )
                 : null,
-              MenuItem(h, { label: t("thread.rename"), icon: "edit" }).on("click", Message.ClickedRenameThread()),
-              mod
+              MenuItem(h, { label: t("thread.rename"), icon: "edit" }).on("click", Message.ClickedRenameThread({})),
+              closable
                 ? MenuItem(h, {
                     label: closed ? t("threads.reopenThread") : t("threads.close"),
                     icon: closed ? "thread" : "lock",

@@ -205,10 +205,11 @@ const ConversationMessages = {
   Upserted: { message: ChatMessage },
   ClickedOpenThread: { rootId: Schema.String },
   ClickedCloseThread: {},
-  ClickedRenameThread: {},
+  ClickedRenameThread: { rootId: Schema.optional(Schema.String) },
   ChangedThreadTitle: { value: Schema.String },
   SubmittedThreadTitle: {},
   ClickedNewThread: {},
+  ToggledBotDrawer: {},
   ClickedStartThread: { conversationId: Schema.String },
   ClickedCancelStartThread: {},
   // Threads list, sidebar threads, thread state
@@ -381,7 +382,6 @@ const MeMessages = {
   ClickedNewConversation: { conversationId: Schema.String },
   /** A Bot chat's threads list: the search and the Active / Closed tab. */
   ChangedBotThreadsQuery: { value: Schema.String },
-  PickedBotThreadsTab: { conversationId: Schema.String, closed: Schema.Boolean },
   /** A row of a Bot chat's threads list; one the Bot hasn't answered yet is no thread on the server so far. */
   ClickedBotThread: { rootId: Schema.String },
   SavedBot: {},
