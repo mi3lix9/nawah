@@ -320,3 +320,19 @@ export const liveSelection = (ids: ReadonlyArray<string>, messages: ReadonlyArra
   const kept = ids.filter((id) => messages.some((m) => m.id === id && selectable(m)))
   return kept.length === 0 ? null : kept
 }
+
+/**
+ * In the list's order (newest first, as the inverted list draws it): how many messages sit below the lowest one on
+ * screen (`first`, the smallest visible index). The scroll-to-bottom button shows it.
+ */
+export const unseenBelow = (data: ReadonlyArray<Row>, first: number) =>
+  data.slice(0, Math.max(0, first)).filter((r) => r.type === "message" || r.type === "pending").length
+
+/** The day of the row at `index` (newest first): the day divider at or above it, which comes later in this order. */
+export const dayAt = (data: ReadonlyArray<Row>, index: number) => {
+  for (let i = Math.max(0, index); i < data.length; i++) {
+    const r = data[i]!
+    if (r.type === "day") return r.label
+  }
+  return null
+}

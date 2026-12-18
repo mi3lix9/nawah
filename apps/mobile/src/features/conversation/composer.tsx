@@ -13,7 +13,8 @@ import {
 } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { router, useFocusEffect } from "expo-router"
-import { type Ref, useCallback, useRef, useState } from "react"
+import { type ReactNode, type Ref, useCallback, useRef, useState } from "react"
+import Animated, { LinearTransition } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { Pressable, StyleSheet, Switch, Text, type TextInputInstance, View } from "react-native"
 import { useSessionState } from "../../bridge/provider.tsx"
@@ -24,6 +25,7 @@ import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 import { EmojiPanel, EmojiToggle, useEmojiPanel } from "./emoji-panel.tsx"
 import { useActions } from "./hooks.ts"
+import { glass, PopIn, tap } from "./motion.tsx"
 import { draftKey, drafts, sentFromEditor } from "./local.ts"
 import { oneLine } from "./logic.ts"
 import { FormatBar, MarkdownInput, useFormatting } from "./markdown-input.tsx"
@@ -44,6 +46,8 @@ export const Composer = (p: {
   replyTo: Message | null
   onReplyDone: () => void
   inputRef?: Ref<TextInputInstance>
+  /** A round button before the pill (a Bot chat's threads drawer). */
+  leading?: ReactNode
 }) => {
   const c = useColors()
   const { store } = useSessionState()
@@ -101,6 +105,7 @@ export const Composer = (p: {
   const submit = () => {
     const body = text.trim()
     if (body === "" || overLimit(body)) return
+    tap()
     if (editing) {
       const id = editing.messageId
       p.onEditDone()
@@ -129,12 +134,9 @@ export const Composer = (p: {
   const selected = formatting.sel.end > formatting.sel.start
   const tooLong = tooLongWords(text)
   return (
-    <View style={[s.wrap, { borderColor: c.rule, backgroundColor: c.bg, paddingBottom: emoji.open ? 0 : 10 + bottom }]}>
+    <View style={[s.wrap, { paddingBottom: emoji.open ? 0 : 8 + bottom }]}>
       {candidates.length > 0 ? (
-        <View
-          accessibilityLabel={t("composer.mention")}
-          style={[s.mentions, { borderColor: c.rule, backgroundColor: c.bg }]}
-        >
+        <View accessibilityLabel={t("composer.mention")} style={[s.mentions, glass(c, 0.97)]}>
           {candidates.map((w) => (
             <Pressable
               key={w.id}
@@ -150,96 +152,105 @@ export const Composer = (p: {
           ))}
         </View>
       ) : null}
-      {editing ? (
-        <View style={s.editBar}>
-          <Icon name="edit" size={15} color={c.accent} />
-          <Text style={[s.editWords, { color: c.accent }]}>{t("composer.edit")}</Text>
-          <Pressable accessibilityRole="button" onPress={p.onEditDone} hitSlop={8}>
-            <Text style={[s.editWords, { color: c.ink2 }]}>{t("common.cancel")}</Text>
-          </Pressable>
-        </View>
-      ) : null}
-      {!editing && p.replyTo ? (
-        <View accessibilityLabel={t("body.reply")} style={[s.replyBar, { borderColor: c.accent }]}>
-          <View style={s.replyWords}>
-            <Text numberOfLines={1} style={[s.editWords, { color: c.accent }]}>
-              {t("composer.replyingTo", { name: whoOf(directory(store), p.replyTo.authorId).name })}
+      <View style={s.row}>
+        {p.leading}
+        <Animated.View layout={LinearTransition.duration(160)} style={[s.pill, glass(c, 0.95)]}>
+          {editing ? (
+            <View style={s.editBar}>
+              <Icon name="edit" size={15} color={c.accent} />
+              <Text style={[s.editWords, { color: c.accent }]}>{t("composer.edit")}</Text>
+              <Pressable accessibilityRole="button" onPress={p.onEditDone} hitSlop={8}>
+                <Text style={[s.editWords, { color: c.ink2 }]}>{t("common.cancel")}</Text>
+              </Pressable>
+            </View>
+          ) : null}
+          {!editing && p.replyTo ? (
+            <View accessibilityLabel={t("body.reply")} style={[s.replyBar, { borderColor: c.accent }]}>
+              <View style={s.replyWords}>
+                <Text numberOfLines={1} style={[s.editWords, { color: c.accent }]}>
+                  {t("composer.replyingTo", { name: whoOf(directory(store), p.replyTo.authorId).name })}
+                </Text>
+                <Text numberOfLines={1} style={{ color: c.muted, fontSize: 13 }}>
+                  {oneLine(messageText(p.replyTo))}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("composer.cancelReply")}
+                onPress={p.onReplyDone}
+                hitSlop={8}
+              >
+                <Icon name="close" size={18} color={c.muted} />
+              </Pressable>
+            </View>
+          ) : null}
+          {!editing && p.alsoSendLabel && p.threadRootId ? (
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityState={{ checked: alsoSend }}
+              onPress={() => setAlsoSend(!alsoSend)}
+              style={s.also}
+            >
+              <Switch value={alsoSend} onValueChange={setAlsoSend} trackColor={{ true: c.accent }} />
+              <Text style={{ color: c.ink2, fontSize: 14 }}>{p.alsoSendLabel}</Text>
+            </Pressable>
+          ) : null}
+          {tooLong ? (
+            <Text accessibilityRole="alert" style={[s.tooLong, { color: c.danger }]}>
+              {tooLong}
             </Text>
-            <Text numberOfLines={1} style={{ color: c.muted, fontSize: 13 }}>
-              {oneLine(messageText(p.replyTo))}
-            </Text>
+          ) : null}
+          <View style={s.box}>
+            <EmojiToggle open={emoji.open} onPress={emoji.toggle} />
+            <MarkdownInput
+              inputRef={p.inputRef}
+              value={text}
+              onChangeText={setDraft}
+              placeholder={editing ? t("composer.edit") : p.placeholder}
+              formatting={formatting}
+              style={s.input}
+            />
+            {editing ? null : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("composer.fullEditor")}
+                hitSlop={6}
+                onPress={() =>
+                  router.push({
+                    pathname: "/compose",
+                    params: {
+                      conversationId: p.conversationId,
+                      threadRootId: p.threadRootId ?? "",
+                      placeholder: p.placeholder,
+                      alsoSend: alsoSend ? "1" : "",
+                      replyToId: p.replyTo?.id ?? "",
+                    },
+                  })
+                }
+                style={s.expand}
+              >
+                <Icon name="expand" size={16} color={c.muted} />
+              </Pressable>
+            )}
           </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("composer.cancelReply")}
-            onPress={p.onReplyDone}
-            hitSlop={8}
-          >
-            <Icon name="close" size={18} color={c.muted} />
-          </Pressable>
-        </View>
-      ) : null}
-      {!editing && p.alsoSendLabel && p.threadRootId ? (
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityState={{ checked: alsoSend }}
-          onPress={() => setAlsoSend(!alsoSend)}
-          style={s.also}
-        >
-          <Switch value={alsoSend} onValueChange={setAlsoSend} trackColor={{ true: c.accent }} />
-          <Text style={{ color: c.ink2, fontSize: 14 }}>{p.alsoSendLabel}</Text>
-        </Pressable>
-      ) : null}
-      {tooLong ? (
-        <Text accessibilityRole="alert" style={[s.tooLong, { color: c.danger }]}>
-          {tooLong}
-        </Text>
-      ) : null}
-      <View style={[s.box, { borderColor: c.ruleStrong, backgroundColor: c.bg }]}>
-        <EmojiToggle open={emoji.open} onPress={emoji.toggle} />
-        <MarkdownInput
-          inputRef={p.inputRef}
-          value={text}
-          onChangeText={setDraft}
-          placeholder={editing ? t("composer.edit") : p.placeholder}
-          formatting={formatting}
-          style={s.input}
-        />
-        {editing ? null : (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("composer.fullEditor")}
-            hitSlop={6}
-            onPress={() =>
-              router.push({
-                pathname: "/compose",
-                params: {
-                  conversationId: p.conversationId,
-                  threadRootId: p.threadRootId ?? "",
-                  placeholder: p.placeholder,
-                  alsoSend: alsoSend ? "1" : "",
-                  replyToId: p.replyTo?.id ?? "",
-                },
-              })
-            }
-            style={s.expand}
-          >
-            <Icon name="expand" size={16} color={c.muted} />
-          </Pressable>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={editing ? t("common.save") : t("composer.send")}
-          disabled={text.trim() === "" || overLimit(text)}
-          onPress={submit}
-          style={({ pressed }) => [
-            s.send,
-            { backgroundColor: c.accent },
-            (text.trim() === "" || overLimit(text) || pressed) && { opacity: 0.4 },
-          ]}
-        >
-          <Icon name={editing ? "check" : "send"} size={17} color={c.accentInk} />
-        </Pressable>
+        </Animated.View>
+        {text.trim() !== "" || editing ? (
+          <PopIn>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={editing ? t("common.save") : t("composer.send")}
+              disabled={text.trim() === "" || overLimit(text)}
+              onPress={submit}
+              style={({ pressed }) => [
+                s.send,
+                { backgroundColor: c.accent },
+                (text.trim() === "" || overLimit(text) || pressed) && { opacity: 0.5 },
+              ]}
+            >
+              <Icon name={editing ? "check" : "send"} size={20} color={c.accentInk} />
+            </Pressable>
+          </PopIn>
+        ) : null}
       </View>
       {/* Under the box, above the keyboard: Android's own Cut/Copy menu opens above the selection. */}
       {selected ? <FormatBar floating onFormat={formatting.apply} /> : null}
@@ -249,43 +260,37 @@ export const Composer = (p: {
 }
 
 const s = StyleSheet.create({
-  wrap: { paddingHorizontal: 12, paddingTop: 6, paddingBottom: 10 },
-  mentions: { borderWidth: 1, borderRadius: 16, paddingVertical: 4, marginBottom: 6, overflow: "hidden" },
+  wrap: { paddingHorizontal: 8, paddingTop: 4 },
+  mentions: { borderRadius: 18, paddingVertical: 4, marginBottom: 6, marginHorizontal: 4, overflow: "hidden" },
   mention: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 12, paddingVertical: 8 },
   mentionName: { fontSize: 14, fontWeight: "500" },
-  editBar: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 4, paddingBottom: 6 },
+  editBar: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingTop: 8 },
   editWords: { fontSize: 14, fontWeight: "500" },
   replyBar: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     borderStartWidth: 3,
-    marginHorizontal: 4,
-    marginBottom: 6,
+    marginStart: 12,
+    marginEnd: 12,
+    marginTop: 8,
     paddingStart: 10,
   },
   replyWords: { flex: 1, minWidth: 0 },
-  also: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 2, paddingBottom: 4 },
-  tooLong: { paddingHorizontal: 4, paddingBottom: 4, fontSize: 14 },
-  box: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: 24,
-    paddingStart: 6,
-    paddingEnd: 6,
-    paddingVertical: 6,
-  },
+  also: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 10, paddingTop: 4 },
+  tooLong: { paddingHorizontal: 14, paddingTop: 6, fontSize: 14 },
+  row: { flexDirection: "row", alignItems: "flex-end", gap: 6 },
+  pill: { flex: 1, minWidth: 0, borderRadius: 24, overflow: "hidden" },
+  box: { flexDirection: "row", alignItems: "flex-end", gap: 6, paddingStart: 6, paddingEnd: 8, paddingVertical: 4 },
   input: {
     flex: 1,
     minWidth: 0,
-    fontSize: 15,
+    fontSize: 16,
     lineHeight: 22,
-    paddingVertical: 6,
+    paddingVertical: 8,
     paddingHorizontal: 0,
     maxHeight: 160,
   },
-  expand: { width: 28, height: 36, alignItems: "center", justifyContent: "center" },
-  send: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center" },
+  expand: { width: 28, height: 40, alignItems: "center", justifyContent: "center" },
+  send: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center" },
 })

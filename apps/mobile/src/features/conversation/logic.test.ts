@@ -15,6 +15,9 @@ import {
   repliesLabel,
   replyQuote,
   rowIndexOf,
+  type Row,
+  dayAt,
+  unseenBelow,
   threadName,
   threadTitleInput,
   threadStop,
@@ -408,5 +411,26 @@ describe("liveSelection", () => {
   })
   it("is null when none are left, so selection ends", () => {
     expect(liveSelection(["b"], [msg({ id: "b", seq: 1, deletedAt: 5 })])).toBeNull()
+  })
+})
+
+describe("unseenBelow and dayAt", () => {
+  const data = [
+    { type: "message", key: "m3" },
+    { type: "pending", key: "p1" },
+    { type: "day", key: "d2", label: "Today" },
+    { type: "message", key: "m2" },
+    { type: "new", key: "new", count: 1 },
+    { type: "day", key: "d1", label: "Yesterday" },
+  ] as unknown as ReadonlyArray<Row>
+  it("counts the messages under the lowest visible row", () => {
+    expect(unseenBelow(data, 0)).toBe(0)
+    expect(unseenBelow(data, 2)).toBe(2)
+    expect(unseenBelow(data, 6)).toBe(3)
+  })
+  it("finds the day of a row from the divider above it", () => {
+    expect(dayAt(data, 0)).toBe("Today")
+    expect(dayAt(data, 3)).toBe("Yesterday")
+    expect(dayAt([], 0)).toBe(null)
   })
 })
