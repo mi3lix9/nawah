@@ -25,7 +25,6 @@ export interface Who {
   readonly photoUpdatedAt: number | null
 }
 
-/** Everyone the store knows about, by member id. */
 export const botWho = (b: BotWithStatus): Who => ({
   id: b.bot.id,
   name: b.bot.displayName,
@@ -35,6 +34,7 @@ export const botWho = (b: BotWithStatus): Who => ({
   photoUpdatedAt: b.bot.photoUpdatedAt,
 })
 
+/** Everyone the store knows about, by member id. */
 export const directory = (store: Store): ReadonlyMap<string, Who> => {
   const out = new Map<string, Who>()
   const person = (p: PersonWithStatus) =>
