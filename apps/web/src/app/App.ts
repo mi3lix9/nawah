@@ -49,6 +49,7 @@ import {
   emptyStore,
   isBotHandle,
   isRoomName,
+  ALBUM_IMAGE_TYPES,
   kindOfType,
   roomNameInput,
   signInErrors,
@@ -90,9 +91,11 @@ import * as C from "./commands.ts"
 import * as CC from "../features/content/commands.ts"
 import {
   emptyAttach,
+  forGallery,
   type Payload,
   payloadOf,
   pickAttach,
+  releasedBy,
   submitContent,
   withinLimit,
 } from "../features/content/attach.ts"
@@ -351,6 +354,12 @@ const MIC_CANCEL_PX = 120
 const withAttach = (model: ModelT, f: (a: AttachT) => AttachT): ModelT =>
   model.ui.attach ? { ...model, ui: { ...model.ui, attach: f(model.ui.attach) } } : model
 
+/** Frees the picked files `before` held that `after` no longer does (closed menu, sent message, another tab). */
+const freed = (before: ModelT, after: ModelT): Array<Cmd> => {
+  const items = releasedBy(before, after)
+  return items.length > 0 ? [CC.ReleaseFiles.make({ items: [...items] })] : []
+}
+
 /** Sends what the attach menu (or the mic) made from the composer under `draftKey`, and closes the menu. */
 const sendAttach = <S extends { readonly model: ModelT; set: (m: ModelT) => any }>(
   $: S,
@@ -361,7 +370,7 @@ const sendAttach = <S extends { readonly model: ModelT; set: (m: ModelT) => any 
   const target = draftTarget(model, draftKey)
   if (!payload || !target) return $.set(model)
   const r = submitContent(model, draftKey, target, payload)
-  return $.set(r.model).run(CC.SendContent.make({ ...r.send, uploads: [...r.send.uploads] }))
+  return $.set(r.model).run(CC.SendContent.make({ ...r.send, uploads: [...r.send.uploads] }), ...freed(model, r.model))
 }
 
 const withToast = (model: ModelT, text: string): { model: ModelT; cmds: Array<Cmd> } => {
@@ -880,7 +889,10 @@ export const App = Html.component({
     PressedEscape: ($) => {
       if ($.model.auth.celebrate !== null) return $.evolve({ auth: (a) => ({ ...a, celebrate: null }) })
       const u = $.model.ui
-      if (u.attach) return $.evolve({ ui: { ...u, attach: null } })
+      if (u.attach) {
+        const closed = { ...$.model, ui: { ...u, attach: null } }
+        return $.set(closed).run(...freed($.model, closed))
+      }
       if (u.accountMenu) return $.evolve({ ui: { ...u, accountMenu: false } })
       if (u.threadMenu) return $.evolve({ ui: { ...u, threadMenu: false } })
       if (u.botDrawer) return $.evolve({ ui: { ...u, botDrawer: false } })
@@ -1508,6 +1520,7 @@ export const App = Html.component({
     ClickedQuote: ($, { messageId, pane }) => $.run(C.ShowMessage.make({ messageId, pane })),
     Sent: ($, { clientId, message }) => {
       const model = sendSucceeded($.model, clientId, message)
+      const free = freed($.model, model)
       const kind = model.store.conversations[message.conversationId]?.conversation.kind
       // New thread was picked here: this message starts it.
       const starts = message.threadRootId === null && model.ui.startingThread === message.conversationId
@@ -1519,7 +1532,7 @@ export const App = Html.component({
           (kind === "bot-chat" && chatModeOf(model, message.conversationId) !== "single") ||
           mentionsBot(model.store, message))
       // Sent after I left the room: it isn't opened, but it was the one that started the thread.
-      if (!opens) return $.set(starts ? { ...model, ui: { ...model.ui, startingThread: null } } : model)
+      if (!opens) return $.set(starts ? { ...model, ui: { ...model.ui, startingThread: null } } : model).run(...free)
       return $.set({
         ...model,
         store: { ...model.store, threads: { [message.id]: [], ...model.store.threads } },
@@ -1530,7 +1543,7 @@ export const App = Html.component({
           alsoSendToRoom: false,
           startingThread: starts ? null : model.ui.startingThread,
         },
-      }).run(C.OpenThread.make({ rootId: message.id }))
+      }).run(C.OpenThread.make({ rootId: message.id }), ...free)
     },
     FailedSend: ($, { clientId, reason }) => {
       const toast = withToast(sendFailed($.model, clientId), reason)
@@ -1546,28 +1559,31 @@ export const App = Html.component({
       )
     },
     // ---- attach menu, voice and content -------------------------------------------
-    ToggledAttach: ($, { draftKey }) =>
-      $.evolve({
-        ui: (u) => ({
-          ...u,
-          emoji: null,
-          attach: u.attach?.draftKey === draftKey ? null : emptyAttach(draftKey, "gallery"),
-        }),
-      }),
-    ClosedAttach: ($) => $.evolve({ ui: (u) => ({ ...u, attach: null }) }),
-    PickedAttachTab: ($, { tab }) =>
-      $.set(
-        withAttach($.model, (a) => {
-          const r = attachReduce(a, { _tag: "Tab", tab })
-          return {
-            ...a,
-            ...r,
-            pool: r.tab === a.tab ? a.pool : [],
-            caption: r.tab === a.tab ? a.caption : "",
-            error: null,
-          }
-        }),
-      ),
+    ToggledAttach: ($, { draftKey }) => {
+      const u = $.model.ui
+      const next = {
+        ...$.model,
+        ui: { ...u, emoji: null, attach: u.attach?.draftKey === draftKey ? null : emptyAttach(draftKey, "gallery") },
+      }
+      return $.set(next).run(...freed($.model, next))
+    },
+    ClosedAttach: ($) => {
+      const closed = { ...$.model, ui: { ...$.model.ui, attach: null } }
+      return $.set(closed).run(...freed($.model, closed))
+    },
+    PickedAttachTab: ($, { tab }) => {
+      const next = withAttach($.model, (a) => {
+        const r = attachReduce(a, { _tag: "Tab", tab })
+        return {
+          ...a,
+          ...r,
+          pool: r.tab === a.tab ? a.pool : [],
+          caption: r.tab === a.tab ? a.caption : "",
+          error: null,
+        }
+      })
+      return $.set(next).run(...freed($.model, next))
+    },
     ExpandedAttach: ($, { expanded }) =>
       $.set(withAttach($.model, (a) => ({ ...a, ...attachReduce(a, { _tag: "Expand", expanded }) }))),
     ClickedAttachPick: ($, { source }) =>
@@ -1575,9 +1591,9 @@ export const App = Html.component({
         HtmlFiles.pick(
           ({ files }) => Message.PickedFiles({ files }),
           source === "gallery"
-            ? { accept: ["image/*", "video/*"], multiple: true }
+            ? { accept: [...ALBUM_IMAGE_TYPES, "video/*"], multiple: true }
             : source === "camera"
-              ? { accept: ["image/*", "video/*"], capture: "environment" }
+              ? { accept: [...ALBUM_IMAGE_TYPES, "video/*"], capture: "environment" }
               : source === "audio"
                 ? { accept: ["audio/*"], multiple: true }
                 : { multiple: true },
@@ -1585,8 +1601,11 @@ export const App = Html.component({
       ),
     PickedFiles: ($, { files }) => {
       if (files.length === 0) return $.model
-      const { ok, tooBig } = withinLimit(files)
-      const model = withAttach($.model, (a) => ({ ...a, error: tooBig ? t("attach.tooBig") : null }))
+      // The dialog's accept is only a hint: Gallery never takes what the server stores as a file.
+      const gallery = $.model.ui.attach?.tab === "gallery" ? forGallery(files) : { ok: files, refused: false }
+      const { ok, tooBig } = withinLimit(gallery.ok)
+      const error = tooBig ? t("attach.tooBig") : gallery.refused ? t("attach.notAlbum") : null
+      const model = withAttach($.model, (a) => ({ ...a, error }))
       return ok.length === 0 ? $.set(model) : $.set(model).run(CC.ProbeFiles.make({ files: ok }))
     },
     DroppedFiles: ($, { draftKey, files }) => {
@@ -1598,8 +1617,10 @@ export const App = Html.component({
         : kinds.every((k) => k === "audio")
           ? "audio"
           : "file"
-      const dropped = $.evolve({
-        ui: (u) => ({
+      const u = $.model.ui
+      const next = {
+        ...$.model,
+        ui: {
           ...u,
           dropping: false,
           emoji: null,
@@ -1607,9 +1628,9 @@ export const App = Html.component({
             ...(u.attach?.draftKey === draftKey && u.attach.tab === tab ? u.attach : emptyAttach(draftKey, tab)),
             error: tooBig ? t("attach.tooBig") : null,
           },
-        }),
-      })
-      return ok.length === 0 ? dropped : dropped.run(CC.ProbeFiles.make({ files: ok }))
+        },
+      }
+      return $.set(next).run(...freed($.model, next), ...(ok.length === 0 ? [] : [CC.ProbeFiles.make({ files: ok })]))
     },
     DraggedFiles: ($, { over }) => $.evolve({ ui: (u) => ({ ...u, dropping: over }) }),
     ProbedFiles: ($, { items }) => $.set(withAttach($.model, (a) => ({ ...pickAttach(a, items), error: a.error }))),

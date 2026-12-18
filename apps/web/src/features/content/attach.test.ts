@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest"
 import type { Attach, Picked } from "../../app/model.ts"
 import { kindOfType } from "@nawah/client"
-import { emptyAttach, parseLocation, payloadOf, pickAttach } from "./attach.ts"
+import { MAX_BODY } from "@nawah/contracts"
+import { emptyAttach, parseLocation, payloadOf, pickAttach, releasedBy } from "./attach.ts"
 
 const picked = (name: string, type: string, o: Partial<Picked> = {}): Picked => ({
   key: name,
@@ -157,5 +158,34 @@ describe("pickAttach", () => {
       Array.from({ length: 12 }, (_, i) => picked(`f${i}`, "image/png")),
     )
     expect(many.selected).toHaveLength(10)
+  })
+})
+
+describe("caption limit", () => {
+  it("sends nothing while the caption is over MAX_BODY, and sends it at the limit", () => {
+    const selected = [picked("a.jpg", "image/jpeg")]
+    expect(payloadOf(at({ selected, caption: "x".repeat(MAX_BODY + 1) }), null)).toBeNull()
+    expect(payloadOf(at({ selected, caption: "x".repeat(MAX_BODY) }), null)?.body).toHaveLength(MAX_BODY)
+  })
+})
+
+describe("releasedBy", () => {
+  const held = (...keys: Array<string>) => keys.map((k) => picked(k, "image/jpeg"))
+  const upload = (key: string) => ({ key, type: "image/jpeg", size: 1, meta: { name: key }, preview: `blob:${key}` })
+  const ui = (attach: Attach | null, pending: Record<string, ReadonlyArray<string>> = {}) =>
+    ({
+      ui: {
+        attach,
+        pending: Object.fromEntries(Object.entries(pending).map(([id, ks]) => [id, { uploads: ks.map(upload) }])),
+      },
+    }) as never
+  it("is what the old model held and the new one does not", () => {
+    expect(releasedBy(ui(at({ pool: held("a", "b") })), ui(null)).map((x) => x.key)).toEqual(["a", "b"])
+    expect(releasedBy(ui(at({ pool: held("a", "b") })), ui(at({ pool: held("b") }))).map((x) => x.key)).toEqual(["a"])
+  })
+  it("keeps what a pending message still holds, with its preview url", () => {
+    const before = ui(at({ pool: held("a", "b") }))
+    expect(releasedBy(before, ui(null, { c1: ["a"] })).map((x) => [x.key, x.url])).toEqual([["b", "blob:b"]])
+    expect(releasedBy(ui(null, { c1: ["a"] }), ui(null))).toEqual([{ key: "a", url: "blob:a" }])
   })
 })

@@ -10,4 +10,12 @@ export const keepFile = (file: File): string => {
   return key
 }
 
+/** Forgets the files and frees their preview URLs (a blank url has none). */
+export const releaseFiles = (items: ReadonlyArray<{ readonly key: string; readonly url: string }>) => {
+  for (const { key, url } of items) {
+    kept.delete(key)
+    if (url !== "") URL.revokeObjectURL(url)
+  }
+}
+
 export const fileOf = (key: string): File | undefined => kept.get(key)

@@ -1,7 +1,16 @@
 // The attach menu (Telegram's): a bottom sheet on a phone that drags to full screen, a popover from the paperclip on
 // desktop. One component, the same tabs and forms in both.
-import { MAX_ALBUM, MAX_POLL_OPTIONS, MAX_TODO_ITEMS } from "@nawah/contracts"
-import { ATTACH_TABS, type AttachTab, directory, formatBytes, formatDuration, sameId, whoOf } from "@nawah/client"
+import { MAX_ALBUM, MAX_BODY, MAX_POLL_OPTIONS, MAX_TODO_ITEMS } from "@nawah/contracts"
+import {
+  ATTACH_TABS,
+  type AttachTab,
+  directory,
+  formatBytes,
+  formatDuration,
+  overLimit,
+  sameId,
+  whoOf,
+} from "@nawah/client"
 import { frosted } from "@nawah/ui"
 import { Mount, type View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -446,7 +455,13 @@ const SendBar = (h: H, a: Attach) =>
     )
     .children(
       h.input
-        .attrs({ type: "text", "aria-label": t("attach.caption"), placeholder: t("attach.caption"), dir: "auto" })
+        .attrs({
+          type: "text",
+          "aria-label": t("attach.caption"),
+          placeholder: t("attach.caption"),
+          dir: "auto",
+          maxlength: String(MAX_BODY),
+        })
         .class(
           "h-11 min-w-0 flex-1 rounded-full border border-[var(--rule)] bg-[var(--surface)] px-4 text-[15px] outline-none focus:border-[var(--accent)]",
         )
@@ -457,6 +472,7 @@ const SendBar = (h: H, a: Attach) =>
         }),
       h.button
         .attrs({ type: "button", "aria-label": t("attach.sendCount", { count: a.selected.length }) })
+        .disabled(overLimit(a.caption))
         .class(
           "relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-ink)]",
         )

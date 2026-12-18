@@ -1,7 +1,7 @@
 // Pure logic of the attach sheet: what a tab's form sends, and picked files. The App's handlers call these.
 import type { NewContent } from "@nawah/contracts"
 import { MAX_ALBUM, MAX_MEDIA_BYTES } from "@nawah/contracts"
-import { type AttachTab, parseCoords, pollOf, todoOf, uploadMetaOf } from "@nawah/client"
+import { type AttachTab, isAlbumImage, overLimit, parseCoords, pollOf, todoOf, uploadMetaOf } from "@nawah/client"
 import type { Attach, Model, Pending, Picked, Upload } from "../../app/model.ts"
 import type { SendArgs } from "../conversation/update.ts"
 
@@ -32,6 +32,27 @@ export const withinLimit = (files: ReadonlyArray<File>) => {
   return { ok, tooBig: ok.length < files.length }
 }
 
+/** What Gallery takes: photos the server stores as images, and video; `refused` says others were left out. */
+export const forGallery = (files: ReadonlyArray<File>) => {
+  const ok = files.filter((f) => isAlbumImage(f.type) || f.type.startsWith("video/"))
+  return { ok, refused: ok.length < files.length }
+}
+
+type Held = { readonly key: string; readonly url: string }
+const heldBy = (m: Model): ReadonlyArray<Held> => [
+  ...(m.ui.attach?.pool ?? []),
+  ...Object.values(m.ui.pending).flatMap((p) => (p.uploads ?? []).map((u) => ({ key: u.key, url: u.preview }))),
+]
+
+/** The files `before` held (in the open menu, or in a pending message) that `after` doesn't: free them. */
+export const releasedBy = (before: Model, after: Model): ReadonlyArray<Held> => {
+  const keep = new Set(heldBy(after).map((h) => h.key))
+  const seen = new Set<string>()
+  return heldBy(before)
+    .filter((h) => !keep.has(h.key) && !seen.has(h.key) && seen.add(h.key))
+    .map(({ key, url }) => ({ key, url }))
+}
+
 /** A point from typed latitude and longitude, else from a pasted maps link (Google, Apple, OpenStreetMap, geo:). */
 export const parseLocation = (latitude: string, longitude: string, link: string) => {
   if (latitude.trim() !== "" || longitude.trim() !== "") return parseCoords(`${latitude}, ${longitude}`)
@@ -57,6 +78,7 @@ export interface Payload {
 /** What the open tab sends, or null while its form isn't complete. `member`: the Contact tab's picked member. */
 export const payloadOf = (a: Attach, member: { readonly id: string; readonly name: string } | null): Payload | null => {
   const body = a.caption.trim()
+  if (overLimit(body)) return null
   const only = (content: NewContent): Payload => ({ body, content, uploads: [] })
   switch (a.tab) {
     case "gallery":

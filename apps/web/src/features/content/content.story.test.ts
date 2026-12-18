@@ -333,3 +333,70 @@ describe("media viewer", () => {
     assert.deepStrictEqual(s.model.ui.sheet, { _tag: "MediaViewer", messageId: "m_al", index: 1, zoom: true })
   })
 })
+
+describe("kept files", () => {
+  const released = (s: ReturnType<typeof start>) =>
+    pendingCmd(s, "ReleaseFiles").flatMap((a) => (a["items"] as Array<{ key: string }>).map((i) => i.key))
+  const openWith = (...names: Array<string>) => {
+    const s = start(inRoom())
+    s.send(Message.ToggledAttach({ draftKey: "c1" }))
+    s.send(Message.ProbedFiles({ items: names.map((n) => picked(file(n, "image/jpeg"))) }))
+    return s
+  }
+
+  it("closing the menu without sending releases what was picked", () => {
+    const s = openWith("a.jpg", "b.jpg")
+    s.send(Message.ClosedAttach())
+    assert.deepStrictEqual(released(s), ["a.jpg", "b.jpg"])
+  })
+
+  it("another tab, Escape and the paperclip release it too", () => {
+    const tab = openWith("a.jpg")
+    tab.send(Message.PickedAttachTab({ tab: "file" }))
+    assert.deepStrictEqual(released(tab), ["a.jpg"])
+    const esc = openWith("a.jpg")
+    esc.send(Message.PressedEscape())
+    assert.deepStrictEqual(released(esc), ["a.jpg"])
+    const clip = openWith("a.jpg")
+    clip.send(Message.ToggledAttach({ draftKey: "c1" }))
+    assert.deepStrictEqual(released(clip), ["a.jpg"])
+  })
+
+  it("sending releases the unselected at once; the sent stay for a retry until the message is sent", () => {
+    const s = openWith("a.jpg", "b.jpg", "c.jpg")
+    s.send(Message.ToggledPicked({ key: "c.jpg" })).send(Message.SentAttach())
+    assert.deepStrictEqual(released(s), ["c.jpg"])
+    s.expectExact(CC.SendContent, CC.ReleaseFiles).resolve(CC.ReleaseFiles, Message.Ignored())
+    s.send(Message.FailedSend({ clientId: "s1-0", reason: "offline" }))
+    assert.deepStrictEqual(released(s), [], "a failed message keeps its files for Retry")
+    for (const p of s.pending) s.keepPending(p.command as never)
+    s.send(Message.Sent({ clientId: "s1-0", message: msg({ id: "m_new", seq: 9 }) }))
+    assert.deepStrictEqual(released(s), ["a.jpg", "b.jpg"])
+  })
+
+  it("an image the server won't store as one is not picked in Gallery", () => {
+    const s = start(inRoom())
+    s.send(Message.ToggledAttach({ draftKey: "c1" }))
+    s.send(Message.PickedFiles({ files: [file("a.svg", "image/svg+xml"), file("b.png", "image/png")] }))
+    assert.strictEqual(
+      s.model.ui.attach?.error,
+      "Gallery takes photos (JPEG, PNG, WebP, GIF) and videos. Use File for others.",
+    )
+    s.expectExact(CC.ProbeFiles)
+    assert.deepStrictEqual(
+      (pendingCmd(s, "ProbeFiles")[0]!["files"] as Array<File>).map((f) => f.name),
+      ["b.png"],
+    )
+  })
+
+  it("dropped with a photo, an svg goes to File with all the rest, never mixed into an album", () => {
+    const s = start(inRoom())
+    s.send(
+      Message.DroppedFiles({ draftKey: "c1", files: [file("a.png", "image/png"), file("b.svg", "image/svg+xml")] }),
+    )
+    assert.strictEqual(s.model.ui.attach?.tab, "file")
+    const only = start(inRoom())
+    only.send(Message.DroppedFiles({ draftKey: "c1", files: [file("b.svg", "image/svg+xml")] }))
+    assert.strictEqual(only.model.ui.attach?.tab, "file")
+  })
+})

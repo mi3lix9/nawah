@@ -14,7 +14,7 @@ import { Command } from "effect/ui"
 import { Message } from "../../app/messages.ts"
 import { type Picked, Upload } from "../../app/model.ts"
 import { t } from "../../i18n.ts"
-import { fileOf, keepFile } from "./files.ts"
+import { fileOf, keepFile, releaseFiles } from "./files.ts"
 
 const Id = Schema.String
 
@@ -82,6 +82,13 @@ export const ProbeFiles = Command.make(
         }),
       ),
     ).pipe(Effect.map((items) => Message.ProbedFiles({ items }))),
+)
+
+/** Frees picked files and their preview URLs once nothing shows or sends them. */
+export const ReleaseFiles = Command.make(
+  "ReleaseFiles",
+  { args: { items: Schema.Array(Schema.Struct({ key: Schema.String, url: Schema.String })) } },
+  ({ items }) => Effect.sync(() => (releaseFiles(items), Message.Ignored())),
 )
 
 /**
