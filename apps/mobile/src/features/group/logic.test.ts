@@ -83,6 +83,7 @@ describe("Group settings members", () => {
   const members: ConversationMembers = {
     people: [person("p_sara", "Sara"), person("p_admin", "Ali"), person("p_owner", "Noor")],
     bots: [bot("b_atlas", "Atlas")],
+    guests: [],
   }
   const roles = [
     { memberId: "p_sara", role: "member" },

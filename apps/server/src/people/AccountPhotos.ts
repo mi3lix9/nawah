@@ -75,8 +75,14 @@ export class AccountPhotos extends Context.Service<
           photoUpdatedAt: number | null
         }>`SELECT photo_updated_at FROM accounts WHERE id = ${memberId}`.pipe(Effect.orDie)
         if (!row) return yield* new NotFound({ what: "account", id: memberId })
-        if (isBotMember(memberId) && !(yield* bots.audience(memberId as string as BotId)).includes(me))
-          return yield* new Forbidden({ message: "You can't see this Bot" })
+        if (isBotMember(memberId) && !(yield* bots.audience(memberId as string as BotId)).includes(me)) {
+          // A guest-capable Bot is public, and its past guest answers keep their photo after access is turned off.
+          const [seen] = yield* sql`
+            SELECT 1 FROM bots b WHERE b.id = ${memberId} AND (b.guest_access <> 'off' OR EXISTS (
+              SELECT 1 FROM bot_turns t JOIN participants p ON p.conversation_id = t.conversation_id
+              WHERE t.bot_id = b.id AND t.guest AND p.member_id = ${me}))`.pipe(Effect.orDie)
+          if (!seen) return yield* new Forbidden({ message: "You can't see this Bot" })
+        }
         const found = row.photoUpdatedAt === null ? null : yield* storedPhoto(store, key(memberId))
         if (!found) return yield* new NotFound({ what: "photo", id: memberId })
         return found

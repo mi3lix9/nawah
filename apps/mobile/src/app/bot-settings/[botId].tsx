@@ -1,6 +1,6 @@
 import { Host, Picker } from "@expo/ui"
 import { DEFAULT_RUNTIME_MODE } from "@nawah/client"
-import type { ModelSelection, ReplyIn, RuntimeMode } from "@nawah/contracts"
+import type { GuestAccess, ModelSelection, ReplyIn, RuntimeMode } from "@nawah/contracts"
 import { router, useLocalSearchParams } from "expo-router"
 import { useEffect, useState } from "react"
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
@@ -21,6 +21,7 @@ export default function BotSettings() {
   const bot = store.bots.find((b) => b.bot.id === botId)?.bot
   const [name, setName] = useState(bot?.displayName ?? "")
   const [replyIn, setReplyIn] = useState<ReplyIn>(bot?.replyIn ?? "mention")
+  const [guestAccess, setGuestAccess] = useState<GuestAccess>(bot?.guestAccess ?? "off")
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>(bot?.runtimeMode ?? DEFAULT_RUNTIME_MODE)
   const [model, setModel] = useState<ModelSelection | null>(bot?.model ?? null)
   const rules = store.rules[botId] ?? []
@@ -37,7 +38,14 @@ export default function BotSettings() {
   const save = () => {
     if (name.trim() === "") return
     void session
-      .call("bots.update", { botId: botId as never, displayName: name.trim(), replyIn, runtimeMode, model })
+      .call("bots.update", {
+        botId: botId as never,
+        displayName: name.trim(),
+        replyIn,
+        guestAccess,
+        runtimeMode,
+        model,
+      })
       .then(() => (toast(t("botSettings.saved")), reloadBots(), router.back()), toastError)
   }
   const remove = () =>
@@ -90,6 +98,21 @@ export default function BotSettings() {
             <Picker.Item label={t("new.replyMentionOrReply")} value="mention-or-reply" />
           </Picker>
         </Host>
+      </View>
+      <View style={s.field}>
+        <Text style={[s.label, { color: c.ink }]}>{t("bot.guestMode")}</Text>
+        <Host matchContents={{ vertical: true }}>
+          <Picker
+            selectedValue={guestAccess}
+            onValueChange={(v) => setGuestAccess(v as GuestAccess)}
+            accessibilityLabel={t("bot.guestMode")}
+          >
+            <Picker.Item label={t("bot.guestOff")} value="off" />
+            <Picker.Item label={t("bot.guestGroups")} value="groups" />
+            <Picker.Item label={t("bot.guestEveryone")} value="everyone" />
+          </Picker>
+        </Host>
+        <Text style={[s.small, { color: c.muted }]}>{t("bot.guestHint")}</Text>
       </View>
       {bot ? (
         <RunFields

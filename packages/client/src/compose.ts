@@ -19,8 +19,31 @@ export const mentionQuery = (draft: string): { readonly query: string; readonly 
   return m ? { query: m[2]!.toLowerCase(), start: m.index + m[1]!.length } : null
 }
 
-/** People and Bots of this conversation whose handle or name starts with the query. Me excluded. */
-export const mentionCandidates = (members: ReadonlyArray<Who>, query: string, meId: string | null) =>
+/** A mention picker row; `guest`: a Bot that isn't a member here and answers as a guest. */
+export type MentionCandidate = Who & { readonly guest?: true }
+
+/**
+ * People and Bots of this conversation whose handle or name starts with the query. Me excluded. Then guest
+ * Bots (`bots.guests`, already matched by the server) that aren't listed yet, at most 5.
+ */
+export const mentionCandidates = (
+  members: ReadonlyArray<Who>,
+  query: string,
+  meId: string | null,
+  guests: ReadonlyArray<Who> = [],
+): ReadonlyArray<MentionCandidate> => {
+  const listed = memberCandidates(members, query, meId)
+  const ids = new Set(members.map((w) => w.id))
+  return [
+    ...listed,
+    ...guests
+      .filter((w) => !ids.has(w.id))
+      .slice(0, 5)
+      .map((w) => ({ ...w, guest: true as const })),
+  ]
+}
+
+const memberCandidates = (members: ReadonlyArray<Who>, query: string, meId: string | null) =>
   members
     .filter((w) => w.id !== meId && w.handle !== "")
     .filter(

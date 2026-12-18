@@ -39,7 +39,7 @@ const storeWith = (kind: string, receipts: Array<ReturnType<typeof receipt>>, id
     ...emptyStore,
     me: { person: { id: ME } },
     conversations: {
-      [id]: { conversation: { id, kind }, members: { people: [], bots: [] }, lastReadSeq: 0, receipts },
+      [id]: { conversation: { id, kind }, members: { people: [], bots: [], guests: [] }, lastReadSeq: 0, receipts },
     },
   }) as unknown as Store
 
@@ -144,7 +144,7 @@ describe("preloadTargets / ackFor", () => {
   const chat = (id: string, at: number, unread: boolean, seq = 3) => ({
     type: "conversation",
     conversation: { id, kind: "chat", createdAt: 0 },
-    members: { people: [], bots: [] },
+    members: { people: [], bots: [], guests: [] },
     lastMessage: { seq, createdAt: at },
     unread,
     mentioned: false,

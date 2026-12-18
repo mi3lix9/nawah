@@ -7,7 +7,9 @@ import {
   MessageReceipt,
   ModelSelection,
   PersonWithStatus,
+  BotWithStatus,
   ChatMode,
+  GuestAccess,
   ReplyIn,
   RuntimeMode,
   SessionInfo,
@@ -157,6 +159,7 @@ export const Sheet = UiSchema.TaggedEnum({
     displayName: Schema.String,
     replyIn: ReplyIn,
     chatMode: ChatMode,
+    guestAccess: GuestAccess,
     runtimeMode: RuntimeMode,
     model: Schema.NullOr(ModelSelection),
   },
@@ -200,6 +203,10 @@ export const Ui = Schema.Struct({
   /** Emojis I picked, newest first; kept on this device. */
   recentEmoji: Schema.Array(Schema.String),
   mentionIndex: Schema.Number,
+  /** Guest Bots (`bots.guests`) for the @query being typed in a conversation. */
+  mentionGuests: Schema.NullOr(
+    Schema.Struct({ conversationId: Schema.String, query: Schema.String, bots: Schema.Array(BotWithStatus) }),
+  ),
   pending: Schema.Record(Schema.String, Pending),
   editing: Schema.NullOr(Schema.Struct({ messageId: Schema.String, body: Schema.String })),
   menuFor: Schema.NullOr(Schema.String),
@@ -443,6 +450,7 @@ export const initialUi = (
   emoji: null,
   recentEmoji: [],
   mentionIndex: 0,
+  mentionGuests: null,
   pending: {},
   editing: null,
   menuFor: null,

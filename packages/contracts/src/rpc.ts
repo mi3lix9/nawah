@@ -9,6 +9,7 @@ import {
   BotWithStatus,
   ModelSelection,
   ChatMode,
+  GuestAccess,
   ReplyIn,
   RuntimeMode,
   T3Model,
@@ -316,6 +317,8 @@ export class NawahRpcs extends RpcGroup.make(
       replyIn: ReplyIn,
       /** Left out: "threads" on create, unchanged on update. */
       chatMode: Schema.optionalKey(ChatMode),
+      /** Left out: "off" on create, unchanged on update. */
+      guestAccess: Schema.optionalKey(GuestAccess),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
@@ -329,10 +332,25 @@ export class NawahRpcs extends RpcGroup.make(
       replyIn: ReplyIn,
       /** Left out: "threads" on create, unchanged on update. */
       chatMode: Schema.optionalKey(ChatMode),
+      /** Left out: "off" on create, unchanged on update. */
+      guestAccess: Schema.optionalKey(GuestAccess),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
     Bot,
+  ),
+  /**
+   * Bots I may @mention as a guest in this conversation (not its members; guest access lets me), whose handle
+   * or name starts with `query` (may be empty), at most `limit` (≤ 20). For the mention picker. Members only.
+   */
+  rpc(
+    "bots.guests",
+    {
+      conversationId: ConversationId,
+      query: Schema.String,
+      limit: Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 20 })),
+    },
+    Schema.Array(BotWithStatus),
   ),
   /** Owner only; null removes it. Invalid when the server has no photo bucket (S3_*). */
   rpc("bots.setPhoto", { botId: BotId, photo: Schema.NullOr(Photo) }, Bot),

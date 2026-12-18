@@ -3,6 +3,7 @@ import type {
   BotWithStatus,
   ChatMode,
   ConnectorId,
+  GuestAccess,
   ModelSelection,
   PersonId,
   RuntimeMode,
@@ -22,6 +23,7 @@ interface BotRow {
   readonly t3ProjectName: string
   readonly replyIn: string
   readonly chatMode: string
+  readonly guestAccess: string
   readonly runtimeMode: string
   readonly model: ModelSelection | null
   readonly photoUpdatedAt: number | null
@@ -36,7 +38,7 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>) =
     if (ids.length === 0) return [] as Array<BotWithStatus>
     const rows = yield* sql<BotRow>`
       SELECT b.id, b.owner_id, a.handle, a.display_name, b.connector_id, b.t3_project_id, b.t3_project_name,
-             b.reply_in, b.chat_mode, b.runtime_mode, b.model, a.photo_updated_at, b.created_at, s.state, s.detail
+             b.reply_in, b.chat_mode, b.guest_access, b.runtime_mode, b.model, a.photo_updated_at, b.created_at, s.state, s.detail
       FROM bots b JOIN accounts a ON a.id = b.id LEFT JOIN bot_status s ON s.bot_id = b.id
       WHERE ${sql.in("b.id", dedupe(ids))} ORDER BY a.handle`
     return rows.map((r): BotWithStatus => ({
@@ -50,6 +52,7 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>) =
         t3ProjectName: r.t3ProjectName,
         replyIn: r.replyIn as BotWithStatus["bot"]["replyIn"],
         chatMode: r.chatMode as ChatMode,
+        guestAccess: r.guestAccess as GuestAccess,
         runtimeMode: r.runtimeMode as RuntimeMode,
         model: r.model,
         photoUpdatedAt: r.photoUpdatedAt,

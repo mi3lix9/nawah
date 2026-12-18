@@ -157,6 +157,7 @@ describe("a Bot's photo", () => {
               botId: "b_atlas",
               displayName: "Atlas",
               chatMode: "threads",
+              guestAccess: "off",
               replyIn: "mention",
               runtimeMode: "auto",
               model: null,

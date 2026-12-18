@@ -74,7 +74,7 @@ const family = (
       conversations: {
         c1: {
           conversation: { id: "c1", kind: "room", roomId: "r1", groupId: "g1", botId: null, createdAt: 0 },
-          members: { people: [ali, mama], bots: [] },
+          members: { people: [ali, mama], bots: [], guests: [] },
           lastReadSeq: 0,
         } as never,
       },
@@ -91,7 +91,7 @@ const settings = (o: Parameters<typeof family>[0] = {}) =>
         _tag: "GroupSettings",
         groupId: "g1",
         name: "Family",
-        members: { people: [mama, ali], bots: [] },
+        members: { people: [mama, ali], bots: [], guests: [] },
         error: null,
       },
       ...o.ui,
@@ -138,7 +138,10 @@ describe("one-room Group", () => {
         s.expect(HtmlLocator.role("button", { name: "Group menu" })).toBeAbsent()
         s.click(title).expectExact(C.LoadMembers)
         s.expect(dialog).toExist()
-        s.resolve(C.LoadMembers, Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [] } }))
+        s.resolve(
+          C.LoadMembers,
+          Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [], guests: [] } }),
+        )
       }),
   )
 
@@ -149,7 +152,10 @@ describe("one-room Group", () => {
       s.expect(sidebar).toExist()
       s.click(Locator.inside(sidebar, title)).expectExact(C.LoadMembers)
       s.expect(dialog).toExist()
-      s.resolve(C.LoadMembers, Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [] } }))
+      s.resolve(
+        C.LoadMembers,
+        Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [], guests: [] } }),
+      )
       s.expect(HtmlLocator.role("listitem", { name: /Mama/ })).toHaveText(/Owner/)
       s.click(tab("Rooms"))
       s.expect(HtmlLocator.role("link", { name: "#general" })).toExist()
@@ -518,7 +524,10 @@ describe("rooms and sections in Group settings", () => {
         .expectExact(C.SaveRoom)
         .resolve(C.SaveRoom, Message.SavedGroupLayout({ groupId: "g1", busy: "save-room" }))
         .expectExact(C.LoadMembers)
-        .resolve(C.LoadMembers, Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [] } }))
+        .resolve(
+          C.LoadMembers,
+          Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [], guests: [] } }),
+        )
       s.expect(dialog).toExist()
     }),
   )

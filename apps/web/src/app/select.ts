@@ -33,8 +33,10 @@ export {
   todoProgress,
   typeAnswer,
   unknownApprovals,
+  unknownBotAuthor,
   unreadConversations,
   whoOf,
+  type MentionCandidate,
   type Who,
 } from "@nawah/client"
 

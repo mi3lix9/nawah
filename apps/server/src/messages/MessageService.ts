@@ -18,6 +18,7 @@ import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConversationService, MEMBER_CAP } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
+import { guestAllowed, MAX_GUESTS } from "../bots/guest.ts"
 import { InboxService, type NewInboxItem } from "../inbox/InboxService.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
@@ -54,6 +55,8 @@ export interface SendInput {
   readonly forwardedFrom?: MemberId | null
   /** A `forward` copy: the rate is checked once for all copies, and it mentions no one (Telegram: copies notify nobody). */
   readonly forwarded?: boolean
+  /** Internal, set only by the Bot entity for a guest turn: the Bot isn't a participant, so the membership check is skipped. */
+  readonly guest?: boolean
 }
 
 export class MessageService extends Context.Service<
@@ -145,15 +148,36 @@ export class MessageService extends Context.Service<
         return (yield* loadMessages(sql, [row]))[0]!
       })
 
-      /** `@handle` tokens that name a participant of the conversation (person or Bot). */
-      const resolveMentions = Effect.fnUntraced(function* (conversationId: ConversationId, body: string) {
+      /**
+       * `@handle` tokens that name a participant of the conversation (person or Bot), or, in a chat or room, a
+       * Bot that is not one but lets the author summon it as a guest (the first MAX_GUESTS handles of the text).
+       */
+      const resolveMentions = Effect.fnUntraced(function* (
+        conversationId: ConversationId,
+        authorId: string,
+        body: string,
+      ) {
         const tokens = findMentionTokens(body)
         if (tokens.length === 0) return [] as Array<Mention>
+        const handles = dedupe(tokens.map((t) => t.handle))
         const rows = yield* sql<{ memberId: string; handle: string }>`
           SELECT p.member_id, a.handle
           FROM participants p JOIN accounts a ON a.id = p.member_id
-          WHERE p.conversation_id = ${conversationId} AND a.handle IN ${sql.in(dedupe(tokens.map((t) => t.handle)))}`
+          WHERE p.conversation_id = ${conversationId} AND a.handle IN ${sql.in(handles)}`
         const byHandle = new Map(rows.map((r) => [r.handle, r.memberId as MemberId]))
+        const strangers = handles.filter((h) => !byHandle.has(h))
+        if (strangers.length > 0 && authorId.startsWith("p_")) {
+          const guests = yield* sql<{ memberId: string; handle: string }>`
+            SELECT b.id AS member_id, a.handle FROM bots b JOIN accounts a ON a.id = b.id
+            JOIN conversations c ON c.id = ${conversationId} AND c.kind IN ('chat', 'room')
+            WHERE a.handle IN ${sql.in(strangers)} AND ${guestAllowed(sql, authorId)}`
+          const allowed = new Map(guests.map((g) => [g.handle, g.memberId as MemberId]))
+          let taken = 0
+          for (const h of strangers) {
+            const id = allowed.get(h)
+            if (id && taken++ < MAX_GUESTS) byHandle.set(h, id)
+          }
+        }
         return tokens.flatMap((t) => {
           const memberId = byHandle.get(t.handle)
           return memberId ? [{ memberId, start: t.start, end: t.end }] : []
@@ -185,7 +209,7 @@ export class MessageService extends Context.Service<
         )
 
       const send = Effect.fn("MessageService.send")(function* (input: SendInput) {
-        yield* conversations.require(input.conversationId, input.authorId)
+        if (!input.guest) yield* conversations.require(input.conversationId, input.authorId)
         const isPerson = input.authorId.startsWith("p_")
 
         // A resend of a message already stored is not a new message: it doesn't count against the rate.
@@ -256,7 +280,7 @@ export class MessageService extends Context.Service<
               const mentions =
                 input.kind === "bot-html" || input.forwarded
                   ? []
-                  : yield* resolveMentions(input.conversationId, input.body)
+                  : yield* resolveMentions(input.conversationId, input.authorId, input.body)
               const id = newId("m") as MessageId
               const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, mentions,
@@ -417,7 +441,7 @@ export class MessageService extends Context.Service<
           if (row.authorId !== actor) return yield* new Forbidden({ message: "Only the author can edit a message" })
           if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           const t = yield* now
-          const mentions = yield* resolveMentions(row.conversationId as ConversationId, body)
+          const mentions = yield* resolveMentions(row.conversationId as ConversationId, actor, body)
           yield* sql
             .withTransaction(
               Effect.gen(function* () {
