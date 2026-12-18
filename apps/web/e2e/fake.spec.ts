@@ -4,7 +4,7 @@ const shot = (page: Page, name: string) => page.screenshot({ path: `test-results
 
 const open = async (page: Page, path = "/") => {
   await page.goto(`/?fake=1#${path}`)
-  await expect(page.getByRole("heading", { name: "Chats" })).toBeVisible()
+  await expect(page.getByRole("navigation", { name: "Chats" })).toBeVisible()
 }
 
 const composer = (page: Page, name: RegExp | string) => page.getByRole("textbox", { name })
@@ -194,7 +194,7 @@ test("mobile: stacked screens with Back and a bottom bar", async ({ page }) => {
   await page.getByRole("link", { name: "Back" }).click()
   await expect(rooms).toBeVisible()
   await page.getByRole("link", { name: "Back to chats" }).click()
-  await expect(page.getByRole("heading", { name: "Chats" })).toBeVisible()
+  await expect(page.getByRole("navigation", { name: "Chats" })).toBeVisible()
   // a one-room Group opens straight into its room
   await page.getByRole("link", { name: /^Alshaikh Family/ }).click()
   await expect(composer(page, "Message #family")).toBeVisible()
@@ -318,6 +318,24 @@ test("the composer styles Markdown as you type and keeps the caret", async ({ pa
   await expect(sent.locator("strong", { hasText: "Ship" }).last()).toBeVisible()
   await expect(sent.getByRole("checkbox", { name: "done" }).last()).toBeChecked()
   await expect(box).toHaveText("")
+})
+
+test("the composer: a redraw while a phone keyboard is still composing a word keeps the word", async ({ page }) => {
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#general/ }).click()
+  const box = composer(page, "Message #general")
+  await box.click()
+  // Android keyboards hold each word in a composition until it's done; the editor reports it only then.
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send("Input.imeSetComposition", { text: "hel", selectionStart: 3, selectionEnd: 3 })
+  // Anything else that redraws the page meanwhile (here a resize; live Bot status does it too).
+  await page.setViewportSize({ width: 1300, height: 860 })
+  await page.waitForTimeout(100)
+  await expect(box).toHaveText("hel")
+  await cdp.send("Input.imeSetComposition", { text: "hello", selectionStart: 5, selectionEnd: 5 })
+  await cdp.send("Input.insertText", { text: "hello" })
+  await expect(box).toHaveText("hello")
+  await expect(page.getByRole("button", { name: "Send" })).toBeEnabled()
 })
 
 const caretIn = (box: ReturnType<typeof composer>) =>
