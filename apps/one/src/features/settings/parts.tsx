@@ -1,4 +1,5 @@
 // Port of apps/web/src/features/settings/list.ts: the shadcn settings card, its rows and Telegram's colored tiles.
+// Group settings and its sheets use the same card and rows.
 import type { ReactNode } from "react"
 import { navigate } from "../../app/nav.ts"
 import { cn, Icon, type IconName } from "../../ui/index.ts"
@@ -37,8 +38,8 @@ export const SettingsGroup = ({
   action,
   children,
 }: {
-  title?: string
-  label?: string
+  title?: string | undefined
+  label?: string | undefined
   hint?: string
   action?: ReactNode
   children: ReactNode
@@ -87,6 +88,8 @@ export const SettingsRow = (o: {
   ariaLabel?: string
   /** Shows a ›: on phones only, or always (a row that opens a dialog). */
   chevron?: boolean | "always"
+  /** Extra classes on the <li> (Group settings' Rooms cards round their own rows). */
+  className?: string
 }) => {
   const cls = cn(
     "flex min-h-12 w-full items-center gap-3 px-3.5 py-2.5 text-start text-sm transition-colors",
@@ -120,7 +123,7 @@ export const SettingsRow = (o: {
   return (
     <li
       aria-label={!o.href && !o.onClick ? o.ariaLabel : undefined}
-      className="border-b border-[var(--rule)] last:border-b-0"
+      className={cn("border-b border-[var(--rule)] last:border-b-0", o.className)}
     >
       {o.href ? (
         <RowLink href={o.href} className={cls} {...(o.ariaLabel ? { "aria-label": o.ariaLabel } : {})}>

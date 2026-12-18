@@ -262,7 +262,15 @@ export const MessageRow = (p: MessageRowProps) => {
           pickable && "cursor-pointer select-none [&>*:not([data-check])]:pointer-events-none",
           picked && "bg-[var(--selected)]",
         )}
-        onClick={pickable ? () => act.toggleSelected(m.id) : undefined}
+        onClick={
+          pickable
+            ? (e) => {
+                // A click inside a portal (the menu's Select) bubbles here through React too: only the row's own count.
+                const row = e.currentTarget as unknown as { contains?: (n: unknown) => boolean }
+                if (!row.contains || row.contains(e.target)) act.toggleSelected(m.id)
+              }
+            : undefined
+        }
       >
         {pickable ? <CheckCircle on={picked} /> : null}
         {/* Telegram: the avatar sits beside the run's last bubble, at its bottom. */}

@@ -1,6 +1,7 @@
 // Native: a Group pushed on the stack. A one-room Group is its room; with 2+ rooms, the rooms list. The header's title
 // (photo and name) opens Group settings, Telegram-style.
 import { Stack, useParams } from "one"
+import { insets, ownTopBar } from "../../../src/app/chrome.ts"
 import { useGroupLoad } from "../../../src/app/loads.ts"
 import { openConversationId } from "../../../src/app/nav.ts"
 import { NotFoundPane } from "../../../src/app/NotFoundPane.tsx"
@@ -22,6 +23,8 @@ export default function GroupRoute() {
     <>
       <Stack.Screen
         options={{
+          // Android: the rooms list's own head (photo, name, members, Back) and the room's top bar replace it.
+          headerShown: !ownTopBar,
           title: view?.group.name ?? "",
           headerTitle: () =>
             view ? (
@@ -39,7 +42,13 @@ export default function GroupRoute() {
             ) : null,
         }}
       />
-      {open ? <ConversationPane conversationId={open} /> : view ? <RoomsSidebar groupId={groupId} /> : null}
+      {open ? (
+        <ConversationPane conversationId={open} />
+      ) : view ? (
+        <div className="flex min-h-0 flex-1 flex-col" style={insets}>
+          <RoomsSidebar groupId={groupId} />
+        </div>
+      ) : null}
     </>
   )
 }

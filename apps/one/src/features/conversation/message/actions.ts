@@ -7,6 +7,7 @@ import { getUi, openSheet, setUi } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSession } from "../../../session/provider.tsx"
 import { useToast } from "../../../ui/index.ts"
+import { replyTo } from "../composer/send.ts"
 import { focusComposer, showMessage } from "./dom.ts"
 
 export type Pane = "main" | "thread"
@@ -31,11 +32,7 @@ export const useMessageActions = () => {
       if (picked) setUi((u) => ({ recentEmoji: pushRecent(u.recentEmoji, emoji) }))
       session.call("messages.react", { messageId: messageId as never, emoji, on }).then(upsert, fail)
     },
-    reply: (m: Message, inThread: boolean) => {
-      const key = replyKey(m, inThread)
-      setUi((u) => ({ replyingTo: { ...u.replyingTo, [key]: m.id } }))
-      focusComposer(inThread ? "thread" : "main")
-    },
+    reply: (m: Message, inThread: boolean) => replyTo(replyKey(m, inThread), m.id),
     openThread: (rootId: string) => openThread(rootId),
     copy: (text: string) =>
       One.Clipboard.setString(text).then(

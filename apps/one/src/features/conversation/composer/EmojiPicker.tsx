@@ -46,7 +46,7 @@ export function EmojiPicker({ recent, onPick }: { recent: ReadonlyArray<string>;
           type="search"
           aria-label={t("emoji.search")}
           placeholder={t("emoji.search")}
-          className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--surface)] px-3 text-sm outline-none focus:border-[var(--accent)]"
+          className="h-9 w-full rounded-md border border-[var(--rule)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)] outline-none focus:border-[var(--accent)]"
           value={query}
           onChange={(e) => setQuery((e.target as unknown as { value: string }).value)}
           // Enter mustn't reach the composer, which would send the draft.

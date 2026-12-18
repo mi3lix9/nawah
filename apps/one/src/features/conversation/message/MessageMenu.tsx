@@ -6,7 +6,8 @@ import { type ReactNode, useState } from "react"
 import { t } from "../../../i18n.ts"
 import { BottomSheet, ContextMenu, type ContextMenuItem, frosted, Icon } from "../../../ui/index.ts"
 import type { MessageActions, Pane } from "./actions.ts"
-import { EmojiPicker } from "./EmojiPicker.tsx"
+import { useUi } from "../../../app/ui.ts"
+import { EmojiPicker } from "../composer/EmojiPicker.tsx"
 import { Glyph, WhoAvatar } from "./parts.tsx"
 
 const QUICK = ["👍", "❤️", "😂", "🔥", "🎉", "👀", "🙏"]
@@ -75,6 +76,7 @@ export const MessageMenu = ({
   /** Native: the reactions or who read it, in a bottom sheet (native menus draw items only). */
   const [sheet, setSheet] = useState<"react" | "readBy" | null>(null)
   const [receipts, setReceipts] = useState<ReadonlyArray<MessageReceipt> | null>(null)
+  const recent = useUi((u) => u.recentEmoji)
   // Who read it shows only in the main flow's menu, on my messages.
   const readBy = !inThread && messageReceipt(store, m.conversationId, m) !== null
   const loadReceipts = () => {
@@ -175,7 +177,7 @@ export const MessageMenu = ({
                   aria-label={t("moreReactions")}
                   className="flex h-80 w-[min(calc(100vw-16px),360px)] flex-col overflow-hidden rounded-2xl"
                 >
-                  <EmojiPicker onPick={(c) => react(c, true)} />
+                  <EmojiPicker recent={recent} onPick={(c) => react(c, true)} />
                 </div>
               ) : (
                 <div className={`rounded-full ${frosted}`}>{quick}</div>
@@ -198,7 +200,7 @@ export const MessageMenu = ({
           ) : (
             <div className="flex h-96 flex-col">
               <div className="flex justify-center">{quick}</div>
-              <EmojiPicker onPick={(c) => react(c, true)} />
+              <EmojiPicker recent={recent} onPick={(c) => react(c, true)} />
             </div>
           )}
         </BottomSheet>

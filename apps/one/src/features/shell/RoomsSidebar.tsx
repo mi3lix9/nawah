@@ -15,7 +15,7 @@ import { isBotMember, type Message as ChatMessage, type RoomWithUnread } from "@
 import { Link, One } from "one"
 import { useEffect, useState } from "react"
 import { useMobile } from "../../app/mobile.ts"
-import { homeHref, navigate, openConversationId, openThread, roomHref, useAppRoute } from "../../app/nav.ts"
+import { back, homeHref, navigate, openConversationId, openThread, roomHref, useAppRoute } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -93,11 +93,11 @@ const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread;
     session.update((s) => markThreadReadLocal(s, rootId))
     session.call("threads.markRead", { rootMessageId: rootId as never }).catch(() => {})
   }
-  // Another room: go there first, then open the thread.
+  // Another room: go there first, then open the thread (on native once the room's push has landed, so the room
+  // mounts and loads under it).
   const open = (m: ChatMessage) => {
-    if (!here) navigate(roomHref(view.group.id, r.room.id))
     markRead(m.id)
-    openThread(m.id)
+    void (here ? Promise.resolve() : navigate(roomHref(view.group.id, r.room.id))).then(() => openThread(m.id))
   }
   const fail = (e: Error) => toast(e.message)
   return (
@@ -325,7 +325,7 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   const settings = () => openSheet({ _tag: "GroupSettings", groupId: view.group.id })
   return (
     <header className="flex shrink-0 items-center gap-1 px-3 pt-3 pb-2 max-md:border-b max-md:border-[var(--rule)] max-md:pb-3">
-      {/* Native: the stack header has Back. */}
+      {/* iOS: the stack header has Back. */}
       {process.env.ONE_PLATFORM === "web" ? (
         <Link href={homeHref} asChild>
           <a
@@ -339,6 +339,8 @@ const GroupHead = ({ view }: { view: GroupView }) => {
             </span>
           </a>
         </Link>
+      ) : process.env.ONE_PLATFORM === "android" ? (
+        <IconButton label={t("common.backToChats")} icon="back" className="-ms-1 h-9 w-9 shrink-0" onClick={() => void back()} />
       ) : null}
       <button
         type="button"

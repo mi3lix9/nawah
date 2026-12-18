@@ -13,16 +13,15 @@ import {
   whoOf,
 } from "@nawah/client"
 import type { Message, ReplyTo } from "@nawah/contracts"
-import type { Dot } from "@nawah/ui/names"
 import type { ReactNode } from "react"
 import { t } from "../../../i18n.ts"
-import { Avatar, Button, cn, Icon } from "../../../ui/index.ts"
+import { Button, cn, Icon } from "../../../ui/index.ts"
+import { WhoAvatar } from "../../shell/avatars.tsx"
+import { hoverSender, leaveSender } from "../MembersPanel.tsx"
 import type { MessageActions } from "./actions.ts"
 
-/** Anyone in the member directory, as an avatar (photos aren't loaded in apps/one yet: initials). */
-export const WhoAvatar = ({ who, size, dot }: { who: Who; size: number; dot?: Dot | null }) => (
-  <Avatar name={who.name} color={who.color} bot={who.bot} size={size} dot={dot ?? null} />
-)
+/** Anyone in the member directory, as an avatar: their photo, or initials while there is none. */
+export { WhoAvatar }
 
 /** A loaded message by id, in a conversation's main flow or an open thread. */
 export const findMessage = (store: Store, messageId: string): Message | undefined => {
@@ -264,7 +263,7 @@ export const ThreadQuote = ({ rootId, store, act }: { rootId: string; store: Sto
   )
 }
 
-/** A sender's photo or name in a Room: a click opens their profile. */
+/** A sender's photo or name in a Room: resting the mouse on it shows their card, a click opens their profile. */
 export const SenderButton = ({
   who,
   act,
@@ -285,6 +284,14 @@ export const SenderButton = ({
     data-sender-open={who.id}
     className={className}
     onClick={() => act.profile(who.id)}
+    // Resting the mouse on a sender shows their card (web; touch opens the profile).
+    {...(process.env.ONE_PLATFORM === "web"
+      ? {
+          onPointerEnter: (e: { clientX: number; clientY: number; pointerType: string }) =>
+            e.pointerType === "mouse" && hoverSender(who.id, e.clientX, e.clientY),
+          onPointerLeave: (e: { pointerType: string }) => e.pointerType === "mouse" && leaveSender(),
+        }
+      : {})}
   >
     {children}
   </button>
@@ -361,7 +368,7 @@ export const DayDivider = ({ label }: { label: string }) => (
   <li role="separator" className="flex items-center gap-3 px-4 py-3">
     <span className="h-px flex-1 bg-[var(--rule)]" />
     {/* Opaque: the chip stays readable on any wallpaper or photo. */}
-    <span className="rounded-md border border-[var(--rule)] bg-[var(--bg)] px-3 py-0.5 text-xs font-medium text-[var(--muted)]">
+    <span className="shrink-0 rounded-md border border-[var(--rule)] bg-[var(--bg)] px-3 py-0.5 text-xs font-medium text-[var(--muted)]">
       {label}
     </span>
     <span className="h-px flex-1 bg-[var(--rule)]" />
@@ -372,7 +379,7 @@ export const DayDivider = ({ label }: { label: string }) => (
 export const UnreadDivider = ({ count }: { count: number }) => (
   <li id="unread-divider" role="separator" className="flex scroll-mt-2 items-center gap-3 px-4 py-2">
     <span className="h-px flex-1 bg-[var(--accent)] opacity-40" />
-    <span className="rounded-md bg-[var(--accent-soft)] px-3 py-0.5 text-xs font-semibold text-[var(--accent)]">
+    <span className="shrink-0 rounded-md bg-[var(--accent-soft)] px-3 py-0.5 text-xs font-semibold text-[var(--accent)]">
       {newMessagesLabel(count)}
     </span>
     <span className="h-px flex-1 bg-[var(--accent)] opacity-40" />

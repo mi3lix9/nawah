@@ -3,8 +3,10 @@
 // chat (`full`). A Bot answers here: each reply carries its turn's steps, approval cards sit in place.
 import { botOwnerId, deletedGone, sameId } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
-import { type ReactNode, useEffect, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
+import { ownTopBar } from "../../app/chrome.ts"
 import { useMobile } from "../../app/mobile.ts"
+import { back } from "../../app/nav.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { threadName } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
@@ -16,7 +18,7 @@ import { messageRows, useTailRows } from "../conversation/MessageList.tsx"
 import { MessageRow } from "../conversation/MessageRow.tsx"
 import { Scroller } from "../conversation/Scroller.tsx"
 import { SelectBar, useSelected } from "../conversation/select.tsx"
-import { isBotThreads } from "../bot/mode.ts"
+import { botOfChat, isBotThreads } from "../bot/mode.ts"
 import { findRoot, loadThread, markThreadRead, useThreadActions } from "./actions.ts"
 import { fitThreadWidth, ThreadEdge } from "./ThreadEdge.tsx"
 import { ClosedBanner, ThreadMenuButton } from "./threads.tsx"
@@ -39,6 +41,9 @@ const useOpenThread = (rootId: string) => {
 /** The rename field, in place of the thread's title. */
 export const RenameForm = ({ rootId, value }: { rootId: string; value: string }) => {
   const act = useThreadActions()
+  // The current name starts selected, so typing replaces it.
+  const ref = useRef<HTMLInputElement | null>(null)
+  useEffect(() => ref.current?.select?.(), [])
   return (
     <form
       className="flex min-w-0 flex-1 items-center gap-1"
@@ -48,6 +53,7 @@ export const RenameForm = ({ rootId, value }: { rootId: string; value: string })
       }}
     >
       <input
+        ref={ref}
         aria-label={t("thread.name")}
         maxLength={120}
         dir="auto"
@@ -133,7 +139,7 @@ export const ThreadPanel = ({
     ) : (
       full.header
     )
-  ) : process.env.ONE_PLATFORM !== "web" && !renameForm ? null : (
+  ) : !ownTopBar && !renameForm ? null : (
     <header className="flex items-center gap-2 border-b border-[var(--rule)] px-4 py-3">
       {renameForm ?? (
         <>
@@ -144,9 +150,13 @@ export const ThreadPanel = ({
         </>
       )}
       <StopButton root={root} talk={talk} />
-      {/* Native: the stack's Back closes it. */}
-      {process.env.ONE_PLATFORM === "web" ? (
-        <IconButton label={isTask ? t("closeTask") : t("closeThread")} icon="close" onClick={close} />
+      {/* iOS: the stack's Back closes it; Android's ✕ pops its screen. */}
+      {ownTopBar ? (
+        <IconButton
+          label={isTask ? t("closeTask") : t("closeThread")}
+          icon="close"
+          onClick={process.env.ONE_PLATFORM === "web" ? close : () => void back()}
+        />
       ) : null}
     </header>
   )
@@ -187,7 +197,14 @@ export const ThreadPanel = ({
 
   const composer = root ? (
     <div className={column ?? "contents"}>
-      <Composer conversationId={root.conversationId} threadRootId={rootId} />
+      <Composer
+        conversationId={root.conversationId}
+        threadRootId={rootId}
+        // A Bot's thread is the conversation: no "Reply in thread".
+        placeholder={
+          botPage ? t("placeholder.botThread", { name: botOfChat(store, root.conversationId)?.bot.displayName ?? "" }) : undefined
+        }
+      />
     </div>
   ) : null
 
@@ -204,7 +221,8 @@ export const ThreadPanel = ({
   return (
     <aside
       aria-label={label}
-      data-pane="thread"
+      // The web shell shows one [data-pane] at a time on a phone (app.css); native has no shell, so none here.
+      {...(process.env.ONE_PLATFORM === "web" ? { "data-pane": "thread" } : {})}
       // A floating card on the end side, like the Members panel (app.css: .thread-card).
       className="thread-card enter-end relative flex min-h-0 shrink-0 flex-col max-md:w-full"
       style={mobile ? { flex: 1 } : { width: shown }}

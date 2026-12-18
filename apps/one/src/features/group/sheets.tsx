@@ -12,7 +12,7 @@ import { BotAvatar, usePhotoByKey } from "../shell/avatars.tsx"
 import { reloadGroup } from "./data.ts"
 import { RoomIconPicker } from "./header.tsx"
 import { appOrigin } from "./origin.ts"
-import { SettingsGroup, SettingsRow } from "./rows.tsx"
+import { SettingsGroup, SettingsRow } from "../settings/parts.tsx"
 
 type Of<T extends Sheet["_tag"]> = Extract<Sheet, { _tag: T }>
 
@@ -141,6 +141,7 @@ const SectionSelect = ({ groupId, value, pick }: { groupId: string; value: strin
         ...(store.groups[groupId]?.sections ?? []).map((sec) => ({ value: sec.id as string, label: sec.name })),
       ]}
       onPick={pick}
+      field
     />
   )
 }
@@ -340,7 +341,13 @@ export const DeleteRoom = ({ s }: { s: Of<"DeleteRoom"> }) => {
     }),
   )
   return (
-    <Confirm body={t("deleteRoomBody", { name: s.name })} icon="trash" action={t("deleteRoom")} busy={busy} onConfirm={run} />
+    <Confirm
+      body={t("deleteRoomBody", { name: s.name })}
+      icon="trash"
+      action={t("deleteRoom")}
+      busy={busy}
+      onConfirm={run}
+    />
   )
 }
 
@@ -379,9 +386,7 @@ export const SectionSettings = ({ s }: { s: Of<"SectionSettings"> }) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
-  const [name, setName] = useState(
-    store.groups[s.groupId]?.sections.find((x) => x.id === s.sectionId)?.name ?? "",
-  )
+  const [name, setName] = useState(store.groups[s.groupId]?.sections.find((x) => x.id === s.sectionId)?.name ?? "")
   const [busy, setBusy] = useState(false)
   const run = (f: () => Promise<unknown>) => {
     if (busy) return

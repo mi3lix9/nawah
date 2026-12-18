@@ -16,8 +16,7 @@ export default function RootLayout() {
       <ToastHost>
         <SessionProvider>
           <Gate>
-            <Stack>
-              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack screenOptions={{ headerShown: true }}>
               <Stack.Screen name="settings/[page]" options={{ title: t("tabs.settings") }} />
             </Stack>
             <SheetHost />

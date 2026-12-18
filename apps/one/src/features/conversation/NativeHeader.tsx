@@ -1,7 +1,8 @@
-// Android/iOS: the conversation's native Stack header (title, the web top bar's sub line, its actions on the right),
+// iOS: the conversation's native Stack header (title, the web top bar's sub line, its actions on the right),
 // plus what the web's header opens in place: the Threads list as a sheet, the search field under the header.
 import { botStateWords, type ConversationView, customOf, presenceOf, presenceWords, runningTurn, sameId } from "@nawah/client"
 import { Stack } from "one"
+import { ownTopBar } from "../../app/chrome.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
@@ -12,7 +13,11 @@ import { useOpenThreadName } from "./Header.tsx"
 import { SearchField } from "./Search.tsx"
 import { focusComposer } from "./composer/send.ts"
 
-export const NativeHeader = ({ view }: { view: ConversationView }) => {
+/** Android draws the web's top bar instead (../../app/chrome.ts): only the native toolbar is hidden. */
+export const NativeHeader = ({ view }: { view: ConversationView }) =>
+  ownTopBar ? <Stack.Screen options={{ headerShown: false }} /> : <IosHeader view={view} />
+
+const IosHeader = ({ view }: { view: ConversationView }) => {
   const session = useSession()
   const toast = useToast()
   const { store } = useSessionState()

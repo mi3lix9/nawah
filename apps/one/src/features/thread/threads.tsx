@@ -114,9 +114,6 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
           <Tab on={closed} label={t("threads.closed")} onClick={() => setPanel({ closed: true })} />
         </div>
         <label className="relative block">
-          <span className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]">
-            <Icon name="search" size={15} />
-          </span>
           <input
             type="search"
             aria-label={t("threads.search")}
@@ -126,9 +123,14 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
             value={query}
             onChange={(e) => setPanel({ query: e.currentTarget.value })}
           />
+          {/* After the field, so native (which paints in document order) draws it on top. */}
+          <span className="pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)]">
+            <Icon name="search" size={15} />
+          </span>
         </label>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-1">
+      {/* flex-auto, not flex-1: in an auto-height popup a 0 basis is 0 tall on native. */}
+      <div className="min-h-0 flex-auto overflow-y-auto p-1">
         {!loaded ? (
           <p role="status" className="p-4 text-sm text-[var(--muted)]">
             {t("common.loading")}

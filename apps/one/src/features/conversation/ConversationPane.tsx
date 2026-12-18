@@ -2,12 +2,14 @@
 // messages over the wallpaper with the "N new messages" divider, typing and pending rows, and the composer. A
 // threads-mode Bot chat shows its Bot page instead. On Android/iOS the header is the native one (NativeHeader).
 import { firstUnread } from "@nawah/client"
-import { useRef } from "react"
+import { type ReactNode, useRef } from "react"
+import { insets, ownTopBar } from "../../app/chrome.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { BotChatHeader, BotThreadsPage, NeedsYouStrip } from "../bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../bot/mode.ts"
 import { Composer } from "./Composer.tsx"
+import { Doodles } from "./Doodles.tsx"
 import { ConversationHeader } from "./Header.tsx"
 import { loadOlder, useOpenConversation } from "./load.ts"
 import { messageRows, useTailRows } from "./MessageList.tsx"
@@ -17,6 +19,17 @@ import { SelectBar, useSelected } from "./select.tsx"
 import { BackPill } from "./topbar.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
+
+/** Native: the chat wallpaper behind the screen (the web's shell paints it), clear of the system bars on Android. */
+const Frame = ({ children }: { children: ReactNode }) =>
+  web ? (
+    children
+  ) : (
+    <div className="chat-wallpaper relative flex min-h-0 flex-1 flex-col" style={insets}>
+      <Doodles />
+      {children}
+    </div>
+  )
 
 /** Scrolling up past the loaded pages loads the next older one, one at a time, until there's none. */
 const useLoadOlder = (conversationId: string) => {
@@ -52,19 +65,20 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
   const bot = view.conversation.kind === "bot-chat" ? botOfChat(store, conversationId) : undefined
   if (isBotThreads(store, conversationId))
     return (
-      <>
+      <Frame>
         <NativeHeader view={view} />
         <BotThreadsPage conversationId={conversationId} />
-      </>
+      </Frame>
     )
   const header = selected ? (
     <SelectBar list={selected} glass />
-  ) : !web ? null : bot ? (
+  ) : !ownTopBar ? null : bot ? (
     <BotChatHeader conversationId={conversationId} back={<BackPill />} />
   ) : (
     <ConversationHeader view={view} />
   )
   return (
+    <Frame>
     <section aria-label={t("conversation")} className="glass-frame flex min-h-0 min-w-0 flex-1 flex-col">
       <NativeHeader view={view} />
       {header}
@@ -99,5 +113,6 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
       />
       <Composer conversationId={conversationId} threadRootId={null} />
     </section>
+    </Frame>
   )
 }

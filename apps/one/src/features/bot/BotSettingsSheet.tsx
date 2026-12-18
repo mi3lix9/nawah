@@ -7,16 +7,24 @@ import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Icon, Select, useToast } from "../../ui/index.ts"
+import { PhotoError, PhotoMenu } from "../group/PhotoMenu.tsx"
 import { BotRunFields, ReplyWhenField, runSetting } from "../new/BotFields.tsx"
+import { loadMePage } from "../settings/data.ts"
+import { photoKey, pickPhoto, putPhoto } from "../settings/photo.ts"
 import { BotAvatar } from "../shell/avatars.tsx"
 
 /** A tiny drawing of each mode: a list of threads, or one run of bubbles. */
 const Illustration = ({ mode }: { mode: ChatMode }) => (
-  <span aria-hidden="true" className="flex h-14 w-full flex-col justify-center gap-1 rounded-md bg-[var(--surface-2)] px-2.5">
+  <span
+    aria-hidden="true"
+    className="flex h-14 w-full flex-col justify-center gap-1 rounded-md bg-[var(--surface-2)] px-2.5"
+  >
     {mode === "threads" ? (
       [0, 1, 2].map((i) => (
         <span key={i} className="flex items-center gap-1.5">
-          <span className={cn("h-2 w-2 shrink-0 rounded-full", i === 0 ? "bg-[var(--accent)]" : "bg-[var(--rule-strong)]")} />
+          <span
+            className={cn("h-2 w-2 shrink-0 rounded-full", i === 0 ? "bg-[var(--accent)]" : "bg-[var(--rule-strong)]")}
+          />
           <span className="h-1.5 rounded-full bg-[var(--rule-strong)]" style={{ width: `${[70, 52, 62][i]}%` }} />
         </span>
       ))
@@ -86,17 +94,6 @@ interface Form {
   readonly model: ModelSelection | null
 }
 
-/** Reloads my Connectors and Bots after a change (web `LoadMePage`), so every Bot header follows. */
-const reloadBots = (session: ReturnType<typeof useSession>) =>
-  Promise.all([session.call("connectors.list", {}), session.call("bots.list", {})]).then(([connectors, bots]) =>
-    session.update((s) => ({
-      ...s,
-      connectors,
-      bots,
-      botStatus: { ...s.botStatus, ...Object.fromEntries(bots.map((x) => [x.bot.id, x.status])) },
-    })),
-  )
-
 const Body = ({ botId }: { botId: string }) => {
   const session = useSession()
   const { store } = useSessionState()
@@ -114,6 +111,7 @@ const Body = ({ botId }: { botId: string }) => {
         }
       : null,
   )
+  const [photoError, setPhotoError] = useState<string | null>(null)
   const connectorId = bot?.connectorId ?? ""
   // What it may always do, and the models its computer offers.
   useEffect(() => {
@@ -131,13 +129,30 @@ const Body = ({ botId }: { botId: string }) => {
   if (!bot || !form) return null
   const rules = store.rules[botId] ?? []
   const set = (patch: Partial<Form>) => setForm((f) => (f ? { ...f, ...patch } : f))
+  // The photo saves at once (web `SetAccountPhoto` with a botId), apart from Save.
+  const setPhoto = (photo: { readonly contentType: "image/jpeg"; readonly data: string } | null) =>
+    session.call("bots.setPhoto", { botId: botId as never, photo: photo as never }).then(
+      (next) => {
+        if (photo) putPhoto(photoKey(next), `data:image/jpeg;base64,${photo.data}`)
+        session.update((s) => ({ ...s, bots: s.bots.map((b) => (b.bot.id === botId ? { ...b, bot: next } : b)) }))
+      },
+      (e: Error) => setPhotoError(e.message),
+    )
+  const pick = async () => {
+    setPhotoError(null)
+    const r = await pickPhoto().catch(() => ({ problem: "notImage" as const }))
+    if (!r) return
+    if ("problem" in r) setPhotoError(t(r.problem === "notImage" ? "wallpaperNotImage" : "wallpaperTooBig"))
+    else await setPhoto({ contentType: "image/jpeg", data: r.data })
+  }
+  const key = photoKey(bot)
   const save = () => {
     if (form.displayName.trim() === "") return
     session.call("bots.update", { botId: botId as never, ...form, displayName: form.displayName.trim() }).then(
       () => {
         openSheet(null)
         toast(t("botSettings.saved"))
-        void reloadBots(session).catch(() => {})
+        void loadMePage(session).catch(() => {})
       },
       (e: Error) => toast(e.message),
     )
@@ -153,12 +168,31 @@ const Body = ({ botId }: { botId: string }) => {
     >
       <div className="flex flex-col gap-5 p-5">
         <div className="flex items-center gap-4">
-          <BotAvatar bot={bot} size={72} alt={t("groupPhoto", { name: bot.displayName })} />
+          <PhotoMenu
+            avatar={<BotAvatar bot={bot} size={72} alt={t("groupPhoto", { name: bot.displayName })} />}
+            pick={() => void pick()}
+            view={key ? () => openSheet({ _tag: "PhotoView", key, name: bot.displayName }) : null}
+            remove={
+              key
+                ? () => {
+                    setPhotoError(null)
+                    void setPhoto(null)
+                  }
+                : null
+            }
+          />
           <label className="flex min-w-0 flex-1 flex-col gap-1.5 text-sm font-medium">
             {t("new.name")}
-            <input maxLength={60} dir="auto" className={fieldClass} value={form.displayName} onChange={(e) => set({ displayName: e.currentTarget.value })} />
+            <input
+              maxLength={60}
+              dir="auto"
+              className={fieldClass}
+              value={form.displayName}
+              onChange={(e) => set({ displayName: e.currentTarget.value })}
+            />
           </label>
         </div>
+        <PhotoError reason={photoError} />
         <ReplyWhenField value={form.replyIn} change={(v) => set({ replyIn: v as ReplyIn })} />
         <ChatModeField value={form.chatMode} change={(chatMode) => set({ chatMode })} />
         <div className="flex flex-col gap-1.5">
@@ -227,7 +261,7 @@ const Body = ({ botId }: { botId: string }) => {
                 () => {
                   openSheet(null)
                   toast(t("botSettings.deleted"))
-                  void reloadBots(session).catch(() => {})
+                  void loadMePage(session).catch(() => {})
                 },
                 (e: Error) => toast(e.message),
               )

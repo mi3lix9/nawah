@@ -2,6 +2,8 @@
 // /settings, which shows Profile beside the list. Native: a pushed screen, its title in the native header.
 import { settingsHref, type SettingsPage } from "../../app/nav.ts"
 import { ScreenTitle } from "../../app/ScreenTitle.tsx"
+import { openSheet } from "../../app/ui.ts"
+import { useEffect } from "react"
 import { type AllKey, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Icon } from "../../ui/index.ts"
@@ -25,6 +27,10 @@ const ABOUT: Partial<Record<SettingsPage, AllKey>> = {
 
 export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
   useMePageLoad()
+  // The old Settings › Status page opens Set a status instead (web App.ts ChangedRoute).
+  useEffect(() => {
+    if (page === "status") openSheet({ _tag: "Status" })
+  }, [page])
   const me = useSessionState().store.me
   const shown = shownOf(page)
   if (!me)

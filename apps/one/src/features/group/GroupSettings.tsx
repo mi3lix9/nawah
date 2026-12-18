@@ -1,7 +1,16 @@
 // Port of apps/web/src/features/group/settings.ts: a compact profile (photo, name with a pen to rename, counts, Add
 // people or Bots) over two tabs. Members ends with Leave Group; Rooms lists rooms by Section, and owner and admins add
 // rooms and Sections, edit and move rooms there. Form state is this sheet's own (the web kept it in `Sheet`).
-import { botDot, botStateWords, type GroupView, isRoomName, orderedRooms, presenceOf, presenceWords, roomNameInput } from "@nawah/client"
+import {
+  botDot,
+  botStateWords,
+  type GroupView,
+  isRoomName,
+  orderedRooms,
+  presenceOf,
+  presenceWords,
+  roomNameInput,
+} from "@nawah/client"
 import { type ConversationMembers, isBotMember } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
 import { Link } from "one"
@@ -16,7 +25,7 @@ import { reloadGroup } from "./data.ts"
 import { RoomGlyph } from "./header.tsx"
 import { pickPhoto } from "./pick.ts"
 import { PhotoError, PhotoMenu } from "./PhotoMenu.tsx"
-import { SettingsGroup, SettingsRow } from "./rows.tsx"
+import { SettingsGroup, SettingsRow } from "../settings/parts.tsx"
 
 type Tab = "members" | "rooms"
 type RoomRow = GroupView["rooms"][number]
@@ -770,12 +779,10 @@ const AddSectionRow = ({
 }) => {
   const session = useSession()
   const name = (value ?? "").trim()
-  if (value === null)
-    return <SettingsRow icon="plus" label={t("addSection")} tone="accent" onClick={() => set("")} />
+  if (value === null) return <SettingsRow icon="plus" label={t("addSection")} tone="accent" onClick={() => set("")} />
   const submit = async () => {
     if (name === "") return
-    if (await save("rooms", () => session.call("groups.createSection", { groupId: groupId as never, name })))
-      set(null)
+    if (await save("rooms", () => session.call("groups.createSection", { groupId: groupId as never, name }))) set(null)
   }
   return (
     <li>
@@ -863,7 +870,14 @@ const Rooms = ({
           ) : (
             rooms.map((r, i) =>
               roomEdit?.roomId === r.room.id ? (
-                <RoomEditRow key={r.room.id} room={r.room} edit={roomEdit} setEdit={setRoomEdit} busy={busy} save={save} />
+                <RoomEditRow
+                  key={r.room.id}
+                  room={r.room}
+                  edit={roomEdit}
+                  setEdit={setRoomEdit}
+                  busy={busy}
+                  save={save}
+                />
               ) : (
                 <RoomLink
                   key={r.room.id}

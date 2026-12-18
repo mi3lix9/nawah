@@ -1,7 +1,7 @@
 // Port of apps/web/src/features/conversation/topbar.ts: the top bar's capsules, the chat title, the thread crumb.
-// Web only in use: native screens get the native Stack header instead (./NativeHeader.tsx).
+// The web and Android use it; iOS screens get the native Stack header instead (./NativeHeader.tsx).
 import type { ReactNode } from "react"
-import { homeHref, navigate } from "../../app/nav.ts"
+import { back, homeHref, navigate } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { cn, Icon } from "../../ui/index.ts"
 
@@ -81,13 +81,13 @@ export const TopBar = ({
   </header>
 )
 
-/** Back to `href` (the chat list unless given), a round capsule of its own on a phone. */
+/** Back to `href` (the chat list unless given), a round capsule of its own on a phone. Native: pops the stack. */
 export const BackPill = ({ href = homeHref }: { href?: string }) => (
   <button
     type="button"
     aria-label={t("common.back")}
     className="glass-pill flex w-12 shrink-0 items-center justify-center md:hidden"
-    onClick={() => void navigate(href)}
+    onClick={() => void (process.env.ONE_PLATFORM === "web" ? navigate(href) : back())}
   >
     <Icon name="back" size={20} />
   </button>

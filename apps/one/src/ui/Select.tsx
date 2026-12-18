@@ -1,4 +1,5 @@
 import { Select as OneSelect } from "one/ui"
+import { cn } from "./cn.ts"
 import { Icon } from "./Icon.tsx"
 
 export interface SelectOption {
@@ -6,23 +7,30 @@ export interface SelectOption {
   readonly label: string
 }
 
-/** shadcn's Select: a trigger drawn like an input with its label above, a list below it. */
+/** shadcn's Select: a trigger drawn like an input with its label above, a list below it. `field`: the taller form-field look (the old web's native `<select>` in Group sheets). */
 export function Select({
   label,
   value,
   options,
   onPick,
+  field,
 }: {
   label: string
   value: string
   options: ReadonlyArray<SelectOption>
   onPick: (value: string) => void
+  field?: boolean
 }) {
   return (
     <OneSelect.Root items={options} value={value} onValueChange={(v) => v !== null && onPick(v)}>
       <div className="flex flex-col gap-1.5 text-sm font-medium">
         <OneSelect.Label>{label}</OneSelect.Label>
-        <OneSelect.Trigger className="flex h-9 w-full items-center justify-between gap-2 rounded-md border border-[var(--rule)] bg-transparent px-3 text-start text-sm font-normal text-[var(--ink)] shadow-xs outline-none transition-[border-color,box-shadow] focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[color-mix(in_srgb,var(--accent)_25%,transparent)] data-[popup-open]:border-[var(--accent)]">
+        <OneSelect.Trigger
+          className={cn(
+            "flex h-9 w-full items-center justify-between gap-2 rounded-md border border-[var(--rule)] bg-transparent px-3 text-start text-sm font-normal text-[var(--ink)] shadow-xs outline-none transition-[border-color,box-shadow] focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[color-mix(in_srgb,var(--accent)_25%,transparent)] data-[popup-open]:border-[var(--accent)]",
+            field && "h-10 border-[var(--rule-strong)] bg-[var(--bg)] text-[15px] font-medium shadow-none",
+          )}
+        >
           <OneSelect.Value className="min-w-0 truncate" />
           <OneSelect.Icon className="flex shrink-0 text-[var(--muted)]">
             <Icon name="chevronDown" size={16} />

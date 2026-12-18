@@ -1,9 +1,11 @@
 // Native tabs: Chats (the home list) and Settings, as the web phone's bottom bar. Icons are the kit's paths, drawn
 // as SVG (the tab bar tints their shape). The Chats header has New (Chat, Group or Bot).
+import { unreadConversations } from "@nawah/client"
 import { paths, type IconName } from "@nawah/ui/iconPaths"
-import { Stack, Tabs } from "one"
+import { Stack, Tabs, usePathname } from "one"
 import { setUi } from "../../src/app/ui.ts"
 import { t } from "../../src/i18n.ts"
+import { useSessionState } from "../../src/session/provider.tsx"
 
 const tabIcon =
   (name: IconName) =>
@@ -25,16 +27,22 @@ const tabIcon =
   )
 
 export default function TabsLayout() {
+  // Android tabs have no header of their own: the root stack's header over the tabs names the focused tab.
+  const settings = usePathname().startsWith("/settings")
+  const unread = unreadConversations(useSessionState().store)
   return (
-    <Tabs>
-      <Tabs.Screen name="index" options={{ title: t("tabs.chats"), tabBarIcon: tabIcon("chat") }}>
+    <>
+      <Stack.Screen options={{ title: settings ? t("tabs.settings") : t("tabs.chats") }}>
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button icon="square.and.pencil" onClick={() => setUi({ newOpen: true })}>
-            {t("newWhat")}
+          <Stack.Toolbar.Button icon="square.and.pencil" hidden={settings} onClick={() => setUi({ newOpen: true })}>
+            {t("newChat")}
           </Stack.Toolbar.Button>
         </Stack.Toolbar>
-      </Tabs.Screen>
-      <Tabs.Screen name="settings" options={{ title: t("tabs.settings"), tabBarIcon: tabIcon("gear") }} />
-    </Tabs>
+      </Stack.Screen>
+      <Tabs>
+        <Tabs.Screen name="index" options={{ title: t("tabs.chats"), tabBarIcon: tabIcon("chat"), ...(unread > 0 ? { tabBarBadge: unread } : {}) }} />
+        <Tabs.Screen name="settings" options={{ title: t("tabs.settings"), tabBarIcon: tabIcon("gear") }} />
+      </Tabs>
+    </>
   )
 }

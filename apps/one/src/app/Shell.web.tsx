@@ -1,10 +1,11 @@
 // Port of apps/web/src/shell/view.ts: the web layout around the routed page (`children`, the main pane).
 // Desktop (≥ 768px): the chat list (or its rail) + a second column (rooms, Settings) in one glass card, the main pane,
 // then the thread and members panels. Phone: the one pane `data-show` names (styles in app.css), plus the bottom bar.
-// Not ported here: the threads-mode Bot chat column and the sender hover card (their features own them).
 import { clsx } from "clsx"
 import { usePathname } from "one"
 import { type CSSProperties, type ReactNode, useState } from "react"
+import { BotThreadsSidebar } from "../features/bot/chat.tsx"
+import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { MembersPanel } from "../features/conversation/MembersPanel.tsx"
 import { SheetHost } from "../features/group/SheetHost.tsx"
 import { SettingsNav } from "../features/settings/SettingsNav.tsx"
@@ -20,13 +21,15 @@ import { setUi, useUi } from "./ui.ts"
 
 /** The chat list's rail: avatars only, centered (8 + 8 + 40 + 8 + 8), Discord's width. */
 export const RAIL_WIDTH = 72
-/** A column beside the rail (rooms, Settings): rail + column = the pinned list's width (desktop). */
+/** A column beside the rail (rooms, Bot threads, Settings): rail + column = the pinned list's width (desktop). */
 const COLUMN = "flex min-h-0 w-64 shrink-0 flex-col md:w-[calc(var(--list-w)-72px)]"
 const MIN_LIST = 260
 const MAX_LIST = 480
 
 /** Which single pane a phone shows (SPEC §10.3: stacked screens). */
-const mobilePane = (route: AppRoute, multiRoom: boolean, thread: boolean) => {
+const mobilePane = (route: AppRoute, multiRoom: boolean, thread: boolean, botThreads: boolean) => {
+  // A threads-mode Bot chat shows its threads, start screen and open thread all in the main pane.
+  if (botThreads) return "main"
   if (thread) return "thread"
   switch (route._tag) {
     case "Home":
@@ -60,6 +63,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
   const group = multiRoomGroup(route, store)
   const open = openConversationId(route, store, mobile)
   const settings = settingsRoute(route)
+  const botThreads = isBotThreads(store, open)
   // On a wide screen the list shrinks to its rail on every page but the list itself, unless kept open.
   const collapsed = !mobile && !(group ? groupListOpen : listPinned) && route._tag !== "Home"
   const plainPage = ["Settings", "SettingsPage", "Me", "Join"].includes(route._tag)
@@ -123,9 +127,9 @@ export const Shell = ({ children }: { children: ReactNode }) => {
   )
 
   return (
-    <div className="chat-wallpaper flex h-full min-h-0 flex-col">
+    <div className="chat-wallpaper flex h-full min-h-0 flex-col overflow-clip">
       <div
-        data-show={mobilePane(route, group !== undefined, threadRootId !== null)}
+        data-show={mobilePane(route, group !== undefined, threadRootId !== null, botThreads)}
         className={clsx("flex min-h-0 flex-1", dragging && "cursor-col-resize select-none")}
       >
         {group
@@ -138,7 +142,18 @@ export const Shell = ({ children }: { children: ReactNode }) => {
                 <RoomsSidebar groupId={group.group.id} />
               </aside>,
             )
-          : settings
+          : botThreads && open
+            ? // A threads-mode Bot chat: its threads beside the rail (desktop; the phone shows them in the main pane).
+              card(
+                <aside
+                  aria-label={t("botChat.threadsOf", { name: botOfChat(store, open)?.bot.displayName ?? "" })}
+                  data-pane="rooms"
+                  className={clsx(COLUMN, "max-md:hidden")}
+                >
+                  <BotThreadsSidebar conversationId={open} />
+                </aside>,
+              )
+            : settings
             ? card(
                 <aside aria-label={t("tabs.settings")} data-pane="rooms" className={clsx(COLUMN, "max-md:bg-[var(--bg)]")}>
                   <SettingsNav />
@@ -161,7 +176,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
             </div>
           ) : null}
         </main>
-        {threadRootId ? <ThreadPanel rootId={threadRootId} /> : null}
+        {threadRootId && !botThreads ? <ThreadPanel rootId={threadRootId} /> : null}
         {open ? <MembersPanel conversationId={open} /> : null}
       </div>
       <SheetHost />

@@ -151,9 +151,6 @@ export const SearchField = ({ conversationId, label }: { conversationId: string;
             if (first) go(first)
           }}
         >
-          <span className="pointer-events-none absolute inset-y-0 start-3 flex items-center text-[var(--muted)]">
-            <Icon name="search" size={15} />
-          </span>
           <input
             type="search"
             aria-label={label}
@@ -171,6 +168,10 @@ export const SearchField = ({ conversationId, label }: { conversationId: string;
               setUi({ search: { conversationId, query: e.currentTarget.value, results: null, open: true } })
             }
           />
+          {/* After the field, so native (which paints in document order) draws it on top. */}
+          <span className="pointer-events-none absolute inset-y-0 start-3 flex items-center text-[var(--muted)]">
+            <Icon name="search" size={15} />
+          </span>
         </form>
         {showing ? (
           <div

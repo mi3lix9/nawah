@@ -16,6 +16,7 @@ import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Avatar, Button, cn, Icon, IconButton, Select, Sheet, useToast } from "../../ui/index.ts"
+import { loadMePage } from "../settings/data.ts"
 import { BotRunFields, ReplyWhenField, runSetting } from "./BotFields.tsx"
 
 type Kind = "chat" | "group" | "bot"
@@ -203,6 +204,7 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
       .then((b) => session.call("bots.openChat", { botId: b.id }))
       .then((c) => {
         close()
+        void loadMePage(session).catch(() => {})
         void navigate(conversationHref(c.id))
       })
       .catch(failed)

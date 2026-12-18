@@ -4,6 +4,7 @@
 import { botStateWords, lastActiveRoot, pendingApprovalsFor, rowTime, runningTurn, sameId, type Store } from "@nawah/client"
 import type { BotWithStatus } from "@nawah/contracts"
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react"
+import { ownTopBar } from "../../app/chrome.ts"
 import { useMobile } from "../../app/mobile.ts"
 import { threadName } from "../../app/select.ts"
 import { getUi, openSheet, setUi, useUi } from "../../app/ui.ts"
@@ -463,7 +464,7 @@ const StartScreen = ({ conversationId, bot: b }: { conversationId: string; bot: 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Phone: the same top bar as any chat, since the threads pane is hidden there. */}
-      {process.env.ONE_PLATFORM === "web" ? (
+      {ownTopBar ? (
         <div className="md:hidden">
           <BotChatHeader conversationId={conversationId} back={<BackPill />} drawer={hasThreads && composing} />
         </div>
@@ -536,7 +537,7 @@ export const BotThreadsPage = ({ conversationId }: { conversationId: string }) =
     <section aria-label={t("conversation")} data-bot-chat="threads" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <NeedsYouStrip bot={b} />
       {rootId ? (
-        <ThreadPanel rootId={rootId} full={{ header: process.env.ONE_PLATFORM === "web" ? <ThreadHeader bot={b} rootId={rootId} /> : null }} />
+        <ThreadPanel rootId={rootId} full={{ header: ownTopBar ? <ThreadHeader bot={b} rootId={rootId} /> : null }} />
       ) : (
         <StartScreen conversationId={conversationId} bot={b} />
       )}
