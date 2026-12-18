@@ -1,7 +1,7 @@
 // Port of ConversationHeader (apps/web/src/features/conversation/view.ts) and MembersButton (members.ts): a room's,
 // a one-room Group's or a person's top bar. A Bot chat's is BotChatHeader (features/bot/chat.tsx).
 import { customOf, type ConversationView, presenceOf, presenceWords, sameId } from "@nawah/client"
-import { useMobile } from "../../app/mobile.ts"
+import { useMembersFit } from "./MembersPanel.tsx"
 import { groupHref } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
@@ -25,8 +25,8 @@ export const useOpenThreadName = () => {
 
 /** The top bar's Members toggle (a Room's), with the head count so it says something before it's opened. */
 export const MembersButton = ({ view }: { view: ConversationView }) => {
-  const mobile = useMobile()
-  const open = useUi((u) => (mobile ? u.membersPeek : u.membersOpen && u.threadRootId === null))
+  const fit = useMembersFit()
+  const open = useUi((u) => (!fit ? u.membersPeek : u.membersOpen && u.threadRootId === null))
   if (view.conversation.kind !== "room") return null
   const count = view.members.people.length + view.members.bots.length
   return (
@@ -41,7 +41,7 @@ export const MembersButton = ({ view }: { view: ConversationView }) => {
       )}
       onClick={() =>
         setUi((u) =>
-          mobile
+          !fit
             ? { membersPeek: !u.membersPeek, memberCard: null }
             : {
                 membersOpen: u.threadRootId !== null || !u.membersOpen,

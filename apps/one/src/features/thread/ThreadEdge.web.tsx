@@ -2,12 +2,14 @@
 // DraggedThreadEdge and NudgedThreadEdge (apps/web/src/app/App.ts).
 import { useState } from "react"
 import { dir } from "../../app/appearance.ts"
+import { besideMain } from "../../app/panes"
 import { setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { cn } from "../../ui/index.ts"
 
-/** At least 320 px, at most what leaves the main pane 360 px beside the list's rail. */
-export const fitThreadWidth = (width: number) => Math.round(Math.max(320, Math.min(width, innerWidth - 72 - 360)))
+/** At least 320 px, at most what leaves the main pane 360 px beside the panes shown before it. */
+export const fitThreadWidth = (width: number) =>
+  Math.round(Math.max(320, Math.min(width, innerWidth - besideMain() - 360)))
 
 export const ThreadEdge = ({ width }: { width: number }) => {
   const [drag, setDrag] = useState<{ x: number; width: number } | null>(null)
