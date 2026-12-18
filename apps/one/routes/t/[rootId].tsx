@@ -1,15 +1,8 @@
 import { useParams } from "one"
-import { ScreenTitle } from "../../src/app/ScreenTitle.tsx"
-import { ThreadPanel } from "../../src/features/thread/ThreadPanel.tsx"
-import { t } from "../../src/i18n.ts"
+import { ThreadScreen } from "../../src/features/thread/ThreadScreen.tsx"
 
 // Native pushes a thread as its own screen (`openThread`); the web shows threads in the shell's side panel.
 export default function ThreadRoute() {
   const rootId = useParams<{ rootId: string }>().rootId ?? ""
-  return (
-    <>
-      <ScreenTitle title={t("title.thread")} />
-      <ThreadPanel rootId={rootId} />
-    </>
-  )
+  return <ThreadScreen rootId={rootId} />
 }

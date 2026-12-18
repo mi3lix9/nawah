@@ -5,11 +5,10 @@ import { openConversationId } from "../../../src/app/nav.ts"
 import { NotFoundPane } from "../../../src/app/NotFoundPane.tsx"
 import { ScreenTitle } from "../../../src/app/ScreenTitle.tsx"
 import { ConversationPane } from "../../../src/features/conversation/ConversationPane.tsx"
-import { RoomsSidebar } from "../../../src/features/shell/RoomsSidebar.tsx"
 import { useSessionState } from "../../../src/session/provider.tsx"
 
-// A Group: its one room, or its first room on a wide screen; a phone with 2+ rooms shows the rooms list (on the web
-// the shell's rooms pane, on native this screen).
+// Web: a Group is its one room, or its first room on a wide screen; a phone with 2+ rooms shows the shell's rooms
+// pane. Native is index.native.tsx.
 export default function GroupRoute() {
   const groupId = useParams<{ groupId: string }>().groupId ?? ""
   const { missing } = useGroupLoad(groupId)
@@ -21,11 +20,7 @@ export default function GroupRoute() {
   return (
     <>
       <ScreenTitle title={view?.group.name ?? ""} />
-      {open ? (
-        <ConversationPane conversationId={open} />
-      ) : view && process.env.ONE_PLATFORM !== "web" ? (
-        <RoomsSidebar groupId={groupId} />
-      ) : null}
+      {open ? <ConversationPane conversationId={open} /> : null}
     </>
   )
 }

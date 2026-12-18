@@ -34,7 +34,7 @@ export function ContextMenu({
   return (
     <OneContextMenu.Root {...(open === undefined ? {} : { open })} {...(onOpenChange ? { onOpenChange: (o: boolean) => onOpenChange(o) } : {})}>
       <OneContextMenu.Trigger className={className}>{children}</OneContextMenu.Trigger>
-      <OneContextMenu.Popup aria-label={label} className={cn(menuPopupClass, above != null && "overflow-visible")}>
+      <OneContextMenu.Popup aria-label={label} className={cn(menuPopupClass, above != null && "overflow-visible!")}>
         {above}
         {header}
         {menuItems(items, onPick)}

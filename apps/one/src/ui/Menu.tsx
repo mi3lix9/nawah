@@ -14,6 +14,8 @@ export interface MenuItem {
   readonly href?: string
   /** A rule above it, starting a new group. */
   readonly separated?: boolean
+  /** A small muted heading above it (after the rule), naming the items that follow ("Move to Section"). */
+  readonly heading?: string
 }
 
 /** A frosted surface, like Telegram's menus: the chat shows through, blurred. */
@@ -32,6 +34,11 @@ const itemClass = (i: MenuItem) =>
 export function menuItems(items: ReadonlyArray<MenuItem>, onPick: (value: string) => void): ReactNode {
   return items.map((i) => [
     i.separated ? <OneMenu.Separator key={`${i.value}-sep`} className="-mx-1 my-1 h-px bg-[var(--rule)]" /> : null,
+    i.heading ? (
+      <div key={`${i.value}-head`} role="presentation" className="px-2 pt-1 pb-1 text-xs font-medium text-[var(--muted)]">
+        {i.heading}
+      </div>
+    ) : null,
     <OneMenu.Item
       key={i.value}
       label={i.label}

@@ -4,6 +4,7 @@ import "../src/styles/app.css"
 import { Stack } from "one"
 import { useAppearance } from "../src/app/appearance.ts"
 import { Gate } from "../src/app/Gate.tsx"
+import { ToastHost } from "../src/ui/index.ts"
 import { SheetHost } from "../src/features/group/SheetHost.tsx"
 import { t } from "../src/i18n.ts"
 import { SessionProvider } from "../src/session/provider.tsx"
@@ -12,15 +13,17 @@ export default function RootLayout() {
   const { attrs, vars, scheme } = useAppearance()
   return (
     <div {...attrs} className="flex h-full flex-1 flex-col" style={{ ...vars, colorScheme: scheme }}>
-      <SessionProvider>
-        <Gate>
-          <Stack>
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-            <Stack.Screen name="settings/[page]" options={{ title: t("tabs.settings") }} />
-          </Stack>
-          <SheetHost />
-        </Gate>
-      </SessionProvider>
+      <ToastHost>
+        <SessionProvider>
+          <Gate>
+            <Stack>
+              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+              <Stack.Screen name="settings/[page]" options={{ title: t("tabs.settings") }} />
+            </Stack>
+            <SheetHost />
+          </Gate>
+        </SessionProvider>
+      </ToastHost>
     </div>
   )
 }

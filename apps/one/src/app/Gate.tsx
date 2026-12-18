@@ -1,6 +1,6 @@
 // Signed out, every route shows the auth screen (as the web does); the URL stays, so it opens after sign-in.
 import type { ReactNode } from "react"
-import { AuthView } from "../features/auth/AuthView.tsx"
+import { AuthView, SignedIn } from "../features/auth/AuthView.tsx"
 import { t } from "../i18n.ts"
 import { useAuth } from "../session/provider.tsx"
 
@@ -13,5 +13,5 @@ export const Gate = ({ children }: { children: ReactNode }) => {
       </div>
     )
   if (boot === "signed-out") return <AuthView />
-  return children
+  return <SignedIn>{children}</SignedIn>
 }

@@ -10,6 +10,7 @@ import { router, Slot, usePathname } from "one"
 import { useEffect } from "react"
 import { useAppearance } from "../src/app/appearance.ts"
 import { Gate } from "../src/app/Gate.tsx"
+import { ToastHost } from "../src/ui/index.ts"
 import { Shell } from "../src/app/Shell.web.tsx"
 import { SessionProvider } from "../src/session/provider.tsx"
 
@@ -30,18 +31,20 @@ export default function RootLayout() {
         <title>Nawah</title>
       </head>
       <body>
-        <SessionProvider>
-          {/* The component kit's gallery stands alone. */}
-          {pathname === "/kit" ? (
-            <Slot />
-          ) : (
-            <Gate>
-              <Shell>
-                <Slot />
-              </Shell>
-            </Gate>
-          )}
-        </SessionProvider>
+        <ToastHost>
+          <SessionProvider>
+            {/* The component kit's gallery stands alone. */}
+            {pathname === "/kit" ? (
+              <Slot />
+            ) : (
+              <Gate>
+                <Shell>
+                  <Slot />
+                </Shell>
+              </Gate>
+            )}
+          </SessionProvider>
+        </ToastHost>
       </body>
     </html>
   )

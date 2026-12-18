@@ -1,0 +1,157 @@
+// What an open conversation does, from apps/web/src/app/App.ts (OpenConversation, LoadedConversation, readOpen,
+// settleUnread, LoadedOlder): load it, keep it read while it's open, and remember where "N new messages" starts.
+import { markConversationRead, needsOlder, type Store, UNREAD_PAGES, unknownApprovals, withLoaded } from "@nawah/client"
+import type { Message as ChatMessage } from "@nawah/contracts"
+import { router } from "one"
+import { useEffect, useRef, useState } from "react"
+import { roomHref, useAppRoute } from "../../app/nav.ts"
+import { setUi } from "../../app/ui.ts"
+import type { Session } from "../../session/session.ts"
+import { useSession, useSessionState } from "../../session/provider.tsx"
+import { scrollToUnread } from "./reveal.ts"
+
+/** Messages a page (the web's). */
+const PAGE = 100
+
+/** The read mark as it was when I opened the conversation, for the "N new messages" divider. */
+export interface Unread {
+  readonly seq: number
+  /** The newest seq loaded when I opened it; later messages don't count as new. */
+  readonly until: number
+}
+
+/** Merges an older page into the conversation's main flow. */
+const mergeOlder = (s: Store, conversationId: string, page: ReadonlyArray<ChatMessage>): Store => {
+  const list = s.messages[conversationId] ?? []
+  const merged = [...page.filter((m) => !list.some((x) => x.id === m.id)), ...list].sort((a, b) => a.seq - b.seq)
+  return { ...s, messages: { ...s.messages, [conversationId]: merged } }
+}
+
+/** An older page before `beforeSeq`; resolves to how many arrived (0: nothing older). */
+export const loadOlder = (session: Session, conversationId: string, beforeSeq: number) =>
+  session
+    .call("messages.list", { conversationId: conversationId as never, beforeSeq, limit: PAGE })
+    .then((page) => (session.update((s) => mergeOlder(s, conversationId, page)), page.length))
+
+/** Older pages until `seq` is loaded (at most 10 pages, 1,000 messages). */
+export const loadUntil = async (session: Session, conversationId: string, seq: number) => {
+  for (let i = 0; i < 10; i++) {
+    const before = session.getState().store.messages[conversationId]?.[0]?.seq ?? Number.MAX_SAFE_INTEGER
+    if (before <= seq) return
+    if ((await loadOlder(session, conversationId, before)) === 0) return
+  }
+}
+
+/** Approval cards of my Bots the store doesn't have: only the owner can read one. */
+export const loadApprovals = (session: Session, messages: ReadonlyArray<ChatMessage>) => {
+  const ids = unknownApprovals(session.getState().store, messages)
+  if (ids.length === 0) return
+  void Promise.all(ids.map((id) => session.call("approvals.get", { approvalId: id as never }).catch(() => null))).then(
+    (found) =>
+      session.update((s) => ({
+        ...s,
+        approvals: { ...Object.fromEntries(found.flatMap((a) => (a ? [[a.id, a]] : []))), ...s.approvals },
+      })),
+  )
+}
+
+/**
+ * Opens `conversationId`: loads it (every visit, so a reconnect or a stale cache heals), tells the session it's on
+ * screen, marks it read as messages arrive, and returns the unread mark as it was when opened. A Room opened by its
+ * conversation id moves to its Room URL; an id I can't see shows Not found.
+ */
+export const useOpenConversation = (conversationId: string): Unread | null => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const route = useAppRoute()
+  const [unread, setUnread] = useState<Unread | null>(null)
+  const settle = useRef({ pages: 0, loading: false, scrolled: false })
+
+  // The visit starts over for another conversation.
+  useEffect(() => {
+    setUnread(null)
+    settle.current = { pages: 0, loading: false, scrolled: false }
+    session.setOpenConversation(conversationId)
+    return () => session.setOpenConversation(null)
+  }, [session, conversationId])
+
+  useEffect(() => {
+    let live = true
+    setUi((u) => (u.missing === conversationId ? { missing: null } : {}))
+    Promise.all([
+      session.call("conversations.get", { conversationId: conversationId as never }),
+      session.call("messages.list", { conversationId: conversationId as never, beforeSeq: null, limit: PAGE }),
+    ]).then(
+      ([view, messages]) => {
+        if (!live) return
+        session.update((s) => withLoaded(s, conversationId, view, messages))
+        loadApprovals(session, messages)
+        const last = messages.at(-1)?.seq
+        if (last !== undefined)
+          session.call("conversations.markDelivered", { marks: [{ conversationId, seq: last }] as never }).catch(() => {})
+        const c = view.conversation
+        if (route._tag === "Conversation" && c.kind === "room" && c.groupId && c.roomId)
+          void router.replace(roomHref(c.groupId, c.roomId))
+        // Messages missed while offline sit past `until`: count them as new.
+        if (last !== undefined) setUnread((u) => (u && u.until < last && u.seq < last ? { ...u, until: last } : u))
+      },
+      (e: { _tag?: string }) => {
+        if (live && (e._tag === "NotFound" || e._tag === "Forbidden")) setUi({ missing: conversationId })
+      },
+    )
+    return () => {
+      live = false
+    }
+    // The route only matters for the redirect on the first load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, conversationId])
+
+  // readOpen: keep the first mark of the visit, then clear the mark here and on the server.
+  const view = store.conversations[conversationId]
+  const list = store.messages[conversationId]
+  const last = list?.at(-1)?.seq ?? 0
+  useEffect(() => {
+    if (!view || !list) return
+    if (unread === null) {
+      setUnread({ seq: view.lastReadSeq, until: last })
+      return
+    }
+    const s = session.getState().store
+    const row = s.home.find(
+      (r) =>
+        (r.type === "conversation" && r.conversation.id === conversationId && r.unread) ||
+        (r.type === "group" && (r.singleRoomConversationId === conversationId || r.unreadRooms > 0)),
+    )
+    const known = s.conversations[conversationId]?.lastReadSeq ?? 0
+    session.update((x) => markConversationRead(x, conversationId, last))
+    if (last > known || row)
+      session.call("conversations.markRead", { conversationId: conversationId as never, seq: last }).catch(() => {})
+  }, [session, conversationId, view !== undefined, list !== undefined, last, unread === null])
+
+  // settleUnread: load older pages to reach the first unread (at most UNREAD_PAGES), then scroll to it once.
+  useEffect(() => {
+    const st = settle.current
+    if (!unread || !list || st.scrolled || st.loading) return
+    if (needsOlder(list, unread.seq) && st.pages < UNREAD_PAGES) {
+      st.loading = true
+      st.pages++
+      loadOlder(session, conversationId, list[0]!.seq).then(
+        (n) => {
+          st.loading = false
+          // An empty page means there's nothing older: stop looking.
+          if (n === 0) st.pages = UNREAD_PAGES
+          setUnread((u) => (u ? { ...u } : u))
+        },
+        () => {
+          st.loading = false
+          st.pages = UNREAD_PAGES
+        },
+      )
+      return
+    }
+    st.scrolled = true
+    scrollToUnread()
+  }, [session, conversationId, unread, list])
+
+  return unread
+}

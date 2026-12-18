@@ -43,6 +43,8 @@ export interface Ui {
   readonly missing: string | null
   /** The New dialog (Chat, Group or Bot). */
   readonly newOpen: boolean
+  /** The New dialog's tab; set it with `newOpen` to open on another tab. */
+  readonly newKind: "chat" | "group" | "bot"
   /** Composer drafts by key: a conversation id, or `t:<rootId>` for a thread. */
   readonly drafts: Readonly<Record<string, string>>
   /** The open thread's root message (desktop: the thread panel; native: the pushed thread screen). */
@@ -64,6 +66,53 @@ export interface Ui {
   readonly chatTheme: NawahTheme
   /** This device's wallpaper photo (a JPEG data URL), shown instead of the theme's wallpaper. */
   readonly wallpaperImage: string | null
+  /** The header's Threads list: which conversation, the Active/Closed tab, the search. */
+  readonly threadsPanel: { readonly conversationId: string; readonly closed: boolean; readonly query: string } | null
+  /** Renaming the open thread: the name so far. */
+  readonly threadRename: string | null
+  /** Writing a new thread's first message in this conversation (Threads › New thread, or a Bot chat on a phone). */
+  readonly startingThread: string | null
+  /** Search in the top bar: where, the words, the results (null while searching), whether they show. */
+  readonly search: {
+    readonly conversationId: string
+    readonly query: string
+    readonly results: ReadonlyArray<import("@nawah/contracts").Message> | null
+    readonly open: boolean
+  } | null
+  /** A Bot chat's threads search, and its phone drawer. */
+  readonly botThreadsQuery: string
+  readonly botDrawer: boolean
+  /** The thread side panel's width (desktop), kept on this device. */
+  readonly threadWidth: number
+  /** The message each composer replies to, by draft key (a conversation id, or `t:<rootId>`). */
+  readonly replyingTo: Readonly<Record<string, string>>
+  /** The message being edited in place, and its text so far. */
+  readonly editing: { readonly messageId: string; readonly body: string } | null
+  /** The new account's name while its celebration plays (right after sign-up), else null. */
+  readonly celebrate: string | null
+  /** Sends not confirmed yet, by clientId (shown as pending rows; `failed` offers Retry). See composer/send.ts. */
+  readonly pending: Readonly<Record<string, Pending>>
+  /** The thread composer's "Also send to room". */
+  readonly alsoSendToRoom: boolean
+  /** The draft key whose composer is the full (expanded) editor. */
+  readonly fullEditor: string | null
+  /** Ask a composer to take focus: bump `n` (Reply, New thread, Mention). */
+  readonly composerFocus: { readonly key: string; readonly n: number } | null
+  /** The member card: from the members panel (`y` of the row) or a sender hover (`x` set). */
+  readonly memberCard: { readonly id: string; readonly y: number; readonly x?: number } | null
+  /** The members panel over the page when it doesn't fit docked. */
+  readonly membersPeek: boolean
+}
+
+/** A message sent here that the server hasn't confirmed (web `Pending`). */
+export interface Pending {
+  readonly clientId: string
+  readonly conversationId: string
+  readonly body: string
+  readonly threadRootId: string | null
+  readonly alsoSentToRoom: boolean
+  readonly replyToId: string | null
+  readonly failed: boolean
 }
 
 const themePref = readPref("theme")
@@ -73,6 +122,7 @@ let state: Ui = {
   sheet: null,
   missing: null,
   newOpen: false,
+  newKind: "chat",
   drafts: {},
   threadRootId: null,
   selecting: null,
@@ -84,11 +134,28 @@ let state: Ui = {
   theme: themePref === "light" || themePref === "dark" ? themePref : "system",
   chatTheme: Option.getOrElse(parseTheme(readPref("chatTheme") ?? ""), () => DEFAULT_THEME),
   wallpaperImage: wallpaperPref?.startsWith("data:image/") ? wallpaperPref : null,
+  threadsPanel: null,
+  threadRename: null,
+  startingThread: null,
+  search: null,
+  botThreadsQuery: "",
+  botDrawer: false,
+  threadWidth: Number(readPref("threadWidth")) || 380,
+  replyingTo: {},
+  editing: null,
+  celebrate: null,
+  pending: {},
+  alsoSendToRoom: false,
+  fullEditor: null,
+  composerFocus: null,
+  memberCard: null,
+  membersPeek: false,
 }
 
 /** Fields kept on this device, with their localStorage key and encoding. */
 const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => string | null] } = {
   listWidth: ["listWidth", String],
+  threadWidth: ["threadWidth", String],
   listPinned: ["listPinned", (v) => (v ? "1" : "0")],
   membersOpen: ["membersOpen", (v) => (v ? "1" : "0")],
   recentEmoji: ["emoji.recent", (v) => JSON.stringify(v)],

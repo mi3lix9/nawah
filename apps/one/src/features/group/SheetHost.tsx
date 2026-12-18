@@ -1,15 +1,192 @@
-// Port of apps/web/src/features/group/sheets.ts (SheetView): presents `ui.sheet` (and the New dialog) through the
-// src/ui overlays, which open as native sheets on Android/iOS. Each case is a placeholder until its feature lands.
-import { Placeholder } from "../../app/Placeholder.tsx"
-import { useUi } from "../../app/ui.ts"
+// Port of apps/web/src/features/group/sheets.ts (SheetView): frames `ui.sheet` in the app's Sheet (a native sheet on
+// Android/iOS) with its header, and draws its body. Bodies owned by other features take no props and read `ui.sheet`.
+import { useWindowSize } from "one"
+import { openSheet, type Sheet as SheetT, useUi } from "../../app/ui.ts"
+import { t } from "../../i18n.ts"
+import { useSessionState } from "../../session/provider.tsx"
+import { cn, Icon, IconButton, Sheet } from "../../ui/index.ts"
+import { BotSettingsSheet } from "../bot/BotSettingsSheet.tsx"
+import { HtmlPageSheet } from "../bot/message/HtmlPageSheet.tsx"
+import { DeleteMessagesSheet, ForwardSheet } from "../conversation/select/ForwardSheet.tsx"
 import { NewDialog } from "../new/NewDialog.tsx"
+import { ProfileSheet } from "../profile/ProfileSheet.tsx"
+import { ChangePasswordSheet } from "../settings/ChangePasswordSheet.tsx"
+import { StatusSheet } from "../status/StatusSheet.tsx"
+import { DeleteThreadSheet } from "../thread/DeleteThreadSheet.tsx"
+import { GroupSettings } from "./GroupSettings.tsx"
+import {
+  AddMembers,
+  AddRoom,
+  ConfirmRevoke,
+  DeleteRoom,
+  PhotoView,
+  RemoveMember,
+  RoomSettings,
+  SectionSettings,
+} from "./sheets.tsx"
+
+const close = () => openSheet(null)
+
+const titleOf = (s: SheetT, roomName: string) => {
+  switch (s._tag) {
+    case "RoomSettings":
+      return `#${roomName}`
+    case "SectionSettings":
+      return s.sectionId === null ? t("newSection") : t("section")
+    case "Status":
+      return t("setStatus")
+    case "AddMembers":
+      return t("addMembers")
+    case "AddRoom":
+      return t("group.addRoom")
+    case "GroupSettings":
+      return t("settings.title")
+    case "ConfirmRevoke":
+      return t("me.revokeTitle", { name: s.name })
+    case "DeleteThread":
+      return t("threads.delete")
+    case "ChangePassword":
+      return t("mySettings.changePassword")
+    case "PhotoView":
+      return s.name
+    case "HtmlPage":
+      return s.title
+    case "Profile":
+      return t("profile.title")
+    case "DeleteMessages":
+      return t("select.deleteTitle", { count: s.ids.length })
+    case "Forward":
+      return t("select.forwardTo")
+    case "DeleteRoom":
+      return t("deleteRoom")
+    case "RemoveMember":
+      return t("members.remove")
+    case "BotSettings":
+      return t("title.botSettings")
+  }
+}
+
+const Body = ({ s }: { s: SheetT }) => {
+  switch (s._tag) {
+    case "Status":
+      return <StatusSheet />
+    case "DeleteThread":
+      return <DeleteThreadSheet />
+    case "DeleteMessages":
+      return <DeleteMessagesSheet />
+    case "Forward":
+      return <ForwardSheet />
+    case "ChangePassword":
+      return <ChangePasswordSheet />
+    case "HtmlPage":
+      return <HtmlPageSheet />
+    case "BotSettings":
+      return <BotSettingsSheet />
+    case "PhotoView":
+      return <PhotoView s={s} />
+    case "Profile":
+      return <ProfileSheet key={s.id} id={s.id} />
+    case "ConfirmRevoke":
+      return <ConfirmRevoke s={s} />
+    case "AddMembers":
+      return <AddMembers s={s} />
+    case "RoomSettings":
+      return <RoomSettings key={s.roomId} s={s} />
+    case "SectionSettings":
+      return <SectionSettings key={s.sectionId ?? "new"} s={s} />
+    case "DeleteRoom":
+      return <DeleteRoom s={s} />
+    case "RemoveMember":
+      return <RemoveMember s={s} />
+    case "AddRoom":
+      return <AddRoom s={s} />
+    case "GroupSettings":
+      return <GroupSettings key={s.groupId} groupId={s.groupId} tab={s.tab} />
+  }
+}
+
+/** `full`: on a phone the sheet is a screen, so Close becomes a Back arrow at the start, like a native header.
+ *  `back`: a Back arrow before the title, to the sheet this one was opened from; on a full phone screen it is the only arrow. */
+const Header = ({ title, full, back }: { title: string; full: boolean; back: (() => void) | null }) => {
+  const phone = useWindowSize().width < 768
+  return (
+    <header
+      className={cn(
+        "flex items-center justify-between border-b border-[var(--rule)] px-5 py-3",
+        back && "gap-2 ps-2",
+        full &&
+          "max-md:sticky max-md:top-0 max-md:z-10 max-md:justify-start max-md:gap-2 max-md:bg-[var(--bg)] max-md:px-2",
+      )}
+    >
+      {back ? <IconButton label={t("common.back")} icon="back" className="rtl:-scale-x-100" onClick={back} /> : null}
+      <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">{title}</h2>
+      {full ? (
+        <button
+          type="button"
+          aria-label={t("common.close")}
+          className={cn(
+            "inline-flex h-9 w-9 items-center justify-center rounded-md text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)] max-md:order-first",
+            back && "max-md:hidden",
+          )}
+          onClick={close}
+        >
+          {phone ? <Icon name="back" size={22} className="rtl:-scale-x-100" /> : <Icon name="close" size={20} />}
+        </button>
+      ) : (
+        <IconButton label={t("common.close")} icon="close" onClick={close} />
+      )}
+    </header>
+  )
+}
+
+/** Room and section editors opened from Group settings go back to it; opened elsewhere, Back closes them. */
+const backOf = (s: SheetT) =>
+  (s._tag === "RoomSettings" || s._tag === "SectionSettings") && s.fromGroup
+    ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "rooms" })
+    : null
 
 export const SheetHost = () => {
-  const sheet = useUi((u) => u.sheet)
+  const s = useUi((u) => u.sheet)
   const newOpen = useUi((u) => u.newOpen)
+  const { store } = useSessionState()
+  const roomName =
+    s?._tag === "RoomSettings"
+      ? (store.groups[s.groupId]?.rooms.find((r) => r.room.id === s.roomId)?.room.name ?? "")
+      : ""
+  const full =
+    s?._tag === "GroupSettings" || s?._tag === "HtmlPage" || s?._tag === "RoomSettings" || s?._tag === "SectionSettings"
   return (
     <>
-      {sheet ? <Placeholder name={`Sheet ${sheet._tag}`} props={sheet} /> : null}
+      {/* Keyed by mode: a phone presents full and plain sheets differently, and changing an open Dialog's
+          presentation closes it (Group settings → Delete room). */}
+      <Sheet
+        key={full ? "full" : "plain"}
+        label={s ? titleOf(s, roomName) : t("dialog")}
+        open={s !== null}
+        onCancel={close}
+        full={full}
+        className={cn(
+          s?._tag === "ChangePassword" && "md:max-w-md",
+          (s?._tag === "DeleteThread" ||
+            s?._tag === "DeleteRoom" ||
+            s?._tag === "RemoveMember" ||
+            s?._tag === "DeleteMessages") &&
+            "md:max-w-md",
+          (s?._tag === "Forward" || s?._tag === "Status") && "md:max-w-[440px]",
+          s?._tag === "Profile" && "md:max-w-[420px]",
+          s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)]",
+          s?._tag === "GroupSettings" && "md:h-[min(720px,85vh)] md:w-[min(720px,calc(100vw-48px))]",
+          s?._tag === "HtmlPage" &&
+            "flex flex-col overflow-hidden md:h-[calc(100dvh-48px)] md:max-h-none md:w-[calc(100vw-48px)] md:max-w-none",
+        )}
+      >
+        {s ? (
+          <>
+            <Header title={titleOf(s, roomName)} full={full} back={backOf(s)} />
+            <Body s={s} />
+          </>
+        ) : null}
+      </Sheet>
       {newOpen ? <NewDialog /> : null}
     </>
   )

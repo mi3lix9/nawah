@@ -1,0 +1,472 @@
+// The pieces of one message row, ported from apps/web/src/features/conversation/view.ts.
+import {
+  directory,
+  type latestReadFaces,
+  messageText,
+  newMessagesLabel,
+  overLimit,
+  type ReceiptState,
+  sameId,
+  type Store,
+  tooLongWords,
+  type Who,
+  whoOf,
+} from "@nawah/client"
+import type { Message, ReplyTo } from "@nawah/contracts"
+import type { Dot } from "@nawah/ui/names"
+import type { ReactNode } from "react"
+import { t } from "../../../i18n.ts"
+import { Avatar, Button, cn, Icon } from "../../../ui/index.ts"
+import type { MessageActions } from "./actions.ts"
+
+/** Anyone in the member directory, as an avatar (photos aren't loaded in apps/one yet: initials). */
+export const WhoAvatar = ({ who, size, dot }: { who: Who; size: number; dot?: Dot | null }) => (
+  <Avatar name={who.name} color={who.color} bot={who.bot} size={size} dot={dot ?? null} />
+)
+
+/** A loaded message by id, in a conversation's main flow or an open thread. */
+export const findMessage = (store: Store, messageId: string): Message | undefined => {
+  for (const list of [...Object.values(store.messages), ...Object.values(store.threads)]) {
+    const m = list.find((x) => x.id === messageId)
+    if (m) return m
+  }
+  return undefined
+}
+
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
+
+/** Receipt glyphs: one check (sent), two (delivered, read), a clock (not sent yet). */
+const GLYPHS = {
+  sent: ["M5 12.5l4 4L19 6.5"],
+  delivered: ["M1 12.5l4.5 4.5L14 7.5", "M11.5 16l1 1L22 7.5"],
+  read: ["M1 12.5l4.5 4.5L14 7.5", "M11.5 16l1 1L22 7.5"],
+  pending: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"],
+} as const
+const RECEIPT_WORDS = {
+  sent: "receipt.sent",
+  delivered: "receipt.delivered",
+  read: "receipt.read",
+  pending: "receipt.sending",
+} as const
+
+export const Glyph = ({ state, size = 16 }: { state: keyof typeof GLYPHS; size?: number }) => (
+  <svg
+    viewBox="0 0 24 24"
+    width={size}
+    height={size}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2.5}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    {GLYPHS[state].map((d) => (
+      <path key={d} d={d} />
+    ))}
+  </svg>
+)
+
+/**
+ * The time and checks in my bubble's bottom-right corner. Every box has a fixed size (in a room, the faces box too,
+ * on every message), so a receipt arriving never moves anything.
+ */
+export const Meta = (o: {
+  store: Store
+  time: string | null
+  state: ReceiptState | "pending" | null
+  room: boolean
+  faces?: ReturnType<typeof latestReadFaces>
+  edited?: boolean
+  /** Others' bubbles: time only, no checks box. */
+  receipt?: boolean
+  className?: string
+}) => {
+  const dir = directory(o.store)
+  const faces = o.faces
+  const names = faces?.memberIds.map((id) => whoOf(dir, id).name) ?? []
+  return (
+    <span
+      data-meta=""
+      className={cn(
+        "-mb-0.5 flex h-4 shrink-0 items-center justify-end gap-1 self-end text-[11px] leading-4 tabular-nums",
+        o.className,
+      )}
+    >
+      {o.room ? (
+        <span
+          data-faces=""
+          aria-label={
+            faces
+              ? faces.more
+                ? t("receipt.readByNamesMore", { names: names.join(", "), more: faces.more })
+                : t("receipt.readByNames", { names: names.join(", ") })
+              : undefined
+          }
+          className="flex h-4 w-12 items-center justify-end"
+        >
+          {faces
+            ? [
+                ...faces.memberIds.map((id) => (
+                  <span key={id} className="-ms-1.5 rounded-full ring-1 ring-[var(--bubble-me)] first:ms-0">
+                    <WhoAvatar who={whoOf(dir, id)} size={14} />
+                  </span>
+                )),
+                faces.more > 0 ? (
+                  <span key="more" className="ms-0.5 text-[10px] opacity-80">
+                    +{faces.more}
+                  </span>
+                ) : null,
+              ]
+            : null}
+        </span>
+      ) : null}
+      {o.edited ? <span className="opacity-70">{t("message.edited")}</span> : null}
+      {o.time ? <time className="opacity-75">{o.time}</time> : null}
+      {o.receipt === false ? null : (
+        <span
+          data-receipt={o.state ?? "none"}
+          role={o.state ? "img" : undefined}
+          aria-label={o.state ? t(RECEIPT_WORDS[o.state]) : undefined}
+          className={cn(
+            "inline-flex h-4 w-4 items-center justify-center",
+            o.state === "read" ? "text-[var(--bubble-me-read)]" : "opacity-60",
+          )}
+        >
+          {o.state ? <Glyph state={o.state} /> : null}
+        </span>
+      )}
+    </span>
+  )
+}
+
+/** Inside the bubble, Telegram-style: pills tinted from the bubble's own ink, mine outlined. */
+export const Reactions = ({ m, store, act }: { m: Message; store: Store; act: MessageActions }) =>
+  m.reactions.length === 0 ? null : (
+    <div className="flex flex-wrap gap-1.5 py-0.5">
+      {m.reactions.map((r) => {
+        const mine = r.memberIds.some((id) => sameId(id, store.me?.person.id))
+        return (
+          <button
+            key={r.emoji}
+            type="button"
+            aria-pressed={mine}
+            aria-label={`${r.emoji} ${r.memberIds.length}`}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-sm",
+              mine
+                ? "bg-[color-mix(in_srgb,currentColor_22%,transparent)] ring-1 ring-current"
+                : "bg-[color-mix(in_srgb,currentColor_10%,transparent)] hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
+            )}
+            onClick={() => act.react(m.id, r.emoji, !mine)}
+          >
+            {r.emoji}
+            <span className="tabular-nums">{String(r.memberIds.length)}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+
+/** The bubble's footer under a divider: "8 replies · title ›" opens the thread. */
+export const Replies = ({ m, mine, act }: { m: Message; mine: boolean; act: MessageActions }) => (
+  <button
+    type="button"
+    className="-mx-3 -mb-1.5 mt-0.5 flex min-w-48 items-center gap-2 rounded-b-xl border-t border-[color-mix(in_srgb,currentColor_15%,transparent)] px-3 py-2 text-sm font-medium hover:bg-[color-mix(in_srgb,currentColor_8%,transparent)]"
+    onClick={() => act.openThread(m.id)}
+  >
+    {/* The words in the bubble's ink (readable in dark on any theme), the accent on the icon only. */}
+    <span className={cn("flex", !mine && "text-[var(--accent)]")}>
+      <Icon name="thread" size={16} />
+    </span>
+    {t("replies.count", { count: m.replyCount })}
+    {m.threadTitle ? (
+      <span
+        dir="auto"
+        className={cn("max-w-64 min-w-0 truncate font-normal opacity-75", !mine && "text-[var(--ink-2)]")}
+      >
+        · {m.threadTitle}
+      </span>
+    ) : null}
+    <span className="ms-auto flex rtl:-scale-x-100">
+      <Icon name="chevronRight" size={16} />
+    </span>
+  </button>
+)
+
+/** A page's title even if the server's excerpt is its HTML. */
+const quoteText = (store: Store, q: ReplyTo) => {
+  const m = findMessage(store, q.id)
+  return m?.kind === "bot-html" ? messageText(m) : q.excerpt
+}
+
+/** The quoted message above a reply's body; it shows the original in `pane` when clicked. */
+export const Quote = ({ q, store, pane, act }: { q: ReplyTo; store: Store; pane: "main" | "thread"; act: MessageActions }) => {
+  const name = whoOf(directory(store), q.authorId).name
+  return (
+    <button
+      type="button"
+      aria-label={t("showMessageFrom", { name })}
+      className="relative flex w-full min-w-0 flex-col rounded-md bg-[color-mix(in_srgb,currentColor_10%,transparent)] py-1 ps-3 pe-2 text-start text-[13px] leading-snug before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-current hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]"
+      onClick={() => act.showMessage(q.id, pane)}
+    >
+      <span dir="auto" className="truncate font-semibold">
+        {name}
+      </span>
+      {q.deleted ? (
+        <span className="italic opacity-75">{t("message.deleted")}</span>
+      ) : (
+        <span dir="auto" className="truncate opacity-80">
+          {oneLine(quoteText(store, q))}
+        </span>
+      )}
+    </button>
+  )
+}
+
+/** On a thread reply also sent to the room: its thread's root, stacked like a deck; it opens the thread. */
+export const ThreadQuote = ({ rootId, store, act }: { rootId: string; store: Store; act: MessageActions }) => {
+  const root = findMessage(store, rootId)
+  const who = root ? whoOf(directory(store), root.authorId).name : null
+  return (
+    <button
+      type="button"
+      data-thread-quote=""
+      className={cn(
+        "relative mb-2 flex w-full min-w-0 flex-col rounded-md border-s-[3px] border-[var(--bot)] bg-[color-mix(in_srgb,var(--bot)_16%,transparent)] px-2 py-1 text-start text-[13px] leading-snug hover:bg-[color-mix(in_srgb,var(--bot)_24%,transparent)]",
+        // Two edges under the card: a thread is many messages, a plain reply quote is one.
+        "after:absolute after:inset-x-1.5 after:-bottom-1 after:h-1 after:rounded-b-md after:bg-[color-mix(in_srgb,var(--bot)_12%,transparent)]",
+      )}
+      onClick={() => act.openThread(rootId)}
+    >
+      <span className="flex min-w-0 items-center gap-1.5 font-semibold">
+        <Icon name="thread" size={14} />
+        <span dir="auto" className="truncate">
+          {who ? `${t("message.thread")} · ${who}` : t("message.thread")}
+        </span>
+        <span className="ms-auto flex shrink-0 items-center gap-1 text-xs font-medium opacity-80">
+          {root && root.replyCount > 0 ? t("replies.count", { count: root.replyCount }) : null}
+          <span className="flex rtl:-scale-x-100">
+            <Icon name="chevronRight" size={14} />
+          </span>
+        </span>
+      </span>
+      {root ? (
+        root.deletedAt !== null ? (
+          <span className="italic opacity-75">{t("message.deleted")}</span>
+        ) : (
+          <span dir="auto" className="truncate opacity-80">
+            {root.threadTitle ?? oneLine(messageText(root))}
+          </span>
+        )
+      ) : null}
+    </button>
+  )
+}
+
+/** A sender's photo or name in a Room: a click opens their profile. */
+export const SenderButton = ({
+  who,
+  act,
+  className,
+  children,
+  dir,
+}: {
+  who: Who
+  act: MessageActions
+  className?: string
+  children: ReactNode
+  dir?: "auto"
+}) => (
+  <button
+    type="button"
+    dir={dir}
+    aria-label={t("members.profileOf", { name: who.name })}
+    data-sender-open={who.id}
+    className={className}
+    onClick={() => act.profile(who.id)}
+  >
+    {children}
+  </button>
+)
+
+/** "Forwarded from Name" at the top of a forwarded copy; the name opens their profile. */
+export const ForwardedFrom = ({ who, act }: { who: Who; act: MessageActions }) => (
+  <div data-forwarded="" dir="auto" className="-mb-1 flex min-w-0 items-center gap-1 text-[13px] leading-5 opacity-80">
+    <span className="shrink-0">{t("select.forwardedFrom")}</span>
+    <SenderButton who={who} act={act} className="truncate font-semibold hover:underline">
+      {who.name}
+    </SenderButton>
+  </div>
+)
+
+/** Mine at the end (right in LTR) in the accent color, others at the start; the last of a run gets a tail corner. */
+export const bubbleClass = (mine: boolean, tail: boolean) =>
+  cn(
+    "flex max-w-full min-w-0 flex-col gap-1.5 rounded-xl px-3 py-1.5 text-[15px] leading-relaxed break-words",
+    mine ? "bubble-me" : "bg-[var(--surface-2)] text-[var(--ink)]",
+    // Physical corners: the bubble's own dir="auto" follows its text, the tail follows the page (the avatar's side).
+    tail &&
+      (mine
+        ? "rounded-br-[5px] rtl:rounded-br-xl rtl:rounded-bl-[5px]"
+        : "rounded-bl-[5px] rtl:rounded-bl-xl rtl:rounded-br-[5px]"),
+  )
+
+/** Says how far over the limit `text` is, or nothing. */
+export const TooLong = ({ text }: { text: string }) =>
+  overLimit(text) ? (
+    <p role="alert" className="px-1 text-sm text-[var(--danger)]">
+      {tooLongWords(text)}
+    </p>
+  ) : null
+
+/** My message, edited in place: Enter saves, Shift+Enter is a new line. */
+export const EditForm = ({ body, act }: { body: string; act: MessageActions }) => (
+  <form
+    className="mt-1 flex flex-col gap-2"
+    onSubmit={(e) => {
+      e.preventDefault()
+      act.saveEdit()
+    }}
+  >
+    <textarea
+      aria-label={t("composer.edit")}
+      rows={2}
+      dir="auto"
+      autoFocus
+      className="w-full min-w-72 resize-none rounded-md border border-[var(--rule-strong)] bg-[var(--bg)] p-2 text-[15px] text-[var(--ink)] outline-none focus:border-[var(--accent)]"
+      value={body}
+      onChange={(e) => act.changeEdit(e.currentTarget.value)}
+      onKeyDown={(k) => {
+        if (k.key === "Enter" && !k.shiftKey && !k.nativeEvent.isComposing) {
+          k.preventDefault()
+          act.saveEdit()
+        } else if (k.key === "Escape") act.cancelEdit()
+      }}
+    />
+    <TooLong text={body} />
+    <div className="flex gap-2">
+      <Button type="submit" variant="primary" className="h-8" disabled={overLimit(body)}>
+        {t("common.save")}
+      </Button>
+      <Button variant="ghost" className="h-8" onClick={act.cancelEdit}>
+        {t("common.cancel")}
+      </Button>
+    </div>
+  </form>
+)
+
+/** A labelled rule across the list: the day, or "2 replies" under a thread's root. */
+export const DayDivider = ({ label }: { label: string }) => (
+  <li role="separator" className="flex items-center gap-3 px-4 py-3">
+    <span className="h-px flex-1 bg-[var(--rule)]" />
+    {/* Opaque: the chip stays readable on any wallpaper or photo. */}
+    <span className="rounded-md border border-[var(--rule)] bg-[var(--bg)] px-3 py-0.5 text-xs font-medium text-[var(--muted)]">
+      {label}
+    </span>
+    <span className="h-px flex-1 bg-[var(--rule)]" />
+  </li>
+)
+
+/** "N new messages" above the first unread message. */
+export const UnreadDivider = ({ count }: { count: number }) => (
+  <li id="unread-divider" role="separator" className="flex scroll-mt-2 items-center gap-3 px-4 py-2">
+    <span className="h-px flex-1 bg-[var(--accent)] opacity-40" />
+    <span className="rounded-md bg-[var(--accent-soft)] px-3 py-0.5 text-xs font-semibold text-[var(--accent)]">
+      {newMessagesLabel(count)}
+    </span>
+    <span className="h-px flex-1 bg-[var(--accent)] opacity-40" />
+  </li>
+)
+
+/** A "single" Bot chat started over here. */
+export const NewConversationDivider = () => (
+  <li
+    role="separator"
+    data-divider="new-conversation"
+    className="flex items-center gap-3 px-4 py-4 text-xs font-medium text-[var(--muted)]"
+  >
+    <span className="h-px flex-1 bg-[var(--rule-strong)]" />
+    <span className="flex items-center gap-1.5">
+      <Icon name="edit" size={13} />
+      {t("botChat.newConversation")}
+    </span>
+    <span className="h-px flex-1 bg-[var(--rule-strong)]" />
+  </li>
+)
+
+/**
+ * Who is writing, as the last row of the messages: their photos beside a bubble of three bouncing dots.
+ * `where`: the conversationId for its main flow, or a thread root id for that thread.
+ */
+export const TypingRow = ({ store, where }: { store: Store; where: string }) => {
+  const dir = directory(store)
+  const ids = Object.keys(store.typing[where] ?? {}).filter((id) => !sameId(id, store.me?.person.id))
+  if (ids.length === 0) return null
+  const label = t("typing.words", {
+    names: ids.map((id) => whoOf(dir, id).name.split(" ")[0]).join(", "),
+    count: ids.length,
+  })
+  return (
+    <li data-typing="" aria-label={label} className="flex items-end gap-2 px-4 pt-2.5 pb-0.5">
+      <div className="flex shrink-0 -space-x-3 rtl:space-x-reverse">
+        {ids.slice(0, 3).map((id) => (
+          <WhoAvatar key={id} who={whoOf(dir, id)} size={32} />
+        ))}
+      </div>
+      <div
+        aria-hidden="true"
+        className="typing-dots flex h-9 items-center gap-1 rounded-xl rounded-bl-[5px] bg-[var(--surface-2)] px-3.5 rtl:rounded-bl-xl rtl:rounded-br-[5px]"
+      >
+        <span />
+        <span />
+        <span />
+      </div>
+    </li>
+  )
+}
+
+/** My message on its way: dimmed with a clock, or "Not sent · Retry". */
+export const PendingRow = ({
+  store,
+  body,
+  replyToId,
+  inThread,
+  failed,
+  onRetry,
+  act,
+}: {
+  store: Store
+  body: string
+  replyToId: string | null
+  inThread: boolean
+  failed: boolean
+  onRetry: () => void
+  act: MessageActions
+}) => {
+  const q = replyToId ? findMessage(store, replyToId) : undefined
+  return (
+    <li data-side="me" className="flex flex-col items-end gap-0.5 px-4 py-0.5 opacity-70">
+      <div dir="auto" data-bubble="" className={cn(bubbleClass(true, false), "max-w-[min(85%,42rem)]")}>
+        {q ? (
+          <Quote
+            q={{ id: q.id, authorId: q.authorId, excerpt: q.deletedAt === null ? messageText(q) : "", deleted: q.deletedAt !== null }}
+            store={store}
+            pane={inThread ? "thread" : "main"}
+            act={act}
+          />
+        ) : null}
+        <span className="whitespace-pre-wrap">{body}</span>
+        {failed ? null : <Meta store={store} time={null} state="pending" room={false} />}
+      </div>
+      {failed ? (
+        <p className="text-xs text-[var(--danger)]">
+          {t("message.notSent")}
+          <button type="button" className="font-semibold underline" onClick={onRetry}>
+            {t("message.retry")}
+          </button>
+        </p>
+      ) : null}
+    </li>
+  )
+}

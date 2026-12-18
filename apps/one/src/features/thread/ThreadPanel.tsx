@@ -1,8 +1,219 @@
-// Port of apps/web/src/features/thread/view.ts (ThreadPanel); a side panel on the web, the /t/[rootId] screen on native. Placeholder until the feature agent fills it.
-import { Placeholder } from "../../app/Placeholder.tsx"
+// Port of apps/web/src/features/thread/view.ts (ThreadPanel): the root, its replies and a composer. A side card on the
+// web's desktop, the whole pane on a phone, the /t/[rootId] screen on native, and full width in a threads-mode Bot
+// chat (`full`). A Bot answers here: each reply carries its turn's steps, approval cards sit in place.
+import { botOwnerId, deletedGone, sameId } from "@nawah/client"
+import type { Message as ChatMessage } from "@nawah/contracts"
+import { type ReactNode, useEffect, useState } from "react"
+import { useMobile } from "../../app/mobile.ts"
+import { setUi, useUi } from "../../app/ui.ts"
+import { threadName } from "../../app/select.ts"
+import { t } from "../../i18n.ts"
+import { useSession, useSessionState } from "../../session/provider.tsx"
+import { Button, cn, IconButton, useToast } from "../../ui/index.ts"
+import { Composer } from "../conversation/Composer.tsx"
+import { DayDivider } from "../conversation/message/parts.tsx"
+import { messageRows, useTailRows } from "../conversation/MessageList.tsx"
+import { MessageRow } from "../conversation/MessageRow.tsx"
+import { Scroller } from "../conversation/Scroller.tsx"
+import { SelectBar, useSelected } from "../conversation/select.tsx"
+import { isBotThreads } from "../bot/mode.ts"
+import { findRoot, loadThread, markThreadRead, useThreadActions } from "./actions.ts"
+import { fitThreadWidth, ThreadEdge } from "./ThreadEdge.tsx"
+import { ClosedBanner, ThreadMenuButton } from "./threads.tsx"
 
-export const ThreadPanel = ({ rootId }: { rootId: string }) => (
-  <aside data-pane="thread" className="flex w-[380px] shrink-0 max-md:w-full">
-    <Placeholder name="ThreadPanel" props={{ rootId }} />
-  </aside>
-)
+/** Loads the thread on open, and keeps it read while it's open. */
+const useOpenThread = (rootId: string) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const toast = useToast()
+  useEffect(() => {
+    loadThread(session, rootId).catch((e: Error) => toast(e.message))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, rootId])
+  const unread = store.threadUnread[rootId] === true
+  useEffect(() => {
+    if (unread) markThreadRead(session, rootId)
+  }, [session, rootId, unread])
+}
+
+/** The rename field, in place of the thread's title. */
+export const RenameForm = ({ rootId, value }: { rootId: string; value: string }) => {
+  const act = useThreadActions()
+  return (
+    <form
+      className="flex min-w-0 flex-1 items-center gap-1"
+      onSubmit={(e) => {
+        e.preventDefault()
+        act.submitRename(rootId)
+      }}
+    >
+      <input
+        aria-label={t("thread.name")}
+        maxLength={120}
+        dir="auto"
+        autoFocus
+        className="h-8 min-w-0 flex-1 rounded-lg border border-[var(--rule-strong)] bg-[var(--bg)] px-2 text-[15px] outline-none focus:border-[var(--accent)]"
+        value={value}
+        onChange={(e) => setUi({ threadRename: e.currentTarget.value })}
+        onKeyDown={(k) => k.key === "Escape" && setUi({ threadRename: null })}
+      />
+      <IconButton label={t("settings.saveName")} icon="check" type="submit" disabled={value.trim().length > 120} />
+    </form>
+  )
+}
+
+/** Stop: the newest reply still streaming here from a Bot I own. */
+const StopButton = ({ root, talk }: { root: ChatMessage | undefined; talk: ReadonlyArray<ChatMessage> }) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const toast = useToast()
+  const [busy, setBusy] = useState<string | null>(null)
+  const running = [...(root ? [root] : []), ...talk]
+    .reverse()
+    .find(
+      (m) =>
+        m.kind === "bot-reply" &&
+        m.streaming &&
+        m.botTurnId !== null &&
+        sameId(botOwnerId(store, m.authorId), store.me?.person.id),
+    )
+  const turnId = running?.botTurnId
+  if (!running || !turnId) return null
+  return (
+    <Button
+      variant="danger"
+      className="h-8 px-3"
+      disabled={busy === turnId}
+      onClick={() => {
+        setBusy(turnId)
+        session
+          .call("bots.stop", { botId: running.authorId as never, turnId: turnId as never })
+          .catch((e: Error) => toast(e.message))
+          .finally(() => setBusy(null))
+      }}
+    >
+      <span className="h-2.5 w-2.5 rounded-sm bg-[var(--danger)]" />
+      {t("header.stop")}
+    </Button>
+  )
+}
+
+export const ThreadPanel = ({
+  rootId,
+  full,
+}: {
+  rootId: string
+  /** A threads-mode Bot chat: the thread is the page, full width under its own header, centred like a chat. */
+  full?: { readonly header: ReactNode }
+}) => {
+  const { store } = useSessionState()
+  const renaming = useUi((u) => u.threadRename)
+  const width = useUi((u) => u.threadWidth)
+  const mobile = useMobile()
+  const selected = useSelected("thread", rootId)
+  const root = findRoot(store, rootId)
+  // A threads-mode Bot chat shows its thread as its page; the side panel stays out of it.
+  const botPage = root !== undefined && isBotThreads(store, root.conversationId)
+  useOpenThread(rootId)
+  const replies = store.threads[rootId]
+  const tail = useTailRows(root?.conversationId ?? "", rootId)
+  if (botPage && !full) return null
+  const isTask = root?.kind === "bot-reply"
+  const talk = (replies ?? []).filter((m) => m.kind !== "bot-step" && !deletedGone(m))
+  const column = full ? "mx-auto w-full max-w-3xl" : null
+  const label = isTask ? t("thread.task") : t("title.thread")
+  const renameForm = renaming !== null && root ? <RenameForm rootId={rootId} value={renaming} /> : null
+  const close = () => setUi({ threadRootId: null, threadRename: null })
+
+  const header = selected ? (
+    <SelectBar list={selected} glass={full !== undefined} />
+  ) : full ? (
+    renameForm ? (
+      <header className="flex items-center gap-2 border-b border-[var(--rule)] px-4 py-2.5">{renameForm}</header>
+    ) : (
+      full.header
+    )
+  ) : process.env.ONE_PLATFORM !== "web" && !renameForm ? null : (
+    <header className="flex items-center gap-2 border-b border-[var(--rule)] px-4 py-3">
+      {renameForm ?? (
+        <>
+          <h2 dir="auto" className="min-w-0 flex-1 truncate text-[17px] font-semibold">
+            {(root && threadName(root)) || label}
+          </h2>
+          {root ? <ThreadMenuButton root={root} /> : null}
+        </>
+      )}
+      <StopButton root={root} talk={talk} />
+      {/* Native: the stack's Back closes it. */}
+      {process.env.ONE_PLATFORM === "web" ? (
+        <IconButton label={isTask ? t("closeTask") : t("closeThread")} icon="close" onClick={close} />
+      ) : null}
+    </header>
+  )
+
+  const body =
+    !root || !replies ? (
+      <p role="status" className="p-6 text-sm text-[var(--muted)]">
+        {t("common.loading")}
+      </p>
+    ) : full ? (
+      // A full-width Bot thread reads as one chat: one list, the day before its first message.
+      <Scroller
+        glass
+        label={t("body.messages")}
+        listClassName={cn("pt-3 pb-2", column)}
+        rows={[...messageRows(store, [root, ...talk], { conversationId: root.conversationId, context: "thread" }), ...tail]}
+      />
+    ) : (
+      <Scroller
+        glass={false}
+        label={t("repliesList")}
+        listClassName="pt-1 pb-2"
+        head={
+          <>
+            <ol aria-label={t("rootMessage")}>
+              {/* No `previous`: the row draws the root's day above it. */}
+              <MessageRow message={root} conversationId={root.conversationId} context="root" previous={null} />
+            </ol>
+            {/* "2 replies" as a chip on a rule, like the day; replies on the root's day get no second chip. */}
+            <ol>
+              <DayDivider label={t("replies.count", { count: talk.length })} />
+            </ol>
+          </>
+        }
+        rows={[...messageRows(store, talk, { conversationId: root.conversationId, context: "thread", after: root }), ...tail]}
+      />
+    )
+
+  const composer = root ? (
+    <div className={column ?? "contents"}>
+      <Composer conversationId={root.conversationId} threadRootId={rootId} />
+    </div>
+  ) : null
+
+  if (full)
+    return (
+      <section aria-label={label} data-thread="full" className="glass-frame relative flex min-h-0 min-w-0 flex-1 flex-col">
+        {header}
+        <ClosedBanner root={root} />
+        {body}
+        {composer}
+      </section>
+    )
+  const shown = fitThreadWidth(width)
+  return (
+    <aside
+      aria-label={label}
+      data-pane="thread"
+      // A floating card on the end side, like the Members panel (app.css: .thread-card).
+      className="thread-card enter-end relative flex min-h-0 shrink-0 flex-col max-md:w-full"
+      style={mobile ? { flex: 1 } : { width: shown }}
+    >
+      <ThreadEdge width={shown} />
+      {header}
+      <ClosedBanner root={root} />
+      {body}
+      {composer}
+    </aside>
+  )
+}
