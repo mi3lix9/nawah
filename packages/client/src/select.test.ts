@@ -7,6 +7,7 @@ import {
   customStatus,
   directory,
   homeRowPreview,
+  mentionsBot,
   runningTurn,
   todoProgress,
   unknownBotAuthor,
@@ -146,5 +147,15 @@ describe("unknownBotAuthor", () => {
     assert.isNull(unknownBotAuthor(store, upsert("c1", "p_someone")))
     assert.isNull(unknownBotAuthor(store, upsert("c2", "b_new")))
     assert.isNull(unknownBotAuthor(store, { _tag: "Typing" } as never))
+  })
+})
+
+describe("mentionsBot", () => {
+  const mention = (memberId: string) => ({ mentions: [{ memberId, start: 0, end: 4 }] }) as unknown as Message
+  it("a guest Bot this conversation has never seen still counts, so the sender's thread opens", () => {
+    assert.isTrue(mentionsBot(emptyStore, mention("b_guest")))
+  })
+  it("a person does not", () => {
+    assert.isFalse(mentionsBot(emptyStore, mention("p_ann")))
   })
 })

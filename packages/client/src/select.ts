@@ -167,10 +167,8 @@ export const unknownApprovals = (store: Store, messages: ReadonlyArray<Message>)
   ),
 ]
 
-export const mentionsBot = (store: Store, m: Message) => {
-  const dir = directory(store)
-  return m.mentions.some((x) => dir.get(x.memberId)?.bot === true)
-}
+/** By id, not the directory: a guest Bot mentioned for the first time isn't in the store yet. */
+export const mentionsBot = (_store: Store, m: Message) => m.mentions.some((x) => x.memberId.startsWith("b_"))
 
 export const pendingApprovalsFor = (store: Store, botId: string) =>
   Object.values(store.approvals).filter((a) => a.botId === botId && a.state === "pending")
