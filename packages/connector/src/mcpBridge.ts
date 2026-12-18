@@ -50,12 +50,19 @@ const local = (msg: Message, why: string): object | null => {
 
 /** One line in, at most one line out (null: a notification, nothing to answer). */
 export const bridgeLine = async (line: string, options: BridgeOptions): Promise<string | null> => {
-  let msg: Message
+  let parsed: unknown
   try {
-    msg = JSON.parse(line) as Message
+    parsed = JSON.parse(line)
   } catch {
     return JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } })
   }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    return JSON.stringify({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32600, message: "Expected one JSON-RPC request" },
+    })
+  const msg = parsed as Message
   const { link, t3ThreadId } = options
   if (link === null) return json(local(msg, "This computer is not linked to Nawah."))
   try {

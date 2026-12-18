@@ -1,77 +1,195 @@
 import type { BotId, ConnectorId, ConversationId, MessageId } from "@nawah/contracts"
-import { Effect, Schedule } from "effect"
+import { Effect, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
+import { RATE_LIMIT } from "../messages/MessageService.ts"
+import { now } from "../util.ts"
 import { botTools, callBotTool, type McpTool } from "./tools.ts"
 
-/** The Bot a T3 thread belongs to, and where its latest turn is. */
+const IN_FLIGHT = ["starting", "running", "awaiting-approval"]
+
+/** The Bot a T3 thread belongs to, and the turn Nawah runs in it now (if any). */
 export interface BotThread {
   readonly botId: BotId
   readonly handle: string
   readonly displayName: string
   readonly ownerId: string
   readonly conversationId: ConversationId
+  /** The conversation's Group, null for a chat or bot-chat. */
+  readonly groupId: string | null
   readonly threadRootId: MessageId | null
   readonly triggerMessageId: MessageId
   /** Only a turn Nawah is running may act: a T3 thread used by hand afterwards may not. */
   readonly inFlight: boolean
+  /**
+   * The owner asked: the Bot may reach every conversation it is in. Anyone else asked: only this
+   * turn's conversation (and its Group), so a member can't make the Bot carry the owner's other chats over.
+   */
+  readonly ownerAsked: boolean
 }
 
 /**
  * The Bot behind `t3ThreadId`, as seen by the connector with this token: only a Bot on that very
  * computer counts, so one owner's computer can never act as another's Bot. null when the thread is
  * not a Nawah Bot's (any other T3 thread on the machine).
+ *
+ * A T3 thread serves one Nawah thread (or a bot-chat's main flow), but a new turn there records the
+ * T3 thread only once its start result arrives: the current turn is the latest of that Nawah thread.
  */
-export const findBotThread = (connectorId: ConnectorId, t3ThreadId: string) =>
-  Effect.gen(function* () {
-    const sql = yield* SqlClient.SqlClient
-    const [row] = yield* sql<{
-      botId: string
-      handle: string
-      displayName: string
-      ownerId: string
-      conversationId: string
-      threadRootId: string | null
-      triggerMessageId: string
-      state: string
-    }>`
-      SELECT t.bot_id, a.handle, a.display_name, b.owner_id, t.conversation_id, t.thread_root_id,
-             t.trigger_message_id, t.state
-      FROM bot_turns t JOIN bots b ON b.id = t.bot_id JOIN accounts a ON a.id = b.id
+export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
+  connectorId: ConnectorId,
+  t3ThreadId: string,
+) {
+  const sql = yield* SqlClient.SqlClient
+  const [row] = yield* sql<{
+    botId: string
+    handle: string
+    displayName: string
+    ownerId: string
+    conversationId: string
+    groupId: string | null
+    threadRootId: string | null
+    triggerMessageId: string
+    triggerAuthorId: string | null
+    state: string
+  }>`
+    WITH known AS (
+      SELECT t.bot_id, t.conversation_id, t.thread_root_id
+      FROM bot_turns t JOIN bots b ON b.id = t.bot_id
       WHERE t.t3_thread_id = ${t3ThreadId} AND b.connector_id = ${connectorId}
-      ORDER BY t.started_at DESC LIMIT 1`.pipe(Effect.orDie)
-    if (!row) return null
-    return {
-      botId: row.botId as BotId,
-      handle: row.handle,
-      displayName: row.displayName,
-      ownerId: row.ownerId,
-      conversationId: row.conversationId as ConversationId,
-      threadRootId: row.threadRootId as MessageId | null,
-      triggerMessageId: row.triggerMessageId as MessageId,
-      inFlight: ["starting", "running", "awaiting-approval"].includes(row.state),
-    } satisfies BotThread
-  })
+      ORDER BY t.started_at DESC LIMIT 1)
+    SELECT t.bot_id, a.handle, a.display_name, b.owner_id, t.conversation_id, c.group_id, t.thread_root_id,
+           t.trigger_message_id, m.author_id AS trigger_author_id, t.state
+    FROM known k
+    JOIN bot_turns t ON t.bot_id = k.bot_id AND t.conversation_id = k.conversation_id
+                    AND t.thread_root_id IS NOT DISTINCT FROM k.thread_root_id
+                    AND (t.t3_thread_id = ${t3ThreadId} OR t.t3_thread_id IS NULL)
+    JOIN bots b ON b.id = t.bot_id JOIN accounts a ON a.id = b.id
+    JOIN conversations c ON c.id = t.conversation_id
+    LEFT JOIN messages m ON m.id = t.trigger_message_id
+    ORDER BY (t.state IN ('starting', 'running', 'awaiting-approval')) DESC, t.started_at DESC LIMIT 1`.pipe(
+    Effect.orDie,
+  )
+  if (!row) return null
+  return {
+    botId: row.botId as BotId,
+    handle: row.handle,
+    displayName: row.displayName,
+    ownerId: row.ownerId,
+    conversationId: row.conversationId as ConversationId,
+    groupId: row.groupId,
+    threadRootId: row.threadRootId as MessageId | null,
+    triggerMessageId: row.triggerMessageId as MessageId,
+    inFlight: IN_FLIGHT.includes(row.state),
+    ownerAsked: row.triggerAuthorId === row.ownerId,
+  } satisfies BotThread
+})
+
+/** A turn of a Bot on this computer is starting and has no T3 thread yet: the asking agent may be it. */
+const startingWithoutThread = (connectorId: ConnectorId) =>
+  Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
+    sql`
+      SELECT 1 FROM bot_turns t JOIN bots b ON b.id = t.bot_id
+      WHERE b.connector_id = ${connectorId} AND t.state = 'starting' AND t.t3_thread_id IS NULL LIMIT 1`.pipe(
+      Effect.map((rows) => rows.length > 0),
+      Effect.orDie,
+    ),
+  )
+
+/** The connector behind a live token (not revoked), or null. */
+export const liveConnector = Effect.fn("BotMcp.liveConnector")(function* (token: string) {
+  const connectors = yield* ConnectorService
+  const auth = yield* connectors.authenticate(token).pipe(Effect.option)
+  return auth._tag === "None" || auth.value.revoked ? null : auth.value.connectorId
+})
 
 /**
- * A live connector token (not revoked) and, when the thread is a Bot's, that Bot. A brand-new
- * Bot thread is listed by Nawah only once the connector's StartTurn result arrives, which can be
- * just after the agent starts its MCP servers: an unknown thread is looked up again for ~3 s.
+ * The Bot of `t3ThreadId` on this computer, or null. A brand-new Bot thread is known only once the
+ * connector's StartTurn result arrives, which can be just after the agent starts its MCP servers:
+ * while a turn on this computer is starting without a thread, an unknown thread is looked up again
+ * for up to ~3 s. Other threads are answered at once.
  */
+export const resolveThread = Effect.fn("BotMcp.resolveThread")(function* (
+  connectorId: ConnectorId,
+  t3ThreadId: string | null,
+  waitForThread: boolean,
+) {
+  if (!t3ThreadId) return null
+  const look = findBotThread(connectorId, t3ThreadId)
+  const first = yield* look
+  if (first !== null || !waitForThread || !(yield* startingWithoutThread(connectorId))) return first
+  return yield* look.pipe(
+    Effect.repeat({ schedule: Schedule.spaced("250 millis"), until: (t) => t !== null, times: 12 }),
+  )
+})
+
+/** Both steps, for callers that have the token and thread at hand: null for a refused token. */
 export const authenticate = (token: string, t3ThreadId: string | null, waitForThread: boolean) =>
-  Effect.gen(function* () {
-    const connectors = yield* ConnectorService
-    const auth = yield* connectors.authenticate(token).pipe(Effect.option)
-    if (auth._tag === "None" || auth.value.revoked) return null
-    if (!t3ThreadId) return { thread: null }
-    const look = findBotThread(auth.value.connectorId, t3ThreadId)
-    const thread = waitForThread
-      ? yield* look.pipe(
-          Effect.repeat({ schedule: Schedule.spaced("250 millis"), until: (t) => t !== null, times: 12 }),
-        )
-      : yield* look
-    return { thread }
-  })
+  Effect.flatMap(liveConnector(token), (connectorId) =>
+    connectorId === null
+      ? Effect.succeed(null)
+      : Effect.map(resolveThread(connectorId, t3ThreadId, waitForThread), (thread) => ({ thread })),
+  )
+
+// ---- scope of a turn someone other than the owner started ------------------
+
+const ID_FIELDS = ["conversationId", "groupId", "messageId", "rootMessageId", "roomId", "sectionId"] as const
+
+/**
+ * Why this call is outside the turn, or null when it may run. A turn the owner started may reach
+ * anything the Bot can; anyone else's turn only the conversation that called the Bot and its Group.
+ * Bot messages other than plain text (replies, approval cards, pages) are never edited or deleted
+ * through tools, and sends are rate-limited like a person's.
+ */
+const refuse = Effect.fn("BotMcp.refuse")(function* (thread: BotThread, tool: string, args: unknown) {
+  const sql = yield* SqlClient.SqlClient
+  const a = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>
+  const id = (k: string) => (typeof a[k] === "string" ? (a[k] as string) : null)
+
+  if (tool === "messages_edit" || tool === "messages_delete") {
+    const [m] = yield* sql<{ kind: string; streaming: boolean }>`
+      SELECT kind, streaming FROM messages WHERE id = ${id("messageId")}`.pipe(Effect.orDie)
+    if (m && (m.kind !== "text" || m.streaming)) return "Only plain text messages can be edited or deleted here."
+  }
+  if (tool === "messages_send") {
+    const t = yield* now
+    const [r] = yield* sql<{ n: number }>`
+      SELECT count(*)::int AS n FROM messages
+      WHERE author_id = ${thread.botId} AND kind = 'text' AND created_at > ${t - RATE_LIMIT.windowMs}`.pipe(
+      Effect.orDie,
+    )
+    if ((r?.n ?? 0) >= RATE_LIMIT.messages) return "RateLimited: too many messages, wait a few seconds."
+  }
+  if (thread.ownerAsked) return null
+
+  const outside = `This turn was started by someone other than your owner, so you may act only in the conversation that called you${thread.groupId ? " and its Group" : ""}.`
+  if (tool === "home_list") return outside
+  for (const field of ID_FIELDS) {
+    const value = id(field)
+    if (value === null) continue
+    const [where] =
+      field === "conversationId"
+        ? [{ conversationId: value, groupId: null }]
+        : field === "groupId"
+          ? [{ conversationId: null, groupId: value }]
+          : field === "roomId"
+            ? yield* sql<{ conversationId: string | null; groupId: string | null }>`
+                SELECT NULL AS conversation_id, group_id FROM rooms WHERE id = ${value}`.pipe(Effect.orDie)
+            : field === "sectionId"
+              ? yield* sql<{ conversationId: string | null; groupId: string | null }>`
+                  SELECT NULL AS conversation_id, group_id FROM sections WHERE id = ${value}`.pipe(Effect.orDie)
+              : yield* sql<{ conversationId: string | null; groupId: string | null }>`
+                  SELECT conversation_id, NULL AS group_id FROM messages WHERE id = ${value}`.pipe(Effect.orDie)
+    // Unknown ids fall through: the endpoint answers NotFound itself.
+    if (!where) continue
+    const inside =
+      where.conversationId !== null
+        ? where.conversationId === thread.conversationId
+        : where.groupId !== null && where.groupId === thread.groupId
+    if (!inside) return outside
+  }
+  return null
+})
 
 // ---- MCP (JSON-RPC 2.0), the subset a tools-only server needs ---------------
 
@@ -80,7 +198,7 @@ const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 const CONTEXT_TOOL: McpTool = {
   name: "nawah_context",
   description:
-    "Who you are in Nawah and where this turn is: your Bot id and handle, your owner, the conversation and thread you were called in, and the message that called you. Call it first.",
+    "Who you are in Nawah and where this turn is: your Bot id and handle, your owner, the conversation and thread you were called in, the message that called you, and whether you may act outside this conversation. Call it first.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
 }
 
@@ -90,21 +208,24 @@ const instructionsFor = (thread: BotThread) =>
     "Your final answer is posted as your reply in the conversation that called you; do not also post it with messages_send.",
     "Use messages_send only to write somewhere else, or a separate message on purpose.",
     "You see only the conversations and Groups you are a member of; Group admin actions work only if you are an admin there.",
+    "When someone other than your owner calls you, you may act only in that conversation and its Group.",
   ].join(" ")
 
-interface JsonRpcRequest {
-  readonly jsonrpc?: unknown
-  readonly id?: string | number | null
-  readonly method?: unknown
-  readonly params?: Record<string, unknown>
-}
-
-const reply = (id: JsonRpcRequest["id"], result: unknown) => ({ jsonrpc: "2.0", id: id ?? null, result })
-const error = (id: JsonRpcRequest["id"], code: number, message: string) => ({
-  jsonrpc: "2.0",
-  id: id ?? null,
-  error: { code, message },
+const JsonRpcRequest = Schema.Struct({
+  id: Schema.optional(Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))),
+  method: Schema.String,
+  params: Schema.optional(
+    Schema.Struct({
+      protocolVersion: Schema.optional(Schema.Unknown),
+      name: Schema.optional(Schema.Unknown),
+      arguments: Schema.optional(Schema.Unknown),
+    }),
+  ),
 })
+type Id = string | number | null | undefined
+
+const reply = (id: Id, result: unknown) => ({ jsonrpc: "2.0", id: id ?? null, result })
+const error = (id: Id, code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } })
 const text = (value: unknown, isError = false) => ({
   content: [{ type: "text", text: typeof value === "string" ? value : JSON.stringify(value) }],
   ...(isError ? { isError: true } : {}),
@@ -114,49 +235,50 @@ const text = (value: unknown, isError = false) => ({
  * Answers one JSON-RPC message from a Bot's agent. null for a notification (nothing to send back).
  * `thread` null: the caller is not a Nawah Bot thread, which sees no tools.
  */
-export const handleMcp = (thread: BotThread | null, message: unknown) =>
-  Effect.gen(function* () {
-    if (typeof message !== "object" || message === null || Array.isArray(message))
-      return error(null, -32600, "Expected one JSON-RPC request")
-    const req = message as JsonRpcRequest
-    if (typeof req.method !== "string") return error(req.id, -32600, "Missing method")
-    if (req.id === undefined) return null
-    switch (req.method) {
-      case "initialize": {
-        const asked = req.params?.["protocolVersion"]
-        return reply(req.id, {
-          protocolVersion:
-            typeof asked === "string" && PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
-          capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "nawah", version: "0.1.0" },
-          ...(thread ? { instructions: instructionsFor(thread) } : {}),
-        })
-      }
-      case "ping":
-        return reply(req.id, {})
-      case "tools/list":
-        return reply(req.id, { tools: thread ? [CONTEXT_TOOL, ...botTools()] : [] })
-      case "tools/call": {
-        const name = req.params?.["name"]
-        if (typeof name !== "string") return error(req.id, -32602, "Missing tool name")
-        if (!thread) return reply(req.id, text("This T3 thread is not a Nawah Bot's, so it has no Nawah tools.", true))
-        if (!thread.inFlight)
-          return reply(req.id, text("Nawah tools work only while Nawah runs a turn of this Bot in this thread.", true))
-        if (name === CONTEXT_TOOL.name)
-          return reply(
-            req.id,
-            text({
-              you: { botId: thread.botId, handle: thread.handle, displayName: thread.displayName },
-              ownerId: thread.ownerId,
-              conversationId: thread.conversationId,
-              threadRootId: thread.threadRootId,
-              triggerMessageId: thread.triggerMessageId,
-            }),
-          )
-        const outcome = yield* callBotTool(thread.botId, name, req.params?.["arguments"])
-        return reply(req.id, outcome.ok ? text(outcome.value) : text(outcome.error, true))
-      }
-      default:
-        return error(req.id, -32601, `Method not found: ${req.method}`)
+export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread | null, message: unknown) {
+  const decoded = Schema.decodeUnknownOption(JsonRpcRequest)(message)
+  if (decoded._tag === "None") return error(null, -32600, "Expected one JSON-RPC request")
+  const req = decoded.value
+  if (req.id === undefined) return null
+  switch (req.method) {
+    case "initialize": {
+      const asked = req.params?.protocolVersion
+      return reply(req.id, {
+        protocolVersion: typeof asked === "string" && PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "nawah", version: "0.1.0" },
+        ...(thread ? { instructions: instructionsFor(thread) } : {}),
+      })
     }
-  })
+    case "ping":
+      return reply(req.id, {})
+    case "tools/list":
+      return reply(req.id, { tools: thread ? [CONTEXT_TOOL, ...botTools()] : [] })
+    case "tools/call": {
+      const name = req.params?.name
+      if (typeof name !== "string") return error(req.id, -32602, "Missing tool name")
+      if (!thread) return reply(req.id, text("This T3 thread is not a Nawah Bot's, so it has no Nawah tools.", true))
+      if (!thread.inFlight)
+        return reply(req.id, text("Nawah tools work only while Nawah runs a turn of this Bot in this thread.", true))
+      if (name === CONTEXT_TOOL.name)
+        return reply(
+          req.id,
+          text({
+            you: { botId: thread.botId, handle: thread.handle, displayName: thread.displayName },
+            ownerId: thread.ownerId,
+            conversationId: thread.conversationId,
+            groupId: thread.groupId,
+            threadRootId: thread.threadRootId,
+            triggerMessageId: thread.triggerMessageId,
+            onlyThisConversation: !thread.ownerAsked,
+          }),
+        )
+      const refused = yield* refuse(thread, name, req.params?.arguments)
+      if (refused !== null) return reply(req.id, text(refused, true))
+      const outcome = yield* callBotTool(thread.botId, name, req.params?.arguments)
+      return reply(req.id, outcome.ok ? text(outcome.value) : text(outcome.error, true))
+    }
+    default:
+      return error(req.id, -32601, `Method not found: ${req.method}`)
+  }
+})

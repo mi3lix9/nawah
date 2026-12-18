@@ -10,27 +10,31 @@ import { GroupService } from "../groups/GroupService.ts"
 import { authenticate, handleMcp } from "./mcp.ts"
 import { BOT_ENDPOINTS, botTools } from "./tools.ts"
 
-/** A Bot in a Group room with its owner and ben, and a turn running in T3 thread `t3`. */
-const world = Effect.gen(function* () {
-  const w = yield* botWorld()
-  const groups = yield* GroupService
-  const sql = yield* SqlClient.SqlClient
-  const ben = yield* person("ben")
-  const { group, room } = yield* groups.create(w.owner.id, "Team", "general", [ben.id])
-  yield* groups.addBot(w.owner.id, group.id, w.bot.id)
-  // A chat the Bot is not in.
-  const { room: secret } = yield* groups.create(w.owner.id, "Private", "secret", [ben.id])
-  const trigger = yield* send(ben.id, room.conversationId, `@${w.bot.handle} who is here?`)
-  yield* until(
-    () => w.fake.starts().length,
-    (n) => n === 1,
-  )
-  const [row] = yield* waitFor(
-    sql<{ t3ThreadId: string | null }>`SELECT t3_thread_id FROM bot_turns WHERE bot_id = ${w.bot.id}`,
-    (rows) => rows[0]?.t3ThreadId != null,
-  )
-  return { ...w, ben, group, room, secret, trigger, t3: row!.t3ThreadId! }
-})
+/** A Bot in a Group room with its owner and ben, and a turn `askedBy` started, running in T3 thread `t3`. */
+const worldAsked = (askedBy: "ben" | "owner") =>
+  Effect.gen(function* () {
+    const w = yield* botWorld()
+    const groups = yield* GroupService
+    const sql = yield* SqlClient.SqlClient
+    const ben = yield* person("ben")
+    const { group, room } = yield* groups.create(w.owner.id, "Team", "general", [ben.id])
+    yield* groups.addBot(w.owner.id, group.id, w.bot.id)
+    // A chat the Bot is not in.
+    const { room: secret } = yield* groups.create(w.owner.id, "Private", "secret", [ben.id])
+    const asker = askedBy === "ben" ? ben.id : w.owner.id
+    const trigger = yield* send(asker, room.conversationId, `@${w.bot.handle} who is here?`)
+    yield* until(
+      () => w.fake.starts().length,
+      (n) => n === 1,
+    )
+    const [row] = yield* waitFor(
+      sql<{ t3ThreadId: string | null }>`SELECT t3_thread_id FROM bot_turns WHERE bot_id = ${w.bot.id}`,
+      (rows) => rows[0]?.t3ThreadId != null,
+    )
+    return { ...w, ben, group, room, secret, trigger, t3: row!.t3ThreadId! }
+  })
+const world = worldAsked("ben")
+const ownerWorld = worldAsked("owner")
 
 let ids = 0
 /** One JSON-RPC message, as the route answers it: null for a refused token. */
@@ -89,7 +93,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
 
   it.effect("the Bot reads and writes the chats it is in, as itself", () =>
     Effect.gen(function* () {
-      const w = yield* world
+      const w = yield* ownerWorld
       const members = yield* call(w.token, w.t3, "groups_members", { groupId: w.group.id })
       expect(members.isError).toBe(false)
       expect(members.text).toContain(w.ben.id)
@@ -113,9 +117,9 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
     }),
   )
 
-  it.effect("a Bot never sees a chat it is not in", () =>
+  it.effect("a Bot never sees a chat it is not in, even when its owner asks", () =>
     Effect.gen(function* () {
-      const w = yield* world
+      const w = yield* ownerWorld
       const read = yield* call(w.token, w.t3, "messages_list", {
         conversationId: w.secret.conversationId,
         beforeSeq: null,
@@ -146,6 +150,99 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
       const allowed = yield* rename()
       expect(allowed.isError).toBe(false)
       expect(allowed.json()).toMatchObject({ name: "Renamed by Bot" })
+    }),
+  )
+
+  it.effect("a turn someone else started stays in its conversation and Group", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const refused = /someone other than your owner/
+      // The owner's bot-chat: the Bot is in it, but ben must not get it read out.
+      const ownerChat = yield* call(w.token, w.t3, "messages_list", {
+        conversationId: w.chat.id,
+        beforeSeq: null,
+        limit: 20,
+      })
+      expect(ownerChat).toMatchObject({ isError: true })
+      expect(ownerChat.text).toMatch(refused)
+      expect((yield* call(w.token, w.t3, "home_list")).text).toMatch(refused)
+      const post = yield* call(w.token, w.t3, "messages_send", {
+        conversationId: w.chat.id,
+        body: "leak",
+        clientId: "mcp-test-0003",
+        threadRootId: null,
+        alsoSentToRoom: false,
+      })
+      expect(post.text).toMatch(refused)
+      // Inside: the calling room, and its Group.
+      expect((yield* call(w.token, w.t3, "groups_members", { groupId: w.group.id })).isError).toBe(false)
+      const here = yield* call(w.token, w.t3, "messages_react", { messageId: w.trigger.id, emoji: "👍", on: true })
+      expect(here.isError).toBe(false)
+      expect((yield* call(w.token, w.t3, "nawah_context")).json()).toMatchObject({ onlyThisConversation: true })
+      // The owner asking is not limited: the same read of their bot-chat works.
+      const o = yield* ownerWorld
+      const read = yield* call(o.token, o.t3, "messages_list", {
+        conversationId: o.chat.id,
+        beforeSeq: null,
+        limit: 20,
+      })
+      expect(read.isError).toBe(false)
+    }),
+  )
+
+  it.effect("only plain text can be edited or deleted, and sends are rate-limited", () =>
+    Effect.gen(function* () {
+      const w = yield* ownerWorld
+      const sql = yield* SqlClient.SqlClient
+      const [reply] = yield* sql<{ id: string }>`
+        SELECT id FROM messages WHERE author_id = ${w.bot.id} AND kind = 'bot-reply' LIMIT 1`
+      const edit = yield* call(w.token, w.t3, "messages_edit", { messageId: reply!.id, body: "changed" })
+      expect(edit.text).toMatch(/Only plain text/)
+      expect((yield* call(w.token, w.t3, "messages_delete", { messageId: reply!.id })).text).toMatch(/Only plain text/)
+      const send = (i: number) =>
+        call(w.token, w.t3, "messages_send", {
+          conversationId: w.room.conversationId,
+          body: `n${i}`,
+          clientId: `mcp-rate-${i.toString().padStart(4, "0")}`,
+          threadRootId: null,
+          alsoSentToRoom: false,
+        })
+      const first = yield* send(0)
+      const mine = (first.json() as { id: string }).id
+      expect((yield* call(w.token, w.t3, "messages_edit", { messageId: mine, body: "edited" })).isError).toBe(false)
+      for (let i = 1; i < 20; i++) expect((yield* send(i)).isError).toBe(false)
+      expect((yield* send(20)).text).toMatch(/RateLimited/)
+    }),
+  )
+
+  it.effect("a new turn in a reused T3 thread can act before Nawah has its start result", () =>
+    Effect.gen(function* () {
+      const w = yield* ownerWorld
+      const sql = yield* SqlClient.SqlClient
+      yield* w.fake.emit(w.bot.id as BotId, (turnId: TurnId): TurnEvent => ({ _tag: "Completed", turnId, text: "ok" }))
+      yield* waitFor(
+        sql<{ state: string }>`SELECT state FROM bot_turns WHERE bot_id = ${w.bot.id}`,
+        (rows) => rows[0]?.state === "completed",
+      )
+      // The next start is never answered: its turn stays `starting` with no T3 thread recorded.
+      w.fake.config.answerStart = false
+      yield* send(w.owner.id, w.room.conversationId, `@${w.bot.handle} again`, { threadRootId: w.trigger.id })
+      yield* until(
+        () => w.fake.starts().length,
+        (n) => n === 2,
+      )
+      expect(w.fake.starts()[1]!.t3ThreadId).toBe(w.t3)
+      const ok = yield* call(w.token, w.t3, "groups_members", { groupId: w.group.id })
+      expect(ok.isError).toBe(false)
+    }),
+  )
+
+  it.effect("a thread that is not a Bot's is answered at once, without waiting", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const started = Date.now()
+      expect(yield* authenticate(w.token, "t3-someone-elses", true)).toEqual({ thread: null })
+      expect(Date.now() - started).toBeLessThan(1_000)
     }),
   )
 

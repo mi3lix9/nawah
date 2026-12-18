@@ -82,6 +82,8 @@ describe("the MCP bridge", () => {
     Effect.promise(async () => {
       const out = JSON.parse((await bridgeLine("{nope", { link: null, t3ThreadId: null }))!)
       expect(out.error.code).toBe(-32700)
+      for (const odd of ["null", "[]", "3"])
+        expect(JSON.parse((await bridgeLine(odd, { link: null, t3ThreadId: null }))!).error.code).toBe(-32600)
     }),
   )
 

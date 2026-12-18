@@ -1,9 +1,10 @@
 import { Effect } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
-import { authenticate, handleMcp } from "./mcp.ts"
+import { handleMcp, liveConnector, resolveThread } from "./mcp.ts"
 
 /** The header the connector's MCP bridge names its T3 thread in (from `T3CODE_THREAD_ID`). */
 export const T3_THREAD_HEADER = "x-nawah-t3-thread"
+const MAX_BODY = 1_000_000
 
 /**
  * `POST /api/mcp`: Nawah's MCP server for Bots (JSON-RPC over HTTP, one message per request). The
@@ -14,7 +15,10 @@ export const T3_THREAD_HEADER = "x-nawah-t3-thread"
 const mcp = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
   const token = /^Bearer (.+)$/.exec(request.headers["authorization"] ?? "")?.[1]
-  if (!token) return HttpServerResponse.empty({ status: 401 })
+  // The token first: a stranger's body is never read. One JSON-RPC message is small.
+  const connectorId = token ? yield* liveConnector(token) : null
+  if (connectorId === null) return HttpServerResponse.empty({ status: 401 })
+  if (Number(request.headers["content-length"] ?? 0) > MAX_BODY) return HttpServerResponse.empty({ status: 413 })
   const body = yield* request.json.pipe(Effect.option)
   if (body._tag === "None")
     return HttpServerResponse.jsonUnsafe(
@@ -24,9 +28,8 @@ const mcp = Effect.gen(function* () {
   const method = (body.value as { method?: unknown } | null)?.method
   const thread = request.headers[T3_THREAD_HEADER]?.trim() || null
   // Only listing waits for a brand-new thread; the agent lists its tools as it starts.
-  const auth = yield* authenticate(token, thread, method === "tools/list" || method === "initialize")
-  if (!auth) return HttpServerResponse.empty({ status: 401 })
-  const answer = yield* handleMcp(auth.thread, body.value)
+  const bot = yield* resolveThread(connectorId, thread, method === "tools/list" || method === "initialize")
+  const answer = yield* handleMcp(bot, body.value)
   return answer === null ? HttpServerResponse.empty({ status: 202 }) : HttpServerResponse.jsonUnsafe(answer)
 })
 

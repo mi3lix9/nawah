@@ -34,7 +34,7 @@ export const BOT_ENDPOINTS = {
   "groups.updateSection": "Rename a section (owner or admin).",
   "groups.createRoom": "Add a room to a Group (owner or admin).",
   "groups.updateRoom": "Change a room's name, topic or icon (owner or admin).",
-  "groups.createInvite": "Make an invite link code for a Group (owner or admin).",
+  "groups.createInvite": "Make an invite link code for a Group (any member).",
   "groups.removeMember": "Remove a member from a Group (owner or admin).",
 } as const satisfies Record<string, string>
 
@@ -120,4 +120,12 @@ export const callBotTool = (botId: BotId, name: string, args: unknown) =>
       Effect.mapError((e) => `Could not encode the answer: ${e.message}`),
     )
     return { ok: true, value: json } satisfies ToolOutcome
-  }).pipe(Effect.catch((error: string) => Effect.succeed({ ok: false, error } satisfies ToolOutcome)))
+  }).pipe(
+    Effect.catch((error: string) => Effect.succeed({ ok: false, error } satisfies ToolOutcome)),
+    // A defect (database, cluster) is the server's fault, not the agent's: log it, answer a tool error.
+    Effect.catchCause((cause) =>
+      Effect.logError("Bot tool failed", cause).pipe(
+        Effect.as({ ok: false, error: "Internal error in Nawah; try again later." } satisfies ToolOutcome),
+      ),
+    ),
+  )
