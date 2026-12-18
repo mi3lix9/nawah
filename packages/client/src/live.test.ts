@@ -506,6 +506,27 @@ describe("applyLive", () => {
     }),
   )
 
+  it.effect("deleting a chat's last message shows the message before it on Home", () =>
+    Effect.sync(() => {
+      let { store } = teamStore()
+      const hassan = "p_hassan" as Message["authorId"]
+      const chat = store.home.find((r) => r.type === "conversation" && !r.members.bots.length)
+      if (chat?.type !== "conversation") throw new Error("no chat row")
+      const id = chat.conversation.id
+      const before = msg({ conversationId: id, authorId: hassan, seq: 7, body: "see you" })
+      const last = msg({ conversationId: id, authorId: hassan, seq: 8, body: "oops" })
+      store = {
+        ...store,
+        messages: { ...store.messages, [id]: [before, last] },
+        home: store.home.map((r) => (r === chat ? { ...chat, lastMessage: last } : r)),
+      }
+      store = applyLive(store, { _tag: "MessageUpserted", message: { ...last, body: "", deletedAt: 1 } }, none)
+      const row = store.home.find((r) => r.type === "conversation" && r.conversation.id === id)
+      if (row?.type !== "conversation") throw new Error("row gone")
+      assert.strictEqual(row.lastMessage?.body, "see you")
+    }),
+  )
+
   it.effect("a republished old message (thread root, reaction) doesn't make a read chat or room unread", () =>
     Effect.sync(() => {
       let { store } = teamStore()

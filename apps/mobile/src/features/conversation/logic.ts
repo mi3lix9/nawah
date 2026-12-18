@@ -4,6 +4,7 @@ import {
   botOwnerId,
   type ConversationView,
   dayLabel,
+  deletedGone,
   directory,
   firstUnread,
   selectable,
@@ -46,7 +47,7 @@ export type Row =
  * (the newest seq when it opened), so what arrives while I'm here isn't new.
  */
 export const listRows = (
-  list: ReadonlyArray<Message>,
+  all: ReadonlyArray<Message>,
   pending: ReadonlyArray<Pending>,
   o: {
     readonly readSeq: number | null
@@ -56,6 +57,7 @@ export const listRows = (
   },
 ): ReadonlyArray<Row> => {
   const rows: Array<Row> = []
+  const list = all.filter((m) => !deletedGone(m))
   const until = o.until ?? Infinity
   const firstNew =
     o.readSeq === null

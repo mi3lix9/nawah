@@ -43,7 +43,12 @@ export const latestReadFaces = (store: Store, conversationId: string) => {
 /** The first main-flow message past the read mark that isn't mine or a Bot step, and how many such messages there are. */
 export const firstUnread = (messages: ReadonlyArray<Message>, lastReadSeq: number, meId: string | null) => {
   const unread = messages.filter(
-    (m) => isMainFlow(m) && m.seq > lastReadSeq && !sameId(m.authorId, meId) && m.kind !== "bot-step",
+    (m) =>
+      isMainFlow(m) &&
+      m.seq > lastReadSeq &&
+      !sameId(m.authorId, meId) &&
+      m.kind !== "bot-step" &&
+      m.deletedAt === null,
   )
   return unread[0] ? { messageId: unread[0].id, count: unread.length } : null
 }

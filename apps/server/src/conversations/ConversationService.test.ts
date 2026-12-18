@@ -4,6 +4,7 @@ import { Effect } from "effect"
 import { expect } from "vitest"
 import { groupWith, person, send, TestApp } from "../../test/support.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { MessageService } from "../messages/MessageService.ts"
 import { ConversationService } from "./ConversationService.ts"
 
 const groupRow = (rows: ReadonlyArray<HomeRow>) =>
@@ -134,6 +135,20 @@ it.layer(TestApp, { timeout: 120_000 })("ConversationService", (it) => {
       expect(row.type === "conversation" && row.members.people.map((p) => p.person.id)).toEqual([ann.id])
       const mine = (yield* conversations.home(ann.id)).find((r) => r.type === "conversation")!
       expect(mine).toMatchObject({ unread: false })
+    }),
+  )
+
+  it.effect("a deleted last message gives way to the one before it on Home", () =>
+    Effect.gen(function* () {
+      const conversations = yield* ConversationService
+      const messages = yield* MessageService
+      const [ann, ben] = yield* Effect.all([person("ann"), person("ben")])
+      const chat = yield* conversations.openChat(ann.id, ben.id)
+      yield* send(ann.id, chat.id, "see you")
+      const oops = yield* send(ann.id, chat.id, "oops")
+      yield* messages.delete(ann.id, oops.id)
+      const row = (yield* conversations.home(ben.id)).find((r) => r.type === "conversation")!
+      expect(row).toMatchObject({ lastMessage: { body: "see you" } })
     }),
   )
 

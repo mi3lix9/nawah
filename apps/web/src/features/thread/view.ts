@@ -4,7 +4,7 @@ import { Swipe } from "../../platform/swipe.ts"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model } from "../../app/model.ts"
-import { botOwnerId, dayLabel, fitThreadWidth, rootOf, threadName } from "../../app/select.ts"
+import { botOwnerId, dayLabel, deletedGone, fitThreadWidth, rootOf, threadName } from "../../app/select.ts"
 import { sameId } from "@nawah/client"
 import { Composer, DayDivider, MessageList, MessageRow, PendingRow, TypingRow } from "../conversation/view.ts"
 import { pendingIn, threadKey } from "../conversation/update.ts"
@@ -35,7 +35,7 @@ export const ThreadPanel = (
   const isTask = root?.kind === "bot-reply"
   const conv = root ? model.store.conversations[root.conversationId] : undefined
   const room = conv?.conversation.kind === "room"
-  const talk = (replies ?? []).filter((m) => m.kind !== "bot-step")
+  const talk = (replies ?? []).filter((m) => m.kind !== "bot-step" && !deletedGone(m))
   // Stop: the newest reply still streaming here from a Bot I own.
   const running = [...(root ? [root] : []), ...talk]
     .reverse()

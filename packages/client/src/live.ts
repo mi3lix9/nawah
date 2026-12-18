@@ -12,6 +12,9 @@ export const sameId = (a: string | null | undefined, b: string | null | undefine
 
 export const isMainFlow = (m: Message) => m.threadRootId === null || m.alsoSentToRoom
 
+/** A deleted message leaves no trace (Telegram's), unless it starts a thread with replies: then it stays as "Message deleted". */
+export const deletedGone = (m: Message) => m.deletedAt !== null && m.replyCount === 0
+
 /** Recounts a Group row from its rooms (SPEC §6: rooms with unread, not messages). */
 const recountGroupRow = (home: ReadonlyArray<HomeRow>, view: GroupView, activityAt: number | null) =>
   home.map((row) =>
@@ -151,6 +154,13 @@ const withBotThread = (store: Store, rootId: string, state: "working" | "needs-y
   return { ...store, botThreads: state === null ? rest : { ...rest, [rootId]: state } }
 }
 
+/** A Home row's preview after `message`: a deleted one gives way to the newest shown message loaded before it (Telegram's). */
+const lastShown = (last: Message | null, message: Message, loaded: ReadonlyArray<Message> | undefined) => {
+  if (last && message.seq < last.seq) return last
+  if (!deletedGone(message)) return message
+  return loaded?.findLast((m) => isMainFlow(m) && m.seq < message.seq && !deletedGone(m)) ?? message
+}
+
 const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store => {
   const meId = store.me?.person.id ?? null
   const conversationId = message.conversationId
@@ -222,7 +232,7 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
       if (row.type === "conversation" && row.conversation.id === conversationId) {
         return {
           ...row,
-          lastMessage: !row.lastMessage || message.seq >= row.lastMessage.seq ? message : row.lastMessage,
+          lastMessage: lastShown(row.lastMessage, message, next.messages[conversationId]),
           unread: row.unread || counts,
           mentioned: row.mentioned || (counts && mentionsMe),
         }
