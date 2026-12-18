@@ -21,25 +21,30 @@ import {
   whoOf,
 } from "@nawah/client"
 import type { BotWithStatus, Message, MessageReceipt } from "@nawah/contracts"
-import { LinearGradient } from "expo-linear-gradient"
 import * as Clipboard from "expo-clipboard"
 import { router, useFocusEffect } from "expo-router"
-import { useHeaderHeight } from "expo-router/react-navigation"
 import { type ReactElement, type ReactNode, type Ref, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import Animated, {
+  FadeIn,
+  useAnimatedKeyboard,
+  useAnimatedStyle,
+  useSharedValue,
+  ZoomIn,
+} from "react-native-reanimated"
 import {
   ActivityIndicator,
   Alert,
   BackHandler,
   FlatList,
-  KeyboardAvoidingView,
   LayoutAnimation,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
   type TextInputInstance,
   useWindowDimensions,
   View,
+  type ListViewToken,
+  type ViewInstance,
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
@@ -62,7 +67,22 @@ import {
   rowIndexOf,
   type Selection,
   typingWords,
+  dayAt,
+  unseenBelow,
 } from "./logic.ts"
+import { GestureDetector } from "react-native-gesture-handler"
+import {
+  Appear,
+  DatePill,
+  EmptyChat,
+  glass,
+  ScrollDownButton,
+  SwipeReply,
+  tap,
+  tick,
+  TypingDots,
+  useEndSwipe,
+} from "./motion.tsx"
 import { type Faces, MessageRow, PendingRow } from "./message.tsx"
 
 const QUICK = ["👍", "❤️", "😂", "🎉", "👀"]
@@ -81,7 +101,13 @@ const MessageList = (p: {
   top?: ReactElement | null
   /** The thread root, drawn in `top`: a quote of it scrolls to the top. */
   rootId?: string
-  empty?: string
+  empty?: ReactNode
+  /** The floating header's height: the list scrolls under it and keeps that much room at its top. */
+  topInset?: number
+  /** Swiping a message toward the start replies to it. */
+  onReply?: (m: Message) => void
+  /** Swiping the list toward the end (a Bot chat's threads drawer). */
+  onSwipeEnd?: () => void
   faces?: (Faces & { messageId: string }) | null
   /** False while the conversation still loads or pages back to its first unread: the divider waits. */
   settled?: boolean
@@ -117,70 +143,121 @@ const MessageList = (p: {
     setHighlight(id)
   }
   const extraData = useMemo(() => [highlight, p.selected], [highlight, p.selected])
+  // Rows there when it opened don't animate; one that arrives later does (`Appear`).
+  const seen = useRef<Set<string> | null>(null)
+  if (seen.current === null && settled && data.length > 0) seen.current = new Set(data.map((r) => r.key))
+  useEffect(() => void data.forEach((r) => seen.current?.add(r.key)))
+  // Scrolled up: the scroll-to-bottom button; while scrolling: the day of the top rows.
+  const [away, setAway] = useState(false)
+  const [scrolling, setScrolling] = useState(false)
+  const [seenRange, setSeenRange] = useState({ first: 0, last: 0 })
+  const idle = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const settle = () => {
+    clearTimeout(idle.current)
+    idle.current = setTimeout(() => setScrolling(false), 1200)
+  }
+  const onViewable = useRef(({ viewableItems }: { viewableItems: ReadonlyArray<ListViewToken> }) => {
+    const at = viewableItems.map((v) => v.index ?? 0)
+    if (at.length) setSeenRange({ first: Math.min(...at), last: Math.max(...at) })
+  }).current
+  const inset = p.topInset ?? 0
+  const day = scrolling && away ? dayAt(data, seenRange.last) : null
+  const swipe = useEndSwipe(p.onSwipeEnd)
   return (
-    <FlatList
-      ref={list}
-      inverted
-      extraData={extraData}
-      onScrollToIndexFailed={(e) => {
-        // Not measured yet: jump near it, then aim again once it's laid out.
-        list.current?.scrollToOffset({ offset: e.averageItemLength * e.index, animated: false })
-        setTimeout(
-          () => list.current?.scrollToIndex({ index: e.index, viewPosition: aim.current, animated: false }),
-          50,
-        )
-      }}
-      accessibilityLabel={t("body.messages")}
-      data={data}
-      keyExtractor={(r) => r.key}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="interactive"
-      onEndReached={p.onOlder}
-      onEndReachedThreshold={0.5}
-      contentContainerStyle={s.list}
-      ListFooterComponent={
-        <>
-          {p.loadingOlder ? <ActivityIndicator style={s.older} color={c.muted} /> : null}
-          {p.top}
-          {p.rows.length === 0 && p.empty ? <Text style={[s.empty, { color: c.muted }]}>{p.empty}</Text> : null}
-        </>
-      }
-      renderItem={({ item: r }) =>
-        r.type === "day" ? (
-          <Divider label={r.label} />
-        ) : r.type === "new" ? (
-          <View accessibilityRole="text" style={s.newLine}>
-            <View style={[s.rule, { backgroundColor: c.danger }]} />
-            <Text style={[s.newWords, { color: c.danger }]}>{newMessagesLabel(r.count)}</Text>
-            <View style={[s.rule, { backgroundColor: c.danger }]} />
-          </View>
-        ) : r.type === "pending" ? (
-          <PendingRow p={r.pending} />
-        ) : (
-          <MessageRow
-            store={p.store}
-            m={r.message}
-            grouped={r.grouped}
-            inThread={p.inThread}
-            onMenu={p.onMenu}
-            faces={p.faces?.messageId === r.message.id ? p.faces : null}
-            onQuote={onQuote}
-            highlight={highlight === r.message.id}
-            selected={p.selected ? p.selected.includes(r.message.id) : null}
-            onSelect={p.onSelect}
+    <GestureDetector gesture={swipe}>
+      <View style={s.flex}>
+        <FlatList
+          ref={list}
+          inverted
+          extraData={extraData}
+          onScroll={(e) => {
+            const up = e.nativeEvent.contentOffset.y > 240
+            if (up !== away) setAway(up)
+          }}
+          scrollEventThrottle={64}
+          onScrollBeginDrag={() => (clearTimeout(idle.current), setScrolling(true))}
+          onScrollEndDrag={settle}
+          onMomentumScrollEnd={settle}
+          onViewableItemsChanged={onViewable}
+          viewabilityConfig={VIEWABLE}
+          onScrollToIndexFailed={(e) => {
+            // Not measured yet: jump near it, then aim again once it's laid out.
+            list.current?.scrollToOffset({ offset: e.averageItemLength * e.index, animated: false })
+            setTimeout(
+              () => list.current?.scrollToIndex({ index: e.index, viewPosition: aim.current, animated: false }),
+              50,
+            )
+          }}
+          accessibilityLabel={t("body.messages")}
+          data={data}
+          keyExtractor={(r) => r.key}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          onEndReached={p.onOlder}
+          onEndReachedThreshold={0.5}
+          contentContainerStyle={s.list}
+          ListFooterComponent={
+            <>
+              {p.loadingOlder ? <ActivityIndicator style={s.older} color={c.muted} /> : null}
+              {p.top}
+              {p.rows.length === 0 && p.empty ? p.empty : null}
+              <View style={{ height: inset }} />
+            </>
+          }
+          renderItem={({ item: r, index }) => (
+            <Appear fresh={seen.current !== null && !seen.current.has(r.key) && index < 2} mine={r.type === "pending"}>
+              {r.type === "day" ? (
+                <Divider label={r.label} />
+              ) : r.type === "new" ? (
+                <View accessibilityRole="text" style={s.newLine}>
+                  <View style={[s.rule, { backgroundColor: c.danger }]} />
+                  <Text style={[s.newWords, { color: c.danger }]}>{newMessagesLabel(r.count)}</Text>
+                  <View style={[s.rule, { backgroundColor: c.danger }]} />
+                </View>
+              ) : r.type === "pending" ? (
+                <PendingRow p={r.pending} />
+              ) : (
+                <SwipeReply
+                  enabled={!!p.onReply && !p.selected && r.message.deletedAt === null && r.message.kind !== "approval"}
+                  onReply={() => p.onReply?.(r.message)}
+                >
+                  <MessageRow
+                    store={p.store}
+                    m={r.message}
+                    grouped={r.grouped}
+                    inThread={p.inThread}
+                    onMenu={p.onMenu}
+                    faces={p.faces?.messageId === r.message.id ? p.faces : null}
+                    onQuote={onQuote}
+                    highlight={highlight === r.message.id}
+                    selected={p.selected ? p.selected.includes(r.message.id) : null}
+                    onSelect={p.onSelect}
+                  />
+                </SwipeReply>
+              )}
+            </Appear>
+          )}
+        />
+        {day ? <DatePill label={day} top={inset + 6} /> : null}
+        {away ? (
+          <ScrollDownButton
+            count={unseenBelow(data, seenRange.first)}
+            onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}
           />
-        )
-      }
-    />
+        ) : null}
+      </View>
+    </GestureDetector>
   )
 }
+
+const VIEWABLE = { itemVisiblePercentThreshold: 10 }
 
 const Divider = ({ label }: { label: string }) => {
   const c = useColors()
   return (
     <View accessibilityRole="text" style={s.day}>
       <View style={[s.rule, { backgroundColor: c.rule }]} />
-      <Text style={[s.dayLabel, { color: c.muted, borderColor: c.rule }]}>{label}</Text>
+      <Text style={[s.dayLabel, glass(c, 0.86), { color: c.ink2 }]}>{label}</Text>
       <View style={[s.rule, { backgroundColor: c.rule }]} />
     </View>
   )
@@ -255,7 +332,7 @@ const ActionsSheet = (p: {
             onPress={() => receipts && receipts.length > 0 && setReaders(true)}
           />
         ) : null}
-        <View style={s.quick}>
+        <Animated.View entering={m ? ZoomIn.duration(180) : undefined} style={s.quick}>
           {QUICK.map((e) => (
             <Pressable
               key={e}
@@ -267,7 +344,7 @@ const ActionsSheet = (p: {
               <Text style={s.quickEmoji}>{e}</Text>
             </Pressable>
           ))}
-        </View>
+        </Animated.View>
         <SheetItem icon="reply" label={t("body.reply")} onPress={act(() => m && p.onReply(m))} />
         {p.inThread ? null : (
           <SheetItem
@@ -346,7 +423,7 @@ const useSelect = (where: string, messages: ReadonlyArray<Message> | null) => {
   return {
     selected: live,
     /** Starts selection with `m`, or toggles it while selecting. */
-    pick: (m: Message) => set(selected ? toggleId(selected, m.id) : [m.id]),
+    pick: (m: Message) => (selected ? tick() : tap(), set(selected ? toggleId(selected, m.id) : [m.id])),
   }
 }
 
@@ -391,7 +468,7 @@ const SelectionBar = ({ where, messages }: { where: string; messages: ReadonlyAr
   return (
     <View
       accessibilityLabel={t("select.count", { count: messages.length })}
-      style={[s.bar, { paddingBottom: bottom + 6, borderColor: c.rule, backgroundColor: c.bg }]}
+      style={[s.bar, glass(c, 0.95), { marginBottom: bottom + 8 }]}
     >
       {button("copy", t("select.copy"), copy)}
       {button("forward", t("body.forward"), () => openForward(oldestFirst(messages).map((m) => m.id)))}
@@ -404,26 +481,48 @@ const SelectionBar = ({ where, messages }: { where: string; messages: ReadonlyAr
 const TypingLine = ({ where }: { where: string }) => {
   const c = useColors()
   const { store } = useSessionState()
+  const words = typingWords(store, where)
   return (
-    <Text accessibilityLiveRegion="polite" style={[s.typing, { color: c.muted }]}>
-      {typingWords(store, where)}
-    </Text>
+    <View style={s.typingSlot}>
+      {words ? (
+        <Animated.View entering={FadeIn.duration(150)} style={[s.typing, glass(c, 0.86)]}>
+          <TypingDots color={c.accent} />
+          <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[s.typingText, { color: c.ink2 }]}>
+            {words}
+          </Text>
+        </Animated.View>
+      ) : null}
+    </View>
   )
 }
 
-/** Keeps the composer above the keyboard. The header is above this view, so its height is the offset. */
-const KeyboardFrame = ({ children }: { children: ReactElement | ReactElement[] }) => {
-  const header = useHeaderHeight()
+/**
+ * Keeps the composer above the keyboard, frame by frame with it (no jump), on iOS and Android alike. Only the part of
+ * the keyboard that covers this view counts, so it works in a pane that doesn't reach the window's bottom too.
+ */
+const KeyboardFrame = ({ children }: { children: ReactNode }) => {
+  const keyboard = useAnimatedKeyboard()
+  const below = useSharedValue(0)
+  const box = useRef<ViewInstance>(null)
+  const height = useWindowDimensions().height
+  const style = useAnimatedStyle(() => ({ paddingBottom: Math.max(0, keyboard.height.value - below.value) }))
   return (
-    <KeyboardAvoidingView
-      style={s.flex}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      keyboardVerticalOffset={header}
+    <Animated.View
+      ref={box}
+      onLayout={() => box.current?.measureInWindow((_x, y, _w, h) => (below.value = Math.max(0, height - y - h)))}
+      style={[s.flex, style]}
     >
       {children}
-    </KeyboardAvoidingView>
+    </Animated.View>
   )
 }
+
+/** The header and what hangs under it, floating over the top of the list; reports its height for the list's room. */
+const Floating = ({ children, onHeight }: { children: ReactNode; onHeight: (h: number) => void }) => (
+  <View pointerEvents="box-none" style={s.floating} onLayout={(e) => onHeight(e.nativeEvent.layout.height)}>
+    {children}
+  </View>
+)
 
 export const NotFound = () => {
   const c = useColors()
@@ -492,23 +591,46 @@ export const NeedsYouStrip = ({ bot }: { bot: BotWithStatus }) => {
   )
 }
 
-/** A conversation's messages, typing line and composer. Takes the conversation id; the screen draws the header. */
+/**
+ * A conversation's messages, typing line and composer over the wallpaper. Takes the conversation id. `header` floats
+ * over the list's top (a screen may also draw its header above this instead). `composer: false` puts `footer` in the
+ * composer's place (a Bot's threads chat, until New thread).
+ */
 export const ConversationBody = ({
   conversationId,
   inputRef,
+  header = null,
+  composer = true,
+  footer = null,
+  composerLeading,
+  onSwipeEnd,
 }: {
   conversationId: string
   inputRef?: Ref<TextInputInstance>
+  header?: ReactNode
+  composer?: boolean
+  footer?: ReactNode
+  /** A round button before the composer's pill. */
+  composerLeading?: ReactNode
+  onSwipeEnd?: () => void
 }) => {
   const { store } = useSessionState()
   const conv = useConversation(conversationId)
   const pending = usePending(conversationId, null)
-  const [menu, setMenu] = useState<Message | null>(null)
+  const [headH, setHeadH] = useState(0)
+  const [menu, setMenuState] = useState<Message | null>(null)
+  const setMenu = (m: Message | null) => (m && tick(), setMenuState(m))
   const [editing, setEditing] = useState<Editing | null>(null)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   const select = useSelect(conversationId, conv.list ?? null)
   if (conv.missing) return <NotFound />
-  if (!conv.view || !conv.list) return <Loading />
+  if (!conv.view || !conv.list)
+    return (
+      <Wallpaper>
+        {header}
+        <Loading />
+      </Wallpaper>
+    )
   const shown = conv.list.filter((m) => !approvalClosed(store, m))
   const rows = listRows(shown, pending, {
     readSeq: conv.readSeq,
@@ -521,7 +643,6 @@ export const ConversationBody = ({
   return (
     <KeyboardFrame>
       <Wallpaper>
-        {bot ? <NeedsYouStrip bot={bot} /> : null}
         <MessageList
           store={store}
           rows={rows}
@@ -531,12 +652,23 @@ export const ConversationBody = ({
           loadingOlder={conv.loadingOlder}
           faces={faces}
           settled={conv.settled}
-          empty={t("body.empty")}
+          empty={
+            bot ? (
+              <EmptyChat bot words={t("body.botEmpty", { name: bot.bot.displayName })} />
+            ) : (
+              <EmptyChat words={t("body.sayHi")} />
+            )
+          }
+          topInset={headH}
+          onSwipeEnd={onSwipeEnd}
+          onReply={composer ? (m) => (setEditing(null), setReplyTo(m)) : undefined}
           selected={select.selected}
           onSelect={select.pick}
         />
         {select.selected ? (
           <SelectionBar where={conversationId} messages={shown.filter((m) => select.selected!.includes(m.id))} />
+        ) : !composer ? (
+          footer
         ) : (
           <>
             <TypingLine where={conversationId} />
@@ -550,6 +682,7 @@ export const ConversationBody = ({
               replyTo={replyTo}
               onReplyDone={() => setReplyTo(null)}
               inputRef={inputRef}
+              leading={composerLeading}
             />
           </>
         )}
@@ -561,28 +694,55 @@ export const ConversationBody = ({
           onReply={(m) => (setEditing(null), setReplyTo(m))}
           onSelect={select.pick}
         />
+        {header || bot ? (
+          <Floating onHeight={setHeadH}>
+            {header}
+            {bot ? <NeedsYouStrip bot={bot} /> : null}
+          </Floating>
+        ) : null}
       </Wallpaper>
     </KeyboardFrame>
   )
 }
 
 /** A thread: its root, a replies divider, the replies and a composer with "Also send to …". */
-export const ThreadBody = ({ rootId }: { rootId: string }) => {
+export const ThreadBody = ({
+  rootId,
+  header = null,
+  composerLeading,
+  onSwipeEnd,
+}: {
+  rootId: string
+  /** Floats over the list's top, as in `ConversationBody`. */
+  header?: ReactNode
+  composerLeading?: ReactNode
+  onSwipeEnd?: () => void
+}) => {
   const c = useColors()
   const { store } = useSessionState()
   const thread = useThread(rootId)
   const conversationId = thread.root?.conversationId
   const pending = usePending(conversationId, rootId)
-  const [menu, setMenu] = useState<Message | null>(null)
+  const [headH, setHeadH] = useState(0)
+  const [menu, setMenuState] = useState<Message | null>(null)
+  const setMenu = (m: Message | null) => (m && tick(), setMenuState(m))
   const [editing, setEditing] = useState<Editing | null>(null)
   const [replyTo, setReplyTo] = useState<Message | null>(null)
   const select = useSelect(`t:${rootId}`, thread.root && thread.replies ? [thread.root, ...thread.replies] : null)
   if (thread.missing) return <NotFound />
-  if (!thread.root || !thread.replies) return <Loading />
+  if (!thread.root || !thread.replies)
+    return (
+      <Wallpaper>
+        {header}
+        <Loading />
+      </Wallpaper>
+    )
   const root = thread.root
   const talk = thread.replies.filter((m) => m.kind !== "bot-step" && !approvalClosed(store, m))
   const kind = store.conversations[root.conversationId]?.conversation.kind
   const isTask = root.kind === "bot-reply"
+  // A Bot's thread is the conversation itself: no "Reply in thread", its own placeholder.
+  const bot = kind === "bot-chat" ? store.conversations[root.conversationId]?.members.bots[0] : undefined
   const rows = listRows(talk, pending, { readSeq: null, meId: store.me?.person.id ?? null, now: Date.now() })
   return (
     <KeyboardFrame>
@@ -593,6 +753,9 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
           inThread
           onMenu={setMenu}
           rootId={rootId}
+          topInset={headH}
+          onSwipeEnd={onSwipeEnd}
+          onReply={(m) => (setEditing(null), setReplyTo(m))}
           selected={select.selected}
           onSelect={select.pick}
           top={
@@ -625,12 +788,19 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
             <Composer
               conversationId={root.conversationId}
               threadRootId={rootId}
-              placeholder={isTask ? t("body.taskPlaceholder") : t("body.replyPlaceholder")}
+              placeholder={
+                bot
+                  ? t("placeholder.botThread", { name: bot.bot.displayName })
+                  : isTask
+                    ? t("body.taskPlaceholder")
+                    : t("body.replyPlaceholder")
+              }
               alsoSendLabel={alsoSendLabel(kind)}
               editing={editing}
               onEditDone={() => setEditing(null)}
               replyTo={replyTo}
               onReplyDone={() => setReplyTo(null)}
+              leading={composerLeading}
             />
           </>
         )}
@@ -642,6 +812,7 @@ export const ThreadBody = ({ rootId }: { rootId: string }) => {
           onReply={(m) => (setEditing(null), setReplyTo(m))}
           onSelect={select.pick}
         />
+        {header ? <Floating onHeight={setHeadH}>{header}</Floating> : null}
       </Wallpaper>
     </KeyboardFrame>
   )
@@ -655,7 +826,7 @@ const s = StyleSheet.create({
   day: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12 },
   rule: { flex: 1, height: StyleSheet.hairlineWidth },
   dayLabel: {
-    borderWidth: 1,
+    overflow: "hidden",
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 2,
@@ -664,7 +835,10 @@ const s = StyleSheet.create({
   },
   newLine: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 6 },
   newWords: { fontSize: 12, fontWeight: "600" },
-  typing: { height: 20, paddingHorizontal: 20, fontSize: 12 },
+  typingSlot: { height: 26, paddingHorizontal: 12, justifyContent: "center", alignItems: "flex-start" },
+  typing: { flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 999, paddingHorizontal: 10, height: 22 },
+  typingText: { fontSize: 12, flexShrink: 1 },
+  floating: { position: "absolute", top: 0, start: 0, end: 0 },
   sheet: { paddingHorizontal: 8, paddingTop: 4, paddingBottom: 24, gap: 2 },
   quick: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 8, paddingBottom: 12 },
   quickButton: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center" },
@@ -688,8 +862,9 @@ const s = StyleSheet.create({
   bar: {
     flexDirection: "row",
     justifyContent: "space-around",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 6,
+    borderRadius: 24,
+    marginHorizontal: 10,
+    paddingVertical: 4,
     paddingHorizontal: 8,
   },
   barButton: {
