@@ -1,3 +1,4 @@
+import { OpenListButton } from "../conversation/topbar.ts"
 import { Avatar, Button, colorFor, intlTag } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -11,8 +12,10 @@ export const JoinView = (h: H, model: Model, code: string) => {
   const { preview, error } = model.ui.join
   return h.section
     .attr("aria-label", t("joinGroup"))
-    .class("flex flex-1 items-center justify-center p-5")
+    .class("relative flex flex-1 items-center justify-center p-5")
     .children(
+      // The sidebar closed: this pane is first on screen, so it carries the way back (as Not found does).
+      h.div.class("open-list absolute top-2 start-3").children(OpenListButton(h, "pill", false)),
       h.div
         .class(
           "flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border border-[var(--rule)] p-6 text-center",

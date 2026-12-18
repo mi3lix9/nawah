@@ -36,7 +36,7 @@ const localeChoice: LocalePref = localePref === "en" || localePref === "ar" ? lo
 const locale = resolveLocale(localePref, navigator.languages)
 applyLocale(document.documentElement, locale)
 const listWidth = Number(readPref("listWidth")) || 340
-const listPinned = readPref("listPinned") === "1"
+const listPinned = readPref("listPinned") !== "0"
 const threadWidth = Number(readPref("threadWidth")) || undefined
 const recentEmoji = parseRecent(readPref("emoji.recent"))
 const membersOpen = readPref("membersOpen") !== "0"

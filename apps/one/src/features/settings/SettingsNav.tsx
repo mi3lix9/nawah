@@ -8,6 +8,7 @@ import { useSessionState } from "../../session/provider.tsx"
 import { Avatar, cn, type IconName } from "../../ui/index.ts"
 import { Chevron, RowLink, Tile } from "./parts.tsx"
 import { usePhoto } from "./photo.ts"
+import { SidebarToggle } from "../shell/SidebarToggle.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 
@@ -64,7 +65,12 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
   return (
     // w-full: a native scroll view sizes its content to the content, not to itself.
     <div className="flex w-full flex-col gap-5 px-3 pt-5 pb-8">
-      {web ? <h1 className="px-2 text-xl font-semibold tracking-tight">{t("tabs.settings")}</h1> : null}
+      {web ? (
+        <div className="flex items-center gap-1">
+          <SidebarToggle reopen />
+          <h1 className="px-2 text-xl font-semibold tracking-tight">{t("tabs.settings")}</h1>
+        </div>
+      ) : null}
       <RowLink
         href={settingsHref("profile")}
         aria-label={t("profileOf", { name: me.person.displayName })}

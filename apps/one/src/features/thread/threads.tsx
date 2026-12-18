@@ -87,7 +87,9 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
   const { store } = useSessionState()
   const p = useUi((u) => (u.threadsPanel?.conversationId === conversationId ? u.threadsPanel : null))
   const act = useThreadActions()
-  const closed = p?.closed ?? false
+  // A Bot chat's threads are never closed: no Active / Closed tabs there, just every thread.
+  const bot = store.conversations[conversationId]?.conversation.kind === "bot-chat"
+  const closed = !bot && (p?.closed ?? false)
   // Every opening (and tab) refetches the list.
   useEffect(() => {
     if (p) void act.loadThreads(conversationId, closed)
@@ -134,10 +136,12 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
         />
       </div>
       <div className="flex flex-col gap-2 border-b border-[var(--rule)] p-3">
-        <div role="tablist" className="flex gap-1 rounded-lg bg-[var(--surface-2)] p-1">
-          <Tab on={!closed} label={t("threads.active")} onClick={() => setPanel({ closed: false })} />
-          <Tab on={closed} label={t("threads.closed")} onClick={() => setPanel({ closed: true })} />
-        </div>
+        {bot ? null : (
+          <div role="tablist" className="flex gap-1 rounded-lg bg-[var(--surface-2)] p-1">
+            <Tab on={!closed} label={t("threads.active")} onClick={() => setPanel({ closed: false })} />
+            <Tab on={closed} label={t("threads.closed")} onClick={() => setPanel({ closed: true })} />
+          </div>
+        )}
         <SearchField label={t("threads.search")} value={query} onChange={(v) => setPanel({ query: v })} />
       </div>
       {/* flex-auto, not flex-1: in an auto-height popup a 0 basis is 0 tall on native. */}

@@ -258,6 +258,31 @@ test("desktop: no bottom bar; Settings is in the list (SPEC §10.3)", async ({ p
   await shot(page, "settings-desktop-light")
 })
 
+test("desktop: the sidebar closes fully, with no gap, and comes back from the top bar or ⌘B", async ({ page }) => {
+  await open(page, "/g/g_team")
+  await page.getByRole("link", { name: /^#general/ }).click()
+  const list = page.getByRole("complementary", { name: "Chats" })
+  const rooms = page.getByRole("complementary", { name: /Nawah Team/ })
+  await list.getByRole("button", { name: "Hide the chat list (⌘B)" }).click()
+  await expect(list).toHaveCount(0)
+  // No rail: the rooms column moves to the window's edge (the card's 8px margin).
+  expect((await rooms.boundingBox())!.x).toBeLessThan(20)
+  // Reload: closed is remembered.
+  await page.reload()
+  await expect(rooms).toBeVisible()
+  await expect(list).toHaveCount(0)
+  await rooms.getByRole("button", { name: "Show the chat list (⌘B)" }).click()
+  await expect(list).toBeVisible()
+  // ⌘B on a chat: the chat pane takes the full width, and its top bar has the button.
+  await page.getByRole("link", { name: /^Hussein/ }).click()
+  await page.keyboard.press("ControlOrMeta+b")
+  await expect(list).toHaveCount(0)
+  const main = page.locator('[data-pane="main"]')
+  expect((await main.boundingBox())!.x).toBeLessThan(1)
+  await main.getByRole("button", { name: "Show the chat list (⌘B)" }).click()
+  await expect(list).toBeVisible()
+})
+
 test("the page declares a favicon that loads, so browsers don't ask for /favicon.ico (Q5)", async ({ page }) => {
   await open(page)
   const href = await page.locator('link[rel="icon"]').getAttribute("href", { timeout: 2000 })

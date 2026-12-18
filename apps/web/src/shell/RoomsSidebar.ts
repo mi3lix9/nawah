@@ -7,6 +7,7 @@ import { AppRoute, roomHref } from "../app/route.ts"
 import { openConversationId, orderedRooms } from "../app/select.ts"
 import type { GroupView } from "@nawah/client"
 import { memberCount } from "../features/conversation/members.ts"
+import { OpenListButton } from "../features/conversation/topbar.ts"
 import { GroupTitle, RoomGlyph } from "../features/group/header.ts"
 import { SidebarThreads } from "../features/thread/threads.ts"
 import { t } from "../i18n.ts"
@@ -130,6 +131,7 @@ const GroupHead = (h: H, model: Model, view: GroupView) =>
   h.header
     .class("flex shrink-0 items-center gap-1 px-3 pt-3 pb-2 max-md:border-b max-md:border-[var(--rule)] max-md:pb-3")
     .children(
+      OpenListButton(h, "plain"),
       h.a
         .attrs({ href: AppRoute.Home.href(), "aria-label": t("common.backToChats"), title: t("common.backToChats") })
         .class(

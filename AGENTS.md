@@ -28,6 +28,7 @@ specs/               product specs
 - One service per file: `export class X extends Context.Service<X, {...}>()("@nawah/<pkg>/<domain>/X")` with a static `layer`, and `X.test.ts` next to it.
 - Errors that cross the wire are the tagged errors in `packages/contracts/src/errors.ts` (plus `ConnectorRevoked` in `connector.ts`, for the connector socket).
 - Use `Effect.fn("Service.method")` for service methods, `Schema` for every parse of outside data.
+- A field added to a contract a server sends to clients gets `Schema.withDecodingDefaultKey(...)`, with a test that decodes a payload without it. Clients and servers deploy separately, and one missing key fails the whole bootstrap: before guest mode got defaults, a pre-#58 server sent Bots without `guestAccess`, and the owner's web clients showed an empty list and a blank Settings page.
 - UI copy uses only the vocabulary in SPEC §2 (Chat, Group, Room, Section, Thread, Bot, Approval, Inbox, Server, Account).
 
 ## Commands

@@ -54,7 +54,7 @@ const AccountMenu = (h: H, model: Model, me: Me) => {
   return (
     h.div
       .attrs({ role: "menu", "aria-label": t("accountMenu"), "data-menu": "account" })
-      // Fixed, so the rail's narrow panel doesn't clip it; it opens upward from the footer.
+      // Fixed, so the list's panel doesn't clip it; it opens upward from the footer.
       .class(
         "enter-pop fixed start-2 bottom-[60px] z-50 w-[min(272px,calc(100vw-16px))] origin-bottom rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-1 text-[var(--ink)] shadow-[var(--shadow)]",
       )
@@ -134,7 +134,7 @@ const AccountMenu = (h: H, model: Model, me: Me) => {
   )
 }
 
-/** The bottom of the chat list: me, my status, and the account menu (shadcn NavUser). The rail shows the avatar alone. */
+/** The bottom of the chat list: me, my status, and the account menu (shadcn NavUser). */
 export const AccountFooter = (h: H, model: Model) => {
   const me = model.store.me
   if (!me) return null
@@ -158,12 +158,12 @@ export const AccountFooter = (h: H, model: Model) => {
       .children(
         PersonAvatar(h, model, me.person, { size: 40, dot: st.dnd ? "dnd" : st.presence }),
         h.span
-          .class("rail-fade min-w-0 flex-1 leading-tight")
+          .class("min-w-0 flex-1 leading-tight")
           .children(
             h.span.attr("dir", "auto").class("block truncate text-sm font-semibold").children(me.person.displayName),
             h.span.attr("dir", "auto").class("block truncate text-xs text-[var(--muted)]").children(line),
           ),
-        h.span.class("rail-fade shrink-0 text-[var(--muted)]").children(Icon(h, "chevronsUpDown", 16)),
+        h.span.class("shrink-0 text-[var(--muted)]").children(Icon(h, "chevronsUpDown", 16)),
       ),
     open
       ? [

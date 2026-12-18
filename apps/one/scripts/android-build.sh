@@ -7,6 +7,8 @@
 set -euo pipefail
 
 export PATH=$HOME/.local/bin:$PATH ANDROID_HOME=$HOME/android-sdk ANDROID_SDK_ROOT=$HOME/android-sdk
+# A development build: demo data on offer (production builds leave it out and set ONE_PUBLIC_NAWAH_URL).
+export ONE_PUBLIC_NAWAH_FAKE=${ONE_PUBLIC_NAWAH_FAKE:-1}
 app=$(cd "$(dirname "$0")/.." && pwd)
 build=$HOME/work/nawah-one/android-build
 serial=emulator-5554

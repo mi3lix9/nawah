@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { Story } from "effect/ui/testing"
 import { NawahClient } from "@nawah/client"
 import { App, routeLoads } from "./App.ts"
-import { fitThreadWidth, listCollapsed, listShownWidth, RAIL_WIDTH } from "./select.ts"
+import { fitThreadWidth, listOpen, listShownWidth } from "./select.ts"
 import * as C from "./commands.ts"
 import { Message } from "./messages.ts"
 import { initialModel, type Model } from "./model.ts"
@@ -883,11 +883,9 @@ describe("thread panel width", () => {
   })
 
   it("beside the rooms sidebar the cap is smaller, for the drag and the keyboard nudge alike (T7)", () => {
-    // 1280 − 340 list − 268 rooms (the list width less the 72px rail) − 360 main = 312, under the 320 floor.
-    const s = Story.start(App, { ...props, windowWidth: 1280 }).given({
-      ...initialModel({ ...props, windowWidth: 1280 }),
-      // The chat list opened beside the rooms (closed by default there).
-      ui: { ...initialModel({ ...props, windowWidth: 1280 }).ui, groupListOpen: true },
+    // 1268 − 340 list − 280 rooms − 360 main = 288, under the 320 floor.
+    const s = Story.start(App, { ...props, windowWidth: 1268 }).given({
+      ...initialModel({ ...props, windowWidth: 1268 }),
       boot: "signed-in",
       connection: "online",
       route: AppRoute.Room({ params: { groupId: "g_1", roomId: "r_1" } }),
@@ -917,11 +915,9 @@ describe("thread panel width", () => {
   })
 
   it("a nudge or drag starts from the width shown, not a wider remembered one (T7)", () => {
-    // Remembered 600, but beside the rooms sidebar at 1292 only 324 fits (1292 − 340 − 268 − 360).
-    const s = Story.start(App, { ...props, windowWidth: 1292, threadWidth: 600 }).given({
-      ...initialModel({ ...props, windowWidth: 1292, threadWidth: 600 }),
-      // The chat list opened beside the rooms (closed by default there).
-      ui: { ...initialModel({ ...props, windowWidth: 1292, threadWidth: 600 }).ui, groupListOpen: true },
+    // Remembered 600, but beside the rooms sidebar at 1304 only 324 fits (1304 − 340 − 280 − 360).
+    const s = Story.start(App, { ...props, windowWidth: 1304, threadWidth: 600 }).given({
+      ...initialModel({ ...props, windowWidth: 1304, threadWidth: 600 }),
       boot: "signed-in",
       connection: "online",
       route: AppRoute.Room({ params: { groupId: "g_1", roomId: "r_1" } }),
@@ -1266,34 +1262,35 @@ describe("Read by", () => {
   })
 })
 
-describe("the chat list rail", () => {
+describe("the chat list toggle", () => {
   const chat = AppRoute.Conversation({ params: { conversationId: "c_1" } })
 
-  it("shrinks to the rail when a page opens, and is full on the list itself", () => {
-    assert.isTrue(listCollapsed(signedIn(chat).model))
-    assert.isTrue(listCollapsed(signedIn(AppRoute.Settings()).model))
-    assert.isFalse(listCollapsed(signedIn().model))
+  it("is open by default on every page, at its full width", () => {
+    for (const route of [chat, AppRoute.Settings(), AppRoute.Home()]) {
+      assert.isTrue(listOpen(signedIn(route).model))
+      assert.strictEqual(listShownWidth(signedIn(route).model), 340)
+    }
   })
 
-  it("never shrinks on a phone, where the list is its own screen", () => {
-    assert.isFalse(listCollapsed(signedIn(chat, (m) => ({ ...m, mobile: true })).model))
-  })
-
-  it("pinning keeps it open and is remembered; ⌘B unpins it again", () => {
+  it("closing takes it away entirely (no rail) and is remembered; ⌘B opens it again", () => {
     const s = signedIn(chat).send(Message.ToggledListPinned())
-    assert.isFalse(listCollapsed(s.model))
+    assert.isFalse(listOpen(s.model))
+    assert.strictEqual(listShownWidth(s.model), 0)
+    s.expectExact(C.SaveListPinned.make({ pinned: false })).resolve(C.SaveListPinned, Message.Ignored())
+    s.send(Message.ToggledListPinned())
+    assert.isTrue(listOpen(s.model))
     assert.strictEqual(listShownWidth(s.model), 340)
     s.expectExact(C.SaveListPinned.make({ pinned: true })).resolve(C.SaveListPinned, Message.Ignored())
-    s.send(Message.ToggledListPinned())
-    assert.isTrue(listCollapsed(s.model))
-    assert.strictEqual(listShownWidth(s.model), RAIL_WIDTH)
-    s.expectExact(C.SaveListPinned.make({ pinned: false })).resolve(C.SaveListPinned, Message.Ignored())
   })
 
-  it("the rail gives its room to the thread panel", () => {
-    // 1000 − 72 rail − 360 main = 568.
-    const s = signedIn(chat, (m) => ({ ...m, windowWidth: 1000 }))
-    assert.strictEqual(fitThreadWidth(s.model, 900), 568)
+  it("always shows on a phone, where the list is its own screen", () => {
+    assert.isTrue(listOpen(signedIn(chat, (m) => ({ ...m, mobile: true, ui: { ...m.ui, listPinned: false } })).model))
+  })
+
+  it("closed, it gives all its room to the thread panel", () => {
+    // 1000 − 0 list − 360 main = 640.
+    const s = signedIn(chat, (m) => ({ ...m, windowWidth: 1000, ui: { ...m.ui, listPinned: false } }))
+    assert.strictEqual(fitThreadWidth(s.model, 900), 640)
   })
 })
 

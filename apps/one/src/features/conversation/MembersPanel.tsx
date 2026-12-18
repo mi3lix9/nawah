@@ -4,8 +4,10 @@
 // phone; native has no panel (members live in Group settings).
 import { botDot, botStateWords, customOf, presenceOf, presenceWords, sameId, type Store } from "@nawah/client"
 import type { BotWithStatus, GroupRole, PersonWithStatus, Presence } from "@nawah/contracts"
-import { One } from "one"
+import { One, useWindowSize } from "one"
+import { useLayoutEffect, useState } from "react"
 import { useMobile } from "../../app/mobile.ts"
+import { besideMain } from "../../app/panes"
 import { conversationHref, navigate } from "../../app/nav.ts"
 import { getUi, openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -335,11 +337,24 @@ const MemberCard = ({ store, conversationId, docked }: { store: Store; conversat
   return row ? <Card store={store} row={row} over={false} /> : null
 }
 
+const MIN_MAIN = 360
+
+/** Docked only when the main pane keeps 360 px beside the list, a rooms column and the panel (apps/web membersFit);
+ *  otherwise (a phone, a narrow window) the panel peeks over the page. */
+export const useMembersFit = () => {
+  const mobile = useMobile()
+  const { width } = useWindowSize()
+  // Measured after layout (the panes beside the main one have no size on the first render); same value, no re-render.
+  const [beside, setBeside] = useState(0)
+  useLayoutEffect(() => setBeside(besideMain()))
+  return !mobile && width - beside - MEMBERS_WIDTH >= MIN_MAIN
+}
+
 /** The panel (docked, or over the page while peeked), plus the sender hover card. */
 export const MembersPanel = ({ conversationId }: { conversationId: string }) => {
   const { store } = useSessionState()
-  // Fits docked on a wide screen (as the top bar's Members toggle decides); a phone peeks it over the page.
-  const fit = !useMobile()
+  // Docked when it fits (as the top bar's Members toggle decides); otherwise it peeks over the page.
+  const fit = useMembersFit()
   const membersOpen = useUi((u) => u.membersOpen)
   const threadOpen = useUi((u) => u.threadRootId !== null)
   const peek = useUi((u) => u.membersPeek)

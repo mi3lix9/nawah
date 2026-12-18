@@ -321,13 +321,8 @@ button:not(:disabled) {
   }
 }
 
-/* The sidebar card is glass over the wallpaper (desktop and phone). */
-.sidebar-panel {
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-}
-/* A Group open: the rail and its rooms are one card (desktop). On the phone the card steps aside and its panes
-   stack as before. */
+/* The sidebar card (desktop): the chat list and the column beside it (rooms, Settings), glass over the wallpaper. On
+   the phone the card steps aside and its panes stack as before. */
 .group-card {
   display: contents;
 }
@@ -358,42 +353,7 @@ button:not(:disabled) {
     flex: 1;
     min-height: 0;
   }
-  /* Inside the card the rail is a column, not its own card; it still peeks over the rooms on hover. */
-  .group-card .sidebar-panel {
-    inset: 0;
-    width: 100%;
-    border-radius: 0 0 0 var(--radius-xl);
-    box-shadow: none;
-    background: transparent;
-    backdrop-filter: none;
-  }
-  :root[dir="rtl"] .group-card .sidebar-panel {
-    border-radius: 0 0 var(--radius-xl) 0;
-  }
-  .group-card .sidebar-inner {
-    width: var(--list-w);
-  }
-  /* The peek opens to the pinned list's width, over the second column exactly when there is one. One glass layer at
-     a time, so it is exactly as see-through as the pinned card: while it is open the card steps back (no glass, its
-     second column hidden) and the peek carries the card's glass and shadow. */
-  .group-card [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .sidebar-panel {
-    width: var(--list-w);
-    border-radius: var(--radius-xl);
-    background: var(--glass-bg);
-    backdrop-filter: var(--glass-blur);
-    box-shadow:
-      0 0 0 1px var(--glass-border),
-      var(--glass-shadow);
-  }
-  .group-card:has([data-rail="collapsed"]:is(:hover, :has(:focus-visible))) {
-    background: transparent;
-    backdrop-filter: none;
-    box-shadow: none;
-  }
-  .group-card:has([data-rail="collapsed"]:is(:hover, :has(:focus-visible))) [data-pane="rooms"] {
-    visibility: hidden;
-  }
-  .group-card [data-pane="rooms"] {
+  .group-card [data-pane="list"] ~ [data-pane="rooms"] {
     border-inline-start: 1px solid var(--glass-border);
   }
 }
@@ -430,129 +390,6 @@ button:not(:disabled) {
 .side-row[aria-current="page"] {
   background: var(--selected);
 }
-/* The rail's edge pill (Discord): a dot for unread, longer on hover, longest for the open page. */
-.rail-pill {
-  position: absolute;
-  inset-inline-start: -6px;
-  top: 50%;
-  width: 4px;
-  height: 0;
-  translate: 0 -50%;
-  border-radius: 9999px;
-  background: color-mix(in srgb, var(--ink) 70%, transparent);
-  opacity: 0;
-  transition:
-    height var(--dur-2) var(--ease-out),
-    opacity var(--dur-1) ease-out;
-}
-
-/* A rail of avatars that widens in place, or peeks over the page while hovered. */
-.sidebar-panel {
-  width: 100%;
-}
-.rail-only {
-  opacity: 0;
-}
-@media (min-width: 768px) {
-  .sidebar,
-  .sidebar-panel {
-    transition:
-      width var(--dur-2) var(--ease-out),
-      box-shadow var(--dur-2) ease-out;
-  }
-  /* Floating, rounded card with a small gutter instead of an edge line. */
-  .sidebar-panel {
-    inset-block: 8px;
-    inset-inline-start: 8px;
-    width: calc(100% - 8px);
-    border-radius: var(--radius-xl);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 6%, transparent);
-  }
-  .sidebar-inner {
-    width: calc(var(--list-w) - 8px);
-  }
-  .sidebar-still,
-  .sidebar-still .sidebar-panel {
-    transition: none;
-  }
-  .rail-fade,
-  .rail-only {
-    transition: opacity var(--dur-1) ease-out;
-  }
-  [data-rail="collapsed"] .rail-fade {
-    opacity: 0;
-    pointer-events: none;
-  }
-  [data-rail="collapsed"] .rail-only,
-  [data-rail="collapsed"] .rail-pill {
-    opacity: 1;
-  }
-  /* On the rail a row is just its avatar: no wide highlight clipped at the rail's edge; the pill says it. */
-  [data-rail="collapsed"] .side-row {
-    background: transparent;
-  }
-  [data-rail="collapsed"] .side-row[data-unread] .rail-pill {
-    height: 8px;
-  }
-  [data-rail="collapsed"] .side-row:hover .rail-pill {
-    height: 20px;
-  }
-  [data-rail="collapsed"] .side-row[aria-current="page"] .rail-pill {
-    height: 32px;
-  }
-  /* Peek: a short delay so a pointer passing by doesn't open it; keyboard focus opens it at once. */
-  [data-rail="collapsed"]:hover .sidebar-panel,
-  [data-rail="collapsed"]:has(:focus-visible) .sidebar-panel {
-    width: calc(var(--list-w) - 8px);
-    transition-duration: 150ms;
-    /* shadcn shadow-lg */
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent),
-      0 10px 15px -3px rgb(0 0 0 / 0.1),
-      0 4px 6px -4px rgb(0 0 0 / 0.1);
-  }
-  /* The peek's words slide in a few pixels from the rail as they fade in. */
-  [data-rail="collapsed"] .rail-fade {
-    translate: -8px 0;
-    transition:
-      opacity 150ms ease-out,
-      translate 150ms var(--ease-out);
-  }
-  :root[dir="rtl"] [data-rail="collapsed"] .rail-fade {
-    translate: 8px 0;
-  }
-  [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .rail-fade {
-    translate: 0 0;
-  }
-  [data-rail="collapsed"]:hover .sidebar-panel {
-    transition-delay: 150ms;
-  }
-  [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .rail-fade {
-    opacity: 1;
-    pointer-events: auto;
-  }
-  [data-rail="collapsed"]:hover .rail-fade {
-    transition-delay: 200ms;
-  }
-  [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .rail-only,
-  [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .rail-pill {
-    opacity: 0;
-  }
-  [data-rail="collapsed"]:hover .rail-pill {
-    transition-delay: 150ms;
-  }
-  /* Once the peek is open, rows highlight as usual; the highlight waits until the panel is wide. */
-  [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .side-row:hover {
-    background: var(--hover);
-  }
-  [data-rail="collapsed"]:is(:hover, :has(:focus-visible)) .side-row[aria-current="page"] {
-    background: var(--selected);
-  }
-  [data-rail="collapsed"]:hover .side-row[aria-current="page"] {
-    transition-delay: 250ms;
-  }
-}
-
 /* A pane that appears: rooms, the thread and the page fade in, moving a few pixels at most. */
 @keyframes enter-from-start {
   from {

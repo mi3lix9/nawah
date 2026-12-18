@@ -3,6 +3,7 @@ import { useWindowSize } from "one"
 import type { ReactNode } from "react"
 import { cn } from "./cn.ts"
 import { OverlayScope } from "./OverlayHost"
+import { useThemeScope } from "./theme.ts"
 
 /**
  * The app's modal (primitives' `Sheet`): a centered card on wide screens; on phones a bottom sheet, or the full
@@ -24,6 +25,7 @@ export function Sheet({
   children: ReactNode
 }) {
   const wide = useWindowSize().width >= 768
+  const theme = useThemeScope()
   return (
     <Dialog.Root
       open={open}
@@ -43,7 +45,9 @@ export function Sheet({
             className,
           )}
         >
-          <OverlayScope>{children}</OverlayScope>
+          <div {...theme.attrs} style={theme.style} className="flex min-h-0 flex-col text-[var(--ink)]">
+            <OverlayScope>{children}</OverlayScope>
+          </div>
         </Dialog.Popup>
       </Dialog.Viewport>
     </Dialog.Root>

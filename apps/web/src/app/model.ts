@@ -298,10 +298,8 @@ export const Ui = Schema.Struct({
   /** The saved language choice; the running locale is set once at startup (switching reloads). */
   locale: LocalePref,
   listWidth: Schema.Number,
-  /** Keep the chat list open on every page; otherwise it shrinks to a rail of avatars when a page opens. */
+  /** The chat list shows beside every page (wide screens); closed, it takes no space (⌘B). */
   listPinned: Schema.Boolean,
-  /** The chat list kept open beside a multi-room Group's rooms (this session only; closed by default). */
-  groupListOpen: Schema.Boolean,
   dragging: Schema.Boolean,
   threadWidth: Schema.Number,
   /** While dragging the thread panel's edge: where the drag started, and the window's right edge. */
@@ -433,7 +431,7 @@ export const initialUi = (
   threadWidth = THREAD_WIDTH,
   chatTheme: NawahTheme = DEFAULT_THEME,
   locale: LocalePref = "system",
-  listPinned = false,
+  listPinned = true,
 ): Ui => ({
   sessionId,
   nextClient: 0,
@@ -486,7 +484,6 @@ export const initialUi = (
   locale,
   listWidth,
   listPinned,
-  groupListOpen: false,
   dragging: false,
   threadWidth,
   threadDrag: null,

@@ -808,7 +808,6 @@ export const App = Html.component({
     ToggledListKindMenu: ($) => $.evolve({ ui: (u) => ({ ...u, listKindMenu: !u.listKindMenu }) }),
     PickedListKind: ($, { kind }) => $.evolve({ ui: (u) => ({ ...u, listKind: kind, listKindMenu: false }) }),
     ToggledListPinned: ($) => {
-      if (roomsShown($.model)) return $.evolve({ ui: (u) => ({ ...u, groupListOpen: !u.groupListOpen }) })
       const pinned = !$.model.ui.listPinned
       return $.evolve({ ui: (u) => ({ ...u, listPinned: pinned }) }).run(C.SaveListPinned.make({ pinned }))
     },

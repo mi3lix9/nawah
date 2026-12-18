@@ -12,7 +12,7 @@ import { Busy, type Model } from "../../app/model.ts"
 import { botStateWords, runningTurn, threadName } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { Composer, PendingRow } from "../conversation/view.ts"
-import { BackPill, ChatTitle, openThreadName, ThreadCrumb, TopBar } from "../conversation/topbar.ts"
+import { BackPill, ChatTitle, OpenListButton, openThreadName, ThreadCrumb, TopBar } from "../conversation/topbar.ts"
 import { pendingIn } from "../conversation/update.ts"
 import { BotAvatar } from "../group/photo.ts"
 import { ThreadContextMenu, ThreadMenuButton } from "../thread/threads.ts"
@@ -240,7 +240,9 @@ export const BotThreadsSidebar = (h: H, model: Model, conversationId: string) =>
   const b = botOfChat(model, conversationId)
   if (!b) return null
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
-    h.header.class("flex items-center px-4 pt-3 pb-3").children(BotTitle(h, model, b, 36)),
+    h.header
+      .class("flex items-center gap-1 px-4 pt-3 pb-3")
+      .children(OpenListButton(h, "plain"), BotTitle(h, model, b, 36)),
     BotThreadList(h, model, conversationId),
     // New thread at the bottom, under the list, like New Chat under the chats.
     NewThreadButton(h, model),

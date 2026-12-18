@@ -83,7 +83,7 @@ describe("Arabic", () => {
         const route = AppRoute.Conversation({ params: { conversationId: "c1" } })
         const s = yield* HtmlScene.make(App, { ...props, route })
         ackComposers(s, signedIn(route))
-        // The rail is the same list narrowed: its search is there, faded until the peek.
+        // The chat list shows beside the chat, with its search.
         s.expect(HtmlLocator.role("searchbox", { name: "ابحث عن محادثة أو مجموعة" })).toExist()
         s.expect(HtmlLocator.role("button", { name: "إرسال" })).toExist()
         s.expect(Locator.text("ردّان", { exact: true })).toExist()
