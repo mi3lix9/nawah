@@ -7,7 +7,7 @@ import {
   presenceOf,
   roomNameInput,
 } from "@nawah/client"
-import type { ModelSelection, PersonWithStatus, RuntimeMode } from "@nawah/contracts"
+import type { HomeRow, ModelSelection, PersonWithStatus, RuntimeMode } from "@nawah/contracts"
 import { router, useLocalSearchParams } from "expo-router"
 import { useEffect, useState } from "react"
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
@@ -134,6 +134,7 @@ export default function New() {
       picked={picked}
       onPick={pick}
       presence={(p) => presenceOf(store, p)}
+      recent={recentPeople(store.home)}
     />
   )
 
@@ -281,6 +282,18 @@ const Input = ({ label, ...p }: { label: string } & React.ComponentProps<typeof 
   )
 }
 
+/** The people I chatted with last, newest first: suggestions before anything is typed (web `recentPeople`). */
+export const recentPeople = (home: ReadonlyArray<HomeRow>, max = 5): ReadonlyArray<PersonWithStatus> =>
+  home
+    .flatMap((r) =>
+      r.type === "conversation" && r.conversation.kind === "chat" && r.members.people[0]
+        ? [{ p: r.members.people[0], at: r.lastMessage?.createdAt ?? 0 }]
+        : [],
+    )
+    .sort((a, b) => b.at - a.at)
+    .slice(0, max)
+    .map((x) => x.p)
+
 const PeoplePicker = (p: {
   kind: Kind
   query: string
@@ -289,8 +302,11 @@ const PeoplePicker = (p: {
   picked: ReadonlyArray<PersonWithStatus>
   onPick: (p: PersonWithStatus) => void
   presence: (p: PersonWithStatus) => ReturnType<typeof presenceOf>
+  recent: ReadonlyArray<PersonWithStatus>
 }) => {
   const c = useColors()
+  const typing = p.query.trim() !== ""
+  const people = typing ? p.results : p.recent
   return (
     <View style={{ gap: 12 }}>
       {p.picked.length > 0 ? (
@@ -316,8 +332,7 @@ const PeoplePicker = (p: {
           ))}
         </View>
       ) : null}
-      <View style={[s.search, { backgroundColor: c.surface2 }]}>
-        <Icon name="search" size={16} color={c.muted} />
+      <View style={[s.search, { borderColor: c.ruleStrong, backgroundColor: c.bg }]}>
         <TextInput
           accessibilityLabel={t("new.searchPeople")}
           placeholder={t("new.searchPlaceholder")}
@@ -339,8 +354,9 @@ const PeoplePicker = (p: {
           </Pressable>
         ) : null}
       </View>
-      <View accessibilityLabel={t("new.people")}>
-        {p.results.map((x) => {
+      {!typing && people.length > 0 ? <Text style={[s.recent, { color: c.muted }]}>{t("new.recent")}</Text> : null}
+      <View accessibilityLabel={typing ? t("new.people") : t("new.recent")}>
+        {people.map((x) => {
           const on = p.picked.some((y) => y.person.id === x.person.id)
           return (
             <Animated.View key={x.person.id} entering={FadeIn.duration(150)} layout={LinearTransition}>
@@ -386,21 +402,23 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    height: 42,
-    borderRadius: radius,
+    height: 40,
+    borderWidth: 1,
+    borderRadius: radius - 2,
     paddingHorizontal: 12,
   },
   searchInput: { flex: 1, fontSize: 15, paddingVertical: 0 },
+  recent: { marginBottom: -8, paddingHorizontal: 8, fontSize: 12, lineHeight: 16, fontWeight: "500" },
   hint: { fontSize: 14 },
   warn: { borderRadius: radius, padding: 12, fontSize: 14 },
   link: { fontWeight: "600", textDecorationLine: "underline" },
-  input: { height: 44, borderWidth: 1, borderRadius: radius, paddingHorizontal: 12, fontSize: 15 },
+  input: { height: 40, borderWidth: 1, borderRadius: radius - 2, paddingHorizontal: 12, fontSize: 15 },
   picked: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   pill: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    borderRadius: 999,
+    borderRadius: radius - 2,
     paddingVertical: 4,
     paddingStart: 4,
     paddingEnd: 8,
@@ -409,7 +427,7 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    borderRadius: radius,
+    borderRadius: radius - 2,
     paddingHorizontal: 8,
     paddingVertical: 8,
   },

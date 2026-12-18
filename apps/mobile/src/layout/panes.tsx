@@ -1,12 +1,39 @@
 // The right side of a split screen: the open chat, or a calm empty pane over the wallpaper.
-import { useRef, useState } from "react"
+import { type ReactNode, useRef, useState } from "react"
 import { StyleSheet, Text, type TextInputInstance, View } from "react-native"
 import Animated, { FadeIn } from "react-native-reanimated"
 import { Wallpaper } from "../components/wallpaper.tsx"
 import { ChatView } from "../features/conversation/chat-view.tsx"
 import { focusRequests } from "../features/conversation/local.ts"
 import { ThreadView } from "../features/conversation/thread-view.tsx"
-import { useColors } from "../theme.ts"
+import { type Colors, useColors } from "../theme.ts"
+import { isDark } from "./tint.ts"
+
+/** `--glass-bg`: the page at `--glass-mix` (76% light, 66% dark) over the wallpaper. */
+export const glassBg = (c: Colors) =>
+  /^#[0-9a-f]{6}$/i.test(c.bg) ? `${c.bg}${Math.round((isDark(c.bg) ? 0.66 : 0.76) * 255).toString(16)}` : c.bg
+
+/** A list screen on the phone as the web's `.sidebar-panel`: glass over the theme's wallpaper. */
+export const GlassPage = ({ children }: { children: ReactNode }) => {
+  const c = useColors()
+  return (
+    <Wallpaper>
+      <View style={[s.flex, { backgroundColor: glassBg(c) }]}>{children}</View>
+    </Wallpaper>
+  )
+}
+
+/** A side panel floating over the wallpaper as the web's glass cards (`.group-card`, the members panel). */
+export const floatingCard = (c: Colors, side: "start" | "end") =>
+  ({
+    margin: 8,
+    [side === "start" ? "marginEnd" : "marginStart"]: 0,
+    borderRadius: 14,
+    overflow: "hidden",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: c.ruleStrong,
+    backgroundColor: glassBg(c),
+  }) as const
 
 /** Nothing open: the wallpaper and one short line on a soft pill, as Telegram's iPad empty chat pane. */
 export const EmptyPane = ({ line }: { line: string }) => {

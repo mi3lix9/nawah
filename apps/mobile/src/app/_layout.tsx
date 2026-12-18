@@ -1,3 +1,4 @@
+import { useFonts } from "expo-font"
 import { Stack } from "expo-router"
 import { StatusBar } from "expo-status-bar"
 import { GestureHandlerRootView } from "react-native-gesture-handler"
@@ -6,6 +7,7 @@ import { AccountsProvider, useAccounts } from "../accounts/provider.tsx"
 import { SessionProvider } from "../bridge/provider.tsx"
 import { Toaster } from "../components/toast.tsx"
 import { t } from "../i18n/index.ts"
+import { applyFont, FONTS } from "../font.ts"
 import { startLocale } from "../locale.ts"
 import { useHeaderLook } from "../layout/header.ts"
 import { FULL_ON_PHONE } from "../layout/sheets.ts"
@@ -98,15 +100,7 @@ const Routes = () => {
         <Stack.Screen name="join/[code]" options={{ title: t("title.join") }} />
         <Stack.Screen name="accounts" options={{ title: t("title.accounts"), presentation: "modal" }} />
         {Object.entries(SETTINGS_PAGES).map(([page, title]) => (
-          <Stack.Screen
-            key={page}
-            name={`settings/${page}`}
-            options={{
-              title: t(title),
-              headerStyle: { backgroundColor: c.surface },
-              contentStyle: { backgroundColor: c.surface },
-            }}
-          />
+          <Stack.Screen key={page} name={`settings/${page}`} options={{ title: t(title) }} />
         ))}
       </Stack.Protected>
       <Stack.Screen name="sign-in" options={{ headerShown: false, presentation: "modal" }} />
@@ -126,12 +120,16 @@ const Routes = () => {
 /** Light or dark status bar text from the theme's page color, so Mono, Clay and dark gradients read right. */
 const Bar = () => <StatusBar style={isDark(useLook().colors.bg) ? "light" : "dark"} />
 
+applyFont()
+
 export default function RootLayout() {
   useEffect(() => void loadThemeSettings(), [])
+  // A missing font falls back to the system one rather than holding the app.
+  const [fonts, fontError] = useFonts(FONTS)
   // Words and layout direction are set once, before anything renders.
   const [ready, setReady] = useState(false)
   useEffect(() => void startLocale().finally(() => setReady(true)), [])
-  if (!ready) return null
+  if (!ready || !(fonts || fontError)) return null
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <AccountsProvider>

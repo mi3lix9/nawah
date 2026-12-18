@@ -32,7 +32,7 @@ export default function BotsPage() {
             const machine = store.connectors.find((k) => k.id === b.bot.connectorId)?.name ?? t("common.ownersComputer")
             return (
               <Animated.View key={b.bot.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
-                {i > 0 ? <Divider inset={false} /> : null}
+                {i > 0 ? <Divider /> : null}
                 <View style={s.item}>
                   <MemberAvatar
                     member={b.bot}

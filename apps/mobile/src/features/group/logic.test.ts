@@ -7,6 +7,7 @@ import {
   groupMenu,
   groupTitles,
   matches,
+  memberSections,
   roomBuckets,
   settingsMembers,
   stepPosition,
@@ -106,6 +107,24 @@ describe("Group settings members", () => {
       ["p_sara", "member"],
       ["b_atlas", "member"],
     ])
+  })
+  it("the members panel: admins who are here, then Online (Do not disturb too), Away, Offline, Bots; empty ones left out", () => {
+    const more: ConversationMembers = {
+      people: [...members.people, person("p_zed", "Zed"), person("p_away", "Bo")],
+      bots: [bot("b_z", "Zeta"), bot("b_atlas", "Atlas")],
+    }
+    const presence = { p_owner: "offline", p_admin: "dnd", p_sara: "dnd", p_zed: "online", p_away: "away" } as const
+    const sections = memberSections(more, roles, (p) => presence[p.person.id as keyof typeof presence])
+    expect(sections.map((s) => [s.key, s.rows.map((r) => (r.kind === "person" ? r.p.person.id : r.b.bot.id))])).toEqual(
+      [
+        ["admins", ["p_admin"]],
+        ["online", ["p_sara", "p_zed"]],
+        ["away", ["p_away"]],
+        ["offline", ["p_owner"]], // an owner who is away from Nawah is offline, not an admin here
+        ["bots", ["b_atlas", "b_z"]],
+      ],
+    )
+    expect(memberSections({ people: [], bots: [] }, roles, () => "online")).toEqual([])
   })
 })
 

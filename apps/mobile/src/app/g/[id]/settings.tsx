@@ -141,7 +141,7 @@ export default function GroupSettings() {
             disabled={!edit || busy}
             onPress={photoMenu}
           >
-            <GroupAvatar group={view.group} size={72} />
+            <GroupAvatar group={view.group} size={64} />
             {edit ? (
               <View style={[s.camera, { backgroundColor: c.accent, borderColor: c.surface }]}>
                 <Icon name="edit" size={12} color={c.accentInk} />
@@ -215,21 +215,18 @@ export default function GroupSettings() {
             </Text>
           </View>
         </View>
-        <View style={{ backgroundColor: c.surface }}>
+        {/* Web: the actions (secondary buttons) and the tabs sit on the page color, the panel below on surface. */}
+        <View style={{ backgroundColor: c.bg }}>
           <View style={s.tiles}>
             {tiles.map((x) => (
               <Pressable
                 key={x.to}
                 accessibilityRole="button"
                 onPress={() => router.push(x.to as never)}
-                style={({ pressed }) => [
-                  s.tile,
-                  { backgroundColor: c.bg, borderColor: c.rule },
-                  pressed && { opacity: 0.7 },
-                ]}
+                style={({ pressed }) => [s.tile, { backgroundColor: pressed ? c.hover : c.bg, borderColor: c.rule }]}
               >
-                <Icon name={x.icon} size={20} color={c.accent} />
-                <Text numberOfLines={1} style={[s.tileText, { color: c.accent }]}>
+                <Icon name={x.icon} size={15} color={c.ink} />
+                <Text numberOfLines={1} style={[s.tileText, { color: c.ink }]}>
                   {x.label}
                 </Text>
               </Pressable>
@@ -274,7 +271,7 @@ const s = StyleSheet.create({
   barTitle: { flex: 1, fontSize: 17, fontWeight: "600" },
   close: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center" },
   body: { paddingBottom: 40, width: "100%", maxWidth: 720, alignSelf: "center" },
-  profile: { flexDirection: "row", alignItems: "center", gap: 16, padding: 16 },
+  profile: { flexDirection: "row", alignItems: "center", gap: 16, paddingHorizontal: 20, paddingVertical: 16 },
   camera: {
     position: "absolute",
     end: -2,
@@ -287,7 +284,7 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
   nameRow: { flexDirection: "row", alignItems: "center", gap: 2 },
-  name: { flexShrink: 1, fontSize: 20, fontWeight: "700" },
+  name: { flexShrink: 1, fontSize: 18, lineHeight: 22, fontWeight: "600" },
   nameInput: {
     flex: 1,
     height: 40,
@@ -298,17 +295,22 @@ const s = StyleSheet.create({
     fontWeight: "600",
   },
   tool: { width: 34, height: 34, borderRadius: 8, alignItems: "center", justifyContent: "center" },
-  words: { fontSize: 13, marginTop: 2 },
-  tiles: { flexDirection: "row", gap: 8, paddingHorizontal: 16 },
+  words: { fontSize: 14, lineHeight: 20, marginTop: 2 },
+  // Web's secondary Button (h-8 px-3 text-sm, border, shadow-xs), one per action.
+  tiles: { flexDirection: "row", gap: 8, paddingHorizontal: 20 },
   tile: {
     flex: 1,
+    flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingVertical: 10,
-    borderRadius: radius,
-    borderWidth: StyleSheet.hairlineWidth,
+    justifyContent: "center",
+    gap: 6,
+    height: 32,
+    paddingHorizontal: 8,
+    borderRadius: radius - 2,
+    borderWidth: 1,
+    boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
   },
-  tileText: { fontSize: 12, fontWeight: "600" },
-  tabs: { paddingHorizontal: 16, paddingVertical: 12 },
-  panel: { gap: 16, paddingHorizontal: 16 },
+  tileText: { flexShrink: 1, fontSize: 14, fontWeight: "500" },
+  tabs: { paddingHorizontal: 20, paddingTop: 16, paddingBottom: 16 },
+  panel: { gap: 16, paddingHorizontal: 12, paddingTop: 16 },
 })

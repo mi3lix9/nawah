@@ -9,7 +9,8 @@ import { useGroup } from "../../../features/group/useGroup.ts"
 import { t } from "../../../i18n/index.ts"
 import { MembersPanel } from "../../../layout/members.tsx"
 import { groupPane, setOpen, useOpen } from "../../../layout/open.ts"
-import { EmptyPane } from "../../../layout/panes.tsx"
+import { Wallpaper } from "../../../components/wallpaper.tsx"
+import { EmptyPane, floatingCard, GlassPage } from "../../../layout/panes.tsx"
 import { RoomsList } from "../../../layout/rooms.tsx"
 import { useSizeClass } from "../../../layout/useSizeClass.ts"
 import { useColors } from "../../../theme.ts"
@@ -55,7 +56,9 @@ export default function Group() {
             headerRight: () => <GroupMenuButton groupId={id} />,
           }}
         />
-        <RoomsList view={view} onOpen={(roomId) => router.push(`/g/${id}/r/${roomId}`)} />
+        <GlassPage>
+          <RoomsList view={view} onOpen={(roomId) => router.push(`/g/${id}/r/${roomId}`)} />
+        </GlassPage>
       </>
     )
   }
@@ -76,37 +79,40 @@ export default function Group() {
       <GroupMenuButton groupId={id} />
     </View>
   )
+  // The web's floating glass cards over one wallpaper: rooms at the start, members at the end.
   return (
-    <View style={[s.split, { backgroundColor: c.bg }]}>
-      {rooms.length > 1 ? (
-        <View style={[s.rooms, { borderColor: c.rule }]}>
-          <RoomsList view={view} open={room?.id} onOpen={(roomId) => setOpen(pane, roomId)} />
+    <Wallpaper>
+      <View style={s.split}>
+        {rooms.length > 1 ? (
+          <View style={[s.rooms, floatingCard(c, "start")]}>
+            <RoomsList view={view} open={room?.id} onOpen={(roomId) => setOpen(pane, roomId)} />
+          </View>
+        ) : null}
+        <View style={s.flex}>
+          {room ? (
+            <RoomView key={room.id} view={view} room={room} headerRight={right} />
+          ) : (
+            <>
+              <Stack.Screen options={{ headerTitle: () => <GroupTitle view={view} />, headerRight: right }} />
+              <EmptyPane line={t("shell.pickRoom")} />
+            </>
+          )}
         </View>
-      ) : null}
-      <View style={s.flex}>
-        {room ? (
-          <RoomView key={room.id} view={view} room={room} headerRight={right} />
-        ) : (
-          <>
-            <Stack.Screen options={{ headerTitle: () => <GroupTitle view={view} />, headerRight: right }} />
-            <EmptyPane line={t("shell.pickRoom")} />
-          </>
-        )}
+        {showMembers ? (
+          <View style={[s.members, floatingCard(c, "end")]}>
+            <MembersPanel view={view} onClose={() => setMembers(false)} />
+          </View>
+        ) : null}
       </View>
-      {showMembers ? (
-        <View style={[s.members, { borderColor: c.rule, backgroundColor: c.surface }]}>
-          <MembersPanel view={view} />
-        </View>
-      ) : null}
-    </View>
+    </Wallpaper>
   )
 }
 
 const s = StyleSheet.create({
   flex: { flex: 1 },
   split: { flex: 1, flexDirection: "row" },
-  rooms: { width: 280, borderEndWidth: StyleSheet.hairlineWidth },
-  members: { width: 300, borderStartWidth: StyleSheet.hairlineWidth },
+  rooms: { width: 280 },
+  members: { width: 240 },
   actions: { flexDirection: "row", alignItems: "center", gap: 12 },
   toggle: { borderRadius: 999, padding: 6 },
 })

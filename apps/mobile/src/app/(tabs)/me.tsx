@@ -1,17 +1,16 @@
 import { customOf, presenceOf } from "@nawah/client"
 import { dotLabel } from "@nawah/ui/names"
 import { router } from "expo-router"
-import { Fragment } from "react"
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native"
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useAccounts } from "../../accounts/provider.tsx"
 import { useSessionState } from "../../bridge/provider.tsx"
 import { Icon } from "../../components/ui.tsx"
 import { MemberAvatar } from "../../features/photo/photo.tsx"
-import { pageHref, SECTIONS } from "../../features/settings/sections.ts"
-import { Divider, Group, Page, Row } from "../../features/settings/ui.tsx"
+import { pageHref, SECTIONS, type SettingsIcon } from "../../features/settings/sections.ts"
+import { Tile } from "../../features/settings/ui.tsx"
 import { t } from "../../i18n/index.ts"
-import { useColors } from "../../theme.ts"
+import { radius, useColors } from "../../theme.ts"
 
 /** Settings (the web's settings): a profile card, then sections that open pages; Accounts closes Account. */
 export default function SettingsTab() {
@@ -24,100 +23,124 @@ export default function SettingsTab() {
   const presence = me ? presenceOf(store, me) : "offline"
   const custom = me ? customOf(store, me) : null
   const status = custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null
+  const nav = (p: {
+    key: string
+    icon: SettingsIcon
+    color: string
+    label: string
+    value?: string
+    a11y?: string
+    go: () => void
+  }) => (
+    <Pressable
+      key={p.key}
+      accessibilityRole="link"
+      accessibilityLabel={p.a11y}
+      onPress={p.go}
+      style={({ pressed }) => [s.nav, pressed && { backgroundColor: c.hover }]}
+    >
+      <Tile icon={p.icon} color={p.color} size={26} />
+      <Text numberOfLines={1} style={[s.navLabel, { color: c.ink }]}>
+        {p.label}
+      </Text>
+      {p.value ? (
+        <Text numberOfLines={1} style={[s.value, { color: c.muted }]}>
+          {p.value}
+        </Text>
+      ) : null}
+      <Icon name="chevronRight" size={16} color={c.muted} />
+    </Pressable>
+  )
+  // The web's SectionList (`apps/web/src/features/settings/view.ts`): title, the profile card, then sections of rows.
   return (
-    <Page top={top}>
+    <ScrollView style={{ backgroundColor: c.bg }} contentContainerStyle={[s.page, { paddingTop: top + 20 }]}>
       <Text accessibilityRole="header" style={[s.h1, { color: c.ink }]}>
         {t("tabs.settings")}
       </Text>
-      {/* Telegram's profile card: the photo, name and handle open Profile; the status line opens Status. */}
-      <View style={[s.card, { backgroundColor: c.bg, borderColor: c.rule }]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("mySettings.profile")}
-          onPress={() => router.push(pageHref("profile"))}
-          android_ripple={{ color: c.hover }}
-          style={({ pressed }) => [s.profile, pressed && Platform.OS === "ios" && { backgroundColor: c.hover }]}
-        >
-          {me ? (
-            <MemberAvatar
-              member={me.person}
-              name={me.person.displayName}
-              color={me.person.avatarColor}
-              size={64}
-              dot={presence}
-            />
-          ) : (
-            <View style={[s.blank, { backgroundColor: c.surface2 }]} />
-          )}
-          <View style={s.flex}>
-            <Text numberOfLines={1} style={[s.name, { color: c.ink }]}>
-              {me?.person.displayName ?? t("common.loading")}
-            </Text>
-            {me ? (
-              <Text numberOfLines={1} style={[s.sub, { color: c.muted }]}>
-                <Text style={s.ltr}>{`@${me.person.handle}`}</Text>
-                {` · ${dotLabel(presence)}`}
-              </Text>
-            ) : null}
-          </View>
-          <Icon name="chevronRight" size={14} color={c.muted} />
-        </Pressable>
+      <Pressable
+        accessibilityRole="link"
+        accessibilityLabel={t("mySettings.profile")}
+        onPress={() => router.push(pageHref("profile"))}
+        style={({ pressed }) => [s.card, { backgroundColor: pressed ? c.hover : c.bg, borderColor: c.rule }]}
+      >
         {me ? (
-          <>
-            <Divider inset={false} />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("me.status")}
-              onPress={() => router.push(pageHref("status"))}
-              android_ripple={{ color: c.hover }}
-              style={({ pressed }) => [s.status, pressed && Platform.OS === "ios" && { backgroundColor: c.hover }]}
-            >
-              <Icon name="smile" size={18} color={status ? c.ink2 : c.accent} />
-              <Text numberOfLines={1} style={[s.statusText, { color: status ? c.ink : c.accent }]}>
-                {status ?? t("me.setStatus")}
-              </Text>
-            </Pressable>
-          </>
-        ) : null}
-      </View>
-      {SECTIONS.map((section) => {
-        const last = section.title === "mySettings.account"
-        return (
-          <Group key={section.title} title={t(section.title)}>
-            {section.rows.map((r, i) => (
-              <Fragment key={r.page}>
-                {i > 0 ? <Divider /> : null}
-                <Row icon={r.icon} label={t(r.label)} onPress={() => router.push(pageHref(r.page))} />
-              </Fragment>
-            ))}
-            {last && account ? (
-              <>
-                <Divider />
-                <Row
-                  icon="users"
-                  label={t("me.accounts")}
-                  value={accounts.label(account)}
-                  accessibilityLabel={t("me.accountsLabel", { name: accounts.label(account) })}
-                  onPress={() => router.push("/accounts")}
-                />
-              </>
-            ) : null}
-          </Group>
-        )
-      })}
-    </Page>
+          <MemberAvatar
+            member={me.person}
+            name={me.person.displayName}
+            color={me.person.avatarColor}
+            size={44}
+            dot={presence}
+          />
+        ) : (
+          <View style={[s.blank, { backgroundColor: c.surface2 }]} />
+        )}
+        <View style={s.flex}>
+          <Text numberOfLines={1} style={[s.name, { color: c.ink }]}>
+            {me?.person.displayName ?? t("common.loading")}
+          </Text>
+          {me ? (
+            <Text numberOfLines={1} style={[s.sub, { color: c.muted }]}>
+              <Text style={s.ltr}>{`@${me.person.handle}`}</Text>
+              {` · ${[dotLabel(presence), status].filter(Boolean).join(" · ")}`}
+            </Text>
+          ) : null}
+        </View>
+        <Icon name="chevronRight" size={16} color={c.muted} />
+      </Pressable>
+      {SECTIONS.map((section) => (
+        <View key={section.title} accessibilityLabel={t(section.title)}>
+          <Text accessibilityRole="header" style={[s.section, { color: c.muted }]}>
+            {t(section.title)}
+          </Text>
+          <View style={s.rows}>
+            {section.rows.map((r) =>
+              nav({
+                key: r.page,
+                icon: r.icon,
+                color: r.color,
+                label: t(r.label),
+                go: () => router.push(pageHref(r.page)),
+              }),
+            )}
+            {section.title === "mySettings.account" && account
+              ? nav({
+                  key: "accounts",
+                  icon: "users",
+                  color: "#0ea5e9",
+                  label: t("me.accounts"),
+                  value: accounts.label(account),
+                  a11y: t("me.accountsLabel", { name: accounts.label(account) }),
+                  go: () => router.push("/accounts"),
+                })
+              : null}
+          </View>
+        </View>
+      ))}
+    </ScrollView>
   )
 }
 
+// Web: flex-col gap-5 px-3 pt-5; the card p-3 gap-3 rounded-xl; rows h-10 gap-3 rounded-lg px-2 text-sm.
 const s = StyleSheet.create({
-  h1: { fontSize: 32, fontWeight: "700", marginStart: 4, marginBottom: -8 },
-  card: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
-  profile: { flexDirection: "row", alignItems: "center", gap: 14, padding: 16 },
-  blank: { width: 64, height: 64, borderRadius: 32 },
+  page: { gap: 20, paddingHorizontal: 12, paddingBottom: 32, width: "100%", maxWidth: 680, alignSelf: "center" },
+  h1: { paddingHorizontal: 8, fontSize: 20, lineHeight: 28, fontWeight: "600", letterSpacing: -0.5 },
+  card: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 12,
+    borderRadius: radius + 4,
+    borderWidth: 1,
+    boxShadow: "0 1px 2px rgba(0,0,0,0.05)",
+  },
+  blank: { width: 44, height: 44, borderRadius: 22 },
   flex: { flex: 1, minWidth: 0 },
-  name: { fontSize: 20, fontWeight: "600" },
-  sub: { fontSize: 14, marginTop: 2 },
+  name: { fontSize: 15, lineHeight: 22, fontWeight: "600" },
+  sub: { fontSize: 12, lineHeight: 16 },
   ltr: { writingDirection: "ltr" },
-  status: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, minHeight: 46 },
-  statusText: { flex: 1, fontSize: 15 },
+  section: { paddingHorizontal: 8, paddingBottom: 4, fontSize: 12, lineHeight: 16, fontWeight: "500" },
+  rows: { gap: 2 },
+  nav: { flexDirection: "row", alignItems: "center", gap: 12, height: 40, borderRadius: radius, paddingHorizontal: 8 },
+  navLabel: { flex: 1, minWidth: 0, fontSize: 14, lineHeight: 20 },
+  value: { fontSize: 14, maxWidth: "45%" },
 })
