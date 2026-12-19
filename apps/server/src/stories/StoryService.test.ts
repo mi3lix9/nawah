@@ -229,33 +229,35 @@ it.layer(TestApp, { timeout: 120_000 })("StoryService", (it) => {
     }),
   )
 
-  it.effect("live events honour blocks: not for a blocked Group admin, nor a blocked person added to Close friends", () =>
-    Effect.gen(function* () {
-      const s = yield* StoryService
-      const blocks = yield* BlocksService
-      const {
-        people: [owner, admin, member],
-        group,
-      } = yield* groupWith(["owner", "admin", "member"])
-      yield* makeAdmin(group.id, admin!.id)
-      // The poster blocked the Group's owner, who holds ManageGroup there.
-      yield* blocks.add(admin!.id, owner!.id)
-      const ownerSees = yield* listen(owner!.id)
-      const memberSees = yield* listen(member!.id)
-      yield* s.post(admin!.id, text(null, { groupId: group.id }))
-      yield* flush
-      expect(ownerSees).toEqual([])
-      expect(memberSees.map((e) => e._tag)).toEqual(["StoryUpserted"])
+  it.effect(
+    "live events honour blocks: not for a blocked Group admin, nor a blocked person added to Close friends",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* StoryService
+        const blocks = yield* BlocksService
+        const {
+          people: [owner, admin, member],
+          group,
+        } = yield* groupWith(["owner", "admin", "member"])
+        yield* makeAdmin(group.id, admin!.id)
+        // The poster blocked the Group's owner, who holds ManageGroup there.
+        yield* blocks.add(admin!.id, owner!.id)
+        const ownerSees = yield* listen(owner!.id)
+        const memberSees = yield* listen(member!.id)
+        yield* s.post(admin!.id, text(null, { groupId: group.id }))
+        yield* flush
+        expect(ownerSees).toEqual([])
+        expect(memberSees.map((e) => e._tag)).toEqual(["StoryUpserted"])
 
-      // A person story for Close friends; someone I blocked joins the list and still hears nothing.
-      const cat = yield* person("cat")
-      yield* blocks.add(admin!.id, cat.id)
-      const catSees = yield* listen(cat.id)
-      yield* s.post(admin!.id, text({ _tag: "closeFriends" }))
-      yield* s.setCloseFriends(admin!.id, [cat.id])
-      yield* flush
-      expect(catSees.filter((e) => e._tag === "StoryUpserted")).toEqual([])
-    }),
+        // A person story for Close friends; someone I blocked joins the list and still hears nothing.
+        const cat = yield* person("cat")
+        yield* blocks.add(admin!.id, cat.id)
+        const catSees = yield* listen(cat.id)
+        yield* s.post(admin!.id, text({ _tag: "closeFriends" }))
+        yield* s.setCloseFriends(admin!.id, [cat.id])
+        yield* flush
+        expect(catSees.filter((e) => e._tag === "StoryUpserted")).toEqual([])
+      }),
   )
 
   it.effect("a story is alive until it expires; the profile keeps kept ones and the archive keeps all of mine", () =>
