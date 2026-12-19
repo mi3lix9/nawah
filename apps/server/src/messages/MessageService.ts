@@ -669,6 +669,8 @@ export class MessageService extends Context.Service<
           if (body === "" && row.content === null) return yield* new Invalid({ message: "A message needs text" })
           const t = yield* now
           const perms = yield* roomPermissions(conversation.roomId, actor, "text")
+          // Editing is speaking again: a room that has since taken away the right to send takes away the edit.
+          if (perms !== null) yield* requireFlag(perms, row.threadRootId !== null ? "SendInThreads" : "SendMessages")
           const mentions = yield* resolveMentions(
             row.conversationId as ConversationId,
             actor,

@@ -178,6 +178,40 @@ it.layer(TestApp, { timeout: 120_000 })("Bot runners", (it) => {
     }),
   )
 
+  it.effect("a runner turn that fails says so generically in the room: no paths or commands from their computer", () =>
+    Effect.gen(function* () {
+      const w = yield* world("user")
+      yield* w.setup()
+      yield* ask(w, w.ben)
+      yield* until(
+        () => w.benFake.starts().length,
+        (n) => n === 1,
+      )
+      yield* w.benFake.emit(w.bot.id, (turnId) => ({
+        _tag: "Failed",
+        turnId,
+        reason: "ENOENT /home/ben/secret/.env while running `rm -rf build`",
+      }))
+      yield* waitFor(turnStates(w.bot.id), (s) => s.join() === "failed")
+      const reply = yield* waitFor(
+        everything(w.ben, w.cid).pipe(Effect.map((ms) => ms.find((m) => m.kind === "bot-reply"))),
+        (m) => m?.streaming === false,
+      )
+      expect(reply!.body).toBe("Failed: something went wrong.")
+
+      // The same for a start that the connector refuses with its own words.
+      w.benFake.config.startError = "cwd /home/ben/projects/private is not a git repo"
+      yield* ask(w, w.ben, "again")
+      yield* waitFor(turnStates(w.bot.id), (s) => s.join() === "failed,failed")
+      const replies = yield* waitFor(
+        everything(w.ben, w.cid).pipe(Effect.map((ms) => ms.filter((m) => m.kind === "bot-reply"))),
+        (ms) => ms.length === 2 && ms.every((m) => m.streaming === false),
+      )
+      expect(replies.map((m) => m.body)).not.toContainEqual(expect.stringContaining("/home/ben"))
+      expect(replies.at(-1)!.body).toBe("Couldn't start this turn: T3 didn't start the turn")
+    }),
+  )
+
   it.effect("a project the person picked: that project, no folder", () =>
     Effect.gen(function* () {
       const w = yield* world("user")

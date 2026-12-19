@@ -14,7 +14,7 @@ interface PairRow {
   readonly isContact: boolean
   /** The target blocked the viewer. */
   readonly blocked: boolean
-  /** The target owns a Bot the viewer shares a conversation with: the owner is never hidden from its users. */
+  /** `photo` only: the target owns a Bot the viewer shares a conversation with and may use (level user or above). */
   readonly usesBot: boolean
   /** The viewer's own `lastSeen` rule (for reciprocity). */
   readonly viewerBase: PrivacyRule["base"] | null
@@ -26,15 +26,15 @@ const hidesFromEverybody = (base: PrivacyRule["base"] | null, allow: ReadonlyArr
   base === "nobody" && (allow ?? []).length === 0
 
 /**
- * The rule (SPEC permissions §B): a block is a `nobody` for the blocked person; the owner of a Bot is never hidden
- * from the people who use it; then `deny` wins, then `allow`, then `base`. For `lastSeen`, someone who hides theirs
+ * The rule (SPEC permissions §B): a block is a `nobody` for the blocked person; then `deny` wins; then, for `photo`
+ * only, the owner of a Bot is visible to the people who use it (level user or above); then `allow`, then `base`. For `lastSeen`, someone who hides theirs
  * from everybody can't see anyone's exact time either.
  */
 const decide = (r: PairRow, key: PrivacyKey): boolean => {
   if (r.viewer === r.target) return true
   if (r.blocked) return false
   if (key === "lastSeen" && hidesFromEverybody(r.viewerBase, r.viewerAllow)) return false
-  if (r.usesBot) return true
+  if (key === "photo" && r.usesBot && !(r.deny ?? []).includes(r.viewer)) return true
   const rule: PrivacyRule = {
     base: r.base ?? "everybody",
     allow: (r.allow ?? []) as never,
@@ -86,12 +86,24 @@ export class Privacy extends Context.Service<
           SELECT pr.viewer, pr.target, r.base, r.allow, r.deny,
             EXISTS (SELECT 1 FROM contacts c WHERE c.person_id = pr.target AND c.contact_id = pr.viewer) AS is_contact,
             EXISTS (SELECT 1 FROM blocks b WHERE b.person_id = pr.target AND b.blocked_id = pr.viewer) AS blocked,
-            -- Only a rule that can refuse someone needs to look for a Bot they share.
-            CASE WHEN r.base IS NULL OR (r.base = 'everybody' AND r.deny = '[]'::jsonb) THEN false ELSE EXISTS (
+            -- Only a refusing photo rule needs the Bot check: the viewer shares a conversation with a Bot of the
+            -- target and is at level user or above for it (a person grant, else a Group grant, else the default).
+            CASE WHEN ${key} <> 'photo' OR r.base IS NULL OR (r.base = 'everybody' AND r.deny = '[]'::jsonb) THEN false ELSE EXISTS (
               SELECT 1 FROM bots bt
               JOIN participants pb ON pb.member_id = bt.id
               JOIN participants pv ON pv.conversation_id = pb.conversation_id AND pv.member_id = pr.viewer
-              WHERE bt.owner_id = pr.target) END AS uses_bot,
+              WHERE bt.owner_id = pr.target AND bt.use_access <> 'owner'
+                AND NOT EXISTS (SELECT 1 FROM blocks b2 WHERE b2.person_id = pr.viewer AND b2.blocked_id = pr.target)
+                AND COALESCE(
+                  (SELECT g.level IN ('trusted', 'user') FROM bot_grants g
+                    WHERE g.bot_id = bt.id AND g.subject_kind = 'person' AND g.subject_id = pr.viewer),
+                  CASE
+                    WHEN EXISTS (SELECT 1 FROM bot_grants g JOIN group_members m ON m.group_id = g.subject_id AND m.member_id = pr.viewer
+                      WHERE g.bot_id = bt.id AND g.subject_kind = 'group' AND g.level IN ('trusted', 'user')) THEN true
+                    WHEN EXISTS (SELECT 1 FROM bot_grants g JOIN group_members m ON m.group_id = g.subject_id AND m.member_id = pr.viewer
+                      WHERE g.bot_id = bt.id AND g.subject_kind = 'group' AND g.level = 'blocked') THEN false
+                    ELSE bt.use_access = 'members'
+                  END)) END AS uses_bot,
             v.base AS viewer_base, v.allow AS viewer_allow
           FROM jsonb_to_recordset(${JSON.stringify(wanted.map(([viewer, target]) => ({ viewer, target })))}::jsonb)
             AS pr(viewer text, target text)

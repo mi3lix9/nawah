@@ -43,8 +43,12 @@ export const botAccess = Effect.gen(function* () {
   yield* sql`ALTER TABLE bot_turns ADD COLUMN level text NOT NULL DEFAULT 'owner' CHECK (level IN ('owner', 'trusted', 'user'))`
   // The people a turn counts against: `turnsPerHour` and Activity read the trigger's author without a join.
   yield* sql`ALTER TABLE bot_turns ADD COLUMN asker_id text`
+  // Turns that haven't finished keep running at the level their asker has: someone else's are `user`, not `owner`.
   yield* sql`
-    UPDATE bot_turns t SET asker_id = m.author_id FROM messages m WHERE m.id = t.trigger_message_id`
+    UPDATE bot_turns t SET asker_id = m.author_id,
+      level = CASE WHEN t.state IN ('queued', 'starting', 'running', 'awaiting-approval') AND m.author_id <> b.owner_id
+                   THEN 'user' ELSE t.level END
+    FROM messages m, bots b WHERE m.id = t.trigger_message_id AND b.id = t.bot_id`
   yield* sql`CREATE INDEX bot_turns_asker ON bot_turns (bot_id, asker_id, started_at DESC)`
 
   yield* sql`ALTER TABLE inbox_items ADD COLUMN request_id text`

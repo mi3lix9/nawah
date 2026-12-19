@@ -16,8 +16,9 @@ import { Privacy } from "./Privacy.ts"
 /**
  * What a person may do with a Bot (part C, SPEC permissions §C "Levels"). The first of these that applies:
  * 1. the owner is `owner`;
- * 2. a grant to the person, or a block the owner placed (part B), ends it (`blocked` here wins over everything below);
- * 3. the highest grant to a Group the person is in;
+ * 2. a block the owner placed, or the person blocked the owner (part B), is `blocked`, before any grant;
+ * 3. a grant to the person, then the highest grant to a Group the person is in. Grants apply only where the place
+ *    isn't owner-only (`useAccess` ≠ owner, `chatAccess` ≠ owner, `guestAccess` ≠ off); a `blocked` grant always does;
  * 4. the Bot's default for the place: `user` when "Who can use it" lets the person in, else `none`.
  *
  * Places: `member` (a conversation the Bot is in; `useAccess`), `guest` (one it isn't in; `guestAccess`), `chat`
@@ -78,19 +79,29 @@ export class BotAccess extends Context.Service<
         if (!bot) return yield* new NotFound({ what: "bot", id: botId })
         if (bot.ownerId === personId) return "owner" as const satisfies BotLevel
 
+        // An owner's block (either direction) ends everything, whatever grants exist.
+        if (yield* privacy.isBlocked(bot.ownerId, personId)) return "blocked" as const satisfies BotLevel
+
+        // A grant raises someone only where the place isn't owner-only; a `blocked` grant applies everywhere.
+        const placeOpen =
+          where === "member"
+            ? bot.useAccess !== "owner"
+            : where === "chat"
+              ? bot.chatAccess !== "owner"
+              : bot.guestAccess !== "off"
+
         const [mine] = yield* sql<{ level: "trusted" | "user" | "blocked" }>`
           SELECT level FROM bot_grants WHERE bot_id = ${botId} AND subject_kind = 'person' AND subject_id = ${personId}`.pipe(
           Effect.orDie,
         )
-        if (mine) return mine.level
-        if (yield* privacy.isBlocked(bot.ownerId, personId)) return "blocked" as const satisfies BotLevel
+        if (mine && (placeOpen || mine.level === "blocked")) return mine.level
 
         const groups = yield* sql<{ level: "trusted" | "user" | "blocked" }>`
           SELECT g.level FROM bot_grants g JOIN group_members m ON m.group_id = g.subject_id AND m.member_id = ${personId}
           WHERE g.bot_id = ${botId} AND g.subject_kind = 'group'`.pipe(Effect.orDie)
         const levels = new Set(groups.map((g) => g.level))
-        if (levels.has("trusted")) return "trusted" as const satisfies BotLevel
-        if (levels.has("user")) return "user" as const satisfies BotLevel
+        if (placeOpen && levels.has("trusted")) return "trusted" as const satisfies BotLevel
+        if (placeOpen && levels.has("user")) return "user" as const satisfies BotLevel
         if (levels.has("blocked")) return "blocked" as const satisfies BotLevel
 
         return (yield* defaultAllows(bot, personId, where)) ? ("user" as const) : ("none" as const)

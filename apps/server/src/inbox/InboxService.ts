@@ -44,6 +44,9 @@ interface InboxRow {
 const COLUMNS =
   "id, person_id, kind, actor_id, conversation_id, message_id, approval_id, request_id, group_id, preview, created_at, read_at"
 
+/** Kinds that name a conversation the person may not be in (guest summons, other people's Bot Chats). */
+const EXEMPT = new Set<string>(["bot-request", "approval"])
+
 const toItem = (r: InboxRow): InboxItem => ({
   id: r.id as InboxItemId,
   personId: r.personId as PersonId,
@@ -75,7 +78,9 @@ export class InboxService extends Context.Service<
 
       const create = Effect.fn("InboxService.create")(function* (all: ReadonlyArray<NewInboxItem>) {
         // Nothing about a conversation reaches someone who can't see it (a private room they lost, or never had).
-        const inConversations = all.filter((i) => i.conversationId)
+        // Except the owner's Bot requests and approvals: they concern their own Bot in someone else's conversation,
+        // and carry only the preview; the conversation itself stays closed to them.
+        const inConversations = all.filter((i) => i.conversationId && !EXEMPT.has(i.kind))
         const seen =
           inConversations.length === 0
             ? new Set<string>()
@@ -87,7 +92,9 @@ export class InboxService extends Context.Service<
                   (r) => `${r.memberId}|${r.conversationId}`,
                 ),
               )
-        const items = all.filter((i) => !i.conversationId || seen.has(`${i.personId}|${i.conversationId}`))
+        const items = all.filter(
+          (i) => !i.conversationId || EXEMPT.has(i.kind) || seen.has(`${i.personId}|${i.conversationId}`),
+        )
         if (items.length === 0) return []
         const t = yield* now
         const rows = items.map((i) => ({
@@ -112,7 +119,7 @@ export class InboxService extends Context.Service<
         const rows = yield* sql<InboxRow>`
           SELECT ${sql.unsafe(COLUMNS)} FROM inbox_items
           WHERE person_id = ${me} AND (${before}::float8 IS NULL OR created_at < ${before})
-            AND (conversation_id IS NULL OR EXISTS (
+            AND (conversation_id IS NULL OR kind IN ('bot-request', 'approval') OR EXISTS (
               SELECT 1 FROM participants p WHERE p.conversation_id = inbox_items.conversation_id AND p.member_id = inbox_items.person_id))
           ORDER BY created_at DESC, id DESC LIMIT ${Math.min(limit, 100)}`
         return rows.map(toItem)

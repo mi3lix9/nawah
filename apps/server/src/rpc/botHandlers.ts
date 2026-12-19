@@ -102,17 +102,36 @@ export const botHandlers = Effect.gen(function* () {
         const { conversation } = yield* conversations.require(p.conversationId, me)
         if (conversation.kind !== "chat" && conversation.kind !== "room") return []
         const prefix = `${p.query.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
-        // Bots whose name fits and that aren't here, then the ones BotAccess lets me summon (a level of at least `user`).
-        const candidates = yield* sql<{ id: string }>`
+        // Bots whose name fits, that aren't here, and whose guest level for me is at least `user`: BotAccess.levelOf for
+        // the `guest` place, as one query (my own Bots; no block either way; a person grant, else a Group grant, else the
+        // guest default. Grants other than `blocked` count only where `guestAccess` isn't `off`).
+        const found = yield* sql<{ id: string }>`
           SELECT b.id FROM bots b JOIN accounts a ON a.id = b.id
           WHERE (a.handle ILIKE ${prefix} OR a.display_name ILIKE ${prefix})
             AND NOT EXISTS (SELECT 1 FROM participants pp WHERE pp.conversation_id = ${p.conversationId} AND pp.member_id = b.id)
-          ORDER BY a.handle LIMIT 200`.pipe(Effect.orDie)
-        const ids: Array<string> = []
-        for (const c of candidates) {
-          if (ids.length >= p.limit) break
-          if (levelAtLeast(yield* access.levelOf(c.id as BotId, me, "guest"), "user")) ids.push(c.id)
-        }
+            AND (b.owner_id = ${me} OR (
+              NOT EXISTS (SELECT 1 FROM blocks k
+                WHERE (k.person_id = b.owner_id AND k.blocked_id = ${me}) OR (k.person_id = ${me} AND k.blocked_id = b.owner_id))
+              AND COALESCE(
+                (SELECT g.level IN ('trusted', 'user') AND b.guest_access <> 'off'
+                  FROM bot_grants g WHERE g.bot_id = b.id AND g.subject_kind = 'person' AND g.subject_id = ${me}),
+                CASE
+                  WHEN b.guest_access <> 'off' AND EXISTS (SELECT 1 FROM bot_grants g
+                    JOIN group_members m ON m.group_id = g.subject_id AND m.member_id = ${me}
+                    WHERE g.bot_id = b.id AND g.subject_kind = 'group' AND g.level IN ('trusted', 'user')) THEN true
+                  WHEN EXISTS (SELECT 1 FROM bot_grants g
+                    JOIN group_members m ON m.group_id = g.subject_id AND m.member_id = ${me}
+                    WHERE g.bot_id = b.id AND g.subject_kind = 'group' AND g.level = 'blocked') THEN false
+                  WHEN b.guest_access = 'everyone' THEN true
+                  WHEN b.guest_access = 'contacts' THEN EXISTS (
+                    SELECT 1 FROM contacts c WHERE c.person_id = b.owner_id AND c.contact_id = ${me})
+                  WHEN b.guest_access = 'groups' THEN EXISTS (
+                    SELECT 1 FROM group_members mine JOIN group_members theirs ON theirs.group_id = mine.group_id
+                    WHERE mine.member_id = ${me} AND theirs.member_id = b.owner_id)
+                  ELSE false
+                END)))
+          ORDER BY a.handle LIMIT ${Math.min(p.limit, 100)}`.pipe(Effect.orDie)
+        const ids = found.map((c) => c.id)
         return yield* loadBots(sql, ids).pipe(Effect.orDie)
       }),
     "bots.setPhoto": (p: { botId: BotId; photo: Photo | null }) => photos.setBot(me, p.botId, p.photo),
@@ -121,12 +140,13 @@ export const botHandlers = Effect.gen(function* () {
         .requireOwner(me, p.botId)
         .pipe(Effect.andThen(botClient(p.botId).Retire().pipe(dieCluster)), Effect.andThen(bots.remove(me, p.botId))),
     "bots.openChat": (p: { botId: BotId }) => bots.openChat(me, p.botId),
-    "bots.grants": (p: { botId: BotId }) => grants.list(me, p.botId),
+    "bots.grants": (p: { botId: BotId; afterCreatedAt?: number | null; afterSubjectId?: string | null }) =>
+      grants.list(me, p.botId, p.afterCreatedAt ?? null, p.afterSubjectId ?? null),
     "bots.setGrant": (p: { botId: BotId; subjectKind: GrantSubjectKind; subjectId: string; level: GrantLevel }) =>
       grants.set(me, p.botId, p.subjectKind, p.subjectId, p.level),
     "bots.removeGrant": (p: { botId: BotId; subjectKind: GrantSubjectKind; subjectId: string }) =>
       grants.remove(me, p.botId, p.subjectKind, p.subjectId),
-    "bots.requests": () => requests.list(me),
+    "bots.requests": (p: { before?: number | null } = {}) => requests.list(me, p.before ?? null),
     "bots.answerRequest": (p: { requestId: BotRequestId; answer: RequestAnswer }) =>
       Effect.gen(function* () {
         const answered = yield* requests.answer(me, p.requestId, p.answer)
@@ -172,7 +192,7 @@ export const botHandlers = Effect.gen(function* () {
       }),
 
     "approvals.get": (p: { approvalId: ApprovalId }) => approvals.get(me, p.approvalId),
-    "approvals.pending": () => approvals.pending(me),
+    "approvals.pending": (p: { before?: number | null } = {}) => approvals.pending(me, p.before ?? null),
     "approvals.decide": (p: { approvalId: ApprovalId; decision: ApprovalDecision }) =>
       Effect.gen(function* () {
         const found = yield* approvals.find(p.approvalId)

@@ -102,6 +102,31 @@ export const withRunner = (s: Store, botId: string, runner: BotRunner | null): S
   return { ...s, runners: { ...s.runners, [botId]: null }, runnerStatus }
 }
 
+/** The next page of grants, after the last one loaded: merged into what is there. */
+export const loadMoreGrants = (
+  call: Call,
+  botId: BotId,
+  last: Pick<BotGrant, "createdAt" | "subjectId">,
+): Effect.Effect<StoreUpdate, ClientFailure> =>
+  Effect.map(
+    call("bots.grants", { botId, afterCreatedAt: last.createdAt, afterSubjectId: last.subjectId }),
+    (page): StoreUpdate =>
+      (s) =>
+        withGrants(s, botId, [
+          ...botGrantsOf(s, botId),
+          ...page.filter((g) => !botGrantsOf(s, botId).some(sameSubject(g.subjectKind, g.subjectId))),
+        ]),
+  )
+
+/** The next page of open requests, older than `before` (the last one loaded's `createdAt`): merged into what is there. */
+export const loadMoreRequests = (call: Call, before: number): Effect.Effect<StoreUpdate, ClientFailure> =>
+  Effect.map(
+    call("bots.requests", { before }),
+    (page): StoreUpdate =>
+      (s) =>
+        withRequests(s, [...s.botRequests, ...page.filter((r) => !s.botRequests.some((have) => have.id === r.id))]),
+  )
+
 export const loadGrants = (call: Call, botId: BotId): Effect.Effect<StoreUpdate, ClientFailure> =>
   Effect.map(
     call("bots.grants", { botId }),

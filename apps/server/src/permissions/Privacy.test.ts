@@ -5,6 +5,7 @@ import { Effect } from "effect"
 import { SqlClient, Statement } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
+import { botWorld } from "../../test/bots.ts"
 import { flush, listen, person, send, TestApp } from "../../test/support.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { GroupService } from "../groups/GroupService.ts"
@@ -195,6 +196,21 @@ it.layer(TestApp, { timeout: 120_000 })("Privacy", (it) => {
       // Nobody except a few is still hiding from everybody who isn't one of them, but not from "everybody".
       yield* setRule(ann, "lastSeen", rule("nobody", [eve.id]))
       expect((yield* statusFor(ann, ben)).status.presence).toBe("online")
+    }),
+  )
+
+  it.effect("unhiding my own last seen pushes other people's exact last seen to me", () =>
+    Effect.gen(function* () {
+      const conversations = yield* ConversationService
+      const [ann, ben] = yield* folks("ann", "ben")
+      yield* conversations.openChat(ann.id, ben.id)
+      yield* setPresence(ann, "offline", 1000)
+      yield* setRule(ben, "lastSeen", rule("nobody"))
+      const seen = yield* listen(ben.id)
+      yield* setRule(ben, "lastSeen", rule("everybody"))
+      yield* flush
+      const mine = seen.filter((e) => e._tag === "PresenceChanged" && e.memberId === asMember(ann.id))
+      expect(mine.at(-1)).toMatchObject({ presence: "offline", lastSeen: { at: 1000 } })
     }),
   )
 
@@ -645,6 +661,41 @@ it.layer(TestApp, { timeout: 120_000 })("Privacy: contacts", (it) => {
       yield* (yield* ContactsService).remove(ann.id, ben.id)
       yield* flush
       expect(benSees.filter((e) => e._tag === "PresenceChanged").at(-1)).toMatchObject({ presence: "offline" })
+    }),
+  )
+
+  it.effect("a Bot's owner is exempt for photo only: after deny, and only for people at level user or above", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const privacy = yield* Privacy
+      const w = yield* botWorld()
+      const groups = yield* GroupService
+      const ben = yield* person("ben")
+      const { group } = yield* groups.create(w.owner.id, "Team", "general", [ben.id])
+      yield* groups.addBot(w.owner.id, group.id, w.bot.id)
+      yield* setRule(w.owner, "photo", rule("nobody"))
+      yield* setRule(w.owner, "lastSeen", rule("nobody"))
+      yield* setRule(w.owner, "messages", rule("nobody"))
+      // A user of the Bot sees the owner's photo, and nothing else they hide.
+      expect(yield* privacy.canSee(ben.id, w.owner.id, "photo")).toBe(true)
+      expect(yield* privacy.canSee(ben.id, w.owner.id, "lastSeen")).toBe(false)
+      expect(yield* privacy.canSee(ben.id, w.owner.id, "messages")).toBe(false)
+      // Deny comes first.
+      yield* setRule(w.owner, "photo", rule("nobody", [], [ben.id]))
+      expect(yield* privacy.canSee(ben.id, w.owner.id, "photo")).toBe(false)
+      yield* setRule(w.owner, "photo", rule("nobody"))
+      // A person blocked on the Bot, or a Bot nobody but the owner may use, is no user.
+      yield* sql`INSERT INTO bot_grants (bot_id, subject_kind, subject_id, level, "by", created_at)
+                 VALUES (${w.bot.id}, 'person', ${ben.id}, 'blocked', ${w.owner.id}, 0)`
+      expect(yield* privacy.canSee(ben.id, w.owner.id, "photo")).toBe(false)
+      yield* sql`DELETE FROM bot_grants WHERE bot_id = ${w.bot.id}`
+      yield* sql`UPDATE bots SET use_access = 'owner' WHERE id = ${w.bot.id}`
+      expect(yield* privacy.canSee(ben.id, w.owner.id, "photo")).toBe(false)
+      yield* sql`UPDATE bots SET use_access = 'members' WHERE id = ${w.bot.id}`
+      expect(yield* privacy.canSee(ben.id, w.owner.id, "photo")).toBe(true)
+      // The owner blocking the person ends it.
+      yield* block(w.owner, ben)
+      expect(yield* privacy.canSee(ben.id, w.owner.id, "photo")).toBe(false)
     }),
   )
 })

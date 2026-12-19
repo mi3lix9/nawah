@@ -124,7 +124,7 @@ The Group settings tabs are General · Members · **Roles** · Bans · Invites.
 | `search` | everybody | `people.search` leaves them out, except for an exact handle match by a contact |
 | `forwards` | everybody | `Forwarded from` shows only the name, with no link to the profile |
 
-A rule is resolved in this order: `deny` wins, then `allow`, then `base`. `contacts` means the viewer is in the person's contacts. The owner of a Bot is never hidden from people who use it.
+A rule is resolved in this order: `deny` wins, then `allow`, then `base`. `contacts` means the viewer is in the person's contacts. One exemption, for `photo` only: after `deny`, the owner of a Bot is visible to a viewer whose Bot level for one of the owner's Bots is at least `user`. Every other key follows the rule, and a block still wins.
 
 - `Status` gains `lastSeen: { at: Millis } | { approx: "recently" | "week" | "month" | "long-ago" } | null` (default `null`). The `Presence` entity stores `last_seen_at` when someone goes offline.
 - **Presence fan-out per viewer.** `PeopleService.audience` returns viewers grouped by what they may see: `full` or `rounded`. `PresenceChanged` is published once per group, never once per viewer. A test caps the number of queries at 2 for every presence change.
@@ -155,8 +155,8 @@ Settings → **Privacy and Security** lists the six keys, each opening a page:
 `owner > trusted > user > none`, and `blocked`. A person's level for a Bot comes from the first of these that applies:
 
 1. The owner is `owner`.
-2. A person grant: `blocked` here, or a block the owner placed in part B, ends it.
-3. The highest Group grant, for a Group the person belongs to.
+2. A block in part B, in either direction between the owner and the person, is `blocked`. It is checked before any grant.
+3. A person grant, then the highest Group grant for a Group the person belongs to. A grant applies only where the place's setting isn't owner-only: `member` unless `useAccess` is `owner`, `chat` unless `chatAccess` is `owner`, `guest` unless `guestAccess` is `off`. A `blocked` grant applies in every place.
 4. The Bot's default: `user` when **Who can use it** allows the person in this place, otherwise `none`.
 
 `bot_grants`: (`bot_id`, `subject_kind` `person | group`, `subject_id`, `level` `trusted | user | blocked`, `by`, `created_at`).
@@ -306,3 +306,15 @@ Deny tests, on top of §13's:
 4. A Bot is created once and runs on other people's computers when the owner allows it. Its recipe is a soul and instructions, and templates are the starting point.
 5. On someone else's computer, that person approves the steps and the owner sees a summary. The model is the person's own, with the Bot's model used when their computer has it.
 6. Everything ships in one PR, on all three apps.
+
+## Security review fixes (2026-12-19)
+
+- **Inbox.** `bot-request` and `approval` items are kept for the owner (or decider) even when they aren't in the conversation (a guest summon, someone else's Bot Chat). They carry only the preview; following one doesn't open the conversation.
+- **Bot access.** Resolution order is in §C "Levels": blocks first, then grants only where the place isn't owner-only. "Always allow" on a request needs `useAccess` of `granted` or `members` to take effect.
+- **Privacy.** The Bot-owner exemption is `photo` only (§B).
+- **Roles.** Every role change (`create`, `update`, `delete`, `move`, `assign`) and `syncRoom` takes the Group's row lock before it reads the roles or what the actor holds. `roles.create` is refused for an actor whose top is `@everyone`, unless they are the owner or hold `Administrator`. Changing `@everyone` relabels members in one statement.
+- **Members.** Removing a Bot needs `ManageBots` as well as `RemoveMembers`. Editing a message in a room needs `SendMessages` (`SendInThreads` in a thread) there.
+- **Bot tools.** An admin tool is offered when the Bot holds the flag it needs (`ManageGroup`, `ManageRooms`, `RemoveMembers`, `BanMembers` or `ManageRoles`), not by its role label. On a turn someone other than the owner started, `roles.assign`, `roles.unassign`, `groups.removeMember`, `groups.ban` and `groups.unban` also need the asker to hold the flag and sit above the member and role, and a Bot's removal needs the asker's `ManageBots`.
+- **Failures.** A turn on a person's own computer posts only a generic reason to the room ("Failed: something went wrong.", "Couldn't start this turn: T3 didn't start the turn").
+- **Paging.** `bots.grants` is paged at 100 by `afterCreatedAt` and `afterSubjectId`; `bots.requests` and `approvals.pending` page by `before` (the last `createdAt`). All three cursors are optional, so an older client gets the first page.
+

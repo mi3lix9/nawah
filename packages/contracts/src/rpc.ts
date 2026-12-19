@@ -573,7 +573,16 @@ export class NawahRpcs extends RpcGroup.make(
   ),
   rpc("bots.removeRunner", { botId: BotId }, Schema.Void),
   /** Owner only: the people and Groups with a grant on the Bot, by subject name. */
-  rpc("bots.grants", { botId: BotId }, Schema.Array(BotGrant)),
+  /** At most 100 a page, oldest first; the next page names the last row's `createdAt` and `subjectId`. Both are optional: an older client gets the first page. */
+  rpc(
+    "bots.grants",
+    {
+      botId: BotId,
+      afterCreatedAt: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+      afterSubjectId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    },
+    Schema.Array(BotGrant),
+  ),
   /** Owner only: gives (or changes) a person's or Group's level. NotFound for an unknown subject; Invalid for the owner. */
   rpc(
     "bots.setGrant",
@@ -583,7 +592,8 @@ export class NawahRpcs extends RpcGroup.make(
   /** Owner only. */
   rpc("bots.removeGrant", { botId: BotId, subjectKind: GrantSubjectKind, subjectId: Schema.String }, Schema.Void),
   /** Owner only: the open requests to use my Bots, newest first (those older than 24 h are expired first). */
-  rpc("bots.requests", {}, Schema.Array(BotRequest)),
+  /** At most 100 a page; `before` is the last `createdAt` of the previous page (optional: an older client gets the first page). */
+  rpc("bots.requests", { before: Schema.optionalKey(Schema.NullOr(Schema.Number)) }, Schema.Array(BotRequest)),
   /** Owner only. "once" runs that turn, "always" also adds a `user` grant, "decline" ends it. Conflict when already answered or expired. */
   rpc("bots.answerRequest", { requestId: BotRequestId, answer: RequestAnswer }, BotRequest),
   /** Owner only: turns other people started on the Bot, newest first; `before` is the last `startedAt` of the previous page. */
@@ -601,7 +611,8 @@ export class NawahRpcs extends RpcGroup.make(
 
   // approvals
   rpc("approvals.get", { approvalId: ApprovalId }, Approval),
-  rpc("approvals.pending", {}, Schema.Array(Approval)),
+  /** At most 100 a page, newest first; `before` is the last `createdAt` of the previous page (optional: an older client gets the first page). */
+  rpc("approvals.pending", { before: Schema.optionalKey(Schema.NullOr(Schema.Number)) }, Schema.Array(Approval)),
   rpc("approvals.decide", { approvalId: ApprovalId, decision: ApprovalDecision }, Approval),
   /** Answers a question approval. Owner only; every answer must name a question, and a choice must be one of its options unless it allows free text. */
   rpc("approvals.answer", { approvalId: ApprovalId, answers: Answers }, Approval),

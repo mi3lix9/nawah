@@ -69,14 +69,18 @@ it.layer(TestApp, { timeout: 120_000 })("BotAccess", (it) => {
       expect(yield* level("member")).toBe("none")
       yield* grant(w.bot.id, "person", ben.id, "trusted")
       expect(yield* level("member")).toBe("trusted")
-      // A grant is for every place: guest mention and Bot Chat too.
+      // A grant applies in a place only where that place's setting isn't owner-only.
+      expect(yield* level("guest")).toBe("none")
+      expect(yield* level("chat")).toBe("none")
+      yield* sql`UPDATE bots SET guest_access = 'groups', chat_access = 'granted' WHERE id = ${w.bot.id}`
       expect(yield* level("guest")).toBe("trusted")
       expect(yield* level("chat")).toBe("trusted")
+      yield* sql`UPDATE bots SET guest_access = 'off', chat_access = 'owner' WHERE id = ${w.bot.id}`
+      yield* sql`UPDATE bots SET chat_access = 'granted' WHERE id = ${w.bot.id}`
       expect(yield* access.require(w.bot.id, ben.id, "chat", "trusted")).toBe("trusted")
       expect((yield* Effect.flip(access.require(w.bot.id, ben.id, "chat", "owner")))._tag).toBe("Forbidden")
 
       const other = yield* person("other")
-      yield* sql`UPDATE bots SET chat_access = 'granted' WHERE id = ${w.bot.id}`
       expect(yield* access.levelOf(w.bot.id, other.id, "chat")).toBe("none")
       yield* sql`UPDATE bots SET chat_access = 'everyone' WHERE id = ${w.bot.id}`
       expect(yield* access.levelOf(w.bot.id, other.id, "chat")).toBe("user")
@@ -119,6 +123,38 @@ it.layer(TestApp, { timeout: 120_000 })("BotAccess", (it) => {
       expect(yield* level()).toBe("user")
       yield* sql`DELETE FROM bot_grants WHERE bot_id = ${w.bot.id} AND subject_id = ${a.group.id}`
       expect(yield* level()).toBe("blocked")
+    }),
+  )
+
+  it.effect("an owner's block ends every grant, in either direction", () =>
+    Effect.gen(function* () {
+      const access = yield* BotAccess
+      const sql = yield* SqlClient.SqlClient
+      const w = yield* botWorld()
+      const ben = yield* person("ben")
+      const cat = yield* person("cat")
+      yield* grant(w.bot.id, "person", ben.id, "trusted")
+      yield* grant(w.bot.id, "person", cat.id, "trusted")
+      expect(yield* access.levelOf(w.bot.id, ben.id, "member")).toBe("trusted")
+      yield* sql`INSERT INTO blocks (person_id, blocked_id, created_at) VALUES (${w.owner.id}, ${ben.id}, 0)`
+      yield* sql`INSERT INTO blocks (person_id, blocked_id, created_at) VALUES (${cat.id}, ${w.owner.id}, 0)`
+      expect(yield* access.levelOf(w.bot.id, ben.id, "member")).toBe("blocked")
+      expect(yield* access.levelOf(w.bot.id, cat.id, "member")).toBe("blocked")
+    }),
+  )
+
+  it.effect("a grant doesn't open an owner-only place, but a blocked grant always applies", () =>
+    Effect.gen(function* () {
+      const access = yield* BotAccess
+      const sql = yield* SqlClient.SqlClient
+      const w = yield* botWorld()
+      const ben = yield* person("ben")
+      yield* sql`UPDATE bots SET use_access = 'owner' WHERE id = ${w.bot.id}`
+      yield* grant(w.bot.id, "person", ben.id, "trusted")
+      expect(yield* access.levelOf(w.bot.id, ben.id, "member")).toBe("none")
+      yield* sql`UPDATE bot_grants SET level = 'blocked' WHERE bot_id = ${w.bot.id}`
+      for (const where of ["member", "guest", "chat"] as const)
+        expect(yield* access.levelOf(w.bot.id, ben.id, where)).toBe("blocked")
     }),
   )
 })

@@ -20,6 +20,8 @@ import {
   loadActivity,
   loadGrants,
   loadMoreActivity,
+  loadMoreGrants,
+  loadMoreRequests,
   loadRequests,
   loadRunner,
   myRunnerOf,
@@ -284,6 +286,45 @@ describe("Bot access in the client", () => {
       assert.strictEqual((yield* call("bots.update", { ...edit, instructions: "New" })).recipeVersion, 2)
     }).pipe(Effect.provide(layer))
   })
+
+  it("later pages of grants and requests merge into what is loaded, without repeats", () =>
+    Effect.gen(function* () {
+      const calls: Array<{ name: string; payload: unknown }> = []
+      const grant = (id: string, createdAt: number) =>
+        ({
+          botId: "b_1",
+          subjectKind: "person",
+          subjectId: id,
+          subjectName: id,
+          level: "user",
+          by: "p_me",
+          createdAt,
+        }) as unknown as Parameters<typeof withGrant>[1]
+      const request = (id: string, createdAt: number) => ({ id, createdAt, state: "open" }) as unknown as BotRequest
+      const call = ((name: string, payload: unknown) => {
+        calls.push({ name, payload })
+        return Effect.succeed(
+          name === "bots.grants" ? [grant("p_1", 1), grant("p_2", 2)] : [request("br_1", 5), request("br_2", 4)],
+        )
+      }) as never
+      let s = withGrant(emptyStore, grant("p_1", 1))
+      s = (yield* loadMoreGrants(call, "b_1" as never, { createdAt: 1, subjectId: "p_1" }))(s)
+      assert.deepStrictEqual(
+        botGrantsOf(s, "b_1").map((g) => g.subjectId),
+        ["p_1", "p_2"],
+      )
+      assert.deepStrictEqual(calls[0], {
+        name: "bots.grants",
+        payload: { botId: "b_1", afterCreatedAt: 1, afterSubjectId: "p_1" },
+      })
+      s = { ...s, botRequests: [request("br_1", 5)] }
+      s = (yield* loadMoreRequests(call, 5))(s)
+      assert.deepStrictEqual(
+        s.botRequests.map((r) => r.id),
+        ["br_1", "br_2"],
+      )
+      assert.deepStrictEqual(calls[1], { name: "bots.requests", payload: { before: 5 } })
+    }).pipe(Effect.runSync))
 
   it("the pure appliers keep what the server answered", () => {
     const grant = {

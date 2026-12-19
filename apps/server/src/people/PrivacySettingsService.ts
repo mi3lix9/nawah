@@ -10,8 +10,8 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { LiveEvents } from "../events/LiveEvents.ts"
-import { asMember, dedupe, now } from "../util.ts"
-import { PeopleService, toStatus } from "./PeopleService.ts"
+import { asMember, dedupe } from "../util.ts"
+import { PeopleService } from "./PeopleService.ts"
 
 interface RuleRow {
   readonly key: string
@@ -65,9 +65,9 @@ export class PrivacySettingsService extends Context.Service<
       /** My own view of the people around me, pushed to my apps: what I may see of them just changed. */
       const pushMyView = Effect.fnUntraced(function* (me: PersonId) {
         const around = yield* viewersOf(me)
-        const t = yield* now
+        // `withStatus` already answers in my view (exact or rounded); building a Status again would blank `lastSeen`.
         for (const p of yield* people.withStatus(around, me)) {
-          const status = toStatus(p.status, t)
+          const status = p.status
           yield* events.publish([me], {
             _tag: "PresenceChanged",
             memberId: asMember(p.person.id),

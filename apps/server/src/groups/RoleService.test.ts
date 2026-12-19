@@ -1,9 +1,11 @@
 import { it } from "@effect/vitest"
 import { toBits, type GroupId, type Permission, type PersonId, type RoleId } from "@nawah/contracts"
-import { Effect } from "effect"
+import { Deferred, Effect, Fiber } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
-import { groupWith, person, TestApp } from "../../test/support.ts"
+import { botWorld } from "../../test/bots.ts"
+import { groupWith, person, send, TestApp } from "../../test/support.ts"
+import { MessageService } from "../messages/MessageService.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { BanService } from "./BanService.ts"
 import { asMember } from "../util.ts"
@@ -309,6 +311,108 @@ it.layer(TestApp, { timeout: 120_000 })("RoleService", (it) => {
       expect(BigInt(row!.permissions)).toBe(toBits(["ManageThreads", "BanMembers"]))
       expect(yield* permissions.require(inGroup(group.id), ann!.id, "BanMembers")).toContain("BanMembers")
       expect(role.id satisfies RoleId).toBeDefined()
+    }),
+  )
+
+  it.effect("create refuses an actor whose top is @everyone: a new role would sit above them", () =>
+    Effect.gen(function* () {
+      const roles = yield* RoleService
+      const {
+        people: [ann, ben],
+        group,
+      } = yield* groupWith(["ann", "ben"])
+      const [everyone] = yield* roles.list(ann!.id, group.id)
+      yield* roles.update(ann!.id, everyone!.id, { permissions: ["ViewRoom", "SendMessages", "ManageRoles"] })
+      const made = yield* tag(
+        roles.create(ben!.id, group.id, {
+          name: "Above",
+          color: null,
+          permissions: [],
+          mentionable: false,
+          hoist: false,
+        }),
+      )
+      expect(made).toBe("Forbidden")
+      expect((yield* roles.list(ann!.id, group.id)).map((r) => r.name)).not.toContain("Above")
+    }),
+  )
+
+  it.effect("every role change and room sync waits for the Group's lock before it reads anything", () =>
+    Effect.gen(function* () {
+      const roles = yield* RoleService
+      const permissions = yield* GroupPermissions
+      const sql = yield* SqlClient.SqlClient
+      const {
+        people: [ann, ben],
+        group,
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const ops: Array<readonly [string, () => Effect.Effect<unknown, unknown, RoleService | GroupPermissions>]> = []
+      for (const name of ["u", "r", "m", "a"]) {
+        const role = yield* makeRole(ann!.id, group.id, `role-${name}`, ["ManageMessages"])
+        if (name === "u") ops.push(["update", () => roles.update(ann!.id, role.id, { hoist: true })])
+        if (name === "r") ops.push(["remove", () => roles.remove(ann!.id, role.id)])
+        if (name === "m") ops.push(["move", () => roles.move(ann!.id, role.id, 1)])
+        if (name === "a") ops.push(["assign", () => roles.assign(ann!.id, group.id, ben!.id, role.id, true)])
+      }
+      ops.push(["syncRoom", () => permissions.syncRoom(room!.id)])
+      for (const [name, op] of ops) {
+        const locked = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        yield* Effect.forkScoped(
+          sql.withTransaction(
+            Effect.gen(function* () {
+              yield* sql`SELECT 1 FROM groups WHERE id = ${group.id} FOR UPDATE`
+              yield* Deferred.succeed(locked, undefined)
+              yield* Deferred.await(release)
+            }),
+          ),
+        )
+        yield* Deferred.await(locked)
+        let done = false
+        const fiber = yield* Effect.forkScoped(
+          Effect.tap(Effect.exit(op()), () => Effect.sync(() => void (done = true))),
+        )
+        yield* Effect.promise(() => Bun.sleep(300))
+        expect(done, `${name} ran while the Group was locked`).toBe(false)
+        yield* Deferred.succeed(release, undefined)
+        yield* Effect.promise(() => Bun.sleep(50))
+        yield* Fiber.join(fiber)
+        expect(done, `${name} finishes once the lock is free`).toBe(true)
+      }
+    }),
+  )
+
+  it.effect("removing a Bot needs ManageBots on top of RemoveMembers", () =>
+    Effect.gen(function* () {
+      const roles = yield* RoleService
+      const groups = yield* GroupService
+      const w = yield* botWorld()
+      const ben = yield* person("ben")
+      const { group } = yield* groups.create(w.owner.id, "Team", "general", [ben.id])
+      yield* groups.addBot(w.owner.id, group.id, w.bot.id)
+      const remover = yield* makeRole(w.owner.id, group.id, "Remover", ["RemoveMembers"])
+      yield* roles.assign(w.owner.id, group.id, ben.id, remover.id, true)
+      expect(yield* tag(groups.removeMember(ben.id, group.id, asMember(w.bot.id)))).toBe("Forbidden")
+      const botsRole = yield* makeRole(w.owner.id, group.id, "Bot wrangler", ["ManageBots"])
+      yield* roles.assign(w.owner.id, group.id, ben.id, botsRole.id, true)
+      yield* groups.removeMember(ben.id, group.id, asMember(w.bot.id))
+    }),
+  )
+
+  it.effect("editing your own message in a room needs SendMessages there", () =>
+    Effect.gen(function* () {
+      const roles = yield* RoleService
+      const messages = yield* MessageService
+      const {
+        people: [ann, ben],
+        group,
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const sent = yield* send(ben!.id, room!.conversationId, "first")
+      const [everyone] = yield* roles.list(ann!.id, group.id)
+      yield* roles.update(ann!.id, everyone!.id, { permissions: ["ViewRoom", "React"] })
+      expect(yield* tag(messages.edit(ben!.id, sent.id, "second"))).toBe("Forbidden")
     }),
   )
 })

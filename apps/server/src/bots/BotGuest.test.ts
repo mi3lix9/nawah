@@ -1,12 +1,15 @@
 import { it } from "@effect/vitest"
-import type { GuestAccess, Message, T3RequestId, TurnEvent, TurnId } from "@nawah/contracts"
+import { levelAtLeast, type BotId, type GuestAccess, Message, T3RequestId, TurnEvent, TurnId } from "@nawah/contracts"
 import { Effect } from "effect"
-import { SqlClient } from "effect/sql"
+import { SqlClient, Statement } from "effect/sql"
 import { expect } from "vitest"
 import { as, botWorld, everything, turnStates, until, waitFor } from "../../test/bots.ts"
 import { flush, groupWith, person, send, TestApp } from "../../test/support.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { BlocksService } from "../people/BlocksService.ts"
+import { ContactsService } from "../people/ContactsService.ts"
+import { BotAccess } from "../permissions/BotAccess.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { Bot } from "./Bot.ts"
 import { BotService } from "./BotService.ts"
@@ -273,6 +276,86 @@ it.layer(TestApp, { timeout: 120_000 })("Bot guest mode", (it) => {
       expect(
         yield* forbidden((yield* as(outsider.id))["bots.guests"]({ conversationId: cid, query: "", limit: 5 })),
       ).toBe("Forbidden")
+    }),
+  )
+
+  it.effect("bots.guests answers the same as BotAccess for every Bot, in a constant number of queries", () =>
+    Effect.gen(function* () {
+      const { people, rooms, group } = yield* groupWith(["cat"])
+      const cat = people[0]!
+      const cid = rooms[0]!.conversationId
+      const sql = yield* SqlClient.SqlClient
+      const access = yield* BotAccess
+      const groups = yield* GroupService
+      const contactsOf = yield* ContactsService
+      const make = (g: GuestAccess) =>
+        Effect.gen(function* () {
+          const w = yield* botWorld()
+          yield* setAccess(w, g)
+          return w
+        })
+      const grant = (w: World, kind: "person" | "group", id: string, level: string) =>
+        sql`INSERT INTO bot_grants (bot_id, subject_kind, subject_id, level, "by", created_at)
+            VALUES (${w.bot.id}, ${kind}, ${id}, ${level}, ${w.owner.id}, 0)`
+      const everyone = yield* make("everyone")
+      const contacts = yield* make("contacts")
+      const inContacts = yield* make("contacts")
+      yield* contactsOf.add(inContacts.owner.id, cat.id, null)
+      const shared = yield* make("groups")
+      const invite = yield* groups.createInvite(cat.id, group.id, 3_600_000, null)
+      yield* groups.join(shared.owner.id, invite.code)
+      const off = yield* make("off")
+      const offGranted = yield* make("off")
+      yield* grant(offGranted, "person", cat.id, "trusted")
+      const blockedGrant = yield* make("everyone")
+      yield* grant(blockedGrant, "person", cat.id, "blocked")
+      const ownerBlocked = yield* make("everyone")
+      yield* grant(ownerBlocked, "person", cat.id, "trusted")
+      yield* (yield* BlocksService).add(ownerBlocked.owner.id, cat.id)
+      const groupGranted = yield* make("contacts")
+      yield* grant(groupGranted, "group", group.id, "user")
+      const groupBlocked = yield* make("everyone")
+      yield* grant(groupBlocked, "group", group.id, "blocked")
+      const all = [
+        everyone,
+        contacts,
+        inContacts,
+        shared,
+        off,
+        offGranted,
+        blockedGrant,
+        ownerBlocked,
+        groupGranted,
+        groupBlocked,
+      ]
+
+      const h = yield* as(cat.id)
+      const listed = new Set(
+        (yield* h["bots.guests"]({ conversationId: cid, query: "", limit: 50 })).map((b) => b.bot.id),
+      )
+      for (const w of all) {
+        const level = yield* access.levelOf(w.bot.id as BotId, cat.id, "guest")
+        expect(listed.has(w.bot.id), `${w.bot.handle} at ${level}`).toBe(levelAtLeast(level, "user"))
+      }
+      expect([everyone, inContacts, shared, groupGranted].every((w) => listed.has(w.bot.id))).toBe(true)
+
+      const count = (query: string) =>
+        Effect.gen(function* () {
+          let queries = 0
+          yield* h["bots.guests"]({ conversationId: cid, query, limit: 50 }).pipe(
+            Effect.provideService(Statement.CurrentTransformer, (self) =>
+              Effect.sync(() => {
+                queries++
+                return self
+              }),
+            ),
+          )
+          return queries
+        })
+      const many = yield* count("")
+      const one = yield* count(everyone.bot.handle)
+      expect(many).toBe(one)
+      expect(many).toBeLessThanOrEqual(6)
     }),
   )
 

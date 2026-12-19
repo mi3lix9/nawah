@@ -37,7 +37,13 @@ const toGrant = (r: GrantRow): BotGrant => ({
 export class BotGrants extends Context.Service<
   BotGrants,
   {
-    list(me: PersonId, botId: BotId): Effect.Effect<Array<BotGrant>, NotFound | Forbidden>
+    /** At most 100, oldest first; `after*` is the last row of the previous page. */
+    list(
+      me: PersonId,
+      botId: BotId,
+      afterCreatedAt: number | null,
+      afterSubjectId: string | null,
+    ): Effect.Effect<Array<BotGrant>, NotFound | Forbidden>
     /** Gives or changes a level. NotFound for an unknown person or Group; Invalid for the owner. */
     set(
       me: PersonId,
@@ -66,12 +72,17 @@ export class BotGrants extends Context.Service<
         FROM bot_grants g LEFT JOIN accounts a ON g.subject_kind = 'person' AND a.id = g.subject_id
                           LEFT JOIN groups gr ON g.subject_kind = 'group' AND gr.id = g.subject_id`
 
-      const list = Effect.fn("BotGrants.list")(function* (me: PersonId, botId: BotId) {
+      const list = Effect.fn("BotGrants.list")(function* (
+        me: PersonId,
+        botId: BotId,
+        afterCreatedAt: number | null,
+        afterSubjectId: string | null,
+      ) {
         yield* bots.requireOwner(me, botId)
-        const rows =
-          yield* sql<GrantRow>`${SELECT} WHERE g.bot_id = ${botId} ORDER BY g.created_at, g.subject_id LIMIT 500`.pipe(
-            Effect.orDie,
-          )
+        const rows = yield* sql<GrantRow>`
+          ${SELECT} WHERE g.bot_id = ${botId}
+            AND (${afterCreatedAt}::float8 IS NULL OR (g.created_at, g.subject_id) > (${afterCreatedAt}::float8, ${afterSubjectId ?? ""}))
+          ORDER BY g.created_at, g.subject_id LIMIT 100`.pipe(Effect.orDie)
         return rows.map(toGrant)
       })
 

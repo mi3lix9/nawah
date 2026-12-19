@@ -9,7 +9,7 @@ import {
   type RoomId,
 } from "@nawah/contracts"
 import { Effect } from "effect"
-import { SqlClient } from "effect/sql"
+import { SqlClient, Statement } from "effect/sql"
 import { expect } from "vitest"
 import { botWorld, until } from "../../test/bots.ts"
 import { flush, groupWith, person, send, TestApp } from "../../test/support.ts"
@@ -475,6 +475,34 @@ it.layer(TestApp, { timeout: 120_000 })("GroupPermissions", (it) => {
       yield* setEveryone(group.id, EVERYONE_DEFAULT)
       const mentioned = yield* send(ben.id, room.conversationId, `@${w.bot.handle} hello?`)
       expect(mentioned.mentions).toHaveLength(1)
+    }),
+  )
+
+  it.effect("announce asks for one home row query for each person, however many Groups moved for them", () =>
+    Effect.gen(function* () {
+      const permissions = yield* GroupPermissions
+      const worlds = yield* Effect.forEach([1, 2, 3, 4], () => groupWith(["owner"]))
+      const ben = yield* person("ben")
+      const groups = yield* GroupService
+      for (const w of worlds)
+        yield* groups.join(ben.id, (yield* groups.createInvite(w.owner.id, w.group.id, 3_600_000, null)).code)
+      const syncs = worlds.map((w) => ({
+        roomId: w.rooms[0]!.id,
+        groupId: w.group.id,
+        conversationId: w.rooms[0]!.conversationId,
+        added: [asMember(ben.id)],
+        removed: [],
+      }))
+      let queries = 0
+      yield* permissions.announce(syncs).pipe(
+        Effect.provideService(Statement.CurrentTransformer, (self) =>
+          Effect.sync(() => {
+            queries++
+            return self
+          }),
+        ),
+      )
+      expect(queries).toBe(1)
     }),
   )
 })
