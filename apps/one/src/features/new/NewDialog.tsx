@@ -9,7 +9,7 @@ import {
   roomNameInput,
   type Store,
 } from "@nawah/client"
-import type { ModelSelection, PersonWithStatus, ReplyIn, RuntimeMode } from "@nawah/contracts"
+import type { BotTemplate, ChatMode, ModelSelection, PersonWithStatus, ReplyIn, RuntimeMode } from "@nawah/contracts"
 import { useEffect, useRef, useState } from "react"
 import { conversationHref, groupHref, navigate, settingsHref } from "../../app/nav.ts"
 import { setUi, useUi } from "../../app/ui.ts"
@@ -18,6 +18,7 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Avatar, Button, cn, Icon, IconButton, SearchField, Select, Sheet, useToast } from "../../ui/index.ts"
 import { loadMePage } from "../settings/data.ts"
 import { BotRunFields, ReplyWhenField, runSetting } from "./BotFields.tsx"
+import { RecipeFields, TemplateChip, TemplatePicker } from "../bot/access.tsx"
 
 type Kind = "chat" | "group" | "bot"
 
@@ -41,6 +42,11 @@ export const recentPeople = (store: Store, max = 5): ReadonlyArray<PersonWithSta
     .map((x) => x.p)
 
 interface BotForm {
+  /** The template it started from; "" while the picker shows. */
+  readonly template: BotTemplate["id"] | ""
+  readonly chatMode: ChatMode
+  readonly soul: string
+  readonly instructions: string
   readonly connectorId: string
   readonly projectId: string
   readonly handle: string
@@ -50,6 +56,10 @@ interface BotForm {
   readonly model: ModelSelection | null
 }
 const emptyBot: BotForm = {
+  template: "",
+  chatMode: "threads",
+  soul: "",
+  instructions: "",
   connectorId: "",
   projectId: "",
   handle: "",
@@ -79,6 +89,7 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
   const [groupName, setGroupName] = useState("")
   const [roomName, setRoomName] = useState("general")
   const [bot, setBot] = useState<BotForm>(emptyBot)
+  const [recipeOpen, setRecipeOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const failed = (e: Error) => {
     setBusy(false)
@@ -198,6 +209,9 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
         handle: bot.handle,
         displayName: bot.displayName.trim(),
         replyIn: bot.replyIn,
+        chatMode: bot.chatMode,
+        soul: bot.soul,
+        instructions: bot.instructions,
         runtimeMode: bot.runtimeMode,
         model: bot.model,
       })
@@ -341,8 +355,22 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
             {t("new.createGroup")}
           </Button>
         </form>
+      ) : bot.template === "" ? (
+        <TemplatePicker
+          pick={(tpl) =>
+            setBot((b) => ({
+              ...b,
+              template: tpl.id,
+              soul: tpl.soul,
+              instructions: tpl.instructions,
+              runtimeMode: tpl.runtimeMode,
+              chatMode: tpl.chatMode,
+            }))
+          }
+        />
       ) : (
         <form role="tabpanel" className="flex flex-col gap-3" onSubmit={submitBot}>
+          <TemplateChip template={bot.template} change={() => setBot((b) => ({ ...b, template: "" }))} />
           <p className="text-sm text-[var(--muted)]">{t("new.botHint")}</p>
           {store.connectors.length === 0 ? (
             <p className="rounded-lg bg-[var(--warn-soft)] p-3 text-sm">
@@ -400,6 +428,29 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
             model={bot.model}
             change={(f, v) => changeBot(f, v)}
           />
+          <div className="rounded-lg border border-[var(--rule)]">
+            <button
+              type="button"
+              aria-expanded={recipeOpen}
+              className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm font-medium"
+              onClick={() => setRecipeOpen((o) => !o)}
+            >
+              <span className="flex-1">{t("botTab.recipe")}</span>
+              <span className={cn("flex text-[var(--muted)] transition-transform", recipeOpen && "rotate-180")}>
+                <Icon name="chevronDown" size={15} />
+              </span>
+            </button>
+            {recipeOpen ? (
+              <div className="border-t border-[var(--rule)] p-3">
+                <RecipeFields
+                  soul={bot.soul}
+                  instructions={bot.instructions}
+                  rows={3}
+                  change={(f, v) => setBot((b) => ({ ...b, [f]: v }))}
+                />
+              </div>
+            ) : null}
+          </div>
           <Button variant="primary" type="submit" disabled={store.connectors.length === 0 || busy}>
             {t("new.createBot")}
           </Button>

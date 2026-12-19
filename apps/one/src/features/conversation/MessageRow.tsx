@@ -1,6 +1,8 @@
 // Port of the message parts of apps/web/src/features/conversation/view.ts, markdown.ts and features/bot/{view,page}.ts.
 // Contract: one message (bubble, body, reactions, receipts, Bot steps/todos/approval, menus). Used by the conversation
 // and thread screens.
+import { RUNNER_SETUP_REF } from "@nawah/client"
+import { RequestNotice, RunnerSetupNotice } from "../bot/access.tsx"
 import {
   approvalClosed,
   botDot,
@@ -128,6 +130,15 @@ export const MessageRow = (p: MessageRowProps) => {
         {day}
         {unread}
         <NewConversationDivider />
+      </>
+    )
+  // Someone asked to use a Bot, or must set it up on their computer: compact system rows.
+  if (m.kind === "bot-request" || (m.kind === "system" && m.ref === RUNNER_SETUP_REF))
+    return (
+      <>
+        {day}
+        {unread}
+        {m.kind === "bot-request" ? <RequestNotice message={m} /> : <RunnerSetupNotice message={m} />}
       </>
     )
   const grouped = prev !== null && !p.unread && runs(prev, m)

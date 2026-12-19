@@ -1,6 +1,7 @@
 // Port of ConversationPane (apps/web/src/features/conversation/view.ts): the top bar (or the selection bar), the
 // messages over the wallpaper with the "N new messages" divider, typing and pending rows, and the composer. A
 // threads-mode Bot chat shows its Bot page instead. On Android/iOS the header is the native one (NativeHeader).
+import { BotChatRunner } from "../bot/access.tsx"
 import { firstUnread } from "@nawah/client"
 import { type ReactNode, useRef } from "react"
 import { insets, ownTopBar } from "../../app/chrome.ts"
@@ -83,6 +84,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
         <NativeHeader view={view} />
         {header}
         {bot ? <NeedsYouStrip bot={bot} /> : null}
+        {bot ? <BotChatRunner bot={bot.bot} /> : null}
         <Scroller
           glass
           keepScrollOn={selected !== null}

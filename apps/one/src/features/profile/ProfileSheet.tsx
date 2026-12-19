@@ -1,5 +1,7 @@
 // Port of apps/web/src/features/conversation/profile.ts: a person's or Bot's profile, as in chat apps: big photo,
 // name and presence, actions, details, Groups in common. The body only: SheetHost frames it.
+import { mayOpenBotChat, mayRunOnMyComputer } from "@nawah/client"
+import { ProfileRunner } from "../bot/access.tsx"
 import { botDot, botStateWords, customOf, presenceOf, presenceWords, sameId, type Store } from "@nawah/client"
 import type { BotWithStatus, GroupRole, PersonWithStatus } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
@@ -79,7 +81,7 @@ export const ProfileSheet = ({ id }: { id: string }) => {
     ? sameId(person.person.id, me)
       ? null
       : open(() => session.call("chats.open", { personId: person.person.id }))
-    : sameId(bot!.bot.ownerId, me)
+    : mayOpenBotChat(bot!.bot, me)
       ? open(() => session.call("bots.openChat", { botId: bot!.bot.id }))
       : null
   const owner = bot ? memberRow(store, route, bot.bot.ownerId) : null
@@ -126,7 +128,13 @@ export const ProfileSheet = ({ id }: { id: string }) => {
         </p>
       </div>
       <div className="flex justify-center gap-2">
-        {message ? <Action icon="chat" label={t("members.message")} onClick={message} /> : null}
+        {message ? (
+          <Action
+            icon="chat"
+            label={bot && !sameId(bot.bot.ownerId, me) ? t("botProfile.openChat") : t("members.message")}
+            onClick={message}
+          />
+        ) : null}
         <Action icon="copy" label={t("profile.copy")} onClick={copy} />
       </div>
       <div className="mx-4 divide-y divide-[var(--rule)] rounded-xl bg-[var(--surface-2)]">
@@ -149,6 +157,11 @@ export const ProfileSheet = ({ id }: { id: string }) => {
           </Detail>
         ) : null}
       </div>
+      {bot && mayRunOnMyComputer(bot.bot, me) ? (
+        <div className="mx-4">
+          <ProfileRunner bot={bot.bot} />
+        </div>
+      ) : null}
       {common.length > 0 ? (
         <section aria-label={t("profile.groups")} className="mx-4">
           <h4 className="px-1 pb-1.5 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">

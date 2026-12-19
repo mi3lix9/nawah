@@ -6,12 +6,13 @@ import { useEffect, useState } from "react"
 import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, cn, Icon, Select, useToast } from "../../ui/index.ts"
+import { Button, cn, Icon, useToast } from "../../ui/index.ts"
 import { PhotoError, PhotoMenu } from "../group/PhotoMenu.tsx"
 import { BotRunFields, ReplyWhenField, runSetting } from "../new/BotFields.tsx"
 import { loadMePage } from "../settings/data.ts"
 import { photoKey, pickPhoto, putPhoto } from "../settings/photo.ts"
 import { BotAvatar } from "../shell/avatars.tsx"
+import { AccessTab, ActivityTab, type BotTab, BotTabs, RecipeTab } from "./access.tsx"
 
 /** A tiny drawing of each mode: a list of threads, or one run of bubbles. */
 const Illustration = ({ mode }: { mode: ChatMode }) => (
@@ -148,7 +149,9 @@ const Body = ({ botId }: { botId: string }) => {
   const key = photoKey(bot)
   const save = () => {
     if (form.displayName.trim() === "") return
-    session.call("bots.update", { botId: botId as never, ...form, displayName: form.displayName.trim() }).then(
+    // Guest mode lives on the Access tab, which saves it at once: send what the Bot has now.
+    const { guestAccess: _g, ...general } = form
+    session.call("bots.update", { botId: botId as never, ...general, displayName: form.displayName.trim() }).then(
       () => {
         openSheet(null)
         toast(t("botSettings.saved"))
@@ -195,19 +198,6 @@ const Body = ({ botId }: { botId: string }) => {
         <PhotoError reason={photoError} />
         <ReplyWhenField value={form.replyIn} change={(v) => set({ replyIn: v as ReplyIn })} />
         <ChatModeField value={form.chatMode} change={(chatMode) => set({ chatMode })} />
-        <div className="flex flex-col gap-1.5">
-          <Select
-            label={t("bot.guestMode")}
-            value={form.guestAccess}
-            options={[
-              { value: "off", label: t("bot.guestOff") },
-              { value: "groups", label: t("bot.guestGroups") },
-              { value: "everyone", label: t("bot.guestEveryone") },
-            ]}
-            onPick={(v) => set({ guestAccess: v as GuestAccess })}
-          />
-          <p className="text-xs text-[var(--muted)]">{t("bot.guestHint")}</p>
-        </div>
         <BotRunFields
           store={store}
           connectorId={connectorId}
@@ -284,8 +274,30 @@ const Body = ({ botId }: { botId: string }) => {
   )
 }
 
+/** Bot settings' tabs around General (`Body`): Recipe, Access, Activity. */
+const Tabbed = ({ botId }: { botId: string }) => {
+  const { store } = useSessionState()
+  const [tab, setTab] = useState<BotTab>("general")
+  const bot = store.bots.find((b) => b.bot.id === botId)?.bot
+  const close = () => openSheet(null)
+  return (
+    <div className="flex flex-col">
+      <BotTabs botId={botId} value={tab} change={setTab} />
+      {tab === "general" || !bot ? (
+        <Body botId={botId} />
+      ) : tab === "recipe" ? (
+        <RecipeTab bot={bot} close={close} />
+      ) : tab === "access" ? (
+        <AccessTab bot={bot} close={close} />
+      ) : (
+        <ActivityTab bot={bot} close={close} />
+      )}
+    </div>
+  )
+}
+
 /** Sheet `BotSettings`'s body; it reads `ui.sheet`. */
 export const BotSettingsSheet = () => {
   const s = useUi((u) => u.sheet)
-  return s?._tag === "BotSettings" ? <Body key={s.botId} botId={s.botId} /> : null
+  return s?._tag === "BotSettings" ? <Tabbed key={s.botId} botId={s.botId} /> : null
 }
