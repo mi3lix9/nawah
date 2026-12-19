@@ -11,6 +11,7 @@ import {
   botDot,
   rowMuted,
   rowTime,
+  rowRing,
   type Store,
   unreadConversations,
 } from "@nawah/client"
@@ -57,6 +58,9 @@ import { AccountMenu } from "./AccountMenu.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar } from "./avatars.tsx"
 import { absoluteHref, useSwipeSideways, useSwipeToEnd } from "./platform.ts"
 import { SidebarToggle } from "./SidebarToggle.tsx"
+import { useNow } from "../stories/data.ts"
+import { Ringed } from "../stories/parts.tsx"
+import { StoryRow, StoryStack } from "../stories/StoryRow.tsx"
 
 const AVATAR = 40
 /** The closed list: photos only, centered (16 + 40 + 16), Discord's width. */
@@ -67,15 +71,24 @@ const myDot = (store: Store, me: PersonWithStatus) => {
   return st.dnd ? "dnd" : st.presence
 }
 
-const RowAvatar = ({ row }: { row: HomeRow }) => {
+/** The row's photo; a ring around it while that person or Group has stories (tapping the row still opens the chat). */
+const RowAvatar = ({ row, now }: { row: HomeRow; now: number }) => {
   const { store } = useSessionState()
-  if (row.type === "group") return <GroupAvatar group={row.group} size={AVATAR} />
+  const ring = rowRing(store, row, now)
+  if (row.type === "group")
+    return <Ringed tone={ring} size={AVATAR} square render={(s) => <GroupAvatar group={row.group} size={s} />} />
   const c = row.conversation
   const bot = row.members.bots[0]
   if (c.kind === "bot-chat" && bot) return <BotAvatar bot={bot.bot} size={AVATAR} dot={botDot(store, bot)} />
   const person = row.members.people[0]
   if (c.kind === "chat" && person)
-    return <PersonAvatar person={person.person} size={AVATAR} dot={presenceOf(store, person)} />
+    return (
+      <Ringed
+        tone={ring}
+        size={AVATAR}
+        render={(s) => <PersonAvatar person={person.person} size={s} dot={presenceOf(store, person)} />}
+      />
+    )
   const title = homeRowTitle(row)
   return <Avatar name={title} color={colorFor(title)} size={AVATAR} />
 }
@@ -190,7 +203,7 @@ const Row = ({
           >
             <span aria-hidden="true" className="rail-pill" />
             <span className="relative shrink-0">
-              <RowAvatar row={row} />
+              <RowAvatar row={row} now={now} />
               {/* On the rail the badges fade: unread shows as the edge pill, a mention as a dot on the photo. */}
               {row.mentioned ? (
                 <span
@@ -344,6 +357,9 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
   const mobile = useMobile()
   const [query, setQuery] = useState("")
   const [kind, setKind] = useState<ListKind>("all")
+  // The story row folds into the stack beside the search once the list scrolls; back at the top it unfolds.
+  const [folded, setFolded] = useState(false)
+  const now = useNow()
   const open = openConversationId(route, store, mobile)
   const q = query.trim().toLowerCase()
   const now = useMuteClock(store.home)
@@ -387,13 +403,16 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
               onClick={() => setUi({ newOpen: true })}
             />
           </div>
-          <SearchField
-            label={t("home.find")}
-            value={query}
-            onChange={setQuery}
-            className="h-12 gap-3 ps-4 pe-2"
-            trailing={<FilterButton kind={kind} pick={setKind} />}
-          />
+          <div className="flex items-center gap-2">
+            <SearchField
+              label={t("home.find")}
+              value={query}
+              onChange={setQuery}
+              className="h-12 min-w-0 flex-1 gap-3 ps-4 pe-2"
+              trailing={<FilterButton kind={kind} pick={setKind} />}
+            />
+            <StoryStack shown={folded} />
+          </div>
         </header>
       ) : (
         <header className="list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3">
@@ -407,8 +426,10 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
               trailing={<FilterButton kind={kind} pick={setKind} />}
             />
           </div>
+          {rail ? null : <StoryStack shown={folded} />}
         </header>
       )}
+      {rail ? null : <StoryRow folded={folded} />}
       {rail ? null : (
         <div className={cn("rail-fade", mobile ? "-mt-1" : "")}>
           <FolderTabs store={store} folderId={folderId} now={now} />
@@ -422,7 +443,16 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
           {t("home.reconnecting")}
         </p>
       ) : null}
-      <nav ref={swipe} aria-label={t("tabs.chats")} className="min-h-0 flex-1 overflow-y-auto pb-2">
+      <nav
+        ref={swipe}
+        aria-label={t("tabs.chats")}
+        className="min-h-0 flex-1 overflow-y-auto pb-2"
+        onScroll={(e) => {
+          const top = e.currentTarget.scrollTop
+          if (!folded && top > 24) setFolded(true)
+          else if (folded && top <= 1) setFolded(false)
+        }}
+      >
         {rows.length === 0 ? (
           <p className="rail-fade px-6 py-10 text-center text-sm text-[var(--muted)]">
             {store.home.length === 0

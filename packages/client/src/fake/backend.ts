@@ -266,6 +266,19 @@ export const fakeHandlers = (db: FakeDb) =>
           const at = db.rules.findIndex((r) => r.id === ruleId)
           if (at >= 0) db.rules.splice(at, 1)
         }),
+      "stories.feed": () => run(() => db.storyBook.feed()),
+      "stories.post": (input) => run(() => db.storyBook.post(input)),
+      "stories.delete": ({ storyId }) => run(() => db.storyBook.delete(storyId)),
+      "stories.keep": ({ storyId, keep }) => run(() => db.storyBook.keep(storyId, keep)),
+      "stories.view": ({ storyId }) => run(() => db.storyBook.markViewed(storyId)),
+      "stories.react": ({ storyId, emoji }) => run(() => db.storyBook.react(storyId, emoji)),
+      "stories.reply": ({ storyId, body, clientId }) => run(() => db.storyBook.reply(storyId, body, clientId)),
+      "stories.viewers": ({ storyId, offset, limit }) => run(() => db.storyBook.viewers(storyId, offset, limit)),
+      "stories.profile": ({ owner, offset, limit }) => run(() => db.storyBook.profile(owner, offset, limit)),
+      "stories.archive": ({ offset, limit }) => run(() => db.storyBook.archive(offset, limit)),
+      "stories.setEnabled": ({ enabled }) => run(() => db.storyBook.setEnabled(enabled)),
+      "stories.setCloseFriends": ({ personIds }) => run(() => db.storyBook.setCloseFriends(personIds)),
+      "stories.hide": ({ owner, hidden }) => run(() => db.storyBook.hide(owner, hidden)),
       "events.subscribe": () =>
         Stream.callback<LiveEvent>((queue) =>
           Effect.acquireRelease(

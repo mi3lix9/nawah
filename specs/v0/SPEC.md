@@ -35,8 +35,9 @@ Vocabulary is the prototype's §1 table: Chat, Group, Room, Section, Thread, Rep
 - **Server**: one Nawah server, at one address. The app signs in to the default one unless the person changes it.
 - **Account**: one person signed in on one server. The same person on two servers is two accounts.
 - **Folder**: a named tab over the chat list holding chats picked by type or one by one; "All chats" is always the first tab.
+- **Story**: a photo, video or text card a person (or a Group's admins) posts for a set time (6 to 48 hours). It shows as a ring on their photo; a reply or reaction becomes a Chat message quoting it.
 
-UI copy uses only these words. In Arabic: محادثة (Chat), مجموعة (Group), غرفة (Room), قسم (Section), سلسلة (Thread), ردّ (Reply), بوت (Bot), عضو (Member), مهمة (Task), موافقة (Approval), الوارد (Inbox), خادم (Server), حساب (Account), ضيف (Guest), مجلد (Folder), كل المحادثات (All chats). The product name stays "Nawah" in both.
+UI copy uses only these words. In Arabic: محادثة (Chat), مجموعة (Group), غرفة (Room), قسم (Section), سلسلة (Thread), ردّ (Reply), بوت (Bot), عضو (Member), مهمة (Task), موافقة (Approval), الوارد (Inbox), خادم (Server), حساب (Account), ضيف (Guest), مجلد (Folder), كل المحادثات (All chats), قصة (Story). The product name stays "Nawah" in both.
 
 ## 3. Stack
 

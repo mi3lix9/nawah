@@ -139,6 +139,19 @@ export interface Ui {
   readonly shownBlocked: ReadonlyArray<string>
   /** The open chat folder; null is All chats. Kept on this device. */
   readonly folderId: string | null
+  /**
+   * The story viewer: whose ring (a person or Group id) and which story first (null: the first unseen). `only`: play
+   * this owner's ring alone (a profile, a quote); else it goes on through the row. `stories`: play these instead of a
+   * ring (a profile's kept stories, the archive).
+   */
+  readonly storyViewer: {
+    readonly ownerKey: string
+    readonly storyId: string | null
+    readonly only: boolean
+    readonly stories?: ReadonlyArray<import("@nawah/contracts").Story>
+  } | null
+  /** The story composer: my own story, or a Group's (`groupId`, posted by one of its admins). */
+  readonly storyComposer: { readonly groupId: string | null } | null
 }
 
 /** A message sent here that the server hasn't confirmed (web `Pending`). */
@@ -194,6 +207,8 @@ let state: Ui = {
   membersPeek: false,
   shownBlocked: [],
   folderId: readPref("folder"),
+  storyViewer: null,
+  storyComposer: null,
 }
 
 /** Fields kept on this device, with their localStorage key and encoding. */

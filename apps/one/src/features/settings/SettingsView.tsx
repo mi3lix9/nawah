@@ -15,6 +15,7 @@ import { ProfilePage } from "./ProfilePage.tsx"
 import { shownOf, titleOf } from "./SettingsNav.tsx"
 import { ThemePage } from "./ThemePage.tsx"
 import { FoldersPage } from "../folders/FoldersPage.tsx"
+import { StoriesPage } from "../stories/StoriesPage.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 
@@ -28,6 +29,7 @@ const ABOUT: Partial<Record<SettingsPage, AllKey>> = {
   security: "privacy.about",
   contacts: "contacts.about",
   blocked: "blocked.hint",
+  stories: "story.settingsAbout",
 }
 
 export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
@@ -68,6 +70,8 @@ export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
         ) : null}
         {shown === "profile" || shown === "status" ? (
           <ProfilePage me={me} />
+        ) : shown === "stories" ? (
+          <StoriesPage />
         ) : shown === "chat" ? (
           <ThemePage />
         ) : shown === "folders" ? (
