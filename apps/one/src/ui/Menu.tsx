@@ -16,8 +16,10 @@ export interface MenuItem {
   readonly separated?: boolean
   /** A small muted heading above it (after the rule), naming the items that follow ("Move to Section"). */
   readonly heading?: string
-  /** The picked one of a choice (Select, filters): a check at the end. Drawn menus (Android) only. */
+  /** The picked one of a choice (Select, filters, "Add to folder"): a check at the end. */
   readonly checked?: boolean
+  /** A submenu ("Mute ›"): its items open beside it (web), or in its place with a Back row (Android). */
+  readonly children?: ReadonlyArray<MenuItem>
 }
 
 /** A frosted surface, like Telegram's menus: the chat shows through, blurred. */
@@ -35,6 +37,13 @@ const itemClass = (i: MenuItem) =>
     i.danger === true && "text-[var(--danger)] [&_svg]:text-[var(--danger)]",
   )
 
+const itemIcon = (i: MenuItem) =>
+  i.icon ? (
+    <OneMenu.ItemIcon className="flex">
+      <Icon name={i.icon} size={16} />
+    </OneMenu.ItemIcon>
+  ) : null
+
 /** The items of a Menu or ContextMenu (the parts are the same). */
 export function menuItems(items: ReadonlyArray<MenuItem>, onPick: (value: string) => void): ReactNode {
   return items.map((i) => [
@@ -48,20 +57,30 @@ export function menuItems(items: ReadonlyArray<MenuItem>, onPick: (value: string
         {i.heading}
       </div>
     ) : null,
-    <OneMenu.Item
-      key={i.value}
-      label={i.label}
-      destructive={i.danger === true}
-      className={itemClass(i)}
-      onClick={() => (i.href === undefined ? onPick(i.value) : router.push(i.href as never))}
-    >
-      {i.icon ? (
-        <OneMenu.ItemIcon className="flex">
-          <Icon name={i.icon} size={16} />
-        </OneMenu.ItemIcon>
-      ) : null}
-      {i.label}
-    </OneMenu.Item>,
+    i.children ? (
+      <OneMenu.SubmenuRoot key={i.value}>
+        <OneMenu.SubmenuTrigger label={i.label} className={itemClass(i)}>
+          {itemIcon(i)}
+          <span className="min-w-0 flex-1 truncate">{i.label}</span>
+          <Icon name="chevronRight" size={14} className="rtl:-scale-x-100" />
+        </OneMenu.SubmenuTrigger>
+        <OneMenu.Popup aria-label={i.label} className={menuPopupClass}>
+          {menuItems(i.children, onPick)}
+        </OneMenu.Popup>
+      </OneMenu.SubmenuRoot>
+    ) : (
+      <OneMenu.Item
+        key={i.value}
+        label={i.label}
+        destructive={i.danger === true}
+        className={itemClass(i)}
+        onClick={() => (i.href === undefined ? onPick(i.value) : router.push(i.href as never))}
+      >
+        {itemIcon(i)}
+        <span className="min-w-0 flex-1 truncate">{i.label}</span>
+        {i.checked ? <Icon name="check" size={15} className="text-[var(--accent)]!" /> : null}
+      </OneMenu.Item>
+    ),
   ])
 }
 

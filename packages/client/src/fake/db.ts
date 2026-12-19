@@ -68,6 +68,7 @@ import {
   type TurnStep,
 } from "@nawah/contracts"
 import { messageText } from "../html.ts"
+import { FakeFolders } from "./folders.ts"
 import { FakeRoleBook } from "./roleBook.ts"
 
 /** Branded ids are strings at runtime; the fake builds them freely. */
@@ -181,6 +182,8 @@ export class FakeDb {
   readonly photos = new Map<string, GroupPhoto>()
   /** Roles, overwrites and bans of every Group (SPEC permissions §A). */
   readonly roleBook: FakeRoleBook = new FakeRoleBook(this)
+  /** My chat folders, pins and muted chats. */
+  readonly folders: FakeFolders = new FakeFolders(this)
   /** My signed-in sessions; the first is this browser. */
   sessions: Array<SessionInfo> = []
   password = "password"
@@ -193,6 +196,7 @@ export class FakeDb {
     readonly options: { readonly photoBucket?: boolean } = {},
   ) {
     this.seed()
+    this.seedFolders()
     this.sessions = [
       { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
     ]
@@ -320,6 +324,7 @@ export class FakeDb {
         members,
         lastMessage: flow.length ? this.read(flow.at(-1)!) : null,
         ...this.unreadOf(c.id),
+        mutedUntil: this.folders.mutedUntil({ _tag: "Conversation", id: c.id }),
       })
     }
     for (const g of this.groups.values()) {
@@ -340,7 +345,53 @@ export class FakeDb {
       mentioned: states.some((s) => s.mentioned),
       singleRoomConversationId: rooms.length === 1 ? rooms[0]!.conversationId : null,
       lastActivityAt: last,
+      mutedUntil: this.folders.mutedUntil({ _tag: "Group", id: g.id }),
     }
+  }
+
+  /** The home row of a chat or Group changed for me (muted, say). */
+  emitHomeRow(chat: { readonly _tag: "Conversation" | "Group"; readonly id: string }) {
+    if (chat._tag === "Group") {
+      const g = this.groups.get(chat.id)
+      if (g) this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(g) })
+    } else this.emitHomeFor(chat.id)
+  }
+
+  /** Two folders, a pin and a muted Group, so fake mode shows the folder bar. */
+  private seedFolders() {
+    const chatWith = (personId: string) =>
+      [...this.conversations.values()].find((c) => c.kind === "chat" && this.participants.get(c.id)?.has(personId))?.id
+    const hussein = chatWith("p_hussein")
+    const mama = chatWith("p_mama")
+    const conv = (id: string | undefined) => (id ? [{ _tag: "Conversation" as const, id: id as never }] : [])
+    const group = (id: string) => (this.groups.has(id) ? [{ _tag: "Group" as const, id: id as never }] : [])
+    const none = { contacts: false, nonContacts: false, groups: false, bots: false }
+    this.folders.folders = [
+      {
+        id: "fo_work" as never,
+        name: "Work",
+        emoji: "💼",
+        types: { ...none, bots: true },
+        include: [...group("g_team"), ...conv(hussein)],
+        exclude: [],
+        excludeRead: false,
+        excludeMuted: false,
+        pinned: group("g_team"),
+      },
+      {
+        id: "fo_family" as never,
+        name: "Family",
+        emoji: "🏠",
+        types: none,
+        include: [...group("g_family"), ...conv(mama), ...group("g_trip")],
+        exclude: [],
+        excludeRead: false,
+        excludeMuted: false,
+        pinned: [],
+      },
+    ]
+    this.folders.pinned = conv(mama)
+    if (this.groups.has("g_trip")) this.folders.muted.set("g:g_trip", 8_640_000_000_000_000)
   }
 
   private emitHomeFor(conversationId: string) {

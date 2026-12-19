@@ -14,12 +14,14 @@ import { RowLink } from "./parts.tsx"
 import { ProfilePage } from "./ProfilePage.tsx"
 import { shownOf, titleOf } from "./SettingsNav.tsx"
 import { ThemePage } from "./ThemePage.tsx"
+import { FoldersPage } from "../folders/FoldersPage.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 
 /** The one line under each page's title. */
 const ABOUT: Partial<Record<SettingsPage, AllKey>> = {
   chat: "aboutChat",
+  folders: "folders.about",
   language: "aboutLanguage",
   computers: "aboutComputers",
   bots: "aboutBots",
@@ -68,6 +70,8 @@ export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
           <ProfilePage me={me} />
         ) : shown === "chat" ? (
           <ThemePage />
+        ) : shown === "folders" ? (
+          <FoldersPage />
         ) : shown === "language" ? (
           <LanguagePage />
         ) : shown === "computers" ? (

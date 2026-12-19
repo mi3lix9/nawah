@@ -446,6 +446,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return { ...store, approvals: { ...store.approvals, [event.approval.id]: event.approval } }
     case "InboxCreated":
       return store.inbox.some((i) => i.id === event.item.id) ? store : { ...store, inbox: [event.item, ...store.inbox] }
+    case "FoldersChanged":
+      return { ...store, folders: event.state }
   }
 }
 

@@ -29,6 +29,7 @@ const SECTIONS: ReadonlyArray<
     "mySettings.app",
     [
       ["chat", "home.chat", "chat", "#3b82f6"],
+      ["folders", "folders.title", "folder", "#0ea5e9"],
       ["language", "me.language", "globe", "#8b5cf6"],
     ],
   ],

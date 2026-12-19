@@ -12,6 +12,8 @@ import {
   ConversationMembers,
   CustomStatus,
   DEFAULT_PRIVACY,
+  EMPTY_FOLDERS,
+  FolderState,
   Group,
   GroupBan,
   GroupMember,
@@ -122,6 +124,8 @@ export const Store = Schema.Struct({
   privacy: PrivacySettings,
   /** The people I blocked, newest first (`blocks.list`). Every message author in here is folded to "Message from a blocked person". */
   blocked: Schema.Array(PersonWithStatus),
+  /** My chat folders and All-chats pins (`folders.get`, then FoldersChanged). */
+  folders: FolderState,
 })
 export type Store = typeof Store.Type
 
@@ -159,6 +163,7 @@ export const emptyStore: Store = {
   contacts: [],
   privacy: DEFAULT_PRIVACY,
   blocked: [],
+  folders: EMPTY_FOLDERS,
 }
 
 /** Insert or replace by id, keeping seq order. Replacing keeps one copy, so a resend or a stream never duplicates. */
@@ -209,6 +214,8 @@ export const bootstrap = (call: Call) =>
       // A server from before Contacts has neither: the defaults stand, and the rest of the bootstrap still works.
       privacy: call("privacy.get", {}).pipe(Effect.orElseSucceed(() => DEFAULT_PRIVACY)),
       blocked: call("blocks.list", { offset: 0, limit: BLOCKS_PAGE }).pipe(Effect.orElseSucceed(() => [])),
+      // A server from before folders: none, quietly.
+      folders: call("folders.get", {}).pipe(Effect.orElseSucceed(() => EMPTY_FOLDERS)),
     },
     { concurrency: "unbounded" },
   )
@@ -223,6 +230,7 @@ export const applyBootstrap = (s: Store, r: Bootstrap): Store => ({
   connectors: r.connectors,
   privacy: r.privacy,
   blocked: r.blocked,
+  folders: r.folders,
   approvals: { ...s.approvals, ...Object.fromEntries(r.approvals.map((a) => [a.id, a])) },
   botStatus: { ...s.botStatus, ...Object.fromEntries(r.bots.map((b) => [b.bot.id, b.status])) },
 })

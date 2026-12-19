@@ -7,6 +7,8 @@ export const SETTINGS_PAGES = [
   "profile",
   "status",
   "chat",
+  /** Settings › Chat folders. */
+  "folders",
   "language",
   "computers",
   "bots",
