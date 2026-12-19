@@ -34,6 +34,7 @@ import {
   Role,
   RoomWithUnread,
   Section,
+  StoryFeed,
   T3Model,
   T3Project,
   TodoItem,
@@ -140,6 +141,10 @@ export const Store = Schema.Struct({
   feedPrefs: FeedPrefs,
   /** `feedKey(...)` → the Feed's posts there, newest first, as far as pages were loaded. */
   feed: Schema.Record(Schema.String, Schema.Array(Message)),
+  /** Story rings and my story settings (`stories.feed`, then live events); null until loaded or from an older server. */
+  stories: Schema.NullOr(StoryFeed),
+  /** People known only from a Group's member list (`groups.members`): story owners and viewers I share no Chat with. */
+  people: Schema.Record(Schema.String, PersonWithStatus),
 })
 export type Store = typeof Store.Type
 
@@ -182,6 +187,8 @@ export const emptyStore: Store = {
   channelPeeks: {},
   feedPrefs: DEFAULT_FEED_PREFS,
   feed: {},
+  stories: null,
+  people: {},
 }
 
 /** Insert or replace by id, keeping seq order. Replacing keeps one copy, so a resend or a stream never duplicates. */
@@ -237,6 +244,8 @@ export const bootstrap = (call: Call) =>
       // A server from before channels: none, and the Feed tab stays hidden.
       channels: call("channels.mine", {}).pipe(Effect.orElseSucceed((): ReadonlyArray<ChannelRow> => [])),
       feedPrefs: call("feed.prefs", {}).pipe(Effect.orElseSucceed(() => DEFAULT_FEED_PREFS)),
+      // A server from before stories has no feed: the row and the rings stay away.
+      stories: call("stories.feed", {}).pipe(Effect.orElseSucceed(() => null)),
     },
     { concurrency: "unbounded" },
   )
@@ -254,6 +263,7 @@ export const applyBootstrap = (s: Store, r: Bootstrap): Store => ({
   folders: r.folders,
   channels: Object.fromEntries(r.channels.map((row) => [row.channel.id, row])),
   feedPrefs: r.feedPrefs,
+  stories: r.stories,
   approvals: { ...s.approvals, ...Object.fromEntries(r.approvals.map((a) => [a.id, a])) },
   botStatus: { ...s.botStatus, ...Object.fromEntries(r.bots.map((b) => [b.bot.id, b.status])) },
 })

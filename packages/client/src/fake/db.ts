@@ -67,6 +67,7 @@ import {
   type Section,
   type SessionInfo,
   type Status,
+  type StoryRef,
   type ModelSelection,
   type Question,
   type RuntimeMode,
@@ -80,6 +81,7 @@ import { messageText } from "../html.ts"
 import { FakeChannels } from "./channels.ts"
 import { FakeFolders } from "./folders.ts"
 import { FakeRoleBook } from "./roleBook.ts"
+import { FakeStories, refOf } from "./stories.ts"
 
 /** Branded ids are strings at runtime; the fake builds them freely. */
 const id = <T>(s: string | null) => s as T
@@ -196,6 +198,8 @@ export class FakeDb {
   readonly folders: FakeFolders = new FakeFolders(this)
   /** Channels, their Group links and my Feed prefs. */
   readonly channels: FakeChannels = new FakeChannels(this)
+  /** Stories: rings, viewers, settings (fake/stories.ts). */
+  readonly storyBook: FakeStories = new FakeStories(this)
   /** My signed-in sessions; the first is this browser. */
   sessions: Array<SessionInfo> = []
   password = "password"
@@ -455,6 +459,7 @@ export class FakeDb {
     createdAt?: number
     content?: Content | null
     deciderId?: string | null
+    story?: StoryRef | null
   }): Message {
     const list = this.messages.get(input.conversationId) ?? []
     this.messages.set(input.conversationId, list)
@@ -491,6 +496,7 @@ export class FakeDb {
       ref: input.ref ?? null,
       streaming: input.streaming ?? false,
       content: input.content ?? null,
+      story: input.story ?? null,
       editedAt: null,
       deletedAt: null,
       createdAt: input.createdAt ?? this.now(),
@@ -534,6 +540,7 @@ export class FakeDb {
     return {
       ...this.channels.mask(m),
       ...(m.content ? { content: this.project(m.id, m.content) } : {}),
+      ...(m.story ? { story: this.storyBook.project(m.story) } : {}),
       replyTo: q && {
         id: q.id,
         authorId: q.authorId,
@@ -688,12 +695,15 @@ export class FakeDb {
     replyToId?: string | null | undefined
     post?: NewPost | null | undefined
     topicId?: string | null | undefined
+    /** stories.reply and stories.react: the quoted story. */
+    story?: StoryRef | null
   }): Message {
     const first = this.sentByClientId.get(input.clientId)
     if (first) return this.read(first)
     const c = this.conversation(input.conversationId)
     if (c.kind === "chat" && this.chatBlocked(c.id)) throw new FakeError("Forbidden", "You can't message this person")
-    if (input.body === "" && !input.content) throw new FakeError("Invalid", "Write something first")
+    if (input.body === "" && !input.content && !input.story?.reaction)
+      throw new FakeError("Invalid", "Write something first")
     const room = c.roomId ? this.rooms.get(c.roomId) : undefined
     const toMainFlow = input.threadRootId === null || input.alsoSentToRoom
     if (room && toMainFlow && !this.roleBook.roomPermissions(room, this.meId).includes("SendMessages"))
@@ -2313,6 +2323,17 @@ export class FakeDb {
     return [...this.bots.values()].filter((b) => b.ownerId === this.meId).map((b) => this.botWithStatus(b.id))
   }
 
+  /** A Bot's T3 skills, for the `$` picker: the same few for every Bot, as T3 Code's own skills would list. */
+  botSkills(botId: string) {
+    if (!this.bots.has(botId)) throw new FakeError("NotFound", "bot")
+    return [
+      { name: "review", description: "Review the open pull request" },
+      { name: "code-review", description: "Check a diff against the repo's standards" },
+      { name: "deploy", description: "Ship the main branch" },
+      { name: "diagnose", description: "Find why something is broken or slow" },
+    ]
+  }
+
   /** Bots I may @mention as guests here: not members, guest mode on (and, for "groups", their owner shares a Group with me). */
   guestBots(conversationId: string, query: string, limit: number) {
     this.conversation(conversationId)
@@ -2784,12 +2805,40 @@ export class FakeDb {
     this.participants.get(chatH.id)!.set(ali, 0).set(hussein, 0)
     say(chatH.id, hussein, "Did you see the new approval card?", DAY + HOUR)
     say(chatH.id, ali, "Yes, it reads well.", DAY)
+    const st = this.storyBook.seed({ ali, hussein, hassan, zahraa, mama, omar, team: team.id })
+    this.insertMessage({
+      conversationId: chatH.id,
+      authorId: ali,
+      body: "Where is this?! 😍",
+      story: refOf(st.hussein1),
+      createdAt: at(90 * MIN),
+    })
+    say(chatH.id, hussein, "Wadi Hanifa, right after the offsite", 80 * MIN)
     readAll(chatH.id, ali)
     say(chatH.id, hussein, "Pushed the fix for the reconnect bug.", 12 * MIN)
 
     const chatMama = this.addConversation("chat", { createdAt: at(300 * DAY) })
     this.participants.get(chatMama.id)!.set(ali, 0).set(mama, 0)
     say(chatMama.id, mama, "Did you eat? 🙂", 2 * HOUR)
+    const mine = this.storyBook.feed().mine.stories[0]!
+    this.insertMessage({
+      conversationId: chatMama.id,
+      authorId: mama,
+      body: "",
+      story: refOf(mine, "❤️"),
+      createdAt: at(100 * MIN),
+    })
+    const chatOmar = this.addConversation("chat", { createdAt: at(20 * DAY) })
+    this.participants.get(chatOmar.id)!.set(ali, 0).set(omar, 0)
+    this.insertMessage({
+      conversationId: chatOmar.id,
+      authorId: ali,
+      body: "Congrats 🎉",
+      story: refOf(st.omarOld),
+      createdAt: at(3 * DAY - HOUR),
+    })
+    say(chatOmar.id, omar, "Thanks! Starting Sunday", 3 * DAY - 2 * HOUR)
+    readAll(chatOmar.id, ali)
     readAll(chatMama.id, ali)
 
     // A former group chat: migrated into a one-room Group where every person is admin

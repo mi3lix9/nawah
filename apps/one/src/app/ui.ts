@@ -161,6 +161,19 @@ export interface Ui {
   readonly feedFilter: "all" | "unread" | "media" | "comments"
   /** channelId → its open topic tab (null: All). The composer's topic chip starts from it. */
   readonly channelTopic: Readonly<Record<string, string | null>>
+  /**
+   * The story viewer: whose ring (a person or Group id) and which story first (null: the first unseen). `only`: play
+   * this owner's ring alone (a profile, a quote); else it goes on through the row. `stories`: play these instead of a
+   * ring (a profile's kept stories, the archive).
+   */
+  readonly storyViewer: {
+    readonly ownerKey: string
+    readonly storyId: string | null
+    readonly only: boolean
+    readonly stories?: ReadonlyArray<import("@nawah/contracts").Story>
+  } | null
+  /** The story composer: my own story, or a Group's (`groupId`, posted by one of its admins). */
+  readonly storyComposer: { readonly groupId: string | null } | null
 }
 
 /** A message sent here that the server hasn't confirmed (web `Pending`). */
@@ -221,6 +234,8 @@ let state: Ui = {
   feedFolderId: readPref("feedFolder"),
   feedFilter: "all",
   channelTopic: {},
+  storyViewer: null,
+  storyComposer: null,
 }
 
 /** Fields kept on this device, with their localStorage key and encoding. */

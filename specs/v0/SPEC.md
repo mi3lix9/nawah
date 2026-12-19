@@ -41,8 +41,9 @@ Vocabulary is the prototype's §1 table: Chat, Group, Room, Section, Thread, Rep
 - **Topic**: a label that sorts a Channel's Posts (Releases, Tips); a subscriber can follow only some.
 - **Feed**: the tab that streams Posts of the Channels I subscribe to.
 - **Subscriber**: someone who follows a Channel (a Channel's people never see each other).
+- **Story**: a photo, video or text card a person (or a Group's admins) posts for a set time (6 to 48 hours). It shows as a ring on their photo; a reply or reaction becomes a Chat message quoting it.
 
-UI copy uses only these words. In Arabic: محادثة (Chat), مجموعة (Group), غرفة (Room), قسم (Section), سلسلة (Thread), ردّ (Reply), بوت (Bot), عضو (Member), مهمة (Task), موافقة (Approval), الوارد (Inbox), خادم (Server), حساب (Account), ضيف (Guest), مجلد (Folder), كل المحادثات (All chats), قناة (Channel), منشور (Post), تعليق (Comment), موضوع (Topic), الموجز (Feed), مشترك (Subscriber). The product name stays "Nawah" in both.
+UI copy uses only these words. In Arabic: محادثة (Chat), مجموعة (Group), غرفة (Room), قسم (Section), سلسلة (Thread), ردّ (Reply), بوت (Bot), عضو (Member), مهمة (Task), موافقة (Approval), الوارد (Inbox), خادم (Server), حساب (Account), ضيف (Guest), مجلد (Folder), كل المحادثات (All chats), قناة (Channel), منشور (Post), تعليق (Comment), موضوع (Topic), الموجز (Feed), مشترك (Subscriber), قصة (Story). The product name stays "Nawah" in both.
 
 ## 3. Stack
 
@@ -522,7 +523,7 @@ Indexes v0 needs:
 - `inbox_items (person_id, created_at desc)` partial where `read_at is null`.
 - `bot_turns (bot_id, state)`; `approvals (bot_id, state)`.
 
-Channels (migration `0032_channels`): `channels`, `channel_members` (one owner by a partial unique index), `channel_links`, `feed_prefs`, `conversations.channel_id` (kind `channel`), `chat_folders.channels`, and a partial index `messages (conversation_id, created_at DESC, id DESC)` on roots for the Feed. A Post's Topic is `messages.tags[1]`. Handle triggers on `accounts` and `channels` refuse a handle the other table holds (the same unique violation as the plain index). Channel photos are in the bucket at `channels/<id>`.
+Channels (migration `0033_channels`): `channels`, `channel_members` (one owner by a partial unique index), `channel_links`, `feed_prefs`, `conversations.channel_id` (kind `channel`), `chat_folders.channels`, and a partial index `messages (conversation_id, created_at DESC, id DESC)` on roots for the Feed. A Post's Topic is `messages.tags[1]`. Handle triggers on `accounts` and `channels` refuse a handle the other table holds (the same unique violation as the plain index). Channel photos are in the bucket at `channels/<id>`.
 
 Group, person and Bot photos live in an S3-compatible bucket (`S3_*`, optional), never in Postgres (keys `groups/<id>`, `accounts/<id>`); `groups.photo_updated_at` and `accounts.photo_updated_at` are the cache keys. Migration `0009_account_photos` adds the account column. Migration `0011_sessions` gives each session an id (not its token) and a device label, so a person can list and revoke them. Migration `0007_groups_only` turns each group chat into a one-room Group (room `general`, same conversation id, the earliest person owns it, every other person is admin) and drops group chats with no person left. Migration `0008_thread_titles` adds the thread name and who set it (`member` or `t3`). Migration `0017_bot_chat_mode` adds `bots.chat_mode`, `conversations.bot_t3_thread_id` and `bot_turns.in_flow`. Migration `0016_thread_state` adds `last_reply_seq`, `thread_closed_at`, `thread_closed_by`, the `thread_reads` table and the indexes above. Migration `0022_guest_bots` adds `bots.guest_access`, `bot_turns.guest` and the index `bot_turns (conversation_id) WHERE guest`.
 

@@ -139,6 +139,23 @@ describe("parseMarkdown", () => {
     expect(JSON.stringify(parseMarkdown("mail me@bob_1.dev"))).not.toContain("mention")
   })
 
+  it("finds Telegram hashtags outside code, not numbers, link fragments or headings", () => {
+    expect(parseMarkdown("ship #launch_v2 (#Q4), @bob_1 #2 a.com/#x")).toEqual([
+      para(
+        t("ship "),
+        { type: "hashtag", tag: "launch_v2" },
+        t(" ("),
+        { type: "hashtag", tag: "Q4" },
+        t("), "),
+        { type: "mention", handle: "bob_1" },
+        t(" #2 a.com/#x"),
+      ),
+    ])
+    expect(parseMarkdown("#tag first")).toEqual([para({ type: "hashtag", tag: "tag" }, t(" first"))])
+    expect(parseMarkdown("# Title")[0]!.type).toBe("heading")
+    expect(JSON.stringify(parseMarkdown("`#tag`"))).not.toContain("hashtag")
+  })
+
   it("renders escapes and images as text", () => {
     expect(parseMarkdown("\\*a\\*").map(merge)).toEqual([para(t("*a*"))])
     expect(JSON.stringify(parseMarkdown("![alt](https://x.dev/a.png)"))).toContain("alt")
@@ -176,6 +193,8 @@ describe("highlightMarkdown", () => {
     expect(slices("a ~~b~~ c", "del")).toEqual(["~~b~~"])
     expect(slices("a `b` c", "code")).toEqual(["`b`"])
     expect(slices("see @bob_1 ok", "mention")).toEqual(["@bob_1"])
+    expect(slices("#tag and (#مرحبا) #2 x#y", "hashtag")).toEqual(["#tag", "#مرحبا"])
+    expect(slices("$review it for $5 ($deploy:prod)", "skill")).toEqual(["$review", "$deploy:prod"])
   })
 
   it("styles links with markers for the syntax", () => {

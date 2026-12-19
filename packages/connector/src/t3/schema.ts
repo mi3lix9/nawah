@@ -27,6 +27,11 @@ export const T3_METHODS = {
   subscribeThread: "orchestration.subscribeThread",
   /** `server.getConfig`: the server config; `providers` lists provider instances and their models. */
   getConfig: "server.getConfig",
+  /**
+   * `server.refreshProviders` (T3 after v0.1.16): with `instanceId` and `cwd`, rescans that folder and answers the
+   * provider with its `workspaceSnapshots`, whose skills include the project's own.
+   */
+  refreshProviders: "server.refreshProviders",
   /** `server.updateSettings`: a settings patch; `mcpServers` entries merge by name (T3 asks the `providers:manage` scope). */
   updateSettings: "server.updateSettings",
 } as const
@@ -240,11 +245,33 @@ export const T3ThreadItem = Schema.Union([
 ])
 export type T3ThreadItem = typeof T3ThreadItem.Type
 
-/** The part of `server.getConfig` the connector reads: provider instances and their models. */
+/**
+ * `ServerProviderSkill` (T3 `packages/contracts/src/server.ts`): what a composer's `$` picker lists. `userInvocable`
+ * false is a skill only agents may call; composers hide it.
+ */
+export const T3Skill = Schema.Struct({
+  name: Schema.String,
+  description: Schema.optional(Schema.String),
+  shortDescription: Schema.optional(Schema.String),
+  enabled: Schema.optional(Schema.Boolean),
+  userInvocable: Schema.optional(Schema.Boolean),
+})
+export type T3Skill = typeof T3Skill.Type
+
+/** A provider's skills; the machine's in `skills`, a folder's (machine plus project) in its workspace snapshot. */
+const T3ProviderSkills = {
+  instanceId: Schema.String,
+  skills: Schema.optional(Schema.Array(T3Skill)),
+  workspaceSnapshots: Schema.optional(
+    Schema.Array(Schema.Struct({ cwd: Schema.String, skills: Schema.Array(T3Skill) })),
+  ),
+}
+
+/** The part of `server.getConfig` the connector reads: provider instances, their models and skills. */
 export const T3Config = Schema.Struct({
   providers: Schema.Array(
     Schema.Struct({
-      instanceId: Schema.String,
+      ...T3ProviderSkills,
       driver: Schema.String,
       displayName: Schema.optional(Schema.String),
       enabled: Schema.Boolean,
@@ -253,6 +280,9 @@ export const T3Config = Schema.Struct({
     }),
   ),
 })
+
+/** `ServerProviderUpdatedPayload`, the answer of `server.refreshProviders`: only the skills are read. */
+export const T3ProvidersSkills = Schema.Struct({ providers: Schema.Array(Schema.Struct(T3ProviderSkills)) })
 export type T3Config = typeof T3Config.Type
 
 /** An MCP server T3 gives every agent on the machine (`settings.mcpServers.<name>`), as T3 0.1.16 stores it. */
@@ -273,6 +303,16 @@ export const T3RpcError = Schema.Unknown
 export const T3Rpcs = RpcGroup.make(
   Rpc.make(T3_METHODS.dispatchCommand, { payload: T3Command, success: T3DispatchResult, error: T3RpcError }),
   Rpc.make(T3_METHODS.getConfig, { payload: Schema.Struct({}), success: T3Config, error: T3RpcError }),
+  Rpc.make(T3_METHODS.refreshProviders, {
+    payload: Schema.Struct({
+      instanceId: Schema.String,
+      cwd: Schema.String,
+      /** Answer only this instance's snapshot of `cwd`. */
+      workspaceSnapshotsOnDemand: Schema.Boolean,
+    }),
+    success: T3ProvidersSkills,
+    error: T3RpcError,
+  }),
   Rpc.make(T3_METHODS.updateSettings, {
     payload: Schema.Struct({
       patch: Schema.Struct({ mcpServers: Schema.Record(Schema.String, T3McpServer) }),

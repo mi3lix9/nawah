@@ -26,6 +26,10 @@ import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { BotBadge, cn, Icon, type IconName, useToast } from "../../ui/index.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar, photoKey } from "../shell/avatars.tsx"
+import { openStories, useNow } from "../stories/data.ts"
+import { Ringed } from "../stories/parts.tsx"
+import { ProfileStories } from "../stories/StoriesPage.tsx"
+import { ownerRing } from "@nawah/client"
 
 type Row =
   | { readonly kind: "person"; readonly p: PersonWithStatus; readonly role: GroupRole }
@@ -104,6 +108,7 @@ export const ProfileSheet = ({ id }: { id: string }) => {
   const { store } = useSessionState()
   const route = useAppRoute()
   const toast = useToast()
+  const now = useNow()
   const row = memberRow(store, route, id)
   if (!row) return <p className="p-6 text-center text-sm text-[var(--muted)]">{t("profile.gone")}</p>
   const me = store.me?.person.id
@@ -137,8 +142,14 @@ export const ProfileSheet = ({ id }: { id: string }) => {
   const other = person && !sameId(person.person.id, me) ? person.person : null
   const contact = other !== null && isContact(store, other.id)
   const blocked = other !== null && isBlockedByMe(store, other.id)
+  // Someone with stories: a ring around the photo, and a tap on it opens them (not the photo).
+  const ring = person ? ownerRing(store, person.person.id, now) : null
   const avatar = person ? (
-    <PersonAvatar person={person.person} size={112} dot={dot} />
+    <Ringed
+      tone={ring}
+      size={112}
+      render={(s) => <PersonAvatar person={person.person} size={s} dot={ring ? null : dot} />}
+    />
   ) : (
     <BotAvatar bot={bot!.bot} size={112} dot={dot} />
   )
@@ -150,7 +161,19 @@ export const ProfileSheet = ({ id }: { id: string }) => {
   return (
     <div data-profile={id} className="flex flex-col gap-4 pb-5 select-text">
       <div className="flex flex-col items-center gap-1 px-5 pt-6 text-center">
-        {key ? (
+        {ring && person ? (
+          <button
+            type="button"
+            aria-label={t("story.open", { name: shownName(person.person) })}
+            className="rounded-full transition hover:opacity-90"
+            onClick={() => {
+              openSheet(null)
+              openStories(person.person.id, { only: true })
+            }}
+          >
+            {avatar}
+          </button>
+        ) : key ? (
           <button
             type="button"
             aria-label={t("settings.viewPhoto")}
@@ -214,6 +237,11 @@ export const ProfileSheet = ({ id }: { id: string }) => {
           </Detail>
         ) : null}
       </div>
+      {person ? (
+        <div className="mx-4">
+          <ProfileStories owner={{ _tag: "person", personId: person.person.id }} />
+        </div>
+      ) : null}
       {bot && mayRunOnMyComputer(bot.bot, me) ? (
         <div className="mx-4">
           <ProfileRunner bot={bot.bot} />

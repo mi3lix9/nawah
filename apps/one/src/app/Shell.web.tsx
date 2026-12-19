@@ -10,6 +10,7 @@ import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { MembersPanel } from "../features/conversation/MembersPanel.tsx"
 import { ThreadsPanel } from "../features/thread/threads.tsx"
 import { SheetHost } from "../features/group/SheetHost.tsx"
+import { StoryHost } from "../features/stories/StoryHost.tsx"
 import { SettingsNav } from "../features/settings/SettingsNav.tsx"
 import { ContactsList } from "../features/shell/ContactsList.tsx"
 import { HomeList, RAIL_WIDTH, TabBar, tabOf } from "../features/shell/HomeList.tsx"
@@ -186,6 +187,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
         {open ? <MembersPanel conversationId={open} /> : null}
       </div>
       <SheetHost />
+      <StoryHost />
     </div>
   )
 }

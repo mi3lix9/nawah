@@ -42,6 +42,7 @@ import { BotRunners } from "./permissions/BotRunners.ts"
 import { GroupPermissions } from "./permissions/GroupPermissions.ts"
 import { Privacy } from "./permissions/Privacy.ts"
 import { PresenceEntityLayer } from "./presence/Presence.ts"
+import { StoryService } from "./stories/StoryService.ts"
 
 /** The cluster: one runner, messages and runners stored in Postgres, on the plain (snake_case) pool. */
 type ShardingConfig = NonNullable<NonNullable<Parameters<typeof SingleRunner.layer>[0]>["shardingConfig"]>
@@ -99,6 +100,7 @@ export const makeAppLayer = <E, R>(
     FolderService.layer,
     BotGrants.layer,
     BotRequests.layer,
+    StoryService.layer,
   ).pipe(
     Layer.provideMerge(MessageService.layer),
     // Posts tell their readers (a new row for the list); needs the Group events and permissions.

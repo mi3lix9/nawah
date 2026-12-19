@@ -1,6 +1,17 @@
 import { Effect, Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
-import { Answers, HtmlPage, ModelSelection, Question, Recipe, RuntimeMode, T3Model, TodoItem, TurnStep } from "./bot.ts"
+import {
+  Answers,
+  BotSkill,
+  HtmlPage,
+  ModelSelection,
+  Question,
+  Recipe,
+  RuntimeMode,
+  T3Model,
+  TodoItem,
+  TurnStep,
+} from "./bot.ts"
 import { CommandId, ConnectorId, Millis, PersonId, T3ProjectId, T3RequestId, T3ThreadId, TurnId } from "./ids.ts"
 
 export const Connector = Schema.Struct({
@@ -19,6 +30,8 @@ export type Connector = typeof Connector.Type
 
 /** A connector that can write a Bot's recipe into its own folder and put it in front of a thread's first message. */
 export const CAPABILITY_BOT_RECIPES = "bot-recipes"
+/** A connector that answers `ListSkills`; older ones would fail on a command they don't know, so they are never sent one. */
+export const CAPABILITY_SKILLS = "skills"
 
 export const ConnectorLink = Schema.Struct({
   code: Schema.String,
@@ -44,6 +57,14 @@ export type T3Decision = typeof T3Decision.Type
 export const ConnectorCommand = Schema.Union([
   Schema.TaggedStruct("ListProjects", { commandId: CommandId }),
   Schema.TaggedStruct("ListModels", { commandId: CommandId }),
+  /** The user-invocable skills of a T3 project for the model's provider (null `projectId`: the Bot's own folder). */
+  Schema.TaggedStruct("ListSkills", {
+    commandId: CommandId,
+    projectId: Schema.NullOr(T3ProjectId),
+    botHandle: Schema.String,
+    /** null: the project's default model. */
+    model: Schema.NullOr(ModelSelection),
+  }),
   Schema.TaggedStruct("StartTurn", {
     commandId: CommandId,
     turnId: TurnId,
@@ -98,6 +119,8 @@ export const CommandResult = Schema.Struct({
   t3ThreadId: Schema.optionalKey(T3ThreadId),
   /** ListModels */
   models: Schema.optionalKey(Schema.Array(T3Model)),
+  /** ListSkills */
+  skills: Schema.optionalKey(Schema.Array(BotSkill)),
 })
 export type CommandResult = typeof CommandResult.Type
 

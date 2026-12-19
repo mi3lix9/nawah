@@ -14,6 +14,8 @@ export const SETTINGS_PAGES = [
   "language",
   "computers",
   "bots",
+  /** Turn off stories, Close friends, Hidden stories, the Archive. */
+  "stories",
   /** Privacy and Security: the six privacy rows, read receipts, Blocked people, then password and sessions. */
   "security",
   "contacts",

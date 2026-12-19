@@ -1,4 +1,5 @@
 import {
+  CAPABILITY_SKILLS,
   Forbidden,
   Invalid,
   NotFound,
@@ -7,9 +8,12 @@ import {
   type Connector,
   type ConnectorId,
   type ConnectorLink,
+  type BotSkill,
+  type ModelSelection,
   type PersonId,
   type T3Model,
   type T3Project,
+  type T3ProjectId,
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
@@ -57,6 +61,16 @@ export class ConnectorService extends Context.Service<
     projects(me: PersonId, connectorId: ConnectorId): Effect.Effect<Array<T3Project>, NotFound | Forbidden | Invalid>
     /** Owner only; the models that machine's T3 offers, live. */
     models(me: PersonId, connectorId: ConnectorId): Effect.Effect<Array<T3Model>, NotFound | Forbidden | Invalid>
+    /**
+     * A project's skills on that computer, live; the caller checks who may ask. Empty when it is offline, doesn't
+     * answer, or is too old to list them (no `CAPABILITY_SKILLS`).
+     */
+    skills(
+      connectorId: ConnectorId,
+      projectId: T3ProjectId | null,
+      botHandle: string,
+      model: ModelSelection | null,
+    ): Effect.Effect<Array<BotSkill>>
     /** The connector behind a token, revoked ones included, so `hello` can answer `ConnectorRevoked`. */
     authenticate(
       token: string,
@@ -191,6 +205,26 @@ export class ConnectorService extends Context.Service<
         return [...(result.models ?? [])]
       })
 
+      const skills = Effect.fn("ConnectorService.skills")(
+        function* (
+          connectorId: ConnectorId,
+          projectId: T3ProjectId | null,
+          botHandle: string,
+          model: ModelSelection | null,
+        ) {
+          const [row] = yield* sql<{ capabilities: ReadonlyArray<string> }>`
+            SELECT capabilities FROM connectors WHERE id = ${connectorId} AND revoked_at IS NULL`
+          if (!row?.capabilities.includes(CAPABILITY_SKILLS)) return []
+          const result = yield* registry.send(
+            connectorId,
+            (commandId) => ({ _tag: "ListSkills", commandId, projectId, botHandle, model }),
+            "15 seconds",
+          )
+          return result.ok ? [...(result.skills ?? [])] : []
+        },
+        Effect.catchCause(() => Effect.succeed([] as Array<BotSkill>)),
+      )
+
       const authenticate = Effect.fn("ConnectorService.authenticate")(function* (token: string) {
         const [row] = yield* sql<{ id: string; ownerId: string; revokedAt: number | null }>`
           SELECT id, owner_id, revoked_at FROM connectors WHERE token_hash = ${sha256(token)}`.pipe(Effect.orDie)
@@ -222,7 +256,18 @@ export class ConnectorService extends Context.Service<
           Effect.orDie,
         )
 
-      return ConnectorService.of({ createLink, claim, list, revoke, projects, models, authenticate, isRevoked, hello })
+      return ConnectorService.of({
+        createLink,
+        claim,
+        list,
+        revoke,
+        projects,
+        models,
+        skills,
+        authenticate,
+        isRevoked,
+        hello,
+      })
     }),
   )
 }

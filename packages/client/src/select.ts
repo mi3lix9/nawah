@@ -85,6 +85,8 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
       photoUpdatedAt: p.person.photoUpdatedAt,
     })
   const bot = (b: BotWithStatus) => out.set(b.bot.id, botWho(b))
+  // First, so any copy from a Chat, a room or my Contacts wins over a Group member list's.
+  Object.values(store.people).forEach(person)
   for (const row of store.home) {
     if (row.type === "conversation") {
       row.members.people.forEach(person)
@@ -257,7 +259,9 @@ export const homeRowPreview = (
   const author = mine ? tClient("home.you") : dir.get(m.authorId)?.name.split(" ")[0]
   const text = m.deletedAt
     ? tClient("message.deleted")
-    : messageText(m) || (m.streaming ? tClient("message.writing") : "")
+    : messageText(m) ||
+      (m.story?.reaction ? tClient("story.reacted", { emoji: m.story.reaction }) : "") ||
+      (m.streaming ? tClient("message.writing") : "")
   return {
     text:
       !author || (row.conversation.kind === "chat" && !mine)

@@ -8,6 +8,7 @@ import { ToastHost } from "../src/ui/index.ts"
 import { ThemeContext } from "../src/ui/theme.ts"
 import { OverlayHost } from "../src/ui/OverlayHost"
 import { SheetHost } from "../src/features/group/SheetHost.tsx"
+import { StoryHost } from "../src/features/stories/StoryHost.tsx"
 import { t } from "../src/i18n.ts"
 import { SessionProvider } from "../src/session/provider.tsx"
 
@@ -33,6 +34,7 @@ export default function RootLayout() {
                 <Stack.Screen name="settings/[page]" options={{ title: t("tabs.settings") }} />
               </Stack>
               <SheetHost />
+              <StoryHost />
             </Gate>
             <OverlayHost />
           </SessionProvider>

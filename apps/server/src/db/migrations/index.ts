@@ -29,7 +29,8 @@ import { botRunners } from "./0028_bot_runners.ts"
 import { groupNotices } from "./0029_group_notices.ts"
 import { chatFolders } from "./0030_chat_folders.ts"
 import { roomKinds } from "./0031_room_kinds.ts"
-import { channels } from "./0032_channels.ts"
+import { channels } from "./0033_channels.ts"
+import { stories } from "./0032_stories.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -63,5 +64,6 @@ export const migrations = {
   "0029_group_notices": groupNotices,
   "0030_chat_folders": chatFolders,
   "0031_room_kinds": roomKinds,
-  "0032_channels": channels,
+  "0033_channels": channels,
+  "0032_stories": stories,
 }
