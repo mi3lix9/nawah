@@ -87,6 +87,7 @@ export const send = (
     replyToId?: MessageId | null
     content?: NewContent | null
     post?: NewPost | null
+    topicId?: string | null
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -101,6 +102,7 @@ export const send = (
       replyToId: opts.replyToId ?? null,
       content: opts.content ?? null,
       post: opts.post ?? null,
+      topicId: opts.topicId ?? null,
     })) as Message
   })
 

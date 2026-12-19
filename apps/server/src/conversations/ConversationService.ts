@@ -18,6 +18,7 @@ import { SqlClient } from "effect/sql"
 import { loadBots } from "../bots/rows.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "../messages/rows.ts"
+import { accessToConversation } from "../channels/shared.ts"
 import { PeopleService } from "../people/PeopleService.ts"
 import { Privacy } from "../permissions/Privacy.ts"
 import { asMember, dedupe, newId, now } from "../util.ts"
@@ -28,6 +29,7 @@ export interface ConversationRow {
   readonly roomId: string | null
   readonly groupId: string | null
   readonly botId: string | null
+  readonly channelId: string | null
   readonly lastSeq: number
   readonly lastMainSeq: number
   readonly lastMessageAt: number | null
@@ -35,7 +37,7 @@ export interface ConversationRow {
 }
 
 export const CONVERSATION_COLUMNS =
-  "c.id, c.kind, c.room_id, c.group_id, c.bot_id, c.last_seq, c.last_main_seq, c.last_message_at, c.created_at"
+  "c.id, c.kind, c.room_id, c.group_id, c.bot_id, c.channel_id, c.last_seq, c.last_main_seq, c.last_message_at, c.created_at"
 
 export const toConversation = (r: ConversationRow): Conversation => ({
   id: r.id as ConversationId,
@@ -43,6 +45,7 @@ export const toConversation = (r: ConversationRow): Conversation => ({
   roomId: r.roomId as RoomId | null,
   groupId: r.groupId as GroupId | null,
   botId: r.botId as BotId | null,
+  channelId: r.channelId as Conversation["channelId"],
   createdAt: r.createdAt,
 })
 
@@ -140,7 +143,15 @@ export class ConversationService extends Context.Service<
           FROM conversations c LEFT JOIN participants p ON p.conversation_id = c.id AND p.member_id = ${memberId}
           WHERE c.id = ${conversationId}`.pipe(Effect.orDie)
         if (!row) return yield* new NotFound({ what: "conversation", id: conversationId })
-        if (row.lastReadSeq === null) return yield* new Forbidden({ message: "Not a member of this conversation" })
+        if (row.lastReadSeq === null) {
+          // A channel can be read without being in it: a public one, or through a Group it is linked into.
+          if (
+            row.kind === "channel" &&
+            (yield* accessToConversation(sql, conversationId, memberId).pipe(Effect.orDie))?.canRead
+          )
+            return { conversation: row as ConversationRow, lastReadSeq: 0 }
+          return yield* new Forbidden({ message: "Not a member of this conversation" })
+        }
         return { conversation: row as ConversationRow, lastReadSeq: row.lastReadSeq }
       })
 
@@ -201,6 +212,11 @@ export class ConversationService extends Context.Service<
 
       const get = Effect.fn("ConversationService.get")(function* (me: PersonId, conversationId: ConversationId) {
         const { conversation, lastReadSeq } = yield* require_(conversationId, me)
+        // A channel's people never see each other: its admins see the admins, everyone else nobody.
+        const channelAdmin =
+          conversation.kind === "channel"
+            ? ((yield* accessToConversation(sql, conversationId, me).pipe(Effect.orDie))?.admin ?? false)
+            : null
         const rows = yield* sql<{
           memberId: string
           lastReadSeq: number
@@ -209,7 +225,9 @@ export class ConversationService extends Context.Service<
         }>`
           SELECT p.member_id, p.last_read_seq, p.last_delivered_seq, pe.read_receipts
           FROM participants p LEFT JOIN people pe ON pe.id = p.member_id
-          WHERE p.conversation_id = ${conversationId} ORDER BY p.member_id LIMIT ${MEMBER_CAP}`.pipe(Effect.orDie)
+          WHERE p.conversation_id = ${conversationId}
+            ${channelAdmin === null ? sql`` : channelAdmin ? sql`AND p.member_id IN (SELECT cm.member_id FROM channel_members cm WHERE cm.channel_id = ${conversation.channelId} AND cm.role IN ('owner', 'admin'))` : sql`AND p.member_id = ${me}`}
+          ORDER BY p.member_id LIMIT ${MEMBER_CAP}`.pipe(Effect.orDie)
         // Read receipts work both ways: with mine off I see nobody's reads, and someone with theirs off shows none.
         const myReceipts = rows.find((r) => r.memberId === me)?.readReceipts !== false
         return {
@@ -220,11 +238,11 @@ export class ConversationService extends Context.Service<
               me,
             )),
             guests: (yield* guestsOf([conversationId])).get(conversationId) ?? [],
-            former: yield* formerOf(conversationId),
+            former: channelAdmin === null ? yield* formerOf(conversationId) : [],
           },
           lastReadSeq,
           receipts: rows
-            .filter((r) => r.memberId !== me)
+            .filter((r) => r.memberId !== me && channelAdmin !== false)
             .map((r) => ({
               memberId: asMember(r.memberId),
               deliveredSeq: r.lastDeliveredSeq,
@@ -307,7 +325,7 @@ export class ConversationService extends Context.Service<
           SELECT ${sql.unsafe(CONVERSATION_COLUMNS)}, p.last_read_seq, p.last_mention_seq, cm.muted_until
           FROM participants p JOIN conversations c ON c.id = p.conversation_id
           LEFT JOIN chat_mutes cm ON cm.person_id = p.member_id AND cm.conversation_id = c.id
-          WHERE p.member_id = ${me} AND c.kind <> 'room' ${filter}
+          WHERE p.member_id = ${me} AND c.kind NOT IN ('room', 'channel') ${filter}
           ORDER BY COALESCE(c.last_message_at, c.created_at) DESC LIMIT 200`
         const ids = convs.map((c) => c.id)
         const last =
@@ -563,7 +581,11 @@ export class ConversationService extends Context.Service<
         conversationId: ConversationId,
         seq: number,
       ) {
-        yield* require_(conversationId, me)
+        const { conversation } = yield* require_(conversationId, me)
+        // A reader without a subscription keeps a read mark all the same (views, "read up to here").
+        if (conversation.kind === "channel")
+          yield* sql`INSERT INTO participants (conversation_id, member_id) VALUES (${conversationId}, ${me})
+                     ON CONFLICT DO NOTHING`.pipe(Effect.orDie)
         const receipt = yield* advance(me, conversationId, { readSeq: seq })
         // Tell the person's other sessions.
         yield* events.publish([me], {

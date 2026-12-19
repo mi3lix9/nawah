@@ -3,6 +3,7 @@ import {
   type ChatRef,
   type ConversationId,
   type Folder,
+  type FolderChannel,
   type FolderDraft,
   type FolderId,
   type FolderState,
@@ -32,11 +33,12 @@ interface FolderRow {
   readonly pinned: string
   readonly excludeRead: boolean
   readonly excludeMuted: boolean
+  readonly channels: string
 }
 
 /** jsonb is read as text: the client's camelCase transform must not touch `_tag`. */
 const FOLDER_COLUMNS = `id, name, emoji, types::text AS types, include::text AS include, exclude::text AS exclude,
-  pinned::text AS pinned, exclude_read, exclude_muted`
+  pinned::text AS pinned, exclude_read, exclude_muted, channels::text AS channels`
 
 const uniq = (chats: ReadonlyArray<ChatRef>): Array<ChatRef> => {
   const seen = new Set<string>()
@@ -56,9 +58,11 @@ const without = (chats: ReadonlyArray<ChatRef>, drop: ReadonlyArray<ChatRef>): A
 const clean = (draft: FolderDraft): FolderDraft => {
   const include = uniq(draft.include)
   const pinned = uniq(draft.pinned)
+  const seenChannels = new Set<string>()
+  const channels = draft.channels.filter((c) => !seenChannels.has(c.channelId) && !!seenChannels.add(c.channelId))
   // A chat I picked is never also excluded, and a pin always wins.
   const exclude = without(uniq(draft.exclude), [...include, ...pinned])
-  return { ...draft, include, exclude, pinned }
+  return { ...draft, include, exclude, pinned, channels }
 }
 
 const tooMany = new Invalid({ message: `A list holds at most ${MAX_FOLDER_CHATS} chats` })
@@ -109,7 +113,7 @@ export class FolderService extends Context.Service<
         if (convIds.length > 0) {
           const rows = yield* sql<{ id: string }>`
             SELECT c.id FROM participants p JOIN conversations c ON c.id = p.conversation_id
-            WHERE p.member_id = ${me} AND c.kind <> 'room' AND ${sql.in("c.id", convIds)}`
+            WHERE p.member_id = ${me} AND c.kind NOT IN ('room', 'channel') AND ${sql.in("c.id", convIds)}`
           for (const r of rows) out.add(`c:${r.id}`)
         }
         if (groupIds.length > 0) {
@@ -118,6 +122,14 @@ export class FolderService extends Context.Service<
           for (const r of rows) out.add(`g:${r.groupId}`)
         }
         return out
+      })
+
+      /** The channel ids among `ids` that I subscribe to. */
+      const subscribedChannels = Effect.fnUntraced(function* (me: PersonId, ids: ReadonlyArray<string>) {
+        if (ids.length === 0) return new Set<string>()
+        const rows = yield* sql<{ channelId: string }>`
+          SELECT channel_id FROM channel_members WHERE member_id = ${me} AND ${sql.in("channel_id", ids)}`
+        return new Set(rows.map((r) => r.channelId))
       })
 
       const requireVisible = Effect.fnUntraced(function* (me: PersonId, chats: ReadonlyArray<ChatRef>) {
@@ -130,12 +142,23 @@ export class FolderService extends Context.Service<
         id: r.id as FolderId,
         name: r.name,
         emoji: r.emoji,
-        types: JSON.parse(r.types) as FolderTypes,
+        types: (() => {
+          const t = JSON.parse(r.types) as Partial<FolderTypes>
+          return {
+            contacts: false,
+            nonContacts: false,
+            groups: false,
+            bots: false,
+            ...t,
+            channels: t.channels ?? false,
+          }
+        })(),
         include: JSON.parse(r.include) as Array<ChatRef>,
         exclude: JSON.parse(r.exclude) as Array<ChatRef>,
         pinned: JSON.parse(r.pinned) as Array<ChatRef>,
         excludeRead: r.excludeRead,
         excludeMuted: r.excludeMuted,
+        channels: JSON.parse(r.channels) as Array<FolderChannel>,
       })
 
       const loadFolders = Effect.fnUntraced(function* (me: PersonId) {
@@ -158,9 +181,14 @@ export class FolderService extends Context.Service<
         const all = [...pins, ...folders.flatMap((f) => [...f.include, ...f.exclude, ...f.pinned])]
         const seen = yield* visibleKeys(me, all)
         const keep = (cs: ReadonlyArray<ChatRef>) => cs.filter((c) => seen.has(chatRefKey(c)))
+        const channelsSeen = yield* subscribedChannels(
+          me,
+          folders.flatMap((f) => f.channels.map((c) => c.channelId)),
+        )
         return {
           folders: folders.map((f) => ({
             ...f,
+            channels: f.channels.filter((c) => channelsSeen.has(c.channelId)),
             include: keep(f.include),
             exclude: keep(f.exclude),
             pinned: keep(f.pinned),
@@ -201,13 +229,21 @@ export class FolderService extends Context.Service<
         )
           return yield* tooMany
         yield* requireVisible(me, [...next.include, ...next.exclude, ...next.pinned])
+        if (next.channels.length > MAX_FOLDER_CHATS) return yield* tooMany
+        const mineChannels = yield* subscribedChannels(
+          me,
+          next.channels.map((c) => c.channelId),
+        ).pipe(Effect.orDie)
+        if (next.channels.some((c) => !mineChannels.has(c.channelId)))
+          return yield* new Invalid({ message: "You can pick channels you subscribe to" })
         return next
       })
 
       const write = (id: string, d: FolderDraft) => sql`
         UPDATE chat_folders SET name = ${d.name}, emoji = ${d.emoji}, types = ${JSON.stringify(d.types)}::jsonb,
           include = ${JSON.stringify(d.include)}::jsonb, exclude = ${JSON.stringify(d.exclude)}::jsonb,
-          pinned = ${JSON.stringify(d.pinned)}::jsonb, exclude_read = ${d.excludeRead}, exclude_muted = ${d.excludeMuted}
+          pinned = ${JSON.stringify(d.pinned)}::jsonb, exclude_read = ${d.excludeRead}, exclude_muted = ${d.excludeMuted},
+          channels = ${JSON.stringify(d.channels)}::jsonb
         WHERE id = ${id}`
 
       const create = Effect.fn("FolderService.create")(function* (me: PersonId, draft: FolderDraft) {
@@ -220,10 +256,10 @@ export class FolderService extends Context.Service<
             const next = yield* checkDraft(me, draft)
             const id = newId("fo") as FolderId
             yield* sql`
-              INSERT INTO chat_folders (id, person_id, position, name, emoji, types, include, exclude, pinned, exclude_read, exclude_muted, created_at)
+              INSERT INTO chat_folders (id, person_id, position, name, emoji, types, include, exclude, pinned, exclude_read, exclude_muted, channels, created_at)
               VALUES (${id}, ${me}, ${top + 1}, ${next.name}, ${next.emoji}, ${JSON.stringify(next.types)}::jsonb,
                 ${JSON.stringify(next.include)}::jsonb, ${JSON.stringify(next.exclude)}::jsonb, ${JSON.stringify(next.pinned)}::jsonb,
-                ${next.excludeRead}, ${next.excludeMuted}, ${yield* now})`
+                ${next.excludeRead}, ${next.excludeMuted}, ${JSON.stringify(next.channels)}::jsonb, ${yield* now})`
             return { id, ...next } satisfies Folder
           }),
         )

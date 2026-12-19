@@ -194,6 +194,7 @@ export class PeopleService extends Context.Service<
       ) {
         const rows = yield* sql<{ memberId: string }>`
           SELECT DISTINCT p2.member_id FROM participants p1
+          JOIN conversations pc ON pc.id = p1.conversation_id AND pc.kind <> 'channel'
           JOIN participants p2 ON p2.conversation_id = p1.conversation_id
           WHERE p1.member_id = ${personId} AND p2.member_id LIKE 'p\\_%' AND p2.member_id <> ${personId}`.pipe(
           Effect.orDie,

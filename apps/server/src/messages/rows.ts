@@ -12,6 +12,7 @@ import {
 } from "@nawah/contracts"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/sql"
+import { decoratePosts } from "../channels/shared.ts"
 import { contentSummary, loadContents } from "./content.ts"
 
 export interface MessageRow {
@@ -32,6 +33,8 @@ export interface MessageRow {
   readonly lastReplyAt: number | null
   readonly threadTitle: string | null
   readonly tags: ReadonlyArray<string>
+  /** The channel of this message's conversation (any message of it, comments too), null elsewhere. */
+  readonly channelId: string | null
   readonly threadClosedAt: number | null
   readonly threadClosedBy: string | null
   readonly botTurnId: string | null
@@ -45,7 +48,7 @@ export interface MessageRow {
 }
 
 export const MESSAGE_COLUMNS =
-  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.tags, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at"
+  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.tags, (SELECT cc.channel_id FROM conversations cc WHERE cc.id = m.conversation_id) AS channel_id, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at"
 
 /** In the stored body of a Group removal whose remover only admins see (GroupNotices). */
 export const ACTOR_FOR_ADMINS = '"actorFor":"admins"'
@@ -59,7 +62,16 @@ const withoutActor = (body: string): string => {
   return JSON.stringify(rest)
 }
 
-/** Rows to wire Messages as `viewer` reads them (a poll shows the viewer's own votes), with reactions and content loaded in a query each. */
+/**
+ * A viewer who is nobody's admin: a channel's unsigned posts show the channel as their author. `null` is the server's
+ * own view (the real author), only for what is then published per recipient (see `publishInConversation`).
+ */
+export const NON_ADMIN_VIEWER = "!reader"
+
+/**
+ * Rows to wire Messages as `viewer` reads them (a poll shows the viewer's own votes, a channel's unsigned posts hide
+ * their author from non-admins), with reactions and content loaded in a query each.
+ */
 export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<MessageRow>, viewer: string | null = null) =>
   Effect.gen(function* () {
     if (rows.length === 0) return [] as Array<Message>
@@ -113,7 +125,7 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
         WHERE ${sql.in("r.conversation_id", [...new Set(hidden.map((h) => h.conversationId))])}
           AND gm.member_id = ${viewer} AND gm.role IN ('owner', 'admin')`)
         adminIn.add(r.conversationId)
-    return rows.map((r): Message => ({
+    const wired = rows.map((r): Message => ({
       id: r.id as MessageId,
       conversationId: r.conversationId as ConversationId,
       seq: r.seq,
@@ -133,6 +145,9 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       lastReplyAt: r.lastReplyAt,
       threadTitle: r.threadTitle as Message["threadTitle"],
       tags: r.tags,
+      channelId: r.channelId !== null && r.threadRootId === null ? (r.channelId as Message["channelId"]) : null,
+      signature: null,
+      views: null,
       threadClosedAt: r.threadClosedAt,
       threadClosedBy: r.threadClosedBy as MemberId | null,
       botTurnId: r.botTurnId as TurnId | null,
@@ -142,4 +157,12 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       deletedAt: r.deletedAt,
       createdAt: r.createdAt,
     }))
+    return rows.some((r) => r.channelId !== null)
+      ? yield* decoratePosts(
+          sql,
+          wired,
+          rows.map((r) => r.channelId),
+          viewer,
+        )
+      : wired
   })

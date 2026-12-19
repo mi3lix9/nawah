@@ -25,6 +25,8 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
+import { accessToConversation, topicFilter, topicVisible, type Access } from "../channels/shared.ts"
+import { ChannelService } from "../channels/ChannelService.ts"
 import { ConversationService, MEMBER_CAP } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { MAX_GUESTS } from "../bots/guest.ts"
@@ -35,7 +37,7 @@ import { GroupPermissions, inRoom, requireFlag } from "../permissions/GroupPermi
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
-import { publishMessage as publishTo } from "./publish.ts"
+import { publishInConversation } from "./publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
 type LocalId = typeof LocalIdSchema.Type
@@ -66,6 +68,8 @@ export interface SendInput {
   readonly alsoSentToRoom: boolean
   /** A forum Post's title and tags: required on a person's root message in a forum room, Invalid anywhere else. */
   readonly post?: NewPost | null
+  /** A channel post's topic (one of the channel's topic ids): Invalid anywhere else. */
+  readonly topicId?: string | null
   /** Quotes this message: same conversation and flow, not deleted. */
   readonly replyToId?: MessageId | null
   /** Bot logic (round 2) sets these; people always send plain "text". */
@@ -166,6 +170,7 @@ export class MessageService extends Context.Service<
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
       const mediaService = yield* MediaService
+      const channels = yield* ChannelService
       const inbox = yield* InboxService
       const permissions = yield* GroupPermissions
       const privacy = yield* Privacy
@@ -293,7 +298,13 @@ export class MessageService extends Context.Service<
       })
 
       const publishMessage = Effect.fnUntraced(function* (conversationId: ConversationId, message: Message) {
-        yield* publishTo(sql, events, yield* conversations.participantPersons(conversationId), message)
+        yield* publishInConversation(
+          sql,
+          events,
+          conversationId,
+          conversations.participantPersons(conversationId),
+          message,
+        )
       })
 
       /** Replies that quote `id` show its current text: republish them after an edit or delete. */
@@ -391,8 +402,50 @@ export class MessageService extends Context.Service<
         return { title: asked.title, tagIds }
       })
 
+      /**
+       * A channel's posting rules: only its admins post (the root messages); comments are thread replies, open to
+       * subscribers and members of linked Groups while comments are on. Returns the topic tags of a post.
+       */
+      const channelRules = Effect.fnUntraced(function* (input: SendInput, channelId: string) {
+        const access = yield* accessToConversation(sql, input.conversationId, input.authorId).pipe(Effect.orDie)
+        if (!access?.canRead) return yield* new Forbidden({ message: "Not a member of this conversation" })
+        const speaks = SPEECH_KINDS.has(input.kind ?? "text")
+        if (input.alsoSentToRoom)
+          return yield* new Invalid({ message: "A channel has no main flow to send comments to" })
+        if (input.threadRootId === null) {
+          if (speaks && !access.admin) return yield* new Forbidden({ message: "Only the channel's admins can post" })
+          const asked = input.topicId ?? null
+          if (asked === null) return [] as Array<string>
+          const [ch] = yield* sql<{ topics: ReadonlyArray<{ id: string }> }>`
+            SELECT topics FROM channels WHERE id = ${channelId}`.pipe(Effect.orDie)
+          if (!ch?.topics.some((t) => t.id === asked))
+            return yield* new Invalid({ message: "Pick one of the channel's topics" })
+          return [asked]
+        }
+        if (input.topicId != null) return yield* new Invalid({ message: "Only a post has a topic" })
+        if (speaks) {
+          if (!access.comments && !access.admin) return yield* new Forbidden({ message: "Comments are off" })
+          if (!access.canComment) return yield* new Forbidden({ message: "Subscribe to comment" })
+          // Through a link that shows only some topics, a member comments on those posts alone.
+          if (!access.admin && access.role === null) {
+            const [root] = yield* sql<{ tags: ReadonlyArray<string> }>`
+              SELECT tags FROM messages WHERE id = ${input.threadRootId}`.pipe(Effect.orDie)
+            if (root && !topicVisible(access, root.tags[0] ?? null))
+              return yield* new NotFound({ what: "message", id: input.threadRootId })
+          }
+          // Someone who comments from a link or a public channel gets a read mark of their own (never a subscription).
+          yield* sql`INSERT INTO participants (conversation_id, member_id) VALUES (${input.conversationId}, ${input.authorId})
+                     ON CONFLICT DO NOTHING`.pipe(Effect.orDie)
+        }
+        return [] as Array<string>
+      })
+
       const send = Effect.fn("MessageService.send")(function* (input: SendInput) {
         const ctx = input.guest ? null : yield* conversations.require(input.conversationId, input.authorId)
+        const inChannel = ctx?.conversation.kind === "channel"
+        if (!inChannel && input.topicId != null)
+          return yield* new Invalid({ message: "Only a channel post has a topic" })
+        const channelTags = inChannel ? yield* channelRules(input, ctx!.conversation.channelId!) : []
         const isPerson = input.authorId.startsWith("p_")
         const perms = yield* roomPermissions(ctx?.conversation.roomId ?? null, input.authorId, input.kind ?? "text")
         if (perms !== null) {
@@ -517,7 +570,7 @@ export class MessageService extends Context.Service<
                         ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${input.forwardedName ?? null}, ${input.deciderId ?? null}, ${JSON.stringify(mentions)}::jsonb,
                         ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t},
                         ${rich === null ? null : JSON.stringify(rich.stored)}::jsonb,
-                        ${post?.title ?? null}, ${post ? "member" : null}, ${post?.tagIds ?? []}::text[], ${post ? t : null})
+                        ${post?.title ?? null}, ${post ? "member" : null}, ${post?.tagIds ?? channelTags}::text[], ${post ? t : null})
                 ON CONFLICT DO NOTHING RETURNING id`
               // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
               if (inserted.length === 0) return yield* Effect.fail("duplicate" as const)
@@ -622,6 +675,7 @@ export class MessageService extends Context.Service<
         if (result.moved) yield* conversations.announce(input.conversationId, result.moved)
         yield* publishMessage(input.conversationId, message)
         if (isReply) yield* publishMessage(input.conversationId, yield* view(input.threadRootId!).pipe(Effect.orDie))
+        if (inChannel) yield* channels.changed(input.conversationId, !isReply)
         for (const item of result.created) yield* events.publish([item.personId], { _tag: "InboxCreated", item })
         if (result.followed.length > 0)
           yield* events.publish(result.followed, {
@@ -654,13 +708,26 @@ export class MessageService extends Context.Service<
             return row
           }),
         )
+        // A channel's post is forwarded as from the channel, never from its author.
+        const fromChannels = new Map(
+          (yield* sql<{ conversationId: string; name: string }>`
+            SELECT conversation_id, name FROM channels WHERE ${sql.in("conversation_id", dedupe(sources.map((r) => r.conversationId)))}`.pipe(
+            Effect.orDie,
+          )).map((r) => [r.conversationId, r.name] as const),
+        )
         yield* checkRate(`${toConversationId}:${me}`)
         // "Who can add a link to my profile when forwarding my messages": the original author's rule, asked of the
         // forwarder, decides whether the copy links to them or shows only their name.
         const origins = dedupe(
           sources.flatMap((row) => {
             const origin = row.forwardedFrom ?? (row.forwardedName === null ? row.authorId : null)
-            return !hideSender && origin !== null && origin.startsWith("p_") && origin !== me ? [origin] : []
+            return !hideSender &&
+              !fromChannels.has(row.conversationId) &&
+              origin !== null &&
+              origin.startsWith("p_") &&
+              origin !== me
+              ? [origin]
+              : []
           }),
         )
         const linkable = new Set(
@@ -679,6 +746,20 @@ export class MessageService extends Context.Service<
               ),
         )
         return yield* Effect.forEach(sources, (row, i) => {
+          const channelName = fromChannels.get(row.conversationId)
+          if (channelName !== undefined && row.threadRootId === null && !hideSender)
+            return send({
+              conversationId: toConversationId,
+              authorId: me,
+              body: row.body,
+              content: row.content,
+              clientId: `${clientId}:${i}`,
+              threadRootId: null,
+              alsoSentToRoom: false,
+              forwardedFrom: null,
+              forwardedName: channelName,
+              forwarded: true,
+            })
           const origin = row.forwardedFrom ?? (row.forwardedName === null ? row.authorId : null)
           const hidden = hideSender || origin === null
           const nameOnly = hideSender ? null : origin === null ? row.forwardedName : null
@@ -705,10 +786,18 @@ export class MessageService extends Context.Service<
         return { row, ...ctx }
       })
 
+      const isChannelAdmin = (row: MessageRow, actor: string) =>
+        accessToConversation(sql, row.conversationId, actor).pipe(
+          Effect.map((a) => a?.admin ?? false),
+          Effect.orDie,
+        )
+
       const edit = Effect.fn("MessageService.edit")(
         function* (actor: PersonId, messageId: MessageId, body: string) {
           const { row, conversation } = yield* loadOwned(actor, messageId)
           if (row.authorId !== actor) return yield* new Forbidden({ message: "Only the author can edit a message" })
+          if (conversation.kind === "channel" && row.threadRootId === null && !(yield* isChannelAdmin(row, actor)))
+            return yield* new Forbidden({ message: "Only the channel's admins can edit a post" })
           if (row.kind === "system" && row.ref === GROUP_EVENT_REF)
             return yield* new Invalid({ message: "Notices can't be edited" })
           if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
@@ -737,6 +826,8 @@ export class MessageService extends Context.Service<
           const message = yield* view(messageId, actor).pipe(Effect.orDie)
           yield* publishMessage(message.conversationId, message)
           yield* publishQuoting(message.conversationId, messageId)
+          if (conversation.kind === "channel")
+            yield* channels.changed(message.conversationId, row.threadRootId === null)
           return message
         },
         Effect.catchTag("SqlError", Effect.die),
@@ -744,7 +835,11 @@ export class MessageService extends Context.Service<
 
       const del = Effect.fn("MessageService.delete")(function* (actor: PersonId, messageId: MessageId) {
         const { row, conversation } = yield* loadOwned(actor, messageId)
-        if (row.authorId !== actor) {
+        if (row.authorId !== actor && conversation.kind === "channel") {
+          // A channel's admins moderate every post and comment.
+          if (!(yield* isChannelAdmin(row, actor)))
+            return yield* new Forbidden({ message: "Only the author can delete a message here" })
+        } else if (row.authorId !== actor) {
           // Other people's messages: only in a room, and with ManageMessages there.
           if (conversation.roomId === null)
             return yield* new Forbidden({ message: "Only the author can delete a message here" })
@@ -770,6 +865,7 @@ export class MessageService extends Context.Service<
         yield* publishQuoting(conversationId, messageId)
         if (row.threadRootId !== null)
           yield* publishMessage(conversationId, yield* view(row.threadRootId).pipe(Effect.orDie))
+        if (conversation.kind === "channel") yield* channels.changed(conversationId, row.threadRootId === null)
       })
 
       const react = Effect.fn("MessageService.react")(function* (
@@ -805,16 +901,25 @@ export class MessageService extends Context.Service<
         return message
       })
 
+      /** Through a link that shows some topics, a reader sees those posts only (everyone else: all). */
+      const readableTopics = Effect.fnUntraced(function* (kind: string, conversationId: string, me: string) {
+        if (kind !== "channel") return { topics: null } satisfies Pick<Access, "topics">
+        const a = yield* accessToConversation(sql, conversationId, me).pipe(Effect.orDie)
+        return { topics: a?.topics ?? null } satisfies Pick<Access, "topics">
+      })
+
       const list = Effect.fn("MessageService.list")(function* (
         me: PersonId,
         conversationId: ConversationId,
         beforeSeq: number | null,
         limit: number,
       ) {
-        yield* conversations.require(conversationId, me)
+        const { conversation } = yield* conversations.require(conversationId, me)
+        const topics = yield* readableTopics(conversation.kind, conversationId, me)
         const rows = yield* sql<MessageRow>`
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
           WHERE m.conversation_id = ${conversationId} AND (m.thread_root_id IS NULL OR m.also_sent_to_room)
+            AND ${topicFilter(sql, topics)}
             AND (${beforeSeq}::int IS NULL OR m.seq < ${beforeSeq})
           ORDER BY m.seq DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
         return (yield* loadMessages(sql, [...rows].reverse(), me).pipe(Effect.orDie)) as Array<Message>
@@ -828,13 +933,15 @@ export class MessageService extends Context.Service<
         query: string,
         limit: number,
       ) {
-        yield* conversations.require(conversationId, me)
+        const { conversation } = yield* conversations.require(conversationId, me)
+        const topics = yield* readableTopics(conversation.kind, conversationId, me)
         const text = query.trim()
         if (text.length < 2) return yield* new Invalid({ message: "Type at least 2 characters" })
         const pattern = `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`
         const rows = yield* sql<MessageRow>`
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
           WHERE m.conversation_id = ${conversationId} AND m.deleted_at IS NULL
+            AND ${topicFilter(sql, topics)}
             AND m.kind IN ('text', 'bot-reply') AND m.body ILIKE ${pattern}
           ORDER BY m.seq DESC LIMIT ${Math.min(limit, 50)}`.pipe(Effect.orDie)
         return (yield* loadMessages(sql, rows, me).pipe(Effect.orDie)) as Array<Message>
@@ -846,8 +953,10 @@ export class MessageService extends Context.Service<
         beforeSeq: number | null,
         limit: number,
       ) {
-        const { row } = yield* loadOwned(me, rootId)
+        const { row, conversation } = yield* loadOwned(me, rootId)
         if (row.threadRootId !== null) return yield* new Invalid({ message: "Not a thread root" })
+        const topics = yield* readableTopics(conversation.kind, row.conversationId, me)
+        if (!topicVisible(topics, row.tags[0] ?? null)) return yield* new NotFound({ what: "message", id: rootId })
         const replies = yield* sql<MessageRow>`
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m
           WHERE m.thread_root_id = ${rootId} AND (${beforeSeq}::int IS NULL OR m.seq < ${beforeSeq})

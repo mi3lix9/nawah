@@ -27,7 +27,9 @@ export class ProfileService extends Context.Service<
         if (handle !== undefined && !HANDLE.test(handle))
           return yield* new Invalid({ message: "A handle is 3–30 of a–z, 0–9 and _" })
         const taken = handle
-          ? yield* sql`SELECT 1 FROM accounts WHERE handle = ${handle} AND id <> ${me}`.pipe(Effect.orDie)
+          ? yield* sql`
+              SELECT 1 FROM accounts WHERE handle = ${handle} AND id <> ${me}
+              UNION ALL SELECT 1 FROM channels WHERE handle = ${handle}`.pipe(Effect.orDie)
           : []
         if (taken.length > 0 || (handle !== undefined && isReservedHandle(handle)))
           return yield* new Conflict({ message: "That handle is taken" })

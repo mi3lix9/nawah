@@ -216,6 +216,7 @@ export class BotService extends Context.Service<
       const audience = Effect.fn("BotService.audience")(function* (botId: BotId) {
         const rows = yield* sql<{ memberId: string }>`
           SELECT DISTINCT other.member_id FROM participants mine
+          JOIN conversations pc ON pc.id = mine.conversation_id AND pc.kind <> 'channel'
           JOIN participants other ON other.conversation_id = mine.conversation_id AND other.member_id LIKE 'p\\_%'
           WHERE mine.member_id = ${botId}
           UNION SELECT owner_id FROM bots WHERE id = ${botId}`

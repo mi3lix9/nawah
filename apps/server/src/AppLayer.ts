@@ -2,6 +2,7 @@ import { Digest } from "effect/crypto"
 import { Effect, Layer } from "effect"
 import { SingleRunner } from "effect/cluster"
 import { SqlClient } from "effect/sql"
+import { ChannelService } from "./channels/ChannelService.ts"
 import { AuthService } from "./auth/AuthService.ts"
 import { ApprovalService } from "./bots/ApprovalService.ts"
 import { BotEntityLayer } from "./bots/Bot.ts"
@@ -100,6 +101,8 @@ export const makeAppLayer = <E, R>(
     BotRequests.layer,
   ).pipe(
     Layer.provideMerge(MessageService.layer),
+    // Posts tell their readers (a new row for the list); needs the Group events and permissions.
+    Layer.provideMerge(ChannelService.layer),
     Layer.provideMerge(MediaService.layer),
     Layer.provideMerge(BotService.layer),
     // Picks the computer a turn runs on; asks a person's computer for its projects.
