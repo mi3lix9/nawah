@@ -20,6 +20,11 @@ export const draftTarget = (
   for (const [conversationId, list] of Object.entries(store.messages)) {
     if (list.some((m) => m.id === rootId)) return { conversationId, threadRootId: rootId }
   }
+  // A channel post's comments, opened from the Feed (its channel isn't loaded).
+  for (const list of Object.values(store.feed)) {
+    const root = list.find((m) => m.id === rootId)
+    if (root) return { conversationId: root.conversationId, threadRootId: rootId }
+  }
   return null
 }
 
@@ -108,6 +113,7 @@ const post = (session: Session, p: Pending, draftKey: string, toast: (text: stri
         alsoSentToRoom: p.alsoSentToRoom,
         replyToId: p.replyToId as never,
         ...(content ? { content } : {}),
+        ...(p.topicId ? { topicId: p.topicId } : {}),
       }),
     )
     .then(
@@ -155,6 +161,7 @@ export const submitDraft = (session: Session, key: string, toast: (text: string)
     alsoSentToRoom: target.threadRootId !== null && ui.alsoSendToRoom,
     replyToId: ui.replyingTo[key] ?? null,
     failed: false,
+    topicId: target.threadRootId === null ? (ui.channelTopic[target.conversationId] ?? null) : null,
   }
   const { [key]: _, ...replyingTo } = ui.replyingTo
   setUi((u) => ({
@@ -192,6 +199,7 @@ export const sendContent = (
     failed: false,
     content: what.content ?? null,
     ...(what.files ? { files: what.files, progress: 0 } : {}),
+    topicId: target.threadRootId === null ? (ui.channelTopic[target.conversationId] ?? null) : null,
   }
   const { [key]: _, ...replyingTo } = ui.replyingTo
   setUi((u) => ({ replyingTo, pending: { ...u.pending, [p.clientId]: p } }))

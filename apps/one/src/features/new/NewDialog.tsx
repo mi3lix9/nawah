@@ -330,6 +330,29 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
       </div>
       {kind === "chat" ? (
         <div role="tabpanel">
+          {/* Channels: start one, or find a public one by @handle. */}
+          <div className="mb-3 grid grid-cols-2 gap-2">
+            {(
+              [
+                ["NewChannel", "channel.new", "megaphone"],
+                ["FindChannel", "channel.find", "search"],
+              ] as const
+            ).map(([tag, label, icon]) => (
+              <button
+                key={tag}
+                type="button"
+                data-new-channel={tag}
+                className="flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--rule)] text-sm font-medium hover:bg-[var(--hover)]"
+                onClick={() => {
+                  close()
+                  openSheet({ _tag: tag })
+                }}
+              >
+                <Icon name={icon} size={16} />
+                {t(label)}
+              </button>
+            ))}
+          </div>
           <p className="mb-3 text-sm text-[var(--muted)]">{t("new.chatHint")}</p>
           {peoplePicker}
         </div>

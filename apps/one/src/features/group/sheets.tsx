@@ -173,7 +173,7 @@ const KINDS: ReadonlyArray<{ kind: RoomKind; name: () => string; sub: () => stri
 ]
 
 /** A new room's type: Chat room, Announcements or Forum, each with its icon and a line on what it does. */
-const KindPicker = ({ value, pick }: { value: RoomKind; pick: (k: RoomKind) => void }) => (
+const KindPicker = ({ value, pick, onLink }: { value: RoomKind; pick: (k: RoomKind) => void; onLink?: () => void }) => (
   <div role="radiogroup" aria-label={t("kind.label")} data-kind-picker="" className="flex flex-col gap-1">
     <span className="text-sm font-medium">{t("kind.label")}</span>
     {KINDS.map((k) => {
@@ -207,6 +207,26 @@ const KindPicker = ({ value, pick }: { value: RoomKind; pick: (k: RoomKind) => v
         </button>
       )
     })}
+    {onLink ? (
+      // A fourth choice: not a new room but a channel's posts, shown as a 📢 room.
+      <button
+        type="button"
+        data-link-channel=""
+        className="flex items-center gap-3 rounded-xl border border-transparent px-2.5 py-2 text-start transition hover:bg-[var(--hover)]"
+        onClick={onLink}
+      >
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-2)] text-[17px]">
+          📢
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-sm font-semibold">{t("channel.linkTitle")}</span>
+          <span className="text-xs text-[var(--muted)]">{t("channel.linkSub")}</span>
+        </span>
+        <span className="flex text-[var(--muted)] rtl:-scale-x-100">
+          <Icon name="chevronRight" size={16} />
+        </span>
+      </button>
+    ) : null}
     <span className="px-1 text-xs text-[var(--muted)]">{t("kind.fixed")}</span>
   </div>
 )
@@ -243,7 +263,11 @@ export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
   }
   return (
     <form className="flex flex-col gap-3 p-5" onSubmit={onSubmit(submit)}>
-      <KindPicker value={form.kind} pick={(kind) => setForm({ ...form, kind })} />
+      <KindPicker
+        value={form.kind}
+        pick={(kind) => setForm({ ...form, kind })}
+        onLink={() => openSheet({ _tag: "LinkChannel", groupId: s.groupId })}
+      />
       <label className="flex flex-col gap-1 text-sm font-medium">
         {t("addRoom.name")}
         <input

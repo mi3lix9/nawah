@@ -2,6 +2,12 @@
 // Desktop: one layout, open or closed to its rail (the Shell narrows it; the words fade, the photos stay, styles in
 // app.css: .rail-fade, .rail-pill, .rail-only); its button is ./SidebarToggle.tsx.
 import {
+  channelActivity,
+  channelMuted,
+  chatsChannelRows,
+  feedTabShown,
+  feedUnread,
+  homeRowActivity,
   folderById,
   folderRows,
   homeRowPreview,
@@ -14,7 +20,7 @@ import {
   type Store,
   unreadConversations,
 } from "@nawah/client"
-import type { HomeRow, PersonWithStatus } from "@nawah/contracts"
+import type { ChannelRow, HomeRow, PersonWithStatus } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
 import { Link, One } from "one"
 import { Menu as OneMenu } from "one/ui"
@@ -24,6 +30,7 @@ import {
   type AppRoute,
   contactsHref,
   conversationHref,
+  feedHref,
   goHome,
   groupHref,
   homeHref,
@@ -32,7 +39,8 @@ import {
   settingsRoute,
   useAppRoute,
 } from "../../app/nav.ts"
-import { LIST_KINDS, type ListKind, myStatus, ofKind } from "../../app/select.ts"
+import { channelOfKind, LIST_KINDS, type ListKind, myStatus, ofKind } from "../../app/select.ts"
+import { ChannelListRow } from "../channels/ChannelListRow.tsx"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { knownSeq, useFolderActions } from "../folders/actions.ts"
 import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
@@ -337,6 +345,23 @@ const useMuteClock = (home: ReadonlyArray<HomeRow>): number => {
   return now
 }
 
+type ListItem =
+  | { readonly _tag: "chat"; readonly row: HomeRow; readonly pinned: boolean }
+  | { readonly _tag: "channel"; readonly row: ChannelRow }
+
+/** Pinned chats first, then chats and channels by their newest activity. */
+const mergeChannels = (
+  rows: ReadonlyArray<{ readonly row: HomeRow; readonly pinned: boolean }>,
+  channels: ReadonlyArray<ChannelRow>,
+): ReadonlyArray<ListItem> => {
+  const pinned = rows.filter((r) => r.pinned).map((r) => ({ _tag: "chat" as const, ...r }))
+  const rest: Array<ListItem & { at: number }> = [
+    ...rows.filter((r) => !r.pinned).map((r) => ({ _tag: "chat" as const, ...r, at: homeRowActivity(r.row) })),
+    ...channels.map((row) => ({ _tag: "channel" as const, row, at: channelActivity(row) })),
+  ]
+  return [...pinned, ...rest.sort((a, b) => b.at - a.at)]
+}
+
 /** `rail`: closed to its photos (desktop). */
 export const HomeList = ({ rail = false }: { rail?: boolean }) => {
   const { store, connection } = useSessionState()
@@ -354,6 +379,11 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
   const rows = folderRows(store, folderId, now).filter(
     ({ row: r }) => rail || (ofKind(r, kind) && (q === "" || homeRowTitle(r).toLowerCase().includes(q))),
   )
+  // Channels set to Chats or Both sit among the chats by their newest post (pins stay on top).
+  const channels = chatsChannelRows(store, folderId, now).filter(
+    (r) => rail || (channelOfKind(r, kind) && (q === "" || r.channel.name.toLowerCase().includes(q))),
+  )
+  const items = mergeChannels(rows, channels)
   // Phone: swipe the list sideways for the next or previous folder.
   const order = [null, ...store.folders.folders.map((f) => f.id as string)]
   const swipe = useSwipeSideways(mobile && order.length > 1, (dir) => {
@@ -362,7 +392,8 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
   })
   const isActive = (row: HomeRow) =>
     row.type === "group"
-      ? (route._tag === "Group" || route._tag === "Room") && route.groupId === row.group.id
+      ? (route._tag === "Group" || route._tag === "Room" || route._tag === "GroupChannel") &&
+        route.groupId === row.group.id
       : open === row.conversation.id
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -423,7 +454,7 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
         </p>
       ) : null}
       <nav ref={swipe} aria-label={t("tabs.chats")} className="min-h-0 flex-1 overflow-y-auto pb-2">
-        {rows.length === 0 ? (
+        {items.length === 0 ? (
           <p className="rail-fade px-6 py-10 text-center text-sm text-[var(--muted)]">
             {store.home.length === 0
               ? t("home.empty")
@@ -433,17 +464,27 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
           </p>
         ) : (
           <ul className="flex flex-col gap-1">
-            {rows.map(({ row, pinned }) => (
-              <Row
-                key={row.type === "group" ? row.group.id : row.conversation.id}
-                row={row}
-                active={isActive(row)}
-                mobile={mobile}
-                pinned={pinned}
-                folderId={folderId}
-                now={now}
-              />
-            ))}
+            {items.map((item) =>
+              item._tag === "channel" ? (
+                <ChannelListRow
+                  key={item.row.channel.id}
+                  row={item.row}
+                  from="chats"
+                  badge
+                  active={route._tag === "Channel" && route.channelId === item.row.channel.id}
+                />
+              ) : (
+                <Row
+                  key={item.row.type === "group" ? item.row.group.id : item.row.conversation.id}
+                  row={item.row}
+                  active={isActive(item.row)}
+                  mobile={mobile}
+                  pinned={item.pinned}
+                  folderId={folderId}
+                  now={now}
+                />
+              ),
+            )}
           </ul>
         )}
       </nav>
@@ -457,7 +498,16 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
   )
 }
 
-const Tab = (o: { href: string; label: string; active: boolean; icon: ReactNode; badge: number; rail: boolean }) => (
+const Tab = (o: {
+  href: string
+  label: string
+  active: boolean
+  icon: ReactNode
+  badge: number
+  rail: boolean
+  /** Something new, without a count (the Feed). */
+  dot?: boolean
+}) => (
   <Link href={o.href as never} asChild>
     <a
       href={o.href}
@@ -475,6 +525,13 @@ const Tab = (o: { href: string; label: string; active: boolean; icon: ReactNode;
         )}
       >
         {o.icon}
+        {o.dot && o.badge === 0 ? (
+          <span
+            aria-hidden="true"
+            data-tab-dot=""
+            className="absolute top-0 inset-e-2 h-2.5 w-2.5 rounded-full bg-[var(--accent)] ring-2 ring-[var(--bg)]"
+          />
+        ) : null}
         {o.badge > 0 ? (
           <span className="absolute -top-1 inset-e-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--accent)] px-1 text-[10px] font-bold text-[var(--accent-ink)] ring-2 ring-[var(--bg)]">
             {String(o.badge)}
@@ -486,9 +543,15 @@ const Tab = (o: { href: string; label: string; active: boolean; icon: ReactNode;
   </Link>
 )
 
-/** Which tab the route is under: Chats (chats, Groups, threads), Contacts or Settings. */
-export const tabOf = (route: AppRoute): "chats" | "contacts" | "settings" =>
-  route._tag === "Contacts" ? "contacts" : settingsRoute(route) !== null ? "settings" : "chats"
+/** Which tab the route is under: Chats (chats, Groups, threads, channels opened there), Feed, Contacts or Settings. */
+export const tabOf = (route: AppRoute): "chats" | "feed" | "contacts" | "settings" =>
+  route._tag === "Contacts"
+    ? "contacts"
+    : route._tag === "Feed" || route._tag === "FeedPosts" || (route._tag === "Channel" && route.from === "feed")
+      ? "feed"
+      : settingsRoute(route) !== null
+        ? "settings"
+        : "chats"
 
 /** The sidebar's tabs (Chats, Contacts, Settings) at its bottom, desktop and phone alike (native has Tabs). My photo
  *  is the Settings tab, with the account menu on a right click or a long press. `rail`: stacked, icons only. */
@@ -521,9 +584,23 @@ export const TabBar = ({ rail = false }: { rail?: boolean }) => {
         label={t("tabs.chats")}
         active={tab === "chats"}
         icon={<Icon name="chat" size={20} />}
-        badge={unreadConversations(store, now)}
+        badge={
+          unreadConversations(store, now) +
+          chatsChannelRows(store, null, now).filter((r) => r.unreadPosts > 0 && !channelMuted(r, now)).length
+        }
         rail={rail}
       />
+      {feedTabShown(store) ? (
+        <Tab
+          href={feedHref}
+          label={t("feed.title")}
+          active={tab === "feed"}
+          icon={<Icon name="megaphone" size={20} />}
+          badge={0}
+          dot={feedUnread(store, null, now) > 0}
+          rail={rail}
+        />
+      ) : null}
       <Tab
         href={contactsHref}
         label={t("contacts.title")}

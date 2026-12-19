@@ -1,9 +1,9 @@
 // Derived data the web keeps in apps/web/src/app/select.ts that @nawah/client doesn't have. Pure.
 import { messageText, type Store } from "@nawah/client"
-import type { HomeRow, Message as ChatMessage, PersonWithStatus } from "@nawah/contracts"
+import type { ChannelRow, HomeRow, Message as ChatMessage, PersonWithStatus } from "@nawah/contracts"
 
-export type ListKind = "all" | "unread" | "mentions" | "people" | "groups" | "bots"
-export const LIST_KINDS: ReadonlyArray<ListKind> = ["all", "unread", "mentions", "people", "groups", "bots"]
+export type ListKind = "all" | "unread" | "mentions" | "people" | "groups" | "bots" | "channels"
+export const LIST_KINDS: ReadonlyArray<ListKind> = ["all", "unread", "mentions", "people", "groups", "bots", "channels"]
 
 /** Whether a home row belongs under the chosen filter. */
 export const ofKind = (row: HomeRow, kind: ListKind) => {
@@ -21,8 +21,14 @@ export const ofKind = (row: HomeRow, kind: ListKind) => {
       return c === null || c.kind === "room"
     case "bots":
       return c?.kind === "bot-chat"
+    case "channels":
+      return false
   }
 }
+
+/** Whether a channel row (in Chats) belongs under the chosen filter. */
+export const channelOfKind = (row: ChannelRow, kind: ListKind) =>
+  kind === "all" || kind === "channels" || (kind === "unread" && row.unreadPosts > 0)
 
 /** My status, live events first. */
 export const myStatus = (store: Store, me: PersonWithStatus) => store.presence[me.person.id] ?? me.status
@@ -32,4 +38,10 @@ export const customWords = (c: { readonly emoji?: string | undefined; readonly t
   `${c.emoji ?? ""} ${c.text ?? ""}`.trim()
 
 /** A thread's name: its title, else the root's first line. */
-export const threadName = (root: ChatMessage) => root.threadTitle ?? messageText(root).trim().split("\n")[0]!.trim()
+export const threadName = (root: ChatMessage) =>
+  root.threadTitle ??
+  messageText(root)
+    .trim()
+    .split("\n")[0]!
+    .replace(/\*\*|__|`/g, "")
+    .trim()

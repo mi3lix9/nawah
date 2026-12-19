@@ -46,6 +46,10 @@ export const findRoot = (store: Store, rootId: string): ChatMessage | undefined 
     .find((m) => m.id === rootId) ??
   Object.values(store.threadLists)
     .flat()
+    .find((m) => m.id === rootId) ??
+  // A channel post opened from the Feed.
+  Object.values(store.feed)
+    .flat()
     .find((m) => m.id === rootId)
 
 /** Loads a thread's root and replies into the store; live replies that arrived meanwhile stay. */

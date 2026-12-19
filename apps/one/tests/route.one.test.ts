@@ -1,6 +1,10 @@
 import { expect, test } from "one/test"
 import {
+  channelHref,
+  channelInviteHref,
   contactsHref,
+  feedHref,
+  groupChannelHref,
   conversationHref,
   parseRoute,
   privacyKeyOf,
@@ -38,4 +42,18 @@ test("Contacts, Blocked people and the privacy rule pages are Settings pages und
   expect(underSecurity("blocked")).toBe(true)
   expect(underSecurity("privacy-photo")).toBe(true)
   expect(underSecurity("security")).toBe(false)
+})
+
+test("channel and Feed URLs", () => {
+  expect(parseRoute(feedHref)).toEqual({ _tag: "Feed" })
+  expect(parseRoute("/feed/posts")).toEqual({ _tag: "FeedPosts" })
+  expect(parseRoute(channelHref("ch_1"))).toEqual({ _tag: "Channel", channelId: "ch_1", from: "chats" })
+  expect(parseRoute(channelHref("ch_1", "feed"))).toEqual({ _tag: "Channel", channelId: "ch_1", from: "feed" })
+  expect(parseRoute(groupChannelHref("g_1", "ch_1"))).toEqual({
+    _tag: "GroupChannel",
+    groupId: "g_1",
+    channelId: "ch_1",
+  })
+  expect(parseRoute(channelInviteHref("abc"))).toEqual({ _tag: "ChannelInvite", code: "abc" })
+  expect(parseRoute("/settings/feed")).toEqual({ _tag: "SettingsPage", page: "feed" })
 })
