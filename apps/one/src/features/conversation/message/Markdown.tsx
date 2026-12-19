@@ -3,12 +3,22 @@ import type { Block, Inline } from "@nawah/client"
 import { Link } from "one"
 import type { ReactNode } from "react"
 import { cn } from "../../../ui/index.ts"
+import { MentionButton } from "./MentionButton.tsx"
 
-/** Handles the server resolved as mentions: `@handle` at each span of the body. */
-export const mentionedHandles = (body: string, mentions: ReadonlyArray<{ start: number; end: number }>) =>
-  new Set(mentions.map((m) => body.slice(m.start + 1, m.end).toLowerCase()))
+/**
+ * Handles to highlight, each with the member it names: people and Bots the server resolved (their id), and Group
+ * mentions such as @everyone or a role (null: highlighted, but nobody to open).
+ */
+export type Mentioned = ReadonlyMap<string, string | null>
 
-const inlines = (list: ReadonlyArray<Inline>, mentioned: ReadonlySet<string>): ReactNode =>
+/** Handles the server resolved as mentions: `@handle` at each span of the body, to the member it names. */
+export const mentionedHandles = (
+  body: string,
+  mentions: ReadonlyArray<{ readonly memberId: string; readonly start: number; readonly end: number }>,
+): Map<string, string | null> =>
+  new Map(mentions.map((m) => [body.slice(m.start + 1, m.end).toLowerCase(), m.memberId]))
+
+const inlines = (list: ReadonlyArray<Inline>, mentioned: Mentioned): ReactNode =>
   list.map((n, i) => {
     switch (n.type) {
       case "text":
@@ -45,7 +55,9 @@ const inlines = (list: ReadonlyArray<Inline>, mentioned: ReadonlySet<string>): R
             {inlines(n.children, mentioned)}
           </Link>
         )
-      case "mention":
+      case "mention": {
+        const id = mentioned.get(n.handle)
+        if (id) return <MentionButton key={i} id={id} label={`@${n.text ?? n.handle}`} />
         return mentioned.has(n.handle) ? (
           <span
             key={i}
@@ -57,6 +69,7 @@ const inlines = (list: ReadonlyArray<Inline>, mentioned: ReadonlySet<string>): R
         ) : (
           `@${n.text ?? n.handle}`
         )
+      }
       case "br":
         return <br key={i} />
     }
@@ -64,7 +77,7 @@ const inlines = (list: ReadonlyArray<Inline>, mentioned: ReadonlySet<string>): R
 
 const ALIGN = { left: "text-left", center: "text-center", right: "text-right" } as const
 
-const block = (b: Block, key: number, mentioned: ReadonlySet<string>): ReactNode => {
+const block = (b: Block, key: number, mentioned: Mentioned): ReactNode => {
   switch (b.type) {
     case "paragraph":
       return (
@@ -173,6 +186,6 @@ const block = (b: Block, key: number, mentioned: ReadonlySet<string>): ReactNode
 }
 
 /** A message body from `parseMarkdown`, as elements. Mentions in `mentioned` are highlighted. */
-export const Markdown = ({ blocks, mentioned }: { blocks: ReadonlyArray<Block>; mentioned: ReadonlySet<string> }) => (
+export const Markdown = ({ blocks, mentioned }: { blocks: ReadonlyArray<Block>; mentioned: Mentioned }) => (
   <>{blocks.map((b, i) => block(b, i, mentioned))}</>
 )

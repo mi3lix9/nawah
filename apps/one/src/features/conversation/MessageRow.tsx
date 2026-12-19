@@ -38,7 +38,7 @@ import { ApprovalCard } from "../bot/message/ApprovalCard.tsx"
 import { PageCard } from "../bot/message/PageCard.tsx"
 import { StepsDetails, WorkingRow } from "../bot/message/Working.tsx"
 import { type MessageActions, useMessageActions } from "./message/actions.ts"
-import { Markdown, mentionedHandles } from "./message/Markdown.tsx"
+import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.tsx"
 import { MessageContent } from "./message/Content.tsx"
 import { MessageMenu } from "./message/MessageMenu.tsx"
 import { CheckCircle } from "./select.tsx"
@@ -87,11 +87,12 @@ const bodyNames = (store: Store, m: { readonly conversationId: string }): Readon
 }
 
 /** Handles to highlight: people and Bots the server resolved, then @everyone, @room and the Group's roles. */
-const bodyMentions = (store: Store, m: Message): ReadonlySet<string> => {
+const bodyMentions = (store: Store, m: Message): Mentioned => {
   const people = mentionedHandles(m.body, m.mentions)
   const groupId = store.conversations[m.conversationId]?.conversation.groupId
   if (!groupId || !m.body.includes("@")) return people
-  return new Set([...people, ...groupMentionHandles(m.body, rolesOf(store, groupId))])
+  for (const h of groupMentionHandles(m.body, rolesOf(store, groupId))) if (!people.has(h)) people.set(h, null)
+  return people
 }
 
 export const shownInList = (store: Store, m: Message) =>
