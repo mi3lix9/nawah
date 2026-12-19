@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Content } from "./content.ts"
+import { MAX_POST_TAGS } from "./group.ts"
 import { ConversationId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
 
 export const MAX_BODY = 8000
@@ -105,7 +106,7 @@ export type ThreadSummary = typeof ThreadSummary.Type
 /** A forum Post's title and tags, sent with its root message. */
 export const NewPost = Schema.Struct({
   title: ThreadTitle,
-  tagIds: Schema.Array(Schema.String).check(Schema.isMaxLength(5)),
+  tagIds: Schema.Array(Schema.String).check(Schema.isMaxLength(MAX_POST_TAGS)),
 })
 export type NewPost = typeof NewPost.Type
 

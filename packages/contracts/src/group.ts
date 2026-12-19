@@ -20,7 +20,10 @@ export type RoomKind = typeof RoomKind.Type
 
 /** A forum room's tag, picked on its Posts. The id stays when the name changes. */
 export const RoomTagName = Schema.String.check(Schema.isPattern(/^[^\p{C}\s](?:[^\p{C}]{0,18}[^\p{C}\s])?$/u))
-export const RoomTag = Schema.Struct({ id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32)), name: RoomTagName })
+export const RoomTag = Schema.Struct({
+  id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32)),
+  name: RoomTagName,
+})
 export type RoomTag = typeof RoomTag.Type
 export const MAX_ROOM_TAGS = 20
 /** A Post's tags: ids of its room's tags. */
