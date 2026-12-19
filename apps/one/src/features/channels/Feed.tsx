@@ -143,7 +143,7 @@ export const FeedList = () => {
                   </span>
                   <span className="block truncate text-[13px] text-[var(--muted)]">
                     {unread > 0
-                      ? t("feed.newFrom", { count: unread, channels: sources.filter((r) => r.unreadPosts > 0).length })
+                      ? t("feed.newFrom", { posts: unread, count: sources.filter((r) => r.unreadPosts > 0).length })
                       : t("feed.caughtUpShort")}
                   </span>
                 </span>
