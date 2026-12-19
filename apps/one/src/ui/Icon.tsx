@@ -51,6 +51,8 @@ const local = {
   pause: ["M6 4h4v16H6z", "M14 4h4v16h-4z"],
   download: ["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "m7 10 5 5 5-5", "M12 15V3"],
   chevronLeft: ["m15 18-6-6 6-6"],
+  /** Telegram's "all pinned messages": a list with a pin. */
+  pinList: ["M3 6h10", "M3 12h7", "M3 18h7", "M18 16v5", "M15.5 8.5h5", "M16.2 8.5 15 15h6l-1.2-6.5"],
   mail: [
     "m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7",
     "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z",

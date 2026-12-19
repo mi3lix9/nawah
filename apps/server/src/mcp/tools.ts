@@ -1,4 +1,4 @@
-import { NawahRpcs, type BotId, type SessionId, type ToolGroup } from "@nawah/contracts"
+import { MessageId, NawahRpcs, type BotId, type SessionId, type ToolGroup } from "@nawah/contracts"
 import { Effect, Layer, Schema } from "effect"
 import { asPerson } from "../util.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
@@ -25,6 +25,8 @@ export const BOT_ENDPOINTS = {
   "polls.close": "Close a poll you sent, for good.",
   "todos.mark": "Mark a to-do list item done (done: true) or not.",
   "messages.react": "Add (on: true) or remove an emoji reaction.",
+  // Seen by agents as `pin_message` and `unpin_message` (see FACES).
+  "messages.pin": "Pin or unpin a message for everyone in its chat or thread.",
   "threads.list": "Replies in a thread, by its root message.",
   "threads.inConversation": "Threads of a conversation; closed picks closed or open ones.",
   "threads.rename": "Name a thread (null clears the name).",
@@ -70,6 +72,7 @@ export const BOT_TOOL_GROUPS: Record<BotEndpoint, ToolGroup> = {
   "messages.edit": "send",
   "messages.delete": "send",
   "messages.react": "send",
+  "messages.pin": "send",
   "threads.rename": "threads",
   "threads.setTags": "threads",
   "threads.close": "threads",
@@ -114,9 +117,45 @@ export const GROUP_ENDPOINTS: Partial<Record<BotEndpoint, "member" | "admin">> =
 /** MCP tool names allow `[a-zA-Z0-9_-]` only: `messages.send` → `messages_send`. */
 export const toolName = (tag: string) => tag.replace(/\./g, "_")
 
-export const byTool = new Map<string, BotEndpoint>(
-  (Object.keys(BOT_ENDPOINTS) as Array<BotEndpoint>).map((tag) => [toolName(tag), tag]),
-)
+/**
+ * Endpoints an agent sees as simpler tools of their own: `pin_message` and `unpin_message` are both `messages.pin`
+ * with the parts only a person chooses (for everyone, whether to notify) fixed. They are listed under these names
+ * instead of the endpoint's.
+ */
+const FACES = {
+  pin_message: {
+    tag: "messages.pin",
+    description:
+      "Pin a message for everyone in its chat or thread, if you may (in a room: the PinMessages permission). notify: also tell the room's members (default false). Pins are standing context for you in later turns.",
+    args: Schema.Struct({ messageId: MessageId, notify: Schema.optional(Schema.Boolean) }),
+    payload: (a: { messageId: MessageId; notify?: boolean | undefined }) => ({
+      messageId: a.messageId,
+      pinned: true,
+      forEveryone: true,
+      notify: a.notify ?? false,
+    }),
+  },
+  unpin_message: {
+    tag: "messages.pin",
+    description: "Take a message's pin for everyone away, if you may pin there.",
+    args: Schema.Struct({ messageId: MessageId }),
+    payload: (a: { messageId: MessageId }) => ({
+      messageId: a.messageId,
+      pinned: false,
+      forEveryone: true,
+      notify: false,
+    }),
+  },
+} as const
+
+const FACED = new Set<string>(Object.values(FACES).map((f) => f.tag))
+
+export const byTool = new Map<string, BotEndpoint>([
+  ...(Object.keys(BOT_ENDPOINTS) as Array<BotEndpoint>)
+    .filter((tag) => !FACED.has(tag))
+    .map((tag) => [toolName(tag), tag] as const),
+  ...Object.entries(FACES).map(([name, f]) => [name, f.tag as BotEndpoint] as const),
+])
 
 const rpcOf = (tag: BotEndpoint) => {
   const rpc = NawahRpcs.requests.get(tag)
@@ -140,14 +179,26 @@ const inputSchemaOf = (tag: BotEndpoint): unknown => {
   return Object.keys(defs).length === 0 ? schema : { ...schema, $defs: defs }
 }
 
+const faceSchema = (args: Schema.Top): unknown => {
+  const doc = Schema.toJsonSchemaDocument(args)
+  const defs = doc.definitions as Record<string, unknown>
+  const schema = doc.schema as Record<string, unknown>
+  return Object.keys(defs).length === 0 ? schema : { ...schema, $defs: defs }
+}
+
 /** Built once: the schemas never change while the server runs. */
 let catalogue: ReadonlyArray<McpTool> | undefined
 export const botTools = (): ReadonlyArray<McpTool> =>
-  (catalogue ??= (Object.keys(BOT_ENDPOINTS) as Array<BotEndpoint>).map((tag) => ({
-    name: toolName(tag),
-    description: BOT_ENDPOINTS[tag],
-    inputSchema: inputSchemaOf(tag),
-  })))
+  (catalogue ??= [
+    ...(Object.keys(BOT_ENDPOINTS) as Array<BotEndpoint>)
+      .filter((tag) => !FACED.has(tag))
+      .map((tag) => ({ name: toolName(tag), description: BOT_ENDPOINTS[tag], inputSchema: inputSchemaOf(tag) })),
+    ...Object.entries(FACES).map(([name, f]) => ({
+      name,
+      description: f.description,
+      inputSchema: faceSchema(f.args),
+    })),
+  ])
 
 export type ToolOutcome =
   | { readonly ok: true; readonly value: unknown }
@@ -174,9 +225,15 @@ export const callBotTool = (botId: BotId, name: string, args: unknown) =>
     const tag = byTool.get(name)
     if (!tag) return { ok: false, error: `Unknown tool ${name}` } satisfies ToolOutcome
     const rpc = rpcOf(tag)
-    const payload = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(rpc.payloadSchema))(args ?? {}).pipe(
-      Effect.mapError((e) => `Invalid arguments: ${e.message}`),
-    )
+    const face = FACES[name as keyof typeof FACES]
+    const payload = face
+      ? yield* Schema.decodeUnknownEffect(Schema.toCodecJson(face.args))(args ?? {}).pipe(
+          Effect.map((a) => face.payload(a as never)),
+          Effect.mapError((e) => `Invalid arguments: ${e.message}`),
+        )
+      : yield* Schema.decodeUnknownEffect(Schema.toCodecJson(rpc.payloadSchema))(args ?? {}).pipe(
+          Effect.mapError((e) => `Invalid arguments: ${e.message}`),
+        )
     const run = Effect.gen(function* () {
       const all = yield* handlers
       const handler = all[tag] as (payload: unknown, options: unknown) => Effect.Effect<unknown, unknown>

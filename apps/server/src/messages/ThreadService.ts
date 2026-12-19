@@ -181,6 +181,7 @@ export class ThreadService extends Context.Service<
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
+              // The replies' pins go with them (message_pins cascades from messages).
               // The replies' text must not live on in anyone's Inbox either. Reactions and thread_reads cascade.
               yield* sql`DELETE FROM inbox_items WHERE message_id IN (SELECT id FROM messages WHERE thread_root_id = ${rootId})`
               yield* sql`DELETE FROM messages WHERE thread_root_id = ${rootId}`

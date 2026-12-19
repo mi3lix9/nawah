@@ -93,8 +93,8 @@ describe("roomBits", () => {
 
   it("the owner and Administrator get everything, whatever an overwrite says", () => {
     const wipe: Overwrites = { section: [], room: [deny("role", "everyone", "ViewRoom", "SendMessages")] }
-    expect(inRoom([EVERYONE], wipe, { isOwner: true })).toHaveLength(20)
-    expect(inRoom([EVERYONE, admin], wipe)).toHaveLength(20)
+    expect(inRoom([EVERYONE], wipe, { isOwner: true })).toHaveLength(21)
+    expect(inRoom([EVERYONE, admin], wipe)).toHaveLength(21)
   })
 
   it("an @everyone deny takes a flag away", () => {
@@ -187,7 +187,7 @@ describe("roomBits", () => {
   })
 
   it("keeps the room mask to the room flags", () => {
-    expect(fromBits(ROOM_PERMISSION_BITS)).toHaveLength(11)
+    expect(fromBits(ROOM_PERMISSION_BITS)).toHaveLength(12)
   })
 })
 

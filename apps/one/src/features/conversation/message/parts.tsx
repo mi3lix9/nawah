@@ -79,6 +79,8 @@ export const Meta = (o: {
   room: boolean
   faces?: ReturnType<typeof latestReadFaces>
   edited?: boolean
+  /** The message is pinned in its flow: a pin mark before the time. */
+  pinned?: boolean
   /** Others' bubbles: time only, no checks box. */
   receipt?: boolean
   className?: string
@@ -120,6 +122,11 @@ export const Meta = (o: {
                 ) : null,
               ]
             : null}
+        </span>
+      ) : null}
+      {o.pinned ? (
+        <span data-pinned="" role="img" aria-label={t("pins.pinned")} className="inline-flex opacity-75">
+          <Icon name="pin" size={11} />
         </span>
       ) : null}
       {o.edited ? <span className="opacity-70">{t("message.edited")}</span> : null}

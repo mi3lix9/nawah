@@ -30,6 +30,7 @@ import { MediaStore } from "./media/MediaStore.ts"
 import { Remote } from "./media/Remote.ts"
 import { InboxService } from "./inbox/InboxService.ts"
 import { MessageService } from "./messages/MessageService.ts"
+import { PinService } from "./messages/PinService.ts"
 import { ThreadService } from "./messages/ThreadService.ts"
 import { AccountPhotos } from "./people/AccountPhotos.ts"
 import { BlocksService } from "./people/BlocksService.ts"
@@ -92,6 +93,7 @@ export const makeAppLayer = <E, R>(
     RoleService.layer,
     OverwriteService.layer,
     ThreadService.layer,
+    PinService.layer,
     AccountPhotos.layer,
     ProfileService.layer,
     ContactsService.layer,

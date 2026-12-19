@@ -22,6 +22,7 @@ import { findRoot } from "../thread/actions.ts"
 import { ThreadsControl } from "../thread/threads.tsx"
 import { GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { Ringed } from "../stories/parts.tsx"
+import { PinCapsule } from "./pins/Pins.tsx"
 import { SearchField } from "./Search.tsx"
 import { BackPill, ChatTitle, RoomGlyph, TopBar } from "./topbar.tsx"
 
@@ -38,7 +39,11 @@ export const useOpenThreadName = () => {
 export const MembersButton = ({ view }: { view: ConversationView }) => {
   const fit = useMembersFit()
   const open = useUi((u) =>
-    u.threadsPanel !== null ? false : !fit ? u.membersPeek : u.membersOpen && u.threadRootId === null,
+    u.threadsPanel !== null || u.pinsPanel !== null
+      ? false
+      : !fit
+        ? u.membersPeek
+        : u.membersOpen && u.threadRootId === null,
   )
   if (view.conversation.kind !== "room") return null
   const count = view.members.people.length + view.members.bots.length
@@ -55,10 +60,17 @@ export const MembersButton = ({ view }: { view: ConversationView }) => {
       onClick={() =>
         setUi((u) =>
           !fit
-            ? { membersPeek: u.threadsPanel !== null || !u.membersPeek, memberCard: null, threadsPanel: null }
-            : {
-                membersOpen: u.threadRootId !== null || u.threadsPanel !== null || !u.membersOpen,
+            ? {
+                membersPeek: u.threadsPanel !== null || u.pinsPanel !== null || !u.membersPeek,
+                memberCard: null,
                 threadsPanel: null,
+                pinsPanel: null,
+              }
+            : {
+                membersOpen:
+                  u.threadRootId !== null || u.threadsPanel !== null || u.pinsPanel !== null || !u.membersOpen,
+                threadsPanel: null,
+                pinsPanel: null,
                 threadRootId: null,
                 threadRename: null,
                 memberCard: null,
@@ -116,6 +128,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
             />
           )
         }
+        pin={<PinCapsule conversationId={c.id} threadRootId={null} />}
         // Top bar controls, in order: Threads, Members, then Search.
         actions={
           <>
@@ -156,6 +169,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
           onClick={() => other && openSheet({ _tag: "Profile", id: other.person.id })}
         />
       }
+      pin={<PinCapsule conversationId={c.id} threadRootId={null} />}
       actions={
         <>
           <ThreadsControl conversationId={c.id} />

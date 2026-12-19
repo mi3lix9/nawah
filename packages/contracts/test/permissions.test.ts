@@ -22,14 +22,15 @@ import {
 } from "../src/index.ts"
 
 describe("permissions", () => {
-  it("has the 20 flags of the spec, with the bit positions stored data depends on", () => {
-    expect(PERMISSIONS).toHaveLength(20)
-    expect(new Set(PERMISSIONS).size).toBe(20)
+  it("has the 21 flags of the spec, with the bit positions stored data depends on", () => {
+    expect(PERMISSIONS).toHaveLength(21)
+    expect(new Set(PERMISSIONS).size).toBe(21)
     // Stored as int8: these never move.
     expect(PERMISSIONS.indexOf("Administrator")).toBe(0)
     expect(PERMISSIONS.indexOf("ViewRoom")).toBe(7)
     expect(PERMISSIONS.indexOf("UseBots")).toBe(17)
     expect(PERMISSIONS.indexOf("ManageBots")).toBe(19)
+    expect(PERMISSIONS.indexOf("PinMessages")).toBe(20)
   })
 
   it("round-trips a set through its bits, in bit order", () => {
@@ -45,7 +46,10 @@ describe("permissions", () => {
 
   it("keeps the room flags together, from ViewRoom to UseBots, and gives @everyone today's member rights", () => {
     expect(ROOM_FLAGS.every((f) => PERMISSIONS.includes(f))).toBe(true)
-    expect(ROOM_FLAGS).toHaveLength(11)
+    expect(ROOM_FLAGS).toHaveLength(12)
+    // Pinning is an admin right by default, like Discord's Pin Messages.
+    expect(ROOM_FLAGS).toContain("PinMessages")
+    expect(EVERYONE_DEFAULT).not.toContain("PinMessages")
     expect(EVERYONE_DEFAULT).toHaveLength(10)
     // The value the 0024 migration writes for @everyone.
     expect(EVERYONE_DEFAULT_BITS).toBe(452496n)

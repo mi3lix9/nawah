@@ -39,7 +39,7 @@ import { asMember, newId, now } from "../util.ts"
 import { ApprovalService } from "./ApprovalService.ts"
 import { BotRequests } from "./BotRequests.ts"
 import { BotService } from "./BotService.ts"
-import { buildPrompt, CONTEXT_LIMIT, type Line } from "./prompt.ts"
+import { buildPrompt, CONTEXT_LIMIT, PIN_LIMIT, type Line } from "./prompt.ts"
 import { checkAnswers, patternFor } from "./rules.ts"
 import { initial, statusOf, transition, type Effect as MachineEffect, type Event, type Machine } from "./turnMachine.ts"
 
@@ -290,6 +290,18 @@ export const BotEntityLayer = Bot.toLayer(
           ORDER BY m.seq DESC LIMIT ${CONTEXT_LIMIT}`)
         context = [...rows].reverse()
       }
+      // The flow's shared pins ride along as standing context. A turn started in the main flow runs in a new thread
+      // of its trigger, but the conversation it answers is the main flow. A guest sees nothing beyond its trigger.
+      const pinFlow = run.threadRootId === run.triggerMessageId ? null : run.threadRootId
+      const pins = run.guest
+        ? []
+        : yield* lines(sql<LineRow>`
+            SELECT m.id, COALESCE(a.display_name, 'Someone') AS name, m.body, m.content, m.poll_closed_at, m.deleted_at
+            FROM message_pins mp JOIN messages m ON m.id = mp.message_id LEFT JOIN accounts a ON a.id = m.author_id
+            WHERE mp.conversation_id = ${run.conversationId} AND mp.member_id IS NULL
+              AND mp.thread_root_id IS NOT DISTINCT FROM ${pinFlow}::text
+              AND m.deleted_at IS NULL AND m.kind IN ('text', 'bot-reply')
+            ORDER BY mp.pinned_at DESC, m.id DESC LIMIT ${PIN_LIMIT}`)
       const where = conv?.roomName && !run.guest ? `#${conv.roomName} · ` : ""
       return {
         bot,
@@ -302,6 +314,7 @@ export const BotEntityLayer = Bot.toLayer(
           botChat,
           carryContext: moved,
           context,
+          pins,
           trigger: { name: trigger?.name ?? "Someone", text: trigger?.body ?? "" },
         }),
       }

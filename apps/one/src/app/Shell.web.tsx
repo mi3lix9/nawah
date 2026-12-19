@@ -9,6 +9,7 @@ import { BotThreadsSidebar } from "../features/bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { MembersPanel } from "../features/conversation/MembersPanel.tsx"
 import { ThreadsPanel } from "../features/thread/threads.tsx"
+import { PinsPanel } from "../features/conversation/pins/Pins.tsx"
 import { SheetHost } from "../features/group/SheetHost.tsx"
 import { StoryHost } from "../features/stories/StoryHost.tsx"
 import { SettingsNav } from "../features/settings/SettingsNav.tsx"
@@ -184,6 +185,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
         </main>
         {threadRootId && !botThreads ? <ThreadPanel rootId={threadRootId} /> : null}
         {open ? <ThreadsPanel conversationId={open} /> : null}
+        {open ? <PinsPanel conversationId={open} /> : null}
         {open ? <MembersPanel conversationId={open} /> : null}
       </div>
       <SheetHost />

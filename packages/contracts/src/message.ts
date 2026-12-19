@@ -104,6 +104,12 @@ export const Message = Schema.Struct({
   editedAt: Schema.NullOr(Millis),
   deletedAt: Schema.NullOr(Millis),
   createdAt: Millis,
+  /**
+   * When and by whom the message was pinned for everyone (see PinnedMessage); null if not. A "for me only" pin never
+   * shows here. Null too from older servers.
+   */
+  pinnedAt: Schema.NullOr(Millis).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  pinnedBy: Schema.NullOr(MemberId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type Message = typeof Message.Type
 
@@ -154,5 +160,28 @@ export const GroupEvent = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("renamed"), actor: MemberId, name: Schema.String }),
   Schema.Struct({ type: Schema.Literal("photo"), actor: MemberId, removed: Schema.Boolean }),
+  /**
+   * A message pinned for everyone, posted in the pinned message's own flow (main flow or thread) in any
+   * conversation kind (1:1 Chats and Bot chats too). `excerpt` is its text then (REPLY_EXCERPT at most).
+   */
+  Schema.Struct({ type: Schema.Literal("pinned"), actor: MemberId, message: MessageId, excerpt: Schema.String }),
 ])
 export type GroupEvent = typeof GroupEvent.Type
+
+/** Pins per flow (a conversation's main flow, or one thread): shared ones, and separately my own "for me only" ones. */
+export const MAX_PINS = 100
+
+/**
+ * A pinned message as `messages.pinned` lists it. Pins belong to a flow: a thread has its own, apart from the
+ * main flow. Who may pin for everyone: either person in a 1:1 Chat; the person and the Bot in a Bot chat (and the
+ * Bot's owner); `PinMessages` in a room. Approvals, steps, HTML pages, notices, requests and replies still being
+ * written can't be pinned. Deleting a message unpins it.
+ */
+export const PinnedMessage = Schema.Struct({
+  message: Message,
+  pinnedAt: Millis,
+  pinnedBy: MemberId,
+  /** Pinned only for me ("Pin for me only", 1:1 Chats): nobody else sees it, and it posted no notice. */
+  onlyForMe: Schema.Boolean,
+})
+export type PinnedMessage = typeof PinnedMessage.Type

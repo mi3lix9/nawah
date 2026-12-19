@@ -450,7 +450,7 @@ export const MembersPanel = ({ conversationId }: { conversationId: string }) => 
   const fit = useMembersFit()
   const membersOpen = useUi((u) => u.membersOpen)
   // One side sheet at a time: an open thread or the Threads list hides the members.
-  const threadOpen = useUi((u) => u.threadRootId !== null || u.threadsPanel !== null)
+  const threadOpen = useUi((u) => u.threadRootId !== null || u.threadsPanel !== null || u.pinsPanel !== null)
   const peek = useUi((u) => u.membersPeek)
   const card = useUi((u) => u.memberCard)
   const room = roomOf(store, conversationId)

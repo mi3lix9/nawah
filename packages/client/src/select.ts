@@ -12,6 +12,7 @@ import {
   type Room,
   type RoomTag,
 } from "@nawah/contracts"
+import { GROUP_EVENT_REF } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { colorFor, type Dot } from "@nawah/ui/names"
 import { tClient } from "./messages.ts"
@@ -257,6 +258,13 @@ export const homeRowPreview = (
   // The message text is isolated so its own direction cannot reorder "You: …" around it.
   const mine = sameId(m.authorId, store.me?.person.id)
   const author = mine ? tClient("home.you") : dir.get(m.authorId)?.name.split(" ")[0]
+  // A pin notice (1:1 and Bot chats have them too): "You pinned “…”", never its JSON.
+  const pinned = pinNoticeExcerpt(m)
+  if (pinned !== null)
+    return {
+      text: tClient("home.pinned", { author: author ?? "", text: `\u2068${pinned}\u2069` }),
+      tone: "muted",
+    }
   const text = m.deletedAt
     ? tClient("message.deleted")
     : messageText(m) ||
@@ -329,4 +337,17 @@ export const unknownBotAuthor = (store: Store, event: LiveEvent): string | null 
   return store.conversations[conversationId] && (authorId as string).startsWith("b_") && !directory(store).has(authorId)
     ? conversationId
     : null
+}
+
+/** The excerpt of a "pinned" Group notice, or null for any other message. */
+export const pinNoticeExcerpt = (m: Pick<Message, "kind" | "ref" | "body">): string | null => {
+  if (m.kind !== "system" || m.ref !== GROUP_EVENT_REF) return null
+  try {
+    const e: unknown = JSON.parse(m.body)
+    return typeof e === "object" && e !== null && (e as { type?: unknown }).type === "pinned"
+      ? String((e as { excerpt?: unknown }).excerpt ?? "")
+      : null
+  } catch {
+    return null
+  }
 }

@@ -237,6 +237,10 @@ export const fakeHandlers = (db: FakeDb) =>
       "messages.forward": (input) => run(() => db.forward(input)),
       "messages.receipts": ({ messageId }) => run(() => db.messageReceipts(messageId)),
       "messages.react": ({ messageId, emoji, on }) => run(() => db.reactTo(messageId, emoji, on)),
+      "messages.pin": ({ messageId, pinned, forEveryone, notify }) =>
+        run(() => db.pin(messageId, pinned, forEveryone, notify)),
+      "messages.pinned": ({ conversationId, threadRootId }) => run(() => db.pinned(conversationId, threadRootId)),
+      "messages.unpinAll": ({ conversationId, threadRootId }) => run(() => db.unpinAll(conversationId, threadRootId)),
       "threads.list": ({ rootMessageId }) => run(() => db.thread(rootMessageId)),
       "threads.rename": ({ rootMessageId, title }) => run(() => db.renameThread(rootMessageId, title)),
       "threads.setTags": ({ rootMessageId, tagIds }) => run(() => db.setPostTags(rootMessageId, tagIds)),

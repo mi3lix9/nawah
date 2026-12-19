@@ -31,6 +31,7 @@ import { BotAvatar } from "../shell/avatars.tsx"
 import { findRoot, loadThreads } from "../thread/actions.ts"
 import { ThreadPanel } from "../thread/ThreadPanel.tsx"
 import { ThreadContextMenu, ThreadMenuButton } from "../thread/threads.tsx"
+import { PinCapsule } from "../conversation/pins/Pins.tsx"
 import { botOfChat, botThreadRows, type ThreadState } from "./mode.ts"
 
 /** Where a Bot runs, in words: "Runs on: ali-laptop · nawah". */
@@ -51,7 +52,7 @@ const statusOf = (store: Store, b: BotWithStatus) => botStateFor(store, b.bot.id
 
 /** Opens a Bot thread as the page (both platforms: the Bot chat shows it full width). */
 const openBotThread = (rootId: string) =>
-  setUi({ threadRootId: rootId, threadRename: null, botDrawer: false, threadsPanel: null })
+  setUi({ threadRootId: rootId, threadRename: null, botDrawer: false, threadsPanel: null, pinsPanel: null })
 
 /** New thread: the start screen with its composer (on a phone, the composer for a new thread). */
 const newThread = (conversationId: string, mobile: boolean) => {
@@ -423,6 +424,8 @@ export const BotChatHeader = ({
     <TopBar
       back={back}
       title={<BotTitle bot={b} size={40} />}
+      // A single-chat Bot's main flow has pins; a threads-mode chat's pins belong to each thread.
+      pin={b.bot.chatMode === "single" ? <PinCapsule conversationId={conversationId} threadRootId={null} /> : undefined}
       actions={
         first || stop ? (
           <>
@@ -456,7 +459,7 @@ const ThreadHeader = ({ bot: b, rootId }: { bot: BotWithStatus; rootId: string }
         <>
           <BotAvatar bot={b.bot} size={40} dot={status.state} />
           <div className="min-w-0 flex-1">
-            <h2 data-crumbs="" className="flex min-w-0 items-center gap-1 text-[15px] font-semibold">
+            <h2 data-crumbs="" className="flex min-w-0 items-center gap-1 text-[17px] font-semibold">
               <button
                 type="button"
                 aria-label={t("botChat.backTo", { name: b.bot.displayName })}
@@ -475,7 +478,7 @@ const ThreadHeader = ({ bot: b, rootId }: { bot: BotWithStatus; rootId: string }
                 {crumb}
               </span>
             </h2>
-            <p role="status" aria-live="polite" className="truncate text-xs text-[var(--muted)]">
+            <p role="status" aria-live="polite" className="truncate text-[12.5px] leading-4 text-[var(--muted)]">
               {botStateWords(status.state, status.detail)}
             </p>
           </div>
@@ -489,6 +492,8 @@ const ThreadHeader = ({ bot: b, rootId }: { bot: BotWithStatus; rootId: string }
         </>
       }
       end={<DrawerButton />}
+      // The thread's own pins.
+      pin={root ? <PinCapsule conversationId={root.conversationId} threadRootId={rootId} /> : undefined}
       actionsDesktopOnly={stop === null}
     />
   )

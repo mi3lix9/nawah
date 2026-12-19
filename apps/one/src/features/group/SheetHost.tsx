@@ -36,6 +36,7 @@ import {
   RoomSettings,
   SectionSettings,
 } from "./sheets.tsx"
+import { PinMessageConfirm, UnpinAllConfirm } from "../conversation/pins/Pins.tsx"
 
 const close = () => openSheet(null)
 
@@ -81,6 +82,10 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return t("profile.title")
     case "DeleteMessages":
       return t("select.deleteTitle", { count: s.ids.length })
+    case "PinMessage":
+      return t("pins.askTitle")
+    case "UnpinAll":
+      return t("pins.unpinAllTitle")
     case "Forward":
       return t("select.forwardTo")
     case "DeleteRoom":
@@ -106,6 +111,10 @@ const Body = ({ s }: { s: SheetT }) => {
       return <PostTagsSheet key={s.rootId} s={s} />
     case "DeleteMessages":
       return <DeleteMessagesSheet />
+    case "PinMessage":
+      return <PinMessageConfirm key={s.messageId} messageId={s.messageId} />
+    case "UnpinAll":
+      return <UnpinAllConfirm conversationId={s.conversationId} threadRootId={s.threadRootId} />
     case "Forward":
       return <ForwardSheet />
     case "ChangePassword":
@@ -215,6 +224,8 @@ export const SheetHost = () => {
             s?._tag === "DeleteRoom" ||
             s?._tag === "RemoveMember" ||
             s?._tag === "DeleteMessages" ||
+            s?._tag === "PinMessage" ||
+            s?._tag === "UnpinAll" ||
             s?._tag === "EditContact" ||
             s?._tag === "ConfirmRemoveContact" ||
             s?._tag === "ConfirmBlock") &&

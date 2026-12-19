@@ -1,6 +1,7 @@
 import type { HomeRow, LiveEvent, Message, Person, ThreadSummary } from "@nawah/contracts"
 import { applyFeedPost, applyFeedPrefs, markChannelRead, removeChannel, upsertChannel } from "./channels.ts"
 import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
+import { refreshPinned } from "./pins.ts"
 import { type GroupView, groupOfConversation, type Store, upsertHomeRow, upsertMessage } from "./store.ts"
 
 /** What the reducer needs to know about the screen. */
@@ -128,6 +129,7 @@ const forgetConversation = (store: Store, conversationId: string): Store => {
     conversations: without(store.conversations, (k) => k === conversationId),
     messages: without(store.messages, (k) => k === conversationId),
     threadLists: without(store.threadLists, (k) => k === conversationId),
+    pins: without(store.pins, (k) => k === conversationId || roots.has(k)),
     threads: without(store.threads, gone),
     threadUnread: without(store.threadUnread, gone),
     threadSubscribed: without(store.threadSubscribed, gone),
@@ -195,7 +197,7 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     (loaded?.some((m) => m.id === message.id) ?? false) ||
     Object.values(store.threads).some((list) => list.some((m) => m.id === message.id))
 
-  let next: Store = store
+  let next: Store = refreshPinned(store, message)
   if (!message.streaming && store.todos[message.id]) {
     const { [message.id]: _, ...todos } = store.todos
     next = { ...next, todos }
@@ -210,8 +212,16 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     }
     const state = botThreadState(message)
     if (state !== undefined) next = withBotThread(next, message.threadRootId, state)
-    // Someone else's new reply: the thread is unread for me until I open it.
-    if (!wasKnown && !sameId(message.authorId, meId) && message.kind !== "bot-step")
+    // Someone else's new reply: the thread is unread for me until I open it. A fresh reply is never pinned and has no
+    // reactions yet, so one that is or has is an old reply the server republished.
+    if (
+      !wasKnown &&
+      !sameId(message.authorId, meId) &&
+      message.kind !== "bot-step" &&
+      message.kind !== "system" &&
+      message.pinnedAt === null &&
+      message.reactions.length === 0
+    )
       next = { ...next, threadUnread: { ...next.threadUnread, [message.threadRootId]: true } }
   } else {
     next = applyThreadRoot(next, message)
@@ -231,6 +241,8 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     !sameId(message.authorId, meId) &&
     conversationId !== ctx.openConversationId &&
     message.kind !== "bot-step" &&
+    // Group notices (a pin, a join) are never unread, as on the server.
+    message.kind !== "system" &&
     message.deletedAt === null &&
     message.editedAt === null &&
     // A room not opened this session has no known seq; a fresh message never has replies

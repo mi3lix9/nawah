@@ -172,6 +172,7 @@ export const toggleThreads = (conversationId: string) =>
       ? { threadsPanel: null }
       : {
           threadsPanel: { conversationId, closed: false, query: "" },
+          pinsPanel: null,
           membersPeek: false,
           memberCard: null,
           ...(process.env.ONE_PLATFORM === "web" ? { threadRootId: null, threadRename: null } : {}),
