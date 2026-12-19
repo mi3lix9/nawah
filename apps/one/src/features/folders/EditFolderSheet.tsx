@@ -11,6 +11,7 @@ import {
   moveItem,
   pushRecent,
   toggleRef,
+  topicLabel,
 } from "@nawah/client"
 import {
   type ChatRef,
@@ -25,7 +26,8 @@ import { useState } from "react"
 import { openSheet, type Sheet, setUi, useUi } from "../../app/ui.ts"
 import { type AllKey, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { AlertDialog, Button, cn, Icon, type IconName, Popover, SearchField } from "../../ui/index.ts"
+import { AlertDialog, Button, cn, Icon, type IconName, Popover, SearchField, Switch } from "../../ui/index.ts"
+import { ChannelAvatar } from "../shell/avatars.tsx"
 import { EmojiPicker } from "../conversation/composer/EmojiPicker.tsx"
 import { SettingsGroup, SettingsRow } from "../settings/parts.tsx"
 import { useFolderActions } from "./actions.ts"
@@ -39,11 +41,75 @@ const TYPES: ReadonlyArray<readonly [keyof FolderTypes, AllKey, IconName]> = [
   ["nonContacts", "folders.type.nonContacts", "userPlus"],
   ["groups", "folders.type.groups", "users"],
   ["bots", "folders.type.bots", "bot"],
+  ["channels", "folders.type.channels", "megaphone"],
 ]
 const RULES: ReadonlyArray<readonly ["excludeRead" | "excludeMuted", AllKey, IconName]> = [
   ["excludeRead", "folders.rule.read", "checkCheck"],
   ["excludeMuted", "folders.rule.muted", "bellOff"],
 ]
+
+/** Channels picked one by one: whole, or only some topics (a folder with channels is a Feed tab too). */
+const FolderChannels = ({ draft, set }: { draft: FolderDraft; set: (patch: Partial<FolderDraft>) => void }) => {
+  const { store } = useSessionState()
+  const rows = Object.values(store.channels).filter((r) => r.membership !== null)
+  const pick = (channelId: string, topicIds: ReadonlyArray<string> | null | undefined) =>
+    set({
+      channels:
+        topicIds === undefined
+          ? draft.channels.filter((c) => c.channelId !== channelId)
+          : [...draft.channels.filter((c) => c.channelId !== channelId), { channelId: channelId as never, topicIds }],
+    })
+  return (
+    <SettingsGroup title={t("folders.channels")} hint={t("folders.channelsHint")}>
+      {rows.map((r) => {
+        const picked = draft.channels.find((c) => c.channelId === r.channel.id)
+        return (
+          <li key={r.channel.id} data-folder-channel={r.channel.id} className="flex flex-col gap-2 px-3.5 py-2.5">
+            <span className="flex items-center gap-3 text-sm">
+              <ChannelAvatar channel={r.channel} size={28} />
+              <span dir="auto" className="min-w-0 flex-1 truncate font-medium">
+                {r.channel.name}
+              </span>
+              <Switch
+                label={r.channel.name}
+                checked={picked !== undefined}
+                onCheckedChange={(on) => pick(r.channel.id, on ? null : undefined)}
+              />
+            </span>
+            {picked && r.channel.topics.length > 0 ? (
+              <span className="flex flex-wrap gap-1.5 ps-10">
+                {r.channel.topics.map((topic) => {
+                  const on = picked.topicIds === null || picked.topicIds.includes(topic.id)
+                  return (
+                    <button
+                      key={topic.id}
+                      type="button"
+                      aria-pressed={on}
+                      className={cn(
+                        "inline-flex h-7 items-center rounded-full px-2.5 text-xs font-medium",
+                        on
+                          ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                          : "bg-[var(--surface-2)] text-[var(--muted)]",
+                      )}
+                      onClick={() => {
+                        const all = r.channel.topics.map((x) => x.id)
+                        const now = picked.topicIds ?? all
+                        const next = on ? now.filter((x) => x !== topic.id) : [...now, topic.id]
+                        pick(r.channel.id, next.length === all.length ? null : next)
+                      }}
+                    >
+                      {topicLabel(topic)}
+                    </button>
+                  )
+                })}
+              </span>
+            ) : null}
+          </li>
+        )
+      })}
+    </SettingsGroup>
+  )
+}
 
 export const editFolderTitle = (s: Of<"EditFolder">) => t(s.folderId === null ? "folders.new" : "folders.editOne")
 
@@ -214,6 +280,10 @@ export const EditFolderSheet = ({ s }: { s: Of<"EditFolder"> }) => {
         ))}
         {chatRows(draft.include, "include")}
       </SettingsGroup>
+
+      {Object.keys(store.channels).length > 0 && !draft.types.channels ? (
+        <FolderChannels draft={draft} set={set} />
+      ) : null}
 
       <SettingsGroup title={t("folders.excluded")} hint={t("folders.excludedHint")}>
         <SettingsRow

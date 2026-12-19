@@ -1,5 +1,6 @@
 // Derived data for views on any platform (web, phone). Pure, no DOM.
 import {
+  type Channel,
   isMuted,
   type BotWithStatus,
   type CustomStatus,
@@ -97,6 +98,18 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
     c.members.people.forEach(person)
     c.members.bots.forEach(bot)
   }
+  // Channels: an unsigned post's author is its channel.
+  const channel = (c: Channel) =>
+    out.set(c.id, {
+      id: c.id,
+      name: c.name,
+      handle: c.handle ?? "",
+      color: colorFor(c.name),
+      bot: false,
+      photoUpdatedAt: c.photoUpdatedAt,
+    })
+  for (const view of Object.values(store.groups)) view.channelLinks.forEach((l) => channel(l.channel))
+  for (const row of [...Object.values(store.channelPeeks), ...Object.values(store.channels)]) channel(row.channel)
   // Last, so my own and my Bots' latest names and photos win over older copies in rows.
   store.bots.forEach(bot)
   if (store.me) person(store.me)

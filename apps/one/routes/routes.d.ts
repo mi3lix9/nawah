@@ -8,15 +8,21 @@ declare module 'one' {
     export interface __routes<T extends string = string> extends Record<string, unknown> {
       StaticRoutes:
         | `/(tabs)/contacts`
+        | `/(tabs)/feed`
         | `/(tabs)/settings`
         | `/(tabs)`
         | `/`
         | `/contacts`
+        | `/feed`
         | `/kit`
         | `/me`
         | `/settings`
       DynamicRoutes:
         | `/c/${OneRouter.SingleRoutePart<T>}`
+        | `/ch/${OneRouter.SingleRoutePart<T>}`
+        | `/cj/${OneRouter.SingleRoutePart<T>}`
+        | `/feed/${OneRouter.SingleRoutePart<T>}`
+        | `/g/${OneRouter.SingleRoutePart<T>}/ch/${OneRouter.SingleRoutePart<T>}`
         | `/g/${OneRouter.SingleRoutePart<T>}/r/${OneRouter.SingleRoutePart<T>}`
         | `/g/${OneRouter.SingleRoutePart<T>}`
         | `/join/${OneRouter.SingleRoutePart<T>}`
@@ -24,6 +30,10 @@ declare module 'one' {
         | `/t/${OneRouter.SingleRoutePart<T>}`
       DynamicRouteTemplate:
         | `/c/[conversationId]`
+        | `/ch/[channelId]`
+        | `/cj/[code]`
+        | `/feed/[channelId]`
+        | `/g/[groupId]/ch/[channelId]`
         | `/g/[groupId]/r/[roomId]`
         | `/g/[groupId]`
         | `/join/[code]`
@@ -32,7 +42,11 @@ declare module 'one' {
       IsTyped: true
       RouteTypes: {
         "/c/[conversationId]": RouteInfo<{ "conversationId": string }, "/c/[conversationId]">
+        "/ch/[channelId]": RouteInfo<{ "channelId": string }, "/ch/[channelId]">
+        "/cj/[code]": RouteInfo<{ "code": string }, "/cj/[code]">
+        "/feed/[channelId]": RouteInfo<{ "channelId": string }, "/feed/[channelId]">
         "/g/[groupId]": RouteInfo<{ "groupId": string }, "/g/[groupId]">
+        "/g/[groupId]/ch/[channelId]": RouteInfo<{ "groupId": string; "channelId": string }, "/g/[groupId]/ch/[channelId]">
         "/g/[groupId]/r/[roomId]": RouteInfo<{ "groupId": string; "roomId": string }, "/g/[groupId]/r/[roomId]">
         "/join/[code]": RouteInfo<{ "code": string }, "/join/[code]">
         "/settings/[page]": RouteInfo<{ "page": string }, "/settings/[page]">

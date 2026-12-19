@@ -13,6 +13,7 @@ import { SheetHost } from "../features/group/SheetHost.tsx"
 import { SettingsNav } from "../features/settings/SettingsNav.tsx"
 import { ContactsList } from "../features/shell/ContactsList.tsx"
 import { HomeList, RAIL_WIDTH, TabBar, tabOf } from "../features/shell/HomeList.tsx"
+import { FeedList } from "../features/channels/Feed.tsx"
 import { useListShortcut } from "../features/shell/platform.ts"
 import { RoomsSidebar } from "../features/shell/RoomsSidebar.tsx"
 import { toggleSidebar } from "../features/shell/SidebarToggle.tsx"
@@ -36,6 +37,7 @@ const mobilePane = (route: AppRoute, multiRoom: boolean, thread: boolean, botThr
   if (thread) return "thread"
   switch (route._tag) {
     case "Home":
+    case "Feed":
       return "list"
     case "Group":
       return multiRoom ? "rooms" : "main"
@@ -71,13 +73,19 @@ export const Shell = ({ children }: { children: ReactNode }) => {
   // Closed (desktop): the chat list narrows to its rail of photos; the width animates either way. Contacts and
   // Settings always show open.
   const rail = !mobile && !listOpen && tab === "chats"
-  const plainPage = ["Settings", "SettingsPage", "Me", "Join"].includes(route._tag)
+  const plainPage = ["Settings", "SettingsPage", "Me", "Join", "ChannelInvite"].includes(route._tag)
 
   const listPanes = (
     <>
       <aside
         aria-label={
-          tab === "contacts" ? t("contacts.title") : tab === "settings" ? t("tabs.settings") : t("tabs.chats")
+          tab === "contacts"
+            ? t("contacts.title")
+            : tab === "settings"
+              ? t("tabs.settings")
+              : tab === "feed"
+                ? t("feed.title")
+                : t("tabs.chats")
         }
         data-pane="list"
         data-rail={rail ? "" : undefined}
@@ -89,7 +97,15 @@ export const Shell = ({ children }: { children: ReactNode }) => {
       >
         {/* Laid out at the open width, so nothing reflows while the pane animates; the pane clips it. */}
         <div className="flex min-h-0 flex-1 flex-col" style={mobile ? undefined : { width: listWidth }}>
-          {tab === "settings" ? <SettingsNav /> : tab === "contacts" ? <ContactsList /> : <HomeList rail={rail} />}
+          {tab === "settings" ? (
+            <SettingsNav />
+          ) : tab === "contacts" ? (
+            <ContactsList />
+          ) : tab === "feed" ? (
+            <FeedList />
+          ) : (
+            <HomeList rail={rail} />
+          )}
           <TabBar rail={rail} />
         </div>
       </aside>

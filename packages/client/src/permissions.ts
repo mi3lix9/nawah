@@ -1,6 +1,7 @@
 // What I may do, for views on any platform (web, One, phone). Pure, no DOM. The server decides; a client only
 // hides or disables a control from these and never works permissions out itself.
-import type { Permission, PermissionSet } from "@nawah/contracts"
+import { isChannelAdmin, type Permission, type PermissionSet } from "@nawah/contracts"
+import { channelOfConversation } from "./channels.ts"
 import { ATTACH_TABS, type AttachTab } from "./attach.ts"
 import type { Store } from "./store.ts"
 
@@ -28,6 +29,12 @@ export const myRoomPermissions = (store: Store, roomId: string): PermissionSet =
  * was). A room's conversation not loaded in any Group answers an empty set.
  */
 export const myConversationPermissions = (store: Store, conversationId: string): PermissionSet | null => {
+  // A channel: its admins do everything; others react and, with comments on, comment (threads on posts).
+  const channel = channelOfConversation(store, conversationId)
+  if (channel) {
+    if (isChannelAdmin(store.channels[channel.id]?.membership?.role)) return null
+    return channel.comments ? ["React", "SendInThreads", "CreateThreads", "AttachMedia"] : ["React"]
+  }
   const conv = store.conversations[conversationId]?.conversation
   for (const view of Object.values(store.groups)) {
     const room = view.rooms.find((r) => r.room.conversationId === conversationId)

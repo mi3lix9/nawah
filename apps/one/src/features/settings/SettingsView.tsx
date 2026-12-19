@@ -15,6 +15,7 @@ import { ProfilePage } from "./ProfilePage.tsx"
 import { shownOf, titleOf } from "./SettingsNav.tsx"
 import { ThemePage } from "./ThemePage.tsx"
 import { FoldersPage } from "../folders/FoldersPage.tsx"
+import { FeedSettingsPage } from "../channels/FeedSettings.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 
@@ -22,6 +23,7 @@ const web = process.env.ONE_PLATFORM === "web"
 const ABOUT: Partial<Record<SettingsPage, AllKey>> = {
   chat: "aboutChat",
   folders: "folders.about",
+  feed: "feed.about",
   language: "aboutLanguage",
   computers: "aboutComputers",
   bots: "aboutBots",
@@ -72,6 +74,8 @@ export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
           <ThemePage />
         ) : shown === "folders" ? (
           <FoldersPage />
+        ) : shown === "feed" ? (
+          <FeedSettingsPage />
         ) : shown === "language" ? (
           <LanguagePage />
         ) : shown === "computers" ? (

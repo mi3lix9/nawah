@@ -1,6 +1,6 @@
-// Native tabs: Chats (the home list), Contacts and Settings, as the web phone's bottom bar. Icons are the kit's paths, drawn
+// Native tabs: Chats (the home list), Feed (once I subscribe to a channel, per Settings › Feed), Contacts and Settings, as the web phone's bottom bar. Icons are the kit's paths, drawn
 // as SVG (the tab bar tints their shape). The Chats header has New (Chat, Group or Bot); Android's is the page's own.
-import { unreadConversations } from "@nawah/client"
+import { feedTabShown, unreadConversations } from "@nawah/client"
 import { paths, type IconName } from "@nawah/ui/iconPaths"
 import { Stack, Tabs, usePathname } from "one"
 import { setUi } from "../../src/app/ui.ts"
@@ -33,20 +33,28 @@ export default function TabsLayout() {
   const path = usePathname()
   const settings = path.startsWith("/settings")
   const contacts = path.startsWith("/contacts")
-  const unread = unreadConversations(useSessionState().store)
+  const feed = path.startsWith("/feed")
+  const { store } = useSessionState()
+  const unread = unreadConversations(store)
   return (
     <>
       {/* Android: Chats draws its own top bar (title, New as an icon); a native toolbar action there is ALL-CAPS text. */}
       <Stack.Screen
         options={{
-          title: settings ? t("tabs.settings") : contacts ? t("contacts.title") : t("tabs.chats"),
+          title: settings
+            ? t("tabs.settings")
+            : contacts
+              ? t("contacts.title")
+              : feed
+                ? t("feed.title")
+                : t("tabs.chats"),
           headerShown: settings || !android,
         }}
       >
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button
             icon="square.and.pencil"
-            hidden={settings || contacts || android}
+            hidden={settings || contacts || feed || android}
             onClick={() => setUi({ newOpen: true })}
           >
             {t("newChat")}
@@ -60,6 +68,14 @@ export default function TabsLayout() {
             title: t("tabs.chats"),
             tabBarIcon: tabIcon("chat"),
             ...(unread > 0 ? { tabBarBadge: unread } : {}),
+          }}
+        />
+        <Tabs.Screen
+          name="feed"
+          options={{
+            title: t("feed.title"),
+            tabBarIcon: tabIcon("megaphone"),
+            ...(feedTabShown(store) ? {} : { href: null }),
           }}
         />
         <Tabs.Screen name="contacts" options={{ title: t("contacts.title"), tabBarIcon: tabIcon("contacts") }} />

@@ -2,7 +2,7 @@
 // while there is none (or it hasn't loaded). Photos load once per `photoKey` into a page-wide cache, as data URLs
 // (object URLs are web-only).
 import type { Who } from "@nawah/client"
-import type { Bot, Group, Person } from "@nawah/contracts"
+import type { Bot, Channel, Group, Person } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
 import { useEffect, useSyncExternalStore } from "react"
 import { useSession } from "../../session/provider.tsx"
@@ -29,7 +29,9 @@ export const usePhoto = (x: Photoed, group = false): string | null => {
     void (
       group
         ? session.call("groups.photo", { groupId: x.id as never })
-        : session.call("accounts.photo", { memberId: x.id as never })
+        : x.id.startsWith("ch_")
+          ? session.call("channels.photo", { channelId: x.id as never })
+          : session.call("accounts.photo", { memberId: x.id as never })
     )
       .then((p) => `data:${p.contentType};base64,${p.data}`)
       .catch(() => "")
@@ -82,4 +84,28 @@ export const BotAvatar = ({ bot, ...o }: { bot: Pick<Bot, "id" | "displayName" |
 /** Anyone in the member directory (a message's author, an Inbox actor, a mention). */
 export const WhoAvatar = ({ who, ...o }: { who: Who } & Extra) => (
   <Avatar name={who.name} color={who.color} bot={who.bot} photo={usePhoto(who)} {...o} />
+)
+
+/** A channel's photo or initials; `badge` adds the small 📢 on the photo (a channel row among chats). */
+export const ChannelAvatar = ({
+  channel,
+  size,
+  badge,
+}: {
+  channel: Pick<Channel, "id" | "name" | "photoUpdatedAt">
+  size: number
+  badge?: boolean
+}) => (
+  <span className="relative inline-flex shrink-0">
+    <Avatar name={channel.name} color={colorFor(channel.name)} size={size} photo={usePhoto(channel)} />
+    {badge ? (
+      <span
+        aria-hidden="true"
+        data-channel-badge=""
+        className="absolute -end-1 -bottom-1 flex h-[18px] w-[18px] items-center justify-center rounded-full bg-[var(--bg)] text-[11px] leading-none shadow-xs ring-1 ring-[var(--rule)]"
+      >
+        📢
+      </span>
+    ) : null}
+  </span>
 )

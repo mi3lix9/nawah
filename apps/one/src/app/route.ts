@@ -9,6 +9,8 @@ export const SETTINGS_PAGES = [
   "chat",
   /** Settings › Chat folders. */
   "folders",
+  /** Settings › Feed: the Feed tab, where new channels go, the view, mark read on scroll. */
+  "feed",
   "language",
   "computers",
   "bots",
@@ -38,6 +40,15 @@ export type AppRoute =
   | { readonly _tag: "Group"; readonly groupId: string }
   | { readonly _tag: "Room"; readonly groupId: string; readonly roomId: string }
   | { readonly _tag: "Thread"; readonly rootId: string }
+  /** The Feed tab: the sidebar lists Feed sources, the main pane the stream (all posts, or a folder's). */
+  | { readonly _tag: "Feed" }
+  /** The stream on its own (a phone opens it from the Feed list). */
+  | { readonly _tag: "FeedPosts" }
+  /** A channel. `from`: the tab it opened from (Chats or Feed), or the Group it's linked into. */
+  | { readonly _tag: "Channel"; readonly channelId: string; readonly from: "chats" | "feed" }
+  | { readonly _tag: "GroupChannel"; readonly groupId: string; readonly channelId: string }
+  /** A channel's invite link: its preview with Join. */
+  | { readonly _tag: "ChannelInvite"; readonly code: string }
   /** The Contacts tab: the sidebar lists my contacts (native: its own tab). */
   | { readonly _tag: "Contacts" }
   | { readonly _tag: "Settings" }
@@ -55,6 +66,12 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "g" && b && p.length === 2) return { _tag: "Group", groupId: b }
   if (a === "g" && b && c === "r" && d && p.length === 4) return { _tag: "Room", groupId: b, roomId: d }
   if (a === "t" && b && p.length === 2) return { _tag: "Thread", rootId: b }
+  if (a === "g" && b && c === "ch" && d && p.length === 4) return { _tag: "GroupChannel", groupId: b, channelId: d }
+  if (a === "feed" && p.length === 1) return { _tag: "Feed" }
+  if (a === "feed" && b === "posts" && p.length === 2) return { _tag: "FeedPosts" }
+  if (a === "feed" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "feed" }
+  if (a === "ch" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "chats" }
+  if (a === "cj" && b && p.length === 2) return { _tag: "ChannelInvite", code: b }
   if (a === "contacts" && p.length === 1) return { _tag: "Contacts" }
   if (a === "settings" && p.length === 1) return { _tag: "Settings" }
   if (a === "settings" && p.length === 2 && SETTINGS_PAGES.includes(b as SettingsPage))
@@ -72,6 +89,12 @@ export const roomHref = (groupId: string, roomId: string) => `/g/${seg(groupId)}
 export const threadHref = (rootId: string) => `/t/${seg(rootId)}`
 export const settingsHref = (page?: SettingsPage) => (page ? `/settings/${page}` : "/settings")
 export const contactsHref = "/contacts"
+export const feedHref = "/feed"
+/** A channel, opened from Chats (`/ch/…`) or the Feed (`/feed/…`). */
+export const channelHref = (channelId: string, from: "chats" | "feed" = "chats") =>
+  from === "feed" ? `/feed/${seg(channelId)}` : `/ch/${seg(channelId)}`
+export const groupChannelHref = (groupId: string, channelId: string) => `/g/${seg(groupId)}/ch/${seg(channelId)}`
+export const channelInviteHref = (code: string) => `/cj/${seg(code)}`
 export const joinHref = (code: string) => `/join/${seg(code)}`
 
 /** Settings, Settings › a page, or the old /me; null elsewhere. `page` is null on the bare list. */

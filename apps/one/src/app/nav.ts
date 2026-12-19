@@ -42,6 +42,10 @@ export const openConversationId = (route: AppRoute, store: Store, mobile: boolea
 
 /** The open Group, when it has 2+ rooms (it then shows its rooms list). */
 export const multiRoomGroup = (route: AppRoute, store: Store) => {
-  const group = route._tag === "Group" || route._tag === "Room" ? store.groups[route.groupId] : undefined
-  return group !== undefined && orderedRooms(group).length > 1 ? group : undefined
+  const group =
+    route._tag === "Group" || route._tag === "Room" || route._tag === "GroupChannel"
+      ? store.groups[route.groupId]
+      : undefined
+  // A linked channel shows as one more room (📢).
+  return group !== undefined && orderedRooms(group).length + group.channelLinks.length > 1 ? group : undefined
 }

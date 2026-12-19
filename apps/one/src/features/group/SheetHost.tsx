@@ -25,6 +25,7 @@ import {
 } from "../privacy/PrivacySheets.tsx"
 import { EditFolderSheet, editFolderTitle } from "../folders/EditFolderSheet.tsx"
 import { GroupSettings } from "./GroupSettings.tsx"
+import { ChannelSheetBody, channelSheetTitle } from "../channels/sheets.tsx"
 import {
   AddMembers,
   AddRoom,
@@ -88,6 +89,8 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return t("members.remove")
     case "BotSettings":
       return t("title.botSettings")
+    default:
+      return channelSheetTitle(s) ?? ""
   }
 }
 
@@ -141,6 +144,8 @@ const Body = ({ s }: { s: SheetT }) => {
       return <AddRoom s={s} />
     case "GroupSettings":
       return <GroupSettings key={s.groupId} groupId={s.groupId} tab={s.tab} />
+    default:
+      return <ChannelSheetBody s={s} />
   }
 }
 
@@ -218,6 +223,15 @@ export const SheetHost = () => {
             "md:max-w-[440px]",
           s?._tag === "NewPost" && "md:max-w-[520px]",
           s?._tag === "EditFolder" && "md:max-w-[480px]",
+          (s?._tag === "NewChannel" ||
+            s?._tag === "FindChannel" ||
+            s?._tag === "ShowIn" ||
+            s?._tag === "FollowTopics" ||
+            s?._tag === "ManageTopics" ||
+            s?._tag === "MovePost" ||
+            s?._tag === "LinkChannel" ||
+            s?._tag === "ChannelSettings") &&
+            "md:max-w-[480px]",
           s?._tag === "Profile" && "md:max-w-[420px]",
           s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)]",
           s?._tag === "GroupSettings" && "md:h-[min(720px,85vh)] md:w-[min(720px,calc(100vw-48px))]",
