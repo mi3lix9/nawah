@@ -92,10 +92,17 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
             />
           ) : (
             // The room's title opens its settings (admins) or the Group's (members), Telegram-style.
-            <button
-              type="button"
+            <ChatTitle
+              avatar={
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--muted)]">
+                  <RoomGlyph icon={room?.icon ?? null} size={20} />
+                </span>
+              }
+              name={room?.name ?? t("room")}
+              after={<ThreadCrumb name={crumb} />}
+              sub={[group?.group.name, room?.topic].filter(Boolean).join(" · ")}
+              label={room && group && can(group.myPermissions, "ManageRooms") ? t("roomSettings") : t("settings.title")}
               disabled={!group}
-              className="-my-1 -ms-1 flex min-w-0 flex-1 items-center gap-3 rounded-lg py-1 ps-1 text-start hover:bg-[var(--hover)] max-md:gap-2"
               onClick={() =>
                 group &&
                 openSheet(
@@ -104,21 +111,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
                     : { _tag: "GroupSettings", groupId: group.group.id },
                 )
               }
-            >
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--muted)]">
-                <RoomGlyph icon={room?.icon ?? null} size={20} />
-              </span>
-              <span className="min-w-0">
-                <span data-crumbs="" className="flex min-w-0 items-center gap-1 text-[17px] font-semibold">
-                  <span dir="auto" className="truncate">
-                    {room?.name ?? t("room")}
-                  </span>
-                </span>
-                <span dir="auto" className="block truncate text-xs text-[var(--muted)]">
-                  {[group?.group.name, room?.topic].filter(Boolean).join(" · ")}
-                </span>
-              </span>
-            </button>
+            />
           )
         }
         // Top bar controls, in order: Threads, Members, then Search.

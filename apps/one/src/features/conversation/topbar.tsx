@@ -6,6 +6,8 @@ import { t } from "../../i18n.ts"
 import { cn, Icon } from "../../ui/index.ts"
 import { SidebarToggle } from "../shell/SidebarToggle.tsx"
 
+export { RoomGlyph } from "../group/header.tsx"
+
 const Sep = () => (
   <span aria-hidden="true" className="shrink-0 text-[var(--muted)] rtl:-scale-x-100">
     <Icon name="chevronRight" size={16} />
@@ -23,23 +25,12 @@ export const ThreadCrumb = ({ name }: { name: string | null }) =>
     </>
   )
 
-/** A room's icon: its emoji, or # without one. */
-export const RoomGlyph = ({ icon, size = 17 }: { icon: string | null; size?: number }) =>
-  icon ? (
-    <span
-      aria-hidden="true"
-      className="inline-flex items-center justify-center leading-none"
-      style={{ width: size + 2, height: size + 2, fontSize: size }}
-    >
-      {icon}
-    </span>
-  ) : (
-    <Icon name="hash" size={size} />
-  )
-
 /**
  * The top bar over the wallpaper: Back (phone), a title capsule and an actions capsule. On a phone Back and one joined
- * title-and-actions capsule sit in a grid (auto · 1fr), so the title takes what's left and nothing overlaps.
+ * title-and-actions capsule sit in a grid (auto · 1fr), so the title takes what's left and nothing overlaps. On desktop
+ * the title capsule takes the room the actions leave, at least a third of the bar however short the name (pinned
+ * messages will sit there). A
+ * `ChatTitle` fills its capsule edge to edge, so the whole capsule is the button.
  */
 export const TopBar = ({
   back,
@@ -69,7 +60,7 @@ export const TopBar = ({
     <div data-bar="" className="glass-pill flex min-w-0 items-center md:contents">
       <div
         data-title=""
-        className="glass-pill flex min-w-0 items-center gap-3 pe-5 max-md:flex-1 max-md:gap-2 max-md:pe-2"
+        className="glass-pill flex min-w-0 items-center gap-3 pe-5 has-[>[data-chat-title]]:p-0 flex-1 max-md:gap-2 max-md:pe-2 md:min-w-1/3"
       >
         {title}
       </div>
@@ -102,8 +93,8 @@ export const BackPill = ({ href = homeHref }: { href?: string }) => (
 )
 
 /**
- * Who the chat is with, the same in every top bar (DM, Group, Bot): photo, name, one line under it. The whole title is
- * one button (Telegram): it opens the profile, or the settings of a Group or Bot of mine.
+ * Who the chat is with, the same in every header (DM, Group, room, Bot): photo, name, one line under it. The whole title
+ * is one button (Telegram), filling its capsule or row: it opens the profile, or the settings of a Group, room or Bot.
  */
 export const ChatTitle = (o: {
   avatar: ReactNode
@@ -115,17 +106,23 @@ export const ChatTitle = (o: {
   live?: boolean
   label: string
   onClick: () => void
+  disabled?: boolean
+  className?: string
 }) => (
   <button
     type="button"
     aria-label={`${o.name}, ${o.label}`}
     data-chat-title=""
-    className="-my-1 -ms-1 flex min-w-0 flex-1 items-center gap-3 rounded-full py-1 ps-1 pe-2 text-start hover:bg-[var(--hover)]"
+    disabled={o.disabled}
+    className={cn(
+      "flex min-w-0 flex-1 cursor-pointer items-center gap-3 self-stretch rounded-full p-1 pe-5 text-start disabled:cursor-default max-md:gap-2 max-md:pe-2",
+      o.className,
+    )}
     onClick={o.onClick}
   >
     {o.avatar}
     <span className="min-w-0 flex-1">
-      <span className="flex min-w-0 items-center gap-1.5 text-[17px] font-semibold">
+      <span data-crumbs="" className="flex min-w-0 items-center gap-1.5 text-[17px] font-semibold">
         <span dir="auto" className="truncate">
           {o.name}
         </span>
