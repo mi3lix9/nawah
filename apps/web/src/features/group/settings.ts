@@ -1,5 +1,5 @@
 import { RoomGlyph } from "./header.ts"
-import { isRoomName } from "@nawah/client"
+import { isRoomName, shownName, statusWords } from "@nawah/client"
 import { isBotMember } from "@nawah/contracts"
 import { memberCount } from "../conversation/members.ts"
 import { BotBadge, Button, dirOf, Icon, type IconName, locale, Menu, MenuItem } from "@nawah/ui"
@@ -8,7 +8,7 @@ import { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type GroupTab, type Model, type Sheet } from "../../app/model.ts"
 import { roomHref } from "../../app/route.ts"
-import { botDot, botStateWords, orderedRooms, presenceOf, presenceWords } from "../../app/select.ts"
+import { botDot, botStateWords, orderedRooms, presenceOf } from "../../app/select.ts"
 import { SettingsGroup, SettingsRow } from "../settings/list.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar, PhotoError, PhotoMenu } from "./photo.ts"
 import { t } from "../../i18n.ts"
@@ -78,7 +78,7 @@ const Members = (h: H, model: Model, s: S) => {
   const q = (s.query ?? "").trim().toLowerCase()
   if (!s.members)
     return h.p.attr("role", "status").class("px-3 text-sm text-[var(--muted)]").children(t("common.loading"))
-  const people = s.members.people.filter((p) => matches(q, p.person.displayName, p.person.handle))
+  const people = s.members.people.filter((p) => matches(q, shownName(p.person), p.person.handle))
   const bots = s.members.bots.filter((b) => matches(q, b.bot.displayName, b.bot.handle))
   return [
     h.label
@@ -106,12 +106,12 @@ const Members = (h: H, model: Model, s: S) => {
           ...people.map((p) =>
             SettingsRow(h, {
               key: p.person.id,
-              ariaLabel: p.person.displayName,
+              ariaLabel: shownName(p.person),
               lead: PersonAvatar(h, model, p.person, { size: 36, dot: presenceOf(model.store, p) }),
-              label: h.span.attr("dir", "auto").class("font-medium").children(p.person.displayName),
+              label: h.span.attr("dir", "auto").class("font-medium").children(shownName(p.person)),
               sub: [
                 h.span.attr("dir", "ltr").children(`@${p.person.handle}`),
-                ` · ${presenceWords(presenceOf(model.store, p))}`,
+                ` · ${statusWords(model.store, p, Date.now())}`,
               ],
               trailing: RoleTag(h, roleOf(p.person.id)),
             }),

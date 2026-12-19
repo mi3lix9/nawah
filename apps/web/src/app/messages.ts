@@ -18,6 +18,8 @@ import {
   MessageReceipt,
   Person,
   PersonWithStatus,
+  PrivacyBase,
+  PrivacyKey,
   PrivacySettings,
   ReplyIn,
   Room,
@@ -413,7 +415,8 @@ const NewMessages = {
   ChangedNewGroupName: { value: Schema.String },
   ChangedNewRoomName: { value: Schema.String },
   SubmittedGroup: {},
-  OpenedGroup: { groupId: Schema.String },
+  /** `skipped`: how many people a new Group couldn't add (their "Groups" privacy rule). */
+  OpenedGroup: { groupId: Schema.String, skipped: Schema.optionalKey(Schema.Number) },
   ChangedBotField: {
     field: Schema.Literals(["connectorId", "projectId", "handle", "displayName", "replyIn", "runtimeMode", "model"]),
     value: Schema.String,
@@ -486,6 +489,43 @@ const ContentMessages = {
   ToggledZoom: {},
 }
 
+// Contacts, privacy and blocking (SPEC permissions §B). None of these push live events: each answer is applied here.
+const PrivacyMessages = {
+  LoadedContacts: { people: Schema.Array(PersonWithStatus) },
+  ChangedContactsQuery: { value: Schema.String },
+  /** Add to contacts, or Edit contact: the name dialog. */
+  ClickedEditContact: { personId: Schema.String },
+  ChangedContactName: { value: Schema.String },
+  SubmittedContact: {},
+  SavedContact: { people: Schema.Array(PersonWithStatus), added: Schema.Boolean },
+  ClickedRemoveContact: { personId: Schema.String },
+  ConfirmedRemoveContact: {},
+  RemovedContact: { personId: Schema.String, name: Schema.String },
+  /** Block or Unblock on a profile, in Blocked people, or in a blocked Chat; always confirmed first. */
+  ClickedBlock: { personId: Schema.String, block: Schema.Boolean },
+  ConfirmedBlock: {},
+  Blocked: { people: Schema.Array(PersonWithStatus), name: Schema.NullOr(Schema.String) },
+  Unblocked: { personId: Schema.String, name: Schema.String },
+  LoadedBlocked: { people: Schema.Array(PersonWithStatus) },
+  PickedPrivacyBase: { key: PrivacyKey, base: PrivacyBase },
+  ClickedRemoveException: { key: PrivacyKey, list: Schema.Literals(["allow", "deny"]), personId: Schema.String },
+  ToggledReadReceipts: {},
+  SavedPrivacy: { settings: PrivacySettings },
+  /** Opens the person picker for a rule's list, Blocked people, or a new Contact. */
+  ClickedPickPeople: {
+    target: Schema.Literals(["allow", "deny", "block", "contact"]),
+    key: Schema.NullOr(PrivacyKey),
+  },
+  ChangedPickerQuery: { value: Schema.String },
+  FoundPickerPeople: { query: Schema.String, people: Schema.Array(PersonWithStatus) },
+  ToggledPickedPerson: { personId: Schema.String },
+  SubmittedPicker: {},
+  /** Show (or hide again) one message from a blocked person. */
+  ToggledBlockedMessage: { messageId: Schema.String },
+  /** The toast's Invite link: a new Group couldn't add some people. */
+  ClickedToastInvite: { groupId: Schema.String },
+}
+
 const JoinMessages = {
   LoadedInvite: { preview: InvitePreview },
   FailedInvite: { reason: Schema.String },
@@ -502,6 +542,7 @@ export const Message = UiSchema.TaggedEnum({
   ...MeMessages,
   ...NewMessages,
   ...JoinMessages,
+  ...PrivacyMessages,
   ...ContentMessages,
 })
 export type Message = typeof Message.Type

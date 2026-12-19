@@ -246,6 +246,19 @@ export const view = (h: H, model: Model) => {
       : null,
     SheetView(h, model),
     NewDialog(h, model),
-    model.ui.toast ? Toast(h, { text: model.ui.toast.text, onClose: Message.ClickedDismissToast() }) : null,
+    model.ui.toast
+      ? Toast(h, {
+          text: model.ui.toast.text,
+          onClose: Message.ClickedDismissToast(),
+          ...(model.ui.toast.invite
+            ? {
+                action: {
+                  label: t("group.inviteLink"),
+                  on: Message.ClickedToastInvite({ groupId: model.ui.toast.invite }),
+                },
+              }
+            : {}),
+        })
+      : null,
   )
 }

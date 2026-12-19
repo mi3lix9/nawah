@@ -54,7 +54,8 @@ describe("Settings: sections and pages", () => {
         ["chat", "Chat"],
         ["computers", "My computers"],
         ["bots", "My Bots"],
-        ["security", "Security"],
+        ["contacts", "Contacts"],
+        ["security", "Privacy and Security"],
       ] as const)
         s.expect(Locator.inside(nav, link(title))).toHaveAttribute("href", settingsHref(p))
       // The account card is the one way to Profile: no second "Profile" row.
@@ -75,9 +76,9 @@ describe("Settings: sections and pages", () => {
       s.expect(Locator.inside(Locator.attr("data-pane", "rooms"), nav)).toExist()
       s.given(signedIn(page("security")))
       s.expect(shows).toHaveAttribute("data-show", "main")
-      s.expect(Locator.inside(Locator.attr("data-pane", "main"), region("Security"))).toExist()
+      s.expect(Locator.inside(Locator.attr("data-pane", "main"), region("Privacy and Security"))).toExist()
       s.expect(link("Back to Settings")).toHaveAttribute("href", AppRoute.Settings.href())
-      s.expect(Locator.inside(nav, link("Security"))).toHaveAttribute("aria-current", "page")
+      s.expect(Locator.inside(nav, link("Privacy and Security"))).toHaveAttribute("aria-current", "page")
     }),
   )
 
@@ -96,7 +97,9 @@ describe("Settings: sections and pages", () => {
         .send(Message.ChangedRoute({ route }))
     go(AppRoute.Me()).expectExact(C.LoadMePage)
     go(page("chat")).expectExact(C.LoadMePage)
-    go(page("security")).expectExact(C.LoadMePage, C.LoadSessions)
+    go(page("security")).expectExact(C.LoadMePage, C.LoadSessions, C.LoadPrivacy)
+    go(page("contacts")).expectExact(C.LoadMePage, C.LoadContacts)
+    go(page("blocked")).expectExact(C.LoadMePage, C.LoadBlocked)
   })
 })
 
@@ -436,9 +439,9 @@ describe("Settings in Arabic", () => {
         s.expect(list).toExist()
         for (const section of ["التطبيق", "البوتات", "الحساب"])
           s.expect(Locator.inside(list, region(section))).toExist()
-        for (const title of ["الملف الشخصي", "محادثة", "اللغة", "حواسيبي", "بوتاتي", "الأمان"])
+        for (const title of ["الملف الشخصي", "محادثة", "اللغة", "حواسيبي", "بوتاتي", "الخصوصية والأمان"])
           s.expect(Locator.inside(list, link(new RegExp(title)))).toExist()
-        s.expect(region("الأمان")).toExist()
+        s.expect(region("الخصوصية والأمان")).toExist()
         s.expect(HtmlLocator.role("listitem", { name: "This browser" })).toHaveText(/هذا الجهاز/)
         s.expect(button("تسجيل خروج جهاز غير معروف")).toExist()
         // A device name comes from the server and stays as it is.

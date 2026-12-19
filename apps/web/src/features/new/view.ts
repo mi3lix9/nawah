@@ -1,4 +1,5 @@
 import type { PersonWithStatus } from "@nawah/contracts"
+import { shownName } from "@nawah/client"
 import { Button, Icon, IconButton, Select, Sheet } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -40,12 +41,12 @@ const PeoplePicker = (h: H, model: Model) => {
       ? h.div.class("flex flex-wrap gap-1.5").children(
           picked.map((p) =>
             h.button
-              .attrs({ type: "button", "aria-label": t("new.removeNamed", { name: p.person.displayName }) })
+              .attrs({ type: "button", "aria-label": t("new.removeNamed", { name: shownName(p.person) }) })
               .class("inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-soft)] py-1 ps-1 pe-2 text-sm")
               .on("click", Message.ToggledPick({ person: p }))
               .children(
                 PersonAvatar(h, model, p.person, { size: 22 }),
-                h.span.attr("dir", "auto").children(p.person.displayName),
+                h.span.attr("dir", "auto").children(shownName(p.person)),
                 Icon(h, "close", 12),
               ),
           ),
@@ -83,7 +84,7 @@ const PeoplePicker = (h: H, model: Model) => {
                     h.span
                       .class("flex-1")
                       .children(
-                        h.span.attr("dir", "auto").class("font-medium").children(p.person.displayName),
+                        h.span.attr("dir", "auto").class("font-medium").children(shownName(p.person)),
                         h.span
                           .attr("dir", "ltr")
                           .class("ms-2 text-sm text-[var(--muted)]")

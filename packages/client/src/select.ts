@@ -11,6 +11,7 @@ import type {
 import { intlTag } from "@nawah/ui/i18n"
 import { colorFor, type Dot } from "@nawah/ui/names"
 import { tClient } from "./messages.ts"
+import { shownName } from "./contacts.ts"
 import { messageText } from "./html.ts"
 import { sameId } from "./live.ts"
 import type { GroupView, Store } from "./store.ts"
@@ -179,7 +180,10 @@ export const unreadInbox = (store: Store) => store.inbox.filter((i) => i.readAt 
 
 export const homeRowTitle = (row: HomeRow) => {
   if (row.type === "group") return row.group.name
-  return row.members.bots[0]?.bot.displayName ?? row.members.people[0]?.person.displayName ?? tClient("home.chat")
+  return (
+    row.members.bots[0]?.bot.displayName ??
+    (row.members.people[0] ? shownName(row.members.people[0].person) : tClient("home.chat"))
+  )
 }
 
 /** The Home row's second line and how it is shown: muted text, a warning, or live activity in the accent. */

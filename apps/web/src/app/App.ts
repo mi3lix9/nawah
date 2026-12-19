@@ -44,6 +44,21 @@ import {
 } from "@nawah/client"
 import { type ConversationView as ConversationViewT, NawahClient } from "@nawah/client"
 import {
+  contactIds,
+  dropContact,
+  isContact,
+  loadBlocked,
+  loadContacts,
+  personById,
+  privacyRule,
+  removeBlocked,
+  setContact,
+  setPrivacy,
+  shownName,
+  withExceptions,
+  withoutException,
+} from "@nawah/client"
+import {
   botFormError,
   botHandleInput,
   emptyStore,
@@ -159,8 +174,15 @@ export const routeLoads = (model: ModelT): Array<Cmd> => {
     }
     case "Settings":
     case "SettingsPage":
-    case "Me":
-      return [C.LoadMePage.make(), ...(settingsRoute(route)?.page === "security" ? [C.LoadSessions.make()] : [])]
+    case "Me": {
+      const page = settingsRoute(route)?.page ?? null
+      return [
+        C.LoadMePage.make(),
+        ...(page === "security" ? [C.LoadSessions.make(), C.LoadPrivacy.make()] : []),
+        ...(page === "contacts" ? [C.LoadContacts.make()] : []),
+        ...(page === "blocked" ? [C.LoadBlocked.make()] : []),
+      ]
+    }
     case "Join":
       return [C.PreviewInvite.make({ code: route.params.code })]
     default:
@@ -379,6 +401,12 @@ const withToast = (model: ModelT, text: string): { model: ModelT; cmds: Array<Cm
 }
 
 /** Runs `cmd` unless the action `key` is already in flight (SPEC: one Group per click). */
+/** A toast that stays until dismissed, with an Invite link button for the Group. */
+const withInviteToast = (model: ModelT, text: string, invite: string): ModelT => ({
+  ...model,
+  ui: { ...model.ui, toast: { id: (model.ui.toast?.id ?? 0) + 1, text, invite } },
+})
+
 const once = (model: ModelT, key: string, cmd: Cmd): { model: ModelT; cmds: Array<Cmd> } =>
   model.ui.busy.includes(key)
     ? { model, cmds: [] }
@@ -1448,6 +1476,7 @@ export const App = Html.component({
         q.query,
         $.model.store.me?.person.id ?? null,
         mentionGuests($.model, target.conversationId, q.query),
+        contactIds($.model.store),
       )
       if (list.length === 0) return $.model
       const i = $.model.ui.mentionIndex
@@ -2670,8 +2699,184 @@ export const App = Html.component({
       const r = once($.model, Busy.createGroup, create)
       return $.set(r.model).run(...r.cmds)
     },
-    OpenedGroup: ($, { groupId }) =>
-      $.set(done($.model, Busy.createGroup, Busy.join))
+    // ---- contacts, privacy and blocking (SPEC permissions §B) ----
+    LoadedContacts: ($, { people }) => $.evolve({ store: (s) => loadContacts(s, people, true) }),
+    ChangedContactsQuery: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, contactsQuery: value }) }),
+    ClickedEditContact: ($, { personId }) => {
+      const p = personById($.model.store, personId)
+      if (!p) return $.model
+      const adding = !isContact($.model.store, personId)
+      const name = p.person.contact?.name ?? p.person.displayName
+      return $.evolve({
+        ui: (u) => ({ ...u, memberCard: null, sheet: Sheet.EditContact({ personId, name, adding }) }),
+      })
+    },
+    ChangedContactName: ($, { value }) => {
+      const s = $.model.ui.sheet
+      return s?._tag === "EditContact" ? $.evolve({ ui: (u) => ({ ...u, sheet: { ...s, name: value } }) }) : $.model
+    },
+    SubmittedContact: ($) => {
+      const s = $.model.ui.sheet
+      if (s?._tag !== "EditContact") return $.model
+      const p = personById($.model.store, s.personId)
+      const name = s.name.trim()
+      const mine = name === "" || name === p?.person.displayName ? null : name
+      return $.evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(
+        C.SaveContact.make({ personId: s.personId, name: mine, adding: s.adding }),
+      )
+    },
+    SavedContact: ($, { people, added }) => {
+      const model = { ...$.model, store: people.reduce(setContact, $.model.store) }
+      const one = people.length === 1 ? people[0]! : null
+      if (!added || !one) return $.set(model)
+      const toast = withToast(model, t("contacts.added", { name: shownName(one.person) }))
+      return $.set(toast.model).run(...toast.cmds)
+    },
+    ClickedRemoveContact: ($, { personId }) => {
+      const p = personById($.model.store, personId)
+      return p
+        ? $.evolve({
+            ui: (u) => ({
+              ...u,
+              memberCard: null,
+              sheet: Sheet.ConfirmRemoveContact({ personId, name: shownName(p.person) }),
+            }),
+          })
+        : $.model
+    },
+    ConfirmedRemoveContact: ($) => {
+      const s = $.model.ui.sheet
+      return s?._tag === "ConfirmRemoveContact"
+        ? $.evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(
+            C.RemoveContact.make({ personId: s.personId, name: s.name }),
+          )
+        : $.model
+    },
+    RemovedContact: ($, { personId, name }) => {
+      const toast = withToast(
+        { ...$.model, store: dropContact($.model.store, personId) },
+        t("contacts.removed", { name }),
+      )
+      return $.set(toast.model).run(...toast.cmds)
+    },
+    ClickedBlock: ($, { personId, block }) => {
+      const p = personById($.model.store, personId)
+      return p
+        ? $.evolve({
+            ui: (u) => ({
+              ...u,
+              memberCard: null,
+              sheet: Sheet.ConfirmBlock({ personId, name: shownName(p.person), block }),
+            }),
+          })
+        : $.model
+    },
+    ConfirmedBlock: ($) => {
+      const s = $.model.ui.sheet
+      if (s?._tag !== "ConfirmBlock") return $.model
+      return $.evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(
+        s.block
+          ? C.Block.make({ personIds: [s.personId], name: s.name })
+          : C.Unblock.make({ personId: s.personId, name: s.name }),
+      )
+    },
+    Blocked: ($, { people, name }) => {
+      const model = { ...$.model, store: loadBlocked($.model.store, people, true) }
+      if (name === null) return $.set(model)
+      const toast = withToast(model, t("blocked.blocked", { name }))
+      return $.set(toast.model).run(...toast.cmds)
+    },
+    Unblocked: ($, { personId, name }) => {
+      const toast = withToast(
+        { ...$.model, store: removeBlocked($.model.store, personId) },
+        t("blocked.unblocked", { name }),
+      )
+      return $.set(toast.model).run(...toast.cmds)
+    },
+    LoadedBlocked: ($, { people }) => $.evolve({ store: (s) => loadBlocked(s, people, true) }),
+    PickedPrivacyBase: ($, { key, base }) => {
+      const rule = { ...privacyRule($.model.store, key), base }
+      return $.evolve({ store: (s) => setPrivacy(s, { ...s.privacy, [key]: rule }) }).run(
+        C.SetPrivacy.make({ key, rule }),
+      )
+    },
+    ClickedRemoveException: ($, { key, list, personId }) => {
+      const rule = withoutException(privacyRule($.model.store, key), list, personId)
+      return $.evolve({ store: (s) => setPrivacy(s, { ...s.privacy, [key]: rule }) }).run(
+        C.SetPrivacy.make({ key, rule }),
+      )
+    },
+    ToggledReadReceipts: ($) => {
+      const on = !$.model.store.privacy.readReceipts
+      return $.evolve({ store: (s) => setPrivacy(s, { ...s.privacy, readReceipts: on }) }).run(
+        C.SetReadReceipts.make({ on }),
+      )
+    },
+    SavedPrivacy: ($, { settings }) => $.evolve({ store: (s) => setPrivacy(s, settings) }),
+    ClickedPickPeople: ($, { target, key }) =>
+      $.evolve({
+        ui: (u) => ({ ...u, sheet: Sheet.PickPeople({ target, key, query: "", picked: [], found: [] }) }),
+      }),
+    ChangedPickerQuery: ($, { value }) => {
+      const s = $.model.ui.sheet
+      if (s?._tag !== "PickPeople") return $.model
+      const next = $.evolve({ ui: (u) => ({ ...u, sheet: { ...s, query: value } }) })
+      return value.trim().length >= 2 ? next.run(C.SearchPickerPeople.make({ query: value.trim() })) : next
+    },
+    FoundPickerPeople: ($, { query, people }) => {
+      const s = $.model.ui.sheet
+      return s?._tag === "PickPeople" && s.query.trim() === query
+        ? $.evolve({ ui: (u) => ({ ...u, sheet: { ...s, found: people } }) })
+        : $.model
+    },
+    ToggledPickedPerson: ($, { personId }) => {
+      const s = $.model.ui.sheet
+      if (s?._tag !== "PickPeople") return $.model
+      const picked = s.picked.includes(personId) ? s.picked.filter((x) => x !== personId) : [...s.picked, personId]
+      return $.evolve({ ui: (u) => ({ ...u, sheet: { ...s, picked } }) })
+    },
+    SubmittedPicker: ($) => {
+      const s = $.model.ui.sheet
+      if (s?._tag !== "PickPeople" || s.picked.length === 0) return $.model
+      const closed = $.evolve({ ui: (u) => ({ ...u, sheet: null }) })
+      switch (s.target) {
+        case "contact":
+          return closed.run(C.AddContacts.make({ personIds: s.picked }))
+        case "block": {
+          const one = s.picked.length === 1 ? personById($.model.store, s.picked[0]!) : null
+          const found = s.found.find((p) => p.person.id === s.picked[0])
+          const who = one ?? (s.picked.length === 1 ? found : null)
+          return closed.run(C.Block.make({ personIds: s.picked, name: who ? shownName(who.person) : null }))
+        }
+        default: {
+          if (!s.key) return closed
+          const rule = withExceptions(privacyRule($.model.store, s.key), s.target, s.picked)
+          const key = s.key
+          return closed
+            .evolve({ store: (st) => setPrivacy(st, { ...st.privacy, [key]: rule }) })
+            .run(C.SetPrivacy.make({ key, rule }))
+        }
+      }
+    },
+    ToggledBlockedMessage: ($, { messageId }) =>
+      $.evolve({
+        ui: (u) => ({
+          ...u,
+          shownBlocked: u.shownBlocked.includes(messageId)
+            ? u.shownBlocked.filter((x) => x !== messageId)
+            : [...u.shownBlocked, messageId],
+        }),
+      }),
+    ClickedToastInvite: ($, { groupId }) =>
+      $.evolve({ ui: (u) => ({ ...u, toast: null, sheet: Sheet.AddMembers({ groupId, invite: null }) }) }).run(
+        C.CreateInvite.make({ groupId }),
+      ),
+    OpenedGroup: ($, { groupId, skipped }) =>
+      $.set(
+        skipped
+          ? withInviteToast(done($.model, Busy.createGroup, Busy.join), t("group.skipped", { count: skipped }), groupId)
+          : done($.model, Busy.createGroup, Busy.join),
+      )
         .evolve({
           ui: (u) => ({
             ...u,

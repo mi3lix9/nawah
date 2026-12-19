@@ -1,4 +1,5 @@
 import { Button, Icon, IconButton, Sheet as SheetBox } from "@nawah/ui"
+import { confirmBody, EditContactDialog, editContactTitle, PeoplePicker, pickerTitle } from "../privacy/view.ts"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model, type Sheet } from "../../app/model.ts"
@@ -226,7 +227,18 @@ const SectionSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "SectionS
     )
 }
 
-const titleOf = (s: Sheet) =>
+const titleOf = (s: Sheet): string =>
+  s._tag === "EditContact"
+    ? editContactTitle(s)
+    : s._tag === "ConfirmRemoveContact"
+      ? t("contacts.removeName", { name: s.name })
+      : s._tag === "ConfirmBlock"
+        ? t(s.block ? "blocked.blockName" : "blocked.unblockName", { name: s.name })
+        : s._tag === "PickPeople"
+          ? pickerTitle(s)
+          : oldTitleOf(s)
+
+const oldTitleOf = (s: Sheet) =>
   s._tag === "RoomSettings"
     ? `#${s.name}`
     : s._tag === "SectionSettings"
@@ -299,6 +311,19 @@ const body = (h: H, model: Model, s: Sheet) => {
       )
     case "AddMembers":
       return AddMembers(h, model, s)
+    case "EditContact":
+      return EditContactDialog(h, model, s)
+    case "ConfirmRemoveContact":
+      return confirmBody(h, t("contacts.removeBody"), t("contacts.remove"), Message.ConfirmedRemoveContact())
+    case "ConfirmBlock":
+      return confirmBody(
+        h,
+        t(s.block ? "blocked.blockBody" : "blocked.unblockBody", { name: s.name }),
+        t(s.block ? "blocked.block" : "blocked.unblock"),
+        Message.ConfirmedBlock(),
+      )
+    case "PickPeople":
+      return PeoplePicker(h, model, s)
     case "RoomSettings":
       return RoomSettings(h, model, s)
     case "SectionSettings":
@@ -362,10 +387,13 @@ export const SheetView = (h: H, model: Model) => {
       (s?._tag === "DeleteThread" ||
         s?._tag === "DeleteRoom" ||
         s?._tag === "RemoveMember" ||
-        s?._tag === "DeleteMessages") &&
+        s?._tag === "DeleteMessages" ||
+        s?._tag === "EditContact" ||
+        s?._tag === "ConfirmRemoveContact" ||
+        s?._tag === "ConfirmBlock") &&
         "md:max-w-md",
     )
-    .class(s?._tag === "Forward" && "md:max-w-[440px]")
+    .class((s?._tag === "Forward" || s?._tag === "PickPeople") && "md:max-w-[440px]")
     .class(s?._tag === "Status" && "md:max-w-[440px]")
     .class(s?._tag === "Profile" && "md:max-w-[420px]")
     .class(s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)]")
