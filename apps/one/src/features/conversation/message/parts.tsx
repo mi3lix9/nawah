@@ -384,14 +384,18 @@ export const EditForm = ({ body, act }: { body: string; act: MessageActions }) =
   </form>
 )
 
-/** A labelled rule across the list: the day, or "2 replies" under a thread's root. */
+/** The chip on a rule, and the day floating over a list while it scrolls. Opaque: readable on any wallpaper or photo. */
+export const DayChip = ({ label }: { label: string }) => (
+  <span className="shrink-0 rounded-md whitespace-nowrap border border-[var(--rule)] bg-[var(--bg)] px-3 py-0.5 text-xs font-medium text-[var(--muted)]">
+    {label}
+  </span>
+)
+
+/** A labelled rule across the list: "2 replies" under a thread's root. */
 export const DayDivider = ({ label }: { label: string }) => (
   <li role="separator" className="flex items-center gap-3 px-4 py-3">
     <span className="h-px flex-1 bg-[var(--rule)]" />
-    {/* Opaque: the chip stays readable on any wallpaper or photo. */}
-    <span className="shrink-0 rounded-md whitespace-nowrap border border-[var(--rule)] bg-[var(--bg)] px-3 py-0.5 text-xs font-medium text-[var(--muted)]">
-      {label}
-    </span>
+    <DayChip label={label} />
     <span className="h-px flex-1 bg-[var(--rule)]" />
   </li>
 )

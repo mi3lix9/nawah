@@ -231,7 +231,7 @@ button:not(:disabled) {
 .glass-top:has(> .glass-pill) + .glass-scroll {
   margin-top: -64px;
 }
-.glass-top:has(> .glass-pill) + .glass-scroll::after {
+.glass-top:has(> .glass-pill) + .glass-scroll > .glass-scroll-body::after {
   content: "";
   flex: none;
   height: 80px;
@@ -239,7 +239,7 @@ button:not(:disabled) {
 .glass-scroll {
   margin-bottom: -76px;
 }
-.glass-scroll::before {
+.glass-scroll-body::before {
   content: "";
   flex: none;
   height: 76px;
@@ -247,15 +247,19 @@ button:not(:disabled) {
 .glass-scroll #unread-divider {
   scroll-margin-top: 88px;
 }
+/* The floating day sits just under the top bar's capsules, clear of the fade. */
+.glass-top:has(> .glass-pill) + .glass-scroll > .day-float {
+  top: 64px;
+}
 .glass-scroll ~ * {
   position: relative;
 }
 /* Messages dissolve before they reach the composer (and, under capsules, the top bar), so none shows through the
    gaps between capsules or under the glass. At rest the spacers keep the first and last message fully clear. */
-.glass-scroll {
+.glass-scroll-body {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 84px), transparent calc(100% - 44px));
 }
-.glass-top:has(> .glass-pill) + .glass-scroll {
+.glass-top:has(> .glass-pill) + .glass-scroll > .glass-scroll-body {
   mask-image: linear-gradient(
     to bottom,
     transparent 56px,

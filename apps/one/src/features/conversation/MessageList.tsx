@@ -1,5 +1,5 @@
 // Port of MessageList (apps/web/src/features/conversation/view.ts): the rows of a conversation or a thread, with the
-// "N new messages" divider. MessageRow draws each message with its day and unread dividers and its grouping.
+// "N new messages" divider. MessageRow draws each message with its unread divider and its grouping.
 import { approvalClosed, deletedGone, pendingSummary, type Store } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import type { ReactNode } from "react"
@@ -14,6 +14,8 @@ import { MessageRow } from "./MessageRow.tsx"
 export interface Row {
   readonly key: string
   readonly node: ReactNode
+  /** A message's time: the Scroller floats its day at the top while the list scrolls. */
+  readonly at?: number
 }
 
 /** What a list shows: no closed approvals, no Bot steps (they fold under their reply), no deleted-and-gone rows. */
@@ -36,6 +38,7 @@ export const messageRows = (
     const unread = o.unread?.messageId === m.id ? o.unread.count : null
     return {
       key: m.id,
+      at: m.createdAt,
       node: (
         <MessageRow
           message={m}

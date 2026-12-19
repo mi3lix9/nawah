@@ -167,7 +167,7 @@ export const ThreadPanel = ({
         {t("common.loading")}
       </p>
     ) : full ? (
-      // A full-width Bot thread reads as one chat: one list, the day before its first message.
+      // A full-width Bot thread reads as one chat: one list.
       <Scroller
         glass
         label={t("body.messages")}
@@ -185,10 +185,9 @@ export const ThreadPanel = ({
         head={
           <>
             <ol aria-label={t("rootMessage")}>
-              {/* No `previous`: the row draws the root's day above it. */}
               <MessageRow message={root} conversationId={root.conversationId} context="root" previous={null} />
             </ol>
-            {/* "2 replies" as a chip on a rule, like the day; replies on the root's day get no second chip. */}
+            {/* "2 replies" as a chip on a rule. */}
             <ol>
               <DayDivider label={t("replies.count", { count: talk.length })} />
             </ol>
