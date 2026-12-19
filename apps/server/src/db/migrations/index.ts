@@ -26,6 +26,7 @@ import { roomOverwrites } from "./0025_room_overwrites.ts"
 import { contactsPrivacy } from "./0026_contacts_privacy.ts"
 import { botAccess } from "./0027_bot_access.ts"
 import { botRunners } from "./0028_bot_runners.ts"
+import { groupNotices } from "./0029_group_notices.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -56,4 +57,5 @@ export const migrations = {
   "0026_contacts_privacy": contactsPrivacy,
   "0027_bot_access": botAccess,
   "0028_bot_runners": botRunners,
+  "0029_group_notices": groupNotices,
 }

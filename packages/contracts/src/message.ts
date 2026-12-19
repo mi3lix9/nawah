@@ -103,3 +103,34 @@ export type ThreadSummary = typeof ThreadSummary.Type
 /** Where a page of `threads.inConversation` stops: the last thread shown. */
 export const ThreadCursor = Schema.Struct({ lastReplyAt: Millis, id: MessageId })
 export type ThreadCursor = typeof ThreadCursor.Type
+
+/**
+ * A Group notice (kind "system", ref GROUP_EVENT_REF): `body` is this as JSON, and the app writes the sentence.
+ * Never unread, never in the Inbox, no replies or reactions. Apps skip a `type` they don't know.
+ */
+export const GROUP_EVENT_REF = "group-event"
+export const GroupEvent = Schema.Union([
+  /** By an invite link. */
+  Schema.Struct({ type: Schema.Literal("joined"), member: MemberId }),
+  /** A Bot added by its owner. */
+  Schema.Struct({ type: Schema.Literal("added"), actor: MemberId, member: MemberId }),
+  Schema.Struct({ type: Schema.Literal("left"), member: MemberId }),
+  /** `actor` is left out for whoever the Group's "Show who removed someone" hides it from. */
+  Schema.Struct({
+    type: Schema.Literal("removed"),
+    member: MemberId,
+    banned: Schema.Boolean,
+    actor: Schema.optionalKey(MemberId),
+  }),
+  /** A role given (`on`) or taken; `role` is its name then. */
+  Schema.Struct({
+    type: Schema.Literal("role"),
+    actor: MemberId,
+    member: MemberId,
+    role: Schema.String,
+    on: Schema.Boolean,
+  }),
+  Schema.Struct({ type: Schema.Literal("renamed"), actor: MemberId, name: Schema.String }),
+  Schema.Struct({ type: Schema.Literal("photo"), actor: MemberId, removed: Schema.Boolean }),
+])
+export type GroupEvent = typeof GroupEvent.Type

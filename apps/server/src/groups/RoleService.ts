@@ -23,6 +23,7 @@ import { SqlClient } from "effect/sql"
 import { GroupPermissions, inGroup, requireFlag, type RoomSync } from "../permissions/GroupPermissions.ts"
 import { asMember, newId, now } from "../util.ts"
 import { GroupEvents } from "./GroupEvents.ts"
+import { GroupNotices } from "./GroupNotices.ts"
 
 interface RoleRow {
   readonly id: string
@@ -100,6 +101,7 @@ export class RoleService extends Context.Service<
       const sql = yield* SqlClient.SqlClient
       const permissions = yield* GroupPermissions
       const groupEvents = yield* GroupEvents
+      const notices = yield* GroupNotices
 
       const loadRole = Effect.fnUntraced(function* (roleId: string) {
         const [row] =
@@ -335,7 +337,7 @@ export class RoleService extends Context.Service<
         roleId: RoleId,
         on: boolean,
       ) {
-        const syncs = yield* locked(
+        const { syncs, moved, roleName } = yield* locked(
           groupId,
           Effect.gen(function* () {
             const { held, top } = yield* actor(me, groupId)
@@ -350,19 +352,27 @@ export class RoleService extends Context.Service<
             const [member] =
               yield* sql`SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id = ${memberId}`
             if (!member) return yield* new NotFound({ what: "member", id: memberId })
-            if (on)
-              yield* sql`INSERT INTO group_member_roles (group_id, member_id, role_id) VALUES (${groupId}, ${memberId}, ${roleId})
-                         ON CONFLICT DO NOTHING`
-            else
-              yield* sql`DELETE FROM group_member_roles WHERE group_id = ${groupId} AND member_id = ${memberId} AND role_id = ${roleId}`
+            const moved = on
+              ? yield* sql`INSERT INTO group_member_roles (group_id, member_id, role_id) VALUES (${groupId}, ${memberId}, ${roleId})
+                           ON CONFLICT DO NOTHING RETURNING role_id`
+              : yield* sql`DELETE FROM group_member_roles WHERE group_id = ${groupId} AND member_id = ${memberId} AND role_id = ${roleId}
+                           RETURNING role_id`
             yield* permissions.syncMemberRole(groupId, memberId).pipe(Effect.orDie)
             const out = yield* permissions.syncMember(groupId, memberId)
             yield* groupEvents.purgeInbox(out)
-            return out
+            return { syncs: out, moved: moved.length > 0, roleName: role.name }
           }),
         )
         const changed = yield* groupEvents.memberChanged(groupId, asMember(memberId))
         yield* groupEvents.afterSync(groupId, syncs)
+        if (moved)
+          yield* notices.post(groupId, {
+            type: "role",
+            actor: asMember(me),
+            member: asMember(memberId),
+            role: roleName,
+            on,
+          })
         // What they may do changed even when no room moved: their app asks `groups.get` again on this.
         if ((memberId as string).startsWith("p_"))
           yield* groupEvents.publishTo(groupId, [memberId as unknown as PersonId])

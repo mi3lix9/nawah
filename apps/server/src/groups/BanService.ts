@@ -11,6 +11,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asMember, now } from "../util.ts"
+import { GroupNotices } from "./GroupNotices.ts"
 import { GroupService } from "./GroupService.ts"
 
 export class BanService extends Context.Service<
@@ -39,6 +40,7 @@ export class BanService extends Context.Service<
       const sql = yield* SqlClient.SqlClient
       const permissions = yield* GroupPermissions
       const groups = yield* GroupService
+      const notices = yield* GroupNotices
 
       const ban = Effect.fn("BanService.ban")(function* (
         me: PersonId,
@@ -66,6 +68,7 @@ export class BanService extends Context.Service<
           sql`INSERT INTO group_bans (group_id, member_id, by, reason, created_at)
               VALUES (${groupId}, ${memberId}, ${me}, ${reason}, ${t}) ON CONFLICT DO NOTHING`.pipe(Effect.orDie),
         )
+        yield* notices.post(groupId, { type: "removed", member: asMember(memberId), banned: true, actor: asMember(me) })
       })
 
       const unban = Effect.fn("BanService.unban")(function* (

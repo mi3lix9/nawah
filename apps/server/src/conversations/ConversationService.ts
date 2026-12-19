@@ -1,5 +1,6 @@
 import {
   Forbidden,
+  GROUP_EVENT_REF,
   Invalid,
   NotFound,
   type BotId,
@@ -486,7 +487,9 @@ export class ConversationService extends Context.Service<
           WHERE m.conversation_id = ${conversationId}
             AND m.seq > ${Math.max(moved.range.from, moved.range.to - AUTHOR_SCAN)} AND m.seq <= ${moved.range.to}
             AND (m.thread_root_id IS NULL OR m.also_sent_to_room) AND m.author_id LIKE 'p\\_%'
-            AND m.author_id <> ${moved.receipt.memberId}`.pipe(Effect.orDie)
+            AND m.ref IS DISTINCT FROM ${GROUP_EVENT_REF} AND m.author_id <> ${moved.receipt.memberId}`.pipe(
+          Effect.orDie,
+        )
         // Reads show only between two people who both have read receipts on; everyone else sees "delivered" at most.
         const sees = authors.filter((a) => a.readReceipts && a.moverReceipts)
         const blind = authors.filter((a) => !(a.readReceipts && a.moverReceipts))

@@ -17,6 +17,7 @@ import { ReceiptPruner } from "./conversations/ReceiptPruner.ts"
 import { ClusterSql } from "./db/Db.ts"
 import { LiveEvents } from "./events/LiveEvents.ts"
 import { BanService } from "./groups/BanService.ts"
+import { GroupNotices } from "./groups/GroupNotices.ts"
 import { GroupEvents } from "./groups/GroupEvents.ts"
 import { GroupService } from "./groups/GroupService.ts"
 import { OverwriteService } from "./groups/OverwriteService.ts"
@@ -103,6 +104,8 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(BotRunners.layer),
     Layer.provideMerge(ConnectorService.layer),
     Layer.provideMerge(GroupEvents.layer),
+    // Writes joins, removals and Group changes into a room.
+    Layer.provideMerge(GroupNotices.layer),
     // Reads the Group's roles; announces room changes through the conversations.
     Layer.provideMerge(GroupPermissions.layer),
     Layer.provideMerge(ConversationService.layer),
