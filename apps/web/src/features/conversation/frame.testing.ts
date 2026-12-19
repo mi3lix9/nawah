@@ -129,7 +129,7 @@ export const inRoom = (
       conversations: {
         c1: {
           conversation: { id: "c1", kind: "room", roomId: "r1", groupId: "g1", botId: null, createdAt: 0 },
-          members: { people: [dee, cy, ben, ali], bots: [atlas], guests: [] },
+          members: { people: [dee, cy, ben, ali], bots: [atlas], guests: [], former: [] },
           lastReadSeq: 0,
           receipts: [],
         } as never,

@@ -66,7 +66,7 @@ const roomView = (id: string) => ({
     botId: null,
     createdAt: 0,
   },
-  members: { people: [], bots: [], guests: [] },
+  members: { people: [], bots: [], guests: [], former: [] },
   lastReadSeq: 0,
   receipts: [],
 })
@@ -357,7 +357,12 @@ describe("Bot chat threads (owner decision: a Bot always answers in a thread)", 
   it("in a single-mode Bot chat my message stays in the flow and opens no thread", () => {
     const single = {
       ...botChatView,
-      members: { people: [], bots: [{ bot: { id: "b_atlas", chatMode: "single" }, status: {} } as never], guests: [] },
+      members: {
+        people: [],
+        bots: [{ bot: { id: "b_atlas", chatMode: "single" }, status: {} } as never],
+        guests: [],
+        former: [],
+      },
     }
     const s = signedIn(botRoute, (m) => ({
       ...m,
@@ -853,7 +858,7 @@ describe("Group settings", () => {
     const row = {
       type: "conversation",
       conversation: { id: "c_bot", kind: "bot-chat" },
-      members: { people: [], bots: [{ bot: atlas, status: { state: "idle" } }], guests: [] },
+      members: { people: [], bots: [{ bot: atlas, status: { state: "idle" } }], guests: [], former: [] },
     } as never
     const s = signedIn(AppRoute.Me(), (m) => ({
       ...m,
@@ -960,7 +965,7 @@ const chatRow = (id: string, seq: number, unread: boolean) =>
   ({
     type: "conversation",
     conversation: chatView(id).conversation,
-    members: { people: [], bots: [], guests: [] },
+    members: { people: [], bots: [], guests: [], former: [] },
     lastMessage: msg({ id: `last_${id}`, conversationId: id, seq, createdAt: seq }),
     unread,
     mentioned: false,
@@ -1235,7 +1240,9 @@ describe("removing a member", () => {
               },
             ] as never,
           },
-          conversations: { c_room: { ...roomView("c_room"), members: { people, bots: [], guests: [] } } as never },
+          conversations: {
+            c_room: { ...roomView("c_room"), members: { people, bots: [], guests: [], former: [] } } as never,
+          },
         },
       }
     }

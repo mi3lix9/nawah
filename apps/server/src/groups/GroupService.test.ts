@@ -6,6 +6,7 @@ import { expect } from "vitest"
 import { MAX_PHOTO_BYTES, type GroupPhoto } from "@nawah/contracts"
 import { flush, groupWith, listen, makeAdmin, person, send, TestApp } from "../../test/support.ts"
 import { MessageService } from "../messages/MessageService.ts"
+import { ConversationService } from "../conversations/ConversationService.ts"
 import { GroupService } from "./GroupService.ts"
 
 it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
@@ -268,6 +269,25 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
       expect((yield* Effect.flip(groups.get(cy!.id, group.id)))._tag).toBe("Forbidden")
       yield* groups.leave(ben!.id, group.id)
       expect((yield* groups.get(ann!.id, group.id)).members).toHaveLength(1)
+    }),
+  )
+
+  it.effect("people who wrote and then left keep their name in the room's former members", () =>
+    Effect.gen(function* () {
+      const groups = yield* GroupService
+      const conversations = yield* ConversationService
+      const {
+        people: [ann, ben, cy],
+        group,
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben", "cy"])
+      yield* send(ben!.id, room!.conversationId, "hi from ben")
+      yield* groups.leave(ben!.id, group.id)
+      yield* groups.removeMember(ann!.id, group.id, cy!.id as never)
+      const { members } = yield* conversations.get(ann!.id, room!.conversationId)
+      expect(members.people.map((p) => p.person.id)).toEqual([ann!.id])
+      // Cy never wrote, so only Ben is named.
+      expect(members.former.map((p) => p.person.displayName)).toEqual([ben!.displayName])
     }),
   )
 

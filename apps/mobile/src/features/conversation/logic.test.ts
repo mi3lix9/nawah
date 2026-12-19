@@ -80,7 +80,7 @@ const base: Store = { ...emptyStore, me }
 const botChat = (ownerId: string) =>
   ({
     conversation: { id: "c1", kind: "bot-chat", groupId: null, roomId: null, title: null, createdAt: 0 },
-    members: { people: [me], bots: [bot(ownerId)], guests: [] },
+    members: { people: [me], bots: [bot(ownerId)], guests: [], former: [] },
     lastReadSeq: 0,
   }) as never
 
@@ -227,7 +227,10 @@ describe("words", () => {
     const s = {
       ...base,
       conversations: {
-        c1: { ...(botChat("p_me") as object), members: { people: [me, sara], bots: [], guests: [] } } as never,
+        c1: {
+          ...(botChat("p_me") as object),
+          members: { people: [me, sara], bots: [], guests: [], former: [] },
+        } as never,
       },
       typing: { c1: { p_me: 1, p_sara: 1 } },
     }
@@ -242,7 +245,7 @@ describe("words", () => {
     expect(placeholderFor(base, botChat("p_me"))).toBe("Ask Atlas to do something…")
     const chat = {
       conversation: { id: "c2", kind: "chat" },
-      members: { people: [me, sara], bots: [], guests: [] },
+      members: { people: [me, sara], bots: [], guests: [], former: [] },
     } as never
     expect(placeholderFor(base, chat)).toBe("Message Sara Haddad")
     expect(alsoSendLabel("room")).toBe("Also send to room")
@@ -292,7 +295,7 @@ describe("Bots", () => {
     const shared = { ...bot("p_me"), bot: { ...bot("p_me").bot, runsOn: "user-then-owner" } } as never
     const room = {
       ...(botChat("p_me") as object),
-      members: { people: [me, sara], bots: [shared], guests: [] },
+      members: { people: [me, sara], bots: [shared], guests: [], former: [] },
     } as never
     const approval = { id: "ap2", botId: "b_atlas", tool: "Bash", summary: "run", state: "pending" } as never
     // Sara runs it on her computer: she decides.
@@ -347,7 +350,7 @@ describe("Bots", () => {
       conversations: {
         c1: {
           ...(botChat("p_me") as object),
-          members: { people: [me, sara], bots: [bot("p_me")], guests: [] },
+          members: { people: [me, sara], bots: [bot("p_me")], guests: [], former: [] },
         } as never,
       },
     }
@@ -434,7 +437,10 @@ describe("reply quote", () => {
   const store: Store = {
     ...base,
     conversations: {
-      c2: { conversation: { id: "c2", kind: "chat" }, members: { people: [me, sara], bots: [], guests: [] } } as never,
+      c2: {
+        conversation: { id: "c2", kind: "chat" },
+        members: { people: [me, sara], bots: [], guests: [], former: [] },
+      } as never,
     },
   }
   it("squeezes the excerpt to one line", () => {

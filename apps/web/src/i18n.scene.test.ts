@@ -57,7 +57,7 @@ const signedIn = (route: Model["route"]): Model => {
       conversations: {
         c1: {
           conversation: { id: "c1", kind: "chat", roomId: null, groupId: null, botId: null, createdAt: 0 },
-          members: { people: [ali, sara], bots: [], guests: [] },
+          members: { people: [ali, sara], bots: [], guests: [], former: [] },
           lastReadSeq: 1,
         } as never,
       },

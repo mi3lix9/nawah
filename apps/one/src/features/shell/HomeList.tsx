@@ -17,6 +17,7 @@ import { type ReactNode, useState } from "react"
 import { useMobile } from "../../app/mobile.ts"
 import {
   conversationHref,
+  goHome,
   groupHref,
   homeHref,
   navigate,
@@ -87,7 +88,7 @@ const useRowActions = () => {
     leave: (groupId: string) =>
       void session
         .call("groups.leave", { groupId: groupId as never })
-        .then(() => navigate(homeHref))
+        .then(goHome)
         .catch((e: Error) => toast(e.message)),
   }
 }

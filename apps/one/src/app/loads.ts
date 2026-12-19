@@ -1,11 +1,11 @@
 // What a Group route needs loaded (web `routeLoads` → OpenGroup / LoadedGroup). Every visit refetches, so a reconnect
 // or a stale cache heals itself. Conversations load in their own screen (with the unread divider logic).
 import { router } from "one"
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import { t } from "../i18n.ts"
 import { useSession, useSessionState } from "../session/provider.tsx"
 import { useToast } from "../ui/index.ts"
-import { groupHref } from "./nav.ts"
+import { goHome, groupHref } from "./nav.ts"
 import { setUi, useUi } from "./ui.ts"
 
 /** Loads a Group into the store; an id I can't see sets `ui.missing`; a room that isn't in it goes to the Group. */
@@ -42,5 +42,19 @@ export const useGroupLoad = (groupId: string, roomId?: string): { readonly missi
     toast(t("perm.roomGone"))
     void router.replace(groupHref(groupId))
   }, [lost, groupId])
+  useCloseWhenGone(groupId)
   return { missing: useUi((u) => u.missing === groupId) }
+}
+
+/** I left or was removed (the store forgot the Group): its screen closes, as Telegram's does. */
+const useCloseWhenGone = (groupId: string) => {
+  const present = useSessionState().store.groups[groupId] !== undefined
+  const seen = useRef<string | null>(null)
+  useEffect(() => {
+    if (present) seen.current = groupId
+    else if (seen.current === groupId) {
+      seen.current = null
+      goHome()
+    }
+  }, [groupId, present])
 }

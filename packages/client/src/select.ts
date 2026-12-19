@@ -64,8 +64,9 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
     }
   }
   for (const c of Object.values(store.conversations)) {
-    // Guests first, so a member copy of the same Bot wins.
+    // Guests and people who left first, so a member copy wins.
     c.members.guests.forEach(bot)
+    c.members.former.forEach(person)
     c.members.people.forEach(person)
     c.members.bots.forEach(bot)
   }

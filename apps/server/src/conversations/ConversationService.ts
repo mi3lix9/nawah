@@ -157,7 +157,7 @@ export class ConversationService extends Context.Service<
             ids.filter((m) => m.startsWith("b_")),
           ).pipe(Effect.orDie),
         ])
-        return { people: persons, bots, guests: [] } satisfies ConversationMembers
+        return { people: persons, bots, guests: [], former: [] } satisfies ConversationMembers
       })
 
       /** Bots that answered in each conversation as guests and are not members, the first 20 by id per conversation. */
@@ -182,6 +182,16 @@ export class ConversationService extends Context.Service<
         return byConversation
       })
 
+      /** People who wrote here and are no longer in it (left or removed), the latest 50 to write. */
+      const formerOf = Effect.fn("ConversationService.formerOf")(function* (conversationId: ConversationId) {
+        const rows = yield* sql<{ authorId: string }>`
+          SELECT m.author_id FROM messages m
+          WHERE m.conversation_id = ${conversationId} AND m.author_id LIKE 'p\\_%'
+            AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = m.conversation_id AND p.member_id = m.author_id)
+          GROUP BY m.author_id ORDER BY max(m.seq) DESC LIMIT 50`.pipe(Effect.orDie)
+        return yield* people.withStatus(rows.map((r) => r.authorId as PersonId))
+      })
+
       const get = Effect.fn("ConversationService.get")(function* (me: PersonId, conversationId: ConversationId) {
         const { conversation, lastReadSeq } = yield* require_(conversationId, me)
         const rows = yield* sql<{
@@ -203,6 +213,7 @@ export class ConversationService extends Context.Service<
               me,
             )),
             guests: (yield* guestsOf([conversationId])).get(conversationId) ?? [],
+            former: yield* formerOf(conversationId),
           },
           lastReadSeq,
           receipts: rows
@@ -318,11 +329,13 @@ export class ConversationService extends Context.Service<
             people: [],
             bots: [],
             guests: guests.get(o.conversationId) ?? [],
+            former: [],
           }
           memberById.set(o.conversationId, {
             people: [...m.people, ...members.people.filter((p) => p.person.id === o.memberId)],
             bots: [...m.bots, ...members.bots.filter((b) => b.bot.id === o.memberId)],
             guests: m.guests,
+            former: m.former,
           })
         }
         const rows: Array<{ at: number; row: HomeRow }> = convs.map((c) => ({
@@ -330,7 +343,7 @@ export class ConversationService extends Context.Service<
           row: {
             type: "conversation",
             conversation: toConversation(c),
-            members: memberById.get(c.id) ?? { people: [], bots: [], guests: [] },
+            members: memberById.get(c.id) ?? { people: [], bots: [], guests: [], former: [] },
             lastMessage: lastMessages.get(c.id) ?? null,
             unread: c.lastMainSeq > c.lastReadSeq,
             mentioned: c.lastMentionSeq > c.lastReadSeq,

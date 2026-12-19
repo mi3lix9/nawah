@@ -32,13 +32,17 @@ const signedIn = (route: Model["route"]): Model => {
       ...m.store,
       me: ali,
       conversations: {
-        c1: { conversation, members: { people: [sara, ali], bots: [], guests: [] }, lastReadSeq: 0 } as never,
+        c1: {
+          conversation,
+          members: { people: [sara, ali], bots: [], guests: [], former: [] },
+          lastReadSeq: 0,
+        } as never,
       },
       home: [
         {
           type: "conversation",
           conversation,
-          members: { people: [sara, ali], bots: [], guests: [] },
+          members: { people: [sara, ali], bots: [], guests: [], former: [] },
           lastMessage: null,
           unread: true,
           mentioned: false,

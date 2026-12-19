@@ -65,7 +65,9 @@ describe("members panel: who's here", () => {
       ...m,
       store: {
         ...m.store,
-        conversations: { c1: { ...c1, members: { people: c1.members.people.slice(3), bots: [], guests: [] } } },
+        conversations: {
+          c1: { ...c1, members: { people: c1.members.people.slice(3), bots: [], guests: [], former: [] } },
+        },
       },
     }
     assert.deepStrictEqual(

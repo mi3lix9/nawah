@@ -961,6 +961,23 @@ export const App = Html.component({
       // A guest Bot's first reply: reload the conversation so its name and photo arrive (the store knows it after).
       const guestIn = unknownBotAuthor($.model.store, event)
       if (guestIn) cmds.push(C.OpenConversation.make({ conversationId: guestIn }))
+      // I left or was removed: close the Group's screens and sheets (the store already forgot it).
+      const goneGroup =
+        event._tag === "HomeRowRemoved"
+          ? event.groupId
+          : event._tag === "MemberChanged" && event.removed && sameId(event.member.memberId, model.store.me?.person.id)
+            ? event.member.groupId
+            : null
+      if (goneGroup) {
+        const sheet = model.ui.sheet
+        if (sheet && "groupId" in sheet && sheet.groupId === goneGroup)
+          model = { ...model, ui: { ...model.ui, sheet: null } }
+        const r = model.route
+        if ((r._tag === "Group" || r._tag === "Room") && r.params.groupId === goneGroup) {
+          model = { ...model, ui: { ...model.ui, threadRootId: null, threadMenu: false, threadRename: null } }
+          cmds.push(go(Nav.Home.push()))
+        }
+      }
       if (event._tag === "MemberChanged") {
         // Conversation members aren't in the event: reload the Group's loaded rooms so names and counts catch up.
         const rooms = model.store.groups[event.member.groupId]?.rooms ?? []
