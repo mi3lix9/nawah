@@ -413,6 +413,17 @@ export class FakeRoleBook {
     return this.read(scope)
   }
 
+  /** A new Announcements room: `@everyone` denied SendMessages there, like the server's createRoom. */
+  makeAnnouncements(room: Room) {
+    const everyone = this.rolesOf(room.groupId as string).find((r) => r.everyone)!
+    this.overwrites.push({
+      scope: { kind: "room", id: room.id },
+      target: { kind: "role", id: everyone.id },
+      allow: 0n,
+      deny: bitOf("SendMessages"),
+    })
+  }
+
   /** A new room only these see (and its maker), written as `@everyone` deny with allows. */
   makePrivate(room: Room, priv: PrivateRoom) {
     const groupId = room.groupId as string

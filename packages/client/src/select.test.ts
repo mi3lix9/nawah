@@ -5,6 +5,8 @@ import {
   approvalClosed,
   botWho,
   customStatus,
+  forumPosts,
+  postTags,
   directory,
   homeRowPreview,
   mentionsBot,
@@ -178,5 +180,42 @@ describe("mentionsBot", () => {
   })
   it("a person does not", () => {
     assert.isFalse(mentionsBot(emptyStore, mention("p_ann")))
+  })
+})
+
+describe("forum Posts", () => {
+  const post = (id: string, tags: ReadonlyArray<string>, closed = false) =>
+    ({ id, tags, threadClosedAt: closed ? 1 : null }) as unknown as Message
+  const store = {
+    ...emptyStore,
+    threadLists: { c_f: [post("a", ["bug"]), post("b", ["idea", "bug"]), post("c", [], true)] },
+  } as unknown as Store
+  it("filters open or closed Posts by tag, keeping the list's order", () => {
+    assert.deepStrictEqual(
+      forumPosts(store, "c_f", false, null).map((m) => m.id),
+      ["a", "b"],
+    )
+    assert.deepStrictEqual(
+      forumPosts(store, "c_f", false, "idea").map((m) => m.id),
+      ["b"],
+    )
+    assert.deepStrictEqual(
+      forumPosts(store, "c_f", true, null).map((m) => m.id),
+      ["c"],
+    )
+    assert.deepStrictEqual(forumPosts(store, "c_none", false, null), [])
+  })
+  it("a Post's tags come in the room's order, without removed ones", () => {
+    const room = {
+      tags: [
+        { id: "idea", name: "Idea" },
+        { id: "bug", name: "Bug" },
+      ],
+    }
+    assert.deepStrictEqual(
+      postTags(room, { tags: ["bug", "gone", "idea"] }).map((t) => t.name),
+      ["Idea", "Bug"],
+    )
+    assert.deepStrictEqual(postTags(undefined, { tags: ["bug"] }), [])
   })
 })

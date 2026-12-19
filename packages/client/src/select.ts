@@ -8,6 +8,8 @@ import {
   type Message,
   type PersonWithStatus,
   type Presence,
+  type Room,
+  type RoomTag,
 } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { colorFor, type Dot } from "@nawah/ui/names"
@@ -25,6 +27,30 @@ export const orderedRooms = (view: GroupView) => {
         (b.room.sectionId === null ? -1 : (sectionPos.get(b.room.sectionId) ?? 0)) || a.room.position - b.room.position,
   )
 }
+
+/** The room a conversation is, from the loaded Groups; undefined for a Chat or a room not loaded yet. */
+export const roomOfConversation = (store: Store, conversationId: string): Room | undefined => {
+  for (const view of Object.values(store.groups)) {
+    const found = view.rooms.find((r) => r.room.conversationId === conversationId)
+    if (found) return found.room
+  }
+  return undefined
+}
+
+/** A forum's Posts, latest activity first: open or closed ones, with `tagId` when one is picked. */
+export const forumPosts = (
+  store: Store,
+  conversationId: string,
+  closed: boolean,
+  tagId: string | null,
+): ReadonlyArray<Message> =>
+  (store.threadLists[conversationId] ?? []).filter(
+    (m) => (m.threadClosedAt !== null) === closed && (tagId === null || m.tags.includes(tagId)),
+  )
+
+/** A Post's tags in the room's order; ids the room no longer has are left out. */
+export const postTags = (room: Pick<Room, "tags"> | undefined, post: Pick<Message, "tags">): ReadonlyArray<RoomTag> =>
+  room ? room.tags.filter((t) => post.tags.includes(t.id)) : []
 
 export interface Who {
   readonly id: string

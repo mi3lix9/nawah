@@ -9,6 +9,8 @@ import {
   DEFAULT_PRIVACY_RULE,
   MAX_BLOCKS,
   MAX_CONTACTS,
+  MAX_POST_TAGS,
+  MAX_ROOM_TAGS,
   roundLastSeen,
   ruleAllows,
   PERMISSIONS,
@@ -58,7 +60,10 @@ import {
   type Receipt,
   REPLY_EXCERPT,
   type NewContent,
+  type NewPost,
   type Room,
+  type RoomKind,
+  type RoomTag,
   type Section,
   type SessionInfo,
   type Status,
@@ -451,6 +456,7 @@ export class FakeDb {
       replyCount: 0,
       lastReplyAt: null,
       threadTitle: null,
+      tags: [],
       threadClosedAt: null,
       threadClosedBy: null,
       botTurnId: id(input.botTurnId ?? null),
@@ -652,12 +658,22 @@ export class FakeDb {
     threadRootId: string | null
     alsoSentToRoom: boolean
     replyToId?: string | null | undefined
+    post?: NewPost | null | undefined
   }): Message {
     const first = this.sentByClientId.get(input.clientId)
     if (first) return this.read(first)
     const c = this.conversation(input.conversationId)
     if (c.kind === "chat" && this.chatBlocked(c.id)) throw new FakeError("Forbidden", "You can't message this person")
     if (input.body === "" && !input.content) throw new FakeError("Invalid", "Write something first")
+    const room = c.roomId ? this.rooms.get(c.roomId) : undefined
+    const toMainFlow = input.threadRootId === null || input.alsoSentToRoom
+    if (room && toMainFlow && !this.roleBook.roomPermissions(room, this.meId).includes("SendMessages"))
+      throw new FakeError("Forbidden", "You can't post in this room")
+    const post = input.post ?? null
+    if (room?.kind === "forum" && input.threadRootId === null) {
+      if (!post) throw new FakeError("Invalid", "A Post needs a title")
+      this.checkPostTags(room, post.tagIds)
+    } else if (post) throw new FakeError("Invalid", "Only a new Post in a forum room has a title")
     const content = input.content ? this.resolve(input.content) : null
     if (input.threadRootId) {
       const root = this.find(input.threadRootId)
@@ -681,6 +697,19 @@ export class FakeDb {
       alsoSentToRoom: input.threadRootId !== null && input.alsoSentToRoom,
     })
     if (input.replyToId) this.replyToIds.set(message.id, input.replyToId)
+    if (post) {
+      // A Post is a thread at once: listed by threads.inConversation with no replies yet.
+      const titled = {
+        ...message,
+        threadTitle: post.title.trim(),
+        tags: [...new Set(post.tagIds)],
+        lastReplyAt: message.createdAt,
+      }
+      const list = this.messages.get(c.id)!
+      list[list.findIndex((m) => m.id === message.id)] = titled
+      Object.assign(message, titled)
+      this.following.add(message.id)
+    }
     this.sentByClientId.set(input.clientId, message)
     this.participants.get(c.id)!.set(this.meId, message.seq)
     this.publish(message)
@@ -1369,6 +1398,43 @@ export class FakeDb {
 
   // ---- threads (mirrors ThreadService) ------------------------------------------
 
+  private checkPostTags(room: Room, tagIds: ReadonlyArray<string>) {
+    if (new Set(tagIds).size > MAX_POST_TAGS) throw new FakeError("Invalid", `A Post has at most ${MAX_POST_TAGS} tags`)
+    for (const t of tagIds)
+      if (!room.tags.some((x) => x.id === t)) throw new FakeError("Invalid", "A tag is not in this room")
+  }
+
+  /** A forum Post's tags: its author or ManageThreads. Mirrors ThreadService.setTags. */
+  setPostTags(rootId: string, tagIds: ReadonlyArray<string>) {
+    const { m, c } = this.owned(rootId)
+    const room = c.roomId ? this.rooms.get(c.roomId) : undefined
+    if (!room || room.kind !== "forum" || m.threadRootId !== null) throw new FakeError("Invalid", "Not a Post")
+    if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
+    if (m.authorId !== this.meId && !this.roleBook.roomPermissions(room, this.meId).includes("ManageThreads"))
+      throw new FakeError("Forbidden", "Only who wrote the Post or a moderator can change its tags")
+    this.checkPostTags(room, tagIds)
+    return this.replace({ ...m, tags: [...new Set(tagIds)] })
+  }
+
+  /** A forum room's whole tag list: new ones get ids; a removed tag leaves every Post. */
+  setRoomTags(room: Room, tags: ReadonlyArray<{ id: string | null; name: string }>): Room {
+    if (room.kind !== "forum") throw new FakeError("Invalid", "Only a forum room has tags")
+    if (tags.length > MAX_ROOM_TAGS) throw new FakeError("Invalid", `A room has at most ${MAX_ROOM_TAGS} tags`)
+    const names = new Set<string>()
+    const next: Array<RoomTag> = tags.map((t) => {
+      const name = t.name.trim()
+      if (names.has(name.toLowerCase())) throw new FakeError("Conflict", `The tag ${name} is there already`)
+      names.add(name.toLowerCase())
+      if (t.id !== null && !room.tags.some((x) => x.id === t.id))
+        throw new FakeError("Invalid", "A tag is not in this room")
+      return { id: t.id ?? this.nextId("tg"), name }
+    })
+    const kept = new Set(next.map((t) => t.id))
+    for (const m of this.messages.get(room.conversationId) ?? [])
+      if (m.tags.some((t) => !kept.has(t))) this.replace({ ...m, tags: m.tags.filter((t) => kept.has(t)) })
+    return { ...room, tags: next }
+  }
+
   private ownedThread(rootId: string) {
     const { m, c } = this.owned(rootId)
     if (m.threadRootId !== null || m.lastReplyAt === null) throw new FakeError("Invalid", "Not a thread")
@@ -1456,6 +1522,7 @@ export class FakeDb {
       replyCount: 0,
       lastReplyAt: null,
       threadTitle: null,
+      tags: [],
       threadClosedAt: null,
       threadClosedBy: null,
     })
@@ -1734,6 +1801,8 @@ export class FakeDb {
     sectionId: string | null,
     topic: string | null,
     icon: string | null = null,
+    kind: RoomKind = "chat",
+    tags: ReadonlyArray<RoomTag> = [],
   ): Room {
     const conv = this.addConversation("room", { groupId })
     const room: Room = {
@@ -1745,7 +1814,8 @@ export class FakeDb {
       topic,
       icon,
       position: [...this.rooms.values()].filter((r) => r.groupId === groupId).length,
-      kind: "chat",
+      kind,
+      tags: kind === "forum" ? tags : [],
     }
     this.conversations.set(conv.id, { ...conv, roomId: room.id })
     this.rooms.set(room.id, room)
@@ -2589,6 +2659,75 @@ export class FakeDb {
     this.addRoom(book.id, "picks", null, null)
     say(rBooks.conversationId, zahraa, "Next up: Season of Migration to the North", 20 * DAY)
     readAll(rBooks.conversationId, ali)
+
+    // Room kinds: Announcements (only who holds SendMessages posts) and a Forum of Posts with tags.
+    const news = this.addRoom(team.id, "news", general.id, "Team news", null, "announcements")
+    this.roleBook.makeAnnouncements(news)
+    const hello = say(news.conversationId, ali, "v0.9 ships on Thursday. Release notes are in #releases. 🚀", 5 * HOUR)
+    say(news.conversationId, hussein, "Office closed on Sunday.", 2 * HOUR)
+    say(news.conversationId, hassan, "Nice! 🎉", 4.5 * HOUR, { threadRootId: hello.id })
+    readAll(news.conversationId, ali)
+    const bookNews = this.addRoom(book.id, "news", null, "From the organisers", null, "announcements")
+    this.roleBook.makeAnnouncements(bookNews)
+    say(bookNews.conversationId, zahraa, "Meeting moves to Thursday 8 pm. Bring your copy 📚", 3 * HOUR)
+    say(bookNews.conversationId, zahraa, "New rule: no spoilers past chapter 5 in #books.", 50 * MIN)
+
+    const tags: Array<RoomTag> = [
+      { id: "tg_question", name: "Question" },
+      { id: "tg_bug", name: "Bug" },
+      { id: "tg_idea", name: "Idea" },
+      { id: "tg_solved", name: "Solved ✓" },
+    ]
+    const help = this.addRoom(team.id, "help-desk", eng.id, "Ask for help: one Post per topic", null, "forum", tags)
+    const hc = help.conversationId
+    const post = (
+      author: string,
+      title: string,
+      body: string,
+      ago: number,
+      tagIds: ReadonlyArray<string>,
+      replies: ReadonlyArray<readonly [string, string, number]>,
+      read = true,
+    ) => {
+      const root = say(hc, author, body, ago)
+      const list = this.messages.get(hc)!
+      const at0 = list.findIndex((m) => m.id === root.id)
+      list[at0] = { ...root, threadTitle: title, tags: tagIds, lastReplyAt: root.createdAt }
+      for (const [who, text, when] of replies) say(hc, who, text, when, { threadRootId: root.id })
+      if (read) this.threadReads.set(root.id, this.lastReplySeq.get(root.id) ?? 0)
+    }
+    post(
+      omar,
+      "Ideas for the offsite 🎉",
+      "Drop your ideas here, one per reply.",
+      2 * DAY,
+      ["tg_idea"],
+      [
+        [hassan, "A hike, then dinner", 30 * HOUR],
+        [hussein, "Board games night", 26 * HOUR],
+      ],
+    )
+    post(
+      hussein,
+      "How do I join the Bot beta?",
+      "Is there a sign-up form?",
+      5 * HOUR,
+      ["tg_question", "tg_solved"],
+      [[ali, "Ask me and I'll add you", 4 * HOUR]],
+    )
+    post(
+      hassan,
+      "Photos don't load on Android",
+      "Only grey boxes in #design since this morning.",
+      70 * MIN,
+      ["tg_bug"],
+      [
+        [omar, "Same here on a Pixel", 40 * MIN],
+        [atlas, "I traced it to the media proxy, fix incoming.", 4 * MIN],
+      ],
+      false,
+    )
+    readAll(hc, ali)
 
     // Chats and the Atlas Bot chat
     const chatH = this.addConversation("chat", { createdAt: at(30 * DAY) })

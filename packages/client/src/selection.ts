@@ -1,5 +1,5 @@
 // Select messages (SPEC decision 13): what can be picked, deleted and copied. Pure; web and mobile share it.
-import type { Message } from "@nawah/contracts"
+import type { Message, RoomKind } from "@nawah/contracts"
 import { messageText } from "./html.ts"
 import { sameId } from "./live.ts"
 import { homeRowTitle, orderedRooms } from "./select.ts"
@@ -52,6 +52,8 @@ export interface ForwardTarget {
   readonly memberId: string | null
   /** A Room's icon (emoji), if it has one. */
   readonly icon: string | null
+  /** A Room's kind, for its icon; "chat" for a Chat. */
+  readonly roomKind: RoomKind
 }
 
 /**
@@ -63,22 +65,44 @@ export const forwardTargets = (store: Store, query: string): ReadonlyArray<Forwa
     if (r.type === "conversation") {
       const memberId = r.members.bots[0]?.bot.id ?? r.members.people[0]?.person.id ?? null
       return [
-        { conversationId: r.conversation.id, kind: "chat", title: homeRowTitle(r), sub: null, memberId, icon: null },
+        {
+          conversationId: r.conversation.id,
+          kind: "chat",
+          title: homeRowTitle(r),
+          sub: null,
+          memberId,
+          icon: null,
+          roomKind: "chat",
+        },
       ]
     }
     const g = store.groups[r.group.id]
     if (g && g.rooms.length > 1)
-      return orderedRooms(g).map((x) => ({
-        conversationId: x.room.conversationId,
-        kind: "room",
-        title: x.room.name,
-        sub: r.group.name,
-        memberId: null,
-        icon: x.room.icon ?? null,
-      }))
+      // A forum takes only Posts, and an Announcements room only those who may post.
+      return orderedRooms(g)
+        .filter((x) => x.room.kind !== "forum" && x.myPermissions.includes("SendMessages"))
+        .map((x) => ({
+          conversationId: x.room.conversationId,
+          kind: "room",
+          title: x.room.name,
+          sub: r.group.name,
+          memberId: null,
+          icon: x.room.icon ?? null,
+          roomKind: x.room.kind,
+        }))
     const only = g?.rooms[0]?.room.conversationId ?? r.singleRoomConversationId
     return only
-      ? [{ conversationId: only, kind: "room", title: r.group.name, sub: null, memberId: null, icon: null }]
+      ? [
+          {
+            conversationId: only,
+            kind: "room",
+            title: r.group.name,
+            sub: null,
+            memberId: null,
+            icon: null,
+            roomKind: "chat",
+          },
+        ]
       : []
   })
   const q = query.trim().toLowerCase()
