@@ -23,6 +23,8 @@ export interface NewInboxItem {
   readonly approvalId?: ApprovalId | null
   readonly requestId?: BotRequestId | null
   readonly groupId?: GroupId | null
+  /** A "Notify members" pin notification (kind "mention"). */
+  readonly pin?: boolean
   readonly preview: string
 }
 
@@ -36,13 +38,14 @@ interface InboxRow {
   readonly approvalId: string | null
   readonly requestId: string | null
   readonly groupId: string | null
+  readonly pin: boolean
   readonly preview: string
   readonly createdAt: number
   readonly readAt: number | null
 }
 
 const COLUMNS =
-  "id, person_id, kind, actor_id, conversation_id, message_id, approval_id, request_id, group_id, preview, created_at, read_at"
+  "id, person_id, kind, actor_id, conversation_id, message_id, approval_id, request_id, group_id, pin, preview, created_at, read_at"
 
 /** Kinds that name a conversation the person may not be in (guest summons, other people's Bot Chats). */
 const EXEMPT = new Set<string>(["bot-request", "approval"])
@@ -57,6 +60,7 @@ const toItem = (r: InboxRow): InboxItem => ({
   approvalId: r.approvalId as ApprovalId | null,
   requestId: r.requestId as BotRequestId | null,
   groupId: r.groupId as GroupId | null,
+  pin: r.pin,
   preview: r.preview,
   createdAt: r.createdAt,
   readAt: r.readAt,
@@ -107,6 +111,7 @@ export class InboxService extends Context.Service<
           approval_id: i.approvalId ?? null,
           request_id: i.requestId ?? null,
           group_id: i.groupId ?? null,
+          pin: i.pin ?? false,
           preview: i.preview,
           created_at: t,
         }))

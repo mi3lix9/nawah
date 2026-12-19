@@ -34,6 +34,8 @@ export const PERMISSIONS = [
   "UseBots", // 17
   "AddBots", // 18
   "ManageBots", // 19
+  /** Pin and unpin messages for everyone in a room (Discord's Pin Messages). Not in `@everyone` by default. */
+  "PinMessages", // 20
 ] as const
 
 export const Permission = Schema.Literals(PERMISSIONS)
@@ -59,6 +61,7 @@ export const ROOM_FLAGS = [
   "React",
   "MentionEveryone",
   "UseBots",
+  "PinMessages",
 ] as const satisfies ReadonlyArray<Permission>
 
 /** What `@everyone` holds in a new Group: what a member could do before roles existed. */

@@ -9,6 +9,8 @@ import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { BotService } from "../bots/BotService.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { RoleService } from "../groups/RoleService.ts"
+import { InboxService } from "../inbox/InboxService.ts"
+import { PinService } from "../messages/PinService.ts"
 import { asMember } from "../util.ts"
 import { authenticate, handleMcp } from "./mcp.ts"
 import { BOT_ENDPOINTS, BOT_TOOL_GROUPS, botTools } from "./tools.ts"
@@ -478,6 +480,68 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
       const after = yield* call(w.token, w.t3, "groups_members", { groupId: w.group.id })
       expect(after).toMatchObject({ isError: true })
       expect(after.text).toMatch(/only while Nawah runs a turn/)
+    }),
+  )
+
+  it.effect("pin_message and unpin_message: listed as their own tools, acting as the Bot with its rights", () =>
+    Effect.gen(function* () {
+      const w = yield* ownerWorld
+      const roles = yield* RoleService
+      const pins = yield* PinService
+      const inbox = yield* InboxService
+      const names = botTools().map((t) => t.name)
+      expect(names).toEqual(expect.arrayContaining(["pin_message", "unpin_message"]))
+      expect(names).not.toContain("messages_pin")
+      const schema = (n: string) =>
+        botTools().find((t) => t.name === n)!.inputSchema as { required: Array<string>; properties: object }
+      expect(schema("pin_message").required).toEqual(["messageId"])
+      expect(Object.keys(schema("pin_message").properties).sort()).toEqual(["messageId", "notify"])
+      expect(Object.keys(schema("unpin_message").properties)).toEqual(["messageId"])
+
+      const m = yield* send(w.ben.id, w.room.conversationId, "the build is green")
+      // Without PinMessages the Bot is Forbidden, whoever asked.
+      const denied = yield* call(w.token, w.t3, "pin_message", { messageId: m.id })
+      expect(denied).toMatchObject({ isError: true })
+      expect(denied.text).toMatch(/Forbidden/)
+
+      const role = yield* roles.create(w.owner.id, w.group.id, {
+        name: "Pinners",
+        color: null,
+        permissions: ["PinMessages"],
+        mentionable: false,
+        hoist: false,
+      })
+      yield* roles.assign(w.owner.id, w.group.id, asMember(w.bot.id), role.id, true)
+      const pinned = yield* call(w.token, w.t3, "pin_message", { messageId: m.id, notify: true })
+      expect(pinned.isError).toBe(false)
+      expect(pinned.json()).toMatchObject([{ message: { id: m.id }, pinnedBy: w.bot.id, onlyForMe: false }])
+      expect((yield* pins.pinned(w.owner.id, w.room.conversationId, null)).map((p) => p.message.id)).toEqual([m.id])
+      // The Bot notified the members: ben and the owner each got one, the Bot none.
+      for (const who of [w.ben, w.owner])
+        expect((yield* inbox.list(who.id, null, 20)).filter((i) => i.pin)).toMatchObject([
+          { messageId: m.id, actorId: w.bot.id },
+        ])
+      const quiet = yield* send(w.ben.id, w.room.conversationId, "quiet one")
+      yield* call(w.token, w.t3, "pin_message", { messageId: quiet.id })
+      expect((yield* inbox.list(w.ben.id, null, 20)).filter((i) => i.pin)).toHaveLength(1)
+
+      const gone = yield* call(w.token, w.t3, "unpin_message", { messageId: m.id })
+      expect(gone.isError).toBe(false)
+      expect((yield* pins.pinned(w.owner.id, w.room.conversationId, null)).map((p) => p.message.id)).toEqual([quiet.id])
+      expect((yield* call(w.token, w.t3, "pin_message", { notify: true })).isError).toBe(true)
+    }),
+  )
+
+  it.effect("on a turn someone else started, the pin tools stay in the conversation that called the Bot", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const elsewhere = yield* send(w.owner.id, w.secret.conversationId, "private note")
+      const refused = yield* call(w.token, w.t3, "pin_message", { messageId: elsewhere.id })
+      expect(refused).toMatchObject({ isError: true })
+      expect(refused.text).toMatch(/someone other than your owner/)
+      expect((yield* call(w.token, w.t3, "unpin_message", { messageId: elsewhere.id })).text).toMatch(
+        /someone other than your owner/,
+      )
     }),
   )
 })

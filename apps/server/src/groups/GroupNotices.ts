@@ -34,6 +34,11 @@ export class GroupNotices extends Context.Service<
   {
     /** After the change committed. Never fails: a lost notice must not undo a join or a removal. */
     post(groupId: GroupId, event: GroupEvent): Effect.Effect<void>
+    /**
+     * A notice in one conversation of any kind (a pin in a 1:1 Chat), in the main flow (`threadRootId` null) or in a
+     * thread. It takes a seq but touches no reply count, `last_main_seq` or `last_message_at`. Never fails.
+     */
+    postIn(conversationId: ConversationId, threadRootId: MessageId | null, event: GroupEvent): Effect.Effect<void>
     settings(me: PersonId, groupId: GroupId): Effect.Effect<SystemMessageSettings, NotFound | Forbidden>
     set(
       me: PersonId,
@@ -66,6 +71,42 @@ export class GroupNotices extends Context.Service<
         return { joinRoomId, showRemover: g.showRemover }
       })
 
+      /** Inserts the notice and tells the conversation's people. `stored` is the event as written to the body. */
+      const write = Effect.fnUntraced(function* (
+        conversationId: ConversationId,
+        threadRootId: MessageId | null,
+        event: GroupEvent,
+        stored: Record<string, unknown>,
+      ) {
+        const authorId = event.type === "removed" || !("actor" in event) ? event.member : event.actor
+        const id = newId("m") as MessageId
+        yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const t = yield* now
+            const [{ seq }] = (yield* sql<{ seq: number }>`
+              UPDATE conversations SET last_seq = last_seq + 1 WHERE id = ${conversationId} RETURNING last_seq AS seq`) as [
+              { seq: number },
+            ]
+            yield* sql`
+              INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, ref, thread_root_id, created_at)
+              VALUES (${id}, ${conversationId}, ${seq}, ${authorId}, 'system', ${JSON.stringify(stored)}, ${GROUP_EVENT_REF}, ${threadRootId}, ${t})`
+          }),
+        )
+
+        const people = yield* conversations.participantPersons(conversationId)
+        const [row] = yield* sql<MessageRow>`SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m WHERE m.id = ${id}`
+        if (!row) return
+        if (!row.body.includes(ACTOR_FOR_ADMINS)) {
+          const [message] = yield* loadMessages(sql, [row])
+          return yield* publishMessage(sql, events, people, message!)
+        }
+        // Each person gets it as they may see it: admins with the remover, everyone else without.
+        for (const person of people) {
+          const [message] = yield* loadMessages(sql, [row], person)
+          yield* events.publish([person], { _tag: "MessageUpserted", message: message! })
+        }
+      })
+
       const post = Effect.fn("GroupNotices.post")(
         function* (groupId: GroupId, event: GroupEvent) {
           const [g] = yield* sql<{ joinRoomId: string | null; joinOff: boolean; showRemover: RemoverShown }>`
@@ -92,33 +133,7 @@ export class GroupNotices extends Context.Service<
                   ? { ...rest, actor, actorFor: "admins" }
                   : { ...rest, actor }
           }
-          const authorId = event.type === "removed" || !("actor" in event) ? event.member : event.actor
-          const id = newId("m") as MessageId
-          yield* sql.withTransaction(
-            Effect.gen(function* () {
-              const t = yield* now
-              const [{ seq }] = (yield* sql<{ seq: number }>`
-                UPDATE conversations SET last_seq = last_seq + 1 WHERE id = ${conversationId} RETURNING last_seq AS seq`) as [
-                { seq: number },
-              ]
-              yield* sql`
-                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, ref, created_at)
-                VALUES (${id}, ${conversationId}, ${seq}, ${authorId}, 'system', ${JSON.stringify(stored)}, ${GROUP_EVENT_REF}, ${t})`
-            }),
-          )
-
-          const people = yield* conversations.participantPersons(conversationId)
-          const [row] = yield* sql<MessageRow>`SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m WHERE m.id = ${id}`
-          if (!row) return
-          if (!row.body.includes(ACTOR_FOR_ADMINS)) {
-            const [message] = yield* loadMessages(sql, [row])
-            return yield* publishMessage(sql, events, people, message!)
-          }
-          // Each person gets it as they may see it: admins with the remover, everyone else without.
-          for (const person of people) {
-            const [message] = yield* loadMessages(sql, [row], person)
-            yield* events.publish([person], { _tag: "MessageUpserted", message: message! })
-          }
+          yield* write(conversationId, null, event, stored)
         },
         (effect, groupId) =>
           effect.pipe(Effect.catchCause((cause) => Effect.logError(`group notice failed in ${groupId}`, cause))),
@@ -151,7 +166,15 @@ export class GroupNotices extends Context.Service<
         return { joinRoomId, showRemover }
       })
 
-      return GroupNotices.of({ post, settings, set })
+      const postIn = Effect.fn("GroupNotices.postIn")(
+        function* (conversationId: ConversationId, threadRootId: MessageId | null, event: GroupEvent) {
+          yield* write(conversationId, threadRootId, event, event)
+        },
+        (effect, conversationId) =>
+          effect.pipe(Effect.catchCause((cause) => Effect.logError(`notice failed in ${conversationId}`, cause))),
+      )
+
+      return GroupNotices.of({ post, postIn, settings, set })
     }),
   )
 }

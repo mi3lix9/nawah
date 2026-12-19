@@ -16,6 +16,7 @@ import { ConversationHeader } from "./Header.tsx"
 import { loadOlder, useOpenConversation } from "./load.ts"
 import { messageRows, useTailRows } from "./MessageList.tsx"
 import { NativeHeader } from "./NativeHeader.tsx"
+import { PinCapsule } from "./pins/Pins.tsx"
 import { Scroller } from "./Scroller.tsx"
 import { SelectBar, useSelected } from "./select.tsx"
 import { BackPill } from "./topbar.tsx"
@@ -114,6 +115,8 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
       <section aria-label={t("conversation")} className="glass-frame flex min-h-0 min-w-0 flex-1 flex-col">
         <NativeHeader view={view} />
         {header}
+        {/* iOS: the native header has no room for it, so the pin capsule takes its own line under it. */}
+        {ownTopBar || selected ? null : <PinCapsule conversationId={conversationId} threadRootId={null} standalone />}
         {bot ? <NeedsYouStrip bot={bot} /> : null}
         {bot ? <BotChatRunner bot={bot.bot} /> : null}
         <Scroller

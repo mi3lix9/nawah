@@ -23,6 +23,7 @@ import { findRoot, loadThread, markThreadRead, useThreadActions } from "./action
 import { fitThreadWidth, ThreadEdge } from "./ThreadEdge.tsx"
 import { ClosedBanner, ThreadMenuButton } from "./threads.tsx"
 import { PostTagsBar } from "../forum/Forum.tsx"
+import { PinCapsule, PinsList } from "../conversation/pins/Pins.tsx"
 
 /** Loads the thread on open, and keeps it read while it's open. */
 const useOpenThread = (rootId: string) => {
@@ -115,6 +116,8 @@ export const ThreadPanel = ({
 }) => {
   const { store } = useSessionState()
   const renaming = useUi((u) => u.threadRename)
+  // The thread's Pinned list opens inside its panel: the panel is already this side's one sheet.
+  const pinsHere = useUi((u) => u.pinsPanel?.threadRootId === rootId)
   const width = useUi((u) => u.threadWidth)
   const mobile = useMobile()
   const selected = useSelected("thread", rootId)
@@ -241,11 +244,18 @@ export const ThreadPanel = ({
       style={mobile ? { flex: 1 } : { width: shown }}
     >
       <ThreadEdge width={shown} />
-      {header}
-      <PostTagsBar root={root} />
-      <ClosedBanner root={root} />
-      {body}
-      {composer}
+      {pinsHere && root ? (
+        <PinsList conversationId={root.conversationId} threadRootId={rootId} />
+      ) : (
+        <>
+          {header}
+          {root ? <PinCapsule conversationId={root.conversationId} threadRootId={rootId} standalone /> : null}
+          <PostTagsBar root={root} />
+          <ClosedBanner root={root} />
+          {body}
+          {composer}
+        </>
+      )}
     </aside>
   )
 }

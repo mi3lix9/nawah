@@ -25,22 +25,25 @@ export const ThreadCrumb = ({ name }: { name: string | null }) =>
   )
 
 /**
- * The top bar over the wallpaper: Back (phone), a title capsule and an actions capsule. On a phone Back and one joined
- * title-and-actions capsule sit in a grid (auto · 1fr), so the title takes what's left and nothing overlaps. On desktop
- * the title capsule takes the room the actions leave, at least a third of the bar however short the name (pinned
- * messages will sit there). A
- * `ChatTitle` fills its capsule edge to edge, so the whole capsule is the button.
+ * The top bar over the wallpaper, Telegram macOS-style: Back (phone), a title capsule, the pin capsule and an actions
+ * capsule. On a phone Back and one joined title-and-actions capsule sit in a grid (auto · 1fr), so the title takes
+ * what's left and nothing overlaps, and the pin capsule takes its own line under the bar. On desktop the title capsule
+ * takes the room the actions leave, at least a third of the bar however short the name; with a pin it fits its name
+ * and the pin capsule takes the middle. A `ChatTitle` fills its capsule edge to edge, so the whole capsule is the button.
  */
 export const TopBar = ({
   back,
   title,
   actions,
+  pin,
   end,
   actionsDesktopOnly,
 }: {
   back: ReactNode
   title: ReactNode
   actions: ReactNode | null
+  /** The flow's pin capsule (PinCapsule): it draws nothing when there are no pins. */
+  pin?: ReactNode
   /** After the actions, a round capsule of its own (a Bot chat's threads drawer on a phone). */
   end?: ReactNode
   /** The actions capsule has nothing on a phone: hide it there. */
@@ -75,6 +78,7 @@ export const TopBar = ({
       )}
     </div>
     {end}
+    {pin}
   </header>
 )
 
@@ -129,7 +133,7 @@ export const ChatTitle = (o: {
       <span
         dir="auto"
         {...(o.live ? { role: "status", "aria-live": "polite" as const } : {})}
-        className="block truncate text-xs font-normal text-[var(--muted)]"
+        className="block truncate text-[12.5px] leading-4 font-normal text-[var(--muted)]"
       >
         {o.sub}
       </span>

@@ -136,6 +136,7 @@ export const ROLE_FLAG_GROUPS: ReadonlyArray<{
       "CreateThreads",
       "ManageThreads",
       "ManageMessages",
+      "PinMessages",
       "AttachMedia",
       "CreatePolls",
       "React",

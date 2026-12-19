@@ -29,6 +29,7 @@ import { flush, listen, person, send, TestApp } from "../../test/support.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
+import { PinService } from "../messages/PinService.ts"
 import { ApprovalService } from "./ApprovalService.ts"
 import { patternFor } from "./rules.ts"
 import { Bot, MAX_QUEUE } from "./Bot.ts"
@@ -1339,6 +1340,65 @@ it.layer(TestApp, { timeout: 120_000 })("Bot questions and to-dos", (it) => {
           { _tag: "BotTodos", botId: bot.id, turnId: fake.starts()[0]!.turnId, replyMessageId: reply.id, items },
         ])
       expect(seenZed.some((e) => e._tag === "BotTodos")).toBe(false)
+    }),
+  )
+
+  it.effect("the flow's shared pins are standing context in every turn: main flow, thread, bot chat", () =>
+    Effect.gen(function* () {
+      const pins = yield* PinService
+      const { owner, ben, bot, cid, chat, fake } = yield* roomWorld()
+      const rule = yield* send(ben.id, cid, "deploys freeze on Fridays")
+      yield* send(ben.id, cid, "just chatting")
+      yield* pins.pin(owner.id, rule.id, true, true, false)
+
+      // A mention in the main flow starts a thread, but it answers the main flow: its pins ride along.
+      const ask = yield* send(owner.id, cid, `@${bot.handle} can we deploy?`)
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      expect(fake.starts()[0]!.text).toBe(
+        `Pinned messages:\nben: deploys freeze on Fridays\n\nben: deploys freeze on Fridays\nben: just chatting\n\nann: @${bot.handle} can we deploy?`,
+      )
+      yield* fake.emit(bot.id, done("no"))
+      yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
+
+      // A reply in that thread: the thread's own pins (none yet), not the main flow's.
+      const inThread = yield* send(owner.id, cid, `@${bot.handle} and Monday?`, { threadRootId: ask.id })
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 2,
+      )
+      expect(fake.starts()[1]!.text).not.toContain("Pinned messages")
+      yield* fake.emit(bot.id, done("yes"))
+      yield* waitFor(turnStates(bot.id), (s) => s.length === 2 && s.every((x) => x === "completed"))
+      yield* pins.pin(owner.id, inThread.id, true, true, false)
+      yield* send(owner.id, cid, `@${bot.handle} once more?`, { threadRootId: ask.id })
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 3,
+      )
+      expect(fake.starts()[2]!.text).toContain(`Pinned messages:\nann: @${bot.handle} and Monday?`)
+      expect(fake.starts()[2]!.text).not.toContain("freeze")
+      yield* fake.emit(bot.id, done("sure"))
+      yield* waitFor(turnStates(bot.id), (s) => s.length === 3 && s.every((x) => x === "completed"))
+
+      // A bot chat sends just the message, with its pins ahead of it. Only shared pins count.
+      const note = yield* send(owner.id, chat.id, "always answer in French")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 4,
+      )
+      expect(fake.starts()[3]!.text).toBe("ann: always answer in French")
+      yield* fake.emit(bot.id, done("d'accord"))
+      yield* waitFor(turnStates(bot.id), (s) => s.length === 4 && s.every((x) => x === "completed"))
+      yield* pins.pin(owner.id, note.id, true, true, false)
+      yield* send(owner.id, chat.id, "hello")
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 5,
+      )
+      expect(fake.starts()[4]!.text).toBe("Pinned messages:\nann: always answer in French\n\nann: hello")
     }),
   )
 })

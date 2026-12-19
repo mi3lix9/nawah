@@ -289,6 +289,75 @@ button:not(:disabled) {
     box-shadow: none;
   }
 }
+/* The pin capsule (Telegram macOS): between the title and the actions on desktop, on its own line under the bar on a
+   phone. Its own glass, since the phone's joined capsule strips its children's. */
+.pin-capsule {
+  min-height: 48px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--glass-bg), var(--bg) 60%);
+  backdrop-filter: blur(16px) saturate(1.4);
+  box-shadow:
+    0 0 0 1px var(--glass-border),
+    var(--glass-shadow);
+}
+@media (min-width: 768px) {
+  .pin-capsule {
+    flex: 1 1 0;
+    min-width: 160px;
+  }
+  /* Room for the pin: the header's search field gives way first (it widens again while typing). */
+  .glass-top:has(> [data-pin-capsule]) [data-header-actions] .w-56 {
+    width: 7.5rem;
+  }
+  .glass-top:has(> [data-pin-capsule]) [data-header-actions] .w-56:focus-within {
+    width: 14rem;
+  }
+  /* With a pin, the title capsule fits its name and the pin takes the middle (it comes last in the markup, so the
+     phone can lay it on its own line). */
+  .glass-top:has(> [data-pin-capsule]) [data-title] {
+    flex: 0 1 auto;
+    min-width: 132px;
+    max-width: 30%;
+  }
+  .glass-top > [data-pin-capsule] {
+    order: 1;
+  }
+  .glass-top:has(> [data-pin-capsule]) > [data-bar] > [data-header-actions],
+  .glass-top:has(> [data-pin-capsule]) > :not([data-bar], [data-pin-capsule]) {
+    order: 2;
+  }
+}
+@media (max-width: 767px) {
+  .pin-capsule {
+    position: absolute;
+    inset-inline: 12px;
+    top: calc(100% + 2px);
+    min-height: 44px;
+  }
+  /* The messages start clear of the pin's line too. */
+  .glass-top:has([data-pin-capsule]) + .glass-scroll > .glass-scroll-body::after {
+    height: 132px;
+  }
+  .glass-top:has([data-pin-capsule]) + .glass-scroll > .glass-scroll-body {
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 104px,
+      #000 140px,
+      #000 calc(100% - 84px),
+      transparent calc(100% - 44px)
+    );
+  }
+  .glass-top:has([data-pin-capsule]) + .glass-scroll > .day-float {
+    top: 114px;
+  }
+}
+/* A pin capsule on its own line (a room's thread panel, iOS): in the flow, never over the messages. */
+.pin-capsule.pin-capsule-line {
+  position: relative;
+  inset: auto;
+  flex: none;
+  margin: 8px 12px 0;
+}
 /* The thread beside a conversation: a floating card like the Members panel, its own glass over the wallpaper. */
 .thread-card {
   background: var(--bg);
@@ -316,7 +385,8 @@ button:not(:disabled) {
 /* Members or Threads beside the chat: a matching floating card on the end side (desktop). */
 @media (min-width: 768px) {
   [data-members-panel]:not([data-members-panel="over"]),
-  [data-threads-panel]:not([data-threads-panel="over"]) {
+  [data-threads-panel]:not([data-threads-panel="over"]),
+  [data-pins-panel]:not([data-pins-panel="over"]) {
     margin: 8px;
     margin-inline-start: 0;
     border: 0;

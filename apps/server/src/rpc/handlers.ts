@@ -15,6 +15,7 @@ import { RoleService } from "../groups/RoleService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { MessageService } from "../messages/MessageService.ts"
+import { PinService } from "../messages/PinService.ts"
 import { ThreadService } from "../messages/ThreadService.ts"
 import { asMember } from "../util.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
@@ -48,6 +49,7 @@ export const handlers = Effect.gen(function* () {
   const conversations = yield* ConversationService
   const messages = yield* MessageService
   const threads = yield* ThreadService
+  const pins = yield* PinService
   const media = yield* MediaService
   const inbox = yield* InboxService
   const stories = yield* StoryService
@@ -208,6 +210,10 @@ export const handlers = Effect.gen(function* () {
       messages
         .conversationOf(messageId)
         .pipe(Effect.flatMap((c) => inConversation(c).React({ actor: me, messageId, emoji, on }).pipe(dieCluster))),
+    "messages.pin": ({ messageId, pinned, forEveryone, notify }) =>
+      pins.pin(me, messageId, pinned, forEveryone, notify),
+    "messages.pinned": ({ conversationId, threadRootId }) => pins.pinned(me, conversationId, threadRootId),
+    "messages.unpinAll": ({ conversationId, threadRootId }) => pins.unpinAll(me, conversationId, threadRootId),
     "threads.list": ({ rootMessageId, beforeSeq, limit }) => messages.thread(me, rootMessageId, beforeSeq, limit),
 
     "threads.rename": ({ rootMessageId, title }) => messages.rename(me, rootMessageId, title),
