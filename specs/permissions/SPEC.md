@@ -236,7 +236,7 @@ Requests show in the Inbox. An **Activity** tab sits next to it.
   - **In the Bot's own folder** (`~/.nawah/bots/<handle>/`), the connector writes `AGENTS.md` (the soul, then the instructions) and a `CLAUDE.md` that holds `@AGENTS.md`. Every provider T3 runs reads one of them. The folder is registered once with T3's `project.create` (`workspaceRoot`, `createWorkspaceRootIfMissing`) and is written again when the version changes.
   - **In a project the person picked**, the connector never writes files. The recipe goes in front of the first message of each T3 thread, as a "Bot instructions" block.
 
-  > Check against the pinned T3 version: `project.create` and its `createWorkspaceRootIfMissing` are in T3 `main` (`packages/contracts/src/project.ts`). The connector already sends `thread.create` and `thread.stop`.
+  > Checked at the pinned T3 v0.1.16: the `project.create` mutation (`ProjectCreatePayload`, `packages/contracts/src/project.ts`) takes `workspaceRoot` and `createWorkspaceRootIfMissing`. The connector's vendored `t3/schema.ts` gains it beside `thread.create`.
 
 ### Where it runs
 
