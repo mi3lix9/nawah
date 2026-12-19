@@ -35,5 +35,8 @@ export const botRunners = Effect.gen(function* () {
   // Always-allow rules of a runner belong to that (Bot, person); null is the owner's computer.
   yield* sql`ALTER TABLE approval_rules ADD COLUMN person_id text REFERENCES people (id) ON DELETE CASCADE`
 
+  // Who decides an approval card, so every viewer can say whom the Bot waits for.
+  yield* sql`ALTER TABLE messages ADD COLUMN decider_id text`
+
   yield* sql`ALTER TABLE connectors ADD COLUMN capabilities jsonb NOT NULL DEFAULT '[]'::jsonb`
 })

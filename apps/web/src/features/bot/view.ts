@@ -1,4 +1,4 @@
-import { botStateFor, myRunnerOf } from "@nawah/client"
+import { approvalDecider, botStateFor, myRunnerOf } from "@nawah/client"
 import type {
   Approval,
   BotWithStatus,
@@ -302,21 +302,6 @@ const QuestionForm = (h: H, model: Model, approval: Approval, questions: Readonl
   })
 }
 
-/**
- * Who decides a card when its Bot runs on people's computers: the thread's starter, when that's someone other than the
- * owner (their turn ran on their computer). Null when the owner decides.
- */
-const askerOf = (model: Model, m: ChatMessage, ownerId: string | null): string | null => {
-  const bot = Object.values(model.store.conversations)
-    .flatMap((c) => c.members.bots)
-    .find((b) => sameId(b.bot.id, m.authorId))?.bot
-  if (!bot || bot.runsOn === "owner" || m.threadRootId === null) return null
-  const root =
-    model.store.messages[m.conversationId]?.find((x) => x.id === m.threadRootId) ??
-    model.store.threads[m.threadRootId]?.find((x) => x.id === m.threadRootId)
-  return root && !root.authorId.startsWith("b_") && !sameId(root.authorId, ownerId) ? root.authorId : null
-}
-
 /** The approval card, shown only while open. The Bot owner decides; everyone else sees who they wait for. */
 export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
   const approval = m.ref ? model.store.approvals[m.ref] : undefined
@@ -327,7 +312,7 @@ export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
   const mine =
     (ownerId !== null && sameId(ownerId, model.store.me?.person.id)) ||
     (approval !== undefined && myRunnerOf(model.store, m.authorId) !== null)
-  const decider = askerOf(model, m, ownerId) ?? ownerId
+  const decider = approvalDecider(model.store, m, ownerId)
   const owner = decider ? whoOf(dir, decider).name.split(" ")[0]! : t("approval.theOwner")
   // Only the owner can read an approval. Everyone else reads the card message, which the
   // server rewrites from "Needs approval" to "Allowed" / "Denied" / "Expired" once it closes.

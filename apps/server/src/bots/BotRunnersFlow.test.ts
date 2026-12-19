@@ -231,6 +231,35 @@ it.layer(TestApp, { timeout: 120_000 })("Bot runners", (it) => {
     }),
   )
 
+  it.effect("a turn that fell back to the owner's computer names the owner as the decider", () =>
+    Effect.gen(function* () {
+      const w = yield* world("user-then-owner")
+      yield* w.setup()
+      yield* w.benFake.drop
+      yield* ask(w, w.ben)
+      yield* until(
+        () => w.fake.starts().length,
+        (n) => n === 1,
+      )
+      yield* w.fake.emit(
+        w.bot.id,
+        (turnId) =>
+          ({
+            _tag: "ApprovalRequested",
+            turnId,
+            requestId: "r1" as T3RequestId,
+            tool: "command",
+            summary: "bun test",
+            detail: null,
+          }) as TurnEvent,
+      )
+      const owner = yield* as(w.owner.id)
+      yield* waitFor(owner["approvals.pending"](), (p) => p.length === 1)
+      const card = (yield* everything(w.ben, w.cid)).find((m) => m.kind === "approval")!
+      expect(card.deciderId).toBe(w.owner.id)
+    }),
+  )
+
   it.effect("approvals of a turn on ben's computer are ben's: the owner can't answer; rules stay per pair", () =>
     Effect.gen(function* () {
       const w = yield* world("user-then-owner")
@@ -263,6 +292,9 @@ it.layer(TestApp, { timeout: 120_000 })("Bot runners", (it) => {
         "Forbidden",
       )
       expect(yield* ben["approvals.get"]({ approvalId: approval!.id })).toMatchObject({ state: "pending" })
+      // Everyone reading the card learns the decider: the asker, whose computer it runs on.
+      const card = (yield* everything(w.owner, w.cid)).find((m) => m.kind === "approval")!
+      expect(card.deciderId).toBe(w.ben.id)
       // The Inbox item is ben's, not the owner's.
       const inbox = yield* sql<{
         personId: string
@@ -304,6 +336,11 @@ it.layer(TestApp, { timeout: 120_000 })("Bot runners", (it) => {
       )
       yield* w.fake.emit(w.bot.id, (turnId) => ({ ...request("r3"), turnId }) as TurnEvent)
       const [ownerApproval] = yield* waitFor(owner["approvals.pending"](), (p) => p.length === 1)
+      // The owner's turn, and a turn that fell back to the owner's computer, name the owner.
+      expect(
+        (yield* everything(w.ben, w.cid)).filter((m) => m.kind === "approval" && m.ref === ownerApproval!.id)[0]!
+          .deciderId,
+      ).toBe(w.owner.id)
       expect(yield* tag(ben["approvals.decide"]({ approvalId: ownerApproval!.id, decision: "allow-once" }))).toBe(
         "Forbidden",
       )

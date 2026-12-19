@@ -68,6 +68,8 @@ export const Message = Schema.Struct({
    * `forwardedFrom` is then null and this is the name to show ("Forwarded from Ann"), with no link.
    */
   forwardedFromName: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** On an `approval` card: who decides it (the asker on their own computer, else the Bot's owner). Null elsewhere and from older servers. */
+  deciderId: Schema.NullOr(MemberId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** Media, location, contact, poll or to-do list; `body` is then its caption. Null after delete, and from older servers. */
   content: Schema.NullOr(Content).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   mentions: Schema.Array(Mention),

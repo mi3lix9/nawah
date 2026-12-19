@@ -1,6 +1,6 @@
 // The approval card: apps/web/src/features/bot/view.ts ApprovalCard + QuestionForm. Shown only while open; the Bot
 // owner decides, everyone else sees who they wait for.
-import { myRunnerOf } from "@nawah/client"
+import { approvalDecider, myRunnerOf } from "@nawah/client"
 import {
   type AnswerDraft,
   answersOf,
@@ -109,21 +109,6 @@ const QuestionForm = ({
     )
   })
 
-/**
- * Who decides a card when its Bot runs on people's computers: the thread's starter, when that's someone other than the
- * owner (their turn ran on their computer). Null when the owner decides.
- */
-const askerOf = (store: Store, m: Message, ownerId: string | null): string | null => {
-  const bot = Object.values(store.conversations)
-    .flatMap((c) => c.members.bots)
-    .find((b) => sameId(b.bot.id, m.authorId))?.bot
-  if (!bot || bot.runsOn === "owner" || m.threadRootId === null) return null
-  const root =
-    store.messages[m.conversationId]?.find((x) => x.id === m.threadRootId) ??
-    store.threads[m.threadRootId]?.find((x) => x.id === m.threadRootId)
-  return root && !root.authorId.startsWith("b_") && !sameId(root.authorId, ownerId) ? root.authorId : null
-}
-
 export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act: MessageActions }) => {
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState<Drafts>({})
@@ -135,7 +120,7 @@ export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act:
   const mine =
     (ownerId !== null && sameId(ownerId, store.me?.person.id)) ||
     (approval !== undefined && myRunnerOf(store, m.authorId) !== null)
-  const decider = askerOf(store, m, ownerId) ?? ownerId
+  const decider = approvalDecider(store, m, ownerId)
   const owner = decider ? whoOf(dir, decider).name.split(" ")[0]! : t("approval.theOwner")
   // Only the owner can read an approval. Everyone else reads the card message, which the server rewrites from
   // "Needs approval" to "Allowed" / "Denied" / "Expired" once it closes.

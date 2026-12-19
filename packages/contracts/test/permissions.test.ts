@@ -145,6 +145,7 @@ describe("Contacts and privacy (part B)", () => {
       }),
     )
     expect(Schema.decodeUnknownSync(Message)(encoded).forwardedFromName).toBeNull()
+    expect(Schema.decodeUnknownSync(Message)(encoded).deciderId).toBeNull()
   })
 
   it("decodes groups.create's answer from a server older than privacy with nobody skipped", () => {

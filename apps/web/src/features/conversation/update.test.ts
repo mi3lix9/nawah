@@ -38,6 +38,7 @@ const serverMessage = (body: string): Message => ({
   seq: 1,
   authorId: "p_ali" as never,
   forwardedFromName: null,
+  deciderId: null,
   kind: "text",
   body,
   threadRootId: null,

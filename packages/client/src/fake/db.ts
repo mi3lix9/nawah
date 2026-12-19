@@ -365,6 +365,7 @@ export class FakeDb {
     streaming?: boolean
     createdAt?: number
     content?: Content | null
+    deciderId?: string | null
   }): Message {
     const list = this.messages.get(input.conversationId) ?? []
     this.messages.set(input.conversationId, list)
@@ -385,6 +386,7 @@ export class FakeDb {
       alsoSentToRoom: input.alsoSentToRoom ?? false,
       replyTo: null,
       forwardedFromName: null,
+      deciderId: id(input.deciderId ?? null),
       mentions,
       reactions: [],
       replyCount: 0,
@@ -865,6 +867,7 @@ export class FakeDb {
       ref: approval.id,
       threadRootId: turn.rootId,
       botTurnId: turn.id,
+      deciderId: this.bots.get(turn.botId)!.ownerId,
     })
     this.emit({ _tag: "ApprovalUpserted", approval })
     this.publish(card)
@@ -973,6 +976,7 @@ export class FakeDb {
       ref: approval.id,
       threadRootId: turn.rootId,
       botTurnId: turn.id,
+      deciderId: this.bots.get(turn.botId)!.ownerId,
     })
     this.emit({ _tag: "ApprovalUpserted", approval })
     this.publish(card)

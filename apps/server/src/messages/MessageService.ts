@@ -73,6 +73,8 @@ export interface SendInput {
   readonly forwardedFrom?: MemberId | null
   /** Set by `forward` when the original author's "Forwards" privacy hid the link: the name shown with no link. */
   readonly forwardedName?: string | null
+  /** Set only on an `approval` card: who decides it. */
+  readonly deciderId?: MemberId | null
   /** A `forward` copy: the rate is checked once for all copies, and it mentions no one (Telegram: copies notify nobody). */
   readonly forwarded?: boolean
   /** Internal, set only by the Bot entity for a guest turn: the Bot isn't a participant, so the membership check is skipped. */
@@ -470,10 +472,10 @@ export class MessageService extends Context.Service<
                   : []
               const id = newId("m") as MessageId
               const inserted = yield* sql`
-                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, forwarded_name, mentions,
+                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, forwarded_name, decider_id, mentions,
                                       bot_turn_id, ref, streaming, client_id, created_at, content)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
-                        ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${input.forwardedName ?? null}, ${JSON.stringify(mentions)}::jsonb,
+                        ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${input.forwardedName ?? null}, ${input.deciderId ?? null}, ${JSON.stringify(mentions)}::jsonb,
                         ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t},
                         ${rich === null ? null : JSON.stringify(rich.stored)}::jsonb)
                 ON CONFLICT DO NOTHING RETURNING id`

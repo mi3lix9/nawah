@@ -3,6 +3,7 @@ import { BOT_TEMPLATES, type BotActivityItem, type BotRequest } from "@nawah/con
 import { Effect } from "effect"
 import {
   activityMinutes,
+  approvalDecider,
   activityState,
   answerRequest,
   mayOpenBotChat,
@@ -375,5 +376,24 @@ describe("Bot access in the client", () => {
     assert.deepStrictEqual(unknownApprovals(emptyStore, [card]), [])
     const running = withRunner(emptyStore, "b_theirs", { botId: "b_theirs" } as never)
     assert.deepStrictEqual(unknownApprovals(running, [card]), ["a_1"])
+  })
+
+  it("approvalDecider: the server's decider, else the thread starter on a runner Bot, else the owner", () => {
+    const bot = { bot: { id: "b_1", ownerId: "p_owner", runsOn: "user-then-owner" } }
+    const store = {
+      ...emptyStore,
+      conversations: { c_1: { members: { bots: [bot] } } },
+      messages: { c_1: [{ id: "m_root", authorId: "p_ben" }] },
+    } as never
+    const card = { authorId: "b_1", conversationId: "c_1", threadRootId: "m_root", deciderId: null } as never
+    assert.strictEqual(approvalDecider(store, card, "p_owner"), "p_ben")
+    assert.strictEqual(
+      approvalDecider(store, { ...(card as object), deciderId: "p_owner" } as never, "p_owner"),
+      "p_owner",
+    )
+    assert.strictEqual(
+      approvalDecider(store, { ...(card as object), threadRootId: null } as never, "p_owner"),
+      "p_owner",
+    )
   })
 })

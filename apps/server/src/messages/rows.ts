@@ -25,6 +25,7 @@ export interface MessageRow {
   readonly replyToId: string | null
   readonly forwardedFrom: string | null
   readonly forwardedName: string | null
+  readonly deciderId: string | null
   readonly mentions: ReadonlyArray<Mention>
   readonly replyCount: number
   readonly lastReplyAt: number | null
@@ -42,7 +43,7 @@ export interface MessageRow {
 }
 
 export const MESSAGE_COLUMNS =
-  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at"
+  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at"
 
 /** Rows to wire Messages as `viewer` reads them (a poll shows the viewer's own votes), with reactions and content loaded in a query each. */
 export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<MessageRow>, viewer: string | null = null) =>
@@ -101,6 +102,7 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       replyTo: (r.replyToId && quoted.get(r.replyToId)) || null,
       forwardedFrom: r.forwardedFrom as MemberId | null,
       forwardedFromName: r.forwardedName,
+      deciderId: r.deciderId as MemberId | null,
       content: contents.get(r.id) ?? null,
       mentions: r.mentions,
       reactions: byMessage.get(r.id) ?? [],

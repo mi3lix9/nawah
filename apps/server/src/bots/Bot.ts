@@ -509,6 +509,7 @@ export const BotEntityLayer = Bot.toLayer(
               botTurnId: run.turnId,
               guest: run.guest,
               ref: approval.id,
+              deciderId: asMember(run.runnerPersonId ?? bot.ownerId),
             })
             const answerer = run.runnerPersonId ?? bot.ownerId
             const [item] = yield* inbox.create([

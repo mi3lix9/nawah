@@ -16,6 +16,7 @@ import {
   type GrantLevel,
   type GrantSubjectKind,
   type InboxItem,
+  type Message,
   type ModelSelection,
   type RequestAnswer,
   type RuntimeMode,
@@ -184,6 +185,24 @@ const mergeActivity = (
 }
 
 // ---- Runners: Bots on my own computer (SPEC permissions §D) ---------------------------------------------
+
+/**
+ * Who decides an approval card: the server's `deciderId`. A server older than that has none, so fall back to the
+ * thread's starter when the Bot runs on people's computers and they aren't the owner, else the owner.
+ */
+export const approvalDecider = (store: Store, m: Message, ownerId: string | null): string | null => {
+  if (m.deciderId) return m.deciderId
+  const bot = Object.values(store.conversations)
+    .flatMap((c) => c.members.bots)
+    .find((b) => (b.bot.id as string) === m.authorId)?.bot
+  if (bot && bot.runsOn !== "owner" && m.threadRootId !== null) {
+    const root =
+      store.messages[m.conversationId]?.find((x) => x.id === m.threadRootId) ??
+      store.threads[m.threadRootId]?.find((x) => x.id === m.threadRootId)
+    if (root && !root.authorId.startsWith("b_") && root.authorId !== ownerId) return root.authorId
+  }
+  return ownerId
+}
 
 /** My setup to run the Bot on my computer, null when I have none or it isn't loaded. */
 export const myRunnerOf = (store: Store, botId: string): BotRunner | null => store.runners[botId] ?? null
