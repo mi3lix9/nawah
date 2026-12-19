@@ -54,6 +54,12 @@ const useCloseWhenGone = (groupId: string) => {
     if (present) seen.current = groupId
     else if (seen.current === groupId) {
       seen.current = null
+      // Its sheets and an open thread go too, so nothing of it stays on screen.
+      setUi((u) => ({
+        sheet: u.sheet && "groupId" in u.sheet && u.sheet.groupId === groupId ? null : u.sheet,
+        threadRootId: null,
+        threadRename: null,
+      }))
       goHome()
     }
   }, [groupId, present])

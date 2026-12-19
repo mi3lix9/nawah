@@ -24,6 +24,8 @@ import { t } from "../../i18n.ts"
 import type { Session } from "../../session/session.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Badge, cn, ContextMenu, type ContextMenuItem, Icon, IconButton, useToast } from "../../ui/index.ts"
+import { ChatTitle } from "../conversation/topbar.tsx"
+import { RoomGlyph } from "../group/header.tsx"
 import { GroupAvatar } from "./avatars.tsx"
 import { absoluteHref } from "./platform.ts"
 import { SidebarToggle } from "./SidebarToggle.tsx"
@@ -47,20 +49,6 @@ const loadSidebarThreads = (session: Session, view: GroupView) =>
         .then((page) => session.update((s) => loadThreadList(s, r.room.conversationId, page)))
         .catch(() => {}),
     ),
-  )
-
-/** A room's icon: its emoji, or # without one. */
-export const RoomGlyph = ({ icon, size = 17 }: { icon: string | null; size?: number }) =>
-  icon ? (
-    <span
-      aria-hidden="true"
-      className="inline-flex items-center justify-center leading-none"
-      style={{ width: size + 2, height: size + 2, fontSize: size }}
-    >
-      {icon}
-    </span>
-  ) : (
-    <Icon name="hash" size={size} />
   )
 
 /** One elbow of the tree: the line comes down from the Room's "#", then turns toward the thread. */
@@ -379,10 +367,9 @@ const memberCount = (people: number, bots: number) =>
     ? `${t("group.members", { count: people })} · ${t("group.bots", { count: bots })}`
     : t("group.members", { count: people })
 
-/** The top of the rooms column: Back (web), the Group's name and member count, and ⋯ (Group settings). */
+/** The top of the rooms column: Back (web), then the Group's name and member count, one button to Group settings. */
 const GroupHead = ({ view }: { view: GroupView }) => {
   const people = view.members.filter((m) => !isBotMember(m.memberId)).length
-  const settings = () => openSheet({ _tag: "GroupSettings", groupId: view.group.id })
   return (
     <header className="flex shrink-0 items-center gap-1 px-3 pt-3 pb-2 max-md:border-b max-md:border-[var(--rule)] max-md:pb-3">
       <SidebarToggle reopen className="-ms-1" />
@@ -408,31 +395,14 @@ const GroupHead = ({ view }: { view: GroupView }) => {
           onClick={() => void back()}
         />
       ) : null}
-      <button
-        type="button"
-        aria-label={`${view.group.name}, ${t("settings.title")}`}
-        data-chat-title=""
-        onClick={settings}
-        className="-my-1 -ms-1 flex min-w-0 flex-1 items-center gap-3 rounded-full py-1 ps-1 pe-2 text-start hover:bg-[var(--hover)]"
-      >
-        <GroupAvatar group={view.group} size={40} />
-        <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-1.5 text-[17px] font-semibold">
-            <span dir="auto" className="truncate">
-              {view.group.name}
-            </span>
-          </span>
-          <span dir="auto" className="block truncate text-xs font-normal text-[var(--muted)]">
-            {memberCount(people, view.members.length - people)}
-          </span>
-        </span>
-      </button>
-      <IconButton
+      {/* The whole title opens Group settings. */}
+      <ChatTitle
+        avatar={<GroupAvatar group={view.group} size={40} />}
+        name={view.group.name}
+        sub={memberCount(people, view.members.length - people)}
         label={t("settings.title")}
-        icon="more"
-        size={18}
-        className="h-9 w-9 shrink-0 rounded-md"
-        onClick={settings}
+        className="-my-1 -ms-1"
+        onClick={() => openSheet({ _tag: "GroupSettings", groupId: view.group.id })}
       />
     </header>
   )

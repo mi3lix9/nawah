@@ -355,6 +355,13 @@ export const EditForm = ({ body, act }: { body: string; act: MessageActions }) =
       rows={2}
       dir="auto"
       autoFocus
+      // Web: the caret goes to the end (not the start) and the message scrolls into view, as after ↑ in the composer.
+      onFocus={(e) => {
+        if (process.env.ONE_PLATFORM !== "web") return
+        const el = e.currentTarget
+        el.setSelectionRange(el.value.length, el.value.length)
+        el.scrollIntoView({ block: "nearest" })
+      }}
       className="w-full min-w-72 resize-none rounded-md border border-[var(--rule-strong)] bg-[var(--bg)] p-2 text-[15px] text-[var(--ink)] outline-none focus:border-[var(--accent)]"
       value={body}
       onChange={(e) => act.changeEdit(e.currentTarget.value)}

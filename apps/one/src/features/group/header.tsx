@@ -1,34 +1,6 @@
-// Port of apps/web/src/features/group/header.ts: the Group title button, a room's icon, and the room icon picker.
-import type { GroupView } from "@nawah/client"
-import type { ReactNode } from "react"
-import { openSheet } from "../../app/ui.ts"
+// Port of apps/web/src/features/group/header.ts: a room's icon and the room icon picker.
 import { t } from "../../i18n.ts"
 import { cn, Icon } from "../../ui/index.ts"
-import { GroupAvatar } from "../shell/avatars.tsx"
-
-/** The Group's photo and name in a header: one button that opens Group settings, Telegram-style. */
-export const GroupTitle = ({ view, sub, crumb }: { view: GroupView; sub: ReactNode; crumb?: ReactNode }) => (
-  <button
-    type="button"
-    aria-label={`${view.group.name}, ${t("settings.title")}`}
-    data-chat-title=""
-    className="-my-1 -ms-1 flex min-w-0 flex-1 items-center gap-3 rounded-full py-1 ps-1 pe-2 text-start hover:bg-[var(--hover)]"
-    onClick={() => openSheet({ _tag: "GroupSettings", groupId: view.group.id })}
-  >
-    <GroupAvatar group={view.group} size={40} />
-    <span className="min-w-0 flex-1">
-      <span className="flex min-w-0 items-center gap-1.5 text-[17px] font-semibold">
-        <span dir="auto" className="truncate">
-          {view.group.name}
-        </span>
-        {crumb}
-      </span>
-      <span dir="auto" className="block truncate text-xs font-normal text-[var(--muted)]">
-        {sub}
-      </span>
-    </span>
-  </button>
-)
 
 /** A room's icon: its emoji, or # without one. */
 export const RoomGlyph = ({ icon, size = 17 }: { icon: string | null; size?: number }) =>
