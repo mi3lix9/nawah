@@ -1,5 +1,7 @@
 # Porting apps/web to apps/one
 
+> The port is done: `apps/web` (Effect UI) and `apps/mobile` (Expo) were removed, and `apps/one` is the only client. Their source is in git history before this note; the `apps/web/...` paths below and in source comments point there.
+
 `apps/one` is the Nawah client rebuilt on One 3 (React, HTML and Tailwind on its own native engine; https://onestack.dev). It replaces `apps/web` feature for feature, on the web and as an Android/iOS app. The look matches `apps/web` (same Tailwind classes, same tokens); on native, navigation is native (stack push/pop, bottom tabs, sheets), everything else looks like the web.
 
 ## Source of truth

@@ -6,18 +6,15 @@
 flowchart TB
   contracts["packages/contracts<br/>schemas · errors · NawahRpcs · ConnectorRpcs"]
   server["apps/server<br/>Bun · Postgres · Cluster"]
-  web["apps/web<br/>Effect UI · Vite"]
-  mobile["apps/mobile<br/>Expo · React Native"]
+  one["apps/one<br/>One 3 · web · Android · iOS"]
   client["packages/client<br/>NawahClient · store · fake"]
   connector["packages/connector<br/>nawah-connector CLI"]
-  ui["packages/ui<br/>tokens · primitives"]
+  ui["packages/ui<br/>tokens · themes · i18n"]
   server --> contracts
   client --> contracts
-  web --> client
-  mobile --> client
+  one --> client
   connector --> contracts
-  web --> ui
-  mobile --> ui
+  one --> ui
 ```
 
 The rule: shared code lives only in `packages/contracts`, `packages/client` and `packages/ui`; apps and the connector import those, **never each other**. `contracts` imports only `effect`. Only the connector speaks T3's protocol, through schemas it vendors in `packages/connector/src/t3/schema.ts` (T3's own contracts package is private).
@@ -99,12 +96,8 @@ There is no replay. After a reconnect the client loads `home.list` and `messages
 
 Postgres schema, one migration per change, in `apps/server/src/db/migrations/`. Every list query is paged (limit up to 100) and scoped to the caller's membership.
 
-## 🖼️ Web app
+## 🖼️ App (`apps/one`)
 
-Effect UI. Each feature owns a Model, Messages, `update` and Commands. Commands call the RPC client, and views read the model. One app-level store holds the session, home list, open conversation and the live-event reducer. The client itself is shared with the mobile app in `packages/client`: `NawahClient` (`layerReal(url, tokens)`, with token storage injected per app), the store and live-event reducer, selectors and form rules. A fake in-memory backend (`packages/client/src/fake/`) lets the app and its Playwright tests run without a server.
-
-## 📱 Mobile app
-
-Expo Router screens in `apps/mobile/src/app/`. `accounts/` keeps the signed-in accounts (AsyncStorage) and one token per account (SecureStore). `bridge/` runs one `NawahClient` for the active account and gives screens its store as a React external store.
+One React codebase on [One 3](https://onestack.dev): the web build (also an installable PWA and T3's custom frontend) and the Android and iOS apps. File routes in `routes/` stay thin and import screens from `src/features/<feature>/`. Overlays go through the wrappers in `src/ui/`. `*.web.tsx` files hold browser-only code, `*.native.tsx` / `*.android.tsx` native-only code. `src/session/` runs one `NawahClient` and gives screens its store (`useSessionState`, `useSession().call`). The client is in `packages/client`: `NawahClient` (`layerReal(url, tokens)`, with token storage injected per platform), the store and live-event reducer, selectors and form rules. A fake in-memory backend (`packages/client/src/fake/`, `?fake=1`) runs the app without a server.
 
 Next: [Testing](09-testing.md)

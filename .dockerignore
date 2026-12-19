@@ -4,5 +4,3 @@
 **/.turbo
 .git
 .playwright-mcp
-apps/mobile/android
-apps/mobile/ios

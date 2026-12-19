@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "one dev",
+    "dev": "ONE_PUBLIC_NAWAH_URL=\"${ONE_PUBLIC_NAWAH_URL:-http://localhost:4410}\" one dev --port 4411",
     "build": "one build",
     "serve": "one serve",
     "check": "one check",

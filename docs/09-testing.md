@@ -23,13 +23,10 @@ Run it before you call a change done. Parts:
 | Package | Tests | What they cover | Needs |
 |---|---|---|---|
 | `apps/server` | 242 | Services against real Postgres: messages, threads, mentions, inbox, groups, invites, presence, auth, the Bot entity with a fake connector, connector claim and revoke, and the deny cases | Docker (Testcontainers) |
-| `apps/web` | 63 | Effect UI `update` functions and views as pure tests | Nothing |
 | `packages/client` | 58 | The real client (sessions, tokens per account), the fake backend, live-event reducer, selectors, form rules, server check | Nothing |
-| `apps/mobile` | 42 | Accounts (default server, change server, labels, sign-out, parallel writes), the session bridge, invite links | Nothing |
-| `apps/web` e2e | 19 | Playwright on the in-memory fake server | Chrome or Chromium |
 | `packages/connector` | 66 | Against a fake T3 server and a fake Nawah server: link, discovery, reconnect, event mapping, approvals, service files | Nothing |
 | `packages/contracts` | 7 | Schema round-trips and limits | Nothing |
-| `packages/ui` | 6 | Tokens and primitives | Nothing |
+| `packages/ui` | 6 | Tokens, themes and contrast | Nothing |
 
 Numbers are from the latest run of each package's `bun run test`. Skipped tests are the opt-in ones below.
 
@@ -38,9 +35,7 @@ Run one package:
 ```sh
 cd apps/server && bun run test          # runs `bun --bun vitest run`
 cd packages/connector && bun run test
-cd apps/web && bun run test
 cd packages/client && bun run test
-cd apps/mobile && bun run test
 ```
 
 The server and connector tests run on Bun (`bun --bun vitest run`), not Node.
@@ -68,19 +63,15 @@ Two tests drive a real local T3 Code. Both are skipped unless you set `NAWAH_E2E
 
 The skipped tests in the counts above are these two.
 
-## 🎭 Playwright
+## 📱 The app (`apps/one`)
 
 ```sh
-cd apps/web
-bun run e2e                 # 19 tests on the fake server (Vite on port 5174)
-PW_CHANNEL="" bun run e2e   # use Playwright's own Chromium instead of installed Chrome
+cd apps/one
+one check    # JSX, CSS, imports and types for every platform
+one verify   # builds the web app, runs the *.one.test.ts files, audits pages in light and dark
 ```
 
-`e2e/real.spec.ts` runs against a real server and is skipped unless `NAWAH_REAL_URL` points at a web app built or served with `VITE_NAWAH_URL` set to that server:
-
-```sh
-NAWAH_REAL_URL=http://localhost:4431 bunx playwright test e2e/real.spec.ts
-```
+Needs the [One CLI](https://onestack.dev). `?fake=1` runs the app on the in-memory fake server.
 
 ## 💨 Smoke script
 
