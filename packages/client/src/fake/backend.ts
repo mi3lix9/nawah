@@ -250,6 +250,7 @@ export const fakeHandlers = (db: FakeDb) =>
       "bots.setPhoto": ({ botId, photo }) => run(() => db.setBotPhoto(botId, photo)),
       "bots.delete": ({ botId }) => run(() => db.deleteBot(botId)),
       "bots.openChat": ({ botId }) => run(() => db.openBotChat(botId)),
+      "bots.skills": ({ botId }) => run(() => db.botSkills(botId)),
       "bots.stop": ({ botId, turnId }) =>
         run(() => {
           db.ownBot(botId)

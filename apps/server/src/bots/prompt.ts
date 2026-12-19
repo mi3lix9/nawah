@@ -1,3 +1,5 @@
+import { quoteSkillMentions } from "@nawah/contracts"
+
 export interface Line {
   readonly name: string
   readonly text: string
@@ -6,6 +8,9 @@ export interface Line {
 /** A member's text can't start a new line, so it can't pose as another speaker. */
 const oneLine = (s: string) => s.replace(/\s*[\r\n]+\s*/g, " ")
 const line = (l: Line) => `${oneLine(l.name)}: ${oneLine(l.text)}`
+
+/** Context is history: T3 Code runs every `$skill` in a turn's text, so only the trigger's may call one. */
+const contextLine = (l: Line) => line({ name: l.name, text: quoteSkillMentions(l.text) })
 
 /**
  * The text a turn sends to T3. A bot-chat sends just the message (T3 keeps the history). A room
@@ -20,6 +25,6 @@ export const buildPrompt = (input: {
 }): string =>
   (input.botChat && input.carryContext !== true) || input.context.length === 0
     ? line(input.trigger)
-    : `${input.context.map(line).join("\n")}\n\n${line(input.trigger)}`
+    : `${input.context.map(contextLine).join("\n")}\n\n${line(input.trigger)}`
 
 export const CONTEXT_LIMIT = 20

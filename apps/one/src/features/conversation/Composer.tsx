@@ -6,6 +6,7 @@ import {
   applyFormat,
   contactIds,
   applyMention,
+  applySkill,
   botWho,
   canIn,
   groupMentionCandidates,
@@ -16,6 +17,10 @@ import {
   mentionCandidates,
   mentionQuery,
   messageText,
+  roomLinkCandidates,
+  type SkillCandidate,
+  skillCandidates,
+  skillQuery,
   overLimit,
   pushRecent,
   type Store,
@@ -26,7 +31,7 @@ import {
   lastEditable,
   roomOfConversation,
 } from "@nawah/client"
-import type { BotWithStatus } from "@nawah/contracts"
+import { type BotSkill, type BotWithStatus, findMentionTokens } from "@nawah/contracts"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { getUi, setDraft, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -249,6 +254,50 @@ const useGuests = (conversationId: string | null, query: string | null) => {
   return found?.key === key ? found.bots.map(botWho) : []
 }
 
+/**
+ * The Bots whose skills `$` lists: the Bot of a Bot Chat; elsewhere the Bots the draft @mentions, else the Bots in
+ * the conversation. At most 3.
+ */
+const skillBots = (store: Store, dir: ReadonlyMap<string, Who>, conversationId: string, draft: string) => {
+  const bots = store.conversations[conversationId]?.members.bots.map((b) => whoOf(dir, b.bot.id)) ?? []
+  const byHandle = new Map([...dir.values()].filter((w) => w.bot).map((w) => [w.handle, w]))
+  const named = findMentionTokens(draft).flatMap((tok) => byHandle.get(tok.handle) ?? [])
+  return [...new Map((named.length > 0 ? named : bots).map((w) => [w.id, w])).values()].slice(0, 3)
+}
+
+/** Skills by Bot, kept 2 minutes: a person types `$` often, and asking means a round trip to the Bot's computer. */
+const skillCache = new Map<string, { readonly at: number; readonly skills: ReadonlyArray<BotSkill> }>()
+const SKILLS_TTL = 2 * 60_000
+
+/** The skills of `bots` while a `$` query is open (null: closed), from the cache or `bots.skills`. */
+const useSkills = (bots: ReadonlyArray<Who>, open: boolean): ReadonlyArray<SkillCandidate> => {
+  const session = useSession()
+  const [, setLoaded] = useState(0)
+  const ids = bots.map((b) => b.id).join(",")
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    for (const id of ids ? ids.split(",") : []) {
+      const hit = skillCache.get(id)
+      if (hit && Date.now() - hit.at < SKILLS_TTL) continue
+      session
+        .call("bots.skills", { botId: id as never })
+        .then((skills) => {
+          skillCache.set(id, { at: Date.now(), skills })
+          if (live) setLoaded((n) => n + 1)
+        })
+        .catch(() => {})
+    }
+    return () => {
+      live = false
+    }
+  }, [session, ids, open])
+  if (!open) return []
+  return bots.flatMap((b) =>
+    (skillCache.get(b.id)?.skills ?? []).map((sk) => ({ botId: b.id, botName: b.name, ...sk })),
+  )
+}
+
 export const Composer = (p: ComposerProps) => {
   const session = useSession()
   const { store } = useSessionState()
@@ -289,9 +338,27 @@ export const Composer = (p: ComposerProps) => {
   const groupCands =
     q && roomRow ? groupMentionCandidates(store, roomRow.groupId, roomRow.room.id, q.query).slice(0, 6) : []
   useRoles(roomRow?.groupId)
-  const total = groupCands.length + candidates.length
-  const handleAt = (i: number) =>
-    i < groupCands.length ? groupCands[i]!.name : candidates[i - groupCands.length]!.handle
+  // Other Rooms of the Group, linked as `@<room name>` (after roles, before people).
+  const roomCands =
+    q && roomRow
+      ? roomLinkCandidates(store.groups[roomRow.groupId]?.rooms.map((r) => r.room) ?? [], q.query, roomRow.room.id)
+      : []
+  // `$skill`: the skills of the Bots here (never at the same time as a mention: both read the draft's end).
+  const sq = q ? null : skillQuery(draft)
+  const skills = skillCandidates(
+    useSkills(target && sq ? skillBots(store, dir, target.conversationId, draft) : [], sq !== null),
+    sq?.query ?? "",
+  )
+  const total = groupCands.length + roomCands.length + candidates.length + skills.length
+  const pickAt = (i: number) => {
+    if (i < groupCands.length) return pickMention(groupCands[i]!.name)
+    i -= groupCands.length
+    if (i < roomCands.length) return pickMention(roomCands[i]!.name)
+    i -= roomCands.length
+    if (i < candidates.length) return pickMention(candidates[i]!.handle)
+    i -= candidates.length
+    if (sq && skills[i]) change(applySkill(draft, sq.start, skills[i]!.name))
+  }
   const index = Math.min(mentionIndex, Math.max(0, total - 1))
   const listId = `mentions-${draftKey.replace(/[^a-z0-9]/gi, "")}`
   const { placeholder, alsoSend } = labels(store, p.conversationId, p.threadRootId)
@@ -404,10 +471,10 @@ export const Composer = (p: ComposerProps) => {
       draftKey={draftKey}
       text={draft}
       sel={sel && { start: sel.start, end: sel.end }}
-      picking={candidates.length > 0}
+      picking={total > 0}
       multiline={full}
       placeholder={p.placeholder ?? placeholder}
-      listId={candidates.length > 0 ? listId : null}
+      listId={total > 0 ? listId : null}
       focus={focus}
       className={cn(
         "md-editor min-w-0 flex-1 overflow-y-auto py-1.5 text-[15px] leading-6 break-words whitespace-pre-wrap outline-none focus-visible:outline-none",
@@ -425,7 +492,7 @@ export const Composer = (p: ComposerProps) => {
         if (total === 0) return
         if (key === "ArrowDown") return setMentionIndex((index + 1) % total)
         if (key === "ArrowUp") return setMentionIndex((index - 1 + total) % total)
-        pickMention(handleAt(index))
+        pickAt(index)
       }}
       onSubmit={submit}
       onEscape={escape}
@@ -544,7 +611,7 @@ export const Composer = (p: ComposerProps) => {
         <ul
           id={listId}
           role="listbox"
-          aria-label={t("composer.mention")}
+          aria-label={t(skills.length > 0 ? "composer.skills" : "composer.mention")}
           className="absolute inset-x-3 bottom-full z-40 mb-1 overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
         >
           {groupCands.map((g, i) => (
@@ -558,7 +625,7 @@ export const Composer = (p: ComposerProps) => {
                   i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
                 )}
                 onMouseDown={keepFocus}
-                onClick={() => pickMention(g.name)}
+                onClick={() => pickAt(i)}
               >
                 <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)]">
                   {g.role ? <RoleDot role={g.role} /> : <Icon name={g.kind === "room" ? "hash" : "users"} size={14} />}
@@ -582,8 +649,34 @@ export const Composer = (p: ComposerProps) => {
               </button>
             </li>
           ))}
-          {candidates.map((w, j) => {
+          {roomCands.map((r, j) => {
             const i = j + groupCands.length
+            return (
+              <li key={`r:${r.id}`}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={i === index ? "true" : "false"}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 px-3 py-2 text-start text-sm",
+                    i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
+                  )}
+                  onMouseDown={keepFocus}
+                  onClick={() => pickAt(i)}
+                >
+                  <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)]">
+                    {r.icon ?? <Icon name="hash" size={14} />}
+                  </span>
+                  <span dir="auto" className="font-medium">
+                    @{r.name}
+                  </span>
+                  <span className="ms-auto truncate text-xs text-[var(--muted)]">{t("composer.roomLink")}</span>
+                </button>
+              </li>
+            )
+          })}
+          {candidates.map((w, j) => {
+            const i = j + groupCands.length + roomCands.length
             return (
               <li key={w.id}>
                 <button
@@ -595,7 +688,7 @@ export const Composer = (p: ComposerProps) => {
                     i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
                   )}
                   onMouseDown={keepFocus}
-                  onClick={() => pickMention(w.handle)}
+                  onClick={() => pickAt(i)}
                 >
                   <WhoAvatar who={w} size={26} />
                   <span dir="auto" className="font-medium">
@@ -606,6 +699,39 @@ export const Composer = (p: ComposerProps) => {
                     @{w.handle}
                   </span>
                   {w.guest ? <span className="ms-auto text-xs text-[var(--muted)]">{t("composer.guest")}</span> : null}
+                </button>
+              </li>
+            )
+          })}
+          {skills.map((sk, j) => {
+            const i = j + groupCands.length + roomCands.length + candidates.length
+            return (
+              <li key={`s:${sk.name}`}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={i === index ? "true" : "false"}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 px-3 py-2 text-start text-sm",
+                    i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
+                  )}
+                  onMouseDown={keepFocus}
+                  onClick={() => pickAt(i)}
+                >
+                  <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)]">
+                    <Icon name="wrench" size={14} />
+                  </span>
+                  <span dir="ltr" className="shrink-0 font-medium">
+                    ${sk.name}
+                  </span>
+                  {sk.description ? (
+                    <span dir="auto" className="min-w-0 truncate text-[var(--muted)]">
+                      {sk.description}
+                    </span>
+                  ) : null}
+                  <span dir="auto" className="ms-auto shrink-0 text-xs text-[var(--muted)]">
+                    {sk.botName}
+                  </span>
                 </button>
               </li>
             )

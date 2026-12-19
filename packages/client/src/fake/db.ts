@@ -2263,6 +2263,17 @@ export class FakeDb {
     return [...this.bots.values()].filter((b) => b.ownerId === this.meId).map((b) => this.botWithStatus(b.id))
   }
 
+  /** A Bot's T3 skills, for the `$` picker: the same few for every Bot, as T3 Code's own skills would list. */
+  botSkills(botId: string) {
+    if (!this.bots.has(botId)) throw new FakeError("NotFound", "bot")
+    return [
+      { name: "review", description: "Review the open pull request" },
+      { name: "code-review", description: "Check a diff against the repo's standards" },
+      { name: "deploy", description: "Ship the main branch" },
+      { name: "diagnose", description: "Find why something is broken or slow" },
+    ]
+  }
+
   /** Bots I may @mention as guests here: not members, guest mode on (and, for "groups", their owner shares a Group with me). */
   guestBots(conversationId: string, query: string, limit: number) {
     this.conversation(conversationId)

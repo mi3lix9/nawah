@@ -141,6 +141,34 @@ describe("runner", () => {
     ),
   )
 
+  it.live("ListSkills returns the project's skills a person may call, else the machine's on an older T3", () =>
+    withRunner((t3, runner) =>
+      Effect.gen(function* () {
+        t3.folderSkills = {
+          [PROJECT.workspaceRoot]: [
+            { name: "review", shortDescription: "Review a PR", description: "Long text", enabled: true },
+            { name: "agent-only", enabled: true, userInvocable: false },
+            { name: "off", enabled: false },
+          ],
+        }
+        const s = session()
+        const ask = { _tag: "ListSkills", commandId: "k1", projectId: PROJECT.id, botHandle: "atlas", model: null }
+        yield* runner.handle(ask as unknown as ConnectorCommand, s.sink)
+        expect(s.results[0]).toMatchObject({
+          ok: true,
+          skills: [
+            { name: "machine-skill", description: "On every project" },
+            { name: "review", description: "Review a PR" },
+          ],
+        })
+
+        t3.folderSkills = null
+        yield* runner.handle({ ...ask, commandId: "k2" } as unknown as ConnectorCommand, s.sink)
+        expect(s.results[1]).toMatchObject({ ok: true, skills: [{ name: "machine-skill" }] })
+      }),
+    ),
+  )
+
   it.live("StartTurn creates the thread with the Bot's model and mode, and sets the mode on a reused thread", () =>
     withRunner((t3, runner) =>
       Effect.gen(function* () {

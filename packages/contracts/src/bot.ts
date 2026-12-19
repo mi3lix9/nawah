@@ -151,6 +151,14 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
 export const ModelSelection = Schema.Struct({ instanceId: Schema.String, model: Schema.String })
 export type ModelSelection = typeof ModelSelection.Type
 
+/** A skill the Bot's T3 project offers (T3 `ServerProviderSkill`), for the composer's `$` picker. */
+export const BotSkill = Schema.Struct({
+  /** What `$name` calls. */
+  name: Schema.String,
+  description: Schema.NullOr(Schema.String),
+})
+export type BotSkill = typeof BotSkill.Type
+
 /** A model the Bot's machine offers, for the picker. */
 export const T3Model = Schema.Struct({
   selection: ModelSelection,

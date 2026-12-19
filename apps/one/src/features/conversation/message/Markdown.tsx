@@ -6,19 +6,22 @@ import { cn } from "../../../ui/index.ts"
 import { MentionButton } from "./MentionButton.tsx"
 
 /**
- * Handles to highlight, each with the member it names: people and Bots the server resolved (their id), and Group
- * mentions such as @everyone or a role (null: highlighted, but nobody to open).
+ * Handles to highlight, each with what it names: people and Bots the server resolved (their id), Group mentions such
+ * as @everyone or a role (null: highlighted, but nobody to open), and Rooms of the Group (a link to the Room).
  */
-export type Mentioned = ReadonlyMap<string, string | null>
+export type Mentioned = ReadonlyMap<string, string | null | { readonly room: string; readonly href: string }>
+
+/** What the body's links do: mentions open what they name, a `#tag` searches the chat for it. */
+type Ctx = { readonly mentioned: Mentioned; readonly onHashtag?: ((tag: string) => void) | undefined }
 
 /** Handles the server resolved as mentions: `@handle` at each span of the body, to the member it names. */
 export const mentionedHandles = (
   body: string,
   mentions: ReadonlyArray<{ readonly memberId: string; readonly start: number; readonly end: number }>,
-): Map<string, string | null> =>
+): Map<string, string | null | { readonly room: string; readonly href: string }> =>
   new Map(mentions.map((m) => [body.slice(m.start + 1, m.end).toLowerCase(), m.memberId]))
 
-const inlines = (list: ReadonlyArray<Inline>, mentioned: Mentioned): ReactNode =>
+const inlines = (list: ReadonlyArray<Inline>, ctx: Ctx): ReactNode =>
   list.map((n, i) => {
     switch (n.type) {
       case "text":
@@ -26,15 +29,15 @@ const inlines = (list: ReadonlyArray<Inline>, mentioned: Mentioned): ReactNode =
       case "strong":
         return (
           <strong key={i} className="font-semibold">
-            {inlines(n.children, mentioned)}
+            {inlines(n.children, ctx)}
           </strong>
         )
       case "em":
-        return <em key={i}>{inlines(n.children, mentioned)}</em>
+        return <em key={i}>{inlines(n.children, ctx)}</em>
       case "del":
         return (
           <del key={i} className="line-through">
-            {inlines(n.children, mentioned)}
+            {inlines(n.children, ctx)}
           </del>
         )
       case "code":
@@ -52,13 +55,24 @@ const inlines = (list: ReadonlyArray<Inline>, mentioned: Mentioned): ReactNode =
             rel="noopener noreferrer"
             className="underline underline-offset-2"
           >
-            {inlines(n.children, mentioned)}
+            {inlines(n.children, ctx)}
           </Link>
         )
       case "mention": {
-        const id = mentioned.get(n.handle)
-        if (id) return <MentionButton key={i} id={id} label={`@${n.text ?? n.handle}`} />
-        return mentioned.has(n.handle) ? (
+        const id = ctx.mentioned.get(n.handle)
+        if (typeof id === "string") return <MentionButton key={i} id={id} label={`@${n.text ?? n.handle}`} />
+        if (id)
+          return (
+            <Link
+              key={i}
+              href={id.href as never}
+              dir="auto"
+              className="mention rounded bg-[var(--accent-soft)] px-0.5 font-medium text-[var(--mention)] hover:underline"
+            >
+              @{n.text ?? id.room}
+            </Link>
+          )
+        return ctx.mentioned.has(n.handle) ? (
           <span
             key={i}
             dir="ltr"
@@ -70,6 +84,20 @@ const inlines = (list: ReadonlyArray<Inline>, mentioned: Mentioned): ReactNode =
           `@${n.text ?? n.handle}`
         )
       }
+      case "hashtag":
+        return ctx.onHashtag ? (
+          <button
+            key={i}
+            type="button"
+            dir="auto"
+            className="hashtag inline cursor-pointer text-[var(--mention)] hover:underline"
+            onClick={() => ctx.onHashtag!(n.tag)}
+          >
+            #{n.tag}
+          </button>
+        ) : (
+          `#${n.tag}`
+        )
       case "br":
         return <br key={i} />
     }
@@ -77,12 +105,12 @@ const inlines = (list: ReadonlyArray<Inline>, mentioned: Mentioned): ReactNode =
 
 const ALIGN = { left: "text-left", center: "text-center", right: "text-right" } as const
 
-const block = (b: Block, key: number, mentioned: Mentioned): ReactNode => {
+const block = (b: Block, key: number, ctx: Ctx): ReactNode => {
   switch (b.type) {
     case "paragraph":
       return (
         <p key={key} dir="auto">
-          {inlines(b.children, mentioned)}
+          {inlines(b.children, ctx)}
         </p>
       )
     case "heading": {
@@ -93,7 +121,7 @@ const block = (b: Block, key: number, mentioned: Mentioned): ReactNode => {
           dir="auto"
           className={b.level === 1 ? "text-xl font-bold" : b.level === 2 ? "text-lg font-bold" : "font-semibold"}
         >
-          {inlines(b.children, mentioned)}
+          {inlines(b.children, ctx)}
         </H>
       )
     }
@@ -111,7 +139,7 @@ const block = (b: Block, key: number, mentioned: Mentioned): ReactNode => {
     case "quote":
       return (
         <blockquote key={key} className="flex flex-col gap-1 border-s-[3px] border-current/30 ps-3 opacity-85">
-          {b.children.map((c, i) => block(c, i, mentioned))}
+          {b.children.map((c, i) => block(c, i, ctx))}
         </blockquote>
       )
     case "list": {
@@ -128,14 +156,14 @@ const block = (b: Block, key: number, mentioned: Mentioned): ReactNode => {
           {b.items.map((item, n) =>
             item.checked === null ? (
               <li key={n} className="[&>p]:inline">
-                {item.children.map((c, i) => block(c, i, mentioned))}
+                {item.children.map((c, i) => block(c, i, ctx))}
               </li>
             ) : (
               // A task: a read-only checkbox whose label is the item's text.
               <li key={n} className="flex list-none items-start gap-2">
                 <label className="flex items-start gap-2">
                   <input type="checkbox" className="mt-1 accent-current" checked={item.checked} disabled readOnly />
-                  <span>{item.children.map((c, i) => block(c, i, mentioned))}</span>
+                  <span>{item.children.map((c, i) => block(c, i, ctx))}</span>
                 </label>
               </li>
             ),
@@ -158,7 +186,7 @@ const block = (b: Block, key: number, mentioned: Mentioned): ReactNode => {
                       ALIGN[b.align[i] ?? "left"],
                     )}
                   >
-                    {inlines(cell, mentioned)}
+                    {inlines(cell, ctx)}
                   </th>
                 ))}
               </tr>
@@ -171,7 +199,7 @@ const block = (b: Block, key: number, mentioned: Mentioned): ReactNode => {
                       key={i}
                       className={cn("border border-current/20 px-2 py-1 align-top", ALIGN[b.align[i] ?? "left"])}
                     >
-                      {inlines(cell, mentioned)}
+                      {inlines(cell, ctx)}
                     </td>
                   ))}
                 </tr>
@@ -185,7 +213,13 @@ const block = (b: Block, key: number, mentioned: Mentioned): ReactNode => {
   }
 }
 
-/** A message body from `parseMarkdown`, as elements. Mentions in `mentioned` are highlighted. */
-export const Markdown = ({ blocks, mentioned }: { blocks: ReadonlyArray<Block>; mentioned: Mentioned }) => (
-  <>{blocks.map((b, i) => block(b, i, mentioned))}</>
-)
+/** A message body from `parseMarkdown`, as elements. Mentions in `mentioned` are highlighted; tags call `onHashtag`. */
+export const Markdown = ({
+  blocks,
+  mentioned,
+  onHashtag,
+}: {
+  blocks: ReadonlyArray<Block>
+  mentioned: Mentioned
+  onHashtag?: (tag: string) => void
+}) => <>{blocks.map((b, i) => block(b, i, { mentioned, onHashtag }))}</>

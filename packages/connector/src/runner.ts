@@ -159,6 +159,16 @@ export const makeRunner = (
             Effect.map((models): CommandResult => ({ ...ok, models })),
             Effect.catch((e) => Effect.succeed(failed(e))),
           )
+        case "ListSkills":
+          return Effect.gen(function* () {
+            // The Bot's own folder is looked at, not made: a Bot that never ran here has only the machine's skills.
+            const where =
+              cmd.projectId !== null ? { projectId: cmd.projectId } : { folder: botFolder(botsRoot, cmd.botHandle) }
+            return yield* t3.listSkills(where, cmd.model)
+          }).pipe(
+            Effect.map((skills): CommandResult => ({ ...ok, skills: [...skills] })),
+            Effect.catch((e) => Effect.succeed(failed(e))),
+          )
         case "StartTurn":
           return startTurn(cmd, sink)
         case "Respond":

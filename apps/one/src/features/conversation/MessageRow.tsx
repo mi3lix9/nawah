@@ -28,6 +28,7 @@ import {
 } from "@nawah/client"
 import { GROUP_EVENT_REF, type Message } from "@nawah/contracts"
 import { nameColor } from "@nawah/ui/theme"
+import { roomHref } from "../../app/nav.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
@@ -79,20 +80,36 @@ const runs = (a: Message, b: Message) =>
   b.kind === "text"
 
 /** Steps show folded under their reply, closed approvals and gone deletions not at all. */
-/** The Group names a room's message may mention (none in a Chat), for `parseMarkdown`. */
+/** The Rooms of a Group I can see, as `@name` links. */
+const groupRooms = (store: Store, groupId: string) => store.groups[groupId]?.rooms.map((r) => r.room) ?? []
+
+/** The Group names a room's message may mention (none in a Chat), for `parseMarkdown`: then its Rooms' names. */
 const bodyNames = (store: Store, m: { readonly conversationId: string }): ReadonlyArray<string> => {
   const groupId = store.conversations[m.conversationId]?.conversation.groupId
-  return groupId ? groupMentionNames(rolesOf(store, groupId)) : []
+  return groupId
+    ? [...groupMentionNames(rolesOf(store, groupId)), ...groupRooms(store, groupId).map((r) => r.name)]
+    : []
 }
 
-/** Handles to highlight: people and Bots the server resolved, then @everyone, @room and the Group's roles. */
+/**
+ * Handles to highlight: people and Bots the server resolved, then @everyone, @room and the Group's roles, then its
+ * Rooms (a name that is also a role or a mentioned handle stays that).
+ */
 const bodyMentions = (store: Store, m: Message): Mentioned => {
   const people = mentionedHandles(m.body, m.mentions)
   const groupId = store.conversations[m.conversationId]?.conversation.groupId
   if (!groupId || !m.body.includes("@")) return people
   for (const h of groupMentionHandles(m.body, rolesOf(store, groupId))) if (!people.has(h)) people.set(h, null)
+  for (const r of groupRooms(store, groupId)) {
+    const h = r.name.toLowerCase()
+    if (!people.has(h)) people.set(h, { room: r.name, href: roomHref(groupId, r.id) })
+  }
   return people
 }
+
+/** A `#tag` searches this chat for it, as Telegram does. */
+const searchTag = (conversationId: string) => (tag: string) =>
+  setUi({ search: { conversationId, query: `#${tag}`, results: null, open: true } })
 
 export const shownInList = (store: Store, m: Message) =>
   !approvalClosed(store, m) && m.kind !== "bot-step" && !deletedGone(m)
@@ -299,7 +316,11 @@ export const MessageRow = (p: MessageRowProps) => {
         <span className="flex-1" />
       ) : (
         <div className="flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
-          <Markdown blocks={parseMarkdown(m.body, bodyNames(store, m))} mentioned={bodyMentions(store, m)} />
+          <Markdown
+            blocks={parseMarkdown(m.body, bodyNames(store, m))}
+            mentioned={bodyMentions(store, m)}
+            onHashtag={searchTag(m.conversationId)}
+          />
         </div>
       )
     // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
