@@ -4,14 +4,17 @@ import { useState } from "react"
 import { useSession, useSessionState } from "../../../bridge/provider.tsx"
 import { toast } from "../../../components/toast.tsx"
 import { Button, Field } from "../../../components/ui.tsx"
+import { noPrivate, PrivatePicker } from "../../../features/group/roles.tsx"
 import { Chips, Sheet } from "../../../features/group/sheet.tsx"
 import { t } from "../../../i18n/index.ts"
 
-/** The web's Add room sheet: a name (kept to a slug as you type) and a Section. */
+/** The web's Add room sheet: a name (kept to a slug as you type), a Section, and Private with who may see it. */
 export default function AddRoom() {
   const session = useSession()
   const { id } = useLocalSearchParams<{ id: string }>()
-  const sections = useSessionState().store.groups[id]?.sections ?? []
+  const view = useSessionState().store.groups[id]
+  const sections = view?.sections ?? []
+  const [priv, setPriv] = useState(noPrivate)
   const [name, setName] = useState("")
   const [sectionId, setSectionId] = useState("")
   const [busy, setBusy] = useState(false)
@@ -25,6 +28,7 @@ export default function AddRoom() {
         sectionId: (sectionId || null) as never,
         topic: null,
         icon: null,
+        ...(priv.on ? { private: { roleIds: priv.roleIds as never, memberIds: priv.memberIds as never } } : {}),
       })
       .then(
         (room) => router.replace(`/g/${id}/r/${room.id}`),
@@ -52,6 +56,7 @@ export default function AddRoom() {
           onChange={setSectionId}
         />
       ) : null}
+      {view ? <PrivatePicker view={view} value={priv} onChange={setPriv} /> : null}
       <Button label={t("group.addRoom")} disabled={name === "" || busy} onPress={submit} />
     </Sheet>
   )

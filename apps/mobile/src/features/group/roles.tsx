@@ -630,6 +630,99 @@ const RolePage = ({
   )
 }
 
+// ---- Add room: Private -----------------------------------------------------------------------------------------
+
+export interface PrivatePick {
+  readonly on: boolean
+  readonly roleIds: ReadonlyArray<string>
+  readonly memberIds: ReadonlyArray<string>
+}
+export const noPrivate: PrivatePick = { on: false, roleIds: [], memberIds: [] }
+
+/** Off, everyone in the Group sees the room; on, only the roles and members picked here (and Administrators, and me). */
+export const PrivatePicker = ({
+  view,
+  value,
+  onChange,
+}: {
+  view: GroupView
+  value: PrivatePick
+  onChange: (v: PrivatePick) => void
+}) => {
+  const c = useColors()
+  const { store } = useSessionState()
+  const roles = useRoles(view.group.id).filter((r) => !r.everyone)
+  const [open, setOpen] = useState(false)
+  const name = (id: string) => knownName(store, id) ?? t("perm.someone")
+  const items = [
+    ...roles
+      .filter((r) => !value.roleIds.includes(r.id))
+      .map((r) => ({ key: `role:${r.id}`, label: r.name, icon: "shield" as const })),
+    ...view.members
+      .filter((m) => m.memberId !== view.me.memberId && !value.memberIds.includes(m.memberId))
+      .map((m) => ({ key: `member:${m.memberId}`, label: name(m.memberId), icon: "person" as const })),
+  ]
+  return (
+    <View style={[s.private, { borderColor: c.rule }]}>
+      <SwitchRow
+        label={t("perm.private")}
+        hint={t("perm.privateHint")}
+        value={value.on}
+        onChange={(on) => onChange({ ...value, on })}
+      />
+      {value.on ? (
+        <Animated.View entering={FadeIn.duration(150)} style={s.privateBody}>
+          <Text style={[s.sub, { color: c.muted }]}>{t("perm.whoSees")}</Text>
+          <View style={s.chips}>
+            {value.roleIds.map((id) => {
+              const r = roles.find((x) => x.id === id)
+              return r ? (
+                <RoleChip
+                  key={id}
+                  role={r}
+                  onRemove={() => onChange({ ...value, roleIds: value.roleIds.filter((x) => x !== id) })}
+                />
+              ) : null
+            })}
+            {value.memberIds.map((id) => (
+              <RoleChip
+                key={id}
+                role={{ name: name(id), color: null }}
+                onRemove={() => onChange({ ...value, memberIds: value.memberIds.filter((x) => x !== id) })}
+              />
+            ))}
+            {items.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => (tick(), setOpen(true))}
+                style={[s.chip, { borderColor: c.ruleStrong, borderStyle: "dashed" }]}
+              >
+                <Icon name="plus" size={12} color={c.accent} />
+                <Text style={[s.chipText, { color: c.accent }]}>{t("perm.addTarget")}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </Animated.View>
+      ) : null}
+      <PickSheet
+        open={open}
+        onClose={() => setOpen(false)}
+        title={t("perm.addTarget")}
+        items={items}
+        onPick={(key) => {
+          const [kind, ...rest] = key.split(":")
+          const id = rest.join(":")
+          onChange(
+            kind === "role"
+              ? { ...value, roleIds: [...value.roleIds, id] }
+              : { ...value, memberIds: [...value.memberIds, id] },
+          )
+        }}
+      />
+    </View>
+  )
+}
+
 // ---- Bans and General -----------------------------------------------------------------------------------------
 
 /** Names of members banned from this app, since a banned member is no longer in any list the store holds. */
@@ -798,6 +891,8 @@ const s = StyleSheet.create({
   handle: { width: 36, height: ROW, alignItems: "center", justifyContent: "center" },
   roleBody: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, height: ROW, paddingEnd: 14 },
   empty: { alignItems: "center", gap: 8, paddingVertical: 40 },
+  private: { borderWidth: 1, borderRadius: radius + 2, overflow: "hidden" },
+  privateBody: { gap: 8, paddingHorizontal: 14, paddingBottom: 12 },
   more: { alignSelf: "center", paddingVertical: 8 },
   sheet: { paddingHorizontal: 8, paddingBottom: 24, gap: 4 },
   sheetTitle: { fontSize: 16, fontWeight: "600", paddingHorizontal: 12, paddingVertical: 10 },
