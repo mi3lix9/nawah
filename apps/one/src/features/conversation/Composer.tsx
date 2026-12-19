@@ -19,6 +19,7 @@ import {
   tooLongWords,
   type Who,
   whoOf,
+  lastEditable,
 } from "@nawah/client"
 import type { BotWithStatus } from "@nawah/contracts"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -383,6 +384,11 @@ export const Composer = (p: ComposerProps) => {
       onSelect={(start, end, x, y) => pickSel({ start, end, x, y })}
       onFormat={format}
       onKey={(key) => {
+        if (key === "ArrowUp" && candidates.length === 0 && draft === "" && target) {
+          const last = lastEditable(store, target.conversationId, target.threadRootId)
+          if (last) setUi({ editing: { messageId: last.id, body: last.body } })
+          return
+        }
         if (candidates.length === 0) return
         if (key === "ArrowDown") return setMentionIndex((index + 1) % candidates.length)
         if (key === "ArrowUp") return setMentionIndex((index - 1 + candidates.length) % candidates.length)

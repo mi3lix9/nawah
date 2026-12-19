@@ -725,6 +725,19 @@ export const FocusComposer = Command.make("FocusComposer", { args: { pane: Schem
   }),
 )
 
+/** Up in an empty composer (Telegram desktop): the message's edit field, ready to type, with the caret at its end. */
+export const FocusEdit = Command.make("FocusEdit", { args: { messageId: Schema.String } }, ({ messageId }) =>
+  Effect.promise(() => new Promise((r) => requestAnimationFrame(r))).pipe(
+    Effect.map(() => {
+      const field = document.querySelector<HTMLTextAreaElement>(`[data-message-id="${CSS.escape(messageId)}"] textarea`)
+      field?.focus()
+      field?.setSelectionRange(field.value.length, field.value.length)
+      field?.closest("li")?.scrollIntoView({ block: "nearest" })
+      return Message.Ignored()
+    }),
+  ),
+)
+
 /** Selects the thread name field once it's drawn. */
 export const FocusThreadName = Command.make("FocusThreadName", {}, () =>
   Effect.promise(() => new Promise((r) => requestAnimationFrame(r))).pipe(

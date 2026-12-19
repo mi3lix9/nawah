@@ -54,6 +54,8 @@ export const webEn = {
   emoji: "Emoji",
   emojiCategories: "Emoji categories",
   moreReactions: "More reactions",
+  quickReactions: "Quick reactions",
+  reactTo: "React",
   // conversation
   room: "room",
   thinking: "Thinking",
@@ -424,6 +426,8 @@ export const webAr: Translation<typeof webEn> = {
   emoji: "الرموز التعبيرية",
   emojiCategories: "فئات الرموز التعبيرية",
   moreReactions: "تفاعلات أخرى",
+  quickReactions: "تفاعلات سريعة",
+  reactTo: "تفاعل",
   room: "غرفة",
   thinking: "يفكّر",
   strike: "يتوسطه خط",
