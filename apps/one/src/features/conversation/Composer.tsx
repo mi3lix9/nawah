@@ -23,6 +23,7 @@ import {
   tooLongWords,
   type Who,
   whoOf,
+  lastEditable,
 } from "@nawah/client"
 import type { BotWithStatus } from "@nawah/contracts"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -407,6 +408,11 @@ export const Composer = (p: ComposerProps) => {
       onSelect={(start, end, x, y) => pickSel({ start, end, x, y })}
       onFormat={format}
       onKey={(key) => {
+        if (key === "ArrowUp" && total === 0 && draft === "" && target) {
+          const last = lastEditable(store, target.conversationId, target.threadRootId)
+          if (last) setUi({ editing: { messageId: last.id, body: last.body } })
+          return
+        }
         if (total === 0) return
         if (key === "ArrowDown") return setMentionIndex((index + 1) % total)
         if (key === "ArrowUp") return setMentionIndex((index - 1 + total) % total)
@@ -599,12 +605,18 @@ export const Composer = (p: ComposerProps) => {
       ) : null}
       {full ? (
         // The full editor: a large panel over the page; the draft is the same one.
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4">
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-4">
+          {/* A click outside the panel collapses it back into the composer; the draft stays. */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-black/40"
+            onClick={() => setUi({ fullEditor: null })}
+          />
           <div
             role="dialog"
             aria-modal="true"
             aria-label={t("writeMessage")}
-            className="flex w-full max-w-3xl flex-col rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]"
+            className="relative flex w-full max-w-3xl flex-col rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]"
           >
             {/* In the dialog, so the overlay doesn't hide which message this replies to. */}
             {outside}

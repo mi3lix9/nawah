@@ -58,6 +58,8 @@ import {
   rolesOf,
   groupMentionNames,
   type Store,
+  QUICK_REACTIONS,
+  reactedWith,
 } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { blockedPartner, contactIds, isFromBlocked, shownName, statusWords } from "@nawah/client"
@@ -93,7 +95,7 @@ import { ContentBlock, isAlbum } from "../content/view.ts"
 
 type H = Html.H<Message>
 
-const QUICK = ["👍", "❤️", "😂", "🔥", "🎉", "👀", "🙏"]
+const QUICK = QUICK_REACTIONS
 const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
   const c = view.conversation
   // Search is one control, or the field and its results.
@@ -720,6 +722,46 @@ const Bubble = (h: H, mine: boolean, tail: boolean) =>
         : "rounded-bl-[5px] rtl:rounded-bl-xl rtl:rounded-br-[5px]"),
   )
 
+/**
+ * Telegram desktop: resting the mouse on a message shows a small reaction button beside it; resting on that opens the
+ * quick reactions over it. One click reacts, or takes my reaction back. Mouse only: touch has the long press, and the
+ * menu (right click, Shift+F10) has the same reactions for the keyboard and screen readers.
+ * The bar sits over the button and grows toward the bubble, but never past the column's start, so it stays on screen.
+ */
+const HoverReact = (h: H, model: Model, m: ChatMessage, mine: boolean) => [
+  h.button
+    .attrs({ type: "button", "aria-hidden": "true", tabindex: "-1", "data-hover-react": "" })
+    .class(
+      // On the side facing the middle: after others' bubbles, before mine.
+      mine ? "end-[calc(100%+6px)]" : "start-[calc(100%+6px)]",
+      "peer/react pointer-events-none absolute bottom-0 z-10 flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-2)] opacity-0 transition-opacity duration-100 group-hover:pointer-events-auto group-hover:opacity-100 hover:text-[var(--ink)] [@media(pointer:coarse)]:hidden",
+      frosted,
+    )
+    .children(Icon(h, "smile", 16)),
+  h.div
+    .attrs({ role: "group", "aria-label": t("quickReactions"), "aria-hidden": "true", "data-quick-reactions": "" })
+    .class(
+      "pointer-events-none absolute bottom-7 z-20 w-max translate-y-1 pb-1 opacity-0 transition-[opacity,translate] duration-150 peer-hover/react:pointer-events-auto peer-hover/react:translate-y-0 peer-hover/react:opacity-100 hover:pointer-events-auto hover:translate-y-0 hover:opacity-100 [@media(pointer:coarse)]:hidden",
+    )
+    // 100% is the column; the bar is 7 × 36px + its padding and gaps (272px); 34px reaches the button's far edge.
+    .style({ [mine ? "insetInlineEnd" : "insetInlineStart"]: "max(0px, calc(100% + 34px - 272px))" })
+    .children(
+      h.div.class("flex items-center gap-0.5 rounded-full p-1", frosted).children(
+        QUICK.map((e) => {
+          const on = reactedWith(model.store, m, e)
+          return h.button
+            .attrs({ type: "button", tabindex: "-1", "aria-label": t("body.react", { emoji: e }) })
+            .class(
+              "flex h-9 w-9 items-center justify-center rounded-full text-xl outline-none transition-transform duration-100 hover:scale-115 hover:bg-[var(--hover)]",
+              on && "bg-[var(--selected)]",
+            )
+            .on("click", Message.ClickedReact({ messageId: m.id, emoji: e, on: !on }))
+            .children(e)
+        }),
+      ),
+    ),
+]
+
 /** Telegram's reply swipe on the phone: a message dragged toward the line's start. */
 export const REPLY_SWIPE = { toStart: true, toEnd: false, edge: false, threshold: 64 }
 
@@ -834,9 +876,23 @@ export const MessageRow = (
         // Right click or a long press on the message opens its menu, as in Telegram.
         // Tab reaches it (the kit's tabindex 0), and Shift+F10 or the Menu key opens the menu from the keyboard.
         (mm ? mm.contextTrigger(h.div) : h.div)
+          // Telegram desktop: a double click replies; a double tap on a touch screen reacts with the first quick one.
+          .on("dblclick", ({ pointerType }) =>
+            !mm || model.ui.editing?.messageId === m.id
+              ? undefined
+              : pointerType === "mouse"
+                ? Message.ClickedReply({ draftKey: replyKey(m, o.inThread), messageId: m.id })
+                : pointerType === "touch" && canIn(model.store, m.conversationId, "React")
+                  ? Message.ClickedReact({
+                      messageId: m.id,
+                      emoji: QUICK[0],
+                      on: !reactedWith(model.store, m, QUICK[0]),
+                    })
+                  : undefined,
+          )
           .class(
             // A long press opens the menu (Copy text is in it), so a touch screen doesn't select the text too.
-            "flex max-w-[min(85%,42rem)] min-w-0 flex-col rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--accent)] [@media(pointer:coarse)]:select-none",
+            "relative flex max-w-[min(85%,42rem)] min-w-0 flex-col rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--accent)] [@media(pointer:coarse)]:select-none",
             mine ? "items-end" : "items-start",
             m.kind === "approval" && "w-full",
           )
@@ -860,6 +916,9 @@ export const MessageRow = (
             m.kind === "bot-reply" && (o.inThread || m.botTurnId !== null) ? StepsDetails(h, model, m) : null,
             m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread && !bubbled
               ? h.div.class("mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5").children(Replies(h, m, false))
+              : null,
+            mm && !model.mobile && model.ui.editing?.messageId !== m.id && canIn(model.store, m.conversationId, "React")
+              ? HoverReact(h, model, m, mine)
               : null,
           ),
         popup,
@@ -1496,11 +1555,16 @@ export const Composer = (
         TooLong(h, draft),
         full
           ? // The full editor: a large panel over the page; the draft is the same one.
-            h.div.class("fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4").children(
+            h.div.class("fixed inset-0 z-40 flex items-center justify-center p-4").children(
+              // A click outside the panel collapses it back into the composer; the draft stays.
+              h.button
+                .attrs({ type: "button", tabindex: "-1", "aria-hidden": "true", "data-full-editor-scrim": "" })
+                .class("absolute inset-0 cursor-default bg-black/40")
+                .on("click", Message.ToggledFullEditor({ key: o.draftKey })),
               h.div
                 .attrs({ role: "dialog", "aria-modal": "true", "aria-label": t("writeMessage") })
                 .class(
-                  "flex w-full max-w-3xl flex-col rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
+                  "relative flex w-full max-w-3xl flex-col rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
                 )
                 // In the dialog, so the overlay doesn't hide which message this replies to.
                 .children(outside, StartThreadStrip(h, model, o.draftKey), ReplyStrip(h, model, o.draftKey), form),

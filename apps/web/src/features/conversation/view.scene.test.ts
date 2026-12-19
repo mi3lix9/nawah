@@ -561,6 +561,37 @@ describe("reply to a message", () => {
     }),
   )
 
+  // Telegram desktop: a double click on a message replies to it; a double tap reacts with 👍 instead.
+  const row = Locator.inside(Locator.attr("data-message-id", "m_s"), Locator.attr("data-bubble"))
+  const dbl = (pointerType: "mouse" | "touch") => ({ button: 0, x: 0, y: 0, pointerType, pointerId: 1 })
+
+  it.effect("a double click replies, a double tap toggles 👍", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      ackComposers(s, withList([theirs]))
+      s.fire(row, "dblclick", dbl("mouse")).resolve(C.FocusComposer, Message.Ignored())
+      s.expect(strip).toHaveText(/Replying to Sara/)
+      s.fire(row, "dblclick", dbl("touch"))
+        .expectExact(C.React.make({ messageId: "m_s", emoji: "👍", on: true }))
+        .resolve(C.React, Message.Ignored())
+    }),
+  )
+
+  it.effect("the hover bar's quick reactions react, and take my own reaction back", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const reacted = { ...theirs, reactions: [{ emoji: "🔥", memberIds: ["p_ali"] }] } as unknown as ChatMessage
+      ackComposers(s, withList([reacted]))
+      const bar = Locator.inside(Locator.attr("data-message-id", "m_s"), Locator.attr("data-quick-reactions"))
+      s.click(Locator.inside(bar, Locator.attr("aria-label", "React with 👍")))
+        .expectExact(C.React.make({ messageId: "m_s", emoji: "👍", on: true }))
+        .resolve(C.React, Message.Ignored())
+      s.click(Locator.inside(bar, Locator.attr("aria-label", "React with 🔥")))
+        .expectExact(C.React.make({ messageId: "m_s", emoji: "🔥", on: false }))
+        .resolve(C.React, Message.Ignored())
+    }),
+  )
+
   it.effect("a thread reply also sent to the room names its thread inside the bubble and opens it", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })

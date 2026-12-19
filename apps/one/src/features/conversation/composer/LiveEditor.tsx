@@ -123,6 +123,11 @@ export function LiveEditor(p: EditorProps) {
           e.preventDefault()
           return p.onKey(e.key)
         }
+        // Telegram desktop (a hardware keyboard): Up in an empty composer edits my last message.
+        if (e.key === "ArrowUp" && !mod && !e.shiftKey && !e.altKey && !p.multiline && p.text === "") {
+          e.preventDefault()
+          return p.onKey(e.key)
+        }
         if (enter && mod) {
           e.preventDefault()
           p.onSubmit()

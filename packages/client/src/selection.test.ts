@@ -1,6 +1,15 @@
 import type { Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { canDeleteAll, copyText, forwardTargets, oldestFirst, selectable, toggleId } from "./selection.ts"
+import {
+  canDeleteAll,
+  copyText,
+  forwardTargets,
+  lastEditable,
+  oldestFirst,
+  reactedWith,
+  selectable,
+  toggleId,
+} from "./selection.ts"
 import { emptyStore, type Store } from "./store.ts"
 
 const msg = (over: Partial<Record<keyof Message, unknown>>): Message =>
@@ -134,5 +143,40 @@ describe("forwardTargets", () => {
       forwardTargets(store, "sar").map((x) => x.conversationId),
       ["c_sara"],
     )
+  })
+})
+
+describe("lastEditable", () => {
+  const flow = [
+    msg({ id: "a", seq: 1, threadRootId: null }),
+    msg({ id: "b", seq: 2, threadRootId: null, authorId: "p_ben" }),
+    msg({ id: "c", seq: 3, threadRootId: null, deletedAt: 9 }),
+    msg({ id: "d", seq: 4, threadRootId: "a" }),
+    msg({ id: "e", seq: 5, threadRootId: null, kind: "bot-reply" }),
+  ]
+  const s = { ...store(null), messages: { c1: flow }, threads: { a: [msg({ id: "r1", seq: 6, threadRootId: "a" })] } }
+
+  it("my newest undeleted text in the main flow, not a thread's reply", () => {
+    assert.strictEqual(lastEditable(s, "c1", null)?.id, "a")
+  })
+  it("in a thread, its replies", () => {
+    assert.strictEqual(lastEditable(s, "c1", "a")?.id, "r1")
+  })
+  it("none: null", () => {
+    assert.isNull(lastEditable(s, "c2", null))
+  })
+})
+
+describe("reactedWith", () => {
+  const m = msg({
+    reactions: [
+      { emoji: "👍", memberIds: ["p_me"] },
+      { emoji: "🔥", memberIds: ["p_ben"] },
+    ],
+  })
+  it("only my own reactions", () => {
+    assert.isTrue(reactedWith(store(null), m, "👍"))
+    assert.isFalse(reactedWith(store(null), m, "🔥"))
+    assert.isFalse(reactedWith(store(null), m, "🎉"))
   })
 })

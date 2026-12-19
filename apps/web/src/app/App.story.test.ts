@@ -1462,3 +1462,39 @@ describe("room and section editors", () => {
     assert.notInclude(s.model.ui.busy, "save-room")
   })
 })
+
+describe("Up in an empty composer (Telegram desktop)", () => {
+  const route = AppRoute.Conversation({ params: { conversationId: "c1" } })
+  const msg = (id: string, seq: number, authorId: string) => ({
+    id,
+    conversationId: "c1",
+    seq,
+    authorId,
+    kind: "text",
+    body: `body ${id}`,
+    deletedAt: null,
+    threadRootId: null,
+  })
+  const given = (drafts: Record<string, string>) =>
+    signedIn(route, (m) => ({
+      ...m,
+      store: {
+        ...m.store,
+        me: { person: { id: "p_me" } } as never,
+        messages: { c1: [msg("a", 1, "p_me"), msg("b", 2, "p_me"), msg("c", 3, "p_sara")] as never },
+      },
+      ui: { ...m.ui, drafts },
+    }))
+
+  it("edits my last message here and focuses its field", () => {
+    const s = given({}).send(Message.PressedComposerKey({ key: "ArrowUp", draftKey: "c1" }))
+    assert.deepStrictEqual(s.model.ui.editing, { messageId: "b", body: "body b" })
+    s.expectExact(C.FocusEdit.make({ messageId: "b" }))
+  })
+
+  it("does nothing while the draft has text", () => {
+    const s = given({ c1: "hey" }).send(Message.PressedComposerKey({ key: "ArrowUp", draftKey: "c1" }))
+    assert.isNull(s.model.ui.editing)
+    s.expectNone()
+  })
+})

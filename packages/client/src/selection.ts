@@ -10,6 +10,29 @@ import type { Store } from "./store.ts"
 export const selectable = (m: Message) =>
   m.deletedAt === null && !m.streaming && (m.kind === "text" || m.kind === "bot-reply")
 
+/**
+ * Telegram desktop's Up arrow in an empty composer: my newest text message here (the main flow, or a thread's
+ * replies), to edit. Null when I have none.
+ */
+export const lastEditable = (store: Store, conversationId: string, threadRootId: string | null): Message | null => {
+  const me = store.me?.person.id
+  const list = threadRootId
+    ? (store.threads[threadRootId] ?? [])
+    : (store.messages[conversationId] ?? []).filter((m) => m.threadRootId === null)
+  let best: Message | null = null
+  for (const m of list)
+    if (m.kind === "text" && m.deletedAt === null && sameId(m.authorId, me) && (best === null || m.seq > best.seq))
+      best = m
+  return best
+}
+
+/** Telegram's quick reactions, under the menu's capsule and on hover. */
+export const QUICK_REACTIONS = ["👍", "❤️", "😂", "🔥", "🎉", "👀", "🙏"] as const
+
+/** Whether I already reacted with `emoji`: a quick reaction then takes it back, as a chip's click does. */
+export const reactedWith = (store: Store, m: Message, emoji: string) =>
+  m.reactions.some((r) => r.emoji === emoji && r.memberIds.some((id) => sameId(id, store.me?.person.id)))
+
 /** A tap while selecting: in or out, in tap order; unselecting the last one ends selection (null). */
 export const toggleId = (ids: ReadonlyArray<string>, id: string): ReadonlyArray<string> | null => {
   const next = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]

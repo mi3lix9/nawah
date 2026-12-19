@@ -58,6 +58,7 @@ import {
   setRoles,
   upsertRole,
   withOverwriteState,
+  lastEditable,
 } from "@nawah/client"
 import { type ConversationView as ConversationViewT, NawahClient } from "@nawah/client"
 import {
@@ -1839,7 +1840,17 @@ export const App = Html.component({
       $.evolve({ ui: (u) => ({ ...u, typingSent: u.typingSent.filter((c) => c !== where) }) }),
     PressedComposerKey: ($, { key, draftKey }) => {
       const target = draftTarget($.model, draftKey)
-      const q = mentionQuery($.model.ui.drafts[draftKey] ?? "")
+      const draft = $.model.ui.drafts[draftKey] ?? ""
+      // Telegram desktop: Up in an empty composer edits my last message here.
+      if (key === "ArrowUp" && draft === "" && target) {
+        const last = lastEditable($.model.store, target.conversationId, target.threadRootId)
+        return last
+          ? $.evolve({ ui: (u) => ({ ...u, menuFor: null, editing: { messageId: last.id, body: last.body } }) }).run(
+              C.FocusEdit.make({ messageId: last.id }),
+            )
+          : $.model
+      }
+      const q = mentionQuery(draft)
       if (!target || !q) return $.model
       const list = [
         ...groupMentionRows($.model, target.conversationId, q.query).map((g) => ({ handle: g.name })),

@@ -4,6 +4,7 @@ import {
   canIn,
   directory,
   messageReceipt,
+  QUICK_REACTIONS as QUICK,
   readByLabel,
   receiptWords,
   selectable,
@@ -19,7 +20,6 @@ import { useUi } from "../../../app/ui.ts"
 import { EmojiPicker } from "../composer/EmojiPicker.tsx"
 import { Glyph, WhoAvatar } from "./parts.tsx"
 
-const QUICK = ["👍", "❤️", "😂", "🔥", "🎉", "👀", "🙏"]
 /** Web and Android draw the menu (reactions capsule, who read it); iOS presents a native menu of items alone. */
 const drawn = process.env.ONE_PLATFORM !== "ios"
 

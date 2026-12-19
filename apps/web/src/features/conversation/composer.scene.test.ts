@@ -1,6 +1,7 @@
 import type { PersonWithStatus } from "@nawah/contracts"
 import { describe, it } from "@effect/vitest"
 import { Effect } from "effect"
+import { Locator } from "effect/ui/testing"
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing"
 import { App } from "../../app/App.ts"
 import * as C from "../../app/commands.ts"
@@ -116,6 +117,18 @@ describe("live Markdown composer", () => {
         editor("> draft", { sel: { start: 7, end: 7 } }),
       )
       s.expect(dialog).toBeAbsent()
+    }),
+  )
+
+  it.effect("a click outside the full editor collapses it, keeping the draft", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      s.given(open({ drafts: { c1: "draft" } }))
+      s.expectMount(editor("draft"))
+        .click(HtmlLocator.role("button", { name: "Expand editor" }))
+        .expectMount(editor("draft", { multiline: true }))
+      s.click(Locator.attr("data-full-editor-scrim")).expectMount(editor("draft"))
+      s.expect(HtmlLocator.role("dialog", { name: "Write a message" })).toBeAbsent()
     }),
   )
 })
