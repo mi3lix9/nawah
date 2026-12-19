@@ -76,7 +76,16 @@ import {
 } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
 import { LocalId, MAX_POLL_OPTIONS, MediaTicket, NewContent } from "./content.ts"
-import { Message, MessageBody, MessageCaption, NewPost, PinnedMessage, ThreadCursor, ThreadSummary, ThreadTitle } from "./message.ts"
+import {
+  Message,
+  MessageBody,
+  MessageCaption,
+  NewPost,
+  PinnedMessage,
+  ThreadCursor,
+  ThreadSummary,
+  ThreadTitle,
+} from "./message.ts"
 import {
   ContactName,
   CustomStatus,
