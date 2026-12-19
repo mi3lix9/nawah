@@ -134,7 +134,7 @@ export const AccountFooter = () => {
       )}
     >
       <PersonAvatar person={me.person} size={40} dot={st.dnd ? "dnd" : st.presence} />
-      <span className="min-w-0 flex-1 leading-tight">
+      <span className="rail-fade min-w-0 flex-1 leading-tight">
         <span dir="auto" className="block truncate text-sm font-semibold">
           {me.person.displayName}
         </span>
@@ -142,7 +142,7 @@ export const AccountFooter = () => {
           {line}
         </span>
       </span>
-      <span className="shrink-0 text-[var(--muted)]">
+      <span className="rail-fade shrink-0 text-[var(--muted)]">
         <Icon name="chevronsUpDown" size={16} />
       </span>
     </button>

@@ -1,5 +1,6 @@
 // Port of apps/web/src/shell/HomeList.ts: the chat list (search, filter, rows, New, me) and the phone's bottom bar.
-// Desktop: one layout, open or closed to nothing (the Shell); its button is ./SidebarToggle.tsx.
+// Desktop: one layout, open or closed to its rail (the Shell narrows it; the words fade, the photos stay, styles in
+// app.css: .rail-fade, .rail-pill, .rail-only); its button is ./SidebarToggle.tsx.
 import {
   homeRowPreview,
   homeRowTitle,
@@ -156,10 +157,18 @@ const Row = ({ row, active, mobile }: { row: HomeRow; active: boolean; mobile: b
             data-unread={unread ? "" : undefined}
             className="side-row relative mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5"
           >
-            <span className="shrink-0">
+            <span aria-hidden="true" className="rail-pill" />
+            <span className="relative shrink-0">
               <RowAvatar row={row} />
+              {/* On the rail the badges fade: unread shows as the edge pill, a mention as a dot on the photo. */}
+              {row.mentioned ? (
+                <span
+                  aria-hidden="true"
+                  className="rail-only absolute -top-0.5 -inset-e-0.5 h-3 w-3 rounded-full bg-[var(--mention)] ring-2 ring-[var(--surface)]"
+                />
+              ) : null}
             </span>
-            <div className="min-w-0 flex-1">
+            <div className="rail-fade min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
                 <span dir="auto" className={cn("truncate text-sm", unread ? "font-semibold" : "font-medium")}>
                   {title}
@@ -261,11 +270,12 @@ const NewRow = () => (
     <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--rule)] bg-[var(--surface-2)] text-[var(--ink)]">
       <Icon name="compose" size={18} />
     </span>
-    <span className="truncate text-sm font-semibold">{t("newChat")}</span>
+    <span className="rail-fade truncate text-sm font-semibold">{t("newChat")}</span>
   </button>
 )
 
-export const HomeList = () => {
+/** `rail`: closed to its photos (desktop). */
+export const HomeList = ({ rail = false }: { rail?: boolean }) => {
   const { store, connection } = useSessionState()
   const route = useAppRoute()
   const mobile = useMobile()
@@ -273,7 +283,10 @@ export const HomeList = () => {
   const [kind, setKind] = useState<ListKind>("all")
   const open = openConversationId(route, store, mobile)
   const q = query.trim().toLowerCase()
-  const rows = store.home.filter((r) => ofKind(r, kind) && (q === "" || homeRowTitle(r).toLowerCase().includes(q)))
+  // The rail hides search and filter, so it shows every chat.
+  const rows = store.home.filter(
+    (r) => rail || (ofKind(r, kind) && (q === "" || homeRowTitle(r).toLowerCase().includes(q))),
+  )
   const isActive = (row: HomeRow) =>
     row.type === "group"
       ? (route._tag === "Group" || route._tag === "Room") && route.groupId === row.group.id
@@ -312,23 +325,28 @@ export const HomeList = () => {
       ) : (
         <header className="list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3">
           <SidebarToggle />
-          <SearchField
-            label={t("home.find")}
-            value={query}
-            onChange={setQuery}
-            className="min-w-0 flex-1"
-            trailing={<FilterButton kind={kind} pick={setKind} />}
-          />
+          <div className="rail-fade flex min-w-0 flex-1" inert={rail}>
+            <SearchField
+              label={t("home.find")}
+              value={query}
+              onChange={setQuery}
+              className="min-w-0 flex-1"
+              trailing={<FilterButton kind={kind} pick={setKind} />}
+            />
+          </div>
         </header>
       )}
       {connection === "offline" ? (
-        <p role="status" className="mx-3 mb-2 rounded-md bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]">
+        <p
+          role="status"
+          className="rail-fade mx-3 mb-2 rounded-md bg-[var(--warn-soft)] px-3 py-2 text-xs text-[var(--warn)]"
+        >
           {t("home.reconnecting")}
         </p>
       ) : null}
       <nav aria-label={t("tabs.chats")} className="min-h-0 flex-1 overflow-y-auto pb-2">
         {rows.length === 0 ? (
-          <p className="px-6 py-10 text-center text-sm text-[var(--muted)]">
+          <p className="rail-fade px-6 py-10 text-center text-sm text-[var(--muted)]">
             {store.home.length === 0 ? t("home.empty") : t("home.noMatch")}
           </p>
         ) : (

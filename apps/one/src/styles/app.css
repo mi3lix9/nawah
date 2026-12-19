@@ -390,6 +390,62 @@ button:not(:disabled) {
 .side-row[aria-current="page"] {
   background: var(--selected);
 }
+
+/* The chat list closing to its rail (desktop): the pane's width animates, the words fade, the photos stay put. */
+.rail-pill {
+  position: absolute;
+  inset-inline-start: -6px;
+  top: 50%;
+  width: 4px;
+  height: 0;
+  translate: 0 -50%;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--ink) 70%, transparent);
+  opacity: 0;
+  transition:
+    height var(--dur-2) var(--ease-out),
+    opacity var(--dur-1) ease-out;
+}
+.rail-only {
+  opacity: 0;
+}
+@media (min-width: 768px) {
+  .list-pane {
+    transition: width 240ms var(--ease-out);
+  }
+  .list-still {
+    transition: none;
+  }
+  .rail-fade,
+  .rail-only {
+    transition: opacity var(--dur-2) ease-out;
+  }
+  /* Opening, the words wait a beat for the room to appear. */
+  .list-pane:not([data-rail]) .rail-fade {
+    transition-delay: 60ms;
+  }
+  [data-rail] .rail-fade {
+    opacity: 0;
+    pointer-events: none;
+  }
+  [data-rail] .rail-only,
+  [data-rail] .rail-pill {
+    opacity: 1;
+  }
+  /* On the rail a row is just its photo: no wide highlight clipped at the edge; the pill says it (Discord). */
+  [data-rail] .side-row {
+    background: transparent;
+  }
+  [data-rail] .side-row[data-unread] .rail-pill {
+    height: 8px;
+  }
+  [data-rail] .side-row:hover .rail-pill {
+    height: 20px;
+  }
+  [data-rail] .side-row[aria-current="page"] .rail-pill {
+    height: 32px;
+  }
+}
 /* A pane that appears: rooms, the thread and the page fade in, moving a few pixels at most. */
 @keyframes enter-from-start {
   from {

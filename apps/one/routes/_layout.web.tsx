@@ -24,6 +24,12 @@ export default function RootLayout() {
     const to = location.hash.slice(1)
     if (to.startsWith("/")) void router.replace(to.includes("?") ? to : to + location.search)
   }, [])
+  // No browser context menu anywhere: the app draws its own menus where it has one (as apps/web did).
+  useEffect(() => {
+    const off = (e: Event) => e.preventDefault()
+    document.addEventListener("contextmenu", off)
+    return () => document.removeEventListener("contextmenu", off)
+  }, [])
   return (
     <html {...attrs} style={vars}>
       <head>

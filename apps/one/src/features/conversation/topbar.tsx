@@ -4,7 +4,6 @@ import type { ReactNode } from "react"
 import { back, homeHref, navigate } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { cn, Icon } from "../../ui/index.ts"
-import { SidebarToggle } from "../shell/SidebarToggle.tsx"
 
 export { RoomGlyph } from "../group/header.tsx"
 
@@ -54,7 +53,6 @@ export const TopBar = ({
       end ? "max-md:grid-cols-[auto_minmax(0,1fr)_auto]" : "max-md:grid-cols-[auto_minmax(0,1fr)]",
     )}
   >
-    <SidebarToggle reopen className="glass-pill h-auto w-12 self-stretch" />
     {back}
     {/* On a phone the title and actions join into one capsule; on desktop the wrapper is `display: contents`. */}
     <div data-bar="" className="glass-pill flex min-w-0 items-center md:contents">
