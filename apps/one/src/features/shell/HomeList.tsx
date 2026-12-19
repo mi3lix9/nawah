@@ -18,7 +18,7 @@ import type { HomeRow, PersonWithStatus } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
 import { Link, One } from "one"
 import { Menu as OneMenu } from "one/ui"
-import { type ReactNode, useState } from "react"
+import { type ReactNode, useEffect, useState } from "react"
 import { useMobile } from "../../app/mobile.ts"
 import {
   type AppRoute,
@@ -319,6 +319,24 @@ const NewRow = () => (
   </button>
 )
 
+/** Now, re-read when the next mute runs out, so the row, the folder tabs and the Chats badge count it again on time. */
+const useMuteClock = (home: ReadonlyArray<HomeRow>): number => {
+  const [, tick] = useState(0)
+  const now = Date.now()
+  const next = home.reduce(
+    (min, r) => (r.mutedUntil !== null && r.mutedUntil > now && r.mutedUntil < min ? r.mutedUntil : min),
+    Number.POSITIVE_INFINITY,
+  )
+  useEffect(() => {
+    // setTimeout caps at ~24.8 days; Forever (and anything that far) never fires here.
+    const wait = next - Date.now()
+    if (!Number.isFinite(next) || wait > 2_000_000_000) return
+    const id = setTimeout(() => tick((n) => n + 1), Math.max(0, wait) + 50)
+    return () => clearTimeout(id)
+  }, [next])
+  return now
+}
+
 /** `rail`: closed to its photos (desktop). */
 export const HomeList = ({ rail = false }: { rail?: boolean }) => {
   const { store, connection } = useSessionState()
@@ -328,7 +346,7 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
   const [kind, setKind] = useState<ListKind>("all")
   const open = openConversationId(route, store, mobile)
   const q = query.trim().toLowerCase()
-  const now = Date.now()
+  const now = useMuteClock(store.home)
   // A folder deleted elsewhere falls back to All chats. The rail hides the tabs, search and filter: it shows All chats.
   const picked = useUi((u) => u.folderId)
   const folderId = rail ? null : (folderById(store, picked)?.id ?? null)
@@ -476,6 +494,7 @@ export const tabOf = (route: AppRoute): "chats" | "contacts" | "settings" =>
  *  is the Settings tab, with the account menu on a right click or a long press. `rail`: stacked, icons only. */
 export const TabBar = ({ rail = false }: { rail?: boolean }) => {
   const { store } = useSessionState()
+  const now = useMuteClock(store.home)
   const tab = tabOf(useAppRoute())
   const me = store.me
   const settings = (
@@ -502,7 +521,7 @@ export const TabBar = ({ rail = false }: { rail?: boolean }) => {
         label={t("tabs.chats")}
         active={tab === "chats"}
         icon={<Icon name="chat" size={20} />}
-        badge={unreadConversations(store, Date.now())}
+        badge={unreadConversations(store, now)}
         rail={rail}
       />
       <Tab

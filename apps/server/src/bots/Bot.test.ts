@@ -1,5 +1,14 @@
 import { it } from "@effect/vitest"
-import type { Answers, BotId, LiveEvent, Question, T3RequestId, TurnEvent, TurnId } from "@nawah/contracts"
+import {
+  GROUP_EVENT_REF,
+  type Answers,
+  type BotId,
+  type LiveEvent,
+  type Question,
+  type T3RequestId,
+  type TurnEvent,
+  type TurnId,
+} from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
@@ -377,7 +386,8 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       yield* fake.emit(bot.id, done("a deploy failed"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
       // The answer is in a thread under the mention, never in the room's main flow.
-      expect((yield* history(owner, cid)).map((m) => m.kind)).toEqual(["text", "text", "text"])
+      const flow = (yield* history(owner, cid)).filter((m) => m.ref !== GROUP_EVENT_REF)
+      expect(flow.map((m) => m.kind)).toEqual(["text", "text", "text"])
       expect((yield* thread(owner, ask1.id)).replies).toMatchObject([
         { kind: "bot-reply", authorId: bot.id, body: "a deploy failed", threadRootId: ask1.id },
       ])

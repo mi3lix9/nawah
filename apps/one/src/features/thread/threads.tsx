@@ -1,6 +1,6 @@
 // Port of apps/web/src/features/thread/threads.ts: the header's Threads list, a thread's right-click / long-press
 // menu, the thread panel's "…" with its closed banner, and the Delete thread confirm. Discord-style.
-import { rowTime, threadIsUnread } from "@nawah/client"
+import { rowTime, type Store, threadIsUnread } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { type ReactNode, useEffect } from "react"
 import { openThread } from "../../app/nav.ts"
@@ -19,7 +19,9 @@ import {
   Popover,
   SearchField,
 } from "../../ui/index.ts"
+import { useEscape } from "../auth/story.ts"
 import { focusComposer } from "../conversation/composer/send.ts"
+import { useMembersFit } from "../conversation/MembersPanel.tsx"
 import { canModerateThread, threadsOf, useThreadActions } from "./actions.ts"
 
 const ThreadRow = ({ root }: { root: ChatMessage }) => {
@@ -82,7 +84,7 @@ const Tab = ({ on, label, onClick }: { on: boolean; label: string; onClick: () =
   </button>
 )
 
-/** The Threads list: Active / Closed, a search, newest reply first. In the header's popover, or a native sheet. */
+/** The Threads list: Active / Closed, a search, newest reply first. In the Threads side sheet, or a native sheet. */
 export const ThreadsList = ({ conversationId, roomName }: { conversationId: string; roomName: string | null }) => {
   const { store } = useSessionState()
   const p = useUi((u) => (u.threadsPanel?.conversationId === conversationId ? u.threadsPanel : null))
@@ -109,13 +111,13 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
     setUi((u) => (u.threadsPanel ? { threadsPanel: { ...u.threadsPanel, ...patch } } : {}))
   return (
     <>
-      <div className="flex items-center gap-2 px-3 pt-3">
+      <header className="flex h-[65px] shrink-0 items-center gap-2 border-b border-[var(--rule)] ps-4 pe-2">
         <span className="text-[var(--muted)]">
           <Icon name="thread" size={18} />
         </span>
-        <h3 dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold">
+        <h2 dir="auto" className="min-w-0 flex-1 truncate text-sm font-semibold">
           {title}
-        </h3>
+        </h2>
         <button
           type="button"
           className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-xs font-semibold text-[var(--accent)] hover:bg-[var(--accent-soft)]"
@@ -127,15 +129,9 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
           <Icon name="plus" size={14} />
           {t("header.newThread")}
         </button>
-        <IconButton
-          label={t("common.close")}
-          icon="close"
-          size={16}
-          className="h-7 w-7"
-          onClick={() => setUi({ threadsPanel: null })}
-        />
-      </div>
-      <div className="flex flex-col gap-2 border-b border-[var(--rule)] p-3">
+        <IconButton label={t("common.close")} icon="close" size={18} onClick={closeThreads} />
+      </header>
+      <div className="flex flex-col gap-2 px-3 pt-3 pb-2">
         {bot ? null : (
           <div role="tablist" className="flex gap-1 rounded-lg bg-[var(--surface-2)] p-1">
             <Tab on={!closed} label={t("threads.active")} onClick={() => setPanel({ closed: false })} />
@@ -145,7 +141,7 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
         <SearchField label={t("threads.search")} value={query} onChange={(v) => setPanel({ query: v })} />
       </div>
       {/* flex-auto, not flex-1: in an auto-height popup a 0 basis is 0 tall on native. */}
-      <div className="min-h-0 flex-auto overflow-y-auto p-1">
+      <div className="min-h-0 flex-auto overflow-y-auto px-2 pb-4">
         {!loaded ? (
           <p role="status" className="p-4 text-sm text-[var(--muted)]">
             {t("common.loading")}
@@ -166,12 +162,21 @@ export const ThreadsList = ({ conversationId, roomName }: { conversationId: stri
 
 const threadsTitle = (roomName: string | null) => (roomName ? t("threads.in", { room: roomName }) : t("threads.title"))
 
-/** Opens (or closes) a conversation's Threads list. */
+const closeThreads = () => setUi({ threadsPanel: null })
+
+/** Opens (or closes) a conversation's Threads list. One side sheet at a time: on the web it takes the place of the
+ *  open thread and the members. */
 export const toggleThreads = (conversationId: string) =>
-  setUi((u) => ({
-    threadsPanel:
-      u.threadsPanel?.conversationId === conversationId ? null : { conversationId, closed: false, query: "" },
-  }))
+  setUi((u) =>
+    u.threadsPanel?.conversationId === conversationId
+      ? { threadsPanel: null }
+      : {
+          threadsPanel: { conversationId, closed: false, query: "" },
+          membersPeek: false,
+          memberCard: null,
+          ...(process.env.ONE_PLATFORM === "web" ? { threadRootId: null, threadRename: null } : {}),
+        },
+  )
 
 /** Whether a thread here has unread replies (the Threads button's dot). */
 export const useFreshThreads = (conversationId: string) => {
@@ -179,45 +184,68 @@ export const useFreshThreads = (conversationId: string) => {
   return threadsOf(store, conversationId, false).some((m) => threadIsUnread(store, m.id))
 }
 
-/** The header's Threads button (a dot while a thread here has unread replies) and its list in a popover. First in
- *  the header's icon row. */
-export const ThreadsControl = ({ conversationId, roomName }: { conversationId: string; roomName: string | null }) => {
+/** The header's Threads button (a dot while a thread here has unread replies); it opens the Threads side sheet.
+ *  First in the header's icon row. */
+export const ThreadsControl = ({ conversationId }: { conversationId: string }) => {
   const open = useUi((u) => u.threadsPanel?.conversationId === conversationId)
   const fresh = useFreshThreads(conversationId)
   return (
-    <div className="relative flex">
-      <Popover
-        label={threadsTitle(roomName)}
-        open={open}
-        onOpenChange={(o) => setUi({ threadsPanel: o ? { conversationId, closed: false, query: "" } : null })}
-        side="bottom"
-        align="end"
-        // No display class on the popup itself: it would show the closed popover.
-        className="w-[380px] overflow-hidden rounded-lg p-0 max-md:w-[calc(100vw-24px)]"
-        trigger={
-          <span className="relative inline-flex">
-            <IconButton
-              label={t("threads.title")}
-              icon="thread"
-              aria-haspopup="dialog"
-              className={cn(open && "bg-[var(--hover)] text-[var(--ink)]")}
-            />
-            {fresh ? (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--accent)] ring-2 ring-[var(--bg)]"
-              />
-            ) : null}
-          </span>
-        }
-      >
-        <div className="flex max-h-[min(560px,70vh)] flex-col">
-          <ThreadsList conversationId={conversationId} roomName={roomName} />
-        </div>
-      </Popover>
-    </div>
+    <span className="relative inline-flex">
+      <IconButton
+        label={t("threads.title")}
+        icon="thread"
+        aria-pressed={open}
+        className={cn(open && "bg-[var(--hover)] text-[var(--ink)]")}
+        onClick={() => toggleThreads(conversationId)}
+      />
+      {fresh ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute end-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--accent)] ring-2 ring-[var(--bg)]"
+        />
+      ) : null}
+    </span>
   )
 }
+
+export const THREADS_WIDTH = 340
+
+/** The room's name for the Threads title (null outside a Room). */
+const roomNameOf = (store: Store, conversationId: string) => {
+  const c = store.conversations[conversationId]?.conversation
+  if (c?.kind !== "room" || !c.groupId) return null
+  return store.groups[c.groupId]?.rooms.find((r) => r.room.conversationId === conversationId)?.room.name ?? null
+}
+
+/** The Threads side sheet (web): docked beside the messages like the Members panel when it fits, over the page
+ *  otherwise. Only one side sheet shows at a time. */
+export const ThreadsPanel = ({ conversationId }: { conversationId: string }) => {
+  const { store } = useSessionState()
+  const open = useUi((u) => u.threadsPanel?.conversationId === conversationId && u.threadRootId === null)
+  const fit = useMembersFit(THREADS_WIDTH)
+  useEscape(open ? closeThreads : noop)
+  if (!open) return null
+  const roomName = roomNameOf(store, conversationId)
+  const over = !fit
+  return (
+    <>
+      {over ? <div data-threads-scrim="" className="fixed inset-0 z-30 bg-black/30" onClick={closeThreads} /> : null}
+      <aside
+        aria-label={threadsTitle(roomName)}
+        data-threads-panel={over ? "over" : "docked"}
+        className={cn(
+          "flex min-h-0 shrink-0 flex-col border-s border-[var(--rule)] bg-[var(--surface)]",
+          over ? "enter-end fixed inset-y-0 end-0 z-40 w-[min(360px,88vw)] shadow-[var(--shadow)]" : "relative z-30",
+        )}
+        style={over ? {} : { width: THREADS_WIDTH }}
+      >
+        <ThreadsList conversationId={conversationId} roomName={roomName} />
+      </aside>
+    </>
+  )
+}
+
+const noop = () => {}
 
 /**
  * A thread's right-click / long-press menu: Open, Mark as read, Leave, and Close / Delete for who may. A Bot chat's

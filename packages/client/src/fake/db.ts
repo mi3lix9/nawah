@@ -32,8 +32,12 @@ import {
   type ThreadCursor,
   type ThreadSummary,
   type ConversationMembers,
+  GROUP_EVENT_REF,
   type Group,
+  type GroupEvent,
   type GroupMember,
+  type RemoverShown,
+  type SystemMessageSettings,
   type GroupPhoto,
   type HomeRow,
   type InboxItem,
@@ -303,7 +307,7 @@ export class FakeDb {
   private unreadOf(conversationId: string) {
     const last = this.participants.get(conversationId)?.get(this.meId) ?? 0
     const unread = this.mainFlow(conversationId).filter(
-      (m) => m.seq > last && m.authorId !== this.meId && m.kind !== "bot-step",
+      (m) => m.seq > last && m.authorId !== this.meId && m.kind !== "bot-step" && m.ref !== GROUP_EVENT_REF,
     )
     return {
       unread: unread.length > 0,
@@ -1623,7 +1627,54 @@ export class FakeDb {
 
   updateGroup(groupId: string, name: string) {
     this.requireRole(groupId, true)
-    return this.setGroup(groupId, { name })
+    const was = this.groups.get(groupId)?.name
+    const group = this.setGroup(groupId, { name })
+    if (was !== name) this.groupNotice(groupId, { type: "renamed", actor: id(this.meId), name })
+    return group
+  }
+
+  /** groupId → where joins go and who sees who removed someone; missing: the first room, admins. */
+  private noticeSettings = new Map<string, SystemMessageSettings>()
+
+  private firstRoom(groupId: string) {
+    return [...this.rooms.values()].find((r) => r.groupId === groupId) ?? null
+  }
+
+  systemMessages(groupId: string): SystemMessageSettings {
+    this.groupInfo(groupId)
+    return (
+      this.noticeSettings.get(groupId) ?? { joinRoomId: this.firstRoom(groupId)?.id ?? null, showRemover: "admins" }
+    )
+  }
+
+  setSystemMessages(groupId: string, joinRoomId: string | null, showRemover: RemoverShown): SystemMessageSettings {
+    this.requireRole(groupId, true)
+    if (joinRoomId !== null && this.rooms.get(joinRoomId)?.groupId !== groupId)
+      throw new FakeError("Invalid", "Pick a room of this Group")
+    const settings: SystemMessageSettings = { joinRoomId: id(joinRoomId), showRemover }
+    this.noticeSettings.set(groupId, settings)
+    return settings
+  }
+
+  /** Like the server's GroupNotices: never unread; I remove people only as an admin, so I see the remover unless "none". */
+  groupNotice(groupId: string, event: GroupEvent) {
+    const settings = this.noticeSettings.get(groupId)
+    const join = event.type === "joined" || event.type === "added"
+    const roomId = join && settings ? settings.joinRoomId : (this.firstRoom(groupId)?.id ?? null)
+    const room = roomId === null ? undefined : this.rooms.get(roomId)
+    if (!room) return
+    const stored =
+      event.type === "removed" && settings?.showRemover === "none"
+        ? { type: event.type, member: event.member, banned: event.banned }
+        : event
+    const message = this.insertMessage({
+      conversationId: room.conversationId,
+      authorId: event.type === "removed" || !("actor" in event) ? event.member : event.actor,
+      body: JSON.stringify(stored),
+      kind: "system",
+      ref: GROUP_EVENT_REF,
+    })
+    this.emit({ _tag: "MessageUpserted", message })
   }
 
   setGroupPhoto(groupId: string, photo: GroupPhoto | null) {
@@ -1631,7 +1682,9 @@ export class FakeDb {
     if (this.options.photoBucket === false) throw new FakeError("Invalid", "Group photos need a bucket (S3_*)")
     if (photo) this.photos.set(groupId, photo)
     else this.photos.delete(groupId)
-    return this.setGroup(groupId, { photoUpdatedAt: photo ? this.now() : null })
+    const group = this.setGroup(groupId, { photoUpdatedAt: photo ? this.now() : null })
+    this.groupNotice(groupId, { type: "photo", actor: id(this.meId), removed: photo === null })
+    return group
   }
 
   setMyPhoto(photo: GroupPhoto | null) {
@@ -1797,6 +1850,7 @@ export class FakeDb {
       })
       for (const r of this.rooms.values())
         if (r.groupId === group.id) this.participants.get(r.conversationId)!.set(this.meId, 0)
+      this.groupNotice(group.id, { type: "joined", member: id(this.meId) })
     }
     this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(group) })
     return group
@@ -1820,6 +1874,7 @@ export class FakeDb {
     for (const r of this.rooms.values())
       if (r.groupId === groupId) this.participants.get(r.conversationId)!.set(botId, 0)
     this.emit({ _tag: "MemberChanged", member, removed: false })
+    this.groupNotice(groupId, { type: "added", actor: id(this.meId), member: id(botId) })
     return member
   }
 
@@ -1835,6 +1890,7 @@ export class FakeDb {
     if (!(this.roleBook.top(groupId, this.meId) > this.roleBook.top(groupId, memberId)))
       throw new FakeError("Forbidden", "You can only remove members whose highest role is below yours")
     this.removeMemberUnchecked(groupId, memberId)
+    this.groupNotice(groupId, { type: "removed", member: id(memberId), banned: false, actor: id(this.meId) })
   }
 
   /** Takes the member out of the Group (rooms included) and tells people; the caller checked the rights. */
@@ -2385,6 +2441,12 @@ export class FakeDb {
     const rBugs = this.addRoom(team.id, "bugs", eng.id, null)
 
     const g = rGeneral.conversationId
+    // Group notices, as the server writes them.
+    const notice = (author: string, event: GroupEvent, ago: number) =>
+      say(g, author, JSON.stringify(event), ago, { kind: "system", ref: GROUP_EVENT_REF })
+    notice(omar, { type: "joined", member: id(omar) }, 27.5 * HOUR)
+    notice(ali, { type: "added", actor: id(ali), member: id(atlas) }, 27.2 * HOUR)
+    notice(ali, { type: "role", actor: id(ali), member: id(hussein), role: "Admin", on: true }, 27 * HOUR)
     say(g, hussein, "Morning all. Standup moves to 10:30 today.", 26 * HOUR)
     say(g, hassan, "Works for me 👍", 25.8 * HOUR)
     const plan = say(g, ali, "Plan for this week: finish the web app, then the connector.", 3 * HOUR)

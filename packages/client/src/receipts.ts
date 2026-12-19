@@ -1,5 +1,5 @@
 // Checks, read faces, first unread and preloading: derived from the store. Pure, no DOM.
-import { isBotMember, type LiveEvent, type Message, type MessageReceipt } from "@nawah/contracts"
+import { GROUP_EVENT_REF, isBotMember, type LiveEvent, type Message, type MessageReceipt } from "@nawah/contracts"
 import { isMainFlow, sameId } from "./live.ts"
 import { timeLabel } from "./select.ts"
 import { tClient } from "./messages.ts"
@@ -48,6 +48,7 @@ export const firstUnread = (messages: ReadonlyArray<Message>, lastReadSeq: numbe
       m.seq > lastReadSeq &&
       !sameId(m.authorId, meId) &&
       m.kind !== "bot-step" &&
+      m.ref !== GROUP_EVENT_REF &&
       m.deletedAt === null,
   )
   return unread[0] ? { messageId: unread[0].id, count: unread.length } : null

@@ -17,7 +17,7 @@ export const revealMessage = async (messageId: string, pane: "main" | "thread") 
 export const scrollToUnread = () =>
   requestAnimationFrame(() => {
     const d = document.getElementById("unread-divider")
-    const list = d?.closest<HTMLElement>(".glass-scroll")
+    const list = d?.closest<HTMLElement>(".glass-scroll-body")
     // The list alone scrolls: scrollIntoView would also move the page under the shell.
     if (d && list) list.scrollTop += d.getBoundingClientRect().top - list.getBoundingClientRect().top - 8
   })

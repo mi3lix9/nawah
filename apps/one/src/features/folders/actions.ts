@@ -2,6 +2,8 @@
 // device in step. Failures show as a toast with the server's words.
 import {
   applyFolder,
+  applyGroupGet,
+  folderRows,
   applyFolders,
   cleanDraft,
   dropFolder,
@@ -77,7 +79,16 @@ export const useFolderActions = () => {
       })
     },
     /** Reads every unread chat of the folder (All chats: null), here at once and then on the server. */
-    markAllRead: (folderId: string | null) => {
+    markAllRead: async (folderId: string | null) => {
+      // A Group's unread rooms are only known from its view: load every unread Group of the folder first, so one
+      // that was never opened (or changed since) still gets all its rooms read.
+      const groups = folderRows(store(), folderId, Date.now()).flatMap(({ row }) =>
+        row.type === "group" && row.unreadRooms > 0 ? [row.group.id] : [],
+      )
+      const views = await Promise.all(
+        groups.map((groupId) => session.call("groups.get", { groupId: groupId as never }).catch(() => null)),
+      )
+      session.update((s) => views.reduce((acc, v) => (v ? applyGroupGet(acc, v) : acc), s))
       const ids = unreadConversationIds(store(), folderId, Date.now())
       session.update((s) => ids.reduce((acc, id) => markConversationRead(acc, id, knownSeq(acc, id)), s))
       return Promise.all(

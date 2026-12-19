@@ -111,10 +111,14 @@ export const groupWith = (names: ReadonlyArray<string>, rooms: ReadonlyArray<str
     const extra = yield* Effect.forEach(rooms.slice(1), (r) =>
       groups.createRoom(owner.id, group.id, r, null, null, null),
     )
+    // Set-up joins leave no notices, so tests count their own messages from seq 1.
+    const sql = yield* SqlClient.SqlClient
+    yield* sql`UPDATE groups SET join_off = true WHERE id = ${group.id}`
     for (const other of people.slice(1)) {
       const invite = yield* groups.createInvite(owner.id, group.id, 3_600_000, null)
       yield* groups.join(other.id, invite.code)
     }
+    yield* sql`UPDATE groups SET join_off = false WHERE id = ${group.id}`
     return { people, owner, group, rooms: [room, ...extra] }
   })
 

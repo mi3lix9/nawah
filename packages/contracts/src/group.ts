@@ -62,6 +62,17 @@ export const GroupMember = Schema.Struct({
 })
 export type GroupMember = typeof GroupMember.Type
 
+/** Who sees who removed or banned someone: everyone, people who may remove members (the default), or no one. */
+export const RemoverShown = Schema.Literals(["everyone", "admins", "none"])
+export type RemoverShown = typeof RemoverShown.Type
+
+/** Where a Group's notices go. Joins go to `joinRoomId` (null: off); every other notice goes to the first room. */
+export const SystemMessageSettings = Schema.Struct({
+  joinRoomId: Schema.NullOr(RoomId),
+  showRemover: RemoverShown,
+})
+export type SystemMessageSettings = typeof SystemMessageSettings.Type
+
 export const Invite = Schema.Struct({
   code: Schema.String,
   groupId: GroupId,

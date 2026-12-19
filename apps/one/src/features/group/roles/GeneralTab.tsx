@@ -1,5 +1,6 @@
-// Group settings › General: who owns the Group, and (owner only) handing it to another person, after a confirm.
-import type { GroupView } from "@nawah/client"
+// Group settings › General: who owns the Group, (owner only) handing it to another person after a confirm, and
+// (ManageGroup) where system messages show.
+import { can, type GroupView } from "@nawah/client"
 import type { ConversationMembers } from "@nawah/contracts"
 import { useState } from "react"
 import { t } from "../../../i18n.ts"
@@ -8,6 +9,7 @@ import { AlertDialog, Select, useToast } from "../../../ui/index.ts"
 import { PersonAvatar } from "../../shell/avatars.tsx"
 import { SettingsGroup, SettingsRow } from "../../settings/parts.tsx"
 import { reloadGroup } from "../data.ts"
+import { NoticeSettings } from "./NoticeSettings.tsx"
 
 export const GeneralTab = ({ view, members }: { view: GroupView; members: ConversationMembers | null }) => {
   const session = useSession()
@@ -64,6 +66,7 @@ export const GeneralTab = ({ view, members }: { view: GroupView; members: Conver
           </li>
         </SettingsGroup>
       ) : null}
+      {can(view.myPermissions, "ManageGroup") ? <NoticeSettings view={view} /> : null}
       <AlertDialog
         open={confirm}
         onOpenChange={setConfirm}

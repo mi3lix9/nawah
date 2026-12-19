@@ -10,7 +10,6 @@ import {
   rolesOf,
   approvalClosed,
   botDot,
-  dayLabel,
   deletedGone,
   directory,
   latestReadFaces,
@@ -27,7 +26,7 @@ import {
   whoOf,
   groupMentionNames,
 } from "@nawah/client"
-import type { Message } from "@nawah/contracts"
+import { GROUP_EVENT_REF, type Message } from "@nawah/contracts"
 import { nameColor } from "@nawah/ui/theme"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -40,11 +39,11 @@ import { StepsDetails, WorkingRow } from "../bot/message/Working.tsx"
 import { type MessageActions, useMessageActions } from "./message/actions.ts"
 import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.tsx"
 import { MessageContent } from "./message/Content.tsx"
+import { GroupNotice, groupEventOf } from "./message/GroupNotice.tsx"
 import { MessageMenu } from "./message/MessageMenu.tsx"
 import { CheckCircle } from "./select.tsx"
 import {
   bubbleClass,
-  DayDivider,
   EditForm,
   ForwardedFrom,
   Meta,
@@ -63,7 +62,7 @@ export interface MessageRowProps {
   readonly conversationId: string
   /** "main": the conversation's flow (shows the replies row); "thread": inside a thread; "root": a thread's root. */
   readonly context: "main" | "thread" | "root"
-  /** The previous message in the list, for grouping (same sender within a few minutes) and day dividers. */
+  /** The previous message in the list, for grouping (same sender within a few minutes, same day). */
   readonly previous: Message | null
   /** The next message in the list: the last of a run gets the avatar and the bubble's tail. Omitted: every row is last. */
   readonly next?: Message | null
@@ -222,14 +221,11 @@ export const MessageRow = (p: MessageRowProps) => {
   const inThread = p.context !== "main"
   const pane = inThread ? "thread" : "main"
   const prev = p.previous
-  const newDay = !prev || !sameDay(prev.createdAt, m.createdAt)
-  const day = newDay ? <DayDivider label={dayLabel(m.createdAt, Date.now())} /> : null
   const unread = p.unread ? <UnreadDivider count={p.unread} /> : null
   // A "single" Bot chat started over here.
   if (m.kind === "system" && m.ref === "new-conversation")
     return (
       <>
-        {day}
         {unread}
         <NewConversationDivider />
       </>
@@ -238,11 +234,20 @@ export const MessageRow = (p: MessageRowProps) => {
   if (m.kind === "bot-request" || (m.kind === "system" && m.ref === RUNNER_SETUP_REF))
     return (
       <>
-        {day}
         {unread}
         {m.kind === "bot-request" ? <RequestNotice message={m} /> : <RunnerSetupNotice message={m} />}
       </>
     )
+  // A Group notice: a pill, or nothing for a kind this app doesn't know yet.
+  if (m.kind === "system" && m.ref === GROUP_EVENT_REF) {
+    const event = groupEventOf(m)
+    return event ? (
+      <>
+        {unread}
+        <GroupNotice message={m} event={event} act={act} />
+      </>
+    ) : null
+  }
   const grouped = prev !== null && !p.unread && runs(prev, m)
   const last = !p.next || !runs(m, p.next)
 
@@ -371,7 +376,6 @@ export const MessageRow = (p: MessageRowProps) => {
 
   return (
     <>
-      {day}
       {unread}
       <li
         aria-label={`${who.name}, ${timeLabel(m.createdAt)}`}

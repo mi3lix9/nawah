@@ -9,6 +9,7 @@ import {
   RateLimited,
   RECEIPT_TIMES_MS,
   type BotId,
+  GROUP_EVENT_REF,
   type ConversationId,
   type MemberId,
   type Mention,
@@ -397,14 +398,16 @@ export class MessageService extends Context.Service<
             authorId: string
             deletedAt: number | null
             lastReplyAt: number | null
+            notice: boolean
           }>`
-            SELECT conversation_id, thread_root_id, author_id, deleted_at, last_reply_at FROM messages WHERE id = ${input.threadRootId}`.pipe(
-            Effect.orDie,
-          )
+            SELECT conversation_id, thread_root_id, author_id, deleted_at, last_reply_at,
+                   (kind = 'system' AND ref = ${GROUP_EVENT_REF}) AS notice
+            FROM messages WHERE id = ${input.threadRootId}`.pipe(Effect.orDie)
           if (!root || root.conversationId !== input.conversationId)
             return yield* new NotFound({ what: "message", id: input.threadRootId })
           if (root.threadRootId !== null) return yield* new Invalid({ message: "Threads can't be nested" })
           if (root.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+          if (root.notice) return yield* new Invalid({ message: "A notice can't start a thread" })
           rootAuthor = root.authorId
           threadStarts = root.lastReplyAt === null
           if (threadStarts && perms !== null) yield* requireFlag(perms, "CreateThreads")
@@ -418,10 +421,11 @@ export class MessageService extends Context.Service<
             alsoSentToRoom: boolean
             authorId: string
             deletedAt: number | null
+            notice: boolean
           }>`
-            SELECT conversation_id, thread_root_id, also_sent_to_room, author_id, deleted_at FROM messages WHERE id = ${replyToId}`.pipe(
-            Effect.orDie,
-          )
+            SELECT conversation_id, thread_root_id, also_sent_to_room, author_id, deleted_at,
+                   (kind = 'system' AND ref = ${GROUP_EVENT_REF}) AS notice
+            FROM messages WHERE id = ${replyToId}`.pipe(Effect.orDie)
           if (!q || q.conversationId !== input.conversationId)
             return yield* new NotFound({ what: "message", id: replyToId })
           const sameFlow =
@@ -430,6 +434,7 @@ export class MessageService extends Context.Service<
               : replyToId === input.threadRootId || q.threadRootId === input.threadRootId
           if (!sameFlow) return yield* new Invalid({ message: "You can only reply to a message here" })
           if (q.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+          if (q.notice) return yield* new Invalid({ message: "You can't reply to a notice" })
           quotedAuthor = q.authorId
         }
         const isReply = input.threadRootId !== null
@@ -665,6 +670,8 @@ export class MessageService extends Context.Service<
         function* (actor: PersonId, messageId: MessageId, body: string) {
           const { row, conversation } = yield* loadOwned(actor, messageId)
           if (row.authorId !== actor) return yield* new Forbidden({ message: "Only the author can edit a message" })
+          if (row.kind === "system" && row.ref === GROUP_EVENT_REF)
+            return yield* new Invalid({ message: "Notices can't be edited" })
           if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           if (body === "" && row.content === null) return yield* new Invalid({ message: "A message needs text" })
           const t = yield* now
@@ -734,6 +741,8 @@ export class MessageService extends Context.Service<
       ) {
         const { row, conversation } = yield* loadOwned(actor, messageId)
         if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+        if (on && row.kind === "system" && row.ref === GROUP_EVENT_REF)
+          return yield* new Invalid({ message: "Notices can't get reactions" })
         if (on && conversation.roomId !== null)
           yield* permissions.require(inRoom(conversation.roomId as RoomId), actor, "React")
         if (on) {

@@ -83,6 +83,9 @@ export const fakeHandlers = (db: FakeDb) =>
       "groups.update": ({ groupId, name }) => run(() => db.updateGroup(groupId, name)),
       "groups.setPhoto": ({ groupId, photo }) => run(() => db.setGroupPhoto(groupId, photo)),
       "groups.photo": ({ groupId }) => run(() => db.groupPhoto(groupId)),
+      "groups.systemMessages": ({ groupId }) => run(() => db.systemMessages(groupId)),
+      "groups.setSystemMessages": ({ groupId, joinRoomId, showRemover }) =>
+        run(() => db.setSystemMessages(groupId, joinRoomId, showRemover)),
       "groups.get": ({ groupId }) => run(() => db.groupInfo(groupId)),
       "groups.members": ({ groupId }) => run(() => db.groupMembers(groupId)),
       "groups.createSection": ({ groupId, name }) =>

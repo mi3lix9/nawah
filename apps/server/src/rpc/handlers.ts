@@ -10,6 +10,7 @@ import { FolderService } from "../folders/FolderService.ts"
 import { BanService } from "../groups/BanService.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { OverwriteService } from "../groups/OverwriteService.ts"
+import { GroupNotices } from "../groups/GroupNotices.ts"
 import { RoleService } from "../groups/RoleService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MediaService } from "../media/MediaService.ts"
@@ -40,6 +41,7 @@ export const handlers = Effect.gen(function* () {
   const folders = yield* FolderService
   const groups = yield* GroupService
   const roles = yield* RoleService
+  const notices = yield* GroupNotices
   const overwrites = yield* OverwriteService
   const bans = yield* BanService
   const conversations = yield* ConversationService
@@ -108,6 +110,9 @@ export const handlers = Effect.gen(function* () {
     "groups.update": ({ groupId, name }) => groups.update(me, groupId, name),
     "groups.setPhoto": ({ groupId, photo }) => groups.setPhoto(me, groupId, photo),
     "groups.photo": ({ groupId }) => groups.photo(me, groupId),
+    "groups.systemMessages": ({ groupId }) => notices.settings(me, groupId),
+    "groups.setSystemMessages": ({ groupId, joinRoomId, showRemover }) =>
+      notices.set(me, groupId, joinRoomId, showRemover),
     "groups.get": ({ groupId }) => groups.get(me, groupId),
     "groups.members": ({ groupId }) => groups.members(me, groupId),
     "groups.createSection": ({ groupId, name }) => groups.createSection(me, groupId, name),

@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest"
-import { DEFAULT_LEVEL_CAPS, type BotId, type TurnEvent, type TurnId } from "@nawah/contracts"
+import { DEFAULT_LEVEL_CAPS, GROUP_EVENT_REF, type BotId, type TurnEvent, type TurnId } from "@nawah/contracts"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 import { SqlClient } from "effect/sql"
@@ -276,7 +276,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot access: who may start a turn", (it)
       yield* ask(w, w.ben, "more")
       yield* settle(w.bot.id)
       expect(w.fake.starts()).toHaveLength(1)
-      const busy = (yield* everything(w.ben, w.cid)).find((m) => m.kind === "system")!
+      const busy = (yield* everything(w.ben, w.cid)).find((m) => m.kind === "system" && m.ref !== GROUP_EVENT_REF)!
       expect(busy.body).toBe(`@${w.bot.handle} is busy for you. Try again in 40 min`)
       // Owner turns are never capped; an hour later the cap frees.
       yield* ask(w, w.owner, "owner here")
@@ -302,7 +302,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot access: who may start a turn", (it)
       yield* ask(w, w.ben)
       yield* settle(w.bot.id)
       expect(w.fake.starts()).toHaveLength(0)
-      const notice = (yield* everything(w.ben, w.cid)).find((m) => m.kind === "system")!
+      const notice = (yield* everything(w.ben, w.cid)).find((m) => m.kind === "system" && m.ref !== GROUP_EVENT_REF)!
       expect(notice.body).toBe(`@${w.bot.handle} is paused`)
       yield* ask(w, w.owner)
       yield* until(

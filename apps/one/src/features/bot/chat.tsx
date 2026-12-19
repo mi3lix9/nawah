@@ -50,7 +50,8 @@ export const runsOn = (store: Store, b: BotWithStatus) => {
 const statusOf = (store: Store, b: BotWithStatus) => botStateFor(store, b.bot.id) ?? b.status
 
 /** Opens a Bot thread as the page (both platforms: the Bot chat shows it full width). */
-const openBotThread = (rootId: string) => setUi({ threadRootId: rootId, threadRename: null, botDrawer: false })
+const openBotThread = (rootId: string) =>
+  setUi({ threadRootId: rootId, threadRename: null, botDrawer: false, threadsPanel: null })
 
 /** New thread: the start screen with its composer (on a phone, the composer for a new thread). */
 const newThread = (conversationId: string, mobile: boolean) => {

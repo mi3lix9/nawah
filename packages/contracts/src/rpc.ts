@@ -47,6 +47,8 @@ import {
   Section,
   SectionName,
   MyPermissions,
+  RemoverShown,
+  SystemMessageSettings,
 } from "./group.ts"
 import {
   ApprovalId,
@@ -224,6 +226,14 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("groups.update", { groupId: GroupId, name: GroupName }, Group),
   /** Owner or admin; null removes it. Invalid when the server has no photo bucket (S3_*). Pushes GroupChanged. */
   rpc("groups.setPhoto", { groupId: GroupId, photo: Schema.NullOr(GroupPhoto) }, Group),
+  /** Members only. Where joins and other notices show, and who sees who removed someone. */
+  rpc("groups.systemMessages", { groupId: GroupId }, SystemMessageSettings),
+  /** Needs ManageGroup. `joinRoomId` is a room of the Group, or null to turn join notices off. */
+  rpc(
+    "groups.setSystemMessages",
+    { groupId: GroupId, joinRoomId: Schema.NullOr(RoomId), showRemover: RemoverShown },
+    SystemMessageSettings,
+  ),
   /** Members only. NotFound when the Group has no photo. */
   rpc("groups.photo", { groupId: GroupId }, GroupPhoto),
   rpc(

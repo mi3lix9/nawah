@@ -30,6 +30,7 @@ import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupPermissions, inGroup, requireFlag, type RoomSync } from "../permissions/GroupPermissions.ts"
 import { GroupEvents } from "./GroupEvents.ts"
+import { GroupNotices } from "./GroupNotices.ts"
 import { Privacy } from "../permissions/Privacy.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { PhotoStore, photoBytes, storedPhoto } from "./PhotoStore.ts"
@@ -202,6 +203,7 @@ export class GroupService extends Context.Service<
       const store = yield* PhotoStore
       const permissions = yield* GroupPermissions
       const groupEvents = yield* GroupEvents
+      const notices = yield* GroupNotices
       const privacy = yield* Privacy
 
       /** NotFound if the Group doesn't exist. */
@@ -364,8 +366,11 @@ export class GroupService extends Context.Service<
 
       const update = Effect.fn("GroupService.update")(function* (me: PersonId, groupId: GroupId, name: string) {
         yield* permissions.require(inGroup(groupId), me, "ManageGroup")
+        const [was] = yield* sql<{ name: string }>`SELECT name FROM groups WHERE id = ${groupId}`.pipe(Effect.orDie)
         yield* sql`UPDATE groups SET name = ${name} WHERE id = ${groupId}`.pipe(Effect.orDie)
-        return yield* publishChange(groupId)
+        const group = yield* publishChange(groupId)
+        if (was && was.name !== name) yield* notices.post(groupId, { type: "renamed", actor: asMember(me), name })
+        return group
       })
 
       const photoKey = (groupId: GroupId) => `groups/${groupId}`
@@ -388,7 +393,9 @@ export class GroupService extends Context.Service<
             Effect.orDie,
           )
         }
-        return yield* publishChange(groupId)
+        const group = yield* publishChange(groupId)
+        yield* notices.post(groupId, { type: "photo", actor: asMember(me), removed: photo === null })
+        return group
       })
 
       const photo = Effect.fn("GroupService.photo")(function* (me: PersonId, groupId: GroupId) {
@@ -715,6 +722,7 @@ export class GroupService extends Context.Service<
         const snap = yield* snapshot(member.groupId)
         yield* events.publish(yield* memberPersons(member.groupId), { _tag: "MemberChanged", member, removed: false })
         yield* publishHomeRow(me, member.groupId)
+        yield* notices.post(member.groupId, { type: "joined", member: asMember(me) })
         return snap.group
       })
 
@@ -730,6 +738,7 @@ export class GroupService extends Context.Service<
         const member = yield* sql.withTransaction(addMember(groupId, botId, "member")).pipe(Effect.orDie)
         if (!member) return yield* new Conflict({ message: "This Bot is already in the Group" })
         yield* events.publish(yield* memberPersons(groupId), { _tag: "MemberChanged", member, removed: false })
+        yield* notices.post(groupId, { type: "added", actor: asMember(me), member: asMember(botId) })
         return member
       })
 
@@ -783,12 +792,14 @@ export class GroupService extends Context.Service<
           "You can only remove members whose highest role is below yours",
         )
         yield* dropMember(groupId, memberId)
+        yield* notices.post(groupId, { type: "removed", member: memberId, banned: false, actor: asMember(me) })
       })
 
       const leave = Effect.fn("GroupService.leave")(function* (me: PersonId, groupId: GroupId) {
         const { isOwner } = yield* permissions.requireMember(groupId, me)
         if (isOwner) return yield* new Invalid({ message: "The owner can't leave their Group" })
         yield* dropMember(groupId, me)
+        yield* notices.post(groupId, { type: "left", member: asMember(me) })
       })
 
       return GroupService.of({

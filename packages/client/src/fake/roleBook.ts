@@ -337,11 +337,20 @@ export class FakeRoleBook {
       throw new FakeError("Forbidden", "You need the ManageBots permission to do this")
     const member = this.memberOf(groupId, memberId)
     if (!member) throw new FakeError("NotFound", "member")
+    const moved = on !== member.roleIds.includes(role.id)
     const ids = on ? [...new Set([...member.roleIds, role.id])] : member.roleIds.filter((r) => r !== role.id)
     this.setMember(groupId, memberId, { roleIds: ids })
     this.sync(groupId)
     const changed = this.memberOf(groupId, memberId)!
     this.db.emit({ _tag: "MemberChanged", member: changed, removed: false })
+    if (moved)
+      this.db.groupNotice(groupId, {
+        type: "role",
+        actor: id(this.db.meId),
+        member: id(memberId),
+        role: role.name,
+        on,
+      })
     return changed
   }
 
@@ -445,6 +454,7 @@ export class FakeRoleBook {
       ...(this.bans.get(groupId) ?? []),
     ])
     this.db.removeMemberUnchecked(groupId, memberId)
+    this.db.groupNotice(groupId, { type: "removed", member: id(memberId), banned: true, actor: id(this.db.meId) })
   }
 
   unban(groupId: string, memberId: string) {
