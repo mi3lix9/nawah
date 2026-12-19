@@ -15,7 +15,7 @@ export const flowOf = (m: Message): { readonly conversationId: string; readonly 
 })
 
 /** A flow's pins as `messages.pinned` answered, newest pin first; undefined until loaded. */
-export const pinsOf = (
+export const flowPinsOf = (
   store: Store,
   conversationId: string,
   threadRootId: string | null,
@@ -40,12 +40,12 @@ export const withPins = (
 })
 
 /** Whether the message is pinned in its flow, for me (shared, or my own). False while the flow's pins aren't loaded. */
-export const isPinned = (store: Store, m: Message): boolean =>
-  pinsOf(store, m.conversationId, m.threadRootId)?.some((p) => p.message.id === m.id) ?? false
+export const isMessagePinned = (store: Store, m: Message): boolean =>
+  flowPinsOf(store, m.conversationId, m.threadRootId)?.some((p) => p.message.id === m.id) ?? false
 
 /** The pin of a message, if it has one I can see. */
 export const pinOf = (store: Store, m: Message): PinnedMessage | undefined =>
-  pinsOf(store, m.conversationId, m.threadRootId)?.find((p) => p.message.id === m.id)
+  flowPinsOf(store, m.conversationId, m.threadRootId)?.find((p) => p.message.id === m.id)
 
 const UNPINNABLE: ReadonlySet<Message["kind"]> = new Set(["approval", "bot-step", "bot-html", "system", "bot-request"])
 
@@ -67,7 +67,7 @@ export const pinAction = (store: Store, m: Message): "pin" | "unpin" | null => {
 
 /** "Unpin all" shows when there is something I may remove: shared pins with the right, or pins of my own. */
 export const canUnpinAll = (store: Store, conversationId: string, threadRootId: string | null): boolean => {
-  const pins = pinsOf(store, conversationId, threadRootId) ?? []
+  const pins = flowPinsOf(store, conversationId, threadRootId) ?? []
   return pins.some((p) => p.onlyForMe) || (pins.length > 0 && canPin(store, conversationId))
 }
 

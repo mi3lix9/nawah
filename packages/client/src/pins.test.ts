@@ -5,12 +5,12 @@ import { applyLive } from "./live.ts"
 import {
   canPin,
   canUnpinAll,
-  isPinned,
+  isMessagePinned,
   nextPinIndex,
   pinAction,
   pinChoice,
   pinnable,
-  pinsOf,
+  flowPinsOf,
   withPins,
 } from "./pins.ts"
 import { pinNoticeExcerpt } from "./select.ts"
@@ -72,7 +72,7 @@ describe("pins", () => {
     let store = loaded(db, books)
     assert.isNull(pinAction(store, m))
     store = withPins(store, books, null, [pinOf(m)])
-    assert.isTrue(isPinned(store, m))
+    assert.isTrue(isMessagePinned(store, m))
     assert.isNull(pinAction(store, m), "a shared pin needs the right")
     assert.isFalse(canUnpinAll(store, books, null))
     store = withPins(store, books, null, [pinOf(m, true)])
@@ -88,10 +88,10 @@ describe("pins", () => {
     let store = withPins(loaded(db, general), general, null, [pinOf(m), pinOf(other)])
     const ctx = { openConversationId: general }
     store = applyLive(store, { _tag: "MessageUpserted", message: { ...m, body: "edited", editedAt: T0 } }, ctx)
-    assert.strictEqual(pinsOf(store, general, null)![0]!.message.body, "edited")
+    assert.strictEqual(flowPinsOf(store, general, null)![0]!.message.body, "edited")
     store = applyLive(store, { _tag: "MessageUpserted", message: { ...m, body: "", deletedAt: T0 } }, ctx)
     assert.deepStrictEqual(
-      pinsOf(store, general, null)!.map((p) => p.message.id),
+      flowPinsOf(store, general, null)!.map((p) => p.message.id),
       [other.id],
     )
     // PinsChanged leaves the store as is: the session fetches the flow again.
@@ -104,8 +104,8 @@ describe("pins", () => {
     const general = roomOf(db, "g_team", "general")
     const reply = db.messages.get(general)!.find((x) => x.threadRootId !== null)!
     const store = withPins(loaded(db, general), general, reply.threadRootId, [pinOf(reply)])
-    assert.isTrue(isPinned(store, reply))
-    assert.isUndefined(pinsOf(store, general, null))
+    assert.isTrue(isMessagePinned(store, reply))
+    assert.isUndefined(flowPinsOf(store, general, null))
   })
 
   it("the capsule steps to the next older pin and wraps", () => {

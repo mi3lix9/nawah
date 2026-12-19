@@ -1,6 +1,6 @@
 // A Group notice (someone joined, left, was removed, got a role; the Group was renamed): a centered pill with a
 // colored icon per kind, names that open the profile, and the time on hover. Never a bubble, no actions.
-import { directory, pinsOf, type Store, timeLabel, whoOf, type Who } from "@nawah/client"
+import { directory, flowPinsOf, type Store, timeLabel, whoOf, type Who } from "@nawah/client"
 import { GroupEvent, type Message } from "@nawah/contracts"
 import { Option, Schema } from "effect"
 import { Fragment, type ReactNode } from "react"
@@ -82,7 +82,7 @@ const sentence = (e: GroupEvent): { key: Parameters<typeof t>[0]; words: Record<
 
 /** The pinned message, from the flow's pins or what's loaded; null when neither has it (unpinned and not loaded). */
 const pinnedMessage = (store: Store, notice: Message, messageId: string) =>
-  pinsOf(store, notice.conversationId, notice.threadRootId)?.find((p) => p.message.id === messageId)?.message ??
+  flowPinsOf(store, notice.conversationId, notice.threadRootId)?.find((p) => p.message.id === messageId)?.message ??
   [
     ...(store.messages[notice.conversationId] ?? []),
     ...(notice.threadRootId ? (store.threads[notice.threadRootId] ?? []) : []),

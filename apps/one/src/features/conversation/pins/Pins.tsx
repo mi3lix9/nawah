@@ -7,7 +7,7 @@ import {
   messageText,
   nextPinIndex,
   pinChoice,
-  pinsOf,
+  flowPinsOf,
   rowTime,
   sameId,
   shownName,
@@ -68,7 +68,7 @@ export const PinCapsule = ({
   const session = useSession()
   const { store } = useSessionState()
   usePins(conversationId, threadRootId)
-  const pins = pinsOf(store, conversationId, threadRootId) ?? []
+  const pins = flowPinsOf(store, conversationId, threadRootId) ?? []
   const [at, setAt] = useState(0)
   const open = useUi((u) => u.pinsPanel?.conversationId === conversationId && u.pinsPanel.threadRootId === threadRootId)
   if (pins.length === 0) return null
@@ -182,7 +182,7 @@ const PinRow = ({ pin, canUnpin }: { pin: PinnedMessage; canUnpin: boolean }) =>
 export const PinsList = ({ conversationId, threadRootId }: { conversationId: string; threadRootId: string | null }) => {
   const { store } = useSessionState()
   usePins(conversationId, threadRootId)
-  const pins = pinsOf(store, conversationId, threadRootId)
+  const pins = flowPinsOf(store, conversationId, threadRootId)
   const right = canPin(store, conversationId)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -325,7 +325,7 @@ export const UnpinAllConfirm = ({
 }) => {
   const act = usePinActions()
   const { store } = useSessionState()
-  const count = pinsOf(store, conversationId, threadRootId)?.length ?? 0
+  const count = flowPinsOf(store, conversationId, threadRootId)?.length ?? 0
   return (
     <div className="flex flex-col gap-4 p-5">
       <p className="text-sm text-[var(--ink-2)]">{t("pins.unpinAllBody", { count })}</p>

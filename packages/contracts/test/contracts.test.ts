@@ -353,7 +353,12 @@ describe("contracts", () => {
     const pin = Schema.decodeUnknownSync(PinnedMessage)({ message, pinnedAt: 2, pinnedBy: "p_2", onlyForMe: false })
     expect(pin.message.body).toBe("Release checklist")
     expect(
-      Schema.decodeUnknownSync(GroupEvent)({ type: "pinned", actor: "p_2", message: "m_1", excerpt: "Release checklist" }),
+      Schema.decodeUnknownSync(GroupEvent)({
+        type: "pinned",
+        actor: "p_2",
+        message: "m_1",
+        excerpt: "Release checklist",
+      }),
     ).toMatchObject({ type: "pinned" })
     expect(
       Schema.decodeUnknownSync(InboxItem)({
