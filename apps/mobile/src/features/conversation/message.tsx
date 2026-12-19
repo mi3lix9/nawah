@@ -17,6 +17,8 @@ import {
   type Store,
   typeAnswer,
   whoOf,
+  groupMentionHandles,
+  rolesOf,
 } from "@nawah/client"
 import type { Message, Question } from "@nawah/contracts"
 import { router } from "expo-router"
@@ -444,6 +446,14 @@ const Meta = (p: {
   )
 }
 
+/** Handles to highlight: people and Bots the server resolved, then @everyone, @room and the Group's roles. */
+const bodyMentions = (store: Store, m: Message): ReadonlySet<string> => {
+  const people = mentionHandles(m.body, m.mentions)
+  const groupId = store.conversations[m.conversationId]?.conversation.groupId
+  if (!groupId || !m.body.includes("@")) return people
+  return new Set([...people, ...groupMentionHandles(m.body, rolesOf(store, groupId))])
+}
+
 const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "other" }) => {
   const c = useColors()
   const tone = useTone(side)
@@ -453,7 +463,7 @@ const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "othe
     <>
       {m.content ? <ContentView store={store} m={m} ink={tone.ink} mine={side === "me"} /> : null}
       {m.body !== "" || !m.content ? (
-        <Markdown blocks={parseMarkdown(m.body)} tone={tone} handles={mentionHandles(m.body, m.mentions)} />
+        <Markdown blocks={parseMarkdown(m.body)} tone={tone} handles={bodyMentions(store, m)} />
       ) : null}
       {m.streaming ? <Text style={[s.small, { color: side === "me" ? tone.ink : c.accent }]}>▍</Text> : null}
     </>

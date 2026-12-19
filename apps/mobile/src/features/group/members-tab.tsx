@@ -13,6 +13,7 @@ import { radius, useColors } from "../../theme.ts"
 import { MemberAvatar } from "../photo/photo.tsx"
 import { Divider, Group, Row } from "../settings/ui.tsx"
 import { matches } from "./logic.ts"
+import { useMemberRoles } from "./roles.tsx"
 
 /** Owner and Admin in the accent (Telegram's role words at the row's end); Member says nothing. */
 const RoleTag = ({ role }: { role: GroupRole | undefined }) => {
@@ -27,6 +28,8 @@ const RoleTag = ({ role }: { role: GroupRole | undefined }) => {
 }
 
 const Member = (p: {
+  view: GroupView
+  id: string
   lead: React.ReactNode
   name: string
   badge?: boolean
@@ -34,21 +37,25 @@ const Member = (p: {
   role: GroupRole | undefined
 }) => {
   const c = useColors()
+  // Roles as chips under the name; Owner (not a role) keeps its tag. The … gives roles, removes and bans.
+  const roles = useMemberRoles(p.view, p.id, p.name)
   return (
-    <View style={s.member} accessible accessibilityLabel={`${p.name}, ${p.sub}`}>
+    <View style={s.member}>
       {p.lead}
-      <View style={s.flex}>
+      <View style={s.flex} accessible accessibilityLabel={`${p.name}, ${p.sub}`}>
         <View style={s.line}>
           <Text numberOfLines={1} style={[s.name, { color: c.ink }]}>
             {p.name}
           </Text>
           {p.badge ? <BotBadge /> : null}
+          {p.role === "owner" ? <RoleTag role="owner" /> : null}
         </View>
         <Text numberOfLines={1} style={[s.sub, { color: c.muted }]}>
           {p.sub}
         </Text>
+        {roles.chips}
       </View>
-      <RoleTag role={p.role} />
+      {roles.menu}
     </View>
   )
 }
@@ -105,6 +112,8 @@ export const MembersTab = ({
               <Animated.View key={p.person.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
                 {i > 0 ? <Divider /> : null}
                 <Member
+                  view={view}
+                  id={p.person.id}
                   lead={
                     <MemberAvatar
                       member={p.person}
@@ -129,6 +138,8 @@ export const MembersTab = ({
             <Animated.View key={b.bot.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
               {i > 0 ? <Divider /> : null}
               <Member
+                view={view}
+                id={b.bot.id}
                 lead={
                   <MemberAvatar
                     member={b.bot}

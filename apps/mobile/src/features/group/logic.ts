@@ -1,5 +1,5 @@
 // Group rules the screens share: who edits, the menu, header words. No React here.
-import { type GroupView, orderedRooms } from "@nawah/client"
+import { can, type GroupView, orderedRooms } from "@nawah/client"
 import {
   type BotWithStatus,
   type ConversationMembers,
@@ -12,17 +12,20 @@ import {
 } from "@nawah/contracts"
 import { t } from "../../i18n/index.ts"
 
-export const canEditGroup = (role: GroupRole) => role !== "member"
+/** Name and photo: ManageGroup. */
+export const canEditGroup = (view: Pick<GroupView, "myPermissions">) => can(view.myPermissions, "ManageGroup")
+/** Rooms and Sections: ManageRooms. */
+export const canManageRooms = (view: Pick<GroupView, "myPermissions">) => can(view.myPermissions, "ManageRooms")
 
 export type GroupMenuItem = "settings" | "add-room" | "invite" | "add-bot" | "leave"
 
-/** The Group menu (one-room header, or the rooms list): an owner can't leave, only editors add rooms. */
-export const groupMenu = (role: GroupRole): ReadonlyArray<GroupMenuItem> => [
+/** The Group menu (one-room header, or the rooms list), each item where my permissions allow it; an owner can't leave. */
+export const groupMenu = (view: Pick<GroupView, "myPermissions" | "me">): ReadonlyArray<GroupMenuItem> => [
   "settings",
-  ...(canEditGroup(role) ? (["add-room"] as const) : []),
-  "invite",
-  "add-bot",
-  ...(role === "owner" ? [] : (["leave"] as const)),
+  ...(canManageRooms(view) ? (["add-room"] as const) : []),
+  ...(can(view.myPermissions, "CreateInvites") ? (["invite"] as const) : []),
+  ...(can(view.myPermissions, "AddBots") ? (["add-bot"] as const) : []),
+  ...(view.me.role === "owner" ? [] : (["leave"] as const)),
 ]
 
 const memberLine = (view: GroupView) => {

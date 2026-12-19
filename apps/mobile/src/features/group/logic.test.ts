@@ -1,8 +1,10 @@
+import { EVERYONE_DEFAULT, PERMISSIONS } from "@nawah/contracts"
 import { describe, expect, it } from "@effect/vitest"
 import type { GroupView } from "@nawah/client"
 import type { BotWithStatus, ConversationMembers, GroupMember, PersonWithStatus } from "@nawah/contracts"
 import {
   canEditGroup,
+  canManageRooms,
   endOf,
   groupMenu,
   groupTitles,
@@ -45,25 +47,38 @@ const view = (rooms: GroupView["rooms"]) =>
     me: { groupId: "g_1", memberId: "p_owner", role: "owner", joinedAt: 0 },
   }) as unknown as GroupView
 
+const as = (role: "owner" | "admin" | "member") =>
+  ({
+    me: { groupId: "g_1", memberId: "p_me", role, joinedAt: 0, roleIds: [] },
+    myPermissions: role === "member" ? [...EVERYONE_DEFAULT] : [...PERMISSIONS],
+  }) as never
+
 describe("who edits a Group", () => {
-  it("owner and admins edit", () => {
-    expect(canEditGroup("owner")).toBe(true)
-    expect(canEditGroup("admin")).toBe(true)
+  it("ManageGroup edits the name and photo; ManageRooms the rooms", () => {
+    expect(canEditGroup(as("owner"))).toBe(true)
+    expect(canManageRooms(as("admin"))).toBe(true)
   })
-  it("a member does not", () => {
-    expect(canEditGroup("member")).toBe(false)
+  it("a member with @everyone's defaults does not", () => {
+    expect(canEditGroup(as("member"))).toBe(false)
+    expect(canManageRooms(as("member"))).toBe(false)
   })
 })
 
 describe("the Group menu", () => {
   it("owner: Settings, Add room, Invite, Add Bot; no Leave (an owner can't leave)", () => {
-    expect(groupMenu("owner")).toEqual(["settings", "add-room", "invite", "add-bot"])
+    expect(groupMenu(as("owner"))).toEqual(["settings", "add-room", "invite", "add-bot"])
   })
   it("admin: everything, Leave last", () => {
-    expect(groupMenu("admin")).toEqual(["settings", "add-room", "invite", "add-bot", "leave"])
+    expect(groupMenu(as("admin"))).toEqual(["settings", "add-room", "invite", "add-bot", "leave"])
   })
   it("member: no Add room, still Settings (read-only) and Leave", () => {
-    expect(groupMenu("member")).toEqual(["settings", "invite", "add-bot", "leave"])
+    expect(groupMenu(as("member"))).toEqual(["settings", "invite", "add-bot", "leave"])
+  })
+  it("without CreateInvites or AddBots, those items go", () => {
+    expect(groupMenu({ ...(as("member") as object), myPermissions: ["ViewRoom"] } as never)).toEqual([
+      "settings",
+      "leave",
+    ])
   })
 })
 

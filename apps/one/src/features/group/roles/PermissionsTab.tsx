@@ -46,7 +46,9 @@ export const PermissionsTab = ({ view, scope }: { view: GroupView; scope: Overwr
   const targets: Array<OverwriteTarget> = []
   const seen = new Set<string>()
   const add = (x: OverwriteTarget) => {
-    if (!seen.has(keyOf(x))) (seen.add(keyOf(x)), targets.push(x))
+    if (seen.has(keyOf(x))) return
+    seen.add(keyOf(x))
+    targets.push(x)
   }
   if (everyone) add({ kind: "role", id: everyone.id })
   for (const r of [...rolesOf(store, groupId)].sort((a, b) => b.position - a.position))

@@ -1,4 +1,4 @@
-import { presenceOf, type Store } from "@nawah/client"
+import { can, presenceOf, type Store } from "@nawah/client"
 import { type ConversationMembers, type Group, isBotMember } from "@nawah/contracts"
 import { router, useLocalSearchParams } from "expo-router"
 import { useEffect, useState } from "react"
@@ -10,7 +10,8 @@ import { tick } from "../../../components/feel.ts"
 import { Segmented } from "../../../components/segmented.tsx"
 import { toast } from "../../../components/toast.tsx"
 import { ErrorText, Icon } from "../../../components/ui.tsx"
-import { canEditGroup } from "../../../features/group/logic.ts"
+import { canEditGroup, canManageRooms } from "../../../features/group/logic.ts"
+import { BansTab, GeneralTab, RolesTab, useRoles } from "../../../features/group/roles.tsx"
 import { MembersTab } from "../../../features/group/members-tab.tsx"
 import { RoomsTab } from "../../../features/group/rooms-tab.tsx"
 import { photoUri } from "../../../features/photo/logic.ts"
@@ -25,7 +26,7 @@ const withGroup = (s: Store, g: Group): Store => ({
   home: s.home.map((r) => (r.type === "group" && r.group.id === g.id ? { ...r, group: g } : r)),
 })
 
-type Tab = "members" | "rooms"
+type Tab = "general" | "members" | "roles" | "bans" | "rooms"
 
 /**
  * Group settings, as on the web: a compact profile (photo, name with a pen to rename in place, counts) with Telegram's
@@ -40,6 +41,8 @@ export default function GroupSettings() {
   const view = store.groups[id]
   const [members, setMembers] = useState<ConversationMembers | null>(null)
   const [tab, setTab] = useState<Tab>("members")
+  // Roles for the chips on the Members tab, and the Roles tab.
+  useRoles(id)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -71,7 +74,9 @@ export default function GroupSettings() {
         {bar}
       </SafeAreaView>
     )
-  const edit = canEditGroup(view.me.role)
+  const edit = canEditGroup(view)
+  const manageRooms = canManageRooms(view)
+  const bansTab = can(view.myPermissions, "BanMembers")
   const hasPhoto = view.group.photoUpdatedAt !== null
 
   const run = (f: () => Promise<Group | null>, after?: () => void) => {
@@ -118,9 +123,13 @@ export default function GroupSettings() {
     .join(" · ")
   const name = renaming?.trim() ?? ""
   const tiles: ReadonlyArray<{ label: string; icon: Parameters<typeof Icon>[0]["name"]; to: string }> = [
-    { label: t("group.invite"), icon: "link", to: `/g/${id}/invite` },
-    { label: t("group.addBot"), icon: "bot", to: `/g/${id}/add-bot` },
-    ...(edit ? [{ label: t("group.addRoom"), icon: "plus" as const, to: `/g/${id}/add-room` }] : []),
+    ...(can(view.myPermissions, "CreateInvites")
+      ? [{ label: t("group.invite"), icon: "link" as const, to: `/g/${id}/invite` }]
+      : []),
+    ...(can(view.myPermissions, "AddBots")
+      ? [{ label: t("group.addBot"), icon: "bot" as const, to: `/g/${id}/add-bot` }]
+      : []),
+    ...(manageRooms ? [{ label: t("group.addRoom"), icon: "plus" as const, to: `/g/${id}/add-room` }] : []),
   ]
 
   return (
@@ -237,8 +246,11 @@ export default function GroupSettings() {
               label={t("gs.tabs")}
               value={tab}
               options={[
-                { value: "members", label: t("gs.members"), count },
-                { value: "rooms", label: t("gs.rooms"), count: view.rooms.length },
+                { value: "general", label: t("perm.tab.general") },
+                { value: "members", label: t("gs.members") },
+                { value: "roles", label: t("perm.tab.roles") },
+                ...(bansTab ? [{ value: "bans" as const, label: t("perm.tab.bans") }] : []),
+                { value: "rooms", label: t("gs.rooms") },
               ]}
               onChange={setTab}
             />
@@ -246,10 +258,16 @@ export default function GroupSettings() {
         </View>
         <View style={s.panel}>
           {error ? <ErrorText>{error}</ErrorText> : null}
-          {tab === "members" ? (
-            <MembersTab view={view} members={members} store={store} />
+          {tab === "general" ? (
+            <GeneralTab view={view} members={members} />
+          ) : tab === "roles" ? (
+            <RolesTab view={view} members={members} />
+          ) : tab === "bans" && bansTab ? (
+            <BansTab view={view} />
+          ) : tab === "rooms" ? (
+            <RoomsTab view={view} canEdit={manageRooms} />
           ) : (
-            <RoomsTab view={view} canEdit={edit} />
+            <MembersTab view={view} members={members} store={store} />
           )}
         </View>
       </ScrollView>
