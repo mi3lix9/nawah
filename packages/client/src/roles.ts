@@ -1,7 +1,8 @@
 // Roles, overwrites and bans for views on any platform: the store slices and the pure steps that fill them. The
 // server decides what is allowed; these only keep what it answered, and say where I stand in the hierarchy so a
 // control can be hidden before the call (`can` and the `my…Permissions` selectors do the rest).
-import type { GroupBan, GroupMember, Overwrite, OverwriteScope, Role } from "@nawah/contracts"
+import type { GroupBan, GroupMember, Overwrite, OverwriteScope, Permission, Role } from "@nawah/contracts"
+import { can, myRoomPermissions } from "./permissions.ts"
 import type { GroupView, Store } from "./store.ts"
 
 /** The key of a scope in `store.overwrites`. */
@@ -27,7 +28,7 @@ export const rolesOfMember = (
 export const myTopPosition = (store: Store, groupId: string): number => {
   const view = store.groups[groupId]
   if (!view) return 0
-  if (view.group.ownerId === store.me?.person.id) return Number.POSITIVE_INFINITY
+  if ((view.group.ownerId as string) === view.me.memberId) return Number.POSITIVE_INFINITY
   return rolesOfMember(store, groupId, view.me)[0]?.position ?? 0
 }
 
@@ -105,3 +106,161 @@ export const applyGroupGet = (store: Store, view: GroupView): Store => ({
   ...store,
   groups: { ...store.groups, [view.group.id]: view },
 })
+
+// ---- for the settings screens (Roles, Members, Permissions) and the composer, on every app ------------------
+
+/** A role page's flags, grouped as the settings show them. Every flag is in exactly one group. */
+export const ROLE_FLAG_GROUPS: ReadonlyArray<{
+  readonly key: "general" | "rooms" | "bots"
+  readonly flags: ReadonlyArray<Permission>
+}> = [
+  {
+    key: "general",
+    flags: [
+      "Administrator",
+      "ManageGroup",
+      "ManageRoles",
+      "ManageRooms",
+      "CreateInvites",
+      "RemoveMembers",
+      "BanMembers",
+    ],
+  },
+  {
+    key: "rooms",
+    flags: [
+      "ViewRoom",
+      "SendMessages",
+      "SendInThreads",
+      "CreateThreads",
+      "ManageThreads",
+      "ManageMessages",
+      "AttachMedia",
+      "CreatePolls",
+      "React",
+      "MentionEveryone",
+    ],
+  },
+  { key: "bots", flags: ["UseBots", "AddBots", "ManageBots"] },
+]
+
+/** The colors a role may take: theme accent keys (the presets' accents, dark enough for white text). */
+export const ROLE_COLORS = {
+  blue: "#2a77c5",
+  violet: "#7768c9",
+  green: "#3f843e",
+  cyan: "#00819a",
+  orange: "#b15f26",
+  rose: "#c44c75",
+  slate: "#707579",
+} as const
+export type RoleColorKey = keyof typeof ROLE_COLORS
+export const ROLE_COLOR_KEYS = Object.keys(ROLE_COLORS) as ReadonlyArray<RoleColorKey>
+
+/** A role's color as a hex, or null for the default (a key this client doesn't know reads as the default). */
+export const roleHex = (color: string | null): string | null =>
+  color !== null && color in ROLE_COLORS ? ROLE_COLORS[color as RoleColorKey] : null
+
+/** A member's top position: the owner infinite, else their highest role's (0 with `@everyone` only). */
+export const topPositionOf = (store: Store, groupId: string, memberId: string): number => {
+  const view = store.groups[groupId]
+  if (!view) return 0
+  if ((view.group.ownerId as string) === memberId) return Number.POSITIVE_INFINITY
+  const member = view.members.find((m) => m.memberId === memberId)
+  return member ? (rolesOfMember(store, groupId, member)[0]?.position ?? 0) : 0
+}
+
+/**
+ * I may remove (`RemoveMembers`) or ban (`BanMembers`) this member: I hold the flag, it isn't me or the owner, and
+ * their top role is strictly below mine. Before `roles.list` answers, roles count as 0, so an owner still may.
+ */
+export const canActOn = (
+  store: Store,
+  groupId: string,
+  memberId: string,
+  flag: "RemoveMembers" | "BanMembers",
+): boolean => {
+  const view = store.groups[groupId]
+  if (!view || memberId === view.me.memberId || memberId === (view.group.ownerId as string)) return false
+  if (!can(view.myPermissions, flag)) return false
+  return topPositionOf(store, groupId, memberId) < myTopPosition(store, groupId)
+}
+
+/** Roles I may give or take: not `@everyone`, below my top role, and holding only flags I hold. */
+export const assignableRoles = (store: Store, groupId: string): ReadonlyArray<Role> => {
+  const view = store.groups[groupId]
+  if (!view || !can(view.myPermissions, "ManageRoles")) return []
+  const top = myTopPosition(store, groupId)
+  return rolesOf(store, groupId).filter(
+    (r) => !r.everyone && r.position < top && r.permissions.every((p) => view.myPermissions.includes(p)),
+  )
+}
+
+/** A flag's state in one overwrite row: in its allow, in its deny, or in neither (inherited). */
+export type OverwriteState = "allow" | "inherit" | "deny"
+
+export const overwriteState = (row: Pick<Overwrite, "allow" | "deny"> | undefined, flag: Permission): OverwriteState =>
+  row?.allow.includes(flag) ? "allow" : row?.deny.includes(flag) ? "deny" : "inherit"
+
+/** The row's allow and deny after one flag is set to `state` (what `overwrites.set` takes). */
+export const withOverwriteState = (
+  row: Pick<Overwrite, "allow" | "deny"> | undefined,
+  flag: Permission,
+  state: OverwriteState,
+): { allow: ReadonlyArray<string>; deny: ReadonlyArray<string> } => {
+  const allow = (row?.allow ?? []).filter((f) => f !== flag)
+  const deny = (row?.deny ?? []).filter((f) => f !== flag)
+  return {
+    allow: state === "allow" ? [...allow, flag] : allow,
+    deny: state === "deny" ? [...deny, flag] : deny,
+  }
+}
+
+/**
+ * The member list's blocks: each member under their highest role that is shown separately (`hoist`), the rest in
+ * `rest`. Blocks follow the roles, highest first; empty blocks are left out.
+ */
+export const hoistedBlocks = <M extends Pick<GroupMember, "memberId" | "roleIds">>(
+  roles: ReadonlyArray<Role>,
+  members: ReadonlyArray<M>,
+): { blocks: ReadonlyArray<{ role: Role; members: ReadonlyArray<M> }>; rest: ReadonlyArray<M> } => {
+  const hoisted = roles.filter((r) => r.hoist && !r.everyone).sort((a, b) => b.position - a.position)
+  const by = new Map<string, Array<M>>(hoisted.map((r) => [r.id as string, []]))
+  const rest: Array<M> = []
+  for (const m of members) {
+    const top = hoisted.find((r) => m.roleIds.includes(r.id))
+    if (top) by.get(top.id)!.push(m)
+    else rest.push(m)
+  }
+  return {
+    blocks: hoisted.map((role) => ({ role, members: by.get(role.id)! })).filter((b) => b.members.length > 0),
+    rest,
+  }
+}
+
+/** What the @mention picker may offer besides people and Bots. */
+export interface GroupMentionCandidate {
+  readonly kind: "everyone" | "room" | "role"
+  /** What's written after "@". */
+  readonly name: string
+  readonly role: Role | null
+}
+
+/**
+ * `@everyone` and `@room` with `MentionEveryone` in the room; a role when it's mentionable or I hold
+ * `MentionEveryone`. `query` is what's typed after "@" (matched from the start, case-insensitive).
+ */
+export const groupMentionCandidates = (
+  store: Store,
+  groupId: string,
+  roomId: string,
+  query: string,
+): ReadonlyArray<GroupMentionCandidate> => {
+  const q = query.toLowerCase()
+  const all = can(myRoomPermissions(store, roomId), "MentionEveryone")
+  const out: Array<GroupMentionCandidate> = []
+  if (all) out.push({ kind: "everyone", name: "everyone", role: null }, { kind: "room", name: "room", role: null })
+  for (const role of [...rolesOf(store, groupId)].sort((a, b) => b.position - a.position))
+    if (!role.everyone && (all || role.mentionable)) out.push({ kind: "role", name: role.name, role })
+  return out.filter((c) => c.name.toLowerCase().startsWith(q))
+}
