@@ -8,6 +8,7 @@ import { App } from "../../app/App.ts"
 import { type Model, Sheet } from "../../app/model.ts"
 import { ackComposers } from "./editor.testing.ts"
 import { inRoom, msg, props, route } from "./frame.testing.ts"
+import { permitted } from "../../app/permissions.testing.ts"
 
 const messages = [
   msg({ id: "m1", seq: 1, body: "first" }),
@@ -22,7 +23,7 @@ const selecting = (ids: Array<string>, o: Partial<Model["ui"]> = {}) =>
   inRoom({ messages, ui: { selecting: { pane: "main", where: "c1", ids }, ...o } })
 const asMember = (m: Model): Model => {
   const g = m.store.groups["g1"]!
-  return { ...m, store: { ...m.store, groups: { g1: { ...g, me: { ...g.me, role: "member" } } } } }
+  return { ...m, store: { ...m.store, groups: permitted({ g1: { ...g, me: { ...g.me, role: "member" } } }) } }
 }
 
 describe("select messages", () => {

@@ -5,6 +5,7 @@ import {
   shownName,
   approvalClosed,
   canDeleteAll,
+  canIn,
   copyText,
   dayLabel,
   directory,
@@ -336,6 +337,12 @@ const ActionsSheet = (p: {
       </Sheet>
     )
   }
+  // Room permissions: deleting others' messages, reacting, starting a Thread, replying.
+  const conv = m?.conversationId ?? ""
+  const mod = m !== null && canIn(store, conv, "ManageMessages")
+  const reactOk = m !== null && canIn(store, conv, "React")
+  const threadOk = m !== null && canIn(store, conv, m.replyCount > 0 ? "SendInThreads" : "CreateThreads")
+  const replyOk = m !== null && canIn(store, conv, p.inThread ? "SendInThreads" : "SendMessages")
   return (
     <Sheet open={m !== null} onClose={p.onClose}>
       <View accessibilityLabel={t("body.actions")} style={[s.sheet, { width }]}>
@@ -346,21 +353,23 @@ const ActionsSheet = (p: {
             onPress={() => receipts && receipts.length > 0 && setReaders(true)}
           />
         ) : null}
-        <Animated.View entering={m ? ZoomIn.duration(180) : undefined} style={s.quick}>
-          {QUICK.map((e) => (
-            <Pressable
-              key={e}
-              accessibilityRole="button"
-              accessibilityLabel={t("body.react", { emoji: e })}
-              onPress={act(() => m && void actions.react(m.id, e, true))}
-              style={({ pressed }) => [s.quickButton, { backgroundColor: pressed ? c.hover : c.surface }]}
-            >
-              <Text style={s.quickEmoji}>{e}</Text>
-            </Pressable>
-          ))}
-        </Animated.View>
-        <SheetItem icon="reply" label={t("body.reply")} onPress={act(() => m && p.onReply(m))} />
-        {p.inThread ? null : (
+        {reactOk ? (
+          <Animated.View entering={m ? ZoomIn.duration(180) : undefined} style={s.quick}>
+            {QUICK.map((e) => (
+              <Pressable
+                key={e}
+                accessibilityRole="button"
+                accessibilityLabel={t("body.react", { emoji: e })}
+                onPress={act(() => m && void actions.react(m.id, e, true))}
+                style={({ pressed }) => [s.quickButton, { backgroundColor: pressed ? c.hover : c.surface }]}
+              >
+                <Text style={s.quickEmoji}>{e}</Text>
+              </Pressable>
+            ))}
+          </Animated.View>
+        ) : null}
+        {replyOk ? <SheetItem icon="reply" label={t("body.reply")} onPress={act(() => m && p.onReply(m))} /> : null}
+        {p.inThread || !threadOk ? null : (
           <SheetItem
             icon="thread"
             label={t("body.replyInThread")}
@@ -376,7 +385,7 @@ const ActionsSheet = (p: {
         {mine && m.kind === "text" ? (
           <SheetItem icon="edit" label={t("body.edit")} onPress={act(() => p.onEdit(m))} />
         ) : null}
-        {mine ? (
+        {mine || mod ? (
           <SheetItem icon="trash" label={t("body.delete")} danger onPress={act(() => void actions.remove(m.id))} />
         ) : null}
       </View>

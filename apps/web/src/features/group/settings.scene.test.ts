@@ -10,6 +10,7 @@ import { Message } from "../../app/messages.ts"
 import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { ackComposers } from "../conversation/editor.testing.ts"
+import { permitted } from "../../app/permissions.testing.ts"
 
 const person = (id: string, name: string) =>
   ({
@@ -59,7 +60,7 @@ const family = (
     store: {
       ...m.store,
       me: ali,
-      groups: {
+      groups: permitted({
         g1: {
           group: { id: "g1", name: "Family", ownerId: "p_mama", photoUpdatedAt, createdAt: 0 },
           sections: o.sections ?? [],
@@ -70,7 +71,7 @@ const family = (
           ],
           me: { groupId: "g1", memberId: "p_ali", role, joinedAt: 0 },
         } as never,
-      },
+      }),
       conversations: {
         c1: {
           conversation: { id: "c1", kind: "room", roomId: "r1", groupId: "g1", botId: null, createdAt: 0 },
@@ -136,7 +137,9 @@ describe("one-room Group", () => {
         ackComposers(s, family({ photo: true }))
         s.expect(sidebar).toBeAbsent()
         s.expect(HtmlLocator.role("button", { name: "Group menu" })).toBeAbsent()
-        s.click(title).expectExact(C.LoadMembers)
+        s.click(title)
+          .expectExact(C.LoadMembers, C.LoadRoles)
+          .resolve(C.LoadRoles, Message.LoadedRoles({ groupId: "g1", roles: [] }))
         s.expect(dialog).toExist()
         s.resolve(
           C.LoadMembers,
@@ -150,7 +153,9 @@ describe("one-room Group", () => {
       const s = yield* HtmlScene.make(App, { ...props, route })
       ackComposers(s, family({ rooms: 2 }))
       s.expect(sidebar).toExist()
-      s.click(Locator.inside(sidebar, title)).expectExact(C.LoadMembers)
+      s.click(Locator.inside(sidebar, title))
+        .expectExact(C.LoadMembers, C.LoadRoles)
+        .resolve(C.LoadRoles, Message.LoadedRoles({ groupId: "g1", roles: [] }))
       s.expect(dialog).toExist()
       s.resolve(
         C.LoadMembers,
@@ -220,7 +225,8 @@ describe("Group settings popup", () => {
       s.expect(photoOptions).toBeAbsent()
       s.expect(Locator.text("Change photo")).toBeAbsent()
       s.expect(HtmlLocator.role("listitem", { name: /Mama/ })).toHaveText(/Owner/)
-      s.expect(HtmlLocator.role("listitem", { name: /Ali/ })).toHaveText(/Member/)
+      // Roles show as chips; a plain member has none, and no … menu to act on others.
+      s.expect(HtmlLocator.role("button", { name: /Options for/ })).toBeAbsent()
     }),
   )
 
@@ -304,12 +310,12 @@ describe("Group settings popup", () => {
     }),
   )
 
-  it.effect("has only Members and Rooms tabs; an old Settings tab value shows Members", () =>
+  it.effect("has General, Members, Roles, Bans, Invites and Rooms; an old Settings tab value shows Members", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const m = settings({ role: "admin" })
       ackComposers(s, { ...m, ui: { ...m.ui, sheet: { ...(m.ui.sheet as object), tab: "settings" } as never } })
-      s.expect(Locator.inside(dialog, HtmlLocator.role("tab"))).toHaveCount(2)
+      s.expect(Locator.inside(dialog, HtmlLocator.role("tab"))).toHaveCount(6)
       s.expect(tab("Settings")).toBeAbsent()
       s.expect(tab("Members")).toHaveAttribute("aria-selected", "true")
       s.expect(HtmlLocator.role("searchbox", { name: "Search members" })).toExist()
@@ -336,18 +342,21 @@ describe("Group settings popup", () => {
   it.effect("arrow keys move between tabs and wrap; Home and End jump; other keys do nothing", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
-      ackComposers(s, settings())
-      s.keydown(tab("Members"), "ArrowRight").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
-      s.expect(tab("Rooms")).toHaveAttribute("aria-selected", "true")
-      s.expect(tab("Rooms")).toHaveAttribute("tabindex", "0")
-      s.expect(tab("Members")).toHaveAttribute("tabindex", "-1")
-      s.keydown(tab("Rooms"), "ArrowRight").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
-      s.expect(tab("Members")).toHaveAttribute("aria-selected", "true")
+      // A plain member: General, Members, Roles, Invites, Rooms (no Bans).
+      ackComposers(s, settings({ role: "member" }))
       s.keydown(tab("Members"), "ArrowLeft").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(tab("General")).toHaveAttribute("aria-selected", "true")
+      s.expect(tab("General")).toHaveAttribute("tabindex", "0")
+      s.expect(tab("Members")).toHaveAttribute("tabindex", "-1")
+      s.keydown(tab("General"), "ArrowLeft").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(tab("Rooms")).toHaveAttribute("aria-selected", "true")
+      s.keydown(tab("Rooms"), "ArrowRight").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(tab("General")).toHaveAttribute("aria-selected", "true")
+      s.keydown(tab("General"), "End").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
       s.expect(tab("Rooms")).toHaveAttribute("aria-selected", "true")
       s.keydown(tab("Rooms"), "Home").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
-      s.expect(tab("Members")).toHaveAttribute("aria-selected", "true")
-      s.keydown(tab("Members"), "End").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
+      s.expect(tab("General")).toHaveAttribute("aria-selected", "true")
+      s.keydown(tab("General"), "End").expectExact(HtmlCommand.Focus).resolve(HtmlCommand.Focus, { found: true })
       s.expect(tab("Rooms")).toHaveAttribute("aria-selected", "true")
       s.keydown(tab("Rooms"), "a").expectIgnored()
       s.expect(tab("Rooms")).toHaveAttribute("aria-selected", "true")
@@ -380,7 +389,7 @@ describe("Group settings Rooms tab", () => {
     return {
       ...m,
       route,
-      store: { ...m.store, groups: { g1: { ...view, sections: [plans] } } },
+      store: { ...m.store, groups: permitted({ g1: { ...view, sections: [plans] } }) },
       ui: { ...m.ui, sheet: { ...(m.ui.sheet as object), tab: "rooms" } as never },
     } as Model
   }
@@ -538,7 +547,8 @@ describe("rooms and sections in Group settings", () => {
       ackComposers(s, settings({ rooms: 2 }))
       openRoomSettings(s as never, "plans")
       s.click(HtmlLocator.role("button", { name: "Back" }))
-        .expectExact(C.LoadMembers)
+        .expectExact(C.LoadMembers, C.LoadRoles)
+        .resolve(C.LoadRoles, Message.LoadedRoles({ groupId: "g1", roles: [] }))
         .resolve(C.LoadMembers, Message.Ignored())
       s.expect(dialog).toExist()
     }),
@@ -591,6 +601,126 @@ describe("rooms and sections in Group settings", () => {
       s.expect(editRoom("general")).toBeAbsent()
       s.expect(HtmlLocator.role("button", { name: "Add section" })).toBeAbsent()
       s.expect(HtmlLocator.role("button", { name: "Edit section Team" })).toBeAbsent()
+    }),
+  )
+})
+
+describe("Group settings Roles, Bans and Members (permissions §A)", () => {
+  const role = (id: string, name: string, position: number, permissions: ReadonlyArray<string> = []) => ({
+    id,
+    groupId: "g1",
+    name,
+    color: id === "ro_mods" ? "violet" : null,
+    position,
+    permissions,
+    mentionable: false,
+    hoist: false,
+    everyone: position === 0,
+  })
+  const roles = [
+    role("ro_every", "@everyone", 0, ["ViewRoom"]),
+    role("ro_admin", "Admin", 2, ["Administrator"]),
+    role("ro_mods", "Mods", 1),
+  ]
+  const withRoles = (m: Model, mine: ReadonlyArray<string> = []): Model => ({
+    ...m,
+    store: {
+      ...m.store,
+      roles: { g1: roles as never },
+      groups: {
+        g1: {
+          ...m.store.groups["g1"]!,
+          members: [
+            { groupId: "g1", memberId: "p_mama", role: "owner", joinedAt: 0, roleIds: [] },
+            { groupId: "g1", memberId: "p_ali", role: "admin", joinedAt: 0, roleIds: mine },
+          ] as never,
+          me: { groupId: "g1", memberId: "p_ali", role: "admin", joinedAt: 0, roleIds: mine } as never,
+        },
+      },
+    },
+  })
+
+  it.effect(
+    "Roles lists roles highest first with @everyone last; a role opens its page with flags in three groups",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(App, { ...props, route })
+        const m = settings({ ui: {} })
+        ackComposers(
+          s,
+          withRoles({ ...m, ui: { ...m.ui, sheet: { ...(m.ui.sheet as object), tab: "roles" } as never } }, [
+            "ro_admin",
+          ]),
+        )
+        s.expect(HtmlLocator.role("button", { name: "New role" })).toExist()
+        // Admin is my own top role: locked, not draggable. Mods is below it: draggable.
+        s.expect(HtmlLocator.role("button", { name: "Move Admin" })).toBeAbsent()
+        s.expect(HtmlLocator.role("button", { name: "Move Mods" })).toExist()
+        s.click(HtmlLocator.role("button", { name: /^Mods/ }))
+        s.expect(HtmlLocator.role("textbox", { name: "Role name" })).toHaveValue("Mods")
+        s.expect(HtmlLocator.role("radio", { name: "Violet" })).toHaveAttribute("aria-checked", "true")
+        s.expect(HtmlLocator.role("switch", { name: "Show separately" })).toExist()
+        s.expect(HtmlLocator.role("switch", { name: "Ban members" })).toExist()
+        s.expect(HtmlLocator.role("switch", { name: "Use Bots" })).toExist()
+        s.click(HtmlLocator.role("switch", { name: "Send messages" }))
+          .expectExact(C.UpdateRole)
+          .resolve(
+            C.UpdateRole,
+            Message.UpsertedRole({ role: { ...roles[2], permissions: ["SendMessages"] } as never, open: false }),
+          )
+      }),
+  )
+
+  it.effect("a plain member sees roles read-only and no Bans tab", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const m = settings({ role: "member" })
+      ackComposers(s, { ...m, ui: { ...m.ui, sheet: { ...(m.ui.sheet as object), tab: "roles" } as never } })
+      s.expect(tab("Bans")).toBeAbsent()
+      s.expect(HtmlLocator.role("button", { name: "New role" })).toBeAbsent()
+    }),
+  )
+
+  it.effect("a member's … menu gives a role; the owner has no Remove or Ban", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      // Mama is the Group's owner here; as owner-less admin with the Admin role I can still give Mods to myself.
+      ackComposers(s, withRoles(settings(), ["ro_admin"]))
+      s.click(HtmlLocator.role("button", { name: "Options for Ali" }))
+      s.click(HtmlLocator.role("menuitem", { name: "Mods" }))
+        .expectExact(C.GiveRole)
+        .resolve(
+          C.GiveRole,
+          Message.UpdatedMember({
+            member: {
+              groupId: "g1",
+              memberId: "p_ali",
+              role: "admin",
+              joinedAt: 0,
+              roleIds: ["ro_admin", "ro_mods"],
+            } as never,
+          }),
+        )
+      // The owner can't be removed or banned; a role below mine I may still give them.
+      s.click(HtmlLocator.role("button", { name: "Options for Mama" }))
+      s.expect(HtmlLocator.role("menuitem", { name: "Ban" })).toBeAbsent()
+      s.expect(HtmlLocator.role("menuitem", { name: "Remove from Group" })).toBeAbsent()
+    }),
+  )
+
+  it.effect("without Send messages the room's composer says so", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(App, { ...props, route })
+      const m = family({ role: "member" })
+      const g = m.store.groups["g1"]!
+      ackComposers(s, {
+        ...m,
+        store: {
+          ...m.store,
+          groups: { g1: { ...g, rooms: g.rooms.map((r) => ({ ...r, myPermissions: ["ViewRoom"] })) } },
+        },
+      })
+      s.expect(HtmlLocator.role("status")).toHaveText(/You can't send messages in this room/)
     }),
   )
 })

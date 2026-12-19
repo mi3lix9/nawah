@@ -1,5 +1,5 @@
 // A Group's rooms by Section (web: `apps/web/src/shell/RoomsSidebar.ts`), as the phone screen or a tablet's left column.
-import { type GroupView, loadThreadList, orderedRooms, threadIsUnread } from "@nawah/client"
+import { can, type GroupView, loadThreadList, orderedRooms, threadIsUnread } from "@nawah/client"
 import type { RoomWithUnread } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useEffect, useState } from "react"
@@ -200,7 +200,7 @@ export const RoomsList = ({
           )
         })}
       </ScrollView>
-      {view.me.role !== "member" ? (
+      {can(view.myPermissions, "ManageRooms") ? (
         <View style={[s.footer, { borderTopColor: c.rule, paddingBottom: bottom + 8 }]}>
           <Pressable
             accessibilityRole="button"

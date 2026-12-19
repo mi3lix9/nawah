@@ -9,6 +9,8 @@ import {
   type Store,
   unknownApprovals,
   upsertMessage,
+  can,
+  myConversationPermissions,
 } from "@nawah/client"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { getUi, openSheet, setUi } from "../../app/ui.ts"
@@ -33,9 +35,8 @@ export const threadsOf = (store: Store, conversationId: string, closed: boolean,
 /** The thread's starter or a Group owner/admin may close, reopen and delete it (server: ThreadService). */
 export const canModerateThread = (store: Store, root: ChatMessage): boolean => {
   if (sameId(root.authorId, store.me?.person.id)) return true
-  const groupId = store.conversations[root.conversationId]?.conversation.groupId
-  const role = groupId ? store.groups[groupId]?.me.role : undefined
-  return role === "owner" || role === "admin"
+  const set = myConversationPermissions(store, root.conversationId)
+  return set !== null && can(set, "ManageThreads")
 }
 
 /** A root message by id, wherever it's loaded (a main flow or a threads list). */

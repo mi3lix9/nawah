@@ -3,6 +3,8 @@
 // and thread screens.
 import {
   isFromBlocked,
+  groupMentionHandles,
+  rolesOf,
   approvalClosed,
   botDot,
   dayLabel,
@@ -71,6 +73,14 @@ const runs = (a: Message, b: Message) =>
   b.kind === "text"
 
 /** Steps show folded under their reply, closed approvals and gone deletions not at all. */
+/** Handles to highlight: people and Bots the server resolved, then @everyone, @room and the Group's roles. */
+const bodyMentions = (store: Store, m: Message): ReadonlySet<string> => {
+  const people = mentionedHandles(m.body, m.mentions)
+  const groupId = store.conversations[m.conversationId]?.conversation.groupId
+  if (!groupId || !m.body.includes("@")) return people
+  return new Set([...people, ...groupMentionHandles(m.body, rolesOf(store, groupId))])
+}
+
 export const shownInList = (store: Store, m: Message) =>
   !approvalClosed(store, m) && m.kind !== "bot-step" && !deletedGone(m)
 
@@ -201,7 +211,7 @@ export const MessageRow = (p: MessageRowProps) => {
         <span className="flex-1" />
       ) : (
         <div className="flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
-          <Markdown blocks={parseMarkdown(m.body)} mentioned={mentionedHandles(m.body, m.mentions)} />
+          <Markdown blocks={parseMarkdown(m.body)} mentioned={bodyMentions(store, m)} />
         </div>
       )
     // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.

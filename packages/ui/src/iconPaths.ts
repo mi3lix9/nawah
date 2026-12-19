@@ -141,6 +141,16 @@ export const paths = {
     "M9 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
     "m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21",
   ],
+  // Roles and permissions: a drag handle, Inherit's dash, Ban's circle.
+  grip: [
+    "M9 7a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+    "M9 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+    "M9 19a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+    "M15 7a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+    "M15 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+    "M15 19a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+  ],
+  minus: ["M5 12h14"],
 } as const
 
 export type IconName = keyof typeof paths

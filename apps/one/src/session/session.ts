@@ -42,6 +42,8 @@ import {
   preloadTargets,
   type Store,
   withLoaded,
+  applyGroupGet,
+  setRoles,
 } from "@nawah/client"
 import type { Media, MediaId, MediaUpload } from "@nawah/contracts"
 import { Cause, Effect, Exit, Fiber, type ManagedRuntime, Option, Schedule, Stream } from "effect"
@@ -115,6 +117,20 @@ export const makeSession = (o: {
   }
 
   /** A conversation's newest page in the store before it's opened; reads nothing. */
+  /**
+   * A Group I have loaded changed: roles and overwrites move `myPermissions` without any field of the event saying so,
+   * so ask `groups.get` again (and `roles.list`, when its roles were loaded). Failures keep what the store has.
+   */
+  const refreshGroup = (groupId: string) => {
+    call("groups.get", { groupId: groupId as never })
+      .then((view) => update((s) => applyGroupGet(s, view)))
+      .catch(() => {})
+    if (state.store.roles[groupId])
+      call("roles.list", { groupId: groupId as never })
+        .then((roles) => update((s) => setRoles(s, groupId, roles)))
+        .catch(() => {})
+  }
+
   const preload = (conversationId: string) =>
     Promise.all([
       call("conversations.get", { conversationId: conversationId as never }),
@@ -167,6 +183,7 @@ export const makeSession = (o: {
           // A guest Bot's first reply: reload the conversation so its name and photo arrive.
           const guestIn = unknownBotAuthor(state.store, event)
           update((s) => applyLive(s, event, { openConversationId }))
+          if (event._tag === "GroupChanged" && state.store.groups[event.group.id]) refreshGroup(event.group.id)
           if (guestIn) void preload(guestIn).catch(() => {})
           const mark = ackFor(event, state.store)
           if (mark) ack(mark)

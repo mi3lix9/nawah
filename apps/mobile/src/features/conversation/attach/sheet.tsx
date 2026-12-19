@@ -1,7 +1,7 @@
 // Telegram's attach sheet (design-refs/telegram-attach-*.png), drawn with Nawah's tokens: it opens at half height
 // over the chat and drags to full screen (then "Gallery ▾" picks an album) or down to close. The tab bar at the foot
 // scrolls sideways; once something is picked it becomes the caption and send bar.
-import { ATTACH_TABS, type AttachTab, attachInitial, attachReduce, type Store } from "@nawah/client"
+import { allowedAttachTabs, type AttachTab, attachInitial, attachReduce, type Store } from "@nawah/client"
 import { MAX_BODY, type NewContent } from "@nawah/contracts"
 import * as DocumentPicker from "expo-document-picker"
 import { useEffect, useReducer, useState } from "react"
@@ -88,7 +88,12 @@ const Sheet = (p: {
   const { height } = useWindowDimensions()
   // Telegram's half: the grid's top a little under the middle of the screen.
   const half = Math.round(height * 0.44)
+  // The tabs this room allows (media needs AttachMedia, polls and to-do lists CreatePolls); opens on the first.
+  const tabs = allowedAttachTabs(p.store, p.conversationId)
   const [state, dispatch] = useReducer(attachReduce<Picked>, attachInitial<Picked>())
+  useEffect(() => {
+    if (!tabs.includes(state.tab) && tabs[0]) dispatch({ _tag: "Tab", tab: tabs[0] })
+  }, [])
   const [caption, setCaption] = useState("")
   const [previewing, setPreviewing] = useState(false)
   const [album, setAlbum] = useState<Album>(null)
@@ -362,7 +367,7 @@ const Sheet = (p: {
           </Animated.View>
         ) : (
           <ScrollView key="tabs" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.tabs}>
-            {ATTACH_TABS.map((tab) => {
+            {tabs.map((tab) => {
               const on = state.tab === tab
               return (
                 <Pressable

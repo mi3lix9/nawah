@@ -8,6 +8,7 @@ import type { Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { inRoom, msg, props, route } from "./frame.testing.ts"
 import { activeSelection, selectedMessages } from "./select.ts"
+import { permitted } from "../../app/permissions.testing.ts"
 
 const messages = [
   msg({ id: "m1", seq: 1, body: "first", createdAt: Date.UTC(2026, 0, 1, 9, 5) }),
@@ -19,7 +20,7 @@ const asMember = (m: Model): Model => {
   const g = m.store.groups["g1"]!
   return {
     ...m,
-    store: { ...m.store, groups: { g1: { ...g, me: { ...g.me, role: "member" } } } },
+    store: { ...m.store, groups: permitted({ g1: { ...g, me: { ...g.me, role: "member" } } }) },
   }
 }
 const picked = (s: { model: Model }) => s.model.ui.selecting?.ids

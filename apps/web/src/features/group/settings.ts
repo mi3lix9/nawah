@@ -1,5 +1,5 @@
 import { RoomGlyph } from "./header.ts"
-import { isRoomName, shownName, statusWords } from "@nawah/client"
+import { can, isRoomName, shownName, statusWords } from "@nawah/client"
 import { isBotMember } from "@nawah/contracts"
 import { memberCount } from "../conversation/members.ts"
 import { BotBadge, Button, dirOf, Icon, type IconName, locale, Menu, MenuItem } from "@nawah/ui"
@@ -7,11 +7,12 @@ import type { View } from "effect/ui"
 import { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type GroupTab, type Model, type Sheet } from "../../app/model.ts"
-import { roomHref } from "../../app/route.ts"
-import { botDot, botStateWords, orderedRooms, presenceOf } from "../../app/select.ts"
+import { AppRoute, roomHref } from "../../app/route.ts"
+import { botDot, botStateWords, orderedRooms, presenceOf, presenceWords } from "../../app/select.ts"
 import { SettingsGroup, SettingsRow } from "../settings/list.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar, PhotoError, PhotoMenu } from "./photo.ts"
 import { t } from "../../i18n.ts"
+import { BansTab, ConfirmCard, GeneralTab, InvitesTab, MemberChips, MemberMenu, RolesTab } from "./roles.ts"
 
 type H = Html.H<Message>
 type S = Extract<Sheet, { _tag: "GroupSettings" }>
@@ -25,13 +26,31 @@ export const GroupNameRef = Html.ref("GroupSettings.name", "input")
 export const SectionNameRef = Html.ref("GroupSettings.section", "input")
 export const RoomNameRef = Html.ref("GroupSettings.room", "input")
 
-const TABS: ReadonlyArray<{ readonly tab: GroupTab; readonly icon: IconName; readonly word: () => string }> = [
+const ALL_TABS: ReadonlyArray<{
+  readonly tab: GroupTab
+  readonly icon: IconName
+  readonly word: () => string
+  /** Shown only to members who may use it. */
+  readonly shown?: (view: GroupView) => boolean
+}> = [
+  { tab: "general", icon: "info", word: () => t("perm.tab.general") },
   { tab: "members", icon: "users", word: () => t("membersTitle") },
+  { tab: "roles", icon: "shield", word: () => t("perm.tab.roles") },
+  { tab: "bans", icon: "ban", word: () => t("perm.tab.bans"), shown: (v) => can(v.myPermissions, "BanMembers") },
+  {
+    tab: "invites",
+    icon: "link",
+    word: () => t("perm.tab.invites"),
+    shown: (v) => can(v.myPermissions, "CreateInvites"),
+  },
   { tab: "rooms", icon: "hash", word: () => t("roomsTitle") },
 ]
 
+/** The tabs this member sees. */
+export const tabsOf = (view: GroupView) => ALL_TABS.filter((x) => !x.shown || x.shown(view))
+
 /** Arrow keys follow the reading direction and wrap; Home and End jump to the ends. */
-const keyTab = (from: GroupTab, key: string): GroupTab | undefined => {
+const keyTab = (TABS: ReturnType<typeof tabsOf>, from: GroupTab, key: string): GroupTab | undefined => {
   const i = TABS.findIndex((x) => x.tab === from)
   const forward = dirOf(locale()) === "rtl" ? "ArrowLeft" : "ArrowRight"
   const backward = forward === "ArrowRight" ? "ArrowLeft" : "ArrowRight"
@@ -104,16 +123,20 @@ const Members = (h: H, model: Model, s: S) => {
           h,
           { key: "people", title: `${t("new.people")} · ${people.length}`, label: t("membersTitle") },
           ...people.map((p) =>
-            SettingsRow(h, {
+            MemberLine(h, {
               key: p.person.id,
-              ariaLabel: shownName(p.person),
+              name: shownName(p.person),
               lead: PersonAvatar(h, model, p.person, { size: 36, dot: presenceOf(model.store, p) }),
-              label: h.span.attr("dir", "auto").class("font-medium").children(shownName(p.person)),
+              label: [
+                h.span.attr("dir", "auto").class("min-w-0 truncate").children(shownName(p.person)),
+                roleOf(p.person.id) === "owner" ? RoleTag(h, "owner") : null,
+              ],
               sub: [
                 h.span.attr("dir", "ltr").children(`@${p.person.handle}`),
                 ` · ${statusWords(model.store, p, Date.now())}`,
               ],
-              trailing: RoleTag(h, roleOf(p.person.id)),
+              chips: MemberChips(h, model, view, p.person.id),
+              menu: MemberMenu(h, model, s, view, p.person.id, p.person.displayName),
             }),
           ),
         )
@@ -123,18 +146,17 @@ const Members = (h: H, model: Model, s: S) => {
           h,
           { key: "bots", title: `${t("bots")} · ${bots.length}` },
           ...bots.map((b) =>
-            SettingsRow(h, {
+            MemberLine(h, {
               key: b.bot.id,
-              ariaLabel: b.bot.displayName,
+              name: b.bot.displayName,
               lead: BotAvatar(h, model, b.bot, { size: 36, dot: botDot(model.store, b) }),
-              label: h.span
-                .class("flex items-center gap-1.5 font-medium")
-                .children(h.span.attr("dir", "auto").children(b.bot.displayName), BotBadge(h)),
+              label: [h.span.attr("dir", "auto").class("min-w-0 truncate").children(b.bot.displayName), BotBadge(h)],
               sub: [
                 h.span.attr("dir", "ltr").children(`@${b.bot.handle}`),
                 ` · ${botStateWords(b.status.state, b.status.detail)}`,
               ],
-              trailing: RoleTag(h, roleOf(b.bot.id)),
+              chips: MemberChips(h, model, view, b.bot.id),
+              menu: MemberMenu(h, model, s, view, b.bot.id, b.bot.displayName),
             }),
           ),
         )
@@ -157,6 +179,35 @@ const Members = (h: H, model: Model, s: S) => {
       : null,
   ]
 }
+
+/** A member in Group settings: avatar, name (and Owner or BOT), presence, role chips, and the … menu. */
+const MemberLine = (
+  h: H,
+  o: {
+    readonly key: string
+    readonly name: string
+    readonly lead: View.Input<Message>
+    readonly label: View.Input<Message>
+    readonly sub: View.Input<Message>
+    readonly chips: View.Input<Message>
+    readonly menu: View.Input<Message>
+  },
+) =>
+  h.li
+    .key(o.key)
+    .attr("aria-label", o.name)
+    .class("flex min-h-12 items-center gap-3 px-3.5 py-2.5 text-sm")
+    .children(
+      o.lead,
+      h.span
+        .class("min-w-0 flex-1")
+        .children(
+          h.span.class("flex min-w-0 items-center gap-1.5 font-medium").children(o.label),
+          h.span.class("block truncate text-xs text-[var(--muted)]").children(o.sub),
+          o.chips,
+        ),
+      o.menu,
+    )
 
 /** A card like SettingsGroup, but rows may open a menu, so nothing clips; rows round their own corners. */
 const RoomsCard = (
@@ -477,8 +528,11 @@ export const GroupSettings = (h: H, model: Model, s: S) => {
   const view = model.store.groups[s.groupId]
   if (!view) return h.p.attr("role", "status").class("p-5 text-sm text-[var(--muted)]").children(t("common.loading"))
   const groupId = view.group.id
-  const canEdit = view.me.role !== "member"
-  const tab: GroupTab = s.tab === "rooms" ? "rooms" : "members"
+  const canEdit = can(view.myPermissions, "ManageGroup")
+  const manageRooms = can(view.myPermissions, "ManageRooms")
+  const TABS = tabsOf(view)
+  // A tab I lost the right to (a role changed while open), or the retired "settings", shows Members.
+  const tab: GroupTab = TABS.some((x) => x.tab === s.tab) ? (s.tab as GroupTab) : "members"
   const count = s.members ? s.members.people.length + s.members.bots.length : view.members.length
   const bots = s.members ? s.members.bots.length : view.members.filter((m) => isBotMember(m.memberId)).length
   const online = s.members?.people.filter((p) => presenceOf(model.store, p) === "online").length ?? 0
@@ -527,63 +581,86 @@ export const GroupSettings = (h: H, model: Model, s: S) => {
                   .join(" · "),
               ),
           ),
-        Button(h, "secondary")
-          .class("h-8 gap-1.5 px-3 text-sm max-sm:w-full max-sm:justify-center")
-          .on("click", Message.ClickedAddMembers({ groupId }))
-          .children(Icon(h, "plus", 16), t("addMembers")),
+        can(view.myPermissions, "CreateInvites") || can(view.myPermissions, "AddBots")
+          ? Button(h, "secondary")
+              .class("h-8 gap-1.5 px-3 text-sm max-sm:w-full max-sm:justify-center")
+              .on("click", Message.ClickedAddMembers({ groupId }))
+              .children(Icon(h, "plus", 16), t("addMembers"))
+          : null,
       ),
     s.error ? h.div.class("px-5 pb-3").children(PhotoError(h, s.error)) : null,
-    h.div.class("bg-[var(--bg)] px-5 pb-3 max-md:sticky max-md:top-[61px] max-md:z-10").children(
-      h.div
-        .attrs({ role: "tablist", "aria-label": t("groupTabs") })
-        .class("inline-flex h-9 items-center rounded-lg bg-[var(--surface-2)] p-1 text-[var(--muted)]")
-        .children(
-          TABS.map((x) => {
-            const on = x.tab === tab
-            return h.button
-              .key(x.tab)
-              .ref(GroupTabRef.at(x.tab))
-              .attrs({
-                type: "button",
-                role: "tab",
-                id: `group-tab-${x.tab}`,
-                "aria-selected": on ? "true" : "false",
-                "aria-controls": "group-tab-panel",
-                tabindex: on ? "0" : "-1",
-              })
-              .class(
-                "inline-flex h-7 items-center gap-1.5 rounded-md border px-3 text-sm font-medium whitespace-nowrap transition-[color,background-color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
-                on
-                  ? "border-[color-mix(in_srgb,var(--rule)_70%,transparent)] bg-[var(--bg)] text-[var(--ink)] shadow-sm"
-                  : "border-transparent hover:text-[var(--ink)]",
-              )
-              .on("click", Message.SelectedGroupTab({ tab: x.tab, focus: false }))
-              .on(
-                "keydown",
-                (k) => {
-                  const next = keyTab(x.tab, k.key)
-                  return next ? Message.SelectedGroupTab({ tab: next, focus: true }) : undefined
-                },
-                { preventDefault: true },
-              )
-              .children(
-                Icon(h, x.icon, 15),
-                x.word(),
-                x.tab === "members"
-                  ? h.span
-                      .attr("aria-hidden", "true")
-                      .class(
-                        "rounded-full bg-[color-mix(in_srgb,var(--ink)_8%,transparent)] px-1.5 text-xs leading-5 tabular-nums",
-                      )
-                      .children(String(count))
-                  : null,
-              )
-          }),
-        ),
-    ),
+    h.div
+      .class("no-scrollbar overflow-x-auto bg-[var(--bg)] px-5 pb-3 max-md:sticky max-md:top-[61px] max-md:z-10")
+      .children(
+        h.div
+          .attrs({ role: "tablist", "aria-label": t("groupTabs") })
+          .class("inline-flex h-9 items-center rounded-lg bg-[var(--surface-2)] p-1 text-[var(--muted)]")
+          .children(
+            TABS.map((x) => {
+              const on = x.tab === tab
+              return h.button
+                .key(x.tab)
+                .ref(GroupTabRef.at(x.tab))
+                .attrs({
+                  type: "button",
+                  role: "tab",
+                  id: `group-tab-${x.tab}`,
+                  "aria-selected": on ? "true" : "false",
+                  "aria-controls": "group-tab-panel",
+                  tabindex: on ? "0" : "-1",
+                })
+                .class(
+                  "inline-flex h-7 items-center gap-1.5 rounded-md border px-3 text-sm font-medium whitespace-nowrap transition-[color,background-color,box-shadow] outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
+                  on
+                    ? "border-[color-mix(in_srgb,var(--rule)_70%,transparent)] bg-[var(--bg)] text-[var(--ink)] shadow-sm"
+                    : "border-transparent hover:text-[var(--ink)]",
+                )
+                .on("click", Message.SelectedGroupTab({ tab: x.tab, focus: false }))
+                .on(
+                  "keydown",
+                  (k) => {
+                    const next = keyTab(TABS, x.tab, k.key)
+                    return next ? Message.SelectedGroupTab({ tab: next, focus: true }) : undefined
+                  },
+                  { preventDefault: true },
+                )
+                .children(
+                  Icon(h, x.icon, 15),
+                  x.word(),
+                  x.tab === "members"
+                    ? h.span
+                        .attr("aria-hidden", "true")
+                        .class(
+                          "rounded-full bg-[color-mix(in_srgb,var(--ink)_8%,transparent)] px-1.5 text-xs leading-5 tabular-nums",
+                        )
+                        .children(String(count))
+                    : null,
+                )
+            }),
+          ),
+      ),
     h.div
       .attrs({ role: "tabpanel", id: "group-tab-panel", "aria-labelledby": `group-tab-${tab}` })
       .class("flex flex-1 flex-col gap-4 bg-[var(--surface-2)]/40 px-3 pt-4 pb-5 md:px-4")
-      .children(tab === "members" ? Members(h, model, s) : Rooms(h, model, s, canEdit)),
+      .children(
+        tab === "general"
+          ? GeneralTab(h, model, s, view)
+          : tab === "members"
+            ? Members(h, model, s)
+            : tab === "roles"
+              ? RolesTab(h, model, s, view)
+              : tab === "bans"
+                ? BansTab(h, model, s, view)
+                : tab === "invites"
+                  ? InvitesTab(
+                      h,
+                      model,
+                      s,
+                      view,
+                      (code) => `${location.origin}${location.pathname}${AppRoute.Join.href({ params: { code } })}`,
+                    )
+                  : Rooms(h, model, s, manageRooms),
+      ),
+    ConfirmCard(h, s),
   )
 }

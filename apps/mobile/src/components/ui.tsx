@@ -18,6 +18,9 @@ import { type Colors, radius, useColors } from "../theme.ts"
 /** The web's `Icon` names, as SF Symbols and Material Symbols. */
 const icons = {
   bot: { ios: "cpu", android: "smart_toy" },
+  grip: { ios: "line.3.horizontal", android: "drag_indicator" },
+  minus: { ios: "minus", android: "remove" },
+  ban: { ios: "nosign", android: "block" },
   plus: { ios: "plus", android: "add" },
   compose: { ios: "square.and.pencil", android: "edit_square" },
   more: { ios: "ellipsis", android: "more_horiz" },
@@ -76,7 +79,6 @@ const icons = {
   myLocation: { ios: "location.fill", android: "my_location" },
   phone: { ios: "phone", android: "call" },
   mail: { ios: "envelope", android: "mail" },
-  ban: { ios: "nosign", android: "block" },
   userPlus: { ios: "person.badge.plus", android: "person_add" },
   userCheck: { ios: "person.crop.circle.badge.checkmark", android: "how_to_reg" },
   contacts: { ios: "person.crop.rectangle.stack", android: "contacts" },

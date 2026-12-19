@@ -11,6 +11,7 @@ import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { LiveEditor } from "../conversation/editor.ts"
 import { ackComposers } from "../conversation/editor.testing.ts"
+import { permitted } from "../../app/permissions.testing.ts"
 
 const person = (id: string, name: string) =>
   ({
@@ -71,7 +72,7 @@ const team = (o: { role?: "owner" | "admin" | "member"; ui?: Partial<Model["ui"]
     store: {
       ...m.store,
       me: ali,
-      groups: {
+      groups: permitted({
         g1: {
           group: { id: "g1", name: "Team", ownerId: "p_mama", photoUpdatedAt: null, createdAt: 0 },
           sections: [],
@@ -82,7 +83,7 @@ const team = (o: { role?: "owner" | "admin" | "member"; ui?: Partial<Model["ui"]
           ],
           me: { groupId: "g1", memberId: "p_ali", role, joinedAt: 0 },
         } as never,
-      },
+      }),
       conversations: {
         c1: {
           conversation: { id: "c1", kind: "room", roomId: "r1", groupId: "g1", botId: null, createdAt: 0 },
