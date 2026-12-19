@@ -155,8 +155,8 @@ Settings → **Privacy and Security** lists the six keys, each opening a page:
 `owner > trusted > user > none`, and `blocked`. A person's level for a Bot comes from the first of these that applies:
 
 1. The owner is `owner`.
-2. A person grant: `blocked` here, or a block the owner placed in part B, ends it.
-3. The highest Group grant, for a Group the person belongs to.
+2. A block in part B, in either direction between the owner and the person, is `blocked`. It is checked before any grant.
+3. A person grant, then the highest Group grant for a Group the person belongs to. A grant applies only where the place's setting isn't owner-only: `member` unless `useAccess` is `owner`, `chat` unless `chatAccess` is `owner`, `guest` unless `guestAccess` is `off`. A `blocked` grant applies in every place.
 4. The Bot's default: `user` when **Who can use it** allows the person in this place, otherwise `none`.
 
 `bot_grants`: (`bot_id`, `subject_kind` `person | group`, `subject_id`, `level` `trusted | user | blocked`, `by`, `created_at`).
