@@ -105,7 +105,7 @@ export const useThreadActions = () => {
       session.call(closed ? "threads.close" : "threads.reopen", { rootMessageId: rootId as never }).then(upsert, fail),
     /** Opens the rename field in the thread's header (opening the thread first). */
     startRename: (root: ChatMessage) => {
-      setUi({ threadRootId: root.id, threadRename: threadName(root), botDrawer: false })
+      setUi({ threadRootId: root.id, threadRename: threadName(root), botDrawer: false, threadsPanel: null })
     },
     submitRename: (rootId: string) => {
       const title = getUi().threadRename?.trim() ?? ""
