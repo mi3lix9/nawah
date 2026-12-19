@@ -24,6 +24,8 @@ import {
   stricterMode,
   ConversationMembers,
   Message,
+  Room,
+  RoomTagName,
 } from "../src/index.ts"
 
 describe("contracts", () => {
@@ -294,5 +296,30 @@ describe("contracts", () => {
       deletedAt: null,
     })
     expect(msg.content).toBeNull()
+    expect(msg.tags).toEqual([])
+  })
+
+  it("decodes a Room from a server older than room kinds as a chat room with no tags", () => {
+    const room = Schema.decodeUnknownSync(Room)({
+      id: "r_1",
+      groupId: "g_1",
+      sectionId: null,
+      conversationId: "c_1",
+      name: "general",
+      topic: null,
+      icon: null,
+      position: 1,
+      kind: "chat",
+    })
+    expect(room.tags).toEqual([])
+  })
+
+  it("room tag names: 1–20 characters, no space at either end", () => {
+    const ok = Schema.is(RoomTagName)
+    expect(ok("Bug")).toBe(true)
+    expect(ok("سؤال")).toBe(true)
+    expect(ok(" Bug")).toBe(false)
+    expect(ok("")).toBe(false)
+    expect(ok("x".repeat(21))).toBe(false)
   })
 })

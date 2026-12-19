@@ -1,6 +1,7 @@
 import {
   Forbidden,
   Invalid,
+  MAX_POST_TAGS,
   NotFound,
   type ConversationId,
   type Message,
@@ -15,7 +16,7 @@ import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupPermissions, inRoom } from "../permissions/GroupPermissions.ts"
-import { now } from "../util.ts"
+import { dedupe, now } from "../util.ts"
 import { publishMessage as publishTo } from "./publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
@@ -46,6 +47,12 @@ export class ThreadService extends Context.Service<
     ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
     /** The starter or whoever holds ManageThreads removes every reply; the root stays a plain message. */
     delete(actor: PersonId, rootId: MessageId): Effect.Effect<void, NotFound | Forbidden | Invalid>
+    /** A forum Post's tags: its author or whoever holds ManageThreads. Ids must be the room's tags. */
+    setTags(
+      actor: PersonId,
+      rootId: MessageId,
+      tagIds: ReadonlyArray<string>,
+    ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
     markRead(me: PersonId, rootId: MessageId): Effect.Effect<void, NotFound | Forbidden | Invalid>
     /** I follow the thread (`on`) or stop following it; my other sessions hear it. */
     subscribe(me: PersonId, rootId: MessageId, on: boolean): Effect.Effect<void, NotFound | Forbidden | Invalid>
@@ -148,6 +155,10 @@ export class ThreadService extends Context.Service<
       const del = Effect.fn("ThreadService.delete")(function* (actor: PersonId, rootId: MessageId) {
         const { row, conversation } = yield* loadThread(actor, rootId)
         yield* requireModerator(actor, row, conversation.roomId, "delete")
+        const post =
+          (yield* sql`SELECT 1 FROM rooms WHERE conversation_id = ${row.conversationId} AND kind = 'forum'`.pipe(
+            Effect.orDie,
+          )).length > 0
         const [busy] = yield* sql`
           SELECT 1 FROM bot_turns WHERE thread_root_id = ${rootId} AND state IN ${sql.in(IN_FLIGHT)} LIMIT 1`.pipe(
           Effect.orDie,
@@ -161,9 +172,12 @@ export class ThreadService extends Context.Service<
               yield* sql`DELETE FROM messages WHERE thread_root_id = ${rootId}`
               yield* sql`DELETE FROM thread_reads WHERE root_id = ${rootId}`
               yield* sql`DELETE FROM thread_subscriptions WHERE root_id = ${rootId}`
+              // A forum Post stays a Post (title, tags, listed with 0 replies); any other root is a plain message again.
               yield* sql`
-                UPDATE messages SET reply_count = 0, last_reply_at = NULL, last_reply_seq = NULL, thread_title = NULL,
-                  thread_title_by = NULL, thread_closed_at = NULL, thread_closed_by = NULL
+                UPDATE messages SET reply_count = 0, last_reply_seq = NULL, thread_closed_at = NULL, thread_closed_by = NULL,
+                  last_reply_at = CASE WHEN ${post} THEN created_at END,
+                  thread_title = CASE WHEN ${post} THEN thread_title END,
+                  thread_title_by = CASE WHEN ${post} THEN thread_title_by END
                 WHERE id = ${rootId}`
             }),
           )
@@ -175,6 +189,28 @@ export class ThreadService extends Context.Service<
           rootMessageId: rootId,
         })
         yield* publish(conversationId, yield* view(rootId))
+      })
+
+      const setTags = Effect.fn("ThreadService.setTags")(function* (
+        actor: PersonId,
+        rootId: MessageId,
+        tagIds: ReadonlyArray<string>,
+      ) {
+        const { row, conversation } = yield* loadThread(actor, rootId)
+        const [room] = yield* sql<{ kind: string; tags: ReadonlyArray<{ id: string }> }>`
+          SELECT kind, tags FROM rooms WHERE conversation_id = ${row.conversationId}`.pipe(Effect.orDie)
+        if (room?.kind !== "forum" || row.threadTitle === null)
+          return yield* new Invalid({ message: "Only a forum Post has tags" })
+        if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+        yield* requireModerator(actor, row, conversation.roomId, "tag")
+        const ids = dedupe(tagIds)
+        const known = new Set(room.tags.map((t) => t.id))
+        if (ids.length > MAX_POST_TAGS || !ids.every((id) => known.has(id)))
+          return yield* new Invalid({ message: "Pick tags from this room's tags" })
+        yield* sql`UPDATE messages SET tags = ${ids}::text[] WHERE id = ${rootId}`.pipe(Effect.orDie)
+        const message = yield* view(rootId, actor)
+        yield* publish(message.conversationId, message)
+        return message
       })
 
       const markRead = Effect.fn("ThreadService.markRead")(function* (me: PersonId, rootId: MessageId) {
@@ -205,7 +241,7 @@ export class ThreadService extends Context.Service<
           })
       })
 
-      return ThreadService.of({ inConversation, setClosed, delete: del, markRead, subscribe })
+      return ThreadService.of({ inConversation, setClosed, delete: del, setTags, markRead, subscribe })
     }),
   )
 }

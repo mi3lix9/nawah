@@ -96,7 +96,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
             <ChatTitle
               avatar={
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--muted)]">
-                  <RoomGlyph icon={room?.icon ?? null} size={20} />
+                  <RoomGlyph icon={room?.icon ?? null} kind={room?.kind} size={20} />
                 </span>
               }
               name={room?.name ?? t("room")}
@@ -117,7 +117,8 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
         // Top bar controls, in order: Threads, Members, then Search.
         actions={
           <>
-            <ThreadsControl conversationId={c.id} />
+            {/* A forum's page is its Posts list: no separate Threads list. */}
+            {room?.kind === "forum" ? null : <ThreadsControl conversationId={c.id} />}
             <MembersButton view={view} />
             {search}
           </>

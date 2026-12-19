@@ -132,7 +132,7 @@ All ids are branded strings (`Schema.String.pipe(Schema.brand("PersonId"))`), UU
 | **Status** | personId, presence `online \| away \| dnd \| offline` (derived), custom `{ emoji?, text?, until? }` |
 | **Group** | id, name, ownerId, photoUpdatedAt? (null without a photo; the cache key for `groups.photo`; the image is in S3, §12), createdAt |
 | **Section** | id, groupId, name, position |
-| **Room** | id, groupId, sectionId?, name (1–40 characters in any language, spaces inside, no control characters, no space at either end; unique per Group), topic?, position, kind `chat` |
+| **Room** | id, groupId, sectionId?, name (1–40 characters in any language, spaces inside, no control characters, no space at either end; unique per Group), topic?, position, kind `chat \| announcements \| forum` (set at creation, never changes), tags (forum only: id + name, ≤ 20) |
 | **GroupMember** | groupId, memberId (PersonId or BotId), role `owner \| admin \| member`, joinedAt |
 | **Invite** | code (random 10 chars), groupId, createdBy, expiresAt, maxUses?, uses |
 | **Conversation** | id, kind `chat \| room \| bot-chat`, roomId?, createdAt |

@@ -22,6 +22,7 @@ import { botOfChat, isBotThreads } from "../bot/mode.ts"
 import { findRoot, loadThread, markThreadRead, useThreadActions } from "./actions.ts"
 import { fitThreadWidth, ThreadEdge } from "./ThreadEdge.tsx"
 import { ClosedBanner, ThreadMenuButton } from "./threads.tsx"
+import { PostTagsBar } from "../forum/Forum.tsx"
 
 /** Loads the thread on open, and keeps it read while it's open. */
 const useOpenThread = (rootId: string) => {
@@ -223,6 +224,7 @@ export const ThreadPanel = ({
         className="glass-frame relative flex min-h-0 min-w-0 flex-1 flex-col"
       >
         {header}
+        <PostTagsBar root={root} />
         <ClosedBanner root={root} />
         {body}
         {composer}
@@ -240,6 +242,7 @@ export const ThreadPanel = ({
     >
       <ThreadEdge width={shown} />
       {header}
+      <PostTagsBar root={root} />
       <ClosedBanner root={root} />
       {body}
       {composer}

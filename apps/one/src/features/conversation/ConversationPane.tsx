@@ -1,7 +1,7 @@
 // Port of ConversationPane (apps/web/src/features/conversation/view.ts): the top bar (or the selection bar), the
 // messages over the wallpaper with the "N new messages" divider, typing and pending rows, and the composer. A
 // threads-mode Bot chat shows its Bot page instead. On Android/iOS the header is the native one (NativeHeader).
-import { blockedPartner, firstUnread, shownName } from "@nawah/client"
+import { blockedPartner, firstUnread, roomOfConversation, shownName } from "@nawah/client"
 import { openSheet } from "../../app/ui.ts"
 import { BotChatRunner } from "../bot/access.tsx"
 import { type ReactNode, useRef } from "react"
@@ -19,6 +19,7 @@ import { NativeHeader } from "./NativeHeader.tsx"
 import { Scroller } from "./Scroller.tsx"
 import { SelectBar, useSelected } from "./select.tsx"
 import { BackPill } from "./topbar.tsx"
+import { PostsList } from "../forum/Forum.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 
@@ -87,6 +88,17 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
       <Frame>
         <NativeHeader view={view} />
         <BotThreadsPage conversationId={conversationId} />
+      </Frame>
+    )
+  // A forum shows its Posts in place of the message stream and the composer.
+  if (roomOfConversation(store, conversationId)?.kind === "forum")
+    return (
+      <Frame>
+        <section aria-label={t("conversation")} className="glass-frame flex min-h-0 min-w-0 flex-1 flex-col">
+          <NativeHeader view={view} />
+          {ownTopBar ? <ConversationHeader view={view} /> : null}
+          <PostsList conversationId={conversationId} />
+        </section>
       </Frame>
     )
   const blockedWith = blockedPartner(store, view.conversation.kind, view.members.people)

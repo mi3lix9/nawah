@@ -7,10 +7,12 @@ import { groupHref, joinHref, navigate, roomHref, useAppRoute } from "../../app/
 import { openSheet, type Sheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Icon, Select, useToast } from "../../ui/index.ts"
+import { Button, cn, Icon, Select, useToast } from "../../ui/index.ts"
 import { BotAvatar, usePhotoByKey } from "../shell/avatars.tsx"
 import { reloadGroup } from "./data.ts"
-import { RoomIconPicker } from "./header.tsx"
+import { RoomGlyph, RoomIconPicker } from "./header.tsx"
+import { ForumTagsEditor } from "../forum/sheets.tsx"
+import type { RoomKind } from "@nawah/contracts"
 import { ScopeTabs } from "./roles/PermissionsTab.tsx"
 import { noPrivate, PrivatePicker } from "./roles/PrivatePicker.tsx"
 import { appOrigin } from "./origin.ts"
@@ -164,11 +166,56 @@ const onSubmit = (f: () => void) => (e: { preventDefault: () => void }) => {
   f()
 }
 
+const KINDS: ReadonlyArray<{ kind: RoomKind; name: () => string; sub: () => string }> = [
+  { kind: "chat", name: () => t("kind.chat"), sub: () => t("kind.chatSub") },
+  { kind: "announcements", name: () => t("kind.announcements"), sub: () => t("kind.announcementsSub") },
+  { kind: "forum", name: () => t("kind.forum"), sub: () => t("kind.forumSub") },
+]
+
+/** A new room's type: Chat room, Announcements or Forum, each with its icon and a line on what it does. */
+const KindPicker = ({ value, pick }: { value: RoomKind; pick: (k: RoomKind) => void }) => (
+  <div role="radiogroup" aria-label={t("kind.label")} data-kind-picker="" className="flex flex-col gap-1">
+    <span className="text-sm font-medium">{t("kind.label")}</span>
+    {KINDS.map((k) => {
+      const on = value === k.kind
+      return (
+        <button
+          key={k.kind}
+          type="button"
+          role="radio"
+          aria-checked={on}
+          className={cn(
+            "flex items-center gap-3 rounded-xl border px-2.5 py-2 text-start transition",
+            on ? "border-[var(--accent)] bg-[var(--accent-soft)]" : "border-transparent hover:bg-[var(--hover)]",
+          )}
+          onClick={() => pick(k.kind)}
+        >
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-2)] text-[var(--ink-2)]">
+            <RoomGlyph icon={null} kind={k.kind} size={18} />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="text-sm font-semibold">{k.name()}</span>
+            <span className="text-xs text-[var(--muted)]">{k.sub()}</span>
+          </span>
+          <span
+            aria-hidden="true"
+            className={cn(
+              "h-4 w-4 shrink-0 rounded-full border-2",
+              on ? "border-[5px] border-[var(--accent)]" : "border-[var(--rule-strong)]",
+            )}
+          />
+        </button>
+      )
+    })}
+    <span className="px-1 text-xs text-[var(--muted)]">{t("kind.fixed")}</span>
+  </div>
+)
+
 export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
   const session = useSession()
   const toast = useToast()
   const { store } = useSessionState()
-  const [form, setForm] = useState({ name: "", icon: "", sectionId: "" })
+  const [form, setForm] = useState({ name: "", icon: "", sectionId: "", kind: "chat" as RoomKind })
   const [priv, setPriv] = useState(noPrivate)
   const [busy, setBusy] = useState(false)
   const view = store.groups[s.groupId]
@@ -182,6 +229,7 @@ export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
         sectionId: (form.sectionId || null) as never,
         topic: null,
         icon: form.icon || null,
+        kind: form.kind,
         ...(priv.on ? { private: { roleIds: priv.roleIds as never, memberIds: priv.memberIds as never } } : {}),
       })
       .then(
@@ -195,6 +243,7 @@ export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
   }
   return (
     <form className="flex flex-col gap-3 p-5" onSubmit={onSubmit(submit)}>
+      <KindPicker value={form.kind} pick={(kind) => setForm({ ...form, kind })} />
       <label className="flex flex-col gap-1 text-sm font-medium">
         {t("addRoom.name")}
         <input
@@ -205,7 +254,7 @@ export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
           onChange={(e) => setForm({ ...form, name: roomNameInput(e.currentTarget.value) })}
         />
       </label>
-      <RoomIconPicker value={form.icon} pick={(icon) => setForm({ ...form, icon })} />
+      <RoomIconPicker value={form.icon} kind={form.kind} pick={(icon) => setForm({ ...form, icon })} />
       <SectionSelect groupId={s.groupId} value={form.sectionId} pick={(sectionId) => setForm({ ...form, sectionId })} />
       {view ? <PrivatePicker view={view} value={priv} onChange={setPriv} /> : null}
       <Button type="submit" variant="primary" disabled={form.name === "" || busy}>
@@ -289,11 +338,12 @@ const RoomForm = ({ s }: { s: Of<"RoomSettings"> }) => {
           onChange={(e) => setForm({ ...form, topic: e.currentTarget.value })}
         />
       </label>
-      <RoomIconPicker value={form.icon} pick={(icon) => setForm({ ...form, icon })} />
+      <RoomIconPicker value={form.icon} kind={room.kind} pick={(icon) => setForm({ ...form, icon })} />
       <SectionSelect groupId={s.groupId} value={form.sectionId} pick={(sectionId) => setForm({ ...form, sectionId })} />
       <Button type="submit" variant="primary" disabled={form.name === "" || busy}>
         {t("common.save")}
       </Button>
+      {room.kind === "forum" && view && can(view.myPermissions, "ManageRooms") ? <ForumTagsEditor room={room} /> : null}
       {/* The last room stays: a Group always has one. */}
       {(view?.rooms.length ?? 0) <= 1 ? null : (
         <div className="flex flex-col gap-1 border-t border-[var(--rule)] pt-4">

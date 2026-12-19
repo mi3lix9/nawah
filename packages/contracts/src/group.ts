@@ -9,6 +9,26 @@ export const RoomName = Schema.String.check(Schema.isPattern(/^[^\p{C}\s](?:[^\p
 export const RoomTopic = Schema.String.check(Schema.isMaxLength(250))
 /** A room's icon: one emoji (a family emoji is several code points), shown instead of #. */
 export const RoomIcon = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))
+/**
+ * What a room is: `chat` (everyone writes), `announcements` (made with `@everyone` denied SendMessages, so only
+ * Administrators and roles granted it post; replies in threads stay open) or `forum` (every root message is a
+ * Post: a titled thread root with tags). Set when the room is made and never changed.
+ */
+export const ROOM_KINDS = ["chat", "announcements", "forum"] as const
+export const RoomKind = Schema.Literals(ROOM_KINDS)
+export type RoomKind = typeof RoomKind.Type
+
+/** A forum room's tag, picked on its Posts. The id stays when the name changes. */
+export const RoomTagName = Schema.String.check(Schema.isPattern(/^[^\p{C}\s](?:[^\p{C}]{0,18}[^\p{C}\s])?$/u))
+export const RoomTag = Schema.Struct({
+  id: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32)),
+  name: RoomTagName,
+})
+export type RoomTag = typeof RoomTag.Type
+export const MAX_ROOM_TAGS = 20
+/** A Post's tags: ids of its room's tags. */
+export const MAX_POST_TAGS = 5
+
 export const SectionName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(40))
 
 export const Group = Schema.Struct({
@@ -44,7 +64,10 @@ export const Room = Schema.Struct({
   /** null shows the # icon. */
   icon: Schema.NullOr(RoomIcon),
   position: Schema.Number,
-  kind: Schema.Literal("chat"),
+  /** Older servers sent only "chat". */
+  kind: RoomKind,
+  /** A forum room's tags, in order; empty elsewhere and from older servers. */
+  tags: Schema.Array(RoomTag).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 })
 export type Room = typeof Room.Type
 

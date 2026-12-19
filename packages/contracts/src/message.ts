@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Content } from "./content.ts"
+import { MAX_POST_TAGS } from "./group.ts"
 import { ConversationId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
 
 export const MAX_BODY = 8000
@@ -79,6 +80,8 @@ export const Message = Schema.Struct({
   lastReplyAt: Schema.NullOr(Millis),
   /** For a thread root: the thread's name; null shows the root's first line. */
   threadTitle: Schema.NullOr(ThreadTitle),
+  /** A forum Post's tags (ids of its room's `tags`); empty elsewhere and from older servers. */
+  tags: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   /** For a thread root: when the thread was closed and by whom; null while it is open. */
   threadClosedAt: Schema.NullOr(Millis),
   threadClosedBy: Schema.NullOr(MemberId),
@@ -99,6 +102,13 @@ export type Message = typeof Message.Type
  */
 export const ThreadSummary = Schema.Struct({ root: Message, unread: Schema.Boolean, subscribed: Schema.Boolean })
 export type ThreadSummary = typeof ThreadSummary.Type
+
+/** A forum Post's title and tags, sent with its root message. */
+export const NewPost = Schema.Struct({
+  title: ThreadTitle,
+  tagIds: Schema.Array(Schema.String).check(Schema.isMaxLength(MAX_POST_TAGS)),
+})
+export type NewPost = typeof NewPost.Type
 
 /** Where a page of `threads.inConversation` stops: the last thread shown. */
 export const ThreadCursor = Schema.Struct({ lastReplyAt: Millis, id: MessageId })

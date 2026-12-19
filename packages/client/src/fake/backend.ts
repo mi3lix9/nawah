@@ -117,18 +117,19 @@ export const fakeHandlers = (db: FakeDb) =>
           db.roleBook.forget({ kind: "section", id: sectionId })
           db.roleBook.sync(section.groupId)
         }),
-      "groups.createRoom": ({ groupId, name, sectionId, topic, icon, private: priv }) =>
+      "groups.createRoom": ({ groupId, name, sectionId, topic, icon, private: priv, kind }) =>
         run(() => {
           db.requireRole(groupId, true)
           if ([...db.rooms.values()].some((r) => r.groupId === groupId && r.name === name)) {
             throw new FakeError("Conflict", `#${name} already exists`)
           }
-          const room = db.addRoom(groupId, name, sectionId, topic, icon ?? null)
+          const room = db.addRoom(groupId, name, sectionId, topic, icon ?? null, kind ?? "chat")
+          if (room.kind === "announcements") db.roleBook.makeAnnouncements(room)
           if (priv) db.roleBook.makePrivate(room, priv)
           else db.emitGroup(groupId)
           return room
         }),
-      "groups.updateRoom": ({ roomId, name, topic, icon }) =>
+      "groups.updateRoom": ({ roomId, name, topic, icon, tags }) =>
         run(() => {
           const room = db.rooms.get(roomId)
           if (!room) throw new FakeError("NotFound", "room")
@@ -136,7 +137,8 @@ export const fakeHandlers = (db: FakeDb) =>
           if ([...db.rooms.values()].some((r) => r.groupId === room.groupId && r.name === name && r.id !== roomId)) {
             throw new FakeError("Conflict", `#${name} already exists`)
           }
-          const next = { ...room, name, topic, icon: icon === undefined ? room.icon : icon }
+          const tagged = tags === undefined ? room : db.setRoomTags(room, tags)
+          const next = { ...tagged, name, topic, icon: icon === undefined ? room.icon : icon }
           db.rooms.set(roomId, next)
           db.emitGroup(room.groupId)
           return next
@@ -208,6 +210,7 @@ export const fakeHandlers = (db: FakeDb) =>
       "messages.react": ({ messageId, emoji, on }) => run(() => db.reactTo(messageId, emoji, on)),
       "threads.list": ({ rootMessageId }) => run(() => db.thread(rootMessageId)),
       "threads.rename": ({ rootMessageId, title }) => run(() => db.renameThread(rootMessageId, title)),
+      "threads.setTags": ({ rootMessageId, tagIds }) => run(() => db.setPostTags(rootMessageId, tagIds)),
       "threads.inConversation": ({ conversationId, closed, subscribed, before, limit }) =>
         run(() => db.threadsIn(conversationId, closed, subscribed, before, limit)),
       "threads.close": ({ rootMessageId }) => run(() => db.setThreadClosed(rootMessageId, true)),

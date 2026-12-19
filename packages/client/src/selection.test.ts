@@ -103,8 +103,9 @@ describe("forwardTargets", () => {
     group: { id, name },
     singleRoomConversationId: single,
   })
-  const room = (conversationId: string, name: string, position: number) => ({
-    room: { conversationId, name, sectionId: null, position, icon: null },
+  const room = (conversationId: string, name: string, position: number, kind = "chat", send = true) => ({
+    room: { conversationId, name, sectionId: null, position, icon: null, kind },
+    myPermissions: send ? ["ViewRoom", "SendMessages"] : ["ViewRoom"],
   })
   const store = {
     ...emptyStore,
@@ -118,11 +119,16 @@ describe("forwardTargets", () => {
       g1: {
         group: { id: "g1", name: "Team" },
         sections: [],
-        rooms: [room("c_dev", "dev", 2), room("c_gen", "general", 1)],
+        rooms: [
+          room("c_dev", "dev", 2),
+          room("c_gen", "general", 1),
+          room("c_ask", "ask", 3, "forum"),
+          room("c_news", "news", 4, "announcements", false),
+        ],
       },
     },
   } as unknown as Store
-  it("lists my Chats (Bot chats too), each Room in sidebar order, a one-room Group by its name", () => {
+  it("lists my Chats (Bot chats too), each Room in sidebar order, a one-room Group by its name; no forum or locked room", () => {
     assert.deepStrictEqual(
       forwardTargets(store, "").map((x) => [x.conversationId, x.title, x.sub, x.memberId]),
       [

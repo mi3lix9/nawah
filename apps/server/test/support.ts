@@ -6,6 +6,7 @@ import type {
   Message,
   MessageId,
   NewContent,
+  NewPost,
   Person,
   PersonId,
 } from "@nawah/contracts"
@@ -85,6 +86,7 @@ export const send = (
     alsoSentToRoom?: boolean
     replyToId?: MessageId | null
     content?: NewContent | null
+    post?: NewPost | null
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -98,6 +100,7 @@ export const send = (
       alsoSentToRoom: opts.alsoSentToRoom ?? false,
       replyToId: opts.replyToId ?? null,
       content: opts.content ?? null,
+      post: opts.post ?? null,
     })) as Message
   })
 
