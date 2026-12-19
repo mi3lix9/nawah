@@ -8,6 +8,8 @@ import { groupWith, makeAdmin, person, send, TestApp } from "../../test/support.
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { BotService } from "../bots/BotService.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { RoleService } from "../groups/RoleService.ts"
+import { asMember } from "../util.ts"
 import { authenticate, handleMcp } from "./mcp.ts"
 import { BOT_ENDPOINTS, BOT_TOOL_GROUPS, botTools } from "./tools.ts"
 
@@ -264,6 +266,74 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
       const allowed = yield* rename()
       expect(allowed.isError).toBe(false)
       expect(allowed.json()).toMatchObject({ name: "Renamed by Bot" })
+    }),
+  )
+
+  it.effect("admin tools follow the Bot's flags, not its role label", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const roles = yield* RoleService
+      yield* allowAdminTools(w.bot.id)
+      const role = yield* roles.create(w.owner.id, w.group.id, {
+        name: "Remover",
+        color: null,
+        permissions: ["RemoveMembers"],
+        mentionable: false,
+        hoist: false,
+      })
+      yield* roles.assign(w.owner.id, w.group.id, asMember(w.bot.id), role.id, true)
+      const names = yield* Effect.map(
+        rpc(w.token, w.t3, "tools/list"),
+        (r) => r?.result?.tools?.map((t) => t.name) ?? [],
+      )
+      expect(names).toContain("groups_removeMember")
+      for (const other of ["groups_update", "groups_ban", "groups_createRoom", "roles_assign"])
+        expect(names).not.toContain(other)
+      const denied = yield* call(w.token, w.t3, "groups_update", { groupId: w.group.id, name: "x" })
+      expect(denied).toMatchObject({ isError: true })
+    }),
+  )
+
+  it.effect("on a turn someone else started, role, ban and remove tools also need the asker to hold the flag", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const sql = yield* SqlClient.SqlClient
+      const groups = yield* GroupService
+      yield* allowAdminTools(w.bot.id)
+      yield* makeAdmin(w.group.id, w.bot.id)
+      const cat = yield* person("cat")
+      yield* groups.join(cat.id, (yield* groups.createInvite(w.owner.id, w.group.id, 3_600_000, null)).code)
+      const [admin] = yield* sql<{
+        id: string
+      }>`SELECT id FROM group_roles WHERE group_id = ${w.group.id} AND position = 1`
+      const attempts = [
+        ["groups_removeMember", { groupId: w.group.id, memberId: cat.id }],
+        ["groups_ban", { groupId: w.group.id, memberId: cat.id, reason: null }],
+        ["groups_unban", { groupId: w.group.id, memberId: cat.id }],
+        ["roles_assign", { groupId: w.group.id, memberId: cat.id, roleId: admin!.id }],
+        ["roles_unassign", { groupId: w.group.id, memberId: cat.id, roleId: admin!.id }],
+      ] as const
+      // ben is a plain member: the Bot may, but ben asked.
+      for (const [tool, args] of attempts) {
+        const r = yield* call(w.token, w.t3, tool, args)
+        expect(r, tool).toMatchObject({ isError: true })
+        expect(r.text, tool).toMatch(/the person who asked/i)
+      }
+      const members = yield* sql<{
+        n: number
+      }>`SELECT count(*)::int AS n FROM group_members WHERE group_id = ${w.group.id}`
+      expect(members[0]!.n).toBe(4)
+      // Once ben is an admin above cat, the same call goes through.
+      yield* makeAdmin(w.group.id, w.ben.id)
+      const ok = yield* call(w.token, w.t3, "groups_removeMember", { groupId: w.group.id, memberId: cat.id })
+      expect(ok.isError).toBe(false)
+      // The owner's own turn is not asked about anyone else.
+      const o = yield* ownerWorld
+      yield* makeAdmin(o.group.id, o.bot.id)
+      const dan = yield* person("dan")
+      yield* groups.join(dan.id, (yield* groups.createInvite(o.owner.id, o.group.id, 3_600_000, null)).code)
+      const own = yield* call(o.token, o.t3, "groups_removeMember", { groupId: o.group.id, memberId: dan.id })
+      expect(own.isError).toBe(false)
     }),
   )
 
