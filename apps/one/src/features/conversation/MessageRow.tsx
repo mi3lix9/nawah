@@ -26,7 +26,7 @@ import {
   whoOf,
   groupMentionNames,
 } from "@nawah/client"
-import type { Message } from "@nawah/contracts"
+import { GROUP_EVENT_REF, type Message } from "@nawah/contracts"
 import { nameColor } from "@nawah/ui/theme"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -39,6 +39,7 @@ import { StepsDetails, WorkingRow } from "../bot/message/Working.tsx"
 import { type MessageActions, useMessageActions } from "./message/actions.ts"
 import { Markdown, type Mentioned, mentionedHandles } from "./message/Markdown.tsx"
 import { MessageContent } from "./message/Content.tsx"
+import { GroupNotice, groupEventOf } from "./message/GroupNotice.tsx"
 import { MessageMenu } from "./message/MessageMenu.tsx"
 import { CheckCircle } from "./select.tsx"
 import {
@@ -237,6 +238,16 @@ export const MessageRow = (p: MessageRowProps) => {
         {m.kind === "bot-request" ? <RequestNotice message={m} /> : <RunnerSetupNotice message={m} />}
       </>
     )
+  // A Group notice: a pill, or nothing for a kind this app doesn't know yet.
+  if (m.kind === "system" && m.ref === GROUP_EVENT_REF) {
+    const event = groupEventOf(m)
+    return event ? (
+      <>
+        {unread}
+        <GroupNotice message={m} event={event} act={act} />
+      </>
+    ) : null
+  }
   const grouped = prev !== null && !p.unread && runs(prev, m)
   const last = !p.next || !runs(m, p.next)
 

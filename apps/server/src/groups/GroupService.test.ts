@@ -45,7 +45,8 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
       const late = yield* person("late")
       const invite = yield* groups.createInvite(ann!.id, group.id, 60_000, null)
       yield* groups.join(late.id, invite.code)
-      expect(yield* messages.list(late.id, one!.conversationId, null, 10)).toEqual([])
+      // Only the notice of their own join, in the first room.
+      expect((yield* messages.list(late.id, one!.conversationId, null, 10)).map((m) => m.kind)).toEqual(["system"])
       expect(yield* messages.list(late.id, two!.conversationId, null, 10)).toEqual([])
     }),
   )
@@ -286,8 +287,8 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
       yield* groups.removeMember(ann!.id, group.id, cy!.id as never)
       const { members } = yield* conversations.get(ann!.id, room!.conversationId)
       expect(members.people.map((p) => p.person.id)).toEqual([ann!.id])
-      // Cy never wrote, so only Ben is named.
-      expect(members.former.map((p) => p.person.displayName)).toEqual([ben!.displayName])
+      // Cy never wrote, but the notice of their removal names them (newest first).
+      expect(members.former.map((p) => p.person.displayName)).toEqual([cy!.displayName, ben!.displayName])
     }),
   )
 

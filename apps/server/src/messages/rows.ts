@@ -1,4 +1,5 @@
 import {
+  GROUP_EVENT_REF,
   REPLY_EXCERPT,
   type ConversationId,
   type MemberId,
@@ -45,6 +46,18 @@ export interface MessageRow {
 export const MESSAGE_COLUMNS =
   "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at"
 
+/** In the stored body of a Group removal whose remover only admins see (GroupNotices). */
+export const ACTOR_FOR_ADMINS = '"actorFor":"admins"'
+
+const adminsOnly = (r: MessageRow) =>
+  r.kind === "system" && r.ref === GROUP_EVENT_REF && r.body.includes(ACTOR_FOR_ADMINS)
+
+/** The removal as someone who isn't an admin reads it: no remover. */
+const withoutActor = (body: string): string => {
+  const { actor: _actor, actorFor: _for, ...rest } = JSON.parse(body) as Record<string, unknown>
+  return JSON.stringify(rest)
+}
+
 /** Rows to wire Messages as `viewer` reads them (a poll shows the viewer's own votes), with reactions and content loaded in a query each. */
 export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<MessageRow>, viewer: string | null = null) =>
   Effect.gen(function* () {
@@ -90,13 +103,22 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
         })
     }
     const contents = yield* loadContents(sql, rows, viewer)
+    // A removal's remover, when only admins see it: kept for the viewer only where they are owner or admin.
+    const hidden = rows.filter(adminsOnly)
+    const adminIn = new Set<string>()
+    if (hidden.length > 0 && viewer !== null)
+      for (const r of yield* sql<{ conversationId: string }>`
+        SELECT r.conversation_id FROM rooms r JOIN group_members gm ON gm.group_id = r.group_id
+        WHERE ${sql.in("r.conversation_id", [...new Set(hidden.map((h) => h.conversationId))])}
+          AND gm.member_id = ${viewer} AND gm.role IN ('owner', 'admin')`)
+        adminIn.add(r.conversationId)
     return rows.map((r): Message => ({
       id: r.id as MessageId,
       conversationId: r.conversationId as ConversationId,
       seq: r.seq,
       authorId: r.authorId as MemberId,
       kind: r.kind as Message["kind"],
-      body: r.body,
+      body: adminsOnly(r) && !adminIn.has(r.conversationId) ? withoutActor(r.body) : r.body,
       threadRootId: r.threadRootId as MessageId | null,
       alsoSentToRoom: r.alsoSentToRoom,
       replyTo: (r.replyToId && quoted.get(r.replyToId)) || null,
