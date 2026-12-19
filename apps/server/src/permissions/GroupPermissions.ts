@@ -17,7 +17,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
-import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
+import { asMember, asPerson, newId, nonEmpty, now } from "../util.ts"
 import {
   groupBits,
   NO_OVERWRITES,
