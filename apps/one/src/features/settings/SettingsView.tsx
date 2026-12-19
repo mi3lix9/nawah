@@ -1,12 +1,13 @@
 // Port of apps/web/src/features/settings/view.ts (SettingsView): one Settings page (SPEC §10.3); page null is the bare
 // /settings, which shows Profile beside the list. Native: a pushed screen, its title in the native header.
-import { settingsHref, type SettingsPage } from "../../app/nav.ts"
+import { privacyKeyOf, settingsHref, type SettingsPage, underSecurity } from "../../app/nav.ts"
+import { BlockedPage, ContactsPage, PrivacyKeyPage, PrivacySections } from "../privacy/PrivacyPages.tsx"
 import { ScreenTitle } from "../../app/ScreenTitle.tsx"
 import { openSheet } from "../../app/ui.ts"
 import { useEffect } from "react"
 import { type AllKey, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { Icon } from "../../ui/index.ts"
+import { cn, Icon } from "../../ui/index.ts"
 import { useMePageLoad } from "./data.ts"
 import { BotsPage, ComputersPage, LanguagePage, SecurityPage } from "./pages.tsx"
 import { RowLink } from "./parts.tsx"
@@ -22,7 +23,9 @@ const ABOUT: Partial<Record<SettingsPage, AllKey>> = {
   language: "aboutLanguage",
   computers: "aboutComputers",
   bots: "aboutBots",
-  security: "aboutSecurity",
+  security: "privacy.about",
+  contacts: "contacts.about",
+  blocked: "blocked.hint",
 }
 
 export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
@@ -47,9 +50,9 @@ export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
         {web ? (
           <header className="flex items-start gap-2 border-b border-[var(--rule)] pb-5">
             <RowLink
-              href={settingsHref()}
-              aria-label={t("backToSettings")}
-              className="-ms-2 rounded-md p-2 hover:bg-[var(--hover)] md:hidden"
+              href={underSecurity(shown) ? settingsHref("security") : settingsHref()}
+              aria-label={underSecurity(shown) ? t("privacy.title") : t("backToSettings")}
+              className={cn("-ms-2 rounded-md p-2 hover:bg-[var(--hover)]", !underSecurity(shown) && "md:hidden")}
             >
               <Icon name="back" size={20} />
             </RowLink>
@@ -71,8 +74,17 @@ export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
           <ComputersPage />
         ) : shown === "bots" ? (
           <BotsPage />
+        ) : shown === "contacts" ? (
+          <ContactsPage />
+        ) : shown === "blocked" ? (
+          <BlockedPage />
+        ) : privacyKeyOf(shown) ? (
+          <PrivacyKeyPage key={shown} k={privacyKeyOf(shown)!} />
         ) : (
-          <SecurityPage />
+          <>
+            <PrivacySections />
+            <SecurityPage />
+          </>
         )}
       </div>
     </section>

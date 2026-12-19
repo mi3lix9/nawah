@@ -29,6 +29,18 @@ function Toasts() {
             className="flex items-center gap-3 rounded-lg bg-[var(--ink)] px-4 py-2 text-sm text-[var(--bg)] shadow-[var(--shadow)]"
           >
             <span>{t.title}</span>
+            {t.actionProps?.onClick ? (
+              <button
+                type="button"
+                className="shrink-0 font-semibold whitespace-nowrap underline-offset-2 hover:underline"
+                onClick={() => {
+                  t.actionProps?.onClick?.()
+                  manager.close(t.id)
+                }}
+              >
+                {(t.data as { label?: string } | undefined)?.label}
+              </button>
+            ) : null}
             <button
               type="button"
               aria-label={tUi("dismiss")}
@@ -43,8 +55,13 @@ function Toasts() {
   )
 }
 
-/** `toast("Copied")` */
+/** `toast("Copied")`; with `action`, a button in the toast (it then stays until dismissed). */
 export function useToast() {
   const manager = Toast.useToastManager()
-  return (text: string) => manager.add({ title: text })
+  return (text: string, action?: { readonly label: string; readonly onClick: () => void }) =>
+    manager.add(
+      action
+        ? { title: text, timeout: 0, data: { label: action.label }, actionProps: { onClick: action.onClick } }
+        : { title: text },
+    )
 }

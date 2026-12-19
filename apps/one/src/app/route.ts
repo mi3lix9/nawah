@@ -1,8 +1,34 @@
 // The web's URLs (apps/web/src/app/route.ts) as One path routes. Pure: no router, no store.
 // `/t/:rootId` is new: native pushes a thread as its own screen; the web keeps threads in a side panel.
 
-export const SETTINGS_PAGES = ["profile", "status", "chat", "language", "computers", "bots", "security"] as const
+import type { PrivacyKey } from "@nawah/contracts"
+
+export const SETTINGS_PAGES = [
+  "profile",
+  "status",
+  "chat",
+  "language",
+  "computers",
+  "bots",
+  /** Privacy and Security: the six privacy rows, read receipts, Blocked people, then password and sessions. */
+  "security",
+  "contacts",
+  "blocked",
+  "privacy-lastSeen",
+  "privacy-photo",
+  "privacy-messages",
+  "privacy-groupAdds",
+  "privacy-search",
+  "privacy-forwards",
+] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
+
+/** A privacy page's key ("privacy-photo" → "photo"); null for any other page. */
+export const privacyKeyOf = (page: SettingsPage | null): PrivacyKey | null =>
+  page?.startsWith("privacy-") ? (page.slice("privacy-".length) as PrivacyKey) : null
+
+/** Pages under Privacy and Security: Back goes there, and its row stays current beside them. */
+export const underSecurity = (page: SettingsPage | null) => page === "blocked" || privacyKeyOf(page) !== null
 
 export type AppRoute =
   | { readonly _tag: "Home" }

@@ -338,7 +338,7 @@ export const SecurityPage = () => {
   const revoke = (f: () => Promise<void>) => void f().then(reload, () => {})
   return (
     <>
-      <SettingsGroup title={t("password")}>
+      <SettingsGroup title={`${t("privacy.security")} · ${t("password")}`}>
         <SettingsRow
           lead={<Tile icon="lock" color="#64748b" />}
           label={t("mySettings.changePassword")}

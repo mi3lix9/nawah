@@ -1,6 +1,14 @@
 // Port of ConversationHeader (apps/web/src/features/conversation/view.ts) and MembersButton (members.ts): a room's,
 // a one-room Group's or a person's top bar. A Bot chat's is BotChatHeader (features/bot/chat.tsx).
-import { customOf, type ConversationView, presenceOf, presenceWords, sameId } from "@nawah/client"
+import {
+  customOf,
+  type ConversationView,
+  presenceOf,
+  presenceWords,
+  sameId,
+  shownName,
+  statusWords,
+} from "@nawah/client"
 import { useMembersFit } from "./MembersPanel.tsx"
 import { groupHref } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
@@ -132,8 +140,11 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
       title={
         <ChatTitle
           avatar={other ? <PersonAvatar person={other.person} size={40} dot={presence} /> : null}
-          name={other?.person.displayName ?? t("home.chat")}
-          sub={[presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
+          name={other ? shownName(other.person) : t("home.chat")}
+          sub={[
+            other ? statusWords(store, other, Date.now()) : presenceWords(presence),
+            custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null,
+          ]
             .filter(Boolean)
             .join(" · ")}
           label={t("profile.title")}

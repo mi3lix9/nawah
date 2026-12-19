@@ -1,6 +1,8 @@
 // iOS: the conversation's native Stack header (title, the web top bar's sub line, its actions on the right),
 // plus what the web's header opens in place: the Threads list as a sheet, the search field under the header.
 import {
+  shownName,
+  statusWords,
   botStateWords,
   type ConversationView,
   customOf,
@@ -55,8 +57,11 @@ const IosHeader = ({ view }: { view: ConversationView }) => {
   } else {
     const presence = other ? presenceOf(store, other) : "offline"
     const custom = other ? customOf(store, other) : null
-    title = other?.person.displayName ?? t("home.chat")
-    sub = [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
+    title = other ? shownName(other.person) : t("home.chat")
+    sub = [
+      other ? statusWords(store, other, Date.now()) : presenceWords(presence),
+      custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null,
+    ]
       .filter(Boolean)
       .join(" · ")
   }

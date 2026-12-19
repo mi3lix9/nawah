@@ -2,7 +2,17 @@
 // Bots with their run state), a context menu and a card per member, and the sender card a message's photo or name
 // shows on hover (`hoverSender` / `leaveSender`). Docked beside the messages on a wide screen, over the page on a
 // phone; native has no panel (members live in Group settings).
-import { botDot, botStateWords, customOf, presenceOf, presenceWords, sameId, type Store } from "@nawah/client"
+import {
+  botDot,
+  botStateWords,
+  customOf,
+  presenceOf,
+  presenceWords,
+  sameId,
+  shownName,
+  statusWords,
+  type Store,
+} from "@nawah/client"
 import type { BotWithStatus, GroupRole, PersonWithStatus, Presence } from "@nawah/contracts"
 import { One, useWindowSize } from "one"
 import { useLayoutEffect, useState } from "react"
@@ -58,7 +68,7 @@ const memberSections = (store: Store, conversationId: string): ReadonlyArray<Sec
       role: roleOf(p.person.id),
       presence: presenceOf(store, p),
     }))
-    .sort((a, b) => byName(a.p.person.displayName, b.p.person.displayName))
+    .sort((a, b) => byName(shownName(a.p.person), shownName(b.p.person)))
   const admins = people.filter((r) => r.presence !== "offline" && r.role !== "member")
   const rest = people.filter((r) => !admins.includes(r))
   const sections: Array<Section> = [
@@ -103,7 +113,7 @@ const canRemoveMember = (store: Store, groupId: string, memberId: string) => {
 }
 
 const idOf = (row: MemberRow) => (row.kind === "person" ? row.p.person.id : row.b.bot.id)
-const nameOf = (row: MemberRow) => (row.kind === "person" ? row.p.person.displayName : row.b.bot.displayName)
+const nameOf = (row: MemberRow) => (row.kind === "person" ? shownName(row.p.person) : row.b.bot.displayName)
 const handleOf = (row: MemberRow) => (row.kind === "person" ? row.p.person.handle : row.b.bot.handle)
 
 // ---- the sender hover card: a delay before it shows and before it hides, so the pointer can reach it ----------
@@ -214,7 +224,7 @@ const Card = ({ store, row, over }: { store: Store; row: MemberRow; over: boolea
         <p className="flex items-center gap-2">
           <StatusDot dot={dot} size={8} />
           {person
-            ? presenceWords(presenceOf(store, person))
+            ? statusWords(store, person, Date.now())
             : botStateWords(dot, (store.botStatus[bot!.bot.id] ?? bot!.status).detail)}
         </p>
         {custom ? (
