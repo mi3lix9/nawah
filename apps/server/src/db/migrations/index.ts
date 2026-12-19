@@ -23,6 +23,7 @@ import { guestBots } from "./0022_guest_bots.ts"
 import { richContent } from "./0023_rich_content.ts"
 import { groupRoles } from "./0024_group_roles.ts"
 import { roomOverwrites } from "./0025_room_overwrites.ts"
+import { contactsPrivacy } from "./0026_contacts_privacy.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -50,4 +51,5 @@ export const migrations = {
   "0023_rich_content": richContent,
   "0024_group_roles": groupRoles,
   "0025_room_overwrites": roomOverwrites,
+  "0026_contacts_privacy": contactsPrivacy,
 }

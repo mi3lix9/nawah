@@ -31,8 +31,10 @@ export const mentionCandidates = (
   query: string,
   meId: string | null,
   guests: ReadonlyArray<Who> = [],
+  /** People in my Contacts (`contactIds`) are listed before the others. */
+  contacts: ReadonlySet<string> = new Set(),
 ): ReadonlyArray<MentionCandidate> => {
-  const listed = memberCandidates(members, query, meId)
+  const listed = memberCandidates(members, query, meId, contacts)
   const ids = new Set(members.map((w) => w.id))
   return [
     ...listed,
@@ -43,8 +45,13 @@ export const mentionCandidates = (
   ]
 }
 
-const memberCandidates = (members: ReadonlyArray<Who>, query: string, meId: string | null) =>
-  members
+const memberCandidates = (
+  members: ReadonlyArray<Who>,
+  query: string,
+  meId: string | null,
+  contacts: ReadonlySet<string>,
+) => {
+  const matching = members
     .filter((w) => w.id !== meId && w.handle !== "")
     .filter(
       (w) =>
@@ -54,6 +61,8 @@ const memberCandidates = (members: ReadonlyArray<Who>, query: string, meId: stri
           .split(/\s+/)
           .some((part) => part.startsWith(query)),
     )
-    .slice(0, 6)
+  // Contacts first, before the cut to six.
+  return [...matching.filter((w) => contacts.has(w.id)), ...matching.filter((w) => !contacts.has(w.id))].slice(0, 6)
+}
 
 export const applyMention = (draft: string, start: number, handle: string) => `${draft.slice(0, start)}@${handle} `

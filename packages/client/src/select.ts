@@ -48,7 +48,8 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
   const person = (p: PersonWithStatus) =>
     out.set(p.person.id, {
       id: p.person.id,
-      name: p.person.displayName,
+      // My own name for someone in my Contacts, else the name they gave themselves.
+      name: p.person.contact?.name ?? p.person.displayName,
       handle: p.person.handle,
       color: p.person.avatarColor,
       bot: false,

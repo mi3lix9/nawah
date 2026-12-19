@@ -1,11 +1,11 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { Approval, BotStatus, TodoItem, TurnStep } from "./bot.ts"
 import { HomeRow, ReadMarker, Receipt } from "./conversation.ts"
 import { Group, GroupMember, Room, Section } from "./group.ts"
 import { BotId, ConversationId, GroupId, MemberId, MessageId, TurnId } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
 import { Message } from "./message.ts"
-import { CustomStatus, Person, Presence } from "./person.ts"
+import { CustomStatus, LastSeen, Person, Presence } from "./person.ts"
 
 /**
  * What the server pushes on `events.subscribe`. A person only gets events for
@@ -46,8 +46,13 @@ export const LiveEvent = Schema.Union([
     presence: Presence,
     dnd: Schema.Boolean,
     custom: Schema.NullOr(CustomStatus),
+    /** As the viewer may see it (see `Status.lastSeen`). */
+    lastSeen: Schema.NullOr(LastSeen).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   }),
-  /** A person's name or photo changed; sent to them and to everyone who shares a conversation with them. */
+  /**
+   * A person's name or photo changed; sent to them and to everyone who shares a conversation with them. A viewer who
+   * may not see their photo gets `photoUpdatedAt: null`, and `contact` is always null (the client keeps its own).
+   */
   Schema.TaggedStruct("PersonChanged", { person: Person }),
   /** Someone is writing in the conversation's main flow, or in the thread `threadRootId` when set. */
   Schema.TaggedStruct("Typing", {

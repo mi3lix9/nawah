@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { GroupId, MemberId, Millis, RoleId } from "./ids.ts"
+import { GroupId, MemberId, Millis, PersonId, RoleId } from "./ids.ts"
 
 // Permissions (specs/permissions/SPEC.md). Sections below belong to one part of that work each, so the parts
 // append to their own section and never touch another's.
@@ -163,6 +163,85 @@ export type PrivateRoom = typeof PrivateRoom.Type
 export const PRIVACY_KEYS = ["lastSeen", "photo", "messages", "groupAdds", "search", "forwards"] as const
 export const PrivacyKey = Schema.Literals(PRIVACY_KEYS)
 export type PrivacyKey = typeof PrivacyKey.Type
+
+export const PRIVACY_BASES = ["everybody", "contacts", "nobody"] as const
+export const PrivacyBase = Schema.Literals(PRIVACY_BASES)
+export type PrivacyBase = typeof PrivacyBase.Type
+
+/** The most people one "Always allow" or "Never allow" list holds. */
+export const MAX_PRIVACY_LIST = 200
+
+/**
+ * Who may see one thing of mine. Resolved in this order: `deny` wins, then `allow`, then `base` (`contacts` means the
+ * viewer is in my Contacts). A person I blocked is always refused, whatever the rule says.
+ */
+export const PrivacyRule = Schema.Struct({
+  base: PrivacyBase,
+  allow: Schema.Array(PersonId).check(Schema.isMaxLength(MAX_PRIVACY_LIST)),
+  deny: Schema.Array(PersonId).check(Schema.isMaxLength(MAX_PRIVACY_LIST)),
+})
+export type PrivacyRule = typeof PrivacyRule.Type
+
+/** What a missing rule means: everybody, no exceptions. */
+export const DEFAULT_PRIVACY_RULE: PrivacyRule = { base: "everybody", allow: [], deny: [] }
+
+/** My privacy settings: one rule for each key, and whether read receipts are on (both ways). */
+export const PrivacySettings = Schema.Struct({
+  lastSeen: PrivacyRule,
+  photo: PrivacyRule,
+  messages: PrivacyRule,
+  groupAdds: PrivacyRule,
+  search: PrivacyRule,
+  forwards: PrivacyRule,
+  readReceipts: Schema.Boolean,
+})
+export type PrivacySettings = typeof PrivacySettings.Type
+
+export const DEFAULT_PRIVACY: PrivacySettings = {
+  lastSeen: DEFAULT_PRIVACY_RULE,
+  photo: DEFAULT_PRIVACY_RULE,
+  messages: DEFAULT_PRIVACY_RULE,
+  groupAdds: DEFAULT_PRIVACY_RULE,
+  search: DEFAULT_PRIVACY_RULE,
+  forwards: DEFAULT_PRIVACY_RULE,
+  readReceipts: true,
+}
+
+/** The most people one person has in their Contacts, and the most they block. */
+export const MAX_CONTACTS = 2000
+export const MAX_BLOCKS = 1000
+
+/** `lastSeen` is rounded to these: within 3 days, 7, 30, or longer. */
+export const LAST_SEEN_RECENTLY_MS = 3 * 86_400_000
+export const LAST_SEEN_WEEK_MS = 7 * 86_400_000
+export const LAST_SEEN_MONTH_MS = 30 * 86_400_000
+
+/** A last-seen time as a viewer who may not see it gets it. */
+export const roundLastSeen = (at: number, now: number): "recently" | "week" | "month" | "long-ago" => {
+  const age = now - at
+  return age <= LAST_SEEN_RECENTLY_MS
+    ? "recently"
+    : age <= LAST_SEEN_WEEK_MS
+      ? "week"
+      : age <= LAST_SEEN_MONTH_MS
+        ? "month"
+        : "long-ago"
+}
+
+/**
+ * One rule applied to one viewer (SPEC permissions §B): `deny` wins, then `allow`, then `base`.
+ * The server and the in-memory fake both use it, so they can't drift apart.
+ */
+export const ruleAllows = (rule: PrivacyRule, viewer: string, viewerIsContact: boolean): boolean =>
+  (rule.deny as ReadonlyArray<string>).includes(viewer)
+    ? false
+    : (rule.allow as ReadonlyArray<string>).includes(viewer)
+      ? true
+      : rule.base === "everybody"
+        ? true
+        : rule.base === "contacts"
+          ? viewerIsContact
+          : false
 
 // ---- C · Bot access ------------------------------------------------------------------------------------
 

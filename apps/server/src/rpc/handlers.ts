@@ -16,6 +16,9 @@ import { MessageService } from "../messages/MessageService.ts"
 import { ThreadService } from "../messages/ThreadService.ts"
 import { asMember } from "../util.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
+import { BlocksService } from "../people/BlocksService.ts"
+import { ContactsService } from "../people/ContactsService.ts"
+import { PrivacySettingsService } from "../people/PrivacySettingsService.ts"
 import { PeopleService } from "../people/PeopleService.ts"
 import { ProfileService } from "../people/ProfileService.ts"
 import { Presence } from "../presence/Presence.ts"
@@ -30,6 +33,9 @@ export const handlers = Effect.gen(function* () {
   const profile = yield* ProfileService
   const people = yield* PeopleService
   const photos = yield* AccountPhotos
+  const contacts = yield* ContactsService
+  const privacySettings = yield* PrivacySettingsService
+  const blocks = yield* BlocksService
   const groups = yield* GroupService
   const roles = yield* RoleService
   const overwrites = yield* OverwriteService
@@ -58,7 +64,7 @@ export const handlers = Effect.gen(function* () {
     ...bot,
     "me.get": () =>
       people
-        .withStatus([me])
+        .withStatus([me], me)
         .pipe(Effect.flatMap(([p]) => (p ? Effect.succeed(p) : Effect.die(new NotFound({ what: "person", id: me }))))),
     "me.setStatus": ({ custom, dnd }) => presenceClient(me).SetStatus({ custom, dnd }).pipe(dieCluster),
     "me.setPhoto": ({ photo }) => photos.setMine(me, photo),
@@ -74,7 +80,17 @@ export const handlers = Effect.gen(function* () {
     "me.sessions": () => auth.sessions(me, sessionId),
     "me.revokeSession": ({ sessionId: id }) => auth.revokeSession(me, id),
     "me.revokeOtherSessions": () => auth.revokeOtherSessions(me, sessionId),
-    "people.search": ({ query, limit }) => people.search(query, limit),
+    "people.search": ({ query, limit }) => people.search(me, query, limit),
+    "contacts.list": ({ query, offset, limit }) => contacts.list(me, query, offset, limit),
+    "contacts.add": ({ personId, name }) => contacts.add(me, personId, name),
+    "contacts.remove": ({ personId }) => contacts.remove(me, personId),
+    "contacts.rename": ({ personId, name }) => contacts.rename(me, personId, name),
+    "privacy.get": () => privacySettings.get(me),
+    "privacy.set": ({ key, rule }) => privacySettings.set(me, key, rule),
+    "privacy.setReadReceipts": ({ on }) => privacySettings.setReadReceipts(me, on),
+    "blocks.list": ({ offset, limit }) => blocks.list(me, offset, limit),
+    "blocks.add": ({ personId }) => blocks.add(me, personId),
+    "blocks.remove": ({ personId }) => blocks.remove(me, personId),
     "home.list": () => conversations.home(me),
 
     "groups.create": ({ name, firstRoomName, memberIds }) => groups.create(me, name, firstRoomName, memberIds),

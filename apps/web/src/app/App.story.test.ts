@@ -1,4 +1,4 @@
-import { MAX_BODY } from "@nawah/contracts"
+import { DEFAULT_PRIVACY, MAX_BODY } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { Story } from "effect/ui/testing"
@@ -960,7 +960,16 @@ const names = (s: { pending: ReadonlyArray<{ command: { name: string } }> }, nam
 
 describe("preload and delivered (WhatsApp-style)", () => {
   const boot = (home: ReadonlyArray<never>) =>
-    Message.Bootstrapped({ me, home, approvals: [], inbox: [], bots: [], connectors: [] })
+    Message.Bootstrapped({
+      me,
+      home,
+      approvals: [],
+      inbox: [],
+      bots: [],
+      connectors: [],
+      privacy: DEFAULT_PRIVACY,
+      blocked: [],
+    })
   const args = (s: { pending: ReadonlyArray<{ command: { name: string } }> }, name: string) =>
     names(s, name).map((p) => (p.command as never as { args: { conversationId: string } }).args.conversationId)
 

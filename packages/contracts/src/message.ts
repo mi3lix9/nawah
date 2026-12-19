@@ -55,6 +55,11 @@ export const Message = Schema.Struct({
   replyTo: Schema.NullOr(ReplyTo),
   /** A forwarded copy's original author ("Forwarded from …"); null when forwarded with the sender hidden. Missing from older servers. */
   forwardedFrom: Schema.optionalKey(Schema.NullOr(MemberId)),
+  /**
+   * Set when the original author's "Forwards" privacy hid the link to their profile from whoever forwarded it:
+   * `forwardedFrom` is then null and this is the name to show ("Forwarded from Ann"), with no link.
+   */
+  forwardedFromName: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** Media, location, contact, poll or to-do list; `body` is then its caption. Null after delete, and from older servers. */
   content: Schema.NullOr(Content).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   mentions: Schema.Array(Mention),

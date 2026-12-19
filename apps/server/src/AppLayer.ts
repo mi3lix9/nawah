@@ -27,6 +27,9 @@ import { InboxService } from "./inbox/InboxService.ts"
 import { MessageService } from "./messages/MessageService.ts"
 import { ThreadService } from "./messages/ThreadService.ts"
 import { AccountPhotos } from "./people/AccountPhotos.ts"
+import { BlocksService } from "./people/BlocksService.ts"
+import { ContactsService } from "./people/ContactsService.ts"
+import { PrivacySettingsService } from "./people/PrivacySettingsService.ts"
 import { PeopleService } from "./people/PeopleService.ts"
 import { ProfileService } from "./people/ProfileService.ts"
 import { BotAccess } from "./permissions/BotAccess.ts"
@@ -45,9 +48,16 @@ const clusterLive = (shardingConfig?: ShardingConfig) =>
     Layer.orDie,
   )
 
-/** Nobody is online when the server starts. */
+/** Nobody is online when the server starts; whoever was is last seen now. */
 const PresenceReset = Layer.effectDiscard(
-  Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) => sql`UPDATE person_status SET presence = 'offline'`),
+  Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
+    Effect.gen(function* () {
+      yield* sql`
+        UPDATE people SET last_seen_at = ${Date.now()}
+        WHERE id IN (SELECT person_id FROM person_status WHERE presence <> 'offline')`
+      yield* sql`UPDATE person_status SET presence = 'offline'`
+    }),
+  ),
 )
 
 /**
@@ -65,7 +75,6 @@ export const makeAppLayer = <E, R>(
 ) => {
   const leaves = Layer.mergeAll(
     LiveEvents.layer,
-    PeopleService.layer,
     InboxService.layer,
     AuthService.layer,
     ConnectorRegistry.layer,
@@ -80,6 +89,9 @@ export const makeAppLayer = <E, R>(
     ThreadService.layer,
     AccountPhotos.layer,
     ProfileService.layer,
+    ContactsService.layer,
+    BlocksService.layer,
+    PrivacySettingsService.layer,
   ).pipe(
     Layer.provideMerge(MediaService.layer),
     Layer.provideMerge(BotService.layer),
@@ -88,6 +100,8 @@ export const makeAppLayer = <E, R>(
     // Reads the Group's roles; announces room changes through the conversations.
     Layer.provideMerge(GroupPermissions.layer),
     Layer.provideMerge(ConversationService.layer),
+    // Tells people what changed about someone, so it needs `LiveEvents`.
+    Layer.provideMerge(PeopleService.layer),
     Layer.provideMerge(leaves),
     // Only need the database, so every service above can ask them.
     Layer.provideMerge(Layer.mergeAll(Privacy.layer, BotAccess.layer, BotRunners.layer)),
