@@ -11,6 +11,7 @@ import {
   tooLongWords,
   type Who,
   whoOf,
+  canIn,
 } from "@nawah/client"
 import type { Message, ReplyTo } from "@nawah/contracts"
 import type { ReactNode } from "react"
@@ -158,6 +159,8 @@ export const Reactions = ({ m, store, act }: { m: Message; store: Store; act: Me
                 ? "bg-[color-mix(in_srgb,currentColor_22%,transparent)] ring-1 ring-current"
                 : "bg-[color-mix(in_srgb,currentColor_10%,transparent)] hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
             )}
+            // Without React a pill only shows who reacted.
+            disabled={!canIn(store, m.conversationId, "React")}
             onClick={() => act.react(m.id, r.emoji, !mine)}
           >
             {r.emoji}

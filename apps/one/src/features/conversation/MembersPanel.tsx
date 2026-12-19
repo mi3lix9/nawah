@@ -2,7 +2,18 @@
 // Bots with their run state), a context menu and a card per member, and the sender card a message's photo or name
 // shows on hover (`hoverSender` / `leaveSender`). Docked beside the messages on a wide screen, over the page on a
 // phone; native has no panel (members live in Group settings).
-import { botDot, botStateWords, customOf, presenceOf, presenceWords, sameId, type Store } from "@nawah/client"
+import {
+  botDot,
+  botStateWords,
+  canActOn,
+  customOf,
+  hoistedBlocks,
+  presenceOf,
+  presenceWords,
+  rolesOf,
+  sameId,
+  type Store,
+} from "@nawah/client"
 import type { BotWithStatus, GroupRole, PersonWithStatus, Presence } from "@nawah/contracts"
 import { One, useWindowSize } from "one"
 import { useLayoutEffect, useState } from "react"
@@ -32,7 +43,9 @@ type MemberRow =
   | { readonly kind: "person"; readonly p: PersonWithStatus; readonly role: GroupRole; readonly presence: Presence }
   | { readonly kind: "bot"; readonly b: BotWithStatus }
 type Section = {
-  readonly key: "admins" | "online" | "away" | "offline" | "bots"
+  readonly key: "admins" | "online" | "away" | "offline" | "bots" | `role:${string}`
+  /** A hoisted role's block: its name (the other keys have their own words). */
+  readonly title?: string
   readonly rows: ReadonlyArray<MemberRow>
 }
 
@@ -59,10 +72,28 @@ const memberSections = (store: Store, conversationId: string): ReadonlyArray<Sec
       presence: presenceOf(store, p),
     }))
     .sort((a, b) => byName(a.p.person.displayName, b.p.person.displayName))
-  const admins = people.filter((r) => r.presence !== "offline" && r.role !== "member")
-  const rest = people.filter((r) => !admins.includes(r))
+  // Roles shown separately get their own blocks (Discord); without any, owner and admins who are here lead.
+  const groupId = view.conversation.groupId
+  const hoisted = groupId
+    ? hoistedBlocks(
+        rolesOf(store, groupId),
+        people
+          .filter((r) => r.presence !== "offline")
+          .map((r) => ({ row: r, roleIds: roles.find((m) => sameId(m.memberId, r.p.person.id))?.roleIds ?? [] })),
+      ).blocks
+    : []
+  const lead: Array<Section> =
+    hoisted.length > 0
+      ? hoisted.map((b) => ({
+          key: `role:${b.role.id}` as const,
+          title: b.role.name,
+          rows: b.members.map((m) => m.row),
+        }))
+      : [{ key: "admins", rows: people.filter((r) => r.presence !== "offline" && r.role !== "member") }]
+  const placed = new Set(lead.flatMap((x) => x.rows))
+  const rest = people.filter((r) => !placed.has(r))
   const sections: Array<Section> = [
-    { key: "admins", rows: admins },
+    ...lead,
     { key: "online", rows: rest.filter((r) => r.presence === "online" || r.presence === "dnd") },
     { key: "away", rows: rest.filter((r) => r.presence === "away") },
     { key: "offline", rows: rest.filter((r) => r.presence === "offline") },
@@ -94,13 +125,9 @@ const memberRow = (store: Store, conversationId: string, id: string): MemberRow 
   return b ? { kind: "bot", b } : null
 }
 
-/** The server's rule: admins remove members, only the owner removes an admin, nobody removes the owner or themselves. */
-const canRemoveMember = (store: Store, groupId: string, memberId: string) => {
-  const view = store.groups[groupId]
-  if (!view || view.me.role === "member" || sameId(memberId, store.me?.person.id)) return false
-  const role = view.members.find((m) => sameId(m.memberId, memberId))?.role
-  return role === "member" || (role === "admin" && view.me.role === "owner")
-}
+/** RemoveMembers, and their top role below mine; never the owner or me (server: GroupService). */
+const canRemoveMember = (store: Store, groupId: string, memberId: string) =>
+  canActOn(store, groupId, memberId, "RemoveMembers")
 
 const idOf = (row: MemberRow) => (row.kind === "person" ? row.p.person.id : row.b.bot.id)
 const nameOf = (row: MemberRow) => (row.kind === "person" ? row.p.person.displayName : row.b.bot.displayName)
@@ -389,9 +416,9 @@ export const MembersPanel = ({ conversationId }: { conversationId: string }) => 
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
           {memberSections(store, room.conversation.id).map((s) => (
-            <section key={s.key} aria-label={t(`members.${s.key}`)}>
+            <section key={s.key} aria-label={s.title ?? t(`members.${s.key as "admins"}`)}>
               <h3 className="px-2 pt-4 pb-1 text-[11px] font-semibold tracking-wide text-[var(--muted)] uppercase">
-                {`${t(`members.${s.key}`)} — ${s.rows.length.toLocaleString()}`}
+                {`${s.title ?? t(`members.${s.key as "admins"}`)} — ${s.rows.length.toLocaleString()}`}
               </h3>
               <ul>
                 {s.rows.map((r) => (

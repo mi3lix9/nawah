@@ -8,6 +8,7 @@ import {
   presenceWords,
   runningTurn,
   sameId,
+  can,
 } from "@nawah/client"
 import { Stack } from "one"
 import { ownTopBar } from "../../app/chrome.ts"
@@ -128,7 +129,7 @@ const IosHeader = ({ view }: { view: ConversationView }) => {
           icon="more"
           onClick={() =>
             openSheet(
-              room && !single && group.me.role !== "member"
+              room && !single && can(group.myPermissions, "ManageRooms")
                 ? { _tag: "RoomSettings", groupId: group.group.id, roomId: room.id, fromGroup: false }
                 : { _tag: "GroupSettings", groupId: group.group.id },
             )

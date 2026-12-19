@@ -1,6 +1,6 @@
 // Port of the bodies in apps/web/src/features/group/sheets.ts (SheetHost frames them): Add people or Bots, Add room,
 // Room settings, Delete room, Remove member, Section settings, Revoke a computer, and a photo full size.
-import { botDot, isRoomName, roomNameInput } from "@nawah/client"
+import { botDot, can, isRoomName, roomNameInput } from "@nawah/client"
 import { One } from "one"
 import { useEffect, useState } from "react"
 import { groupHref, joinHref, navigate, roomHref, useAppRoute } from "../../app/nav.ts"
@@ -67,7 +67,11 @@ export const AddMembers = ({ s }: { s: Of<"AddMembers"> }) => {
   const { store } = useSessionState()
   const toast = useToast()
   const [code, setCode] = useState<string | null>(null)
+  const perms = store.groups[s.groupId]?.myPermissions ?? []
+  const invites = can(perms, "CreateInvites")
+  const bots = can(perms, "AddBots")
   useEffect(() => {
+    if (!invites) return
     let live = true
     session
       .call("groups.createInvite", { groupId: s.groupId as never, expiresInMs: 7 * 86_400_000, maxUses: null })
@@ -89,45 +93,51 @@ export const AddMembers = ({ s }: { s: Of<"AddMembers"> }) => {
     )
   return (
     <div className="flex flex-col gap-4 px-3 pt-3 pb-5">
-      <section aria-label={t("group.invite")}>
-        <h3 className="px-3 pb-1 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">
-          {t("group.invite")}
-        </h3>
-        <div className="rounded-lg bg-[var(--surface)] p-3">
-          <p className="text-sm text-[var(--ink-2)]">{t("invite.anyone")}</p>
-          {code ? (
-            <CommandBox text={`${appOrigin()}${joinHref(code)}`} label={t("me.connectorCommand")} />
-          ) : (
-            <p role="status" className="mt-3 text-sm text-[var(--muted)]">
-              {t("invite.making")}
-            </p>
-          )}
-        </div>
-      </section>
-      <SettingsGroup title={t("group.addBot")}>
-        {store.bots.length === 0 ? <li className="px-3 py-2 text-sm text-[var(--muted)]">{t("addBot.none")}</li> : null}
-        {store.bots.map((b) => (
-          <SettingsRow
-            key={b.bot.id}
-            ariaLabel={b.bot.displayName}
-            lead={<BotAvatar bot={b.bot} size={36} dot={botDot(store, b)} />}
-            label={
-              <span dir="auto" className="font-medium">
-                {b.bot.displayName}
-              </span>
-            }
-            trailing={
-              members.has(b.bot.id) ? (
-                <span className="text-sm text-[var(--muted)]">{t("addBot.here")}</span>
-              ) : (
-                <Button variant="primary" className="h-8" onClick={() => void add(b.bot.id, b.bot.displayName)}>
-                  {t("common.add")}
-                </Button>
-              )
-            }
-          />
-        ))}
-      </SettingsGroup>
+      {invites ? (
+        <section aria-label={t("group.invite")}>
+          <h3 className="px-3 pb-1 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">
+            {t("group.invite")}
+          </h3>
+          <div className="rounded-lg bg-[var(--surface)] p-3">
+            <p className="text-sm text-[var(--ink-2)]">{t("invite.anyone")}</p>
+            {code ? (
+              <CommandBox text={`${appOrigin()}${joinHref(code)}`} label={t("me.connectorCommand")} />
+            ) : (
+              <p role="status" className="mt-3 text-sm text-[var(--muted)]">
+                {t("invite.making")}
+              </p>
+            )}
+          </div>
+        </section>
+      ) : null}
+      {bots ? (
+        <SettingsGroup title={t("group.addBot")}>
+          {store.bots.length === 0 ? (
+            <li className="px-3 py-2 text-sm text-[var(--muted)]">{t("addBot.none")}</li>
+          ) : null}
+          {store.bots.map((b) => (
+            <SettingsRow
+              key={b.bot.id}
+              ariaLabel={b.bot.displayName}
+              lead={<BotAvatar bot={b.bot} size={36} dot={botDot(store, b)} />}
+              label={
+                <span dir="auto" className="font-medium">
+                  {b.bot.displayName}
+                </span>
+              }
+              trailing={
+                members.has(b.bot.id) ? (
+                  <span className="text-sm text-[var(--muted)]">{t("addBot.here")}</span>
+                ) : (
+                  <Button variant="primary" className="h-8" onClick={() => void add(b.bot.id, b.bot.displayName)}>
+                    {t("common.add")}
+                  </Button>
+                )
+              }
+            />
+          ))}
+        </SettingsGroup>
+      ) : null}
     </div>
   )
 }

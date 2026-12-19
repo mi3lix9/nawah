@@ -1,14 +1,14 @@
 // The composer's paperclip. Phones (and narrow windows) get the attach sheet; desktop a popover with the same tabs,
 // where Gallery, File and Audio open the system picker and the rest open their form. Picked, dropped or pasted
 // files go through the preview before they are sent.
-import { ATTACH_TABS, type AttachTab } from "@nawah/client"
+import { allowedAttachTabs, type AttachTab } from "@nawah/client"
 import type { NewContent } from "@nawah/contracts"
 import { useWindowSize } from "one"
 import { useState } from "react"
 import { t } from "../../../i18n.ts"
-import { useSession } from "../../../session/provider.tsx"
+import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { Icon, IconButton, Layer, Popover, Sheet, useToast } from "../../../ui/index.ts"
-import { sendContent } from "../composer/send.ts"
+import { draftTarget, sendContent } from "../composer/send.ts"
 import { ContactForm, LocationForm, PollForm, TodoForm } from "./AttachForms.tsx"
 import { AttachSheet, TAB_ICON } from "./AttachSheet.tsx"
 import { useFileDrop } from "./drop"
@@ -21,7 +21,11 @@ type FormTab = keyof typeof FORMS
 
 export const Attach = ({ draftKey, drop }: { draftKey: string; drop: boolean }) => {
   const session = useSession()
+  const { store } = useSessionState()
   const toast = useToast()
+  const target = draftTarget(store, draftKey)
+  const tabs = target ? allowedAttachTabs(store, target.conversationId) : []
+  const media = tabs.includes("gallery")
   const wide = useWindowSize().width >= 768
   const phone = process.env.ONE_PLATFORM !== "web" || !wide
   const [sheet, setSheet] = useState(false)
@@ -30,7 +34,7 @@ export const Attach = ({ draftKey, drop }: { draftKey: string; drop: boolean }) 
   const [files, setFiles] = useState<ReadonlyArray<Picked>>([])
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : t("common.error"))
 
-  const dragging = useFileDrop(drop, (f) => setFiles((x) => [...x, ...f]))
+  const dragging = useFileDrop(drop && media, (f) => setFiles((x) => [...x, ...f]))
   const sendFiles = (picked: ReadonlyArray<Picked>, caption: string) => {
     if (picked.length > 0) sendContent(session, draftKey, { files: picked }, caption, toast)
     setFiles([])
@@ -81,7 +85,7 @@ export const Attach = ({ draftKey, drop }: { draftKey: string; drop: boolean }) 
           className="w-56 p-1"
         >
           <ul role="menu" aria-label={t("attach.tabs")} className="flex flex-col">
-            {ATTACH_TABS.map((tab) => (
+            {tabs.map((tab) => (
               <li key={tab}>
                 <button
                   type="button"
@@ -108,6 +112,7 @@ export const Attach = ({ draftKey, drop }: { draftKey: string; drop: boolean }) 
             setFiles(f)
           }}
           onSendContent={send}
+          tabs={tabs}
         />
       ) : null}
       {FormView ? (

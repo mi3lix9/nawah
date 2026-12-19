@@ -6,6 +6,7 @@ import {
   assignableRoles,
   canActOn,
   groupMentionCandidates,
+  groupMentionHandles,
   hoistedBlocks,
   knownName,
   overwriteState,
@@ -168,4 +169,17 @@ describe("knownName", () => {
       assert.isNull(knownName(store, "p_nobody"))
     }),
   )
+})
+
+describe("groupMentionHandles", () => {
+  it("names @everyone, @room and roles as the parser's handles", () => {
+    const roles = [{ name: "Mods" }, { name: "Core team" }, { name: "@everyone" }]
+    assert.deepStrictEqual([...groupMentionHandles("hi @everyone and @mods, @Core team: see @room", roles)].sort(), [
+      "core",
+      "everyone",
+      "mods",
+      "room",
+    ])
+    assert.strictEqual(groupMentionHandles("mail a@mods.com", roles).size, 0)
+  })
 })

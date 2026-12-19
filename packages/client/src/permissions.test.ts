@@ -3,7 +3,7 @@ import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { FakeDb } from "./fake/db.ts"
 import { applyLive } from "./live.ts"
-import { can, myGroupPermissions, myRoomPermissions } from "./permissions.ts"
+import { allowedAttachTabs, can, canIn, myGroupPermissions, myRoomPermissions } from "./permissions.ts"
 import { emptyStore, type Store } from "./store.ts"
 
 const T0 = 1_760_000_000_000
@@ -84,6 +84,47 @@ describe("applyLive", () => {
       assert.deepStrictEqual(myRoomPermissions(next, "r_new"), view.myPermissions)
       // The ones it already had keep theirs.
       assert.deepStrictEqual(myRoomPermissions(next, view.rooms[0]!.room.id), view.rooms[0]!.myPermissions)
+    }),
+  )
+})
+
+describe("canIn", () => {
+  it.effect("reads the room's set for its conversation, and allows everything in a Chat", () =>
+    Effect.sync(() => {
+      const { store } = storeOf("g_team")
+      const room = store.groups["g_team"]!.rooms[0]!
+      const denied: Store = {
+        ...store,
+        groups: {
+          g_team: {
+            ...store.groups["g_team"]!,
+            rooms: [{ ...room, myPermissions: ["ViewRoom"] }, ...store.groups["g_team"]!.rooms.slice(1)],
+          },
+        },
+      }
+      assert.isTrue(canIn(denied, room.room.conversationId, "ViewRoom"))
+      assert.isFalse(canIn(denied, room.room.conversationId, "SendMessages"))
+      assert.isTrue(canIn(denied, "c_some_chat", "SendMessages"))
+    }),
+  )
+})
+
+describe("allowedAttachTabs", () => {
+  it.effect("drops media without AttachMedia and polls without CreatePolls", () =>
+    Effect.sync(() => {
+      const { store } = storeOf("g_team")
+      const room = store.groups["g_team"]!.rooms[0]!
+      const only = (perms: ReadonlyArray<string>): Store => ({
+        ...store,
+        groups: { g_team: { ...store.groups["g_team"]!, rooms: [{ ...room, myPermissions: perms }] } },
+      })
+      assert.deepStrictEqual(allowedAttachTabs(only(["ViewRoom"]), room.room.conversationId), ["location", "contact"])
+      assert.deepStrictEqual(allowedAttachTabs(only(["CreatePolls"]), room.room.conversationId), [
+        "location",
+        "poll",
+        "todo",
+        "contact",
+      ])
     }),
   )
 })

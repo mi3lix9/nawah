@@ -2,6 +2,7 @@
 // server decides what is allowed; these only keep what it answered, and say where I stand in the hierarchy so a
 // control can be hidden before the call (`can` and the `my…Permissions` selectors do the rest).
 import type { GroupBan, GroupMember, Overwrite, OverwriteScope, Permission, Role } from "@nawah/contracts"
+import { findGroupMentionTokens } from "@nawah/contracts"
 import { can, myRoomPermissions } from "./permissions.ts"
 import type { GroupView, Store } from "./store.ts"
 
@@ -220,7 +221,7 @@ export const withOverwriteState = (
  * The member list's blocks: each member under their highest role that is shown separately (`hoist`), the rest in
  * `rest`. Blocks follow the roles, highest first; empty blocks are left out.
  */
-export const hoistedBlocks = <M extends Pick<GroupMember, "memberId" | "roleIds">>(
+export const hoistedBlocks = <M extends { readonly roleIds: ReadonlyArray<string> }>(
   roles: ReadonlyArray<Role>,
   members: ReadonlyArray<M>,
 ): { blocks: ReadonlyArray<{ role: Role; members: ReadonlyArray<M> }>; rest: ReadonlyArray<M> } => {
@@ -278,3 +279,16 @@ export const knownName = (store: Store, memberId: string): string | null => {
   }
   return null
 }
+
+/**
+ * The `@word`s of a body that name the Group (`@everyone`, `@room`, a role), lowercased as the Markdown parser gives
+ * mention handles, so the renderer highlights them like a person's mention. A role name with spaces is matched whole
+ * (`findGroupMentionTokens`), and its first word is what gets highlighted.
+ */
+export const groupMentionHandles = (body: string, roles: ReadonlyArray<Pick<Role, "name">>): ReadonlySet<string> =>
+  new Set(
+    findGroupMentionTokens(
+      body,
+      roles.map((r) => r.name),
+    ).map((tok) => (tok.roleName ?? tok.kind).split(/\s+/)[0]!.toLowerCase()),
+  )
