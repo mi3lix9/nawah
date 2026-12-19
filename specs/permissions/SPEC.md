@@ -124,7 +124,7 @@ The Group settings tabs are General · Members · **Roles** · Bans · Invites.
 | `search` | everybody | `people.search` leaves them out, except for an exact handle match by a contact |
 | `forwards` | everybody | `Forwarded from` shows only the name, with no link to the profile |
 
-A rule is resolved in this order: `deny` wins, then `allow`, then `base`. `contacts` means the viewer is in the person's contacts. The owner of a Bot is never hidden from people who use it.
+A rule is resolved in this order: `deny` wins, then `allow`, then `base`. `contacts` means the viewer is in the person's contacts. One exemption, for `photo` only: after `deny`, the owner of a Bot is visible to a viewer whose Bot level for one of the owner's Bots is at least `user`. Every other key follows the rule, and a block still wins.
 
 - `Status` gains `lastSeen: { at: Millis } | { approx: "recently" | "week" | "month" | "long-ago" } | null` (default `null`). The `Presence` entity stores `last_seen_at` when someone goes offline.
 - **Presence fan-out per viewer.** `PeopleService.audience` returns viewers grouped by what they may see: `full` or `rounded`. `PresenceChanged` is published once per group, never once per viewer. A test caps the number of queries at 2 for every presence change.
