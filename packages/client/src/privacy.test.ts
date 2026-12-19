@@ -71,8 +71,8 @@ describe("privacy rules", () => {
   it("adding to one list takes people out of the other; no duplicates", () => {
     const r = withExceptions(rule({ deny: ["p_a" as never] }), "allow", ["p_a", "p_b"])
     assert.deepStrictEqual(r, rule({ allow: ["p_a" as never, "p_b" as never], deny: [] }))
-    assert.deepStrictEqual(withExceptions(r, "allow", ["p_b"]).allow, ["p_a", "p_b"])
-    assert.deepStrictEqual(withoutException(r, "allow", "p_a").allow, ["p_b"])
+    assert.deepStrictEqual(withExceptions(r, "allow", ["p_b"]).allow, ["p_a", "p_b"] as ReadonlyArray<string>)
+    assert.deepStrictEqual(withoutException(r, "allow", "p_a").allow, ["p_b"] as ReadonlyArray<string>)
   })
 })
 

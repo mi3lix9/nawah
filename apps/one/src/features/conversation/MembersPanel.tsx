@@ -2,16 +2,7 @@
 // Bots with their run state), a context menu and a card per member, and the sender card a message's photo or name
 // shows on hover (`hoverSender` / `leaveSender`). Docked beside the messages on a wide screen, over the page on a
 // phone; native has no panel (members live in Group settings).
-import {
-  botDot,
-  botStateWords,
-  customOf,
-  presenceOf,
-  sameId,
-  shownName,
-  statusWords,
-  type Store,
-} from "@nawah/client"
+import { botDot, botStateWords, customOf, presenceOf, sameId, shownName, statusWords, type Store } from "@nawah/client"
 import type { BotWithStatus, GroupRole, PersonWithStatus, Presence } from "@nawah/contracts"
 import { One, useWindowSize } from "one"
 import { useLayoutEffect, useState } from "react"

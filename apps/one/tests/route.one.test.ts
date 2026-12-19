@@ -1,12 +1,5 @@
 import { expect, test } from "one/test"
-import {
-  conversationHref,
-  parseRoute,
-  privacyKeyOf,
-  roomHref,
-  settingsRoute,
-  underSecurity,
-} from "../src/app/route.ts"
+import { conversationHref, parseRoute, privacyKeyOf, roomHref, settingsRoute, underSecurity } from "../src/app/route.ts"
 
 test("parseRoute reads the web's URLs", () => {
   expect(parseRoute("/")).toEqual({ _tag: "Home" })
