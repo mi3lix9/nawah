@@ -278,6 +278,43 @@ describe("Bots", () => {
     expect(threadStop(mine, undefined, [{ ...streaming, streaming: false }])).toBeNull()
   })
 
+  it("approvalCard: a turn on the asker's own computer is theirs; others wait for the asker", () => {
+    const root = msg({ id: "m1", seq: 1, authorId: "p_sara" as never })
+    const card = msg({
+      id: "a2",
+      seq: 3,
+      kind: "approval",
+      authorId: "b_atlas" as never,
+      ref: "ap2",
+      body: "Needs approval",
+      threadRootId: "m1" as never,
+    })
+    const shared = { ...bot("p_me"), bot: { ...bot("p_me").bot, runsOn: "user-then-owner" } } as never
+    const room = {
+      ...(botChat("p_me") as object),
+      members: { people: [me, sara], bots: [shared], guests: [] },
+    } as never
+    const approval = { id: "ap2", botId: "b_atlas", tool: "Bash", summary: "run", state: "pending" } as never
+    // Sara runs it on her computer: she decides.
+    const asker = {
+      ...base,
+      me: sara,
+      conversations: { c1: room },
+      messages: { c1: [root] },
+      approvals: { ap2: approval },
+      runners: { b_atlas: { botId: "b_atlas" } as never },
+    }
+    expect(approvalCard(asker, card).action).toMatchObject({ kind: "decide", approvalId: "ap2" })
+    // The owner, without the approval, sees it waits for Sara.
+    const owner = { ...base, bots: [shared], conversations: { c1: room }, messages: { c1: [root] } }
+    expect(
+      approvalCard({ ...owner, me: { ...me, person: { ...me.person, id: "p_other" } } as never }, card).action,
+    ).toMatchObject({
+      kind: "waiting",
+      words: "Waiting for Sara",
+    })
+  })
+
   it("approvalCard: the owner decides, everyone else waits for the owner", () => {
     const card = msg({
       id: "a1",

@@ -1,4 +1,5 @@
 import { botDot, botStateWords, type GroupView, presenceOf, presenceWords, type Store } from "@nawah/client"
+import { BotChatOpener } from "../bot/access.tsx"
 import type { ConversationMembers, GroupRole } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useState } from "react"
@@ -128,22 +129,24 @@ export const MembersTab = ({
           {bots.map((b, i) => (
             <Animated.View key={b.bot.id} entering={FadeIn} exiting={FadeOut} layout={LinearTransition}>
               {i > 0 ? <Divider /> : null}
-              <Member
-                lead={
-                  <MemberAvatar
-                    member={b.bot}
-                    name={b.bot.displayName}
-                    color="#4f46e5"
-                    bot
-                    size={36}
-                    dot={botDot(store, b)}
-                  />
-                }
-                name={b.bot.displayName}
-                badge
-                sub={`@${b.bot.handle} · ${botStateWords(b.status.state, b.status.detail)}`}
-                role={roleOf(b.bot.id)}
-              />
+              <BotChatOpener bot={b.bot}>
+                <Member
+                  lead={
+                    <MemberAvatar
+                      member={b.bot}
+                      name={b.bot.displayName}
+                      color="#4f46e5"
+                      bot
+                      size={36}
+                      dot={botDot(store, b)}
+                    />
+                  }
+                  name={b.bot.displayName}
+                  badge
+                  sub={`@${b.bot.handle} · ${botStateWords(b.status.state, b.status.detail)}`}
+                  role={roleOf(b.bot.id)}
+                />
+              </BotChatOpener>
             </Animated.View>
           ))}
         </Group>
