@@ -143,6 +143,33 @@ describe("Group settings members", () => {
     )
     expect(memberSections({ people: [], bots: [], guests: [] }, roles, () => "online")).toEqual([])
   })
+
+  it("puts here members under their highest role shown separately, before Online", () => {
+    const hoist = (id: string, position: number) =>
+      ({
+        id,
+        groupId: "g_1",
+        name: id,
+        color: null,
+        position,
+        permissions: [],
+        mentionable: false,
+        hoist: true,
+        everyone: false,
+      }) as never
+    const withRoles = roles.map((m) => (m.memberId === "p_sara" ? { ...m, roleIds: ["ro_mods"] } : m))
+    const presence = { p_owner: "offline", p_admin: "dnd", p_sara: "dnd" } as const
+    const sections = memberSections(
+      members,
+      withRoles as never,
+      (p) => presence[p.person.id as keyof typeof presence],
+      [hoist("ro_mods", 2)],
+    )
+    expect(sections[0]).toMatchObject({ key: "role:ro_mods", title: "ro_mods" })
+    expect(sections[0]!.rows.map((r) => (r.kind === "person" ? r.p.person.id : ""))).toEqual(["p_sara"])
+    // No Admins block once roles are shown separately; the admin who is here is Online.
+    expect(sections.map((s) => s.key)).not.toContain("admins")
+  })
 })
 
 describe("the Rooms tab", () => {

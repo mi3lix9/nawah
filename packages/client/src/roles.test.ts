@@ -2,11 +2,13 @@ import { assert, describe, it } from "@effect/vitest"
 import { PERMISSIONS, type Role } from "@nawah/contracts"
 import { Effect } from "effect"
 import { FakeDb } from "./fake/db.ts"
+import { parseMarkdown } from "./markdown.ts"
 import {
   assignableRoles,
   canActOn,
   groupMentionCandidates,
   groupMentionHandles,
+  groupMentionNames,
   hoistedBlocks,
   knownName,
   overwriteState,
@@ -174,11 +176,43 @@ describe("groupMentionHandles", () => {
   it("names @everyone, @room and roles as the parser's handles", () => {
     const roles = [{ name: "Mods" }, { name: "Core team" }, { name: "@everyone" }]
     assert.deepStrictEqual([...groupMentionHandles("hi @everyone and @mods, @Core team: see @room", roles)].sort(), [
-      "core",
+      "core team",
       "everyone",
       "mods",
       "room",
     ])
     assert.strictEqual(groupMentionHandles("mail a@mods.com", roles).size, 0)
+  })
+})
+
+describe("parseMarkdown with Group names", () => {
+  it("reads a role name with spaces as one mention, shown as written", () => {
+    const names = groupMentionNames([
+      { name: "@everyone", everyone: true },
+      { name: "Core team", everyone: false },
+      { name: "Core", everyone: false },
+    ])
+    const [p] = parseMarkdown("ping @core Team and @Core, then @everyone; not a@core team or @core teams", names)
+    const mentions = (p as { children: ReadonlyArray<{ type: string; handle?: string; text?: string }> }).children
+      .filter((i) => i.type === "mention")
+      .map((i) => [i.handle, i.text])
+    assert.deepStrictEqual(mentions, [
+      ["core team", "core Team"],
+      ["core", "Core"],
+      ["everyone", "everyone"],
+      // "@core teams": "Core team" doesn't end there, so the shorter "Core" matches.
+      ["core", "core"],
+    ])
+    // The highlight set agrees with the parser's handles.
+    assert.isTrue(groupMentionHandles("hi @Core team", [{ name: "Core team" }]).has("core team"))
+  })
+
+  it("leaves bodies alone without names", () => {
+    const [p] = parseMarkdown("hi @core team")
+    const kids = (p as { children: ReadonlyArray<{ type: string; handle?: string }> }).children
+    assert.deepStrictEqual(
+      kids.filter((i) => i.type === "mention").map((i) => i.handle),
+      ["core"],
+    )
   })
 })

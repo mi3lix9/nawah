@@ -28,8 +28,9 @@ import { GestureDetector, usePanGesture } from "react-native-gesture-handler"
 import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated"
 import { scheduleOnRN } from "react-native-worklets"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
-import { confirmDestructive, tick } from "../../components/feel.ts"
-import { Sheet } from "../../components/sheet.tsx"
+import { tick } from "../../components/feel.ts"
+import { confirm } from "../../components/confirm.tsx"
+import { Menu } from "../../components/menu.tsx"
 import { toastError } from "../../components/toast.tsx"
 import { Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
@@ -118,41 +119,8 @@ const Muted = ({ children }: { children: string }) => {
   return <Text style={[s.sub, s.pad, { color: c.muted }]}>{children}</Text>
 }
 
-/** A list to pick from, in a bottom sheet: each item a row. */
-const PickSheet = (p: {
-  open: boolean
-  onClose: () => void
-  title: string
-  items: ReadonlyArray<{ key: string; label: string; danger?: boolean; icon?: Parameters<typeof Icon>[0]["name"] }>
-  onPick: (key: string) => void
-}) => {
-  const c = useColors()
-  return (
-    <Sheet open={p.open} onClose={p.onClose}>
-      <View style={s.sheet}>
-        <Text accessibilityRole="header" style={[s.sheetTitle, { color: c.ink }]}>
-          {p.title}
-        </Text>
-        <ScrollView style={{ maxHeight: 420 }}>
-          {p.items.map((x) => (
-            <Pressable
-              key={x.key}
-              accessibilityRole="button"
-              onPress={() => (p.onClose(), p.onPick(x.key))}
-              android_ripple={{ color: c.hover }}
-              style={s.sheetRow}
-            >
-              {x.icon ? <Icon name={x.icon} size={16} color={x.danger ? c.danger : c.muted} /> : null}
-              <Text numberOfLines={1} style={[s.label, { color: x.danger ? c.danger : c.ink }]}>
-                {x.label}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
-      </View>
-    </Sheet>
-  )
-}
+/** A list to pick from: the drawn menu. */
+const PickSheet = Menu
 
 // ---- actions --------------------------------------------------------------------------------------------------
 
@@ -245,7 +213,7 @@ export const useMemberRoles = (view: GroupView, memberId: string, name: string) 
   ]
   const pick = (key: string) => {
     if (key === "remove")
-      confirmDestructive({
+      confirm({
         title: t("perm.remove"),
         body: name,
         action: t("perm.remove"),
@@ -255,7 +223,7 @@ export const useMemberRoles = (view: GroupView, memberId: string, name: string) 
             .catch(toastError),
       })
     else if (key === "ban")
-      confirmDestructive({
+      confirm({
         title: t("perm.banTitle", { name }),
         body: t("perm.banSub"),
         action: t("perm.ban"),
@@ -609,7 +577,7 @@ const RolePage = ({
             danger
             label={t("perm.deleteRole")}
             onPress={() =>
-              confirmDestructive({
+              confirm({
                 title: t("perm.deleteRoleTitle", { name: role.name }),
                 body: t("perm.deleteRoleSub"),
                 action: t("perm.deleteRole"),
@@ -802,7 +770,7 @@ export const GeneralTab = ({ view, members }: { view: GroupView; members: Conver
   const candidates = (members?.people ?? []).filter((p) => p.person.id !== view.group.ownerId)
   const transfer = (personId: string) => {
     const name = candidates.find((p) => p.person.id === personId)?.person.displayName ?? ""
-    confirmDestructive({
+    confirm({
       title: t("perm.transferTitle", { name }),
       body: t("perm.transferHint"),
       action: t("perm.transferConfirm"),

@@ -22,6 +22,7 @@ import {
   timeLabel,
   type Who,
   whoOf,
+  groupMentionNames,
 } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { nameColor } from "@nawah/ui/theme"
@@ -75,6 +76,12 @@ const runs = (a: Message, b: Message) =>
   b.kind === "text"
 
 /** Steps show folded under their reply, closed approvals and gone deletions not at all. */
+/** The Group names a room's message may mention (none in a Chat), for `parseMarkdown`. */
+const bodyNames = (store: Store, m: { readonly conversationId: string }): ReadonlyArray<string> => {
+  const groupId = store.conversations[m.conversationId]?.conversation.groupId
+  return groupId ? groupMentionNames(rolesOf(store, groupId)) : []
+}
+
 /** Handles to highlight: people and Bots the server resolved, then @everyone, @room and the Group's roles. */
 const bodyMentions = (store: Store, m: Message): ReadonlySet<string> => {
   const people = mentionedHandles(m.body, m.mentions)
@@ -222,7 +229,7 @@ export const MessageRow = (p: MessageRowProps) => {
         <span className="flex-1" />
       ) : (
         <div className="flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
-          <Markdown blocks={parseMarkdown(m.body)} mentioned={bodyMentions(store, m)} />
+          <Markdown blocks={parseMarkdown(m.body, bodyNames(store, m))} mentioned={bodyMentions(store, m)} />
         </div>
       )
     // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
