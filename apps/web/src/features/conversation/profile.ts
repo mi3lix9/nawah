@@ -1,5 +1,6 @@
 // A person's or Bot's profile, as in chat apps: big photo, name and presence, actions, details, Groups in common.
-import { sameId } from "@nawah/client"
+import { mayOpenBotChat, mayRunOnMyComputer, sameId } from "@nawah/client"
+import { RunnerCard } from "../bot/access.ts"
 import { BotBadge, Icon, type IconName, intlTag } from "@nawah/ui"
 import type { View } from "effect/ui"
 import type { Html } from "effect/ui/html"
@@ -50,7 +51,7 @@ export const ProfileView = (h: H, model: Model, id: string) => {
     ? sameId(person.person.id, me)
       ? null
       : Message.ClickedOpenChat({ personId: person.person.id })
-    : sameId(bot!.bot.ownerId, me)
+    : mayOpenBotChat(bot!.bot, me)
       ? Message.ClickedOpenBotChat({ botId: bot!.bot.id })
       : null
   const owner = bot ? memberRow(model, bot.bot.ownerId) : null
@@ -91,7 +92,14 @@ export const ProfileView = (h: H, model: Model, id: string) => {
       h.div
         .class("flex justify-center gap-2")
         .children(
-          message ? Action(h, "chat", t("members.message"), message) : null,
+          message
+            ? Action(
+                h,
+                "chat",
+                bot && !sameId(bot.bot.ownerId, me) ? t("botProfile.openChat") : t("members.message"),
+                message,
+              )
+            : null,
           Action(h, "copy", t("profile.copy"), Message.ClickedCopy({ text: `@${subject.handle}` })),
         ),
       h.div
@@ -110,6 +118,7 @@ export const ProfileView = (h: H, model: Model, id: string) => {
               )
             : null,
         ),
+      bot && mayRunOnMyComputer(bot.bot, me) ? h.div.class("mx-4").children(RunnerCard(h, model, bot.bot)) : null,
       common.length > 0
         ? h.section
             .attr("aria-label", t("profile.groups"))

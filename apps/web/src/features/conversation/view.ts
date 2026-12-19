@@ -1,3 +1,5 @@
+import { BotChatRunner, RequestNotice, RunnerSetupNotice } from "../bot/access.ts"
+import { RUNNER_SETUP_REF } from "@nawah/client"
 import { type Message as ChatMessage, type ReplyTo } from "@nawah/contracts"
 import {
   BotBadge,
@@ -958,6 +960,14 @@ export const DayDivider = (h: H, key: string, label: string) =>
     h.span.class("h-px flex-1 bg-[var(--rule)]"),
   )
 
+/** A message's Bot, as a member of a loaded conversation or one of mine. */
+const botOfAuthor = (model: Model, id: string) =>
+  model.store.bots.find((b) => b.bot.id === id)?.bot ??
+  Object.values(model.store.conversations)
+    .flatMap((c) => c.members.bots)
+    .find((b) => b.bot.id === id)?.bot ??
+  null
+
 /** Day dividers, the "N new messages" divider and author grouping (same author, within 5 minutes, plain messages). */
 export const MessageList = (
   h: H,
@@ -988,6 +998,11 @@ export const MessageList = (
             h.span.class("h-px flex-1 bg-[var(--rule-strong)]"),
           ),
       ]
+    // Someone asked to use a Bot: a compact system row (its owner answers in it).
+    if (m.kind === "bot-request") return [RequestNotice(h, model, m)]
+    // "Set up @bot on your computer to use it", with the button that opens the card.
+    if (m.kind === "system" && m.ref === RUNNER_SETUP_REF)
+      return [RunnerSetupNotice(h, model, m, botOfAuthor(model, m.authorId))]
     const above = prev ?? (i === 0 ? o.after : undefined)
     const newDay = !above || !sameDay(above.createdAt, m.createdAt)
     const next = shown[i + 1]
@@ -1450,6 +1465,7 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
           : null,
         activeSelection(model)?.pane === "main" ? SelectBar(h, model, true) : ConversationHeader(h, model, view),
         bot ? NeedsYouStrip(h, model, bot) : null,
+        bot ? BotChatRunner(h, model, bot.bot) : null,
         // column-reverse keeps the newest message in view as more arrive; "none" leaves the plain background.
         h.div
           .attr("data-wallpaper", "")

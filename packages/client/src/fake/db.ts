@@ -2041,6 +2041,11 @@ export class FakeDb {
     }
     this.requests[at] = next
     if (answer === "always") this.setGrant(current.botId, "person", current.personId, "user")
+    // Like the server: the notice under the asker's message says how it ended.
+    for (const list of this.messages.values())
+      for (const m of list)
+        if (m.kind === "bot-request" && m.ref === requestId)
+          this.replace({ ...m, body: answer === "decline" ? "Declined" : "Allowed" })
     for (const item of this.inbox)
       if (item.requestId === requestId && item.readAt === null) Object.assign(item, { readAt: this.now() })
     return next

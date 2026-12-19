@@ -172,6 +172,20 @@ export const emptyAuth: AuthForm = {
 export const GroupTab = Schema.Literals(["members", "rooms"])
 export type GroupTab = typeof GroupTab.Type
 
+/** Bot settings tabs; General is the default. */
+export const BotTab = Schema.Literals(["general", "recipe", "access", "activity"])
+export type BotTab = typeof BotTab.Type
+
+/** "Run on my computer" for one Bot: the choices before they are saved. `projectId` "" is the Bot's own folder, `model` "" its model. */
+export const RunnerDraft = Schema.Struct({
+  botId: Schema.String,
+  connectorId: Schema.String,
+  projectId: Schema.String,
+  model: Schema.String,
+  runtimeMode: RuntimeMode,
+})
+export type RunnerDraft = typeof RunnerDraft.Type
+
 export const Sheet = UiSchema.TaggedEnum({
   /** One place to add people (an invite link) and Bots. */
   AddMembers: { groupId: Schema.String, invite: Schema.NullOr(Invite) },
@@ -226,6 +240,16 @@ export const Sheet = UiSchema.TaggedEnum({
     guestAccess: GuestAccess,
     runtimeMode: RuntimeMode,
     model: Schema.NullOr(ModelSelection),
+    /** The open tab (General when absent). */
+    tab: Schema.optionalKey(BotTab),
+    /** The recipe being edited on the Recipe tab. */
+    soul: Schema.optionalKey(Schema.String),
+    instructions: Schema.optionalKey(Schema.String),
+    /** The Access tab's person and Group search: its text and the people found for it. */
+    grantQuery: Schema.optionalKey(Schema.String),
+    grantPeople: Schema.optionalKey(Schema.Array(PersonWithStatus)),
+    /** The last Activity page came back short: nothing older to load. */
+    activityEnd: Schema.optionalKey(Schema.Boolean),
   },
   ConfirmRevoke: { connectorId: Schema.String, name: Schema.String },
   /** Set a status: the draft is `ui.status`. */
@@ -406,14 +430,21 @@ export const Ui = Schema.Struct({
   /** The last photo upload that failed: mine (`botId: null`) or a Bot's; shown inline next to it. */
   photoError: Schema.NullOr(Schema.Struct({ botId: Schema.NullOr(Schema.String), reason: Schema.String })),
   bot: Schema.Struct({
+    /** The template it started from; "" while the picker shows. */
+    template: Schema.String,
     connectorId: Schema.String,
     projectId: Schema.String,
     handle: Schema.String,
     displayName: Schema.String,
     replyIn: ReplyIn,
+    chatMode: ChatMode,
+    soul: Schema.String,
+    instructions: Schema.String,
     runtimeMode: RuntimeMode,
     model: Schema.NullOr(ModelSelection),
   }),
+  /** The open "Run on my computer" card's choices, null while none is open. */
+  runner: Schema.NullOr(RunnerDraft),
   /** Owner's unsent answers: approvalId → questionId → picked option values and free text. */
   answering: Schema.Record(
     Schema.String,
@@ -471,6 +502,9 @@ export const Busy = {
   removeMember: "remove-member",
   saveSection: "save-section",
   createBot: "create-bot",
+  saveRecipe: "save-recipe",
+  saveRunner: "save-runner",
+  answer: (requestId: string) => `answer:${requestId}`,
   join: "join",
   saveProfile: "save-profile",
   changePassword: "change-password",
@@ -585,14 +619,19 @@ export const initialUi = (
   photos: {},
   photoError: null,
   bot: {
+    template: "",
     connectorId: "",
     projectId: "",
     handle: "",
     displayName: "",
     replyIn: "mention",
+    chatMode: "threads",
+    soul: "",
+    instructions: "",
     runtimeMode: "auto",
     model: null,
   },
+  runner: null,
   answering: {},
   join: { preview: null, error: null },
   missing: null,

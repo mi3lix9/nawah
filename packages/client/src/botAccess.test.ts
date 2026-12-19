@@ -3,6 +3,7 @@ import { BOT_TEMPLATES, type BotActivityItem, type BotRequest } from "@nawah/con
 import { Effect } from "effect"
 import {
   activityMinutes,
+  activityState,
   answerRequest,
   mayOpenBotChat,
   mayRunOnMyComputer,
@@ -29,6 +30,7 @@ import {
   setRunner,
 } from "./botAccess.ts"
 import { applyLive } from "./live.ts"
+import { unknownApprovals } from "./select.ts"
 import { layerFake } from "./fake/backend.ts"
 import { FakeDb } from "./fake/db.ts"
 import { NawahClient } from "./NawahClient.ts"
@@ -348,6 +350,10 @@ describe("Bot access in the client", () => {
     assert.strictEqual(requestNoticeState("Allowed"), "allowed")
     assert.strictEqual(requestNoticeState("Declined"), "declined")
     assert.strictEqual(requestNoticeState("Request expired"), "expired")
+    assert.deepStrictEqual(
+      ["done", "interrupted", "stopped", "awaiting-approval", "running", "queued"].map(activityState),
+      ["done", "failed", "stopped", "waiting", "running", "running"],
+    )
   })
 
   it("Run on my computer and Bot Chats follow the owner's choices", () => {
@@ -360,5 +366,14 @@ describe("Bot access in the client", () => {
     assert.isTrue(mayOpenBotChat(mine, db.meId))
     assert.isFalse(mayOpenBotChat({ ...theirs, chatAccess: "owner" }, db.meId))
     assert.isTrue(mayOpenBotChat({ ...theirs, chatAccess: "granted" }, db.meId))
+  })
+
+  it("approvals of a Bot I run on my computer load like my own Bots'", () => {
+    const card = { id: "m_1", kind: "approval", ref: "a_1", authorId: "b_theirs" } as unknown as Parameters<
+      typeof unknownApprovals
+    >[1][number]
+    assert.deepStrictEqual(unknownApprovals(emptyStore, [card]), [])
+    const running = withRunner(emptyStore, "b_theirs", { botId: "b_theirs" } as never)
+    assert.deepStrictEqual(unknownApprovals(running, [card]), ["a_1"])
   })
 })

@@ -260,3 +260,19 @@ export const activityMinutes = (item: BotActivityItem): number | null =>
 
 /** The order the level pickers list levels in. */
 export const GRANT_LEVELS: ReadonlyArray<GrantLevel> = ["trusted", "user", "blocked"]
+
+/** An Activity turn's state, as one of the words the list shows (the server's turn states are finer). */
+export type ActivityState = "done" | "failed" | "stopped" | "waiting" | "running"
+export const activityState = (state: string): ActivityState =>
+  state === "done" || state === "completed"
+    ? "done"
+    : state === "failed" || state === "interrupted"
+      ? "failed"
+      : state === "stopped"
+        ? "stopped"
+        : state === "awaiting-approval"
+          ? "waiting"
+          : "running"
+
+/** A T3 thread on the owner's own computer, in T3's local web app (its default port). */
+export const t3ThreadUrl = (t3ThreadId: string) => `http://localhost:3773/${encodeURIComponent(t3ThreadId)}`

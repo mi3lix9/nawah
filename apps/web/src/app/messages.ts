@@ -3,6 +3,13 @@ import {
   ApprovalDecision,
   ApprovalRule,
   Bot,
+  BotActivityItem,
+  BotGrant,
+  BotRequest,
+  BotRunner,
+  GrantLevel,
+  GrantSubjectKind,
+  RequestAnswer,
   BotWithStatus,
   Connector,
   ConnectorLink,
@@ -33,7 +40,7 @@ import { UiSchema } from "effect/ui"
 import { NawahTheme, Wallpaper } from "@nawah/ui/theme"
 import { ATTACH_TABS, ConversationView, GroupView } from "@nawah/client"
 import { AppRoute } from "./route.ts"
-import { ClearAfter, GroupTab, LocalePref, NewKind, Picked, Theme } from "./model.ts"
+import { BotTab, ClearAfter, GroupTab, LocalePref, NewKind, Picked, Theme } from "./model.ts"
 
 const Format = Schema.Literals(["bold", "italic", "strike", "code", "link", "bullet", "numbered", "quote", "codeblock"])
 
@@ -400,6 +407,37 @@ const MeMessages = {
   LoadedRules: { botId: Schema.String, rules: Schema.Array(ApprovalRule) },
   ClickedRemoveRule: { botId: Schema.String, ruleId: Schema.String },
   ClickedDeleteBot: { botId: Schema.String },
+  // Bot access (SPEC permissions §C, §D)
+  ChangedBotTab: { tab: BotTab },
+  ChangedRecipe: { field: Schema.Literals(["soul", "instructions"]), value: Schema.String },
+  SubmittedRecipe: {},
+  /** An Access choice, saved at once: `value` is the field's new value (JSON for `levelCaps`, "true"/"false" for `paused`). */
+  ChangedBotAccess: {
+    botId: Schema.String,
+    field: Schema.Literals(["useAccess", "guestAccess", "chatAccess", "runsOn", "paused", "levelCaps"]),
+    value: Schema.String,
+  },
+  PatchedBot: { bot: Bot, toast: Schema.optionalKey(Schema.String) },
+  LoadedGrants: { botId: Schema.String, grants: Schema.Array(BotGrant) },
+  GotGrant: { grant: BotGrant },
+  RemovedGrant: { botId: Schema.String, subjectKind: GrantSubjectKind, subjectId: Schema.String },
+  ChangedGrantQuery: { value: Schema.String },
+  LoadedGrantPeople: { query: Schema.String, people: Schema.Array(PersonWithStatus) },
+  PickedGrant: { botId: Schema.String, subjectKind: GrantSubjectKind, subjectId: Schema.String, level: GrantLevel },
+  ClickedRemoveGrant: { botId: Schema.String, subjectKind: GrantSubjectKind, subjectId: Schema.String },
+  LoadedRequests: { requests: Schema.Array(BotRequest) },
+  ClickedAnswerRequest: { requestId: Schema.String, answer: RequestAnswer },
+  AnsweredRequest: { request: BotRequest },
+  /** The request was answered elsewhere (Conflict). */
+  StaleRequest: { requestId: Schema.String },
+  LoadedActivity: { botId: Schema.String, page: Schema.Array(BotActivityItem), more: Schema.Boolean },
+  ClickedMoreActivity: { botId: Schema.String },
+  LoadedRunner: { botId: Schema.String, runner: Schema.NullOr(BotRunner), toast: Schema.optionalKey(Schema.String) },
+  OpenedRunner: { botId: Schema.String },
+  ClosedRunner: {},
+  ChangedRunner: { field: Schema.Literals(["connectorId", "projectId", "model", "runtimeMode"]), value: Schema.String },
+  SubmittedRunner: {},
+  ClickedRemoveRunner: { botId: Schema.String },
 }
 
 const NewMessages = {
@@ -415,9 +453,21 @@ const NewMessages = {
   SubmittedGroup: {},
   OpenedGroup: { groupId: Schema.String },
   ChangedBotField: {
-    field: Schema.Literals(["connectorId", "projectId", "handle", "displayName", "replyIn", "runtimeMode", "model"]),
+    field: Schema.Literals([
+      "connectorId",
+      "projectId",
+      "handle",
+      "displayName",
+      "replyIn",
+      "runtimeMode",
+      "model",
+      "soul",
+      "instructions",
+    ]),
     value: Schema.String,
   },
+  /** The New Bot template; "" goes back to the picker. */
+  PickedBotTemplate: { template: Schema.String },
   LoadedProjects: { connectorId: Schema.String, projects: Schema.Array(T3Project) },
   LoadedModels: { connectorId: Schema.String, models: Schema.Array(T3Model) },
   SubmittedBot: {},
