@@ -81,6 +81,13 @@ export const Bot = Entity.make("Bot", [
 /** Triggers a Bot keeps waiting; one more gets "busy" instead of a turn. */
 export const MAX_QUEUE = 50
 
+/** Start errors the server words itself; any other `StartFailed` text came from a person's computer. */
+const OWN_START_ERRORS = new Set([
+  "Your computer setup for this Bot changed. Ask again",
+  "Your computer didn't answer in time",
+  "T3 didn't start the turn",
+])
+
 interface Queued {
   readonly turnId: TurnId
   readonly conversationId: ConversationId
@@ -596,8 +603,17 @@ export const BotEntityLayer = Bot.toLayer(
     }
 
     /** One transition: persist the state, run its effects. A turn that breaks is failed, never left hanging. */
-    const apply = (run: Run, event: Event): Effect.Effect<void> =>
+    const apply = (run: Run, raw: Event): Effect.Effect<void> =>
       Effect.gen(function* () {
+        // What a person's own computer reports (paths, commands) never reaches the room: only a generic reason.
+        const event: Event =
+          run.runnerPersonId === null
+            ? raw
+            : raw._tag === "Failed"
+              ? { ...raw, reason: "something went wrong." }
+              : raw._tag === "StartFailed" && !OWN_START_ERRORS.has(raw.error)
+                ? { ...raw, error: "T3 didn't start the turn" }
+                : raw
         const next = transition(run.machine, event)
         const changed = next.machine.state !== run.machine.state
         run.machine = next.machine

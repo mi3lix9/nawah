@@ -3,7 +3,9 @@ import { toBits, type GroupId, type Permission, type PersonId, type RoleId } fro
 import { Deferred, Effect, Fiber } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
-import { groupWith, person, TestApp } from "../../test/support.ts"
+import { botWorld } from "../../test/bots.ts"
+import { groupWith, person, send, TestApp } from "../../test/support.ts"
+import { MessageService } from "../messages/MessageService.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { BanService } from "./BanService.ts"
 import { asMember } from "../util.ts"
@@ -378,6 +380,39 @@ it.layer(TestApp, { timeout: 120_000 })("RoleService", (it) => {
         yield* Fiber.join(fiber)
         expect(done, `${name} finishes once the lock is free`).toBe(true)
       }
+    }),
+  )
+
+  it.effect("removing a Bot needs ManageBots on top of RemoveMembers", () =>
+    Effect.gen(function* () {
+      const roles = yield* RoleService
+      const groups = yield* GroupService
+      const w = yield* botWorld()
+      const ben = yield* person("ben")
+      const { group } = yield* groups.create(w.owner.id, "Team", "general", [ben.id])
+      yield* groups.addBot(w.owner.id, group.id, w.bot.id)
+      const remover = yield* makeRole(w.owner.id, group.id, "Remover", ["RemoveMembers"])
+      yield* roles.assign(w.owner.id, group.id, ben.id, remover.id, true)
+      expect(yield* tag(groups.removeMember(ben.id, group.id, asMember(w.bot.id)))).toBe("Forbidden")
+      const botsRole = yield* makeRole(w.owner.id, group.id, "Bot wrangler", ["ManageBots"])
+      yield* roles.assign(w.owner.id, group.id, ben.id, botsRole.id, true)
+      yield* groups.removeMember(ben.id, group.id, asMember(w.bot.id))
+    }),
+  )
+
+  it.effect("editing your own message in a room needs SendMessages there", () =>
+    Effect.gen(function* () {
+      const roles = yield* RoleService
+      const messages = yield* MessageService
+      const {
+        people: [ann, ben],
+        group,
+        rooms: [room],
+      } = yield* groupWith(["ann", "ben"])
+      const sent = yield* send(ben!.id, room!.conversationId, "first")
+      const [everyone] = yield* roles.list(ann!.id, group.id)
+      yield* roles.update(ann!.id, everyone!.id, { permissions: ["ViewRoom", "React"] })
+      expect(yield* tag(messages.edit(ben!.id, sent.id, "second"))).toBe("Forbidden")
     }),
   )
 })

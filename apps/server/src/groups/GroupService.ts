@@ -28,7 +28,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
-import { GroupPermissions, inGroup, type RoomSync } from "../permissions/GroupPermissions.ts"
+import { GroupPermissions, inGroup, requireFlag, type RoomSync } from "../permissions/GroupPermissions.ts"
 import { GroupEvents } from "./GroupEvents.ts"
 import { Privacy } from "../permissions/Privacy.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
@@ -765,7 +765,9 @@ export class GroupService extends Context.Service<
         groupId: GroupId,
         memberId: MemberId,
       ) {
-        yield* permissions.require(inGroup(groupId), me, "RemoveMembers")
+        const held = yield* permissions.require(inGroup(groupId), me, "RemoveMembers")
+        // A Bot leaves only for someone who may manage Bots.
+        if ((memberId as string).startsWith("b_")) yield* requireFlag(held, "ManageBots")
         const { ownerId } = yield* loadGroup(groupId)
         const [target] =
           yield* sql`SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id = ${memberId}`.pipe(
