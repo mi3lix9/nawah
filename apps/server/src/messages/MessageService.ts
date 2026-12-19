@@ -35,6 +35,7 @@ import { GroupPermissions, inRoom, requireFlag } from "../permissions/GroupPermi
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
+import { dropPins, publishPinsChanged, type DroppedPin } from "./pins.ts"
 import { publishMessage as publishTo } from "./publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
@@ -758,6 +759,7 @@ export class MessageService extends Context.Service<
         }
         if (row.deletedAt !== null) return
         const t = yield* now
+        let unpinned: ReadonlyArray<DroppedPin> = []
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
@@ -766,12 +768,14 @@ export class MessageService extends Context.Service<
               yield* sql`DELETE FROM todo_marks WHERE message_id = ${messageId}`
               // A deleted message's text must not live on in anyone's Inbox.
               yield* sql`UPDATE inbox_items SET preview = '' WHERE message_id = ${messageId}`
+              unpinned = yield* dropPins(sql, [messageId])
               if (row.threadRootId !== null)
                 yield* sql`UPDATE messages SET reply_count = GREATEST(reply_count - 1, 0) WHERE id = ${row.threadRootId}`
             }),
           )
           .pipe(Effect.orDie)
         const conversationId = row.conversationId as ConversationId
+        yield* publishPinsChanged(events, conversations.participantPersons, unpinned)
         yield* publishMessage(conversationId, yield* view(messageId).pipe(Effect.orDie))
         yield* publishQuoting(conversationId, messageId)
         if (row.threadRootId !== null)
