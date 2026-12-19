@@ -35,6 +35,9 @@ export const ApprovalId = Schema.String.pipe(Schema.brand("ApprovalId"))
 export type ApprovalId = typeof ApprovalId.Type
 export const ApprovalRuleId = Schema.String.pipe(Schema.brand("ApprovalRuleId"))
 export type ApprovalRuleId = typeof ApprovalRuleId.Type
+/** A request to a Bot's owner to let someone use it (`br_…`). */
+export const BotRequestId = Schema.String.pipe(Schema.brand("BotRequestId"))
+export type BotRequestId = typeof BotRequestId.Type
 export const CommandId = Schema.String.pipe(Schema.brand("CommandId"))
 export type CommandId = typeof CommandId.Type
 

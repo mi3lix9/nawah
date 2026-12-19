@@ -1,6 +1,7 @@
 // In-memory Nawah server for `?fake=1`. Plain mutable state plus timers that
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
+  DEFAULT_LEVEL_CAPS,
   EVERYONE_DEFAULT,
   findMentionTokens,
   PERMISSIONS,
@@ -10,7 +11,13 @@ import {
   type ApprovalDecision,
   type ApprovalRule,
   type Bot,
+  type BotActivityItem,
+  type BotGrant,
+  type BotRequest,
   type BotStatus,
+  type GrantLevel,
+  type GrantSubjectKind,
+  type RequestAnswer,
   type Connector,
   type Content,
   type Conversation,
@@ -57,6 +64,14 @@ type LocalId = typeof LocalIdSchema.Type
 const uuid = () =>
   "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16))
 const unique = (ids: ReadonlyArray<string>) => new Set(ids).size === ids.length
+
+/** What a Bot has before its owner changes who may use it: today's behavior. */
+const BOT_ACCESS_DEFAULTS = {
+  useAccess: "members",
+  chatAccess: "owner",
+  levelCaps: DEFAULT_LEVEL_CAPS,
+  paused: false,
+} as const
 
 export class FakeError extends Error {
   constructor(
@@ -120,6 +135,9 @@ export class FakeDb {
   readonly botStatus = new Map<string, BotStatus>()
   readonly approvals = new Map<string, Approval>()
   readonly rules: Array<ApprovalRule> = []
+  readonly grants: Array<BotGrant> = []
+  readonly requests: Array<BotRequest> = []
+  readonly activity: Array<BotActivityItem> = []
   readonly invites = new Map<string, Invite>()
   readonly turns = new Map<string, Turn>()
   /** Uploads by media id; `url` is what an <img> loads (blob:, data: or a remote https image). */
@@ -483,6 +501,7 @@ export class FakeDb {
       conversationId: input.message?.conversationId ?? input.approval?.conversationId ?? null,
       messageId: input.message?.id ?? null,
       approvalId: input.approval?.id ?? null,
+      requestId: null,
       groupId: null,
       preview: (input.message && messageText(input.message).slice(0, 140)) ?? input.approval?.summary ?? "",
       createdAt: this.now(),
@@ -1706,6 +1725,7 @@ export class FakeDb {
       replyIn: input.replyIn,
       chatMode: input.chatMode ?? "threads",
       guestAccess: input.guestAccess ?? "off",
+      ...BOT_ACCESS_DEFAULTS,
       runtimeMode: input.runtimeMode,
       model: input.model,
       photoUpdatedAt: null,
@@ -1724,6 +1744,7 @@ export class FakeDb {
     model: ModelSelection | null,
     chatMode?: Bot["chatMode"],
     guestAccess?: Bot["guestAccess"],
+    access: Partial<Pick<Bot, "useAccess" | "chatAccess" | "levelCaps" | "paused">> = {},
   ) {
     const bot = this.ownBot(botId)
     const next = {
@@ -1734,9 +1755,97 @@ export class FakeDb {
       model,
       chatMode: chatMode ?? bot.chatMode,
       guestAccess: guestAccess ?? bot.guestAccess,
+      useAccess: access.useAccess ?? bot.useAccess,
+      chatAccess: access.chatAccess ?? bot.chatAccess,
+      levelCaps: access.levelCaps ?? bot.levelCaps,
+      paused: access.paused ?? bot.paused,
     }
     this.bots.set(botId, next)
     return next
+  }
+
+  // ---- Bot access: grants, requests, Activity (a single-person world: the server's rules, the same shapes) ----
+
+  grantsOf(botId: string): Array<BotGrant> {
+    this.ownBot(botId)
+    return this.grants.filter((g) => g.botId === botId)
+  }
+
+  setGrant(botId: string, subjectKind: GrantSubjectKind, subjectId: string, level: GrantLevel): BotGrant {
+    this.ownBot(botId)
+    if (subjectKind === "person") {
+      if (subjectId === this.meId) throw new FakeError("Invalid", "The owner always has full access")
+      if (!this.people.has(subjectId)) throw new FakeError("NotFound", "person")
+    } else if (!this.groups.has(subjectId)) throw new FakeError("NotFound", "group")
+    const grant: BotGrant = {
+      botId: id(botId),
+      subjectKind,
+      subjectId,
+      subjectName:
+        subjectKind === "person" ? this.people.get(subjectId)!.displayName : this.groups.get(subjectId)!.name,
+      level,
+      by: id(this.meId),
+      createdAt: this.now(),
+    }
+    const at = this.grants.findIndex(
+      (g) => g.botId === botId && g.subjectKind === subjectKind && g.subjectId === subjectId,
+    )
+    if (at >= 0) this.grants[at] = grant
+    else this.grants.push(grant)
+    return grant
+  }
+
+  removeGrant(botId: string, subjectKind: GrantSubjectKind, subjectId: string) {
+    this.ownBot(botId)
+    const at = this.grants.findIndex(
+      (g) => g.botId === botId && g.subjectKind === subjectKind && g.subjectId === subjectId,
+    )
+    if (at >= 0) this.grants.splice(at, 1)
+  }
+
+  openRequests(): Array<BotRequest> {
+    const mine = new Set([...this.bots.values()].filter((b) => b.ownerId === this.meId).map((b) => b.id as string))
+    this.expireRequests()
+    return this.requests
+      .filter((r) => r.state === "open" && mine.has(r.botId))
+      .sort((a, b) => b.createdAt - a.createdAt)
+  }
+
+  /** Requests open for more than 24 hours are expired, like the server does whenever it reads them. */
+  private expireRequests() {
+    const t = this.now()
+    this.requests.forEach((r, i) => {
+      if (r.state === "open" && t - r.createdAt > 24 * 3_600_000)
+        this.requests[i] = { ...r, state: "expired", decidedAt: t }
+    })
+  }
+
+  answerRequest(requestId: string, answer: RequestAnswer): BotRequest {
+    const at = this.requests.findIndex((r) => r.id === requestId)
+    if (at < 0) throw new FakeError("NotFound", "request")
+    const request = this.requests[at]!
+    this.ownBot(request.botId)
+    this.expireRequests()
+    const current = this.requests[at]!
+    if (current.state !== "open") throw new FakeError("Conflict", "This request was already answered or has expired")
+    const next: BotRequest = {
+      ...current,
+      state: answer === "decline" ? "declined" : answer === "always" ? "always" : "allowed",
+      decidedAt: this.now(),
+    }
+    this.requests[at] = next
+    if (answer === "always") this.setGrant(current.botId, "person", current.personId, "user")
+    for (const item of this.inbox)
+      if (item.requestId === requestId && item.readAt === null) Object.assign(item, { readAt: this.now() })
+    return next
+  }
+
+  botActivity(botId: string, before: number | null, limit: number): Array<BotActivityItem> {
+    this.ownBot(botId)
+    return this.activity
+      .filter((a) => a.botId === botId && (before === null || a.startedAt < before))
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .slice(0, limit)
   }
 
   deleteBot(botId: string) {
@@ -1854,6 +1963,7 @@ export class FakeDb {
         replyIn: "mention",
         chatMode: "threads",
         guestAccess: "off",
+        ...BOT_ACCESS_DEFAULTS,
         runtimeMode: "auto",
         model: null,
         photoUpdatedAt: null,
@@ -2122,6 +2232,7 @@ export class FakeDb {
       conversationId: id(g),
       messageId: mention.id,
       approvalId: null,
+      requestId: null,
       groupId: id(team.id),
       preview: mention.body,
       createdAt: mention.createdAt,

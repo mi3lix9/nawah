@@ -1,7 +1,17 @@
-import { Schema } from "effect"
-import { ApprovalId, ConversationId, GroupId, InboxItemId, MemberId, MessageId, Millis, PersonId } from "./ids.ts"
+import { Effect, Schema } from "effect"
+import {
+  ApprovalId,
+  BotRequestId,
+  ConversationId,
+  GroupId,
+  InboxItemId,
+  MemberId,
+  MessageId,
+  Millis,
+  PersonId,
+} from "./ids.ts"
 
-export const InboxKind = Schema.Literals(["mention", "reply", "approval", "invite"])
+export const InboxKind = Schema.Literals(["mention", "reply", "approval", "invite", "bot-request"])
 export type InboxKind = typeof InboxKind.Type
 
 export const InboxItem = Schema.Struct({
@@ -12,6 +22,8 @@ export const InboxItem = Schema.Struct({
   conversationId: Schema.NullOr(ConversationId),
   messageId: Schema.NullOr(MessageId),
   approvalId: Schema.NullOr(ApprovalId),
+  /** Set on kind "bot-request": answer it with `bots.answerRequest`. Missing from older servers. */
+  requestId: Schema.NullOr(BotRequestId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   groupId: Schema.NullOr(GroupId),
   /** A short excerpt, so the Inbox renders without extra fetches. */
   preview: Schema.String,

@@ -1,5 +1,6 @@
 import type {
   ApprovalId,
+  BotRequestId,
   ConversationId,
   GroupId,
   InboxItem,
@@ -20,6 +21,7 @@ export interface NewInboxItem {
   readonly conversationId?: ConversationId | null
   readonly messageId?: MessageId | null
   readonly approvalId?: ApprovalId | null
+  readonly requestId?: BotRequestId | null
   readonly groupId?: GroupId | null
   readonly preview: string
 }
@@ -32,6 +34,7 @@ interface InboxRow {
   readonly conversationId: string | null
   readonly messageId: string | null
   readonly approvalId: string | null
+  readonly requestId: string | null
   readonly groupId: string | null
   readonly preview: string
   readonly createdAt: number
@@ -39,7 +42,7 @@ interface InboxRow {
 }
 
 const COLUMNS =
-  "id, person_id, kind, actor_id, conversation_id, message_id, approval_id, group_id, preview, created_at, read_at"
+  "id, person_id, kind, actor_id, conversation_id, message_id, approval_id, request_id, group_id, preview, created_at, read_at"
 
 const toItem = (r: InboxRow): InboxItem => ({
   id: r.id as InboxItemId,
@@ -49,6 +52,7 @@ const toItem = (r: InboxRow): InboxItem => ({
   conversationId: r.conversationId as ConversationId | null,
   messageId: r.messageId as MessageId | null,
   approvalId: r.approvalId as ApprovalId | null,
+  requestId: r.requestId as BotRequestId | null,
   groupId: r.groupId as GroupId | null,
   preview: r.preview,
   createdAt: r.createdAt,
@@ -80,6 +84,7 @@ export class InboxService extends Context.Service<
           conversation_id: i.conversationId ?? null,
           message_id: i.messageId ?? null,
           approval_id: i.approvalId ?? null,
+          request_id: i.requestId ?? null,
           group_id: i.groupId ?? null,
           preview: i.preview,
           created_at: t,

@@ -1,14 +1,27 @@
-import { Forbidden, levelAtLeast, NotFound, type BotId, type BotLevel, type BotPlace } from "@nawah/contracts"
+import {
+  Forbidden,
+  levelAtLeast,
+  NotFound,
+  type BotId,
+  type BotLevel,
+  type BotPlace,
+  type ChatAccess,
+  type GuestAccess,
+  type UseAccess,
+} from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
-import { guestAllowed } from "../bots/guest.ts"
+import { Privacy } from "./Privacy.ts"
 
 /**
- * What a person may do with a Bot (part C, SPEC permissions §C "Levels"). Today, by place:
- * - `member` (a conversation the Bot is in): the owner is `owner`, anyone else `user`;
- * - `guest` (a chat or room it isn't in): the owner is `owner`, anyone the Bot's `guestAccess` allows is `user`, others `none`;
- * - `chat` (opening a Bot Chat): the owner is `owner`, anyone else `none`.
- * Part C replaces the bodies with grants, requests and caps; the callers keep asking this.
+ * What a person may do with a Bot (part C, SPEC permissions §C "Levels"). The first of these that applies:
+ * 1. the owner is `owner`;
+ * 2. a grant to the person, or a block the owner placed (part B), ends it (`blocked` here wins over everything below);
+ * 3. the highest grant to a Group the person is in;
+ * 4. the Bot's default for the place: `user` when "Who can use it" lets the person in, else `none`.
+ *
+ * Places: `member` (a conversation the Bot is in; `useAccess`), `guest` (one it isn't in; `guestAccess`), `chat`
+ * (opening a Bot Chat; `chatAccess`).
  */
 export class BotAccess extends Context.Service<
   BotAccess,
@@ -28,17 +41,59 @@ export class BotAccess extends Context.Service<
     BotAccess,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const privacy = yield* Privacy
+
+      /** The default level of one place: does "Who can use it" let `personId` in? */
+      const defaultAllows = (
+        bot: { ownerId: string; useAccess: UseAccess; chatAccess: ChatAccess; guestAccess: GuestAccess },
+        personId: string,
+        where: BotPlace,
+      ) =>
+        Effect.gen(function* () {
+          if (where === "member") return bot.useAccess === "members"
+          if (where === "chat") return bot.chatAccess === "everyone"
+          switch (bot.guestAccess) {
+            case "off":
+              return false
+            case "everyone":
+              return true
+            case "contacts":
+              return yield* privacy.isContact(bot.ownerId, personId)
+            case "groups": {
+              const shared = yield* sql`
+                SELECT 1 FROM group_members mine JOIN group_members theirs ON theirs.group_id = mine.group_id
+                WHERE mine.member_id = ${personId} AND theirs.member_id = ${bot.ownerId} LIMIT 1`.pipe(Effect.orDie)
+              return shared.length > 0
+            }
+          }
+        })
 
       const levelOf = Effect.fn("BotAccess.levelOf")(function* (botId: BotId, personId: string, where: BotPlace) {
-        const [bot] = yield* sql<{ ownerId: string; guestOk: boolean }>`
-          SELECT b.owner_id, ${guestAllowed(sql, personId)} AS guest_ok FROM bots b WHERE b.id = ${botId}`.pipe(
-          Effect.orDie,
-        )
+        const [bot] = yield* sql<{
+          ownerId: string
+          useAccess: UseAccess
+          chatAccess: ChatAccess
+          guestAccess: GuestAccess
+        }>`SELECT owner_id, use_access, chat_access, guest_access FROM bots WHERE id = ${botId}`.pipe(Effect.orDie)
         if (!bot) return yield* new NotFound({ what: "bot", id: botId })
         if (bot.ownerId === personId) return "owner" as const satisfies BotLevel
-        if (where === "member") return "user" as const satisfies BotLevel
-        if (where === "guest" && bot.guestOk) return "user" as const satisfies BotLevel
-        return "none" as const satisfies BotLevel
+
+        const [mine] = yield* sql<{ level: "trusted" | "user" | "blocked" }>`
+          SELECT level FROM bot_grants WHERE bot_id = ${botId} AND subject_kind = 'person' AND subject_id = ${personId}`.pipe(
+          Effect.orDie,
+        )
+        if (mine) return mine.level
+        if (yield* privacy.isBlocked(bot.ownerId, personId)) return "blocked" as const satisfies BotLevel
+
+        const groups = yield* sql<{ level: "trusted" | "user" | "blocked" }>`
+          SELECT g.level FROM bot_grants g JOIN group_members m ON m.group_id = g.subject_id AND m.member_id = ${personId}
+          WHERE g.bot_id = ${botId} AND g.subject_kind = 'group'`.pipe(Effect.orDie)
+        const levels = new Set(groups.map((g) => g.level))
+        if (levels.has("trusted")) return "trusted" as const satisfies BotLevel
+        if (levels.has("user")) return "user" as const satisfies BotLevel
+        if (levels.has("blocked")) return "blocked" as const satisfies BotLevel
+
+        return (yield* defaultAllows(bot, personId, where)) ? ("user" as const) : ("none" as const)
       })
 
       const require_ = Effect.fn("BotAccess.require")(function* (

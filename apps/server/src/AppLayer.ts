@@ -5,6 +5,8 @@ import { SqlClient } from "effect/sql"
 import { AuthService } from "./auth/AuthService.ts"
 import { ApprovalService } from "./bots/ApprovalService.ts"
 import { BotEntityLayer } from "./bots/Bot.ts"
+import { BotGrants } from "./bots/BotGrants.ts"
+import { BotRequests } from "./bots/BotRequests.ts"
 import { BotMessageHooks } from "./bots/BotHooks.ts"
 import { BotService } from "./bots/BotService.ts"
 import { ConnectorRegistry } from "./connectors/ConnectorRegistry.ts"
@@ -69,11 +71,13 @@ export const makeAppLayer = <E, R>(
   )
   const services = Layer.mergeAll(
     GroupService.layer,
-    MessageService.layer,
     ThreadService.layer,
     AccountPhotos.layer,
     ProfileService.layer,
+    BotGrants.layer,
+    BotRequests.layer,
   ).pipe(
+    Layer.provideMerge(MessageService.layer),
     Layer.provideMerge(MediaService.layer),
     Layer.provideMerge(BotService.layer),
     Layer.provideMerge(ConnectorService.layer),
@@ -82,7 +86,7 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(ConversationService.layer),
     Layer.provideMerge(leaves),
     // Only need the database, so every service above can ask them.
-    Layer.provideMerge(Layer.mergeAll(Privacy.layer, BotAccess.layer, BotRunners.layer)),
+    Layer.provideMerge(Layer.mergeAll(BotAccess.layer, BotRunners.layer).pipe(Layer.provideMerge(Privacy.layer))),
     Layer.provideMerge(options?.photos ?? PhotoStore.layerNone),
     Layer.provideMerge(options?.media ?? MediaStore.layerMemory),
     Layer.provideMerge(options?.remote ?? Remote.layer),

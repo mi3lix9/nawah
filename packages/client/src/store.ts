@@ -1,6 +1,9 @@
 import {
   Approval,
   ApprovalRule,
+  BotActivityItem,
+  BotGrant,
+  BotRequest,
   BotStatus,
   BotWithStatus,
   Connector,
@@ -85,6 +88,12 @@ export const Store = Schema.Struct({
   connectors: Schema.Array(Connector),
   bots: Schema.Array(BotWithStatus),
   rules: Schema.Record(Schema.String, Schema.Array(ApprovalRule)),
+  /** botId → the people and Groups with a level on my Bot (`loadGrants`). */
+  botGrants: Schema.Record(Schema.String, Schema.Array(BotGrant)),
+  /** Open requests to use my Bots, newest first. */
+  botRequests: Schema.Array(BotRequest),
+  /** botId → turns other people started on my Bot, newest first, as far as pages were loaded. */
+  botActivity: Schema.Record(Schema.String, Schema.Array(BotActivityItem)),
   projects: Schema.Record(Schema.String, Schema.Array(T3Project)),
   /** connectorId → the models its T3 offers. */
   models: Schema.Record(Schema.String, Schema.Array(T3Model)),
@@ -112,6 +121,9 @@ export const emptyStore: Store = {
   connectors: [],
   bots: [],
   rules: {},
+  botGrants: {},
+  botRequests: [],
+  botActivity: {},
   projects: {},
   models: {},
 }

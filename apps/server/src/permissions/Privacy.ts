@@ -13,6 +13,8 @@ export class Privacy extends Context.Service<
     canSee(viewer: string, target: string, key: PrivacyKey): Effect.Effect<boolean>
     /** One blocked the other, in either direction. */
     isBlocked(a: string, b: string): Effect.Effect<boolean>
+    /** `person` is in `owner`'s Contacts (one-way: `owner` added them). Bot access asks this for `contacts` guest access. */
+    isContact(owner: string, person: string): Effect.Effect<boolean>
   }
 >()("@nawah/server/permissions/Privacy") {
   static readonly layer = Layer.succeed(
@@ -20,6 +22,7 @@ export class Privacy extends Context.Service<
     Privacy.of({
       canSee: () => Effect.succeed(true),
       isBlocked: () => Effect.succeed(false),
+      isContact: () => Effect.succeed(false),
     }),
   )
 }

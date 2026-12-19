@@ -186,8 +186,16 @@ export const fakeHandlers = (db: FakeDb) =>
       "connectors.models": ({ connectorId }) => run(() => db.models(connectorId)),
       "bots.list": () => run(() => db.botsList()),
       "bots.create": (input) => run(() => db.createBot(input)),
-      "bots.update": ({ botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess }) =>
-        run(() => db.updateBot(botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess)),
+      "bots.update": ({ botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess, ...access }) =>
+        run(() => db.updateBot(botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess, access)),
+      "bots.grants": ({ botId }) => run(() => db.grantsOf(botId)),
+      "bots.setGrant": ({ botId, subjectKind, subjectId, level }) =>
+        run(() => db.setGrant(botId, subjectKind, subjectId, level)),
+      "bots.removeGrant": ({ botId, subjectKind, subjectId }) =>
+        run(() => db.removeGrant(botId, subjectKind, subjectId)),
+      "bots.requests": () => run(() => db.openRequests()),
+      "bots.answerRequest": ({ requestId, answer }) => run(() => db.answerRequest(requestId, answer)),
+      "bots.activity": ({ botId, before, limit }) => run(() => db.botActivity(botId, before, limit)),
       "bots.guests": ({ conversationId, query, limit }) => run(() => db.guestBots(conversationId, query, limit)),
       "bots.newConversation": ({ conversationId }) => run(() => db.newConversation(conversationId)),
       "bots.setPhoto": ({ botId, photo }) => run(() => db.setBotPhoto(botId, photo)),

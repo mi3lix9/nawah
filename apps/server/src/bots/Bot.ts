@@ -10,14 +10,17 @@ import {
   MessageId,
   NotFound,
   PersonId,
+  stricterMode,
   T3Decision,
   TurnEvent,
   TurnId,
   type BotId,
   type ConnectorId,
+  type LevelCaps,
+  type RuntimeMode,
   type T3ThreadId,
 } from "@nawah/contracts"
-import { Cause, Effect, Semaphore } from "effect"
+import { Cause, Effect, Schema, Semaphore } from "effect"
 import { Entity } from "effect/cluster"
 import { Rpc } from "effect/rpc"
 import { SqlClient } from "effect/sql"
@@ -27,8 +30,10 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { type ContentRow, textOf } from "../messages/content.ts"
 import { MessageService } from "../messages/MessageService.ts"
+import { BotAccess } from "../permissions/BotAccess.ts"
 import { asMember, newId, now } from "../util.ts"
 import { ApprovalService } from "./ApprovalService.ts"
+import { BotRequests } from "./BotRequests.ts"
 import { BotService } from "./BotService.ts"
 import { buildPrompt, CONTEXT_LIMIT, type Line } from "./prompt.ts"
 import { checkAnswers, patternFor } from "./rules.ts"
@@ -40,7 +45,14 @@ import { initial, statusOf, transition, type Effect as MachineEffect, type Event
  * All state changes happen under one lock, because connector events arrive on other fibers.
  */
 export const Bot = Entity.make("Bot", [
-  Rpc.make("Trigger", { payload: { conversationId: ConversationId, messageId: MessageId } }),
+  Rpc.make("Trigger", {
+    payload: {
+      conversationId: ConversationId,
+      messageId: MessageId,
+      /** The owner let this one turn through (a request answered "once" or "always"): it runs at level `user`. */
+      granted: Schema.optionalKey(Schema.Boolean),
+    },
+  }),
   Rpc.make("Stop", { payload: { turnId: TurnId, actor: PersonId }, error: ApiError }),
   Rpc.make("Decide", {
     payload: { approvalId: ApprovalId, decision: ApprovalDecision, actor: PersonId },
@@ -77,7 +89,11 @@ interface Queued {
   readonly guest: boolean
   /** Set when the turn was requeued after it had begun: its reply message already exists. */
   readonly replyId: MessageId | null
+  /** What the asker was when the turn was queued: its caps apply (the owner's turns have none). */
+  readonly level: TurnLevel
 }
+
+type TurnLevel = "owner" | "trusted" | "user"
 
 interface Run extends Queued {
   replyId: MessageId | null
@@ -95,6 +111,8 @@ export const BotEntityLayer = Bot.toLayer(
     const sql = yield* SqlClient.SqlClient
     const bots = yield* BotService
     const approvals = yield* ApprovalService
+    const access = yield* BotAccess
+    const requests = yield* BotRequests
     const registry = yield* ConnectorRegistry
     const messages = yield* MessageService
     const conversations = yield* ConversationService
@@ -224,6 +242,12 @@ export const BotEntityLayer = Bot.toLayer(
       }
     })
 
+    /** The mode a turn runs in: the Bot's, or a level's cap when that is stricter. The owner's turns have no cap. */
+    const modeFor = (bot: { runtimeMode: RuntimeMode; levelCaps: LevelCaps }, level: TurnLevel): RuntimeMode => {
+      const cap = level === "owner" ? null : bot.levelCaps[level].runtimeMode
+      return cap === null ? bot.runtimeMode : stricterMode(bot.runtimeMode, cap)
+    }
+
     /** The turn's T3 thread; a main-flow turn's is also the bot-chat's, for the next turns there. */
     const saveThread = (run: Run, t3ThreadId: T3ThreadId) =>
       Effect.gen(function* () {
@@ -272,7 +296,7 @@ export const BotEntityLayer = Bot.toLayer(
                     title: p.title,
                     ...(p.titleSeed ? { titleSeed: p.titleSeed } : {}),
                     text: p.text,
-                    runtimeMode: p.bot.runtimeMode,
+                    runtimeMode: modeFor(p.bot, run.level),
                     model: p.bot.model,
                   }),
                   "60 seconds",
@@ -450,6 +474,7 @@ export const BotEntityLayer = Bot.toLayer(
               threadRootId: run.threadRootId,
               guest: run.guest,
               replyId: run.replyId,
+              level: run.level,
             })
             run.t3ThreadId = null
             run.text = ""
@@ -555,7 +580,8 @@ export const BotEntityLayer = Bot.toLayer(
       threadRootId: string | null
       guest: boolean
       replyMessageId: string | null
-    }>`SELECT t.id, t.conversation_id, t.trigger_message_id, t.reply_message_id, t.guest,
+      level: TurnLevel
+    }>`SELECT t.id, t.conversation_id, t.trigger_message_id, t.reply_message_id, t.guest, t.level,
               CASE WHEN t.in_flow THEN NULL ELSE COALESCE(t.thread_root_id, m.thread_root_id, m.id) END AS thread_root_id
        FROM bot_turns t JOIN messages m ON m.id = t.trigger_message_id
        WHERE t.bot_id = ${botId} AND t.state = 'queued' ORDER BY t.id`)
@@ -566,6 +592,7 @@ export const BotEntityLayer = Bot.toLayer(
         threadRootId: q.threadRootId as MessageId | null,
         guest: q.guest,
         replyId: q.replyMessageId as MessageId | null,
+        level: q.level,
       })
     yield* pump
 
@@ -577,33 +604,74 @@ export const BotEntityLayer = Bot.toLayer(
           Effect.gen(function* () {
             const bot = yield* bots.load(botId)
             if (!bot) return
-            const [trigger] = yield* sql<{ threadRootId: string | null; botChat: boolean; guest: boolean }>`
-              SELECT m.thread_root_id, c.kind = 'bot-chat' AS bot_chat,
+            const [trigger] = yield* sql<{
+              threadRootId: string | null
+              botChat: boolean
+              guest: boolean
+              authorId: string
+            }>`
+              SELECT m.thread_root_id, c.kind = 'bot-chat' AS bot_chat, m.author_id,
                      NOT EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = m.conversation_id AND p.member_id = ${botId}) AS guest
               FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ${payload.messageId}`
             if (!trigger) return
             // A "single" bot-chat answers a top-level message in the main flow. A reply in an older thread
             // (from before a switch to "single") still goes to that thread and its T3 thread.
             const inFlow = bot.chatMode === "single" && trigger.botChat && trigger.threadRootId === null
-            const threadRootId = inFlow ? null : ((trigger.threadRootId ?? payload.messageId) as MessageId)
-            if (queue.length >= MAX_QUEUE)
-              return yield* messages.send({
+            const threadRootId = inFlow ? null : ((trigger.threadRootId ?? payload.messageId) as MessageId | null)
+            /** A short notice from the Bot where it would have answered. */
+            const notice = (body: string, ref: string | null = null) =>
+              messages.send({
                 conversationId: payload.conversationId,
                 authorId: botId,
-                body: `${bot.displayName} is busy; try again later`,
+                body,
                 clientId: null,
                 threadRootId,
                 alsoSentToRoom: false,
                 kind: "system",
+                ...(ref ? { ref } : {}),
                 guest: trigger.guest,
               })
+
+            // Who may start a turn, at what level (SPEC permissions §C).
+            const askerId = trigger.authorId
+            const place = trigger.botChat ? "chat" : trigger.guest ? "guest" : "member"
+            const asked = yield* access.levelOf(botId, askerId, place)
+            if (asked === "blocked") return
+            if (asked === "none" && !payload.granted) {
+              if (place === "chat") return yield* notice(`You don't have access to ${bot.displayName}`)
+              yield* requests.open(botId, askerId as PersonId, {
+                conversationId: payload.conversationId,
+                triggerMessageId: payload.messageId,
+                threadRootId,
+                guest: trigger.guest,
+              })
+              return
+            }
+            const level: TurnLevel =
+              asked === "none" ? "user" : asked === "trusted" ? "trusted" : asked === "user" ? "user" : "owner"
+            if (level !== "owner") {
+              if (bot.paused) return yield* notice(`@${bot.handle} is paused`)
+              const t0 = yield* now
+              const recent = yield* sql<{ startedAt: number }>`
+                SELECT started_at FROM bot_turns
+                WHERE bot_id = ${botId} AND asker_id = ${askerId} AND started_at > ${t0 - 3_600_000}
+                ORDER BY started_at LIMIT 10000`
+              const limit = bot.levelCaps[level].turnsPerHour
+              if (recent.length >= limit) {
+                const oldest = recent[Math.max(0, recent.length - limit)]?.startedAt ?? t0
+                const minutes = Math.max(1, Math.ceil((oldest + 3_600_000 - t0) / 60_000))
+                return yield* notice(`@${bot.handle} is busy for you. Try again in ${minutes} min`)
+              }
+            }
+
+            if (queue.length >= MAX_QUEUE) return yield* notice(`${bot.displayName} is busy; try again later`)
             const turnId = newId("t") as TurnId
             const t = yield* now
             yield* sql`
               INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, thread_root_id, in_flow, guest, state,
-                                     started_at)
+                                     level, asker_id, started_at)
               VALUES (${turnId}, ${botId}, ${payload.conversationId}, ${payload.messageId}, ${threadRootId}, ${inFlow},
-                      ${trigger.guest}, 'queued', ${t})`
+                      ${trigger.guest}, 'queued', ${level}, ${askerId}, ${t})`
             queue.push({
               turnId,
               conversationId: payload.conversationId,
@@ -611,6 +679,7 @@ export const BotEntityLayer = Bot.toLayer(
               threadRootId,
               guest: trigger.guest,
               replyId: null,
+              level,
             })
             yield* pump
           }),

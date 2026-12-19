@@ -26,7 +26,15 @@ export const Reaction = Schema.Struct({
 export type Reaction = typeof Reaction.Type
 
 /** "bot-html": a page a Bot rendered; `body` is the HTML source and `ref` its title. Never rendered in the app's DOM. */
-export const MessageKind = Schema.Literals(["text", "bot-reply", "bot-step", "bot-html", "approval", "system"])
+export const MessageKind = Schema.Literals([
+  "text",
+  "bot-reply",
+  "bot-step",
+  "bot-html",
+  "approval",
+  "system",
+  "bot-request",
+])
 export type MessageKind = typeof MessageKind.Type
 
 /** The message a reply quotes, as it is when the reply is read. */
