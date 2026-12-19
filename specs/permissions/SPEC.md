@@ -178,7 +178,7 @@ In a Group room, both checks must pass: the room's `UseBots` and the Bot's level
 - A person with level `none` who mentions the Bot gets their message sent. A `system` message of kind `bot-request` (`ref` = requestId) appears under it: "Asked <owner> to use @bot", and it changes to "Allowed" or "Declined".
 - The owner gets an Inbox item with **Allow once · Always allow · Decline**.
   - Allow once runs that turn.
-  - Always allow adds a person grant at `user`, then runs the turn.
+  - Always allow adds a person grant at `user`, then runs the turn. On a Bot whose use is owner-only it also widens `useAccess` to `granted`, since a grant has no effect there.
   - Decline ends it.
 - Requests expire after 24 h. There is at most one open request per (Bot, person). `bot_requests` (`id`, `bot_id`, `person_id`, `conversation_id`, `trigger_message_id`, `state`, `created_at`, `decided_at`).
 - RPCs: `bots.requests` (owner) · `bots.answerRequest` (requestId, `once | always | decline`).
@@ -310,7 +310,7 @@ Deny tests, on top of §13's:
 ## Security review fixes (2026-12-19)
 
 - **Inbox.** `bot-request` and `approval` items are kept for the owner (or decider) even when they aren't in the conversation (a guest summon, someone else's Bot Chat). They carry only the preview; following one doesn't open the conversation.
-- **Bot access.** Resolution order is in §C "Levels": blocks first, then grants only where the place isn't owner-only. "Always allow" on a request needs `useAccess` of `granted` or `members` to take effect.
+- **Bot access.** Resolution order is in §C "Levels": blocks first, then grants only where the place isn't owner-only. "Always allow" on a request widens `useAccess` from `owner` to `granted`.
 - **Privacy.** The Bot-owner exemption is `photo` only (§B).
 - **Roles.** Every role change (`create`, `update`, `delete`, `move`, `assign`) and `syncRoom` takes the Group's row lock before it reads the roles or what the actor holds. `roles.create` is refused for an actor whose top is `@everyone`, unless they are the owner or hold `Administrator`. Changing `@everyone` relabels members in one statement.
 - **Members.** Removing a Bot needs `ManageBots` as well as `RemoveMembers`. Editing a message in a room needs `SendMessages` (`SendInThreads` in a thread) there.

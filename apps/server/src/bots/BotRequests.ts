@@ -195,11 +195,16 @@ export class BotRequests extends Context.Service<
           Effect.orDie,
         )
         if (!row) return yield* new Conflict({ message: "This request was already answered or has expired" })
-        if (answer === "always")
+        if (answer === "always") {
           yield* sql`
             INSERT INTO bot_grants (bot_id, subject_kind, subject_id, level, "by", created_at)
             VALUES (${row.botId}, 'person', ${row.personId}, 'user', ${me}, ${t})
             ON CONFLICT (bot_id, subject_kind, subject_id) DO NOTHING`.pipe(Effect.orDie)
+          // A grant has no effect where use is owner-only: "Always allow" widens it to "only me and people I pick".
+          yield* sql`UPDATE bots SET use_access = 'granted' WHERE id = ${row.botId} AND use_access = 'owner'`.pipe(
+            Effect.orDie,
+          )
+        }
         yield* settleViews(requestId, answer === "decline" ? "Declined" : "Allowed")
         const [asker] = yield* sql<{
           displayName: string
