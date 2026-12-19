@@ -141,17 +141,16 @@ export const RolesTab = ({ view, members }: { view: GroupView; members: Conversa
           />
         ))}
         {everyone ? (
-          <SettingsRow
-            ariaLabel={everyone.name}
-            lead={
-              <span className="flex w-5 justify-center">
-                <RoleDot role={everyone} />
-              </span>
-            }
-            label={<span dir="ltr">@everyone</span>}
+          <RoleRow
+            role={everyone}
+            index={0}
+            list={[everyone]}
+            count={0}
             sub={t("perm.everyoneHint")}
-            onClick={() => setOpen(everyone.id)}
-            chevron="always"
+            draggable={false}
+            top={top}
+            onOpen={() => setOpen(everyone.id)}
+            onMove={() => {}}
           />
         ) : null}
       </SettingsGroup>
@@ -165,6 +164,7 @@ const RoleRow = ({
   index,
   list,
   count,
+  sub,
   draggable,
   top,
   onOpen,
@@ -174,6 +174,8 @@ const RoleRow = ({
   index: number
   list: ReadonlyArray<Role>
   count: number
+  /** In place of the member count (`@everyone`'s hint). */
+  sub?: string
   draggable: boolean
   top: number
   onOpen: () => void
@@ -241,9 +243,9 @@ const RoleRow = ({
           >
             {role.name}
           </span>
-          <span className="block truncate text-xs text-[var(--muted)]">{t("perm.roleCount", { count })}</span>
+          <span className="block truncate text-xs text-[var(--muted)]">{sub ?? t("perm.roleCount", { count })}</span>
         </span>
-        {role.position >= top ? <Icon name="lock" size={14} className="text-[var(--muted)]" /> : null}
+        {role.position >= top && !role.everyone ? <Icon name="lock" size={14} className="text-[var(--muted)]" /> : null}
         <Chevron />
       </button>
     </li>
