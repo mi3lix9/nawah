@@ -8,7 +8,6 @@ import {
   isRoomName,
   orderedRooms,
   presenceOf,
-  presenceWords,
   roomNameInput,
   shownName,
   statusWords,

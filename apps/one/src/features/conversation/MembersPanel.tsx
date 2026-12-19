@@ -7,7 +7,6 @@ import {
   botStateWords,
   customOf,
   presenceOf,
-  presenceWords,
   sameId,
   shownName,
   statusWords,

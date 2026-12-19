@@ -1,5 +1,12 @@
 import { expect, test } from "one/test"
-import { conversationHref, parseRoute, roomHref, settingsRoute } from "../src/app/route.ts"
+import {
+  conversationHref,
+  parseRoute,
+  privacyKeyOf,
+  roomHref,
+  settingsRoute,
+  underSecurity,
+} from "../src/app/route.ts"
 
 test("parseRoute reads the web's URLs", () => {
   expect(parseRoute("/")).toEqual({ _tag: "Home" })
@@ -14,4 +21,14 @@ test("parseRoute reads the web's URLs", () => {
 test("hrefs round-trip through parseRoute", () => {
   expect(parseRoute(conversationHref("c/odd id"))).toEqual({ _tag: "Conversation", conversationId: "c/odd id" })
   expect(parseRoute(roomHref("g_1", "r_2"))).toEqual({ _tag: "Room", groupId: "g_1", roomId: "r_2" })
+})
+
+test("Contacts, Blocked people and the privacy rule pages are Settings pages under Privacy and Security", () => {
+  expect(parseRoute("/settings/contacts")).toEqual({ _tag: "SettingsPage", page: "contacts" })
+  expect(parseRoute("/settings/privacy-groupAdds")).toEqual({ _tag: "SettingsPage", page: "privacy-groupAdds" })
+  expect(privacyKeyOf("privacy-lastSeen")).toBe("lastSeen")
+  expect(privacyKeyOf("contacts")).toBe(null)
+  expect(underSecurity("blocked")).toBe(true)
+  expect(underSecurity("privacy-photo")).toBe(true)
+  expect(underSecurity("security")).toBe(false)
 })
