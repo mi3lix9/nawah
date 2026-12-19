@@ -1,5 +1,13 @@
 import { expect, test } from "one/test"
-import { conversationHref, parseRoute, privacyKeyOf, roomHref, settingsRoute, underSecurity } from "../src/app/route.ts"
+import {
+  contactsHref,
+  conversationHref,
+  parseRoute,
+  privacyKeyOf,
+  roomHref,
+  settingsRoute,
+  underSecurity,
+} from "../src/app/route.ts"
 
 test("parseRoute reads the web's URLs", () => {
   expect(parseRoute("/")).toEqual({ _tag: "Home" })
@@ -9,6 +17,12 @@ test("parseRoute reads the web's URLs", () => {
   expect(parseRoute("/settings/nope")).toEqual({ _tag: "NotFound" })
   expect(parseRoute("/c/c_1/extra")).toEqual({ _tag: "NotFound" })
   expect(settingsRoute(parseRoute("/me"))).toEqual({ page: null })
+})
+
+test("the Contacts tab has its own URL, outside Settings", () => {
+  expect(parseRoute(contactsHref)).toEqual({ _tag: "Contacts" })
+  expect(parseRoute("/contacts/x")).toEqual({ _tag: "NotFound" })
+  expect(settingsRoute(parseRoute(contactsHref))).toBe(null)
 })
 
 test("hrefs round-trip through parseRoute", () => {

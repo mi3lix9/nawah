@@ -1,4 +1,4 @@
-// Native tabs: Chats (the home list) and Settings, as the web phone's bottom bar. Icons are the kit's paths, drawn
+// Native tabs: Chats (the home list), Contacts and Settings, as the web phone's bottom bar. Icons are the kit's paths, drawn
 // as SVG (the tab bar tints their shape). The Chats header has New (Chat, Group or Bot); Android's is the page's own.
 import { unreadConversations } from "@nawah/client"
 import { paths, type IconName } from "@nawah/ui/iconPaths"
@@ -30,21 +30,23 @@ const tabIcon =
 
 export default function TabsLayout() {
   // Android tabs have no header of their own: the root stack's header over the tabs names the focused tab.
-  const settings = usePathname().startsWith("/settings")
+  const path = usePathname()
+  const settings = path.startsWith("/settings")
+  const contacts = path.startsWith("/contacts")
   const unread = unreadConversations(useSessionState().store)
   return (
     <>
       {/* Android: Chats draws its own top bar (title, New as an icon); a native toolbar action there is ALL-CAPS text. */}
       <Stack.Screen
         options={{
-          title: settings ? t("tabs.settings") : t("tabs.chats"),
+          title: settings ? t("tabs.settings") : contacts ? t("contacts.title") : t("tabs.chats"),
           headerShown: settings || !android,
         }}
       >
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button
             icon="square.and.pencil"
-            hidden={settings || android}
+            hidden={settings || contacts || android}
             onClick={() => setUi({ newOpen: true })}
           >
             {t("newChat")}
@@ -60,6 +62,7 @@ export default function TabsLayout() {
             ...(unread > 0 ? { tabBarBadge: unread } : {}),
           }}
         />
+        <Tabs.Screen name="contacts" options={{ title: t("contacts.title"), tabBarIcon: tabIcon("contacts") }} />
         <Tabs.Screen name="settings" options={{ title: t("tabs.settings"), tabBarIcon: tabIcon("gear") }} />
       </Tabs>
     </>

@@ -1,4 +1,4 @@
-// The web draws its own bottom bar (the shell's BottomBar), so the tabs are a plain slot here.
+// The web draws its own tabs (the shell's TabBar), so the tabs are a plain slot here.
 import { Slot } from "one"
 
 export default function TabsLayout() {
