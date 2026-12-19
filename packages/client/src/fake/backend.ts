@@ -188,6 +188,10 @@ export const fakeHandlers = (db: FakeDb) =>
       "bots.create": (input) => run(() => db.createBot(input)),
       "bots.update": ({ botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess, ...access }) =>
         run(() => db.updateBot(botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess, access)),
+      "bots.myRunner": ({ botId }) => run(() => db.myRunner(botId)),
+      "bots.setRunner": ({ botId, connectorId, projectId, model, runtimeMode }) =>
+        run(() => db.setRunner(botId, connectorId, projectId, model, runtimeMode)),
+      "bots.removeRunner": ({ botId }) => run(() => db.removeRunner(botId)),
       "bots.grants": ({ botId }) => run(() => db.grantsOf(botId)),
       "bots.setGrant": ({ botId, subjectKind, subjectId, level }) =>
         run(() => db.setGrant(botId, subjectKind, subjectId, level)),

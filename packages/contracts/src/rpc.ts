@@ -7,14 +7,18 @@ import {
   ApprovalRule,
   Bot,
   BotActivityItem,
+  BotRunner,
   BotGrant,
   BotRequest,
   BotWithStatus,
   ChatAccess,
   GrantLevel,
   GrantSubjectKind,
+  Instructions,
   LevelCaps,
   ModelSelection,
+  RunsOn,
+  Soul,
   ChatMode,
   GuestAccess,
   RequestAnswer,
@@ -352,6 +356,11 @@ export class NawahRpcs extends RpcGroup.make(
       chatMode: Schema.optionalKey(ChatMode),
       /** Left out: "off" on create, unchanged on update. */
       guestAccess: Schema.optionalKey(GuestAccess),
+      /** A template's values are copied in by the client (`BOT_TEMPLATES`); left out: "" on create. */
+      soul: Schema.optionalKey(Soul),
+      instructions: Schema.optionalKey(Instructions),
+      /** Left out: "owner". */
+      runsOn: Schema.optionalKey(RunsOn),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
@@ -372,6 +381,10 @@ export class NawahRpcs extends RpcGroup.make(
       chatAccess: Schema.optionalKey(ChatAccess),
       levelCaps: Schema.optionalKey(LevelCaps),
       paused: Schema.optionalKey(Schema.Boolean),
+      /** Changing the soul or the instructions raises `recipeVersion`. */
+      soul: Schema.optionalKey(Soul),
+      instructions: Schema.optionalKey(Instructions),
+      runsOn: Schema.optionalKey(RunsOn),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
@@ -395,6 +408,25 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("bots.delete", { botId: BotId }, Schema.Void),
   /** Owner, or anyone `chatAccess` lets in with a level of at least `user` (Forbidden otherwise). */
   rpc("bots.openChat", { botId: BotId }, Conversation),
+  /** My setup to run the Bot on my own computer, or null. */
+  rpc("bots.myRunner", { botId: BotId }, Schema.NullOr(BotRunner)),
+  /**
+   * Run the Bot on my computer: needs a level of at least `user` and a Bot whose `runsOn` isn't `owner`; the computer
+   * must be mine and support recipes ("Update nawah-connector on this computer"). `projectId` null: the Bot's own folder.
+   * Invalid for a project the computer doesn't have. `model` null: the Bot's model if the computer has it.
+   */
+  rpc(
+    "bots.setRunner",
+    {
+      botId: BotId,
+      connectorId: ConnectorId,
+      projectId: Schema.NullOr(T3ProjectId),
+      model: Schema.NullOr(ModelSelection),
+      runtimeMode: RuntimeMode,
+    },
+    BotRunner,
+  ),
+  rpc("bots.removeRunner", { botId: BotId }, Schema.Void),
   /** Owner only: the people and Groups with a grant on the Bot, by subject name. */
   rpc("bots.grants", { botId: BotId }, Schema.Array(BotGrant)),
   /** Owner only: gives (or changes) a person's or Group's level. NotFound for an unknown subject; Invalid for the owner. */

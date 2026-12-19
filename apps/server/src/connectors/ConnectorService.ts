@@ -36,6 +36,7 @@ interface ConnectorRow {
   readonly name: string
   readonly t3Version: string
   readonly lastSeenAt: number | null
+  readonly capabilities: ReadonlyArray<string>
   readonly createdAt: number
 }
 
@@ -62,7 +63,12 @@ export class ConnectorService extends Context.Service<
     ): Effect.Effect<{ connectorId: ConnectorId; ownerId: PersonId; revoked: boolean }, Unauthenticated>
     /** Read live: a token that was fine at upgrade may have been revoked since. */
     isRevoked(connectorId: ConnectorId): Effect.Effect<boolean>
-    hello(connectorId: ConnectorId, machineName: string, t3Version: string): Effect.Effect<void>
+    hello(
+      connectorId: ConnectorId,
+      machineName: string,
+      t3Version: string,
+      capabilities?: ReadonlyArray<string>,
+    ): Effect.Effect<void>
   }
 >()("@nawah/server/connectors/ConnectorService") {
   static readonly layer = Layer.effect(
@@ -121,7 +127,7 @@ export class ConnectorService extends Context.Service<
 
       const list = Effect.fn("ConnectorService.list")(function* (me: PersonId) {
         const rows = yield* sql<ConnectorRow>`
-          SELECT id, owner_id, name, t3_version, last_seen_at, created_at FROM connectors
+          SELECT id, owner_id, name, t3_version, last_seen_at, capabilities, created_at FROM connectors
           WHERE owner_id = ${me} AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 100`.pipe(Effect.orDie)
         return yield* Effect.forEach(rows, (r) =>
           registry.isOnline(r.id as ConnectorId).pipe(
@@ -132,6 +138,7 @@ export class ConnectorService extends Context.Service<
               t3Version: r.t3Version,
               online,
               lastSeenAt: r.lastSeenAt,
+              capabilities: r.capabilities,
               createdAt: r.createdAt,
             })),
           ),
@@ -150,6 +157,8 @@ export class ConnectorService extends Context.Service<
         yield* requireOwned(me, connectorId)
         const t = yield* now
         yield* sql`UPDATE connectors SET revoked_at = ${t} WHERE id = ${connectorId}`.pipe(Effect.orDie)
+        // Runners on this computer are gone with it; the people who set them up are back to asking the owner's.
+        yield* sql`DELETE FROM bot_runners WHERE connector_id = ${connectorId}`.pipe(Effect.orDie)
         yield* registry.revoke(connectorId)
       })
 
@@ -195,12 +204,18 @@ export class ConnectorService extends Context.Service<
           Effect.orDie,
         )
 
-      const hello = (connectorId: ConnectorId, machineName: string, t3Version: string) =>
+      const hello = (
+        connectorId: ConnectorId,
+        machineName: string,
+        t3Version: string,
+        capabilities: ReadonlyArray<string> = [],
+      ) =>
         now.pipe(
           Effect.flatMap(
             (
               t,
             ) => sql`UPDATE connectors SET name = ${machineName.slice(0, 100)}, t3_version = ${t3Version.slice(0, 50)},
+                       capabilities = ${JSON.stringify(capabilities.slice(0, 20).map((c) => c.slice(0, 50)))}::jsonb,
                        last_seen_at = ${t} WHERE id = ${connectorId}`,
           ),
           Effect.asVoid,

@@ -2,6 +2,7 @@ import type {
   BotId,
   ChatAccess,
   LevelCaps,
+  RunsOn,
   UseAccess,
   BotWithStatus,
   ChatMode,
@@ -31,6 +32,10 @@ interface BotRow {
   readonly chatAccess: string
   readonly levelCaps: LevelCaps
   readonly paused: boolean
+  readonly soul: string
+  readonly instructions: string
+  readonly recipeVersion: number
+  readonly runsOn: string
   readonly runtimeMode: string
   readonly model: ModelSelection | null
   readonly photoUpdatedAt: number | null
@@ -45,7 +50,7 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>) =
     if (ids.length === 0) return [] as Array<BotWithStatus>
     const rows = yield* sql<BotRow>`
       SELECT b.id, b.owner_id, a.handle, a.display_name, b.connector_id, b.t3_project_id, b.t3_project_name,
-             b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused, b.runtime_mode, b.model, a.photo_updated_at, b.created_at, s.state, s.detail
+             b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused, b.soul, b.instructions, b.recipe_version, b.runs_on, b.runtime_mode, b.model, a.photo_updated_at, b.created_at, s.state, s.detail
       FROM bots b JOIN accounts a ON a.id = b.id LEFT JOIN bot_status s ON s.bot_id = b.id
       WHERE ${sql.in("b.id", dedupe(ids))} ORDER BY a.handle`
     return rows.map((r): BotWithStatus => ({
@@ -64,6 +69,10 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>) =
         chatAccess: r.chatAccess as ChatAccess,
         levelCaps: r.levelCaps,
         paused: r.paused,
+        soul: r.soul,
+        instructions: r.instructions,
+        recipeVersion: r.recipeVersion,
+        runsOn: r.runsOn as RunsOn,
         runtimeMode: r.runtimeMode as RuntimeMode,
         model: r.model,
         photoUpdatedAt: r.photoUpdatedAt,

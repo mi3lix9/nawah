@@ -13,6 +13,10 @@ import {
   NawahRpcs,
   ConnectorRpcs,
   Bot,
+  BotRunner,
+  BOT_TEMPLATES,
+  Connector,
+  ConnectorCommand,
   BotGrant,
   BotRequest,
   DEFAULT_LEVEL_CAPS,
@@ -185,6 +189,73 @@ describe("contracts", () => {
         decidedAt: null,
       }).personName,
     ).toBe("")
+  })
+
+  it("decodes a Bot, a Connector and a runner from servers older than runners", () => {
+    const bot = Schema.decodeUnknownSync(Bot)({
+      id: "b_1",
+      ownerId: "p_1",
+      handle: "jai2",
+      displayName: "Jai2",
+      connectorId: "k_1",
+      t3ProjectId: "proj",
+      t3ProjectName: "apps",
+      replyIn: "mention",
+      chatMode: "threads",
+      runtimeMode: "auto",
+      model: null,
+      photoUpdatedAt: null,
+      createdAt: 1,
+    })
+    expect(bot).toMatchObject({ soul: "", instructions: "", recipeVersion: 0, runsOn: "owner" })
+    const connector = Schema.decodeUnknownSync(Connector)({
+      id: "k_1",
+      ownerId: "p_1",
+      name: "laptop",
+      t3Version: "0.1.16",
+      online: true,
+      lastSeenAt: null,
+      createdAt: 1,
+    })
+    expect(connector.capabilities).toEqual([])
+    expect(
+      Schema.decodeUnknownSync(BotRunner)({
+        botId: "b_1",
+        connectorId: "k_1",
+        t3ProjectId: null,
+        t3ProjectName: null,
+        model: null,
+        runtimeMode: "auto",
+        createdAt: 1,
+      }).online,
+    ).toBe(false)
+  })
+
+  it("an old connector's hello has no capabilities, and an old StartTurn has no recipe", () => {
+    const hello = ConnectorRpcs.requests.get("connector.hello")!
+    expect(
+      Schema.decodeUnknownSync(hello.payloadSchema)({ machineName: "box", t3Version: "1", connectorVersion: "1" }),
+    ).toEqual({ machineName: "box", t3Version: "1", connectorVersion: "1" })
+    const start = Schema.decodeUnknownSync(ConnectorCommand)({
+      _tag: "StartTurn",
+      commandId: "c",
+      turnId: "t",
+      projectId: "proj",
+      t3ThreadId: null,
+      title: "x",
+      text: "hi",
+      runtimeMode: "auto",
+      model: null,
+    })
+    expect(start).toMatchObject({ projectId: "proj" })
+    expect("recipe" in start).toBe(false)
+  })
+
+  it("every template has a name, a mode and a chat mode; Blank is empty", () => {
+    expect(BOT_TEMPLATES.map((t) => t.id)).toEqual(["assistant", "coder", "reviewer", "writer", "blank"])
+    for (const t of BOT_TEMPLATES) expect(t.name.length).toBeGreaterThan(0)
+    expect(BOT_TEMPLATES.find((t) => t.id === "blank")).toMatchObject({ soul: "", instructions: "" })
+    for (const t of BOT_TEMPLATES.filter((t) => t.id !== "blank")) expect(t.soul.length).toBeGreaterThan(0)
   })
 
   it("a turn runs at the stricter of the Bot's mode and a cap's", () => {

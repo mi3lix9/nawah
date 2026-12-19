@@ -31,8 +31,9 @@ export interface BotThread {
 }
 
 /**
- * The Bot behind `t3ThreadId`, as seen by the connector with this token: only a Bot on that very
- * computer counts, so one owner's computer can never act as another's Bot. null when the thread is
+ * The Bot behind `t3ThreadId`, as seen by the connector with this token: only a turn that runs on that very
+ * computer counts (the owner's, or the one of a person who runs the Bot on their own), so one computer can never
+ * act as a Bot for a turn that runs elsewhere. null when the thread is
  * not a Nawah Bot's (any other T3 thread on the machine).
  *
  * A T3 thread serves one Nawah thread (or a bot-chat's main flow), but a new turn there records the
@@ -58,8 +59,8 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
   }>`
     WITH known AS (
       SELECT t.bot_id, t.conversation_id, t.thread_root_id
-      FROM bot_turns t JOIN bots b ON b.id = t.bot_id
-      WHERE t.t3_thread_id = ${t3ThreadId} AND b.connector_id = ${connectorId}
+      FROM bot_turns t
+      WHERE t.t3_thread_id = ${t3ThreadId} AND t.connector_id = ${connectorId}
       ORDER BY t.started_at DESC LIMIT 1)
     SELECT t.bot_id, a.handle, a.display_name, b.owner_id, t.conversation_id, c.group_id, t.thread_root_id,
            t.trigger_message_id, m.author_id AS trigger_author_id, t.state,
@@ -67,6 +68,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     FROM known k
     JOIN bot_turns t ON t.bot_id = k.bot_id AND t.conversation_id = k.conversation_id
                     AND t.thread_root_id IS NOT DISTINCT FROM k.thread_root_id
+                    AND t.connector_id = ${connectorId}
                     AND (t.t3_thread_id = ${t3ThreadId} OR t.t3_thread_id IS NULL)
     JOIN bots b ON b.id = t.bot_id JOIN accounts a ON a.id = b.id
     JOIN conversations c ON c.id = t.conversation_id
@@ -94,8 +96,8 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
 const startingWithoutThread = (connectorId: ConnectorId) =>
   Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
     sql`
-      SELECT 1 FROM bot_turns t JOIN bots b ON b.id = t.bot_id
-      WHERE b.connector_id = ${connectorId} AND t.state = 'starting' AND t.t3_thread_id IS NULL LIMIT 1`.pipe(
+      SELECT 1 FROM bot_turns t
+      WHERE t.connector_id = ${connectorId} AND t.state = 'starting' AND t.t3_thread_id IS NULL LIMIT 1`.pipe(
       Effect.map((rows) => rows.length > 0),
       Effect.orDie,
     ),

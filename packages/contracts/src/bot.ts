@@ -80,6 +80,73 @@ export const DEFAULT_LEVEL_CAPS: LevelCaps = {
 export const RunsOn = Schema.Literals(["owner", "user-then-owner", "user"])
 export type RunsOn = typeof RunsOn.Type
 
+/** A Bot's soul (who it is, its tone) and instructions (what it does and how), in Markdown. Longest allowed, in characters. */
+export const MAX_SOUL = 20_000
+export const MAX_INSTRUCTIONS = 50_000
+export const Soul = Schema.String.check(Schema.isMaxLength(MAX_SOUL))
+export const Instructions = Schema.String.check(Schema.isMaxLength(MAX_INSTRUCTIONS))
+
+/** What a computer gets with a turn so the agent there is this Bot (SPEC permissions §D "The recipe"). */
+export const Recipe = Schema.Struct({ version: Schema.Number, soul: Schema.String, instructions: Schema.String })
+export type Recipe = typeof Recipe.Type
+
+/** A starting point for a new Bot. It is copied when the Bot is made; a template that changes later changes no Bot. */
+export interface BotTemplate {
+  readonly id: "assistant" | "coder" | "reviewer" | "writer" | "blank"
+  readonly name: string
+  readonly soul: string
+  readonly instructions: string
+  readonly runtimeMode: RuntimeMode
+  readonly chatMode: ChatMode
+}
+
+export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
+  {
+    id: "assistant",
+    name: "Assistant",
+    soul: "You are a calm, helpful assistant. You answer plainly, in the language you were asked in, and you say so when you don't know.",
+    instructions:
+      "Answer questions and help with everyday tasks. Keep replies short unless asked for detail. Ask one question when something is unclear instead of guessing.",
+    runtimeMode: "approval-required",
+    chatMode: "single",
+  },
+  {
+    id: "coder",
+    name: "Coder",
+    soul: "You are a careful senior engineer. You prefer the smallest change that works, and you explain trade-offs in a sentence.",
+    instructions:
+      "Work in the project you are given: read before you edit, run the tests after a change, and report what you changed and what you didn't verify. Never commit or push unless asked.",
+    runtimeMode: "auto-accept-edits",
+    chatMode: "threads",
+  },
+  {
+    id: "reviewer",
+    name: "Reviewer",
+    soul: "You are a precise, kind code reviewer. You point at the line, say why it matters, and suggest a fix.",
+    instructions:
+      "Review the change you are pointed at. Lead with what could break, then smaller notes. Don't rewrite code you weren't asked to change. End with one line: ship it, or what blocks it.",
+    runtimeMode: "approval-required",
+    chatMode: "threads",
+  },
+  {
+    id: "writer",
+    name: "Writer",
+    soul: "You are a clear, warm writer. You cut filler, keep the author's voice, and never invent facts.",
+    instructions:
+      "Draft, edit and summarize text. When editing, return the improved text first and a short list of what you changed. Ask for the audience and length if they matter.",
+    runtimeMode: "approval-required",
+    chatMode: "single",
+  },
+  {
+    id: "blank",
+    name: "Blank",
+    soul: "",
+    instructions: "",
+    runtimeMode: "approval-required",
+    chatMode: "threads",
+  },
+]
+
 /** A T3 model: the provider instance and the model slug, as T3's modelSelection names them. */
 export const ModelSelection = Schema.Struct({ instanceId: Schema.String, model: Schema.String })
 export type ModelSelection = typeof ModelSelection.Type
@@ -116,6 +183,14 @@ export const Bot = Schema.Struct({
   levelCaps: LevelCaps.pipe(Schema.withDecodingDefaultKey(Effect.succeed(DEFAULT_LEVEL_CAPS))),
   /** While on, only the owner's turns run. */
   paused: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** Who it is: tone and character, Markdown. Empty for a Bot made before recipes. */
+  soul: Soul.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+  /** What it does and how, Markdown. Empty for a Bot made before recipes. */
+  instructions: Instructions.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+  /** Raised on every edit of the soul or the instructions; 0 for a Bot with no recipe yet. */
+  recipeVersion: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
+  /** Whose computer its turns run on. */
+  runsOn: RunsOn.pipe(Schema.withDecodingDefaultKey(Effect.succeed("owner" as const))),
   /** The permission mode asked for. A turn runs "full-access" when the model's provider has no "auto". */
   runtimeMode: RuntimeMode,
   /** null: the T3 project's default model. */
@@ -186,6 +261,23 @@ export const BotActivityItem = Schema.Struct({
   endedAt: Schema.NullOr(Millis),
 })
 export type BotActivityItem = typeof BotActivityItem.Type
+
+// ---- D · Runners: Bots on people's computers ------------------------------------------------------------
+
+/** One person's setup for one Bot (SPEC permissions §D "Where it runs"). `t3ProjectId` null: the Bot's own folder. */
+export const BotRunner = Schema.Struct({
+  botId: BotId,
+  connectorId: ConnectorId,
+  t3ProjectId: Schema.NullOr(T3ProjectId),
+  t3ProjectName: Schema.NullOr(Schema.String),
+  /** null: the Bot's model when that computer lists it, else its default. */
+  model: Schema.NullOr(ModelSelection),
+  runtimeMode: RuntimeMode,
+  /** The computer is connected right now. */
+  online: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  createdAt: Millis,
+})
+export type BotRunner = typeof BotRunner.Type
 
 export const BotState = Schema.Literals(["idle", "working", "needs-you", "off"])
 export type BotState = typeof BotState.Type

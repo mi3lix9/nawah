@@ -321,8 +321,8 @@ it.layer(TestApp, { timeout: 120_000 })("ThreadService", (it) => {
       // A turn row is enough: the check reads bot_turns only (no FK to bots needed for this probe).
       yield* sql`ALTER TABLE bot_turns DISABLE TRIGGER ALL`
       yield* sql`
-        INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, started_at, thread_root_id)
-        VALUES ('t_busy', 'b_nobody', ${c}, ${root.id}, 'running', 0, ${root.id})`
+        INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, connector_id, started_at, thread_root_id)
+        VALUES ('t_busy', 'b_nobody', ${c}, ${root.id}, 'running', 'k_nobody', 0, ${root.id})`
       yield* sql`ALTER TABLE bot_turns ENABLE TRIGGER ALL`
       expect((yield* Effect.flip(threads.delete(ann!.id, root.id)))._tag).toBe("Invalid")
       yield* sql`DELETE FROM bot_turns WHERE id = 't_busy'`

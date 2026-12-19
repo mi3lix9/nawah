@@ -87,6 +87,8 @@ export class FakeT3State {
   readonly history = new Map<string, Array<T3ThreadItem>>()
   readonly live = new Map<string, PubSub.PubSub<T3ThreadItem>>()
   shellModel: { instanceId: string; model: string } | null = { instanceId: "claudeAgent", model: "claude-test" }
+  /** Projects T3 has besides the demo one; `project.create` adds one, as T3 does. */
+  readonly extraProjects: Array<{ id: string; title: string; workspaceRoot: string }> = []
   /** The project's own default model in T3, when it has one. */
   projectDefault: { instanceId: string; model: string } | null = null
   /** T3's server config: what `server.getConfig` returns. */
@@ -138,6 +140,12 @@ export const t3Server = (state: FakeT3State, port: number) => {
       state.failDispatch === null
         ? Effect.sync(() => {
             state.commands.push(command)
+            if (command.type === "project.create")
+              state.extraProjects.push({
+                id: command.projectId,
+                title: command.title,
+                workspaceRoot: command.workspaceRoot,
+              })
             return { sequence: state.commands.length }
           })
         : Effect.fail({ _tag: "OrchestrationV2DispatchCommandError", message: state.failDispatch }),
@@ -154,7 +162,10 @@ export const t3Server = (state: FakeT3State, port: number) => {
         {
           kind: "snapshot" as const,
           snapshot: {
-            projects: [state.projectDefault ? { ...PROJECT, defaultModelSelection: state.projectDefault } : PROJECT],
+            projects: [
+              state.projectDefault ? { ...PROJECT, defaultModelSelection: state.projectDefault } : PROJECT,
+              ...state.extraProjects.map((p) => ({ ...p, defaultModelSelection: state.projectDefault })),
+            ],
             threads: state.shellModel
               ? [
                   {

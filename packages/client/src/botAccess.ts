@@ -1,16 +1,24 @@
 // Bot access for views on any platform (SPEC permissions §C): who may use a Bot, requests to its owner and Activity.
 // Each action is a call that answers a store update, so a platform applies it the way it applies any other
 // (`update(s => apply(s))`). The server decides every rule; these only keep what it sent.
-import type {
-  BotActivityItem,
-  BotGrant,
-  BotId,
-  BotRequest,
-  BotRequestId,
-  GrantLevel,
-  GrantSubjectKind,
-  InboxItem,
-  RequestAnswer,
+import {
+  CAPABILITY_BOT_RECIPES,
+  type BotActivityItem,
+  type BotGrant,
+  type BotId,
+  type BotRequest,
+  type BotRequestId,
+  type BotRunner,
+  type BotStatus,
+  type Connector,
+  type ConnectorId,
+  type GrantLevel,
+  type GrantSubjectKind,
+  type InboxItem,
+  type ModelSelection,
+  type RequestAnswer,
+  type RuntimeMode,
+  type T3ProjectId,
 } from "@nawah/contracts"
 import { Effect } from "effect"
 import type { Call, ClientFailure } from "./NawahClient.ts"
@@ -118,3 +126,58 @@ const mergeActivity = (
   const known = new Set(have.map((a) => a.turnId))
   return [...have, ...page.filter((a) => !known.has(a.turnId))].sort((a, b) => b.startedAt - a.startedAt)
 }
+
+// ---- Runners: Bots on my own computer (SPEC permissions §D) ---------------------------------------------
+
+/** My setup to run the Bot on my computer, null when I have none or it isn't loaded. */
+export const myRunnerOf = (store: Store, botId: string): BotRunner | null => store.runners[botId] ?? null
+
+/**
+ * The state to show on the Bot's avatar for me: my own computer's while I run the Bot there (in my own Bot Chat), else
+ * the owner's computer's. A person who set up a runner and has no turn yet sees it idle, or off when it is offline.
+ */
+export const botStateFor = (store: Store, botId: string): BotStatus | null => {
+  const runner = store.runners[botId]
+  if (runner) {
+    const live = store.runnerStatus[botId]
+    if (live) return live
+    return { botId: runner.botId, state: runner.online ? "idle" : "off", detail: null }
+  }
+  return store.botStatus[botId] ?? null
+}
+
+/** The computers of mine that can run a Bot's recipe (the picker for "Run on my computer"). */
+export const recipeCapableConnectors = (store: Store): ReadonlyArray<Connector> =>
+  store.connectors.filter((c) => c.capabilities.includes(CAPABILITY_BOT_RECIPES))
+
+export const loadRunner = (call: Call, botId: BotId): Effect.Effect<StoreUpdate, ClientFailure> =>
+  Effect.map(call("bots.myRunner", { botId }), (runner): StoreUpdate => (s) => ({
+    ...s,
+    runners: { ...s.runners, [botId]: runner },
+  }))
+
+export const setRunner = (
+  call: Call,
+  input: {
+    readonly botId: BotId
+    readonly connectorId: ConnectorId
+    /** null: the Bot's own folder. */
+    readonly projectId: T3ProjectId | null
+    /** null: the Bot's model when the computer has it. */
+    readonly model: ModelSelection | null
+    readonly runtimeMode: RuntimeMode
+  },
+): Effect.Effect<StoreUpdate, ClientFailure> =>
+  Effect.map(call("bots.setRunner", input), (runner): StoreUpdate => (s) => ({
+    ...s,
+    runners: { ...s.runners, [input.botId]: runner },
+  }))
+
+export const removeRunner = (call: Call, botId: BotId): Effect.Effect<StoreUpdate, ClientFailure> =>
+  Effect.map(call("bots.removeRunner", { botId }), (): StoreUpdate => (s) => {
+    const { [botId]: _gone, ...runnerStatus } = s.runnerStatus
+    return { ...s, runners: { ...s.runners, [botId]: null }, runnerStatus }
+  })
+
+/** "Set up @bot on your computer" notices carry this `ref`: the client shows a button that opens the runner card. */
+export const RUNNER_SETUP_REF = "runner-setup"

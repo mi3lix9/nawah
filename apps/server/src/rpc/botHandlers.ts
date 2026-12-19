@@ -20,6 +20,7 @@ import {
   type ModelSelection,
   type Photo,
   type ReplyIn,
+  type RunsOn,
   type RuntimeMode,
   type T3ProjectId,
   type TurnId,
@@ -32,6 +33,7 @@ import { Bot } from "../bots/Bot.ts"
 import { BotGrants } from "../bots/BotGrants.ts"
 import { BotRequests } from "../bots/BotRequests.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
+import { BotRunners } from "../permissions/BotRunners.ts"
 import { BotService } from "../bots/BotService.ts"
 import { loadBots } from "../bots/rows.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
@@ -50,6 +52,7 @@ export const botHandlers = Effect.gen(function* () {
   const grants = yield* BotGrants
   const requests = yield* BotRequests
   const access = yield* BotAccess
+  const botRunners = yield* BotRunners
   const conversations = yield* ConversationService
   const botClient = yield* Bot.client
   const sql = yield* SqlClient.SqlClient
@@ -72,6 +75,9 @@ export const botHandlers = Effect.gen(function* () {
       replyIn: ReplyIn
       chatMode?: ChatMode
       guestAccess?: GuestAccess
+      soul?: string
+      instructions?: string
+      runsOn?: RunsOn
       runtimeMode: RuntimeMode
       model: ModelSelection | null
     }) => bots.create(me, p).pipe(Effect.tap((bot) => syncBot(bot.connectorId))),
@@ -85,6 +91,9 @@ export const botHandlers = Effect.gen(function* () {
       chatAccess?: ChatAccess
       levelCaps?: LevelCaps
       paused?: boolean
+      soul?: string
+      instructions?: string
+      runsOn?: RunsOn
       runtimeMode: RuntimeMode
       model: ModelSelection | null
     }) => bots.update(me, p.botId, p),
@@ -130,10 +139,27 @@ export const botHandlers = Effect.gen(function* () {
       }),
     "bots.activity": (p: { botId: BotId; before: number | null; limit: number }) =>
       bots.activity(me, p.botId, p.before, p.limit),
+    // The Bot's entity decides who may stop a turn: the owner any, someone else the ones they asked for.
     "bots.stop": (p: { botId: BotId; turnId: TurnId }) =>
-      bots
-        .requireOwner(me, p.botId)
-        .pipe(Effect.andThen(botClient(p.botId).Stop({ turnId: p.turnId, actor: me }).pipe(dieCluster))),
+      Effect.gen(function* () {
+        if (!(yield* bots.load(p.botId))) return yield* new NotFound({ what: "bot", id: p.botId })
+        return yield* botClient(p.botId).Stop({ turnId: p.turnId, actor: me }).pipe(dieCluster)
+      }),
+    "bots.myRunner": (p: { botId: BotId }) => botRunners.mine(me, p.botId),
+    "bots.setRunner": (p: {
+      botId: BotId
+      connectorId: ConnectorId
+      projectId: T3ProjectId | null
+      model: ModelSelection | null
+      runtimeMode: RuntimeMode
+    }) =>
+      botRunners.set(me, p.botId, {
+        connectorId: p.connectorId,
+        projectId: p.projectId,
+        model: p.model,
+        runtimeMode: p.runtimeMode,
+      }),
+    "bots.removeRunner": (p: { botId: BotId }) => botRunners.remove(me, p.botId),
 
     "bots.newConversation": (p: { conversationId: ConversationId }) =>
       Effect.gen(function* () {

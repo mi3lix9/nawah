@@ -937,8 +937,9 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       const chat = yield* bots.openChat(owner.id, bot.id)
       const sql = yield* SqlClient.SqlClient
       for (let i = 0; i < MAX_QUEUE + 10; i++)
-        yield* sql`INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, started_at)
-                   VALUES (${`t_${String(i).padStart(3, "0")}`}, ${bot.id}, ${chat.id}, 'm_x', 'queued', ${i})`
+        yield* sql`INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, connector_id, started_at)
+                   SELECT ${`t_${String(i).padStart(3, "0")}`}, ${bot.id}, ${chat.id}, 'm_x', 'queued', connector_id, ${i}
+                   FROM bots WHERE id = ${bot.id}`
       // The computer going away is the first message to the Bot: it activates its entity, offline.
       yield* fake.drop
       const states = yield* turnStates(bot.id)
@@ -1074,10 +1075,10 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
     Effect.gen(function* () {
       const { owner, bot } = yield* botWorld()
       const approvals = yield* ApprovalService
-      for (let i = 0; i < 501; i++) yield* approvals.addRule(bot.id, "command", `cmd ${i}`, owner.id)
-      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 500")).toBe(true)
-      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 0")).toBe(true)
-      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 501")).toBe(false)
+      for (let i = 0; i < 501; i++) yield* approvals.addRule(bot.id, "command", `cmd ${i}`, owner.id, null)
+      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 500", null)).toBe(true)
+      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 0", null)).toBe(true)
+      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 501", null)).toBe(false)
     }),
   )
 
@@ -1088,14 +1089,14 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         const { owner, bot } = yield* botWorld()
         const approvals = yield* ApprovalService
         const approved = `git commit -m "${"fix the thing ".repeat(8)}"`
-        yield* approvals.addRule(bot.id, "command", patternFor(approved), owner.id)
-        expect(yield* approvals.isAllowed(bot.id, "command", `  ${approved} `)).toBe(true)
-        expect(yield* approvals.isAllowed(bot.id, "command", `${approved} --amend`)).toBe(false)
-        expect(yield* approvals.isAllowed(bot.id, "command", "git commit")).toBe(false)
-        expect(yield* approvals.isAllowed(bot.id, "command", "git push --force origin main")).toBe(false)
-        expect(yield* approvals.isAllowed(bot.id, "file-change", approved)).toBe(false)
-        yield* approvals.addRule(bot.id, "command", 'grep "a  b" f', owner.id)
-        expect(yield* approvals.isAllowed(bot.id, "command", 'grep "a b" f')).toBe(false)
+        yield* approvals.addRule(bot.id, "command", patternFor(approved), owner.id, null)
+        expect(yield* approvals.isAllowed(bot.id, "command", `  ${approved} `, null)).toBe(true)
+        expect(yield* approvals.isAllowed(bot.id, "command", `${approved} --amend`, null)).toBe(false)
+        expect(yield* approvals.isAllowed(bot.id, "command", "git commit", null)).toBe(false)
+        expect(yield* approvals.isAllowed(bot.id, "command", "git push --force origin main", null)).toBe(false)
+        expect(yield* approvals.isAllowed(bot.id, "file-change", approved, null)).toBe(false)
+        yield* approvals.addRule(bot.id, "command", 'grep "a  b" f', owner.id, null)
+        expect(yield* approvals.isAllowed(bot.id, "command", 'grep "a b" f', null)).toBe(false)
       }),
   )
 
@@ -1103,9 +1104,9 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
     Effect.gen(function* () {
       const { owner, bot } = yield* botWorld()
       const approvals = yield* ApprovalService
-      yield* approvals.addRule(bot.id, "command", "echo hi rm -rf ~", owner.id)
-      expect(yield* approvals.isAllowed(bot.id, "command", "  echo hi rm -rf ~\n")).toBe(true)
-      expect(yield* approvals.isAllowed(bot.id, "command", "echo hi\nrm -rf ~")).toBe(false)
+      yield* approvals.addRule(bot.id, "command", "echo hi rm -rf ~", owner.id, null)
+      expect(yield* approvals.isAllowed(bot.id, "command", "  echo hi rm -rf ~\n", null)).toBe(true)
+      expect(yield* approvals.isAllowed(bot.id, "command", "echo hi\nrm -rf ~", null)).toBe(false)
     }),
   )
 })

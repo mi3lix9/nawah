@@ -56,6 +56,8 @@ export const LiveEvent = Schema.Union([
     memberId: MemberId,
   }),
   Schema.TaggedStruct("BotStatusChanged", { status: BotStatus }),
+  /** The state of my own computer for a Bot I run on it (SPEC permissions §D); `BotStatusChanged` is the owner's computer only. */
+  Schema.TaggedStruct("RunnerStatusChanged", { status: BotStatus }),
   /** A step of a Bot turn; also stored as a "bot-step" message in the Task thread. */
   Schema.TaggedStruct("BotStep", { botId: BotId, turnId: TurnId, replyMessageId: MessageId, step: TurnStep }),
   /** The turn's to-do list, whole. Not stored: it lives while the turn runs. */

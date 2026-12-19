@@ -80,13 +80,15 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(MessageService.layer),
     Layer.provideMerge(MediaService.layer),
     Layer.provideMerge(BotService.layer),
+    // Picks the computer a turn runs on; asks a person's computer for its projects.
+    Layer.provideMerge(BotRunners.layer),
     Layer.provideMerge(ConnectorService.layer),
     // Reads the Group's roles; announces room changes through the conversations.
     Layer.provideMerge(GroupPermissions.layer),
     Layer.provideMerge(ConversationService.layer),
     Layer.provideMerge(leaves),
     // Only need the database, so every service above can ask them.
-    Layer.provideMerge(Layer.mergeAll(BotAccess.layer, BotRunners.layer).pipe(Layer.provideMerge(Privacy.layer))),
+    Layer.provideMerge(BotAccess.layer.pipe(Layer.provideMerge(Privacy.layer))),
     Layer.provideMerge(options?.photos ?? PhotoStore.layerNone),
     Layer.provideMerge(options?.media ?? MediaStore.layerMemory),
     Layer.provideMerge(options?.remote ?? Remote.layer),

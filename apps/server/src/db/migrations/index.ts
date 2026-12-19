@@ -23,6 +23,7 @@ import { guestBots } from "./0022_guest_bots.ts"
 import { richContent } from "./0023_rich_content.ts"
 import { groupRoles } from "./0024_group_roles.ts"
 import { botAccess } from "./0027_bot_access.ts"
+import { botRunners } from "./0028_bot_runners.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -50,4 +51,5 @@ export const migrations = {
   "0023_rich_content": richContent,
   "0024_group_roles": groupRoles,
   "0027_bot_access": botAccess,
+  "0028_bot_runners": botRunners,
 }

@@ -13,10 +13,12 @@ const line = (l: Line) => `${oneLine(l.name)}: ${oneLine(l.text)}`
  */
 export const buildPrompt = (input: {
   readonly botChat: boolean
+  /** A new T3 thread continues a conversation another computer's thread had: even a bot-chat sends what came before. */
+  readonly carryContext?: boolean
   readonly context: ReadonlyArray<Line>
   readonly trigger: Line
 }): string =>
-  input.botChat || input.context.length === 0
+  (input.botChat && input.carryContext !== true) || input.context.length === 0
     ? line(input.trigger)
     : `${input.context.map(line).join("\n")}\n\n${line(input.trigger)}`
 

@@ -1,6 +1,7 @@
 // In-memory Nawah server for `?fake=1`. Plain mutable state plus timers that
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
+  CAPABILITY_BOT_RECIPES,
   DEFAULT_LEVEL_CAPS,
   EVERYONE_DEFAULT,
   findMentionTokens,
@@ -14,6 +15,7 @@ import {
   type BotActivityItem,
   type BotGrant,
   type BotRequest,
+  type BotRunner,
   type BotStatus,
   type GrantLevel,
   type GrantSubjectKind,
@@ -71,6 +73,10 @@ const BOT_ACCESS_DEFAULTS = {
   chatAccess: "owner",
   levelCaps: DEFAULT_LEVEL_CAPS,
   paused: false,
+  soul: "",
+  instructions: "",
+  recipeVersion: 0,
+  runsOn: "owner",
 } as const
 
 export class FakeError extends Error {
@@ -1706,6 +1712,9 @@ export class FakeDb {
     replyIn: Bot["replyIn"]
     chatMode?: Bot["chatMode"] | undefined
     guestAccess?: Bot["guestAccess"] | undefined
+    soul?: string | undefined
+    instructions?: string | undefined
+    runsOn?: Bot["runsOn"] | undefined
     runtimeMode: RuntimeMode
     model: ModelSelection | null
   }) {
@@ -1726,6 +1735,10 @@ export class FakeDb {
       chatMode: input.chatMode ?? "threads",
       guestAccess: input.guestAccess ?? "off",
       ...BOT_ACCESS_DEFAULTS,
+      soul: input.soul ?? "",
+      instructions: input.instructions ?? "",
+      recipeVersion: input.soul || input.instructions ? 1 : 0,
+      runsOn: input.runsOn ?? "owner",
       runtimeMode: input.runtimeMode,
       model: input.model,
       photoUpdatedAt: null,
@@ -1744,7 +1757,9 @@ export class FakeDb {
     model: ModelSelection | null,
     chatMode?: Bot["chatMode"],
     guestAccess?: Bot["guestAccess"],
-    access: Partial<Pick<Bot, "useAccess" | "chatAccess" | "levelCaps" | "paused">> = {},
+    access: Partial<
+      Pick<Bot, "useAccess" | "chatAccess" | "levelCaps" | "paused" | "soul" | "instructions" | "runsOn">
+    > = {},
   ) {
     const bot = this.ownBot(botId)
     const next = {
@@ -1759,6 +1774,15 @@ export class FakeDb {
       chatAccess: access.chatAccess ?? bot.chatAccess,
       levelCaps: access.levelCaps ?? bot.levelCaps,
       paused: access.paused ?? bot.paused,
+      soul: access.soul ?? bot.soul,
+      instructions: access.instructions ?? bot.instructions,
+      // Like the server: the version rises when the soul or the instructions change.
+      recipeVersion:
+        bot.recipeVersion +
+        ((access.soul ?? bot.soul) !== bot.soul || (access.instructions ?? bot.instructions) !== bot.instructions
+          ? 1
+          : 0),
+      runsOn: access.runsOn ?? bot.runsOn,
     }
     this.bots.set(botId, next)
     return next
@@ -1801,6 +1825,54 @@ export class FakeDb {
       (g) => g.botId === botId && g.subjectKind === subjectKind && g.subjectId === subjectId,
     )
     if (at >= 0) this.grants.splice(at, 1)
+  }
+
+  // ---- Runners: my own setup for a Bot (a single-person world, so only mine exist) ----
+
+  readonly runners = new Map<string, BotRunner>()
+
+  myRunner(botId: string): BotRunner | null {
+    if (!this.bots.has(botId)) throw new FakeError("NotFound", "bot")
+    const runner = this.runners.get(botId)
+    return runner
+      ? { ...runner, online: this.connectors.find((c) => c.id === runner.connectorId)?.online ?? false }
+      : null
+  }
+
+  setRunner(
+    botId: string,
+    connectorId: string,
+    projectId: string | null,
+    model: ModelSelection | null,
+    runtimeMode: RuntimeMode,
+  ): BotRunner {
+    const bot = this.bots.get(botId)
+    if (!bot) throw new FakeError("NotFound", "bot")
+    if (bot.ownerId === this.meId) throw new FakeError("Invalid", "Your own Bot runs on your own computer already")
+    if (bot.runsOn === "owner") throw new FakeError("Invalid", "This Bot runs only on its owner's computer")
+    const connector = this.connectors.find((c) => c.id === connectorId)
+    if (!connector) throw new FakeError("NotFound", "connector")
+    if (!connector.capabilities.includes(CAPABILITY_BOT_RECIPES))
+      throw new FakeError("Invalid", "Update nawah-connector on this computer")
+    const project = projectId === null ? null : this.projects.get(connectorId)?.find((p) => p.id === projectId)
+    if (projectId !== null && !project) throw new FakeError("Invalid", "That computer has no such project")
+    const runner: BotRunner = {
+      botId: id(botId),
+      connectorId: connector.id,
+      t3ProjectId: project ? project.id : null,
+      t3ProjectName: project ? project.name : null,
+      model,
+      runtimeMode,
+      online: connector.online,
+      createdAt: this.now(),
+    }
+    this.runners.set(botId, runner)
+    return runner
+  }
+
+  removeRunner(botId: string) {
+    if (!this.bots.has(botId)) throw new FakeError("NotFound", "bot")
+    this.runners.delete(botId)
   }
 
   openRequests(): Array<BotRequest> {
@@ -1937,6 +2009,7 @@ export class FakeDb {
       t3Version: "0.1.16",
       online: true,
       lastSeenAt: t0,
+      capabilities: [CAPABILITY_BOT_RECIPES],
       createdAt: t0 - 7 * DAY,
     }
     this.connectors.push(laptop)

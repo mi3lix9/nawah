@@ -1,18 +1,25 @@
 import { assert, describe, it } from "@effect/vitest"
-import type { BotActivityItem, BotRequest } from "@nawah/contracts"
+import { BOT_TEMPLATES, type BotActivityItem, type BotRequest } from "@nawah/contracts"
 import { Effect } from "effect"
 import {
   answerRequest,
   botActivityOf,
   botGrantsOf,
+  botStateFor,
   loadActivity,
   loadGrants,
   loadMoreActivity,
   loadRequests,
+  loadRunner,
+  myRunnerOf,
   openBotRequests,
+  recipeCapableConnectors,
   removeGrant,
+  removeRunner,
   setGrant,
+  setRunner,
 } from "./botAccess.ts"
+import { applyLive } from "./live.ts"
 import { layerFake } from "./fake/backend.ts"
 import { FakeDb } from "./fake/db.ts"
 import { NawahClient } from "./NawahClient.ts"
@@ -159,6 +166,106 @@ describe("Bot access in the client", () => {
       store = (yield* loadMoreActivity(call, bot.id, last.startedAt))(store)
       assert.strictEqual(botActivityOf(store, bot.id).length, 35)
       assert.strictEqual(botActivityOf(store, bot.id).at(-1)!.turnId, "t_1")
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("a runner: someone else's Bot that runs elsewhere, on a computer that can run recipes", () => {
+    const { db, layer } = world()
+    return Effect.gen(function* () {
+      const { call } = yield* NawahClient
+      const mine = botOf(db)
+      // A Bot made by someone else (the fake is a one-person world, so it is put there).
+      const theirs = {
+        ...mine,
+        id: "b_theirs" as typeof mine.id,
+        ownerId: "p_hussein" as typeof mine.ownerId,
+        runsOn: "user-then-owner" as const,
+      }
+      db.bots.set(theirs.id, theirs)
+      const laptop = db.connectors[0]!
+      let store = emptyStore
+      const input = {
+        botId: theirs.id,
+        connectorId: laptop.id,
+        projectId: null,
+        model: null,
+        runtimeMode: "approval-required",
+      } as const
+
+      assert.deepStrictEqual(
+        recipeCapableConnectors({ ...store, connectors: db.connectors }).map((c) => c.id),
+        [laptop.id],
+      )
+      assert.strictEqual((yield* Effect.flip(setRunner(call, { ...input, botId: mine.id })))._tag, "Invalid") // my own
+      db.bots.set(theirs.id, { ...theirs, runsOn: "owner" })
+      assert.strictEqual((yield* Effect.flip(setRunner(call, input)))._tag, "Invalid") // runs only for its owner
+      db.bots.set(theirs.id, theirs)
+      assert.strictEqual(
+        (yield* Effect.flip(setRunner(call, { ...input, projectId: "t3p_nope" as never })))._tag,
+        "Invalid",
+      )
+      Object.assign(laptop, { capabilities: [] })
+      const old = yield* Effect.flip(setRunner(call, input))
+      assert.deepStrictEqual(
+        [old._tag, "message" in old ? old.message : ""],
+        ["Invalid", "Update nawah-connector on this computer"],
+      )
+      Object.assign(laptop, { capabilities: ["bot-recipes"] })
+
+      store = (yield* loadRunner(call, theirs.id))(store)
+      assert.strictEqual(myRunnerOf(store, theirs.id), null)
+      store = (yield* setRunner(call, { ...input, projectId: "t3p_nawah" as never }))(store)
+      assert.deepStrictEqual(
+        [myRunnerOf(store, theirs.id)?.t3ProjectName, myRunnerOf(store, theirs.id)?.online],
+        ["nawah", true],
+      )
+      // The avatar shows my computer's state, not the owner's.
+      store = { ...store, botStatus: { [theirs.id]: { botId: theirs.id, state: "working", detail: null } } }
+      assert.strictEqual(botStateFor(store, theirs.id)?.state, "idle")
+      store = applyLive(
+        store,
+        { _tag: "RunnerStatusChanged", status: { botId: theirs.id, state: "needs-you", detail: "1 waiting" } },
+        { openConversationId: null },
+      )
+      assert.strictEqual(botStateFor(store, theirs.id)?.state, "needs-you")
+      store = (yield* removeRunner(call, theirs.id))(store)
+      assert.strictEqual(myRunnerOf(store, theirs.id), null)
+      assert.strictEqual(botStateFor(store, theirs.id)?.state, "working")
+    }).pipe(Effect.provide(layer))
+  })
+
+  it.effect("a recipe: create from a template's values, and the version rises with an edit", () => {
+    const { db, layer } = world()
+    return Effect.gen(function* () {
+      const { call } = yield* NawahClient
+      const reviewer = BOT_TEMPLATES.find((t) => t.id === "reviewer")!
+      const laptop = db.connectors[0]!
+      const made = yield* call("bots.create", {
+        connectorId: laptop.id,
+        t3ProjectId: "t3p_nawah" as never,
+        handle: "rev",
+        displayName: "Rev",
+        replyIn: "mention",
+        chatMode: reviewer.chatMode,
+        soul: reviewer.soul,
+        instructions: reviewer.instructions,
+        runsOn: "user-then-owner",
+        runtimeMode: reviewer.runtimeMode,
+        model: null,
+      })
+      assert.deepStrictEqual(
+        [made.recipeVersion, made.runsOn, made.soul === reviewer.soul],
+        [1, "user-then-owner", true],
+      )
+      const edit = {
+        botId: made.id,
+        displayName: "Rev",
+        replyIn: "mention",
+        runtimeMode: made.runtimeMode,
+        model: null,
+      } as const
+      assert.strictEqual((yield* call("bots.update", { ...edit, soul: made.soul })).recipeVersion, 1)
+      assert.strictEqual((yield* call("bots.update", { ...edit, instructions: "New" })).recipeVersion, 2)
     }).pipe(Effect.provide(layer))
   })
 })

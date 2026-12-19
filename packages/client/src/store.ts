@@ -4,6 +4,7 @@ import {
   BotActivityItem,
   BotGrant,
   BotRequest,
+  BotRunner,
   BotStatus,
   BotWithStatus,
   Connector,
@@ -94,6 +95,10 @@ export const Store = Schema.Struct({
   botRequests: Schema.Array(BotRequest),
   /** botId → turns other people started on my Bot, newest first, as far as pages were loaded. */
   botActivity: Schema.Record(Schema.String, Schema.Array(BotActivityItem)),
+  /** botId → my setup to run the Bot on my own computer; null when I have none. Absent until `loadRunner`. */
+  runners: Schema.Record(Schema.String, Schema.NullOr(BotRunner)),
+  /** botId → the state of my own computer for a Bot I run on it, from RunnerStatusChanged. `botStatus` is the owner's. */
+  runnerStatus: Schema.Record(Schema.String, BotStatus),
   projects: Schema.Record(Schema.String, Schema.Array(T3Project)),
   /** connectorId → the models its T3 offers. */
   models: Schema.Record(Schema.String, Schema.Array(T3Model)),
@@ -124,6 +129,8 @@ export const emptyStore: Store = {
   botGrants: {},
   botRequests: [],
   botActivity: {},
+  runners: {},
+  runnerStatus: {},
   projects: {},
   models: {},
 }
