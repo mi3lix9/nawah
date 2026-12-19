@@ -50,6 +50,12 @@ export class FakeFolders {
       if (list.length > MAX_FOLDER_CHATS) throw new FakeError("Invalid", `At most ${MAX_FOLDER_CHATS} chats`)
       list.forEach((c) => this.requireChat(c))
     }
+    if (d.channels.length > MAX_FOLDER_CHATS) throw new FakeError("Invalid", `At most ${MAX_FOLDER_CHATS} channels`)
+    for (const c of d.channels) {
+      const ch = this.db.channels.channels.get(c.channelId)
+      if (!ch || !this.db.channels.mine(c.channelId)) throw new FakeError("Invalid", "You can't add that channel")
+      if (c.topicIds?.some((t) => !ch.topics.some((x) => x.id === t))) throw new FakeError("Invalid", "Unknown topic")
+    }
   }
 
   private find(id: string) {

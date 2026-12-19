@@ -77,6 +77,7 @@ import {
   type TurnStep,
 } from "@nawah/contracts"
 import { messageText } from "../html.ts"
+import { FakeChannels } from "./channels.ts"
 import { FakeFolders } from "./folders.ts"
 import { FakeRoleBook } from "./roleBook.ts"
 
@@ -193,6 +194,8 @@ export class FakeDb {
   readonly roleBook: FakeRoleBook = new FakeRoleBook(this)
   /** My chat folders, pins and muted chats. */
   readonly folders: FakeFolders = new FakeFolders(this)
+  /** Channels, their Group links and my Feed prefs. */
+  readonly channels: FakeChannels = new FakeChannels(this)
   /** My signed-in sessions; the first is this browser. */
   sessions: Array<SessionInfo> = []
   password = "password"
@@ -205,6 +208,7 @@ export class FakeDb {
     readonly options: { readonly photoBucket?: boolean } = {},
   ) {
     this.seed()
+    this.channels.seed()
     this.seedFolders()
     this.sessions = [
       { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
@@ -285,6 +289,9 @@ export class FakeDb {
     const c = this.conversations.get(conversationId)
     if (!c) throw new FakeError("NotFound", `conversation ${conversationId}`)
     const parts = this.participants.get(conversationId)
+    // A channel reads without subscribing (public, or linked into a Group of mine): my read mark starts at its end.
+    if (c.kind === "channel" && parts && !parts.has(this.meId) && this.channels.canReadConversation(c))
+      parts.set(this.meId, this.messages.get(conversationId)?.at(-1)?.seq ?? 0)
     if (!parts?.has(this.meId)) throw new FakeError("Forbidden", "You are not in this conversation")
     return c
   }
@@ -323,7 +330,7 @@ export class FakeDb {
   homeRows(): Array<HomeRow> {
     const rows: Array<HomeRow> = []
     for (const c of this.conversations.values()) {
-      if (c.kind === "room" || !this.participants.get(c.id)?.has(this.meId)) continue
+      if (c.kind === "room" || c.kind === "channel" || !this.participants.get(c.id)?.has(this.meId)) continue
       const all = this.membersOf(c.id)
       const members = { ...all, people: all.people.filter((p) => p.person.id !== this.meId) }
       const flow = this.mainFlow(c.id)
@@ -374,7 +381,7 @@ export class FakeDb {
     const mama = chatWith("p_mama")
     const conv = (id: string | undefined) => (id ? [{ _tag: "Conversation" as const, id: id as never }] : [])
     const group = (id: string) => (this.groups.has(id) ? [{ _tag: "Group" as const, id: id as never }] : [])
-    const none = { contacts: false, nonContacts: false, groups: false, bots: false }
+    const none = { contacts: false, nonContacts: false, groups: false, bots: false, channels: false }
     this.folders.folders = [
       {
         id: "fo_work" as never,
@@ -386,6 +393,7 @@ export class FakeDb {
         excludeRead: false,
         excludeMuted: false,
         pinned: group("g_team"),
+        channels: [],
       },
       {
         id: "fo_family" as never,
@@ -397,6 +405,23 @@ export class FakeDb {
         excludeRead: false,
         excludeMuted: false,
         pinned: [],
+        channels: [],
+      },
+      {
+        // Channels only: a Feed tab, and in Chats the ones set to Chats or Both.
+        id: "fo_tech" as never,
+        name: "Tech",
+        emoji: "🧪",
+        types: none,
+        include: [],
+        exclude: [],
+        excludeRead: false,
+        excludeMuted: false,
+        pinned: [],
+        channels: [
+          { channelId: "ch_tech" as never, topicIds: null },
+          { channelId: "ch_dev" as never, topicIds: ["releases", "tips"] },
+        ],
       },
     ]
     this.folders.pinned = conv(mama)
@@ -457,6 +482,9 @@ export class FakeDb {
       lastReplyAt: null,
       threadTitle: null,
       tags: [],
+      channelId: null,
+      signature: null,
+      views: null,
       threadClosedAt: null,
       threadClosedBy: null,
       botTurnId: id(input.botTurnId ?? null),
@@ -504,7 +532,7 @@ export class FakeDb {
     const quotedId = this.replyToIds.get(m.id)
     const q = quotedId ? this.find(quotedId) : null
     return {
-      ...m,
+      ...this.channels.mask(m),
       ...(m.content ? { content: this.project(m.id, m.content) } : {}),
       replyTo: q && {
         id: q.id,
@@ -659,6 +687,7 @@ export class FakeDb {
     alsoSentToRoom: boolean
     replyToId?: string | null | undefined
     post?: NewPost | null | undefined
+    topicId?: string | null | undefined
   }): Message {
     const first = this.sentByClientId.get(input.clientId)
     if (first) return this.read(first)
@@ -669,6 +698,9 @@ export class FakeDb {
     const toMainFlow = input.threadRootId === null || input.alsoSentToRoom
     if (room && toMainFlow && !this.roleBook.roomPermissions(room, this.meId).includes("SendMessages"))
       throw new FakeError("Forbidden", "You can't post in this room")
+    const channel = c.kind === "channel" ? this.channels.byConversation(c.id) : null
+    if (channel) this.channels.checkSend(channel, input.threadRootId, input.topicId)
+    else if (input.topicId != null) throw new FakeError("Invalid", "Only a channel post has a topic")
     const post = input.post ?? null
     if (room?.kind === "forum" && input.threadRootId === null) {
       if (!post) throw new FakeError("Invalid", "A Post needs a title")
@@ -710,10 +742,17 @@ export class FakeDb {
       Object.assign(message, titled)
       this.following.add(message.id)
     }
+    if (channel) {
+      const stamped = this.channels.stamp(channel, message, input.topicId, this.people.get(this.meId)!.displayName)
+      const list = this.messages.get(c.id)!
+      list[list.findIndex((m) => m.id === message.id)] = stamped
+      Object.assign(message, stamped)
+    }
     this.sentByClientId.set(input.clientId, message)
     this.participants.get(c.id)!.set(this.meId, message.seq)
     this.publish(message)
-    this.react(c, message)
+    if (channel) this.channels.changed(channel.id)
+    else this.react(c, message)
     return this.read(message)
   }
 
@@ -1299,7 +1338,9 @@ export class FakeDb {
     if ((parts.get(this.meId) ?? 0) >= seq) return
     parts.set(this.meId, seq)
     this.emit({ _tag: "Read", marker: { conversationId: id(conversationId), memberId: id(this.meId), seq } })
-    this.emitHomeFor(conversationId)
+    const channel = this.channels.byConversation(conversationId)
+    if (channel) this.channels.onRead(channel, seq)
+    else this.emitHomeFor(conversationId)
   }
 
   groupInfo(groupId: string) {
@@ -1328,6 +1369,7 @@ export class FakeDb {
       members: this.members.filter((m) => m.groupId === groupId),
       me,
       myPermissions,
+      channelLinks: this.channels.linksOf(groupId),
     }
   }
 
@@ -1523,6 +1565,9 @@ export class FakeDb {
       lastReplyAt: null,
       threadTitle: null,
       tags: [],
+      channelId: null,
+      signature: null,
+      views: null,
       threadClosedAt: null,
       threadClosedBy: null,
     })
@@ -1831,17 +1876,22 @@ export class FakeDb {
       group: info.group,
       sections: info.sections,
       rooms: info.rooms.map((r) => r.room),
+      channelLinks: info.channelLinks,
     })
     this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(info.group) })
   }
 
-  addConversation(kind: Conversation["kind"], extra: { groupId?: string; botId?: string; createdAt?: number } = {}) {
+  addConversation(
+    kind: Conversation["kind"],
+    extra: { groupId?: string; botId?: string; channelId?: string; createdAt?: number } = {},
+  ) {
     const c: Conversation = {
       id: id(this.nextId("c")),
       kind,
       roomId: null,
       groupId: id(extra.groupId ?? null),
       botId: id(extra.botId ?? null),
+      channelId: id(extra.channelId ?? null),
       createdAt: extra.createdAt ?? this.now(),
     }
     this.conversations.set(c.id, c)

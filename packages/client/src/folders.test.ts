@@ -192,7 +192,13 @@ describe("drafts", () => {
   it("suggestions: Unread takes every type without read chats; one I already have is hidden", () => {
     const unread = suggestedDraft("unread", "Unread")
     assert.isTrue(unread.excludeRead)
-    assert.deepStrictEqual(unread.types, { contacts: true, nonContacts: true, groups: true, bots: true })
+    assert.deepStrictEqual(unread.types, {
+      contacts: true,
+      nonContacts: true,
+      groups: true,
+      bots: true,
+      channels: true,
+    })
     assert.deepStrictEqual(suggestedDraft("people", "People").types, { ...NO_TYPES, contacts: true, nonContacts: true })
     const store = { ...emptyStore, folders: { folders: [folder({ name: "bots" })], pinned: [] } }
     assert.deepStrictEqual(
