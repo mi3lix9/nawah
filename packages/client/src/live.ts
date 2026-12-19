@@ -211,8 +211,16 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     }
     const state = botThreadState(message)
     if (state !== undefined) next = withBotThread(next, message.threadRootId, state)
-    // Someone else's new reply: the thread is unread for me until I open it.
-    if (!wasKnown && !sameId(message.authorId, meId) && message.kind !== "bot-step" && message.kind !== "system")
+    // Someone else's new reply: the thread is unread for me until I open it. A fresh reply is never pinned and has no
+    // reactions yet, so one that is or has is an old reply the server republished.
+    if (
+      !wasKnown &&
+      !sameId(message.authorId, meId) &&
+      message.kind !== "bot-step" &&
+      message.kind !== "system" &&
+      message.pinnedAt === null &&
+      message.reactions.length === 0
+    )
       next = { ...next, threadUnread: { ...next.threadUnread, [message.threadRootId]: true } }
   } else {
     next = applyThreadRoot(next, message)

@@ -188,6 +188,16 @@ describe("pins", () => {
       ctx,
     )
     assert.strictEqual(textReply.threadUnread[root.id], true)
+    // An old reply republished because it was pinned isn't news either.
+    const pinnedReply = applyLive(
+      { ...store, messages: { [design]: [root] } },
+      {
+        _tag: "MessageUpserted",
+        message: { ...inThread, kind: "text", ref: null, pinnedAt: T0, pinnedBy: hassan },
+      },
+      ctx,
+    )
+    assert.notStrictEqual(pinnedReply.threadUnread[root.id], true)
   })
 
   it("a thread's pins live apart from the main flow's", () => {
