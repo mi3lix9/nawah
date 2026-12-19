@@ -1,10 +1,10 @@
-import type { BotId, ConnectorId, ConversationId, GroupRole, MessageId } from "@nawah/contracts"
+import type { BotId, ConnectorId, ConversationId, GroupRole, MessageId, ToolGroup } from "@nawah/contracts"
 import { Effect, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { RATE_LIMIT } from "../messages/MessageService.ts"
 import { now } from "../util.ts"
-import { botTools, byTool, callBotTool, GROUP_ENDPOINTS, type McpTool } from "./tools.ts"
+import { BOT_TOOL_GROUPS, botTools, byTool, callBotTool, GROUP_ENDPOINTS, type McpTool } from "./tools.ts"
 
 const IN_FLIGHT = ["starting", "running", "awaiting-approval"]
 
@@ -26,11 +26,14 @@ export interface BotThread {
    * turn's conversation (and its Group), so a member can't make the Bot carry the owner's other chats over.
    */
   readonly ownerAsked: boolean
+  /** The tool groups the turn's level allows (its cap); null: every group (the owner's turn). */
+  readonly toolGroups: ReadonlyArray<ToolGroup> | null
 }
 
 /**
- * The Bot behind `t3ThreadId`, as seen by the connector with this token: only a Bot on that very
- * computer counts, so one owner's computer can never act as another's Bot. null when the thread is
+ * The Bot behind `t3ThreadId`, as seen by the connector with this token: only a turn that runs on that very
+ * computer counts (the owner's, or the one of a person who runs the Bot on their own), so one computer can never
+ * act as a Bot for a turn that runs elsewhere. null when the thread is
  * not a Nawah Bot's (any other T3 thread on the machine).
  *
  * A T3 thread serves one Nawah thread (or a bot-chat's main flow), but a new turn there records the
@@ -52,17 +55,20 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     triggerMessageId: string
     triggerAuthorId: string | null
     state: string
+    toolGroups: ReadonlyArray<ToolGroup> | null
   }>`
     WITH known AS (
       SELECT t.bot_id, t.conversation_id, t.thread_root_id
-      FROM bot_turns t JOIN bots b ON b.id = t.bot_id
-      WHERE t.t3_thread_id = ${t3ThreadId} AND b.connector_id = ${connectorId}
+      FROM bot_turns t
+      WHERE t.t3_thread_id = ${t3ThreadId} AND t.connector_id = ${connectorId}
       ORDER BY t.started_at DESC LIMIT 1)
     SELECT t.bot_id, a.handle, a.display_name, b.owner_id, t.conversation_id, c.group_id, t.thread_root_id,
-           t.trigger_message_id, m.author_id AS trigger_author_id, t.state
+           t.trigger_message_id, m.author_id AS trigger_author_id, t.state,
+           CASE WHEN t.level = 'owner' THEN NULL ELSE b.level_caps -> t.level -> 'tools' END AS tool_groups
     FROM known k
     JOIN bot_turns t ON t.bot_id = k.bot_id AND t.conversation_id = k.conversation_id
                     AND t.thread_root_id IS NOT DISTINCT FROM k.thread_root_id
+                    AND t.connector_id = ${connectorId}
                     AND (t.t3_thread_id = ${t3ThreadId} OR t.t3_thread_id IS NULL)
     JOIN bots b ON b.id = t.bot_id JOIN accounts a ON a.id = b.id
     JOIN conversations c ON c.id = t.conversation_id
@@ -82,6 +88,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     triggerMessageId: row.triggerMessageId as MessageId,
     inFlight: IN_FLIGHT.includes(row.state),
     ownerAsked: row.triggerAuthorId === row.ownerId,
+    toolGroups: row.toolGroups,
   } satisfies BotThread
 })
 
@@ -89,8 +96,8 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
 const startingWithoutThread = (connectorId: ConnectorId) =>
   Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
     sql`
-      SELECT 1 FROM bot_turns t JOIN bots b ON b.id = t.bot_id
-      WHERE b.connector_id = ${connectorId} AND t.state = 'starting' AND t.t3_thread_id IS NULL LIMIT 1`.pipe(
+      SELECT 1 FROM bot_turns t
+      WHERE t.connector_id = ${connectorId} AND t.state = 'starting' AND t.t3_thread_id IS NULL LIMIT 1`.pipe(
       Effect.map((rows) => rows.length > 0),
       Effect.orDie,
     ),
@@ -155,6 +162,8 @@ const groupRoleOf = (thread: BotThread) =>
  */
 const unavailable = (thread: BotThread, role: GroupRole | null, tool: string): string | null => {
   const tag = byTool.get(tool)
+  if (tag && thread.toolGroups !== null && !thread.toolGroups.includes(BOT_TOOL_GROUPS[tag]))
+    return `${tool} is not allowed for this turn.`
   if (tag === "home.list" && !thread.ownerAsked) return outsideMessage(thread)
   const access = tag && GROUP_ENDPOINTS[tag]
   if (!access) return null

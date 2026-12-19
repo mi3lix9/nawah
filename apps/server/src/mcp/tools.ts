@@ -1,4 +1,4 @@
-import { NawahRpcs, type BotId, type SessionId } from "@nawah/contracts"
+import { NawahRpcs, type BotId, type SessionId, type ToolGroup } from "@nawah/contracts"
 import { Effect, Layer, Schema } from "effect"
 import { asPerson } from "../util.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
@@ -48,6 +48,45 @@ export const BOT_ENDPOINTS = {
 } as const satisfies Record<string, string>
 
 export type BotEndpoint = keyof typeof BOT_ENDPOINTS
+
+/**
+ * The tool group of every endpoint (SPEC permissions §C "Caps by level"). A turn started by someone but the owner has the
+ * groups its level's cap names; a tool outside them isn't listed and a call to it is refused. A new endpoint in
+ * `BOT_ENDPOINTS` must be placed here (the type insists). `media_upload` is the HTTP `POST /api/media`, not a tool listed here.
+ */
+export const BOT_TOOL_GROUPS: Record<BotEndpoint, ToolGroup> = {
+  "home.list": "read",
+  "people.search": "read",
+  "conversations.get": "read",
+  "messages.list": "read",
+  "messages.search": "read",
+  "threads.list": "read",
+  "threads.inConversation": "read",
+  "groups.get": "read",
+  "groups.members": "read",
+  "roles.list": "read",
+  "messages.send": "send",
+  "messages.edit": "send",
+  "messages.delete": "send",
+  "messages.react": "send",
+  "threads.rename": "threads",
+  "threads.close": "threads",
+  "threads.reopen": "threads",
+  "polls.vote": "content",
+  "polls.close": "content",
+  "todos.mark": "content",
+  "groups.update": "admin",
+  "groups.createSection": "admin",
+  "groups.updateSection": "admin",
+  "groups.createRoom": "admin",
+  "groups.updateRoom": "admin",
+  "groups.createInvite": "admin",
+  "groups.removeMember": "admin",
+  "groups.ban": "admin",
+  "groups.unban": "admin",
+  "roles.assign": "admin",
+  "roles.unassign": "admin",
+}
 
 /**
  * Group tools, and who in the turn's Group sees them: any member, or only an owner or admin.

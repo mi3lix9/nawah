@@ -95,6 +95,17 @@ it.layer(TestApp, { timeout: 120_000 })("Privacy", (it) => {
     }),
   )
 
+  it.effect("isContact is one-way: only the people I added are my contacts", () =>
+    Effect.gen(function* () {
+      const privacy = yield* Privacy
+      const [ann, ben] = yield* Effect.all([person("ann"), person("ben")])
+      expect(yield* privacy.isContact(ann.id, ben.id)).toBe(false)
+      yield* addContact(ann, ben)
+      expect(yield* privacy.isContact(ann.id, ben.id)).toBe(true)
+      expect(yield* privacy.isContact(ben.id, ann.id)).toBe(false)
+    }),
+  )
+
   it.effect("setting a rule keeps the lists clean and a default rule is stored as no row", () =>
     Effect.gen(function* () {
       const settings = yield* PrivacySettingsService

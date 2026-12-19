@@ -1,7 +1,7 @@
 import { Duration, Effect, Layer, Ref, Schema, Stream } from "effect"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import * as Socket from "effect/socket/Socket"
-import { ClaimResponse, ConnectorRevoked, ConnectorRpcs } from "@nawah/contracts"
+import { CAPABILITY_BOT_RECIPES, ClaimResponse, ConnectorRevoked, ConnectorRpcs } from "@nawah/contracts"
 import { backoff } from "./backoff.ts"
 import { layerBunWebSocketConstructor } from "./bunSocket.ts"
 import { makeRunner, type Turns } from "./runner.ts"
@@ -54,6 +54,8 @@ const session = (info: SessionInfo, onHello: Effect.Effect<void>, turns: Turns) 
         machineName: info.machineName,
         t3Version: info.t3Version,
         connectorVersion: info.connectorVersion,
+        // Nawah only lets a person run a Bot on this computer when it says it can put a recipe in place.
+        capabilities: [CAPABILITY_BOT_RECIPES],
       })
       yield* onHello
       const runner = yield* makeRunner(turns)

@@ -5,6 +5,8 @@ import { SqlClient } from "effect/sql"
 import { AuthService } from "./auth/AuthService.ts"
 import { ApprovalService } from "./bots/ApprovalService.ts"
 import { BotEntityLayer } from "./bots/Bot.ts"
+import { BotGrants } from "./bots/BotGrants.ts"
+import { BotRequests } from "./bots/BotRequests.ts"
 import { BotMessageHooks } from "./bots/BotHooks.ts"
 import { BotService } from "./bots/BotService.ts"
 import { ConnectorRegistry } from "./connectors/ConnectorRegistry.ts"
@@ -85,16 +87,20 @@ export const makeAppLayer = <E, R>(
     BanService.layer.pipe(Layer.provideMerge(GroupService.layer)),
     RoleService.layer,
     OverwriteService.layer,
-    MessageService.layer,
     ThreadService.layer,
     AccountPhotos.layer,
     ProfileService.layer,
     ContactsService.layer,
     BlocksService.layer,
     PrivacySettingsService.layer,
+    BotGrants.layer,
+    BotRequests.layer,
   ).pipe(
+    Layer.provideMerge(MessageService.layer),
     Layer.provideMerge(MediaService.layer),
     Layer.provideMerge(BotService.layer),
+    // Picks the computer a turn runs on; asks a person's computer for its projects.
+    Layer.provideMerge(BotRunners.layer),
     Layer.provideMerge(ConnectorService.layer),
     Layer.provideMerge(GroupEvents.layer),
     // Reads the Group's roles; announces room changes through the conversations.
@@ -104,7 +110,7 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(PeopleService.layer),
     Layer.provideMerge(leaves),
     // Only need the database, so every service above can ask them.
-    Layer.provideMerge(Layer.mergeAll(Privacy.layer, BotAccess.layer, BotRunners.layer)),
+    Layer.provideMerge(BotAccess.layer.pipe(Layer.provideMerge(Privacy.layer))),
     Layer.provideMerge(options?.photos ?? PhotoStore.layerNone),
     Layer.provideMerge(options?.media ?? MediaStore.layerMemory),
     Layer.provideMerge(options?.remote ?? Remote.layer),

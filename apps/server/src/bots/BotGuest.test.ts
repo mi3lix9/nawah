@@ -316,8 +316,8 @@ it.layer(TestApp, { timeout: 120_000 })("Bot guest mode", (it) => {
         (n) => Effect.flatMap(person(n), (p) => conversations.openChat(me.id, p.id)),
       )
       for (const [i, c] of chats.entries())
-        yield* db`INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, guest, started_at)
-                  VALUES (${`t_g${i}`}, ${w.bot.id}, ${c.id}, 'm_x', 'completed', true, ${i})`
+        yield* db`INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, guest, connector_id, started_at)
+                  VALUES (${`t_g${i}`}, ${w.bot.id}, ${c.id}, 'm_x', 'completed', true, ${w.connectorId}, ${i})`
       const rows = (yield* conversations.home(me.id)).flatMap((r) => (r.type === "conversation" ? [r] : []))
       expect(rows).toHaveLength(55)
       expect(rows.filter((r) => r.members.guests.length === 1)).toHaveLength(55)

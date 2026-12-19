@@ -33,10 +33,10 @@ export const connectorHandlers = Effect.gen(function* () {
     )
 
   return ConnectorRpcs.of({
-    "connector.hello": ({ machineName, t3Version }) =>
+    "connector.hello": ({ machineName, t3Version, capabilities }) =>
       Effect.gen(function* () {
         if (current.revoked || (yield* connectors.isRevoked(current.connectorId))) return yield* new ConnectorRevoked()
-        yield* connectors.hello(current.connectorId, machineName, t3Version)
+        yield* connectors.hello(current.connectorId, machineName, t3Version, capabilities ?? [])
         session = yield* goOnline(current.connectorId)
         return { connectorId: current.connectorId }
       }),

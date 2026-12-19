@@ -1,5 +1,6 @@
 import { Duration, Effect, Fiber, Stream } from "effect"
 import type { CommandResult, ConnectorCommand, TurnEvent } from "@nawah/contracts"
+import { botFolder, defaultBotsRoot, promptWithRecipe, writeBotFolder } from "./recipe.ts"
 import { makeTurnMapper, type TurnMapper } from "./t3/mapEvents.ts"
 import { T3Client } from "./t3/T3Client.ts"
 
@@ -35,7 +36,12 @@ const TITLE_WATCH = Duration.seconds(60)
  * again if the earlier session's follower did not finish it.
  * A done turn keeps only its ids (a few dozen bytes) until the connector restarts.
  */
-export const makeRunner = (turns: Turns = new Map(), titleWatch: Duration.Input = TITLE_WATCH) =>
+export const makeRunner = (
+  turns: Turns = new Map(),
+  titleWatch: Duration.Input = TITLE_WATCH,
+  /** Where the Bots with a folder of their own on this computer live. */
+  botsRoot: string = defaultBotsRoot(),
+) =>
   Effect.gen(function* () {
     const t3 = yield* T3Client
     const scope = yield* Effect.scope
@@ -91,9 +97,30 @@ export const makeRunner = (turns: Turns = new Map(), titleWatch: Duration.Input 
         }
         let threadId: string | null = cmd.t3ThreadId
         const outcome = yield* Effect.gen(function* () {
-          if (threadId === null) threadId = yield* t3.createThread(cmd.projectId, cmd.title, cmd.runtimeMode, cmd.model)
-          else yield* t3.setRuntimeMode(threadId, cmd.runtimeMode, cmd.model)
-          const messageId = yield* t3.sendMessage(threadId, cmd.text, cmd.titleSeed)
+          // The Bot's own folder: the recipe is its files, written when the version changed; T3 learns the folder once.
+          const ownFolder = Effect.gen(function* () {
+            if (!cmd.botHandle) return yield* Effect.fail(new Error("StartTurn names neither a project nor a Bot"))
+            const handle = cmd.botHandle
+            const dir = yield* Effect.try({ try: () => botFolder(botsRoot, handle), catch: (e) => e })
+            yield* Effect.tryPromise({ try: () => writeBotFolder(dir, cmd.recipe), catch: (e) => e })
+            return yield* t3.ensureProject(dir, handle)
+          })
+          const projectId: string = cmd.projectId ?? (yield* ownFolder)
+          // A project the person picked is never written to: the recipe leads the first message of a new T3 thread.
+          const text = cmd.projectId !== null && threadId === null ? promptWithRecipe(cmd.recipe, cmd.text) : cmd.text
+          // The Bot's model is only a preference: used when this computer has it, else T3's own default.
+          const preferred = cmd.model === null ? (cmd.preferModel ?? null) : null
+          const model =
+            preferred === null
+              ? cmd.model
+              : (yield* t3.listModels).some(
+                    (m) => m.selection.instanceId === preferred.instanceId && m.selection.model === preferred.model,
+                  )
+                ? preferred
+                : null
+          if (threadId === null) threadId = yield* t3.createThread(projectId, cmd.title, cmd.runtimeMode, model)
+          else yield* t3.setRuntimeMode(threadId, cmd.runtimeMode, model)
+          const messageId = yield* t3.sendMessage(threadId, text, cmd.titleSeed)
           const mapper = makeTurnMapper(cmd.turnId, messageId)
           const record: TurnRecord = { threadId, messageId, mapper }
           turns.set(cmd.turnId, record)

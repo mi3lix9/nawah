@@ -5,26 +5,32 @@ import {
   Invalid,
   NotFound,
   type Bot,
+  type BotActivityItem,
   type BotId,
   type BotStatus,
   type BotWithStatus,
+  type ChatAccess,
   type ChatMode,
   type ConnectorId,
   type Conversation,
   type ConversationId,
   type GroupId,
   type GuestAccess,
+  type LevelCaps,
   type ModelSelection,
   type PersonId,
   type ReplyIn,
+  type RunsOn,
   type RuntimeMode,
   type T3ProjectId,
+  type UseAccess,
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
+import { BotAccess } from "../permissions/BotAccess.ts"
 import { asMember, asPerson, dedupe, newId, now } from "../util.ts"
 import { loadBots } from "./rows.ts"
 
@@ -39,6 +45,14 @@ export interface BotRow {
   readonly replyIn: ReplyIn
   readonly chatMode: ChatMode
   readonly guestAccess: GuestAccess
+  readonly useAccess: UseAccess
+  readonly chatAccess: ChatAccess
+  readonly levelCaps: LevelCaps
+  readonly paused: boolean
+  readonly soul: string
+  readonly instructions: string
+  readonly recipeVersion: number
+  readonly runsOn: RunsOn
   readonly runtimeMode: RuntimeMode
   readonly model: ModelSelection | null
 }
@@ -53,8 +67,24 @@ export interface NewBot {
   readonly chatMode?: ChatMode | undefined
   /** Left out: "off" on create, unchanged on update. */
   readonly guestAccess?: GuestAccess | undefined
+  /** Left out: "" on create, unchanged on update. */
+  readonly soul?: string | undefined
+  readonly instructions?: string | undefined
+  /** Left out: "owner" on create, unchanged on update. */
+  readonly runsOn?: RunsOn | undefined
   readonly runtimeMode: RuntimeMode
   readonly model: ModelSelection | null
+}
+
+/** What `bots.update` may change; a field left out stays as it is. */
+export type BotChange = Pick<
+  NewBot,
+  "displayName" | "replyIn" | "chatMode" | "guestAccess" | "soul" | "instructions" | "runsOn" | "runtimeMode" | "model"
+> & {
+  readonly useAccess?: UseAccess | undefined
+  readonly chatAccess?: ChatAccess | undefined
+  readonly levelCaps?: LevelCaps | undefined
+  readonly paused?: boolean | undefined
 }
 
 export class BotService extends Context.Service<
@@ -64,18 +94,21 @@ export class BotService extends Context.Service<
     list(me: PersonId): Effect.Effect<Array<BotWithStatus>>
     /** Owner of the connector only. The handle must be free among people and Bots. */
     create(me: PersonId, input: NewBot): Effect.Effect<Bot, NotFound | Forbidden | Conflict | Invalid>
-    update(
-      me: PersonId,
-      botId: BotId,
-      change: Pick<NewBot, "displayName" | "replyIn" | "chatMode" | "guestAccess" | "runtimeMode" | "model">,
-    ): Effect.Effect<Bot, NotFound | Forbidden>
+    update(me: PersonId, botId: BotId, change: BotChange): Effect.Effect<Bot, NotFound | Forbidden>
     remove(me: PersonId, botId: BotId): Effect.Effect<void, NotFound | Forbidden>
-    /** Owner only in v0. */
+    /** The owner, or anyone `chatAccess` lets in with a level of at least `user` (`BotAccess`). */
     openChat(me: PersonId, botId: BotId): Effect.Effect<Conversation, NotFound | Forbidden>
     /** Stores the Bot's status and tells everyone who shares a conversation with it. */
     setStatus(botId: BotId, status: Pick<BotStatus, "state" | "detail">): Effect.Effect<void>
     /** The people who see this Bot: its owner and everyone in a conversation it is in. */
     audience(botId: BotId): Effect.Effect<Array<PersonId>>
+    /** Owner only: turns other people started, newest first; `before` is the `startedAt` of the last item of the previous page. */
+    activity(
+      me: PersonId,
+      botId: BotId,
+      before: number | null,
+      limit: number,
+    ): Effect.Effect<Array<BotActivityItem>, NotFound | Forbidden>
     /** NotFound if there is no such Bot, Forbidden if `me` doesn't own it. */
     requireOwner(me: PersonId, botId: BotId): Effect.Effect<BotRow, NotFound | Forbidden>
   }
@@ -87,11 +120,13 @@ export class BotService extends Context.Service<
       const connectors = yield* ConnectorService
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
+      const access = yield* BotAccess
 
       const load = Effect.fn("BotService.load")(function* (botId: BotId) {
         const [row] = yield* sql<BotRow>`
           SELECT id, owner_id, handle, display_name, connector_id, t3_project_id, t3_project_name, reply_in,
-                 chat_mode, guest_access, runtime_mode, model
+                 chat_mode, guest_access, use_access, chat_access, level_caps, paused, soul, instructions,
+                 recipe_version, runs_on, runtime_mode, model
           FROM bots JOIN accounts USING (id) WHERE id = ${botId}`
         return row ?? null
       }, Effect.orDie)
@@ -134,9 +169,11 @@ export class BotService extends Context.Service<
               INSERT INTO accounts (id, kind, handle, display_name) VALUES (${id}, 'bot', ${input.handle}, ${input.displayName})`
               yield* sql`
               INSERT INTO bots (id, owner_id, connector_id, t3_project_id, t3_project_name, reply_in, chat_mode, guest_access,
-                                runtime_mode, model, created_at)
+                                soul, instructions, recipe_version, runs_on, runtime_mode, model, created_at)
               VALUES (${id}, ${me}, ${input.connectorId}, ${input.t3ProjectId}, ${project.name}, ${input.replyIn},
-                      ${input.chatMode ?? "threads"}, ${input.guestAccess ?? "off"}, ${input.runtimeMode}, ${input.model === null ? null : JSON.stringify(input.model)}::jsonb, ${t})`
+                      ${input.chatMode ?? "threads"}, ${input.guestAccess ?? "off"}, ${input.soul ?? ""},
+                      ${input.instructions ?? ""}, ${input.soul || input.instructions ? 1 : 0}, ${input.runsOn ?? "owner"},
+                      ${input.runtimeMode}, ${input.model === null ? null : JSON.stringify(input.model)}::jsonb, ${t})`
               yield* sql`INSERT INTO bot_status (bot_id, state, detail) VALUES (${id}, 'off', 'off, messages wait')`
             }),
           )
@@ -147,11 +184,7 @@ export class BotService extends Context.Service<
         return yield* one(id)
       })
 
-      const update = Effect.fn("BotService.update")(function* (
-        me: PersonId,
-        botId: BotId,
-        change: Pick<NewBot, "displayName" | "replyIn" | "chatMode" | "guestAccess" | "runtimeMode" | "model">,
-      ) {
+      const update = Effect.fn("BotService.update")(function* (me: PersonId, botId: BotId, change: BotChange) {
         yield* requireOwner(me, botId)
         yield* sql
           .withTransaction(
@@ -161,6 +194,17 @@ export class BotService extends Context.Service<
                 UPDATE bots SET reply_in = ${change.replyIn}, runtime_mode = ${change.runtimeMode},
                                 chat_mode = COALESCE(${change.chatMode ?? null}, chat_mode),
                                 guest_access = COALESCE(${change.guestAccess ?? null}, guest_access),
+                                use_access = COALESCE(${change.useAccess ?? null}, use_access),
+                                chat_access = COALESCE(${change.chatAccess ?? null}, chat_access),
+                                level_caps = COALESCE(${change.levelCaps ? JSON.stringify(change.levelCaps) : null}::jsonb, level_caps),
+                                paused = COALESCE(${change.paused ?? null}, paused),
+                                runs_on = COALESCE(${change.runsOn ?? null}, runs_on),
+                                recipe_version = recipe_version + CASE
+                                  WHEN (${change.soul ?? null}::text IS NOT NULL AND ${change.soul ?? null}::text <> soul)
+                                    OR (${change.instructions ?? null}::text IS NOT NULL AND ${change.instructions ?? null}::text <> instructions)
+                                  THEN 1 ELSE 0 END,
+                                soul = COALESCE(${change.soul ?? null}, soul),
+                                instructions = COALESCE(${change.instructions ?? null}, instructions),
                                 model = ${change.model === null ? null : JSON.stringify(change.model)}::jsonb
                 WHERE id = ${botId}`
             }),
@@ -189,8 +233,59 @@ export class BotService extends Context.Service<
       })
 
       const openChat = Effect.fn("BotService.openChat")(function* (me: PersonId, botId: BotId) {
-        yield* requireOwner(me, botId)
+        yield* access.require(botId, me, "chat")
         return yield* conversations.openBotChat(me, botId)
+      })
+
+      const activity = Effect.fn("BotService.activity")(function* (
+        me: PersonId,
+        botId: BotId,
+        before: number | null,
+        limit: number,
+      ) {
+        yield* requireOwner(me, botId)
+        const rows = yield* sql<{
+          id: string
+          askerId: string
+          askerName: string | null
+          state: string
+          t3ThreadId: string | null
+          startedAt: number
+          endedAt: number | null
+          kind: string
+          roomName: string | null
+          groupName: string | null
+          ownerIn: boolean
+          runnerPersonId: string | null
+        }>`
+          SELECT t.id, t.asker_id, a.display_name AS asker_name, t.state, t.t3_thread_id, t.started_at, t.ended_at, t.runner_person_id,
+                 c.kind, r.name AS room_name, g.name AS group_name,
+                 EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = c.id AND p.member_id = ${me}) AS owner_in
+          FROM bot_turns t JOIN conversations c ON c.id = t.conversation_id
+            LEFT JOIN accounts a ON a.id = t.asker_id
+            LEFT JOIN rooms r ON r.conversation_id = c.id
+            LEFT JOIN groups g ON g.id = c.group_id
+          WHERE t.bot_id = ${botId} AND t.asker_id IS NOT NULL AND t.asker_id <> ${me}
+            AND (${before === null} OR t.started_at < ${before ?? 0})
+          ORDER BY t.started_at DESC, t.id DESC LIMIT ${limit}`.pipe(Effect.orDie)
+        return rows.map((r): BotActivityItem => ({
+          turnId: r.id as BotActivityItem["turnId"],
+          botId,
+          personId: r.askerId as PersonId,
+          personName: r.askerName ?? "",
+          where:
+            r.kind === "room" && r.groupName
+              ? r.ownerIn
+                ? `#${r.roomName ?? ""} · ${r.groupName}`
+                : r.groupName
+              : "a Chat",
+          state: r.state,
+          // A turn on someone else's computer is only a summary: its T3 thread isn't the owner's to open.
+          ranOn: r.runnerPersonId === null ? "owner" : "asker",
+          t3ThreadId: (r.runnerPersonId === null ? r.t3ThreadId : null) as BotActivityItem["t3ThreadId"],
+          startedAt: r.startedAt,
+          endedAt: r.endedAt,
+        }))
       })
 
       const remove = Effect.fn("BotService.remove")(function* (me: PersonId, botId: BotId) {
@@ -223,7 +318,18 @@ export class BotService extends Context.Service<
           })
       })
 
-      return BotService.of({ load, list, create, update, remove, openChat, setStatus, audience, requireOwner })
+      return BotService.of({
+        load,
+        list,
+        create,
+        update,
+        remove,
+        openChat,
+        setStatus,
+        audience,
+        requireOwner,
+        activity,
+      })
     }),
   )
 }

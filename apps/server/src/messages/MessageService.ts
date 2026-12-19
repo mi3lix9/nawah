@@ -4,9 +4,11 @@ import {
   type LocalId as LocalIdSchema,
   Forbidden,
   Invalid,
+  levelAtLeast,
   NotFound,
   RateLimited,
   RECEIPT_TIMES_MS,
+  type BotId,
   type ConversationId,
   type MemberId,
   type Mention,
@@ -22,9 +24,10 @@ import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConversationService, MEMBER_CAP } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
-import { guestAllowed, MAX_GUESTS } from "../bots/guest.ts"
+import { MAX_GUESTS } from "../bots/guest.ts"
 import { InboxService, type NewInboxItem } from "../inbox/InboxService.ts"
 import { Privacy } from "../permissions/Privacy.ts"
+import { BotAccess } from "../permissions/BotAccess.ts"
 import { GroupPermissions, inRoom, requireFlag } from "../permissions/GroupPermissions.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
@@ -159,6 +162,7 @@ export class MessageService extends Context.Service<
       const inbox = yield* InboxService
       const permissions = yield* GroupPermissions
       const privacy = yield* Privacy
+      const botAccess = yield* BotAccess
       const windows = yield* Ref.make(new Map<string, Array<number>>())
 
       const checkRate = Effect.fnUntraced(function* (key: string) {
@@ -205,10 +209,16 @@ export class MessageService extends Context.Service<
         const byHandle = new Map(rows.map((r) => [r.handle, r.memberId as MemberId]))
         const strangers = handles.filter((h) => !byHandle.has(h))
         if (strangers.length > 0 && authorId.startsWith("p_") && useBots) {
-          const guests = yield* sql<{ memberId: string; handle: string }>`
+          const candidates = yield* sql<{ memberId: string; handle: string }>`
             SELECT b.id AS member_id, a.handle FROM bots b JOIN accounts a ON a.id = b.id
             JOIN conversations c ON c.id = ${conversationId} AND c.kind IN ('chat', 'room')
-            WHERE a.handle IN ${sql.in(strangers)} AND ${guestAllowed(sql, authorId)}`
+            WHERE a.handle IN ${sql.in(strangers)}`
+          // The Bot's own rule for guests decides, with grants and blocks (BotAccess): a level of at least `user`.
+          const guests: Array<{ memberId: string; handle: string }> = []
+          for (const c of candidates) {
+            const level = yield* botAccess.levelOf(c.memberId as BotId, authorId, "guest")
+            if (levelAtLeast(level, "user")) guests.push(c)
+          }
           const allowed = new Map(guests.map((g) => [g.handle, g.memberId as MemberId]))
           let taken = 0
           for (const h of strangers) {

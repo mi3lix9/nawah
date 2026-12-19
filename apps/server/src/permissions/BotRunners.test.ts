@@ -13,7 +13,11 @@ it.layer(TestApp, { timeout: 120_000 })("BotRunners", (it) => {
       const w = yield* botWorld()
       const ben = yield* person("ben")
       for (const asker of [w.owner.id, ben.id])
-        expect(yield* runners.pick(w.bot.id, asker)).toEqual({ connectorId: w.connectorId, runnerPersonId: null })
+        expect(yield* runners.pick(w.bot.id, asker)).toEqual({
+          connectorId: w.connectorId,
+          runnerPersonId: null,
+          runner: null,
+        })
       expect((yield* Effect.flip(runners.pick("b_nope" as BotId, ben.id)))._tag).toBe("NotFound")
     }),
   )

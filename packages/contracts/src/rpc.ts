@@ -6,10 +6,23 @@ import {
   ApprovalDecision,
   ApprovalRule,
   Bot,
+  BotActivityItem,
+  BotRunner,
+  BotGrant,
+  BotRequest,
   BotWithStatus,
+  ChatAccess,
+  GrantLevel,
+  GrantSubjectKind,
+  Instructions,
+  LevelCaps,
   ModelSelection,
+  RunsOn,
+  Soul,
   ChatMode,
   GuestAccess,
+  RequestAnswer,
+  UseAccess,
   ReplyIn,
   RuntimeMode,
   T3Model,
@@ -38,6 +51,7 @@ import {
   ApprovalId,
   ApprovalRuleId,
   BotId,
+  BotRequestId,
   ConnectorId,
   ConversationId,
   GroupId,
@@ -487,6 +501,11 @@ export class NawahRpcs extends RpcGroup.make(
       chatMode: Schema.optionalKey(ChatMode),
       /** Left out: "off" on create, unchanged on update. */
       guestAccess: Schema.optionalKey(GuestAccess),
+      /** A template's values are copied in by the client (`BOT_TEMPLATES`); left out: "" on create. */
+      soul: Schema.optionalKey(Soul),
+      instructions: Schema.optionalKey(Instructions),
+      /** Left out: "owner". */
+      runsOn: Schema.optionalKey(RunsOn),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
@@ -502,6 +521,15 @@ export class NawahRpcs extends RpcGroup.make(
       chatMode: Schema.optionalKey(ChatMode),
       /** Left out: "off" on create, unchanged on update. */
       guestAccess: Schema.optionalKey(GuestAccess),
+      /** Left out: unchanged. */
+      useAccess: Schema.optionalKey(UseAccess),
+      chatAccess: Schema.optionalKey(ChatAccess),
+      levelCaps: Schema.optionalKey(LevelCaps),
+      paused: Schema.optionalKey(Schema.Boolean),
+      /** Changing the soul or the instructions raises `recipeVersion`. */
+      soul: Schema.optionalKey(Soul),
+      instructions: Schema.optionalKey(Instructions),
+      runsOn: Schema.optionalKey(RunsOn),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
@@ -523,7 +551,47 @@ export class NawahRpcs extends RpcGroup.make(
   /** Owner only; null removes it. Invalid when the server has no photo bucket (S3_*). */
   rpc("bots.setPhoto", { botId: BotId, photo: Schema.NullOr(Photo) }, Bot),
   rpc("bots.delete", { botId: BotId }, Schema.Void),
+  /** Owner, or anyone `chatAccess` lets in with a level of at least `user` (Forbidden otherwise). */
   rpc("bots.openChat", { botId: BotId }, Conversation),
+  /** My setup to run the Bot on my own computer, or null. */
+  rpc("bots.myRunner", { botId: BotId }, Schema.NullOr(BotRunner)),
+  /**
+   * Run the Bot on my computer: needs a level of at least `user` and a Bot whose `runsOn` isn't `owner`; the computer
+   * must be mine and support recipes ("Update nawah-connector on this computer"). `projectId` null: the Bot's own folder.
+   * Invalid for a project the computer doesn't have. `model` null: the Bot's model if the computer has it.
+   */
+  rpc(
+    "bots.setRunner",
+    {
+      botId: BotId,
+      connectorId: ConnectorId,
+      projectId: Schema.NullOr(T3ProjectId),
+      model: Schema.NullOr(ModelSelection),
+      runtimeMode: RuntimeMode,
+    },
+    BotRunner,
+  ),
+  rpc("bots.removeRunner", { botId: BotId }, Schema.Void),
+  /** Owner only: the people and Groups with a grant on the Bot, by subject name. */
+  rpc("bots.grants", { botId: BotId }, Schema.Array(BotGrant)),
+  /** Owner only: gives (or changes) a person's or Group's level. NotFound for an unknown subject; Invalid for the owner. */
+  rpc(
+    "bots.setGrant",
+    { botId: BotId, subjectKind: GrantSubjectKind, subjectId: Schema.String, level: GrantLevel },
+    BotGrant,
+  ),
+  /** Owner only. */
+  rpc("bots.removeGrant", { botId: BotId, subjectKind: GrantSubjectKind, subjectId: Schema.String }, Schema.Void),
+  /** Owner only: the open requests to use my Bots, newest first (those older than 24 h are expired first). */
+  rpc("bots.requests", {}, Schema.Array(BotRequest)),
+  /** Owner only. "once" runs that turn, "always" also adds a `user` grant, "decline" ends it. Conflict when already answered or expired. */
+  rpc("bots.answerRequest", { requestId: BotRequestId, answer: RequestAnswer }, BotRequest),
+  /** Owner only: turns other people started on the Bot, newest first; `before` is the last `startedAt` of the previous page. */
+  rpc(
+    "bots.activity",
+    { botId: BotId, before: Schema.NullOr(Schema.Number), limit: Limit },
+    Schema.Array(BotActivityItem),
+  ),
   rpc("bots.stop", { botId: BotId, turnId: TurnId }, Schema.Void),
   /**
    * A "single" bot-chat starts over: the next turn gets a new T3 thread, and a "New conversation" divider

@@ -64,6 +64,8 @@ export class Privacy extends Context.Service<
     blockedInChat(conversationId: string, me: string): Effect.Effect<boolean>
     /** The people among `others` that `me` blocked or who blocked `me`. One query. */
     blockedAmong(me: string, others: ReadonlyArray<string>): Effect.Effect<Set<string>>
+    /** `person` is in `owner`'s Contacts (one-way: `owner` added them). Bot access asks this for `contacts` guest access. */
+    isContact(owner: string, person: string): Effect.Effect<boolean>
   }
 >()("@nawah/server/permissions/Privacy") {
   static readonly layer = Layer.effect(
@@ -157,7 +159,23 @@ export class Privacy extends Context.Service<
         return rows.length > 0
       })
 
-      return Privacy.of({ canSee, allowedViewers, visibleTargets, isBlocked, hasBlocked, blockedInChat, blockedAmong })
+      const isContact = Effect.fn("Privacy.isContact")(function* (owner: string, person: string) {
+        const rows = yield* sql`SELECT 1 FROM contacts WHERE person_id = ${owner} AND contact_id = ${person}`.pipe(
+          Effect.orDie,
+        )
+        return rows.length > 0
+      })
+
+      return Privacy.of({
+        canSee,
+        allowedViewers,
+        visibleTargets,
+        isBlocked,
+        hasBlocked,
+        blockedInChat,
+        blockedAmong,
+        isContact,
+      })
     }),
   )
 }

@@ -24,6 +24,8 @@ import { richContent } from "./0023_rich_content.ts"
 import { groupRoles } from "./0024_group_roles.ts"
 import { roomOverwrites } from "./0025_room_overwrites.ts"
 import { contactsPrivacy } from "./0026_contacts_privacy.ts"
+import { botAccess } from "./0027_bot_access.ts"
+import { botRunners } from "./0028_bot_runners.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -52,4 +54,6 @@ export const migrations = {
   "0024_group_roles": groupRoles,
   "0025_room_overwrites": roomOverwrites,
   "0026_contacts_privacy": contactsPrivacy,
+  "0027_bot_access": botAccess,
+  "0028_bot_runners": botRunners,
 }

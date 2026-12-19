@@ -9,7 +9,7 @@ import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { BotService } from "../bots/BotService.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { authenticate, handleMcp } from "./mcp.ts"
-import { BOT_ENDPOINTS, botTools } from "./tools.ts"
+import { BOT_ENDPOINTS, BOT_TOOL_GROUPS, botTools } from "./tools.ts"
 
 /** A Bot in a Group room with its owner and ben, and a turn `askedBy` started, running in T3 thread `t3`. */
 const worldAsked = (askedBy: "ben" | "owner") =>
@@ -54,6 +54,15 @@ const call = (token: string, t3: string, name: string, args: Record<string, unkn
     const text = r?.result?.content?.[0]?.text ?? ""
     return { isError: r?.result?.isError === true, text, json: () => JSON.parse(text) as unknown }
   })
+
+/** A `user` level's cap leaves out the `admin` tool group; these tests are about Group roles, so open it. */
+const allowAdminTools = (botId: string) =>
+  Effect.flatMap(
+    Effect.service(SqlClient.SqlClient),
+    (sql) => sql`
+      UPDATE bots SET level_caps = jsonb_set(level_caps, '{user,tools}', '["read","send","threads","content","admin"]')
+      WHERE id = ${botId}`,
+  )
 
 it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
   it.effect("every listed endpoint exists, with an object schema; private ones are not listed", () =>
@@ -203,6 +212,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
 
       // In a Group as a plain member: member tools only; someone else asked, so no home_list.
       const g = yield* world
+      yield* allowAdminTools(g.bot.id)
       const member = yield* Effect.map(rpc(g.token, g.t3, "tools/list"), (r) => r?.result?.tools?.map((t) => t.name))
       expect(member).toEqual(expect.arrayContaining(["groups_get", "groups_members", "groups_createInvite"]))
       for (const admin of ["groups_update", "groups_createRoom", "groups_removeMember", "home_list"])
@@ -213,9 +223,39 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
     }),
   )
 
+  it.effect("every tool is in exactly one group, and a user's turn gets read and send only", () =>
+    Effect.gen(function* () {
+      expect(Object.keys(BOT_TOOL_GROUPS).sort()).toEqual(Object.keys(BOT_ENDPOINTS).sort())
+      const w = yield* world
+      const names = yield* Effect.map(
+        rpc(w.token, w.t3, "tools/list"),
+        (r) => r?.result?.tools?.map((t) => t.name) ?? [],
+      )
+      expect(names).toContain("messages_send")
+      expect(names).toContain("groups_get")
+      for (const outside of [
+        "threads_close",
+        "threads_rename",
+        "polls_vote",
+        "todos_mark",
+        "groups_createInvite",
+        "groups_update",
+      ])
+        expect(names).not.toContain(outside)
+      const refused = yield* call(w.token, w.t3, "threads_close", { rootMessageId: w.trigger.id })
+      expect(refused).toMatchObject({ isError: true, text: "threads_close is not allowed for this turn." })
+      // The owner's turns have every group.
+      const o = yield* ownerWorld
+      const all = yield* Effect.map(rpc(o.token, o.t3, "tools/list"), (r) => r?.result?.tools?.map((t) => t.name) ?? [])
+      expect(all).toContain("threads_close")
+      expect(all).toContain("polls_vote")
+    }),
+  )
+
   it.effect("admin actions need an admin Bot", () =>
     Effect.gen(function* () {
       const w = yield* world
+      yield* allowAdminTools(w.bot.id)
       const rename = () => call(w.token, w.t3, "groups_update", { groupId: w.group.id, name: "Renamed by Bot" })
       const denied = yield* rename()
       expect(denied.isError).toBe(true)

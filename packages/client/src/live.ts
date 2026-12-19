@@ -407,6 +407,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
         botStatus: { ...store.botStatus, [event.status.botId]: event.status },
         bots: store.bots.map((b) => (b.bot.id === event.status.botId ? { ...b, status: event.status } : b)),
       }
+    case "RunnerStatusChanged":
+      return { ...store, runnerStatus: { ...store.runnerStatus, [event.status.botId]: event.status } }
     case "BotStep":
       return {
         ...store,
