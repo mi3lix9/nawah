@@ -75,6 +75,52 @@ export const useSwipeToEnd = (enabled: boolean, onSwipe: () => void, threshold =
   }
 }
 
+/**
+ * A touch swipe across the whole list (Telegram's folder change): a mostly sideways move of 60px or more calls
+ * `onSwipe(1)` toward the next folder (finger to the start side) or `onSwipe(-1)` toward the previous one. A swipe toward
+ * the end that starts on a row with swipe-to-read (`data-swipe-read`) is left to that row.
+ */
+export const useSwipeSideways = (enabled: boolean, onSwipe: (dir: 1 | -1) => void) => {
+  const current = useRef({ enabled, onSwipe })
+  current.current = { enabled, onSwipe }
+  return (node: HTMLElement | null) => {
+    if (!node) return
+    let start: { x: number; y: number; onRead: boolean } | null = null
+    const onStart = (e: TouchEvent) => {
+      const t = e.touches[0]
+      start =
+        e.touches.length === 1 && t
+          ? {
+              x: t.clientX,
+              y: t.clientY,
+              onRead: e.target instanceof Element && e.target.closest("[data-swipe-read]") !== null,
+            }
+          : null
+    }
+    const onEnd = (e: TouchEvent) => {
+      const t = e.changedTouches[0]
+      const s = start
+      start = null
+      if (!s || !t || !current.current.enabled) return
+      const mx = t.clientX - s.x
+      const my = t.clientY - s.y
+      if (Math.abs(mx) < 60 || Math.abs(mx) < Math.abs(my) * 2) return
+      const towardEnd = getComputedStyle(node).direction === "rtl" ? mx < 0 : mx > 0
+      if (towardEnd && s.onRead) return
+      current.current.onSwipe(towardEnd ? -1 : 1)
+    }
+    const onCancel = () => (start = null)
+    node.addEventListener("touchstart", onStart, { passive: true })
+    node.addEventListener("touchend", onEnd, { passive: true })
+    node.addEventListener("touchcancel", onCancel, { passive: true })
+    return () => {
+      node.removeEventListener("touchstart", onStart)
+      node.removeEventListener("touchend", onEnd)
+      node.removeEventListener("touchcancel", onCancel)
+    }
+  }
+}
+
 /** An app path as a full URL for the clipboard. */
 export const absoluteHref = (href: string) => new URL(href, location.href).href
 

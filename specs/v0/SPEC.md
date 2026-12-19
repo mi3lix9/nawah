@@ -21,7 +21,7 @@ A minimal chat app, built daily, where people and Bots talk in chats, Groups and
 |---|---|
 | Chats (1:1) | Voice rooms, stages, calls |
 | Groups (photo, settings) → Sections → chat Rooms; a Group with one room is a group chat | Forums, Announcements, Channels tab |
-| Threads (side replies, "Also send to room") | Folders, Archive, Saved |
+| Threads (side replies, "Also send to room"); chat Folders, pinned and muted chats (§18.15) | Archive, Saved, shared Folder links |
 | @person and @bot mentions, Inbox (mentions, replies, approvals) | Roles beyond Owner/Admin/Member, Safety, Changes log |
 | Status: people (online/away/DND/custom), Bots (idle/working/needs you/off) | Kid accounts, Family, guest accounts (people without a sign-up) |
 | Bots on My computer via the connector + T3 | Cloud sandboxes, Linked services, Routines, Memory |
@@ -29,13 +29,14 @@ A minimal chat app, built daily, where people and Bots talk in chats, Groups and
 | Edit, delete, reactions, select and forward, Markdown (read and write), bubbles | Files and images, search, translation, read aloud |
 | English and Arabic (RTL), light + dark theme | More languages, accessibility settings |
 
-Vocabulary is the prototype's §1 table: Chat, Group, Room, Section, Thread, Reply, Bot (بوت), Member, Task, Approval, Inbox, plus three (the first for Bots, §8.2; the others for the mobile app, §10.4):
+Vocabulary is the prototype's §1 table: Chat, Group, Room, Section, Thread, Reply, Bot (بوت), Member, Task, Approval, Inbox, plus four (the first for Bots, §8.2; the next two for the mobile app, §10.4; the last for the chat list, §18.15):
 
 - **Guest**: a Bot answering in a conversation it is not a member of, because someone @mentioned it there.
 - **Server**: one Nawah server, at one address. The app signs in to the default one unless the person changes it.
 - **Account**: one person signed in on one server. The same person on two servers is two accounts.
+- **Folder**: a named tab over the chat list holding chats picked by type or one by one; "All chats" is always the first tab.
 
-UI copy uses only these words. In Arabic: محادثة (Chat), مجموعة (Group), غرفة (Room), قسم (Section), سلسلة (Thread), ردّ (Reply), بوت (Bot), عضو (Member), مهمة (Task), موافقة (Approval), الوارد (Inbox), خادم (Server), حساب (Account), ضيف (Guest). The product name stays "Nawah" in both.
+UI copy uses only these words. In Arabic: محادثة (Chat), مجموعة (Group), غرفة (Room), قسم (Section), سلسلة (Thread), ردّ (Reply), بوت (Bot), عضو (Member), مهمة (Task), موافقة (Approval), الوارد (Inbox), خادم (Server), حساب (Account), ضيف (Guest), مجلد (Folder), كل المحادثات (All chats). The product name stays "Nawah" in both.
 
 ## 3. Stack
 
@@ -570,6 +571,8 @@ After v0, one slice per day: voice rooms, forums, Bot permissions, files, search
 13. **Select messages, Telegram-style (2026-12-18):** "Select" in a message's menu starts selection in that flow (main flow or one thread); on a phone a tap on a message opens its menu and a long press starts selection (Telegram Android). While selecting, a tap or click toggles a message. On web the pane's header becomes a bar: "N selected", Copy, Forward, Delete, Cancel (Esc too); on a phone the header shows Cancel and "N selected", and Copy, Forward, Delete take the composer's place. A selection belongs to its flow: switching or closing that conversation or thread ends it, and a message deleted or no longer selectable drops out (none left ends it). Copy puts the selected messages on the clipboard oldest first, each as `Name, time:` and its text. Delete shows only when I may delete every selected message (mine, or any as Group owner/admin), asks once, then deletes them one by one, stopping at the first failure; the selection stays until it succeeds. Forward (also in a single message's menu) opens a picker of my Chats (Bot chats too) and Rooms with "Show sender names" (default) or "Hide sender names", then calls `messages.forward` once and opens the target. A copy shows "Forwarded from Name" above its body (on web the name opens their profile). A copy mentions no one (Telegram: forwards don't notify), so it starts no Bot turn by mention; a forward into a Bot chat still reaches that Bot. One forward counts once against the send rate limit, for up to 100 copies. Approvals, steps, HTML pages and Bot replies still being written cannot be selected or forwarded.
 
 14. **Bot guest mode, Telegram-style (2026-12-18):** the owner picks who may @mention a Bot in a chat or room it isn't in: nobody (default), people who share a Group with the owner, or everyone. The Bot answers like in a Group, in a thread under the mention, after it has thought, and sees only the mention and the message it quotes (Telegram's `reference_messages`), so it never reads a conversation it isn't in. It doesn't join the conversation, and the owner still approves its actions from the Inbox. Never in another Bot's chat, never started by a Bot, at most 3 per message. Migration 0022.
+
+15. **Chat folders, pins and mute, Telegram-style (2026-12-20):** folders are named tabs (1–12 characters, an optional emoji) in one row under the search pill, the same on desktop, phone web and Android; "All chats" comes first and isn't a folder. A folder takes chats by type (Contacts, Not in contacts, Groups, Bots) and one by one (≤ 100 each in Included, Excluded and Pinned), can hide read and muted chats, and shows the count of its unread, unmuted chats. At most 10 folders, saved on the server per account and pushed to my other apps (`FoldersChanged`). The search pill's filter stays and narrows the open folder. Pins belong to a tab: ≤ 5 in All chats, ≤ 100 in a folder; pinned chats sit on top in pin order. Mute (1 hour, 8 hours, 1 day, 7 days, Forever) is per chat or whole Group: the row greys its badge and leaves the tab counts, and nothing else changes (messages, @mentions, Inbox, approvals). Settings › Chat folders lists, reorders, creates and suggests folders (Unread, People, Groups, Bots). A Room never shows alone: its Group is the row. Shared folder links and Archive come later; Telegram's channel type and folder tags don't apply. Migration 0030.
 
 ## 19. Drift from the stack contract (recorded, not silent)
 

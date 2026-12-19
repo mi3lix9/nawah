@@ -22,6 +22,7 @@ import {
   PeoplePickerSheet,
   pickerTitle,
 } from "../privacy/PrivacySheets.tsx"
+import { EditFolderSheet, editFolderTitle } from "../folders/EditFolderSheet.tsx"
 import { GroupSettings } from "./GroupSettings.tsx"
 import {
   AddMembers,
@@ -46,6 +47,8 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return t(s.block ? "blocked.blockName" : "blocked.unblockName", { name: s.name })
     case "PickPeople":
       return pickerTitle(s)
+    case "EditFolder":
+      return editFolderTitle(s)
     case "RoomSettings":
       return `#${roomName}`
     case "SectionSettings":
@@ -113,6 +116,8 @@ const Body = ({ s }: { s: SheetT }) => {
       return <ConfirmRemoveContactSheet s={s} />
     case "ConfirmBlock":
       return <ConfirmBlockSheet s={s} />
+    case "EditFolder":
+      return <EditFolderSheet key={s.folderId ?? "new"} s={s} />
     case "PickPeople":
       return <PeoplePickerSheet key={`${s.target}-${s.key}`} s={s} />
     case "RoomSettings":
@@ -201,6 +206,7 @@ export const SheetHost = () => {
             s?._tag === "ConfirmBlock") &&
             "md:max-w-md",
           (s?._tag === "Forward" || s?._tag === "Status" || s?._tag === "PickPeople") && "md:max-w-[440px]",
+          s?._tag === "EditFolder" && "md:max-w-[480px]",
           s?._tag === "Profile" && "md:max-w-[420px]",
           s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)]",
           s?._tag === "GroupSettings" && "md:h-[min(720px,85vh)] md:w-[min(720px,calc(100vw-48px))]",

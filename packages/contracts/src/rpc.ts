@@ -31,6 +31,7 @@ import { Connector, ConnectorLink, T3Project } from "./connector.ts"
 import { Conversation, ConversationMembers, HomeRow, MessageReceipt, Receipt } from "./conversation.ts"
 import { ApiError } from "./errors.ts"
 import { LiveEvent } from "./events.ts"
+import { ChatRef, FolderDraft, FolderId, FolderState, Folder, MAX_FOLDERS } from "./folders.ts"
 import {
   Group,
   GroupMember,
@@ -59,6 +60,7 @@ import {
   GroupId,
   InboxItemId,
   MemberId,
+  Millis,
   MessageId,
   PersonId,
   RoleId,
@@ -188,6 +190,25 @@ export class NawahRpcs extends RpcGroup.make(
 
   // home
   rpc("home.list", {}, Schema.Array(HomeRow)),
+
+  // folders, pins and mute (after Telegram's chat folders). Each change pushes FoldersChanged to my sessions.
+  rpc("folders.get", {}, FolderState),
+  /** Added at the end of the bar. Invalid past MAX_FOLDERS, or for a chat I can't see. */
+  rpc("folders.create", { draft: FolderDraft }, Folder),
+  /** Replaces the folder. NotFound when it isn't mine. */
+  rpc("folders.update", { id: FolderId, draft: FolderDraft }, Folder),
+  /** Its chats stay in All chats. */
+  rpc("folders.delete", { id: FolderId }, Schema.Void),
+  /** Every folder of mine, once each, in the new order. */
+  rpc("folders.reorder", { ids: Schema.Array(FolderId).check(Schema.isMaxLength(MAX_FOLDERS)) }, Schema.Void),
+  /** "Add to folder" / "Remove from folder": adds to `include` (and drops it from `exclude`), or the other way, and unpins it there on removal. */
+  rpc("folders.setChat", { id: FolderId, chat: ChatRef, member: Schema.Boolean }, Folder),
+  /** Pins on top (or unpins) in a folder, or in All chats when `folderId` is null. Invalid past the limit (MAX_PINNED in All chats). */
+  rpc("folders.pin", { folderId: Schema.NullOr(FolderId), chat: ChatRef, pinned: Schema.Boolean }, FolderState),
+  /** The pinned chats of a folder (or All chats), all of them, in the new order. */
+  rpc("folders.reorderPins", { folderId: Schema.NullOr(FolderId), chats: Schema.Array(ChatRef) }, FolderState),
+  /** Mutes a chat or a whole Group for me until `until` (MUTE_FOREVER for Forever), or unmutes it (null). Pushes HomeRowUpserted. */
+  rpc("chats.mute", { chat: ChatRef, until: Schema.NullOr(Millis) }, Schema.Void),
 
   // groups
   /** `memberIds` join at once (the old group chat case); the creator is the owner. Those who don't accept being added come back in `skipped`. */

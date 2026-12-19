@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { BotWithStatus } from "./bot.ts"
+import { MutedUntil } from "./folders.ts"
 import { Group } from "./group.ts"
 import { BotId, ConversationId, GroupId, MemberId, Millis, RoomId } from "./ids.ts"
 import { Message } from "./message.ts"
@@ -42,6 +43,8 @@ export const HomeRow = Schema.Union([
     lastMessage: Schema.NullOr(Message),
     unread: Schema.Boolean,
     mentioned: Schema.Boolean,
+    /** Muted for me until then (`MUTE_FOREVER` for Forever); null when not muted. */
+    mutedUntil: MutedUntil,
   }),
   Schema.Struct({
     type: Schema.Literal("group"),
@@ -52,6 +55,8 @@ export const HomeRow = Schema.Union([
     /** Set when the Group has one room: it opens straight into it. */
     singleRoomConversationId: Schema.NullOr(ConversationId),
     lastActivityAt: Millis,
+    /** The whole Group muted for me until then; null when not muted. */
+    mutedUntil: MutedUntil,
   }),
 ])
 export type HomeRow = typeof HomeRow.Type

@@ -48,6 +48,10 @@ export const toConversation = (r: ConversationRow): Conversation => ({
 
 export const MEMBER_CAP = 500
 
+/** A mute that is still running at `at`; an expired one reads as not muted. */
+export const activeMute = (mutedUntil: number | null, at: number): number | null =>
+  mutedUntil !== null && mutedUntil > at ? mutedUntil : null
+
 /**
  * How many of the newest covered messages are searched for authors to tell when a mark moves. Only recent
  * authors have a check still on screen, and a first mark from 0 on a huge conversation must not scan it all.
@@ -80,6 +84,8 @@ export class ConversationService extends Context.Service<
       NotFound | Forbidden
     >
     home(me: PersonId): Effect.Effect<Array<HomeRow>>
+    /** The home row of one conversation for one person, if they are in it and it is not a room. */
+    conversationRow(me: PersonId, conversationId: ConversationId): Effect.Effect<HomeRow | null>
     /** The home row of one Group for one person, if they are in it. */
     groupRow(me: PersonId, groupId: GroupId): Effect.Effect<HomeRow | null>
     /** `groupRow` for several Groups of one person, in one query. The Groups they aren't in are left out. */
@@ -233,6 +239,7 @@ export class ConversationService extends Context.Service<
         groupIds: ReadonlyArray<GroupId> | null,
       ) {
         const out: Array<{ at: number; row: HomeRow }> = []
+        const at = yield* now
         if (groupIds !== null && groupIds.length === 0) return out
         const groupFilter = groupIds ? sql`AND ${sql.in("g.id", groupIds)}` : sql``
         const groups = yield* sql<{
@@ -246,20 +253,23 @@ export class ConversationService extends Context.Service<
           mentioned: boolean
           singleConversationId: string | null
           lastActivityAt: number
+          mutedUntil: number | null
         }>`
           SELECT g.id, g.name, g.owner_id, g.photo_updated_at, g.created_at,
                  count(*)::int AS rooms,
                  (count(*) FILTER (WHERE c.last_main_seq > p.last_read_seq))::int AS unread_rooms,
                  COALESCE(bool_or(p.last_mention_seq > p.last_read_seq), false) AS mentioned,
                  min(c.id) AS single_conversation_id,
-                 GREATEST(g.created_at, COALESCE(max(c.last_message_at), 0)) AS last_activity_at
+                 GREATEST(g.created_at, COALESCE(max(c.last_message_at), 0)) AS last_activity_at,
+                 cm.muted_until
           FROM group_members gm
           JOIN groups g ON g.id = gm.group_id
+          LEFT JOIN chat_mutes cm ON cm.person_id = gm.member_id AND cm.group_id = g.id
           JOIN rooms r ON r.group_id = g.id
           JOIN conversations c ON c.id = r.conversation_id
           JOIN participants p ON p.conversation_id = c.id AND p.member_id = gm.member_id
           WHERE gm.member_id = ${me} ${groupFilter}
-          GROUP BY g.id ORDER BY last_activity_at DESC LIMIT 200`
+          GROUP BY g.id, cm.muted_until ORDER BY last_activity_at DESC LIMIT 200`
         for (const g of groups) {
           out.push({
             at: g.lastActivityAt,
@@ -276,6 +286,7 @@ export class ConversationService extends Context.Service<
               mentioned: g.mentioned,
               singleRoomConversationId: g.rooms === 1 ? (g.singleConversationId as ConversationId) : null,
               lastActivityAt: g.lastActivityAt,
+              mutedUntil: activeMute(g.mutedUntil, at),
             },
           })
         }
@@ -289,9 +300,13 @@ export class ConversationService extends Context.Service<
         onlyGroup: GroupId | null = null,
       ) {
         const filter = only ? sql`AND c.id = ${only}` : onlyGroup ? sql`AND false` : sql``
-        const convs = yield* sql<ConversationRow & { lastReadSeq: number; lastMentionSeq: number }>`
-          SELECT ${sql.unsafe(CONVERSATION_COLUMNS)}, p.last_read_seq, p.last_mention_seq
+        const at = yield* now
+        const convs = yield* sql<
+          ConversationRow & { lastReadSeq: number; lastMentionSeq: number; mutedUntil: number | null }
+        >`
+          SELECT ${sql.unsafe(CONVERSATION_COLUMNS)}, p.last_read_seq, p.last_mention_seq, cm.muted_until
           FROM participants p JOIN conversations c ON c.id = p.conversation_id
+          LEFT JOIN chat_mutes cm ON cm.person_id = p.member_id AND cm.conversation_id = c.id
           WHERE p.member_id = ${me} AND c.kind <> 'room' ${filter}
           ORDER BY COALESCE(c.last_message_at, c.created_at) DESC LIMIT 200`
         const ids = convs.map((c) => c.id)
@@ -348,6 +363,7 @@ export class ConversationService extends Context.Service<
             lastMessage: lastMessages.get(c.id) ?? null,
             unread: c.lastMainSeq > c.lastReadSeq,
             mentioned: c.lastMentionSeq > c.lastReadSeq,
+            mutedUntil: activeMute(c.mutedUntil, at),
           },
         }))
 
@@ -569,6 +585,8 @@ export class ConversationService extends Context.Service<
         membersOf,
         get,
         home: (me) => homeRows(me, null),
+        conversationRow: (me, conversationId) =>
+          homeRows(me, conversationId).pipe(Effect.map((rows) => rows[0] ?? null)),
         groupRow: (me, groupId) => groupHomeRows(me, [groupId]).pipe(Effect.map((rows) => rows[0]?.row ?? null)),
         groupRows: (me, groupIds) => groupHomeRows(me, groupIds).pipe(Effect.map((rows) => rows.map((r) => r.row))),
         openChat,

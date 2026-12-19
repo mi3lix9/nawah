@@ -16,6 +16,7 @@ import { ConversationService } from "./conversations/ConversationService.ts"
 import { ReceiptPruner } from "./conversations/ReceiptPruner.ts"
 import { ClusterSql } from "./db/Db.ts"
 import { LiveEvents } from "./events/LiveEvents.ts"
+import { FolderService } from "./folders/FolderService.ts"
 import { BanService } from "./groups/BanService.ts"
 import { GroupNotices } from "./groups/GroupNotices.ts"
 import { GroupEvents } from "./groups/GroupEvents.ts"
@@ -94,6 +95,7 @@ export const makeAppLayer = <E, R>(
     ContactsService.layer,
     BlocksService.layer,
     PrivacySettingsService.layer,
+    FolderService.layer,
     BotGrants.layer,
     BotRequests.layer,
   ).pipe(

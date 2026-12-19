@@ -6,6 +6,7 @@ import { dieCluster } from "../cluster.ts"
 import { Conversation } from "../conversations/Conversation.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
+import { FolderService } from "../folders/FolderService.ts"
 import { BanService } from "../groups/BanService.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { OverwriteService } from "../groups/OverwriteService.ts"
@@ -37,6 +38,7 @@ export const handlers = Effect.gen(function* () {
   const contacts = yield* ContactsService
   const privacySettings = yield* PrivacySettingsService
   const blocks = yield* BlocksService
+  const folders = yield* FolderService
   const groups = yield* GroupService
   const roles = yield* RoleService
   const notices = yield* GroupNotices
@@ -94,6 +96,15 @@ export const handlers = Effect.gen(function* () {
     "blocks.add": ({ personId }) => blocks.add(me, personId),
     "blocks.remove": ({ personId }) => blocks.remove(me, personId),
     "home.list": () => conversations.home(me),
+    "folders.get": () => folders.get(me),
+    "folders.create": ({ draft }) => folders.create(me, draft),
+    "folders.update": ({ id, draft }) => folders.update(me, id, draft),
+    "folders.delete": ({ id }) => folders.remove(me, id),
+    "folders.reorder": ({ ids }) => folders.reorder(me, ids),
+    "folders.setChat": ({ id, chat, member }) => folders.setChat(me, id, chat, member),
+    "folders.pin": ({ folderId, chat, pinned }) => folders.pin(me, folderId, chat, pinned),
+    "folders.reorderPins": ({ folderId, chats }) => folders.reorderPins(me, folderId, chats),
+    "chats.mute": ({ chat, until }) => folders.mute(me, chat, until),
 
     "groups.create": ({ name, firstRoomName, memberIds }) => groups.create(me, name, firstRoomName, memberIds),
     "groups.update": ({ groupId, name }) => groups.update(me, groupId, name),

@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect"
 import { Approval, BotStatus, TodoItem, TurnStep } from "./bot.ts"
 import { HomeRow, ReadMarker, Receipt } from "./conversation.ts"
+import { FolderState } from "./folders.ts"
 import { Group, GroupMember, Room, Section } from "./group.ts"
 import { BotId, ConversationId, GroupId, MemberId, MessageId, TurnId } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
@@ -74,5 +75,7 @@ export const LiveEvent = Schema.Union([
   }),
   Schema.TaggedStruct("ApprovalUpserted", { approval: Approval }),
   Schema.TaggedStruct("InboxCreated", { item: InboxItem }),
+  /** My folders or pins changed (sent to my own sessions), whole. */
+  Schema.TaggedStruct("FoldersChanged", { state: FolderState }),
 ])
 export type LiveEvent = typeof LiveEvent.Type
