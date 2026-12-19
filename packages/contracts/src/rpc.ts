@@ -41,8 +41,11 @@ import {
   InvitePreview,
   Room,
   RoomIcon,
+  RoomKind,
   RoomName,
+  RoomTagName,
   RoomTopic,
+  MAX_ROOM_TAGS,
   RoomWithUnread,
   Section,
   SectionName,
@@ -72,7 +75,7 @@ import {
 } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
 import { LocalId, MAX_POLL_OPTIONS, MediaTicket, NewContent } from "./content.ts"
-import { Message, MessageCaption, ThreadCursor, ThreadSummary, ThreadTitle } from "./message.ts"
+import { Message, MessageCaption, NewPost, ThreadCursor, ThreadSummary, ThreadTitle } from "./message.ts"
 import {
   ContactName,
   CustomStatus,
@@ -266,6 +269,8 @@ export class NawahRpcs extends RpcGroup.make(
       icon: Schema.optionalKey(Schema.NullOr(RoomIcon)),
       /** Only these see the room (and anyone with `Administrator`); needs `ManageRooms`. Left out: everyone in the Group. */
       private: Schema.optionalKey(Schema.NullOr(PrivateRoom)),
+      /** Left out (older apps): `chat`. Never changes after. */
+      kind: Schema.optionalKey(RoomKind),
     },
     Room,
   ),
@@ -277,6 +282,15 @@ export class NawahRpcs extends RpcGroup.make(
       name: RoomName,
       topic: Schema.NullOr(RoomTopic),
       icon: Schema.optionalKey(Schema.NullOr(RoomIcon)),
+      /**
+       * A forum room's whole tag list, in order; left out keeps it. A tag with a null id is new (the server makes
+       * its id); a tag left out is removed from the room's Posts too. Invalid on other kinds.
+       */
+      tags: Schema.optionalKey(
+        Schema.Array(Schema.Struct({ id: Schema.NullOr(Schema.String), name: RoomTagName })).check(
+          Schema.isMaxLength(MAX_ROOM_TAGS),
+        ),
+      ),
     },
     Room,
   ),
@@ -431,6 +445,11 @@ export class NawahRpcs extends RpcGroup.make(
       alsoSentToRoom: Schema.Boolean,
       /** Quotes this message; it must be in the same conversation and flow, and not deleted. Optional for older clients. */
       replyToId: Schema.optionalKey(Schema.NullOr(MessageId)),
+      /**
+       * Required for a root message in a forum room (a new Post), Invalid anywhere else. Tag ids must be the
+       * room's. The root becomes a thread with this title, listed by `threads.inConversation` at once.
+       */
+      post: Schema.optionalKey(Schema.NullOr(NewPost)),
     },
     Message,
   ),
@@ -481,6 +500,8 @@ export class NawahRpcs extends RpcGroup.make(
   ),
   /** Any member of the conversation; null clears the name. Pushes MessageUpserted of the root. */
   rpc("threads.rename", { rootMessageId: MessageId, title: Schema.NullOr(ThreadTitle) }, Message),
+  /** A forum Post's tags (its room's tag ids). Its author or ManageThreads. Pushes MessageUpserted of the root. */
+  rpc("threads.setTags", { rootMessageId: MessageId, tagIds: NewPost.fields.tagIds }, Message),
   /**
    * A conversation's threads, newest reply first: open ones, or closed ones when `closed`; only the ones I follow
    * when `subscribed`. Members only. `before` is the last thread of the previous page.
