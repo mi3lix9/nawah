@@ -1,4 +1,13 @@
-import { ApiError, ConversationId, Message, MessageCaption, MessageId, NewContent, PersonId } from "@nawah/contracts"
+import {
+  ApiError,
+  ConversationId,
+  Message,
+  MessageCaption,
+  MessageId,
+  NewContent,
+  NewPost,
+  PersonId,
+} from "@nawah/contracts"
 import { Effect, Schema } from "effect"
 import { Entity } from "effect/cluster"
 import { Rpc } from "effect/rpc"
@@ -30,6 +39,7 @@ export const Conversation = Entity.make("Conversation", [
       threadRootId: Schema.NullOr(MessageId),
       alsoSentToRoom: Schema.Boolean,
       replyToId: Schema.optionalKey(Schema.NullOr(MessageId)),
+      post: Schema.optionalKey(Schema.NullOr(NewPost)),
     },
     Message,
   ),

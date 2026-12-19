@@ -20,6 +20,8 @@ import {
   type PersonId,
   type Room,
   type RoomId,
+  type RoomKind,
+  type RoomTag,
   type RoomWithUnread,
   type Section,
   type SectionId,
@@ -34,6 +36,8 @@ import { GroupNotices } from "./GroupNotices.ts"
 import { Privacy } from "../permissions/Privacy.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { PhotoStore, photoBytes, storedPhoto } from "./PhotoStore.ts"
+import { publishMessage } from "../messages/publish.ts"
+import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "../messages/rows.ts"
 
 interface GroupRow {
   readonly id: string
@@ -58,6 +62,7 @@ interface RoomRow {
   readonly icon: string | null
   readonly position: number
   readonly kind: string
+  readonly tags: ReadonlyArray<RoomTag>
 }
 interface MemberRow {
   readonly groupId: string
@@ -90,7 +95,8 @@ const toRoom = (r: RoomRow): Room => ({
   topic: r.topic,
   icon: r.icon,
   position: r.position,
-  kind: "chat",
+  kind: r.kind as RoomKind,
+  tags: r.tags,
 })
 const toMember = (r: MemberRow): GroupMember => ({
   groupId: r.groupId as GroupId,
@@ -101,12 +107,15 @@ const toMember = (r: MemberRow): GroupMember => ({
 })
 
 const GROUP_COLUMNS = "id, name, owner_id, photo_updated_at, created_at"
-const ROOM_COLUMNS = "r.id, r.group_id, r.section_id, r.conversation_id, r.name, r.topic, r.icon, r.position, r.kind"
+const ROOM_COLUMNS =
+  "r.id, r.group_id, r.section_id, r.conversation_id, r.name, r.topic, r.icon, r.position, r.kind, r.tags"
 /** `gm`'s columns and the ids of the roles the member holds. */
 const MEMBER_COLUMNS = `gm.group_id, gm.member_id, gm.role, gm.joined_at,
   COALESCE((SELECT array_agg(mr.role_id ORDER BY mr.role_id) FROM group_member_roles mr
             WHERE mr.group_id = gm.group_id AND mr.member_id = gm.member_id), '{}') AS role_ids`
 const MEMBER_CAP = 500
+/** A tag id fits the contract's 32 characters. */
+const newTagId = () => `t_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`
 const INVITE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 const inviteCode = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => INVITE_ALPHABET[b % INVITE_ALPHABET.length]).join("")
@@ -155,6 +164,8 @@ export class GroupService extends Context.Service<
       icon: string | null,
       /** Only these see the room (the maker too); null: everyone in the Group. */
       priv?: PrivateRoom | null,
+      /** Fixed for life; default chat. Announcements deny `@everyone` SendMessages. */
+      kind?: RoomKind,
     ): Effect.Effect<Room, NotFound | Forbidden | Invalid | Conflict>
     updateRoom(
       me: PersonId,
@@ -163,7 +174,9 @@ export class GroupService extends Context.Service<
       topic: string | null,
       /** undefined keeps the room's icon. */
       icon: string | null | undefined,
-    ): Effect.Effect<Room, NotFound | Forbidden | Conflict>
+      /** A forum room's whole tag list (null id: new tag); undefined keeps it. */
+      tags?: ReadonlyArray<{ id: string | null; name: string }>,
+    ): Effect.Effect<Room, NotFound | Forbidden | Invalid | Conflict>
     moveRoom(
       me: PersonId,
       roomId: RoomId,
@@ -263,6 +276,7 @@ export class GroupService extends Context.Service<
         topic: string | null,
         icon: string | null = null,
         priv: { roleIds: ReadonlyArray<string>; memberIds: ReadonlyArray<string> } | null = null,
+        kind: RoomKind = "chat",
       ) {
         // Joins and new rooms exclude each other, so a member is never missed by a room being made.
         yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR UPDATE`
@@ -278,13 +292,17 @@ export class GroupService extends Context.Service<
         }>`SELECT COALESCE(max(position), 0) + 1 AS position FROM rooms WHERE group_id = ${groupId}`) as [
           { position: number },
         ]
-        yield* sql`INSERT INTO rooms (id, group_id, section_id, conversation_id, name, topic, icon, position)
-                   VALUES (${roomId}, ${groupId}, ${sectionId}, ${conversationId}, ${name}, ${topic}, ${icon}, ${position})`
-        if (priv !== null) {
+        yield* sql`INSERT INTO rooms (id, group_id, section_id, conversation_id, name, topic, icon, position, kind)
+                   VALUES (${roomId}, ${groupId}, ${sectionId}, ${conversationId}, ${name}, ${topic}, ${icon}, ${position}, ${kind})`
+        if (priv !== null || kind === "announcements") {
           const everyone = yield* sql<{
             id: string
           }>`SELECT id FROM group_roles WHERE group_id = ${groupId} AND everyone`
           const view = bitOf("ViewRoom").toString()
+          const send = bitOf("SendMessages")
+          // One row per target: a private announcements room denies both in the `@everyone` row.
+          const deny = (priv !== null ? bitOf("ViewRoom") : 0n) | (kind === "announcements" ? send : 0n)
+          const access = priv ?? { roleIds: [], memberIds: [] }
           yield* sql`INSERT INTO group_overwrites ${sql.insert([
             {
               group_id: groupId,
@@ -293,9 +311,9 @@ export class GroupService extends Context.Service<
               target_kind: "role",
               target_id: everyone[0]!.id,
               allow: "0",
-              deny: view,
+              deny: deny.toString(),
             },
-            ...priv.roleIds.map((id) => ({
+            ...access.roleIds.map((id) => ({
               group_id: groupId,
               scope_kind: "room",
               scope_id: roomId,
@@ -304,7 +322,7 @@ export class GroupService extends Context.Service<
               allow: view,
               deny: "0",
             })),
-            ...priv.memberIds.map((id) => ({
+            ...access.memberIds.map((id) => ({
               group_id: groupId,
               scope_kind: "room",
               scope_id: roomId,
@@ -530,6 +548,7 @@ export class GroupService extends Context.Service<
         topic: string | null,
         icon: string | null,
         priv: PrivateRoom | null = null,
+        kind: RoomKind = "chat",
       ) {
         yield* permissions.require(inGroup(groupId), me, "ManageRooms")
         yield* checkSection(groupId, sectionId)
@@ -555,7 +574,7 @@ export class GroupService extends Context.Service<
           access = { roleIds, memberIds }
         }
         const room = yield* sql
-          .withTransaction(insertRoom(groupId, name, sectionId, topic, icon, access))
+          .withTransaction(insertRoom(groupId, name, sectionId, topic, icon, access, kind))
           .pipe(Effect.catchTag("SqlError", Effect.die))
         yield* publishGroup(groupId)
         return room
@@ -569,28 +588,81 @@ export class GroupService extends Context.Service<
         return row
       })
 
+      /**
+       * The room's next tag list from the asked one: ids kept, null ids made. Names are unique ignoring case
+       * (Conflict), ids must be the room's own and appear once (Invalid).
+       */
+      const nextTags = Effect.fnUntraced(function* (
+        room: RoomRow,
+        asked: ReadonlyArray<{ id: string | null; name: string }>,
+      ) {
+        if (room.kind !== "forum") return yield* new Invalid({ message: "Only a forum room has tags" })
+        const known = new Set(room.tags.map((t) => t.id))
+        const seenIds = new Set<string>()
+        const seenNames = new Set<string>()
+        const next: Array<RoomTag> = []
+        for (const t of asked) {
+          if (t.id !== null) {
+            if (!known.has(t.id)) return yield* new Invalid({ message: "Unknown tag" })
+            if (seenIds.has(t.id)) return yield* new Invalid({ message: "A tag is listed twice" })
+            seenIds.add(t.id)
+          }
+          const key = t.name.toLowerCase()
+          if (seenNames.has(key)) return yield* new Conflict({ message: "Two tags have this name" })
+          seenNames.add(key)
+          next.push({ id: t.id ?? newTagId(), name: t.name })
+        }
+        return next
+      })
+
       const updateRoom = Effect.fn("GroupService.updateRoom")(function* (
         me: PersonId,
         roomId: RoomId,
         name: string,
         topic: string | null,
         iconOrKeep: string | null | undefined,
+        askedTags?: ReadonlyArray<{ id: string | null; name: string }>,
       ) {
         const room = yield* roomGroup(roomId)
         const icon = iconOrKeep === undefined ? room.icon : iconOrKeep
         yield* permissions.require(inGroup(room.groupId as GroupId), me, "ManageRooms")
         if (yield* nameTaken(room.groupId as GroupId, name, roomId))
           return yield* new Conflict({ message: "A room with this name exists" })
+        const tags = askedTags === undefined ? room.tags : yield* nextTags(room, askedTags)
+        const kept = new Set(tags.map((t) => t.id))
+        const removed = room.tags.filter((t) => !kept.has(t.id)).map((t) => t.id)
         // Two renames to one name: the unique index lets one win.
-        yield* sql`UPDATE rooms SET name = ${name}, topic = ${topic}, icon = ${icon} WHERE id = ${roomId}`.pipe(
-          Effect.catchTag("SqlError", (e) =>
-            Effect.flatMap(nameTaken(room.groupId as GroupId, name, roomId), (taken) =>
-              taken ? Effect.fail(new Conflict({ message: "A room with this name exists" })) : Effect.die(e),
+        const stripped = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`UPDATE rooms SET name = ${name}, topic = ${topic}, icon = ${icon}, tags = ${JSON.stringify(tags)}::jsonb WHERE id = ${roomId}`
+              if (removed.length === 0) return [] as ReadonlyArray<{ id: string }>
+              // A deleted tag leaves the room's Posts.
+              return yield* sql<{ id: string }>`
+                UPDATE messages SET tags = array(SELECT t FROM unnest(tags) t WHERE t <> ALL(${removed}::text[]))
+                WHERE conversation_id = ${room.conversationId} AND tags && ${removed}::text[] RETURNING id`
+            }),
+          )
+          .pipe(
+            Effect.catchTag("SqlError", (e) =>
+              Effect.flatMap(nameTaken(room.groupId as GroupId, name, roomId), (taken) =>
+                taken ? Effect.fail(new Conflict({ message: "A room with this name exists" })) : Effect.die(e),
+              ),
             ),
-          ),
-        )
+          )
+        // Every Post that lost a tag is republished (one query for all, then one event each): bounded by the room's Posts.
+        if (stripped.length > 0) {
+          const rows = yield* sql<MessageRow>`
+            SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m WHERE ${sql.in(
+              "m.id",
+              stripped.map((r) => r.id),
+            )}`.pipe(Effect.orDie)
+          const persons = yield* conversations.participantPersons(room.conversationId as ConversationId)
+          for (const m of yield* loadMessages(sql, rows).pipe(Effect.orDie))
+            yield* publishMessage(sql, events, persons, m)
+        }
         yield* publishGroup(room.groupId as GroupId)
-        return toRoom({ ...room, name, topic, icon })
+        return toRoom({ ...room, name, topic, icon, tags })
       })
 
       const moveRoom = Effect.fn("GroupService.moveRoom")(function* (

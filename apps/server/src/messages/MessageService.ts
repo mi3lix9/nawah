@@ -5,6 +5,7 @@ import {
   Forbidden,
   Invalid,
   levelAtLeast,
+  MAX_POST_TAGS,
   NotFound,
   RateLimited,
   RECEIPT_TIMES_MS,
@@ -17,6 +18,7 @@ import {
   type MessageId,
   type MessageReceipt,
   type NewContent,
+  type NewPost,
   type PersonId,
   type RoomId,
   type TurnId,
@@ -62,6 +64,8 @@ export interface SendInput {
   readonly clientId: string | null
   readonly threadRootId: MessageId | null
   readonly alsoSentToRoom: boolean
+  /** A forum Post's title and tags: required on a person's root message in a forum room, Invalid anywhere else. */
+  readonly post?: NewPost | null
   /** Quotes this message: same conversation and flow, not deleted. */
   readonly replyToId?: MessageId | null
   /** Bot logic (round 2) sets these; people always send plain "text". */
@@ -359,6 +363,34 @@ export class MessageService extends Context.Service<
         return yield* permissions.forRoom(roomId as RoomId, memberId)
       })
 
+      /**
+       * The Post to store (tag ids deduped): required for a person's root text message in a forum room, Invalid
+       * anywhere else, and `alsoSentToRoom` makes no sense in a forum (its main flow is its Posts).
+       */
+      const resolvePost = Effect.fnUntraced(function* (input: SendInput, roomId: string | null, isPerson: boolean) {
+        const asked = input.post ?? null
+        const [room] =
+          roomId === null
+            ? []
+            : yield* sql<{ kind: string; tags: ReadonlyArray<{ id: string }> }>`
+                SELECT kind, tags FROM rooms WHERE id = ${roomId}`.pipe(Effect.orDie)
+        const forum = room?.kind === "forum"
+        const isRoot = input.threadRootId === null
+        if (forum && input.alsoSentToRoom)
+          return yield* new Invalid({ message: "A forum room has no main flow to send to" })
+        if (asked !== null) {
+          if (!forum || !isRoot) return yield* new Invalid({ message: "Only a root message in a forum room is a Post" })
+        } else if (forum && isRoot && isPerson && (input.kind ?? "text") === "text") {
+          return yield* new Invalid({ message: "Start a post with a title" })
+        }
+        if (asked === null) return null
+        const tagIds = dedupe(asked.tagIds)
+        const known = new Set(room!.tags.map((t) => t.id))
+        if (tagIds.length > MAX_POST_TAGS || !tagIds.every((id) => known.has(id)))
+          return yield* new Invalid({ message: "Pick tags from this room's tags" })
+        return { title: asked.title, tagIds }
+      })
+
       const send = Effect.fn("MessageService.send")(function* (input: SendInput) {
         const ctx = input.guest ? null : yield* conversations.require(input.conversationId, input.authorId)
         const isPerson = input.authorId.startsWith("p_")
@@ -385,6 +417,8 @@ export class MessageService extends Context.Service<
           const dup = yield* findDup(input.conversationId, input.authorId, input.clientId)
           if (dup) return dup
         }
+        // A forum room's root message is a Post. Checked after the resend lookup: a resend returns the first Post even if its tags are gone.
+        const post = yield* resolvePost(input, ctx?.conversation.roomId ?? null, isPerson)
         // Before resolving content: a refused send must not make remote fetches.
         if (isPerson && !input.forwarded) yield* checkRate(`${input.conversationId}:${input.authorId}`)
         const rich = yield* resolveContent(input)
@@ -478,11 +512,12 @@ export class MessageService extends Context.Service<
               const id = newId("m") as MessageId
               const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, forwarded_name, decider_id, mentions,
-                                      bot_turn_id, ref, streaming, client_id, created_at, content)
+                                      bot_turn_id, ref, streaming, client_id, created_at, content, thread_title, thread_title_by, tags, last_reply_at)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
                         ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${input.forwardedName ?? null}, ${input.deciderId ?? null}, ${JSON.stringify(mentions)}::jsonb,
                         ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t},
-                        ${rich === null ? null : JSON.stringify(rich.stored)}::jsonb)
+                        ${rich === null ? null : JSON.stringify(rich.stored)}::jsonb,
+                        ${post?.title ?? null}, ${post ? "member" : null}, ${post?.tagIds ?? []}::text[], ${post ? t : null})
                 ON CONFLICT DO NOTHING RETURNING id`
               // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
               if (inserted.length === 0) return yield* Effect.fail("duplicate" as const)
@@ -512,11 +547,15 @@ export class MessageService extends Context.Service<
               }
               // Discord-style following: who replies, who is @mentioned in a reply, and the root's author when the
               // thread starts. Following again after leaving is the point, so only new rows are announced.
+              // A Post's author follows it from the start (its `last_reply_at` is its creation, not a reply).
+              const followedRoot = (isReply ? input.threadRootId! : id) as MessageId
               const followers = isReply
                 ? dedupe([input.authorId, ...mentions.map((m) => m.memberId), ...(threadStarts ? [rootAuthor!] : [])])
                     .filter((m) => m.startsWith("p_"))
-                    .map((m) => ({ root_id: input.threadRootId!, member_id: m, conversation_id: input.conversationId }))
-                : []
+                    .map((m) => ({ root_id: followedRoot, member_id: m, conversation_id: input.conversationId }))
+                : post && isPerson
+                  ? [{ root_id: followedRoot, member_id: input.authorId, conversation_id: input.conversationId }]
+                  : []
               const followed =
                 followers.length === 0
                   ? []
@@ -566,7 +605,7 @@ export class MessageService extends Context.Service<
               const moved = mainFlow
                 ? yield* conversations.moveMarks(input.authorId, input.conversationId, { readSeq: seq })
                 : null
-              return { id, created, moved, followed }
+              return { id, created, moved, followed, followedRoot }
             }),
           )
           .pipe(
@@ -588,7 +627,7 @@ export class MessageService extends Context.Service<
           yield* events.publish(result.followed, {
             _tag: "ThreadSubscribed",
             conversationId: input.conversationId,
-            rootMessageId: input.threadRootId!,
+            rootMessageId: result.followedRoot,
             subscribed: true,
           })
         return message
@@ -821,12 +860,20 @@ export class MessageService extends Context.Service<
         return { root: root!, replies: rest, subscribed: joined.length > 0 }
       })
 
+      const isForumRoot = (conversationId: string) =>
+        sql`SELECT 1 FROM rooms WHERE conversation_id = ${conversationId} AND kind = 'forum'`.pipe(
+          Effect.map((r) => r.length > 0),
+          Effect.orDie,
+        )
+
       const rename = Effect.fn("MessageService.rename")(
         function* (actor: PersonId, rootId: MessageId, raw: string | null) {
           const { row } = yield* loadOwned(actor, rootId)
           if (row.threadRootId !== null) return yield* new Invalid({ message: "Not a thread root" })
           if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           const title = raw?.trim() || null
+          if (title === null && row.threadTitle !== null && (yield* isForumRoot(row.conversationId)))
+            return yield* new Invalid({ message: "A Post needs a title" })
           if (title !== null && title.length > MAX_THREAD_TITLE)
             return yield* new Invalid({ message: `A thread name is at most ${MAX_THREAD_TITLE} characters` })
           yield* sql`UPDATE messages SET thread_title = ${title}, thread_title_by = ${title === null ? null : "member"} WHERE id = ${rootId}`

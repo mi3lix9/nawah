@@ -31,6 +31,7 @@ export interface MessageRow {
   readonly replyCount: number
   readonly lastReplyAt: number | null
   readonly threadTitle: string | null
+  readonly tags: ReadonlyArray<string>
   readonly threadClosedAt: number | null
   readonly threadClosedBy: string | null
   readonly botTurnId: string | null
@@ -44,7 +45,7 @@ export interface MessageRow {
 }
 
 export const MESSAGE_COLUMNS =
-  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at"
+  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.tags, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at"
 
 /** In the stored body of a Group removal whose remover only admins see (GroupNotices). */
 export const ACTOR_FOR_ADMINS = '"actorFor":"admins"'
@@ -131,6 +132,7 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       replyCount: r.replyCount,
       lastReplyAt: r.lastReplyAt,
       threadTitle: r.threadTitle as Message["threadTitle"],
+      tags: r.tags,
       threadClosedAt: r.threadClosedAt,
       threadClosedBy: r.threadClosedBy as MemberId | null,
       botTurnId: r.botTurnId as TurnId | null,

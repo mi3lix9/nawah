@@ -6,6 +6,7 @@ import {
   type PersonId,
   type Room,
   type RoomId,
+  type RoomTag,
   type Section,
   type SectionId,
   type ConversationId,
@@ -73,7 +74,8 @@ export class GroupEvents extends Context.Service<
           icon: string | null
           position: number
           kind: string
-        }>`SELECT id, group_id, section_id, conversation_id, name, topic, icon, position, kind
+          tags: ReadonlyArray<RoomTag>
+        }>`SELECT id, group_id, section_id, conversation_id, name, topic, icon, position, kind, tags
            FROM rooms WHERE group_id = ${groupId} ORDER BY position`
         return {
           group: { ...g!, id: g!.id as GroupId, ownerId: g!.ownerId as PersonId } as Group,
@@ -88,7 +90,7 @@ export class GroupEvents extends Context.Service<
             groupId: r.groupId as GroupId,
             sectionId: r.sectionId as SectionId | null,
             conversationId: r.conversationId as ConversationId,
-            kind: "chat",
+            kind: r.kind,
           })) as Array<Room>,
         }
       }, Effect.orDie)

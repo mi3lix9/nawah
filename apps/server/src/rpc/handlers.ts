@@ -118,9 +118,10 @@ export const handlers = Effect.gen(function* () {
     "groups.createSection": ({ groupId, name }) => groups.createSection(me, groupId, name),
     "groups.updateSection": ({ sectionId, name }) => groups.updateSection(me, sectionId, name),
     "groups.deleteSection": ({ sectionId }) => groups.deleteSection(me, sectionId),
-    "groups.createRoom": ({ groupId, name, sectionId, topic, icon, private: priv }) =>
-      groups.createRoom(me, groupId, name, sectionId, topic, icon ?? null, priv ?? null),
-    "groups.updateRoom": ({ roomId, name, topic, icon }) => groups.updateRoom(me, roomId, name, topic, icon),
+    "groups.createRoom": ({ groupId, name, sectionId, topic, icon, private: priv, kind }) =>
+      groups.createRoom(me, groupId, name, sectionId, topic, icon ?? null, priv ?? null, kind ?? "chat"),
+    "groups.updateRoom": ({ roomId, name, topic, icon, tags }) =>
+      groups.updateRoom(me, roomId, name, topic, icon, tags),
     "groups.moveRoom": ({ roomId, sectionId, position }) => groups.moveRoom(me, roomId, sectionId, position),
     "groups.deleteRoom": ({ roomId }) => groups.deleteRoom(me, roomId),
     "groups.createInvite": ({ groupId, expiresInMs, maxUses }) =>
@@ -170,7 +171,7 @@ export const handlers = Effect.gen(function* () {
 
     "messages.list": ({ conversationId, beforeSeq, limit }) => messages.list(me, conversationId, beforeSeq, limit),
     "messages.search": ({ conversationId, query, limit }) => messages.search(me, conversationId, query, limit),
-    "messages.send": ({ conversationId, body, content, clientId, threadRootId, alsoSentToRoom, replyToId }) =>
+    "messages.send": ({ conversationId, body, content, clientId, threadRootId, alsoSentToRoom, replyToId, post }) =>
       inConversation(conversationId)
         .Send({
           conversationId,
@@ -181,6 +182,7 @@ export const handlers = Effect.gen(function* () {
           threadRootId,
           alsoSentToRoom,
           replyToId: replyToId ?? null,
+          post: post ?? null,
         })
         .pipe(dieCluster),
     "messages.forward": ({ messageIds, toConversationId, hideSender, clientId }) =>
@@ -207,6 +209,7 @@ export const handlers = Effect.gen(function* () {
     "threads.list": ({ rootMessageId, beforeSeq, limit }) => messages.thread(me, rootMessageId, beforeSeq, limit),
 
     "threads.rename": ({ rootMessageId, title }) => messages.rename(me, rootMessageId, title),
+    "threads.setTags": ({ rootMessageId, tagIds }) => threads.setTags(me, rootMessageId, tagIds),
     "threads.inConversation": ({ conversationId, closed, subscribed, before, limit }) =>
       threads.inConversation(me, conversationId, closed, subscribed, before, limit),
     "threads.close": ({ rootMessageId }) => threads.setClosed(me, rootMessageId, true),
