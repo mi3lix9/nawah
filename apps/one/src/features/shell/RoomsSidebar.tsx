@@ -220,6 +220,9 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
       r.unread ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
       { value: "copy", label: t("ctx.copyLink"), icon: "link" },
       admin ? { value: "settings", label: t("roomSettings"), icon: "gear", separated: true } : null,
+      can(view.myPermissions, "ManageRoles")
+        ? { value: "permissions", label: t("perm.tab.permissions"), icon: "shield", separated: !admin }
+        : null,
       admin && view.rooms.length > 1 ? { value: "delete", label: t("deleteRoom"), icon: "trash", danger: true } : null,
     ] satisfies ReadonlyArray<ContextMenuItem | null>
   ).filter((i) => i !== null)
@@ -245,9 +248,17 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
                 )
               : v === "settings"
                 ? openSheet({ _tag: "RoomSettings", groupId: view.group.id, roomId: r.room.id, fromGroup: false })
-                : v === "delete"
-                  ? openSheet({ _tag: "DeleteRoom", groupId: view.group.id, roomId: r.room.id, name: r.room.name })
-                  : undefined
+                : v === "permissions"
+                  ? openSheet({
+                      _tag: "RoomSettings",
+                      groupId: view.group.id,
+                      roomId: r.room.id,
+                      fromGroup: false,
+                      tab: "permissions",
+                    })
+                  : v === "delete"
+                    ? openSheet({ _tag: "DeleteRoom", groupId: view.group.id, roomId: r.room.id, name: r.room.name })
+                    : undefined
         }
       >
         <Link href={href as never} asChild>
@@ -323,25 +334,39 @@ const SectionHead = ({
       <span dir="auto">{s.name}</span>
     </button>
   )
-  if (!can(view.myPermissions, "ManageRooms")) return head
+  const admin = can(view.myPermissions, "ManageRooms")
+  const manageRoles = can(view.myPermissions, "ManageRoles")
+  if (!admin && !manageRoles) return head
+  const items: ReadonlyArray<ContextMenuItem> = [
+    ...(admin ? [{ value: "edit", label: t("ctx.editSection"), icon: "edit" as const }] : []),
+    ...(manageRoles ? [{ value: "permissions", label: t("perm.tab.permissions"), icon: "shield" as const }] : []),
+    ...(admin
+      ? [{ value: "delete", label: t("deleteSection"), icon: "trash" as const, danger: true, separated: true }]
+      : []),
+  ]
   return (
     <ContextMenu
       label={t("ctx.section")}
-      items={[
-        { value: "edit", label: t("ctx.editSection"), icon: "edit" },
-        { value: "delete", label: t("deleteSection"), icon: "trash", danger: true, separated: true },
-      ]}
+      items={items}
       className="outline-none"
       onPick={(v) =>
         v === "edit"
           ? openSheet({ _tag: "SectionSettings", groupId: view.group.id, sectionId: s.id, fromGroup: false })
-          : v === "delete"
-            ? void session
-                .call("groups.deleteSection", { sectionId: s.id as never })
-                .then(() => session.call("groups.get", { groupId: view.group.id as never }))
-                .then((g) => session.update((st) => ({ ...st, groups: { ...st.groups, [g.group.id]: g } })))
-                .catch((e: Error) => toast(e.message))
-            : undefined
+          : v === "permissions"
+            ? openSheet({
+                _tag: "SectionSettings",
+                groupId: view.group.id,
+                sectionId: s.id,
+                fromGroup: false,
+                tab: "permissions",
+              })
+            : v === "delete"
+              ? void session
+                  .call("groups.deleteSection", { sectionId: s.id as never })
+                  .then(() => session.call("groups.get", { groupId: view.group.id as never }))
+                  .then((g) => session.update((st) => ({ ...st, groups: { ...st.groups, [g.group.id]: g } })))
+                  .catch((e: Error) => toast(e.message))
+              : undefined
       }
     >
       {head}
