@@ -4,6 +4,7 @@
 // (contenteditable on the web, a textarea on native).
 import {
   applyFormat,
+  channelOfConversation,
   contactIds,
   applyMention,
   applySkill,
@@ -121,15 +122,19 @@ const labels = (store: Store, conversationId: string, threadRootId: string | nul
     const root = findMessage(store, threadRootId)
     return {
       placeholder: root?.kind === "bot-reply" ? t("body.taskPlaceholder") : t("body.replyPlaceholder"),
-      // A forum's flow is its Posts, and a room I can't post in (Announcements) takes no copy either.
+      // A forum's flow is its Posts, and a room I can't post in (Announcements) takes no copy either. A channel's
+      // comments stay on their post.
       alsoSend:
-        c?.kind === "room"
-          ? roomOfConversation(store, conversationId)?.kind === "forum" || !canIn(store, conversationId, "SendMessages")
-            ? null
-            : t("also.room")
-          : c?.kind === "bot-chat"
-            ? null
-            : t("also.chat"),
+        channelOfConversation(store, conversationId) !== null
+          ? null
+          : c?.kind === "room"
+            ? roomOfConversation(store, conversationId)?.kind === "forum" ||
+              !canIn(store, conversationId, "SendMessages")
+              ? null
+              : t("also.room")
+            : c?.kind === "bot-chat"
+              ? null
+              : t("also.chat"),
     }
   }
   const bot = c?.kind === "bot-chat" ? view!.members.bots[0] : undefined

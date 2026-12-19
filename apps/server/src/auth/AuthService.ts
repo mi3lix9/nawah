@@ -130,7 +130,9 @@ export class AuthService extends Context.Service<
           const handleFree = (h: string) =>
             isReservedHandle(h)
               ? Effect.succeed(false)
-              : sql`SELECT 1 FROM accounts WHERE handle = ${h}`.pipe(Effect.map((r) => r.length === 0))
+              : sql`SELECT 1 FROM accounts WHERE handle = ${h} UNION ALL SELECT 1 FROM channels WHERE handle = ${h}`.pipe(
+                  Effect.map((r) => r.length === 0),
+                )
           if (yield* emailTaken) return yield* new Taken({ field: "email" })
           const base = handleBase(req.displayName) ?? handleBase(email.split("@")[0]!) ?? "user"
           /** The first free of `base`, then `base_1234`s. */

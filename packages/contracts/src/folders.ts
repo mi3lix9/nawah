@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { ConversationId, GroupId, Millis } from "./ids.ts"
+import { ChannelId, ConversationId, GroupId, Millis } from "./ids.ts"
 
 // Chat folders, pinned chats and mute, after Telegram's dialog filters (core.telegram.org/api/folders).
 // They belong to my account: every app of mine sees the same ones, and `FoldersChanged` keeps them in step.
@@ -35,6 +35,12 @@ export const FolderName = Schema.String.check(
 /** One emoji, used as the folder's icon. */
 export const FolderEmoji = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))
 
+export const FolderChannel = Schema.Struct({
+  channelId: ChannelId,
+  topicIds: Schema.NullOr(Schema.Array(Schema.String).check(Schema.isMaxLength(20))),
+})
+export type FolderChannel = typeof FolderChannel.Type
+
 const ChatList = Schema.Array(ChatRef).check(Schema.isMaxLength(MAX_FOLDER_CHATS))
 
 /** Which chats a folder takes by type. A Group (any room count) is "groups"; a room never shows alone. */
@@ -46,6 +52,8 @@ export const FolderTypes = Schema.Struct({
   groups: Schema.Boolean,
   /** Bot chats. */
   bots: Schema.Boolean,
+  /** Every channel I subscribe to. Older servers and clients send no key: off. */
+  channels: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 })
 export type FolderTypes = typeof FolderTypes.Type
 
@@ -64,6 +72,14 @@ export const FolderDraft = Schema.Struct({
   excludeMuted: Schema.Boolean,
   /** Pinned in this folder, top first. Always shown, above the rest. */
   pinned: ChatList,
+  /**
+   * Channels picked one by one, whole (`topicIds` null) or only some of their topics. Kept apart from `include` so
+   * clients from before channels still decode a folder. In Chats this shows the channels set to Chats or Both; as a
+   * Feed tab, their posts.
+   */
+  channels: Schema.Array(FolderChannel)
+    .check(Schema.isMaxLength(MAX_FOLDER_CHATS))
+    .pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 })
 export type FolderDraft = typeof FolderDraft.Type
 

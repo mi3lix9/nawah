@@ -78,6 +78,7 @@ describe("applyLive", () => {
           group: view.group,
           sections: view.sections,
           rooms: [...view.rooms.map((r) => r.room), room],
+          channelLinks: [],
         },
         { openConversationId: null },
       )

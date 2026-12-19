@@ -17,7 +17,8 @@ import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupPermissions, inRoom } from "../permissions/GroupPermissions.ts"
 import { dedupe, now } from "../util.ts"
-import { publishMessage as publishTo } from "./publish.ts"
+import { accessToConversation, audienceOf, channelOfConversation, topicFilter } from "../channels/shared.ts"
+import { publishInConversation } from "./publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
 /** A Bot turn still in flight writes into its thread: a thread can't be deleted under it. */
@@ -94,12 +95,20 @@ export class ThreadService extends Context.Service<
         what: string,
       ) {
         if (row.authorId === actor) return
+        // A channel's admins moderate its threads.
+        if ((yield* accessToConversation(sql, row.conversationId, actor).pipe(Effect.orDie))?.admin) return
         if (roomId === null) return yield* new Forbidden({ message: `Only who started the thread can ${what} it` })
         yield* permissions.require(inRoom(roomId as RoomId), actor, "ManageThreads")
       })
 
       const publish = Effect.fnUntraced(function* (conversationId: ConversationId, message: Message) {
-        yield* publishTo(sql, events, yield* conversations.participantPersons(conversationId), message)
+        yield* publishInConversation(
+          sql,
+          events,
+          conversationId,
+          conversations.participantPersons(conversationId),
+          message,
+        )
       })
 
       const inConversation = Effect.fn("ThreadService.inConversation")(function* (
@@ -110,7 +119,11 @@ export class ThreadService extends Context.Service<
         before: ThreadCursor | null,
         limit: number,
       ) {
-        yield* conversations.require(conversationId, me)
+        const { conversation } = yield* conversations.require(conversationId, me)
+        const topics =
+          conversation.kind === "channel"
+            ? { topics: (yield* accessToConversation(sql, conversationId, me).pipe(Effect.orDie))?.topics ?? null }
+            : { topics: null }
         // All threads ride messages_threads_open / _closed: one range scan, newest reply first, stops at the limit.
         // The predicates are literal SQL (not parameters) so the planner matches the partial index.
         // Followed ones start from thread_subscriptions_member: my few threads in this conversation, then sort.
@@ -122,6 +135,7 @@ export class ThreadService extends Context.Service<
           LEFT JOIN thread_reads tr ON tr.root_id = m.id AND tr.member_id = ${me}
           WHERE m.conversation_id = ${conversationId} AND m.thread_root_id IS NULL AND m.last_reply_at IS NOT NULL
             AND ${subscribed ? sql`ts.conversation_id = ${conversationId}` : sql`TRUE`}
+            AND ${topicFilter(sql, topics)}
             AND ${closed ? sql`m.thread_closed_at IS NOT NULL` : sql`m.thread_closed_at IS NULL`}
             AND ${before ? sql`(m.last_reply_at, m.id) < (${before.lastReplyAt}::float8, ${before.id}::text)` : sql`TRUE`}
           ORDER BY m.last_reply_at DESC, m.id DESC LIMIT ${Math.min(limit, 100)}`.pipe(Effect.orDie)
@@ -184,7 +198,11 @@ export class ThreadService extends Context.Service<
           )
           .pipe(Effect.orDie)
         const conversationId = row.conversationId as ConversationId
-        yield* events.publish(yield* conversations.participantPersons(conversationId), {
+        const channelId = yield* channelOfConversation(sql, conversationId).pipe(Effect.orDie)
+        const readers = channelId
+          ? (yield* audienceOf(sql, channelId).pipe(Effect.orDie)).people.map((p) => p.person)
+          : yield* conversations.participantPersons(conversationId)
+        yield* events.publish(readers, {
           _tag: "ThreadDeleted",
           conversationId,
           rootMessageId: rootId,

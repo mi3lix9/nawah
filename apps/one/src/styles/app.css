@@ -639,3 +639,12 @@ dialog[open],
     min-width: anchor-size(width);
   }
 }
+
+/* A channel post: a solid card over the wallpaper (channels and the Feed), easier to read than a bubble. */
+.post-card {
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  backdrop-filter: blur(12px) saturate(1.2);
+  box-shadow:
+    0 0 0 1px var(--glass-border),
+    0 1px 2px rgb(0 0 0 / 0.06);
+}

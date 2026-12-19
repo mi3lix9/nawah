@@ -5,6 +5,7 @@ import {
   Invalid,
   NotFound,
   type BotId,
+  type ChannelLink,
   type ConversationId,
   type ConversationMembers,
   type Group,
@@ -29,6 +30,7 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
+import { linksOfGroup } from "../channels/shared.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupPermissions, inGroup, requireFlag, type RoomSync } from "../permissions/GroupPermissions.ts"
 import { GroupEvents } from "./GroupEvents.ts"
@@ -148,6 +150,7 @@ export class GroupService extends Context.Service<
         members: Array<GroupMember>
         me: GroupMember
         myPermissions: PermissionSet
+        channelLinks: Array<ChannelLink>
       },
       NotFound | Forbidden
     >
@@ -458,6 +461,7 @@ export class GroupService extends Context.Service<
           members: members.map(toMember),
           me: toMember(mine),
           myPermissions: perms.group,
+          channelLinks: yield* linksOfGroup(sql, groupId).pipe(Effect.orDie),
         }
       })
 

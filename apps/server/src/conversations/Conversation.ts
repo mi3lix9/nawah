@@ -40,6 +40,7 @@ export const Conversation = Entity.make("Conversation", [
       alsoSentToRoom: Schema.Boolean,
       replyToId: Schema.optionalKey(Schema.NullOr(MessageId)),
       post: Schema.optionalKey(Schema.NullOr(NewPost)),
+      topicId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     },
     Message,
   ),

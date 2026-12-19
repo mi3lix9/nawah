@@ -7,12 +7,16 @@ import {
   BotRunner,
   BotStatus,
   BotWithStatus,
+  ChannelLink,
+  ChannelRow,
   Connector,
   Conversation,
   ConversationMembers,
   CustomStatus,
+  DEFAULT_FEED_PREFS,
   DEFAULT_PRIVACY,
   EMPTY_FOLDERS,
+  FeedPrefs,
   FolderState,
   Group,
   GroupBan,
@@ -51,6 +55,8 @@ export const GroupView = Schema.Struct({
   me: GroupMember,
   /** What I may do in the Group; see `can` and `myGroupPermissions`. */
   myPermissions: MyPermissions,
+  /** Channels linked into the Group, shown with its rooms (📢). */
+  channelLinks: Schema.Array(ChannelLink),
 })
 export type GroupView = typeof GroupView.Type
 
@@ -140,6 +146,14 @@ export const Store = Schema.Struct({
   blocked: Schema.Array(PersonWithStatus),
   /** My chat folders and All-chats pins (`folders.get`, then FoldersChanged). */
   folders: FolderState,
+  /** channelId → the channels I subscribe to (`channels.mine`, then ChannelUpserted/ChannelRemoved). */
+  channels: Schema.Record(Schema.String, ChannelRow),
+  /** Channels I read without subscribing (a public preview, a linked Group's), from `channels.get`. */
+  channelPeeks: Schema.Record(Schema.String, ChannelRow),
+  /** My Feed settings (`feed.prefs`, then FeedPrefsChanged). */
+  feedPrefs: FeedPrefs,
+  /** `feedKey(...)` → the Feed's posts there, newest first, as far as pages were loaded. */
+  feed: Schema.Record(Schema.String, Schema.Array(Message)),
   /** Story rings and my story settings (`stories.feed`, then live events); null until loaded or from an older server. */
   stories: Schema.NullOr(StoryFeed),
   /** People known only from a Group's member list (`groups.members`): story owners and viewers I share no Chat with. */
@@ -183,6 +197,10 @@ export const emptyStore: Store = {
   privacy: DEFAULT_PRIVACY,
   blocked: [],
   folders: EMPTY_FOLDERS,
+  channels: {},
+  channelPeeks: {},
+  feedPrefs: DEFAULT_FEED_PREFS,
+  feed: {},
   stories: null,
   people: {},
 }
@@ -237,6 +255,9 @@ export const bootstrap = (call: Call) =>
       blocked: call("blocks.list", { offset: 0, limit: BLOCKS_PAGE }).pipe(Effect.orElseSucceed(() => [])),
       // A server from before folders: none, quietly.
       folders: call("folders.get", {}).pipe(Effect.orElseSucceed(() => EMPTY_FOLDERS)),
+      // A server from before channels: none, and the Feed tab stays hidden.
+      channels: call("channels.mine", {}).pipe(Effect.orElseSucceed((): ReadonlyArray<ChannelRow> => [])),
+      feedPrefs: call("feed.prefs", {}).pipe(Effect.orElseSucceed(() => DEFAULT_FEED_PREFS)),
       // A server from before stories has no feed: the row and the rings stay away.
       stories: call("stories.feed", {}).pipe(Effect.orElseSucceed(() => null)),
     },
@@ -254,6 +275,8 @@ export const applyBootstrap = (s: Store, r: Bootstrap): Store => ({
   privacy: r.privacy,
   blocked: r.blocked,
   folders: r.folders,
+  channels: Object.fromEntries(r.channels.map((row) => [row.channel.id, row])),
+  feedPrefs: r.feedPrefs,
   stories: r.stories,
   approvals: { ...s.approvals, ...Object.fromEntries(r.approvals.map((a) => [a.id, a])) },
   botStatus: { ...s.botStatus, ...Object.fromEntries(r.bots.map((b) => [b.bot.id, b.status])) },

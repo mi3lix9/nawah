@@ -54,3 +54,7 @@ export const Millis = Schema.Number
 export type Millis = typeof Millis.Type
 
 export const isBotMember = (id: MemberId): boolean => id.startsWith("b_")
+
+/** A Channel (`ch_…`). */
+export const ChannelId = Schema.String.pipe(Schema.brand("ChannelId"))
+export type ChannelId = typeof ChannelId.Type

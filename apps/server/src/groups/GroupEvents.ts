@@ -13,6 +13,7 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { linksOfGroup } from "../channels/shared.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupPermissions, type RoomSync } from "../permissions/GroupPermissions.ts"
 import { asMember, asPerson, dedupe } from "../util.ts"
@@ -92,6 +93,7 @@ export class GroupEvents extends Context.Service<
             conversationId: r.conversationId as ConversationId,
             kind: r.kind,
           })) as Array<Room>,
+          channelLinks: yield* linksOfGroup(sql, groupId),
         }
       }, Effect.orDie)
 
@@ -129,6 +131,7 @@ export class GroupEvents extends Context.Service<
               group: snap.group,
               sections: snap.sections,
               rooms: snap.rooms.filter((r) => seen.get(p)?.has(r.conversationId)),
+              channelLinks: snap.channelLinks,
             }),
           { discard: true },
         )

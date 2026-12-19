@@ -13,11 +13,20 @@ import {
   can,
   myRoomPermissions,
 } from "@nawah/client"
-import { isBotMember, type Message as ChatMessage, type RoomWithUnread } from "@nawah/contracts"
+import { type ChannelLink, isBotMember, type Message as ChatMessage, type RoomWithUnread } from "@nawah/contracts"
 import { Link, One } from "one"
 import { useEffect, useState } from "react"
 import { useMobile } from "../../app/mobile.ts"
-import { back, homeHref, navigate, openConversationId, openThread, roomHref, useAppRoute } from "../../app/nav.ts"
+import {
+  back,
+  groupChannelHref,
+  homeHref,
+  navigate,
+  openConversationId,
+  openThread,
+  roomHref,
+  useAppRoute,
+} from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -290,6 +299,75 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
   )
 }
 
+/** A channel linked into the Group: a room with 📢 that opens the channel inside the Group. */
+const ChannelLinkRow = ({ view, link, active }: { view: GroupView; link: ChannelLink; active: boolean }) => {
+  const session = useSession()
+  const toast = useToast()
+  const { store } = useSessionState()
+  const roomy = useRoomy()
+  const href = groupChannelHref(view.group.id, link.channelId)
+  const unread = (store.channels[link.channelId]?.unreadPosts ?? 0) > 0
+  const items = (
+    [
+      { value: "open", label: t("ctx.open"), icon: "megaphone", href },
+      can(view.myPermissions, "ManageRooms")
+        ? { value: "unlink", label: t("channel.unlinkHere"), icon: "close", danger: true, separated: true }
+        : null,
+    ] satisfies ReadonlyArray<ContextMenuItem | null>
+  ).filter((i) => i !== null)
+  return (
+    <li data-channel-link={link.channelId}>
+      <ContextMenu
+        label={t("ctx.room")}
+        items={items}
+        className="outline-none"
+        onPick={(v) =>
+          v === "unlink"
+            ? void session
+                .call("channels.unlink", { channelId: link.channelId, groupId: view.group.id })
+                .then(() => session.call("groups.get", { groupId: view.group.id as never }))
+                .then((g) => session.update((st) => ({ ...st, groups: { ...st.groups, [g.group.id]: g } })))
+                .catch((e: Error) => toast(e.message))
+            : undefined
+        }
+      >
+        <Link href={href as never} asChild>
+          <a
+            href={href}
+            aria-current={active ? "page" : undefined}
+            aria-label={[link.channel.name, t("channel.one"), unread ? t("common.unread") : null]
+              .filter(Boolean)
+              .join(", ")}
+            className={cn(
+              "mx-2 flex items-center rounded-md px-3 transition",
+              roomy ? "min-h-12 gap-3 rounded-xl text-[16px]" : "gap-2 py-1.5 text-[15px]",
+              active
+                ? "bg-[var(--accent)] text-[var(--accent-ink)]"
+                : "hover:bg-[color-mix(in_srgb,var(--ink)_7%,transparent)]",
+              !active && (unread ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-2)]"),
+            )}
+          >
+            <span aria-hidden="true" className={cn("text-[15px] leading-none", roomy && "text-[18px]")}>
+              📢
+            </span>
+            <span dir="auto" className="truncate">
+              {link.channel.name}
+            </span>
+            <span
+              className={cn(
+                "ms-auto rounded-full px-1.5 text-[10px] font-semibold tracking-wide uppercase",
+                active ? "bg-white/20" : "bg-[var(--accent-soft)] text-[var(--accent)]",
+              )}
+            >
+              {t("channel.badge")}
+            </span>
+          </a>
+        </Link>
+      </ContextMenu>
+    </li>
+  )
+}
+
 /** A Section's header: folds its rooms; for owner and admins, a right click edits or deletes it. */
 const SectionHead = ({
   view,
@@ -421,10 +499,21 @@ export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
   if (!view) return null
   const open = openConversationId(route, store, mobile)
   const rooms = orderedRooms(view)
-  const bySection = (sectionId: string | null) => rooms.filter((r) => r.room.sectionId === sectionId)
-  const row = (r: RoomWithUnread) => (
-    <RoomRow key={r.room.id} view={view} r={r} active={open === r.room.conversationId} />
-  )
+  const bySection = (sectionId: string | null) => [
+    ...rooms
+      .filter((r) => r.room.sectionId === sectionId)
+      .map((r) => <RoomRow key={r.room.id} view={view} r={r} active={open === r.room.conversationId} />),
+    ...view.channelLinks
+      .filter((l) => l.sectionId === sectionId)
+      .map((l) => (
+        <ChannelLinkRow
+          key={`ch-${l.channelId}`}
+          view={view}
+          link={l}
+          active={route._tag === "GroupChannel" && route.channelId === l.channelId}
+        />
+      )),
+  ]
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <GroupHead view={view} />
@@ -433,7 +522,7 @@ export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
         className={cn("min-h-0 flex-1 overflow-y-auto", mobile ? "px-1 pt-2 pb-6" : "py-2")}
       >
         {bySection(null).length ? (
-          <ul className={cn("mb-2", mobile && "flex flex-col gap-1")}>{bySection(null).map(row)}</ul>
+          <ul className={cn("mb-2", mobile && "flex flex-col gap-1")}>{bySection(null)}</ul>
         ) : null}
         {view.sections.map((s) => {
           const folded = collapsed.includes(s.id)
@@ -445,7 +534,7 @@ export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
                 collapsed={folded}
                 toggle={() => setCollapsed((c) => (folded ? c.filter((x) => x !== s.id) : [...c, s.id]))}
               />
-              {folded ? null : <ul className={cn(mobile && "flex flex-col gap-1")}>{bySection(s.id).map(row)}</ul>}
+              {folded ? null : <ul className={cn(mobile && "flex flex-col gap-1")}>{bySection(s.id)}</ul>}
             </section>
           )
         })}

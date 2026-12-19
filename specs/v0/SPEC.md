@@ -20,7 +20,8 @@ A minimal chat app, built daily, where people and Bots talk in chats, Groups and
 | In v0 | Later (one slice per day) |
 |---|---|
 | Chats (1:1) | Voice rooms, stages, calls |
-| Groups (photo, settings) → Sections → chat Rooms; a Group with one room is a group chat | Forums, Announcements, Channels tab |
+| Groups (photo, settings) → Sections → chat Rooms; a Group with one room is a group chat; Announcements and Forum rooms | Voice and Stage rooms |
+| Channels: admin-only posts with comments as threads, Topics, the Feed, links into Groups (§18.16) | Channel stats, scheduled posts, paid or boosted channels |
 | Threads (side replies, "Also send to room"); chat Folders, pinned and muted chats (§18.15) | Archive, Saved, shared Folder links |
 | @person and @bot mentions, Inbox (mentions, replies, approvals) | Roles beyond Owner/Admin/Member, Safety, Changes log |
 | Status: people (online/away/DND/custom), Bots (idle/working/needs you/off) | Kid accounts, Family, guest accounts (people without a sign-up) |
@@ -35,9 +36,14 @@ Vocabulary is the prototype's §1 table: Chat, Group, Room, Section, Thread, Rep
 - **Server**: one Nawah server, at one address. The app signs in to the default one unless the person changes it.
 - **Account**: one person signed in on one server. The same person on two servers is two accounts.
 - **Folder**: a named tab over the chat list holding chats picked by type or one by one; "All chats" is always the first tab.
+- **Channel**: one-to-many posts that people subscribe to; only its admins post. Comments are Threads on a post.
+- **Post**: a Channel's root message. **Comment**: a Thread reply on a Post.
+- **Topic**: a label that sorts a Channel's Posts (Releases, Tips); a subscriber can follow only some.
+- **Feed**: the tab that streams Posts of the Channels I subscribe to.
+- **Subscriber**: someone who follows a Channel (a Channel's people never see each other).
 - **Story**: a photo, video or text card a person (or a Group's admins) posts for a set time (6 to 48 hours). It shows as a ring on their photo; a reply or reaction becomes a Chat message quoting it.
 
-UI copy uses only these words. In Arabic: محادثة (Chat), مجموعة (Group), غرفة (Room), قسم (Section), سلسلة (Thread), ردّ (Reply), بوت (Bot), عضو (Member), مهمة (Task), موافقة (Approval), الوارد (Inbox), خادم (Server), حساب (Account), ضيف (Guest), مجلد (Folder), كل المحادثات (All chats), قصة (Story). The product name stays "Nawah" in both.
+UI copy uses only these words. In Arabic: محادثة (Chat), مجموعة (Group), غرفة (Room), قسم (Section), سلسلة (Thread), ردّ (Reply), بوت (Bot), عضو (Member), مهمة (Task), موافقة (Approval), الوارد (Inbox), خادم (Server), حساب (Account), ضيف (Guest), مجلد (Folder), كل المحادثات (All chats), قناة (Channel), منشور (Post), تعليق (Comment), موضوع (Topic), الموجز (Feed), مشترك (Subscriber), قصة (Story). The product name stays "Nawah" in both.
 
 ## 3. Stack
 
@@ -136,7 +142,11 @@ All ids are branded strings (`Schema.String.pipe(Schema.brand("PersonId"))`), UU
 | **Room** | id, groupId, sectionId?, name (1–40 characters in any language, spaces inside, no control characters, no space at either end; unique per Group), topic?, position, kind `chat \| announcements \| forum` (set at creation, never changes), tags (forum only: id + name, ≤ 20) |
 | **GroupMember** | groupId, memberId (PersonId or BotId), role `owner \| admin \| member`, joinedAt |
 | **Invite** | code (random 10 chars), groupId, createdBy, expiresAt, maxUses?, uses |
-| **Conversation** | id, kind `chat \| room \| bot-chat`, roomId?, createdAt |
+| **Conversation** | id, kind `chat \| room \| bot-chat \| channel`, roomId?, channelId? (kind `channel`; migration 0032), createdAt |
+| **Channel** | id (`ch_…`), conversationId (its Posts are root messages there; Comments are Thread replies), name (1–80), handle? (3–30 `a-z0-9_`, in the **same namespace as people and Bots**: a clash is refused both ways, by the checks and by triggers on `accounts` and `channels`; required when public), about? (≤ 255), photoUpdatedAt?, visibility `public \| private` (public: found by @handle, readable before joining; private: invite link only), signPosts (a signed Post shows its admin's name; an unsigned one shows the Channel as author to everyone but admins), comments (on: subscribers and members of linked Groups comment; off: nobody), topics (`{ id, name, emoji? }`, ≤ 20, ids kept on rename), inviteCode? (one, rotated by `resetInvite`), subscriberCount, createdAt |
+| **ChannelMember** | channelId, memberId (PersonId or BotId), role `owner \| admin \| subscriber` (one owner; a Bot is an admin, added by its owner), showIn `chats \| feed \| both`, topics? (followed ids; null follows all, new topics too), mutedUntil?, joinedAt. Every member also has a `participants` row in the Channel's conversation (read marks, Thread following); someone who only reads (public, or through a link) gets a participants row on their first read mark or Comment and **never** a ChannelMember row |
+| **ChannelLink** | channelId, groupId, sectionId?, position, topicIds? (null: all Topics), linkedBy. The Channel shows in the Group as a read-only room; members read and comment without subscribing |
+| **FeedPrefs** | personId, tab `auto \| shown \| hidden`, defaultShowIn, askOnJoin, view `posts \| channels`, markReadOnScroll (default `DEFAULT_FEED_PREFS`) |
 | **Participant** | conversationId, memberId, lastReadSeq, lastDeliveredSeq (≥ lastReadSeq, ≤ the conversation's last seq), mutedUntil? |
 | **ReceiptLog** | conversationId, memberId, kind `delivered \| read`, seq, at. One row each time a mark moves forward. **Kept 48 hours** (`RECEIPT_TIMES_MS`), then pruned |
 | **Message** | id, conversationId, seq (per conversation, assigned gaplessly; deleting a thread removes its replies and leaves gaps), authorId, body (text ≤ 8,000 chars), threadRootId?, alsoSentToRoom, mentions[], editedAt?, deletedAt?, createdAt, botTurnId? |
@@ -154,6 +164,13 @@ Conversation rules:
 - A **chat** has exactly 2 people. Opening a chat with someone reuses the existing one.
 - A **bot-chat** is the 1:1 between a person and a Bot. Only the Bot owner can open one in v0.
 - A **room** conversation is created with its Room, and its participants are all Group members.
+- A **channel** conversation is created with its Channel and never shows on `home.list` (older clients can't decode it; Channels come from `channels.mine`). Rules:
+  - **Posting:** only the owner and admins send root messages (`Forbidden` otherwise; a Bot admin posts through `messages.send` and its MCP tools). `topicId` must be one of the Channel's topics and is the post's single `tags` entry (`Invalid` anywhere else). A main-flow reply or "also send to room" is never allowed.
+  - **Comments** are Thread replies on a Post: open to subscribers, admins and members of any linked Group while `comments` is on (`Forbidden` otherwise). A Bot admin @mentioned in a Comment answers in that thread like in a room thread.
+  - **Reading:** subscribers; anyone for a public Channel; members of a linked Group, limited to the link's Topics. Reading never subscribes: `conversations.markRead` creates a participants row for a reader, who counts as a view and not as a Subscriber.
+  - **Author masking:** a Post's `authorId` is the Channel id and `signature` null for everyone but the Channel's admins, in every payload (`messages.list`, `MessageUpserted`, `threads.list`, Feed, search, a quote's author; a forward names the Channel); signed: the real author and `signature` = display name.
+  - **Views:** `views` on a Post is the number of distinct people whose read mark in the conversation is ≥ its seq (one grouped query per page).
+  - **Unread:** `ChannelRow.unreadPosts` and `lastPost` count only followed Topics (a Post without a Topic always counts).
 - A Group with one room opens straight into that room. The rooms sidebar shows from the second room on.
 
 Unread rules (prototype decision 5): unread counts conversations, not messages. A Group row's badge is the number of its rooms with unread messages. An `@` marker shows when any room mentions me.
@@ -195,6 +212,21 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 | `me.revokeOtherSessions` | – (keeps the current session) | – |
 | `people.search` | query (≥ 2 chars), limit ≤ 20 | Person[] |
 | `home.list` | – | ConversationSummary[] (chats, Groups, bot-chats; a one-room Group carries `singleRoomConversationId`) |
+| `folders.*`, `chats.mute` | see §18.15; a draft also carries `channels` (picked Channels, whole or some Topics) and `types.channels` (every Channel I subscribe to); a pick must be a Channel I subscribe to. `chats.mute` doesn't cover Channels | |
+| `channels.create` | name, handle?, about?, visibility (public needs a free handle; `Conflict` on a taken one) | ChannelRow (I am the owner) |
+| `channels.update` / `setPhoto` / `photo` / `setTopics` | admins (`photo`: anyone who can read). `setTopics` replaces the list; a removed Topic leaves its Posts without one and drops out of followed and linked lists | Channel / Photo |
+| `channels.setPostTopic` | messageId, topicId? (admins) | Message |
+| `channels.delete` | owner only; removes its links, Posts and Comments | void |
+| `channels.mine` / `get` | – / channelId (subscribed, public, or linked into a Group of mine; else `NotFound`) | ChannelRow[] / ChannelRow |
+| `channels.resolve` / `previewInvite` | handle (public only) / invite code (private too) | ChannelPreview (newest Posts of a public Channel; none for a private one) |
+| `channels.join` / `leave` / `setMembership` / `mute` | join: channelId (public) or code, showIn, topics? (again: updates them; a new Subscriber starts at the newest Post). The owner can't leave. `mute` is separate from `chats.mute` | ChannelRow / void |
+| `channels.inviteCode` / `resetInvite` | admins; one code, made on first call, rotated by reset (the old one stops working) | code |
+| `channels.subscribers` | admins only (admins first, then newest) | ChannelSubscriber[] |
+| `channels.setRole` / `addBot` / `remove` | setRole: owner only (admin ⇄ subscriber). addBot: the owner adds one of their own Bots as admin. remove: admins remove subscribers, the owner also admins | void |
+| `channels.link` / `unlink` / `links` | link: `ManageRooms` in the Group, plus a Channel admin for a private Channel; unlink: `ManageRooms` or a Channel admin; links: admins. A link shows in `groups.get.channelLinks` and `GroupChanged.channelLinks` | ChannelLink / void / `{ groupId, groupName, topicIds }[]` |
+| `feed.posts` | folderId?, channelId?, before? `{ createdAt, id }`, limit: Posts of my Channels set to Feed or Both, in followed Topics, newest first; with a folder, its picks (and Topics) or all Channels; with a channel, every Topic of it, whatever it is set to. Grouping "2 per channel, + N more" is the client's | Message[] |
+| `feed.prefs` / `setPrefs` | – / FeedPrefs (per account; pushes `FeedPrefsChanged`) | FeedPrefs |
+| `messages.send` | … plus `topicId?` (Channel Posts) | Message |
 | `groups.create` | name, firstRoomName = "general", memberIds (people, optional) | Group, Room |
 | `groups.update` | groupId, name (owner or admin) | Group |
 | `groups.setPhoto` | groupId, photo `{ contentType, data }` (base64, ≤ 512 KB, 512 px square) \| null (owner or admin; needs S3, else `Invalid`) | Group |
@@ -273,7 +305,12 @@ bot.stream (turnId, messageId, delta)    // streamed reply text
 bot.step (turnId, step)                  // tool call / output summary, grouped under the reply
 approval.created | approval.decided
 inbox.created
+channel.upserted (row)      // ChannelUpserted: a Channel in my lists changed (join, new Post, settings, my membership, a link I can read); each person gets their own row
+channel.removed (channelId) // ChannelRemoved: I left, was removed, or it was deleted
+feed.prefs.changed (prefs)  // FeedPrefsChanged, to my own sessions
 ```
+
+A Channel's messages reach its audience (Subscribers, members of linked Groups within the link's Topics) as `MessageUpserted`, each recipient with the masking their role allows.
 
 On reconnect, the client calls `home.list` and `messages.list` for the open conversation again. v0 has no event replay.
 
@@ -486,6 +523,8 @@ Indexes v0 needs:
 - `inbox_items (person_id, created_at desc)` partial where `read_at is null`.
 - `bot_turns (bot_id, state)`; `approvals (bot_id, state)`.
 
+Channels (migration `0034_channels`): `channels`, `channel_members` (one owner by a partial unique index), `channel_links`, `feed_prefs`, `conversations.channel_id` (kind `channel`), `chat_folders.channels`, and a partial index `messages (conversation_id, created_at DESC, id DESC)` on roots for the Feed. A Post's Topic is `messages.tags[1]`. Handle triggers on `accounts` and `channels` refuse a handle the other table holds (the same unique violation as the plain index). Channel photos are in the bucket at `channels/<id>`.
+
 Group, person and Bot photos live in an S3-compatible bucket (`S3_*`, optional), never in Postgres (keys `groups/<id>`, `accounts/<id>`); `groups.photo_updated_at` and `accounts.photo_updated_at` are the cache keys. Migration `0009_account_photos` adds the account column. Migration `0011_sessions` gives each session an id (not its token) and a device label, so a person can list and revoke them. Migration `0007_groups_only` turns each group chat into a one-room Group (room `general`, same conversation id, the earliest person owns it, every other person is admin) and drops group chats with no person left. Migration `0008_thread_titles` adds the thread name and who set it (`member` or `t3`). Migration `0017_bot_chat_mode` adds `bots.chat_mode`, `conversations.bot_t3_thread_id` and `bot_turns.in_flow`. Migration `0016_thread_state` adds `last_reply_seq`, `thread_closed_at`, `thread_closed_by`, the `thread_reads` table and the indexes above. Migration `0022_guest_bots` adds `bots.guest_access`, `bot_turns.guest` and the index `bot_turns (conversation_id) WHERE guest`.
 
 Every list query is paged (limit ≤ 100) and scoped by the caller's membership. No query reads a whole table.
@@ -575,7 +614,8 @@ After v0, one slice per day: voice rooms, forums, Bot permissions, files, search
 
 15. **Chat folders, pins and mute, Telegram-style (2026-12-20):** folders are named tabs (1–12 characters, an optional emoji) in one row under the search pill, the same on desktop, phone web and Android; "All chats" comes first and isn't a folder. A folder takes chats by type (Contacts, Not in contacts, Groups, Bots) and one by one (≤ 100 each in Included, Excluded and Pinned), can hide read and muted chats, and shows the count of its unread, unmuted chats. At most 10 folders, saved on the server per account and pushed to my other apps (`FoldersChanged`). The search pill's filter stays and narrows the open folder. Pins belong to a tab: ≤ 5 in All chats, ≤ 100 in a folder; pinned chats sit on top in pin order. Mute (1 hour, 8 hours, 1 day, 7 days, Forever) is per chat or whole Group: the row greys its badge and leaves the tab counts, and nothing else changes (messages, @mentions, Inbox, approvals). Settings › Chat folders lists, reorders, creates and suggests folders (Unread, People, Groups, Bots). A Room never shows alone: its Group is the row. Shared folder links and Archive come later; Telegram's channel type and folder tags don't apply. Migration 0030.
 
-16. **Pinned messages, every chat type (2026-12-20):** "Pin" in a message's menu pins it in its own flow: the main flow and each thread have their own pins (≤ 100 shared, and ≤ 100 of my own "for me only" ones). Who may pin for everyone: either person in a 1:1 Chat; the person, the Bot and the Bot's owner in a Bot chat; `PinMessages` (bit 20, a room flag, not in `@everyone` by default; the migration gives it to every role and overwrite that has `ManageMessages`) in a room. The dialog has one checkbox by chat type: "Notify members" in a room (on by default: each member gets an Inbox item: kind "mention" with `pin` true, so older clients still decode it), "Also pin for Name" in a 1:1 Chat (off pins it for me only, no notice). A pin for everyone posts a "pinned" notice in that flow; unpinning posts nothing. The chat header is three glass capsules over the wallpaper, Telegram macOS-style: who (larger name), the newest pin ("Pinned message 2 of 3", segment marks; a click jumps to it and steps to the next older one; a list icon opens the Pinned side sheet), and the actions. On a phone the pin capsule sits on its own line under the header. The Pinned side sheet (one side sheet at a time, like Members and Threads) lists the flow's pins newest first, jumps on click, unpins with Undo, and has "Unpin all". A pinned message shows a pin mark by its time. Bots get the flow's shared pins as standing context in each turn, and may pin or unpin through the MCP tools `pin_message` / `unpin_message` with the same rights. Approvals, steps, HTML pages, notices, requests and replies still being written can't be pinned; deleting a message unpins it. Pinning Forum Posts to the top of the Posts list comes later. Migration 0033. Wire compatibility: no new live event or Inbox kind; every `Message` carries `pinnedAt`/`pinnedBy` (the shared pin only, defaults null), and a shared pin change republishes the message as `MessageUpserted`; clients refetch the flow's pins when `pinnedAt` disagrees with what they hold. A "for me only" pin publishes nothing.
+16. **Channels, Telegram-style with Nawah's changes (2026-12-20):** a Channel is one-to-many: admins post, people subscribe (public by @handle, private by invite link). Comments are Threads on the Post (no linked discussion group). A Channel can be linked into any number of Groups as a read-only room (all Topics or some), where members read and comment without subscribing. Topics sort Posts; a subscriber follows all or some, and only followed Topics count as unread. Each Channel shows in Chats, in the Feed tab, or both, per subscriber; the Feed streams Posts newest first (the client groups "2 per channel, then + N more"; per-account Feed settings). Posts are unsigned (the Channel is the author for everyone but admins) or signed. Views count people whose read mark passed a Post. A Bot can be an admin: it posts and answers when @mentioned in Comments. Handles are shared with people and Bots. Migration 0032.
+17. **Pinned messages, every chat type (2026-12-20):** "Pin" in a message's menu pins it in its own flow: the main flow and each thread have their own pins (≤ 100 shared, and ≤ 100 of my own "for me only" ones). Who may pin for everyone: either person in a 1:1 Chat; the person, the Bot and the Bot's owner in a Bot chat; `PinMessages` (bit 20, a room flag, not in `@everyone` by default; the migration gives it to every role and overwrite that has `ManageMessages`) in a room. The dialog has one checkbox by chat type: "Notify members" in a room (on by default: each member gets an Inbox item: kind "mention" with `pin` true, so older clients still decode it), "Also pin for Name" in a 1:1 Chat (off pins it for me only, no notice). A pin for everyone posts a "pinned" notice in that flow; unpinning posts nothing. The chat header is three glass capsules over the wallpaper, Telegram macOS-style: who (larger name), the newest pin ("Pinned message 2 of 3", segment marks; a click jumps to it and steps to the next older one; a list icon opens the Pinned side sheet), and the actions. On a phone the pin capsule sits on its own line under the header. The Pinned side sheet (one side sheet at a time, like Members and Threads) lists the flow's pins newest first, jumps on click, unpins with Undo, and has "Unpin all". A pinned message shows a pin mark by its time. Bots get the flow's shared pins as standing context in each turn, and may pin or unpin through the MCP tools `pin_message` / `unpin_message` with the same rights. Approvals, steps, HTML pages, notices, requests and replies still being written can't be pinned; deleting a message unpins it. Pinning Forum Posts to the top of the Posts list comes later. Migration 0033. Wire compatibility: no new live event or Inbox kind; every `Message` carries `pinnedAt`/`pinnedBy` (the shared pin only, defaults null), and a shared pin change republishes the message as `MessageUpserted`; clients refetch the flow's pins when `pinnedAt` disagrees with what they hold. A "for me only" pin publishes nothing.
 
 ## 19. Drift from the stack contract (recorded, not silent)
 

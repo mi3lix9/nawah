@@ -28,6 +28,23 @@ import {
   RuntimeMode,
   T3Model,
 } from "./bot.ts"
+import {
+  Channel,
+  ChannelAbout,
+  ChannelHandle,
+  ChannelLink,
+  ChannelMembership,
+  ChannelName,
+  ChannelPreview,
+  ChannelRow,
+  ChannelShowIn,
+  ChannelSubscriber,
+  ChannelTopic,
+  ChannelVisibility,
+  FeedCursor,
+  FeedPrefs,
+  MAX_CHANNEL_TOPICS,
+} from "./channel.ts"
 import { Connector, ConnectorLink, T3Project } from "./connector.ts"
 import { Conversation, ConversationMembers, HomeRow, MessageReceipt, Receipt } from "./conversation.ts"
 import { ApiError } from "./errors.ts"
@@ -58,6 +75,7 @@ import {
   ApprovalId,
   ApprovalRuleId,
   BotId,
+  ChannelId,
   BotRequestId,
   ConnectorId,
   ConversationId,
@@ -273,6 +291,8 @@ export class NawahRpcs extends RpcGroup.make(
       me: GroupMember,
       /** What I may do in the Group itself. For each room, see `RoomWithUnread.myPermissions`. */
       myPermissions: MyPermissions,
+      /** Channels linked into the Group (📢 rooms). Older servers send no key. */
+      channelLinks: Schema.Array(ChannelLink).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
     }),
   ),
   rpc("groups.members", { groupId: GroupId }, ConversationMembers),
@@ -407,6 +427,139 @@ export class NawahRpcs extends RpcGroup.make(
     Schema.Array(Overwrite),
   ),
 
+  // channels (Telegram channels with native comments, topics and Group links; see channel.ts)
+  /** Any account. The creator is the owner. A public channel needs a free handle (people, Bots and channels share them). */
+  rpc(
+    "channels.create",
+    {
+      name: ChannelName,
+      handle: Schema.NullOr(ChannelHandle),
+      about: Schema.NullOr(ChannelAbout),
+      visibility: ChannelVisibility,
+    },
+    ChannelRow,
+  ),
+  /** Admins. Invalid when public without a handle. Pushes ChannelUpserted to everyone who can read it. */
+  rpc(
+    "channels.update",
+    {
+      channelId: ChannelId,
+      name: ChannelName,
+      handle: Schema.NullOr(ChannelHandle),
+      about: Schema.NullOr(ChannelAbout),
+      visibility: ChannelVisibility,
+      signPosts: Schema.Boolean,
+      comments: Schema.Boolean,
+    },
+    Channel,
+  ),
+  /** Admins; null removes it. */
+  rpc("channels.setPhoto", { channelId: ChannelId, photo: Schema.NullOr(Photo) }, Channel),
+  /** Anyone who can read the channel. NotFound without a photo. */
+  rpc("channels.photo", { channelId: ChannelId }, Photo),
+  /** The owner only. Removes its links, posts and comments. */
+  rpc("channels.delete", { channelId: ChannelId }, Schema.Void),
+  /** Admins. Replaces the topic list (ids kept for renamed topics). A removed topic leaves its posts without one. */
+  rpc(
+    "channels.setTopics",
+    { channelId: ChannelId, topics: Schema.Array(ChannelTopic).check(Schema.isMaxLength(MAX_CHANNEL_TOPICS)) },
+    Channel,
+  ),
+  /** Admins: move a post to another topic, or to none. Comments stay. Pushes MessageUpserted. */
+  rpc("channels.setPostTopic", { messageId: MessageId, topicId: Schema.NullOr(Schema.String) }, Message),
+  /** Every channel I subscribe to, for Chats and the Feed. */
+  rpc("channels.mine", {}, Schema.Array(ChannelRow)),
+  /** One channel I can read: subscribed, public, or linked into a Group of mine. */
+  rpc("channels.get", { channelId: ChannelId }, ChannelRow),
+  /** A public channel by @handle (no leading @). NotFound for a private one. */
+  rpc("channels.resolve", { handle: ChannelHandle }, ChannelPreview),
+  /** A channel by invite code; works for private channels too. */
+  rpc("channels.previewInvite", { code: Schema.String }, ChannelPreview),
+  /**
+   * Subscribe: a public channel by id, or any channel by invite code. Joining again updates `showIn` and `topics`.
+   * Pushes ChannelUpserted to my sessions.
+   */
+  rpc(
+    "channels.join",
+    {
+      channelId: Schema.NullOr(ChannelId),
+      code: Schema.NullOr(Schema.String),
+      showIn: ChannelShowIn,
+      topics: ChannelMembership.fields.topics,
+    },
+    ChannelRow,
+  ),
+  /** The owner can't leave (delete the channel or hand it over first). */
+  rpc("channels.leave", { channelId: ChannelId }, Schema.Void),
+  /** Where it shows and which topics I follow. */
+  rpc(
+    "channels.setMembership",
+    { channelId: ChannelId, showIn: ChannelShowIn, topics: ChannelMembership.fields.topics },
+    ChannelRow,
+  ),
+  /** null unmutes. Muted channels never notify and their unread count is grey. */
+  rpc("channels.mute", { channelId: ChannelId, until: Schema.NullOr(Millis) }, Schema.Void),
+  /** Admins. The channel's one invite code, made on first call. */
+  rpc("channels.inviteCode", { channelId: ChannelId }, Schema.String),
+  /** Admins. A new code; the old one stops working. */
+  rpc("channels.resetInvite", { channelId: ChannelId }, Schema.String),
+  /** Admins only: subscribers never see each other. Admins first, then newest. */
+  rpc(
+    "channels.subscribers",
+    { channelId: ChannelId, before: Schema.NullOr(Millis), limit: Limit },
+    Schema.Array(ChannelSubscriber),
+  ),
+  /** The owner: make a subscriber an admin, or an admin a subscriber. */
+  rpc(
+    "channels.setRole",
+    { channelId: ChannelId, memberId: MemberId, role: Schema.Literals(["admin", "subscriber"]) },
+    Schema.Void,
+  ),
+  /** The owner adds one of their own Bots as an admin: it posts and answers in comments when @mentioned. */
+  rpc("channels.addBot", { channelId: ChannelId, botId: BotId }, Schema.Void),
+  /** Admins remove a subscriber (the owner also removes admins). */
+  rpc("channels.remove", { channelId: ChannelId, memberId: MemberId }, Schema.Void),
+  /**
+   * Show the channel as a 📢 room in a Group. Needs ManageRooms in the Group; a private channel also needs a channel
+   * admin. Linking again updates the section and topics. Pushes GroupChanged.
+   */
+  rpc(
+    "channels.link",
+    {
+      channelId: ChannelId,
+      groupId: GroupId,
+      sectionId: Schema.NullOr(SectionId),
+      topicIds: ChannelLink.fields.topicIds,
+    },
+    ChannelLink,
+  ),
+  /** ManageRooms in the Group, or a channel admin. */
+  rpc("channels.unlink", { channelId: ChannelId, groupId: GroupId }, Schema.Void),
+  /** Admins: the Groups this channel is linked into. */
+  rpc(
+    "channels.links",
+    { channelId: ChannelId },
+    Schema.Array(Schema.Struct({ groupId: GroupId, groupName: GroupName, topicIds: ChannelLink.fields.topicIds })),
+  ),
+
+  // feed
+  /**
+   * Posts for the Feed, newest first: from my channels set to Feed or Both, in topics I follow. Narrowed to one
+   * folder's channels, or to one channel (then every topic, and set-to-Chats channels too).
+   */
+  rpc(
+    "feed.posts",
+    {
+      folderId: Schema.NullOr(FolderId),
+      channelId: Schema.NullOr(ChannelId),
+      before: Schema.NullOr(FeedCursor),
+      limit: Limit,
+    },
+    Schema.Array(Message),
+  ),
+  rpc("feed.prefs", {}, FeedPrefs),
+  rpc("feed.setPrefs", { prefs: FeedPrefs }, FeedPrefs),
+
   // conversations
   rpc(
     "conversations.get",
@@ -473,6 +626,8 @@ export class NawahRpcs extends RpcGroup.make(
        * room's. The root becomes a thread with this title, listed by `threads.inConversation` at once.
        */
       post: Schema.optionalKey(Schema.NullOr(NewPost)),
+      /** A channel post's topic (one of the channel's topic ids); Invalid anywhere else. Optional for older clients. */
+      topicId: Schema.optionalKey(Schema.NullOr(Schema.String)),
     },
     Message,
   ),

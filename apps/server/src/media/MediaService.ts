@@ -130,6 +130,14 @@ export class MediaService extends Context.Service<
             JOIN messages x ON x.id = mm.message_id AND x.deleted_at IS NULL
             JOIN participants p ON p.conversation_id = x.conversation_id AND p.member_id = ${who.personId}
             WHERE mm.media_id = m.id)
+          OR EXISTS (
+            -- A channel's media is readable by whoever can read the channel: public, or through a linked Group.
+            SELECT 1 FROM message_media mm
+            JOIN messages x ON x.id = mm.message_id AND x.deleted_at IS NULL
+            JOIN channels ch ON ch.conversation_id = x.conversation_id
+            WHERE mm.media_id = m.id AND (ch.visibility = 'public' OR EXISTS (
+              SELECT 1 FROM channel_links cl JOIN group_members gm ON gm.group_id = cl.group_id AND gm.member_id = ${who.personId}
+              WHERE cl.channel_id = ch.id)))
           -- Media of a story: whoever may see the story now, or the kept story on a profile.
           OR EXISTS (
             SELECT 1 FROM stories s

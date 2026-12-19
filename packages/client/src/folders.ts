@@ -164,7 +164,13 @@ export const muteUntil = (choice: MuteFor, now: number): number =>
 
 // ---- drafts ---------------------------------------------------------------------------------------------
 
-export const NO_TYPES: FolderTypes = { contacts: false, nonContacts: false, groups: false, bots: false }
+export const NO_TYPES: FolderTypes = {
+  contacts: false,
+  nonContacts: false,
+  groups: false,
+  bots: false,
+  channels: false,
+}
 
 export const emptyDraft = (name = ""): FolderDraft => ({
   name,
@@ -175,6 +181,7 @@ export const emptyDraft = (name = ""): FolderDraft => ({
   excludeRead: false,
   excludeMuted: false,
   pinned: [],
+  channels: [],
 })
 
 export const draftOf = (f: Folder): FolderDraft => {
@@ -185,7 +192,7 @@ export const draftOf = (f: Folder): FolderDraft => {
 export type SuggestedFolder = "unread" | "people" | "groups" | "bots"
 export const SUGGESTED_FOLDERS: ReadonlyArray<SuggestedFolder> = ["unread", "people", "groups", "bots"]
 
-const ALL_TYPES: FolderTypes = { contacts: true, nonContacts: true, groups: true, bots: true }
+const ALL_TYPES: FolderTypes = { contacts: true, nonContacts: true, groups: true, bots: true, channels: true }
 
 /** A suggestion's folder, named in the current language by the caller. */
 export const suggestedDraft = (s: SuggestedFolder, name: string): FolderDraft => {
@@ -221,8 +228,8 @@ export const draftProblem = (d: FolderDraft): DraftProblem | null => {
   if (name.trim() === "") return "folders.nameMissing"
   if ([...name].length > FOLDER_NAME_MAX) return "folders.nameLong"
   if (name !== name.trim()) return "folders.nameSpaces"
-  const anyType = d.types.contacts || d.types.nonContacts || d.types.groups || d.types.bots
-  if (!anyType && d.include.length === 0 && d.pinned.length === 0) return "folders.empty"
+  const anyType = d.types.contacts || d.types.nonContacts || d.types.groups || d.types.bots || d.types.channels
+  if (!anyType && d.include.length === 0 && d.pinned.length === 0 && d.channels.length === 0) return "folders.empty"
   return null
 }
 

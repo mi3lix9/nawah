@@ -24,12 +24,13 @@ import { FolderService } from "./FolderService.ts"
 const draft = (over: Partial<FolderDraft> = {}): FolderDraft => ({
   name: "Work",
   emoji: null,
-  types: { contacts: false, nonContacts: false, groups: false, bots: false },
+  types: { contacts: false, nonContacts: false, groups: false, bots: false, channels: false },
   include: [],
   exclude: [],
   excludeRead: false,
   excludeMuted: false,
   pinned: [],
+  channels: [],
   ...over,
 })
 
@@ -144,7 +145,10 @@ it.layer(TestApp, { timeout: 120_000 })("FolderService", (it) => {
       const stranger = yield* chatWith(me, cy)
       const f = yield* svc.create(
         me.id,
-        draft({ types: { contacts: true, nonContacts: false, groups: false, bots: false }, exclude: [stranger] }),
+        draft({
+          types: { contacts: true, nonContacts: false, groups: false, bots: false, channels: false },
+          exclude: [stranger],
+        }),
       )
       const added = yield* svc.setChat(me.id, f.id, stranger, true)
       expect(added.include).toEqual([stranger])

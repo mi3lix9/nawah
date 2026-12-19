@@ -1,5 +1,6 @@
 import { Invalid, NawahRpcs, NotFound, type ConversationId, type PersonId } from "@nawah/contracts"
 import { Effect } from "effect"
+import { ChannelService } from "../channels/ChannelService.ts"
 import { AuthService } from "../auth/AuthService.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { dieCluster } from "../cluster.ts"
@@ -41,6 +42,7 @@ export const handlers = Effect.gen(function* () {
   const privacySettings = yield* PrivacySettingsService
   const blocks = yield* BlocksService
   const folders = yield* FolderService
+  const channels = yield* ChannelService
   const groups = yield* GroupService
   const roles = yield* RoleService
   const notices = yield* GroupNotices
@@ -110,6 +112,35 @@ export const handlers = Effect.gen(function* () {
     "folders.reorderPins": ({ folderId, chats }) => folders.reorderPins(me, folderId, chats),
     "chats.mute": ({ chat, until }) => folders.mute(me, chat, until),
 
+    "channels.create": (p) => channels.create(me, p),
+    "channels.update": (p) => channels.update(me, p),
+    "channels.setPhoto": ({ channelId, photo }) => channels.setPhoto(me, channelId, photo),
+    "channels.photo": ({ channelId }) => channels.photo(me, channelId),
+    "channels.delete": ({ channelId }) => channels.delete(me, channelId),
+    "channels.setTopics": ({ channelId, topics }) => channels.setTopics(me, channelId, topics),
+    "channels.setPostTopic": ({ messageId, topicId }) => channels.setPostTopic(me, messageId, topicId),
+    "channels.mine": () => channels.mine(me),
+    "channels.get": ({ channelId }) => channels.get(me, channelId),
+    "channels.resolve": ({ handle }) => channels.resolve(me, handle),
+    "channels.previewInvite": ({ code }) => channels.previewInvite(me, code),
+    "channels.join": (p) => channels.join(me, p),
+    "channels.leave": ({ channelId }) => channels.leave(me, channelId),
+    "channels.setMembership": ({ channelId, showIn, topics }) => channels.setMembership(me, channelId, showIn, topics),
+    "channels.mute": ({ channelId, until }) => channels.mute(me, channelId, until),
+    "channels.inviteCode": ({ channelId }) => channels.inviteCode(me, channelId),
+    "channels.resetInvite": ({ channelId }) => channels.resetInvite(me, channelId),
+    "channels.subscribers": ({ channelId, before, limit }) => channels.subscribers(me, channelId, before, limit),
+    "channels.setRole": ({ channelId, memberId, role }) => channels.setRole(me, channelId, memberId, role),
+    "channels.addBot": ({ channelId, botId }) => channels.addBot(me, channelId, botId),
+    "channels.remove": ({ channelId, memberId }) => channels.remove(me, channelId, memberId),
+    "channels.link": (p) => channels.link(me, p),
+    "channels.unlink": ({ channelId, groupId }) => channels.unlink(me, channelId, groupId),
+    "channels.links": ({ channelId }) => channels.links(me, channelId),
+    "feed.posts": ({ folderId, channelId, before, limit }) =>
+      channels.feedPosts(me, folderId, channelId, before, limit),
+    "feed.prefs": () => channels.feedPrefs(me),
+    "feed.setPrefs": ({ prefs }) => channels.setFeedPrefs(me, prefs),
+
     "groups.create": ({ name, firstRoomName, memberIds }) => groups.create(me, name, firstRoomName, memberIds),
     "groups.update": ({ groupId, name }) => groups.update(me, groupId, name),
     "groups.setPhoto": ({ groupId, photo }) => groups.setPhoto(me, groupId, photo),
@@ -175,7 +206,17 @@ export const handlers = Effect.gen(function* () {
 
     "messages.list": ({ conversationId, beforeSeq, limit }) => messages.list(me, conversationId, beforeSeq, limit),
     "messages.search": ({ conversationId, query, limit }) => messages.search(me, conversationId, query, limit),
-    "messages.send": ({ conversationId, body, content, clientId, threadRootId, alsoSentToRoom, replyToId, post }) =>
+    "messages.send": ({
+      conversationId,
+      body,
+      content,
+      clientId,
+      threadRootId,
+      alsoSentToRoom,
+      replyToId,
+      post,
+      topicId,
+    }) =>
       inConversation(conversationId)
         .Send({
           conversationId,
@@ -187,6 +228,7 @@ export const handlers = Effect.gen(function* () {
           alsoSentToRoom,
           replyToId: replyToId ?? null,
           post: post ?? null,
+          topicId: topicId ?? null,
         })
         .pipe(dieCluster),
     "messages.forward": ({ messageIds, toConversationId, hideSender, clientId }) =>

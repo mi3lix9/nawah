@@ -38,6 +38,9 @@ const msg = (over: Partial<Message> & Pick<Message, "conversationId" | "authorId
   threadRootId: null,
   threadTitle: null,
   tags: [],
+  channelId: null,
+  signature: null,
+  views: null,
   threadClosedAt: null,
   threadClosedBy: null,
   alsoSentToRoom: false,
@@ -77,7 +80,11 @@ describe("applyLive", () => {
       const view = store.groups["g_team"]!
       const group = { ...view.group, name: "Team", photoUpdatedAt: T0 }
       const one = [view.rooms[0]!.room]
-      store = applyLive(store, { _tag: "GroupChanged", group, sections: view.sections, rooms: one }, none)
+      store = applyLive(
+        store,
+        { _tag: "GroupChanged", group, sections: view.sections, rooms: one, channelLinks: [] },
+        none,
+      )
       assert.strictEqual(teamRow(store).group.name, "Team")
       assert.strictEqual(teamRow(store).group.photoUpdatedAt, T0)
       assert.strictEqual(teamRow(store).singleRoomConversationId, one[0]!.conversationId)
@@ -97,7 +104,11 @@ describe("applyLive", () => {
         inbox: [item("i_kept", kept!.conversationId), item("i_gone", deleted!.conversationId), item("i_none", null)],
       }
       const rooms = view.rooms.map((r) => r.room).filter((r) => r.id !== deleted!.id)
-      store = applyLive(store, { _tag: "GroupChanged", group: view.group, sections: view.sections, rooms }, none)
+      store = applyLive(
+        store,
+        { _tag: "GroupChanged", group: view.group, sections: view.sections, rooms, channelLinks: [] },
+        none,
+      )
       assert.deepStrictEqual(
         store.inbox.map((i) => i.id),
         ["i_kept", "i_none"],
@@ -164,7 +175,7 @@ describe("applyLive", () => {
       const info = db.groupInfo("g_family")
       const group = { ...info.group, name: "Family" }
       const rooms = info.rooms.map((r) => r.room)
-      store = applyLive(store, { _tag: "GroupChanged", group, sections: [], rooms }, none)
+      store = applyLive(store, { _tag: "GroupChanged", group, sections: [], rooms, channelLinks: [] }, none)
       const row = store.home.find((r) => r.type === "group" && r.group.id === "g_family")
       assert.ok(row?.type === "group")
       assert.strictEqual(row.group.name, "Family")

@@ -69,6 +69,22 @@ export type Sheet =
       readonly preset?: import("@nawah/contracts").FolderDraft
       readonly pick?: "include" | "exclude"
     }
+  /** Channels: create, settings, "Show it in" (on join, or ⋯ › Show in), topics I follow, the admins' topic list, link
+   *  one into a Group, move a post to another topic. */
+  | { readonly _tag: "NewChannel" }
+  | { readonly _tag: "FindChannel" }
+  | { readonly _tag: "ChannelSettings"; readonly channelId: string }
+  | {
+      readonly _tag: "ShowIn"
+      readonly channelId: string
+      /** Joining: the sheet's Done joins (by id, or by `code`). */
+      readonly join: boolean
+      readonly code?: string | null
+    }
+  | { readonly _tag: "FollowTopics"; readonly channelId: string }
+  | { readonly _tag: "ManageTopics"; readonly channelId: string }
+  | { readonly _tag: "LinkChannel"; readonly groupId: string }
+  | { readonly _tag: "MovePost"; readonly messageId: string; readonly channelId: string }
   | {
       readonly _tag: "PickPeople"
       readonly target: "allow" | "deny" | "block" | "contact"
@@ -145,6 +161,12 @@ export interface Ui {
   readonly shownBlocked: ReadonlyArray<string>
   /** The open chat folder; null is All chats. Kept on this device. */
   readonly folderId: string | null
+  /** The Feed's open folder tab; null is All. */
+  readonly feedFolderId: string | null
+  /** The Feed stream's filter chip. */
+  readonly feedFilter: "all" | "unread" | "media" | "comments"
+  /** channelId → its open topic tab (null: All). The composer's topic chip starts from it. */
+  readonly channelTopic: Readonly<Record<string, string | null>>
   /**
    * The story viewer: whose ring (a person or Group id) and which story first (null: the first unseen). `only`: play
    * this owner's ring alone (a profile, a quote); else it goes on through the row. `stories`: play these instead of a
@@ -175,6 +197,8 @@ export interface Pending {
   readonly files?: ReadonlyArray<Picked>
   /** Upload progress of `files`, 0–1. */
   readonly progress?: number
+  /** A channel post's topic. */
+  readonly topicId?: string | null
 }
 
 const themePref = readPref("theme")
@@ -214,6 +238,9 @@ let state: Ui = {
   membersPeek: false,
   shownBlocked: [],
   folderId: readPref("folder"),
+  feedFolderId: readPref("feedFolder"),
+  feedFilter: "all",
+  channelTopic: {},
   storyViewer: null,
   storyComposer: null,
 }
@@ -229,6 +256,7 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   chatTheme: ["chatTheme", (v) => JSON.stringify(v)],
   wallpaperImage: ["chatWallpaper.image", (v) => v],
   folderId: ["folder", (v) => v],
+  feedFolderId: ["feedFolder", (v) => v],
 }
 
 const listeners = new Set<() => void>()

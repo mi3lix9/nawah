@@ -11,6 +11,7 @@ import {
   rolesOf,
   approvalClosed,
   botDot,
+  channelOfConversation,
   deletedGone,
   directory,
   latestReadFaces,
@@ -274,8 +275,10 @@ export const MessageRow = (p: MessageRowProps) => {
   const who = whoOf(dir, m.authorId)
   const bot = store.bots.find((b) => sameId(b.bot.id, m.authorId))
   const mine = sameId(m.authorId, store.me?.person.id)
-  const room = store.conversations[m.conversationId]?.conversation.kind === "room"
-  const faces = inThread || !room ? null : latestReadFaces(store, m.conversationId)
+  // A channel's comments name their authors like a room's messages do.
+  const channel = channelOfConversation(store, m.conversationId) !== null
+  const room = store.conversations[m.conversationId]?.conversation.kind === "room" || channel
+  const faces = inThread || !room || channel ? null : latestReadFaces(store, m.conversationId)
   const editing = editingBody !== null
   // Every bubble carries its own time and edited mark (mine, in the main flow, the checks too).
   const meta = (

@@ -12,11 +12,11 @@ const fresh = () => {
 }
 
 describe("fake folders", () => {
-  it("seeds two folders, a pin and a muted Group", () => {
+  it("seeds three folders (one of channels), a pin and a muted Group", () => {
     const { db } = fresh()
     assert.deepStrictEqual(
       db.folders.state.folders.map((f) => f.name),
-      ["Work", "Family"],
+      ["Work", "Family", "Tech"],
     )
     assert.strictEqual(db.folders.state.pinned.length, 1)
     const book = db.homeRows().find((r) => r.type === "group" && r.group.id === "g_trip")

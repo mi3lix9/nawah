@@ -1,4 +1,5 @@
 import type { HomeRow, LiveEvent, Message, Person, ThreadSummary } from "@nawah/contracts"
+import { applyFeedPost, applyFeedPrefs, markChannelRead, removeChannel, upsertChannel } from "./channels.ts"
 import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
 import { refreshPinned } from "./pins.ts"
 import { type GroupView, groupOfConversation, type Store, upsertHomeRow, upsertMessage } from "./store.ts"
@@ -312,7 +313,7 @@ export const forgetGroup = (store: Store, groupId: string): Store => {
 export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Store => {
   switch (event._tag) {
     case "MessageUpserted":
-      return applyMessage(store, event.message, ctx)
+      return applyFeedPost(applyMessage(store, event.message, ctx), event.message)
     case "ThreadDeleted":
       return removeThread(store, event.conversationId, event.rootMessageId)
     case "ThreadSubscribed":
@@ -320,7 +321,11 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
     case "Read": {
       const { marker } = event
       return sameId(marker.memberId, store.me?.person.id)
-        ? markConversationRead(store, marker.conversationId, marker.seq)
+        ? markChannelRead(
+            markConversationRead(store, marker.conversationId, marker.seq),
+            marker.conversationId,
+            marker.seq,
+          )
         : store
     }
     case "ReceiptChanged": {
@@ -375,6 +380,7 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
             ...view,
             group: event.group,
             sections: event.sections,
+            channelLinks: event.channelLinks,
             rooms: event.rooms.map((room) => ({
               room,
               unread: known.get(room.id)?.unread ?? false,
@@ -461,6 +467,12 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return store.inbox.some((i) => i.id === event.item.id) ? store : { ...store, inbox: [event.item, ...store.inbox] }
     case "FoldersChanged":
       return { ...store, folders: event.state }
+    case "ChannelUpserted":
+      return upsertChannel(store, event.row)
+    case "ChannelRemoved":
+      return removeChannel(store, event.channelId)
+    case "FeedPrefsChanged":
+      return applyFeedPrefs(store, event.prefs)
     case "StoryUpserted":
       return upsertStory(store, event.story)
     case "StoryRemoved":
