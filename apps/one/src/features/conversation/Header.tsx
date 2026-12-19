@@ -21,7 +21,7 @@ import { findRoot } from "../thread/actions.ts"
 import { ThreadsControl } from "../thread/threads.tsx"
 import { GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { SearchField } from "./Search.tsx"
-import { BackPill, ChatTitle, RoomGlyph, ThreadCrumb, TopBar } from "./topbar.tsx"
+import { BackPill, ChatTitle, RoomGlyph, TopBar } from "./topbar.tsx"
 
 /** The open thread's name, or null when none is open. */
 export const useOpenThreadName = () => {
@@ -69,7 +69,6 @@ export const MembersButton = ({ view }: { view: ConversationView }) => {
 
 export const ConversationHeader = ({ view }: { view: ConversationView }) => {
   const { store } = useSessionState()
-  const crumb = useOpenThreadName()
   const c = view.conversation
   if (c.kind === "room") {
     const group = c.groupId ? store.groups[c.groupId] : undefined
@@ -85,7 +84,6 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
             <ChatTitle
               avatar={<GroupAvatar group={group.group} size={40} />}
               name={group.group.name}
-              after={<ThreadCrumb name={crumb} />}
               sub={t("group.members", { count: view.members.people.length })}
               label={t("settings.title")}
               onClick={() => openSheet({ _tag: "GroupSettings", groupId: group.group.id })}
@@ -99,7 +97,6 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
                 </span>
               }
               name={room?.name ?? t("room")}
-              after={<ThreadCrumb name={crumb} />}
               sub={[group?.group.name, room?.topic].filter(Boolean).join(" · ")}
               label={room && group && can(group.myPermissions, "ManageRooms") ? t("roomSettings") : t("settings.title")}
               disabled={!group}
