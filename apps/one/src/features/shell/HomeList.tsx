@@ -2,11 +2,14 @@
 // Desktop: one layout, open or closed to its rail (the Shell narrows it; the words fade, the photos stay, styles in
 // app.css: .rail-fade, .rail-pill, .rail-only); its button is ./SidebarToggle.tsx.
 import {
+  folderById,
+  folderRows,
   homeRowPreview,
   homeRowTitle,
   markConversationRead,
   presenceOf,
   botDot,
+  rowMuted,
   rowTime,
   type Store,
   unreadConversations,
@@ -30,7 +33,10 @@ import {
   useAppRoute,
 } from "../../app/nav.ts"
 import { LIST_KINDS, type ListKind, myStatus, ofKind } from "../../app/select.ts"
-import { openSheet, setUi } from "../../app/ui.ts"
+import { openSheet, setUi, useUi } from "../../app/ui.ts"
+import { knownSeq, useFolderActions } from "../folders/actions.ts"
+import { chatFolderItems, pickChatFolderItem } from "../folders/chatMenu.ts"
+import { FolderTabs } from "../folders/FolderTabs.tsx"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import {
@@ -49,7 +55,7 @@ import { menuPopupClass } from "../../ui/Menu.tsx"
 import { SearchField } from "../../ui/SearchField.tsx"
 import { AccountMenu } from "./AccountMenu.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar } from "./avatars.tsx"
-import { absoluteHref, useSwipeToEnd } from "./platform.ts"
+import { absoluteHref, useSwipeSideways, useSwipeToEnd } from "./platform.ts"
 import { SidebarToggle } from "./SidebarToggle.tsx"
 
 const AVATAR = 40
@@ -80,13 +86,7 @@ const useRowActions = () => {
   const toast = useToast()
   return {
     markRead: (conversationId: string) => {
-      const s = session.getState().store
-      const row = s.home.find((r) => r.type === "conversation" && r.conversation.id === conversationId)
-      const known = Math.max(
-        s.conversations[conversationId]?.lastReadSeq ?? 0,
-        s.messages[conversationId]?.at(-1)?.seq ?? 0,
-        row?.type === "conversation" ? (row.lastMessage?.seq ?? 0) : 0,
-      )
+      const known = knownSeq(session.getState().store, conversationId)
       session.update((st) => markConversationRead(st, conversationId, known))
       // The server stops at the conversation's last message, so the largest seq reads them all.
       session
@@ -103,9 +103,26 @@ const useRowActions = () => {
   }
 }
 
-const Row = ({ row, active, mobile }: { row: HomeRow; active: boolean; mobile: boolean }) => {
+const Row = ({
+  row,
+  active,
+  mobile,
+  pinned,
+  folderId,
+  now,
+}: {
+  row: HomeRow
+  active: boolean
+  mobile: boolean
+  pinned: boolean
+  /** The open folder (null: All chats): where Pin acts, and what "Remove from" names. */
+  folderId: string | null
+  now: number
+}) => {
   const { store } = useSessionState()
   const actions = useRowActions()
+  const folderAct = useFolderActions()
+  const muted = rowMuted(row, now)
   const title = homeRowTitle(row)
   const id = row.type === "group" ? row.group.id : row.conversation.id
   const href = row.type === "group" ? groupHref(id) : conversationHref(id)
@@ -118,6 +135,8 @@ const Row = ({ row, active, mobile }: { row: HomeRow; active: boolean; mobile: b
   const label = [
     title,
     isBot ? t("who.bot") : row.type === "group" ? t("title.group") : null,
+    pinned ? t("folders.pinned") : null,
+    muted ? t("mute.muted") : null,
     row.mentioned ? t("common.mentionsYou") : null,
     row.type === "group" && row.unreadRooms > 0
       ? t("home.roomsUnread", { count: row.unreadRooms })
@@ -132,6 +151,7 @@ const Row = ({ row, active, mobile }: { row: HomeRow; active: boolean; mobile: b
     [
       { value: "open", label: t("ctx.open"), icon: "chat", href },
       row.type === "conversation" && row.unread ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
+      ...chatFolderItems(store, row, folderId, now),
       { value: "copy", label: t("ctx.copyLink"), icon: "link" },
       row.type === "group" ? { value: "settings", label: t("settings.title"), icon: "gear", separated: true } : null,
       role !== undefined && role !== "owner"
@@ -140,22 +160,24 @@ const Row = ({ row, active, mobile }: { row: HomeRow; active: boolean; mobile: b
     ] satisfies ReadonlyArray<ContextMenuItem | null>
   ).filter((i) => i !== null)
   return (
-    <li ref={swipe}>
+    <li ref={swipe} data-swipe-read={mobile && row.type === "conversation" && row.unread ? "" : undefined}>
       {/* Right click or a long press opens the row's menu. */}
       <ContextMenu
         label={t("ctx.chat")}
         items={items}
         className="ctx-target outline-none"
         onPick={(v) =>
-          v === "read"
-            ? actions.markRead(id)
-            : v === "copy"
-              ? actions.copyLink(href)
-              : v === "settings"
-                ? openSheet({ _tag: "GroupSettings", groupId: id })
-                : v === "leave"
-                  ? actions.leave(id)
-                  : undefined
+          pickChatFolderItem(v, { store, row, folderId, now, act: folderAct })
+            ? undefined
+            : v === "read"
+              ? actions.markRead(id)
+              : v === "copy"
+                ? actions.copyLink(href)
+                : v === "settings"
+                  ? openSheet({ _tag: "GroupSettings", groupId: id })
+                  : v === "leave"
+                    ? actions.leave(id)
+                    : undefined
         }
       >
         <Link href={href as never} asChild>
@@ -183,6 +205,11 @@ const Row = ({ row, active, mobile }: { row: HomeRow; active: boolean; mobile: b
                   {title}
                 </span>
                 {isBot ? <BotBadge /> : null}
+                {muted ? (
+                  <span aria-hidden="true" className="flex shrink-0 text-[var(--muted)]">
+                    <Icon name="bellOff" size={13} />
+                  </span>
+                ) : null}
                 <span className="ms-auto shrink-0 ps-2 text-xs text-[var(--muted)]">{rowTime(time, Date.now())}</span>
               </div>
               <div className="flex items-center gap-1.5 text-[13px] leading-5">
@@ -203,10 +230,19 @@ const Row = ({ row, active, mobile }: { row: HomeRow; active: boolean; mobile: b
                   {row.mentioned ? <Badge tone="mention" label={t("common.mentionsYou")} /> : null}
                   {row.type === "group" ? (
                     row.unreadRooms > 0 ? (
-                      <Badge count={row.unreadRooms} label={t("home.roomsUnread", { count: row.unreadRooms })} />
+                      <Badge
+                        count={row.unreadRooms}
+                        tone={muted ? "muted" : "accent"}
+                        label={t("home.roomsUnread", { count: row.unreadRooms })}
+                      />
                     ) : null
                   ) : row.unread ? (
-                    <Badge count={1} label={t("common.unread")} />
+                    <Badge count={1} tone={muted ? "muted" : "accent"} label={t("common.unread")} />
+                  ) : null}
+                  {pinned && !unread && !row.mentioned ? (
+                    <span aria-hidden="true" className="flex rotate-45 text-[var(--muted)]">
+                      <Icon name="pin" size={14} />
+                    </span>
                   ) : null}
                 </span>
               </div>
@@ -292,10 +328,20 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
   const [kind, setKind] = useState<ListKind>("all")
   const open = openConversationId(route, store, mobile)
   const q = query.trim().toLowerCase()
-  // The rail hides search and filter, so it shows every chat.
-  const rows = store.home.filter(
-    (r) => rail || (ofKind(r, kind) && (q === "" || homeRowTitle(r).toLowerCase().includes(q))),
+  const now = Date.now()
+  // A folder deleted elsewhere falls back to All chats. The rail hides the tabs, search and filter: it shows All chats.
+  const picked = useUi((u) => u.folderId)
+  const folderId = rail ? null : (folderById(store, picked)?.id ?? null)
+  // The filter narrows the open folder.
+  const rows = folderRows(store, folderId, now).filter(
+    ({ row: r }) => rail || (ofKind(r, kind) && (q === "" || homeRowTitle(r).toLowerCase().includes(q))),
   )
+  // Phone: swipe the list sideways for the next or previous folder.
+  const order = [null, ...store.folders.folders.map((f) => f.id as string)]
+  const swipe = useSwipeSideways(mobile && order.length > 1, (dir) => {
+    const next = order[order.indexOf(folderId) + dir]
+    if (next !== undefined) setUi({ folderId: next })
+  })
   const isActive = (row: HomeRow) =>
     row.type === "group"
       ? (route._tag === "Group" || route._tag === "Room") && route.groupId === row.group.id
@@ -345,6 +391,11 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
           </div>
         </header>
       )}
+      {rail ? null : (
+        <div className={cn("rail-fade", mobile ? "-mt-1" : "")}>
+          <FolderTabs store={store} folderId={folderId} now={now} />
+        </div>
+      )}
       {connection === "offline" ? (
         <p
           role="status"
@@ -353,19 +404,26 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
           {t("home.reconnecting")}
         </p>
       ) : null}
-      <nav aria-label={t("tabs.chats")} className="min-h-0 flex-1 overflow-y-auto pb-2">
+      <nav ref={swipe} aria-label={t("tabs.chats")} className="min-h-0 flex-1 overflow-y-auto pb-2">
         {rows.length === 0 ? (
           <p className="rail-fade px-6 py-10 text-center text-sm text-[var(--muted)]">
-            {store.home.length === 0 ? t("home.empty") : t("home.noMatch")}
+            {store.home.length === 0
+              ? t("home.empty")
+              : folderId !== null && q === "" && kind === "all"
+                ? t("folders.noChats")
+                : t("home.noMatch")}
           </p>
         ) : (
-          <ul className="flex flex-col gap-px">
-            {rows.map((row) => (
+          <ul className="flex flex-col gap-1">
+            {rows.map(({ row, pinned }) => (
               <Row
                 key={row.type === "group" ? row.group.id : row.conversation.id}
                 row={row}
                 active={isActive(row)}
                 mobile={mobile}
+                pinned={pinned}
+                folderId={folderId}
+                now={now}
               />
             ))}
           </ul>
@@ -444,7 +502,7 @@ export const TabBar = ({ rail = false }: { rail?: boolean }) => {
         label={t("tabs.chats")}
         active={tab === "chats"}
         icon={<Icon name="chat" size={20} />}
-        badge={unreadConversations(store)}
+        badge={unreadConversations(store, Date.now())}
         rail={rail}
       />
       <Tab

@@ -54,6 +54,13 @@ export type Sheet =
   /** Block (or unblock) someone, after a confirm. */
   | { readonly _tag: "ConfirmBlock"; readonly personId: string; readonly name: string; readonly block: boolean }
   /** A person picker: a privacy rule's "Always allow" / "Never allow" (`key`), Blocked people, or a new Contact. */
+  /** New folder (`folderId` null, from `preset` when given) or Edit folder; `pick` opens on its chat picker. */
+  | {
+      readonly _tag: "EditFolder"
+      readonly folderId: string | null
+      readonly preset?: import("@nawah/contracts").FolderDraft
+      readonly pick?: "include" | "exclude"
+    }
   | {
       readonly _tag: "PickPeople"
       readonly target: "allow" | "deny" | "block" | "contact"
@@ -126,6 +133,8 @@ export interface Ui {
   readonly membersPeek: boolean
   /** Messages from blocked people I chose to Show. */
   readonly shownBlocked: ReadonlyArray<string>
+  /** The open chat folder; null is All chats. Kept on this device. */
+  readonly folderId: string | null
 }
 
 /** A message sent here that the server hasn't confirmed (web `Pending`). */
@@ -180,6 +189,7 @@ let state: Ui = {
   memberCard: null,
   membersPeek: false,
   shownBlocked: [],
+  folderId: readPref("folder"),
 }
 
 /** Fields kept on this device, with their localStorage key and encoding. */
@@ -192,6 +202,7 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   theme: ["theme", (v) => v],
   chatTheme: ["chatTheme", (v) => JSON.stringify(v)],
   wallpaperImage: ["chatWallpaper.image", (v) => v],
+  folderId: ["folder", (v) => v],
 }
 
 const listeners = new Set<() => void>()

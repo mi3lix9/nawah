@@ -15,11 +15,51 @@ export const frosted = "border border-[var(--rule)] bg-[var(--bg)] shadow-[var(-
 /** The card: rounded, frosted, scrolls when long. */
 export const drawnCard = cn("min-w-56 overflow-y-auto rounded-2xl p-1.5 text-[15px] text-[var(--ink)]", frosted)
 
-/** The rows of a drawn menu: icon, label, a check on the picked one; red for danger; rules between groups. */
+/** The rows of a drawn menu: icon, label, a check on the picked one; red for danger; rules between groups. A submenu
+ *  opens in the card's place, with a Back row on top. */
 export function drawnItems(
   items: ReadonlyArray<MenuItem>,
   onPick: (value: string) => void,
   close: () => void,
+): ReactNode {
+  return <DrawnItems items={items} onPick={onPick} close={close} />
+}
+
+function DrawnItems({
+  items,
+  onPick,
+  close,
+}: {
+  items: ReadonlyArray<MenuItem>
+  onPick: (value: string) => void
+  close: () => void
+}) {
+  const [sub, setSub] = useState<MenuItem | null>(null)
+  if (sub?.children)
+    return (
+      <>
+        <button
+          type="button"
+          className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-start font-medium active:bg-[var(--hover)]"
+          onClick={() => setSub(null)}
+        >
+          <span className="flex text-[var(--muted)] rtl:-scale-x-100">
+            <Icon name="back" size={18} />
+          </span>
+          <span className="min-w-0 flex-1 truncate">{sub.label}</span>
+        </button>
+        <div className="-mx-1.5 my-1 h-px bg-[var(--rule)]" />
+        {rows(sub.children, onPick, close, setSub)}
+      </>
+    )
+  return <>{rows(items, onPick, close, setSub)}</>
+}
+
+function rows(
+  items: ReadonlyArray<MenuItem>,
+  onPick: (value: string) => void,
+  close: () => void,
+  open: (i: MenuItem) => void,
 ): ReactNode {
   return items.map((i) => [
     i.separated ? <div key={`${i.value}-sep`} className="-mx-1.5 my-1 h-px bg-[var(--rule)]" /> : null,
@@ -38,6 +78,7 @@ export function drawnItems(
         i.danger === true ? "text-[var(--danger)]" : "text-[var(--ink)]",
       )}
       onClick={() => {
+        if (i.children) return open(i)
         close()
         if (i.href === undefined) onPick(i.value)
         else router.push(i.href as never)
@@ -52,6 +93,11 @@ export function drawnItems(
       {i.checked ? (
         <span className="flex text-[var(--accent)]">
           <Icon name="check" size={17} />
+        </span>
+      ) : null}
+      {i.children ? (
+        <span className="flex text-[var(--muted)] rtl:-scale-x-100">
+          <Icon name="chevronRight" size={16} />
         </span>
       ) : null}
     </button>,

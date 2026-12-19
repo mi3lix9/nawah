@@ -1,12 +1,13 @@
 // Derived data for views on any platform (web, phone). Pure, no DOM.
-import type {
-  BotWithStatus,
-  CustomStatus,
-  HomeRow,
-  LiveEvent,
-  Message,
-  PersonWithStatus,
-  Presence,
+import {
+  isMuted,
+  type BotWithStatus,
+  type CustomStatus,
+  type HomeRow,
+  type LiveEvent,
+  type Message,
+  type PersonWithStatus,
+  type Presence,
 } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { colorFor, type Dot } from "@nawah/ui/names"
@@ -143,9 +144,9 @@ export const timeLabel = (t: number) =>
 export const rowTime = (t: number, now: number) =>
   sameDay(t, now) ? timeLabel(t) : new Date(t).toLocaleDateString(intlTag(), { month: "short", day: "numeric" })
 
-/** Rows with anything unread: conversations count once, Groups once (SPEC §6). */
-export const unreadConversations = (store: Store) =>
-  store.home.filter((r) => (r.type === "group" ? r.unreadRooms > 0 : r.unread)).length
+/** Rows with anything unread: conversations count once, Groups once (SPEC §6); muted ones don't count. */
+export const unreadConversations = (store: Store, now: number = Date.now()) =>
+  store.home.filter((r) => (r.type === "group" ? r.unreadRooms > 0 : r.unread) && !isMuted(r.mutedUntil, now)).length
 
 /** A Bot chat's last active thread: the root with the newest reply, or the newest root. */
 export const lastActiveRoot = (messages: ReadonlyArray<Message>) =>
