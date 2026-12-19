@@ -1,3 +1,4 @@
+import { botStateFor, myRunnerOf } from "@nawah/client"
 import type {
   Approval,
   BotWithStatus,
@@ -33,6 +34,7 @@ import { sameId } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { iso, t } from "../../i18n.ts"
 import { botOfChat } from "./mode.ts"
+import { AccessTab, ActivityTab, BotTabs, RecipeTab } from "./access.ts"
 
 type H = Html.H<Message>
 
@@ -45,6 +47,13 @@ const stateColor: Record<string, string> = {
 
 /** Where a Bot runs, in words: "Runs on: ali-laptop · nawah". */
 export const runsOn = (model: Model, b: BotWithStatus) => {
+  // Someone running the Bot on their own computer: theirs, with its project or the Bot's own folder.
+  const mine = myRunnerOf(model.store, b.bot.id)
+  if (mine)
+    return t("runsOn", {
+      machine: model.store.connectors.find((c) => c.id === mine.connectorId)?.name ?? t("runner.computer"),
+      project: mine.t3ProjectName ?? t("runner.ownFolder"),
+    })
   const machine = model.store.connectors.find((c) => c.id === b.bot.connectorId)?.name ?? t("common.ownersComputer")
   return t("runsOn", { machine, project: b.bot.t3ProjectName })
 }
@@ -53,7 +62,7 @@ export const runsOn = (model: Model, b: BotWithStatus) => {
 export const BotHeader = (h: H, model: Model, view: ConversationView, back: View.Input<Message>) => {
   const b = botOfChat(model, view.conversation.id)
   if (!b) return h.header.class("border-b border-[var(--rule)] px-4 py-3").children(back)
-  const status = model.store.botStatus[b.bot.id] ?? b.status
+  const status = botStateFor(model.store, b.bot.id) ?? b.status
   // Bot replies live in threads now; old ones in the main flow.
   const list = [
     ...(model.store.messages[view.conversation.id] ?? []),
@@ -111,7 +120,8 @@ export const BotHeader = (h: H, model: Model, view: ConversationView, back: View
 
 /** "Atlas needs your OK": stays until every pending approval is decided. Owner only. */
 export const NeedsYouStrip = (h: H, model: Model, b: BotWithStatus) => {
-  if (!sameId(b.bot.ownerId, model.store.me?.person.id)) return null
+  // The owner, or someone running it on their own computer: their turns' approvals are theirs.
+  if (!sameId(b.bot.ownerId, model.store.me?.person.id) && !myRunnerOf(model.store, b.bot.id)) return null
   const pending = pendingApprovalsFor(model.store, b.bot.id)
   const first = pending[0]
   if (!first) return null
@@ -292,14 +302,33 @@ const QuestionForm = (h: H, model: Model, approval: Approval, questions: Readonl
   })
 }
 
+/**
+ * Who decides a card when its Bot runs on people's computers: the thread's starter, when that's someone other than the
+ * owner (their turn ran on their computer). Null when the owner decides.
+ */
+const askerOf = (model: Model, m: ChatMessage, ownerId: string | null): string | null => {
+  const bot = Object.values(model.store.conversations)
+    .flatMap((c) => c.members.bots)
+    .find((b) => sameId(b.bot.id, m.authorId))?.bot
+  if (!bot || bot.runsOn === "owner" || m.threadRootId === null) return null
+  const root =
+    model.store.messages[m.conversationId]?.find((x) => x.id === m.threadRootId) ??
+    model.store.threads[m.threadRootId]?.find((x) => x.id === m.threadRootId)
+  return root && !root.authorId.startsWith("b_") && !sameId(root.authorId, ownerId) ? root.authorId : null
+}
+
 /** The approval card, shown only while open. The Bot owner decides; everyone else sees who they wait for. */
 export const ApprovalCard = (h: H, model: Model, m: ChatMessage) => {
   const approval = m.ref ? model.store.approvals[m.ref] : undefined
   const dir = directory(model.store)
   const bot = whoOf(dir, m.authorId)
   const ownerId = botOwnerId(model.store, m.authorId)
-  const mine = ownerId !== null && sameId(ownerId, model.store.me?.person.id)
-  const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0]! : t("approval.theOwner")
+  // A turn on the asker's own computer is theirs to decide (SPEC permissions §D): an approval I could load is mine.
+  const mine =
+    (ownerId !== null && sameId(ownerId, model.store.me?.person.id)) ||
+    (approval !== undefined && myRunnerOf(model.store, m.authorId) !== null)
+  const decider = askerOf(model, m, ownerId) ?? ownerId
+  const owner = decider ? whoOf(dir, decider).name.split(" ")[0]! : t("approval.theOwner")
   // Only the owner can read an approval. Everyone else reads the card message, which the
   // server rewrites from "Needs approval" to "Allowed" / "Denied" / "Expired" once it closes.
   const questions = approval?.questions ?? null
@@ -572,24 +601,6 @@ export const ReplyWhenField = (h: H, model: Model, key: string, value: string, c
     onPick: change,
   })
 
-/** Guest mode: who may @mention the Bot where it isn't a member. Bot settings only. */
-const GuestAccessField = (h: H, model: Model, value: string) =>
-  h.div.class("flex flex-col gap-1.5").children(
-    Select(h, {
-      key: "bot.guestAccess",
-      label: t("bot.guestMode"),
-      value,
-      options: [
-        { value: "off", label: t("bot.guestOff") },
-        { value: "groups", label: t("bot.guestGroups") },
-        { value: "everyone", label: t("bot.guestEveryone") },
-      ],
-      ...selectState(model, "bot.guestAccess"),
-      onPick: (value) => Message.ChangedBotSetting({ field: "guestAccess", value }),
-    }),
-    h.p.class("text-xs text-[var(--muted)]").children(t("bot.guestHint")),
-  )
-
 const fieldClass =
   "h-9 w-full rounded-md border border-[var(--rule)] bg-transparent px-3 text-sm font-normal shadow-xs outline-none focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[color-mix(in_srgb,var(--accent)_25%,transparent)]"
 
@@ -598,6 +609,23 @@ const fieldClass =
  * may always do, and Delete. The body scrolls; Cancel / Save stay in a footer at the bottom.
  */
 export const BotSettingsDialog = (h: H, model: Model, s: Extract<Sheet, { _tag: "BotSettings" }>) => {
+  const bot = model.store.bots.find((b) => b.bot.id === s.botId)?.bot
+  const tab = s.tab ?? "general"
+  return h.div
+    .class("flex flex-col")
+    .children(
+      BotTabs(h, model, s),
+      tab === "general" || !bot
+        ? GeneralTab(h, model, s)
+        : tab === "recipe"
+          ? RecipeTab(h, model, s, bot)
+          : tab === "access"
+            ? AccessTab(h, model, s, bot)
+            : ActivityTab(h, model, s, bot),
+    )
+}
+
+const GeneralTab = (h: H, model: Model, s: Extract<Sheet, { _tag: "BotSettings" }>) => {
   const rules = model.store.rules[s.botId] ?? []
   const bot = model.store.bots.find((b) => b.bot.id === s.botId)?.bot
   const err = model.ui.photoError
@@ -634,7 +662,6 @@ export const BotSettingsDialog = (h: H, model: Model, s: Extract<Sheet, { _tag: 
           Message.ChangedBotSetting({ field: "replyIn", value }),
         ),
         ChatModeField(h, s.chatMode, (value) => Message.ChangedBotSetting({ field: "chatMode", value })),
-        GuestAccessField(h, model, s.guestAccess),
         BotRunFields(h, model, {
           connectorId: bot?.connectorId ?? "",
           runtimeMode: s.runtimeMode,

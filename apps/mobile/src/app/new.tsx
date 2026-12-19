@@ -8,7 +8,7 @@ import {
   roomNameInput,
   shownName,
 } from "@nawah/client"
-import type { HomeRow, ModelSelection, PersonWithStatus, RuntimeMode } from "@nawah/contracts"
+import type { BotTemplate, ChatMode, HomeRow, ModelSelection, PersonWithStatus, RuntimeMode } from "@nawah/contracts"
 import { router, useLocalSearchParams } from "expo-router"
 import { useEffect, useState } from "react"
 import { I18nManager, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
@@ -20,6 +20,7 @@ import { toast } from "../components/toast.tsx"
 import { Button, Field, Icon } from "../components/ui.tsx"
 import { MemberAvatar } from "../features/photo/photo.tsx"
 import { RunFields } from "../features/bot/run-fields.tsx"
+import { RecipeFields, TemplateChip, TemplatePicker } from "../features/bot/access.tsx"
 import { Chips } from "../features/group/sheet.tsx"
 import { Celebration } from "../features/onboarding/celebration.tsx"
 import { EmptyState } from "../features/settings/empty.tsx"
@@ -54,6 +55,11 @@ export default function New() {
   const [groupName, setGroupName] = useState("")
   const [firstRoom, setFirstRoom] = useState("general")
   const [bot, setBot] = useState({
+    /** The template it started from; "" while the picker shows. */
+    template: "" as BotTemplate["id"] | "",
+    chatMode: "threads" as ChatMode,
+    soul: "",
+    instructions: "",
     connectorId: "",
     projectId: "",
     displayName: "",
@@ -116,6 +122,9 @@ export default function New() {
         handle: bot.handle as never,
         displayName: bot.displayName.trim() as never,
         replyIn: bot.replyIn,
+        chatMode: bot.chatMode,
+        soul: bot.soul,
+        instructions: bot.instructions,
         runtimeMode: bot.runtimeMode,
         model: bot.model,
       })
@@ -204,8 +213,22 @@ export default function New() {
               }
             />
           </>
+        ) : bot.template === "" ? (
+          <TemplatePicker
+            pick={(tpl) =>
+              setBot((b) => ({
+                ...b,
+                template: tpl.id,
+                soul: tpl.soul,
+                instructions: tpl.instructions,
+                runtimeMode: tpl.runtimeMode,
+                chatMode: tpl.chatMode,
+              }))
+            }
+          />
         ) : (
           <>
+            <TemplateChip template={bot.template} change={() => setBot((b) => ({ ...b, template: "" }))} />
             <Text style={[s.hint, { color: c.muted }]}>{t("new.botHint")}</Text>
             {store.connectors.length === 0 ? (
               <Text style={[s.warn, { backgroundColor: c.warnSoft, color: c.ink }]}>
@@ -263,6 +286,12 @@ export default function New() {
                 onModel={(model) => setBot((b) => ({ ...b, model }))}
               />
             ) : null}
+            <RecipeFields
+              soul={bot.soul}
+              instructions={bot.instructions}
+              lines={3}
+              change={(f, v) => setBot((b) => ({ ...b, [f]: v }))}
+            />
             <Button label={t("new.createBot")} disabled={store.connectors.length === 0 || busy} onPress={submitBot} />
           </>
         )}

@@ -1,5 +1,7 @@
 // One message as the web's `MessageRow` draws it (`apps/web/src/features/conversation/view.ts`), plus
 // the Bot pieces from `features/bot/view.ts`: approval and question card, working line, steps list.
+import { RUNNER_SETUP_REF } from "@nawah/client"
+import { RequestNotice, RunnerSetupNotice } from "../bot/access.tsx"
 import {
   isFromBlocked,
   type AnswerDraft,
@@ -171,6 +173,9 @@ const MessageRowBody = ({
       ) : null}
     </View>
   ) : null
+  // Someone asked to use a Bot, or must set it up on their computer: compact system rows.
+  if (m.kind === "bot-request") return <RequestNotice m={m} />
+  if (m.kind === "system" && m.ref === RUNNER_SETUP_REF) return <RunnerSetupNotice m={m} />
   if (m.kind === "bot-reply" && m.body === "" && m.streaming && m.deletedAt === null)
     return (
       <View style={[s.row, grouped ? s.grouped : s.first]}>

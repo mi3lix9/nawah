@@ -1,6 +1,7 @@
 // A Bot chat's threads (web: `features/bot/chat.ts` BotThreadList and ThreadsDrawer): the Bot on top, New thread,
 // search and the open threads. A drawer from the start edge on phones and foldables (Telegram's topics), pinned beside
 // the chat on a tablet.
+import { botStateFor } from "@nawah/client"
 import { loadThreadList, rowTime, sameId } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { useEffect, useState } from "react"
@@ -101,7 +102,7 @@ export const ThreadList = (p: ThreadListProps) => {
   const view = store.conversations[p.conversationId]
   const b = view?.members.bots[0]
   const rows = botThreadRows(store, p.conversationId, query)
-  const status = b ? (store.botStatus[b.bot.id] ?? b.status) : null
+  const status = b ? (botStateFor(store, b.bot.id) ?? b.status) : null
   return (
     <View style={s.flex} accessibilityLabel={b ? t("threads.of", { name: b.bot.displayName }) : t("header.threads")}>
       {b && status ? (

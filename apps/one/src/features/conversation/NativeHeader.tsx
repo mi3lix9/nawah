@@ -1,5 +1,6 @@
 // iOS: the conversation's native Stack header (title, the web top bar's sub line, its actions on the right),
 // plus what the web's header opens in place: the Threads list as a sheet, the search field under the header.
+import { botStateFor } from "@nawah/client"
 import {
   shownName,
   statusWords,
@@ -46,7 +47,7 @@ const IosHeader = ({ view }: { view: ConversationView }) => {
   let title: string
   let sub: string
   if (bot) {
-    const status = store.botStatus[bot.bot.id] ?? bot.status
+    const status = botStateFor(store, bot.bot.id) ?? bot.status
     // A threads-mode Bot chat with a thread open: the thread's name, the Bot's state under it.
     title = isBotThreads(store, c.id) && crumb ? crumb : bot.bot.displayName
     sub = botStateWords(status.state, status.detail)

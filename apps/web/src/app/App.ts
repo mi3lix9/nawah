@@ -6,6 +6,8 @@ import {
   type Person,
   type Room,
   type Section,
+  BOT_TEMPLATES,
+  LevelCaps,
   MAX_POLL_OPTIONS,
   MAX_TODO_ITEMS,
   type Permission,
@@ -72,6 +74,20 @@ import {
   shownName,
   withExceptions,
   withoutException,
+  ACTIVITY_PAGE,
+  botActivityOf,
+  mayRunOnMyComputer,
+  modelKey,
+  myRunnerOf,
+  RUNTIME_MODES,
+  recipeCapableConnectors,
+  withActivity,
+  withAnswered,
+  withGrant,
+  withGrants,
+  withoutGrant,
+  withRequests,
+  withRunner,
 } from "@nawah/client"
 import {
   botFormError,
@@ -148,8 +164,9 @@ import {
   type Model as ModelT,
   type Sheet as SheetT,
   type Attach as AttachT,
+  type RunnerDraft,
 } from "./model.ts"
-import { t } from "../i18n.ts"
+import { iso, t } from "../i18n.ts"
 import { AppRoute, Nav, settingsRoute } from "./route.ts"
 import {
   answersOf,
@@ -300,6 +317,10 @@ const loadedConversation = (base: ModelT, view: ConversationViewT, messages: Rea
   const id = view.conversation.id
   const unknown = unknownApprovals(base.store, messages)
   const loadApprovals: Array<Cmd> = unknown.length ? [C.LoadApprovals.make({ ids: unknown })] : []
+  // Someone else's Bot Chat: whether I run it on my computer decides its card and the state on its avatar.
+  const chatBot = view.conversation.kind === "bot-chat" ? view.members.bots[0]?.bot : undefined
+  if (chatBot && mayRunOnMyComputer(chatBot, base.store.me?.person.id) && base.store.runners[chatBot.id] === undefined)
+    loadApprovals.push(C.LoadRunner.make({ botId: chatBot.id }))
   // A refetch brings the newest page: keep older pages loaded before it.
   const first = messages[0]?.seq ?? Infinity
   const older = (base.store.messages[id] ?? []).filter((m) => m.seq < first)
@@ -415,6 +436,56 @@ const withToast = (model: ModelT, text: string): { model: ModelT; cmds: Array<Cm
   const id = (model.ui.toast?.id ?? 0) + 1
   return { model: { ...model, ui: { ...model.ui, toast: { id, text } } }, cmds: [C.ExpireToast.make({ id })] }
 }
+
+/** A Bot I can see: one of mine, or one in a loaded conversation. */
+const botById = (model: ModelT, botId: string): Bot | undefined =>
+  model.store.bots.find((b) => b.bot.id === botId)?.bot ??
+  Object.values(model.store.conversations)
+    .flatMap((c) => c.members.bots)
+    .find((b) => b.bot.id === botId)?.bot
+
+/** The fields `bots.update` always takes, as the Bot has them now. */
+const botBase = (bot: Bot) => ({
+  botId: bot.id,
+  displayName: bot.displayName,
+  replyIn: bot.replyIn,
+  runtimeMode: bot.runtimeMode,
+  model: bot.model,
+})
+
+/** One Access choice as the `bots.update` field it changes; null for a value no field takes. */
+const accessPatch = (field: string, value: string): Partial<Bot> | null => {
+  switch (field) {
+    case "useAccess":
+      return value === "owner" || value === "granted" || value === "members" ? { useAccess: value } : null
+    case "chatAccess":
+      return value === "owner" || value === "granted" || value === "everyone" ? { chatAccess: value } : null
+    case "guestAccess":
+      return value === "off" || value === "contacts" || value === "groups" || value === "everyone"
+        ? { guestAccess: value }
+        : null
+    case "runsOn":
+      return value === "owner" || value === "user-then-owner" || value === "user" ? { runsOn: value } : null
+    case "paused":
+      return { paused: value === "true" }
+    case "levelCaps":
+      return Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(LevelCaps))(value), {
+        onNone: () => null,
+        onSome: (levelCaps) => ({ levelCaps }),
+      })
+    default:
+      return null
+  }
+}
+
+/** A computer's projects and models, unless they are loaded already. */
+const loadComputer = (model: ModelT, connectorId: string): Array<Cmd> =>
+  connectorId === ""
+    ? []
+    : [
+        ...(model.store.projects[connectorId] ? [] : [C.LoadProjects.make({ connectorId })]),
+        ...(model.store.models[connectorId] ? [] : [C.LoadModels.make({ connectorId })]),
+      ]
 
 /** Runs `cmd` unless the action `key` is already in flight (SPEC: one Group per click). */
 /** A toast that stays until dismissed, with an Invite link button for the Group. */
@@ -846,7 +917,7 @@ export const App = Html.component({
       const p = withPhotos({ ...$.model, store: applyBootstrap($.model.store, r) })
       // Preloaded like WhatsApp: opening a chat shows its messages at once.
       const q = startPreloads({ ...p.model, ui: { ...p.model.ui, preloads: preloadTargets(p.model.store) } })
-      return $.set(q.model).run(...p.cmds, ...q.cmds, C.MarkAllDelivered.make())
+      return $.set(q.model).run(...p.cmds, ...q.cmds, C.MarkAllDelivered.make(), C.LoadRequests.make())
     },
     ElapsedAcks: ($) =>
       $.evolve({ ui: (u) => ({ ...u, acks: [], ackWait: false }) }).run(
@@ -884,6 +955,8 @@ export const App = Html.component({
         if ($.model.store.groups[event.group.id]) cmds.push(C.OpenGroup.make({ groupId: event.group.id }))
         if (model.store.roles[event.group.id]) cmds.push(C.LoadRoles.make({ groupId: event.group.id }))
       }
+      // Bootstrap doesn't carry requests: a new one for my Bot loads them.
+      if (event._tag === "InboxCreated" && event.item.kind === "bot-request") cmds.push(C.LoadRequests.make())
       // A guest Bot's first reply: reload the conversation so its name and photo arrive (the store knows it after).
       const guestIn = unknownBotAuthor($.model.store, event)
       if (guestIn) cmds.push(C.OpenConversation.make({ conversationId: guestIn }))
@@ -2426,10 +2499,16 @@ export const App = Html.component({
       if (memberId !== "") return $.evolve({ ui: { ...u, memberCard: { id: memberId, x, y } } })
       return u.memberCard?.x === undefined ? $.model : $.evolve({ ui: { ...u, memberCard: null } })
     },
-    ClickedProfile: ($, { memberId }) =>
-      $.evolve({
+    ClickedProfile: ($, { memberId }) => {
+      const next = $.evolve({
         ui: (u) => ({ ...u, memberCard: null, senderHover: u.senderHover + 1, sheet: Sheet.Profile({ id: memberId }) }),
-      }),
+      })
+      // Someone else's Bot that runs on people's computers: my own setup shows in its profile.
+      const bot = botById($.model, memberId)
+      return bot && mayRunOnMyComputer(bot, $.model.store.me?.person.id)
+        ? next.run(C.LoadRunner.make({ botId: bot.id }))
+        : next
+    },
     ClickedViewMemberPhoto: ($, { memberId }) => {
       const row = memberRow($.model, memberId)
       const x = row?.kind === "person" ? row.p.person : row?.b.bot
@@ -2965,6 +3044,171 @@ export const App = Html.component({
     ClickedRemoveRule: ($, { botId, ruleId }) => $.run(C.RemoveRule.make({ botId, ruleId })),
     ClickedDeleteBot: ($, { botId }) => $.run(C.DeleteBot.make({ botId })),
 
+    // ---- Bot access (SPEC permissions §C, §D) ----------------------------------------------------
+    ChangedBotTab: ($, { tab }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "BotSettings") return $.model
+      const next = $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, tab } }) })
+      return tab === "access"
+        ? next.run(C.LoadGrants.make({ botId: sheet.botId }), C.LoadRequests.make())
+        : tab === "activity"
+          ? next.run(C.LoadActivity.make({ botId: sheet.botId, before: null }))
+          : next
+    },
+    ChangedRecipe: ($, { field, value }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "BotSettings") return $.model
+      return $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, [field]: value } }) })
+    },
+    SubmittedRecipe: ($) => {
+      const sheet = $.model.ui.sheet
+      const bot = sheet?._tag === "BotSettings" ? botById($.model, sheet.botId) : undefined
+      if (sheet?._tag !== "BotSettings" || !bot) return $.model
+      const r = once(
+        $.model,
+        Busy.saveRecipe,
+        C.PatchBot.make({
+          ...botBase(bot),
+          soul: sheet.soul ?? bot.soul,
+          instructions: sheet.instructions ?? bot.instructions,
+          toast: t("recipe.saved"),
+          busy: Busy.saveRecipe,
+        }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    ChangedBotAccess: ($, { botId, field, value }) => {
+      const bot = botById($.model, botId)
+      if (!bot) return $.model
+      const patch = accessPatch(field, value)
+      if (!patch) return $.model
+      // Shown at once; the saved Bot replaces it (or a failure puts the old one back on the next load).
+      const optimistic = withAccount($.model, { bot: { ...bot, ...patch } })
+      return $.set(optimistic).run(C.PatchBot.make({ ...botBase(bot), ...patch }))
+    },
+    PatchedBot: ($, { bot, toast }) => {
+      let model = done(withAccount($.model, { bot }), Busy.saveRecipe)
+      const sheet = model.ui.sheet
+      if (sheet?._tag === "BotSettings" && sheet.botId === bot.id) {
+        const { soul: _s, instructions: _i, ...rest } = sheet
+        model = { ...model, ui: { ...model.ui, sheet: { ...rest, guestAccess: bot.guestAccess } } }
+      }
+      if (!toast) return $.set(model)
+      const r = withToast(model, toast)
+      return $.set(r.model).run(...r.cmds)
+    },
+    LoadedGrants: ($, { botId, grants }) => $.evolve({ store: (s) => withGrants(s, botId, grants) }),
+    GotGrant: ($, { grant }) => $.evolve({ store: (s) => withGrant(s, grant) }),
+    RemovedGrant: ($, { botId, subjectKind, subjectId }) =>
+      $.evolve({ store: (s) => withoutGrant(s, botId, subjectKind, subjectId) }),
+    ChangedGrantQuery: ($, { value }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "BotSettings") return $.model
+      const next = $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, grantQuery: value } }) })
+      return value.trim() === "" ? next : next.run(C.SearchGrantPeople.make({ query: value.trim() }))
+    },
+    LoadedGrantPeople: ($, { query, people }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "BotSettings" || (sheet.grantQuery ?? "").trim() !== query) return $.model
+      return $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, grantPeople: people } }) })
+    },
+    PickedGrant: ($, { botId, subjectKind, subjectId, level }) => {
+      const sheet = $.model.ui.sheet
+      const cleared =
+        sheet?._tag === "BotSettings"
+          ? { ...$.model, ui: { ...$.model.ui, sheet: { ...sheet, grantQuery: "", grantPeople: [] } } }
+          : $.model
+      return $.set(cleared).run(C.SetGrant.make({ botId, subjectKind, subjectId, level }))
+    },
+    ClickedRemoveGrant: ($, { botId, subjectKind, subjectId }) =>
+      $.run(C.RemoveGrant.make({ botId, subjectKind, subjectId })),
+    LoadedRequests: ($, { requests }) => $.evolve({ store: (s) => withRequests(s, requests) }),
+    ClickedAnswerRequest: ($, { requestId, answer }) => {
+      const r = once($.model, Busy.answer(requestId), C.AnswerRequest.make({ requestId, answer }))
+      return $.set(r.model).run(...r.cmds)
+    },
+    AnsweredRequest: ($, { request }) => {
+      const model = done({ ...$.model, store: withAnswered($.model.store, request) }, Busy.answer(request.id))
+      // "Always allow" added a grant: the Access tab shows it.
+      const sheet = model.ui.sheet
+      return request.state === "always" && sheet?._tag === "BotSettings"
+        ? $.set(model).run(C.LoadGrants.make({ botId: sheet.botId }))
+        : $.set(model)
+    },
+    StaleRequest: ($, { requestId }) => {
+      const r = withToast(done($.model, Busy.answer(requestId)), t("request.answered"))
+      return $.set(r.model).run(...r.cmds, C.LoadRequests.make())
+    },
+    LoadedActivity: ($, { botId, page, more }) => {
+      const sheet = $.model.ui.sheet
+      return $.evolve({
+        store: (s) => withActivity(s, botId, page, more),
+        ui: (u) =>
+          sheet?._tag === "BotSettings" && sheet.botId === botId
+            ? { ...u, sheet: { ...sheet, activityEnd: page.length < ACTIVITY_PAGE } }
+            : u,
+      })
+    },
+    ClickedMoreActivity: ($, { botId }) => {
+      const last = botActivityOf($.model.store, botId).at(-1)
+      return last ? $.run(C.LoadActivity.make({ botId, before: last.startedAt })) : $.model
+    },
+    LoadedRunner: ($, { botId, runner, toast }) => {
+      let model: ModelT = done({ ...$.model, store: withRunner($.model.store, botId, runner) }, Busy.saveRunner)
+      if (runner || $.model.ui.runner?.botId === botId) model = { ...model, ui: { ...model.ui, runner: null } }
+      if (!toast) return $.set(model)
+      const r = withToast(model, toast)
+      return $.set(r.model).run(...r.cmds)
+    },
+    OpenedRunner: ($, { botId }) => {
+      const bot = botById($.model, botId)
+      const have = myRunnerOf($.model.store, botId)
+      const computers = recipeCapableConnectors($.model.store)
+      const connectorId = have?.connectorId ?? computers[0]?.id ?? ""
+      const draft: RunnerDraft = {
+        botId,
+        connectorId,
+        projectId: have?.t3ProjectId ?? "",
+        model: have?.model ? modelKey(have.model) : "",
+        runtimeMode: have?.runtimeMode ?? bot?.runtimeMode ?? "approval-required",
+      }
+      return $.evolve({ ui: (u) => ({ ...u, runner: draft }) }).run(...loadComputer($.model, connectorId))
+    },
+    ClosedRunner: ($) => $.evolve({ ui: (u) => ({ ...u, runner: null }) }),
+    ChangedRunner: ($, { field, value }) => {
+      const draft = $.model.ui.runner
+      if (!draft) return $.model
+      const next: RunnerDraft =
+        field === "connectorId"
+          ? { ...draft, connectorId: value, projectId: "", model: "" }
+          : field === "runtimeMode"
+            ? { ...draft, runtimeMode: RUNTIME_MODES.find((m) => m === value) ?? draft.runtimeMode }
+            : { ...draft, [field]: value }
+      return $.evolve({ ui: (u) => ({ ...u, runner: next }) }).run(
+        ...(field === "connectorId" ? loadComputer($.model, value) : []),
+      )
+    },
+    SubmittedRunner: ($) => {
+      const d = $.model.ui.runner
+      if (!d || d.connectorId === "") return $.model
+      const bot = botById($.model, d.botId)
+      const computer = $.model.store.connectors.find((c) => c.id === d.connectorId)?.name ?? ""
+      const r = once(
+        $.model,
+        Busy.saveRunner,
+        C.SetRunner.make({
+          botId: d.botId,
+          connectorId: d.connectorId,
+          projectId: d.projectId === "" ? null : d.projectId,
+          model: $.model.store.models[d.connectorId]?.find((x) => modelKey(x.selection) === d.model)?.selection ?? null,
+          runtimeMode: d.runtimeMode,
+          toast: t("runner.saved", { handle: iso(`@${bot?.handle ?? ""}`), computer: iso(computer) }),
+        }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    ClickedRemoveRunner: ($, { botId }) => $.run(C.RemoveRunner.make({ botId })),
+
     // ---- new ---------------------------------------------------------------------------
     ClickedNew: ($, { kind }) =>
       $.evolve({ ui: (u) => ({ ...u, newOpen: true, newKind: kind ?? u.newKind }) }).run(C.LoadMePage.make()),
@@ -3231,11 +3475,32 @@ export const App = Html.component({
           handle: b.handle,
           displayName: b.displayName.trim(),
           replyIn: b.replyIn,
+          chatMode: b.chatMode,
+          soul: b.soul,
+          instructions: b.instructions,
           runtimeMode: b.runtimeMode,
           model: b.model,
         }),
       )
       return $.set(r.model).run(...r.cmds)
+    },
+    PickedBotTemplate: ($, { template }) => {
+      const tpl = BOT_TEMPLATES.find((x) => x.id === template)
+      return $.evolve({
+        ui: (u) => ({
+          ...u,
+          bot: tpl
+            ? {
+                ...u.bot,
+                template: tpl.id,
+                soul: tpl.soul,
+                instructions: tpl.instructions,
+                runtimeMode: tpl.runtimeMode,
+                chatMode: tpl.chatMode,
+              }
+            : { ...u.bot, template: "" },
+        }),
+      })
     },
 
     // ---- join -----------------------------------------------------------------------------

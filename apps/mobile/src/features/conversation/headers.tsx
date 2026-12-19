@@ -1,4 +1,5 @@
 // Screen headers, as the web's phone layout draws them: back, avatar, title, a second line.
+import { botStateFor } from "@nawah/client"
 import {
   botStateWords,
   customOf,
@@ -278,7 +279,7 @@ export const BotHeader = ({
         {null}
       </Header>
     )
-  const status = store.botStatus[b.bot.id] ?? b.status
+  const status = botStateFor(store, b.bot.id) ?? b.status
   const mine = sameId(b.bot.ownerId, store.me?.person.id)
   const machine = store.connectors.find((k) => k.id === b.bot.connectorId)?.name ?? t("common.ownersComputer")
   const stop = botChatStop(store, view)
@@ -334,7 +335,7 @@ export const ThreadHeader = ({
   const c = useColors()
   const { store } = useSessionState()
   const actions = useActions()
-  const status = bot ? (store.botStatus[bot.bot.id] ?? bot.status) : null
+  const status = bot ? (botStateFor(store, bot.bot.id) ?? bot.status) : null
   return (
     <Header where={`t:${rootId}`} onThreads={onThreads} {...(onBack !== undefined && { onBack })}>
       {bot && status ? (

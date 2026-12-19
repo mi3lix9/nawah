@@ -3,6 +3,7 @@
 // threads-mode Bot chat shows its Bot page instead. On Android/iOS the header is the native one (NativeHeader).
 import { blockedPartner, firstUnread, shownName } from "@nawah/client"
 import { openSheet } from "../../app/ui.ts"
+import { BotChatRunner } from "../bot/access.tsx"
 import { type ReactNode, useRef } from "react"
 import { insets, ownTopBar } from "../../app/chrome.ts"
 import { t } from "../../i18n.ts"
@@ -102,6 +103,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
         <NativeHeader view={view} />
         {header}
         {bot ? <NeedsYouStrip bot={bot} /> : null}
+        {bot ? <BotChatRunner bot={bot.bot} /> : null}
         <Scroller
           glass
           keepScrollOn={selected !== null}

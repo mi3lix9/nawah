@@ -9,14 +9,22 @@ import {
   ChatMode,
   PrivacyKey,
   PrivacyRule,
+  ChatAccess,
+  GrantLevel,
+  GrantSubjectKind,
   GuestAccess,
+  LevelCaps,
   ReplyIn,
+  RequestAnswer,
+  RunsOn,
   RuntimeMode,
+  UseAccess,
 } from "@nawah/contracts"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { Cause, Clock, Effect, Schema } from "effect"
 import { Command } from "effect/ui"
 import {
+  ACTIVITY_PAGE,
   type ApiPayload,
   type ApiTag,
   type AuthFailed,
@@ -1044,6 +1052,133 @@ export const UpdateBot = Command.make(
   ({ botId, ...rest }) => orFailed(call("bots.update", { botId: botId as never, ...rest }), () => Message.SavedBot()),
 )
 
+/** A partial Bot update from the Access or Recipe tab; answers the saved Bot, with an optional toast. */
+export const PatchBot = Command.make(
+  "PatchBot",
+  {
+    args: {
+      botId: Id,
+      displayName: Schema.String,
+      replyIn: ReplyIn,
+      runtimeMode: RuntimeMode,
+      model: Schema.NullOr(ModelSelection),
+      useAccess: Schema.optionalKey(UseAccess),
+      guestAccess: Schema.optionalKey(GuestAccess),
+      chatAccess: Schema.optionalKey(ChatAccess),
+      levelCaps: Schema.optionalKey(LevelCaps),
+      paused: Schema.optionalKey(Schema.Boolean),
+      soul: Schema.optionalKey(Schema.String),
+      instructions: Schema.optionalKey(Schema.String),
+      runsOn: Schema.optionalKey(RunsOn),
+      toast: Schema.optionalKey(Schema.String),
+      busy: Schema.optionalKey(Schema.String),
+    },
+  },
+  ({ botId, toast, busy, ...rest }) =>
+    orFailed(
+      call("bots.update", { botId: botId as never, ...rest }),
+      (bot) => Message.PatchedBot({ bot, ...(toast ? { toast } : {}) }),
+      busy,
+    ),
+)
+
+export const LoadGrants = Command.make("LoadGrants", { args: { botId: Id } }, ({ botId }) =>
+  orFailed(call("bots.grants", { botId: botId as never }), (grants) => Message.LoadedGrants({ botId, grants })),
+)
+
+export const SetGrant = Command.make(
+  "SetGrant",
+  { args: { botId: Id, subjectKind: GrantSubjectKind, subjectId: Id, level: GrantLevel } },
+  (a) => orFailed(call("bots.setGrant", { ...a, botId: a.botId as never }), (grant) => Message.GotGrant({ grant })),
+)
+
+export const RemoveGrant = Command.make(
+  "RemoveGrant",
+  { args: { botId: Id, subjectKind: GrantSubjectKind, subjectId: Id } },
+  (a) => orFailed(call("bots.removeGrant", { ...a, botId: a.botId as never }), () => Message.RemovedGrant(a)),
+)
+
+export const SearchGrantPeople = Command.make("SearchGrantPeople", { args: { query: Schema.String } }, ({ query }) =>
+  Effect.sleep("150 millis").pipe(
+    Effect.andThen(
+      orFailed(call("people.search", { query, limit: 8 }), (people) => Message.LoadedGrantPeople({ query, people })),
+    ),
+  ),
+)
+
+export const LoadRequests = Command.make("LoadRequests", {}, () =>
+  call("bots.requests", {}).pipe(
+    Effect.match({
+      onSuccess: (requests) => Message.LoadedRequests({ requests }),
+      // Not every account owns a Bot, and an old server has no requests: nothing to show.
+      onFailure: () => Message.Ignored(),
+    }),
+  ),
+)
+
+export const AnswerRequest = Command.make(
+  "AnswerRequest",
+  { args: { requestId: Id, answer: RequestAnswer } },
+  ({ requestId, answer }) =>
+    call("bots.answerRequest", { requestId: requestId as never, answer }).pipe(
+      Effect.match({
+        onSuccess: (request) => Message.AnsweredRequest({ request }),
+        onFailure: (e) =>
+          e._tag === "Conflict"
+            ? Message.StaleRequest({ requestId })
+            : Message.Failed({ reason: describeFailure(e), busy: `answer:${requestId}` }),
+      }),
+    ),
+)
+
+export const LoadActivity = Command.make(
+  "LoadActivity",
+  { args: { botId: Id, before: Schema.NullOr(Schema.Number) } },
+  ({ botId, before }) =>
+    orFailed(call("bots.activity", { botId: botId as never, before, limit: ACTIVITY_PAGE }), (page) =>
+      Message.LoadedActivity({ botId, page, more: before !== null }),
+    ),
+)
+
+export const LoadRunner = Command.make("LoadRunner", { args: { botId: Id } }, ({ botId }) =>
+  call("bots.myRunner", { botId: botId as never }).pipe(
+    Effect.match({
+      onSuccess: (runner) => Message.LoadedRunner({ botId, runner }),
+      onFailure: () => Message.Ignored(),
+    }),
+  ),
+)
+
+export const SetRunner = Command.make(
+  "SetRunner",
+  {
+    args: {
+      botId: Id,
+      connectorId: Id,
+      projectId: Schema.NullOr(Id),
+      model: Schema.NullOr(ModelSelection),
+      runtimeMode: RuntimeMode,
+      toast: Schema.String,
+    },
+  },
+  ({ toast, ...a }) =>
+    orFailed(
+      call("bots.setRunner", {
+        botId: a.botId as never,
+        connectorId: a.connectorId as never,
+        projectId: a.projectId as never,
+        model: a.model,
+        runtimeMode: a.runtimeMode,
+      }),
+      (runner) => Message.LoadedRunner({ botId: a.botId, runner, toast }),
+      "save-runner",
+    ),
+)
+
+export const RemoveRunner = Command.make("RemoveRunner", { args: { botId: Id } }, ({ botId }) =>
+  orFailed(call("bots.removeRunner", { botId: botId as never }), () => Message.LoadedRunner({ botId, runner: null })),
+)
+
 export const NewConversation = Command.make("NewConversation", { args: { conversationId: Id } }, ({ conversationId }) =>
   orFailed(call("bots.newConversation", { conversationId: conversationId as never }), () => Message.Ignored()),
 )
@@ -1083,6 +1218,9 @@ export const CreateBot = Command.make(
       handle: Schema.String,
       displayName: Schema.String,
       replyIn: ReplyIn,
+      chatMode: ChatMode,
+      soul: Schema.String,
+      instructions: Schema.String,
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
@@ -1095,6 +1233,9 @@ export const CreateBot = Command.make(
         handle: a.handle,
         displayName: a.displayName,
         replyIn: a.replyIn,
+        chatMode: a.chatMode,
+        soul: a.soul,
+        instructions: a.instructions,
         runtimeMode: a.runtimeMode,
         model: a.model,
       }).pipe(Effect.flatMap((bot) => call("bots.openChat", { botId: bot.id }))),

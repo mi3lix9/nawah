@@ -26,6 +26,7 @@ import {
   type ApiTag,
   applyBootstrap,
   applyLive,
+  withRequests,
   unknownBotAuthor,
   bootstrap,
   chunks,
@@ -137,8 +138,16 @@ export const makeSession = (o: {
       call("messages.list", { conversationId: conversationId as never, beforeSeq: null, limit: PAGE }),
     ]).then(([view, messages]) => update((s) => withLoaded(s, conversationId, view, messages)))
 
+  /** Bootstrap doesn't carry Bot requests: the owner's open ones load after it and with each new one. */
+  const loadRequests = () =>
+    call("bots.requests", {}).then(
+      (requests) => update((s) => withRequests(s, requests)),
+      () => {},
+    )
+
   const afterBootstrap = () => {
     call("conversations.markAllDelivered", {}).catch(() => {})
+    void loadRequests()
     const ids = [...preloadTargets(state.store)]
     const worker = async () => {
       for (let id = ids.shift(); id !== undefined; id = ids.shift()) await preload(id).catch(() => {})
@@ -185,6 +194,7 @@ export const makeSession = (o: {
           update((s) => applyLive(s, event, { openConversationId }))
           if (event._tag === "GroupChanged" && state.store.groups[event.group.id]) refreshGroup(event.group.id)
           if (guestIn) void preload(guestIn).catch(() => {})
+          if (event._tag === "InboxCreated" && event.item.kind === "bot-request") void loadRequests()
           const mark = ackFor(event, state.store)
           if (mark) ack(mark)
           if (event._tag === "Typing") {

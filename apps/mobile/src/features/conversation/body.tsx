@@ -1,5 +1,7 @@
 // The message list and composer of a conversation or a thread. The Room screen renders
 // `ConversationBody` too, under its own header.
+import { myRunnerOf } from "@nawah/client"
+import { BotChatRunner } from "../bot/access.tsx"
 import {
   blockedPartner,
   shownName,
@@ -621,7 +623,8 @@ export const Loading = () => {
 export const NeedsYouStrip = ({ bot }: { bot: BotWithStatus }) => {
   const c = useColors()
   const { store } = useSessionState()
-  if (!sameId(bot.bot.ownerId, store.me?.person.id)) return null
+  // The owner, or someone running it on their own computer: their turns' approvals are theirs.
+  if (!sameId(bot.bot.ownerId, store.me?.person.id) && !myRunnerOf(store, bot.bot.id)) return null
   const pending = pendingApprovalsFor(store, bot.bot.id)
   const first = pending[0]
   if (!first) return null
@@ -764,6 +767,7 @@ export const ConversationBody = ({
           <Floating onHeight={setHeadH}>
             {header}
             {bot ? <NeedsYouStrip bot={bot} /> : null}
+            {bot ? <BotChatRunner bot={bot.bot} /> : null}
           </Floating>
         ) : null}
       </Wallpaper>
