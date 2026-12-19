@@ -359,10 +359,11 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
   const [kind, setKind] = useState<ListKind>("all")
   // The story row folds into the stack beside the search once the list scrolls; back at the top it unfolds.
   const [folded, setFolded] = useState(false)
-  const now = useNow()
+  // Ticks for story rings that expire; the mute clock ticks when a mute ends.
+  const tick = useNow()
   const open = openConversationId(route, store, mobile)
   const q = query.trim().toLowerCase()
-  const now = useMuteClock(store.home)
+  const now = Math.max(tick, useMuteClock(store.home))
   // A folder deleted elsewhere falls back to All chats. The rail hides the tabs, search and filter: it shows All chats.
   const picked = useUi((u) => u.folderId)
   const folderId = rail ? null : (folderById(store, picked)?.id ?? null)
