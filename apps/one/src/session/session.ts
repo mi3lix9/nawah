@@ -45,7 +45,7 @@ import {
   withLoaded,
   applyGroupGet,
   setRoles,
-  pinFlowKey,
+  pinsOutOfSync,
   withPins,
 } from "@nawah/client"
 import type { Media, MediaId, MediaUpload } from "@nawah/contracts"
@@ -140,7 +140,7 @@ export const makeSession = (o: {
       call("messages.list", { conversationId: conversationId as never, beforeSeq: null, limit: PAGE }),
     ]).then(([view, messages]) => update((s) => withLoaded(s, conversationId, view, messages)))
 
-  /** A flow's pins again (after PinsChanged, or a reconnect); only flows already loaded. Failures keep what's there. */
+  /** A flow's pins again (after a message's pin changed, or a reconnect); only flows already loaded. Failures keep what's there. */
   const refreshPins = (conversationId: string, threadRootId: string | null) =>
     call("messages.pinned", { conversationId: conversationId as never, threadRootId: threadRootId as never }).then(
       (pins) => update((s) => withPins(s, conversationId, threadRootId, pins)),
@@ -205,8 +205,9 @@ export const makeSession = (o: {
           if (event._tag === "GroupChanged" && state.store.groups[event.group.id]) refreshGroup(event.group.id)
           if (guestIn) void preload(guestIn).catch(() => {})
           if (event._tag === "InboxCreated" && event.item.kind === "bot-request") void loadRequests()
-          if (event._tag === "PinsChanged" && state.store.pins[pinFlowKey(event.conversationId, event.threadRootId)])
-            void refreshPins(event.conversationId, event.threadRootId)
+          // A message's shared pin changed (pinned, unpinned, deleted): the flow's pins are fetched again.
+          if (event._tag === "MessageUpserted" && pinsOutOfSync(state.store, event.message))
+            void refreshPins(event.message.conversationId, event.message.threadRootId)
           const mark = ackFor(event, state.store)
           if (mark) ack(mark)
           if (event._tag === "Typing") {

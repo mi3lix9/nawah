@@ -212,7 +212,7 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     const state = botThreadState(message)
     if (state !== undefined) next = withBotThread(next, message.threadRootId, state)
     // Someone else's new reply: the thread is unread for me until I open it.
-    if (!wasKnown && !sameId(message.authorId, meId) && message.kind !== "bot-step")
+    if (!wasKnown && !sameId(message.authorId, meId) && message.kind !== "bot-step" && message.kind !== "system")
       next = { ...next, threadUnread: { ...next.threadUnread, [message.threadRootId]: true } }
   } else {
     next = applyThreadRoot(next, message)
@@ -232,6 +232,8 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     !sameId(message.authorId, meId) &&
     conversationId !== ctx.openConversationId &&
     message.kind !== "bot-step" &&
+    // Group notices (a pin, a join) are never unread, as on the server.
+    message.kind !== "system" &&
     message.deletedAt === null &&
     message.editedAt === null &&
     // A room not opened this session has no known seq; a fresh message never has replies
@@ -457,9 +459,6 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return removeStory(store, event.storyId, event.owner)
     case "StorySettingsChanged":
       return applyStorySettings(store, event.settings)
-    // The flow's pins are fetched again (`messages.pinned`) by the session, when it has them loaded.
-    case "PinsChanged":
-      return store
   }
 }
 

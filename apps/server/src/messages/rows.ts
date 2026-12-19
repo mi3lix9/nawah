@@ -117,6 +117,15 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
           AND gm.member_id = ${viewer} AND gm.role IN ('owner', 'admin')`)
         adminIn.add(r.conversationId)
     const stories = yield* loadStoryRefs(sql, rows, viewer)
+    // The shared pin only (a "for me only" pin never shows on the message); one query by the partial unique index.
+    const pins = new Map<string, { pinnedAt: number; pinnedBy: string }>()
+    for (const p of yield* sql<{ messageId: string; pinnedAt: number; pinnedBy: string }>`
+      SELECT message_id, pinned_at, pinned_by FROM message_pins
+      WHERE member_id IS NULL AND ${sql.in(
+        "message_id",
+        rows.map((r) => r.id),
+      )}`)
+      pins.set(p.messageId, p)
     return rows.map((r): Message => ({
       id: r.id as MessageId,
       conversationId: r.conversationId as ConversationId,
@@ -146,5 +155,7 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       editedAt: r.editedAt,
       deletedAt: r.deletedAt,
       createdAt: r.createdAt,
+      pinnedAt: pins.get(r.id)?.pinnedAt ?? null,
+      pinnedBy: (pins.get(r.id)?.pinnedBy ?? null) as MemberId | null,
     }))
   })

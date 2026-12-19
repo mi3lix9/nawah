@@ -17,7 +17,16 @@ import { PinService } from "./PinService.ts"
 import { ThreadService } from "./ThreadService.ts"
 
 const tag = <A, E>(e: Effect.Effect<A, E>) => Effect.map(Effect.flip(e), (f) => (f as { _tag: string })._tag)
-const changes = (e: ReadonlyArray<LiveEvent>) => e.filter((x) => x._tag === "PinsChanged")
+/** The live `MessageUpserted`s of these messages (notices excluded): a shared pin change is told this way, no event of its own. */
+const upserts = (e: ReadonlyArray<LiveEvent>, ...ids: ReadonlyArray<string>) =>
+  e.flatMap((x) =>
+    x._tag === "MessageUpserted" && x.message.kind !== "system" && ids.includes(x.message.id) ? [x.message] : [],
+  )
+/** What the newest live copy of a message says about its shared pin. */
+const lastPinnedAt = (e: ReadonlyArray<LiveEvent>, id: string) => upserts(e, id).at(-1)?.pinnedAt
+/** No new event type or Inbox kind: older clients can't decode them. */
+const onlyOldEvents = (e: ReadonlyArray<LiveEvent>) =>
+  e.every((x) => ["MessageUpserted", "HomeRowUpserted", "InboxCreated", "Read", "ReceiptChanged"].includes(x._tag))
 
 /** The "pinned" notices of a conversation, with the flow each sits in. */
 const notices = (conversationId: string) =>
@@ -48,6 +57,7 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
   it.effect("a 1:1 Chat: either person pins for everyone, a notice lands once, unpinning posts nothing", () =>
     Effect.gen(function* () {
       const pins = yield* PinService
+      const messages = yield* MessageService
       const conversations = yield* ConversationService
       const ann = yield* person("ann")
       const ben = yield* person("ben")
@@ -60,12 +70,19 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
       const list = yield* pins.pin(ben.id, m.id, true, true, false)
       expect(list).toHaveLength(1)
       expect(list[0]).toMatchObject({ message: { id: m.id, body: "the plan" }, pinnedBy: ben.id, onlyForMe: false })
+      // The message itself carries the shared pin, for both.
+      expect((yield* messages.list(ann.id, chat.id, null, 10)).find((x) => x.id === m.id)).toMatchObject({
+        pinnedBy: ben.id,
+      })
       // Ann sees it too, and both were told.
       expect((yield* pins.pinned(ann.id, chat.id, null)).map((p) => p.message.id)).toEqual([m.id])
       yield* flush
-      expect(changes(annSeen)).toHaveLength(1)
-      expect(changes(benSeen)).toHaveLength(1)
-      expect(changes(annSeen)[0]).toMatchObject({ conversationId: chat.id, threadRootId: null })
+      for (const seen of [annSeen, benSeen]) {
+        expect(upserts(seen, m.id)).toHaveLength(1)
+        expect(upserts(seen, m.id)[0]).toMatchObject({ pinnedBy: ben.id })
+        expect(upserts(seen, m.id)[0]!.pinnedAt).not.toBeNull()
+      }
+      expect(onlyOldEvents(annSeen)).toBe(true)
 
       // Pinning again does nothing: one notice, no new event.
       yield* pins.pin(ann.id, m.id, true, true, false)
@@ -73,13 +90,14 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
       expect(yield* notices(chat.id)).toMatchObject([
         { type: "pinned", actor: ben.id, message: m.id, excerpt: "the plan", threadRootId: null },
       ])
-      expect(changes(annSeen)).toHaveLength(1)
+      expect(upserts(annSeen, m.id)).toHaveLength(1)
 
       // Either may unpin; nothing is posted; unpinning what isn't pinned is a no-op.
       expect(yield* pins.pin(ann.id, m.id, false, true, false)).toEqual([])
       expect(yield* pins.pin(ann.id, m.id, false, true, false)).toEqual([])
       yield* flush
-      expect(changes(benSeen)).toHaveLength(2)
+      expect(upserts(benSeen, m.id)).toHaveLength(2)
+      expect(lastPinnedAt(benSeen, m.id)).toBeNull()
       expect(yield* notices(chat.id)).toHaveLength(1)
     }),
   )
@@ -87,6 +105,7 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
   it.effect("a pin for me only: Chat only, invisible to the other person, no notice, no event for them", () =>
     Effect.gen(function* () {
       const pins = yield* PinService
+      const messages = yield* MessageService
       const conversations = yield* ConversationService
       const ann = yield* person("ann")
       const ben = yield* person("ben")
@@ -99,8 +118,13 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
       expect(list).toMatchObject([{ message: { id: m.id }, onlyForMe: true, pinnedBy: ann.id }])
       expect(yield* pins.pinned(ben.id, chat.id, null)).toEqual([])
       yield* flush
-      expect(changes(annSeen)).toHaveLength(1)
-      expect(changes(benSeen)).toHaveLength(0)
+      // Nothing live for a personal pin, not even for Ann: her session gets the list back from the RPC.
+      expect(upserts(annSeen, m.id)).toHaveLength(0)
+      expect(upserts(benSeen, m.id)).toHaveLength(0)
+      expect((yield* messages.list(ben.id, chat.id, null, 10)).find((x) => x.id === m.id)).toMatchObject({
+        pinnedAt: null,
+        pinnedBy: null,
+      })
       expect(yield* notices(chat.id)).toEqual([])
 
       // Ben can't remove Ann's personal pin: his unpin for me finds nothing, and hers stays.
@@ -277,11 +301,8 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
         [main.id, null],
       ])
       yield* flush
-      expect(changes(seen).map((e) => (e as { threadRootId: string | null }).threadRootId)).toEqual([
-        null,
-        root.id,
-        null,
-      ])
+      for (const id of [root.id, reply.id, main.id]) expect(lastPinnedAt(seen, id)).not.toBeNull()
+      expect(onlyOldEvents(seen)).toBe(true)
       // The thread's reply count is untouched by its notice.
       const sql = yield* SqlClient.SqlClient
       const [r] = yield* sql<{ replyCount: number }>`SELECT reply_count FROM messages WHERE id = ${root.id}`
@@ -355,7 +376,9 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
         ] as const)
           expect(yield* inbox.list(who!.id, null, 20)).toHaveLength(n)
         expect((yield* inbox.list(cat!.id, null, 20))[0]).toMatchObject({
-          kind: "pin",
+          // Older clients decode it as a mention.
+          kind: "mention",
+          pin: true,
           messageId: m.id,
           actorId: ann!.id,
           conversationId: c,
@@ -406,13 +429,17 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
       yield* messages.delete(ann!.id, a.id)
       expect(yield* pins.pinned(ben!.id, c, null)).toEqual([])
       yield* flush
-      expect(changes(seen)).toMatchObject([{ conversationId: c, threadRootId: null }])
+      // The delete publish carries no pinnedAt.
+      expect(upserts(seen, a.id).at(-1)).toMatchObject({
+        deletedAt: expect.any(Number),
+        pinnedAt: null,
+        pinnedBy: null,
+      })
 
       // Deleting the thread removes its replies, and their pins with them.
       yield* threads.delete(ann!.id, root.id)
       expect(yield* pins.pinned(ben!.id, c, root.id)).toEqual([])
       yield* flush
-      expect(changes(seen).map((e) => (e as { threadRootId: string | null }).threadRootId)).toEqual([null, root.id])
       const sql = yield* SqlClient.SqlClient
       expect(yield* sql`SELECT 1 FROM message_pins WHERE conversation_id = ${c}`).toHaveLength(0)
     }),
@@ -440,10 +467,12 @@ it.layer(TestApp, { timeout: 120_000 })("PinService", (it) => {
       yield* pins.unpinAll(ann!.id, c, null)
       expect(yield* pins.pinned(ben!.id, c, null)).toEqual([])
       yield* flush
-      expect(changes(seen)).toHaveLength(1)
+      expect(lastPinnedAt(seen, a.id)).toBeNull()
+      expect(lastPinnedAt(seen, b.id)).toBeNull()
+      const told = seen.length
       yield* pins.unpinAll(ann!.id, c, null)
       yield* flush
-      expect(changes(seen)).toHaveLength(1) // nothing left, nothing told
+      expect(seen).toHaveLength(told) // nothing left, nothing told
 
       // In a Chat, my own pins go too, the other person's stay.
       const cy = yield* person("cy")

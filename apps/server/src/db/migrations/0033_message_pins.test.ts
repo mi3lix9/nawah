@@ -79,7 +79,7 @@ it.effect(
         const left = yield* sql`SELECT 1 FROM message_pins`
         const inbox = yield* sql`
           INSERT INTO inbox_items (id, person_id, kind, actor_id, preview, created_at)
-          VALUES ('i_1', 'p_1', 'pin', 'p_1', 'x', 1) RETURNING id`
+          VALUES ('i_1', 'p_1', 'mention', 'p_1', 'x', 1) RETURNING id, pin`
         return { roles, overwrites, secondShared, secondPersonal, left, inbox }
       }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(url), maxConnections: 1 })))
 
@@ -97,7 +97,7 @@ it.effect(
       expect(result.secondPersonal._tag).toBe("SqlError")
       // A message removed for good (its thread deleted) takes its pins along.
       expect(result.left).toHaveLength(0)
-      expect(result.inbox).toHaveLength(1)
+      expect(result.inbox).toMatchObject([{ id: "i_1", pin: false }])
     }),
   { timeout: 120_000 },
 )

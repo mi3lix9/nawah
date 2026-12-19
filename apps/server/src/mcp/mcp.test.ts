@@ -518,12 +518,12 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
       expect((yield* pins.pinned(w.owner.id, w.room.conversationId, null)).map((p) => p.message.id)).toEqual([m.id])
       // The Bot notified the members: ben and the owner each got one, the Bot none.
       for (const who of [w.ben, w.owner])
-        expect((yield* inbox.list(who.id, null, 20)).filter((i) => i.kind === "pin")).toMatchObject([
+        expect((yield* inbox.list(who.id, null, 20)).filter((i) => i.pin)).toMatchObject([
           { messageId: m.id, actorId: w.bot.id },
         ])
       const quiet = yield* send(w.ben.id, w.room.conversationId, "quiet one")
       yield* call(w.token, w.t3, "pin_message", { messageId: quiet.id })
-      expect((yield* inbox.list(w.ben.id, null, 20)).filter((i) => i.kind === "pin")).toHaveLength(1)
+      expect((yield* inbox.list(w.ben.id, null, 20)).filter((i) => i.pin)).toHaveLength(1)
 
       const gone = yield* call(w.token, w.t3, "unpin_message", { messageId: m.id })
       expect(gone.isError).toBe(false)

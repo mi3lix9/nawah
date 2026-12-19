@@ -95,6 +95,12 @@ export const Message = Schema.Struct({
   editedAt: Schema.NullOr(Millis),
   deletedAt: Schema.NullOr(Millis),
   createdAt: Millis,
+  /**
+   * When and by whom the message was pinned for everyone (see PinnedMessage); null if not. A "for me only" pin never
+   * shows here. Null too from older servers.
+   */
+  pinnedAt: Schema.NullOr(Millis).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  pinnedBy: Schema.NullOr(MemberId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type Message = typeof Message.Type
 

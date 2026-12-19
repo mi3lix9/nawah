@@ -25,7 +25,7 @@ import { InboxService } from "../inbox/InboxService.ts"
 import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { asMember, now } from "../util.ts"
 import { contentSummary } from "./content.ts"
-import { publishPinsChanged } from "./pins.ts"
+import { publishPinned } from "./pins.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
 /** The kinds a pin may point at: what a forward may copy (a person's or a Bot's own words). */
@@ -129,18 +129,22 @@ export class PinService extends Context.Service<
         }))
       })
 
-      const tell = (conversationId: string, flow: Flow, memberId: string | null, actor: string) =>
-        publishPinsChanged(
-          events,
-          (id) =>
-            conversations.participantPersons(id).pipe(
-              // The Bot's owner may pin without being a participant: they see the change too.
-              Effect.map((people) =>
-                actor.startsWith("p_") && !people.includes(actor as PersonId) ? [...people, actor as PersonId] : people,
-              ),
-            ),
-          [{ conversationId, threadRootId: flow, memberId }],
-        )
+      /**
+       * Tells everyone who can see the conversation these messages' shared pin changed (`MessageUpserted`; the
+       * message carries `pinnedAt`). A pin for me only publishes nothing: my session gets the list from the RPC.
+       */
+      const tell = Effect.fnUntraced(function* (
+        conversationId: string,
+        messageIds: ReadonlyArray<string>,
+        actor: string,
+      ) {
+        if (messageIds.length === 0) return
+        const people = yield* conversations.participantPersons(conversationId as ConversationId)
+        // The Bot's owner may pin without being a participant: they see the change too.
+        const to =
+          actor.startsWith("p_") && !people.includes(actor as PersonId) ? [...people, actor as PersonId] : people
+        yield* publishPinned(sql, events, to, messageIds)
+      })
 
       const pin = Effect.fn("PinService.pin")(function* (
         actor: string,
@@ -169,7 +173,7 @@ export class PinService extends Context.Service<
           const removed = yield* sql`
             DELETE FROM message_pins WHERE message_id = ${messageId} AND member_id IS NOT DISTINCT FROM ${owner}::text
             RETURNING 1`.pipe(Effect.orDie)
-          if (removed.length > 0) yield* tell(conversationId, flow, owner, actor)
+          if (removed.length > 0 && owner === null) yield* tell(conversationId, [messageId], actor)
           return yield* done()
         }
 
@@ -203,8 +207,8 @@ export class PinService extends Context.Service<
           .pipe(Effect.catchTag("SqlError", Effect.die))
         if (!inserted) return yield* done()
 
-        yield* tell(conversationId, flow, owner, actor)
         if (forEveryone) {
+          yield* tell(conversationId, [messageId], actor)
           const [message] = yield* loadMessages(sql, [row]).pipe(Effect.orDie)
           const excerpt = (message!.content ? contentSummary(message!.content, row.body) : row.body).slice(
             0,
@@ -221,7 +225,8 @@ export class PinService extends Context.Service<
             const items: Array<InboxItem> = yield* inbox.create(
               people.map((personId) => ({
                 personId,
-                kind: "pin" as const,
+                kind: "mention" as const,
+                pin: true,
                 actorId: asMember(actor),
                 conversationId,
                 messageId,
@@ -247,13 +252,16 @@ export class PinService extends Context.Service<
       ) {
         const c = yield* access(me, conversationId)
         const shared = yield* mayPinShared(me, c)
-        const removed = yield* sql<{ memberId: string | null }>`
+        const removed = yield* sql<{ memberId: string | null; messageId: string }>`
           DELETE FROM message_pins
           WHERE conversation_id = ${conversationId} AND ${sameFlow(flow)}
             AND (member_id = ${me} OR (member_id IS NULL AND ${shared}))
-          RETURNING member_id`.pipe(Effect.orDie)
-        if (removed.some((r) => r.memberId === null)) yield* tell(conversationId, flow, null, me)
-        if (removed.some((r) => r.memberId !== null)) yield* tell(conversationId, flow, me, me)
+          RETURNING member_id, message_id`.pipe(Effect.orDie)
+        yield* tell(
+          conversationId,
+          removed.filter((r) => r.memberId === null).map((r) => r.messageId),
+          me,
+        )
       })
 
       return PinService.of({ pin, pinned, unpinAll })

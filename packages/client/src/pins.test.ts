@@ -11,6 +11,8 @@ import {
   pinChoice,
   pinnable,
   flowPinsOf,
+  inboxVerbKey,
+  pinsOutOfSync,
   withPins,
 } from "./pins.ts"
 import { pinNoticeExcerpt } from "./select.ts"
@@ -94,9 +96,98 @@ describe("pins", () => {
       flowPinsOf(store, general, null)!.map((p) => p.message.id),
       [other.id],
     )
-    // PinsChanged leaves the store as is: the session fetches the flow again.
-    const same = applyLive(store, { _tag: "PinsChanged", conversationId: m.conversationId, threadRootId: null }, ctx)
-    assert.strictEqual(same, store)
+  })
+
+  it("pinsOutOfSync: a live message whose pinnedAt disagrees with the loaded pins asks for a refetch", () => {
+    const db = new FakeDb(() => T0)
+    const general = roomOf(db, "g_team", "general")
+    const [m, other] = db.messages.get(general)!.filter((x) => x.kind === "text")
+    const base = loaded(db, general)
+    assert.isFalse(pinsOutOfSync(base, { ...m!, pinnedAt: T0 }), "flow not loaded: nothing to refetch")
+    const store = withPins(base, general, null, [pinOf(m!), pinOf(other!, true)])
+    assert.isFalse(pinsOutOfSync(store, { ...m!, pinnedAt: T0 }), "in sync")
+    assert.isFalse(pinsOutOfSync(store, { ...m!, pinnedAt: T0, body: "edited" }), "an edit alone is not news")
+    assert.isTrue(pinsOutOfSync(store, { ...m!, pinnedAt: null }), "unpinned by someone else")
+    assert.isTrue(pinsOutOfSync(store, { ...m!, pinnedAt: T0 + 1 }), "pinned again")
+    assert.isTrue(pinsOutOfSync(store, { ...other!, pinnedAt: T0 }), "pinned for everyone, held only for me")
+    assert.isFalse(pinsOutOfSync(store, { ...other!, pinnedAt: null }), "a pin for me only never shows on the message")
+    const third = db.messages.get(general)!.filter((x) => x.kind === "text")[2]!
+    assert.isTrue(pinsOutOfSync(store, { ...third, pinnedAt: T0 }), "newly pinned")
+    assert.isFalse(pinsOutOfSync(store, { ...third, pinnedAt: null }))
+    // Deleted: the session applies the live message first, which drops the pin, so nothing is left to refetch.
+    const gone = { ...m!, body: "", deletedAt: T0, pinnedAt: null }
+    const after = applyLive(store, { _tag: "MessageUpserted", message: gone }, { openConversationId: general })
+    assert.isFalse(pinsOutOfSync(after, gone))
+  })
+
+  it("isMessagePinned falls back to pinnedAt until the flow's pins load", () => {
+    const db = new FakeDb(() => T0)
+    const general = roomOf(db, "g_team", "general")
+    const m = db.messages.get(general)!.find((x) => x.kind === "text")!
+    const store = loaded(db, general)
+    assert.isTrue(isMessagePinned(store, { ...m, pinnedAt: T0 }))
+    assert.isFalse(isMessagePinned(store, { ...m, pinnedAt: null }))
+  })
+
+  it("an Inbox pin notification reads with inbox.pin, any other item with its kind", () => {
+    assert.strictEqual(inboxVerbKey({ kind: "mention", pin: true }), "inbox.pin")
+    assert.strictEqual(inboxVerbKey({ kind: "mention", pin: false }), "inbox.mention")
+  })
+
+  it("a pinned notice is never unread: not for a room, not for a followed thread", () => {
+    const db = new FakeDb(() => T0)
+    const design = roomOf(db, "g_team", "design")
+    const team = db.groupInfo("g_team")
+    const home = db
+      .homeRows()
+      .map((row) =>
+        row.type === "group" && row.group.id === "g_team" ? { ...row, unreadRooms: 0, mentioned: false } : row,
+      )
+    const store: Store = {
+      ...loaded(db, design),
+      home,
+      groups: { g_team: { ...team, rooms: team.rooms.map((r) => ({ ...r, unread: false, mentioned: false })) } },
+    }
+    const hassan = "p_hassan" as Message["authorId"]
+    const base = db.messages.get(design)![0]!
+    const notice = {
+      ...base,
+      id: "m_notice" as Message["id"],
+      seq: 9999,
+      authorId: hassan,
+      kind: "system" as const,
+      ref: "group-event",
+      body: JSON.stringify({ type: "pinned", actor: hassan, message: base.id, excerpt: "x" }),
+      threadRootId: null,
+      replyCount: 0,
+      reactions: [],
+      editedAt: null,
+      deletedAt: null,
+    }
+    const ctx = { openConversationId: null }
+    const row = (s: Store) =>
+      s.home.find((r) => r.type === "group" && r.group.id === "g_team") as { unreadRooms: number }
+    // A text message with the same shape does count: the notice is what is excluded.
+    const asText = applyLive(store, { _tag: "MessageUpserted", message: { ...notice, kind: "text", ref: null } }, ctx)
+    assert.strictEqual(row(asText).unreadRooms, 1)
+    const after = applyLive(store, { _tag: "MessageUpserted", message: notice }, ctx)
+    assert.strictEqual(row(after).unreadRooms, 0)
+    assert.isFalse(after.groups["g_team"]!.rooms.find((r) => r.room.conversationId === design)!.unread)
+
+    const root = { ...base, id: "m_root" as Message["id"], replyCount: 1, lastReplyAt: T0 }
+    const inThread = { ...notice, id: "m_notice2" as Message["id"], threadRootId: root.id }
+    const t = applyLive(
+      { ...store, messages: { [design]: [root] } },
+      { _tag: "MessageUpserted", message: inThread },
+      ctx,
+    )
+    assert.notStrictEqual(t.threadUnread[root.id], true)
+    const textReply = applyLive(
+      { ...store, messages: { [design]: [root] } },
+      { _tag: "MessageUpserted", message: { ...inThread, kind: "text", ref: null } },
+      ctx,
+    )
+    assert.strictEqual(textReply.threadUnread[root.id], true)
   })
 
   it("a thread's pins live apart from the main flow's", () => {

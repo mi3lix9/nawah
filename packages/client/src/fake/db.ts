@@ -483,6 +483,8 @@ export class FakeDb {
       editedAt: null,
       deletedAt: null,
       createdAt: input.createdAt ?? this.now(),
+      pinnedAt: null,
+      pinnedBy: null,
     }
     list.push(message)
     if (message.threadRootId) {
@@ -520,8 +522,12 @@ export class FakeDb {
   read(m: Message): Message {
     const quotedId = this.replyToIds.get(m.id)
     const q = quotedId ? this.find(quotedId) : null
+    // The shared pin only; a pin for me only never shows on the message.
+    const shared = this.pinList.find((p) => p.messageId === m.id && p.owner === null)
     return {
       ...m,
+      pinnedAt: shared?.pinnedAt ?? null,
+      pinnedBy: shared ? id<Message["authorId"]>(shared.pinnedBy) : null,
       ...(m.content ? { content: this.project(m.id, m.content) } : {}),
       ...(m.story ? { story: this.storyBook.project(m.story) } : {}),
       replyTo: q && {
@@ -649,7 +655,13 @@ export class FakeDb {
     }
   }
 
-  private addInbox(input: { kind: InboxItem["kind"]; actorId: string; message?: Message; approval?: Approval }) {
+  private addInbox(input: {
+    kind: InboxItem["kind"]
+    pin?: boolean
+    actorId: string
+    message?: Message
+    approval?: Approval
+  }) {
     const item: InboxItem = {
       id: id(this.nextId("i")),
       personId: id(this.meId),
@@ -660,6 +672,7 @@ export class FakeDb {
       approvalId: input.approval?.id ?? null,
       requestId: null,
       groupId: null,
+      pin: input.pin ?? false,
       preview: (input.message && messageText(input.message).slice(0, 140)) ?? input.approval?.summary ?? "",
       createdAt: this.now(),
       readAt: null,
@@ -1431,7 +1444,7 @@ export class FakeDb {
     if (!pinned) {
       if (at < 0) return this.pinned(flow.conversationId, flow.threadRootId)
       this.pinList.splice(at, 1)
-      this.emit({ _tag: "PinsChanged", ...this.flowIds(flow) })
+      if (owner === null) this.emit({ _tag: "MessageUpserted", message: m })
       return this.pinned(flow.conversationId, flow.threadRootId)
     }
     if (at >= 0) return this.pinned(flow.conversationId, flow.threadRootId)
@@ -1442,28 +1455,28 @@ export class FakeDb {
     ).length
     if (count >= MAX_PINS) throw new FakeError("Invalid", `A flow holds ${MAX_PINS} pins at most`)
     this.pinList.push({ messageId: m.id, ...flow, pinnedAt: this.now(), pinnedBy: by, owner })
-    if (forEveryone) this.pinNotice(m, by, notify && c.kind === "room")
-    this.emit({ _tag: "PinsChanged", ...this.flowIds(flow) })
+    if (forEveryone) {
+      this.emit({ _tag: "MessageUpserted", message: m })
+      this.pinNotice(m, by, notify && c.kind === "room")
+    }
     return this.pinned(flow.conversationId, flow.threadRootId)
   }
 
   unpinAll(conversationId: string, threadRootId: string | null) {
     const c = this.conversation(conversationId)
     const shared = this.mayPin(c)
-    const before = this.pinList.length
+    const freed: Array<string> = []
     for (let i = this.pinList.length - 1; i >= 0; i--) {
       const p = this.pinList[i]!
       if (p.conversationId !== conversationId || p.threadRootId !== threadRootId) continue
-      if (p.owner === this.meId || (p.owner === null && shared)) this.pinList.splice(i, 1)
+      if (p.owner === this.meId || (p.owner === null && shared)) {
+        this.pinList.splice(i, 1)
+        if (p.owner === null) freed.push(p.messageId)
+      }
     }
-    if (this.pinList.length !== before)
-      this.emit({ _tag: "PinsChanged", ...this.flowIds({ conversationId, threadRootId }) })
-  }
-
-  private flowIds(flow: { conversationId: string; threadRootId: string | null }) {
-    return {
-      conversationId: id<Message["conversationId"]>(flow.conversationId),
-      threadRootId: id<Message["threadRootId"]>(flow.threadRootId),
+    for (const messageId of freed) {
+      const m = this.find(messageId)
+      if (m) this.emit({ _tag: "MessageUpserted", message: m })
     }
   }
 
@@ -1488,7 +1501,7 @@ export class FakeDb {
       const root = this.find(m.threadRootId)
       if (root) this.emit({ _tag: "MessageUpserted", message: root })
     }
-    if (notify && by !== this.meId) this.addInbox({ kind: "pin", actorId: by, message: m })
+    if (notify && by !== this.meId) this.addInbox({ kind: "mention", pin: true, actorId: by, message: m })
   }
 
   // ---- writes ------------------------------------------------------------------
@@ -1667,14 +1680,11 @@ export class FakeDb {
     this.votes.delete(m.id)
     this.closedPolls.delete(m.id)
     this.marks.delete(m.id)
+    // Deleting a message unpins it, for everyone (before it is published, so it carries no pinnedAt).
+    for (let i = this.pinList.length - 1; i >= 0; i--)
+      if (this.pinList[i]!.messageId === m.id) this.pinList.splice(i, 1)
     this.replace({ ...m, body: "", content: null, deletedAt: this.now() })
     this.republishReplies(m.id)
-    // Deleting a message unpins it, for everyone.
-    const pins = this.pinList.filter((p) => p.messageId === m.id)
-    if (pins.length > 0) {
-      for (const p of pins) this.pinList.splice(this.pinList.indexOf(p), 1)
-      this.emit({ _tag: "PinsChanged", ...this.flowIds(pins[0]!) })
-    }
   }
 
   /** The message as a live poll or to-do list; anything else, or a deleted message, is Invalid. */
@@ -3025,6 +3035,7 @@ export class FakeDb {
       approvalId: null,
       requestId: request.id,
       groupId: id(team.id),
+      pin: false,
       preview: "Omar Haddad asks to use @atlas",
       createdAt: at(40 * MIN),
       readAt: null,
@@ -3067,6 +3078,7 @@ export class FakeDb {
       approvalId: null,
       requestId: null,
       groupId: id(team.id),
+      pin: false,
       preview: mention.body,
       createdAt: mention.createdAt,
       readAt: null,

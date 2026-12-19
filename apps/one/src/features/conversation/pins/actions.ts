@@ -16,7 +16,7 @@ const store =
   (session: Session, conversationId: string, threadRootId: string | null) => (pins: ReadonlyArray<PinnedMessage>) =>
     session.update((s) => withPins(s, conversationId, threadRootId, pins))
 
-/** Loads a flow's pins once it's on screen; PinsChanged keeps them fresh after that (session.ts). */
+/** Loads a flow's pins once it's on screen; live messages keep them fresh after that (session.ts). */
 export const usePins = (conversationId: string | null, threadRootId: string | null) => {
   const session = useSession()
   const { store: s } = useSessionState()

@@ -518,9 +518,9 @@ export class NawahRpcs extends RpcGroup.make(
   /**
    * Pins (`pinned`) or unpins a message in its own flow. `forEveryone` false pins it for me only, in a 1:1 Chat only
    * (Invalid elsewhere). A pin for everyone posts a "pinned" Group notice in that flow; with `notify`, in a room, each
-   * other member who can see it also gets a "pin" Inbox item. Unpinning posts nothing. Forbidden without the right
+   * other member who can see it also gets an Inbox item (kind "mention", `pin` true). Unpinning posts nothing. Forbidden without the right
    * (see PinnedMessage); Invalid for a message that can't be pinned or past MAX_PINS. Pinning a pinned message again,
-   * or unpinning one that isn't, does nothing. Returns the flow's pins as `messages.pinned`; pushes PinsChanged.
+   * or unpinning one that isn't, does nothing. Returns the flow's pins as `messages.pinned`; a shared change also pushes MessageUpserted of the message (its `pinnedAt`).
    */
   rpc(
     "messages.pin",
@@ -540,7 +540,7 @@ export class NawahRpcs extends RpcGroup.make(
   ),
   /**
    * Unpins every pin in a flow that I may remove: all shared ones when I have the right to pin there, and my own
-   * "for me only" ones. Pushes PinsChanged.
+   * "for me only" ones. Pushes MessageUpserted for each message that stopped being pinned for everyone.
    */
   rpc("messages.unpinAll", { conversationId: ConversationId, threadRootId: Schema.NullOr(MessageId) }, Schema.Void),
   rpc(

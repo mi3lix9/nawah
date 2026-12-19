@@ -17,7 +17,6 @@ import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupPermissions, inRoom } from "../permissions/GroupPermissions.ts"
 import { dedupe, now } from "../util.ts"
-import { publishPinsChanged, type DroppedPin } from "./pins.ts"
 import { publishMessage as publishTo } from "./publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
 
@@ -165,12 +164,10 @@ export class ThreadService extends Context.Service<
           Effect.orDie,
         )
         if (busy) return yield* new Invalid({ message: "A Bot is still working in this thread. Stop it first." })
-        let unpinned: ReadonlyArray<DroppedPin> = []
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              unpinned = yield* sql<DroppedPin>`
-                DELETE FROM message_pins WHERE thread_root_id = ${rootId} RETURNING conversation_id, thread_root_id, member_id`
+              // The replies' pins go with them (message_pins cascades from messages).
               // The replies' text must not live on in anyone's Inbox either. Reactions and thread_reads cascade.
               yield* sql`DELETE FROM inbox_items WHERE message_id IN (SELECT id FROM messages WHERE thread_root_id = ${rootId})`
               yield* sql`DELETE FROM messages WHERE thread_root_id = ${rootId}`
@@ -187,7 +184,6 @@ export class ThreadService extends Context.Service<
           )
           .pipe(Effect.orDie)
         const conversationId = row.conversationId as ConversationId
-        yield* publishPinsChanged(events, conversations.participantPersons, unpinned)
         yield* events.publish(yield* conversations.participantPersons(conversationId), {
           _tag: "ThreadDeleted",
           conversationId,

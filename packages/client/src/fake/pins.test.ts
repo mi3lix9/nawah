@@ -48,7 +48,7 @@ describe("FakeDb pins", () => {
     assert.deepStrictEqual(d.pinned(atlas, null), [])
   })
 
-  it("a shared pin posts a pinned notice in its flow and pushes PinsChanged; unpinning posts nothing", () => {
+  it("a shared pin posts a pinned notice in its flow and republishes the message with its pinnedAt; unpinning posts nothing", () => {
     const d = db()
     const general = room(d, "g_team", "general")
     const m = say(d, general, "Pin me")
@@ -60,13 +60,17 @@ describe("FakeDb pins", () => {
     assert.strictEqual(notice.kind, "system")
     assert.strictEqual(notice.ref, GROUP_EVENT_REF)
     assert.deepInclude(JSON.parse(notice.body), { type: "pinned", actor: "p_ali", message: m.id, excerpt: "Pin me" })
-    assert.isTrue(seen.some((e) => e._tag === "PinsChanged" && e.conversationId === general && e.threadRootId === null))
+    assert.isTrue(
+      seen.some((e) => e._tag === "MessageUpserted" && e.message.id === m.id && e.message.pinnedAt !== null),
+    )
+    assert.strictEqual(d.read(m).pinnedBy, "p_ali")
     // Pinning again does nothing.
     const count = d.messages.get(general)!.length
     d.pin(m.id, true, true, true)
     assert.strictEqual(d.messages.get(general)!.length, count)
     d.pin(m.id, false, true, false)
     assert.isFalse(d.pinned(general, null).some((p) => p.message.id === m.id))
+    assert.isNull(d.read(m).pinnedAt)
     assert.strictEqual(d.messages.get(general)!.length, count)
   })
 
@@ -90,6 +94,7 @@ describe("FakeDb pins", () => {
     const count = d.messages.get(chat)!.length
     const pins = d.pin(m.id, true, false, false)
     assert.isTrue(pins.find((p) => p.message.id === m.id)!.onlyForMe)
+    assert.isNull(d.read(m).pinnedAt, "a pin for me only never shows on the message")
     assert.strictEqual(d.messages.get(chat)!.length, count)
     const general = room(d, "g_team", "general")
     refuses(() => d.pin(say(d, general).id, true, false, false), "Invalid", /Chat/)
@@ -113,7 +118,8 @@ describe("FakeDb pins", () => {
     const seen = events(d)
     d.delete(m.id)
     assert.isFalse(d.pinned(general, null).some((p) => p.message.id === m.id))
-    assert.isTrue(seen.some((e) => e._tag === "PinsChanged"))
+    const last = seen.filter((e) => e._tag === "MessageUpserted" && e.message.id === m.id).at(-1)
+    assert.isTrue(last?._tag === "MessageUpserted" && last.message.deletedAt !== null && last.message.pinnedAt === null)
   })
 
   it("stops at MAX_PINS shared pins in a flow", () => {

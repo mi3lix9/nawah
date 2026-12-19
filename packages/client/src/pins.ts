@@ -1,6 +1,6 @@
 // Pinned messages (SPEC decision 15): each flow (a conversation's main flow, or one thread) has its own pins. Pure;
 // every app shares it. The server decides; these only hide or show a control.
-import type { Message, PinnedMessage } from "@nawah/contracts"
+import type { InboxItem, Message, PinnedMessage } from "@nawah/contracts"
 import { canIn } from "./permissions.ts"
 import type { PinFlow, Store } from "./store.ts"
 
@@ -21,7 +21,7 @@ export const flowPinsOf = (
   threadRootId: string | null,
 ): ReadonlyArray<PinnedMessage> | undefined => store.pins[pinFlowKey(conversationId, threadRootId)]?.pins
 
-/** Puts a flow's pins (from `messages.pinned`, `messages.pin` or a refetch after PinsChanged) in the store. */
+/** Puts a flow's pins (from `messages.pinned`, `messages.pin` or a refetch when a message's `pinnedAt` disagrees) in the store. */
 export const withPins = (
   store: Store,
   conversationId: string,
@@ -40,8 +40,22 @@ export const withPins = (
 })
 
 /** Whether the message is pinned in its flow, for me (shared, or my own). False while the flow's pins aren't loaded. */
-export const isMessagePinned = (store: Store, m: Message): boolean =>
-  flowPinsOf(store, m.conversationId, m.threadRootId)?.some((p) => p.message.id === m.id) ?? false
+export const isMessagePinned = (store: Store, m: Message): boolean => {
+  const pins = flowPinsOf(store, m.conversationId, m.threadRootId)
+  // Until the flow's pins load, the message itself says whether it is pinned for everyone.
+  return pins ? pins.some((p) => p.message.id === m.id) : m.pinnedAt !== null
+}
+
+/**
+ * Whether a live message says its flow's pins changed: the flow's pins are loaded, and its shared pin (`pinnedAt`)
+ * differs from what they hold. The session then fetches them again (`messages.pinned`). Pins for me only don't count.
+ */
+export const pinsOutOfSync = (store: Store, m: Message): boolean => {
+  const pins = flowPinsOf(store, m.conversationId, m.threadRootId)
+  if (!pins) return false
+  const shared = pins.find((p) => p.message.id === m.id && !p.onlyForMe)
+  return (shared?.pinnedAt ?? null) !== (m.deletedAt === null ? m.pinnedAt : null)
+}
 
 /** The pin of a message, if it has one I can see. */
 export const pinOf = (store: Store, m: Message): PinnedMessage | undefined =>
@@ -91,3 +105,7 @@ export const refreshPinned = (store: Store, message: Message): Store => {
 
 /** The capsule's pin after a click on `current`: the next older one, wrapping to the newest (Telegram). */
 export const nextPinIndex = (count: number, current: number): number => (count === 0 ? 0 : (current + 1) % count)
+
+/** The i18n key of an Inbox item's verb: a pin notification (kind "mention" with `pin`) reads "pinned a message". */
+export const inboxVerbKey = (item: Pick<InboxItem, "kind" | "pin">): string =>
+  item.pin ? "inbox.pin" : `inbox.${item.kind}`
