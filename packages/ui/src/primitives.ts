@@ -128,13 +128,16 @@ export const IconButton = <M>(
     )
     .children(Icon(h, o.icon, o.size ?? 20))
 
-/** A modal sheet: centered card on desktop; on mobile a bottom sheet, or a full screen with `full`. `open` comes from the Model. */
+/**
+ * A modal sheet: centered card on desktop; on mobile a bottom sheet, or a full screen with `full`. `open` comes from the
+ * Model. Escape and a click on the backdrop (`closedby="any"`) both arrive as `cancel`.
+ */
 export const Sheet = <M>(
   h: Html.H<M>,
   o: { readonly label: string; readonly open: boolean; readonly onCancel: M; readonly full?: boolean },
 ) =>
   h.dialog
-    .attr("aria-label", o.label)
+    .attrs({ "aria-label": o.label, closedby: "any" })
     .modal(o.open)
     .on("cancel", o.onCancel)
     .class(

@@ -1391,11 +1391,16 @@ export const Composer = (
         TooLong(h, draft),
         full
           ? // The full editor: a large panel over the page; the draft is the same one.
-            h.div.class("fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4").children(
+            h.div.class("fixed inset-0 z-40 flex items-center justify-center p-4").children(
+              // A click outside the panel collapses it back into the composer; the draft stays.
+              h.button
+                .attrs({ type: "button", tabindex: "-1", "aria-hidden": "true", "data-full-editor-scrim": "" })
+                .class("absolute inset-0 cursor-default bg-black/40")
+                .on("click", Message.ToggledFullEditor({ key: o.draftKey })),
               h.div
                 .attrs({ role: "dialog", "aria-modal": "true", "aria-label": t("writeMessage") })
                 .class(
-                  "flex w-full max-w-3xl flex-col rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
+                  "relative flex w-full max-w-3xl flex-col rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-[var(--shadow)]",
                 )
                 // In the dialog, so the overlay doesn't hide which message this replies to.
                 .children(outside, StartThreadStrip(h, model, o.draftKey), ReplyStrip(h, model, o.draftKey), form),
