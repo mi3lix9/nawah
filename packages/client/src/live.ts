@@ -274,6 +274,27 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
   }
 }
 
+/**
+ * Drops a Group I'm no longer in and everything cached of its rooms. Groups in common, mentions and search read
+ * `store.groups`, so it must not linger there.
+ */
+export const forgetGroup = (store: Store, groupId: string): Store => {
+  const rooms = new Set([
+    ...(store.groups[groupId]?.rooms.map((r) => r.room.conversationId as string) ?? []),
+    ...Object.values(store.conversations)
+      .filter((c) => c.conversation.groupId === groupId)
+      .map((c) => c.conversation.id as string),
+  ])
+  const { [groupId]: _gone, ...groups } = store.groups
+  return [...rooms].reduce(forgetConversation, {
+    ...store,
+    groups,
+    home: store.home.filter((row) =>
+      row.type === "group" ? row.group.id !== groupId : !rooms.has(row.conversation.id),
+    ),
+  })
+}
+
 /** Folds one server event into the store. Pure: no clocks, no ids. */
 export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Store => {
   switch (event._tag) {
@@ -306,11 +327,10 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
     case "HomeRowUpserted":
       return { ...store, home: upsertHomeRow(store.home, event.row) }
     case "HomeRowRemoved": {
-      const home = store.home.filter((row) =>
-        row.type === "group" ? row.group.id !== event.groupId : row.conversation.id !== event.conversationId,
-      )
+      if (event.groupId) return forgetGroup(store, event.groupId)
+      const home = store.home.filter((row) => row.type === "group" || row.conversation.id !== event.conversationId)
       // A room I lost (a role or an overwrite took `ViewRoom`): forget what was cached of it.
-      return event.conversationId === null || event.groupId !== null
+      return event.conversationId === null
         ? { ...store, home }
         : forgetConversation({ ...store, home }, event.conversationId)
     }
@@ -354,6 +374,9 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       }
     }
     case "MemberChanged": {
+      // I left or was removed: the Group goes from this device (its home row goes with HomeRowRemoved).
+      if (event.removed && sameId(event.member.memberId, store.me?.person.id))
+        return forgetGroup(store, event.member.groupId)
       const view = store.groups[event.member.groupId]
       if (!view) return store
       const others = view.members.filter((m) => m.memberId !== event.member.memberId)

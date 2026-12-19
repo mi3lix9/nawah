@@ -101,6 +101,58 @@ describe("applyLive", () => {
     }),
   )
 
+  it.effect("leaving or being removed forgets the Group and its rooms, so it isn't in common or searchable", () =>
+    Effect.sync(() => {
+      const start = teamStore().store
+      const view = start.groups["g_team"]!
+      const design = roomConv(start, "design")
+      const root = msg({ conversationId: design as never, authorId: "p_sara" as never, replyCount: 1 })
+      const reply = msg({ conversationId: design as never, authorId: "p_sara" as never, threadRootId: root.id })
+      const item = { id: "i_1", conversationId: design, kind: "mention" } as unknown as Store["inbox"][number]
+      const loaded: Store = {
+        ...start,
+        conversations: {
+          [design]: { conversation: { id: design, groupId: "g_team" }, members: {}, lastReadSeq: 0, receipts: [] },
+        } as never,
+        messages: { [design]: [root] },
+        threads: { [root.id]: [reply] },
+        threadSubscribed: { [root.id]: true },
+        inbox: [item],
+      }
+      const removed = applyLive(
+        loaded,
+        {
+          _tag: "MemberChanged",
+          member: { groupId: view.group.id, memberId: "p_ali" as never, role: "member", joinedAt: T0, roleIds: [] },
+          removed: true,
+        },
+        none,
+      )
+      const left = applyLive(loaded, { _tag: "HomeRowRemoved", conversationId: null, groupId: view.group.id }, none)
+      for (const s of [removed, left]) {
+        assert.isUndefined(s.groups["g_team"])
+        assert.isUndefined(s.conversations[design])
+        assert.isUndefined(s.messages[design])
+        assert.isUndefined(s.threads[root.id])
+        assert.isUndefined(s.threadSubscribed[root.id])
+        assert.deepStrictEqual(s.inbox, [])
+        assert.notOk(s.home.some((r) => r.type === "group" && r.group.id === "g_team"))
+      }
+      // Someone else leaving only drops them from the member list.
+      const other = applyLive(
+        loaded,
+        {
+          _tag: "MemberChanged",
+          member: { groupId: view.group.id, memberId: "p_sara" as never, role: "member", joinedAt: T0, roleIds: [] },
+          removed: true,
+        },
+        none,
+      )
+      assert.ok(other.groups["g_team"])
+      assert.ok(other.messages[design])
+    }),
+  )
+
   it.effect("GroupChanged updates the Home row even when the Group view is not loaded", () =>
     Effect.sync(() => {
       let { store, db } = teamStore()
@@ -556,7 +608,7 @@ describe("applyLive", () => {
         conversations: {
           [design]: {
             conversation: {} as never,
-            members: { people: [], bots: [], guests: [] },
+            members: { people: [], bots: [], guests: [], former: [] },
             lastReadSeq: 50,
             receipts: [],
           },
@@ -640,7 +692,12 @@ describe("ReceiptChanged", () => {
     ({
       ...emptyStore,
       conversations: {
-        c1: { conversation: { id: "c1" }, members: { people: [], bots: [], guests: [] }, lastReadSeq: 0, receipts },
+        c1: {
+          conversation: { id: "c1" },
+          members: { people: [], bots: [], guests: [], former: [] },
+          lastReadSeq: 0,
+          receipts,
+        },
       },
     }) as unknown as Store
   const changed = (receipt: { memberId: string; deliveredSeq: number; readSeq: number }) =>

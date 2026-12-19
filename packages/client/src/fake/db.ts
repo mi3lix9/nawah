@@ -285,6 +285,10 @@ export class FakeDb {
       guests: [...new Set((this.messages.get(conversationId) ?? []).map((m) => m.authorId as string))]
         .filter((m) => this.bots.has(m) && !ids.includes(m))
         .map((m) => this.botWithStatus(m)),
+      // People who wrote here and have since left or been removed.
+      former: [...new Set((this.messages.get(conversationId) ?? []).map((m) => m.authorId as string))]
+        .filter((m) => m.startsWith("p_") && !ids.includes(m) && this.people.has(m))
+        .map((m) => this.personWithStatus(m)),
     }
   }
 
@@ -1277,6 +1281,7 @@ export class FakeDb {
       people: ids.filter((m) => m.startsWith("p_")).map((m) => this.personWithStatus(m)),
       bots: ids.filter((m) => this.bots.has(m)).map((m) => this.botWithStatus(m)),
       guests: [],
+      former: [],
     }
   }
 

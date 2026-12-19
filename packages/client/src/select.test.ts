@@ -53,7 +53,7 @@ describe("homeRowPreview", () => {
     ({
       type: "conversation",
       conversation: { id: "c1", kind },
-      members: { people: [{ person: { id: "p_b", displayName: "Badr Hamad" } }], bots: [], guests: [] },
+      members: { people: [{ person: { id: "p_b", displayName: "Badr Hamad" } }], bots: [], guests: [], former: [] },
       lastMessage: lastMessage && { deletedAt: null, streaming: false, ...lastMessage },
     }) as unknown as HomeRow
   const store = { ...emptyStore, me }
@@ -110,13 +110,34 @@ describe("guest Bots", () => {
   const store = {
     ...emptyStore,
     conversations: {
-      c1: { members: { people: [], bots: [atlas], guests: [helper, bot("b_atlas", "atlas", "Old Atlas")] } },
+      c1: {
+        members: { people: [], bots: [atlas], guests: [helper, bot("b_atlas", "atlas", "Old Atlas")], former: [] },
+      },
     },
   } as unknown as Store
   it("directory shows a guest Bot's name; a member copy wins", () => {
     const dir = directory(store)
     assert.strictEqual(dir.get("b_helper")?.name, "Helper")
     assert.strictEqual(dir.get("b_atlas")?.name, "Atlas")
+  })
+  it("directory names people who wrote and then left, instead of Someone; a member copy wins", () => {
+    const p = (id: string, displayName: string) =>
+      ({ person: { id, handle: id, displayName, avatarColor: "#000", photoUpdatedAt: null }, status: {} }) as never
+    const dir = directory({
+      ...emptyStore,
+      conversations: {
+        c1: {
+          members: {
+            people: [p("p_sara", "Sara")],
+            bots: [],
+            guests: [],
+            former: [p("p_huda", "Huda"), p("p_sara", "Old Sara")],
+          },
+        },
+      },
+    } as unknown as Store)
+    assert.strictEqual(dir.get("p_huda")?.name, "Huda")
+    assert.strictEqual(dir.get("p_sara")?.name, "Sara")
   })
   it("mention picker lists members, then guest Bots not already listed, marked guest", () => {
     const list = mentionCandidates([botWho(atlas)], "", null, [botWho(atlas), botWho(helper)])
@@ -134,7 +155,7 @@ describe("unknownBotAuthor", () => {
   const bot = (id: string) => ({ bot: { id, handle: id, displayName: id, photoUpdatedAt: null }, status: {} }) as never
   const store = {
     ...emptyStore,
-    conversations: { c1: { members: { people: [], bots: [bot("b_member")], guests: [bot("b_guest")] } } },
+    conversations: { c1: { members: { people: [], bots: [bot("b_member")], guests: [bot("b_guest")], former: [] } } },
   } as unknown as Store
   const upsert = (conversationId: string, authorId: string) =>
     ({ _tag: "MessageUpserted", message: { conversationId, authorId } }) as never

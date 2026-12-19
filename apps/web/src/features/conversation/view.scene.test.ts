@@ -69,7 +69,7 @@ const open = (ui: Partial<Model["ui"]>): Model => {
             botId: null,
             createdAt: 0,
           },
-          members: { people: [ali], bots: [], guests: [] },
+          members: { people: [ali], bots: [], guests: [], former: [] },
           lastReadSeq: 1,
           receipts: [],
         } as never,
@@ -247,7 +247,7 @@ describe("bubbles", () => {
       ...base,
       store: {
         ...base.store,
-        conversations: { c1: { ...c1, members: { people: [ali, sara], bots: [], guests: [] } } },
+        conversations: { c1: { ...c1, members: { people: [ali, sara], bots: [], guests: [], former: [] } } },
         messages: { c1: list },
       },
     }
@@ -399,7 +399,7 @@ describe("read receipts (WhatsApp/Telegram)", () => {
           c1: {
             ...c1,
             conversation: { ...c1.conversation, kind: o.kind ?? "chat" },
-            members: { people: [ali, ...people], bots: [], guests: [] },
+            members: { people: [ali, ...people], bots: [], guests: [], former: [] },
             receipts: o.receipts ?? [],
           } as never,
         },
@@ -537,7 +537,7 @@ describe("reply to a message", () => {
       ...base,
       store: {
         ...base.store,
-        conversations: { c1: { ...c1, members: { people: [ali, sara], bots: [], guests: [] } } },
+        conversations: { c1: { ...c1, members: { people: [ali, sara], bots: [], guests: [], former: [] } } },
         messages: { c1: list },
       },
     }
@@ -666,7 +666,7 @@ describe("someone is writing", () => {
       ...base,
       store: {
         ...base.store,
-        conversations: { c1: { ...c1, members: { people: [ali, sara], bots: [], guests: [] } } as never },
+        conversations: { c1: { ...c1, members: { people: [ali, sara], bots: [], guests: [], former: [] } } as never },
         typing: { c1: Object.fromEntries(ids.map((id) => [id, 1])) },
       },
     }

@@ -11,6 +11,8 @@ export const useAppRoute = (): AppRoute => parseRoute(usePathname())
 
 /** Goes to `href`: pushes a screen on native, changes the page on the web. */
 export const navigate = (href: string) => router.push(href)
+/** Back to the chat list in place of this screen (a Group I'm no longer in). */
+export const goHome = () => void router.replace(homeHref)
 export const back = () => (router.canGoBack() ? router.back() : void router.replace(homeHref))
 
 /** Opens a thread: the side panel on the web, a pushed screen on native. */

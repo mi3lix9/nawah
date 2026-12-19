@@ -17,7 +17,7 @@ import { type ConversationMembers, isBotMember } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
 import { Link } from "one"
 import { type ReactNode, useEffect, useRef, useState } from "react"
-import { homeHref, navigate, roomHref } from "../../app/nav.ts"
+import { goHome, navigate, roomHref } from "../../app/nav.ts"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
@@ -497,7 +497,7 @@ const Members = ({
     openSheet(null)
     session
       .call("groups.leave", { groupId: view.group.id as never })
-      .then(() => navigate(homeHref))
+      .then(goHome)
       .catch((e: Error) => toast(e.message))
   }
   return (

@@ -23,7 +23,7 @@ const chatWith = (p: PersonWithStatus, at: number) =>
   ({
     type: "conversation",
     conversation: { id: `c_${p.person.id}`, kind: "chat", groupId: null, name: null },
-    members: { people: [p], bots: [], guests: [] },
+    members: { people: [p], bots: [], guests: [], former: [] },
     lastMessage: { createdAt: at },
     unread: false,
     mentioned: false,
@@ -47,7 +47,7 @@ const open = (home = people.map((p, i) => chatWith(p, 1000 + i))): Model => {
         {
           type: "conversation",
           conversation: { id: "c_bot", kind: "bot-chat", groupId: null, name: null },
-          members: { people: [person("p_zed", "Zed")], bots: [], guests: [] },
+          members: { people: [person("p_zed", "Zed")], bots: [], guests: [], former: [] },
           lastMessage: { createdAt: 9999 },
           unread: false,
           mentioned: false,

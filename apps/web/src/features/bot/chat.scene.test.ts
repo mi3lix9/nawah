@@ -102,7 +102,7 @@ const world = (
       conversations: {
         c_bot: {
           conversation: { id: "c_bot", kind: "bot-chat", roomId: null, groupId: null, botId: "b_atlas", title: null },
-          members: { people: [ali], bots: [atlas], guests: [] },
+          members: { people: [ali], bots: [atlas], guests: [], former: [] },
           lastReadSeq: 9,
         } as never,
       },

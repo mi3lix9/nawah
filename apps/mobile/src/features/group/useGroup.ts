@@ -1,6 +1,6 @@
 import type { GroupView } from "@nawah/client"
 import { router, useFocusEffect } from "expo-router"
-import { useCallback } from "react"
+import { useCallback, useEffect, useRef } from "react"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
 import { toast } from "../../components/toast.tsx"
 
@@ -24,5 +24,15 @@ export const useGroup = (groupId: string): GroupView | undefined => {
       })
     }, [session, groupId, connection]),
   )
+  // I left or was removed (the store forgot the Group): its screens close, as Telegram's do.
+  const present = store.groups[groupId] !== undefined
+  const seen = useRef<string | null>(null)
+  useEffect(() => {
+    if (present) seen.current = groupId
+    else if (seen.current === groupId) {
+      seen.current = null
+      router.dismissTo("/")
+    }
+  }, [groupId, present])
   return store.groups[groupId]
 }

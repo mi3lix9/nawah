@@ -81,7 +81,7 @@ const signedInAs = (me: PersonWithStatus): Model => {
             botId: null,
             createdAt: 0,
           },
-          members: { people: [hussein, ali], bots: [bot], guests: [] },
+          members: { people: [hussein, ali], bots: [bot], guests: [], former: [] },
           lastReadSeq: 1,
         } as never,
       },

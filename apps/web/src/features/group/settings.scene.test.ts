@@ -75,7 +75,7 @@ const family = (
       conversations: {
         c1: {
           conversation: { id: "c1", kind: "room", roomId: "r1", groupId: "g1", botId: null, createdAt: 0 },
-          members: { people: [ali, mama], bots: [], guests: [] },
+          members: { people: [ali, mama], bots: [], guests: [], former: [] },
           lastReadSeq: 0,
         } as never,
       },
@@ -92,7 +92,7 @@ const settings = (o: Parameters<typeof family>[0] = {}) =>
         _tag: "GroupSettings",
         groupId: "g1",
         name: "Family",
-        members: { people: [mama, ali], bots: [], guests: [] },
+        members: { people: [mama, ali], bots: [], guests: [], former: [] },
         error: null,
       },
       ...o.ui,
@@ -143,7 +143,7 @@ describe("one-room Group", () => {
         s.expect(dialog).toExist()
         s.resolve(
           C.LoadMembers,
-          Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [], guests: [] } }),
+          Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [], guests: [], former: [] } }),
         )
       }),
   )
@@ -159,7 +159,7 @@ describe("one-room Group", () => {
       s.expect(dialog).toExist()
       s.resolve(
         C.LoadMembers,
-        Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [], guests: [] } }),
+        Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [], guests: [], former: [] } }),
       )
       s.expect(HtmlLocator.role("listitem", { name: /Mama/ })).toHaveText(/Owner/)
       s.click(tab("Rooms"))
@@ -535,7 +535,7 @@ describe("rooms and sections in Group settings", () => {
         .expectExact(C.LoadMembers)
         .resolve(
           C.LoadMembers,
-          Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [], guests: [] } }),
+          Message.LoadedMembers({ groupId: "g1", members: { people: [mama, ali], bots: [], guests: [], former: [] } }),
         )
       s.expect(dialog).toExist()
     }),

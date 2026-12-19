@@ -26,6 +26,9 @@ export const ConversationMembers = Schema.Struct({
   /** Bots that answered here as guests (not members), so their replies show a name and photo. */
   // A server from before guest mode sends no key: none, so its rows still decode.
   guests: Schema.Array(BotWithStatus).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /** People who wrote here and have since left or been removed, so their messages keep their name and photo. */
+  // A server from before this sends no key: none, so its rows still decode.
+  former: Schema.Array(PersonWithStatus).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 })
 export type ConversationMembers = typeof ConversationMembers.Type
 
