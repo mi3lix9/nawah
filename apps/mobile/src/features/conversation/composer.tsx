@@ -4,6 +4,7 @@ import {
   applyMention,
   botWho,
   directory,
+  contactIds,
   mentionCandidates,
   mentionQuery,
   overLimit,
@@ -119,7 +120,13 @@ export const Composer = (p: {
     return () => clearTimeout(timer)
   }, [guestKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const candidates = q
-    ? mentionCandidates(members, q.query, store.me?.person.id ?? null, guests.key === guestKey ? guests.bots : [])
+    ? mentionCandidates(
+        members,
+        q.query,
+        store.me?.person.id ?? null,
+        guests.key === guestKey ? guests.bots : [],
+        contactIds(store),
+      )
     : []
 
   const submit = () => {

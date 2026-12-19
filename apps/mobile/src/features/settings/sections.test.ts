@@ -9,7 +9,7 @@ describe("the Settings list", () => {
       ["You", ["Status"]],
       ["App", ["Chat", "Language"]],
       ["Bots", ["My computers", "My Bots"]],
-      ["Account", ["Security"]],
+      ["Account", ["Contacts", "Privacy and Security"]],
     ])
   })
 

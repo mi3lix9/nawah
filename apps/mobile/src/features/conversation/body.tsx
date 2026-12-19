@@ -1,6 +1,8 @@
 // The message list and composer of a conversation or a thread. The Room screen renders
 // `ConversationBody` too, under its own header.
 import {
+  blockedPartner,
+  shownName,
   approvalClosed,
   canDeleteAll,
   copyText,
@@ -55,6 +57,7 @@ import { toast } from "../../components/toast.tsx"
 import { Avatar, Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
+import { askUnblock } from "../privacy/ask.ts"
 import { type Editing, Composer } from "./composer.tsx"
 import { threadHref, useActions, useConversation, useThread } from "./hooks.ts"
 import { forwardRequest, selectionStore, usePending, useSelection } from "./local.ts"
@@ -550,6 +553,35 @@ const Floating = ({ children, onHeight }: { children: ReactNode; onHeight: (h: n
   </View>
 )
 
+/** In a Chat with someone I blocked, the composer gives way to this (web BlockedBar, Telegram). */
+const BlockedBar = ({ personId, name }: { personId: string; name: string }) => {
+  const c = useColors()
+  const session = useSession()
+  return (
+    <View style={[bar.box, { backgroundColor: c.bg, borderColor: c.rule }]}>
+      <Text style={[bar.text, { color: c.muted }]}>{t("blocked.you")}</Text>
+      <Pressable accessibilityRole="button" hitSlop={8} onPress={() => askUnblock(session, personId, name)}>
+        <Text style={[bar.text, bar.action, { color: c.accent }]}>{t("blocked.unblock")}</Text>
+      </Pressable>
+    </View>
+  )
+}
+
+const bar = StyleSheet.create({
+  box: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+    margin: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  text: { fontSize: 14 },
+  action: { fontWeight: "600" },
+})
 export const NotFound = () => {
   const c = useColors()
   return (
@@ -662,6 +694,7 @@ export const ConversationBody = ({
     now: Date.now(),
   })
   const bot = conv.view.conversation.kind === "bot-chat" ? conv.view.members.bots[0] : undefined
+  const blockedWith = blockedPartner(store, conv.view.conversation.kind, conv.view.members.people)
   const faces = latestReadFaces(store, conversationId)
   return (
     <KeyboardFrame>
@@ -693,6 +726,8 @@ export const ConversationBody = ({
           <SelectionBar where={conversationId} messages={shown.filter((m) => select.selected!.includes(m.id))} />
         ) : !composer ? (
           footer
+        ) : blockedWith ? (
+          <BlockedBar personId={blockedWith.person.id} name={shownName(blockedWith.person)} />
         ) : (
           <>
             <Composer

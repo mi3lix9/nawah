@@ -1,4 +1,4 @@
-import { botDot, botStateWords, type GroupView, presenceOf, presenceWords, type Store } from "@nawah/client"
+import { botDot, botStateWords, type GroupView, presenceOf, shownName, statusWords, type Store } from "@nawah/client"
 import type { ConversationMembers, GroupRole } from "@nawah/contracts"
 import { router } from "expo-router"
 import { useState } from "react"
@@ -114,8 +114,8 @@ export const MembersTab = ({
                       dot={presence}
                     />
                   }
-                  name={p.person.displayName}
-                  sub={`@${p.person.handle} · ${presenceWords(presence)}`}
+                  name={shownName(p.person)}
+                  sub={`@${p.person.handle} · ${statusWords(store, p, Date.now())}`}
                   role={roleOf(p.person.id)}
                 />
               </Animated.View>

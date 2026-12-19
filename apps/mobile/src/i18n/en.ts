@@ -292,4 +292,11 @@ export const mobileEn = {
   "voice.slideCancel": "Slide to cancel",
   "voice.hold": "Hold the mic to record",
   "voice.denied": "Nawah can't use the microphone. Allow it in the phone's settings.",
+  "person.title": "Profile",
+  "person.gone": "This person is no longer here.",
+  "person.message": "Message",
+  "person.copy": "Copy",
+  "person.username": "Username",
+  "person.status": "Status",
+  "person.joined": "Joined",
 } as const
