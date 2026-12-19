@@ -199,6 +199,21 @@ it.layer(TestApp, { timeout: 120_000 })("Privacy", (it) => {
     }),
   )
 
+  it.effect("unhiding my own last seen pushes other people's exact last seen to me", () =>
+    Effect.gen(function* () {
+      const conversations = yield* ConversationService
+      const [ann, ben] = yield* folks("ann", "ben")
+      yield* conversations.openChat(ann.id, ben.id)
+      yield* setPresence(ann, "offline", 1000)
+      yield* setRule(ben, "lastSeen", rule("nobody"))
+      const seen = yield* listen(ben.id)
+      yield* setRule(ben, "lastSeen", rule("everybody"))
+      yield* flush
+      const mine = seen.filter((e) => e._tag === "PresenceChanged" && e.memberId === asMember(ann.id))
+      expect(mine.at(-1)).toMatchObject({ presence: "offline", lastSeen: { at: 1000 } })
+    }),
+  )
+
   it.effect("a presence change reaches each group once: the exact view and the rounded one", () =>
     Effect.gen(function* () {
       const conversations = yield* ConversationService
