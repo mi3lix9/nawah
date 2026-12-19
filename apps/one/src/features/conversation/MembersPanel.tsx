@@ -45,7 +45,7 @@ type MemberRow =
   | { readonly kind: "person"; readonly p: PersonWithStatus; readonly role: GroupRole; readonly presence: Presence }
   | { readonly kind: "bot"; readonly b: BotWithStatus }
 type Section = {
-  readonly key: "admins" | "online" | "away" | "offline" | "bots" | `role:${string}`
+  readonly key: "owner" | "admins" | "online" | "away" | "offline" | "bots" | `role:${string}`
   /** A hoisted role's block: its name (the other keys have their own words). */
   readonly title?: string
   readonly rows: ReadonlyArray<MemberRow>
@@ -57,8 +57,9 @@ const roomOf = (store: Store, conversationId: string) => {
 }
 
 /**
- * Discord's grouping by real presence: owner and admins who are here, then everyone else as Online (Do not disturb
- * included: they are at their desk), Away and Offline, then Bots. Empty sections are left out; names sort within one.
+ * Discord's grouping, by role then presence: among those who are here, the owner, the admins, then each role shown
+ * separately (highest first, under a member's highest one); everyone else as Online (Do not disturb included: they
+ * are at their desk), Away and Offline, then Bots. Empty sections are left out; names sort within one.
  */
 const memberSections = (store: Store, conversationId: string): ReadonlyArray<Section> => {
   const view = store.conversations[conversationId]
@@ -74,24 +75,25 @@ const memberSections = (store: Store, conversationId: string): ReadonlyArray<Sec
       presence: presenceOf(store, p),
     }))
     .sort((a, b) => byName(shownName(a.p.person), shownName(b.p.person)))
-  // Roles shown separately get their own blocks (Discord); without any, owner and admins who are here lead.
+  const here = people.filter((r) => r.presence !== "offline")
   const groupId = view.conversation.groupId
   const hoisted = groupId
     ? hoistedBlocks(
         rolesOf(store, groupId),
-        people
-          .filter((r) => r.presence !== "offline")
+        here
+          .filter((r) => r.role === "member")
           .map((r) => ({ row: r, roleIds: roles.find((m) => sameId(m.memberId, r.p.person.id))?.roleIds ?? [] })),
       ).blocks
     : []
-  const lead: Array<Section> =
-    hoisted.length > 0
-      ? hoisted.map((b) => ({
-          key: `role:${b.role.id}` as const,
-          title: b.role.name,
-          rows: b.members.map((m) => m.row),
-        }))
-      : [{ key: "admins", rows: people.filter((r) => r.presence !== "offline" && r.role !== "member") }]
+  const lead: Array<Section> = [
+    { key: "owner", rows: here.filter((r) => r.role === "owner") },
+    { key: "admins", rows: here.filter((r) => r.role === "admin") },
+    ...hoisted.map((b) => ({
+      key: `role:${b.role.id}` as const,
+      title: b.role.name,
+      rows: b.members.map((m) => m.row),
+    })),
+  ]
   const placed = new Set(lead.flatMap((x) => x.rows))
   const rest = people.filter((r) => !placed.has(r))
   const sections: Array<Section> = [
