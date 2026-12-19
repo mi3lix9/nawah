@@ -3,7 +3,8 @@ import { Approval, BotStatus, TodoItem, TurnStep } from "./bot.ts"
 import { HomeRow, ReadMarker, Receipt } from "./conversation.ts"
 import { FolderState } from "./folders.ts"
 import { Group, GroupMember, Room, Section } from "./group.ts"
-import { BotId, ConversationId, GroupId, MemberId, MessageId, TurnId } from "./ids.ts"
+import { ChannelLink, ChannelRow, FeedPrefs } from "./channel.ts"
+import { BotId, ChannelId, ConversationId, GroupId, MemberId, MessageId, TurnId } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
 import { Message } from "./message.ts"
 import { CustomStatus, LastSeen, Person, Presence } from "./person.ts"
@@ -40,6 +41,8 @@ export const LiveEvent = Schema.Union([
     group: Group,
     sections: Schema.Array(Section),
     rooms: Schema.Array(Room),
+    /** Channels linked into the Group, shown with its rooms. Older servers send no key. */
+    channelLinks: Schema.Array(ChannelLink).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   }),
   Schema.TaggedStruct("MemberChanged", { member: GroupMember, removed: Schema.Boolean }),
   Schema.TaggedStruct("PresenceChanged", {
@@ -77,5 +80,10 @@ export const LiveEvent = Schema.Union([
   Schema.TaggedStruct("InboxCreated", { item: InboxItem }),
   /** My folders or pins changed (sent to my own sessions), whole. */
   Schema.TaggedStruct("FoldersChanged", { state: FolderState }),
+  /** A channel appeared in, or changed on, my lists (joined, new post, settings, my membership, a link I can read). */
+  Schema.TaggedStruct("ChannelUpserted", { row: ChannelRow }),
+  /** I left, was removed, or the channel was deleted. */
+  Schema.TaggedStruct("ChannelRemoved", { channelId: ChannelId }),
+  Schema.TaggedStruct("FeedPrefsChanged", { prefs: FeedPrefs }),
 ])
 export type LiveEvent = typeof LiveEvent.Type

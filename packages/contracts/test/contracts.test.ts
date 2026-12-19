@@ -1,6 +1,12 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 import {
+  Conversation,
+  DEFAULT_FEED_PREFS,
+  FeedPrefs,
+  FolderDraft,
+  showsInChats,
+  showsInFeed,
   BeforeSeq,
   RoomName,
   RoomTopic,
@@ -297,6 +303,52 @@ describe("contracts", () => {
     })
     expect(msg.content).toBeNull()
     expect(msg.tags).toEqual([])
+    expect(msg.channelId).toBeNull()
+    expect(msg.signature).toBeNull()
+    expect(msg.views).toBeNull()
+  })
+
+  it("decodes payloads from servers older than channels", () => {
+    const conv = Schema.decodeUnknownSync(Conversation)({
+      id: "c_1",
+      kind: "chat",
+      roomId: null,
+      groupId: null,
+      botId: null,
+      createdAt: 1,
+    })
+    expect(conv.channelId).toBeNull()
+    const folder = Schema.decodeUnknownSync(FolderDraft)({
+      name: "Work",
+      emoji: null,
+      types: { contacts: true, nonContacts: false, groups: true, bots: false },
+      include: [],
+      exclude: [],
+      excludeRead: false,
+      excludeMuted: false,
+      pinned: [],
+    })
+    expect(folder.types.channels).toBe(false)
+    expect(folder.channels).toEqual([])
+    const changed = Schema.decodeUnknownSync(LiveEvent)({
+      _tag: "GroupChanged",
+      group: { id: "g_1", name: "G", ownerId: "p_1", photoUpdatedAt: null, createdAt: 1 },
+      sections: [],
+      rooms: [],
+    })
+    expect(changed._tag === "GroupChanged" && changed.channelLinks).toEqual([])
+  })
+
+  it("feed prefs default: Feed tab after the first channel, ask on join with Feed preselected", () => {
+    expect(Schema.decodeUnknownSync(FeedPrefs)(DEFAULT_FEED_PREFS)).toEqual({
+      tab: "auto",
+      defaultShowIn: "feed",
+      askOnJoin: true,
+      view: "posts",
+      markReadOnScroll: true,
+    })
+    expect(showsInChats("both") && showsInFeed("both")).toBe(true)
+    expect(showsInChats("feed")).toBe(false)
   })
 
   it("decodes a Room from a server older than room kinds as a chat room with no tags", () => {

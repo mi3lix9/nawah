@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect"
 import { Content } from "./content.ts"
 import { MAX_POST_TAGS } from "./group.ts"
-import { ConversationId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
+import { ChannelId, ConversationId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
 
 export const MAX_BODY = 8000
 
@@ -82,6 +82,15 @@ export const Message = Schema.Struct({
   threadTitle: Schema.NullOr(ThreadTitle),
   /** A forum Post's tags (ids of its room's `tags`); empty elsewhere and from older servers. */
   tags: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /**
+   * Set on a channel's posts (root messages of its conversation). Its readers see the channel as the author: when the
+   * post is unsigned, `authorId` is the channel id for everyone but the channel's admins.
+   */
+  channelId: Schema.NullOr(ChannelId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** A signed channel post's author name ("Ali"); null when unsigned, elsewhere, and from older servers. */
+  signature: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** A channel post's views: distinct people whose read mark passed it. Null elsewhere and from older servers. */
+  views: Schema.NullOr(Schema.Number).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** For a thread root: when the thread was closed and by whom; null while it is open. */
   threadClosedAt: Schema.NullOr(Millis),
   threadClosedBy: Schema.NullOr(MemberId),

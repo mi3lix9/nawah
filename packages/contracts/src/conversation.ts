@@ -2,12 +2,13 @@ import { Effect, Schema } from "effect"
 import { BotWithStatus } from "./bot.ts"
 import { MutedUntil } from "./folders.ts"
 import { Group } from "./group.ts"
-import { BotId, ConversationId, GroupId, MemberId, Millis, RoomId } from "./ids.ts"
+import { BotId, ChannelId, ConversationId, GroupId, MemberId, Millis, RoomId } from "./ids.ts"
 import { Message } from "./message.ts"
 import { PersonWithStatus } from "./person.ts"
 
 /** Group chats are gone: a Group with one room covers that case (migration 0007). */
-export const ConversationKind = Schema.Literals(["chat", "room", "bot-chat"])
+/** `channel`: a Channel's posts and their comment threads (see channel.ts). */
+export const ConversationKind = Schema.Literals(["chat", "room", "bot-chat", "channel"])
 export type ConversationKind = typeof ConversationKind.Type
 
 export const Conversation = Schema.Struct({
@@ -16,6 +17,8 @@ export const Conversation = Schema.Struct({
   roomId: Schema.NullOr(RoomId),
   groupId: Schema.NullOr(GroupId),
   botId: Schema.NullOr(BotId),
+  /** Set on kind "channel"; older servers send no key. */
+  channelId: Schema.NullOr(ChannelId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   createdAt: Millis,
 })
 export type Conversation = typeof Conversation.Type
