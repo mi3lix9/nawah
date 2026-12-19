@@ -19,7 +19,7 @@
   },
   "type": "module",
   "scripts": {
-    "dev": "turbo run dev --filter=@nawah/server --filter=@nawah/web",
+    "dev": "turbo run dev --filter=@nawah/server --filter=@nawah/one",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",

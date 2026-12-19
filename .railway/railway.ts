@@ -1,4 +1,4 @@
-// Nawah on Railway: Postgres, the server, the web app and the One app (web build of apps/one). Apply with `railway config apply`.
+// Nawah on Railway: Postgres, the server and the app (the web build of apps/one). Apply with `railway config apply`.
 // See docs/07-self-hosting.md ("Deploy on Railway").
 import { bucket, defineRailway, github, postgres, project, service } from "railway/iac"
 
@@ -23,7 +23,7 @@ export default defineRailway(() => {
     env: {
       DATABASE_URL: db.env.DATABASE_URL,
       PUBLIC_URL: "https://${{RAILWAY_PUBLIC_DOMAIN}}",
-      WEB_ORIGINS: "https://${{web.RAILWAY_PUBLIC_DOMAIN}},https://${{one.RAILWAY_PUBLIC_DOMAIN}}",
+      WEB_ORIGINS: "https://${{one.RAILWAY_PUBLIC_DOMAIN}}",
       S3_ENDPOINT: "${{photos.ENDPOINT}}",
       S3_BUCKET: "${{photos.BUCKET}}",
       S3_ACCESS_KEY_ID: "${{photos.ACCESS_KEY_ID}}",
@@ -32,24 +32,8 @@ export default defineRailway(() => {
     },
   })
 
-  const web = service("web", {
-    source: repo(),
-    build: {
-      builder: "RAILPACK",
-      buildCommand: "bun run --cwd apps/web build",
-      watchPatterns: ["/apps/web/**", "/packages/client/**", "/packages/contracts/**", "/packages/ui/**", "/bun.lock"],
-    },
-    // --config is relative to dist: apps/web/serve.json (index.html no-cache, hashed assets cached).
-    start: "bunx serve@14.2.4 --single --config ../serve.json --listen tcp://0.0.0.0:$PORT apps/web/dist",
-    healthcheck: "/",
-    env: {
-      // Read when the web app is built: rebuild `web` (`railway redeploy --from-source`) after the server's domain changes.
-      VITE_NAWAH_URL: "https://${{server.RAILWAY_PUBLIC_DOMAIN}}",
-    },
-  })
-
   // apps/one (One 3) from the repo's Dockerfile (its last stage, `one`). Railway passes service variables to the
-  // Dockerfile's ARGs, so ONE_PUBLIC_NAWAH_URL is baked in at build time like VITE_NAWAH_URL: rebuild after the
+  // Dockerfile's ARGs, so ONE_PUBLIC_NAWAH_URL is baked in at build time: rebuild after the
   // server's domain changes.
   const one = service("one", {
     source: repo(),
@@ -71,5 +55,5 @@ export default defineRailway(() => {
     },
   })
 
-  return project("nawah", { resources: [db, photos, server, web, one] })
+  return project("nawah", { resources: [db, photos, server, one] })
 })

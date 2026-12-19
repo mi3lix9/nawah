@@ -5,22 +5,21 @@ Nawah is an open-source, agentic Slack: chats, Groups with rooms, threads, menti
 ## Stack
 
 - **Bun 1.4.5** for install, scripts, runtime and workspaces (`bun install`, `bun run`, `bunx`). Never use npm, pnpm or Node to install or run.
-- **Effect 4.2.0** (exact, from the workspace `catalog`): `effect/rpc`, `effect/cluster`, `effect/sql`, `effect/http`, `effect/ui`, `@effect/platform-bun`, `@effect/sql-pg`.
+- **Effect 4.2.0** (exact, from the workspace `catalog`): `effect/rpc`, `effect/cluster`, `effect/sql`, `effect/http`, `@effect/platform-bun`, `@effect/sql-pg`.
 - Tests: `@effect/vitest` (`it.effect`, `it.layer`) on vitest 5. No `Effect.run*` in tests.
 - Postgres 17 from `docker-compose.yml` on `localhost:5433` (`bun run db:up`).
 
-Before writing Effect code, read `node_modules/effect/AGENTS.md` and the matching `node_modules/effect/ai-docs/src/<topic>/` files (cluster: `80_cluster`, UI: `90_ui`, SQL: `40_sql`, HTTP: `51_http-server`). They ship with the installed version.
+Before writing Effect code, read `node_modules/effect/AGENTS.md` and the matching `node_modules/effect/ai-docs/src/<topic>/` files (cluster: `80_cluster`, SQL: `40_sql`, HTTP: `51_http-server`). They ship with the installed version.
 
 ## Layout
 
 ```
 packages/contracts   schemas, NawahRpcs, ConnectorRpcs. Imports only effect.
-packages/client      NawahClient (real + in-memory fake), store, selectors, form rules; used by web and mobile
+packages/client      NawahClient (real + in-memory fake), store, selectors, form rules; used by apps/one
 packages/connector   nawah-connector CLI: talks to the local T3 server and to the Nawah server
-packages/ui          tokens, Effect UI primitives, name helpers
+packages/ui          tokens, themes, i18n, name helpers
 apps/server          Nawah server (Bun): src/<domain>/ folders
-apps/web             Effect UI app (Vite), runs in a browser and as a T3 custom frontend
-apps/mobile          Expo (React Native) app: the web's phone layout, plus accounts on several servers
+apps/one             the only client app (One 3, onestack.dev): web, PWA, T3 custom frontend, Android and iOS
 specs/               product specs
 ```
 
@@ -37,7 +36,7 @@ specs/               product specs
 |---|---|
 | `bun install` | install |
 | `bun run db:up` | start Postgres |
-| `bun run dev` | server + web |
+| `bun run dev` | server + app |
 | `bun run typecheck` / `bun run test` | per package via Turbo |
 | `bun run lint` | oxlint + oxfmt check at the root |
 | `bun run check` | full gate; run before claiming a change is done |

@@ -19,8 +19,8 @@
         "NAWAH_E2E_T3",
         "DOCKER_HOST",
         "TESTCONTAINERS_*",
-        "VITE_NAWAH_URL",
-        "VITE_FAKE"
+        "ONE_PUBLIC_NAWAH_URL",
+        "ONE_PUBLIC_NAWAH_FAKE"
       ]
     },
     "dev": {
@@ -34,8 +34,8 @@
         "NAWAH_E2E_T3",
         "DOCKER_HOST",
         "TESTCONTAINERS_*",
-        "VITE_NAWAH_URL",
-        "VITE_FAKE"
+        "ONE_PUBLIC_NAWAH_URL",
+        "ONE_PUBLIC_NAWAH_FAKE"
       ]
     }
   }

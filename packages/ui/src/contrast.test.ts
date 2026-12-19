@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs"
 import { assert, describe, it } from "@effect/vitest"
 import { colorFor, PEER_COLORS } from "./names.ts"
-import { buttonClass } from "./primitives.ts"
 import { nameColor, patternInk, PRESETS, strokeOver, themeTokens } from "./theme.ts"
 
 const lum = (hex: string) => {
@@ -28,7 +27,6 @@ const system = block(':root[data-theme="system"] {')
 
 describe("contrast (WCAG AA 4.5:1 for text)", () => {
   it("warn button text: --warn-ink on --warn in both themes (E10)", () => {
-    assert.include(buttonClass("warn"), "text-[var(--warn-ink)]")
     for (const [name, t] of [
       ["light", light],
       ["dark", dark],

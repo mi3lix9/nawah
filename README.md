@@ -47,7 +47,7 @@ git clone <this repository>
 cd nawah
 bun install
 bun run db:up   # Postgres 17 on localhost:5433
-bun run dev     # server on :4410, web app on :4411
+bun run dev     # server on :4410, app on :4411
 ```
 
 Open <http://localhost:4411>, sign up, and create a Group. To add a Bot, link your computer first:
@@ -65,16 +65,14 @@ The full walkthrough is in [Getting started](docs/01-getting-started.md).
 
 ### 📱 Mobile app
 
-`apps/mobile` is an Expo app with the web's phone layout: Home, chats, Groups and rooms, threads, Bot chats, Inbox and Settings. It signs in to the server in `EXPO_PUBLIC_NAWAH_URL` (default `http://localhost:4410`), and **Change server** on the sign-in screen points it at any self-hosted Nawah server. Each person on each server is one account; switch between them in **Settings → Accounts**.
-
-Run it in Expo Go against your local server. On the Android emulator, the computer's `localhost` is `10.0.2.2`:
+`apps/one` is also the Android and iOS app: the same screens, with native navigation. The sign-in screen's server sheet points it at any self-hosted Nawah server. Build it with the [One CLI](https://onestack.dev):
 
 ```sh
-cd apps/mobile
-EXPO_PUBLIC_NAWAH_URL=http://10.0.2.2:4410 bun run dev   # then press a for Android, or scan the QR code
+cd apps/one
+one dev --target android   # or: one build --target android
 ```
 
-On a real phone, use the computer's LAN address (`http://192.168.x.x:4410`).
+On the Android emulator, the computer's `localhost` is `10.0.2.2`; on a real phone, use the computer's LAN address (`http://192.168.x.x:4410`).
 
 ### 🤖 Or let your coding agent do it
 
@@ -125,12 +123,11 @@ More in [Architecture](docs/08-architecture.md).
 | Path | What it is |
 |---|---|
 | [`apps/server`](apps/server) | Nawah server (Bun): HTTP auth, RPC over WebSocket, Cluster entities, Postgres migrations |
-| [`apps/web`](apps/web) | The web app, on Effect UI and Vite. Runs in a browser and as a T3 custom frontend |
-| [`apps/mobile`](apps/mobile) | The mobile app (Expo, React Native): the web's phone layout, with accounts on several servers |
+| [`apps/one`](apps/one) | The app, on [One](https://onestack.dev): one React codebase for the web (also a T3 custom frontend and an installable PWA) and the Android and iOS apps |
 | [`packages/contracts`](packages/contracts) | Schemas, tagged errors, `NawahRpcs` and `ConnectorRpcs`. Imports only `effect` |
-| [`packages/client`](packages/client) | `NawahClient` (real and in-memory fake), store, selectors and form rules. Shared by web and mobile |
+| [`packages/client`](packages/client) | `NawahClient` (real and in-memory fake), store, selectors and form rules |
 | [`packages/connector`](packages/connector) | The `nawah-connector` CLI: links a computer, talks to local T3 and to the server |
-| [`packages/ui`](packages/ui) | Design tokens and Effect UI primitives |
+| [`packages/ui`](packages/ui) | Design tokens, themes, translations and name helpers |
 | [`specs/v0/SPEC.md`](specs/v0/SPEC.md) | The v0 contract: scope, domain model, flows, decisions |
 
 ## 📚 Documentation
@@ -142,10 +139,10 @@ More in [Architecture](docs/08-architecture.md).
 | 🔌 [Connect your computer](docs/03-connect-your-computer.md) | The connector: link, start, run as a service, revoke, exit codes |
 | 🤖 [Bots and threads](docs/04-bots-and-threads.md) | Creating Bots, how threads start, status, Stop |
 | ✋ [Approvals](docs/05-approvals.md) | Allow once, Always allow, Deny, and what rules match |
-| 🖥️ [Inside T3 Code](docs/06-inside-t3-code.md) | Use the web app as T3 desktop's custom frontend |
+| 🖥️ [Inside T3 Code](docs/06-inside-t3-code.md) | Use the app as T3 desktop's custom frontend |
 | 🏠 [Self-hosting](docs/07-self-hosting.md) | Environment variables, ports, Postgres, CORS, deploy on Railway |
 | 🏗️ [Architecture](docs/08-architecture.md) | Packages, services, entities, RPC, live events |
-| 🧪 [Testing](docs/09-testing.md) | The suites, the opt-in real-T3 e2e, Playwright |
+| 🧪 [Testing](docs/09-testing.md) | The suites and the opt-in real-T3 e2e |
 | 🚨 [Errors](docs/10-errors.md) | Every error: when it happens, retry or not, what to do |
 | 🔐 [Security](docs/11-security.md) | Auth model, tokens, what a Bot can do |
 | 🗺️ [Roadmap](docs/12-roadmap.md) | What is built and what comes next |
@@ -155,10 +152,7 @@ More in [Architecture](docs/08-architecture.md).
 | Suite | Tests |
 |---|---|
 | Server (Testcontainers Postgres) | 242 |
-| Web (Effect UI update and view tests) | 63 |
 | Shared client (real client, fake server, store, selectors) | 58 |
-| Mobile (accounts, session bridge, invites, compose) | 42 |
-| Web end-to-end (Playwright, on the in-memory fake server) | 19 |
 | Connector (fake T3 and fake Nawah) | 66 |
 | Contracts | 7 |
 | UI | 6 |

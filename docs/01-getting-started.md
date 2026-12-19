@@ -17,13 +17,13 @@ Run Nawah on your computer, chat with a second person, then connect T3 Code and 
 ```sh
 bun install
 bun run db:up   # Postgres 17 on localhost:5433 (user, password and database: nawah)
-bun run dev     # server on :4410, web app on :4411
+bun run dev     # server on :4410, app on :4411
 ```
 
 | Port | What |
 |---|---|
 | `4410` | Nawah server. `GET /healthz` answers `ok` |
-| `4411` | Web app (Vite). It proxies `/api` and `/rpc` to the server |
+| `4411` | The app (`one dev`). It talks to the server on 4410 (`ONE_PUBLIC_NAWAH_URL`) |
 | `5433` | Postgres, mapped to the container's 5432 |
 
 Open <http://localhost:4411>. Stop with `Ctrl+C`; remove the database with `docker compose down -v`.
@@ -71,7 +71,7 @@ In a room, mention the Bot (`@yourbot …`). The message starts a thread and the
 | Symptom | Fix |
 |---|---|
 | `bun run db:up` says port 5433 is allocated | Another Postgres or a second Nawah stack holds it. Stop that one, or free the port |
-| `bun run dev` says a port is in use | The server needs 4410 and Vite needs 4411 (`strictPort`) |
+| `bun run dev` says a port is in use | The server needs 4410 and the app needs 4411 |
 | `connect` says `No T3 Code server answers at …` | Start T3 Code or run `t3 serve`. Or set `T3_URL` |
 | `connect` says the code was rejected | Codes are single use and expire in 10 minutes. Get a new one |
 | The Bot says your computer is offline | Run `bun packages/connector/src/bin.ts start`, or [install the service](03-connect-your-computer.md#-run-it-in-the-background) |

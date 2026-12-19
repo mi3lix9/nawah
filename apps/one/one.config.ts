@@ -1,7 +1,12 @@
 import type { OneProjectOptions } from "one"
 
 export default {
-  app: { name: "Nawah", scheme: "nawah" },
+  app: {
+    name: "Nawah",
+    scheme: "nawah",
+    // The home screen icon: the white mark on Nawah's teal (Android draws it as an adaptive icon).
+    icon: { source: "./public/app-icon.png", backgroundColor: "#0f766e" },
+  },
   web: { defaultRenderMode: "spa" },
   native: {
     app: {

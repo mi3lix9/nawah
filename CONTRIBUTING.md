@@ -27,7 +27,7 @@ bun run dev
 
 | Command | What it does |
 |---|---|
-| `bun run dev` | Server on :4410 and web app on :4411 |
+| `bun run dev` | Server on :4410 and the app on :4411 |
 | `bun run db:up` | Postgres 17 on `localhost:5433` |
 | `bun run lint` | `oxlint` and `oxfmt --check` over the repo (Markdown is not formatted by oxfmt: keep it tidy by hand) |
 | `bun run fix` | `oxlint --fix` and `oxfmt` |
@@ -43,8 +43,7 @@ Run `bun run check` before you open a pull request.
 | Suite | How to run |
 |---|---|
 | 🤖 Real T3 end to end | With T3 Code running: `NAWAH_E2E_T3=1 bun --bun vitest run test/e2e.t3.test.ts`, in `packages/connector` (the connector alone) or `apps/server` (server, connector and T3 together). Uses a scratch project in `~/work/nawah-e2e` and cleans up after itself |
-| 🎭 Playwright | `cd apps/web && bun run e2e`. Uses installed Chrome; set `PW_CHANNEL=""` for Playwright's Chromium |
-| 🌐 Playwright against a real server | `NAWAH_REAL_URL=<web url> bunx playwright test e2e/real.spec.ts` in `apps/web` |
+| 📱 One app | `cd apps/one && one check && one verify` (needs the [One CLI](https://onestack.dev)) |
 | 💨 Smoke script | With a server running: `cd apps/server && bun scripts/smoke.ts` |
 
 See [Testing](docs/09-testing.md) for details.
@@ -54,12 +53,11 @@ See [Testing](docs/09-testing.md) for details.
 | Path | Contents |
 |---|---|
 | `apps/server/src/<domain>/` | Nawah server: one folder per domain, one service per file |
-| `apps/web/src/` | Web app: `app/`, `client/` (session and token storage), `shell/`, `features/` |
-| `apps/mobile/src/` | Mobile app (Expo): `app/` (routes), `accounts/`, `bridge/`, `features/` |
+| `apps/one/` | The app (One 3): `routes/` (file routes), `src/features/`, `src/session/`, `src/ui/`, `public/` (icons, PWA manifest) |
 | `packages/contracts/` | Schemas, tagged errors, RPC groups. Imports only `effect` |
-| `packages/client/` | `NawahClient` (real and in-memory fake), store, selectors and form rules, used by web and mobile |
+| `packages/client/` | `NawahClient` (real and in-memory fake), store, selectors and form rules |
 | `packages/connector/` | The `nawah-connector` CLI |
-| `packages/ui/` | Tokens, UI primitives and name helpers |
+| `packages/ui/` | Tokens, themes, translations and name helpers |
 | `specs/v0/SPEC.md` | The v0 contract |
 | `docs/` | User and contributor documentation |
 | `assets/` | Logo and social preview (set the preview in the repository settings) |

@@ -28,7 +28,7 @@ flowchart LR
 | [Approvals](05-approvals.md) | Allow once, Always allow, Deny; who sees what; how rules match |
 | [Inside T3 Code](06-inside-t3-code.md) | Build the web app and load it as T3 desktop's custom frontend |
 | [Self-hosting](07-self-hosting.md) | Environment variables, ports, Postgres, CORS, health check, Railway |
-| [Testing](09-testing.md) | Every suite, the opt-in real-T3 e2e, Playwright |
+| [Testing](09-testing.md) | Every suite and the opt-in real-T3 e2e |
 
 ## 📚 Reference
 
@@ -45,11 +45,10 @@ flowchart LR
 | Path | What |
 |---|---|
 | `apps/server` | Nawah server (Bun) |
-| `apps/web` | Web app (Effect UI, Vite) |
-| `apps/mobile` | Mobile app (Expo, React Native), with accounts on several servers |
+| `apps/one` | The app (One 3): web, PWA, T3 custom frontend, Android and iOS |
 | `packages/contracts` | Schemas, errors, RPC groups. Imports only `effect` |
-| `packages/client` | `NawahClient` (real and fake), store, selectors. Shared by web and mobile |
+| `packages/client` | `NawahClient` (real and fake), store, selectors |
 | `packages/connector` | The `nawah-connector` CLI |
-| `packages/ui` | Tokens, UI primitives, name helpers |
+| `packages/ui` | Tokens, themes, translations, name helpers |
 
 Next: [Getting started](01-getting-started.md)
