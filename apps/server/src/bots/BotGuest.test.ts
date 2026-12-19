@@ -300,7 +300,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot guest mode", (it) => {
       const everyone = yield* make("everyone")
       const contacts = yield* make("contacts")
       const inContacts = yield* make("contacts")
-      yield* contactsOf.add(inContacts.owner.id, cat.id)
+      yield* contactsOf.add(inContacts.owner.id, cat.id, null)
       const shared = yield* make("groups")
       const invite = yield* groups.createInvite(cat.id, group.id, 3_600_000, null)
       yield* groups.join(shared.owner.id, invite.code)
