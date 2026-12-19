@@ -118,7 +118,8 @@ const serve = Effect.gen(function* () {
   const body = file.slice(start, end + 1)
   headers["content-length"] = String(end - start + 1)
   if (range !== "full") headers["content-range"] = `bytes ${start}-${end}/${file.size}`
-  return HttpServerResponse.fromWeb(new Response(body, { status: range === "full" ? 200 : 206, headers }))
+  // A stream, not the slice: Bun throws on `new Response(s3File, init)`, so every photo in an S3 bucket was a 500.
+  return HttpServerResponse.fromWeb(new Response(body.stream(), { status: range === "full" ? 200 : 206, headers }))
 })
 
 export const MediaRoutes = Layer.mergeAll(
