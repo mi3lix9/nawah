@@ -12,10 +12,13 @@ export default function Permissions() {
     kind === "section"
       ? view?.sections.find((x) => x.id === scope)?.name
       : view?.rooms.find((r) => r.room.id === scope)?.room.name
+  // The name is isolated left-to-right, so "#general" stays whole in an Arabic title.
   return (
     <Sheet
       title={
-        name ? `${t("perm.tab.permissions")} · ${kind === "section" ? name : `#${name}`}` : t("perm.tab.permissions")
+        name
+          ? `${t("perm.tab.permissions")} · \u2066${kind === "section" ? name : `#${name}`}\u2069`
+          : t("perm.tab.permissions")
       }
     >
       {view ? (

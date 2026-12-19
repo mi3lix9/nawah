@@ -14,7 +14,7 @@ import {
   topPositionOf,
   withOverwriteState,
 } from "@nawah/client"
-import { type OverwriteScope, type OverwriteTarget, ROOM_FLAGS } from "@nawah/contracts"
+import { type ConversationMembers, type OverwriteScope, type OverwriteTarget, ROOM_FLAGS } from "@nawah/contracts"
 import { useEffect, useState } from "react"
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
 import { useSession, useSessionState } from "../../bridge/provider.tsx"
@@ -80,6 +80,11 @@ export const PermissionsPanel = ({ view, scope }: { view: GroupView; scope: Over
   const [picked, setPicked] = useState<string | null>(null)
   const [extra, setExtra] = useState<ReadonlyArray<string>>([])
   const [adding, setAdding] = useState(false)
+  const [members, setMembers] = useState<ConversationMembers | null>(null)
+  // Names for member targets: the Group's member list (a member may be in no conversation loaded here).
+  useEffect(() => {
+    session.call("groups.members", { groupId: view.group.id }).then(setMembers, () => {})
+  }, [view.group.id])
   useEffect(() => {
     session
       .call("overwrites.get", { scope })
@@ -104,7 +109,12 @@ export const PermissionsPanel = ({ view, scope }: { view: GroupView; scope: Over
   const nameOf = (k: string) => {
     const x = parse(k)
     if (x.kind === "role") return x.id === everyone.id ? "@everyone" : (roles.find((r) => r.id === x.id)?.name ?? "")
-    return knownName(store, x.id) ?? t("perm.someone")
+    return (
+      members?.people.find((p) => p.person.id === x.id)?.person.displayName ??
+      members?.bots.find((b) => b.bot.id === x.id)?.bot.displayName ??
+      knownName(store, x.id) ??
+      t("perm.someone")
+    )
   }
   const editable = (k: string) => {
     if (!manage) return false
