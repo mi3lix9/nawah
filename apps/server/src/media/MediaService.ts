@@ -10,6 +10,7 @@ import {
 import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
 import { type MediaRow, MEDIA_COLUMNS, toMedia } from "../messages/content.ts"
+import { storyShown, storyVisible } from "../stories/visibility.ts"
 import { newId, now, randomToken, sha256 } from "../util.ts"
 import { fetchImage, remoteName, sniffImage } from "./proxy.ts"
 import { MediaStore, type StoredFile } from "./MediaStore.ts"
@@ -42,7 +43,7 @@ export class MediaService extends Context.Service<
     /** Checks and stores uploaded bytes. Invalid when they are empty or aren't what they say they are. */
     upload(memberId: string, contentType: string, bytes: Uint8Array, meta: MediaUpload): Effect.Effect<Media, Invalid>
     ticket(personId: PersonId, sessionId: SessionId): Effect.Effect<MediaTicket>
-    /** The file `ticket` may read (its owner is the uploader, or in a conversation with an undeleted message using it), else null. */
+    /** The file `ticket` may read (its owner is the uploader, or in a conversation with an undeleted message using it, or may see a story using it), else null. */
     open(ticket: string, mediaId: string): Effect.Effect<MediaFile | null>
     /** A remote image fetched through the proxy and kept (one row per URL, refetched after 24 h). */
     fromUrl(memberId: string, url: string): Effect.Effect<MediaRow, Invalid | RateLimited>
@@ -128,7 +129,13 @@ export class MediaService extends Context.Service<
             SELECT 1 FROM message_media mm
             JOIN messages x ON x.id = mm.message_id AND x.deleted_at IS NULL
             JOIN participants p ON p.conversation_id = x.conversation_id AND p.member_id = ${who.personId}
-            WHERE mm.media_id = m.id))`.pipe(Effect.orDie)
+            WHERE mm.media_id = m.id)
+          -- Media of a story: whoever may see the story now, or the kept story on a profile.
+          OR EXISTS (
+            SELECT 1 FROM stories s
+            WHERE s.media_id = m.id AND ${storyShown(sql, t)} AND ${storyVisible(sql, who.personId)}))`.pipe(
+          Effect.orDie,
+        )
         if (!media) return null
         const file = yield* store.open(media.storageKey)
         return file ? { media, file } : null
