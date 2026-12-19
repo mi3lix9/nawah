@@ -8,8 +8,9 @@ import {
   isRoomName,
   orderedRooms,
   presenceOf,
-  presenceWords,
   roomNameInput,
+  shownName,
+  statusWords,
 } from "@nawah/client"
 import { type ConversationMembers, isBotMember } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
@@ -451,7 +452,7 @@ const Members = ({
         {t("common.loading")}
       </p>
     )
-  const people = members.people.filter((p) => matches(q, p.person.displayName, p.person.handle))
+  const people = members.people.filter((p) => matches(q, shownName(p.person), p.person.handle))
   const bots = members.bots.filter((b) => matches(q, b.bot.displayName, b.bot.handle))
   const leave = () => {
     openSheet(null)
@@ -473,17 +474,17 @@ const Members = ({
           {people.map((p) => (
             <SettingsRow
               key={p.person.id}
-              ariaLabel={p.person.displayName}
+              ariaLabel={shownName(p.person)}
               lead={<PersonAvatar person={p.person} size={36} dot={presenceOf(store, p)} />}
               label={
                 <span dir="auto" className="font-medium">
-                  {p.person.displayName}
+                  {shownName(p.person)}
                 </span>
               }
               sub={
                 <>
                   <span dir="ltr">@{p.person.handle}</span>
-                  {` · ${presenceWords(presenceOf(store, p))}`}
+                  {` · ${statusWords(store, p, Date.now())}`}
                 </>
               }
               trailing={<RoleTag role={roleOf(p.person.id)} />}

@@ -13,6 +13,15 @@ import { ProfileSheet } from "../profile/ProfileSheet.tsx"
 import { ChangePasswordSheet } from "../settings/ChangePasswordSheet.tsx"
 import { StatusSheet } from "../status/StatusSheet.tsx"
 import { DeleteThreadSheet } from "../thread/DeleteThreadSheet.tsx"
+import type { Store } from "@nawah/client"
+import {
+  ConfirmBlockSheet,
+  ConfirmRemoveContactSheet,
+  EditContactSheet,
+  editContactTitle,
+  PeoplePickerSheet,
+  pickerTitle,
+} from "../privacy/PrivacySheets.tsx"
 import { GroupSettings } from "./GroupSettings.tsx"
 import {
   AddMembers,
@@ -27,8 +36,16 @@ import {
 
 const close = () => openSheet(null)
 
-const titleOf = (s: SheetT, roomName: string) => {
+const titleOf = (s: SheetT, roomName: string, store: Store) => {
   switch (s._tag) {
+    case "EditContact":
+      return editContactTitle(s.personId, store)
+    case "ConfirmRemoveContact":
+      return t("contacts.removeName", { name: s.name })
+    case "ConfirmBlock":
+      return t(s.block ? "blocked.blockName" : "blocked.unblockName", { name: s.name })
+    case "PickPeople":
+      return pickerTitle(s)
     case "RoomSettings":
       return `#${roomName}`
     case "SectionSettings":
@@ -90,6 +107,14 @@ const Body = ({ s }: { s: SheetT }) => {
       return <ConfirmRevoke s={s} />
     case "AddMembers":
       return <AddMembers s={s} />
+    case "EditContact":
+      return <EditContactSheet key={s.personId} s={s} />
+    case "ConfirmRemoveContact":
+      return <ConfirmRemoveContactSheet s={s} />
+    case "ConfirmBlock":
+      return <ConfirmBlockSheet s={s} />
+    case "PickPeople":
+      return <PeoplePickerSheet key={`${s.target}-${s.key}`} s={s} />
     case "RoomSettings":
       return <RoomSettings key={s.roomId} s={s} />
     case "SectionSettings":
@@ -161,7 +186,7 @@ export const SheetHost = () => {
           presentation closes it (Group settings → Delete room). */}
       <Sheet
         key={full ? "full" : "plain"}
-        label={s ? titleOf(s, roomName) : t("dialog")}
+        label={s ? titleOf(s, roomName, store) : t("dialog")}
         open={s !== null}
         onCancel={close}
         full={full}
@@ -170,9 +195,12 @@ export const SheetHost = () => {
           (s?._tag === "DeleteThread" ||
             s?._tag === "DeleteRoom" ||
             s?._tag === "RemoveMember" ||
-            s?._tag === "DeleteMessages") &&
+            s?._tag === "DeleteMessages" ||
+            s?._tag === "EditContact" ||
+            s?._tag === "ConfirmRemoveContact" ||
+            s?._tag === "ConfirmBlock") &&
             "md:max-w-md",
-          (s?._tag === "Forward" || s?._tag === "Status") && "md:max-w-[440px]",
+          (s?._tag === "Forward" || s?._tag === "Status" || s?._tag === "PickPeople") && "md:max-w-[440px]",
           s?._tag === "Profile" && "md:max-w-[420px]",
           s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)]",
           s?._tag === "GroupSettings" && "md:h-[min(720px,85vh)] md:w-[min(720px,calc(100vw-48px))]",
@@ -182,7 +210,7 @@ export const SheetHost = () => {
       >
         {s ? (
           <>
-            <Header title={titleOf(s, roomName)} full={full} back={backOf(s)} />
+            <Header title={titleOf(s, roomName, store)} full={full} back={backOf(s)} />
             <Body s={s} />
           </>
         ) : null}

@@ -287,7 +287,7 @@ export const RoomSettings = ({ s }: { s: Of<"RoomSettings"> }) => {
 }
 
 /** A line and Cancel / a red action, like every confirm in the web app. */
-const Confirm = ({
+export const Confirm = ({
   body,
   icon,
   action,
@@ -317,7 +317,7 @@ const Confirm = ({
 )
 
 /** Runs a confirm's call once; closes on success, toasts a failure. */
-const useConfirm = (f: () => Promise<unknown>) => {
+export const useConfirm = (f: () => Promise<unknown>) => {
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const run = () => {

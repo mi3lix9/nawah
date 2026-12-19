@@ -4,6 +4,7 @@
 // (contenteditable on the web, a textarea on native).
 import {
   applyFormat,
+  contactIds,
   applyMention,
   botWho,
   directory,
@@ -256,6 +257,7 @@ export const Composer = (p: ComposerProps) => {
           q.query,
           store.me?.person.id ?? null,
           guests,
+          contactIds(store),
         )
       : []
   const index = Math.min(mentionIndex, Math.max(0, candidates.length - 1))

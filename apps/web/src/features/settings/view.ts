@@ -3,7 +3,15 @@ import { BotBadge, Button, Icon, type IconName, StatusDot, dotLabel, resolveLoca
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import type { LocalePref, Model } from "../../app/model.ts"
-import { AppRoute, type SettingsPage, settingsHref, settingsRoute } from "../../app/route.ts"
+import {
+  AppRoute,
+  privacyKeyOf,
+  type SettingsPage,
+  settingsHref,
+  settingsRoute,
+  underSecurity,
+} from "../../app/route.ts"
+import { BlockedPage, ContactsPage, PrivacyKeyPage, PrivacySections } from "../privacy/view.ts"
 import { botDot, botStateWords, rowTime, timeLabel } from "../../app/select.ts"
 import { runsOn } from "../bot/view.ts"
 import { type AllKey, t } from "../../i18n.ts"
@@ -63,7 +71,13 @@ const SECTIONS: ReadonlyArray<
       ["bots", "me.bots", "bot", "#14b8a6"],
     ],
   ],
-  ["mySettings.account", [["security", "mySettings.security", "shield", "#64748b"]]],
+  [
+    "mySettings.account",
+    [
+      ["contacts", "contacts.title", "contacts", "#f59e0b"],
+      ["security", "privacy.title", "shield", "#64748b"],
+    ],
+  ],
 ]
 /** The one line under each page's title. */
 const ABOUT: Partial<Record<SettingsPage, AllKey>> = {
@@ -71,10 +85,16 @@ const ABOUT: Partial<Record<SettingsPage, AllKey>> = {
   language: "aboutLanguage",
   computers: "aboutComputers",
   bots: "aboutBots",
-  security: "aboutSecurity",
+  security: "privacy.about",
+  contacts: "contacts.about",
+  blocked: "blocked.hint",
 }
-const titleOf = (page: SettingsPage) =>
-  t(SECTIONS.flatMap(([, items]) => items).find(([p]) => p === page)?.[1] ?? "mySettings.profile")
+const titleOf = (page: SettingsPage) => {
+  const key = privacyKeyOf(page)
+  if (key) return t(`privacy.key.${key}`)
+  if (page === "blocked") return t("blocked.title")
+  return t(SECTIONS.flatMap(([, items]) => items).find(([p]) => p === page)?.[1] ?? "mySettings.profile")
+}
 
 const statusOf = (model: Model, me: Me) => model.store.presence[me.person.id] ?? me.status
 const statusLine = (model: Model, me: Me) => {
@@ -126,13 +146,14 @@ const SectionList = (h: H, model: Model, me: Me, shown: SettingsPage) =>
         .children(
           h.h3.class("px-2 pb-1 text-xs font-medium text-[var(--muted)]").children(t(section)),
           h.ul.class("flex flex-col gap-0.5").children(
-            items.map(([p, title, icon, color]) =>
-              h.li.key(p).children(
+            items.map(([p, title, icon, color]) => {
+              const on = shown === p || (p === "security" && underSecurity(shown))
+              return h.li.key(p).children(
                 h.a
-                  .attrs({ href: settingsHref(p), "aria-current": shown === p ? "page" : undefined })
+                  .attrs({ href: settingsHref(p), "aria-current": on ? "page" : undefined })
                   .class(
                     "flex h-10 items-center gap-3 rounded-lg px-2 text-sm transition-colors hover:bg-[var(--hover)]",
-                    shown === p && "md:bg-[var(--hover)] md:font-medium",
+                    on && "md:bg-[var(--hover)] md:font-medium",
                   )
                   .children(
                     Tile(h, icon, color, 26),
@@ -142,8 +163,8 @@ const SectionList = (h: H, model: Model, me: Me, shown: SettingsPage) =>
                       .class("inline-flex text-[var(--muted)] md:hidden rtl:-scale-x-100")
                       .children(Icon(h, "chevronRight", 16)),
                   ),
-              ),
-            ),
+              )
+            }),
           ),
         ),
     ),
@@ -176,10 +197,16 @@ export const SettingsView = (h: H, model: Model, o: { readonly t3: boolean }) =>
     .children(
       h.div.class("mx-auto flex max-w-3xl flex-col gap-6 px-4 pt-4 pb-10 md:px-10 md:pt-10").children(
         h.header.class("flex items-start gap-2 border-b border-[var(--rule)] pb-5").children(
-          h.a
-            .attrs({ href: AppRoute.Settings.href(), "aria-label": t("backToSettings") })
-            .class("-ms-2 rounded-md p-2 hover:bg-[var(--hover)] md:hidden")
-            .children(Icon(h, "back", 20)),
+          underSecurity(shown)
+            ? // A page inside Privacy and Security goes back to it, on every width.
+              h.a
+                .attrs({ href: settingsHref("security"), "aria-label": t("privacy.title") })
+                .class("-ms-2 rounded-md p-2 hover:bg-[var(--hover)]")
+                .children(Icon(h, "back", 20))
+            : h.a
+                .attrs({ href: AppRoute.Settings.href(), "aria-label": t("backToSettings") })
+                .class("-ms-2 rounded-md p-2 hover:bg-[var(--hover)] md:hidden")
+                .children(Icon(h, "back", 20)),
           h.div
             .class("min-w-0")
             .children(
@@ -206,7 +233,15 @@ const Page = (h: H, model: Model, me: Me, page: SettingsPage, t3: boolean) => {
     case "bots":
       return BotsPage(h, model)
     case "security":
-      return SecurityPage(h, model)
+      return [...PrivacySections(h, model), ...SecurityPage(h, model)]
+    case "contacts":
+      return ContactsPage(h, model)
+    case "blocked":
+      return BlockedPage(h, model)
+    default: {
+      const key = privacyKeyOf(page)
+      return key ? PrivacyKeyPage(h, model, key) : null
+    }
   }
 }
 
@@ -369,7 +404,7 @@ const SecurityPage = (h: H, model: Model) => {
   return [
     SettingsGroup(
       h,
-      { title: t("password") },
+      { title: `${t("privacy.security")} · ${t("password")}` },
       SettingsRow(h, {
         key: "password",
         lead: Tile(h, "lock", "#64748b"),

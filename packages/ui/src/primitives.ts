@@ -164,7 +164,10 @@ export const MenuItem = <M>(
     )
     .children(o.icon ? Icon(h, o.icon, 16) : null, o.label)
 
-export const Toast = <M>(h: Html.H<M>, o: { readonly text: string; readonly onClose: M }) =>
+export const Toast = <M>(
+  h: Html.H<M>,
+  o: { readonly text: string; readonly onClose: M; readonly action?: { readonly label: string; readonly on: M } },
+) =>
   h.div
     .attrs({ role: "status", "aria-live": "polite" })
     .class(
@@ -172,6 +175,15 @@ export const Toast = <M>(h: Html.H<M>, o: { readonly text: string; readonly onCl
     )
     .children(
       h.span(o.text),
+      o.action
+        ? h.button
+            .attr("type", "button")
+            .class(
+              "shrink-0 font-semibold whitespace-nowrap text-[var(--accent-soft-ink,var(--bg))] underline-offset-2 hover:underline",
+            )
+            .on("click", o.action.on)
+            .children(o.action.label)
+        : null,
       h.button
         .attrs({ type: "button", "aria-label": tUi("dismiss") })
         .class("opacity-70 hover:opacity-100")

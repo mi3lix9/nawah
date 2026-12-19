@@ -5,6 +5,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { useEffect, useState } from "react"
 import { AccountsProvider, useAccounts } from "../accounts/provider.tsx"
 import { SessionProvider } from "../bridge/provider.tsx"
+import { ConfirmHost } from "../components/confirm.tsx"
 import { Toaster } from "../components/toast.tsx"
 import { t } from "../i18n/index.ts"
 import { applyFont, FONTS } from "../font.ts"
@@ -23,7 +24,9 @@ const SETTINGS_PAGES = {
   language: "me.language",
   computers: "me.computers",
   bots: "me.bots",
-  security: "mySettings.security",
+  security: "privacy.title",
+  contacts: "contacts.title",
+  blocked: "blocked.title",
 } as const
 
 const Routes = () => {
@@ -102,6 +105,22 @@ const Routes = () => {
         {Object.entries(SETTINGS_PAGES).map(([page, title]) => (
           <Stack.Screen key={page} name={`settings/${page}`} options={{ title: t(title) }} />
         ))}
+        {/* Each rule's page sets its own title (its key is in the URL). */}
+        <Stack.Screen name="settings/privacy/[key]" options={{ title: t("privacy.section") }} />
+        <Stack.Screen name="person/[id]" options={{ title: "" }} />
+        {/* The person picker and the contact name: form sheets with their own drawn header (forward's). */}
+        {["pick-people", "edit-contact/[id]"].map((name) => (
+          <Stack.Screen
+            key={name}
+            name={name}
+            options={{
+              presentation: "formSheet",
+              headerShown: false,
+              sheetAllowedDetents: [0.75, 1],
+              sheetGrabberVisible: true,
+            }}
+          />
+        ))}
       </Stack.Protected>
       <Stack.Screen name="sign-in" options={{ headerShown: false, presentation: "modal" }} />
       <Stack.Screen
@@ -137,6 +156,7 @@ export default function RootLayout() {
           <Bar />
           <Routes />
           <Toaster />
+          <ConfirmHost />
         </SessionProvider>
       </AccountsProvider>
     </GestureHandlerRootView>

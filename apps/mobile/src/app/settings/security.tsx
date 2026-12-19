@@ -7,13 +7,14 @@ import { useSession } from "../../bridge/provider.tsx"
 import { toast, toastError } from "../../components/toast.tsx"
 import { Button, ErrorText, Field, Icon } from "../../components/ui.tsx"
 import { sessionWords } from "../../features/settings/sections.ts"
+import { PrivacySections } from "../../features/privacy/sections.tsx"
 import { Divider, Group, Inset, Page, Row } from "../../features/settings/ui.tsx"
 import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
 
 const signedIn = (at: number) => new Date(at).toLocaleString(intlTag(), { dateStyle: "medium", timeStyle: "short" })
 
-/** Security: password, where I'm signed in, and signing out. */
+/** Privacy and Security: the privacy rules, read receipts and Blocked people; then password, sessions, sign out. */
 export default function SecurityPage() {
   const c = useColors()
   const session = useSession()
@@ -58,7 +59,8 @@ export default function SecurityPage() {
 
   return (
     <Page>
-      <Group title={t("mySettings.changePassword")}>
+      <PrivacySections />
+      <Group title={`${t("privacy.security")} · ${t("mySettings.changePassword")}`}>
         <Inset>
           <Field
             label={t("mySettings.currentPassword")}

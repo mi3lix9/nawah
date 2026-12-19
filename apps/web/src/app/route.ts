@@ -1,7 +1,25 @@
+import type { PrivacyKey } from "@nawah/contracts"
 import { Schema } from "effect"
 import { Route, Router } from "effect/ui"
 
-export const SettingsPage = Schema.Literals(["profile", "status", "chat", "language", "computers", "bots", "security"])
+export const SettingsPage = Schema.Literals([
+  "profile",
+  "status",
+  "chat",
+  "language",
+  "computers",
+  "bots",
+  /** Privacy and Security: the six privacy rows, read receipts, Blocked people, then password and sessions. */
+  "security",
+  "contacts",
+  "blocked",
+  "privacy-lastSeen",
+  "privacy-photo",
+  "privacy-messages",
+  "privacy-groupAdds",
+  "privacy-search",
+  "privacy-forwards",
+])
 export type SettingsPage = typeof SettingsPage.Type
 
 /** Hash routes (SPEC §10.1), the same in a browser and inside T3 desktop. */
@@ -25,6 +43,13 @@ export const conversationHref = (conversationId: string) => AppRoute.Conversatio
 export const groupHref = (groupId: string) => AppRoute.Group.href({ params: { groupId } })
 export const roomHref = (groupId: string, roomId: string) => AppRoute.Room.href({ params: { groupId, roomId } })
 export const settingsHref = (page: SettingsPage) => AppRoute.SettingsPage.href({ params: { page } })
+
+/** A privacy page's key ("privacy-photo" → "photo"); null for any other page. */
+export const privacyKeyOf = (page: SettingsPage | null): PrivacyKey | null =>
+  page?.startsWith("privacy-") ? (page.slice("privacy-".length) as PrivacyKey) : null
+
+/** Pages under Privacy and Security: Back goes there, and its row stays current beside them. */
+export const underSecurity = (page: SettingsPage | null) => page === "blocked" || privacyKeyOf(page) !== null
 
 /** Settings, Settings › a page, or the old /me; null elsewhere. `page` is null on the bare list. */
 export const settingsRoute = (route: AppRoute): { page: SettingsPage | null } | null =>

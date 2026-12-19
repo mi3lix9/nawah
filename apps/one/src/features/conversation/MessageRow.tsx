@@ -2,6 +2,7 @@
 // Contract: one message (bubble, body, reactions, receipts, Bot steps/todos/approval, menus). Used by the conversation
 // and thread screens.
 import {
+  isFromBlocked,
   approvalClosed,
   botDot,
   dayLabel,
@@ -20,10 +21,10 @@ import {
 } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { nameColor } from "@nawah/ui/theme"
-import { useUi } from "../../app/ui.ts"
+import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { BotBadge, cn } from "../../ui/index.ts"
+import { BotBadge, cn, Icon } from "../../ui/index.ts"
 import { ApprovalCard } from "../bot/message/ApprovalCard.tsx"
 import { PageCard } from "../bot/message/PageCard.tsx"
 import { StepsDetails, WorkingRow } from "../bot/message/Working.tsx"
@@ -107,6 +108,23 @@ const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store: Store
   )
 }
 
+/** A message from someone I blocked, folded (Telegram): one quiet line and Show. */
+const BlockedRow = ({ id }: { id: string }) => (
+  <li data-message-id={id} data-blocked="" className="flex justify-center px-4 py-1">
+    <span className="inline-flex items-center gap-2 rounded-full bg-[color-mix(in_srgb,var(--bg)_85%,transparent)] px-3 py-1 text-xs text-[var(--muted)] shadow-xs backdrop-blur-sm">
+      <Icon name="ban" size={13} />
+      {t("blocked.message")}
+      <button
+        type="button"
+        className="font-medium text-[var(--accent)] hover:underline"
+        onClick={() => setUi((u) => ({ shownBlocked: [...u.shownBlocked, id] }))}
+      >
+        {t("blocked.show")}
+      </button>
+    </span>
+  </li>
+)
+
 export const MessageRow = (p: MessageRowProps) => {
   const { store } = useSessionState()
   const act = useMessageActions()
@@ -114,7 +132,9 @@ export const MessageRow = (p: MessageRowProps) => {
   const editingBody = useUi((u) => (u.editing?.messageId === m.id ? u.editing.body : null))
   const threadRootId = useUi((u) => u.threadRootId)
   const selecting = useUi((u) => u.selecting)
+  const revealed = useUi((u) => u.shownBlocked.includes(m.id))
   if (!shownInList(store, m)) return null
+  if (isFromBlocked(store, m) && !revealed) return <BlockedRow id={m.id} />
   const inThread = p.context !== "main"
   const pane = inThread ? "thread" : "main"
   const prev = p.previous

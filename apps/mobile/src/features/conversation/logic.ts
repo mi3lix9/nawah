@@ -20,6 +20,7 @@ import {
   UNREAD_PAGES,
   upsertMessage,
   whoOf,
+  shownName,
 } from "@nawah/client"
 import type { MediaKind, Message, NewContent, Question, ReplyTo, TodoItem } from "@nawah/contracts"
 import { t } from "../../i18n/index.ts"
@@ -187,7 +188,7 @@ export const placeholderFor = (store: Store, view: ConversationView) => {
     if (room) return t("placeholder.room", { room: room.name })
   }
   const other = view.members.people.find((p) => !sameId(p.person.id, store.me?.person.id))
-  return other ? t("placeholder.person", { name: other.person.displayName }) : t("composer.message")
+  return other ? t("placeholder.person", { name: shownName(other.person) }) : t("composer.message")
 }
 
 /** "Also send to room" / "Also send to chat"; a Bot chat has none. */

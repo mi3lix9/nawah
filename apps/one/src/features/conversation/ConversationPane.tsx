@@ -1,7 +1,8 @@
 // Port of ConversationPane (apps/web/src/features/conversation/view.ts): the top bar (or the selection bar), the
 // messages over the wallpaper with the "N new messages" divider, typing and pending rows, and the composer. A
 // threads-mode Bot chat shows its Bot page instead. On Android/iOS the header is the native one (NativeHeader).
-import { firstUnread } from "@nawah/client"
+import { blockedPartner, firstUnread, shownName } from "@nawah/client"
+import { openSheet } from "../../app/ui.ts"
 import { type ReactNode, useRef } from "react"
 import { insets, ownTopBar } from "../../app/chrome.ts"
 import { t } from "../../i18n.ts"
@@ -19,6 +20,23 @@ import { SelectBar, useSelected } from "./select.tsx"
 import { BackPill } from "./topbar.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
+
+/** In a Chat with someone I blocked, the composer gives way to this (Telegram). */
+const BlockedBar = ({ personId, name }: { personId: string; name: string }) => (
+  <div
+    data-blocked-bar=""
+    className="m-2 flex items-center justify-center gap-3 rounded-2xl border border-[var(--rule)] bg-[color-mix(in_srgb,var(--bg)_90%,transparent)] px-4 py-3 text-sm shadow-xs backdrop-blur-md"
+  >
+    <span className="text-[var(--muted)]">{t("blocked.you")}</span>
+    <button
+      type="button"
+      className="font-semibold text-[var(--accent)] hover:underline"
+      onClick={() => openSheet({ _tag: "ConfirmBlock", personId, name, block: false })}
+    >
+      {t("blocked.unblock")}
+    </button>
+  </div>
+)
 
 /** Native: the chat wallpaper behind the screen (the web's shell paints it), clear of the system bars on Android. */
 const Frame = ({ children }: { children: ReactNode }) =>
@@ -70,6 +88,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
         <BotThreadsPage conversationId={conversationId} />
       </Frame>
     )
+  const blockedWith = blockedPartner(store, view.conversation.kind, view.members.people)
   const header = selected ? (
     <SelectBar list={selected} glass />
   ) : !ownTopBar ? null : bot ? (
@@ -112,7 +131,11 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
             ...tail,
           ]}
         />
-        <Composer conversationId={conversationId} threadRootId={null} />
+        {blockedWith ? (
+          <BlockedBar personId={blockedWith.person.id} name={shownName(blockedWith.person)} />
+        ) : (
+          <Composer conversationId={conversationId} threadRootId={null} />
+        )}
       </section>
     </Frame>
   )

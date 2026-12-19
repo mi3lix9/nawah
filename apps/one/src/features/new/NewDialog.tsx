@@ -8,11 +8,12 @@ import {
   presenceOf,
   roomNameInput,
   type Store,
+  shownName,
 } from "@nawah/client"
 import type { ModelSelection, PersonWithStatus, ReplyIn, RuntimeMode } from "@nawah/contracts"
 import { useEffect, useRef, useState } from "react"
 import { conversationHref, groupHref, navigate, settingsHref } from "../../app/nav.ts"
-import { setUi, useUi } from "../../app/ui.ts"
+import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Avatar, Button, cn, Icon, IconButton, SearchField, Select, Sheet, useToast } from "../../ui/index.ts"
@@ -168,6 +169,12 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
       .then((r) => {
         close()
         void navigate(groupHref(r.group.id))
+        // People whose "Groups" rule keeps me out: offer the invite link instead.
+        if (r.skipped.length > 0)
+          toast(t("group.skipped", { count: r.skipped.length }), {
+            label: t("group.inviteLink"),
+            onClick: () => openSheet({ _tag: "AddMembers", groupId: r.group.id }),
+          })
       })
       .catch(failed)
   }
@@ -220,12 +227,12 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
             <button
               key={p.person.id}
               type="button"
-              aria-label={t("new.removeNamed", { name: p.person.displayName })}
+              aria-label={t("new.removeNamed", { name: shownName(p.person) })}
               className="inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-soft)] py-1 ps-1 pe-2 text-sm"
               onClick={() => togglePick(p)}
             >
               <Avatar name={p.person.displayName} color={p.person.avatarColor} size={22} />
-              <span dir="auto">{p.person.displayName}</span>
+              <span dir="auto">{shownName(p.person)}</span>
               <Icon name="close" size={12} />
             </button>
           ))}
@@ -264,7 +271,7 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
                   />
                   <span className="flex-1">
                     <span dir="auto" className="font-medium">
-                      {p.person.displayName}
+                      {shownName(p.person)}
                     </span>
                     <span dir="ltr" className="ms-2 text-sm text-[var(--muted)]">
                       @{p.person.handle}

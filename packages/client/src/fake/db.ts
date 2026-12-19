@@ -2227,6 +2227,8 @@ export class FakeDb {
     const zahraa = person("zahraa", "zahraa", "Zahraa Ali", "#c04c68", "online")
     const mahdi = person("mahdi", "mahdi", "Mahdi", "#31862f", "offline")
     const mama = person("mama", "mama", "Mama", "#c84e42", "online")
+    // Offline people were online once: "last seen today at …" in their header and profile.
+    this.lastSeenAt.set(mahdi, t0 - 3 * 60 * 60_000)
 
     const laptop: Connector = {
       id: id("k_laptop"),

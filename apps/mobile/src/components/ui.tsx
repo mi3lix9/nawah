@@ -76,6 +76,12 @@ const icons = {
   myLocation: { ios: "location.fill", android: "my_location" },
   phone: { ios: "phone", android: "call" },
   mail: { ios: "envelope", android: "mail" },
+  ban: { ios: "nosign", android: "block" },
+  userPlus: { ios: "person.badge.plus", android: "person_add" },
+  userCheck: { ios: "person.crop.circle.badge.checkmark", android: "how_to_reg" },
+  contacts: { ios: "person.crop.rectangle.stack", android: "contacts" },
+  image: { ios: "photo", android: "image" },
+  checkCheck: { ios: "checkmark.message", android: "done_all" },
 } satisfies Record<string, Extract<SymbolViewProps["name"], object>>
 const MIRRORED = new Set<keyof typeof icons>([
   "back",

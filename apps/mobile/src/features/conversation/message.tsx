@@ -1,6 +1,7 @@
 // One message as the web's `MessageRow` draws it (`apps/web/src/features/conversation/view.ts`), plus
 // the Bot pieces from `features/bot/view.ts`: approval and question card, working line, steps list.
 import {
+  isFromBlocked,
   type AnswerDraft,
   answersOf,
   botDot,
@@ -87,7 +88,27 @@ const Bubble = ({ side, tail, ...view }: ViewProps & { side: "me" | "other" | "c
   return <View {...view} style={[style, { backgroundColor: bg }]} />
 }
 
-export const MessageRow = ({
+type RowProps = Parameters<typeof MessageRowBody>[0]
+
+/** A message from someone I blocked folds (web BlockedRow, Telegram): one quiet line and Show. */
+export const MessageRow = (p: RowProps) => {
+  const c = useColors()
+  const [shown, setShown] = useState(false)
+  if (!isFromBlocked(p.store, p.m) || shown) return <MessageRowBody {...p} />
+  return (
+    <View style={s.blockedRow}>
+      <View style={[s.blockedPill, { backgroundColor: c.bg }]}>
+        <Icon name="ban" size={13} color={c.muted} />
+        <Text style={[s.blockedText, { color: c.muted }]}>{t("blocked.message")}</Text>
+        <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setShown(true)}>
+          <Text style={[s.blockedText, s.blockedShow, { color: c.accent }]}>{t("blocked.show")}</Text>
+        </Pressable>
+      </View>
+    </View>
+  )
+}
+
+const MessageRowBody = ({
   store,
   m,
   grouped,
@@ -863,6 +884,18 @@ export const PendingRow = ({ p }: { p: Pending }) => {
 }
 
 const s = StyleSheet.create({
+  blockedRow: { alignItems: "center", paddingHorizontal: 16, paddingVertical: 4 },
+  blockedPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    opacity: 0.92,
+  },
+  blockedText: { fontSize: 12 },
+  blockedShow: { fontWeight: "600" },
   // Web `MessageRow`: px-4 gap-2; a run's first row pt-2.5 pb-0.5, the rest py-0.5.
   row: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16 },
   content: { flex: 1, flexDirection: "row", gap: 8 },

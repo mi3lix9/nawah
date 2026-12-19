@@ -1,6 +1,6 @@
 // A Room's "who's here" panel: people by role and presence, Bots with their run state, a profile card per member.
 import type { BotWithStatus, GroupRole, PersonWithStatus, Presence } from "@nawah/contracts"
-import { sameId } from "@nawah/client"
+import { personById, sameId, shownName, statusWords } from "@nawah/client"
 import { BotBadge, Button, ContextMenu, type ContextMenuItem, Icon, IconButton, StatusDot } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -12,7 +12,6 @@ import {
   listShownWidth,
   openConversationId,
   presenceOf,
-  presenceWords,
   roomsWidth,
 } from "../../app/select.ts"
 import { BotAvatar, PersonAvatar } from "../group/photo.ts"
@@ -63,7 +62,7 @@ export const memberSections = (model: Model, conversationId: string): ReadonlyAr
       role: roleOf(p.person.id),
       presence: presenceOf(model.store, p),
     }))
-    .sort((a, b) => byName(a.p.person.displayName, b.p.person.displayName))
+    .sort((a, b) => byName(shownName(a.p.person), shownName(b.p.person)))
   const admins = people.filter((r) => r.presence !== "offline" && r.role !== "member")
   const rest = people.filter((r) => !admins.includes(r))
   const sections: Array<MemberSection> = [
@@ -124,7 +123,7 @@ const Row = (h: H, model: Model, row: MemberRow, over: boolean) => {
   const id = row.kind === "person" ? row.p.person.id : row.b.bot.id
   const open = model.ui.memberCard?.id === id && model.ui.memberCard.x === undefined
   const dim = row.kind === "person" ? row.presence === "offline" : botDot(model.store, row.b) === "off"
-  const name = row.kind === "person" ? row.p.person.displayName : row.b.bot.displayName
+  const name = row.kind === "person" ? shownName(row.p.person) : row.b.bot.displayName
   const custom = row.kind === "person" ? customOf(model.store, row.p) : null
   const sub =
     row.kind === "bot"
@@ -231,7 +230,7 @@ const messageOf = (model: Model, row: MemberRow) => {
 const Card = (h: H, model: Model, row: MemberRow, over: boolean) => {
   const at = model.ui.memberCard
   const hover = at?.x !== undefined
-  const name = row.kind === "person" ? row.p.person.displayName : row.b.bot.displayName
+  const name = row.kind === "person" ? shownName(row.p.person) : row.b.bot.displayName
   const person = row.kind === "person" ? row.p : null
   const bot = row.kind === "bot" ? row.b : null
   const custom = person ? customOf(model.store, person) : null
@@ -291,7 +290,7 @@ const Card = (h: H, model: Model, row: MemberRow, over: boolean) => {
             .children(
               StatusDot(h, dot, 8),
               person
-                ? presenceWords(presenceOf(model.store, person))
+                ? statusWords(model.store, person, Date.now())
                 : botStateWords(dot, (model.store.botStatus[bot!.bot.id] ?? bot!.status).detail),
             ),
           custom
@@ -372,7 +371,10 @@ export const memberRow = (model: Model, id: string): MemberRow | null => {
     if (b) return { kind: "bot", b }
   }
   const b = model.store.bots.find((m) => sameId(m.bot.id, id))
-  return b ? { kind: "bot", b } : null
+  if (b) return { kind: "bot", b }
+  // Someone from my Contacts or Blocked people, with no conversation loaded.
+  const p = personById(model.store, id)
+  return p ? { kind: "person", p, role: "member", presence: presenceOf(model.store, p) } : null
 }
 
 /** A Room message sender's card, shown while the pointer rests on their photo or name. */

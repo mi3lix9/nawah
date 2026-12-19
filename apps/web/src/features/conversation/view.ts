@@ -52,6 +52,7 @@ import {
   selectable,
 } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
+import { blockedPartner, contactIds, isFromBlocked, shownName, statusWords } from "@nawah/client"
 import { ApprovalCard, NeedsYouStrip, StepsDetails, WorkingRow } from "../bot/view.ts"
 import { PageCard } from "../bot/page.ts"
 import { GroupTitle, RoomGlyph } from "../group/header.ts"
@@ -153,8 +154,11 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
     [
       ChatTitle(h, {
         avatar: other ? PersonAvatar(h, model, other.person, { size: 40, dot: presence }) : null,
-        name: other?.person.displayName ?? t("home.chat"),
-        sub: [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
+        name: other ? shownName(other.person) : t("home.chat"),
+        sub: [
+          other ? statusWords(model.store, other, Date.now()) : presenceWords(presence),
+          custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null,
+        ]
           .filter(Boolean)
           .join(" · "),
         label: t("profile.title"),
@@ -679,6 +683,28 @@ const Bubble = (h: H, mine: boolean, tail: boolean) =>
 /** Telegram's reply swipe on the phone: a message dragged toward the line's start. */
 export const REPLY_SWIPE = { toStart: true, toEnd: false, edge: false, threshold: 64 }
 
+/** A message from someone I blocked, folded (Telegram): one quiet line and Show. */
+const BlockedRow = (h: H, m: ChatMessage) =>
+  h.li
+    .key(m.id)
+    .attrs({ "data-message-id": m.id, "data-blocked": "" })
+    .class("flex justify-center px-4 py-1")
+    .children(
+      h.span
+        .class(
+          "inline-flex items-center gap-2 rounded-full bg-[color-mix(in_srgb,var(--bg)_85%,transparent)] px-3 py-1 text-xs text-[var(--muted)] shadow-xs backdrop-blur-sm",
+        )
+        .children(
+          Icon(h, "ban", 13),
+          t("blocked.message"),
+          h.button
+            .attr("type", "button")
+            .class("font-medium text-[var(--accent)] hover:underline")
+            .on("click", Message.ToggledBlockedMessage({ messageId: m.id }))
+            .children(t("blocked.show")),
+        ),
+    )
+
 export const MessageRow = (
   h: H,
   model: Model,
@@ -690,6 +716,7 @@ export const MessageRow = (
     readonly last?: boolean
   },
 ) => {
+  if (isFromBlocked(model.store, m) && !model.ui.shownBlocked.includes(m.id)) return BlockedRow(h, m)
   const last = o.last ?? true
   const dir = directory(model.store)
   const who = whoOf(dir, m.authorId)
@@ -1206,6 +1233,7 @@ export const Composer = (
           q.query,
           model.store.me?.person.id ?? null,
           mentionGuests(model, target.conversationId, q.query),
+          contactIds(model.store),
         )
       : []
   const index = Math.min(model.ui.mentionIndex, Math.max(0, candidates.length - 1))
@@ -1422,13 +1450,16 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
       ? model.store.groups[c.groupId]?.rooms.find((r) => r.room.conversationId === c.id)?.room
       : undefined
   const bot = c.kind === "bot-chat" ? view.members.bots[0] : undefined
+  const blockedWith = blockedPartner(model.store, c.kind, view.members.people)
   const placeholder = bot
     ? t("placeholder.bot", { name: bot.bot.displayName })
     : room
       ? t("placeholder.room", { room: room.name })
       : t("placeholder.person", {
-          name:
-            view.members.people.find((p) => !sameId(p.person.id, model.store.me?.person.id))?.person.displayName ?? "",
+          name: (() => {
+            const p = view.members.people.find((x) => !sameId(x.person.id, model.store.me?.person.id))
+            return p ? shownName(p.person) : ""
+          })(),
         }).trim()
   return (
     h.section
@@ -1480,10 +1511,28 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
                 TypingRow(h, model, conversationId),
               ),
           ),
-        Composer(h, model, { draftKey: conversationId, placeholder, alsoSendLabel: null }),
+        blockedWith
+          ? BlockedBar(h, blockedWith.person.id)
+          : Composer(h, model, { draftKey: conversationId, placeholder, alsoSendLabel: null }),
       )
   )
 }
+
+/** In a Chat with someone I blocked, the composer gives way to this (Telegram). */
+const BlockedBar = (h: H, personId: string) =>
+  h.div
+    .attr("data-blocked-bar", "")
+    .class(
+      "m-2 flex items-center justify-center gap-3 rounded-2xl border border-[var(--rule)] bg-[color-mix(in_srgb,var(--bg)_90%,transparent)] px-4 py-3 text-sm shadow-xs backdrop-blur-md",
+    )
+    .children(
+      h.span.class("text-[var(--muted)]").children(t("blocked.you")),
+      h.button
+        .attr("type", "button")
+        .class("font-semibold text-[var(--accent)] hover:underline")
+        .on("click", Message.ClickedBlock({ personId, block: false }))
+        .children(t("blocked.unblock")),
+    )
 
 export const EmptyPane = (h: H) =>
   h.div

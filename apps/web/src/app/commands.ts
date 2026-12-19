@@ -7,6 +7,8 @@ import {
   MAX_PHOTO_BYTES,
   ModelSelection,
   ChatMode,
+  PrivacyKey,
+  PrivacyRule,
   GuestAccess,
   ReplyIn,
   RuntimeMode,
@@ -391,7 +393,7 @@ export const CreateGroup = Command.make(
   ({ name, firstRoomName, memberIds }) =>
     orFailed(
       call("groups.create", { name, firstRoomName, memberIds: memberIds as never }),
-      (r) => Message.OpenedGroup({ groupId: r.group.id }),
+      (r) => Message.OpenedGroup({ groupId: r.group.id, skipped: r.skipped.length }),
       Busy.createGroup,
     ),
 )
@@ -838,6 +840,89 @@ export const RevokeSession = Command.make("RevokeSession", { args: { sessionId: 
 export const RevokeOtherSessions = Command.make("RevokeOtherSessions", {}, () =>
   orFailed(call("me.revokeOtherSessions", {}).pipe(Effect.andThen(sessions)), (sessions) =>
     Message.LoadedSessions({ sessions }),
+  ),
+)
+
+// ---- contacts, privacy and blocking ----------------------------------------------
+
+export const LoadContacts = Command.make("LoadContacts", {}, () =>
+  orFailed(call("contacts.list", { offset: 0, limit: 100 }), (people) => Message.LoadedContacts({ people })),
+)
+
+export const SaveContact = Command.make(
+  "SaveContact",
+  { args: { personId: Id, name: Schema.NullOr(Schema.String), adding: Schema.Boolean } },
+  ({ personId, name, adding }) =>
+    orFailed(
+      adding
+        ? call("contacts.add", { personId: personId as never, name })
+        : call("contacts.rename", { personId: personId as never, name }),
+      (person) => Message.SavedContact({ people: [person], added: adding }),
+    ),
+)
+
+/** Several people from the picker, one after the other. */
+export const AddContacts = Command.make("AddContacts", { args: { personIds: Schema.Array(Id) } }, ({ personIds }) =>
+  orFailed(
+    Effect.forEach(personIds, (personId) => call("contacts.add", { personId: personId as never })),
+    (people) => Message.SavedContact({ people, added: true }),
+  ),
+)
+
+export const RemoveContact = Command.make(
+  "RemoveContact",
+  { args: { personId: Id, name: Schema.String } },
+  ({ personId, name }) =>
+    orFailed(call("contacts.remove", { personId: personId as never }), () =>
+      Message.RemovedContact({ personId, name }),
+    ),
+)
+
+const blocked = call("blocks.list", { offset: 0, limit: 100 })
+
+export const LoadBlocked = Command.make("LoadBlocked", {}, () =>
+  orFailed(blocked, (people) => Message.LoadedBlocked({ people })),
+)
+
+/** `name`: one person, for the "… is blocked" toast; null for several from the picker. */
+export const Block = Command.make(
+  "Block",
+  { args: { personIds: Schema.Array(Id), name: Schema.NullOr(Schema.String) } },
+  ({ personIds, name }) =>
+    orFailed(
+      Effect.forEach(personIds, (personId) => call("blocks.add", { personId: personId as never })).pipe(
+        Effect.andThen(blocked),
+      ),
+      (people) => Message.Blocked({ people, name }),
+    ),
+)
+
+export const Unblock = Command.make("Unblock", { args: { personId: Id, name: Schema.String } }, ({ personId, name }) =>
+  orFailed(call("blocks.remove", { personId: personId as never }), () => Message.Unblocked({ personId, name })),
+)
+
+export const SetPrivacy = Command.make(
+  "SetPrivacy",
+  { args: { key: PrivacyKey, rule: PrivacyRule } },
+  ({ key, rule }) => orFailed(call("privacy.set", { key, rule }), (settings) => Message.SavedPrivacy({ settings })),
+)
+
+export const SetReadReceipts = Command.make("SetReadReceipts", { args: { on: Schema.Boolean } }, ({ on }) =>
+  orFailed(call("privacy.setReadReceipts", { on }), (settings) => Message.SavedPrivacy({ settings })),
+)
+
+export const LoadPrivacy = Command.make("LoadPrivacy", {}, () =>
+  orFailed(call("privacy.get", {}), (settings) => Message.SavedPrivacy({ settings })),
+)
+
+/** The picker's search beyond the people I know: after a short pause, so typing doesn't send a call per key. */
+export const SearchPickerPeople = Command.make("SearchPickerPeople", { args: { query: Schema.String } }, ({ query }) =>
+  Effect.sleep("250 millis").pipe(
+    Effect.andThen(call("people.search", { query, limit: 20 })),
+    Effect.match({
+      onSuccess: (people) => Message.FoundPickerPeople({ query, people }),
+      onFailure: () => Message.Ignored(),
+    }),
   ),
 )
 

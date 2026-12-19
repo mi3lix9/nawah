@@ -5,6 +5,8 @@ import {
   type GroupView,
   presenceOf,
   presenceWords,
+  shownName,
+  statusWords,
   sameId,
   type ConversationView,
 } from "@nawah/client"
@@ -174,21 +176,33 @@ export const ConversationHeader = ({
   const custom = other ? customOf(store, other) : null
   return (
     <Header where={where} onBack={onBack}>
-      {other ? (
-        <MemberAvatar
-          member={other.person}
-          name={other.person.displayName}
-          color={other.person.avatarColor}
-          size={40}
-          dot={presence}
+      {/* The title opens their profile (web: the header's ChatTitle). */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("person.title")}
+        disabled={!other}
+        onPress={() => other && router.push(`/person/${other.person.id}`)}
+        style={[s.titles, s.line, s.titleButton]}
+      >
+        {other ? (
+          <MemberAvatar
+            member={other.person}
+            name={other.person.displayName}
+            color={other.person.avatarColor}
+            size={40}
+            dot={presence}
+          />
+        ) : null}
+        <Titles
+          title={other ? shownName(other.person) : t("home.chat")}
+          sub={[
+            other ? statusWords(store, other, Date.now()) : presenceWords(presence),
+            custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         />
-      ) : null}
-      <Titles
-        title={other?.person.displayName ?? t("home.chat")}
-        sub={[presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
-          .filter(Boolean)
-          .join(" · ")}
-      />
+      </Pressable>
     </Header>
   )
 }

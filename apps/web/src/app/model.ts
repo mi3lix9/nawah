@@ -7,6 +7,7 @@ import {
   MessageReceipt,
   ModelSelection,
   PersonWithStatus,
+  PrivacyKey,
   BotWithStatus,
   ChatMode,
   GuestAccess,
@@ -244,6 +245,22 @@ export const Sheet = UiSchema.TaggedEnum({
   MediaViewer: { messageId: Schema.String, index: Schema.Number, zoom: Schema.Boolean },
   /** Delete the selected messages, after a confirm. */
   DeleteMessages: { ids: Schema.Array(Schema.String) },
+  /** My name for someone in my Contacts (`adding`: they aren't yet). "" saves no name of mine. */
+  EditContact: { personId: Schema.String, name: Schema.String, adding: Schema.Boolean },
+  ConfirmRemoveContact: { personId: Schema.String, name: Schema.String },
+  /** Block (or unblock) someone, after a confirm. */
+  ConfirmBlock: { personId: Schema.String, name: Schema.String, block: Schema.Boolean },
+  /**
+   * A person picker: for a privacy rule's "Always allow" / "Never allow" (`key`), Blocked people, or a new Contact.
+   * `found` answers `people.search` for `query`.
+   */
+  PickPeople: {
+    target: Schema.Literals(["allow", "deny", "block", "contact"]),
+    key: Schema.NullOr(PrivacyKey),
+    query: Schema.String,
+    picked: Schema.Array(Schema.String),
+    found: Schema.Array(PersonWithStatus),
+  },
   /** Pick a Chat or Room to forward `ids` to (oldest first); the search and Show/Hide sender names. */
   Forward: { ids: Schema.Array(Schema.String), query: Schema.String, hideSender: Schema.Boolean },
 })
@@ -340,7 +357,14 @@ export const Ui = Schema.Struct({
   openLastThread: Schema.Boolean,
   collapsedSections: Schema.Array(Schema.String),
   sheet: Schema.NullOr(Sheet),
-  toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
+  /** `invite`: a Group id; the toast offers its invite link (people a new Group couldn't add). */
+  toast: Schema.NullOr(
+    Schema.Struct({ id: Schema.Number, text: Schema.String, invite: Schema.optionalKey(Schema.String) }),
+  ),
+  /** Settings › Contacts: the search. */
+  contactsQuery: Schema.String,
+  /** Messages from blocked people I chose to Show. */
+  shownBlocked: Schema.Array(Schema.String),
   theme: Theme,
   /** Accent, my bubbles and wallpaper; per device, like `theme`. */
   chatTheme: NawahTheme,
@@ -546,6 +570,8 @@ export const initialUi = (
   collapsedSections: [],
   sheet: null,
   toast: null,
+  contactsQuery: "",
+  shownBlocked: [],
   theme,
   chatTheme,
   wallpaperImage: null,
