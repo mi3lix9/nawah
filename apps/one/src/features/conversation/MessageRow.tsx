@@ -10,6 +10,8 @@ import {
   latestReadFaces,
   messageReceipt,
   parseMarkdown,
+  QUICK_REACTIONS,
+  reactedWith,
   sameDay,
   sameId,
   selectable,
@@ -23,7 +25,8 @@ import { nameColor } from "@nawah/ui/theme"
 import { useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
-import { BotBadge, cn } from "../../ui/index.ts"
+import { useRef } from "react"
+import { BotBadge, cn, frosted, Icon } from "../../ui/index.ts"
 import { ApprovalCard } from "../bot/message/ApprovalCard.tsx"
 import { PageCard } from "../bot/message/PageCard.tsx"
 import { StepsDetails, WorkingRow } from "../bot/message/Working.tsx"
@@ -107,6 +110,64 @@ const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store: Store
   )
 }
 
+/** The web: a mouse and a browser. Native has the long press; double click and hover don't exist there. */
+const web = process.env.ONE_PLATFORM === "web"
+
+/**
+ * Telegram desktop: resting the mouse on a message shows a small reaction button beside it; resting on that opens the
+ * quick reactions over it. One click reacts, or takes my reaction back. Mouse only: touch has the long press, and the
+ * menu (right click, Shift+F10) has the same reactions for the keyboard and screen readers.
+ * The bar sits over the button and grows toward the bubble, but never past the column's start, so it stays on screen.
+ */
+const HoverReact = ({ m, store, mine, act }: { m: Message; store: Store; mine: boolean; act: MessageActions }) => (
+  <>
+    <button
+      type="button"
+      aria-hidden="true"
+      tabIndex={-1}
+      data-hover-react=""
+      className={cn(
+        // On the side facing the middle: after others' bubbles, before mine.
+        mine ? "end-[calc(100%+6px)]" : "start-[calc(100%+6px)]",
+        "peer/react pointer-events-none absolute bottom-0 z-10 flex h-7 w-7 items-center justify-center rounded-full text-[var(--ink-2)] opacity-0 transition-opacity duration-100 group-hover:pointer-events-auto group-hover:opacity-100 hover:text-[var(--ink)] [@media(pointer:coarse)]:hidden",
+        frosted,
+      )}
+    >
+      <Icon name="smile" size={16} />
+    </button>
+    <div
+      role="group"
+      aria-label={t("quickReactions")}
+      aria-hidden="true"
+      data-quick-reactions=""
+      className="pointer-events-none absolute bottom-7 z-20 w-max translate-y-1 pb-1 opacity-0 transition-[opacity,translate] duration-150 peer-hover/react:pointer-events-auto peer-hover/react:translate-y-0 peer-hover/react:opacity-100 hover:pointer-events-auto hover:translate-y-0 hover:opacity-100 [@media(pointer:coarse)]:hidden"
+      // 100% is the column; the bar is 7 × 36px + its padding and gaps (272px); 34px reaches the button's far edge.
+      style={{ [mine ? "insetInlineEnd" : "insetInlineStart"]: "max(0px, calc(100% + 34px - 272px))" }}
+    >
+      <div className={cn("flex items-center gap-0.5 rounded-full p-1", frosted)}>
+        {QUICK_REACTIONS.map((e) => {
+          const on = reactedWith(store, m, e)
+          return (
+            <button
+              key={e}
+              type="button"
+              tabIndex={-1}
+              aria-label={t("body.react", { emoji: e })}
+              className={cn(
+                "flex h-9 w-9 items-center justify-center rounded-full text-xl outline-none transition-transform duration-100 hover:scale-115 hover:bg-[var(--hover)]",
+                on && "bg-[var(--selected)]",
+              )}
+              onClick={() => act.react(m.id, e, !on)}
+            >
+              {e}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  </>
+)
+
 export const MessageRow = (p: MessageRowProps) => {
   const { store } = useSessionState()
   const act = useMessageActions()
@@ -114,6 +175,8 @@ export const MessageRow = (p: MessageRowProps) => {
   const editingBody = useUi((u) => (u.editing?.messageId === m.id ? u.editing.body : null))
   const threadRootId = useUi((u) => u.threadRootId)
   const selecting = useUi((u) => u.selecting)
+  // The pointer that pressed last: a double click replies, a double tap reacts.
+  const pointer = useRef("")
   if (!shownInList(store, m)) return null
   const inThread = p.context !== "main"
   const pane = inThread ? "thread" : "main"
@@ -217,10 +280,11 @@ export const MessageRow = (p: MessageRowProps) => {
 
   const columnClass = cn(
     // A long press opens the menu (Copy text is in it), so a touch screen doesn't select the text too.
-    "flex max-w-[min(85%,42rem)] min-w-0 flex-col rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--accent)] [@media(pointer:coarse)]:select-none",
+    "relative flex max-w-[min(85%,42rem)] min-w-0 flex-col rounded-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-[var(--accent)] [@media(pointer:coarse)]:select-none",
     mine ? "items-end" : "items-start",
     m.kind === "approval" && "w-full",
   )
+  const menu = m.deletedAt === null && m.kind !== "approval" && selectingHere === null && !editing
   const column = (
     <>
       {/* Only rows with no bubble (cards, deleted, editing) keep the name and time above. */}
@@ -249,9 +313,9 @@ export const MessageRow = (p: MessageRowProps) => {
           <Replies m={m} mine={false} act={act} />
         </div>
       ) : null}
+      {web && menu ? <HoverReact m={m} store={store} mine={mine} act={act} /> : null}
     </>
   )
-  const menu = m.deletedAt === null && m.kind !== "approval" && selectingHere === null && !editing
 
   return (
     <>
@@ -297,15 +361,25 @@ export const MessageRow = (p: MessageRowProps) => {
           // The menu's trigger box is the row's flex item, so it is the column (a wrapper around it would let the
           // column's % width limit resolve against the unwrapped text: long bubbles ran off screen on Android).
           // The web's trigger box is a wrapper, so there the column keeps its own element.
-          <MessageMenu
-            m={m}
-            store={store}
-            pane={pane}
-            mine={mine}
-            act={act}
-            className={process.env.ONE_PLATFORM === "web" ? undefined : columnClass}
-          >
-            {process.env.ONE_PLATFORM === "web" ? <div className={columnClass}>{column}</div> : column}
+          <MessageMenu m={m} store={store} pane={pane} mine={mine} act={act} className={web ? undefined : columnClass}>
+            {web ? (
+              <div
+                className={columnClass}
+                onPointerDown={(e) => {
+                  pointer.current = e.pointerType
+                }}
+                // Telegram desktop: a double click replies; a double tap on a touch screen reacts with the first quick one.
+                onDoubleClick={() => {
+                  if (pointer.current === "touch")
+                    return act.react(m.id, QUICK_REACTIONS[0], !reactedWith(store, m, QUICK_REACTIONS[0]))
+                  act.reply(m, inThread)
+                }}
+              >
+                {column}
+              </div>
+            ) : (
+              column
+            )}
           </MessageMenu>
         ) : (
           <div className={columnClass}>{column}</div>

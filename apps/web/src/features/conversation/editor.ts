@@ -197,6 +197,18 @@ export const LiveEditor = Mount.makeStream(
             e.preventDefault()
             return emit({ _tag: "Key", key: e.key })
           }
+          // Telegram desktop: Up in an empty composer edits my last message.
+          if (
+            e.key === "ArrowUp" &&
+            !mod &&
+            !e.shiftKey &&
+            !e.altKey &&
+            !current.multiline &&
+            node.textContent === ""
+          ) {
+            e.preventDefault()
+            return emit({ _tag: "Key", key: e.key })
+          }
           if (!enter) return
           e.preventDefault()
           if (current.multiline ? mod : !e.shiftKey) return emit({ _tag: "Submit" })

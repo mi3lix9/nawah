@@ -176,6 +176,11 @@ export function LiveEditor(p: EditorProps) {
         e.preventDefault()
         return cur.onKey(e.key)
       }
+      // Telegram desktop: Up in an empty composer edits my last message.
+      if (e.key === "ArrowUp" && !mod && !e.shiftKey && !e.altKey && !cur.multiline && node.textContent === "") {
+        e.preventDefault()
+        return cur.onKey(e.key)
+      }
       if (!enter) return
       e.preventDefault()
       if (cur.multiline ? mod : !e.shiftKey) return cur.onSubmit()

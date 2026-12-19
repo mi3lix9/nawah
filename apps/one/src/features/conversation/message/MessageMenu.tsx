@@ -1,6 +1,15 @@
 // The message's menu (Telegram's, from apps/web/src/features/conversation/view.ts MessageMenu): quick reactions in
 // a capsule above, then who read it and the actions. Right click (web) or a long press (native) opens it.
-import { directory, messageReceipt, readByLabel, receiptWords, selectable, type Store, whoOf } from "@nawah/client"
+import {
+  directory,
+  messageReceipt,
+  QUICK_REACTIONS as QUICK,
+  readByLabel,
+  receiptWords,
+  selectable,
+  type Store,
+  whoOf,
+} from "@nawah/client"
 import type { Message, MessageReceipt } from "@nawah/contracts"
 import { type ReactNode, useState } from "react"
 import { t } from "../../../i18n.ts"
@@ -10,7 +19,6 @@ import { useUi } from "../../../app/ui.ts"
 import { EmojiPicker } from "../composer/EmojiPicker.tsx"
 import { Glyph, WhoAvatar } from "./parts.tsx"
 
-const QUICK = ["👍", "❤️", "😂", "🔥", "🎉", "👀", "🙏"]
 /** Web and Android draw the menu (reactions capsule, who read it); iOS presents a native menu of items alone. */
 const drawn = process.env.ONE_PLATFORM !== "ios"
 
