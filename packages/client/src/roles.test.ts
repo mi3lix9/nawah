@@ -22,9 +22,8 @@ const T0 = 1_760_000_000_000
 /** The fake's Group as `groups.get` and `roles.list` answer it for me (Ali). */
 const loaded = (groupId: string) => {
   const db = new FakeDb(() => T0)
-  // Roles first: the fake gives admins the Admin role when it seeds them.
-  const roles = db.roleBook.list(groupId)
-  const store: Store = setRoles({ ...emptyStore, groups: { [groupId]: db.groupInfo(groupId) } }, groupId, roles)
+  const view = db.groupInfo(groupId)
+  const store: Store = setRoles({ ...emptyStore, groups: { [groupId]: view } }, groupId, db.roleBook.list(groupId))
   return { db, store }
 }
 

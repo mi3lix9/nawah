@@ -346,7 +346,7 @@ const RolePage = (h: H, model: Model, s: S, view: GroupView, role: Role) => {
       Button(h, "ghost")
         .class("h-8 gap-1 px-2 text-sm")
         .on("click", Message.ClickedRole({ roleId: null }))
-        .children(h.span.class("rtl:-scale-x-100").children(Icon(h, "back", 16)), t("perm.roles")),
+        .children(Icon(h, "back", 16), t("perm.roles")),
       h.span.class("min-w-0 flex-1"),
       !editable && !role.everyone ? h.span.class("text-xs text-[var(--muted)]").children(t("perm.cantEdit")) : null,
     ),
@@ -927,35 +927,40 @@ export const PrivatePicker = (h: H, model: Model, s: AddRoomSheet) => {
               ),
             ),
             addRoles.length + addMembers.length > 0
-              ? h.div.class("[&_[role=menu]]:start-0 [&_[role=menu]]:end-auto").children(
-                  Dropdown(
-                    h,
-                    {
-                      label: t("perm.addTarget"),
-                      open: s.privateMenu === true,
-                      toggle: Message.ToggledPrivateMenu(),
-                      trigger: h.button
-                        .attrs({ type: "button", "aria-haspopup": "menu" })
-                        .class(
-                          "inline-flex h-6 items-center gap-1 rounded-full border border-dashed border-[var(--rule-strong)] px-2 text-xs font-medium text-[var(--accent)] hover:bg-[var(--hover)]",
-                        )
-                        .on("click", Message.ToggledPrivateMenu())
-                        .children(Icon(h, "plus", 12), t("perm.addTarget")),
-                    },
-                    ...(addRoles.length > 0 ? MenuHeading(h, t("perm.roles")) : []),
-                    ...addRoles.map((r) =>
-                      MenuItem(h, { label: r.name })
-                        .key(r.id)
-                        .on("click", Message.PickedPrivate({ target: `role:${r.id}`, on: true })),
+              ? // Opens upward: the sheet's Add room button sits right under it.
+                h.div
+                  .class(
+                    "[&_[role=menu]]:start-0 [&_[role=menu]]:end-auto [&_[role=menu]]:top-auto [&_[role=menu]]:bottom-full [&_[role=menu]]:mt-0 [&_[role=menu]]:mb-1",
+                  )
+                  .children(
+                    Dropdown(
+                      h,
+                      {
+                        label: t("perm.addTarget"),
+                        open: s.privateMenu === true,
+                        toggle: Message.ToggledPrivateMenu(),
+                        trigger: h.button
+                          .attrs({ type: "button", "aria-haspopup": "menu" })
+                          .class(
+                            "inline-flex h-6 items-center gap-1 rounded-full border border-dashed border-[var(--rule-strong)] px-2 text-xs font-medium text-[var(--accent)] hover:bg-[var(--hover)]",
+                          )
+                          .on("click", Message.ToggledPrivateMenu())
+                          .children(Icon(h, "plus", 12), t("perm.addTarget")),
+                      },
+                      ...(addRoles.length > 0 ? MenuHeading(h, t("perm.roles")) : []),
+                      ...addRoles.map((r) =>
+                        MenuItem(h, { label: r.name })
+                          .key(r.id)
+                          .on("click", Message.PickedPrivate({ target: `role:${r.id}`, on: true })),
+                      ),
+                      ...(addMembers.length > 0 ? MenuHeading(h, t("membersTitle"), addRoles.length > 0) : []),
+                      ...addMembers.map((m) =>
+                        MenuItem(h, { label: name(m.memberId) })
+                          .key(m.memberId)
+                          .on("click", Message.PickedPrivate({ target: `member:${m.memberId}`, on: true })),
+                      ),
                     ),
-                    ...(addMembers.length > 0 ? MenuHeading(h, t("membersTitle"), addRoles.length > 0) : []),
-                    ...addMembers.map((m) =>
-                      MenuItem(h, { label: name(m.memberId) })
-                        .key(m.memberId)
-                        .on("click", Message.PickedPrivate({ target: `member:${m.memberId}`, on: true })),
-                    ),
-                  ),
-                )
+                  )
               : null,
           ),
         )

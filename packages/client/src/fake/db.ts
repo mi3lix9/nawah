@@ -1094,6 +1094,8 @@ export class FakeDb {
     const me = this.members.find((m) => m.groupId === groupId && m.memberId === this.meId)
     if (!me) throw new FakeError("Forbidden", "You are not in this Group")
     const book = this.roleBook
+    // Seeds `@everyone` and Admin (and gives admins the Admin role) before members are read, as the migration did.
+    book.rolesOf(groupId)
     const myPermissions = book.groupPermissions(groupId, this.meId)
     return {
       group,

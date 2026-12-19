@@ -590,9 +590,7 @@ export const GroupSettings = (h: H, model: Model, s: S) => {
       ),
     s.error ? h.div.class("px-5 pb-3").children(PhotoError(h, s.error)) : null,
     h.div
-      .class(
-        "overflow-x-auto bg-[var(--bg)] px-5 pb-3 [scrollbar-width:none] max-md:sticky max-md:top-[61px] max-md:z-10",
-      )
+      .class("no-scrollbar overflow-x-auto bg-[var(--bg)] px-5 pb-3 max-md:sticky max-md:top-[61px] max-md:z-10")
       .children(
         h.div
           .attrs({ role: "tablist", "aria-label": t("groupTabs") })
