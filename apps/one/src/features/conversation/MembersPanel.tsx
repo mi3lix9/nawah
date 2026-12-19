@@ -36,7 +36,7 @@ import {
   useToast,
 } from "../../ui/index.ts"
 import { useEscape } from "../auth/story.ts"
-import { BotAvatar, PersonAvatar } from "../shell/avatars.tsx"
+import { BOT_COLOR, BotAvatar, GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { mentionInDraft } from "./composer/send.ts"
 
 export const MEMBERS_WIDTH = 240
@@ -172,7 +172,8 @@ const useMessage = (store: Store, row: MemberRow) => {
   return sameId(row.b.bot.ownerId, me) ? open(() => session.call("bots.openChat", { botId: row.b.bot.id })) : null
 }
 
-const profile = (id: string) => {
+/** The full profile, closing (and cancelling) any card. */
+export const openMemberProfile = (id: string) => {
   ++hoverToken
   setUi({ memberCard: null, sheet: { _tag: "Profile", id } })
 }
@@ -181,7 +182,17 @@ const profile = (id: string) => {
  * Name, @handle, presence and status, and Message; beside the panel when docked, under the row when over the page,
  * at the pointer when opened from a message's sender.
  */
-const Card = ({ store, row, over }: { store: Store; row: MemberRow; over: boolean }) => {
+const Card = ({
+  store,
+  conversationId,
+  row,
+  over,
+}: {
+  store: Store
+  conversationId: string
+  row: MemberRow
+  over: boolean
+}) => {
   const at = useUi((u) => u.memberCard)
   const hover = at?.x !== undefined
   const name = nameOf(row)
@@ -190,6 +201,15 @@ const Card = ({ store, row, over }: { store: Store; row: MemberRow; over: boolea
   const custom = person ? customOf(store, person) : null
   const dot = person ? presenceOf(store, person) : botDot(store, bot!)
   const message = useMessage(store, row)
+  const me = store.me?.person.id
+  const common =
+    person && !sameId(person.person.id, me)
+      ? Object.values(store.groups).filter((g) => g.members.some((m) => sameId(m.memberId, person.person.id)))
+      : []
+  const ownerRow = bot ? memberRow(store, conversationId, bot.bot.ownerId) : null
+  const owner = ownerRow ? nameOf(ownerRow) : null
+  const tint = person ? person.person.avatarColor : BOT_COLOR
+  const band = `linear-gradient(120deg, ${tint}, color-mix(in srgb, ${tint} 55%, var(--bot)))`
   useEscape(closeCard)
   return (
     <div
@@ -197,7 +217,7 @@ const Card = ({ store, row, over }: { store: Store; row: MemberRow; over: boolea
       aria-label={name}
       data-sender-card={hover ? "" : undefined}
       className={cn(
-        "enter-rise z-40 w-72 rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-4 text-[var(--ink)] shadow-[var(--shadow)]",
+        "enter-rise z-40 w-72 overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] text-[var(--ink)] shadow-[var(--shadow)]",
         over ? "mt-1" : "fixed",
       )}
       // Docked: beside the panel at the row's height, kept on screen (the list scrolls, so it can't be absolute).
@@ -217,51 +237,93 @@ const Card = ({ store, row, over }: { store: Store; row: MemberRow; over: boolea
       onPointerEnter={hover ? enterCard : undefined}
       onPointerLeave={hover ? leaveSender : undefined}
     >
-      {/* Photo and name open the full profile. */}
-      <button
-        type="button"
-        aria-label={t("members.profileOf", { name })}
-        className="-m-1 flex w-[calc(100%+8px)] items-center gap-3 rounded-lg p-1 text-start transition hover:bg-[var(--hover)]"
-        onClick={() => profile(idOf(row))}
-      >
-        {person ? (
-          <PersonAvatar person={person.person} size={56} dot={dot} />
-        ) : (
-          <BotAvatar bot={bot!.bot} size={56} dot={dot} />
-        )}
-        <div className="min-w-0">
-          <p className="flex min-w-0 items-center gap-1.5">
+      <div aria-hidden className="h-12" style={{ background: band }} />
+      <div className="px-4 pb-4">
+        {/* Photo and name open the full profile. */}
+        <button
+          type="button"
+          aria-label={t("members.profileOf", { name })}
+          className="-mx-1 -mt-8 flex max-w-[calc(100%+8px)] flex-col items-start rounded-lg p-1 text-start transition hover:bg-[var(--hover)]"
+          onClick={() => openMemberProfile(idOf(row))}
+        >
+          <span className="rounded-full border-[3px] border-[var(--bg)] bg-[var(--bg)]">
+            {person ? (
+              <PersonAvatar person={person.person} size={56} dot={dot} />
+            ) : (
+              <BotAvatar bot={bot!.bot} size={56} dot={dot} />
+            )}
+          </span>
+          <span className="mt-1.5 flex max-w-full min-w-0 items-center gap-1.5">
             <span dir="auto" className="truncate text-base font-semibold">
               {name}
             </span>
             {bot ? <BotBadge /> : null}
-          </p>
-          <p dir="ltr" className="truncate text-sm text-[var(--muted)]">
+            {row.kind === "person" && row.role !== "member" ? (
+              <span className="shrink-0 rounded bg-[var(--warn-soft)] px-1.5 text-[11px] font-semibold text-[var(--warn)]">
+                {t(`role.${row.role}`)}
+              </span>
+            ) : null}
+          </span>
+          <span dir="ltr" className="max-w-full truncate text-sm text-[var(--mention)]">
             @{handleOf(row)}
-          </p>
-        </div>
-      </button>
-      <div className="mt-3 space-y-1.5 rounded-lg bg-[var(--surface-2)] px-3 py-2 text-sm">
-        <p className="flex items-center gap-2">
+          </span>
+        </button>
+        <p className="mt-2 flex items-center gap-2 text-sm text-[var(--ink-2)]">
           <StatusDot dot={dot} size={8} />
-          {person
-            ? statusWords(store, person, Date.now())
-            : botStateWords(dot, (store.botStatus[bot!.bot.id] ?? bot!.status).detail)}
+          <span className="min-w-0 truncate">
+            {person
+              ? statusWords(store, person, Date.now())
+              : botStateWords(dot, (store.botStatus[bot!.bot.id] ?? bot!.status).detail)}
+          </span>
         </p>
         {custom ? (
-          <p dir="auto" className="truncate">
+          <p dir="auto" className="mt-1 truncate text-sm text-[var(--ink-2)]">
             {`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()}
           </p>
         ) : null}
-        {row.kind === "person" && row.role !== "member" ? (
-          <p className="text-[var(--muted)]">{t(`role.${row.role}`)}</p>
+        {common.length > 0 || bot ? (
+          <div className="mt-3 space-y-1.5 border-t border-[var(--rule)] pt-3 text-sm">
+            {common.length > 0 ? (
+              <p className="flex items-center gap-2">
+                <span className="flex shrink-0 -space-x-1.5">
+                  {common.slice(0, 3).map((g) => (
+                    <span key={g.group.id} className="rounded-full border-2 border-[var(--bg)]">
+                      <GroupAvatar group={g.group} size={18} />
+                    </span>
+                  ))}
+                </span>
+                <span className="text-[var(--muted)]">{`${t("profile.groups")} · ${common.length.toLocaleString()}`}</span>
+              </p>
+            ) : null}
+            {owner ? (
+              <p className="flex gap-2">
+                <span className="text-[var(--muted)]">{t("profile.owner")}</span>
+                <span dir="auto" className="min-w-0 truncate">
+                  {owner}
+                </span>
+              </p>
+            ) : null}
+            {bot ? (
+              <p className="flex gap-2">
+                <span className="text-[var(--muted)]">{t("profile.project")}</span>
+                <span dir="auto" className="min-w-0 truncate">
+                  {bot.bot.t3ProjectName}
+                </span>
+              </p>
+            ) : null}
+          </div>
         ) : null}
+        <div className="mt-3 flex gap-2">
+          {message ? (
+            <Button variant="primary" className="flex-1" onClick={message}>
+              {t(bot ? "botProfile.openChat" : "members.message")}
+            </Button>
+          ) : null}
+          <Button className="flex-1" onClick={() => openMemberProfile(idOf(row))}>
+            {t("members.profile")}
+          </Button>
+        </div>
       </div>
-      {message ? (
-        <Button variant="primary" className="mt-3 w-full" onClick={message}>
-          {t("members.message")}
-        </Button>
-      ) : null}
     </div>
   )
 }
@@ -304,7 +366,7 @@ const Row = ({
     ] satisfies ReadonlyArray<ContextMenuItem | null>
   ).filter((i) => i !== null)
   const pick = (v: string) => {
-    if (v === "profile") profile(id)
+    if (v === "profile") openMemberProfile(id)
     else if (v === "message") message?.()
     else if (v === "mention") {
       setUi({ memberCard: null, membersPeek: false })
@@ -356,7 +418,7 @@ const Row = ({
         </button>
       </ContextMenu>
       {/* Over the page it opens under the row; docked, MemberCard draws it beside the panel (fixed, out of the list's clip). */}
-      {open && over ? <Card store={store} row={row} over /> : null}
+      {open && over ? <Card store={store} conversationId={conversationId} row={row} over /> : null}
     </li>
   )
 }
@@ -365,7 +427,7 @@ const Row = ({
 const MemberCard = ({ store, conversationId, docked }: { store: Store; conversationId: string; docked: boolean }) => {
   const at = useUi((u) => (u.memberCard?.x === undefined && !docked ? null : (u.memberCard?.id ?? null)))
   const row = at ? memberRow(store, conversationId, at) : null
-  return row ? <Card store={store} row={row} over={false} /> : null
+  return row ? <Card store={store} conversationId={conversationId} row={row} over={false} /> : null
 }
 
 const MIN_MAIN = 360
