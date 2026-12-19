@@ -276,8 +276,10 @@ export const HomeList = (h: H, model: Model) => {
   // One layout on every page: toggle and search, the chats, New, me.
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
     // Top: the toggle, then the search pill with its filter inside (no title: the list names itself).
+    // Its own layer above the chats, so the filter menu always opens over them (a wrapper that starts a stacking
+    // context, like the old rail-fade, can't trap the menu under the selected row again).
     h.header
-      .class("list-head flex h-14 shrink-0 items-center gap-2 ps-3 pe-3")
+      .class("list-head relative z-30 flex h-14 shrink-0 items-center gap-2 ps-3 pe-3")
       .children(CloseToggle(h), Search(h, model)),
     model.connection === "offline"
       ? h.p
