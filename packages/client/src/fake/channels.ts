@@ -2,7 +2,6 @@
 // the RPC docs in rpc.ts). One viewer (me), so masking and unread counts are computed for `db.meId`.
 import {
   type Channel,
-  type ChannelId,
   type ChannelLink,
   type ChannelMembership,
   type ChannelPreview,
