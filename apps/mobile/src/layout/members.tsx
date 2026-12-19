@@ -7,6 +7,7 @@ import Animated, { FadeIn } from "react-native-reanimated"
 import { useSession, useSessionState } from "../bridge/provider.tsx"
 import { BotBadge, Icon } from "../components/ui.tsx"
 import { memberSections } from "../features/group/logic.ts"
+import { useRoles } from "../features/group/roles.tsx"
 import { MemberAvatar } from "../features/photo/photo.tsx"
 import { t } from "../i18n/index.ts"
 import { useColors } from "../theme.ts"
@@ -22,7 +23,9 @@ export const MembersPanel = ({ view, onClose }: { view: GroupView; onClose: () =
   useEffect(() => {
     session.call("groups.members", { groupId: groupId as never }).then(setMembers, () => {})
   }, [session, groupId, count])
-  const sections = members ? memberSections(members, view.members, (p) => presenceOf(store, p)) : []
+  // Roles shown separately get their own blocks; the roles load with Group settings or here.
+  const groupRoles = useRoles(groupId)
+  const sections = members ? memberSections(members, view.members, (p) => presenceOf(store, p), groupRoles) : []
   return (
     <Animated.View entering={FadeIn.duration(160)} style={s.flex}>
       <View style={[s.head, { borderColor: c.rule }]}>
@@ -43,7 +46,7 @@ export const MembersPanel = ({ view, onClose }: { view: GroupView; onClose: () =
         {sections.map((sec) => (
           <View key={sec.key}>
             <Text style={[s.heading, { color: c.muted }]}>
-              {`${t(`members.${sec.key}`).toUpperCase()} — ${sec.rows.length.toLocaleString()}`}
+              {`${(sec.title ?? t(`members.${sec.key as "admins"}`)).toUpperCase()} — ${sec.rows.length.toLocaleString()}`}
             </Text>
             {sec.rows.map((row) => {
               const person = row.kind === "person" ? row.p : null

@@ -45,9 +45,11 @@ const inlineOne = (n: Inline, x: Ctx): ReactNode => {
       )
     case "mention":
       return x.handles.has(n.handle) ? (
-        <Text style={{ color: x.tone.mention, backgroundColor: x.tone.mentionBg, fontWeight: "500" }}>@{n.handle}</Text>
+        <Text style={{ color: x.tone.mention, backgroundColor: x.tone.mentionBg, fontWeight: "500" }}>
+          @{n.text ?? n.handle}
+        </Text>
       ) : (
-        `@${n.handle}`
+        `@${n.text ?? n.handle}`
       )
   }
 }

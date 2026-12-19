@@ -54,6 +54,8 @@ import {
   canIn,
   groupMentionHandles,
   rolesOf,
+  groupMentionNames,
+  type Store,
 } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
 import { blockedPartner, contactIds, isFromBlocked, shownName, statusWords } from "@nawah/client"
@@ -172,6 +174,12 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
     ],
     [ThreadsControl(h, model, c.id, null), ...search],
   )
+}
+
+/** The Group names a room's message may mention (none in a Chat), for `parseMarkdown`. */
+const bodyNames = (store: Store, m: { readonly conversationId: string }): ReadonlyArray<string> => {
+  const groupId = store.conversations[m.conversationId]?.conversation.groupId
+  return groupId ? groupMentionNames(rolesOf(store, groupId)) : []
 }
 
 /** Handles to highlight: people and Bots the server resolved, then @everyone, @room and the Group's roles. */
@@ -634,7 +642,7 @@ const Body = (
       ? null
       : h.div
           .class("flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text")
-          .children(Markdown(h, parseMarkdown(m.body), bodyMentions(model, m)))
+          .children(Markdown(h, parseMarkdown(m.body, bodyNames(model.store, m)), bodyMentions(model, m)))
   // An album without a caption carries its time on the picture (Telegram).
   const onPicture = isAlbum(m.content) && m.body === "" && !reactions
   const content = m.content ? ContentBlock(h, model, m, mine, onPicture ? meta : null) : null

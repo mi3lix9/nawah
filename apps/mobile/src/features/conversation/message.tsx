@@ -20,6 +20,7 @@ import {
   whoOf,
   groupMentionHandles,
   rolesOf,
+  groupMentionNames,
 } from "@nawah/client"
 import type { Message, Question } from "@nawah/contracts"
 import { router } from "expo-router"
@@ -467,6 +468,12 @@ const Meta = (p: {
   )
 }
 
+/** The Group names a room's message may mention (none in a Chat), for `parseMarkdown`. */
+const bodyNames = (store: Store, m: { readonly conversationId: string }): ReadonlyArray<string> => {
+  const groupId = store.conversations[m.conversationId]?.conversation.groupId
+  return groupId ? groupMentionNames(rolesOf(store, groupId)) : []
+}
+
 /** Handles to highlight: people and Bots the server resolved, then @everyone, @room and the Group's roles. */
 const bodyMentions = (store: Store, m: Message): ReadonlySet<string> => {
   const people = mentionHandles(m.body, m.mentions)
@@ -484,7 +491,7 @@ const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "othe
     <>
       {m.content ? <ContentView store={store} m={m} ink={tone.ink} mine={side === "me"} /> : null}
       {m.body !== "" || !m.content ? (
-        <Markdown blocks={parseMarkdown(m.body)} tone={tone} handles={bodyMentions(store, m)} />
+        <Markdown blocks={parseMarkdown(m.body, bodyNames(store, m))} tone={tone} handles={bodyMentions(store, m)} />
       ) : null}
       {m.streaming ? <Text style={[s.small, { color: side === "me" ? tone.ink : c.accent }]}>▍</Text> : null}
     </>

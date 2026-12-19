@@ -281,14 +281,20 @@ export const knownName = (store: Store, memberId: string): string | null => {
 }
 
 /**
- * The `@word`s of a body that name the Group (`@everyone`, `@room`, a role), lowercased as the Markdown parser gives
- * mention handles, so the renderer highlights them like a person's mention. A role name with spaces is matched whole
- * (`findGroupMentionTokens`), and its first word is what gets highlighted.
+ * The Group mentions in a body (`@everyone`, `@room`, a role), lowercased as `parseMarkdown(body, groupMentionNames(…))`
+ * gives their handles, so the renderer highlights them like a person's mention, spaces and all.
  */
 export const groupMentionHandles = (body: string, roles: ReadonlyArray<Pick<Role, "name">>): ReadonlySet<string> =>
   new Set(
     findGroupMentionTokens(
       body,
       roles.map((r) => r.name),
-    ).map((tok) => (tok.roleName ?? tok.kind).split(/\s+/)[0]!.toLowerCase()),
+    ).map((tok) => (tok.roleName ?? tok.kind).toLowerCase()),
   )
+
+/** The names `parseMarkdown` should read as one mention each: `everyone`, `room` and the Group's role names. */
+export const groupMentionNames = (roles: ReadonlyArray<Pick<Role, "name" | "everyone">>): ReadonlyArray<string> => [
+  "everyone",
+  "room",
+  ...roles.filter((r) => !r.everyone).map((r) => r.name),
+]

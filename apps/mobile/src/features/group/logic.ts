@@ -1,5 +1,5 @@
 // Group rules the screens share: who edits, the menu, header words. No React here.
-import { can, type GroupView, orderedRooms } from "@nawah/client"
+import { can, type GroupView, hoistedBlocks, orderedRooms } from "@nawah/client"
 import {
   type BotWithStatus,
   type ConversationMembers,
@@ -8,6 +8,7 @@ import {
   isBotMember,
   type PersonWithStatus,
   type Presence,
+  type Role,
   type Room,
 } from "@nawah/contracts"
 import { t } from "../../i18n/index.ts"
@@ -98,28 +99,46 @@ export type MemberRow =
   | { readonly kind: "bot"; readonly b: BotWithStatus }
 
 export interface MemberSection {
-  readonly key: "admins" | "online" | "away" | "offline" | "bots"
+  readonly key: "admins" | "online" | "away" | "offline" | "bots" | `role:${string}`
+  /** A role shown separately: its name (the other keys have their own words). */
+  readonly title?: string
   readonly rows: ReadonlyArray<MemberRow>
 }
 
 /**
- * The web's members panel grouping (Discord's): owner and admins who are here, then everyone else as Online (Do not
+ * The web's members panel grouping (Discord's): roles shown separately (`hoist`) as their own blocks, highest first,
+ * for members who are here; without any, owner and admins who are here. Then everyone else as Online (Do not
  * disturb included), Away and Offline, then Bots. Empty sections are left out; names sort within one.
  */
 export const memberSections = (
   members: ConversationMembers,
   roles: ReadonlyArray<GroupMember>,
   presenceOf: (p: PersonWithStatus) => Presence,
+  groupRoles: ReadonlyArray<Role> = [],
 ): ReadonlyArray<MemberSection> => {
   const roleOf = (id: string): GroupRole => roles.find((r) => r.memberId === id)?.role ?? "member"
   const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" })
   const people = members.people
     .map((p) => ({ kind: "person" as const, p, role: roleOf(p.person.id), presence: presenceOf(p) }))
     .sort((a, b) => byName(a.p.person.displayName, b.p.person.displayName))
-  const admins = people.filter((r) => r.presence !== "offline" && r.role !== "member")
-  const rest = people.filter((r) => !admins.includes(r))
+  const hoisted = hoistedBlocks(
+    groupRoles,
+    people
+      .filter((r) => r.presence !== "offline")
+      .map((r) => ({ row: r, roleIds: roles.find((m) => (m.memberId as string) === r.p.person.id)?.roleIds ?? [] })),
+  ).blocks
+  const lead: Array<MemberSection> =
+    hoisted.length > 0
+      ? hoisted.map((b) => ({
+          key: `role:${b.role.id}` as const,
+          title: b.role.name,
+          rows: b.members.map((m) => m.row),
+        }))
+      : [{ key: "admins", rows: people.filter((r) => r.presence !== "offline" && r.role !== "member") }]
+  const placed = new Set<MemberRow>(lead.flatMap((x) => x.rows))
+  const rest = people.filter((r) => !placed.has(r))
   const sections: Array<MemberSection> = [
-    { key: "admins", rows: admins },
+    ...lead,
     { key: "online", rows: rest.filter((r) => r.presence === "online" || r.presence === "dnd") },
     { key: "away", rows: rest.filter((r) => r.presence === "away") },
     { key: "offline", rows: rest.filter((r) => r.presence === "offline") },

@@ -52,10 +52,10 @@ const inlines = (list: ReadonlyArray<Inline>, mentioned: ReadonlySet<string>): R
             dir="ltr"
             className="mention rounded bg-[var(--accent-soft)] px-0.5 font-medium text-[var(--mention)]"
           >
-            @{n.handle}
+            @{n.text ?? n.handle}
           </span>
         ) : (
-          `@${n.handle}`
+          `@${n.text ?? n.handle}`
         )
       case "br":
         return <br key={i} />

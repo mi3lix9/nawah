@@ -38,8 +38,8 @@ const inlines = (
           ? h.span
               .attr("dir", "ltr")
               .class("mention rounded bg-[var(--accent-soft)] px-0.5 font-medium text-[var(--mention)]")
-              .children(`@${n.handle}`)
-          : `@${n.handle}`
+              .children(`@${n.text ?? n.handle}`)
+          : `@${n.text ?? n.handle}`
       case "br":
         return h.br
     }
