@@ -24,6 +24,7 @@ import { PrivacySettingsService } from "../people/PrivacySettingsService.ts"
 import { PeopleService } from "../people/PeopleService.ts"
 import { ProfileService } from "../people/ProfileService.ts"
 import { Presence } from "../presence/Presence.ts"
+import { StoryService } from "../stories/StoryService.ts"
 import { botHandlers } from "./botHandlers.ts"
 
 const MAX_HEARTBEAT_CLIENTS = 8
@@ -49,6 +50,7 @@ export const handlers = Effect.gen(function* () {
   const threads = yield* ThreadService
   const media = yield* MediaService
   const inbox = yield* InboxService
+  const stories = yield* StoryService
   const events = yield* LiveEvents
   const conversationClient = yield* Conversation.client
   const presenceClient = yield* Presence.client
@@ -223,6 +225,20 @@ export const handlers = Effect.gen(function* () {
 
     "inbox.list": ({ beforeCreatedAt, limit }) => inbox.list(me, beforeCreatedAt, limit),
     "inbox.markRead": ({ ids }) => inbox.markRead(me, ids),
+
+    "stories.feed": () => stories.feed(me),
+    "stories.post": (input) => stories.post(me, input),
+    "stories.delete": ({ storyId }) => stories.delete(me, storyId),
+    "stories.keep": ({ storyId, keep }) => stories.keep(me, storyId, keep),
+    "stories.view": ({ storyId }) => stories.view(me, storyId),
+    "stories.react": ({ storyId, emoji }) => stories.react(me, storyId, emoji),
+    "stories.reply": ({ storyId, body, clientId }) => stories.reply(me, storyId, body, clientId),
+    "stories.viewers": ({ storyId, offset, limit }) => stories.viewers(me, storyId, offset, limit),
+    "stories.profile": ({ owner, offset, limit }) => stories.profile(me, owner, offset, limit),
+    "stories.archive": ({ offset, limit }) => stories.archive(me, offset, limit),
+    "stories.setEnabled": ({ enabled }) => stories.setEnabled(me, enabled),
+    "stories.setCloseFriends": ({ personIds }) => stories.setCloseFriends(me, personIds),
+    "stories.hide": ({ owner, hidden }) => stories.hide(me, owner, hidden),
 
     "events.subscribe": () => events.subscribe(me),
   })

@@ -1,4 +1,5 @@
 import type { HomeRow, LiveEvent, Message, Person, ThreadSummary } from "@nawah/contracts"
+import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
 import { type GroupView, groupOfConversation, type Store, upsertHomeRow, upsertMessage } from "./store.ts"
 
 /** What the reducer needs to know about the screen. */
@@ -448,6 +449,12 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return store.inbox.some((i) => i.id === event.item.id) ? store : { ...store, inbox: [event.item, ...store.inbox] }
     case "FoldersChanged":
       return { ...store, folders: event.state }
+    case "StoryUpserted":
+      return upsertStory(store, event.story)
+    case "StoryRemoved":
+      return removeStory(store, event.storyId, event.owner)
+    case "StorySettingsChanged":
+      return applyStorySettings(store, event.settings)
   }
 }
 

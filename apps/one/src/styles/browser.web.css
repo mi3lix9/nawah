@@ -48,3 +48,15 @@ textarea,
 ::-webkit-scrollbar-thumb:hover {
   background-color: color-mix(in srgb, var(--ink) 38%, transparent);
 }
+
+/* A story ring: the gradient with its middle cut out (features/stories/parts.tsx). Native draws the
+   ring as a filled disc behind the photo, without the gap. */
+.story-ring {
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}

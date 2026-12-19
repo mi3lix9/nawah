@@ -57,6 +57,7 @@ import {
   UnreadDivider,
   WhoAvatar,
 } from "./message/parts.tsx"
+import { StoryQuote } from "../stories/StoryQuote.tsx"
 
 export interface MessageRowProps {
   readonly message: Message
@@ -312,7 +313,7 @@ export const MessageRow = (p: MessageRowProps) => {
     // Message text is the one thing in a chat you can select (with a mouse; touch long-presses for the menu).
     // A content message's body is its caption, under the content; it may be empty.
     const text =
-      m.body === "" && m.content ? (
+      m.body === "" && (m.content || m.story) ? (
         <span className="flex-1" />
       ) : (
         <div className="flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
@@ -331,6 +332,7 @@ export const MessageRow = (p: MessageRowProps) => {
         {m.alsoSentToRoom && m.threadRootId && !inThread ? (
           <ThreadQuote rootId={m.threadRootId} store={store} act={act} />
         ) : null}
+        {m.story ? <StoryQuote quote={m.story} store={store} /> : null}
         {m.replyTo ? <Quote q={m.replyTo} store={store} pane={pane} act={act} /> : null}
         {m.content ? <MessageContent m={m} content={m.content} act={act} mine={mine} /> : null}
         {m.reactions.length > 0 ? (

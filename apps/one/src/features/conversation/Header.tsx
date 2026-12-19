@@ -9,6 +9,7 @@ import {
   sameId,
   shownName,
   statusWords,
+  ownerRing,
 } from "@nawah/client"
 import { useMembersFit } from "./MembersPanel.tsx"
 import { groupHref } from "../../app/nav.ts"
@@ -20,6 +21,7 @@ import { cn, Icon } from "../../ui/index.ts"
 import { findRoot } from "../thread/actions.ts"
 import { ThreadsControl } from "../thread/threads.tsx"
 import { GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
+import { Ringed } from "../stories/parts.tsx"
 import { SearchField } from "./Search.tsx"
 import { BackPill, ChatTitle, RoomGlyph, TopBar } from "./topbar.tsx"
 
@@ -134,7 +136,15 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
       back={<BackPill />}
       title={
         <ChatTitle
-          avatar={other ? <PersonAvatar person={other.person} size={40} dot={presence} /> : null}
+          avatar={
+            other ? (
+              <Ringed
+                tone={ownerRing(store, other.person.id, Date.now())}
+                size={40}
+                render={(size) => <PersonAvatar person={other.person} size={size} dot={presence} />}
+              />
+            ) : null
+          }
           name={other ? shownName(other.person) : t("home.chat")}
           sub={[
             other ? statusWords(store, other, Date.now()) : presenceWords(presence),

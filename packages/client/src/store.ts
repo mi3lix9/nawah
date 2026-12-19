@@ -30,6 +30,7 @@ import {
   Role,
   RoomWithUnread,
   Section,
+  StoryFeed,
   T3Model,
   T3Project,
   TodoItem,
@@ -126,6 +127,10 @@ export const Store = Schema.Struct({
   blocked: Schema.Array(PersonWithStatus),
   /** My chat folders and All-chats pins (`folders.get`, then FoldersChanged). */
   folders: FolderState,
+  /** Story rings and my story settings (`stories.feed`, then live events); null until loaded or from an older server. */
+  stories: Schema.NullOr(StoryFeed),
+  /** People known only from a Group's member list (`groups.members`): story owners and viewers I share no Chat with. */
+  people: Schema.Record(Schema.String, PersonWithStatus),
 })
 export type Store = typeof Store.Type
 
@@ -164,6 +169,8 @@ export const emptyStore: Store = {
   privacy: DEFAULT_PRIVACY,
   blocked: [],
   folders: EMPTY_FOLDERS,
+  stories: null,
+  people: {},
 }
 
 /** Insert or replace by id, keeping seq order. Replacing keeps one copy, so a resend or a stream never duplicates. */
@@ -216,6 +223,8 @@ export const bootstrap = (call: Call) =>
       blocked: call("blocks.list", { offset: 0, limit: BLOCKS_PAGE }).pipe(Effect.orElseSucceed(() => [])),
       // A server from before folders: none, quietly.
       folders: call("folders.get", {}).pipe(Effect.orElseSucceed(() => EMPTY_FOLDERS)),
+      // A server from before stories has no feed: the row and the rings stay away.
+      stories: call("stories.feed", {}).pipe(Effect.orElseSucceed(() => null)),
     },
     { concurrency: "unbounded" },
   )
@@ -231,6 +240,7 @@ export const applyBootstrap = (s: Store, r: Bootstrap): Store => ({
   privacy: r.privacy,
   blocked: r.blocked,
   folders: r.folders,
+  stories: r.stories,
   approvals: { ...s.approvals, ...Object.fromEntries(r.approvals.map((a) => [a.id, a])) },
   botStatus: { ...s.botStatus, ...Object.fromEntries(r.bots.map((b) => [b.bot.id, b.status])) },
 })

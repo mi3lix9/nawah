@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect"
 import { Content } from "./content.ts"
 import { MAX_POST_TAGS } from "./group.ts"
 import { ConversationId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
+import { MessageStoryField } from "./story.ts"
 
 export const MAX_BODY = 8000
 
@@ -73,6 +74,8 @@ export const Message = Schema.Struct({
   deciderId: Schema.NullOr(MemberId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** Media, location, contact, poll or to-do list; `body` is then its caption. Null after delete, and from older servers. */
   content: Schema.NullOr(Content).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** A reply or reaction to a story, quoted above the body. Null otherwise, and from older servers. */
+  story: MessageStoryField,
   mentions: Schema.Array(Mention),
   reactions: Schema.Array(Reaction),
   /** For a thread root: replies and the last reply time. */

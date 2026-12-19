@@ -9,7 +9,8 @@
     "./theme": "./src/theme.ts",
     "./i18n": "./src/i18n.ts",
     "./iconPaths": "./src/iconPaths.ts",
-    "./messages": "./src/messages.ts"
+    "./messages": "./src/messages.ts",
+    "./stories": "./src/stories.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

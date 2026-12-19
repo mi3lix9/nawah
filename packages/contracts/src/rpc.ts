@@ -76,7 +76,7 @@ import {
 } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
 import { LocalId, MAX_POLL_OPTIONS, MediaTicket, NewContent } from "./content.ts"
-import { Message, MessageCaption, NewPost, ThreadCursor, ThreadSummary, ThreadTitle } from "./message.ts"
+import { Message, MessageBody, MessageCaption, NewPost, ThreadCursor, ThreadSummary, ThreadTitle } from "./message.ts"
 import {
   ContactName,
   CustomStatus,
@@ -88,6 +88,19 @@ import {
   Status,
 } from "./person.ts"
 import { Photo } from "./photo.ts"
+import {
+  MAX_CLOSE_FRIENDS,
+  NewStoryContent,
+  Story,
+  StoryAudience,
+  STORY_CAPTION_MAX,
+  StoryFeed,
+  StoryHours,
+  StoryId,
+  StoryOwner,
+  StorySettings,
+  StoryViewer,
+} from "./story.ts"
 import {
   BanReason,
   GroupBan,
@@ -676,6 +689,80 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("approvals.answer", { approvalId: ApprovalId, answers: Answers }, Approval),
   rpc("approvals.rules", { botId: BotId }, Schema.Array(ApprovalRule)),
   rpc("approvals.removeRule", { ruleId: ApprovalRuleId }, Schema.Void),
+
+  // stories
+  /** Every active story I may see, in rings (mine first), plus my story settings. */
+  rpc("stories.feed", {}, StoryFeed),
+  /**
+   * Posts a story. A person's story needs `audience`; a Group story (`groupId`) needs ManageGroup there and
+   * ignores `audience` (every member sees it). The media must be my own upload, an image or a video ≤ 60 s.
+   * Invalid past MAX_ACTIVE_STORIES.
+   */
+  rpc(
+    "stories.post",
+    {
+      content: NewStoryContent,
+      caption: Schema.String.check(Schema.isMaxLength(STORY_CAPTION_MAX)),
+      audience: Schema.NullOr(StoryAudience),
+      groupId: Schema.NullOr(GroupId),
+      hours: StoryHours,
+      keepOnProfile: Schema.Boolean,
+      allowSaving: Schema.Boolean,
+    },
+    Story,
+  ),
+  /** The poster, or for a Group story an admin with ManageGroup. */
+  rpc("stories.delete", { storyId: StoryId }, Schema.Void),
+  /** Keep on profile (or stop): poster or Group admin. */
+  rpc("stories.keep", { storyId: StoryId, keep: Schema.Boolean }, Story),
+  /** Marks it seen; idempotent. */
+  rpc("stories.view", { storyId: StoryId }, Schema.Void),
+  /**
+   * Reacts (null takes it back). A person's story: also posts a message in our 1:1 Chat quoting it, like a reply.
+   * Returns the story as I see it now.
+   */
+  rpc("stories.react", { storyId: StoryId, emoji: Schema.NullOr(Emoji) }, Story),
+  /**
+   * A reply: a message in my 1:1 Chat with the story's poster (opened if needed), with `story` set. Same
+   * idempotency as `messages.send`. NotFound when the story expired or I can't see it.
+   */
+  rpc(
+    "stories.reply",
+    {
+      storyId: StoryId,
+      body: MessageBody,
+      clientId: Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(64)),
+    },
+    Message,
+  ),
+  /** Who opened it, newest first, with reactions. Poster or Group admin only. */
+  rpc(
+    "stories.viewers",
+    { storyId: StoryId, offset: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)), limit: Limit },
+    Schema.Array(StoryViewer),
+  ),
+  /** An owner's kept stories (expired, kept on profile) that I may see, newest first. */
+  rpc(
+    "stories.profile",
+    { owner: StoryOwner, offset: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)), limit: Limit },
+    Schema.Array(Story),
+  ),
+  /** My own expired stories, kept or not (the archive), newest first. */
+  rpc(
+    "stories.archive",
+    { offset: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)), limit: Limit },
+    Schema.Array(Story),
+  ),
+  /** "Turn off stories". */
+  rpc("stories.setEnabled", { enabled: Schema.Boolean }, StorySettings),
+  /** Replaces my Close friends list (duplicates and myself dropped). */
+  rpc(
+    "stories.setCloseFriends",
+    { personIds: Schema.Array(PersonId).check(Schema.isMaxLength(MAX_CLOSE_FRIENDS)) },
+    StorySettings,
+  ),
+  /** "Hide stories" from one owner, or show them again. */
+  rpc("stories.hide", { owner: StoryOwner, hidden: Schema.Boolean }, StorySettings),
 
   // live
   Rpc.make("events.subscribe", { success: LiveEvent, error: ApiError, stream: true }),

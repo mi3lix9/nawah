@@ -7,6 +7,7 @@ import { BotId, ConversationId, GroupId, MemberId, MessageId, TurnId } from "./i
 import { InboxItem } from "./inbox.ts"
 import { Message } from "./message.ts"
 import { CustomStatus, LastSeen, Person, Presence } from "./person.ts"
+import { Story, StoryId, StoryOwner, StorySettings } from "./story.ts"
 
 /**
  * What the server pushes on `events.subscribe`. A person only gets events for
@@ -77,5 +78,11 @@ export const LiveEvent = Schema.Union([
   Schema.TaggedStruct("InboxCreated", { item: InboxItem }),
   /** My folders or pins changed (sent to my own sessions), whole. */
   Schema.TaggedStruct("FoldersChanged", { state: FolderState }),
+  /** A story I may see was posted or changed (viewed, reacted, kept, counts). The client files it into its ring. */
+  Schema.TaggedStruct("StoryUpserted", { story: Story }),
+  /** Deleted, expired early, or I may no longer see it. */
+  Schema.TaggedStruct("StoryRemoved", { storyId: StoryId, owner: StoryOwner }),
+  /** My story settings changed (from another device). */
+  Schema.TaggedStruct("StorySettingsChanged", { settings: StorySettings }),
 ])
 export type LiveEvent = typeof LiveEvent.Type

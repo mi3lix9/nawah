@@ -34,6 +34,7 @@ import {
 } from "../../ui/index.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar, photoKey } from "../shell/avatars.tsx"
 import { reloadGroup } from "./data.ts"
+import { openComposer } from "../stories/data.ts"
 import { RoomGlyph } from "./header.tsx"
 import { pickPhoto } from "./pick.ts"
 import { PhotoError, PhotoMenu } from "./PhotoMenu.tsx"
@@ -373,6 +374,19 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
           >
             <Icon name="plus" size={16} />
             {t("addMembers")}
+          </Button>
+        ) : null}
+        {canEdit ? (
+          <Button
+            variant="secondary"
+            className="gap-1.5 text-sm max-sm:w-full max-sm:justify-center"
+            onClick={() => {
+              openSheet(null)
+              openComposer(groupId)
+            }}
+          >
+            <Icon name="camera" size={16} />
+            {t("story.postGroup")}
           </Button>
         ) : null}
       </section>
