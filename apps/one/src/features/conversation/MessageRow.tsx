@@ -10,7 +10,6 @@ import {
   rolesOf,
   approvalClosed,
   botDot,
-  dayLabel,
   deletedGone,
   directory,
   latestReadFaces,
@@ -44,7 +43,6 @@ import { MessageMenu } from "./message/MessageMenu.tsx"
 import { CheckCircle } from "./select.tsx"
 import {
   bubbleClass,
-  DayDivider,
   EditForm,
   ForwardedFrom,
   Meta,
@@ -63,7 +61,7 @@ export interface MessageRowProps {
   readonly conversationId: string
   /** "main": the conversation's flow (shows the replies row); "thread": inside a thread; "root": a thread's root. */
   readonly context: "main" | "thread" | "root"
-  /** The previous message in the list, for grouping (same sender within a few minutes) and day dividers. */
+  /** The previous message in the list, for grouping (same sender within a few minutes, same day). */
   readonly previous: Message | null
   /** The next message in the list: the last of a run gets the avatar and the bubble's tail. Omitted: every row is last. */
   readonly next?: Message | null
@@ -222,14 +220,11 @@ export const MessageRow = (p: MessageRowProps) => {
   const inThread = p.context !== "main"
   const pane = inThread ? "thread" : "main"
   const prev = p.previous
-  const newDay = !prev || !sameDay(prev.createdAt, m.createdAt)
-  const day = newDay ? <DayDivider label={dayLabel(m.createdAt, Date.now())} /> : null
   const unread = p.unread ? <UnreadDivider count={p.unread} /> : null
   // A "single" Bot chat started over here.
   if (m.kind === "system" && m.ref === "new-conversation")
     return (
       <>
-        {day}
         {unread}
         <NewConversationDivider />
       </>
@@ -238,7 +233,6 @@ export const MessageRow = (p: MessageRowProps) => {
   if (m.kind === "bot-request" || (m.kind === "system" && m.ref === RUNNER_SETUP_REF))
     return (
       <>
-        {day}
         {unread}
         {m.kind === "bot-request" ? <RequestNotice message={m} /> : <RunnerSetupNotice message={m} />}
       </>
@@ -371,7 +365,6 @@ export const MessageRow = (p: MessageRowProps) => {
 
   return (
     <>
-      {day}
       {unread}
       <li
         aria-label={`${who.name}, ${timeLabel(m.createdAt)}`}
