@@ -156,7 +156,9 @@ it.layer(TestApp, { timeout: 120_000 })("Bot access: who may start a turn", (it)
       yield* settle(w.bot.id)
       expect(w.fake.starts()).toHaveLength(1)
 
-      // Always: a grant at `user`, then the turn runs, and later mentions need no request.
+      // Always: a grant at `user`, then the turn runs, and later mentions need no request. A grant opens nothing
+      // while use is owner-only, so the owner moves to "granted" (only people with a grant) first.
+      yield* update(w, { useAccess: "granted" })
       yield* ask(w, w.ben, "fourth")
       yield* settle(w.bot.id)
       const [third] = yield* owner["bots.requests"]()

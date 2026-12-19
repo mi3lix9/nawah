@@ -349,6 +349,8 @@ export class GroupPermissions extends Context.Service<
           SELECT r.id, r.group_id, r.section_id, r.conversation_id, c.last_seq
           FROM rooms r JOIN conversations c ON c.id = r.conversation_id WHERE r.id = ${roomId}`.pipe(Effect.orDie)
         if (!room) return yield* new NotFound({ what: "room", id: roomId })
+        // The same Group-level lock joins, role changes and overwrite changes take, before anything is read.
+        yield* sql`SELECT 1 FROM groups WHERE id = ${room.groupId} FOR UPDATE`.pipe(Effect.orDie)
         const [owner] = yield* sql<{ ownerId: string }>`SELECT owner_id FROM groups WHERE id = ${room.groupId}`.pipe(
           Effect.orDie,
         )
