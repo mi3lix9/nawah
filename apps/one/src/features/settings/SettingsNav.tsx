@@ -1,7 +1,7 @@
 // Port of apps/web/src/features/settings/view.ts (SectionList, SettingsNav): the profile card and the sections.
 // The web shows it as the sidebar card's second column (or the whole phone screen at /settings); native's Settings tab.
 import type { PersonWithStatus } from "@nawah/contracts"
-import { dotLabel } from "@nawah/ui/names"
+import { timeLabel } from "@nawah/client"
 import {
   privacyKeyOf,
   settingsHref,
@@ -11,8 +11,11 @@ import {
   useAppRoute,
 } from "../../app/nav.ts"
 import { type AllKey, t } from "../../i18n.ts"
-import { useSessionState } from "../../session/provider.tsx"
-import { Avatar, cn, type IconName } from "../../ui/index.ts"
+import { customWords } from "../../app/select.ts"
+import { openSheet } from "../../app/ui.ts"
+import { useAuth, useSessionState } from "../../session/provider.tsx"
+import { Avatar, cn, Icon, type IconName, StatusDot } from "../../ui/index.ts"
+import { useStatusActions } from "../status/actions.ts"
 import { Chevron, RowLink, Tile } from "./parts.tsx"
 import { usePhoto } from "./photo.ts"
 
@@ -36,19 +39,14 @@ const SECTIONS: ReadonlyArray<
       ["bots", "me.bots", "bot", "#14b8a6"],
     ],
   ],
-  [
-    "mySettings.account",
-    [
-      ["contacts", "contacts.title", "contacts", "#f59e0b"],
-      ["security", "privacy.title", "shield", "#64748b"],
-    ],
-  ],
+  ["mySettings.account", [["security", "privacy.title", "shield", "#64748b"]]],
 ]
 
 export const titleOf = (page: SettingsPage) => {
   const key = privacyKeyOf(page)
   if (key) return t(`privacy.key.${key}`)
   if (page === "blocked") return t("blocked.title")
+  if (page === "contacts") return t("contacts.title")
   return t(SECTIONS.flatMap(([, items]) => items).find(([p]) => p === page)?.[1] ?? "mySettings.profile")
 }
 
@@ -74,10 +72,84 @@ export const MeAvatar = ({ me, size, alt }: { me: PersonWithStatus; size: number
   )
 }
 
+/** Status, under my profile: my custom status (tap to set it, ✕ clears it), then Online or Do not disturb. */
+const StatusPicker = ({ me }: { me: PersonWithStatus }) => {
+  const st = useStatus(me)
+  const actions = useStatusActions()
+  const custom = st.custom ? customWords(st.custom) : ""
+  return (
+    <section aria-label={t("me.status")} className="flex flex-col gap-2">
+      <h3 className="px-2 text-xs font-medium text-[var(--muted)]">{t("me.status")}</h3>
+      <div className="flex items-center gap-1 rounded-xl border border-[var(--rule)] bg-[var(--bg)] shadow-xs">
+        <button
+          type="button"
+          onClick={() => openSheet({ _tag: "Status" })}
+          className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-start text-sm transition-colors hover:bg-[var(--hover)]"
+        >
+          {custom ? (
+            <span className="min-w-0 flex-1">
+              <span dir="auto" className="block truncate font-medium">
+                {custom}
+              </span>
+              {st.custom?.until ? (
+                <span className="block truncate text-xs text-[var(--muted)]">
+                  {t("me.clearsAt", { time: timeLabel(st.custom.until) })}
+                </span>
+              ) : null}
+            </span>
+          ) : (
+            <>
+              <Icon name="smile" size={18} className="text-[var(--muted)]" />
+              <span className="min-w-0 flex-1 truncate text-[var(--muted)]">{t("setStatus")}</span>
+            </>
+          )}
+        </button>
+        {custom ? (
+          <button
+            type="button"
+            aria-label={t("clearStatus")}
+            onClick={() => void actions.clear()}
+            className="me-2 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--muted)] hover:text-[var(--ink)]"
+          >
+            <Icon name="close" size={14} />
+          </button>
+        ) : null}
+      </div>
+      <div
+        role="radiogroup"
+        aria-label={t("me.status")}
+        className="flex gap-1 rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-1 shadow-xs"
+      >
+        {([false, true] as const).map((dnd) => {
+          const on = st.dnd === dnd
+          return (
+            <button
+              key={String(dnd)}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => (on ? undefined : void actions.toggleDnd())}
+              className={cn(
+                "flex h-9 flex-1 items-center justify-center gap-2 rounded-lg text-sm transition-colors",
+                on
+                  ? "bg-[var(--surface-2)] font-semibold text-[var(--ink)] shadow-xs"
+                  : "text-[var(--muted)] hover:bg-[var(--hover)]",
+              )}
+            >
+              <span aria-hidden="true" className="flex">
+                <StatusDot dot={dnd ? "dnd" : "online"} size={8} />
+              </span>
+              {dnd ? t("presence.dnd") : t("presence.online")}
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
 const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage | null }) => {
-  const status = useStatus(me)
-  const custom = status.custom ? `${status.custom.emoji ?? ""} ${status.custom.text ?? ""}`.trim() : ""
-  const line = [dotLabel(status.dnd ? "dnd" : status.presence), custom].filter(Boolean).join(" · ")
+  const auth = useAuth()
   return (
     // w-full: a native scroll view sizes its content to the content, not to itself.
     <div className="flex w-full flex-col gap-5 px-3 pt-5 pb-8">
@@ -90,23 +162,25 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
         href={settingsHref("profile")}
         aria-label={t("profileOf", { name: me.person.displayName })}
         {...(shown === "profile" ? { "aria-current": "page" as const } : {})}
-        className={cn(
-          "flex items-center gap-3 rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 shadow-xs transition-colors hover:bg-[var(--hover)]",
-          shown === "profile" && "md:border-[var(--ink-2)]",
-        )}
+        className="flex flex-col items-center gap-1 rounded-xl px-3 pt-2 pb-3 text-center transition-colors hover:bg-[var(--hover)]"
       >
-        <MeAvatar me={me} size={44} />
-        <span className="min-w-0 flex-1">
-          <span dir="auto" className="block truncate text-[15px] font-semibold">
-            {me.person.displayName}
-          </span>
-          <span className="block truncate text-xs text-[var(--muted)]">
-            <span dir="ltr">{`@${me.person.handle}`}</span>
-            {` · ${line}`}
-          </span>
+        <MeAvatar me={me} size={80} />
+        <span dir="auto" className="mt-2 block max-w-full truncate text-lg font-semibold">
+          {me.person.displayName}
         </span>
-        <Chevron />
+        <span dir="ltr" className="block max-w-full truncate text-xs text-[var(--muted)]">
+          {`@${me.person.handle}`}
+        </span>
+        <span
+          className={cn(
+            "mt-2 rounded-full px-3 py-1 text-xs font-medium text-[var(--accent)]",
+            shown === "profile" ? "bg-[var(--accent-soft)]" : "bg-[var(--surface-2)]",
+          )}
+        >
+          {t("editProfile")}
+        </span>
       </RowLink>
+      <StatusPicker me={me} />
       {SECTIONS.map(([section, items]) => (
         <section key={section} aria-label={t(section)}>
           <h3 className="px-2 pb-1 text-xs font-medium text-[var(--muted)]">{t(section)}</h3>
@@ -130,6 +204,20 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
                 </li>
               )
             })}
+            {section === "mySettings.account" ? (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => void auth.signOut()}
+                  className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-start text-sm text-[var(--danger)] transition-colors hover:bg-[var(--hover)]"
+                >
+                  <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md bg-[var(--danger-soft)]">
+                    <Icon name="logout" size={15} />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">{t("common.signOut")}</span>
+                </button>
+              </li>
+            ) : null}
           </ul>
         </section>
       ))}

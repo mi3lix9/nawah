@@ -1,7 +1,7 @@
 // Port of apps/web/src/shell/view.ts: the web layout around the routed page (`children`, the main pane).
-// Desktop (≥ 768px): the chat list (closed, a rail of chat photos) + a second column (rooms, Settings) in one glass
-// card, the main pane, then the thread and members panels. Phone: the one pane `data-show` names (styles in app.css),
-// plus the bottom bar.
+// Desktop (≥ 768px): the sidebar (Chats, Contacts or Settings, its tabs at the bottom; Chats closes to a rail of chat
+// photos) + a second column (rooms) in one glass card, the main pane, then the thread and members panels. Phone: the
+// one pane `data-show` names (styles in app.css).
 import { clsx } from "clsx"
 import { usePathname } from "one"
 import { type ReactNode, useState } from "react"
@@ -10,7 +10,8 @@ import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { MembersPanel } from "../features/conversation/MembersPanel.tsx"
 import { SheetHost } from "../features/group/SheetHost.tsx"
 import { SettingsNav } from "../features/settings/SettingsNav.tsx"
-import { BottomBar, HomeList } from "../features/shell/HomeList.tsx"
+import { ContactsList } from "../features/shell/ContactsList.tsx"
+import { HomeList, RAIL_WIDTH, TabBar, tabOf } from "../features/shell/HomeList.tsx"
 import { useListShortcut } from "../features/shell/platform.ts"
 import { RoomsSidebar } from "../features/shell/RoomsSidebar.tsx"
 import { toggleSidebar } from "../features/shell/SidebarToggle.tsx"
@@ -19,12 +20,10 @@ import { t } from "../i18n.ts"
 import { useSessionState } from "../session/provider.tsx"
 import { dir } from "./appearance.ts"
 import { useMobile } from "./mobile.ts"
-import { type AppRoute, multiRoomGroup, openConversationId, settingsRoute, useAppRoute } from "./nav.ts"
+import { type AppRoute, multiRoomGroup, openConversationId, useAppRoute } from "./nav.ts"
 import { setUi, useUi } from "./ui.ts"
 
-/** The closed chat list: photos only, centered (16 + 40 + 16), Discord's width. */
-export const RAIL_WIDTH = 72
-/** A column beside the list (rooms, Bot threads, Settings). */
+/** A column beside the list (rooms, Bot threads). */
 const COLUMN = "flex min-h-0 w-64 shrink-0 flex-col md:w-[272px]"
 const MIN_LIST = 260
 const MAX_LIST = 480
@@ -39,10 +38,11 @@ const mobilePane = (route: AppRoute, multiRoom: boolean, thread: boolean, botThr
       return "list"
     case "Group":
       return multiRoom ? "rooms" : "main"
-    // The Settings list is the card's second column; a Settings page is the main pane.
+    // The Contacts and Settings lists are the sidebar; a Settings page is the main pane.
+    case "Contacts":
     case "Settings":
     case "Me":
-      return "rooms"
+      return "list"
     default:
       return "main"
   }
@@ -65,16 +65,19 @@ export const Shell = ({ children }: { children: ReactNode }) => {
 
   const group = multiRoomGroup(route, store)
   const open = openConversationId(route, store, mobile)
-  const settings = settingsRoute(route)
+  const tab = tabOf(route)
   const botThreads = isBotThreads(store, open)
-  // Closed (desktop): the list narrows to its rail of photos; the width animates either way.
-  const rail = !mobile && !listOpen
+  // Closed (desktop): the chat list narrows to its rail of photos; the width animates either way. Contacts and
+  // Settings always show open.
+  const rail = !mobile && !listOpen && tab === "chats"
   const plainPage = ["Settings", "SettingsPage", "Me", "Join"].includes(route._tag)
 
   const listPanes = (
     <>
       <aside
-        aria-label={t("tabs.chats")}
+        aria-label={
+          tab === "contacts" ? t("contacts.title") : tab === "settings" ? t("tabs.settings") : t("tabs.chats")
+        }
         data-pane="list"
         data-rail={rail ? "" : undefined}
         className={clsx(
@@ -85,10 +88,8 @@ export const Shell = ({ children }: { children: ReactNode }) => {
       >
         {/* Laid out at the open width, so nothing reflows while the pane animates; the pane clips it. */}
         <div className="flex min-h-0 flex-1 flex-col" style={mobile ? undefined : { width: listWidth }}>
-          <HomeList rail={rail} />
-        </div>
-        <div className="md:hidden">
-          <BottomBar />
+          {tab === "settings" ? <SettingsNav /> : tab === "contacts" ? <ContactsList /> : <HomeList rail={rail} />}
+          <TabBar rail={rail} />
         </div>
       </aside>
       <div
@@ -156,32 +157,12 @@ export const Shell = ({ children }: { children: ReactNode }) => {
                   <BotThreadsSidebar conversationId={open} />
                 </aside>,
               )
-            : settings
-              ? card(
-                  <aside
-                    aria-label={t("tabs.settings")}
-                    data-pane="rooms"
-                    className={clsx(COLUMN, "max-md:bg-[var(--bg)]")}
-                  >
-                    <SettingsNav />
-                    {settings.page === null ? (
-                      <div className="md:hidden">
-                        <BottomBar />
-                      </div>
-                    ) : null}
-                  </aside>,
-                )
-              : card(null)}
+            : card(null)}
         <main data-pane="main" className={clsx("flex min-h-0 min-w-0 flex-1 flex-col", plainPage && "page-card")}>
           {/* Keyed by page, so each page fades up once as it opens; updates within a page don't replay it. */}
           <div key={pathname} className="enter-rise flex min-h-0 min-w-0 flex-1 flex-col">
             {children}
           </div>
-          {route._tag === "Home" ? (
-            <div className="md:hidden">
-              <BottomBar />
-            </div>
-          ) : null}
         </main>
         {threadRootId && !botThreads ? <ThreadPanel rootId={threadRootId} /> : null}
         {open ? <MembersPanel conversationId={open} /> : null}

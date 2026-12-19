@@ -8,26 +8,28 @@ import {
   presenceOf,
   botDot,
   rowTime,
+  type Store,
   unreadConversations,
 } from "@nawah/client"
-import type { HomeRow } from "@nawah/contracts"
+import type { HomeRow, PersonWithStatus } from "@nawah/contracts"
 import { colorFor } from "@nawah/ui/names"
 import { Link, One } from "one"
 import { Menu as OneMenu } from "one/ui"
 import { type ReactNode, useState } from "react"
 import { useMobile } from "../../app/mobile.ts"
 import {
+  type AppRoute,
+  contactsHref,
   conversationHref,
   goHome,
   groupHref,
   homeHref,
-  navigate,
   openConversationId,
   settingsHref,
   settingsRoute,
   useAppRoute,
 } from "../../app/nav.ts"
-import { LIST_KINDS, type ListKind, ofKind } from "../../app/select.ts"
+import { LIST_KINDS, type ListKind, myStatus, ofKind } from "../../app/select.ts"
 import { openSheet, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
@@ -45,12 +47,19 @@ import {
 } from "../../ui/index.ts"
 import { menuPopupClass } from "../../ui/Menu.tsx"
 import { SearchField } from "../../ui/SearchField.tsx"
-import { AccountFooter } from "./AccountMenu.tsx"
+import { AccountMenu } from "./AccountMenu.tsx"
 import { BotAvatar, GroupAvatar, PersonAvatar } from "./avatars.tsx"
 import { absoluteHref, useSwipeToEnd } from "./platform.ts"
 import { SidebarToggle } from "./SidebarToggle.tsx"
 
 const AVATAR = 40
+/** The closed list: photos only, centered (16 + 40 + 16), Discord's width. */
+export const RAIL_WIDTH = 72
+
+const myDot = (store: Store, me: PersonWithStatus) => {
+  const st = myStatus(store, me)
+  return st.dnd ? "dnd" : st.presence
+}
 
 const RowAvatar = ({ row }: { row: HomeRow }) => {
   const { store } = useSessionState()
@@ -368,17 +377,11 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
           <NewRow />
         </div>
       ) : null}
-      {/* Me, with the menu for status, Settings and the rest. The phone uses the bottom bar (native: the tabs). */}
-      {mobile ? null : (
-        <div className="shrink-0">
-          <AccountFooter />
-        </div>
-      )}
     </div>
   )
 }
 
-const Tab = (o: { href: string; label: string; active: boolean; icon: ReactNode; badge: number }) => (
+const Tab = (o: { href: string; label: string; active: boolean; icon: ReactNode; badge: number; rail: boolean }) => (
   <Link href={o.href as never} asChild>
     <a
       href={o.href}
@@ -386,7 +389,7 @@ const Tab = (o: { href: string; label: string; active: boolean; icon: ReactNode;
       aria-label={o.badge > 0 ? t("withUnread", { label: o.label, count: o.badge }) : o.label}
       className={cn(
         "relative flex flex-1 flex-col items-center gap-0.5 py-2 text-[11px]",
-        o.active ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)]",
+        o.active ? "font-semibold text-[var(--accent)]" : "text-[var(--muted)] hover:text-[var(--ink)]",
       )}
     >
       <span
@@ -402,32 +405,63 @@ const Tab = (o: { href: string; label: string; active: boolean; icon: ReactNode;
           </span>
         ) : null}
       </span>
-      {o.label}
+      {o.rail ? null : o.label}
     </a>
   </Link>
 )
 
-/** The phone's bottom bar (Chats, Settings) under the list and the Settings list; web only (native has Tabs). */
-export const BottomBar = () => {
+/** Which tab the route is under: Chats (chats, Groups, threads), Contacts or Settings. */
+export const tabOf = (route: AppRoute): "chats" | "contacts" | "settings" =>
+  route._tag === "Contacts" ? "contacts" : settingsRoute(route) !== null ? "settings" : "chats"
+
+/** The sidebar's tabs (Chats, Contacts, Settings) at its bottom, desktop and phone alike (native has Tabs). My photo
+ *  is the Settings tab, with the account menu on a right click or a long press. `rail`: stacked, icons only. */
+export const TabBar = ({ rail = false }: { rail?: boolean }) => {
   const { store } = useSessionState()
-  const settings = settingsRoute(useAppRoute()) !== null
+  const tab = tabOf(useAppRoute())
   const me = store.me
+  const settings = (
+    <Tab
+      href={settingsHref()}
+      label={t("tabs.settings")}
+      active={tab === "settings"}
+      icon={me ? <PersonAvatar person={me.person} size={22} dot={myDot(store, me)} /> : <Icon name="user" size={20} />}
+      badge={0}
+      rail={rail}
+    />
+  )
   return (
-    <nav aria-label={t("main")} className="flex shrink-0 border-t border-[var(--rule)] bg-[var(--bg)]">
+    <nav
+      aria-label={t("main")}
+      className={cn(
+        "flex shrink-0 border-t border-[var(--rule)] max-md:bg-[var(--bg)]",
+        rail ? "flex-col gap-1 py-1" : "px-1",
+      )}
+      style={rail ? { width: RAIL_WIDTH } : undefined}
+    >
       <Tab
         href={homeHref}
         label={t("tabs.chats")}
-        active={!settings}
+        active={tab === "chats"}
         icon={<Icon name="chat" size={20} />}
         badge={unreadConversations(store)}
+        rail={rail}
       />
       <Tab
-        href={settingsHref()}
-        label={t("tabs.settings")}
-        active={settings}
-        icon={me ? <PersonAvatar person={me.person} size={22} /> : <Icon name="user" size={20} />}
+        href={contactsHref}
+        label={t("contacts.title")}
+        active={tab === "contacts"}
+        icon={<Icon name="contacts" size={20} />}
         badge={0}
+        rail={rail}
       />
+      {me ? (
+        <AccountMenu me={me} className="flex flex-1 outline-none">
+          {settings}
+        </AccountMenu>
+      ) : (
+        settings
+      )}
     </nav>
   )
 }
