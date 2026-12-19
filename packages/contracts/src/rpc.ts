@@ -6,6 +6,7 @@ import {
   ApprovalDecision,
   ApprovalRule,
   Bot,
+  BotSkill,
   BotActivityItem,
   BotRunner,
   BotGrant,
@@ -600,6 +601,11 @@ export class NawahRpcs extends RpcGroup.make(
     },
     Schema.Array(BotWithStatus),
   ),
+  /**
+   * The Bot's T3 skills, for the composer's `$` picker: the owner, or anyone who may use it (`BotAccess`). Empty while
+   * its computer is offline or too old to list them.
+   */
+  rpc("bots.skills", { botId: BotId }, Schema.Array(BotSkill)),
   /** Owner only; null removes it. Invalid when the server has no photo bucket (S3_*). */
   rpc("bots.setPhoto", { botId: BotId, photo: Schema.NullOr(Photo) }, Bot),
   rpc("bots.delete", { botId: BotId }, Schema.Void),

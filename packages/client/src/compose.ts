@@ -66,3 +66,47 @@ const memberCandidates = (
 }
 
 export const applyMention = (draft: string, start: number, handle: string) => `${draft.slice(0, start)}@${handle} `
+
+/** Rooms of the Group whose name (or a word of it) starts with the query, for `@<room name>` links; not this room, at most 4. */
+export const roomLinkCandidates = <R extends { readonly id: string; readonly name: string }>(
+  rooms: ReadonlyArray<R>,
+  query: string,
+  hereRoomId: string | null,
+): ReadonlyArray<R> =>
+  rooms
+    .filter((r) => r.id !== hereRoomId)
+    .filter((r) => {
+      const name = r.name.toLowerCase()
+      return name.startsWith(query) || name.split(/[\s_-]+/).some((part) => part.startsWith(query))
+    })
+    .slice(0, 4)
+
+/** The `$abc` skill being typed at the end of the draft, if any; `$5` is money, not a skill. */
+export const skillQuery = (draft: string): { readonly query: string; readonly start: number } | null => {
+  const m = /(^|[\s(])\$([a-zA-Z0-9_:-]{0,64})$/.exec(draft)
+  if (!m || /^[0-9]/.test(m[2]!)) return null
+  return { query: m[2]!.toLowerCase(), start: m.index + m[1]!.length }
+}
+
+/** A skill picker row: one of a Bot's T3 skills. */
+export interface SkillCandidate {
+  readonly botId: string
+  readonly botName: string
+  readonly name: string
+  readonly description: string | null
+}
+
+/** Skills whose name (or a part of it after "-", "_" or ":") starts with the query; whole names first, at most 8. */
+export const skillCandidates = (all: ReadonlyArray<SkillCandidate>, query: string): ReadonlyArray<SkillCandidate> => {
+  const seen = new Set<string>()
+  const byName = all.filter((s) => s.name.toLowerCase().startsWith(query))
+  const byPart = all.filter((s) =>
+    s.name
+      .toLowerCase()
+      .split(/[-_:]/)
+      .some((part) => part.startsWith(query)),
+  )
+  return [...byName, ...byPart].filter((s) => !seen.has(s.name) && seen.add(s.name)).slice(0, 8)
+}
+
+export const applySkill = (draft: string, start: number, name: string) => `${draft.slice(0, start)}$${name} `

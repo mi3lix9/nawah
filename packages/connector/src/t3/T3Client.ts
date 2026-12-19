@@ -1,7 +1,7 @@
 import { Context, Duration, Effect, Layer, Schema, Stream } from "effect"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import * as Socket from "effect/socket/Socket"
-import type { Answers, ModelSelection, RuntimeMode, T3Model, T3Project, TurnEvent } from "@nawah/contracts"
+import type { Answers, BotSkill, ModelSelection, RuntimeMode, T3Model, T3Project, TurnEvent } from "@nawah/contracts"
 import { backoff } from "../backoff.ts"
 import { makeTurnMapper, type TurnMapper } from "./mapEvents.ts"
 import {
@@ -13,6 +13,7 @@ import {
   type T3McpServer,
   type T3ModelSelection,
   type T3ProjectShell,
+  type T3Skill,
   type T3ThreadShell,
 } from "./schema.ts"
 
@@ -47,6 +48,26 @@ export const effectiveRuntimeMode = (mode: RuntimeMode, providerModes: ReadonlyA
     ? "full-access"
     : mode
 
+/** A provider's skills for `cwd` (its snapshot, else the machine's) that a person may call, once each, by name. */
+export const skillsOf = (
+  provider:
+    | {
+        readonly skills?: ReadonlyArray<T3Skill> | undefined
+        readonly workspaceSnapshots?:
+          | ReadonlyArray<{ readonly cwd: string; readonly skills: ReadonlyArray<T3Skill> }>
+          | undefined
+      }
+    | undefined,
+  cwd: string,
+): ReadonlyArray<BotSkill> => {
+  const all = provider?.workspaceSnapshots?.find((s) => s.cwd === cwd)?.skills ?? provider?.skills ?? []
+  const byName = new Map<string, BotSkill>()
+  for (const s of all)
+    if (s.enabled !== false && s.userInvocable !== false && !byName.has(s.name))
+      byName.set(s.name, { name: s.name, description: s.shortDescription ?? s.description ?? null })
+  return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 200)
+}
+
 const newId = (prefix: string) => `${prefix}-${crypto.randomUUID()}`
 
 export class T3Client extends Context.Service<
@@ -68,6 +89,14 @@ export class T3Client extends Context.Service<
     readonly ensureProject: (workspaceRoot: string, title: string) => Effect.Effect<string, T3Error>
     /** Models of every enabled provider, for the Bot's model picker. */
     readonly listModels: Effect.Effect<ReadonlyArray<T3Model>, T3Error>
+    /**
+     * The skills a person may call with `$name` in a project (or a folder T3 may not know yet), for the provider of
+     * `model` (null: the project's default). Sorted by name.
+     */
+    readonly listSkills: (
+      where: { readonly projectId: string } | { readonly folder: string },
+      model: ModelSelection | null,
+    ) => Effect.Effect<ReadonlyArray<BotSkill>, T3Error>
     /** Puts an existing thread on the Bot's model (when set) and in its mode (with the "auto" fallback), changing only what differs. */
     readonly setRuntimeMode: (
       threadId: string,
@@ -210,6 +239,27 @@ const make = (config: T3Config): T3Client["Service"] => {
           })),
         ),
     ),
+
+    listSkills: Effect.fn("T3Client.listSkills")(function* (where, model) {
+      const { projects, threads } = yield* shell
+      const project = "projectId" in where ? projects.find((p) => p.id === where.projectId) : undefined
+      if ("projectId" in where && !project) return yield* new T3Error({ message: "T3 doesn't know this project" })
+      const cwd = project ? project.workspaceRoot : (where as { folder: string }).folder
+      const config = yield* serverConfig
+      const instanceId =
+        model?.instanceId ??
+        (project ? pickModel(project, threads)?.instanceId : undefined) ??
+        config.providers.find((p) => p.enabled)?.instanceId
+      if (instanceId === undefined) return []
+      // A rescan of the folder finds the project's own skills; an older T3 has only the machine's in its config.
+      const scanned = yield* withClient((c) =>
+        c[T3_METHODS.refreshProviders]({ instanceId, cwd, workspaceSnapshotsOnDemand: true }),
+      ).pipe(Effect.option)
+      const fromScan =
+        scanned._tag === "Some" ? scanned.value.providers.find((p) => p.instanceId === instanceId) : undefined
+      const provider = fromScan ?? config.providers.find((p) => p.instanceId === instanceId)
+      return skillsOf(provider, cwd)
+    }),
 
     ensureProject: Effect.fn("T3Client.ensureProject")(function* (workspaceRoot, title) {
       const { projects } = yield* shell

@@ -152,6 +152,10 @@ button:not(:disabled) {
   background: var(--accent-soft);
   border-radius: 4px;
 }
+.md-hashtag,
+.md-skill {
+  color: var(--mention);
+}
 .md-marker {
   color: var(--muted);
   opacity: 0.6;
@@ -373,6 +377,11 @@ button:not(:disabled) {
 .bubble-me .mention {
   color: inherit;
   background: rgb(255 255 255 / 0.22);
+}
+.bubble-me .hashtag {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* ---- Motion ----------------------------------------------------------------------------------

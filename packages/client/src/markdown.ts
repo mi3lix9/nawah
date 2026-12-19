@@ -20,6 +20,8 @@ export type Inline =
    * is the name lowercased and `text` the name as written, which the renderer shows.
    */
   | { readonly type: "mention"; readonly handle: string; readonly text?: string }
+  /** Telegram's `#tag` outside code (same rule as `findHashtags`); `tag` is as written, without the `#`. */
+  | { readonly type: "hashtag"; readonly tag: string }
   | { readonly type: "br" }
 
 export type ListItem = { readonly checked: boolean | null; readonly children: ReadonlyArray<Block> }
@@ -58,6 +60,9 @@ export type MarkSpan = {
     | "quote"
     | "list"
     | "mention"
+    | "hashtag"
+    /** A `$skill` for a Bot (same rule as `findSkillTokens`); messages show it as text. */
+    | "skill"
     /** The syntax itself (`**`, `_`, `` ` ``, `#`, `>`, `- `, `[`, `](url)`): shown dimmed. */
     | "marker"
 }
@@ -70,6 +75,19 @@ export type Selection = { readonly start: number; readonly end: number }
 
 const SAFE_HREF = /^(https?:|mailto:)/i
 const MENTION = /@[a-z0-9_]{3,30}(?![a-z0-9_])/iy
+/** `findHashtags`' rule at one position: the tag must hold a letter or "_". */
+const HASHTAG = /#([\p{L}\p{M}\p{N}_]{1,64})(?![\p{L}\p{M}\p{N}_])/uy
+const SKILL = /\$([a-zA-Z0-9][a-zA-Z0-9_-]*(?::[a-zA-Z0-9_-]+)*)(?![a-zA-Z0-9_:-])/y
+const skillAt = (text: string, at: number): string | null => {
+  SKILL.lastIndex = at
+  const m = SKILL.exec(text)
+  return m && /[a-zA-Z]/.test(m[1]!) && !/^[0-9][0-9_]*(?:[kK]|[mMbBtT]n?)?$/.test(m[1]!) ? m[1]! : null
+}
+const hashtagAt = (text: string, at: number): string | null => {
+  HASHTAG.lastIndex = at
+  const m = HASHTAG.exec(text)
+  return m && /[\p{L}_]/u.test(m[1]!) ? m[1]! : null
+}
 
 /** Appends an inline, merging adjacent text so escapes and raw HTML don't fragment it. */
 const add = (out: Inline[], i: Inline) => {
@@ -93,8 +111,16 @@ const groupNameAt = (text: string, at: number): string | null => {
 
 const textWithMentions = (text: string, out: Inline[]) => {
   let from = 0
-  for (let at = text.indexOf("@"); at >= 0; at = text.indexOf("@", at + 1)) {
-    if (at > 0 && !/[\s(]/.test(text[at - 1]!)) continue
+  for (let at = text.search(/[@#]/); at >= 0; at = nextMark(text, at + 1)) {
+    if (at < from || (at > 0 && !/[\s(]/.test(text[at - 1]!))) continue
+    if (text[at] === "#") {
+      const tag = hashtagAt(text, at)
+      if (!tag) continue
+      if (at > from) add(out, { type: "text", text: text.slice(from, at) })
+      out.push({ type: "hashtag", tag })
+      from = at + 1 + tag.length
+      continue
+    }
     const group = groupNameAt(text, at + 1)
     if (group) {
       if (at > from) add(out, { type: "text", text: text.slice(from, at) })
@@ -110,6 +136,11 @@ const textWithMentions = (text: string, out: Inline[]) => {
     from = at + m[0].length
   }
   if (from < text.length) add(out, { type: "text", text: text.slice(from) })
+}
+
+const nextMark = (text: string, from: number) => {
+  const i = text.slice(from).search(/[@#]/)
+  return i < 0 ? -1 : from + i
 }
 
 const inlines = (tokens: ReadonlyArray<Token>): ReadonlyArray<Inline> => {
@@ -308,6 +339,18 @@ const scanInline = (s: string, from: number, to: number, out: MarkSpan[]) => {
       if (m && i + m[0].length <= to) {
         out.push({ from: i, to: i + m[0].length, kind: "mention" })
         i += m[0].length - 1
+      }
+    } else if (ch === "$" && (i === 0 || /[\s(]/.test(s[i - 1]!))) {
+      const name = skillAt(s, i)
+      if (name && i + 1 + name.length <= to) {
+        out.push({ from: i, to: i + 1 + name.length, kind: "skill" })
+        i += name.length
+      }
+    } else if (ch === "#" && (i === 0 || /[\s(]/.test(s[i - 1]!))) {
+      const tag = hashtagAt(s, i)
+      if (tag && i + 1 + tag.length <= to) {
+        out.push({ from: i, to: i + 1 + tag.length, kind: "hashtag" })
+        i += tag.length
       }
     }
   }

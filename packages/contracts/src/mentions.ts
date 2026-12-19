@@ -47,3 +47,47 @@ export const findGroupMentionTokens = (
   for (const name of new Set(roleNames)) if (name !== "@everyone") scan(name, "role", name)
   return out.sort((a, b) => a.start - b.start)
 }
+
+/**
+ * Telegram-style `#tag` tokens: `#` at the start or after whitespace or "(", then letters, digits and "_" with at
+ * least one letter or "_" (`#2` is a number, not a tag). `tag` is as written, without the `#`.
+ */
+export const findHashtags = (body: string): ReadonlyArray<{ tag: string; start: number; end: number }> => {
+  const out: Array<{ tag: string; start: number; end: number }> = []
+  for (const m of body.matchAll(/(^|[\s(])#([\p{L}\p{M}\p{N}_]{1,64})(?![\p{L}\p{M}\p{N}_])/gu)) {
+    if (!/[\p{L}_]/u.test(m[2]!)) continue
+    const start = m.index + m[1]!.length
+    out.push({ tag: m[2]!, start, end: start + 1 + m[2]!.length })
+  }
+  return out
+}
+
+/**
+ * A `$skill` mention as T3 Code reads one (`SKILL_MENTION_PATTERN` in `@t3tools/shared/composerInlineTokens`):
+ * `$` at the start or after whitespace or "(", a name of letters, digits, "-", "_" and ":" with at least one letter.
+ * Money (`$5`, `$20k`) is not a skill.
+ */
+export const findSkillTokens = (body: string): ReadonlyArray<{ name: string; start: number; end: number }> => {
+  const out: Array<{ name: string; start: number; end: number }> = []
+  for (const m of body.matchAll(/(^|[\s(])\$([a-zA-Z0-9][a-zA-Z0-9_-]*(?::[a-zA-Z0-9_-]+)*)(?![a-zA-Z0-9_:-])/g)) {
+    if (!/[a-zA-Z]/.test(m[2]!) || /^[0-9][0-9_]*(?:[kK]|[mMbBtT]n?)?$/.test(m[2]!)) continue
+    const start = m.index + m[1]!.length
+    out.push({ name: m[2]!, start, end: start + 1 + m[2]!.length })
+  }
+  return out
+}
+
+/**
+ * Earlier messages a Bot reads as context must not call a skill: T3 Code would run every `$skill` in the turn's
+ * text. A word joiner after the `$` keeps the text readable and breaks the mention.
+ */
+export const quoteSkillMentions = (text: string): string => {
+  const tokens = findSkillTokens(text)
+  let out = ""
+  let at = 0
+  for (const tok of tokens) {
+    out += `${text.slice(at, tok.start)}$\u2060`
+    at = tok.start + 1
+  }
+  return out + text.slice(at)
+}

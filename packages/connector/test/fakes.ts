@@ -99,8 +99,11 @@ export class FakeT3State {
       displayName: "Claude",
       enabled: true,
       models: [{ slug: "claude-test", name: "Claude Test" }],
+      skills: [{ name: "machine-skill", description: "On every project", enabled: true }],
     },
   ]
+  /** What `server.refreshProviders` scans per folder; null: an older T3 without that method. */
+  folderSkills: Record<string, T3Config["providers"][number]["skills"]> | null = {}
   /** The runtime mode T3 reports for the shell thread `old`. */
   shellMode: string | undefined = undefined
   failDispatch: string | null = null
@@ -150,6 +153,17 @@ export const t3Server = (state: FakeT3State, port: number) => {
           })
         : Effect.fail({ _tag: "OrchestrationV2DispatchCommandError", message: state.failDispatch }),
     "server.getConfig": () => Effect.succeed({ providers: state.providers }),
+    "server.refreshProviders": ({ instanceId, cwd }) =>
+      state.folderSkills === null
+        ? Effect.fail({ _tag: "RpcMethodNotFound", message: "Unknown method" })
+        : Effect.succeed({
+            providers: state.providers
+              .filter((p) => p.instanceId === instanceId)
+              .map((p) => ({
+                instanceId,
+                workspaceSnapshots: [{ cwd, skills: [...(p.skills ?? []), ...(state.folderSkills![cwd] ?? [])] }],
+              })),
+          }),
     "server.updateSettings": ({ patch }) =>
       state.failSettings
         ? Effect.fail({

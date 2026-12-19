@@ -75,7 +75,12 @@ describe("connector ⇄ Nawah", () => {
       Effect.gen(function* () {
         const { nawah } = yield* linked()
         expect(nawah.hellos).toEqual([
-          { machineName: "test-box", t3Version: "0.1.16", connectorVersion: "9.9.9", capabilities: ["bot-recipes"] },
+          {
+            machineName: "test-box",
+            t3Version: "0.1.16",
+            connectorVersion: "9.9.9",
+            capabilities: ["bot-recipes", "skills"],
+          },
         ])
       }),
     ),

@@ -140,6 +140,26 @@ export const botHandlers = Effect.gen(function* () {
         .requireOwner(me, p.botId)
         .pipe(Effect.andThen(botClient(p.botId).Retire().pipe(dieCluster)), Effect.andThen(bots.remove(me, p.botId))),
     "bots.openChat": (p: { botId: BotId }) => bots.openChat(me, p.botId),
+    "bots.skills": (p: { botId: BotId }) =>
+      Effect.gen(function* () {
+        const bot = yield* bots.load(p.botId)
+        if (!bot) return yield* new NotFound({ what: "bot", id: p.botId })
+        // Anyone who may use it somewhere: where it is a member, in a Bot Chat, or as a guest.
+        let allowed = bot.ownerId === me
+        for (const where of ["member", "chat", "guest"] as const)
+          if (!allowed) allowed = levelAtLeast(yield* access.levelOf(p.botId, me, where), "user")
+        if (!allowed) return []
+        // The skills of the computer my turns run on: mine when I set it up to run there, else its owner's.
+        const choice = yield* botRunners.pick(p.botId, me).pipe(Effect.option)
+        if (choice._tag === "None") return []
+        const { connectorId, runner } = choice.value
+        return yield* connectors.skills(
+          connectorId,
+          runner ? runner.t3ProjectId : bot.t3ProjectId,
+          bot.handle,
+          runner ? runner.model : bot.model,
+        )
+      }),
     "bots.grants": (p: { botId: BotId; afterCreatedAt?: number | null; afterSubjectId?: string | null }) =>
       grants.list(me, p.botId, p.afterCreatedAt ?? null, p.afterSubjectId ?? null),
     "bots.setGrant": (p: { botId: BotId; subjectKind: GrantSubjectKind; subjectId: string; level: GrantLevel }) =>
