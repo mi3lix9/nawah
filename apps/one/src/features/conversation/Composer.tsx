@@ -4,8 +4,12 @@
 // (contenteditable on the web, a textarea on native).
 import {
   applyFormat,
+  contactIds,
   applyMention,
   botWho,
+  canIn,
+  groupMentionCandidates,
+  roleHex,
   directory,
   type Format,
   insertAt,
@@ -32,6 +36,8 @@ import { EmojiPicker } from "./composer/EmojiPicker.tsx"
 import type { Sel } from "./composer/editing.ts"
 import { LiveEditor } from "./composer/LiveEditor"
 import { Attach } from "./attach/Attach.tsx"
+import { RoleDot, roleInk } from "../group/roles/parts.tsx"
+import { useRoles } from "../group/roles/useRoles.ts"
 import { type Recording, RecordingStrip, VoiceButton } from "./attach/Voice.tsx"
 import {
   draftTarget,
@@ -75,6 +81,15 @@ const BLOCK_TOOLS: ReadonlyArray<FormatTool> = [
 const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault()
 type SelAt = Sel & { readonly x: number; readonly y: number }
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim()
+
+/** The room a conversation is, with its Group's id; undefined for a Chat. */
+const roomOf = (store: Store, conversationId: string) => {
+  for (const view of Object.values(store.groups)) {
+    const room = view.rooms.find((r) => r.room.conversationId === conversationId)
+    if (room) return { groupId: view.group.id as string, room: room.room }
+  }
+  return undefined
+}
 
 /** Members of the conversation, as mention rows. */
 const mentionMembers = (store: Store, dir: ReadonlyMap<string, Who>, conversationId: string) => {
@@ -257,9 +272,18 @@ export const Composer = (p: ComposerProps) => {
           q.query,
           store.me?.person.id ?? null,
           guests,
+          contactIds(store),
         )
       : []
-  const index = Math.min(mentionIndex, Math.max(0, candidates.length - 1))
+  // @everyone, @room and roles, in a room where I may use them (above people and Bots).
+  const roomRow = target ? roomOf(store, target.conversationId) : undefined
+  const groupCands =
+    q && roomRow ? groupMentionCandidates(store, roomRow.groupId, roomRow.room.id, q.query).slice(0, 6) : []
+  useRoles(roomRow?.groupId)
+  const total = groupCands.length + candidates.length
+  const handleAt = (i: number) =>
+    i < groupCands.length ? groupCands[i]!.name : candidates[i - groupCands.length]!.handle
+  const index = Math.min(mentionIndex, Math.max(0, total - 1))
   const listId = `mentions-${draftKey.replace(/[^a-z0-9]/gi, "")}`
   const { placeholder, alsoSend } = labels(store, p.conversationId, p.threadRootId)
 
@@ -384,15 +408,15 @@ export const Composer = (p: ComposerProps) => {
       onSelect={(start, end, x, y) => pickSel({ start, end, x, y })}
       onFormat={format}
       onKey={(key) => {
-        if (key === "ArrowUp" && candidates.length === 0 && draft === "" && target) {
+        if (key === "ArrowUp" && total === 0 && draft === "" && target) {
           const last = lastEditable(store, target.conversationId, target.threadRootId)
           if (last) setUi({ editing: { messageId: last.id, body: last.body } })
           return
         }
-        if (candidates.length === 0) return
-        if (key === "ArrowDown") return setMentionIndex((index + 1) % candidates.length)
-        if (key === "ArrowUp") return setMentionIndex((index - 1 + candidates.length) % candidates.length)
-        pickMention(candidates[index]!.handle)
+        if (total === 0) return
+        if (key === "ArrowDown") return setMentionIndex((index + 1) % total)
+        if (key === "ArrowUp") return setMentionIndex((index - 1 + total) % total)
+        pickMention(handleAt(index))
       }}
       onSubmit={submit}
       onEscape={escape}
@@ -484,17 +508,32 @@ export const Composer = (p: ComposerProps) => {
     </div>
   )
   const tooLong = tooLongWords(draft)
+  // Without the room's right to write here, a line in place of the composer (SPEC permissions §A).
+  const rootReplies = p.threadRootId ? (findMessage(store, p.threadRootId)?.replyCount ?? 0) : 0
+  const writeFlag = p.threadRootId ? (rootReplies > 0 ? "SendInThreads" : "CreateThreads") : "SendMessages"
+  if (!canIn(store, p.conversationId, writeFlag))
+    return (
+      <div className="shrink-0 px-3 pb-3">
+        <p
+          role="status"
+          className="glass flex min-h-12 items-center justify-center gap-2 rounded-3xl px-4 text-center text-sm text-[var(--muted)]"
+        >
+          <Icon name="lock" size={15} />
+          {t(p.threadRootId ? "perm.cantReply" : "perm.cantSend")}
+        </p>
+      </div>
+    )
   return (
     <div className="relative shrink-0 px-3 pb-3">
-      {candidates.length > 0 ? (
+      {total > 0 ? (
         <ul
           id={listId}
           role="listbox"
           aria-label={t("composer.mention")}
           className="absolute inset-x-3 bottom-full z-40 mb-1 overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
         >
-          {candidates.map((w, i) => (
-            <li key={w.id}>
+          {groupCands.map((g, i) => (
+            <li key={`g:${g.kind}:${g.name}`}>
               <button
                 type="button"
                 role="option"
@@ -504,20 +543,58 @@ export const Composer = (p: ComposerProps) => {
                   i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
                 )}
                 onMouseDown={keepFocus}
-                onClick={() => pickMention(w.handle)}
+                onClick={() => pickMention(g.name)}
               >
-                <WhoAvatar who={w} size={26} />
-                <span dir="auto" className="font-medium">
-                  {w.name}
+                <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)]">
+                  {g.role ? <RoleDot role={g.role} /> : <Icon name={g.kind === "room" ? "hash" : "users"} size={14} />}
                 </span>
-                {w.bot ? <BotBadge /> : null}
-                <span dir="ltr" className="text-[var(--muted)]">
-                  @{w.handle}
+                <span
+                  dir="auto"
+                  className="font-medium"
+                  style={g.role && roleHex(g.role.color) ? { color: roleInk(g.role) } : undefined}
+                >
+                  @{g.name}
                 </span>
-                {w.guest ? <span className="ms-auto text-xs text-[var(--muted)]">{t("composer.guest")}</span> : null}
+                <span className="ms-auto truncate text-xs text-[var(--muted)]">
+                  {t(
+                    g.kind === "role"
+                      ? "perm.mention.role"
+                      : g.kind === "room"
+                        ? "perm.mention.room"
+                        : "perm.mention.everyone",
+                  )}
+                </span>
               </button>
             </li>
           ))}
+          {candidates.map((w, j) => {
+            const i = j + groupCands.length
+            return (
+              <li key={w.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={i === index ? "true" : "false"}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 px-3 py-2 text-start text-sm",
+                    i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
+                  )}
+                  onMouseDown={keepFocus}
+                  onClick={() => pickMention(w.handle)}
+                >
+                  <WhoAvatar who={w} size={26} />
+                  <span dir="auto" className="font-medium">
+                    {w.name}
+                  </span>
+                  {w.bot ? <BotBadge /> : null}
+                  <span dir="ltr" className="text-[var(--muted)]">
+                    @{w.handle}
+                  </span>
+                  {w.guest ? <span className="ms-auto text-xs text-[var(--muted)]">{t("composer.guest")}</span> : null}
+                </button>
+              </li>
+            )
+          })}
         </ul>
       ) : null}
       {full ? null : <Strips draftKey={draftKey} store={store} dir={dir} />}

@@ -111,6 +111,30 @@ const applyThreadRoot = (store: Store, root: Message): Store => {
   return { ...store, threadLists: { ...store.threadLists, [root.conversationId]: next } }
 }
 
+/** Drops everything cached of a conversation I can no longer see: its flow, threads, typing and Inbox items. */
+const forgetConversation = (store: Store, conversationId: string): Store => {
+  const roots = new Set(
+    [...(store.messages[conversationId] ?? []), ...(store.threadLists[conversationId] ?? [])].map(
+      (m) => m.id as string,
+    ),
+  )
+  const without = <T>(record: Record<string, T>, keys: (k: string) => boolean): Record<string, T> =>
+    Object.fromEntries(Object.entries(record).filter(([k]) => !keys(k)))
+  const gone = (k: string) => roots.has(k)
+  return {
+    ...store,
+    conversations: without(store.conversations, (k) => k === conversationId),
+    messages: without(store.messages, (k) => k === conversationId),
+    threadLists: without(store.threadLists, (k) => k === conversationId),
+    threads: without(store.threads, gone),
+    threadUnread: without(store.threadUnread, gone),
+    threadSubscribed: without(store.threadSubscribed, gone),
+    botThreads: without(store.botThreads, gone),
+    typing: without(store.typing, (k) => k === conversationId || roots.has(k)),
+    inbox: store.inbox.filter((i) => i.conversationId !== conversationId),
+  }
+}
+
 const removeThread = (store: Store, conversationId: string, rootId: string): Store => {
   const { [rootId]: _r, ...threads } = store.threads
   const { [rootId]: _u, ...threadUnread } = store.threadUnread
@@ -281,13 +305,15 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
     }
     case "HomeRowUpserted":
       return { ...store, home: upsertHomeRow(store.home, event.row) }
-    case "HomeRowRemoved":
-      return {
-        ...store,
-        home: store.home.filter((row) =>
-          row.type === "group" ? row.group.id !== event.groupId : row.conversation.id !== event.conversationId,
-        ),
-      }
+    case "HomeRowRemoved": {
+      const home = store.home.filter((row) =>
+        row.type === "group" ? row.group.id !== event.groupId : row.conversation.id !== event.conversationId,
+      )
+      // A room I lost (a role or an overwrite took `ViewRoom`): forget what was cached of it.
+      return event.conversationId === null || event.groupId !== null
+        ? { ...store, home }
+        : forgetConversation({ ...store, home }, event.conversationId)
+    }
     case "GroupChanged": {
       const home = store.home.map((row) =>
         row.type === "group" && row.group.id === event.group.id
@@ -320,6 +346,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
               room,
               unread: known.get(room.id)?.unread ?? false,
               mentioned: known.get(room.id)?.mentioned ?? false,
+              // A room that's new here has what the Group gives until `groups.get` is asked again.
+              myPermissions: known.get(room.id)?.myPermissions ?? view.myPermissions,
             })),
           },
         },
@@ -338,7 +366,7 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       }
     }
     case "PresenceChanged": {
-      const row = { presence: event.presence, dnd: event.dnd, custom: event.custom }
+      const row = { presence: event.presence, dnd: event.dnd, custom: event.custom, lastSeen: event.lastSeen }
       const me = store.me
       return {
         ...store,
@@ -347,8 +375,10 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       }
     }
     case "PersonChanged": {
-      const { person } = event
-      const swap = <T extends { person: Person }>(p: T): T => (p.person.id === person.id ? { ...p, person } : p)
+      const { person: incoming } = event
+      // The event can't know how I name them: my own `contact` stays.
+      const swap = <T extends { person: Person }>(p: T): T =>
+        p.person.id === incoming.id ? { ...p, person: { ...incoming, contact: p.person.contact } } : p
       const swapMembers = <T extends { members: { people: ReadonlyArray<{ person: Person }> } }>(x: T): T => ({
         ...x,
         members: { ...x.members, people: x.members.people.map(swap) },
@@ -358,6 +388,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
         me: store.me && swap(store.me),
         home: store.home.map((row) => (row.type === "conversation" ? swapMembers(row) : row)),
         conversations: Object.fromEntries(Object.entries(store.conversations).map(([k, v]) => [k, swapMembers(v)])),
+        contacts: store.contacts.map(swap),
+        blocked: store.blocked.map(swap),
       }
     }
     case "Typing": {
@@ -375,6 +407,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
         botStatus: { ...store.botStatus, [event.status.botId]: event.status },
         bots: store.bots.map((b) => (b.bot.id === event.status.botId ? { ...b, status: event.status } : b)),
       }
+    case "RunnerStatusChanged":
+      return { ...store, runnerStatus: { ...store.runnerStatus, [event.status.botId]: event.status } }
     case "BotStep":
       return {
         ...store,

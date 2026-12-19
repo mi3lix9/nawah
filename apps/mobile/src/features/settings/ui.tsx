@@ -77,6 +77,8 @@ export const Row = (p: {
   label: string
   onPress: () => void
   icon?: Parameters<typeof Icon>[0]["name"]
+  /** A white icon on this color (Telegram's settings tiles) instead of the soft tile. */
+  tile?: string
   sub?: string
   value?: string
   danger?: boolean
@@ -93,7 +95,11 @@ export const Row = (p: {
       android_ripple={{ color: c.hover }}
       style={({ pressed }) => [s.row, pressed && Platform.OS === "ios" && { backgroundColor: c.hover }]}
     >
-      {p.icon ? <Tile icon={p.icon} tone={p.danger ? "danger" : p.accent ? "accent" : undefined} /> : null}
+      {p.icon && p.tile ? (
+        <Tile icon={p.icon} color={p.tile} />
+      ) : p.icon ? (
+        <Tile icon={p.icon} tone={p.danger ? "danger" : p.accent ? "accent" : undefined} />
+      ) : null}
       <View style={s.flex}>
         <Text numberOfLines={1} style={[s.label, { color: p.danger ? c.danger : p.accent ? c.accent : c.ink }]}>
           {p.label}
@@ -120,6 +126,7 @@ export const Toggle = (p: {
   value: boolean
   onChange: (v: boolean) => void
   icon?: Parameters<typeof Icon>[0]["name"]
+  tile?: string
 }) => {
   const c = useColors()
   const flip = (v: boolean) => (tick(), p.onChange(v))
@@ -132,7 +139,7 @@ export const Toggle = (p: {
       android_ripple={{ color: c.hover }}
       style={s.row}
     >
-      {p.icon ? <Tile icon={p.icon} /> : null}
+      {p.icon ? <Tile icon={p.icon} {...(p.tile ? { color: p.tile } : {})} /> : null}
       <Text numberOfLines={1} style={[s.label, s.flex, { color: c.ink }]}>
         {p.label}
       </Text>

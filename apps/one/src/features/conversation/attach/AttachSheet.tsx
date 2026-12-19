@@ -43,6 +43,8 @@ export interface AttachSheetProps {
   /** File or Audio picks: go to the preview. */
   readonly onFiles: (files: ReadonlyArray<Picked>) => void
   readonly onSendContent: (content: NewContent) => void
+  /** The tabs this room allows (AttachMedia, CreatePolls); all of them when left out. */
+  readonly tabs?: ReadonlyArray<AttachTab>
 }
 
 const Circle = ({ n }: { n: number | null }) => (
@@ -59,7 +61,12 @@ const Circle = ({ n }: { n: number | null }) => (
 export const AttachSheet = (p: AttachSheetProps) => {
   useDismiss(p.onClose)
   const toast = useToast()
+  const tabs = p.tabs ?? ATTACH_TABS
   const [s, dispatch] = useReducer(attachReduce<Cell>, attachInitial<Cell>())
+  // Opens on the first tab the room allows (Gallery, unless media is off here).
+  useEffect(() => {
+    if (!tabs.includes(s.tab) && tabs[0]) dispatch({ _tag: "Tab", tab: tabs[0] })
+  }, [])
   const [recent, setRecent] = useState<ReadonlyArray<Recent> | null>(null)
   const [added, setAdded] = useState<ReadonlyArray<Cell>>([])
   const [caption, setCaption] = useState("")
@@ -299,7 +306,7 @@ export const AttachSheet = (p: AttachSheetProps) => {
               label={t("attach.tabs")}
               className="flex shrink-0 border-t border-[var(--rule)] pb-[env(safe-area-inset-bottom)]"
             >
-              {ATTACH_TABS.map((x) => (
+              {tabs.map((x) => (
                 <button
                   key={x}
                   type="button"

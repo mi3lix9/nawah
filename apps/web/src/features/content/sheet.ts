@@ -3,6 +3,7 @@
 import { MAX_ALBUM, MAX_BODY, MAX_POLL_OPTIONS, MAX_TODO_ITEMS } from "@nawah/contracts"
 import {
   ATTACH_TABS,
+  allowedAttachTabs,
   type AttachTab,
   directory,
   formatBytes,
@@ -419,12 +420,12 @@ const ContactTab = (h: H, model: Model, a: Attach) => {
 }
 
 /** The tabs, icon over label, scrolling sideways; the open one tinted. */
-const TabBar = (h: H, a: Attach) =>
+const TabBar = (h: H, a: Attach, tabs: ReadonlyArray<AttachTab>) =>
   h.div
     .attrs({ role: "tablist", "aria-label": t("attach.title.menu") })
     .class("no-scrollbar flex shrink-0 gap-1 overflow-x-auto px-2 pt-1.5 pb-[max(6px,env(safe-area-inset-bottom))]")
     .children(
-      ATTACH_TABS.map((tab) => {
+      tabs.map((tab) => {
         const on = a.tab === tab
         return h.button
           .key(tab)
@@ -504,6 +505,9 @@ const SendButton = (h: H, ready: boolean) =>
 /** The attach menu for the composer under `draftKey`, or nothing while it's closed. */
 export const AttachPanel = (h: H, model: Model, draftKey: string) => {
   const a = model.ui.attach
+  // The tabs this room allows: media needs AttachMedia, polls and to-do lists CreatePolls.
+  const target = draftTarget(model, draftKey)
+  const tabs = target ? allowedAttachTabs(model.store, target.conversationId) : ATTACH_TABS
   if (!a || a.draftKey !== draftKey) return null
   const phone = model.mobile
   const picking = a.tab === "gallery" || a.tab === "file" || a.tab === "audio"
@@ -529,8 +533,8 @@ export const AttachPanel = (h: H, model: Model, draftKey: string) => {
   const footer: View.Input<Message> = picking
     ? a.selected.length > 0
       ? SendBar(h, a)
-      : TabBar(h, a)
-    : [SendButton(h, ready), TabBar(h, a)]
+      : TabBar(h, a, tabs)
+    : [SendButton(h, ready), TabBar(h, a, tabs)]
   const title = h.div.class("flex shrink-0 items-center gap-1 px-2 pt-1").children(
     h.button
       .attrs({ type: "button", "aria-label": t("common.close"), title: t("common.close") })

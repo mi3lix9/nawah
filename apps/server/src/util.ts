@@ -1,8 +1,9 @@
 import { Clock } from "effect"
 
 /** Ids: a kind prefix plus a UUID v7, so they sort by time and a MemberId tells a person from a Bot. */
-export const newId = (prefix: "p" | "b" | "g" | "s" | "r" | "c" | "m" | "i" | "k" | "t" | "a" | "x" | "md"): string =>
-  `${prefix}_${Bun.randomUUIDv7()}`
+export const newId = (
+  prefix: "p" | "b" | "g" | "s" | "r" | "c" | "m" | "i" | "k" | "t" | "a" | "x" | "md" | "ro" | "br",
+): string => `${prefix}_${Bun.randomUUIDv7()}`
 
 export const now = Clock.currentTimeMillis
 

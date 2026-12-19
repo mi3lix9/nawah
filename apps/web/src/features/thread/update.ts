@@ -1,5 +1,5 @@
 import type { Message as ChatMessage } from "@nawah/contracts"
-import { sameId } from "@nawah/client"
+import { can, myConversationPermissions, sameId } from "@nawah/client"
 import type { Model } from "../../app/model.ts"
 import { threadName } from "../../app/select.ts"
 
@@ -18,10 +18,9 @@ export const threadsOf = (model: Model, conversationId: string, closed: boolean,
   )
 }
 
-/** The thread's starter or a Group owner/admin may close, reopen and delete it (server: ThreadService). */
+/** The thread's starter or a member with ManageThreads in the room may close, reopen and delete it (server: ThreadService). */
 export const canModerateThread = (model: Model, root: ChatMessage): boolean => {
   if (sameId(root.authorId, model.store.me?.person.id)) return true
-  const groupId = model.store.conversations[root.conversationId]?.conversation.groupId
-  const role = groupId ? model.store.groups[groupId]?.me.role : undefined
-  return role === "owner" || role === "admin"
+  const set = myConversationPermissions(model.store, root.conversationId)
+  return set !== null && can(set, "ManageThreads")
 }

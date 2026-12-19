@@ -20,4 +20,5 @@ export const toPerson = (r: PersonRow): Person => ({
   avatarColor: r.avatarColor,
   photoUpdatedAt: r.photoUpdatedAt,
   createdAt: r.createdAt,
+  contact: null,
 })

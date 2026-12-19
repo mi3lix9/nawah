@@ -3,6 +3,7 @@ import type { Message } from "@nawah/contracts"
 import { messageText } from "./html.ts"
 import { sameId } from "./live.ts"
 import { homeRowTitle, orderedRooms } from "./select.ts"
+import { contactIds } from "./contacts.ts"
 import type { Store } from "./store.ts"
 
 /** Only finished, undeleted text and Bot replies can be selected (and so copied, forwarded or deleted). */
@@ -81,7 +82,11 @@ export const forwardTargets = (store: Store, query: string): ReadonlyArray<Forwa
       : []
   })
   const q = query.trim().toLowerCase()
-  return q ? all.filter((x) => `${x.title} ${x.sub ?? ""}`.toLowerCase().includes(q)) : all
+  const found = q ? all.filter((x) => `${x.title} ${x.sub ?? ""}`.toLowerCase().includes(q)) : all
+  // My Chats with people in my Contacts come first; the rest keep Home order.
+  const ids = contactIds(store)
+  const mine = (x: ForwardTarget) => x.kind === "chat" && x.memberId !== null && ids.has(x.memberId)
+  return [...found.filter(mine), ...found.filter((x) => !mine(x))]
 }
 
 /** Mine, or anyone's as the Group's owner or admin (server: MessageService.delete). */

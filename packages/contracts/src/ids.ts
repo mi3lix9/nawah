@@ -14,6 +14,9 @@ export const MemberId = Schema.String.pipe(Schema.brand("MemberId"))
 export type MemberId = typeof MemberId.Type
 export const GroupId = Schema.String.pipe(Schema.brand("GroupId"))
 export type GroupId = typeof GroupId.Type
+/** A Group role (`ro_…`), including the Group's `@everyone`. */
+export const RoleId = Schema.String.pipe(Schema.brand("RoleId"))
+export type RoleId = typeof RoleId.Type
 export const SectionId = Schema.String.pipe(Schema.brand("SectionId"))
 export type SectionId = typeof SectionId.Type
 export const RoomId = Schema.String.pipe(Schema.brand("RoomId"))
@@ -32,6 +35,9 @@ export const ApprovalId = Schema.String.pipe(Schema.brand("ApprovalId"))
 export type ApprovalId = typeof ApprovalId.Type
 export const ApprovalRuleId = Schema.String.pipe(Schema.brand("ApprovalRuleId"))
 export type ApprovalRuleId = typeof ApprovalRuleId.Type
+/** A request to a Bot's owner to let someone use it (`br_…`). */
+export const BotRequestId = Schema.String.pipe(Schema.brand("BotRequestId"))
+export type BotRequestId = typeof BotRequestId.Type
 export const CommandId = Schema.String.pipe(Schema.brand("CommandId"))
 export type CommandId = typeof CommandId.Type
 

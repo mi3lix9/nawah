@@ -1,3 +1,5 @@
+import { BotChatRunner, RequestNotice, RunnerSetupNotice } from "../bot/access.ts"
+import { RUNNER_SETUP_REF } from "@nawah/client"
 import { type Message as ChatMessage, type ReplyTo } from "@nawah/contracts"
 import {
   BotBadge,
@@ -50,10 +52,17 @@ import {
   tClient,
   tooLongWords,
   selectable,
+  can,
+  canIn,
+  groupMentionHandles,
+  rolesOf,
+  groupMentionNames,
+  type Store,
   QUICK_REACTIONS,
   reactedWith,
 } from "@nawah/client"
 import type { ConversationView } from "@nawah/client"
+import { blockedPartner, contactIds, isFromBlocked, shownName, statusWords } from "@nawah/client"
 import { ApprovalCard, NeedsYouStrip, StepsDetails, WorkingRow } from "../bot/view.ts"
 import { PageCard } from "../bot/page.ts"
 import { GroupTitle, RoomGlyph } from "../group/header.ts"
@@ -67,6 +76,7 @@ import { BackPill, ChatTitle, OpenListButton, RoomCrumbs, ThreadCrumb, TopBar } 
 import { BotChatHeader } from "../bot/chat.ts"
 import { Swipe } from "../../platform/swipe.ts"
 import { Markdown, mentionedHandles } from "./markdown.ts"
+import { GroupMentionOptions, groupMentionRows } from "../group/roles.ts"
 import {
   draftTarget,
   findMessage,
@@ -120,7 +130,7 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
               )
               .on(
                 "click",
-                room && group && group.me.role !== "member"
+                room && group && can(group.myPermissions, "ManageRooms")
                   ? Message.ClickedRoomSettings({ roomId: room.id })
                   : Message.ClickedGroupSettings({ groupId: group?.group.id ?? "" }),
               )
@@ -155,8 +165,11 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
     [
       ChatTitle(h, {
         avatar: other ? PersonAvatar(h, model, other.person, { size: 40, dot: presence }) : null,
-        name: other?.person.displayName ?? t("home.chat"),
-        sub: [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
+        name: other ? shownName(other.person) : t("home.chat"),
+        sub: [
+          other ? statusWords(model.store, other, Date.now()) : presenceWords(presence),
+          custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null,
+        ]
           .filter(Boolean)
           .join(" · "),
         label: t("profile.title"),
@@ -167,6 +180,20 @@ const ConversationHeader = (h: H, model: Model, view: ConversationView) => {
   )
 }
 
+/** The Group names a room's message may mention (none in a Chat), for `parseMarkdown`. */
+const bodyNames = (store: Store, m: { readonly conversationId: string }): ReadonlyArray<string> => {
+  const groupId = store.conversations[m.conversationId]?.conversation.groupId
+  return groupId ? groupMentionNames(rolesOf(store, groupId)) : []
+}
+
+/** Handles to highlight: people and Bots the server resolved, then @everyone, @room and the Group's roles. */
+const bodyMentions = (model: Model, m: ChatMessage): ReadonlySet<string> => {
+  const people = mentionedHandles(m.body, m.mentions)
+  const groupId = model.store.conversations[m.conversationId]?.conversation.groupId
+  if (!groupId || !m.body.includes("@")) return people
+  return new Set([...people, ...groupMentionHandles(m.body, rolesOf(model.store, groupId))])
+}
+
 /** Inside the bubble, Telegram-style: pills tinted from the bubble's own ink, mine outlined. */
 const Reactions = (h: H, model: Model, m: ChatMessage) =>
   m.reactions.length === 0
@@ -174,20 +201,24 @@ const Reactions = (h: H, model: Model, m: ChatMessage) =>
     : h.div.class("flex flex-wrap gap-1.5 py-0.5").children(
         m.reactions.map((r) => {
           const mine = r.memberIds.some((id) => sameId(id, model.store.me?.person.id))
-          return h.button
-            .attrs({
-              type: "button",
-              "aria-pressed": mine ? "true" : "false",
-              "aria-label": `${r.emoji} ${r.memberIds.length}`,
-            })
-            .class(
-              "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-sm",
-              mine
-                ? "bg-[color-mix(in_srgb,currentColor_22%,transparent)] ring-1 ring-current"
-                : "bg-[color-mix(in_srgb,currentColor_10%,transparent)] hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
-            )
-            .on("click", Message.ClickedReact({ messageId: m.id, emoji: r.emoji, on: !mine }))
-            .children(r.emoji, h.span.class("tabular-nums").children(String(r.memberIds.length)))
+          return (
+            h.button
+              .attrs({
+                type: "button",
+                "aria-pressed": mine ? "true" : "false",
+                "aria-label": `${r.emoji} ${r.memberIds.length}`,
+              })
+              .class(
+                "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-sm",
+                mine
+                  ? "bg-[color-mix(in_srgb,currentColor_22%,transparent)] ring-1 ring-current"
+                  : "bg-[color-mix(in_srgb,currentColor_10%,transparent)] hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
+              )
+              // Without React a pill only shows who reacted.
+              .disabled(!canIn(model.store, m.conversationId, "React"))
+              .on("click", Message.ClickedReact({ messageId: m.id, emoji: r.emoji, on: !mine }))
+              .children(r.emoji, h.span.class("tabular-nums").children(String(r.memberIds.length)))
+          )
         }),
       )
 
@@ -446,15 +477,20 @@ const MessageMenu = (
   const readBy = open && !o.inThread && messageReceipt(model.store, m.conversationId, m) !== null
   const pickerKey = `react:${m.id}`
   const picking = open && model.ui.emoji?.key === pickerKey
+  // Room permissions: deleting others' messages, reacting, starting a Thread, replying.
+  const mod = canIn(model.store, m.conversationId, "ManageMessages")
+  const reactOk = canIn(model.store, m.conversationId, "React")
+  const threadOk = canIn(model.store, m.conversationId, m.replyCount > 0 ? "SendInThreads" : "CreateThreads")
+  const replyOk = canIn(model.store, m.conversationId, o.inThread ? "SendInThreads" : "SendMessages")
   const items = (
     [
-      { value: "reply", label: t("body.reply"), icon: "reply" },
-      o.inThread ? null : { value: "thread", label: t("body.replyInThread"), icon: "thread" },
+      replyOk ? { value: "reply", label: t("body.reply"), icon: "reply" } : null,
+      o.inThread || !threadOk ? null : { value: "thread", label: t("body.replyInThread"), icon: "thread" },
       m.body !== "" ? { value: "copy", label: t("ctx.copyText"), icon: "copy" } : null,
       selectable(m) ? { value: "forward", label: t("select.forward"), icon: "send" } : null,
       selectable(m) ? { value: "select", label: t("select.select"), icon: "check" } : null,
       o.mine && m.kind === "text" ? { value: "edit", label: t("body.edit"), icon: "edit" } : null,
-      o.mine ? { value: "delete", label: t("body.delete"), icon: "trash", danger: true, separated: true } : null,
+      o.mine || mod ? { value: "delete", label: t("body.delete"), icon: "trash", danger: true, separated: true } : null,
     ] satisfies ReadonlyArray<ContextMenuItem | null>
   ).filter((i) => i !== null)
   return ContextMenu(h, {
@@ -465,8 +501,12 @@ const MessageMenu = (
     headerItems: picking
       ? []
       : [
-          ...QUICK.map((e) => ({ value: `react:${e}`, label: t("body.react", { emoji: e }) })),
-          { value: "moreReactions", label: t("moreReactions") },
+          ...(reactOk
+            ? [
+                ...QUICK.map((e) => ({ value: `react:${e}`, label: t("body.react", { emoji: e }) })),
+                { value: "moreReactions", label: t("moreReactions") },
+              ]
+            : []),
           ...(readBy ? [{ value: "readBy", label: tClient("receipt.readBy") }] : []),
         ],
     onOpen: Message.OpenedMessageMenu({ messageId: m.id, pane }),
@@ -499,36 +539,40 @@ const MessageMenu = (
     header: (mm) => (readBy ? ReadBy(h, model, m, mm) : null),
     // Telegram: the reactions float in their own capsule over the menu; ⌄ opens every emoji in its place.
     above: (mm) =>
-      picking
-        ? h.div
-            .attrs({ role: "group", "aria-label": t("moreReactions") })
-            .class("flex h-80 w-[min(calc(100vw-16px),360px)] flex-col overflow-hidden rounded-2xl", frosted)
-            .children(EmojiPicker(h, model, (char) => Message.ClickedReact({ messageId: m.id, emoji: char, on: true })))
-        : h.div.class("flex items-center gap-0.5 rounded-full p-1", frosted).children(
-            QUICK.map((e) =>
+      !reactOk
+        ? null
+        : picking
+          ? h.div
+              .attrs({ role: "group", "aria-label": t("moreReactions") })
+              .class("flex h-80 w-[min(calc(100vw-16px),360px)] flex-col overflow-hidden rounded-2xl", frosted)
+              .children(
+                EmojiPicker(h, model, (char) => Message.ClickedReact({ messageId: m.id, emoji: char, on: true })),
+              )
+          : h.div.class("flex items-center gap-0.5 rounded-full p-1", frosted).children(
+              QUICK.map((e) =>
+                mm
+                  .item({
+                    element: h.div
+                      .attr("aria-label", t("body.react", { emoji: e }))
+                      .class(
+                        "flex h-10 w-10 cursor-default items-center justify-center rounded-full text-2xl outline-none transition-transform duration-100 data-[highlighted]:scale-110 data-[highlighted]:bg-[var(--hover)]",
+                      ),
+                    value: `react:${e}`,
+                  })
+                  .children(e),
+              ),
               mm
                 .item({
                   element: h.div
-                    .attr("aria-label", t("body.react", { emoji: e }))
+                    .attrs({ "aria-label": t("moreReactions"), title: t("moreReactions") })
                     .class(
-                      "flex h-10 w-10 cursor-default items-center justify-center rounded-full text-2xl outline-none transition-transform duration-100 data-[highlighted]:scale-110 data-[highlighted]:bg-[var(--hover)]",
+                      "ms-0.5 flex h-8 w-8 cursor-default items-center justify-center rounded-full bg-[var(--hover)] text-[var(--ink-2)] outline-none data-[highlighted]:bg-[var(--selected)]",
                     ),
-                  value: `react:${e}`,
+                  value: "moreReactions",
+                  closeOnClick: false,
                 })
-                .children(e),
+                .children(Icon(h, "chevronDown", 18)),
             ),
-            mm
-              .item({
-                element: h.div
-                  .attrs({ "aria-label": t("moreReactions"), title: t("moreReactions") })
-                  .class(
-                    "ms-0.5 flex h-8 w-8 cursor-default items-center justify-center rounded-full bg-[var(--hover)] text-[var(--ink-2)] outline-none data-[highlighted]:bg-[var(--selected)]",
-                  ),
-                value: "moreReactions",
-                closeOnClick: false,
-              })
-              .children(Icon(h, "chevronDown", 18)),
-          ),
     view,
   })
 }
@@ -602,7 +646,7 @@ const Body = (
       ? null
       : h.div
           .class("flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text")
-          .children(Markdown(h, parseMarkdown(m.body), mentionedHandles(m.body, m.mentions)))
+          .children(Markdown(h, parseMarkdown(m.body, bodyNames(model.store, m)), bodyMentions(model, m)))
   // An album without a caption carries its time on the picture (Telegram).
   const onPicture = isAlbum(m.content) && m.body === "" && !reactions
   const content = m.content ? ContentBlock(h, model, m, mine, onPicture ? meta : null) : null
@@ -721,6 +765,28 @@ const HoverReact = (h: H, model: Model, m: ChatMessage, mine: boolean) => [
 /** Telegram's reply swipe on the phone: a message dragged toward the line's start. */
 export const REPLY_SWIPE = { toStart: true, toEnd: false, edge: false, threshold: 64 }
 
+/** A message from someone I blocked, folded (Telegram): one quiet line and Show. */
+const BlockedRow = (h: H, m: ChatMessage) =>
+  h.li
+    .key(m.id)
+    .attrs({ "data-message-id": m.id, "data-blocked": "" })
+    .class("flex justify-center px-4 py-1")
+    .children(
+      h.span
+        .class(
+          "inline-flex items-center gap-2 rounded-full bg-[color-mix(in_srgb,var(--bg)_85%,transparent)] px-3 py-1 text-xs text-[var(--muted)] shadow-xs backdrop-blur-sm",
+        )
+        .children(
+          Icon(h, "ban", 13),
+          t("blocked.message"),
+          h.button
+            .attr("type", "button")
+            .class("font-medium text-[var(--accent)] hover:underline")
+            .on("click", Message.ToggledBlockedMessage({ messageId: m.id }))
+            .children(t("blocked.show")),
+        ),
+    )
+
 export const MessageRow = (
   h: H,
   model: Model,
@@ -732,6 +798,7 @@ export const MessageRow = (
     readonly last?: boolean
   },
 ) => {
+  if (isFromBlocked(model.store, m) && !model.ui.shownBlocked.includes(m.id)) return BlockedRow(h, m)
   const last = o.last ?? true
   const dir = directory(model.store)
   const who = whoOf(dir, m.authorId)
@@ -815,7 +882,7 @@ export const MessageRow = (
               ? undefined
               : pointerType === "mouse"
                 ? Message.ClickedReply({ draftKey: replyKey(m, o.inThread), messageId: m.id })
-                : pointerType === "touch"
+                : pointerType === "touch" && canIn(model.store, m.conversationId, "React")
                   ? Message.ClickedReact({
                       messageId: m.id,
                       emoji: QUICK[0],
@@ -850,7 +917,9 @@ export const MessageRow = (
             m.kind !== "bot-reply" && m.replyCount > 0 && !o.inThread && !bubbled
               ? h.div.class("mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5").children(Replies(h, m, false))
               : null,
-            mm && !model.mobile && model.ui.editing?.messageId !== m.id ? HoverReact(h, model, m, mine) : null,
+            mm && !model.mobile && model.ui.editing?.messageId !== m.id && canIn(model.store, m.conversationId, "React")
+              ? HoverReact(h, model, m, mine)
+              : null,
           ),
         popup,
       )
@@ -1015,6 +1084,14 @@ export const DayDivider = (h: H, key: string, label: string) =>
     h.span.class("h-px flex-1 bg-[var(--rule)]"),
   )
 
+/** A message's Bot, as a member of a loaded conversation or one of mine. */
+const botOfAuthor = (model: Model, id: string) =>
+  model.store.bots.find((b) => b.bot.id === id)?.bot ??
+  Object.values(model.store.conversations)
+    .flatMap((c) => c.members.bots)
+    .find((b) => b.bot.id === id)?.bot ??
+  null
+
 /** Day dividers, the "N new messages" divider and author grouping (same author, within 5 minutes, plain messages). */
 export const MessageList = (
   h: H,
@@ -1045,6 +1122,11 @@ export const MessageList = (
             h.span.class("h-px flex-1 bg-[var(--rule-strong)]"),
           ),
       ]
+    // Someone asked to use a Bot: a compact system row (its owner answers in it).
+    if (m.kind === "bot-request") return [RequestNotice(h, model, m)]
+    // "Set up @bot on your computer to use it", with the button that opens the card.
+    if (m.kind === "system" && m.ref === RUNNER_SETUP_REF)
+      return [RunnerSetupNotice(h, model, m, botOfAuthor(model, m.authorId))]
     const above = prev ?? (i === 0 ? o.after : undefined)
     const newDay = !above || !sameDay(above.createdAt, m.createdAt)
     const next = shown[i + 1]
@@ -1255,6 +1337,24 @@ export const Composer = (
 ) => {
   const draft = model.ui.drafts[o.draftKey] ?? ""
   const target = draftTarget(model, o.draftKey)
+  // Without the room's right to write here, a line in place of the composer (SPEC permissions §A).
+  if (target) {
+    const root = target.threadRootId ? findMessage(model, target.threadRootId) : undefined
+    const flag = target.threadRootId
+      ? (root?.replyCount ?? 0) > 0
+        ? "SendInThreads"
+        : "CreateThreads"
+      : "SendMessages"
+    if (!canIn(model.store, target.conversationId, flag))
+      return h.div.class("shrink-0 px-3 pb-3").children(
+        h.p
+          .attr("role", "status")
+          .class(
+            "glass flex min-h-12 items-center justify-center gap-2 rounded-3xl px-4 text-center text-sm text-[var(--muted)]",
+          )
+          .children(Icon(h, "lock", 15), t(target.threadRootId ? "perm.cantReply" : "perm.cantSend")),
+      )
+  }
   const q = mentionQuery(draft)
   const candidates: ReadonlyArray<MentionCandidate> =
     q && target
@@ -1263,9 +1363,12 @@ export const Composer = (
           q.query,
           model.store.me?.person.id ?? null,
           mentionGuests(model, target.conversationId, q.query),
+          contactIds(model.store),
         )
       : []
-  const index = Math.min(model.ui.mentionIndex, Math.max(0, candidates.length - 1))
+  const groupRows = q && target ? groupMentionRows(model, target.conversationId, q.query) : []
+  const total = groupRows.length + candidates.length
+  const index = Math.min(model.ui.mentionIndex, Math.max(0, total - 1))
   const listId = `mentions-${o.draftKey.replace(/[^a-z0-9]/gi, "")}`
   const at = model.ui.selection?.key === o.draftKey ? model.ui.selection : null
   const full = model.ui.fullEditor === o.draftKey
@@ -1328,8 +1431,8 @@ export const Composer = (
       "aria-label": o.placeholder,
       "data-placeholder": o.placeholder,
       "aria-autocomplete": "list",
-      "aria-controls": candidates.length > 0 ? listId : undefined,
-      "aria-expanded": candidates.length > 0 ? "true" : "false",
+      "aria-controls": total > 0 ? listId : undefined,
+      "aria-expanded": total > 0 ? "true" : "false",
       // Empty, dir=auto is LTR and the placeholder reads backwards: follow the page until there is text.
       dir: draft === "" ? undefined : "auto",
     })
@@ -1342,7 +1445,7 @@ export const Composer = (
         key: o.draftKey,
         text: draft,
         sel: at && { start: at.start, end: at.end },
-        picking: candidates.length > 0,
+        picking: total > 0,
         multiline: full,
       }).pipe(Mount.map(editorEvent(o.draftKey))),
     )
@@ -1414,15 +1517,19 @@ export const Composer = (
         },
       )
       .children(
-        candidates.length > 0
+        total > 0
           ? h.ul
               .attrs({ id: listId, role: "listbox", "aria-label": t("composer.mention") })
               .class(
                 "absolute inset-x-3 bottom-full z-40 mb-1 overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]",
               )
               .children(
-                candidates.map((w, i) =>
-                  h.li.key(w.id).children(
+                GroupMentionOptions(h, groupRows, index, (handle) =>
+                  Message.PickedMention({ draftKey: o.draftKey, handle }),
+                ),
+                candidates.map((w, j) => {
+                  const i = j + groupRows.length
+                  return h.li.key(w.id).children(
                     h.button
                       .attrs({ type: "button", role: "option", "aria-selected": i === index ? "true" : "false" })
                       .class(
@@ -1440,8 +1547,8 @@ export const Composer = (
                           ? h.span.class("ms-auto text-xs text-[var(--muted)]").children(t("composer.guest"))
                           : null,
                       ),
-                  ),
-                ),
+                  )
+                }),
               )
           : null,
         full ? null : [StartThreadStrip(h, model, o.draftKey), ReplyStrip(h, model, o.draftKey)],
@@ -1484,13 +1591,16 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
       ? model.store.groups[c.groupId]?.rooms.find((r) => r.room.conversationId === c.id)?.room
       : undefined
   const bot = c.kind === "bot-chat" ? view.members.bots[0] : undefined
+  const blockedWith = blockedPartner(model.store, c.kind, view.members.people)
   const placeholder = bot
     ? t("placeholder.bot", { name: bot.bot.displayName })
     : room
       ? t("placeholder.room", { room: room.name })
       : t("placeholder.person", {
-          name:
-            view.members.people.find((p) => !sameId(p.person.id, model.store.me?.person.id))?.person.displayName ?? "",
+          name: (() => {
+            const p = view.members.people.find((x) => !sameId(x.person.id, model.store.me?.person.id))
+            return p ? shownName(p.person) : ""
+          })(),
         }).trim()
   return (
     h.section
@@ -1512,6 +1622,7 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
           : null,
         activeSelection(model)?.pane === "main" ? SelectBar(h, model, true) : ConversationHeader(h, model, view),
         bot ? NeedsYouStrip(h, model, bot) : null,
+        bot ? BotChatRunner(h, model, bot.bot) : null,
         // column-reverse keeps the newest message in view as more arrive; "none" leaves the plain background.
         h.div
           .attr("data-wallpaper", "")
@@ -1542,10 +1653,28 @@ export const ConversationPane = (h: H, model: Model, conversationId: string) => 
                 TypingRow(h, model, conversationId),
               ),
           ),
-        Composer(h, model, { draftKey: conversationId, placeholder, alsoSendLabel: null }),
+        blockedWith
+          ? BlockedBar(h, blockedWith.person.id)
+          : Composer(h, model, { draftKey: conversationId, placeholder, alsoSendLabel: null }),
       )
   )
 }
+
+/** In a Chat with someone I blocked, the composer gives way to this (Telegram). */
+const BlockedBar = (h: H, personId: string) =>
+  h.div
+    .attr("data-blocked-bar", "")
+    .class(
+      "m-2 flex items-center justify-center gap-3 rounded-2xl border border-[var(--rule)] bg-[color-mix(in_srgb,var(--bg)_90%,transparent)] px-4 py-3 text-sm shadow-xs backdrop-blur-md",
+    )
+    .children(
+      h.span.class("text-[var(--muted)]").children(t("blocked.you")),
+      h.button
+        .attr("type", "button")
+        .class("font-semibold text-[var(--accent)] hover:underline")
+        .on("click", Message.ClickedBlock({ personId, block: false }))
+        .children(t("blocked.unblock")),
+    )
 
 export const EmptyPane = (h: H) =>
   h.div

@@ -1,4 +1,5 @@
 import {
+  bitOf,
   Conflict,
   Forbidden,
   Invalid,
@@ -14,6 +15,8 @@ import {
   type Invite,
   type InvitePreview,
   type MemberId,
+  type PermissionSet,
+  type PrivateRoom,
   type PersonId,
   type Room,
   type RoomId,
@@ -25,6 +28,9 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
+import { GroupPermissions, inGroup, requireFlag, type RoomSync } from "../permissions/GroupPermissions.ts"
+import { GroupEvents } from "./GroupEvents.ts"
+import { Privacy } from "../permissions/Privacy.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { PhotoStore, photoBytes, storedPhoto } from "./PhotoStore.ts"
 
@@ -57,6 +63,8 @@ interface MemberRow {
   readonly memberId: string
   readonly role: string
   readonly joinedAt: number
+  /** Absent on a row just inserted: a new member holds no role beyond `@everyone`. */
+  readonly roleIds?: ReadonlyArray<string>
 }
 
 const toGroup = (r: GroupRow): Group => ({
@@ -88,10 +96,15 @@ const toMember = (r: MemberRow): GroupMember => ({
   memberId: r.memberId as MemberId,
   role: r.role as GroupRole,
   joinedAt: r.joinedAt,
+  roleIds: (r.roleIds ?? []) as GroupMember["roleIds"],
 })
 
 const GROUP_COLUMNS = "id, name, owner_id, photo_updated_at, created_at"
 const ROOM_COLUMNS = "r.id, r.group_id, r.section_id, r.conversation_id, r.name, r.topic, r.icon, r.position, r.kind"
+/** `gm`'s columns and the ids of the roles the member holds. */
+const MEMBER_COLUMNS = `gm.group_id, gm.member_id, gm.role, gm.joined_at,
+  COALESCE((SELECT array_agg(mr.role_id ORDER BY mr.role_id) FROM group_member_roles mr
+            WHERE mr.group_id = gm.group_id AND mr.member_id = gm.member_id), '{}') AS role_ids`
 const MEMBER_CAP = 500
 const INVITE_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 const inviteCode = () =>
@@ -105,7 +118,7 @@ export class GroupService extends Context.Service<
       name: string,
       firstRoomName: string,
       memberIds: ReadonlyArray<PersonId>,
-    ): Effect.Effect<{ group: Group; room: Room }, NotFound | Invalid>
+    ): Effect.Effect<{ group: Group; room: Room; skipped: Array<PersonId> }, NotFound | Invalid>
     update(me: PersonId, groupId: GroupId, name: string): Effect.Effect<Group, NotFound | Forbidden>
     /** `null` removes the photo. */
     setPhoto(
@@ -124,6 +137,7 @@ export class GroupService extends Context.Service<
         rooms: Array<RoomWithUnread>
         members: Array<GroupMember>
         me: GroupMember
+        myPermissions: PermissionSet
       },
       NotFound | Forbidden
     >
@@ -138,6 +152,8 @@ export class GroupService extends Context.Service<
       sectionId: SectionId | null,
       topic: string | null,
       icon: string | null,
+      /** Only these see the room (the maker too); null: everyone in the Group. */
+      priv?: PrivateRoom | null,
     ): Effect.Effect<Room, NotFound | Forbidden | Invalid | Conflict>
     updateRoom(
       me: PersonId,
@@ -153,7 +169,7 @@ export class GroupService extends Context.Service<
       sectionId: SectionId | null,
       position: number,
     ): Effect.Effect<Room, NotFound | Forbidden | Invalid>
-    /** Owner or admin; its messages go too. A Group keeps at least one room. */
+    /** Needs ManageRooms; its messages go too. A Group keeps at least one room. */
     deleteRoom(me: PersonId, roomId: RoomId): Effect.Effect<void, NotFound | Forbidden | Invalid>
     createInvite(
       me: PersonId,
@@ -162,7 +178,7 @@ export class GroupService extends Context.Service<
       maxUses: number | null,
     ): Effect.Effect<Invite, NotFound | Forbidden>
     previewInvite(code: string): Effect.Effect<InvitePreview, NotFound | Invalid>
-    join(me: PersonId, code: string): Effect.Effect<Group, NotFound | Invalid | Conflict>
+    join(me: PersonId, code: string): Effect.Effect<Group, NotFound | Invalid | Conflict | Forbidden>
     addBot(me: PersonId, groupId: GroupId, botId: BotId): Effect.Effect<GroupMember, NotFound | Forbidden | Conflict>
     removeMember(
       me: PersonId,
@@ -170,6 +186,11 @@ export class GroupService extends Context.Service<
       memberId: MemberId,
     ): Effect.Effect<void, NotFound | Forbidden | Invalid>
     leave(me: PersonId, groupId: GroupId): Effect.Effect<void, NotFound | Forbidden | Invalid>
+    /**
+     * Takes the member out of the Group (rooms, roles, their overwrites and Inbox items there) and tells people.
+     * `alsoInTransaction` runs in the same transaction (a ban writes its row there). No permission check: callers decide.
+     */
+    evict(groupId: GroupId, memberId: string, alsoInTransaction?: Effect.Effect<unknown>): Effect.Effect<void>
   }
 >()("@nawah/server/groups/GroupService") {
   static readonly layer = Layer.effect(
@@ -179,25 +200,17 @@ export class GroupService extends Context.Service<
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
       const store = yield* PhotoStore
+      const permissions = yield* GroupPermissions
+      const groupEvents = yield* GroupEvents
+      const privacy = yield* Privacy
 
-      const roleOf = (groupId: GroupId, memberId: string) =>
-        sql<{
-          role: string
-        }>`SELECT role FROM group_members WHERE group_id = ${groupId} AND member_id = ${memberId}`.pipe(
-          Effect.map((r) => (r[0]?.role as GroupRole | undefined) ?? null),
-          Effect.orDie,
-        )
-
-      /** NotFound if the Group doesn't exist, Forbidden if not a member (or not an admin when `admin`). */
-      const requireRole = Effect.fnUntraced(function* (groupId: GroupId, me: PersonId, admin: boolean) {
+      /** NotFound if the Group doesn't exist. */
+      const loadGroup = Effect.fnUntraced(function* (groupId: GroupId) {
         const [g] = yield* sql<GroupRow>`SELECT ${sql.unsafe(GROUP_COLUMNS)} FROM groups WHERE id = ${groupId}`.pipe(
           Effect.orDie,
         )
         if (!g) return yield* new NotFound({ what: "group", id: groupId })
-        const role = yield* roleOf(groupId, me)
-        if (!role) return yield* new Forbidden({ message: "Not a member of this Group" })
-        if (admin && role === "member") return yield* new Forbidden({ message: "Only admins can do this" })
-        return { group: toGroup(g), role }
+        return toGroup(g)
       })
 
       const memberPersons = (groupId: GroupId) =>
@@ -217,11 +230,8 @@ export class GroupService extends Context.Service<
         return { group: toGroup(g!), sections: sections.map(toSection), rooms: rooms.map(toRoom) }
       }, Effect.orDie)
 
-      const publishGroup = Effect.fnUntraced(function* (groupId: GroupId) {
-        const snap = yield* snapshot(groupId)
-        yield* events.publish(yield* memberPersons(groupId), { _tag: "GroupChanged", ...snap })
-        return snap.group
-      })
+      /** Each person gets the Group with the rooms they can see. */
+      const publishGroup = (groupId: GroupId) => groupEvents.publish(groupId)
 
       const publishHomeRow = (personId: PersonId, groupId: GroupId) =>
         conversations
@@ -250,6 +260,7 @@ export class GroupService extends Context.Service<
         sectionId: SectionId | null,
         topic: string | null,
         icon: string | null = null,
+        priv: { roleIds: ReadonlyArray<string>; memberIds: ReadonlyArray<string> } | null = null,
       ) {
         // Joins and new rooms exclude each other, so a member is never missed by a room being made.
         yield* sql`SELECT 1 FROM groups WHERE id = ${groupId} FOR UPDATE`
@@ -267,8 +278,43 @@ export class GroupService extends Context.Service<
         ]
         yield* sql`INSERT INTO rooms (id, group_id, section_id, conversation_id, name, topic, icon, position)
                    VALUES (${roomId}, ${groupId}, ${sectionId}, ${conversationId}, ${name}, ${topic}, ${icon}, ${position})`
-        yield* sql`INSERT INTO participants (conversation_id, member_id)
-                   SELECT ${conversationId}, member_id FROM group_members WHERE group_id = ${groupId}`
+        if (priv !== null) {
+          const everyone = yield* sql<{
+            id: string
+          }>`SELECT id FROM group_roles WHERE group_id = ${groupId} AND everyone`
+          const view = bitOf("ViewRoom").toString()
+          yield* sql`INSERT INTO group_overwrites ${sql.insert([
+            {
+              group_id: groupId,
+              scope_kind: "room",
+              scope_id: roomId,
+              target_kind: "role",
+              target_id: everyone[0]!.id,
+              allow: "0",
+              deny: view,
+            },
+            ...priv.roleIds.map((id) => ({
+              group_id: groupId,
+              scope_kind: "room",
+              scope_id: roomId,
+              target_kind: "role",
+              target_id: id,
+              allow: view,
+              deny: "0",
+            })),
+            ...priv.memberIds.map((id) => ({
+              group_id: groupId,
+              scope_kind: "room",
+              scope_id: roomId,
+              target_kind: "member",
+              target_id: id,
+              allow: view,
+              deny: "0",
+            })),
+          ] as never)}`
+        }
+        // Everyone who can view it, unread from the first message.
+        yield* permissions.syncRoom(roomId, { newcomers: "from-start" }).pipe(Effect.orDie)
         const [row] = yield* sql<RoomRow>`SELECT ${sql.unsafe(ROOM_COLUMNS)} FROM rooms r WHERE r.id = ${roomId}`
         return toRoom(row!)
       })
@@ -279,23 +325,28 @@ export class GroupService extends Context.Service<
         firstRoomName: string,
         memberIds: ReadonlyArray<PersonId>,
       ) {
-        const others = dedupe(memberIds).filter((p) => p !== me)
-        if (others.length > 49) return yield* new Invalid({ message: "A Group made with people has at most 50" })
-        if (others.length > 0) {
+        const asked = dedupe(memberIds).filter((p) => p !== me)
+        if (asked.length > 49) return yield* new Invalid({ message: "A Group made with people has at most 50" })
+        if (asked.length > 0) {
           const found = new Set(
-            (yield* sql<{ id: string }>`SELECT id FROM people WHERE ${sql.in("id", others)}`.pipe(Effect.orDie)).map(
+            (yield* sql<{ id: string }>`SELECT id FROM people WHERE ${sql.in("id", asked)}`.pipe(Effect.orDie)).map(
               (r) => r.id,
             ),
           )
-          const missing = others.filter((p) => !found.has(p))
+          const missing = asked.filter((p) => !found.has(p))
           if (missing.length > 0) return yield* new NotFound({ what: "person", id: missing.join(",") })
         }
+        // Someone whose "Who can add me to Groups" excludes me (or who blocked me) is left out, and the creator is told.
+        const allowed = yield* privacy.visibleTargets(me, asked, "groupAdds")
+        const others = asked.filter((p) => allowed.has(p))
+        const skipped = asked.filter((p) => !allowed.has(p))
         const t = yield* now
         const groupId = newId("g") as GroupId
         const room = yield* sql
           .withTransaction(
             Effect.gen(function* () {
               yield* sql`INSERT INTO groups (id, name, owner_id, created_at) VALUES (${groupId}, ${name}, ${me}, ${t})`
+              yield* permissions.seedRoles(groupId)
               yield* sql`INSERT INTO group_members ${sql.insert(
                 nonEmpty([
                   { group_id: groupId, member_id: me, role: "owner", joined_at: t },
@@ -308,11 +359,11 @@ export class GroupService extends Context.Service<
           .pipe(Effect.orDie)
         const snap = yield* snapshot(groupId)
         yield* Effect.forEach([me, ...others], (p) => publishHomeRow(p, groupId), { discard: true })
-        return { group: snap.group, room }
+        return { group: snap.group, room, skipped }
       })
 
       const update = Effect.fn("GroupService.update")(function* (me: PersonId, groupId: GroupId, name: string) {
-        yield* requireRole(groupId, me, true)
+        yield* permissions.require(inGroup(groupId), me, "ManageGroup")
         yield* sql`UPDATE groups SET name = ${name} WHERE id = ${groupId}`.pipe(Effect.orDie)
         return yield* publishChange(groupId)
       })
@@ -324,7 +375,7 @@ export class GroupService extends Context.Service<
         groupId: GroupId,
         photo: GroupPhoto | null,
       ) {
-        yield* requireRole(groupId, me, true)
+        yield* permissions.require(inGroup(groupId), me, "ManageGroup")
         if (photo === null) {
           yield* store.remove(photoKey(groupId))
           yield* sql`UPDATE groups SET photo_updated_at = NULL WHERE id = ${groupId}`.pipe(Effect.orDie)
@@ -341,14 +392,17 @@ export class GroupService extends Context.Service<
       })
 
       const photo = Effect.fn("GroupService.photo")(function* (me: PersonId, groupId: GroupId) {
-        const { group } = yield* requireRole(groupId, me, false)
+        yield* permissions.requireMember(groupId, me)
+        const group = yield* loadGroup(groupId)
         const found = group.photoUpdatedAt === null ? null : yield* storedPhoto(store, photoKey(groupId))
         if (!found) return yield* new NotFound({ what: "photo", id: groupId })
         return found
       })
 
       const get = Effect.fn("GroupService.get")(function* (me: PersonId, groupId: GroupId) {
-        const { group } = yield* requireRole(groupId, me, false)
+        yield* permissions.requireMember(groupId, me)
+        const group = yield* loadGroup(groupId)
+        const perms = yield* permissions.overview(groupId, me)
         const sections =
           yield* sql<SectionRow>`SELECT id, group_id, name, position FROM sections WHERE group_id = ${groupId} ORDER BY position`.pipe(
             Effect.orDie,
@@ -359,31 +413,40 @@ export class GroupService extends Context.Service<
           JOIN participants p ON p.conversation_id = c.id AND p.member_id = ${me}
           WHERE r.group_id = ${groupId} ORDER BY r.position`.pipe(Effect.orDie)
         const members = yield* sql<MemberRow>`
-          SELECT group_id, member_id, role, joined_at FROM group_members WHERE group_id = ${groupId}
-          ORDER BY joined_at, member_id LIMIT ${MEMBER_CAP}`.pipe(Effect.orDie)
+          SELECT ${sql.unsafe(MEMBER_COLUMNS)} FROM group_members gm WHERE gm.group_id = ${groupId}
+          ORDER BY gm.joined_at, gm.member_id LIMIT ${MEMBER_CAP}`.pipe(Effect.orDie)
         const mine =
           members.find((m) => m.memberId === me) ??
           (yield* sql<MemberRow>`
-          SELECT group_id, member_id, role, joined_at FROM group_members WHERE group_id = ${groupId} AND member_id = ${me}`.pipe(
+          SELECT ${sql.unsafe(MEMBER_COLUMNS)} FROM group_members gm WHERE gm.group_id = ${groupId} AND gm.member_id = ${me}`.pipe(
             Effect.orDie,
           ))[0]!
         return {
           group,
           sections: sections.map(toSection),
-          rooms: rooms.map((r): RoomWithUnread => ({ room: toRoom(r), unread: r.unread, mentioned: r.mentioned })),
+          rooms: rooms.map((r): RoomWithUnread => ({
+            room: toRoom(r),
+            unread: r.unread,
+            mentioned: r.mentioned,
+            myPermissions: perms.rooms.get(r.id as RoomId) ?? [],
+          })),
           members: members.map(toMember),
           me: toMember(mine),
+          myPermissions: perms.group,
         }
       })
 
       const members = Effect.fn("GroupService.members")(function* (me: PersonId, groupId: GroupId) {
-        yield* requireRole(groupId, me, false)
+        yield* permissions.requireMember(groupId, me)
         const ids = yield* sql<{
           memberId: string
         }>`SELECT member_id FROM group_members WHERE group_id = ${groupId} ORDER BY joined_at LIMIT ${MEMBER_CAP}`.pipe(
           Effect.orDie,
         )
-        return yield* conversations.membersOf(ids.map((r) => r.memberId))
+        return yield* conversations.membersOf(
+          ids.map((r) => r.memberId),
+          me,
+        )
       })
 
       const createSection = Effect.fn("GroupService.createSection")(function* (
@@ -391,7 +454,7 @@ export class GroupService extends Context.Service<
         groupId: GroupId,
         name: string,
       ) {
-        yield* requireRole(groupId, me, true)
+        yield* permissions.require(inGroup(groupId), me, "ManageRooms")
         const id = newId("s")
         const [row] = yield* sql<SectionRow>`
           INSERT INTO sections (id, group_id, name, position)
@@ -416,7 +479,7 @@ export class GroupService extends Context.Service<
         name: string,
       ) {
         const section = yield* sectionGroup(sectionId)
-        yield* requireRole(section.groupId as GroupId, me, true)
+        yield* permissions.require(inGroup(section.groupId as GroupId), me, "ManageRooms")
         yield* sql`UPDATE sections SET name = ${name} WHERE id = ${sectionId}`.pipe(Effect.orDie)
         yield* publishGroup(section.groupId as GroupId)
         return toSection({ ...section, name })
@@ -425,9 +488,23 @@ export class GroupService extends Context.Service<
       /** Its rooms stay in the Group with no section (the foreign key sets null). */
       const deleteSection = Effect.fn("GroupService.deleteSection")(function* (me: PersonId, sectionId: SectionId) {
         const section = yield* sectionGroup(sectionId)
-        yield* requireRole(section.groupId as GroupId, me, true)
-        yield* sql`DELETE FROM sections WHERE id = ${sectionId}`.pipe(Effect.orDie)
+        yield* permissions.require(inGroup(section.groupId as GroupId), me, "ManageRooms")
+        // Its rooms lose the Section's overwrites, so who can see them may change.
+        const syncs = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              const inside = yield* sql<{ id: string }>`SELECT id FROM rooms WHERE section_id = ${sectionId}`
+              yield* sql`DELETE FROM group_overwrites WHERE scope_kind = 'section' AND scope_id = ${sectionId}`
+              yield* sql`DELETE FROM sections WHERE id = ${sectionId}`
+              const out: Array<RoomSync> = []
+              for (const r of inside) out.push(yield* permissions.syncRoom(r.id as RoomId).pipe(Effect.orDie))
+              yield* groupEvents.purgeInbox(out)
+              return out
+            }),
+          )
+          .pipe(Effect.orDie)
         yield* publishGroup(section.groupId as GroupId)
+        yield* groupEvents.afterSync(section.groupId as GroupId, syncs)
       })
 
       const checkSection = Effect.fnUntraced(function* (groupId: GroupId, sectionId: SectionId | null) {
@@ -445,11 +522,33 @@ export class GroupService extends Context.Service<
         sectionId: SectionId | null,
         topic: string | null,
         icon: string | null,
+        priv: PrivateRoom | null = null,
       ) {
-        yield* requireRole(groupId, me, true)
+        yield* permissions.require(inGroup(groupId), me, "ManageRooms")
         yield* checkSection(groupId, sectionId)
+        let access: { roleIds: ReadonlyArray<string>; memberIds: ReadonlyArray<string> } | null = null
+        if (priv !== null) {
+          // A room is made private for people who can see rooms; the maker always stays in it.
+          yield* permissions.require(inGroup(groupId), me, "ViewRoom")
+          const roleIds = dedupe(priv.roleIds as ReadonlyArray<string>)
+          const memberIds = dedupe([...(priv.memberIds as ReadonlyArray<string>), me as string])
+          if (roleIds.length > 0) {
+            const found = yield* sql<{ id: string }>`
+              SELECT id FROM group_roles WHERE group_id = ${groupId} AND NOT everyone AND ${sql.in("id", roleIds)}`.pipe(
+              Effect.orDie,
+            )
+            if (found.length !== roleIds.length) return yield* new Invalid({ message: "A role is not in this Group" })
+          }
+          const members = yield* sql<{ memberId: string }>`
+            SELECT member_id FROM group_members WHERE group_id = ${groupId} AND ${sql.in("member_id", memberIds)}`.pipe(
+            Effect.orDie,
+          )
+          if (members.length !== memberIds.length)
+            return yield* new Invalid({ message: "A member is not in this Group" })
+          access = { roleIds, memberIds }
+        }
         const room = yield* sql
-          .withTransaction(insertRoom(groupId, name, sectionId, topic, icon))
+          .withTransaction(insertRoom(groupId, name, sectionId, topic, icon, access))
           .pipe(Effect.catchTag("SqlError", Effect.die))
         yield* publishGroup(groupId)
         return room
@@ -472,7 +571,7 @@ export class GroupService extends Context.Service<
       ) {
         const room = yield* roomGroup(roomId)
         const icon = iconOrKeep === undefined ? room.icon : iconOrKeep
-        yield* requireRole(room.groupId as GroupId, me, true)
+        yield* permissions.require(inGroup(room.groupId as GroupId), me, "ManageRooms")
         if (yield* nameTaken(room.groupId as GroupId, name, roomId))
           return yield* new Conflict({ message: "A room with this name exists" })
         // Two renames to one name: the unique index lets one win.
@@ -494,19 +593,29 @@ export class GroupService extends Context.Service<
         position: number,
       ) {
         const room = yield* roomGroup(roomId)
-        yield* requireRole(room.groupId as GroupId, me, true)
+        yield* permissions.require(inGroup(room.groupId as GroupId), me, "ManageRooms")
         yield* checkSection(room.groupId as GroupId, sectionId)
-        yield* sql`UPDATE rooms SET section_id = ${sectionId}, position = ${position} WHERE id = ${roomId}`.pipe(
-          Effect.orDie,
-        )
+        // A new Section brings its own overwrites.
+        const syncs = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`UPDATE rooms SET section_id = ${sectionId}, position = ${position} WHERE id = ${roomId}`
+              if (room.sectionId === sectionId) return [] as Array<RoomSync>
+              const sync = yield* permissions.syncRoom(roomId)
+              yield* groupEvents.purgeInbox([sync])
+              return [sync]
+            }),
+          )
+          .pipe(Effect.orDie)
         yield* publishGroup(room.groupId as GroupId)
+        yield* groupEvents.afterSync(room.groupId as GroupId, syncs)
         return toRoom({ ...room, sectionId, position })
       })
 
       const deleteRoom = Effect.fn("GroupService.deleteRoom")(function* (me: PersonId, roomId: RoomId) {
         const room = yield* roomGroup(roomId)
         const groupId = room.groupId as GroupId
-        yield* requireRole(groupId, me, true)
+        yield* permissions.require(inGroup(groupId), me, "ManageRooms")
         const deleted = yield* sql
           .withTransaction(
             Effect.gen(function* () {
@@ -518,6 +627,7 @@ export class GroupService extends Context.Service<
               if (gone.length === 0) return false
               if (n <= 1) return yield* new Invalid({ message: "A Group needs at least one room" })
               // Messages, participants, receipts, bot turns and threads cascade from the conversation.
+              yield* sql`DELETE FROM group_overwrites WHERE scope_kind = 'room' AND scope_id = ${roomId}`
               yield* sql`DELETE FROM inbox_items WHERE conversation_id = ${room.conversationId}`
               yield* sql`DELETE FROM conversations WHERE id = ${room.conversationId}`
               return true
@@ -534,7 +644,7 @@ export class GroupService extends Context.Service<
         expiresInMs: number,
         maxUses: number | null,
       ) {
-        yield* requireRole(groupId, me, false)
+        yield* permissions.require(inGroup(groupId), me, "CreateInvites")
         const t = yield* now
         const code = inviteCode()
         yield* sql`INSERT INTO invites (code, group_id, created_by, expires_at, max_uses) VALUES (${code}, ${groupId}, ${me}, ${t + expiresInMs}, ${maxUses})`.pipe(
@@ -575,8 +685,8 @@ export class GroupService extends Context.Service<
           INSERT INTO group_members (group_id, member_id, role, joined_at) VALUES (${groupId}, ${memberId}, ${role}, ${t})
           ON CONFLICT DO NOTHING RETURNING group_id, member_id, role, joined_at`
         if (rows.length === 0) return null
-        yield* sql`INSERT INTO participants (conversation_id, member_id)
-                   SELECT conversation_id, ${memberId} FROM rooms WHERE group_id = ${groupId} ON CONFLICT DO NOTHING`
+        // Every room they may view (all of them, until rooms have overwrites); every message in it is unread.
+        yield* permissions.syncMember(groupId, memberId, { newcomers: "from-start" })
         return toMember(rows[0]!)
       })
 
@@ -585,6 +695,9 @@ export class GroupService extends Context.Service<
           .withTransaction(
             Effect.gen(function* () {
               const inv = yield* loadInvite(code)
+              const [banned] =
+                yield* sql`SELECT 1 FROM group_bans WHERE group_id = ${inv.groupId} AND member_id = ${me}`
+              if (banned) return yield* new Forbidden({ message: "You're banned from this Group" })
               const added = yield* addMember(inv.groupId as GroupId, me, "member").pipe(Effect.orDie)
               if (!added) return yield* new Conflict({ message: "You are already a member" })
               // Atomic: of two joins racing for the last use, one gets zero rows and rolls back.
@@ -606,17 +719,25 @@ export class GroupService extends Context.Service<
       })
 
       const addBot = Effect.fn("GroupService.addBot")(function* (me: PersonId, groupId: GroupId, botId: BotId) {
-        yield* requireRole(groupId, me, false)
+        yield* permissions.require(inGroup(groupId), me, "AddBots")
         const [bot] = yield* sql<{ ownerId: string }>`SELECT owner_id FROM bots WHERE id = ${botId}`.pipe(Effect.orDie)
         if (!bot) return yield* new NotFound({ what: "bot", id: botId })
         if (bot.ownerId !== me) return yield* new Forbidden({ message: "Only the Bot's owner can add it" })
+        const [banned] = yield* sql`SELECT 1 FROM group_bans WHERE group_id = ${groupId} AND member_id = ${botId}`.pipe(
+          Effect.orDie,
+        )
+        if (banned) return yield* new Forbidden({ message: "This Bot is banned from the Group" })
         const member = yield* sql.withTransaction(addMember(groupId, botId, "member")).pipe(Effect.orDie)
         if (!member) return yield* new Conflict({ message: "This Bot is already in the Group" })
         yield* events.publish(yield* memberPersons(groupId), { _tag: "MemberChanged", member, removed: false })
         return member
       })
 
-      const dropMember = Effect.fnUntraced(function* (groupId: GroupId, memberId: string) {
+      const dropMember = Effect.fnUntraced(function* (
+        groupId: GroupId,
+        memberId: string,
+        alsoInTransaction?: Effect.Effect<unknown>,
+      ) {
         yield* sql.withTransaction(
           Effect.gen(function* () {
             // Waits for a room being created (it holds FOR UPDATE), so that room's participants are deleted below too.
@@ -624,10 +745,14 @@ export class GroupService extends Context.Service<
             yield* sql`DELETE FROM group_members WHERE group_id = ${groupId} AND member_id = ${memberId}`
             yield* sql`DELETE FROM participants WHERE member_id = ${memberId}
                        AND conversation_id IN (SELECT conversation_id FROM rooms WHERE group_id = ${groupId})`
+            yield* sql`DELETE FROM group_overwrites WHERE group_id = ${groupId} AND target_kind = 'member' AND target_id = ${memberId}`
+            yield* sql`DELETE FROM inbox_items WHERE person_id = ${memberId}
+                       AND conversation_id IN (SELECT conversation_id FROM rooms WHERE group_id = ${groupId})`
+            if (alsoInTransaction) yield* alsoInTransaction
           }),
         )
         const t = yield* now
-        const gone: GroupMember = { groupId, memberId: asMember(memberId), role: "member", joinedAt: t }
+        const gone: GroupMember = { groupId, memberId: asMember(memberId), role: "member", joinedAt: t, roleIds: [] }
         yield* events.publish(yield* memberPersons(groupId), { _tag: "MemberChanged", member: gone, removed: true })
         if (memberId.startsWith("p_")) {
           yield* events.publish([asPerson(memberId)], { _tag: "MemberChanged", member: gone, removed: true })
@@ -640,18 +765,29 @@ export class GroupService extends Context.Service<
         groupId: GroupId,
         memberId: MemberId,
       ) {
-        const { role } = yield* requireRole(groupId, me, true)
-        const targetRole = yield* roleOf(groupId, memberId)
-        if (!targetRole) return yield* new NotFound({ what: "member", id: memberId })
-        if (targetRole === "owner") return yield* new Invalid({ message: "The owner can't be removed" })
-        if (targetRole === "admin" && role !== "owner")
-          return yield* new Forbidden({ message: "Only the owner can remove an admin" })
+        const held = yield* permissions.require(inGroup(groupId), me, "RemoveMembers")
+        // A Bot leaves only for someone who may manage Bots.
+        if ((memberId as string).startsWith("b_")) yield* requireFlag(held, "ManageBots")
+        const { ownerId } = yield* loadGroup(groupId)
+        const [target] =
+          yield* sql`SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id = ${memberId}`.pipe(
+            Effect.orDie,
+          )
+        if (!target) return yield* new NotFound({ what: "member", id: memberId })
+        if (ownerId === (memberId as string)) return yield* new Invalid({ message: "The owner can't be removed" })
+        // Above, strictly: an admin can't remove another admin, only the owner can (the owner sits above every role).
+        yield* permissions.requireAbove(
+          groupId,
+          me,
+          memberId,
+          "You can only remove members whose highest role is below yours",
+        )
         yield* dropMember(groupId, memberId)
       })
 
       const leave = Effect.fn("GroupService.leave")(function* (me: PersonId, groupId: GroupId) {
-        const { role } = yield* requireRole(groupId, me, false)
-        if (role === "owner") return yield* new Invalid({ message: "The owner can't leave their Group" })
+        const { isOwner } = yield* permissions.requireMember(groupId, me)
+        if (isOwner) return yield* new Invalid({ message: "The owner can't leave their Group" })
         yield* dropMember(groupId, me)
       })
 
@@ -675,6 +811,7 @@ export class GroupService extends Context.Service<
         addBot,
         removeMember,
         leave,
+        evict: dropMember,
       })
     }),
   )

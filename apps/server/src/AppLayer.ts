@@ -5,6 +5,8 @@ import { SqlClient } from "effect/sql"
 import { AuthService } from "./auth/AuthService.ts"
 import { ApprovalService } from "./bots/ApprovalService.ts"
 import { BotEntityLayer } from "./bots/Bot.ts"
+import { BotGrants } from "./bots/BotGrants.ts"
+import { BotRequests } from "./bots/BotRequests.ts"
 import { BotMessageHooks } from "./bots/BotHooks.ts"
 import { BotService } from "./bots/BotService.ts"
 import { ConnectorRegistry } from "./connectors/ConnectorRegistry.ts"
@@ -14,7 +16,11 @@ import { ConversationService } from "./conversations/ConversationService.ts"
 import { ReceiptPruner } from "./conversations/ReceiptPruner.ts"
 import { ClusterSql } from "./db/Db.ts"
 import { LiveEvents } from "./events/LiveEvents.ts"
+import { BanService } from "./groups/BanService.ts"
+import { GroupEvents } from "./groups/GroupEvents.ts"
 import { GroupService } from "./groups/GroupService.ts"
+import { OverwriteService } from "./groups/OverwriteService.ts"
+import { RoleService } from "./groups/RoleService.ts"
 import { PhotoStore } from "./groups/PhotoStore.ts"
 import { MediaService } from "./media/MediaService.ts"
 import { MediaStore } from "./media/MediaStore.ts"
@@ -23,8 +29,15 @@ import { InboxService } from "./inbox/InboxService.ts"
 import { MessageService } from "./messages/MessageService.ts"
 import { ThreadService } from "./messages/ThreadService.ts"
 import { AccountPhotos } from "./people/AccountPhotos.ts"
+import { BlocksService } from "./people/BlocksService.ts"
+import { ContactsService } from "./people/ContactsService.ts"
+import { PrivacySettingsService } from "./people/PrivacySettingsService.ts"
 import { PeopleService } from "./people/PeopleService.ts"
 import { ProfileService } from "./people/ProfileService.ts"
+import { BotAccess } from "./permissions/BotAccess.ts"
+import { BotRunners } from "./permissions/BotRunners.ts"
+import { GroupPermissions } from "./permissions/GroupPermissions.ts"
+import { Privacy } from "./permissions/Privacy.ts"
 import { PresenceEntityLayer } from "./presence/Presence.ts"
 
 /** The cluster: one runner, messages and runners stored in Postgres, on the plain (snake_case) pool. */
@@ -37,9 +50,16 @@ const clusterLive = (shardingConfig?: ShardingConfig) =>
     Layer.orDie,
   )
 
-/** Nobody is online when the server starts. */
+/** Nobody is online when the server starts; whoever was is last seen now. */
 const PresenceReset = Layer.effectDiscard(
-  Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) => sql`UPDATE person_status SET presence = 'offline'`),
+  Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
+    Effect.gen(function* () {
+      yield* sql`
+        UPDATE people SET last_seen_at = ${Date.now()}
+        WHERE id IN (SELECT person_id FROM person_status WHERE presence <> 'offline')`
+      yield* sql`UPDATE person_status SET presence = 'offline'`
+    }),
+  ),
 )
 
 /**
@@ -57,24 +77,40 @@ export const makeAppLayer = <E, R>(
 ) => {
   const leaves = Layer.mergeAll(
     LiveEvents.layer,
-    PeopleService.layer,
     InboxService.layer,
     AuthService.layer,
     ConnectorRegistry.layer,
     ApprovalService.layer,
   )
   const services = Layer.mergeAll(
-    GroupService.layer,
-    MessageService.layer,
+    // A ban removes the member through `GroupService`.
+    BanService.layer.pipe(Layer.provideMerge(GroupService.layer)),
+    RoleService.layer,
+    OverwriteService.layer,
     ThreadService.layer,
     AccountPhotos.layer,
     ProfileService.layer,
+    ContactsService.layer,
+    BlocksService.layer,
+    PrivacySettingsService.layer,
+    BotGrants.layer,
+    BotRequests.layer,
   ).pipe(
+    Layer.provideMerge(MessageService.layer),
     Layer.provideMerge(MediaService.layer),
     Layer.provideMerge(BotService.layer),
+    // Picks the computer a turn runs on; asks a person's computer for its projects.
+    Layer.provideMerge(BotRunners.layer),
     Layer.provideMerge(ConnectorService.layer),
+    Layer.provideMerge(GroupEvents.layer),
+    // Reads the Group's roles; announces room changes through the conversations.
+    Layer.provideMerge(GroupPermissions.layer),
     Layer.provideMerge(ConversationService.layer),
+    // Tells people what changed about someone, so it needs `LiveEvents`.
+    Layer.provideMerge(PeopleService.layer),
     Layer.provideMerge(leaves),
+    // Only need the database, so every service above can ask them.
+    Layer.provideMerge(BotAccess.layer.pipe(Layer.provideMerge(Privacy.layer))),
     Layer.provideMerge(options?.photos ?? PhotoStore.layerNone),
     Layer.provideMerge(options?.media ?? MediaStore.layerMemory),
     Layer.provideMerge(options?.remote ?? Remote.layer),

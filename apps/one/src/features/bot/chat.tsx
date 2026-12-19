@@ -1,6 +1,8 @@
 // Port of apps/web/src/features/bot/chat.ts (+ NeedsYouStrip and runsOn from view.ts): a Bot chat in "threads" mode,
 // laid out like a Group with rooms: a threads pane beside the page, the open thread full width, a start screen with the
 // composer when none is open; on a phone the threads are a drawer from the end edge. Also the one-chat Bot header.
+import { botStateFor, myRunnerOf } from "@nawah/client"
+import { BotChatRunner } from "./access.tsx"
 import {
   botStateWords,
   lastActiveRoot,
@@ -34,11 +36,19 @@ import { botOfChat, botThreadRows, type ThreadState } from "./mode.ts"
 
 /** Where a Bot runs, in words: "Runs on: ali-laptop · nawah". */
 export const runsOn = (store: Store, b: BotWithStatus) => {
+  // Someone running the Bot on their own computer: theirs, with its project or the Bot's own folder.
+  const mine = myRunnerOf(store, b.bot.id)
+  if (mine)
+    return t("runsOn", {
+      machine: store.connectors.find((c) => c.id === mine.connectorId)?.name ?? t("runner.computer"),
+      project: mine.t3ProjectName ?? t("runner.ownFolder"),
+    })
   const machine = store.connectors.find((c) => c.id === b.bot.connectorId)?.name ?? t("common.ownersComputer")
   return t("runsOn", { machine, project: b.bot.t3ProjectName })
 }
 
-const statusOf = (store: Store, b: BotWithStatus) => store.botStatus[b.bot.id] ?? b.status
+/** My own computer's state while I run the Bot there, else its owner's. */
+const statusOf = (store: Store, b: BotWithStatus) => botStateFor(store, b.bot.id) ?? b.status
 
 /** Opens a Bot thread as the page (both platforms: the Bot chat shows it full width). */
 const openBotThread = (rootId: string) => setUi({ threadRootId: rootId, threadRename: null, botDrawer: false })
@@ -69,7 +79,8 @@ const useStop = () => {
 /** "Atlas needs your OK": stays until every pending approval is decided. Owner only. */
 export const NeedsYouStrip = ({ bot: b }: { bot: BotWithStatus }) => {
   const { store } = useSessionState()
-  if (!sameId(b.bot.ownerId, store.me?.person.id)) return null
+  // The owner, or someone running it on their own computer: their turns' approvals are theirs.
+  if (!sameId(b.bot.ownerId, store.me?.person.id) && !myRunnerOf(store, b.bot.id)) return null
   const pending = pendingApprovalsFor(store, b.bot.id)
   const first = pending[0]
   if (!first) return null
@@ -571,6 +582,7 @@ export const BotThreadsPage = ({ conversationId }: { conversationId: string }) =
   return (
     <section aria-label={t("conversation")} data-bot-chat="threads" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <NeedsYouStrip bot={b} />
+      <BotChatRunner bot={b.bot} />
       {rootId ? (
         <ThreadPanel rootId={rootId} full={{ header: ownTopBar ? <ThreadHeader bot={b} rootId={rootId} /> : null }} />
       ) : (

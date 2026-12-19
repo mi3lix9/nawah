@@ -1,7 +1,9 @@
 import { Button, Icon, IconButton, Sheet as SheetBox } from "@nawah/ui"
+import { confirmBody, EditContactDialog, editContactTitle, PeoplePicker, pickerTitle } from "../privacy/view.ts"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
 import { Busy, type Model, type Sheet } from "../../app/model.ts"
+import { can } from "@nawah/client"
 import { AppRoute } from "../../app/route.ts"
 import { botDot } from "../../app/select.ts"
 import { BotSettingsDialog } from "../bot/view.ts"
@@ -14,6 +16,7 @@ import { GroupSettings } from "./settings.ts"
 import { RoomGlyph, RoomIconPicker } from "./header.ts"
 import { t } from "../../i18n.ts"
 import { DeleteThreadConfirm } from "../thread/threads.ts"
+import { PermissionsPanel, PrivatePicker, ScopeTabs, scopeOf } from "./roles.ts"
 import { ProfileView } from "../conversation/profile.ts"
 import { PageFrame } from "../bot/page.ts"
 import { findMessage } from "../conversation/update.ts"
@@ -64,41 +67,46 @@ const AddMembers = (h: H, model: Model, s: Extract<Sheet, { _tag: "AddMembers" }
     : null
   const members = new Set(model.store.groups[s.groupId]?.members.map((m) => m.memberId as string) ?? [])
   const bots = model.store.bots
+  const perms = model.store.groups[s.groupId]?.myPermissions ?? []
   return h.div.class("flex flex-col gap-4 px-3 pt-3 pb-5").children(
-    h.section
-      .attr("aria-label", t("group.invite"))
-      .children(
-        h.h3
-          .class("px-3 pb-1 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase")
-          .children(t("group.invite")),
-        h.div
-          .class("rounded-lg bg-[var(--surface)] p-3")
+    !can(perms, "CreateInvites")
+      ? null
+      : h.section
+          .attr("aria-label", t("group.invite"))
           .children(
-            h.p.class("text-sm text-[var(--ink-2)]").children(t("invite.anyone")),
-            url
-              ? CommandBox(h, model, url)
-              : h.p.attr("role", "status").class("mt-3 text-sm text-[var(--muted)]").children(t("invite.making")),
+            h.h3
+              .class("px-3 pb-1 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase")
+              .children(t("group.invite")),
+            h.div
+              .class("rounded-lg bg-[var(--surface)] p-3")
+              .children(
+                h.p.class("text-sm text-[var(--ink-2)]").children(t("invite.anyone")),
+                url
+                  ? CommandBox(h, model, url)
+                  : h.p.attr("role", "status").class("mt-3 text-sm text-[var(--muted)]").children(t("invite.making")),
+              ),
           ),
-      ),
-    SettingsGroup(
-      h,
-      { title: t("group.addBot") },
-      bots.length === 0 ? h.li.class("px-3 py-2 text-sm text-[var(--muted)]").children(t("addBot.none")) : null,
-      ...bots.map((b) =>
-        SettingsRow(h, {
-          key: b.bot.id,
-          ariaLabel: b.bot.displayName,
-          lead: BotAvatar(h, model, b.bot, { size: 36, dot: botDot(model.store, b) }),
-          label: h.span.attr("dir", "auto").class("font-medium").children(b.bot.displayName),
-          trailing: members.has(b.bot.id)
-            ? h.span.class("text-sm text-[var(--muted)]").children(t("addBot.here"))
-            : Button(h, "primary")
-                .class("h-8")
-                .on("click", Message.ClickedAddBotTo({ groupId: s.groupId, botId: b.bot.id }))
-                .children(t("common.add")),
-        }),
-      ),
-    ),
+    !can(perms, "AddBots")
+      ? null
+      : SettingsGroup(
+          h,
+          { title: t("group.addBot") },
+          bots.length === 0 ? h.li.class("px-3 py-2 text-sm text-[var(--muted)]").children(t("addBot.none")) : null,
+          ...bots.map((b) =>
+            SettingsRow(h, {
+              key: b.bot.id,
+              ariaLabel: b.bot.displayName,
+              lead: BotAvatar(h, model, b.bot, { size: 36, dot: botDot(model.store, b) }),
+              label: h.span.attr("dir", "auto").class("font-medium").children(b.bot.displayName),
+              trailing: members.has(b.bot.id)
+                ? h.span.class("text-sm text-[var(--muted)]").children(t("addBot.here"))
+                : Button(h, "primary")
+                    .class("h-8")
+                    .on("click", Message.ClickedAddBotTo({ groupId: s.groupId, botId: b.bot.id }))
+                    .children(t("common.add")),
+            }),
+          ),
+        ),
   )
 }
 
@@ -226,7 +234,18 @@ const SectionSettings = (h: H, model: Model, s: Extract<Sheet, { _tag: "SectionS
     )
 }
 
-const titleOf = (s: Sheet) =>
+const titleOf = (s: Sheet): string =>
+  s._tag === "EditContact"
+    ? editContactTitle(s)
+    : s._tag === "ConfirmRemoveContact"
+      ? t("contacts.removeName", { name: s.name })
+      : s._tag === "ConfirmBlock"
+        ? t(s.block ? "blocked.blockName" : "blocked.unblockName", { name: s.name })
+        : s._tag === "PickPeople"
+          ? pickerTitle(s)
+          : oldTitleOf(s)
+
+const oldTitleOf = (s: Sheet) =>
   s._tag === "RoomSettings"
     ? `#${s.name}`
     : s._tag === "SectionSettings"
@@ -299,10 +318,27 @@ const body = (h: H, model: Model, s: Sheet) => {
       )
     case "AddMembers":
       return AddMembers(h, model, s)
+    case "EditContact":
+      return EditContactDialog(h, model, s)
+    case "ConfirmRemoveContact":
+      return confirmBody(h, t("contacts.removeBody"), t("contacts.remove"), Message.ConfirmedRemoveContact())
+    case "ConfirmBlock":
+      return confirmBody(
+        h,
+        t(s.block ? "blocked.blockBody" : "blocked.unblockBody", { name: s.name }),
+        t(s.block ? "blocked.block" : "blocked.unblock"),
+        Message.ConfirmedBlock(),
+      )
+    case "PickPeople":
+      return PeoplePicker(h, model, s)
     case "RoomSettings":
-      return RoomSettings(h, model, s)
-    case "SectionSettings":
-      return SectionSettings(h, model, s)
+    case "SectionSettings": {
+      const form = s._tag === "RoomSettings" ? RoomSettings(h, model, s) : SectionSettings(h, model, s)
+      const view = model.store.groups[s.groupId]
+      // With ManageRoles, a room's or Section's settings have General and Permissions.
+      if (!view || !can(view.myPermissions, "ManageRoles") || scopeOf(s) === null) return form
+      return h.div.children(ScopeTabs(h, s), s.perms ? PermissionsPanel(h, model, s) : form)
+    }
     case "DeleteRoom":
       return DeleteRoomConfirm(h, model, s)
     case "RemoveMember":
@@ -324,6 +360,7 @@ const body = (h: H, model: Model, s: Sheet) => {
           SectionSelect(h, model, s.groupId, s.sectionId, (value) =>
             Message.ChangedRoomField({ field: "sectionId", value }),
           ),
+          PrivatePicker(h, model, s),
           Button(h, "primary")
             .attr("type", "submit")
             .disabled(s.name === "" || model.ui.busy.includes(Busy.createRoom))
@@ -362,10 +399,13 @@ export const SheetView = (h: H, model: Model) => {
       (s?._tag === "DeleteThread" ||
         s?._tag === "DeleteRoom" ||
         s?._tag === "RemoveMember" ||
-        s?._tag === "DeleteMessages") &&
+        s?._tag === "DeleteMessages" ||
+        s?._tag === "EditContact" ||
+        s?._tag === "ConfirmRemoveContact" ||
+        s?._tag === "ConfirmBlock") &&
         "md:max-w-md",
     )
-    .class(s?._tag === "Forward" && "md:max-w-[440px]")
+    .class((s?._tag === "Forward" || s?._tag === "PickPeople") && "md:max-w-[440px]")
     .class(s?._tag === "Status" && "md:max-w-[440px]")
     .class(s?._tag === "Profile" && "md:max-w-[420px]")
     .class(s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)]")

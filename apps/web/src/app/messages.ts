@@ -3,11 +3,22 @@ import {
   ApprovalDecision,
   ApprovalRule,
   Bot,
+  BotActivityItem,
+  BotGrant,
+  BotRequest,
+  BotRunner,
+  GrantLevel,
+  GrantSubjectKind,
+  RequestAnswer,
   BotWithStatus,
   Connector,
   ConnectorLink,
   ConversationMembers,
   Group,
+  GroupBan,
+  GroupMember,
+  Overwrite,
+  Role,
   GuestAccess,
   HomeRow,
   InboxItem,
@@ -18,6 +29,9 @@ import {
   MessageReceipt,
   Person,
   PersonWithStatus,
+  PrivacyBase,
+  PrivacyKey,
+  PrivacySettings,
   ReplyIn,
   Room,
   Section,
@@ -32,7 +46,7 @@ import { UiSchema } from "effect/ui"
 import { NawahTheme, Wallpaper } from "@nawah/ui/theme"
 import { ATTACH_TABS, ConversationView, GroupView } from "@nawah/client"
 import { AppRoute } from "./route.ts"
-import { ClearAfter, GroupTab, LocalePref, NewKind, Picked, Theme } from "./model.ts"
+import { BotTab, ClearAfter, GroupTab, LocalePref, NewKind, Picked, Theme } from "./model.ts"
 
 const Format = Schema.Literals(["bold", "italic", "strike", "code", "link", "bullet", "numbered", "quote", "codeblock"])
 
@@ -84,6 +98,8 @@ const ShellMessages = {
     inbox: Schema.Array(InboxItem),
     bots: Schema.Array(BotWithStatus),
     connectors: Schema.Array(Connector),
+    privacy: PrivacySettings,
+    blocked: Schema.Array(PersonWithStatus),
   },
   ChangedListFilter: { value: Schema.String },
   ToggledListKindMenu: {},
@@ -397,6 +413,37 @@ const MeMessages = {
   LoadedRules: { botId: Schema.String, rules: Schema.Array(ApprovalRule) },
   ClickedRemoveRule: { botId: Schema.String, ruleId: Schema.String },
   ClickedDeleteBot: { botId: Schema.String },
+  // Bot access (SPEC permissions §C, §D)
+  ChangedBotTab: { tab: BotTab },
+  ChangedRecipe: { field: Schema.Literals(["soul", "instructions"]), value: Schema.String },
+  SubmittedRecipe: {},
+  /** An Access choice, saved at once: `value` is the field's new value (JSON for `levelCaps`, "true"/"false" for `paused`). */
+  ChangedBotAccess: {
+    botId: Schema.String,
+    field: Schema.Literals(["useAccess", "guestAccess", "chatAccess", "runsOn", "paused", "levelCaps"]),
+    value: Schema.String,
+  },
+  PatchedBot: { bot: Bot, toast: Schema.optionalKey(Schema.String) },
+  LoadedGrants: { botId: Schema.String, grants: Schema.Array(BotGrant) },
+  GotGrant: { grant: BotGrant },
+  RemovedGrant: { botId: Schema.String, subjectKind: GrantSubjectKind, subjectId: Schema.String },
+  ChangedGrantQuery: { value: Schema.String },
+  LoadedGrantPeople: { query: Schema.String, people: Schema.Array(PersonWithStatus) },
+  PickedGrant: { botId: Schema.String, subjectKind: GrantSubjectKind, subjectId: Schema.String, level: GrantLevel },
+  ClickedRemoveGrant: { botId: Schema.String, subjectKind: GrantSubjectKind, subjectId: Schema.String },
+  LoadedRequests: { requests: Schema.Array(BotRequest) },
+  ClickedAnswerRequest: { requestId: Schema.String, answer: RequestAnswer },
+  AnsweredRequest: { request: BotRequest },
+  /** The request was answered elsewhere (Conflict). */
+  StaleRequest: { requestId: Schema.String },
+  LoadedActivity: { botId: Schema.String, page: Schema.Array(BotActivityItem), more: Schema.Boolean },
+  ClickedMoreActivity: { botId: Schema.String },
+  LoadedRunner: { botId: Schema.String, runner: Schema.NullOr(BotRunner), toast: Schema.optionalKey(Schema.String) },
+  OpenedRunner: { botId: Schema.String },
+  ClosedRunner: {},
+  ChangedRunner: { field: Schema.Literals(["connectorId", "projectId", "model", "runtimeMode"]), value: Schema.String },
+  SubmittedRunner: {},
+  ClickedRemoveRunner: { botId: Schema.String },
 }
 
 const NewMessages = {
@@ -410,11 +457,24 @@ const NewMessages = {
   ChangedNewGroupName: { value: Schema.String },
   ChangedNewRoomName: { value: Schema.String },
   SubmittedGroup: {},
-  OpenedGroup: { groupId: Schema.String },
+  /** `skipped`: how many people a new Group couldn't add (their "Groups" privacy rule). */
+  OpenedGroup: { groupId: Schema.String, skipped: Schema.optionalKey(Schema.Number) },
   ChangedBotField: {
-    field: Schema.Literals(["connectorId", "projectId", "handle", "displayName", "replyIn", "runtimeMode", "model"]),
+    field: Schema.Literals([
+      "connectorId",
+      "projectId",
+      "handle",
+      "displayName",
+      "replyIn",
+      "runtimeMode",
+      "model",
+      "soul",
+      "instructions",
+    ]),
     value: Schema.String,
   },
+  /** The New Bot template; "" goes back to the picker. */
+  PickedBotTemplate: { template: Schema.String },
   LoadedProjects: { connectorId: Schema.String, projects: Schema.Array(T3Project) },
   LoadedModels: { connectorId: Schema.String, models: Schema.Array(T3Model) },
   SubmittedBot: {},
@@ -483,6 +543,93 @@ const ContentMessages = {
   ToggledZoom: {},
 }
 
+// Contacts, privacy and blocking (SPEC permissions §B). None of these push live events: each answer is applied here.
+const PrivacyMessages = {
+  LoadedContacts: { people: Schema.Array(PersonWithStatus) },
+  ChangedContactsQuery: { value: Schema.String },
+  /** Add to contacts, or Edit contact: the name dialog. */
+  ClickedEditContact: { personId: Schema.String },
+  ChangedContactName: { value: Schema.String },
+  SubmittedContact: {},
+  SavedContact: { people: Schema.Array(PersonWithStatus), added: Schema.Boolean },
+  ClickedRemoveContact: { personId: Schema.String },
+  ConfirmedRemoveContact: {},
+  RemovedContact: { personId: Schema.String, name: Schema.String },
+  /** Block or Unblock on a profile, in Blocked people, or in a blocked Chat; always confirmed first. */
+  ClickedBlock: { personId: Schema.String, block: Schema.Boolean },
+  ConfirmedBlock: {},
+  Blocked: { people: Schema.Array(PersonWithStatus), name: Schema.NullOr(Schema.String) },
+  Unblocked: { personId: Schema.String, name: Schema.String },
+  LoadedBlocked: { people: Schema.Array(PersonWithStatus) },
+  PickedPrivacyBase: { key: PrivacyKey, base: PrivacyBase },
+  ClickedRemoveException: { key: PrivacyKey, list: Schema.Literals(["allow", "deny"]), personId: Schema.String },
+  ToggledReadReceipts: {},
+  SavedPrivacy: { settings: PrivacySettings },
+  /** Opens the person picker for a rule's list, Blocked people, or a new Contact. */
+  ClickedPickPeople: {
+    target: Schema.Literals(["allow", "deny", "block", "contact"]),
+    key: Schema.NullOr(PrivacyKey),
+  },
+  ChangedPickerQuery: { value: Schema.String },
+  FoundPickerPeople: { query: Schema.String, people: Schema.Array(PersonWithStatus) },
+  ToggledPickedPerson: { personId: Schema.String },
+  SubmittedPicker: {},
+  /** Show (or hide again) one message from a blocked person. */
+  ToggledBlockedMessage: { messageId: Schema.String },
+  /** The toast's Invite link: a new Group couldn't add some people. */
+  ClickedToastInvite: { groupId: Schema.String },
+}
+
+/** Roles, bans, overwrites and private rooms (SPEC permissions §A). */
+const RoleMessages = {
+  LoadedRoles: { groupId: Schema.String, roles: Schema.Array(Role) },
+  UpsertedRole: { role: Role, open: Schema.Boolean },
+  DeletedRole: { groupId: Schema.String, roleId: Schema.String },
+  UpdatedMember: { member: GroupMember },
+  LoadedBans: { groupId: Schema.String, bans: Schema.Array(GroupBan), more: Schema.Boolean, full: Schema.Boolean },
+  Banned: { groupId: Schema.String },
+  Unbanned: { groupId: Schema.String, memberId: Schema.String },
+  Transferred: { groupId: Schema.String },
+  LoadedOverwrites: { kind: Schema.String, id: Schema.String, list: Schema.Array(Overwrite) },
+  GotTabInvite: { groupId: Schema.String, code: Schema.String },
+  // Roles tab and role page
+  ClickedRole: { roleId: Schema.NullOr(Schema.String) },
+  ClickedNewRole: {},
+  ChangedRoleName: { value: Schema.String },
+  SubmittedRoleName: {},
+  ClickedRoleColor: { color: Schema.NullOr(Schema.String) },
+  ToggledRoleOption: { option: Schema.Literals(["hoist", "mentionable"]), on: Schema.Boolean },
+  ToggledRoleFlag: { flag: Schema.String, on: Schema.Boolean },
+  ToggledRoleMenu: {},
+  ClickedGiveRole: { memberId: Schema.String, roleId: Schema.String, on: Schema.Boolean },
+  PressedRoleHandle: { roleId: Schema.String, y: Schema.Number },
+  DraggedRole: { y: Schema.Number },
+  DroppedRole: {},
+  SteppedRole: { roleId: Schema.String, by: Schema.Number },
+  // Members, Bans, General
+  ToggledMemberMenu: { memberId: Schema.NullOr(Schema.String) },
+  ClickedRemoveFromGroup: { memberId: Schema.String, name: Schema.String },
+  ClickedConfirm: { kind: Schema.Literals(["ban", "deleteRole", "transfer"]), id: Schema.String, name: Schema.String },
+  CancelledConfirm: {},
+  ConfirmedConfirm: {},
+  ClickedUnban: { memberId: Schema.String },
+  ClickedMoreBans: {},
+  PickedOwner: { personId: Schema.String },
+  // Room and Section Permissions, Add room's Private
+  SelectedScopeTab: { perms: Schema.Boolean },
+  PickedTarget: { target: Schema.String },
+  ToggledTargetMenu: {},
+  AddedTarget: { target: Schema.String },
+  ClickedOverwrite: {
+    target: Schema.String,
+    flag: Schema.String,
+    state: Schema.Literals(["allow", "inherit", "deny"]),
+  },
+  ToggledPrivateRoom: { on: Schema.Boolean },
+  ToggledPrivateMenu: {},
+  PickedPrivate: { target: Schema.String, on: Schema.Boolean },
+}
+
 const JoinMessages = {
   LoadedInvite: { preview: InvitePreview },
   FailedInvite: { reason: Schema.String },
@@ -499,7 +646,9 @@ export const Message = UiSchema.TaggedEnum({
   ...MeMessages,
   ...NewMessages,
   ...JoinMessages,
+  ...PrivacyMessages,
   ...ContentMessages,
+  ...RoleMessages,
 })
 export type Message = typeof Message.Type
 

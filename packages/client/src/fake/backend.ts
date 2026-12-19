@@ -58,6 +58,16 @@ export const fakeHandlers = (db: FakeDb) =>
           db.sessions = db.sessions.filter((s) => s.current)
         }),
       "people.search": ({ query, limit }) => run(() => db.search(query, limit)),
+      "contacts.list": ({ query, offset, limit }) => run(() => db.contactsList(query, offset, limit)),
+      "contacts.add": ({ personId, name }) => run(() => db.addContact(personId, name)),
+      "contacts.remove": ({ personId }) => run(() => db.removeContact(personId)),
+      "contacts.rename": ({ personId, name }) => run(() => db.renameContact(personId, name)),
+      "privacy.get": () => run(() => db.myPrivacy),
+      "privacy.set": ({ key, rule }) => run(() => db.setPrivacy(key, rule)),
+      "privacy.setReadReceipts": ({ on }) => run(() => db.setReadReceipts(on)),
+      "blocks.list": ({ offset, limit }) => run(() => db.blocksList(offset, limit)),
+      "blocks.add": ({ personId }) => run(() => db.addBlock(personId)),
+      "blocks.remove": ({ personId }) => run(() => db.removeBlock(personId)),
       "home.list": () => run(() => db.homeRows()),
       "groups.create": ({ name, firstRoomName, memberIds }) =>
         run(() => db.createGroup(name, firstRoomName, memberIds)),
@@ -92,16 +102,18 @@ export const fakeHandlers = (db: FakeDb) =>
           db.sections.delete(sectionId)
           for (const r of db.rooms.values())
             if (r.sectionId === sectionId) db.rooms.set(r.id, { ...r, sectionId: null })
-          db.emitGroup(section.groupId)
+          db.roleBook.forget({ kind: "section", id: sectionId })
+          db.roleBook.sync(section.groupId)
         }),
-      "groups.createRoom": ({ groupId, name, sectionId, topic, icon }) =>
+      "groups.createRoom": ({ groupId, name, sectionId, topic, icon, private: priv }) =>
         run(() => {
           db.requireRole(groupId, true)
           if ([...db.rooms.values()].some((r) => r.groupId === groupId && r.name === name)) {
             throw new FakeError("Conflict", `#${name} already exists`)
           }
           const room = db.addRoom(groupId, name, sectionId, topic, icon ?? null)
-          db.emitGroup(groupId)
+          if (priv) db.roleBook.makePrivate(room, priv)
+          else db.emitGroup(groupId)
           return room
         }),
       "groups.updateRoom": ({ roomId, name, topic, icon }) =>
@@ -124,7 +136,8 @@ export const fakeHandlers = (db: FakeDb) =>
           db.requireRole(room.groupId, true)
           const next = { ...room, sectionId, position }
           db.rooms.set(roomId, next)
-          db.emitGroup(room.groupId)
+          if (room.sectionId !== sectionId) db.roleBook.sync(room.groupId)
+          else db.emitGroup(room.groupId)
           return next
         }),
       "groups.deleteRoom": ({ roomId }) =>
@@ -135,6 +148,7 @@ export const fakeHandlers = (db: FakeDb) =>
           if ([...db.rooms.values()].filter((r) => r.groupId === room.groupId).length <= 1)
             throw new FakeError("Invalid", "A Group needs at least one room")
           db.rooms.delete(roomId)
+          db.roleBook.forget({ kind: "room", id: roomId })
           db.conversations.delete(room.conversationId)
           db.emitGroup(room.groupId)
         }),
@@ -145,6 +159,22 @@ export const fakeHandlers = (db: FakeDb) =>
       "groups.addBot": ({ groupId, botId }) => run(() => db.addBotToGroup(groupId, botId)),
       "groups.removeMember": ({ groupId, memberId }) => run(() => db.removeMember(groupId, memberId)),
       "groups.leave": ({ groupId }) => run(() => db.leave(groupId)),
+      "groups.ban": ({ groupId, memberId, reason }) => run(() => db.roleBook.ban(groupId, memberId, reason)),
+      "groups.unban": ({ groupId, memberId }) => run(() => db.roleBook.unban(groupId, memberId)),
+      "groups.bans": ({ groupId, before, limit }) => run(() => db.roleBook.banList(groupId, before, limit)),
+      "groups.transferOwnership": ({ groupId, personId }) =>
+        run(() => db.roleBook.transferOwnership(groupId, personId)),
+      "roles.list": ({ groupId }) => run(() => db.roleBook.list(groupId)),
+      "roles.create": ({ groupId, ...fields }) => run(() => db.roleBook.create(groupId, fields)),
+      "roles.update": ({ roleId, ...patch }) => run(() => db.roleBook.update(roleId, patch)),
+      "roles.delete": ({ roleId }) => run(() => db.roleBook.remove(roleId)),
+      "roles.move": ({ roleId, position }) => run(() => db.roleBook.move(roleId, position)),
+      "roles.assign": ({ groupId, memberId, roleId }) => run(() => db.roleBook.assign(groupId, memberId, roleId, true)),
+      "roles.unassign": ({ groupId, memberId, roleId }) =>
+        run(() => db.roleBook.assign(groupId, memberId, roleId, false)),
+      "overwrites.get": ({ scope }) => run(() => db.roleBook.overwritesGet(scope)),
+      "overwrites.set": ({ scope, target, allow, deny }) =>
+        run(() => db.roleBook.overwritesSet(scope, target, allow, deny)),
       "conversations.get": ({ conversationId }) => run(() => db.conversationInfo(conversationId)),
       "chats.open": ({ personId }) => run(() => db.openChat(personId)),
       "conversations.markRead": ({ conversationId, seq }) => run(() => db.markRead(conversationId, seq)),
@@ -186,8 +216,20 @@ export const fakeHandlers = (db: FakeDb) =>
       "connectors.models": ({ connectorId }) => run(() => db.models(connectorId)),
       "bots.list": () => run(() => db.botsList()),
       "bots.create": (input) => run(() => db.createBot(input)),
-      "bots.update": ({ botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess }) =>
-        run(() => db.updateBot(botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess)),
+      "bots.update": ({ botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess, ...access }) =>
+        run(() => db.updateBot(botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess, access)),
+      "bots.myRunner": ({ botId }) => run(() => db.myRunner(botId)),
+      "bots.setRunner": ({ botId, connectorId, projectId, model, runtimeMode }) =>
+        run(() => db.setRunner(botId, connectorId, projectId, model, runtimeMode)),
+      "bots.removeRunner": ({ botId }) => run(() => db.removeRunner(botId)),
+      "bots.grants": ({ botId }) => run(() => db.grantsOf(botId)),
+      "bots.setGrant": ({ botId, subjectKind, subjectId, level }) =>
+        run(() => db.setGrant(botId, subjectKind, subjectId, level)),
+      "bots.removeGrant": ({ botId, subjectKind, subjectId }) =>
+        run(() => db.removeGrant(botId, subjectKind, subjectId)),
+      "bots.requests": () => run(() => db.openRequests()),
+      "bots.answerRequest": ({ requestId, answer }) => run(() => db.answerRequest(requestId, answer)),
+      "bots.activity": ({ botId, before, limit }) => run(() => db.botActivity(botId, before, limit)),
       "bots.guests": ({ conversationId, query, limit }) => run(() => db.guestBots(conversationId, query, limit)),
       "bots.newConversation": ({ conversationId }) => run(() => db.newConversation(conversationId)),
       "bots.setPhoto": ({ botId, photo }) => run(() => db.setBotPhoto(botId, photo)),

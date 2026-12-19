@@ -6,13 +6,19 @@ import { dieCluster } from "../cluster.ts"
 import { Conversation } from "../conversations/Conversation.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
+import { BanService } from "../groups/BanService.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { OverwriteService } from "../groups/OverwriteService.ts"
+import { RoleService } from "../groups/RoleService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { ThreadService } from "../messages/ThreadService.ts"
 import { asMember } from "../util.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
+import { BlocksService } from "../people/BlocksService.ts"
+import { ContactsService } from "../people/ContactsService.ts"
+import { PrivacySettingsService } from "../people/PrivacySettingsService.ts"
 import { PeopleService } from "../people/PeopleService.ts"
 import { ProfileService } from "../people/ProfileService.ts"
 import { Presence } from "../presence/Presence.ts"
@@ -27,7 +33,13 @@ export const handlers = Effect.gen(function* () {
   const profile = yield* ProfileService
   const people = yield* PeopleService
   const photos = yield* AccountPhotos
+  const contacts = yield* ContactsService
+  const privacySettings = yield* PrivacySettingsService
+  const blocks = yield* BlocksService
   const groups = yield* GroupService
+  const roles = yield* RoleService
+  const overwrites = yield* OverwriteService
+  const bans = yield* BanService
   const conversations = yield* ConversationService
   const messages = yield* MessageService
   const threads = yield* ThreadService
@@ -52,7 +64,7 @@ export const handlers = Effect.gen(function* () {
     ...bot,
     "me.get": () =>
       people
-        .withStatus([me])
+        .withStatus([me], me)
         .pipe(Effect.flatMap(([p]) => (p ? Effect.succeed(p) : Effect.die(new NotFound({ what: "person", id: me }))))),
     "me.setStatus": ({ custom, dnd }) => presenceClient(me).SetStatus({ custom, dnd }).pipe(dieCluster),
     "me.setPhoto": ({ photo }) => photos.setMine(me, photo),
@@ -68,7 +80,17 @@ export const handlers = Effect.gen(function* () {
     "me.sessions": () => auth.sessions(me, sessionId),
     "me.revokeSession": ({ sessionId: id }) => auth.revokeSession(me, id),
     "me.revokeOtherSessions": () => auth.revokeOtherSessions(me, sessionId),
-    "people.search": ({ query, limit }) => people.search(query, limit),
+    "people.search": ({ query, limit }) => people.search(me, query, limit),
+    "contacts.list": ({ query, offset, limit }) => contacts.list(me, query, offset, limit),
+    "contacts.add": ({ personId, name }) => contacts.add(me, personId, name),
+    "contacts.remove": ({ personId }) => contacts.remove(me, personId),
+    "contacts.rename": ({ personId, name }) => contacts.rename(me, personId, name),
+    "privacy.get": () => privacySettings.get(me),
+    "privacy.set": ({ key, rule }) => privacySettings.set(me, key, rule),
+    "privacy.setReadReceipts": ({ on }) => privacySettings.setReadReceipts(me, on),
+    "blocks.list": ({ offset, limit }) => blocks.list(me, offset, limit),
+    "blocks.add": ({ personId }) => blocks.add(me, personId),
+    "blocks.remove": ({ personId }) => blocks.remove(me, personId),
     "home.list": () => conversations.home(me),
 
     "groups.create": ({ name, firstRoomName, memberIds }) => groups.create(me, name, firstRoomName, memberIds),
@@ -80,8 +102,8 @@ export const handlers = Effect.gen(function* () {
     "groups.createSection": ({ groupId, name }) => groups.createSection(me, groupId, name),
     "groups.updateSection": ({ sectionId, name }) => groups.updateSection(me, sectionId, name),
     "groups.deleteSection": ({ sectionId }) => groups.deleteSection(me, sectionId),
-    "groups.createRoom": ({ groupId, name, sectionId, topic, icon }) =>
-      groups.createRoom(me, groupId, name, sectionId, topic, icon ?? null),
+    "groups.createRoom": ({ groupId, name, sectionId, topic, icon, private: priv }) =>
+      groups.createRoom(me, groupId, name, sectionId, topic, icon ?? null, priv ?? null),
     "groups.updateRoom": ({ roomId, name, topic, icon }) => groups.updateRoom(me, roomId, name, topic, icon),
     "groups.moveRoom": ({ roomId, sectionId, position }) => groups.moveRoom(me, roomId, sectionId, position),
     "groups.deleteRoom": ({ roomId }) => groups.deleteRoom(me, roomId),
@@ -92,6 +114,20 @@ export const handlers = Effect.gen(function* () {
     "groups.addBot": ({ groupId, botId }) => groups.addBot(me, groupId, botId),
     "groups.removeMember": ({ groupId, memberId }) => groups.removeMember(me, groupId, memberId),
     "groups.leave": ({ groupId }) => groups.leave(me, groupId),
+    "groups.ban": ({ groupId, memberId, reason }) => bans.ban(me, groupId, memberId, reason),
+    "groups.unban": ({ groupId, memberId }) => bans.unban(me, groupId, memberId),
+    "groups.bans": ({ groupId, before, limit }) => bans.list(me, groupId, before, limit),
+    "groups.transferOwnership": ({ groupId, personId }) => roles.transferOwnership(me, groupId, personId),
+
+    "roles.list": ({ groupId }) => roles.list(me, groupId),
+    "roles.create": ({ groupId, ...fields }) => roles.create(me, groupId, fields),
+    "roles.update": ({ roleId, ...patch }) => roles.update(me, roleId, patch),
+    "roles.delete": ({ roleId }) => roles.remove(me, roleId),
+    "roles.move": ({ roleId, position }) => roles.move(me, roleId, position),
+    "roles.assign": ({ groupId, memberId, roleId }) => roles.assign(me, groupId, memberId, roleId, true),
+    "roles.unassign": ({ groupId, memberId, roleId }) => roles.assign(me, groupId, memberId, roleId, false),
+    "overwrites.get": ({ scope }) => overwrites.get(me, scope),
+    "overwrites.set": ({ scope, target, allow, deny }) => overwrites.set(me, scope, target, allow, deny),
 
     "conversations.get": ({ conversationId }) => conversations.get(me, conversationId),
     "chats.open": ({ personId }) => conversations.openChat(me, personId),

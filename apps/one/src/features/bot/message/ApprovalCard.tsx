@@ -1,5 +1,6 @@
 // The approval card: apps/web/src/features/bot/view.ts ApprovalCard + QuestionForm. Shown only while open; the Bot
 // owner decides, everyone else sees who they wait for.
+import { approvalDecider, myRunnerOf } from "@nawah/client"
 import {
   type AnswerDraft,
   answersOf,
@@ -115,8 +116,12 @@ export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act:
   const dir = directory(store)
   const bot = whoOf(dir, m.authorId)
   const ownerId = botOwnerId(store, m.authorId)
-  const mine = ownerId !== null && sameId(ownerId, store.me?.person.id)
-  const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0]! : t("approval.theOwner")
+  // A turn on the asker's own computer is theirs to decide (SPEC permissions §D).
+  const mine =
+    (ownerId !== null && sameId(ownerId, store.me?.person.id)) ||
+    (approval !== undefined && myRunnerOf(store, m.authorId) !== null)
+  const decider = approvalDecider(store, m, ownerId)
+  const owner = decider ? whoOf(dir, decider).name.split(" ")[0]! : t("approval.theOwner")
   // Only the owner can read an approval. Everyone else reads the card message, which the server rewrites from
   // "Needs approval" to "Allowed" / "Denied" / "Expired" once it closes.
   const questions = approval?.questions ?? null

@@ -3,21 +3,27 @@ import {
   Answers,
   Approval,
   ApprovalDecision,
+  ConnectorId as ConnectorIdSchema,
   ApprovalId,
   Conflict,
   ConversationId,
+  Forbidden,
   Invalid,
   MessageId,
   NotFound,
   PersonId,
+  stricterMode,
   T3Decision,
   TurnEvent,
   TurnId,
   type BotId,
   type ConnectorId,
+  type LevelCaps,
+  type Recipe,
+  type RuntimeMode,
   type T3ThreadId,
 } from "@nawah/contracts"
-import { Cause, Effect, Semaphore } from "effect"
+import { Cause, Effect, Schema, Semaphore } from "effect"
 import { Entity } from "effect/cluster"
 import { Rpc } from "effect/rpc"
 import { SqlClient } from "effect/sql"
@@ -27,8 +33,11 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { type ContentRow, textOf } from "../messages/content.ts"
 import { MessageService } from "../messages/MessageService.ts"
+import { BotAccess } from "../permissions/BotAccess.ts"
+import { BotRunners } from "../permissions/BotRunners.ts"
 import { asMember, newId, now } from "../util.ts"
 import { ApprovalService } from "./ApprovalService.ts"
+import { BotRequests } from "./BotRequests.ts"
 import { BotService } from "./BotService.ts"
 import { buildPrompt, CONTEXT_LIMIT, type Line } from "./prompt.ts"
 import { checkAnswers, patternFor } from "./rules.ts"
@@ -40,7 +49,14 @@ import { initial, statusOf, transition, type Effect as MachineEffect, type Event
  * All state changes happen under one lock, because connector events arrive on other fibers.
  */
 export const Bot = Entity.make("Bot", [
-  Rpc.make("Trigger", { payload: { conversationId: ConversationId, messageId: MessageId } }),
+  Rpc.make("Trigger", {
+    payload: {
+      conversationId: ConversationId,
+      messageId: MessageId,
+      /** The owner let this one turn through (a request answered "once" or "always"): it runs at level `user`. */
+      granted: Schema.optionalKey(Schema.Boolean),
+    },
+  }),
   Rpc.make("Stop", { payload: { turnId: TurnId, actor: PersonId }, error: ApiError }),
   Rpc.make("Decide", {
     payload: { approvalId: ApprovalId, decision: ApprovalDecision, actor: PersonId },
@@ -56,13 +72,21 @@ export const Bot = Entity.make("Bot", [
   Rpc.make("NewConversation", { payload: { conversationId: ConversationId, actor: PersonId }, error: ApiError }),
   /** The Bot is being deleted: stop its running turn and forget its queue. */
   Rpc.make("Retire"),
-  Rpc.make("ConnectorUp"),
-  Rpc.make("ConnectorDown"),
+  /** A computer this Bot may run on came up (or went down): the owner's, or a person's who runs it. Left out: the owner's. */
+  Rpc.make("ConnectorUp", { payload: { connectorId: Schema.optionalKey(ConnectorIdSchema) } }),
+  Rpc.make("ConnectorDown", { payload: { connectorId: Schema.optionalKey(ConnectorIdSchema) } }),
   Rpc.make("TurnEvent", { payload: { event: TurnEvent } }),
 ])
 
 /** Triggers a Bot keeps waiting; one more gets "busy" instead of a turn. */
 export const MAX_QUEUE = 50
+
+/** Start errors the server words itself; any other `StartFailed` text came from a person's computer. */
+const OWN_START_ERRORS = new Set([
+  "Your computer setup for this Bot changed. Ask again",
+  "Your computer didn't answer in time",
+  "T3 didn't start the turn",
+])
 
 interface Queued {
   readonly turnId: TurnId
@@ -77,7 +101,17 @@ interface Queued {
   readonly guest: boolean
   /** Set when the turn was requeued after it had begun: its reply message already exists. */
   readonly replyId: MessageId | null
+  /** What the asker was when the turn was queued: its caps apply (the owner's turns have none). */
+  readonly level: TurnLevel
+  /** The author of the trigger: the one who may stop the turn, and whose computer it runs on when `runnerPersonId` is set. */
+  readonly askerId: PersonId
+  /** The computer the turn runs on. */
+  readonly connectorId: ConnectorId
+  /** Whose computer that is when it isn't the owner's: they answer its approvals, and see its steps. */
+  readonly runnerPersonId: PersonId | null
 }
+
+type TurnLevel = "owner" | "trusted" | "user"
 
 interface Run extends Queued {
   replyId: MessageId | null
@@ -95,6 +129,9 @@ export const BotEntityLayer = Bot.toLayer(
     const sql = yield* SqlClient.SqlClient
     const bots = yield* BotService
     const approvals = yield* ApprovalService
+    const access = yield* BotAccess
+    const requests = yield* BotRequests
+    const runners = yield* BotRunners
     const registry = yield* ConnectorRegistry
     const messages = yield* MessageService
     const conversations = yield* ConversationService
@@ -114,35 +151,61 @@ export const BotEntityLayer = Bot.toLayer(
       return bot
     })
 
+    /** Last status told to each person who runs this Bot on their own computer. */
+    const runnerKeys = new Map<string, string>()
+
+    /**
+     * The Bot's status is its owner's computer: a turn on someone else's computer doesn't show in it. Each person with
+     * a turn on their own computer gets that computer's state in `RunnerStatusChanged`, and an idle one when it's over.
+     */
     const refreshStatus = Effect.gen(function* () {
-      const s = statusOf({ online, current: current?.machine.state ?? null, waiting: queue.length })
+      const ownerRun = current?.runnerPersonId === null ? current : null
+      const s = statusOf({
+        online,
+        current: ownerRun?.machine.state ?? null,
+        waiting: queue.filter((q) => q.runnerPersonId === null).length,
+      })
       const key = JSON.stringify(s)
-      if (key === lastStatus) return
-      lastStatus = key
-      yield* bots.setStatus(botId, s)
+      if (key !== lastStatus) {
+        lastStatus = key
+        yield* bots.setStatus(botId, s)
+      }
+      const involved = new Map<string, ConnectorId>()
+      for (const q of current ? [current, ...queue] : queue)
+        if (q.runnerPersonId !== null) involved.set(q.runnerPersonId, q.connectorId)
+      for (const person of new Set([...involved.keys(), ...runnerKeys.keys()])) {
+        const connectorId = involved.get(person)
+        const status =
+          connectorId === undefined
+            ? ({ state: "idle", detail: null } as const)
+            : statusOf({
+                online: yield* registry.isOnline(connectorId),
+                current: current?.runnerPersonId === person ? current.machine.state : null,
+                waiting: queue.filter((q) => q.runnerPersonId === person).length,
+              })
+        const runnerKey = JSON.stringify(status)
+        if (runnerKeys.get(person) === runnerKey) continue
+        if (connectorId === undefined) runnerKeys.delete(person)
+        else runnerKeys.set(person, runnerKey)
+        yield* events.publish([person as PersonId], { _tag: "RunnerStatusChanged", status: { botId, ...status } })
+      }
     })
 
     // ---- effects -----------------------------------------------------------
 
-    /** Closes an approval's card for everyone and clears the owner's Inbox item. */
+    /** Closes an approval's card for everyone and clears the Inbox item of the person who answers it. */
     const closeApproval = Effect.fnUntraced(function* (approval: Approval, label: string) {
-      const bot = yield* requireBot()
+      const found = yield* approvals.find(approval.id)
       const messageId = yield* approvals.messageOf(approval.id)
       if (messageId) yield* messages.setBody(messageId as MessageId, label, false)
       const t = yield* now
       yield* sql`UPDATE inbox_items SET read_at = ${t} WHERE approval_id = ${approval.id} AND read_at IS NULL`
-      yield* events.publish([bot.ownerId], { _tag: "ApprovalUpserted", approval })
+      if (found) yield* events.publish([found.answererId], { _tag: "ApprovalUpserted", approval })
     })
 
-    /** Set by `Retire`: the Bot row is about to go, but a late `Started` must still reach its computer. */
-    let retiredOn: ConnectorId | null = null
-
     /** Sends a command nobody waits for (the turn already moved on); a failure only means the computer is gone. */
-    const sendQuietly = (build: Parameters<typeof registry.send>[1]) =>
-      Effect.gen(function* () {
-        const connectorId = retiredOn ?? (yield* requireBot()).connectorId
-        yield* registry.send(connectorId, build, "20 seconds")
-      }).pipe(Effect.ignoreCause, Effect.forkIn(scope), Effect.asVoid)
+    const sendQuietly = (connectorId: ConnectorId, build: Parameters<typeof registry.send>[1]) =>
+      registry.send(connectorId, build, "20 seconds").pipe(Effect.ignoreCause, Effect.forkIn(scope), Effect.asVoid)
 
     type LineRow = { id: string; name: string; body: string } & ContentRow
     /** Rows of messages as prompt lines: a content message is its summary. */
@@ -199,30 +262,56 @@ export const BotEntityLayer = Bot.toLayer(
         context = [...rows].reverse()
       }
       // One T3 thread per Nawah thread; a "single" bot-chat keeps its one T3 thread on the conversation.
+      // A T3 thread lives on one computer: a Nawah thread that continues on another starts a new one.
       const [thread] =
         run.threadRootId === null
-          ? yield* sql<{ t3ThreadId: string; named: boolean }>`
-              SELECT bot_t3_thread_id AS t3_thread_id, true AS named FROM conversations
-              WHERE id = ${run.conversationId} AND bot_t3_thread_id IS NOT NULL`
-          : yield* sql<{ t3ThreadId: string; named: boolean }>`
-              SELECT t3_thread_id, bool_or(state = 'completed') OVER () AS named FROM bot_turns
+          ? yield* sql<{ t3ThreadId: string; named: boolean; connectorId: string }>`
+              SELECT c.bot_t3_thread_id AS t3_thread_id, true AS named,
+                     COALESCE((SELECT t.connector_id FROM bot_turns t WHERE t.t3_thread_id = c.bot_t3_thread_id
+                               ORDER BY t.id DESC LIMIT 1), ${run.connectorId}) AS connector_id
+              FROM conversations c WHERE c.id = ${run.conversationId} AND c.bot_t3_thread_id IS NOT NULL`
+          : yield* sql<{ t3ThreadId: string; named: boolean; connectorId: string }>`
+              SELECT t3_thread_id, bool_or(state = 'completed') OVER () AS named, connector_id FROM bot_turns
               WHERE bot_id = ${botId} AND conversation_id = ${run.conversationId}
                 AND thread_root_id = ${run.threadRootId} AND t3_thread_id IS NOT NULL
               ORDER BY id DESC LIMIT 1`
+      const moved = thread !== undefined && thread.connectorId !== run.connectorId
+      const reuse = thread !== undefined && !moved ? thread : null
+      if (moved && trigger && !run.guest) {
+        // The new T3 thread has not seen this conversation: it gets the last messages of this thread (or flow).
+        const inThread = run.threadRootId !== null
+        const rows = yield* lines(sql<LineRow>`
+          SELECT m.id, COALESCE(a.display_name, 'Someone') AS name, m.body, m.content, m.poll_closed_at, m.deleted_at
+          FROM messages m LEFT JOIN accounts a ON a.id = m.author_id
+          WHERE m.conversation_id = ${run.conversationId} AND m.seq < ${trigger.seq}
+            AND (CASE WHEN ${inThread} THEN m.id = ${run.threadRootId} OR m.thread_root_id = ${run.threadRootId}
+                      ELSE m.thread_root_id IS NULL OR m.also_sent_to_room END)
+            AND m.deleted_at IS NULL AND m.kind IN ('text', 'bot-reply') AND (m.body <> '' OR m.content IS NOT NULL)
+          ORDER BY m.seq DESC LIMIT ${CONTEXT_LIMIT}`)
+        context = [...rows].reverse()
+      }
       const where = conv?.roomName && !run.guest ? `#${conv.roomName} · ` : ""
       return {
         bot,
-        t3ThreadId: (thread?.t3ThreadId ?? null) as T3ThreadId | null,
+        handle: bot.handle,
+        t3ThreadId: (reuse?.t3ThreadId ?? null) as T3ThreadId | null,
         title: `Nawah · ${where}${snippet}`,
         // T3 names the thread from the first message that gets through; until a turn completed it may not have.
-        titleSeed: thread?.named ? null : snippet,
+        titleSeed: reuse?.named ? null : snippet,
         text: buildPrompt({
           botChat,
+          carryContext: moved,
           context,
           trigger: { name: trigger?.name ?? "Someone", text: trigger?.body ?? "" },
         }),
       }
     })
+
+    /** The mode a turn runs in: the Bot's, or a level's cap when that is stricter. The owner's turns have no cap. */
+    const modeFor = (bot: { runtimeMode: RuntimeMode; levelCaps: LevelCaps }, level: TurnLevel): RuntimeMode => {
+      const cap = level === "owner" ? null : bot.levelCaps[level].runtimeMode
+      return cap === null ? bot.runtimeMode : stricterMode(bot.runtimeMode, cap)
+    }
 
     /** The turn's T3 thread; a main-flow turn's is also the bot-chat's, for the next turns there. */
     const saveThread = (run: Run, t3ThreadId: T3ThreadId) =>
@@ -258,22 +347,46 @@ export const BotEntityLayer = Bot.toLayer(
         case "SendStart":
           return Effect.gen(function* () {
             const p = yield* promptFor(run)
+            // On the asker's computer, what they chose; their setup may have changed since the turn was queued.
+            const runner = run.runnerPersonId === null ? null : yield* runners.mine(run.runnerPersonId, botId)
+            const refusal =
+              run.runnerPersonId !== null && (runner === null || runner.connectorId !== run.connectorId)
+                ? "Your computer setup for this Bot changed. Ask again"
+                : null
+            const recipe: Recipe | null =
+              p.bot.soul === "" && p.bot.instructions === ""
+                ? null
+                : { version: p.bot.recipeVersion, soul: p.bot.soul, instructions: p.bot.instructions }
+            const projectId = runner ? runner.t3ProjectId : p.bot.t3ProjectId
             // The connector answers once; the answer (or its absence) comes back as an event.
             yield* Effect.gen(function* () {
+              if (refusal !== null) {
+                yield* lock.withPermits(1)(
+                  Effect.suspend(() =>
+                    current === run ? step(run, { _tag: "StartFailed", error: refusal }) : Effect.void,
+                  ),
+                )
+                return
+              }
               const outcome = yield* registry
                 .send(
-                  p.bot.connectorId,
+                  run.connectorId,
                   (commandId) => ({
                     _tag: "StartTurn",
                     commandId,
                     turnId: run.turnId,
-                    projectId: p.bot.t3ProjectId,
+                    projectId,
+                    // Its own folder on the person's computer is named by the Bot's handle.
+                    ...(projectId === null ? { botHandle: p.handle } : {}),
+                    ...(recipe ? { recipe } : {}),
                     t3ThreadId: p.t3ThreadId,
                     title: p.title,
                     ...(p.titleSeed ? { titleSeed: p.titleSeed } : {}),
                     text: p.text,
-                    runtimeMode: p.bot.runtimeMode,
-                    model: p.bot.model,
+                    // A person's own computer: their mode, and no level cap (it is their machine).
+                    runtimeMode: runner ? runner.runtimeMode : modeFor(p.bot, run.level),
+                    model: runner ? runner.model : p.bot.model,
+                    ...(runner && runner.model === null && p.bot.model ? { preferModel: p.bot.model } : {}),
                   }),
                   "60 seconds",
                 )
@@ -302,7 +415,12 @@ export const BotEntityLayer = Bot.toLayer(
                   // The turn was stopped while T3 was still starting it: stop what started.
                   if (outcome.event._tag === "Started") {
                     const t3ThreadId = outcome.event.t3ThreadId
-                    yield* sendQuietly((commandId) => ({ _tag: "Stop", commandId, turnId: run.turnId, t3ThreadId }))
+                    yield* sendQuietly(run.connectorId, (commandId) => ({
+                      _tag: "Stop",
+                      commandId,
+                      turnId: run.turnId,
+                      t3ThreadId,
+                    }))
                   }
                 }),
               )
@@ -325,27 +443,33 @@ export const BotEntityLayer = Bot.toLayer(
         case "PostStep":
           return Effect.gen(function* () {
             if (run.replyId === null) return
-            const body = eff.step.detail ? `${eff.step.title}\n${eff.step.detail}` : eff.step.title
-            yield* messages.send({
-              conversationId: run.conversationId,
-              authorId: botId,
-              body: body.slice(0, 8000),
-              clientId: null,
-              threadRootId: run.threadRootId,
-              alsoSentToRoom: false,
-              kind: "bot-step",
-              botTurnId: run.turnId,
-              guest: run.guest,
-              // The step's kind, for its icon.
-              ref: eff.step.kind,
-            })
-            yield* events.publish(yield* conversations.participantPersons(run.conversationId), {
-              _tag: "BotStep",
-              botId,
-              turnId: run.turnId,
-              replyMessageId: run.replyId,
-              step: eff.step,
-            })
+            // On a person's own computer the steps (commands, files) are theirs alone: not stored in the room.
+            if (run.runnerPersonId === null) {
+              const body = eff.step.detail ? `${eff.step.title}\n${eff.step.detail}` : eff.step.title
+              yield* messages.send({
+                conversationId: run.conversationId,
+                authorId: botId,
+                body: body.slice(0, 8000),
+                clientId: null,
+                threadRootId: run.threadRootId,
+                alsoSentToRoom: false,
+                kind: "bot-step",
+                botTurnId: run.turnId,
+                guest: run.guest,
+                // The step's kind, for its icon.
+                ref: eff.step.kind,
+              })
+            }
+            yield* events.publish(
+              run.runnerPersonId ? [run.runnerPersonId] : yield* conversations.participantPersons(run.conversationId),
+              {
+                _tag: "BotStep",
+                botId,
+                turnId: run.turnId,
+                replyMessageId: run.replyId,
+                step: eff.step,
+              },
+            )
           })
 
         case "PostHtml":
@@ -392,10 +516,12 @@ export const BotEntityLayer = Bot.toLayer(
               botTurnId: run.turnId,
               guest: run.guest,
               ref: approval.id,
+              deciderId: asMember(run.runnerPersonId ?? bot.ownerId),
             })
+            const answerer = run.runnerPersonId ?? bot.ownerId
             const [item] = yield* inbox.create([
               {
-                personId: bot.ownerId,
+                personId: answerer,
                 kind: "approval",
                 actorId: asMember(botId),
                 conversationId: run.conversationId,
@@ -403,15 +529,15 @@ export const BotEntityLayer = Bot.toLayer(
                 preview: `${bot.displayName} needs approval: ${eff.summary}`.slice(0, 140),
               },
             ])
-            yield* events.publish([bot.ownerId], { _tag: "ApprovalUpserted", approval })
-            if (item) yield* events.publish([bot.ownerId], { _tag: "InboxCreated", item })
+            yield* events.publish([answerer], { _tag: "ApprovalUpserted", approval })
+            if (item) yield* events.publish([answerer], { _tag: "InboxCreated", item })
           })
 
         case "AutoRespond":
           return Effect.suspend(() => {
             const t3ThreadId = run.t3ThreadId
             if (t3ThreadId === null) return Effect.void
-            return sendQuietly((commandId) => ({
+            return sendQuietly(run.connectorId, (commandId) => ({
               _tag: "Respond",
               commandId,
               turnId: run.turnId,
@@ -425,7 +551,12 @@ export const BotEntityLayer = Bot.toLayer(
           return Effect.suspend(() => {
             const t3ThreadId = run.t3ThreadId
             if (t3ThreadId === null) return Effect.void
-            return sendQuietly((commandId) => ({ _tag: "Stop", commandId, turnId: run.turnId, t3ThreadId }))
+            return sendQuietly(run.connectorId, (commandId) => ({
+              _tag: "Stop",
+              commandId,
+              turnId: run.turnId,
+              t3ThreadId,
+            }))
           })
 
         case "Finalize":
@@ -450,6 +581,10 @@ export const BotEntityLayer = Bot.toLayer(
               threadRootId: run.threadRootId,
               guest: run.guest,
               replyId: run.replyId,
+              level: run.level,
+              askerId: run.askerId,
+              connectorId: run.connectorId,
+              runnerPersonId: run.runnerPersonId,
             })
             run.t3ThreadId = null
             run.text = ""
@@ -468,8 +603,17 @@ export const BotEntityLayer = Bot.toLayer(
     }
 
     /** One transition: persist the state, run its effects. A turn that breaks is failed, never left hanging. */
-    const apply = (run: Run, event: Event): Effect.Effect<void> =>
+    const apply = (run: Run, raw: Event): Effect.Effect<void> =>
       Effect.gen(function* () {
+        // What a person's own computer reports (paths, commands) never reaches the room: only a generic reason.
+        const event: Event =
+          run.runnerPersonId === null
+            ? raw
+            : raw._tag === "Failed"
+              ? { ...raw, reason: "something went wrong." }
+              : raw._tag === "StartFailed" && !OWN_START_ERRORS.has(raw.error)
+                ? { ...raw, error: "T3 didn't start the turn" }
+                : raw
         const next = transition(run.machine, event)
         const changed = next.machine.state !== run.machine.state
         run.machine = next.machine
@@ -496,10 +640,18 @@ export const BotEntityLayer = Bot.toLayer(
         ),
       )
 
-    /** Starts queued turns while the Bot is free and its computer is up. */
+    /** The first waiting turn whose computer is up, or -1. A turn for a computer that is off waits; the others go on. */
+    const nextRunnable = Effect.gen(function* () {
+      for (let i = 0; i < queue.length; i++) if (yield* registry.isOnline(queue[i]!.connectorId)) return i
+      return -1
+    })
+
+    /** Starts queued turns while the Bot is free and a waiting turn's computer is up. */
     const pump: Effect.Effect<void> = Effect.gen(function* () {
-      while (current === null && online && queue.length > 0) {
-        const next = queue.shift()!
+      while (current === null && queue.length > 0) {
+        const at = yield* nextRunnable
+        if (at < 0) break
+        const next = queue.splice(at, 1)[0]!
         if (next.replyId === null) {
           // A message deleted while its turn waited is not run, and the Bot doesn't answer it.
           const [trigger] = yield* sql<{ deletedAt: number | null }>`
@@ -555,7 +707,12 @@ export const BotEntityLayer = Bot.toLayer(
       threadRootId: string | null
       guest: boolean
       replyMessageId: string | null
-    }>`SELECT t.id, t.conversation_id, t.trigger_message_id, t.reply_message_id, t.guest,
+      level: TurnLevel
+      askerId: string | null
+      connectorId: string
+      runnerPersonId: string | null
+    }>`SELECT t.id, t.conversation_id, t.trigger_message_id, t.reply_message_id, t.guest, t.level, t.asker_id,
+              t.connector_id, t.runner_person_id,
               CASE WHEN t.in_flow THEN NULL ELSE COALESCE(t.thread_root_id, m.thread_root_id, m.id) END AS thread_root_id
        FROM bot_turns t JOIN messages m ON m.id = t.trigger_message_id
        WHERE t.bot_id = ${botId} AND t.state = 'queued' ORDER BY t.id`)
@@ -566,6 +723,10 @@ export const BotEntityLayer = Bot.toLayer(
         threadRootId: q.threadRootId as MessageId | null,
         guest: q.guest,
         replyId: q.replyMessageId as MessageId | null,
+        level: q.level,
+        askerId: (q.askerId ?? bot0?.ownerId) as PersonId,
+        connectorId: q.connectorId as ConnectorId,
+        runnerPersonId: q.runnerPersonId as PersonId | null,
       })
     yield* pump
 
@@ -577,33 +738,84 @@ export const BotEntityLayer = Bot.toLayer(
           Effect.gen(function* () {
             const bot = yield* bots.load(botId)
             if (!bot) return
-            const [trigger] = yield* sql<{ threadRootId: string | null; botChat: boolean; guest: boolean }>`
-              SELECT m.thread_root_id, c.kind = 'bot-chat' AS bot_chat,
+            const [trigger] = yield* sql<{
+              threadRootId: string | null
+              botChat: boolean
+              guest: boolean
+              authorId: string
+            }>`
+              SELECT m.thread_root_id, c.kind = 'bot-chat' AS bot_chat, m.author_id,
                      NOT EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = m.conversation_id AND p.member_id = ${botId}) AS guest
               FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ${payload.messageId}`
             if (!trigger) return
             // A "single" bot-chat answers a top-level message in the main flow. A reply in an older thread
             // (from before a switch to "single") still goes to that thread and its T3 thread.
             const inFlow = bot.chatMode === "single" && trigger.botChat && trigger.threadRootId === null
-            const threadRootId = inFlow ? null : ((trigger.threadRootId ?? payload.messageId) as MessageId)
-            if (queue.length >= MAX_QUEUE)
-              return yield* messages.send({
+            const threadRootId = inFlow ? null : ((trigger.threadRootId ?? payload.messageId) as MessageId | null)
+            /** A short notice from the Bot where it would have answered. */
+            const notice = (body: string, ref: string | null = null) =>
+              messages.send({
                 conversationId: payload.conversationId,
                 authorId: botId,
-                body: `${bot.displayName} is busy; try again later`,
+                body,
                 clientId: null,
                 threadRootId,
                 alsoSentToRoom: false,
                 kind: "system",
+                ...(ref ? { ref } : {}),
                 guest: trigger.guest,
               })
+
+            // Who may start a turn, at what level (SPEC permissions §C).
+            const askerId = trigger.authorId
+            const place = trigger.botChat ? "chat" : trigger.guest ? "guest" : "member"
+            const asked = yield* access.levelOf(botId, askerId, place)
+            if (asked === "blocked") return
+            if (asked === "none" && !payload.granted) {
+              if (place === "chat") return yield* notice(`You don't have access to ${bot.displayName}`)
+              yield* requests.open(botId, askerId as PersonId, {
+                conversationId: payload.conversationId,
+                triggerMessageId: payload.messageId,
+                threadRootId,
+                guest: trigger.guest,
+              })
+              return
+            }
+            const level: TurnLevel =
+              asked === "none" ? "user" : asked === "trusted" ? "trusted" : asked === "user" ? "user" : "owner"
+            if (level !== "owner") {
+              if (bot.paused) return yield* notice(`@${bot.handle} is paused`)
+              const t0 = yield* now
+              const recent = yield* sql<{ startedAt: number }>`
+                SELECT started_at FROM bot_turns
+                WHERE bot_id = ${botId} AND asker_id = ${askerId} AND started_at > ${t0 - 3_600_000}
+                ORDER BY started_at LIMIT 10000`
+              const limit = bot.levelCaps[level].turnsPerHour
+              if (recent.length >= limit) {
+                const oldest = recent[Math.max(0, recent.length - limit)]?.startedAt ?? t0
+                const minutes = Math.max(1, Math.ceil((oldest + 3_600_000 - t0) / 60_000))
+                return yield* notice(`@${bot.handle} is busy for you. Try again in ${minutes} min`)
+              }
+            }
+
+            // Whose computer: the owner's, or the asker's own when the Bot runs there (SPEC permissions §D).
+            const choice = yield* runners
+              .pick(botId, askerId)
+              .pipe(
+                Effect.catchTag("RunnerRequired", () =>
+                  notice(`Set up @${bot.handle} on your computer to use it`, "runner-setup").pipe(Effect.as(null)),
+                ),
+              )
+            if (choice === null) return
+
+            if (queue.length >= MAX_QUEUE) return yield* notice(`${bot.displayName} is busy; try again later`)
             const turnId = newId("t") as TurnId
             const t = yield* now
             yield* sql`
               INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, thread_root_id, in_flow, guest, state,
-                                     started_at)
+                                     level, asker_id, connector_id, runner_person_id, started_at)
               VALUES (${turnId}, ${botId}, ${payload.conversationId}, ${payload.messageId}, ${threadRootId}, ${inFlow},
-                      ${trigger.guest}, 'queued', ${t})`
+                      ${trigger.guest}, 'queued', ${level}, ${askerId}, ${choice.connectorId}, ${choice.runnerPersonId}, ${t})`
             queue.push({
               turnId,
               conversationId: payload.conversationId,
@@ -611,6 +823,10 @@ export const BotEntityLayer = Bot.toLayer(
               threadRootId,
               guest: trigger.guest,
               replyId: null,
+              level,
+              askerId: askerId as PersonId,
+              connectorId: choice.connectorId,
+              runnerPersonId: choice.runnerPersonId,
             })
             yield* pump
           }),
@@ -619,14 +835,17 @@ export const BotEntityLayer = Bot.toLayer(
       NewConversation: ({ payload }) =>
         locked(
           Effect.gen(function* () {
-            const bot = yield* bots.requireOwner(payload.actor, botId)
+            const bot = yield* requireBot()
+            // Each person's Bot Chat is theirs: they start it over, not the owner.
+            const [conv] = yield* sql<{ mine: boolean }>`
+              SELECT EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = c.id AND p.member_id = ${payload.actor}) AS mine
+              FROM conversations c WHERE c.id = ${payload.conversationId} AND c.kind = 'bot-chat' AND c.bot_id = ${botId}`
+            if (!conv) return yield* new NotFound({ what: "conversation", id: payload.conversationId })
+            if (!conv.mine) return yield* new Forbidden({ message: "This isn't your chat" })
             if (bot.chatMode !== "single")
               return yield* new Invalid({
                 message: `${bot.displayName} answers in threads; there is no one conversation to reset`,
               })
-            const [conv] = yield* sql<{ id: string }>`
-              SELECT id FROM conversations WHERE id = ${payload.conversationId} AND kind = 'bot-chat' AND bot_id = ${botId}`
-            if (!conv) return yield* new NotFound({ what: "conversation", id: payload.conversationId })
             // A waiting turn would land in the old T3 thread, or save its thread over the reset.
             const here = (q: Queued | null) => q?.conversationId === payload.conversationId
             if (here(current) || queue.some(here))
@@ -653,7 +872,6 @@ export const BotEntityLayer = Bot.toLayer(
             current = null
             const bot = yield* bots.load(botId)
             if (!bot) return
-            retiredOn = bot.connectorId
             if (!run) return
             if (run.replyId !== null)
               yield* messages.setBody(
@@ -666,7 +884,7 @@ export const BotEntityLayer = Bot.toLayer(
             // Not awaited: a hung computer must not hold up the delete.
             yield* registry
               .send(
-                bot.connectorId,
+                run.connectorId,
                 (commandId) => ({ _tag: "Stop", commandId, turnId: run.turnId, t3ThreadId }),
                 "20 seconds",
               )
@@ -674,20 +892,40 @@ export const BotEntityLayer = Bot.toLayer(
           }),
         ).pipe(Effect.orDie),
 
-      ConnectorUp: () =>
+      ConnectorUp: ({ payload }) =>
         locked(
-          Effect.suspend(() => {
-            online = true
-            return pump
+          Effect.gen(function* () {
+            const bot = yield* bots.load(botId)
+            if (!bot) return
+            if (payload.connectorId === undefined || payload.connectorId === bot.connectorId) online = true
+            yield* pump
+            // The people who run the Bot on that computer see it come back.
+            if (payload.connectorId !== undefined && payload.connectorId !== bot.connectorId)
+              for (const person of yield* runners.peopleOn(botId, payload.connectorId))
+                if (!runnerKeys.has(person))
+                  yield* events.publish([person], {
+                    _tag: "RunnerStatusChanged",
+                    status: { botId, state: "idle", detail: null },
+                  })
           }),
         ).pipe(Effect.orDie),
 
-      ConnectorDown: () =>
+      ConnectorDown: ({ payload }) =>
         locked(
           Effect.gen(function* () {
-            online = false
-            if (current) yield* step(current, { _tag: "ConnectorLost" })
+            const bot = yield* bots.load(botId)
+            if (!bot) return
+            const ownerComputer = payload.connectorId === undefined || payload.connectorId === bot.connectorId
+            if (ownerComputer) online = false
+            if (current && (payload.connectorId === undefined || current.connectorId === payload.connectorId))
+              yield* step(current, { _tag: "ConnectorLost" })
             else yield* refreshStatus
+            if (!ownerComputer)
+              for (const person of yield* runners.peopleOn(botId, payload.connectorId!))
+                yield* events.publish([person], {
+                  _tag: "RunnerStatusChanged",
+                  status: { botId, state: "off", detail: "off, messages wait" },
+                })
           }),
         ).pipe(Effect.orDie),
 
@@ -707,7 +945,7 @@ export const BotEntityLayer = Bot.toLayer(
               case "ApprovalRequested": {
                 if (run.seen.has(event.requestId)) return
                 run.seen.add(event.requestId)
-                const allowed = yield* approvals.isAllowed(botId, event.tool, event.summary)
+                const allowed = yield* approvals.isAllowed(botId, event.tool, event.summary, run.runnerPersonId)
                 return yield* step(
                   run,
                   allowed
@@ -736,7 +974,11 @@ export const BotEntityLayer = Bot.toLayer(
               case "Todos": {
                 if (run.replyId === null) return
                 const items = event.items
-                return yield* events.publish(yield* conversations.participantPersons(run.conversationId), {
+                // The agent's to-do list on a person's own computer is theirs alone.
+                const audience = run.runnerPersonId
+                  ? [run.runnerPersonId]
+                  : yield* conversations.participantPersons(run.conversationId)
+                return yield* events.publish(audience, {
                   _tag: "BotTodos",
                   botId,
                   turnId: run.turnId,
@@ -754,10 +996,21 @@ export const BotEntityLayer = Bot.toLayer(
       Stop: ({ payload }) =>
         locked(
           Effect.gen(function* () {
-            yield* bots.requireOwner(payload.actor, botId)
-            if (current?.turnId === payload.turnId) return yield* step(current, { _tag: "StopRequested" })
+            const bot = yield* requireBot()
+            // The owner stops any turn; someone else stops the ones they asked for.
+            const mayStop = (q: Queued) =>
+              payload.actor === bot.ownerId || payload.actor === q.askerId || payload.actor === q.runnerPersonId
+            if (current?.turnId === payload.turnId) {
+              if (!mayStop(current)) return yield* new Forbidden({ message: "This isn't your turn" })
+              return yield* step(current, { _tag: "StopRequested" })
+            }
             const i = queue.findIndex((q) => q.turnId === payload.turnId)
-            if (i < 0) return yield* new NotFound({ what: "turn", id: payload.turnId })
+            if (i < 0) {
+              // Someone else's guess at a turn id learns nothing.
+              if (payload.actor !== bot.ownerId) return yield* new Forbidden({ message: "This isn't your turn" })
+              return yield* new NotFound({ what: "turn", id: payload.turnId })
+            }
+            if (!mayStop(queue[i]!)) return yield* new Forbidden({ message: "This isn't your turn" })
             queue.splice(i, 1)
             const t = yield* now
             yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${payload.turnId}`
@@ -768,10 +1021,12 @@ export const BotEntityLayer = Bot.toLayer(
       Decide: ({ payload }) =>
         locked(
           Effect.gen(function* () {
-            const bot = yield* bots.requireOwner(payload.actor, botId)
             const found = yield* approvals.find(payload.approvalId)
             if (!found || found.approval.botId !== botId)
               return yield* new NotFound({ what: "approval", id: payload.approvalId })
+            // Whose computer the turn runs on answers: the owner for theirs, the asker for their own.
+            if (found.answererId !== payload.actor)
+              return yield* new Forbidden({ message: "Only the person this Bot is waiting for can answer" })
             const a = found.approval
             if (a.questions) return yield* new Invalid({ message: "This request needs answers, not a decision" })
             const run = current
@@ -784,7 +1039,7 @@ export const BotEntityLayer = Bot.toLayer(
             const decision: T3Decision = payload.decision === "deny" ? "decline" : "accept"
             const result = yield* registry
               .send(
-                bot.connectorId,
+                run.connectorId,
                 (commandId) => ({
                   _tag: "Respond",
                   commandId,
@@ -809,7 +1064,7 @@ export const BotEntityLayer = Bot.toLayer(
             )
             if (!settled) return yield* new Conflict({ message: "This request was already answered or has expired" })
             if (payload.decision === "always-allow")
-              yield* approvals.addRule(botId, a.tool, patternFor(a.summary), payload.actor)
+              yield* approvals.addRule(botId, a.tool, patternFor(a.summary), payload.actor, run.runnerPersonId)
             yield* closeApproval(
               settled,
               payload.decision === "deny"
@@ -826,10 +1081,11 @@ export const BotEntityLayer = Bot.toLayer(
       Answer: ({ payload }) =>
         locked(
           Effect.gen(function* () {
-            const bot = yield* bots.requireOwner(payload.actor, botId)
             const found = yield* approvals.find(payload.approvalId)
             if (!found || found.approval.botId !== botId)
               return yield* new NotFound({ what: "approval", id: payload.approvalId })
+            if (found.answererId !== payload.actor)
+              return yield* new Forbidden({ message: "Only the person this Bot is waiting for can answer" })
             const a = found.approval
             if (!a.questions) return yield* new Invalid({ message: "This request has no questions to answer" })
             const run = current
@@ -842,7 +1098,7 @@ export const BotEntityLayer = Bot.toLayer(
               return yield* new Invalid({ message: "The Bot is still starting, try again in a moment" })
             const result = yield* registry
               .send(
-                bot.connectorId,
+                run.connectorId,
                 (commandId) => ({
                   _tag: "Answer",
                   commandId,

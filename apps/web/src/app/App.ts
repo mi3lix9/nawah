@@ -6,8 +6,11 @@ import {
   type Person,
   type Room,
   type Section,
+  BOT_TEMPLATES,
+  LevelCaps,
   MAX_POLL_OPTIONS,
   MAX_TODO_ITEMS,
+  type Permission,
 } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui"
 import { customTheme, NawahTheme, parseTheme } from "@nawah/ui/theme"
@@ -41,9 +44,52 @@ import {
   copyText,
   attachReduce,
   canVote,
+  allowedAttachTabs,
+  can,
+  myGroupPermissions,
+  myTopPosition,
+  overwritesOf,
+  removeBan,
+  removeRole,
+  rolesOf,
+  setBans,
+  setMember,
+  setOverwrites,
+  setRoles,
+  upsertRole,
+  withOverwriteState,
   lastEditable,
 } from "@nawah/client"
 import { type ConversationView as ConversationViewT, NawahClient } from "@nawah/client"
+import {
+  contactIds,
+  dropContact,
+  isContact,
+  loadBlocked,
+  loadContacts,
+  personById,
+  privacyRule,
+  removeBlocked,
+  setContact,
+  setPrivacy,
+  shownName,
+  withExceptions,
+  withoutException,
+  ACTIVITY_PAGE,
+  botActivityOf,
+  mayRunOnMyComputer,
+  modelKey,
+  myRunnerOf,
+  RUNTIME_MODES,
+  recipeCapableConnectors,
+  withActivity,
+  withAnswered,
+  withGrant,
+  withGrants,
+  withoutGrant,
+  withRequests,
+  withRunner,
+} from "@nawah/client"
 import {
   botFormError,
   botHandleInput,
@@ -84,6 +130,7 @@ import {
 } from "../features/conversation/select.ts"
 import { photoKey } from "../features/group/photo.ts"
 import { GroupNameRef, GroupTabRef, RoomNameRef, SectionNameRef } from "../features/group/settings.ts"
+import { dropPosition, groupMentionRows, listedRoles, parseTarget, ROLE_ROW } from "../features/group/roles.ts"
 import { view } from "../shell/view.ts"
 import { AuthFieldRef } from "../features/auth/view.ts"
 import { SIDEBAR_LOAD, THREADS_PAGE } from "../features/thread/update.ts"
@@ -118,8 +165,9 @@ import {
   type Model as ModelT,
   type Sheet as SheetT,
   type Attach as AttachT,
+  type RunnerDraft,
 } from "./model.ts"
-import { t } from "../i18n.ts"
+import { iso, t } from "../i18n.ts"
 import { AppRoute, Nav, settingsRoute } from "./route.ts"
 import {
   answersOf,
@@ -160,8 +208,15 @@ export const routeLoads = (model: ModelT): Array<Cmd> => {
     }
     case "Settings":
     case "SettingsPage":
-    case "Me":
-      return [C.LoadMePage.make(), ...(settingsRoute(route)?.page === "security" ? [C.LoadSessions.make()] : [])]
+    case "Me": {
+      const page = settingsRoute(route)?.page ?? null
+      return [
+        C.LoadMePage.make(),
+        ...(page === "security" ? [C.LoadSessions.make(), C.LoadPrivacy.make()] : []),
+        ...(page === "contacts" ? [C.LoadContacts.make()] : []),
+        ...(page === "blocked" ? [C.LoadBlocked.make()] : []),
+      ]
+    }
     case "Join":
       return [C.PreviewInvite.make({ code: route.params.code })]
     default:
@@ -263,6 +318,10 @@ const loadedConversation = (base: ModelT, view: ConversationViewT, messages: Rea
   const id = view.conversation.id
   const unknown = unknownApprovals(base.store, messages)
   const loadApprovals: Array<Cmd> = unknown.length ? [C.LoadApprovals.make({ ids: unknown })] : []
+  // Someone else's Bot Chat: whether I run it on my computer decides its card and the state on its avatar.
+  const chatBot = view.conversation.kind === "bot-chat" ? view.members.bots[0]?.bot : undefined
+  if (chatBot && mayRunOnMyComputer(chatBot, base.store.me?.person.id) && base.store.runners[chatBot.id] === undefined)
+    loadApprovals.push(C.LoadRunner.make({ botId: chatBot.id }))
   // A refetch brings the newest page: keep older pages loaded before it.
   const first = messages[0]?.seq ?? Infinity
   const older = (base.store.messages[id] ?? []).filter((m) => m.seq < first)
@@ -379,7 +438,63 @@ const withToast = (model: ModelT, text: string): { model: ModelT; cmds: Array<Cm
   return { model: { ...model, ui: { ...model.ui, toast: { id, text } } }, cmds: [C.ExpireToast.make({ id })] }
 }
 
+/** A Bot I can see: one of mine, or one in a loaded conversation. */
+const botById = (model: ModelT, botId: string): Bot | undefined =>
+  model.store.bots.find((b) => b.bot.id === botId)?.bot ??
+  Object.values(model.store.conversations)
+    .flatMap((c) => c.members.bots)
+    .find((b) => b.bot.id === botId)?.bot
+
+/** The fields `bots.update` always takes, as the Bot has them now. */
+const botBase = (bot: Bot) => ({
+  botId: bot.id,
+  displayName: bot.displayName,
+  replyIn: bot.replyIn,
+  runtimeMode: bot.runtimeMode,
+  model: bot.model,
+})
+
+/** One Access choice as the `bots.update` field it changes; null for a value no field takes. */
+const accessPatch = (field: string, value: string): Partial<Bot> | null => {
+  switch (field) {
+    case "useAccess":
+      return value === "owner" || value === "granted" || value === "members" ? { useAccess: value } : null
+    case "chatAccess":
+      return value === "owner" || value === "granted" || value === "everyone" ? { chatAccess: value } : null
+    case "guestAccess":
+      return value === "off" || value === "contacts" || value === "groups" || value === "everyone"
+        ? { guestAccess: value }
+        : null
+    case "runsOn":
+      return value === "owner" || value === "user-then-owner" || value === "user" ? { runsOn: value } : null
+    case "paused":
+      return { paused: value === "true" }
+    case "levelCaps":
+      return Option.match(Schema.decodeUnknownOption(Schema.fromJsonString(LevelCaps))(value), {
+        onNone: () => null,
+        onSome: (levelCaps) => ({ levelCaps }),
+      })
+    default:
+      return null
+  }
+}
+
+/** A computer's projects and models, unless they are loaded already. */
+const loadComputer = (model: ModelT, connectorId: string): Array<Cmd> =>
+  connectorId === ""
+    ? []
+    : [
+        ...(model.store.projects[connectorId] ? [] : [C.LoadProjects.make({ connectorId })]),
+        ...(model.store.models[connectorId] ? [] : [C.LoadModels.make({ connectorId })]),
+      ]
+
 /** Runs `cmd` unless the action `key` is already in flight (SPEC: one Group per click). */
+/** A toast that stays until dismissed, with an Invite link button for the Group. */
+const withInviteToast = (model: ModelT, text: string, invite: string): ModelT => ({
+  ...model,
+  ui: { ...model.ui, toast: { id: (model.ui.toast?.id ?? 0) + 1, text, invite } },
+})
+
 const once = (model: ModelT, key: string, cmd: Cmd): { model: ModelT; cmds: Array<Cmd> } =>
   model.ui.busy.includes(key)
     ? { model, cmds: [] }
@@ -443,9 +558,60 @@ const withPhotos = (model: ModelT): { model: ModelT; cmds: Array<Cmd> } => {
 }
 
 /** Owner and admins edit a Group's name and photo (the server checks too). */
-const canEditGroup = (model: ModelT, groupId: string) => {
-  const role = model.store.groups[groupId]?.me.role
-  return role === "owner" || role === "admin"
+const canEditGroup = (model: ModelT, groupId: string) => can(myGroupPermissions(model.store, groupId), "ManageGroup")
+
+/** The attach panel's first tab where `draftKey` writes: Gallery, or the first one the room allows. */
+const firstAttachTab = (model: ModelT, draftKey: string) => {
+  const target = draftTarget(model, draftKey)
+  return (target ? allowedAttachTabs(model.store, target.conversationId)[0] : undefined) ?? "gallery"
+}
+
+/** Rooms and Sections: ManageRooms in their Group. */
+const canManageRooms = (model: ModelT, groupId: string) => can(myGroupPermissions(model.store, groupId), "ManageRooms")
+
+type ScopeSheet = Extract<SheetT, { _tag: "RoomSettings" | "SectionSettings" }>
+
+/** Group settings with `patch`, when it's the open sheet; else the model as it is. */
+const patchGroupSheet = (model: ModelT, patch: Partial<GroupSheet>): ModelT => {
+  const sheet = model.ui.sheet
+  return sheet?._tag === "GroupSettings" ? { ...model, ui: { ...model.ui, sheet: { ...sheet, ...patch } } } : model
+}
+
+/** The role open on the Group settings' Roles tab. */
+const openRole = (model: ModelT) => {
+  const sheet = model.ui.sheet
+  if (sheet?._tag !== "GroupSettings" || !sheet.role) return undefined
+  return rolesOf(model.store, sheet.groupId).find((r) => r.id === sheet.role)
+}
+
+/** A role change shown at once, and the call that makes it (its answer, or a failure's reload, settles it). */
+const changeRole = (
+  model: ModelT,
+  patch: {
+    name?: string
+    color?: string | null
+    permissions?: ReadonlyArray<string>
+    hoist?: boolean
+    mentionable?: boolean
+  },
+): { model: ModelT; cmds: Array<Cmd> } => {
+  const role = openRole(model)
+  if (!role) return { model, cmds: [] }
+  return {
+    model: { ...model, store: upsertRole(model.store, { ...role, ...patch } as typeof role) },
+    cmds: [C.UpdateRole.make({ groupId: role.groupId, roleId: role.id, ...patch })],
+  }
+}
+
+/** A role dropped `by` rows from where it is: `roles.move` to the row it lands on (kept below my top role). */
+const moveRoleBy = (model: ModelT, roleId: string, by: number): Array<Cmd> => {
+  const sheet = model.ui.sheet
+  if (sheet?._tag !== "GroupSettings") return []
+  const list = listedRoles(model, sheet.groupId)
+  const index = list.findIndex((r) => r.id === roleId)
+  if (index < 0) return []
+  const position = dropPosition(list, index, by, myTopPosition(model.store, sheet.groupId))
+  return position === null ? [] : [C.MoveRole.make({ groupId: sheet.groupId, roleId, position })]
 }
 
 type GroupSheet = Extract<SheetT, { _tag: "GroupSettings" }>
@@ -752,7 +918,7 @@ export const App = Html.component({
       const p = withPhotos({ ...$.model, store: applyBootstrap($.model.store, r) })
       // Preloaded like WhatsApp: opening a chat shows its messages at once.
       const q = startPreloads({ ...p.model, ui: { ...p.model.ui, preloads: preloadTargets(p.model.store) } })
-      return $.set(q.model).run(...p.cmds, ...q.cmds, C.MarkAllDelivered.make())
+      return $.set(q.model).run(...p.cmds, ...q.cmds, C.MarkAllDelivered.make(), C.LoadRequests.make())
     },
     ElapsedAcks: ($) =>
       $.evolve({ ui: (u) => ({ ...u, acks: [], ackWait: false }) }).run(
@@ -784,7 +950,14 @@ export const App = Html.component({
       }
       if (event._tag === "ThreadDeleted" && event.rootMessageId === openThread)
         model = { ...model, ui: { ...model.ui, threadRootId: null, threadMenu: false, threadRename: null } }
-      if (event._tag === "GroupChanged") cmds.push(...followRooms(open, model))
+      if (event._tag === "GroupChanged") {
+        cmds.push(...followRooms(open, model))
+        // Roles and overwrites move my permissions silently: ask for the Group (and its roles, if loaded) again.
+        if ($.model.store.groups[event.group.id]) cmds.push(C.OpenGroup.make({ groupId: event.group.id }))
+        if (model.store.roles[event.group.id]) cmds.push(C.LoadRoles.make({ groupId: event.group.id }))
+      }
+      // Bootstrap doesn't carry requests: a new one for my Bot loads them.
+      if (event._tag === "InboxCreated" && event.item.kind === "bot-request") cmds.push(C.LoadRequests.make())
       // A guest Bot's first reply: reload the conversation so its name and photo arrive (the store knows it after).
       const guestIn = unknownBotAuthor($.model.store, event)
       if (guestIn) cmds.push(C.OpenConversation.make({ conversationId: guestIn }))
@@ -934,6 +1107,214 @@ export const App = Html.component({
     Ignored: ($) => $.model,
     Navigated: ($) => ($.model.ui.emoji ? $.evolve({ ui: (u) => ({ ...u, emoji: null }) }) : $.model),
 
+    // ---- roles, bans, overwrites (SPEC permissions §A) --------------------------------
+    LoadedRoles: ($, { groupId, roles }) => $.evolve({ store: (st) => setRoles(st, groupId, roles) }),
+    UpsertedRole: ($, { role, open }) => {
+      const model = { ...$.model, store: upsertRole($.model.store, role) }
+      return $.set(open ? patchGroupSheet(model, { role: role.id, roleName: role.name, roleMenu: false }) : model)
+    },
+    DeletedRole: ($, { groupId, roleId }) => $.evolve({ store: (st) => removeRole(st, groupId, roleId) }),
+    UpdatedMember: ($, { member }) => $.evolve({ store: (st) => setMember(st, member) }),
+    LoadedBans: ($, { groupId, bans, more, full }) =>
+      $.set(patchGroupSheet({ ...$.model, store: setBans($.model.store, groupId, bans, more) }, { moreBans: full })),
+    Banned: ($, { groupId }) => $.run(C.OpenGroup.make({ groupId }), C.LoadMembers.make({ groupId })),
+    Unbanned: ($, { groupId, memberId }) => $.evolve({ store: (st) => removeBan(st, groupId, memberId) }),
+    Transferred: ($, { groupId }) =>
+      $.set(patchGroupSheet($.model, { owner: "" })).run(
+        C.OpenGroup.make({ groupId }),
+        C.LoadMembers.make({ groupId }),
+      ),
+    LoadedOverwrites: ($, { kind, id, list }) =>
+      $.evolve({ store: (st) => setOverwrites(st, { kind: kind === "section" ? "section" : "room", id }, list) }),
+    GotTabInvite: ($, { groupId, code }) => {
+      const sheet = $.model.ui.sheet
+      return sheet?._tag === "GroupSettings" && sheet.groupId === groupId
+        ? $.set(patchGroupSheet($.model, { invite: code }))
+        : $.model
+    },
+    ClickedRole: ($, { roleId }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "GroupSettings") return $.model
+      const role = roleId ? rolesOf($.model.store, sheet.groupId).find((r) => r.id === roleId) : undefined
+      return $.set(patchGroupSheet($.model, { role: role?.id ?? null, roleName: role?.name ?? "", roleMenu: false }))
+    },
+    ClickedNewRole: ($) => {
+      const sheet = $.model.ui.sheet
+      return sheet?._tag === "GroupSettings"
+        ? $.run(C.CreateRole.make({ groupId: sheet.groupId, name: t("perm.newRole") }))
+        : $.model
+    },
+    ChangedRoleName: ($, { value }) => $.set(patchGroupSheet($.model, { roleName: value.slice(0, 32) })),
+    SubmittedRoleName: ($) => {
+      const role = openRole($.model)
+      const sheet = $.model.ui.sheet
+      if (!role || role.everyone || sheet?._tag !== "GroupSettings") return $.model
+      const name = (sheet.roleName ?? "").trim()
+      if (name === "" || name === role.name) return $.set(patchGroupSheet($.model, { roleName: role.name }))
+      const r = changeRole($.model, { name })
+      return $.set(r.model).run(...r.cmds)
+    },
+    ClickedRoleColor: ($, { color }) => {
+      const r = changeRole($.model, { color })
+      return $.set(r.model).run(...r.cmds)
+    },
+    ToggledRoleOption: ($, { option, on }) => {
+      const r = changeRole($.model, option === "hoist" ? { hoist: on } : { mentionable: on })
+      return $.set(r.model).run(...r.cmds)
+    },
+    ToggledRoleFlag: ($, { flag, on }) => {
+      const role = openRole($.model)
+      if (!role) return $.model
+      const permissions = on ? [...role.permissions, flag] : role.permissions.filter((p) => p !== flag)
+      const r = changeRole($.model, { permissions })
+      return $.set(r.model).run(...r.cmds)
+    },
+    ToggledRoleMenu: ($) => {
+      const sheet = $.model.ui.sheet
+      return sheet?._tag === "GroupSettings" ? $.set(patchGroupSheet($.model, { roleMenu: !sheet.roleMenu })) : $.model
+    },
+    ClickedGiveRole: ($, { memberId, roleId, on }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "GroupSettings") return $.model
+      return $.set(patchGroupSheet($.model, { roleMenu: false, memberMenu: null })).run(
+        C.GiveRole.make({ groupId: sheet.groupId, memberId, roleId, on }),
+      )
+    },
+    PressedRoleHandle: ($, { roleId, y }) => $.set(patchGroupSheet($.model, { drag: { roleId, startY: y, dy: 0 } })),
+    DraggedRole: ($, { y }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "GroupSettings" || !sheet.drag) return $.model
+      return $.set(patchGroupSheet($.model, { drag: { ...sheet.drag, dy: y - sheet.drag.startY } }))
+    },
+    DroppedRole: ($) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "GroupSettings" || !sheet.drag) return $.model
+      const cmds = moveRoleBy($.model, sheet.drag.roleId, Math.round(sheet.drag.dy / ROLE_ROW))
+      return $.set(patchGroupSheet($.model, { drag: null })).run(...cmds)
+    },
+    SteppedRole: ($, { roleId, by }) => $.run(...moveRoleBy($.model, roleId, by)),
+    ToggledMemberMenu: ($, { memberId }) => $.set(patchGroupSheet($.model, { memberMenu: memberId })),
+    ClickedRemoveFromGroup: ($, { memberId, name }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "GroupSettings") return $.model
+      return $.evolve({
+        ui: (u) => ({ ...u, sheet: Sheet.RemoveMember({ groupId: sheet.groupId, memberId, name }) }),
+      })
+    },
+    ClickedConfirm: ($, { kind, id, name }) =>
+      $.set(patchGroupSheet($.model, { confirm: { kind, id, name }, memberMenu: null })),
+    CancelledConfirm: ($) => $.set(patchGroupSheet($.model, { confirm: null })),
+    ConfirmedConfirm: ($) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "GroupSettings" || !sheet.confirm) return $.model
+      const { kind, id } = sheet.confirm
+      const groupId = sheet.groupId
+      const model = patchGroupSheet($.model, { confirm: null, ...(kind === "deleteRole" ? { role: null } : {}) })
+      return $.set(model).run(
+        kind === "ban"
+          ? C.Ban.make({ groupId, memberId: id })
+          : kind === "deleteRole"
+            ? C.DeleteRole.make({ groupId, roleId: id })
+            : C.TransferOwnership.make({ groupId, personId: id }),
+      )
+    },
+    ClickedUnban: ($, { memberId }) => {
+      const sheet = $.model.ui.sheet
+      return sheet?._tag === "GroupSettings" ? $.run(C.Unban.make({ groupId: sheet.groupId, memberId })) : $.model
+    },
+    ClickedMoreBans: ($) => {
+      const sheet = $.model.ui.sheet
+      const last = sheet?._tag === "GroupSettings" ? $.model.store.bans[sheet.groupId]?.at(-1) : undefined
+      return sheet?._tag === "GroupSettings" && last
+        ? $.run(C.LoadBans.make({ groupId: sheet.groupId, before: last.createdAt }))
+        : $.model
+    },
+    PickedOwner: ($, { personId }) => $.set(patchGroupSheet($.model, { owner: personId })),
+    SelectedScopeTab: ($, { perms }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "RoomSettings" && sheet?._tag !== "SectionSettings") return $.model
+      const scope =
+        sheet._tag === "RoomSettings"
+          ? { kind: "room" as const, id: sheet.roomId }
+          : sheet.sectionId
+            ? { kind: "section" as const, id: sheet.sectionId }
+            : null
+      const next = $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, perms } }) })
+      return perms && scope
+        ? next.run(C.LoadOverwrites.make({ scope }), C.LoadRoles.make({ groupId: sheet.groupId }))
+        : next
+    },
+    PickedTarget: ($, { target }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "RoomSettings" && sheet?._tag !== "SectionSettings") return $.model
+      return $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, target } as ScopeSheet }) })
+    },
+    ToggledTargetMenu: ($) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "RoomSettings" && sheet?._tag !== "SectionSettings") return $.model
+      return $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, targetMenu: !sheet.targetMenu } as ScopeSheet }) })
+    },
+    AddedTarget: ($, { target }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "RoomSettings" && sheet?._tag !== "SectionSettings") return $.model
+      return $.evolve({
+        ui: (u) => ({
+          ...u,
+          sheet: {
+            ...sheet,
+            target,
+            targetMenu: false,
+            extraTargets: [...(sheet.extraTargets ?? []), target],
+          } as ScopeSheet,
+        }),
+      })
+    },
+    ClickedOverwrite: ($, { target, flag, state }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "RoomSettings" && sheet?._tag !== "SectionSettings") return $.model
+      const scope =
+        sheet._tag === "RoomSettings"
+          ? { kind: "room" as const, id: sheet.roomId }
+          : sheet.sectionId
+            ? { kind: "section" as const, id: sheet.sectionId }
+            : null
+      if (!scope) return $.model
+      const tgt = parseTarget(target)
+      const rows = overwritesOf($.model.store, scope)
+      const row = rows.find((o) => o.target.kind === tgt.kind && o.target.id === tgt.id)
+      const next = withOverwriteState(row, flag as Permission, state)
+      // Shown at once; the answer replaces the list.
+      const list = [
+        ...rows.filter((o) => o !== row),
+        ...(next.allow.length || next.deny.length ? [{ scope, target: tgt, ...next }] : []),
+      ]
+      return $.evolve({ store: (st) => setOverwrites(st, scope, list as never) }).run(
+        C.SetOverwrite.make({ scope, target: tgt, allow: next.allow, deny: next.deny }),
+      )
+    },
+    ToggledPrivateRoom: ($, { on }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "AddRoom") return $.model
+      const next = $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, private: on } }) })
+      return on && !$.model.store.roles[sheet.groupId] ? next.run(C.LoadRoles.make({ groupId: sheet.groupId })) : next
+    },
+    ToggledPrivateMenu: ($) => {
+      const sheet = $.model.ui.sheet
+      return sheet?._tag === "AddRoom"
+        ? $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, privateMenu: !sheet.privateMenu } }) })
+        : $.model
+    },
+    PickedPrivate: ($, { target, on }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "AddRoom") return $.model
+      const x = parseTarget(target)
+      const field = x.kind === "role" ? "roleIds" : "memberIds"
+      const list = (sheet[field] ?? []).filter((id) => id !== x.id)
+      return $.evolve({
+        ui: (u) => ({ ...u, sheet: { ...sheet, privateMenu: false, [field]: on ? [...list, x.id] : list } }),
+      })
+    },
+
     // ---- groups ---------------------------------------------------------------------
     LoadedGroup: ($, { view }) => {
       let model: ModelT = {
@@ -979,7 +1360,7 @@ export const App = Html.component({
       }),
     ClickedAddMembers: ($, { groupId }) =>
       $.evolve({ ui: (u) => ({ ...u, sheet: Sheet.AddMembers({ groupId, invite: null }) }) }).run(
-        C.CreateInvite.make({ groupId }),
+        ...(can(myGroupPermissions($.model.store, groupId), "CreateInvites") ? [C.CreateInvite.make({ groupId })] : []),
         C.LoadMePage.make(),
       ),
     CreatedInvite: ($, { invite }) => {
@@ -999,15 +1380,18 @@ export const App = Html.component({
     SubmittedRoom: ($) => {
       const sheet = $.model.ui.sheet
       if (sheet?._tag !== "AddRoom" || !isRoomName(sheet.name)) return $.model
+      const fields = {
+        groupId: sheet.groupId,
+        name: sheet.name.trim(),
+        sectionId: sheet.sectionId || null,
+        icon: sheet.icon || null,
+      }
       const r = once(
         $.model,
         Busy.createRoom,
-        C.CreateRoom.make({
-          groupId: sheet.groupId,
-          name: sheet.name.trim(),
-          sectionId: sheet.sectionId || null,
-          icon: sheet.icon || null,
-        }),
+        sheet.private
+          ? C.CreatePrivateRoom.make({ ...fields, roleIds: sheet.roleIds ?? [], memberIds: sheet.memberIds ?? [] })
+          : C.CreateRoom.make(fields),
       )
       return $.set(r.model).run(...r.cmds)
     },
@@ -1030,12 +1414,12 @@ export const App = Html.component({
           ...u,
           sheet: Sheet.GroupSettings({ groupId, name, members: null, error: null }),
         }),
-      }).run(C.LoadMembers.make({ groupId }))
+      }).run(C.LoadMembers.make({ groupId }), C.LoadRoles.make({ groupId }))
     },
     ClickedRoomSettings: ($, { roomId }) => {
       const view = Object.values($.model.store.groups).find((g) => g?.rooms.some((r) => r.room.id === roomId))
       const room = view?.rooms.find((r) => r.room.id === roomId)?.room
-      if (!view || !room || view.me.role === "member") return $.model
+      if (!view || !room || !canManageRooms($.model, view.group.id)) return $.model
       return $.evolve({
         ui: (u) => ({
           ...u,
@@ -1079,7 +1463,7 @@ export const App = Html.component({
     },
     ClickedSectionSettings: ($, { groupId, sectionId }) => {
       const view = $.model.store.groups[groupId]
-      if (!view || view.me.role === "member") return $.model
+      if (!view || !canManageRooms($.model, groupId)) return $.model
       const name = view.sections.find((s) => s.id === sectionId)?.name ?? ""
       return $.evolve({
         ui: (u) => ({
@@ -1132,7 +1516,7 @@ export const App = Html.component({
     ClickedDeleteRoom: ($, { roomId }) => {
       const view = Object.values($.model.store.groups).find((g) => g?.rooms.some((r) => r.room.id === roomId))
       const room = view?.rooms.find((r) => r.room.id === roomId)?.room
-      if (!view || !room || view.me.role === "member") return $.model
+      if (!view || !room || !canManageRooms($.model, view.group.id)) return $.model
       return $.evolve({
         ui: (u) => ({
           ...u,
@@ -1210,8 +1594,22 @@ export const App = Html.component({
     SelectedGroupTab: ($, { tab, focus }) => {
       const sheet = $.model.ui.sheet
       if (sheet?._tag !== "GroupSettings") return $.model
-      const next = $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, tab } }) })
-      return focus ? next.run(HtmlCommand.focus(GroupTabRef.at(tab), () => Component.noop)) : next
+      const next = $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, tab, role: null, memberMenu: null } }) })
+      // Each tab loads what it shows when it opens.
+      const loads: Array<Cmd> =
+        tab === "roles"
+          ? [C.LoadRoles.make({ groupId: sheet.groupId })]
+          : tab === "bans"
+            ? [C.LoadBans.make({ groupId: sheet.groupId, before: null })]
+            : tab === "invites" && !sheet.invite
+              ? [C.CreateTabInvite.make({ groupId: sheet.groupId })]
+              : []
+      return focus
+        ? next.run(
+            HtmlCommand.focus(GroupTabRef.at(tab), () => Component.noop),
+            ...loads,
+          )
+        : next.run(...loads)
     },
     ClickedViewGroupPhoto: ($, { groupId }) => {
       const group = $.model.store.groups[groupId]?.group
@@ -1454,12 +1852,16 @@ export const App = Html.component({
       }
       const q = mentionQuery(draft)
       if (!target || !q) return $.model
-      const list = mentionCandidates(
-        mentionMembers($.model, target.conversationId),
-        q.query,
-        $.model.store.me?.person.id ?? null,
-        mentionGuests($.model, target.conversationId, q.query),
-      )
+      const list = [
+        ...groupMentionRows($.model, target.conversationId, q.query).map((g) => ({ handle: g.name })),
+        ...mentionCandidates(
+          mentionMembers($.model, target.conversationId),
+          q.query,
+          $.model.store.me?.person.id ?? null,
+          mentionGuests($.model, target.conversationId, q.query),
+          contactIds($.model.store),
+        ),
+      ]
       if (list.length === 0) return $.model
       const i = $.model.ui.mentionIndex
       if (key === "ArrowDown") return $.evolve({ ui: (u) => ({ ...u, mentionIndex: (i + 1) % list.length }) })
@@ -1574,7 +1976,12 @@ export const App = Html.component({
       const u = $.model.ui
       const next = {
         ...$.model,
-        ui: { ...u, emoji: null, attach: u.attach?.draftKey === draftKey ? null : emptyAttach(draftKey, "gallery") },
+        ui: {
+          ...u,
+          emoji: null,
+          // Opens on the first tab the room allows (Gallery, unless media is off here).
+          attach: u.attach?.draftKey === draftKey ? null : emptyAttach(draftKey, firstAttachTab($.model, draftKey)),
+        },
       }
       return $.set(next).run(...freed($.model, next))
     },
@@ -2103,10 +2510,16 @@ export const App = Html.component({
       if (memberId !== "") return $.evolve({ ui: { ...u, memberCard: { id: memberId, x, y } } })
       return u.memberCard?.x === undefined ? $.model : $.evolve({ ui: { ...u, memberCard: null } })
     },
-    ClickedProfile: ($, { memberId }) =>
-      $.evolve({
+    ClickedProfile: ($, { memberId }) => {
+      const next = $.evolve({
         ui: (u) => ({ ...u, memberCard: null, senderHover: u.senderHover + 1, sheet: Sheet.Profile({ id: memberId }) }),
-      }),
+      })
+      // Someone else's Bot that runs on people's computers: my own setup shows in its profile.
+      const bot = botById($.model, memberId)
+      return bot && mayRunOnMyComputer(bot, $.model.store.me?.person.id)
+        ? next.run(C.LoadRunner.make({ botId: bot.id }))
+        : next
+    },
     ClickedViewMemberPhoto: ($, { memberId }) => {
       const row = memberRow($.model, memberId)
       const x = row?.kind === "person" ? row.p.person : row?.b.bot
@@ -2642,6 +3055,171 @@ export const App = Html.component({
     ClickedRemoveRule: ($, { botId, ruleId }) => $.run(C.RemoveRule.make({ botId, ruleId })),
     ClickedDeleteBot: ($, { botId }) => $.run(C.DeleteBot.make({ botId })),
 
+    // ---- Bot access (SPEC permissions §C, §D) ----------------------------------------------------
+    ChangedBotTab: ($, { tab }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "BotSettings") return $.model
+      const next = $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, tab } }) })
+      return tab === "access"
+        ? next.run(C.LoadGrants.make({ botId: sheet.botId }), C.LoadRequests.make())
+        : tab === "activity"
+          ? next.run(C.LoadActivity.make({ botId: sheet.botId, before: null }))
+          : next
+    },
+    ChangedRecipe: ($, { field, value }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "BotSettings") return $.model
+      return $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, [field]: value } }) })
+    },
+    SubmittedRecipe: ($) => {
+      const sheet = $.model.ui.sheet
+      const bot = sheet?._tag === "BotSettings" ? botById($.model, sheet.botId) : undefined
+      if (sheet?._tag !== "BotSettings" || !bot) return $.model
+      const r = once(
+        $.model,
+        Busy.saveRecipe,
+        C.PatchBot.make({
+          ...botBase(bot),
+          soul: sheet.soul ?? bot.soul,
+          instructions: sheet.instructions ?? bot.instructions,
+          toast: t("recipe.saved"),
+          busy: Busy.saveRecipe,
+        }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    ChangedBotAccess: ($, { botId, field, value }) => {
+      const bot = botById($.model, botId)
+      if (!bot) return $.model
+      const patch = accessPatch(field, value)
+      if (!patch) return $.model
+      // Shown at once; the saved Bot replaces it (or a failure puts the old one back on the next load).
+      const optimistic = withAccount($.model, { bot: { ...bot, ...patch } })
+      return $.set(optimistic).run(C.PatchBot.make({ ...botBase(bot), ...patch }))
+    },
+    PatchedBot: ($, { bot, toast }) => {
+      let model = done(withAccount($.model, { bot }), Busy.saveRecipe)
+      const sheet = model.ui.sheet
+      if (sheet?._tag === "BotSettings" && sheet.botId === bot.id) {
+        const { soul: _s, instructions: _i, ...rest } = sheet
+        model = { ...model, ui: { ...model.ui, sheet: { ...rest, guestAccess: bot.guestAccess } } }
+      }
+      if (!toast) return $.set(model)
+      const r = withToast(model, toast)
+      return $.set(r.model).run(...r.cmds)
+    },
+    LoadedGrants: ($, { botId, grants }) => $.evolve({ store: (s) => withGrants(s, botId, grants) }),
+    GotGrant: ($, { grant }) => $.evolve({ store: (s) => withGrant(s, grant) }),
+    RemovedGrant: ($, { botId, subjectKind, subjectId }) =>
+      $.evolve({ store: (s) => withoutGrant(s, botId, subjectKind, subjectId) }),
+    ChangedGrantQuery: ($, { value }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "BotSettings") return $.model
+      const next = $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, grantQuery: value } }) })
+      return value.trim() === "" ? next : next.run(C.SearchGrantPeople.make({ query: value.trim() }))
+    },
+    LoadedGrantPeople: ($, { query, people }) => {
+      const sheet = $.model.ui.sheet
+      if (sheet?._tag !== "BotSettings" || (sheet.grantQuery ?? "").trim() !== query) return $.model
+      return $.evolve({ ui: (u) => ({ ...u, sheet: { ...sheet, grantPeople: people } }) })
+    },
+    PickedGrant: ($, { botId, subjectKind, subjectId, level }) => {
+      const sheet = $.model.ui.sheet
+      const cleared =
+        sheet?._tag === "BotSettings"
+          ? { ...$.model, ui: { ...$.model.ui, sheet: { ...sheet, grantQuery: "", grantPeople: [] } } }
+          : $.model
+      return $.set(cleared).run(C.SetGrant.make({ botId, subjectKind, subjectId, level }))
+    },
+    ClickedRemoveGrant: ($, { botId, subjectKind, subjectId }) =>
+      $.run(C.RemoveGrant.make({ botId, subjectKind, subjectId })),
+    LoadedRequests: ($, { requests }) => $.evolve({ store: (s) => withRequests(s, requests) }),
+    ClickedAnswerRequest: ($, { requestId, answer }) => {
+      const r = once($.model, Busy.answer(requestId), C.AnswerRequest.make({ requestId, answer }))
+      return $.set(r.model).run(...r.cmds)
+    },
+    AnsweredRequest: ($, { request }) => {
+      const model = done({ ...$.model, store: withAnswered($.model.store, request) }, Busy.answer(request.id))
+      // "Always allow" added a grant: the Access tab shows it.
+      const sheet = model.ui.sheet
+      return request.state === "always" && sheet?._tag === "BotSettings"
+        ? $.set(model).run(C.LoadGrants.make({ botId: sheet.botId }))
+        : $.set(model)
+    },
+    StaleRequest: ($, { requestId }) => {
+      const r = withToast(done($.model, Busy.answer(requestId)), t("request.answered"))
+      return $.set(r.model).run(...r.cmds, C.LoadRequests.make())
+    },
+    LoadedActivity: ($, { botId, page, more }) => {
+      const sheet = $.model.ui.sheet
+      return $.evolve({
+        store: (s) => withActivity(s, botId, page, more),
+        ui: (u) =>
+          sheet?._tag === "BotSettings" && sheet.botId === botId
+            ? { ...u, sheet: { ...sheet, activityEnd: page.length < ACTIVITY_PAGE } }
+            : u,
+      })
+    },
+    ClickedMoreActivity: ($, { botId }) => {
+      const last = botActivityOf($.model.store, botId).at(-1)
+      return last ? $.run(C.LoadActivity.make({ botId, before: last.startedAt })) : $.model
+    },
+    LoadedRunner: ($, { botId, runner, toast }) => {
+      let model: ModelT = done({ ...$.model, store: withRunner($.model.store, botId, runner) }, Busy.saveRunner)
+      if (runner || $.model.ui.runner?.botId === botId) model = { ...model, ui: { ...model.ui, runner: null } }
+      if (!toast) return $.set(model)
+      const r = withToast(model, toast)
+      return $.set(r.model).run(...r.cmds)
+    },
+    OpenedRunner: ($, { botId }) => {
+      const bot = botById($.model, botId)
+      const have = myRunnerOf($.model.store, botId)
+      const computers = recipeCapableConnectors($.model.store)
+      const connectorId = have?.connectorId ?? computers[0]?.id ?? ""
+      const draft: RunnerDraft = {
+        botId,
+        connectorId,
+        projectId: have?.t3ProjectId ?? "",
+        model: have?.model ? modelKey(have.model) : "",
+        runtimeMode: have?.runtimeMode ?? bot?.runtimeMode ?? "approval-required",
+      }
+      return $.evolve({ ui: (u) => ({ ...u, runner: draft }) }).run(...loadComputer($.model, connectorId))
+    },
+    ClosedRunner: ($) => $.evolve({ ui: (u) => ({ ...u, runner: null }) }),
+    ChangedRunner: ($, { field, value }) => {
+      const draft = $.model.ui.runner
+      if (!draft) return $.model
+      const next: RunnerDraft =
+        field === "connectorId"
+          ? { ...draft, connectorId: value, projectId: "", model: "" }
+          : field === "runtimeMode"
+            ? { ...draft, runtimeMode: RUNTIME_MODES.find((m) => m === value) ?? draft.runtimeMode }
+            : { ...draft, [field]: value }
+      return $.evolve({ ui: (u) => ({ ...u, runner: next }) }).run(
+        ...(field === "connectorId" ? loadComputer($.model, value) : []),
+      )
+    },
+    SubmittedRunner: ($) => {
+      const d = $.model.ui.runner
+      if (!d || d.connectorId === "") return $.model
+      const bot = botById($.model, d.botId)
+      const computer = $.model.store.connectors.find((c) => c.id === d.connectorId)?.name ?? ""
+      const r = once(
+        $.model,
+        Busy.saveRunner,
+        C.SetRunner.make({
+          botId: d.botId,
+          connectorId: d.connectorId,
+          projectId: d.projectId === "" ? null : d.projectId,
+          model: $.model.store.models[d.connectorId]?.find((x) => modelKey(x.selection) === d.model)?.selection ?? null,
+          runtimeMode: d.runtimeMode,
+          toast: t("runner.saved", { handle: iso(`@${bot?.handle ?? ""}`), computer: iso(computer) }),
+        }),
+      )
+      return $.set(r.model).run(...r.cmds)
+    },
+    ClickedRemoveRunner: ($, { botId }) => $.run(C.RemoveRunner.make({ botId })),
+
     // ---- new ---------------------------------------------------------------------------
     ClickedNew: ($, { kind }) =>
       $.evolve({ ui: (u) => ({ ...u, newOpen: true, newKind: kind ?? u.newKind }) }).run(C.LoadMePage.make()),
@@ -2681,8 +3259,184 @@ export const App = Html.component({
       const r = once($.model, Busy.createGroup, create)
       return $.set(r.model).run(...r.cmds)
     },
-    OpenedGroup: ($, { groupId }) =>
-      $.set(done($.model, Busy.createGroup, Busy.join))
+    // ---- contacts, privacy and blocking (SPEC permissions §B) ----
+    LoadedContacts: ($, { people }) => $.evolve({ store: (s) => loadContacts(s, people, true) }),
+    ChangedContactsQuery: ($, { value }) => $.evolve({ ui: (u) => ({ ...u, contactsQuery: value }) }),
+    ClickedEditContact: ($, { personId }) => {
+      const p = personById($.model.store, personId)
+      if (!p) return $.model
+      const adding = !isContact($.model.store, personId)
+      const name = p.person.contact?.name ?? p.person.displayName
+      return $.evolve({
+        ui: (u) => ({ ...u, memberCard: null, sheet: Sheet.EditContact({ personId, name, adding }) }),
+      })
+    },
+    ChangedContactName: ($, { value }) => {
+      const s = $.model.ui.sheet
+      return s?._tag === "EditContact" ? $.evolve({ ui: (u) => ({ ...u, sheet: { ...s, name: value } }) }) : $.model
+    },
+    SubmittedContact: ($) => {
+      const s = $.model.ui.sheet
+      if (s?._tag !== "EditContact") return $.model
+      const p = personById($.model.store, s.personId)
+      const name = s.name.trim()
+      const mine = name === "" || name === p?.person.displayName ? null : name
+      return $.evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(
+        C.SaveContact.make({ personId: s.personId, name: mine, adding: s.adding }),
+      )
+    },
+    SavedContact: ($, { people, added }) => {
+      const model = { ...$.model, store: people.reduce(setContact, $.model.store) }
+      const one = people.length === 1 ? people[0]! : null
+      if (!added || !one) return $.set(model)
+      const toast = withToast(model, t("contacts.added", { name: shownName(one.person) }))
+      return $.set(toast.model).run(...toast.cmds)
+    },
+    ClickedRemoveContact: ($, { personId }) => {
+      const p = personById($.model.store, personId)
+      return p
+        ? $.evolve({
+            ui: (u) => ({
+              ...u,
+              memberCard: null,
+              sheet: Sheet.ConfirmRemoveContact({ personId, name: shownName(p.person) }),
+            }),
+          })
+        : $.model
+    },
+    ConfirmedRemoveContact: ($) => {
+      const s = $.model.ui.sheet
+      return s?._tag === "ConfirmRemoveContact"
+        ? $.evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(
+            C.RemoveContact.make({ personId: s.personId, name: s.name }),
+          )
+        : $.model
+    },
+    RemovedContact: ($, { personId, name }) => {
+      const toast = withToast(
+        { ...$.model, store: dropContact($.model.store, personId) },
+        t("contacts.removed", { name }),
+      )
+      return $.set(toast.model).run(...toast.cmds)
+    },
+    ClickedBlock: ($, { personId, block }) => {
+      const p = personById($.model.store, personId)
+      return p
+        ? $.evolve({
+            ui: (u) => ({
+              ...u,
+              memberCard: null,
+              sheet: Sheet.ConfirmBlock({ personId, name: shownName(p.person), block }),
+            }),
+          })
+        : $.model
+    },
+    ConfirmedBlock: ($) => {
+      const s = $.model.ui.sheet
+      if (s?._tag !== "ConfirmBlock") return $.model
+      return $.evolve({ ui: (u) => ({ ...u, sheet: null }) }).run(
+        s.block
+          ? C.Block.make({ personIds: [s.personId], name: s.name })
+          : C.Unblock.make({ personId: s.personId, name: s.name }),
+      )
+    },
+    Blocked: ($, { people, name }) => {
+      const model = { ...$.model, store: loadBlocked($.model.store, people, true) }
+      if (name === null) return $.set(model)
+      const toast = withToast(model, t("blocked.blocked", { name }))
+      return $.set(toast.model).run(...toast.cmds)
+    },
+    Unblocked: ($, { personId, name }) => {
+      const toast = withToast(
+        { ...$.model, store: removeBlocked($.model.store, personId) },
+        t("blocked.unblocked", { name }),
+      )
+      return $.set(toast.model).run(...toast.cmds)
+    },
+    LoadedBlocked: ($, { people }) => $.evolve({ store: (s) => loadBlocked(s, people, true) }),
+    PickedPrivacyBase: ($, { key, base }) => {
+      const rule = { ...privacyRule($.model.store, key), base }
+      return $.evolve({ store: (s) => setPrivacy(s, { ...s.privacy, [key]: rule }) }).run(
+        C.SetPrivacy.make({ key, rule }),
+      )
+    },
+    ClickedRemoveException: ($, { key, list, personId }) => {
+      const rule = withoutException(privacyRule($.model.store, key), list, personId)
+      return $.evolve({ store: (s) => setPrivacy(s, { ...s.privacy, [key]: rule }) }).run(
+        C.SetPrivacy.make({ key, rule }),
+      )
+    },
+    ToggledReadReceipts: ($) => {
+      const on = !$.model.store.privacy.readReceipts
+      return $.evolve({ store: (s) => setPrivacy(s, { ...s.privacy, readReceipts: on }) }).run(
+        C.SetReadReceipts.make({ on }),
+      )
+    },
+    SavedPrivacy: ($, { settings }) => $.evolve({ store: (s) => setPrivacy(s, settings) }),
+    ClickedPickPeople: ($, { target, key }) =>
+      $.evolve({
+        ui: (u) => ({ ...u, sheet: Sheet.PickPeople({ target, key, query: "", picked: [], found: [] }) }),
+      }),
+    ChangedPickerQuery: ($, { value }) => {
+      const s = $.model.ui.sheet
+      if (s?._tag !== "PickPeople") return $.model
+      const next = $.evolve({ ui: (u) => ({ ...u, sheet: { ...s, query: value } }) })
+      return value.trim().length >= 2 ? next.run(C.SearchPickerPeople.make({ query: value.trim() })) : next
+    },
+    FoundPickerPeople: ($, { query, people }) => {
+      const s = $.model.ui.sheet
+      return s?._tag === "PickPeople" && s.query.trim() === query
+        ? $.evolve({ ui: (u) => ({ ...u, sheet: { ...s, found: people } }) })
+        : $.model
+    },
+    ToggledPickedPerson: ($, { personId }) => {
+      const s = $.model.ui.sheet
+      if (s?._tag !== "PickPeople") return $.model
+      const picked = s.picked.includes(personId) ? s.picked.filter((x) => x !== personId) : [...s.picked, personId]
+      return $.evolve({ ui: (u) => ({ ...u, sheet: { ...s, picked } }) })
+    },
+    SubmittedPicker: ($) => {
+      const s = $.model.ui.sheet
+      if (s?._tag !== "PickPeople" || s.picked.length === 0) return $.model
+      const closed = $.evolve({ ui: (u) => ({ ...u, sheet: null }) })
+      switch (s.target) {
+        case "contact":
+          return closed.run(C.AddContacts.make({ personIds: s.picked }))
+        case "block": {
+          const one = s.picked.length === 1 ? personById($.model.store, s.picked[0]!) : null
+          const found = s.found.find((p) => p.person.id === s.picked[0])
+          const who = one ?? (s.picked.length === 1 ? found : null)
+          return closed.run(C.Block.make({ personIds: s.picked, name: who ? shownName(who.person) : null }))
+        }
+        default: {
+          if (!s.key) return closed
+          const rule = withExceptions(privacyRule($.model.store, s.key), s.target, s.picked)
+          const key = s.key
+          return closed
+            .evolve({ store: (st) => setPrivacy(st, { ...st.privacy, [key]: rule }) })
+            .run(C.SetPrivacy.make({ key, rule }))
+        }
+      }
+    },
+    ToggledBlockedMessage: ($, { messageId }) =>
+      $.evolve({
+        ui: (u) => ({
+          ...u,
+          shownBlocked: u.shownBlocked.includes(messageId)
+            ? u.shownBlocked.filter((x) => x !== messageId)
+            : [...u.shownBlocked, messageId],
+        }),
+      }),
+    ClickedToastInvite: ($, { groupId }) =>
+      $.evolve({ ui: (u) => ({ ...u, toast: null, sheet: Sheet.AddMembers({ groupId, invite: null }) }) }).run(
+        C.CreateInvite.make({ groupId }),
+      ),
+    OpenedGroup: ($, { groupId, skipped }) =>
+      $.set(
+        skipped
+          ? withInviteToast(done($.model, Busy.createGroup, Busy.join), t("group.skipped", { count: skipped }), groupId)
+          : done($.model, Busy.createGroup, Busy.join),
+      )
         .evolve({
           ui: (u) => ({
             ...u,
@@ -2732,11 +3486,32 @@ export const App = Html.component({
           handle: b.handle,
           displayName: b.displayName.trim(),
           replyIn: b.replyIn,
+          chatMode: b.chatMode,
+          soul: b.soul,
+          instructions: b.instructions,
           runtimeMode: b.runtimeMode,
           model: b.model,
         }),
       )
       return $.set(r.model).run(...r.cmds)
+    },
+    PickedBotTemplate: ($, { template }) => {
+      const tpl = BOT_TEMPLATES.find((x) => x.id === template)
+      return $.evolve({
+        ui: (u) => ({
+          ...u,
+          bot: tpl
+            ? {
+                ...u.bot,
+                template: tpl.id,
+                soul: tpl.soul,
+                instructions: tpl.instructions,
+                runtimeMode: tpl.runtimeMode,
+                chatMode: tpl.chatMode,
+              }
+            : { ...u.bot, template: "" },
+        }),
+      })
     },
 
     // ---- join -----------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 // Port of the bodies in apps/web/src/features/group/sheets.ts (SheetHost frames them): Add people or Bots, Add room,
 // Room settings, Delete room, Remove member, Section settings, Revoke a computer, and a photo full size.
-import { botDot, isRoomName, roomNameInput } from "@nawah/client"
+import { botDot, can, isRoomName, roomNameInput } from "@nawah/client"
 import { One } from "one"
 import { useEffect, useState } from "react"
 import { groupHref, joinHref, navigate, roomHref, useAppRoute } from "../../app/nav.ts"
@@ -11,6 +11,8 @@ import { Button, Icon, Select, useToast } from "../../ui/index.ts"
 import { BotAvatar, usePhotoByKey } from "../shell/avatars.tsx"
 import { reloadGroup } from "./data.ts"
 import { RoomIconPicker } from "./header.tsx"
+import { ScopeTabs } from "./roles/PermissionsTab.tsx"
+import { noPrivate, PrivatePicker } from "./roles/PrivatePicker.tsx"
 import { appOrigin } from "./origin.ts"
 import { SettingsGroup, SettingsRow } from "../settings/parts.tsx"
 
@@ -65,7 +67,11 @@ export const AddMembers = ({ s }: { s: Of<"AddMembers"> }) => {
   const { store } = useSessionState()
   const toast = useToast()
   const [code, setCode] = useState<string | null>(null)
+  const perms = store.groups[s.groupId]?.myPermissions ?? []
+  const invites = can(perms, "CreateInvites")
+  const bots = can(perms, "AddBots")
   useEffect(() => {
+    if (!invites) return
     let live = true
     session
       .call("groups.createInvite", { groupId: s.groupId as never, expiresInMs: 7 * 86_400_000, maxUses: null })
@@ -87,45 +93,51 @@ export const AddMembers = ({ s }: { s: Of<"AddMembers"> }) => {
     )
   return (
     <div className="flex flex-col gap-4 px-3 pt-3 pb-5">
-      <section aria-label={t("group.invite")}>
-        <h3 className="px-3 pb-1 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">
-          {t("group.invite")}
-        </h3>
-        <div className="rounded-lg bg-[var(--surface)] p-3">
-          <p className="text-sm text-[var(--ink-2)]">{t("invite.anyone")}</p>
-          {code ? (
-            <CommandBox text={`${appOrigin()}${joinHref(code)}`} label={t("me.connectorCommand")} />
-          ) : (
-            <p role="status" className="mt-3 text-sm text-[var(--muted)]">
-              {t("invite.making")}
-            </p>
-          )}
-        </div>
-      </section>
-      <SettingsGroup title={t("group.addBot")}>
-        {store.bots.length === 0 ? <li className="px-3 py-2 text-sm text-[var(--muted)]">{t("addBot.none")}</li> : null}
-        {store.bots.map((b) => (
-          <SettingsRow
-            key={b.bot.id}
-            ariaLabel={b.bot.displayName}
-            lead={<BotAvatar bot={b.bot} size={36} dot={botDot(store, b)} />}
-            label={
-              <span dir="auto" className="font-medium">
-                {b.bot.displayName}
-              </span>
-            }
-            trailing={
-              members.has(b.bot.id) ? (
-                <span className="text-sm text-[var(--muted)]">{t("addBot.here")}</span>
-              ) : (
-                <Button variant="primary" className="h-8" onClick={() => void add(b.bot.id, b.bot.displayName)}>
-                  {t("common.add")}
-                </Button>
-              )
-            }
-          />
-        ))}
-      </SettingsGroup>
+      {invites ? (
+        <section aria-label={t("group.invite")}>
+          <h3 className="px-3 pb-1 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">
+            {t("group.invite")}
+          </h3>
+          <div className="rounded-lg bg-[var(--surface)] p-3">
+            <p className="text-sm text-[var(--ink-2)]">{t("invite.anyone")}</p>
+            {code ? (
+              <CommandBox text={`${appOrigin()}${joinHref(code)}`} label={t("me.connectorCommand")} />
+            ) : (
+              <p role="status" className="mt-3 text-sm text-[var(--muted)]">
+                {t("invite.making")}
+              </p>
+            )}
+          </div>
+        </section>
+      ) : null}
+      {bots ? (
+        <SettingsGroup title={t("group.addBot")}>
+          {store.bots.length === 0 ? (
+            <li className="px-3 py-2 text-sm text-[var(--muted)]">{t("addBot.none")}</li>
+          ) : null}
+          {store.bots.map((b) => (
+            <SettingsRow
+              key={b.bot.id}
+              ariaLabel={b.bot.displayName}
+              lead={<BotAvatar bot={b.bot} size={36} dot={botDot(store, b)} />}
+              label={
+                <span dir="auto" className="font-medium">
+                  {b.bot.displayName}
+                </span>
+              }
+              trailing={
+                members.has(b.bot.id) ? (
+                  <span className="text-sm text-[var(--muted)]">{t("addBot.here")}</span>
+                ) : (
+                  <Button variant="primary" className="h-8" onClick={() => void add(b.bot.id, b.bot.displayName)}>
+                    {t("common.add")}
+                  </Button>
+                )
+              }
+            />
+          ))}
+        </SettingsGroup>
+      ) : null}
     </div>
   )
 }
@@ -155,8 +167,11 @@ const onSubmit = (f: () => void) => (e: { preventDefault: () => void }) => {
 export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
   const session = useSession()
   const toast = useToast()
+  const { store } = useSessionState()
   const [form, setForm] = useState({ name: "", icon: "", sectionId: "" })
+  const [priv, setPriv] = useState(noPrivate)
   const [busy, setBusy] = useState(false)
+  const view = store.groups[s.groupId]
   const submit = () => {
     if (!isRoomName(form.name) || busy) return
     setBusy(true)
@@ -167,6 +182,7 @@ export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
         sectionId: (form.sectionId || null) as never,
         topic: null,
         icon: form.icon || null,
+        ...(priv.on ? { private: { roleIds: priv.roleIds as never, memberIds: priv.memberIds as never } } : {}),
       })
       .then(
         (room) => {
@@ -191,6 +207,7 @@ export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
       </label>
       <RoomIconPicker value={form.icon} pick={(icon) => setForm({ ...form, icon })} />
       <SectionSelect groupId={s.groupId} value={form.sectionId} pick={(sectionId) => setForm({ ...form, sectionId })} />
+      {view ? <PrivatePicker view={view} value={priv} onChange={setPriv} /> : null}
       <Button type="submit" variant="primary" disabled={form.name === "" || busy}>
         {t("group.addRoom")}
       </Button>
@@ -199,6 +216,15 @@ export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
 }
 
 export const RoomSettings = ({ s }: { s: Of<"RoomSettings"> }) => {
+  const { store } = useSessionState()
+  return (
+    <ScopeTabs view={store.groups[s.groupId]} scope={{ kind: "room", id: s.roomId }}>
+      <RoomForm s={s} />
+    </ScopeTabs>
+  )
+}
+
+const RoomForm = ({ s }: { s: Of<"RoomSettings"> }) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
@@ -287,7 +313,7 @@ export const RoomSettings = ({ s }: { s: Of<"RoomSettings"> }) => {
 }
 
 /** A line and Cancel / a red action, like every confirm in the web app. */
-const Confirm = ({
+export const Confirm = ({
   body,
   icon,
   action,
@@ -317,7 +343,7 @@ const Confirm = ({
 )
 
 /** Runs a confirm's call once; closes on success, toasts a failure. */
-const useConfirm = (f: () => Promise<unknown>) => {
+export const useConfirm = (f: () => Promise<unknown>) => {
   const toast = useToast()
   const [busy, setBusy] = useState(false)
   const run = () => {
@@ -383,6 +409,17 @@ export const ConfirmRevoke = ({ s }: { s: Of<"ConfirmRevoke"> }) => {
 }
 
 export const SectionSettings = ({ s }: { s: Of<"SectionSettings"> }) => {
+  const { store } = useSessionState()
+  return s.sectionId === null ? (
+    <SectionForm s={s} />
+  ) : (
+    <ScopeTabs view={store.groups[s.groupId]} scope={{ kind: "section", id: s.sectionId }}>
+      <SectionForm s={s} />
+    </ScopeTabs>
+  )
+}
+
+const SectionForm = ({ s }: { s: Of<"SectionSettings"> }) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()

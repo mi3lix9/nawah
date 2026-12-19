@@ -37,6 +37,8 @@ const serverMessage = (body: string): Message => ({
   conversationId: conv as never,
   seq: 1,
   authorId: "p_ali" as never,
+  forwardedFromName: null,
+  deciderId: null,
   kind: "text",
   body,
   threadRootId: null,

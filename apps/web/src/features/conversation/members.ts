@@ -1,6 +1,6 @@
 // A Room's "who's here" panel: people by role and presence, Bots with their run state, a profile card per member.
 import type { BotWithStatus, GroupRole, PersonWithStatus, Presence } from "@nawah/contracts"
-import { sameId } from "@nawah/client"
+import { canActOn, hoistedBlocks, personById, rolesOf, sameId, shownName, statusWords } from "@nawah/client"
 import { BotBadge, Button, ContextMenu, type ContextMenuItem, Icon, IconButton, StatusDot } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -12,7 +12,6 @@ import {
   listShownWidth,
   openConversationId,
   presenceOf,
-  presenceWords,
   roomsWidth,
 } from "../../app/select.ts"
 import { BotAvatar, PersonAvatar } from "../group/photo.ts"
@@ -29,7 +28,9 @@ export type MemberRow =
   | { readonly kind: "bot"; readonly b: BotWithStatus }
 
 export interface MemberSection {
-  readonly key: "admins" | "online" | "away" | "offline" | "bots"
+  readonly key: "admins" | "online" | "away" | "offline" | "bots" | `role:${string}`
+  /** A hoisted role's block: its name (the other keys have their own words). */
+  readonly title?: string
   readonly rows: ReadonlyArray<MemberRow>
 }
 
@@ -63,11 +64,29 @@ export const memberSections = (model: Model, conversationId: string): ReadonlyAr
       role: roleOf(p.person.id),
       presence: presenceOf(model.store, p),
     }))
-    .sort((a, b) => byName(a.p.person.displayName, b.p.person.displayName))
-  const admins = people.filter((r) => r.presence !== "offline" && r.role !== "member")
-  const rest = people.filter((r) => !admins.includes(r))
+    .sort((a, b) => byName(shownName(a.p.person), shownName(b.p.person)))
+  // Roles shown separately get their own blocks (Discord); without any, owner and admins who are here lead.
+  const groupId = view.conversation.groupId
+  const hoisted = groupId
+    ? hoistedBlocks(
+        rolesOf(model.store, groupId),
+        people
+          .filter((r) => r.presence !== "offline")
+          .map((r) => ({ row: r, roleIds: roles.find((m) => sameId(m.memberId, r.p.person.id))?.roleIds ?? [] })),
+      ).blocks
+    : []
+  const lead: Array<MemberSection> =
+    hoisted.length > 0
+      ? hoisted.map((b) => ({
+          key: `role:${b.role.id}` as const,
+          title: b.role.name,
+          rows: b.members.map((m) => m.row),
+        }))
+      : [{ key: "admins", rows: people.filter((r) => r.presence !== "offline" && r.role !== "member") }]
+  const placed = new Set<MemberRow>(lead.flatMap((x) => x.rows))
+  const rest = people.filter((r) => !placed.has(r))
   const sections: Array<MemberSection> = [
-    { key: "admins", rows: admins },
+    ...lead,
     { key: "online", rows: rest.filter((r) => r.presence === "online" || r.presence === "dnd") },
     { key: "away", rows: rest.filter((r) => r.presence === "away") },
     { key: "offline", rows: rest.filter((r) => r.presence === "offline") },
@@ -95,8 +114,8 @@ export const membersShown = (model: Model): "docked" | "over" | null => {
   return model.ui.membersPeek ? "over" : null
 }
 
-const sectionTitle = (key: MemberSection["key"], count: number) =>
-  `${t(`members.${key}` as const)} — ${count.toLocaleString()}`
+const sectionWord = (s: MemberSection) => s.title ?? t(`members.${s.key as "admins"}` as const)
+const sectionTitle = (s: MemberSection) => `${sectionWord(s)} — ${s.rows.length.toLocaleString()}`
 
 /** The top bar's toggle, with the head count so it says something before it's opened. */
 export const MembersButton = (h: H, model: Model) => {
@@ -124,7 +143,7 @@ const Row = (h: H, model: Model, row: MemberRow, over: boolean) => {
   const id = row.kind === "person" ? row.p.person.id : row.b.bot.id
   const open = model.ui.memberCard?.id === id && model.ui.memberCard.x === undefined
   const dim = row.kind === "person" ? row.presence === "offline" : botDot(model.store, row.b) === "off"
-  const name = row.kind === "person" ? row.p.person.displayName : row.b.bot.displayName
+  const name = row.kind === "person" ? shownName(row.p.person) : row.b.bot.displayName
   const custom = row.kind === "person" ? customOf(model.store, row.p) : null
   const sub =
     row.kind === "bot"
@@ -208,13 +227,9 @@ const Row = (h: H, model: Model, row: MemberRow, over: boolean) => {
   })
 }
 
-/** The server's rule: admins remove members, only the owner removes an admin, nobody removes the owner or themselves. */
-export const canRemoveMember = (model: Model, groupId: string, memberId: string) => {
-  const view = model.store.groups[groupId]
-  if (!view || view.me.role === "member" || sameId(memberId, model.store.me?.person.id)) return false
-  const role = view.members.find((m) => sameId(m.memberId, memberId))?.role
-  return role === "member" || (role === "admin" && view.me.role === "owner")
-}
+/** RemoveMembers, and their top role below mine; never the owner or me (server: GroupService). */
+export const canRemoveMember = (model: Model, groupId: string, memberId: string) =>
+  canActOn(model.store, groupId, memberId, "RemoveMembers")
 
 /** "Message": a chat with a person who isn't me, or with a Bot I own; null otherwise. */
 const messageOf = (model: Model, row: MemberRow) => {
@@ -231,7 +246,7 @@ const messageOf = (model: Model, row: MemberRow) => {
 const Card = (h: H, model: Model, row: MemberRow, over: boolean) => {
   const at = model.ui.memberCard
   const hover = at?.x !== undefined
-  const name = row.kind === "person" ? row.p.person.displayName : row.b.bot.displayName
+  const name = row.kind === "person" ? shownName(row.p.person) : row.b.bot.displayName
   const person = row.kind === "person" ? row.p : null
   const bot = row.kind === "bot" ? row.b : null
   const custom = person ? customOf(model.store, person) : null
@@ -291,7 +306,7 @@ const Card = (h: H, model: Model, row: MemberRow, over: boolean) => {
             .children(
               StatusDot(h, dot, 8),
               person
-                ? presenceWords(presenceOf(model.store, person))
+                ? statusWords(model.store, person, Date.now())
                 : botStateWords(dot, (model.store.botStatus[bot!.bot.id] ?? bot!.status).detail),
             ),
           custom
@@ -343,11 +358,11 @@ export const MembersPanel = (h: H, model: Model) => {
           .children(
             sections.map((s) =>
               h.section
-                .attr("aria-label", t(`members.${s.key}` as const))
+                .attr("aria-label", sectionWord(s))
                 .children(
                   h.h3
                     .class("px-2 pt-4 pb-1 text-[11px] font-semibold tracking-wide text-[var(--muted)] uppercase")
-                    .children(sectionTitle(s.key, s.rows.length)),
+                    .children(sectionTitle(s)),
                   h.ul.children(s.rows.map((r) => Row(h, model, r, over))),
                 ),
             ),
@@ -372,7 +387,10 @@ export const memberRow = (model: Model, id: string): MemberRow | null => {
     if (b) return { kind: "bot", b }
   }
   const b = model.store.bots.find((m) => sameId(m.bot.id, id))
-  return b ? { kind: "bot", b } : null
+  if (b) return { kind: "bot", b }
+  // Someone from my Contacts or Blocked people, with no conversation loaded.
+  const p = personById(model.store, id)
+  return p ? { kind: "person", p, role: "member", presence: presenceOf(model.store, p) } : null
 }
 
 /** A Room message sender's card, shown while the pointer rests on their photo or name. */

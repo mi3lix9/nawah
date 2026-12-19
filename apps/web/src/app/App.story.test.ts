@@ -1,4 +1,4 @@
-import { MAX_BODY } from "@nawah/contracts"
+import { DEFAULT_PRIVACY, MAX_BODY } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { Story } from "effect/ui/testing"
@@ -9,6 +9,7 @@ import * as C from "./commands.ts"
 import { Message } from "./messages.ts"
 import { initialModel, type Model } from "./model.ts"
 import { AppRoute } from "./route.ts"
+import { permitted } from "./permissions.testing.ts"
 
 const props = {
   route: AppRoute.Home(),
@@ -511,7 +512,7 @@ describe("new members (QA: tabs said Someone with a stale count)", () => {
     } as never
     const s = signedIn(AppRoute.Home(), (m) => ({
       ...m,
-      store: { ...m.store, groups: { g_1: group }, conversations: { c_room: roomView("c_room") } },
+      store: { ...m.store, groups: permitted({ g_1: group }), conversations: { c_room: roomView("c_room") } },
     }))
     const member = { groupId: "g_1", memberId: "p_new", role: "member", joinedAt: 1 } as never
     s.send(Message.ReceivedEvent({ event: { _tag: "MemberChanged", member, removed: false } }))
@@ -585,7 +586,7 @@ const familyView = (role: "owner" | "admin" | "member", photoUpdatedAt: number |
   }) as never
 const inFamily =
   (role: "owner" | "admin" | "member", photoUpdatedAt: number | null = null) =>
-  (m: Model): Model => ({ ...m, store: { ...m.store, groups: { g_1: familyView(role, photoUpdatedAt) } } })
+  (m: Model): Model => ({ ...m, store: { ...m.store, groups: permitted({ g_1: familyView(role, photoUpdatedAt) }) } })
 const settingsOpen = (m: Model): Model => ({
   ...m,
   ui: { ...m.ui, sheet: { _tag: "GroupSettings", groupId: "g_1", name: "Family", members: null, error: null } },
@@ -609,12 +610,12 @@ describe("deleting rooms and Sections", () => {
       ...m,
       store: {
         ...m.store,
-        groups: {
+        groups: permitted({
           g_1: {
             ...(familyView(role) as object),
             rooms: [1, 2].map((n) => ({ room: room(n), unread: false, mentioned: false })),
           } as never,
-        },
+        }),
       },
     })
 
@@ -640,7 +641,12 @@ describe("deleting rooms and Sections", () => {
         } as never,
       }),
     )
-    assert.strictEqual(s.pending.length, 1)
+    // To the Group, and `groups.get` again: roles and overwrites move my permissions without saying so.
+    assert.strictEqual(s.pending.length, 2)
+    assert.include(
+      s.pending.map((p) => p.command.name),
+      "OpenGroup",
+    )
   })
 
   it("a member can't open Delete room", () => {
@@ -719,7 +725,9 @@ describe("New Group (no more group chats)", () => {
 describe("Group settings", () => {
   it("Settings opens the popup with the name and loads members", () => {
     const s = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), inFamily("admin"))
-    s.send(Message.ClickedGroupSettings({ groupId: "g_1" })).expectExact(C.LoadMembers)
+    s.send(Message.ClickedGroupSettings({ groupId: "g_1" }))
+      .expectExact(C.LoadMembers, C.LoadRoles)
+      .resolve(C.LoadRoles, Message.LoadedRoles({ groupId: "g_1", roles: [] }))
     assert.deepStrictEqual(s.model.ui.sheet, {
       _tag: "GroupSettings",
       groupId: "g_1",
@@ -824,16 +832,18 @@ describe("Group settings", () => {
 
   it("Group settings loads the photos of members no open room names", () => {
     const s = signedIn(AppRoute.Group({ params: { groupId: "g_1" } }), inFamily("admin"))
-    s.send(Message.ClickedGroupSettings({ groupId: "g_1" })).resolve(
-      C.LoadMembers,
-      Message.LoadedMembers({
-        groupId: "g_1",
-        members: {
-          people: [{ person: { id: "p_sara", displayName: "Sara", photoUpdatedAt: T0 }, status: {} }],
-          bots: [],
-        } as never,
-      }),
-    )
+    s.send(Message.ClickedGroupSettings({ groupId: "g_1" }))
+      .resolve(C.LoadRoles, Message.LoadedRoles({ groupId: "g_1", roles: [] }))
+      .resolve(
+        C.LoadMembers,
+        Message.LoadedMembers({
+          groupId: "g_1",
+          members: {
+            people: [{ person: { id: "p_sara", displayName: "Sara", photoUpdatedAt: T0 }, status: {} }],
+            bots: [],
+          } as never,
+        }),
+      )
     s.expectExact(C.LoadPhoto).keepPending(C.LoadPhoto)
     assert.deepStrictEqual(s.pending[0]?.command.args, { id: "p_sara", group: false, key: `p_sara:${T0}` })
   })
@@ -891,7 +901,7 @@ describe("thread panel width", () => {
       route: AppRoute.Room({ params: { groupId: "g_1", roomId: "r_1" } }),
       store: {
         ...initialModel(props).store,
-        groups: { g_1: { ...(familyView("member") as object), rooms: [room(1), room(2)] } as never },
+        groups: permitted({ g_1: { ...(familyView("member") as object), rooms: [room(1), room(2)] } as never }),
       },
     })
     // At the cap a nudge moves nothing and saves nothing; the panel shows 320.
@@ -923,7 +933,7 @@ describe("thread panel width", () => {
       route: AppRoute.Room({ params: { groupId: "g_1", roomId: "r_1" } }),
       store: {
         ...initialModel(props).store,
-        groups: { g_1: { ...(familyView("member") as object), rooms: [room(1), room(2)] } as never },
+        groups: permitted({ g_1: { ...(familyView("member") as object), rooms: [room(1), room(2)] } as never }),
       },
     })
     s.send(Message.NudgedThreadEdge({ by: -4 }))
@@ -960,7 +970,16 @@ const names = (s: { pending: ReadonlyArray<{ command: { name: string } }> }, nam
 
 describe("preload and delivered (WhatsApp-style)", () => {
   const boot = (home: ReadonlyArray<never>) =>
-    Message.Bootstrapped({ me, home, approvals: [], inbox: [], bots: [], connectors: [] })
+    Message.Bootstrapped({
+      me,
+      home,
+      approvals: [],
+      inbox: [],
+      bots: [],
+      connectors: [],
+      privacy: DEFAULT_PRIVACY,
+      blocked: [],
+    })
   const args = (s: { pending: ReadonlyArray<{ command: { name: string } }> }, name: string) =>
     names(s, name).map((p) => (p.command as never as { args: { conversationId: string } }).args.conversationId)
 
@@ -1161,17 +1180,60 @@ describe("removing a member", () => {
         ...withMe(m),
         store: {
           ...withMe(m).store,
-          groups: {
+          // Roles decide now: the owner is `ownerId`, admins hold the Admin role (position 1).
+          groups: permitted({
             g_1: {
               ...(familyView(myRole) as object),
+              group: {
+                ...(familyView(myRole) as { group: object }).group,
+                ownerId: myRole === "owner" ? "p_me" : "p_own",
+              },
               members: [
-                { groupId: "g_1", memberId: "p_me", role: myRole, joinedAt: 0 },
-                { groupId: "g_1", memberId: "p_bob", role: "member", joinedAt: 0 },
-                { groupId: "g_1", memberId: "p_adm", role: "admin", joinedAt: 0 },
-                { groupId: "g_1", memberId: "p_own", role: "owner", joinedAt: 0 },
+                {
+                  groupId: "g_1",
+                  memberId: "p_me",
+                  role: myRole,
+                  joinedAt: 0,
+                  roleIds: myRole === "admin" ? ["ro_admin"] : [],
+                },
+                { groupId: "g_1", memberId: "p_bob", role: "member", joinedAt: 0, roleIds: [] },
+                { groupId: "g_1", memberId: "p_adm", role: "admin", joinedAt: 0, roleIds: ["ro_admin"] },
+                { groupId: "g_1", memberId: "p_own", role: "owner", joinedAt: 0, roleIds: [] },
               ],
-              me: { groupId: "g_1", memberId: "p_me", role: myRole, joinedAt: 0 },
+              me: {
+                groupId: "g_1",
+                memberId: "p_me",
+                role: myRole,
+                joinedAt: 0,
+                roleIds: myRole === "admin" ? ["ro_admin"] : [],
+              },
             } as never,
+          }),
+          roles: {
+            g_1: [
+              {
+                id: "ro_every",
+                groupId: "g_1",
+                name: "@everyone",
+                color: null,
+                position: 0,
+                permissions: [],
+                mentionable: false,
+                hoist: false,
+                everyone: true,
+              },
+              {
+                id: "ro_admin",
+                groupId: "g_1",
+                name: "Admin",
+                color: null,
+                position: 1,
+                permissions: ["Administrator"],
+                mentionable: false,
+                hoist: false,
+                everyone: false,
+              },
+            ] as never,
           },
           conversations: { c_room: { ...roomView("c_room"), members: { people, bots: [], guests: [] } } as never },
         },
@@ -1313,7 +1375,7 @@ describe("room and section editors", () => {
     ...m,
     store: {
       ...m.store,
-      groups: {
+      groups: permitted({
         g1: {
           group: { id: "g1", name: "Team", ownerId: "p_o", photoUpdatedAt: null, createdAt: 0 },
           sections: [{ id: "s1", groupId: "g1", name: "Crew", position: 1 }],
@@ -1337,7 +1399,7 @@ describe("room and section editors", () => {
           members: [],
           me: { groupId: "g1", memberId: "p_me", role, joinedAt: 0 },
         } as never,
-      },
+      }),
     },
   })
 
@@ -1383,7 +1445,8 @@ describe("room and section editors", () => {
 
     const g = signedIn(AppRoute.Home(), withGroup("admin"))
     g.send(Message.ClickedGroupSettings({ groupId: "g1" }))
-      .expectExact(C.LoadMembers)
+      .expectExact(C.LoadMembers, C.LoadRoles)
+      .resolve(C.LoadRoles, Message.LoadedRoles({ groupId: "g1", roles: [] }))
       .resolve(C.LoadMembers, Message.Ignored())
     g.send(Message.ClickedRoomSettings({ roomId: "r1" }))
     assert.isTrue(fromGroup(g))

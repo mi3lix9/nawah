@@ -1,8 +1,13 @@
 // The message list and composer of a conversation or a thread. The Room screen renders
 // `ConversationBody` too, under its own header.
+import { myRunnerOf } from "@nawah/client"
+import { BotChatRunner } from "../bot/access.tsx"
 import {
+  blockedPartner,
+  shownName,
   approvalClosed,
   canDeleteAll,
+  canIn,
   copyText,
   dayLabel,
   directory,
@@ -55,6 +60,7 @@ import { toast } from "../../components/toast.tsx"
 import { Avatar, Icon } from "../../components/ui.tsx"
 import { t } from "../../i18n/index.ts"
 import { useColors } from "../../theme.ts"
+import { askUnblock } from "../privacy/ask.ts"
 import { type Editing, Composer } from "./composer.tsx"
 import { threadHref, useActions, useConversation, useThread } from "./hooks.ts"
 import { forwardRequest, selectionStore, usePending, useSelection } from "./local.ts"
@@ -333,6 +339,12 @@ const ActionsSheet = (p: {
       </Sheet>
     )
   }
+  // Room permissions: deleting others' messages, reacting, starting a Thread, replying.
+  const conv = m?.conversationId ?? ""
+  const mod = m !== null && canIn(store, conv, "ManageMessages")
+  const reactOk = m !== null && canIn(store, conv, "React")
+  const threadOk = m !== null && canIn(store, conv, m.replyCount > 0 ? "SendInThreads" : "CreateThreads")
+  const replyOk = m !== null && canIn(store, conv, p.inThread ? "SendInThreads" : "SendMessages")
   return (
     <Sheet open={m !== null} onClose={p.onClose}>
       <View accessibilityLabel={t("body.actions")} style={[s.sheet, { width }]}>
@@ -343,21 +355,23 @@ const ActionsSheet = (p: {
             onPress={() => receipts && receipts.length > 0 && setReaders(true)}
           />
         ) : null}
-        <Animated.View entering={m ? ZoomIn.duration(180) : undefined} style={s.quick}>
-          {QUICK.map((e) => (
-            <Pressable
-              key={e}
-              accessibilityRole="button"
-              accessibilityLabel={t("body.react", { emoji: e })}
-              onPress={act(() => m && void actions.react(m.id, e, true))}
-              style={({ pressed }) => [s.quickButton, { backgroundColor: pressed ? c.hover : c.surface }]}
-            >
-              <Text style={s.quickEmoji}>{e}</Text>
-            </Pressable>
-          ))}
-        </Animated.View>
-        <SheetItem icon="reply" label={t("body.reply")} onPress={act(() => m && p.onReply(m))} />
-        {p.inThread ? null : (
+        {reactOk ? (
+          <Animated.View entering={m ? ZoomIn.duration(180) : undefined} style={s.quick}>
+            {QUICK.map((e) => (
+              <Pressable
+                key={e}
+                accessibilityRole="button"
+                accessibilityLabel={t("body.react", { emoji: e })}
+                onPress={act(() => m && void actions.react(m.id, e, true))}
+                style={({ pressed }) => [s.quickButton, { backgroundColor: pressed ? c.hover : c.surface }]}
+              >
+                <Text style={s.quickEmoji}>{e}</Text>
+              </Pressable>
+            ))}
+          </Animated.View>
+        ) : null}
+        {replyOk ? <SheetItem icon="reply" label={t("body.reply")} onPress={act(() => m && p.onReply(m))} /> : null}
+        {p.inThread || !threadOk ? null : (
           <SheetItem
             icon="thread"
             label={t("body.replyInThread")}
@@ -373,7 +387,7 @@ const ActionsSheet = (p: {
         {mine && m.kind === "text" ? (
           <SheetItem icon="edit" label={t("body.edit")} onPress={act(() => p.onEdit(m))} />
         ) : null}
-        {mine ? (
+        {mine || mod ? (
           <SheetItem icon="trash" label={t("body.delete")} danger onPress={act(() => void actions.remove(m.id))} />
         ) : null}
       </View>
@@ -550,6 +564,35 @@ const Floating = ({ children, onHeight }: { children: ReactNode; onHeight: (h: n
   </View>
 )
 
+/** In a Chat with someone I blocked, the composer gives way to this (web BlockedBar, Telegram). */
+const BlockedBar = ({ personId, name }: { personId: string; name: string }) => {
+  const c = useColors()
+  const session = useSession()
+  return (
+    <View style={[bar.box, { backgroundColor: c.bg, borderColor: c.rule }]}>
+      <Text style={[bar.text, { color: c.muted }]}>{t("blocked.you")}</Text>
+      <Pressable accessibilityRole="button" hitSlop={8} onPress={() => askUnblock(session, personId, name)}>
+        <Text style={[bar.text, bar.action, { color: c.accent }]}>{t("blocked.unblock")}</Text>
+      </Pressable>
+    </View>
+  )
+}
+
+const bar = StyleSheet.create({
+  box: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+    margin: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  text: { fontSize: 14 },
+  action: { fontWeight: "600" },
+})
 export const NotFound = () => {
   const c = useColors()
   return (
@@ -580,7 +623,8 @@ export const Loading = () => {
 export const NeedsYouStrip = ({ bot }: { bot: BotWithStatus }) => {
   const c = useColors()
   const { store } = useSessionState()
-  if (!sameId(bot.bot.ownerId, store.me?.person.id)) return null
+  // The owner, or someone running it on their own computer: their turns' approvals are theirs.
+  if (!sameId(bot.bot.ownerId, store.me?.person.id) && !myRunnerOf(store, bot.bot.id)) return null
   const pending = pendingApprovalsFor(store, bot.bot.id)
   const first = pending[0]
   if (!first) return null
@@ -662,6 +706,7 @@ export const ConversationBody = ({
     now: Date.now(),
   })
   const bot = conv.view.conversation.kind === "bot-chat" ? conv.view.members.bots[0] : undefined
+  const blockedWith = blockedPartner(store, conv.view.conversation.kind, conv.view.members.people)
   const faces = latestReadFaces(store, conversationId)
   return (
     <KeyboardFrame>
@@ -693,6 +738,8 @@ export const ConversationBody = ({
           <SelectionBar where={conversationId} messages={shown.filter((m) => select.selected!.includes(m.id))} />
         ) : !composer ? (
           footer
+        ) : blockedWith ? (
+          <BlockedBar personId={blockedWith.person.id} name={shownName(blockedWith.person)} />
         ) : (
           <>
             <Composer
@@ -720,6 +767,7 @@ export const ConversationBody = ({
           <Floating onHeight={setHeadH}>
             {header}
             {bot ? <NeedsYouStrip bot={bot} /> : null}
+            {bot ? <BotChatRunner bot={bot.bot} /> : null}
           </Floating>
         ) : null}
       </Wallpaper>

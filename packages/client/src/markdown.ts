@@ -14,8 +14,12 @@ export type Inline =
   | { readonly type: "code"; readonly text: string }
   /** Only http:, https: and mailto: hrefs; any other link is rendered as its text. */
   | { readonly type: "link"; readonly href: string; readonly children: ReadonlyArray<Inline> }
-  /** `@handle` outside code (same rule as `findMentionTokens`). The renderer resolves it with `message.mentions`. */
-  | { readonly type: "mention"; readonly handle: string }
+  /**
+   * `@handle` outside code (same rule as `findMentionTokens`). The renderer resolves it with `message.mentions`.
+   * A Group name passed to `parseMarkdown` (`@everyone`, `@room`, a role, spaces included) is one mention too: `handle`
+   * is the name lowercased and `text` the name as written, which the renderer shows.
+   */
+  | { readonly type: "mention"; readonly handle: string; readonly text?: string }
   | { readonly type: "br" }
 
 export type ListItem = { readonly checked: boolean | null; readonly children: ReadonlyArray<Block> }
@@ -74,10 +78,30 @@ const add = (out: Inline[], i: Inline) => {
   else out.push(i)
 }
 
+/** The Group names the body being parsed may mention, longest first (set for one `parseMarkdown` call). */
+let groupNames: ReadonlyArray<string> = []
+
+/** The Group name written at `at` (just after "@"), with the same end rule as `findGroupMentionTokens`. */
+const groupNameAt = (text: string, at: number): string | null => {
+  for (const name of groupNames) {
+    const written = text.slice(at, at + name.length)
+    if (written.toLowerCase() === name.toLowerCase() && !/[\p{L}\p{N}_]/u.test(text[at + name.length] ?? " "))
+      return written
+  }
+  return null
+}
+
 const textWithMentions = (text: string, out: Inline[]) => {
   let from = 0
   for (let at = text.indexOf("@"); at >= 0; at = text.indexOf("@", at + 1)) {
     if (at > 0 && !/[\s(]/.test(text[at - 1]!)) continue
+    const group = groupNameAt(text, at + 1)
+    if (group) {
+      if (at > from) add(out, { type: "text", text: text.slice(from, at) })
+      out.push({ type: "mention", handle: group.toLowerCase(), text: group })
+      from = at + 1 + group.length
+      continue
+    }
     MENTION.lastIndex = at
     const m = MENTION.exec(text)
     if (!m) continue
@@ -183,13 +207,19 @@ const blocks = (tokens: ReadonlyArray<Token>): ReadonlyArray<Block> => {
   return out
 }
 
-/** Parses a message body. Pure; never throws. */
-export const parseMarkdown = (body: string): ReadonlyArray<Block> => {
+/**
+ * Parses a message body. Pure; never throws. `names` are the Group's mentionable names (`everyone`, `room`, role
+ * names, spaces allowed): each `@name` becomes one mention, so a role like "Core team" highlights whole.
+ */
+export const parseMarkdown = (body: string, names: ReadonlyArray<string> = []): ReadonlyArray<Block> => {
   const src = body.replace(/\r\n?/g, "\n")
+  groupNames = [...new Set(names.filter((n) => n !== "" && n !== "@everyone"))].sort((a, b) => b.length - a.length)
   try {
     return blocks(marked.lexer(src, { gfm: true, breaks: true }))
   } catch {
     return src.trim() ? [{ type: "paragraph", children: [{ type: "text", text: src }] }] : []
+  } finally {
+    groupNames = []
   }
 }
 

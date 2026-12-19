@@ -1,14 +1,31 @@
 // In-memory Nawah server for `?fake=1`. Plain mutable state plus timers that
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
+  CAPABILITY_BOT_RECIPES,
+  DEFAULT_LEVEL_CAPS,
+  EVERYONE_DEFAULT,
   findMentionTokens,
+  DEFAULT_PRIVACY,
+  DEFAULT_PRIVACY_RULE,
+  MAX_BLOCKS,
+  MAX_CONTACTS,
+  roundLastSeen,
+  ruleAllows,
+  PERMISSIONS,
   type Answers,
   RECEIPT_TIMES_MS,
   type Approval,
   type ApprovalDecision,
   type ApprovalRule,
   type Bot,
+  type BotActivityItem,
+  type BotGrant,
+  type BotRequest,
+  type BotRunner,
   type BotStatus,
+  type GrantLevel,
+  type GrantSubjectKind,
+  type RequestAnswer,
   type Connector,
   type Content,
   type Conversation,
@@ -31,6 +48,9 @@ import {
   type MessageReceipt,
   type Person,
   type PersonWithStatus,
+  type PrivacyKey,
+  type PrivacyRule,
+  type PrivacySettings,
   type Receipt,
   REPLY_EXCERPT,
   type NewContent,
@@ -48,6 +68,7 @@ import {
   type TurnStep,
 } from "@nawah/contracts"
 import { messageText } from "../html.ts"
+import { FakeRoleBook } from "./roleBook.ts"
 
 /** Branded ids are strings at runtime; the fake builds them freely. */
 const id = <T>(s: string | null) => s as T
@@ -55,6 +76,18 @@ type LocalId = typeof LocalIdSchema.Type
 const uuid = () =>
   "xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx".replace(/x/g, () => Math.floor(Math.random() * 16).toString(16))
 const unique = (ids: ReadonlyArray<string>) => new Set(ids).size === ids.length
+
+/** What a Bot has before its owner changes who may use it: today's behavior. */
+const BOT_ACCESS_DEFAULTS = {
+  useAccess: "members",
+  chatAccess: "owner",
+  levelCaps: DEFAULT_LEVEL_CAPS,
+  paused: false,
+  soul: "",
+  instructions: "",
+  recipeVersion: 0,
+  runsOn: "owner",
+} as const
 
 export class FakeError extends Error {
   constructor(
@@ -118,6 +151,9 @@ export class FakeDb {
   readonly botStatus = new Map<string, BotStatus>()
   readonly approvals = new Map<string, Approval>()
   readonly rules: Array<ApprovalRule> = []
+  readonly grants: Array<BotGrant> = []
+  readonly requests: Array<BotRequest> = []
+  readonly activity: Array<BotActivityItem> = []
   readonly invites = new Map<string, Invite>()
   readonly turns = new Map<string, Turn>()
   /** Uploads by media id; `url` is what an <img> loads (blob:, data: or a remote https image). */
@@ -126,8 +162,25 @@ export class FakeDb {
   private readonly votes = new Map<string, Map<string, Array<LocalId>>>()
   private readonly closedPolls = new Set<string>()
   private readonly marks = new Map<string, Array<TodoMark>>()
+  /** My Contacts: person → my name for them (null: none) and when I added them. One-way, like the server's. */
+  readonly contacts = new Map<string, { name: string | null; createdAt: number }>()
+  /** The people I blocked, person → when, oldest first. */
+  readonly blocked = new Map<string, number>()
+  /** My privacy settings. */
+  myPrivacy: PrivacySettings = DEFAULT_PRIVACY
+  /**
+   * What the simulated people have set (the server holds one row of rules for each person): the rules apply to me, the
+   * only viewer. `theyHaveMe` are the people with me in their Contacts, `blockedMe` those who blocked me.
+   */
+  readonly theirPrivacy = new Map<string, Partial<PrivacySettings>>()
+  readonly theyHaveMe = new Set<string>()
+  readonly blockedMe = new Set<string>()
+  /** When each person was last online (exact; what a viewer who is allowed sees). */
+  readonly lastSeenAt = new Map<string, number>()
   /** Group and person photos, by id. */
   readonly photos = new Map<string, GroupPhoto>()
+  /** Roles, overwrites and bans of every Group (SPEC permissions §A). */
+  readonly roleBook: FakeRoleBook = new FakeRoleBook(this)
   /** My signed-in sessions; the first is this browser. */
   sessions: Array<SessionInfo> = []
   password = "password"
@@ -157,7 +210,7 @@ export class FakeDb {
     return () => this.listeners.delete(f)
   }
 
-  private emit(e: LiveEvent) {
+  emit(e: LiveEvent) {
     if (e._tag === "MessageUpserted") e = { ...e, message: this.read(e.message) }
     for (const f of this.listeners) f(e)
   }
@@ -166,10 +219,48 @@ export class FakeDb {
     return setTimeout(f, ms * this.delay)
   }
 
-  private personWithStatus(personId: string): PersonWithStatus {
+  /** I may see this person's `key` as it is (the server's `Privacy.canSee`, with me as the viewer). */
+  canSee(target: string, key: PrivacyKey): boolean {
+    if (target === this.meId) return true
+    if (this.blockedMe.has(target)) return false
+    // Reciprocity: hiding my last seen from everybody leaves me only rounded times.
+    if (key === "lastSeen" && this.myPrivacy.lastSeen.base === "nobody" && this.myPrivacy.lastSeen.allow.length === 0)
+      return false
+    const rule = this.theirPrivacy.get(target)?.[key] ?? DEFAULT_PRIVACY_RULE
+    return ruleAllows(rule, this.meId, this.theyHaveMe.has(target))
+  }
+
+  /** A status as I may see it: exact for who lets me in, offline and a rounded time for everyone else. */
+  private statusView(personId: string): Status {
+    const raw = this.status.get(personId)!
+    const seen = this.lastSeenAt.get(personId)
+    const online = raw.presence !== "offline"
+    if (this.canSee(personId, "lastSeen"))
+      return { ...raw, lastSeen: !online && seen !== undefined ? { at: seen } : null }
+    return {
+      ...raw,
+      presence: "offline",
+      dnd: false,
+      lastSeen: online
+        ? { approx: "recently" }
+        : seen === undefined
+          ? null
+          : { approx: roundLastSeen(seen, this.now()) },
+    }
+  }
+
+  personWithStatus(personId: string): PersonWithStatus {
     const person = this.people.get(personId)
     if (!person) throw new FakeError("NotFound", `person ${personId}`)
-    return { person, status: this.status.get(personId)! }
+    const contact = this.contacts.get(personId)
+    return {
+      person: {
+        ...person,
+        photoUpdatedAt: this.canSee(personId, "photo") ? person.photoUpdatedAt : null,
+        contact: contact ? { name: contact.name } : null,
+      },
+      status: this.statusView(personId),
+    }
   }
 
   private botWithStatus(botId: string) {
@@ -262,7 +353,7 @@ export class FakeDb {
 
   // ---- messages ------------------------------------------------------------
 
-  private insertMessage(input: {
+  insertMessage(input: {
     conversationId: string
     authorId: string
     body: string
@@ -274,6 +365,7 @@ export class FakeDb {
     streaming?: boolean
     createdAt?: number
     content?: Content | null
+    deciderId?: string | null
   }): Message {
     const list = this.messages.get(input.conversationId) ?? []
     this.messages.set(input.conversationId, list)
@@ -293,6 +385,8 @@ export class FakeDb {
       threadRootId: id(input.threadRootId ?? null),
       alsoSentToRoom: input.alsoSentToRoom ?? false,
       replyTo: null,
+      forwardedFromName: null,
+      deciderId: id(input.deciderId ?? null),
       mentions,
       reactions: [],
       replyCount: 0,
@@ -481,6 +575,7 @@ export class FakeDb {
       conversationId: input.message?.conversationId ?? input.approval?.conversationId ?? null,
       messageId: input.message?.id ?? null,
       approvalId: input.approval?.id ?? null,
+      requestId: null,
       groupId: null,
       preview: (input.message && messageText(input.message).slice(0, 140)) ?? input.approval?.summary ?? "",
       createdAt: this.now(),
@@ -502,6 +597,7 @@ export class FakeDb {
     const first = this.sentByClientId.get(input.clientId)
     if (first) return this.read(first)
     const c = this.conversation(input.conversationId)
+    if (c.kind === "chat" && this.chatBlocked(c.id)) throw new FakeError("Forbidden", "You can't message this person")
     if (input.body === "" && !input.content) throw new FakeError("Invalid", "Write something first")
     const content = input.content ? this.resolve(input.content) : null
     if (input.threadRootId) {
@@ -533,6 +629,12 @@ export class FakeDb {
     return this.read(message)
   }
 
+  /** Either of us blocked the other person of this Chat. */
+  private chatBlocked(conversationId: string) {
+    const other = [...(this.participants.get(conversationId)?.keys() ?? [])].find((m) => m !== this.meId)
+    return other !== undefined && (this.blocked.has(other) || this.blockedMe.has(other))
+  }
+
   /** Telegram's Forward: copies into the target's main flow, labelled with the first author unless hidden. */
   forward(input: {
     messageIds: ReadonlyArray<string>
@@ -560,11 +662,24 @@ export class FakeDb {
         // A poll or to-do list is copied fresh: the copy has its own id, so no votes or marks come along.
         content: m.content ?? null,
       })
-      // replace() pushes the labelled copy live; a copy mentions no one (the server's rule).
+      // replace() pushes the labelled copy live; a copy mentions no one (the server's rule). An original author
+      // whose "Forwards" privacy shuts me out is named, but not linked to.
+      const origin = m.forwardedFrom ?? (m.forwardedFromName === null ? m.authorId : null)
+      const unlinked =
+        !input.hideSender &&
+        origin !== null &&
+        origin.startsWith("p_") &&
+        origin !== this.meId &&
+        !this.canSee(origin, "forwards")
       return this.replace({
         ...copy,
         mentions: [],
-        forwardedFrom: input.hideSender ? null : (m.forwardedFrom ?? m.authorId),
+        forwardedFrom: input.hideSender || unlinked ? null : origin,
+        forwardedFromName: unlinked
+          ? (this.people.get(origin)?.displayName ?? null)
+          : input.hideSender || origin !== null
+            ? null
+            : m.forwardedFromName,
       })
     })
     this.forwardedByClientId.set(key, copies)
@@ -752,6 +867,7 @@ export class FakeDb {
       ref: approval.id,
       threadRootId: turn.rootId,
       botTurnId: turn.id,
+      deciderId: this.bots.get(turn.botId)!.ownerId,
     })
     this.emit({ _tag: "ApprovalUpserted", approval })
     this.publish(card)
@@ -860,6 +976,7 @@ export class FakeDb {
       ref: approval.id,
       threadRootId: turn.rootId,
       botTurnId: turn.id,
+      deciderId: this.bots.get(turn.botId)!.ownerId,
     })
     this.emit({ _tag: "ApprovalUpserted", approval })
     this.publish(card)
@@ -1011,7 +1128,7 @@ export class FakeDb {
     }
   }
 
-  private receiptsOf(conversationId: string) {
+  private rawReceiptsOf(conversationId: string) {
     const read = this.participants.get(conversationId)!
     return [...read.keys()]
       .filter((m) => m !== this.meId)
@@ -1022,9 +1139,18 @@ export class FakeDb {
       }))
   }
 
+  /** Reads show only between two people who both have read receipts on; otherwise "delivered" is as far as a check goes. */
+  private readsShown(memberId: string) {
+    return this.myPrivacy.readReceipts && (this.theirPrivacy.get(memberId)?.readReceipts ?? true)
+  }
+
+  private receiptsOf(conversationId: string) {
+    return this.rawReceiptsOf(conversationId).map((r) => (this.readsShown(r.memberId) ? r : { ...r, readSeq: 0 }))
+  }
+
   /** Moves another member's mark up (never down), stamps the messages it newly covers, and tells my sessions. */
   private setMark(conversationId: string, memberId: string, field: "deliveredSeq" | "readSeq", seq: number) {
-    const before = this.receiptsOf(conversationId).find((r) => r.memberId === memberId)
+    const before = this.rawReceiptsOf(conversationId).find((r) => r.memberId === memberId)
     if (!before || before[field] >= seq) return
     const read = this.participants.get(conversationId)!
     if (field === "readSeq") read.set(memberId, seq)
@@ -1067,11 +1193,14 @@ export class FakeDb {
       const t = this.now() - m.createdAt > RECEIPT_TIMES_MS ? null : (this.markTimes.get(m.id)?.get(r.memberId) ?? {})
       const delivered = r.deliveredSeq >= m.seq
       const read = r.readSeq >= m.seq
+      const reads = this.readsShown(r.memberId)
+      const raw = this.rawReceiptsOf(m.conversationId).find((x) => x.memberId === r.memberId)!
+      const shown = reads && read
       return {
         memberId: r.memberId,
-        state: read ? "read" : delivered ? "delivered" : "sent",
-        deliveredAt: delivered && t ? (t.deliveredAt ?? m.createdAt) : null,
-        readAt: read && t ? (t.readAt ?? m.createdAt) : null,
+        state: shown ? "read" : delivered || raw.readSeq >= m.seq ? "delivered" : "sent",
+        deliveredAt: (delivered || raw.readSeq >= m.seq) && t ? (t.deliveredAt ?? m.createdAt) : null,
+        readAt: shown && t ? (t.readAt ?? m.createdAt) : null,
       } as MessageReceipt
     })
   }
@@ -1090,17 +1219,27 @@ export class FakeDb {
     if (!group) throw new FakeError("NotFound", "group")
     const me = this.members.find((m) => m.groupId === groupId && m.memberId === this.meId)
     if (!me) throw new FakeError("Forbidden", "You are not in this Group")
+    const book = this.roleBook
+    // Seeds `@everyone` and Admin (and gives admins the Admin role) before members are read, as the migration did.
+    book.rolesOf(groupId)
+    const myPermissions = book.groupPermissions(groupId, this.meId)
     return {
       group,
       sections: [...this.sections.values()]
         .filter((s) => s.groupId === groupId)
         .sort((a, b) => a.position - b.position),
+      // A room I can't view isn't listed.
       rooms: [...this.rooms.values()]
-        .filter((r) => r.groupId === groupId)
+        .filter((r) => r.groupId === groupId && this.participants.get(r.conversationId)?.has(this.meId))
         .sort((a, b) => a.position - b.position)
-        .map((room) => ({ room, ...this.unreadOf(room.conversationId) })),
+        .map((room) => ({
+          room,
+          ...this.unreadOf(room.conversationId),
+          myPermissions: book.roomPermissions(room, this.meId),
+        })),
       members: this.members.filter((m) => m.groupId === groupId),
       me,
+      myPermissions,
     }
   }
 
@@ -1353,7 +1492,14 @@ export class FakeDb {
   setStatus(custom: Status["custom"], dnd: boolean): Status {
     const status: Status = { ...this.status.get(this.meId)!, custom, dnd, presence: dnd ? "dnd" : "online" }
     this.status.set(this.meId, status)
-    this.emit({ _tag: "PresenceChanged", memberId: id(this.meId), presence: status.presence, dnd, custom })
+    this.emit({
+      _tag: "PresenceChanged",
+      memberId: id(this.meId),
+      presence: status.presence,
+      dnd,
+      custom,
+      lastSeen: null,
+    })
     if (custom?.until !== undefined) {
       const at = custom.until
       setTimeout(
@@ -1402,15 +1548,21 @@ export class FakeDb {
       createdAt: this.now(),
     }
     this.groups.set(group.id, group)
-    this.members.push({ groupId: group.id, memberId: id(this.meId), role: "owner", joinedAt: this.now() })
+    this.members.push({ groupId: group.id, memberId: id(this.meId), role: "owner", joinedAt: this.now(), roleIds: [] })
+    const skipped: Array<PersonWithStatus["person"]["id"]> = []
     for (const p of new Set(memberIds)) {
       this.personWithStatus(p)
-      if (p !== this.meId)
-        this.members.push({ groupId: group.id, memberId: id(p), role: "member", joinedAt: this.now() })
+      if (p === this.meId) continue
+      // Someone whose "Who can add me to Groups" shuts me out (or who blocked me) is left out.
+      if (!this.canSee(p, "groupAdds")) {
+        skipped.push(id(p))
+        continue
+      }
+      this.members.push({ groupId: group.id, memberId: id(p), role: "member", joinedAt: this.now(), roleIds: [] })
     }
     const room = this.addRoom(group.id, firstRoomName, null, null)
     this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(group) })
-    return { group, room }
+    return { group, room, skipped }
   }
 
   updateGroup(groupId: string, name: string) {
@@ -1440,6 +1592,8 @@ export class FakeDb {
   }
 
   accountPhoto(memberId: string) {
+    if (memberId.startsWith("p_") && !this.canSee(memberId, "photo"))
+      throw new FakeError("Forbidden", "You can't see this photo")
     const photo = this.photos.get(memberId)
     if (!photo) throw new FakeError("NotFound", "photo")
     return photo
@@ -1518,10 +1672,15 @@ export class FakeDb {
 
   openChat(personId: string) {
     if (!this.people.has(personId)) throw new FakeError("NotFound", "person")
+    if (this.blocked.has(personId) || this.blockedMe.has(personId))
+      throw new FakeError("Forbidden", "You can't message this person")
     for (const c of this.conversations.values()) {
       const p = this.participants.get(c.id)!
       if (c.kind === "chat" && p.has(personId) && p.has(this.meId)) return c
     }
+    // "Who can message me" stops a new Chat; one that exists stays open.
+    if (!this.canSee(personId, "messages"))
+      throw new FakeError("Forbidden", `${this.people.get(personId)!.displayName} doesn't accept new Chats`)
     const c = this.addConversation("chat")
     this.participants.get(c.id)!.set(this.meId, 0).set(personId, 0)
     this.emitHomeFor(c.id)
@@ -1531,7 +1690,8 @@ export class FakeDb {
   openBotChat(botId: string) {
     const bot = this.bots.get(botId)
     if (!bot) throw new FakeError("NotFound", "bot")
-    if (bot.ownerId !== this.meId) throw new FakeError("Forbidden", "Only the owner can chat with this Bot")
+    if (bot.ownerId !== this.meId && bot.chatAccess === "owner")
+      throw new FakeError("Forbidden", "Only the owner can chat with this Bot")
     for (const c of this.conversations.values()) if (c.kind === "bot-chat" && c.botId === botId) return c
     const c = this.addConversation("bot-chat", { botId })
     this.participants.get(c.id)!.set(this.meId, 0).set(botId, 0)
@@ -1569,9 +1729,16 @@ export class FakeDb {
   join(code: string) {
     const { group } = this.previewInvite(code)
     const invite = this.invites.get(code)!
+    if (this.roleBook.isBanned(group.id, this.meId)) throw new FakeError("Forbidden", "You're banned from this Group")
     this.invites.set(code, { ...invite, uses: invite.uses + 1 })
     if (!this.members.some((m) => m.groupId === group.id && m.memberId === this.meId)) {
-      this.members.push({ groupId: group.id, memberId: id(this.meId), role: "member", joinedAt: this.now() })
+      this.members.push({
+        groupId: group.id,
+        memberId: id(this.meId),
+        role: "member",
+        joinedAt: this.now(),
+        roleIds: [],
+      })
       for (const r of this.rooms.values())
         if (r.groupId === group.id) this.participants.get(r.conversationId)!.set(this.meId, 0)
     }
@@ -1586,7 +1753,13 @@ export class FakeDb {
     if (bot.ownerId !== this.meId) throw new FakeError("Forbidden", "Only the owner can add this Bot")
     const existing = this.members.find((m) => m.groupId === groupId && m.memberId === botId)
     if (existing) return existing
-    const member: GroupMember = { groupId: id(groupId), memberId: id(botId), role: "member", joinedAt: this.now() }
+    const member: GroupMember = {
+      groupId: id(groupId),
+      memberId: id(botId),
+      role: "member",
+      joinedAt: this.now(),
+      roleIds: [],
+    }
     this.members.push(member)
     for (const r of this.rooms.values())
       if (r.groupId === groupId) this.participants.get(r.conversationId)!.set(botId, 0)
@@ -1603,6 +1776,15 @@ export class FakeDb {
     if (target.role === "owner") throw new FakeError("Invalid", "The owner can't be removed")
     if (target.role === "admin" && mine.role !== "owner")
       throw new FakeError("Forbidden", "Only the owner can remove an admin")
+    if (!(this.roleBook.top(groupId, this.meId) > this.roleBook.top(groupId, memberId)))
+      throw new FakeError("Forbidden", "You can only remove members whose highest role is below yours")
+    this.removeMemberUnchecked(groupId, memberId)
+  }
+
+  /** Takes the member out of the Group (rooms included) and tells people; the caller checked the rights. */
+  removeMemberUnchecked(groupId: string, memberId: string) {
+    const at = this.members.findIndex((m) => m.groupId === groupId && m.memberId === memberId)
+    const target = this.members[at]!
     this.members.splice(at, 1)
     for (const r of this.rooms.values())
       if (r.groupId === groupId) this.participants.get(r.conversationId)!.delete(memberId)
@@ -1670,6 +1852,9 @@ export class FakeDb {
     replyIn: Bot["replyIn"]
     chatMode?: Bot["chatMode"] | undefined
     guestAccess?: Bot["guestAccess"] | undefined
+    soul?: string | undefined
+    instructions?: string | undefined
+    runsOn?: Bot["runsOn"] | undefined
     runtimeMode: RuntimeMode
     model: ModelSelection | null
   }) {
@@ -1689,6 +1874,11 @@ export class FakeDb {
       replyIn: input.replyIn,
       chatMode: input.chatMode ?? "threads",
       guestAccess: input.guestAccess ?? "off",
+      ...BOT_ACCESS_DEFAULTS,
+      soul: input.soul ?? "",
+      instructions: input.instructions ?? "",
+      recipeVersion: input.soul || input.instructions ? 1 : 0,
+      runsOn: input.runsOn ?? "owner",
       runtimeMode: input.runtimeMode,
       model: input.model,
       photoUpdatedAt: null,
@@ -1707,6 +1897,9 @@ export class FakeDb {
     model: ModelSelection | null,
     chatMode?: Bot["chatMode"],
     guestAccess?: Bot["guestAccess"],
+    access: Partial<
+      Pick<Bot, "useAccess" | "chatAccess" | "levelCaps" | "paused" | "soul" | "instructions" | "runsOn">
+    > = {},
   ) {
     const bot = this.ownBot(botId)
     const next = {
@@ -1717,9 +1910,159 @@ export class FakeDb {
       model,
       chatMode: chatMode ?? bot.chatMode,
       guestAccess: guestAccess ?? bot.guestAccess,
+      useAccess: access.useAccess ?? bot.useAccess,
+      chatAccess: access.chatAccess ?? bot.chatAccess,
+      levelCaps: access.levelCaps ?? bot.levelCaps,
+      paused: access.paused ?? bot.paused,
+      soul: access.soul ?? bot.soul,
+      instructions: access.instructions ?? bot.instructions,
+      // Like the server: the version rises when the soul or the instructions change.
+      recipeVersion:
+        bot.recipeVersion +
+        ((access.soul ?? bot.soul) !== bot.soul || (access.instructions ?? bot.instructions) !== bot.instructions
+          ? 1
+          : 0),
+      runsOn: access.runsOn ?? bot.runsOn,
     }
     this.bots.set(botId, next)
     return next
+  }
+
+  // ---- Bot access: grants, requests, Activity (a single-person world: the server's rules, the same shapes) ----
+
+  grantsOf(botId: string): Array<BotGrant> {
+    this.ownBot(botId)
+    return this.grants.filter((g) => g.botId === botId)
+  }
+
+  setGrant(botId: string, subjectKind: GrantSubjectKind, subjectId: string, level: GrantLevel): BotGrant {
+    this.ownBot(botId)
+    if (subjectKind === "person") {
+      if (subjectId === this.meId) throw new FakeError("Invalid", "The owner always has full access")
+      if (!this.people.has(subjectId)) throw new FakeError("NotFound", "person")
+    } else if (!this.groups.has(subjectId)) throw new FakeError("NotFound", "group")
+    const grant: BotGrant = {
+      botId: id(botId),
+      subjectKind,
+      subjectId,
+      subjectName:
+        subjectKind === "person" ? this.people.get(subjectId)!.displayName : this.groups.get(subjectId)!.name,
+      level,
+      by: id(this.meId),
+      createdAt: this.now(),
+    }
+    const at = this.grants.findIndex(
+      (g) => g.botId === botId && g.subjectKind === subjectKind && g.subjectId === subjectId,
+    )
+    if (at >= 0) this.grants[at] = grant
+    else this.grants.push(grant)
+    return grant
+  }
+
+  removeGrant(botId: string, subjectKind: GrantSubjectKind, subjectId: string) {
+    this.ownBot(botId)
+    const at = this.grants.findIndex(
+      (g) => g.botId === botId && g.subjectKind === subjectKind && g.subjectId === subjectId,
+    )
+    if (at >= 0) this.grants.splice(at, 1)
+  }
+
+  // ---- Runners: my own setup for a Bot (a single-person world, so only mine exist) ----
+
+  readonly runners = new Map<string, BotRunner>()
+
+  myRunner(botId: string): BotRunner | null {
+    if (!this.bots.has(botId)) throw new FakeError("NotFound", "bot")
+    const runner = this.runners.get(botId)
+    return runner
+      ? { ...runner, online: this.connectors.find((c) => c.id === runner.connectorId)?.online ?? false }
+      : null
+  }
+
+  setRunner(
+    botId: string,
+    connectorId: string,
+    projectId: string | null,
+    model: ModelSelection | null,
+    runtimeMode: RuntimeMode,
+  ): BotRunner {
+    const bot = this.bots.get(botId)
+    if (!bot) throw new FakeError("NotFound", "bot")
+    if (bot.ownerId === this.meId) throw new FakeError("Invalid", "Your own Bot runs on your own computer already")
+    if (bot.runsOn === "owner") throw new FakeError("Invalid", "This Bot runs only on its owner's computer")
+    const connector = this.connectors.find((c) => c.id === connectorId)
+    if (!connector) throw new FakeError("NotFound", "connector")
+    if (!connector.capabilities.includes(CAPABILITY_BOT_RECIPES))
+      throw new FakeError("Invalid", "Update nawah-connector on this computer")
+    const project = projectId === null ? null : this.projects.get(connectorId)?.find((p) => p.id === projectId)
+    if (projectId !== null && !project) throw new FakeError("Invalid", "That computer has no such project")
+    const runner: BotRunner = {
+      botId: id(botId),
+      connectorId: connector.id,
+      t3ProjectId: project ? project.id : null,
+      t3ProjectName: project ? project.name : null,
+      model,
+      runtimeMode,
+      online: connector.online,
+      createdAt: this.now(),
+    }
+    this.runners.set(botId, runner)
+    return runner
+  }
+
+  removeRunner(botId: string) {
+    if (!this.bots.has(botId)) throw new FakeError("NotFound", "bot")
+    this.runners.delete(botId)
+  }
+
+  openRequests(): Array<BotRequest> {
+    const mine = new Set([...this.bots.values()].filter((b) => b.ownerId === this.meId).map((b) => b.id as string))
+    this.expireRequests()
+    return this.requests
+      .filter((r) => r.state === "open" && mine.has(r.botId))
+      .sort((a, b) => b.createdAt - a.createdAt)
+  }
+
+  /** Requests open for more than 24 hours are expired, like the server does whenever it reads them. */
+  private expireRequests() {
+    const t = this.now()
+    this.requests.forEach((r, i) => {
+      if (r.state === "open" && t - r.createdAt > 24 * 3_600_000)
+        this.requests[i] = { ...r, state: "expired", decidedAt: t }
+    })
+  }
+
+  answerRequest(requestId: string, answer: RequestAnswer): BotRequest {
+    const at = this.requests.findIndex((r) => r.id === requestId)
+    if (at < 0) throw new FakeError("NotFound", "request")
+    const request = this.requests[at]!
+    this.ownBot(request.botId)
+    this.expireRequests()
+    const current = this.requests[at]!
+    if (current.state !== "open") throw new FakeError("Conflict", "This request was already answered or has expired")
+    const next: BotRequest = {
+      ...current,
+      state: answer === "decline" ? "declined" : answer === "always" ? "always" : "allowed",
+      decidedAt: this.now(),
+    }
+    this.requests[at] = next
+    if (answer === "always") this.setGrant(current.botId, "person", current.personId, "user")
+    // Like the server: the notice under the asker's message says how it ended.
+    for (const list of this.messages.values())
+      for (const m of list)
+        if (m.kind === "bot-request" && m.ref === requestId)
+          this.replace({ ...m, body: answer === "decline" ? "Declined" : "Allowed" })
+    for (const item of this.inbox)
+      if (item.requestId === requestId && item.readAt === null) Object.assign(item, { readAt: this.now() })
+    return next
+  }
+
+  botActivity(botId: string, before: number | null, limit: number): Array<BotActivityItem> {
+    this.ownBot(botId)
+    return this.activity
+      .filter((a) => a.botId === botId && (before === null || a.startedAt < before))
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .slice(0, limit)
   }
 
   deleteBot(botId: string) {
@@ -1754,11 +2097,95 @@ export class FakeDb {
   }
 
   search(query: string, limit: number) {
-    const q = query.toLowerCase()
-    return [...this.people.values()]
-      .filter((p) => p.id !== this.meId && (p.handle.includes(q) || p.displayName.toLowerCase().includes(q)))
-      .slice(0, limit)
-      .map((p) => this.personWithStatus(p.id))
+    const q = query.trim().toLowerCase().replace(/^@/, "")
+    const matches = [...this.people.values()].filter((p) => {
+      if (p.id === this.meId || this.blockedMe.has(p.id)) return false
+      const mine = this.contacts.get(p.id)
+      return (
+        p.handle.includes(q) ||
+        p.displayName.toLowerCase().includes(q) ||
+        (mine?.name?.toLowerCase().includes(q) ?? false)
+      )
+    })
+    // Someone who hides from search is still found by their exact handle when they have me in their Contacts.
+    const shown = matches.filter((p) => this.canSee(p.id, "search") || (p.handle === q && this.theyHaveMe.has(p.id)))
+    const contactsFirst = [
+      ...shown.filter((p) => this.contacts.has(p.id)),
+      ...shown.filter((p) => !this.contacts.has(p.id)),
+    ]
+    return contactsFirst.slice(0, limit).map((p) => this.personWithStatus(p.id))
+  }
+
+  // ---- contacts, privacy and blocks (SPEC permissions §B) ---------------------------------------
+
+  /** My Contacts by the name I see them under, `query` narrowing by that name or the handle. */
+  contactsList(query: string | undefined, offset: number, limit: number) {
+    const q = query?.trim().toLowerCase()
+    const name = (personId: string) =>
+      (this.contacts.get(personId)?.name ?? this.people.get(personId)!.displayName).toLowerCase()
+    return [...this.contacts.keys()]
+      .filter((p) => !q || name(p).includes(q) || this.people.get(p)!.handle.startsWith(q.replace(/^@/, "")))
+      .sort((a, b) => name(a).localeCompare(name(b)) || a.localeCompare(b))
+      .slice(offset, offset + limit)
+      .map((p) => this.personWithStatus(p))
+  }
+
+  addContact(personId: string, name: string | null | undefined) {
+    if (personId === this.meId) throw new FakeError("Invalid", "You can't add yourself to your Contacts")
+    if (!this.people.has(personId) || this.blockedMe.has(personId)) throw new FakeError("NotFound", "person")
+    const existing = this.contacts.get(personId)
+    if (!existing && this.contacts.size >= MAX_CONTACTS)
+      throw new FakeError("Invalid", `You can have ${MAX_CONTACTS} Contacts at most`)
+    this.contacts.set(personId, {
+      name: name === undefined ? (existing?.name ?? null) : name,
+      createdAt: existing?.createdAt ?? this.now(),
+    })
+    return this.personWithStatus(personId)
+  }
+
+  removeContact(personId: string) {
+    this.contacts.delete(personId)
+  }
+
+  renameContact(personId: string, name: string | null) {
+    const existing = this.contacts.get(personId)
+    if (!existing) throw new FakeError("NotFound", "contact")
+    this.contacts.set(personId, { ...existing, name })
+    return this.personWithStatus(personId)
+  }
+
+  setPrivacy(key: PrivacyKey, rule: PrivacyRule): PrivacySettings {
+    const deny = [...new Set(rule.deny)].filter((p) => p !== this.meId)
+    const allow = [...new Set(rule.allow)].filter((p) => p !== this.meId && !deny.includes(p))
+    if ([...allow, ...deny].some((p) => !this.people.has(p)))
+      throw new FakeError("Invalid", "Someone on that list doesn't exist")
+    this.myPrivacy = { ...this.myPrivacy, [key]: { base: rule.base, allow, deny } }
+    return this.myPrivacy
+  }
+
+  setReadReceipts(on: boolean): PrivacySettings {
+    this.myPrivacy = { ...this.myPrivacy, readReceipts: on }
+    return this.myPrivacy
+  }
+
+  /** Newest first. */
+  blocksList(offset: number, limit: number) {
+    return [...this.blocked.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(offset, offset + limit)
+      .map(([p]) => this.personWithStatus(p))
+  }
+
+  addBlock(personId: string) {
+    if (personId === this.meId) throw new FakeError("Invalid", "You can't block yourself")
+    if (!this.people.has(personId)) throw new FakeError("NotFound", "person")
+    if (!this.blocked.has(personId) && this.blocked.size >= MAX_BLOCKS)
+      throw new FakeError("Invalid", `You can block ${MAX_BLOCKS} people at most`)
+    if (!this.blocked.has(personId)) this.blocked.set(personId, this.now())
+  }
+
+  removeBlock(personId: string) {
+    this.blocked.delete(personId)
   }
 
   tickPresence() {
@@ -1766,7 +2193,15 @@ export class FakeDb {
     if (!s) return
     const presence = s.presence === "online" ? "away" : "online"
     this.status.set("p_hassan", { ...s, presence })
-    this.emit({ _tag: "PresenceChanged", memberId: id("p_hassan"), presence, dnd: false, custom: s.custom })
+    const seen = this.statusView("p_hassan")
+    this.emit({
+      _tag: "PresenceChanged",
+      memberId: id("p_hassan"),
+      presence: seen.presence,
+      dnd: seen.dnd,
+      custom: s.custom,
+      lastSeen: seen.lastSeen,
+    })
   }
 
   // ---- seed --------------------------------------------------------------------
@@ -1788,9 +2223,10 @@ export class FakeDb {
         avatarColor,
         photoUpdatedAt: null,
         createdAt: t0 - 90 * DAY,
+        contact: null,
       }
       this.people.set(p.id, p)
-      this.status.set(p.id, { personId: p.id, presence, dnd: false, custom })
+      this.status.set(p.id, { personId: p.id, presence, dnd: false, custom, lastSeen: null })
       return p.id as string
     }
     const ali = person("ali", "ali", "Ali Al-Shaikh", "#1a8478", "online")
@@ -1803,6 +2239,8 @@ export class FakeDb {
     const zahraa = person("zahraa", "zahraa", "Zahraa Ali", "#c04c68", "online")
     const mahdi = person("mahdi", "mahdi", "Mahdi", "#31862f", "offline")
     const mama = person("mama", "mama", "Mama", "#c84e42", "online")
+    // Offline people were online once: "last seen today at …" in their header and profile.
+    this.lastSeenAt.set(mahdi, t0 - 3 * 60 * 60_000)
 
     const laptop: Connector = {
       id: id("k_laptop"),
@@ -1811,6 +2249,7 @@ export class FakeDb {
       t3Version: "0.1.16",
       online: true,
       lastSeenAt: t0,
+      capabilities: [CAPABILITY_BOT_RECIPES],
       createdAt: t0 - 7 * DAY,
     }
     this.connectors.push(laptop)
@@ -1837,6 +2276,7 @@ export class FakeDb {
         replyIn: "mention",
         chatMode: "threads",
         guestAccess: "off",
+        ...BOT_ACCESS_DEFAULTS,
         runtimeMode: "auto",
         model: null,
         photoUpdatedAt: null,
@@ -1877,7 +2317,7 @@ export class FakeDb {
       [atlas, "member"],
       [reviewer, "member"],
     ] as const) {
-      this.members.push({ groupId: team.id, memberId: id(m), role, joinedAt: t0 - 60 * DAY })
+      this.members.push({ groupId: team.id, memberId: id(m), role, joinedAt: t0 - 60 * DAY, roleIds: [] })
     }
     const general: Section = { id: id("s_general"), groupId: team.id, name: "General", position: 0 }
     const eng: Section = { id: id("s_eng"), groupId: team.id, name: "Engineering", position: 1 }
@@ -2004,6 +2444,7 @@ export class FakeDb {
         memberId: id(m),
         role: m === ali ? "owner" : "member",
         joinedAt: t0 - 200 * DAY,
+        roleIds: [],
       })
     const rFamily = this.addRoom(family.id, "family", null, null)
     say(rFamily.conversationId, mama, "Dinner on Friday at ours ❤️", 5 * HOUR)
@@ -2024,6 +2465,7 @@ export class FakeDb {
         memberId: id(m),
         role: m === zahraa ? "owner" : "member",
         joinedAt: t0 - 30 * DAY,
+        roleIds: [],
       })
     const rBooks = this.addRoom(book.id, "books", null, null)
     this.addRoom(book.id, "picks", null, null)
@@ -2053,7 +2495,7 @@ export class FakeDb {
     }
     this.groups.set(tripGroup.id, tripGroup)
     for (const m of [ali, zahraa, mahdi, hussein])
-      this.members.push({ groupId: tripGroup.id, memberId: id(m), role: "admin", joinedAt: at(10 * DAY) })
+      this.members.push({ groupId: tripGroup.id, memberId: id(m), role: "admin", joinedAt: at(10 * DAY), roleIds: [] })
     const trip = this.addRoom(tripGroup.id, "general", null, null).conversationId
     say(trip, zahraa, "Who's bringing the tent?", 3 * HOUR)
     say(trip, mahdi, "Me!", 2.5 * HOUR)
@@ -2094,6 +2536,71 @@ export class FakeDb {
     })
     readAll(atlasChat.id, ali)
 
+    // Bot access: Hussein's reviewer runs on people's own computers and anyone may chat with it.
+    this.bots.set(reviewer, {
+      ...this.bots.get(reviewer)!,
+      runsOn: "user-then-owner",
+      chatAccess: "everyone",
+      soul: "You are a precise, kind code reviewer.",
+      instructions: "Review the change you are pointed at. Lead with what could break.",
+      recipeVersion: 2,
+    })
+    // Omar asked to use Atlas in #bugs; Ali's Inbox has the request.
+    const asked = say(bugs, omar, "@atlas can you look at the flaky checkout test?", 40 * MIN)
+    const request: BotRequest = {
+      id: id("br_omar"),
+      botId: id(atlas),
+      personId: id(omar),
+      personName: "Omar Haddad",
+      conversationId: id(bugs),
+      triggerMessageId: asked.id,
+      state: "open",
+      createdAt: at(40 * MIN),
+      decidedAt: null,
+    }
+    this.requests.push(request)
+    say(bugs, atlas, "Asked Ali Al-Shaikh to use @atlas", 40 * MIN, { kind: "bot-request", ref: request.id })
+    this.inbox.push({
+      id: id("i_request"),
+      personId: id(ali),
+      kind: "bot-request",
+      actorId: id(omar),
+      conversationId: id(bugs),
+      messageId: null,
+      approvalId: null,
+      requestId: request.id,
+      groupId: id(team.id),
+      preview: "Omar Haddad asks to use @atlas",
+      createdAt: at(40 * MIN),
+      readAt: null,
+    })
+    this.grants.push({
+      botId: id(atlas),
+      subjectKind: "person",
+      subjectId: hussein,
+      subjectName: "Hussein Al-Hakim",
+      level: "trusted",
+      by: id(ali),
+      createdAt: at(3 * DAY),
+    })
+    for (const [n, who, name, where, ranOn, ago, mins] of [
+      [1, hussein, "Hussein Al-Hakim", "#releases", "owner", 3 * HOUR, 4],
+      [2, hassan, "Hassan Kareem", "a Chat", "asker", 6 * HOUR, 12],
+      [3, hussein, "Hussein Al-Hakim", "#general", "owner", DAY, 2],
+    ] as const)
+      this.activity.push({
+        turnId: id(`t_act${n}`),
+        botId: id(atlas),
+        personId: id(who),
+        personName: name,
+        where,
+        state: "done",
+        ranOn,
+        t3ThreadId: ranOn === "owner" ? id(`t3t_act${n}`) : null,
+        startedAt: at(ago),
+        endedAt: at(ago - mins * MIN),
+      })
+
     const mention = this.mainFlow(g).at(-1)!
     this.inbox.push({
       id: id("i_seed1"),
@@ -2103,6 +2610,7 @@ export class FakeDb {
       conversationId: id(g),
       messageId: mention.id,
       approvalId: null,
+      requestId: null,
       groupId: id(team.id),
       preview: mention.body,
       createdAt: mention.createdAt,

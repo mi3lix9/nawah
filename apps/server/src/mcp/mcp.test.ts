@@ -4,12 +4,14 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
 import { botWorld, makeConnector, until, waitFor } from "../../test/bots.ts"
-import { groupWith, person, send, TestApp } from "../../test/support.ts"
+import { groupWith, makeAdmin, person, send, TestApp } from "../../test/support.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { BotService } from "../bots/BotService.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { RoleService } from "../groups/RoleService.ts"
+import { asMember } from "../util.ts"
 import { authenticate, handleMcp } from "./mcp.ts"
-import { BOT_ENDPOINTS, botTools } from "./tools.ts"
+import { BOT_ENDPOINTS, BOT_TOOL_GROUPS, botTools } from "./tools.ts"
 
 /** A Bot in a Group room with its owner and ben, and a turn `askedBy` started, running in T3 thread `t3`. */
 const worldAsked = (askedBy: "ben" | "owner") =>
@@ -54,6 +56,15 @@ const call = (token: string, t3: string, name: string, args: Record<string, unkn
     const text = r?.result?.content?.[0]?.text ?? ""
     return { isError: r?.result?.isError === true, text, json: () => JSON.parse(text) as unknown }
   })
+
+/** A `user` level's cap leaves out the `admin` tool group; these tests are about Group roles, so open it. */
+const allowAdminTools = (botId: string) =>
+  Effect.flatMap(
+    Effect.service(SqlClient.SqlClient),
+    (sql) => sql`
+      UPDATE bots SET level_caps = jsonb_set(level_caps, '{user,tools}', '["read","send","threads","content","admin"]')
+      WHERE id = ${botId}`,
+  )
 
 it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
   it.effect("every listed endpoint exists, with an object schema; private ones are not listed", () =>
@@ -203,28 +214,126 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
 
       // In a Group as a plain member: member tools only; someone else asked, so no home_list.
       const g = yield* world
+      yield* allowAdminTools(g.bot.id)
       const member = yield* Effect.map(rpc(g.token, g.t3, "tools/list"), (r) => r?.result?.tools?.map((t) => t.name))
       expect(member).toEqual(expect.arrayContaining(["groups_get", "groups_members", "groups_createInvite"]))
       for (const admin of ["groups_update", "groups_createRoom", "groups_removeMember", "home_list"])
         expect(member).not.toContain(admin)
-      yield* sql`UPDATE group_members SET role = 'admin' WHERE group_id = ${g.group.id} AND member_id = ${g.bot.id}`
+      yield* makeAdmin(g.group.id, g.bot.id)
       const admin = yield* Effect.map(rpc(g.token, g.t3, "tools/list"), (r) => r?.result?.tools?.map((t) => t.name))
       expect(admin).toEqual(expect.arrayContaining(["groups_update", "groups_createRoom", "groups_removeMember"]))
+    }),
+  )
+
+  it.effect("every tool is in exactly one group, and a user's turn gets read and send only", () =>
+    Effect.gen(function* () {
+      expect(Object.keys(BOT_TOOL_GROUPS).sort()).toEqual(Object.keys(BOT_ENDPOINTS).sort())
+      const w = yield* world
+      const names = yield* Effect.map(
+        rpc(w.token, w.t3, "tools/list"),
+        (r) => r?.result?.tools?.map((t) => t.name) ?? [],
+      )
+      expect(names).toContain("messages_send")
+      expect(names).toContain("groups_get")
+      for (const outside of [
+        "threads_close",
+        "threads_rename",
+        "polls_vote",
+        "todos_mark",
+        "groups_createInvite",
+        "groups_update",
+      ])
+        expect(names).not.toContain(outside)
+      const refused = yield* call(w.token, w.t3, "threads_close", { rootMessageId: w.trigger.id })
+      expect(refused).toMatchObject({ isError: true, text: "threads_close is not allowed for this turn." })
+      // The owner's turns have every group.
+      const o = yield* ownerWorld
+      const all = yield* Effect.map(rpc(o.token, o.t3, "tools/list"), (r) => r?.result?.tools?.map((t) => t.name) ?? [])
+      expect(all).toContain("threads_close")
+      expect(all).toContain("polls_vote")
     }),
   )
 
   it.effect("admin actions need an admin Bot", () =>
     Effect.gen(function* () {
       const w = yield* world
-      const sql = yield* SqlClient.SqlClient
+      yield* allowAdminTools(w.bot.id)
       const rename = () => call(w.token, w.t3, "groups_update", { groupId: w.group.id, name: "Renamed by Bot" })
       const denied = yield* rename()
       expect(denied.isError).toBe(true)
       expect(denied.text).toMatch(/Only admins/)
-      yield* sql`UPDATE group_members SET role = 'admin' WHERE group_id = ${w.group.id} AND member_id = ${w.bot.id}`
+      yield* makeAdmin(w.group.id, w.bot.id)
       const allowed = yield* rename()
       expect(allowed.isError).toBe(false)
       expect(allowed.json()).toMatchObject({ name: "Renamed by Bot" })
+    }),
+  )
+
+  it.effect("admin tools follow the Bot's flags, not its role label", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const roles = yield* RoleService
+      yield* allowAdminTools(w.bot.id)
+      const role = yield* roles.create(w.owner.id, w.group.id, {
+        name: "Remover",
+        color: null,
+        permissions: ["RemoveMembers"],
+        mentionable: false,
+        hoist: false,
+      })
+      yield* roles.assign(w.owner.id, w.group.id, asMember(w.bot.id), role.id, true)
+      const names = yield* Effect.map(
+        rpc(w.token, w.t3, "tools/list"),
+        (r) => r?.result?.tools?.map((t) => t.name) ?? [],
+      )
+      expect(names).toContain("groups_removeMember")
+      for (const other of ["groups_update", "groups_ban", "groups_createRoom", "roles_assign"])
+        expect(names).not.toContain(other)
+      const denied = yield* call(w.token, w.t3, "groups_update", { groupId: w.group.id, name: "x" })
+      expect(denied).toMatchObject({ isError: true })
+    }),
+  )
+
+  it.effect("on a turn someone else started, role, ban and remove tools also need the asker to hold the flag", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const sql = yield* SqlClient.SqlClient
+      const groups = yield* GroupService
+      yield* allowAdminTools(w.bot.id)
+      yield* makeAdmin(w.group.id, w.bot.id)
+      const cat = yield* person("cat")
+      yield* groups.join(cat.id, (yield* groups.createInvite(w.owner.id, w.group.id, 3_600_000, null)).code)
+      const [admin] = yield* sql<{
+        id: string
+      }>`SELECT id FROM group_roles WHERE group_id = ${w.group.id} AND position = 1`
+      const attempts = [
+        ["groups_removeMember", { groupId: w.group.id, memberId: cat.id }],
+        ["groups_ban", { groupId: w.group.id, memberId: cat.id, reason: null }],
+        ["groups_unban", { groupId: w.group.id, memberId: cat.id }],
+        ["roles_assign", { groupId: w.group.id, memberId: cat.id, roleId: admin!.id }],
+        ["roles_unassign", { groupId: w.group.id, memberId: cat.id, roleId: admin!.id }],
+      ] as const
+      // ben is a plain member: the Bot may, but ben asked.
+      for (const [tool, args] of attempts) {
+        const r = yield* call(w.token, w.t3, tool, args)
+        expect(r, tool).toMatchObject({ isError: true })
+        expect(r.text, tool).toMatch(/the person who asked/i)
+      }
+      const members = yield* sql<{
+        n: number
+      }>`SELECT count(*)::int AS n FROM group_members WHERE group_id = ${w.group.id}`
+      expect(members[0]!.n).toBe(4)
+      // Once ben is an admin above cat, the same call goes through.
+      yield* makeAdmin(w.group.id, w.ben.id)
+      const ok = yield* call(w.token, w.t3, "groups_removeMember", { groupId: w.group.id, memberId: cat.id })
+      expect(ok.isError).toBe(false)
+      // The owner's own turn is not asked about anyone else.
+      const o = yield* ownerWorld
+      yield* makeAdmin(o.group.id, o.bot.id)
+      const dan = yield* person("dan")
+      yield* groups.join(dan.id, (yield* groups.createInvite(o.owner.id, o.group.id, 3_600_000, null)).code)
+      const own = yield* call(o.token, o.t3, "groups_removeMember", { groupId: o.group.id, memberId: dan.id })
+      expect(own.isError).toBe(false)
     }),
   )
 

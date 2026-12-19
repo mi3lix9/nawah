@@ -11,6 +11,7 @@ import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
 import { LiveEditor } from "./editor.ts"
 import { ackComposers } from "./editor.testing.ts"
+import { permitted } from "../../app/permissions.testing.ts"
 
 // QA: a 20,000-character edit blanked the page. Over MAX_BODY, Save and Send wait.
 const ali = {
@@ -161,7 +162,7 @@ describe("message context menu (right click, long press, ⋯)", () => {
     }),
   )
 
-  it.effect("someone else's message has no Edit or Delete", () =>
+  it.effect("someone else's message has no Edit; Delete only with Manage messages (I own this Group)", () =>
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(App, { ...props, route })
       const theirs = { ...mine, id: "t1", seq: 2, authorId: "p_sara" } as unknown as ChatMessage
@@ -169,7 +170,7 @@ describe("message context menu (right click, long press, ⋯)", () => {
       ackComposers(s, { ...base, store: { ...base.store, messages: { c1: [mine, theirs] } } })
       s.expect(Locator.inside(menu, HtmlLocator.role("menuitem", { name: "Reply" }))).toExist()
       s.expect(Locator.inside(menu, HtmlLocator.role("menuitem", { name: "Edit" }))).toBeAbsent()
-      s.expect(Locator.inside(menu, HtmlLocator.role("menuitem", { name: "Delete for everyone" }))).toBeAbsent()
+      s.expect(Locator.inside(menu, HtmlLocator.role("menuitem", { name: "Delete for everyone" }))).toExist()
     }),
   )
 })
@@ -185,7 +186,7 @@ describe("one-room Group header (QA)", () => {
         route: groupRoute,
         store: {
           ...base.store,
-          groups: {
+          groups: permitted({
             g1: {
               group: { id: "g1", name: "Family", ownerId: "p_ali", photoUpdatedAt: null, createdAt: 0 },
               sections: [],
@@ -206,7 +207,7 @@ describe("one-room Group header (QA)", () => {
               members: [],
               me: {},
             } as never,
-          },
+          }),
           conversations: {
             c1: {
               ...base.store.conversations["c1"]!,
@@ -290,7 +291,7 @@ describe("bubbles", () => {
       ...base,
       store: {
         ...base.store,
-        groups: {
+        groups: permitted({
           g1: {
             group: { id: "g1", name: "Team", ownerId: "p_ali", photoUpdatedAt: null, createdAt: 0 },
             sections: [],
@@ -307,7 +308,7 @@ describe("bubbles", () => {
             ],
             me: {},
           } as never,
-        },
+        }),
         conversations: {
           c1: { ...c1, conversation: { ...c1.conversation, kind: "room", groupId: "g1", roomId: "r1" } } as never,
         },

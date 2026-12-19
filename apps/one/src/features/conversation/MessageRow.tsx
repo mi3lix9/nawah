@@ -1,7 +1,13 @@
 // Port of the message parts of apps/web/src/features/conversation/view.ts, markdown.ts and features/bot/{view,page}.ts.
 // Contract: one message (bubble, body, reactions, receipts, Bot steps/todos/approval, menus). Used by the conversation
 // and thread screens.
+import { RUNNER_SETUP_REF } from "@nawah/client"
+import { RequestNotice, RunnerSetupNotice } from "../bot/access.tsx"
 import {
+  canIn,
+  isFromBlocked,
+  groupMentionHandles,
+  rolesOf,
   approvalClosed,
   botDot,
   dayLabel,
@@ -19,10 +25,11 @@ import {
   timeLabel,
   type Who,
   whoOf,
+  groupMentionNames,
 } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { nameColor } from "@nawah/ui/theme"
-import { useUi } from "../../app/ui.ts"
+import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { useRef } from "react"
@@ -73,6 +80,20 @@ const runs = (a: Message, b: Message) =>
   b.kind === "text"
 
 /** Steps show folded under their reply, closed approvals and gone deletions not at all. */
+/** The Group names a room's message may mention (none in a Chat), for `parseMarkdown`. */
+const bodyNames = (store: Store, m: { readonly conversationId: string }): ReadonlyArray<string> => {
+  const groupId = store.conversations[m.conversationId]?.conversation.groupId
+  return groupId ? groupMentionNames(rolesOf(store, groupId)) : []
+}
+
+/** Handles to highlight: people and Bots the server resolved, then @everyone, @room and the Group's roles. */
+const bodyMentions = (store: Store, m: Message): ReadonlySet<string> => {
+  const people = mentionedHandles(m.body, m.mentions)
+  const groupId = store.conversations[m.conversationId]?.conversation.groupId
+  if (!groupId || !m.body.includes("@")) return people
+  return new Set([...people, ...groupMentionHandles(m.body, rolesOf(store, groupId))])
+}
+
 export const shownInList = (store: Store, m: Message) =>
   !approvalClosed(store, m) && m.kind !== "bot-step" && !deletedGone(m)
 
@@ -109,6 +130,23 @@ const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store: Store
     </div>
   )
 }
+
+/** A message from someone I blocked, folded (Telegram): one quiet line and Show. */
+const BlockedRow = ({ id }: { id: string }) => (
+  <li data-message-id={id} data-blocked="" className="flex justify-center px-4 py-1">
+    <span className="inline-flex items-center gap-2 rounded-full bg-[color-mix(in_srgb,var(--bg)_85%,transparent)] px-3 py-1 text-xs text-[var(--muted)] shadow-xs backdrop-blur-sm">
+      <Icon name="ban" size={13} />
+      {t("blocked.message")}
+      <button
+        type="button"
+        className="font-medium text-[var(--accent)] hover:underline"
+        onClick={() => setUi((u) => ({ shownBlocked: [...u.shownBlocked, id] }))}
+      >
+        {t("blocked.show")}
+      </button>
+    </span>
+  </li>
+)
 
 /** The web: a mouse and a browser. Native has the long press; double click and hover don't exist there. */
 const web = process.env.ONE_PLATFORM === "web"
@@ -175,9 +213,11 @@ export const MessageRow = (p: MessageRowProps) => {
   const editingBody = useUi((u) => (u.editing?.messageId === m.id ? u.editing.body : null))
   const threadRootId = useUi((u) => u.threadRootId)
   const selecting = useUi((u) => u.selecting)
+  const revealed = useUi((u) => u.shownBlocked.includes(m.id))
   // The pointer that pressed last: a double click replies, a double tap reacts.
   const pointer = useRef("")
   if (!shownInList(store, m)) return null
+  if (isFromBlocked(store, m) && !revealed) return <BlockedRow id={m.id} />
   const inThread = p.context !== "main"
   const pane = inThread ? "thread" : "main"
   const prev = p.previous
@@ -191,6 +231,15 @@ export const MessageRow = (p: MessageRowProps) => {
         {day}
         {unread}
         <NewConversationDivider />
+      </>
+    )
+  // Someone asked to use a Bot, or must set it up on their computer: compact system rows.
+  if (m.kind === "bot-request" || (m.kind === "system" && m.ref === RUNNER_SETUP_REF))
+    return (
+      <>
+        {day}
+        {unread}
+        {m.kind === "bot-request" ? <RequestNotice message={m} /> : <RunnerSetupNotice message={m} />}
       </>
     )
   const grouped = prev !== null && !p.unread && runs(prev, m)
@@ -244,7 +293,7 @@ export const MessageRow = (p: MessageRowProps) => {
         <span className="flex-1" />
       ) : (
         <div className="flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
-          <Markdown blocks={parseMarkdown(m.body)} mentioned={mentionedHandles(m.body, m.mentions)} />
+          <Markdown blocks={parseMarkdown(m.body, bodyNames(store, m))} mentioned={bodyMentions(store, m)} />
         </div>
       )
     // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
@@ -313,7 +362,9 @@ export const MessageRow = (p: MessageRowProps) => {
           <Replies m={m} mine={false} act={act} />
         </div>
       ) : null}
-      {web && menu ? <HoverReact m={m} store={store} mine={mine} act={act} /> : null}
+      {web && menu && canIn(store, m.conversationId, "React") ? (
+        <HoverReact m={m} store={store} mine={mine} act={act} />
+      ) : null}
     </>
   )
 
@@ -370,8 +421,10 @@ export const MessageRow = (p: MessageRowProps) => {
                 }}
                 // Telegram desktop: a double click replies; a double tap on a touch screen reacts with the first quick one.
                 onDoubleClick={() => {
-                  if (pointer.current === "touch")
+                  if (pointer.current === "touch") {
+                    if (!canIn(store, m.conversationId, "React")) return
                     return act.react(m.id, QUICK_REACTIONS[0], !reactedWith(store, m, QUICK_REACTIONS[0]))
+                  }
                   act.reply(m, inThread)
                 }}
               >

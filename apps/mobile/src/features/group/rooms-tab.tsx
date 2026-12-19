@@ -1,4 +1,4 @@
-import { type GroupView, isRoomName, roomNameInput } from "@nawah/client"
+import { can, type GroupView, isRoomName, roomNameInput } from "@nawah/client"
 import { router } from "expo-router"
 import { useState } from "react"
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native"
@@ -89,6 +89,11 @@ export const RoomsTab = ({ view, canEdit }: { view: GroupView; canEdit: boolean 
   const c = useColors()
   const session = useSession()
   const groupId = view.group.id
+  // ManageRoles sets a room's or Section's Permissions, even without ManageRooms.
+  const manageRoles = can(view.myPermissions, "ManageRoles")
+  const expands = canEdit || manageRoles
+  const permissions = (kind: "room" | "section", scope: string) =>
+    router.push(`/g/${groupId}/permissions?kind=${kind}&scope=${scope}` as never)
   const [open, setOpen] = useState<string | null>(null)
   const [roomEdit, setRoomEdit] = useState<{ id: string; name: string; topic: string } | null>(null)
   const [sectionEdit, setSectionEdit] = useState<{ id: string; name: string } | null>(null)
@@ -159,9 +164,9 @@ export const RoomsTab = ({ view, canEdit }: { view: GroupView; canEdit: boolean 
       <>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={canEdit ? t("gs.roomOptions", { name: r.room.name }) : `#${r.room.name}`}
-          accessibilityState={canEdit ? { expanded: isOpen } : undefined}
-          onPress={canEdit ? () => (tick(), setOpen(isOpen ? null : r.room.id)) : openRoom}
+          accessibilityLabel={expands ? t("gs.roomOptions", { name: r.room.name }) : `#${r.room.name}`}
+          accessibilityState={expands ? { expanded: isOpen } : undefined}
+          onPress={expands ? () => (tick(), setOpen(isOpen ? null : r.room.id)) : openRoom}
           android_ripple={{ color: c.hover }}
           style={({ pressed }) => [s.room, (pressed || isOpen) && { backgroundColor: c.hover }]}
         >
@@ -176,54 +181,67 @@ export const RoomsTab = ({ view, canEdit }: { view: GroupView; canEdit: boolean 
               </Text>
             ) : null}
           </View>
-          <Icon name={canEdit ? (isOpen ? "chevronUp" : "chevronDown") : "chevronRight"} size={14} color={c.muted} />
+          <Icon name={expands ? (isOpen ? "chevronUp" : "chevronDown") : "chevronRight"} size={14} color={c.muted} />
         </Pressable>
         {isOpen ? (
           <Animated.View {...MOTION} style={s.actions}>
             <Action label={t("gs.openRoom")} icon="chat" onPress={openRoom} />
-            <Action
-              label={t("gs.editRoom")}
-              icon="edit"
-              onPress={() => (
-                setOpen(null),
-                setRoomEdit({ id: r.room.id, name: r.room.name, topic: r.room.topic ?? "" })
-              )}
-            />
-            {up !== null ? (
-              <Action label={t("gs.moveUp")} icon="chevronUp" onPress={() => move(r, r.room.sectionId, up)} />
-            ) : null}
-            {down !== null ? (
-              <Action label={t("gs.moveDown")} icon="chevronDown" onPress={() => move(r, r.room.sectionId, down)} />
-            ) : null}
-            {[
-              ...(r.room.sectionId !== null ? [{ id: null as string | null, name: t("gs.noSection") }] : []),
-              ...sectionsBy.filter((x) => x.id !== r.room.sectionId).map((x) => ({ id: x.id as string, name: x.name })),
-            ].map((x) => (
+            {manageRoles ? (
               <Action
-                key={x.id ?? "none"}
-                label={t("gs.moveTo", { name: x.name })}
-                onPress={() => (setOpen(null), move(r, x.id, endOf(view, x.id)))}
+                label={t("perm.tab.permissions")}
+                icon="shield"
+                onPress={() => (setOpen(null), permissions("room", r.room.id))}
               />
-            ))}
-            {/* A Group always keeps one room. */}
-            {view.rooms.length > 1 ? (
-              <Action
-                label={t("gs.deleteRoom")}
-                icon="trash"
-                danger
-                onPress={() =>
-                  confirmDestructive({
-                    title: t("gs.deleteRoom"),
-                    body: t("gs.deleteRoomBody", { name: r.room.name }),
-                    action: t("select.delete"),
-                    onConfirm: () =>
-                      run(
-                        () => session.call("groups.deleteRoom", { roomId: r.room.id }),
-                        () => setOpen(null),
-                      ),
-                  })
-                }
-              />
+            ) : null}
+            {canEdit ? (
+              <>
+                <Action
+                  label={t("gs.editRoom")}
+                  icon="edit"
+                  onPress={() => (
+                    setOpen(null),
+                    setRoomEdit({ id: r.room.id, name: r.room.name, topic: r.room.topic ?? "" })
+                  )}
+                />
+                {up !== null ? (
+                  <Action label={t("gs.moveUp")} icon="chevronUp" onPress={() => move(r, r.room.sectionId, up)} />
+                ) : null}
+                {down !== null ? (
+                  <Action label={t("gs.moveDown")} icon="chevronDown" onPress={() => move(r, r.room.sectionId, down)} />
+                ) : null}
+                {[
+                  ...(r.room.sectionId !== null ? [{ id: null as string | null, name: t("gs.noSection") }] : []),
+                  ...sectionsBy
+                    .filter((x) => x.id !== r.room.sectionId)
+                    .map((x) => ({ id: x.id as string, name: x.name })),
+                ].map((x) => (
+                  <Action
+                    key={x.id ?? "none"}
+                    label={t("gs.moveTo", { name: x.name })}
+                    onPress={() => (setOpen(null), move(r, x.id, endOf(view, x.id)))}
+                  />
+                ))}
+                {/* A Group always keeps one room. */}
+                {view.rooms.length > 1 ? (
+                  <Action
+                    label={t("gs.deleteRoom")}
+                    icon="trash"
+                    danger
+                    onPress={() =>
+                      confirmDestructive({
+                        title: t("gs.deleteRoom"),
+                        body: t("gs.deleteRoomBody", { name: r.room.name }),
+                        action: t("select.delete"),
+                        onConfirm: () =>
+                          run(
+                            () => session.call("groups.deleteRoom", { roomId: r.room.id }),
+                            () => setOpen(null),
+                          ),
+                      })
+                    }
+                  />
+                ) : null}
+              </>
             ) : null}
           </Animated.View>
         ) : null}
@@ -283,6 +301,13 @@ export const RoomsTab = ({ view, canEdit }: { view: GroupView; canEdit: boolean 
         <Text accessibilityRole="header" numberOfLines={1} style={[s.title, { color: c.muted }]}>
           {`${name} · ${count}`}
         </Text>
+        {manageRoles && id !== null ? (
+          <Tool
+            label={`${t("perm.tab.permissions")} · ${name}`}
+            icon="shield"
+            onPress={() => permissions("section", id)}
+          />
+        ) : null}
         {canEdit && id !== null ? (
           <Tool label={t("gs.editSection", { name })} icon="edit" onPress={() => setSectionEdit({ id, name })} />
         ) : null}

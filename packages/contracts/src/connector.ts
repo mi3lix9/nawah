@@ -1,6 +1,6 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
-import { Answers, HtmlPage, ModelSelection, Question, RuntimeMode, T3Model, TodoItem, TurnStep } from "./bot.ts"
+import { Answers, HtmlPage, ModelSelection, Question, Recipe, RuntimeMode, T3Model, TodoItem, TurnStep } from "./bot.ts"
 import { CommandId, ConnectorId, Millis, PersonId, T3ProjectId, T3RequestId, T3ThreadId, TurnId } from "./ids.ts"
 
 export const Connector = Schema.Struct({
@@ -11,9 +11,14 @@ export const Connector = Schema.Struct({
   t3Version: Schema.String,
   online: Schema.Boolean,
   lastSeenAt: Schema.NullOr(Millis),
+  /** What this connector can do beyond the basics, from its `hello`; "bot-recipes" means it can run a Bot's recipe. */
+  capabilities: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([] as Array<string>))),
   createdAt: Millis,
 })
 export type Connector = typeof Connector.Type
+
+/** A connector that can write a Bot's recipe into its own folder and put it in front of a thread's first message. */
+export const CAPABILITY_BOT_RECIPES = "bot-recipes"
 
 export const ConnectorLink = Schema.Struct({
   code: Schema.String,
@@ -42,7 +47,12 @@ export const ConnectorCommand = Schema.Union([
   Schema.TaggedStruct("StartTurn", {
     commandId: CommandId,
     turnId: TurnId,
-    projectId: T3ProjectId,
+    /** null: the Bot's own folder on this computer (`botHandle`), made and registered with T3 when it isn't yet. */
+    projectId: Schema.NullOr(T3ProjectId),
+    /** The Bot's handle, which names its own folder (`~/.nawah/bots/<handle>/`). Sent with a null `projectId`. */
+    botHandle: Schema.optional(Schema.String),
+    /** The Bot's soul and instructions. In its own folder they are files; in a picked project they lead the first message of a T3 thread. */
+    recipe: Schema.optional(Schema.NullOr(Recipe)),
     /** null: create a T3 thread first and report its id in the result. */
     t3ThreadId: Schema.NullOr(T3ThreadId),
     /** A label for the new T3 thread; T3 Code replaces it with a generated title. */
@@ -54,6 +64,8 @@ export const ConnectorCommand = Schema.Union([
     runtimeMode: RuntimeMode,
     /** null: the project's default model (as before). */
     model: Schema.NullOr(ModelSelection),
+    /** Used when `model` is null and this computer lists it; otherwise the project's default. */
+    preferModel: Schema.optional(Schema.NullOr(ModelSelection)),
   }),
   Schema.TaggedStruct("Respond", {
     commandId: CommandId,
@@ -122,7 +134,13 @@ export class ConnectorRevoked extends Schema.TaggedError<ConnectorRevoked>()("Co
  */
 export class ConnectorRpcs extends RpcGroup.make(
   Rpc.make("connector.hello", {
-    payload: { machineName: Schema.String, t3Version: Schema.String, connectorVersion: Schema.String },
+    payload: {
+      machineName: Schema.String,
+      t3Version: Schema.String,
+      connectorVersion: Schema.String,
+      /** Left out by connectors from before runners: []. */
+      capabilities: Schema.optionalKey(Schema.Array(Schema.String)),
+    },
     success: Schema.Struct({ connectorId: ConnectorId }),
     error: ConnectorRevoked,
   }),

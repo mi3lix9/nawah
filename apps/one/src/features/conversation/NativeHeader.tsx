@@ -1,6 +1,9 @@
 // iOS: the conversation's native Stack header (title, the web top bar's sub line, its actions on the right),
 // plus what the web's header opens in place: the Threads list as a sheet, the search field under the header.
+import { botStateFor } from "@nawah/client"
 import {
+  shownName,
+  statusWords,
   botStateWords,
   type ConversationView,
   customOf,
@@ -8,6 +11,7 @@ import {
   presenceWords,
   runningTurn,
   sameId,
+  can,
 } from "@nawah/client"
 import { Stack } from "one"
 import { ownTopBar } from "../../app/chrome.ts"
@@ -43,7 +47,7 @@ const IosHeader = ({ view }: { view: ConversationView }) => {
   let title: string
   let sub: string
   if (bot) {
-    const status = store.botStatus[bot.bot.id] ?? bot.status
+    const status = botStateFor(store, bot.bot.id) ?? bot.status
     // A threads-mode Bot chat with a thread open: the thread's name, the Bot's state under it.
     title = isBotThreads(store, c.id) && crumb ? crumb : bot.bot.displayName
     sub = botStateWords(status.state, status.detail)
@@ -55,8 +59,11 @@ const IosHeader = ({ view }: { view: ConversationView }) => {
   } else {
     const presence = other ? presenceOf(store, other) : "offline"
     const custom = other ? customOf(store, other) : null
-    title = other?.person.displayName ?? t("home.chat")
-    sub = [presenceWords(presence), custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null]
+    title = other ? shownName(other.person) : t("home.chat")
+    sub = [
+      other ? statusWords(store, other, Date.now()) : presenceWords(presence),
+      custom ? `${custom.emoji ?? ""} ${custom.text ?? ""}`.trim() : null,
+    ]
       .filter(Boolean)
       .join(" · ")
   }
@@ -128,7 +135,7 @@ const IosHeader = ({ view }: { view: ConversationView }) => {
           icon="more"
           onClick={() =>
             openSheet(
-              room && !single && group.me.role !== "member"
+              room && !single && can(group.myPermissions, "ManageRooms")
                 ? { _tag: "RoomSettings", groupId: group.group.id, roomId: room.id, fromGroup: false }
                 : { _tag: "GroupSettings", groupId: group.group.id },
             )

@@ -1,8 +1,17 @@
 // The Settings tab: sections of rows, each opening a page (the web's settings, same order). No React here.
 import { t } from "../../i18n/index.ts"
 
-export type SettingsPage = "profile" | "status" | "chat" | "language" | "computers" | "bots" | "security"
-export type SettingsIcon = "smile" | "chat" | "globe" | "laptop" | "bot" | "shield" | "users"
+export type SettingsPage =
+  | "profile"
+  | "status"
+  | "chat"
+  | "language"
+  | "computers"
+  | "bots"
+  | "security"
+  | "contacts"
+  | "blocked"
+export type SettingsIcon = "smile" | "chat" | "globe" | "laptop" | "bot" | "shield" | "users" | "contacts"
 type Key = Parameters<typeof t>[0]
 
 export interface SettingsRow {
@@ -36,7 +45,10 @@ export const SECTIONS: ReadonlyArray<{ readonly title: Key; readonly rows: Reado
   },
   {
     title: "mySettings.account",
-    rows: [{ page: "security", label: "mySettings.security", icon: "shield", color: "#64748b" }],
+    rows: [
+      { page: "contacts", label: "contacts.title", icon: "contacts", color: "#f59e0b" },
+      { page: "security", label: "privacy.title", icon: "shield", color: "#64748b" },
+    ],
   },
 ]
 

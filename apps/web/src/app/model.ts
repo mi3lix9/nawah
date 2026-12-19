@@ -7,6 +7,7 @@ import {
   MessageReceipt,
   ModelSelection,
   PersonWithStatus,
+  PrivacyKey,
   BotWithStatus,
   ChatMode,
   GuestAccess,
@@ -169,14 +170,38 @@ export const emptyAuth: AuthForm = {
 }
 
 /** Group settings tabs; Members is the default. */
-export const GroupTab = Schema.Literals(["members", "rooms"])
+export const GroupTab = Schema.Literals(["general", "members", "roles", "bans", "invites", "rooms"])
 export type GroupTab = typeof GroupTab.Type
+
+/** Bot settings tabs; General is the default. */
+export const BotTab = Schema.Literals(["general", "recipe", "access", "activity"])
+export type BotTab = typeof BotTab.Type
+
+/** "Run on my computer" for one Bot: the choices before they are saved. `projectId` "" is the Bot's own folder, `model` "" its model. */
+export const RunnerDraft = Schema.Struct({
+  botId: Schema.String,
+  connectorId: Schema.String,
+  projectId: Schema.String,
+  model: Schema.String,
+  runtimeMode: RuntimeMode,
+})
+export type RunnerDraft = typeof RunnerDraft.Type
 
 export const Sheet = UiSchema.TaggedEnum({
   /** One place to add people (an invite link) and Bots. */
   AddMembers: { groupId: Schema.String, invite: Schema.NullOr(Invite) },
   /** `icon` and `sectionId` are "" for none. */
-  AddRoom: { groupId: Schema.String, name: Schema.String, sectionId: Schema.String, icon: Schema.String },
+  AddRoom: {
+    groupId: Schema.String,
+    name: Schema.String,
+    sectionId: Schema.String,
+    icon: Schema.String,
+    /** The "Private" switch, who may see it (role and member ids), and its picker menu. */
+    private: Schema.optionalKey(Schema.Boolean),
+    roleIds: Schema.optionalKey(Schema.Array(Schema.String)),
+    memberIds: Schema.optionalKey(Schema.Array(Schema.String)),
+    privateMenu: Schema.optionalKey(Schema.Boolean),
+  },
   /** Owner and admins edit a room's name, topic, icon and section. "" is none. `fromGroup`: Back returns to Group settings. */
   RoomSettings: {
     fromGroup: Schema.Boolean,
@@ -186,6 +211,11 @@ export const Sheet = UiSchema.TaggedEnum({
     topic: Schema.String,
     icon: Schema.String,
     sectionId: Schema.String,
+    /** The Permissions tab (with ManageRoles): open, the picked target ("role:id" / "member:id"), its add menu, and targets added here. */
+    perms: Schema.optionalKey(Schema.Boolean),
+    target: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    targetMenu: Schema.optionalKey(Schema.Boolean),
+    extraTargets: Schema.optionalKey(Schema.Array(Schema.String)),
   },
   /** Delete a room and its messages, after a confirm. */
   DeleteRoom: { groupId: Schema.String, roomId: Schema.String, name: Schema.String },
@@ -197,6 +227,11 @@ export const Sheet = UiSchema.TaggedEnum({
     groupId: Schema.String,
     sectionId: Schema.NullOr(Schema.String),
     name: Schema.String,
+    /** The Permissions tab (with ManageRoles): open, the picked target ("role:id" / "member:id"), its add menu, and targets added here. */
+    perms: Schema.optionalKey(Schema.Boolean),
+    target: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    targetMenu: Schema.optionalKey(Schema.Boolean),
+    extraTargets: Schema.optionalKey(Schema.Array(Schema.String)),
   },
   /** Photo, name, rooms and members. Owner and admins edit; `error` is the server's answer, shown inline. */
   GroupSettings: {
@@ -206,7 +241,7 @@ export const Sheet = UiSchema.TaggedEnum({
     error: Schema.NullOr(Schema.String),
     /** The open tab (Members when absent) and the member search. */
     // "settings" is a retired tab kept so an old value still parses; it shows Members.
-    tab: Schema.optionalKey(Schema.Literals(["members", "rooms", "settings"])),
+    tab: Schema.optionalKey(Schema.Literals(["general", "members", "roles", "bans", "invites", "rooms", "settings"])),
     query: Schema.optionalKey(Schema.String),
     /** The name is an input in the header. */
     renaming: Schema.optionalKey(Schema.Boolean),
@@ -217,6 +252,29 @@ export const Sheet = UiSchema.TaggedEnum({
     roomEdit: Schema.optionalKey(
       Schema.NullOr(Schema.Struct({ roomId: Schema.String, name: Schema.String, topic: Schema.String })),
     ),
+    /** Roles: the open role's page and its name draft; the members menu on it; a role being dragged. */
+    role: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    roleName: Schema.optionalKey(Schema.String),
+    roleMenu: Schema.optionalKey(Schema.Boolean),
+    drag: Schema.optionalKey(
+      Schema.NullOr(Schema.Struct({ roleId: Schema.String, startY: Schema.Number, dy: Schema.Number })),
+    ),
+    /** Members: the member whose … menu is open. */
+    memberMenu: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    /** A confirm on screen: ban a member, delete a role, or transfer ownership. */
+    confirm: Schema.optionalKey(
+      Schema.NullOr(
+        Schema.Struct({
+          kind: Schema.Literals(["ban", "deleteRole", "transfer"]),
+          id: Schema.String,
+          name: Schema.String,
+        }),
+      ),
+    ),
+    /** General: the person picked as the new owner. Bans: another page may follow. Invites: the link's code. */
+    owner: Schema.optionalKey(Schema.String),
+    moreBans: Schema.optionalKey(Schema.Boolean),
+    invite: Schema.optionalKey(Schema.NullOr(Schema.String)),
   },
   BotSettings: {
     botId: Schema.String,
@@ -226,6 +284,16 @@ export const Sheet = UiSchema.TaggedEnum({
     guestAccess: GuestAccess,
     runtimeMode: RuntimeMode,
     model: Schema.NullOr(ModelSelection),
+    /** The open tab (General when absent). */
+    tab: Schema.optionalKey(BotTab),
+    /** The recipe being edited on the Recipe tab. */
+    soul: Schema.optionalKey(Schema.String),
+    instructions: Schema.optionalKey(Schema.String),
+    /** The Access tab's person and Group search: its text and the people found for it. */
+    grantQuery: Schema.optionalKey(Schema.String),
+    grantPeople: Schema.optionalKey(Schema.Array(PersonWithStatus)),
+    /** The last Activity page came back short: nothing older to load. */
+    activityEnd: Schema.optionalKey(Schema.Boolean),
   },
   ConfirmRevoke: { connectorId: Schema.String, name: Schema.String },
   /** Set a status: the draft is `ui.status`. */
@@ -244,6 +312,22 @@ export const Sheet = UiSchema.TaggedEnum({
   MediaViewer: { messageId: Schema.String, index: Schema.Number, zoom: Schema.Boolean },
   /** Delete the selected messages, after a confirm. */
   DeleteMessages: { ids: Schema.Array(Schema.String) },
+  /** My name for someone in my Contacts (`adding`: they aren't yet). "" saves no name of mine. */
+  EditContact: { personId: Schema.String, name: Schema.String, adding: Schema.Boolean },
+  ConfirmRemoveContact: { personId: Schema.String, name: Schema.String },
+  /** Block (or unblock) someone, after a confirm. */
+  ConfirmBlock: { personId: Schema.String, name: Schema.String, block: Schema.Boolean },
+  /**
+   * A person picker: for a privacy rule's "Always allow" / "Never allow" (`key`), Blocked people, or a new Contact.
+   * `found` answers `people.search` for `query`.
+   */
+  PickPeople: {
+    target: Schema.Literals(["allow", "deny", "block", "contact"]),
+    key: Schema.NullOr(PrivacyKey),
+    query: Schema.String,
+    picked: Schema.Array(Schema.String),
+    found: Schema.Array(PersonWithStatus),
+  },
   /** Pick a Chat or Room to forward `ids` to (oldest first); the search and Show/Hide sender names. */
   Forward: { ids: Schema.Array(Schema.String), query: Schema.String, hideSender: Schema.Boolean },
 })
@@ -340,7 +424,14 @@ export const Ui = Schema.Struct({
   openLastThread: Schema.Boolean,
   collapsedSections: Schema.Array(Schema.String),
   sheet: Schema.NullOr(Sheet),
-  toast: Schema.NullOr(Schema.Struct({ id: Schema.Number, text: Schema.String })),
+  /** `invite`: a Group id; the toast offers its invite link (people a new Group couldn't add). */
+  toast: Schema.NullOr(
+    Schema.Struct({ id: Schema.Number, text: Schema.String, invite: Schema.optionalKey(Schema.String) }),
+  ),
+  /** Settings › Contacts: the search. */
+  contactsQuery: Schema.String,
+  /** Messages from blocked people I chose to Show. */
+  shownBlocked: Schema.Array(Schema.String),
   theme: Theme,
   /** Accent, my bubbles and wallpaper; per device, like `theme`. */
   chatTheme: NawahTheme,
@@ -406,14 +497,21 @@ export const Ui = Schema.Struct({
   /** The last photo upload that failed: mine (`botId: null`) or a Bot's; shown inline next to it. */
   photoError: Schema.NullOr(Schema.Struct({ botId: Schema.NullOr(Schema.String), reason: Schema.String })),
   bot: Schema.Struct({
+    /** The template it started from; "" while the picker shows. */
+    template: Schema.String,
     connectorId: Schema.String,
     projectId: Schema.String,
     handle: Schema.String,
     displayName: Schema.String,
     replyIn: ReplyIn,
+    chatMode: ChatMode,
+    soul: Schema.String,
+    instructions: Schema.String,
     runtimeMode: RuntimeMode,
     model: Schema.NullOr(ModelSelection),
   }),
+  /** The open "Run on my computer" card's choices, null while none is open. */
+  runner: Schema.NullOr(RunnerDraft),
   /** Owner's unsent answers: approvalId → questionId → picked option values and free text. */
   answering: Schema.Record(
     Schema.String,
@@ -471,6 +569,9 @@ export const Busy = {
   removeMember: "remove-member",
   saveSection: "save-section",
   createBot: "create-bot",
+  saveRecipe: "save-recipe",
+  saveRunner: "save-runner",
+  answer: (requestId: string) => `answer:${requestId}`,
   join: "join",
   saveProfile: "save-profile",
   changePassword: "change-password",
@@ -546,6 +647,8 @@ export const initialUi = (
   collapsedSections: [],
   sheet: null,
   toast: null,
+  contactsQuery: "",
+  shownBlocked: [],
   theme,
   chatTheme,
   wallpaperImage: null,
@@ -585,14 +688,19 @@ export const initialUi = (
   photos: {},
   photoError: null,
   bot: {
+    template: "",
     connectorId: "",
     projectId: "",
     handle: "",
     displayName: "",
     replyIn: "mention",
+    chatMode: "threads",
+    soul: "",
+    instructions: "",
     runtimeMode: "auto",
     model: null,
   },
+  runner: null,
   answering: {},
   join: { preview: null, error: null },
   missing: null,

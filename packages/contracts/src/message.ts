@@ -26,7 +26,15 @@ export const Reaction = Schema.Struct({
 export type Reaction = typeof Reaction.Type
 
 /** "bot-html": a page a Bot rendered; `body` is the HTML source and `ref` its title. Never rendered in the app's DOM. */
-export const MessageKind = Schema.Literals(["text", "bot-reply", "bot-step", "bot-html", "approval", "system"])
+export const MessageKind = Schema.Literals([
+  "text",
+  "bot-reply",
+  "bot-step",
+  "bot-html",
+  "approval",
+  "system",
+  "bot-request",
+])
 export type MessageKind = typeof MessageKind.Type
 
 /** The message a reply quotes, as it is when the reply is read. */
@@ -55,6 +63,13 @@ export const Message = Schema.Struct({
   replyTo: Schema.NullOr(ReplyTo),
   /** A forwarded copy's original author ("Forwarded from …"); null when forwarded with the sender hidden. Missing from older servers. */
   forwardedFrom: Schema.optionalKey(Schema.NullOr(MemberId)),
+  /**
+   * Set when the original author's "Forwards" privacy hid the link to their profile from whoever forwarded it:
+   * `forwardedFrom` is then null and this is the name to show ("Forwarded from Ann"), with no link.
+   */
+  forwardedFromName: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** On an `approval` card: who decides it (the asker on their own computer, else the Bot's owner). Null elsewhere and from older servers. */
+  deciderId: Schema.NullOr(MemberId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** Media, location, contact, poll or to-do list; `body` is then its caption. Null after delete, and from older servers. */
   content: Schema.NullOr(Content).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   mentions: Schema.Array(Mention),

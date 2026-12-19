@@ -5,7 +5,7 @@ import { Message } from "../app/messages.ts"
 import type { Model } from "../app/model.ts"
 import { AppRoute, roomHref } from "../app/route.ts"
 import { openConversationId, orderedRooms } from "../app/select.ts"
-import type { GroupView } from "@nawah/client"
+import { can, type GroupView } from "@nawah/client"
 import { memberCount } from "../features/conversation/members.ts"
 import { OpenListButton } from "../features/conversation/topbar.ts"
 import { GroupTitle, RoomGlyph } from "../features/group/header.ts"
@@ -22,8 +22,10 @@ const RoomRow = (h: H, model: Model, view: GroupView, r: RoomWithUnread) => {
       { value: "open", label: t("ctx.open"), icon: "hash", href },
       r.unread ? { value: "read", label: t("ctx.markRead"), icon: "check" } : null,
       { value: "copy", label: t("ctx.copyLink"), icon: "link" },
-      view.me.role !== "member" ? { value: "settings", label: t("roomSettings"), icon: "gear", separated: true } : null,
-      view.me.role !== "member" && view.rooms.length > 1
+      can(view.myPermissions, "ManageRooms")
+        ? { value: "settings", label: t("roomSettings"), icon: "gear", separated: true }
+        : null,
+      can(view.myPermissions, "ManageRooms") && view.rooms.length > 1
         ? { value: "delete", label: t("deleteRoom"), icon: "trash", danger: true }
         : null,
     ] satisfies ReadonlyArray<ContextMenuItem | null>
@@ -98,7 +100,7 @@ const SectionHead = (h: H, model: Model, view: GroupView, s: GroupView["sections
       h.span.class(collapsed ? "-rotate-90 rtl:rotate-90" : "").children(Icon(h, "chevronDown", 14)),
       h.span.attr("dir", "auto").children(s.name),
     )
-  if (view.me.role === "member") return head
+  if (!can(view.myPermissions, "ManageRooms")) return head
   const id = `section-${s.id}`
   return ContextMenu(h, {
     key: id,

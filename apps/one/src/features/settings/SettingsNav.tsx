@@ -2,7 +2,14 @@
 // The web shows it as the sidebar card's second column (or the whole phone screen at /settings); native's Settings tab.
 import type { PersonWithStatus } from "@nawah/contracts"
 import { dotLabel } from "@nawah/ui/names"
-import { settingsHref, settingsRoute, type SettingsPage, useAppRoute } from "../../app/nav.ts"
+import {
+  privacyKeyOf,
+  settingsHref,
+  settingsRoute,
+  type SettingsPage,
+  underSecurity,
+  useAppRoute,
+} from "../../app/nav.ts"
 import { type AllKey, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Avatar, cn, type IconName } from "../../ui/index.ts"
@@ -30,11 +37,21 @@ const SECTIONS: ReadonlyArray<
       ["bots", "me.bots", "bot", "#14b8a6"],
     ],
   ],
-  ["mySettings.account", [["security", "mySettings.security", "shield", "#64748b"]]],
+  [
+    "mySettings.account",
+    [
+      ["contacts", "contacts.title", "contacts", "#f59e0b"],
+      ["security", "privacy.title", "shield", "#64748b"],
+    ],
+  ],
 ]
 
-export const titleOf = (page: SettingsPage) =>
-  t(SECTIONS.flatMap(([, items]) => items).find(([p]) => p === page)?.[1] ?? "mySettings.profile")
+export const titleOf = (page: SettingsPage) => {
+  const key = privacyKeyOf(page)
+  if (key) return t(`privacy.key.${key}`)
+  if (page === "blocked") return t("blocked.title")
+  return t(SECTIONS.flatMap(([, items]) => items).find(([p]) => p === page)?.[1] ?? "mySettings.profile")
+}
 
 /** Which page shows: /settings and /me land on Profile; Status moved to the account menu, its old page opens Profile. */
 export const shownOf = (page: SettingsPage | null): SettingsPage =>
@@ -96,22 +113,25 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
         <section key={section} aria-label={t(section)}>
           <h3 className="px-2 pb-1 text-xs font-medium text-[var(--muted)]">{t(section)}</h3>
           <ul className="flex flex-col gap-0.5">
-            {items.map(([p, title, icon, color]) => (
-              <li key={p}>
-                <RowLink
-                  href={settingsHref(p)}
-                  {...(shown === p ? { "aria-current": "page" as const } : {})}
-                  className={cn(
-                    "flex h-10 items-center gap-3 rounded-lg px-2 text-sm transition-colors hover:bg-[var(--hover)]",
-                    shown === p && "md:bg-[var(--hover)] md:font-medium",
-                  )}
-                >
-                  <Tile icon={icon} color={color} size={26} />
-                  <span className="min-w-0 flex-1 truncate">{t(title)}</span>
-                  <Chevron className="md:hidden" />
-                </RowLink>
-              </li>
-            ))}
+            {items.map(([p, title, icon, color]) => {
+              const on = shown === p || (p === "security" && underSecurity(shown))
+              return (
+                <li key={p}>
+                  <RowLink
+                    href={settingsHref(p)}
+                    {...(on ? { "aria-current": "page" as const } : {})}
+                    className={cn(
+                      "flex h-10 items-center gap-3 rounded-lg px-2 text-sm transition-colors hover:bg-[var(--hover)]",
+                      on && "md:bg-[var(--hover)] md:font-medium",
+                    )}
+                  >
+                    <Tile icon={icon} color={color} size={26} />
+                    <span className="min-w-0 flex-1 truncate">{t(title)}</span>
+                    <Chevron className="md:hidden" />
+                  </RowLink>
+                </li>
+              )
+            })}
           </ul>
         </section>
       ))}

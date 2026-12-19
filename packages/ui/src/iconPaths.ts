@@ -18,6 +18,20 @@ export const paths = {
     "M5 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
   ],
   close: ["M18 6L6 18", "M6 6l12 12"],
+  ban: ["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M4.9 4.9l14.2 14.2"],
+  userPlus: ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M19 8v6", "M22 11h-6"],
+  userCheck: ["M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2", "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M16 11l2 2 4-4"],
+  contacts: [
+    "M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20",
+    "M15 13a3 3 0 1 0-6 0",
+    "M12 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  ],
+  eye: [
+    "M2.06 12.35a1 1 0 0 1 0-.7 10.75 10.75 0 0 1 19.88 0 1 1 0 0 1 0 .7 10.75 10.75 0 0 1-19.88 0",
+    "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  ],
+  forward: ["M15 17l5-5-5-5", "M4 18v-2a4 4 0 0 1 4-4h12"],
+  checkCheck: ["M18 6L7 17l-5-5", "M22 10l-7.5 7.5L13 16"],
   send: ["M3.7 3.05a.5.5 0 0 0-.68.63l2.84 7.62a2 2 0 0 1 0 1.4l-2.84 7.62a.5.5 0 0 0 .68.63l18-8.5a.5.5 0 0 0 0-.9z"],
   reply: ["M9 17l-5-5 5-5", "M20 18v-2a4 4 0 0 0-4-4H4"],
   thread: [
@@ -127,6 +141,16 @@ export const paths = {
     "M9 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
     "m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21",
   ],
+  // Roles and permissions: a drag handle, Inherit's dash, Ban's circle.
+  grip: [
+    "M9 7a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+    "M9 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+    "M9 19a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+    "M15 7a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+    "M15 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+    "M15 19a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+  ],
+  minus: ["M5 12h14"],
 } as const
 
 export type IconName = keyof typeof paths
@@ -141,6 +165,7 @@ export const MIRRORED: ReadonlySet<IconName> = new Set([
   "bullets",
   "numbers",
   "sidebar",
+  "forward",
 ])
 
 /** Icons drawn solid (fill plus the same rounded stroke). */

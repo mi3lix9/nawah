@@ -24,7 +24,9 @@ import {
   type ApiSuccess,
   type ApiTag,
   applyBootstrap,
+  applyGroupGet,
   applyLive,
+  withRequests,
   unknownBotAuthor,
   bootstrap,
   chunks,
@@ -39,6 +41,7 @@ import {
   type NawahClientShape,
   PRELOAD_CONCURRENCY,
   preloadTargets,
+  setRoles,
   type Store,
   withLoaded,
 } from "@nawah/client"
@@ -113,14 +116,36 @@ export const makeSession = (o: {
   }
 
   /** A conversation's newest page in the store before it's opened; reads nothing. */
+  /**
+   * A Group I have loaded changed: roles and overwrites move `myPermissions` without any field of the event saying so,
+   * so ask `groups.get` again (and `roles.list`, when its roles were loaded). Failures keep what the store has.
+   */
+  const refreshGroup = (groupId: string) => {
+    call("groups.get", { groupId: groupId as never })
+      .then((view) => update((s) => applyGroupGet(s, view)))
+      .catch(() => {})
+    if (state.store.roles[groupId])
+      call("roles.list", { groupId: groupId as never })
+        .then((roles) => update((s) => setRoles(s, groupId, roles)))
+        .catch(() => {})
+  }
+
   const preload = (conversationId: string) =>
     Promise.all([
       call("conversations.get", { conversationId: conversationId as never }),
       call("messages.list", { conversationId: conversationId as never, beforeSeq: null, limit: PAGE }),
     ]).then(([view, messages]) => update((s) => withLoaded(s, conversationId, view, messages)))
 
+  /** Bootstrap doesn't carry Bot requests: the owner's open ones load after it and with each new one. */
+  const loadRequests = () =>
+    call("bots.requests", {}).then(
+      (requests) => update((s) => withRequests(s, requests)),
+      () => {},
+    )
+
   const afterBootstrap = () => {
     call("conversations.markAllDelivered", {}).catch(() => {})
+    void loadRequests()
     const ids = [...preloadTargets(state.store)]
     const worker = async () => {
       for (let id = ids.shift(); id !== undefined; id = ids.shift()) await preload(id).catch(() => {})
@@ -165,7 +190,9 @@ export const makeSession = (o: {
           // A guest Bot's first reply: reload the conversation so its name and photo arrive.
           const guestIn = unknownBotAuthor(state.store, event)
           update((s) => applyLive(s, event, { openConversationId }))
+          if (event._tag === "GroupChanged" && state.store.groups[event.group.id]) refreshGroup(event.group.id)
           if (guestIn) void preload(guestIn).catch(() => {})
+          if (event._tag === "InboxCreated" && event.item.kind === "bot-request") void loadRequests()
           const mark = ackFor(event, state.store)
           if (mark) ack(mark)
           if (event._tag === "Typing") {

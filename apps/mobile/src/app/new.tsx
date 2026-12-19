@@ -6,8 +6,9 @@ import {
   isRoomName,
   presenceOf,
   roomNameInput,
+  shownName,
 } from "@nawah/client"
-import type { HomeRow, ModelSelection, PersonWithStatus, RuntimeMode } from "@nawah/contracts"
+import type { BotTemplate, ChatMode, HomeRow, ModelSelection, PersonWithStatus, RuntimeMode } from "@nawah/contracts"
 import { router, useLocalSearchParams } from "expo-router"
 import { useEffect, useState } from "react"
 import { I18nManager, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
@@ -19,6 +20,7 @@ import { toast } from "../components/toast.tsx"
 import { Button, Field, Icon } from "../components/ui.tsx"
 import { MemberAvatar } from "../features/photo/photo.tsx"
 import { RunFields } from "../features/bot/run-fields.tsx"
+import { RecipeFields, TemplateChip, TemplatePicker } from "../features/bot/access.tsx"
 import { Chips } from "../features/group/sheet.tsx"
 import { Celebration } from "../features/onboarding/celebration.tsx"
 import { EmptyState } from "../features/settings/empty.tsx"
@@ -53,6 +55,11 @@ export default function New() {
   const [groupName, setGroupName] = useState("")
   const [firstRoom, setFirstRoom] = useState("general")
   const [bot, setBot] = useState({
+    /** The template it started from; "" while the picker shows. */
+    template: "" as BotTemplate["id"] | "",
+    chatMode: "threads" as ChatMode,
+    soul: "",
+    instructions: "",
     connectorId: "",
     projectId: "",
     displayName: "",
@@ -115,6 +122,9 @@ export default function New() {
         handle: bot.handle as never,
         displayName: bot.displayName.trim() as never,
         replyIn: bot.replyIn,
+        chatMode: bot.chatMode,
+        soul: bot.soul,
+        instructions: bot.instructions,
         runtimeMode: bot.runtimeMode,
         model: bot.model,
       })
@@ -190,13 +200,35 @@ export default function New() {
                       firstRoomName: firstRoom.trim(),
                       memberIds: picked.map((p) => p.person.id),
                     })
-                    .then((r) => `/g/${r.group.id}`),
+                    .then((r) => {
+                      // People whose "Groups" rule keeps me out: offer the invite link instead.
+                      if (r.skipped.length > 0)
+                        toast(t("group.skipped", { count: r.skipped.length }), {
+                          label: t("group.inviteLink"),
+                          onPress: () => router.push(`/g/${r.group.id}/invite`),
+                        })
+                      return `/g/${r.group.id}`
+                    }),
                 )
               }
             />
           </>
+        ) : bot.template === "" ? (
+          <TemplatePicker
+            pick={(tpl) =>
+              setBot((b) => ({
+                ...b,
+                template: tpl.id,
+                soul: tpl.soul,
+                instructions: tpl.instructions,
+                runtimeMode: tpl.runtimeMode,
+                chatMode: tpl.chatMode,
+              }))
+            }
+          />
         ) : (
           <>
+            <TemplateChip template={bot.template} change={() => setBot((b) => ({ ...b, template: "" }))} />
             <Text style={[s.hint, { color: c.muted }]}>{t("new.botHint")}</Text>
             {store.connectors.length === 0 ? (
               <Text style={[s.warn, { backgroundColor: c.warnSoft, color: c.ink }]}>
@@ -254,6 +286,12 @@ export default function New() {
                 onModel={(model) => setBot((b) => ({ ...b, model }))}
               />
             ) : null}
+            <RecipeFields
+              soul={bot.soul}
+              instructions={bot.instructions}
+              lines={3}
+              change={(f, v) => setBot((b) => ({ ...b, [f]: v }))}
+            />
             <Button label={t("new.createBot")} disabled={store.connectors.length === 0 || busy} onPress={submitBot} />
           </>
         )}
@@ -320,12 +358,12 @@ const PeoplePicker = (p: {
             >
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={t("new.removeNamed", { name: x.person.displayName })}
+                accessibilityLabel={t("new.removeNamed", { name: shownName(x.person) })}
                 onPress={() => p.onPick(x)}
                 style={[s.pill, { backgroundColor: c.accentSoft }]}
               >
                 <MemberAvatar member={x.person} name={x.person.displayName} color={x.person.avatarColor} size={22} />
-                <Text style={{ color: c.ink, fontSize: 14 }}>{x.person.displayName}</Text>
+                <Text style={{ color: c.ink, fontSize: 14 }}>{shownName(x.person)}</Text>
                 <Icon name="close" size={12} />
               </Pressable>
             </Animated.View>
@@ -381,7 +419,7 @@ const PeoplePicker = (p: {
                 <Text style={{ flex: 1 }}>
                   {/* A mark of the app's direction first: an Arabic name must not turn the row (and its @handle) around. */}
                   <Text style={{ color: c.ink, fontWeight: "500", fontSize: 15 }}>
-                    {`${I18nManager.isRTL ? "\u200f" : "\u200e"}${x.person.displayName}`}
+                    {`${I18nManager.isRTL ? "\u200f" : "\u200e"}${shownName(x.person)}`}
                   </Text>
                   <Text style={{ color: c.muted, fontSize: 14 }}>{`  @${x.person.handle}`}</Text>
                 </Text>

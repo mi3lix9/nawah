@@ -4,6 +4,7 @@
  * unknown fields, and unknown stream item kinds fall through to `{ kind: string }`.
  *
  * Sources, all in `packages/contracts/src/` at tag v0.1.16:
+ * - `project.ts`: `ProjectCreatePayload` (`workspaceRoot`, `createWorkspaceRootIfMissing`)
  * - `orchestrationV2.ts`: `ORCHESTRATION_V2_WS_METHODS`, `OrchestrationV2Command` (thread.create,
  *   message.dispatch, runtime-request.respond, thread.stop, thread.archive, thread.delete),
  *   `OrchestrationV2DispatchCommandResult`, `OrchestrationV2ShellStreamItem`,
@@ -45,6 +46,18 @@ export type T3ModelSelection = typeof T3ModelSelection.Type
 // ---- commands (encoded form, as sent on the wire) ------------------------------------------
 
 export const T3Command = Schema.Union([
+  /**
+   * `ProjectCreatePayload` (T3 v0.1.16, `packages/contracts/src/project.ts`): registers a folder as a project.
+   * `createWorkspaceRootIfMissing` makes T3 create the folder itself when it isn't there.
+   */
+  Schema.Struct({
+    type: Schema.Literal("project.create"),
+    commandId: Schema.String,
+    projectId: Schema.String,
+    title: Schema.String,
+    workspaceRoot: Schema.String,
+    createWorkspaceRootIfMissing: Schema.Boolean,
+  }),
   Schema.Struct({
     type: Schema.Literal("thread.create"),
     commandId: Schema.String,

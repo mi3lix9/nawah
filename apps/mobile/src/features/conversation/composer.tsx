@@ -4,6 +4,7 @@ import {
   applyMention,
   botWho,
   directory,
+  contactIds,
   mentionCandidates,
   mentionQuery,
   overLimit,
@@ -11,8 +12,13 @@ import {
   type Who,
   whoOf,
   messageText,
+  canIn,
+  groupMentionCandidates,
+  roleHex,
+  type Store,
 } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
+import { RoleDot, useRoles } from "../group/roles.tsx"
 import { router, useFocusEffect } from "expo-router"
 import { type Ref, useCallback, useEffect, useRef, useState } from "react"
 import Animated, { LinearTransition } from "react-native-reanimated"
@@ -36,6 +42,24 @@ import { MicButton, RecordingStrip, useVoice } from "./composer/voice.tsx"
 export interface Editing {
   readonly messageId: string
   readonly body: string
+}
+
+/** The room a conversation is, with its Group; undefined for a Chat. */
+const roomOfConversation = (store: Store, conversationId: string) => {
+  for (const view of Object.values(store.groups)) {
+    const room = view.rooms.find((r) => r.room.conversationId === conversationId)
+    if (room) return { groupId: view.group.id as string, roomId: room.room.id as string }
+  }
+  return undefined
+}
+
+/** A Thread's root wherever it's loaded (a main flow or a threads list). */
+const findRootIn = (store: Store, rootId: string) => {
+  for (const list of [...Object.values(store.messages), ...Object.values(store.threadLists)]) {
+    const m = list.find((x) => x.id === rootId)
+    if (m) return m
+  }
+  return undefined
 }
 
 export const Composer = (p: {
@@ -119,8 +143,18 @@ export const Composer = (p: {
     return () => clearTimeout(timer)
   }, [guestKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const candidates = q
-    ? mentionCandidates(members, q.query, store.me?.person.id ?? null, guests.key === guestKey ? guests.bots : [])
+    ? mentionCandidates(
+        members,
+        q.query,
+        store.me?.person.id ?? null,
+        guests.key === guestKey ? guests.bots : [],
+        contactIds(store),
+      )
     : []
+  // @everyone, @room and roles, in a room where I may use them (above people and Bots).
+  const room = roomOfConversation(store, p.conversationId)
+  useRoles(room?.groupId ?? "")
+  const groupCands = q && room ? groupMentionCandidates(store, room.groupId, room.roomId, q.query).slice(0, 6) : []
 
   const submit = () => {
     const body = text.trim()
@@ -170,13 +204,51 @@ export const Composer = (p: {
   const selected = formatting.sel.end > formatting.sel.start
   const tooLong = tooLongWords(text)
   const canSend = text.trim() !== "" && !overLimit(text)
+  // Without the room's right to write here, a line in place of the composer (SPEC permissions §A).
+  const root = p.threadRootId ? findRootIn(store, p.threadRootId) : undefined
+  const writeFlag = p.threadRootId ? ((root?.replyCount ?? 0) > 0 ? "SendInThreads" : "CreateThreads") : "SendMessages"
+  if (!canIn(store, p.conversationId, writeFlag))
+    return (
+      <View style={[s.wrap, { paddingBottom: 12 + bottom }]}>
+        <View accessibilityRole="text" style={[s.pill, s.denied, glass(c, 0.95)]}>
+          <Icon name="lock" size={15} color={c.muted} />
+          <Text style={{ color: c.muted, fontSize: 14 }}>{t(p.threadRootId ? "perm.cantReply" : "perm.cantSend")}</Text>
+        </View>
+      </View>
+    )
   return (
     <View style={[s.wrap, { paddingBottom: emoji.open ? 0 : 12 + bottom }]}>
-      {candidates.length > 0 ? (
+      {candidates.length + groupCands.length > 0 ? (
         <View
           accessibilityLabel={t("composer.mention")}
           style={[s.mentions, { borderColor: c.rule, backgroundColor: c.bg }]}
         >
+          {groupCands.map((g) => (
+            <Pressable
+              key={`g:${g.kind}:${g.name}`}
+              accessibilityRole="button"
+              onPress={() => q && setDraft(applyMention(draft, q.start, g.name))}
+              style={({ pressed }) => [s.mention, pressed && { backgroundColor: c.selected }]}
+            >
+              <View style={[s.groupMention, { backgroundColor: c.surface2 }]}>
+                {g.role ? (
+                  <RoleDot role={g.role} />
+                ) : (
+                  <Icon name={g.kind === "room" ? "hash" : "users"} size={14} color={c.muted} />
+                )}
+              </View>
+              <Text style={[s.mentionName, { color: (g.role && roleHex(g.role.color)) || c.ink }]}>@{g.name}</Text>
+              <Text numberOfLines={1} style={{ color: c.muted, fontSize: 12, marginStart: "auto", flexShrink: 1 }}>
+                {t(
+                  g.kind === "role"
+                    ? "perm.mention.role"
+                    : g.kind === "room"
+                      ? "perm.mention.room"
+                      : "perm.mention.everyone",
+                )}
+              </Text>
+            </Pressable>
+          ))}
           {candidates.map((w) => (
             <Pressable
               key={w.id}
@@ -341,6 +413,8 @@ export const Composer = (p: {
 }
 
 const s = StyleSheet.create({
+  denied: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 48, flex: 1 },
+  groupMention: { width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center" },
   // Web: px-3 pb-3; the pill is glass, rounded-3xl, p-1.5, min-h-12; the send circle is 48.
   wrap: { paddingHorizontal: 12, paddingTop: 4 },
   mentions: { borderWidth: 1, borderRadius: 8, paddingVertical: 4, marginBottom: 4, overflow: "hidden" },

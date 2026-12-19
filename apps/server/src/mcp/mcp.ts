@@ -1,10 +1,28 @@
-import type { BotId, ConnectorId, ConversationId, GroupRole, MessageId } from "@nawah/contracts"
+import type {
+  BotId,
+  ConnectorId,
+  ConversationId,
+  GroupId,
+  MessageId,
+  Permission,
+  PermissionSet,
+  ToolGroup,
+} from "@nawah/contracts"
 import { Effect, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
+import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { RATE_LIMIT } from "../messages/MessageService.ts"
 import { now } from "../util.ts"
-import { botTools, byTool, callBotTool, GROUP_ENDPOINTS, type McpTool } from "./tools.ts"
+import {
+  BOT_TOOL_GROUPS,
+  botTools,
+  byTool,
+  callBotTool,
+  GROUP_ENDPOINTS,
+  type BotEndpoint,
+  type McpTool,
+} from "./tools.ts"
 
 const IN_FLIGHT = ["starting", "running", "awaiting-approval"]
 
@@ -26,11 +44,16 @@ export interface BotThread {
    * turn's conversation (and its Group), so a member can't make the Bot carry the owner's other chats over.
    */
   readonly ownerAsked: boolean
+  /** Who wrote the message that called the Bot (null if it is gone). */
+  readonly askerId: string | null
+  /** The tool groups the turn's level allows (its cap); null: every group (the owner's turn). */
+  readonly toolGroups: ReadonlyArray<ToolGroup> | null
 }
 
 /**
- * The Bot behind `t3ThreadId`, as seen by the connector with this token: only a Bot on that very
- * computer counts, so one owner's computer can never act as another's Bot. null when the thread is
+ * The Bot behind `t3ThreadId`, as seen by the connector with this token: only a turn that runs on that very
+ * computer counts (the owner's, or the one of a person who runs the Bot on their own), so one computer can never
+ * act as a Bot for a turn that runs elsewhere. null when the thread is
  * not a Nawah Bot's (any other T3 thread on the machine).
  *
  * A T3 thread serves one Nawah thread (or a bot-chat's main flow), but a new turn there records the
@@ -52,17 +75,20 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     triggerMessageId: string
     triggerAuthorId: string | null
     state: string
+    toolGroups: ReadonlyArray<ToolGroup> | null
   }>`
     WITH known AS (
       SELECT t.bot_id, t.conversation_id, t.thread_root_id
-      FROM bot_turns t JOIN bots b ON b.id = t.bot_id
-      WHERE t.t3_thread_id = ${t3ThreadId} AND b.connector_id = ${connectorId}
+      FROM bot_turns t
+      WHERE t.t3_thread_id = ${t3ThreadId} AND t.connector_id = ${connectorId}
       ORDER BY t.started_at DESC LIMIT 1)
     SELECT t.bot_id, a.handle, a.display_name, b.owner_id, t.conversation_id, c.group_id, t.thread_root_id,
-           t.trigger_message_id, m.author_id AS trigger_author_id, t.state
+           t.trigger_message_id, m.author_id AS trigger_author_id, t.state,
+           CASE WHEN t.level = 'owner' THEN NULL ELSE b.level_caps -> t.level -> 'tools' END AS tool_groups
     FROM known k
     JOIN bot_turns t ON t.bot_id = k.bot_id AND t.conversation_id = k.conversation_id
                     AND t.thread_root_id IS NOT DISTINCT FROM k.thread_root_id
+                    AND t.connector_id = ${connectorId}
                     AND (t.t3_thread_id = ${t3ThreadId} OR t.t3_thread_id IS NULL)
     JOIN bots b ON b.id = t.bot_id JOIN accounts a ON a.id = b.id
     JOIN conversations c ON c.id = t.conversation_id
@@ -82,6 +108,8 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     triggerMessageId: row.triggerMessageId as MessageId,
     inFlight: IN_FLIGHT.includes(row.state),
     ownerAsked: row.triggerAuthorId === row.ownerId,
+    askerId: row.triggerAuthorId,
+    toolGroups: row.toolGroups,
   } satisfies BotThread
 })
 
@@ -89,8 +117,8 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
 const startingWithoutThread = (connectorId: ConnectorId) =>
   Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
     sql`
-      SELECT 1 FROM bot_turns t JOIN bots b ON b.id = t.bot_id
-      WHERE b.connector_id = ${connectorId} AND t.state = 'starting' AND t.t3_thread_id IS NULL LIMIT 1`.pipe(
+      SELECT 1 FROM bot_turns t
+      WHERE t.connector_id = ${connectorId} AND t.state = 'starting' AND t.t3_thread_id IS NULL LIMIT 1`.pipe(
       Effect.map((rows) => rows.length > 0),
       Effect.orDie,
     ),
@@ -136,31 +164,52 @@ export const authenticate = (token: string, t3ThreadId: string | null, waitForTh
 const outsideMessage = (thread: BotThread) =>
   `This turn was started by someone other than your owner, so you may act only in the conversation that called you${thread.groupId ? " and its Group" : ""}.`
 
-/** The Bot's role in the turn's Group, read on every list and call: a promotion counts at once. */
-const groupRoleOf = (thread: BotThread) =>
-  thread.groupId === null
-    ? Effect.succeed(null)
-    : Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
-        sql<{ role: GroupRole }>`
-          SELECT role FROM group_members WHERE group_id = ${thread.groupId} AND member_id = ${thread.botId}`.pipe(
-          Effect.map((rows) => rows[0]?.role ?? null),
-          Effect.orDie,
-        ),
+/** What the Bot holds in the turn's Group, read on every list and call: a promotion counts at once. null: not a member. */
+const groupFlagsOf = (thread: BotThread) =>
+  Effect.gen(function* () {
+    if (thread.groupId === null) return null
+    const sql = yield* SqlClient.SqlClient
+    const rows =
+      yield* sql`SELECT 1 FROM group_members WHERE group_id = ${thread.groupId} AND member_id = ${thread.botId}`.pipe(
+        Effect.orDie,
       )
+    if (rows.length === 0) return null
+    return yield* (yield* GroupPermissions).forGroup(thread.groupId as GroupId, thread.botId).pipe(Effect.orDie)
+  })
+
+/** The flag an admin tool needs: held by the Bot to be offered, and by the asker on a turn someone else started. */
+const ADMIN_FLAG: Partial<Record<BotEndpoint, Permission>> = {
+  "groups.update": "ManageGroup",
+  "groups.createSection": "ManageRooms",
+  "groups.updateSection": "ManageRooms",
+  "groups.createRoom": "ManageRooms",
+  "groups.updateRoom": "ManageRooms",
+  "groups.removeMember": "RemoveMembers",
+  "groups.ban": "BanMembers",
+  "groups.unban": "BanMembers",
+  "roles.assign": "ManageRoles",
+  "roles.unassign": "ManageRoles",
+}
 
 /**
  * Why `tool` is not offered in this turn, or null when it is. Group tools only in a Group's
- * conversation, admin ones only if the Bot is an owner or admin there; home_list only when the owner asked.
+ * conversation, admin ones only if the Bot holds the flag the tool needs there; home_list only when the owner asked.
  * Unknown names pass: the call answers "Unknown tool" itself.
  */
-const unavailable = (thread: BotThread, role: GroupRole | null, tool: string): string | null => {
+const unavailable = (thread: BotThread, flags: PermissionSet | null, tool: string): string | null => {
   const tag = byTool.get(tool)
+  if (tag && thread.toolGroups !== null && !thread.toolGroups.includes(BOT_TOOL_GROUPS[tag]))
+    return `${tool} is not allowed for this turn.`
   if (tag === "home.list" && !thread.ownerAsked) return outsideMessage(thread)
   const access = tag && GROUP_ENDPOINTS[tag]
   if (!access) return null
   if (thread.groupId === null) return "This turn is not in a Group, so Group tools are not available."
-  if (role === null) return "You are not a member of this turn's Group."
-  if (access === "admin" && role === "member") return "Only admins can do this: you are not an admin of this Group."
+  if (flags === null) return "You are not a member of this turn's Group."
+  if (access === "admin") {
+    const need = tag ? ADMIN_FLAG[tag] : undefined
+    if (need ? !flags.includes(need) : !flags.includes("Administrator"))
+      return `Only admins can do this: you don't have the ${need ?? "Administrator"} permission in this Group.`
+  }
   return null
 }
 
@@ -219,6 +268,53 @@ const refuse = Effect.fn("BotMcp.refuse")(function* (thread: BotThread, tool: st
         ? where.conversationId === thread.conversationId
         : where.groupId !== null && where.groupId === thread.groupId
     if (!inside) return outside
+  }
+  return yield* askerRefusal(thread, tool, id("memberId"), id("roleId"))
+})
+
+/**
+ * Someone other than the owner asked, and the tool changes who holds roles, who is in the Group or who is banned: the
+ * Bot may, but so must the asker, against the same target (a Bot can't be a way around the asker's own rights).
+ */
+const askerRefusal = Effect.fn("BotMcp.askerRefusal")(function* (
+  thread: BotThread,
+  tool: string,
+  memberId: string | null,
+  roleId: string | null,
+) {
+  const tag = byTool.get(tool)
+  const need =
+    tag === "groups.removeMember" ||
+    tag === "groups.ban" ||
+    tag === "groups.unban" ||
+    tag === "roles.assign" ||
+    tag === "roles.unassign"
+      ? ADMIN_FLAG[tag]
+      : undefined
+  if (!need || thread.groupId === null) return null
+  const groupId = thread.groupId as GroupId
+  const refusal = `The person who asked you can't do this: it needs ${need} and a place above the member and role it touches.`
+  const permissions = yield* GroupPermissions
+  const sql = yield* SqlClient.SqlClient
+  const asker = thread.askerId
+  if (asker === null) return refusal
+  const flags = yield* permissions.forGroup(groupId, asker).pipe(Effect.orElseSucceed(() => [] as PermissionSet))
+  if (!flags.includes(need) && !flags.includes("Administrator")) return refusal
+  if (
+    tag === "groups.removeMember" &&
+    memberId?.startsWith("b_") &&
+    !flags.includes("ManageBots") &&
+    !flags.includes("Administrator")
+  )
+    return refusal
+  if (memberId) {
+    const above = yield* permissions.requireAbove(groupId, asker, memberId, refusal).pipe(Effect.option)
+    if (above._tag === "None") return refusal
+  }
+  if (roleId && (tag === "roles.assign" || tag === "roles.unassign")) {
+    const [role] = yield* sql<{ position: number }>`
+      SELECT position FROM group_roles WHERE id = ${roleId} AND group_id = ${groupId}`.pipe(Effect.orDie)
+    if (role && !(role.position < (yield* permissions.topPosition(groupId, asker)))) return refusal
   }
   return null
 })
@@ -286,9 +382,9 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
       return reply(req.id, {})
     case "tools/list": {
       if (!thread) return reply(req.id, { tools: [] })
-      const role = yield* groupRoleOf(thread)
+      const flags = yield* groupFlagsOf(thread)
       return reply(req.id, {
-        tools: [CONTEXT_TOOL, ...botTools().filter((t) => unavailable(thread, role, t.name) === null)],
+        tools: [CONTEXT_TOOL, ...botTools().filter((t) => unavailable(thread, flags, t.name) === null)],
       })
     }
     case "tools/call": {
@@ -310,7 +406,7 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
             onlyThisConversation: !thread.ownerAsked,
           }),
         )
-      const hidden = unavailable(thread, yield* groupRoleOf(thread), name)
+      const hidden = unavailable(thread, yield* groupFlagsOf(thread), name)
       if (hidden !== null) return reply(req.id, text(hidden, true))
       const refused = yield* refuse(thread, name, req.params?.arguments)
       if (refused !== null) return reply(req.id, text(refused, true))

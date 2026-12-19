@@ -14,7 +14,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { BotService } from "../bots/BotService.ts"
 import { loadBots } from "../bots/rows.ts"
-import { LiveEvents } from "../events/LiveEvents.ts"
+import { Privacy } from "../permissions/Privacy.ts"
 import { PhotoStore, photoBytes, storedPhoto } from "../groups/PhotoStore.ts"
 import { now } from "../util.ts"
 import { PeopleService } from "./PeopleService.ts"
@@ -26,7 +26,7 @@ export class AccountPhotos extends Context.Service<
     /** Pushes PersonChanged to me and everyone who shares a conversation with me. */
     setMine(me: PersonId, photo: Photo | null): Effect.Effect<Person, Invalid | NotFound>
     setBot(me: PersonId, botId: BotId, photo: Photo | null): Effect.Effect<Bot, Invalid | NotFound | Forbidden>
-    /** A person's: anyone. A Bot's: its owner and people who share a conversation with it. */
+    /** A person's: anyone their "Who can see my photo" lets in. A Bot's: its owner and people who share a conversation with it. */
     photo(me: PersonId, memberId: MemberId): Effect.Effect<Photo, NotFound | Forbidden>
   }
 >()("@nawah/server/people/AccountPhotos") {
@@ -37,7 +37,7 @@ export class AccountPhotos extends Context.Service<
       const store = yield* PhotoStore
       const people = yield* PeopleService
       const bots = yield* BotService
-      const events = yield* LiveEvents
+      const privacy = yield* Privacy
 
       const key = (id: string) => `accounts/${id}`
 
@@ -58,9 +58,7 @@ export class AccountPhotos extends Context.Service<
 
       const setMine = Effect.fn("AccountPhotos.setMine")(function* (me: PersonId, photo: Photo | null) {
         yield* write(me, photo)
-        const person = yield* people.get(me)
-        yield* events.publish(yield* people.audience(me), { _tag: "PersonChanged", person })
-        return person
+        return yield* people.announceChange(me)
       })
 
       const setBot = Effect.fn("AccountPhotos.setBot")(function* (me: PersonId, botId: BotId, photo: Photo | null) {
@@ -75,6 +73,8 @@ export class AccountPhotos extends Context.Service<
           photoUpdatedAt: number | null
         }>`SELECT photo_updated_at FROM accounts WHERE id = ${memberId}`.pipe(Effect.orDie)
         if (!row) return yield* new NotFound({ what: "account", id: memberId })
+        if (!isBotMember(memberId) && (memberId as string) !== me && !(yield* privacy.canSee(me, memberId, "photo")))
+          return yield* new Forbidden({ message: "You can't see this photo" })
         if (isBotMember(memberId) && !(yield* bots.audience(memberId as string as BotId)).includes(me)) {
           // A guest-capable Bot is public, and its past guest answers keep their photo after access is turned off.
           const [seen] = yield* sql`

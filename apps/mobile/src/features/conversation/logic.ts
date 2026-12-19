@@ -1,5 +1,6 @@
 // Pure logic for the conversation, thread and Bot chat screens. Mirrors the web's
 // `features/conversation/update.ts`, `features/bot/view.ts` and `features/thread/view.ts`.
+import { approvalDecider, myRunnerOf } from "@nawah/client"
 import {
   botOwnerId,
   type ConversationView,
@@ -20,6 +21,7 @@ import {
   UNREAD_PAGES,
   upsertMessage,
   whoOf,
+  shownName,
 } from "@nawah/client"
 import type { MediaKind, Message, NewContent, Question, ReplyTo, TodoItem } from "@nawah/contracts"
 import { t } from "../../i18n/index.ts"
@@ -187,7 +189,7 @@ export const placeholderFor = (store: Store, view: ConversationView) => {
     if (room) return t("placeholder.room", { room: room.name })
   }
   const other = view.members.people.find((p) => !sameId(p.person.id, store.me?.person.id))
-  return other ? t("placeholder.person", { name: other.person.displayName }) : t("composer.message")
+  return other ? t("placeholder.person", { name: shownName(other.person) }) : t("composer.message")
 }
 
 /** "Also send to room" / "Also send to chat"; a Bot chat has none. */
@@ -267,8 +269,12 @@ export const approvalCard = (store: Store, m: Message): ApprovalCardState => {
   const dir = directory(store)
   const bot = whoOf(dir, m.authorId)
   const ownerId = botOwnerId(store, m.authorId)
-  const mine = ownerId !== null && sameId(ownerId, store.me?.person.id)
-  const owner = ownerId ? whoOf(dir, ownerId).name.split(" ")[0]! : t("approval.theOwner")
+  // A turn on the asker's own computer is theirs to decide (SPEC permissions §D).
+  const mine =
+    (ownerId !== null && sameId(ownerId, store.me?.person.id)) ||
+    (approval !== undefined && myRunnerOf(store, m.authorId) !== null)
+  const decider = approvalDecider(store, m, ownerId)
+  const owner = decider ? whoOf(dir, decider).name.split(" ")[0]! : t("approval.theOwner")
   const questions = approval?.questions ?? null
   const asks = questions !== null || (approval === undefined && m.body === QUESTION_BODY)
   const openForOthers = approval === undefined && !mine && (m.body === "Needs approval" || m.body === QUESTION_BODY)

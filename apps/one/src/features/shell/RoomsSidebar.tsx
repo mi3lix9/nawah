@@ -10,6 +10,8 @@ import {
   sameId,
   setThreadSubscribed,
   threadIsUnread,
+  can,
+  myRoomPermissions,
 } from "@nawah/client"
 import { isBotMember, type Message as ChatMessage, type RoomWithUnread } from "@nawah/contracts"
 import { Link, One } from "one"
@@ -99,7 +101,6 @@ const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread;
   const shown = all.slice(0, SIDEBAR_THREADS)
   const rest = all.length - shown.length
   const capped = all.length >= SIDEBAR_LOAD
-  const role = view.me.role
   const markRead = (rootId: string) => {
     session.update((s) => markThreadReadLocal(s, rootId))
     session.call("threads.markRead", { rootMessageId: rootId as never }).catch(() => {})
@@ -116,7 +117,7 @@ const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread;
     <ul aria-label={t("threads.of", { room: r.room.name })} className={roomy ? "mt-0.5 mb-2" : "mt-1 mb-0.5"}>
       {shown.map((m, i) => {
         const fresh = threadIsUnread(store, m.id)
-        const mod = sameId(m.authorId, store.me?.person.id) || role === "owner" || role === "admin"
+        const mod = sameId(m.authorId, store.me?.person.id) || can(myRoomPermissions(store, r.room.id), "ManageThreads")
         const items = (
           [
             { value: "open", label: t("ctx.open"), icon: "thread" },
@@ -211,7 +212,7 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
   const session = useSession()
   const toast = useToast()
   const href = roomHref(view.group.id, r.room.id)
-  const admin = view.me.role !== "member"
+  const admin = can(view.myPermissions, "ManageRooms")
   const roomy = useRoomy()
   const items = (
     [
@@ -322,7 +323,7 @@ const SectionHead = ({
       <span dir="auto">{s.name}</span>
     </button>
   )
-  if (view.me.role === "member") return head
+  if (!can(view.myPermissions, "ManageRooms")) return head
   return (
     <ContextMenu
       label={t("ctx.section")}

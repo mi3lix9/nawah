@@ -4,12 +4,14 @@
 import {
   botDot,
   botStateWords,
+  can,
   type GroupView,
   isRoomName,
   orderedRooms,
   presenceOf,
-  presenceWords,
   roomNameInput,
+  shownName,
+  statusWords,
 } from "@nawah/client"
 import { type ConversationMembers, isBotMember } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
@@ -36,17 +38,40 @@ import { RoomGlyph } from "./header.tsx"
 import { pickPhoto } from "./pick.ts"
 import { PhotoError, PhotoMenu } from "./PhotoMenu.tsx"
 import { SettingsGroup, SettingsRow } from "../settings/parts.tsx"
+import { BansTab } from "./roles/BansTab.tsx"
+import { GeneralTab } from "./roles/GeneralTab.tsx"
+import { InvitesTab } from "./roles/InvitesTab.tsx"
+import { MemberRow } from "./roles/MemberRow.tsx"
+import { RolesTab } from "./roles/RolesTab.tsx"
+import { useRoles } from "./roles/useRoles.ts"
 
-type Tab = "members" | "rooms"
+export type Tab = "general" | "members" | "roles" | "bans" | "invites" | "rooms"
 type RoomRow = GroupView["rooms"][number]
 
-const TABS: ReadonlyArray<{ readonly tab: Tab; readonly icon: IconName; readonly word: () => string }> = [
+const ALL_TABS: ReadonlyArray<{
+  readonly tab: Tab
+  readonly icon: IconName
+  readonly word: () => string
+  /** Shown only to members who may use it. */
+  readonly shown?: (view: GroupView) => boolean
+}> = [
+  { tab: "general", icon: "info", word: () => t("perm.tab.general") },
   { tab: "members", icon: "users", word: () => t("membersTitle") },
+  { tab: "roles", icon: "shield", word: () => t("perm.tab.roles") },
+  { tab: "bans", icon: "ban", word: () => t("perm.tab.bans"), shown: (v) => can(v.myPermissions, "BanMembers") },
+  {
+    tab: "invites",
+    icon: "link",
+    word: () => t("perm.tab.invites"),
+    shown: (v) => can(v.myPermissions, "CreateInvites"),
+  },
   { tab: "rooms", icon: "hash", word: () => t("roomsTitle") },
 ]
 
+const tabsOf = (view: GroupView) => ALL_TABS.filter((x) => !x.shown || x.shown(view))
+
 /** Arrow keys follow the reading direction and wrap; Home and End jump to the ends. */
-const keyTab = (from: Tab, key: string): Tab | undefined => {
+const keyTab = (TABS: ReturnType<typeof tabsOf>, from: Tab, key: string): Tab | undefined => {
   const i = TABS.findIndex((x) => x.tab === from)
   const forward = dirOf(locale()) === "rtl" ? "ArrowLeft" : "ArrowRight"
   const backward = forward === "ArrowRight" ? "ArrowLeft" : "ArrowRight"
@@ -166,7 +191,8 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
   const { store } = useSessionState()
   const toast = useToast()
   const view = store.groups[groupId]
-  const [tab, setTab] = useState<Tab>(initialTab === "rooms" ? "rooms" : "members")
+  const [tab, setTab] = useState<Tab>(initialTab ?? "members")
+  useRoles(groupId)
   const [members, setMembers] = useState<ConversationMembers | null>(null)
   const [query, setQuery] = useState("")
   const [renaming, setRenaming] = useState(false)
@@ -201,7 +227,11 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
       </p>
     )
 
-  const canEdit = view.me.role !== "member"
+  const canEdit = can(view.myPermissions, "ManageGroup")
+  const manageRooms = can(view.myPermissions, "ManageRooms")
+  const TABS = tabsOf(view)
+  // A tab I lost the right to (a role changed while open) falls back to Members.
+  const shownTab: Tab = TABS.some((x) => x.tab === tab) ? tab : "members"
   const count = members ? members.people.length + members.bots.length : view.members.length
   const bots = members ? members.bots.length : view.members.filter((m) => isBotMember(m.memberId)).length
   const online = members?.people.filter((p) => presenceOf(store, p) === "online").length ?? 0
@@ -335,28 +365,30 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
               .join(" · ")}
           </p>
         </div>
-        <Button
-          variant="secondary"
-          className="gap-1.5 text-sm max-sm:w-full max-sm:justify-center"
-          onClick={() => openSheet({ _tag: "AddMembers", groupId })}
-        >
-          <Icon name="plus" size={16} />
-          {t("addMembers")}
-        </Button>
+        {can(view.myPermissions, "CreateInvites") || can(view.myPermissions, "AddBots") ? (
+          <Button
+            variant="secondary"
+            className="gap-1.5 text-sm max-sm:w-full max-sm:justify-center"
+            onClick={() => openSheet({ _tag: "AddMembers", groupId })}
+          >
+            <Icon name="plus" size={16} />
+            {t("addMembers")}
+          </Button>
+        ) : null}
       </section>
       {error ? (
         <div className="px-5 pb-3">
           <PhotoError reason={error} />
         </div>
       ) : null}
-      <div className="bg-[var(--bg)] px-5 pb-3 max-md:sticky max-md:top-[61px] max-md:z-10">
+      <div className="overflow-x-auto [scrollbar-width:none] bg-[var(--bg)] px-5 pb-3 max-md:sticky max-md:top-[61px] max-md:z-10">
         <div
           role="tablist"
           aria-label={t("groupTabs")}
           className="inline-flex h-9 items-center rounded-lg bg-[var(--surface-2)] p-1 text-[var(--muted)]"
         >
           {TABS.map((x) => {
-            const on = x.tab === tab
+            const on = x.tab === shownTab
             return (
               <button
                 key={x.tab}
@@ -377,7 +409,7 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
                 )}
                 onClick={() => selectTab(x.tab, false)}
                 onKeyDown={(k) => {
-                  const next = keyTab(x.tab, k.key)
+                  const next = keyTab(TABS, x.tab, k.key)
                   if (!next) return
                   k.preventDefault()
                   selectTab(next, true)
@@ -401,15 +433,23 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
       <div
         role="tabpanel"
         id="group-tab-panel"
-        aria-labelledby={`group-tab-${tab}`}
+        aria-labelledby={`group-tab-${shownTab}`}
         className="flex flex-1 flex-col gap-4 bg-[var(--surface-2)]/40 px-3 pt-4 pb-5 md:px-4"
       >
-        {tab === "members" ? (
+        {shownTab === "general" ? (
+          <GeneralTab view={view} members={members} />
+        ) : shownTab === "members" ? (
           <Members view={view} members={members} query={query} setQuery={setQuery} />
+        ) : shownTab === "roles" ? (
+          <RolesTab view={view} members={members} />
+        ) : shownTab === "bans" ? (
+          <BansTab view={view} />
+        ) : shownTab === "invites" ? (
+          <InvitesTab view={view} />
         ) : (
           <Rooms
             view={view}
-            canEdit={canEdit}
+            canEdit={manageRooms}
             busy={busy === "rooms"}
             save={save}
             newSection={newSection}
@@ -451,7 +491,7 @@ const Members = ({
         {t("common.loading")}
       </p>
     )
-  const people = members.people.filter((p) => matches(q, p.person.displayName, p.person.handle))
+  const people = members.people.filter((p) => matches(q, shownName(p.person), p.person.handle))
   const bots = members.bots.filter((b) => matches(q, b.bot.displayName, b.bot.handle))
   const leave = () => {
     openSheet(null)
@@ -471,22 +511,24 @@ const Members = ({
       {people.length > 0 ? (
         <SettingsGroup title={`${t("new.people")} · ${people.length}`} label={t("membersTitle")}>
           {people.map((p) => (
-            <SettingsRow
+            <MemberRow
               key={p.person.id}
-              ariaLabel={p.person.displayName}
+              view={view}
+              memberId={p.person.id}
+              name={shownName(p.person)}
               lead={<PersonAvatar person={p.person} size={36} dot={presenceOf(store, p)} />}
               label={
                 <span dir="auto" className="font-medium">
-                  {p.person.displayName}
+                  {shownName(p.person)}
                 </span>
               }
               sub={
                 <>
                   <span dir="ltr">@{p.person.handle}</span>
-                  {` · ${presenceWords(presenceOf(store, p))}`}
+                  {` · ${statusWords(store, p, Date.now())}`}
                 </>
               }
-              trailing={<RoleTag role={roleOf(p.person.id)} />}
+              tag={roleOf(p.person.id) === "owner" ? <RoleTag role="owner" /> : null}
             />
           ))}
         </SettingsGroup>
@@ -494,23 +536,20 @@ const Members = ({
       {bots.length > 0 ? (
         <SettingsGroup title={`${t("bots")} · ${bots.length}`}>
           {bots.map((b) => (
-            <SettingsRow
+            <MemberRow
               key={b.bot.id}
-              ariaLabel={b.bot.displayName}
+              view={view}
+              memberId={b.bot.id}
+              name={b.bot.displayName}
               lead={<BotAvatar bot={b.bot} size={36} dot={botDot(store, b)} />}
-              label={
-                <span className="flex items-center gap-1.5 font-medium">
-                  <span dir="auto">{b.bot.displayName}</span>
-                  <BotBadge />
-                </span>
-              }
+              label={<span dir="auto">{b.bot.displayName}</span>}
+              tag={<BotBadge />}
               sub={
                 <>
                   <span dir="ltr">@{b.bot.handle}</span>
                   {` · ${botStateWords(b.status.state, b.status.detail)}`}
                 </>
               }
-              trailing={<RoleTag role={roleOf(b.bot.id)} />}
             />
           ))}
         </SettingsGroup>

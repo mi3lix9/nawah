@@ -1,4 +1,5 @@
 import type { PersonWithStatus } from "@nawah/contracts"
+import { shownName } from "@nawah/client"
 import { Button, Icon, IconButton, Select, Sheet } from "@nawah/ui"
 import type { Html } from "effect/ui/html"
 import { Message } from "../../app/messages.ts"
@@ -7,6 +8,8 @@ import { settingsHref } from "../../app/route.ts"
 import { presenceOf } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
 import { BotRunFields, ReplyWhenField, selectState } from "../bot/view.ts"
+import { RecipeFields, TemplateChip, TemplatePicker } from "../bot/access.ts"
+import { BOT_TEMPLATES } from "@nawah/contracts"
 import { PersonAvatar } from "../group/photo.ts"
 
 type H = Html.H<Message>
@@ -40,12 +43,12 @@ const PeoplePicker = (h: H, model: Model) => {
       ? h.div.class("flex flex-wrap gap-1.5").children(
           picked.map((p) =>
             h.button
-              .attrs({ type: "button", "aria-label": t("new.removeNamed", { name: p.person.displayName }) })
+              .attrs({ type: "button", "aria-label": t("new.removeNamed", { name: shownName(p.person) }) })
               .class("inline-flex items-center gap-1.5 rounded-md bg-[var(--accent-soft)] py-1 ps-1 pe-2 text-sm")
               .on("click", Message.ToggledPick({ person: p }))
               .children(
                 PersonAvatar(h, model, p.person, { size: 22 }),
-                h.span.attr("dir", "auto").children(p.person.displayName),
+                h.span.attr("dir", "auto").children(shownName(p.person)),
                 Icon(h, "close", 12),
               ),
           ),
@@ -83,7 +86,7 @@ const PeoplePicker = (h: H, model: Model) => {
                     h.span
                       .class("flex-1")
                       .children(
-                        h.span.attr("dir", "auto").class("font-medium").children(p.person.displayName),
+                        h.span.attr("dir", "auto").class("font-medium").children(shownName(p.person)),
                         h.span
                           .attr("dir", "ltr")
                           .class("ms-2 text-sm text-[var(--muted)]")
@@ -168,69 +171,92 @@ const NewBody = (h: H, model: Model) => {
                 .disabled(model.ui.newGroupName.trim() === "" || model.ui.busy.includes(Busy.createGroup))
                 .children(t("new.createGroup")),
             )
-        : h.form
-            .attr("role", "tabpanel")
-            .class("flex flex-col gap-3")
-            .on("submit", Message.SubmittedBot(), { preventDefault: true })
-            .children(
-              h.p.class("text-sm text-[var(--muted)]").children(t("new.botHint")),
-              model.store.connectors.length === 0
-                ? h.p
-                    .class("rounded-lg bg-[var(--warn-soft)] p-3 text-sm")
-                    .children(
-                      t("new.connectFirst"),
-                      h.a
-                        .attr("href", settingsHref("computers"))
-                        .class("font-semibold underline")
-                        .children(t("new.meComputers")),
-                      ".",
+        : b.template === ""
+          ? TemplatePicker(h)
+          : h.form
+              .attr("role", "tabpanel")
+              .class("flex flex-col gap-3")
+              .on("submit", Message.SubmittedBot(), { preventDefault: true })
+              .children(
+                TemplateChip(h, BOT_TEMPLATES.find((x) => x.id === b.template)?.id ?? "blank"),
+                h.p.class("text-sm text-[var(--muted)]").children(t("new.botHint")),
+                model.store.connectors.length === 0
+                  ? h.p
+                      .class("rounded-lg bg-[var(--warn-soft)] p-3 text-sm")
+                      .children(
+                        t("new.connectFirst"),
+                        h.a
+                          .attr("href", settingsHref("computers"))
+                          .class("font-semibold underline")
+                          .children(t("new.meComputers")),
+                        ".",
+                      )
+                  : null,
+                Select(h, {
+                  key: "new.connector",
+                  label: t("new.computer"),
+                  value: b.connectorId,
+                  options: model.store.connectors.map((c) => ({ value: c.id, label: c.name })),
+                  ...selectState(model, "new.connector"),
+                  onPick: (value) => Message.ChangedBotField({ field: "connectorId", value }),
+                }),
+                Select(h, {
+                  key: "new.project",
+                  label: t("new.project"),
+                  value: b.projectId,
+                  options: projects.map((p) => ({ value: p.id, label: `${p.name} (${p.path})` })),
+                  ...selectState(model, "new.project"),
+                  onPick: (value) => Message.ChangedBotField({ field: "projectId", value }),
+                }),
+                h.label.class("flex flex-col gap-1 text-sm font-medium").children(
+                  t("new.name"),
+                  h.input
+                    .attrs({ placeholder: "Atlas", maxlength: "60" })
+                    .class(field)
+                    .value(b.displayName)
+                    .on("input", ({ value }) => Message.ChangedBotField({ field: "displayName", value })),
+                ),
+                h.label.class("flex flex-col gap-1 text-sm font-medium").children(
+                  t("auth.handle"),
+                  h.input
+                    .attrs({ placeholder: "atlas", maxlength: "30" })
+                    .class(field)
+                    .value(b.handle)
+                    .on("input", ({ value }) => Message.ChangedBotField({ field: "handle", value })),
+                ),
+                ReplyWhenField(h, model, "new.replyIn", b.replyIn, (value) =>
+                  Message.ChangedBotField({ field: "replyIn", value }),
+                ),
+                BotRunFields(h, model, {
+                  connectorId: b.connectorId,
+                  runtimeMode: b.runtimeMode,
+                  model: b.model,
+                  change: (field, value) => Message.ChangedBotField({ field, value }),
+                }),
+                h.details.class("group rounded-lg border border-[var(--rule)]").children(
+                  h.summary
+                    .class(
+                      "flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-medium [&::-webkit-details-marker]:hidden",
                     )
-                : null,
-              Select(h, {
-                key: "new.connector",
-                label: t("new.computer"),
-                value: b.connectorId,
-                options: model.store.connectors.map((c) => ({ value: c.id, label: c.name })),
-                ...selectState(model, "new.connector"),
-                onPick: (value) => Message.ChangedBotField({ field: "connectorId", value }),
-              }),
-              Select(h, {
-                key: "new.project",
-                label: t("new.project"),
-                value: b.projectId,
-                options: projects.map((p) => ({ value: p.id, label: `${p.name} (${p.path})` })),
-                ...selectState(model, "new.project"),
-                onPick: (value) => Message.ChangedBotField({ field: "projectId", value }),
-              }),
-              h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-                t("new.name"),
-                h.input
-                  .attrs({ placeholder: "Atlas", maxlength: "60" })
-                  .class(field)
-                  .value(b.displayName)
-                  .on("input", ({ value }) => Message.ChangedBotField({ field: "displayName", value })),
+                    .children(
+                      h.span.class("flex-1").children(t("botTab.recipe")),
+                      h.span
+                        .class("text-[var(--muted)] transition-transform group-open:rotate-180")
+                        .children(Icon(h, "chevronDown", 15)),
+                    ),
+                  h.div.class("border-t border-[var(--rule)] p-3").children(
+                    RecipeFields(h, {
+                      soul: b.soul,
+                      instructions: b.instructions,
+                      rows: 3,
+                      change: (field, value) => Message.ChangedBotField({ field, value }),
+                    }),
+                  ),
+                ),
+                Button(h, "primary")
+                  .attr("type", "submit")
+                  .disabled(model.store.connectors.length === 0 || model.ui.busy.includes(Busy.createBot))
+                  .children(t("new.createBot")),
               ),
-              h.label.class("flex flex-col gap-1 text-sm font-medium").children(
-                t("auth.handle"),
-                h.input
-                  .attrs({ placeholder: "atlas", maxlength: "30" })
-                  .class(field)
-                  .value(b.handle)
-                  .on("input", ({ value }) => Message.ChangedBotField({ field: "handle", value })),
-              ),
-              ReplyWhenField(h, model, "new.replyIn", b.replyIn, (value) =>
-                Message.ChangedBotField({ field: "replyIn", value }),
-              ),
-              BotRunFields(h, model, {
-                connectorId: b.connectorId,
-                runtimeMode: b.runtimeMode,
-                model: b.model,
-                change: (field, value) => Message.ChangedBotField({ field, value }),
-              }),
-              Button(h, "primary")
-                .attr("type", "submit")
-                .disabled(model.store.connectors.length === 0 || model.ui.busy.includes(Busy.createBot))
-                .children(t("new.createBot")),
-            ),
   )
 }

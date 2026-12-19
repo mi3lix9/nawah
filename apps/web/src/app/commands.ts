@@ -7,14 +7,24 @@ import {
   MAX_PHOTO_BYTES,
   ModelSelection,
   ChatMode,
+  PrivacyKey,
+  PrivacyRule,
+  ChatAccess,
+  GrantLevel,
+  GrantSubjectKind,
   GuestAccess,
+  LevelCaps,
   ReplyIn,
+  RequestAnswer,
+  RunsOn,
   RuntimeMode,
+  UseAccess,
 } from "@nawah/contracts"
 import type { Message as ChatMessage } from "@nawah/contracts"
 import { Cause, Clock, Effect, Schema } from "effect"
 import { Command } from "effect/ui"
 import {
+  ACTIVITY_PAGE,
   type ApiPayload,
   type ApiTag,
   type AuthFailed,
@@ -391,7 +401,7 @@ export const CreateGroup = Command.make(
   ({ name, firstRoomName, memberIds }) =>
     orFailed(
       call("groups.create", { name, firstRoomName, memberIds: memberIds as never }),
-      (r) => Message.OpenedGroup({ groupId: r.group.id }),
+      (r) => Message.OpenedGroup({ groupId: r.group.id, skipped: r.skipped.length }),
       Busy.createGroup,
     ),
 )
@@ -854,6 +864,89 @@ export const RevokeOtherSessions = Command.make("RevokeOtherSessions", {}, () =>
   ),
 )
 
+// ---- contacts, privacy and blocking ----------------------------------------------
+
+export const LoadContacts = Command.make("LoadContacts", {}, () =>
+  orFailed(call("contacts.list", { offset: 0, limit: 100 }), (people) => Message.LoadedContacts({ people })),
+)
+
+export const SaveContact = Command.make(
+  "SaveContact",
+  { args: { personId: Id, name: Schema.NullOr(Schema.String), adding: Schema.Boolean } },
+  ({ personId, name, adding }) =>
+    orFailed(
+      adding
+        ? call("contacts.add", { personId: personId as never, name })
+        : call("contacts.rename", { personId: personId as never, name }),
+      (person) => Message.SavedContact({ people: [person], added: adding }),
+    ),
+)
+
+/** Several people from the picker, one after the other. */
+export const AddContacts = Command.make("AddContacts", { args: { personIds: Schema.Array(Id) } }, ({ personIds }) =>
+  orFailed(
+    Effect.forEach(personIds, (personId) => call("contacts.add", { personId: personId as never })),
+    (people) => Message.SavedContact({ people, added: true }),
+  ),
+)
+
+export const RemoveContact = Command.make(
+  "RemoveContact",
+  { args: { personId: Id, name: Schema.String } },
+  ({ personId, name }) =>
+    orFailed(call("contacts.remove", { personId: personId as never }), () =>
+      Message.RemovedContact({ personId, name }),
+    ),
+)
+
+const blocked = call("blocks.list", { offset: 0, limit: 100 })
+
+export const LoadBlocked = Command.make("LoadBlocked", {}, () =>
+  orFailed(blocked, (people) => Message.LoadedBlocked({ people })),
+)
+
+/** `name`: one person, for the "… is blocked" toast; null for several from the picker. */
+export const Block = Command.make(
+  "Block",
+  { args: { personIds: Schema.Array(Id), name: Schema.NullOr(Schema.String) } },
+  ({ personIds, name }) =>
+    orFailed(
+      Effect.forEach(personIds, (personId) => call("blocks.add", { personId: personId as never })).pipe(
+        Effect.andThen(blocked),
+      ),
+      (people) => Message.Blocked({ people, name }),
+    ),
+)
+
+export const Unblock = Command.make("Unblock", { args: { personId: Id, name: Schema.String } }, ({ personId, name }) =>
+  orFailed(call("blocks.remove", { personId: personId as never }), () => Message.Unblocked({ personId, name })),
+)
+
+export const SetPrivacy = Command.make(
+  "SetPrivacy",
+  { args: { key: PrivacyKey, rule: PrivacyRule } },
+  ({ key, rule }) => orFailed(call("privacy.set", { key, rule }), (settings) => Message.SavedPrivacy({ settings })),
+)
+
+export const SetReadReceipts = Command.make("SetReadReceipts", { args: { on: Schema.Boolean } }, ({ on }) =>
+  orFailed(call("privacy.setReadReceipts", { on }), (settings) => Message.SavedPrivacy({ settings })),
+)
+
+export const LoadPrivacy = Command.make("LoadPrivacy", {}, () =>
+  orFailed(call("privacy.get", {}), (settings) => Message.SavedPrivacy({ settings })),
+)
+
+/** The picker's search beyond the people I know: after a short pause, so typing doesn't send a call per key. */
+export const SearchPickerPeople = Command.make("SearchPickerPeople", { args: { query: Schema.String } }, ({ query }) =>
+  Effect.sleep("250 millis").pipe(
+    Effect.andThen(call("people.search", { query, limit: 20 })),
+    Effect.match({
+      onSuccess: (people) => Message.FoundPickerPeople({ query, people }),
+      onFailure: () => Message.Ignored(),
+    }),
+  ),
+)
+
 /** The locale is read once at startup, so a new choice is saved and the page reloads. */
 export const ApplyLocale = Command.make("ApplyLocale", { args: { locale: LocalePref } }, ({ locale }) =>
   Effect.sync(() => {
@@ -972,6 +1065,133 @@ export const UpdateBot = Command.make(
   ({ botId, ...rest }) => orFailed(call("bots.update", { botId: botId as never, ...rest }), () => Message.SavedBot()),
 )
 
+/** A partial Bot update from the Access or Recipe tab; answers the saved Bot, with an optional toast. */
+export const PatchBot = Command.make(
+  "PatchBot",
+  {
+    args: {
+      botId: Id,
+      displayName: Schema.String,
+      replyIn: ReplyIn,
+      runtimeMode: RuntimeMode,
+      model: Schema.NullOr(ModelSelection),
+      useAccess: Schema.optionalKey(UseAccess),
+      guestAccess: Schema.optionalKey(GuestAccess),
+      chatAccess: Schema.optionalKey(ChatAccess),
+      levelCaps: Schema.optionalKey(LevelCaps),
+      paused: Schema.optionalKey(Schema.Boolean),
+      soul: Schema.optionalKey(Schema.String),
+      instructions: Schema.optionalKey(Schema.String),
+      runsOn: Schema.optionalKey(RunsOn),
+      toast: Schema.optionalKey(Schema.String),
+      busy: Schema.optionalKey(Schema.String),
+    },
+  },
+  ({ botId, toast, busy, ...rest }) =>
+    orFailed(
+      call("bots.update", { botId: botId as never, ...rest }),
+      (bot) => Message.PatchedBot({ bot, ...(toast ? { toast } : {}) }),
+      busy,
+    ),
+)
+
+export const LoadGrants = Command.make("LoadGrants", { args: { botId: Id } }, ({ botId }) =>
+  orFailed(call("bots.grants", { botId: botId as never }), (grants) => Message.LoadedGrants({ botId, grants })),
+)
+
+export const SetGrant = Command.make(
+  "SetGrant",
+  { args: { botId: Id, subjectKind: GrantSubjectKind, subjectId: Id, level: GrantLevel } },
+  (a) => orFailed(call("bots.setGrant", { ...a, botId: a.botId as never }), (grant) => Message.GotGrant({ grant })),
+)
+
+export const RemoveGrant = Command.make(
+  "RemoveGrant",
+  { args: { botId: Id, subjectKind: GrantSubjectKind, subjectId: Id } },
+  (a) => orFailed(call("bots.removeGrant", { ...a, botId: a.botId as never }), () => Message.RemovedGrant(a)),
+)
+
+export const SearchGrantPeople = Command.make("SearchGrantPeople", { args: { query: Schema.String } }, ({ query }) =>
+  Effect.sleep("150 millis").pipe(
+    Effect.andThen(
+      orFailed(call("people.search", { query, limit: 8 }), (people) => Message.LoadedGrantPeople({ query, people })),
+    ),
+  ),
+)
+
+export const LoadRequests = Command.make("LoadRequests", {}, () =>
+  call("bots.requests", {}).pipe(
+    Effect.match({
+      onSuccess: (requests) => Message.LoadedRequests({ requests }),
+      // Not every account owns a Bot, and an old server has no requests: nothing to show.
+      onFailure: () => Message.Ignored(),
+    }),
+  ),
+)
+
+export const AnswerRequest = Command.make(
+  "AnswerRequest",
+  { args: { requestId: Id, answer: RequestAnswer } },
+  ({ requestId, answer }) =>
+    call("bots.answerRequest", { requestId: requestId as never, answer }).pipe(
+      Effect.match({
+        onSuccess: (request) => Message.AnsweredRequest({ request }),
+        onFailure: (e) =>
+          e._tag === "Conflict"
+            ? Message.StaleRequest({ requestId })
+            : Message.Failed({ reason: describeFailure(e), busy: `answer:${requestId}` }),
+      }),
+    ),
+)
+
+export const LoadActivity = Command.make(
+  "LoadActivity",
+  { args: { botId: Id, before: Schema.NullOr(Schema.Number) } },
+  ({ botId, before }) =>
+    orFailed(call("bots.activity", { botId: botId as never, before, limit: ACTIVITY_PAGE }), (page) =>
+      Message.LoadedActivity({ botId, page, more: before !== null }),
+    ),
+)
+
+export const LoadRunner = Command.make("LoadRunner", { args: { botId: Id } }, ({ botId }) =>
+  call("bots.myRunner", { botId: botId as never }).pipe(
+    Effect.match({
+      onSuccess: (runner) => Message.LoadedRunner({ botId, runner }),
+      onFailure: () => Message.Ignored(),
+    }),
+  ),
+)
+
+export const SetRunner = Command.make(
+  "SetRunner",
+  {
+    args: {
+      botId: Id,
+      connectorId: Id,
+      projectId: Schema.NullOr(Id),
+      model: Schema.NullOr(ModelSelection),
+      runtimeMode: RuntimeMode,
+      toast: Schema.String,
+    },
+  },
+  ({ toast, ...a }) =>
+    orFailed(
+      call("bots.setRunner", {
+        botId: a.botId as never,
+        connectorId: a.connectorId as never,
+        projectId: a.projectId as never,
+        model: a.model,
+        runtimeMode: a.runtimeMode,
+      }),
+      (runner) => Message.LoadedRunner({ botId: a.botId, runner, toast }),
+      "save-runner",
+    ),
+)
+
+export const RemoveRunner = Command.make("RemoveRunner", { args: { botId: Id } }, ({ botId }) =>
+  orFailed(call("bots.removeRunner", { botId: botId as never }), () => Message.LoadedRunner({ botId, runner: null })),
+)
+
 export const NewConversation = Command.make("NewConversation", { args: { conversationId: Id } }, ({ conversationId }) =>
   orFailed(call("bots.newConversation", { conversationId: conversationId as never }), () => Message.Ignored()),
 )
@@ -1011,6 +1231,9 @@ export const CreateBot = Command.make(
       handle: Schema.String,
       displayName: Schema.String,
       replyIn: ReplyIn,
+      chatMode: ChatMode,
+      soul: Schema.String,
+      instructions: Schema.String,
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
@@ -1023,6 +1246,9 @@ export const CreateBot = Command.make(
         handle: a.handle,
         displayName: a.displayName,
         replyIn: a.replyIn,
+        chatMode: a.chatMode,
+        soul: a.soul,
+        instructions: a.instructions,
         runtimeMode: a.runtimeMode,
         model: a.model,
       }).pipe(Effect.flatMap((bot) => call("bots.openChat", { botId: bot.id }))),
@@ -1141,4 +1367,169 @@ export const RevealMessage = Command.make(
       })
       return Message.Ignored()
     }),
+)
+
+// ---- roles, bans, overwrites (SPEC permissions §A) --------------------------------
+
+export const LoadRoles = Command.make("LoadRoles", { args: { groupId: Id } }, ({ groupId }) =>
+  orFailed(call("roles.list", { groupId: groupId as never }), (roles) => Message.LoadedRoles({ groupId, roles })),
+)
+
+export const CreateRole = Command.make("CreateRole", { args: { groupId: Id, name: Schema.String } }, (a) =>
+  orFailed(
+    call("roles.create", {
+      groupId: a.groupId as never,
+      name: a.name,
+      color: null,
+      permissions: [],
+      mentionable: false,
+      hoist: false,
+    }),
+    (role) => Message.UpsertedRole({ role, open: true }),
+  ),
+)
+
+/** Fields left out stay; a failure reloads the roles so an optimistic change goes back. */
+export const UpdateRole = Command.make(
+  "UpdateRole",
+  {
+    args: {
+      groupId: Id,
+      roleId: Id,
+      name: Schema.optionalKey(Schema.String),
+      color: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      permissions: Schema.optionalKey(Schema.Array(Schema.String)),
+      mentionable: Schema.optionalKey(Schema.Boolean),
+      hoist: Schema.optionalKey(Schema.Boolean),
+    },
+  },
+  ({ groupId, roleId, ...patch }) =>
+    call("roles.update", { roleId: roleId as never, ...patch }).pipe(
+      Effect.map((role) => Message.UpsertedRole({ role, open: false })),
+      Effect.catch((e) =>
+        call("roles.list", { groupId: groupId as never }).pipe(
+          Effect.match({
+            onSuccess: () => Message.Failed({ reason: describeFailure(e) }),
+            onFailure: () => Message.Failed({ reason: describeFailure(e) }),
+          }),
+        ),
+      ),
+    ),
+)
+
+export const MoveRole = Command.make("MoveRole", { args: { groupId: Id, roleId: Id, position: Schema.Number } }, (a) =>
+  orFailed(call("roles.move", { roleId: a.roleId as never, position: a.position }), (roles) =>
+    Message.LoadedRoles({ groupId: a.groupId, roles }),
+  ),
+)
+
+export const DeleteRole = Command.make("DeleteRole", { args: { groupId: Id, roleId: Id } }, (a) =>
+  orFailed(call("roles.delete", { roleId: a.roleId as never }), () => Message.DeletedRole(a)),
+)
+
+export const GiveRole = Command.make(
+  "GiveRole",
+  { args: { groupId: Id, memberId: Id, roleId: Id, on: Schema.Boolean } },
+  (a) =>
+    orFailed(
+      call(a.on ? "roles.assign" : "roles.unassign", {
+        groupId: a.groupId as never,
+        memberId: a.memberId as never,
+        roleId: a.roleId as never,
+      }),
+      (member) => Message.UpdatedMember({ member }),
+    ),
+)
+
+export const BANS_PAGE = 50
+
+export const LoadBans = Command.make("LoadBans", { args: { groupId: Id, before: Schema.NullOr(Schema.Number) } }, (a) =>
+  orFailed(call("groups.bans", { groupId: a.groupId as never, before: a.before, limit: BANS_PAGE }), (bans) =>
+    Message.LoadedBans({ groupId: a.groupId, bans, more: a.before !== null, full: bans.length === BANS_PAGE }),
+  ),
+)
+
+export const Ban = Command.make("Ban", { args: { groupId: Id, memberId: Id } }, (a) =>
+  orFailed(call("groups.ban", { groupId: a.groupId as never, memberId: a.memberId as never, reason: null }), () =>
+    Message.Banned({ groupId: a.groupId }),
+  ),
+)
+
+export const Unban = Command.make("Unban", { args: { groupId: Id, memberId: Id } }, (a) =>
+  orFailed(call("groups.unban", { groupId: a.groupId as never, memberId: a.memberId as never }), () =>
+    Message.Unbanned(a),
+  ),
+)
+
+export const TransferOwnership = Command.make("TransferOwnership", { args: { groupId: Id, personId: Id } }, (a) =>
+  orFailed(call("groups.transferOwnership", { groupId: a.groupId as never, personId: a.personId as never }), () =>
+    Message.Transferred({ groupId: a.groupId }),
+  ),
+)
+
+const Scope = Schema.Struct({ kind: Schema.Literals(["section", "room"]), id: Id })
+
+export const LoadOverwrites = Command.make("LoadOverwrites", { args: { scope: Scope } }, ({ scope }) =>
+  orFailed(call("overwrites.get", { scope }), (list) => Message.LoadedOverwrites({ ...scope, list })),
+)
+
+export const SetOverwrite = Command.make(
+  "SetOverwrite",
+  {
+    args: {
+      scope: Scope,
+      target: Schema.Struct({ kind: Schema.Literals(["role", "member"]), id: Id }),
+      allow: Schema.Array(Schema.String),
+      deny: Schema.Array(Schema.String),
+    },
+  },
+  (a) =>
+    call("overwrites.set", a).pipe(
+      Effect.map((list) => Message.LoadedOverwrites({ ...a.scope, list })),
+      // The answer of a failed set is the list as the server has it, so the control goes back.
+      Effect.catch((e) =>
+        call("overwrites.get", { scope: a.scope }).pipe(
+          Effect.match({
+            onSuccess: () => Message.Failed({ reason: describeFailure(e) }),
+            onFailure: () => Message.Failed({ reason: describeFailure(e) }),
+          }),
+        ),
+      ),
+    ),
+)
+
+/** The Invites tab's link: a week, no use limit (like Add people). */
+export const CreateTabInvite = Command.make("CreateTabInvite", { args: { groupId: Id } }, ({ groupId }) =>
+  orFailed(
+    call("groups.createInvite", { groupId: groupId as never, expiresInMs: 7 * 86_400_000, maxUses: null }),
+    (invite) => Message.GotTabInvite({ groupId, code: invite.code }),
+  ),
+)
+
+/** Add room with "Private" on: only the picked roles and members see it. */
+export const CreatePrivateRoom = Command.make(
+  "CreatePrivateRoom",
+  {
+    args: {
+      groupId: Id,
+      name: Schema.String,
+      sectionId: Schema.NullOr(Id),
+      icon: Schema.NullOr(Schema.String),
+      roleIds: Schema.Array(Id),
+      memberIds: Schema.Array(Id),
+    },
+  },
+  (a) =>
+    orFailed(
+      call("groups.createRoom", {
+        groupId: a.groupId as never,
+        name: a.name,
+        sectionId: a.sectionId as never,
+        topic: null,
+        icon: a.icon,
+        private: { roleIds: a.roleIds as never, memberIds: a.memberIds as never },
+      }),
+      (room) => Message.CreatedRoom({ room }),
+      Busy.createRoom,
+    ),
 )

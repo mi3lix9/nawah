@@ -9,6 +9,7 @@ import { Message } from "../app/messages.ts"
 import { initialModel, type Model } from "../app/model.ts"
 import { AppRoute } from "../app/route.ts"
 import { ackComposers } from "../features/conversation/editor.testing.ts"
+import { permitted } from "../app/permissions.testing.ts"
 
 const ali = {
   person: { id: "p_ali", handle: "ali", displayName: "Ali", avatarColor: "#0f766e", createdAt: 0 },
@@ -34,7 +35,7 @@ const signedIn = (): Model => {
     ...m,
     boot: "signed-in",
     connection: "online",
-    store: { ...m.store, me: ali, groups: { g1: group } as never },
+    store: { ...m.store, me: ali, groups: permitted({ g1: group } as never) },
   }
 }
 

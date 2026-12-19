@@ -405,4 +405,11 @@ export const mobileAr: Translation<typeof mobileEn> = {
   "voice.slideCancel": "اسحب للإلغاء",
   "voice.hold": "اضغط مطولًا على الميكروفون للتسجيل",
   "voice.denied": "لا يستطيع Nawah استخدام الميكروفون. اسمح بذلك من إعدادات الهاتف.",
+  "person.title": "الملف الشخصي",
+  "person.gone": "لم يعد هذا الشخص هنا.",
+  "person.message": "مراسلة",
+  "person.copy": "نسخ",
+  "person.username": "اسم المستخدم",
+  "person.status": "الحالة",
+  "person.joined": "انضم",
 }

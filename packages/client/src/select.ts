@@ -11,6 +11,7 @@ import type {
 import { intlTag } from "@nawah/ui/i18n"
 import { colorFor, type Dot } from "@nawah/ui/names"
 import { tClient } from "./messages.ts"
+import { shownName } from "./contacts.ts"
 import { messageText } from "./html.ts"
 import { sameId } from "./live.ts"
 import type { GroupView, Store } from "./store.ts"
@@ -48,7 +49,8 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
   const person = (p: PersonWithStatus) =>
     out.set(p.person.id, {
       id: p.person.id,
-      name: p.person.displayName,
+      // My own name for someone in my Contacts, else the name they gave themselves.
+      name: p.person.contact?.name ?? p.person.displayName,
       handle: p.person.handle,
       color: p.person.avatarColor,
       bot: false,
@@ -160,7 +162,8 @@ export const unknownApprovals = (store: Store, messages: ReadonlyArray<Message>)
       m.kind === "approval" &&
       m.ref &&
       !store.approvals[m.ref] &&
-      store.bots.some((b) => b.bot.id === (m.authorId as string))
+      // My Bots' approvals, and those of a Bot I run on my own computer (its turns there are mine to decide).
+      (store.bots.some((b) => b.bot.id === (m.authorId as string)) || (store.runners[m.authorId] ?? null) !== null)
         ? [m.ref]
         : [],
     ),
@@ -178,7 +181,10 @@ export const unreadInbox = (store: Store) => store.inbox.filter((i) => i.readAt 
 
 export const homeRowTitle = (row: HomeRow) => {
   if (row.type === "group") return row.group.name
-  return row.members.bots[0]?.bot.displayName ?? row.members.people[0]?.person.displayName ?? tClient("home.chat")
+  return (
+    row.members.bots[0]?.bot.displayName ??
+    (row.members.people[0] ? shownName(row.members.people[0].person) : tClient("home.chat"))
+  )
 }
 
 /** The Home row's second line and how it is shown: muted text, a warning, or live activity in the accent. */

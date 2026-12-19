@@ -41,7 +41,7 @@ export default function GroupMenu() {
         }),
     },
   }
-  const items = view ? groupMenu(view.me.role).map((k) => all[k]) : []
+  const items = view ? groupMenu(view).map((k) => all[k]) : []
   return (
     <View
       accessibilityRole="menu"

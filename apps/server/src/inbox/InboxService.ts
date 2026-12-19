@@ -1,5 +1,6 @@
 import type {
   ApprovalId,
+  BotRequestId,
   ConversationId,
   GroupId,
   InboxItem,
@@ -20,6 +21,7 @@ export interface NewInboxItem {
   readonly conversationId?: ConversationId | null
   readonly messageId?: MessageId | null
   readonly approvalId?: ApprovalId | null
+  readonly requestId?: BotRequestId | null
   readonly groupId?: GroupId | null
   readonly preview: string
 }
@@ -32,6 +34,7 @@ interface InboxRow {
   readonly conversationId: string | null
   readonly messageId: string | null
   readonly approvalId: string | null
+  readonly requestId: string | null
   readonly groupId: string | null
   readonly preview: string
   readonly createdAt: number
@@ -39,7 +42,10 @@ interface InboxRow {
 }
 
 const COLUMNS =
-  "id, person_id, kind, actor_id, conversation_id, message_id, approval_id, group_id, preview, created_at, read_at"
+  "id, person_id, kind, actor_id, conversation_id, message_id, approval_id, request_id, group_id, preview, created_at, read_at"
+
+/** Kinds that name a conversation the person may not be in (guest summons, other people's Bot Chats). */
+const EXEMPT = new Set<string>(["bot-request", "approval"])
 
 const toItem = (r: InboxRow): InboxItem => ({
   id: r.id as InboxItemId,
@@ -49,6 +55,7 @@ const toItem = (r: InboxRow): InboxItem => ({
   conversationId: r.conversationId as ConversationId | null,
   messageId: r.messageId as MessageId | null,
   approvalId: r.approvalId as ApprovalId | null,
+  requestId: r.requestId as BotRequestId | null,
   groupId: r.groupId as GroupId | null,
   preview: r.preview,
   createdAt: r.createdAt,
@@ -69,7 +76,25 @@ export class InboxService extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
 
-      const create = Effect.fn("InboxService.create")(function* (items: ReadonlyArray<NewInboxItem>) {
+      const create = Effect.fn("InboxService.create")(function* (all: ReadonlyArray<NewInboxItem>) {
+        // Nothing about a conversation reaches someone who can't see it (a private room they lost, or never had).
+        // Except the owner's Bot requests and approvals: they concern their own Bot in someone else's conversation,
+        // and carry only the preview; the conversation itself stays closed to them.
+        const inConversations = all.filter((i) => i.conversationId && !EXEMPT.has(i.kind))
+        const seen =
+          inConversations.length === 0
+            ? new Set<string>()
+            : new Set(
+                (yield* sql<{ memberId: string; conversationId: string }>`
+                  SELECT member_id, conversation_id FROM participants
+                  WHERE ${sql.in("conversation_id", [...new Set(inConversations.map((i) => i.conversationId!))])}
+                    AND ${sql.in("member_id", [...new Set(inConversations.map((i) => i.personId))])}`).map(
+                  (r) => `${r.memberId}|${r.conversationId}`,
+                ),
+              )
+        const items = all.filter(
+          (i) => !i.conversationId || EXEMPT.has(i.kind) || seen.has(`${i.personId}|${i.conversationId}`),
+        )
         if (items.length === 0) return []
         const t = yield* now
         const rows = items.map((i) => ({
@@ -80,6 +105,7 @@ export class InboxService extends Context.Service<
           conversation_id: i.conversationId ?? null,
           message_id: i.messageId ?? null,
           approval_id: i.approvalId ?? null,
+          request_id: i.requestId ?? null,
           group_id: i.groupId ?? null,
           preview: i.preview,
           created_at: t,
@@ -93,6 +119,8 @@ export class InboxService extends Context.Service<
         const rows = yield* sql<InboxRow>`
           SELECT ${sql.unsafe(COLUMNS)} FROM inbox_items
           WHERE person_id = ${me} AND (${before}::float8 IS NULL OR created_at < ${before})
+            AND (conversation_id IS NULL OR kind IN ('bot-request', 'approval') OR EXISTS (
+              SELECT 1 FROM participants p WHERE p.conversation_id = inbox_items.conversation_id AND p.member_id = inbox_items.person_id))
           ORDER BY created_at DESC, id DESC LIMIT ${Math.min(limit, 100)}`
         return rows.map(toItem)
       }, Effect.orDie)

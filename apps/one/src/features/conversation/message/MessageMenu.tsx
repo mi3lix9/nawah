@@ -1,6 +1,7 @@
 // The message's menu (Telegram's, from apps/web/src/features/conversation/view.ts MessageMenu): quick reactions in
 // a capsule above, then who read it and the actions. Right click (web) or a long press (native) opens it.
 import {
+  canIn,
   directory,
   messageReceipt,
   QUICK_REACTIONS as QUICK,
@@ -95,17 +96,23 @@ export const MessageMenu = ({
     setReceipts(null)
     act.readBy(m.id).then(setReceipts, () => {})
   }
+  // Room permissions: deleting others' messages, reacting, starting a Thread, replying in the main flow.
+  const mod = canIn(store, m.conversationId, "ManageMessages")
+  const reactOk = canIn(store, m.conversationId, "React")
+  const threadOk =
+    m.replyCount > 0 ? canIn(store, m.conversationId, "SendInThreads") : canIn(store, m.conversationId, "CreateThreads")
+  const replyOk = canIn(store, m.conversationId, inThread ? "SendInThreads" : "SendMessages")
   const items = (
     [
-      drawn ? null : { value: "moreReactions", label: t("moreReactions"), icon: "smile" },
+      drawn || !reactOk ? null : { value: "moreReactions", label: t("moreReactions"), icon: "smile" },
       drawn || !readBy ? null : { value: "readBy", label: t("receipt.readBy"), icon: "check" },
-      { value: "reply", label: t("body.reply"), icon: "reply" },
-      inThread ? null : { value: "thread", label: t("body.replyInThread"), icon: "thread" },
+      replyOk ? { value: "reply", label: t("body.reply"), icon: "reply" } : null,
+      inThread || !threadOk ? null : { value: "thread", label: t("body.replyInThread"), icon: "thread" },
       m.body !== "" ? { value: "copy", label: t("ctx.copyText"), icon: "copy" } : null,
       selectable(m) ? { value: "forward", label: t("select.forward"), icon: "send" } : null,
       selectable(m) ? { value: "select", label: t("select.select"), icon: "check" } : null,
       mine && m.kind === "text" ? { value: "edit", label: t("body.edit"), icon: "edit" } : null,
-      mine ? { value: "delete", label: t("body.delete"), icon: "trash", danger: true, separated: true } : null,
+      mine || mod ? { value: "delete", label: t("body.delete"), icon: "trash", danger: true, separated: true } : null,
     ] satisfies ReadonlyArray<ContextMenuItem | null>
   ).filter((i) => i !== null)
   const close = () => {
@@ -182,7 +189,7 @@ export const MessageMenu = ({
         header={drawn && readBy && !picking ? <ReadBy store={store} m={m} list={receipts} /> : null}
         // Telegram: the reactions float in their own capsule over the menu; ⌄ opens every emoji in its place.
         above={
-          drawn ? (
+          drawn && reactOk ? (
             // Android: in the menu's measured box (above the card), so the bar stays on screen too.
             <div
               className={

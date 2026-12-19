@@ -38,6 +38,17 @@ export type Sheet =
   | { readonly _tag: "DeleteMessages"; readonly ids: ReadonlyArray<string> }
   /** Pick a Chat or Room to forward `ids` to (oldest first). */
   | { readonly _tag: "Forward"; readonly ids: ReadonlyArray<string> }
+  /** Add to contacts, or Edit contact: my name for them. */
+  | { readonly _tag: "EditContact"; readonly personId: string }
+  | { readonly _tag: "ConfirmRemoveContact"; readonly personId: string; readonly name: string }
+  /** Block (or unblock) someone, after a confirm. */
+  | { readonly _tag: "ConfirmBlock"; readonly personId: string; readonly name: string; readonly block: boolean }
+  /** A person picker: a privacy rule's "Always allow" / "Never allow" (`key`), Blocked people, or a new Contact. */
+  | {
+      readonly _tag: "PickPeople"
+      readonly target: "allow" | "deny" | "block" | "contact"
+      readonly key: import("@nawah/contracts").PrivacyKey | null
+    }
 
 export interface Ui {
   readonly sheet: Sheet | null
@@ -103,6 +114,8 @@ export interface Ui {
   readonly memberCard: { readonly id: string; readonly y: number; readonly x?: number } | null
   /** The members panel over the page when it doesn't fit docked. */
   readonly membersPeek: boolean
+  /** Messages from blocked people I chose to Show. */
+  readonly shownBlocked: ReadonlyArray<string>
 }
 
 /** A message sent here that the server hasn't confirmed (web `Pending`). */
@@ -156,6 +169,7 @@ let state: Ui = {
   composerFocus: null,
   memberCard: null,
   membersPeek: false,
+  shownBlocked: [],
 }
 
 /** Fields kept on this device, with their localStorage key and encoding. */

@@ -1,20 +1,31 @@
 import {
   Approval,
   ApprovalRule,
+  BotActivityItem,
+  BotGrant,
+  BotRequest,
+  BotRunner,
   BotStatus,
   BotWithStatus,
   Connector,
   Conversation,
   ConversationMembers,
   CustomStatus,
+  DEFAULT_PRIVACY,
   Group,
+  GroupBan,
   GroupMember,
   HomeRow,
+  MyPermissions,
   InboxItem,
+  Overwrite,
+  LastSeen,
   Message,
   PersonWithStatus,
   Presence,
+  PrivacySettings,
   Receipt,
+  Role,
   RoomWithUnread,
   Section,
   T3Model,
@@ -32,6 +43,8 @@ export const GroupView = Schema.Struct({
   rooms: Schema.Array(RoomWithUnread),
   members: Schema.Array(GroupMember),
   me: GroupMember,
+  /** What I may do in the Group; see `can` and `myGroupPermissions`. */
+  myPermissions: MyPermissions,
 })
 export type GroupView = typeof GroupView.Type
 
@@ -48,6 +61,8 @@ export const PresenceRow = Schema.Struct({
   presence: Presence,
   dnd: Schema.Boolean,
   custom: Schema.NullOr(CustomStatus),
+  /** As I may see it: exact, rounded, or null while they are online. */
+  lastSeen: Schema.NullOr(LastSeen),
 })
 export type PresenceRow = typeof PresenceRow.Type
 
@@ -82,9 +97,31 @@ export const Store = Schema.Struct({
   connectors: Schema.Array(Connector),
   bots: Schema.Array(BotWithStatus),
   rules: Schema.Record(Schema.String, Schema.Array(ApprovalRule)),
+  /** botId → the people and Groups with a level on my Bot (`loadGrants`). */
+  botGrants: Schema.Record(Schema.String, Schema.Array(BotGrant)),
+  /** Open requests to use my Bots, newest first. */
+  botRequests: Schema.Array(BotRequest),
+  /** botId → turns other people started on my Bot, newest first, as far as pages were loaded. */
+  botActivity: Schema.Record(Schema.String, Schema.Array(BotActivityItem)),
+  /** botId → my setup to run the Bot on my own computer; null when I have none. Absent until `loadRunner`. */
+  runners: Schema.Record(Schema.String, Schema.NullOr(BotRunner)),
+  /** botId → the state of my own computer for a Bot I run on it, from RunnerStatusChanged. `botStatus` is the owner's. */
+  runnerStatus: Schema.Record(Schema.String, BotStatus),
   projects: Schema.Record(Schema.String, Schema.Array(T3Project)),
   /** connectorId → the models its T3 offers. */
   models: Schema.Record(Schema.String, Schema.Array(T3Model)),
+  /** groupId → its roles, `@everyone` first then by position. From `roles.list`, when the Roles tab opens. */
+  roles: Schema.Record(Schema.String, Schema.Array(Role)),
+  /** `overwriteKey(scope)` → the overwrites of that Section or room. From `overwrites.get`. */
+  overwrites: Schema.Record(Schema.String, Schema.Array(Overwrite)),
+  /** groupId → its bans, newest first, as many pages as were loaded. From `groups.bans`. */
+  bans: Schema.Record(Schema.String, Schema.Array(GroupBan)),
+  /** My Contacts as loaded so far (`contacts.list`), by the name I see them under. Each has `person.contact` set. */
+  contacts: Schema.Array(PersonWithStatus),
+  /** My privacy settings; the defaults until `privacy.get` answers. */
+  privacy: PrivacySettings,
+  /** The people I blocked, newest first (`blocks.list`). Every message author in here is folded to "Message from a blocked person". */
+  blocked: Schema.Array(PersonWithStatus),
 })
 export type Store = typeof Store.Type
 
@@ -109,8 +146,19 @@ export const emptyStore: Store = {
   connectors: [],
   bots: [],
   rules: {},
+  botGrants: {},
+  botRequests: [],
+  botActivity: {},
+  runners: {},
+  runnerStatus: {},
   projects: {},
   models: {},
+  roles: {},
+  overwrites: {},
+  bans: {},
+  contacts: [],
+  privacy: DEFAULT_PRIVACY,
+  blocked: [],
 }
 
 /** Insert or replace by id, keeping seq order. Replacing keeps one copy, so a resend or a stream never duplicates. */
@@ -145,6 +193,9 @@ export const groupOfConversation = (
   return null
 }
 
+/** How many blocked people the bootstrap loads; the Blocked people page asks for more with `blocks.list`. */
+export const BLOCKS_PAGE = 100
+
 /** Everything the shell needs after sign-in and after every reconnect. */
 export const bootstrap = (call: Call) =>
   Effect.all(
@@ -155,6 +206,9 @@ export const bootstrap = (call: Call) =>
       inbox: call("inbox.list", { beforeCreatedAt: null, limit: 50 }),
       bots: call("bots.list", {}),
       connectors: call("connectors.list", {}),
+      // A server from before Contacts has neither: the defaults stand, and the rest of the bootstrap still works.
+      privacy: call("privacy.get", {}).pipe(Effect.orElseSucceed(() => DEFAULT_PRIVACY)),
+      blocked: call("blocks.list", { offset: 0, limit: BLOCKS_PAGE }).pipe(Effect.orElseSucceed(() => [])),
     },
     { concurrency: "unbounded" },
   )
@@ -167,6 +221,8 @@ export const applyBootstrap = (s: Store, r: Bootstrap): Store => ({
   inbox: r.inbox,
   bots: r.bots,
   connectors: r.connectors,
+  privacy: r.privacy,
+  blocked: r.blocked,
   approvals: { ...s.approvals, ...Object.fromEntries(r.approvals.map((a) => [a.id, a])) },
   botStatus: { ...s.botStatus, ...Object.fromEntries(r.bots.map((b) => [b.bot.id, b.status])) },
 })

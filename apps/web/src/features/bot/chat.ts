@@ -1,3 +1,4 @@
+import { botStateFor } from "@nawah/client"
 // A Bot chat in "threads" mode, laid out like a Group with rooms (and ChatGPT's chat list): a threads pane beside
 // the page, the open thread full width, a start screen with the composer when none is open. Plus the Chat mode
 // picker for Bot settings.
@@ -19,6 +20,7 @@ import { ThreadContextMenu, ThreadMenuButton } from "../thread/threads.ts"
 import { ThreadPanel } from "../thread/view.ts"
 import { botOfChat, botThreadRows, chatModeOf, type ThreadState } from "./mode.ts"
 import { NeedsYouStrip, runsOn } from "./view.ts"
+import { BotChatRunner } from "./access.ts"
 
 type H = Html.H<Message>
 
@@ -221,7 +223,7 @@ const ThreadsDrawer = (h: H, model: Model, conversationId: string, b: BotWithSta
 
 /** The Bot in a header, as any chat's title: its photo and state; a tap opens its settings (mine) or its profile. */
 const BotTitle = (h: H, model: Model, b: BotWithStatus, size: number) => {
-  const status = model.store.botStatus[b.bot.id] ?? b.status
+  const status = botStateFor(model.store, b.bot.id) ?? b.status
   const mine = sameId(b.bot.ownerId, model.store.me?.person.id)
   return ChatTitle(h, {
     // Like a person's photo in a header: the state is the dot, no ring.
@@ -308,7 +310,7 @@ export const BotChatHeader = <B extends View.Children<Message>>(
  * then the thread menu and Stop (desktop) or the threads drawer's round button (phone, in place of "…").
  */
 const ThreadHeader = (h: H, model: Model, b: BotWithStatus, rootId: string) => {
-  const status = model.store.botStatus[b.bot.id] ?? b.status
+  const status = botStateFor(model.store, b.bot.id) ?? b.status
   const turn = runningTurn(model.store.threads[rootId] ?? [], b.bot.id)
   const mine = sameId(b.bot.ownerId, model.store.me?.person.id)
   const stop =
@@ -366,7 +368,7 @@ const ThreadHeader = (h: H, model: Model, b: BotWithStatus, rootId: string) => {
  * composer waits for New thread once there are threads: typing happens in a thread, the list is for picking one.
  */
 const StartScreen = (h: H, model: Model, conversationId: string, b: BotWithStatus) => {
-  const status = model.store.botStatus[b.bot.id] ?? b.status
+  const status = botStateFor(model.store, b.bot.id) ?? b.status
   const hasThreads = botThreadRows(model, conversationId).length > 0
   const composing = !hasThreads || model.ui.startingThread === conversationId
   return h.div.class("flex min-h-0 flex-1 flex-col").children(
@@ -423,6 +425,7 @@ export const BotThreadsPage = (h: H, model: Model, conversationId: string) => {
     .class("flex min-h-0 min-w-0 flex-1 flex-col")
     .children(
       NeedsYouStrip(h, model, b),
+      BotChatRunner(h, model, b.bot),
       rootId
         ? ThreadPanel(h, model, rootId, {
             header: ThreadHeader(h, model, b, rootId),

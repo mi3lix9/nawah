@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { Rpc, RpcGroup } from "effect/rpc"
 import {
   Answers,
@@ -6,10 +6,23 @@ import {
   ApprovalDecision,
   ApprovalRule,
   Bot,
+  BotActivityItem,
+  BotRunner,
+  BotGrant,
+  BotRequest,
   BotWithStatus,
+  ChatAccess,
+  GrantLevel,
+  GrantSubjectKind,
+  Instructions,
+  LevelCaps,
   ModelSelection,
+  RunsOn,
+  Soul,
   ChatMode,
   GuestAccess,
+  RequestAnswer,
+  UseAccess,
   ReplyIn,
   RuntimeMode,
   T3Model,
@@ -32,11 +45,13 @@ import {
   RoomWithUnread,
   Section,
   SectionName,
+  MyPermissions,
 } from "./group.ts"
 import {
   ApprovalId,
   ApprovalRuleId,
   BotId,
+  BotRequestId,
   ConnectorId,
   ConversationId,
   GroupId,
@@ -44,6 +59,7 @@ import {
   MemberId,
   MessageId,
   PersonId,
+  RoleId,
   RoomId,
   SectionId,
   SessionId,
@@ -53,8 +69,34 @@ import {
 import { InboxItem } from "./inbox.ts"
 import { LocalId, MAX_POLL_OPTIONS, MediaTicket, NewContent } from "./content.ts"
 import { Message, MessageCaption, ThreadCursor, ThreadSummary, ThreadTitle } from "./message.ts"
-import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, SessionInfo, Status } from "./person.ts"
+import {
+  ContactName,
+  CustomStatus,
+  DisplayName,
+  Handle,
+  Person,
+  PersonWithStatus,
+  SessionInfo,
+  Status,
+} from "./person.ts"
 import { Photo } from "./photo.ts"
+import {
+  BanReason,
+  GroupBan,
+  MAX_CONTACTS,
+  MAX_ROLES,
+  Overwrite,
+  OverwriteScope,
+  OverwriteTarget,
+  PermissionSet,
+  PrivacyKey,
+  PrivacyRule,
+  PrivacySettings,
+  PrivateRoom,
+  Role,
+  RoleColor,
+  RoleName,
+} from "./permissions.ts"
 
 const Limit = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
 /** One browser tab or app instance; bounded so a client can't grow the presence table. */
@@ -98,21 +140,64 @@ export class NawahRpcs extends RpcGroup.make(
   /** Only my own sessions (NotFound otherwise). Revoking the current one signs this client out. */
   rpc("me.revokeSession", { sessionId: SessionId }, Schema.Void),
   rpc("me.revokeOtherSessions", {}, Schema.Void),
+  /**
+   * By handle or name. My Contacts come first (and are found by their own name for them too). Someone whose "Who can
+   * find me" excludes me is left out, unless I have them in my Contacts and type their exact handle. People who
+   * blocked me are left out.
+   */
   rpc(
     "people.search",
     { query: Schema.String.check(Schema.isMinLength(2)), limit: Limit },
     Schema.Array(PersonWithStatus),
   ),
 
+  // contacts (one-way: adding someone doesn't tell them and doesn't add me to theirs)
+  /** My Contacts by the name I see them under, optionally narrowed by `query` (name or handle). Each has `person.contact` set. */
+  rpc(
+    "contacts.list",
+    {
+      query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(60))),
+      offset: Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: MAX_CONTACTS })),
+      limit: Limit,
+    },
+    Schema.Array(PersonWithStatus),
+  ),
+  /** Adds someone (again is fine: a given `name` replaces the old one). Invalid for myself, NotFound for an unknown person or one who blocked me. If they use a "My contacts" rule of mine, their app hears what they may now see of me. */
+  rpc("contacts.add", { personId: PersonId, name: Schema.optionalKey(Schema.NullOr(ContactName)) }, PersonWithStatus),
+  rpc("contacts.remove", { personId: PersonId }, Schema.Void),
+  /** NotFound when they aren't in my Contacts; null clears my name for them. */
+  rpc("contacts.rename", { personId: PersonId, name: Schema.NullOr(ContactName) }, PersonWithStatus),
+
+  // privacy and blocking
+  rpc("privacy.get", {}, PrivacySettings),
+  /** Replaces one rule (the lists lose duplicates, myself, and people in `deny` from `allow`). Invalid for an unknown person in a list. Returns all my settings. */
+  rpc("privacy.set", { key: PrivacyKey, rule: PrivacyRule }, PrivacySettings),
+  /** Off: my reads show to no one and I see no one's reads (their checks stay "delivered"). Unread counts don't change. */
+  rpc("privacy.setReadReceipts", { on: Schema.Boolean }, PrivacySettings),
+  /** The people I blocked, newest first. */
+  rpc(
+    "blocks.list",
+    { offset: Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)), limit: Limit },
+    Schema.Array(PersonWithStatus),
+  ),
+  /** Idempotent. Invalid for myself. */
+  rpc("blocks.add", { personId: PersonId }, Schema.Void),
+  rpc("blocks.remove", { personId: PersonId }, Schema.Void),
+
   // home
   rpc("home.list", {}, Schema.Array(HomeRow)),
 
   // groups
-  /** `memberIds` join at once (the old group chat case); the creator is the owner. */
+  /** `memberIds` join at once (the old group chat case); the creator is the owner. Those who don't accept being added come back in `skipped`. */
   rpc(
     "groups.create",
     { name: GroupName, firstRoomName: RoomName, memberIds: Schema.Array(PersonId).check(Schema.isMaxLength(49)) },
-    Schema.Struct({ group: Group, room: Room }),
+    Schema.Struct({
+      group: Group,
+      room: Room,
+      /** People left out of `memberIds` because their "Who can add me to Groups" excludes me (or they blocked me): "Couldn't add N people. Send them an invite link." */
+      skipped: Schema.Array(PersonId).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+    }),
   ),
   /** Owner or admin. Pushes GroupChanged. */
   rpc("groups.update", { groupId: GroupId, name: GroupName }, Group),
@@ -129,6 +214,8 @@ export class NawahRpcs extends RpcGroup.make(
       rooms: Schema.Array(RoomWithUnread),
       members: Schema.Array(GroupMember),
       me: GroupMember,
+      /** What I may do in the Group itself. For each room, see `RoomWithUnread.myPermissions`. */
+      myPermissions: MyPermissions,
     }),
   ),
   rpc("groups.members", { groupId: GroupId }, ConversationMembers),
@@ -146,6 +233,8 @@ export class NawahRpcs extends RpcGroup.make(
       topic: Schema.NullOr(RoomTopic),
       /** Optional, so apps from before icons still create rooms (no icon). */
       icon: Schema.optionalKey(Schema.NullOr(RoomIcon)),
+      /** Only these see the room (and anyone with `Administrator`); needs `ManageRooms`. Left out: everyone in the Group. */
+      private: Schema.optionalKey(Schema.NullOr(PrivateRoom)),
     },
     Room,
   ),
@@ -177,6 +266,78 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("groups.addBot", { groupId: GroupId, botId: BotId }, GroupMember),
   rpc("groups.removeMember", { groupId: GroupId, memberId: MemberId }, Schema.Void),
   rpc("groups.leave", { groupId: GroupId }, Schema.Void),
+  /**
+   * Removes the member and refuses their invites from now on (Forbidden "You're banned from this Group"). Needs
+   * `BanMembers`, and the target's top role must be below mine; the owner can't be banned. Pushes MemberChanged.
+   */
+  rpc("groups.ban", { groupId: GroupId, memberId: MemberId, reason: Schema.NullOr(BanReason) }, Schema.Void),
+  /** Needs `BanMembers`. NotFound when they aren't banned. */
+  rpc("groups.unban", { groupId: GroupId, memberId: MemberId }, Schema.Void),
+  /** The Group's bans, newest first (needs `BanMembers`). `before` is the last `createdAt` of the previous page. */
+  rpc("groups.bans", { groupId: GroupId, before: Schema.NullOr(Schema.Number), limit: Limit }, Schema.Array(GroupBan)),
+  /** Owner only; to a person in the Group. I become a regular member (my roles stay). Pushes GroupChanged. */
+  rpc("groups.transferOwnership", { groupId: GroupId, personId: PersonId }, Group),
+
+  // roles and overwrites (Discord-style; see SPEC permissions §A)
+  /** Every role of the Group, `@everyone` first, then by position. Members only. */
+  rpc("roles.list", { groupId: GroupId }, Schema.Array(Role)),
+  /** Needs `ManageRoles`. Lands at position 1 (just above `@everyone`); it may hold only flags I hold. */
+  rpc(
+    "roles.create",
+    {
+      groupId: GroupId,
+      name: RoleName,
+      color: Schema.NullOr(RoleColor),
+      permissions: PermissionSet,
+      mentionable: Schema.Boolean,
+      hoist: Schema.Boolean,
+    },
+    Role,
+  ),
+  /**
+   * Needs `ManageRoles`, and the role strictly below my top role (the owner: any). A field left out stays.
+   * `@everyone` can't be renamed; I may only add flags I hold. Pushes GroupChanged to everyone.
+   */
+  rpc(
+    "roles.update",
+    {
+      roleId: RoleId,
+      name: Schema.optionalKey(RoleName),
+      color: Schema.optionalKey(Schema.NullOr(RoleColor)),
+      permissions: Schema.optionalKey(PermissionSet),
+      mentionable: Schema.optionalKey(Schema.Boolean),
+      hoist: Schema.optionalKey(Schema.Boolean),
+    },
+    Role,
+  ),
+  /** Needs `ManageRoles`; a role strictly below my top role; not `@everyone`. Its members lose it. */
+  rpc("roles.delete", { roleId: RoleId }, Schema.Void),
+  /**
+   * Puts the role at `position` (1 or more, below my top role); the roles in between shift. Answers every role of
+   * the Group again. Not `@everyone`.
+   */
+  rpc(
+    "roles.move",
+    {
+      roleId: RoleId,
+      position: Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: MAX_ROLES })),
+    },
+    Schema.Array(Role),
+  ),
+  /** Needs `ManageRoles` (and `ManageBots` for a Bot); a role below my top role holding only flags I hold. Pushes MemberChanged. */
+  rpc("roles.assign", { groupId: GroupId, memberId: MemberId, roleId: RoleId }, GroupMember),
+  rpc("roles.unassign", { groupId: GroupId, memberId: MemberId, roleId: RoleId }, GroupMember),
+  /** A Section's or room's overwrites (needs `ManageRoles`). */
+  rpc("overwrites.get", { scope: OverwriteScope }, Schema.Array(Overwrite)),
+  /**
+   * Sets `allow` and `deny` (room flags only) for one target; both empty removes the overwrite. Needs `ManageRoles`; I
+   * may only allow flags I hold, and a role or member target must be below my top role. Answers the scope's overwrites.
+   */
+  rpc(
+    "overwrites.set",
+    { scope: OverwriteScope, target: OverwriteTarget, allow: PermissionSet, deny: PermissionSet },
+    Schema.Array(Overwrite),
+  ),
 
   // conversations
   rpc(
@@ -190,6 +351,7 @@ export class NawahRpcs extends RpcGroup.make(
       receipts: Schema.Array(Receipt),
     }),
   ),
+  /** Forbidden "<name> doesn't accept new Chats" when their "Who can message me" excludes me (a Chat that exists stays open); Forbidden when either of us blocked the other. */
   rpc("chats.open", { personId: PersonId }, Conversation),
   rpc("conversations.markRead", { conversationId: ConversationId, seq: Seq }, Schema.Void),
   /**
@@ -339,6 +501,11 @@ export class NawahRpcs extends RpcGroup.make(
       chatMode: Schema.optionalKey(ChatMode),
       /** Left out: "off" on create, unchanged on update. */
       guestAccess: Schema.optionalKey(GuestAccess),
+      /** A template's values are copied in by the client (`BOT_TEMPLATES`); left out: "" on create. */
+      soul: Schema.optionalKey(Soul),
+      instructions: Schema.optionalKey(Instructions),
+      /** Left out: "owner". */
+      runsOn: Schema.optionalKey(RunsOn),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
@@ -354,6 +521,15 @@ export class NawahRpcs extends RpcGroup.make(
       chatMode: Schema.optionalKey(ChatMode),
       /** Left out: "off" on create, unchanged on update. */
       guestAccess: Schema.optionalKey(GuestAccess),
+      /** Left out: unchanged. */
+      useAccess: Schema.optionalKey(UseAccess),
+      chatAccess: Schema.optionalKey(ChatAccess),
+      levelCaps: Schema.optionalKey(LevelCaps),
+      paused: Schema.optionalKey(Schema.Boolean),
+      /** Changing the soul or the instructions raises `recipeVersion`. */
+      soul: Schema.optionalKey(Soul),
+      instructions: Schema.optionalKey(Instructions),
+      runsOn: Schema.optionalKey(RunsOn),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
@@ -375,7 +551,57 @@ export class NawahRpcs extends RpcGroup.make(
   /** Owner only; null removes it. Invalid when the server has no photo bucket (S3_*). */
   rpc("bots.setPhoto", { botId: BotId, photo: Schema.NullOr(Photo) }, Bot),
   rpc("bots.delete", { botId: BotId }, Schema.Void),
+  /** Owner, or anyone `chatAccess` lets in with a level of at least `user` (Forbidden otherwise). */
   rpc("bots.openChat", { botId: BotId }, Conversation),
+  /** My setup to run the Bot on my own computer, or null. */
+  rpc("bots.myRunner", { botId: BotId }, Schema.NullOr(BotRunner)),
+  /**
+   * Run the Bot on my computer: needs a level of at least `user` and a Bot whose `runsOn` isn't `owner`; the computer
+   * must be mine and support recipes ("Update nawah-connector on this computer"). `projectId` null: the Bot's own folder.
+   * Invalid for a project the computer doesn't have. `model` null: the Bot's model if the computer has it.
+   */
+  rpc(
+    "bots.setRunner",
+    {
+      botId: BotId,
+      connectorId: ConnectorId,
+      projectId: Schema.NullOr(T3ProjectId),
+      model: Schema.NullOr(ModelSelection),
+      runtimeMode: RuntimeMode,
+    },
+    BotRunner,
+  ),
+  rpc("bots.removeRunner", { botId: BotId }, Schema.Void),
+  /** Owner only: the people and Groups with a grant on the Bot, by subject name. */
+  /** At most 100 a page, oldest first; the next page names the last row's `createdAt` and `subjectId`. Both are optional: an older client gets the first page. */
+  rpc(
+    "bots.grants",
+    {
+      botId: BotId,
+      afterCreatedAt: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+      afterSubjectId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    },
+    Schema.Array(BotGrant),
+  ),
+  /** Owner only: gives (or changes) a person's or Group's level. NotFound for an unknown subject; Invalid for the owner. */
+  rpc(
+    "bots.setGrant",
+    { botId: BotId, subjectKind: GrantSubjectKind, subjectId: Schema.String, level: GrantLevel },
+    BotGrant,
+  ),
+  /** Owner only. */
+  rpc("bots.removeGrant", { botId: BotId, subjectKind: GrantSubjectKind, subjectId: Schema.String }, Schema.Void),
+  /** Owner only: the open requests to use my Bots, newest first (those older than 24 h are expired first). */
+  /** At most 100 a page; `before` is the last `createdAt` of the previous page (optional: an older client gets the first page). */
+  rpc("bots.requests", { before: Schema.optionalKey(Schema.NullOr(Schema.Number)) }, Schema.Array(BotRequest)),
+  /** Owner only. "once" runs that turn, "always" also adds a `user` grant, "decline" ends it. Conflict when already answered or expired. */
+  rpc("bots.answerRequest", { requestId: BotRequestId, answer: RequestAnswer }, BotRequest),
+  /** Owner only: turns other people started on the Bot, newest first; `before` is the last `startedAt` of the previous page. */
+  rpc(
+    "bots.activity",
+    { botId: BotId, before: Schema.NullOr(Schema.Number), limit: Limit },
+    Schema.Array(BotActivityItem),
+  ),
   rpc("bots.stop", { botId: BotId, turnId: TurnId }, Schema.Void),
   /**
    * A "single" bot-chat starts over: the next turn gets a new T3 thread, and a "New conversation" divider
@@ -385,7 +611,8 @@ export class NawahRpcs extends RpcGroup.make(
 
   // approvals
   rpc("approvals.get", { approvalId: ApprovalId }, Approval),
-  rpc("approvals.pending", {}, Schema.Array(Approval)),
+  /** At most 100 a page, newest first; `before` is the last `createdAt` of the previous page (optional: an older client gets the first page). */
+  rpc("approvals.pending", { before: Schema.optionalKey(Schema.NullOr(Schema.Number)) }, Schema.Array(Approval)),
   rpc("approvals.decide", { approvalId: ApprovalId, decision: ApprovalDecision }, Approval),
   /** Answers a question approval. Owner only; every answer must name a question, and a choice must be one of its options unless it allows free text. */
   rpc("approvals.answer", { approvalId: ApprovalId, answers: Answers }, Approval),

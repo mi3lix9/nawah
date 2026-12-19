@@ -61,6 +61,11 @@ export class T3Client extends Context.Service<
       /** null: the project's default model. */
       model: ModelSelection | null,
     ) => Effect.Effect<string, T3Error>
+    /**
+     * The project of a folder: the one T3 already has at that path, else a new one (T3 creates the folder when it's
+     * missing). Answers its id. For a Bot's own folder on a person's computer.
+     */
+    readonly ensureProject: (workspaceRoot: string, title: string) => Effect.Effect<string, T3Error>
     /** Models of every enabled provider, for the Bot's model picker. */
     readonly listModels: Effect.Effect<ReadonlyArray<T3Model>, T3Error>
     /** Puts an existing thread on the Bot's model (when set) and in its mode (with the "auto" fallback), changing only what differs. */
@@ -205,6 +210,22 @@ const make = (config: T3Config): T3Client["Service"] => {
           })),
         ),
     ),
+
+    ensureProject: Effect.fn("T3Client.ensureProject")(function* (workspaceRoot, title) {
+      const { projects } = yield* shell
+      const known = projects.find((p) => p.workspaceRoot === workspaceRoot)
+      if (known) return known.id
+      const projectId = newId("nawah-project")
+      yield* dispatch({
+        type: "project.create",
+        commandId: newId("nawah-cmd"),
+        projectId,
+        title,
+        workspaceRoot,
+        createWorkspaceRootIfMissing: true,
+      })
+      return projectId
+    }),
 
     setRuntimeMode: Effect.fn("T3Client.setRuntimeMode")(function* (threadId, runtimeMode, model) {
       const { projects, threads } = yield* shell

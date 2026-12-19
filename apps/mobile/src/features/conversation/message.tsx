@@ -1,6 +1,9 @@
 // One message as the web's `MessageRow` draws it (`apps/web/src/features/conversation/view.ts`), plus
 // the Bot pieces from `features/bot/view.ts`: approval and question card, working line, steps list.
+import { RUNNER_SETUP_REF } from "@nawah/client"
+import { RequestNotice, RunnerSetupNotice } from "../bot/access.tsx"
 import {
+  isFromBlocked,
   type AnswerDraft,
   answersOf,
   botDot,
@@ -17,6 +20,9 @@ import {
   type Store,
   typeAnswer,
   whoOf,
+  groupMentionHandles,
+  rolesOf,
+  groupMentionNames,
 } from "@nawah/client"
 import type { Message, Question } from "@nawah/contracts"
 import { router } from "expo-router"
@@ -87,7 +93,27 @@ const Bubble = ({ side, tail, ...view }: ViewProps & { side: "me" | "other" | "c
   return <View {...view} style={[style, { backgroundColor: bg }]} />
 }
 
-export const MessageRow = ({
+type RowProps = Parameters<typeof MessageRowBody>[0]
+
+/** A message from someone I blocked folds (web BlockedRow, Telegram): one quiet line and Show. */
+export const MessageRow = (p: RowProps) => {
+  const c = useColors()
+  const [shown, setShown] = useState(false)
+  if (!isFromBlocked(p.store, p.m) || shown) return <MessageRowBody {...p} />
+  return (
+    <View style={s.blockedRow}>
+      <View style={[s.blockedPill, { backgroundColor: c.bg }]}>
+        <Icon name="ban" size={13} color={c.muted} />
+        <Text style={[s.blockedText, { color: c.muted }]}>{t("blocked.message")}</Text>
+        <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setShown(true)}>
+          <Text style={[s.blockedText, s.blockedShow, { color: c.accent }]}>{t("blocked.show")}</Text>
+        </Pressable>
+      </View>
+    </View>
+  )
+}
+
+const MessageRowBody = ({
   store,
   m,
   grouped,
@@ -148,6 +174,9 @@ export const MessageRow = ({
       ) : null}
     </View>
   ) : null
+  // Someone asked to use a Bot, or must set it up on their computer: compact system rows.
+  if (m.kind === "bot-request") return <RequestNotice m={m} />
+  if (m.kind === "system" && m.ref === RUNNER_SETUP_REF) return <RunnerSetupNotice m={m} />
   if (m.kind === "bot-reply" && m.body === "" && m.streaming && m.deletedAt === null)
     return (
       <View style={[s.row, grouped ? s.grouped : s.first]}>
@@ -444,6 +473,20 @@ const Meta = (p: {
   )
 }
 
+/** The Group names a room's message may mention (none in a Chat), for `parseMarkdown`. */
+const bodyNames = (store: Store, m: { readonly conversationId: string }): ReadonlyArray<string> => {
+  const groupId = store.conversations[m.conversationId]?.conversation.groupId
+  return groupId ? groupMentionNames(rolesOf(store, groupId)) : []
+}
+
+/** Handles to highlight: people and Bots the server resolved, then @everyone, @room and the Group's roles. */
+const bodyMentions = (store: Store, m: Message): ReadonlySet<string> => {
+  const people = mentionHandles(m.body, m.mentions)
+  const groupId = store.conversations[m.conversationId]?.conversation.groupId
+  if (!groupId || !m.body.includes("@")) return people
+  return new Set([...people, ...groupMentionHandles(m.body, rolesOf(store, groupId))])
+}
+
 const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "other" }) => {
   const c = useColors()
   const tone = useTone(side)
@@ -453,7 +496,7 @@ const Body = ({ store, m, side }: { store: Store; m: Message; side: "me" | "othe
     <>
       {m.content ? <ContentView store={store} m={m} ink={tone.ink} mine={side === "me"} /> : null}
       {m.body !== "" || !m.content ? (
-        <Markdown blocks={parseMarkdown(m.body)} tone={tone} handles={mentionHandles(m.body, m.mentions)} />
+        <Markdown blocks={parseMarkdown(m.body, bodyNames(store, m))} tone={tone} handles={bodyMentions(store, m)} />
       ) : null}
       {m.streaming ? <Text style={[s.small, { color: side === "me" ? tone.ink : c.accent }]}>▍</Text> : null}
     </>
@@ -863,6 +906,18 @@ export const PendingRow = ({ p }: { p: Pending }) => {
 }
 
 const s = StyleSheet.create({
+  blockedRow: { alignItems: "center", paddingHorizontal: 16, paddingVertical: 4 },
+  blockedPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    opacity: 0.92,
+  },
+  blockedText: { fontSize: 12 },
+  blockedShow: { fontWeight: "600" },
   // Web `MessageRow`: px-4 gap-2; a run's first row pt-2.5 pb-0.5, the rest py-0.5.
   row: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16 },
   content: { flex: 1, flexDirection: "row", gap: 8 },

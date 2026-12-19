@@ -6,6 +6,7 @@ import {
   type Message,
   type MessageId,
   type PersonId,
+  type RoomId,
   type ThreadCursor,
   type ThreadSummary,
 } from "@nawah/contracts"
@@ -13,6 +14,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
+import { GroupPermissions, inRoom } from "../permissions/GroupPermissions.ts"
 import { now } from "../util.ts"
 import { publishMessage as publishTo } from "./publish.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
@@ -36,13 +38,13 @@ export class ThreadService extends Context.Service<
       before: ThreadCursor | null,
       limit: number,
     ): Effect.Effect<Array<ThreadSummary>, NotFound | Forbidden>
-    /** The starter or a Group owner/admin closes (`closed`) or reopens it. Never closes a Bot chat's thread. */
+    /** The starter or whoever holds ManageThreads closes (`closed`) or reopens it. Never closes a Bot chat's thread. */
     setClosed(
       actor: PersonId,
       rootId: MessageId,
       closed: boolean,
     ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
-    /** The starter or a Group owner/admin removes every reply; the root stays a plain message. */
+    /** The starter or whoever holds ManageThreads removes every reply; the root stays a plain message. */
     delete(actor: PersonId, rootId: MessageId): Effect.Effect<void, NotFound | Forbidden | Invalid>
     markRead(me: PersonId, rootId: MessageId): Effect.Effect<void, NotFound | Forbidden | Invalid>
     /** I follow the thread (`on`) or stop following it; my other sessions hear it. */
@@ -55,6 +57,7 @@ export class ThreadService extends Context.Service<
       const sql = yield* SqlClient.SqlClient
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
+      const permissions = yield* GroupPermissions
 
       const view = (id: string, viewer: string | null = null) =>
         sql<MessageRow>`SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m WHERE m.id = ${id}`.pipe(
@@ -76,20 +79,16 @@ export class ThreadService extends Context.Service<
         return { row, ...ctx }
       })
 
-      /** The thread's starter, or an owner/admin of the conversation's Group. */
+      /** The thread's starter, or whoever holds ManageThreads in its room. A Chat has no moderators. */
       const requireModerator = Effect.fnUntraced(function* (
         actor: PersonId,
         row: MessageRow,
-        groupId: string | null,
+        roomId: string | null,
         what: string,
       ) {
         if (row.authorId === actor) return
-        const [admin] = yield* sql`
-          SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id = ${actor} AND role IN ('owner', 'admin')`.pipe(
-          Effect.orDie,
-        )
-        if (!admin)
-          return yield* new Forbidden({ message: `Only who started the thread or a Group admin can ${what} it` })
+        if (roomId === null) return yield* new Forbidden({ message: `Only who started the thread can ${what} it` })
+        yield* permissions.require(inRoom(roomId as RoomId), actor, "ManageThreads")
       })
 
       const publish = Effect.fnUntraced(function* (conversationId: ConversationId, message: Message) {
@@ -136,7 +135,7 @@ export class ThreadService extends Context.Service<
         // A Bot chat's threads are all open: its list has no Closed tab to find one again.
         if (closed && conversation.kind === "bot-chat")
           return yield* new Forbidden({ message: "A Bot chat's threads can't be closed" })
-        yield* requireModerator(actor, row, conversation.groupId, closed ? "close" : "reopen")
+        yield* requireModerator(actor, row, conversation.roomId, closed ? "close" : "reopen")
         const t = yield* now
         yield* sql`
           UPDATE messages SET thread_closed_at = ${closed ? t : null}, thread_closed_by = ${closed ? actor : null}
@@ -148,7 +147,7 @@ export class ThreadService extends Context.Service<
 
       const del = Effect.fn("ThreadService.delete")(function* (actor: PersonId, rootId: MessageId) {
         const { row, conversation } = yield* loadThread(actor, rootId)
-        yield* requireModerator(actor, row, conversation.groupId, "delete")
+        yield* requireModerator(actor, row, conversation.roomId, "delete")
         const [busy] = yield* sql`
           SELECT 1 FROM bot_turns WHERE thread_root_id = ${rootId} AND state IN ${sql.in(IN_FLIGHT)} LIMIT 1`.pipe(
           Effect.orDie,

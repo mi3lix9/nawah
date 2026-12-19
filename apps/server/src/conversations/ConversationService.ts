@@ -18,6 +18,7 @@ import { loadBots } from "../bots/rows.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "../messages/rows.ts"
 import { PeopleService } from "../people/PeopleService.ts"
+import { Privacy } from "../permissions/Privacy.ts"
 import { asMember, dedupe, newId, now } from "../util.ts"
 
 export interface ConversationRow {
@@ -68,7 +69,8 @@ export class ConversationService extends Context.Service<
     ): Effect.Effect<{ conversation: ConversationRow; lastReadSeq: number }, NotFound | Forbidden>
     /** Everyone who sees events of this conversation. */
     participantPersons(conversationId: ConversationId): Effect.Effect<Array<PersonId>>
-    membersOf(memberIds: ReadonlyArray<string>): Effect.Effect<ConversationMembers>
+    /** `viewer` sees each person as they may: their own names for Contacts, no hidden photos, presence as allowed. */
+    membersOf(memberIds: ReadonlyArray<string>, viewer?: PersonId): Effect.Effect<ConversationMembers>
     get(
       me: PersonId,
       conversationId: ConversationId,
@@ -79,7 +81,9 @@ export class ConversationService extends Context.Service<
     home(me: PersonId): Effect.Effect<Array<HomeRow>>
     /** The home row of one Group for one person, if they are in it. */
     groupRow(me: PersonId, groupId: GroupId): Effect.Effect<HomeRow | null>
-    openChat(me: PersonId, other: PersonId): Effect.Effect<Conversation, NotFound | Invalid>
+    /** `groupRow` for several Groups of one person, in one query. The Groups they aren't in are left out. */
+    groupRows(me: PersonId, groupIds: ReadonlyArray<GroupId>): Effect.Effect<Array<HomeRow>>
+    openChat(me: PersonId, other: PersonId): Effect.Effect<Conversation, NotFound | Invalid | Forbidden>
     /** The 1:1 between a person and a Bot, created on first use. The caller has checked the person may open it. */
     openBotChat(me: PersonId, botId: BotId): Effect.Effect<Conversation>
     markRead(me: PersonId, conversationId: ConversationId, seq: number): Effect.Effect<void, NotFound | Forbidden>
@@ -117,6 +121,7 @@ export class ConversationService extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const people = yield* PeopleService
+      const privacy = yield* Privacy
       const events = yield* LiveEvents
 
       const require_ = Effect.fn("ConversationService.require")(function* (
@@ -140,10 +145,13 @@ export class ConversationService extends Context.Service<
         return rows.map((r) => r.memberId as PersonId)
       }, Effect.orDie)
 
-      const membersOf = Effect.fn("ConversationService.membersOf")(function* (memberIds: ReadonlyArray<string>) {
+      const membersOf = Effect.fn("ConversationService.membersOf")(function* (
+        memberIds: ReadonlyArray<string>,
+        viewer?: PersonId,
+      ) {
         const ids = dedupe(memberIds)
         const [persons, bots] = yield* Effect.all([
-          people.withStatus(ids.filter((m) => m.startsWith("p_")) as Array<PersonId>),
+          people.withStatus(ids.filter((m) => m.startsWith("p_")) as Array<PersonId>, viewer),
           loadBots(
             sql,
             ids.filter((m) => m.startsWith("b_")),
@@ -176,21 +184,91 @@ export class ConversationService extends Context.Service<
 
       const get = Effect.fn("ConversationService.get")(function* (me: PersonId, conversationId: ConversationId) {
         const { conversation, lastReadSeq } = yield* require_(conversationId, me)
-        const rows = yield* sql<{ memberId: string; lastReadSeq: number; lastDeliveredSeq: number }>`
-          SELECT member_id, last_read_seq, last_delivered_seq FROM participants
-          WHERE conversation_id = ${conversationId} ORDER BY member_id LIMIT ${MEMBER_CAP}`.pipe(Effect.orDie)
+        const rows = yield* sql<{
+          memberId: string
+          lastReadSeq: number
+          lastDeliveredSeq: number
+          readReceipts: boolean | null
+        }>`
+          SELECT p.member_id, p.last_read_seq, p.last_delivered_seq, pe.read_receipts
+          FROM participants p LEFT JOIN people pe ON pe.id = p.member_id
+          WHERE p.conversation_id = ${conversationId} ORDER BY p.member_id LIMIT ${MEMBER_CAP}`.pipe(Effect.orDie)
+        // Read receipts work both ways: with mine off I see nobody's reads, and someone with theirs off shows none.
+        const myReceipts = rows.find((r) => r.memberId === me)?.readReceipts !== false
         return {
           conversation: toConversation(conversation),
           members: {
-            ...(yield* membersOf(rows.map((r) => r.memberId))),
+            ...(yield* membersOf(
+              rows.map((r) => r.memberId),
+              me,
+            )),
             guests: (yield* guestsOf([conversationId])).get(conversationId) ?? [],
           },
           lastReadSeq,
           receipts: rows
             .filter((r) => r.memberId !== me)
-            .map((r) => ({ memberId: asMember(r.memberId), deliveredSeq: r.lastDeliveredSeq, readSeq: r.lastReadSeq })),
+            .map((r) => ({
+              memberId: asMember(r.memberId),
+              deliveredSeq: r.lastDeliveredSeq,
+              readSeq: myReceipts && r.readReceipts !== false ? r.lastReadSeq : 0,
+            })),
         }
       })
+
+      /** The home row of each Group `me` is in (only `groupIds` when given): one row each, the badge is the number of unread rooms. */
+      const groupHomeRows = Effect.fn("ConversationService.groupHomeRows")(function* (
+        me: PersonId,
+        groupIds: ReadonlyArray<GroupId> | null,
+      ) {
+        const out: Array<{ at: number; row: HomeRow }> = []
+        if (groupIds !== null && groupIds.length === 0) return out
+        const groupFilter = groupIds ? sql`AND ${sql.in("g.id", groupIds)}` : sql``
+        const groups = yield* sql<{
+          id: string
+          name: string
+          ownerId: string
+          photoUpdatedAt: number | null
+          createdAt: number
+          rooms: number
+          unreadRooms: number
+          mentioned: boolean
+          singleConversationId: string | null
+          lastActivityAt: number
+        }>`
+          SELECT g.id, g.name, g.owner_id, g.photo_updated_at, g.created_at,
+                 count(*)::int AS rooms,
+                 (count(*) FILTER (WHERE c.last_main_seq > p.last_read_seq))::int AS unread_rooms,
+                 COALESCE(bool_or(p.last_mention_seq > p.last_read_seq), false) AS mentioned,
+                 min(c.id) AS single_conversation_id,
+                 GREATEST(g.created_at, COALESCE(max(c.last_message_at), 0)) AS last_activity_at
+          FROM group_members gm
+          JOIN groups g ON g.id = gm.group_id
+          JOIN rooms r ON r.group_id = g.id
+          JOIN conversations c ON c.id = r.conversation_id
+          JOIN participants p ON p.conversation_id = c.id AND p.member_id = gm.member_id
+          WHERE gm.member_id = ${me} ${groupFilter}
+          GROUP BY g.id ORDER BY last_activity_at DESC LIMIT 200`
+        for (const g of groups) {
+          out.push({
+            at: g.lastActivityAt,
+            row: {
+              type: "group",
+              group: {
+                id: g.id as GroupId,
+                name: g.name,
+                ownerId: g.ownerId as PersonId,
+                photoUpdatedAt: g.photoUpdatedAt,
+                createdAt: g.createdAt,
+              },
+              unreadRooms: g.unreadRooms,
+              mentioned: g.mentioned,
+              singleRoomConversationId: g.rooms === 1 ? (g.singleConversationId as ConversationId) : null,
+              lastActivityAt: g.lastActivityAt,
+            },
+          })
+        }
+        return out
+      }, Effect.orDie)
 
       /** Home rows for one person; `only` limits it to one conversation (for live row updates). */
       const homeRows = Effect.fn("ConversationService.homeRows")(function* (
@@ -199,7 +277,6 @@ export class ConversationService extends Context.Service<
         onlyGroup: GroupId | null = null,
       ) {
         const filter = only ? sql`AND c.id = ${only}` : onlyGroup ? sql`AND false` : sql``
-        const groupFilter = onlyGroup ? sql`AND g.id = ${onlyGroup}` : sql``
         const convs = yield* sql<ConversationRow & { lastReadSeq: number; lastMentionSeq: number }>`
           SELECT ${sql.unsafe(CONVERSATION_COLUMNS)}, p.last_read_seq, p.last_mention_seq
           FROM participants p JOIN conversations c ON c.id = p.conversation_id
@@ -230,7 +307,10 @@ export class ConversationService extends Context.Service<
             : yield* sql<{ conversationId: string; memberId: string }>`
           SELECT p.conversation_id, p.member_id FROM participants p JOIN conversations c ON c.id = p.conversation_id
           WHERE ${sql.in("p.conversation_id", ids)} AND c.kind IN ('chat', 'bot-chat') AND p.member_id <> ${me}`
-        const members = yield* membersOf(others.map((o) => o.memberId))
+        const members = yield* membersOf(
+          others.map((o) => o.memberId),
+          me,
+        )
         const guests = yield* guestsOf(convs.filter((c) => c.kind === "chat").map((c) => c.id))
         const memberById = new Map<string, ConversationMembers>()
         for (const o of others) {
@@ -258,52 +338,8 @@ export class ConversationService extends Context.Service<
         }))
 
         // Groups: one row each; the badge is the number of unread rooms (prototype decision 5).
-        if (only === null) {
-          const groups = yield* sql<{
-            id: string
-            name: string
-            ownerId: string
-            photoUpdatedAt: number | null
-            createdAt: number
-            rooms: number
-            unreadRooms: number
-            mentioned: boolean
-            singleConversationId: string | null
-            lastActivityAt: number
-          }>`
-            SELECT g.id, g.name, g.owner_id, g.photo_updated_at, g.created_at,
-                   count(*)::int AS rooms,
-                   (count(*) FILTER (WHERE c.last_main_seq > p.last_read_seq))::int AS unread_rooms,
-                   COALESCE(bool_or(p.last_mention_seq > p.last_read_seq), false) AS mentioned,
-                   min(c.id) AS single_conversation_id,
-                   GREATEST(g.created_at, COALESCE(max(c.last_message_at), 0)) AS last_activity_at
-            FROM group_members gm
-            JOIN groups g ON g.id = gm.group_id
-            JOIN rooms r ON r.group_id = g.id
-            JOIN conversations c ON c.id = r.conversation_id
-            JOIN participants p ON p.conversation_id = c.id AND p.member_id = gm.member_id
-            WHERE gm.member_id = ${me} ${groupFilter}
-            GROUP BY g.id ORDER BY last_activity_at DESC LIMIT 200`
-          for (const g of groups) {
-            rows.push({
-              at: g.lastActivityAt,
-              row: {
-                type: "group",
-                group: {
-                  id: g.id as GroupId,
-                  name: g.name,
-                  ownerId: g.ownerId as PersonId,
-                  photoUpdatedAt: g.photoUpdatedAt,
-                  createdAt: g.createdAt,
-                },
-                unreadRooms: g.unreadRooms,
-                mentioned: g.mentioned,
-                singleRoomConversationId: g.rooms === 1 ? (g.singleConversationId as ConversationId) : null,
-                lastActivityAt: g.lastActivityAt,
-              },
-            })
-          }
-        }
+        if (only === null && onlyGroup === null) rows.push(...(yield* groupHomeRows(me, null)))
+        else if (onlyGroup !== null) rows.push(...(yield* groupHomeRows(me, [onlyGroup])))
         return rows.sort((a, b) => b.at - a.at).map((r) => r.row)
       }, Effect.orDie)
 
@@ -322,7 +358,20 @@ export class ConversationService extends Context.Service<
       const openChat = Effect.fn("ConversationService.openChat")(function* (me: PersonId, other: PersonId) {
         if (me === other) return yield* new Invalid({ message: "You can't chat with yourself" })
         if (!(yield* exists([other]))) return yield* new NotFound({ what: "person", id: other })
+        // A block ends it both ways and says nothing about why.
+        if (yield* privacy.isBlocked(me, other))
+          return yield* new Forbidden({ message: "You can't message this person" })
         const key = [me, other].sort().join(":")
+        // A Chat that exists stays open whatever "Who can message me" says; it only stops a new one.
+        const [existing] = yield* sql<{ id: string }>`SELECT id FROM conversations WHERE pair_key = ${key}`.pipe(
+          Effect.orDie,
+        )
+        if (!existing && !(yield* privacy.canSee(me, other, "messages"))) {
+          const [who] = yield* people.withStatus([other])
+          return yield* new Forbidden({
+            message: `${who?.person.displayName ?? "This person"} doesn't accept new Chats`,
+          })
+        }
         const t = yield* now
         const created = yield* sql
           .withTransaction(
@@ -417,15 +466,24 @@ export class ConversationService extends Context.Service<
       ) {
         if (!moved.range) return
         // Only authors of main-flow messages in that range have a check to update, and only the newest ones matter.
-        const authors = yield* sql<{ authorId: string }>`
-          SELECT DISTINCT author_id FROM messages
-          WHERE conversation_id = ${conversationId}
-            AND seq > ${Math.max(moved.range.from, moved.range.to - AUTHOR_SCAN)} AND seq <= ${moved.range.to}
-            AND (thread_root_id IS NULL OR also_sent_to_room) AND author_id LIKE 'p\\_%'
-            AND author_id <> ${moved.receipt.memberId}`.pipe(Effect.orDie)
+        const authors = yield* sql<{ authorId: string; readReceipts: boolean; moverReceipts: boolean }>`
+          SELECT DISTINCT m.author_id, pe.read_receipts,
+                 COALESCE((SELECT read_receipts FROM people WHERE id = ${moved.receipt.memberId}), true) AS mover_receipts
+          FROM messages m JOIN people pe ON pe.id = m.author_id
+          WHERE m.conversation_id = ${conversationId}
+            AND m.seq > ${Math.max(moved.range.from, moved.range.to - AUTHOR_SCAN)} AND m.seq <= ${moved.range.to}
+            AND (m.thread_root_id IS NULL OR m.also_sent_to_room) AND m.author_id LIKE 'p\\_%'
+            AND m.author_id <> ${moved.receipt.memberId}`.pipe(Effect.orDie)
+        // Reads show only between two people who both have read receipts on; everyone else sees "delivered" at most.
+        const sees = authors.filter((a) => a.readReceipts && a.moverReceipts)
+        const blind = authors.filter((a) => !(a.readReceipts && a.moverReceipts))
         yield* events.publish(
-          authors.map((a) => a.authorId as PersonId),
+          sees.map((a) => a.authorId as PersonId),
           { _tag: "ReceiptChanged", conversationId, receipt: moved.receipt },
+        )
+        yield* events.publish(
+          blind.map((a) => a.authorId as PersonId),
+          { _tag: "ReceiptChanged", conversationId, receipt: { ...moved.receipt, readSeq: 0 } },
         )
       })
 
@@ -495,7 +553,8 @@ export class ConversationService extends Context.Service<
         membersOf,
         get,
         home: (me) => homeRows(me, null),
-        groupRow: (me, groupId) => homeRows(me, null, groupId).pipe(Effect.map((rows) => rows[0] ?? null)),
+        groupRow: (me, groupId) => groupHomeRows(me, [groupId]).pipe(Effect.map((rows) => rows[0]?.row ?? null)),
+        groupRows: (me, groupIds) => groupHomeRows(me, groupIds).pipe(Effect.map((rows) => rows.map((r) => r.row))),
         openChat,
         openBotChat,
         markRead,

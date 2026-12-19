@@ -2,7 +2,9 @@
 // or a stale cache heals itself. Conversations load in their own screen (with the unread divider logic).
 import { router } from "one"
 import { useEffect } from "react"
-import { useSession } from "../session/provider.tsx"
+import { t } from "../i18n.ts"
+import { useSession, useSessionState } from "../session/provider.tsx"
+import { useToast } from "../ui/index.ts"
 import { groupHref } from "./nav.ts"
 import { setUi, useUi } from "./ui.ts"
 
@@ -28,5 +30,17 @@ export const useGroupLoad = (groupId: string, roomId?: string): { readonly missi
       live = false
     }
   }, [session, groupId, roomId])
+  // A room lost while open (a role or an overwrite took ViewRoom): leave it gently for its Group.
+  const { store } = useSessionState()
+  const toast = useToast()
+  const lost =
+    roomId !== undefined &&
+    store.groups[groupId] !== undefined &&
+    !store.groups[groupId]!.rooms.some((r) => r.room.id === roomId)
+  useEffect(() => {
+    if (!lost) return
+    toast(t("perm.roomGone"))
+    void router.replace(groupHref(groupId))
+  }, [lost, groupId])
   return { missing: useUi((u) => u.missing === groupId) }
 }

@@ -1,11 +1,14 @@
 import {
+  findGroupMentionTokens,
   findMentionTokens,
   type LocalId as LocalIdSchema,
   Forbidden,
   Invalid,
+  levelAtLeast,
   NotFound,
   RateLimited,
   RECEIPT_TIMES_MS,
+  type BotId,
   type ConversationId,
   type MemberId,
   type Mention,
@@ -14,14 +17,18 @@ import {
   type MessageReceipt,
   type NewContent,
   type PersonId,
+  type RoomId,
   type TurnId,
 } from "@nawah/contracts"
 import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConversationService, MEMBER_CAP } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
-import { guestAllowed, MAX_GUESTS } from "../bots/guest.ts"
+import { MAX_GUESTS } from "../bots/guest.ts"
 import { InboxService, type NewInboxItem } from "../inbox/InboxService.ts"
+import { Privacy } from "../permissions/Privacy.ts"
+import { BotAccess } from "../permissions/BotAccess.ts"
+import { GroupPermissions, inRoom, requireFlag } from "../permissions/GroupPermissions.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
@@ -33,6 +40,8 @@ type LocalId = typeof LocalIdSchema.Type
 export const RATE_LIMIT = { messages: 20, windowMs: 10_000 }
 const MAX_REACTION_KINDS = 20
 const MAX_THREAD_TITLE = 120
+/** What a person (or a Bot) says: gated by the room's permissions. Steps, approval cards and notices are the server's own. */
+const SPEECH_KINDS = new Set(["text", "bot-reply", "bot-html"])
 
 /** Sliding window: keeps the timestamps inside the window, then says whether one more fits. */
 export const rateCheck = (stamps: ReadonlyArray<number>, t: number) => {
@@ -62,6 +71,10 @@ export interface SendInput {
   readonly streaming?: boolean
   /** Set by `forward`: the original author shown as "Forwarded from …". */
   readonly forwardedFrom?: MemberId | null
+  /** Set by `forward` when the original author's "Forwards" privacy hid the link: the name shown with no link. */
+  readonly forwardedName?: string | null
+  /** Set only on an `approval` card: who decides it. */
+  readonly deciderId?: MemberId | null
   /** A `forward` copy: the rate is checked once for all copies, and it mentions no one (Telegram: copies notify nobody). */
   readonly forwarded?: boolean
   /** Internal, set only by the Bot entity for a guest turn: the Bot isn't a participant, so the membership check is skipped. */
@@ -149,6 +162,9 @@ export class MessageService extends Context.Service<
       const events = yield* LiveEvents
       const mediaService = yield* MediaService
       const inbox = yield* InboxService
+      const permissions = yield* GroupPermissions
+      const privacy = yield* Privacy
+      const botAccess = yield* BotAccess
       const windows = yield* Ref.make(new Map<string, Array<number>>())
 
       const checkRate = Effect.fnUntraced(function* (key: string) {
@@ -182,6 +198,8 @@ export class MessageService extends Context.Service<
         conversationId: ConversationId,
         authorId: string,
         body: string,
+        /** Without `UseBots` in the room, a Bot's name stays plain text: it starts no turn. */
+        useBots: boolean,
       ) {
         const tokens = findMentionTokens(body)
         if (tokens.length === 0) return [] as Array<Mention>
@@ -192,11 +210,17 @@ export class MessageService extends Context.Service<
           WHERE p.conversation_id = ${conversationId} AND a.handle IN ${sql.in(handles)}`
         const byHandle = new Map(rows.map((r) => [r.handle, r.memberId as MemberId]))
         const strangers = handles.filter((h) => !byHandle.has(h))
-        if (strangers.length > 0 && authorId.startsWith("p_")) {
-          const guests = yield* sql<{ memberId: string; handle: string }>`
+        if (strangers.length > 0 && authorId.startsWith("p_") && useBots) {
+          const candidates = yield* sql<{ memberId: string; handle: string }>`
             SELECT b.id AS member_id, a.handle FROM bots b JOIN accounts a ON a.id = b.id
             JOIN conversations c ON c.id = ${conversationId} AND c.kind IN ('chat', 'room')
-            WHERE a.handle IN ${sql.in(strangers)} AND ${guestAllowed(sql, authorId)}`
+            WHERE a.handle IN ${sql.in(strangers)}`
+          // The Bot's own rule for guests decides, with grants and blocks (BotAccess): a level of at least `user`.
+          const guests: Array<{ memberId: string; handle: string }> = []
+          for (const c of candidates) {
+            const level = yield* botAccess.levelOf(c.memberId as BotId, authorId, "guest")
+            if (levelAtLeast(level, "user")) guests.push(c)
+          }
           const allowed = new Map(guests.map((g) => [g.handle, g.memberId as MemberId]))
           let taken = 0
           for (const h of strangers) {
@@ -206,8 +230,61 @@ export class MessageService extends Context.Service<
         }
         return tokens.flatMap((t) => {
           const memberId = byHandle.get(t.handle)
-          return memberId ? [{ memberId, start: t.start, end: t.end }] : []
+          return memberId && (useBots || !memberId.startsWith("b_")) ? [{ memberId, start: t.start, end: t.end }] : []
         })
+      })
+
+      /**
+       * The people `@everyone`, `@room` (online ones) and `@<role name>` notify: participants of the room, never the
+       * author or a Bot. `@everyone` and `@room` need `MentionEveryone`; a role needs to be mentionable or the same flag.
+       * These start no Bot turn: they are never in a message's `mentions`.
+       */
+      const resolveGroupMentions = Effect.fnUntraced(function* (
+        conversationId: ConversationId,
+        roomId: string,
+        authorId: string,
+        body: string,
+        canEveryone: boolean,
+      ) {
+        if (!body.includes("@")) return [] as Array<string>
+        const roles = yield* sql<{ id: string; name: string; mentionable: boolean }>`
+          SELECT r.id, r.name, r.mentionable FROM group_roles r
+          WHERE r.group_id = (SELECT group_id FROM rooms WHERE id = ${roomId}) AND NOT r.everyone`
+        const tokens = findGroupMentionTokens(
+          body,
+          roles.map((r) => r.name),
+        )
+        if (tokens.length === 0) return []
+        const out = new Set<string>()
+        const people = (rows: ReadonlyArray<{ memberId: string }>) => {
+          for (const r of rows) out.add(r.memberId)
+        }
+        if (canEveryone && tokens.some((t) => t.kind === "everyone"))
+          people(
+            yield* sql<{ memberId: string }>`
+            SELECT member_id FROM participants WHERE conversation_id = ${conversationId} AND member_id LIKE 'p\\_%'`,
+          )
+        else if (canEveryone && tokens.some((t) => t.kind === "room"))
+          people(
+            yield* sql<{ memberId: string }>`
+            SELECT p.member_id FROM participants p JOIN person_status ps ON ps.person_id = p.member_id
+            WHERE p.conversation_id = ${conversationId} AND p.member_id LIKE 'p\\_%' AND ps.presence <> 'offline'`,
+          )
+        const named = new Set(tokens.flatMap((t) => (t.kind === "role" ? [t.roleName!.toLowerCase()] : [])))
+        const wanted = roles.filter((r) => named.has(r.name.toLowerCase()) && (r.mentionable || canEveryone))
+        if (wanted.length > 0)
+          people(
+            yield* sql<{ memberId: string }>`
+            SELECT DISTINCT p.member_id FROM participants p
+            JOIN group_member_roles mr ON mr.member_id = p.member_id
+            WHERE p.conversation_id = ${conversationId} AND p.member_id LIKE 'p\\_%'
+              AND ${sql.in(
+                "mr.role_id",
+                wanted.map((r) => r.id),
+              )}`,
+          )
+        out.delete(authorId)
+        return [...out]
       })
 
       const publishMessage = Effect.fnUntraced(function* (conversationId: ConversationId, message: Message) {
@@ -272,9 +349,35 @@ export class MessageService extends Context.Service<
         return { stored, mediaIds: ids, preview: storedSummary(stored, rows, input.body) }
       })
 
+      /**
+       * What `memberId` may do in the room of this conversation; null in a Chat or a Bot Chat (they have no roles) and
+       * for what the server writes (steps, approval cards, notices), which no permission gates.
+       */
+      const roomPermissions = Effect.fnUntraced(function* (roomId: string | null, memberId: string, kind: string) {
+        if (roomId === null || !SPEECH_KINDS.has(kind)) return null
+        return yield* permissions.forRoom(roomId as RoomId, memberId)
+      })
+
       const send = Effect.fn("MessageService.send")(function* (input: SendInput) {
-        if (!input.guest) yield* conversations.require(input.conversationId, input.authorId)
+        const ctx = input.guest ? null : yield* conversations.require(input.conversationId, input.authorId)
         const isPerson = input.authorId.startsWith("p_")
+        const perms = yield* roomPermissions(ctx?.conversation.roomId ?? null, input.authorId, input.kind ?? "text")
+        if (perms !== null) {
+          const inThread = input.threadRootId !== null
+          if (!inThread || input.alsoSentToRoom) yield* requireFlag(perms, "SendMessages")
+          if (inThread) yield* requireFlag(perms, "SendInThreads")
+          const tag = input.content?._tag
+          if (tag === "media") yield* requireFlag(perms, "AttachMedia")
+          if (tag === "poll" || tag === "todo") yield* requireFlag(perms, "CreatePolls")
+        }
+
+        // A block ends sending in a Chat, both ways, without saying why.
+        if (
+          isPerson &&
+          ctx?.conversation.kind === "chat" &&
+          (yield* privacy.blockedInChat(input.conversationId, input.authorId))
+        )
+          return yield* new Forbidden({ message: "You can't message this person" })
 
         // A resend of a message already stored is not a new message: it doesn't count against the rate.
         if (input.clientId !== null) {
@@ -304,6 +407,7 @@ export class MessageService extends Context.Service<
           if (root.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           rootAuthor = root.authorId
           threadStarts = root.lastReplyAt === null
+          if (threadStarts && perms !== null) yield* requireFlag(perms, "CreateThreads")
         }
         const replyToId = input.replyToId ?? null
         let quotedAuthor: string | null = null
@@ -346,13 +450,32 @@ export class MessageService extends Context.Service<
               const mentions =
                 input.kind === "bot-html" || input.forwarded
                   ? []
-                  : yield* resolveMentions(input.conversationId, input.authorId, input.body)
+                  : yield* resolveMentions(
+                      input.conversationId,
+                      input.authorId,
+                      input.body,
+                      perms === null || perms.includes("UseBots"),
+                    )
+              const groupMentioned =
+                perms !== null &&
+                ctx?.conversation.roomId &&
+                input.kind !== "bot-html" &&
+                !input.forwarded &&
+                (input.kind ?? "text") === "text"
+                  ? yield* resolveGroupMentions(
+                      input.conversationId,
+                      ctx.conversation.roomId,
+                      input.authorId,
+                      input.body,
+                      perms.includes("MentionEveryone"),
+                    )
+                  : []
               const id = newId("m") as MessageId
               const inserted = yield* sql`
-                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, mentions,
+                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, forwarded_name, decider_id, mentions,
                                       bot_turn_id, ref, streaming, client_id, created_at, content)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
-                        ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${JSON.stringify(mentions)}::jsonb,
+                        ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${input.forwardedName ?? null}, ${input.deciderId ?? null}, ${JSON.stringify(mentions)}::jsonb,
                         ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t},
                         ${rich === null ? null : JSON.stringify(rich.stored)}::jsonb)
                 ON CONFLICT DO NOTHING RETURNING id`
@@ -364,6 +487,7 @@ export class MessageService extends Context.Service<
                 // A mention, or a reply quoting my message, puts the "@" marker on me.
                 const mentioned = dedupe([
                   ...mentions.map((m) => m.memberId),
+                  ...groupMentioned,
                   ...(quotedAuthor ? [quotedAuthor] : []),
                 ]).filter((m) => m !== input.authorId)
                 if (mentioned.length > 0)
@@ -401,7 +525,7 @@ export class MessageService extends Context.Service<
                 0,
                 140,
               )
-              const items: Array<NewInboxItem> = dedupe(mentions.map((m) => m.memberId))
+              const items: Array<NewInboxItem> = dedupe([...mentions.map((m) => m.memberId), ...groupMentioned])
                 .filter((m) => m.startsWith("p_") && m !== input.authorId)
                 .map((m) => ({
                   personId: asPerson(m),
@@ -487,8 +611,36 @@ export class MessageService extends Context.Service<
           }),
         )
         yield* checkRate(`${toConversationId}:${me}`)
-        return yield* Effect.forEach(sources, (row, i) =>
-          send({
+        // "Who can add a link to my profile when forwarding my messages": the original author's rule, asked of the
+        // forwarder, decides whether the copy links to them or shows only their name.
+        const origins = dedupe(
+          sources.flatMap((row) => {
+            const origin = row.forwardedFrom ?? (row.forwardedName === null ? row.authorId : null)
+            return !hideSender && origin !== null && origin.startsWith("p_") && origin !== me ? [origin] : []
+          }),
+        )
+        const linkable = new Set(
+          origins.length === 0
+            ? []
+            : yield* Effect.forEach(origins, (o) => privacy.canSee(me, o, "forwards")).pipe(
+                Effect.map((answers) => origins.filter((_, i) => answers[i])),
+              ),
+        )
+        const names = new Map(
+          origins.length === 0
+            ? []
+            : (yield* sql<{ id: string; displayName: string }>`
+                SELECT id, display_name FROM accounts WHERE ${sql.in("id", origins)}`.pipe(Effect.orDie)).map(
+                (r) => [r.id, r.displayName] as const,
+              ),
+        )
+        return yield* Effect.forEach(sources, (row, i) => {
+          const origin = row.forwardedFrom ?? (row.forwardedName === null ? row.authorId : null)
+          const hidden = hideSender || origin === null
+          const nameOnly = hideSender ? null : origin === null ? row.forwardedName : null
+          const unlinked =
+            !hidden && origin !== null && origin.startsWith("p_") && origin !== me && !linkable.has(origin)
+          return send({
             conversationId: toConversationId,
             authorId: me,
             body: row.body,
@@ -496,10 +648,11 @@ export class MessageService extends Context.Service<
             clientId: `${clientId}:${i}`,
             threadRootId: null,
             alsoSentToRoom: false,
-            forwardedFrom: hideSender ? null : ((row.forwardedFrom ?? row.authorId) as MemberId),
+            forwardedFrom: hidden || unlinked ? null : (origin as MemberId),
+            forwardedName: unlinked ? (names.get(origin!) ?? null) : nameOnly,
             forwarded: true,
-          }),
-        )
+          })
+        })
       })
 
       const loadOwned = Effect.fnUntraced(function* (actor: PersonId, messageId: MessageId) {
@@ -510,12 +663,20 @@ export class MessageService extends Context.Service<
 
       const edit = Effect.fn("MessageService.edit")(
         function* (actor: PersonId, messageId: MessageId, body: string) {
-          const { row } = yield* loadOwned(actor, messageId)
+          const { row, conversation } = yield* loadOwned(actor, messageId)
           if (row.authorId !== actor) return yield* new Forbidden({ message: "Only the author can edit a message" })
           if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           if (body === "" && row.content === null) return yield* new Invalid({ message: "A message needs text" })
           const t = yield* now
-          const mentions = yield* resolveMentions(row.conversationId as ConversationId, actor, body)
+          const perms = yield* roomPermissions(conversation.roomId, actor, "text")
+          // Editing is speaking again: a room that has since taken away the right to send takes away the edit.
+          if (perms !== null) yield* requireFlag(perms, row.threadRootId !== null ? "SendInThreads" : "SendMessages")
+          const mentions = yield* resolveMentions(
+            row.conversationId as ConversationId,
+            actor,
+            body,
+            perms === null || perms.includes("UseBots"),
+          )
           const content = (yield* view(messageId, actor).pipe(Effect.orDie)).content
           yield* sql
             .withTransaction(
@@ -538,11 +699,10 @@ export class MessageService extends Context.Service<
       const del = Effect.fn("MessageService.delete")(function* (actor: PersonId, messageId: MessageId) {
         const { row, conversation } = yield* loadOwned(actor, messageId)
         if (row.authorId !== actor) {
-          const [admin] = yield* sql`
-            SELECT 1 FROM group_members WHERE group_id = ${conversation.groupId} AND member_id = ${actor} AND role IN ('owner', 'admin')`.pipe(
-            Effect.orDie,
-          )
-          if (!admin) return yield* new Forbidden({ message: "Only the author or a Group admin can delete a message" })
+          // Other people's messages: only in a room, and with ManageMessages there.
+          if (conversation.roomId === null)
+            return yield* new Forbidden({ message: "Only the author can delete a message here" })
+          yield* permissions.require(inRoom(conversation.roomId as RoomId), actor, "ManageMessages")
         }
         if (row.deletedAt !== null) return
         const t = yield* now
@@ -572,8 +732,10 @@ export class MessageService extends Context.Service<
         emoji: string,
         on: boolean,
       ) {
-        const { row } = yield* loadOwned(actor, messageId)
+        const { row, conversation } = yield* loadOwned(actor, messageId)
         if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+        if (on && conversation.roomId !== null)
+          yield* permissions.require(inRoom(conversation.roomId as RoomId), actor, "React")
         if (on) {
           const [{ n }] = (yield* sql<{ n: number }>`
             SELECT count(DISTINCT emoji)::int AS n FROM reactions WHERE message_id = ${messageId} AND emoji <> ${emoji}`.pipe(
@@ -693,31 +855,37 @@ export class MessageService extends Context.Service<
             memberId: string
             lastReadSeq: number
             lastDeliveredSeq: number
+            readReceipts: boolean | null
             deliveredAt: number | null
             readAt: number | null
           }>`
-            SELECT p.member_id, p.last_read_seq, p.last_delivered_seq,
+            SELECT p.member_id, p.last_read_seq, p.last_delivered_seq, pe.read_receipts,
               (SELECT l.at FROM receipt_log l WHERE l.conversation_id = p.conversation_id
                 AND l.member_id = p.member_id AND l.kind = 'delivered' AND l.seq >= ${row.seq}
                 ORDER BY l.seq LIMIT 1) AS delivered_at,
               (SELECT l.at FROM receipt_log l WHERE l.conversation_id = p.conversation_id
                 AND l.member_id = p.member_id AND l.kind = 'read' AND l.seq >= ${row.seq}
                 ORDER BY l.seq LIMIT 1) AS read_at
-            FROM participants p
+            FROM participants p LEFT JOIN people pe ON pe.id = p.member_id
             WHERE p.conversation_id = ${row.conversationId} AND p.member_id <> ${actor}
             ORDER BY p.member_id LIMIT ${MEMBER_CAP}`
           // Log rows older than RECEIPT_TIMES_MS are pruned, so only a message inside the window has true times.
           const timed = row.createdAt >= (yield* now) - RECEIPT_TIMES_MS
-          return rows.map((r) => ({
-            memberId: asMember(r.memberId),
-            state: (r.lastReadSeq >= row.seq
-              ? "read"
-              : r.lastDeliveredSeq >= row.seq
-                ? "delivered"
-                : "sent") as MessageReceipt["state"],
-            deliveredAt: timed ? r.deliveredAt : null,
-            readAt: timed ? r.readAt : null,
-          }))
+          // Read receipts work both ways: with mine off I see no one's reads, and a reader with theirs off shows none.
+          const [mine] = yield* sql<{ readReceipts: boolean }>`SELECT read_receipts FROM people WHERE id = ${actor}`
+          return rows.map((r) => {
+            const reads = mine?.readReceipts !== false && r.readReceipts !== false
+            return {
+              memberId: asMember(r.memberId),
+              state: (reads && r.lastReadSeq >= row.seq
+                ? "read"
+                : r.lastDeliveredSeq >= row.seq || r.lastReadSeq >= row.seq
+                  ? "delivered"
+                  : "sent") as MessageReceipt["state"],
+              deliveredAt: timed ? r.deliveredAt : null,
+              readAt: timed && reads ? r.readAt : null,
+            }
+          })
         },
         Effect.catchTag("SqlError", Effect.die),
       )

@@ -1,6 +1,21 @@
 // Port of apps/web/src/features/conversation/profile.ts: a person's or Bot's profile, as in chat apps: big photo,
 // name and presence, actions, details, Groups in common. The body only: SheetHost frames it.
-import { botDot, botStateWords, customOf, presenceOf, presenceWords, sameId, type Store } from "@nawah/client"
+import {
+  botDot,
+  botStateWords,
+  customOf,
+  isBlockedByMe,
+  mayOpenBotChat,
+  mayRunOnMyComputer,
+  isContact,
+  personById,
+  presenceOf,
+  sameId,
+  shownName,
+  statusWords,
+  type Store,
+} from "@nawah/client"
+import { ProfileRunner } from "../bot/access.tsx"
 import type { BotWithStatus, GroupRole, PersonWithStatus } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { Link, One } from "one"
@@ -9,7 +24,7 @@ import { type AppRoute, conversationHref, groupHref, navigate, useAppRoute } fro
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { BotBadge, Icon, type IconName, useToast } from "../../ui/index.ts"
+import { BotBadge, cn, Icon, type IconName, useToast } from "../../ui/index.ts"
 import { BotAvatar, GroupAvatar, PersonAvatar, photoKey } from "../shell/avatars.tsx"
 
 type Row =
@@ -27,8 +42,38 @@ const memberRow = (store: Store, route: AppRoute, id: string): Row | null => {
     if (b) return { kind: "bot", b }
   }
   const b = store.bots.find((m) => sameId(m.bot.id, id))
-  return b ? { kind: "bot", b } : null
+  if (b) return { kind: "bot", b }
+  // Someone from my Contacts or Blocked people, with no conversation loaded.
+  const p = personById(store, id)
+  return p ? { kind: "person", p, role: "member" } : null
 }
+
+/** A full-width action under the details: Remove contact, Block (red) or Unblock. */
+const ActionRow = ({
+  icon,
+  label,
+  onClick,
+  danger = true,
+}: {
+  icon: IconName
+  label: string
+  onClick: () => void
+  danger?: boolean
+}) => (
+  <li className="border-b border-[var(--rule)] last:border-b-0">
+    <button
+      type="button"
+      className={cn(
+        "flex w-full items-center gap-3 px-4 py-3 text-start text-[15px] transition hover:bg-[var(--hover)]",
+        danger ? "text-[var(--danger)]" : "text-[var(--accent)]",
+      )}
+      onClick={onClick}
+    >
+      <Icon name={icon} size={18} />
+      {label}
+    </button>
+  </li>
+)
 
 /** A round action with its label under it. */
 const Action = ({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) => (
@@ -79,7 +124,7 @@ export const ProfileSheet = ({ id }: { id: string }) => {
     ? sameId(person.person.id, me)
       ? null
       : open(() => session.call("chats.open", { personId: person.person.id }))
-    : sameId(bot!.bot.ownerId, me)
+    : mayOpenBotChat(bot!.bot, me)
       ? open(() => session.call("bots.openChat", { botId: bot!.bot.id }))
       : null
   const owner = bot ? memberRow(store, route, bot.bot.ownerId) : null
@@ -88,6 +133,10 @@ export const ProfileSheet = ({ id }: { id: string }) => {
       ? Object.values(store.groups).filter((g) => g.members.some((m) => sameId(m.memberId, person.person.id)))
       : []
   const key = photoKey(subject)
+  // Someone else (never me, never a Bot): Contacts and blocking apply.
+  const other = person && !sameId(person.person.id, me) ? person.person : null
+  const contact = other !== null && isContact(store, other.id)
+  const blocked = other !== null && isBlockedByMe(store, other.id)
   const avatar = person ? (
     <PersonAvatar person={person.person} size={112} dot={dot} />
   ) : (
@@ -115,24 +164,40 @@ export const ProfileSheet = ({ id }: { id: string }) => {
         )}
         <h3 className="mt-3 flex max-w-full items-center gap-1.5 text-xl font-semibold">
           <span dir="auto" className="truncate">
-            {subject.displayName}
+            {person ? shownName(person.person) : subject.displayName}
           </span>
           {bot ? <BotBadge /> : null}
         </h3>
         <p className="text-sm text-[var(--muted)]">
           {person
-            ? presenceWords(presenceOf(store, person))
+            ? statusWords(store, person, Date.now())
             : botStateWords(dot, (store.botStatus[bot!.bot.id] ?? bot!.status).detail)}
         </p>
       </div>
       <div className="flex justify-center gap-2">
-        {message ? <Action icon="chat" label={t("members.message")} onClick={message} /> : null}
+        {message && !blocked ? (
+          <Action
+            icon="chat"
+            label={bot && !sameId(bot.bot.ownerId, me) ? t("botProfile.openChat") : t("members.message")}
+            onClick={message}
+          />
+        ) : null}
+        {other ? (
+          <Action
+            icon={contact ? "userCheck" : "userPlus"}
+            label={t(contact ? "contacts.edit" : "contacts.add")}
+            onClick={() => openSheet({ _tag: "EditContact", personId: other.id })}
+          />
+        ) : null}
         <Action icon="copy" label={t("profile.copy")} onClick={copy} />
       </div>
       <div className="mx-4 divide-y divide-[var(--rule)] rounded-xl bg-[var(--surface-2)]">
         <Detail label={t("profile.username")} dir="ltr">
           <span className="text-[var(--accent)]">@{subject.handle}</span>
         </Detail>
+        {person?.person.contact?.name && person.person.contact.name !== person.person.displayName ? (
+          <Detail label={t("contacts.theirName")}>{person.person.displayName}</Detail>
+        ) : null}
         {custom ? (
           <Detail label={t("profile.status")}>{`${custom.emoji ?? ""} ${custom.text ?? ""}`.trim()}</Detail>
         ) : null}
@@ -149,6 +214,11 @@ export const ProfileSheet = ({ id }: { id: string }) => {
           </Detail>
         ) : null}
       </div>
+      {bot && mayRunOnMyComputer(bot.bot, me) ? (
+        <div className="mx-4">
+          <ProfileRunner bot={bot.bot} />
+        </div>
+      ) : null}
       {common.length > 0 ? (
         <section aria-label={t("profile.groups")} className="mx-4">
           <h4 className="px-1 pb-1.5 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase">
@@ -172,6 +242,25 @@ export const ProfileSheet = ({ id }: { id: string }) => {
             ))}
           </ul>
         </section>
+      ) : null}
+      {other ? (
+        <ul aria-label={t("profile.title")} className="mx-4 overflow-hidden rounded-xl bg-[var(--surface-2)]">
+          {contact ? (
+            <ActionRow
+              icon="trash"
+              label={t("contacts.remove")}
+              onClick={() => openSheet({ _tag: "ConfirmRemoveContact", personId: other.id, name: shownName(other) })}
+            />
+          ) : null}
+          <ActionRow
+            icon="ban"
+            danger={!blocked}
+            label={t(blocked ? "blocked.unblock" : "blocked.block")}
+            onClick={() =>
+              openSheet({ _tag: "ConfirmBlock", personId: other.id, name: shownName(other), block: !blocked })
+            }
+          />
+        </ul>
       ) : null}
     </div>
   )
