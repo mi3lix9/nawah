@@ -1,5 +1,14 @@
 import { PgClient } from "@effect/sql-pg"
-import type { ConversationId, LiveEvent, Message, MessageId, NewContent, Person, PersonId } from "@nawah/contracts"
+import type {
+  ConversationId,
+  GroupId,
+  LiveEvent,
+  Message,
+  MessageId,
+  NewContent,
+  Person,
+  PersonId,
+} from "@nawah/contracts"
 import { Effect, Layer, Redacted, Stream } from "effect"
 import { SqlClient } from "effect/sql"
 import { inject } from "vitest"
@@ -11,6 +20,7 @@ import { ConversationService } from "../src/conversations/ConversationService.ts
 import { LiveEvents } from "../src/events/LiveEvents.ts"
 import { GroupService } from "../src/groups/GroupService.ts"
 import { PhotoStore } from "../src/groups/PhotoStore.ts"
+import { GroupPermissions } from "../src/permissions/GroupPermissions.ts"
 import { Remote, RemoteError } from "../src/media/Remote.ts"
 
 /** A fresh database in the shared container, so test files never see each other's rows or cluster state. */
@@ -106,6 +116,18 @@ export const groupWith = (names: ReadonlyArray<string>, rooms: ReadonlyArray<str
       yield* groups.join(other.id, invite.code)
     }
     return { people, owner, group, rooms: [room, ...extra] }
+  })
+
+/**
+ * Makes a member an admin of the Group: gives them its Admin role (what part A's `roles.assign` does) and keeps
+ * `group_members.role` in step. Writing the label alone grants nothing, since the roles decide.
+ */
+export const makeAdmin = (groupId: GroupId, memberId: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    yield* sql`INSERT INTO group_member_roles (group_id, member_id, role_id)
+               SELECT ${groupId}, ${memberId}, id FROM group_roles WHERE group_id = ${groupId} AND position = 1`
+    yield* (yield* GroupPermissions).syncMemberRole(groupId, memberId)
   })
 
 export { ConversationService }

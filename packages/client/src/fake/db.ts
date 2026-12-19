@@ -1,7 +1,9 @@
 // In-memory Nawah server for `?fake=1`. Plain mutable state plus timers that
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
+  EVERYONE_DEFAULT,
   findMentionTokens,
+  PERMISSIONS,
   type Answers,
   RECEIPT_TIMES_MS,
   type Approval,
@@ -1090,6 +1092,8 @@ export class FakeDb {
     if (!group) throw new FakeError("NotFound", "group")
     const me = this.members.find((m) => m.groupId === groupId && m.memberId === this.meId)
     if (!me) throw new FakeError("Forbidden", "You are not in this Group")
+    // What the server's engine answers with no roles beyond Admin and no overwrites: owner and admins everything, members the defaults.
+    const myPermissions = me.role === "member" ? [...EVERYONE_DEFAULT] : [...PERMISSIONS]
     return {
       group,
       sections: [...this.sections.values()]
@@ -1098,9 +1102,10 @@ export class FakeDb {
       rooms: [...this.rooms.values()]
         .filter((r) => r.groupId === groupId)
         .sort((a, b) => a.position - b.position)
-        .map((room) => ({ room, ...this.unreadOf(room.conversationId) })),
+        .map((room) => ({ room, ...this.unreadOf(room.conversationId), myPermissions })),
       members: this.members.filter((m) => m.groupId === groupId),
       me,
+      myPermissions,
     }
   }
 
@@ -1402,11 +1407,11 @@ export class FakeDb {
       createdAt: this.now(),
     }
     this.groups.set(group.id, group)
-    this.members.push({ groupId: group.id, memberId: id(this.meId), role: "owner", joinedAt: this.now() })
+    this.members.push({ groupId: group.id, memberId: id(this.meId), role: "owner", joinedAt: this.now(), roleIds: [] })
     for (const p of new Set(memberIds)) {
       this.personWithStatus(p)
       if (p !== this.meId)
-        this.members.push({ groupId: group.id, memberId: id(p), role: "member", joinedAt: this.now() })
+        this.members.push({ groupId: group.id, memberId: id(p), role: "member", joinedAt: this.now(), roleIds: [] })
     }
     const room = this.addRoom(group.id, firstRoomName, null, null)
     this.emit({ _tag: "HomeRowUpserted", row: this.groupRow(group) })
@@ -1571,7 +1576,13 @@ export class FakeDb {
     const invite = this.invites.get(code)!
     this.invites.set(code, { ...invite, uses: invite.uses + 1 })
     if (!this.members.some((m) => m.groupId === group.id && m.memberId === this.meId)) {
-      this.members.push({ groupId: group.id, memberId: id(this.meId), role: "member", joinedAt: this.now() })
+      this.members.push({
+        groupId: group.id,
+        memberId: id(this.meId),
+        role: "member",
+        joinedAt: this.now(),
+        roleIds: [],
+      })
       for (const r of this.rooms.values())
         if (r.groupId === group.id) this.participants.get(r.conversationId)!.set(this.meId, 0)
     }
@@ -1586,7 +1597,13 @@ export class FakeDb {
     if (bot.ownerId !== this.meId) throw new FakeError("Forbidden", "Only the owner can add this Bot")
     const existing = this.members.find((m) => m.groupId === groupId && m.memberId === botId)
     if (existing) return existing
-    const member: GroupMember = { groupId: id(groupId), memberId: id(botId), role: "member", joinedAt: this.now() }
+    const member: GroupMember = {
+      groupId: id(groupId),
+      memberId: id(botId),
+      role: "member",
+      joinedAt: this.now(),
+      roleIds: [],
+    }
     this.members.push(member)
     for (const r of this.rooms.values())
       if (r.groupId === groupId) this.participants.get(r.conversationId)!.set(botId, 0)
@@ -1877,7 +1894,7 @@ export class FakeDb {
       [atlas, "member"],
       [reviewer, "member"],
     ] as const) {
-      this.members.push({ groupId: team.id, memberId: id(m), role, joinedAt: t0 - 60 * DAY })
+      this.members.push({ groupId: team.id, memberId: id(m), role, joinedAt: t0 - 60 * DAY, roleIds: [] })
     }
     const general: Section = { id: id("s_general"), groupId: team.id, name: "General", position: 0 }
     const eng: Section = { id: id("s_eng"), groupId: team.id, name: "Engineering", position: 1 }
@@ -2004,6 +2021,7 @@ export class FakeDb {
         memberId: id(m),
         role: m === ali ? "owner" : "member",
         joinedAt: t0 - 200 * DAY,
+        roleIds: [],
       })
     const rFamily = this.addRoom(family.id, "family", null, null)
     say(rFamily.conversationId, mama, "Dinner on Friday at ours ❤️", 5 * HOUR)
@@ -2024,6 +2042,7 @@ export class FakeDb {
         memberId: id(m),
         role: m === zahraa ? "owner" : "member",
         joinedAt: t0 - 30 * DAY,
+        roleIds: [],
       })
     const rBooks = this.addRoom(book.id, "books", null, null)
     this.addRoom(book.id, "picks", null, null)
@@ -2053,7 +2072,7 @@ export class FakeDb {
     }
     this.groups.set(tripGroup.id, tripGroup)
     for (const m of [ali, zahraa, mahdi, hussein])
-      this.members.push({ groupId: tripGroup.id, memberId: id(m), role: "admin", joinedAt: at(10 * DAY) })
+      this.members.push({ groupId: tripGroup.id, memberId: id(m), role: "admin", joinedAt: at(10 * DAY), roleIds: [] })
     const trip = this.addRoom(tripGroup.id, "general", null, null).conversationId
     say(trip, zahraa, "Who's bringing the tent?", 3 * HOUR)
     say(trip, mahdi, "Me!", 2.5 * HOUR)

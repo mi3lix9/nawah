@@ -14,6 +14,7 @@ import {
   type MessageReceipt,
   type NewContent,
   type PersonId,
+  type RoomId,
   type TurnId,
 } from "@nawah/contracts"
 import { Context, Effect, Layer, Ref } from "effect"
@@ -22,6 +23,7 @@ import { ConversationService, MEMBER_CAP } from "../conversations/ConversationSe
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { guestAllowed, MAX_GUESTS } from "../bots/guest.ts"
 import { InboxService, type NewInboxItem } from "../inbox/InboxService.ts"
+import { GroupPermissions, inRoom, requireFlag } from "../permissions/GroupPermissions.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
@@ -33,6 +35,8 @@ type LocalId = typeof LocalIdSchema.Type
 export const RATE_LIMIT = { messages: 20, windowMs: 10_000 }
 const MAX_REACTION_KINDS = 20
 const MAX_THREAD_TITLE = 120
+/** What a person (or a Bot) says: gated by the room's permissions. Steps, approval cards and notices are the server's own. */
+const SPEECH_KINDS = new Set(["text", "bot-reply", "bot-html"])
 
 /** Sliding window: keeps the timestamps inside the window, then says whether one more fits. */
 export const rateCheck = (stamps: ReadonlyArray<number>, t: number) => {
@@ -149,6 +153,7 @@ export class MessageService extends Context.Service<
       const events = yield* LiveEvents
       const mediaService = yield* MediaService
       const inbox = yield* InboxService
+      const permissions = yield* GroupPermissions
       const windows = yield* Ref.make(new Map<string, Array<number>>())
 
       const checkRate = Effect.fnUntraced(function* (key: string) {
@@ -182,6 +187,8 @@ export class MessageService extends Context.Service<
         conversationId: ConversationId,
         authorId: string,
         body: string,
+        /** Without `UseBots` in the room, a Bot's name stays plain text: it starts no turn. */
+        useBots: boolean,
       ) {
         const tokens = findMentionTokens(body)
         if (tokens.length === 0) return [] as Array<Mention>
@@ -192,7 +199,7 @@ export class MessageService extends Context.Service<
           WHERE p.conversation_id = ${conversationId} AND a.handle IN ${sql.in(handles)}`
         const byHandle = new Map(rows.map((r) => [r.handle, r.memberId as MemberId]))
         const strangers = handles.filter((h) => !byHandle.has(h))
-        if (strangers.length > 0 && authorId.startsWith("p_")) {
+        if (strangers.length > 0 && authorId.startsWith("p_") && useBots) {
           const guests = yield* sql<{ memberId: string; handle: string }>`
             SELECT b.id AS member_id, a.handle FROM bots b JOIN accounts a ON a.id = b.id
             JOIN conversations c ON c.id = ${conversationId} AND c.kind IN ('chat', 'room')
@@ -206,7 +213,7 @@ export class MessageService extends Context.Service<
         }
         return tokens.flatMap((t) => {
           const memberId = byHandle.get(t.handle)
-          return memberId ? [{ memberId, start: t.start, end: t.end }] : []
+          return memberId && (useBots || !memberId.startsWith("b_")) ? [{ memberId, start: t.start, end: t.end }] : []
         })
       })
 
@@ -272,9 +279,27 @@ export class MessageService extends Context.Service<
         return { stored, mediaIds: ids, preview: storedSummary(stored, rows, input.body) }
       })
 
+      /**
+       * What `memberId` may do in the room of this conversation; null in a Chat or a Bot Chat (they have no roles) and
+       * for what the server writes (steps, approval cards, notices), which no permission gates.
+       */
+      const roomPermissions = Effect.fnUntraced(function* (roomId: string | null, memberId: string, kind: string) {
+        if (roomId === null || !SPEECH_KINDS.has(kind)) return null
+        return yield* permissions.forRoom(roomId as RoomId, memberId)
+      })
+
       const send = Effect.fn("MessageService.send")(function* (input: SendInput) {
-        if (!input.guest) yield* conversations.require(input.conversationId, input.authorId)
+        const ctx = input.guest ? null : yield* conversations.require(input.conversationId, input.authorId)
         const isPerson = input.authorId.startsWith("p_")
+        const perms = yield* roomPermissions(ctx?.conversation.roomId ?? null, input.authorId, input.kind ?? "text")
+        if (perms !== null) {
+          const inThread = input.threadRootId !== null
+          if (!inThread || input.alsoSentToRoom) yield* requireFlag(perms, "SendMessages")
+          if (inThread) yield* requireFlag(perms, "SendInThreads")
+          const tag = input.content?._tag
+          if (tag === "media") yield* requireFlag(perms, "AttachMedia")
+          if (tag === "poll" || tag === "todo") yield* requireFlag(perms, "CreatePolls")
+        }
 
         // A resend of a message already stored is not a new message: it doesn't count against the rate.
         if (input.clientId !== null) {
@@ -304,6 +329,7 @@ export class MessageService extends Context.Service<
           if (root.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           rootAuthor = root.authorId
           threadStarts = root.lastReplyAt === null
+          if (threadStarts && perms !== null) yield* requireFlag(perms, "CreateThreads")
         }
         const replyToId = input.replyToId ?? null
         let quotedAuthor: string | null = null
@@ -346,7 +372,12 @@ export class MessageService extends Context.Service<
               const mentions =
                 input.kind === "bot-html" || input.forwarded
                   ? []
-                  : yield* resolveMentions(input.conversationId, input.authorId, input.body)
+                  : yield* resolveMentions(
+                      input.conversationId,
+                      input.authorId,
+                      input.body,
+                      perms === null || perms.includes("UseBots"),
+                    )
               const id = newId("m") as MessageId
               const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, mentions,
@@ -510,12 +541,18 @@ export class MessageService extends Context.Service<
 
       const edit = Effect.fn("MessageService.edit")(
         function* (actor: PersonId, messageId: MessageId, body: string) {
-          const { row } = yield* loadOwned(actor, messageId)
+          const { row, conversation } = yield* loadOwned(actor, messageId)
           if (row.authorId !== actor) return yield* new Forbidden({ message: "Only the author can edit a message" })
           if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
           if (body === "" && row.content === null) return yield* new Invalid({ message: "A message needs text" })
           const t = yield* now
-          const mentions = yield* resolveMentions(row.conversationId as ConversationId, actor, body)
+          const perms = yield* roomPermissions(conversation.roomId, actor, "text")
+          const mentions = yield* resolveMentions(
+            row.conversationId as ConversationId,
+            actor,
+            body,
+            perms === null || perms.includes("UseBots"),
+          )
           const content = (yield* view(messageId, actor).pipe(Effect.orDie)).content
           yield* sql
             .withTransaction(
@@ -538,11 +575,10 @@ export class MessageService extends Context.Service<
       const del = Effect.fn("MessageService.delete")(function* (actor: PersonId, messageId: MessageId) {
         const { row, conversation } = yield* loadOwned(actor, messageId)
         if (row.authorId !== actor) {
-          const [admin] = yield* sql`
-            SELECT 1 FROM group_members WHERE group_id = ${conversation.groupId} AND member_id = ${actor} AND role IN ('owner', 'admin')`.pipe(
-            Effect.orDie,
-          )
-          if (!admin) return yield* new Forbidden({ message: "Only the author or a Group admin can delete a message" })
+          // Other people's messages: only in a room, and with ManageMessages there.
+          if (conversation.roomId === null)
+            return yield* new Forbidden({ message: "Only the author can delete a message here" })
+          yield* permissions.require(inRoom(conversation.roomId as RoomId), actor, "ManageMessages")
         }
         if (row.deletedAt !== null) return
         const t = yield* now
@@ -572,8 +608,10 @@ export class MessageService extends Context.Service<
         emoji: string,
         on: boolean,
       ) {
-        const { row } = yield* loadOwned(actor, messageId)
+        const { row, conversation } = yield* loadOwned(actor, messageId)
         if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+        if (on && conversation.roomId !== null)
+          yield* permissions.require(inRoom(conversation.roomId as RoomId), actor, "React")
         if (on) {
           const [{ n }] = (yield* sql<{ n: number }>`
             SELECT count(DISTINCT emoji)::int AS n FROM reactions WHERE message_id = ${messageId} AND emoji <> ${emoji}`.pipe(

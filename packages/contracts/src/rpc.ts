@@ -32,6 +32,7 @@ import {
   RoomWithUnread,
   Section,
   SectionName,
+  MyPermissions,
 } from "./group.ts"
 import {
   ApprovalId,
@@ -129,6 +130,8 @@ export class NawahRpcs extends RpcGroup.make(
       rooms: Schema.Array(RoomWithUnread),
       members: Schema.Array(GroupMember),
       me: GroupMember,
+      /** What I may do in the Group itself. For each room, see `RoomWithUnread.myPermissions`. */
+      myPermissions: MyPermissions,
     }),
   ),
   rpc("groups.members", { groupId: GroupId }, ConversationMembers),

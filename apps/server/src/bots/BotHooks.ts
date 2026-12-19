@@ -1,14 +1,15 @@
-import type { ConnectorId } from "@nawah/contracts"
+import type { ConnectorId, RoomId } from "@nawah/contracts"
 import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { MessageHooks } from "../messages/MessageHooks.ts"
+import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { Bot } from "./Bot.ts"
 
 /**
- * After a send commits, wakes the Bots it is for (SPEC §8.1, §18.3). No permission check: any member of
- * a conversation may mention a Bot in it. A Bot's own messages, and any other Bot's, never trigger one. A guest Bot (not a member) answers only a mention.
+ * After a send commits, wakes the Bots it is for (SPEC §8.1, §18.3). In a room the author needs `UseBots` there
+ * (a mention of a Bot is already plain text without it; this covers a reply in a thread the Bot answered in). A Bot's own messages, and any other Bot's, never trigger one. A guest Bot (not a member) answers only a mention.
  */
 export const BotMessageHooks = Layer.effect(
   MessageHooks,
@@ -17,6 +18,7 @@ export const BotMessageHooks = Layer.effect(
     const client = yield* Bot.client
     const conversations = yield* ConversationService
     const registry = yield* ConnectorRegistry
+    const permissions = yield* GroupPermissions
 
     return MessageHooks.of({
       afterSend: Effect.fn("BotMessageHooks.afterSend")(function* (message, conversation) {
@@ -37,6 +39,10 @@ export const BotMessageHooks = Layer.effect(
           { discard: true },
         )
         if (message.kind !== "text" || !message.authorId.startsWith("p_")) return
+        if (conversation.roomId !== null) {
+          const perms = yield* permissions.forRoom(conversation.roomId as RoomId, message.authorId)
+          if (!perms.includes("UseBots")) return
+        }
         const targets = new Set<string>()
         // The Bot's own chat: everything its person says.
         if (conversation.kind === "bot-chat" && conversation.botId) targets.add(conversation.botId)

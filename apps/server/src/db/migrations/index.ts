@@ -21,6 +21,7 @@ import { botTurnsT3Thread } from "./0020_bot_turns_t3_thread.ts"
 import { openBotThreads } from "./0021_open_bot_threads.ts"
 import { guestBots } from "./0022_guest_bots.ts"
 import { richContent } from "./0023_rich_content.ts"
+import { groupRoles } from "./0024_group_roles.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -46,4 +47,5 @@ export const migrations = {
   "0021_open_bot_threads": openBotThreads,
   "0022_guest_bots": guestBots,
   "0023_rich_content": richContent,
+  "0024_group_roles": groupRoles,
 }

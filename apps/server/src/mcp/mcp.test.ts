@@ -4,7 +4,7 @@ import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
 import { botWorld, makeConnector, until, waitFor } from "../../test/bots.ts"
-import { groupWith, person, send, TestApp } from "../../test/support.ts"
+import { groupWith, makeAdmin, person, send, TestApp } from "../../test/support.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { BotService } from "../bots/BotService.ts"
 import { GroupService } from "../groups/GroupService.ts"
@@ -207,7 +207,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
       expect(member).toEqual(expect.arrayContaining(["groups_get", "groups_members", "groups_createInvite"]))
       for (const admin of ["groups_update", "groups_createRoom", "groups_removeMember", "home_list"])
         expect(member).not.toContain(admin)
-      yield* sql`UPDATE group_members SET role = 'admin' WHERE group_id = ${g.group.id} AND member_id = ${g.bot.id}`
+      yield* makeAdmin(g.group.id, g.bot.id)
       const admin = yield* Effect.map(rpc(g.token, g.t3, "tools/list"), (r) => r?.result?.tools?.map((t) => t.name))
       expect(admin).toEqual(expect.arrayContaining(["groups_update", "groups_createRoom", "groups_removeMember"]))
     }),
@@ -216,12 +216,11 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
   it.effect("admin actions need an admin Bot", () =>
     Effect.gen(function* () {
       const w = yield* world
-      const sql = yield* SqlClient.SqlClient
       const rename = () => call(w.token, w.t3, "groups_update", { groupId: w.group.id, name: "Renamed by Bot" })
       const denied = yield* rename()
       expect(denied.isError).toBe(true)
       expect(denied.text).toMatch(/Only admins/)
-      yield* sql`UPDATE group_members SET role = 'admin' WHERE group_id = ${w.group.id} AND member_id = ${w.bot.id}`
+      yield* makeAdmin(w.group.id, w.bot.id)
       const allowed = yield* rename()
       expect(allowed.isError).toBe(false)
       expect(allowed.json()).toMatchObject({ name: "Renamed by Bot" })

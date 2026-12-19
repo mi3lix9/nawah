@@ -25,6 +25,10 @@ import { ThreadService } from "./messages/ThreadService.ts"
 import { AccountPhotos } from "./people/AccountPhotos.ts"
 import { PeopleService } from "./people/PeopleService.ts"
 import { ProfileService } from "./people/ProfileService.ts"
+import { BotAccess } from "./permissions/BotAccess.ts"
+import { BotRunners } from "./permissions/BotRunners.ts"
+import { GroupPermissions } from "./permissions/GroupPermissions.ts"
+import { Privacy } from "./permissions/Privacy.ts"
 import { PresenceEntityLayer } from "./presence/Presence.ts"
 
 /** The cluster: one runner, messages and runners stored in Postgres, on the plain (snake_case) pool. */
@@ -73,8 +77,12 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(MediaService.layer),
     Layer.provideMerge(BotService.layer),
     Layer.provideMerge(ConnectorService.layer),
+    // Reads the Group's roles; announces room changes through the conversations.
+    Layer.provideMerge(GroupPermissions.layer),
     Layer.provideMerge(ConversationService.layer),
     Layer.provideMerge(leaves),
+    // Only need the database, so every service above can ask them.
+    Layer.provideMerge(Layer.mergeAll(Privacy.layer, BotAccess.layer, BotRunners.layer)),
     Layer.provideMerge(options?.photos ?? PhotoStore.layerNone),
     Layer.provideMerge(options?.media ?? MediaStore.layerMemory),
     Layer.provideMerge(options?.remote ?? Remote.layer),

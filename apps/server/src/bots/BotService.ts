@@ -216,7 +216,7 @@ export class BotService extends Context.Service<
         for (const g of dedupe(groups.map((x) => x.groupId)))
           yield* events.publish(people, {
             _tag: "MemberChanged",
-            member: { groupId: g as GroupId, memberId: asMember(botId), role: "member", joinedAt: t },
+            member: { groupId: g as GroupId, memberId: asMember(botId), role: "member", joinedAt: t, roleIds: [] },
             removed: true,
           })
       })

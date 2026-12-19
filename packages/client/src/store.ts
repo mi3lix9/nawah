@@ -10,6 +10,7 @@ import {
   Group,
   GroupMember,
   HomeRow,
+  MyPermissions,
   InboxItem,
   Message,
   PersonWithStatus,
@@ -32,6 +33,8 @@ export const GroupView = Schema.Struct({
   rooms: Schema.Array(RoomWithUnread),
   members: Schema.Array(GroupMember),
   me: GroupMember,
+  /** What I may do in the Group; see `can` and `myGroupPermissions`. */
+  myPermissions: MyPermissions,
 })
 export type GroupView = typeof GroupView.Type
 

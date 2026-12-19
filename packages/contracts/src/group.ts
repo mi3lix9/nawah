@@ -1,6 +1,7 @@
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { Photo } from "./photo.ts"
-import { ConversationId, GroupId, MemberId, Millis, PersonId, RoomId, SectionId } from "./ids.ts"
+import { ConversationId, GroupId, MemberId, Millis, PersonId, RoleId, RoomId, SectionId } from "./ids.ts"
+import { EVERYONE_DEFAULT, PermissionSet } from "./permissions.ts"
 
 export const GroupName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80))
 /** Any language, spaces inside; 1–40 characters, no control characters, no space at either end. */
@@ -53,8 +54,11 @@ export type GroupRole = typeof GroupRole.Type
 export const GroupMember = Schema.Struct({
   groupId: GroupId,
   memberId: MemberId,
+  /** Derived from the roles: `owner`, `admin` (Administrator, or ManageRoles with ManageRooms) or `member`. Older clients show this. */
   role: GroupRole,
   joinedAt: Millis,
+  /** The roles this member holds, `@everyone` left out (everyone holds it). */
+  roleIds: Schema.Array(RoleId).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 })
 export type GroupMember = typeof GroupMember.Type
 
@@ -75,9 +79,19 @@ export const InvitePreview = Schema.Struct({
 })
 export type InvitePreview = typeof InvitePreview.Type
 
+/**
+ * What I may do, as a payload field. A server older than permissions sends none, which reads as the member rights
+ * every Group had then.
+ */
+export const MyPermissions = PermissionSet.pipe(
+  Schema.withDecodingDefaultKey(Effect.succeed<ReadonlyArray<string>>(EVERYONE_DEFAULT)),
+)
+
 export const RoomWithUnread = Schema.Struct({
   room: Room,
   unread: Schema.Boolean,
   mentioned: Schema.Boolean,
+  /** What I may do in this room. */
+  myPermissions: MyPermissions,
 })
 export type RoomWithUnread = typeof RoomWithUnread.Type

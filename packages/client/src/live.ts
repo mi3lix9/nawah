@@ -320,6 +320,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
               room,
               unread: known.get(room.id)?.unread ?? false,
               mentioned: known.get(room.id)?.mentioned ?? false,
+              // A room that's new here has what the Group gives until `groups.get` is asked again.
+              myPermissions: known.get(room.id)?.myPermissions ?? view.myPermissions,
             })),
           },
         },

@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
 import { MAX_PHOTO_BYTES, type GroupPhoto } from "@nawah/contracts"
-import { flush, groupWith, listen, person, send, TestApp } from "../../test/support.ts"
+import { flush, groupWith, listen, makeAdmin, person, send, TestApp } from "../../test/support.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { GroupService } from "./GroupService.ts"
 
@@ -446,13 +446,12 @@ it.layer(TestApp, { timeout: 120_000 })("GroupService", (it) => {
   it.effect("update: the owner and admins rename and members hear of it; others can't", () =>
     Effect.gen(function* () {
       const groups = yield* GroupService
-      const sql = yield* SqlClient.SqlClient
       const {
         people: [ann, ben, cy],
         group,
       } = yield* groupWith(["ann", "ben", "cy"])
       const eve = yield* person("eve")
-      yield* sql`UPDATE group_members SET role = 'admin' WHERE group_id = ${group.id} AND member_id = ${ben!.id}`
+      yield* makeAdmin(group.id, ben!.id)
       const seen = yield* listen(cy!.id)
       expect(yield* groups.update(ben!.id, group.id, "Crew")).toMatchObject({ id: group.id, name: "Crew" })
       expect((yield* groups.update(ann!.id, group.id, "Crew 2")).name).toBe("Crew 2")

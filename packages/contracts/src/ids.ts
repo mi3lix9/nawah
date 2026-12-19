@@ -14,6 +14,9 @@ export const MemberId = Schema.String.pipe(Schema.brand("MemberId"))
 export type MemberId = typeof MemberId.Type
 export const GroupId = Schema.String.pipe(Schema.brand("GroupId"))
 export type GroupId = typeof GroupId.Type
+/** A Group role (`ro_…`), including the Group's `@everyone`. */
+export const RoleId = Schema.String.pipe(Schema.brand("RoleId"))
+export type RoleId = typeof RoleId.Type
 export const SectionId = Schema.String.pipe(Schema.brand("SectionId"))
 export type SectionId = typeof SectionId.Type
 export const RoomId = Schema.String.pipe(Schema.brand("RoomId"))
