@@ -271,7 +271,18 @@ export class StoryService extends Context.Service<
         )
         const [generic] = yield* build(null, [row])
         if (!generic) return
-        for (const p of dedupe([...everyone, ...(recipients ? [] : privileged)])) {
+        // Every recipient goes through the visibility rule, so a block always wins (over Group admin, and over a
+        // caller's explicit list such as people just added to Close friends).
+        const candidates = dedupe([...everyone, ...(recipients ? [] : privileged)])
+        if (candidates.length === 0) return
+        const allowed = new Set(
+          (yield* sql<{ id: string }>`
+            SELECT p.id FROM people p JOIN stories s ON s.id = ${row.id}
+            WHERE ${sql.in("p.id", candidates)} AND ${storyVisible(sql, sql`p.id`)}`.pipe(Effect.orDie)).map(
+            (r) => r.id,
+          ),
+        )
+        for (const p of candidates.filter((c) => allowed.has(c))) {
           const story = privileged.has(p)
             ? yield* one(p, row)
             : { ...generic, viewed: reactions.has(p), myReaction: reactions.get(p) ?? null }
