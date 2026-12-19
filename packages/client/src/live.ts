@@ -1,5 +1,6 @@
 import type { HomeRow, LiveEvent, Message, Person, ThreadSummary } from "@nawah/contracts"
 import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
+import { refreshPinned } from "./pins.ts"
 import { type GroupView, groupOfConversation, type Store, upsertHomeRow, upsertMessage } from "./store.ts"
 
 /** What the reducer needs to know about the screen. */
@@ -127,6 +128,7 @@ const forgetConversation = (store: Store, conversationId: string): Store => {
     conversations: without(store.conversations, (k) => k === conversationId),
     messages: without(store.messages, (k) => k === conversationId),
     threadLists: without(store.threadLists, (k) => k === conversationId),
+    pins: without(store.pins, (k) => k === conversationId || roots.has(k)),
     threads: without(store.threads, gone),
     threadUnread: without(store.threadUnread, gone),
     threadSubscribed: without(store.threadSubscribed, gone),
@@ -194,7 +196,7 @@ const applyMessage = (store: Store, message: Message, ctx: LiveContext): Store =
     (loaded?.some((m) => m.id === message.id) ?? false) ||
     Object.values(store.threads).some((list) => list.some((m) => m.id === message.id))
 
-  let next: Store = store
+  let next: Store = refreshPinned(store, message)
   if (!message.streaming && store.todos[message.id]) {
     const { [message.id]: _, ...todos } = store.todos
     next = { ...next, todos }
@@ -455,6 +457,9 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return removeStory(store, event.storyId, event.owner)
     case "StorySettingsChanged":
       return applyStorySettings(store, event.settings)
+    // The flow's pins are fetched again (`messages.pinned`) by the session, when it has them loaded.
+    case "PinsChanged":
+      return store
   }
 }
 

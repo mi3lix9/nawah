@@ -47,6 +47,7 @@ import {
   type LiveEvent,
   type LocalId as LocalIdSchema,
   MAX_MEDIA_BYTES,
+  MAX_PINS,
   type Media,
   type MediaUpload,
   type Message,
@@ -54,6 +55,7 @@ import {
   type MessageReceipt,
   type Person,
   type PersonWithStatus,
+  type PinnedMessage,
   type PrivacyKey,
   type PrivacyRule,
   type PrivacySettings,
@@ -151,6 +153,15 @@ export class FakeDb {
   private readonly forwardedByClientId = new Map<string, ReadonlyArray<Message>>()
   /** reply id → quoted id; `replyTo` is computed on read, like the server, so edits and deletes show. */
   private readonly replyToIds = new Map<string, string>()
+  /** Every pin, newest last: shared ones (`owner` null) and people's "for me only" ones. */
+  readonly pinList: Array<{
+    messageId: string
+    conversationId: string
+    threadRootId: string | null
+    pinnedAt: number
+    pinnedBy: string
+    owner: string | null
+  }> = []
   /** Thread root → its newest reply's seq, and how far I read it (server: last_reply_seq, thread_reads). */
   private readonly lastReplySeq = new Map<string, number>()
   private readonly threadReads = new Map<string, number>()
@@ -1379,6 +1390,107 @@ export class FakeDb {
     }
   }
 
+  // ---- pins (SPEC decision 15) -------------------------------------------------
+
+  /** Who may pin for everyone: either person in a Chat, the person (and the Bot) in a Bot chat, PinMessages in a room. */
+  private mayPin(c: Conversation, memberId: string = this.meId) {
+    if (c.kind !== "room") return true
+    const room = c.roomId ? this.rooms.get(c.roomId) : undefined
+    return room !== undefined && this.roleBook.roomPermissions(room, memberId).includes("PinMessages")
+  }
+
+  /** The pins of a flow `memberId` sees: shared ones and their own, newest pin first. */
+  private flowPins(conversationId: string, threadRootId: string | null, memberId: string = this.meId) {
+    return this.pinList
+      .filter(
+        (p) =>
+          p.conversationId === conversationId &&
+          p.threadRootId === threadRootId &&
+          (p.owner === null || p.owner === memberId),
+      )
+      .sort((a, b) => b.pinnedAt - a.pinnedAt)
+  }
+
+  pinned(conversationId: string, threadRootId: string | null): Array<PinnedMessage> {
+    this.conversation(conversationId)
+    return this.flowPins(conversationId, threadRootId).flatMap((p) => {
+      const m = this.find(p.messageId)
+      return m && m.deletedAt === null
+        ? [{ message: this.read(m), pinnedAt: p.pinnedAt, pinnedBy: id(p.pinnedBy), onlyForMe: p.owner !== null }]
+        : []
+    })
+  }
+
+  pin(messageId: string, pinned: boolean, forEveryone: boolean, notify: boolean, by: string = this.meId) {
+    const { m, c } = this.owned(messageId)
+    const flow = { conversationId: c.id as string, threadRootId: m.threadRootId as string | null }
+    const owner = forEveryone ? null : by
+    if (!forEveryone && c.kind !== "chat") throw new FakeError("Invalid", "Only a Chat has pins for me only")
+    if (forEveryone && !this.mayPin(c, by)) throw new FakeError("Forbidden", "You can't pin messages here")
+    const at = this.pinList.findIndex((p) => p.messageId === m.id && p.owner === owner)
+    if (!pinned) {
+      if (at < 0) return this.pinned(flow.conversationId, flow.threadRootId)
+      this.pinList.splice(at, 1)
+      this.emit({ _tag: "PinsChanged", ...this.flowIds(flow) })
+      return this.pinned(flow.conversationId, flow.threadRootId)
+    }
+    if (at >= 0) return this.pinned(flow.conversationId, flow.threadRootId)
+    if (m.deletedAt !== null || m.streaming || !["text", "bot-reply"].includes(m.kind))
+      throw new FakeError("Invalid", "This message can't be pinned")
+    const count = this.pinList.filter(
+      (p) => p.conversationId === flow.conversationId && p.threadRootId === flow.threadRootId && p.owner === owner,
+    ).length
+    if (count >= MAX_PINS) throw new FakeError("Invalid", `A flow holds ${MAX_PINS} pins at most`)
+    this.pinList.push({ messageId: m.id, ...flow, pinnedAt: this.now(), pinnedBy: by, owner })
+    if (forEveryone) this.pinNotice(m, by, notify && c.kind === "room")
+    this.emit({ _tag: "PinsChanged", ...this.flowIds(flow) })
+    return this.pinned(flow.conversationId, flow.threadRootId)
+  }
+
+  unpinAll(conversationId: string, threadRootId: string | null) {
+    const c = this.conversation(conversationId)
+    const shared = this.mayPin(c)
+    const before = this.pinList.length
+    for (let i = this.pinList.length - 1; i >= 0; i--) {
+      const p = this.pinList[i]!
+      if (p.conversationId !== conversationId || p.threadRootId !== threadRootId) continue
+      if (p.owner === this.meId || (p.owner === null && shared)) this.pinList.splice(i, 1)
+    }
+    if (this.pinList.length !== before)
+      this.emit({ _tag: "PinsChanged", ...this.flowIds({ conversationId, threadRootId }) })
+  }
+
+  private flowIds(flow: { conversationId: string; threadRootId: string | null }) {
+    return {
+      conversationId: id<Message["conversationId"]>(flow.conversationId),
+      threadRootId: id<Message["threadRootId"]>(flow.threadRootId),
+    }
+  }
+
+  /** "Ali pinned “…”" in the pinned message's own flow; in a room with `notify`, my Inbox gets it when someone else pinned. */
+  private pinNotice(m: Message, by: string, notify: boolean) {
+    const event: GroupEvent = {
+      type: "pinned",
+      actor: id(by),
+      message: m.id,
+      excerpt: messageText(m).slice(0, REPLY_EXCERPT),
+    }
+    const notice = this.insertMessage({
+      conversationId: m.conversationId,
+      authorId: by,
+      body: JSON.stringify(event),
+      kind: "system",
+      ref: GROUP_EVENT_REF,
+      threadRootId: m.threadRootId,
+    })
+    this.emit({ _tag: "MessageUpserted", message: notice })
+    if (m.threadRootId) {
+      const root = this.find(m.threadRootId)
+      if (root) this.emit({ _tag: "MessageUpserted", message: root })
+    }
+    if (notify && by !== this.meId) this.addInbox({ kind: "pin", actorId: by, message: m })
+  }
+
   // ---- writes ------------------------------------------------------------------
 
   /** A message in a conversation I'm in (server: loadOwned). */
@@ -1557,6 +1669,12 @@ export class FakeDb {
     this.marks.delete(m.id)
     this.replace({ ...m, body: "", content: null, deletedAt: this.now() })
     this.republishReplies(m.id)
+    // Deleting a message unpins it, for everyone.
+    const pins = this.pinList.filter((p) => p.messageId === m.id)
+    if (pins.length > 0) {
+      for (const p of pins) this.pinList.splice(this.pinList.indexOf(p), 1)
+      this.emit({ _tag: "PinsChanged", ...this.flowIds(pins[0]!) })
+    }
   }
 
   /** The message as a live poll or to-do list; anything else, or a deleted message, is Invalid. */
@@ -2588,6 +2706,34 @@ export class FakeDb {
       true,
     )
     thread(g, zahraa, "Old standup time", 4 * DAY, "Standup time", [[ali, "Moved to 10:30", 4 * DAY - HOUR]], true)
+    // Three pins in #general, newest last: Hussein's standup note, Ali's plan, the release checklist.
+    const seedPin = (m: Message, by: string, ago: number, noticeAgo: number | null) => {
+      this.pinList.push({
+        messageId: m.id,
+        conversationId: m.conversationId,
+        threadRootId: m.threadRootId,
+        pinnedAt: at(ago),
+        pinnedBy: by,
+        owner: null,
+      })
+      if (noticeAgo === null) return
+      const event: GroupEvent = { type: "pinned", actor: id(by), message: m.id, excerpt: messageText(m) }
+      say(m.conversationId, by, JSON.stringify(event), noticeAgo, {
+        kind: "system",
+        ref: GROUP_EVENT_REF,
+        ...(m.threadRootId ? { threadRootId: m.threadRootId } : {}),
+      })
+    }
+    const standup = this.messages.get(g)!.find((m) => m.body.startsWith("Morning all"))!
+    seedPin(standup, hussein, 25 * HOUR, null)
+    seedPin(plan, ali, 2.7 * HOUR, null)
+    const checklist = say(
+      g,
+      hussein,
+      "Release checklist: tag, changelog, then deploy the server before the app",
+      70 * MIN,
+    )
+    seedPin(checklist, ali, 65 * MIN, 65 * MIN)
     readAll(g, ali)
     say(g, hassan, "Lunch at 1? 🍕", 40 * MIN)
     say(g, hussein, "@ali can you look at the release notes before lunch?", 25 * MIN)
@@ -2840,6 +2986,9 @@ export class FakeDb {
       ref: allowed.id,
       threadRootId: askedAtlas.id,
     })
+    // The Atlas thread's own pin: the answer Ali wants to keep at hand.
+    const atlasAnswer = this.messages.get(atlasChat.id)!.find((m) => m.kind === "bot-reply")!
+    seedPin(atlasAnswer, ali, 2 * DAY - 2 * MIN, 2 * DAY - 2 * MIN)
     readAll(atlasChat.id, ali)
 
     // Bot access: Hussein's reviewer runs on people's own computers and anyone may chat with it.

@@ -22,8 +22,11 @@ import {
   InboxItem,
   Overwrite,
   LastSeen,
+  ConversationId,
   Message,
+  MessageId,
   PersonWithStatus,
+  PinnedMessage,
   Presence,
   PrivacySettings,
   Receipt,
@@ -69,6 +72,14 @@ export const PresenceRow = Schema.Struct({
 })
 export type PresenceRow = typeof PresenceRow.Type
 
+/** One flow's pins (a conversation's main flow, or a thread), as `messages.pinned` answered: newest pin first. */
+export const PinFlow = Schema.Struct({
+  conversationId: ConversationId,
+  threadRootId: Schema.NullOr(MessageId),
+  pins: Schema.Array(PinnedMessage),
+})
+export type PinFlow = typeof PinFlow.Type
+
 /** Everything the server told us, kept up to date by the live events reducer. */
 export const Store = Schema.Struct({
   me: Schema.NullOr(PersonWithStatus),
@@ -79,6 +90,8 @@ export const Store = Schema.Struct({
   messages: Schema.Record(Schema.String, Schema.Array(Message)),
   /** Replies per thread root, sorted by seq. Present only once loaded. */
   threads: Schema.Record(Schema.String, Schema.Array(Message)),
+  /** `pinFlowKey` (a thread root id, or the conversation id for its main flow) → its pins. Present once loaded. */
+  pins: Schema.Record(Schema.String, PinFlow),
   /** Thread roots per conversation (open, and closed once asked for), newest reply first. Present once loaded. */
   threadLists: Schema.Record(Schema.String, Schema.Array(Message)),
   /** Thread root → it has replies I haven't read. From `threads.inConversation`, then live replies. */
@@ -142,6 +155,7 @@ export const emptyStore: Store = {
   messages: {},
   threads: {},
   threadLists: {},
+  pins: {},
   threadUnread: {},
   threadSubscribed: {},
   botThreads: {},

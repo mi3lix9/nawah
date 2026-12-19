@@ -17,7 +17,8 @@ export const back = () => (router.canGoBack() ? router.back() : void router.repl
 
 /** Opens a thread: the side panel on the web, a pushed screen on native. */
 export const openThread = (rootId: string | null) => {
-  if (process.env.ONE_PLATFORM === "web" || rootId === null) setUi({ threadRootId: rootId, threadsPanel: null })
+  if (process.env.ONE_PLATFORM === "web" || rootId === null)
+    setUi({ threadRootId: rootId, threadsPanel: null, pinsPanel: null })
   else void navigate(threadHref(rootId))
 }
 

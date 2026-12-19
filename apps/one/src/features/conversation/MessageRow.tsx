@@ -6,6 +6,7 @@ import { RequestNotice, RunnerSetupNotice } from "../bot/access.tsx"
 import {
   canIn,
   isFromBlocked,
+  isPinned,
   groupMentionHandles,
   rolesOf,
   approvalClosed,
@@ -285,6 +286,7 @@ export const MessageRow = (p: MessageRowProps) => {
       room={mine && room && !inThread}
       faces={mine && faces?.messageId === m.id ? faces : null}
       edited={m.editedAt !== null}
+      pinned={isPinned(store, m)}
       receipt={mine}
       className="ms-auto"
     />

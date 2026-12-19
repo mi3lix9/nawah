@@ -50,6 +50,10 @@ export type Sheet =
   /** A Bot's HTML page (a "bot-html" message), full screen. */
   | { readonly _tag: "HtmlPage"; readonly messageId: string; readonly title: string }
   | { readonly _tag: "DeleteMessages"; readonly ids: ReadonlyArray<string> }
+  /** "Pin this message?" with its one checkbox by chat type. */
+  | { readonly _tag: "PinMessage"; readonly messageId: string }
+  /** "Unpin all", asked once, for a flow (a thread's when `threadRootId` is set). */
+  | { readonly _tag: "UnpinAll"; readonly conversationId: string; readonly threadRootId: string | null }
   /** Pick a Chat or Room to forward `ids` to (oldest first). */
   | { readonly _tag: "Forward"; readonly ids: ReadonlyArray<string> }
   /** Add to contacts, or Edit contact: my name for them. */
@@ -101,6 +105,8 @@ export interface Ui {
   readonly wallpaperImage: string | null
   /** The header's Threads list: which conversation, the Active/Closed tab, the search. */
   readonly threadsPanel: { readonly conversationId: string; readonly closed: boolean; readonly query: string } | null
+  /** The Pinned side sheet: which flow (a conversation's main flow, or a thread). One side sheet at a time. */
+  readonly pinsPanel: { readonly conversationId: string; readonly threadRootId: string | null } | null
   /** Renaming the open thread: the name so far. */
   readonly threadRename: string | null
   /** Writing a new thread's first message in this conversation (Threads › New thread, or a Bot chat on a phone). */
@@ -190,6 +196,7 @@ let state: Ui = {
   chatTheme: Option.getOrElse(parseTheme(readPref("chatTheme") ?? ""), () => DEFAULT_THEME),
   wallpaperImage: wallpaperPref?.startsWith("data:image/") ? wallpaperPref : null,
   threadsPanel: null,
+  pinsPanel: null,
   threadRename: null,
   startingThread: null,
   search: null,

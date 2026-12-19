@@ -45,6 +45,8 @@ import {
   withLoaded,
   applyGroupGet,
   setRoles,
+  pinFlowKey,
+  withPins,
 } from "@nawah/client"
 import type { Media, MediaId, MediaUpload } from "@nawah/contracts"
 import { Cause, Effect, Exit, Fiber, type ManagedRuntime, Option, Schedule, Stream } from "effect"
@@ -138,6 +140,13 @@ export const makeSession = (o: {
       call("messages.list", { conversationId: conversationId as never, beforeSeq: null, limit: PAGE }),
     ]).then(([view, messages]) => update((s) => withLoaded(s, conversationId, view, messages)))
 
+  /** A flow's pins again (after PinsChanged, or a reconnect); only flows already loaded. Failures keep what's there. */
+  const refreshPins = (conversationId: string, threadRootId: string | null) =>
+    call("messages.pinned", { conversationId: conversationId as never, threadRootId: threadRootId as never }).then(
+      (pins) => update((s) => withPins(s, conversationId, threadRootId, pins)),
+      () => {},
+    )
+
   /** Bootstrap doesn't carry Bot requests: the owner's open ones load after it and with each new one. */
   const loadRequests = () =>
     call("bots.requests", {}).then(
@@ -148,6 +157,7 @@ export const makeSession = (o: {
   const afterBootstrap = () => {
     call("conversations.markAllDelivered", {}).catch(() => {})
     void loadRequests()
+    for (const flow of Object.values(state.store.pins)) void refreshPins(flow.conversationId, flow.threadRootId)
     const ids = [...preloadTargets(state.store)]
     const worker = async () => {
       for (let id = ids.shift(); id !== undefined; id = ids.shift()) await preload(id).catch(() => {})
@@ -195,6 +205,8 @@ export const makeSession = (o: {
           if (event._tag === "GroupChanged" && state.store.groups[event.group.id]) refreshGroup(event.group.id)
           if (guestIn) void preload(guestIn).catch(() => {})
           if (event._tag === "InboxCreated" && event.item.kind === "bot-request") void loadRequests()
+          if (event._tag === "PinsChanged" && state.store.pins[pinFlowKey(event.conversationId, event.threadRootId)])
+            void refreshPins(event.conversationId, event.threadRootId)
           const mark = ackFor(event, state.store)
           if (mark) ack(mark)
           if (event._tag === "Typing") {

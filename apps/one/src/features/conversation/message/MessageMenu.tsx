@@ -4,6 +4,8 @@ import {
   canIn,
   directory,
   messageReceipt,
+  pinAction,
+  pinOf,
   QUICK_REACTIONS as QUICK,
   readByLabel,
   receiptWords,
@@ -19,6 +21,7 @@ import type { MessageActions, Pane } from "./actions.ts"
 import { useUi } from "../../../app/ui.ts"
 import { EmojiPicker } from "../composer/EmojiPicker.tsx"
 import { Glyph, WhoAvatar } from "./parts.tsx"
+import { usePinActions } from "../pins/actions.ts"
 
 /** Web and Android draw the menu (reactions capsule, who read it); iOS presents a native menu of items alone. */
 const drawn = process.env.ONE_PLATFORM !== "ios"
@@ -90,6 +93,9 @@ export const MessageMenu = ({
   const [sheet, setSheet] = useState<"react" | "readBy" | null>(null)
   const [receipts, setReceipts] = useState<ReadonlyArray<MessageReceipt> | null>(null)
   const recent = useUi((u) => u.recentEmoji)
+  const pins = usePinActions()
+  // Pin or Unpin: a pinnable message and the right to pin here, or a pin only I see (SPEC decision 15).
+  const pinning = pinAction(store, m)
   // Who read it shows only in the main flow's menu, on my messages.
   const readBy = !inThread && messageReceipt(store, m.conversationId, m) !== null
   const loadReceipts = () => {
@@ -110,6 +116,8 @@ export const MessageMenu = ({
       inThread || !threadOk ? null : { value: "thread", label: t("body.replyInThread"), icon: "thread" },
       m.body !== "" ? { value: "copy", label: t("ctx.copyText"), icon: "copy" } : null,
       selectable(m) ? { value: "forward", label: t("select.forward"), icon: "send" } : null,
+      pinning === "pin" ? { value: "pin", label: t("pins.pin"), icon: "pin" } : null,
+      pinning === "unpin" ? { value: "unpin", label: t("pins.unpin"), icon: "pinOff" } : null,
       selectable(m) ? { value: "select", label: t("select.select"), icon: "check" } : null,
       mine && m.kind === "text" ? { value: "edit", label: t("body.edit"), icon: "edit" } : null,
       mine || mod ? { value: "delete", label: t("body.delete"), icon: "trash", danger: true, separated: true } : null,
@@ -140,6 +148,12 @@ export const MessageMenu = ({
         return void act.copy(m.body)
       case "forward":
         return act.forward([m.id])
+      case "pin":
+        return pins.ask(m)
+      case "unpin": {
+        const pin = pinOf(store, m)
+        return pin ? void pins.unpin(pin) : undefined
+      }
       case "select":
         return act.select(m, pane)
       case "edit":
