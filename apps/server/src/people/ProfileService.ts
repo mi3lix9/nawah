@@ -1,7 +1,6 @@
 import { Conflict, Invalid, type Person, type PersonId } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient, type SqlError } from "effect/sql"
-import { LiveEvents } from "../events/LiveEvents.ts"
 import { PeopleService } from "./PeopleService.ts"
 
 const HANDLE = /^[a-z0-9_]{3,30}$/
@@ -23,7 +22,6 @@ export class ProfileService extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const people = yield* PeopleService
-      const events = yield* LiveEvents
 
       const update = Effect.fn("ProfileService.update")(function* (me: PersonId, displayName: string, handle?: string) {
         if (handle !== undefined && !HANDLE.test(handle))
@@ -38,9 +36,7 @@ export class ProfileService extends Context.Service<
           // A racing sign-up, Bot create or rename took it after the check: the accounts unique index decides.
           Effect.catchTag("SqlError", handleTaken),
         )
-        const person = yield* people.get(me).pipe(Effect.orDie)
-        yield* events.publish(yield* people.audience(me), { _tag: "PersonChanged", person })
-        return person
+        return yield* people.announceChange(me).pipe(Effect.orDie)
       })
 
       return ProfileService.of({ update })

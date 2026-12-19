@@ -26,6 +26,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
+import { Privacy } from "../permissions/Privacy.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { PhotoStore, photoBytes, storedPhoto } from "./PhotoStore.ts"
@@ -114,7 +115,7 @@ export class GroupService extends Context.Service<
       name: string,
       firstRoomName: string,
       memberIds: ReadonlyArray<PersonId>,
-    ): Effect.Effect<{ group: Group; room: Room }, NotFound | Invalid>
+    ): Effect.Effect<{ group: Group; room: Room; skipped: Array<PersonId> }, NotFound | Invalid>
     update(me: PersonId, groupId: GroupId, name: string): Effect.Effect<Group, NotFound | Forbidden>
     /** `null` removes the photo. */
     setPhoto(
@@ -190,6 +191,7 @@ export class GroupService extends Context.Service<
       const events = yield* LiveEvents
       const store = yield* PhotoStore
       const permissions = yield* GroupPermissions
+      const privacy = yield* Privacy
 
       /** NotFound if the Group doesn't exist. */
       const loadGroup = Effect.fnUntraced(function* (groupId: GroupId) {
@@ -279,17 +281,21 @@ export class GroupService extends Context.Service<
         firstRoomName: string,
         memberIds: ReadonlyArray<PersonId>,
       ) {
-        const others = dedupe(memberIds).filter((p) => p !== me)
-        if (others.length > 49) return yield* new Invalid({ message: "A Group made with people has at most 50" })
-        if (others.length > 0) {
+        const asked = dedupe(memberIds).filter((p) => p !== me)
+        if (asked.length > 49) return yield* new Invalid({ message: "A Group made with people has at most 50" })
+        if (asked.length > 0) {
           const found = new Set(
-            (yield* sql<{ id: string }>`SELECT id FROM people WHERE ${sql.in("id", others)}`.pipe(Effect.orDie)).map(
+            (yield* sql<{ id: string }>`SELECT id FROM people WHERE ${sql.in("id", asked)}`.pipe(Effect.orDie)).map(
               (r) => r.id,
             ),
           )
-          const missing = others.filter((p) => !found.has(p))
+          const missing = asked.filter((p) => !found.has(p))
           if (missing.length > 0) return yield* new NotFound({ what: "person", id: missing.join(",") })
         }
+        // Someone whose "Who can add me to Groups" excludes me (or who blocked me) is left out, and the creator is told.
+        const allowed = yield* privacy.visibleTargets(me, asked, "groupAdds")
+        const others = asked.filter((p) => allowed.has(p))
+        const skipped = asked.filter((p) => !allowed.has(p))
         const t = yield* now
         const groupId = newId("g") as GroupId
         const room = yield* sql
@@ -309,7 +315,7 @@ export class GroupService extends Context.Service<
           .pipe(Effect.orDie)
         const snap = yield* snapshot(groupId)
         yield* Effect.forEach([me, ...others], (p) => publishHomeRow(p, groupId), { discard: true })
-        return { group: snap.group, room }
+        return { group: snap.group, room, skipped }
       })
 
       const update = Effect.fn("GroupService.update")(function* (me: PersonId, groupId: GroupId, name: string) {
@@ -393,7 +399,10 @@ export class GroupService extends Context.Service<
         }>`SELECT member_id FROM group_members WHERE group_id = ${groupId} ORDER BY joined_at LIMIT ${MEMBER_CAP}`.pipe(
           Effect.orDie,
         )
-        return yield* conversations.membersOf(ids.map((r) => r.memberId))
+        return yield* conversations.membersOf(
+          ids.map((r) => r.memberId),
+          me,
+        )
       })
 
       const createSection = Effect.fn("GroupService.createSection")(function* (

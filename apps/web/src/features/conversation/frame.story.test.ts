@@ -38,8 +38,8 @@ describe("members panel: who's here", () => {
       store: {
         ...m.store,
         presence: {
-          p_cy: { presence: "online", dnd: true, custom: null },
-          p_dee: { presence: "away", dnd: false, custom: null },
+          p_cy: { presence: "online", dnd: true, custom: null, lastSeen: null },
+          p_dee: { presence: "away", dnd: false, custom: null, lastSeen: null },
         },
       },
     } as typeof m

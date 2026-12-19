@@ -23,6 +23,7 @@ import { ConversationService, MEMBER_CAP } from "../conversations/ConversationSe
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { guestAllowed, MAX_GUESTS } from "../bots/guest.ts"
 import { InboxService, type NewInboxItem } from "../inbox/InboxService.ts"
+import { Privacy } from "../permissions/Privacy.ts"
 import { GroupPermissions, inRoom, requireFlag } from "../permissions/GroupPermissions.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
@@ -66,6 +67,8 @@ export interface SendInput {
   readonly streaming?: boolean
   /** Set by `forward`: the original author shown as "Forwarded from …". */
   readonly forwardedFrom?: MemberId | null
+  /** Set by `forward` when the original author's "Forwards" privacy hid the link: the name shown with no link. */
+  readonly forwardedName?: string | null
   /** A `forward` copy: the rate is checked once for all copies, and it mentions no one (Telegram: copies notify nobody). */
   readonly forwarded?: boolean
   /** Internal, set only by the Bot entity for a guest turn: the Bot isn't a participant, so the membership check is skipped. */
@@ -154,6 +157,7 @@ export class MessageService extends Context.Service<
       const mediaService = yield* MediaService
       const inbox = yield* InboxService
       const permissions = yield* GroupPermissions
+      const privacy = yield* Privacy
       const windows = yield* Ref.make(new Map<string, Array<number>>())
 
       const checkRate = Effect.fnUntraced(function* (key: string) {
@@ -301,6 +305,14 @@ export class MessageService extends Context.Service<
           if (tag === "poll" || tag === "todo") yield* requireFlag(perms, "CreatePolls")
         }
 
+        // A block ends sending in a Chat, both ways, without saying why.
+        if (
+          isPerson &&
+          ctx?.conversation.kind === "chat" &&
+          (yield* privacy.blockedInChat(input.conversationId, input.authorId))
+        )
+          return yield* new Forbidden({ message: "You can't message this person" })
+
         // A resend of a message already stored is not a new message: it doesn't count against the rate.
         if (input.clientId !== null) {
           const dup = yield* findDup(input.conversationId, input.authorId, input.clientId)
@@ -380,10 +392,10 @@ export class MessageService extends Context.Service<
                     )
               const id = newId("m") as MessageId
               const inserted = yield* sql`
-                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, mentions,
+                INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, forwarded_name, mentions,
                                       bot_turn_id, ref, streaming, client_id, created_at, content)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
-                        ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${JSON.stringify(mentions)}::jsonb,
+                        ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${input.forwardedName ?? null}, ${JSON.stringify(mentions)}::jsonb,
                         ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t},
                         ${rich === null ? null : JSON.stringify(rich.stored)}::jsonb)
                 ON CONFLICT DO NOTHING RETURNING id`
@@ -518,8 +530,36 @@ export class MessageService extends Context.Service<
           }),
         )
         yield* checkRate(`${toConversationId}:${me}`)
-        return yield* Effect.forEach(sources, (row, i) =>
-          send({
+        // "Who can add a link to my profile when forwarding my messages": the original author's rule, asked of the
+        // forwarder, decides whether the copy links to them or shows only their name.
+        const origins = dedupe(
+          sources.flatMap((row) => {
+            const origin = row.forwardedFrom ?? (row.forwardedName === null ? row.authorId : null)
+            return !hideSender && origin !== null && origin.startsWith("p_") && origin !== me ? [origin] : []
+          }),
+        )
+        const linkable = new Set(
+          origins.length === 0
+            ? []
+            : yield* Effect.forEach(origins, (o) => privacy.canSee(me, o, "forwards")).pipe(
+                Effect.map((answers) => origins.filter((_, i) => answers[i])),
+              ),
+        )
+        const names = new Map(
+          origins.length === 0
+            ? []
+            : (yield* sql<{ id: string; displayName: string }>`
+                SELECT id, display_name FROM accounts WHERE ${sql.in("id", origins)}`.pipe(Effect.orDie)).map(
+                (r) => [r.id, r.displayName] as const,
+              ),
+        )
+        return yield* Effect.forEach(sources, (row, i) => {
+          const origin = row.forwardedFrom ?? (row.forwardedName === null ? row.authorId : null)
+          const hidden = hideSender || origin === null
+          const nameOnly = hideSender ? null : origin === null ? row.forwardedName : null
+          const unlinked =
+            !hidden && origin !== null && origin.startsWith("p_") && origin !== me && !linkable.has(origin)
+          return send({
             conversationId: toConversationId,
             authorId: me,
             body: row.body,
@@ -527,10 +567,11 @@ export class MessageService extends Context.Service<
             clientId: `${clientId}:${i}`,
             threadRootId: null,
             alsoSentToRoom: false,
-            forwardedFrom: hideSender ? null : ((row.forwardedFrom ?? row.authorId) as MemberId),
+            forwardedFrom: hidden || unlinked ? null : (origin as MemberId),
+            forwardedName: unlinked ? (names.get(origin!) ?? null) : nameOnly,
             forwarded: true,
-          }),
-        )
+          })
+        })
       })
 
       const loadOwned = Effect.fnUntraced(function* (actor: PersonId, messageId: MessageId) {
@@ -731,31 +772,37 @@ export class MessageService extends Context.Service<
             memberId: string
             lastReadSeq: number
             lastDeliveredSeq: number
+            readReceipts: boolean | null
             deliveredAt: number | null
             readAt: number | null
           }>`
-            SELECT p.member_id, p.last_read_seq, p.last_delivered_seq,
+            SELECT p.member_id, p.last_read_seq, p.last_delivered_seq, pe.read_receipts,
               (SELECT l.at FROM receipt_log l WHERE l.conversation_id = p.conversation_id
                 AND l.member_id = p.member_id AND l.kind = 'delivered' AND l.seq >= ${row.seq}
                 ORDER BY l.seq LIMIT 1) AS delivered_at,
               (SELECT l.at FROM receipt_log l WHERE l.conversation_id = p.conversation_id
                 AND l.member_id = p.member_id AND l.kind = 'read' AND l.seq >= ${row.seq}
                 ORDER BY l.seq LIMIT 1) AS read_at
-            FROM participants p
+            FROM participants p LEFT JOIN people pe ON pe.id = p.member_id
             WHERE p.conversation_id = ${row.conversationId} AND p.member_id <> ${actor}
             ORDER BY p.member_id LIMIT ${MEMBER_CAP}`
           // Log rows older than RECEIPT_TIMES_MS are pruned, so only a message inside the window has true times.
           const timed = row.createdAt >= (yield* now) - RECEIPT_TIMES_MS
-          return rows.map((r) => ({
-            memberId: asMember(r.memberId),
-            state: (r.lastReadSeq >= row.seq
-              ? "read"
-              : r.lastDeliveredSeq >= row.seq
-                ? "delivered"
-                : "sent") as MessageReceipt["state"],
-            deliveredAt: timed ? r.deliveredAt : null,
-            readAt: timed ? r.readAt : null,
-          }))
+          // Read receipts work both ways: with mine off I see no one's reads, and a reader with theirs off shows none.
+          const [mine] = yield* sql<{ readReceipts: boolean }>`SELECT read_receipts FROM people WHERE id = ${actor}`
+          return rows.map((r) => {
+            const reads = mine?.readReceipts !== false && r.readReceipts !== false
+            return {
+              memberId: asMember(r.memberId),
+              state: (reads && r.lastReadSeq >= row.seq
+                ? "read"
+                : r.lastDeliveredSeq >= row.seq || r.lastReadSeq >= row.seq
+                  ? "delivered"
+                  : "sent") as MessageReceipt["state"],
+              deliveredAt: timed ? r.deliveredAt : null,
+              readAt: timed && reads ? r.readAt : null,
+            }
+          })
         },
         Effect.catchTag("SqlError", Effect.die),
       )

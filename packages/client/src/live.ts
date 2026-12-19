@@ -340,7 +340,7 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       }
     }
     case "PresenceChanged": {
-      const row = { presence: event.presence, dnd: event.dnd, custom: event.custom }
+      const row = { presence: event.presence, dnd: event.dnd, custom: event.custom, lastSeen: event.lastSeen }
       const me = store.me
       return {
         ...store,
@@ -349,8 +349,10 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       }
     }
     case "PersonChanged": {
-      const { person } = event
-      const swap = <T extends { person: Person }>(p: T): T => (p.person.id === person.id ? { ...p, person } : p)
+      const { person: incoming } = event
+      // The event can't know how I name them: my own `contact` stays.
+      const swap = <T extends { person: Person }>(p: T): T =>
+        p.person.id === incoming.id ? { ...p, person: { ...incoming, contact: p.person.contact } } : p
       const swapMembers = <T extends { members: { people: ReadonlyArray<{ person: Person }> } }>(x: T): T => ({
         ...x,
         members: { ...x.members, people: x.members.people.map(swap) },
@@ -360,6 +362,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
         me: store.me && swap(store.me),
         home: store.home.map((row) => (row.type === "conversation" ? swapMembers(row) : row)),
         conversations: Object.fromEntries(Object.entries(store.conversations).map(([k, v]) => [k, swapMembers(v)])),
+        contacts: store.contacts.map(swap),
+        blocked: store.blocked.map(swap),
       }
     }
     case "Typing": {

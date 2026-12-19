@@ -16,12 +16,14 @@ const person: Person = {
   avatarColor: "#0f766e",
   photoUpdatedAt: null,
   createdAt: 0,
+  contact: null,
 }
 const status = (s: Partial<Status> = {}): Status => ({
   personId: person.id,
   presence: "online",
   dnd: false,
   custom: null,
+  lastSeen: null,
   ...s,
 })
 const props = { sessionId: "s1", theme: "system", listWidth: 340, windowWidth: 1400, mobile: false, t3: false } as const

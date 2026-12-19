@@ -7,14 +7,17 @@ import {
   Conversation,
   ConversationMembers,
   CustomStatus,
+  DEFAULT_PRIVACY,
   Group,
   GroupMember,
   HomeRow,
   MyPermissions,
   InboxItem,
+  LastSeen,
   Message,
   PersonWithStatus,
   Presence,
+  PrivacySettings,
   Receipt,
   RoomWithUnread,
   Section,
@@ -51,6 +54,8 @@ export const PresenceRow = Schema.Struct({
   presence: Presence,
   dnd: Schema.Boolean,
   custom: Schema.NullOr(CustomStatus),
+  /** As I may see it: exact, rounded, or null while they are online. */
+  lastSeen: Schema.NullOr(LastSeen),
 })
 export type PresenceRow = typeof PresenceRow.Type
 
@@ -88,6 +93,12 @@ export const Store = Schema.Struct({
   projects: Schema.Record(Schema.String, Schema.Array(T3Project)),
   /** connectorId → the models its T3 offers. */
   models: Schema.Record(Schema.String, Schema.Array(T3Model)),
+  /** My Contacts as loaded so far (`contacts.list`), by the name I see them under. Each has `person.contact` set. */
+  contacts: Schema.Array(PersonWithStatus),
+  /** My privacy settings; the defaults until `privacy.get` answers. */
+  privacy: PrivacySettings,
+  /** The people I blocked, newest first (`blocks.list`). Every message author in here is folded to "Message from a blocked person". */
+  blocked: Schema.Array(PersonWithStatus),
 })
 export type Store = typeof Store.Type
 
@@ -114,6 +125,9 @@ export const emptyStore: Store = {
   rules: {},
   projects: {},
   models: {},
+  contacts: [],
+  privacy: DEFAULT_PRIVACY,
+  blocked: [],
 }
 
 /** Insert or replace by id, keeping seq order. Replacing keeps one copy, so a resend or a stream never duplicates. */
@@ -148,6 +162,9 @@ export const groupOfConversation = (
   return null
 }
 
+/** How many blocked people the bootstrap loads; the Blocked people page asks for more with `blocks.list`. */
+export const BLOCKS_PAGE = 100
+
 /** Everything the shell needs after sign-in and after every reconnect. */
 export const bootstrap = (call: Call) =>
   Effect.all(
@@ -158,6 +175,9 @@ export const bootstrap = (call: Call) =>
       inbox: call("inbox.list", { beforeCreatedAt: null, limit: 50 }),
       bots: call("bots.list", {}),
       connectors: call("connectors.list", {}),
+      // A server from before Contacts has neither: the defaults stand, and the rest of the bootstrap still works.
+      privacy: call("privacy.get", {}).pipe(Effect.orElseSucceed(() => DEFAULT_PRIVACY)),
+      blocked: call("blocks.list", { offset: 0, limit: BLOCKS_PAGE }).pipe(Effect.orElseSucceed(() => [])),
     },
     { concurrency: "unbounded" },
   )
@@ -170,6 +190,8 @@ export const applyBootstrap = (s: Store, r: Bootstrap): Store => ({
   inbox: r.inbox,
   bots: r.bots,
   connectors: r.connectors,
+  privacy: r.privacy,
+  blocked: r.blocked,
   approvals: { ...s.approvals, ...Object.fromEntries(r.approvals.map((a) => [a.id, a])) },
   botStatus: { ...s.botStatus, ...Object.fromEntries(r.bots.map((b) => [b.bot.id, b.status])) },
 })
