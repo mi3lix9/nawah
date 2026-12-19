@@ -83,7 +83,7 @@ export const FolderTabs = ({ store, folderId, now }: { store: Store; folderId: s
       <div
         role="tablist"
         aria-label={t("folders.bar")}
-        className="flex shrink-0 items-center gap-1 overflow-x-auto px-3 pb-2"
+        className="flex shrink-0 items-center gap-1 overflow-x-auto overflow-y-hidden px-3 pb-2 [scrollbar-width:none]"
         // The row scrolls sideways without a bar, like Telegram's.
         style={{ scrollbarWidth: "none" }}
       >
