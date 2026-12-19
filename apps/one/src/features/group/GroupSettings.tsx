@@ -604,12 +604,15 @@ const RoomMenu = ({
   view,
   siblings,
   i,
+  canEdit,
   save,
   onEdit,
 }: {
   view: GroupView
   siblings: ReadonlyArray<RoomRow>
   i: number
+  /** ManageRooms: edit, move and delete. Permissions shows on its own with ManageRoles. */
+  canEdit: boolean
   save: Save
   onEdit: () => void
 }) => {
@@ -631,9 +634,12 @@ const RoomMenu = ({
     void save("rooms", () =>
       session.call("groups.moveRoom", { roomId: room.id as never, sectionId: sectionId as never, position }),
     )
-  const items: Array<MenuItem> = [
+  const manageRoles = can(view.myPermissions, "ManageRoles")
+  const editItems: Array<MenuItem> = [
     { value: "edit", label: t("roomEditTitle"), icon: "edit" },
     { value: "settings", label: t("roomSettings"), icon: "gear" },
+  ]
+  const moveItems: Array<MenuItem> = [
     ...(up !== null ? [{ value: "up", label: t("moveUp") }] : []),
     ...(down !== null ? [{ value: "down", label: t("moveDown") }] : []),
     ...targets.map((x, n) => ({
@@ -646,10 +652,17 @@ const RoomMenu = ({
       ? [{ value: "delete", label: t("deleteRoom"), icon: "trash" as const, danger: true, separated: true }]
       : []),
   ]
+  const items: Array<MenuItem> = [
+    ...(canEdit ? editItems : []),
+    ...(manageRoles ? [{ value: "permissions", label: t("perm.tab.permissions"), icon: "shield" as const }] : []),
+    ...(canEdit ? moveItems : []),
+  ]
   const pick = (v: string) => {
     if (v === "edit") onEdit()
     else if (v === "settings")
       openSheet({ _tag: "RoomSettings", groupId: view.group.id, roomId: room.id, fromGroup: true })
+    else if (v === "permissions")
+      openSheet({ _tag: "RoomSettings", groupId: view.group.id, roomId: room.id, fromGroup: true, tab: "permissions" })
     else if (v === "up" && up !== null) move(room.sectionId, up)
     else if (v === "down" && down !== null) move(room.sectionId, down)
     else if (v === "delete") openSheet({ _tag: "DeleteRoom", groupId: view.group.id, roomId: room.id, name: room.name })
@@ -796,7 +809,9 @@ const RoomLink = ({
           ) : null}
         </span>
       </Link>
-      {canEdit ? <RoomMenu view={view} siblings={siblings} i={i} save={save} onEdit={onEdit} /> : null}
+      {canEdit || can(view.myPermissions, "ManageRoles") ? (
+        <RoomMenu view={view} siblings={siblings} i={i} canEdit={canEdit} save={save} onEdit={onEdit} />
+      ) : null}
     </li>
   )
 }
@@ -871,6 +886,7 @@ const Rooms = ({
   setRoomEdit: (v: { roomId: string; name: string; topic: string } | null) => void
 }) => {
   const rooms = orderedRooms(view)
+  const manageRoles = can(view.myPermissions, "ManageRoles")
   const sections = [
     { id: null as string | null, name: null as string | null },
     ...[...view.sections].sort((a, b) => a.position - b.position).map((x) => ({ id: x.id as string, name: x.name })),
@@ -887,18 +903,40 @@ const Rooms = ({
           title={sec.name ? `${sec.name} · ${rooms.length}` : undefined}
           label={sec.name ?? t("roomsTitle")}
           action={
-            // Rename or delete a Section in its own dialog.
-            canEdit && sec.id !== null && sec.name !== null ? (
-              <button
-                type="button"
-                aria-label={t("editSection", { name: sec.name })}
-                className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
-                onClick={() =>
-                  openSheet({ _tag: "SectionSettings", groupId: view.group.id, sectionId: sec.id, fromGroup: true })
-                }
-              >
-                <Icon name="edit" size={13} />
-              </button>
+            // Rename or delete a Section in its own dialog; its Permissions open on their own tab.
+            (canEdit || manageRoles) && sec.id !== null && sec.name !== null ? (
+              <span className="flex items-center">
+                {manageRoles ? (
+                  <button
+                    type="button"
+                    aria-label={`${t("perm.tab.permissions")} · ${sec.name}`}
+                    className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
+                    onClick={() =>
+                      openSheet({
+                        _tag: "SectionSettings",
+                        groupId: view.group.id,
+                        sectionId: sec.id,
+                        fromGroup: true,
+                        tab: "permissions",
+                      })
+                    }
+                  >
+                    <Icon name="shield" size={13} />
+                  </button>
+                ) : null}
+                {canEdit ? (
+                  <button
+                    type="button"
+                    aria-label={t("editSection", { name: sec.name })}
+                    className="rounded-md p-1 text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]"
+                    onClick={() =>
+                      openSheet({ _tag: "SectionSettings", groupId: view.group.id, sectionId: sec.id, fromGroup: true })
+                    }
+                  >
+                    <Icon name="edit" size={13} />
+                  </button>
+                ) : null}
+              </span>
             ) : null
           }
         >

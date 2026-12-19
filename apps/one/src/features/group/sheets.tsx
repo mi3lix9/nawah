@@ -218,7 +218,7 @@ export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
 export const RoomSettings = ({ s }: { s: Of<"RoomSettings"> }) => {
   const { store } = useSessionState()
   return (
-    <ScopeTabs view={store.groups[s.groupId]} scope={{ kind: "room", id: s.roomId }}>
+    <ScopeTabs view={store.groups[s.groupId]} scope={{ kind: "room", id: s.roomId }} initial={s.tab}>
       <RoomForm s={s} />
     </ScopeTabs>
   )
@@ -413,7 +413,7 @@ export const SectionSettings = ({ s }: { s: Of<"SectionSettings"> }) => {
   return s.sectionId === null ? (
     <SectionForm s={s} />
   ) : (
-    <ScopeTabs view={store.groups[s.groupId]} scope={{ kind: "section", id: s.sectionId }}>
+    <ScopeTabs view={store.groups[s.groupId]} scope={{ kind: "section", id: s.sectionId }} initial={s.tab}>
       <SectionForm s={s} />
     </ScopeTabs>
   )

@@ -99,7 +99,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
               onClick={() =>
                 group &&
                 openSheet(
-                  room && can(group.myPermissions, "ManageRooms")
+                  room && (can(group.myPermissions, "ManageRooms") || can(group.myPermissions, "ManageRoles"))
                     ? { _tag: "RoomSettings", groupId: group.group.id, roomId: room.id, fromGroup: false }
                     : { _tag: "GroupSettings", groupId: group.group.id },
                 )

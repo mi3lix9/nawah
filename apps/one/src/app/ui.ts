@@ -8,12 +8,21 @@ import type { Picked } from "../features/conversation/attach/picked.ts"
 import { useSyncExternalStore } from "react"
 import { readPref, writePref } from "../session/storage.ts"
 
+/** A room's or Section's settings tab: its form, or its Permissions (overwrites). */
+export type ScopeTab = "general" | "permissions"
+
 /** The open sheet or dialog (web `Sheet`): what it is about. Its form fields are the sheet's own state. */
 export type Sheet =
   | { readonly _tag: "AddMembers"; readonly groupId: string }
   | { readonly _tag: "AddRoom"; readonly groupId: string }
-  /** `fromGroup`: Back returns to Group settings. */
-  | { readonly _tag: "RoomSettings"; readonly groupId: string; readonly roomId: string; readonly fromGroup: boolean }
+  /** `fromGroup`: Back returns to Group settings. `tab`: which tab opens first (default General). */
+  | {
+      readonly _tag: "RoomSettings"
+      readonly groupId: string
+      readonly roomId: string
+      readonly fromGroup: boolean
+      readonly tab?: ScopeTab
+    }
   | { readonly _tag: "DeleteRoom"; readonly groupId: string; readonly roomId: string; readonly name: string }
   | { readonly _tag: "RemoveMember"; readonly groupId: string; readonly memberId: string; readonly name: string }
   /** `sectionId` null: a new section. */
@@ -22,6 +31,7 @@ export type Sheet =
       readonly groupId: string
       readonly sectionId: string | null
       readonly fromGroup: boolean
+      readonly tab?: ScopeTab
     }
   | { readonly _tag: "GroupSettings"; readonly groupId: string; readonly tab?: "members" | "rooms" }
   | { readonly _tag: "BotSettings"; readonly botId: string }

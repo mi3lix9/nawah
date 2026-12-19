@@ -20,6 +20,7 @@ import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { cn, Icon, Menu, type MenuItem, Tabs, useToast } from "../../../ui/index.ts"
 import { SettingsGroup } from "../../settings/parts.tsx"
 import { flagHint, flagLabel, Muted, RoleDot, TriState } from "./parts.tsx"
+import type { ScopeTab } from "../../../app/ui.ts"
 import { useRoles } from "./useRoles.ts"
 
 const keyOf = (x: OverwriteTarget) => `${x.kind}:${x.id}`
@@ -198,18 +199,29 @@ export const PermissionsTab = ({ view, scope }: { view: GroupView; scope: Overwr
   )
 }
 
-/** A room's or Section's settings: General (the form) and, with ManageRoles, Permissions. */
+/**
+ * A room's or Section's settings: General (the form, with ManageRooms) and Permissions (with ManageRoles). With only
+ * one of the two, that one shows alone, so ManageRoles without ManageRooms still reaches the Permissions.
+ */
 export const ScopeTabs = ({
   view,
   scope,
+  initial,
   children,
 }: {
   view: GroupView | undefined
   scope: OverwriteScope
+  initial?: ScopeTab | undefined
   children: ReactNode
 }) => {
-  const [tab, setTab] = useState("general")
+  const [tab, setTab] = useState<string>(initial ?? "general")
   if (!view || !can(view.myPermissions, "ManageRoles")) return <>{children}</>
+  if (!can(view.myPermissions, "ManageRooms"))
+    return (
+      <div className="p-4">
+        <PermissionsTab view={view} scope={scope} />
+      </div>
+    )
   return (
     <div className="flex flex-col">
       <div className="px-5 pt-4">

@@ -135,7 +135,7 @@ const IosHeader = ({ view }: { view: ConversationView }) => {
           icon="more"
           onClick={() =>
             openSheet(
-              room && !single && can(group.myPermissions, "ManageRooms")
+              room && !single && (can(group.myPermissions, "ManageRooms") || can(group.myPermissions, "ManageRoles"))
                 ? { _tag: "RoomSettings", groupId: group.group.id, roomId: room.id, fromGroup: false }
                 : { _tag: "GroupSettings", groupId: group.group.id },
             )
