@@ -309,9 +309,10 @@ button:not(:disabled) {
   background: var(--accent);
   color: var(--accent-ink);
 }
-/* Members beside the chat: a matching floating card on the end side (desktop). */
+/* Members or Threads beside the chat: a matching floating card on the end side (desktop). */
 @media (min-width: 768px) {
-  [data-members-panel]:not([data-members-panel="over"]) {
+  [data-members-panel]:not([data-members-panel="over"]),
+  [data-threads-panel]:not([data-threads-panel="over"]) {
     margin: 8px;
     margin-inline-start: 0;
     border: 0;

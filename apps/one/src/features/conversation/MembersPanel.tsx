@@ -434,13 +434,13 @@ const MIN_MAIN = 360
 
 /** Docked only when the main pane keeps 360 px beside the list, a rooms column and the panel (apps/web membersFit);
  *  otherwise (a phone, a narrow window) the panel peeks over the page. */
-export const useMembersFit = () => {
+export const useMembersFit = (panel = MEMBERS_WIDTH) => {
   const mobile = useMobile()
   const { width } = useWindowSize()
   // Measured after layout (the panes beside the main one have no size on the first render); same value, no re-render.
   const [beside, setBeside] = useState(0)
   useLayoutEffect(() => setBeside(besideMain()))
-  return !mobile && width - beside - MEMBERS_WIDTH >= MIN_MAIN
+  return !mobile && width - beside - panel >= MIN_MAIN
 }
 
 /** The panel (docked, or over the page while peeked), plus the sender hover card. */
@@ -449,11 +449,20 @@ export const MembersPanel = ({ conversationId }: { conversationId: string }) => 
   // Docked when it fits (as the top bar's Members toggle decides); otherwise it peeks over the page.
   const fit = useMembersFit()
   const membersOpen = useUi((u) => u.membersOpen)
-  const threadOpen = useUi((u) => u.threadRootId !== null)
+  // One side sheet at a time: an open thread or the Threads list hides the members.
+  const threadOpen = useUi((u) => u.threadRootId !== null || u.threadsPanel !== null)
   const peek = useUi((u) => u.membersPeek)
   const card = useUi((u) => u.memberCard)
   const room = roomOf(store, conversationId)
-  const shown = !room ? null : fit ? (membersOpen && !threadOpen ? "docked" : null) : peek ? "over" : null
+  const shown = !room
+    ? null
+    : fit
+      ? membersOpen && !threadOpen
+        ? "docked"
+        : null
+      : peek && !threadOpen
+        ? "over"
+        : null
   if (!shown || !room) return <MemberCard store={store} conversationId={conversationId} docked={false} />
   const over = shown === "over"
   const hide = () => setUi(fit ? { membersOpen: false, memberCard: null } : { membersPeek: false, memberCard: null })

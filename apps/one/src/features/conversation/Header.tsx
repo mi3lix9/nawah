@@ -35,7 +35,9 @@ export const useOpenThreadName = () => {
 /** The top bar's Members toggle (a Room's), with the head count so it says something before it's opened. */
 export const MembersButton = ({ view }: { view: ConversationView }) => {
   const fit = useMembersFit()
-  const open = useUi((u) => (!fit ? u.membersPeek : u.membersOpen && u.threadRootId === null))
+  const open = useUi((u) =>
+    u.threadsPanel !== null ? false : !fit ? u.membersPeek : u.membersOpen && u.threadRootId === null,
+  )
   if (view.conversation.kind !== "room") return null
   const count = view.members.people.length + view.members.bots.length
   return (
@@ -51,9 +53,10 @@ export const MembersButton = ({ view }: { view: ConversationView }) => {
       onClick={() =>
         setUi((u) =>
           !fit
-            ? { membersPeek: !u.membersPeek, memberCard: null }
+            ? { membersPeek: u.threadsPanel !== null || !u.membersPeek, memberCard: null, threadsPanel: null }
             : {
-                membersOpen: u.threadRootId !== null || !u.membersOpen,
+                membersOpen: u.threadRootId !== null || u.threadsPanel !== null || !u.membersOpen,
+                threadsPanel: null,
                 threadRootId: null,
                 threadRename: null,
                 memberCard: null,
@@ -114,7 +117,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
         // Top bar controls, in order: Threads, Members, then Search.
         actions={
           <>
-            <ThreadsControl conversationId={c.id} roomName={room?.name ?? null} />
+            <ThreadsControl conversationId={c.id} />
             <MembersButton view={view} />
             {search}
           </>
@@ -144,7 +147,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
       }
       actions={
         <>
-          <ThreadsControl conversationId={c.id} roomName={null} />
+          <ThreadsControl conversationId={c.id} />
           <SearchField conversationId={c.id} label={t("search.chat")} />
         </>
       }

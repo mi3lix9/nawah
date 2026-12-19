@@ -137,7 +137,7 @@ const sent = (session: Session, clientId: string, message: Message, draftKey: st
   session.update((s) => ({ ...s, threads: { [message.id]: [], ...s.threads } }))
   // A threads-mode Bot chat shows its thread as the page itself (native would otherwise push an empty /t/ screen).
   if (chatModeOf(store, message.conversationId) === "threads")
-    setUi({ threadRootId: message.id, threadRename: null, botDrawer: false })
+    setUi({ threadRootId: message.id, threadRename: null, botDrawer: false, threadsPanel: null })
   else openThread(message.id)
 }
 

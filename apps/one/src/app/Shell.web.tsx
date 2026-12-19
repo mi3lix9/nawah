@@ -8,6 +8,7 @@ import { type ReactNode, useState } from "react"
 import { BotThreadsSidebar } from "../features/bot/chat.tsx"
 import { botOfChat, isBotThreads } from "../features/bot/mode.ts"
 import { MembersPanel } from "../features/conversation/MembersPanel.tsx"
+import { ThreadsPanel } from "../features/thread/threads.tsx"
 import { SheetHost } from "../features/group/SheetHost.tsx"
 import { SettingsNav } from "../features/settings/SettingsNav.tsx"
 import { ContactsList } from "../features/shell/ContactsList.tsx"
@@ -165,6 +166,7 @@ export const Shell = ({ children }: { children: ReactNode }) => {
           </div>
         </main>
         {threadRootId && !botThreads ? <ThreadPanel rootId={threadRootId} /> : null}
+        {open ? <ThreadsPanel conversationId={open} /> : null}
         {open ? <MembersPanel conversationId={open} /> : null}
       </div>
       <SheetHost />
