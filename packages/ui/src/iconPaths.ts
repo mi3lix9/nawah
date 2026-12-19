@@ -151,6 +151,13 @@ export const paths = {
     "M15 19a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
   ],
   minus: ["M5 12h14"],
+  // Room kinds: Announcements' megaphone, a Forum's post bubble, and a Post's tag.
+  megaphone: ["M3 11l18-5v12L3 14v-3z", "M11.6 16.8a3 3 0 1 1-5.8-1.6"],
+  forum: ["M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z", "M8 8h8", "M8 12h5"],
+  tag: [
+    "M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z",
+    "M7.5 8a.5.5 0 1 0 0-1 .5.5 0 0 0 0 1z",
+  ],
 } as const
 
 export type IconName = keyof typeof paths

@@ -13,6 +13,7 @@ import { ProfileSheet } from "../profile/ProfileSheet.tsx"
 import { ChangePasswordSheet } from "../settings/ChangePasswordSheet.tsx"
 import { StatusSheet } from "../status/StatusSheet.tsx"
 import { DeleteThreadSheet } from "../thread/DeleteThreadSheet.tsx"
+import { NewPostSheet, PostTagsSheet } from "../forum/sheets.tsx"
 import type { Store } from "@nawah/client"
 import {
   ConfirmBlockSheet,
@@ -65,6 +66,10 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return t("me.revokeTitle", { name: s.name })
     case "DeleteThread":
       return t("threads.delete")
+    case "NewPost":
+      return t("forum.newPost")
+    case "PostTags":
+      return t("forum.editTags")
     case "ChangePassword":
       return t("mySettings.changePassword")
     case "PhotoView":
@@ -92,6 +97,10 @@ const Body = ({ s }: { s: SheetT }) => {
       return <StatusSheet />
     case "DeleteThread":
       return <DeleteThreadSheet />
+    case "NewPost":
+      return <NewPostSheet key={s.conversationId} s={s} />
+    case "PostTags":
+      return <PostTagsSheet key={s.rootId} s={s} />
     case "DeleteMessages":
       return <DeleteMessagesSheet />
     case "Forward":
@@ -205,7 +214,9 @@ export const SheetHost = () => {
             s?._tag === "ConfirmRemoveContact" ||
             s?._tag === "ConfirmBlock") &&
             "md:max-w-md",
-          (s?._tag === "Forward" || s?._tag === "Status" || s?._tag === "PickPeople") && "md:max-w-[440px]",
+          (s?._tag === "Forward" || s?._tag === "Status" || s?._tag === "PickPeople" || s?._tag === "PostTags") &&
+            "md:max-w-[440px]",
+          s?._tag === "NewPost" && "md:max-w-[520px]",
           s?._tag === "EditFolder" && "md:max-w-[480px]",
           s?._tag === "Profile" && "md:max-w-[420px]",
           s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)]",

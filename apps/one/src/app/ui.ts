@@ -41,6 +41,10 @@ export type Sheet =
   | { readonly _tag: "PhotoView"; readonly key: string; readonly name: string }
   | { readonly _tag: "ChangePassword" }
   | { readonly _tag: "DeleteThread"; readonly rootId: string }
+  /** A forum room's New post. */
+  | { readonly _tag: "NewPost"; readonly conversationId: string; readonly groupId: string; readonly roomId: string }
+  /** A forum Post's tags. */
+  | { readonly _tag: "PostTags"; readonly rootId: string }
   /** A person's or Bot's profile. */
   | { readonly _tag: "Profile"; readonly id: string }
   /** A Bot's HTML page (a "bot-html" message), full screen. */

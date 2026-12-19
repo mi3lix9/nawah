@@ -259,7 +259,7 @@ export const ForwardPicker = ({ ids }: { ids: ReadonlyArray<string> }) => {
                   <WhoAvatar who={whoOf(dir, x.memberId)} size={40} />
                 ) : (
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)] text-[var(--muted)]">
-                    <RoomGlyph icon={x.icon} size={20} />
+                    <RoomGlyph icon={x.icon} kind={x.roomKind} size={20} />
                   </span>
                 )}
                 <span className="flex min-w-0 flex-col">

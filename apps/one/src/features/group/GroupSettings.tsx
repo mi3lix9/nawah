@@ -733,7 +733,7 @@ const RoomEditRow = ({
         onEscape={() => setEdit(null)}
       >
         <span className="text-[var(--muted)]">
-          <RoomGlyph icon={room.icon} size={16} />
+          <RoomGlyph icon={room.icon} kind={room.kind} size={16} />
         </span>
         <input
           ref={ref}
@@ -796,7 +796,7 @@ const RoomLink = ({
         onClick={() => openSheet(null)}
       >
         <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-2)]">
-          <RoomGlyph icon={r.room.icon} size={16} />
+          <RoomGlyph icon={r.room.icon} kind={r.room.kind} size={16} />
         </span>
         <span className="min-w-0 flex-1">
           <span dir="auto" className="block truncate font-medium">

@@ -24,6 +24,7 @@ import {
   type Who,
   whoOf,
   lastEditable,
+  roomOfConversation,
 } from "@nawah/client"
 import type { BotWithStatus } from "@nawah/contracts"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -115,7 +116,15 @@ const labels = (store: Store, conversationId: string, threadRootId: string | nul
     const root = findMessage(store, threadRootId)
     return {
       placeholder: root?.kind === "bot-reply" ? t("body.taskPlaceholder") : t("body.replyPlaceholder"),
-      alsoSend: c?.kind === "room" ? t("also.room") : c?.kind === "bot-chat" ? null : t("also.chat"),
+      // A forum's flow is its Posts, and a room I can't post in (Announcements) takes no copy either.
+      alsoSend:
+        c?.kind === "room"
+          ? roomOfConversation(store, conversationId)?.kind === "forum" || !canIn(store, conversationId, "SendMessages")
+            ? null
+            : t("also.room")
+          : c?.kind === "bot-chat"
+            ? null
+            : t("also.chat"),
     }
   }
   const bot = c?.kind === "bot-chat" ? view!.members.bots[0] : undefined
@@ -519,7 +528,13 @@ export const Composer = (p: ComposerProps) => {
           className="glass flex min-h-12 items-center justify-center gap-2 rounded-3xl px-4 text-center text-sm text-[var(--muted)]"
         >
           <Icon name="lock" size={15} />
-          {t(p.threadRootId ? "perm.cantReply" : "perm.cantSend")}
+          {t(
+            p.threadRootId
+              ? "perm.cantReply"
+              : roomOfConversation(store, p.conversationId)?.kind === "announcements"
+                ? "announce.locked"
+                : "perm.cantSend",
+          )}
         </p>
       </div>
     )

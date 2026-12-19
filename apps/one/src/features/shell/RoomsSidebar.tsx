@@ -273,7 +273,7 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
             )}
           >
             <span className={active ? "opacity-80" : "text-[var(--muted)]"}>
-              <RoomGlyph icon={r.room.icon} size={roomy ? 20 : 17} />
+              <RoomGlyph icon={r.room.icon} kind={r.room.kind} size={roomy ? 20 : 17} />
             </span>
             <span dir="auto" className="truncate">
               {r.room.name}
