@@ -79,6 +79,9 @@ it.layer(TestApp, { timeout: 120_000 })("ProfileService", (it) => {
       const tagOf = (handle: string) => Effect.flip(profile.update(ann.id, "Renamed", handle))
       expect(yield* tagOf(ben.handle)).toMatchObject({ _tag: "Conflict" })
       expect(yield* tagOf(bot)).toMatchObject({ _tag: "Conflict" })
+      // Group mentions: nobody may take them, even when no account has them.
+      expect(yield* tagOf("everyone")).toMatchObject({ _tag: "Conflict" })
+      expect(yield* tagOf("room")).toMatchObject({ _tag: "Conflict" })
       expect(yield* tagOf("Bad Handle")).toMatchObject({ _tag: "Invalid" })
       expect(yield* tagOf("ab")).toMatchObject({ _tag: "Invalid" })
       const after = yield* (yield* PeopleService).get(ann.id)

@@ -1,5 +1,6 @@
 import {
   Conflict,
+  isReservedHandle,
   Forbidden,
   Invalid,
   NotFound,
@@ -123,6 +124,7 @@ export class BotService extends Context.Service<
         const projects = yield* connectors.projects(me, input.connectorId)
         const project = projects.find((p) => p.id === input.t3ProjectId)
         if (!project) return yield* new NotFound({ what: "project", id: input.t3ProjectId })
+        if (isReservedHandle(input.handle)) return yield* new Conflict({ message: "That handle is taken" })
         const id = newId("b") as BotId
         const t = yield* now
         yield* sql

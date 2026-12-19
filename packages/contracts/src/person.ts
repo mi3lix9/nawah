@@ -4,6 +4,9 @@ import { Millis, PersonId, SessionId } from "./ids.ts"
 export const Handle = Schema.String.check(Schema.isPattern(/^[a-z0-9_]{3,30}$/))
 /** Handles are case-insensitive: `@Ann` is `ann`. A leading `@` and spaces are dropped. */
 export const normalizeHandle = (value: string) => value.trim().replace(/^@/, "").toLowerCase()
+/** Handles no account may take: they are Group mentions (`@everyone`, `@room`). Accounts that already hold one keep it. */
+export const RESERVED_HANDLES: ReadonlySet<string> = new Set(["everyone", "room"])
+export const isReservedHandle = (handle: string) => RESERVED_HANDLES.has(normalizeHandle(handle))
 export const DisplayName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60))
 
 export const Person = Schema.Struct({

@@ -1,4 +1,4 @@
-import { Conflict, Invalid, type Person, type PersonId } from "@nawah/contracts"
+import { Conflict, Invalid, isReservedHandle, type Person, type PersonId } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient, type SqlError } from "effect/sql"
 import { LiveEvents } from "../events/LiveEvents.ts"
@@ -31,7 +31,8 @@ export class ProfileService extends Context.Service<
         const taken = handle
           ? yield* sql`SELECT 1 FROM accounts WHERE handle = ${handle} AND id <> ${me}`.pipe(Effect.orDie)
           : []
-        if (taken.length > 0) return yield* new Conflict({ message: "That handle is taken" })
+        if (taken.length > 0 || (handle !== undefined && isReservedHandle(handle)))
+          return yield* new Conflict({ message: "That handle is taken" })
         yield* sql`
           UPDATE accounts SET display_name = ${displayName}, handle = COALESCE(${handle ?? null}, handle)
           WHERE id = ${me} AND kind = 'person'`.pipe(
