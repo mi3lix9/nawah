@@ -2,7 +2,16 @@ import { assert, describe, it } from "@effect/vitest"
 import { BOT_TEMPLATES, type BotActivityItem, type BotRequest } from "@nawah/contracts"
 import { Effect } from "effect"
 import {
+  activityMinutes,
   answerRequest,
+  mayOpenBotChat,
+  mayRunOnMyComputer,
+  requestNoticeState,
+  withActivity,
+  withAnswered,
+  withGrant,
+  withoutGrant,
+  withRunner,
   botActivityOf,
   botGrantsOf,
   botStateFor,
@@ -26,8 +35,12 @@ import { NawahClient } from "./NawahClient.ts"
 import { emptyStore } from "./store.ts"
 
 const T0 = 1_760_000_000_000
+/** The fake world without its seeded request, grant and Activity, so each test counts only its own. */
 const world = () => {
   const db = new FakeDb(() => T0)
+  db.requests.length = 0
+  db.grants.length = 0
+  db.activity.length = 0
   return { db, layer: layerFake(db) }
 }
 const botOf = (db: FakeDb) => [...db.bots.values()].find((b) => b.ownerId === db.meId)!
@@ -267,5 +280,85 @@ describe("Bot access in the client", () => {
       assert.strictEqual((yield* call("bots.update", { ...edit, soul: made.soul })).recipeVersion, 1)
       assert.strictEqual((yield* call("bots.update", { ...edit, instructions: "New" })).recipeVersion, 2)
     }).pipe(Effect.provide(layer))
+  })
+
+  it("the pure appliers keep what the server answered", () => {
+    const grant = {
+      botId: "b_1",
+      subjectKind: "person",
+      subjectId: "p_1",
+      subjectName: "Omar",
+      level: "user",
+      by: "p_me",
+      createdAt: T0,
+    } as const as Parameters<typeof withGrant>[1]
+    let s = withGrant(emptyStore, grant)
+    s = withGrant(s, { ...grant, level: "trusted" })
+    assert.deepStrictEqual(
+      botGrantsOf(s, "b_1").map((g) => g.level),
+      ["trusted"],
+    )
+    assert.strictEqual(botGrantsOf(withoutGrant(s, "b_1", "person", "p_1"), "b_1").length, 0)
+
+    const item = (n: number): BotActivityItem => ({
+      turnId: `t_${n}` as BotActivityItem["turnId"],
+      botId: "b_1" as BotActivityItem["botId"],
+      personId: "p_1" as BotActivityItem["personId"],
+      personName: "Omar",
+      where: "a Chat",
+      state: "done",
+      ranOn: "owner",
+      t3ThreadId: null,
+      startedAt: T0 - n * 1000,
+      endedAt: T0 - n * 1000 + 90_000,
+    })
+    s = withActivity(s, "b_1", [item(1), item(2)], false)
+    s = withActivity(s, "b_1", [item(2), item(3)], true)
+    assert.deepStrictEqual(
+      botActivityOf(s, "b_1").map((a) => a.turnId),
+      ["t_1", "t_2", "t_3"],
+    )
+    assert.strictEqual(activityMinutes(item(1)), 2)
+    assert.strictEqual(activityMinutes({ ...item(1), endedAt: null }), null)
+
+    const open = { id: "br_1", state: "open", decidedAt: null } as unknown as BotRequest
+    const withOpen = {
+      ...s,
+      botRequests: [open],
+      inbox: [{ requestId: "br_1", readAt: null } as unknown as (typeof s.inbox)[number]],
+    }
+    const answered = withAnswered(withOpen, { ...open, state: "allowed", decidedAt: T0 })
+    assert.strictEqual(answered.botRequests.length, 0)
+    assert.strictEqual(answered.inbox[0]!.readAt, T0)
+
+    const runner = { botId: "b_1" } as unknown as Parameters<typeof withRunner>[2] & object
+    const ran = withRunner(
+      { ...s, runnerStatus: { b_1: { botId: "b_1", state: "working", detail: null } } as never },
+      "b_1",
+      runner,
+    )
+    assert.strictEqual(myRunnerOf(ran, "b_1"), runner)
+    const gone = withRunner(ran, "b_1", null)
+    assert.strictEqual(myRunnerOf(gone, "b_1"), null)
+    assert.strictEqual(gone.runnerStatus["b_1"], undefined)
+  })
+
+  it("a bot-request notice reads its state from the body the server keeps", () => {
+    assert.strictEqual(requestNoticeState("Asked Ali to use @atlas"), "open")
+    assert.strictEqual(requestNoticeState("Allowed"), "allowed")
+    assert.strictEqual(requestNoticeState("Declined"), "declined")
+    assert.strictEqual(requestNoticeState("Request expired"), "expired")
+  })
+
+  it("Run on my computer and Bot Chats follow the owner's choices", () => {
+    const { db } = world()
+    const mine = botOf(db)
+    const theirs = [...db.bots.values()].find((b) => b.ownerId !== db.meId)!
+    assert.isFalse(mayRunOnMyComputer({ ...mine, runsOn: "user" }, db.meId))
+    assert.isTrue(mayRunOnMyComputer({ ...theirs, runsOn: "user" }, db.meId))
+    assert.isFalse(mayRunOnMyComputer({ ...theirs, runsOn: "owner" }, db.meId))
+    assert.isTrue(mayOpenBotChat(mine, db.meId))
+    assert.isFalse(mayOpenBotChat({ ...theirs, chatAccess: "owner" }, db.meId))
+    assert.isTrue(mayOpenBotChat({ ...theirs, chatAccess: "granted" }, db.meId))
   })
 })

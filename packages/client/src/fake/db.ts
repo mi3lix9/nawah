@@ -1684,7 +1684,8 @@ export class FakeDb {
   openBotChat(botId: string) {
     const bot = this.bots.get(botId)
     if (!bot) throw new FakeError("NotFound", "bot")
-    if (bot.ownerId !== this.meId) throw new FakeError("Forbidden", "Only the owner can chat with this Bot")
+    if (bot.ownerId !== this.meId && bot.chatAccess === "owner")
+      throw new FakeError("Forbidden", "Only the owner can chat with this Bot")
     for (const c of this.conversations.values()) if (c.kind === "bot-chat" && c.botId === botId) return c
     const c = this.addConversation("bot-chat", { botId })
     this.participants.get(c.id)!.set(this.meId, 0).set(botId, 0)
@@ -2521,6 +2522,71 @@ export class FakeDb {
       threadRootId: askedAtlas.id,
     })
     readAll(atlasChat.id, ali)
+
+    // Bot access: Hussein's reviewer runs on people's own computers and anyone may chat with it.
+    this.bots.set(reviewer, {
+      ...this.bots.get(reviewer)!,
+      runsOn: "user-then-owner",
+      chatAccess: "everyone",
+      soul: "You are a precise, kind code reviewer.",
+      instructions: "Review the change you are pointed at. Lead with what could break.",
+      recipeVersion: 2,
+    })
+    // Omar asked to use Atlas in #bugs; Ali's Inbox has the request.
+    const asked = say(bugs, omar, "@atlas can you look at the flaky checkout test?", 40 * MIN)
+    const request: BotRequest = {
+      id: id("br_omar"),
+      botId: id(atlas),
+      personId: id(omar),
+      personName: "Omar Haddad",
+      conversationId: id(bugs),
+      triggerMessageId: asked.id,
+      state: "open",
+      createdAt: at(40 * MIN),
+      decidedAt: null,
+    }
+    this.requests.push(request)
+    say(bugs, atlas, "Asked Ali Al-Shaikh to use @atlas", 40 * MIN, { kind: "bot-request", ref: request.id })
+    this.inbox.push({
+      id: id("i_request"),
+      personId: id(ali),
+      kind: "bot-request",
+      actorId: id(omar),
+      conversationId: id(bugs),
+      messageId: null,
+      approvalId: null,
+      requestId: request.id,
+      groupId: id(team.id),
+      preview: "Omar Haddad asks to use @atlas",
+      createdAt: at(40 * MIN),
+      readAt: null,
+    })
+    this.grants.push({
+      botId: id(atlas),
+      subjectKind: "person",
+      subjectId: hussein,
+      subjectName: "Hussein Al-Hakim",
+      level: "trusted",
+      by: id(ali),
+      createdAt: at(3 * DAY),
+    })
+    for (const [n, who, name, where, ranOn, ago, mins] of [
+      [1, hussein, "Hussein Al-Hakim", "#releases", "owner", 3 * HOUR, 4],
+      [2, hassan, "Hassan Kareem", "a Chat", "asker", 6 * HOUR, 12],
+      [3, hussein, "Hussein Al-Hakim", "#general", "owner", DAY, 2],
+    ] as const)
+      this.activity.push({
+        turnId: id(`t_act${n}`),
+        botId: id(atlas),
+        personId: id(who),
+        personName: name,
+        where,
+        state: "done",
+        ranOn,
+        t3ThreadId: ranOn === "owner" ? id(`t3t_act${n}`) : null,
+        startedAt: at(ago),
+        endedAt: at(ago - mins * MIN),
+      })
 
     const mention = this.mainFlow(g).at(-1)!
     this.inbox.push({

@@ -2,6 +2,7 @@
 // Each action is a call that answers a store update, so a platform applies it the way it applies any other
 // (`update(s => apply(s))`). The server decides every rule; these only keep what it sent.
 import {
+  type Bot,
   CAPABILITY_BOT_RECIPES,
   type BotActivityItem,
   type BotGrant,
@@ -23,6 +24,7 @@ import {
 import { Effect } from "effect"
 import type { Call, ClientFailure } from "./NawahClient.ts"
 import type { Store } from "./store.ts"
+import { sameId } from "./live.ts"
 
 export type StoreUpdate = (store: Store) => Store
 
@@ -51,11 +53,61 @@ const replaceBy = <A>(list: ReadonlyArray<A>, next: A, same: (a: A) => boolean):
 const sameSubject = (kind: GrantSubjectKind, subjectId: string) => (g: BotGrant) =>
   g.subjectKind === kind && g.subjectId === subjectId
 
+// Pure appliers: what each action does to the store once its call answered. Apps whose updates carry data (the web's
+// messages, a Promise session) apply the answer with these.
+
+export const withGrants = (s: Store, botId: string, grants: ReadonlyArray<BotGrant>): Store => ({
+  ...s,
+  botGrants: { ...s.botGrants, [botId]: grants },
+})
+
+export const withGrant = (s: Store, grant: BotGrant): Store => ({
+  ...s,
+  botGrants: {
+    ...s.botGrants,
+    [grant.botId]: replaceBy(botGrantsOf(s, grant.botId), grant, sameSubject(grant.subjectKind, grant.subjectId)),
+  },
+})
+
+export const withoutGrant = (s: Store, botId: string, subjectKind: GrantSubjectKind, subjectId: string): Store => ({
+  ...s,
+  botGrants: {
+    ...s.botGrants,
+    [botId]: botGrantsOf(s, botId).filter((g) => !sameSubject(subjectKind, subjectId)(g)),
+  },
+})
+
+export const withRequests = (s: Store, requests: ReadonlyArray<BotRequest>): Store => ({ ...s, botRequests: requests })
+
+/** An answered request leaves the open list, and its Inbox item reads as read. */
+export const withAnswered = (s: Store, answered: BotRequest): Store => ({
+  ...s,
+  botRequests: s.botRequests.filter((r) => r.id !== answered.id),
+  inbox: s.inbox.map((i) =>
+    i.requestId === answered.id && i.readAt === null ? { ...i, readAt: answered.decidedAt ?? Date.now() } : i,
+  ),
+})
+
+/** A page of Activity: the first one (`more` false) replaces what was loaded, a later one is merged in. */
+export const withActivity = (s: Store, botId: string, page: ReadonlyArray<BotActivityItem>, more: boolean): Store => ({
+  ...s,
+  botActivity: { ...s.botActivity, [botId]: more ? mergeActivity(botActivityOf(s, botId), page) : page },
+})
+
+/** My runner for the Bot (null: none); removing it also forgets its live state. */
+export const withRunner = (s: Store, botId: string, runner: BotRunner | null): Store => {
+  if (runner) return { ...s, runners: { ...s.runners, [botId]: runner } }
+  const { [botId]: _gone, ...runnerStatus } = s.runnerStatus
+  return { ...s, runners: { ...s.runners, [botId]: null }, runnerStatus }
+}
+
 export const loadGrants = (call: Call, botId: BotId): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(call("bots.grants", { botId }), (grants): StoreUpdate => (s) => ({
-    ...s,
-    botGrants: { ...s.botGrants, [botId]: grants },
-  }))
+  Effect.map(
+    call("bots.grants", { botId }),
+    (grants): StoreUpdate =>
+      (s) =>
+        withGrants(s, botId, grants),
+  )
 
 export const setGrant = (
   call: Call,
@@ -64,13 +116,12 @@ export const setGrant = (
   subjectId: string,
   level: GrantLevel,
 ): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(call("bots.setGrant", { botId, subjectKind, subjectId, level }), (grant): StoreUpdate => (s) => ({
-    ...s,
-    botGrants: {
-      ...s.botGrants,
-      [botId]: replaceBy(botGrantsOf(s, botId), grant, sameSubject(subjectKind, subjectId)),
-    },
-  }))
+  Effect.map(
+    call("bots.setGrant", { botId, subjectKind, subjectId, level }),
+    (grant): StoreUpdate =>
+      (s) =>
+        withGrant(s, grant),
+  )
 
 export const removeGrant = (
   call: Call,
@@ -78,16 +129,18 @@ export const removeGrant = (
   subjectKind: GrantSubjectKind,
   subjectId: string,
 ): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(call("bots.removeGrant", { botId, subjectKind, subjectId }), (): StoreUpdate => (s) => ({
-    ...s,
-    botGrants: {
-      ...s.botGrants,
-      [botId]: botGrantsOf(s, botId).filter((g) => !sameSubject(subjectKind, subjectId)(g)),
-    },
-  }))
+  Effect.map(
+    call("bots.removeGrant", { botId, subjectKind, subjectId }),
+    (): StoreUpdate => (s) => withoutGrant(s, botId, subjectKind, subjectId),
+  )
 
 export const loadRequests = (call: Call): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(call("bots.requests", {}), (requests): StoreUpdate => (s) => ({ ...s, botRequests: requests }))
+  Effect.map(
+    call("bots.requests", {}),
+    (requests): StoreUpdate =>
+      (s) =>
+        withRequests(s, requests),
+  )
 
 /** Answers a request; it leaves the open list, and a person grant ("always") shows once grants are loaded again. */
 export const answerRequest = (
@@ -95,29 +148,32 @@ export const answerRequest = (
   requestId: BotRequestId,
   answer: RequestAnswer,
 ): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(call("bots.answerRequest", { requestId, answer }), (answered): StoreUpdate => (s) => ({
-    ...s,
-    botRequests: s.botRequests.filter((r) => r.id !== answered.id),
-    inbox: s.inbox.map((i) =>
-      i.requestId === answered.id && i.readAt === null ? { ...i, readAt: answered.decidedAt } : i,
-    ),
-  }))
+  Effect.map(
+    call("bots.answerRequest", { requestId, answer }),
+    (answered): StoreUpdate =>
+      (s) =>
+        withAnswered(s, answered),
+  )
 
 export const ACTIVITY_PAGE = 30
 
 /** The first page of the Bot's Activity (newest first). */
 export const loadActivity = (call: Call, botId: BotId): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(call("bots.activity", { botId, before: null, limit: ACTIVITY_PAGE }), (page): StoreUpdate => (s) => ({
-    ...s,
-    botActivity: { ...s.botActivity, [botId]: page },
-  }))
+  Effect.map(
+    call("bots.activity", { botId, before: null, limit: ACTIVITY_PAGE }),
+    (page): StoreUpdate =>
+      (s) =>
+        withActivity(s, botId, page, false),
+  )
 
 /** The page after the last item loaded: pass its `startedAt` as `before`. */
 export const loadMoreActivity = (call: Call, botId: BotId, before: number): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(call("bots.activity", { botId, before, limit: ACTIVITY_PAGE }), (page): StoreUpdate => (s) => ({
-    ...s,
-    botActivity: { ...s.botActivity, [botId]: mergeActivity(botActivityOf(s, botId), page) },
-  }))
+  Effect.map(
+    call("bots.activity", { botId, before, limit: ACTIVITY_PAGE }),
+    (page): StoreUpdate =>
+      (s) =>
+        withActivity(s, botId, page, true),
+  )
 
 const mergeActivity = (
   have: ReadonlyArray<BotActivityItem>,
@@ -151,10 +207,12 @@ export const recipeCapableConnectors = (store: Store): ReadonlyArray<Connector> 
   store.connectors.filter((c) => c.capabilities.includes(CAPABILITY_BOT_RECIPES))
 
 export const loadRunner = (call: Call, botId: BotId): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(call("bots.myRunner", { botId }), (runner): StoreUpdate => (s) => ({
-    ...s,
-    runners: { ...s.runners, [botId]: runner },
-  }))
+  Effect.map(
+    call("bots.myRunner", { botId }),
+    (runner): StoreUpdate =>
+      (s) =>
+        withRunner(s, botId, runner),
+  )
 
 export const setRunner = (
   call: Call,
@@ -168,16 +226,37 @@ export const setRunner = (
     readonly runtimeMode: RuntimeMode
   },
 ): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(call("bots.setRunner", input), (runner): StoreUpdate => (s) => ({
-    ...s,
-    runners: { ...s.runners, [input.botId]: runner },
-  }))
+  Effect.map(
+    call("bots.setRunner", input),
+    (runner): StoreUpdate =>
+      (s) =>
+        withRunner(s, input.botId, runner),
+  )
 
 export const removeRunner = (call: Call, botId: BotId): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(call("bots.removeRunner", { botId }), (): StoreUpdate => (s) => {
-    const { [botId]: _gone, ...runnerStatus } = s.runnerStatus
-    return { ...s, runners: { ...s.runners, [botId]: null }, runnerStatus }
-  })
+  Effect.map(call("bots.removeRunner", { botId }), (): StoreUpdate => (s) => withRunner(s, botId, null))
 
 /** "Set up @bot on your computer" notices carry this `ref`: the client shows a button that opens the runner card. */
 export const RUNNER_SETUP_REF = "runner-setup"
+
+// ---- For views: words and choices every platform shows the same way ------------------------------------
+
+/** A `bot-request` notice's state, read from the body the server keeps current ("Asked … to use @bot" while open). */
+export type RequestNoticeState = "open" | "allowed" | "declined" | "expired"
+export const requestNoticeState = (body: string): RequestNoticeState =>
+  body === "Allowed" ? "allowed" : body === "Declined" ? "declined" : body === "Request expired" ? "expired" : "open"
+
+/** Someone else's Bot whose owner lets it run on people's computers: "Run on my computer" may show. */
+export const mayRunOnMyComputer = (bot: Bot, meId: string | undefined): boolean =>
+  bot.runsOn !== "owner" && !sameId(bot.ownerId, meId)
+
+/** A Bot Chat may be opened: mine, or one whose owner lets others (the server still checks my level). */
+export const mayOpenBotChat = (bot: Bot, meId: string | undefined): boolean =>
+  sameId(bot.ownerId, meId) || bot.chatAccess !== "owner"
+
+/** How long an Activity turn took, in whole minutes (at least 1), or null while it runs. */
+export const activityMinutes = (item: BotActivityItem): number | null =>
+  item.endedAt === null ? null : Math.max(1, Math.round((item.endedAt - item.startedAt) / 60_000))
+
+/** The order the level pickers list levels in. */
+export const GRANT_LEVELS: ReadonlyArray<GrantLevel> = ["trusted", "user", "blocked"]
