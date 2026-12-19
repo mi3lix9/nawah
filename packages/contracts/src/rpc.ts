@@ -76,7 +76,7 @@ import {
 } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
 import { LocalId, MAX_POLL_OPTIONS, MediaTicket, NewContent } from "./content.ts"
-import { Message, MessageBody, MessageCaption, NewPost, ThreadCursor, ThreadSummary, ThreadTitle } from "./message.ts"
+import { Message, MessageBody, MessageCaption, NewPost, PinnedMessage, ThreadCursor, ThreadSummary, ThreadTitle } from "./message.ts"
 import {
   ContactName,
   CustomStatus,
@@ -506,6 +506,34 @@ export class NawahRpcs extends RpcGroup.make(
   /** Who has my message and since when; the author only (others get Forbidden). */
   rpc("messages.receipts", { messageId: MessageId }, Schema.Array(MessageReceipt)),
   rpc("messages.react", { messageId: MessageId, emoji: Emoji, on: Schema.Boolean }, Message),
+  /**
+   * Pins (`pinned`) or unpins a message in its own flow. `forEveryone` false pins it for me only, in a 1:1 Chat only
+   * (Invalid elsewhere). A pin for everyone posts a "pinned" Group notice in that flow; with `notify`, in a room, each
+   * other member who can see it also gets a "pin" Inbox item. Unpinning posts nothing. Forbidden without the right
+   * (see PinnedMessage); Invalid for a message that can't be pinned or past MAX_PINS. Pinning a pinned message again,
+   * or unpinning one that isn't, does nothing. Returns the flow's pins as `messages.pinned`; pushes PinsChanged.
+   */
+  rpc(
+    "messages.pin",
+    {
+      messageId: MessageId,
+      pinned: Schema.Boolean,
+      forEveryone: Schema.Boolean,
+      notify: Schema.Boolean,
+    },
+    Schema.Array(PinnedMessage),
+  ),
+  /** A flow's pins I can see (shared and my own), newest pin first. Participants only. */
+  rpc(
+    "messages.pinned",
+    { conversationId: ConversationId, threadRootId: Schema.NullOr(MessageId) },
+    Schema.Array(PinnedMessage),
+  ),
+  /**
+   * Unpins every pin in a flow that I may remove: all shared ones when I have the right to pin there, and my own
+   * "for me only" ones. Pushes PinsChanged.
+   */
+  rpc("messages.unpinAll", { conversationId: ConversationId, threadRootId: Schema.NullOr(MessageId) }, Schema.Void),
   rpc(
     "threads.list",
     { rootMessageId: MessageId, beforeSeq: BeforeSeq, limit: Limit },

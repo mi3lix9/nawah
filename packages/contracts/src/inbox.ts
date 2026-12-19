@@ -11,7 +11,8 @@ import {
   PersonId,
 } from "./ids.ts"
 
-export const InboxKind = Schema.Literals(["mention", "reply", "approval", "invite", "bot-request"])
+/** "pin": a message pinned with "Notify members" (`messageId` is the pinned message, `actorId` who pinned it). */
+export const InboxKind = Schema.Literals(["mention", "reply", "approval", "invite", "bot-request", "pin"])
 export type InboxKind = typeof InboxKind.Type
 
 export const InboxItem = Schema.Struct({

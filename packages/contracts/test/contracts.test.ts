@@ -26,6 +26,8 @@ import {
   Message,
   Room,
   RoomTagName,
+  GroupEvent,
+  PinnedMessage,
 } from "../src/index.ts"
 
 describe("contracts", () => {
@@ -321,5 +323,55 @@ describe("contracts", () => {
     expect(ok(" Bug")).toBe(false)
     expect(ok("")).toBe(false)
     expect(ok("x".repeat(21))).toBe(false)
+  })
+
+  it("decodes pins: a pinned message, the pinned notice, a pin Inbox item and PinsChanged", () => {
+    const message = {
+      id: "m_1",
+      conversationId: "c_1",
+      seq: 1,
+      authorId: "p_1",
+      kind: "text",
+      body: "Release checklist",
+      threadRootId: null,
+      alsoSentToRoom: false,
+      replyTo: null,
+      mentions: [],
+      reactions: [],
+      replyCount: 0,
+      lastReplyAt: null,
+      threadTitle: null,
+      threadClosedAt: null,
+      threadClosedBy: null,
+      botTurnId: null,
+      ref: null,
+      streaming: false,
+      createdAt: 1,
+      editedAt: null,
+      deletedAt: null,
+    }
+    const pin = Schema.decodeUnknownSync(PinnedMessage)({ message, pinnedAt: 2, pinnedBy: "p_2", onlyForMe: false })
+    expect(pin.message.body).toBe("Release checklist")
+    expect(
+      Schema.decodeUnknownSync(GroupEvent)({ type: "pinned", actor: "p_2", message: "m_1", excerpt: "Release checklist" }),
+    ).toMatchObject({ type: "pinned" })
+    expect(
+      Schema.decodeUnknownSync(InboxItem)({
+        id: "i_1",
+        personId: "p_1",
+        kind: "pin",
+        actorId: "p_2",
+        conversationId: "c_1",
+        messageId: "m_1",
+        approvalId: null,
+        groupId: null,
+        preview: "Release checklist",
+        createdAt: 1,
+        readAt: null,
+      }).kind,
+    ).toBe("pin")
+    expect(
+      Schema.decodeUnknownSync(LiveEvent)({ _tag: "PinsChanged", conversationId: "c_1", threadRootId: null }),
+    ).toMatchObject({ _tag: "PinsChanged" })
   })
 })

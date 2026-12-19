@@ -84,5 +84,10 @@ export const LiveEvent = Schema.Union([
   Schema.TaggedStruct("StoryRemoved", { storyId: StoryId, owner: StoryOwner }),
   /** My story settings changed (from another device). */
   Schema.TaggedStruct("StorySettingsChanged", { settings: StorySettings }),
+  /**
+   * The pins of one flow changed (pinned, unpinned, unpin all, or a pinned message deleted): fetch them again with
+   * `messages.pinned`. To every participant for a shared pin, to my own sessions for a "for me only" one.
+   */
+  Schema.TaggedStruct("PinsChanged", { conversationId: ConversationId, threadRootId: Schema.NullOr(MessageId) }),
 ])
 export type LiveEvent = typeof LiveEvent.Type
