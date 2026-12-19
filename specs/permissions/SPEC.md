@@ -306,3 +306,15 @@ Deny tests, on top of §13's:
 4. A Bot is created once and runs on other people's computers when the owner allows it. Its recipe is a soul and instructions, and templates are the starting point.
 5. On someone else's computer, that person approves the steps and the owner sees a summary. The model is the person's own, with the Bot's model used when their computer has it.
 6. Everything ships in one PR, on all three apps.
+
+## Security review fixes (2026-12-19)
+
+- **Inbox.** `bot-request` and `approval` items are kept for the owner (or decider) even when they aren't in the conversation (a guest summon, someone else's Bot Chat). They carry only the preview; following one doesn't open the conversation.
+- **Bot access.** Resolution order is in §C "Levels": blocks first, then grants only where the place isn't owner-only. "Always allow" on a request needs `useAccess` of `granted` or `members` to take effect.
+- **Privacy.** The Bot-owner exemption is `photo` only (§B).
+- **Roles.** Every role change (`create`, `update`, `delete`, `move`, `assign`) and `syncRoom` takes the Group's row lock before it reads the roles or what the actor holds. `roles.create` is refused for an actor whose top is `@everyone`, unless they are the owner or hold `Administrator`. Changing `@everyone` relabels members in one statement.
+- **Members.** Removing a Bot needs `ManageBots` as well as `RemoveMembers`. Editing a message in a room needs `SendMessages` (`SendInThreads` in a thread) there.
+- **Bot tools.** An admin tool is offered when the Bot holds the flag it needs (`ManageGroup`, `ManageRooms`, `RemoveMembers`, `BanMembers` or `ManageRoles`), not by its role label. On a turn someone other than the owner started, `roles.assign`, `roles.unassign`, `groups.removeMember`, `groups.ban` and `groups.unban` also need the asker to hold the flag and sit above the member and role, and a Bot's removal needs the asker's `ManageBots`.
+- **Failures.** A turn on a person's own computer posts only a generic reason to the room ("Failed: something went wrong.", "Couldn't start this turn: T3 didn't start the turn").
+- **Paging.** `bots.grants` is paged at 100 by `afterCreatedAt` and `afterSubjectId`; `bots.requests` and `approvals.pending` page by `before` (the last `createdAt`). All three cursors are optional, so an older client gets the first page.
+

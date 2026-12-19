@@ -422,23 +422,21 @@ export class GroupPermissions extends Context.Service<
       })
 
       const announce = Effect.fn("GroupPermissions.announce")(function* (syncs: ReadonlyArray<RoomSync>) {
-        const pairs = dedupe(
-          syncs.flatMap((s) =>
-            [...s.added, ...s.removed].filter((m) => m.startsWith("p_")).map((m) => `${m}|${s.groupId}`),
-          ),
-        )
+        // One query for each person, however many Groups moved for them.
+        const byPerson = new Map<string, Set<GroupId>>()
+        for (const s of syncs)
+          for (const m of [...s.added, ...s.removed])
+            if (m.startsWith("p_")) byPerson.set(m, (byPerson.get(m) ?? new Set()).add(s.groupId))
         yield* Effect.forEach(
-          pairs,
-          (pair) => {
-            const [person, groupId] = pair.split("|") as [string, string]
-            return conversations
-              .groupRow(asPerson(person), groupId as GroupId)
-              .pipe(
-                Effect.flatMap((row) =>
-                  row ? events.publish([asPerson(person)], { _tag: "HomeRowUpserted", row }) : Effect.void,
-                ),
-              )
-          },
+          byPerson,
+          ([person, groupIds]) =>
+            conversations.groupRows(asPerson(person), [...groupIds]).pipe(
+              Effect.flatMap((rows) =>
+                Effect.forEach(rows, (row) => events.publish([asPerson(person)], { _tag: "HomeRowUpserted", row }), {
+                  discard: true,
+                }),
+              ),
+            ),
           { discard: true },
         )
       })

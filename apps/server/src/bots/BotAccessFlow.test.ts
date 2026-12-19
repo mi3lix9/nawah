@@ -426,4 +426,48 @@ it.layer(TestApp, { timeout: 120_000 })("Bot access: who may start a turn", (it)
       expect(next[0]!.startedAt).toBeLessThan(page[0]!.startedAt)
     }),
   )
+
+  it.effect("bots.grants, bots.requests and approvals.pending page by cursor, and work without one", () =>
+    Effect.gen(function* () {
+      const w = yield* roomWorld()
+      const db = yield* sql
+      const owner = yield* as(w.owner.id)
+
+      // 120 grants: 100 in the first page, the rest after the last row's cursor.
+      yield* db`INSERT INTO bot_grants (bot_id, subject_kind, subject_id, level, "by", created_at)
+        SELECT ${w.bot.id}, 'person', 'p_g' || lpad(i::text, 4, '0'), 'user', ${w.owner.id}, i FROM generate_series(1, 120) AS i`
+      const first = yield* owner["bots.grants"]({ botId: w.bot.id })
+      expect(first).toHaveLength(100)
+      const last = first.at(-1)!
+      const rest = yield* owner["bots.grants"]({
+        botId: w.bot.id,
+        afterCreatedAt: last.createdAt,
+        afterSubjectId: last.subjectId,
+      })
+      expect(rest.map((g) => g.subjectId)).toEqual(
+        Array.from({ length: 20 }, (_, i) => `p_g${String(101 + i).padStart(4, "0")}`),
+      )
+
+      // Requests: three open ones, newest first; `before` skips what the last page showed.
+      const people = [w.ben, w.dan, yield* person("eve")]
+      for (const [i, p] of people.entries())
+        yield* db`INSERT INTO bot_requests (id, bot_id, person_id, conversation_id, trigger_message_id, state, created_at)
+                  VALUES (${`br_${i}`}, ${w.bot.id}, ${p.id}, ${w.cid}, 'm_x', 'open', ${Date.now() + i})`
+      const all = yield* owner["bots.requests"]({})
+      expect(all.map((r) => r.id)).toEqual(["br_2", "br_1", "br_0"])
+      expect((yield* owner["bots.requests"]({ before: all[1]!.createdAt })).map((r) => r.id)).toEqual(["br_0"])
+      expect(yield* owner["bots.requests"]({ before: null })).toHaveLength(3)
+
+      // Approvals: the same cursor.
+      const [turn] = yield* db<{ id: string }>`
+        INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, started_at, connector_id)
+        VALUES ('t_p', ${w.bot.id}, ${w.cid}, 'm_x', 'running', 1, ${w.connectorId}) RETURNING id`
+      for (let i = 0; i < 3; i++)
+        yield* db`INSERT INTO approvals (id, bot_id, turn_id, conversation_id, t3_request_id, tool, summary, state, created_at)
+                  VALUES (${`a_${i}`}, ${w.bot.id}, ${turn!.id}, ${w.cid}, ${`r${i}`}, 'bash', 's', 'pending', ${100 + i})`
+      const pending = yield* owner["approvals.pending"]({})
+      expect(pending.map((a) => a.id)).toEqual(["a_2", "a_1", "a_0"])
+      expect((yield* owner["approvals.pending"]({ before: pending[1]!.createdAt })).map((a) => a.id)).toEqual(["a_0"])
+    }),
+  )
 })

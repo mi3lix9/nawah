@@ -97,7 +97,8 @@ export class ApprovalService extends Context.Service<
     /** Only the one who answers it. */
     get(me: PersonId, approvalId: ApprovalId): Effect.Effect<Approval, NotFound | Forbidden>
     /** Pending approvals I answer: on the Bots I own (turns on my computer) and on my own computer for others' Bots. */
-    pending(me: PersonId): Effect.Effect<Array<Approval>>
+    /** At most 100, newest first; `before` is the last `createdAt` of the previous page. */
+    pending(me: PersonId, before?: number | null): Effect.Effect<Array<Approval>>
     /** `allowed` or `denied` (with the answers to a question), once: returns null when it was no longer pending. */
     settle(
       approvalId: ApprovalId,
@@ -164,11 +165,12 @@ export class ApprovalService extends Context.Service<
         return found.approval
       })
 
-      const pending = Effect.fn("ApprovalService.pending")(function* (me: PersonId) {
+      const pending = Effect.fn("ApprovalService.pending")(function* (me: PersonId, before: number | null = null) {
         const rows = yield* sql<ApprovalRow>`
           SELECT ${prefixed}
           FROM approvals a JOIN bots b ON b.id = a.bot_id JOIN bot_turns t ON t.id = a.turn_id
           WHERE COALESCE(t.runner_person_id, b.owner_id) = ${me} AND a.state = 'pending'
+            AND (${before}::float8 IS NULL OR a.created_at < ${before})
           ORDER BY a.created_at DESC, a.id DESC LIMIT 100`
         return rows.map(toApproval)
       }, Effect.orDie)

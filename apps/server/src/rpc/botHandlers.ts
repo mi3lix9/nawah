@@ -140,12 +140,13 @@ export const botHandlers = Effect.gen(function* () {
         .requireOwner(me, p.botId)
         .pipe(Effect.andThen(botClient(p.botId).Retire().pipe(dieCluster)), Effect.andThen(bots.remove(me, p.botId))),
     "bots.openChat": (p: { botId: BotId }) => bots.openChat(me, p.botId),
-    "bots.grants": (p: { botId: BotId }) => grants.list(me, p.botId),
+    "bots.grants": (p: { botId: BotId; afterCreatedAt?: number | null; afterSubjectId?: string | null }) =>
+      grants.list(me, p.botId, p.afterCreatedAt ?? null, p.afterSubjectId ?? null),
     "bots.setGrant": (p: { botId: BotId; subjectKind: GrantSubjectKind; subjectId: string; level: GrantLevel }) =>
       grants.set(me, p.botId, p.subjectKind, p.subjectId, p.level),
     "bots.removeGrant": (p: { botId: BotId; subjectKind: GrantSubjectKind; subjectId: string }) =>
       grants.remove(me, p.botId, p.subjectKind, p.subjectId),
-    "bots.requests": () => requests.list(me),
+    "bots.requests": (p: { before?: number | null } = {}) => requests.list(me, p.before ?? null),
     "bots.answerRequest": (p: { requestId: BotRequestId; answer: RequestAnswer }) =>
       Effect.gen(function* () {
         const answered = yield* requests.answer(me, p.requestId, p.answer)
@@ -191,7 +192,7 @@ export const botHandlers = Effect.gen(function* () {
       }),
 
     "approvals.get": (p: { approvalId: ApprovalId }) => approvals.get(me, p.approvalId),
-    "approvals.pending": () => approvals.pending(me),
+    "approvals.pending": (p: { before?: number | null } = {}) => approvals.pending(me, p.before ?? null),
     "approvals.decide": (p: { approvalId: ApprovalId; decision: ApprovalDecision }) =>
       Effect.gen(function* () {
         const found = yield* approvals.find(p.approvalId)

@@ -67,7 +67,8 @@ export class BotRequests extends Context.Service<
      */
     open(botId: BotId, personId: PersonId, place: RequestPlace): Effect.Effect<BotRequest | null>
     /** The owner's open requests on every Bot they own, newest first. */
-    list(me: PersonId): Effect.Effect<Array<BotRequest>>
+    /** At most 100, newest first; `before` is the last `createdAt` of the previous page. */
+    list(me: PersonId, before?: number | null): Effect.Effect<Array<BotRequest>>
     /** Owner only. Conflict when the request was answered already or has expired. */
     answer(
       me: PersonId,
@@ -163,12 +164,13 @@ export class BotRequests extends Context.Service<
         return toRequest({ ...row, personName: asker?.displayName ?? null })
       })
 
-      const list = Effect.fn("BotRequests.list")(function* (me: PersonId) {
+      const list = Effect.fn("BotRequests.list")(function* (me: PersonId, before: number | null = null) {
         const mine = yield* sql<{ id: string }>`SELECT id FROM bots WHERE owner_id = ${me}`.pipe(Effect.orDie)
         if (mine.length === 0) return []
         yield* expireStale(mine.map((b) => b.id))
         const rows = yield* sql<RequestRow>`
           ${SELECT} WHERE r.state = 'open' AND r.bot_id IN ${sql.in(mine.map((b) => b.id))}
+            AND (${before}::float8 IS NULL OR r.created_at < ${before})
           ORDER BY r.created_at DESC, r.id DESC LIMIT 100`.pipe(Effect.orDie)
         return rows.map(toRequest)
       })
