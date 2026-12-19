@@ -39,6 +39,12 @@ export const BOT_ENDPOINTS = {
   "groups.updateRoom": "Change a room's name, topic or icon (owner or admin).",
   "groups.createInvite": "Make an invite link code for a Group (any member).",
   "groups.removeMember": "Remove a member from a Group (owner or admin).",
+  "groups.ban":
+    "Remove a member from a Group and refuse their return (needs BanMembers; their top role must be below yours).",
+  "groups.unban": "Lift a ban (needs BanMembers).",
+  "roles.list": "The roles of a Group you are in, @everyone first, with their permissions.",
+  "roles.assign": "Give a member a role below your highest one, holding only permissions you hold (needs ManageRoles).",
+  "roles.unassign": "Take a role below your highest one from a member (needs ManageRoles).",
 } as const satisfies Record<string, string>
 
 export type BotEndpoint = keyof typeof BOT_ENDPOINTS
@@ -57,6 +63,11 @@ export const GROUP_ENDPOINTS: Partial<Record<BotEndpoint, "member" | "admin">> =
   "groups.createRoom": "admin",
   "groups.updateRoom": "admin",
   "groups.removeMember": "admin",
+  "groups.ban": "admin",
+  "groups.unban": "admin",
+  "roles.list": "member",
+  "roles.assign": "admin",
+  "roles.unassign": "admin",
 }
 
 /** MCP tool names allow `[a-zA-Z0-9_-]` only: `messages.send` → `messages_send`. */

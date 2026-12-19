@@ -18,7 +18,16 @@ import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
-import { groupBits, NO_OVERWRITES, roleLabel, roomBits, topOf, type Overwrites, type RoleGrant } from "./resolve.ts"
+import {
+  groupBits,
+  NO_OVERWRITES,
+  roleLabel,
+  roomBits,
+  topOf,
+  type Overwrite,
+  type Overwrites,
+  type RoleGrant,
+} from "./resolve.ts"
 
 /** Where a permission is asked: the Group itself, or one room (its Section's and its own overwrites count). */
 export type PermissionScope =
@@ -165,12 +174,45 @@ export class GroupPermissions extends Context.Service<
         return { ownerId: rows[0]!.ownerId, isMember: rows[0]!.isMember, roles } satisfies Loaded
       })
 
-      /**
-       * The Section's and the room's overwrites, for each room asked. Part A (`0025_room_overwrites`) reads
-       * `group_overwrites` here, in one query for all the rooms; until the table exists nothing is overwritten.
-       */
-      const overwritesFor = (_groupId: string, rooms: ReadonlyArray<{ id: string; sectionId: string | null }>) =>
-        Effect.succeed(new Map<string, Overwrites>(rooms.map((r) => [r.id, NO_OVERWRITES])))
+      /** The Section's and the room's overwrites, for each room asked, from one query over the Group's `group_overwrites`. */
+      const overwritesFor = Effect.fnUntraced(function* (
+        groupId: string,
+        rooms: ReadonlyArray<{ id: string; sectionId: string | null }>,
+      ) {
+        const rows = yield* sql<{
+          scopeKind: string
+          scopeId: string
+          targetKind: string
+          targetId: string
+          allow: string
+          deny: string
+        }>`
+          SELECT scope_kind, scope_id, target_kind, target_id, allow::text AS allow, deny::text AS deny
+          FROM group_overwrites WHERE group_id = ${groupId}`.pipe(Effect.orDie)
+        const byScope = new Map<string, Array<Overwrite>>()
+        for (const r of rows) {
+          const key = `${r.scopeKind}:${r.scopeId}`
+          const list = byScope.get(key) ?? []
+          list.push({
+            targetKind: r.targetKind as "role" | "member",
+            targetId: r.targetId,
+            allow: BigInt(r.allow),
+            deny: BigInt(r.deny),
+          })
+          byScope.set(key, list)
+        }
+        return new Map<string, Overwrites>(
+          rooms.map((r) => [
+            r.id,
+            rows.length === 0
+              ? NO_OVERWRITES
+              : {
+                  section: r.sectionId === null ? [] : (byScope.get(`section:${r.sectionId}`) ?? []),
+                  room: byScope.get(`room:${r.id}`) ?? [],
+                },
+          ]),
+        )
+      })
 
       const groupBitsOf = (loaded: Loaded, memberId: string) =>
         loaded.isMember ? groupBits({ isOwner: loaded.ownerId === memberId, roles: loaded.roles }) : 0n

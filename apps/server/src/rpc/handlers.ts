@@ -6,7 +6,10 @@ import { dieCluster } from "../cluster.ts"
 import { Conversation } from "../conversations/Conversation.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
+import { BanService } from "../groups/BanService.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { OverwriteService } from "../groups/OverwriteService.ts"
+import { RoleService } from "../groups/RoleService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { MessageService } from "../messages/MessageService.ts"
@@ -28,6 +31,9 @@ export const handlers = Effect.gen(function* () {
   const people = yield* PeopleService
   const photos = yield* AccountPhotos
   const groups = yield* GroupService
+  const roles = yield* RoleService
+  const overwrites = yield* OverwriteService
+  const bans = yield* BanService
   const conversations = yield* ConversationService
   const messages = yield* MessageService
   const threads = yield* ThreadService
@@ -80,8 +86,8 @@ export const handlers = Effect.gen(function* () {
     "groups.createSection": ({ groupId, name }) => groups.createSection(me, groupId, name),
     "groups.updateSection": ({ sectionId, name }) => groups.updateSection(me, sectionId, name),
     "groups.deleteSection": ({ sectionId }) => groups.deleteSection(me, sectionId),
-    "groups.createRoom": ({ groupId, name, sectionId, topic, icon }) =>
-      groups.createRoom(me, groupId, name, sectionId, topic, icon ?? null),
+    "groups.createRoom": ({ groupId, name, sectionId, topic, icon, private: priv }) =>
+      groups.createRoom(me, groupId, name, sectionId, topic, icon ?? null, priv ?? null),
     "groups.updateRoom": ({ roomId, name, topic, icon }) => groups.updateRoom(me, roomId, name, topic, icon),
     "groups.moveRoom": ({ roomId, sectionId, position }) => groups.moveRoom(me, roomId, sectionId, position),
     "groups.deleteRoom": ({ roomId }) => groups.deleteRoom(me, roomId),
@@ -92,6 +98,20 @@ export const handlers = Effect.gen(function* () {
     "groups.addBot": ({ groupId, botId }) => groups.addBot(me, groupId, botId),
     "groups.removeMember": ({ groupId, memberId }) => groups.removeMember(me, groupId, memberId),
     "groups.leave": ({ groupId }) => groups.leave(me, groupId),
+    "groups.ban": ({ groupId, memberId, reason }) => bans.ban(me, groupId, memberId, reason),
+    "groups.unban": ({ groupId, memberId }) => bans.unban(me, groupId, memberId),
+    "groups.bans": ({ groupId, before, limit }) => bans.list(me, groupId, before, limit),
+    "groups.transferOwnership": ({ groupId, personId }) => roles.transferOwnership(me, groupId, personId),
+
+    "roles.list": ({ groupId }) => roles.list(me, groupId),
+    "roles.create": ({ groupId, ...fields }) => roles.create(me, groupId, fields),
+    "roles.update": ({ roleId, ...patch }) => roles.update(me, roleId, patch),
+    "roles.delete": ({ roleId }) => roles.remove(me, roleId),
+    "roles.move": ({ roleId, position }) => roles.move(me, roleId, position),
+    "roles.assign": ({ groupId, memberId, roleId }) => roles.assign(me, groupId, memberId, roleId, true),
+    "roles.unassign": ({ groupId, memberId, roleId }) => roles.assign(me, groupId, memberId, roleId, false),
+    "overwrites.get": ({ scope }) => overwrites.get(me, scope),
+    "overwrites.set": ({ scope, target, allow, deny }) => overwrites.set(me, scope, target, allow, deny),
 
     "conversations.get": ({ conversationId }) => conversations.get(me, conversationId),
     "chats.open": ({ personId }) => conversations.openChat(me, personId),

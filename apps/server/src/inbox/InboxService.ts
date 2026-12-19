@@ -69,7 +69,21 @@ export class InboxService extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
 
-      const create = Effect.fn("InboxService.create")(function* (items: ReadonlyArray<NewInboxItem>) {
+      const create = Effect.fn("InboxService.create")(function* (all: ReadonlyArray<NewInboxItem>) {
+        // Nothing about a conversation reaches someone who can't see it (a private room they lost, or never had).
+        const inConversations = all.filter((i) => i.conversationId)
+        const seen =
+          inConversations.length === 0
+            ? new Set<string>()
+            : new Set(
+                (yield* sql<{ memberId: string; conversationId: string }>`
+                  SELECT member_id, conversation_id FROM participants
+                  WHERE ${sql.in("conversation_id", [...new Set(inConversations.map((i) => i.conversationId!))])}
+                    AND ${sql.in("member_id", [...new Set(inConversations.map((i) => i.personId))])}`).map(
+                  (r) => `${r.memberId}|${r.conversationId}`,
+                ),
+              )
+        const items = all.filter((i) => !i.conversationId || seen.has(`${i.personId}|${i.conversationId}`))
         if (items.length === 0) return []
         const t = yield* now
         const rows = items.map((i) => ({
@@ -93,6 +107,8 @@ export class InboxService extends Context.Service<
         const rows = yield* sql<InboxRow>`
           SELECT ${sql.unsafe(COLUMNS)} FROM inbox_items
           WHERE person_id = ${me} AND (${before}::float8 IS NULL OR created_at < ${before})
+            AND (conversation_id IS NULL OR EXISTS (
+              SELECT 1 FROM participants p WHERE p.conversation_id = inbox_items.conversation_id AND p.member_id = inbox_items.person_id))
           ORDER BY created_at DESC, id DESC LIMIT ${Math.min(limit, 100)}`
         return rows.map(toItem)
       }, Effect.orDie)

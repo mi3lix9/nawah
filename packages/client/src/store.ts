@@ -8,14 +8,17 @@ import {
   ConversationMembers,
   CustomStatus,
   Group,
+  GroupBan,
   GroupMember,
   HomeRow,
   MyPermissions,
   InboxItem,
+  Overwrite,
   Message,
   PersonWithStatus,
   Presence,
   Receipt,
+  Role,
   RoomWithUnread,
   Section,
   T3Model,
@@ -88,6 +91,12 @@ export const Store = Schema.Struct({
   projects: Schema.Record(Schema.String, Schema.Array(T3Project)),
   /** connectorId → the models its T3 offers. */
   models: Schema.Record(Schema.String, Schema.Array(T3Model)),
+  /** groupId → its roles, `@everyone` first then by position. From `roles.list`, when the Roles tab opens. */
+  roles: Schema.Record(Schema.String, Schema.Array(Role)),
+  /** `overwriteKey(scope)` → the overwrites of that Section or room. From `overwrites.get`. */
+  overwrites: Schema.Record(Schema.String, Schema.Array(Overwrite)),
+  /** groupId → its bans, newest first, as many pages as were loaded. From `groups.bans`. */
+  bans: Schema.Record(Schema.String, Schema.Array(GroupBan)),
 })
 export type Store = typeof Store.Type
 
@@ -114,6 +123,9 @@ export const emptyStore: Store = {
   rules: {},
   projects: {},
   models: {},
+  roles: {},
+  overwrites: {},
+  bans: {},
 }
 
 /** Insert or replace by id, keeping seq order. Replacing keeps one copy, so a resend or a stream never duplicates. */

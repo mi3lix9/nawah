@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { GroupId, RoleId } from "./ids.ts"
+import { GroupId, MemberId, Millis, RoleId } from "./ids.ts"
 
 // Permissions (specs/permissions/SPEC.md). Sections below belong to one part of that work each, so the parts
 // append to their own section and never touch another's.
@@ -112,6 +112,51 @@ export const Role = Schema.Struct({
   everyone: Schema.Boolean,
 })
 export type Role = typeof Role.Type
+
+// ---- A · Group roles, overwrites and bans ---------------------------------------------------------------
+
+export const RoleName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32))
+/** A theme accent key. */
+export const RoleColor = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32))
+
+/** A Group has at most this many roles (`@everyone` included). */
+export const MAX_ROLES = 100
+
+/** What an overwrite sits on: a Section or a room (`id` is its `SectionId` or `RoomId`). */
+export const OverwriteScope = Schema.Struct({ kind: Schema.Literals(["section", "room"]), id: Schema.String })
+export type OverwriteScope = typeof OverwriteScope.Type
+
+/** Who an overwrite is for: a role (its `RoleId`) or one member (their `MemberId`). */
+export const OverwriteTarget = Schema.Struct({ kind: Schema.Literals(["role", "member"]), id: Schema.String })
+export type OverwriteTarget = typeof OverwriteTarget.Type
+
+/** One row of a Section's or room's Permissions tab. `allow` and `deny` hold room flags only; a flag in neither is inherited. */
+export const Overwrite = Schema.Struct({
+  scope: OverwriteScope,
+  target: OverwriteTarget,
+  allow: PermissionSet,
+  deny: PermissionSet,
+})
+export type Overwrite = typeof Overwrite.Type
+
+export const GroupBan = Schema.Struct({
+  groupId: GroupId,
+  memberId: MemberId,
+  /** Who banned them. */
+  by: MemberId,
+  reason: Schema.NullOr(Schema.String),
+  createdAt: Millis,
+})
+export type GroupBan = typeof GroupBan.Type
+
+export const BanReason = Schema.String.check(Schema.isMaxLength(200))
+
+/** A new room that only these see (besides people who hold `Administrator`, and the person making it). */
+export const PrivateRoom = Schema.Struct({
+  roleIds: Schema.Array(RoleId).check(Schema.isMaxLength(MAX_ROLES)),
+  memberIds: Schema.Array(MemberId).check(Schema.isMaxLength(100)),
+})
+export type PrivateRoom = typeof PrivateRoom.Type
 
 // ---- B · Privacy ---------------------------------------------------------------------------------------
 

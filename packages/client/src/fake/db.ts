@@ -1,9 +1,7 @@
 // In-memory Nawah server for `?fake=1`. Plain mutable state plus timers that
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
-  EVERYONE_DEFAULT,
   findMentionTokens,
-  PERMISSIONS,
   type Answers,
   RECEIPT_TIMES_MS,
   type Approval,
@@ -50,6 +48,7 @@ import {
   type TurnStep,
 } from "@nawah/contracts"
 import { messageText } from "../html.ts"
+import { FakeRoleBook } from "./roleBook.ts"
 
 /** Branded ids are strings at runtime; the fake builds them freely. */
 const id = <T>(s: string | null) => s as T
@@ -130,6 +129,8 @@ export class FakeDb {
   private readonly marks = new Map<string, Array<TodoMark>>()
   /** Group and person photos, by id. */
   readonly photos = new Map<string, GroupPhoto>()
+  /** Roles, overwrites and bans of every Group (SPEC permissions §A). */
+  readonly roleBook: FakeRoleBook = new FakeRoleBook(this)
   /** My signed-in sessions; the first is this browser. */
   sessions: Array<SessionInfo> = []
   password = "password"
@@ -159,7 +160,7 @@ export class FakeDb {
     return () => this.listeners.delete(f)
   }
 
-  private emit(e: LiveEvent) {
+  emit(e: LiveEvent) {
     if (e._tag === "MessageUpserted") e = { ...e, message: this.read(e.message) }
     for (const f of this.listeners) f(e)
   }
@@ -1092,17 +1093,22 @@ export class FakeDb {
     if (!group) throw new FakeError("NotFound", "group")
     const me = this.members.find((m) => m.groupId === groupId && m.memberId === this.meId)
     if (!me) throw new FakeError("Forbidden", "You are not in this Group")
-    // What the server's engine answers with no roles beyond Admin and no overwrites: owner and admins everything, members the defaults.
-    const myPermissions = me.role === "member" ? [...EVERYONE_DEFAULT] : [...PERMISSIONS]
+    const book = this.roleBook
+    const myPermissions = book.groupPermissions(groupId, this.meId)
     return {
       group,
       sections: [...this.sections.values()]
         .filter((s) => s.groupId === groupId)
         .sort((a, b) => a.position - b.position),
+      // A room I can't view isn't listed.
       rooms: [...this.rooms.values()]
-        .filter((r) => r.groupId === groupId)
+        .filter((r) => r.groupId === groupId && this.participants.get(r.conversationId)?.has(this.meId))
         .sort((a, b) => a.position - b.position)
-        .map((room) => ({ room, ...this.unreadOf(room.conversationId), myPermissions })),
+        .map((room) => ({
+          room,
+          ...this.unreadOf(room.conversationId),
+          myPermissions: book.roomPermissions(room, this.meId),
+        })),
       members: this.members.filter((m) => m.groupId === groupId),
       me,
       myPermissions,
@@ -1574,6 +1580,7 @@ export class FakeDb {
   join(code: string) {
     const { group } = this.previewInvite(code)
     const invite = this.invites.get(code)!
+    if (this.roleBook.isBanned(group.id, this.meId)) throw new FakeError("Forbidden", "You're banned from this Group")
     this.invites.set(code, { ...invite, uses: invite.uses + 1 })
     if (!this.members.some((m) => m.groupId === group.id && m.memberId === this.meId)) {
       this.members.push({
@@ -1620,6 +1627,15 @@ export class FakeDb {
     if (target.role === "owner") throw new FakeError("Invalid", "The owner can't be removed")
     if (target.role === "admin" && mine.role !== "owner")
       throw new FakeError("Forbidden", "Only the owner can remove an admin")
+    if (!(this.roleBook.top(groupId, this.meId) > this.roleBook.top(groupId, memberId)))
+      throw new FakeError("Forbidden", "You can only remove members whose highest role is below yours")
+    this.removeMemberUnchecked(groupId, memberId)
+  }
+
+  /** Takes the member out of the Group (rooms included) and tells people; the caller checked the rights. */
+  removeMemberUnchecked(groupId: string, memberId: string) {
+    const at = this.members.findIndex((m) => m.groupId === groupId && m.memberId === memberId)
+    const target = this.members[at]!
     this.members.splice(at, 1)
     for (const r of this.rooms.values())
       if (r.groupId === groupId) this.participants.get(r.conversationId)!.delete(memberId)

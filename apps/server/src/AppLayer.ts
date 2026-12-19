@@ -14,7 +14,11 @@ import { ConversationService } from "./conversations/ConversationService.ts"
 import { ReceiptPruner } from "./conversations/ReceiptPruner.ts"
 import { ClusterSql } from "./db/Db.ts"
 import { LiveEvents } from "./events/LiveEvents.ts"
+import { BanService } from "./groups/BanService.ts"
+import { GroupEvents } from "./groups/GroupEvents.ts"
 import { GroupService } from "./groups/GroupService.ts"
+import { OverwriteService } from "./groups/OverwriteService.ts"
+import { RoleService } from "./groups/RoleService.ts"
 import { PhotoStore } from "./groups/PhotoStore.ts"
 import { MediaService } from "./media/MediaService.ts"
 import { MediaStore } from "./media/MediaStore.ts"
@@ -68,7 +72,10 @@ export const makeAppLayer = <E, R>(
     ApprovalService.layer,
   )
   const services = Layer.mergeAll(
-    GroupService.layer,
+    // A ban removes the member through `GroupService`.
+    BanService.layer.pipe(Layer.provideMerge(GroupService.layer)),
+    RoleService.layer,
+    OverwriteService.layer,
     MessageService.layer,
     ThreadService.layer,
     AccountPhotos.layer,
@@ -77,6 +84,7 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(MediaService.layer),
     Layer.provideMerge(BotService.layer),
     Layer.provideMerge(ConnectorService.layer),
+    Layer.provideMerge(GroupEvents.layer),
     // Reads the Group's roles; announces room changes through the conversations.
     Layer.provideMerge(GroupPermissions.layer),
     Layer.provideMerge(ConversationService.layer),

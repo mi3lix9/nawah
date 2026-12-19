@@ -45,6 +45,7 @@ import {
   MemberId,
   MessageId,
   PersonId,
+  RoleId,
   RoomId,
   SectionId,
   SessionId,
@@ -56,6 +57,19 @@ import { LocalId, MAX_POLL_OPTIONS, MediaTicket, NewContent } from "./content.ts
 import { Message, MessageCaption, ThreadCursor, ThreadSummary, ThreadTitle } from "./message.ts"
 import { CustomStatus, DisplayName, Handle, Person, PersonWithStatus, SessionInfo, Status } from "./person.ts"
 import { Photo } from "./photo.ts"
+import {
+  BanReason,
+  GroupBan,
+  MAX_ROLES,
+  Overwrite,
+  OverwriteScope,
+  OverwriteTarget,
+  PermissionSet,
+  PrivateRoom,
+  Role,
+  RoleColor,
+  RoleName,
+} from "./permissions.ts"
 
 const Limit = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
 /** One browser tab or app instance; bounded so a client can't grow the presence table. */
@@ -149,6 +163,8 @@ export class NawahRpcs extends RpcGroup.make(
       topic: Schema.NullOr(RoomTopic),
       /** Optional, so apps from before icons still create rooms (no icon). */
       icon: Schema.optionalKey(Schema.NullOr(RoomIcon)),
+      /** Only these see the room (and anyone with `Administrator`); needs `ManageRooms`. Left out: everyone in the Group. */
+      private: Schema.optionalKey(Schema.NullOr(PrivateRoom)),
     },
     Room,
   ),
@@ -180,6 +196,78 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("groups.addBot", { groupId: GroupId, botId: BotId }, GroupMember),
   rpc("groups.removeMember", { groupId: GroupId, memberId: MemberId }, Schema.Void),
   rpc("groups.leave", { groupId: GroupId }, Schema.Void),
+  /**
+   * Removes the member and refuses their invites from now on (Forbidden "You're banned from this Group"). Needs
+   * `BanMembers`, and the target's top role must be below mine; the owner can't be banned. Pushes MemberChanged.
+   */
+  rpc("groups.ban", { groupId: GroupId, memberId: MemberId, reason: Schema.NullOr(BanReason) }, Schema.Void),
+  /** Needs `BanMembers`. NotFound when they aren't banned. */
+  rpc("groups.unban", { groupId: GroupId, memberId: MemberId }, Schema.Void),
+  /** The Group's bans, newest first (needs `BanMembers`). `before` is the last `createdAt` of the previous page. */
+  rpc("groups.bans", { groupId: GroupId, before: Schema.NullOr(Schema.Number), limit: Limit }, Schema.Array(GroupBan)),
+  /** Owner only; to a person in the Group. I become a regular member (my roles stay). Pushes GroupChanged. */
+  rpc("groups.transferOwnership", { groupId: GroupId, personId: PersonId }, Group),
+
+  // roles and overwrites (Discord-style; see SPEC permissions §A)
+  /** Every role of the Group, `@everyone` first, then by position. Members only. */
+  rpc("roles.list", { groupId: GroupId }, Schema.Array(Role)),
+  /** Needs `ManageRoles`. Lands at position 1 (just above `@everyone`); it may hold only flags I hold. */
+  rpc(
+    "roles.create",
+    {
+      groupId: GroupId,
+      name: RoleName,
+      color: Schema.NullOr(RoleColor),
+      permissions: PermissionSet,
+      mentionable: Schema.Boolean,
+      hoist: Schema.Boolean,
+    },
+    Role,
+  ),
+  /**
+   * Needs `ManageRoles`, and the role strictly below my top role (the owner: any). A field left out stays.
+   * `@everyone` can't be renamed; I may only add flags I hold. Pushes GroupChanged to everyone.
+   */
+  rpc(
+    "roles.update",
+    {
+      roleId: RoleId,
+      name: Schema.optionalKey(RoleName),
+      color: Schema.optionalKey(Schema.NullOr(RoleColor)),
+      permissions: Schema.optionalKey(PermissionSet),
+      mentionable: Schema.optionalKey(Schema.Boolean),
+      hoist: Schema.optionalKey(Schema.Boolean),
+    },
+    Role,
+  ),
+  /** Needs `ManageRoles`; a role strictly below my top role; not `@everyone`. Its members lose it. */
+  rpc("roles.delete", { roleId: RoleId }, Schema.Void),
+  /**
+   * Puts the role at `position` (1 or more, below my top role); the roles in between shift. Answers every role of
+   * the Group again. Not `@everyone`.
+   */
+  rpc(
+    "roles.move",
+    {
+      roleId: RoleId,
+      position: Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: MAX_ROLES })),
+    },
+    Schema.Array(Role),
+  ),
+  /** Needs `ManageRoles` (and `ManageBots` for a Bot); a role below my top role holding only flags I hold. Pushes MemberChanged. */
+  rpc("roles.assign", { groupId: GroupId, memberId: MemberId, roleId: RoleId }, GroupMember),
+  rpc("roles.unassign", { groupId: GroupId, memberId: MemberId, roleId: RoleId }, GroupMember),
+  /** A Section's or room's overwrites (needs `ManageRoles`). */
+  rpc("overwrites.get", { scope: OverwriteScope }, Schema.Array(Overwrite)),
+  /**
+   * Sets `allow` and `deny` (room flags only) for one target; both empty removes the overwrite. Needs `ManageRoles`; I
+   * may only allow flags I hold, and a role or member target must be below my top role. Answers the scope's overwrites.
+   */
+  rpc(
+    "overwrites.set",
+    { scope: OverwriteScope, target: OverwriteTarget, allow: PermissionSet, deny: PermissionSet },
+    Schema.Array(Overwrite),
+  ),
 
   // conversations
   rpc(

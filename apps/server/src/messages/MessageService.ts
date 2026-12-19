@@ -1,4 +1,5 @@
 import {
+  findGroupMentionTokens,
   findMentionTokens,
   type LocalId as LocalIdSchema,
   Forbidden,
@@ -217,6 +218,59 @@ export class MessageService extends Context.Service<
         })
       })
 
+      /**
+       * The people `@everyone`, `@room` (online ones) and `@<role name>` notify: participants of the room, never the
+       * author or a Bot. `@everyone` and `@room` need `MentionEveryone`; a role needs to be mentionable or the same flag.
+       * These start no Bot turn: they are never in a message's `mentions`.
+       */
+      const resolveGroupMentions = Effect.fnUntraced(function* (
+        conversationId: ConversationId,
+        roomId: string,
+        authorId: string,
+        body: string,
+        canEveryone: boolean,
+      ) {
+        if (!body.includes("@")) return [] as Array<string>
+        const roles = yield* sql<{ id: string; name: string; mentionable: boolean }>`
+          SELECT r.id, r.name, r.mentionable FROM group_roles r
+          WHERE r.group_id = (SELECT group_id FROM rooms WHERE id = ${roomId}) AND NOT r.everyone`
+        const tokens = findGroupMentionTokens(
+          body,
+          roles.map((r) => r.name),
+        )
+        if (tokens.length === 0) return []
+        const out = new Set<string>()
+        const people = (rows: ReadonlyArray<{ memberId: string }>) => {
+          for (const r of rows) out.add(r.memberId)
+        }
+        if (canEveryone && tokens.some((t) => t.kind === "everyone"))
+          people(
+            yield* sql<{ memberId: string }>`
+            SELECT member_id FROM participants WHERE conversation_id = ${conversationId} AND member_id LIKE 'p\\_%'`,
+          )
+        else if (canEveryone && tokens.some((t) => t.kind === "room"))
+          people(
+            yield* sql<{ memberId: string }>`
+            SELECT p.member_id FROM participants p JOIN person_status ps ON ps.person_id = p.member_id
+            WHERE p.conversation_id = ${conversationId} AND p.member_id LIKE 'p\\_%' AND ps.presence <> 'offline'`,
+          )
+        const named = new Set(tokens.flatMap((t) => (t.kind === "role" ? [t.roleName!.toLowerCase()] : [])))
+        const wanted = roles.filter((r) => named.has(r.name.toLowerCase()) && (r.mentionable || canEveryone))
+        if (wanted.length > 0)
+          people(
+            yield* sql<{ memberId: string }>`
+            SELECT DISTINCT p.member_id FROM participants p
+            JOIN group_member_roles mr ON mr.member_id = p.member_id
+            WHERE p.conversation_id = ${conversationId} AND p.member_id LIKE 'p\\_%'
+              AND ${sql.in(
+                "mr.role_id",
+                wanted.map((r) => r.id),
+              )}`,
+          )
+        out.delete(authorId)
+        return [...out]
+      })
+
       const publishMessage = Effect.fnUntraced(function* (conversationId: ConversationId, message: Message) {
         yield* publishTo(sql, events, yield* conversations.participantPersons(conversationId), message)
       })
@@ -378,6 +432,20 @@ export class MessageService extends Context.Service<
                       input.body,
                       perms === null || perms.includes("UseBots"),
                     )
+              const groupMentioned =
+                perms !== null &&
+                ctx?.conversation.roomId &&
+                input.kind !== "bot-html" &&
+                !input.forwarded &&
+                (input.kind ?? "text") === "text"
+                  ? yield* resolveGroupMentions(
+                      input.conversationId,
+                      ctx.conversation.roomId,
+                      input.authorId,
+                      input.body,
+                      perms.includes("MentionEveryone"),
+                    )
+                  : []
               const id = newId("m") as MessageId
               const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, mentions,
@@ -395,6 +463,7 @@ export class MessageService extends Context.Service<
                 // A mention, or a reply quoting my message, puts the "@" marker on me.
                 const mentioned = dedupe([
                   ...mentions.map((m) => m.memberId),
+                  ...groupMentioned,
                   ...(quotedAuthor ? [quotedAuthor] : []),
                 ]).filter((m) => m !== input.authorId)
                 if (mentioned.length > 0)
@@ -432,7 +501,7 @@ export class MessageService extends Context.Service<
                 0,
                 140,
               )
-              const items: Array<NewInboxItem> = dedupe(mentions.map((m) => m.memberId))
+              const items: Array<NewInboxItem> = dedupe([...mentions.map((m) => m.memberId), ...groupMentioned])
                 .filter((m) => m.startsWith("p_") && m !== input.authorId)
                 .map((m) => ({
                   personId: asPerson(m),
