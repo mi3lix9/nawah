@@ -169,14 +169,24 @@ export const emptyAuth: AuthForm = {
 }
 
 /** Group settings tabs; Members is the default. */
-export const GroupTab = Schema.Literals(["members", "rooms"])
+export const GroupTab = Schema.Literals(["general", "members", "roles", "bans", "invites", "rooms"])
 export type GroupTab = typeof GroupTab.Type
 
 export const Sheet = UiSchema.TaggedEnum({
   /** One place to add people (an invite link) and Bots. */
   AddMembers: { groupId: Schema.String, invite: Schema.NullOr(Invite) },
   /** `icon` and `sectionId` are "" for none. */
-  AddRoom: { groupId: Schema.String, name: Schema.String, sectionId: Schema.String, icon: Schema.String },
+  AddRoom: {
+    groupId: Schema.String,
+    name: Schema.String,
+    sectionId: Schema.String,
+    icon: Schema.String,
+    /** The "Private" switch, who may see it (role and member ids), and its picker menu. */
+    private: Schema.optionalKey(Schema.Boolean),
+    roleIds: Schema.optionalKey(Schema.Array(Schema.String)),
+    memberIds: Schema.optionalKey(Schema.Array(Schema.String)),
+    privateMenu: Schema.optionalKey(Schema.Boolean),
+  },
   /** Owner and admins edit a room's name, topic, icon and section. "" is none. `fromGroup`: Back returns to Group settings. */
   RoomSettings: {
     fromGroup: Schema.Boolean,
@@ -186,6 +196,11 @@ export const Sheet = UiSchema.TaggedEnum({
     topic: Schema.String,
     icon: Schema.String,
     sectionId: Schema.String,
+    /** The Permissions tab (with ManageRoles): open, the picked target ("role:id" / "member:id"), its add menu, and targets added here. */
+    perms: Schema.optionalKey(Schema.Boolean),
+    target: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    targetMenu: Schema.optionalKey(Schema.Boolean),
+    extraTargets: Schema.optionalKey(Schema.Array(Schema.String)),
   },
   /** Delete a room and its messages, after a confirm. */
   DeleteRoom: { groupId: Schema.String, roomId: Schema.String, name: Schema.String },
@@ -197,6 +212,11 @@ export const Sheet = UiSchema.TaggedEnum({
     groupId: Schema.String,
     sectionId: Schema.NullOr(Schema.String),
     name: Schema.String,
+    /** The Permissions tab (with ManageRoles): open, the picked target ("role:id" / "member:id"), its add menu, and targets added here. */
+    perms: Schema.optionalKey(Schema.Boolean),
+    target: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    targetMenu: Schema.optionalKey(Schema.Boolean),
+    extraTargets: Schema.optionalKey(Schema.Array(Schema.String)),
   },
   /** Photo, name, rooms and members. Owner and admins edit; `error` is the server's answer, shown inline. */
   GroupSettings: {
@@ -206,7 +226,7 @@ export const Sheet = UiSchema.TaggedEnum({
     error: Schema.NullOr(Schema.String),
     /** The open tab (Members when absent) and the member search. */
     // "settings" is a retired tab kept so an old value still parses; it shows Members.
-    tab: Schema.optionalKey(Schema.Literals(["members", "rooms", "settings"])),
+    tab: Schema.optionalKey(Schema.Literals(["general", "members", "roles", "bans", "invites", "rooms", "settings"])),
     query: Schema.optionalKey(Schema.String),
     /** The name is an input in the header. */
     renaming: Schema.optionalKey(Schema.Boolean),
@@ -217,6 +237,29 @@ export const Sheet = UiSchema.TaggedEnum({
     roomEdit: Schema.optionalKey(
       Schema.NullOr(Schema.Struct({ roomId: Schema.String, name: Schema.String, topic: Schema.String })),
     ),
+    /** Roles: the open role's page and its name draft; the members menu on it; a role being dragged. */
+    role: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    roleName: Schema.optionalKey(Schema.String),
+    roleMenu: Schema.optionalKey(Schema.Boolean),
+    drag: Schema.optionalKey(
+      Schema.NullOr(Schema.Struct({ roleId: Schema.String, startY: Schema.Number, dy: Schema.Number })),
+    ),
+    /** Members: the member whose … menu is open. */
+    memberMenu: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    /** A confirm on screen: ban a member, delete a role, or transfer ownership. */
+    confirm: Schema.optionalKey(
+      Schema.NullOr(
+        Schema.Struct({
+          kind: Schema.Literals(["ban", "deleteRole", "transfer"]),
+          id: Schema.String,
+          name: Schema.String,
+        }),
+      ),
+    ),
+    /** General: the person picked as the new owner. Bans: another page may follow. Invites: the link's code. */
+    owner: Schema.optionalKey(Schema.String),
+    moreBans: Schema.optionalKey(Schema.Boolean),
+    invite: Schema.optionalKey(Schema.NullOr(Schema.String)),
   },
   BotSettings: {
     botId: Schema.String,

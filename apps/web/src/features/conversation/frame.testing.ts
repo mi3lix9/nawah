@@ -2,6 +2,7 @@
 import type { BotWithStatus, Message as ChatMessage, PersonWithStatus, Presence } from "@nawah/contracts"
 import { initialModel, type Model } from "../../app/model.ts"
 import { AppRoute } from "../../app/route.ts"
+import { permitted } from "../../app/permissions.testing.ts"
 
 export const props = {
   sessionId: "s1",
@@ -82,7 +83,7 @@ export const inRoom = (
     store: {
       ...m.store,
       me: ali,
-      groups: {
+      groups: permitted({
         g1: {
           group: { id: "g1", name: "Team", ownerId: "p_ali", photoUpdatedAt: null, createdAt: 0 },
           sections: [],
@@ -124,7 +125,7 @@ export const inRoom = (
           ],
           me: { groupId: "g1", memberId: "p_ali", role: "owner", joinedAt: 0 },
         } as never,
-      },
+      }),
       conversations: {
         c1: {
           conversation: { id: "c1", kind: "room", roomId: "r1", groupId: "g1", botId: null, createdAt: 0 },

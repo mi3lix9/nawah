@@ -1129,3 +1129,168 @@ export const RevealMessage = Command.make(
       return Message.Ignored()
     }),
 )
+
+// ---- roles, bans, overwrites (SPEC permissions §A) --------------------------------
+
+export const LoadRoles = Command.make("LoadRoles", { args: { groupId: Id } }, ({ groupId }) =>
+  orFailed(call("roles.list", { groupId: groupId as never }), (roles) => Message.LoadedRoles({ groupId, roles })),
+)
+
+export const CreateRole = Command.make("CreateRole", { args: { groupId: Id, name: Schema.String } }, (a) =>
+  orFailed(
+    call("roles.create", {
+      groupId: a.groupId as never,
+      name: a.name,
+      color: null,
+      permissions: [],
+      mentionable: false,
+      hoist: false,
+    }),
+    (role) => Message.UpsertedRole({ role, open: true }),
+  ),
+)
+
+/** Fields left out stay; a failure reloads the roles so an optimistic change goes back. */
+export const UpdateRole = Command.make(
+  "UpdateRole",
+  {
+    args: {
+      groupId: Id,
+      roleId: Id,
+      name: Schema.optionalKey(Schema.String),
+      color: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      permissions: Schema.optionalKey(Schema.Array(Schema.String)),
+      mentionable: Schema.optionalKey(Schema.Boolean),
+      hoist: Schema.optionalKey(Schema.Boolean),
+    },
+  },
+  ({ groupId, roleId, ...patch }) =>
+    call("roles.update", { roleId: roleId as never, ...patch }).pipe(
+      Effect.map((role) => Message.UpsertedRole({ role, open: false })),
+      Effect.catch((e) =>
+        call("roles.list", { groupId: groupId as never }).pipe(
+          Effect.match({
+            onSuccess: () => Message.Failed({ reason: describeFailure(e) }),
+            onFailure: () => Message.Failed({ reason: describeFailure(e) }),
+          }),
+        ),
+      ),
+    ),
+)
+
+export const MoveRole = Command.make("MoveRole", { args: { groupId: Id, roleId: Id, position: Schema.Number } }, (a) =>
+  orFailed(call("roles.move", { roleId: a.roleId as never, position: a.position }), (roles) =>
+    Message.LoadedRoles({ groupId: a.groupId, roles }),
+  ),
+)
+
+export const DeleteRole = Command.make("DeleteRole", { args: { groupId: Id, roleId: Id } }, (a) =>
+  orFailed(call("roles.delete", { roleId: a.roleId as never }), () => Message.DeletedRole(a)),
+)
+
+export const GiveRole = Command.make(
+  "GiveRole",
+  { args: { groupId: Id, memberId: Id, roleId: Id, on: Schema.Boolean } },
+  (a) =>
+    orFailed(
+      call(a.on ? "roles.assign" : "roles.unassign", {
+        groupId: a.groupId as never,
+        memberId: a.memberId as never,
+        roleId: a.roleId as never,
+      }),
+      (member) => Message.UpdatedMember({ member }),
+    ),
+)
+
+export const BANS_PAGE = 50
+
+export const LoadBans = Command.make("LoadBans", { args: { groupId: Id, before: Schema.NullOr(Schema.Number) } }, (a) =>
+  orFailed(call("groups.bans", { groupId: a.groupId as never, before: a.before, limit: BANS_PAGE }), (bans) =>
+    Message.LoadedBans({ groupId: a.groupId, bans, more: a.before !== null, full: bans.length === BANS_PAGE }),
+  ),
+)
+
+export const Ban = Command.make("Ban", { args: { groupId: Id, memberId: Id } }, (a) =>
+  orFailed(call("groups.ban", { groupId: a.groupId as never, memberId: a.memberId as never, reason: null }), () =>
+    Message.Banned({ groupId: a.groupId }),
+  ),
+)
+
+export const Unban = Command.make("Unban", { args: { groupId: Id, memberId: Id } }, (a) =>
+  orFailed(call("groups.unban", { groupId: a.groupId as never, memberId: a.memberId as never }), () =>
+    Message.Unbanned(a),
+  ),
+)
+
+export const TransferOwnership = Command.make("TransferOwnership", { args: { groupId: Id, personId: Id } }, (a) =>
+  orFailed(call("groups.transferOwnership", { groupId: a.groupId as never, personId: a.personId as never }), () =>
+    Message.Transferred({ groupId: a.groupId }),
+  ),
+)
+
+const Scope = Schema.Struct({ kind: Schema.Literals(["section", "room"]), id: Id })
+
+export const LoadOverwrites = Command.make("LoadOverwrites", { args: { scope: Scope } }, ({ scope }) =>
+  orFailed(call("overwrites.get", { scope }), (list) => Message.LoadedOverwrites({ ...scope, list })),
+)
+
+export const SetOverwrite = Command.make(
+  "SetOverwrite",
+  {
+    args: {
+      scope: Scope,
+      target: Schema.Struct({ kind: Schema.Literals(["role", "member"]), id: Id }),
+      allow: Schema.Array(Schema.String),
+      deny: Schema.Array(Schema.String),
+    },
+  },
+  (a) =>
+    call("overwrites.set", a).pipe(
+      Effect.map((list) => Message.LoadedOverwrites({ ...a.scope, list })),
+      // The answer of a failed set is the list as the server has it, so the control goes back.
+      Effect.catch((e) =>
+        call("overwrites.get", { scope: a.scope }).pipe(
+          Effect.match({
+            onSuccess: () => Message.Failed({ reason: describeFailure(e) }),
+            onFailure: () => Message.Failed({ reason: describeFailure(e) }),
+          }),
+        ),
+      ),
+    ),
+)
+
+/** The Invites tab's link: a week, no use limit (like Add people). */
+export const CreateTabInvite = Command.make("CreateTabInvite", { args: { groupId: Id } }, ({ groupId }) =>
+  orFailed(
+    call("groups.createInvite", { groupId: groupId as never, expiresInMs: 7 * 86_400_000, maxUses: null }),
+    (invite) => Message.GotTabInvite({ groupId, code: invite.code }),
+  ),
+)
+
+/** Add room with "Private" on: only the picked roles and members see it. */
+export const CreatePrivateRoom = Command.make(
+  "CreatePrivateRoom",
+  {
+    args: {
+      groupId: Id,
+      name: Schema.String,
+      sectionId: Schema.NullOr(Id),
+      icon: Schema.NullOr(Schema.String),
+      roleIds: Schema.Array(Id),
+      memberIds: Schema.Array(Id),
+    },
+  },
+  (a) =>
+    orFailed(
+      call("groups.createRoom", {
+        groupId: a.groupId as never,
+        name: a.name,
+        sectionId: a.sectionId as never,
+        topic: null,
+        icon: a.icon,
+        private: { roleIds: a.roleIds as never, memberIds: a.memberIds as never },
+      }),
+      (room) => Message.CreatedRoom({ room }),
+      Busy.createRoom,
+    ),
+)

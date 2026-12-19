@@ -8,6 +8,10 @@ import {
   ConnectorLink,
   ConversationMembers,
   Group,
+  GroupBan,
+  GroupMember,
+  Overwrite,
+  Role,
   GuestAccess,
   HomeRow,
   InboxItem,
@@ -483,6 +487,56 @@ const ContentMessages = {
   ToggledZoom: {},
 }
 
+/** Roles, bans, overwrites and private rooms (SPEC permissions §A). */
+const RoleMessages = {
+  LoadedRoles: { groupId: Schema.String, roles: Schema.Array(Role) },
+  UpsertedRole: { role: Role, open: Schema.Boolean },
+  DeletedRole: { groupId: Schema.String, roleId: Schema.String },
+  UpdatedMember: { member: GroupMember },
+  LoadedBans: { groupId: Schema.String, bans: Schema.Array(GroupBan), more: Schema.Boolean, full: Schema.Boolean },
+  Banned: { groupId: Schema.String },
+  Unbanned: { groupId: Schema.String, memberId: Schema.String },
+  Transferred: { groupId: Schema.String },
+  LoadedOverwrites: { kind: Schema.String, id: Schema.String, list: Schema.Array(Overwrite) },
+  GotTabInvite: { groupId: Schema.String, code: Schema.String },
+  // Roles tab and role page
+  ClickedRole: { roleId: Schema.NullOr(Schema.String) },
+  ClickedNewRole: {},
+  ChangedRoleName: { value: Schema.String },
+  SubmittedRoleName: {},
+  ClickedRoleColor: { color: Schema.NullOr(Schema.String) },
+  ToggledRoleOption: { option: Schema.Literals(["hoist", "mentionable"]), on: Schema.Boolean },
+  ToggledRoleFlag: { flag: Schema.String, on: Schema.Boolean },
+  ToggledRoleMenu: {},
+  ClickedGiveRole: { memberId: Schema.String, roleId: Schema.String, on: Schema.Boolean },
+  PressedRoleHandle: { roleId: Schema.String, y: Schema.Number },
+  DraggedRole: { y: Schema.Number },
+  DroppedRole: {},
+  SteppedRole: { roleId: Schema.String, by: Schema.Number },
+  // Members, Bans, General
+  ToggledMemberMenu: { memberId: Schema.NullOr(Schema.String) },
+  ClickedRemoveFromGroup: { memberId: Schema.String, name: Schema.String },
+  ClickedConfirm: { kind: Schema.Literals(["ban", "deleteRole", "transfer"]), id: Schema.String, name: Schema.String },
+  CancelledConfirm: {},
+  ConfirmedConfirm: {},
+  ClickedUnban: { memberId: Schema.String },
+  ClickedMoreBans: {},
+  PickedOwner: { personId: Schema.String },
+  // Room and Section Permissions, Add room's Private
+  SelectedScopeTab: { perms: Schema.Boolean },
+  PickedTarget: { target: Schema.String },
+  ToggledTargetMenu: {},
+  AddedTarget: { target: Schema.String },
+  ClickedOverwrite: {
+    target: Schema.String,
+    flag: Schema.String,
+    state: Schema.Literals(["allow", "inherit", "deny"]),
+  },
+  ToggledPrivateRoom: { on: Schema.Boolean },
+  ToggledPrivateMenu: {},
+  PickedPrivate: { target: Schema.String, on: Schema.Boolean },
+}
+
 const JoinMessages = {
   LoadedInvite: { preview: InvitePreview },
   FailedInvite: { reason: Schema.String },
@@ -500,6 +554,7 @@ export const Message = UiSchema.TaggedEnum({
   ...NewMessages,
   ...JoinMessages,
   ...ContentMessages,
+  ...RoleMessages,
 })
 export type Message = typeof Message.Type
 
