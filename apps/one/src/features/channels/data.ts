@@ -1,0 +1,158 @@
+// Channels: loading one, and what its screens do (join, leave, mute, where it shows, topics). The rules are the
+// server's; these only call it and keep the store in step until its live events arrive.
+import {
+  applyChannel,
+  applyFeedPage,
+  channelById,
+  channelRowById,
+  feedKey,
+  muteUntil,
+  type MuteFor,
+  removeChannel,
+  type Store,
+  upsertChannel,
+} from "@nawah/client"
+import type { Channel, ChannelRow, ChannelShowIn, FeedPrefs, Message } from "@nawah/contracts"
+import { useEffect, useState } from "react"
+import { openSheet } from "../../app/ui.ts"
+import { t } from "../../i18n.ts"
+import type { Session } from "../../session/session.ts"
+import { useSession, useSessionState } from "../../session/provider.tsx"
+import { useToast } from "../../ui/index.ts"
+
+/** The channel (mine, a peek, or a linked Group's), loading it with `channels.get` the first time. */
+export const useChannel = (
+  channelId: string,
+): { row: ChannelRow | null; channel: Channel | null; missing: boolean } => {
+  const session = useSession()
+  const { store } = useSessionState()
+  const [missing, setMissing] = useState(false)
+  const row = channelRowById(store, channelId)
+  useEffect(() => {
+    setMissing(false)
+    let live = true
+    session.call("channels.get", { channelId: channelId as never }).then(
+      (r) => live && session.update((s) => upsertChannel(s, r)),
+      () => live && !channelById(session.getState().store, channelId) && setMissing(true),
+    )
+    return () => {
+      live = false
+    }
+  }, [session, channelId])
+  return { row, channel: row?.channel ?? channelById(store, channelId), missing }
+}
+
+/** One page of the Feed (`source`), the first or the next. Answers how many arrived. */
+export const loadFeed = (
+  session: Session,
+  source: { folderId: string | null; channelId: string | null },
+  more: boolean,
+  limit = 40,
+) => {
+  const key = feedKey(source)
+  const last = more ? session.getState().store.feed[key]?.at(-1) : undefined
+  return session
+    .call("feed.posts", {
+      folderId: source.folderId as never,
+      channelId: source.channelId as never,
+      before: last ? { createdAt: last.createdAt, id: last.id } : null,
+      limit,
+    })
+    .then((page) => {
+      session.update((s) => applyFeedPage(s, key, page, !more))
+      return page.length
+    })
+}
+
+/** The channel's settings changed on the server: every copy of it follows. */
+const putChannel = (session: Session) => (c: Channel) => session.update((s) => applyChannel(s, c))
+
+export const useChannelActions = () => {
+  const session = useSession()
+  const toast = useToast()
+  const fail = (e: Error) => {
+    toast(e.message)
+    throw e
+  }
+  const row = (r: ChannelRow) => (session.update((s) => upsertChannel(s, r)), r)
+  return {
+    /** Join: asks "Show it in" first when Settings › Feed says so, else uses the default. */
+    startJoin: (channelId: string, code: string | null = null) => {
+      const prefs = session.getState().store.feedPrefs
+      if (prefs.askOnJoin) return openSheet({ _tag: "ShowIn", channelId, join: true, code })
+      void session
+        .call("channels.join", {
+          channelId: code ? null : (channelId as never),
+          code,
+          showIn: prefs.defaultShowIn,
+          topics: null,
+        })
+        .then(row)
+        .then(() => toast(t("channel.joined")))
+        .catch(fail)
+    },
+    join: (channelId: string, code: string | null, showIn: ChannelShowIn, topics: ReadonlyArray<string> | null) =>
+      session
+        .call("channels.join", { channelId: code ? null : (channelId as never), code, showIn, topics })
+        .then(row)
+        .catch(fail),
+    setMembership: (channelId: string, showIn: ChannelShowIn, topics: ReadonlyArray<string> | null) =>
+      session
+        .call("channels.setMembership", { channelId: channelId as never, showIn, topics })
+        .then(row)
+        .catch(fail),
+    leave: (channelId: string) =>
+      session
+        .call("channels.leave", { channelId: channelId as never })
+        .then(() => session.update((s) => removeChannel(s, channelId)))
+        .catch(fail),
+    mute: (channelId: string, choice: MuteFor | null) => {
+      const until = choice === null ? null : muteUntil(choice, Date.now())
+      session.update((s) => {
+        const r = s.channels[channelId]
+        return r?.membership ? upsertChannel(s, { ...r, membership: { ...r.membership, mutedUntil: until } }) : s
+      })
+      return session.call("channels.mute", { channelId: channelId as never, until }).catch(fail)
+    },
+    setTopics: (channelId: string, topics: Channel["topics"]) =>
+      session
+        .call("channels.setTopics", { channelId: channelId as never, topics })
+        .then(putChannel(session))
+        .catch(fail),
+    setPostTopic: (messageId: string, topicId: string | null) =>
+      session.call("channels.setPostTopic", { messageId: messageId as never, topicId }).catch(fail),
+    update: (
+      c: Channel,
+      patch: Partial<Pick<Channel, "name" | "handle" | "about" | "visibility" | "signPosts" | "comments">>,
+    ) => {
+      const next = { ...c, ...patch }
+      return session
+        .call("channels.update", {
+          channelId: c.id,
+          name: next.name,
+          handle: next.visibility === "public" ? next.handle : null,
+          about: next.about,
+          visibility: next.visibility,
+          signPosts: next.signPosts,
+          comments: next.comments,
+        })
+        .then(putChannel(session))
+        .catch(fail)
+    },
+    setPrefs: (prefs: FeedPrefs) => {
+      session.update((s) => ({ ...s, feedPrefs: prefs }))
+      return session.call("feed.setPrefs", { prefs }).catch(fail)
+    },
+  }
+}
+
+/** The newest post of a channel's main flow, as loaded (for the composer's topic default and the like). */
+export const postsOf = (store: Store, conversationId: string): ReadonlyArray<Message> =>
+  (store.messages[conversationId] ?? []).filter((m) => m.channelId !== null && m.threadRootId === null)
+
+/** "2,418 subscribers". */
+export const subscribersLabel = (c: Channel) => t("channel.subscribers", { count: c.subscriberCount })
+
+/** Compact counts for views: 950, 1.9K, 18K. */
+export const compact = (n: number) =>
+  n < 1000 ? String(n) : n < 10_000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}K` : `${Math.round(n / 1000)}K`
