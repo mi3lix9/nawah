@@ -264,3 +264,17 @@ export const groupMentionCandidates = (
     if (!role.everyone && (all || role.mentionable)) out.push({ kind: "role", name: role.name, role })
   return out.filter((c) => c.name.toLowerCase().startsWith(q))
 }
+
+/**
+ * A member's name from what the store already holds (any loaded conversation's members), for rows about someone who
+ * may no longer be in the Group, like a ban. Null when nothing loaded names them.
+ */
+export const knownName = (store: Store, memberId: string): string | null => {
+  for (const c of Object.values(store.conversations)) {
+    const p = c.members.people.find((x) => x.person.id === memberId)
+    if (p) return p.person.displayName
+    const b = c.members.bots.find((x) => x.bot.id === memberId)
+    if (b) return b.bot.displayName
+  }
+  return null
+}

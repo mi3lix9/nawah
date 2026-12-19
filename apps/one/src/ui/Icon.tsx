@@ -30,6 +30,10 @@ const local = {
     "M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z",
   ],
   locate: [circle(12, 12, 3), "M12 2v3", "M12 19v3", "M2 12h3", "M19 12h3", circle(12, 12, 7)],
+  // Roles and permissions: a drag handle, Inherit's dash, Ban's circle.
+  grip: [circle(9, 6, 1), circle(15, 6, 1), circle(9, 12, 1), circle(15, 12, 1), circle(9, 18, 1), circle(15, 18, 1)],
+  minus: ["M5 12h14"],
+  ban: [circle(12, 12, 10), "m4.9 4.9 14.2 14.2"],
 } as const
 const LOCAL_FILLED = new Set<string>(["play", "pause"])
 

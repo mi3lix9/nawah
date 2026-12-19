@@ -11,6 +11,8 @@ import { Button, Icon, Select, useToast } from "../../ui/index.ts"
 import { BotAvatar, usePhotoByKey } from "../shell/avatars.tsx"
 import { reloadGroup } from "./data.ts"
 import { RoomIconPicker } from "./header.tsx"
+import { ScopeTabs } from "./roles/PermissionsTab.tsx"
+import { noPrivate, PrivatePicker } from "./roles/PrivatePicker.tsx"
 import { appOrigin } from "./origin.ts"
 import { SettingsGroup, SettingsRow } from "../settings/parts.tsx"
 
@@ -155,8 +157,11 @@ const onSubmit = (f: () => void) => (e: { preventDefault: () => void }) => {
 export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
   const session = useSession()
   const toast = useToast()
+  const { store } = useSessionState()
   const [form, setForm] = useState({ name: "", icon: "", sectionId: "" })
+  const [priv, setPriv] = useState(noPrivate)
   const [busy, setBusy] = useState(false)
+  const view = store.groups[s.groupId]
   const submit = () => {
     if (!isRoomName(form.name) || busy) return
     setBusy(true)
@@ -167,6 +172,7 @@ export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
         sectionId: (form.sectionId || null) as never,
         topic: null,
         icon: form.icon || null,
+        ...(priv.on ? { private: { roleIds: priv.roleIds as never, memberIds: priv.memberIds as never } } : {}),
       })
       .then(
         (room) => {
@@ -191,6 +197,7 @@ export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
       </label>
       <RoomIconPicker value={form.icon} pick={(icon) => setForm({ ...form, icon })} />
       <SectionSelect groupId={s.groupId} value={form.sectionId} pick={(sectionId) => setForm({ ...form, sectionId })} />
+      {view ? <PrivatePicker view={view} value={priv} onChange={setPriv} /> : null}
       <Button type="submit" variant="primary" disabled={form.name === "" || busy}>
         {t("group.addRoom")}
       </Button>
@@ -199,6 +206,15 @@ export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
 }
 
 export const RoomSettings = ({ s }: { s: Of<"RoomSettings"> }) => {
+  const { store } = useSessionState()
+  return (
+    <ScopeTabs view={store.groups[s.groupId]} scope={{ kind: "room", id: s.roomId }}>
+      <RoomForm s={s} />
+    </ScopeTabs>
+  )
+}
+
+const RoomForm = ({ s }: { s: Of<"RoomSettings"> }) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
@@ -383,6 +399,17 @@ export const ConfirmRevoke = ({ s }: { s: Of<"ConfirmRevoke"> }) => {
 }
 
 export const SectionSettings = ({ s }: { s: Of<"SectionSettings"> }) => {
+  const { store } = useSessionState()
+  return s.sectionId === null ? (
+    <SectionForm s={s} />
+  ) : (
+    <ScopeTabs view={store.groups[s.groupId]} scope={{ kind: "section", id: s.sectionId }}>
+      <SectionForm s={s} />
+    </ScopeTabs>
+  )
+}
+
+const SectionForm = ({ s }: { s: Of<"SectionSettings"> }) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()

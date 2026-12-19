@@ -7,6 +7,7 @@ import {
   canActOn,
   groupMentionCandidates,
   hoistedBlocks,
+  knownName,
   overwriteState,
   ROLE_FLAG_GROUPS,
   roleHex,
@@ -151,6 +152,20 @@ describe("as a plain member", () => {
         groupMentionCandidates(setRoles(store, id, roles), id, room, "").map((c) => c.name),
         ["Admin"],
       )
+    }),
+  )
+})
+
+describe("knownName", () => {
+  it.effect("finds a name in any loaded conversation's members, else null", () =>
+    Effect.sync(() => {
+      const db = new FakeDb(() => T0)
+      const groupId = owned().id
+      const view = db.conversationInfo(db.groupInfo(groupId).rooms[0]!.room.conversationId)
+      const someone = view.members.people[0]!.person
+      const store = { ...emptyStore, conversations: { c: view } } as never as Store
+      assert.strictEqual(knownName(store, someone.id), someone.displayName)
+      assert.isNull(knownName(store, "p_nobody"))
     }),
   )
 })
