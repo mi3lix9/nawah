@@ -1,3 +1,4 @@
+import { BOT_AGENT_DEFAULTS } from "@nawah/contracts"
 import type {
   BotId,
   ChatAccess,
@@ -55,6 +56,8 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>) =
       WHERE ${sql.in("b.id", dedupe(ids))} ORDER BY a.handle`
     return rows.map((r): BotWithStatus => ({
       bot: {
+        // TODO(bot-platform): read these from the bots table once migration 0037 adds the columns.
+        ...BOT_AGENT_DEFAULTS,
         id: r.id as BotId,
         ownerId: r.ownerId as PersonId,
         handle: r.handle,

@@ -1,3 +1,4 @@
+import { MESSAGE_AGENT_DEFAULTS } from "@nawah/contracts"
 import {
   GROUP_EVENT_REF,
   REPLY_EXCERPT,
@@ -145,6 +146,8 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       )}`)
       pins.set(p.messageId, p)
     const wired = rows.map((r): Message => ({
+      // TODO(bot-platform): read these from the messages table once migration 0037 adds the columns.
+      ...MESSAGE_AGENT_DEFAULTS,
       id: r.id as MessageId,
       conversationId: r.conversationId as ConversationId,
       seq: r.seq,

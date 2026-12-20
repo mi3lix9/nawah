@@ -1,4 +1,10 @@
-import { type ChannelRow, DEFAULT_FEED_PREFS, type Folder, type Message } from "@nawah/contracts"
+import {
+  type ChannelRow,
+  DEFAULT_FEED_PREFS,
+  type Folder,
+  MESSAGE_AGENT_DEFAULTS,
+  type Message,
+} from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import {
   applyFeedPage,
@@ -25,6 +31,7 @@ let n = 0
 const post = (channelId: string, over: Partial<Message> = {}): Message => {
   n += 1
   return {
+    ...MESSAGE_AGENT_DEFAULTS,
     id: `m_${String(n).padStart(4, "0")}` as Message["id"],
     conversationId: `c_${channelId}` as Message["conversationId"],
     seq: n,

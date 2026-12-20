@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect"
+import { MessageAgentFields } from "./agents.ts"
 import { Content } from "./content.ts"
 import { LinkPreview } from "./link.ts"
 import { MAX_POST_TAGS } from "./group.ts"
@@ -113,6 +114,8 @@ export const Message = Schema.Struct({
    */
   pinnedAt: Schema.NullOr(Millis).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   pinnedBy: Schema.NullOr(MemberId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** Visibility, Connections, team handoffs, automations, Thread owner (specs/bot-platform/SPEC.md). */
+  ...MessageAgentFields,
 })
 export type Message = typeof Message.Type
 

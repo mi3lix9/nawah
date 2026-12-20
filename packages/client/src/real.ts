@@ -2,7 +2,7 @@
 // opened with a one-use ticket. A fresh ticket is fetched for every (re)connect.
 import { ticketCache, uploadMedia } from "./media.ts"
 import { tClient } from "./messages.ts"
-import { ApiError, NawahRpcs, SessionResponse, TicketResponse, Unauthenticated } from "@nawah/contracts"
+import { AgentRpcs, ApiError, NawahRpcs, SessionResponse, TicketResponse, Unauthenticated } from "@nawah/contracts"
 import {
   Deferred,
   Duration,
@@ -111,7 +111,7 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             ]),
           )
           const ctx = yield* Layer.buildWithScope(protocol, scope)
-          const rpc = yield* RpcClient.make(NawahRpcs, { flatten: true }).pipe(
+          const rpc = yield* RpcClient.make(NawahRpcs.merge(AgentRpcs), { flatten: true }).pipe(
             Effect.provideContext(ctx),
             Scope.provide(scope),
           )

@@ -467,6 +467,14 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return store.inbox.some((i) => i.id === event.item.id) ? store : { ...store, inbox: [event.item, ...store.inbox] }
     case "FoldersChanged":
       return { ...store, folders: event.state }
+    // Proactive Bots: the automations, team-run and connection stores are kept by their own screens for now.
+    case "AutomationUpserted":
+    case "AutomationRemoved":
+    case "AutomationRunUpserted":
+    case "TeamRunUpserted":
+    case "ConnectionUpserted":
+    case "ConnectionRemoved":
+      return store
     case "StatusRulesChanged":
       return { ...store, statusRules: event.state }
     case "ChannelUpserted":

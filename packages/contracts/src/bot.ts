@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect"
+import { BotAgentFields } from "./agents.ts"
 import {
   ApprovalId,
   ApprovalRuleId,
@@ -206,6 +207,8 @@ export const Bot = Schema.Struct({
   /** When the photo last changed, null without one. Also the cache key for `accounts.photo`. */
   photoUpdatedAt: Schema.NullOr(Millis),
   createdAt: Millis,
+  /** Proactivity, teams and gates (specs/bot-platform/SPEC.md); all default for older servers. */
+  ...BotAgentFields,
 })
 export type Bot = typeof Bot.Type
 

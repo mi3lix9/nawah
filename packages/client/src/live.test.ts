@@ -1,4 +1,4 @@
-import type { Approval, Message } from "@nawah/contracts"
+import { type Approval, MESSAGE_AGENT_DEFAULTS, type Message } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
 import { FakeDb } from "./fake/db.ts"
@@ -31,6 +31,7 @@ const teamStore = (): { db: FakeDb; store: Store } => {
 
 let seq = 100
 const msg = (over: Partial<Message> & Pick<Message, "conversationId" | "authorId">): Message => ({
+  ...MESSAGE_AGENT_DEFAULTS,
   id: `m_${seq++}` as Message["id"],
   seq: seq,
   kind: "text",

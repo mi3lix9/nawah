@@ -1,6 +1,8 @@
 // In-memory Nawah server for `?fake=1`. Plain mutable state plus timers that
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
+  BOT_AGENT_DEFAULTS,
+  MESSAGE_AGENT_DEFAULTS,
   CAPABILITY_BOT_RECIPES,
   findLinks,
   type LinkChoice,
@@ -499,6 +501,7 @@ export class FakeDb {
         : []
     })
     const message: Message = {
+      ...MESSAGE_AGENT_DEFAULTS,
       id: id(this.nextId("m")),
       conversationId: id(input.conversationId),
       seq: (list.at(-1)?.seq ?? 0) + 1,
@@ -2257,6 +2260,7 @@ export class FakeDb {
     const project = this.projects.get(connector.id)?.find((p) => p.id === input.t3ProjectId)
     if (!project) throw new FakeError("NotFound", "project")
     const bot: Bot = {
+      ...BOT_AGENT_DEFAULTS,
       id: id(this.nextId("b")),
       ownerId: id(this.meId),
       handle: input.handle,
@@ -2670,6 +2674,7 @@ export class FakeDb {
       project: string,
     ) => {
       const b: Bot = {
+        ...BOT_AGENT_DEFAULTS,
         id: id(`b_${key}`),
         ownerId: id(ownerId),
         handle,

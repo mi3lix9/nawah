@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect"
+import { Automation, AutomationId, AutomationRun, Connection, ConnectionId, TeamRun } from "./agents.ts"
 import { Approval, BotStatus, TodoItem, TurnStep } from "./bot.ts"
 import { HomeRow, ReadMarker, Receipt } from "./conversation.ts"
 import { FolderState } from "./folders.ts"
@@ -84,6 +85,15 @@ export const LiveEvent = Schema.Union([
   Schema.TaggedStruct("FoldersChanged", { state: FolderState }),
   /** My status rules, places or the active rule changed (sent to my own sessions), whole. */
   Schema.TaggedStruct("StatusRulesChanged", { state: StatusRulesState }),
+  /** One of my Bots' automations changed or ran (sent to the Bot's owner). */
+  Schema.TaggedStruct("AutomationUpserted", { automation: Automation }),
+  Schema.TaggedStruct("AutomationRemoved", { id: AutomationId, botId: BotId }),
+  Schema.TaggedStruct("AutomationRunUpserted", { run: AutomationRun }),
+  /** A team run in a conversation I'm in started, moved a step, or ended. */
+  Schema.TaggedStruct("TeamRunUpserted", { run: TeamRun }),
+  /** A Group's Connection changed (sent to its members; `address` only to admins). */
+  Schema.TaggedStruct("ConnectionUpserted", { connection: Connection }),
+  Schema.TaggedStruct("ConnectionRemoved", { id: ConnectionId, groupId: GroupId }),
   /** A channel appeared in, or changed on, my lists (joined, new post, settings, my membership, a link I can read). */
   Schema.TaggedStruct("ChannelUpserted", { row: ChannelRow }),
   /** I left, was removed, or the channel was deleted. */
