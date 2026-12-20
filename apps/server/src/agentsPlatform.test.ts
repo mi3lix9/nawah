@@ -17,6 +17,7 @@ import { done, runsIn, teamWorld, turnRow } from "../test/teams.ts"
 import { CurrentPerson } from "./auth/CurrentPerson.ts"
 import { schedulerRound } from "./automations/AutomationScheduler.ts"
 import { AutomationService } from "./automations/AutomationService.ts"
+import { ApprovalService } from "./bots/ApprovalService.ts"
 import { Bot } from "./bots/Bot.ts"
 import { OutsideInbox } from "./connections/OutsideInbox.ts"
 import { GroupService } from "./groups/GroupService.ts"
@@ -244,6 +245,55 @@ it.layer(app.layer, { timeout: 120_000 })("the Bot platform wired together", (it
       const ben = yield* agentsAs(w.ben.id)
       const denied = yield* ben["agents.roster"]({ botId: w.a.id as BotId }).pipe(Effect.flip)
       expect(["NotFound", "Forbidden"]).toContain(denied._tag)
+    }),
+  )
+
+  it.effect(
+    "(e) proactivePost always: an approved in-place post in an outside Thread goes out through the Connection",
+    () =>
+      Effect.gen(function* () {
+        const inbox = yield* OutsideInbox
+        const automations = yield* AutomationService
+        const approvals = yield* ApprovalService
+        const { owner, bot, fake, conn, auto } = yield* supportDesk
+        yield* automations.updateBot(owner.id, bot.id, { gates: { ...DEFAULT_GATES, proactivePost: "always" } })
+
+        const first = yield* inbox.receive(conn.id, webhookIn("lina", "Is the shop open on Friday?", "w-e1"))
+        yield* until(
+          () => fake.starts().length,
+          (n) => n === 1,
+        )
+        yield* fake.emit(bot.id, done("Yes, 10:00 to 18:00"))
+        yield* waitFor(runsOf(auto.id), (r) => r[0]?.outcome === "posted")
+        const [pending] = yield* waitFor(approvals.pending(owner.id), (r) => r.some((a) => a.tool === "post"))
+        yield* (yield* Bot.client)(bot.id).Decide({ approvalId: pending!.id, decision: "allow-once", actor: owner.id })
+
+        const sql = yield* SqlClient.SqlClient
+        const [posted] = yield* waitFor(
+          sql<{ id: string; via: string | null }>`
+          SELECT id, via FROM messages WHERE thread_root_id = ${first.rootMessageId} AND kind = 'bot-reply'
+            AND body = 'Yes, 10:00 to 18:00'`,
+          (r) => r[0]?.via != null,
+        )
+        expect(posted!.via).toBe("webhook")
+        const [delivered] = yield* sql<{ n: number }>`
+        SELECT count(*)::int AS n FROM outside_deliveries WHERE message_id = ${posted!.id}`
+        expect(delivered!.n).toBe(1)
+      }),
+  )
+
+  it.effect("(f) two messages starting one contact's Thread at once make one Thread", () =>
+    Effect.gen(function* () {
+      const inbox = yield* OutsideInbox
+      const { conn } = yield* supportDesk
+      const [a, b] = yield* Effect.all(
+        [
+          inbox.receive(conn.id, webhookIn("sami", "Hello?", "w-f1")),
+          inbox.receive(conn.id, webhookIn("sami", "Anyone there?", "w-f2")),
+        ],
+        { concurrency: 2 },
+      )
+      expect(a.rootMessageId).toBe(b.rootMessageId)
     }),
   )
 })

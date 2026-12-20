@@ -672,6 +672,8 @@ export const BotEntityLayer = Bot.toLayer(
           kind: "bot-reply",
         })
         yield* setChip(reply.id, wake)
+        // The owner approved this exact text: in an outside person's Thread it goes out through their Connection.
+        yield* outbox.deliver(reply.id).pipe(Effect.ignoreCause)
         yield* sql`UPDATE automation_runs SET message_id = ${reply.id}, conversation_id = ${conversationId},
                      summary = 'Posted after your Approval' WHERE id = ${runId}`
       }).pipe(Effect.catchCause((cause) => Effect.logError("posting an approved automation post failed", cause)))

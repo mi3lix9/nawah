@@ -12,7 +12,7 @@ import {
   type PersonId,
   type RoomId,
 } from "@nawah/contracts"
-import { Context, Effect, Layer, Semaphore } from "effect"
+import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { Bot } from "../bots/Bot.ts"
 import { Conversation } from "../conversations/Conversation.ts"
@@ -70,8 +70,21 @@ export class OutsideInbox extends Context.Service<
       const conversation = yield* Conversation.client
       const bot = yield* Bot.client
       const hooks = yield* OutsideHooks
-      // Finding or making a Thread is one step at a time, so two messages with a new key can't start two Threads.
-      const lock = Semaphore.makeUnsafe(1)
+      /**
+       * Finding or making a contact's Thread is one step at a time, so two messages with a new key can't start two
+       * Threads: a Postgres advisory lock per contact, held until the key is remembered, so it holds across replicas.
+       */
+      const oneAtATime =
+        (contactId: string) =>
+        <A, E, R>(eff: Effect.Effect<A, E, R>) =>
+          sql
+            .withTransaction(
+              Effect.gen(function* () {
+                yield* sql`SELECT pg_advisory_xact_lock(hashtext(${`outside:${contactId}`}))`
+                return yield* eff
+              }),
+            )
+            .pipe(Effect.catchTag("SqlError", Effect.die))
       const settings = yield* InboundSettings
       const MINUTE = 60_000
       const HOUR = 60 * MINUTE
@@ -180,7 +193,7 @@ export class OutsideInbox extends Context.Service<
         const contact = yield* contactFor(c.id, inbound).pipe(Effect.orDie)
         const clientId = inbound.externalMessageId ? `ext:${inbound.externalMessageId}`.slice(0, 200) : null
 
-        const { root, message, newThread } = yield* lock.withPermits(1)(
+        const { root, message, newThread } = yield* oneAtATime(contact.id)(
           Effect.gen(function* () {
             const found = yield* existingRoot(
               c.id,
