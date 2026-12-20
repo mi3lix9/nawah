@@ -33,6 +33,7 @@ import { channels } from "./0034_channels.ts"
 import { stories } from "./0032_stories.ts"
 import { messagePins } from "./0033_message_pins.ts"
 import { linkPreviews } from "./0035_link_previews.ts"
+import { statusRules } from "./0036_status_rules.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -70,4 +71,5 @@ export const migrations = {
   "0032_stories": stories,
   "0033_message_pins": messagePins,
   "0035_link_previews": linkPreviews,
+  "0036_status_rules": statusRules,
 }
