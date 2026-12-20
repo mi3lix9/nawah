@@ -112,7 +112,7 @@ export class ApprovalService extends Context.Service<
       by: PersonId,
       answers?: Answers,
     ): Effect.Effect<Approval | null>
-    /** Pending approvals of a finished turn become `expired`. */
+    /** Pending approvals of a finished turn become `expired`, except Nawah's own (`nawah:…`), decided later. */
     expireForTurn(turnId: TurnId): Effect.Effect<Array<Approval>>
     /** The message in the conversation that shows this approval. */
     messageOf(approvalId: ApprovalId): Effect.Effect<string | null>
@@ -199,7 +199,10 @@ export class ApprovalService extends Context.Service<
         const t = yield* now
         const rows = yield* sql<ApprovalRow>`
           UPDATE approvals SET state = 'expired', decided_at = ${t}
-          WHERE turn_id = ${turnId} AND state = 'pending' AND tool <> ${SEND_OUTSIDE_TOOL} RETURNING ${sql.unsafe(COLUMNS)}`
+          WHERE turn_id = ${turnId} AND state = 'pending' AND tool <> ${SEND_OUTSIDE_TOOL}
+            -- Nawah's own (a held post, approvals_request) outlive the turn: the owner decides them later.
+            AND t3_request_id NOT LIKE 'nawah:%'
+          RETURNING ${sql.unsafe(COLUMNS)}`
         return rows.map(toApproval)
       }, Effect.orDie)
 

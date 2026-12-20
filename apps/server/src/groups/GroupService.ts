@@ -32,6 +32,7 @@ import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { linksOfGroup } from "../channels/shared.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
+import { signalGroupEvent } from "../automations/signal.ts"
 import { GroupPermissions, inGroup, requireFlag, type RoomSync } from "../permissions/GroupPermissions.ts"
 import { GroupEvents } from "./GroupEvents.ts"
 import { GroupNotices } from "./GroupNotices.ts"
@@ -799,6 +800,19 @@ export class GroupService extends Context.Service<
         yield* events.publish(yield* memberPersons(member.groupId), { _tag: "MemberChanged", member, removed: false })
         yield* publishHomeRow(me, member.groupId)
         yield* notices.post(member.groupId, { type: "joined", member: asMember(me) })
+        // Automations waiting on `member-joined` (the scheduler hands them on).
+        const [who] = yield* sql<{ name: string }>`SELECT display_name AS name FROM accounts WHERE id = ${me}`.pipe(
+          Effect.orDie,
+        )
+        yield* signalGroupEvent(sql, {
+          groupId: member.groupId,
+          event: "member-joined",
+          roomId: null,
+          conversationId: null,
+          threadRootId: null,
+          reason: `${who?.name ?? "Someone"} joined`,
+          payload: who?.name ?? null,
+        })
         return snap.group
       })
 

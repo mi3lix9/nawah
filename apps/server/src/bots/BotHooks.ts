@@ -1,6 +1,8 @@
 import type { ConnectorId, RoomId } from "@nawah/contracts"
 import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { makeDispatch } from "../automations/AutomationScheduler.ts"
+import { signalGroupEvent } from "../automations/signal.ts"
 import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { MessageHooks } from "../messages/MessageHooks.ts"
@@ -21,6 +23,7 @@ export const BotMessageHooks = Layer.effect(
     const registry = yield* ConnectorRegistry
     const permissions = yield* GroupPermissions
     const teams = yield* TeamRunService
+    const dispatch = yield* makeDispatch
 
     return MessageHooks.of({
       afterSend: Effect.fn("BotMessageHooks.afterSend")(function* (message, conversation) {
@@ -43,6 +46,22 @@ export const BotMessageHooks = Layer.effect(
         if (message.kind !== "text" || !message.authorId.startsWith("p_")) return
         // A person writing in a Thread ends its team run (SPEC bot-platform §4); a later handoff starts a new one.
         if (message.threadRootId !== null) yield* teams.personSpoke(message.conversationId, message.threadRootId)
+        // A person's new top-level message (or forum Post) in a room: automations waiting on `new-message`.
+        if (conversation.roomId !== null && message.threadRootId === null) {
+          const [room] = yield* sql<{ groupId: string }>`SELECT group_id FROM rooms WHERE id = ${conversation.roomId}`
+          const queued = room
+            ? yield* signalGroupEvent(sql, {
+                groupId: room.groupId,
+                event: "new-message",
+                roomId: conversation.roomId,
+                conversationId: message.conversationId,
+                threadRootId: message.id,
+                reason: "New message",
+                payload: message.threadTitle ? `${message.threadTitle}\n\n${message.body}` : message.body,
+              })
+            : []
+          if (queued.length > 0) yield* dispatch.pipe(Effect.ignoreCause, Effect.forkDetach)
+        }
         if (conversation.roomId !== null) {
           const perms = yield* permissions.forRoom(conversation.roomId as RoomId, message.authorId)
           if (!perms.includes("UseBots")) return
