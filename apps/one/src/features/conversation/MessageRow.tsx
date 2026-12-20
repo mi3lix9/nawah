@@ -60,6 +60,7 @@ import {
   WhoAvatar,
 } from "./message/parts.tsx"
 import { StoryQuote } from "../stories/StoryQuote.tsx"
+import { LinkCard } from "./message/LinkCard.tsx"
 
 export interface MessageRowProps {
   readonly message: Message
@@ -329,6 +330,8 @@ export const MessageRow = (p: MessageRowProps) => {
           />
         </div>
       )
+    // The link preview goes under the text, so the time drops to its own line below the card.
+    const card = m.linkPreview && !m.content ? <LinkCard preview={m.linkPreview} mine={mine} /> : null
     // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
     return (
       <div data-bubble="" dir="auto" className={cn(bubbleClass(mine, last), m.streaming && "caret")}>
@@ -340,11 +343,12 @@ export const MessageRow = (p: MessageRowProps) => {
         {m.story ? <StoryQuote quote={m.story} store={store} /> : null}
         {m.replyTo ? <Quote q={m.replyTo} store={store} pane={pane} act={act} /> : null}
         {m.content ? <MessageContent m={m} content={m.content} act={act} mine={mine} /> : null}
-        {m.reactions.length > 0 ? (
+        {m.reactions.length > 0 || card ? (
           <>
             {text}
+            {card}
             <div data-meta-row="" className="flex flex-wrap items-end gap-x-2 gap-y-0.5">
-              {reactions}
+              {m.reactions.length > 0 ? reactions : null}
               {meta}
             </div>
           </>

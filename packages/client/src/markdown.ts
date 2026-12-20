@@ -6,6 +6,7 @@
  *   highlightMarkdown(text)        → MarkSpan[] styled ranges for the live composer (markers stay in the text)
  *   applyFormat(text, sel, format) → { text, sel } what a toolbar button / shortcut / selection menu does
  */
+import { findLinks } from "@nawah/contracts"
 import { marked, type Token, type Tokens } from "marked"
 
 export type Inline =
@@ -332,6 +333,13 @@ const scanInline = (s: string, from: number, to: number, out: MarkSpan[]) => {
         wrap(i, j + d.length, d.length, ch === "~" ? "del" : d.length === 2 ? "strong" : "em")
         i = j + d.length - 1
         break
+      }
+    } else if (ch === "h" && s.startsWith("https://", i) && (i === 0 || /[\s(]/.test(s[i - 1]!))) {
+      // A bare link, as `parseMarkdown` will link it (trailing punctuation left out, like `findLinks`).
+      const url = findLinks(s.slice(i, to))[0]
+      if (url && s.startsWith(url, i)) {
+        out.push({ from: i, to: i + url.length, kind: "link" })
+        i += url.length - 1
       }
     } else if (ch === "@" && (i === 0 || /[\s(]/.test(s[i - 1]!))) {
       MENTION.lastIndex = i

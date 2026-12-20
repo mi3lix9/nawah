@@ -2,7 +2,7 @@
 // SearchGuests commands (apps/web/src/app/commands.ts): optimistic pending rows, idempotent retries (same clientId),
 // typing with a cool-down per place, replies, and the thread a send opens.
 import { applyLive, mentionsBot, overLimit, sameId, type Store, uploadMetaOf } from "@nawah/client"
-import type { MediaId, Message, NewContent } from "@nawah/contracts"
+import { firstLink, type LinkChoice, type MediaId, type Message, type NewContent } from "@nawah/contracts"
 import { openThread } from "../../../app/nav.ts"
 import { getUi, type Pending, setUi } from "../../../app/ui.ts"
 import type { Session } from "../../../session/session.ts"
@@ -114,6 +114,7 @@ const post = (session: Session, p: Pending, draftKey: string, toast: (text: stri
         replyToId: p.replyToId as never,
         ...(content ? { content } : {}),
         ...(p.topicId ? { topicId: p.topicId } : {}),
+        ...(p.linkPreview !== undefined ? { linkPreview: p.linkPreview } : {}),
       }),
     )
     .then(
@@ -147,6 +148,17 @@ const sent = (session: Session, clientId: string, message: Message, draftKey: st
   else openThread(message.id)
 }
 
+/** The link the draft under `key` previews: its first one, or null when the composer's × took that one away. */
+export const draftLink = (body: string, dismissed: ReadonlyArray<string> | undefined): LinkChoice | undefined => {
+  const url = firstLink(body)
+  if (url === null) return undefined
+  return dismissed?.includes(url) ? null : { url }
+}
+
+/** The composer's ×: the draft under `key` sends `url` without its preview. */
+export const dismissLink = (key: string, url: string) =>
+  setUi((u) => ({ linkDismissed: { ...u.linkDismissed, [key]: [...(u.linkDismissed[key] ?? []), url] } }))
+
 /** Turns the draft under `key` into a pending message and sends it; false when there is nothing to send. */
 export const submitDraft = (session: Session, key: string, toast: (text: string) => void) => {
   const ui = getUi()
@@ -162,10 +174,13 @@ export const submitDraft = (session: Session, key: string, toast: (text: string)
     replyToId: ui.replyingTo[key] ?? null,
     failed: false,
     topicId: target.threadRootId === null ? (ui.channelTopic[target.conversationId] ?? null) : null,
+    linkPreview: draftLink(body, ui.linkDismissed[key]),
   }
   const { [key]: _, ...replyingTo } = ui.replyingTo
+  const { [key]: _gone, ...linkDismissed } = ui.linkDismissed
   setUi((u) => ({
     replyingTo,
+    linkDismissed,
     drafts: { ...u.drafts, [key]: "" },
     alsoSendToRoom: false,
     fullEditor: null,

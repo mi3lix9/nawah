@@ -120,6 +120,7 @@ export const MessageMenu = ({
       pinning === "unpin" ? { value: "unpin", label: t("pins.unpin"), icon: "pinOff" } : null,
       selectable(m) ? { value: "select", label: t("select.select"), icon: "check" } : null,
       mine && m.kind === "text" ? { value: "edit", label: t("body.edit"), icon: "edit" } : null,
+      mine && m.linkPreview ? { value: "removePreview", label: t("link.removePreview"), icon: "link" } : null,
       mine || mod ? { value: "delete", label: t("body.delete"), icon: "trash", danger: true, separated: true } : null,
     ] satisfies ReadonlyArray<ContextMenuItem | null>
   ).filter((i) => i !== null)
@@ -158,6 +159,8 @@ export const MessageMenu = ({
         return act.select(m, pane)
       case "edit":
         return act.edit(m)
+      case "removePreview":
+        return act.removeLinkPreview(m.id)
       case "delete":
         return void act.delete(m.id)
     }
