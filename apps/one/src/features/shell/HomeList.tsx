@@ -68,7 +68,7 @@ import { absoluteHref, useSwipeSideways, useSwipeToEnd } from "./platform.ts"
 import { SidebarToggle } from "./SidebarToggle.tsx"
 import { useNow } from "../stories/data.ts"
 import { Ringed } from "../stories/parts.tsx"
-import { StoryRow, StoryStack } from "../stories/StoryRow.tsx"
+import { STORY_ROW_HEIGHT, StoryRow, StoryStack } from "../stories/StoryRow.tsx"
 
 const AVATAR = 40
 /** The closed list: photos only, centered (16 + 40 + 16), Discord's width. */
@@ -480,8 +480,10 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
         aria-label={t("tabs.chats")}
         className="min-h-0 flex-1 overflow-y-auto pb-2"
         onScroll={(e) => {
-          const top = e.currentTarget.scrollTop
-          if (!folded && top > 24) setFolded(true)
+          // Fold only when the list still scrolls after the row's height goes to it: otherwise the scroll clamps to 0,
+          // the row unfolds, and the list jumps back on every swipe.
+          const { scrollTop: top, scrollHeight, clientHeight } = e.currentTarget
+          if (!folded && top > 24 && scrollHeight - clientHeight > STORY_ROW_HEIGHT + 24) setFolded(true)
           else if (folded && top <= 1) setFolded(false)
         }}
       >

@@ -9,6 +9,8 @@ import { openComposer, openStories, ownerView, useNow } from "./data.ts"
 import { OwnerAvatar, Ringed } from "./parts.tsx"
 
 const SIZE = 58
+/** The open row's height: ring, label, padding. The chat list folds the row only when it scrolls further than this. */
+export const STORY_ROW_HEIGHT = 92
 
 const firstName = (name: string) => name.split(" ")[0] ?? name
 
