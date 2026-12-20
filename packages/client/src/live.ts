@@ -467,6 +467,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return store.inbox.some((i) => i.id === event.item.id) ? store : { ...store, inbox: [event.item, ...store.inbox] }
     case "FoldersChanged":
       return { ...store, folders: event.state }
+    case "StatusRulesChanged":
+      return { ...store, statusRules: event.state }
     case "ChannelUpserted":
       return upsertChannel(store, event.row)
     case "ChannelRemoved":

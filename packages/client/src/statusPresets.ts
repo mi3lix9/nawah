@@ -116,12 +116,7 @@ const lunch = (p: PresetParams, text: PresetText) =>
 const onSite = (p: PresetParams, text: PresetText, office: PlaceId) =>
   rule(text("rule.onSite"), "🏢", { _tag: "place", placeId: office }, {}, { only: win(p.workDays, "07:00", "18:00") })
 
-const draft = (
-  id: string,
-  emoji: string,
-  text: PresetText,
-  rules: Array<StatusRule>,
-): StatusRuleGroupDraft => ({
+const draft = (id: string, emoji: string, text: PresetText, rules: Array<StatusRule>): StatusRuleGroupDraft => ({
   name: text(`${id}.name` as PresetTextKey),
   emoji,
   presetId: id,
@@ -176,7 +171,8 @@ export const STATUS_PRESETS: ReadonlyArray<StatusPreset> = [
     rank: 1,
     needs: [],
     uses: [],
-    build: (p, text) => draft("shifts", "🔁", text, [rule(text("rule.onShift"), "🔁", schedule(p.workDays, "07:00", "15:00"))]),
+    build: (p, text) =>
+      draft("shifts", "🔁", text, [rule(text("rule.onShift"), "🔁", schedule(p.workDays, "07:00", "15:00"))]),
   },
   {
     id: "focus",
@@ -186,7 +182,9 @@ export const STATUS_PRESETS: ReadonlyArray<StatusPreset> = [
     needs: [],
     uses: [],
     build: (p, text) =>
-      draft("focus", "🎯", text, [rule(text("rule.focus"), "🎯", schedule(p.workDays, "09:00", "11:00"), { dnd: true })]),
+      draft("focus", "🎯", text, [
+        rule(text("rule.focus"), "🎯", schedule(p.workDays, "09:00", "11:00"), { dnd: true }),
+      ]),
   },
   {
     id: "sleep",
@@ -219,8 +217,18 @@ export const STATUS_PRESETS: ReadonlyArray<StatusPreset> = [
     uses: ["home", "office"],
     build: (p, text) =>
       draft("commute", "🚗", text, [
-        rule(text("rule.toWork"), "🚗", { _tag: "between", fromPlaceId: p.places.home!, toPlaceId: p.places.office!, maxMinutes: 60 }),
-        rule(text("rule.toHome"), "🚗", { _tag: "between", fromPlaceId: p.places.office!, toPlaceId: p.places.home!, maxMinutes: 60 }),
+        rule(text("rule.toWork"), "🚗", {
+          _tag: "between",
+          fromPlaceId: p.places.home!,
+          toPlaceId: p.places.office!,
+          maxMinutes: 60,
+        }),
+        rule(text("rule.toHome"), "🚗", {
+          _tag: "between",
+          fromPlaceId: p.places.office!,
+          toPlaceId: p.places.home!,
+          maxMinutes: 60,
+        }),
       ]),
   },
   {
@@ -233,7 +241,13 @@ export const STATUS_PRESETS: ReadonlyArray<StatusPreset> = [
     build: (p, text) =>
       draft("family", "👨‍👩‍👧", text, [
         p.places.home
-          ? rule(text("rule.family"), "👨‍👩‍👧", { _tag: "place", placeId: p.places.home }, { dnd: true }, { only: win(ALL_DAYS, "18:00", "22:00") })
+          ? rule(
+              text("rule.family"),
+              "👨‍👩‍👧",
+              { _tag: "place", placeId: p.places.home },
+              { dnd: true },
+              { only: win(ALL_DAYS, "18:00", "22:00") },
+            )
           : rule(text("rule.family"), "👨‍👩‍👧", schedule(ALL_DAYS, "18:00", "22:00"), { dnd: true }),
       ]),
   },
@@ -247,7 +261,13 @@ export const STATUS_PRESETS: ReadonlyArray<StatusPreset> = [
     build: (p, text) =>
       draft("classes", "🎓", text, [
         p.places.campus
-          ? rule(text("rule.inClass"), "🎓", { _tag: "place", placeId: p.places.campus }, { dnd: true }, { only: win(p.workDays, "08:00", "14:00") })
+          ? rule(
+              text("rule.inClass"),
+              "🎓",
+              { _tag: "place", placeId: p.places.campus },
+              { dnd: true },
+              { only: win(p.workDays, "08:00", "14:00") },
+            )
           : rule(text("rule.inClass"), "🎓", schedule(p.workDays, "08:00", "14:00"), { dnd: true }),
       ]),
   },
