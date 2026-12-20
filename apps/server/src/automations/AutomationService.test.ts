@@ -218,10 +218,23 @@ it.layer(TestApp, { timeout: 120_000 })("AutomationService", (it) => {
       expect(yield* automations.botNotes(bot.id)).toBe("# Ann\nLikes short answers")
       expect(yield* tag(automations.setBotNotes(bot.id, "x".repeat(20_001)))).toBe("Invalid")
       const gates = { ...DEFAULT_GATES, proactivePost: "always" as const }
-      const updated = yield* automations.updateBot(owner.id, bot.id, { initiative: "full", gates, role: "ignored" })
-      expect(updated).toMatchObject({ initiative: "full", gates })
+      const teamLimits = { steps: 6, botsPerMessage: 2, pingPong: 1 }
+      const updated = yield* automations.updateBot(owner.id, bot.id, {
+        initiative: "full",
+        gates,
+        role: "  Answers billing questions ",
+        askAccess: "group",
+        teamLimits,
+      })
+      const saved = { initiative: "full", gates, role: "Answers billing questions", askAccess: "group", teamLimits }
+      expect(updated).toMatchObject(saved)
       const listed = (yield* bots.list(owner.id)).find((b) => b.bot.id === bot.id)!
-      expect(listed.bot).toMatchObject({ initiative: "full", gates })
+      expect(listed.bot).toMatchObject(saved)
+      // Left-out keys stay.
+      expect(yield* automations.updateBot(owner.id, bot.id, { askAccess: "none" })).toMatchObject({
+        ...saved,
+        askAccess: "none",
+      })
     }),
   )
 

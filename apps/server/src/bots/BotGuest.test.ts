@@ -3,7 +3,7 @@ import { levelAtLeast, type BotId, type GuestAccess, Message, T3RequestId, TurnE
 import { Effect } from "effect"
 import { SqlClient, Statement } from "effect/sql"
 import { expect } from "vitest"
-import { as, botWorld, everything, turnStates, until, waitFor } from "../../test/bots.ts"
+import { as, botWorld, everything, turnStates, until, waitFor, promptBody } from "../../test/bots.ts"
 import { flush, groupWith, person, send, TestApp } from "../../test/support.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { GroupService } from "../groups/GroupService.ts"
@@ -177,7 +177,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot guest mode", (it) => {
         () => fake.starts().length,
         (n) => n === 1,
       )
-      expect(fake.starts()[0]!.text).toBe(`dan: what is the answer?\n\ncat: @${bot.handle} explain`)
+      expect(promptBody(fake.starts()[0]!.text)).toBe(`dan: what is the answer?\n\ncat: @${bot.handle} explain`)
       yield* fake.emit(bot.id, done("42"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
 
@@ -187,7 +187,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot guest mode", (it) => {
         () => fake.starts().length,
         (n) => n === 2,
       )
-      expect(fake.starts()[1]!.text).toBe(`cat: @${bot.handle} again`)
+      expect(promptBody(fake.starts()[1]!.text)).toBe(`cat: @${bot.handle} again`)
     }),
   )
 

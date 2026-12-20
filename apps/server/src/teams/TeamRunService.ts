@@ -104,6 +104,8 @@ export class TeamRunService extends Context.Service<
       actor: PersonId,
       runId: TeamRunId,
     ): Effect.Effect<{ run: TeamRun; turns: ReadonlyArray<RunTurn> }, NotFound | Forbidden>
+    /** A Bot's latest runs (ones with a step by it), newest first, at most `limit`: its activity. No access check. */
+    ofBot(botId: BotId, limit?: number): Effect.Effect<ReadonlyArray<TeamRun>>
     /** The starter lets a run past its limit go on: the held-back handoff is woken. */
     continue(
       actor: PersonId,
@@ -453,7 +455,15 @@ export class TeamRunService extends Context.Service<
         return { run, wakes: outcome.wakes }
       })
 
-      return TeamRunService.of({ handoff, attach, turnEnded, personSpoke, get, stop, continue: continue_ })
+      const ofBot = Effect.fn("TeamRunService.ofBot")(function* (botId: BotId, limit = 10) {
+        const rows = yield* sql<RunRow>`
+          SELECT ${RUN_COLUMNS} FROM team_runs r
+          WHERE EXISTS (SELECT 1 FROM team_steps s WHERE s.run_id = r.id AND s.bot_id = ${botId})
+          ORDER BY started_at DESC, id DESC LIMIT ${limit}`.pipe(Effect.orDie)
+        return yield* Effect.forEach(rows, view)
+      })
+
+      return TeamRunService.of({ handoff, attach, turnEnded, personSpoke, get, stop, ofBot, continue: continue_ })
     }),
   )
 }

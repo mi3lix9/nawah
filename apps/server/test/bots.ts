@@ -1,20 +1,22 @@
-import type {
-  PersonId,
-  SessionId,
-  BotId,
-  CommandResult,
-  ConnectorCommand,
-  ConnectorId,
-  Message,
-  Person,
-  T3ThreadId,
-  TurnEvent,
-  TurnId,
+import {
+  DEFAULT_GATES,
+  type BotId,
+  type CommandResult,
+  type ConnectorCommand,
+  type ConnectorId,
+  type Message,
+  type Person,
+  type PersonId,
+  type SessionId,
+  type T3ThreadId,
+  type TurnEvent,
+  type TurnId,
 } from "@nawah/contracts"
 import { Effect, Queue } from "effect"
 import { SqlClient } from "effect/sql"
 import { CurrentPerson } from "../src/auth/CurrentPerson.ts"
 import { Bot } from "../src/bots/Bot.ts"
+import { gatesLine } from "../src/bots/prompt.ts"
 import { BotService, type NewBot } from "../src/bots/BotService.ts"
 import { ConnectorRegistry } from "../src/connectors/ConnectorRegistry.ts"
 import { ConnectorService } from "../src/connectors/ConnectorService.ts"
@@ -184,3 +186,11 @@ export const everything = (viewer: Person, conversationId: Message["conversation
 /** The Bot, connector and approval RPC handlers as one person calls them. */
 export const as = (personId: PersonId) =>
   botHandlers.pipe(Effect.provideService(CurrentPerson, { personId, sessionId: "test" as SessionId }))
+
+const DEFAULT_GATES_SUFFIX = `\n\n${gatesLine(DEFAULT_GATES)}`
+/**
+ * A turn's prompt without the gates line every turn ends with (bots/prompt.ts `withGates`), for a Bot on the default
+ * gates. A prompt without that exact ending comes back whole, so an assertion on it still fails.
+ */
+export const promptBody = (text: string) =>
+  text.endsWith(DEFAULT_GATES_SUFFIX) ? text.slice(0, -DEFAULT_GATES_SUFFIX.length) : text

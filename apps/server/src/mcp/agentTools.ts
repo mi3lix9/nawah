@@ -13,7 +13,7 @@ import {
 import { Duration, Effect, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { AutomationService } from "../automations/AutomationService.ts"
-import { gatesLine } from "../automations/prompt.ts"
+import { gatesLine } from "../bots/prompt.ts"
 import { ApprovalService } from "../bots/ApprovalService.ts"
 import { Bot } from "../bots/Bot.ts"
 import type { BotThread } from "./mcp.ts"

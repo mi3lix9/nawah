@@ -4,6 +4,7 @@ import { SingleRunner } from "effect/cluster"
 import { SqlClient } from "effect/sql"
 import { ChannelService } from "./channels/ChannelService.ts"
 import { AuthService } from "./auth/AuthService.ts"
+import { AutomationOutsideHooks } from "./automations/AutomationOutsideHooks.ts"
 import { AutomationScheduler } from "./automations/AutomationScheduler.ts"
 import { AutomationService } from "./automations/AutomationService.ts"
 import { ApprovalService } from "./bots/ApprovalService.ts"
@@ -97,7 +98,7 @@ export const makeAppLayer = <E, R>(
     readonly outsideHttp?: Layer.Layer<OutsideHttp>
     /** Connections: where a Bot's gates come from (tests set them). */
     readonly botGates?: Layer.Layer<BotGates>
-    /** Connections: what a message from outside also starts (the automations slice's `connection` triggers). */
+    /** Connections: what a message from outside also starts; default: the `connection` automations. */
     readonly outsideHooks?: Layer.Layer<OutsideHooks>
     /** Email replies go through Resend with this key; null stores them in `email_outbox`. */
     readonly resendApiKey?: string | null
@@ -182,7 +183,8 @@ export const makeAppLayer = <E, R>(
     TelegramPoller,
   ).pipe(
     // Messages from outside go through the Conversation entity and wake Bots, so they need `Sharding` too.
-    Layer.provideMerge(OutsideInbox.layer.pipe(Layer.provide(options?.outsideHooks ?? OutsideHooks.layerNoop))),
+    // A message from outside also fires `connection` automations (tests may pass `OutsideHooks.layerNoop`).
+    Layer.provideMerge(OutsideInbox.layer.pipe(Layer.provide(options?.outsideHooks ?? AutomationOutsideHooks))),
     Layer.provide(BotMessageHooks),
     Layer.provideMerge(clusterLive(options?.shardingConfig)),
     Layer.provideMerge(services),

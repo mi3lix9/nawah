@@ -59,7 +59,7 @@ import { BotService } from "./BotService.ts"
 import { TeamRunService, type TeamWake } from "../teams/TeamRunService.ts"
 import { minLevel, type TurnLevel } from "../teams/limits.ts"
 import { rosterFor } from "../teams/roster.ts"
-import { buildPrompt, CONTEXT_LIMIT, PIN_LIMIT, type Line } from "./prompt.ts"
+import { buildPrompt, CONTEXT_LIMIT, PIN_LIMIT, withGates, type Line } from "./prompt.ts"
 import { checkAnswers, patternFor } from "./rules.ts"
 import { initial, statusOf, transition, type Effect as MachineEffect, type Event, type Machine } from "./turnMachine.ts"
 
@@ -430,9 +430,8 @@ export const BotEntityLayer = Bot.toLayer(
         t3ThreadId: string | null
         t3ConnectorId: string | null
         notes: string
-        gates: Gates
       }>`
-        SELECT au.prompt, au.scratch, au.t3_thread_id, au.t3_connector_id, b.notes, b.gates
+        SELECT au.prompt, au.scratch, au.t3_thread_id, au.t3_connector_id, b.notes
         FROM automations au JOIN bots b ON b.id = au.bot_id WHERE au.id = ${wake.automationId}`
       const [r] = yield* sql<{ payload: string | null }>`SELECT payload FROM automation_runs WHERE id = ${wake.runId}`
       // One T3 thread per automation with `thread: "continue"`, on the computer it lives on.
@@ -450,7 +449,6 @@ export const BotEntityLayer = Bot.toLayer(
           scratch: a?.scratch ?? "",
           notes: a?.notes ?? "",
           payload: r?.payload ?? null,
-          gates: { ...DEFAULT_GATES, ...a?.gates },
           silenceable: wake.silenceable,
         }),
       }
@@ -468,6 +466,31 @@ export const BotEntityLayer = Bot.toLayer(
         detail: text,
       })
     })
+
+    /**
+     * A finished reply goes out through a Connection when its Thread is an outside person's (§6), and hands work to
+     * the Bots it mentions (§4). Replies and wake turns' posts alike.
+     */
+    const afterReply = (run: Run, replyId: MessageId) =>
+      outbox.afterBotReply(botId, replyId).pipe(
+        Effect.ignoreCause,
+        Effect.andThen(
+          run.guest
+            ? Effect.void
+            : teams
+                .handoff({
+                  conversationId: run.conversationId,
+                  messageId: replyId,
+                  threadRootId: run.threadRootId,
+                  authorBotId: botId,
+                  turnId: run.turnId,
+                  level: run.level,
+                  askerId: run.askerId,
+                  teamRunId: run.teamRunId,
+                })
+                .pipe(Effect.flatMap(wake)),
+        ),
+      )
 
     /** A wake turn's end: post the reply (or stay silent) and record the run's outcome. */
     const finishWake = Effect.fnUntraced(function* (run: Run, eff: Extract<MachineEffect, { _tag: "Finalize" }>) {
@@ -508,6 +531,8 @@ export const BotEntityLayer = Bot.toLayer(
         yield* setChip(reply.id, wake)
       }
       if (wake.postTo !== null) yield* askToPost(run, text)
+      // Posted where it was aimed (not held for proactivePost): it goes out and hands off like any reply.
+      else yield* afterReply(run, messageId)
       yield* automations.finishRun(runId, {
         outcome: "posted",
         messageId,
@@ -815,11 +840,14 @@ export const BotEntityLayer = Bot.toLayer(
                 ? null
                 : { version: p.bot.recipeVersion, soul: p.bot.soul, instructions: p.bot.instructions }
             const projectId = runner ? runner.t3ProjectId : p.bot.t3ProjectId
+            const botGates = yield* gates.of(botId)
             const runtimeMode = outsideTurnMode(
-              yield* gates.of(botId),
+              botGates,
               run.askerId,
               runner ? runner.runtimeMode : modeFor(p.bot, run.level),
             )
+            // Every turn (a reply, a wake, a team step) is told which kinds of action need asking first (§5).
+            const text = withGates(p.text, botGates)
             // The connector answers once; the answer (or its absence) comes back as an event.
             yield* Effect.gen(function* () {
               if (refusal !== null) {
@@ -844,7 +872,7 @@ export const BotEntityLayer = Bot.toLayer(
                     t3ThreadId: p.t3ThreadId,
                     title: p.title,
                     ...(p.titleSeed ? { titleSeed: p.titleSeed } : {}),
-                    text: p.text,
+                    text,
                     // A person's own computer: their mode, and no level cap (it is their machine).
                     // outsideCode gate: a webhook-started wake runs with approval-required too.
                     runtimeMode: run.wake?.strict ? stricterMode(runtimeMode, "approval-required") : runtimeMode,
@@ -998,31 +1026,9 @@ export const BotEntityLayer = Bot.toLayer(
             const body =
               eff.outcome === "completed" ? eff.text || run.text : [run.text, eff.reason].filter((x) => x).join("\n\n")
             const replyId = run.replyId
-            return messages.setBody(replyId, body, false).pipe(
-              // A finished reply goes out through a Connection when its Thread is an outside person's (§6),
-              // and hands work to the Bots it mentions (§4).
-              Effect.andThen(
-                eff.outcome === "completed"
-                  ? outbox.afterBotReply(botId, replyId).pipe(Effect.ignoreCause)
-                  : Effect.void,
-              ),
-              Effect.andThen(
-                eff.outcome === "completed" && !run.guest
-                  ? teams
-                      .handoff({
-                        conversationId: run.conversationId,
-                        messageId: replyId,
-                        threadRootId: run.threadRootId,
-                        authorBotId: botId,
-                        turnId: run.turnId,
-                        level: run.level,
-                        askerId: run.askerId,
-                        teamRunId: run.teamRunId,
-                      })
-                      .pipe(Effect.flatMap(wake))
-                  : Effect.void,
-              ),
-            )
+            return messages
+              .setBody(replyId, body, false)
+              .pipe(Effect.andThen(eff.outcome === "completed" ? afterReply(run, replyId) : Effect.void))
           })
 
         case "ExpirePending":
@@ -1398,7 +1404,11 @@ export const BotEntityLayer = Bot.toLayer(
             const [agent] = yield* sql<{ initiative: Initiative; gates: Gates }>`
               SELECT initiative, gates FROM bots WHERE id = ${botId}`
             const gates = { ...DEFAULT_GATES, ...agent?.gates }
-            const busy = [current, ...queue].some((q) => q?.wake?.automationId === automation.id)
+            // A `connection` run answers one outside person's message: it waits its turn instead of being skipped
+            // while the run for someone else's message is still going.
+            const busy =
+              automation.when._tag !== "connection" &&
+              [current, ...queue].some((q) => q?.wake?.automationId === automation.id)
             // "Run now" is the owner's own test: only a run still going stops it.
             const skip =
               run.reason === "Run now"
@@ -1464,7 +1474,10 @@ export const BotEntityLayer = Bot.toLayer(
               placeRoot,
               postTo,
               resumeThread: null,
-              strict: automation.when._tag === "webhook" && gates.outsideCode === "always",
+              // An outside person (a `connection` trigger) or a webhook started it: the outsideCode gate.
+              strict:
+                (automation.when._tag === "webhook" || automation.when._tag === "connection") &&
+                gates.outsideCode === "always",
             })
           }),
         ).pipe(Effect.orDie, Effect.asVoid),

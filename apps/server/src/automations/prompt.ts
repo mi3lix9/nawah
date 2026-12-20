@@ -1,19 +1,8 @@
-import { quoteSkillMentions, type Gates } from "@nawah/contracts"
+import { quoteSkillMentions } from "@nawah/contracts"
 
 // The text a wake turn sends to T3 (specs/bot-platform/SPEC.md §3 "The turn"): no person wrote, an automation woke
-// the Bot. Outside text (a webhook body, a member's message) is quoted so its `$skill`s don't run.
-
-const GATE_WORDS: Partial<Record<keyof Gates, string>> = {
-  promise: "promising a date, a price or a feature",
-  spend: "spending money",
-}
-
-/** The kinds of action the owner wants to be asked about first, as a sentence, or "" for none. */
-export const gatesLine = (gates: Gates): string => {
-  const kinds = (Object.keys(GATE_WORDS) as Array<keyof Gates>).filter((k) => gates[k] !== "never")
-  if (kinds.length === 0) return ""
-  return `Ask your owner with approvals_request before ${kinds.map((k) => GATE_WORDS[k]).join(" or ")}.`
-}
+// the Bot. Outside text (a webhook body, a member's message) is quoted so its `$skill`s don't run. The gates line
+// (bots/prompt.ts `gatesLine`) is added to every turn by the Bot entity, this one too.
 
 export const buildWakePrompt = (input: {
   readonly name: string
@@ -22,7 +11,6 @@ export const buildWakePrompt = (input: {
   readonly scratch: string
   readonly notes: string
   readonly payload: string | null
-  readonly gates: Gates
   /** The post stays quiet when the Bot calls `wake_done { notify: false }`. */
   readonly silenceable: boolean
 }): string => {
@@ -40,10 +28,7 @@ export const buildWakePrompt = (input: {
         ? "If there is nothing worth telling, call wake_done with notify false and nothing is posted."
         : "Call wake_done when you are done.",
       "Pass scratch to wake_done to keep what you need next time.",
-      gatesLine(input.gates),
-    ]
-      .filter((s) => s !== "")
-      .join(" "),
+    ].join(" "),
   )
   return parts.join("\n\n")
 }

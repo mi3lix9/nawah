@@ -2,6 +2,7 @@ import {
   Invalid,
   MAX_BODY,
   NotFound,
+  type BotId,
   type ConnectionId,
   type ConversationId,
   type MemberId,
@@ -123,7 +124,7 @@ export class OutsideInbox extends Context.Service<
           owner: string | null
         }>`SELECT thread_owner AS owner FROM messages WHERE id = ${root}`
         const ownerId = owner?.owner ?? null
-        if (ownerId !== null && ownerId.startsWith("p_")) return
+        if (ownerId !== null && ownerId.startsWith("p_")) return [] as Array<BotId>
         const bots = yield* sql<{ id: string }>`
           SELECT b.id FROM participants p JOIN bots b ON b.id = p.member_id
           WHERE p.conversation_id = ${conversationId}
@@ -133,6 +134,7 @@ export class OutsideInbox extends Context.Service<
           (b) => bot(b.id).Trigger({ conversationId, messageId: message.id }).pipe(Effect.ignoreCause),
           { discard: true },
         )
+        return bots.map((b) => b.id as BotId)
       })
 
       const receive = Effect.fn("OutsideInbox.receive")(function* (connectionId: ConnectionId, inbound: Inbound) {
@@ -179,7 +181,7 @@ export class OutsideInbox extends Context.Service<
             return { root: rootId, message: sent, newThread: found === null && sent.threadRootId === null }
           }),
         )
-        yield* wake(conversationId, root, message).pipe(Effect.orDie)
+        const woken = yield* wake(conversationId, root, message).pipe(Effect.orDie)
         yield* hooks.onOutsideMessage({
           connectionId: c.id as ConnectionId,
           roomId: c.roomId as RoomId,
@@ -188,6 +190,7 @@ export class OutsideInbox extends Context.Service<
           rootMessageId: root,
           message,
           newThread,
+          wokenBotIds: woken,
         })
         return { contactId: contact.id as MemberId, rootMessageId: root, message }
       })

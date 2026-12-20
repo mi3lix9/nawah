@@ -45,6 +45,7 @@ import {
   type AutomationRow,
   type RunRow,
 } from "./rows.ts"
+import { updateTeamSettings } from "../teams/TeamSettings.ts"
 import { LATE_AFTER_MS, nextAt, nextOpen } from "./schedule.ts"
 
 /** A run waiting to be handed to the Bot (the scheduler, a webhook, a Group event, "Run now"). */
@@ -116,7 +117,7 @@ export class AutomationService extends Context.Service<
     activity(me: PersonId, botId: BotId): Effect.Effect<AgentActivity, NotFound | Forbidden>
     notes(me: PersonId, botId: BotId): Effect.Effect<string, NotFound | Forbidden>
     setNotes(me: PersonId, botId: BotId, notes: string): Effect.Effect<void, NotFound | Forbidden | Invalid>
-    /** Initiative and gates now; role, askAccess and teamLimits only once their columns exist (teams slice). */
+    /** Initiative, gates, role, askAccess and teamLimits; left-out keys stay. Returns the Bot as it is now. */
     updateBot(
       me: PersonId,
       botId: BotId,
@@ -374,7 +375,7 @@ export class AutomationService extends Context.Service<
           running: running.map(toRun),
           upcoming: upcoming.map((u) => ({ automationId: u.id as AutomationId, name: u.name, at: u.nextAt })),
           recent: recent.map(toRun),
-          // Team runs come with the teams slice.
+          // The handler fills these from TeamRunService (a service here can't depend on it).
           teamRuns: [],
         } satisfies AgentActivity
       })
@@ -401,8 +402,6 @@ export class AutomationService extends Context.Service<
         yield* setBotNotes(botId, text)
       })
 
-      /** Teams-slice columns that may not exist yet on this database. */
-      let teamColumns: Set<string> | null = null
       const updateBot = Effect.fn("AutomationService.updateBot")(function* (
         me: PersonId,
         botId: BotId,
@@ -421,23 +420,12 @@ export class AutomationService extends Context.Service<
           yield* sql`UPDATE bots SET gates = ${JSON.stringify(change.gates)}::jsonb WHERE id = ${botId}`.pipe(
             Effect.orDie,
           )
-        if (change.role !== undefined || change.askAccess !== undefined || change.teamLimits !== undefined) {
-          teamColumns ??= new Set(
-            (yield* sql<{ columnName: string }>`
-              SELECT column_name FROM information_schema.columns
-              WHERE table_name = 'bots' AND column_name IN ('role', 'ask_access', 'team_limits')`.pipe(
-              Effect.orDie,
-            )).map((c) => c.columnName),
-          )
-          if (change.role !== undefined && teamColumns.has("role"))
-            yield* sql`UPDATE bots SET role = ${change.role} WHERE id = ${botId}`.pipe(Effect.orDie)
-          if (change.askAccess !== undefined && teamColumns.has("ask_access"))
-            yield* sql`UPDATE bots SET ask_access = ${change.askAccess} WHERE id = ${botId}`.pipe(Effect.orDie)
-          if (change.teamLimits !== undefined && teamColumns.has("team_limits"))
-            yield* sql`UPDATE bots SET team_limits = ${JSON.stringify(change.teamLimits)}::jsonb WHERE id = ${botId}`.pipe(
-              Effect.orDie,
-            )
-        }
+        // Role, who may ask it, and its run limits belong to the teams slice.
+        yield* updateTeamSettings(botId, {
+          ...(change.role !== undefined ? { role: change.role } : {}),
+          ...(change.askAccess !== undefined ? { askAccess: change.askAccess } : {}),
+          ...(change.teamLimits !== undefined ? { teamLimits: change.teamLimits } : {}),
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
         const [found] = yield* loadBots(sql, [botId]).pipe(Effect.orDie)
         return found!.bot
       })
