@@ -7,14 +7,13 @@ import { openSheet, type Sheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Button, Icon, Input, Select, Switch } from "../../ui/index.ts"
-import { Segmented } from "../bot/access.tsx"
 import { FolderIcon } from "../folders/parts.tsx"
 import { SettingsGroup, SettingsRow } from "../settings/parts.tsx"
 import { EmojiPicker } from "../status/StatusPicker.tsx"
 import { useStatusRulesActions } from "./actions.ts"
 import { Block, DateTimeField, DayChips, localDate, SwitchLine, TimeSelect } from "./fields.tsx"
 import { deviceWorkDays } from "./PresetSheets.tsx"
-import { minutesWords, ruleLine, ruleStatusWords } from "./words.ts"
+import { minutesWords, ruleLine, ruleText } from "./words.ts"
 
 const RULE_EMOJI = ["🏢", "🏠", "☕", "🌙", "🌴", "🎯", "😴", "🏋️", "🚗", "🎓", "👨‍👩‍👧", "🗓️", "🎧", "✈️", "🍽️", "⭐"]
 
@@ -59,7 +58,7 @@ export const StatusRuleGroupSheet = ({ groupId }: { groupId: string }) => {
             label={
               <span className="flex items-center gap-1.5">
                 <span dir="auto" className="truncate">
-                  {ruleStatusWords(r)}
+                  {ruleText(r)}
                 </span>
                 {r.id === activeId ? (
                   <span className="shrink-0 rounded-full bg-[var(--accent-soft)] px-1.5 text-[11px] font-semibold text-[var(--accent)]">
@@ -369,13 +368,14 @@ export const EditStatusRuleSheet = ({ s }: { s: Extract<Sheet, { _tag: "EditStat
           }
         />
         {r.maxMinutes !== null ? (
-          <Segmented
+          <Select
             label={t("rules.capFor")}
             value={String(r.maxMinutes)}
-            options={(CAPS.includes(r.maxMinutes) ? CAPS : [...CAPS, r.maxMinutes].sort((a, b) => a - b))
-              .filter((m) => m >= 30 && m <= 480)
-              .map((m) => ({ value: String(m), label: minutesWords(m) }))}
-            pick={(v) => set({ maxMinutes: Number(v) })}
+            options={(CAPS.includes(r.maxMinutes) ? CAPS : [...CAPS, r.maxMinutes].sort((a, b) => a - b)).map((m) => ({
+              value: String(m),
+              label: minutesWords(m),
+            }))}
+            onPick={(v) => set({ maxMinutes: Number(v) })}
           />
         ) : null}
       </Block>

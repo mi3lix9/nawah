@@ -6,14 +6,16 @@ import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn } from "../../ui/index.ts"
 import { Chevron, RowLink, Tile } from "../settings/parts.tsx"
-import { ruleStatusWords } from "./words.ts"
+import { ruleStatusWords, ruleText } from "./words.ts"
 
 /** What the rules are doing, in a few words. */
 export const rulesSummary = (s: ReturnType<typeof useSessionState>["store"]["statusRules"], now: number) => {
   if (s.groups.length === 0 || !s.groups.some((g) => g.enabled)) return t("rules.off")
   if (rulesPaused(s, now)) return t("rules.paused")
   const found = activeRule(s)
-  return found ? `${ruleStatusWords(found.rule)} · ${found.group.name}` : t("rules.on")
+  if (!found) return t("rules.on")
+  const words = ruleStatusWords(found.rule)
+  return ruleText(found.rule) === found.group.name ? words : `${words} · ${found.group.name}`
 }
 
 export const RulesRow = ({ current }: { current: boolean }) => {

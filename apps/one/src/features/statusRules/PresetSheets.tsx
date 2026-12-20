@@ -17,7 +17,7 @@ import { Button, cn, Icon, Select, Tabs } from "../../ui/index.ts"
 import { useStatusRulesActions } from "./actions.ts"
 import { Block, DayChips } from "./fields.tsx"
 import { canPin } from "./pins.ts"
-import { presetName, presetSub, presetText, roleName, ruleLine, ruleStatusWords } from "./words.ts"
+import { presetName, presetSub, presetText, roleName, ruleLine, ruleText } from "./words.ts"
 
 /** This device's default work week (Sun–Thu in Saudi Arabia and the like, Mon–Fri elsewhere). */
 export const deviceWorkDays = () => {
@@ -197,7 +197,7 @@ export const PresetSetupSheet = ({ s }: { s: Extract<Sheet, { _tag: "StatusPrese
                 </span>
                 <span className="min-w-0 flex-1">
                   <span dir="auto" className="block font-medium">
-                    {ruleStatusWords(r)}
+                    {ruleText(r)}
                   </span>
                   <span dir="auto" className="block text-xs text-[var(--muted)]">
                     {ruleLine(r, places)}

@@ -42,7 +42,10 @@ export const clockWords = (hhmm: string) => {
   return d.toLocaleTimeString(intlTag(), { hour: "2-digit", minute: "2-digit" })
 }
 
-export const windowWords = (w: ScheduleWindow) => `${daysWords(w.days)}, ${clockWords(w.start)}–${clockWords(w.end)}`
+export const windowWords = (w: ScheduleWindow) =>
+  w.start === w.end
+    ? `${daysWords(w.days)}, ${t("rules.allDay")}`
+    : `${daysWords(w.days)}, ${clockWords(w.start)}–${clockWords(w.end)}`
 
 export const localWords = (s: string) =>
   new Date(
@@ -93,6 +96,9 @@ export const ruleLine = (r: StatusRule, places: ReadonlyArray<Place>): string =>
   ]
     .filter(Boolean)
     .join(" · ")
+
+/** The rule's status text alone, for rows that show its emoji apart. */
+export const ruleText = (r: StatusRule) => r.set.text || r.name
 
 export const ruleStatusWords = (r: StatusRule) => [r.set.emoji, r.set.text].filter(Boolean).join(" ") || r.name
 

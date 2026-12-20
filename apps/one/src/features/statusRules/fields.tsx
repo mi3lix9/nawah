@@ -19,7 +19,7 @@ export const DayChips = ({
   order: ReadonlyArray<number>
   onChange: (days: Array<number>) => void
 }) => (
-  <div role="group" aria-label={label} className="flex gap-1">
+  <div role="group" aria-label={label} className="flex gap-0.5 sm:gap-1">
     {weekOrder(order).map((d) => {
       const on = days.includes(d)
       return (
@@ -30,7 +30,7 @@ export const DayChips = ({
           aria-label={dayShort(d)}
           onClick={() => onChange(on ? days.filter((x) => x !== d) : [...days, d].sort())}
           className={cn(
-            "flex h-9 min-w-0 flex-1 items-center justify-center rounded-lg border text-[13px] font-medium transition-colors",
+            "flex h-9 min-w-0 flex-1 items-center justify-center rounded-lg border px-0.5 text-xs font-medium transition-colors",
             on
               ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]"
               : "border-[var(--rule)] text-[var(--ink-2)] hover:bg-[var(--hover)]",
