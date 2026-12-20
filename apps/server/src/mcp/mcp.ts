@@ -6,14 +6,18 @@ import type {
   MessageId,
   Permission,
   PermissionSet,
+  TeamRunId,
   ToolGroup,
+  TurnId,
 } from "@nawah/contracts"
 import { Effect, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { RATE_LIMIT } from "../messages/MessageService.ts"
+import type { TurnLevel } from "../teams/limits.ts"
 import { now } from "../util.ts"
+import { callTeamTool, TEAM_TOOLS } from "./teamTools.ts"
 import {
   BOT_TOOL_GROUPS,
   botTools,
@@ -40,14 +44,18 @@ export interface BotThread {
   /** Only a turn Nawah is running may act: a T3 thread used by hand afterwards may not. */
   readonly inFlight: boolean
   /**
-   * The owner asked: the Bot may reach every conversation it is in. Anyone else asked: only this
+   * The owner asked (or, for a team step, started the run): the Bot may reach every conversation it is in. Anyone else asked: only this
    * turn's conversation (and its Group), so a member can't make the Bot carry the owner's other chats over.
    */
   readonly ownerAsked: boolean
-  /** Who wrote the message that called the Bot (null if it is gone). */
+  /** Who asked: the author of the message that called the Bot, or a team run's starter (null if it is gone). */
   readonly askerId: string | null
   /** The tool groups the turn's level allows (its cap); null: every group (the owner's turn). */
   readonly toolGroups: ReadonlyArray<ToolGroup> | null
+  /** The turn itself, what it runs at and the team run it is a step of: a `bots_ask` hands work on from it. */
+  readonly turnId: TurnId
+  readonly level: TurnLevel
+  readonly teamRunId: TeamRunId | null
 }
 
 /**
@@ -76,6 +84,9 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     triggerAuthorId: string | null
     state: string
     toolGroups: ReadonlyArray<ToolGroup> | null
+    turnId: string
+    level: TurnLevel
+    teamRunId: string | null
   }>`
     WITH known AS (
       SELECT t.bot_id, t.conversation_id, t.thread_root_id
@@ -83,7 +94,8 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
       WHERE t.t3_thread_id = ${t3ThreadId} AND t.connector_id = ${connectorId}
       ORDER BY t.started_at DESC LIMIT 1)
     SELECT t.bot_id, a.handle, a.display_name, b.owner_id, t.conversation_id, c.group_id, t.thread_root_id,
-           t.trigger_message_id, m.author_id AS trigger_author_id, t.state,
+           t.trigger_message_id, COALESCE(t.asker_id, m.author_id) AS trigger_author_id, t.state,
+           t.id AS turn_id, t.level, t.team_run_id,
            CASE WHEN t.level = 'owner' THEN NULL ELSE b.level_caps -> t.level -> 'tools' END AS tool_groups
     FROM known k
     JOIN bot_turns t ON t.bot_id = k.bot_id AND t.conversation_id = k.conversation_id
@@ -110,6 +122,9 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     ownerAsked: row.triggerAuthorId === row.ownerId,
     askerId: row.triggerAuthorId,
     toolGroups: row.toolGroups,
+    turnId: row.turnId as TurnId,
+    level: row.level,
+    teamRunId: row.teamRunId as TeamRunId | null,
   } satisfies BotThread
 })
 
@@ -210,6 +225,14 @@ const unavailable = (thread: BotThread, flags: PermissionSet | null, tool: strin
     if (need ? !flags.includes(need) : !flags.includes("Administrator"))
       return `Only admins can do this: you don't have the ${need ?? "Administrator"} permission in this Group.`
   }
+  return null
+}
+
+/** Team tools: only in a Thread, and `bots_ask` only when the turn's level may send. */
+const teamUnavailable = (thread: BotThread, tool: string): string | null => {
+  if (tool === "bots_ask" && thread.toolGroups !== null && !thread.toolGroups.includes("send"))
+    return `${tool} is not allowed for this turn.`
+  if (tool === "bots_ask" && thread.threadRootId === null) return "You can ask other Bots only in a Thread."
   return null
 }
 
@@ -384,7 +407,11 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
       if (!thread) return reply(req.id, { tools: [] })
       const flags = yield* groupFlagsOf(thread)
       return reply(req.id, {
-        tools: [CONTEXT_TOOL, ...botTools().filter((t) => unavailable(thread, flags, t.name) === null)],
+        tools: [
+          CONTEXT_TOOL,
+          ...botTools().filter((t) => unavailable(thread, flags, t.name) === null),
+          ...TEAM_TOOLS.filter((t) => teamUnavailable(thread, t.name) === null),
+        ],
       })
     }
     case "tools/call": {
@@ -406,6 +433,15 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
             onlyThisConversation: !thread.ownerAsked,
           }),
         )
+      if (TEAM_TOOLS.some((t) => t.name === name)) {
+        const off = teamUnavailable(thread, name)
+        if (off !== null) return reply(req.id, text(off, true))
+        // Asking sends a message: the same rate as messages_send.
+        const refused = name === "bots_ask" ? yield* refuse(thread, "messages_send", {}) : null
+        if (refused !== null) return reply(req.id, text(refused, true))
+        const outcome = yield* callTeamTool(thread, name, req.params?.arguments)
+        return reply(req.id, outcome.ok ? text(outcome.value) : text(outcome.error, true))
+      }
       const hidden = unavailable(thread, yield* groupFlagsOf(thread), name)
       if (hidden !== null) return reply(req.id, text(hidden, true))
       const refused = yield* refuse(thread, name, req.params?.arguments)
