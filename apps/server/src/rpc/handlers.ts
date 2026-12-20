@@ -27,6 +27,7 @@ import { PrivacySettingsService } from "../people/PrivacySettingsService.ts"
 import { PeopleService } from "../people/PeopleService.ts"
 import { ProfileService } from "../people/ProfileService.ts"
 import { Presence } from "../presence/Presence.ts"
+import { StatusRulesService } from "../status-rules/StatusRulesService.ts"
 import { StoryService } from "../stories/StoryService.ts"
 import { botHandlers } from "./botHandlers.ts"
 
@@ -43,6 +44,7 @@ export const handlers = Effect.gen(function* () {
   const privacySettings = yield* PrivacySettingsService
   const blocks = yield* BlocksService
   const folders = yield* FolderService
+  const statusRules = yield* StatusRulesService
   const channels = yield* ChannelService
   const groups = yield* GroupService
   const roles = yield* RoleService
@@ -113,6 +115,16 @@ export const handlers = Effect.gen(function* () {
     "folders.pin": ({ folderId, chat, pinned }) => folders.pin(me, folderId, chat, pinned),
     "folders.reorderPins": ({ folderId, chats }) => folders.reorderPins(me, folderId, chats),
     "chats.mute": ({ chat, until }) => folders.mute(me, chat, until),
+    "statusRules.get": () => statusRules.get(me),
+    "statusRules.saveGroup": ({ id, draft }) => statusRules.saveGroup(me, id, draft),
+    "statusRules.deleteGroup": ({ id }) => statusRules.deleteGroup(me, id),
+    "statusRules.reorder": ({ ids }) => statusRules.reorder(me, ids),
+    "statusRules.pause": ({ until }) => statusRules.pause(me, until),
+    "statusRules.setTimeZone": ({ timeZone }) => statusRules.setTimeZone(me, timeZone),
+    "statusRules.savePlace": ({ id, draft }) => statusRules.savePlace(me, id, draft),
+    "statusRules.deletePlace": ({ id }) => statusRules.deletePlace(me, id),
+    "statusRules.placeEvent": ({ placeId, kind, at, deviceId }) =>
+      statusRules.placeEvent(me, placeId, kind, at, deviceId),
 
     "channels.create": (p) => channels.create(me, p),
     "channels.update": (p) => channels.update(me, p),

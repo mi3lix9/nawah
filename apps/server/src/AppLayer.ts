@@ -45,6 +45,8 @@ import { BotRunners } from "./permissions/BotRunners.ts"
 import { GroupPermissions } from "./permissions/GroupPermissions.ts"
 import { Privacy } from "./permissions/Privacy.ts"
 import { PresenceEntityLayer } from "./presence/Presence.ts"
+import { StatusRulesService } from "./status-rules/StatusRulesService.ts"
+import { StatusRulesSweeper } from "./status-rules/StatusRulesSweeper.ts"
 import { StoryService } from "./stories/StoryService.ts"
 
 /** The cluster: one runner, messages and runners stored in Postgres, on the plain (snake_case) pool. */
@@ -140,6 +142,9 @@ export const makeAppLayer = <E, R>(
     BotEntityLayer,
     PresenceReset,
     ReceiptPruner,
+    StatusRulesSweeper,
+    // Tells my Presence entity when my rules change, so it needs the cluster's `Sharding` too.
+    StatusRulesService.layer,
   ).pipe(
     Layer.provide(BotMessageHooks),
     Layer.provideMerge(clusterLive(options?.shardingConfig)),

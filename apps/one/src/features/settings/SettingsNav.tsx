@@ -16,6 +16,7 @@ import { openSheet } from "../../app/ui.ts"
 import { useAuth, useSessionState } from "../../session/provider.tsx"
 import { Avatar, cn, Icon, type IconName, StatusDot } from "../../ui/index.ts"
 import { useStatusActions } from "../status/actions.ts"
+import { RulesRow } from "../statusRules/RulesRow.tsx"
 import { Chevron, RowLink, Tile } from "./parts.tsx"
 import { usePhoto } from "./photo.ts"
 
@@ -50,6 +51,8 @@ export const titleOf = (page: SettingsPage) => {
   if (key) return t(`privacy.key.${key}`)
   if (page === "blocked") return t("blocked.title")
   if (page === "contacts") return t("contacts.title")
+  if (page === "status-rules") return t("rules.title")
+  if (page === "places") return t("rules.places")
   return t(SECTIONS.flatMap(([, items]) => items).find(([p]) => p === page)?.[1] ?? "mySettings.profile")
 }
 
@@ -76,7 +79,7 @@ export const MeAvatar = ({ me, size, alt }: { me: PersonWithStatus; size: number
 }
 
 /** Status, under my profile: my custom status (tap to set it, ✕ clears it), then Online or Do not disturb. */
-const StatusPicker = ({ me }: { me: PersonWithStatus }) => {
+const StatusPicker = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage | null }) => {
   const st = useStatus(me)
   const actions = useStatusActions()
   const custom = st.custom ? customWords(st.custom) : ""
@@ -147,6 +150,7 @@ const StatusPicker = ({ me }: { me: PersonWithStatus }) => {
           )
         })}
       </div>
+      <RulesRow current={shown === "status-rules" || shown === "places"} />
     </section>
   )
 }
@@ -183,7 +187,7 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
           {t("editProfile")}
         </span>
       </RowLink>
-      <StatusPicker me={me} />
+      <StatusPicker me={me} shown={shown} />
       {SECTIONS.map(([section, items]) => (
         <section key={section} aria-label={t(section)}>
           <h3 className="px-2 pb-1 text-xs font-medium text-[var(--muted)]">{t(section)}</h3>

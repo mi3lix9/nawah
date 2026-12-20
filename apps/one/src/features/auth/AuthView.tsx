@@ -9,6 +9,7 @@ import { useAuth } from "../../session/provider.tsx"
 import { Button, cn, Icon } from "../../ui/index.ts"
 import { Lottie } from "./Lottie.tsx"
 import { ServerLine, ServerSheet } from "./ServerSheet.tsx"
+import { StatusRulesAgent } from "../statusRules/StatusRulesAgent.tsx"
 import { useEscape, useReducedMotion, useStoryKeys } from "./story.ts"
 
 type Field = "email" | "password" | "handle" | "displayName"
@@ -93,7 +94,12 @@ let hadSession = false
 export const SignedIn = ({ children }: { children: ReactNode }) => {
   hadSession = true
   const celebrate = useUi((u) => u.celebrate)
-  return celebrate === null ? children : <Celebration name={celebrate} />
+  return (
+    <>
+      <StatusRulesAgent />
+      {celebrate === null ? children : <Celebration name={celebrate} />}
+    </>
+  )
 }
 
 export const AuthView = () => {
