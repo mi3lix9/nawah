@@ -370,7 +370,7 @@ const threadRefusal = Effect.fn("BotMcp.threadRefusal")(function* (thread: BotTh
 })
 
 /** Drops internal notes from what a tool answers (arrays of messages, at any depth): never read on an outside turn. */
-export const withoutInternal = (value: unknown): unknown => {
+const withoutInternal = (value: unknown): unknown => {
   if (Array.isArray(value))
     return value
       .filter(

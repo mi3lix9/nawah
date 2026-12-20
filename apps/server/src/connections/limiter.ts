@@ -27,10 +27,6 @@ export const slidingLimiter = (limit: number, windowMs: number) => {
       windows.set(key, r)
       return true
     },
-    /** Would one more fit, without recording it. */
-    fits(key: string, t: number): boolean {
-      return recent(key, t).length < limit
-    },
     /** Keys held now (for tests). */
     get size(): number {
       return windows.size

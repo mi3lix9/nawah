@@ -8,7 +8,7 @@ describe("slidingLimiter", () => {
     expect(l.hit("a", 10)).toBe(true)
     expect(l.hit("a", 20)).toBe(false)
     expect(l.hit("b", 20)).toBe(true)
-    expect(l.fits("a", 999)).toBe(false)
+    expect(l.hit("a", 999)).toBe(false)
     expect(l.hit("a", 1000)).toBe(true)
   })
 
