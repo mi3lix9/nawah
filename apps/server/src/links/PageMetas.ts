@@ -68,9 +68,7 @@ export class PageMetas extends Context.Service<
           case "Channel":
           case "ChannelInvite": {
             const ch =
-              page._tag === "Channel"
-                ? yield* channel("id")(page.channelId)
-                : yield* channel("invite")(page.code)
+              page._tag === "Channel" ? yield* channel("id")(page.channelId) : yield* channel("invite")(page.code)
             // By id, only a public channel: a private one opens to its subscribers alone.
             if (!ch || (page._tag === "Channel" && ch.visibility !== "public")) return null
             return {

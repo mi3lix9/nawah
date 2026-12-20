@@ -64,7 +64,14 @@ export const parsePageTags = (html: string, pageUrl: URL): PageTags => {
   }
   const titleTag = head.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]
   const pick = (...keys: Array<string>) => keys.map((k) => meta.get(k)).find((v) => v !== undefined && v.trim() !== "")
-  const rawImage = pick("og:image:secure_url", "og:image", "og:image:url", "twitter:image", "twitter:image:src", "image")
+  const rawImage = pick(
+    "og:image:secure_url",
+    "og:image",
+    "og:image:url",
+    "twitter:image",
+    "twitter:image:src",
+    "image",
+  )
   let image: string | null = null
   if (rawImage) {
     try {

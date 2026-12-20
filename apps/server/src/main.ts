@@ -16,7 +16,16 @@ import { RpcRoute } from "./rpc/route.ts"
 
 const Health = HttpRouter.add("GET", "/healthz", HttpServerResponse.text("ok"))
 
-const Routes = Layer.mergeAll(AuthRoutes, RpcRoute, ConnectorRoutes, McpRoutes, MediaRoutes, InfoRoutes, LinkRoutes, Health)
+const Routes = Layer.mergeAll(
+  AuthRoutes,
+  RpcRoute,
+  ConnectorRoutes,
+  McpRoutes,
+  MediaRoutes,
+  InfoRoutes,
+  LinkRoutes,
+  Health,
+)
 
 const Server = Layer.unwrap(
   Effect.gen(function* () {

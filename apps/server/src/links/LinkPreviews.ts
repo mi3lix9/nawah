@@ -25,7 +25,8 @@ interface PreviewRow {
   readonly imageId: string | null
 }
 
-const SELECT = (sql: SqlClient.SqlClient) => sql.unsafe(`
+const SELECT = (sql: SqlClient.SqlClient) =>
+  sql.unsafe(`
   lp.url, lp.ok, lp.site_name, lp.title, lp.description, lp.fetched_at, lp.image_media_id AS image_id`)
 
 const fresh = (r: PreviewRow, t: number) => r.fetchedAt > t - (r.ok ? FRESH_MS : RETRY_MS)
