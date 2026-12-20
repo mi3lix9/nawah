@@ -137,7 +137,6 @@ export const SKIP_WORDS: Record<SkipReason, string> = {
   busy: "The previous run hasn't ended",
 }
 
-const pad = (n: number) => String(n).padStart(2, "0")
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 
 /** Why a clock trigger fired, in words: "Weekdays 09:00", "Every 30 min", "Check-in". */
@@ -166,10 +165,4 @@ export const reasonOf = (when: AutomationTrigger): string => {
     case "connection":
       return "New message"
   }
-}
-
-/** A short local time for words, e.g. "14:05". */
-export const clockOf = (t: number, tz: string): string => {
-  const p = localParts(t, safeZone(tz))
-  return `${pad(Math.floor(p.minutes / 60))}:${pad(p.minutes % 60)}`
 }

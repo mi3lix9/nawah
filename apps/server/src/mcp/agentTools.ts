@@ -17,7 +17,7 @@ import { gatesLine } from "../automations/prompt.ts"
 import { ApprovalService } from "../bots/ApprovalService.ts"
 import { Bot } from "../bots/Bot.ts"
 import type { BotThread } from "./mcp.ts"
-import type { McpTool, ToolOutcome } from "./tools.ts"
+import { describe, faceSchema, type McpTool, type ToolOutcome } from "./tools.ts"
 
 // The Bot's own tools for proactivity (specs/bot-platform/SPEC.md §3 "MCP tools", §5): automations, wake_done,
 // notes and approvals_request. They act on the Bot itself, not on a Nawah endpoint, so they live beside `tools.ts`.
@@ -27,13 +27,6 @@ type ShardingOf = Effect.Services<typeof Bot.client>
 /** How long `approvals_request` waits for the owner before it answers "pending". */
 export const APPROVAL_WAIT = Duration.minutes(10)
 const APPROVAL_POLL = "1 second"
-
-const schemaOf = (s: Schema.Top): unknown => {
-  const doc = Schema.toJsonSchemaDocument(s)
-  const defs = doc.definitions as Record<string, unknown>
-  const schema = doc.schema as Record<string, unknown>
-  return Object.keys(defs).length === 0 ? schema : { ...schema, $defs: defs }
-}
 
 const Empty = Schema.Struct({})
 const CreateArgs = Schema.Struct({
@@ -132,14 +125,9 @@ export const agentTools = Effect.fn("AgentTools.list")(function* (thread: BotThr
     .map(([name, t]): McpTool => ({
       name,
       description: name === "approvals_request" && gates !== "" ? `${t.description} ${gates}` : t.description,
-      inputSchema: schemaOf(t.args),
+      inputSchema: faceSchema(t.args),
     }))
 })
-
-const describe = (e: unknown): string => {
-  const o = e as { _tag?: unknown; message?: unknown }
-  return typeof o?.message === "string" && o.message !== "" ? `${String(o._tag)}: ${o.message}` : String(o?._tag ?? e)
-}
 
 /** Waits for the owner's decision up to APPROVAL_WAIT; then marks it to wake the Bot when decided. */
 const waitForDecision = Effect.fnUntraced(function* (approvalId: ApprovalId) {

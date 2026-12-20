@@ -5,14 +5,14 @@ import {
   type AutomationRunId,
   type BotId,
 } from "@nawah/contracts"
-import { Effect, Schema } from "effect"
+import { Duration, Effect, Schema } from "effect"
 import { Singleton } from "effect/cluster"
 import { SqlClient } from "effect/sql"
 import { Bot } from "../bots/Bot.ts"
 import { newId, now } from "../util.ts"
 import { fold, inActiveHours, nextOpen, reasonOf } from "./schedule.ts"
 
-export const SCHEDULER_EVERY = "15 seconds"
+export const SCHEDULER_EVERY = Duration.seconds(15)
 const BATCH = 100
 /** A run handed on that no entity took (the call was lost) is handed on again after this long. */
 const REDISPATCH_AFTER_MS = 5 * 60_000
@@ -146,11 +146,22 @@ export const schedulerRound = Effect.gen(function* () {
   yield* dispatch
 })
 
+/**
+ * A pause on the real clock, interruptible. The scheduler's cadence is wall time on purpose: under a TestClock an
+ * `Effect.sleep` loop is woken step by step through every jump (a 25-hour `adjust` ran thousands of rounds and
+ * starved other tests). Tests call `schedulerRound` themselves.
+ */
+const pause = (ms: number) =>
+  Effect.callback<void>((resume) => {
+    const timer = setTimeout(() => resume(Effect.void), ms)
+    return Effect.sync(() => clearTimeout(timer))
+  })
+
 /** A round now and then every 15 s. A failed round is logged and tried again. */
 const every = <E, R>(round: Effect.Effect<unknown, E, R>) =>
   round.pipe(
     Effect.catchCause((cause) => Effect.logError("automation scheduler round failed", cause)),
-    Effect.andThen(Effect.sleep(SCHEDULER_EVERY)),
+    Effect.andThen(pause(Duration.toMillis(SCHEDULER_EVERY))),
     Effect.forever,
   )
 

@@ -25,6 +25,7 @@ import {
   type BotId,
   type ConnectorId,
   type Gates,
+  type Initiative,
   type LevelCaps,
   type Recipe,
   type RuntimeMode,
@@ -172,6 +173,9 @@ interface WakeInfo {
   readonly strict?: boolean
 }
 
+/** What a wake's anchor and reply chip show. */
+type WakeLabel = Pick<WakeInfo, "automationId" | "name" | "kind" | "reason">
+
 /** Marks an Approval that Nawah asks itself (not one of T3's requests): `nawah:post:<runId>`, `nawah:ask:<id>`. */
 const NAWAH_REQUEST = "nawah:"
 
@@ -279,14 +283,14 @@ export const BotEntityLayer = Bot.toLayer(
     // ---- wake turns (automations) ---------------------------------------------
 
     /** The "Scheduled" / "Check-in" chip on a reply an automation started. */
-    const setChip = (messageId: MessageId, wake: WakeInfo) =>
+    const setChip = (messageId: MessageId, wake: WakeLabel) =>
       wake.automationId === null
         ? Effect.void
         : sql`UPDATE messages SET automation = ${JSON.stringify({ id: wake.automationId, name: wake.name, kind: wake.kind })}::jsonb
               WHERE id = ${messageId}`.pipe(Effect.orDie, Effect.asVoid)
 
     /** The system message a wake turn's reply threads under (ref `automation-run`): it stands in for a trigger. */
-    const postAnchor = (conversationId: ConversationId, placeRoot: MessageId | null, wake: WakeInfo) =>
+    const postAnchor = (conversationId: ConversationId, placeRoot: MessageId | null, wake: WakeLabel) =>
       messages
         .send({
           conversationId,
@@ -563,12 +567,12 @@ export const BotEntityLayer = Bot.toLayer(
         | undefined
       if (!conversationId) return
       const placeRoot = (target._tag === "in-place" ? r.placeThreadRootId : null) as MessageId | null
-      const wake = {
+      const wake: WakeLabel = {
         automationId: r.automationId as AutomationId,
         name: r.name,
         kind: r.kind,
         reason: r.reason,
-      } as WakeInfo
+      }
       yield* Effect.gen(function* () {
         const anchor = yield* postAnchor(conversationId, placeRoot, wake)
         const reply = yield* messages.send({
@@ -1275,7 +1279,7 @@ export const BotEntityLayer = Bot.toLayer(
             if (!run) return
             if (payload.payload !== undefined)
               yield* sql`UPDATE automation_runs SET payload = ${payload.payload} WHERE id = ${runId}`
-            const [agent] = yield* sql<{ initiative: string; gates: Gates }>`
+            const [agent] = yield* sql<{ initiative: Initiative; gates: Gates }>`
               SELECT initiative, gates FROM bots WHERE id = ${botId}`
             const gates = { ...DEFAULT_GATES, ...agent?.gates }
             const busy = [current, ...queue].some((q) => q?.wake?.automationId === automation.id)
@@ -1287,7 +1291,7 @@ export const BotEntityLayer = Bot.toLayer(
                   : null
                 : skipReason({
                     paused: bot.paused,
-                    initiative: (agent?.initiative ?? "schedules") as never,
+                    initiative: agent?.initiative ?? "schedules",
                     kind: automation.when._tag,
                     createdBy: automation.createdBy,
                     activeHours: automation.activeHours,
