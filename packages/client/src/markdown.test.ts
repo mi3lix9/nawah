@@ -118,6 +118,29 @@ describe("parseMarkdown", () => {
     ])
   })
 
+  it("autolinks bare urls without trailing punctuation, not in code, next to mentions and hashtags", () => {
+    const link = (href: string): Inline => ({ type: "link", href, children: [t(href)] })
+    expect(parseMarkdown("see https://x.dev/a_b_c, ok.")).toEqual([
+      para(t("see "), link("https://x.dev/a_b_c"), t(", ok.")),
+    ])
+    expect(parseMarkdown("(https://x.dev/a)")).toEqual([para(t("("), link("https://x.dev/a"), t(")"))])
+    expect(parseMarkdown("`https://x.dev` https://y.dev!")).toEqual([
+      para({ type: "code", text: "https://x.dev" }, t(" "), link("https://y.dev"), t("!")),
+    ])
+    expect(parseMarkdown("@bob_1 https://x.dev/#top #tag")).toEqual([
+      para({ type: "mention", handle: "bob_1" }, t(" "), link("https://x.dev/#top"), t(" "), {
+        type: "hashtag",
+        tag: "tag",
+      }),
+    ])
+    expect(parseMarkdown("[docs](https://x.dev/p) and **https://y.dev**")).toEqual([
+      para({ type: "link", href: "https://x.dev/p", children: [t("docs")] }, t(" and "), {
+        type: "strong",
+        children: [link("https://y.dev")],
+      }),
+    ])
+  })
+
   it("mentions are case-insensitive", () => {
     expect(parseMarkdown("hi @Bob_1")).toEqual([para(t("hi "), { type: "mention", handle: "bob_1" })])
   })
@@ -200,6 +223,14 @@ describe("highlightMarkdown", () => {
   it("styles links with markers for the syntax", () => {
     expect(slices("x [a](https://x.dev) y", "link")).toEqual(["[a](https://x.dev)"])
     expect(slices("x [a](https://x.dev) y", "marker")).toEqual(["[", "](https://x.dev)"])
+  })
+
+  it("styles bare https links without trailing punctuation, not in code", () => {
+    expect(slices("see https://x.dev/a. and (https://y.dev) `https://z.dev`", "link")).toEqual([
+      "https://x.dev/a",
+      "https://y.dev",
+    ])
+    expect(slices("xhttps://x.dev http://y.dev", "link")).toEqual([])
   })
 
   it("styles block prefixes", () => {

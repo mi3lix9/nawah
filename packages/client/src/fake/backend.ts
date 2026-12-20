@@ -4,7 +4,7 @@ import { Conflict, Forbidden, Invalid, NawahRpcs, NotFound, type LiveEvent, type
 import { Effect, Layer, Queue, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
 import { type Call, NawahClient, type NawahClientShape } from "../NawahClient.ts"
-import { FakeDb, FakeError } from "./db.ts"
+import { FakeDb, FakeError, fakeLinkPreview } from "./db.ts"
 
 const toApiError = (e: unknown) => {
   if (e instanceof FakeError) {
@@ -229,6 +229,8 @@ export const fakeHandlers = (db: FakeDb) =>
         run(() => db.searchMessages(conversationId, query, limit)),
       "messages.send": (input) => run(() => db.send(input)),
       "messages.edit": ({ messageId, body }) => run(() => db.edit(messageId, body)),
+      "links.preview": ({ url }) => run(() => fakeLinkPreview(url)),
+      "messages.removeLinkPreview": ({ messageId }) => run(() => db.removeLinkPreview(messageId)),
       "messages.delete": ({ messageId }) => run(() => db.delete(messageId)),
       "media.ticket": () => Effect.succeed({ ticket: "fake", expiresAt: db.now() + 60 * 60_000 }),
       "polls.vote": ({ messageId, optionIds }) => run(() => db.vote(messageId, optionIds)),

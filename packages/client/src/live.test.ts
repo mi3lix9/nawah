@@ -61,6 +61,7 @@ const msg = (over: Partial<Message> & Pick<Message, "conversationId" | "authorId
   createdAt: T0,
   pinnedAt: null,
   pinnedBy: null,
+  linkPreview: null,
   ...over,
 })
 

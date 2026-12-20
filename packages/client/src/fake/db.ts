@@ -2,6 +2,9 @@
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
   CAPABILITY_BOT_RECIPES,
+  findLinks,
+  type LinkChoice,
+  type LinkPreview,
   DEFAULT_LEVEL_CAPS,
   EVERYONE_DEFAULT,
   findMentionTokens,
@@ -80,6 +83,18 @@ import {
   type TurnStep,
 } from "@nawah/contracts"
 import { messageText } from "../html.ts"
+
+/** links.preview in the fake: the same made-up card for any page, no fetch. */
+export const fakeLinkPreview = (url: string): LinkPreview => {
+  const host = new URL(url).host
+  return {
+    url,
+    siteName: host,
+    title: `Preview of ${host}`,
+    description: "A page the fake server pretends to have fetched, so the card has something to show.",
+    image: null,
+  }
+}
 import { FakeChannels } from "./channels.ts"
 import { FakeFolders } from "./folders.ts"
 import { FakeRoleBook } from "./roleBook.ts"
@@ -513,6 +528,7 @@ export class FakeDb {
       createdAt: input.createdAt ?? this.now(),
       pinnedAt: null,
       pinnedBy: null,
+      linkPreview: null,
     }
     list.push(message)
     if (message.threadRootId) {
@@ -721,6 +737,7 @@ export class FakeDb {
     topicId?: string | null | undefined
     /** stories.reply and stories.react: the quoted story. */
     story?: StoryRef | null
+    linkPreview?: LinkChoice | undefined
   }): Message {
     const first = this.sentByClientId.get(input.clientId)
     if (first) return this.read(first)
@@ -741,6 +758,10 @@ export class FakeDb {
       this.checkPostTags(room, post.tagIds)
     } else if (post) throw new FakeError("Invalid", "Only a new Post in a forum room has a title")
     const content = input.content ? this.resolve(input.content) : null
+    const links = findLinks(input.body)
+    if (input.linkPreview && !links.includes(input.linkPreview.url))
+      throw new FakeError("Invalid", "The previewed link must be in the message")
+    const previewUrl = input.linkPreview === undefined ? (links[0] ?? null) : (input.linkPreview?.url ?? null)
     if (input.threadRootId) {
       const root = this.find(input.threadRootId)
       if (!root || root.conversationId !== c.id) throw new FakeError("NotFound", "message")
@@ -763,6 +784,8 @@ export class FakeDb {
       alsoSentToRoom: input.threadRootId !== null && input.alsoSentToRoom,
     })
     if (input.replyToId) this.replyToIds.set(message.id, input.replyToId)
+    // The server fills the preview in later; the fake has it at once.
+    if (previewUrl !== null && content === null) Object.assign(message, { linkPreview: fakeLinkPreview(previewUrl) })
     if (post) {
       // A Post is a thread at once: listed by threads.inConversation with no replies yet.
       const titled = {
@@ -1553,6 +1576,13 @@ export class FakeDb {
     const m = this.find(messageId)
     if (!m) throw new FakeError("NotFound", "message")
     return { m, c: this.conversation(m.conversationId) }
+  }
+
+  /** Telegram's "Remove preview": the author only. Mirrors MessageService.removeLinkPreview. */
+  removeLinkPreview(messageId: string) {
+    const { m } = this.owned(messageId)
+    if (m.authorId !== this.meId) throw new FakeError("Forbidden", "Only the author can remove the preview")
+    return this.replace({ ...m, linkPreview: null })
   }
 
   edit(messageId: string, body: string) {
@@ -2721,6 +2751,39 @@ export class FakeDb {
     const plan = say(g, ali, "Plan for this week: finish the web app, then the connector.", 3 * HOUR)
     say(g, omar, "I can take the connector tests.", 2.9 * HOUR, { threadRootId: plan.id })
     say(g, hussein, "I'll review the web PR.", 2.8 * HOUR, { threadRootId: plan.id })
+    // Two links with previews: a wide photo leads the first card, a square one sits beside the second's text.
+    const banner = (w: number, h: number, a: string, b: string) =>
+      `data:image/svg+xml;utf8,${encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">` +
+          `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>` +
+          `<rect width="${w}" height="${h}" fill="url(#g)"/><circle cx="${w * 0.72}" cy="${h * 0.4}" r="${h * 0.22}" fill="#fff" opacity=".35"/></svg>`,
+      )}`
+    const linked = (c: string, author: string, body: string, ago: number, preview: LinkPreview) =>
+      Object.assign(say(c, author, body, ago), { linkPreview: preview })
+    linked(g, hussein, "Notes on the new composer: https://nawah.dev/blog/composer", 2.7 * HOUR, {
+      url: "https://nawah.dev/blog/composer",
+      siteName: "Nawah",
+      title: "A composer that gets out of the way",
+      description: "Live Markdown, mentions, skills and link previews in one pill. How we built the new composer.",
+      image: this.addMedia(
+        { name: "composer.svg", kind: "image", width: 1200, height: 630 },
+        "image/svg+xml",
+        0,
+        banner(1200, 630, "#3b82f6", "#8b5cf6"),
+      ),
+    })
+    linked(g, hassan, "Effect docs for the cluster bits https://effect.website/docs/cluster", 2.6 * HOUR, {
+      url: "https://effect.website/docs/cluster",
+      siteName: "effect.website",
+      title: "Cluster | Effect Documentation",
+      description: "Distributed entities, sharding and durable workflows for Effect applications.",
+      image: this.addMedia(
+        { name: "effect.svg", kind: "image", width: 200, height: 200 },
+        "image/svg+xml",
+        0,
+        banner(200, 200, "#111827", "#10b981"),
+      ),
+    })
     // Threads under #general for the sidebar and the Threads list: named, one closed, more than the sidebar shows.
     const thread = (
       c: string,

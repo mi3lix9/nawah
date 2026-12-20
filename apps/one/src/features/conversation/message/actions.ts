@@ -69,6 +69,9 @@ export const useMessageActions = () => {
         fail(err)
       })
     },
+    /** Telegram's "Remove preview" on my own message: gone for everyone. */
+    removeLinkPreview: (messageId: string) =>
+      void session.call("messages.removeLinkPreview", { messageId: messageId as never }).then(upsert, fail),
     delete: (messageId: string) => session.call("messages.delete", { messageId: messageId as never }).catch(fail),
     profile: (id: string) => openSheet({ _tag: "Profile", id }),
     showMessage,
