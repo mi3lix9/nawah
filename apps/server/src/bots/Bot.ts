@@ -9,6 +9,7 @@ import {
   ConversationId,
   Forbidden,
   Invalid,
+  isOutsideMember,
   MessageId,
   NotFound,
   PersonId,
@@ -27,6 +28,8 @@ import { Cause, Effect, Schema, Semaphore } from "effect"
 import { Entity } from "effect/cluster"
 import { Rpc } from "effect/rpc"
 import { SqlClient } from "effect/sql"
+import { BotGates, outsideTurnMode } from "../connections/BotGates.ts"
+import { OutsideOutbox } from "../connections/OutsideOutbox.ts"
 import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
@@ -36,7 +39,7 @@ import { MessageService } from "../messages/MessageService.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
 import { BotRunners } from "../permissions/BotRunners.ts"
 import { asMember, newId, now } from "../util.ts"
-import { ApprovalService } from "./ApprovalService.ts"
+import { ApprovalService, SEND_OUTSIDE_TOOL } from "./ApprovalService.ts"
 import { BotRequests } from "./BotRequests.ts"
 import { BotService } from "./BotService.ts"
 import { buildPrompt, CONTEXT_LIMIT, PIN_LIMIT, type Line } from "./prompt.ts"
@@ -137,6 +140,9 @@ export const BotEntityLayer = Bot.toLayer(
     const conversations = yield* ConversationService
     const inbox = yield* InboxService
     const events = yield* LiveEvents
+    // Connections (specs/bot-platform/SPEC.md §5–6): gates and replies that go out.
+    const gates = yield* BotGates
+    const outbox = yield* OutsideOutbox
     const scope = yield* Effect.scope
     const lock = Semaphore.makeUnsafe(1)
 
@@ -222,9 +228,9 @@ export const BotEntityLayer = Bot.toLayer(
         SELECT c.kind, r.name AS room_name FROM conversations c LEFT JOIN rooms r ON r.conversation_id = c.id
         WHERE c.id = ${run.conversationId}`
       const [triggerRow] = yield* sql<{ id: string; seq: number; body: string; name: string } & ContentRow>`
-        SELECT m.id, m.seq, CASE WHEN m.kind = 'bot-html' THEN COALESCE(m.ref, '') ELSE m.body END AS body, COALESCE(a.display_name, 'Someone') AS name,
+        SELECT m.id, m.seq, CASE WHEN m.kind = 'bot-html' THEN COALESCE(m.ref, '') ELSE m.body END AS body, COALESCE(a.display_name, oc.name, 'Someone') AS name,
                m.content, m.poll_closed_at, m.deleted_at
-        FROM messages m LEFT JOIN accounts a ON a.id = m.author_id
+        FROM messages m LEFT JOIN accounts a ON a.id = m.author_id LEFT JOIN outside_contacts oc ON oc.id = m.author_id
         WHERE m.id = ${run.triggerMessageId}`
       // Content messages reach the Bot as their one-line summary, then the caption.
       const trigger = triggerRow && { ...triggerRow, body: (yield* textOf(sql, [triggerRow])).get(triggerRow.id)! }
@@ -239,8 +245,8 @@ export const BotEntityLayer = Bot.toLayer(
       if (run.guest && trigger) {
         // A guest sees the message that mentions it and the one that message quotes (Telegram's reference_messages).
         context = yield* lines(sql<LineRow>`
-          SELECT q.id, COALESCE(a.display_name, 'Someone') AS name, q.body, q.content, q.poll_closed_at, q.deleted_at
-          FROM messages m JOIN messages q ON q.id = m.reply_to_id LEFT JOIN accounts a ON a.id = q.author_id
+          SELECT q.id, COALESCE(a.display_name, oc.name, 'Someone') AS name, q.body, q.content, q.poll_closed_at, q.deleted_at
+          FROM messages m JOIN messages q ON q.id = m.reply_to_id LEFT JOIN accounts a ON a.id = q.author_id LEFT JOIN outside_contacts oc ON oc.id = q.author_id
           WHERE m.id = ${run.triggerMessageId} AND q.deleted_at IS NULL AND q.kind IN ('text', 'bot-reply') AND (q.body <> '' OR q.content IS NOT NULL)`)
       } else if (!botChat && trigger) {
         const inThread = run.threadRootId !== run.triggerMessageId
@@ -251,8 +257,8 @@ export const BotEntityLayer = Bot.toLayer(
             AND t.reply_message_id IS NOT NULL
             AND (${!inThread} OR t.thread_root_id = ${run.threadRootId})`
         const rows = yield* lines(sql<LineRow>`
-          SELECT m.id, COALESCE(a.display_name, 'Someone') AS name, m.body, m.content, m.poll_closed_at, m.deleted_at
-          FROM messages m LEFT JOIN accounts a ON a.id = m.author_id
+          SELECT m.id, COALESCE(a.display_name, oc.name, 'Someone') AS name, m.body, m.content, m.poll_closed_at, m.deleted_at
+          FROM messages m LEFT JOIN accounts a ON a.id = m.author_id LEFT JOIN outside_contacts oc ON oc.id = m.author_id
           WHERE m.conversation_id = ${run.conversationId} AND m.seq > ${prev?.seq ?? 0} AND m.seq < ${trigger.seq}
             AND (CASE WHEN ${inThread} THEN m.id = ${run.threadRootId} OR m.thread_root_id = ${run.threadRootId}
                       ELSE m.thread_root_id IS NULL OR m.also_sent_to_room END)
@@ -281,8 +287,8 @@ export const BotEntityLayer = Bot.toLayer(
         // The new T3 thread has not seen this conversation: it gets the last messages of this thread (or flow).
         const inThread = run.threadRootId !== null
         const rows = yield* lines(sql<LineRow>`
-          SELECT m.id, COALESCE(a.display_name, 'Someone') AS name, m.body, m.content, m.poll_closed_at, m.deleted_at
-          FROM messages m LEFT JOIN accounts a ON a.id = m.author_id
+          SELECT m.id, COALESCE(a.display_name, oc.name, 'Someone') AS name, m.body, m.content, m.poll_closed_at, m.deleted_at
+          FROM messages m LEFT JOIN accounts a ON a.id = m.author_id LEFT JOIN outside_contacts oc ON oc.id = m.author_id
           WHERE m.conversation_id = ${run.conversationId} AND m.seq < ${trigger.seq}
             AND (CASE WHEN ${inThread} THEN m.id = ${run.threadRootId} OR m.thread_root_id = ${run.threadRootId}
                       ELSE m.thread_root_id IS NULL OR m.also_sent_to_room END)
@@ -296,8 +302,8 @@ export const BotEntityLayer = Bot.toLayer(
       const pins = run.guest
         ? []
         : yield* lines(sql<LineRow>`
-            SELECT m.id, COALESCE(a.display_name, 'Someone') AS name, m.body, m.content, m.poll_closed_at, m.deleted_at
-            FROM message_pins mp JOIN messages m ON m.id = mp.message_id LEFT JOIN accounts a ON a.id = m.author_id
+            SELECT m.id, COALESCE(a.display_name, oc.name, 'Someone') AS name, m.body, m.content, m.poll_closed_at, m.deleted_at
+            FROM message_pins mp JOIN messages m ON m.id = mp.message_id LEFT JOIN accounts a ON a.id = m.author_id LEFT JOIN outside_contacts oc ON oc.id = m.author_id
             WHERE mp.conversation_id = ${run.conversationId} AND mp.member_id IS NULL
               AND mp.thread_root_id IS NOT DISTINCT FROM ${pinFlow}::text
               AND m.deleted_at IS NULL AND m.kind IN ('text', 'bot-reply')
@@ -371,6 +377,11 @@ export const BotEntityLayer = Bot.toLayer(
                 ? null
                 : { version: p.bot.recipeVersion, soul: p.bot.soul, instructions: p.bot.instructions }
             const projectId = runner ? runner.t3ProjectId : p.bot.t3ProjectId
+            const runtimeMode = outsideTurnMode(
+              yield* gates.of(botId),
+              run.askerId,
+              runner ? runner.runtimeMode : modeFor(p.bot, run.level),
+            )
             // The connector answers once; the answer (or its absence) comes back as an event.
             yield* Effect.gen(function* () {
               if (refusal !== null) {
@@ -397,7 +408,7 @@ export const BotEntityLayer = Bot.toLayer(
                     ...(p.titleSeed ? { titleSeed: p.titleSeed } : {}),
                     text: p.text,
                     // A person's own computer: their mode, and no level cap (it is their machine).
-                    runtimeMode: runner ? runner.runtimeMode : modeFor(p.bot, run.level),
+                    runtimeMode,
                     model: runner ? runner.model : p.bot.model,
                     ...(runner && runner.model === null && p.bot.model ? { preferModel: p.bot.model } : {}),
                   }),
@@ -577,7 +588,16 @@ export const BotEntityLayer = Bot.toLayer(
             if (run.replyId === null) return Effect.void
             const body =
               eff.outcome === "completed" ? eff.text || run.text : [run.text, eff.reason].filter((x) => x).join("\n\n")
-            return messages.setBody(run.replyId, body, false)
+            const replyId = run.replyId
+            return messages
+              .setBody(replyId, body, false)
+              .pipe(
+                Effect.andThen(
+                  eff.outcome === "completed"
+                    ? outbox.afterBotReply(botId, replyId).pipe(Effect.ignoreCause)
+                    : Effect.void,
+                ),
+              )
           })
 
         case "ExpirePending":
@@ -785,6 +805,8 @@ export const BotEntityLayer = Bot.toLayer(
             const asked = yield* access.levelOf(botId, askerId, place)
             if (asked === "blocked") return
             if (asked === "none" && !payload.granted) {
+              // An outside person can't ask the owner for access: the Bot just doesn't answer them.
+              if (isOutsideMember(askerId)) return
               if (place === "chat") return yield* notice(`You don't have access to ${bot.displayName}`)
               yield* requests.open(botId, askerId as PersonId, {
                 conversationId: payload.conversationId,
@@ -1041,6 +1063,8 @@ export const BotEntityLayer = Bot.toLayer(
             if (found.answererId !== payload.actor)
               return yield* new Forbidden({ message: "Only the person this Bot is waiting for can answer" })
             const a = found.approval
+            // A reply held before it leaves through a Connection: its turn is long over.
+            if (a.tool === SEND_OUTSIDE_TOOL) return yield* outbox.decide(a, payload.decision, payload.actor)
             if (a.questions) return yield* new Invalid({ message: "This request needs answers, not a decision" })
             const run = current
             if (a.state !== "pending" || !run || run.turnId !== a.turnId)

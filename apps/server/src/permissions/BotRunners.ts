@@ -1,4 +1,5 @@
 import {
+  isOutsideMember,
   CAPABILITY_BOT_RECIPES,
   Forbidden,
   Invalid,
@@ -117,7 +118,8 @@ export class BotRunners extends Context.Service<
           runnerPersonId: null,
           runner: null,
         } satisfies RunnerChoice
-        if (askerId === bot.ownerId || bot.runsOn === "owner") return owners
+        // An outside person (through a Connection) has no computer: the owner's runs it.
+        if (askerId === bot.ownerId || bot.runsOn === "owner" || isOutsideMember(askerId)) return owners
         const [runner] = yield* sql<RunnerRow>`
           SELECT ${COLUMNS} FROM bot_runners WHERE bot_id = ${botId} AND person_id = ${askerId}`.pipe(Effect.orDie)
         if (runner && (yield* registry.isOnline(runner.connectorId as ConnectorId)))

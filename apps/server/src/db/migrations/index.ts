@@ -34,6 +34,7 @@ import { stories } from "./0032_stories.ts"
 import { messagePins } from "./0033_message_pins.ts"
 import { linkPreviews } from "./0035_link_previews.ts"
 import { statusRules } from "./0036_status_rules.ts"
+import { connections } from "./0039_connections.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -72,4 +73,5 @@ export const migrations = {
   "0033_message_pins": messagePins,
   "0035_link_previews": linkPreviews,
   "0036_status_rules": statusRules,
+  "0039_connections": connections,
 }

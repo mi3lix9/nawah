@@ -24,9 +24,15 @@ export const ServerConfig = Effect.gen(function* () {
   }
   /** Without a bucket, uploaded media live in this directory. */
   const mediaDir = yield* Config.String("MEDIA_DIR").pipe(Config.withDefault(".data/media"))
+  /** Email Connections send replies through Resend with this key; without it they are stored in `email_outbox`. */
+  const resendApiKey = yield* Config.String("RESEND_API_KEY").pipe(
+    Config.withDefault(""),
+    Config.map((k) => k.trim() || null),
+  )
   return {
     port,
     mediaDir,
+    resendApiKey,
     photos: s3.endpoint && s3.bucket && s3.accessKeyId && s3.secretAccessKey ? s3 : null,
     serverName,
     databaseUrl,
