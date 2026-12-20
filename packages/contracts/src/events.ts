@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect"
 import { Approval, BotStatus, TodoItem, TurnStep } from "./bot.ts"
 import { HomeRow, ReadMarker, Receipt } from "./conversation.ts"
 import { FolderState } from "./folders.ts"
+import { StatusRulesState } from "./statusRules.ts"
 import { Group, GroupMember, Room, Section } from "./group.ts"
 import { ChannelLink, ChannelRow, FeedPrefs } from "./channel.ts"
 import { BotId, ChannelId, ConversationId, GroupId, MemberId, MessageId, TurnId } from "./ids.ts"
@@ -81,6 +82,8 @@ export const LiveEvent = Schema.Union([
   Schema.TaggedStruct("InboxCreated", { item: InboxItem }),
   /** My folders or pins changed (sent to my own sessions), whole. */
   Schema.TaggedStruct("FoldersChanged", { state: FolderState }),
+  /** My status rules, places or the active rule changed (sent to my own sessions), whole. */
+  Schema.TaggedStruct("StatusRulesChanged", { state: StatusRulesState }),
   /** A channel appeared in, or changed on, my lists (joined, new post, settings, my membership, a link I can read). */
   Schema.TaggedStruct("ChannelUpserted", { row: ChannelRow }),
   /** I left, was removed, or the channel was deleted. */

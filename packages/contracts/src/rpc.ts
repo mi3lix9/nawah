@@ -49,6 +49,16 @@ import { Connector, ConnectorLink, T3Project } from "./connector.ts"
 import { Conversation, ConversationMembers, HomeRow, MessageReceipt, Receipt } from "./conversation.ts"
 import { ApiError } from "./errors.ts"
 import { LiveEvent } from "./events.ts"
+import {
+  MAX_RULE_GROUPS,
+  Place,
+  PlaceDraft,
+  PlaceEventKind,
+  PlaceId,
+  StatusRuleGroupDraft,
+  StatusRuleGroupId,
+  StatusRulesState,
+} from "./statusRules.ts"
 import { ChatRef, FolderDraft, FolderId, FolderState, Folder, MAX_FOLDERS } from "./folders.ts"
 import {
   Group,
@@ -254,6 +264,37 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("folders.reorderPins", { folderId: Schema.NullOr(FolderId), chats: Schema.Array(ChatRef) }, FolderState),
   /** Mutes a chat or a whole Group for me until `until` (MUTE_FOREVER for Forever), or unmutes it (null). Pushes HomeRowUpserted. */
   rpc("chats.mute", { chat: ChatRef, until: Schema.NullOr(Millis) }, Schema.Void),
+
+  // status rules (specs/status-rules/SPEC.md). Each change pushes StatusRulesChanged to my sessions.
+  rpc("statusRules.get", {}, StatusRulesState),
+  /** Creates (`id` null, added at the end) or replaces a group. Invalid past the limits or for a place that isn't mine. */
+  rpc("statusRules.saveGroup", { id: Schema.NullOr(StatusRuleGroupId), draft: StatusRuleGroupDraft }, StatusRulesState),
+  rpc("statusRules.deleteGroup", { id: StatusRuleGroupId }, StatusRulesState),
+  /** Every group of mine, once each, in the new priority order. */
+  rpc(
+    "statusRules.reorder",
+    { ids: Schema.Array(StatusRuleGroupId).check(Schema.isMaxLength(MAX_RULE_GROUPS)) },
+    StatusRulesState,
+  ),
+  /** Pauses the rules until a time (PAUSE_FOREVER until I resume), or resumes them (null). My status stays as it is. */
+  rpc("statusRules.pause", { until: Schema.NullOr(Millis) }, StatusRulesState),
+  /** The IANA zone my rules run in (sent by my devices when it differs). */
+  rpc("statusRules.setTimeZone", { timeZone: Schema.String.check(Schema.isMaxLength(64)) }, Schema.Void),
+  /** Creates (`id` null) or renames a place. The pin never comes here: it stays on the phone. */
+  rpc("statusRules.savePlace", { id: Schema.NullOr(PlaceId), draft: PlaceDraft }, Place),
+  /** Rules that use it are turned off. */
+  rpc("statusRules.deletePlace", { id: PlaceId }, StatusRulesState),
+  /** A phone saw me arrive at or leave a place. Only this is sent, never coordinates. */
+  rpc(
+    "statusRules.placeEvent",
+    {
+      placeId: PlaceId,
+      kind: PlaceEventKind,
+      at: Millis,
+      deviceId: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
+    },
+    Schema.Void,
+  ),
 
   // groups
   /** `memberIds` join at once (the old group chat case); the creator is the owner. Those who don't accept being added come back in `skipped`. */
