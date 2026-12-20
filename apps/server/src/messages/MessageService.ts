@@ -1,6 +1,8 @@
 import {
   findGroupMentionTokens,
+  findLinks,
   findMentionTokens,
+  type LinkChoice,
   type LocalId as LocalIdSchema,
   Forbidden,
   Invalid,
@@ -36,6 +38,7 @@ import { BotAccess } from "../permissions/BotAccess.ts"
 import { GroupPermissions, inRoom, requireFlag } from "../permissions/GroupPermissions.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
+import { LinkPreviews } from "../links/LinkPreviews.ts"
 import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
 import { dropPins } from "./pins.ts"
 import { publishInConversation } from "./publish.ts"
@@ -48,6 +51,8 @@ const MAX_REACTION_KINDS = 20
 const MAX_THREAD_TITLE = 120
 /** What a person (or a Bot) says: gated by the room's permissions. Steps, approval cards and notices are the server's own. */
 const SPEECH_KINDS = new Set(["text", "bot-reply", "bot-html"])
+/** Kinds that preview a link: what people and Bots write, never pages, steps, cards or notices. */
+const PREVIEWED_KINDS = new Set(["text", "bot-reply"])
 
 /** Sliding window: keeps the timestamps inside the window, then says whether one more fits. */
 export const rateCheck = (stamps: ReadonlyArray<number>, t: number) => {
@@ -94,6 +99,8 @@ export interface SendInput {
    * one way to send an empty body: a reaction has no text.
    */
   readonly story?: { readonly storyId: string; readonly reaction: string | null } | null
+  /** The link to preview; absent previews the body's first link, null none. */
+  readonly linkPreview?: LinkChoice
 }
 
 export class MessageService extends Context.Service<
@@ -167,6 +174,8 @@ export class MessageService extends Context.Service<
     conversationOf(messageId: MessageId): Effect.Effect<ConversationId, NotFound>
     /** Replaces the body of a Bot message (a streaming reply, an approval card) and tells the conversation. */
     setBody(messageId: MessageId, body: string, streaming: boolean): Effect.Effect<void>
+    /** Takes a message's link preview away for good (its author only). */
+    removeLinkPreview(actor: PersonId, messageId: MessageId): Effect.Effect<Message, NotFound | Forbidden | Invalid>
   }
 >()("@nawah/server/messages/MessageService") {
   static readonly layer = Layer.effect(
@@ -181,6 +190,8 @@ export class MessageService extends Context.Service<
       const permissions = yield* GroupPermissions
       const privacy = yield* Privacy
       const botAccess = yield* BotAccess
+      const linkPreviews = yield* LinkPreviews
+      const scope = yield* Effect.scope
       const windows = yield* Ref.make(new Map<string, Array<number>>())
 
       const checkRate = Effect.fnUntraced(function* (key: string) {
@@ -319,6 +330,40 @@ export class MessageService extends Context.Service<
           SELECT ${sql.unsafe(MESSAGE_COLUMNS)} FROM messages m WHERE m.reply_to_id = ${id}`.pipe(Effect.orDie)
         for (const m of yield* loadMessages(sql, rows).pipe(Effect.orDie)) yield* publishMessage(conversationId, m)
       })
+
+      /**
+       * Fetches the page `messageId` previews when it isn't kept yet, then tells the conversation; in the background,
+       * so sending never waits on another site. A kept preview is already on the message.
+       */
+      const fillPreview = (memberId: string, messageId: MessageId, url: string | null) =>
+        url === null
+          ? Effect.void
+          : linkPreviews.cached(url).pipe(
+              Effect.flatMap((kept) =>
+                kept !== undefined
+                  ? Effect.void
+                  : linkPreviews.preview(memberId, url).pipe(
+                      Effect.flatMap((found) =>
+                        found === null
+                          ? Effect.void
+                          : view(messageId).pipe(Effect.flatMap((m) => publishMessage(m.conversationId, m))),
+                      ),
+                      Effect.ignoreCause,
+                      Effect.forkIn(scope),
+                      Effect.asVoid,
+                    ),
+              ),
+            )
+
+      /** The link a new message previews: the chosen one (it must be in the body), else the body's first. */
+      const chooseLink = (input: SendInput) => {
+        if (!PREVIEWED_KINDS.has(input.kind ?? "text") || input.linkPreview === null) return Effect.succeed(null)
+        const links = findLinks(input.body)
+        if (input.linkPreview === undefined) return Effect.succeed(links[0] ?? null)
+        return links.includes(input.linkPreview.url)
+          ? Effect.succeed(input.linkPreview.url)
+          : Effect.fail(new Invalid({ message: "The previewed link isn't in the message" }))
+      }
 
       const findDup = (conversationId: ConversationId, authorId: string, clientId: string) =>
         sql<MessageRow>`
@@ -478,6 +523,7 @@ export class MessageService extends Context.Service<
         }
         // A forum room's root message is a Post. Checked after the resend lookup: a resend returns the first Post even if its tags are gone.
         const post = yield* resolvePost(input, ctx?.conversation.roomId ?? null, isPerson)
+        const linkUrl = yield* chooseLink(input)
         // Before resolving content: a refused send must not make remote fetches.
         if (isPerson && !input.forwarded) yield* checkRate(`${input.conversationId}:${input.authorId}`)
         const rich = yield* resolveContent(input)
@@ -571,13 +617,15 @@ export class MessageService extends Context.Service<
               const id = newId("m") as MessageId
               const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, forwarded_name, decider_id, mentions,
-                                      bot_turn_id, ref, streaming, client_id, created_at, content, thread_title, thread_title_by, tags, last_reply_at, story_id, story_reaction)
+                                      bot_turn_id, ref, streaming, client_id, created_at, content, thread_title, thread_title_by, tags, last_reply_at, story_id, story_reaction,
+                                      link_url, link_preview_off)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
                         ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${input.forwardedName ?? null}, ${input.deciderId ?? null}, ${JSON.stringify(mentions)}::jsonb,
                         ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t},
                         ${rich === null ? null : JSON.stringify(rich.stored)}::jsonb,
                         ${post?.title ?? null}, ${post ? "member" : null}, ${post?.tagIds ?? channelTags}::text[], ${post ? t : null},
-                        ${input.story?.storyId ?? null}, ${input.story?.reaction ?? null})
+                        ${input.story?.storyId ?? null}, ${input.story?.reaction ?? null},
+                        ${linkUrl}, ${input.linkPreview === null})
                 ON CONFLICT DO NOTHING RETURNING id`
               // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
               if (inserted.length === 0) return yield* Effect.fail("duplicate" as const)
@@ -683,6 +731,7 @@ export class MessageService extends Context.Service<
         yield* publishMessage(input.conversationId, message)
         if (isReply) yield* publishMessage(input.conversationId, yield* view(input.threadRootId!).pipe(Effect.orDie))
         if (inChannel) yield* channels.changed(input.conversationId, !isReply)
+        yield* fillPreview(input.authorId, result.id, linkUrl)
         for (const item of result.created) yield* events.publish([item.personId], { _tag: "InboxCreated", item })
         if (result.followed.length > 0)
           yield* events.publish(result.followed, {
@@ -763,6 +812,7 @@ export class MessageService extends Context.Service<
               clientId: `${clientId}:${i}`,
               threadRootId: null,
               alsoSentToRoom: false,
+              linkPreview: row.linkUrl === null ? null : { url: row.linkUrl },
               forwardedFrom: null,
               forwardedName: channelName,
               forwarded: true,
@@ -780,6 +830,7 @@ export class MessageService extends Context.Service<
             clientId: `${clientId}:${i}`,
             threadRootId: null,
             alsoSentToRoom: false,
+            linkPreview: row.linkUrl === null ? null : { url: row.linkUrl },
             forwardedFrom: hidden || unlinked ? null : (origin as MemberId),
             forwardedName: unlinked ? (names.get(origin!) ?? null) : nameOnly,
             forwarded: true,
@@ -820,10 +871,20 @@ export class MessageService extends Context.Service<
             perms === null || perms.includes("UseBots"),
           )
           const content = (yield* view(messageId, actor).pipe(Effect.orDie)).content
+          // The preview follows the text: its link while it is still there, else the new first link, unless removed.
+          const [{ off }] = (yield* sql<{ off: boolean }>`
+            SELECT link_preview_off AS off FROM messages WHERE id = ${messageId}`) as [{ off: boolean }]
+          const links = findLinks(body)
+          const linkUrl =
+            off || !PREVIEWED_KINDS.has(row.kind)
+              ? null
+              : row.linkUrl !== null && links.includes(row.linkUrl)
+                ? row.linkUrl
+                : (links[0] ?? null)
           yield* sql
             .withTransaction(
               Effect.gen(function* () {
-                yield* sql`UPDATE messages SET body = ${body}, mentions = ${JSON.stringify(mentions)}::jsonb, edited_at = ${t} WHERE id = ${messageId}`
+                yield* sql`UPDATE messages SET body = ${body}, mentions = ${JSON.stringify(mentions)}::jsonb, edited_at = ${t}, link_url = ${linkUrl} WHERE id = ${messageId}`
                 // The Inbox shows what the message says now.
                 const preview = content ? contentSummary(content, body) : body
                 yield* sql`UPDATE inbox_items SET preview = ${preview.slice(0, 140)} WHERE message_id = ${messageId}`
@@ -835,6 +896,7 @@ export class MessageService extends Context.Service<
           yield* publishQuoting(message.conversationId, messageId)
           if (conversation.kind === "channel")
             yield* channels.changed(message.conversationId, row.threadRootId === null)
+          yield* fillPreview(actor, messageId, linkUrl)
           return message
         },
         Effect.catchTag("SqlError", Effect.die),
@@ -1163,15 +1225,33 @@ export class MessageService extends Context.Service<
         streaming: boolean,
       ) {
         // A deleted message stays blank, and nothing is published for a write that changed nothing.
-        const changed = yield* sql`
-          UPDATE messages SET body = ${body}, streaming = ${streaming}
-          WHERE id = ${messageId} AND deleted_at IS NULL RETURNING id`
+        // A finished Bot reply previews its first link.
+        const finalLink = streaming ? null : (findLinks(body)[0] ?? null)
+        const changed = yield* sql<{ authorId: string; linkUrl: string | null }>`
+          UPDATE messages SET body = ${body}, streaming = ${streaming},
+            link_url = CASE WHEN kind = 'bot-reply' AND NOT link_preview_off THEN ${finalLink} ELSE link_url END
+          WHERE id = ${messageId} AND deleted_at IS NULL RETURNING author_id, link_url`
         if (changed.length === 0) return
         // A Bot reply starts empty: its Inbox item shows the text it ended with.
         yield* sql`UPDATE inbox_items SET preview = ${body.slice(0, 140)} WHERE message_id = ${messageId}`
         const message = yield* view(messageId)
         yield* publishMessage(message.conversationId, message)
+        if (!streaming) yield* fillPreview(changed[0]!.authorId, messageId, changed[0]!.linkUrl)
       }, Effect.orDie)
+
+      const removeLinkPreview = Effect.fn("MessageService.removeLinkPreview")(
+        function* (actor: PersonId, messageId: MessageId) {
+          const { row } = yield* loadOwned(actor, messageId)
+          if (row.authorId !== actor)
+            return yield* new Forbidden({ message: "Only the author can remove a message's preview" })
+          if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
+          yield* sql`UPDATE messages SET link_url = NULL, link_preview_off = true WHERE id = ${messageId}`
+          const message = yield* view(messageId, actor)
+          yield* publishMessage(message.conversationId, message)
+          return message
+        },
+        Effect.catchTag("SqlError", Effect.die),
+      )
 
       return MessageService.of({
         send,
@@ -1188,6 +1268,7 @@ export class MessageService extends Context.Service<
         receipts,
         conversationOf,
         setBody,
+        removeLinkPreview,
         rename,
         setThreadTitleFromT3,
       })

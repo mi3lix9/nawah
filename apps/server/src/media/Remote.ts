@@ -1,6 +1,14 @@
 import { Context, Data, Effect, Layer } from "effect"
 import { lookup } from "node:dns/promises"
+import type { IncomingMessage } from "node:http"
 import https from "node:https"
+
+const response = (res: IncomingMessage, chunks: ReadonlyArray<Buffer>): RemoteResponse => ({
+  status: res.statusCode ?? 0,
+  location: res.headers.location ?? null,
+  contentType: res.headers["content-type"] ?? null,
+  body: new Uint8Array(Buffer.concat(chunks)),
+})
 
 export class RemoteError extends Data.TaggedError("RemoteError")<{ readonly reason: string }> {}
 
@@ -12,7 +20,7 @@ export interface RemoteResponse {
 }
 
 /**
- * The network side of the remote-image proxy, a service so tests can stand in for the internet. `resolve` answers every
+ * The network side of the remote-image proxy and link previews, a service so tests can stand in for the internet. `resolve` answers every
  * address of a host; `get` makes one HTTPS request that connects to `ip` (the address already checked) and no other,
  * reads at most `maxBytes` of the body (more is an error) and never follows a redirect.
  */
@@ -20,7 +28,14 @@ export class Remote extends Context.Service<
   Remote,
   {
     resolve(host: string): Effect.Effect<ReadonlyArray<string>, RemoteError>
-    get(request: { url: URL; ip: string; maxBytes: number }): Effect.Effect<RemoteResponse, RemoteError>
+    get(request: {
+      url: URL
+      ip: string
+      maxBytes: number
+      accept?: string
+      /** Past `maxBytes`, answer the first `maxBytes` instead of failing (a page's head is at its start). */
+      truncate?: boolean
+    }): Effect.Effect<RemoteResponse, RemoteError>
   }
 >()("@nawah/server/media/Remote") {
   static readonly layer = Layer.succeed(
@@ -31,13 +46,13 @@ export class Remote extends Context.Service<
           try: async () => (await lookup(host, { all: true })).map((a) => a.address),
           catch: () => new RemoteError({ reason: "the host does not resolve" }),
         }),
-      get: ({ url, ip, maxBytes }) =>
+      get: ({ url, ip, maxBytes, accept = "image/*", truncate = false }) =>
         Effect.callback<RemoteResponse, RemoteError>((resume, signal) => {
           // `lookup` hands the socket the checked address, so a second DNS answer can't redirect it; TLS still checks the host name.
           const req = https.get(
             url,
             {
-              headers: { accept: "image/*", "user-agent": "nawah-image-proxy" },
+              headers: { accept, "user-agent": "nawah-link-preview (like WhatsApp, facebookexternalhit)" },
               lookup: (_host: string, _options: unknown, cb: (...args: Array<unknown>) => void) =>
                 cb(null, [{ address: ip, family: ip.includes(":") ? 6 : 4 }]),
               signal,
@@ -49,19 +64,12 @@ export class Remote extends Context.Service<
                 size += chunk.length
                 if (size > maxBytes) {
                   req.destroy()
-                  resume(Effect.fail(new RemoteError({ reason: "the image is too big" })))
+                  if (!truncate) return resume(Effect.fail(new RemoteError({ reason: "the file is too big" })))
+                  chunks.push(chunk.subarray(0, chunk.length - (size - maxBytes)))
+                  resume(Effect.succeed(response(res, chunks)))
                 } else chunks.push(chunk)
               })
-              res.on("end", () =>
-                resume(
-                  Effect.succeed({
-                    status: res.statusCode ?? 0,
-                    location: res.headers.location ?? null,
-                    contentType: res.headers["content-type"] ?? null,
-                    body: new Uint8Array(Buffer.concat(chunks)),
-                  }),
-                ),
-              )
+              res.on("end", () => resume(Effect.succeed(response(res, chunks))))
               res.on("error", () => resume(Effect.fail(new RemoteError({ reason: "the connection broke" }))))
             },
           )

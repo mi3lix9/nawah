@@ -25,6 +25,8 @@ import { GroupService } from "./groups/GroupService.ts"
 import { OverwriteService } from "./groups/OverwriteService.ts"
 import { RoleService } from "./groups/RoleService.ts"
 import { PhotoStore } from "./groups/PhotoStore.ts"
+import { LinkPreviews } from "./links/LinkPreviews.ts"
+import { PageMetas } from "./links/PageMetas.ts"
 import { MediaService } from "./media/MediaService.ts"
 import { MediaStore } from "./media/MediaStore.ts"
 import { Remote } from "./media/Remote.ts"
@@ -107,6 +109,9 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(MessageService.layer),
     // Posts tell their readers (a new row for the list); needs the Group events and permissions.
     Layer.provideMerge(ChannelService.layer),
+    // Link previews keep a page's image as media.
+    Layer.provideMerge(LinkPreviews.layer),
+    Layer.provideMerge(PageMetas.layer),
     Layer.provideMerge(MediaService.layer),
     Layer.provideMerge(BotService.layer),
     // Picks the computer a turn runs on; asks a person's computer for its projects.

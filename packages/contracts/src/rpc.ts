@@ -93,6 +93,7 @@ import {
   TurnId,
 } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
+import { LinkChoice, LinkPreview, LinkUrl } from "./link.ts"
 import { LocalId, MAX_POLL_OPTIONS, MediaTicket, NewContent } from "./content.ts"
 import {
   Message,
@@ -628,11 +629,23 @@ export class NawahRpcs extends RpcGroup.make(
       post: Schema.optionalKey(Schema.NullOr(NewPost)),
       /** A channel post's topic (one of the channel's topic ids); Invalid anywhere else. Optional for older clients. */
       topicId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      /**
+       * The link to preview, one of the body's (Invalid otherwise); null previews none (the composer's ×). Absent: the
+       * body's first link. The preview fills in once the page is fetched (MessageUpserted), at once when it is cached.
+       */
+      linkPreview: Schema.optionalKey(LinkChoice),
     },
     Message,
   ),
   /** Edits the text, or a content message's caption (then "" is allowed). The content itself never changes. */
   rpc("messages.edit", { messageId: MessageId, body: MessageCaption }, Message),
+  /**
+   * The composer's preview of a link as I type (fetched by the server, kept a day): null when the page has nothing
+   * to show or can't be fetched. RateLimited past 60 a minute.
+   */
+  rpc("links.preview", { url: LinkUrl }, Schema.NullOr(LinkPreview)),
+  /** Takes a sent message's link preview away for everyone (Telegram's "Remove preview"): its author only. */
+  rpc("messages.removeLinkPreview", { messageId: MessageId }, Message),
   /** A ticket for `GET /api/media/:id?ticket=`, valid for this session until `expiresAt` (1 h); fetch a new one before then. */
   rpc("media.ticket", {}, MediaTicket),
   /**

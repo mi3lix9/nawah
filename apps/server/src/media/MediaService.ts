@@ -43,7 +43,7 @@ export class MediaService extends Context.Service<
     /** Checks and stores uploaded bytes. Invalid when they are empty or aren't what they say they are. */
     upload(memberId: string, contentType: string, bytes: Uint8Array, meta: MediaUpload): Effect.Effect<Media, Invalid>
     ticket(personId: PersonId, sessionId: SessionId): Effect.Effect<MediaTicket>
-    /** The file `ticket` may read (its owner is the uploader, or in a conversation with an undeleted message using it, or may see a story using it), else null. */
+    /** The file `ticket` may read (its owner is the uploader, or in a conversation with an undeleted message using it, or may see a story using it, or it is a link preview's image), else null. */
     open(ticket: string, mediaId: string): Effect.Effect<MediaFile | null>
     /** A remote image fetched through the proxy and kept (one row per URL, refetched after 24 h). */
     fromUrl(memberId: string, url: string): Effect.Effect<MediaRow, Invalid | RateLimited>
@@ -138,6 +138,8 @@ export class MediaService extends Context.Service<
             WHERE mm.media_id = m.id AND (ch.visibility = 'public' OR EXISTS (
               SELECT 1 FROM channel_links cl JOIN group_members gm ON gm.group_id = cl.group_id AND gm.member_id = ${who.personId}
               WHERE cl.channel_id = ch.id)))
+          -- A link preview's image: a public page's picture, its id only in previews, so anyone signed in.
+          OR EXISTS (SELECT 1 FROM link_previews lp WHERE lp.image_media_id = m.id)
           -- Media of a story: whoever may see the story now, or the kept story on a profile.
           OR EXISTS (
             SELECT 1 FROM stories s
