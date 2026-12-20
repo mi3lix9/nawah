@@ -7,30 +7,30 @@ import {
   zonedInstant,
 } from "@nawah/contracts"
 import { Schema } from "effect"
-import {
-  defaultWorkDays,
-  deviceRegion,
-  orderWithNew,
-  PRESET_TEXT_EN,
-  STATUS_PRESETS,
-} from "./statusPresets.ts"
+import { defaultWorkDays, deviceRegion, orderWithNew, PRESET_TEXT_EN, STATUS_PRESETS } from "./statusPresets.ts"
 
 const text = (k: keyof typeof PRESET_TEXT_EN) => PRESET_TEXT_EN[k]
 const places = { office: "pl_o" as PlaceId, home: "pl_h" as PlaceId, gym: "pl_g" as PlaceId, campus: "pl_c" as PlaceId }
 
 describe("status presets", () => {
   it("every preset builds a valid group for both work weeks, with and without places", () => {
-    for (const workDays of [[0, 1, 2, 3, 4], [1, 2, 3, 4, 5]]) {
+    for (const workDays of [
+      [0, 1, 2, 3, 4],
+      [1, 2, 3, 4, 5],
+    ]) {
       for (const p of STATUS_PRESETS) {
         const full = p.build({ workDays, places }, text)
         assert.isTrue(Schema.is(StatusRuleGroupDraft)(full), p.id)
-        if (p.needs.length === 0) assert.isTrue(Schema.is(StatusRuleGroupDraft)(p.build({ workDays, places: {} }, text)), p.id)
+        if (p.needs.length === 0)
+          assert.isTrue(Schema.is(StatusRuleGroupDraft)(p.build({ workDays, places: {} }, text)), p.id)
       }
     }
   })
 
   it("rule ids are unique", () => {
-    const ids = STATUS_PRESETS.flatMap((p) => p.build({ workDays: [0, 1, 2, 3, 4], places }, text).rules.map((r) => r.id))
+    const ids = STATUS_PRESETS.flatMap((p) =>
+      p.build({ workDays: [0, 1, 2, 3, 4], places }, text).rules.map((r) => r.id),
+    )
     assert.strictEqual(new Set(ids).size, ids.length)
   })
 
@@ -65,8 +65,23 @@ describe("status presets", () => {
   it("a new group lands by rank: events above work, sleep last", () => {
     const g = (id: string, presetId: string | null) => ({ id: id as StatusRuleGroupId, presetId })
     const list = [g("gym", "gym"), g("hyb", "hybrid"), g("sleep", "sleep")]
-    assert.deepStrictEqual(orderWithNew([...list, g("fam", "family")], "fam" as StatusRuleGroupId, 0), ["gym", "fam", "hyb", "sleep"])
-    assert.deepStrictEqual(orderWithNew([...list, g("cls", "classes")], "cls" as StatusRuleGroupId, 1), ["gym", "hyb", "cls", "sleep"])
-    assert.deepStrictEqual(orderWithNew([...list, g("s2", "sleep")], "s2" as StatusRuleGroupId, 2), ["gym", "hyb", "sleep", "s2"])
+    assert.deepStrictEqual(orderWithNew([...list, g("fam", "family")], "fam" as StatusRuleGroupId, 0), [
+      "gym",
+      "fam",
+      "hyb",
+      "sleep",
+    ])
+    assert.deepStrictEqual(orderWithNew([...list, g("cls", "classes")], "cls" as StatusRuleGroupId, 1), [
+      "gym",
+      "hyb",
+      "cls",
+      "sleep",
+    ])
+    assert.deepStrictEqual(orderWithNew([...list, g("s2", "sleep")], "s2" as StatusRuleGroupId, 2), [
+      "gym",
+      "hyb",
+      "sleep",
+      "s2",
+    ])
   })
 })

@@ -1,6 +1,6 @@
 // Port of apps/web/src/features/status/view.ts: Set a status. One field (emoji + text), suggestions while it's empty,
 // then how long it lasts; Do not disturb beside it. The body of the `Status` sheet (SheetHost puts it in the Sheet).
-import { type ClearAfter, clearAfterWords } from "@nawah/client"
+import { activeRule, type ClearAfter, clearAfterWords, rulesPaused } from "@nawah/client"
 import { useState } from "react"
 import { myStatus } from "../../app/select.ts"
 import { openSheet } from "../../app/ui.ts"
@@ -23,7 +23,15 @@ const EMOJI = ["🗓️", "🚌", "🎧", "🤒", "🏡", "🌴", "🍽️", "�
 
 const words = (k: ClearAfter) => clearAfterWords().find(([c]) => c === k)?.[1] ?? ""
 
-const EmojiPicker = ({ emoji, pick }: { emoji: string; pick: (e: string) => void }) => {
+export const EmojiPicker = ({
+  emoji,
+  pick,
+  options = EMOJI,
+}: {
+  emoji: string
+  pick: (e: string) => void
+  options?: ReadonlyArray<string>
+}) => {
   const [open, setOpen] = useState(false)
   // A dropdown under the button, as the web's <details>; picking one closes it.
   return (
@@ -43,7 +51,7 @@ const EmojiPicker = ({ emoji, pick }: { emoji: string; pick: (e: string) => void
           aria-label={t("me.emoji")}
           className="absolute start-0 top-full z-10 mt-1 grid w-max grid-cols-8 gap-0.5 rounded-lg border border-[var(--rule)] bg-[var(--bg)] p-1 shadow-[var(--shadow)]"
         >
-          {EMOJI.map((e) => (
+          {options.map((e) => (
             <button
               key={e}
               type="button"
@@ -84,6 +92,7 @@ export const StatusPicker = () => {
     s.text === (now?.custom?.text ?? "") &&
     s.dnd === (now?.dnd ?? false) &&
     s.clearAfter === "never"
+  const rule = rulesPaused(store.statusRules, Date.now()) ? null : activeRule(store.statusRules)
   return (
     <form
       aria-label={t("setStatus")}
@@ -93,6 +102,15 @@ export const StatusPicker = () => {
         if (!unchanged) void actions.save(s)
       }}
     >
+      {rule ? (
+        <p
+          role="note"
+          className="flex items-start gap-2 rounded-lg bg-[var(--surface-2)] px-3 py-2 text-xs leading-relaxed text-[var(--ink-2)]"
+        >
+          <Icon name="clock" size={14} className="mt-0.5" />
+          <span>{t("rules.heldNote", { name: `${rule.group.emoji} ${rule.group.name}` })}</span>
+        </p>
+      ) : null}
       <div className="flex h-11 items-center gap-1 rounded-lg border border-[var(--rule-strong)] bg-[var(--bg)] ps-1.5 pe-1 shadow-xs focus-within:border-[var(--accent)] focus-within:ring-3 focus-within:ring-[var(--accent-soft)]">
         <EmojiPicker emoji={s.emoji} pick={(emoji) => set({ emoji })} />
         <input

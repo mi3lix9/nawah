@@ -6,6 +6,9 @@ import type { PrivacyKey } from "@nawah/contracts"
 export const SETTINGS_PAGES = [
   "profile",
   "status",
+  /** Settings › Status › Status rules, and its Places. */
+  "status-rules",
+  "places",
   "chat",
   /** Settings › Chat folders. */
   "folders",

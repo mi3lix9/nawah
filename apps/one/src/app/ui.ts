@@ -37,6 +37,24 @@ export type Sheet =
   | { readonly _tag: "BotSettings"; readonly botId: string }
   | { readonly _tag: "ConfirmRevoke"; readonly connectorId: string; readonly name: string }
   | { readonly _tag: "Status" }
+  /** Status rules (specs/status-rules): the preset gallery; a preset's setup (its choices kept while a place is
+   *  added); a group's rules; a rule's editor (`groupId` null: Make my own, a new group of one; `ruleId` null: a new
+   *  rule in the group); a place's editor (`back`: the sheet to go back to, given the saved place's id). */
+  | { readonly _tag: "AddStatusRules" }
+  | {
+      readonly _tag: "StatusPreset"
+      readonly presetId: string
+      readonly workDays?: ReadonlyArray<number>
+      readonly places?: Readonly<Partial<Record<import("@nawah/client").PresetPlaceRole, string>>>
+    }
+  | { readonly _tag: "StatusRuleGroup"; readonly groupId: string }
+  | { readonly _tag: "EditStatusRule"; readonly groupId: string | null; readonly ruleId: string | null }
+  | {
+      readonly _tag: "EditPlace"
+      readonly placeId: string | null
+      readonly role?: import("@nawah/client").PresetPlaceRole
+      readonly back?: Sheet
+    }
   /** A photo, full size; `key` is its `photoKey`. */
   | { readonly _tag: "PhotoView"; readonly key: string; readonly name: string }
   | { readonly _tag: "ChangePassword" }

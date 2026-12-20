@@ -97,6 +97,7 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
 }
 import { FakeChannels } from "./channels.ts"
 import { FakeFolders } from "./folders.ts"
+import { FakeStatusRules } from "./statusRules.ts"
 import { FakeRoleBook } from "./roleBook.ts"
 import { FakeStories, refOf } from "./stories.ts"
 
@@ -222,6 +223,8 @@ export class FakeDb {
   readonly roleBook: FakeRoleBook = new FakeRoleBook(this)
   /** My chat folders, pins and muted chats. */
   readonly folders: FakeFolders = new FakeFolders(this)
+  /** My status rules and places; they set my own status (fake/statusRules.ts). */
+  readonly statusRules: FakeStatusRules = new FakeStatusRules(this)
   /** Channels, their Group links and my Feed prefs. */
   readonly channels: FakeChannels = new FakeChannels(this)
   /** Stories: rings, viewers, settings (fake/stories.ts). */
@@ -1829,24 +1832,14 @@ export class FakeDb {
     return this.replace({ ...m, reactions })
   }
 
+  /** A status I pick by hand: it wins over my status rules until its `until`, or until the next rule starts. */
   setStatus(custom: Status["custom"], dnd: boolean): Status {
-    const status: Status = { ...this.status.get(this.meId)!, custom, dnd, presence: dnd ? "dnd" : "online" }
-    this.status.set(this.meId, status)
-    this.emit({
-      _tag: "PresenceChanged",
-      memberId: id(this.meId),
-      presence: status.presence,
-      dnd,
-      custom,
-      lastSeen: null,
-    })
+    const status = this.statusRules.setManual(custom, dnd)
     if (custom?.until !== undefined) {
       const at = custom.until
       setTimeout(
-        () => {
-          const cur = this.status.get(this.meId)!
-          if (cur.custom?.until === at) this.setStatus(null, cur.dnd)
-        },
+        // Cleared: back to the rules, or to no status at all (an expired status never comes back).
+        () => this.statusRules.evaluate(),
         Math.max(0, at - this.now()),
       )
     }

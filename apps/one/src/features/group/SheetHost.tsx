@@ -24,6 +24,9 @@ import {
   pickerTitle,
 } from "../privacy/PrivacySheets.tsx"
 import { EditFolderSheet, editFolderTitle } from "../folders/EditFolderSheet.tsx"
+import { AddStatusRulesSheet, PresetSetupSheet } from "../statusRules/PresetSheets.tsx"
+import { EditStatusRuleSheet, StatusRuleGroupSheet } from "../statusRules/RuleSheets.tsx"
+import { EditPlaceSheet } from "../statusRules/PlaceSheets.tsx"
 import { GroupSettings } from "./GroupSettings.tsx"
 import { ChannelSheetBody, channelSheetTitle } from "../channels/sheets.tsx"
 import {
@@ -58,6 +61,16 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return s.sectionId === null ? t("newSection") : t("section")
     case "Status":
       return t("setStatus")
+    case "AddStatusRules":
+      return t("rules.add")
+    case "StatusPreset":
+      return t("rules.setUp")
+    case "StatusRuleGroup":
+      return store.statusRules.groups.find((g) => g.id === s.groupId)?.name ?? t("rules.title")
+    case "EditStatusRule":
+      return s.ruleId === null ? t("rules.newRule") : t("rules.editRule")
+    case "EditPlace":
+      return s.placeId === null ? t("rules.newPlace") : t("rules.editPlace")
     case "AddMembers":
       return t("addMembers")
     case "AddRoom":
@@ -103,6 +116,16 @@ const Body = ({ s }: { s: SheetT }) => {
   switch (s._tag) {
     case "Status":
       return <StatusSheet />
+    case "AddStatusRules":
+      return <AddStatusRulesSheet />
+    case "StatusPreset":
+      return <PresetSetupSheet key={s.presetId} s={s} />
+    case "StatusRuleGroup":
+      return <StatusRuleGroupSheet key={s.groupId} groupId={s.groupId} />
+    case "EditStatusRule":
+      return <EditStatusRuleSheet key={`${s.groupId}-${s.ruleId}`} s={s} />
+    case "EditPlace":
+      return <EditPlaceSheet key={s.placeId ?? "new"} s={s} />
     case "DeleteThread":
       return <DeleteThreadSheet />
     case "NewPost":
@@ -196,7 +219,13 @@ const Header = ({ title, full, back }: { title: string; full: boolean; back: (()
 const backOf = (s: SheetT) =>
   (s._tag === "RoomSettings" || s._tag === "SectionSettings") && s.fromGroup
     ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "rooms" })
-    : null
+    : s._tag === "StatusPreset"
+      ? () => openSheet({ _tag: "AddStatusRules" })
+      : s._tag === "EditStatusRule"
+        ? () => openSheet(s.groupId ? { _tag: "StatusRuleGroup", groupId: s.groupId } : { _tag: "AddStatusRules" })
+        : s._tag === "EditPlace" && s.back
+          ? () => openSheet(s.back!)
+          : null
 
 export const SheetHost = () => {
   const s = useUi((u) => u.sheet)
@@ -234,6 +263,12 @@ export const SheetHost = () => {
             "md:max-w-[440px]",
           s?._tag === "NewPost" && "md:max-w-[520px]",
           s?._tag === "EditFolder" && "md:max-w-[480px]",
+          (s?._tag === "AddStatusRules" ||
+            s?._tag === "StatusPreset" ||
+            s?._tag === "StatusRuleGroup" ||
+            s?._tag === "EditStatusRule" ||
+            s?._tag === "EditPlace") &&
+            "md:max-w-[520px]",
           (s?._tag === "NewChannel" ||
             s?._tag === "FindChannel" ||
             s?._tag === "ShowIn" ||

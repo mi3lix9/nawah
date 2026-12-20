@@ -70,6 +70,16 @@ export const fakeHandlers = (db: FakeDb) =>
       "blocks.remove": ({ personId }) => run(() => db.removeBlock(personId)),
       "home.list": () => run(() => db.homeRows()),
       "folders.get": () => run(() => db.folders.state),
+      "statusRules.get": () => run(() => db.statusRules.state),
+      "statusRules.saveGroup": ({ id, draft }) => run(() => db.statusRules.saveGroup(id, draft)),
+      "statusRules.deleteGroup": ({ id }) => run(() => db.statusRules.deleteGroup(id)),
+      "statusRules.reorder": ({ ids }) => run(() => db.statusRules.reorder(ids)),
+      "statusRules.pause": ({ until }) => run(() => db.statusRules.pause(until)),
+      "statusRules.setTimeZone": ({ timeZone }) => run(() => db.statusRules.setTimeZone(timeZone)),
+      "statusRules.savePlace": ({ id, draft }) => run(() => db.statusRules.savePlace(id, draft)),
+      "statusRules.deletePlace": ({ id }) => run(() => db.statusRules.deletePlace(id)),
+      "statusRules.placeEvent": ({ placeId, kind, at, deviceId }) =>
+        run(() => db.statusRules.placeEvent(placeId, kind, at, deviceId)),
       "folders.create": ({ draft }) => run(() => db.folders.create(draft)),
       "folders.update": ({ id, draft }) => run(() => db.folders.update(id, draft)),
       "folders.delete": ({ id }) => run(() => db.folders.remove(id)),
@@ -334,7 +344,14 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
       const client = yield* RpcTest.makeClient(NawahRpcs, { flatten: true }).pipe(Effect.provide(fakeHandlers(db)))
       let signedIn = true
       const timer = setInterval(() => db.tickPresence(), 9000)
-      yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(timer)))
+      // Time rules fire on their own, like the server's Presence timer.
+      const rulesTimer = setInterval(() => db.statusRules.evaluate(), 20_000)
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          clearInterval(timer)
+          clearInterval(rulesTimer)
+        }),
+      )
       const me = () => db.people.get(db.meId)!
       return {
         mode: "fake",
