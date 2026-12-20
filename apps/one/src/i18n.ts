@@ -816,6 +816,10 @@ export const webEn = {
   "story.archiveAbout": "Your stories after they expire. Only you see them here.",
   "story.archiveEmpty": "No expired stories yet",
   "story.profileTitle": "Stories",
+  "link.loading": "Loading preview…",
+  "link.preview": "Link preview",
+  "link.removePreview": "Remove preview",
+  "link.open": "Open {site}",
 } as const
 
 export const webAr: Translation<typeof webEn> = {
@@ -1747,6 +1751,10 @@ export const webAr: Translation<typeof webEn> = {
   "story.archiveAbout": "قصصك بعد انتهائها. تراها أنت فقط هنا.",
   "story.archiveEmpty": "لا قصص منتهية بعد",
   "story.profileTitle": "القصص",
+  "link.loading": "جارٍ تحميل المعاينة…",
+  "link.preview": "معاينة الرابط",
+  "link.removePreview": "إزالة المعاينة",
+  "link.open": "فتح {site}",
 }
 
 /** Wraps outside text (a name, a Bot's summary) in Unicode isolates so its direction can't reorder the sentence around it. */

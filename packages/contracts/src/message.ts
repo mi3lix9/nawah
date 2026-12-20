@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Content } from "./content.ts"
+import { LinkPreview } from "./link.ts"
 import { MAX_POST_TAGS } from "./group.ts"
 import { ChannelId, ConversationId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
 import { MessageStoryField } from "./story.ts"
@@ -74,6 +75,8 @@ export const Message = Schema.Struct({
   deciderId: Schema.NullOr(MemberId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** Media, location, contact, poll or to-do list; `body` is then its caption. Null after delete, and from older servers. */
   content: Schema.NullOr(Content).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** The page its link points to (title, description, image); null when it has none, it was removed, and from older servers. */
+  linkPreview: Schema.NullOr(LinkPreview).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** A reply or reaction to a story, quoted above the body. Null otherwise, and from older servers. */
   story: MessageStoryField,
   mentions: Schema.Array(Mention),

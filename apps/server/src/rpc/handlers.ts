@@ -15,6 +15,7 @@ import { GroupNotices } from "../groups/GroupNotices.ts"
 import { RoleService } from "../groups/RoleService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MediaService } from "../media/MediaService.ts"
+import { LinkPreviews } from "../links/LinkPreviews.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { PinService } from "../messages/PinService.ts"
 import { ThreadService } from "../messages/ThreadService.ts"
@@ -53,6 +54,7 @@ export const handlers = Effect.gen(function* () {
   const threads = yield* ThreadService
   const pins = yield* PinService
   const media = yield* MediaService
+  const linkPreviews = yield* LinkPreviews
   const inbox = yield* InboxService
   const stories = yield* StoryService
   const events = yield* LiveEvents
@@ -216,6 +218,7 @@ export const handlers = Effect.gen(function* () {
       replyToId,
       post,
       topicId,
+      linkPreview,
     }) =>
       inConversation(conversationId)
         .Send({
@@ -229,6 +232,7 @@ export const handlers = Effect.gen(function* () {
           replyToId: replyToId ?? null,
           post: post ?? null,
           topicId: topicId ?? null,
+          ...(linkPreview !== undefined ? { linkPreview } : {}),
         })
         .pipe(dieCluster),
     "messages.forward": ({ messageIds, toConversationId, hideSender, clientId }) =>
@@ -239,6 +243,8 @@ export const handlers = Effect.gen(function* () {
       messages
         .conversationOf(messageId)
         .pipe(Effect.flatMap((c) => inConversation(c).Edit({ actor: me, messageId, body }).pipe(dieCluster))),
+    "links.preview": ({ url }) => linkPreviews.preview(me, url),
+    "messages.removeLinkPreview": ({ messageId }) => messages.removeLinkPreview(me, messageId),
     "media.ticket": () => media.ticket(me, sessionId),
     "polls.vote": ({ messageId, optionIds }) => messages.vote(me, messageId, optionIds),
     "polls.close": ({ messageId }) => messages.closePoll(me, messageId),

@@ -32,7 +32,7 @@ import {
   lastEditable,
   roomOfConversation,
 } from "@nawah/client"
-import { type BotSkill, type BotWithStatus, findMentionTokens } from "@nawah/contracts"
+import { type BotSkill, type BotWithStatus, findMentionTokens, type LinkPreview } from "@nawah/contracts"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { getUi, setDraft, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -46,7 +46,10 @@ import { Attach } from "./attach/Attach.tsx"
 import { RoleDot, roleInk } from "../group/roles/parts.tsx"
 import { useRoles } from "../group/roles/useRoles.ts"
 import { type Recording, RecordingStrip, VoiceButton } from "./attach/Voice.tsx"
+import { useMediaUrl } from "./message/useMediaUrl.ts"
 import {
+  dismissLink,
+  draftLink,
   draftTarget,
   mountedComposers,
   sendContent,
@@ -199,6 +202,7 @@ const Strips = ({ draftKey, store, dir }: { draftKey: string; store: Store; dir:
           onClose={() => setUi({ startingThread: null })}
         />
       ) : null}
+      <LinkStrip draftKey={draftKey} />
       {replyId ? (
         <Strip
           label={t("body.reply")}
@@ -210,6 +214,84 @@ const Strips = ({ draftKey, store, dir }: { draftKey: string; store: Store; dir:
         />
       ) : null}
     </>
+  )
+}
+
+/** Previews the composer fetched, by link: retyping or another draft with the same link shows it at once. */
+const previewCache = new Map<string, LinkPreview | null>()
+
+/** `links.preview` for the draft's link, 500 ms after it stops changing; null on nothing to show or a failure. */
+const useLinkPreview = (url: string | null): { readonly url: string; readonly preview?: LinkPreview } | null => {
+  const session = useSession()
+  const [, setLoaded] = useState(0)
+  useEffect(() => {
+    if (url === null || previewCache.has(url)) return
+    let live = true
+    const timer = setTimeout(() => {
+      session
+        .call("links.preview", { url })
+        .then(
+          (p) => previewCache.set(url, p),
+          () => previewCache.set(url, null),
+        )
+        .finally(() => live && setLoaded((n) => n + 1))
+    }, 500)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [session, url])
+  if (url === null) return null
+  if (!previewCache.has(url)) return { url }
+  const preview = previewCache.get(url)
+  return preview ? { url, preview } : null
+}
+
+/** Above the composer: the preview of the draft's first link (Telegram, WhatsApp); × sends the link without it. */
+const LinkStrip = ({ draftKey }: { draftKey: string }) => {
+  const draft = useUi((u) => u.drafts[draftKey] ?? "")
+  const dismissed = useUi((u) => u.linkDismissed[draftKey])
+  const choice = draftLink(draft, dismissed)
+  const found = useLinkPreview(choice ? choice.url : null)
+  const thumb = useMediaUrl(found?.preview?.image?.id ?? null)
+  if (!found) return null
+  const p = found.preview
+  return (
+    <div
+      role="status"
+      aria-label={t("link.preview")}
+      data-link-strip=""
+      className="relative mb-1.5 flex items-center gap-2 rounded-md bg-[var(--surface-2)] py-1.5 ps-3 pe-1 before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-[var(--accent)]"
+    >
+      {p?.image ? (
+        <span className="h-9 w-9 shrink-0 overflow-hidden rounded bg-[var(--hover)]">
+          {thumb ? <img src={thumb} alt="" className="h-full w-full object-cover" /> : null}
+        </span>
+      ) : (
+        <Icon name="link" size={16} />
+      )}
+      <div className="flex min-w-0 flex-1 flex-col text-[13px] leading-snug">
+        {p ? (
+          <>
+            <span dir="auto" className="truncate font-semibold text-[var(--accent)]">
+              {p.title ?? p.siteName}
+            </span>
+            <span dir="auto" className="truncate text-[var(--ink-2)]">
+              {p.title ? (p.description ?? p.siteName) : (p.description ?? found.url)}
+            </span>
+          </>
+        ) : (
+          <span className="truncate text-[var(--muted)]">{t("link.loading")}</span>
+        )}
+      </div>
+      <IconButton
+        label={t("link.removePreview")}
+        icon="close"
+        size={16}
+        className="h-7 w-7 shrink-0"
+        onClick={() => dismissLink(draftKey, found.url)}
+      />
+    </div>
   )
 }
 

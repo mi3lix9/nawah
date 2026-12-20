@@ -3,7 +3,7 @@
 import { parseRecent } from "@nawah/client"
 import { DEFAULT_THEME, type NawahTheme, parseTheme, type ThemeMode } from "@nawah/ui/theme"
 import { Option } from "effect"
-import type { NewContent } from "@nawah/contracts"
+import type { LinkChoice, NewContent } from "@nawah/contracts"
 import type { Picked } from "../features/conversation/attach/picked.ts"
 import { useSyncExternalStore } from "react"
 import { readPref, writePref } from "../session/storage.ts"
@@ -141,6 +141,8 @@ export interface Ui {
   readonly threadWidth: number
   /** The message each composer replies to, by draft key (a conversation id, or `t:<rootId>`). */
   readonly replyingTo: Readonly<Record<string, string>>
+  /** Links whose preview the composer's × took away, by draft key; cleared when the draft is sent. */
+  readonly linkDismissed: Readonly<Record<string, ReadonlyArray<string>>>
   /** The message being edited in place, and its text so far. */
   readonly editing: { readonly messageId: string; readonly body: string } | null
   /** The new account's name while its celebration plays (right after sign-up), else null. */
@@ -199,6 +201,8 @@ export interface Pending {
   readonly progress?: number
   /** A channel post's topic. */
   readonly topicId?: string | null
+  /** The link to preview: null when the composer's × took it away; absent lets the server pick the first. */
+  readonly linkPreview?: LinkChoice
 }
 
 const themePref = readPref("theme")
@@ -228,6 +232,7 @@ let state: Ui = {
   botDrawer: false,
   threadWidth: Number(readPref("threadWidth")) || 380,
   replyingTo: {},
+  linkDismissed: {},
   editing: null,
   celebrate: null,
   pending: {},

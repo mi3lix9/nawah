@@ -54,6 +54,7 @@ const post = (channelId: string, over: Partial<Message> = {}): Message => {
     story: null,
     pinnedAt: null,
     pinnedBy: null,
+    linkPreview: null,
     editedAt: null,
     deletedAt: null,
     createdAt: 1_000 + n,

@@ -1,6 +1,7 @@
 import {
   ApiError,
   ConversationId,
+  LinkChoice,
   Message,
   MessageCaption,
   MessageId,
@@ -41,6 +42,7 @@ export const Conversation = Entity.make("Conversation", [
       replyToId: Schema.optionalKey(Schema.NullOr(MessageId)),
       post: Schema.optionalKey(Schema.NullOr(NewPost)),
       topicId: Schema.optionalKey(Schema.NullOr(Schema.String)),
+      linkPreview: Schema.optionalKey(LinkChoice),
     },
     Message,
   ),

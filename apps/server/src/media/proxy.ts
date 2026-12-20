@@ -15,11 +15,14 @@ export const sniffImage = (b: Uint8Array): ImageType | null =>
   photoType(b) ?? (new TextDecoder("latin1").decode(b.subarray(0, 6)).match(/^GIF8[79]a$/) ? "image/gif" : null)
 
 /**
- * The remote-image proxy (SPEC "Remote images"): the bytes of an https image, or Invalid naming the URL. Every hop's
- * addresses are all checked (no private, loopback, link-local, CGNAT or metadata address), and the request goes to the
- * address that was checked. At most 3 redirects, 10 s in all, 10 MB, and the bytes must sniff as an image.
+ * One https GET through the proxy's rules: every hop's addresses are all checked (no private, loopback, link-local,
+ * CGNAT or metadata address), and the request goes to the address that was checked. At most 3 redirects, 10 s in all,
+ * `maxBytes`. Invalid naming the URL otherwise. Answers the bytes, the last hop's URL and its Content-Type.
  */
-export const fetchImage = (url: string) => {
+export const fetchRemote = (
+  url: string,
+  options: { readonly accept: string; readonly maxBytes: number; readonly truncate?: boolean },
+) => {
   const fail = (reason: string) => new Invalid({ message: `Couldn't fetch ${url}: ${reason}` })
   return Effect.gen(function* () {
     const remote = yield* Remote
@@ -31,7 +34,7 @@ export const fetchImage = (url: string) => {
       const ips = isIP(host) ? [host] : yield* remote.resolve(host).pipe(Effect.mapError((e) => fail(e.reason)))
       if (ips.length === 0 || ips.some(isBlockedAddress)) return yield* fail("that address is not allowed")
       const res = yield* remote
-        .get({ url: current, ip: ips[0]!, maxBytes: MAX_REMOTE_BYTES })
+        .get({ url: current, ip: ips[0]!, ...options })
         .pipe(Effect.mapError((e) => fail(e.reason)))
       if (res.status >= 300 && res.status < 400) {
         if (!res.location) return yield* fail("it redirects nowhere")
@@ -40,13 +43,22 @@ export const fetchImage = (url: string) => {
         continue
       }
       if (res.status !== 200) return yield* fail(`the server answered ${res.status}`)
-      if (res.body.length > MAX_REMOTE_BYTES) return yield* fail("the image is too big")
-      const contentType = sniffImage(res.body)
-      if (!contentType) return yield* fail("that is not a jpeg, png, webp or gif image")
-      return { bytes: res.body, contentType }
+      if (res.body.length > options.maxBytes && !options.truncate) return yield* fail("the file is too big")
+      return { bytes: res.body, url: current, contentType: res.contentType }
     }
   }).pipe(Effect.timeoutOrElse({ duration: "10 seconds", orElse: () => Effect.fail(fail("it took too long")) }))
 }
+
+/** The remote-image proxy (SPEC "Remote images"): `fetchRemote` at 10 MB, and the bytes must sniff as an image. */
+export const fetchImage = (url: string) =>
+  fetchRemote(url, { accept: "image/*", maxBytes: MAX_REMOTE_BYTES }).pipe(
+    Effect.flatMap(({ bytes }) => {
+      const contentType = sniffImage(bytes)
+      return contentType
+        ? Effect.succeed({ bytes, contentType })
+        : Effect.fail(new Invalid({ message: `Couldn't fetch ${url}: that is not a jpeg, png, webp or gif image` }))
+    }),
+  )
 
 /** A fetched image's file name: the URL's last path segment, decoded when it can be (`%FF` stays as it is), else "image". */
 export const remoteName = (url: string): string => {

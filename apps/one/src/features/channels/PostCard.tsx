@@ -26,6 +26,7 @@ import { cn, Icon, Menu } from "../../ui/index.ts"
 import { useMessageActions } from "../conversation/message/actions.ts"
 import { MessageContent } from "../conversation/message/Content.tsx"
 import { Markdown, mentionedHandles } from "../conversation/message/Markdown.tsx"
+import { LinkCard } from "../conversation/message/LinkCard.tsx"
 import { MessageMenu } from "../conversation/message/MessageMenu.tsx"
 import { Reactions } from "../conversation/message/parts.tsx"
 import { ChannelAvatar } from "../shell/avatars.tsx"
@@ -164,6 +165,7 @@ export const PostCard = ({
                 <Markdown blocks={parseMarkdown(m.body, [])} mentioned={mentionedHandles(m.body, m.mentions)} />
               </div>
             ) : null}
+            {m.linkPreview && !m.content ? <LinkCard preview={m.linkPreview} mine={false} /> : null}
           </>
         )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

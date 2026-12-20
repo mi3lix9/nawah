@@ -13,6 +13,7 @@ import {
 import { Effect } from "effect"
 import type { SqlClient } from "effect/sql"
 import { decoratePosts } from "../channels/shared.ts"
+import { loadLinkPreviews } from "../links/LinkPreviews.ts"
 import { loadStoryRefs } from "../stories/refs.ts"
 import { contentSummary, loadContents } from "./content.ts"
 
@@ -48,10 +49,11 @@ export interface MessageRow {
   readonly pollClosedAt: number | null
   readonly storyId: string | null
   readonly storyReaction: string | null
+  readonly linkUrl: string | null
 }
 
 export const MESSAGE_COLUMNS =
-  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.tags, (SELECT cc.channel_id FROM conversations cc WHERE cc.id = m.conversation_id) AS channel_id, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at, m.story_id, m.story_reaction"
+  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.tags, (SELECT cc.channel_id FROM conversations cc WHERE cc.id = m.conversation_id) AS channel_id, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at, m.story_id, m.story_reaction, m.link_url"
 
 /** In the stored body of a Group removal whose remover only admins see (GroupNotices). */
 export const ACTOR_FOR_ADMINS = '"actorFor":"admins"'
@@ -129,6 +131,10 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
           AND gm.member_id = ${viewer} AND gm.role IN ('owner', 'admin')`)
         adminIn.add(r.conversationId)
     const stories = yield* loadStoryRefs(sql, rows, viewer)
+    const links = yield* loadLinkPreviews(
+      sql,
+      rows.flatMap((r) => (r.linkUrl !== null && r.deletedAt === null ? [r.linkUrl] : [])),
+    )
     // The shared pin only (a "for me only" pin never shows on the message); one query by the partial unique index.
     const pins = new Map<string, { pinnedAt: number; pinnedBy: string }>()
     for (const p of yield* sql<{ messageId: string; pinnedAt: number; pinnedBy: string }>`
@@ -153,6 +159,7 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       deciderId: r.deciderId as MemberId | null,
       content: contents.get(r.id) ?? null,
       story: stories.get(r.id) ?? null,
+      linkPreview: (r.linkUrl !== null && r.deletedAt === null && links.get(r.linkUrl)) || null,
       mentions: r.mentions,
       reactions: byMessage.get(r.id) ?? [],
       replyCount: r.replyCount,
