@@ -74,6 +74,12 @@ const toRule = (r: RuleRow): ApprovalRule => ({
   createdAt: r.createdAt,
 })
 
+/**
+ * The tool name of a Bot reply held for its owner before it leaves through a Connection (`sendOutside always`). Its
+ * `t3RequestId` is the held message's id; it outlives its turn, so ending the turn doesn't expire it.
+ */
+export const SEND_OUTSIDE_TOOL = "send-outside"
+
 export interface NewApproval {
   readonly botId: BotId
   readonly turnId: TurnId
@@ -193,7 +199,7 @@ export class ApprovalService extends Context.Service<
         const t = yield* now
         const rows = yield* sql<ApprovalRow>`
           UPDATE approvals SET state = 'expired', decided_at = ${t}
-          WHERE turn_id = ${turnId} AND state = 'pending' RETURNING ${sql.unsafe(COLUMNS)}`
+          WHERE turn_id = ${turnId} AND state = 'pending' AND tool <> ${SEND_OUTSIDE_TOOL} RETURNING ${sql.unsafe(COLUMNS)}`
         return rows.map(toApproval)
       }, Effect.orDie)
 

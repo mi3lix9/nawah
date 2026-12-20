@@ -89,6 +89,9 @@ A use case is never its own screen. It's a mix of six blocks, and templates bund
 - An outside person is an `x_…` member stored in `outside_contacts` (per Connection, by address). They never sign in. In a forum room each contact gets one Post (titled by the subject or their name); in a chat room one Thread.
 - Messages from outside carry `via`. A member's reply in that Thread goes out through the Connection unless `visibility: "internal"`. Internal notes are never sent and are shown yellow.
 - `threadOwner`: set with `threads.setOwner`. While a person owns a Thread, Bots don't answer there automatically (mentions still work). A `connection` automation sets the owner to its Bot on first reply.
+- Who answers an outside message: the Thread's Bot owner only; nobody while a person owns it; with no owner, every member Bot set to `mention-or-reply`. The first Bot reply in an outside person's Thread makes that Bot its owner. Outside people's turns run on the Bot owner's computer at level `user`; one without access is ignored (no access request).
+- Endpoints (no sign-in): `POST /api/hooks/connections/:id/:key` (webhook JSON `{ from, text, name?, subject?, thread?, id? }`), `GET …/:key/replies?since=` (what went out), `POST …/:key/email` (parsed email `{ from, text, fromName?, subject?, messageId?, inReplyTo? }`), `POST|GET /api/chat/:id/messages` and `GET /api/chat/:id/widget.js` (web chat, 10 messages a minute per IP). Telegram is long-polled by one poller per cluster. A wrong id, key or kind answers 404.
+- A held reply (`sendOutside always`) is an Approval with tool `send-outside`; denied, the reply stays as an internal note.
 
 ## 7. Templates (client only)
 
@@ -100,7 +103,7 @@ A use case is never its own screen. It's a mix of six blocks, and templates bund
 |---|---|
 | 0037_automations | `automations`, `automation_runs`, `bots.initiative`, `bots.gates`, `bots.notes`, `messages.automation` |
 | 0038_team_runs | `team_runs`, `team_steps`, `bots.role`, `bots.ask_access`, `bots.team_limits`, `messages.asked_by`, `bot_turns.team_run_id` |
-| 0039_connections | `connections`, `outside_contacts`, `email_outbox`, `messages.visibility`, `messages.via`, `messages.thread_owner` |
+| 0039_connections | `connections`, `outside_contacts`, `outside_threads`, `outside_deliveries`, `email_outbox`, `messages.visibility`, `messages.via`, `messages.thread_owner` |
 
 ## 9. Wire
 

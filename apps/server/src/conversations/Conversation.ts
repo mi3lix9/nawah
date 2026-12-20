@@ -1,10 +1,12 @@
 import {
   ApiError,
+  ConnectionKind,
   ConversationId,
   LinkChoice,
   Message,
   MessageCaption,
   MessageId,
+  MessageVisibility,
   NewContent,
   NewPost,
   PersonId,
@@ -12,6 +14,7 @@ import {
 import { Effect, Schema } from "effect"
 import { Entity } from "effect/cluster"
 import { Rpc } from "effect/rpc"
+import { OutsideOutbox } from "../connections/OutsideOutbox.ts"
 import { MessageHooks } from "../messages/MessageHooks.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { ThreadService } from "../messages/ThreadService.ts"
@@ -43,6 +46,9 @@ export const Conversation = Entity.make("Conversation", [
       post: Schema.optionalKey(Schema.NullOr(NewPost)),
       topicId: Schema.optionalKey(Schema.NullOr(Schema.String)),
       linkPreview: Schema.optionalKey(LinkChoice),
+      visibility: Schema.optionalKey(MessageVisibility),
+      /** Set only by `OutsideInbox`: `authorId` is an outside person (`x_…`) writing in through this kind of Connection. */
+      outsideVia: Schema.optionalKey(ConnectionKind),
     },
     Message,
   ),
@@ -73,6 +79,7 @@ export const ConversationEntityLayer = Conversation.toLayer(
     const conversations = yield* ConversationService
     const hooks = yield* MessageHooks
     const threads = yield* ThreadService
+    const outbox = yield* OutsideOutbox
     // After the commit: tell the Bot logic (round 2). A failing hook never fails the send.
     const afterSend = (message: Message) =>
       conversations.require(message.conversationId, message.authorId).pipe(
@@ -80,7 +87,17 @@ export const ConversationEntityLayer = Conversation.toLayer(
         Effect.ignoreCause,
       )
     return Conversation.of({
-      Send: ({ payload }) => messages.send({ ...payload }).pipe(Effect.tap(afterSend)),
+      // A reply in an outside person's Thread also goes out through its Connection (never failing the send).
+      Send: ({ payload }) =>
+        messages
+          .send({
+            ...payload,
+            ...(payload.outsideVia ? { outside: true, via: payload.outsideVia } : {}),
+          })
+          .pipe(
+            Effect.tap(afterSend),
+            Effect.tap((m) => outbox.afterSend(m).pipe(Effect.ignoreCause)),
+          ),
       Forward: ({ payload }) =>
         messages
           .forward(payload.actor, payload.messageIds, payload.toConversationId, payload.hideSender, payload.clientId)
