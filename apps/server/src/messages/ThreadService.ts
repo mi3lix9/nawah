@@ -13,6 +13,7 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { signalGroupEvent } from "../automations/signal.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupPermissions, inRoom } from "../permissions/GroupPermissions.ts"
@@ -147,6 +148,28 @@ export class ThreadService extends Context.Service<
         }))
       })
 
+      /** Automations waiting on a Thread event in a Group room (the scheduler hands them on). */
+      const threadEvent = Effect.fnUntraced(function* (
+        row: MessageRow,
+        event: "thread-closed" | "tag-added",
+        reason: string,
+        tag?: { readonly id: string; readonly name: string },
+      ) {
+        const [room] = yield* sql<{ id: string; groupId: string }>`
+          SELECT id, group_id FROM rooms WHERE conversation_id = ${row.conversationId}`.pipe(Effect.orDie)
+        if (!room) return
+        yield* signalGroupEvent(sql, {
+          groupId: room.groupId,
+          event,
+          roomId: room.id,
+          conversationId: row.conversationId,
+          threadRootId: row.id,
+          ...(tag ? { tag } : {}),
+          reason,
+          payload: row.threadTitle ? `${row.threadTitle}\n\n${row.body}` : row.body,
+        })
+      })
+
       const setClosed = Effect.fn("ThreadService.setClosed")(function* (
         actor: PersonId,
         rootId: MessageId,
@@ -158,11 +181,12 @@ export class ThreadService extends Context.Service<
           return yield* new Forbidden({ message: "A Bot chat's threads can't be closed" })
         yield* requireModerator(actor, row, conversation.roomId, closed ? "close" : "reopen")
         const t = yield* now
-        yield* sql`
+        const changed = yield* sql`
           UPDATE messages SET thread_closed_at = ${closed ? t : null}, thread_closed_by = ${closed ? actor : null}
-          WHERE id = ${rootId} AND (thread_closed_at IS NOT NULL) <> ${closed}`.pipe(Effect.orDie)
+          WHERE id = ${rootId} AND (thread_closed_at IS NOT NULL) <> ${closed} RETURNING id`.pipe(Effect.orDie)
         const message = yield* view(rootId, actor)
         yield* publish(message.conversationId, message)
+        if (closed && changed.length > 0) yield* threadEvent(row, "thread-closed", "Thread closed")
         return message
       })
 
@@ -229,6 +253,10 @@ export class ThreadService extends Context.Service<
         yield* sql`UPDATE messages SET tags = ${ids}::text[] WHERE id = ${rootId}`.pipe(Effect.orDie)
         const message = yield* view(rootId, actor)
         yield* publish(message.conversationId, message)
+        for (const id of ids.filter((x) => !row.tags.includes(x))) {
+          const tag = room.tags.find((x) => x.id === id) as { id: string; name?: string } | undefined
+          yield* threadEvent(row, "tag-added", `Tag added: ${tag?.name ?? id}`, { id, name: tag?.name ?? id })
+        }
         return message
       })
 

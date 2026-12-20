@@ -23,6 +23,7 @@ import {
   type BotEndpoint,
   type McpTool,
 } from "./tools.ts"
+import { agentTools, callAgentTool, isAgentTool } from "./agentTools.ts"
 
 const IN_FLIGHT = ["starting", "running", "awaiting-approval"]
 
@@ -48,6 +49,10 @@ export interface BotThread {
   readonly askerId: string | null
   /** The tool groups the turn's level allows (its cap); null: every group (the owner's turn). */
   readonly toolGroups: ReadonlyArray<ToolGroup> | null
+  /** The turn this thread runs now (or last ran). */
+  readonly turnId?: string | null
+  /** Set when an automation woke the Bot for this turn (it runs at owner level). */
+  readonly automationRunId?: string | null
 }
 
 /**
@@ -76,6 +81,8 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     triggerAuthorId: string | null
     state: string
     toolGroups: ReadonlyArray<ToolGroup> | null
+    turnId: string
+    automationRunId: string | null
   }>`
     WITH known AS (
       SELECT t.bot_id, t.conversation_id, t.thread_root_id
@@ -83,7 +90,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
       WHERE t.t3_thread_id = ${t3ThreadId} AND t.connector_id = ${connectorId}
       ORDER BY t.started_at DESC LIMIT 1)
     SELECT t.bot_id, a.handle, a.display_name, b.owner_id, t.conversation_id, c.group_id, t.thread_root_id,
-           t.trigger_message_id, m.author_id AS trigger_author_id, t.state,
+           t.trigger_message_id, m.author_id AS trigger_author_id, t.state, t.id AS turn_id, t.automation_run_id,
            CASE WHEN t.level = 'owner' THEN NULL ELSE b.level_caps -> t.level -> 'tools' END AS tool_groups
     FROM known k
     JOIN bot_turns t ON t.bot_id = k.bot_id AND t.conversation_id = k.conversation_id
@@ -107,9 +114,12 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     threadRootId: row.threadRootId as MessageId | null,
     triggerMessageId: row.triggerMessageId as MessageId,
     inFlight: IN_FLIGHT.includes(row.state),
-    ownerAsked: row.triggerAuthorId === row.ownerId,
-    askerId: row.triggerAuthorId,
+    // An automation runs at its owner's level: no person asked, the owner set it up.
+    ownerAsked: row.triggerAuthorId === row.ownerId || row.automationRunId !== null,
+    askerId: row.automationRunId !== null ? row.ownerId : row.triggerAuthorId,
     toolGroups: row.toolGroups,
+    turnId: row.turnId,
+    automationRunId: row.automationRunId,
   } satisfies BotThread
 })
 
@@ -384,7 +394,11 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
       if (!thread) return reply(req.id, { tools: [] })
       const flags = yield* groupFlagsOf(thread)
       return reply(req.id, {
-        tools: [CONTEXT_TOOL, ...botTools().filter((t) => unavailable(thread, flags, t.name) === null)],
+        tools: [
+          CONTEXT_TOOL,
+          ...botTools().filter((t) => unavailable(thread, flags, t.name) === null),
+          ...(yield* agentTools(thread)),
+        ],
       })
     }
     case "tools/call": {
@@ -406,6 +420,10 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
             onlyThisConversation: !thread.ownerAsked,
           }),
         )
+      if (isAgentTool(name)) {
+        const outcome = yield* callAgentTool(thread, name, req.params?.arguments)
+        return reply(req.id, outcome.ok ? text(outcome.value) : text(outcome.error, true))
+      }
       const hidden = unavailable(thread, yield* groupFlagsOf(thread), name)
       if (hidden !== null) return reply(req.id, text(hidden, true))
       const refused = yield* refuse(thread, name, req.params?.arguments)

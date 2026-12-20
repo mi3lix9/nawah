@@ -4,6 +4,8 @@ import { SingleRunner } from "effect/cluster"
 import { SqlClient } from "effect/sql"
 import { ChannelService } from "./channels/ChannelService.ts"
 import { AuthService } from "./auth/AuthService.ts"
+import { AutomationScheduler } from "./automations/AutomationScheduler.ts"
+import { AutomationService } from "./automations/AutomationService.ts"
 import { ApprovalService } from "./bots/ApprovalService.ts"
 import { BotEntityLayer } from "./bots/Bot.ts"
 import { BotGrants } from "./bots/BotGrants.ts"
@@ -107,6 +109,8 @@ export const makeAppLayer = <E, R>(
     BotGrants.layer,
     BotRequests.layer,
     StoryService.layer,
+    // Automations: CRUD, runs and their outcomes (specs/bot-platform/SPEC.md §3).
+    AutomationService.layer,
   ).pipe(
     Layer.provideMerge(MessageService.layer),
     // Posts tell their readers (a new row for the list); needs the Group events and permissions.
@@ -143,6 +147,7 @@ export const makeAppLayer = <E, R>(
     PresenceReset,
     ReceiptPruner,
     StatusRulesSweeper,
+    AutomationScheduler,
     // Tells my Presence entity when my rules change, so it needs the cluster's `Sharding` too.
     StatusRulesService.layer,
   ).pipe(

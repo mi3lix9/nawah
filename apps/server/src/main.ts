@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { makeAppLayer } from "./AppLayer.ts"
 import { AuthRoutes } from "./auth/routes.ts"
+import { AutomationRoutes } from "./automations/routes.ts"
 import { ConnectorRoutes } from "./connectors/routes.ts"
 import { InfoRoutes } from "./info/routes.ts"
 import { LinkRoutes } from "./links/routes.ts"
@@ -21,6 +22,7 @@ const Routes = Layer.mergeAll(
   RpcRoute,
   ConnectorRoutes,
   McpRoutes,
+  AutomationRoutes,
   MediaRoutes,
   InfoRoutes,
   LinkRoutes,

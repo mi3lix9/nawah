@@ -1,6 +1,8 @@
 import { BOT_AGENT_DEFAULTS } from "@nawah/contracts"
 import type {
   BotId,
+  Gates,
+  Initiative,
   ChatAccess,
   LevelCaps,
   RunsOn,
@@ -43,6 +45,8 @@ interface BotRow {
   readonly createdAt: number
   readonly state: string | null
   readonly detail: string | null
+  readonly initiative: string
+  readonly gates: Gates
 }
 
 /** Bots with their status. The state is "off" until the Bot logic (round 2) writes `bot_status`. */
@@ -51,13 +55,16 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>) =
     if (ids.length === 0) return [] as Array<BotWithStatus>
     const rows = yield* sql<BotRow>`
       SELECT b.id, b.owner_id, a.handle, a.display_name, b.connector_id, b.t3_project_id, b.t3_project_name,
-             b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused, b.soul, b.instructions, b.recipe_version, b.runs_on, b.runtime_mode, b.model, a.photo_updated_at, b.created_at, s.state, s.detail
+             b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused, b.soul, b.instructions, b.recipe_version, b.runs_on, b.runtime_mode, b.model, a.photo_updated_at, b.created_at, s.state, s.detail,
+             b.initiative, b.gates
       FROM bots b JOIN accounts a ON a.id = b.id LEFT JOIN bot_status s ON s.bot_id = b.id
       WHERE ${sql.in("b.id", dedupe(ids))} ORDER BY a.handle`
     return rows.map((r): BotWithStatus => ({
       bot: {
-        // TODO(bot-platform): read these from the bots table once migration 0037 adds the columns.
+        // role, askAccess and teamLimits come with the teams slice (migration 0038).
         ...BOT_AGENT_DEFAULTS,
+        initiative: r.initiative as Initiative,
+        gates: { ...BOT_AGENT_DEFAULTS.gates, ...r.gates },
         id: r.id as BotId,
         ownerId: r.ownerId as PersonId,
         handle: r.handle,
