@@ -43,10 +43,22 @@ import { BansTab } from "./roles/BansTab.tsx"
 import { GeneralTab } from "./roles/GeneralTab.tsx"
 import { InvitesTab } from "./roles/InvitesTab.tsx"
 import { MemberRow } from "./roles/MemberRow.tsx"
+import { ConnectionsTab } from "../agents/ConnectionsTab.tsx"
+import { GroupAutomationsTab } from "../agents/GroupAutomationsTab.tsx"
+import { TemplatesTab } from "../agents/Templates.tsx"
 import { RolesTab } from "./roles/RolesTab.tsx"
 import { useRoles } from "./roles/useRoles.ts"
 
-export type Tab = "general" | "members" | "roles" | "bans" | "invites" | "rooms"
+export type Tab =
+  | "general"
+  | "members"
+  | "roles"
+  | "bans"
+  | "invites"
+  | "rooms"
+  | "connections"
+  | "automations"
+  | "templates"
 type RoomRow = GroupView["rooms"][number]
 
 const ALL_TABS: ReadonlyArray<{
@@ -67,6 +79,14 @@ const ALL_TABS: ReadonlyArray<{
     shown: (v) => can(v.myPermissions, "CreateInvites"),
   },
   { tab: "rooms", icon: "hash", word: () => t("roomsTitle") },
+  { tab: "connections", icon: "link", word: () => t("ag.connections") },
+  {
+    tab: "automations",
+    icon: "clock",
+    word: () => t("ag.automations"),
+    shown: (v) => can(v.myPermissions, "ManageGroup"),
+  },
+  { tab: "templates", icon: "file", word: () => t("ag.templates"), shown: (v) => can(v.myPermissions, "ManageGroup") },
 ]
 
 const tabsOf = (view: GroupView) => ALL_TABS.filter((x) => !x.shown || x.shown(view))
@@ -460,6 +480,12 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
           <BansTab view={view} />
         ) : shownTab === "invites" ? (
           <InvitesTab view={view} />
+        ) : shownTab === "connections" ? (
+          <ConnectionsTab view={view} />
+        ) : shownTab === "automations" ? (
+          <GroupAutomationsTab view={view} />
+        ) : shownTab === "templates" ? (
+          <TemplatesTab view={view} />
         ) : (
           <Rooms
             view={view}

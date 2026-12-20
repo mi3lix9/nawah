@@ -24,6 +24,7 @@ import { fitThreadWidth, ThreadEdge } from "./ThreadEdge.tsx"
 import { ClosedBanner, ThreadMenuButton } from "./threads.tsx"
 import { PostTagsBar } from "../forum/Forum.tsx"
 import { PinCapsule, PinsList } from "../conversation/pins/Pins.tsx"
+import { OwnerBar, TeamRunCapsule, TeamRunSheet, useTeamRunOpen } from "../agents/ThreadBars.tsx"
 
 /** Loads the thread on open, and keeps it read while it's open. */
 const useOpenThread = (rootId: string) => {
@@ -112,12 +113,13 @@ export const ThreadPanel = ({
 }: {
   rootId: string
   /** A threads-mode Bot chat: the thread is the page, full width under its own header, centred like a chat. */
-  full?: { readonly header: ReactNode }
+  full?: { readonly header: ReactNode; readonly below?: ReactNode }
 }) => {
   const { store } = useSessionState()
   const renaming = useUi((u) => u.threadRename)
   // The thread's Pinned list opens inside its panel: the panel is already this side's one sheet.
   const pinsHere = useUi((u) => u.pinsPanel?.threadRootId === rootId)
+  const runHere = useTeamRunOpen(rootId)
   const width = useUi((u) => u.threadWidth)
   const mobile = useMobile()
   const selected = useSelected("thread", rootId)
@@ -227,6 +229,8 @@ export const ThreadPanel = ({
         className="glass-frame relative flex min-h-0 min-w-0 flex-1 flex-col"
       >
         {header}
+        {full.below}
+        {root ? <TeamRunCapsule root={root} /> : null}
         <PostTagsBar root={root} />
         <ClosedBanner root={root} />
         {body}
@@ -244,12 +248,16 @@ export const ThreadPanel = ({
       style={mobile ? { flex: 1 } : { width: shown }}
     >
       <ThreadEdge width={shown} />
-      {pinsHere && root ? (
+      {runHere && root ? (
+        <TeamRunSheet rootId={rootId} />
+      ) : pinsHere && root ? (
         <PinsList conversationId={root.conversationId} threadRootId={rootId} />
       ) : (
         <>
           {header}
           {root ? <PinCapsule conversationId={root.conversationId} threadRootId={rootId} standalone /> : null}
+          {root ? <OwnerBar root={root} /> : null}
+          {root ? <TeamRunCapsule root={root} /> : null}
           <PostTagsBar root={root} />
           <ClosedBanner root={root} />
           {body}

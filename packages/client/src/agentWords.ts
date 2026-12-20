@@ -81,6 +81,10 @@ export const agentAr: Translation<typeof agentEn> = {
 
 const tAgent = makeT(agentEn, agentAr)
 
+/** The system line a run leaves where its reply threads under (spec §3), and the one a quiet run leaves. */
+export const AUTOMATION_RUN_REF = "automation-run"
+export const AUTOMATION_QUIET_REF = "automation-quiet"
+
 const MIN = 60_000
 const DAY = 24 * 60 * MIN
 
@@ -236,6 +240,4 @@ export const targetWords = (target: AutomationTarget) =>
 
 /** A Bot's next automation to run, for its chat header capsule ("⏰ Weekdays 9:00 · Briefing"). */
 export const nextAutomation = (automations: ReadonlyArray<Automation>): Automation | null =>
-  automations
-    .filter((a) => a.enabled && a.nextAt !== null)
-    .sort((a, b) => (a.nextAt ?? 0) - (b.nextAt ?? 0))[0] ?? null
+  automations.filter((a) => a.enabled && a.nextAt !== null).sort((a, b) => (a.nextAt ?? 0) - (b.nextAt ?? 0))[0] ?? null

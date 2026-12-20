@@ -115,6 +115,7 @@ const post = (session: Session, p: Pending, draftKey: string, toast: (text: stri
         ...(content ? { content } : {}),
         ...(p.topicId ? { topicId: p.topicId } : {}),
         ...(p.linkPreview !== undefined ? { linkPreview: p.linkPreview } : {}),
+        ...(p.visibility ? { visibility: p.visibility } : {}),
       }),
     )
     .then(
@@ -175,6 +176,7 @@ export const submitDraft = (session: Session, key: string, toast: (text: string)
     failed: false,
     topicId: target.threadRootId === null ? (ui.channelTopic[target.conversationId] ?? null) : null,
     linkPreview: draftLink(body, ui.linkDismissed[key]),
+    ...(ui.internalNote[key] ? { visibility: "internal" as const } : {}),
   }
   const { [key]: _, ...replyingTo } = ui.replyingTo
   const { [key]: _gone, ...linkDismissed } = ui.linkDismissed

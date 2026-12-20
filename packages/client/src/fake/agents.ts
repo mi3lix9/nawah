@@ -20,7 +20,7 @@ import {
   type RosterEntry,
   type TeamRun,
 } from "@nawah/contracts"
-import { nextAutomationAt, triggerWords } from "../agentWords.ts"
+import { AUTOMATION_QUIET_REF, AUTOMATION_RUN_REF, nextAutomationAt, triggerWords } from "../agentWords.ts"
 import type { FakeDb } from "./db.ts"
 import { FakeError } from "./db.ts"
 
@@ -157,7 +157,8 @@ export class FakeAgents {
   }
 
   private botChat(botId: string) {
-    for (const c of this.db.conversations.values()) if (c.kind === "bot-chat" && c.botId === botId) return c.id as string
+    for (const c of this.db.conversations.values())
+      if (c.kind === "bot-chat" && c.botId === botId) return c.id as string
     return this.db.openBotChat(botId).id as string
   }
 
@@ -196,8 +197,19 @@ export class FakeAgents {
     let message: Message | null = null
     if (!quiet) {
       const conversationId = a.target._tag === "conversation" ? a.target.conversationId : this.botChat(a.botId)
+      // Like the server: a system line in the target, and the reply threads under it.
+      const root = this.db.insertMessage({
+        conversationId,
+        authorId: a.botId,
+        kind: "system",
+        ref: AUTOMATION_RUN_REF,
+        body: a.name,
+      })
+      Object.assign(root, { threadTitle: a.name })
+      this.db.publish(root)
       message = this.db.insertMessage({
         conversationId,
+        threadRootId: root.id,
         authorId: a.botId,
         kind: "bot-reply",
         body: sample
@@ -298,7 +310,10 @@ export class FakeAgents {
       case "email":
         return `${key}@in.nawah.dev`
       case "telegram":
-        return `@${name.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 24)}_bot`
+        return `@${name
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "_")
+          .slice(0, 24)}_bot`
       case "web-chat":
         return `http://localhost:4410/api/webchat/${key}.js`
     }
@@ -366,7 +381,15 @@ export class FakeAgents {
       askAccess: "mine",
     })
     const teammate = (key: string, handle: string, displayName: string, role: string): string => {
-      const b: Bot = { ...atlas, id: id(`b_${key}`), handle, displayName, role, initiative: "schedules", createdAt: at(4 * DAY) }
+      const b: Bot = {
+        ...atlas,
+        id: id(`b_${key}`),
+        handle,
+        displayName,
+        role,
+        initiative: "schedules",
+        createdAt: at(4 * DAY),
+      }
       db.bots.set(b.id, b)
       db.botStatus.set(b.id, { botId: b.id, state: "idle", detail: null })
       db.members.push({ groupId: id("g_team"), memberId: id(b.id), role: "member", joinedAt: at(4 * DAY), roleIds: [] })
@@ -374,7 +397,12 @@ export class FakeAgents {
         if (c.kind === "room" && c.groupId === "g_team") db.participants.get(c.id)!.set(b.id, 0)
       return b.id
     }
-    const coder = teammate("coder", "coder", "Coder", "Builds and fixes front-end code. Hand me a task with a link. I push a branch, then mention @qa.")
+    const coder = teammate(
+      "coder",
+      "coder",
+      "Coder",
+      "Builds and fixes front-end code. Hand me a task with a link. I push a branch, then mention @qa.",
+    )
     const qa = teammate("qa", "qa", "QA", "Runs tests and reviews diffs. Sends failures back to @coder.")
     this.notes.set(
       atlas.id,
@@ -405,7 +433,13 @@ export class FakeAgents {
       this.automations.set(a.id, this.view(a))
       return a
     }
-    const base = { enabled: true, activeHours: null, timeZone: ZONE, thread: "continue" as const, skipIfNothingNew: false }
+    const base = {
+      enabled: true,
+      activeHours: null,
+      timeZone: ZONE,
+      thread: "continue" as const,
+      skipIfNothingNew: false,
+    }
     const briefing = auto(
       "briefing",
       {
@@ -462,7 +496,13 @@ export class FakeAgents {
       2 * DAY,
       null,
     )
-    const run = (a: Automation, ago: number, outcome: AutomationRun["outcome"], reason: string, summary: string | null) =>
+    const run = (
+      a: Automation,
+      ago: number,
+      outcome: AutomationRun["outcome"],
+      reason: string,
+      summary: string | null,
+    ) =>
       this.runs.push({
         id: id(db.nextId("ar")),
         automationId: a.id,
@@ -489,17 +529,47 @@ export class FakeAgents {
       run(checkIn, ago, outcome, triggerWords(checkIn.when), summary)
 
     const chat = this.botChat(atlas.id)
-    const reply = (body: string, ago: number, a: Automation) => {
-      const m = db.insertMessage({ conversationId: chat, authorId: atlas.id, kind: "bot-reply", body, createdAt: at(ago) })
+    // Each run leaves a system line in the Bot chat (ref automation-run) and its reply threads under it.
+    const runRoot = (a: Automation, ago: number) => {
+      const root = db.insertMessage({
+        conversationId: chat,
+        authorId: atlas.id,
+        kind: "system",
+        ref: AUTOMATION_RUN_REF,
+        body: a.name,
+        createdAt: at(ago),
+      })
+      Object.assign(root, { threadTitle: a.name })
+      return root
+    }
+    const reply = (body: string, ago: number, a: Automation, root = runRoot(a, ago + MIN / 2)) => {
+      const m = db.insertMessage({
+        conversationId: chat,
+        threadRootId: root.id,
+        authorId: atlas.id,
+        kind: "bot-reply",
+        body,
+        createdAt: at(ago),
+      })
       Object.assign(m, { automation: { id: a.id, name: a.name, kind: a.when._tag } })
-      return m
+      return root
     }
     reply(
       "Good morning. 3 things today:\n\n- PR #85 has 2 new reviews\n- Hussein hasn't answered the release notes question (2 h)\n- Standup moved to 10:30",
       5 * HOUR,
       briefing,
     )
-    reply("Omar's flaky checkout test failed twice more on main. Want me to look?", 72 * MIN, checkIn)
+    const checkRoot = reply("Omar's flaky checkout test failed twice more on main. Want me to look?", 72 * MIN, checkIn)
+    for (const ago of [42 * MIN, 12 * MIN])
+      db.insertMessage({
+        conversationId: chat,
+        threadRootId: checkRoot.id,
+        authorId: atlas.id,
+        kind: "system",
+        ref: AUTOMATION_QUIET_REF,
+        body: "Nothing new",
+        createdAt: at(ago),
+      })
     const asked = db.insertMessage({
       conversationId: chat,
       authorId: db.meId,
@@ -517,8 +587,7 @@ export class FakeAgents {
     db.participants.get(chat)!.set(db.meId, db.messages.get(chat)!.at(-1)!.seq)
 
     // A team run in #releases: Ali asks Atlas, Atlas hands to Coder, Coder to QA, QA back to Coder.
-    const room = (name: string) =>
-      [...db.rooms.values()].find((r) => r.groupId === "g_team" && r.name === name)!
+    const room = (name: string) => [...db.rooms.values()].find((r) => r.groupId === "g_team" && r.name === name)!
     const rel = room("releases").conversationId as string
     const root = db.insertMessage({
       conversationId: rel,
@@ -538,7 +607,12 @@ export class FakeAgents {
       Object.assign(m, { askedBy })
       return m
     }
-    const s1 = step(atlas.id, null, "Plan:\n\n- @coder build the page from the Figma link\n- @qa review and run the e2e tests after Coder\n- I'll post the summary here", 29 * MIN)
+    const s1 = step(
+      atlas.id,
+      null,
+      "Plan:\n\n- @coder build the page from the Figma link\n- @qa review and run the e2e tests after Coder\n- I'll post the summary here",
+      29 * MIN,
+    )
     const s2 = step(coder, atlas.id, "Done: branch `feat/pricing`, 4 files. @qa it's yours.", 21 * MIN)
     const s3 = step(qa, coder, "2 tests fail on mobile width. @coder the card overflows at 360px.", 18 * MIN)
     const s4 = step(coder, qa, "Fixing the grid now.", 6 * MIN)
@@ -552,11 +626,51 @@ export class FakeAgents {
       startedAt: at(30 * MIN),
       endedAt: null,
       steps: [
-        { botId: atlas.id, turnId: id("t_tr1"), askedBy: null, messageId: s1.id, state: "done", startedAt: at(30 * MIN), endedAt: at(29 * MIN) },
-        { botId: id(coder), turnId: id("t_tr2"), askedBy: atlas.id, messageId: s2.id, state: "done", startedAt: at(29 * MIN), endedAt: at(21 * MIN) },
-        { botId: id(qa), turnId: id("t_tr3"), askedBy: id(coder), messageId: s3.id, state: "done", startedAt: at(21 * MIN), endedAt: at(18 * MIN) },
-        { botId: id(coder), turnId: id("t_tr4"), askedBy: id(qa), messageId: s4.id, state: "done", startedAt: at(18 * MIN), endedAt: at(6 * MIN) },
-        { botId: id(coder), turnId: id("t_tr5"), askedBy: id(qa), messageId: null, state: "running", startedAt: at(6 * MIN), endedAt: null },
+        {
+          botId: atlas.id,
+          turnId: id("t_tr1"),
+          askedBy: null,
+          messageId: s1.id,
+          state: "done",
+          startedAt: at(30 * MIN),
+          endedAt: at(29 * MIN),
+        },
+        {
+          botId: id(coder),
+          turnId: id("t_tr2"),
+          askedBy: atlas.id,
+          messageId: s2.id,
+          state: "done",
+          startedAt: at(29 * MIN),
+          endedAt: at(21 * MIN),
+        },
+        {
+          botId: id(qa),
+          turnId: id("t_tr3"),
+          askedBy: id(coder),
+          messageId: s3.id,
+          state: "done",
+          startedAt: at(21 * MIN),
+          endedAt: at(18 * MIN),
+        },
+        {
+          botId: id(coder),
+          turnId: id("t_tr4"),
+          askedBy: id(qa),
+          messageId: s4.id,
+          state: "done",
+          startedAt: at(18 * MIN),
+          endedAt: at(6 * MIN),
+        },
+        {
+          botId: id(coder),
+          turnId: id("t_tr5"),
+          askedBy: id(qa),
+          messageId: null,
+          state: "running",
+          startedAt: at(6 * MIN),
+          endedAt: null,
+        },
       ],
     }
     this.teamRuns.set(tr.id, tr)

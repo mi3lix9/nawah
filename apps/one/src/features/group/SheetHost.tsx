@@ -28,6 +28,9 @@ import { AddStatusRulesSheet, PresetSetupSheet } from "../statusRules/PresetShee
 import { EditStatusRuleSheet, StatusRuleGroupSheet } from "../statusRules/RuleSheets.tsx"
 import { EditPlaceSheet } from "../statusRules/PlaceSheets.tsx"
 import { GroupSettings } from "./GroupSettings.tsx"
+import { EditAutomationSheet } from "../agents/AutomationSheet.tsx"
+import { EditConnectionSheet } from "../agents/ConnectionSheet.tsx"
+import { ApplyTemplateSheet } from "../agents/Templates.tsx"
 import { ChannelSheetBody, channelSheetTitle } from "../channels/sheets.tsx"
 import {
   AddMembers,
@@ -107,6 +110,12 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return t("members.remove")
     case "BotSettings":
       return t("title.botSettings")
+    case "EditAutomation":
+      return s.automationId === null ? t("ag.newAutomation") : t("ag.editAutomation")
+    case "EditConnection":
+      return s.connectionId === null ? t("ag.addConn", { kind: t(`ag.conn.${s.kind}`) }) : t("ag.connection")
+    case "ApplyTemplate":
+      return t("ag.template")
     default:
       return channelSheetTitle(s) ?? ""
   }
@@ -146,6 +155,12 @@ const Body = ({ s }: { s: SheetT }) => {
       return <HtmlPageSheet />
     case "BotSettings":
       return <BotSettingsSheet />
+    case "EditAutomation":
+      return <EditAutomationSheet key={`${s.botId}-${s.automationId}`} s={s} />
+    case "EditConnection":
+      return <EditConnectionSheet key={`${s.groupId}-${s.connectionId}-${s.kind}`} s={s} />
+    case "ApplyTemplate":
+      return <ApplyTemplateSheet key={s.templateId} s={s} />
     case "PhotoView":
       return <PhotoView s={s} />
     case "Profile":
@@ -225,7 +240,18 @@ const backOf = (s: SheetT) =>
         ? () => openSheet(s.groupId ? { _tag: "StatusRuleGroup", groupId: s.groupId } : { _tag: "AddStatusRules" })
         : s._tag === "EditPlace" && s.back
           ? () => openSheet(s.back!)
-          : null
+          : s._tag === "EditAutomation"
+            ? () =>
+                openSheet(
+                  s.groupId
+                    ? { _tag: "GroupSettings", groupId: s.groupId, tab: "automations" }
+                    : { _tag: "BotSettings", botId: s.botId, tab: "automations" },
+                )
+            : s._tag === "EditConnection"
+              ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "connections" })
+              : s._tag === "ApplyTemplate"
+                ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "templates" })
+                : null
 
 export const SheetHost = () => {
   const s = useUi((u) => u.sheet)
@@ -279,7 +305,9 @@ export const SheetHost = () => {
             s?._tag === "ChannelSettings") &&
             "md:max-w-[480px]",
           s?._tag === "Profile" && "md:max-w-[420px]",
-          s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)]",
+          (s?._tag === "EditAutomation" || s?._tag === "EditConnection" || s?._tag === "ApplyTemplate") &&
+            "md:max-h-[calc(100dvh-48px)] md:max-w-[560px]",
+          s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)] md:w-[min(720px,calc(100vw-48px))]",
           s?._tag === "GroupSettings" && "md:h-[min(720px,85vh)] md:w-[min(720px,calc(100vw-48px))]",
           s?._tag === "HtmlPage" &&
             "flex flex-col overflow-hidden md:h-[calc(100dvh-48px)] md:max-h-none md:w-[calc(100vw-48px)] md:max-w-none",

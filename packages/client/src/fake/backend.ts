@@ -1,6 +1,15 @@
 // `?fake=1`: every NawahRpcs handler over the in-memory FakeDb, served to the
 // app through RpcTest, so the app uses the same typed client as with a server.
-import { AgentRpcs, Conflict, Forbidden, Invalid, NawahRpcs, NotFound, type LiveEvent, type Media } from "@nawah/contracts"
+import {
+  AgentRpcs,
+  Conflict,
+  Forbidden,
+  Invalid,
+  NawahRpcs,
+  NotFound,
+  type LiveEvent,
+  type Media,
+} from "@nawah/contracts"
 import { Effect, Layer, Queue, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
 import { type Call, NawahClient, type NawahClientShape } from "../NawahClient.ts"

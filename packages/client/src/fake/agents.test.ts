@@ -61,7 +61,8 @@ describe("fake agents", () => {
     const { db } = fresh()
     refuses(() => db.agents.list("b_reviewer"), "Forbidden")
     refuses(
-      () => db.agents.save("b_atlas", null, draft({ target: { _tag: "conversation", conversationId: "c_nope" as never } })),
+      () =>
+        db.agents.save("b_atlas", null, draft({ target: { _tag: "conversation", conversationId: "c_nope" as never } })),
       "Invalid",
     )
   })
@@ -101,14 +102,27 @@ describe("fake agents", () => {
     const { db } = fresh()
     const list = db.agents.connectionsOf("g_team")
     const email = list.find((c) => c.kind === "email")!
-    refuses(() => db.agents.saveConnection("g_team", null, { kind: "telegram", name: "TG", roomId: email.roomId, enabled: true }), "Invalid")
-    const web = db.agents.saveConnection("g_team", null, { kind: "web-chat", name: "Site", roomId: email.roomId, enabled: true })
+    refuses(
+      () =>
+        db.agents.saveConnection("g_team", null, { kind: "telegram", name: "TG", roomId: email.roomId, enabled: true }),
+      "Invalid",
+    )
+    const web = db.agents.saveConnection("g_team", null, {
+      kind: "web-chat",
+      name: "Site",
+      roomId: email.roomId,
+      enabled: true,
+    })
     assert.match(web.address!, /webchat/)
     let store = applyLive(emptyStore, { _tag: "ConnectionUpserted", connection: email }, { openConversationId: null })
     assert.strictEqual(roomConnections(store, email.roomId).length, 1)
     store = { ...store, outsideContacts: { [email.roomId]: db.agents.contactsIn(email.roomId) } }
     assert.strictEqual(outsideContact(store, "x_khalid")?.name, "Khalid Saeed")
-    store = applyLive(store, { _tag: "ConnectionRemoved", id: email.id, groupId: email.groupId }, { openConversationId: null })
+    store = applyLive(
+      store,
+      { _tag: "ConnectionRemoved", id: email.id, groupId: email.groupId },
+      { openConversationId: null },
+    )
     assert.strictEqual(roomConnections(store, email.roomId).length, 0)
   })
 

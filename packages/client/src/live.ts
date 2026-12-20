@@ -1,5 +1,12 @@
 import type { HomeRow, LiveEvent, Message, Person, ThreadSummary } from "@nawah/contracts"
-import { removeAutomation, removeConnection, upsertAutomation, upsertConnection, upsertRun, upsertTeamRun } from "./agents.ts"
+import {
+  removeAutomation,
+  removeConnection,
+  upsertAutomation,
+  upsertConnection,
+  upsertRun,
+  upsertTeamRun,
+} from "./agents.ts"
 import { applyFeedPost, applyFeedPrefs, markChannelRead, removeChannel, upsertChannel } from "./channels.ts"
 import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
 import { refreshPinned } from "./pins.ts"

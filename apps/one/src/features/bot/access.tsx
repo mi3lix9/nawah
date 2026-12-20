@@ -57,6 +57,9 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Icon, type IconName, Select, Switch, useToast } from "../../ui/index.ts"
 import { openUrl } from "../conversation/message/open.ts"
 import { GroupAvatar, PersonAvatar } from "../shell/avatars.tsx"
+import { ActivityArea } from "../agents/ActivityArea.tsx"
+import { GatesSection } from "../agents/Gates.tsx"
+import { withBot } from "../agents/data.ts"
 
 const fieldClass =
   "w-full rounded-md border border-[var(--rule)] bg-transparent px-3 text-sm font-normal text-[var(--ink)] shadow-xs outline-none transition-[border-color,box-shadow] focus-visible:border-[var(--accent)] focus-visible:ring-[3px] focus-visible:ring-[color-mix(in_srgb,var(--accent)_25%,transparent)]"
@@ -92,18 +95,6 @@ const patchBot = (session: Session, bot: Bot, patch: Partial<Bot>) =>
       session.update((s) => withBot(s, next))
       return next
     })
-
-/** A saved Bot replaces its copies: my list and every loaded conversation's members. */
-const withBot = (s: Store, bot: Bot): Store => ({
-  ...s,
-  bots: s.bots.map((b) => (b.bot.id === bot.id ? { ...b, bot } : b)),
-  conversations: Object.fromEntries(
-    Object.entries(s.conversations).map(([id, v]) => [
-      id,
-      { ...v, members: { ...v.members, bots: v.members.bots.map((b) => (b.bot.id === bot.id ? { ...b, bot } : b)) } },
-    ]),
-  ),
-})
 
 /** A Bot I can see: one of mine, or one in a loaded conversation. */
 export const botById = (store: Store, botId: string): Bot | undefined =>
@@ -168,12 +159,15 @@ const Footer = ({ children, close }: { children?: ReactNode; close: () => void }
 
 // ---- Tabs ------------------------------------------------------------------------------------------
 
-export type BotTab = "general" | "recipe" | "access" | "activity"
+export type BotTab = "general" | "recipe" | "access" | "automations" | "team" | "notes" | "activity"
 const TABS: ReadonlyArray<readonly [BotTab, IconName]> = [
   ["general", "gear"],
   ["recipe", "file"],
   ["access", "users"],
-  ["activity", "clock"],
+  ["automations", "clock"],
+  ["team", "bot"],
+  ["notes", "edit"],
+  ["activity", "inbox"],
 ]
 
 /** Bot settings' tabs: General · Recipe · Access · Activity; Access counts open requests. */
@@ -193,7 +187,7 @@ export const BotTabs = ({ botId, value, change }: { botId: string; value: BotTab
           role="tab"
           aria-selected={value === tab}
           className={cn(
-            "-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2.5 text-sm transition-colors max-sm:flex-1 max-sm:justify-center max-sm:px-1",
+            "-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 py-2.5 text-sm transition-colors max-sm:px-2",
             value === tab
               ? "border-[var(--accent)] font-semibold text-[var(--ink)]"
               : "border-transparent text-[var(--ink-2)] hover:text-[var(--ink)]",
@@ -439,6 +433,7 @@ export const AccessTab = ({ bot, close }: { bot: Bot; close: () => void }) => {
             pick={(v) => change({ chatAccess: v as Bot["chatAccess"] })}
           />
         </section>
+        <GatesSection bot={bot} />
         <Grants bot={bot} />
         <section aria-label={t("access.caps")} className="flex flex-col gap-3">
           <SectionTitle title={t("access.caps")} hint={t("access.capsHint")} />
@@ -897,6 +892,7 @@ export const ActivityTab = ({ bot, close }: { bot: Bot; close: () => void }) => 
   return (
     <div className="flex flex-col">
       <div className="flex flex-col gap-3 p-5">
+        {bot.ownerId === store.me?.person.id ? <ActivityArea bot={bot} /> : null}
         {items.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-[var(--muted)]">
             <span className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[var(--surface-2)]">

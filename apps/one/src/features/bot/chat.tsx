@@ -32,6 +32,7 @@ import { findRoot, loadThreads } from "../thread/actions.ts"
 import { ThreadPanel } from "../thread/ThreadPanel.tsx"
 import { ThreadContextMenu, ThreadMenuButton } from "../thread/threads.tsx"
 import { PinCapsule } from "../conversation/pins/Pins.tsx"
+import { NextCapsule } from "../agents/NextCapsule.tsx"
 import { botOfChat, botThreadRows, type ThreadState } from "./mode.ts"
 
 /** Where a Bot runs, in words: "Runs on: ali-laptop · nawah". */
@@ -587,8 +588,15 @@ export const BotThreadsPage = ({ conversationId }: { conversationId: string }) =
     <section aria-label={t("conversation")} data-bot-chat="threads" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <NeedsYouStrip bot={b} />
       <BotChatRunner bot={b.bot} />
+      {rootId ? null : <NextCapsule bot={b.bot} />}
       {rootId ? (
-        <ThreadPanel rootId={rootId} full={{ header: ownTopBar ? <ThreadHeader bot={b} rootId={rootId} /> : null }} />
+        <ThreadPanel
+          rootId={rootId}
+          full={{
+            header: ownTopBar ? <ThreadHeader bot={b} rootId={rootId} /> : null,
+            below: <NextCapsule bot={b.bot} />,
+          }}
+        />
       ) : (
         <StartScreen conversationId={conversationId} bot={b} />
       )}

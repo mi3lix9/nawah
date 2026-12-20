@@ -103,11 +103,16 @@ describe("agentTemplates", () => {
 
   it("runPlan puts each new connection's id into the automations", async () => {
     const calls: Array<[string, unknown]> = []
-    await runPlan(planTemplate(findTemplate("support")!, choices({ front: "b_atlas", eng: "b_coder" })), async (tag, payload) => {
-      calls.push([tag, payload])
-      return tag === "connections.save" ? { id: "cn_new" } : {}
-    })
-    const saved = calls.filter(([tag]) => tag === "automations.save").map(([, p]) => (p as { draft: AutomationDraft }).draft.when)
+    await runPlan(
+      planTemplate(findTemplate("support")!, choices({ front: "b_atlas", eng: "b_coder" })),
+      async (tag, payload) => {
+        calls.push([tag, payload])
+        return tag === "connections.save" ? { id: "cn_new" } : {}
+      },
+    )
+    const saved = calls
+      .filter(([tag]) => tag === "automations.save")
+      .map(([, p]) => (p as { draft: AutomationDraft }).draft.when)
     assert.deepStrictEqual(saved[0], { _tag: "connection", connectionId: "cn_new" as never })
     assert.strictEqual(calls.length, 5)
   })

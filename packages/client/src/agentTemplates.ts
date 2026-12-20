@@ -38,7 +38,12 @@ type TemplateTarget = "room" | "in-place" | "bot-chat" | "quiet"
 /** A trigger as a template writes it: a Group event in the template's room, or a Connection the template adds. */
 type TemplateWhen =
   | Exclude<AutomationTrigger, { readonly _tag: "event" } | { readonly _tag: "connection" }>
-  | { readonly _tag: "event"; readonly event: "member-joined" | "new-message" | "thread-closed" | "tag-added" | "no-reply"; readonly tag?: string; readonly idleMinutes?: number }
+  | {
+      readonly _tag: "event"
+      readonly event: "member-joined" | "new-message" | "thread-closed" | "tag-added" | "no-reply"
+      readonly tag?: string
+      readonly idleMinutes?: number
+    }
   /** The template's connection at this index. */
   | { readonly _tag: "connection"; readonly connection: number }
 
@@ -218,7 +223,10 @@ export const AGENT_TEMPLATES: ReadonlyArray<AgentTemplate> = [
     needsRoom: false,
     bots: {
       lead: { role: "Plans work and hands it out. Reports back in the Thread.", askAccess: "mine" },
-      coder: { role: "Builds and fixes code. Hand me a task with a link. I push a branch, then mention QA.", askAccess: "mine" },
+      coder: {
+        role: "Builds and fixes code. Hand me a task with a link. I push a branch, then mention QA.",
+        askAccess: "mine",
+      },
       qa: { role: "Runs tests and reviews diffs. Sends failures back to the coder.", askAccess: "mine" },
     },
     connections: [],
