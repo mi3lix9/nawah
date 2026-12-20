@@ -45,6 +45,8 @@ A Bot is an agent on its owner's computer. It can do what the owner's T3 project
 |---|---|
 | Rendering | Message bodies are text with links, never HTML |
 | Rate limit | 20 messages per 10 seconds per person per conversation. One Forward counts once, though it may copy up to 100 messages |
+| Link previews | The server fetches a linked page (https only, no private, loopback, link-local, CGNAT or metadata address on any redirect hop, 10 s, 1 MB) and keeps its tags and image; viewers' devices never contact the site. 60 previews a minute per person |
+| Share cards | `GET /api/og` answers only for a public Channel or a valid invite code, the same facts the app shows anyone holding that link. Every other path is 404 |
 | CORS | Only `WEB_ORIGINS` and `t3code://app` |
 | Pagination | Every list query is paged (up to 100) and scoped to the caller |
 | Approval privacy | Command text is only in the owner's approval record. Others see "Waiting for <owner>" |

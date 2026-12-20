@@ -68,7 +68,10 @@ bun src/main.ts           # same as `bun run start`; `bun run dev` adds --watch
 | `GET /connector` (WebSocket) | The connector API, `ConnectorRpcs`. Authenticated by the connector token in `Authorization: Bearer` |
 | `POST /api/connectors/claim` | Exchanges a link code for a connector token |
 | `GET /api/info` | `{ "app": "nawah", "name": <NAWAH_SERVER_NAME or null> }`, no auth. The Android and iOS app checks it before it signs in to a server |
+| `GET /api/og?path=…`, `GET /api/og/photo?path=…` | The share card (title, description, photo) of a public Channel or an invite link, no auth. The web app's server asks it so shared links unfurl in other apps |
 | `GET /healthz` | Liveness |
+
+The web app's server writes share cards into each page (`apps/one/routes/_middleware.ts`), asking the Nawah server at `ONE_PUBLIC_NAWAH_URL` (or the page's own origin). Set `PUBLIC_URL` on the server to its public address: card photos link to it.
 
 The server does not serve the app. Run its web build with `bun dist/server/serve.mjs` in `apps/one` after `one build`, use the Dockerfile's `one` target below, or `bun run dev`.
 
