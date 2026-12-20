@@ -14,8 +14,10 @@ import {
   PersonId,
   stricterMode,
   T3Decision,
+  TeamRunId,
   TurnEvent,
   TurnId,
+  BotId as BotIdSchema,
   type BotId,
   type ConnectorId,
   type LevelCaps,
@@ -39,6 +41,9 @@ import { asMember, newId, now } from "../util.ts"
 import { ApprovalService } from "./ApprovalService.ts"
 import { BotRequests } from "./BotRequests.ts"
 import { BotService } from "./BotService.ts"
+import { TeamRunService, type TeamWake } from "../teams/TeamRunService.ts"
+import { minLevel, type TurnLevel } from "../teams/limits.ts"
+import { rosterFor } from "../teams/roster.ts"
 import { buildPrompt, CONTEXT_LIMIT, PIN_LIMIT, type Line } from "./prompt.ts"
 import { checkAnswers, patternFor } from "./rules.ts"
 import { initial, statusOf, transition, type Effect as MachineEffect, type Event, type Machine } from "./turnMachine.ts"
@@ -55,6 +60,19 @@ export const Bot = Entity.make("Bot", [
       messageId: MessageId,
       /** The owner let this one turn through (a request answered "once" or "always"): it runs at level `user`. */
       granted: Schema.optionalKey(Schema.Boolean),
+      /**
+       * A team handoff (SPEC bot-platform §4): another Bot's reply mentioned this one. The turn runs for the run's
+       * starter, at most at their level, and fills the step the run reserved for it.
+       */
+      team: Schema.optionalKey(
+        Schema.Struct({
+          runId: TeamRunId,
+          step: Schema.Int,
+          askedBy: BotIdSchema,
+          level: Schema.Literals(["owner", "trusted", "user"]),
+          askerId: PersonId,
+        }),
+      ),
     },
   }),
   Rpc.make("Stop", { payload: { turnId: TurnId, actor: PersonId }, error: ApiError }),
@@ -109,9 +127,10 @@ interface Queued {
   readonly connectorId: ConnectorId
   /** Whose computer that is when it isn't the owner's: they answer its approvals, and see its steps. */
   readonly runnerPersonId: PersonId | null
+  /** The team run this turn is a step of, and the Bot whose mention woke it (its reply's "asked by"). */
+  readonly teamRunId: TeamRunId | null
+  readonly askedBy: BotId | null
 }
-
-type TurnLevel = "owner" | "trusted" | "user"
 
 interface Run extends Queued {
   replyId: MessageId | null
@@ -137,6 +156,8 @@ export const BotEntityLayer = Bot.toLayer(
     const conversations = yield* ConversationService
     const inbox = yield* InboxService
     const events = yield* LiveEvents
+    const teams = yield* TeamRunService
+    const client = yield* Bot.client
     const scope = yield* Effect.scope
     const lock = Semaphore.makeUnsafe(1)
 
@@ -202,6 +223,19 @@ export const BotEntityLayer = Bot.toLayer(
       yield* sql`UPDATE inbox_items SET read_at = ${t} WHERE approval_id = ${approval.id} AND read_at IS NULL`
       if (found) yield* events.publish([found.answererId], { _tag: "ApprovalUpserted", approval })
     })
+
+    /** Wakes the Bots a handoff named. Not awaited: each Bot takes its own lock. */
+    const wake = (wakes: ReadonlyArray<TeamWake>) =>
+      wakes.length === 0
+        ? Effect.void
+        : Effect.forEach(
+            wakes,
+            (w) =>
+              client(w.botId)
+                .Trigger({ conversationId: w.conversationId, messageId: w.messageId, team: w.team })
+                .pipe(Effect.ignoreCause),
+            { discard: true },
+          ).pipe(Effect.forkIn(scope), Effect.asVoid)
 
     /** Sends a command nobody waits for (the turn already moved on); a failure only means the computer is gone. */
     const sendQuietly = (connectorId: ConnectorId, build: Parameters<typeof registry.send>[1]) =>
@@ -303,6 +337,11 @@ export const BotEntityLayer = Bot.toLayer(
               AND m.deleted_at IS NULL AND m.kind IN ('text', 'bot-reply')
             ORDER BY mp.pinned_at DESC, m.id DESC LIMIT ${PIN_LIMIT}`)
       const where = conv?.roomName && !run.guest ? `#${conv.roomName} · ` : ""
+      // Bots it may hand work to here; a guest and a bot-chat have none.
+      const roster =
+        run.guest || botChat
+          ? []
+          : yield* rosterFor(botId, run.conversationId).pipe(Effect.provideService(SqlClient.SqlClient, sql))
       return {
         bot,
         handle: bot.handle,
@@ -315,6 +354,7 @@ export const BotEntityLayer = Bot.toLayer(
           carryContext: moved,
           context,
           pins,
+          roster,
           trigger: { name: trigger?.name ?? "Someone", text: trigger?.body ?? "" },
         }),
       }
@@ -352,6 +392,7 @@ export const BotEntityLayer = Bot.toLayer(
               botTurnId: run.turnId,
               streaming: true,
               guest: run.guest,
+              askedBy: run.askedBy,
             })
             run.replyId = reply.id
             yield* sql`UPDATE bot_turns SET reply_message_id = ${reply.id} WHERE id = ${run.turnId}`
@@ -577,7 +618,26 @@ export const BotEntityLayer = Bot.toLayer(
             if (run.replyId === null) return Effect.void
             const body =
               eff.outcome === "completed" ? eff.text || run.text : [run.text, eff.reason].filter((x) => x).join("\n\n")
-            return messages.setBody(run.replyId, body, false)
+            const replyId = run.replyId
+            return messages.setBody(replyId, body, false).pipe(
+              // A finished reply that mentions other Bots hands them work (SPEC bot-platform §4).
+              Effect.andThen(
+                eff.outcome === "completed" && !run.guest
+                  ? teams
+                      .handoff({
+                        conversationId: run.conversationId,
+                        messageId: replyId,
+                        threadRootId: run.threadRootId,
+                        authorBotId: botId,
+                        turnId: run.turnId,
+                        level: run.level,
+                        askerId: run.askerId,
+                        teamRunId: run.teamRunId,
+                      })
+                      .pipe(Effect.flatMap(wake))
+                  : Effect.void,
+              ),
+            )
           })
 
         case "ExpirePending":
@@ -598,6 +658,8 @@ export const BotEntityLayer = Bot.toLayer(
               askerId: run.askerId,
               connectorId: run.connectorId,
               runnerPersonId: run.runnerPersonId,
+              teamRunId: run.teamRunId,
+              askedBy: run.askedBy,
             })
             run.t3ThreadId = null
             run.text = ""
@@ -611,6 +673,7 @@ export const BotEntityLayer = Bot.toLayer(
             const t = yield* now
             yield* sql`UPDATE bot_turns SET ended_at = ${t} WHERE id = ${run.turnId}`
             if (current === run) current = null
+            if (run.teamRunId !== null) yield* teams.turnEnded(run.teamRunId)
           })
       }
     }
@@ -676,6 +739,7 @@ export const BotEntityLayer = Bot.toLayer(
             yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${next.turnId}`.pipe(
               Effect.orDie,
             )
+            if (next.teamRunId !== null) yield* teams.turnEnded(next.teamRunId)
             continue
           }
         }
@@ -724,8 +788,11 @@ export const BotEntityLayer = Bot.toLayer(
       askerId: string | null
       connectorId: string
       runnerPersonId: string | null
+      teamRunId: string | null
+      askedBy: string | null
     }>`SELECT t.id, t.conversation_id, t.trigger_message_id, t.reply_message_id, t.guest, t.level, t.asker_id,
-              t.connector_id, t.runner_person_id,
+              t.connector_id, t.runner_person_id, t.team_run_id,
+              CASE WHEN t.team_run_id IS NOT NULL AND m.author_id LIKE 'b\\_%' THEN m.author_id END AS asked_by,
               CASE WHEN t.in_flow THEN NULL ELSE COALESCE(t.thread_root_id, m.thread_root_id, m.id) END AS thread_root_id
        FROM bot_turns t JOIN messages m ON m.id = t.trigger_message_id
        WHERE t.bot_id = ${botId} AND t.state = 'queued' ORDER BY t.id`)
@@ -740,14 +807,19 @@ export const BotEntityLayer = Bot.toLayer(
         askerId: (q.askerId ?? bot0?.ownerId) as PersonId,
         connectorId: q.connectorId as ConnectorId,
         runnerPersonId: q.runnerPersonId as PersonId | null,
+        teamRunId: q.teamRunId as TeamRunId | null,
+        askedBy: q.askedBy as BotId | null,
       })
     yield* pump
 
     // ---- handlers ------------------------------------------------------------
     const locked = <A, E>(self: Effect.Effect<A, E>) => lock.withPermits(1)(self)
     return Bot.of({
-      Trigger: ({ payload }) =>
-        locked(
+      Trigger: ({ payload }) => {
+        const team = payload.team
+        /** A team step that didn't get a turn gives its reserved step back, so the run can end. */
+        let attached = false
+        return locked(
           Effect.gen(function* () {
             const bot = yield* bots.load(botId)
             if (!bot) return
@@ -779,11 +851,15 @@ export const BotEntityLayer = Bot.toLayer(
                 guest: trigger.guest,
               })
 
-            // Who may start a turn, at what level (SPEC permissions §C).
-            const askerId = trigger.authorId
+            // A handoff reaches only a member Bot: a guest answers people's mentions alone.
+            if (team && trigger.guest) return
+            // Who may start a turn, at what level (SPEC permissions §C). A team step is the run's starter's turn.
+            const askerId = team ? team.askerId : trigger.authorId
             const place = trigger.botChat ? "chat" : trigger.guest ? "guest" : "member"
             const asked = yield* access.levelOf(botId, askerId, place)
             if (asked === "blocked") return
+            if (team && asked === "none")
+              return yield* notice(`@${bot.handle} can't be used by the person who started this`)
             if (asked === "none" && !payload.granted) {
               if (place === "chat") return yield* notice(`You don't have access to ${bot.displayName}`)
               yield* requests.open(botId, askerId as PersonId, {
@@ -794,8 +870,11 @@ export const BotEntityLayer = Bot.toLayer(
               })
               return
             }
-            const level: TurnLevel =
+            const own: TurnLevel =
               asked === "none" ? "user" : asked === "trusted" ? "trusted" : asked === "user" ? "user" : "owner"
+            // Every step runs at the starter's level, never above the one the run started at (a Bot's owner is
+            // still its owner): a guest can't reach the owner's rights through another Bot (SPEC bot-platform §4).
+            const level: TurnLevel = team && own !== "owner" ? minLevel(team.level, own) : own
             if (level !== "owner") {
               if (bot.paused) return yield* notice(`@${bot.handle} is paused`)
               const t0 = yield* now
@@ -826,9 +905,18 @@ export const BotEntityLayer = Bot.toLayer(
             const t = yield* now
             yield* sql`
               INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, thread_root_id, in_flow, guest, state,
-                                     level, asker_id, connector_id, runner_person_id, started_at)
+                                     level, asker_id, connector_id, runner_person_id, started_at, team_run_id)
               VALUES (${turnId}, ${botId}, ${payload.conversationId}, ${payload.messageId}, ${threadRootId}, ${inFlow},
-                      ${trigger.guest}, 'queued', ${level}, ${askerId}, ${choice.connectorId}, ${choice.runnerPersonId}, ${t})`
+                      ${trigger.guest}, 'queued', ${level}, ${askerId}, ${choice.connectorId}, ${choice.runnerPersonId}, ${t},
+                      ${team?.runId ?? null})`
+            if (team) {
+              attached = true
+              // The run was stopped (or ended) while this Bot was being woken: the turn never runs.
+              if (!(yield* teams.attach(team.runId, team.step, turnId))) {
+                yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${turnId}`
+                return
+              }
+            }
             queue.push({
               turnId,
               conversationId: payload.conversationId,
@@ -840,10 +928,19 @@ export const BotEntityLayer = Bot.toLayer(
               askerId: askerId as PersonId,
               connectorId: choice.connectorId,
               runnerPersonId: choice.runnerPersonId,
+              teamRunId: team?.runId ?? null,
+              askedBy: team?.askedBy ?? null,
             })
             yield* pump
           }),
-        ).pipe(Effect.orDie, Effect.asVoid),
+        ).pipe(
+          Effect.ensuring(
+            Effect.suspend(() => (team && !attached ? teams.attach(team.runId, team.step, null) : Effect.void)),
+          ),
+          Effect.orDie,
+          Effect.asVoid,
+        )
+      },
 
       NewConversation: ({ payload }) =>
         locked(
@@ -1024,9 +1121,10 @@ export const BotEntityLayer = Bot.toLayer(
               return yield* new NotFound({ what: "turn", id: payload.turnId })
             }
             if (!mayStop(queue[i]!)) return yield* new Forbidden({ message: "This isn't your turn" })
-            queue.splice(i, 1)
+            const [stopped] = queue.splice(i, 1)
             const t = yield* now
             yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${payload.turnId}`
+            if (stopped?.teamRunId) yield* teams.turnEnded(stopped.teamRunId)
             yield* refreshStatus
           }),
         ).pipe(Effect.catchTag("SqlError", (e) => Effect.die(e))),

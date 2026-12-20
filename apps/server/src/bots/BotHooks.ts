@@ -5,11 +5,12 @@ import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { MessageHooks } from "../messages/MessageHooks.ts"
 import { GroupPermissions } from "../permissions/GroupPermissions.ts"
+import { TeamRunService } from "../teams/TeamRunService.ts"
 import { Bot } from "./Bot.ts"
 
 /**
- * After a send commits, wakes the Bots it is for (SPEC §8.1, §18.3). In a room the author needs `UseBots` there
- * (a mention of a Bot is already plain text without it; this covers a reply in a thread the Bot answered in). A Bot's own messages, and any other Bot's, never trigger one. A guest Bot (not a member) answers only a mention.
+ * After a send commits, wakes the Bots it is for (SPEC §8.1, §18.3), and a person's message in a Thread ends its team run. In a room the author needs `UseBots` there
+ * (a mention of a Bot is already plain text without it; this covers a reply in a thread the Bot answered in). A Bot's own messages, and any other Bot's, never trigger one here: a Bot's finished reply hands work on through the team run (`TeamRunService`). A guest Bot (not a member) answers only a mention.
  */
 export const BotMessageHooks = Layer.effect(
   MessageHooks,
@@ -19,6 +20,7 @@ export const BotMessageHooks = Layer.effect(
     const conversations = yield* ConversationService
     const registry = yield* ConnectorRegistry
     const permissions = yield* GroupPermissions
+    const teams = yield* TeamRunService
 
     return MessageHooks.of({
       afterSend: Effect.fn("BotMessageHooks.afterSend")(function* (message, conversation) {
@@ -39,6 +41,8 @@ export const BotMessageHooks = Layer.effect(
           { discard: true },
         )
         if (message.kind !== "text" || !message.authorId.startsWith("p_")) return
+        // A person writing in a Thread ends its team run (SPEC bot-platform §4); a later handoff starts a new one.
+        if (message.threadRootId !== null) yield* teams.personSpoke(message.conversationId, message.threadRootId)
         if (conversation.roomId !== null) {
           const perms = yield* permissions.forRoom(conversation.roomId as RoomId, message.authorId)
           if (!perms.includes("UseBots")) return

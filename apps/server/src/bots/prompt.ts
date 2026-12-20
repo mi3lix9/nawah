@@ -1,4 +1,5 @@
-import { quoteSkillMentions } from "@nawah/contracts"
+import { quoteSkillMentions, type RosterEntry } from "@nawah/contracts"
+import { rosterBlock } from "../teams/roster.ts"
 
 export interface Line {
   readonly name: string
@@ -45,13 +46,15 @@ export const buildPrompt = (input: {
   readonly trigger: Line
   /** The flow's shared pins, newest first: standing context sent with every turn. */
   readonly pins?: ReadonlyArray<Line>
+  /** Bots it may hand work to here (its roster), with the team rule; none in a bot-chat or as a guest. */
+  readonly roster?: ReadonlyArray<RosterEntry>
 }): string => {
   const body =
     (input.botChat && input.carryContext !== true) || input.context.length === 0
       ? line(input.trigger)
       : `${input.context.map(contextLine).join("\n")}\n\n${line(input.trigger)}`
-  const pins = pinnedBlock(input.pins ?? [])
-  return pins === "" ? body : `${pins}\n\n${body}`
+  const blocks = [rosterBlock(input.roster ?? []), pinnedBlock(input.pins ?? []), body]
+  return blocks.filter((b) => b !== "").join("\n\n")
 }
 
 export const CONTEXT_LIMIT = 20

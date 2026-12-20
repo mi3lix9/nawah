@@ -48,6 +48,7 @@ import { PresenceEntityLayer } from "./presence/Presence.ts"
 import { StatusRulesService } from "./status-rules/StatusRulesService.ts"
 import { StatusRulesSweeper } from "./status-rules/StatusRulesSweeper.ts"
 import { StoryService } from "./stories/StoryService.ts"
+import { TeamRunService } from "./teams/TeamRunService.ts"
 
 /** The cluster: one runner, messages and runners stored in Postgres, on the plain (snake_case) pool. */
 type ShardingConfig = NonNullable<NonNullable<Parameters<typeof SingleRunner.layer>[0]>["shardingConfig"]>
@@ -107,6 +108,7 @@ export const makeAppLayer = <E, R>(
     BotGrants.layer,
     BotRequests.layer,
     StoryService.layer,
+    TeamRunService.layer,
   ).pipe(
     Layer.provideMerge(MessageService.layer),
     // Posts tell their readers (a new row for the list); needs the Group events and permissions.
