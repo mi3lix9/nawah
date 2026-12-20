@@ -13,9 +13,10 @@ import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
 import { botWorld } from "../../test/bots.ts"
-import { groupWith, listen, makeAdmin, person, TestApp } from "../../test/support.ts"
+import { eventually, flush, groupWith, listen, makeAdmin, person, send, TestApp } from "../../test/support.ts"
 import { BotService } from "../bots/BotService.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { OverwriteService } from "../groups/OverwriteService.ts"
 import { AutomationService, WEBHOOK_EVERY_MS } from "./AutomationService.ts"
 
 const tag = <A, E extends { _tag: string }, R>(self: Effect.Effect<A, E, R>) =>
@@ -300,6 +301,41 @@ it.layer(TestApp, { timeout: 120_000 })("AutomationService", (it) => {
       expect(activity.recent.map((r) => r.id)).toEqual([r1.id])
       expect(activity.upcoming).toEqual([{ automationId: a.id, name: a.name, at: a.nextAt }])
       expect(activity.teamRuns).toEqual([])
+    }),
+  )
+
+  it.effect("an event automation watches only rooms its Bot's owner can see, then and at every event", () =>
+    Effect.gen(function* () {
+      const automations = yield* AutomationService
+      const groups = yield* GroupService
+      const overwrites = yield* OverwriteService
+      const sql = yield* SqlClient.SqlClient
+      const { owner: ann, bot } = yield* botWorld()
+      const cat = yield* person("cat")
+      const { group, room: general } = yield* groups.create(cat.id, "Shop", "general", [])
+      const secret = yield* groups.createRoom(cat.id, group.id, "secret", null, null, null)
+      const invite = yield* groups.createInvite(cat.id, group.id, 3_600_000, null)
+      yield* groups.join(ann.id, invite.code)
+      yield* groups.addBot(ann.id, group.id, bot.id)
+      // Ann can't see #secret; her Bot can.
+      yield* overwrites.set(cat.id, { kind: "room", id: secret.id }, { kind: "member", id: ann.id }, [], ["ViewRoom"])
+      const watch = (roomId: string | null) =>
+        draft({ when: { _tag: "event", event: "new-message", groupId: group.id, roomId: roomId as never } })
+      expect(yield* tag(automations.save(ann.id, bot.id, null, watch(secret.id)))).toBe("Invalid")
+      expect(yield* tag(automations.save(ann.id, bot.id, null, watch(null)))).toBe("Invalid")
+      const a = yield* automations.save(ann.id, bot.id, null, watch(general.id))
+
+      const runs = sql<{
+        n: number
+      }>`SELECT count(*)::int AS n FROM automation_runs WHERE automation_id = ${a.id}`.pipe(Effect.map((r) => r[0]!.n))
+      yield* send(cat.id, general.conversationId, "first")
+      yield* eventually(runs, (n) => n === 1)
+      expect(yield* runs).toBe(1)
+      // Ann loses #general: its events no longer reach her Bot's automation.
+      yield* overwrites.set(cat.id, { kind: "room", id: general.id }, { kind: "member", id: ann.id }, [], ["ViewRoom"])
+      yield* send(cat.id, general.conversationId, "second")
+      yield* flush
+      expect(yield* runs).toBe(1)
     }),
   )
 })

@@ -1,5 +1,5 @@
 import type { ConnectionKind } from "@nawah/contracts"
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema, Stream } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { timingSafeEqual } from "node:crypto"
 import { ConnectionService, type ConnectionRow } from "./ConnectionService.ts"
@@ -28,12 +28,41 @@ export const hookConnection = (kind: ConnectionKind) =>
     return c && c.kind === kind && sameSecret(c.hookKey, key) ? c : null
   })
 
+/**
+ * The body as text, read as a stream and given up as soon as it passes `max` bytes (a declared `content-length` past
+ * it isn't read at all): null when too big or unreadable.
+ */
+export const cappedText = (max: number) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    const declared = Number(request.headers["content-length"] ?? Number.NaN)
+    if (Number.isFinite(declared) && declared > max) return null
+    const chunks: Array<Uint8Array> = []
+    let size = 0
+    yield* Stream.runForEachWhile(request.stream, (chunk) =>
+      Effect.sync(() => {
+        size += chunk.byteLength
+        if (size > max) return false
+        chunks.push(chunk)
+        return true
+      }),
+    )
+    if (size > max) return null
+    return new TextDecoder().decode(Buffer.concat(chunks))
+  }).pipe(Effect.orElseSucceed(() => null))
+
+/** The caller's IP: the first `x-forwarded-for` hop when the proxy in front is trusted, else the socket's address. */
+export const clientIp = (trustProxy: boolean) =>
+  Effect.map(HttpServerRequest.HttpServerRequest, (request) => {
+    const forwarded = trustProxy ? request.headers["x-forwarded-for"]?.split(",")[0]?.trim() : undefined
+    return forwarded || Option.getOrElse(request.remoteAddress, () => "unknown")
+  })
+
 /** The body as `schema`, or null when it is too big, not JSON or not that shape. Any content type: widgets send text/plain. */
 export const jsonBody = <S extends Schema.Top>(schema: S) =>
   Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest
-    const text = yield* request.text.pipe(Effect.orElseSucceed(() => null))
-    if (text === null || text.length > MAX_HOOK_BODY) return null
+    const text = yield* cappedText(MAX_HOOK_BODY)
+    if (text === null) return null
     const raw = yield* Effect.try({ try: () => JSON.parse(text) as unknown, catch: () => null }).pipe(
       Effect.orElseSucceed(() => undefined),
     )
@@ -50,3 +79,9 @@ export const sinceParam = Effect.map(HttpServerRequest.HttpServerRequest, (reque
   const n = raw === null || raw === "" ? Number.NaN : Number(raw)
   return Number.isFinite(n) ? n : -1
 })
+
+/** What a refused inbound message answers: 429 past a limit, else 409 (the Connection is off, or the message empty). */
+export const refused = (e: { readonly _tag: string }, offMessage: string, headers?: Record<string, string>) =>
+  e._tag === "RateLimited"
+    ? fail(429, "RateLimited", "Too many messages, try again later", { ...headers, "retry-after": "60" })
+    : fail(409, "Invalid", offMessage, headers)

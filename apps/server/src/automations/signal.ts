@@ -40,7 +40,14 @@ export const signalGroupEvent = (sql: SqlClient.SqlClient, ev: GroupEvent) =>
         AND (a.when_json ->> 'tag' IS NULL OR a.when_json ->> 'tag' IN (${ev.tag?.id ?? ""}, ${ev.tag?.name ?? ""}))
         AND EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = ${ev.groupId} AND gm.member_id = a.bot_id)
         AND (${ev.conversationId}::text IS NULL OR EXISTS (
-          SELECT 1 FROM participants p WHERE p.conversation_id = ${ev.conversationId} AND p.member_id = a.bot_id))`
+          SELECT 1 FROM participants p WHERE p.conversation_id = ${ev.conversationId} AND p.member_id = a.bot_id))
+        -- The Bot's owner must still be in the Group and see the room (participants follow ViewRoom): what the
+        -- Bot is told about the event, its owner could read too.
+        AND EXISTS (SELECT 1 FROM group_members gm JOIN bots b ON b.owner_id = gm.member_id
+                    WHERE b.id = a.bot_id AND gm.group_id = ${ev.groupId})
+        AND (${ev.conversationId}::text IS NULL OR EXISTS (
+          SELECT 1 FROM participants p JOIN bots b ON b.owner_id = p.member_id
+          WHERE b.id = a.bot_id AND p.conversation_id = ${ev.conversationId}))`
     const ids: Array<string> = []
     for (const m of matches) {
       const id = newId("ar")

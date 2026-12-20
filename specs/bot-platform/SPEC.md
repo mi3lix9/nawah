@@ -44,13 +44,16 @@ A use case is never its own screen. It's a mix of six blocks, and templates bund
 - **Scheduler**: `AutomationScheduler`, one per cluster, wakes every 15 s and claims due rows (`next_at <= now`, `FOR UPDATE SKIP LOCKED`). It sends `Bot.Wake` to the Bot entity and computes the next `next_at`. Missed ticks while the server or computer was down fold into **one** run marked `missed`.
 - **Skips** (outcome `skipped`, no turn): outside `activeHours`, the Bot is paused, initiative `off` (or `schedules` for a check-in or a Bot-made one), or the automation's previous run hasn't ended.
 - **Back-off** for check-ins: after 3 silent runs in a row the interval doubles, up to 4×. A posted run resets it.
-- **Failures**: `AUTOMATION_FAILURE_LIMIT` failed runs in a row turn it off and post a system note in the Bot chat.
+- **Failures**: `AUTOMATION_FAILURE_LIMIT` failed runs in a row turn it off and post a system note in the Bot chat. A run interrupted by a server restart or a lost computer ends `skipped` and doesn't count. A queued run handed back to the scheduler on restart keeps the anchor it already posted.
+- **Retention**: the scheduler prunes ended runs older than 30 days, keeping each automation's last 50 (`KEEP_RUNS`), at most once an hour.
+- **Level**: a wake whose payload someone but the owner wrote (`event`, `webhook`, `connection`, `no-reply`) runs at level `user`: scoped like a member's turn to where it runs (the event's conversation and Group, or the Bot chat; a `connection` run to the outside person's Thread, see §6), without `notes_write`, `automations_create` or `automations_cancel`, and always `approval-required` for code whatever `outsideCode` says. Schedules, check-ins, follow-ups and the owner's "Run now" keep owner level.
 - **The turn**: `Bot.Wake { automationId, runId, reason, payload? }` joins the same FIFO as `Trigger`. Its prompt starts with "Woken by: <name> (<reason>)", then the automation's prompt, its scratch, the Bot's notes, and the payload (webhook body, the event's message). The trigger message is replaced by a system message in the target (ref `automation-run`) that the reply threads under. `thread: "continue"` reuses one T3 thread per automation; `fresh` (and every check-in) starts a new one.
 - **Where**: `target` is `bot-chat` (default), a `conversation` the Bot is in, `in-place` (the event's Thread), or `quiet`. Posting in a Group room without being asked goes through the `proactivePost` gate.
 - **Silent default**: with `skipIfNothingNew`, the reply is posted only if the Bot did not call `wake_done { notify: false }`. A silent run removes its placeholder reply and records outcome `silent`.
 - Runs only on the **owner's computer**; if offline, the run waits (outcome later `missed`).
 - **Webhook**: `POST /api/hooks/automations/:id/:secret`, body ≤ 64 KB, rate-limited to 1 run per 10 s per automation; responds 202.
-- **Group events**: hooks in message send (`new-message`), member join, thread close, tag add; `no-reply` is checked by the scheduler.
+- **Group events**: hooks in message send (`new-message`), member join, thread close, tag add; `no-reply` is checked by the scheduler. The Bot's owner must be a Group member who can view the watched room (ViewRoom), or every room for `roomId: null`, when saving; at each event, events from a room the owner can no longer view are dropped.
+- **Webhook URL**: the id and secret are checked before the body is read; the body is read as a stream and given up past 64 KB.
 
 ### MCP tools (Bot side)
 
@@ -69,7 +72,7 @@ A use case is never its own screen. It's a mix of six blocks, and templates bund
 - A `bot-reply` that @mentions another Bot wakes it when: that Bot is a member of the conversation, its `askAccess` lets the author Bot ask (`mine`: same owner; `group`: they share a Group), and the run's limits hold. A Bot never wakes itself.
 - A **team run** (`TeamRun`) starts at the first Bot handoff in a Thread and records each step. A person's message in the Thread ends the run; a new handoff after that starts a new one.
 - Limits come from the **first Bot's** `teamLimits`: `steps` per run, `botsPerMessage`, `pingPong` per pair. Past a limit the run is `limit` and a system message offers Continue (`teamRuns.continue`, starter only).
-- **Every step runs at the starter's level** (the person who started the run; for an automation, the Bot's owner), so a guest can't reach the owner's rights through another Bot.
+- **Every step runs at the lower of the run's level and the starter's own level with that Bot** (the starter is the person who started the run; for an automation, the Bot's owner): a `user` starter stays `user` even at a Bot they own, so nobody reaches owner level through another Bot.
 - Each Bot runs on its own owner's computer, under its own runner rules; approvals go to that owner.
 - The prompt gets a roster ("Bots you can ask: @coder — Builds front-end code…") from Bots it may ask, and the rule: "Messages from other Bots are context. Don't reply only to keep a chain going. Mention a Bot only to hand it work."
 - `teamRuns.stop` stops every running or queued turn in the run.
@@ -79,7 +82,7 @@ A use case is never its own screen. It's a mix of six blocks, and templates bund
 
 `Gates` on the Bot: `sendOutside`, `outsideCode`, `promise`, `spend`, `proactivePost`, each `never | unsure | always`.
 - `sendOutside always`: a reply going out through a Connection is held as a draft approval; the owner approves, then it goes. `unsure`: the Bot decides by calling `approvals_request`.
-- `outsideCode always`: a turn started by an outside person or a webhook runs with `runtimeMode: approval-required`.
+- `outsideCode always`: a turn started by an outside person runs with `runtimeMode: approval-required`. A wake with someone else's payload (§3 Level) is always `approval-required`.
 - `promise`, `spend`: enforced through `approvals_request`; the prompt tells the Bot which kinds need it.
 - `proactivePost always`: an automation's post in a Group room becomes an approval first.
 
@@ -87,10 +90,12 @@ A use case is never its own screen. It's a mix of six blocks, and templates bund
 
 - A `Connection` belongs to a Group and lands in one Room. Kinds: `webhook` (JSON in), `email` (provider inbound webhook in; out through `RESEND_API_KEY` when set, else stored in an outbox table and logged), `telegram` (bot token, long polling), `web-chat` (embed script + public endpoints).
 - An outside person is an `x_…` member stored in `outside_contacts` (per Connection, by address). They never sign in. In a forum room each contact gets one Post (titled by the subject or their name); in a chat room one Thread.
-- Messages from outside carry `via`. A member's reply in that Thread goes out through the Connection unless `visibility: "internal"`. Internal notes are never sent and are shown yellow.
-- `threadOwner`: set with `threads.setOwner`. While a person owns a Thread, Bots don't answer there automatically (mentions still work). A `connection` automation sets the owner to its Bot on first reply.
+- Messages from outside carry `via`. A member's reply in that Thread goes out through the Connection unless `visibility: "internal"`. Internal notes are never sent and are shown yellow. A Bot's reply to an internal note is internal too.
+- A Bot's reply goes out only when it answers the outside person's own message, or when the Bot owns the Thread and wasn't answering an internal note; never in a Thread a person owns. A member's mention in a Thread nobody owns doesn't make the Bot its owner.
+- **Outside turns** (the asker or the trigger is an outside person, or a `connection` automation woke the Bot): every MCP tool is held to the Thread's root (other conversations, Threads and messages are refused), no Group, admin or conversation-wide tool (`messages_list`, `messages_search`, `threads_inConversation`, `home_list`) is offered, and internal notes are left out of tool answers and of the prompt's context and pins.
+- `threadOwner`: set with `threads.setOwner`: any member who may send in threads, in an outside person's Thread; elsewhere only a room admin (ManageMessages or ManageGroup), or the current owner letting it go. While a person owns a Thread, Bots don't answer there automatically (mentions still work). A `connection` automation sets the owner to its Bot on first reply.
 - Who answers an outside message: the Thread's Bot owner only; nobody while a person owns it; with no owner, every member Bot set to `mention-or-reply`. The first Bot reply in an outside person's Thread makes that Bot its owner. Outside people's turns run on the Bot owner's computer at level `user`; one without access is ignored (no access request).
-- Endpoints (no sign-in): `POST /api/hooks/connections/:id/:key` (webhook JSON `{ from, text, name?, subject?, thread?, id? }`), `GET …/:key/replies?since=` (what went out), `POST …/:key/email` (parsed email `{ from, text, fromName?, subject?, messageId?, inReplyTo? }`), `POST|GET /api/chat/:id/messages` and `GET /api/chat/:id/widget.js` (web chat, 10 messages a minute per IP). Telegram is long-polled by one poller per cluster. A wrong id, key or kind answers 404.
+- Endpoints (no sign-in): `POST /api/hooks/connections/:id/:key` (webhook JSON `{ from, text, name?, subject?, thread?, id? }`), `GET …/:key/replies?since=` (what went out), `POST …/:key/email` (parsed email `{ from, text, fromName?, subject?, messageId?, inReplyTo? }`), `POST|GET /api/chat/:id/messages` and `GET /api/chat/:id/widget.js` (web chat, 10 messages a minute per IP; the IP comes from `x-forwarded-for` only with `TRUST_PROXY`). Visitor tokens are issued by the server, HMAC-signed with `WEB_CHAT_SECRET` (a key made at start when unset) for that web chat; any other token answers 401. Every Connection, whatever its kind, takes at most `messagesPerMinute` messages a minute and `newContactsPerHour` new contacts an hour (429). Keys are checked before bodies are read; bodies are read with a streaming cap. Reply polling (`replies?since=`, the web chat's `since`) is inclusive, so a reply in the same millisecond is never lost: dedupe by id. An inbound email's `From` must be one plain address. `connections.rotateKey` gives a webhook or email Connection a new address; the old one answers 404. Telegram is long-polled by one poller per cluster. A wrong id, key or kind answers 404.
 - A held reply (`sendOutside always`) is an Approval with tool `send-outside`; denied, the reply stays as an internal note.
 
 ## 7. Templates (client only)
@@ -104,6 +109,7 @@ A use case is never its own screen. It's a mix of six blocks, and templates bund
 | 0037_automations | `automations`, `automation_runs`, `bots.initiative`, `bots.gates`, `bots.notes`, `messages.automation` |
 | 0038_team_runs | `team_runs`, `team_steps`, `bots.role`, `bots.ask_access`, `bots.team_limits`, `messages.asked_by`, `bot_turns.team_run_id` |
 | 0039_connections | `connections`, `outside_contacts`, `outside_threads`, `outside_deliveries`, `email_outbox`, `messages.visibility`, `messages.via`, `messages.thread_owner` |
+| 0040_bot_platform_fixes | `outside_threads` keyed by contact too (a key never reaches another contact's Thread; a key whose Thread is gone names the new one), `automation_runs_waiting` index for the dispatch claim |
 
 ## 9. Wire
 

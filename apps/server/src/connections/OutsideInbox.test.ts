@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest"
 import { type ConnectionId, type GroupId, type MemberId, type PersonId } from "@nawah/contracts"
 import { Effect } from "effect"
+import { TestClock } from "effect/testing"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
 import { botWorld, turnStates, until, waitFor } from "../../test/bots.ts"
@@ -121,7 +122,7 @@ it.layer(app.layer, { timeout: 120_000 })("OutsideInbox", (it) => {
       const room = yield* forumRoom(owner.id, group.id)
       const c = yield* connect(owner.id, group.id, room.id, "email")
       const receive = (email: Parameters<typeof threadKeysOf>[0]) => {
-        const { address, name } = parseFrom(email.from, email.fromName)
+        const { address, name } = parseFrom(email.from, email.fromName)!
         return inbox.receive(c.id, {
           externalId: address,
           address,
@@ -198,6 +199,103 @@ it.layer(app.layer, { timeout: 120_000 })("OutsideInbox", (it) => {
       yield* inbox.receive(conn.id, inbound("omar", "hello"))
       yield* flush
       expect(fake.starts().length).toBe(0)
+    }),
+  )
+})
+
+it.layer(app.layer, { timeout: 120_000 })("OutsideInbox thread keys", (it) => {
+  it.effect("a key is the contact's own: naming someone else's Thread gets a Thread of one's own", () =>
+    Effect.gen(function* () {
+      const inbox = yield* OutsideInbox
+      const { owner, group } = yield* groupWith(["ann"])
+      const room = yield* forumRoom(owner.id, group.id)
+      const hook = yield* connect(owner.id, group.id, room.id, "webhook")
+      // Webhook: Mallory names Omar's `thread`.
+      const omar = yield* inbox.receive(hook.id, inbound("omar", "my order", { threadKey: "thread:T-1" }))
+      const mallory = yield* inbox.receive(hook.id, inbound("mallory", "me too", { threadKey: "thread:T-1" }))
+      expect(mallory.rootMessageId).not.toBe(omar.rootMessageId)
+      expect(mallory.message.threadRootId).toBeNull()
+      // Omar's next message with that key still lands in his own Thread.
+      const again = yield* inbox.receive(hook.id, inbound("omar", "any news?", { threadKey: "thread:T-1" }))
+      expect(again.rootMessageId).toBe(omar.rootMessageId)
+
+      // Email: Mallory's In-Reply-To names Omar's Message-ID.
+      const mail = yield* connect(owner.id, group.id, room.id, "email")
+      const receive = (email: Parameters<typeof threadKeysOf>[0]) => {
+        const { address, name } = parseFrom(email.from, email.fromName)!
+        return inbox.receive(mail.id, {
+          externalId: address,
+          address,
+          name,
+          subject: email.subject ?? null,
+          text: email.text,
+          ...threadKeysOf(email, address),
+        })
+      }
+      const first = yield* receive({
+        from: "omar@x.test",
+        subject: "Refund",
+        text: "refund?",
+        messageId: "<o1@x.test>",
+      })
+      const sneaky = yield* receive({ from: "mallory@y.test", subject: "Hi", text: "hi", inReplyTo: "<o1@x.test>" })
+      expect(sneaky.rootMessageId).not.toBe(first.rootMessageId)
+    }),
+  )
+
+  it.effect("a key whose Thread was deleted names the new Thread from then on", () =>
+    Effect.gen(function* () {
+      const inbox = yield* OutsideInbox
+      const messages = yield* MessageService
+      const sql = yield* SqlClient.SqlClient
+      const {
+        owner,
+        group,
+        rooms: [room],
+      } = yield* groupWith(["ann"])
+      const c = yield* connect(owner.id, group.id, room!.id, "webhook")
+      const first = yield* inbox.receive(c.id, inbound("omar", "hello"))
+      yield* messages.delete(owner.id, first.rootMessageId)
+      const second = yield* inbox.receive(c.id, inbound("omar", "hello again"))
+      expect(second.rootMessageId).not.toBe(first.rootMessageId)
+      const [row] = yield* sql<{ root: string }>`
+        SELECT root_message_id AS root FROM outside_threads WHERE connection_id = ${c.id} AND thread_key = 'thread:omar'`
+      expect(row!.root).toBe(second.rootMessageId)
+      const third = yield* inbox.receive(c.id, inbound("omar", "still me"))
+      expect(third.rootMessageId).toBe(second.rootMessageId)
+    }),
+  )
+})
+
+const limited = connectionsApp(null, { messagesPerMinute: 3, newContactsPerHour: 2 })
+
+it.layer(limited.layer, { timeout: 120_000 })("OutsideInbox limits", (it) => {
+  it.effect("a Connection takes so many messages a minute and so many new contacts an hour", () =>
+    Effect.gen(function* () {
+      const inbox = yield* OutsideInbox
+      const {
+        owner,
+        group,
+        rooms: [room],
+      } = yield* groupWith(["ann"])
+      const c = yield* connect(owner.id, group.id, room!.id, "webhook")
+      yield* inbox.receive(c.id, inbound("a", "1"))
+      yield* inbox.receive(c.id, inbound("b", "2"))
+      // A third new contact in the hour is refused, before any row is made.
+      expect((yield* inbox.receive(c.id, inbound("c", "3")).pipe(Effect.flip))._tag).toBe("RateLimited")
+      const sql = yield* SqlClient.SqlClient
+      const [{ n }] = (yield* sql<{ n: number }>`
+        SELECT count(*)::int AS n FROM outside_contacts WHERE connection_id = ${c.id}`) as [{ n: number }]
+      expect(n).toBe(2)
+      // Three messages in the minute (the refused one counted): a known contact is refused now too.
+      expect((yield* inbox.receive(c.id, inbound("a", "4")).pipe(Effect.flip))._tag).toBe("RateLimited")
+      // A minute on, known contacts write again; the contact cap still holds for the hour.
+      yield* TestClock.adjust("61 seconds")
+      yield* inbox.receive(c.id, inbound("a", "5"))
+      expect((yield* inbox.receive(c.id, inbound("d", "6")).pipe(Effect.flip))._tag).toBe("RateLimited")
+      // Another Connection has limits of its own.
+      const other = yield* connect(owner.id, group.id, room!.id, "webhook", { name: "other" })
+      yield* inbox.receive(other.id, inbound("z", "hi"))
     }),
   )
 })

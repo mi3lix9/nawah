@@ -20,6 +20,7 @@ export const connectionHandlers = Effect.gen(function* () {
     "connections.save": (p: { groupId: GroupId; id: ConnectionId | null; draft: ConnectionDraft }) =>
       connections.save(me, p.groupId, p.id, p.draft),
     "connections.delete": (p: { id: ConnectionId }) => connections.delete(me, p.id),
+    "connections.rotateKey": (p: { id: ConnectionId }) => connections.rotateKey(me, p.id),
     "connections.contacts": (p: { roomId: RoomId }) => connections.contacts(me, p.roomId),
     "threads.setOwner": (p: { conversationId: ConversationId; rootMessageId: MessageId; owner: MemberId | null }) =>
       connections.setOwner(me, p.conversationId, p.rootMessageId, p.owner),

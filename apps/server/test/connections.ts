@@ -2,6 +2,7 @@ import { DEFAULT_GATES, type BotId, type Gates, type GroupId, type PersonId } fr
 import { Effect, Layer } from "effect"
 import { BotGates } from "../src/connections/BotGates.ts"
 import { ConnectionService } from "../src/connections/ConnectionService.ts"
+import type { Inbound } from "../src/connections/InboundSettings.ts"
 import { OutsideHttp, OutsideHttpError, type OutsideRequest } from "../src/connections/OutsideHttp.ts"
 import { PhotoStore } from "../src/groups/PhotoStore.ts"
 import { makeTestApp } from "./support.ts"
@@ -50,7 +51,7 @@ export const fakeGates = () => {
 }
 
 /** The test app with both stand-ins. */
-export const connectionsApp = (resendApiKey: string | null = null) => {
+export const connectionsApp = (resendApiKey: string | null = null, inbound?: Partial<Inbound>) => {
   const outside = fakeOutside()
   const gates = fakeGates()
   return {
@@ -60,6 +61,7 @@ export const connectionsApp = (resendApiKey: string | null = null) => {
       outsideHttp: outside.layer,
       botGates: gates.layer,
       resendApiKey,
+      ...(inbound ? { inbound } : {}),
     }),
   }
 }

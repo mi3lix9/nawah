@@ -78,6 +78,8 @@ export class ConnectionService extends Context.Service<
       draft: ConnectionDraft,
     ): Effect.Effect<Connection, NotFound | Forbidden | Invalid>
     delete(me: PersonId, id: ConnectionId): Effect.Effect<void, NotFound | Forbidden>
+    /** A new `hook_key`: the inbound URL changes and the old one answers 404. ManageGroup; webhook and email only. */
+    rotateKey(me: PersonId, id: ConnectionId): Effect.Effect<Connection, NotFound | Forbidden | Invalid>
     /** Outside people who wrote in through the room's Connections. Members who see the room. */
     contacts(me: PersonId, roomId: RoomId): Effect.Effect<Array<OutsideContact>, NotFound | Forbidden>
     /** Who handles a Thread: null, or a person or Bot of the conversation. Members who may reply in threads there. */
@@ -244,6 +246,19 @@ export class ConnectionService extends Context.Service<
         yield* announce(r, true)
       })
 
+      const rotateKey = Effect.fn("ConnectionService.rotateKey")(function* (me: PersonId, id: ConnectionId) {
+        const r = yield* row(id)
+        if (!r) return yield* new NotFound({ what: "connection", id })
+        yield* permissions.require(inGroup(r.groupId as GroupId), me, "ManageGroup")
+        if (r.kind !== "webhook" && r.kind !== "email")
+          return yield* new Invalid({ message: "Only a webhook or email Connection has a key in its address" })
+        const [next] = yield* sql<ConnectionRow>`
+          UPDATE connections SET hook_key = ${randomToken()} WHERE id = ${id}
+          RETURNING ${sql.unsafe(CONNECTION_COLUMNS)}`.pipe(Effect.orDie)
+        yield* announce(next!, false)
+        return toConnection(next!, true)
+      })
+
       const contacts = Effect.fn("ConnectionService.contacts")(function* (me: PersonId, roomId: RoomId) {
         yield* permissions.require(inRoom(roomId), me, "ViewRoom")
         const rows = yield* sql<{
@@ -274,15 +289,26 @@ export class ConnectionService extends Context.Service<
         owner: MemberId | null,
       ) {
         const { conversation } = yield* conversations.require(conversationId, me)
-        if (conversation.roomId !== null)
-          yield* requireFlag(yield* permissions.forRoom(conversation.roomId as RoomId, me), "SendInThreads")
-        const [root] = yield* sql<{ threadRootId: string | null; deletedAt: number | null }>`
-          SELECT thread_root_id, deleted_at FROM messages WHERE id = ${rootMessageId} AND conversation_id = ${conversationId}`.pipe(
-          Effect.orDie,
-        )
+        const flags =
+          conversation.roomId === null ? null : yield* permissions.forRoom(conversation.roomId as RoomId, me)
+        if (flags !== null) yield* requireFlag(flags, "SendInThreads")
+        const [root] = yield* sql<{
+          threadRootId: string | null
+          deletedAt: number | null
+          authorId: string
+          threadOwner: string | null
+        }>`
+          SELECT thread_root_id, deleted_at, author_id, thread_owner FROM messages
+          WHERE id = ${rootMessageId} AND conversation_id = ${conversationId}`.pipe(Effect.orDie)
         if (!root || root.deletedAt !== null) return yield* new NotFound({ what: "message", id: rootMessageId })
         if (root.threadRootId !== null)
           return yield* new Invalid({ message: "Only a Thread's first message has an owner" })
+        // Any member takes over an outside person's Thread; anywhere else only a room admin sets the owner, and
+        // whoever owns a Thread may let it go.
+        const admin = flags !== null && (flags.includes("ManageMessages") || flags.includes("ManageGroup"))
+        const releasing = owner === null && root.threadOwner === me
+        if (!isOutsideMember(root.authorId) && !admin && !releasing)
+          return yield* new Forbidden({ message: "Only an admin can set who handles this Thread" })
         if (owner !== null) {
           if (isOutsideMember(owner)) return yield* new Invalid({ message: "An outside person can't own a Thread" })
           const [member] = yield* sql`
@@ -306,6 +332,7 @@ export class ConnectionService extends Context.Service<
         list,
         save,
         delete: del,
+        rotateKey,
         contacts,
         setOwner,
         row,

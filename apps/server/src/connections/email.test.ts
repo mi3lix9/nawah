@@ -6,6 +6,17 @@ describe("email helpers", () => {
     expect(parseFrom('"Omar A." <OMAR@X.test>')).toEqual({ address: "omar@x.test", name: "Omar A." })
     expect(parseFrom("omar@x.test")).toEqual({ address: "omar@x.test", name: "omar@x.test" })
     expect(parseFrom("omar@x.test", "Omar")).toEqual({ address: "omar@x.test", name: "Omar" })
+    // Only one plain address may become a reply's `to`: lists, header tricks and junk are refused.
+    for (const bad of [
+      "a@x.test, b@y.test",
+      "omar@x.test\r\nBcc: c@z.test",
+      "Omar <a@x.test>, <b@y.test>",
+      "not an email",
+      "a@localhost",
+      "a@@x.test",
+      "a b@x.test",
+    ])
+      expect(parseFrom(bad)).toBeNull()
   })
 
   it("one subject whatever the reply prefixes", () => {

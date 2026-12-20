@@ -1,10 +1,13 @@
 import type { ConnectionId } from "@nawah/contracts"
-import { Effect, Layer, Option, Ref, Schema } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
+import { createHmac, timingSafeEqual } from "node:crypto"
 import { now, randomToken, sha256 } from "../util.ts"
 import { ConnectionService, type ConnectionRow } from "./ConnectionService.ts"
-import { fail, jsonBody, sinceParam } from "./http.ts"
+import { clientIp, fail, jsonBody, refused, sinceParam } from "./http.ts"
+import { InboundSettings } from "./InboundSettings.ts"
+import { slidingLimiter } from "./limiter.ts"
 import { OutsideInbox } from "./OutsideInbox.ts"
 
 /** Messages one IP may send to web chats: per minute. */
@@ -13,7 +16,7 @@ export const WEB_CHAT_LIMIT = { messages: 10, windowMs: 60_000 }
 /** Any site may embed the widget: these endpoints carry no cookies of ours, only the visitor's own token. */
 const OPEN = { "access-control-allow-origin": "*", "cache-control": "no-store" }
 
-const VisitorToken = Schema.String.check(Schema.isMinLength(20), Schema.isMaxLength(100))
+const VisitorToken = Schema.String.check(Schema.isMinLength(20), Schema.isMaxLength(128))
 
 export const WebChatPost = Schema.Struct({
   text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4000)),
@@ -21,6 +24,24 @@ export const WebChatPost = Schema.Struct({
   /** Left out on the first message: the answer carries a new one to keep. */
   visitor: Schema.optionalKey(VisitorToken),
 })
+
+const signature = (secret: string, connectionId: string, id: string) =>
+  createHmac("sha256", secret).update(`${connectionId}.${id}`).digest("base64url")
+
+/** A new visitor token for this web chat: a random id and the server's signature over it (`<id>.<sig>`). */
+export const issueVisitor = (secret: string, connectionId: string): string => {
+  const id = randomToken()
+  return `${id}.${signature(secret, connectionId, id)}`
+}
+
+/** Was this token issued by this server for this web chat? A token a page made up itself never is. */
+export const validVisitor = (secret: string, connectionId: string, token: string): boolean => {
+  const dot = token.lastIndexOf(".")
+  if (dot <= 0) return false
+  const given = Buffer.from(token.slice(dot + 1))
+  const expected = Buffer.from(signature(secret, connectionId, token.slice(0, dot)))
+  return given.length === expected.length && timingSafeEqual(given, expected)
+}
 
 const visitorKey = (token: string) => `visitor:${sha256(token)}`
 
@@ -31,7 +52,7 @@ const webChatConnection = Effect.gen(function* () {
   return c && c.kind === "web-chat" && c.enabled ? c : null
 })
 
-/** The visitor's messages and the replies that went out to them, oldest first. */
+/** The visitor's messages and the replies that went out to them at or after `since`, oldest first. */
 const conversationOf = (sql: SqlClient.SqlClient, connectionId: string, externalId: string, since: number) =>
   sql<{ id: string; from: "visitor" | "team"; text: string; at: number }>`
     SELECT m.id, CASE WHEN m.author_id = oc.id THEN 'visitor' ELSE 'team' END AS from, m.body AS text,
@@ -42,36 +63,29 @@ const conversationOf = (sql: SqlClient.SqlClient, connectionId: string, external
     LEFT JOIN outside_deliveries d ON d.message_id = m.id
     WHERE oc.connection_id = ${connectionId} AND oc.external_id = ${externalId} AND m.deleted_at IS NULL
       AND (m.author_id = oc.id OR d.message_id IS NOT NULL)
-      AND COALESCE(d.delivered_at, m.created_at) > ${since}
+      AND COALESCE(d.delivered_at, m.created_at) >= ${since}
     ORDER BY at, m.id LIMIT 200`.pipe(Effect.orDie)
 
-export const WebChatRoutes = Layer.unwrap(
-  Effect.gen(function* () {
-    const windows = yield* Ref.make(new Map<string, ReadonlyArray<number>>())
+const unknownVisitor = () => fail(401, "Unauthorized", "Unknown visitor: start again without a token", OPEN)
 
-    /** Sliding window per IP: true when one more message fits. */
-    const allow = (ip: string) =>
-      Effect.flatMap(now, (t) =>
-        Ref.modify(windows, (m) => {
-          const recent = (m.get(ip) ?? []).filter((s) => t - s < WEB_CHAT_LIMIT.windowMs)
-          const ok = recent.length < WEB_CHAT_LIMIT.messages
-          const next = new Map(m)
-          next.set(ip, ok ? [...recent, t] : recent)
-          return [ok, next] as const
-        }),
-      )
+export const WebChatRoutes = Layer.unwrap(
+  Effect.sync(() => {
+    const perIp = slidingLimiter(WEB_CHAT_LIMIT.messages, WEB_CHAT_LIMIT.windowMs)
 
     /** `POST /api/chat/:connectionId/messages`: `{ text, name?, visitor? }` → `{ visitor, message }`. */
     const post = Effect.gen(function* () {
       const c = yield* webChatConnection
       if (!c) return HttpServerResponse.empty({ status: 404, headers: OPEN })
-      const request = yield* HttpServerRequest.HttpServerRequest
-      const ip = Option.getOrElse(request.remoteAddress, () => "unknown")
-      if (!(yield* allow(ip)))
+      const settings = yield* InboundSettings
+      const ip = yield* clientIp(settings.trustProxy)
+      if (!perIp.hit(ip, yield* now))
         return fail(429, "RateLimited", "Too many messages, wait a minute", { ...OPEN, "retry-after": "60" })
       const body = yield* jsonBody(WebChatPost)
       if (!body) return fail(400, "Invalid", "Send JSON: { text, name?, visitor? }", OPEN)
-      const visitor = body.visitor ?? randomToken()
+      // Only the server makes visitor tokens: a page can't pick one and read someone else's chat.
+      if (body.visitor !== undefined && !validVisitor(settings.visitorSecret, c.id, body.visitor))
+        return unknownVisitor()
+      const visitor = body.visitor ?? issueVisitor(settings.visitorSecret, c.id)
       const externalId = visitorKey(visitor)
       const received = yield* (yield* OutsideInbox)
         .receive(c.id as ConnectionId, {
@@ -81,22 +95,26 @@ export const WebChatRoutes = Layer.unwrap(
           text: body.text,
           threadKey: externalId,
         })
-        .pipe(Effect.option)
-      if (received._tag === "None") return fail(409, "Invalid", "This chat is closed", OPEN)
-      const m = received.value.message
+        .pipe(Effect.result)
+      if (received._tag === "Failure") return refused(received.failure, "This chat is closed", OPEN)
+      const m = received.success.message
       return HttpServerResponse.jsonUnsafe(
         { visitor, message: { id: m.id, from: "visitor", text: m.body, at: m.createdAt } },
         { headers: OPEN },
       )
     })
 
-    /** `GET /api/chat/:connectionId/messages?visitor=&since=`: the visitor's chat since then. */
+    /**
+     * `GET /api/chat/:connectionId/messages?visitor=&since=`: the visitor's chat at or after `since` (a message at
+     * exactly `since` comes again; the widget keeps the ids it has shown).
+     */
     const list = Effect.gen(function* () {
       const c = yield* webChatConnection
       if (!c) return HttpServerResponse.empty({ status: 404, headers: OPEN })
       const request = yield* HttpServerRequest.HttpServerRequest
       const token = new URL(request.url, "http://localhost").searchParams.get("visitor") ?? ""
-      if (!Schema.is(VisitorToken)(token)) return HttpServerResponse.jsonUnsafe({ messages: [] }, { headers: OPEN })
+      const { visitorSecret } = yield* InboundSettings
+      if (!Schema.is(VisitorToken)(token) || !validVisitor(visitorSecret, c.id, token)) return unknownVisitor()
       const since = yield* sinceParam
       const messages = yield* conversationOf(yield* SqlClient.SqlClient, c.id, visitorKey(token), since)
       return HttpServerResponse.jsonUnsafe({ messages }, { headers: OPEN })
@@ -132,7 +150,7 @@ export const widgetScript = (connectionId: string, title: string): string => `((
   const key = "nawah-chat-" + id;
   const store = { get: () => { try { return localStorage.getItem(key); } catch { return null; } },
                   set: (v) => { try { localStorage.setItem(key, v); } catch {} } };
-  let visitor = store.get();
+  let visitor = store.get() || null;
   let since = -1;
   let timer = null;
   const seen = new Set();
@@ -162,10 +180,13 @@ export const widgetScript = (connectionId: string, title: string): string => `((
       (mine ? "align-self:flex-end;background:#2c7dac;color:#fff;" : "align-self:flex-start;background:#fff;border:1px solid #e5e7eb;"), m.text));
     list.scrollTop = list.scrollHeight;
   };
+  // A token this server no longer knows (made elsewhere, or before a key change): start over as a new visitor.
+  const forget = () => { visitor = null; store.set(""); };
   const poll = async () => {
     if (!visitor) return;
     try {
       const r = await fetch(base + "/api/chat/" + id + "/messages?visitor=" + encodeURIComponent(visitor) + "&since=" + since);
+      if (r.status === 401) { forget(); return; }
       if (r.ok) (await r.json()).messages.forEach(show);
     } catch {}
   };
@@ -183,10 +204,12 @@ export const widgetScript = (connectionId: string, title: string): string => `((
     if (!text) return;
     input.value = "";
     try {
-      const r = await fetch(base + "/api/chat/" + id + "/messages", {
+      const post = () => fetch(base + "/api/chat/" + id + "/messages", {
         method: "POST", headers: { "content-type": "text/plain" },
         body: JSON.stringify(visitor ? { text, visitor } : { text }),
       });
+      let r = await post();
+      if (r.status === 401 && visitor) { forget(); r = await post(); }
       if (!r.ok) { input.value = text; return; }
       const answer = await r.json();
       if (!visitor) { visitor = answer.visitor; store.set(visitor); }

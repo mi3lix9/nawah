@@ -1,7 +1,7 @@
 // Add or edit a Connection: a name, the room it lands in, the kind's own field (Telegram token, email From
 // address), on/off, its address once saved (inbound URL, the bot's @handle, the web chat embed snippet).
-import { removeConnection } from "@nawah/client"
-import type { ConnectionDraft } from "@nawah/contracts"
+import { removeConnection, upsertConnection } from "@nawah/client"
+import type { Connection, ConnectionDraft } from "@nawah/contracts"
 import { useState } from "react"
 import { openSheet, type Sheet as SheetT } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -10,16 +10,78 @@ import { Button, Icon, Input, Select, Switch, useToast } from "../../ui/index.ts
 import { CommandBox } from "../group/sheets.tsx"
 import { Block, SwitchLine } from "../statusRules/fields.tsx"
 import { connectionEmoji } from "./ConnectionsTab.tsx"
-import { saveConnection } from "./data.ts"
+import { loadConnections, saveConnection, useLoad } from "./data.ts"
 
 export const embedSnippet = (src: string) => `<script src="${src}" async></script>`
 
-export const EditConnectionSheet = ({ s }: { s: Extract<SheetT, { _tag: "EditConnection" }> }) => {
+type EditSheet = Extract<SheetT, { _tag: "EditConnection" }>
+
+/**
+ * The form seeds its fields from the saved Connection once, so it opens only after `connections.list` has it: opened
+ * before the list loaded, it would start from the defaults and a save would overwrite the Connection with them.
+ */
+export const EditConnectionSheet = ({ s }: { s: EditSheet }) => {
+  const { store } = useSessionState()
+  useLoad(s.connectionId ? s.groupId : null, loadConnections)
+  if (s.connectionId === null) return <ConnectionForm key="new" s={s} saved={undefined} />
+  const list = store.connections[s.groupId]
+  if (list === undefined) return <p className="p-5 text-sm text-[var(--muted)]">{t("common.loading")}</p>
+  const saved = list.find((c) => c.id === s.connectionId)
+  if (!saved) return <p className="p-5 text-sm text-[var(--muted)]">{t("ag.connNotFound")}</p>
+  return <ConnectionForm key={saved.id} s={s} saved={saved} />
+}
+
+/** The inbound address, hidden until asked for (it is a secret), with Copy and, for keyed URLs, a new one. */
+const ConnectionAddress = ({ connection }: { connection: Connection }) => {
+  const session = useSession()
+  const toast = useToast()
+  const [shown, setShown] = useState(false)
+  const kind = connection.kind
+  const keyed = kind === "webhook" || kind === "email"
+  if (!connection.address) return null
+  return (
+    <Block title={t(`ag.addr.${kind}`)}>
+      {shown ? (
+        <CommandBox
+          text={kind === "web-chat" ? embedSnippet(connection.address) : connection.address}
+          label={t(`ag.addr.${kind}`)}
+        />
+      ) : (
+        <Button variant="secondary" className="mt-3 h-8 self-start px-3 text-xs" onClick={() => setShown(true)}>
+          <Icon name="eye" size={14} />
+          {t("ag.addr.show")}
+        </Button>
+      )}
+      <p className="text-xs text-[var(--muted)]">{t(`ag.addr.${kind}Hint`)}</p>
+      {keyed ? (
+        <>
+          <p className="text-xs text-[var(--muted)]">{t("ag.addr.secret")}</p>
+          <Button
+            variant="secondary"
+            className="h-8 self-start px-3 text-xs"
+            onClick={() =>
+              session.call("connections.rotateKey", { id: connection.id }).then(
+                (c: Connection) => {
+                  session.update((st) => upsertConnection(st, c))
+                  toast(t("ag.addr.rotated"))
+                },
+                (e: Error) => toast(e.message),
+              )
+            }
+          >
+            {t("ag.rotate")}
+          </Button>
+        </>
+      ) : null}
+    </Block>
+  )
+}
+
+const ConnectionForm = ({ s, saved }: { s: EditSheet; saved: Connection | undefined }) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
   const view = store.groups[s.groupId]
-  const saved = s.connectionId ? (store.connections[s.groupId] ?? []).find((c) => c.id === s.connectionId) : undefined
   const kind = saved?.kind ?? s.kind
   const rooms = view?.rooms.map((r) => r.room) ?? []
   const [name, setName] = useState(saved?.name ?? t(`ag.conn.${kind}`))
@@ -120,15 +182,7 @@ export const EditConnectionSheet = ({ s }: { s: Extract<SheetT, { _tag: "EditCon
             {saved.lastError}
           </p>
         ) : null}
-        {saved?.address ? (
-          <Block title={t(`ag.addr.${kind}`)}>
-            <CommandBox
-              text={kind === "web-chat" ? embedSnippet(saved.address) : saved.address}
-              label={t(`ag.addr.${kind}`)}
-            />
-            <p className="text-xs text-[var(--muted)]">{t(`ag.addr.${kind}Hint`)}</p>
-          </Block>
-        ) : null}
+        {saved ? <ConnectionAddress connection={saved} /> : null}
         {saved ? (
           <div className="border-t border-[var(--rule)] pt-4">
             <Button

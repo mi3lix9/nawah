@@ -98,6 +98,23 @@ it.layer(TestApp, { timeout: 120_000 })("Team runs", (it) => {
     }),
   )
 
+  it.effect("a user's run stays at user level even at a Bot the starter owns", () =>
+    Effect.gen(function* () {
+      const w = yield* teamWorld
+      const ben = yield* benBot(w)
+      yield* updateTeamSettings(ben.bot.id, { askAccess: "group" })
+      // Ben asks Ann's Bot (user level), which hands work to Ben's own Bot.
+      yield* kickoff(w, w.ben)
+      yield* finish(w, w.a.id, `@${ben.bot.handle} go`)
+      yield* until(
+        () => ben.fake.starts().length,
+        (k) => k === 1,
+      )
+      // Ben owns that Bot, but the run started at user: the step can't climb back to owner.
+      expect((yield* turnsOf(ben.bot.id))[0]).toMatchObject({ level: "user", askerId: w.ben.id })
+    }),
+  )
+
   it.effect("askAccess decides who may wake a Bot: none, mine (same owner), group (shares a Group)", () =>
     Effect.gen(function* () {
       const w = yield* teamWorld

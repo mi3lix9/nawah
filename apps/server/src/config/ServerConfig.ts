@@ -29,8 +29,17 @@ export const ServerConfig = Effect.gen(function* () {
     Config.withDefault(""),
     Config.map((k) => k.trim() || null),
   )
+  /** Signs web chat visitor tokens; unset, a key made at start (fine for dev: visitors get a new token on restart). */
+  const webChatSecret = yield* Config.String("WEB_CHAT_SECRET").pipe(
+    Config.withDefault(""),
+    Config.map((k) => k.trim() || null),
+  )
+  /** Behind a reverse proxy you run: take the client IP from `x-forwarded-for`. Off, the socket's address. */
+  const trustProxy = yield* Config.Boolean("TRUST_PROXY").pipe(Config.withDefault(false))
   return {
     port,
+    webChatSecret,
+    trustProxy,
     mediaDir,
     resendApiKey,
     photos: s3.endpoint && s3.bucket && s3.accessKeyId && s3.secretAccessKey ? s3 : null,

@@ -347,6 +347,20 @@ export class FakeAgents {
     return c
   }
 
+  rotateConnectionKey(connectionId: string): Connection {
+    const c = this.connections.get(connectionId)
+    if (!c) throw new FakeError("NotFound", "connection")
+    this.db.requireRole(c.groupId, true)
+    if (c.kind !== "webhook" && c.kind !== "email")
+      throw new FakeError("Invalid", "Only a webhook or email Connection has a key in its address")
+    const address =
+      c.kind === "email" ? `${c.id}+${secret().slice(0, 10)}@in.nawah.dev` : this.address(c.kind, c.id, c.name)
+    const next: Connection = { ...c, address }
+    this.connections.set(c.id, next)
+    this.db.emit({ _tag: "ConnectionUpserted", connection: next })
+    return next
+  }
+
   removeConnection(connectionId: string) {
     const c = this.connections.get(connectionId)
     if (!c) throw new FakeError("NotFound", "connection")

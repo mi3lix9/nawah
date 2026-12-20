@@ -16,6 +16,7 @@ import { BotService } from "./bots/BotService.ts"
 import { BotGates } from "./connections/BotGates.ts"
 import { ConnectionService } from "./connections/ConnectionService.ts"
 import { EmailSettings } from "./connections/email.ts"
+import { InboundSettings, type Inbound } from "./connections/InboundSettings.ts"
 import { OutsideHooks } from "./connections/OutsideHooks.ts"
 import { OutsideHttp } from "./connections/OutsideHttp.ts"
 import { OutsideInbox } from "./connections/OutsideInbox.ts"
@@ -102,6 +103,8 @@ export const makeAppLayer = <E, R>(
     readonly outsideHooks?: Layer.Layer<OutsideHooks>
     /** Email replies go through Resend with this key; null stores them in `email_outbox`. */
     readonly resendApiKey?: string | null
+    /** Public inbound endpoints: visitor token key, proxy trust, per-Connection limits; left out keeps the defaults. */
+    readonly inbound?: Partial<Inbound>
   },
 ) => {
   const leaves = Layer.mergeAll(
@@ -164,6 +167,7 @@ export const makeAppLayer = <E, R>(
         options?.outsideHttp ?? OutsideHttp.layer,
         options?.botGates ?? BotGates.layer,
         Layer.succeed(EmailSettings, { resendApiKey: options?.resendApiKey ?? null }),
+        Layer.succeed(InboundSettings, { ...InboundSettings.defaultValue(), ...options?.inbound }),
       ),
     ),
     Layer.provideMerge(db),

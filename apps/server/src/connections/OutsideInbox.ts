@@ -2,6 +2,7 @@ import {
   Invalid,
   MAX_BODY,
   NotFound,
+  RateLimited,
   type BotId,
   type ConnectionId,
   type ConversationId,
@@ -17,6 +18,8 @@ import { Bot } from "../bots/Bot.ts"
 import { Conversation } from "../conversations/Conversation.ts"
 import { newId, nonEmpty, now } from "../util.ts"
 import { ConnectionService } from "./ConnectionService.ts"
+import { InboundSettings } from "./InboundSettings.ts"
+import { slidingLimiter } from "./limiter.ts"
 import { OutsideHooks } from "./OutsideHooks.ts"
 
 /** One message from outside, as an adapter parsed it. */
@@ -53,9 +56,10 @@ export class OutsideInbox extends Context.Service<
     /**
      * Stores a message from outside as its contact (`x_…`, made on first contact) in their Thread (made on the first
      * message of a thread key: a Post in a forum room, a top-level message in a chat room), then wakes the room's Bots
-     * and calls `OutsideHooks`. Invalid when the Connection is off.
+     * and calls `OutsideHooks`. Invalid when the Connection is off; RateLimited past the Connection's messages a
+     * minute or new contacts an hour (InboundSettings), whichever service it came through.
      */
-    receive(connectionId: ConnectionId, inbound: Inbound): Effect.Effect<Received, NotFound | Invalid>
+    receive(connectionId: ConnectionId, inbound: Inbound): Effect.Effect<Received, NotFound | Invalid | RateLimited>
   }
 >()("@nawah/server/connections/OutsideInbox") {
   static readonly layer = Layer.effect(
@@ -68,6 +72,11 @@ export class OutsideInbox extends Context.Service<
       const hooks = yield* OutsideHooks
       // Finding or making a Thread is one step at a time, so two messages with a new key can't start two Threads.
       const lock = Semaphore.makeUnsafe(1)
+      const settings = yield* InboundSettings
+      const MINUTE = 60_000
+      const HOUR = 60 * MINUTE
+      const perConnection = slidingLimiter(settings.messagesPerMinute, MINUTE)
+      const newContacts = slidingLimiter(settings.newContactsPerHour, HOUR)
 
       const contactFor = Effect.fnUntraced(function* (connectionId: string, inbound: Inbound) {
         const t = yield* now
@@ -81,16 +90,20 @@ export class OutsideInbox extends Context.Service<
         return row!
       })
 
-      /** The Thread a key already names, when its root still stands in `conversationId`. */
+      /**
+       * The Thread a key already names for this contact, when its root still stands in `conversationId`. A key is
+       * the contact's own: naming someone else's (a webhook `thread`, an email's In-Reply-To) starts a new Thread.
+       */
       const existingRoot = Effect.fnUntraced(function* (
         connectionId: string,
+        contactId: string,
         keys: ReadonlyArray<string>,
         conversationId: string,
       ) {
         if (keys.length === 0) return null
         const rows = yield* sql<{ key: string; root: string }>`
           SELECT ot.thread_key AS key, ot.root_message_id AS root FROM outside_threads ot JOIN messages m ON m.id = ot.root_message_id
-          WHERE ot.connection_id = ${connectionId} AND ${sql.in("ot.thread_key", keys)}
+          WHERE ot.connection_id = ${connectionId} AND ot.contact_id = ${contactId} AND ${sql.in("ot.thread_key", keys)}
             AND m.deleted_at IS NULL AND m.conversation_id = ${conversationId}`
         for (const k of keys) {
           const hit = rows.find((r) => r.key === k)
@@ -99,7 +112,13 @@ export class OutsideInbox extends Context.Service<
         return null
       })
 
-      const remember = (connectionId: string, keys: ReadonlyArray<string>, contactId: string, root: string) =>
+      const remember = (
+        connectionId: string,
+        keys: ReadonlyArray<string>,
+        contactId: string,
+        root: string,
+        conversationId: string,
+      ) =>
         Effect.gen(function* () {
           if (keys.length === 0) return
           const t = yield* now
@@ -115,7 +134,11 @@ export class OutsideInbox extends Context.Service<
                 })),
               ),
             )}
-            ON CONFLICT DO NOTHING`
+            -- A key whose Thread is gone (deleted, or the Connection moved rooms) names the new one from now on.
+            ON CONFLICT (connection_id, contact_id, thread_key) DO UPDATE
+              SET root_message_id = EXCLUDED.root_message_id, created_at = EXCLUDED.created_at
+              WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = outside_threads.root_message_id
+                                  AND m.deleted_at IS NULL AND m.conversation_id = ${conversationId})`
         })
 
       /** Bots that answer here: a Bot owner only; nobody while a person owns it; else every member Bot set to answer replies. */
@@ -147,6 +170,13 @@ export class OutsideInbox extends Context.Service<
           SELECT conversation_id, kind FROM rooms WHERE id = ${c.roomId}`.pipe(Effect.orDie)
         if (!room) return yield* new NotFound({ what: "room", id: c.roomId })
         const conversationId = room.conversationId as ConversationId
+        const t = yield* now
+        if (!perConnection.hit(c.id, t)) return yield* new RateLimited({ retryAfterMs: MINUTE })
+        const [known] = yield* sql`
+          SELECT 1 FROM outside_contacts WHERE connection_id = ${c.id} AND external_id = ${inbound.externalId}`.pipe(
+          Effect.orDie,
+        )
+        if (!known && !newContacts.hit(c.id, t)) return yield* new RateLimited({ retryAfterMs: HOUR })
         const contact = yield* contactFor(c.id, inbound).pipe(Effect.orDie)
         const clientId = inbound.externalMessageId ? `ext:${inbound.externalMessageId}`.slice(0, 200) : null
 
@@ -154,6 +184,7 @@ export class OutsideInbox extends Context.Service<
           Effect.gen(function* () {
             const found = yield* existingRoot(
               c.id,
+              contact.id,
               [...(inbound.replyToKeys ?? []), inbound.threadKey],
               conversationId,
             ).pipe(Effect.orDie)
@@ -171,9 +202,13 @@ export class OutsideInbox extends Context.Service<
               })
               .pipe(Effect.catch((e) => (e._tag === "Invalid" ? Effect.fail(e as Invalid) : Effect.die(e))))) as Message
             const rootId = (found ?? sent.id) as MessageId
-            yield* remember(c.id, [inbound.threadKey, ...(inbound.aliasKeys ?? [])], contact.id, rootId).pipe(
-              Effect.orDie,
-            )
+            yield* remember(
+              c.id,
+              [inbound.threadKey, ...(inbound.aliasKeys ?? [])],
+              contact.id,
+              rootId,
+              conversationId,
+            ).pipe(Effect.orDie)
             // A chat room's Thread is named by the subject too: email replies go out as "Re: <it>".
             if (found === null && room.kind !== "forum" && inbound.subject?.trim())
               yield* sql`UPDATE messages SET thread_title = ${title}, thread_title_by = 'member'

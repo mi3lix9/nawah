@@ -23,6 +23,7 @@ import {
   type Initiative,
   type MessageId,
   type PersonId,
+  type RoomId,
   type TeamLimits,
   type TurnId,
 } from "@nawah/contracts"
@@ -156,6 +157,8 @@ export class AutomationService extends Context.Service<
     beginRun(runId: AutomationRunId): Effect.Effect<void>
     /** Records how a run ended and moves the automation on: failures, back-off, turning off. */
     finishRun(runId: AutomationRunId, end: RunEnd): Effect.Effect<void>
+    /** Is this a webhook automation's id with its secret? Checked before its body is read. */
+    knowsWebhook(id: string, secret: string): Effect.Effect<boolean>
     /** A POST to the webhook URL. */
     webhook(id: string, secret: string, body: string): Effect.Effect<{ result: WebhookResult; runId: string | null }>
     /** One automation as its owner sees it, null when gone. */
@@ -236,6 +239,24 @@ export class AutomationService extends Context.Service<
             )
             if (!room) return yield* new Invalid({ message: "That room isn't in the Group" })
           }
+          // The owner reads what the Bot is told about an event: only rooms they can view themselves.
+          const mayView = yield* permissions.overview(groupId as GroupId, bot.ownerId).pipe(
+            Effect.map((o) =>
+              roomId !== null
+                ? (o.rooms.get(roomId as RoomId)?.includes("ViewRoom") ?? false)
+                : [...o.rooms.values()].every((set) => set.includes("ViewRoom")),
+            ),
+            Effect.orElseSucceed(() => false),
+          )
+          const [ownerIn] = yield* sql`
+            SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id = ${bot.ownerId}`.pipe(Effect.orDie)
+          if (!ownerIn || !mayView)
+            return yield* new Invalid({
+              message:
+                roomId !== null
+                  ? "You can only watch a room you can see yourself"
+                  : "You can only watch every room of a Group when you can see them all; pick a room",
+            })
         }
       })
 
@@ -592,6 +613,12 @@ export class AutomationService extends Context.Service<
         return { result: (run ? "accepted" : "off") as WebhookResult, runId: run?.id ?? null }
       })
 
+      const knowsWebhook = (id: string, secret: string) =>
+        Effect.map(
+          rowOf(id),
+          (row) => row !== null && row.webhookSecret !== null && sameSecret(row.webhookSecret, secret),
+        )
+
       const load = (id: AutomationId) => Effect.map(rowOf(id), (r) => (r ? forOwner(r) : null))
 
       return AutomationService.of({
@@ -616,6 +643,7 @@ export class AutomationService extends Context.Service<
         startRun,
         beginRun,
         finishRun,
+        knowsWebhook,
         webhook,
         load,
       })

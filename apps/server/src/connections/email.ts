@@ -21,10 +21,20 @@ export type InboundEmail = typeof InboundEmail.Type
 
 const ANGLE = /^(.*)<([^<>]+)>\s*$/
 
-/** "Ann <ANN@acme.com>" → { address: "ann@acme.com", name: "Ann" }. */
-export const parseFrom = (from: string, fromName?: string): { address: string; name: string } => {
+/** One plain address and nothing else: no display name, no list, no header-breaking characters. */
+const STRICT_EMAIL =
+  /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/
+
+/** Is `address` one deliverable email address (what may become a reply's `to`)? */
+export const isEmailAddress = (address: string): boolean => address.length <= 254 && STRICT_EMAIL.test(address)
+
+/** "Ann <ANN@acme.com>" → { address: "ann@acme.com", name: "Ann" }; null when the address isn't one plain email. */
+export const parseFrom = (from: string, fromName?: string): { address: string; name: string } | null => {
   const m = ANGLE.exec(from.trim())
+  // A second <…> (a list) or a line break anywhere is not one sender.
+  if (/[\r\n]/.test(from) || (m && /[<>]/.test(m[1]!))) return null
   const address = (m ? m[2]! : from).trim().toLowerCase()
+  if (!isEmailAddress(address)) return null
   const name = (fromName ?? (m ? m[1]!.trim().replace(/^"|"$/g, "") : "")).trim()
   return { address, name: name || address }
 }

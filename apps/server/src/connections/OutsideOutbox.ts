@@ -21,8 +21,8 @@ import { MessageService } from "../messages/MessageService.ts"
 import { asMember, newId, now } from "../util.ts"
 import { BotGates } from "./BotGates.ts"
 import { ConnectionService, type ConnectionRow } from "./ConnectionService.ts"
-import { EmailSettings, sendWithResend } from "./email.ts"
-import { OutsideHttp, type OutsideHttpError } from "./OutsideHttp.ts"
+import { EmailSettings, isEmailAddress, sendWithResend } from "./email.ts"
+import { OutsideHttp, OutsideHttpError } from "./OutsideHttp.ts"
 import { sendMessage } from "./telegramApi.ts"
 
 /** A message that may go out: a reply in an outside person's Thread. */
@@ -43,6 +43,11 @@ interface Target {
   readonly contactName: string
   readonly externalId: string
   readonly connectionId: string
+  /** A Bot reply's turn: who wrote the message that started it, and whether that was an internal note. */
+  readonly triggerAuthorId: string | null
+  readonly triggerVisibility: string | null
+  /** The turn was an automation's (a `connection` run answering in place), not a reply to a message. */
+  readonly wake: boolean
 }
 
 const SENDABLE = new Set(["text", "bot-reply"])
@@ -100,15 +105,21 @@ export class OutsideOutbox extends Context.Service<
         sql<Target>`
           SELECT m.id, m.conversation_id, m.body, m.kind, m.author_id, m.visibility, m.via, m.deleted_at, m.bot_turn_id,
                  r.id AS root_id, r.thread_title AS root_title, r.thread_owner, oc.id AS contact_id, oc.name AS contact_name,
-                 oc.external_id, oc.connection_id
+                 oc.external_id, oc.connection_id, tm.author_id AS trigger_author_id,
+                 tm.visibility AS trigger_visibility, COALESCE(bt.automation_run_id IS NOT NULL, false) AS wake
           FROM messages m JOIN messages r ON r.id = m.thread_root_id
           JOIN outside_contacts oc ON oc.id = r.author_id
+          LEFT JOIN bot_turns bt ON bt.id = m.bot_turn_id
+          LEFT JOIN messages tm ON tm.id = bt.trigger_message_id
           WHERE m.id = ${messageId}`.pipe(
           Effect.map((rows) => rows[0] ?? null),
           Effect.orDie,
         )
 
       const sendEmail = Effect.fnUntraced(function* (c: ConnectionRow, t: Target) {
+        // Contacts made before the strict check (or by hand) never become a `to` unless they are one plain address.
+        if (!isEmailAddress(t.externalId))
+          return yield* new OutsideHttpError({ reason: "The contact's address isn't a valid email", status: null })
         const refs = (yield* sql<{ key: string }>`
           SELECT thread_key AS key FROM outside_threads
           WHERE root_message_id = ${t.rootId} AND thread_key LIKE 'mid:%' ORDER BY created_at, thread_key`.pipe(
@@ -261,12 +272,26 @@ export class OutsideOutbox extends Context.Service<
       const afterBotReply = Effect.fn("OutsideOutbox.afterBotReply")(function* (botId: BotId, messageId: MessageId) {
         const t = yield* target(messageId)
         if (t === null || t.authorId !== botId) return
-        // The first Bot to answer an outside person handles their Thread from then on.
-        const owned = yield* sql`
-          UPDATE messages SET thread_owner = ${botId} WHERE id = ${t.rootId} AND thread_owner IS NULL RETURNING id`.pipe(
-          Effect.orDie,
-        )
-        if (owned.length > 0) yield* messages.republish(t.rootId as MessageId).pipe(Effect.ignore)
+        // A person handles this Thread: nothing a Bot says here goes out.
+        if (t.threadOwner !== null && !t.threadOwner.startsWith("b_")) return
+        const fromContact = t.triggerAuthorId === t.contactId
+        const internalTrigger = t.triggerVisibility === "internal"
+        // The first Bot to answer an outside person (or its `connection` automation) handles their Thread from then on.
+        // A member's mention there doesn't hand the Thread to the Bot.
+        let owner = t.threadOwner
+        if (owner === null && (fromContact || (t.wake && !internalTrigger))) {
+          const owned = yield* sql`
+            UPDATE messages SET thread_owner = ${botId} WHERE id = ${t.rootId} AND thread_owner IS NULL RETURNING id`.pipe(
+            Effect.orDie,
+          )
+          if (owned.length > 0) {
+            owner = botId
+            yield* messages.republish(t.rootId as MessageId).pipe(Effect.ignore)
+          }
+        }
+        // Out only when it answers the outside person's own message, or when the Bot owns the Thread and wasn't
+        // answering an internal note (a member asking it something there is the members' business).
+        if (!fromContact && !(owner === botId && !internalTrigger)) return
         if (!sendable(t)) return
         if ((yield* gates.of(botId)).sendOutside === "always") return yield* hold(botId, t)
         yield* deliverTarget(t)

@@ -149,8 +149,17 @@ it.layer(app.layer, { timeout: 120_000 })("ConnectionService", (it) => {
       const root = yield* send(ann!.id, cid, "a thread")
       const reply = yield* send(ben!.id, cid, "a reply", { threadRootId: root.id })
 
-      const owned = yield* connections.setOwner(ben!.id, cid, root.id, ben!.id as unknown as MemberId)
+      // A members' Thread: a plain member can't hand it to anyone, themselves included; the Group's owner (an admin) can.
+      expect(
+        (yield* connections.setOwner(ben!.id, cid, root.id, ben!.id as unknown as MemberId).pipe(Effect.flip))._tag,
+      ).toBe("Forbidden")
+      const owned = yield* connections.setOwner(ann!.id, cid, root.id, ben!.id as unknown as MemberId)
       expect(owned).toMatchObject({ id: root.id, threadOwner: ben!.id })
+      // Its owner may let it go; then ben can't take it back.
+      expect((yield* connections.setOwner(ben!.id, cid, root.id, null)).threadOwner).toBeNull()
+      expect(
+        (yield* connections.setOwner(ben!.id, cid, root.id, ben!.id as unknown as MemberId).pipe(Effect.flip))._tag,
+      ).toBe("Forbidden")
       expect((yield* connections.setOwner(ann!.id, cid, reply.id, null).pipe(Effect.flip))._tag).toBe("Invalid")
       expect((yield* connections.setOwner(ann!.id, cid, root.id, "x_nobody" as MemberId).pipe(Effect.flip))._tag).toBe(
         "Invalid",

@@ -266,6 +266,11 @@ export const AgentRpcs = RpcGroup.make(
   /** Creates (`id` null) or changes one. ManageGroup. */
   rpc("connections.save", { groupId: GroupId, id: Schema.NullOr(ConnectionId), draft: ConnectionDraft }, Connection),
   rpc("connections.delete", { id: ConnectionId }, Schema.Void),
+  /**
+   * A new key for the Connection's inbound URLs (webhook, email): the old address stops working at once. ManageGroup.
+   * Invalid for kinds without a keyed URL (Telegram, web chat).
+   */
+  rpc("connections.rotateKey", { id: ConnectionId }, Connection),
   /** Outside people who wrote in through a room's Connections. Members of the room. */
   rpc("connections.contacts", { roomId: RoomId }, Schema.Array(OutsideContact)),
   /** Sets who handles a Thread: a Bot, a person (me: "Take over"), or nobody. Members who may send there. */

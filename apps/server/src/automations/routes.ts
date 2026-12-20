@@ -1,5 +1,6 @@
 import { Effect } from "effect"
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import { HttpRouter, HttpServerResponse } from "effect/http"
+import { cappedText } from "../connections/http.ts"
 import { makeDispatch } from "./AutomationScheduler.ts"
 import { AutomationService, MAX_WEBHOOK_BODY } from "./AutomationService.ts"
 
@@ -9,14 +10,14 @@ import { AutomationService, MAX_WEBHOOK_BODY } from "./AutomationService.ts"
  * when the automation is off; 413 for a body too large; 429 within 10 s of the last accepted call.
  */
 const hook = Effect.gen(function* () {
-  const request = yield* HttpServerRequest.HttpServerRequest
   const { id, secret } = yield* HttpRouter.params
   if (!id || !secret) return HttpServerResponse.empty({ status: 404 })
-  if (Number(request.headers["content-length"] ?? 0) > MAX_WEBHOOK_BODY)
-    return HttpServerResponse.empty({ status: 413 })
-  const body = yield* request.text.pipe(Effect.orElseSucceed(() => ""))
-  if (new TextEncoder().encode(body).length > MAX_WEBHOOK_BODY) return HttpServerResponse.empty({ status: 413 })
-  const { result } = yield* (yield* AutomationService).webhook(id, secret, body)
+  const automations = yield* AutomationService
+  // A stranger's body is never read: the id and secret first, then at most MAX_WEBHOOK_BODY bytes of it.
+  if (!(yield* automations.knowsWebhook(id, secret))) return HttpServerResponse.empty({ status: 404 })
+  const body = yield* cappedText(MAX_WEBHOOK_BODY)
+  if (body === null) return HttpServerResponse.empty({ status: 413 })
+  const { result } = yield* automations.webhook(id, secret, body)
   switch (result) {
     case "accepted":
       // Handed to the Bot now rather than on the scheduler's next round.

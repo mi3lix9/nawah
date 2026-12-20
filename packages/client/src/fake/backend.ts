@@ -365,6 +365,7 @@ export const fakeAgentHandlers = (db: FakeDb) =>
       "connections.list": ({ groupId }) => run(() => db.agents.connectionsOf(groupId)),
       "connections.save": ({ groupId, id, draft }) => run(() => db.agents.saveConnection(groupId, id, draft)),
       "connections.delete": ({ id }) => run(() => db.agents.removeConnection(id)),
+      "connections.rotateKey": ({ id }) => run(() => db.agents.rotateConnectionKey(id)),
       "connections.contacts": ({ roomId }) => run(() => db.agents.contactsIn(roomId)),
       "threads.setOwner": ({ rootMessageId, owner }) => run(() => db.agents.setOwner(rootMessageId, owner)),
     }),

@@ -13,12 +13,12 @@ import { Clock, Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
-import { botWorld, until, waitFor } from "../../test/bots.ts"
+import { botWorld, fakeConnector, until, waitFor } from "../../test/bots.ts"
 import { flush, person, send, TestApp } from "../../test/support.ts"
 import { ApprovalService } from "../bots/ApprovalService.ts"
 import { Bot } from "../bots/Bot.ts"
 import { GroupService } from "../groups/GroupService.ts"
-import { schedulerRound } from "./AutomationScheduler.ts"
+import { KEEP_RUNS, pruneRuns, schedulerRound } from "./AutomationScheduler.ts"
 import { AutomationService } from "./AutomationService.ts"
 
 const HOUR = 3_600_000
@@ -305,5 +305,95 @@ it.layer(TestApp, { timeout: 120_000 })("AutomationScheduler and Bot.Wake", (it)
         const other = yield* client.Ask({ turnId: "t_other" as TurnId, kind: "spend", summary: "x" }).pipe(Effect.flip)
         expect(other._tag).toBe("Conflict")
       }),
+  )
+
+  it.effect("a run interrupted by a lost computer ends skipped and doesn't count toward turning it off", () =>
+    Effect.gen(function* () {
+      const automations = yield* AutomationService
+      const sql = yield* SqlClient.SqlClient
+      const { owner, bot, fake } = yield* botWorld()
+      const a = yield* automations.save(owner.id, bot.id, null, draft())
+      yield* sql`UPDATE automations SET failures = 1 WHERE id = ${a.id}`
+      yield* automations.runNow(owner.id, a.id, null)
+      yield* schedulerRound
+      yield* until(
+        () => fake.starts().length,
+        (n) => n === 1,
+      )
+      // The turn has its T3 thread: losing the computer now interrupts it.
+      yield* waitFor(
+        sql<{ t3: string | null }>`SELECT t3_thread_id AS t3 FROM bot_turns WHERE bot_id = ${bot.id}`,
+        (r) => r[0]?.t3 != null,
+      )
+      yield* fake.drop
+      const [run] = yield* waitFor(runsOf(a.id), (r) => r[0]?.outcome !== "running" && r[0]?.outcome !== "queued")
+      expect(run!.outcome).toBe("skipped")
+      const [row] = yield* sql<{ failures: number; enabled: boolean }>`
+        SELECT failures, enabled FROM automations WHERE id = ${a.id}`
+      expect(row).toEqual({ failures: 1, enabled: true })
+    }),
+  )
+
+  it.effect("a waiting wake run handed back to the scheduler keeps the one anchor it posted", () =>
+    Effect.gen(function* () {
+      const automations = yield* AutomationService
+      const sql = yield* SqlClient.SqlClient
+      const { owner, bot, chat, fake, connectorId } = yield* botWorld()
+      const a = yield* automations.save(owner.id, bot.id, null, draft())
+      // The computer is off: the turn waits in the queue, its anchor already posted.
+      yield* fake.drop
+      yield* automations.runNow(owner.id, a.id, null)
+      yield* schedulerRound
+      yield* waitFor(messagesIn(chat.id), (m) => m.some((x) => x.ref === "automation-run"))
+      // What the Bot does on start-up after a restart: its waiting wake turn is stopped and the run handed back.
+      yield* (yield* Bot.client)(bot.id).Retire()
+      yield* sql`UPDATE bot_turns SET state = 'stopped' WHERE bot_id = ${bot.id} AND state = 'queued'`
+      yield* sql`UPDATE automation_runs SET turn_id = NULL, dispatched_at = NULL WHERE automation_id = ${a.id}`
+      yield* fakeConnector(connectorId)
+      yield* schedulerRound
+      const back = yield* waitFor(
+        sql<{ n: number }>`SELECT count(*)::int AS n FROM bot_turns WHERE bot_id = ${bot.id} AND state <> 'stopped'`,
+        (r) => r[0]!.n === 1,
+      )
+      expect(back[0]!.n).toBe(1)
+      const anchors = (yield* messagesIn(chat.id)).filter((m) => m.ref === "automation-run")
+      expect(anchors).toHaveLength(1)
+      const [turn] = yield* sql<{ trigger: string }>`
+        SELECT trigger_message_id AS trigger FROM bot_turns WHERE bot_id = ${bot.id} AND state <> 'stopped'`
+      expect(turn!.trigger).toBe(anchors[0]!.id)
+    }),
+  )
+
+  it.effect("runs older than 30 days are pruned, keeping each automation's last 50", () =>
+    Effect.gen(function* () {
+      const automations = yield* AutomationService
+      const sql = yield* SqlClient.SqlClient
+      const { owner, bot } = yield* botWorld()
+      const busy = yield* automations.save(owner.id, bot.id, null, draft({ name: "Busy" }))
+      const quiet = yield* automations.save(owner.id, bot.id, null, draft({ name: "Quiet" }))
+      const t = yield* Clock.currentTimeMillis
+      const old = t - (KEEP_RUNS.days + 1) * 24 * HOUR
+      const insert = (automationId: string, n: number, at: number, ended: boolean) =>
+        sql`INSERT INTO automation_runs (id, automation_id, bot_id, outcome, reason, due_at, started_at, ended_at)
+            VALUES (${`ar_${automationId}_${n}`}, ${automationId}, ${bot.id}, ${ended ? "posted" : "queued"}, 'Every day',
+                    ${at}, ${at}, ${ended ? at : null})`
+      // Busy: 60 old runs and 5 recent ones. Quiet: 3 old runs, one still queued.
+      for (let i = 0; i < 60; i++) yield* insert(busy.id, i, old - i * 1000, true)
+      for (let i = 0; i < 5; i++) yield* insert(busy.id, 100 + i, t - i * 1000, true)
+      for (let i = 0; i < 3; i++) yield* insert(quiet.id, i, old - i * 1000, i !== 2)
+      yield* pruneRuns()
+      const count = (id: string) =>
+        sql<{ n: number }>`SELECT count(*)::int AS n FROM automation_runs WHERE automation_id = ${id}`.pipe(
+          Effect.map((r) => r[0]!.n),
+        )
+      // Busy keeps its last 50 (5 recent and the 45 newest old ones); Quiet keeps all 3.
+      expect(yield* count(busy.id)).toBe(KEEP_RUNS.last)
+      expect(yield* count(quiet.id)).toBe(3)
+      const [{ oldest }] = (yield* sql<{ oldest: string }>`
+        SELECT id AS oldest FROM automation_runs WHERE automation_id = ${busy.id} ORDER BY started_at LIMIT 1`) as [
+        { oldest: string },
+      ]
+      expect(oldest).toBe(`ar_${busy.id}_44`)
+    }),
   )
 })

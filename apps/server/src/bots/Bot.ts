@@ -193,8 +193,11 @@ interface WakeInfo {
   readonly postTo: { readonly conversationId: ConversationId; readonly placeRoot: MessageId | null } | null
   /** A follow-up goes on in the T3 thread of the turn that asked. */
   readonly resumeThread: T3ThreadId | null
-  /** outsideCode gate: a webhook started it, so it runs with approval-required. */
-  readonly strict?: boolean
+  /**
+   * Its payload came from someone but the owner (an event, a webhook, a connection): the turn runs at level `user`,
+   * scoped to where it runs, without the owner-only tools, and always asks before running code (approval-required).
+   */
+  readonly thirdParty?: boolean
 }
 
 /** What a wake's anchor and reply chip show. */
@@ -500,8 +503,9 @@ export const BotEntityLayer = Bot.toLayer(
         eff.outcome === "completed" ? eff.text || run.text : [run.text, eff.reason].filter((x) => x).join("\n\n")
       if (eff.outcome !== "completed") {
         if (run.replyId !== null) yield* messages.setBody(run.replyId, text, false)
+        // The computer went away mid-run: not the automation's failure, so it doesn't count toward turning it off.
         return yield* automations.finishRun(runId, {
-          outcome: "failed",
+          outcome: eff.outcome === "interrupted" ? "skipped" : "failed",
           summary: (eff.reason ?? "Stopped.").slice(0, 500),
         })
       }
@@ -548,16 +552,30 @@ export const BotEntityLayer = Bot.toLayer(
       wake: WakeInfo,
     ) {
       const turnId = newId("t") as TurnId
-      const anchor = wake.defer ? null : yield* postAnchor(conversationId, wake.placeRoot, wake)
+      // A run handed back to the scheduler (the server restarted while it waited) keeps the anchor it already posted.
+      const [kept] =
+        wake.defer || wake.runId === null
+          ? []
+          : yield* sql<{ id: string }>`
+              SELECT m.id FROM bot_turns t JOIN messages m ON m.id = t.trigger_message_id
+              WHERE t.automation_run_id = ${wake.runId} AND t.bot_id = ${botId} AND t.conversation_id = ${conversationId}
+                AND m.author_id = ${botId} AND m.ref = 'automation-run' AND m.deleted_at IS NULL
+              ORDER BY t.started_at DESC LIMIT 1`
+      const anchor = wake.defer
+        ? null
+        : kept
+          ? { id: kept.id as MessageId }
+          : yield* postAnchor(conversationId, wake.placeRoot, wake)
       // A deferred turn has no trigger message yet: a placeholder id until its anchor is posted.
       const triggerMessageId = (anchor?.id ?? newId("m")) as MessageId
       const threadRootId = anchor ? (wake.placeRoot ?? anchor.id) : null
       const t = yield* now
+      const level: TurnLevel = wake.thirdParty ? "user" : "owner"
       yield* sql`
         INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, thread_root_id, in_flow, guest, state,
                                level, asker_id, connector_id, runner_person_id, started_at, automation_run_id)
         VALUES (${turnId}, ${botId}, ${conversationId}, ${triggerMessageId}, ${threadRootId}, false, false, 'queued',
-                'owner', ${owner.ownerId}, ${owner.connectorId}, NULL, ${t}, ${wake.runId})`
+                ${level}, ${owner.ownerId}, ${owner.connectorId}, NULL, ${t}, ${wake.runId})`
       queue.push({
         turnId,
         conversationId,
@@ -565,7 +583,7 @@ export const BotEntityLayer = Bot.toLayer(
         threadRootId,
         guest: false,
         replyId: null,
-        level: "owner",
+        level,
         askerId: owner.ownerId,
         connectorId: owner.connectorId,
         runnerPersonId: null,
@@ -673,14 +691,18 @@ export const BotEntityLayer = Bot.toLayer(
       const [conv] = yield* sql<{ kind: string; roomName: string | null }>`
         SELECT c.kind, r.name AS room_name FROM conversations c LEFT JOIN rooms r ON r.conversation_id = c.id
         WHERE c.id = ${run.conversationId}`
-      const [triggerRow] = yield* sql<{ id: string; seq: number; body: string; name: string } & ContentRow>`
+      const [triggerRow] = yield* sql<
+        { id: string; seq: number; body: string; name: string; authorId: string } & ContentRow
+      >`
         SELECT m.id, m.seq, CASE WHEN m.kind = 'bot-html' THEN COALESCE(m.ref, '') ELSE m.body END AS body, COALESCE(a.display_name, oc.name, 'Someone') AS name,
-               m.content, m.poll_closed_at, m.deleted_at
+               m.author_id, m.content, m.poll_closed_at, m.deleted_at
         FROM messages m LEFT JOIN accounts a ON a.id = m.author_id LEFT JOIN outside_contacts oc ON oc.id = m.author_id
         WHERE m.id = ${run.triggerMessageId}`
       // Content messages reach the Bot as their one-line summary, then the caption.
       const trigger = triggerRow && { ...triggerRow, body: (yield* textOf(sql, [triggerRow])).get(triggerRow.id)! }
       const botChat = conv?.kind === "bot-chat"
+      // A turn that answers an outside person never reads internal notes: they are the members' alone.
+      const outsideTurn = isOutsideMember(run.askerId) || isOutsideMember(triggerRow?.authorId ?? "")
       // A guest sends T3 nothing beyond the trigger and its quote: not the thread root, not the room's name.
       const [root] = run.guest
         ? [trigger]
@@ -693,7 +715,8 @@ export const BotEntityLayer = Bot.toLayer(
         context = yield* lines(sql<LineRow>`
           SELECT q.id, COALESCE(a.display_name, oc.name, 'Someone') AS name, q.body, q.content, q.poll_closed_at, q.deleted_at
           FROM messages m JOIN messages q ON q.id = m.reply_to_id LEFT JOIN accounts a ON a.id = q.author_id LEFT JOIN outside_contacts oc ON oc.id = q.author_id
-          WHERE m.id = ${run.triggerMessageId} AND q.deleted_at IS NULL AND q.kind IN ('text', 'bot-reply') AND (q.body <> '' OR q.content IS NOT NULL)`)
+          WHERE m.id = ${run.triggerMessageId} AND q.deleted_at IS NULL AND q.kind IN ('text', 'bot-reply') AND (q.body <> '' OR q.content IS NOT NULL)
+            AND (NOT ${outsideTurn} OR q.visibility <> 'internal')`)
       } else if (!botChat && trigger) {
         const inThread = run.threadRootId !== run.triggerMessageId
         // What the Bot missed: since the message that triggered its previous turn here (in this thread, for a thread).
@@ -708,7 +731,7 @@ export const BotEntityLayer = Bot.toLayer(
           WHERE m.conversation_id = ${run.conversationId} AND m.seq > ${prev?.seq ?? 0} AND m.seq < ${trigger.seq}
             AND (CASE WHEN ${inThread} THEN m.id = ${run.threadRootId} OR m.thread_root_id = ${run.threadRootId}
                       ELSE m.thread_root_id IS NULL OR m.also_sent_to_room END)
-            AND m.deleted_at IS NULL
+            AND m.deleted_at IS NULL AND (NOT ${outsideTurn} OR m.visibility <> 'internal')
             AND m.kind IN ('text', 'bot-reply') AND m.author_id <> ${botId} AND (m.body <> '' OR m.content IS NOT NULL)
           ORDER BY m.seq DESC LIMIT ${CONTEXT_LIMIT}`)
         context = [...rows].reverse()
@@ -739,6 +762,7 @@ export const BotEntityLayer = Bot.toLayer(
             AND (CASE WHEN ${inThread} THEN m.id = ${run.threadRootId} OR m.thread_root_id = ${run.threadRootId}
                       ELSE m.thread_root_id IS NULL OR m.also_sent_to_room END)
             AND m.deleted_at IS NULL AND m.kind IN ('text', 'bot-reply') AND (m.body <> '' OR m.content IS NOT NULL)
+            AND (NOT ${outsideTurn} OR m.visibility <> 'internal')
           ORDER BY m.seq DESC LIMIT ${CONTEXT_LIMIT}`)
         context = [...rows].reverse()
       }
@@ -753,6 +777,7 @@ export const BotEntityLayer = Bot.toLayer(
             WHERE mp.conversation_id = ${run.conversationId} AND mp.member_id IS NULL
               AND mp.thread_root_id IS NOT DISTINCT FROM ${pinFlow}::text
               AND m.deleted_at IS NULL AND m.kind IN ('text', 'bot-reply')
+              AND (NOT ${outsideTurn} OR m.visibility <> 'internal')
             ORDER BY mp.pinned_at DESC, m.id DESC LIMIT ${PIN_LIMIT}`)
       const where = conv?.roomName && !run.guest ? `#${conv.roomName} · ` : ""
       // Bots it may hand work to here; a guest and a bot-chat have none.
@@ -806,6 +831,9 @@ export const BotEntityLayer = Bot.toLayer(
             // A deferred wake turn shows nothing while it works: it may stay silent.
             if (run.wake?.defer) return
             if (run.replyId !== null) return yield* messages.setBody(run.replyId, "", true)
+            // A reply to an internal note is one too: it never goes out through a Connection.
+            const [trig] = yield* sql<{ visibility: string }>`
+              SELECT visibility FROM messages WHERE id = ${run.triggerMessageId}`
             const reply = yield* messages.send({
               conversationId: run.conversationId,
               authorId: botId,
@@ -820,6 +848,7 @@ export const BotEntityLayer = Bot.toLayer(
               streaming: true,
               guest: run.guest,
               askedBy: run.askedBy,
+              ...(trig?.visibility === "internal" ? { visibility: "internal" as const } : {}),
             })
             run.replyId = reply.id
             yield* sql`UPDATE bot_turns SET reply_message_id = ${reply.id} WHERE id = ${run.turnId}`
@@ -874,8 +903,8 @@ export const BotEntityLayer = Bot.toLayer(
                     ...(p.titleSeed ? { titleSeed: p.titleSeed } : {}),
                     text,
                     // A person's own computer: their mode, and no level cap (it is their machine).
-                    // outsideCode gate: a webhook-started wake runs with approval-required too.
-                    runtimeMode: run.wake?.strict ? stricterMode(runtimeMode, "approval-required") : runtimeMode,
+                    // A wake with someone else's payload always asks before it runs code, whatever the gates say.
+                    runtimeMode: run.wake?.thirdParty ? stricterMode(runtimeMode, "approval-required") : runtimeMode,
                     model: runner ? runner.model : p.bot.model,
                     ...(runner && runner.model === null && p.bot.model ? { preferModel: p.bot.model } : {}),
                   }),
@@ -1169,9 +1198,10 @@ export const BotEntityLayer = Bot.toLayer(
       for (const a of yield* approvals.expireForTurn(turn.id as TurnId)) yield* closeApproval(a, "Expired")
       if (turn.replyMessageId)
         yield* messages.setBody(turn.replyMessageId as MessageId, "Interrupted: the server restarted.", false)
+      // A restart isn't the automation's failure: it doesn't count toward turning it off.
       if (turn.automationRunId)
         yield* automations.finishRun(turn.automationRunId as AutomationRunId, {
-          outcome: "failed",
+          outcome: "skipped",
           summary: "Interrupted: the server restarted.",
         })
     }
@@ -1309,9 +1339,9 @@ export const BotEntityLayer = Bot.toLayer(
             }
             const own: TurnLevel =
               asked === "none" ? "user" : asked === "trusted" ? "trusted" : asked === "user" ? "user" : "owner"
-            // Every step runs at the starter's level, never above the one the run started at (a Bot's owner is
-            // still its owner): a guest can't reach the owner's rights through another Bot (SPEC bot-platform §4).
-            const level: TurnLevel = team && own !== "owner" ? minLevel(team.level, own) : own
+            // Every step runs at the lower of the run's level and the starter's own level with this Bot: a `user`
+            // starter can't reach owner level through another Bot, even one they own (SPEC bot-platform §4).
+            const level: TurnLevel = team ? minLevel(team.level, own) : own
             if (level !== "owner") {
               if (bot.paused) return yield* notice(`@${bot.handle} is paused`)
               const t0 = yield* now
@@ -1474,10 +1504,13 @@ export const BotEntityLayer = Bot.toLayer(
               placeRoot,
               postTo,
               resumeThread: null,
-              // An outside person (a `connection` trigger) or a webhook started it: the outsideCode gate.
-              strict:
-                (automation.when._tag === "webhook" || automation.when._tag === "connection") &&
-                gates.outsideCode === "always",
+              // Someone but the owner wrote what it reacts to: an event's message, a webhook body, an outside person.
+              // The owner's own "Run now" is theirs.
+              thirdParty:
+                run.reason !== "Run now" &&
+                (automation.when._tag === "event" ||
+                  automation.when._tag === "webhook" ||
+                  automation.when._tag === "connection"),
             })
           }),
         ).pipe(Effect.orDie, Effect.asVoid),

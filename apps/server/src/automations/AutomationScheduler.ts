@@ -88,6 +88,9 @@ export const checkNoReply = Effect.fn("AutomationScheduler.checkNoReply")(functi
     JOIN rooms r ON r.group_id = a.when_json ->> 'groupId'
                 AND (a.when_json ->> 'roomId' IS NULL OR r.id = a.when_json ->> 'roomId')
     JOIN participants p ON p.conversation_id = r.conversation_id AND p.member_id = a.bot_id
+    -- The Bot's owner must see the room too (participants follow ViewRoom).
+    JOIN bots b ON b.id = a.bot_id
+    JOIN participants po ON po.conversation_id = r.conversation_id AND po.member_id = b.owner_id
     JOIN messages m ON m.conversation_id = r.conversation_id
     WHERE a.enabled AND a.when_json ->> '_tag' = 'event' AND a.when_json ->> 'event' = 'no-reply'
       AND m.thread_root_id IS NULL AND m.deleted_at IS NULL AND m.thread_closed_at IS NULL
@@ -138,12 +141,37 @@ export const makeDispatch = Effect.gen(function* () {
   }).pipe(Effect.orDie, Effect.withSpan("AutomationScheduler.dispatch"))
 })
 
+/** Runs kept: everything from the last 30 days, and at least each automation's last 50. */
+export const KEEP_RUNS = { days: 30, last: 50 }
+const PRUNE_EVERY_MS = 60 * 60_000
+
+/** Deletes ended runs past KEEP_RUNS. Returns how many went. */
+export const pruneRuns = Effect.fn("AutomationScheduler.pruneRuns")(function* () {
+  const sql = yield* SqlClient.SqlClient
+  const t = yield* now
+  const gone = yield* sql`
+    DELETE FROM automation_runs r
+    WHERE r.ended_at IS NOT NULL AND r.started_at < ${t - KEEP_RUNS.days * 86_400_000}
+      AND r.id NOT IN (SELECT x.id FROM automation_runs x WHERE x.automation_id = r.automation_id
+                       ORDER BY x.started_at DESC, x.id DESC LIMIT ${KEEP_RUNS.last})
+    RETURNING r.id`
+  return gone.length
+}, Effect.orDie)
+
+/** When this runner last pruned; once an hour is plenty. */
+let lastPrune = Number.NEGATIVE_INFINITY
+
 /** One round: clock triggers, `no-reply` events, then everything queued (webhooks, Group events, "Run now" too). */
 export const schedulerRound = Effect.gen(function* () {
   const dispatch = yield* makeDispatch
   yield* claimDue()
   yield* checkNoReply()
   yield* dispatch
+  const t = yield* now
+  if (t - lastPrune >= PRUNE_EVERY_MS) {
+    lastPrune = t
+    yield* pruneRuns()
+  }
 })
 
 /**

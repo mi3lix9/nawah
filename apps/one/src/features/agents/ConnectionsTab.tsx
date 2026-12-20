@@ -60,8 +60,8 @@ export const ConnectionsTab = ({ view }: { view: GroupView }) => {
                       {c.name}
                     </span>
                     <span className="truncate text-xs text-[var(--muted)]">
+                      {/* The address is a secret: only the Connection's sheet shows it, behind Show address. */}
                       {`${t(`ag.conn.${c.kind}`)} → #${roomOf(view, c.roomId)}`}
-                      {c.address ? <span dir="ltr">{` · ${c.address}`}</span> : null}
                     </span>
                     {c.lastError ? (
                       <span className="flex items-center gap-1 text-xs text-[var(--danger)]">

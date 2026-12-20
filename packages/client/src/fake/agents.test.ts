@@ -126,6 +126,22 @@ describe("fake agents", () => {
     assert.strictEqual(roomConnections(store, email.roomId).length, 0)
   })
 
+  it("connections.rotateKey: a webhook or email Connection gets a new address; others are refused", () => {
+    const { db, events } = fresh()
+    const email = db.agents.connectionsOf("g_team").find((c) => c.kind === "email")!
+    const rotated = db.agents.rotateConnectionKey(email.id)
+    assert.notStrictEqual(rotated.address, email.address)
+    assert.deepStrictEqual(events.at(-1), { _tag: "ConnectionUpserted", connection: rotated })
+    const web = db.agents.saveConnection("g_team", null, {
+      kind: "web-chat",
+      name: "Site",
+      roomId: email.roomId,
+      enabled: true,
+    })
+    refuses(() => db.agents.rotateConnectionKey(web.id), "Invalid")
+    refuses(() => db.agents.rotateConnectionKey("cn_nope"), "NotFound")
+  })
+
   it("an internal note stays internal; a reply in an outside Thread goes out the same way", () => {
     const { db } = fresh()
     const email = db.agents.connectionsOf("g_team").find((c) => c.kind === "email")!

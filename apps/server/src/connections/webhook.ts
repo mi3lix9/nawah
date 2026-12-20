@@ -2,7 +2,7 @@ import type { ConnectionId } from "@nawah/contracts"
 import { Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
-import { fail, hookConnection, jsonBody, sinceParam } from "./http.ts"
+import { fail, hookConnection, jsonBody, refused, sinceParam } from "./http.ts"
 import { OutsideInbox } from "./OutsideInbox.ts"
 
 /** What a webhook Connection takes: one message from one outside person. */
@@ -35,19 +35,22 @@ const receive = Effect.gen(function* () {
       threadKey: `thread:${body.thread ?? body.from}`,
       externalMessageId: body.id ?? null,
     })
-    .pipe(Effect.option)
-  if (received._tag === "None") return fail(409, "Invalid", "This Connection is off")
+    .pipe(Effect.result)
+  if (received._tag === "Failure") return refused(received.failure, "This Connection is off")
   return HttpServerResponse.jsonUnsafe(
     {
-      messageId: received.value.message.id,
-      threadId: received.value.rootMessageId,
-      contactId: received.value.contactId,
+      messageId: received.success.message.id,
+      threadId: received.success.rootMessageId,
+      contactId: received.success.contactId,
     },
     { status: 202 },
   )
 })
 
-/** `GET /api/hooks/connections/:id/:key/replies?since=`: what went out since then, oldest first, at most 200. */
+/**
+ * `GET /api/hooks/connections/:id/:key/replies?since=`: what went out at or after `since`, oldest first, at most 200.
+ * A reply at exactly `since` comes again (one in the same millisecond is never lost): keep the ids you have seen.
+ */
 const replies = Effect.gen(function* () {
   const c = yield* hookConnection("webhook")
   if (!c) return HttpServerResponse.empty({ status: 404 })
@@ -58,7 +61,7 @@ const replies = Effect.gen(function* () {
            (SELECT substr(ot.thread_key, 8) FROM outside_threads ot
             WHERE ot.root_message_id = m.thread_root_id AND ot.thread_key LIKE 'thread:%' ORDER BY ot.created_at LIMIT 1) AS thread
     FROM outside_deliveries d JOIN messages m ON m.id = d.message_id JOIN outside_contacts oc ON oc.id = d.contact_id
-    WHERE d.connection_id = ${c.id} AND d.delivered_at > ${since} AND m.deleted_at IS NULL
+    WHERE d.connection_id = ${c.id} AND d.delivered_at >= ${since} AND m.deleted_at IS NULL
     ORDER BY d.delivered_at, m.id LIMIT 200`.pipe(Effect.orDie)
   return HttpServerResponse.jsonUnsafe({ replies: rows })
 })
