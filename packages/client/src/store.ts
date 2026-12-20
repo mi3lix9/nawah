@@ -1,4 +1,11 @@
 import {
+  AgentActivity,
+  Automation,
+  AutomationRun,
+  Connection,
+  OutsideContact,
+  RosterEntry,
+  TeamRun,
   Approval,
   ApprovalRule,
   BotActivityItem,
@@ -162,6 +169,25 @@ export const Store = Schema.Struct({
   stories: Schema.NullOr(StoryFeed),
   /** People known only from a Group's member list (`groups.members`): story owners and viewers I share no Chat with. */
   people: Schema.Record(Schema.String, PersonWithStatus),
+  // ---- proactive Bots (specs/bot-platform/SPEC.md); see agents.ts for the appliers ----
+  /** botId → its automations (`automations.list`, then AutomationUpserted/Removed). */
+  automations: Schema.Record(Schema.String, Schema.Array(Automation)),
+  /** automationId → its runs, newest first, as far as loaded (`automations.runs`, then AutomationRunUpserted). */
+  automationRuns: Schema.Record(Schema.String, Schema.Array(AutomationRun)),
+  /** groupId → every automation of its Bots (`automations.inGroup`), for Group settings. */
+  groupAutomations: Schema.Record(Schema.String, Schema.Array(Automation)),
+  /** botId → its activity area (`agents.activity`). */
+  agentActivity: Schema.Record(Schema.String, AgentActivity),
+  /** botId → its notes (`agents.notes`). */
+  agentNotes: Schema.Record(Schema.String, Schema.String),
+  /** botId → the Bots it may ask (`agents.roster`). */
+  rosters: Schema.Record(Schema.String, Schema.Array(RosterEntry)),
+  /** Thread root id → its team run (`teamRuns.get`, then TeamRunUpserted). */
+  teamRuns: Schema.Record(Schema.String, TeamRun),
+  /** groupId → its Connections (`connections.list`, then ConnectionUpserted/Removed). */
+  connections: Schema.Record(Schema.String, Schema.Array(Connection)),
+  /** roomId → outside people who wrote in (`connections.contacts`). */
+  outsideContacts: Schema.Record(Schema.String, Schema.Array(OutsideContact)),
 })
 export type Store = typeof Store.Type
 
@@ -208,6 +234,15 @@ export const emptyStore: Store = {
   feed: {},
   stories: null,
   people: {},
+  automations: {},
+  automationRuns: {},
+  groupAutomations: {},
+  agentActivity: {},
+  agentNotes: {},
+  rosters: {},
+  teamRuns: {},
+  connections: {},
+  outsideContacts: {},
 }
 
 /** Insert or replace by id, keeping seq order. Replacing keeps one copy, so a resend or a stream never duplicates. */
