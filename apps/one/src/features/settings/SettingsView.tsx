@@ -17,6 +17,8 @@ import { ThemePage } from "./ThemePage.tsx"
 import { FoldersPage } from "../folders/FoldersPage.tsx"
 import { FeedSettingsPage } from "../channels/FeedSettings.tsx"
 import { StoriesPage } from "../stories/StoriesPage.tsx"
+import { StatusRulesPage } from "../statusRules/StatusRulesPage.tsx"
+import { PlacesPage } from "../statusRules/PlaceSheets.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 
@@ -32,6 +34,8 @@ const ABOUT: Partial<Record<SettingsPage, AllKey>> = {
   contacts: "contacts.about",
   blocked: "blocked.hint",
   stories: "story.settingsAbout",
+  "status-rules": "rules.about",
+  places: "rules.placesAbout",
 }
 
 export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
@@ -56,9 +60,20 @@ export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
         {web ? (
           <header className="flex items-start gap-2 border-b border-[var(--rule)] pb-5">
             <RowLink
-              href={underSecurity(shown) ? settingsHref("security") : settingsHref()}
-              aria-label={underSecurity(shown) ? t("privacy.title") : t("backToSettings")}
-              className={cn("-ms-2 rounded-md p-2 hover:bg-[var(--hover)]", !underSecurity(shown) && "md:hidden")}
+              href={
+                underSecurity(shown)
+                  ? settingsHref("security")
+                  : shown === "places"
+                    ? settingsHref("status-rules")
+                    : settingsHref()
+              }
+              aria-label={
+                underSecurity(shown) ? t("privacy.title") : shown === "places" ? t("rules.title") : t("backToSettings")
+              }
+              className={cn(
+                "-ms-2 rounded-md p-2 hover:bg-[var(--hover)]",
+                !underSecurity(shown) && shown !== "places" && "md:hidden",
+              )}
             >
               <Icon name="back" size={20} />
             </RowLink>
@@ -72,6 +87,10 @@ export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
         ) : null}
         {shown === "profile" || shown === "status" ? (
           <ProfilePage me={me} />
+        ) : shown === "status-rules" ? (
+          <StatusRulesPage />
+        ) : shown === "places" ? (
+          <PlacesPage />
         ) : shown === "stories" ? (
           <StoriesPage />
         ) : shown === "chat" ? (

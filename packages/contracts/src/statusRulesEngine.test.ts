@@ -56,7 +56,11 @@ const remote = rule("Remote", { _tag: "schedule", days: SUN_THU, start: "09:00",
 const offWork = rule("Off work", { _tag: "schedule", days: [0, 1, 2, 3, 4, 5, 6], start: "17:00", end: "09:00" })
 const hybrid = group([lunch, onSite, remote, offWork])
 
-const input = (now: number, places: Array<[PlaceId, PlaceSignal]> = [], extra: Partial<RulesInput> = {}): RulesInput => ({
+const input = (
+  now: number,
+  places: Array<[PlaceId, PlaceSignal]> = [],
+  extra: Partial<RulesInput> = {},
+): RulesInput => ({
   groups: [hybrid],
   places: new Map(places),
   now,
@@ -147,14 +151,19 @@ describe("status rules engine", () => {
 
   it("an unknown zone falls back to UTC", () => {
     const all = rule("All", { _tag: "schedule", days: [0], start: "00:00", end: "00:00" })
-    assert.strictEqual(winner(input(Date.parse("2026-12-20T12:00:00Z"), [], { groups: [group([all])], timeZone: "Mars/Base" })), all.id)
+    assert.strictEqual(
+      winner(input(Date.parse("2026-12-20T12:00:00Z"), [], { groups: [group([all])], timeZone: "Mars/Base" })),
+      all.id,
+    )
   })
 
   it("a manual status holds until its time, or while the same rule wins", () => {
     const t = at(20, 10)
     const active = { groupId: hybrid.id, ruleId: remote.id, since: at(20, 9) }
     assert.isTrue(manualHolds({ custom: { text: "Meeting" }, heldRule: remote.id }, active, t))
-    assert.isFalse(manualHolds({ custom: { text: "Meeting" }, heldRule: remote.id }, { ...active, ruleId: lunch.id }, t))
+    assert.isFalse(
+      manualHolds({ custom: { text: "Meeting" }, heldRule: remote.id }, { ...active, ruleId: lunch.id }, t),
+    )
     assert.isTrue(manualHolds({ custom: { text: "Meeting", until: t + MIN }, heldRule: null }, active, t))
     assert.isFalse(manualHolds({ custom: { text: "Meeting", until: t }, heldRule: null }, active, t))
     assert.isTrue(manualHolds({ custom: null, heldRule: null }, null, t)) // no rules at all: as before

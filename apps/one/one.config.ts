@@ -14,7 +14,13 @@ export default {
       // The attach sheet: camera, recent photos, location and voice messages.
       imagePicker: { camera: "Take photos to send.", microphone: "Record videos with sound." },
       photoLibrary: { readWrite: "Show your recent photos and videos to send." },
-      location: { whenInUse: "Send your location in a chat." },
+      // Status rules (places): arrive / leave only; the pins never leave the phone.
+      location: {
+        whenInUse: "Send your location in a chat.",
+        alwaysAndWhenInUse:
+          "Change your Nawah status when you arrive at or leave places you choose. Your location never leaves this phone.",
+        background: true,
+      },
       audio: { microphone: "Record voice messages." },
     },
   },
