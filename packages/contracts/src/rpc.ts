@@ -59,6 +59,27 @@ import {
   StatusRuleGroupId,
   StatusRulesState,
 } from "./statusRules.ts"
+import {
+  AgentActivity,
+  AskAccess,
+  Automation,
+  AutomationDraft,
+  AutomationId,
+  AutomationRun,
+  Connection,
+  ConnectionDraft,
+  ConnectionId,
+  Gates,
+  Initiative,
+  MAX_NOTES_LENGTH,
+  MAX_ROLE_LENGTH,
+  MessageVisibility,
+  OutsideContact,
+  RosterEntry,
+  TeamLimits,
+  TeamRun,
+  TeamRunId,
+} from "./agents.ts"
 import { ChatRef, FolderDraft, FolderId, FolderState, Folder, MAX_FOLDERS } from "./folders.ts"
 import {
   Group,
@@ -182,6 +203,84 @@ const rpc = <const Tag extends string, Payload extends Schema.Struct.Fields, Suc
  * one-use ticket (`/rpc?ticket=…` from `POST /api/auth/ws-ticket`), so every
  * handler runs as `CurrentPerson`. Every handler checks membership.
  */
+/** Proactive Bots (specs/bot-platform/SPEC.md), a group of its own so NawahRpcs stays under TypeScript's depth limit. */
+export const AgentRpcs = RpcGroup.make(
+  // proactive Bots (specs/bot-platform/SPEC.md)
+  /** The Bot's settings for proactivity, teams and gates. Owner only; left-out keys stay. */
+  rpc(
+    "agents.updateBot",
+    {
+      botId: BotId,
+      initiative: Schema.optionalKey(Initiative),
+      role: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_ROLE_LENGTH))),
+      askAccess: Schema.optionalKey(AskAccess),
+      gates: Schema.optionalKey(Gates),
+      teamLimits: Schema.optionalKey(TeamLimits),
+    },
+    Bot,
+  ),
+  /** The Bot's long-term notes (its memory), Markdown. Owner only. The Bot reads and writes them with notes_* tools. */
+  rpc("agents.notes", { botId: BotId }, Schema.String),
+  rpc(
+    "agents.setNotes",
+    { botId: BotId, notes: Schema.String.check(Schema.isMaxLength(MAX_NOTES_LENGTH)) },
+    Schema.Void,
+  ),
+  /** A Bot's automations, the owner's and the ones it made itself. Owner only. */
+  rpc("automations.list", { botId: BotId }, Schema.Array(Automation)),
+  /** Creates (`id` null) or replaces one. Owner only. Invalid past MAX_AUTOMATIONS_PER_BOT, or a target the Bot isn't in. */
+  rpc("automations.save", { botId: BotId, id: Schema.NullOr(AutomationId), draft: AutomationDraft }, Automation),
+  rpc("automations.delete", { id: AutomationId }, Schema.Void),
+  /** Fires it now, whatever its trigger (the "Run now" / "Test" button). Owner only. */
+  rpc(
+    "automations.runNow",
+    { id: AutomationId, sample: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4000))) },
+    AutomationRun,
+  ),
+  /** Its runs, newest first, at most 50 a page; `before` is the last `startedAt`. */
+  rpc(
+    "automations.runs",
+    { id: AutomationId, before: Schema.optionalKey(Schema.NullOr(Millis)) },
+    Schema.Array(AutomationRun),
+  ),
+  /** A new secret URL for a webhook trigger; the old one stops working. */
+  rpc("automations.rotateWebhook", { id: AutomationId }, Automation),
+  /** Every automation in a Group's rooms, across Bots, for its admins (Group settings → Automations). */
+  rpc("automations.inGroup", { groupId: GroupId }, Schema.Array(Automation)),
+  /** The Bot's activity area: running, upcoming, recent runs and team runs. Owner only. */
+  rpc("agents.activity", { botId: BotId }, AgentActivity),
+  /** Bots this Bot may hand work to, with their roles (its roster). Owner only. */
+  rpc("agents.roster", { botId: BotId }, Schema.Array(RosterEntry)),
+
+  // team runs
+  /** The run in a Thread, null when none ran there. Members of the conversation. */
+  rpc("teamRuns.get", { conversationId: ConversationId, rootMessageId: MessageId }, Schema.NullOr(TeamRun)),
+  /** Stops every Bot in the run. The starter, any Bot's owner in it, or a room admin. */
+  rpc("teamRuns.stop", { runId: TeamRunId }, TeamRun),
+  /** A run stopped at a limit goes on for another `maxSteps`. The starter only. */
+  rpc("teamRuns.continue", { runId: TeamRunId }, TeamRun),
+
+  // connections and outside people
+  /** A Group's Connections. Members see them without `address`; admins (ManageGroup) get it. */
+  rpc("connections.list", { groupId: GroupId }, Schema.Array(Connection)),
+  /** Creates (`id` null) or changes one. ManageGroup. */
+  rpc("connections.save", { groupId: GroupId, id: Schema.NullOr(ConnectionId), draft: ConnectionDraft }, Connection),
+  rpc("connections.delete", { id: ConnectionId }, Schema.Void),
+  /**
+   * A new key for the Connection's inbound URLs (webhook, email): the old address stops working at once. ManageGroup.
+   * Invalid for kinds without a keyed URL (Telegram, web chat).
+   */
+  rpc("connections.rotateKey", { id: ConnectionId }, Connection),
+  /** Outside people who wrote in through a room's Connections. Members of the room. */
+  rpc("connections.contacts", { roomId: RoomId }, Schema.Array(OutsideContact)),
+  /** Sets who handles a Thread: a Bot, a person (me: "Take over"), or nobody. Members who may send there. */
+  rpc(
+    "threads.setOwner",
+    { conversationId: ConversationId, rootMessageId: MessageId, owner: Schema.NullOr(MemberId) },
+    Message,
+  ),
+)
+
 export class NawahRpcs extends RpcGroup.make(
   // me and people
   rpc("me.get", {}, PersonWithStatus),
@@ -675,6 +774,11 @@ export class NawahRpcs extends RpcGroup.make(
        * body's first link. The preview fills in once the page is fetched (MessageUpserted), at once when it is cached.
        */
       linkPreview: Schema.optionalKey(LinkChoice),
+      /**
+       * "internal": a note only the room's members see, never sent through a Connection. Only in a room with a
+       * Connection, Invalid elsewhere. Absent: "all". Optional for older clients.
+       */
+      visibility: Schema.optionalKey(MessageVisibility),
     },
     Message,
   ),

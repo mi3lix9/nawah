@@ -1,6 +1,8 @@
 // In-memory Nawah server for `?fake=1`. Plain mutable state plus timers that
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
+  BOT_AGENT_DEFAULTS,
+  MESSAGE_AGENT_DEFAULTS,
   CAPABILITY_BOT_RECIPES,
   findLinks,
   type LinkChoice,
@@ -98,6 +100,7 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
 import { FakeChannels } from "./channels.ts"
 import { FakeFolders } from "./folders.ts"
 import { FakeStatusRules } from "./statusRules.ts"
+import { FakeAgents } from "./agents.ts"
 import { FakeRoleBook } from "./roleBook.ts"
 import { FakeStories, refOf } from "./stories.ts"
 
@@ -223,6 +226,8 @@ export class FakeDb {
   readonly roleBook: FakeRoleBook = new FakeRoleBook(this)
   /** My chat folders, pins and muted chats. */
   readonly folders: FakeFolders = new FakeFolders(this)
+  /** Proactive Bots: automations, runs, team runs, Connections, outside people (fake/agents.ts). */
+  readonly agents: FakeAgents = new FakeAgents(this)
   /** My status rules and places; they set my own status (fake/statusRules.ts). */
   readonly statusRules: FakeStatusRules = new FakeStatusRules(this)
   /** Channels, their Group links and my Feed prefs. */
@@ -243,6 +248,7 @@ export class FakeDb {
     this.seed()
     this.channels.seed()
     this.seedFolders()
+    this.agents.seed()
     this.sessions = [
       { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
     ]
@@ -499,6 +505,7 @@ export class FakeDb {
         : []
     })
     const message: Message = {
+      ...MESSAGE_AGENT_DEFAULTS,
       id: id(this.nextId("m")),
       conversationId: id(input.conversationId),
       seq: (list.at(-1)?.seq ?? 0) + 1,
@@ -673,7 +680,7 @@ export class FakeDb {
     return null
   }
 
-  private replace(message: Message) {
+  replace(message: Message) {
     const list = this.messages.get(message.conversationId)!
     const at = list.findIndex((m) => m.id === message.id)
     list[at] = message
@@ -681,7 +688,7 @@ export class FakeDb {
     return this.read(message)
   }
 
-  private publish(message: Message) {
+  publish(message: Message) {
     this.emit({ _tag: "MessageUpserted", message })
     if (message.threadRootId) {
       const root = this.find(message.threadRootId)
@@ -741,6 +748,8 @@ export class FakeDb {
     /** stories.reply and stories.react: the quoted story. */
     story?: StoryRef | null
     linkPreview?: LinkChoice | undefined
+    /** In a Room with a Connection: "internal" is a note for members, never sent out. */
+    visibility?: "all" | "internal" | undefined
   }): Message {
     const first = this.sentByClientId.get(input.clientId)
     if (first) return this.read(first)
@@ -787,6 +796,12 @@ export class FakeDb {
       alsoSentToRoom: input.threadRootId !== null && input.alsoSentToRoom,
     })
     if (input.replyToId) this.replyToIds.set(message.id, input.replyToId)
+    // A reply in an outside person's Thread goes out through its Connection, unless it's an internal note.
+    if (input.visibility === "internal") Object.assign(message, { visibility: "internal" })
+    else if (input.threadRootId) {
+      const via = this.find(input.threadRootId)?.via ?? null
+      if (via) Object.assign(message, { via })
+    }
     // The server fills the preview in later; the fake has it at once.
     if (previewUrl !== null && content === null) Object.assign(message, { linkPreview: fakeLinkPreview(previewUrl) })
     if (post) {
@@ -2257,6 +2272,7 @@ export class FakeDb {
     const project = this.projects.get(connector.id)?.find((p) => p.id === input.t3ProjectId)
     if (!project) throw new FakeError("NotFound", "project")
     const bot: Bot = {
+      ...BOT_AGENT_DEFAULTS,
       id: id(this.nextId("b")),
       ownerId: id(this.meId),
       handle: input.handle,
@@ -2670,6 +2686,7 @@ export class FakeDb {
       project: string,
     ) => {
       const b: Bot = {
+        ...BOT_AGENT_DEFAULTS,
         id: id(`b_${key}`),
         ownerId: id(ownerId),
         handle,

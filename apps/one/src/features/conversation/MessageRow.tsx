@@ -6,6 +6,7 @@ import { RequestNotice, RunnerSetupNotice } from "../bot/access.tsx"
 import {
   canIn,
   isFromBlocked,
+  isInternal,
   isMessagePinned,
   groupMentionHandles,
   rolesOf,
@@ -36,6 +37,8 @@ import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { useRef } from "react"
 import { BotBadge, cn, frosted, Icon } from "../../ui/index.ts"
+import { internalStyle, MessageTags } from "../agents/MessageTags.tsx"
+import { AutomationPill, isAutomationPill } from "../agents/AutomationPill.tsx"
 import { ApprovalCard } from "../bot/message/ApprovalCard.tsx"
 import { PageCard } from "../bot/message/PageCard.tsx"
 import { StepsDetails, WorkingRow } from "../bot/message/Working.tsx"
@@ -282,6 +285,14 @@ export const MessageRow = (p: MessageRowProps) => {
         {m.kind === "bot-request" ? <RequestNotice message={m} /> : <RunnerSetupNotice message={m} />}
       </>
     )
+  // An automation ran here (its reply threads under it), or ran and stayed quiet.
+  if (isAutomationPill(m))
+    return (
+      <>
+        {unread}
+        <AutomationPill m={m} />
+      </>
+    )
   // A Group notice: a pill, or nothing for a kind this app doesn't know yet.
   if (m.kind === "system" && m.ref === GROUP_EVENT_REF) {
     const event = groupEventOf(m)
@@ -357,8 +368,15 @@ export const MessageRow = (p: MessageRowProps) => {
     const card = m.linkPreview && !m.content ? <LinkCard preview={m.linkPreview} mine={mine} /> : null
     // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
     return (
-      <div data-bubble="" dir="auto" className={cn(bubbleClass(mine, last), m.streaming && "caret")}>
+      <div
+        data-bubble=""
+        data-internal={isInternal(m) ? "" : undefined}
+        dir="auto"
+        className={cn(bubbleClass(mine, last), m.streaming && "caret")}
+        style={isInternal(m) ? internalStyle : undefined}
+      >
         {named && !grouped ? <SenderLine m={m} who={who} store={store} act={act} /> : null}
+        <MessageTags m={m} store={store} />
         {m.forwardedFrom ? <ForwardedFrom who={whoOf(dir, m.forwardedFrom)} act={act} /> : null}
         {m.alsoSentToRoom && m.threadRootId && !inThread ? (
           <ThreadQuote rootId={m.threadRootId} store={store} act={act} />

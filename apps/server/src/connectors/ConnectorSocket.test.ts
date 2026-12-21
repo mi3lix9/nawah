@@ -4,7 +4,7 @@ import { Effect, Exit, Fiber, Layer, Stream } from "effect"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import * as Socket from "effect/socket/Socket"
 import { expect } from "vitest"
-import { as, botStatus, everything, turnStates, until, waitFor } from "../../test/bots.ts"
+import { as, botStatus, everything, promptBody, turnStates, until, waitFor } from "../../test/bots.ts"
 import { Server, baseUrl } from "../../test/httpServer.ts"
 import { person, send } from "../../test/support.ts"
 import { post, wsTicket } from "../../scripts/client.ts"
@@ -170,7 +170,11 @@ it.layer(Server, { timeout: 120_000 })("connector socket and claim route", (it) 
       )
       const start = seen.find((c) => c._tag === "StartTurn")!
       if (start._tag !== "StartTurn") return
-      expect(start).toMatchObject({ text: "ann: ping", t3ThreadId: null, projectId: "proj-1" })
+      expect({ ...start, text: promptBody(start.text) }).toMatchObject({
+        text: "ann: ping",
+        t3ThreadId: null,
+        projectId: "proj-1",
+      })
       yield* client["connector.turnEvent"]({ event: { _tag: "Text", turnId: start.turnId, text: "po" } })
       yield* client["connector.turnEvent"]({ event: { _tag: "Completed", turnId: start.turnId, text: "pong" } })
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")

@@ -1,6 +1,15 @@
 // `?fake=1`: every NawahRpcs handler over the in-memory FakeDb, served to the
 // app through RpcTest, so the app uses the same typed client as with a server.
-import { Conflict, Forbidden, Invalid, NawahRpcs, NotFound, type LiveEvent, type Media } from "@nawah/contracts"
+import {
+  AgentRpcs,
+  Conflict,
+  Forbidden,
+  Invalid,
+  NawahRpcs,
+  NotFound,
+  type LiveEvent,
+  type Media,
+} from "@nawah/contracts"
 import { Effect, Layer, Queue, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
 import { type Call, NawahClient, type NawahClientShape } from "../NawahClient.ts"
@@ -334,6 +343,34 @@ export const fakeHandlers = (db: FakeDb) =>
     }),
   )
 
+/** AgentRpcs (specs/bot-platform/SPEC.md) over the same FakeDb: fake/agents.ts. */
+export const fakeAgentHandlers = (db: FakeDb) =>
+  AgentRpcs.toLayer(
+    AgentRpcs.of({
+      "agents.updateBot": ({ botId, ...patch }) => run(() => db.agents.updateBot(botId, patch)),
+      "agents.notes": ({ botId }) => run(() => db.agents.getNotes(botId)),
+      "agents.setNotes": ({ botId, notes }) => run(() => db.agents.setNotes(botId, notes)),
+      "automations.list": ({ botId }) => run(() => db.agents.list(botId)),
+      "automations.save": ({ botId, id, draft }) => run(() => db.agents.save(botId, id, draft)),
+      "automations.delete": ({ id }) => run(() => db.agents.remove(id)),
+      "automations.runNow": ({ id, sample }) => run(() => db.agents.runNow(id, sample)),
+      "automations.runs": ({ id, before }) => run(() => db.agents.runsOf(id, before ?? null)),
+      "automations.rotateWebhook": ({ id }) => run(() => db.agents.rotate(id)),
+      "automations.inGroup": ({ groupId }) => run(() => db.agents.inGroup(groupId)),
+      "agents.activity": ({ botId }) => run(() => db.agents.activity(botId)),
+      "agents.roster": ({ botId }) => run(() => db.agents.roster(botId)),
+      "teamRuns.get": ({ rootMessageId }) => run(() => db.agents.teamRun(rootMessageId)),
+      "teamRuns.stop": ({ runId }) => run(() => db.agents.stop(runId)),
+      "teamRuns.continue": ({ runId }) => run(() => db.agents.continueRun(runId)),
+      "connections.list": ({ groupId }) => run(() => db.agents.connectionsOf(groupId)),
+      "connections.save": ({ groupId, id, draft }) => run(() => db.agents.saveConnection(groupId, id, draft)),
+      "connections.delete": ({ id }) => run(() => db.agents.removeConnection(id)),
+      "connections.rotateKey": ({ id }) => run(() => db.agents.rotateConnectionKey(id)),
+      "connections.contacts": ({ roomId }) => run(() => db.agents.contactsIn(roomId)),
+      "threads.setOwner": ({ rootMessageId, owner }) => run(() => db.agents.setOwner(rootMessageId, owner)),
+    }),
+  )
+
 export { FakeDb }
 
 /** The fake as a NawahClient. Signed in as Ali; sign-in accepts any password. */
@@ -341,7 +378,9 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
   Layer.effect(
     NawahClient,
     Effect.gen(function* () {
-      const client = yield* RpcTest.makeClient(NawahRpcs, { flatten: true }).pipe(Effect.provide(fakeHandlers(db)))
+      const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs), { flatten: true }).pipe(
+        Effect.provide(Layer.mergeAll(fakeHandlers(db), fakeAgentHandlers(db))),
+      )
       let signedIn = true
       const timer = setInterval(() => db.tickPresence(), 9000)
       // Time rules fire on their own, like the server's Presence timer.

@@ -12,6 +12,9 @@ import { BotRunFields, ReplyWhenField, runSetting } from "../new/BotFields.tsx"
 import { loadMePage } from "../settings/data.ts"
 import { photoKey, pickPhoto, putPhoto } from "../settings/photo.ts"
 import { BotAvatar } from "../shell/avatars.tsx"
+import { AutomationsTab } from "../agents/AutomationsTab.tsx"
+import { NotesTab } from "../agents/NotesTab.tsx"
+import { TeamTab } from "../agents/TeamTab.tsx"
 import { AccessTab, ActivityTab, type BotTab, BotTabs, RecipeTab } from "./access.tsx"
 
 /** A tiny drawing of each mode: a list of threads, or one run of bubbles. */
@@ -275,9 +278,9 @@ const Body = ({ botId }: { botId: string }) => {
 }
 
 /** Bot settings' tabs around General (`Body`): Recipe, Access, Activity. */
-const Tabbed = ({ botId }: { botId: string }) => {
+const Tabbed = ({ botId, initial }: { botId: string; initial: BotTab | undefined }) => {
   const { store } = useSessionState()
-  const [tab, setTab] = useState<BotTab>("general")
+  const [tab, setTab] = useState<BotTab>(initial ?? "general")
   const bot = store.bots.find((b) => b.bot.id === botId)?.bot
   const close = () => openSheet(null)
   return (
@@ -289,6 +292,12 @@ const Tabbed = ({ botId }: { botId: string }) => {
         <RecipeTab bot={bot} close={close} />
       ) : tab === "access" ? (
         <AccessTab bot={bot} close={close} />
+      ) : tab === "automations" ? (
+        <AutomationsTab bot={bot} />
+      ) : tab === "team" ? (
+        <TeamTab bot={bot} />
+      ) : tab === "notes" ? (
+        <NotesTab bot={bot} />
       ) : (
         <ActivityTab bot={bot} close={close} />
       )}
@@ -299,5 +308,5 @@ const Tabbed = ({ botId }: { botId: string }) => {
 /** Sheet `BotSettings`'s body; it reads `ui.sheet`. */
 export const BotSettingsSheet = () => {
   const s = useUi((u) => u.sheet)
-  return s?._tag === "BotSettings" ? <Tabbed key={s.botId} botId={s.botId} /> : null
+  return s?._tag === "BotSettings" ? <Tabbed key={s.botId} botId={s.botId} initial={s.tab} /> : null
 }

@@ -1,4 +1,5 @@
-import { quoteSkillMentions } from "@nawah/contracts"
+import { quoteSkillMentions, type Gates, type RosterEntry } from "@nawah/contracts"
+import { rosterBlock } from "../teams/roster.ts"
 
 export interface Line {
   readonly name: string
@@ -45,13 +46,47 @@ export const buildPrompt = (input: {
   readonly trigger: Line
   /** The flow's shared pins, newest first: standing context sent with every turn. */
   readonly pins?: ReadonlyArray<Line>
+  /** Bots it may hand work to here (its roster), with the team rule; none in a bot-chat or as a guest. */
+  readonly roster?: ReadonlyArray<RosterEntry>
 }): string => {
   const body =
     (input.botChat && input.carryContext !== true) || input.context.length === 0
       ? line(input.trigger)
       : `${input.context.map(contextLine).join("\n")}\n\n${line(input.trigger)}`
-  const pins = pinnedBlock(input.pins ?? [])
-  return pins === "" ? body : `${pins}\n\n${body}`
+  const blocks = [rosterBlock(input.roster ?? []), pinnedBlock(input.pins ?? []), body]
+  return blocks.filter((b) => b !== "").join("\n\n")
 }
 
 export const CONTEXT_LIMIT = 20
+
+/** The kinds of action a gate covers, as the prompt names them. */
+const GATE_WORDS: Record<keyof Gates, string> = {
+  sendOutside: "replying to an outside person (your reply leaves Nawah through a Connection)",
+  outsideCode: "running code or editing files for an outside person or a webhook",
+  promise: "promising a date, a price or a feature",
+  spend: "spending money",
+  proactivePost: "posting in a Group room without being asked",
+}
+/** Gates at `always` the Bot itself must ask for; the server holds the others (a draft, approval-required, a held post). */
+const ASK_ALWAYS: ReadonlyArray<keyof Gates> = ["promise", "spend"]
+
+/**
+ * Which kinds of action need the owner's say first (specs/bot-platform/SPEC.md §5), as sentences for every turn's
+ * prompt, or "" for none: `always` for promise and spend, and every gate at `unsure`.
+ */
+export const gatesLine = (gates: Gates): string => {
+  const kinds = Object.keys(GATE_WORDS) as Array<keyof Gates>
+  const always = ASK_ALWAYS.filter((k) => gates[k] === "always").map((k) => GATE_WORDS[k])
+  const unsure = kinds.filter((k) => gates[k] === "unsure").map((k) => GATE_WORDS[k])
+  const out: Array<string> = []
+  if (always.length > 0) out.push(`Always ask your owner with approvals_request before ${always.join(" or ")}.`)
+  if (unsure.length > 0)
+    out.push(`Ask your owner first with approvals_request when you aren't sure about ${unsure.join(", or ")}.`)
+  return out.join(" ")
+}
+
+/** A turn's prompt with the gates line at the end (unchanged when no gate asks anything). */
+export const withGates = (text: string, gates: Gates): string => {
+  const line = gatesLine(gates)
+  return line === "" ? text : `${text}\n\n${line}`
+}

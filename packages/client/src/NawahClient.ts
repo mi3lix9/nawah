@@ -1,9 +1,10 @@
 import { tClient } from "./messages.ts"
-import type { ApiError, LiveEvent, Media, MediaId, MediaUpload, NawahRpcs, Person } from "@nawah/contracts"
+import type { AgentRpcs, ApiError, LiveEvent, Media, MediaId, MediaUpload, NawahRpcs, Person } from "@nawah/contracts"
 import { Context, Effect, Schema, Stream } from "effect"
 import type { Rpc, RpcGroup } from "effect/rpc"
 
-type Rpcs = RpcGroup.Rpcs<typeof NawahRpcs>
+/** NawahRpcs and AgentRpcs are two groups (one would pass TypeScript's depth limit) served on one socket. */
+type Rpcs = RpcGroup.Rpcs<typeof NawahRpcs> | RpcGroup.Rpcs<typeof AgentRpcs>
 /** Every request-response RPC; `events.subscribe` goes through `live`. */
 export type ApiTag = Exclude<Rpcs["_tag"], "events.subscribe">
 type ByTag<T extends ApiTag> = Rpc.ExtractTag<Rpcs, T>

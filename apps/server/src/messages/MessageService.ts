@@ -12,13 +12,16 @@ import {
   RateLimited,
   RECEIPT_TIMES_MS,
   type BotId,
+  type ConnectionKind,
   GROUP_EVENT_REF,
   type ConversationId,
+  type PermissionSet,
   type MemberId,
   type Mention,
   type Message,
   type MessageId,
   type MessageReceipt,
+  type MessageVisibility,
   type NewContent,
   type NewPost,
   type PersonId,
@@ -101,6 +104,17 @@ export interface SendInput {
   readonly story?: { readonly storyId: string; readonly reaction: string | null } | null
   /** The link to preview; absent previews the body's first link, null none. */
   readonly linkPreview?: LinkChoice
+  /** Internal, set only by the Bot entity: the Bot whose @mention woke this reply (a team handoff). */
+  readonly askedBy?: BotId | null
+  /** "internal": a note for the room's members, never sent through a Connection. Only in a room with one. */
+  readonly visibility?: MessageVisibility
+  /** The Connection kind an outside message came in through. */
+  readonly via?: ConnectionKind | null
+  /**
+   * Internal, set only by `OutsideInbox`: the author is an outside person (`x_…`) writing through a Connection. They
+   * aren't a participant and have no roles: the Connection is what lets them in.
+   */
+  readonly outside?: boolean
 }
 
 export class MessageService extends Context.Service<
@@ -176,6 +190,8 @@ export class MessageService extends Context.Service<
     setBody(messageId: MessageId, body: string, streaming: boolean): Effect.Effect<void>
     /** Takes a message's link preview away for good (its author only). */
     removeLinkPreview(actor: PersonId, messageId: MessageId): Effect.Effect<Message, NotFound | Forbidden | Invalid>
+    /** Tells the conversation a message changed after a direct write (its owner, its `via`); answers it as stored. */
+    republish(messageId: MessageId): Effect.Effect<Message, NotFound>
   }
 >()("@nawah/server/messages/MessageService") {
   static readonly layer = Layer.effect(
@@ -492,7 +508,8 @@ export class MessageService extends Context.Service<
       })
 
       const send = Effect.fn("MessageService.send")(function* (input: SendInput) {
-        const ctx = input.guest ? null : yield* conversations.require(input.conversationId, input.authorId)
+        const ctx =
+          input.guest || input.outside ? null : yield* conversations.require(input.conversationId, input.authorId)
         const inChannel = ctx?.conversation.kind === "channel"
         if (!inChannel && input.topicId != null)
           return yield* new Invalid({ message: "Only a channel post has a topic" })
@@ -516,13 +533,33 @@ export class MessageService extends Context.Service<
         )
           return yield* new Forbidden({ message: "You can't message this person" })
 
+        const visibility = input.visibility ?? "all"
+        if (visibility === "internal") {
+          // An internal note only means something where something could go out.
+          const [hasConnection] = input.outside
+            ? []
+            : yield* sql`
+                SELECT 1 FROM connections c JOIN rooms r ON r.id = c.room_id
+                WHERE r.conversation_id = ${input.conversationId} LIMIT 1`.pipe(Effect.orDie)
+          if (!hasConnection)
+            return yield* new Invalid({ message: "Internal notes are only for rooms with a Connection" })
+        }
+
         // A resend of a message already stored is not a new message: it doesn't count against the rate.
         if (input.clientId !== null) {
           const dup = yield* findDup(input.conversationId, input.authorId, input.clientId)
           if (dup) return dup
         }
         // A forum room's root message is a Post. Checked after the resend lookup: a resend returns the first Post even if its tags are gone.
-        const post = yield* resolvePost(input, ctx?.conversation.roomId ?? null, isPerson)
+        // An outside person has no membership to read the room from: it is the conversation's.
+        const roomId = ctx
+          ? ctx.conversation.roomId
+          : input.outside
+            ? ((yield* sql<{ id: string }>`SELECT id FROM rooms WHERE conversation_id = ${input.conversationId}`.pipe(
+                Effect.orDie,
+              ))[0]?.id ?? null)
+            : null
+        const post = yield* resolvePost(input, roomId, isPerson)
         const linkUrl = yield* chooseLink(input)
         // Before resolving content: a refused send must not make remote fetches.
         if (isPerson && !input.forwarded) yield* checkRate(`${input.conversationId}:${input.authorId}`)
@@ -618,14 +655,14 @@ export class MessageService extends Context.Service<
               const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, forwarded_name, decider_id, mentions,
                                       bot_turn_id, ref, streaming, client_id, created_at, content, thread_title, thread_title_by, tags, last_reply_at, story_id, story_reaction,
-                                      link_url, link_preview_off)
+                                      link_url, link_preview_off, asked_by, visibility, via)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
                         ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${input.forwardedName ?? null}, ${input.deciderId ?? null}, ${JSON.stringify(mentions)}::jsonb,
                         ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t},
                         ${rich === null ? null : JSON.stringify(rich.stored)}::jsonb,
                         ${post?.title ?? null}, ${post ? "member" : null}, ${post?.tagIds ?? channelTags}::text[], ${post ? t : null},
                         ${input.story?.storyId ?? null}, ${input.story?.reaction ?? null},
-                        ${linkUrl}, ${input.linkPreview === null})
+                        ${linkUrl}, ${input.linkPreview === null}, ${input.askedBy ?? null}, ${visibility}, ${input.via ?? null})
                 ON CONFLICT DO NOTHING RETURNING id`
               // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
               if (inserted.length === 0) return yield* Effect.fail("duplicate" as const)
@@ -1227,11 +1264,27 @@ export class MessageService extends Context.Service<
         // A deleted message stays blank, and nothing is published for a write that changed nothing.
         // A finished Bot reply previews its first link.
         const finalLink = streaming ? null : (findLinks(body)[0] ?? null)
-        const changed = yield* sql<{ authorId: string; linkUrl: string | null }>`
+        const changed = yield* sql<{ authorId: string; linkUrl: string | null; kind: string; conversationId: string }>`
           UPDATE messages SET body = ${body}, streaming = ${streaming},
             link_url = CASE WHEN kind = 'bot-reply' AND NOT link_preview_off THEN ${finalLink} ELSE link_url END
-          WHERE id = ${messageId} AND deleted_at IS NULL RETURNING author_id, link_url`
+          WHERE id = ${messageId} AND deleted_at IS NULL RETURNING author_id, link_url, kind, conversation_id`
         if (changed.length === 0) return
+        // A finished Bot reply mentions who it names (a team handoff reads these), as a sent message would.
+        const done = changed[0]!
+        if (!streaming && done.kind === "bot-reply") {
+          const [conv] = yield* sql<{ roomId: string | null }>`
+            SELECT r.id AS room_id FROM conversations c LEFT JOIN rooms r ON r.conversation_id = c.id WHERE c.id = ${done.conversationId}`
+          const perms = yield* roomPermissions(conv?.roomId ?? null, done.authorId, "bot-reply").pipe(
+            Effect.orElseSucceed(() => [] as PermissionSet),
+          )
+          const mentions = yield* resolveMentions(
+            done.conversationId as ConversationId,
+            done.authorId,
+            body,
+            perms === null || perms.includes("UseBots"),
+          )
+          yield* sql`UPDATE messages SET mentions = ${JSON.stringify(mentions)}::jsonb WHERE id = ${messageId}`
+        }
         // A Bot reply starts empty: its Inbox item shows the text it ended with.
         yield* sql`UPDATE inbox_items SET preview = ${body.slice(0, 140)} WHERE message_id = ${messageId}`
         const message = yield* view(messageId)
@@ -1255,6 +1308,11 @@ export class MessageService extends Context.Service<
 
       return MessageService.of({
         send,
+        republish: (messageId: MessageId) =>
+          view(messageId).pipe(
+            Effect.tap((m) => publishMessage(m.conversationId, m)),
+            Effect.catchTag("SqlError", Effect.die),
+          ),
         forward,
         edit,
         vote,

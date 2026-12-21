@@ -17,6 +17,7 @@ import { loadOlder, useOpenConversation } from "./load.ts"
 import { messageRows, useTailRows } from "./MessageList.tsx"
 import { NativeHeader } from "./NativeHeader.tsx"
 import { PinCapsule } from "./pins/Pins.tsx"
+import { NextCapsule } from "../agents/NextCapsule.tsx"
 import { Scroller } from "./Scroller.tsx"
 import { SelectBar, useSelected } from "./select.tsx"
 import { BackPill } from "./topbar.tsx"
@@ -119,6 +120,7 @@ export const ConversationPane = ({ conversationId }: { conversationId: string })
         {ownTopBar || selected ? null : <PinCapsule conversationId={conversationId} threadRootId={null} standalone />}
         {bot ? <NeedsYouStrip bot={bot} /> : null}
         {bot ? <BotChatRunner bot={bot.bot} /> : null}
+        {bot ? <NextCapsule bot={bot.bot} /> : null}
         <Scroller
           glass
           keepScrollOn={selected !== null}

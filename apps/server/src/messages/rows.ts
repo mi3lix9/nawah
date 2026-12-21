@@ -1,6 +1,8 @@
+import { MESSAGE_AGENT_DEFAULTS } from "@nawah/contracts"
 import {
   GROUP_EVENT_REF,
   REPLY_EXCERPT,
+  type BotId,
   type ConversationId,
   type MemberId,
   type Mention,
@@ -50,10 +52,15 @@ export interface MessageRow {
   readonly storyId: string | null
   readonly storyReaction: string | null
   readonly linkUrl: string | null
+  readonly askedBy: string | null
+  readonly visibility: string
+  readonly via: string | null
+  readonly threadOwner: string | null
+  readonly automation: Message["automation"]
 }
 
 export const MESSAGE_COLUMNS =
-  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.tags, (SELECT cc.channel_id FROM conversations cc WHERE cc.id = m.conversation_id) AS channel_id, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at, m.story_id, m.story_reaction, m.link_url"
+  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.tags, (SELECT cc.channel_id FROM conversations cc WHERE cc.id = m.conversation_id) AS channel_id, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at, m.story_id, m.story_reaction, m.link_url, m.asked_by, m.visibility, m.via, m.thread_owner, m.automation"
 
 /** In the stored body of a Group removal whose remover only admins see (GroupNotices). */
 export const ACTOR_FOR_ADMINS = '"actorFor":"admins"'
@@ -145,6 +152,12 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       )}`)
       pins.set(p.messageId, p)
     const wired = rows.map((r): Message => ({
+      ...MESSAGE_AGENT_DEFAULTS,
+      askedBy: r.askedBy as BotId | null,
+      visibility: r.visibility as Message["visibility"],
+      via: r.via as Message["via"],
+      threadOwner: r.threadOwner as MemberId | null,
+      automation: r.automation ?? null,
       id: r.id as MessageId,
       conversationId: r.conversationId as ConversationId,
       seq: r.seq,

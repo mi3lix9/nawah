@@ -22,6 +22,7 @@ import {
   turnStates,
   until,
   waitFor,
+  promptBody,
 } from "../../test/bots.ts"
 import { flush, listen, person, send, TestApp } from "../../test/support.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
@@ -459,7 +460,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot runners", (it) => {
       expect(onBen.t3ThreadId).toBeNull()
       expect(onBen.text).toContain("start here")
       expect(onBen.text).toContain("owner answer")
-      expect(onBen.text.endsWith(`ben: @${w.bot.handle} and now me`)).toBe(true)
+      expect(promptBody(onBen.text).endsWith(`ben: @${w.bot.handle} and now me`)).toBe(true)
       yield* waitFor(
         sql<{ t3ThreadId: string | null }>`SELECT t3_thread_id FROM bot_turns WHERE runner_person_id IS NOT NULL`,
         (r) => r[0]?.t3ThreadId != null,

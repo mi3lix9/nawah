@@ -1,4 +1,12 @@
 import type { HomeRow, LiveEvent, Message, Person, ThreadSummary } from "@nawah/contracts"
+import {
+  removeAutomation,
+  removeConnection,
+  upsertAutomation,
+  upsertConnection,
+  upsertRun,
+  upsertTeamRun,
+} from "./agents.ts"
 import { applyFeedPost, applyFeedPrefs, markChannelRead, removeChannel, upsertChannel } from "./channels.ts"
 import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
 import { refreshPinned } from "./pins.ts"
@@ -467,6 +475,18 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return store.inbox.some((i) => i.id === event.item.id) ? store : { ...store, inbox: [event.item, ...store.inbox] }
     case "FoldersChanged":
       return { ...store, folders: event.state }
+    case "AutomationUpserted":
+      return upsertAutomation(store, event.automation)
+    case "AutomationRemoved":
+      return removeAutomation(store, event.id, event.botId)
+    case "AutomationRunUpserted":
+      return upsertRun(store, event.run)
+    case "TeamRunUpserted":
+      return upsertTeamRun(store, event.run)
+    case "ConnectionUpserted":
+      return upsertConnection(store, event.connection)
+    case "ConnectionRemoved":
+      return removeConnection(store, event.id, event.groupId)
     case "StatusRulesChanged":
       return { ...store, statusRules: event.state }
     case "ChannelUpserted":

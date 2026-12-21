@@ -2,6 +2,7 @@
 // live Markdown editor, the mention picker, the emoji panel, the format menu, the expanded editor, reply and
 // New-thread strips, "Also send to room", typing and sending. The editor itself is ./composer/LiveEditor
 // (contenteditable on the web, a textarea on native).
+import { VisibilityStrip } from "../agents/VisibilityStrip.tsx"
 import {
   applyFormat,
   channelOfConversation,
@@ -215,6 +216,7 @@ const Strips = ({ draftKey, store, dir }: { draftKey: string; store: Store; dir:
           onClose={() => setUi({ startingThread: null })}
         />
       ) : null}
+      <VisibilityStrip draftKey={draftKey} store={store} />
       <LinkStrip draftKey={draftKey} />
       {replyId ? (
         <Strip

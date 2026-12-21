@@ -179,7 +179,7 @@ const inputSchemaOf = (tag: BotEndpoint): unknown => {
   return Object.keys(defs).length === 0 ? schema : { ...schema, $defs: defs }
 }
 
-const faceSchema = (args: Schema.Top): unknown => {
+export const faceSchema = (args: Schema.Top): unknown => {
   const doc = Schema.toJsonSchemaDocument(args)
   const defs = doc.definitions as Record<string, unknown>
   const schema = doc.schema as Record<string, unknown>
@@ -204,7 +204,7 @@ export type ToolOutcome =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly error: string }
 
-const describe = (e: unknown): string => {
+export const describe = (e: unknown): string => {
   if (typeof e === "object" && e !== null) {
     const o = e as { _tag?: unknown; message?: unknown; what?: unknown; id?: unknown }
     if (typeof o.message === "string" && o.message.length > 0)

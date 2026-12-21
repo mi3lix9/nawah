@@ -24,6 +24,7 @@ import {
   turnStates,
   until,
   waitFor,
+  promptBody,
 } from "../../test/bots.ts"
 import { flush, listen, person, send, TestApp } from "../../test/support.ts"
 import { GroupService } from "../groups/GroupService.ts"
@@ -198,7 +199,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
       )
       const start = fake.starts()[0]!
       // First turn: no T3 thread yet; the prompt is the person's message prefixed with their name.
-      expect(start).toMatchObject({
+      expect({ ...start, text: promptBody(start.text) }).toMatchObject({
         t3ThreadId: null,
         text: "ann: hello there",
         projectId: "proj-1",
@@ -343,7 +344,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         () => fake.starts().length,
         (n) => n === 1,
       )
-      expect(fake.starts()[0]!.text).toBe("ann: first")
+      expect(promptBody(fake.starts()[0]!.text)).toBe("ann: first")
       expect(yield* botStatus(bot.id)).toEqual({ state: "working", detail: "2 waiting" })
       // Nothing else starts while the first runs.
       yield* settle(bot.id)
@@ -354,14 +355,14 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         () => fake.starts().length,
         (n) => n === 2,
       )
-      expect(fake.starts()[1]!.text).toBe("ann: second")
+      expect(promptBody(fake.starts()[1]!.text)).toBe("ann: second")
       expect((yield* botStatus(bot.id)).detail).toBe("1 waiting")
       yield* fake.emit(bot.id, done("b"))
       yield* until(
         () => fake.starts().length,
         (n) => n === 3,
       )
-      expect(fake.starts()[2]!.text).toBe("ann: third")
+      expect(promptBody(fake.starts()[2]!.text)).toBe("ann: third")
       yield* fake.emit(bot.id, done("c"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed,completed,completed")
       expect(yield* botStatus(bot.id)).toEqual({ state: "idle", detail: null })
@@ -382,7 +383,9 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         () => fake.starts().length,
         (n) => n === 1,
       )
-      expect(fake.starts()[0]!.text).toBe(`ben: deploy failed\nann: looking\n\nben: @${bot.handle} what happened?`)
+      expect(promptBody(fake.starts()[0]!.text)).toBe(
+        `ben: deploy failed\nann: looking\n\nben: @${bot.handle} what happened?`,
+      )
       expect(fake.starts()[0]!.title).toBe(`Nawah · #general · @${bot.handle} what happened?`)
       yield* fake.emit(bot.id, done("a deploy failed"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
@@ -404,7 +407,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         () => fake.starts().length,
         (n) => n === 2,
       )
-      expect(fake.starts()[1]!.text).toBe(`ben: and now?\n\nann: @${bot.handle} summary`)
+      expect(promptBody(fake.starts()[1]!.text)).toBe(`ben: and now?\n\nann: @${bot.handle} summary`)
       // A new top-level mention is a new Nawah thread, so a new T3 thread.
       expect(fake.starts()[1]!.t3ThreadId).toBeNull()
     }),
@@ -454,7 +457,9 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         () => fake.starts().length,
         (n) => n === 1,
       )
-      expect(fake.starts()[0]!.text).toBe(`ben: 📍 Location\nann: 📊 Lunch?\n\nben: 👤 Zed @${bot.handle} thoughts?`)
+      expect(promptBody(fake.starts()[0]!.text)).toBe(
+        `ben: 📍 Location\nann: 📊 Lunch?\n\nben: 👤 Zed @${bot.handle} thoughts?`,
+      )
     }),
   )
 
@@ -538,7 +543,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         () => fake.starts().length,
         (n) => n === 1,
       )
-      expect(fake.starts()[0]).toMatchObject({
+      expect({ ...fake.starts()[0]!, text: promptBody(fake.starts()[0]!.text) }).toMatchObject({
         text: `ben: deploy failed\nann: looking\n\nben: @${bot.handle} why?`,
         title: "Nawah · #general · deploy failed",
         t3ThreadId: null,
@@ -553,7 +558,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         (n) => n === 2,
       )
       // Only the thread since the previous trigger there; not the Bot's own reply.
-      expect(fake.starts()[1]!.text).toBe(`ann: fixing it\n\nben: @${bot.handle} thanks, redeploy?`)
+      expect(promptBody(fake.starts()[1]!.text)).toBe(`ann: fixing it\n\nben: @${bot.handle} thanks, redeploy?`)
       expect(fake.starts()[1]!.t3ThreadId).toBe("t3-thread-1")
     }),
   )
@@ -821,14 +826,14 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         () => back.starts().length,
         (n) => n === 1,
       )
-      expect(back.starts()[0]!.text).toBe("ann: are you there?")
+      expect(promptBody(back.starts()[0]!.text)).toBe("ann: are you there?")
       expect((yield* botStatus(bot.id)).state).toBe("working")
       yield* back.emit(bot.id, done("yes"))
       yield* until(
         () => back.starts().length,
         (n) => n === 2,
       )
-      expect(back.starts()[1]!.text).toBe("ann: hello?")
+      expect(promptBody(back.starts()[1]!.text)).toBe("ann: hello?")
       yield* back.emit(bot.id, done("still yes"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed,completed")
       expect(yield* botStatus(bot.id)).toEqual({ state: "idle", detail: null })
@@ -887,7 +892,11 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         () => back.starts().length,
         (n) => n === 1,
       )
-      expect(back.starts()[0]).toMatchObject({ turnId: fake.starts()[0]!.turnId, text: "ann: do it", t3ThreadId: null })
+      expect({ ...back.starts()[0]!, text: promptBody(back.starts()[0]!.text) }).toMatchObject({
+        turnId: fake.starts()[0]!.turnId,
+        text: "ann: do it",
+        t3ThreadId: null,
+      })
       yield* back.emit(bot.id, done("done"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
       const replies = (yield* everything(owner, chat.id)).filter((m) => m.kind === "bot-reply")
@@ -1000,7 +1009,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         () => back.starts().length,
         (n) => n === 1,
       )
-      expect(back.starts()[0]!.text).toBe("ann: the real one")
+      expect(promptBody(back.starts()[0]!.text)).toBe("ann: the real one")
       yield* back.emit(bot.id, done("ok"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "stopped,completed")
       expect((yield* everything(owner, chat.id)).filter((m) => m.kind === "bot-reply")).toHaveLength(1)
@@ -1357,7 +1366,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot questions and to-dos", (it) => {
         () => fake.starts().length,
         (n) => n === 1,
       )
-      expect(fake.starts()[0]!.text).toBe(
+      expect(promptBody(fake.starts()[0]!.text)).toBe(
         `Pinned messages:\nben: deploys freeze on Fridays\n\nben: deploys freeze on Fridays\nben: just chatting\n\nann: @${bot.handle} can we deploy?`,
       )
       yield* fake.emit(bot.id, done("no"))
@@ -1389,7 +1398,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot questions and to-dos", (it) => {
         () => fake.starts().length,
         (n) => n === 4,
       )
-      expect(fake.starts()[3]!.text).toBe("ann: always answer in French")
+      expect(promptBody(fake.starts()[3]!.text)).toBe("ann: always answer in French")
       yield* fake.emit(bot.id, done("d'accord"))
       yield* waitFor(turnStates(bot.id), (s) => s.length === 4 && s.every((x) => x === "completed"))
       yield* pins.pin(owner.id, note.id, true, true, false)
@@ -1398,7 +1407,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot questions and to-dos", (it) => {
         () => fake.starts().length,
         (n) => n === 5,
       )
-      expect(fake.starts()[4]!.text).toBe("Pinned messages:\nann: always answer in French\n\nann: hello")
+      expect(promptBody(fake.starts()[4]!.text)).toBe("Pinned messages:\nann: always answer in French\n\nann: hello")
     }),
   )
 })

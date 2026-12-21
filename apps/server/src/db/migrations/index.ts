@@ -34,6 +34,10 @@ import { stories } from "./0032_stories.ts"
 import { messagePins } from "./0033_message_pins.ts"
 import { linkPreviews } from "./0035_link_previews.ts"
 import { statusRules } from "./0036_status_rules.ts"
+import { teamRuns } from "./0038_team_runs.ts"
+import { connections } from "./0039_connections.ts"
+import { automations } from "./0037_automations.ts"
+import { botPlatformFixes } from "./0040_bot_platform_fixes.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -72,4 +76,8 @@ export const migrations = {
   "0033_message_pins": messagePins,
   "0035_link_previews": linkPreviews,
   "0036_status_rules": statusRules,
+  "0038_team_runs": teamRuns,
+  "0039_connections": connections,
+  "0037_automations": automations,
+  "0040_bot_platform_fixes": botPlatformFixes,
 }

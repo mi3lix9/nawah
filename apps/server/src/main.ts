@@ -3,6 +3,8 @@ import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServerResponse } from "effect/http"
 import { makeAppLayer } from "./AppLayer.ts"
 import { AuthRoutes } from "./auth/routes.ts"
+import { ConnectionRoutes } from "./connections/routes.ts"
+import { AutomationRoutes } from "./automations/routes.ts"
 import { ConnectorRoutes } from "./connectors/routes.ts"
 import { InfoRoutes } from "./info/routes.ts"
 import { LinkRoutes } from "./links/routes.ts"
@@ -21,9 +23,11 @@ const Routes = Layer.mergeAll(
   RpcRoute,
   ConnectorRoutes,
   McpRoutes,
+  AutomationRoutes,
   MediaRoutes,
   InfoRoutes,
   LinkRoutes,
+  ConnectionRoutes,
   Health,
 )
 
@@ -41,6 +45,11 @@ const Server = Layer.unwrap(
         makeAppLayer(dbLayer(config.databaseUrl), {
           photos: config.photos ? PhotoStore.layerS3(config.photos) : PhotoStore.layerNone,
           media: config.photos ? MediaStore.layerS3(config.photos) : MediaStore.layerLocal(config.mediaDir),
+          resendApiKey: config.resendApiKey,
+          inbound: {
+            trustProxy: config.trustProxy,
+            ...(config.webChatSecret ? { visitorSecret: config.webChatSecret } : {}),
+          },
         }),
       ),
     )

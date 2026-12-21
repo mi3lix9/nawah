@@ -15,6 +15,9 @@ import { Effect, Layer, Redacted, Stream } from "effect"
 import { SqlClient } from "effect/sql"
 import { inject } from "vitest"
 import { makeAppLayer } from "../src/AppLayer.ts"
+import type { BotGates } from "../src/connections/BotGates.ts"
+import type { Inbound } from "../src/connections/InboundSettings.ts"
+import { OutsideHttp } from "../src/connections/OutsideHttp.ts"
 import { AuthService } from "../src/auth/AuthService.ts"
 import { Conversation } from "../src/conversations/Conversation.ts"
 import { dbLayer } from "../src/db/Db.ts"
@@ -36,7 +39,16 @@ const freshDatabaseUrl = Effect.gen(function* () {
 }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(inject("pgUri")), maxConnections: 1 })))
 
 /** The whole app (services, entities, single-runner cluster) on a fresh database. */
-export const makeTestApp = (photos: Layer.Layer<PhotoStore>, extra: { readonly remote?: Layer.Layer<Remote> } = {}) =>
+export const makeTestApp = (
+  photos: Layer.Layer<PhotoStore>,
+  extra: {
+    readonly remote?: Layer.Layer<Remote>
+    readonly outsideHttp?: Layer.Layer<OutsideHttp>
+    readonly botGates?: Layer.Layer<BotGates>
+    readonly resendApiKey?: string | null
+    readonly inbound?: Partial<Inbound>
+  } = {},
+) =>
   Layer.unwrap(
     Effect.map(freshDatabaseUrl, (url) =>
       makeAppLayer(dbLayer(url), {
@@ -51,6 +63,11 @@ export const makeTestApp = (photos: Layer.Layer<PhotoStore>, extra: { readonly r
               get: () => Effect.fail(new RemoteError({ reason: "offline" })),
             }),
           ),
+        // Connections never reach Resend or Telegram unless a test stands in for them.
+        outsideHttp: extra.outsideHttp ?? OutsideHttp.layerOffline,
+        ...(extra.botGates ? { botGates: extra.botGates } : {}),
+        resendApiKey: extra.resendApiKey ?? null,
+        ...(extra.inbound ? { inbound: extra.inbound } : {}),
         // Tests move the TestClock by minutes; the cluster must not think its shard locks expired meanwhile.
         shardingConfig: { shardLockRefreshInterval: "1 hour", shardLockExpiration: "7 days" },
       }),

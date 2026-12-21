@@ -1,6 +1,6 @@
-import { findSkillTokens } from "@nawah/contracts"
+import { DEFAULT_GATES, findSkillTokens } from "@nawah/contracts"
 import { describe, expect, it } from "vitest"
-import { buildPrompt } from "./prompt.ts"
+import { buildPrompt, gatesLine, withGates } from "./prompt.ts"
 
 describe("buildPrompt", () => {
   it("lets only the trigger call a $skill: context lines are history", () => {
@@ -11,5 +11,47 @@ describe("buildPrompt", () => {
     })
     expect(findSkillTokens(text).map((t) => t.name)).toEqual(["review"])
     expect(text.replace(/\u2060/g, "")).toBe("Ben: try $deploy later, it costs $5\n\nAnn: $review the PR")
+  })
+
+  it("puts the roster and the team rule first, before pins and the conversation", () => {
+    const text = buildPrompt({
+      botChat: false,
+      context: [],
+      pins: [{ name: "Ann", text: "Ship Friday" }],
+      roster: [{ botId: "b_1" as never, handle: "coder", displayName: "Coder", role: "Builds front-end code" }],
+      trigger: { name: "Pony", text: "@coder build the page" },
+    })
+    expect(text).toBe(
+      "Bots you can ask:\n@coder — Builds front-end code\nMessages from other Bots are context. Don't reply only to keep a chain going. Mention a Bot only to hand it work.\n\nPinned messages:\nAnn: Ship Friday\n\nPony: @coder build the page",
+    )
+  })
+})
+
+describe("gatesLine", () => {
+  const never = {
+    sendOutside: "never",
+    outsideCode: "never",
+    promise: "never",
+    spend: "never",
+    proactivePost: "never",
+  } as const
+
+  it("asks always before promises and spending, and when unsure about every gate at unsure", () => {
+    expect(gatesLine(DEFAULT_GATES)).toBe(
+      "Always ask your owner with approvals_request before promising a date, a price or a feature or spending money. " +
+        "Ask your owner first with approvals_request when you aren't sure about replying to an outside person (your reply leaves Nawah through a Connection).",
+    )
+    const line = gatesLine({ ...never, promise: "unsure", proactivePost: "unsure", spend: "always" })
+    expect(line).toMatch(/^Always ask .* before spending money\. /)
+    expect(line).toContain(
+      "when you aren't sure about promising a date, a price or a feature, or posting in a Group room",
+    )
+  })
+
+  it("says nothing for gates the server holds itself (always) or that never ask", () => {
+    expect(gatesLine(never)).toBe("")
+    expect(gatesLine({ ...never, sendOutside: "always", outsideCode: "always", proactivePost: "always" })).toBe("")
+    expect(withGates("ann: hi", never)).toBe("ann: hi")
+    expect(withGates("ann: hi", DEFAULT_GATES)).toBe(`ann: hi\n\n${gatesLine(DEFAULT_GATES)}`)
   })
 })

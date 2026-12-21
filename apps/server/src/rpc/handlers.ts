@@ -231,6 +231,7 @@ export const handlers = Effect.gen(function* () {
       post,
       topicId,
       linkPreview,
+      visibility,
     }) =>
       inConversation(conversationId)
         .Send({
@@ -245,6 +246,7 @@ export const handlers = Effect.gen(function* () {
           post: post ?? null,
           topicId: topicId ?? null,
           ...(linkPreview !== undefined ? { linkPreview } : {}),
+          ...(visibility !== undefined ? { visibility } : {}),
         })
         .pipe(dieCluster),
     "messages.forward": ({ messageIds, toConversationId, hideSender, clientId }) =>

@@ -1,15 +1,19 @@
-import { NawahRpcs } from "@nawah/contracts"
+import { AgentRpcs, NawahRpcs } from "@nawah/contracts"
 import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { AuthService } from "../auth/AuthService.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
+import { agentHandlers } from "./agentHandlers.ts"
 import { handlers } from "./handlers.ts"
 
 /**
  * `GET /rpc?ticket=`: redeems the one-use ticket (refusing with 401 when it is missing, used or
  * expired), then serves `NawahRpcs` on the upgraded socket as that person.
  */
+/** NawahRpcs and AgentRpcs (specs/bot-platform/SPEC.md §9) on one socket. */
+const AllRpcs = NawahRpcs.merge(AgentRpcs)
+
 const rpcSocket = Effect.gen(function* () {
   const auth = yield* AuthService
   const request = yield* HttpServerRequest.HttpServerRequest
@@ -20,8 +24,10 @@ const rpcSocket = Effect.gen(function* () {
 
   // A server and a handler set per socket: the handlers close over this socket's CurrentPerson.
   const person = Layer.succeed(CurrentPerson, { personId, sessionId })
-  return yield* Effect.scoped(Effect.flatMap(RpcServer.toHttpEffectWebsocket(NawahRpcs), (upgrade) => upgrade)).pipe(
-    Effect.provide(NawahRpcs.toLayer(handlers).pipe(Layer.provide(person))),
+  return yield* Effect.scoped(Effect.flatMap(RpcServer.toHttpEffectWebsocket(AllRpcs), (upgrade) => upgrade)).pipe(
+    Effect.provide(
+      Layer.mergeAll(NawahRpcs.toLayer(handlers), AgentRpcs.toLayer(agentHandlers)).pipe(Layer.provide(person)),
+    ),
     Effect.provide(RpcSerialization.layerJson),
     // The socket lives as long as the session: signing out (or expiry) closes it.
     Effect.raceFirst(auth.sessionEnded(sessionHash).pipe(Effect.as(HttpServerResponse.empty({ status: 401 })))),

@@ -113,6 +113,9 @@ export const directory = (store: Store): ReadonlyMap<string, Who> => {
     })
   for (const view of Object.values(store.groups)) view.channelLinks.forEach((l) => channel(l.channel))
   for (const row of [...Object.values(store.channelPeeks), ...Object.values(store.channels)]) channel(row.channel)
+  // Outside people who wrote in through a Connection (`x_…`): their name from the room's contacts.
+  for (const c of Object.values(store.outsideContacts).flat())
+    out.set(c.id, { id: c.id, name: c.name, handle: "", color: colorFor(c.name), bot: false, photoUpdatedAt: null })
   // Last, so my own and my Bots' latest names and photos win over older copies in rows.
   store.bots.forEach(bot)
   if (store.me) person(store.me)

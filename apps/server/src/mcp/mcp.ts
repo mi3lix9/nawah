@@ -1,19 +1,24 @@
-import type {
-  BotId,
-  ConnectorId,
-  ConversationId,
-  GroupId,
-  MessageId,
-  Permission,
-  PermissionSet,
-  ToolGroup,
+import {
+  isOutsideMember,
+  type BotId,
+  type ConnectorId,
+  type ConversationId,
+  type GroupId,
+  type MessageId,
+  type Permission,
+  type PermissionSet,
+  type TeamRunId,
+  type ToolGroup,
+  type TurnId,
 } from "@nawah/contracts"
 import { Effect, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { RATE_LIMIT } from "../messages/MessageService.ts"
+import type { TurnLevel } from "../teams/limits.ts"
 import { now } from "../util.ts"
+import { callTeamTool, TEAM_TOOLS } from "./teamTools.ts"
 import {
   BOT_TOOL_GROUPS,
   botTools,
@@ -23,6 +28,7 @@ import {
   type BotEndpoint,
   type McpTool,
 } from "./tools.ts"
+import { agentTools, callAgentTool, isAgentTool } from "./agentTools.ts"
 
 const IN_FLIGHT = ["starting", "running", "awaiting-approval"]
 
@@ -40,14 +46,25 @@ export interface BotThread {
   /** Only a turn Nawah is running may act: a T3 thread used by hand afterwards may not. */
   readonly inFlight: boolean
   /**
-   * The owner asked: the Bot may reach every conversation it is in. Anyone else asked: only this
+   * The owner asked (or, for a team step, started the run): the Bot may reach every conversation it is in. Anyone else asked: only this
    * turn's conversation (and its Group), so a member can't make the Bot carry the owner's other chats over.
    */
   readonly ownerAsked: boolean
-  /** Who wrote the message that called the Bot (null if it is gone). */
+  /** Who asked: the author of the message that called the Bot, or a team run's starter (null if it is gone). */
   readonly askerId: string | null
   /** The tool groups the turn's level allows (its cap); null: every group (the owner's turn). */
   readonly toolGroups: ReadonlyArray<ToolGroup> | null
+  /** The turn itself, what it runs at and the team run it is a step of: a `bots_ask` hands work on from it. */
+  readonly turnId: TurnId
+  readonly level: TurnLevel
+  readonly teamRunId: TeamRunId | null
+  /** Set when an automation woke the Bot for this turn (owner level, unless its payload came from someone else). */
+  readonly automationRunId?: string | null
+  /**
+   * The turn answers an outside person (its asker or its trigger is an `x_…` contact, or a `connection` automation
+   * woke it): every tool is held to the Thread's root, no Group tool is offered, and internal notes are never read.
+   */
+  readonly outside?: boolean
 }
 
 /**
@@ -76,6 +93,12 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     triggerAuthorId: string | null
     state: string
     toolGroups: ReadonlyArray<ToolGroup> | null
+    turnId: string
+    level: TurnLevel
+    teamRunId: string | null
+    automationRunId: string | null
+    triggerMessageAuthorId: string | null
+    wakeKind: string | null
   }>`
     WITH known AS (
       SELECT t.bot_id, t.conversation_id, t.thread_root_id
@@ -83,7 +106,9 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
       WHERE t.t3_thread_id = ${t3ThreadId} AND t.connector_id = ${connectorId}
       ORDER BY t.started_at DESC LIMIT 1)
     SELECT t.bot_id, a.handle, a.display_name, b.owner_id, t.conversation_id, c.group_id, t.thread_root_id,
-           t.trigger_message_id, m.author_id AS trigger_author_id, t.state,
+           t.trigger_message_id, COALESCE(t.asker_id, m.author_id) AS trigger_author_id, t.state,
+           t.id AS turn_id, t.level, t.team_run_id, t.automation_run_id, m.author_id AS trigger_message_author_id,
+           au.when_json ->> '_tag' AS wake_kind,
            CASE WHEN t.level = 'owner' THEN NULL ELSE b.level_caps -> t.level -> 'tools' END AS tool_groups
     FROM known k
     JOIN bot_turns t ON t.bot_id = k.bot_id AND t.conversation_id = k.conversation_id
@@ -93,6 +118,8 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     JOIN bots b ON b.id = t.bot_id JOIN accounts a ON a.id = b.id
     JOIN conversations c ON c.id = t.conversation_id
     LEFT JOIN messages m ON m.id = t.trigger_message_id
+    LEFT JOIN automation_runs ar ON ar.id = t.automation_run_id
+    LEFT JOIN automations au ON au.id = ar.automation_id
     ORDER BY (t.state IN ('starting', 'running', 'awaiting-approval')) DESC, t.started_at DESC LIMIT 1`.pipe(
     Effect.orDie,
   )
@@ -107,9 +134,20 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     threadRootId: row.threadRootId as MessageId | null,
     triggerMessageId: row.triggerMessageId as MessageId,
     inFlight: IN_FLIGHT.includes(row.state),
-    ownerAsked: row.triggerAuthorId === row.ownerId,
-    askerId: row.triggerAuthorId,
+    // An automation runs at its owner's level when the owner set up all it says (a schedule, a check-in); a wake whose
+    // payload someone else wrote (an event, a webhook, a connection) is queued at level `user` and scoped like one.
+    ownerAsked: row.automationRunId !== null ? row.level === "owner" : row.triggerAuthorId === row.ownerId,
+
+    askerId: row.automationRunId !== null ? row.ownerId : row.triggerAuthorId,
     toolGroups: row.toolGroups,
+    turnId: row.turnId as TurnId,
+    level: row.level,
+    teamRunId: row.teamRunId as TeamRunId | null,
+    automationRunId: row.automationRunId,
+    outside:
+      isOutsideMember(row.triggerAuthorId ?? "") ||
+      isOutsideMember(row.triggerMessageAuthorId ?? "") ||
+      row.wakeKind === "connection",
   } satisfies BotThread
 })
 
@@ -164,6 +202,28 @@ export const authenticate = (token: string, t3ThreadId: string | null, waitForTh
 const outsideMessage = (thread: BotThread) =>
   `This turn was started by someone other than your owner, so you may act only in the conversation that called you${thread.groupId ? " and its Group" : ""}.`
 
+const threadOnlyMessage = "This turn answers an outside person, so you may act only in their Thread."
+
+/**
+ * The tools a turn that answers an outside person keeps: the ones that act on one message or on the Thread itself.
+ * Anything that reads or acts across the conversation, the Group or the Bot's other chats is left out.
+ */
+const THREAD_TOOLS = new Set<BotEndpoint>([
+  "messages.send",
+  "messages.edit",
+  "messages.delete",
+  "messages.react",
+  "messages.pin",
+  "polls.vote",
+  "polls.close",
+  "todos.mark",
+  "threads.list",
+  "threads.rename",
+  "threads.setTags",
+  "threads.close",
+  "threads.reopen",
+])
+
 /** What the Bot holds in the turn's Group, read on every list and call: a promotion counts at once. null: not a member. */
 const groupFlagsOf = (thread: BotThread) =>
   Effect.gen(function* () {
@@ -200,6 +260,7 @@ const unavailable = (thread: BotThread, flags: PermissionSet | null, tool: strin
   const tag = byTool.get(tool)
   if (tag && thread.toolGroups !== null && !thread.toolGroups.includes(BOT_TOOL_GROUPS[tag]))
     return `${tool} is not allowed for this turn.`
+  if (tag && thread.outside && !THREAD_TOOLS.has(tag)) return threadOnlyMessage
   if (tag === "home.list" && !thread.ownerAsked) return outsideMessage(thread)
   const access = tag && GROUP_ENDPOINTS[tag]
   if (!access) return null
@@ -210,6 +271,14 @@ const unavailable = (thread: BotThread, flags: PermissionSet | null, tool: strin
     if (need ? !flags.includes(need) : !flags.includes("Administrator"))
       return `Only admins can do this: you don't have the ${need ?? "Administrator"} permission in this Group.`
   }
+  return null
+}
+
+/** Team tools: only in a Thread, and `bots_ask` only when the turn's level may send. */
+const teamUnavailable = (thread: BotThread, tool: string): string | null => {
+  if (tool === "bots_ask" && thread.toolGroups !== null && !thread.toolGroups.includes("send"))
+    return `${tool} is not allowed for this turn.`
+  if (tool === "bots_ask" && thread.threadRootId === null) return "You can ask other Bots only in a Thread."
   return null
 }
 
@@ -242,6 +311,7 @@ const refuse = Effect.fn("BotMcp.refuse")(function* (thread: BotThread, tool: st
     )
     if ((r?.n ?? 0) >= RATE_LIMIT.messages) return "RateLimited: too many messages, wait a few seconds."
   }
+  if (thread.outside) return yield* threadRefusal(thread, a)
   if (thread.ownerAsked) return null
 
   const outside = outsideMessage(thread)
@@ -271,6 +341,46 @@ const refuse = Effect.fn("BotMcp.refuse")(function* (thread: BotThread, tool: st
   }
   return yield* askerRefusal(thread, tool, id("memberId"), id("roleId"))
 })
+
+/**
+ * A turn that answers an outside person: every id the call names must be the turn's conversation, its Thread's root,
+ * or a message in that Thread. A send must go in the Thread. Group, room and section ids are never inside.
+ */
+const threadRefusal = Effect.fn("BotMcp.threadRefusal")(function* (thread: BotThread, a: Record<string, unknown>) {
+  const sql = yield* SqlClient.SqlClient
+  const root = thread.threadRootId
+  if (root === null) return threadOnlyMessage
+  for (const field of ["groupId", "roomId", "sectionId", "toConversationId", "messageIds"])
+    if (a[field] !== undefined && a[field] !== null) return threadOnlyMessage
+  if ("conversationId" in a && a["conversationId"] !== thread.conversationId) return threadOnlyMessage
+  // A send in the main flow (threadRootId null) or in another Thread is outside it.
+  if ("threadRootId" in a && a["threadRootId"] !== root) return threadOnlyMessage
+  if ("rootMessageId" in a && a["rootMessageId"] !== root) return threadOnlyMessage
+  for (const field of ["messageId", "replyToId"]) {
+    const value = a[field]
+    if (value === undefined || value === null) continue
+    if (typeof value !== "string") return threadOnlyMessage
+    const [m] = yield* sql<{ inThread: boolean }>`
+      SELECT (id = ${root} OR thread_root_id = ${root}) AND conversation_id = ${thread.conversationId} AS in_thread
+      FROM messages WHERE id = ${value}`.pipe(Effect.orDie)
+    // Unknown ids are refused too: nothing outside the Thread is confirmed or denied.
+    if (!m?.inThread) return threadOnlyMessage
+  }
+  return null
+})
+
+/** Drops internal notes from what a tool answers (arrays of messages, at any depth): never read on an outside turn. */
+const withoutInternal = (value: unknown): unknown => {
+  if (Array.isArray(value))
+    return value
+      .filter(
+        (v) => !(typeof v === "object" && v !== null && (v as { visibility?: unknown }).visibility === "internal"),
+      )
+      .map(withoutInternal)
+  if (typeof value === "object" && value !== null)
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutInternal(v)]))
+  return value
+}
 
 /**
  * Someone other than the owner asked, and the tool changes who holds roles, who is in the Group or who is banned: the
@@ -337,6 +447,7 @@ const instructionsFor = (thread: BotThread) =>
     "Use messages_send only to write somewhere else, or a separate message on purpose.",
     "You see only the conversations and Groups you are a member of. Your tools fit this turn: Group tools only in a Group, admin tools only if you are an admin there.",
     "When someone other than your owner calls you, you may act only in that conversation and its Group.",
+    ...(thread.outside ? ["This turn answers an outside person: you may act only in their Thread."] : []),
   ].join(" ")
 
 const JsonRpcRequest = Schema.Struct({
@@ -384,7 +495,12 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
       if (!thread) return reply(req.id, { tools: [] })
       const flags = yield* groupFlagsOf(thread)
       return reply(req.id, {
-        tools: [CONTEXT_TOOL, ...botTools().filter((t) => unavailable(thread, flags, t.name) === null)],
+        tools: [
+          CONTEXT_TOOL,
+          ...botTools().filter((t) => unavailable(thread, flags, t.name) === null),
+          ...TEAM_TOOLS.filter((t) => teamUnavailable(thread, t.name) === null),
+          ...(yield* agentTools(thread)),
+        ],
       })
     }
     case "tools/call": {
@@ -404,14 +520,30 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
             threadRootId: thread.threadRootId,
             triggerMessageId: thread.triggerMessageId,
             onlyThisConversation: !thread.ownerAsked,
+            onlyThisThread: thread.outside === true,
           }),
         )
+      if (TEAM_TOOLS.some((t) => t.name === name)) {
+        const off = teamUnavailable(thread, name)
+        if (off !== null) return reply(req.id, text(off, true))
+        // Asking sends a message: the same rate as messages_send.
+        const refused = name === "bots_ask" ? yield* refuse(thread, "messages_send", {}) : null
+        if (refused !== null) return reply(req.id, text(refused, true))
+        const outcome = yield* callTeamTool(thread, name, req.params?.arguments)
+        return reply(req.id, outcome.ok ? text(outcome.value) : text(outcome.error, true))
+      }
+      if (isAgentTool(name)) {
+        const outcome = yield* callAgentTool(thread, name, req.params?.arguments)
+        return reply(req.id, outcome.ok ? text(outcome.value) : text(outcome.error, true))
+      }
       const hidden = unavailable(thread, yield* groupFlagsOf(thread), name)
       if (hidden !== null) return reply(req.id, text(hidden, true))
       const refused = yield* refuse(thread, name, req.params?.arguments)
       if (refused !== null) return reply(req.id, text(refused, true))
       const outcome = yield* callBotTool(thread.botId, name, req.params?.arguments)
-      return reply(req.id, outcome.ok ? text(outcome.value) : text(outcome.error, true))
+      if (!outcome.ok) return reply(req.id, text(outcome.error, true))
+      // An internal note read as the root of a Thread would be refused above; the rest are filtered out here.
+      return reply(req.id, text(thread.outside ? withoutInternal(outcome.value) : outcome.value))
     }
     default:
       return error(req.id, -32601, `Method not found: ${req.method}`)

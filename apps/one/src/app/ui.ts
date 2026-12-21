@@ -33,8 +33,27 @@ export type Sheet =
       readonly fromGroup: boolean
       readonly tab?: ScopeTab
     }
-  | { readonly _tag: "GroupSettings"; readonly groupId: string; readonly tab?: "members" | "rooms" }
-  | { readonly _tag: "BotSettings"; readonly botId: string }
+  | {
+      readonly _tag: "GroupSettings"
+      readonly groupId: string
+      readonly tab?: "members" | "rooms" | "connections" | "automations" | "templates"
+    }
+  | { readonly _tag: "BotSettings"; readonly botId: string; readonly tab?: import("../features/bot/access.tsx").BotTab }
+  /** Proactive Bots: an automation's builder (`automationId` null: new; `groupId`: Back goes to that Group's
+   *  Automations tab), a Group's Connection (`connectionId` null: new, of `kind`), applying a template. */
+  | {
+      readonly _tag: "EditAutomation"
+      readonly botId: string
+      readonly automationId: string | null
+      readonly groupId?: string
+    }
+  | {
+      readonly _tag: "EditConnection"
+      readonly groupId: string
+      readonly connectionId: string | null
+      readonly kind: import("@nawah/contracts").ConnectionKind
+    }
+  | { readonly _tag: "ApplyTemplate"; readonly groupId: string; readonly templateId: string }
   | { readonly _tag: "ConfirmRevoke"; readonly connectorId: string; readonly name: string }
   | { readonly _tag: "Status" }
   /** Status rules (specs/status-rules): the preset gallery; a preset's setup (its choices kept while a place is
@@ -169,6 +188,10 @@ export interface Ui {
   readonly pending: Readonly<Record<string, Pending>>
   /** The thread composer's "Also send to room". */
   readonly alsoSendToRoom: boolean
+  /** Composers set to "Internal note" (a Room with a Connection), by draft key; absent: Reply, which goes out. */
+  readonly internalNote: Readonly<Record<string, boolean>>
+  /** The team run side sheet: the Thread root whose run it shows. One side sheet at a time. */
+  readonly teamRunPanel: string | null
   /** The draft key whose composer is the full (expanded) editor. */
   readonly fullEditor: string | null
   /** Ask a composer to take focus: bump `n` (Reply, New thread, Mention). */
@@ -221,6 +244,8 @@ export interface Pending {
   readonly topicId?: string | null
   /** The link to preview: null when the composer's × took it away; absent lets the server pick the first. */
   readonly linkPreview?: LinkChoice
+  /** "internal": a note for the room's members, never sent through a Connection. */
+  readonly visibility?: "internal"
 }
 
 const themePref = readPref("theme")
@@ -255,6 +280,8 @@ let state: Ui = {
   celebrate: null,
   pending: {},
   alsoSendToRoom: false,
+  internalNote: {},
+  teamRunPanel: null,
   fullEditor: null,
   composerFocus: null,
   memberCard: null,

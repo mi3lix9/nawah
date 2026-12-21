@@ -4,12 +4,24 @@ import { SingleRunner } from "effect/cluster"
 import { SqlClient } from "effect/sql"
 import { ChannelService } from "./channels/ChannelService.ts"
 import { AuthService } from "./auth/AuthService.ts"
+import { AutomationOutsideHooks } from "./automations/AutomationOutsideHooks.ts"
+import { AutomationScheduler } from "./automations/AutomationScheduler.ts"
+import { AutomationService } from "./automations/AutomationService.ts"
 import { ApprovalService } from "./bots/ApprovalService.ts"
 import { BotEntityLayer } from "./bots/Bot.ts"
 import { BotGrants } from "./bots/BotGrants.ts"
 import { BotRequests } from "./bots/BotRequests.ts"
 import { BotMessageHooks } from "./bots/BotHooks.ts"
 import { BotService } from "./bots/BotService.ts"
+import { BotGates } from "./connections/BotGates.ts"
+import { ConnectionService } from "./connections/ConnectionService.ts"
+import { EmailSettings } from "./connections/email.ts"
+import { InboundSettings, type Inbound } from "./connections/InboundSettings.ts"
+import { OutsideHooks } from "./connections/OutsideHooks.ts"
+import { OutsideHttp } from "./connections/OutsideHttp.ts"
+import { OutsideInbox } from "./connections/OutsideInbox.ts"
+import { OutsideOutbox } from "./connections/OutsideOutbox.ts"
+import { TelegramPoller } from "./connections/TelegramPoller.ts"
 import { ConnectorRegistry } from "./connectors/ConnectorRegistry.ts"
 import { ConnectorService } from "./connectors/ConnectorService.ts"
 import { ConversationEntityLayer } from "./conversations/Conversation.ts"
@@ -48,6 +60,7 @@ import { PresenceEntityLayer } from "./presence/Presence.ts"
 import { StatusRulesService } from "./status-rules/StatusRulesService.ts"
 import { StatusRulesSweeper } from "./status-rules/StatusRulesSweeper.ts"
 import { StoryService } from "./stories/StoryService.ts"
+import { TeamRunService } from "./teams/TeamRunService.ts"
 
 /** The cluster: one runner, messages and runners stored in Postgres, on the plain (snake_case) pool. */
 type ShardingConfig = NonNullable<NonNullable<Parameters<typeof SingleRunner.layer>[0]>["shardingConfig"]>
@@ -82,6 +95,16 @@ export const makeAppLayer = <E, R>(
     readonly photos?: Layer.Layer<PhotoStore>
     readonly media?: Layer.Layer<MediaStore>
     readonly remote?: Layer.Layer<Remote>
+    /** Connections: the network seam for Resend and Telegram (tests stand in for it). */
+    readonly outsideHttp?: Layer.Layer<OutsideHttp>
+    /** Connections: where a Bot's gates come from (tests set them). */
+    readonly botGates?: Layer.Layer<BotGates>
+    /** Connections: what a message from outside also starts; default: the `connection` automations. */
+    readonly outsideHooks?: Layer.Layer<OutsideHooks>
+    /** Email replies go through Resend with this key; null stores them in `email_outbox`. */
+    readonly resendApiKey?: string | null
+    /** Public inbound endpoints: visitor token key, proxy trust, per-Connection limits; left out keeps the defaults. */
+    readonly inbound?: Partial<Inbound>
   },
 ) => {
   const leaves = Layer.mergeAll(
@@ -107,6 +130,11 @@ export const makeAppLayer = <E, R>(
     BotGrants.layer,
     BotRequests.layer,
     StoryService.layer,
+    TeamRunService.layer,
+    // Replies that leave through a Connection; the Conversation and Bot entities hand them over.
+    OutsideOutbox.layer.pipe(Layer.provideMerge(ConnectionService.layer)),
+    // Automations: CRUD, runs and their outcomes (specs/bot-platform/SPEC.md §3).
+    AutomationService.layer,
   ).pipe(
     Layer.provideMerge(MessageService.layer),
     // Posts tell their readers (a new row for the list); needs the Group events and permissions.
@@ -133,6 +161,15 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(options?.photos ?? PhotoStore.layerNone),
     Layer.provideMerge(options?.media ?? MediaStore.layerMemory),
     Layer.provideMerge(options?.remote ?? Remote.layer),
+    // Connections: the network, Bot gates and email settings, swappable in tests.
+    Layer.provideMerge(
+      Layer.mergeAll(
+        options?.outsideHttp ?? OutsideHttp.layer,
+        options?.botGates ?? BotGates.layer,
+        Layer.succeed(EmailSettings, { resendApiKey: options?.resendApiKey ?? null }),
+        Layer.succeed(InboundSettings, { ...InboundSettings.defaultValue(), ...options?.inbound }),
+      ),
+    ),
     Layer.provideMerge(db),
   )
   // The hooks start Bot turns, so they need the cluster's `Sharding`, which the next layer provides.
@@ -143,9 +180,15 @@ export const makeAppLayer = <E, R>(
     PresenceReset,
     ReceiptPruner,
     StatusRulesSweeper,
+    AutomationScheduler,
     // Tells my Presence entity when my rules change, so it needs the cluster's `Sharding` too.
     StatusRulesService.layer,
+    // Polls Telegram for Connections, one poller in the cluster.
+    TelegramPoller,
   ).pipe(
+    // Messages from outside go through the Conversation entity and wake Bots, so they need `Sharding` too.
+    // A message from outside also fires `connection` automations (tests may pass `OutsideHooks.layerNoop`).
+    Layer.provideMerge(OutsideInbox.layer.pipe(Layer.provide(options?.outsideHooks ?? AutomationOutsideHooks))),
     Layer.provide(BotMessageHooks),
     Layer.provideMerge(clusterLive(options?.shardingConfig)),
     Layer.provideMerge(services),
