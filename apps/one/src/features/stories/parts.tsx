@@ -46,7 +46,15 @@ export const Ringed = ({
         className="story-ring absolute inset-0"
         style={{ borderRadius: radius, background: STORY_RING[tone], padding: WIDTH }}
       />
-      {render(inner)}
+      {/* Native has no CSS mask (browser.web.css), so the gap is drawn: the page colour inside the ring. */}
+      {process.env.ONE_PLATFORM === "web" ? null : (
+        <span
+          aria-hidden="true"
+          className="absolute bg-[var(--bg)]"
+          style={{ inset: WIDTH, borderRadius: square ? Math.max(0, radius - WIDTH) : 9999 }}
+        />
+      )}
+      <span className="relative inline-flex">{render(inner)}</span>
     </span>
   )
 }

@@ -6,7 +6,7 @@ import { Link } from "one"
 import { channelHref } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { Badge, cn, Icon } from "../../ui/index.ts"
-import { ChannelAvatar } from "../shell/avatars.tsx"
+import { ChannelAvatar, useRowAvatar } from "../shell/avatars.tsx"
 
 export const channelPreview = (row: ChannelRow): string => {
   const m = row.lastPost
@@ -32,6 +32,7 @@ export const ChannelListRow = ({
   badge?: boolean
   href?: string
 }) => {
+  const rowAvatar = useRowAvatar()
   const to = href ?? channelHref(row.channel.id, from)
   const muted = channelMuted(row, Date.now())
   const unread = row.unreadPosts
@@ -52,10 +53,13 @@ export const ChannelListRow = ({
           className="side-row relative mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5"
         >
           <span aria-hidden="true" className="rail-pill" />
-          <ChannelAvatar channel={row.channel} size={40} badge={badge} />
+          <ChannelAvatar channel={row.channel} size={rowAvatar} badge={badge} />
           <div className="rail-fade min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <span dir="auto" className={cn("truncate text-sm", unread > 0 ? "font-semibold" : "font-medium")}>
+              <span
+                dir="auto"
+                className={cn("row-title truncate text-sm", unread > 0 ? "font-semibold" : "font-medium")}
+              >
                 {row.channel.name}
               </span>
               {muted ? (
@@ -63,11 +67,11 @@ export const ChannelListRow = ({
                   <Icon name="bellOff" size={13} />
                 </span>
               ) : null}
-              <span className="ms-auto shrink-0 ps-2 text-xs text-[var(--muted)]">
+              <span className="row-time ms-auto shrink-0 ps-2 text-xs text-[var(--muted)]">
                 {rowTime(channelActivity(row), Date.now())}
               </span>
             </div>
-            <div className="flex items-center gap-1.5 text-[13px] leading-5">
+            <div className="row-sub flex items-center gap-1.5 text-[13px] leading-5">
               <span dir="auto" className="truncate text-[var(--muted)]">
                 {channelPreview(row)}
               </span>

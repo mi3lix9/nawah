@@ -4,11 +4,11 @@
 import { findStory, type Store } from "@nawah/client"
 import { type StoryRef, storyOwnerKey } from "@nawah/contracts"
 import { t } from "../../i18n.ts"
-import { cn } from "../../ui/index.ts"
+import { QuoteFrame } from "../conversation/message/parts.tsx"
 import { openStories, ownerView } from "./data.ts"
 import { StoryPicture } from "./parts.tsx"
 
-export const StoryQuote = ({ quote, store }: { quote: StoryRef; store: Store }) => {
+export const StoryQuote = ({ quote, store, mine }: { quote: StoryRef; store: Store; mine?: boolean }) => {
   const owner = ownerView(store, quote.owner)
   const live = !quote.expired && quote.content !== null ? findStory(store, quote.storyId) : null
   const what = quote.expired
@@ -17,32 +17,27 @@ export const StoryQuote = ({ quote, store }: { quote: StoryRef; store: Store }) 
       ? t("story.reactedTo", { emoji: quote.reaction })
       : t("story.one")
   return (
-    <button
-      type="button"
-      data-story-quote=""
+    <QuoteFrame
+      data="data-story-quote"
+      className="mb-1"
+      mine={mine ?? false}
+      color={owner.color}
       disabled={!live}
-      aria-label={`${owner.mine ? t("story.mine") : owner.name}: ${what}`}
+      label={`${owner.mine ? t("story.mine") : owner.name}: ${what}`}
       onClick={() => live && openStories(storyOwnerKey(quote.owner), { storyId: quote.storyId, only: true })}
-      className={cn(
-        "relative mb-1 flex w-full min-w-0 items-center gap-2 rounded-md bg-[color-mix(in_srgb,currentColor_10%,transparent)] py-1 ps-3 pe-2 text-start text-[13px] leading-snug before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-current",
-        live && "hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
-      )}
-    >
-      {quote.content && !quote.expired ? (
-        <span className="h-10 w-7 shrink-0 overflow-hidden rounded-[5px]">
-          <StoryPicture content={quote.content} size="mini" />
-        </span>
-      ) : (
-        <span aria-hidden="true" className="text-base">
-          ⌛
-        </span>
-      )}
-      <span className="flex min-w-0 flex-col">
-        <span dir="auto" className="truncate font-semibold">
-          {owner.mine ? t("story.mine") : owner.name}
-        </span>
-        <span className="truncate opacity-80">{what}</span>
-      </span>
-    </button>
+      lead={
+        quote.content && !quote.expired ? (
+          <span className="h-10 w-7 shrink-0 overflow-hidden rounded-[5px]">
+            <StoryPicture content={quote.content} size="mini" />
+          </span>
+        ) : (
+          <span aria-hidden="true" className="text-base">
+            ⌛
+          </span>
+        )
+      }
+      name={owner.mine ? t("story.mine") : owner.name}
+      text={<span className="truncate opacity-85">{what}</span>}
+    />
   )
 }

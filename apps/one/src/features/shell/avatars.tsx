@@ -7,6 +7,10 @@ import { colorFor } from "@nawah/ui/names"
 import { useEffect, useSyncExternalStore } from "react"
 import { useSession } from "../../session/provider.tsx"
 import { Avatar, type AvatarProps } from "../../ui/index.ts"
+import { useMobile } from "../../app/mobile.ts"
+
+/** A list row's photo: Telegram's 54 on a phone, 40 in the desktop sidebar. */
+export const useRowAvatar = () => (useMobile() ? 54 : 40)
 
 type Photoed = { readonly id: string; readonly photoUpdatedAt: number | null }
 

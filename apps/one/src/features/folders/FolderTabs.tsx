@@ -10,9 +10,10 @@ import { t } from "../../i18n.ts"
 import { AlertDialog, cn, ContextMenu, Icon } from "../../ui/index.ts"
 import { useFolderActions } from "./actions.ts"
 
-const tabClass = (active: boolean) =>
+/** A folder tab (Chats, and the Feed's folders). */
+export const tabClass = (active: boolean) =>
   cn(
-    "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-soft)]",
+    "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] whitespace-nowrap max-md:h-9 max-md:px-3.5 max-md:text-[15px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-soft)]",
     active
       ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent)]"
       : "font-medium text-[var(--ink-2)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
@@ -23,7 +24,7 @@ const Count = ({ n, active }: { n: number; active: boolean }) =>
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-semibold",
+        "inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-semibold max-md:h-5 max-md:min-w-5 max-md:text-[12px]",
         active ? "bg-[var(--accent)] text-[var(--accent-ink)]" : "bg-[var(--rule-strong)] text-[var(--ink-2)]",
       )}
     >

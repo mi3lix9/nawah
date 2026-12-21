@@ -21,6 +21,8 @@ export function ContextMenu({
   className,
   children,
 }: {
+  /** Android: the pressed content lifts over the blurred screen (ContextMenu.android.tsx); the web ignores it. */
+  lift?: boolean
   label: string
   items: ReadonlyArray<ContextMenuItem>
   onPick: (value: string) => void

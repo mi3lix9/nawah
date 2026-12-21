@@ -20,6 +20,7 @@ import { Button, cn, Icon } from "../../../ui/index.ts"
 import { WhoAvatar } from "../../shell/avatars.tsx"
 import { hoverSender, leaveSender } from "../MembersPanel.tsx"
 import type { MessageActions } from "./actions.ts"
+import { nameColor, nameInk } from "@nawah/ui/theme"
 import type { Picked } from "../attach/picked.ts"
 
 /** Anyone in the member directory, as an avatar: their photo, or initials while there is none. */
@@ -92,7 +93,7 @@ export const Meta = (o: {
     <span
       data-meta=""
       className={cn(
-        "-mb-0.5 flex h-4 shrink-0 items-center justify-end gap-1 self-end text-[11px] leading-4 tabular-nums",
+        "-mb-0.5 flex h-4 shrink-0 items-center justify-end gap-1 self-end text-[11px] leading-4 tabular-nums max-md:text-[12px]",
         o.className,
       )}
     >
@@ -148,30 +149,50 @@ export const Meta = (o: {
   )
 }
 
-/** Inside the bubble, Telegram-style: pills tinted from the bubble's own ink, mine outlined. */
-export const Reactions = ({ m, store, act }: { m: Message; store: Store; act: MessageActions }) =>
+/**
+ * Inside the bubble, Telegram's: round pills with no outline, tinted with one colour that follows the theme (below).
+ * Mine take a stronger tint, others a faint one; the count is the bubble's ink. The tint is its own layer with
+ * an opacity, not a color-mix, so Android draws it the same.
+ */
+export const Reactions = ({
+  m,
+  store,
+  act,
+  inMine = false,
+}: {
+  m: Message
+  store: Store
+  act: MessageActions
+  inMine?: boolean
+}) =>
   m.reactions.length === 0 ? null : (
     <div className="flex flex-wrap gap-1.5 py-0.5">
       {m.reactions.map((r) => {
-        const mine = r.memberIds.some((id) => sameId(id, store.me?.person.id))
+        const picked = r.memberIds.some((id) => sameId(id, store.me?.person.id))
+        // Light: coloured, as Telegram's light theme (a grey tint of black ink reads muddy on a pale bubble).
+        // Dark: the bubble's ink.
+        const ink = inMine
+          ? "light-dark(var(--bubble-me-read), var(--bubble-me-ink))"
+          : "light-dark(var(--accent), var(--ink))"
         return (
           <button
             key={r.emoji}
             type="button"
-            aria-pressed={mine}
+            aria-pressed={picked}
             aria-label={`${r.emoji} ${r.memberIds.length}`}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-sm",
-              mine
-                ? "bg-[color-mix(in_srgb,currentColor_22%,transparent)] ring-1 ring-current"
-                : "bg-[color-mix(in_srgb,currentColor_10%,transparent)] hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]",
-            )}
+            className="relative inline-flex h-8 items-center gap-1.5 overflow-hidden rounded-2xl border-0 ps-2.5 pe-3 text-[15px] font-semibold max-md:h-[34px] max-md:rounded-[17px]"
+            style={{ color: ink }}
             // Without React a pill only shows who reacted.
             disabled={!canIn(store, m.conversationId, "React")}
-            onClick={() => act.react(m.id, r.emoji, !mine)}
+            onClick={() => act.react(m.id, r.emoji, !picked)}
           >
-            {r.emoji}
-            <span className="tabular-nums">{String(r.memberIds.length)}</span>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 transition-opacity"
+              style={{ backgroundColor: ink, opacity: picked ? 0.2 : 0.08 }}
+            />
+            <span className="relative text-[19px] leading-none max-md:text-[21px]">{r.emoji}</span>
+            <span className="relative tabular-nums">{String(r.memberIds.length)}</span>
           </button>
         )
       })}
@@ -210,37 +231,109 @@ const quoteText = (store: Store, q: ReplyTo) => {
   return m?.kind === "bot-html" ? messageText(m) : q.excerpt
 }
 
+/**
+ * A quote inside a bubble (a reply, a story reply), Telegram's: a card tinted with the quoted author's colour, a bar
+ * of that colour at its start, the name in it over one line of text. Full bubble width. Drawn with real elements, not
+ * `::before`, so Android draws the bar too.
+ */
+export const QuoteFrame = ({
+  color,
+  label,
+  disabled,
+  onClick,
+  lead,
+  name,
+  text,
+  className,
+  data,
+  mine = false,
+}: {
+  /** The author's colour (a person's hex); the bar, the tint and the name take it. */
+  color: string
+  /** In my own bubble: in dark mode the author's colour fades into it, so the bubble's ink takes over (Telegram). */
+  mine?: boolean
+  label: string
+  disabled?: boolean
+  onClick: () => void
+  lead?: ReactNode
+  name: ReactNode
+  text: ReactNode
+  className?: string
+  data?: string
+}) => {
+  const light = nameInk(color, "light")
+  const ink = mine ? (light ? `light-dark(${light}, currentColor)` : "currentColor") : nameColor(color)
+  const tone = ink === "inherit" ? "currentColor" : ink
+  return (
+    // The card is a div so it stretches to the bubble's width (Android sizes a <button> to its content); a clear
+    // button over it takes the tap.
+    <div
+      className={cn(
+        "relative flex min-w-0 items-stretch self-stretch overflow-hidden rounded-lg text-start text-[13px] leading-[18px] max-md:text-[14.5px] max-md:leading-5",
+        className,
+      )}
+      // Stretch, not a 100% width: Android resolves a percentage of a bubble that sizes to its content as "auto".
+      style={{ alignSelf: "stretch" }}
+      {...(data ? { [data]: "" } : {})}
+    >
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{ backgroundColor: tone, opacity: 0.13 }}
+      />
+      <span aria-hidden="true" className="relative w-[3px] shrink-0" style={{ backgroundColor: tone }} />
+      <div className="relative flex min-w-0 flex-1 items-center gap-2 py-1.5 ps-2 pe-3">
+        {lead}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span dir="auto" className="truncate font-semibold" style={{ color: tone }}>
+            {name}
+          </span>
+          {text}
+        </div>
+      </div>
+      <button
+        type="button"
+        aria-label={label}
+        disabled={disabled}
+        className="absolute inset-0 border-0 bg-transparent"
+        onClick={onClick}
+      />
+    </div>
+  )
+}
+
 /** The quoted message above a reply's body; it shows the original in `pane` when clicked. */
 export const Quote = ({
   q,
   store,
   pane,
   act,
+  mine,
 }: {
+  mine?: boolean
   q: ReplyTo
   store: Store
   pane: "main" | "thread"
   act: MessageActions
 }) => {
-  const name = whoOf(directory(store), q.authorId).name
+  const who = whoOf(directory(store), q.authorId)
   return (
-    <button
-      type="button"
-      aria-label={t("showMessageFrom", { name })}
-      className="relative flex w-full min-w-0 flex-col rounded-md bg-[color-mix(in_srgb,currentColor_10%,transparent)] py-1 ps-3 pe-2 text-start text-[13px] leading-snug before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-current hover:bg-[color-mix(in_srgb,currentColor_16%,transparent)]"
+    <QuoteFrame
+      mine={mine ?? false}
+      color={who.color}
+      label={t("showMessageFrom", { name: who.name })}
       onClick={() => act.showMessage(q.id, pane)}
-    >
-      <span dir="auto" className="truncate font-semibold">
-        {name}
-      </span>
-      {q.deleted ? (
-        <span className="italic opacity-75">{t("message.deleted")}</span>
-      ) : (
-        <span dir="auto" className="truncate opacity-80">
-          {oneLine(quoteText(store, q))}
-        </span>
-      )}
-    </button>
+      name={who.name}
+      text={
+        q.deleted ? (
+          <span className="italic opacity-75">{t("message.deleted")}</span>
+        ) : (
+          <span dir="auto" className="truncate opacity-85">
+            {oneLine(quoteText(store, q))}
+          </span>
+        )
+      }
+    />
   )
 }
 
@@ -331,7 +424,8 @@ export const ForwardedFrom = ({ who, act }: { who: Who; act: MessageActions }) =
 /** Mine at the end (right in LTR) in the accent color, others at the start; the last of a run gets a tail corner. */
 export const bubbleClass = (mine: boolean, tail: boolean) =>
   cn(
-    "flex max-w-full min-w-0 flex-col gap-1.5 rounded-xl px-3 py-1.5 text-[15px] leading-relaxed break-words",
+    // Phone: 16.5px text, as Telegram and WhatsApp read on Android.
+    "flex max-w-full min-w-0 flex-col items-stretch gap-1.5 rounded-xl px-3 py-1.5 text-[15px] leading-relaxed break-words max-md:rounded-2xl max-md:px-3.5 max-md:py-2 max-md:text-[16.5px] max-md:leading-[23px]",
     mine ? "bubble-me" : "bg-[var(--surface-2)] text-[var(--ink)]",
     // Physical corners: the bubble's own dir="auto" follows its text, the tail follows the page (the avatar's side).
     tail &&

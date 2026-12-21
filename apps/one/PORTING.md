@@ -54,3 +54,11 @@ One's docs for this version: `apps/one/.one/docs/` (start at `README.md`, `app-m
 - Effect, `@nawah/client` and `@nawah/client/fake` run on Android (JavaScriptCore); WebSocket, fetch, localStorage are portable globals.
 - Tailwind v4 classes with token colors, radius, shadow, truncate, flex, rounded-full render natively.
 - The emulator is `emulator-5554` (x86_64). Never install on the `10.53.53.53:*` devices (the owner's real phones).
+
+## Android look and feel
+
+- Glass over the wallpaper: CSS `backdrop-filter` doesn't blur on Android, so tokens.css makes `.glass` solid there. A capsule over scrolling content takes `data-glass` (native.css clears its solid fill) and a `<GlassFill />` child (`src/ui/GlassFill.tsx`: One's `UI.Blur` plus a veil). The message list runs under the top bar and composer with spacers and a `UI.EdgeFade` (`Scroller.tsx`).
+- Fonts: Inter (Latin) + IBM Plex Sans Arabic, bundled as TTF in `src/assets/fonts` (emoji codepoints stripped so Android falls back to colour emoji) and loaded from `src/styles/native.css`; the web loads the same pair from @fontsource.
+- Phone sizes follow Telegram/WhatsApp: below 768px Tailwind's `text-xs/sm/base` are 13/15/17px (app.css), list rows are 72px with a 54px photo (`.side-row`, `useRowAvatar`), bubbles 16.5px. Use `max-md:` for phone-only sizes.
+- The four tabs share `TabHeader`. Android hides the Material tab bar for `FloatingTabs` (a glass icon pill plus the tab's action as a round button); tab lists pad by `TAB_CLEARANCE`. Long-press menus blur and dim the screen (`Floating.android.tsx`); messages swipe toward the start to reply, further for a column of actions (upward: a list row draws over earlier rows only), and a double tap reacts (`SwipeReply.tsx`); the long-press menu lifts the pressed message over the blur (`ContextMenu` `lift`). Quotes in bubbles use `QuoteFrame`. To fill a bubble that sizes to its content, use `align-self: stretch` (inline style), not `w-full`: Android resolves that percentage as auto, and a `<button>` keeps its content width, so a clear button sits over a `div`. Tints are a separate layer with `opacity`, not `color-mix` on `currentColor`.
+- Check UI on a release build (`scripts/android-build.sh`): `one dev --target android` hot reload drops some Tailwind classes and rounded corners.
