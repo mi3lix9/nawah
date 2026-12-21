@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react"
 import { t } from "../../../i18n.ts"
 import { dir } from "../../../app/appearance.ts"
 import { cn, Icon, useToast } from "../../../ui/index.ts"
+import { GlassFill } from "../../../ui/GlassFill"
 import { startRecording, stopRecording } from "./pick.ts"
 import type { Picked } from "./picked.ts"
 import { voiceRecorder } from "./recorder.ts"
@@ -126,7 +127,12 @@ export const VoiceButton = ({
 
 /** In place of the pill while recording: a red dot, the time, and "‹ Slide to cancel" that follows the finger. */
 export const RecordingStrip = ({ r }: { r: NonNullable<Recording> }) => (
-  <div role="status" className="glass flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-3xl px-4">
+  <div
+    role="status"
+    data-glass=""
+    className="glass relative flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-3xl px-4"
+  >
+    <GlassFill radius={24} strong />
     <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-[var(--danger)]" />
     <span className="w-12 text-sm tabular-nums">{formatDuration(r.ms)}</span>
     <span

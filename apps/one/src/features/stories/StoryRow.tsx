@@ -55,7 +55,9 @@ export const StoryRow = ({ folded }: { folded: boolean }) => {
                 <Icon name="plus" size={13} />
               </button>
             </span>
-            <span className="w-full truncate text-center text-[11px] font-medium">{t("story.mine")}</span>
+            <span className="w-full truncate text-center text-[11px] font-medium max-md:text-[12.5px]">
+              {t("story.mine")}
+            </span>
           </li>
           {rings.map((ring) => {
             const owner = ownerView(store, ring.owner)
@@ -78,7 +80,7 @@ export const StoryRow = ({ folded }: { folded: boolean }) => {
                 <span
                   dir="auto"
                   className={cn(
-                    "w-full truncate text-center text-[11px]",
+                    "w-full truncate text-center text-[11px] max-md:text-[12.5px]",
                     ring.unseen ? "font-medium text-[var(--ink)]" : "text-[var(--muted)]",
                   )}
                 >

@@ -20,6 +20,7 @@ import { openSheet, useUi } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { Button, Checkbox, cn, Icon, IconButton, Sheet } from "../../../ui/index.ts"
+import { GlassFill } from "../../../ui/GlassFill"
 import { useEscape } from "../../auth/story.ts"
 import { useMembersFit } from "../MembersPanel.tsx"
 import { WhoAvatar } from "../../shell/avatars.tsx"
@@ -78,8 +79,13 @@ export const PinCapsule = ({
   return (
     <div
       data-pin-capsule={standalone ? "standalone" : ""}
-      className={cn("pin-capsule flex min-w-0 items-center gap-1 ps-3.5 pe-1.5", standalone && "pin-capsule-line")}
+      data-glass=""
+      className={cn(
+        "pin-capsule relative flex min-w-0 items-center gap-1 ps-3.5 pe-1.5",
+        standalone && "pin-capsule-line",
+      )}
     >
+      <GlassFill strong />
       <button
         type="button"
         aria-label={t("pins.showPinned", { text: messageText(pin.message) })}

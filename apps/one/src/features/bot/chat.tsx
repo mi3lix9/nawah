@@ -34,6 +34,7 @@ import { ThreadContextMenu, ThreadMenuButton } from "../thread/threads.tsx"
 import { PinCapsule } from "../conversation/pins/Pins.tsx"
 import { NextCapsule } from "../agents/NextCapsule.tsx"
 import { botOfChat, botThreadRows, type ThreadState } from "./mode.ts"
+import { GlassFill } from "../../ui/GlassFill"
 
 /** Where a Bot runs, in words: "Runs on: ali-laptop · nawah". */
 export const runsOn = (store: Store, b: BotWithStatus) => {
@@ -299,9 +300,11 @@ const DrawerButton = () => {
       aria-label={t("threads.title")}
       aria-haspopup="dialog"
       aria-expanded={open}
-      className="glass-pill flex w-12 shrink-0 items-center justify-center text-[var(--ink)] md:hidden"
+      data-glass=""
+      className="glass-pill relative flex w-12 shrink-0 items-center justify-center text-[var(--ink)] md:hidden"
       onClick={() => setUi((u) => ({ botDrawer: !u.botDrawer }))}
     >
+      <GlassFill />
       <Icon name="sidebar" size={20} />
     </button>
   )

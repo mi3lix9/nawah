@@ -4,6 +4,7 @@ import { makeT, type Translation } from "@nawah/ui/i18n"
 
 export const webEn = {
   // shell
+  "tabs.label": "Sections",
   starting: "Starting Nawah…",
   // server picker (native)
   "server.title": "Server",
@@ -1231,6 +1232,7 @@ export const webEn = {
 } as const
 
 export const webAr: Translation<typeof webEn> = {
+  "tabs.label": "الأقسام",
   starting: "جارٍ تشغيل Nawah…",
   "server.title": "الخادم",
   "server.change": "تغيير الخادم",

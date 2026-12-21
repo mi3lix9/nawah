@@ -6,7 +6,7 @@
 /* Ported from apps/web/src/styles.css: the same tokens, shell, glass, markdown and motion rules. */
 @theme inline {
   --font-sans:
-    "IBM Plex Sans Arabic", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic",
+    Inter, "IBM Plex Sans Arabic", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Arabic",
     "Geeza Pro", Tahoma, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   /* shadcn radii from --radius (@nawah/ui tokens.css): rounded-sm 6, md 8, lg 10, xl 14. */
@@ -19,6 +19,16 @@
 html,
 body {
   height: 100%;
+}
+
+/* Phone type scale: one step up from the desktop's, as Telegram and WhatsApp read on a phone held at arm's length.
+   Tailwind's text-xs / text-sm / text-base read these, so every row, sheet and settings page follows. */
+@media (max-width: 767px) {
+  :root {
+    --text-xs: 0.8125rem;
+    --text-sm: 0.9375rem;
+    --text-base: 1.0625rem;
+  }
 }
 
 /* The app is one window: only its panes scroll. The shell root (old web: #app) clips with `overflow-clip`: panes may
@@ -473,6 +483,32 @@ button:not(:disabled) {
 }
 .side-row[aria-current="page"] {
   background: var(--selected);
+}
+
+/* Phone: Telegram/WhatsApp metrics for list rows — edge to edge, 72px tall with a 54px photo, 16.5/15/13px text. */
+@media (max-width: 767px) {
+  .side-row {
+    margin-inline: 0;
+    border-radius: 0;
+    padding: 9px 16px;
+    gap: 14px;
+  }
+  .side-row .row-title {
+    font-size: 16.5px;
+    line-height: 22px;
+  }
+  .side-row .row-time {
+    font-size: 13px;
+  }
+  .side-row .row-sub {
+    font-size: 15px;
+    line-height: 21px;
+  }
+  .side-row .row-avatar {
+    width: 54px;
+    height: 54px;
+    font-size: 24px;
+  }
 }
 
 /* The chat list closing to its rail (desktop): the pane's width animates, the words fade, the photos stay put. */
