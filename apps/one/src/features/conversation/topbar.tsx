@@ -4,6 +4,7 @@ import type { ReactNode } from "react"
 import { back, homeHref, navigate } from "../../app/nav.ts"
 import { t } from "../../i18n.ts"
 import { cn, Icon } from "../../ui/index.ts"
+import { GlassFill } from "../../ui/GlassFill"
 
 export { RoomGlyph } from "../group/header.tsx"
 
@@ -58,7 +59,8 @@ export const TopBar = ({
   >
     {back}
     {/* On a phone the title and actions join into one capsule; on desktop the wrapper is `display: contents`. */}
-    <div data-bar="" className="glass-pill flex min-w-0 items-center md:contents">
+    <div data-bar="" data-glass="" className="glass-pill relative flex min-w-0 items-center md:contents">
+      <GlassFill />
       <div
         data-title=""
         className="glass-pill flex min-w-0 items-center gap-3 pe-5 has-[>[data-chat-title]]:p-0 flex-1 max-md:gap-2 max-md:pe-2 md:min-w-1/3"
@@ -87,9 +89,11 @@ export const BackPill = ({ href = homeHref }: { href?: string }) => (
   <button
     type="button"
     aria-label={t("common.back")}
-    className="glass-pill flex w-12 shrink-0 items-center justify-center md:hidden"
+    data-glass=""
+    className="glass-pill relative flex w-12 shrink-0 items-center justify-center md:hidden"
     onClick={() => void (process.env.ONE_PLATFORM === "web" ? navigate(href) : back())}
   >
+    <GlassFill />
     <Icon name="back" size={20} />
   </button>
 )
@@ -124,7 +128,7 @@ export const ChatTitle = (o: {
   >
     {o.avatar}
     <span className="min-w-0 flex-1">
-      <span data-crumbs="" className="flex min-w-0 items-center gap-1.5 text-[17px] font-semibold">
+      <span data-crumbs="" className="flex min-w-0 items-center gap-1.5 text-[17px] font-semibold max-md:text-[18px]">
         <span dir="auto" className="truncate">
           {o.name}
         </span>
@@ -133,7 +137,7 @@ export const ChatTitle = (o: {
       <span
         dir="auto"
         {...(o.live ? { role: "status", "aria-live": "polite" as const } : {})}
-        className="block truncate text-[12.5px] leading-4 font-normal text-[var(--muted)]"
+        className="block truncate text-[12.5px] leading-4 font-normal text-[var(--muted)] max-md:text-[13.5px] max-md:leading-[18px]"
       >
         {o.sub}
       </span>

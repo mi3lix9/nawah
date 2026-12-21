@@ -3,6 +3,7 @@
 // `OverlayScope`; `Floating` and `Centered` draw into the nearest one.
 import { useWindowSize } from "one"
 import { addAndroidBackHandler } from "one/android/back"
+import * as UI from "one/ui"
 import { Portal, PortalHost } from "one/ui"
 import {
   createContext,
@@ -75,12 +76,15 @@ export function Floating({
   at,
   onClose,
   dim,
+  lifted,
   className,
   children,
 }: {
   at: Anchor
   onClose: () => void
   dim?: boolean
+  /** Drawn sharp at `at`'s box over the scrim: the pressed message, lifted (Telegram). It takes no taps. */
+  lifted?: ReactNode
   className?: string
   children: ReactNode
 }) {
@@ -102,11 +106,30 @@ export function Floating({
     maxWidth: win.width - 2 * GUTTER,
     maxHeight: win.height - 2 * GUTTER,
     opacity: size ? 1 : 0,
+    // It grows out of the corner nearest the press.
+    transformOrigin: `${right ? "right" : "left"} ${below ? "top" : "bottom"}`,
   }
   return (
     <Portal hostName={host.name}>
-      <div aria-hidden="true" className={cn("absolute inset-0", dim && "bg-black/25")} onClick={onClose} />
-      <div ref={ref} className={cn("absolute", className)} style={style}>
+      {dim ? (
+        // A long-press menu: the screen behind blurs and dims, so the menu (and the reactions over it) stand out.
+        <div aria-hidden="true" className="scrim-in absolute inset-0" onClick={onClose}>
+          <UI.Blur intensity={30} tint="dark" style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
+          <div className="absolute inset-0 bg-black/30" />
+        </div>
+      ) : (
+        <div aria-hidden="true" className="absolute inset-0" onClick={onClose} />
+      )}
+      {lifted ? (
+        <div
+          aria-hidden="true"
+          className="lift-in pointer-events-none absolute"
+          style={{ left: at.x, top: at.y, width: at.w, height: at.h }}
+        >
+          {lifted}
+        </div>
+      ) : null}
+      <div ref={ref} className={cn("absolute", size && "menu-pop", className)} style={style}>
         {children}
       </div>
     </Portal>
@@ -119,9 +142,9 @@ export function Centered({ onClose, children }: { onClose: () => void; children:
   const host = useHost()
   return (
     <Portal hostName={host.name}>
-      <div aria-hidden="true" className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div aria-hidden="true" className="scrim-in absolute inset-0 bg-black/50" onClick={onClose} />
       <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-3">
-        <div className="pointer-events-auto w-full max-w-[440px]">{children}</div>
+        <div className="menu-pop pointer-events-auto w-full max-w-[440px]">{children}</div>
       </div>
     </Portal>
   )

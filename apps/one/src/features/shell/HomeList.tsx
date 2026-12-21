@@ -63,14 +63,15 @@ import {
 import { menuPopupClass } from "../../ui/Menu.tsx"
 import { SearchField } from "../../ui/SearchField.tsx"
 import { AccountMenu } from "./AccountMenu.tsx"
-import { BotAvatar, GroupAvatar, PersonAvatar } from "./avatars.tsx"
+import { BotAvatar, GroupAvatar, PersonAvatar, useRowAvatar } from "./avatars.tsx"
 import { absoluteHref, useSwipeSideways, useSwipeToEnd } from "./platform.ts"
 import { SidebarToggle } from "./SidebarToggle.tsx"
 import { useNow } from "../stories/data.ts"
 import { Ringed } from "../stories/parts.tsx"
 import { STORY_ROW_HEIGHT, StoryRow, StoryStack } from "../stories/StoryRow.tsx"
+import { TabHeader } from "./TabHeader.tsx"
+import { TAB_CLEARANCE } from "./FloatingTabs.tsx"
 
-const AVATAR = 40
 /** The closed list: photos only, centered (16 + 40 + 16), Discord's width. */
 export const RAIL_WIDTH = 72
 
@@ -82,6 +83,7 @@ const myDot = (store: Store, me: PersonWithStatus) => {
 /** The row's photo; a ring around it while that person or Group has stories (tapping the row still opens the chat). */
 const RowAvatar = ({ row, now }: { row: HomeRow; now: number }) => {
   const { store } = useSessionState()
+  const AVATAR = useRowAvatar()
   const ring = rowRing(store, row, now)
   if (row.type === "group")
     return <Ringed tone={ring} size={AVATAR} square render={(s) => <GroupAvatar group={row.group} size={s} />} />
@@ -222,7 +224,7 @@ const Row = ({
             </span>
             <div className="rail-fade min-w-0 flex-1">
               <div className="flex items-center gap-1.5">
-                <span dir="auto" className={cn("truncate text-sm", unread ? "font-semibold" : "font-medium")}>
+                <span dir="auto" className={cn("row-title truncate text-sm", unread ? "font-semibold" : "font-medium")}>
                   {title}
                 </span>
                 {isBot ? <BotBadge /> : null}
@@ -231,9 +233,11 @@ const Row = ({
                     <Icon name="bellOff" size={13} />
                   </span>
                 ) : null}
-                <span className="ms-auto shrink-0 ps-2 text-xs text-[var(--muted)]">{rowTime(time, Date.now())}</span>
+                <span className="row-time ms-auto shrink-0 ps-2 text-xs text-[var(--muted)]">
+                  {rowTime(time, Date.now())}
+                </span>
               </div>
-              <div className="flex items-center gap-1.5 text-[13px] leading-5">
+              <div className="row-sub flex items-center gap-1.5 text-[13px] leading-5">
                 <span
                   dir="auto"
                   className={cn(
@@ -417,16 +421,9 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
       {/* Top: the toggle, then search and its filter (no title: the list names itself). */}
       {mobile ? (
         // Phone: Telegram's top bar. A big accent title with New at the end, then a pill search holding the filter.
-        <header
-          className="flex shrink-0 flex-col gap-3 px-4 pt-2 pb-3"
-          style={
-            process.env.ONE_PLATFORM === "android" ? { paddingTop: "calc(env(safe-area-inset-top) + 8px)" } : undefined
-          }
-        >
-          <div className="flex h-11 items-center gap-2">
-            <h1 className="m-0 min-w-0 flex-1 truncate text-[26px] font-bold text-[var(--accent)]">
-              {t("tabs.chats")}
-            </h1>
+        <TabHeader
+          title={t("tabs.chats")}
+          action={
             <IconButton
               label={t("newWhat")}
               icon="compose"
@@ -434,7 +431,8 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
               className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
               onClick={() => setUi({ newOpen: true })}
             />
-          </div>
+          }
+        >
           <div className="flex items-center gap-2">
             <SearchField
               label={t("home.find")}
@@ -445,7 +443,7 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
             />
             <StoryStack shown={folded} />
           </div>
-        </header>
+        </TabHeader>
       ) : (
         <header className="list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3">
           <SidebarToggle />
@@ -479,6 +477,7 @@ export const HomeList = ({ rail = false }: { rail?: boolean }) => {
         ref={swipe}
         aria-label={t("tabs.chats")}
         className="min-h-0 flex-1 overflow-y-auto pb-2"
+        {...(process.env.ONE_PLATFORM === "android" ? { style: { paddingBottom: TAB_CLEARANCE } } : {})}
         onScroll={(e) => {
           // Fold only when the list still scrolls after the row's height goes to it: otherwise the scroll clamps to 0,
           // the row unfolds, and the list jumps back on every swipe.

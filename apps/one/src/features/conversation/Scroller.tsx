@@ -32,27 +32,59 @@ export const Scroller = (o: {
     }
     return at
   }
+  // Glass (a chat over its wallpaper): the list runs under the top bar and the composer, as on the web (app.css
+  // `.glass-scroll`), with spacers keeping the first and last message clear at rest, and fades out under both.
+  const list = (
+    <UI.VirtualList
+      items={o.rows}
+      itemKey={(r) => r.key}
+      renderItem={(r) => r.node}
+      estimatedRowHeight={72}
+      overscan={6}
+      followEnd
+      // New messages, edits and removals animate into place (One's defaults); a page of older ones loading above
+      // lands at once, so what I'm reading doesn't move.
+      motion={{ prepend: null }}
+      header={
+        <div className={o.listClassName} style={o.glass ? { paddingTop: under.top } : undefined}>
+          {o.head}
+        </div>
+      }
+      {...(o.glass ? { footer: <div style={{ height: under.bottom }} /> } : {})}
+      empty={o.empty}
+      keyboardDismissMode="interactive"
+      style={{ flex: 1 }}
+      onRowFrame={(i, frame) => {
+        const r = o.rows[i]
+        if (r) tops.current.set(r.key, frame.y)
+      }}
+      onScrollOffsetChange={(offset) => day.show(topAt(offset))}
+      {...(o.onTop ? { onStartReached: o.onTop } : {})}
+    />
+  )
   return (
-    <div aria-label={o.label} className={cn("relative flex min-h-0 flex-1 flex-col", o.className)}>
-      <UI.VirtualList
-        items={o.rows}
-        itemKey={(r) => r.key}
-        renderItem={(r) => r.node}
-        estimatedRowHeight={72}
-        overscan={6}
-        followEnd
-        header={<div className={o.listClassName}>{o.head}</div>}
-        empty={o.empty}
-        keyboardDismissMode="interactive"
-        style={{ flex: 1 }}
-        onRowFrame={(i, frame) => {
-          const r = o.rows[i]
-          if (r) tops.current.set(r.key, frame.y)
-        }}
-        onScrollOffsetChange={(offset) => day.show(topAt(offset))}
-        {...(o.onTop ? { onStartReached: o.onTop } : {})}
-      />
+    <div
+      aria-label={o.label}
+      className={cn("relative flex min-h-0 flex-1 flex-col", o.className)}
+      style={o.glass ? { marginTop: -under.top, marginBottom: -under.bottom } : undefined}
+    >
+      {o.glass ? (
+        // Around a plain view, not the list itself: the fade then always applies, as the web's mask does.
+        <UI.EdgeFade
+          top={{ size: under.top + 56 }}
+          bottom={{ size: under.bottom + 16 }}
+          curve="smooth"
+          style={{ flex: 1 }}
+        >
+          <div className="flex min-h-0 flex-1 flex-col">{list}</div>
+        </UI.EdgeFade>
+      ) : (
+        list
+      )}
       <DayFloat label={day.label} shown={day.shown} />
     </div>
   )
 }
+
+/** How far the list runs under the top bar (its capsule row) and under the composer (one line, with its margin). */
+const under = { top: 64, bottom: 76 }

@@ -21,6 +21,7 @@ import { Button, cn, Icon, IconButton, SearchField, useToast } from "../../ui/in
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { navigate, conversationHref } from "../../app/nav.ts"
 import { RoomGlyph } from "./topbar.tsx"
+import { GlassFill } from "../../ui/GlassFill"
 
 /** A loaded message by id, in a conversation's main flow or an open thread. */
 export const findMessage = (store: Store, messageId: string): ChatMessage | undefined => {
@@ -108,8 +109,12 @@ export const SelectBar = ({ list, glass }: { list: ReadonlyArray<ChatMessage>; g
   )
   return glass ? (
     <header data-topbar="" data-select-bar="" className="glass-top relative flex items-center gap-2">
-      <div className="glass-pill flex shrink-0 items-center px-1.5">{cancel}</div>
-      <div className="glass-pill flex min-w-0 flex-1 items-center gap-1 ps-4 pe-1.5">
+      <div data-glass="" className="glass-pill relative flex shrink-0 items-center px-1.5">
+        <GlassFill strong />
+        {cancel}
+      </div>
+      <div data-glass="" className="glass-pill relative flex min-w-0 flex-1 items-center gap-1 ps-4 pe-1.5">
+        <GlassFill strong />
         {count}
         {actions}
       </div>

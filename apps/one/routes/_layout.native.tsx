@@ -1,5 +1,6 @@
 // Native root: theme tokens and direction on the root element, the auth gate, then a native stack: the tabs at its
 // root, and every conversation, Group, room, thread and Settings page pushed on top with a header and Back.
+import "../src/styles/native.css"
 import "../src/styles/app.css"
 import { Stack } from "one"
 import { useAppearance } from "../src/app/appearance.ts"

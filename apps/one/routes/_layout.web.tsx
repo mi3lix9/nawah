@@ -1,5 +1,10 @@
-// Web root: the document, the self-hosted font, theme and locale on <html>, then the auth gate and the shell.
-// IBM Plex Sans Arabic for both scripts; each file splits by unicode-range, so the browser loads only what a page uses.
+// Web root: the document, the self-hosted fonts, theme and locale on <html>, then the auth gate and the shell.
+// Inter for Latin, IBM Plex Sans Arabic for Arabic (the same pair Android bundles, src/styles/native.css); each file
+// splits by unicode-range, so the browser loads only what a page uses.
+import "@fontsource/inter/400.css"
+import "@fontsource/inter/500.css"
+import "@fontsource/inter/600.css"
+import "@fontsource/inter/700.css"
 import "@fontsource/ibm-plex-sans-arabic/400.css"
 import "@fontsource/ibm-plex-sans-arabic/500.css"
 import "@fontsource/ibm-plex-sans-arabic/600.css"

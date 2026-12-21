@@ -33,16 +33,12 @@ import { ChannelListRow } from "./ChannelListRow.tsx"
 import { loadFeed, useChannelActions } from "./data.ts"
 import { PostCard } from "./PostCard.tsx"
 import { useSeen } from "./seen.ts"
+import { TabHeader } from "../shell/TabHeader.tsx"
+import { GlassFill } from "../../ui/GlassFill"
+import { tabClass } from "../folders/FolderTabs.tsx"
+import { TAB_CLEARANCE } from "../shell/FloatingTabs.tsx"
 
 export const feedPostsHref = "/feed/posts"
-
-const tabClass = (active: boolean) =>
-  cn(
-    "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-soft)]",
-    active
-      ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent)]"
-      : "font-medium text-[var(--ink-2)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
-  )
 
 /** All, then each folder that holds channels: the Feed's tabs (shared with Chats' folders). */
 const FeedTabs = () => {
@@ -102,11 +98,9 @@ export const FeedList = () => {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {mobile ? (
-        <header className="flex shrink-0 flex-col gap-3 px-4 pt-2 pb-3">
-          <div className="flex h-11 items-center gap-2">
-            <h1 className="m-0 min-w-0 flex-1 truncate text-[26px] font-bold text-[var(--accent)]">
-              {t("feed.title")}
-            </h1>
+        <TabHeader
+          title={t("feed.title")}
+          action={
             <IconButton
               label={t("channel.new")}
               icon="compose"
@@ -114,9 +108,10 @@ export const FeedList = () => {
               className="-me-2 h-11 w-11 rounded-full text-[var(--ink)]"
               onClick={() => setUi({ newOpen: true, newKind: "chat" })}
             />
-          </div>
+          }
+        >
           <SearchField label={t("feed.find")} value={query} onChange={setQuery} className="h-12 gap-3 ps-4 pe-2" />
-        </header>
+        </TabHeader>
       ) : (
         <header className="list-head flex h-14 shrink-0 items-center gap-2 ps-[18px] pe-3">
           <SidebarToggle />
@@ -124,7 +119,11 @@ export const FeedList = () => {
         </header>
       )}
       <FeedTabs />
-      <nav aria-label={t("feed.title")} className="min-h-0 flex-1 overflow-y-auto pb-2">
+      <nav
+        aria-label={t("feed.title")}
+        className="min-h-0 flex-1 overflow-y-auto pb-2"
+        {...(process.env.ONE_PLATFORM === "android" ? { style: { paddingBottom: TAB_CLEARANCE } } : {})}
+      >
         <ul className="flex flex-col gap-1">
           <li>
             <Link href={allHref as never} asChild>
@@ -134,14 +133,14 @@ export const FeedList = () => {
                 data-all-posts=""
                 className="side-row relative mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5"
               >
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#f97316] to-[#8b5cf6] text-lg text-white">
+                <span className="row-avatar flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#f97316] to-[#8b5cf6] text-lg text-white">
                   📰
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-semibold">
+                  <span className="row-title block truncate text-sm font-semibold">
                     {folder ? folder.name : t("feed.allPosts")}
                   </span>
-                  <span className="block truncate text-[13px] text-[var(--muted)]">
+                  <span className="row-sub block truncate text-[13px] text-[var(--muted)]">
                     {unread > 0
                       ? t("feed.newFrom", { posts: unread, count: sources.filter((r) => r.unreadPosts > 0).length })
                       : t("feed.caughtUpShort")}
@@ -252,7 +251,8 @@ export const FeedPane = () => {
     <section aria-label={t("feed.title")} data-feed="" className="glass-frame flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="glass-top flex shrink-0 flex-wrap items-center gap-2">
         {mobile ? <BackPill href={feedHref} /> : null}
-        <div className="glass-pill flex min-w-0 flex-1 flex-col justify-center px-4 py-1.5">
+        <div data-glass="" className="glass-pill relative flex min-w-0 flex-1 flex-col justify-center px-4 py-1.5">
+          <GlassFill />
           <span dir="auto" className="truncate text-[17px] font-semibold">
             {title}
           </span>

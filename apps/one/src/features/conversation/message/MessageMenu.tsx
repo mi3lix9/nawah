@@ -193,6 +193,7 @@ export const MessageMenu = ({
   return (
     <>
       <ContextMenu
+        lift
         label={t("body.actions")}
         className={className}
         open={open}

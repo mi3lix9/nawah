@@ -1,0 +1,112 @@
+/* Native: the app's fonts, bundled (the web loads them from @fontsource in routes/_layout.web.tsx).
+   Inter for Latin, IBM Plex Sans Arabic for Arabic; static weights, since Android picks a face by weight. */
+@font-face {
+  font-family: Inter;
+  font-weight: 400;
+  src: url("../assets/fonts/Inter-Regular.ttf") format("truetype");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 500;
+  src: url("../assets/fonts/Inter-Medium.ttf") format("truetype");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 600;
+  src: url("../assets/fonts/Inter-SemiBold.ttf") format("truetype");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 700;
+  src: url("../assets/fonts/Inter-Bold.ttf") format("truetype");
+}
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-weight: 400;
+  src: url("../assets/fonts/IBMPlexSansArabic-Regular.ttf") format("truetype");
+}
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-weight: 500;
+  src: url("../assets/fonts/IBMPlexSansArabic-Medium.ttf") format("truetype");
+}
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-weight: 600;
+  src: url("../assets/fonts/IBMPlexSansArabic-SemiBold.ttf") format("truetype");
+}
+@font-face {
+  font-family: "IBM Plex Sans Arabic";
+  font-weight: 700;
+  src: url("../assets/fonts/IBMPlexSansArabic-Bold.ttf") format("truetype");
+}
+
+/* A capsule with a real blur under it (GlassFill) drops the solid fallback colour tokens.css gives glass here. */
+[data-glass] {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* The top bar floats over the messages, which run under it (Scroller.tsx). */
+.glass-top {
+  z-index: 10;
+}
+
+/* Long-press menus: the screen behind dims in, the card grows out of the press (Telegram). */
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes menu-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.86);
+  }
+}
+.scrim-in {
+  animation: scrim-in 180ms ease-out both;
+}
+.menu-pop {
+  animation: menu-pop 200ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+
+/* Touch feedback (a phone has no hover): a row tints while pressed, a button dims. Quick in, eased out. */
+.side-row:active:not([aria-current="page"]),
+a:active:not([aria-current]) {
+  background-color: var(--hover);
+}
+button:active:not(:disabled, .side-row) {
+  opacity: 0.6;
+}
+.side-row,
+a,
+button {
+  transition:
+    background-color 140ms ease-out,
+    opacity 140ms ease-out,
+    transform 160ms ease-out;
+}
+
+/* The floating tab bar's action button pops in when the tab changes. */
+@keyframes fab-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-45deg);
+  }
+}
+.fab-in {
+  animation: fab-in 260ms cubic-bezier(0.3, 1.35, 0.5, 1) both;
+}
+/* The pressed message lifts over the blur: a slight grow that settles. */
+@keyframes lift-in {
+  from {
+    transform: scale(0.97);
+  }
+  60% {
+    transform: scale(1.02);
+  }
+}
+.lift-in {
+  animation: lift-in 240ms ease-out both;
+}

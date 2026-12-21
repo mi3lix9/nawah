@@ -38,6 +38,7 @@ import { getUi, setDraft, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { BotBadge, cn, Icon, IconButton, type IconName, Tooltip, useToast } from "../../ui/index.ts"
+import { GlassFill } from "../../ui/GlassFill"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { EmojiPicker } from "./composer/EmojiPicker.tsx"
 import type { Sel } from "./composer/editing.ts"
@@ -151,7 +152,8 @@ const labels = (store: Store, conversationId: string, threadRootId: string | nul
       ? t("placeholder.bot", { name: bot.bot.displayName })
       : room
         ? t("placeholder.room", { room: room.name })
-        : t("placeholder.person", { name: other?.person.displayName ?? "" }).trim(),
+        : // The first name: the whole one wraps the one-line pill on a phone ("Message Hussein").
+          t("placeholder.person", { name: other?.person.displayName.split(" ")[0] ?? "" }).trim(),
     alsoSend: null,
   }
 }
@@ -169,18 +171,29 @@ const Strip = (p: {
     role="status"
     aria-label={p.label}
     data-starting-thread={p.starting ? "" : undefined}
-    className="relative mb-1.5 flex items-center gap-2 rounded-md bg-[var(--surface-2)] py-1.5 ps-3 pe-1 before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-[var(--accent)]"
+    data-glass=""
+    // A card of the composer's own glass, rising into place over it (Telegram's reply panel).
+    className="glass enter-rise relative mb-2 flex items-center gap-3 rounded-[20px] py-2 ps-2 pe-1.5"
   >
-    <Icon name={p.icon} size={16} />
-    <div className="flex min-w-0 flex-1 flex-col text-[13px] leading-snug">
-      <span className="font-semibold text-[var(--accent)]">{p.title}</span>
+    <GlassFill radius={20} strong />
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
+      <Icon name={p.icon} size={17} />
+    </span>
+    <div className="flex min-w-0 flex-1 flex-col text-[13px] leading-snug max-md:text-[14.5px] max-md:leading-5">
+      <span className="truncate font-semibold text-[var(--accent)]">{p.title}</span>
       {p.sub !== null ? (
         <span dir="auto" className="truncate text-[var(--ink-2)]">
           {p.sub}
         </span>
       ) : null}
     </div>
-    <IconButton label={p.close} icon="close" size={16} className="h-7 w-7 shrink-0" onClick={p.onClose} />
+    <IconButton
+      label={p.close}
+      icon="close"
+      size={16}
+      className="h-8 w-8 shrink-0 rounded-full bg-[var(--surface-2)]"
+      onClick={p.onClose}
+    />
   </div>
 )
 
@@ -261,16 +274,20 @@ const LinkStrip = ({ draftKey }: { draftKey: string }) => {
       role="status"
       aria-label={t("link.preview")}
       data-link-strip=""
-      className="relative mb-1.5 flex items-center gap-2 rounded-md bg-[var(--surface-2)] py-1.5 ps-3 pe-1 before:absolute before:inset-y-1 before:start-1 before:w-[3px] before:rounded-full before:bg-[var(--accent)]"
+      data-glass=""
+      className="glass enter-rise relative mb-2 flex items-center gap-3 rounded-[20px] py-2 ps-2 pe-1.5"
     >
+      <GlassFill radius={20} strong />
       {p?.image ? (
-        <span className="h-9 w-9 shrink-0 overflow-hidden rounded bg-[var(--hover)]">
+        <span className="h-9 w-9 shrink-0 overflow-hidden rounded-[10px] bg-[var(--hover)]">
           {thumb ? <img src={thumb} alt="" className="h-full w-full object-cover" /> : null}
         </span>
       ) : (
-        <Icon name="link" size={16} />
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
+          <Icon name="link" size={17} />
+        </span>
       )}
-      <div className="flex min-w-0 flex-1 flex-col text-[13px] leading-snug">
+      <div className="flex min-w-0 flex-1 flex-col text-[13px] leading-snug max-md:text-[14.5px] max-md:leading-5">
         {p ? (
           <>
             <span dir="auto" className="truncate font-semibold text-[var(--accent)]">
@@ -288,7 +305,7 @@ const LinkStrip = ({ draftKey }: { draftKey: string }) => {
         label={t("link.removePreview")}
         icon="close"
         size={16}
-        className="h-7 w-7 shrink-0"
+        className="h-8 w-8 shrink-0 rounded-full bg-[var(--surface-2)]"
         onClick={() => dismissLink(draftKey, found.url)}
       />
     </div>
@@ -564,7 +581,7 @@ export const Composer = (p: ComposerProps) => {
       listId={total > 0 ? listId : null}
       focus={focus}
       className={cn(
-        "md-editor min-w-0 flex-1 overflow-y-auto py-1.5 text-[15px] leading-6 break-words whitespace-pre-wrap outline-none focus-visible:outline-none",
+        "md-editor min-w-0 flex-1 overflow-y-auto py-1.5 text-[15px] leading-6 break-words whitespace-pre-wrap max-md:text-[17px] max-md:leading-[26px] outline-none focus-visible:outline-none",
         full ? "min-h-[40vh] max-h-[65vh] px-1" : "max-h-48 min-h-9",
       )}
       onInput={(text) => change(text)}
@@ -635,11 +652,15 @@ export const Composer = (p: ComposerProps) => {
           {/* A floating glass pill: emoji, the text, attach, expand; the send (or mic) circle sits beside it. */}
           {recording ? <RecordingStrip r={recording} /> : null}
           <div
+            data-glass=""
             className={cn(
-              "glass flex min-h-12 min-w-0 flex-1 flex-col rounded-3xl p-1.5 focus-within:outline-2 focus-within:outline-[var(--accent)]",
+              "glass relative flex min-h-12 min-w-0 flex-1 flex-col rounded-3xl p-1.5",
+              // A focus ring is a keyboard cue; on a phone the caret is enough.
+              process.env.ONE_PLATFORM === "web" && "focus-within:outline-2 focus-within:outline-[var(--accent)]",
               recording && "hidden",
             )}
           >
+            <GlassFill radius={24} strong />
             <div className="flex min-w-0 items-end gap-1">
               {emoji}
               {editor}
@@ -679,8 +700,10 @@ export const Composer = (p: ComposerProps) => {
       <div className="shrink-0 px-3 pb-3">
         <p
           role="status"
-          className="glass flex min-h-12 items-center justify-center gap-2 rounded-3xl px-4 text-center text-sm text-[var(--muted)]"
+          data-glass=""
+          className="glass relative flex min-h-12 items-center justify-center gap-2 rounded-3xl px-4 text-center text-sm text-[var(--muted)]"
         >
+          <GlassFill radius={24} strong />
           <Icon name="lock" size={15} />
           {t(
             p.threadRootId

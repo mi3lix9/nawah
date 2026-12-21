@@ -60,6 +60,7 @@ import {
   WhoAvatar,
 } from "./message/parts.tsx"
 import { StoryQuote } from "../stories/StoryQuote.tsx"
+import { useSwipeReply } from "./SwipeReply"
 import { LinkCard } from "./message/LinkCard.tsx"
 
 export interface MessageRowProps {
@@ -134,7 +135,7 @@ const SenderLine = ({ m, who, store, act }: { m: Message; who: Who; store: Store
     <div
       data-sender=""
       dir="auto"
-      className="-mb-1 flex min-w-0 items-center gap-2 text-[13px] leading-5 font-semibold"
+      className="-mb-1 flex min-w-0 items-center gap-2 text-[13px] leading-5 font-semibold max-md:text-[14.5px] max-md:leading-6"
     >
       <span className="truncate" style={who.bot ? undefined : { color: nameColor(who.color) }}>
         <SenderButton who={who} act={act} className={cn("truncate hover:underline", who.bot && "text-[var(--bot)]")}>
@@ -237,6 +238,28 @@ export const MessageRow = (p: MessageRowProps) => {
   const revealed = useUi((u) => u.shownBlocked.includes(m.id))
   // The pointer that pressed last: a double click replies, a double tap reacts.
   const pointer = useRef("")
+  // Native: swipe toward the start to reply, further for more. Hooks first: rows below return early for notices.
+  const swipe = useSwipeReply(
+    m.deletedAt === null && selecting === null && editingBody === null && m.kind !== "approval",
+    [
+      { icon: "reply", label: t("body.reply"), run: () => act.reply(m, p.context !== "main") },
+      ...(selectable(m) ? [{ icon: "send" as const, label: t("select.forward"), run: () => act.forward([m.id]) }] : []),
+      ...(m.body !== "" ? [{ icon: "copy" as const, label: t("ctx.copyText"), run: () => void act.copy(m.body) }] : []),
+      ...(selectable(m)
+        ? [
+            {
+              icon: "check" as const,
+              label: t("select.select"),
+              run: () => act.select(m, p.context !== "main" ? "thread" : "main"),
+            },
+          ]
+        : []),
+    ],
+    // A double tap reacts with the first quick reaction (again: takes it back), as on the web's touch screens.
+    canIn(store, m.conversationId, "React")
+      ? () => act.react(m.id, QUICK_REACTIONS[0], !reactedWith(store, m, QUICK_REACTIONS[0]))
+      : undefined,
+  )
   if (!shownInList(store, m)) return null
   if (isFromBlocked(store, m) && !revealed) return <BlockedRow id={m.id} />
   const inThread = p.context !== "main"
@@ -315,7 +338,7 @@ export const MessageRow = (p: MessageRowProps) => {
     if (m.kind === "approval" && m.ref) return <ApprovalCard m={m} store={store} act={act} />
     if (m.kind === "bot-html") return <PageCard m={m} act={act} />
     if (m.kind === "bot-reply" && m.body === "" && m.streaming) return <WorkingRow m={m} store={store} />
-    const reactions = <Reactions m={m} store={store} act={act} />
+    const reactions = <Reactions m={m} store={store} act={act} inMine={mine} />
     // Message text is the one thing in a chat you can select (with a mouse; touch long-presses for the menu).
     // A content message's body is its caption, under the content; it may be empty.
     const text =
@@ -340,8 +363,8 @@ export const MessageRow = (p: MessageRowProps) => {
         {m.alsoSentToRoom && m.threadRootId && !inThread ? (
           <ThreadQuote rootId={m.threadRootId} store={store} act={act} />
         ) : null}
-        {m.story ? <StoryQuote quote={m.story} store={store} /> : null}
-        {m.replyTo ? <Quote q={m.replyTo} store={store} pane={pane} act={act} /> : null}
+        {m.story ? <StoryQuote quote={m.story} store={store} mine={mine} /> : null}
+        {m.replyTo ? <Quote q={m.replyTo} store={store} pane={pane} act={act} mine={mine} /> : null}
         {m.content ? <MessageContent m={m} content={m.content} act={act} mine={mine} /> : null}
         {m.reactions.length > 0 || card ? (
           <>
@@ -415,8 +438,11 @@ export const MessageRow = (p: MessageRowProps) => {
         aria-selected={pickable ? picked : undefined}
         data-side={mine ? "me" : "other"}
         data-message-id={m.id}
+        ref={swipe.ref}
+        motion={swipe.motion}
         className={cn(
           "group relative flex gap-2 px-4",
+          swipe.raised && "z-20",
           mine && "flex-row-reverse",
           grouped ? "py-0.5" : "pt-2.5 pb-0.5",
           current && "bg-[var(--selected)]",
@@ -434,6 +460,7 @@ export const MessageRow = (p: MessageRowProps) => {
             : undefined
         }
       >
+        {swipe.arrow}
         {pickable ? <CheckCircle on={picked} /> : null}
         {/* Telegram: the avatar sits beside the run's last bubble, at its bottom. */}
         {named ? (

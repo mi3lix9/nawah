@@ -40,7 +40,7 @@ export function SearchField({
         placeholder={placeholder}
         // Empty, dir=auto is LTR: follow the page until something is typed.
         dir={value === "" ? undefined : "auto"}
-        className="h-full w-full min-w-0 bg-transparent text-sm text-[var(--ink)] outline-none placeholder:text-[var(--muted)]"
+        className="h-full w-full min-w-0 bg-transparent text-sm text-[var(--ink)] outline-none placeholder:text-[var(--muted)] max-md:text-[16px]"
         value={value}
         onChange={(e) => onChange(e.currentTarget.value)}
         {...input}

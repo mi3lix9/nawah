@@ -19,6 +19,8 @@ import { useStatusActions } from "../status/actions.ts"
 import { RulesRow } from "../statusRules/RulesRow.tsx"
 import { Chevron, RowLink, Tile } from "./parts.tsx"
 import { usePhoto } from "./photo.ts"
+import { TabHeader } from "../shell/TabHeader.tsx"
+import { TAB_CLEARANCE } from "../shell/FloatingTabs.tsx"
 
 const web = process.env.ONE_PLATFORM === "web"
 
@@ -85,12 +87,12 @@ const StatusPicker = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage
   const custom = st.custom ? customWords(st.custom) : ""
   return (
     <section aria-label={t("me.status")} className="flex flex-col gap-2">
-      <h3 className="px-2 text-xs font-medium text-[var(--muted)]">{t("me.status")}</h3>
+      <h3 className="px-2 text-xs font-medium text-[var(--muted)] max-md:text-[13px]">{t("me.status")}</h3>
       <div className="flex items-center gap-1 rounded-xl border border-[var(--rule)] bg-[var(--bg)] shadow-xs">
         <button
           type="button"
           onClick={() => openSheet({ _tag: "Status" })}
-          className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-start text-sm transition-colors hover:bg-[var(--hover)]"
+          className="flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-start text-sm transition-colors hover:bg-[var(--hover)] max-md:min-h-[54px] max-md:px-4 max-md:text-[16px]"
         >
           {custom ? (
             <span className="min-w-0 flex-1">
@@ -136,7 +138,7 @@ const StatusPicker = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage
               aria-checked={on}
               onClick={() => (on ? undefined : void actions.toggleDnd())}
               className={cn(
-                "flex h-9 flex-1 items-center justify-center gap-2 rounded-lg text-sm transition-colors",
+                "flex h-9 flex-1 items-center justify-center gap-2 rounded-lg text-sm transition-colors max-md:h-11 max-md:text-[15px]",
                 on
                   ? "bg-[var(--surface-2)] font-semibold text-[var(--ink)] shadow-xs"
                   : "text-[var(--muted)] hover:bg-[var(--hover)]",
@@ -159,7 +161,7 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
   const auth = useAuth()
   return (
     // w-full: a native scroll view sizes its content to the content, not to itself.
-    <div className="flex w-full flex-col gap-5 px-3 pt-5 pb-8">
+    <div className="flex w-full flex-col gap-5 px-3 pt-5 pb-8 max-md:px-4 max-md:pt-1">
       {web ? (
         <div className="flex items-center gap-1">
           <h1 className="px-2 text-xl font-semibold tracking-tight">{t("tabs.settings")}</h1>
@@ -190,8 +192,11 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
       <StatusPicker me={me} shown={shown} />
       {SECTIONS.map(([section, items]) => (
         <section key={section} aria-label={t(section)}>
-          <h3 className="px-2 pb-1 text-xs font-medium text-[var(--muted)]">{t(section)}</h3>
-          <ul className="flex flex-col gap-0.5">
+          <h3 className="px-2 pb-1 text-xs font-medium text-[var(--muted)] max-md:pb-2 max-md:text-[13px]">
+            {t(section)}
+          </h3>
+          {/* Phone: one card per section, like the Status card above it (Telegram's grouped settings). */}
+          <ul className="flex flex-col gap-0.5 max-md:gap-0 max-md:divide-y max-md:divide-[var(--rule)] max-md:overflow-hidden max-md:rounded-xl max-md:border max-md:border-[var(--rule)] max-md:bg-[var(--bg)] max-md:shadow-xs">
             {items.map(([p, title, icon, color]) => {
               const on = shown === p || (p === "security" && underSecurity(shown))
               return (
@@ -200,11 +205,11 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
                     href={settingsHref(p)}
                     {...(on ? { "aria-current": "page" as const } : {})}
                     className={cn(
-                      "flex h-10 items-center gap-3 rounded-lg px-2 text-sm transition-colors hover:bg-[var(--hover)]",
+                      "flex h-10 items-center gap-3 rounded-lg px-2 text-sm transition-colors hover:bg-[var(--hover)] active:bg-[var(--hover)] max-md:h-[54px] max-md:rounded-none max-md:px-4 max-md:text-[16px]",
                       on && "md:bg-[var(--hover)] md:font-medium",
                     )}
                   >
-                    <Tile icon={icon} color={color} size={26} />
+                    <Tile icon={icon} color={color} size={30} />
                     <span className="min-w-0 flex-1 truncate">{t(title)}</span>
                     <Chevron className="md:hidden" />
                   </RowLink>
@@ -216,7 +221,7 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
                 <button
                   type="button"
                   onClick={() => void auth.signOut()}
-                  className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-start text-sm text-[var(--danger)] transition-colors hover:bg-[var(--hover)]"
+                  className="flex h-10 w-full items-center gap-3 rounded-lg px-2 text-start text-sm text-[var(--danger)] transition-colors hover:bg-[var(--hover)] active:bg-[var(--hover)] max-md:h-[54px] max-md:rounded-none max-md:px-4 max-md:text-[16px]"
                 >
                   <span className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md bg-[var(--danger-soft)]">
                     <Icon name="logout" size={15} />
@@ -238,8 +243,16 @@ export const SettingsNav = () => {
   const route = settingsRoute(useAppRoute())
   const shown = web && route ? shownOf(route.page) : null
   return (
-    <nav aria-label={t("tabs.settings")} className="min-h-0 flex-1 overflow-y-auto">
-      {me ? <SectionList me={me} shown={shown} /> : null}
-    </nav>
+    <div className="flex min-h-0 flex-1 flex-col">
+      {/* Android: the same top bar as the other tabs (iOS keeps its native large title). */}
+      {process.env.ONE_PLATFORM === "android" ? <TabHeader title={t("tabs.settings")} /> : null}
+      <nav
+        aria-label={t("tabs.settings")}
+        className="min-h-0 flex-1 overflow-y-auto"
+        {...(process.env.ONE_PLATFORM === "android" ? { style: { paddingBottom: TAB_CLEARANCE } } : {})}
+      >
+        {me ? <SectionList me={me} shown={shown} /> : null}
+      </nav>
+    </div>
   )
 }

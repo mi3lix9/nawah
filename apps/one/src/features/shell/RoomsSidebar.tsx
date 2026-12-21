@@ -163,7 +163,7 @@ const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread;
                 className={cn(
                   "me-2 flex items-center rounded-lg text-start transition hover:bg-[var(--hover)]",
                   roomy
-                    ? "ms-[52px] min-h-10 w-[calc(100%-60px)] px-3 text-[15px]"
+                    ? "ms-[48px] min-h-10 w-[calc(100%-56px)] px-3 text-[15px]"
                     : "ms-[44px] w-[calc(100%-52px)] px-2 py-1 text-[14px]",
                   current === m.id && "bg-[var(--selected)] hover:bg-[var(--selected)]",
                   fresh && "font-semibold",
@@ -191,7 +191,7 @@ const SidebarThreads = ({ view, r, here }: { view: GroupView; r: RoomWithUnread;
             className={cn(
               "me-2 flex items-center rounded-lg text-start text-[var(--muted)] hover:bg-[var(--hover)] hover:text-[var(--ink)]",
               roomy
-                ? "ms-[52px] min-h-10 w-[calc(100%-60px)] px-3 text-[13px]"
+                ? "ms-[48px] min-h-10 w-[calc(100%-56px)] px-3 text-[13px]"
                 : "ms-[44px] w-[calc(100%-52px)] px-2 py-1 text-xs",
             )}
             onClick={() => navigate(roomHref(view.group.id, r.room.id))}
@@ -274,15 +274,23 @@ const RoomRow = ({ view, r, active }: { view: GroupView; r: RoomWithUnread; acti
             // The open room is a filled accent pill (Telegram's selected topic).
             className={cn(
               "mx-2 flex items-center rounded-md px-3 transition",
-              roomy ? "min-h-12 gap-3 rounded-xl text-[16px]" : "gap-2 py-1.5 text-[15px]",
+              roomy ? "min-h-[52px] gap-3 rounded-xl ps-2 text-[16px]" : "gap-2 py-1.5 text-[15px]",
               active
                 ? "bg-[var(--accent)] text-[var(--accent-ink)]"
                 : "hover:bg-[color-mix(in_srgb,var(--ink)_7%,transparent)]",
               !active && (r.unread ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-2)]"),
             )}
           >
-            <span className={active ? "opacity-80" : "text-[var(--muted)]"}>
-              <RoomGlyph icon={r.room.icon} kind={r.room.kind} size={roomy ? 20 : 17} />
+            {/* Phone: the glyph in a fixed tile, so emoji and drawn icons line up (Telegram's topic icons). */}
+            <span
+              className={cn(
+                "flex shrink-0 items-center justify-center",
+                roomy ? "h-8 w-8 rounded-[10px]" : "w-[18px]",
+                active ? "opacity-90" : "text-[var(--muted)]",
+                roomy && (active ? "bg-white/15" : "bg-[var(--surface-2)]"),
+              )}
+            >
+              <RoomGlyph icon={r.room.icon} kind={r.room.kind} size={roomy ? 18 : 17} />
             </span>
             <span dir="auto" className="truncate">
               {r.room.name}
@@ -340,14 +348,21 @@ const ChannelLinkRow = ({ view, link, active }: { view: GroupView; link: Channel
               .join(", ")}
             className={cn(
               "mx-2 flex items-center rounded-md px-3 transition",
-              roomy ? "min-h-12 gap-3 rounded-xl text-[16px]" : "gap-2 py-1.5 text-[15px]",
+              roomy ? "min-h-[52px] gap-3 rounded-xl ps-2 text-[16px]" : "gap-2 py-1.5 text-[15px]",
               active
                 ? "bg-[var(--accent)] text-[var(--accent-ink)]"
                 : "hover:bg-[color-mix(in_srgb,var(--ink)_7%,transparent)]",
               !active && (unread ? "font-semibold text-[var(--ink)]" : "text-[var(--ink-2)]"),
             )}
           >
-            <span aria-hidden="true" className={cn("text-[15px] leading-none", roomy && "text-[18px]")}>
+            <span
+              aria-hidden="true"
+              className={cn(
+                "flex shrink-0 items-center justify-center text-[15px] leading-none",
+                roomy ? "h-8 w-8 rounded-[10px] text-[17px]" : "w-[18px]",
+                roomy && (active ? "bg-white/15" : "bg-[var(--surface-2)]"),
+              )}
+            >
               📢
             </span>
             <span dir="auto" className="truncate">
