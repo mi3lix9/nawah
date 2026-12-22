@@ -15,6 +15,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { GroupPermissions, inGroup as inGroupScope } from "../permissions/GroupPermissions.ts"
 import { BotService } from "./BotService.ts"
+import { lockBots } from "./kinds.ts"
 
 type PlaceSettings = Omit<BotGroupPlace, "botId" | "groupId">
 export type PlacePatch = Partial<Omit<PlaceSettings, "groupName">>
@@ -98,11 +99,9 @@ export class BotPlaces extends Context.Service<
           return yield* new Forbidden({ message: "Only the Bot's owner can change this" })
         if (patch.limitMode !== undefined && !limits)
           return yield* new Forbidden({ message: "You need the ManageBots permission to do this" })
-        const [before] = yield* rows(botId, groupId)
-        if (!before) return yield* new Invalid({ message: "This Bot isn't in the Group" })
         // Each key is written on its own: the owner and an admin may save at the same moment.
         const { mode = null, memberMode = null, replyIn = null, useAccess = null, instructions = "" } = owners
-        yield* sql`
+        const write = sql`
           INSERT INTO bot_places (bot_id, group_id, mode, member_mode, limit_mode, reply_in, use_access, instructions)
           VALUES (${botId}, ${groupId}, ${mode}, ${memberMode}, ${limitMode}, ${replyIn}, ${useAccess}, ${instructions})
           ON CONFLICT (bot_id, group_id) DO UPDATE SET
@@ -111,10 +110,20 @@ export class BotPlaces extends Context.Service<
             limit_mode = CASE WHEN ${patch.limitMode === undefined} THEN bot_places.limit_mode ELSE EXCLUDED.limit_mode END,
             reply_in = CASE WHEN ${patch.replyIn === undefined} THEN bot_places.reply_in ELSE EXCLUDED.reply_in END,
             use_access = CASE WHEN ${patch.useAccess === undefined} THEN bot_places.use_access ELSE EXCLUDED.use_access END,
-            instructions = CASE WHEN ${patch.instructions === undefined} THEN bot_places.instructions ELSE EXCLUDED.instructions END`.pipe(
-          Effect.orDie,
-        )
-        return seenBy(me, ownerId, (yield* rows(botId, groupId))[0] ?? before)
+            instructions = CASE WHEN ${patch.instructions === undefined} THEN bot_places.instructions ELSE EXCLUDED.instructions END`
+        // Under the Bot's lock, so what is chosen for its stay can't outlive one that ends at the same moment.
+        const place = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* lockBots(sql, botId)
+              if ((yield* rows(botId, groupId)).length === 0)
+                return yield* new Invalid({ message: "This Bot isn't in the Group" })
+              yield* write
+              return (yield* rows(botId, groupId))[0]!
+            }),
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die))
+        return seenBy(me, ownerId, place)
       })
 
       const inGroup = Effect.fn("BotPlaces.inGroup")(function* (me: PersonId, groupId: GroupId) {

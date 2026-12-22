@@ -155,6 +155,12 @@ const waitForDecision = Effect.fnUntraced(function* (approvalId: ApprovalId) {
   return yield* state
 })
 
+/** The turn's T3 thread holds the notes from here on: nobody but the owner may go on in it. */
+const sawNotes = (thread: BotThread) =>
+  Effect.flatMap(Effect.service(SqlClient.SqlClient), (sql) =>
+    sql`UPDATE bot_turns SET saw_notes = true WHERE id = ${thread.turnId}`.pipe(Effect.orDie),
+  )
+
 /** Runs one of the tools above for the Bot of `thread`. */
 export const callAgentTool = (
   thread: BotThread,
@@ -218,8 +224,10 @@ export const callAgentTool = (
           return a.notify ? "Done. Your final answer is posted." : "Done. Nothing will be posted for this run."
         }
         case "notes_read":
+          yield* sawNotes(thread)
           return yield* automations.botNotes(thread.botId, thread.groupId as GroupId | null)
         case "notes_write":
+          yield* sawNotes(thread)
           yield* automations.setBotNotes(
             thread.botId,
             thread.groupId as GroupId | null,

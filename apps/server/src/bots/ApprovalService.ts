@@ -127,8 +127,8 @@ export class ApprovalService extends Context.Service<
     ): Effect.Effect<Approval | null>
     /** Pending approvals of a finished turn become `expired`, except Nawah's own (`nawah:…`), decided later. */
     expireForTurn(turnId: TurnId): Effect.Effect<Array<Approval>>
-    /** The message in the conversation that shows this approval. */
-    messageOf(approvalId: ApprovalId): Effect.Effect<string | null>
+    /** The messages that show this approval: its cards. */
+    messagesOf(approvalId: ApprovalId): Effect.Effect<ReadonlyArray<string>>
     /** True when one of the Bot's Always-allow rules covers the request. */
     isAllowed(botId: BotId, request: RuleRequest): Effect.Effect<boolean>
     addRule(
@@ -215,9 +215,9 @@ export class ApprovalService extends Context.Service<
         return rows.map(toApproval)
       }, Effect.orDie)
 
-      const messageOf = (approvalId: ApprovalId) =>
-        sql<{ id: string }>`SELECT id FROM messages WHERE kind = 'approval' AND ref = ${approvalId} LIMIT 1`.pipe(
-          Effect.map((rows) => rows[0]?.id ?? null),
+      const messagesOf = (approvalId: ApprovalId) =>
+        sql<{ id: string }>`SELECT id FROM messages WHERE kind = 'approval' AND ref = ${approvalId}`.pipe(
+          Effect.map((rows) => rows.map((r) => r.id)),
           Effect.orDie,
         )
 
@@ -280,7 +280,7 @@ export class ApprovalService extends Context.Service<
         pending,
         settle,
         expireForTurn,
-        messageOf,
+        messagesOf,
         isAllowed,
         addRule,
         rules,

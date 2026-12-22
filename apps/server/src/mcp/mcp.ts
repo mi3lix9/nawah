@@ -60,6 +60,8 @@ export interface BotThread {
   readonly turnId: TurnId
   readonly level: TurnLevel
   readonly teamRunId: TeamRunId | null
+  /** What woke it carries someone else's words: the trigger's kind (see the Bot entity's `Queued.thirdParty`). */
+  readonly thirdParty: string | null
   /** Set when an automation woke the Bot for this turn (owner level, unless its payload came from someone else). */
   readonly automationRunId?: string | null
   /**
@@ -100,7 +102,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     teamRunId: string | null
     automationRunId: string | null
     triggerMessageAuthorId: string | null
-    wakeKind: string | null
+    thirdParty: string | null
     keepsNotes: boolean
   }>`
     WITH known AS (
@@ -111,7 +113,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     SELECT t.bot_id, a.handle, a.display_name, b.owner_id, t.conversation_id, c.group_id, t.thread_root_id,
            t.trigger_message_id, COALESCE(t.asker_id, m.author_id) AS trigger_author_id, t.state,
            t.id AS turn_id, t.level, t.team_run_id, t.automation_run_id, m.author_id AS trigger_message_author_id,
-           au.when_json ->> '_tag' AS wake_kind,
+           t.third_party,
            NOT t.guest AND (c.kind = 'bot-chat' OR EXISTS (
              SELECT 1 FROM group_members gm WHERE gm.group_id = c.group_id AND gm.member_id = b.id)) AS keeps_notes,
            CASE WHEN t.level = 'owner' THEN NULL ELSE b.level_caps -> t.level -> 'tools' END AS tool_groups
@@ -123,8 +125,6 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     JOIN bots b ON b.id = t.bot_id JOIN accounts a ON a.id = b.id
     JOIN conversations c ON c.id = t.conversation_id
     LEFT JOIN messages m ON m.id = t.trigger_message_id
-    LEFT JOIN automation_runs ar ON ar.id = t.automation_run_id
-    LEFT JOIN automations au ON au.id = ar.automation_id
     ORDER BY (t.state IN ('starting', 'running', 'awaiting-approval')) DESC, t.started_at DESC LIMIT 1`.pipe(
     Effect.orDie,
   )
@@ -140,20 +140,21 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     threadRootId: row.threadRootId as MessageId | null,
     triggerMessageId: row.triggerMessageId as MessageId,
     inFlight: IN_FLIGHT.includes(row.state),
-    // An automation runs at its owner's level when the owner set up all it says (a schedule, a check-in); a wake whose
-    // payload someone else wrote (an event, a webhook, a connection) is queued at level `user` and scoped like one.
-    ownerAsked: row.automationRunId !== null ? row.level === "owner" : row.triggerAuthorId === row.ownerId,
+    // An automation runs at its owner's level when the owner set up all it says (a schedule, a check-in). A wake whose
+    // payload someone else wrote is the owner's at level `user`, and so are its follow-ups and the steps it hands on.
+    ownerAsked: row.level === "owner" && (row.automationRunId !== null || row.triggerAuthorId === row.ownerId),
 
     askerId: row.automationRunId !== null ? row.ownerId : row.triggerAuthorId,
     toolGroups: row.toolGroups,
     turnId: row.turnId as TurnId,
     level: row.level,
     teamRunId: row.teamRunId as TeamRunId | null,
+    thirdParty: row.thirdParty,
     automationRunId: row.automationRunId,
     outside:
       isOutsideMember(row.triggerAuthorId ?? "") ||
       isOutsideMember(row.triggerMessageAuthorId ?? "") ||
-      row.wakeKind === "connection",
+      row.thirdParty === "connection",
   } satisfies BotThread
 })
 
