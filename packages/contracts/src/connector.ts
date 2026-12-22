@@ -6,12 +6,12 @@ import {
   HtmlPage,
   ModelSelection,
   Question,
-  Recipe,
   RuntimeMode,
   T3Model,
   TodoItem,
   TurnStep,
 } from "./bot.ts"
+import { TemplateSkill, TemplateSkillFile } from "./botTemplate.ts"
 import { CommandId, ConnectorId, Millis, PersonId, T3ProjectId, T3RequestId, T3ThreadId, TurnId } from "./ids.ts"
 
 export const Connector = Schema.Struct({
@@ -34,6 +34,21 @@ export const CAPABILITY_BOT_RECIPES = "bot-recipes"
 export const CAPABILITY_SKILLS = "skills"
 /** A connector that honors `StartTurn.limitMode`. */
 export const CAPABILITY_MODE_LIMIT = "mode-limit"
+/** A connector that writes `Recipe.skills` into a Bot's own folder and answers `ReadSkill`. */
+export const CAPABILITY_BOT_SKILLS = "bot-skills"
+
+/** What a computer gets with a turn so the agent there is this Bot (SPEC permissions §D "The recipe"). */
+export const Recipe = Schema.Struct({
+  version: Schema.Number,
+  soul: Schema.String,
+  instructions: Schema.String,
+  /**
+   * The template's skills, for the Bot's own folder: all it should have, so the connector removes the others it wrote.
+   * Left out: leave them as they are. Needs `CAPABILITY_BOT_SKILLS`.
+   */
+  skills: Schema.optionalKey(Schema.Array(TemplateSkill)),
+})
+export type Recipe = typeof Recipe.Type
 
 export const ConnectorLink = Schema.Struct({
   code: Schema.String,
@@ -66,6 +81,17 @@ export const ConnectorCommand = Schema.Union([
     botHandle: Schema.String,
     /** null: the project's default model. */
     model: Schema.NullOr(ModelSelection),
+  }),
+  /**
+   * The files of one skill, for its owner to share. The connector answers only for a name `ListSkills` gives with the
+   * same values, and follows no link out of the skill's folder. Needs `CAPABILITY_BOT_SKILLS`.
+   */
+  Schema.TaggedStruct("ReadSkill", {
+    commandId: CommandId,
+    projectId: Schema.NullOr(T3ProjectId),
+    botHandle: Schema.String,
+    model: Schema.NullOr(ModelSelection),
+    name: Schema.String,
   }),
   Schema.TaggedStruct("StartTurn", {
     commandId: CommandId,
@@ -123,6 +149,10 @@ export const CommandResult = Schema.Struct({
   models: Schema.optionalKey(Schema.Array(T3Model)),
   /** ListSkills */
   skills: Schema.optionalKey(Schema.Array(BotSkill)),
+  /** ReadSkill. `leftOut`: files a template can't have (links, hidden files, ones that aren't text). */
+  skillFiles: Schema.optionalKey(
+    Schema.Struct({ files: Schema.Array(TemplateSkillFile), leftOut: Schema.Array(Schema.String) }),
+  ),
 })
 export type CommandResult = typeof CommandResult.Type
 

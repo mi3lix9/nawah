@@ -4,13 +4,13 @@ import {
   BotTemplateManifest,
   BotTemplatePackage,
   decodeTemplateIndex,
-  GithubRepository,
   TemplateTrigger,
   templateBlock,
   templatePathCollision,
   templatePathProblem,
   templateSkillPathProblem,
 } from "./botTemplate.ts"
+import { GithubRepository } from "./templateRef.ts"
 
 const entry = {
   repository: "example/bots",

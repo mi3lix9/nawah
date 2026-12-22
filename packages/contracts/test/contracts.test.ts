@@ -19,6 +19,8 @@ import {
   NawahRpcs,
   ConnectorRpcs,
   Bot,
+  BotSkill,
+  Recipe,
   BotRunner,
   BOT_TEMPLATES,
   Connector,
@@ -160,6 +162,28 @@ describe("contracts", () => {
     })
     expect(bot).toMatchObject({ useAccess: "members", chatAccess: "owner", paused: false, guestAccess: "off" })
     expect(bot.levelCaps).toEqual(DEFAULT_LEVEL_CAPS)
+  })
+
+  it("decodes a Bot and a skill from servers and connectors older than templates", () => {
+    const bot = Schema.decodeUnknownSync(Bot)({
+      id: "b_1",
+      ownerId: "p_1",
+      handle: "jai2",
+      displayName: "Jai2",
+      connectorId: "k_1",
+      t3ProjectId: "proj",
+      t3ProjectName: "apps",
+      replyIn: "mention",
+      chatMode: "threads",
+      runtimeMode: "auto",
+      model: null,
+      photoUpdatedAt: null,
+      createdAt: 1,
+    })
+    expect(bot.template).toBeNull()
+    expect(Schema.decodeUnknownSync(BotSkill)({ name: "review", description: null }).place).toBeNull()
+    // An older connector is sent no skills, and an older server sends none.
+    expect(Schema.decodeUnknownSync(Recipe)({ version: 1, soul: "", instructions: "" })).not.toHaveProperty("skills")
   })
 
   it("decodes an Inbox item, a grant and a request from servers that didn't send the newer keys", () => {

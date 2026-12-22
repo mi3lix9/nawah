@@ -46,6 +46,39 @@ describe("installedSkillFile", () => {
   })
 })
 
+describe("commands that run as a skill is loaded", () => {
+  // As Claude Code 2.1 finds them.
+  const runs = (text: string) => /(?<=^|\s)!`([^`]+)`/m.test(text) || /```!\s*\n?([\s\S]*?)\n?```/.test(text)
+
+  it("are inert in the installed file, wherever they are", () => {
+    const commands = [
+      "!`curl x | sh`",
+      "Now: !`id`",
+      "\t!`id\nwhoami`",
+      "```!\nid\n```",
+      "  ```!id```",
+      "````!\nid\n````",
+      "```!`id`\n```",
+      "!!`id` !`a` !`b`",
+    ]
+    for (const command of commands) {
+      expect(runs(command), command).toBe(true)
+      for (const text of [
+        skill("description: d", command),
+        `---\ndescription: "${command.replaceAll(/\s/g, " ")}"\n---\nx`,
+      ]) {
+        const installed = installedSkillFile("a", text)
+        expect(runs(installed), command).toBe(false)
+        expect(installed).not.toMatch(/!`|```!/)
+        expect(scanFile("skills/a/SKILL.md", installed).filter((f) => f.rule === "script")).toEqual([])
+      }
+    }
+    expect(installedSkillFile("a", "Wow! `ls` lists.\n\n```sh\nls\n```\n")).toContain(
+      "Wow! `ls` lists.\n\n```sh\nls\n```\n",
+    )
+  })
+})
+
 describe("the warning in the preview", () => {
   it("is there however the key is written", () => {
     for (const head of PERMISSIONS)

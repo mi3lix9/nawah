@@ -10,11 +10,11 @@ import {
   templatePathProblem,
   type TemplateSource,
 } from "@nawah/contracts"
-import { findSecrets, type TemplateEntry } from "@nawah/templates"
+import { findSecrets, type TemplateEntry, templateFolders } from "@nawah/templates"
 import { Cause, Clock, Duration, Effect, Schema } from "effect"
 import { capRejected, type Listed, withinCaps } from "./caps.ts"
 import { GitHub, GitHubError, type Listing, type Repository, RequestBudget } from "./GitHub.ts"
-import { readTemplate, templateFolders } from "./readTemplate.ts"
+import { readTemplate } from "./readTemplate.ts"
 import { Scanner } from "./Scanner.ts"
 
 export const TOPIC = "nawah-bot"

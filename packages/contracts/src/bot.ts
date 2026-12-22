@@ -19,6 +19,7 @@ import {
   TurnId,
 } from "./ids.ts"
 import { DisplayName, Handle } from "./person.ts"
+import { BotTemplateInfo } from "./templateRef.ts"
 
 export const ReplyIn = Schema.Literals(["mention", "mention-or-reply"])
 export type ReplyIn = typeof ReplyIn.Type
@@ -101,11 +102,10 @@ export const Instructions = Schema.String.check(Schema.isMaxLength(MAX_INSTRUCTI
 export const MAX_PLACE_INSTRUCTIONS = 4_000
 export const PlaceInstructions = Schema.String.check(Schema.isMaxLength(MAX_PLACE_INSTRUCTIONS))
 
-/** What a computer gets with a turn so the agent there is this Bot (SPEC permissions §D "The recipe"). */
-export const Recipe = Schema.Struct({ version: Schema.Number, soul: Schema.String, instructions: Schema.String })
-export type Recipe = typeof Recipe.Type
-
-/** A starting point for a new Bot. It is copied when the Bot is made; a template that changes later changes no Bot. */
+/**
+ * A starting point for a new Bot. It is copied when the Bot is made; a template that changes later changes no Bot.
+ * @deprecated `templates.list` and `@nawah/templates/nawah` have Nawah's own as real templates.
+ */
 export interface BotTemplate {
   readonly id: "assistant" | "coder" | "reviewer" | "writer" | "blank"
   readonly name: string
@@ -115,6 +115,7 @@ export interface BotTemplate {
   readonly chatMode: ChatMode
 }
 
+/** @deprecated See `BotTemplate`. Kept until New Bot opens the gallery. */
 export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
   {
     id: "assistant",
@@ -166,11 +167,17 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
 export const ModelSelection = Schema.Struct({ instanceId: Schema.String, model: Schema.String })
 export type ModelSelection = typeof ModelSelection.Type
 
+/** Where a skill is: the Bot's own folder, the project it works in, or the whole computer (it may hold private things). */
+export const SkillPlace = Schema.Literals(["bot", "project", "computer"])
+export type SkillPlace = typeof SkillPlace.Type
+
 /** A skill the Bot's T3 project offers (T3 `ServerProviderSkill`), for the composer's `$` picker. */
 export const BotSkill = Schema.Struct({
   /** What `$name` calls. */
   name: Schema.String,
   description: Schema.NullOr(Schema.String),
+  /** Where it is on the computer; only the Bot's owner gets it. null: an older connector or server didn't say. */
+  place: Schema.NullOr(SkillPlace).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type BotSkill = typeof BotSkill.Type
 
@@ -233,6 +240,8 @@ export const Bot = Schema.Struct({
   kind: BotKind.pipe(Schema.withDecodingDefaultKey(Effect.succeed("everywhere" as const))),
   /** The one Group of a "group" Bot, null for the other kinds. */
   homeGroupId: Schema.NullOr(GroupId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** The template it was made from; only its owner gets it. null for the others, and for a Bot made without one. */
+  template: Schema.NullOr(BotTemplateInfo).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type Bot = typeof Bot.Type
 

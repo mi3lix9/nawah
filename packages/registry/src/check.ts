@@ -1,7 +1,8 @@
 import type { TemplateFinding } from "@nawah/contracts"
 import { Console, Effect, FileSystem, Path } from "effect"
 import { listFolder } from "./folder.ts"
-import { readTemplate, templateFolders } from "./readTemplate.ts"
+import { templateFolders } from "@nawah/templates"
+import { readTemplate } from "./readTemplate.ts"
 import { directScan } from "./Scanner.ts"
 
 /** Reads one template from a folder on this computer, as the gallery reads it from GitHub. */

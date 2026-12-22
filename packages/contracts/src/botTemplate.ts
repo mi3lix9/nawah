@@ -2,6 +2,7 @@ import { Option, Schema } from "effect"
 import { AutomationTrigger, MAX_PROMPT_LENGTH } from "./agents.ts"
 import { ChatMode, Instructions, Soul } from "./bot.ts"
 import { Millis } from "./ids.ts"
+import { GithubRepository, type TemplateBlock } from "./templateRef.ts"
 
 // Bot templates people share (specs/bot-model/SPEC.md §3 and §4): a folder with `nawah-bot.json` and text files.
 //   Manifest  what the author writes; text lives in files beside it.
@@ -297,10 +298,6 @@ export type TemplateFinding = typeof TemplateFinding.Type
 
 // ---- the public gallery's index ----------------------------------------------------------------------------
 
-/** `owner/name` on GitHub. */
-export const GithubRepository = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/),
-)
 export const GithubCommit = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/))
 
 export const TemplateSource = Schema.Literals([
@@ -359,7 +356,7 @@ export const templateBlock = (
     readonly ownerId: number | null
     readonly digest?: string
   },
-): "owner" | "repository" | "digest" | null => {
+): TemplateBlock | null => {
   const matches = (list: TemplateBlocklist["owners"], id: number | null, name: string) =>
     list.some((entry) => (id !== null && entry.id === id) || entry.name.toLowerCase() === name.toLowerCase())
   if (matches(blocklist.owners, template.ownerId, template.repository.split("/", 1)[0]!)) return "owner"
