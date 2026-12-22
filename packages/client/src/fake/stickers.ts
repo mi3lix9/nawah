@@ -414,12 +414,12 @@ const bouncingBall = () => {
   const key = (t: number, s: ReadonlyArray<number>) => ({ t, s, ...ease })
   const still = (k: unknown) => ({ a: 0, k })
   const moving = (k: ReadonlyArray<unknown>) => ({ a: 1, k })
-  const ellipse = (w: number, h: number, rgb: ReadonlyArray<number>) => ({
+  const ellipse = (w: number, h: number, rgb: ReadonlyArray<number>, x = 0, y = 0) => ({
     ty: "gr",
     it: [
       { ty: "el", p: still([0, 0]), s: still([w, h]) },
       { ty: "fl", c: still([...rgb, 1]), o: still(100), r: 1 },
-      { ty: "tr", p: still([0, 0]), a: still([0, 0]), s: still([100, 100]), r: still(0), o: still(100) },
+      { ty: "tr", p: still([x, y]), a: still([0, 0]), s: still([100, 100]), r: still(0), o: still(100) },
     ],
   })
   const layer = (ind: number, nm: string, ks: object, shapes: ReadonlyArray<unknown>) => ({
@@ -451,7 +451,7 @@ const bouncingBall = () => {
         1,
         "ball",
         {
-          p: moving([key(0, [128, 70, 0]), key(18, [128, 176, 0]), key(36, [128, 70, 0])]),
+          p: moving([key(0, [128, 74, 0]), key(18, [128, 172, 0]), key(36, [128, 74, 0])]),
           s: moving([
             key(0, [100, 100, 100]),
             key(15, [96, 106, 100]),
@@ -460,7 +460,7 @@ const bouncingBall = () => {
             key(36, [100, 100, 100]),
           ]),
         },
-        [ellipse(26, 26, [1, 1, 1]), ellipse(108, 108, [0.93, 0.28, 0.6])],
+        [ellipse(28, 20, [1, 1, 1], -24, -32), ellipse(120, 120, [0.93, 0.28, 0.6])],
       ),
       layer(
         2,
