@@ -3,16 +3,20 @@
 import {
   applyChannel,
   applyFeedPage,
+  applySaved,
+  applySavedPage,
   channelById,
   channelRowById,
   feedKey,
+  feedSources,
+  markChannelRead,
   muteUntil,
   type MuteFor,
   removeChannel,
   type Store,
   upsertChannel,
 } from "@nawah/client"
-import type { Channel, ChannelRow, ChannelShowIn, FeedPrefs, Message } from "@nawah/contracts"
+import type { Channel, ChannelRow, ChannelShowIn, FeedPrefs, Message, SavedCursor } from "@nawah/contracts"
 import { useEffect, useState } from "react"
 import { openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -62,6 +66,31 @@ export const loadFeed = (
       session.update((s) => applyFeedPage(s, key, page, !more))
       return page.length
     })
+}
+
+/** One page of the posts I saved, after `before` (null: the first). Answers the next page's cursor, null at the end. */
+export const loadSaved = async (session: Session, before: SavedCursor | null, limit = 40) => {
+  const page = await session.call("feed.saved", { before, limit })
+  session.update((s) =>
+    applySavedPage(
+      s,
+      page.map((p) => p.message),
+      before === null,
+    ),
+  )
+  // A saved post's channel may be one I only peeked at.
+  const store = session.getState().store
+  const missing = new Set(page.flatMap(({ message: m }) => (channelById(store, m.channelId) ? [] : [m.channelId!])))
+  await Promise.all(
+    [...missing].map((channelId) =>
+      session.call("channels.get", { channelId }).then(
+        (r) => session.update((s) => upsertChannel(s, r)),
+        () => {},
+      ),
+    ),
+  )
+  const last = page.at(-1)
+  return last && page.length >= limit ? { savedAt: last.savedAt, id: last.message.id } : null
 }
 
 /** The channel's settings changed on the server: every copy of it follows. */
@@ -138,6 +167,26 @@ export const useChannelActions = () => {
         })
         .then(putChannel(session))
         .catch(fail)
+    },
+    /** Reads every post of a feed (a folder's channels, or all of them). */
+    markFeedRead: (folderId: string | null) => {
+      const unread = feedSources(session.getState().store, folderId).filter((r) => r.unreadPosts > 0 && r.lastPost)
+      return Promise.all(
+        unread.map(({ channel: { conversationId }, lastPost }) => {
+          session.update((s) => markChannelRead(s, conversationId, lastPost!.seq))
+          return session.call("conversations.markRead", { conversationId, seq: lastPost!.seq })
+        }),
+      ).catch(fail)
+    },
+    setSaved: (messageId: string, saved: boolean) => {
+      session.update((s) => applySaved(s, messageId, saved))
+      return session.call("feed.setSaved", { messageId: messageId as never, saved }).then(
+        () => toast(t(saved ? "post.saved" : "post.unsaved")),
+        (e: Error) => {
+          session.update((s) => applySaved(s, messageId, !saved))
+          toast(e.message)
+        },
+      )
     },
     setPrefs: (prefs: FeedPrefs) => {
       session.update((s) => ({ ...s, feedPrefs: prefs }))

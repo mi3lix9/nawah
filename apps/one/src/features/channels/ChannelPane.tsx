@@ -338,7 +338,7 @@ const LoadedChannel = ({ channel, row, backHref }: { channel: Channel; row: Chan
                 node: (
                   <li className="px-3 py-1.5">
                     <div className="mx-auto w-full max-w-[640px]">
-                      <PostCard m={m} channel={channel} showChannel={false} unread={unread(m.seq)} />
+                      <PostCard m={m} channel={channel} unread={unread(m.seq)} />
                     </div>
                   </li>
                 ),

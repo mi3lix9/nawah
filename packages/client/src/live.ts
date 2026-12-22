@@ -7,7 +7,7 @@ import {
   upsertRun,
   upsertTeamRun,
 } from "./agents.ts"
-import { applyFeedPost, applyFeedPrefs, markChannelRead, removeChannel, upsertChannel } from "./channels.ts"
+import { applyFeedPost, applyFeedPrefs, applySaved, markChannelRead, removeChannel, upsertChannel } from "./channels.ts"
 import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
 import { refreshPinned } from "./pins.ts"
 import { type GroupView, groupOfConversation, type Store, upsertHomeRow, upsertMessage, withBotCopy } from "./store.ts"
@@ -501,6 +501,8 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
       return removeChannel(store, event.channelId)
     case "FeedPrefsChanged":
       return applyFeedPrefs(store, event.prefs)
+    case "SavedPostChanged":
+      return applySaved(store, event.messageId, event.saved)
     case "StoryUpserted":
       return upsertStory(store, event.story)
     case "StoryRemoved":

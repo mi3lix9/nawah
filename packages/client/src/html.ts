@@ -3,7 +3,7 @@ import { contentSummary } from "./content.ts"
 
 /**
  * What a Bot's page may load. No network calls, forms, frames, <base> or remote images (an image URL is an outbound
- * channel); scripts, styles and fonts only from the page itself and a few public CDNs.
+ * channel: the images written in its source are put in as data: URIs instead, see pageImages.ts); scripts, styles and fonts only from the page itself and a few public CDNs.
  */
 export const HTML_CSP =
   "default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com; " +

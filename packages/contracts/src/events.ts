@@ -100,6 +100,8 @@ export const LiveEvent = Schema.Union([
   /** I left, was removed, or the channel was deleted. */
   Schema.TaggedStruct("ChannelRemoved", { channelId: ChannelId }),
   Schema.TaggedStruct("FeedPrefsChanged", { prefs: FeedPrefs }),
+  /** I saved or unsaved a channel post (from another device). */
+  Schema.TaggedStruct("SavedPostChanged", { messageId: MessageId, saved: Schema.Boolean }),
   /** A story I may see was posted or changed (viewed, reacted, kept, counts). The client files it into its ring. */
   Schema.TaggedStruct("StoryUpserted", { story: Story }),
   /** Deleted, expired early, or I may no longer see it. */

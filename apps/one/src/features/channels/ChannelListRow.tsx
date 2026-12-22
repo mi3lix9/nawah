@@ -1,5 +1,5 @@
 // A channel as a row, the same shape as a chat row: photo (📢 on it among chats), name, time, the newest post, and its
-// unread posts as a grey count (posts, not messages). Used in Chats, the Feed's sidebar and its Channels view.
+// unread posts as a grey count (posts, not messages). Used in Chats and when searching the Feed.
 import { channelActivity, channelMuted, messageText, postTopic, rowTime } from "@nawah/client"
 import type { ChannelRow } from "@nawah/contracts"
 import { Link } from "one"

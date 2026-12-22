@@ -684,3 +684,17 @@ dialog[open],
     0 0 0 1px var(--glass-border),
     0 1px 2px rgb(0 0 0 / 0.06);
 }
+
+/* The Feed runs under its floating top bar on desktop and dissolves before the bar's capsules, as a chat does; behind
+   the "new posts" pill it dissolves too, so no text shows around it. */
+.feed-scroll-pill {
+  mask-image: linear-gradient(to bottom, transparent 8px, #000 56px);
+}
+@media (min-width: 768px) {
+  .feed-scroll {
+    mask-image: linear-gradient(to bottom, transparent 40px, #000 76px);
+  }
+  .feed-scroll-pill {
+    mask-image: linear-gradient(to bottom, transparent 72px, #000 120px);
+  }
+}

@@ -6,12 +6,12 @@ This replaces part D ("Bots on people's computers") of `specs/permissions/SPEC.m
 
 | Part | Scope | Migration |
 |---|---|---|
-| 1 · Computer and permissions | Remove runners; move a Bot; own folder for owners; modes that hold | `0045_bot_owner_computer` |
-| 2 · Kinds and places | Just me / One Group / Everywhere; settings and notes per Group | `0046_bot_kinds` |
-| 3 · Templates | `nawah-bot.json`, share, preview, create, update, GitHub link | `0047_bot_templates` |
-| 4 · Public gallery | An hourly job finds templates on GitHub and publishes `index.json` | `0048_template_gallery` if it needs one |
+| 1 · Computer and permissions | Remove runners; move a Bot; own folder for owners; modes that hold | `0043_bot_owner_computer` |
+| 2 · Kinds and places | Just me / One Group / Everywhere; settings and notes per Group | `0044_bot_kinds` |
+| 3 · Templates | `nawah-bot.json`, share, preview, create, update, GitHub link | `0045_bot_templates` |
+| 4 · Public gallery | An hourly job finds templates on GitHub and publishes `index.json` | `0046_template_gallery` if it needs one |
 
-Migrations 0041–0044 are left for other open branches.
+The migrator runs only numbers above the last one it ran, so numbers follow `main` without a gap: check again before each merge.
 
 ## 0 · Rules for every part
 
@@ -44,6 +44,8 @@ Migrations 0041–0044 are left for other open branches.
   2. Others: the stricter of 1 and `place.member_mode ?? cap(level) ?? bot.runtimeMode`. In a Group, `member_mode` replaces the `user` cap; `trusted` keeps its own cap when that is more permissive.
   3. In a Group, never above `limit_mode`.
   4. An outside person's turn (with `outsideCode: always`) and a wake with someone else's payload are always `approval-required`.
+  5. `member_mode` never applies to an outside person, whatever `outsideCode` says: they stay at the `user` cap.
+  6. When the provider has no Auto, only the owner's own turns fall back to Full access. Anyone else's fall back to Ask.
 - `bots.places(botId)` and `bots.setPlace(botId, groupId, patch)`. The owner sets `mode` and `member_mode`; a member with `ManageBots` sets only `limit_mode`. Raising `member_mode` above `approval-required` asks for confirmation once, in the client: "Anyone in <Group> can make this Bot run commands on your computer without asking."
 - A change applies from the next turn. The server resolves the mode when the turn starts, not when it is queued.
 - **Gates follow the mode.** `Bot.gatesFollowMode` (default `false` when the key is missing; new Bots `true`). While it is true, `promise` and `spend` are `always` for Ask and Accept edits, `unsure` for Auto and `never` for Full access, and in Full access the prompt has no "ask your owner" line. Setting either gate by hand sets it to false, and what the owner set then holds in every mode. Migration: true where both are still `always`. `sendOutside`, `outsideCode` and `proactivePost` don't change.

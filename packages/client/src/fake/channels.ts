@@ -19,6 +19,8 @@ import {
   MAX_CHANNEL_TOPICS,
   type Message,
   type Photo,
+  type SavedCursor,
+  type SavedPost,
   showsInFeed,
 } from "@nawah/contracts"
 import type { FakeDb } from "./db.ts"
@@ -64,6 +66,8 @@ export class FakeChannels {
   /** Post id → views from other readers (the fake's crowd). Mine adds one once my read mark passes it. */
   readonly views = new Map<string, number>()
   private readonly seen = new Set<string>()
+  /** Post id → when I saved it. */
+  private readonly saved = new Map<string, number>()
   prefs: FeedPrefs = DEFAULT_FEED_PREFS
 
   constructor(private readonly db: FakeDb) {}
@@ -642,6 +646,53 @@ export class FakeChannels {
       .map((p) => this.db.read(p))
   }
 
+  // ---- saved posts --------------------------------------------------------------------------------------
+
+  /** A post I can read now: the channel is mine or public, or a link into a Group of mine shows its topic. */
+  private readablePost(messageId: string): Message | null {
+    const m = this.db.find(messageId)
+    if (!m || !isPost(m)) return null
+    const channelId = m.channelId!
+    if (this.mine(channelId) || this.get(channelId).visibility === "public") return m
+    const topic = topicOf(m)
+    const shown = this.myLinks(channelId).some(
+      (l) => l.topicIds === null || (topic !== null && l.topicIds.includes(topic)),
+    )
+    return shown ? m : null
+  }
+
+  /** My saved posts I can still read, last saved first. */
+  private savedList() {
+    return [...this.saved]
+      .flatMap(([messageId, savedAt]) => {
+        const m = this.readablePost(messageId)
+        return m ? [{ m, savedAt }] : []
+      })
+      .sort((a, b) => b.savedAt - a.savedAt || (b.m.id < a.m.id ? -1 : 1))
+  }
+
+  /** See `feed.saved`. */
+  savedPosts(before: SavedCursor | null, limit: number): Array<SavedPost> {
+    return this.savedList()
+      .filter(
+        ({ m, savedAt }) =>
+          before === null || savedAt < before.savedAt || (savedAt === before.savedAt && m.id < before.id),
+      )
+      .slice(0, Math.min(limit, 100))
+      .map(({ m, savedAt }) => ({ message: this.db.read(m), savedAt }))
+  }
+
+  savedIds() {
+    return this.savedList().map(({ m }) => m.id)
+  }
+
+  setSaved(messageId: string, saved: boolean) {
+    if (!saved) this.saved.delete(messageId)
+    else if (!this.readablePost(messageId)) throw new FakeError("NotFound", "post")
+    else if (!this.saved.has(messageId)) this.saved.set(messageId, this.db.now())
+    this.db.emit({ _tag: "SavedPostChanged", messageId: id(messageId), saved })
+  }
+
   /** May I read this channel conversation (for messages.list, threads, markRead)? */
   canReadConversation(c: Conversation) {
     return c.channelId !== null && this.canRead(c.channelId)
@@ -792,6 +843,10 @@ export class FakeChannels {
       }
     })
     readUpTo(tech, 5)
+    // Two I saved for later.
+    const techPosts = this.posts(tech.id)
+    this.saved.set(techPosts[3]!.id, t0 - DAY)
+    this.saved.set(techPosts[8]!.id, t0 - HOUR)
 
     // Family: private, invite only, unsigned (Mama's posts show the channel), in Chats only. Two unread.
     const family = this.add({

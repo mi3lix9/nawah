@@ -9,18 +9,25 @@ import { assert, describe, it } from "@effect/vitest"
 import {
   applyFeedPage,
   applyFeedPost,
+  applySaved,
+  applySavedPage,
   chatsChannelRows,
   effectiveShowIn,
   feedFolders,
   feedSources,
   feedTabShown,
   feedUnread,
-  filterFeed,
-  groupFeed,
+  feedMark,
+  feedRuns,
   isChannelAuthored,
+  isSaved,
   markChannelRead,
   postTopic,
+  postUnread,
   removeChannel,
+  SAVED_FEED,
+  seenUpTo,
+  splitFeed,
   upsertChannel,
 } from "./channels.ts"
 import { emptyDraft } from "./folders.ts"
@@ -62,6 +69,7 @@ const post = (channelId: string, over: Partial<Message> = {}): Message => {
     pinnedAt: null,
     pinnedBy: null,
     linkPreview: null,
+    pageImages: [],
     editedAt: null,
     deletedAt: null,
     createdAt: 1_000 + n,
@@ -98,27 +106,52 @@ const storeWith = (...rows: ReadonlyArray<ChannelRow>): Store =>
   rows.reduce((s, r) => upsertChannel(s, r), { ...emptyStore })
 
 describe("channels", () => {
-  it("groupFeed shows two posts of a channel in a row, then + N more", () => {
-    const a = [post("a"), post("a"), post("a"), post("a")]
-    const b = [post("b")]
-    const items = groupFeed([...a, ...b, post("a")], () => false)
+  it("feedRuns puts a channel's posts in a row together", () => {
+    const runs = feedRuns([post("a"), post("a"), post("b"), post("a")])
     assert.deepStrictEqual(
-      items.map((i) =>
-        i._tag === "more" ? `more:${i.channelId}:${i.count}` : i._tag === "post" ? i.post.channelId : i._tag,
-      ),
-      ["a", "a", "more:a:2", "b", "a"],
+      runs.map((r) => `${r[0]!.channelId}:${r.length}`),
+      ["a:2", "b:1", "a:1"],
     )
   })
 
-  it("groupFeed puts You're caught up before the first read post, only after unread ones", () => {
-    const posts = [post("a"), post("b"), post("a"), post("b")]
-    const unread = new Set([posts[0]!.id, posts[1]!.id])
-    const items = groupFeed(posts, (m) => unread.has(m.id))
-    assert.deepStrictEqual(
-      items.map((i) => i._tag),
-      ["post", "post", "caughtUp", "post", "post"],
-    )
-    assert.isFalse(groupFeed(posts, () => false).some((i) => i._tag === "caughtUp"))
+  it("splitFeed keeps what was new above the place I left off, also after I read it", () => {
+    const [a1, b1, a2, b2] = [post("a"), post("b"), post("a"), post("b")]
+    const newestFirst = [b2, a2, b1, a1]
+    let s = storeWith({ ...row("a"), lastReadSeq: a1.seq }, { ...row("b"), lastReadSeq: b2.seq, lastPost: b2 })
+    const mark = feedMark(s, newestFirst)
+    assert.deepStrictEqual(splitFeed(newestFirst, mark), { fresh: [a2], older: [b2, b1, a1] })
+    s = markChannelRead(s, "c_a", a2.seq)
+    assert.isFalse(postUnread(s, a2))
+    // One that arrives now is new; an older page's unread post still goes below.
+    const live = post("b")
+    const paged = post("a", { seq: a2.seq + 100, createdAt: a1.createdAt - 1 })
+    assert.deepStrictEqual(splitFeed([live, ...newestFirst, paged], mark), {
+      fresh: [live, a2],
+      older: [b2, b1, a1, paged],
+    })
+  })
+
+  it("seenUpTo moves the read mark past seen posts, up to the first unseen one", () => {
+    const [a1, a2, a3, b1] = [post("a"), post("a"), post("a"), post("b")]
+    const s = storeWith({ ...row("a"), lastReadSeq: a1.seq - 1 }, { ...row("b"), lastReadSeq: 0 })
+    const posts = [b1, a3, a2, a1]
+    assert.strictEqual(seenUpTo(s, posts, "a", new Set([a1.id, a2.id])), a2.seq)
+    assert.strictEqual(seenUpTo(s, posts, "a", new Set([a1.id, a3.id])), a1.seq)
+    assert.isNull(seenUpTo(s, posts, "a", new Set([a3.id, b1.id])))
+  })
+
+  it("saved posts: newest save first, live changes, nothing on an older server", () => {
+    let s: Store = { ...emptyStore, savedPosts: ["m1"] }
+    s = applyLive(s, { _tag: "SavedPostChanged", messageId: "m2" as never, saved: true }, { openConversationId: null })
+    assert.deepStrictEqual(s.savedPosts, ["m2", "m1"])
+    s = applyLive(s, { _tag: "SavedPostChanged", messageId: "m1" as never, saved: false }, { openConversationId: null })
+    assert.deepStrictEqual(s.savedPosts, ["m2"])
+    assert.isTrue(isSaved(s, "m2"))
+    assert.isNull(applySaved(emptyStore, "m1", true).savedPosts)
+    // Pages keep the order they were saved in, not the posts' own.
+    const [old, recent] = [post("a"), post("a")]
+    s = applySavedPage(applySavedPage(s, [old], true), [old, recent], false)
+    assert.deepStrictEqual(s.feed[SAVED_FEED], [old, recent])
   })
 
   it("Chats takes channels set to Chats or Both; with the Feed tab hidden, all of them", () => {
@@ -204,18 +237,23 @@ describe("channels", () => {
     assert.strictEqual(s.feed["all"]![1]!.body, "edited")
   })
 
+  it("a first page keeps the older posts it reaches, and drops them when there would be a gap", () => {
+    const [p1, p2, p3, p4] = [post("a"), post("a"), post("a"), post("a")]
+    let s = applyFeedPage(emptyStore, "all", [p2, p1], true)
+    s = applyFeedPage(s, "all", [p3, p2], true)
+    assert.deepStrictEqual(s.feed["all"], [p3, p2, p1])
+    assert.deepStrictEqual(applyFeedPage(s, "all", [p4], true).feed["all"], [p4])
+  })
+
   it("reading a channel on this device clears its unread count", () => {
     const r = { ...row("a", { unread: 3 }), lastPost: post("a") }
     const s = markChannelRead(storeWith(r), "c_a", r.lastPost.seq)
     assert.strictEqual(s.channels["a"]!.unreadPosts, 0)
   })
 
-  it("filters, topics and the channel as author", () => {
-    const withMedia = post("a", { content: { _tag: "media", items: [] } })
+  it("topics and the channel as author", () => {
     const commented = post("a", { replyCount: 2, tags: ["rel"] })
     const s = storeWith(row("a"))
-    assert.deepStrictEqual(filterFeed(s, [withMedia, commented], "media"), [withMedia])
-    assert.deepStrictEqual(filterFeed(s, [withMedia, commented], "comments"), [commented])
     assert.strictEqual(postTopic(s.channels["a"]!.channel, commented)!.name, "Releases")
     assert.isTrue(isChannelAuthored(commented))
     assert.isFalse(isChannelAuthored({ ...commented, authorId: "p_ali" as never }))

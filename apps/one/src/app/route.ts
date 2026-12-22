@@ -12,7 +12,7 @@ export const SETTINGS_PAGES = [
   "chat",
   /** Settings › Chat folders. */
   "folders",
-  /** Settings › Feed: the Feed tab, where new channels go, the view, mark read on scroll. */
+  /** Settings › Feed: the Feed tab, where new channels go, mark read on scroll. */
   "feed",
   "language",
   "computers",
@@ -45,10 +45,8 @@ export type AppRoute =
   | { readonly _tag: "Group"; readonly groupId: string }
   | { readonly _tag: "Room"; readonly groupId: string; readonly roomId: string }
   | { readonly _tag: "Thread"; readonly rootId: string }
-  /** The Feed tab: the sidebar lists Feed sources, the main pane the stream (all posts, or a folder's). */
+  /** The Feed tab: the sidebar lists my feeds (All, folders, Saved), the main pane the stream; a phone shows both as one screen. */
   | { readonly _tag: "Feed" }
-  /** The stream on its own (a phone opens it from the Feed list). */
-  | { readonly _tag: "FeedPosts" }
   /** A channel. `from`: the tab it opened from (Chats or Feed), or the Group it's linked into. */
   | { readonly _tag: "Channel"; readonly channelId: string; readonly from: "chats" | "feed" }
   | { readonly _tag: "GroupChannel"; readonly groupId: string; readonly channelId: string }
@@ -73,7 +71,6 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "t" && b && p.length === 2) return { _tag: "Thread", rootId: b }
   if (a === "g" && b && c === "ch" && d && p.length === 4) return { _tag: "GroupChannel", groupId: b, channelId: d }
   if (a === "feed" && p.length === 1) return { _tag: "Feed" }
-  if (a === "feed" && b === "posts" && p.length === 2) return { _tag: "FeedPosts" }
   if (a === "feed" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "feed" }
   if (a === "ch" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "chats" }
   if (a === "cj" && b && p.length === 2) return { _tag: "ChannelInvite", code: b }

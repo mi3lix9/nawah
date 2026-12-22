@@ -254,7 +254,7 @@ Requests show in the Inbox. An **Activity** tab sits next to it.
 | `0025_room_overwrites` | `group_overwrites`, `group_bans` |
 | `0026_contacts_privacy` | `contacts`, `privacy_rules`, `blocks`, `people.read_receipts`, `people.last_seen_at` |
 | `0027_bot_access` | `bot_grants`, `bot_requests`, `bots.use_access`, `bots.chat_access`, `bots.level_caps` (jsonb), `bots.paused`, `contacts` added to the `guest_access` check |
-| `0028_bot_runners` | `bots.soul`, `bots.instructions`, `bots.recipe_version`, `bots.runs_on`, `bot_runners`, `bot_turns.connector_id`, `bot_turns.runner_person_id`, `approval_rules.person_id` (the runner parts are dropped by `0045_bot_owner_computer`) |
+| `0028_bot_runners` | `bots.soul`, `bots.instructions`, `bots.recipe_version`, `bots.runs_on`, `bot_runners`, `bot_turns.connector_id`, `bot_turns.runner_person_id`, `approval_rules.person_id` (the runner parts are dropped by `0043_bot_owner_computer`) |
 
 Every list stays paged (limit ≤ 100), and every query is scoped to the caller.
 

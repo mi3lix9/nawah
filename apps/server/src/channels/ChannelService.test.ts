@@ -12,6 +12,7 @@ import {
   type TurnId,
 } from "@nawah/contracts"
 import { Effect } from "effect"
+import { TestClock } from "effect/testing"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
 import { botWorld, until } from "../../test/bots.ts"
@@ -552,6 +553,100 @@ it.layer(TestApp, { timeout: 120_000 })("ChannelService", (it) => {
       expect(seen).toContainEqual({ _tag: "FeedPrefsChanged", prefs: next })
       // Another account's prefs are its own.
       expect((yield* channels.feedPrefs(ann.id)).tab).toBe("auto")
+    }),
+  )
+
+  it.effect("saved posts: idempotent, last saved first, paged; only posts can be saved; the event", () =>
+    Effect.gen(function* () {
+      const channels = yield* ChannelService
+      const messages = yield* MessageService
+      const [ann, ben, eve] = yield* Effect.all([person("ann"), person("ben"), person("eve")])
+      const row = yield* makeChannel(ann)
+      yield* subscribe(ben, row)
+      const one = yield* post(ann, row, "one")
+      const two = yield* post(ann, row, "two")
+      const three = yield* post(ann, row, "three")
+      const seen = yield* listen(ben.id)
+      for (const p of [two, three, one]) {
+        yield* channels.setSavedPost(ben.id, p.id, true)
+        yield* TestClock.adjust("1 minute")
+      }
+      yield* flush
+      expect(seen).toContainEqual({ _tag: "SavedPostChanged", messageId: two.id, saved: true })
+      const all = yield* channels.savedPosts(ben.id, null, 10)
+      expect(all.map((s) => s.message.body)).toEqual(["one", "three", "two"])
+      expect(all[0]!.message.authorId).toBe(row.channel.id)
+      expect(yield* channels.savedPostIds(ben.id)).toEqual([one.id, three.id, two.id])
+      // Saving again keeps the first time.
+      yield* channels.setSavedPost(ben.id, two.id, true)
+      expect(yield* channels.savedPosts(ben.id, null, 10)).toEqual(all)
+      const page1 = yield* channels.savedPosts(ben.id, null, 2)
+      expect(page1).toEqual(all.slice(0, 2))
+      const last = page1[1]!
+      expect(yield* channels.savedPosts(ben.id, { savedAt: last.savedAt, id: last.message.id }, 2)).toEqual(
+        all.slice(2),
+      )
+      // Saved posts are private to whoever saved them.
+      expect(yield* channels.savedPostIds(ann.id)).toEqual([])
+      yield* channels.setSavedPost(ben.id, three.id, false)
+      yield* flush
+      expect(seen).toContainEqual({ _tag: "SavedPostChanged", messageId: three.id, saved: false })
+      expect(yield* channels.savedPostIds(ben.id)).toEqual([one.id, two.id])
+      // Unsaving something never saved, or unknown, is fine.
+      yield* channels.setSavedPost(ben.id, three.id, false)
+      yield* channels.setSavedPost(ben.id, "m_nope" as Message["id"], false)
+      // A deleted post leaves the list and can't be saved.
+      yield* messages.delete(ann.id, two.id)
+      expect(yield* channels.savedPostIds(ben.id)).toEqual([one.id])
+      expect(yield* tag(channels.setSavedPost(ben.id, two.id, true))).toBe("NotFound")
+      const reply = yield* comment(ben, row, one, "a comment")
+      expect(yield* tag(channels.setSavedPost(ben.id, reply.id, true))).toBe("NotFound")
+      const chat = yield* (yield* ConversationService).openChat(ben.id, eve.id)
+      const hi = yield* send(ben.id, chat.id, "hi")
+      expect(yield* tag(channels.setSavedPost(ben.id, hi.id, true))).toBe("NotFound")
+      const priv = yield* makeChannel(ann, { visibility: "private" })
+      const secret = yield* post(ann, priv, "secret")
+      expect(yield* tag(channels.setSavedPost(ben.id, secret.id, true))).toBe("NotFound")
+    }),
+  )
+
+  it.effect("saved posts of a channel I can no longer read are hidden, and don't cut a page short", () =>
+    Effect.gen(function* () {
+      const channels = yield* ChannelService
+      const {
+        people: [gus, hal],
+        group,
+      } = yield* groupWith(["gus", "hal"])
+      const ann = yield* person("ann")
+      const open = yield* makeChannel(ann)
+      const priv = yield* makeChannel(ann, { visibility: "private" })
+      const code = yield* channels.inviteCode(ann.id, priv.channel.id)
+      yield* channels.join(hal!.id, { channelId: null, code, showIn: "feed", topics: null })
+      const kept = yield* post(ann, open, "kept")
+      const secret = yield* post(ann, priv, "secret")
+      yield* channels.setSavedPost(hal!.id, kept.id, true)
+      yield* TestClock.adjust("1 minute")
+      yield* channels.setSavedPost(hal!.id, secret.id, true)
+      yield* channels.leave(hal!.id, priv.channel.id)
+      // The hidden post was saved last: a page of one still returns the next readable one.
+      expect((yield* channels.savedPosts(hal!.id, null, 1)).map((s) => s.message.id)).toEqual([kept.id])
+      expect(yield* channels.savedPostIds(hal!.id)).toEqual([kept.id])
+      // A linked Group reads it again, within the link's topics only.
+      const linked = yield* makeChannel(gus!, { visibility: "private" })
+      yield* channels.setTopics(gus!.id, linked.channel.id, [topic("a", "A"), topic("b", "B")])
+      const inA = yield* post(gus!, linked, "in a", "a")
+      const inB = yield* post(gus!, linked, "in b", "b")
+      const spec = { channelId: linked.channel.id, groupId: group.id, sectionId: null }
+      yield* channels.link(gus!.id, { ...spec, topicIds: null })
+      yield* TestClock.adjust("1 minute")
+      yield* channels.setSavedPost(hal!.id, inA.id, true)
+      yield* TestClock.adjust("1 minute")
+      yield* channels.setSavedPost(hal!.id, inB.id, true)
+      yield* channels.link(gus!.id, { ...spec, topicIds: ["a"] })
+      expect(yield* channels.savedPostIds(hal!.id)).toEqual([inA.id, kept.id])
+      expect(yield* tag(channels.setSavedPost(hal!.id, inB.id, true))).toBe("NotFound")
+      yield* channels.unlink(gus!.id, linked.channel.id, group.id)
+      expect((yield* channels.savedPosts(hal!.id, null, 10)).map((s) => s.message.id)).toEqual([kept.id])
     }),
   )
 

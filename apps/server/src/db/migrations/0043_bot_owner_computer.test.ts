@@ -24,11 +24,11 @@ const migrate = (url: string, before?: string) =>
   }).pipe(Effect.provide(BunServices.layer), Effect.provide(db(url)))
 
 it.effect(
-  "0045 closes Bots that ran only on the asker's computer, and starts nobody's request on the owner's",
+  "0043 closes Bots that ran only on the asker's computer, and starts nobody's request on the owner's",
   () =>
     Effect.gen(function* () {
       const url = yield* freshDb
-      yield* migrate(url, "0045")
+      yield* migrate(url, "0043")
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient
         // The rows this test needs, without the tables behind their foreign keys.

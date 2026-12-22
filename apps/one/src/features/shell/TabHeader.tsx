@@ -3,7 +3,18 @@
 // phone and iOS have none to clear.
 import type { ReactNode } from "react"
 
-export const TabHeader = ({ title, action, children }: { title: string; action?: ReactNode; children?: ReactNode }) => (
+export const TabHeader = ({
+  title,
+  menu,
+  action,
+  children,
+}: {
+  title: string
+  /** Buttons before the action, on every platform (the Feed's search and ⋯). */
+  menu?: ReactNode
+  action?: ReactNode
+  children?: ReactNode
+}) => (
   <header
     className="flex shrink-0 flex-col gap-3 px-4 pt-2 pb-3"
     style={process.env.ONE_PLATFORM === "android" ? { paddingTop: "calc(env(safe-area-inset-top) + 8px)" } : undefined}
@@ -12,6 +23,7 @@ export const TabHeader = ({ title, action, children }: { title: string; action?:
       <h1 className="m-0 min-w-0 flex-1 truncate text-[28px] leading-9 font-bold tracking-[-0.02em] text-[var(--accent)]">
         {title}
       </h1>
+      {menu}
       {/* Android: the action is the floating round button beside the tab bar (FloatingTabs). */}
       {process.env.ONE_PLATFORM === "android" ? null : action}
     </div>
