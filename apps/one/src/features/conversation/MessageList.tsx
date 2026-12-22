@@ -68,6 +68,7 @@ export const useTailRows = (conversationId: string, threadRootId: string | null)
         <PendingRow
           store={store}
           body={p.body}
+          stickers={p.stickers}
           replyToId={p.replyToId}
           inThread={threadRootId !== null}
           failed={p.failed}

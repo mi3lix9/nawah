@@ -11,6 +11,8 @@ import {
   groupMentionHandles,
   rolesOf,
   approvalClosed,
+  bigStickerOf,
+  packLinkIn,
   botDot,
   channelOfConversation,
   deletedGone,
@@ -63,6 +65,8 @@ import {
   WhoAvatar,
 } from "./message/parts.tsx"
 import { StoryQuote } from "../stories/StoryQuote.tsx"
+import { PackCard } from "../stickers/PackSheet.tsx"
+import { BigSticker } from "../stickers/Sticker.tsx"
 import { useSwipeReply } from "./SwipeReply"
 import { LinkCard } from "./message/LinkCard.tsx"
 
@@ -235,7 +239,8 @@ export const MessageRow = (p: MessageRowProps) => {
   const { store } = useSessionState()
   const act = useMessageActions()
   const m = p.message
-  const editingBody = useUi((u) => (u.editing?.messageId === m.id ? u.editing.body : null))
+  const editingNow = useUi((u) => (u.editing?.messageId === m.id ? u.editing : null))
+  const editingBody = editingNow?.body ?? null
   const threadRootId = useUi((u) => u.threadRootId)
   const selecting = useUi((u) => u.selecting)
   const revealed = useUi((u) => u.shownBlocked.includes(m.id))
@@ -332,6 +337,7 @@ export const MessageRow = (p: MessageRowProps) => {
   // Names and avatars only where there are several others: a Room (and its threads), never a 1:1 or Bot chat.
   const named = room && !mine
   const bubbled = inBubble(m, editing)
+  const big = m.kind === "text" ? bigStickerOf(m) : null
   // Selecting in this flow: no menu, and a click anywhere on the row picks it (Telegram).
   const selectingHere = selecting?.pane === pane ? selecting : null
   const pickable = selectingHere !== null && selectable(m)
@@ -345,11 +351,46 @@ export const MessageRow = (p: MessageRowProps) => {
           {t("message.deleted")}
         </p>
       )
-    if (editingBody !== null) return <EditForm body={editingBody} act={act} />
+    if (editingNow) return <EditForm body={editingNow.body} picks={editingNow.picks} store={store} act={act} />
     if (m.kind === "approval" && m.ref) return <ApprovalCard m={m} store={store} act={act} />
     if (m.kind === "bot-html") return <PageCard m={m} act={act} />
     if (m.kind === "bot-reply" && m.body === "" && m.streaming) return <WorkingRow m={m} store={store} />
     const reactions = <Reactions m={m} store={store} act={act} inMine={mine} />
+    // One sticker alone: big, without a bubble; its time and reactions are chips under it.
+    if (big)
+      return (
+        <div
+          data-sticker-message=""
+          className={cn("flex max-w-full flex-col gap-1", mine ? "items-end" : "items-start")}
+        >
+          {(named && !grouped) || m.forwardedFrom || m.replyTo || (m.alsoSentToRoom && m.threadRootId && !inThread) ? (
+            <div dir="auto" className={cn(bubbleClass(mine, false), "max-w-72 gap-2")}>
+              {named && !grouped ? <SenderLine m={m} who={who} store={store} act={act} /> : null}
+              {m.forwardedFrom ? <ForwardedFrom who={whoOf(dir, m.forwardedFrom)} act={act} /> : null}
+              {m.alsoSentToRoom && m.threadRootId && !inThread ? (
+                <ThreadQuote rootId={m.threadRootId} store={store} act={act} />
+              ) : null}
+              {m.replyTo ? <Quote q={m.replyTo} store={store} pane={pane} act={act} mine={mine} /> : null}
+            </div>
+          ) : null}
+          <BigSticker sticker={big} onOpen={() => act.openSticker(big)} />
+          <div
+            data-meta-row=""
+            className={cn(
+              "flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-2xl px-2 py-0.5",
+              mine ? "bubble-me" : "bg-[var(--surface-2)] text-[var(--ink)]",
+            )}
+          >
+            {reactions}
+            {meta}
+          </div>
+          {m.replyCount > 0 && p.context === "main" ? (
+            <div className={cn("rounded-xl px-3 pb-1.5", mine ? "bubble-me" : "bg-[var(--surface-2)]")}>
+              <Replies m={m} mine={mine} act={act} />
+            </div>
+          ) : null}
+        </div>
+      )
     // Message text is the one thing in a chat you can select (with a mouse; touch long-presses for the menu).
     // A content message's body is its caption, under the content; it may be empty.
     const text =
@@ -358,14 +399,22 @@ export const MessageRow = (p: MessageRowProps) => {
       ) : (
         <div className="flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
           <Markdown
-            blocks={parseMarkdown(m.body, bodyNames(store, m))}
+            blocks={parseMarkdown(m.body, bodyNames(store, m), m.stickers)}
+            stickers={m.stickers}
+            onSticker={act.openSticker}
             mentioned={bodyMentions(store, m)}
             onHashtag={searchTag(m.conversationId)}
           />
         </div>
       )
     // The link preview goes under the text, so the time drops to its own line below the card.
-    const card = m.linkPreview && !m.content ? <LinkCard preview={m.linkPreview} mine={mine} /> : null
+    // A pack's link shows the pack instead.
+    const packId = m.content ? null : packLinkIn(m.body)
+    const card = packId ? (
+      <PackCard packId={packId} />
+    ) : m.linkPreview && !m.content ? (
+      <LinkCard preview={m.linkPreview} mine={mine} />
+    ) : null
     // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
     return (
       <div

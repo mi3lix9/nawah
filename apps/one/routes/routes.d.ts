@@ -27,6 +27,7 @@ declare module 'one' {
         | `/g/${OneRouter.SingleRoutePart<T>}`
         | `/join/${OneRouter.SingleRoutePart<T>}`
         | `/settings/${OneRouter.SingleRoutePart<T>}`
+        | `/stickers/${OneRouter.SingleRoutePart<T>}`
         | `/t/${OneRouter.SingleRoutePart<T>}`
       DynamicRouteTemplate:
         | `/c/[conversationId]`
@@ -38,6 +39,7 @@ declare module 'one' {
         | `/g/[groupId]`
         | `/join/[code]`
         | `/settings/[page]`
+        | `/stickers/[packId]`
         | `/t/[rootId]`
       IsTyped: true
       RouteTypes: {
@@ -50,6 +52,7 @@ declare module 'one' {
         "/g/[groupId]/r/[roomId]": RouteInfo<{ "groupId": string; "roomId": string }, "/g/[groupId]/r/[roomId]">
         "/join/[code]": RouteInfo<{ "code": string }, "/join/[code]">
         "/settings/[page]": RouteInfo<{ "page": string }, "/settings/[page]">
+        "/stickers/[packId]": RouteInfo<{ "packId": string }, "/stickers/[packId]">
         "/t/[rootId]": RouteInfo<{ "rootId": string }, "/t/[rootId]">
       }
     }

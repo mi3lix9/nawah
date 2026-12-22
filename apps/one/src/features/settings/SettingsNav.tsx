@@ -33,6 +33,7 @@ const SECTIONS: ReadonlyArray<
     [
       ["chat", "home.chat", "chat", "#3b82f6"],
       ["folders", "folders.title", "folder", "#0ea5e9"],
+      ["stickers", "stickers.title", "sticker", "#eab308"],
       ["feed", "feed.title", "megaphone", "#f97316"],
       ["stories", "story.settingsTitle", "camera", "#ec4899"],
       ["language", "me.language", "globe", "#8b5cf6"],

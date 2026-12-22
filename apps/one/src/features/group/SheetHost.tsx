@@ -15,7 +15,7 @@ import { ChangePasswordSheet } from "../settings/ChangePasswordSheet.tsx"
 import { StatusSheet } from "../status/StatusSheet.tsx"
 import { DeleteThreadSheet } from "../thread/DeleteThreadSheet.tsx"
 import { NewPostSheet, PostTagsSheet } from "../forum/sheets.tsx"
-import type { Store } from "@nawah/client"
+import { packOf, stickerLibrary, type Store } from "@nawah/client"
 import {
   ConfirmBlockSheet,
   ConfirmRemoveContactSheet,
@@ -42,6 +42,10 @@ import {
   RoomSettings,
   SectionSettings,
 } from "./sheets.tsx"
+import { StickerPackSheet } from "../stickers/PackSheet.tsx"
+import { EditStickerPackSheet, SavedStickersSheet } from "../stickers/PackPage.tsx"
+import { StickerEditorSheet } from "../stickers/StickerEditor.tsx"
+import { NewStickerPackSheet } from "../stickers/StickersPage.tsx"
 import { PinMessageConfirm, UnpinAllConfirm } from "../conversation/pins/Pins.tsx"
 
 const close = () => openSheet(null)
@@ -58,6 +62,16 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return pickerTitle(s)
     case "EditFolder":
       return editFolderTitle(s)
+    case "StickerPack":
+      return t("stickers.pack")
+    case "StickerEditor":
+      return t(s.sticker ? "stickers.editTitle" : "stickers.newTitle")
+    case "EditStickerPack":
+      return packOf(stickerLibrary(store), s.packId)?.name ?? t("stickers.pack")
+    case "NewStickerPack":
+      return t("stickers.newPack")
+    case "SavedStickers":
+      return t("stickers.savedTitle")
     case "RoomSettings":
       return `#${roomName}`
     case "SectionSettings":
@@ -176,6 +190,16 @@ const Body = ({ s }: { s: SheetT }) => {
       return <EditFolderSheet key={s.folderId ?? "new"} s={s} />
     case "PickPeople":
       return <PeoplePickerSheet key={`${s.target}-${s.key}`} s={s} />
+    case "StickerPack":
+      return <StickerPackSheet key={`${s.packId}-${s.sticker?.id}`} s={s} />
+    case "StickerEditor":
+      return <StickerEditorSheet key={s.sticker?.id ?? s.sources[0]?.key} s={s} />
+    case "EditStickerPack":
+      return <EditStickerPackSheet key={s.packId} s={s} />
+    case "NewStickerPack":
+      return <NewStickerPackSheet s={s} />
+    case "SavedStickers":
+      return <SavedStickersSheet />
     case "RoomSettings":
       return <RoomSettings key={s.roomId} s={s} />
     case "SectionSettings":
@@ -235,9 +259,18 @@ const Header = ({ title, full, back }: { title: string; full: boolean; back: (()
   )
 }
 
+/** A pack opened from Group settings goes back there; a sticker's editor, to its pack. */
+const stickersBack = (s: SheetT) =>
+  (s._tag === "EditStickerPack" || s._tag === "NewStickerPack") && s.groupId
+    ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId!, tab: "stickers" })
+    : s._tag === "StickerEditor" && s.packId
+      ? () => openSheet({ _tag: "EditStickerPack", packId: s.packId!, groupId: s.groupId })
+      : null
+
 /** Room and section editors opened from Group settings go back to it; opened elsewhere, Back closes them. */
 const backOf = (s: SheetT) =>
-  (s._tag === "RoomSettings" || s._tag === "SectionSettings") && s.fromGroup
+  stickersBack(s) ??
+  ((s._tag === "RoomSettings" || s._tag === "SectionSettings") && s.fromGroup
     ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "rooms" })
     : s._tag === "NewStatusRules"
       ? () => openSheet({ _tag: "AddStatusRules" })
@@ -251,7 +284,7 @@ const backOf = (s: SheetT) =>
               ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "connections" })
               : s._tag === "ApplyTemplate"
                 ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "templates" })
-                : null
+                : null)
 
 export const SheetHost = () => {
   const s = useUi((u) => u.sheet)
@@ -315,6 +348,9 @@ export const SheetHost = () => {
             s?._tag === "ChannelSettings") &&
             "md:max-w-[480px]",
           s?._tag === "Profile" && "md:max-w-[420px]",
+          (s?._tag === "StickerPack" || s?._tag === "NewStickerPack") && "md:max-w-[420px]",
+          (s?._tag === "StickerEditor" || s?._tag === "EditStickerPack" || s?._tag === "SavedStickers") &&
+            "md:max-w-[480px]",
           (s?._tag === "EditConnection" || s?._tag === "ApplyTemplate") &&
             "md:max-h-[calc(100dvh-48px)] md:max-w-[560px]",
           // One size, whatever the section holds or loads.

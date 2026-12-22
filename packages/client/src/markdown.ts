@@ -23,6 +23,8 @@ export type Inline =
   | { readonly type: "mention"; readonly handle: string; readonly text?: string }
   /** Telegram's `#tag` outside code (same rule as `findHashtags`); `tag` is as written, without the `#`. */
   | { readonly type: "hashtag"; readonly tag: string }
+  /** The `index`th of the stickers passed to `parseMarkdown`; `text` is its fallback emoji. */
+  | { readonly type: "sticker"; readonly index: number; readonly text: string }
   | { readonly type: "br" }
 
 export type ListItem = { readonly checked: boolean | null; readonly children: ReadonlyArray<Block> }
@@ -64,6 +66,8 @@ export type MarkSpan = {
     | "hashtag"
     /** A `$skill` for a Bot (same rule as `findSkillTokens`); messages show it as text. */
     | "skill"
+    /** A `:name:` that is a sticker I have; the composer adds these itself (`stickerTokens`). */
+    | "sticker"
     /** The syntax itself (`**`, `_`, `` ` ``, `#`, `>`, `- `, `[`, `](url)`): shown dimmed. */
     | "marker"
 }
@@ -90,8 +94,29 @@ const hashtagAt = (text: string, at: number): string | null => {
   return m && /[\p{L}_]/u.test(m[1]!) ? m[1]! : null
 }
 
-/** Appends an inline, merging adjacent text so escapes and raw HTML don't fragment it. */
+/** The fallback emoji of the body's stickers, by index (set for one `parseMarkdown` call). */
+let stickerTexts: ReadonlyArray<string> = []
+/** A sticker's place in the source while it is parsed: its index between two characters no text has. */
+const STICKER = /\uFDD0(\d+)\uFDD1/g
+/** The source with its emoji back, where a sticker can't be drawn (code, a link's address). */
+const plain = (text: string) =>
+  stickerTexts.length === 0 ? text : text.replace(STICKER, (_, n: string) => stickerTexts[Number(n)] ?? "")
+
+/** Appends an inline, merging adjacent text so escapes and raw HTML don't fragment it; stickers come out of the text. */
 const add = (out: Inline[], i: Inline) => {
+  if (i.type === "text" && stickerTexts.length > 0 && i.text.includes("\uFDD0")) {
+    let from = 0
+    for (const m of i.text.matchAll(STICKER)) {
+      if (m.index > from) add(out, { type: "text", text: i.text.slice(from, m.index) })
+      const index = Number(m[1])
+      out.push({ type: "sticker", index, text: stickerTexts[index] ?? "" })
+      from = m.index + m[0].length
+    }
+    if (from > 0) {
+      if (from < i.text.length) add(out, { type: "text", text: i.text.slice(from) })
+      return
+    }
+  }
   const last = out[out.length - 1]
   if (last?.type === "text" && i.type === "text") out[out.length - 1] = { type: "text", text: last.text + i.text }
   else out.push(i)
@@ -161,7 +186,7 @@ const inlines = (tokens: ReadonlyArray<Token>): ReadonlyArray<Inline> => {
         out.push({ type: tok.type, children: inlines((tok as Tokens.Strong).tokens) })
         break
       case "codespan":
-        out.push({ type: "code", text: (tok as Tokens.Codespan).text })
+        out.push({ type: "code", text: plain((tok as Tokens.Codespan).text) })
         break
       case "br":
         out.push({ type: "br" })
@@ -169,7 +194,7 @@ const inlines = (tokens: ReadonlyArray<Token>): ReadonlyArray<Inline> => {
       case "link": {
         const link = tok as Tokens.Link
         const kids = inlines(link.tokens)
-        if (SAFE_HREF.test(link.href)) out.push({ type: "link", href: link.href, children: kids })
+        if (SAFE_HREF.test(link.href)) out.push({ type: "link", href: plain(link.href), children: kids })
         else for (const i of kids) add(out, i)
         break
       }
@@ -182,6 +207,12 @@ const inlines = (tokens: ReadonlyArray<Token>): ReadonlyArray<Inline> => {
         add(out, { type: "text", text: tok.raw })
     }
   }
+  return out
+}
+
+const rawText = (text: string): ReadonlyArray<Inline> => {
+  const out: Inline[] = []
+  add(out, { type: "text", text })
   return out
 }
 
@@ -201,11 +232,11 @@ const blocks = (tokens: ReadonlyArray<Token>): ReadonlyArray<Block> => {
         break
       }
       case "html":
-        out.push({ type: "paragraph", children: [{ type: "text", text: tok.raw.trim() }] })
+        out.push({ type: "paragraph", children: rawText(tok.raw.trim()) })
         break
       case "code": {
         const c = tok as Tokens.Code
-        out.push({ type: "code", lang: c.lang || null, text: c.text })
+        out.push({ type: "code", lang: c.lang ? plain(c.lang) : null, text: plain(c.text) })
         break
       }
       case "blockquote":
@@ -239,19 +270,40 @@ const blocks = (tokens: ReadonlyArray<Token>): ReadonlyArray<Block> => {
   return out
 }
 
+/** The body with each sticker's span replaced by its mark; a span that doesn't fit is left as its emoji. */
+const withStickerMarks = (body: string, stickers: ReadonlyArray<{ readonly start: number; readonly end: number }>) => {
+  if (stickers.length === 0) return body
+  const clean = (s: string) => s.replace(/[\uFDD0\uFDD1]/g, "")
+  let out = ""
+  let from = 0
+  stickers.forEach((s, i) => {
+    if (s.start < from || s.end <= s.start || s.end > body.length) return
+    out += `${clean(body.slice(from, s.start))}\uFDD0${i}\uFDD1`
+    from = s.end
+  })
+  return out + clean(body.slice(from))
+}
+
 /**
  * Parses a message body. Pure; never throws. `names` are the Group's mentionable names (`everyone`, `room`, role
- * names, spaces allowed): each `@name` becomes one mention, so a role like "Core team" highlights whole.
+ * names, spaces allowed): each `@name` becomes one mention, so a role like "Core team" highlights whole. `stickers` are
+ * the message's spans over the body, in order: each comes out as a "sticker" inline.
  */
-export const parseMarkdown = (body: string, names: ReadonlyArray<string> = []): ReadonlyArray<Block> => {
-  const src = body.replace(/\r\n?/g, "\n")
+export const parseMarkdown = (
+  body: string,
+  names: ReadonlyArray<string> = [],
+  stickers: ReadonlyArray<{ readonly start: number; readonly end: number }> = [],
+): ReadonlyArray<Block> => {
+  const src = withStickerMarks(body, stickers).replace(/\r\n?/g, "\n")
+  stickerTexts = stickers.map((s) => body.slice(s.start, s.end))
   groupNames = [...new Set(names.filter((n) => n !== "" && n !== "@everyone"))].sort((a, b) => b.length - a.length)
   try {
     return blocks(marked.lexer(src, { gfm: true, breaks: true }))
   } catch {
-    return src.trim() ? [{ type: "paragraph", children: [{ type: "text", text: src }] }] : []
+    return src.trim() ? [{ type: "paragraph", children: rawText(src) }] : []
   } finally {
     groupNames = []
+    stickerTexts = []
   }
 }
 

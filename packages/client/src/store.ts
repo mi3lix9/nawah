@@ -27,6 +27,7 @@ import {
   FeedPrefs,
   FolderState,
   StatusRulesState,
+  StickerLibrary,
   Group,
   GroupBan,
   GroupMember,
@@ -157,6 +158,8 @@ export const Store = Schema.Struct({
   folders: FolderState,
   /** My status rules, places and the active rule (`statusRules.get`, then StatusRulesChanged). Only I see it. */
   statusRules: StatusRulesState,
+  /** My Stickers tab (`stickers.library`, then StickersChanged); null until loaded or on an older server: stickers stay away. */
+  stickers: Schema.NullOr(StickerLibrary),
   /** channelId → the channels I subscribe to (`channels.mine`, then ChannelUpserted/ChannelRemoved). */
   channels: Schema.Record(Schema.String, ChannelRow),
   /** Channels I read without subscribing (a public preview, a linked Group's), from `channels.get`. */
@@ -230,6 +233,7 @@ export const emptyStore: Store = {
   blocked: [],
   folders: EMPTY_FOLDERS,
   statusRules: EMPTY_STATUS_RULES,
+  stickers: null,
   channels: {},
   channelPeeks: {},
   feedPrefs: DEFAULT_FEED_PREFS,
@@ -300,6 +304,8 @@ export const bootstrap = (call: Call) =>
       folders: call("folders.get", {}).pipe(Effect.orElseSucceed(() => EMPTY_FOLDERS)),
       // A server from before status rules: none, quietly.
       statusRules: call("statusRules.get", {}).pipe(Effect.orElseSucceed(() => EMPTY_STATUS_RULES)),
+      // A server from before stickers: null, and the Stickers tab stays away.
+      stickers: call("stickers.library", {}).pipe(Effect.orElseSucceed(() => null)),
       // A server from before channels: none, and the Feed tab stays hidden.
       channels: call("channels.mine", {}).pipe(Effect.orElseSucceed((): ReadonlyArray<ChannelRow> => [])),
       feedPrefs: call("feed.prefs", {}).pipe(Effect.orElseSucceed(() => DEFAULT_FEED_PREFS)),
@@ -323,6 +329,7 @@ export const applyBootstrap = (s: Store, r: Bootstrap): Store => ({
   blocked: r.blocked,
   folders: r.folders,
   statusRules: r.statusRules,
+  stickers: r.stickers,
   channels: Object.fromEntries(r.channels.map((row) => [row.channel.id, row])),
   feedPrefs: r.feedPrefs,
   savedPosts: r.savedPosts,

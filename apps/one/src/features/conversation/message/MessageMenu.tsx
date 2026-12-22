@@ -1,6 +1,7 @@
 // The message's menu (Telegram's, from apps/web/src/features/conversation/view.ts MessageMenu): quick reactions in
 // a capsule above, then who read it and the actions. Right click (web) or a long press (native) opens it.
 import {
+  bigStickerOf,
   canIn,
   directory,
   isSaved,
@@ -14,13 +15,15 @@ import {
   type Store,
   whoOf,
 } from "@nawah/client"
-import type { Message, MessageReceipt } from "@nawah/contracts"
+import type { Message, MessageReceipt, Sticker } from "@nawah/contracts"
+import { useWindowSize } from "one"
 import { type ReactNode, useState } from "react"
 import { t } from "../../../i18n.ts"
 import { BottomSheet, ContextMenu, type ContextMenuItem, frosted, Icon } from "../../../ui/index.ts"
 import type { MessageActions, Pane } from "./actions.ts"
-import { useUi } from "../../../app/ui.ts"
-import { EmojiPicker } from "../composer/EmojiPicker.tsx"
+import { openSheet } from "../../../app/ui.ts"
+import { EmojiPanel } from "../../stickers/EmojiPanel.tsx"
+import { sourcesOf } from "../../stickers/source.ts"
 import { Glyph, WhoAvatar } from "./parts.tsx"
 import { usePinActions } from "../pins/actions.ts"
 import { useChannelActions } from "../../channels/data.ts"
@@ -70,6 +73,25 @@ const ReadBy = ({ store, m, list }: { store: Store; m: Message; list: ReadonlyAr
   )
 }
 
+interface Box {
+  getBoundingClientRect(): { readonly left: number; readonly right: number }
+  style: { translate: string }
+}
+/** The web's reaction bar is wider than the menu it floats over: near a screen edge it slides back in. */
+const keepOnScreen = (width: number) => (el: unknown) => {
+  if (process.env.ONE_PLATFORM !== "web" || !el) return
+  const box = el as Box
+  // The menu takes its size and place a frame or two after it opens.
+  const place = (tries: number) => {
+    box.style.translate = ""
+    const r = box.getBoundingClientRect()
+    if (r.right === r.left) return void (tries > 0 && requestAnimationFrame(() => place(tries - 1)))
+    const by = r.right > width - 8 ? width - 8 - r.right : r.left < 8 ? 8 - r.left : 0
+    if (by !== 0) box.style.translate = `${by}px`
+  }
+  requestAnimationFrame(() => place(10))
+}
+
 export const MessageMenu = ({
   m,
   store,
@@ -89,12 +111,12 @@ export const MessageMenu = ({
   children: ReactNode
 }) => {
   const inThread = pane === "thread"
+  const { width } = useWindowSize()
   const [open, setOpen] = useState(false)
   const [picking, setPicking] = useState(false)
   /** iOS: the reactions or who read it, in a bottom sheet (its native menu draws items only). */
   const [sheet, setSheet] = useState<"react" | "readBy" | null>(null)
   const [receipts, setReceipts] = useState<ReadonlyArray<MessageReceipt> | null>(null)
-  const recent = useUi((u) => u.recentEmoji)
   const pins = usePinActions()
   const channels = useChannelActions()
   const saved = isSaved(store, m.id)
@@ -112,6 +134,8 @@ export const MessageMenu = ({
   const threadOk =
     m.replyCount > 0 ? canIn(store, m.conversationId, "SendInThreads") : canIn(store, m.conversationId, "CreateThreads")
   const replyOk = canIn(store, m.conversationId, inThread ? "SendInThreads" : "SendMessages")
+  const big = bigStickerOf(m)
+  const sources = store.stickers === null ? [] : sourcesOf(m)
   const items = (
     [
       drawn || !reactOk ? null : { value: "moreReactions", label: t("moreReactions"), icon: "smile" },
@@ -119,6 +143,8 @@ export const MessageMenu = ({
       replyOk ? { value: "reply", label: t("body.reply"), icon: "reply" } : null,
       inThread || !threadOk ? null : { value: "thread", label: t("body.replyInThread"), icon: "thread" },
       m.body !== "" ? { value: "copy", label: t("ctx.copyText"), icon: "copy" } : null,
+      big ? { value: "pack", label: t("stickers.viewPack"), icon: "sticker" } : null,
+      sources.length > 0 ? { value: "sticker", label: t("stickers.addFrom"), icon: "sticker" } : null,
       selectable(m) ? { value: "forward", label: t("select.forward"), icon: "send" } : null,
       m.channelId !== null && m.threadRootId === null && m.deletedAt === null && store.savedPosts !== null
         ? { value: "save", label: t(saved ? "post.unsave" : "post.save"), icon: saved ? "bookmarkOn" : "bookmark" }
@@ -140,9 +166,19 @@ export const MessageMenu = ({
     setSheet(null)
     act.react(m.id, emoji, true, picked)
   }
+  const reactSticker = (sticker: Sticker) => {
+    close()
+    setSheet(null)
+    act.reactSticker(m.id, sticker, true, true)
+  }
+  const panel = <EmojiPanel onEmoji={(c) => react(c, true)} onSticker={reactSticker} />
   const pick = (v: string) => {
     close()
     switch (v) {
+      case "pack":
+        return big ? act.openSticker(big) : undefined
+      case "sticker":
+        return openSheet({ _tag: "StickerEditor", sources, sticker: null, packId: null, groupId: null })
       case "moreReactions":
         return setSheet("react")
       case "readBy":
@@ -219,6 +255,8 @@ export const MessageMenu = ({
           drawn && reactOk ? (
             // Android: in the menu's measured box (above the card), so the bar stays on screen too.
             <div
+              // Every message has its bar, hidden: only the open one is measured.
+              ref={open ? keepOnScreen(width) : undefined}
               className={
                 picking
                   ? ""
@@ -232,9 +270,9 @@ export const MessageMenu = ({
                   role="group"
                   aria-label={t("moreReactions")}
                   // Android draws no menu card when there are no items, so the picker brings its own.
-                  className={`flex h-80 w-[min(calc(100vw-16px),360px)] flex-col overflow-hidden rounded-2xl ${process.env.ONE_PLATFORM === "android" ? frosted : ""}`}
+                  className={`flex h-96 w-[min(calc(100vw-16px),360px)] flex-col overflow-hidden rounded-2xl ${process.env.ONE_PLATFORM === "android" ? frosted : ""}`}
                 >
-                  <EmojiPicker recent={recent} onPick={(c) => react(c, true)} />
+                  {panel}
                 </div>
               ) : (
                 <div className={`rounded-full ${frosted}`}>{quick}</div>
@@ -257,7 +295,7 @@ export const MessageMenu = ({
           ) : (
             <div className="flex h-96 flex-col">
               <div className="flex justify-center">{quick}</div>
-              <EmojiPicker recent={recent} onPick={(c) => react(c, true)} />
+              {panel}
             </div>
           )}
         </BottomSheet>

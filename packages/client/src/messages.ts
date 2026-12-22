@@ -563,6 +563,8 @@ export const clientEn = {
   "perm.hint.UseBots": "Mention or reply to a Bot to start it.",
   "perm.flag.AddBots": "Add Bots",
   "perm.hint.AddBots": "Add their own Bots to the Group.",
+  "perm.flag.ManageStickers": "Manage stickers",
+  "perm.hint.ManageStickers": "Make and edit the Group's sticker packs.",
   "perm.flag.ManageBots": "Manage Bots",
   "perm.hint.ManageBots": "Remove any Bot and give roles to Bots.",
   "perm.ban": "Ban",
@@ -683,6 +685,7 @@ export const clientEn = {
   "runner.offline": "{computer} is offline",
   "runner.setUp": "Set up",
   "botProfile.openChat": "Open Bot Chat",
+  "sticker.preview": "{emoji} Sticker",
 } as const
 
 export const clientAr: Translation<typeof clientEn> = {
@@ -1362,6 +1365,8 @@ export const clientAr: Translation<typeof clientEn> = {
   "perm.hint.UseBots": "الإشارة إلى بوت أو الرد عليه لتشغيله.",
   "perm.flag.AddBots": "إضافة بوتات",
   "perm.hint.AddBots": "إضافة بوتاته الخاصة إلى المجموعة.",
+  "perm.flag.ManageStickers": "إدارة الملصقات",
+  "perm.hint.ManageStickers": "إنشاء حزم ملصقات المجموعة وتعديلها.",
   "perm.flag.ManageBots": "إدارة البوتات",
   "perm.hint.ManageBots": "إزالة أي بوت ومنح الأدوار للبوتات.",
   "perm.ban": "حظر",
@@ -1489,6 +1494,7 @@ export const clientAr: Translation<typeof clientEn> = {
   "runner.offline": "{computer} غير متصل",
   "runner.setUp": "إعداد",
   "botProfile.openChat": "افتح محادثة البوت",
+  "sticker.preview": "{emoji} ملصق",
 }
 
 export const tClient = makeT(clientEn, clientAr)

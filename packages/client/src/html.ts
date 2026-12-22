@@ -1,5 +1,6 @@
-import type { Message } from "@nawah/contracts"
+import { isStickerOnly, type Message } from "@nawah/contracts"
 import { contentSummary } from "./content.ts"
+import { tClient } from "./messages.ts"
 
 /**
  * What a Bot's page may load. No network calls, forms, frames, <base> or remote images (an image URL is an outbound
@@ -83,6 +84,17 @@ export const pageLeaveGuard = () => {
   return (): "restore" | "empty" => (++left === 1 ? "restore" : "empty")
 }
 
-/** A message's text wherever it's shown as text (previews, quotes, search): a page shows its title, never its HTML. */
-export const messageText = (m: Pick<Message, "kind" | "body" | "ref" | "content">) =>
-  m.kind === "bot-html" ? `📄 ${m.ref ?? ""}`.trim() : m.content ? contentSummary(m.content, m.body) : m.body
+/**
+ * A message's text wherever it's shown as text (previews, quotes, search): a page shows its title, never its HTML; a
+ * sticker sent big says so after its emoji. Stickers inside text read as their emoji.
+ */
+export const messageText = (
+  m: Pick<Message, "kind" | "body" | "ref" | "content"> & Partial<Pick<Message, "stickers">>,
+) =>
+  m.kind === "bot-html"
+    ? `📄 ${m.ref ?? ""}`.trim()
+    : m.content
+      ? contentSummary(m.content, m.body)
+      : m.stickers && isStickerOnly(m.body, m.stickers)
+        ? tClient("sticker.preview", { emoji: m.body })
+        : m.body
