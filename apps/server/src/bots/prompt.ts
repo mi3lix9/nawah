@@ -59,6 +59,14 @@ export const buildPrompt = (input: {
 
 export const CONTEXT_LIMIT = 20
 
+/** What the owner tells the Bot about a Group, in front of the message; "" says they took it back. */
+export const placeBlock = (groupName: string, instructions: string): string => {
+  const group = `the Group "${oneLine(groupName)}"`
+  return instructions === ""
+    ? `Your owner removed your instructions for ${group}: don't follow the earlier ones any more.`
+    : `Your owner's instructions for ${group} (they replace any earlier ones for it):\n${quoteSkillMentions(instructions)}`
+}
+
 /** The kinds of action a gate covers, as the prompt names them. */
 const GATE_WORDS: Record<keyof Gates, string> = {
   sendOutside: "replying to an outside person (your reply leaves Nawah through a Connection)",

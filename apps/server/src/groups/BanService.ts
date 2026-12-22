@@ -2,6 +2,7 @@ import {
   Forbidden,
   Invalid,
   NotFound,
+  type BotId,
   type GroupBan,
   type GroupId,
   type MemberId,
@@ -17,13 +18,13 @@ import { GroupService } from "./GroupService.ts"
 export class BanService extends Context.Service<
   BanService,
   {
-    /** Removes the member (people or a Bot) and refuses their return. Needs `BanMembers` and a higher top role than theirs. */
+    /** Removes the member (people or a Bot) and refuses their return. Needs `BanMembers` and a higher top role than theirs. Answers what `GroupService.evict` does. */
     ban(
       me: PersonId,
       groupId: GroupId,
       memberId: MemberId | PersonId,
       reason: string | null,
-    ): Effect.Effect<void, NotFound | Forbidden | Invalid>
+    ): Effect.Effect<ReadonlyArray<BotId>, NotFound | Forbidden | Invalid>
     unban(me: PersonId, groupId: GroupId, memberId: MemberId | PersonId): Effect.Effect<void, NotFound | Forbidden>
     /** Newest first; `before` is the last `createdAt` of the previous page. */
     list(
@@ -62,13 +63,14 @@ export class BanService extends Context.Service<
           "You can only ban members whose highest role is below yours",
         )
         const t = yield* now
-        yield* groups.evict(
+        const home = yield* groups.evict(
           groupId,
           memberId,
           sql`INSERT INTO group_bans (group_id, member_id, by, reason, created_at)
               VALUES (${groupId}, ${memberId}, ${me}, ${reason}, ${t}) ON CONFLICT DO NOTHING`.pipe(Effect.orDie),
         )
         yield* notices.post(groupId, { type: "removed", member: asMember(memberId), banned: true, actor: asMember(me) })
+        return home
       })
 
       const unban = Effect.fn("BanService.unban")(function* (

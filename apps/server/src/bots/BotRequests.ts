@@ -201,9 +201,16 @@ export class BotRequests extends Context.Service<
             VALUES (${row.botId}, 'person', ${row.personId}, 'user', ${me}, ${t})
             ON CONFLICT (bot_id, subject_kind, subject_id) DO NOTHING`.pipe(Effect.orDie)
           // A grant has no effect where use is owner-only: "Always allow" widens it to "only me and people I pick".
-          yield* sql`UPDATE bots SET use_access = 'granted' WHERE id = ${row.botId} AND use_access = 'owner'`.pipe(
-            Effect.orDie,
-          )
+          // Where the Group has a setting of its own, that is the one that kept them out.
+          const [place] = yield* sql<{ useAccess: string | null; groupId: string }>`
+            SELECT p.use_access, p.group_id FROM bot_places p JOIN conversations c ON c.group_id = p.group_id
+            WHERE p.bot_id = ${row.botId} AND c.id = ${row.conversationId}`.pipe(Effect.orDie)
+          yield* (
+            place?.useAccess
+              ? sql`UPDATE bot_places SET use_access = 'granted'
+                    WHERE bot_id = ${row.botId} AND group_id = ${place.groupId} AND use_access = 'owner'`
+              : sql`UPDATE bots SET use_access = 'granted' WHERE id = ${row.botId} AND use_access = 'owner'`
+          ).pipe(Effect.orDie)
         }
         yield* settleViews(requestId, answer === "decline" ? "Declined" : "Allowed")
         const [asker] = yield* sql<{

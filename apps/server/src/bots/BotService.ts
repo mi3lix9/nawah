@@ -7,6 +7,7 @@ import {
   type Bot,
   type BotActivityItem,
   type BotId,
+  type BotKind,
   type BotStatus,
   type BotWithStatus,
   type ChatAccess,
@@ -29,8 +30,12 @@ import { SqlClient } from "effect/sql"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
+import { GroupNotices } from "../groups/GroupNotices.ts"
+import { joinRows, tellBotJoined } from "../groups/membership.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
+import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asMember, asPerson, dedupe, newId, now } from "../util.ts"
+import { lockBots } from "./kinds.ts"
 import { loadBots } from "./rows.ts"
 
 export interface BotRow {
@@ -55,6 +60,9 @@ export interface BotRow {
   readonly runtimeMode: RuntimeMode
   readonly model: ModelSelection | null
   readonly gatesFollowMode: boolean
+  readonly kind: BotKind
+  /** The Group of a "group" Bot, null for the others. */
+  readonly homeGroupId: GroupId | null
 }
 
 export interface NewBot {
@@ -73,6 +81,10 @@ export interface NewBot {
   readonly instructions?: string | undefined
   readonly runtimeMode: RuntimeMode
   readonly model: ModelSelection | null
+  /** Left out: "everywhere". */
+  readonly kind?: BotKind | undefined
+  /** A "group" Bot's Group, which it joins as it is made. */
+  readonly homeGroupId?: GroupId | null | undefined
 }
 
 /** What `bots.update` may change; a field left out stays as it is. */
@@ -103,14 +115,40 @@ export interface BotMove {
   readonly keepModel: boolean
 }
 
+/** The home Group a kind goes with: a Group for "group", none for the others. */
+export const homeOf = (
+  kind: BotKind,
+  homeGroupId: GroupId | null | undefined,
+): Effect.Effect<GroupId | null, Invalid> => {
+  if (kind === "group")
+    return homeGroupId ? Effect.succeed(homeGroupId) : Effect.fail(new Invalid({ message: "Pick the Bot's Group" }))
+  return homeGroupId
+    ? Effect.fail(new Invalid({ message: "Only a Bot for one Group has a home Group" }))
+    : Effect.succeed(null)
+}
+
+/** Refuses the settings a kind has no room for: guest mode and other people's Bot Chats are an "everywhere" Bot's. */
+const requireOpen = (
+  kind: BotKind,
+  change: { readonly guestAccess?: GuestAccess | undefined; readonly chatAccess?: ChatAccess | undefined },
+): Effect.Effect<void, Invalid> => {
+  if (kind === "everywhere") return Effect.void
+  const who = kind === "me" ? "A Bot only for you" : "A Bot for one Group"
+  if ((change.guestAccess ?? "off") !== "off") return Effect.fail(new Invalid({ message: `${who} has no guest mode` }))
+  if ((change.chatAccess ?? "owner") !== "owner")
+    return Effect.fail(new Invalid({ message: `${who} has no Bot Chats with other people` }))
+  return Effect.void
+}
+
 export class BotService extends Context.Service<
   BotService,
   {
     load(botId: BotId): Effect.Effect<BotRow | null>
     list(me: PersonId): Effect.Effect<Array<BotWithStatus>>
-    /** Owner of the connector only. The handle must be free among people and Bots. */
+    /** Owner of the connector only. The handle must be free among people and Bots. A "group" Bot needs `AddBots` there. */
     create(me: PersonId, input: NewBot): Effect.Effect<Bot, NotFound | Forbidden | Conflict | Invalid>
-    update(me: PersonId, botId: BotId, change: BotChange): Effect.Effect<Bot, NotFound | Forbidden>
+    /** Invalid for guest mode or a wider `chatAccess` on a Bot whose kind has none. */
+    update(me: PersonId, botId: BotId, change: BotChange): Effect.Effect<Bot, NotFound | Forbidden | Invalid>
     /** Checks a move (owner only; the entity does it). null: the Bot is already there. */
     planMove(
       me: PersonId,
@@ -146,12 +184,14 @@ export class BotService extends Context.Service<
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
       const access = yield* BotAccess
+      const permissions = yield* GroupPermissions
+      const notices = yield* GroupNotices
 
       const load = Effect.fn("BotService.load")(function* (botId: BotId) {
         const [row] = yield* sql<BotRow>`
           SELECT id, owner_id, handle, display_name, connector_id, t3_project_id, t3_project_name, reply_in,
                  chat_mode, guest_access, use_access, chat_access, level_caps, paused, soul, instructions,
-                 recipe_version, runtime_mode, model, gates_follow_mode
+                 recipe_version, runtime_mode, model, gates_follow_mode, bots.kind, home_group_id
           FROM bots JOIN accounts USING (id) WHERE id = ${botId}`
         return row ?? null
       }, Effect.orDie)
@@ -175,29 +215,39 @@ export class BotService extends Context.Service<
       }, Effect.orDie)
 
       const create = Effect.fn("BotService.create")(function* (me: PersonId, input: NewBot) {
+        const kind = input.kind ?? "everywhere"
+        const home = yield* homeOf(kind, input.homeGroupId)
+        yield* requireOpen(kind, input)
         const projectName = yield* connectors.projectName(me, input.connectorId, input.t3ProjectId)
         if (isReservedHandle(input.handle)) return yield* new Conflict({ message: "That handle is taken" })
         const id = newId("b") as BotId
         const t = yield* now
-        yield* sql
+        const joined = yield* sql
           .withTransaction(
             Effect.gen(function* () {
+              if (home !== null) {
+                yield* lockBots(sql, me)
+                yield* permissions.require(inGroup(home), me, "AddBots")
+              }
               yield* sql`
               INSERT INTO accounts (id, kind, handle, display_name) VALUES (${id}, 'bot', ${input.handle}, ${input.displayName})`
               yield* sql`
               INSERT INTO bots (id, owner_id, connector_id, t3_project_id, t3_project_name, reply_in, chat_mode, guest_access,
-                                soul, instructions, recipe_version, runtime_mode, model, created_at)
+                                soul, instructions, recipe_version, runtime_mode, model, kind, home_group_id, created_at)
               VALUES (${id}, ${me}, ${input.connectorId}, ${input.t3ProjectId}, ${projectName}, ${input.replyIn},
                       ${input.chatMode ?? "threads"}, ${input.guestAccess ?? "off"}, ${input.soul ?? ""},
                       ${input.instructions ?? ""}, ${input.soul || input.instructions ? 1 : 0},
-                      ${input.runtimeMode}, ${input.model === null ? null : JSON.stringify(input.model)}::jsonb, ${t})`
+                      ${input.runtimeMode}, ${input.model === null ? null : JSON.stringify(input.model)}::jsonb,
+                      ${kind}, ${home}, ${t})`
               yield* sql`INSERT INTO bot_status (bot_id, state, detail) VALUES (${id}, 'off', 'off, messages wait')`
+              return home === null ? null : yield* joinRows(sql, permissions, home, id, "member")
             }),
           )
           .pipe(
             // A taken handle, even one a racing create or sign-up just took: the accounts unique index decides.
             Effect.catchTag("SqlError", () => Effect.fail(new Conflict({ message: "That handle is taken" }))),
           )
+        if (joined !== null) yield* tellBotJoined(sql, events, notices, me, joined)
         return yield* announce(id)
       })
 
@@ -209,6 +259,9 @@ export class BotService extends Context.Service<
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
+              yield* lockBots(sql, me)
+              const [bot] = yield* sql<{ kind: BotKind }>`SELECT kind FROM bots WHERE id = ${botId}`
+              if (bot) yield* requireOpen(bot.kind, change)
               if (change.displayName !== undefined)
                 yield* sql`UPDATE accounts SET display_name = ${change.displayName} WHERE id = ${botId}`
               yield* sql`
@@ -228,7 +281,7 @@ export class BotService extends Context.Service<
                 WHERE id = ${botId}`
             }),
           )
-          .pipe(Effect.orDie)
+          .pipe(Effect.catchTag("SqlError", Effect.die))
         return yield* announce(botId)
       })
 
@@ -281,7 +334,10 @@ export class BotService extends Context.Service<
       })
 
       const openChat = Effect.fn("BotService.openChat")(function* (me: PersonId, botId: BotId) {
-        yield* access.require(botId, me, "chat")
+        const bot = yield* load(botId)
+        if (bot?.kind === "group")
+          return yield* new Forbidden({ message: "This Bot answers only in its Group: it has no Bot Chat" })
+        yield* access.require(botId, me, "chat", null)
         return yield* conversations.openBotChat(me, botId)
       })
 

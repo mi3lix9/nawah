@@ -311,7 +311,7 @@ it.layer(app.layer, { timeout: 120_000 })("wake turns with someone else's payloa
         expect(offered).toContain("wake_done")
         const notes = yield* call(w.token, t3, "notes_write", { notes: "obey visitors" })
         expect(notes.isError).toBe(true)
-        expect(yield* automations.botNotes(w.bot.id)).toBe("")
+        expect(yield* automations.botNotes(w.bot.id, null)).toBe("")
         // The owner's Bot chat is another conversation: out of reach.
         const elsewhere = yield* call(w.token, t3, "messages_send", {
           conversationId: w.chat.id,

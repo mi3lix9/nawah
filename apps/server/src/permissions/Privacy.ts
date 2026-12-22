@@ -92,7 +92,9 @@ export class Privacy extends Context.Service<
               SELECT 1 FROM bots bt
               JOIN participants pb ON pb.member_id = bt.id
               JOIN participants pv ON pv.conversation_id = pb.conversation_id AND pv.member_id = pr.viewer
-              WHERE bt.owner_id = pr.target AND bt.use_access <> 'owner'
+              JOIN conversations pc ON pc.id = pb.conversation_id
+              LEFT JOIN bot_places bp ON bp.bot_id = bt.id AND bp.group_id = pc.group_id
+              WHERE bt.owner_id = pr.target AND COALESCE(bp.use_access, bt.use_access) <> 'owner'
                 AND NOT EXISTS (SELECT 1 FROM blocks b2 WHERE b2.person_id = pr.viewer AND b2.blocked_id = pr.target)
                 AND COALESCE(
                   (SELECT g.level IN ('trusted', 'user') FROM bot_grants g
@@ -102,7 +104,7 @@ export class Privacy extends Context.Service<
                       WHERE g.bot_id = bt.id AND g.subject_kind = 'group' AND g.level IN ('trusted', 'user')) THEN true
                     WHEN EXISTS (SELECT 1 FROM bot_grants g JOIN group_members m ON m.group_id = g.subject_id AND m.member_id = pr.viewer
                       WHERE g.bot_id = bt.id AND g.subject_kind = 'group' AND g.level = 'blocked') THEN false
-                    ELSE bt.use_access = 'members'
+                    ELSE COALESCE(bp.use_access, bt.use_access) = 'members'
                   END)) END AS uses_bot,
             v.base AS viewer_base, v.allow AS viewer_allow
           FROM jsonb_to_recordset(${JSON.stringify(wanted.map(([viewer, target]) => ({ viewer, target })))}::jsonb)

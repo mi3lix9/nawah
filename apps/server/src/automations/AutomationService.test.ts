@@ -66,8 +66,8 @@ it.layer(TestApp, { timeout: 120_000 })("AutomationService", (it) => {
       expect(yield* tag(automations.list(ben.id, bot.id))).toBe("Forbidden")
       expect(yield* tag(automations.save(ben.id, bot.id, null, draft()))).toBe("Forbidden")
       expect(yield* tag(automations.activity(ben.id, bot.id))).toBe("Forbidden")
-      expect(yield* tag(automations.notes(ben.id, bot.id))).toBe("Forbidden")
-      expect(yield* tag(automations.setNotes(ben.id, bot.id, "x"))).toBe("Forbidden")
+      expect(yield* tag(automations.notes(ben.id, bot.id, null))).toBe("Forbidden")
+      expect(yield* tag(automations.setNotes(ben.id, bot.id, null, "x"))).toBe("Forbidden")
       expect(yield* tag(automations.updateBot(ben.id, bot.id, { initiative: "off" }))).toBe("Forbidden")
       expect(yield* tag(automations.remove(ben.id, saved.id))).toBe("NotFound")
       expect(yield* tag(automations.runs(ben.id, saved.id, null))).toBe("NotFound")
@@ -214,10 +214,10 @@ it.layer(TestApp, { timeout: 120_000 })("AutomationService", (it) => {
       const automations = yield* AutomationService
       const bots = yield* BotService
       const { owner, bot } = yield* botWorld()
-      expect(yield* automations.notes(owner.id, bot.id)).toBe("")
-      yield* automations.setNotes(owner.id, bot.id, "# Ann\nLikes short answers")
-      expect(yield* automations.botNotes(bot.id)).toBe("# Ann\nLikes short answers")
-      expect(yield* tag(automations.setBotNotes(bot.id, "x".repeat(20_001)))).toBe("Invalid")
+      expect(yield* automations.notes(owner.id, bot.id, null)).toBe("")
+      yield* automations.setNotes(owner.id, bot.id, null, "# Ann\nLikes short answers")
+      expect(yield* automations.botNotes(bot.id, null)).toBe("# Ann\nLikes short answers")
+      expect(yield* tag(automations.setBotNotes(bot.id, null, "x".repeat(20_001)))).toBe("Invalid")
       const gates = { ...DEFAULT_GATES, proactivePost: "always" as const }
       const teamLimits = { steps: 6, botsPerMessage: 2, pingPong: 1 }
       const updated = yield* automations.updateBot(owner.id, bot.id, {

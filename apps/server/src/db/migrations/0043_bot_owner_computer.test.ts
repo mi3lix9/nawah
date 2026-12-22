@@ -71,7 +71,7 @@ it.effect(
           yield* sql`INSERT INTO approval_rules (id, bot_id, tool, pattern, created_by, created_at, person_id)
                      VALUES (${id}, 'b_either', 'command', 'ls', 'p_1', 1, ${who})`
 
-        yield* migrate(url)
+        yield* migrate(url, "0044")
 
         const bots = yield* sql<{ b: string }>`
           SELECT concat_ws(' ', id, use_access, chat_access, guest_access, runtime_mode, gates_follow_mode) AS b FROM bots ORDER BY id`

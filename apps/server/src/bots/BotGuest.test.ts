@@ -334,7 +334,7 @@ it.layer(TestApp, { timeout: 120_000 })("Bot guest mode", (it) => {
         (yield* h["bots.guests"]({ conversationId: cid, query: "", limit: 50 })).map((b) => b.bot.id),
       )
       for (const w of all) {
-        const level = yield* access.levelOf(w.bot.id as BotId, cat.id, "guest")
+        const level = yield* access.levelOf(w.bot.id as BotId, cat.id, "guest", null)
         expect(listed.has(w.bot.id), `${w.bot.handle} at ${level}`).toBe(levelAtLeast(level, "user"))
       }
       expect([everyone, inContacts, shared, groupGranted].every((w) => listed.has(w.bot.id))).toBe(true)
