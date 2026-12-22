@@ -26,7 +26,7 @@ import { withBotCopy, type Store } from "./store.ts"
 export { supportedMode }
 
 /** What changed on a Bot: only the keys that did. */
-export type BotPatch = Partial<
+export type BotEdit = Partial<
   Pick<
     Bot,
     | "displayName"
@@ -51,7 +51,7 @@ const REQUIRED = ["displayName", "replyIn", "runtimeMode", "model"] as const
  * `bot` is the Bot as the client has it. Only an older server that refuses the patch for a missing field gets the four
  * it requires from there: sent to any other, they could put back what another device just changed.
  */
-export const updateBot = (call: Call, bot: Bot, patch: BotPatch): Effect.Effect<StoreUpdate, ClientFailure> => {
+export const updateBot = (call: Call, bot: Bot, patch: BotEdit): Effect.Effect<StoreUpdate, ClientFailure> => {
   const { displayName, replyIn, runtimeMode, model } = bot
   return call("bots.update", { botId: bot.id, ...patch }).pipe(
     Effect.catchTag("ServerOutdated", (e) =>

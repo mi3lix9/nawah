@@ -104,7 +104,7 @@ import { FakeFolders } from "./folders.ts"
 import { FakeStatusRules } from "./statusRules.ts"
 import { FakeAgents } from "./agents.ts"
 import { FakeRoleBook } from "./roleBook.ts"
-import type { BotPatch, PlacePatch } from "../botModel.ts"
+import type { BotEdit, PlacePatch } from "../botModel.ts"
 import { FakeStories, refOf } from "./stories.ts"
 
 /** Branded ids are strings at runtime; the fake builds them freely. */
@@ -2335,9 +2335,9 @@ export class FakeDb {
   }
 
   /** A patch: a key left out (or undefined) stays. */
-  updateBot(botId: string, patch: { readonly [K in keyof BotPatch]?: BotPatch[K] | undefined }) {
+  updateBot(botId: string, patch: { readonly [K in keyof BotEdit]?: BotEdit[K] | undefined }) {
     const bot = this.ownBot(botId)
-    const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as BotPatch
+    const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as BotEdit
     const next = { ...bot, ...given }
     // Like the server: the version rises when the soul or the instructions change.
     const edited = next.soul !== bot.soul || next.instructions !== bot.instructions
