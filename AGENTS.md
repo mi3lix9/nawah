@@ -16,7 +16,7 @@ Before writing Effect code, read `node_modules/effect/AGENTS.md` and the matchin
 ```
 packages/contracts   schemas, NawahRpcs, ConnectorRpcs. Imports only effect.
 packages/client      NawahClient (real + in-memory fake), store, selectors, form rules; used by apps/one
-packages/templates   Bot templates: read, check, scan, digest, compare, write. Pure: server, apps and registry use it
+packages/templates   Bot templates: read, check, scan, digest, compare, write. Pure: server, client, connector and registry use it
 packages/registry    the hourly job behind the public gallery of Bot templates, and the templates it starts with
 packages/connector   nawah-connector CLI: talks to the local T3 server and to the Nawah server
 packages/ui          tokens, themes, i18n, name helpers
