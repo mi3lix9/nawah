@@ -1,11 +1,12 @@
 // A Bot's page in a sandboxed iframe (apps/web/src/features/bot/page.ts PageFrame + GuardPage): scripts only, in an
 // opaque origin (no allow-same-origin), so it can't reach Nawah's cookies, storage, DOM or server; the CSP in its
-// srcdoc blocks its network calls (so no remote images).
+// srcdoc blocks its network calls. Its remote images come in as data: URIs the app put in its source (usePage).
 import { HTML_HEIGHT, HTML_SANDBOX, htmlMessage, pageLeaveGuard, sandboxedHtml } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { useEffect, useMemo, useRef } from "react"
 import { cn } from "../../../ui/index.ts"
 import { useScheme } from "./scheme.ts"
+import { usePage } from "./usePage.ts"
 
 /** Unguessable by a page: part of each frame's leave token, so no other window can empty or reload a frame. */
 const SALT = crypto.randomUUID()
@@ -15,10 +16,11 @@ const SALT = crypto.randomUUID()
  * with this frame's token (it arrives after the page is gone, with no source). A page that leaves (it navigated, out
  * from under its CSP) is shown again from its source once, then emptied for good. `fit` sizes the frame to the page.
  */
-const Frame = ({ m, full, scheme }: { m: Message; full: boolean; scheme: "light" | "dark" }) => {
+type FrameProps = { m: Message; source: string; full: boolean; scheme: "light" | "dark" }
+const Frame = ({ m, source, full, scheme }: FrameProps) => {
   const ref = useRef<HTMLIFrameElement>(null)
   const token = `${SALT}:${m.id}:${scheme}:${full ? "full" : "card"}`
-  const srcDoc = useMemo(() => sandboxedHtml(m.body, scheme, "iframe", token), [m.body, scheme, token])
+  const srcDoc = useMemo(() => sandboxedHtml(source, scheme, "iframe", token), [source, scheme, token])
   useEffect(() => {
     const node = ref.current
     if (!node) return
@@ -56,5 +58,14 @@ const Frame = ({ m, full, scheme }: { m: Message; full: boolean; scheme: "light"
 // A theme change makes a new frame (and a new guard), so the guard never sees our own reload as the page leaving.
 export const PageFrame = ({ m, full }: { m: Message; full: boolean }) => {
   const scheme = useScheme()
-  return <Frame key={scheme} m={m} full={full} scheme={scheme} />
+  const source = usePage(m)
+  if (source === null)
+    return (
+      <div
+        aria-busy="true"
+        className={cn("w-full", full && "min-h-0 flex-1")}
+        style={full ? undefined : { height: HTML_HEIGHT.initial }}
+      />
+    )
+  return <Frame key={scheme} m={m} source={source} full={full} scheme={scheme} />
 }

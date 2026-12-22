@@ -8,9 +8,9 @@ import type {
   StatusRuleId,
 } from "@nawah/contracts"
 
-// Status rule presets (specs/status-rules/SPEC.md): one tap installs a group of rules. Shared by web and phone.
+// Status rule templates (specs/status-rules/SPEC.md): tapping one opens my own copy of its rules to change and save.
+// Shared by web and phone.
 
-export type PresetArea = "work" | "life" | "study"
 /** Where a preset's group goes in my list: short events above long ones. */
 export type PresetRank = 0 | 1 | 2
 
@@ -55,17 +55,17 @@ export type PresetTextKey = keyof typeof PRESET_TEXT_EN
 
 export interface StatusPreset {
   readonly id: string
-  readonly area: PresetArea
   readonly emoji: string
   readonly rank: PresetRank
-  /** Places it must have to work at all. */
-  readonly needs: ReadonlyArray<PresetPlaceRole>
-  /** Places it uses when I have them. */
+  /** The places its rules use: picked from mine by name, else left at NO_PLACE for me to choose. */
   readonly uses: ReadonlyArray<PresetPlaceRole>
   readonly build: (params: PresetParams, text: PresetText) => StatusRuleGroupDraft
 }
 
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]
+
+/** A place a template's rule uses that I haven't chosen yet: the rule waits for one and isn't saved without it. */
+export const NO_PLACE = "" as PlaceId
 
 /** A fresh rule id. */
 export const newRuleId = (): StatusRuleId =>
@@ -127,35 +127,29 @@ const draft = (id: string, emoji: string, text: PresetText, rules: Array<StatusR
 export const STATUS_PRESETS: ReadonlyArray<StatusPreset> = [
   {
     id: "hybrid",
-    area: "work",
     emoji: "🔀",
     rank: 1,
-    needs: [],
     uses: ["office"],
     build: (p, text) =>
       draft("hybrid", "🔀", text, [
         lunch(p, text),
-        ...(p.places.office ? [onSite(p, text, p.places.office)] : []),
+        onSite(p, text, p.places.office ?? NO_PLACE),
         rule(text("rule.remote"), "🏠", schedule(p.workDays, "09:00", "17:00")),
         ...offRules(p, text),
       ]),
   },
   {
     id: "office",
-    area: "work",
     emoji: "🏢",
     rank: 1,
-    needs: ["office"],
     uses: ["office"],
     build: (p, text) =>
-      draft("office", "🏢", text, [lunch(p, text), onSite(p, text, p.places.office!), ...offRules(p, text)]),
+      draft("office", "🏢", text, [lunch(p, text), onSite(p, text, p.places.office ?? NO_PLACE), ...offRules(p, text)]),
   },
   {
     id: "remote",
-    area: "work",
     emoji: "🏠",
     rank: 1,
-    needs: [],
     uses: [],
     build: (p, text) =>
       draft("remote", "🏠", text, [
@@ -166,20 +160,16 @@ export const STATUS_PRESETS: ReadonlyArray<StatusPreset> = [
   },
   {
     id: "shifts",
-    area: "work",
     emoji: "🔁",
     rank: 1,
-    needs: [],
     uses: [],
     build: (p, text) =>
       draft("shifts", "🔁", text, [rule(text("rule.onShift"), "🔁", schedule(p.workDays, "07:00", "15:00"))]),
   },
   {
     id: "focus",
-    area: "work",
     emoji: "🎯",
     rank: 0,
-    needs: [],
     uses: [],
     build: (p, text) =>
       draft("focus", "🎯", text, [
@@ -188,55 +178,53 @@ export const STATUS_PRESETS: ReadonlyArray<StatusPreset> = [
   },
   {
     id: "sleep",
-    area: "life",
     emoji: "😴",
     rank: 2,
-    needs: [],
     uses: [],
     build: (_p, text) =>
       draft("sleep", "😴", text, [rule(text("rule.sleep"), "😴", schedule(ALL_DAYS, "23:00", "07:00"), { dnd: true })]),
   },
   {
     id: "gym",
-    area: "life",
     emoji: "🏋️",
     rank: 0,
-    needs: ["gym"],
     uses: ["gym"],
     build: (p, text) =>
       draft("gym", "🏋️", text, [
-        rule(text("rule.gym"), "🏋️", { _tag: "place", placeId: p.places.gym! }, { dnd: true }, { maxMinutes: 180 }),
+        rule(
+          text("rule.gym"),
+          "🏋️",
+          { _tag: "place", placeId: p.places.gym ?? NO_PLACE },
+          { dnd: true },
+          { maxMinutes: 180 },
+        ),
       ]),
   },
   {
     id: "commute",
-    area: "life",
     emoji: "🚗",
     rank: 0,
-    needs: ["home", "office"],
     uses: ["home", "office"],
     build: (p, text) =>
       draft("commute", "🚗", text, [
         rule(text("rule.toWork"), "🚗", {
           _tag: "between",
-          fromPlaceId: p.places.home!,
-          toPlaceId: p.places.office!,
+          fromPlaceId: p.places.home ?? NO_PLACE,
+          toPlaceId: p.places.office ?? NO_PLACE,
           maxMinutes: 60,
         }),
         rule(text("rule.toHome"), "🚗", {
           _tag: "between",
-          fromPlaceId: p.places.office!,
-          toPlaceId: p.places.home!,
+          fromPlaceId: p.places.office ?? NO_PLACE,
+          toPlaceId: p.places.home ?? NO_PLACE,
           maxMinutes: 60,
         }),
       ]),
   },
   {
     id: "family",
-    area: "life",
     emoji: "👨‍👩‍👧",
     rank: 0,
-    needs: [],
     uses: ["home"],
     build: (p, text) =>
       draft("family", "👨‍👩‍👧", text, [
@@ -253,10 +241,8 @@ export const STATUS_PRESETS: ReadonlyArray<StatusPreset> = [
   },
   {
     id: "classes",
-    area: "study",
     emoji: "🎓",
     rank: 1,
-    needs: [],
     uses: ["campus"],
     build: (p, text) =>
       draft("classes", "🎓", text, [
@@ -326,3 +312,87 @@ export const deviceRegion = (timeZone: string | undefined, locale: string | unde
 /** The default work week for a region: Sun–Thu where that is the norm, Mon–Fri elsewhere. */
 export const defaultWorkDays = (region: string | null): Array<number> =>
   region && SUN_THU.has(region) ? [0, 1, 2, 3, 4] : [1, 2, 3, 4, 5]
+
+const sameDays = (a: ReadonlyArray<number>, b: ReadonlyArray<number>) =>
+  a.length === b.length && a.every((d) => b.includes(d))
+
+const windowsOf = (r: StatusRule): Array<ScheduleWindow> => [
+  ...(r.when._tag === "schedule" ? [r.when] : []),
+  ...(r.only ? [r.only] : []),
+]
+
+/** A rule set's days: the days most of its time windows share (its work week), or null when it has no windows. */
+export const sharedDays = (rules: ReadonlyArray<StatusRule>): ReadonlyArray<number> | null => {
+  const counts: Array<{ days: ReadonlyArray<number>; n: number }> = []
+  for (const w of rules.flatMap(windowsOf)) {
+    const hit = counts.find((c) => sameDays(c.days, w.days))
+    if (hit) hit.n++
+    else counts.push({ days: w.days, n: 1 })
+  }
+  return (
+    counts.reduce<{ days: ReadonlyArray<number>; n: number } | null>((a, c) => (a && a.n >= c.n ? a : c), null)?.days ??
+    null
+  )
+}
+
+/**
+ * Moves a rule set from days `from` to days `to`: every window on `from` moves to `to`, and every window on the other
+ * days (the weekend) moves to the days left over, so Sun–Thu → Mon–Fri also turns Fri–Sat into Sat–Sun. With all seven
+ * days picked, the weekend rule is removed.
+ */
+export const withDays = (
+  rules: ReadonlyArray<StatusRule>,
+  from: ReadonlyArray<number>,
+  to: ReadonlyArray<number>,
+): Array<StatusRule> => {
+  const next = [...to].sort()
+  const restFrom = offDays(from)
+  const restTo = offDays(next)
+  const move = (w: ScheduleWindow): ScheduleWindow =>
+    sameDays(w.days, from)
+      ? { ...w, days: next }
+      : restFrom.length > 0 && sameDays(w.days, restFrom)
+        ? { ...w, days: restTo }
+        : w
+  // Every day is a work day now: the days-off rule has no days left, so it goes.
+  const dayOff = (r: StatusRule) =>
+    restFrom.length > 0 && restTo.length === 0 && windowsOf(r).some((w) => sameDays(w.days, restFrom))
+  return rules
+    .filter((r) => !dayOff(r))
+    .map((r) => ({
+      ...r,
+      when: r.when._tag === "schedule" ? { _tag: "schedule", ...move(r.when) } : r.when,
+      only: r.only ? move(r.only) : null,
+    }))
+}
+
+/** One place in one rule: where a new set's missing place goes. */
+export interface PlaceSlot {
+  readonly ruleId: string
+  readonly key: "placeId" | "fromPlaceId" | "toPlaceId"
+}
+
+/** The first place these rules use that isn't one of `mine` (a template's place I haven't chosen). */
+export const missingPlace = (rules: ReadonlyArray<StatusRule>, mine: ReadonlyArray<string>): PlaceSlot | null => {
+  for (const r of rules) {
+    const w = r.when
+    if (w._tag === "place" && !mine.includes(w.placeId)) return { ruleId: r.id, key: "placeId" }
+    if (w._tag === "between" && !mine.includes(w.fromPlaceId)) return { ruleId: r.id, key: "fromPlaceId" }
+    if (w._tag === "between" && !mine.includes(w.toPlaceId)) return { ruleId: r.id, key: "toPlaceId" }
+  }
+  return null
+}
+
+/** Puts place `id` into one rule's slot. */
+export const fillPlace = (draft: StatusRuleGroupDraft, slot: PlaceSlot, id: PlaceId): StatusRuleGroupDraft => ({
+  ...draft,
+  rules: draft.rules.map((r) =>
+    r.id !== slot.ruleId
+      ? r
+      : r.when._tag === "place" && slot.key === "placeId"
+        ? { ...r, when: { ...r.when, placeId: id } }
+        : r.when._tag === "between" && slot.key !== "placeId"
+          ? { ...r, when: { ...r.when, [slot.key]: id } }
+          : r,
+  ),
+})

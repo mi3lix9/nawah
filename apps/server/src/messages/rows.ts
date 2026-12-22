@@ -17,7 +17,9 @@ import type { SqlClient } from "effect/sql"
 import { decoratePosts } from "../channels/shared.ts"
 import { loadLinkPreviews } from "../links/LinkPreviews.ts"
 import { loadStoryRefs } from "../stories/refs.ts"
-import { contentSummary, loadContents } from "./content.ts"
+import { PAGE_IMAGES_PENDING_MS, type StoredPageImage } from "../media/pageImages.ts"
+import { now } from "../util.ts"
+import { contentSummary, loadContents, MEDIA_COLUMNS, type MediaRow, toMedia } from "./content.ts"
 
 export interface MessageRow {
   readonly id: string
@@ -57,10 +59,11 @@ export interface MessageRow {
   readonly via: string | null
   readonly threadOwner: string | null
   readonly automation: Message["automation"]
+  readonly pageImages: ReadonlyArray<StoredPageImage> | null
 }
 
 export const MESSAGE_COLUMNS =
-  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.tags, (SELECT cc.channel_id FROM conversations cc WHERE cc.id = m.conversation_id) AS channel_id, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at, m.story_id, m.story_reaction, m.link_url, m.asked_by, m.visibility, m.via, m.thread_owner, m.automation"
+  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.tags, (SELECT cc.channel_id FROM conversations cc WHERE cc.id = m.conversation_id) AS channel_id, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at, m.story_id, m.story_reaction, m.link_url, m.asked_by, m.visibility, m.via, m.thread_owner, m.automation, m.page_images"
 
 /** In the stored body of a Group removal whose remover only admins see (GroupNotices). */
 export const ACTOR_FOR_ADMINS = '"actorFor":"admins"'
@@ -79,6 +82,30 @@ const withoutActor = (body: string): string => {
  * own view (the real author), only for what is then published per recipient (see `publishInConversation`).
  */
 export const NON_ADMIN_VIEWER = "!reader"
+
+/** The fetched images of the pages among `rows`, by message id; null for a page whose images are still on their way. */
+const loadPageImages = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, rows: ReadonlyArray<MessageRow>) {
+  const out = new Map<string, Message["pageImages"]>()
+  const pages = rows.filter((r) => r.kind === "bot-html" && r.deletedAt === null)
+  if (pages.length === 0) return out
+  const ids = [...new Set(pages.flatMap((r) => (r.pageImages ?? []).map((i) => i.mediaId)))]
+  const media = new Map(
+    (ids.length === 0
+      ? []
+      : yield* sql<MediaRow>`SELECT ${sql.unsafe(MEDIA_COLUMNS)} FROM media WHERE ${sql.in("id", ids)}`
+    ).map((m) => [m.id, toMedia(m)]),
+  )
+  const t = yield* now
+  for (const r of pages) {
+    if (r.pageImages === null) out.set(r.id, t - r.createdAt < PAGE_IMAGES_PENDING_MS ? null : [])
+    else
+      out.set(
+        r.id,
+        r.pageImages.flatMap(({ url, mediaId }) => (media.has(mediaId) ? [{ url, media: media.get(mediaId)! }] : [])),
+      )
+  }
+  return out
+})
 
 /**
  * Rows to wire Messages as `viewer` reads them (a poll shows the viewer's own votes, a channel's unsigned posts hide
@@ -137,6 +164,7 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
         WHERE ${sql.in("r.conversation_id", [...new Set(hidden.map((h) => h.conversationId))])}
           AND gm.member_id = ${viewer} AND gm.role IN ('owner', 'admin')`)
         adminIn.add(r.conversationId)
+    const pageImages = yield* loadPageImages(sql, rows)
     const stories = yield* loadStoryRefs(sql, rows, viewer)
     const links = yield* loadLinkPreviews(
       sql,
@@ -171,6 +199,7 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       forwardedFromName: r.forwardedName,
       deciderId: r.deciderId as MemberId | null,
       content: contents.get(r.id) ?? null,
+      pageImages: pageImages.has(r.id) ? pageImages.get(r.id)! : [],
       story: stories.get(r.id) ?? null,
       linkPreview: (r.linkUrl !== null && r.deletedAt === null && links.get(r.linkUrl)) || null,
       mentions: r.mentions,

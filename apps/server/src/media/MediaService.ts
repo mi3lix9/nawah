@@ -17,6 +17,8 @@ import { MediaStore, type StoredFile } from "./MediaStore.ts"
 import { Remote } from "./Remote.ts"
 
 export const UPLOADS_PER_MINUTE = 30
+/** Images fetched for a Bot's pages, counted apart from its uploads: three full pages (MAX_PAGE_IMAGES) a minute. */
+export const PAGE_IMAGES_PER_MINUTE = 90
 export const TICKET_TTL_MS = 60 * 60_000
 const SNIFFED = new Set("image/jpeg image/png image/webp image/gif".split(" "))
 const REMOTE_TTL_MS = 24 * 60 * 60_000
@@ -47,6 +49,8 @@ export class MediaService extends Context.Service<
     open(ticket: string, mediaId: string): Effect.Effect<MediaFile | null>
     /** A remote image fetched through the proxy and kept (one row per URL, refetched after 24 h). */
     fromUrl(memberId: string, url: string): Effect.Effect<MediaRow, Invalid | RateLimited>
+    /** `fromUrl` for an image in a Bot's page: at most `maxBytes`, under a rate limit of its own. */
+    pageImage(memberId: string, url: string, maxBytes: number): Effect.Effect<MediaRow, Invalid | RateLimited>
   }
 >()("@nawah/server/media/MediaService") {
   static readonly layer = Layer.effect(
@@ -57,17 +61,18 @@ export class MediaService extends Context.Service<
       const remote = yield* Remote
       const windows = yield* Ref.make(new Map<string, Array<number>>())
 
-      const admit = Effect.fn("MediaService.admit")(function* (memberId: string) {
+      const count = Effect.fnUntraced(function* (key: string, perMinute: number) {
         const t = yield* now
         const result = yield* Ref.modify(windows, (m) => {
-          const recent = (m.get(memberId) ?? []).filter((s) => t - s < 60_000)
+          const recent = (m.get(key) ?? []).filter((s) => t - s < 60_000)
           const next = new Map(m)
-          if (recent.length >= UPLOADS_PER_MINUTE) return [{ retryAfterMs: 60_000 - (t - recent[0]!) }, next] as const
-          next.set(memberId, [...recent, t])
+          if (recent.length >= perMinute) return [{ retryAfterMs: 60_000 - (t - recent[0]!) }, next] as const
+          next.set(key, [...recent, t])
           return [null, next] as const
         })
         if (result) return yield* new RateLimited(result)
       })
+      const admit = Effect.fn("MediaService.admit")((memberId: string) => count(memberId, UPLOADS_PER_MINUTE))
 
       const upload = Effect.fn("MediaService.upload")(function* (
         memberId: string,
@@ -151,14 +156,19 @@ export class MediaService extends Context.Service<
         return file ? { media, file } : null
       })
 
-      const fromUrl = Effect.fn("MediaService.fromUrl")(function* (memberId: string, url: string) {
+      const keepRemote = Effect.fnUntraced(function* (
+        memberId: string,
+        url: string,
+        admitted: Effect.Effect<void, RateLimited>,
+        maxBytes?: number,
+      ) {
         const hash = sha256(url)
         const t = yield* now
         const [cached] = yield* sql<MediaRow & { fetchedAt: number }>`
           SELECT ${sql.unsafe(MEDIA_COLUMNS)}, fetched_at FROM media WHERE source_url_hash = ${hash}`.pipe(Effect.orDie)
         if (cached && cached.fetchedAt > t - REMOTE_TTL_MS) return cached
-        yield* admit(memberId)
-        const image = yield* fetchImage(url).pipe(Effect.provideService(Remote, remote))
+        yield* admitted
+        const image = yield* fetchImage(url, maxBytes).pipe(Effect.provideService(Remote, remote))
         // Keyed by the URL, so two racing fetches write the same file and never orphan one.
         const key = `url-${hash}`
         yield* store.put(key, image.bytes)
@@ -171,8 +181,14 @@ export class MediaService extends Context.Service<
           RETURNING ${sql.unsafe(MEDIA_COLUMNS)}`.pipe(Effect.orDie)
         return row!
       })
+      const fromUrl = Effect.fn("MediaService.fromUrl")((memberId: string, url: string) =>
+        keepRemote(memberId, url, admit(memberId)),
+      )
+      const pageImage = Effect.fn("MediaService.pageImage")((memberId: string, url: string, maxBytes: number) =>
+        keepRemote(memberId, url, count(`page:${memberId}`, PAGE_IMAGES_PER_MINUTE), maxBytes),
+      )
 
-      return MediaService.of({ admit, upload, ticket, open, fromUrl })
+      return MediaService.of({ admit, upload, ticket, open, fromUrl, pageImage })
     }),
   )
 }

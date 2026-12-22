@@ -539,6 +539,8 @@ export class FakeDb {
       pinnedAt: null,
       pinnedBy: null,
       linkPreview: null,
+      // shortcut: the fake can't fetch, so a remote image in a page stays missing.
+      pageImages: [],
     }
     list.push(message)
     if (message.threadRootId) {
