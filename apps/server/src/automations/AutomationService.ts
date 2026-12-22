@@ -80,7 +80,7 @@ const ACTIVITY_LIMIT = 20
 const RUNS_PAGE = 50
 
 /** Is `zone` an IANA zone name Intl knows? */
-const knownZone = (zone: string): boolean => {
+export const knownZone = (zone: string): boolean => {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: zone })
     return true

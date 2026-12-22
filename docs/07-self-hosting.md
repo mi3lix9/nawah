@@ -17,6 +17,9 @@ Read in `apps/server/src/config/ServerConfig.ts`. Each has a local default.
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | unset | An S3-compatible bucket for Group photos. Set all four. Without them, Groups work but setting a photo fails with "Group photos need a bucket (S3_*)" |
 | `S3_REGION` | `auto` | The bucket's region |
 | `NAWAH_SERVER_NAME` | unset | This server's name, from `GET /api/info`. The app shows it in its server sheet; unset shows the host |
+| `BOT_REGISTRY_URL` | the `registry` branch of this repository | The folder with the public gallery's `index.json` of Bot templates, read once an hour over https. `off` leaves Nawah's own templates and the ones shared on this server |
+| `GITHUB_TOKEN` | unset | Raises GitHub's limit for template links from 60 requests an hour. A token without any scope is enough: only public repositories are read |
+| `NAWAH_ADMINS` | unset | Ids of the people who may take templates out of this server's gallery, with commas between (`SELECT id FROM people WHERE handle = '…'`). Unset: nobody |
 
 ## 🌐 App and connector settings
 

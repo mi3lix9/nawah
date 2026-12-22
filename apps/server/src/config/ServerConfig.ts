@@ -36,7 +36,27 @@ export const ServerConfig = Effect.gen(function* () {
   )
   /** Behind a reverse proxy you run: take the client IP from `x-forwarded-for`. Off, the socket's address. */
   const trustProxy = yield* Config.Boolean("TRUST_PROXY").pipe(Config.withDefault(false))
+  /** Where the public gallery of Bot templates is published; `off` leaves this server's own and Nawah's. */
+  const registryUrl = yield* Config.String("BOT_REGISTRY_URL").pipe(
+    Config.withDefault("https://raw.githubusercontent.com/mi3lix9/nawah/registry/v1"),
+    Config.map((url) =>
+      url.trim() === "off"
+        ? null
+        : url
+            .trim()
+            .replace(/\/index\.json$/, "")
+            .replace(/\/+$/, ""),
+    ),
+  )
+  /** Raises GitHub's rate limit for template links. Only public repositories are ever read with it. */
+  const githubToken = yield* Config.Redacted("GITHUB_TOKEN").pipe(Config.withDefault(null))
+  /** The people who may take templates out of this server's gallery: their ids (`p_…`), with commas between. */
+  const adminIds = yield* Config.String("NAWAH_ADMINS").pipe(
+    Config.withDefault(""),
+    Config.map((ids) => new Set(ids.split(",").map((id) => id.trim()))),
+  )
   return {
+    templates: { registryUrl, githubToken, adminIds },
     port,
     webChatSecret,
     trustProxy,

@@ -47,6 +47,7 @@ export const makeTestApp = (
     readonly botGates?: Layer.Layer<BotGates>
     readonly resendApiKey?: string | null
     readonly inbound?: Partial<Inbound>
+    readonly templates?: NonNullable<Parameters<typeof makeAppLayer>[1]>["templates"]
   } = {},
 ) =>
   Layer.unwrap(
@@ -68,6 +69,7 @@ export const makeTestApp = (
         ...(extra.botGates ? { botGates: extra.botGates } : {}),
         resendApiKey: extra.resendApiKey ?? null,
         ...(extra.inbound ? { inbound: extra.inbound } : {}),
+        ...(extra.templates ? { templates: extra.templates } : {}),
         // Tests move the TestClock by minutes; the cluster must not think its shard locks expired meanwhile.
         shardingConfig: { shardLockRefreshInterval: "1 hour", shardLockExpiration: "7 days" },
       }),

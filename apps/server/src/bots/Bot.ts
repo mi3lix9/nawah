@@ -7,6 +7,7 @@ import {
   ApprovalDecision,
   ConnectorId as ConnectorIdSchema,
   ApprovalId,
+  CAPABILITY_BOT_SKILLS,
   CAPABILITY_MODE_LIMIT,
   Conflict,
   ConversationId,
@@ -53,6 +54,7 @@ import { InboxService } from "../inbox/InboxService.ts"
 import { type ContentRow, textOf } from "../messages/content.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
+import { readSkillsRow } from "../templates/source.ts"
 import { asMember, newId, now, sha256 } from "../util.ts"
 import { ApprovalService, SEND_OUTSIDE_TOOL } from "./ApprovalService.ts"
 import { BotPlaces } from "./BotPlaces.ts"
@@ -841,6 +843,14 @@ export const BotEntityLayer = Bot.toLayer(
       }
     })
 
+    /** Its template's skills, all it should have in its folder (none: []); null: this computer can't write them. */
+    const skillsFor = Effect.fnUntraced(function* (connectorId: ConnectorId) {
+      const [row] = yield* sql<{ skills: string }>`
+        SELECT b.template_skills::text AS skills FROM bots b JOIN connectors k ON k.id = ${connectorId}
+        WHERE b.id = ${botId} AND k.capabilities ? ${CAPABILITY_BOT_SKILLS}`
+      return row ? readSkillsRow(row.skills) : null
+    })
+
     /** The turn's mode, resolved as it starts, so a change holds from the next turn (specs/bot-model/SPEC.md §1). */
     const modeOf = Effect.fnUntraced(function* (run: Run, bot: BotRow, botGates: Gates, place: PlaceHere) {
       const { mode, reason } = turnMode({
@@ -944,11 +954,17 @@ export const BotEntityLayer = Bot.toLayer(
         case "SendStart":
           return Effect.gen(function* () {
             const p = run.wake ? yield* wakePromptFor(run) : yield* promptFor(run)
-            const recipe: Recipe | null =
-              p.bot.soul === "" && p.bot.instructions === ""
-                ? null
-                : { version: p.bot.recipeVersion, soul: p.bot.soul, instructions: p.bot.instructions }
             const projectId = p.bot.t3ProjectId
+            const skills = projectId === null ? yield* skillsFor(run.connectorId) : null
+            const recipe: Recipe | null =
+              p.bot.recipeVersion === 0 && p.bot.soul === "" && p.bot.instructions === "" && !skills?.length
+                ? null
+                : {
+                    version: p.bot.recipeVersion,
+                    soul: p.bot.soul,
+                    instructions: p.bot.instructions,
+                    ...(skills ? { skills } : {}),
+                  }
             const botGates = yield* gates.of(botId)
             const place = yield* places.at(botId, run.conversationId)
             const { mode, reason, held, limitMode } = yield* modeOf(run, p.bot, botGates, place)

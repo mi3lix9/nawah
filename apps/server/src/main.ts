@@ -46,6 +46,7 @@ const Server = Layer.unwrap(
           photos: config.photos ? PhotoStore.layerS3(config.photos) : PhotoStore.layerNone,
           media: config.photos ? MediaStore.layerS3(config.photos) : MediaStore.layerLocal(config.mediaDir),
           resendApiKey: config.resendApiKey,
+          templates: config.templates,
           inbound: {
             trustProxy: config.trustProxy,
             ...(config.webChatSecret ? { visitorSecret: config.webChatSecret } : {}),
