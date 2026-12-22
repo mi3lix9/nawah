@@ -49,6 +49,8 @@ export const checkSize = (blob: Blob) => {
 export interface Sound {
   readonly blob: Blob
   readonly ms: number
+  /** Only its first 5 s were kept: the editor says so, and plays `uri`, what is left. */
+  readonly cut?: { readonly uri: string }
 }
 
 /** How much of a video is kept. */

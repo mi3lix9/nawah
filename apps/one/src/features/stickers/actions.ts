@@ -1,7 +1,6 @@
-// Sticker calls. Each answer goes into the store at once; StickersChanged then keeps every device in step. Failures
+// Sticker calls. Each answer goes into the store at once; `stickers.changes` then keeps every device in step. Failures
 // show as a toast with the server's words.
 import {
-  addedStickers,
   dropPack,
   dropSticker,
   pushRecent,
@@ -88,19 +87,16 @@ export const useStickerActions = () => {
         return set(l)
       }, fail),
     /** "Add to my pack": copies into `packIds`, with Undo, which takes the copies out again. */
-    copy: (sticker: Sticker, packIds: ReadonlyArray<string>) => {
-      const before = library()
-      return session.call("stickers.copy", { stickerId: sticker.id, packIds: packIds as never }).then((after) => {
-        set(after)
-        const added = addedStickers(before, after)
+    copy: (sticker: Sticker, packIds: ReadonlyArray<string>) =>
+      session.call("stickers.copy", { stickerId: sticker.id, packIds: packIds as never }).then((copies) => {
+        const after = set(copies.library)
         const names = after.packs.concat(after.groupPacks).flatMap((p) => (packIds.includes(p.id) ? [p.name] : []))
         toast(t("stickers.addedTo", { name: names.join(", ") }), {
           label: t("stickers.undo"),
-          onClick: () => void Promise.all(added.map((s) => remove(s.id))),
+          onClick: () => void Promise.all(copies.created.map(remove)),
         })
         return after
-      }, fail)
-    },
+      }, fail),
     update: (id: string, draft: StickerDraft) =>
       session.call("stickers.update", { id: id as never, draft }).then((s) => {
         change((l) => upsertSticker(l, s))
@@ -125,7 +121,7 @@ export const useStickerActions = () => {
       })
       change((l) => upsertSticker(l, sticker))
       if (others.length > 0)
-        set(await session.call("stickers.copy", { stickerId: sticker.id, packIds: others as never }))
+        set((await session.call("stickers.copy", { stickerId: sticker.id, packIds: others as never })).library)
       return sticker
     },
     uploadSound: (sound: { readonly blob: Blob; readonly ms: number }) =>

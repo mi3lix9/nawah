@@ -36,6 +36,8 @@ import {
   expireTyping,
   typingWhere,
   type LiveSignal,
+  refresher,
+  withStickers,
   mergeMarks,
   NawahClient,
   type NawahClientShape,
@@ -147,6 +149,14 @@ export const makeSession = (o: {
       () => {},
     )
 
+  const refreshStickers = refresher({
+    load: () => call("stickers.library", {}),
+    current: () => state.store.stickers,
+    apply: (library) => update((s) => withStickers(s, library)),
+  })
+  /** `stickers.changes` heard so far: one during a bootstrap may be newer than the library it loaded. */
+  let stickerChanges = 0
+
   /** Bootstrap doesn't carry Bot requests: the owner's open ones load after it and with each new one. */
   const loadRequests = () =>
     call("bots.requests", {}).then(
@@ -183,11 +193,13 @@ export const makeSession = (o: {
         case "Connected": {
           set({ ...state, connection: "online" })
           const client = yield* NawahClient
+          const heard = stickerChanges
           // A failed load leaves the last store; the next reconnect tries again.
           yield* Effect.forkChild(
             bootstrap(client.call).pipe(
               Effect.tap((r) => Effect.sync(() => update((s) => applyBootstrap(s, r)))),
               Effect.tap(() => Effect.sync(afterBootstrap)),
+              Effect.tap(() => Effect.sync(() => heard !== stickerChanges && refreshStickers())),
               Effect.ignore,
             ),
           )
@@ -197,6 +209,9 @@ export const makeSession = (o: {
           return set({ ...state, connection: "offline" })
         case "Ended":
           return o.onEnded()
+        case "StickersChanged":
+          stickerChanges += 1
+          return refreshStickers()
         case "Event": {
           const event = signal.event
           // A guest Bot's first reply: reload the conversation so its name and photo arrive.

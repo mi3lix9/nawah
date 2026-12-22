@@ -1,5 +1,5 @@
 // A message's actions, as apps/web/src/app/App.ts + commands.ts run them (React, Edit, Delete, Copy, Decide, …).
-import { type Approval, type Message, type Sticker } from "@nawah/contracts"
+import { type Approval, type Message, type Sticker, STICKER_MOVED } from "@nawah/contracts"
 import {
   applyLive,
   draftOfMessage,
@@ -15,7 +15,7 @@ import { getUi, openSheet, setUi } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSession } from "../../../session/provider.tsx"
 import { useToast } from "../../../ui/index.ts"
-import { replyTo } from "../composer/send.ts"
+import { reloadStickers, replyTo } from "../composer/send.ts"
 import { usedSticker } from "../../stickers/actions.ts"
 import { showMessage } from "./dom.ts"
 
@@ -94,11 +94,26 @@ export const useMessageActions = () => {
         .call("messages.edit", {
           messageId: e.messageId as never,
           body,
-          ...(stickers.length > 0 ? { stickers: spansOf(stickers) } : {}),
+          // Also when empty: without it the server takes this for an older app, and keeps the old stickers it can.
+          stickers: spansOf(stickers),
         })
         .then(upsert, (err) => {
           setUi({ editing: e })
-          fail(err)
+          if (err.message !== STICKER_MOVED) return fail(err)
+          // Its owner changed the emoji: with the stickers loaded again, saving once more works.
+          const used = stickers.map((s) => s.sticker)
+          void reloadStickers(session, used).then(
+            (fresh) =>
+              setUi((u) => {
+                if (u.editing?.messageId !== e.messageId) return {}
+                const picks = Object.entries(u.editing.picks).map(
+                  ([name, s]) => [name, fresh.find((x) => x.id === s.id) ?? s] as const,
+                )
+                return { editing: { ...u.editing, picks: Object.fromEntries(picks) } }
+              }),
+            () => {},
+          )
+          toast(t("stickers.moved"))
         })
     },
     /** Telegram's "Remove preview" on my own message: gone for everyone. */

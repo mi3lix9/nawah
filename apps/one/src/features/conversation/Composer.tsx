@@ -494,7 +494,9 @@ export const Composer = (p: ComposerProps) => {
   const lib = stickerLibrary(store)
   const stq = q || sq ? null : stickerQuery(draft)
   const stickers = stq ? stickerCandidates(lib, stq.query) : []
-  const byEmoji = suggest && !stq && draft !== "" ? emojiSuggestions(draft, lib) : null
+  const suggesting = suggest && !stq && draft !== ""
+  // It reads my whole library, and the composer renders on every live event.
+  const byEmoji = useMemo(() => (suggesting ? emojiSuggestions(draft, lib) : null), [suggesting, draft, lib])
   // What is sent, and so measured: the draft with its `:name:`s resolved.
   const body = useMemo(() => resolveStickers(draft, picks, lib).body, [draft, picks, lib])
   const total = groupCands.length + roomCands.length + candidates.length + skills.length + stickers.length

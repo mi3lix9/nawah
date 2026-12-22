@@ -1463,6 +1463,8 @@ export const webEn = {
   "stickers.badFile": "This file can't be opened as a sticker.",
   "stickers.badSound": "This sound can't be played.",
   "stickers.soundTooLong": "Pick a sound of 5 seconds or less.",
+  "stickers.soundCut": "This sound was longer than 5 seconds, so only its first 5 seconds are kept.",
+  "stickers.moved": "This sticker's emoji was just changed by its owner. Try again.",
 } as const
 
 export const webAr: Translation<typeof webEn> = {
@@ -3085,6 +3087,8 @@ export const webAr: Translation<typeof webEn> = {
   "stickers.badFile": "لا يمكن فتح هذا الملف كملصق.",
   "stickers.badSound": "لا يمكن تشغيل هذا الصوت.",
   "stickers.soundTooLong": "اختر صوتًا من 5 ثوانٍ أو أقل.",
+  "stickers.soundCut": "هذا الصوت أطول من 5 ثوانٍ، لذلك سنحتفظ بأول 5 ثوانٍ منه فقط.",
+  "stickers.moved": "غيّر صاحب هذا الملصق رمزه للتو. حاول مرة أخرى.",
 }
 
 /** Wraps outside text (a name, a Bot's summary) in Unicode isolates so its direction can't reorder the sentence around it. */

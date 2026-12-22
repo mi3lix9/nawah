@@ -3,7 +3,7 @@
 // the link's own route.
 import { isAddedPack, isSavedSticker, packOf, stickerLibrary } from "@nawah/client"
 import type { Sticker, StickerPack } from "@nawah/contracts"
-import { useEffect, useState } from "react"
+import { type ReactNode, useEffect, useState } from "react"
 import { goHome } from "../../app/nav.ts"
 import { openSheet, type Sheet } from "../../app/ui.ts"
 import { iso, t } from "../../i18n.ts"
@@ -170,10 +170,11 @@ export const StickerPackSheet = ({ s }: { s: Of<"StickerPack"> }) => {
   )
 }
 
-/** A pack link in a message, as a card that opens the pack; nothing for a link that isn't one of this server's. */
-export const PackCard = ({ packId }: { packId: string }) => {
+/** A pack link in a message, as a card that opens the pack; `otherwise` for one I can't have: private, or gone. */
+export const PackCard = ({ packId, otherwise }: { packId: string; otherwise: ReactNode }) => {
   const pack = usePack(packId)
-  if (pack === null || typeof pack === "string") return null
+  if (pack === null) return null
+  if (typeof pack === "string") return otherwise
   return (
     // A div with a clear button over it, of a fixed height: Android sizes a <button> to its content, and the bubble
     // around it by what it held before the pack arrived.

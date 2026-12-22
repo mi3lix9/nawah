@@ -204,7 +204,12 @@ export const prepareSound = async (uri: string, type: string): Promise<Sound> =>
     if (ms <= MAX_STICKER_SOUND_MS && blob.size <= MAX_STICKER_SOUND_BYTES && STICKER_SOUND_TYPES.includes(base))
       return { blob: new Blob([blob], { type: base }), ms }
     const samples = audio.getChannelData(0).subarray(0, (44_100 * MAX_STICKER_SOUND_MS) / 1000)
-    return { blob: wav(samples, 44_100), ms: Math.min(ms, MAX_STICKER_SOUND_MS) }
+    const kept = wav(samples, 44_100)
+    return {
+      blob: kept,
+      ms: Math.min(ms, MAX_STICKER_SOUND_MS),
+      ...(ms > MAX_STICKER_SOUND_MS ? { cut: { uri: URL.createObjectURL(kept) } } : {}),
+    }
   } finally {
     void ctx.close()
   }

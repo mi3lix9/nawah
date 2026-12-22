@@ -36,10 +36,11 @@ import { nameColor } from "@nawah/ui/theme"
 import { roomHref } from "../../app/nav.ts"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
-import { useSessionState } from "../../session/provider.tsx"
+import { useAuth, useSessionState } from "../../session/provider.tsx"
+import { appOrigin } from "../group/origin"
 import { useRef } from "react"
 import { BotBadge, cn, frosted, Icon } from "../../ui/index.ts"
-import { internalStyle, MessageTags } from "../agents/MessageTags.tsx"
+import { hasTags, internalStyle, MessageTags } from "../agents/MessageTags.tsx"
 import { AutomationPill, isAutomationPill } from "../agents/AutomationPill.tsx"
 import { ApprovalCard } from "../bot/message/ApprovalCard.tsx"
 import { PageCard } from "../bot/message/PageCard.tsx"
@@ -238,6 +239,9 @@ const HoverReact = ({ m, store, mine, act }: { m: Message; store: Store; mine: b
 export const MessageRow = (p: MessageRowProps) => {
   const { store } = useSessionState()
   const act = useMessageActions()
+  const { server } = useAuth()
+  // Where this server's links point; the demo's samples link anywhere.
+  const packServers = server?.kind === "real" ? [server.url, appOrigin()] : null
   const m = p.message
   const editingNow = useUi((u) => (u.editing?.messageId === m.id ? u.editing : null))
   const editingBody = editingNow?.body ?? null
@@ -357,15 +361,26 @@ export const MessageRow = (p: MessageRowProps) => {
     if (m.kind === "bot-reply" && m.body === "" && m.streaming) return <WorkingRow m={m} store={store} />
     const reactions = <Reactions m={m} store={store} act={act} inMine={mine} />
     // One sticker alone: big, without a bubble; its time and reactions are chips under it.
-    if (big)
+    if (big) {
+      const internal = isInternal(m)
       return (
         <div
           data-sticker-message=""
           className={cn("flex max-w-full flex-col gap-1", mine ? "items-end" : "items-start")}
         >
-          {(named && !grouped) || m.forwardedFrom || m.replyTo || (m.alsoSentToRoom && m.threadRootId && !inThread) ? (
-            <div dir="auto" className={cn(bubbleClass(mine, false), "max-w-72 gap-2")}>
+          {(named && !grouped) ||
+          hasTags(m) ||
+          m.forwardedFrom ||
+          m.replyTo ||
+          (m.alsoSentToRoom && m.threadRootId && !inThread) ? (
+            <div
+              dir="auto"
+              data-internal={internal ? "" : undefined}
+              className={cn(bubbleClass(mine, false), "max-w-72 gap-2")}
+              style={internal ? internalStyle : undefined}
+            >
               {named && !grouped ? <SenderLine m={m} who={who} store={store} act={act} /> : null}
+              <MessageTags m={m} store={store} />
               {m.forwardedFrom ? <ForwardedFrom who={whoOf(dir, m.forwardedFrom)} act={act} /> : null}
               {m.alsoSentToRoom && m.threadRootId && !inThread ? (
                 <ThreadQuote rootId={m.threadRootId} store={store} act={act} />
@@ -380,6 +395,7 @@ export const MessageRow = (p: MessageRowProps) => {
               "flex max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-2xl px-2 py-0.5",
               mine ? "bubble-me" : "bg-[var(--surface-2)] text-[var(--ink)]",
             )}
+            style={internal ? internalStyle : undefined}
           >
             {reactions}
             {meta}
@@ -391,6 +407,7 @@ export const MessageRow = (p: MessageRowProps) => {
           ) : null}
         </div>
       )
+    }
     // Message text is the one thing in a chat you can select (with a mouse; touch long-presses for the menu).
     // A content message's body is its caption, under the content; it may be empty.
     const text =
@@ -408,13 +425,10 @@ export const MessageRow = (p: MessageRowProps) => {
         </div>
       )
     // The link preview goes under the text, so the time drops to its own line below the card.
-    // A pack's link shows the pack instead.
-    const packId = m.content ? null : packLinkIn(m.body)
-    const card = packId ? (
-      <PackCard packId={packId} />
-    ) : m.linkPreview && !m.content ? (
-      <LinkCard preview={m.linkPreview} mine={mine} />
-    ) : null
+    // The link of a pack on this server shows the pack instead.
+    const packId = m.content ? null : packLinkIn(m.body, packServers)
+    const preview = m.linkPreview && !m.content ? <LinkCard preview={m.linkPreview} mine={mine} /> : null
+    const card = packId ? <PackCard key={packId} packId={packId} otherwise={preview} /> : preview
     // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
     return (
       <div

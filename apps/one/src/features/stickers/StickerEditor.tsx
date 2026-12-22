@@ -245,7 +245,7 @@ const SoundField = ({
   }, [since])
   // Left while recording: let go of the microphone.
   useEffect(() => () => stop(false), [])
-  const url = sound._tag === "new" ? sound.uri : sound._tag === "kept" ? keptUrl : null
+  const url = sound._tag === "new" ? (sound.cut?.uri ?? sound.uri) : sound._tag === "kept" ? keptUrl : null
   return (
     <Field label={t("stickers.sound")} hint={t("stickers.soundHint")}>
       {sound._tag === "none" ? (
@@ -285,6 +285,11 @@ const SoundField = ({
           <IconButton label={t("stickers.removeSound")} icon="trash" size={16} onClick={() => set({ _tag: "none" })} />
         </div>
       )}
+      {sound._tag === "new" && sound.cut ? (
+        <p role="status" className="text-xs text-[var(--ink-2)]">
+          {t("stickers.soundCut")}
+        </p>
+      ) : null}
     </Field>
   )
 }

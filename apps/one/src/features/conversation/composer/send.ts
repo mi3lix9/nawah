@@ -5,7 +5,9 @@ import {
   applyLive,
   bigSticker,
   mentionsBot,
+  libraryStickers,
   overLimit,
+  refitStickers,
   resolveStickers,
   sameId,
   spansOf,
@@ -13,11 +15,21 @@ import {
   stickerLibrary,
   type Store,
   uploadMetaOf,
+  withStickers,
 } from "@nawah/client"
-import { firstLink, type LinkChoice, type MediaId, type Message, type NewContent, type Sticker } from "@nawah/contracts"
+import {
+  firstLink,
+  type LinkChoice,
+  type MediaId,
+  type Message,
+  type NewContent,
+  type Sticker,
+  STICKER_MOVED,
+} from "@nawah/contracts"
 import { openThread } from "../../../app/nav.ts"
 import { getUi, type Pending, setUi } from "../../../app/ui.ts"
 import type { Session } from "../../../session/session.ts"
+import { t } from "../../../i18n.ts"
 import { usedSticker } from "../../stickers/actions.ts"
 import { mixesKinds, type Picked, typedBlob } from "../attach/picked.ts"
 
@@ -115,7 +127,38 @@ const mediaOf = async (session: Session, p: Pending): Promise<NewContent | null>
   return { _tag: "media", items: ids.map((mediaId) => ({ _tag: "upload", mediaId })) }
 }
 
-const post = (session: Session, p: Pending, draftKey: string, toast: (text: string) => void) =>
+/**
+ * The stickers as they are now, after the server refused one whose emoji its owner changed: my library, loaded again
+ * into the store, and the packs of any that aren't in it.
+ */
+export const reloadStickers = async (
+  session: Session,
+  used: ReadonlyArray<Sticker>,
+): Promise<ReadonlyArray<Sticker>> => {
+  const library = await session.call("stickers.library", {})
+  session.update((s) => withStickers(s, library))
+  const mine = libraryStickers(library)
+  const packs = new Set(used.filter((s) => !mine.some((x) => x.id === s.id)).map((s) => s.packId))
+  const others = await Promise.all(
+    // A private pack stays as it was.
+    [...packs].map((id) =>
+      session.call("stickers.pack", { id }).then(
+        (p) => p.stickers,
+        () => [],
+      ),
+    ),
+  )
+  return [...mine, ...others.flat()]
+}
+
+/** `refitted`: this is the second try, with the stickers' new emoji. */
+const post = (
+  session: Session,
+  p: Pending,
+  draftKey: string,
+  toast: (text: string) => void,
+  refitted = false,
+): Promise<void> =>
   mediaOf(session, p)
     .then((content) =>
       session.call("messages.send", {
@@ -134,9 +177,19 @@ const post = (session: Session, p: Pending, draftKey: string, toast: (text: stri
     )
     .then(
       (message) => sent(session, p.clientId, message, draftKey),
-      (e: Error) => {
+      async (e: Error) => {
+        const moved = e.message === STICKER_MOVED && p.stickers !== undefined
+        if (moved && !refitted) {
+          const used = p.stickers.map((s) => s.sticker)
+          const fresh = await reloadStickers(session, used).catch(() => [])
+          const next = { ...p, ...refitStickers({ body: p.body, stickers: p.stickers }, fresh) }
+          if (next.body !== p.body) {
+            setPending(p.clientId, () => ({ body: next.body, stickers: next.stickers }))
+            return post(session, next, draftKey, toast, true)
+          }
+        }
         setPending(p.clientId, () => ({ failed: true }))
-        toast(e.message)
+        toast(moved ? t("stickers.moved") : e.message)
       },
     )
 
