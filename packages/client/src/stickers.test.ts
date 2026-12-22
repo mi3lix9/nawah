@@ -3,7 +3,6 @@ import { assert, describe, it } from "@effect/vitest"
 import { messageText } from "./html.ts"
 import { parseMarkdown } from "./markdown.ts"
 import {
-  addedStickers,
   animationMs,
   bigSticker,
   bigStickerOf,
@@ -12,6 +11,8 @@ import {
   lottieSize,
   packLinkIn,
   pickName,
+  refitStickers,
+  refresher,
   resolveStickers,
   searchStickers,
   spansOf,
@@ -78,6 +79,16 @@ describe("stickers in a draft", () => {
     assert.strictEqual(pickName(cat, { cat: other }), "cat_2")
     assert.strictEqual(pickName(other, { cat: other }), "cat")
     assert.isAtMost(pickName({ ...cat, name: "a".repeat(32) }, { ["a".repeat(32)]: cat }).length, 32)
+  })
+  it("a picked sticker edited since is sent as my library has it now", () => {
+    assert.strictEqual(resolve(":cat:", { cat: { ...cat, tags: ["😺"] } }).body, "🐱")
+  })
+  it("a refused body takes the stickers' new emoji, and its spans move along", () => {
+    const b = resolve("a :cat: b :family: c :cat:")
+    const r = refitStickers(b, [{ ...cat, tags: ["1️⃣"] }])
+    assert.strictEqual(r.body, "a 1️⃣ b 👨‍👩‍👧‍👦 c 1️⃣")
+    assert.deepStrictEqual(over(r), ["1️⃣", "👨‍👩‍👧‍👦", "1️⃣"])
+    assert.deepStrictEqual(refitStickers(b, [cat]), b)
   })
   it("a sent message goes to a draft and back unchanged", () => {
     const other = { ...cat, id: "st_other" as never }
@@ -191,6 +202,15 @@ describe("stickers in a message", () => {
     assert.strictEqual(packLinkIn(`see https://n.dev/stickers/${id}, ok`), id)
     assert.isNull(packLinkIn("https://n.dev/stickers/settings"))
   })
+  it("with servers, takes only a link to one of them", () => {
+    const id = "sp_00000000-0000-7000-8000-000000000001"
+    const other = id.replace(/1$/, "2")
+    const servers = ["https://N.dev", ""]
+    assert.strictEqual(packLinkIn(`https://n.dev/stickers/${id}`, servers), id)
+    assert.isNull(packLinkIn(`https://x.dev/stickers/${id}`, servers))
+    assert.isNull(packLinkIn(`https://n.dev.x.dev/stickers/${id}`, servers))
+    assert.strictEqual(packLinkIn(`https://x.dev/stickers/${other} https://n.dev/stickers/${id}`, servers), id)
+  })
 })
 
 describe("making a sticker", () => {
@@ -212,9 +232,50 @@ describe("making a sticker", () => {
     assert.isNull(lottieSize('{"name":"package"}'))
     assert.isNull(lottieSize("nope"))
   })
-  it("finds what a copy added, for Undo", () => {
-    const copy = { ...cat, id: "st_copy" as never }
-    const after = { ...lib, packs: [pack([cat, bigCat, family, copy])] }
-    assert.deepStrictEqual(addedStickers(lib, after), [copy])
+})
+
+describe("refresher", () => {
+  const setup = () => {
+    const waiting: Array<{ ok: (n: number) => void; fail: () => void }> = []
+    let value = 0
+    const ask = refresher<number>({
+      load: () => new Promise((ok, no) => waiting.push({ ok, fail: () => no(new Error("offline")) })),
+      current: () => value,
+      apply: (n) => void (value = n),
+    })
+    const tick = () => new Promise((r) => setTimeout(r, 0))
+    return { ask, waiting, tick, get: () => value, set: (n: number) => void (value = n) }
+  }
+  it("asks while a load is under way make one more after it, never two at once", async () => {
+    const r = setup()
+    for (let i = 0; i < 5; i++) r.ask()
+    assert.strictEqual(r.waiting.length, 1)
+    r.waiting[0]!.ok(1)
+    await r.tick()
+    assert.deepStrictEqual([r.get(), r.waiting.length], [1, 2])
+    r.waiting[1]!.ok(2)
+    await r.tick()
+    assert.deepStrictEqual([r.get(), r.waiting.length], [2, 2])
+  })
+  it("an answer older than a local change is dropped, and asked for again", async () => {
+    const r = setup()
+    r.ask()
+    r.set(10)
+    r.waiting[0]!.ok(1)
+    await r.tick()
+    assert.deepStrictEqual([r.get(), r.waiting.length], [10, 2])
+    r.waiting[1]!.ok(11)
+    await r.tick()
+    assert.deepStrictEqual([r.get(), r.waiting.length], [11, 2])
+  })
+  it("a failed load leaves what there is, and the next ask works", async () => {
+    const r = setup()
+    r.ask()
+    r.waiting[0]!.fail()
+    await r.tick()
+    r.ask()
+    r.waiting[1]!.ok(3)
+    await r.tick()
+    assert.strictEqual(r.get(), 3)
   })
 })

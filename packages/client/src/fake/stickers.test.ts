@@ -1,8 +1,6 @@
 import type { LiveEvent, StickerPackId } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
-import { applyLive } from "../live.ts"
 import { bigSticker, spansOf } from "../stickers.ts"
-import { emptyStore } from "../store.ts"
 import { FakeDb } from "./db.ts"
 
 const fresh = () => {
@@ -33,13 +31,24 @@ describe("fake stickers", () => {
     assert.isTrue(all.some((s) => s.soundMs !== null))
     assert.isTrue(all.some((s) => s.format === "lottie"))
   })
-  it("each change pushes the whole library, which the reducer keeps", () => {
+  it("each change says so, and no event carries it", () => {
     const { db, events } = fresh()
-    const pack = db.stickers.createPack("New", "private", null)
-    const event = events.at(-1)!
-    assert.strictEqual(event._tag, "StickersChanged")
-    const store = applyLive(emptyStore, event, { openConversationId: null })
-    assert.strictEqual(store.stickers?.packs.at(-1)?.id, pack.id)
+    let heard = 0
+    const off = db.stickers.listen(() => heard++)
+    db.stickers.createPack("New", "private", null)
+    assert.deepStrictEqual([heard, events.length], [1, 0])
+    off()
+    db.stickers.createPack("Newer", "private", null)
+    assert.strictEqual(heard, 1)
+  })
+  it("a tag must be one emoji, as on the server", () => {
+    const { db } = fresh()
+    const pack = db.stickers.library.packs[0]!
+    const file = db.addMedia({ name: "x" }, "image/png", 10, "data:,").id
+    for (const tag of ["@everyone", "https://a.b", "😀😀"]) {
+      assert.throws(() => db.stickers.add(pack.id, file, { ...draft, tags: [tag] }), /emoji/)
+      assert.throws(() => db.stickers.update(pack.stickers[0]!.id, { ...draft, tags: [tag] }), /emoji/)
+    }
   })
   it("adds an upload, checks its type, and edits and removes it", () => {
     const { db } = fresh()
@@ -62,7 +71,9 @@ describe("fake stickers", () => {
     assert.throws(() => db.stickers.addPack(hex.packId, true), /private/)
     assert.strictEqual(db.stickers.save(hex.id, true).saved[0]?.id, hex.id)
     const mine = db.stickers.library.packs[0]!
-    const copied = db.stickers.copy(hex.id, [mine.id]).packs[0]!.stickers.at(-1)!
+    const { library, created } = db.stickers.copy(hex.id, [mine.id])
+    const copied = library.packs[0]!.stickers.at(-1)!
+    assert.deepStrictEqual(created, [copied.id])
     assert.notStrictEqual(copied.id, hex.id)
     assert.strictEqual(copied.mediaId, hex.mediaId)
   })
@@ -80,10 +91,12 @@ describe("fake stickers", () => {
     const big = bigSticker(a!)
     const m = send(big.body, spansOf(big.stickers))
     assert.deepStrictEqual(m.stickers, big.stickers)
-    assert.throws(() => send("hello", spansOf(big.stickers)), /over its emoji/)
+    assert.throws(() => send("hello", spansOf(big.stickers)), /over its own emoji/)
     const edited = bigSticker(b!)
     assert.deepStrictEqual(db.edit(m.id, edited.body, spansOf(edited.stickers)).stickers, edited.stickers)
-    assert.deepStrictEqual(db.edit(m.id, "plain").stickers, [])
+    // Without `stickers` (an older client) the ones still there stay; [] takes them off.
+    assert.strictEqual(db.edit(m.id, `so ${edited.body}`).stickers[0]?.start, 3)
+    assert.deepStrictEqual(db.edit(m.id, `so ${edited.body}`, []).stickers, [])
   })
   it("a sticker reaction is a kind of its own beside its emoji", () => {
     const { db, send } = fresh()

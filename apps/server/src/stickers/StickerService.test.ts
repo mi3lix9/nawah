@@ -20,13 +20,15 @@ import {
   type StickerId,
   type StickerPackId,
 } from "@nawah/contracts"
-import { Effect } from "effect"
+import { Effect, Stream } from "effect"
 import { SqlClient } from "effect/sql"
+import { TestClock } from "effect/testing"
 import { expect } from "vitest"
 import { flush, groupWith, listen, makeAdmin, person, send, TestApp } from "../../test/support.ts"
 import { ChannelService } from "../channels/ChannelService.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { GroupService } from "../groups/GroupService.ts"
+import { RoleService } from "../groups/RoleService.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { PinService } from "../messages/PinService.ts"
@@ -63,6 +65,30 @@ const newSticker = (me: Person, packId: StickerPackId, over: Partial<StickerDraf
     return yield* (yield* svc).add(me.id, packId, yield* upload(me.id), draft(over))
   })
 
+/** Counts what the person's `stickers.changes` stream says from now on. */
+const hear = (me: Person) =>
+  Effect.gen(function* () {
+    const heard = { n: 0 }
+    yield* (yield* svc).changes(me.id).pipe(
+      Stream.runForEach(() => Effect.sync(() => void heard.n++)),
+      Effect.forkScoped,
+    )
+    yield* flush
+    return heard
+  })
+
+/** The quiet time after shared changes passes, and everyone due is told. */
+const quiet = Effect.gen(function* () {
+  yield* flush
+  yield* TestClock.adjust("2 seconds")
+  yield* flush
+  // A change during the first round makes a second.
+  yield* TestClock.adjust("2 seconds")
+  // The round reads the database, in real time.
+  yield* Effect.promise(() => Bun.sleep(150))
+  yield* flush
+})
+
 /** Rows straight into the table, to reach a limit without that many uploads. */
 const fill = (sticker: Sticker, count: number) =>
   Effect.gen(function* () {
@@ -93,7 +119,7 @@ it.layer(TestApp, { timeout: 120_000 })("StickerService", (it) => {
     Effect.gen(function* () {
       const s = yield* svc
       const me = yield* person("ann")
-      const seen = yield* listen(me.id)
+      const heard = yield* hear(me)
       const pack = yield* newPack(me)
       expect(pack).toMatchObject({ name: "Pack", share: "private", canEdit: true, stickers: [] })
       expect(pack.owner).toEqual({ _tag: "Person", personId: me.id, name: "ann" })
@@ -116,7 +142,7 @@ it.layer(TestApp, { timeout: 120_000 })("StickerService", (it) => {
       yield* s.remove(me.id, b.id)
       expect(yield* s.updatePack(me.id, pack.id, "New", "link")).toMatchObject({ name: "New", share: "link" })
       yield* flush
-      expect(seen.at(-1)).toEqual({ _tag: "StickersChanged", library: yield* s.library(me.id) })
+      expect(heard.n).toBeGreaterThan(0)
       expect((yield* s.library(me.id)).packs[0]!.stickers.map((x) => x.name)).toEqual(["cc", "zz"])
       expect(yield* s.remove(me.id, b.id).pipe(Effect.flip)).toBeInstanceOf(NotFound)
     }),
@@ -129,7 +155,7 @@ it.layer(TestApp, { timeout: 120_000 })("StickerService", (it) => {
       const open = yield* newPack(ann, "link", "Open")
       const closed = yield* newPack(ann)
       const mine = yield* newPack(ben)
-      const seen = yield* listen(ben.id)
+      const heard = yield* hear(ben)
       expect((yield* s.addPack(ben.id, open.id, true)).packs.map((p) => p.id)).toEqual([mine.id, open.id])
       expect((yield* s.addPack(ben.id, open.id, true)).packs).toHaveLength(2)
       expect((yield* s.library(ben.id)).packs[1]!.canEdit).toBe(false)
@@ -147,11 +173,19 @@ it.layer(TestApp, { timeout: 120_000 })("StickerService", (it) => {
 
       yield* s.updatePack(ann.id, open.id, "Open", "link")
       yield* s.addPack(ben.id, open.id, true)
-      yield* flush
-      seen.length = 0
+      yield* quiet
+      heard.n = 0
+      yield* s.updatePack(ann.id, open.id, "Open", "private")
+      yield* quiet
+      expect(heard.n).toBe(1)
+      yield* s.updatePack(ann.id, open.id, "Open", "link")
+      yield* s.addPack(ben.id, open.id, true)
+      yield* quiet
+      heard.n = 0
       yield* s.deletePack(ann.id, open.id)
-      yield* flush
-      expect(seen).toMatchObject([{ _tag: "StickersChanged", library: { packs: [{ id: mine.id }] } }])
+      yield* quiet
+      expect(heard.n).toBe(1)
+      expect((yield* s.library(ben.id)).packs.map((p) => p.id)).toEqual([mine.id])
       expect(yield* s.pack(ben.id, open.id).pipe(Effect.flip)).toBeInstanceOf(NotFound)
       expect(yield* s.addPack(ben.id, open.id, true).pipe(Effect.flip)).toBeInstanceOf(NotFound)
     }),
@@ -190,13 +224,11 @@ it.layer(TestApp, { timeout: 120_000 })("StickerService", (it) => {
       expect(yield* s.createPack(ben.id, "G", "private", group.id).pipe(Effect.flip)).toBeInstanceOf(Forbidden)
       expect(yield* s.createPack(zed.id, "G", "private", group.id).pipe(Effect.flip)).toBeInstanceOf(Forbidden)
       yield* makeAdmin(group.id, cy.id)
-      const seen = yield* listen(ben.id)
       const pack = yield* s.createPack(cy.id, "G", "private", group.id)
       const st = yield* newSticker(cy, pack.id)
-      yield* flush
-      expect(seen.at(-1)).toMatchObject({
-        _tag: "StickersChanged",
-        library: { packs: [], groupPacks: [{ id: pack.id, canEdit: false, stickers: [{ id: st.id }] }] },
+      expect(yield* s.library(ben.id)).toMatchObject({
+        packs: [],
+        groupPacks: [{ id: pack.id, canEdit: false, stickers: [{ id: st.id }] }],
       })
       expect((yield* s.library(ann.id)).groupPacks[0]).toMatchObject({
         canEdit: true,
@@ -224,6 +256,113 @@ it.layer(TestApp, { timeout: 120_000 })("StickerService", (it) => {
       expect(yield* s.library(zed.id)).toMatchObject({ packs: [], groupPacks: [{ id: pack.id }] })
       yield* groups.leave(zed.id, group.id)
       expect(yield* s.library(zed.id)).toMatchObject({ packs: [{ id: pack.id }], groupPacks: [] })
+    }),
+  )
+
+  it.effect("an upload of many files tells the actor each time and the Group once; no event carries it", () =>
+    Effect.gen(function* () {
+      const s = yield* svc
+      const { people, group } = yield* groupWith(["ann", "ben", "cy"])
+      const [ann, ben, cy] = people as [Person, Person, Person]
+      const zed = yield* person("zed")
+      const pack = yield* s.createPack(ann.id, "G", "private", group.id)
+      yield* quiet
+      const [toAnn, toBen, toCy, toZed] = [yield* hear(ann), yield* hear(ben), yield* hear(cy), yield* hear(zed)]
+      const events = yield* listen(ben.id)
+      for (let i = 0; i < 5; i++) {
+        yield* newSticker(ann, pack.id)
+        yield* flush
+      }
+      expect([toAnn.n, toBen.n, toCy.n, toZed.n]).toEqual([5, 0, 0, 0])
+      yield* quiet
+      // The one who did it knows already.
+      expect([toAnn.n, toBen.n, toCy.n, toZed.n]).toEqual([5, 1, 1, 0])
+      expect(events).toEqual([])
+
+      // Two people changed it: each hears of the other's.
+      yield* makeAdmin(group.id, cy.id)
+      yield* newSticker(ann, pack.id)
+      yield* newSticker(cy, pack.id)
+      yield* newSticker(ann, pack.id)
+      yield* flush
+      const before = [toAnn.n, toBen.n, toCy.n]
+      yield* quiet
+      expect([toAnn.n, toBen.n, toCy.n]).toEqual(before.map((n) => n + 1))
+      yield* quiet
+      expect([toAnn.n, toBen.n, toCy.n]).toEqual(before.map((n) => n + 1))
+    }),
+  )
+
+  it.effect("joining, leaving and a new name tell whom they touch, and nobody in a Group without packs", () =>
+    Effect.gen(function* () {
+      const s = yield* svc
+      const { people, group } = yield* groupWith(["ann", "ben"])
+      const [ann, ben] = people as [Person, Person]
+      const zed = yield* person("zed")
+      const [toAnn, toBen, toZed] = [yield* hear(ann), yield* hear(ben), yield* hear(zed)]
+      const all = () => [toAnn.n, toBen.n, toZed.n]
+      yield* s.memberMoved(group.id, ben.id)
+      yield* s.groupRenamed(group.id)
+      yield* s.editorsChange({ groupId: group.id }, makeAdmin(group.id, ben.id))
+      yield* quiet
+      expect(all()).toEqual([0, 0, 0])
+
+      const pack = yield* s.createPack(ann.id, "G", "link", group.id)
+      yield* s.addPack(zed.id, pack.id, true)
+      yield* quiet
+      const [a, b, z] = all()
+      yield* s.memberMoved(group.id, ben.id)
+      yield* flush
+      expect(all()).toEqual([a, b! + 1, z])
+      yield* (yield* GroupService).update(ann.id, group.id, "Renamed")
+      yield* s.groupRenamed(group.id)
+      yield* quiet
+      // Zed is not in the Group, but has its pack.
+      expect(all()).toEqual([a! + 1, b! + 2, z! + 1])
+      expect((yield* s.library(zed.id)).packs[0]!.owner.name).toBe("Renamed")
+    }),
+  )
+
+  it.effect("role and owner changes tell exactly the members whose right to edit changed", () =>
+    Effect.gen(function* () {
+      const s = yield* svc
+      const roles = yield* RoleService
+      const { people, group } = yield* groupWith(["ann", "ben", "cy"])
+      const [ann, ben, cy] = people as [Person, Person, Person]
+      yield* s.createPack(ann.id, "G", "private", group.id)
+      yield* quiet
+      const heard = [yield* hear(ann), yield* hear(ben), yield* hear(cy)]
+      const can = (p: Person) => Effect.map(s.library(p.id), (l) => l.groupPacks[0]!.canEdit)
+      const after = <A, E, R>(change: Effect.Effect<A, E, R>, of: Parameters<typeof s.editorsChange>[0]) =>
+        Effect.gen(function* () {
+          for (const h of heard) h.n = 0
+          yield* s.editorsChange(of, change)
+          yield* quiet
+          return heard.map((h) => h.n)
+        })
+      const base = { color: null, mentionable: false, hoist: false }
+      const role = yield* roles.create(ann.id, group.id, { ...base, name: "Art", permissions: ["ManageStickers"] })
+      const inGroup = { groupId: group.id }
+      const ofRole = { roleId: role.id }
+      expect(yield* after(roles.assign(ann.id, group.id, ben.id, role.id, true), inGroup)).toEqual([0, 1, 0])
+      expect(yield* can(ben)).toBe(true)
+      expect(yield* after(roles.update(ann.id, role.id, { name: "Artists" }), ofRole)).toEqual([0, 0, 0])
+      expect(yield* after(roles.update(ann.id, role.id, { permissions: [] }), ofRole)).toEqual([0, 1, 0])
+      expect(yield* can(ben)).toBe(false)
+      yield* roles.update(ann.id, role.id, { permissions: ["ManageStickers"] })
+      expect(yield* after(roles.assign(ann.id, group.id, ben.id, role.id, false), inGroup)).toEqual([0, 1, 0])
+      yield* roles.assign(ann.id, group.id, ben.id, role.id, true)
+      expect(yield* after(roles.remove(ann.id, role.id), ofRole)).toEqual([0, 1, 0])
+      expect(yield* after(roles.transferOwnership(ann.id, group.id, cy.id), inGroup)).toEqual([
+        (yield* can(ann)) ? 0 : 1,
+        0,
+        1,
+      ])
+      const everyone = (yield* roles.list(cy.id, group.id)).find((r) => r.everyone)!
+      const all = roles.update(cy.id, everyone.id, { permissions: [...everyone.permissions, "ManageStickers"] })
+      expect((yield* after(all, { roleId: everyone.id }))[1]).toBe(1)
+      // A refused change fails as before, and tells nobody.
+      expect(yield* after(Effect.flip(roles.remove(ben.id, role.id)), ofRole)).toEqual([0, 0, 0])
     }),
   )
 
@@ -289,9 +428,10 @@ it.layer(TestApp, { timeout: 120_000 })("StickerService", (it) => {
       // A copy brings its sound along: its new owner keeps or drops it, though they never uploaded it.
       const annPack = yield* newPack(ann, "link")
       const loud = yield* newSticker(ann, annPack.id, { soundMediaId: voice })
-      yield* s.copy(ben.id, loud.id, [pack.id])
+      const { created } = yield* s.copy(ben.id, loud.id, [pack.id])
       const copied = (yield* s.pack(ben.id, pack.id)).stickers.at(-1)!
       expect(copied).toMatchObject({ soundMediaId: voice, soundMs: 100 })
+      expect(created).toEqual([copied.id])
       expect(yield* s.update(ben.id, copied.id, draft({ name: "loud", soundMediaId: voice }))).toMatchObject({
         soundMs: 100,
       })
@@ -483,6 +623,23 @@ it.layer(TestApp, { timeout: 120_000 })("StickerService", (it) => {
       )
       expect(yield* big(ann, c, st).pipe(Effect.flip)).toBeInstanceOf(Invalid)
       expect((yield* m.edit(ann.id, sent.id, "plain")).stickers).toEqual([])
+    }),
+  )
+
+  it.effect("an edit without stickers keeps the ones still there; with [] it takes them off", () =>
+    Effect.gen(function* () {
+      const m = yield* messages
+      const s = yield* svc
+      const [ann, ben] = [yield* person("ann"), yield* person("ben")]
+      const c = yield* chat(ann, ben)
+      const st = yield* newSticker(ann, (yield* newPack(ann)).id)
+      const sent = yield* send(ann.id, c, "hi 👋", { stickers: [over(st, 3)] })
+      // Also after its emoji changed: the text it was sent with is what counts.
+      yield* s.update(ann.id, st.id, draft({ tags: ["🔥"] }))
+      const at = (x: Message) => x.stickers.map((y) => [y.sticker.id, y.start, y.end])
+      expect(at(yield* m.edit(ann.id, sent.id, "hello 👋 you"))).toEqual([[st.id, 6, 8]])
+      expect(at(yield* m.edit(ann.id, sent.id, "👋 hello 👋 you"))).toEqual([[st.id, 9, 11]])
+      expect(at(yield* m.edit(ann.id, sent.id, "👋 hello 👋 you", []))).toEqual([])
     }),
   )
 

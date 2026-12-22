@@ -1,4 +1,4 @@
-import { Forbidden, Invalid, type Sticker, type StickerSpan } from "@nawah/contracts"
+import { Forbidden, Invalid, STICKER_MOVED, type Sticker, type StickerSpan } from "@nawah/contracts"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/sql"
 import { dedupe } from "../util.ts"
@@ -126,7 +126,7 @@ export const checkSpans = Effect.fnUntraced(function* (
   for (const s of sorted) {
     const text = body.slice(s.start, s.end)
     if (text !== visible.get(s.stickerId)!.tags[0] && !before.has(`${s.stickerId} ${text}`))
-      return yield* new Invalid({ message: "A sticker must sit over its own emoji" })
+      return yield* new Invalid({ message: STICKER_MOVED })
   }
   return sorted
 })

@@ -26,6 +26,7 @@ import {
   type NewPost,
   type PersonId,
   type RoomId,
+  keepStickers,
   type StickerId,
   type StickerSpan,
   type TurnId,
@@ -138,6 +139,7 @@ export class MessageService extends Context.Service<
       hideSender: boolean,
       clientId: string,
     ): Effect.Effect<Array<Message>, NotFound | Forbidden | Invalid | RateLimited>
+    /** Without `stickers` (an older client), the ones whose emoji is surely still there stay. */
     edit(
       actor: PersonId,
       messageId: MessageId,
@@ -941,7 +943,7 @@ export class MessageService extends Context.Service<
         )
 
       const edit = Effect.fn("MessageService.edit")(
-        function* (actor: PersonId, messageId: MessageId, body: string, spans: ReadonlyArray<StickerSpan> = []) {
+        function* (actor: PersonId, messageId: MessageId, body: string, spans?: ReadonlyArray<StickerSpan>) {
           const { row, conversation } = yield* loadOwned(actor, messageId)
           if (row.authorId !== actor) return yield* new Forbidden({ message: "Only the author can edit a message" })
           if (conversation.kind === "channel" && row.threadRootId === null && !(yield* isChannelAdmin(row, actor)))
@@ -960,7 +962,7 @@ export class MessageService extends Context.Service<
             body,
             perms === null || perms.includes("UseBots"),
           )
-          const stickers = yield* checkSpans(sql, actor, body, spans, row)
+          const stickers = spans ? yield* checkSpans(sql, actor, body, spans, row) : keepStickers(row, body)
           const content = (yield* view(messageId, actor).pipe(Effect.orDie)).content
           // The preview follows the text: its link while it is still there, else the new first link, unless removed.
           const [{ off }] = (yield* sql<{ off: boolean }>`

@@ -183,6 +183,7 @@ import {
   MAX_MESSAGE_STICKERS,
   MAX_PACK_STICKERS,
   MAX_PACKS,
+  StickerCopies,
   StickerDraft,
   StickerId,
   StickerLibrary,
@@ -380,9 +381,14 @@ export class NawahRpcs extends RpcGroup.make(
   /** Mutes a chat or a whole Group for me until `until` (MUTE_FOREVER for Forever), or unmutes it (null). Pushes HomeRowUpserted. */
   rpc("chats.mute", { chat: ChatRef, until: Schema.NullOr(Millis) }, Schema.Void),
 
-  // stickers (specs/stickers/SPEC.md). Each change to my library pushes StickersChanged to my sessions; a Group pack's
-  // change pushes it to the Group's members.
+  // stickers (specs/stickers/SPEC.md)
   rpc("stickers.library", {}, StickerLibrary),
+  /**
+   * Says that my library may have changed (by me, by a pack's owner, in a Group of mine): ask `stickers.library` again.
+   * Carries nothing, and changes close together come as one. A stream of its own, not a LiveEvent: clients from before
+   * stickers can't read an event they don't know, and never ask for this.
+   */
+  Rpc.make("stickers.changes", { success: Schema.Literal("changed"), error: ApiError, stream: true }),
   /**
    * One pack, for its sheet: mine, a Group's I'm in, or any "link" pack. Forbidden for someone else's "private" pack
    * (the sheet then shows only the sticker I tapped). NotFound when it was deleted.
@@ -426,7 +432,7 @@ export class NawahRpcs extends RpcGroup.make(
   rpc(
     "stickers.copy",
     { stickerId: StickerId, packIds: Schema.Array(StickerPackId).check(Schema.isMinLength(1), Schema.isMaxLength(10)) },
-    StickerLibrary,
+    StickerCopies,
   ),
   /** "Save sticker" (or un-save): a single sticker in my Saved stickers. Invalid past MAX_SAVED_STICKERS. */
   rpc("stickers.save", { stickerId: StickerId, saved: Schema.Boolean }, StickerLibrary),
@@ -866,7 +872,10 @@ export class NawahRpcs extends RpcGroup.make(
     {
       messageId: MessageId,
       body: MessageCaption,
-      /** As in `messages.send`. Absent: none (older clients). */
+      /**
+       * As in `messages.send`; clients that know stickers always send it, `[]` for none. Absent (an older client): the
+       * stickers whose emoji is surely still in the new text stay (`keepStickers`).
+       */
       stickers: Schema.optionalKey(Schema.Array(StickerSpan).check(Schema.isMaxLength(MAX_MESSAGE_STICKERS))),
     },
     Message,

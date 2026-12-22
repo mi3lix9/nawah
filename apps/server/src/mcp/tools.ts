@@ -19,7 +19,8 @@ export const BOT_ENDPOINTS = {
   "messages.search": "Messages of a conversation whose text has the query, thread replies too, newest first.",
   "messages.send":
     'Post a message as yourself. threadRootId null posts in the main flow; clientId: any new unique string (8-64 chars); resending it returns the first message. body is the text, or the caption of content (then it may be empty); content is optional: {_tag:"media", items} (up to 10; each item is an uploaded file {_tag:"upload", mediaId} or an https image {_tag:"url", url} that Nawah fetches and keeps; upload files first with POST /api/media), or location, contact, poll or todo. stickers is optional: stickers you have seen in messages you can read (their `stickers` and `reactions` carry them), each {stickerId, start, end} over its tags[0] emoji in body; one over the whole body shows big.',
-  "messages.edit": "Edit a message you wrote. Send its stickers again to keep them.",
+  "messages.edit":
+    "Edit a message you wrote. stickers replaces its stickers ([] for none); left out, those whose emoji is still in the text stay.",
   "messages.delete": "Delete a message you wrote (admins: any message in their Group).",
   "polls.vote": "Set your votes in a poll message: optionIds replaces them, [] takes them back.",
   "polls.close": "Close a poll you sent, for good.",

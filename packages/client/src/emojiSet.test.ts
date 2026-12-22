@@ -1,4 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
+import { emojiIn, StickerEmoji } from "@nawah/contracts"
+import { Schema } from "effect"
 import { ALL_EMOJIS } from "./emoji.ts"
 import { EMOJI_DATA } from "./emojiData.ts"
 import {
@@ -27,6 +29,16 @@ describe("emoji set", () => {
     expect(all.every((e) => e.char !== "" && e.name !== "" && e.words.length > 0 && e.version > 0)).toBe(true)
     for (const s of EMOJI_SECTIONS)
       expect(set.find((x) => x.id === s.id)!.emojis.some((e) => e.char === s.icon)).toBe(true)
+  })
+
+  it("every emoji, in every skin tone, can be a sticker's tag, and is read whole", () => {
+    const every = [
+      ...ALL_EMOJIS.map((e) => e.char),
+      ...all.flatMap((e) => ["", ...toneChoices(e).flat()].map((tone) => tonedEmoji(e, tone))),
+    ]
+    expect(every.length).toBeGreaterThan(3500)
+    expect(every.filter((e) => !Schema.is(StickerEmoji)(e))).toEqual([])
+    expect(every.filter((e) => emojiIn(`a${e}b`)[0]?.emoji !== e)).toEqual([])
   })
 
   it("has everything the small set has", () => {

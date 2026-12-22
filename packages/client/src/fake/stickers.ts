@@ -13,8 +13,10 @@ import {
   type MessageSticker,
   type Sticker,
   STICKER_SOUND_TYPES,
+  STICKER_MOVED,
   STICKER_TYPES,
-  type StickerDraft,
+  type StickerCopies,
+  StickerDraft,
   type StickerFormat,
   type StickerId,
   type StickerLibrary,
@@ -24,6 +26,7 @@ import {
   type StickerPackShare,
   type StickerSpan,
 } from "@nawah/contracts"
+import { Schema } from "effect"
 import type { FakeDb } from "./db.ts"
 import { FakeError } from "./db.ts"
 
@@ -74,10 +77,17 @@ export class FakeStickers {
     }
   }
 
+  private readonly listeners = new Set<() => void>()
+
+  /** `stickers.changes`. */
+  listen(f: () => void) {
+    this.listeners.add(f)
+    return () => this.listeners.delete(f)
+  }
+
   private changed(): StickerLibrary {
-    const library = this.library
-    this.db.emit({ _tag: "StickersChanged", library })
-    return library
+    for (const f of this.listeners) f()
+    return this.library
   }
 
   private find(id: string): StoredPack {
@@ -195,8 +205,14 @@ export class FakeStickers {
     return sticker
   }
 
+  /** What the server refuses when it reads the request. */
+  private check(draft: StickerDraft) {
+    if (!Schema.is(StickerDraft)(draft)) throw new FakeError("Invalid", "A sticker needs a name and 1 to 3 emoji")
+  }
+
   add(packId: string, mediaId: string, draft: StickerDraft): Sticker {
     this.editable(packId)
+    this.check(draft)
     const m = this.db.media.get(mediaId)?.media
     if (!m) throw new FakeError("Invalid", "Unknown upload")
     const format = STICKER_TYPES[baseType(m.contentType)]
@@ -212,6 +228,7 @@ export class FakeStickers {
   update(id: string, draft: StickerDraft): Sticker {
     const old = this.sticker(id)
     this.editable(old.packId)
+    this.check(draft)
     const sticker = { ...old, ...draft, soundMs: this.soundOf(draft.soundMediaId) }
     this.stickers.set(id, sticker)
     this.setStickers(old.packId, (list) => list.map((s) => (s.id === id ? sticker : s)))
@@ -240,14 +257,14 @@ export class FakeStickers {
     return this.view(this.find(packId))
   }
 
-  copy(stickerId: string, packIds: ReadonlyArray<string>): StickerLibrary {
+  copy(stickerId: string, packIds: ReadonlyArray<string>): StickerCopies {
     const { id: _, packId: __, ...rest } = this.sticker(stickerId)
     // All or none: a full pack among them changes nothing.
     for (const id of packIds)
       if (this.editable(id).stickers.length >= MAX_PACK_STICKERS)
         throw new FakeError("Invalid", `At most ${MAX_PACK_STICKERS} stickers in a pack`)
-    for (const id of new Set(packIds)) this.append(id, rest)
-    return this.changed()
+    const created = [...new Set(packIds)].map((id) => this.append(id, rest).id)
+    return { library: this.changed(), created }
   }
 
   save(stickerId: string, on: boolean): StickerLibrary {
@@ -266,8 +283,7 @@ export class FakeStickers {
       .toSorted((a, b) => a.start - b.start)
       .map(({ stickerId, start, end }) => {
         const sticker = this.sticker(stickerId)
-        if (start < from || body.slice(start, end) !== sticker.tags[0])
-          throw new FakeError("Invalid", "A sticker must sit over its emoji")
+        if (start < from || body.slice(start, end) !== sticker.tags[0]) throw new FakeError("Invalid", STICKER_MOVED)
         from = end
         return { sticker, start, end }
       })

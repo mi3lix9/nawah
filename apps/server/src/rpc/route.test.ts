@@ -1,9 +1,10 @@
 import { it } from "@effect/vitest"
 import { Effect, Exit, Fiber, Stream } from "effect"
+import { TestClock } from "effect/testing"
 import { expect } from "vitest"
 import { connect } from "../../scripts/client.ts"
 import { baseUrl, Server } from "../../test/httpServer.ts"
-import { send, signedUp } from "../../test/support.ts"
+import { eventually, flush, send, signedUp } from "../../test/support.ts"
 import { AuthService } from "../auth/AuthService.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { GroupService } from "../groups/GroupService.ts"
@@ -96,6 +97,86 @@ it.layer(Server, { timeout: 60_000 })("the /rpc socket follows its session", (it
         const exit = yield* Effect.exit(client["messages.list"]({ conversationId, beforeSeq: 1e10, limit: 10 }))
         expect(Exit.isFailure(exit) && String(exit.cause)).toContain("beforeSeq")
         expect((yield* client["me.get"]({})).person.id).toBe(ann.person.id)
+      }),
+    ),
+  )
+
+  it.effect("only a socket that asks for stickers.changes hears of stickers; Group calls tell members' apps", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const url = yield* baseUrl
+        const [ann, ben, cy] = [yield* signedUp("ann"), yield* signedUp("ben"), yield* signedUp("cy")]
+        const { group } = yield* (yield* GroupService).create(ann.person.id, "Team", "general", [ben.person.id])
+        const asAnn = yield* connect(url, ann.token)
+        const asBen = yield* connect(url, ben.token)
+        const asCy = yield* connect(url, cy.token)
+        const heard: Array<string> = []
+        const events: Array<string> = []
+        const on = (name: string, client: typeof asAnn) =>
+          client["stickers.changes"]().pipe(
+            Stream.runForEach((x) => Effect.sync(() => void heard.push(`${name} ${x}`))),
+            Effect.forkScoped,
+          )
+        yield* on("ann", asAnn)
+        yield* on("cy", asCy)
+        // Ben's app is from before stickers: it only asks for events.
+        yield* asBen["events.subscribe"]().pipe(
+          Stream.runForEach((e) => Effect.sync(() => void events.push(e._tag))),
+          Effect.forkScoped,
+        )
+        yield* Effect.all([asAnn["me.get"]({}), asBen["me.get"]({}), asCy["me.get"]({})])
+        yield* Effect.promise(() => Bun.sleep(100))
+
+        yield* asAnn["stickers.createPack"]({ name: "G", share: "private", groupId: group.id })
+        yield* eventually(
+          Effect.sync(() => heard.length),
+          (n) => n >= 1,
+        )
+        expect(heard).toEqual(["ann changed"])
+        const invite = yield* asAnn["groups.createInvite"]({ groupId: group.id, expiresInMs: 3_600_000, maxUses: null })
+        yield* asCy["groups.join"]({ code: invite.code })
+        yield* eventually(
+          Effect.sync(() => heard.length),
+          (n) => n >= 2,
+        )
+        expect(heard).toEqual(["ann changed", "cy changed"])
+        expect((yield* asCy["stickers.library"]({})).groupPacks).toHaveLength(1)
+
+        const role = yield* asAnn["roles.create"]({
+          groupId: group.id,
+          name: "Art",
+          color: null,
+          permissions: ["ManageStickers"],
+          mentionable: false,
+          hoist: false,
+        })
+        const next = (change: Effect.Effect<unknown, unknown>, who: string) =>
+          Effect.gen(function* () {
+            heard.length = 0
+            yield* change
+            yield* flush
+            yield* TestClock.adjust("2 seconds")
+            yield* flush
+            yield* TestClock.adjust("2 seconds")
+            yield* eventually(
+              Effect.sync(() => heard),
+              (h) => h.includes(`${who} changed`),
+            )
+            expect(heard).toContain(`${who} changed`)
+          })
+        const target = { groupId: group.id, memberId: cy.person.id as never, roleId: role.id }
+        yield* next(asAnn["roles.assign"](target), "cy")
+        yield* next(asAnn["roles.update"]({ roleId: role.id, permissions: [] }), "cy")
+        yield* next(asAnn["roles.update"]({ roleId: role.id, permissions: ["ManageStickers"] }), "cy")
+        yield* next(asAnn["roles.unassign"](target), "cy")
+        yield* asAnn["roles.assign"](target)
+        yield* next(asAnn["roles.delete"]({ roleId: role.id }), "cy")
+        yield* next(asAnn["groups.update"]({ groupId: group.id, name: "New" }), "cy")
+        yield* next(asAnn["groups.transferOwnership"]({ groupId: group.id, personId: cy.person.id }), "cy")
+        yield* next(asAnn["groups.leave"]({ groupId: group.id }), "ann")
+
+        expect(events).toContain("GroupChanged")
+        expect(events.filter((e) => /sticker/i.test(e))).toEqual([])
       }),
     ),
   )

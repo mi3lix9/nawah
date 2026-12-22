@@ -66,8 +66,23 @@ export const STICKER_SOUND_TYPES: ReadonlyArray<string> = [
 /** `:name:` in the composer: 2–32 of a–z, 0–9 and _. */
 export const StickerName = Schema.String.check(Schema.isPattern(/^[a-z0-9_]{2,32}$/))
 
-/** One emoji (a grapheme, with skin tone or ZWJ parts). */
-export const StickerEmoji = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))
+/**
+ * One emoji as people see it, as a pattern (`u` flag): a flag, a flag of tags (🏴󠁧󠁢󠁥󠁮󠁧󠁿), a keycap (#️⃣), or pictures joined
+ * by ZWJ, each with its "draw as emoji" mark and skin tone. Written out because `Intl.Segmenter` and the `v` flag are
+ * not on every engine the apps run on.
+ */
+const EMOJI =
+  "(?:[\\u{1F1E6}-\\u{1F1FF}]{2}" +
+  "|\\u{1F3F4}[\\u{E0020}-\\u{E007E}]+\\u{E007F}" +
+  "|[0-9#*]\\uFE0F?\\u20E3" +
+  "|PIC(?:\\u200DPIC)*)".replaceAll("PIC", "\\p{Extended_Pictographic}\\uFE0F?[\\u{1F3FB}-\\u{1F3FF}]?")
+
+/** The emoji in a text, in order, each whole: never the 👍 of a 👍🏽. */
+export const emojiIn = (text: string): ReadonlyArray<{ readonly emoji: string; readonly start: number }> =>
+  [...text.matchAll(new RegExp(EMOJI, "gu"))].map((m) => ({ emoji: m[0], start: m.index }))
+
+/** Exactly one emoji. A tag is drawn over by its sticker, so it must never be able to hide a mention, a link or words. */
+export const StickerEmoji = Schema.String.check(Schema.isMaxLength(16), Schema.isPattern(new RegExp(`^${EMOJI}$`, "u")))
 
 export const StickerTags = Schema.Array(StickerEmoji).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_STICKER_TAGS))
 
@@ -120,7 +135,7 @@ export const StickerPack = Schema.Struct({
 })
 export type StickerPack = typeof StickerPack.Type
 
-/** Everything in my Stickers tab, in its order. `StickersChanged` keeps every app of mine in step. */
+/** Everything in my Stickers tab, in its order. `stickers.changes` says when to ask for it again. */
 export const StickerLibrary = Schema.Struct({
   /** Packs I made and packs I added, in my order (`stickers.reorderPacks`). */
   packs: Schema.Array(StickerPack),
@@ -130,6 +145,10 @@ export const StickerLibrary = Schema.Struct({
   saved: Schema.Array(Sticker),
 })
 export type StickerLibrary = typeof StickerLibrary.Type
+
+/** What `stickers.copy` answers: my library, and the copies it made (what an Undo removes). */
+export const StickerCopies = Schema.Struct({ library: StickerLibrary, created: Schema.Array(StickerId) })
+export type StickerCopies = typeof StickerCopies.Type
 
 export const EMPTY_STICKER_LIBRARY: StickerLibrary = { packs: [], groupPacks: [], saved: [] }
 
@@ -163,6 +182,61 @@ export const StickerDraft = Schema.Struct({
 })
 export type StickerDraft = typeof StickerDraft.Type
 
+/** What a send or edit is refused with when a sticker's emoji changed since the client loaded it: load it and send again. */
+export const STICKER_MOVED = "A sticker must sit over its own emoji"
+
 /** True when the body is exactly one sticker: it shows big, and plays its sound on tap. */
 export const isStickerOnly = (body: string, stickers: ReadonlyArray<{ start: number; end: number }>): boolean =>
   stickers.length === 1 && stickers[0]!.start === 0 && stickers[0]!.end === body.length
+
+/**
+ * The stickers an edit keeps when it doesn't say (an older client, which sends only the text): those whose emoji is
+ * surely still there, moved along with the text around it. One that could as well be an emoji the person typed is
+ * dropped: a lost sticker leaves its emoji, a wrong one puts a picture over someone's words.
+ */
+export const keepStickers = (
+  before: { readonly body: string; readonly stickers: ReadonlyArray<StickerSpan> },
+  body: string,
+): ReadonlyArray<StickerSpan> => {
+  const old = before.body
+  if (before.stickers.length === 0) return []
+  const shift = body.length - old.length
+  const short = Math.min(old.length, body.length)
+  let head = 0
+  while (head < short && old[head] === body[head]) head += 1
+  let tail = 0
+  while (tail < short && old[old.length - 1 - tail] === body[body.length - 1 - tail]) tail += 1
+
+  const was = emojiIn(old)
+  const is = emojiIn(body)
+  const at = new Set(is.map((e) => `${e.start} ${e.emoji}`))
+  /** Where the span is now, or null when it is gone or can't be told. */
+  const moved = (s: StickerSpan): number | null => {
+    const emoji = old.slice(s.start, s.end)
+    const here = was.filter((e) => e.emoji === emoji)
+    const there = is.filter((e) => e.emoji === emoji)
+    // As many as before, and each was this same sticker: whichever moved where, they are the same.
+    const own = (start: number) => before.stickers.some((x) => x.start === start && x.stickerId === s.stickerId)
+    if (here.length === there.length && here.every((e) => own(e.start)))
+      return there[here.findIndex((e) => e.start === s.start)]?.start ?? null
+    // Else only by the untouched text before or after the change, and only when the other end doesn't disagree. Text
+    // was swapped for some that has this emoji: which of the two is the old one can't be told.
+    const swapped = head + tail < old.length
+    if (swapped && there.some((e) => e.start + emoji.length > head && e.start < body.length - tail)) return null
+    const inHead = (start: number) => start + emoji.length <= head
+    const inTail = (start: number, length: number) => start >= length - tail
+    const fixed = inHead(s.start)
+    const slid = inTail(s.start, old.length)
+    if (shift === 0) return fixed || slid ? s.start : null
+    if (fixed === slid) return null
+    const now = fixed ? s.start : s.start + shift
+    return (fixed ? inTail(now, body.length) : inHead(now)) ? null : now
+  }
+  const taken = new Set<number>()
+  return before.stickers.flatMap((s) => {
+    const start = moved(s)
+    if (start === null || taken.has(start) || !at.has(`${start} ${old.slice(s.start, s.end)}`)) return []
+    taken.add(start)
+    return [{ stickerId: s.stickerId, start, end: start + s.end - s.start }]
+  })
+}

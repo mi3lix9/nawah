@@ -4,6 +4,7 @@ import {
   type MessageSticker,
   type Sticker,
   type StickerSpan,
+  keepStickers,
   BOT_AGENT_DEFAULTS,
   MESSAGE_AGENT_DEFAULTS,
   CAPABILITY_BOT_RECIPES,
@@ -102,6 +103,7 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
 }
 import { FakeChannels } from "./channels.ts"
 import { FakeFolders } from "./folders.ts"
+import { spansOf } from "../stickers.ts"
 import { FakeStickers } from "./stickers.ts"
 import { FakeStatusRules } from "./statusRules.ts"
 import { FakeAgents } from "./agents.ts"
@@ -1625,7 +1627,10 @@ export class FakeDb {
     const edited = this.replace({
       ...m,
       body,
-      stickers: this.stickers.resolve(body, spans),
+      stickers: this.stickers.resolve(
+        body,
+        spans ?? keepStickers({ body: m.body, stickers: spansOf(m.stickers) }, body),
+      ),
       editedAt: this.now(),
     })
     this.republishReplies(m.id)

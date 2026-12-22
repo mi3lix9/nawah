@@ -10,7 +10,6 @@ import { BotId, ChannelId, ConversationId, GroupId, MemberId, MessageId, TurnId 
 import { InboxItem } from "./inbox.ts"
 import { Message } from "./message.ts"
 import { CustomStatus, LastSeen, Person, Presence } from "./person.ts"
-import { StickerLibrary } from "./sticker.ts"
 import { Story, StoryId, StoryOwner, StorySettings } from "./story.ts"
 
 /**
@@ -84,8 +83,6 @@ export const LiveEvent = Schema.Union([
   Schema.TaggedStruct("InboxCreated", { item: InboxItem }),
   /** My folders or pins changed (sent to my own sessions), whole. */
   Schema.TaggedStruct("FoldersChanged", { state: FolderState }),
-  /** My Stickers tab changed (sent to my own sessions; a Group pack's change to the Group's members), whole. */
-  Schema.TaggedStruct("StickersChanged", { library: StickerLibrary }),
   /** My status rules, places or the active rule changed (sent to my own sessions), whole. */
   Schema.TaggedStruct("StatusRulesChanged", { state: StatusRulesState }),
   /** One of my Bots' automations changed or ran (sent to the Bot's owner). */

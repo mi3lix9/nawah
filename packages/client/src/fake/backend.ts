@@ -80,6 +80,13 @@ export const fakeHandlers = (db: FakeDb) =>
       "home.list": () => run(() => db.homeRows()),
       "folders.get": () => run(() => db.folders.state),
       "stickers.library": () => run(() => db.stickers.library),
+      "stickers.changes": () =>
+        Stream.callback<"changed">((queue) =>
+          Effect.acquireRelease(
+            Effect.sync(() => db.stickers.listen(() => Queue.offerUnsafe(queue, "changed"))),
+            (off) => Effect.sync(off),
+          ),
+        ),
       "stickers.pack": ({ id }) => run(() => db.stickers.pack(id)),
       "stickers.createPack": ({ name, share, groupId }) => run(() => db.stickers.createPack(name, share, groupId)),
       "stickers.updatePack": ({ id, name, share }) => run(() => db.stickers.updatePack(id, name, share)),
@@ -435,6 +442,9 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
           Stream.make({ _tag: "Connected" } as const),
           client("events.subscribe", undefined).pipe(
             Stream.map((event) => ({ _tag: "Event", event }) as const),
+            Stream.merge(
+              client("stickers.changes", undefined).pipe(Stream.map(() => ({ _tag: "StickersChanged" }) as const)),
+            ),
             Stream.orDie,
           ),
         ),

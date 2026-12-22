@@ -2,16 +2,19 @@
 // suggestions, search, and what a library holds. Pure, no DOM.
 import {
   EMPTY_STICKER_LIBRARY,
+  emojiIn,
   isStickerOnly,
   MAX_MESSAGE_STICKERS,
   type Message,
   type MessageSticker,
   type Reaction,
   type Sticker,
+  StickerEmoji,
   type StickerLibrary,
   type StickerPack,
   type StickerSpan,
 } from "@nawah/contracts"
+import { Schema } from "effect"
 import { highlightMarkdown } from "./markdown.ts"
 import type { Store } from "./store.ts"
 
@@ -45,12 +48,6 @@ export const isSavedSticker = (lib: StickerLibrary, stickerId: string) => lib.sa
 /** Copies the sticker is already in: a copy keeps its file, so the same file in the pack means "already there". */
 export const packHasSticker = (pack: StickerPack, sticker: Sticker) =>
   pack.stickers.some((s) => s.id === sticker.id || s.mediaId === sticker.mediaId)
-
-/** The stickers `after` has and `before` doesn't, in packs I can edit: what an Undo of "Add to my pack" removes. */
-export const addedStickers = (before: StickerLibrary, after: StickerLibrary): ReadonlyArray<Sticker> => {
-  const had = new Set(editablePacks(before).flatMap((p) => p.stickers.map((s) => s.id as string)))
-  return editablePacks(after).flatMap((p) => p.stickers.filter((s) => !had.has(s.id)))
-}
 
 /** Swaps one pack in the library (an edit's answer), or adds it: a Group's by Group name, mine at the end. */
 export const upsertPack = (lib: StickerLibrary, pack: StickerPack): StickerLibrary => {
@@ -87,6 +84,44 @@ export const dropSticker = (lib: StickerLibrary, stickerId: string): StickerLibr
   return { ...lib, packs: lib.packs.map(without), groupPacks: lib.groupPacks.map(without) }
 }
 
+/**
+ * Keeps something loaded up to date: each `ask` loads it again, one load at a time, so an older answer never lands on a
+ * newer one. Asks while one is under way make one more load after it, and so does a local change (`current` moved): the
+ * answer may be from before it.
+ */
+export const refresher = <A>(o: {
+  readonly load: () => Promise<A>
+  readonly current: () => unknown
+  readonly apply: (a: A) => void
+}): (() => void) => {
+  let running = false
+  let again = false
+  const ask = () => {
+    if (running) {
+      again = true
+      return
+    }
+    running = true
+    const before = o.current()
+    o.load()
+      .then(
+        (a) => {
+          if (o.current() === before) o.apply(a)
+          else again = true
+        },
+        // Offline, say: a reconnect loads everything.
+        () => {},
+      )
+      .then(() => {
+        running = false
+        if (!again) return
+        again = false
+        ask()
+      })
+  }
+  return ask
+}
+
 // ---- `:name:` in a draft ----------------------------------------------------------------------
 
 /**
@@ -97,9 +132,10 @@ export type StickerPicks = Readonly<Record<string, Sticker>>
 
 const NAME = /[a-z0-9_]{2,32}/y
 
-/** The first sticker of each name: the picked ones, then my packs', my Groups', saved. */
+/** The first sticker of each name: the picked ones (as my library has them now), then my packs', my Groups', saved. */
 const byName = (picks: StickerPicks, lib: StickerLibrary): ReadonlyMap<string, Sticker> => {
-  const out = new Map(Object.entries(picks))
+  const mine = new Map(libraryStickers(lib).map((s) => [s.id as string, s]))
+  const out = new Map(Object.entries(picks).map(([name, s]) => [name, mine.get(s.id) ?? s]))
   for (const s of libraryStickers(lib)) if (!out.has(s.name)) out.set(s.name, s)
   return out
 }
@@ -163,6 +199,23 @@ export const resolveStickers = (draft: string, picks: StickerPicks, lib: Sticker
     from = tok.end
   }
   return { body: body + text.slice(from), stickers }
+}
+
+/** A body whose stickers were edited since: each `fresh` one takes its new emoji, and the spans move along. */
+export const refitStickers = (b: StickerBody, fresh: ReadonlyArray<Sticker>): StickerBody => {
+  const now = new Map(fresh.map((s) => [s.id as string, s]))
+  let body = ""
+  let from = 0
+  const stickers = b.stickers.map((s) => {
+    const sticker = now.get(s.sticker.id)
+    const emoji = sticker ? sticker.tags[0]! : b.body.slice(s.start, s.end)
+    body += b.body.slice(from, s.start)
+    const start = body.length
+    body += emoji
+    from = s.end
+    return { sticker: sticker ?? s.sticker, start, end: body.length }
+  })
+  return { body: body + b.body.slice(from), stickers }
 }
 
 /** One sticker sent big: its fallback emoji, covered whole. */
@@ -300,9 +353,16 @@ export const reactionKey = (r: Pick<Reaction, "emoji" | "sticker">): string => r
 
 // ---- links ------------------------------------------------------------------------------------
 
-/** A pack's link in a message, if there is one: `https://<server>/stickers/sp_…`. */
-export const packLinkIn = (body: string): string | null =>
-  /https?:\/\/[^\s/]+\/stickers\/(sp_[0-9a-f-]{36})(?![0-9a-f-])/.exec(body)?.[1] ?? null
+/**
+ * The pack a message links to (`https://<server>/stickers/sp_…`), if any. With `servers` (origins), only a link to one
+ * of them: another Nawah server's packs aren't here to show.
+ */
+export const packLinkIn = (body: string, servers: ReadonlyArray<string> | null = null): string | null => {
+  const hosts = servers?.map((s) => s.replace(/^https?:\/\//i, "").toLowerCase())
+  for (const m of body.matchAll(/https?:\/\/([^\s/]+)\/stickers\/(sp_[0-9a-f-]{36})(?![0-9a-f-])/gi))
+    if (!hosts || hosts.includes(m[1]!.toLowerCase())) return m[2]!
+  return null
+}
 
 // ---- making one -------------------------------------------------------------------------------
 
@@ -320,8 +380,7 @@ export const stickerNameFrom = (fileName: string): string => {
 
 /** The emoji in a file's name ("😂.webp", as packs are often saved), or null. */
 export const emojiFrom = (fileName: string): string | null =>
-  /\p{Extended_Pictographic}(?:\uFE0F|[\u{1F3FB}-\u{1F3FF}]|\u200D\p{Extended_Pictographic})*/u.exec(fileName)?.[0] ??
-  null
+  emojiIn(fileName).find((e) => Schema.is(StickerEmoji)(e.emoji))?.emoji ?? null
 
 /** What typing in the name field keeps: lower case, "_" for a space, nothing `:name:` can't hold. */
 export const stickerNameInput = (raw: string): string =>

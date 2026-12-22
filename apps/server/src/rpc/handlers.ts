@@ -19,7 +19,7 @@ import { LinkPreviews } from "../links/LinkPreviews.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { PinService } from "../messages/PinService.ts"
 import { ThreadService } from "../messages/ThreadService.ts"
-import { asMember, asPerson } from "../util.ts"
+import { asMember } from "../util.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
 import { BlocksService } from "../people/BlocksService.ts"
 import { ContactsService } from "../people/ContactsService.ts"
@@ -118,6 +118,7 @@ export const handlers = Effect.gen(function* () {
     "folders.reorderPins": ({ folderId, chats }) => folders.reorderPins(me, folderId, chats),
     "chats.mute": ({ chat, until }) => folders.mute(me, chat, until),
     "stickers.library": () => stickers.library(me),
+    "stickers.changes": () => stickers.changes(me),
     "stickers.pack": ({ id }) => stickers.pack(me, id),
     "stickers.createPack": ({ name, share, groupId }) => stickers.createPack(me, name, share, groupId),
     "stickers.updatePack": ({ id, name, share }) => stickers.updatePack(me, id, name, share),
@@ -174,7 +175,8 @@ export const handlers = Effect.gen(function* () {
     "feed.setPrefs": ({ prefs }) => channels.setFeedPrefs(me, prefs),
 
     "groups.create": ({ name, firstRoomName, memberIds }) => groups.create(me, name, firstRoomName, memberIds),
-    "groups.update": ({ groupId, name }) => groups.update(me, groupId, name),
+    "groups.update": ({ groupId, name }) =>
+      groups.update(me, groupId, name).pipe(Effect.tap(() => stickers.groupRenamed(groupId))),
     "groups.setPhoto": ({ groupId, photo }) => groups.setPhoto(me, groupId, photo),
     "groups.photo": ({ groupId }) => groups.photo(me, groupId),
     "groups.systemMessages": ({ groupId }) => notices.settings(me, groupId),
@@ -195,24 +197,28 @@ export const handlers = Effect.gen(function* () {
       groups.createInvite(me, groupId, expiresInMs, maxUses),
     "groups.previewInvite": ({ code }) => groups.previewInvite(code),
     // Joining and leaving move the Group's sticker packs in and out of a person's Stickers tab.
-    "groups.join": ({ code }) => groups.join(me, code).pipe(Effect.tap(() => stickers.refresh([me]))),
+    "groups.join": ({ code }) => groups.join(me, code).pipe(Effect.tap((group) => stickers.memberMoved(group.id, me))),
     "groups.addBot": ({ groupId, botId }) => groups.addBot(me, groupId, botId),
     "groups.removeMember": ({ groupId, memberId }) =>
-      groups.removeMember(me, groupId, memberId).pipe(Effect.tap(() => stickers.refresh([asPerson(memberId)]))),
-    "groups.leave": ({ groupId }) => groups.leave(me, groupId).pipe(Effect.tap(() => stickers.refresh([me]))),
+      groups.removeMember(me, groupId, memberId).pipe(Effect.tap(() => stickers.memberMoved(groupId, memberId))),
+    "groups.leave": ({ groupId }) =>
+      groups.leave(me, groupId).pipe(Effect.tap(() => stickers.memberMoved(groupId, me))),
     "groups.ban": ({ groupId, memberId, reason }) =>
-      bans.ban(me, groupId, memberId, reason).pipe(Effect.tap(() => stickers.refresh([asPerson(memberId)]))),
+      bans.ban(me, groupId, memberId, reason).pipe(Effect.tap(() => stickers.memberMoved(groupId, memberId))),
     "groups.unban": ({ groupId, memberId }) => bans.unban(me, groupId, memberId),
     "groups.bans": ({ groupId, before, limit }) => bans.list(me, groupId, before, limit),
-    "groups.transferOwnership": ({ groupId, personId }) => roles.transferOwnership(me, groupId, personId),
+    "groups.transferOwnership": ({ groupId, personId }) =>
+      stickers.editorsChange({ groupId }, roles.transferOwnership(me, groupId, personId)),
 
     "roles.list": ({ groupId }) => roles.list(me, groupId),
     "roles.create": ({ groupId, ...fields }) => roles.create(me, groupId, fields),
-    "roles.update": ({ roleId, ...patch }) => roles.update(me, roleId, patch),
-    "roles.delete": ({ roleId }) => roles.remove(me, roleId),
+    "roles.update": ({ roleId, ...patch }) => stickers.editorsChange({ roleId }, roles.update(me, roleId, patch)),
+    "roles.delete": ({ roleId }) => stickers.editorsChange({ roleId }, roles.remove(me, roleId)),
     "roles.move": ({ roleId, position }) => roles.move(me, roleId, position),
-    "roles.assign": ({ groupId, memberId, roleId }) => roles.assign(me, groupId, memberId, roleId, true),
-    "roles.unassign": ({ groupId, memberId, roleId }) => roles.assign(me, groupId, memberId, roleId, false),
+    "roles.assign": ({ groupId, memberId, roleId }) =>
+      stickers.editorsChange({ groupId }, roles.assign(me, groupId, memberId, roleId, true)),
+    "roles.unassign": ({ groupId, memberId, roleId }) =>
+      stickers.editorsChange({ groupId }, roles.assign(me, groupId, memberId, roleId, false)),
     "overwrites.get": ({ scope }) => overwrites.get(me, scope),
     "overwrites.set": ({ scope, target, allow, deny }) => overwrites.set(me, scope, target, allow, deny),
 

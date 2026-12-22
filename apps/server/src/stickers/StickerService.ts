@@ -12,9 +12,11 @@ import {
   type MediaId,
   NotFound,
   type PersonId,
+  type RoleId,
   type Sticker,
   STICKER_SOUND_TYPES,
   STICKER_TYPES,
+  type StickerCopies,
   type StickerDraft,
   type StickerId,
   type StickerLibrary,
@@ -22,9 +24,8 @@ import {
   type StickerPackId,
   type StickerPackShare,
 } from "@nawah/contracts"
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Option, PubSub, Queue, Stream } from "effect"
 import { SqlClient } from "effect/sql"
-import { LiveEvents } from "../events/LiveEvents.ts"
 import { MediaStore } from "../media/MediaStore.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asPerson, dedupe, newId, now } from "../util.ts"
@@ -52,8 +53,13 @@ const PACK_COLUMNS = "p.id, p.name, p.owner_id, p.group_id, p.share, p.created_a
 /** The bits that let a member edit a Group's packs. */
 const EDIT_BITS = (bitOf("Administrator") | bitOf("ManageStickers")).toString()
 
-/** People told in one go: their libraries are loaded together. */
-const PUBLISH_CHUNK = 100
+/** A shared pack's people hear once it has been quiet this long, so a multi-file upload is one change to them… */
+const QUIET = "2 seconds"
+/** …and after this many rounds of that at the latest. */
+const MAX_ROUNDS = 5
+/** They ask for their libraries when told, so a large Group is told this many at a time, with a pause between. */
+const TELL_CHUNK = 100
+const TELL_PAUSE = "100 millis"
 
 const packFull = new Invalid({ message: `A pack holds at most ${MAX_PACK_STICKERS} stickers` })
 const tooManyPacks = new Invalid({ message: `You can have at most ${MAX_PACKS} packs` })
@@ -100,22 +106,30 @@ export class StickerService extends Context.Service<
       packId: StickerPackId,
       ids: ReadonlyArray<StickerId>,
     ): Effect.Effect<StickerPack, NotFound | Forbidden | Invalid>
-    /** All packs get the copy, or none. */
+    /** All packs get the copy, or none. `created`: the copies, in no order. */
     copy(
       me: PersonId,
       stickerId: StickerId,
       packIds: ReadonlyArray<StickerPackId>,
-    ): Effect.Effect<StickerLibrary, NotFound | Forbidden | Invalid>
+    ): Effect.Effect<StickerCopies, NotFound | Forbidden | Invalid>
     save(me: PersonId, stickerId: StickerId, saved: boolean): Effect.Effect<StickerLibrary, Forbidden | Invalid>
-    /** Pushes `StickersChanged` to these people: their Groups changed. */
-    refresh(people: ReadonlyArray<PersonId>): Effect.Effect<void>
+    /** `stickers.changes`: an element each time my library may have changed. */
+    changes(me: PersonId): Stream.Stream<"changed">
+    /** The person joined or left the Group: they are told, if it has packs. */
+    memberMoved(groupId: GroupId, member: string): Effect.Effect<void>
+    /** The Group's name changed, which its packs show: everyone who has one of them is told. */
+    groupRenamed(groupId: GroupId): Effect.Effect<void>
+    /** Runs a change of the Group's roles or owner, then tells the members who may now edit its packs, or no longer may. */
+    editorsChange<A, E, R>(
+      of: { readonly groupId: GroupId } | { readonly roleId: RoleId },
+      change: Effect.Effect<A, E, R>,
+    ): Effect.Effect<A, E, R>
   }
 >()("@nawah/server/stickers/StickerService") {
   static readonly layer = Layer.effect(
     StickerService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      const events = yield* LiveEvents
       const permissions = yield* GroupPermissions
       const store = yield* MediaStore
 
@@ -160,82 +174,158 @@ export class StickerService extends Context.Service<
         return out
       })
 
-      /** The packs of these people's own lists, in order. A Group pack is left out while its reader is in the Group. */
-      const ownList = (people: ReadonlyArray<string>) => sql<{
-        personId: string
-        packId: string
-        ownerId: string | null
-      }>`
-        SELECT l.person_id, l.pack_id, p.owner_id FROM sticker_library l JOIN sticker_packs p ON p.id = l.pack_id
-        WHERE ${sql.in("l.person_id", people)} AND ${packLive(sql)} AND NOT EXISTS (
+      /** The packs of my own list, in order. A Group pack is left out while I am in the Group. */
+      const ownList = (me: PersonId) => sql<{ packId: string; ownerId: string | null }>`
+        SELECT l.pack_id, p.owner_id FROM sticker_library l JOIN sticker_packs p ON p.id = l.pack_id
+        WHERE l.person_id = ${me} AND ${packLive(sql)} AND NOT EXISTS (
           SELECT 1 FROM group_members gm WHERE gm.group_id = p.group_id AND gm.member_id = l.person_id)
         ORDER BY l.position, l.pack_id`
 
-      /** The libraries of several people, in a fixed number of queries. */
-      const libraries = Effect.fnUntraced(function* (people: ReadonlyArray<PersonId>) {
-        const mine = yield* ownList(people)
-        // `can_edit` is `GroupPermissions.forGroup` having ManageStickers, for many members at once.
-        const group = yield* sql<{ personId: string; packId: string; canEdit: boolean }>`
-          SELECT gm.member_id AS person_id, p.id AS pack_id, (g.owner_id = gm.member_id OR EXISTS (
-            SELECT 1 FROM group_roles r
-            WHERE r.group_id = g.id AND (r.permissions & ${EDIT_BITS}::bigint) <> 0 AND (r.everyone OR EXISTS (
-              SELECT 1 FROM group_member_roles mr WHERE mr.role_id = r.id AND mr.member_id = gm.member_id)))) AS can_edit
+      /** Member `gm` of Group `g` has ManageStickers there: `GroupPermissions.forGroup` in SQL. */
+      const mayEdit = sql`(g.owner_id = gm.member_id OR EXISTS (
+        SELECT 1 FROM group_roles r
+        WHERE r.group_id = g.id AND (r.permissions & ${EDIT_BITS}::bigint) <> 0 AND (r.everyone OR EXISTS (
+          SELECT 1 FROM group_member_roles mr WHERE mr.role_id = r.id AND mr.member_id = gm.member_id))))`
+
+      const library = Effect.fn("StickerService.library")(function* (me: PersonId) {
+        const mine = yield* ownList(me)
+        const group = yield* sql<{ packId: string; canEdit: boolean }>`
+          SELECT p.id AS pack_id, ${mayEdit} AS can_edit
           FROM group_members gm JOIN groups g ON g.id = gm.group_id JOIN sticker_packs p ON p.group_id = g.id
-          WHERE ${sql.in("gm.member_id", people)} AND ${packLive(sql)}
+          WHERE gm.member_id = ${me} AND ${packLive(sql)}
           ORDER BY g.name, g.id, p.created_at, p.id`
-        const saved = yield* sql<{ personId: string; stickerId: string }>`
-          SELECT person_id, sticker_id FROM saved_stickers WHERE ${sql.in("person_id", people)} ORDER BY seq DESC`
+        const saved = yield* sql<{ stickerId: string }>`
+          SELECT sticker_id FROM saved_stickers WHERE person_id = ${me} ORDER BY seq DESC`
         const packs = yield* loadPacks([...mine, ...group].map((r) => r.packId))
         const stickers = yield* loadStickers(
           sql,
-          saved.map((s) => s.stickerId),
+          saved.map((r) => r.stickerId),
         )
-        const lists = new Map(
-          people.map((p) => [
-            p as string,
-            { packs: [] as Array<StickerPack>, groupPacks: [] as Array<StickerPack>, saved: [] as Array<Sticker> },
-          ]),
-        )
-        for (const r of mine) {
-          const pack = packs.get(r.packId)
-          if (pack) lists.get(r.personId)!.packs.push({ ...pack, canEdit: r.ownerId === r.personId })
+        const pick = (packId: string, canEdit: boolean): ReadonlyArray<StickerPack> => {
+          const pack = packs.get(packId)
+          return pack ? [{ ...pack, canEdit }] : []
         }
-        for (const r of group) {
-          const pack = packs.get(r.packId)
-          if (pack) lists.get(r.personId)!.groupPacks.push({ ...pack, canEdit: r.canEdit })
-        }
-        for (const r of saved) lists.get(r.personId)!.saved.push(stickers.get(r.stickerId)!)
-        return lists as ReadonlyMap<string, StickerLibrary>
-      })
-
-      const library = Effect.fn("StickerService.library")(function* (me: PersonId) {
-        return (yield* libraries([me])).get(me)!
+        return {
+          packs: mine.flatMap((r) => pick(r.packId, r.ownerId === me)),
+          groupPacks: group.flatMap((r) => pick(r.packId, r.canEdit)),
+          saved: saved.map((r) => stickers.get(r.stickerId)!),
+        } satisfies StickerLibrary
       }, Effect.orDie)
 
-      const refresh = Effect.fn("StickerService.refresh")(function* (people: ReadonlyArray<PersonId>) {
-        const all = dedupe(people).filter((p) => p.startsWith("p_"))
-        for (let i = 0; i < all.length; i += PUBLISH_CHUNK)
-          for (const [person, mine] of yield* libraries(all.slice(i, i + PUBLISH_CHUNK)))
-            yield* events.publish([asPerson(person)], { _tag: "StickersChanged", library: mine })
+      // ---- telling people --------------------------------------------------------------------------------
+
+      // Who to tell, and nothing else: each app then asks for its own library.
+      const signals = yield* PubSub.sliding<ReadonlySet<string>>(4096)
+      const signal = (people: ReadonlyArray<string>) =>
+        people.length === 0 ? Effect.void : Effect.asVoid(PubSub.publish(signals, new Set(people)))
+
+      const changes = (me: PersonId) =>
+        Stream.fromPubSub(signals).pipe(
+          Stream.filter((people) => people.has(me)),
+          Stream.map(() => "changed" as const),
+          // A session that reads slowly needs only the last one.
+          Stream.buffer({ capacity: 1, strategy: "sliding" }),
+        )
+
+      /** Changed packs → who changed them (and was told at once); null when it was several people. */
+      const changedPacks = new Map<string, PersonId | null>()
+      /** Told with the next round, though they no longer have the pack. */
+      const alsoTell = new Set<string>()
+      const wake = yield* Queue.sliding<void>(1)
+
+      /** Everyone who has the packs in their Stickers tab: the owner or Group, and whoever added them. */
+      const audience = (packIds: ReadonlyArray<string>) =>
+        packIds.length === 0
+          ? Effect.succeed([])
+          : sql<{ packId: string; personId: string }>`
+              SELECT pack_id, person_id FROM sticker_library WHERE ${sql.in("pack_id", packIds)}
+              UNION
+              SELECT p.id, gm.member_id FROM sticker_packs p JOIN group_members gm ON gm.group_id = p.group_id
+              WHERE ${sql.in("p.id", packIds)} AND gm.member_id LIKE 'p\\_%'`
+
+      yield* Effect.gen(function* () {
+        yield* Queue.take(wake)
+        for (let i = 0; i < MAX_ROUNDS; i++) {
+          yield* Effect.sleep(QUIET)
+          if (Option.isNone(yield* Queue.poll(wake))) break
+        }
+        const packs = new Map(changedPacks)
+        const people = new Set(alsoTell)
+        changedPacks.clear()
+        alsoTell.clear()
+        for (const r of yield* audience([...packs.keys()]))
+          if (packs.get(r.packId) !== r.personId) people.add(r.personId)
+        const all = [...people]
+        for (let i = 0; i < all.length; i += TELL_CHUNK) {
+          if (i > 0) yield* Effect.sleep(TELL_PAUSE)
+          yield* signal(all.slice(i, i + TELL_CHUNK))
+        }
+      }).pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Telling people about sticker packs failed", cause)),
+        Effect.forever,
+        Effect.forkScoped,
+      )
+
+      /** I changed these packs: my sessions hear at once, everyone else who has them (and `more`) soon. */
+      const tell = Effect.fnUntraced(function* (
+        me: PersonId | null,
+        packIds: ReadonlyArray<string>,
+        more: ReadonlyArray<string> = [],
+      ) {
+        if (me !== null) yield* signal([me])
+        for (const id of packIds) changedPacks.set(id, !changedPacks.has(id) || changedPacks.get(id) === me ? me : null)
+        for (const p of more) if (p !== me) alsoTell.add(p)
+        yield* Queue.offer(wake, undefined)
+      })
+
+      /** Tells my sessions, and answers my library. */
+      const refreshMe = (me: PersonId) => Effect.andThen(signal([me]), library(me))
+
+      const livePacks = (groupId: string) =>
+        sql<{ id: string }>`SELECT p.id FROM sticker_packs p WHERE p.group_id = ${groupId} AND ${packLive(sql)}`
+
+      const memberMoved = Effect.fn("StickerService.memberMoved")(function* (groupId: GroupId, member: string) {
+        if (member.startsWith("p_") && (yield* livePacks(groupId)).length > 0) yield* signal([member])
       }, Effect.orDie)
 
-      /** Tells my sessions, and answers what they were told. */
-      const refreshMe = (me: PersonId) =>
-        library(me).pipe(Effect.tap((mine) => events.publish([me], { _tag: "StickersChanged", library: mine })))
+      const groupRenamed = Effect.fn("StickerService.groupRenamed")(function* (groupId: GroupId) {
+        const packs = yield* livePacks(groupId)
+        if (packs.length > 0)
+          yield* tell(
+            null,
+            packs.map((p) => p.id),
+          )
+      }, Effect.orDie)
 
-      /** Everyone who has the pack in their Stickers tab: its owner or Group, and whoever added it. */
-      const audience = Effect.fnUntraced(function* (packIds: ReadonlyArray<string>) {
-        const rows = yield* sql<{ personId: string }>`
-          SELECT person_id FROM sticker_library WHERE ${sql.in("pack_id", packIds)}
-          UNION
-          SELECT gm.member_id FROM sticker_packs p JOIN group_members gm ON gm.group_id = p.group_id
-          WHERE ${sql.in("p.id", packIds)} AND gm.member_id LIKE 'p\\_%'`
-        return rows.map((r) => asPerson(r.personId))
-      })
+      const editors = (groupId: string) =>
+        sql<{ memberId: string }>`
+          SELECT gm.member_id FROM group_members gm JOIN groups g ON g.id = gm.group_id
+          WHERE g.id = ${groupId} AND gm.member_id LIKE 'p\\_%' AND ${mayEdit}
+            AND EXISTS (SELECT 1 FROM sticker_packs p WHERE p.group_id = g.id AND ${packLive(sql)})`.pipe(
+          Effect.map((rows) => new Set(rows.map((r) => r.memberId))),
+          Effect.orDie,
+        )
 
-      const tell = Effect.fnUntraced(function* (packIds: ReadonlyArray<string>) {
-        yield* refresh(yield* audience(packIds).pipe(Effect.orDie))
-      })
+      const editorsChange = <A, E, R>(
+        of: { readonly groupId: GroupId } | { readonly roleId: RoleId },
+        change: Effect.Effect<A, E, R>,
+      ): Effect.Effect<A, E, R> =>
+        Effect.gen(function* () {
+          const groupId =
+            "groupId" in of
+              ? of.groupId
+              : (yield* sql<{ groupId: string }>`SELECT group_id FROM group_roles WHERE id = ${of.roleId}`.pipe(
+                  Effect.orDie,
+                ))[0]?.groupId
+          // No such role: the change says so.
+          if (groupId === undefined) return yield* change
+          const before = yield* editors(groupId)
+          const done = yield* change
+          const after = yield* editors(groupId)
+          const moved = [...before].filter((p) => !after.has(p)).concat([...after].filter((p) => !before.has(p)))
+          if (moved.length > 0) yield* tell(null, [], moved)
+          return done
+        })
 
       // ---- who may edit ----------------------------------------------------------------------------------
 
@@ -385,7 +475,7 @@ export class StickerService extends Context.Service<
             if (groupId === null) yield* listPack(me, id)
           }),
         )
-        yield* tell([id])
+        yield* tell(me, [id])
         return yield* editedPack(id)
       })
 
@@ -398,7 +488,7 @@ export class StickerService extends Context.Service<
         const people = yield* transact(
           Effect.gen(function* () {
             const was = yield* lockEditable(me, id)
-            const before = yield* audience([id])
+            const before = (yield* audience([id])).map((r) => r.personId)
             yield* sql`UPDATE sticker_packs SET name = ${name}, share = ${share} WHERE id = ${id}`
             // "Private": only its owner or Group uses the whole pack.
             if (share === "private")
@@ -406,7 +496,7 @@ export class StickerService extends Context.Service<
             return before
           }),
         )
-        yield* refresh(people)
+        yield* tell(me, [id], share === "private" ? people : [])
         return yield* editedPack(id)
       })
 
@@ -414,13 +504,13 @@ export class StickerService extends Context.Service<
         const people = yield* transact(
           Effect.gen(function* () {
             yield* lockEditable(me, id)
-            const before = yield* audience([id])
+            const before = (yield* audience([id])).map((r) => r.personId)
             yield* sql`UPDATE sticker_packs SET deleted_at = ${yield* now} WHERE id = ${id}`
             yield* sql`DELETE FROM sticker_library WHERE pack_id = ${id}`
             return before
           }),
         )
-        yield* refresh(people)
+        yield* tell(me, [], people)
       })
 
       const addPack = Effect.fn("StickerService.addPack")(function* (me: PersonId, id: StickerPackId, added: boolean) {
@@ -460,7 +550,7 @@ export class StickerService extends Context.Service<
         yield* transact(
           Effect.gen(function* () {
             yield* lockPerson(me)
-            const mine = (yield* ownList([me])).map((r) => r.packId)
+            const mine = (yield* ownList(me)).map((r) => r.packId)
             if (!sameSet(ids, mine)) return yield* new Invalid({ message: "List every pack exactly once" })
             yield* sql`
               UPDATE sticker_library l SET position = o.n::int
@@ -495,7 +585,7 @@ export class StickerService extends Context.Service<
             }),
           ),
         )
-        yield* tell([packId])
+        yield* tell(me, [packId])
         return sticker
       })
 
@@ -521,7 +611,7 @@ export class StickerService extends Context.Service<
             })
           }),
         )
-        yield* tell([sticker.packId])
+        yield* tell(me, [sticker.packId])
         return sticker
       })
 
@@ -531,7 +621,7 @@ export class StickerService extends Context.Service<
             Effect.tap(() => Effect.flatMap(now, (t) => sql`UPDATE stickers SET deleted_at = ${t} WHERE id = ${id}`)),
           ),
         )
-        yield* tell([packId])
+        yield* tell(me, [packId])
       })
 
       const reorder = Effect.fn("StickerService.reorder")(function* (
@@ -556,7 +646,7 @@ export class StickerService extends Context.Service<
               FROM unnest(${ids}::text[]) WITH ORDINALITY AS o (id, n) WHERE s.id = o.id`
           }),
         )
-        yield* tell([packId])
+        yield* tell(me, [packId])
         return yield* editedPack(packId)
       })
 
@@ -569,11 +659,11 @@ export class StickerService extends Context.Service<
         if (!source) return yield* NOT_VISIBLE
         // In id order, so two copies into the same packs never wait on each other.
         const targets = dedupe(packIds).sort()
-        yield* transact(
-          Effect.forEach(targets, (id) => Effect.andThen(lockEditable(me, id), append(id, source)), { discard: true }),
+        const created = yield* transact(
+          Effect.forEach(targets, (id) => Effect.andThen(lockEditable(me, id), append(id, source))),
         )
-        yield* tell(targets)
-        return yield* library(me)
+        yield* tell(me, targets)
+        return { library: yield* library(me), created: created.map((c) => c.id) }
       })
 
       const save = Effect.fn("StickerService.save")(function* (me: PersonId, stickerId: StickerId, saved: boolean) {
@@ -610,7 +700,10 @@ export class StickerService extends Context.Service<
         reorder,
         copy,
         save,
-        refresh,
+        changes,
+        memberMoved,
+        groupRenamed,
+        editorsChange,
       })
     }),
   )
