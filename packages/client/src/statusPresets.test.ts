@@ -7,13 +7,23 @@ import {
   zonedInstant,
 } from "@nawah/contracts"
 import { Schema } from "effect"
-import { defaultWorkDays, deviceRegion, orderWithNew, PRESET_TEXT_EN, STATUS_PRESETS } from "./statusPresets.ts"
+import { rulePlaceIds } from "./statusRules.ts"
+import {
+  defaultWorkDays,
+  deviceRegion,
+  NO_PLACE,
+  orderWithNew,
+  PRESET_TEXT_EN,
+  sharedDays,
+  STATUS_PRESETS,
+  withDays,
+} from "./statusPresets.ts"
 
 const text = (k: keyof typeof PRESET_TEXT_EN) => PRESET_TEXT_EN[k]
 const places = { office: "pl_o" as PlaceId, home: "pl_h" as PlaceId, gym: "pl_g" as PlaceId, campus: "pl_c" as PlaceId }
 
 describe("status presets", () => {
-  it("every preset builds a valid group for both work weeks, with and without places", () => {
+  it("every template builds a valid group for both work weeks, with and without places", () => {
     for (const workDays of [
       [0, 1, 2, 3, 4],
       [1, 2, 3, 4, 5],
@@ -21,8 +31,11 @@ describe("status presets", () => {
       for (const p of STATUS_PRESETS) {
         const full = p.build({ workDays, places }, text)
         assert.isTrue(Schema.is(StatusRuleGroupDraft)(full), p.id)
-        if (p.needs.length === 0)
-          assert.isTrue(Schema.is(StatusRuleGroupDraft)(p.build({ workDays, places: {} }, text)), p.id)
+        // Without my places, the rules that need one wait at NO_PLACE; the rest still make a valid group.
+        const bare = p.build({ workDays, places: {} }, text)
+        assert.strictEqual(bare.rules.length, full.rules.length, p.id)
+        const kept = bare.rules.filter((r) => !rulePlaceIds(r).includes(NO_PLACE))
+        if (kept.length > 0) assert.isTrue(Schema.is(StatusRuleGroupDraft)({ ...bare, rules: kept }), p.id)
       }
     }
   })
@@ -53,6 +66,22 @@ describe("status presets", () => {
     assert.strictEqual(name(at(20, 12, 45), true), "Lunch")
     assert.strictEqual(name(at(20, 19), false), "Off work")
     assert.strictEqual(name(at(25, 11), false), "Weekend") // Friday
+  })
+
+  it("one Days row: a rule set's shared days, and moving them moves the weekend too", () => {
+    const g = STATUS_PRESETS.find((p) => p.id === "hybrid")!.build({ workDays: [0, 1, 2, 3, 4], places }, text)
+    assert.deepStrictEqual(sharedDays(g.rules), [0, 1, 2, 3, 4])
+    const moved = withDays(g.rules, [0, 1, 2, 3, 4], [5, 1, 2, 3, 4])
+    assert.deepStrictEqual(sharedDays(moved), [1, 2, 3, 4, 5])
+    const weekend = moved.find((r) => r.name === "Weekend")!
+    assert.deepStrictEqual(weekend.when._tag === "schedule" ? weekend.when.days : null, [0, 6])
+    const onSite = moved.find((r) => r.name === "On site")!
+    assert.deepStrictEqual(onSite.only?.days, [1, 2, 3, 4, 5])
+    const everyDay = withDays(g.rules, [0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5, 6])
+    assert.isUndefined(everyDay.find((r) => r.name === "Weekend"))
+    assert.deepStrictEqual(sharedDays(everyDay), [0, 1, 2, 3, 4, 5, 6])
+    const gym = STATUS_PRESETS.find((p) => p.id === "gym")!.build({ workDays: [0, 1, 2, 3, 4], places }, text)
+    assert.isNull(sharedDays(gym.rules))
   })
 
   it("the work week follows the region, by time zone first", () => {

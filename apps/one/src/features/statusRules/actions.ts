@@ -1,6 +1,6 @@
 // statusRules.* calls. Each answer replaces my rules at once; StatusRulesChanged then keeps every device in step.
 // Failures show as a toast with the server's words.
-import { groupDraft, orderWithNew, type PresetParams, type StatusPreset } from "@nawah/client"
+import { groupDraft, orderWithNew, type PresetRank } from "@nawah/client"
 import type {
   Place,
   PlaceDraft,
@@ -14,7 +14,6 @@ import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
 import { useToast } from "../../ui/index.ts"
 import { setPin } from "./pins.ts"
-import { presetText } from "./words.ts"
 
 export const useStatusRulesActions = () => {
   const session = useSession()
@@ -36,7 +35,7 @@ export const useStatusRulesActions = () => {
     return session.call("statusRules.reorder", { ids: ids as never }).then(apply, fail)
   }
   /** A new group, then moved to its rank so short events sit above long ones. */
-  const addGroup = async (draft: StatusRuleGroupDraft, rank: StatusPreset["rank"]) => {
+  const addGroup = async (draft: StatusRuleGroupDraft, rank: PresetRank) => {
     const before = new Set(rules().groups.map((g) => g.id))
     const s = await saveGroup(null, draft)
     const added = s?.groups.find((g) => !before.has(g.id))
@@ -66,7 +65,6 @@ export const useStatusRulesActions = () => {
         ? session.call("statusRules.deleteGroup", { id: g.id }).then(apply, fail)
         : saveGroup(g.id, { ...groupDraft(g), rules: g.rules.filter((r) => r.id !== ruleId) }),
     addGroup,
-    addPreset: (preset: StatusPreset, params: PresetParams) => addGroup(preset.build(params, presetText), preset.rank),
     pause: (until: number | null) => session.call("statusRules.pause", { until: until as never }).then(apply, fail),
     savePlace: (id: string | null, draft: PlaceDraft): Promise<Place | undefined> =>
       session.call("statusRules.savePlace", { id: id as never, draft }).then((p) => {
