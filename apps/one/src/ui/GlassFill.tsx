@@ -9,10 +9,21 @@ export const GlassFill = ({ radius = 9999, strong = false }: { radius?: number; 
   const dark = useThemeScope().attrs["data-theme"] === "dark"
   return (
     <>
+      {/* The blur is a native view: left to itself it takes every tap meant for the buttons over it. Set on the blur, not
+          on a box around it: that extra layer crashes the Android emulator. */}
       <UI.Blur
         intensity={strong ? 70 : 55}
         tint={dark ? "systemChromeMaterialDark" : "systemChromeMaterialLight"}
-        style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: radius, overflow: "hidden" }}
+        style={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          borderRadius: radius,
+          overflow: "hidden",
+          pointerEvents: "none",
+        }}
       />
       {/* The veil: the page colour over the blur, so the doodles behind read as texture, not noise. */}
       <div

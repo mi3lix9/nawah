@@ -420,7 +420,7 @@ const useSkills = (bots: ReadonlyArray<Who>, open: boolean): ReadonlyArray<Skill
 
 /**
  * The phone app's panel: under the composer, in the keyboard's place, as wide as the screen. Not over the messages as
- * on the web: Android gives a box placed by percentages (`bottom: 100%`, `min(100%, …)`) no size. Back closes it.
+ * on the web, whose panel is placed and sized by percentages Android doesn't resolve. Back closes it.
  */
 const DockedPanel = ({ onClose, children }: { onClose: () => void; children: ReactNode }) => {
   useDismiss(onClose)
@@ -581,7 +581,7 @@ export const Composer = (p: ComposerProps) => {
       aria-expanded={emojiOpen ? "true" : "false"}
       aria-haspopup="dialog"
       onMouseDown={keepFocus}
-      onClick={() => setEmojiOpen((o) => !o)}
+      onClick={() => setEmojiOpen(!emojiOpen)}
     />
   )
   const disabled = body === "" || overLimit(body)
@@ -619,7 +619,7 @@ export const Composer = (p: ComposerProps) => {
       icon={full ? "collapse" : "expand"}
       size={16}
       className="h-9 w-9 shrink-0"
-      onClick={() => setUi((u) => ({ fullEditor: u.fullEditor === draftKey ? null : draftKey }))}
+      onClick={() => setUi({ fullEditor: full ? null : draftKey })}
     />
   )
   const tool = (x: FormatTool) => (

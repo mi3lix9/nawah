@@ -1,5 +1,5 @@
 // Port of apps/web/src/features/conversation/markdown.ts: a body from `parseMarkdown` as elements, same classes.
-import type { Block, Inline } from "@nawah/client"
+import { type Block, type Inline, packLinkIn } from "@nawah/client"
 import type { MessageSticker, Sticker } from "@nawah/contracts"
 import { Link } from "one"
 import type { ReactNode } from "react"
@@ -28,6 +28,13 @@ export const mentionedHandles = (
   mentions: ReadonlyArray<{ readonly memberId: string; readonly start: number; readonly end: number }>,
 ): Map<string, string | null | { readonly room: string; readonly href: string }> =>
   new Map(mentions.map((m) => [body.slice(m.start + 1, m.end).toLowerCase(), m.memberId]))
+
+/** A pack's bare link, short: the card under it says what it is, and the id is 39 letters with nowhere to wrap. */
+const packLabel = (n: Extract<Inline, { type: "link" }>) => {
+  const only = n.children.length === 1 ? n.children[0]! : null
+  const id = only?.type === "text" && only.text === n.href ? packLinkIn(n.href) : null
+  return id ? `${n.href.replace(/^https?:\/\//, "").split("/")[0]}/stickers/…${id.slice(-4)}` : null
+}
 
 const inlines = (list: ReadonlyArray<Inline>, ctx: Ctx): ReactNode =>
   list.map((n, i) => {
@@ -63,7 +70,7 @@ const inlines = (list: ReadonlyArray<Inline>, ctx: Ctx): ReactNode =>
             rel="noopener noreferrer"
             className="underline underline-offset-2"
           >
-            {inlines(n.children, ctx)}
+            {packLabel(n) ?? inlines(n.children, ctx)}
           </Link>
         )
       case "mention": {

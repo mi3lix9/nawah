@@ -179,7 +179,7 @@ export const PackCard = ({ packId }: { packId: string }) => {
     // around it by what it held before the pack arrived.
     <div
       data-pack-card=""
-      className="relative flex w-72 max-w-full items-center gap-3 overflow-hidden rounded-lg px-2"
+      className="relative flex w-72 max-w-full shrink-0 items-center gap-3 overflow-hidden rounded-lg px-2"
       style={{ height: CARD }}
     >
       <span aria-hidden="true" className="absolute inset-0 bg-current opacity-10" />

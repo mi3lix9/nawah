@@ -62,11 +62,12 @@ const Cell = ({ sticker, onPick, hold }: { sticker: Sticker; onPick: () => void;
 
 const Header = ({ section }: { section: Section }) => (
   <p
-    dir="auto"
     className="flex items-center gap-1.5 bg-[var(--bg)] px-3 text-xs font-medium text-[var(--muted)]"
     style={{ height: HEADER }}
   >
-    <span className="truncate">{section.title}</span>
+    <span dir="auto" className="truncate">
+      {section.title}
+    </span>
     {section.pack?.owner._tag === "Group" ? <Icon name="users" size={12} /> : null}
     {section.pack?.stickers.some((s) => s.soundMediaId) ? <Icon name="volume" size={12} /> : null}
   </p>
