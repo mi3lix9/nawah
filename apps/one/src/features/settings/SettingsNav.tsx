@@ -160,6 +160,7 @@ const StatusPicker = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage
 
 const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage | null }) => {
   const auth = useAuth()
+  const noStickers = useSessionState().store.stickers === null
   return (
     // w-full: a native scroll view sizes its content to the content, not to itself.
     <div className="flex w-full flex-col gap-5 px-3 pt-5 pb-8 max-md:px-4 max-md:pt-1">
@@ -199,6 +200,8 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
           {/* Phone: one card per section, like the Status card above it (Telegram's grouped settings). */}
           <ul className="flex flex-col gap-0.5 max-md:gap-0 max-md:divide-y max-md:divide-[var(--rule)] max-md:overflow-hidden max-md:rounded-xl max-md:border max-md:border-[var(--rule)] max-md:bg-[var(--bg)] max-md:shadow-xs">
             {items.map(([p, title, icon, color]) => {
+              // A server from before stickers has no packs to set up.
+              if (p === "stickers" && noStickers) return null
               const on = shown === p || (p === "security" && underSecurity(shown))
               return (
                 <li key={p}>
