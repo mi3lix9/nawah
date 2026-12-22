@@ -18,6 +18,43 @@ Read in `apps/server/src/config/ServerConfig.ts`. Each has a local default.
 | `S3_REGION` | `auto` | The bucket's region |
 | `NAWAH_SERVER_NAME` | unset | This server's name, from `GET /api/info`. The app shows it in its server sheet; unset shows the host |
 
+## 🏢 Owner settings
+
+What you, the person running the server, allow on it. All are optional and read once at start; a server that sets none behaves as before. Empty counts as unset, and a wrong value stops the start and names the setting. The server enforces each one, for people and Bots alike. The full rules are in [the spec](../specs/server-owner/SPEC.md).
+
+A setting of its own wins over what `NAWAH_MODE=workspace` picks, except `NAWAH_CREATE_GROUPS`.
+
+| Variable | Values (default first) | Workspace default | What |
+|---|---|---|---|
+| `NAWAH_MODE` | `open`, `workspace` | | `workspace`: the server is one company with one Group |
+| `NAWAH_HOME_GROUP` | a Group id | | Which Group is the workspace, needed only when the server already has several |
+| `NAWAH_CREATE_GROUPS` | `everyone`, `owner`, `off` | always `off` | Who may make a Group |
+| `NAWAH_CHANNELS` | `on`, `off` | `off` | Channels and the Feed |
+| `NAWAH_STORIES` | `on`, `off` | `off` | Stories |
+| `NAWAH_SIGN_UP` | `open`, `invite`, `closed` | `invite` | Who may make an account |
+| `NAWAH_SETUP_CODE` | any text | | The code that makes its user the server's owner. Unset, the server makes one and logs it |
+| `NAWAH_EMAIL_DOMAINS` | `acme.com,acme.sa` | | Addresses that may sign up without an invite, after a code sent by email. Needs email |
+| `NAWAH_EMAIL_FROM` | an email address | | The sender of codes. Email also needs `RESEND_API_KEY` |
+| `NAWAH_CREATE_BOTS` | `everyone`, `admins`, `off` | | Who may make a Bot. Bots that exist keep running |
+| `NAWAH_BOT_MAX_ACCESS` | `full-access`, `auto`, `auto-accept-edits`, `approval-required` | | The highest permission mode any Bot turn runs in |
+| `NAWAH_CONNECTIONS` | `on`, `off` | | Connections: Bots answering people outside by webhook, email, Telegram or web chat |
+| `NAWAH_SERVER_NAME` | text | | The server's name, also the first name of the workspace's Group |
+| `NAWAH_LOGO_URL` | an https image | | The logo shown before sign-in and in a workspace |
+| `NAWAH_ACCENT` | `#rrggbb` | | The starting accent color. A person's own choice wins |
+| `NAWAH_LANGUAGE` | `system`, `en`, `ar` | | The starting language. A person's own choice wins |
+| `NAWAH_KEEP_MESSAGES_DAYS` | `forever`, or a number of days | | Older messages and their files are deleted for good |
+| `NAWAH_MAX_FILE_MB` | `100`, or 1 to 100 | | The largest upload |
+| `NAWAH_SESSION_DAYS` | `30`, or 1 to 365 | | How long a sign-in lasts |
+
+> ⚠️ **`NAWAH_KEEP_MESSAGES_DAYS` deletes for good, starting as soon as the server starts.** On a server already in use, every message older than the limit goes in the first round. Back up the database first.
+
+### Run it for a company
+
+1. Set `NAWAH_MODE=workspace` and `NAWAH_SERVER_NAME` to the company's name.
+2. Optional: set `RESEND_API_KEY`, `NAWAH_EMAIL_FROM` and `NAWAH_EMAIL_DOMAINS` so colleagues sign up with their work address, and `NAWAH_BOT_MAX_ACCESS=auto-accept-edits` to keep Bots on a short lead.
+3. Start the server and sign up with the setup code (from the log, or your `NAWAH_SETUP_CODE`). You are now the owner, and the workspace's Group exists.
+4. Invite people from the Group. Until you do step 3, nobody else can sign up.
+
 ## 🌐 App and connector settings
 
 | Variable | Where | What |
@@ -67,7 +104,7 @@ bun src/main.ts           # same as `bun run start`; `bun run dev` adds --watch
 | `GET /rpc?ticket=…` (WebSocket) | The client API, `NawahRpcs` |
 | `GET /connector` (WebSocket) | The connector API, `ConnectorRpcs`. Authenticated by the connector token in `Authorization: Bearer` |
 | `POST /api/connectors/claim` | Exchanges a link code for a connector token |
-| `GET /api/info` | `{ "app": "nawah", "name": <NAWAH_SERVER_NAME or null> }`, no auth. The Android and iOS app checks it before it signs in to a server |
+| `GET /api/info` | `{ "app": "nawah", "name": <NAWAH_SERVER_NAME or null>, "rules": …, "needsSetup": … }`, no auth. The Android and iOS app checks it before it signs in to a server |
 | `GET /api/og?path=…`, `GET /api/og/photo?path=…` | The share card (title, description, photo) of a public Channel or an invite link, no auth. The web app's server asks it so shared links unfurl in other apps |
 | `GET /healthz` | Liveness |
 
@@ -113,7 +150,7 @@ railway domain --service one             # the app (apps/one), built from the re
 railway redeploy --service one --from-source  # rebuild it once the server has a domain
 ```
 
-To deploy your own fork, change the repo name in `.railway/railway.ts`. Set `NAWAH_SERVER_NAME` on `server` if you want a name in the app's server sheet.
+To deploy your own fork, change the repo name in `.railway/railway.ts`. Every [owner setting](#-owner-settings) is optional: set the ones you want, such as `NAWAH_SERVER_NAME` or `NAWAH_MODE`, on `server`.
 
 Then open the `one` domain and sign up. Connectors and the Android and iOS app use the `server` domain. Turn on Postgres backups in Railway before you rely on the data.
 

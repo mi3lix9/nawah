@@ -27,12 +27,13 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { OwnerSettingsRef, withinCap } from "../config/ownerSettings.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
 import { asMember, asPerson, dedupe, newId, now } from "../util.ts"
-import { Workspace } from "../workspace/Workspace.ts"
 import { loadBots } from "./rows.ts"
 
 export interface BotRow {
@@ -123,6 +124,7 @@ export class BotService extends Context.Service<
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
       const access = yield* BotAccess
+      const { rules } = yield* OwnerSettingsRef
 
       const load = Effect.fn("BotService.load")(function* (botId: BotId) {
         const [row] = yield* sql<BotRow>`
@@ -157,6 +159,14 @@ export class BotService extends Context.Service<
       }, Effect.orDie)
 
       const create = Effect.fn("BotService.create")(function* (me: PersonId, input: NewBot) {
+        if (!(yield* workspace.mine(me)).canCreateBots)
+          return yield* new Forbidden({
+            message:
+              rules.createBots === "off"
+                ? "New Bots are off on this server"
+                : "Only admins can make Bots on this server",
+          })
+        yield* withinCap(rules, input.runtimeMode)
         // Owner check, and the project's name from T3 itself, live: the client can't invent one.
         const projects = yield* connectors.projects(me, input.connectorId)
         const project = projects.find((p) => p.id === input.t3ProjectId)
@@ -187,7 +197,9 @@ export class BotService extends Context.Service<
       })
 
       const update = Effect.fn("BotService.update")(function* (me: PersonId, botId: BotId, change: BotChange) {
-        yield* requireOwner(me, botId)
+        const bot = yield* requireOwner(me, botId)
+        // A mode from before the cap may be saved again (its turns are capped anyway); a new one must fit.
+        if (change.runtimeMode !== bot.runtimeMode) yield* withinCap(rules, change.runtimeMode)
         yield* sql
           .withTransaction(
             Effect.gen(function* () {

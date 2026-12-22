@@ -21,6 +21,7 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient, type Statement } from "effect/sql"
+import { OwnerSettingsRef, storiesOff } from "../config/ownerSettings.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { type MediaRow, MEDIA_COLUMNS } from "../messages/content.ts"
@@ -56,8 +57,8 @@ export class StoryService extends Context.Service<
     post(me: PersonId, input: PostStory): Effect.Effect<Story, NotFound | Forbidden | Invalid>
     delete(me: PersonId, storyId: StoryId): Effect.Effect<void, NotFound | Forbidden>
     keep(me: PersonId, storyId: StoryId, keep: boolean): Effect.Effect<Story, NotFound | Forbidden>
-    view(me: PersonId, storyId: StoryId): Effect.Effect<void, NotFound>
-    react(me: PersonId, storyId: StoryId, emoji: string | null): Effect.Effect<Story, NotFound | Invalid>
+    view(me: PersonId, storyId: StoryId): Effect.Effect<void, NotFound | Forbidden>
+    react(me: PersonId, storyId: StoryId, emoji: string | null): Effect.Effect<Story, NotFound | Forbidden | Invalid>
     reply(
       me: PersonId,
       storyId: StoryId,
@@ -90,6 +91,8 @@ export class StoryService extends Context.Service<
       const messages = yield* MessageService
 
       const person = (id: string) => asPerson(id)
+      const { rules } = yield* OwnerSettingsRef
+      const storiesOn = Effect.suspend(() => (rules.stories ? Effect.void : Effect.fail(storiesOff)))
 
       // ── reading ───────────────────────────────────────────────────────────────────────────────
 
@@ -316,7 +319,7 @@ export class StoryService extends Context.Service<
         const t = yield* now
         const rows = yield* sql<StoryRow>`
           SELECT ${sql.unsafe(STORY_COLUMNS)} FROM stories s
-          WHERE ${storyActive(sql, t)} AND ${visibleTo(me)}
+          WHERE ${rules.stories} AND ${storyActive(sql, t)} AND ${visibleTo(me)}
           ORDER BY s.created_at, s.id`
         const stories = yield* build(me, rows)
         const settings = yield* settingsOf(me)
@@ -397,6 +400,7 @@ export class StoryService extends Context.Service<
       })
 
       const post = Effect.fn("StoryService.post")(function* (me: PersonId, input: PostStory) {
+        yield* storiesOn
         const group = input.groupId
         if (group !== null) yield* permissions.require(inGroup(group), me, "ManageGroup")
         const audience = group === null ? yield* checkAudience(me, input.audience) : null
@@ -438,6 +442,7 @@ export class StoryService extends Context.Service<
       })
 
       const keep = Effect.fn("StoryService.keep")(function* (me: PersonId, storyId: StoryId, keepIt: boolean) {
+        yield* storiesOn
         const row = yield* managed(me, storyId)
         const [updated] = yield* sql<StoryRow>`
           UPDATE stories s SET keep_on_profile = ${keepIt} WHERE s.id = ${storyId}
@@ -463,6 +468,7 @@ export class StoryService extends Context.Service<
       })
 
       const view = Effect.fn("StoryService.view")(function* (me: PersonId, storyId: StoryId) {
+        yield* storiesOn
         const row = yield* activeFor(me, storyId)
         if (yield* markViewed(me, row)) yield* tellViewed(me, row)
       })
@@ -471,6 +477,7 @@ export class StoryService extends Context.Service<
       const chatWith = (me: PersonId, row: StoryRow) => conversations.openChat(me, person(row.ownerId))
 
       const react = Effect.fn("StoryService.react")(function* (me: PersonId, storyId: StoryId, emoji: string | null) {
+        yield* storiesOn
         const row = yield* activeFor(me, storyId)
         if (row.authorId === me) return yield* new Invalid({ message: "You can't react to your own story" })
         const t = yield* now
@@ -506,6 +513,7 @@ export class StoryService extends Context.Service<
         body: string,
         clientId: string,
       ) {
+        yield* storiesOn
         const row = yield* activeFor(me, storyId)
         if (row.ownerKind === "group") return yield* new Invalid({ message: "Group stories can't be replied to" })
         if (row.authorId === me) return yield* new Invalid({ message: "You can't reply to your own story" })
@@ -548,6 +556,7 @@ export class StoryService extends Context.Service<
         offset: number,
         limit: number,
       ) {
+        if (!rules.stories) return []
         const t = yield* now
         const [kind, id] =
           owner._tag === "group" ? (["group", owner.groupId] as const) : (["person", owner.personId] as const)
@@ -560,6 +569,7 @@ export class StoryService extends Context.Service<
       })
 
       const archive = Effect.fn("StoryService.archive")(function* (me: PersonId, offset: number, limit: number) {
+        if (!rules.stories) return []
         const t = yield* now
         const rows = yield* sql<StoryRow>`
           SELECT ${sql.unsafe(STORY_COLUMNS)} FROM stories s

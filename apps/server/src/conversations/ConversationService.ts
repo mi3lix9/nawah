@@ -15,6 +15,7 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { channelsOff, OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { loadBots } from "../bots/rows.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "../messages/rows.ts"
@@ -132,6 +133,7 @@ export class ConversationService extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const workspace = yield* Workspace
+      const { rules } = yield* OwnerSettingsRef
       const people = yield* PeopleService
       const privacy = yield* Privacy
       const events = yield* LiveEvents
@@ -145,6 +147,7 @@ export class ConversationService extends Context.Service<
           FROM conversations c LEFT JOIN participants p ON p.conversation_id = c.id AND p.member_id = ${memberId}
           WHERE c.id = ${conversationId} AND ${workspace.groupShown(sql`c.group_id`)}`.pipe(Effect.orDie)
         if (!row) return yield* new NotFound({ what: "conversation", id: conversationId })
+        if (row.kind === "channel" && !rules.channels) return yield* channelsOff
         if (row.lastReadSeq === null) {
           // A channel can be read without being in it: a public one, or through a Group it is linked into.
           if (

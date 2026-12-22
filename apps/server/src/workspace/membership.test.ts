@@ -20,6 +20,7 @@ import { AuthService } from "../auth/AuthService.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
 import { claimDue, schedulerRound } from "../automations/AutomationScheduler.ts"
 import { BotService } from "../bots/BotService.ts"
+import { ChannelService } from "../channels/ChannelService.ts"
 import { OPEN_SETTINGS } from "../config/ownerSettings.ts"
 import { ConnectionService } from "../connections/ConnectionService.ts"
 import { syncBot } from "../connectors/online.ts"
@@ -146,7 +147,8 @@ const automation = (over: Partial<AutomationDraft>): AutomationDraft => ({
 })
 
 const WorkspaceServer = serverFor(
-  makeTestApp(PhotoStore.layerMemory, { owner: { ...OPEN_SETTINGS, rules: WORKSPACE_RULES } }),
+  // Stories on, so a hidden Group is why its story is gone, not the switch.
+  makeTestApp(PhotoStore.layerMemory, { owner: { ...OPEN_SETTINGS, rules: { ...WORKSPACE_RULES, stories: true } } }),
 )
 
 it.layer(WorkspaceServer, { timeout: 180_000 })("a workspace", (it) => {
@@ -251,6 +253,22 @@ it.layer(WorkspaceServer, { timeout: 180_000 })("a workspace", (it) => {
       expect((yield* sql`SELECT 1 FROM messages WHERE conversation_id = ${c}`).length).toBeGreaterThan(1)
       yield* setHome(home.id)
       expect((yield* folders.get(ben.id)).folders[0]!.include).toEqual([grp(home.id)])
+    }),
+  )
+
+  it.effect("a channel's links leave out a Group the workspace hides", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const owner = yield* makePerson("owner")
+      const hidden = yield* makeGroup("Hidden", owner.id, [])
+      const home = yield* makeGroup("Home", owner.id, [])
+      yield* sql`INSERT INTO conversations (id, kind, channel_id, created_at) VALUES ('c_ln', 'channel', 'ch_ln', 1)`
+      yield* sql`INSERT INTO channels (id, conversation_id, name, visibility, created_at) VALUES ('ch_ln', 'c_ln', 'News', 'private', 1)`
+      yield* sql`INSERT INTO channel_members (channel_id, member_id, role, show_in, joined_at) VALUES ('ch_ln', ${owner.id}, 'owner', 'both', 1)`
+      for (const g of [hidden, home])
+        yield* sql`INSERT INTO channel_links (channel_id, group_id, position, linked_by) VALUES ('ch_ln', ${g.id}, 1, ${owner.id})`
+      const links = yield* (yield* ChannelService).links(owner.id, "ch_ln" as never)
+      expect(links.map((l) => l.groupId)).toEqual([home.id])
     }),
   )
 

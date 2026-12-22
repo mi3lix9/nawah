@@ -119,8 +119,8 @@ export const makeRunner = (
                 ? preferred
                 : null
           if (threadId === null)
-            threadId = yield* t3.createThread(projectId, cmd.title, cmd.runtimeMode, model, cmd.fullAccess)
-          else yield* t3.setRuntimeMode(threadId, cmd.runtimeMode, model, cmd.fullAccess)
+            threadId = yield* t3.createThread(projectId, cmd.title, cmd.runtimeMode, model, cmd.maxRuntimeMode)
+          else yield* t3.setRuntimeMode(threadId, cmd.runtimeMode, model, cmd.maxRuntimeMode)
           const messageId = yield* t3.sendMessage(threadId, text, cmd.titleSeed)
           const mapper = makeTurnMapper(cmd.turnId, messageId)
           const record: TurnRecord = { threadId, messageId, mapper }
