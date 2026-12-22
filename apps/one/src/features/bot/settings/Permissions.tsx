@@ -45,7 +45,7 @@ const GateLevels = ({ label, value, pick }: { label: string; value: GateLevel; p
           key={level}
           {...radio(i)}
           className={cn(
-            "min-h-7 rounded-[7px] px-2.5 text-[12.5px] whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:min-h-11 max-md:flex-1 max-md:px-1",
+            "inline-flex min-h-7 items-center justify-center rounded-[7px] px-2.5 text-[12.5px] whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:min-h-11 max-md:flex-1 max-md:px-1",
             level === value ? "bg-[var(--bg)] font-semibold shadow-xs" : "text-[var(--ink-2)] hover:bg-[var(--hover)]",
           )}
         >

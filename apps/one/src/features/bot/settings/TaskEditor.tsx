@@ -353,7 +353,7 @@ export const TaskEditor = ({
                       }}
                     />
                   ) : null}
-                  <div ref={timeRef} className="w-40">
+                  <div ref={timeRef} className="w-48">
                     <TimeSelect label={t("ag.time")} value={w.time} onPick={(time) => set({ when: { ...w, time } })} />
                   </div>
                 </>
@@ -361,7 +361,7 @@ export const TaskEditor = ({
             </>
           ) : null}
           {w._tag === "interval" || w._tag === "check-in" ? (
-            <div className="w-40">
+            <div className="w-48">
               <Select
                 label={t("ag.every")}
                 value={String(w.minutes)}
