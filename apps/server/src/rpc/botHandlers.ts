@@ -7,11 +7,14 @@ import {
   type ApprovalId,
   type ApprovalRuleId,
   type BotId,
+  type BotKind,
+  type BotPlace,
   type BotRequestId,
   type ChatMode,
   type ConversationId,
   type GrantLevel,
   type GrantSubjectKind,
+  type GroupId,
   type GuestAccess,
   type RequestAnswer,
   type ConnectorId,
@@ -74,6 +77,8 @@ export const botHandlers = Effect.gen(function* () {
       instructions?: string
       runtimeMode: RuntimeMode
       model: ModelSelection | null
+      kind?: BotKind
+      homeGroupId?: GroupId | null
     }) => bots.create(me, p).pipe(Effect.tap((bot) => syncBot(bot.connectorId))),
     "bots.update": (p: { botId: BotId } & BotChange) => bots.update(me, p.botId, p),
     "bots.guests": (p: { conversationId: ConversationId; query: string; limit: number }) =>
@@ -83,11 +88,13 @@ export const botHandlers = Effect.gen(function* () {
         const prefix = `${p.query.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
         // Bots whose name fits, that aren't here, and whose guest level for me is at least `user`: BotAccess.levelOf for
         // the `guest` place, as one query (my own Bots; no block either way; a person grant, else a Group grant, else the
-        // guest default. Grants other than `blocked` count only where `guestAccess` isn't `off`).
+        // guest default. Grants other than `blocked` count only where `guestAccess` isn't `off`; only an "everywhere" Bot
+        // has guest mode at all, for its owner too).
         const found = yield* sql<{ id: string }>`
           SELECT b.id FROM bots b JOIN accounts a ON a.id = b.id
           WHERE (a.handle ILIKE ${prefix} OR a.display_name ILIKE ${prefix})
             AND NOT EXISTS (SELECT 1 FROM participants pp WHERE pp.conversation_id = ${p.conversationId} AND pp.member_id = b.id)
+            AND b.kind = 'everywhere'
             AND (b.owner_id = ${me} OR (
               NOT EXISTS (SELECT 1 FROM blocks k
                 WHERE (k.person_id = b.owner_id AND k.blocked_id = ${me}) OR (k.person_id = ${me} AND k.blocked_id = b.owner_id))
@@ -125,8 +132,19 @@ export const botHandlers = Effect.gen(function* () {
         if (!bot) return yield* new NotFound({ what: "bot", id: p.botId })
         // Anyone who may use it somewhere: where it is a member, in a Bot Chat, or as a guest.
         let allowed = bot.ownerId === me
-        for (const where of ["member", "chat", "guest"] as const)
-          if (!allowed) allowed = levelAtLeast(yield* access.levelOf(p.botId, me, where), "user")
+        // One of our shared Groups for each "Who can use it" a Group may have of its own; without any, the Bot's.
+        const shared = yield* sql<{ groupId: string }>`
+          SELECT DISTINCT ON (bp.use_access) theirs.group_id
+          FROM group_members mine JOIN group_members theirs ON theirs.group_id = mine.group_id AND theirs.member_id = ${p.botId}
+            LEFT JOIN bot_places bp ON bp.bot_id = theirs.member_id AND bp.group_id = theirs.group_id
+          WHERE mine.member_id = ${me}`.pipe(Effect.orDie)
+        const places: ReadonlyArray<readonly [BotPlace, string | null]> = [
+          ...(shared.length === 0 ? [["member", null] as const] : shared.map((g) => ["member", g.groupId] as const)),
+          ["chat", null],
+          ["guest", null],
+        ]
+        for (const [where, groupId] of places)
+          if (!allowed) allowed = levelAtLeast(yield* access.levelOf(p.botId, me, where, groupId), "user")
         if (!allowed) return []
         return yield* connectors.skills(bot.connectorId, bot.t3ProjectId, bot.handle, bot.model)
       }),

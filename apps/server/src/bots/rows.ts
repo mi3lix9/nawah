@@ -2,6 +2,8 @@ import { BOT_AGENT_DEFAULTS } from "@nawah/contracts"
 import type {
   AskAccess,
   BotId,
+  BotKind,
+  GroupId,
   TeamLimits,
   Gates,
   Initiative,
@@ -52,6 +54,8 @@ interface BotRow {
   readonly initiative: string
   readonly gates: Gates
   readonly gatesFollowMode: boolean
+  readonly kind: BotKind
+  readonly homeGroupId: GroupId | null
 }
 
 /**
@@ -65,7 +69,7 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>, v
       SELECT b.id, b.owner_id, a.handle, a.display_name, b.connector_id, b.t3_project_id, b.t3_project_name,
              b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused, b.soul, b.instructions, b.recipe_version, b.runtime_mode, b.model, a.photo_updated_at, b.created_at, s.state, s.detail,
              b.role, b.ask_access, b.team_limits,
-             b.initiative, b.gates, b.gates_follow_mode,
+             b.initiative, b.gates, b.gates_follow_mode, b.kind, b.home_group_id,
              CASE WHEN b.owner_id = ${viewer} THEN k.name END AS computer_name
       FROM bots b JOIN accounts a ON a.id = b.id LEFT JOIN connectors k ON k.id = b.connector_id LEFT JOIN bot_status s ON s.bot_id = b.id
       WHERE ${sql.in("b.id", dedupe(ids))} ORDER BY a.handle`
@@ -79,6 +83,8 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>, v
         initiative: r.initiative as Initiative,
         gates: { ...BOT_AGENT_DEFAULTS.gates, ...r.gates },
         gatesFollowMode: r.gatesFollowMode,
+        kind: r.kind,
+        homeGroupId: r.homeGroupId,
         id: r.id as BotId,
         ownerId: r.ownerId as PersonId,
         handle: r.handle,

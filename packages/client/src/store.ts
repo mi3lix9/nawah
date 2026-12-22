@@ -31,6 +31,7 @@ import {
   StatusRulesState,
   Group,
   GroupBan,
+  GroupBot,
   GroupMember,
   HomeRow,
   MyPermissions,
@@ -138,6 +139,8 @@ export const Store = Schema.Struct({
   botActivity: Schema.Record(Schema.String, Schema.Array(BotActivityItem)),
   /** botId → its settings in each Group it is in (`loadPlaces`). */
   botPlaces: Schema.Record(Schema.String, Schema.Array(BotGroupPlace)),
+  /** groupId → its Bots, for those who manage them (`loadGroupBots`). */
+  groupBots: Schema.Record(Schema.String, Schema.Array(GroupBot)),
   /** @deprecated Always empty; kept until the Bot screens stop reading it. */
   runners: Schema.Record(Schema.String, Schema.NullOr(BotRunner)),
   projects: Schema.Record(Schema.String, Schema.Array(T3Project)),
@@ -182,7 +185,7 @@ export const Store = Schema.Struct({
   groupAutomations: Schema.Record(Schema.String, Schema.Array(Automation)),
   /** botId → its activity area (`agents.activity`). */
   agentActivity: Schema.Record(Schema.String, AgentActivity),
-  /** botId → its notes (`agents.notes`). */
+  /** `notesKey` → a Bot's notes there: its id for its Bot Chat, with a Group's for that Group (`loadNotes`). */
   agentNotes: Schema.Record(Schema.String, Schema.String),
   /** botId → the Bots it may ask (`agents.roster`). */
   rosters: Schema.Record(Schema.String, Schema.Array(RosterEntry)),
@@ -221,6 +224,7 @@ export const emptyStore: Store = {
   botRequests: [],
   botActivity: {},
   botPlaces: {},
+  groupBots: {},
   runners: {},
   projects: {},
   models: {},

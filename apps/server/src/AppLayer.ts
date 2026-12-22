@@ -10,6 +10,7 @@ import { AutomationService } from "./automations/AutomationService.ts"
 import { ApprovalService } from "./bots/ApprovalService.ts"
 import { BotEntityLayer } from "./bots/Bot.ts"
 import { BotGrants } from "./bots/BotGrants.ts"
+import { BotKinds } from "./bots/BotKinds.ts"
 import { BotPlaces } from "./bots/BotPlaces.ts"
 import { BotRequests } from "./bots/BotRequests.ts"
 import { BotMessageHooks } from "./bots/BotHooks.ts"
@@ -130,6 +131,7 @@ export const makeAppLayer = <E, R>(
     BotGrants.layer,
     BotRequests.layer,
     BotPlaces.layer,
+    BotKinds.layer,
     StoryService.layer,
     TeamRunService.layer,
     // Replies that leave through a Connection; the Conversation and Bot entities hand them over.

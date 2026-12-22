@@ -29,6 +29,7 @@ import { ProfileService } from "../people/ProfileService.ts"
 import { Presence } from "../presence/Presence.ts"
 import { StatusRulesService } from "../status-rules/StatusRulesService.ts"
 import { StoryService } from "../stories/StoryService.ts"
+import { makeSettleBots } from "../bots/settle.ts"
 import { botHandlers } from "./botHandlers.ts"
 
 const MAX_HEARTBEAT_CLIENTS = 8
@@ -62,6 +63,7 @@ export const handlers = Effect.gen(function* () {
   const events = yield* LiveEvents
   const conversationClient = yield* Conversation.client
   const presenceClient = yield* Presence.client
+  const settle = yield* makeSettleBots
   const bot = yield* botHandlers
 
   // When the socket closes, its presence clients leave right away instead of timing out.
@@ -181,9 +183,11 @@ export const handlers = Effect.gen(function* () {
     "groups.previewInvite": ({ code }) => groups.previewInvite(code),
     "groups.join": ({ code }) => groups.join(me, code),
     "groups.addBot": ({ groupId, botId }) => groups.addBot(me, groupId, botId),
-    "groups.removeMember": ({ groupId, memberId }) => groups.removeMember(me, groupId, memberId),
-    "groups.leave": ({ groupId }) => groups.leave(me, groupId),
-    "groups.ban": ({ groupId, memberId, reason }) => bans.ban(me, groupId, memberId, reason),
+    "groups.removeMember": ({ groupId, memberId }) =>
+      groups.removeMember(me, groupId, memberId).pipe(Effect.flatMap(settle), Effect.asVoid),
+    "groups.leave": ({ groupId }) => groups.leave(me, groupId).pipe(Effect.flatMap(settle), Effect.asVoid),
+    "groups.ban": ({ groupId, memberId, reason }) =>
+      bans.ban(me, groupId, memberId, reason).pipe(Effect.flatMap(settle), Effect.asVoid),
     "groups.unban": ({ groupId, memberId }) => bans.unban(me, groupId, memberId),
     "groups.bans": ({ groupId, before, limit }) => bans.list(me, groupId, before, limit),
     "groups.transferOwnership": ({ groupId, personId }) => roles.transferOwnership(me, groupId, personId),

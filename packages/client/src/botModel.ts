@@ -4,6 +4,8 @@ import {
   CAPABILITY_BOT_RECIPES,
   effectiveGates,
   RUNTIME_MODES,
+  standInLimit,
+  stricterMode,
   supportedMode,
   type Bot,
   type BotGroupPlace,
@@ -109,6 +111,20 @@ export const onlyChoice = <A>(choices: ReadonlyArray<A>): A | null => (choices.l
 export const offeredModes = (model: T3Model | undefined): ReadonlyArray<RuntimeMode> =>
   RUNTIME_MODES.filter((mode) => supportedMode(mode, model?.runtimeModes) === mode)
 
+/**
+ * What runs when `mode` is picked for a model: the mode itself, or the stand-in the computer uses. Only the owner's own
+ * turns go from Auto to Full access, and never above the Group's limit; anyone else's ask.
+ */
+export const modeThatRuns = (
+  mode: RuntimeMode,
+  model: T3Model | undefined,
+  asker: "owner" | "others" = "owner",
+  limitMode: RuntimeMode | null = null,
+): RuntimeMode => {
+  const picked = limitMode === null ? mode : stricterMode(mode, limitMode)
+  return supportedMode(picked, model?.runtimeModes, standInLimit(asker === "owner" ? "owner" : "user", limitMode))
+}
+
 /** The patch of "Ask before…" for one gate; `promise` or `spend` set by hand ends following the mode. */
 export const gatePatch = (
   bot: Bot,
@@ -122,7 +138,7 @@ export const gatePatch = (
 
 // ---- Settings per Group --------------------------------------------------------------------------------
 
-export type PlacePatch = Partial<Pick<BotGroupPlace, "mode" | "memberMode" | "limitMode">>
+export type PlacePatch = Partial<Omit<BotGroupPlace, "botId" | "groupId" | "groupName">>
 
 /** The Bot's settings in each Group it is in; undefined until `loadPlaces`. */
 export const placesOf = (store: Store, botId: string): ReadonlyArray<BotGroupPlace> | undefined =>

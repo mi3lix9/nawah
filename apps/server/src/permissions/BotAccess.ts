@@ -3,6 +3,7 @@ import {
   levelAtLeast,
   NotFound,
   type BotId,
+  type BotKind,
   type BotLevel,
   type BotPlace,
   type ChatAccess,
@@ -15,25 +16,27 @@ import { Privacy } from "./Privacy.ts"
 
 /**
  * What a person may do with a Bot (part C, SPEC permissions §C "Levels"). The first of these that applies:
+ * 0. a place the Bot's kind has no room for (specs/bot-model/SPEC.md §2) is `none`, for its owner too;
  * 1. the owner is `owner`;
  * 2. a block the owner placed, or the person blocked the owner (part B), is `blocked`, before any grant;
  * 3. a grant to the person, then the highest grant to a Group the person is in. Grants apply only where the place
  *    isn't owner-only (`useAccess` ≠ owner, `chatAccess` ≠ owner, `guestAccess` ≠ off); a `blocked` grant always does;
  * 4. the Bot's default for the place: `user` when "Who can use it" lets the person in, else `none`.
  *
- * Places: `member` (a conversation the Bot is in; `useAccess`), `guest` (one it isn't in; `guestAccess`), `chat`
+ * Places: `member` (a conversation the Bot is in; `useAccess`, the Group's own one first), `guest` (one it isn't in; `guestAccess`), `chat`
  * (opening a Bot Chat; `chatAccess`).
  */
 export class BotAccess extends Context.Service<
   BotAccess,
   {
-    /** NotFound for a Bot that doesn't exist. */
-    levelOf(botId: BotId, personId: string, where: BotPlace): Effect.Effect<BotLevel, NotFound>
+    /** `groupId`: the Group the place is in, null outside one. NotFound for a Bot that doesn't exist. */
+    levelOf(botId: BotId, personId: string, where: BotPlace, groupId: string | null): Effect.Effect<BotLevel, NotFound>
     /** Fails with `Forbidden` unless the level is at least `atLeast` (default `user`). Answers the level. */
     require(
       botId: BotId,
       personId: string,
       where: BotPlace,
+      groupId: string | null,
       atLeast?: Exclude<BotLevel, "blocked">,
     ): Effect.Effect<BotLevel, NotFound | Forbidden>
   }
@@ -69,14 +72,29 @@ export class BotAccess extends Context.Service<
           }
         })
 
-      const levelOf = Effect.fn("BotAccess.levelOf")(function* (botId: BotId, personId: string, where: BotPlace) {
+      const levelOf = Effect.fn("BotAccess.levelOf")(function* (
+        botId: BotId,
+        personId: string,
+        where: BotPlace,
+        groupId: string | null,
+      ) {
         const [bot] = yield* sql<{
           ownerId: string
           useAccess: UseAccess
           chatAccess: ChatAccess
           guestAccess: GuestAccess
-        }>`SELECT owner_id, use_access, chat_access, guest_access FROM bots WHERE id = ${botId}`.pipe(Effect.orDie)
+          kind: BotKind
+          homeGroupId: string | null
+        }>`
+          SELECT b.owner_id, COALESCE(p.use_access, b.use_access) AS use_access, b.chat_access, b.guest_access, b.kind,
+                 b.home_group_id
+          FROM bots b LEFT JOIN bot_places p ON p.bot_id = b.id AND p.group_id = ${groupId}
+          WHERE b.id = ${botId}`.pipe(Effect.orDie)
         if (!bot) return yield* new NotFound({ what: "bot", id: botId })
+        const open =
+          bot.kind === "everywhere" ||
+          (bot.kind === "me" ? where === "chat" : where === "member" && groupId === bot.homeGroupId)
+        if (!open) return "none" as const satisfies BotLevel
         if (bot.ownerId === personId) return "owner" as const satisfies BotLevel
 
         // An owner's block (either direction) ends everything, whatever grants exist.
@@ -111,9 +129,10 @@ export class BotAccess extends Context.Service<
         botId: BotId,
         personId: string,
         where: BotPlace,
+        groupId: string | null,
         atLeast: Exclude<BotLevel, "blocked"> = "user",
       ) {
-        const level = yield* levelOf(botId, personId, where)
+        const level = yield* levelOf(botId, personId, where, groupId)
         if (!levelAtLeast(level, atLeast)) return yield* new Forbidden({ message: "You can't use this Bot here" })
         return level
       })

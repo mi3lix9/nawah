@@ -5,6 +5,7 @@ import {
   botHome,
   gatePatch,
   loadPlaces,
+  modeThatRuns,
   moveBot,
   offeredModes,
   onlyChoice,
@@ -152,6 +153,16 @@ describe("Bot model in the client", () => {
     const model = { runtimeModes: ["approval-required", "full-access"] } as unknown as T3Model
     assert.deepStrictEqual(offeredModes(model), ["approval-required", "full-access"])
     assert.strictEqual(offeredModes(undefined).length, 4)
+    assert.deepStrictEqual(
+      [
+        modeThatRuns("auto", model),
+        modeThatRuns("auto", model, "others"),
+        modeThatRuns("full-access", model, "others"),
+        modeThatRuns("full-access", model, "owner", "auto"),
+        modeThatRuns("auto", undefined, "others"),
+      ],
+      ["full-access", "approval-required", "full-access", "approval-required", "auto"],
+    )
     assert.deepStrictEqual([onlyChoice([1]), onlyChoice([1, 2]), onlyChoice([])], [1, null, null])
   })
 

@@ -21,6 +21,7 @@ import {
   type TeamRun,
 } from "@nawah/contracts"
 import { AUTOMATION_QUIET_REF, AUTOMATION_RUN_REF, nextAutomationAt, triggerWords } from "../agentWords.ts"
+import { notesKey } from "../botKinds.ts"
 import type { FakeDb } from "./db.ts"
 import { FakeError } from "./db.ts"
 
@@ -61,14 +62,25 @@ export class FakeAgents {
     return this.db.saveBot({ ...bot, ...patch, gatesFollowMode })
   }
 
-  getNotes(botId: string) {
+  /** Where the notes of a place are kept: the Bot Chat's, or a Group's the Bot is in. */
+  private notesAt(botId: string, groupId: string | null) {
     this.db.ownBot(botId)
-    return this.notes.get(botId) ?? ""
+    if (groupId !== null && !this.db.members.some((m) => m.groupId === groupId && m.memberId === botId))
+      throw new FakeError("Invalid", "This Bot isn't in the Group")
+    return notesKey(botId, groupId)
   }
 
-  setNotes(botId: string, notes: string) {
-    this.db.ownBot(botId)
-    this.notes.set(botId, notes)
+  getNotes(botId: string, groupId: string | null = null) {
+    return this.notes.get(this.notesAt(botId, groupId)) ?? ""
+  }
+
+  setNotes(botId: string, notes: string, groupId: string | null = null) {
+    this.notes.set(this.notesAt(botId, groupId), notes)
+  }
+
+  pause(automationId: string) {
+    const a = this.automations.get(automationId)
+    if (a) this.emitAutomation({ ...a, enabled: false })
   }
 
   // ---- Automations -------------------------------------------------------------------------------------------
@@ -99,7 +111,9 @@ export class FakeAgents {
   }
 
   save(botId: string, automationId: string | null, draft: AutomationDraft): Automation {
-    this.db.ownBot(botId)
+    const bot = this.db.ownBot(botId)
+    if (draft.target._tag === "bot-chat" && bot.kind === "group")
+      throw new FakeError("Invalid", "This Bot has no Bot Chat: pick a room of its Group")
     if (draft.target._tag === "conversation") {
       const parts = this.db.participants.get(draft.target.conversationId)
       if (!parts?.has(botId)) throw new FakeError("Invalid", "The Bot isn't in that conversation")

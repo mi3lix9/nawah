@@ -1,10 +1,11 @@
 import { Effect, Schema } from "effect"
-import { BotAgentFields, type Gates } from "./agents.ts"
+import { AutomationId, BotAgentFields, type Gates } from "./agents.ts"
 import {
   ApprovalId,
   ApprovalRuleId,
   BotId,
   BotRequestId,
+  ChannelId,
   ConnectorId,
   ConversationId,
   GroupId,
@@ -44,6 +45,13 @@ export type UseAccess = typeof UseAccess.Type
 /** Who may open a Bot Chat with it: "owner", "granted" (people with a grant), "everyone". */
 export const ChatAccess = Schema.Literals(["owner", "granted", "everyone"])
 export type ChatAccess = typeof ChatAccess.Type
+
+/**
+ * Where a Bot can be used (specs/bot-model/SPEC.md §2), chosen when it is made. "me": only its owner, in their Bot Chat;
+ * "group": only in one Group; "everywhere": Bot Chats, Groups, channels and guest mode, as its settings allow.
+ */
+export const BotKind = Schema.Literals(["me", "group", "everywhere"])
+export type BotKind = typeof BotKind.Type
 
 /** T3's runtime modes (permission levels), strictest first. */
 export const RuntimeMode = Schema.Literals(["approval-required", "auto-accept-edits", "auto", "full-access"])
@@ -89,6 +97,9 @@ export const MAX_SOUL = 20_000
 export const MAX_INSTRUCTIONS = 50_000
 export const Soul = Schema.String.check(Schema.isMaxLength(MAX_SOUL))
 export const Instructions = Schema.String.check(Schema.isMaxLength(MAX_INSTRUCTIONS))
+/** What the owner tells a Bot about one Group, longest allowed, in characters. */
+export const MAX_PLACE_INSTRUCTIONS = 4_000
+export const PlaceInstructions = Schema.String.check(Schema.isMaxLength(MAX_PLACE_INSTRUCTIONS))
 
 /** What a computer gets with a turn so the agent there is this Bot (SPEC permissions §D "The recipe"). */
 export const Recipe = Schema.Struct({ version: Schema.Number, soul: Schema.String, instructions: Schema.String })
@@ -218,6 +229,10 @@ export const Bot = Schema.Struct({
   ...BotAgentFields,
   /** `promise` and `spend` follow the permission mode (`effectiveGates`) until the owner sets either by hand. */
   gatesFollowMode: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** Where it can be used. A server from before kinds sends no key: "everywhere", as it always was. */
+  kind: BotKind.pipe(Schema.withDecodingDefaultKey(Effect.succeed("everywhere" as const))),
+  /** The one Group of a "group" Bot, null for the other kinds. */
+  homeGroupId: Schema.NullOr(GroupId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type Bot = typeof Bot.Type
 
@@ -234,8 +249,47 @@ export const BotGroupPlace = Schema.Struct({
   memberMode: Schema.NullOr(RuntimeMode),
   /** The most the Group's admins allow, whoever asks. */
   limitMode: Schema.NullOr(RuntimeMode),
+  replyIn: Schema.NullOr(ReplyIn).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** Who may use it in this Group. */
+  useAccess: Schema.NullOr(UseAccess).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** What the owner tells it about this Group; only its owner gets them, "" for everyone else. */
+  instructions: PlaceInstructions.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
 })
 export type BotGroupPlace = typeof BotGroupPlace.Type
+
+/** A Bot as the people who manage a Group's Bots see it. Nothing here tells what is on its owner's computer. */
+export const GroupBot = Schema.Struct({
+  botId: BotId,
+  groupId: GroupId,
+  handle: Handle,
+  displayName: DisplayName,
+  photoUpdatedAt: Schema.NullOr(Millis),
+  /** Whose Bot it is, and whose computer it runs on. */
+  ownerId: PersonId,
+  ownerName: Schema.String,
+  kind: BotKind,
+  /** The mode its turns run in here, by who asks, the limit counted in. */
+  modes: Schema.Struct({ owner: RuntimeMode, trusted: RuntimeMode, user: RuntimeMode }),
+  /** The most the Group's admins allow; null: no limit. */
+  limitMode: Schema.NullOr(RuntimeMode),
+})
+export type GroupBot = typeof GroupBot.Type
+
+/** What `bots.setKind` would take away, to show before it is confirmed. */
+export const BotKindChanges = Schema.Struct({
+  /** Groups and channels the Bot leaves. */
+  groups: Schema.Array(Schema.Struct({ id: GroupId, name: Schema.String })),
+  channels: Schema.Array(Schema.Struct({ id: ChannelId, name: Schema.String })),
+  /** My own Bot Chat with it closes. Its messages come back if the Bot can have one again. */
+  myBotChat: Schema.Boolean,
+  /** How many other people's Bot Chats with it close. */
+  otherBotChats: Schema.Number,
+  /** Guest mode is on and turns off. */
+  guestMode: Schema.Boolean,
+  /** Automations that are on and pause, because they watch or post where the Bot no longer is. */
+  automations: Schema.Array(Schema.Struct({ id: AutomationId, name: Schema.String })),
+})
+export type BotKindChanges = typeof BotKindChanges.Type
 
 /** Why an approval was asked: the setting that decided the turn's mode, or what asked instead of the mode. */
 export const ApprovalReason = Schema.Literals([
@@ -257,6 +311,8 @@ export interface TurnModeInput {
   readonly place: Pick<BotGroupPlace, "mode" | "memberMode" | "limitMode"> | null
   /** An outside person's turn (with `outsideCode: always`), or a wake with someone else's payload: always asks. */
   readonly outside: boolean
+  /** The asker isn't a member (`isOutsideMember`), whatever `outsideCode` says: the Bot's `user` cap, never `memberMode`. */
+  readonly outsidePerson: boolean
 }
 
 /** The mode a turn runs in, and the setting that decided it. */
@@ -265,11 +321,13 @@ export const turnMode = ({
   level,
   place,
   outside,
+  outsidePerson,
 }: TurnModeInput): { readonly mode: RuntimeMode; readonly reason: ApprovalReason } => {
   if (outside) return { mode: "approval-required", reason: "outside" }
   const owner = place?.mode ?? bot.runtimeMode
   let mode = owner
-  if (level !== "owner") {
+  if (outsidePerson) mode = stricterMode(owner, bot.levelCaps.user.runtimeMode ?? bot.runtimeMode)
+  else if (level !== "owner") {
     const cap = bot.levelCaps[level].runtimeMode ?? bot.runtimeMode
     const members = place?.memberMode ?? null
     const others = members === null ? cap : level === "trusted" ? looserMode(members, cap) : members
@@ -279,17 +337,33 @@ export const turnMode = ({
   return {
     mode: limited,
     reason:
-      limited !== mode ? "group-limit" : mode === "full-access" ? "provider" : mode !== owner ? "member-mode" : "mode",
+      limited !== mode
+        ? "group-limit"
+        : mode === "full-access"
+          ? "provider"
+          : mode === owner
+            ? "mode"
+            : outsidePerson
+              ? "outside"
+              : "member-mode",
   }
 }
 
-/** What runs when the model's provider lacks a mode; no list means it has every mode. */
+/** The most a stand-in for Auto may be: nobody but the owner gets Full access from it, and a Group's limit holds for all. */
+export const standInLimit = (
+  asker: TurnModeInput["level"],
+  limitMode: RuntimeMode | null | undefined,
+): RuntimeMode | null => (asker === "owner" ? (limitMode ?? null) : stricterMode("auto", limitMode ?? "auto"))
+
+/** What runs when the model's provider lacks a mode; no list means it has every mode. Never above `limit`: it asks instead. */
 export const supportedMode = (
   mode: RuntimeMode,
   providerModes: ReadonlyArray<RuntimeMode> | undefined,
+  limit?: RuntimeMode | null,
 ): RuntimeMode => {
   if (!providerModes || providerModes.length === 0 || providerModes.includes(mode)) return mode
-  if (mode === "auto" && providerModes.includes("full-access")) return "full-access"
+  if (mode === "auto" && providerModes.includes("full-access"))
+    return limit && stricterMode("full-access", limit) !== "full-access" ? "approval-required" : "full-access"
   if (mode === "full-access" && providerModes.includes("auto")) return "auto"
   return "approval-required"
 }

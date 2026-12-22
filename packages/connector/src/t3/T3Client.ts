@@ -3,7 +3,6 @@ import { RpcClient, RpcSerialization } from "effect/rpc"
 import * as Socket from "effect/socket/Socket"
 import {
   RUNTIME_MODES,
-  stricterMode,
   supportedMode,
   type Answers,
   type BotSkill,
@@ -224,10 +223,9 @@ const make = (config: T3Config): T3Client["Service"] => {
   const effectiveMode = ({ mode, limit }: TurnRuntime, instanceId: string | undefined) =>
     mode === "approval-required" || instanceId === undefined
       ? Effect.succeed(mode)
-      : Effect.map(serverConfig, (c): RuntimeMode => {
-          const runs = supportedMode(mode, c.providers.find((p) => p.instanceId === instanceId)?.supportedRuntimeModes)
-          return limit !== undefined && stricterMode(runs, limit) !== runs ? "approval-required" : runs
-        })
+      : Effect.map(serverConfig, (c) =>
+          supportedMode(mode, c.providers.find((p) => p.instanceId === instanceId)?.supportedRuntimeModes, limit),
+        )
 
   const pickModel = (project: T3ProjectShell, threads: ReadonlyArray<T3ThreadShell>): T3ModelSelection | undefined => {
     if (project.defaultModelSelection) return project.defaultModelSelection

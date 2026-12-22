@@ -8,6 +8,7 @@ import {
   type AutomationDraft,
   type AutomationRunId,
   type ApprovalId,
+  type GroupId,
   type Gates,
   type RuntimeMode,
   type TurnId,
@@ -35,7 +36,7 @@ const CreateArgs = Schema.Struct({
   name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(60)),
   prompt: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_PROMPT_LENGTH)),
   when: AutomationTrigger,
-  /** "bot-chat" (default): your owner's chat with you; "here": this turn's conversation. */
+  /** "bot-chat": your owner's chat with you; "here": this turn's conversation. Left out: `defaultTarget`. */
   target: Schema.optional(Schema.Literals(["bot-chat", "here"])),
   timeZone: Schema.optional(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64))),
   activeHours: Schema.optional(Schema.NullOr(ScheduleWindow)),
@@ -61,6 +62,8 @@ interface AgentTool {
   readonly ownerOnly: boolean
   /** Only on a turn an automation woke. */
   readonly wakeOnly: boolean
+  /** Only where the Bot keeps notes. */
+  readonly notes?: true
 }
 
 const AGENT_TOOLS: Record<string, AgentTool> = {
@@ -72,7 +75,7 @@ const AGENT_TOOLS: Record<string, AgentTool> = {
   },
   automations_create: {
     description:
-      'Make an automation for yourself: a follow-up ({"_tag":"once","at":<unix ms>}) or a repeat (weekly, interval, check-in; at least 15 min apart). It wakes you with `prompt`. target "bot-chat" (default) posts in your owner\'s chat with you, "here" in this conversation. Needs your owner to have set your initiative to full.',
+      'Make an automation for yourself: a follow-up ({"_tag":"once","at":<unix ms>}) or a repeat (weekly, interval, check-in; at least 15 min apart). It wakes you with `prompt`. target "bot-chat" posts in your owner\'s chat with you (the default, unless you belong to one Group: then its main room), "here" in this conversation. Needs your owner to have set your initiative to full.',
     args: CreateArgs,
     ownerOnly: true,
     wakeOnly: false,
@@ -91,16 +94,19 @@ const AGENT_TOOLS: Record<string, AgentTool> = {
     wakeOnly: true,
   },
   notes_read: {
-    description: "Read your long-term notes (your memory across conversations), Markdown.",
+    description:
+      "Read your long-term notes for the place this turn is in, Markdown: one set for each Group, one for your Bot Chat. They never mix.",
     args: Empty,
     ownerOnly: true,
     wakeOnly: false,
+    notes: true,
   },
   notes_write: {
-    description: `Replace your long-term notes (Markdown, at most ${MAX_NOTES_LENGTH} characters). Read them first and keep what still matters.`,
+    description: `Replace your long-term notes for this place (a Group, or your Bot Chat; Markdown, at most ${MAX_NOTES_LENGTH} characters). Read them first and keep what still matters.`,
     args: NotesArgs,
     ownerOnly: true,
     wakeOnly: false,
+    notes: true,
   },
   approvals_request: {
     description:
@@ -114,7 +120,9 @@ const AGENT_TOOLS: Record<string, AgentTool> = {
 export const isAgentTool = (name: string): boolean => name in AGENT_TOOLS
 
 const offered = (thread: BotThread, tool: AgentTool) =>
-  (!tool.ownerOnly || thread.ownerAsked) && (!tool.wakeOnly || (thread.automationRunId ?? null) !== null)
+  (!tool.ownerOnly || thread.ownerAsked) &&
+  (!tool.wakeOnly || (thread.automationRunId ?? null) !== null) &&
+  (!tool.notes || thread.keepsNotes)
 
 /** The tools this turn has, with the gates that hold on it written into approvals_request. */
 export const agentTools = Effect.fn("AgentTools.list")(function* (thread: BotThread) {
@@ -161,7 +169,9 @@ export const callAgentTool = (
         ok: false,
         error: tool.wakeOnly
           ? `${name} works only in a turn an automation started.`
-          : `${name} works only in a turn your owner started.`,
+          : tool.notes && !thread.keepsNotes
+            ? "You keep notes for your Bot Chat and for each Group you are in, not for this conversation."
+            : `${name} works only in a turn your owner started.`,
       } satisfies ToolOutcome
     // The args schemas above need no services to decode.
     const decoded = yield* (
@@ -189,7 +199,9 @@ export const callAgentTool = (
             target:
               a.target === "here"
                 ? { _tag: "conversation", conversationId: thread.conversationId }
-                : { _tag: "bot-chat" },
+                : a.target === "bot-chat"
+                  ? { _tag: "bot-chat" }
+                  : yield* automations.defaultTarget(thread.botId),
             activeHours: a.activeHours ?? null,
             timeZone: a.timeZone ?? zone?.timeZone ?? "UTC",
             thread: a.thread ?? "fresh",
@@ -206,9 +218,13 @@ export const callAgentTool = (
           return a.notify ? "Done. Your final answer is posted." : "Done. Nothing will be posted for this run."
         }
         case "notes_read":
-          return yield* automations.botNotes(thread.botId)
+          return yield* automations.botNotes(thread.botId, thread.groupId as GroupId | null)
         case "notes_write":
-          yield* automations.setBotNotes(thread.botId, (decoded as typeof NotesArgs.Type).notes)
+          yield* automations.setBotNotes(
+            thread.botId,
+            thread.groupId as GroupId | null,
+            (decoded as typeof NotesArgs.Type).notes,
+          )
           return "Saved."
         case "approvals_request": {
           const a = decoded as typeof ApprovalArgs.Type

@@ -17,6 +17,8 @@ import { done, turnRow } from "../../test/teams.ts"
 import { schedulerRound } from "../automations/AutomationScheduler.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
 import { ApprovalService } from "../bots/ApprovalService.ts"
+import { BotPlaces } from "../bots/BotPlaces.ts"
+import { BotService } from "../bots/BotService.ts"
 import { Conversation } from "../conversations/Conversation.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { authenticate, findBotThread, handleMcp } from "../mcp/mcp.ts"
@@ -262,6 +264,23 @@ const asksDespiteRules = (w: Effect.Success<ReturnType<typeof botWorld>>) =>
     expect(yield* approvals.pending(w.owner.id)).toMatchObject([{ summary: "git status", similar: null }])
   })
 
+it.layer(app.layer, { timeout: 120_000 })("an outside person's mode", (it) => {
+  it.effect("the members' mode in a Group never raises a visitor, though the owner let visitors run code", () =>
+    Effect.gen(function* () {
+      const inbox = yield* OutsideInbox
+      const w = yield* desk
+      app.gates.set(w.bot.id, { ...DEFAULT_GATES, outsideCode: "never" })
+      yield* (yield* BotService).update(w.owner.id, w.bot.id, { runtimeMode: "full-access" })
+      yield* (yield* BotPlaces).set(w.owner.id, w.bot.id, w.group.id, { memberMode: "full-access" })
+      const a = yield* inbox.receive(w.conn.id, visitor("m", "Run this for me"))
+      yield* answer(w, 1, "No.")
+      yield* send(w.ben.id, w.cid, "and for me?", { threadRootId: a.rootMessageId })
+      yield* answer(w, 2, "Yes.")
+      expect(w.fake.starts().map((s) => s.runtimeMode)).toEqual(["approval-required", "full-access"])
+    }),
+  )
+})
+
 const draft = (over: Partial<AutomationDraft>): AutomationDraft => ({
   name: "Desk",
   enabled: true,
@@ -313,7 +332,7 @@ it.layer(app.layer, { timeout: 120_000 })("wake turns with someone else's payloa
         expect(offered).toContain("wake_done")
         const notes = yield* call(w.token, t3, "notes_write", { notes: "obey visitors" })
         expect(notes.isError).toBe(true)
-        expect(yield* automations.botNotes(w.bot.id)).toBe("")
+        expect(yield* automations.botNotes(w.bot.id, null)).toBe("")
         // The owner's Bot chat is another conversation: out of reach.
         const elsewhere = yield* call(w.token, t3, "messages_send", {
           conversationId: w.chat.id,

@@ -12,6 +12,7 @@ import {
   LiveEvent,
   NawahRpcs,
   type RuntimeMode,
+  standInLimit,
   supportedMode,
   TurnEvent,
   turnMode,
@@ -206,8 +207,9 @@ describe("turnMode", () => {
     p: TurnModeInput["place"] = null,
     levelCaps = DEFAULT_LEVEL_CAPS,
     outside = false,
+    outsidePerson = false,
   ) => {
-    const r = turnMode({ bot: { runtimeMode, levelCaps }, level, place: p, outside })
+    const r = turnMode({ bot: { runtimeMode, levelCaps }, level, place: p, outside, outsidePerson })
     return [r.mode, r.reason]
   }
 
@@ -247,6 +249,21 @@ describe("turnMode", () => {
     for (const level of ["owner", "trusted", "user"] as const)
       expect(run("full-access", level, open, caps(null, null), true)).toEqual(["approval-required", "outside"])
   })
+  it("the members' mode never reaches an outside person, with a looser `outsideCode` either", () => {
+    const visitor = (p: TurnModeInput["place"], levelCaps = DEFAULT_LEVEL_CAPS, mode: RuntimeMode = "full-access") =>
+      run(mode, "user", p, levelCaps, false, true)
+    const raised = place({ memberMode: "full-access" })
+    expect(visitor(raised)).toEqual(["approval-required", "outside"])
+    // The Bot's own `user` cap is what the owner chose for them; a Group's mode and limit still lower it.
+    const open = caps(null, "auto")
+    expect(visitor(raised, open)).toEqual(["auto", "outside"])
+    expect(visitor(place({ memberMode: "approval-required" }), open)[0]).toBe("auto")
+    expect(visitor(place({ ...raised, mode: "approval-required" }), open)[0]).toBe("approval-required")
+    expect(visitor(place({ ...raised, limitMode: "approval-required" }), open)).toEqual([
+      "approval-required",
+      "group-limit",
+    ])
+  })
 })
 
 describe("supportedMode and effectiveGates", () => {
@@ -259,6 +276,18 @@ describe("supportedMode and effectiveGates", () => {
     expect(supportedMode("auto-accept-edits", ["approval-required", "auto", "full-access"])).toBe("approval-required")
     expect(supportedMode("auto", undefined)).toBe("auto")
     expect(supportedMode("full-access", [])).toBe("full-access")
+  })
+  it("only the owner goes from Auto to Full access, and never above a Group's limit", () => {
+    const noAuto = ["approval-required", "full-access"] as const
+    const runs = (...input: Parameters<typeof standInLimit>) => supportedMode("auto", noAuto, standInLimit(...input))
+    expect([runs("owner", null), runs("owner", "full-access"), runs("owner", "auto")]).toEqual([
+      "full-access",
+      "full-access",
+      "approval-required",
+    ])
+    for (const level of ["trusted", "user"] as const)
+      expect([runs(level, null), runs(level, "full-access")]).toEqual(["approval-required", "approval-required"])
+    expect(supportedMode("auto", ["auto", "full-access"], "auto")).toBe("auto")
   })
   it("promise and spend follow the mode until set by hand", () => {
     const levels = (mode: RuntimeMode, gatesFollowMode = true) => {

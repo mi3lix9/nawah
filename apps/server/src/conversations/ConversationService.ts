@@ -451,9 +451,16 @@ export class ConversationService extends Context.Service<
               const [row] = yield* sql<{ id: string }>`
               INSERT INTO conversations (id, kind, bot_id, pair_key, created_at) VALUES (${newId("c")}, 'bot-chat', ${botId}, ${key}, ${t})
               ON CONFLICT (pair_key) DO NOTHING RETURNING id`
-              if (!row) return null
-              yield* sql`INSERT INTO participants (conversation_id, member_id) VALUES (${row.id}, ${me}), (${row.id}, ${botId})`
-              return row.id
+              if (row) {
+                yield* sql`INSERT INTO participants (conversation_id, member_id) VALUES (${row.id}, ${me}), (${row.id}, ${botId})`
+                return row.id
+              }
+              // One that closed when the Bot became a Group's opens again, with its messages, all read.
+              const [reopened] = yield* sql<{ id: string }>`
+                INSERT INTO participants (conversation_id, member_id, last_read_seq, last_delivered_seq)
+                SELECT c.id, m.id, c.last_seq, c.last_seq FROM conversations c, (VALUES (${me}), (${botId})) AS m (id)
+                WHERE c.pair_key = ${key} ON CONFLICT DO NOTHING RETURNING conversation_id AS id`
+              return reopened?.id ?? null
             }),
           )
           .pipe(Effect.orDie)

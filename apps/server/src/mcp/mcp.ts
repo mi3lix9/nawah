@@ -41,6 +41,8 @@ export interface BotThread {
   readonly conversationId: ConversationId
   /** The conversation's Group, null for a chat or bot-chat. */
   readonly groupId: string | null
+  /** The turn is where the Bot keeps notes: a Bot Chat, or a Group it is in (not as a guest). */
+  readonly keepsNotes: boolean
   readonly threadRootId: MessageId | null
   readonly triggerMessageId: MessageId
   /** Only a turn Nawah is running may act: a T3 thread used by hand afterwards may not. */
@@ -99,6 +101,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     automationRunId: string | null
     triggerMessageAuthorId: string | null
     wakeKind: string | null
+    keepsNotes: boolean
   }>`
     WITH known AS (
       SELECT t.bot_id, t.conversation_id, t.thread_root_id
@@ -109,6 +112,8 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
            t.trigger_message_id, COALESCE(t.asker_id, m.author_id) AS trigger_author_id, t.state,
            t.id AS turn_id, t.level, t.team_run_id, t.automation_run_id, m.author_id AS trigger_message_author_id,
            au.when_json ->> '_tag' AS wake_kind,
+           NOT t.guest AND (c.kind = 'bot-chat' OR EXISTS (
+             SELECT 1 FROM group_members gm WHERE gm.group_id = c.group_id AND gm.member_id = b.id)) AS keeps_notes,
            CASE WHEN t.level = 'owner' THEN NULL ELSE b.level_caps -> t.level -> 'tools' END AS tool_groups
     FROM known k
     JOIN bot_turns t ON t.bot_id = k.bot_id AND t.conversation_id = k.conversation_id
@@ -131,6 +136,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     ownerId: row.ownerId,
     conversationId: row.conversationId as ConversationId,
     groupId: row.groupId,
+    keepsNotes: row.keepsNotes,
     threadRootId: row.threadRootId as MessageId | null,
     triggerMessageId: row.triggerMessageId as MessageId,
     inFlight: IN_FLIGHT.includes(row.state),

@@ -18,6 +18,7 @@ import {
   NotFound,
   PersonId,
   RateLimited,
+  standInLimit,
   T3Decision,
   T3ProjectId as T3ProjectIdSchema,
   TeamRunId,
@@ -52,15 +53,16 @@ import { InboxService } from "../inbox/InboxService.ts"
 import { type ContentRow, textOf } from "../messages/content.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
-import { asMember, newId, now } from "../util.ts"
+import { asMember, newId, now, sha256 } from "../util.ts"
 import { ApprovalService, SEND_OUTSIDE_TOOL } from "./ApprovalService.ts"
 import { BotPlaces } from "./BotPlaces.ts"
 import { BotRequests } from "./BotRequests.ts"
 import { BotService, type BotRow } from "./BotService.ts"
+import { allowedIn, defaultRoom } from "./kinds.ts"
 import { TeamRunService, type TeamWake } from "../teams/TeamRunService.ts"
 import { minLevel, type TurnLevel } from "../teams/limits.ts"
 import { rosterFor } from "../teams/roster.ts"
-import { buildPrompt, CONTEXT_LIMIT, PIN_LIMIT, withGates, type Line } from "./prompt.ts"
+import { buildPrompt, CONTEXT_LIMIT, PIN_LIMIT, placeBlock, withGates, type Line } from "./prompt.ts"
 import { checkAnswers, prefixOf, wholeText } from "./rules.ts"
 import { initial, statusOf, transition, type Effect as MachineEffect, type Event, type Machine } from "./turnMachine.ts"
 
@@ -136,11 +138,18 @@ export const Bot = Entity.make("Bot", [
     /** How many Always-allow rules ended with it. */
     success: Schema.Int,
   }),
+  /** Its kind changed, or it left a place with its owner: turns where it may not be any more stop. */
+  Rpc.make("PlacesChanged"),
   /** The Bot's computer came up (or went down). */
   Rpc.make("ConnectorUp", { payload: { connectorId: Schema.optionalKey(ConnectorIdSchema) } }),
   Rpc.make("ConnectorDown", { payload: { connectorId: Schema.optionalKey(ConnectorIdSchema) } }),
   Rpc.make("TurnEvent", { payload: { event: TurnEvent } }),
 ])
+
+/** Why a turn didn't run, or a held post can't go out, after the Bot left. */
+const NOT_THERE = "The Bot isn't in that conversation any more"
+
+type PlaceHere = Effect.Success<ReturnType<BotPlaces["Service"]["at"]>>
 
 /** Triggers a Bot keeps waiting; one more gets "busy" instead of a turn. */
 export const MAX_QUEUE = 50
@@ -186,6 +195,11 @@ interface WakeInfo {
   readonly silenceable: boolean
   /** Target `quiet`: only the activity list shows the run. */
   readonly quiet: boolean
+  /**
+   * Its conversation is a room of the Bot's Group only because a turn needs one, and nothing may show there: not even
+   * an Approval, which goes to the owner's Inbox alone.
+   */
+  readonly unseen: boolean
   /** A new T3 thread each run (`thread: "fresh"`, every check-in). */
   readonly fresh: boolean
   /** The Thread the anchor goes in (an `in-place` event's); null: the anchor starts its own Thread. */
@@ -332,7 +346,7 @@ export const BotEntityLayer = Bot.toLayer(
     /** A deferred wake turn posts its anchor the first time something must show (a reply, an Approval card). */
     const ensureAnchor = (run: Run): Effect.Effect<void> =>
       Effect.gen(function* () {
-        if (run.anchored || run.wake === null) return
+        if (run.anchored || run.wake === null || run.wake.unseen) return
         const anchor = yield* postAnchor(run.conversationId, run.wake.placeRoot, run.wake)
         run.triggerMessageId = anchor.id
         run.threadRootId = run.wake.placeRoot ?? anchor.id
@@ -369,20 +383,21 @@ export const BotEntityLayer = Bot.toLayer(
           similar: ask.similar ?? null,
         })
         // Everyone in the conversation sees that the Bot is waiting; only the owner gets the details.
-        yield* messages.send({
-          conversationId: run.conversationId,
-          authorId: botId,
-          // The web and mobile read these exact words while the card is open.
-          body: ask.questions ? "Asks a question" : "Needs approval",
-          clientId: null,
-          threadRootId: run.threadRootId,
-          alsoSentToRoom: false,
-          kind: "approval",
-          botTurnId: run.turnId,
-          guest: run.guest,
-          ref: approval.id,
-          deciderId: asMember(bot.ownerId),
-        })
+        if (!run.wake?.unseen)
+          yield* messages.send({
+            conversationId: run.conversationId,
+            authorId: botId,
+            // The web and mobile read these exact words while the card is open.
+            body: ask.questions ? "Asks a question" : "Needs approval",
+            clientId: null,
+            threadRootId: run.threadRootId,
+            alsoSentToRoom: false,
+            kind: "approval",
+            botTurnId: run.turnId,
+            guest: run.guest,
+            ref: approval.id,
+            deciderId: asMember(bot.ownerId),
+          })
         const [item] = yield* inbox.create([
           {
             personId: bot.ownerId,
@@ -398,7 +413,10 @@ export const BotEntityLayer = Bot.toLayer(
         return approval
       })
 
-    /** The prompt of a wake turn: "Woken by: …", the automation's prompt, scratch, notes and payload. */
+    /**
+     * The prompt of a wake turn: "Woken by: …", the automation's prompt, scratch, notes and payload. The notes are the
+     * Bot Chat's or the Group's; in a Group a payload someone else wrote gets none, as with `notes_read`.
+     */
     const wakePromptFor = Effect.fnUntraced(function* (run: Run) {
       const bot = yield* requireBot()
       const wake = run.wake!
@@ -417,13 +435,23 @@ export const BotEntityLayer = Bot.toLayer(
         scratch: string
         t3ThreadId: string | null
         t3ConnectorId: string | null
-        notes: string
+        samePlace: boolean
+        notes: string | null
       }>`
-        SELECT au.prompt, au.scratch, au.t3_thread_id, au.t3_connector_id, b.notes
-        FROM automations au JOIN bots b ON b.id = au.bot_id WHERE au.id = ${wake.automationId}`
+        SELECT au.prompt, au.scratch, au.t3_thread_id, au.t3_connector_id,
+               COALESCE((SELECT COALESCE(lc.group_id, lc.id) = COALESCE(c.group_id, c.id)
+                         FROM bot_turns t JOIN conversations lc ON lc.id = t.conversation_id
+                         WHERE t.bot_id = b.id AND t.t3_thread_id = au.t3_thread_id ORDER BY t.id DESC LIMIT 1), false) AS same_place,
+               CASE WHEN c.kind = 'bot-chat' THEN b.notes
+                    WHEN ${wake.thirdParty !== true} THEN bp.notes END AS notes
+        FROM automations au JOIN bots b ON b.id = au.bot_id JOIN conversations c ON c.id = ${run.conversationId}
+          LEFT JOIN bot_places bp ON bp.bot_id = b.id AND bp.group_id = c.group_id
+        WHERE au.id = ${wake.automationId}`
       const [r] = yield* sql<{ payload: string | null }>`SELECT payload FROM automation_runs WHERE id = ${wake.runId}`
-      // One T3 thread per automation with `thread: "continue"`, on the computer it lives on.
-      const reuse = !wake.fresh && a?.t3ConnectorId === run.connectorId ? (a.t3ThreadId as T3ThreadId | null) : null
+      // One T3 thread per automation with `thread: "continue"`, on the computer it lives on. It has read the notes of the
+      // place it ran in, so it doesn't follow the automation to another one.
+      const reuse =
+        !wake.fresh && a?.t3ConnectorId === run.connectorId && a.samePlace ? (a.t3ThreadId as T3ThreadId | null) : null
       return {
         bot,
         handle: bot.handle,
@@ -500,6 +528,16 @@ export const BotEntityLayer = Bot.toLayer(
       const silent =
         run.replyId === null && (wake.quiet || (wake.silenceable && r?.notify === false) || text.trim() === "")
       if (silent) return yield* automations.finishRun(runId, { outcome: "silent" })
+      if (wake.postTo?.conversationId === run.conversationId) {
+        // Held where it would go (a "group" Bot has no Bot Chat): the room sees the card, only the owner the text.
+        yield* ensureAnchor(run)
+        yield* askToPost(run, text)
+        return yield* automations.finishRun(runId, {
+          outcome: "posted",
+          conversationId: run.conversationId,
+          summary: "Waiting for your Approval to post",
+        })
+      }
       let messageId = run.replyId
       if (messageId !== null) yield* messages.setBody(messageId, text, false)
       else {
@@ -586,15 +624,19 @@ export const BotEntityLayer = Bot.toLayer(
       if (a.state !== "pending")
         return yield* new Conflict({ message: "This request was already answered or has expired" })
       const deny = decision === "deny"
+      const here = yield* allowedIn(sql, botId, a.conversationId)
+      if (!here && !deny) return yield* new Invalid({ message: NOT_THERE })
       const settled = yield* approvals.settle(a.id, deny ? "denied" : "allowed", actor)
       if (!settled) return yield* new Conflict({ message: "This request was already answered or has expired" })
       yield* closeApproval(settled, deny ? "Denied" : "Allowed")
       const [, kind, ref] = a.t3RequestId.split(":")
-      if (kind === "post" && !deny && ref) yield* postApproved(ref as AutomationRunId, a.detail ?? "")
-      if (kind === "ask") {
+      if (kind === "post" && !deny && ref) yield* postApproved(ref as AutomationRunId, a.turnId, a.detail ?? "")
+      if (kind === "ask" && here) {
         const [row] = yield* sql<{ wakeOnDecide: boolean }>`SELECT wake_on_decide FROM approvals WHERE id = ${a.id}`
-        const [turn] = yield* sql<{ threadRootId: string | null; t3ThreadId: string | null }>`
-          SELECT thread_root_id, CASE WHEN connector_id = ${home} AND NOT moved_away THEN t3_thread_id END AS t3_thread_id
+        // An `unseen` turn posted no trigger: what follows it stays unseen too.
+        const [turn] = yield* sql<{ threadRootId: string | null; t3ThreadId: string | null; unseen: boolean }>`
+          SELECT thread_root_id, NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = trigger_message_id) AS unseen,
+                 CASE WHEN connector_id = ${home} AND NOT moved_away THEN t3_thread_id END AS t3_thread_id
           FROM bot_turns WHERE id = ${a.turnId}`
         const bot = yield* requireBot()
         // The tool already answered "pending": the Bot hears the decision in a new turn of the same Thread.
@@ -605,9 +647,10 @@ export const BotEntityLayer = Bot.toLayer(
             name: "Approval",
             kind: "approval",
             reason: `${deny ? "Denied" : "Allowed"}: ${a.summary}`.slice(0, 200),
-            defer: false,
+            defer: turn.unseen,
             silenceable: false,
-            quiet: false,
+            quiet: turn.unseen,
+            unseen: turn.unseen,
             fresh: false,
             placeRoot: turn.threadRootId as MessageId | null,
             postTo: null,
@@ -618,7 +661,7 @@ export const BotEntityLayer = Bot.toLayer(
     })
 
     /** The owner approved a held post: it goes to the room now, under its own anchor. */
-    const postApproved = Effect.fnUntraced(function* (runId: AutomationRunId, text: string) {
+    const postApproved = Effect.fnUntraced(function* (runId: AutomationRunId, turnId: TurnId, text: string) {
       const [r] = yield* sql<{
         automationId: string
         name: string
@@ -633,11 +676,18 @@ export const BotEntityLayer = Bot.toLayer(
         FROM automation_runs ar JOIN automations au ON au.id = ar.automation_id WHERE ar.id = ${runId}`
       if (!r || text.trim() === "") return
       const target = JSON.parse(r.targetJson) as { _tag: string; conversationId?: string }
-      const conversationId = (target._tag === "conversation" ? target.conversationId : r.placeConversationId) as
-        | ConversationId
-        | undefined
+      // Held in the room itself: its anchor is there already.
+      const [held] = yield* sql<{ id: MessageId; conversationId: ConversationId; threadRootId: MessageId | null }>`
+        SELECT m.id, m.conversation_id, m.thread_root_id FROM bot_turns t JOIN messages m ON m.id = t.trigger_message_id
+          JOIN conversations c ON c.id = m.conversation_id
+        WHERE t.id = ${turnId} AND c.kind <> 'bot-chat' AND m.ref = 'automation-run' AND m.deleted_at IS NULL`
+      const conversationId =
+        held?.conversationId ??
+        ((target._tag === "conversation" ? target.conversationId : r.placeConversationId) as ConversationId | undefined)
       if (!conversationId) return
-      const placeRoot = (target._tag === "in-place" ? r.placeThreadRootId : null) as MessageId | null
+      const placeRoot = held
+        ? held.threadRootId
+        : ((target._tag === "in-place" ? r.placeThreadRootId : null) as MessageId | null)
       const wake: WakeLabel = {
         automationId: r.automationId as AutomationId,
         name: r.name,
@@ -645,7 +695,7 @@ export const BotEntityLayer = Bot.toLayer(
         reason: r.reason,
       }
       yield* Effect.gen(function* () {
-        const anchor = yield* postAnchor(conversationId, placeRoot, wake)
+        const anchor = held ?? (yield* postAnchor(conversationId, placeRoot, wake))
         const reply = yield* messages.send({
           conversationId,
           authorId: botId,
@@ -792,25 +842,49 @@ export const BotEntityLayer = Bot.toLayer(
     })
 
     /** The turn's mode, resolved as it starts, so a change holds from the next turn (specs/bot-model/SPEC.md §1). */
-    const modeOf = Effect.fnUntraced(function* (run: Run, bot: BotRow, botGates: Gates) {
-      const place = yield* places.at(botId, run.conversationId)
+    const modeOf = Effect.fnUntraced(function* (run: Run, bot: BotRow, botGates: Gates, place: PlaceHere) {
       const { mode, reason } = turnMode({
         bot,
         level: run.level,
         place,
         // A wake with someone else's payload always asks before it runs code, whatever the gates say.
         outside: run.wake?.thirdParty === true || asksForOutside(botGates, run.askerId),
+        outsidePerson: isOutsideMember(run.askerId),
       })
       // The Group's limit is as far as this turn may go, whether or not the owner's own settings are stricter.
       const held = place !== null && place.limitMode === mode && mode !== "full-access"
-      if (!held || mode !== "auto") return { mode, reason, held, limitMode: null }
-      // A provider without Auto runs it with Full access, above the Group's limit: a connector that can't be told
-      // about the limit asks instead.
+      const limit = standInLimit(run.level, place?.limitMode)
+      if (mode !== "auto" || limit !== "auto") return { mode, reason, held, limitMode: null }
+      // A provider without Auto runs it with Full access, which only the owner may get and no Group's limit allows: a
+      // connector that can't be told so asks instead.
       const [computer] = yield* sql<{ capabilities: ReadonlyArray<string> }>`
         SELECT capabilities FROM connectors WHERE id = ${run.connectorId}`
       return computer?.capabilities.includes(CAPABILITY_MODE_LIMIT)
-        ? { mode, reason, held, limitMode: place.limitMode }
-        : { mode: "approval-required" as const, reason: "group-limit" as const, held, limitMode: null }
+        ? { mode, reason, held, limitMode: limit }
+        : {
+            mode: "approval-required" as const,
+            reason: place?.limitMode === "auto" ? ("group-limit" as const) : ("member-mode" as const),
+            held,
+            limitMode: null,
+          }
+    })
+
+    /**
+     * What the owner tells the Bot about this Group, when the T3 thread hasn't got it as it is now ("" when it has).
+     * `digest` is kept on the turn once the message got through.
+     */
+    const placeWords = Effect.fnUntraced(function* (run: Run, place: PlaceHere, t3ThreadId: T3ThreadId | null) {
+      if (run.guest) return { digest: null, words: "" }
+      const text = place?.instructions.trim() ?? ""
+      const digest = text === "" ? "" : sha256(text)
+      const [last] =
+        t3ThreadId === null
+          ? []
+          : yield* sql<{ digest: string }>`
+              SELECT place_instructions AS digest FROM bot_turns
+              WHERE bot_id = ${botId} AND t3_thread_id = ${t3ThreadId} AND place_instructions IS NOT NULL
+              ORDER BY id DESC LIMIT 1`
+      return { digest, words: digest === (last?.digest ?? "") ? "" : placeBlock(place!.groupName, text) }
     })
 
     const rulesFor = (run: Run, bot: BotRow): Run["rules"] => {
@@ -876,12 +950,18 @@ export const BotEntityLayer = Bot.toLayer(
                 : { version: p.bot.recipeVersion, soul: p.bot.soul, instructions: p.bot.instructions }
             const projectId = p.bot.t3ProjectId
             const botGates = yield* gates.of(botId)
-            const { mode, reason, held, limitMode } = yield* modeOf(run, p.bot, botGates)
+            const place = yield* places.at(botId, run.conversationId)
+            const { mode, reason, held, limitMode } = yield* modeOf(run, p.bot, botGates, place)
+            const { digest, words } = yield* placeWords(run, place, p.t3ThreadId)
             run.asks = reason
             run.rules = held ? "none" : rulesFor(run, p.bot)
             yield* sql`UPDATE bot_turns SET runtime_mode = ${mode} WHERE id = ${run.turnId}`
             // Every turn (a reply, a wake, a team step) is told which kinds of action need asking first (§5).
-            const text = withGates(p.text, { gates: botGates, gatesFollowMode: p.bot.gatesFollowMode }, mode)
+            const text = withGates(
+              words === "" ? p.text : `${words}\n\n${p.text}`,
+              { gates: botGates, gatesFollowMode: p.bot.gatesFollowMode },
+              mode,
+            )
             // The connector answers once; the answer (or its absence) comes back as an event.
             yield* Effect.gen(function* () {
               const outcome = yield* registry
@@ -926,6 +1006,8 @@ export const BotEntityLayer = Bot.toLayer(
               yield* lock.withPermits(1)(
                 Effect.gen(function* () {
                   if (outcome.thread) yield* saveThread(run, outcome.thread as T3ThreadId)
+                  if (outcome.event._tag === "Started")
+                    yield* sql`UPDATE bot_turns SET place_instructions = ${digest} WHERE id = ${run.turnId}`
                   if (current === run) return yield* step(run, outcome.event)
                   // The turn was stopped while T3 was still starting it: stop what started.
                   if (outcome.event._tag === "Started") {
@@ -1077,7 +1159,7 @@ export const BotEntityLayer = Bot.toLayer(
             run.text = ""
             run.seen.clear()
             current = null
-            yield* sql`UPDATE bot_turns SET t3_thread_id = NULL WHERE id = ${run.turnId}`
+            yield* sql`UPDATE bot_turns SET t3_thread_id = NULL, place_instructions = NULL WHERE id = ${run.turnId}`
           })
 
         case "EndTurn":
@@ -1121,10 +1203,24 @@ export const BotEntityLayer = Bot.toLayer(
         ),
       )
 
+    /** Ends a waiting turn that must not run. */
+    const drop = Effect.fnUntraced(function* (q: Queued, why: string) {
+      const t = yield* now
+      yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${q.turnId}`.pipe(Effect.orDie)
+      if (q.replyId !== null) yield* messages.setBody(q.replyId, "Stopped.", false).pipe(Effect.ignoreCause)
+      if (q.teamRunId !== null) yield* teams.turnEnded(q.teamRunId)
+      if (q.wake?.runId) yield* automations.finishRun(q.wake.runId, { outcome: "skipped", summary: why })
+    })
+
     /** Starts queued turns while the Bot is free and its computer is up. */
     const pump: Effect.Effect<void> = Effect.gen(function* () {
       while (current === null && queue.length > 0 && (yield* registry.isOnline(home))) {
         const next = queue.shift()!
+        // Its kind may have changed, or it left the Group, while the turn waited.
+        if (!(yield* allowedIn(sql, botId, next.conversationId))) {
+          yield* drop(next, NOT_THERE)
+          continue
+        }
         if (next.replyId === null && next.anchored) {
           // A message deleted while its turn waited is not run, and the Bot doesn't answer it.
           const [trigger] = yield* sql<{ deletedAt: number | null }>`
@@ -1132,13 +1228,7 @@ export const BotEntityLayer = Bot.toLayer(
           const [root] = yield* sql<{ deletedAt: number | null }>`
             SELECT deleted_at FROM messages WHERE id = ${next.threadRootId ?? next.triggerMessageId}`.pipe(Effect.orDie)
           if (!trigger || trigger.deletedAt !== null || !root || root.deletedAt !== null) {
-            const t = yield* now
-            yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${next.turnId}`.pipe(
-              Effect.orDie,
-            )
-            if (next.teamRunId !== null) yield* teams.turnEnded(next.teamRunId)
-            if (next.wake?.runId)
-              yield* automations.finishRun(next.wake.runId, { outcome: "skipped", summary: "Its message was deleted" })
+            yield* drop(next, "Its message was deleted")
             continue
           }
         }
@@ -1272,13 +1362,14 @@ export const BotEntityLayer = Bot.toLayer(
             const [trigger] = yield* sql<{
               threadRootId: string | null
               botChat: boolean
+              groupId: string | null
               guest: boolean
               authorId: string
             }>`
-              SELECT m.thread_root_id, c.kind = 'bot-chat' AS bot_chat, m.author_id,
+              SELECT m.thread_root_id, c.group_id, c.kind = 'bot-chat' AS bot_chat, m.author_id,
                      NOT EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = m.conversation_id AND p.member_id = ${botId}) AS guest
               FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE m.id = ${payload.messageId}`
-            if (!trigger) return
+            if (!trigger || !(yield* allowedIn(sql, botId, payload.conversationId))) return
             // A "single" bot-chat answers a top-level message in the main flow. A reply in an older thread
             // (from before a switch to "single") still goes to that thread and its T3 thread.
             const inFlow = bot.chatMode === "single" && trigger.botChat && trigger.threadRootId === null
@@ -1302,7 +1393,7 @@ export const BotEntityLayer = Bot.toLayer(
             // Who may start a turn, at what level (SPEC permissions §C). A team step is the run's starter's turn.
             const askerId = team ? team.askerId : trigger.authorId
             const place = trigger.botChat ? "chat" : trigger.guest ? "guest" : "member"
-            const asked = yield* access.levelOf(botId, askerId, place)
+            const asked = yield* access.levelOf(botId, askerId, place, trigger.groupId)
             if (asked === "blocked") return
             if (team && asked === "none")
               return yield* notice(`@${bot.handle} can't be used by the person who started this`)
@@ -1429,36 +1520,42 @@ export const BotEntityLayer = Bot.toLayer(
             if (queue.length >= MAX_QUEUE)
               return yield* automations.finishRun(runId, { outcome: "skipped", summary: "The Bot is busy" })
 
-            // Where it posts: the owner's Bot chat unless the target says otherwise.
-            const ownerChat = yield* conversations.openBotChat(bot.ownerId, botId)
-            let conversationId = ownerChat.id
-            let placeRoot: MessageId | null = null
             const target = automation.target
+            const fail = (summary: string) => automations.finishRun(runId, { outcome: "failed", summary })
+            // Where it posts: the owner's Bot chat unless the target says otherwise. A "group" Bot has none: its
+            // Group's default room, but never what was meant for the owner alone.
+            const inGroup = bot.kind === "group"
+            if (inGroup && target._tag === "bot-chat") return yield* fail("This Bot has no Bot Chat: pick a room")
+            const base = inGroup
+              ? yield* defaultRoom(sql, botId)
+              : (yield* conversations.openBotChat(bot.ownerId, botId)).id
+            if (base === null) return yield* fail("The Bot's Group has no room you both see")
+            let conversationId = base
+            let placeRoot: MessageId | null = null
             if (target._tag === "conversation" || (target._tag === "in-place" && run.placeConversationId !== null)) {
               const there = (
                 target._tag === "conversation" ? target.conversationId : run.placeConversationId!
               ) as ConversationId
               const [member] = yield* sql`
                 SELECT 1 FROM participants WHERE conversation_id = ${there} AND member_id = ${botId}`
-              if (!member)
-                return yield* automations.finishRun(runId, {
-                  outcome: "failed",
-                  summary: "The Bot isn't in that conversation any more",
-                })
+              if (!member || !(yield* allowedIn(sql, botId, there))) return yield* fail(NOT_THERE)
               conversationId = there
               if (target._tag === "in-place") placeRoot = run.placeThreadRootId as MessageId | null
             }
-            // proactivePost "always": a post in a Group room waits for the owner's Approval; the turn runs in the Bot chat.
+            const quiet = target._tag === "quiet"
+            // proactivePost "always": a post in a Group room waits for the owner's Approval; the turn runs in the Bot
+            // chat, or for a "group" Bot in the room itself, where only the card shows.
             let postTo: WakeInfo["postTo"] = null
-            if (conversationId !== ownerChat.id && gates.proactivePost === "always") {
+            if ((inGroup ? !quiet : conversationId !== base) && gates.proactivePost === "always") {
               const [room] = yield* sql`SELECT 1 FROM rooms WHERE conversation_id = ${conversationId}`
               if (room) {
                 postTo = { conversationId, placeRoot }
-                conversationId = ownerChat.id
-                placeRoot = null
+                if (!inGroup) {
+                  conversationId = base
+                  placeRoot = null
+                }
               }
             }
-            const quiet = target._tag === "quiet"
             const silenceable = automation.skipIfNothingNew || automation.when._tag === "check-in"
             yield* enqueueWake(bot.ownerId, conversationId, {
               runId,
@@ -1469,6 +1566,7 @@ export const BotEntityLayer = Bot.toLayer(
               defer: silenceable || quiet || postTo !== null,
               silenceable,
               quiet,
+              unseen: quiet && inGroup,
               fresh: automation.thread === "fresh" || automation.when._tag === "check-in",
               placeRoot,
               postTo,
@@ -1574,6 +1672,18 @@ export const BotEntityLayer = Bot.toLayer(
             return removed.length
           }),
         ).pipe(Effect.orDie),
+
+      PlacesChanged: () =>
+        locked(
+          Effect.gen(function* () {
+            for (const q of queue.splice(0))
+              if (yield* allowedIn(sql, botId, q.conversationId)) queue.push(q)
+              else yield* drop(q, NOT_THERE)
+            if (current && !(yield* allowedIn(sql, botId, current.conversationId)))
+              yield* step(current, { _tag: "StopRequested" })
+            else yield* pump
+          }),
+        ),
 
       ConnectorUp: ({ payload }) =>
         locked(
