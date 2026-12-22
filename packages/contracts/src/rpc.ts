@@ -42,6 +42,8 @@ import {
   ChannelTopic,
   ChannelVisibility,
   FeedCursor,
+  SavedCursor,
+  SavedPost,
   FeedPrefs,
   MAX_CHANNEL_TOPICS,
 } from "./channel.ts"
@@ -698,6 +700,12 @@ export class NawahRpcs extends RpcGroup.make(
     },
     Schema.Array(Message),
   ),
+  /** The posts I saved, last saved first. */
+  rpc("feed.saved", { before: Schema.NullOr(SavedCursor), limit: Limit }, Schema.Array(SavedPost)),
+  /** The ids of every post in `feed.saved`, last saved first: which posts show as saved. */
+  rpc("feed.savedIds", {}, Schema.Array(MessageId)),
+  /** Saves or unsaves a channel post I can read (unsaving always works). NotFound for anything else. */
+  rpc("feed.setSaved", { messageId: MessageId, saved: Schema.Boolean }, Schema.Void),
   rpc("feed.prefs", {}, FeedPrefs),
   rpc("feed.setPrefs", { prefs: FeedPrefs }, FeedPrefs),
 
