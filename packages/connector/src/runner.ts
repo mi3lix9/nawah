@@ -1,6 +1,7 @@
 import { Duration, Effect, Fiber, Stream } from "effect"
 import type { CommandResult, ConnectorCommand, TurnEvent } from "@nawah/contracts"
 import { botFolder, defaultBotsRoot, promptWithRecipe, writeBotFolder } from "./recipe.ts"
+import { readSkill, skillPlace } from "./skills.ts"
 import { makeTurnMapper, type TurnMapper } from "./t3/mapEvents.ts"
 import { T3Client } from "./t3/T3Client.ts"
 
@@ -136,6 +137,14 @@ export const makeRunner = (
         return outcome
       })
 
+    // The Bot's own folder is looked at, not made: a Bot that never ran here has only the machine's skills.
+    const listSkills = (cmd: Extract<ConnectorCommand, { _tag: "ListSkills" | "ReadSkill" }>) =>
+      Effect.try({
+        try: () =>
+          cmd.projectId !== null ? { projectId: cmd.projectId } : { folder: botFolder(botsRoot, cmd.botHandle) },
+        catch: (e) => e,
+      }).pipe(Effect.flatMap((where) => t3.listSkills(where, cmd.model)))
+
     const execute = (cmd: ConnectorCommand, sink: NawahSink): Effect.Effect<CommandResult> => {
       const ok = { commandId: cmd.commandId, ok: true, error: null } as const
       const failed = (e: unknown): CommandResult => ({ commandId: cmd.commandId, ok: false, error: message(e) })
@@ -151,13 +160,28 @@ export const makeRunner = (
             Effect.catch((e) => Effect.succeed(failed(e))),
           )
         case "ListSkills":
+          return listSkills(cmd).pipe(
+            Effect.flatMap(({ cwd, skills }) =>
+              Effect.forEach(
+                skills,
+                ({ name, description, path }) =>
+                  Effect.promise(() => skillPlace(path, cwd, cmd.projectId === null)).pipe(
+                    Effect.map((place) => ({ name, description, place })),
+                  ),
+                { concurrency: 8 },
+              ),
+            ),
+            Effect.map((skills): CommandResult => ({ ...ok, skills })),
+            Effect.catch((e) => Effect.succeed(failed(e))),
+          )
+        case "ReadSkill":
           return Effect.gen(function* () {
-            // The Bot's own folder is looked at, not made: a Bot that never ran here has only the machine's skills.
-            const where =
-              cmd.projectId !== null ? { projectId: cmd.projectId } : { folder: botFolder(botsRoot, cmd.botHandle) }
-            return yield* t3.listSkills(where, cmd.model)
+            // Only what the Bot's own list has: the name never becomes a path.
+            const path = (yield* listSkills(cmd)).skills.find((s) => s.name === cmd.name)?.path
+            if (path == null) return yield* Effect.fail(new Error(`This Bot has no skill "${cmd.name}" to read`))
+            return yield* Effect.tryPromise({ try: () => readSkill(path), catch: (e) => e })
           }).pipe(
-            Effect.map((skills): CommandResult => ({ ...ok, skills: [...skills] })),
+            Effect.map((skillFiles): CommandResult => ({ ...ok, skillFiles })),
             Effect.catch((e) => Effect.succeed(failed(e))),
           )
         case "StartTurn":

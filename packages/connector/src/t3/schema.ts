@@ -255,6 +255,8 @@ export const T3Skill = Schema.Struct({
   name: Schema.String,
   description: Schema.optional(Schema.String),
   shortDescription: Schema.optional(Schema.String),
+  /** Its SKILL.md. */
+  path: Schema.optional(Schema.String),
   enabled: Schema.optional(Schema.Boolean),
   userInvocable: Schema.optional(Schema.Boolean),
 })

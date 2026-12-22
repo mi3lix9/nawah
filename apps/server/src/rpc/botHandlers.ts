@@ -19,6 +19,7 @@ import {
   type RequestAnswer,
   type ConnectorId,
   type ModelSelection,
+  type NewBotTemplate,
   type Photo,
   type ReplyIn,
   type RuntimeMode,
@@ -40,6 +41,7 @@ import { AccountPhotos } from "../people/AccountPhotos.ts"
 import { dieCluster } from "../cluster.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { syncBot, wentOffline } from "../connectors/online.ts"
+import { TemplateBots } from "../templates/TemplateBots.ts"
 
 /** Connector, Bot and approval RPCs of one socket: they run as the `CurrentPerson`. */
 export const botHandlers = Effect.gen(function* () {
@@ -54,6 +56,7 @@ export const botHandlers = Effect.gen(function* () {
   const conversations = yield* ConversationService
   const botClient = yield* Bot.client
   const sql = yield* SqlClient.SqlClient
+  const made = yield* TemplateBots
 
   return {
     "connectors.list": () => connectors.list(me),
@@ -79,7 +82,12 @@ export const botHandlers = Effect.gen(function* () {
       model: ModelSelection | null
       kind?: BotKind
       homeGroupId?: GroupId | null
-    }) => bots.create(me, p).pipe(Effect.tap((bot) => syncBot(bot.connectorId))),
+      template?: NewBotTemplate
+    }) =>
+      Effect.suspend(() => {
+        const { template, ...own } = p
+        return template ? made.create(me, { ...own, template }) : bots.create(me, own)
+      }).pipe(Effect.tap((bot) => syncBot(bot.connectorId))),
     "bots.update": (p: { botId: BotId } & BotChange) => bots.update(me, p.botId, p),
     "bots.guests": (p: { conversationId: ConversationId; query: string; limit: number }) =>
       Effect.gen(function* () {
@@ -146,7 +154,9 @@ export const botHandlers = Effect.gen(function* () {
         for (const [where, groupId] of places)
           if (!allowed) allowed = levelAtLeast(yield* access.levelOf(p.botId, me, where, groupId), "user")
         if (!allowed) return []
-        return yield* connectors.skills(bot.connectorId, bot.t3ProjectId, bot.handle, bot.model)
+        const skills = yield* connectors.skills(bot.connectorId, bot.t3ProjectId, bot.handle, bot.model)
+        // Where they are on the computer is its owner's to know.
+        return bot.ownerId === me ? skills : skills.map((skill) => ({ ...skill, place: null }))
       }),
     "bots.grants": (p: { botId: BotId; afterCreatedAt?: number | null; afterSubjectId?: string | null }) =>
       grants.list(me, p.botId, p.afterCreatedAt ?? null, p.afterSubjectId ?? null),

@@ -9,6 +9,7 @@ import {
   type BotId,
   type BotKind,
   type BotStatus,
+  type BotTemplatePackage,
   type BotWithStatus,
   type ChatAccess,
   type ChatMode,
@@ -34,6 +35,7 @@ import { GroupNotices } from "../groups/GroupNotices.ts"
 import { joinRows, tellBotJoined } from "../groups/membership.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
+import type { TemplateOriginRow } from "../templates/source.ts"
 import { asMember, asPerson, dedupe, newId, now } from "../util.ts"
 import { lockBots } from "./kinds.ts"
 import { loadBots } from "./rows.ts"
@@ -85,6 +87,8 @@ export interface NewBot {
   readonly kind?: BotKind | undefined
   /** A "group" Bot's Group, which it joins as it is made. */
   readonly homeGroupId?: GroupId | null | undefined
+  /** What it is made from, already checked (`TemplateBots.create`): its skills and where it came from are kept. */
+  readonly template?: { readonly source: TemplateOriginRow; readonly package: BotTemplatePackage } | undefined
 }
 
 /** What `bots.update` may change; a field left out stays as it is. */
@@ -149,7 +153,10 @@ export class BotService extends Context.Service<
     create(me: PersonId, input: NewBot): Effect.Effect<Bot, NotFound | Forbidden | Conflict | Invalid>
     /** Invalid for guest mode or a wider `chatAccess` on a Bot whose kind has none. */
     update(me: PersonId, botId: BotId, change: BotChange): Effect.Effect<Bot, NotFound | Forbidden | Invalid>
-    /** Checks a move (owner only; the entity does it). null: the Bot is already there. */
+    /**
+     * Checks a move (owner only; the entity does it). null: the Bot is already there. Invalid out of its own folder, or to
+     * a computer that can't write skills, for a Bot with a template's skills.
+     */
     planMove(
       me: PersonId,
       botId: BotId,
@@ -222,6 +229,7 @@ export class BotService extends Context.Service<
         if (isReservedHandle(input.handle)) return yield* new Conflict({ message: "That handle is taken" })
         const id = newId("b") as BotId
         const t = yield* now
+        const from = input.template
         const joined = yield* sql
           .withTransaction(
             Effect.gen(function* () {
@@ -233,12 +241,15 @@ export class BotService extends Context.Service<
               INSERT INTO accounts (id, kind, handle, display_name) VALUES (${id}, 'bot', ${input.handle}, ${input.displayName})`
               yield* sql`
               INSERT INTO bots (id, owner_id, connector_id, t3_project_id, t3_project_name, reply_in, chat_mode, guest_access,
-                                soul, instructions, recipe_version, runtime_mode, model, kind, home_group_id, created_at)
+                                soul, instructions, recipe_version, runtime_mode, model, kind, home_group_id, created_at,
+                                template_source, template_package, template_skills)
               VALUES (${id}, ${me}, ${input.connectorId}, ${input.t3ProjectId}, ${projectName}, ${input.replyIn},
                       ${input.chatMode ?? "threads"}, ${input.guestAccess ?? "off"}, ${input.soul ?? ""},
                       ${input.instructions ?? ""}, ${input.soul || input.instructions ? 1 : 0},
                       ${input.runtimeMode}, ${input.model === null ? null : JSON.stringify(input.model)}::jsonb,
-                      ${kind}, ${home}, ${t})`
+                      ${kind}, ${home}, ${t}, ${from ? JSON.stringify(from.source) : null}::jsonb,
+                      ${from ? JSON.stringify(from.package) : null}::jsonb,
+                      ${JSON.stringify(from?.package.skills ?? [])}::jsonb)`
               yield* sql`INSERT INTO bot_status (bot_id, state, detail) VALUES (${id}, 'off', 'off, messages wait')`
               return home === null ? null : yield* joinRows(sql, permissions, home, id, "member")
             }),
@@ -293,6 +304,10 @@ export class BotService extends Context.Service<
       ) {
         const { model, ...bot } = yield* requireOwner(me, botId)
         const t3ProjectName = yield* connectors.projectName(me, connectorId, t3ProjectId)
+        const [skilled] = yield* sql`SELECT 1 FROM bots WHERE id = ${botId} AND template_skills <> '[]'`.pipe(
+          Effect.orDie,
+        )
+        if (skilled) yield* connectors.requireSkills(me, connectorId, t3ProjectId)
         if (bot.connectorId === connectorId && bot.t3ProjectId === t3ProjectId) return null
         const keepModel =
           model === null ||

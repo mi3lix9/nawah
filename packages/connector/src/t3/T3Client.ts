@@ -5,7 +5,6 @@ import {
   RUNTIME_MODES,
   supportedMode,
   type Answers,
-  type BotSkill,
   type ModelSelection,
   type RuntimeMode,
   type T3Model,
@@ -13,6 +12,7 @@ import {
   type TurnEvent,
 } from "@nawah/contracts"
 import { backoff } from "../backoff.ts"
+import type { ListedSkill } from "../skills.ts"
 import { makeTurnMapper, type TurnMapper } from "./mapEvents.ts"
 import {
   T3_METHODS,
@@ -75,12 +75,16 @@ export const skillsOf = (
       }
     | undefined,
   cwd: string,
-): ReadonlyArray<BotSkill> => {
+): ReadonlyArray<ListedSkill> => {
   const all = provider?.workspaceSnapshots?.find((s) => s.cwd === cwd)?.skills ?? provider?.skills ?? []
-  const byName = new Map<string, BotSkill>()
+  const byName = new Map<string, ListedSkill>()
   for (const s of all)
     if (s.enabled !== false && s.userInvocable !== false && !byName.has(s.name))
-      byName.set(s.name, { name: s.name, description: s.shortDescription ?? s.description ?? null })
+      byName.set(s.name, {
+        name: s.name,
+        description: s.shortDescription ?? s.description ?? null,
+        path: s.path ?? null,
+      })
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 200)
 }
 
@@ -112,7 +116,7 @@ export class T3Client extends Context.Service<
     readonly listSkills: (
       where: { readonly projectId: string } | { readonly folder: string },
       model: ModelSelection | null,
-    ) => Effect.Effect<ReadonlyArray<BotSkill>, T3Error>
+    ) => Effect.Effect<{ readonly cwd: string; readonly skills: ReadonlyArray<ListedSkill> }, T3Error>
     /** Puts an existing thread on the Bot's model (when set) and in its mode (or what stands in for it), changing only what differs. */
     readonly setRuntimeMode: (
       threadId: string,
@@ -266,7 +270,7 @@ const make = (config: T3Config): T3Client["Service"] => {
         model?.instanceId ??
         (project ? pickModel(project, threads)?.instanceId : undefined) ??
         config.providers.find((p) => p.enabled)?.instanceId
-      if (instanceId === undefined) return []
+      if (instanceId === undefined) return { cwd, skills: [] }
       // A rescan of the folder finds the project's own skills; an older T3 has only the machine's in its config.
       const scanned = yield* withClient((c) =>
         c[T3_METHODS.refreshProviders]({ instanceId, cwd, workspaceSnapshotsOnDemand: true }),
@@ -274,7 +278,7 @@ const make = (config: T3Config): T3Client["Service"] => {
       const fromScan =
         scanned._tag === "Some" ? scanned.value.providers.find((p) => p.instanceId === instanceId) : undefined
       const provider = fromScan ?? config.providers.find((p) => p.instanceId === instanceId)
-      return skillsOf(provider, cwd)
+      return { cwd, skills: skillsOf(provider, cwd) }
     }),
 
     ensureProject: Effect.fn("T3Client.ensureProject")(function* (workspaceRoot, title) {

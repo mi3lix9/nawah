@@ -10,13 +10,6 @@ import { hasErrors, isReservedName, type TemplateEntry, templateFiles } from "@n
 import { Effect } from "effect"
 import type { Scan, ScanError } from "./Scanner.ts"
 
-/** The folders of a list of files that have a nawah-bot.json, nearest to the root first; "" is the root. */
-export const templateFolders = (entries: ReadonlyArray<TemplateEntry>): ReadonlyArray<string> =>
-  entries
-    .filter(({ path }) => path === TEMPLATE_MANIFEST_FILE || path.endsWith(`/${TEMPLATE_MANIFEST_FILE}`))
-    .map(({ path }) => path.slice(0, Math.max(0, path.length - TEMPLATE_MANIFEST_FILE.length - 1)))
-    .sort((a, b) => a.split("/").length - b.split("/").length || (a < b ? -1 : 1))
-
 export type CheckedTemplate =
   | {
       readonly package: BotTemplatePackage

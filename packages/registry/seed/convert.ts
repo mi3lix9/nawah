@@ -6,9 +6,9 @@
 // The checkout is only read as text. Without it, only Nawah's own templates are written.
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
-import { BOT_TEMPLATES } from "@nawah/contracts"
 import { type TemplateFile, hasErrors, readPackage, writePackage } from "@nawah/templates"
 import { convertGrokTemplate } from "@nawah/templates/grok"
+import { NAWAH_TEMPLATES } from "@nawah/templates/nawah"
 import { Glob } from "bun"
 
 const here = import.meta.dir
@@ -49,36 +49,9 @@ const save = async (folder: string, files: ReadonlyArray<TemplateFile>) => {
   }
 }
 
-const nawah = {
-  assistant: { category: "assistant", description: "Answers questions and helps with everyday tasks" },
-  coder: { category: "engineering", description: "Makes small, tested changes in your project" },
-  reviewer: { category: "engineering", description: "Reviews a change and says what blocks it" },
-  writer: { category: "writing", description: "Drafts, edits and summarizes text in your voice" },
-}
-
 const writeNawah = async () => {
-  const license = await readFile(join(here, "../../../LICENSE"), "utf8")
   await rm(join(here, "nawah"), { recursive: true, force: true })
-  for (const template of BOT_TEMPLATES) {
-    if (template.id === "blank") continue
-    const files = writePackage({
-      schema: 1,
-      name: template.name,
-      ...nawah[template.id],
-      license: "MIT",
-      licenseText: license,
-      author: { name: "Nawah", url: "https://github.com/mi3lix9/nawah" },
-      photo: null,
-      soul: `${template.soul}\n`,
-      instructions: `${template.instructions}\n`,
-      chatMode: template.chatMode,
-      skills: [],
-      automations: [],
-      connect: [],
-      firstTask: null,
-    })
-    await save(join(here, "nawah", template.id), files)
-  }
+  for (const template of NAWAH_TEMPLATES) await save(join(here, "nawah", template.id), writePackage(template.package))
 }
 
 const writeGrok = async (root: string) => {

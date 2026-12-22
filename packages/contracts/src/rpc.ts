@@ -131,6 +131,24 @@ import {
 } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
 import { LinkChoice, LinkPreview, LinkUrl } from "./link.ts"
+import { TemplateCategory, TemplateDigest } from "./botTemplate.ts"
+import { TemplateId, TemplateRef } from "./templateRef.ts"
+import {
+  ApplyTemplateUpdate,
+  GithubTemplates,
+  ImportedTemplate,
+  ImportFiles,
+  MAX_TEMPLATE_TEXT,
+  NewBotTemplate,
+  SharedTemplate,
+  TemplateDraft,
+  TemplateEdits,
+  TemplatePage,
+  TemplatePreview,
+  TemplateSort,
+  TemplateTab,
+  TemplateUpdate,
+} from "./templates.ts"
 import { LocalId, MAX_POLL_OPTIONS, MediaTicket, NewContent } from "./content.ts"
 import {
   Message,
@@ -310,6 +328,68 @@ export const AgentRpcs = RpcGroup.make(
   rpc("agents.activity", { botId: BotId }, AgentActivity),
   /** Bots this Bot may hand work to, with their roles (its roster). Owner only. */
   rpc("agents.roster", { botId: BotId }, Schema.Array(RosterEntry)),
+
+  // Bot templates and the gallery (specs/bot-model/SPEC.md §3, §4)
+  /**
+   * The gallery, 30 a page: Nawah's own, this server's listed ones and the public community ones. `query` looks in the
+   * name, description and author. `cursor` is the last page's `next`, with the other keys unchanged.
+   */
+  rpc(
+    "templates.list",
+    {
+      tab: TemplateTab,
+      query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
+      category: Schema.optionalKey(TemplateCategory),
+      /** Left out: "stars". */
+      sort: Schema.optionalKey(TemplateSort),
+      cursor: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20))),
+    },
+    TemplatePage,
+  ),
+  /** One template, whole. NotFound once it is unpublished or gone. A `file` can't be asked for again: import it. */
+  rpc("templates.get", { ref: TemplateRef }, TemplatePreview),
+  /**
+   * `owner/repo`, a repository's URL or one of a folder in it, read at the newest commit of its default branch. Another
+   * branch is Invalid: GitHub answers for a fork's commits under the original's name.
+   */
+  rpc(
+    "templates.resolveGithub",
+    { link: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500)) },
+    GithubTemplates,
+  ),
+  /** A template from a downloaded file (`text`: a package's JSON, a nawah-bot.json or a Grok-style YAML), or its folder's files. */
+  rpc(
+    "templates.import",
+    {
+      text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_TEMPLATE_TEXT))),
+      files: Schema.optionalKey(ImportFiles),
+    },
+    ImportedTemplate,
+  ),
+  /** My Bot as it would be shared, with what the scan finds. `forPublic`: for a public repository, which needs a licence. */
+  rpc(
+    "templates.draft",
+    { botId: BotId, edits: Schema.optionalKey(TemplateEdits), forPublic: Schema.optionalKey(Schema.Boolean) },
+    TemplateDraft,
+  ),
+  /**
+   * Shares my Bot on this server, or adds a version to what it was shared as. `digest` is the draft's with the same
+   * `edits`: Conflict when the Bot or a skill changed since. Invalid while the scan has an error. `listed`: in the
+   * gallery of this server; if not, only whoever has the link sees it.
+   */
+  rpc(
+    "templates.publish",
+    { botId: BotId, edits: Schema.optionalKey(TemplateEdits), digest: TemplateDigest, listed: Schema.Boolean },
+    SharedTemplate,
+  ),
+  /** Takes back a template I shared, every version. Bots made from it keep working. */
+  rpc("templates.unpublish", { id: TemplateId }, Schema.Void),
+  /** A server admin (`NAWAH_ADMINS`) takes a template out of this server's gallery, or lets it back in. The link still works. */
+  rpc("templates.unlist", { id: TemplateId, unlisted: Schema.Boolean }, Schema.Void),
+  /** The newer version of the template my Bot was made from, and what is different; null when there is none. */
+  rpc("templates.updateFor", { botId: BotId }, Schema.NullOr(TemplateUpdate)),
+  /** Takes the named parts of the version `templates.updateFor` showed; everything else stays. New automations are paused. */
+  rpc("templates.applyUpdate", ApplyTemplateUpdate, Bot),
 
   // team runs
   /** The run in a Thread, null when none ran there. Members of the conversation. */
@@ -983,7 +1063,7 @@ export class NawahRpcs extends RpcGroup.make(
       chatMode: Schema.optionalKey(ChatMode),
       /** Left out: "off" on create, unchanged on update. */
       guestAccess: Schema.optionalKey(GuestAccess),
-      /** A template's values are copied in by the client (`BOT_TEMPLATES`); left out: "" on create. */
+      /** Left out: "" on create, or the template's. */
       soul: Schema.optionalKey(Soul),
       instructions: Schema.optionalKey(Instructions),
       runtimeMode: RuntimeMode,
@@ -991,6 +1071,12 @@ export class NawahRpcs extends RpcGroup.make(
       /** Left out: "everywhere". "group" needs `homeGroupId` and `AddBots` there; the Bot joins it as it is made. */
       kind: Schema.optionalKey(BotKind),
       homeGroupId: Schema.optionalKey(Schema.NullOr(GroupId)),
+      /**
+       * Makes it from the template that was shown: its soul, instructions, skills and photo, and its automations, paused.
+       * Leave `soul` and `instructions` out then; the rest stays mine to choose, `chatMode` too. Invalid when the content
+       * isn't `digest` any more, and with a project when the template has skills.
+       */
+      template: Schema.optionalKey(NewBotTemplate),
     },
     Bot,
   ),

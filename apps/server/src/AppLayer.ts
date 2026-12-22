@@ -62,6 +62,11 @@ import { StatusRulesService } from "./status-rules/StatusRulesService.ts"
 import { StatusRulesSweeper } from "./status-rules/StatusRulesSweeper.ts"
 import { StoryService } from "./stories/StoryService.ts"
 import { TeamRunService } from "./teams/TeamRunService.ts"
+import { TemplateBots } from "./templates/TemplateBots.ts"
+import { TemplateGallery, TemplateGalleryReader } from "./templates/TemplateGallery.ts"
+import { TemplateService } from "./templates/TemplateService.ts"
+import { type TemplateConfig, TemplateSettings } from "./templates/TemplateSettings.ts"
+import { TemplateSharing } from "./templates/TemplateSharing.ts"
 
 /** The cluster: one runner, messages and runners stored in Postgres, on the plain (snake_case) pool. */
 type ShardingConfig = NonNullable<NonNullable<Parameters<typeof SingleRunner.layer>[0]>["shardingConfig"]>
@@ -106,6 +111,8 @@ export const makeAppLayer = <E, R>(
     readonly resendApiKey?: string | null
     /** Public inbound endpoints: visitor token key, proxy trust, per-Connection limits; left out keeps the defaults. */
     readonly inbound?: Partial<Inbound>
+    /** The public gallery of Bot templates, GitHub's token and the server's admins; left out: none of them. */
+    readonly templates?: Partial<TemplateConfig>
   },
 ) => {
   const leaves = Layer.mergeAll(
@@ -134,6 +141,12 @@ export const makeAppLayer = <E, R>(
     BotKinds.layer,
     StoryService.layer,
     TeamRunService.layer,
+    // Bot templates: the gallery, sharing, and Bots made from one (specs/bot-model/SPEC.md §3, §4).
+    TemplateBots.layer.pipe(
+      Layer.provideMerge(Layer.mergeAll(TemplateService.layer, TemplateSharing.layer)),
+      Layer.provideMerge(TemplateGallery.layer),
+      Layer.provide(Layer.mergeAll(AutomationService.layer, AccountPhotos.layer)),
+    ),
     // Replies that leave through a Connection; the Conversation and Bot entities hand them over.
     OutsideOutbox.layer.pipe(Layer.provideMerge(ConnectionService.layer)),
     // Automations: CRUD, runs and their outcomes (specs/bot-platform/SPEC.md §3).
@@ -169,6 +182,7 @@ export const makeAppLayer = <E, R>(
         options?.outsideHttp ?? OutsideHttp.layer,
         options?.botGates ?? BotGates.layer,
         Layer.succeed(EmailSettings, { resendApiKey: options?.resendApiKey ?? null }),
+        Layer.succeed(TemplateSettings, { ...TemplateSettings.defaultValue(), ...options?.templates }),
         Layer.succeed(InboundSettings, { ...InboundSettings.defaultValue(), ...options?.inbound }),
       ),
     ),
@@ -183,6 +197,7 @@ export const makeAppLayer = <E, R>(
     ReceiptPruner,
     StatusRulesSweeper,
     AutomationScheduler,
+    TemplateGalleryReader,
     // Tells my Presence entity when my rules change, so it needs the cluster's `Sharding` too.
     StatusRulesService.layer,
     // Polls Telegram for Connections, one poller in the cluster.

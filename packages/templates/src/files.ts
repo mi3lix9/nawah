@@ -56,6 +56,13 @@ export const escapesFolder = (path: string): boolean =>
   /^[A-Za-z]:/.test(path) ||
   path.split("/").includes("..")
 
+/** The folders of a list of files that have a nawah-bot.json, nearest to the root first; "" is the root. */
+export const templateFolders = (entries: ReadonlyArray<TemplateEntry>): ReadonlyArray<string> =>
+  entries
+    .filter(({ path }) => path === TEMPLATE_MANIFEST_FILE || path.endsWith(`/${TEMPLATE_MANIFEST_FILE}`))
+    .map(({ path }) => path.slice(0, Math.max(0, path.length - TEMPLATE_MANIFEST_FILE.length - 1)))
+    .sort((a, b) => a.split("/").length - b.split("/").length || (a < b ? -1 : 1))
+
 const isDotFile = (path: string) => path.split("/").some((part) => part.startsWith("."))
 
 /** Finds the files a manifest names and checks their paths, number and known sizes, before anything is read. */

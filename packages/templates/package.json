@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./grok": "./src/grok.ts",
+    "./nawah": "./src/nawah.ts",
     "./testing": "./src/testing.ts"
   },
   "scripts": {

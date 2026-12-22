@@ -2,6 +2,7 @@ import {
   DEFAULT_GATES,
   RUNTIME_MODES,
   type BotId,
+  type BotSkill,
   type CommandResult,
   type ConnectorCommand,
   type ConnectorId,
@@ -48,7 +49,13 @@ export const fakeConnector = (connectorId: ConnectorId) =>
     const registry = yield* ConnectorRegistry
     const session = yield* goOnline(connectorId)
     const commands: Array<ConnectorCommand> = []
-    const config = { answerStart: true, startError: null as string | null, model: "claude-opus-5-5" }
+    const config = {
+      answerStart: true,
+      startError: null as string | null,
+      model: "claude-opus-5-5",
+      /** The skills on this computer; one without files can't be read. */
+      skills: [] as Array<BotSkill & { readonly files?: Record<string, string>; readonly leftOut?: Array<string> }>,
+    }
     let threads = 0
 
     const answer = (cmd: ConnectorCommand): CommandResult | null => {
@@ -77,6 +84,19 @@ export const fakeConnector = (connectorId: ConnectorId) =>
               },
             ],
           }
+        case "ListSkills":
+          return {
+            commandId: cmd.commandId,
+            ok: true,
+            error: null,
+            skills: config.skills.map(({ name, description, place }) => ({ name, description, place })),
+          }
+        case "ReadSkill": {
+          const { files, leftOut = [] } = config.skills.find((s) => s.name === cmd.name) ?? {}
+          if (!files) return { commandId: cmd.commandId, ok: false, error: "The skill can't be read" }
+          const list = Object.entries(files).map(([path, text]) => ({ path, text }))
+          return { commandId: cmd.commandId, ok: true, error: null, skillFiles: { files: list, leftOut } }
+        }
         case "StartTurn":
           if (!config.answerStart) return null
           if (config.startError) return { commandId: cmd.commandId, ok: false, error: config.startError }

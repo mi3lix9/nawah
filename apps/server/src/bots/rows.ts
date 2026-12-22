@@ -21,6 +21,7 @@ import type {
 } from "@nawah/contracts"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/sql"
+import { loadBlocklist, readSource, templateInfo } from "../templates/source.ts"
 import { dedupe } from "../util.ts"
 
 interface BotRow {
@@ -56,6 +57,9 @@ interface BotRow {
   readonly gatesFollowMode: boolean
   readonly kind: BotKind
   readonly homeGroupId: GroupId | null
+  /** `template_source` as text, and the names of the Bot's template skills; null for everyone but its owner. */
+  readonly templateSource: string | null
+  readonly templateSkills: ReadonlyArray<string> | null
 }
 
 /**
@@ -70,9 +74,13 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>, v
              b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused, b.soul, b.instructions, b.recipe_version, b.runtime_mode, b.model, a.photo_updated_at, b.created_at, s.state, s.detail,
              b.role, b.ask_access, b.team_limits,
              b.initiative, b.gates, b.gates_follow_mode, b.kind, b.home_group_id,
-             CASE WHEN b.owner_id = ${viewer} THEN k.name END AS computer_name
+             CASE WHEN b.owner_id = ${viewer} THEN k.name END AS computer_name,
+             CASE WHEN b.owner_id = ${viewer} THEN b.template_source::text END AS template_source,
+             CASE WHEN b.owner_id = ${viewer} AND b.template_source IS NOT NULL
+               THEN jsonb_path_query_array(b.template_skills, '$[*].name') END AS template_skills
       FROM bots b JOIN accounts a ON a.id = b.id LEFT JOIN connectors k ON k.id = b.connector_id LEFT JOIN bot_status s ON s.bot_id = b.id
       WHERE ${sql.in("b.id", dedupe(ids))} ORDER BY a.handle`
+    const blocklist = rows.some((r) => r.templateSource !== null) ? yield* loadBlocklist(sql) : null
     return rows.map((r): BotWithStatus => ({
       bot: {
         // role, askAccess and teamLimits come with the teams slice (migration 0038).
@@ -85,6 +93,10 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>, v
         gatesFollowMode: r.gatesFollowMode,
         kind: r.kind,
         homeGroupId: r.homeGroupId,
+        template:
+          r.templateSource === null || blocklist === null
+            ? null
+            : templateInfo(readSource(r.templateSource), r.templateSkills ?? [], blocklist),
         id: r.id as BotId,
         ownerId: r.ownerId as PersonId,
         handle: r.handle,

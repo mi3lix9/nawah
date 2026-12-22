@@ -6,6 +6,7 @@ import { Effect, Fiber, FileSystem, Path } from "effect"
 import { TestClock } from "effect/testing"
 import { fakeGitHub, type FakeRepository, templateIn } from "./fakeGitHub.ts"
 import { emptyGallery, type Gallery, updateGallery } from "./registry.ts"
+import { NAWAH_TEMPLATES } from "@nawah/templates/nawah"
 import { loadSeeds } from "./seeds.ts"
 import { loadGallery, saveGallery } from "./store.ts"
 
@@ -515,6 +516,8 @@ it.layer(BunServices.layer)("the published folder", (it) => {
       const options = { folder: `${import.meta.dirname}/../seed`, ownRepository: "nawah/nawah", now: 5 }
       const seeds = yield* loadSeeds({ ...options, commit: "a".repeat(40), previous: [] })
       expect(seeds).toHaveLength(51)
+      // The server and the apps bring their own copy, which must be the same template.
+      expect(seeds.slice(0, 4).map(({ entry }) => entry.digest)).toEqual(NAWAH_TEMPLATES.map((t) => t.digest))
       for (const { entry, package: pkg } of seeds) {
         expect(entry.warnings, entry.path).toEqual([])
         expect(pkg.licenseText).toContain("Permission is hereby granted")

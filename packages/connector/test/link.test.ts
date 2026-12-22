@@ -79,7 +79,7 @@ describe("connector ⇄ Nawah", () => {
             machineName: "test-box",
             t3Version: "0.1.16",
             connectorVersion: "9.9.9",
-            capabilities: ["bot-recipes", "skills", "mode-limit"],
+            capabilities: ["bot-recipes", "skills", "mode-limit", "bot-skills"],
           },
         ])
       }),

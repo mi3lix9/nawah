@@ -42,12 +42,20 @@ const oneLine = (text: string) =>
     .trim()
 
 /**
+ * Text no provider runs while it loads the skill. Claude Code runs `` !`command` `` and what is in a block that opens
+ * with ```` ```! ````; with a space in the opening it shows them to the agent like any other text.
+ */
+const inert = (text: string) => text.replaceAll("```!", "``` !").replaceAll("!`", "! `")
+
+/**
  * The SKILL.md to install: `name` and `description` in front matter written anew, then the text. Every other key is
- * dropped, whichever way it was written, since some let a skill use tools without asking. The connector writes this
- * file, never the template's own.
+ * dropped, whichever way it was written, since some let a skill use tools without asking, and commands that would run
+ * as the skill is loaded are made inert. The connector writes this file, never the template's own.
  */
 export const installedSkillFile = (skillName: string, text: string): string => {
   const { fields, body } = readSkillHead(text)
   const description = typeof fields?.["description"] === "string" ? oneLine(fields["description"]) : ""
-  return `---\nname: ${skillName}\ndescription: ${JSON.stringify(description || skillName)}\n---\n\n${body.trimStart()}`
+  return inert(
+    `---\nname: ${skillName}\ndescription: ${JSON.stringify(description || skillName)}\n---\n\n${body.trimStart()}`,
+  )
 }
