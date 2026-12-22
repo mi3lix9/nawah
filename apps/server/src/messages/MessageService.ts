@@ -41,6 +41,7 @@ import { BotAccess } from "../permissions/BotAccess.ts"
 import { GroupPermissions, inRoom, requireFlag } from "../permissions/GroupPermissions.ts"
 import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
+import { fetchPageImages, pageImageUrls } from "../media/pageImages.ts"
 import { LinkPreviews } from "../links/LinkPreviews.ts"
 import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
 import { dropPins } from "./pins.ts"
@@ -371,6 +372,36 @@ export class MessageService extends Context.Service<
               ),
             )
 
+      /**
+       * Fetches a new page's remote images, puts them on the message and tells the conversation. In the background, like
+       * a link preview: the page keeps its place in the flow, and the Bot's text, steps and Stop never wait on another
+       * site. Until then the page reads `pageImages: null`; a fetch that finds nothing ends it with an empty list.
+       */
+      const fillPageImages = Effect.fnUntraced(
+        function* (authorId: string, messageId: MessageId, urls: ReadonlyArray<string>) {
+          const images = yield* fetchPageImages(mediaService, authorId, urls)
+          yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const set = yield* sql`
+                UPDATE messages SET page_images = ${JSON.stringify(images)}::jsonb
+                WHERE id = ${messageId} AND deleted_at IS NULL RETURNING id`
+              if (set.length === 0 || images.length === 0) return
+              // What lets `MediaService.open` serve them, to exactly the people who can read the message.
+              yield* sql`INSERT INTO message_media ${sql.insert(images.map((i) => ({ message_id: messageId, media_id: i.mediaId })) as never)}
+                         ON CONFLICT DO NOTHING`
+            }),
+          )
+          const message = yield* view(messageId)
+          if (message.deletedAt === null) yield* publishMessage(message.conversationId, message)
+        },
+        (effect, _authorId, messageId) =>
+          effect.pipe(
+            Effect.catchCause((cause) => Effect.logWarning(`images of page ${messageId} failed`, cause)),
+            Effect.forkIn(scope),
+            Effect.asVoid,
+          ),
+      )
+
       /** The link a new message previews: the chosen one (it must be in the body), else the body's first. */
       const chooseLink = (input: SendInput) => {
         if (!PREVIEWED_KINDS.has(input.kind ?? "text") || input.linkPreview === null) return Effect.succeed(null)
@@ -613,6 +644,7 @@ export class MessageService extends Context.Service<
           if (q.notice) return yield* new Invalid({ message: "You can't reply to a notice" })
           quotedAuthor = q.authorId
         }
+        const pageUrls = input.kind === "bot-html" ? pageImageUrls(input.body) : []
         const isReply = input.threadRootId !== null
         const alsoSent = isReply && input.alsoSentToRoom
         const mainFlow = !isReply || alsoSent
@@ -655,14 +687,15 @@ export class MessageService extends Context.Service<
               const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, forwarded_name, decider_id, mentions,
                                       bot_turn_id, ref, streaming, client_id, created_at, content, thread_title, thread_title_by, tags, last_reply_at, story_id, story_reaction,
-                                      link_url, link_preview_off, asked_by, visibility, via)
+                                      link_url, link_preview_off, asked_by, visibility, via, page_images)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
                         ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${input.forwardedName ?? null}, ${input.deciderId ?? null}, ${JSON.stringify(mentions)}::jsonb,
                         ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t},
                         ${rich === null ? null : JSON.stringify(rich.stored)}::jsonb,
                         ${post?.title ?? null}, ${post ? "member" : null}, ${post?.tagIds ?? channelTags}::text[], ${post ? t : null},
                         ${input.story?.storyId ?? null}, ${input.story?.reaction ?? null},
-                        ${linkUrl}, ${input.linkPreview === null}, ${input.askedBy ?? null}, ${visibility}, ${input.via ?? null})
+                        ${linkUrl}, ${input.linkPreview === null}, ${input.askedBy ?? null}, ${visibility}, ${input.via ?? null},
+                        ${input.kind === "bot-html" && pageUrls.length === 0 ? "[]" : null}::jsonb)
                 ON CONFLICT DO NOTHING RETURNING id`
               // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
               if (inserted.length === 0) return yield* Effect.fail("duplicate" as const)
@@ -769,6 +802,7 @@ export class MessageService extends Context.Service<
         if (isReply) yield* publishMessage(input.conversationId, yield* view(input.threadRootId!).pipe(Effect.orDie))
         if (inChannel) yield* channels.changed(input.conversationId, !isReply)
         yield* fillPreview(input.authorId, result.id, linkUrl)
+        if (pageUrls.length > 0) yield* fillPageImages(input.authorId, result.id, pageUrls)
         for (const item of result.created) yield* events.publish([item.personId], { _tag: "InboxCreated", item })
         if (result.followed.length > 0)
           yield* events.publish(result.followed, {
@@ -956,7 +990,7 @@ export class MessageService extends Context.Service<
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              yield* sql`UPDATE messages SET body = '', content = NULL, poll_closed_at = NULL, mentions = '[]'::jsonb, thread_title = NULL, thread_title_by = NULL, deleted_at = ${t} WHERE id = ${messageId}`
+              yield* sql`UPDATE messages SET body = '', content = NULL, page_images = NULL, poll_closed_at = NULL, mentions = '[]'::jsonb, thread_title = NULL, thread_title_by = NULL, deleted_at = ${t} WHERE id = ${messageId}`
               yield* sql`DELETE FROM poll_votes WHERE message_id = ${messageId}`
               yield* sql`DELETE FROM todo_marks WHERE message_id = ${messageId}`
               // A deleted message's text must not live on in anyone's Inbox.

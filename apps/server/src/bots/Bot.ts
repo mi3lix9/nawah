@@ -997,6 +997,7 @@ export const BotEntityLayer = Bot.toLayer(
         case "PostHtml":
           return Effect.gen(function* () {
             if (run.replyId === null) return
+            // Posted at once; `send` fetches its images in the background, so the turn never waits on another site.
             // Not sliced: the page is whole or nothing (people's messages stay capped by the RPC schema).
             yield* messages.send({
               conversationId: run.conversationId,
