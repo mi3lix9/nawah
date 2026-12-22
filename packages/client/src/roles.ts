@@ -125,6 +125,7 @@ export const ROLE_FLAG_GROUPS: ReadonlyArray<{
       "CreateInvites",
       "RemoveMembers",
       "BanMembers",
+      "ManageStickers",
     ],
   },
   {

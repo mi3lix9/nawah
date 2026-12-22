@@ -51,6 +51,7 @@ const post = (channelId: string, over: Partial<Message> = {}): Message => {
     forwardedFromName: null,
     deciderId: null,
     mentions: [],
+    stickers: [],
     reactions: [],
     replyCount: 0,
     lastReplyAt: null,

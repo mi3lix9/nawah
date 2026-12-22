@@ -725,7 +725,11 @@ export class FakeChannels {
         channelId: ch.id,
         signature: (extra.signed ?? ch.signPosts) ? name : null,
         tags: extra.topic ? [extra.topic] : [],
-        reactions: (extra.reactions ?? []).map(([emoji, ids]) => ({ emoji, memberIds: ids.map((x) => id(x)) })),
+        reactions: (extra.reactions ?? []).map(([emoji, ids]) => ({
+          emoji,
+          memberIds: ids.map((x) => id(x)),
+          sticker: null,
+        })),
       }
       list[list.length - 1] = next
       this.views.set(next.id, extra.views ?? 0)
