@@ -1,0 +1,144 @@
+# Bot model: one computer, three kinds, templates, public gallery
+
+A Bot runs on its owner's computer and nowhere else. Where it can be used is a choice made when it is created. To give someone else the same Bot, share a template: they get their own Bot on their own computer.
+
+This replaces part D ("Bots on people's computers") of `specs/permissions/SPEC.md`, except the recipe (soul, instructions, the Bot's own folder), which stays.
+
+| Part | Scope | Migration |
+|---|---|---|
+| 1 · Computer and permissions | Remove runners; move a Bot; own folder for owners; modes that hold | `0045_bot_owner_computer` |
+| 2 · Kinds and places | Just me / One Group / Everywhere; settings and notes per Group | `0046_bot_kinds` |
+| 3 · Templates | `nawah-bot.json`, share, preview, create, update, GitHub link | `0047_bot_templates` |
+| 4 · Public gallery | An hourly job finds templates on GitHub and publishes `index.json` | `0048_template_gallery` if it needs one |
+
+Migrations 0041–0044 are left for other open branches.
+
+## 0 · Rules for every part
+
+**Wire compatibility.** Clients (installed apps too), connectors and servers deploy separately.
+- A field added to a server payload gets `Schema.withDecodingDefaultKey`, with a test that decodes a payload without it.
+- Never send an older client a new event `_tag` or a new literal in an existing field: it can't decode it, and one bad Bot fails the whole bootstrap. Add an optional key to an existing payload instead.
+- A field an older client requires keeps being sent after its feature is gone (`BotActivityItem.ranOn` is always `"owner"`, `Bot.t3ProjectId` is never null on the wire, `RunnerStatusChanged` stays decodable but is never sent).
+- A new connector command or StartTurn key is sent only to a connector with the matching capability.
+
+**UI.** The Bot settings redesign (`feat/rebuild-bot-settings`, approved by the owner) owns the settings frame, its sections, its wording and its save behaviour. This spec's UI is added to those sections, never beside them. Until that branch merges, no part changes `apps/one/src/features/bot/**`, `features/agents/**`, `features/new/BotFields.tsx`, `features/group/SheetHost.tsx` or the `ui/` kit. Every string is added in English and Arabic.
+
+## 1 · Computer and permissions
+
+### One computer
+
+- Every turn runs on `bots.connector_id`, whoever asked. `BotRunners`, `bots.myRunner` / `setRunner` / `removeRunner`, `runsOn`, `preferModel`, `runnerPersonId` and `person_id` on approval rules are removed.
+- Migration: a Bot with `runs_on = 'user'` never ran on its owner's computer for others, so it gets `use_access = 'owner'`, `chat_access = 'owner'`, `guest_access = 'off'` and its grants other than `blocked` are removed. Queued or running turns with a `runner_person_id` become `stopped`, and their pending approvals `expired`. Rules with a `person_id` are deleted. Then `bot_runners`, `bots.runs_on`, `bot_turns.runner_person_id` and `approval_rules.person_id` are dropped.
+- `bots.move(botId, connectorId, t3ProjectId | null)`, owner only. The connector must be the owner's and not revoked; the project is checked live on it; null means the Bot's own folder and needs `bot-recipes`. The old computer may be offline or revoked. A running turn is stopped first and queued turns go to the new computer. A model the new computer doesn't list becomes null. The existing "moved" path in `promptFor` starts new T3 threads with the last 20 messages.
+- `bots.create` accepts a null project (its own folder). In the database the project is then NULL; on the wire `t3ProjectId` and `t3ProjectName` are `""` and the new key `Bot.ownFolder` is `true` (default `false`).
+- `Bot.computerName` (default `null`): the connector's name, sent only to the owner. Others see "Runs on <owner>'s computer".
+- New Bot never fills in a computer or project silently when there is more than one to choose from.
+
+### Modes that hold
+
+- `bots.update` takes a patch: every field but `botId` is optional and a field left out is unchanged. Clients send only what changed.
+- After any change to a Bot, `BotStatusChanged` goes to the Bot's audience with the optional key `bot`, so open clients replace their copy. Owner-only fields are never sent to other people.
+- `bot_places` (`bot_id`, `group_id`, PK both): the Bot's settings in one Group; a missing row or null column means "Same as Bot". Part 1 adds `mode` (when the owner asks), `member_mode` (when others ask) and `limit_mode` (the most a Group admin allows).
+- The mode of a turn:
+  1. Owner: `place.mode ?? bot.runtimeMode`.
+  2. Others: the stricter of 1 and `place.member_mode ?? cap(level) ?? bot.runtimeMode`. In a Group, `member_mode` replaces the `user` cap; `trusted` keeps its own cap when that is more permissive.
+  3. In a Group, never above `limit_mode`.
+  4. An outside person's turn (with `outsideCode: always`) and a wake with someone else's payload are always `approval-required`.
+- `bots.places(botId)` and `bots.setPlace(botId, groupId, patch)`. The owner sets `mode` and `member_mode`; a member with `ManageBots` sets only `limit_mode`. Raising `member_mode` above `approval-required` asks for confirmation once, in the client: "Anyone in <Group> can make this Bot run commands on your computer without asking."
+- A change applies from the next turn. The server resolves the mode when the turn starts, not when it is queued.
+- **Gates follow the mode.** `Bot.gatesFollowMode` (default `false` when the key is missing; new Bots `true`). While it is true, `promise` and `spend` are `always` for Ask and Accept edits, `unsure` for Auto and `never` for Full access, and in Full access the prompt has no "ask your owner" line. Setting either gate by hand sets it to false, and what the owner set then holds in every mode. Migration: true where both are still `always`. `sendOutside`, `outsideCode` and `proactivePost` don't change.
+- **Unsupported modes.** The connector maps a mode the provider lacks: `auto` → `full-access` (the owner's earlier decision), `full-access` → `auto`, else `approval-required`; `auto-accept-edits` → `approval-required`. `@nawah/client` exports the same function, and the picker offers only supported modes and names the one that will run.
+- **Always allow.** `ApprovalRule.match`: `exact` (default) or `prefix`. The decision `always-allow-similar` stores a prefix rule: the program and, for programs with subcommands, the subcommand (`git status`, `bun run`). It is offered only for a single simple command. A prefix rule never matches a command with shell control or expansion (`;`, `&`, `|`, `<`, `>`, `` ` ``, `$(`, `${`, newlines), and is never offered for shells, interpreters with inline code, `sudo`, `env`, `xargs`, `rm`, `curl` or `wget`. Matching compares parsed words, not text.
+- **Why it asked.** `Approval.reason` (default `null`): `mode`, `member-mode`, `group-limit`, `outside`, `gate`, `question` or `provider` (the provider asked although the mode is Full access). The card says it in one line and links the owner to the setting. It names the computer.
+
+## 2 · Kinds and places
+
+`Bot.kind`: `me | group | everywhere` (default `everywhere`) and `Bot.homeGroupId` (default `null`).
+
+| | Just me | One Group | Everywhere |
+|---|---|---|---|
+| Bot Chat | the owner | nobody | `chatAccess` |
+| Groups | none | its home Group | any the owner adds it to |
+| Channels | none | none | as today |
+| Guest mode | off | off | `guestAccess` |
+
+- The server enforces every cell: access level, adding to Groups and channels, guest lookup, opening a Bot Chat, team handoffs and automation targets. A setting a kind doesn't allow is refused with a clear message, not ignored.
+- A Group Bot is created with `bots.create({ kind: "group", homeGroupId })` by a member with `AddBots`, and joins in the same transaction. It runs on its maker's computer.
+- Its automations post in its home Group. The default target is the Group's default room; `bot-chat` isn't offered and `quiet` posts nothing. A held post's Approval shows in the owner's Inbox and in the target room.
+- When its owner leaves or is removed, or the Group is deleted, the Bot leaves and becomes `me`, with its automations paused. It is never deleted.
+- `bots.setKind(botId, kind, homeGroupId?)`, owner only. Switching to `me` or `group` removes it from the places it can no longer be in; the client lists them first and asks.
+- Migration: a Bot that is in a Group, a channel or another conversation than its owner's Bot Chat, or that others can open or call as a guest, becomes `everywhere`; every other Bot becomes `me`.
+- **Per Group**, `bot_places` also gets `reply_in`, `use_access`, `instructions` (≤ 4 000 characters) and `notes`. The owner sets them. The Group's instructions go in front of a T3 thread's first message, and again when they have changed since that thread last got them.
+- **Notes per place.** `notes_read` and `notes_write` use the notes of the turn's Group; in a Bot Chat, the Bot's own notes. Notes never cross places. `agents.notes` and `agents.setNotes` take an optional `groupId`. Existing notes stay the Bot Chat's.
+- Group admins see each Bot in the Group's settings with its owner, whose computer it runs on, its effective modes, a limit and Remove.
+
+## 3 · Bot templates
+
+### The format
+
+A folder with `nawah-bot.json` at a repository's root or in any folder of it. Text lives in files beside it.
+
+```json
+{
+  "schema": 1,
+  "name": "Bug triager",
+  "description": "Sorts new issues and finds duplicates",
+  "category": "engineering",
+  "license": "MIT",
+  "author": { "name": "Example", "url": "https://example.com" },
+  "photo": "photo.png",
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "chatMode": "threads",
+  "skills": ["skills/triage"],
+  "automations": [{ "name": "Morning triage", "prompt": "Triage new issues", "when": { "_tag": "weekly", "days": [0, 1, 2, 3, 4], "time": "09:00" } }],
+  "connect": [{ "name": "GitHub", "why": "Reads and labels issues" }],
+  "firstTask": "Triage the 10 newest issues"
+}
+```
+
+- `@nawah/contracts` holds the schema (`BotTemplateManifest`) and the resolved form (`BotTemplatePackage`: the manifest with its text and skill files inlined). `packages/templates` holds the pure code used by the server, the client and the gallery job: read a package from a list of files, validate it, digest it, compare two versions, scan it, and convert Grok-style `template.yaml`.
+- Limits: 40 files, 256 KB each, 1 MB in total, 20 skills, 10 automations, the soul and instructions limits in `bot.ts`. Text files only, except the photo (PNG, JPEG or WebP, ≤ 512 KB). Paths are relative, without `..`, links or absolute parts.
+- Automations carry only triggers that need no room, Connection or webhook: once, weekly, interval, check-in.
+- **Never in a template:** messages, notes, project files, computer, project, model account, people, Groups, access, permission mode, gates, or webhook addresses.
+- **The scan** answers a list of findings: `error` (invalid file, too large, a secret, no licence when public) and `warning` (scripts or executable code in a skill, commands that pipe a download into a shell, hidden or bidirectional Unicode, text telling the agent to hide things from its owner). Findings name the file and line and never repeat a secret.
+
+### In Nawah
+
+- `bot_templates` (`id`, `author_id`, `bot_id` null, `listed`, `created_at`, `deleted_at`) and `bot_template_versions` (`template_id`, `version`, `digest`, `package` jsonb, `created_at`). `bots.template_source` (jsonb, null): the template id or the repository and path, the version or commit, and the digest it was made from.
+- RPCs: `templates.draft(botId)` (the package as it would be shared, with findings) · `templates.publish(botId, edits, listed)` · `templates.get(ref)` · `templates.list(query, cursor)` (this server's listed ones) · `templates.unpublish` · `templates.resolveGithub(link)` · `templates.import(file | text)` · `templates.updateFor(botId)` (the newer version and the difference) · `templates.applyUpdate(botId, digest, fields)`. Server admins may unlist.
+- **Create from a template.** `bots.create` takes `template: { ref, digest }`. The server uses the package with exactly that digest, so what was previewed is what is made. Automations are added paused. The new owner picks the computer and the permission mode; the mode is never read from the template. The first task is offered in the composer, never sent by itself.
+- **Skills** are files. A Bot with template skills uses its own folder; the connector writes them there (`bot-skills` capability; `Recipe.skills`, optional) in the folders T3's providers read, only under the Bot's folder, and removes only the ones it wrote. Nothing is executed on install.
+- To share a skill, the connector reads it from the owner's computer with `ReadSkill`, only for a name in that Bot's `ListSkills` answer, within the limits above and without following links out of the skill's folder.
+- **Share:** a link (`/bots/t/<id>`), a card in a chat, or a downloaded file. A template that isn't listed is still visible to anyone who has the link and an account on this server.
+- **Updates** are never applied by themselves. The owner sees the difference and chooses which parts to take; their own edits are kept unless they choose otherwise.
+- **GitHub links.** `owner/repo`, a repository URL, or a URL to a folder. The server resolves the default branch to a commit and downloads that commit, from GitHub's own hosts only, with size and time limits, and without following redirects elsewhere. A template that isn't in the gallery is marked "Not checked".
+- The preview shows everything: soul, instructions, every skill file, automations, what to connect and the findings. A template's text is untrusted and is shown as text.
+
+## 4 · Public gallery
+
+- **Listing.** A public GitHub repository with the topic `nawah-bot` and at least one valid `nawah-bot.json` is listed. Nobody submits or approves anything.
+- **The job** is `packages/registry`, run hourly by a GitHub Actions workflow in this repository. It searches by topic, reads each repository at its newest commit, runs the scan, and publishes `v1/index.json` and one package file per digest to the `registry` branch. An unchanged commit isn't read again. An error on one repository doesn't stop the others, and a failed search never empties the index.
+- An entry has the repository, path, commit, digest, name, description, category, author, licence, stars, `updatedAt`, warnings and `source` (`nawah`, `community` or `catalogue`). Rejected templates are listed in `v1/rejected.json` with the reason, so authors can see why.
+- `packages/registry/blocklist.json` names repositories, owners and digests that are removed. The index carries it, and a Bot made from a blocked template shows its owner a warning.
+- **Repository code is data.** The job never installs, imports or runs anything from a scanned repository. The workflow's token can write only to this repository's contents, and scanned text never reaches a shell command.
+- **Seed.** The Nawah templates and the converted templates of `cobusgreyling/grok-bot-templates` (MIT, commit `4f3f28b`), each with its author, licence text and link.
+- The server reads the index from `BOT_REGISTRY_URL` (default: this repository's `registry` branch; `off` turns the community part off), at most once an hour, checks every package against its digest, and keeps the last good copy.
+- **Gallery UI:** From Nawah, From this server, Community; search, categories, sorted by stars or newest. No install counts are collected.
+
+## Tests
+
+- Migrations: a Bot of each `runs_on` value; a Bot in and out of Groups.
+- The mode table: owner, trusted, user, outside and wake turns, with and without a place, a limit and Full access.
+- Prefix rules: chained commands, substitutions, quotes, newlines and the refused programs.
+- Every cell of the kind table, through the RPCs.
+- Notes and instructions never cross places.
+- Templates: path escapes, limits, secrets, digests that don't match, an update that keeps the owner's edits.
+- The gallery job against recorded responses, with a hostile repository.
+
+## Owner decisions (2026-12-22)
+
+1. A Bot runs only on its owner's computer.
+2. Templates replace running someone else's Bot, in the style of Grok Bot's templates.
+3. The gallery fills itself from GitHub, as skills.sh does, with no submissions.
+4. Members stay on Ask in a Group until the owner raises it. "Just me" Bots stay out of Groups.
