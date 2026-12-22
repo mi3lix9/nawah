@@ -196,12 +196,18 @@ interface WakeInfo {
   readonly postTo: { readonly conversationId: ConversationId; readonly placeRoot: MessageId | null } | null
   /** A follow-up goes on in the T3 thread of the turn that asked. */
   readonly resumeThread: T3ThreadId | null
-  /**
-   * Its payload came from someone but the owner (an event, a webhook, a connection): the turn runs at level `user`,
-   * scoped to where it runs, without the owner-only tools, and always asks before running code (approval-required).
-   */
-  readonly thirdParty?: boolean
 }
+
+/** Whose turn a wake is, and where it runs: a follow-up keeps what the turn that asked had. */
+type WakeFor = Pick<Queued, "level" | "askerId" | "guest" | "connectorId" | "runnerPersonId">
+
+/**
+ * A turn that stands for the owner but below their level carries someone else's words (an event, a webhook, a
+ * connection, or a follow-up or handoff of one). It always asks before running code (approval-required), is scoped to
+ * where it runs and has no owner-only tools. Read from the turn's own columns, so it survives a restart.
+ */
+const isThirdParty = (turn: Pick<Queued, "level" | "askerId">, ownerId: PersonId) =>
+  turn.level !== "owner" && turn.askerId === ownerId
 
 /** What a wake's anchor and reply chip show. */
 type WakeLabel = Pick<WakeInfo, "automationId" | "name" | "kind" | "reason">
@@ -338,7 +344,12 @@ export const BotEntityLayer = Bot.toLayer(
               WHERE id = ${messageId}`.pipe(Effect.orDie, Effect.asVoid)
 
     /** The system message a wake turn's reply threads under (ref `automation-run`): it stands in for a trigger. */
-    const postAnchor = (conversationId: ConversationId, placeRoot: MessageId | null, wake: WakeLabel) =>
+    const postAnchor = (
+      conversationId: ConversationId,
+      placeRoot: MessageId | null,
+      wake: WakeLabel,
+      as: { readonly guest?: boolean; readonly visibility?: "all" | "internal" } = {},
+    ) =>
       messages
         .send({
           conversationId,
@@ -349,6 +360,7 @@ export const BotEntityLayer = Bot.toLayer(
           alsoSentToRoom: false,
           kind: "system",
           ref: "automation-run",
+          ...as,
         })
         .pipe(Effect.orDie)
 
@@ -552,9 +564,10 @@ export const BotEntityLayer = Bot.toLayer(
 
     /** Queues a wake turn: its anchor now (unless deferred), its row, its place in the FIFO. */
     const enqueueWake = Effect.fnUntraced(function* (
-      owner: { ownerId: PersonId; connectorId: ConnectorId },
+      who: WakeFor,
       conversationId: ConversationId,
       wake: WakeInfo,
+      internal = false,
     ) {
       const turnId = newId("t") as TurnId
       // A run handed back to the scheduler (the server restarted while it waited) keeps the anchor it already posted.
@@ -570,29 +583,31 @@ export const BotEntityLayer = Bot.toLayer(
         ? null
         : kept
           ? { id: kept.id as MessageId }
-          : yield* postAnchor(conversationId, wake.placeRoot, wake)
+          : yield* postAnchor(conversationId, wake.placeRoot, wake, {
+              guest: who.guest,
+              visibility: internal ? "internal" : "all",
+            })
       // A deferred turn has no trigger message yet: a placeholder id until its anchor is posted.
       const triggerMessageId = (anchor?.id ?? newId("m")) as MessageId
       const threadRootId = anchor ? (wake.placeRoot ?? anchor.id) : null
       const t = yield* now
-      const level: TurnLevel = wake.thirdParty ? "user" : "owner"
       yield* sql`
         INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, thread_root_id, in_flow, guest, state,
                                level, asker_id, connector_id, runner_person_id, started_at, automation_run_id)
-        VALUES (${turnId}, ${botId}, ${conversationId}, ${triggerMessageId}, ${threadRootId}, false, false, 'queued',
-                ${level}, ${owner.ownerId}, ${owner.connectorId}, NULL, ${t}, ${wake.runId})`
+        VALUES (${turnId}, ${botId}, ${conversationId}, ${triggerMessageId}, ${threadRootId}, false, ${who.guest}, 'queued',
+                ${who.level}, ${who.askerId}, ${who.connectorId}, ${who.runnerPersonId}, ${t}, ${wake.runId})`
       queue.push({
         turnId,
         conversationId,
         triggerMessageId,
         threadRootId,
-        guest: false,
+        guest: who.guest,
         replyId: null,
-        level,
-        askerId: owner.ownerId,
-        connectorId: owner.connectorId,
-        runnerPersonId: null,
-        // A wake turn isn't a team step; a Bot it mentions starts a run with the owner as its starter.
+        level: who.level,
+        askerId: who.askerId,
+        connectorId: who.connectorId,
+        runnerPersonId: who.runnerPersonId,
+        // A wake turn isn't a team step; a Bot it mentions starts a run with its asker as the starter.
         teamRunId: null,
         askedBy: null,
         wake,
@@ -614,25 +629,39 @@ export const BotEntityLayer = Bot.toLayer(
       if (kind === "post" && !deny && ref) yield* postApproved(ref as AutomationRunId, a.detail ?? "")
       if (kind === "ask") {
         const [row] = yield* sql<{ wakeOnDecide: boolean }>`SELECT wake_on_decide FROM approvals WHERE id = ${a.id}`
-        const [turn] = yield* sql<{ threadRootId: string | null; t3ThreadId: string | null }>`
-          SELECT thread_root_id, t3_thread_id FROM bot_turns WHERE id = ${a.turnId}`
         const bot = yield* requireBot()
-        // The tool already answered "pending": the Bot hears the decision in a new turn of the same Thread.
+        const [turn] = yield* sql<
+          WakeFor & { threadRootId: MessageId | null; t3ThreadId: T3ThreadId | null; internal: boolean }
+        >`
+          SELECT t.thread_root_id, t.t3_thread_id, t.level, COALESCE(t.asker_id, ${bot.ownerId}) AS asker_id, t.guest,
+                 t.connector_id, t.runner_person_id,
+                 EXISTS (SELECT 1 FROM messages m JOIN rooms r ON r.conversation_id = m.conversation_id
+                           JOIN connections c ON c.room_id = r.id
+                         WHERE m.id = t.trigger_message_id AND m.visibility = 'internal') AS internal
+          FROM bot_turns t WHERE t.id = ${a.turnId}`
+        // The tool already answered "pending": the Bot hears the decision in a new turn of the same Thread. The owner
+        // decided, but the turn is still its asker's: it never gets more than the turn that asked had.
         if (row?.wakeOnDecide && turn)
-          yield* enqueueWake(bot, a.conversationId, {
-            runId: null,
-            automationId: null,
-            name: "Approval",
-            kind: "approval",
-            reason: `${deny ? "Denied" : "Allowed"}: ${a.summary}`.slice(0, 200),
-            defer: false,
-            silenceable: false,
-            quiet: false,
-            fresh: false,
-            placeRoot: turn.threadRootId as MessageId | null,
-            postTo: null,
-            resumeThread: turn.t3ThreadId as T3ThreadId | null,
-          })
+          yield* enqueueWake(
+            { ...turn, connectorId: turn.runnerPersonId === null ? bot.connectorId : turn.connectorId },
+            a.conversationId,
+            {
+              runId: null,
+              automationId: null,
+              name: "Approval",
+              kind: "approval",
+              reason: `${deny ? "Denied" : "Allowed"}: ${a.summary}`.slice(0, 200),
+              defer: false,
+              silenceable: false,
+              quiet: false,
+              fresh: false,
+              placeRoot: turn.threadRootId,
+              postTo: null,
+              resumeThread: turn.t3ThreadId,
+            },
+            // What answered an internal note never goes out through a Connection.
+            turn.internal && turn.level !== "owner",
+          )
       }
       return settled
     })
@@ -709,7 +738,8 @@ export const BotEntityLayer = Bot.toLayer(
       const trigger = triggerRow && { ...triggerRow, body: (yield* textOf(sql, [triggerRow])).get(triggerRow.id)! }
       const botChat = conv?.kind === "bot-chat"
       // A turn that answers an outside person never reads internal notes: they are the members' alone.
-      const outsideTurn = isOutsideMember(run.askerId) || isOutsideMember(triggerRow?.authorId ?? "")
+      const outsideTurn =
+        isOutsideMember(run.askerId) || isOutsideMember(triggerRow?.authorId ?? "") || isThirdParty(run, bot.ownerId)
       // A guest sends T3 nothing beyond the trigger and its quote: not the thread root, not the room's name.
       const [root] = run.guest
         ? [trigger]
@@ -882,10 +912,10 @@ export const BotEntityLayer = Bot.toLayer(
               run.askerId,
               runner ? runner.runtimeMode : modeFor(p.bot, run.level),
             )
-            // A wake with someone else's payload always asks before it runs code, whatever the gates say. The server
+            // A turn with someone else's payload always asks before it runs code, whatever the gates say. The server
             // owner's cap comes last, so no turn escapes it: every StartTurn is built here.
             const runtimeMode = stricterMode(
-              run.wake?.thirdParty ? stricterMode(asked, "approval-required") : asked,
+              isThirdParty(run, p.bot.ownerId) ? stricterMode(asked, "approval-required") : asked,
               rules.botMaxAccess,
             )
             // Under a cap, a computer too old to hold it gets no "auto": it may turn that into "full-access".
@@ -1547,7 +1577,21 @@ export const BotEntityLayer = Bot.toLayer(
             }
             const quiet = target._tag === "quiet"
             const silenceable = automation.skipIfNothingNew || automation.when._tag === "check-in"
-            yield* enqueueWake(bot, conversationId, {
+            // Someone but the owner wrote what it reacts to: an event's message, a webhook body, an outside person.
+            // The owner's own "Run now" is theirs.
+            const thirdParty =
+              run.reason !== "Run now" &&
+              (automation.when._tag === "event" ||
+                automation.when._tag === "webhook" ||
+                automation.when._tag === "connection")
+            const who: WakeFor = {
+              level: thirdParty ? "user" : "owner",
+              askerId: bot.ownerId,
+              guest: false,
+              connectorId: bot.connectorId,
+              runnerPersonId: null,
+            }
+            yield* enqueueWake(who, conversationId, {
               runId,
               automationId: automation.id,
               name: automation.name,
@@ -1560,13 +1604,6 @@ export const BotEntityLayer = Bot.toLayer(
               placeRoot,
               postTo,
               resumeThread: null,
-              // Someone but the owner wrote what it reacts to: an event's message, a webhook body, an outside person.
-              // The owner's own "Run now" is theirs.
-              thirdParty:
-                run.reason !== "Run now" &&
-                (automation.when._tag === "event" ||
-                  automation.when._tag === "webhook" ||
-                  automation.when._tag === "connection"),
             })
           }),
         ).pipe(Effect.orDie, Effect.asVoid),
