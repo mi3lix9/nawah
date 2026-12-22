@@ -175,13 +175,14 @@ export const PackCard = ({ packId }: { packId: string }) => {
   const pack = usePack(packId)
   if (pack === null || typeof pack === "string") return null
   return (
-    <button
-      type="button"
+    // A div with a clear button over it, of a fixed height: Android sizes a <button> to its content, and the bubble
+    // around it by what it held before the pack arrived.
+    <div
       data-pack-card=""
-      aria-label={t("stickers.openPack", { name: pack.name })}
-      className="flex w-72 max-w-full items-center gap-3 rounded-lg bg-[color-mix(in_srgb,currentColor_8%,transparent)] p-2 text-start hover:bg-[color-mix(in_srgb,currentColor_13%,transparent)]"
-      onClick={() => openSheet({ _tag: "StickerPack", packId, sticker: null })}
+      className="relative flex w-72 max-w-full items-center gap-3 overflow-hidden rounded-lg px-2"
+      style={{ height: CARD }}
     >
+      <span aria-hidden="true" className="absolute inset-0 bg-current opacity-10" />
       {pack.stickers[0] ? <StickerPicture sticker={pack.stickers[0]} size={52} /> : <Icon name="sticker" size={32} />}
       <span className="flex min-w-0 flex-1 flex-col">
         <span dir="auto" className="truncate text-sm font-semibold">
@@ -191,9 +192,16 @@ export const PackCard = ({ packId }: { packId: string }) => {
           {t("stickers.pack")} · {countWords(pack.stickers.length)}
         </span>
       </span>
-    </button>
+      <button
+        type="button"
+        aria-label={t("stickers.openPack", { name: pack.name })}
+        className="absolute inset-0 border-0 bg-transparent"
+        onClick={() => openSheet({ _tag: "StickerPack", packId, sticker: null })}
+      />
+    </div>
   )
 }
+const CARD = 68
 
 /** `/stickers/:packId`: the pack's sheet over my chats. */
 export const StickerPackRoute = ({ packId }: { packId: string }) => {

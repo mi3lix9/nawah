@@ -25,7 +25,7 @@ export const EmojiPanel = ({
     <>
       {store.stickers === null ? null : (
         // The editor keeps its caret.
-        <div className="shrink-0 p-2" onMouseDown={(e) => e.preventDefault()}>
+        <div className="shrink-0 bg-[var(--bg)] p-2" onMouseDown={(e) => e.preventDefault()}>
           <Tabs
             label={t("stickers.title")}
             value={tab}

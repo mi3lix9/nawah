@@ -59,7 +59,13 @@ export function ContextMenu({
         {children}
       </div>
       {shown ? (
-        <Floating at={at} onClose={close} dim lifted={lift && at.h > 0 ? children : undefined}>
+        <Floating
+          at={at}
+          onClose={close}
+          dim
+          lifted={lift && at.h > 0 ? children : undefined}
+          content={items.length > 0 ? "menu" : "panel"}
+        >
           {/* `above` (the reaction bar) sits over the card, inside the measured box so it stays on screen. */}
           <div className="flex flex-col items-start">
             {above}

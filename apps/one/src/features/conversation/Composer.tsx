@@ -41,11 +41,12 @@ import {
   roomOfConversation,
 } from "@nawah/client"
 import { type BotSkill, type BotWithStatus, findMentionTokens, type LinkPreview, type Sticker } from "@nawah/contracts"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { One } from "one"
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { getUi, setDraft, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { BotBadge, cn, Icon, IconButton, type IconName, Tooltip, useToast } from "../../ui/index.ts"
+import { BotBadge, cn, Icon, IconButton, type IconName, Tooltip, useDismiss, useToast } from "../../ui/index.ts"
 import { GlassFill } from "../../ui/GlassFill"
 import { WhoAvatar } from "../shell/avatars.tsx"
 import { EmojiPanel } from "../stickers/EmojiPanel.tsx"
@@ -114,6 +115,7 @@ const roomOf = (store: Store, conversationId: string) => {
 }
 
 const NO_PICKS = {}
+const web = process.env.ONE_PLATFORM === "web"
 
 /** Members of the conversation, as mention rows. */
 const mentionMembers = (store: Store, dir: ReadonlyMap<string, Who>, conversationId: string) => {
@@ -416,6 +418,25 @@ const useSkills = (bots: ReadonlyArray<Who>, open: boolean): ReadonlyArray<Skill
   )
 }
 
+/**
+ * The phone app's panel: under the composer, in the keyboard's place, as wide as the screen. Not over the messages as
+ * on the web: Android gives a box placed by percentages (`bottom: 100%`, `min(100%, …)`) no size. Back closes it.
+ */
+const DockedPanel = ({ onClose, children }: { onClose: () => void; children: ReactNode }) => {
+  useDismiss(onClose)
+  useEffect(() => void One.Keyboard.dismiss(), [])
+  return (
+    <div
+      role="dialog"
+      aria-label={t("emoji")}
+      className="mt-2 flex flex-col overflow-hidden rounded-2xl border border-[var(--rule)] bg-[var(--bg)]"
+      style={{ height: 340 }}
+    >
+      {children}
+    </div>
+  )
+}
+
 export const Composer = (p: ComposerProps) => {
   const session = useSession()
   const { store } = useSessionState()
@@ -661,7 +682,11 @@ export const Composer = (p: ComposerProps) => {
       </div>
     ) : null
   // A click anywhere else closes the panel; the composer sits above this so its own clicks still land.
-  const outside = emojiOpen ? <div className="fixed inset-0 z-10" onClick={() => setEmojiOpen(false)} /> : null
+  const outside = emojiOpen && web ? <div className="fixed inset-0 z-10" onClick={() => setEmojiOpen(false)} /> : null
+  const panel = (
+    <EmojiPanel onEmoji={pickEmoji} onSticker={pickSticker} hold={{ big: sendBig, inText: (x) => insertSticker(x) }} />
+  )
+  const docked = emojiOpen && !web ? <DockedPanel onClose={() => setEmojiOpen(false)}>{panel}</DockedPanel> : null
   const form = (
     <div className={cn(full ? "relative flex flex-col gap-2" : "relative flex items-end gap-2", emojiOpen && "z-20")}>
       {full ? (
@@ -724,7 +749,7 @@ export const Composer = (p: ComposerProps) => {
         </>
       )}
       {menu}
-      {emojiOpen ? (
+      {emojiOpen && web ? (
         <div
           role="dialog"
           aria-label={t("emoji")}
@@ -733,11 +758,7 @@ export const Composer = (p: ComposerProps) => {
             full ? "top-12" : "bottom-full mb-2",
           )}
         >
-          <EmojiPanel
-            onEmoji={pickEmoji}
-            onSticker={pickSticker}
-            hold={{ big: sendBig, inText: (x) => insertSticker(x) }}
-          />
+          {panel}
         </div>
       ) : null}
     </div>
@@ -971,12 +992,14 @@ export const Composer = (p: ComposerProps) => {
             {outside}
             <Strips draftKey={draftKey} store={store} dir={dir} />
             {form}
+            {docked}
           </div>
         </div>
       ) : (
         <>
           {outside}
           {form}
+          {docked}
         </>
       )}
     </div>

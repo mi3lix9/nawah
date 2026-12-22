@@ -13,6 +13,9 @@ import { HScroll } from "../conversation/attach/HScroll"
 import { StickerButton, StickerPicture } from "./Sticker.tsx"
 
 const COLUMNS = 5
+/** The picker's header, and a row of stickers. */
+const HEADER = 30
+const ROW = 68
 const keepFocus = (e: { preventDefault: () => void }) => e.preventDefault()
 
 interface Section {
@@ -57,8 +60,20 @@ const Cell = ({ sticker, onPick, hold }: { sticker: Sticker; onPick: () => void;
   )
 }
 
+const Header = ({ section }: { section: Section }) => (
+  <p
+    dir="auto"
+    className="flex items-center gap-1.5 bg-[var(--bg)] px-3 text-xs font-medium text-[var(--muted)]"
+    style={{ height: HEADER }}
+  >
+    <span className="truncate">{section.title}</span>
+    {section.pack?.owner._tag === "Group" ? <Icon name="users" size={12} /> : null}
+    {section.pack?.stickers.some((s) => s.soundMediaId) ? <Icon name="volume" size={12} /> : null}
+  </p>
+)
+
 const Grid = ({ stickers, children }: { stickers: ReadonlyArray<Sticker>; children: (s: Sticker) => ReactNode }) => (
-  <div className="flex px-2">
+  <div className="flex px-2" style={{ height: ROW }}>
     {Array.from({ length: COLUMNS }, (_, i) => (
       <div key={stickers[i]?.id ?? i} className="min-w-0 flex-1">
         {stickers[i] ? children(stickers[i]) : null}
@@ -81,8 +96,8 @@ export const StickersTab = ({
   const recent = useUi((u) => u.recentStickers)
   const [query, setQuery] = useState("")
   const [current, setCurrent] = useState<string | null>(null)
-  /** Each row's place in the list, as measured: which pack is at the top follows from the scroll. */
-  const frames = useRef(new Map<string, number>())
+  /** The section at the top of the view: its header stays there, as in the emoji picker. */
+  const [top, setTop] = useState<string | null>(null)
   /** A jump names its own pack: the last ones can't scroll all the way up. */
   const jumped = useRef(0)
   const list = useRef<UI.VirtualListHandle>(null)
@@ -114,16 +129,21 @@ export const StickersTab = ({
   ])
   const shown = sections.some((s) => s.id === current) ? current : sections[0]?.id
   const follow = (offset: number) => {
-    if (Date.now() - jumped.current < 700) return
     let id = sections[0]?.id ?? null
-    for (const s of sections) if ((frames.current.get(s.id) ?? Infinity) <= offset + 12) id = s.id
-    setCurrent(id)
+    let y = 0
+    for (const x of sections) {
+      if (y <= offset + HEADER / 2) id = x.id
+      y += HEADER + Math.ceil(x.stickers.length / COLUMNS) * ROW
+    }
+    setTop(id)
+    if (Date.now() - jumped.current > 700) setCurrent(id)
   }
   const jump = (id: string) => {
     jumped.current = Date.now()
     setCurrent(id)
     list.current?.scrollToIndex({ index: rows.findIndex((r) => r.key === id), viewPosition: 0 })
   }
+  const pinned = sections.find((s) => s.id === top) ?? sections[0]
   const manage = () => void navigate(settingsHref("stickers"))
   const barButton = (key: string, label: string, on: boolean, onClick: () => void, face: ReactNode) => (
     <button
@@ -132,7 +152,7 @@ export const StickersTab = ({
       aria-label={label}
       aria-current={on ? "true" : undefined}
       className={cn(
-        "relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--hover)]",
+        "relative flex h-8 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--ink-2)] hover:bg-[var(--hover)]",
         on && "bg-[var(--selected)] text-[var(--ink)]",
       )}
       onMouseDown={keepFocus}
@@ -142,8 +162,8 @@ export const StickersTab = ({
     </button>
   )
   return (
-    <div data-stickers-tab="" className="flex min-h-0 flex-1 flex-col">
-      <div className="px-2 pb-1.5">
+    <div data-stickers-tab="" className="flex min-h-0 flex-1 flex-col bg-[var(--bg)]">
+      <div className="shrink-0 p-2 pt-0 pb-1">
         <SearchField
           label={t("stickers.search")}
           value={query}
@@ -164,32 +184,31 @@ export const StickersTab = ({
           )}
         </div>
       ) : (
-        <UI.VirtualList
-          ref={list}
-          items={rows}
-          itemKey={(r) => r.key}
-          estimatedRowHeight={66}
-          overscan={3}
-          style={{ flex: 1 }}
-          onRowFrame={(i, frame) => rows[i] && frames.current.set(rows[i].key, frame.y)}
-          onScrollOffsetChange={follow}
-          renderItem={(r) =>
-            r.stickers === null ? (
-              <p
-                dir="auto"
-                className="flex items-center gap-1.5 px-3.5 pt-2 pb-1 text-xs font-medium text-[var(--muted)]"
-              >
-                <span className="truncate">{r.section.title}</span>
-                {r.section.pack?.owner._tag === "Group" ? <Icon name="users" size={12} /> : null}
-                {r.section.pack?.stickers.some((s) => s.soundMediaId) ? <Icon name="volume" size={12} /> : null}
-              </p>
-            ) : (
-              <Grid stickers={r.stickers}>{(s) => <Cell sticker={s} hold={hold} onPick={() => onPick(s)} />}</Grid>
-            )
-          }
-        />
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <UI.VirtualList
+            ref={list}
+            items={rows}
+            itemKey={(r) => r.key}
+            estimatedRowHeight={ROW}
+            overscan={3}
+            style={{ flex: 1 }}
+            onScrollOffsetChange={follow}
+            renderItem={(r) =>
+              r.stickers === null ? (
+                <Header section={r.section} />
+              ) : (
+                <Grid stickers={r.stickers}>{(s) => <Cell sticker={s} hold={hold} onPick={() => onPick(s)} />}</Grid>
+              )
+            }
+          />
+          {pinned ? (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0">
+              <Header section={pinned} />
+            </div>
+          ) : null}
+        </div>
       )}
-      <div className="flex shrink-0 items-center gap-1 border-t border-[var(--rule)] p-1">
+      <div className="flex shrink-0 items-center gap-1 border-t border-[var(--rule)] px-2 py-1">
         {searching ? (
           <span className="flex-1" />
         ) : (
