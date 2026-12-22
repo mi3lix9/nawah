@@ -85,6 +85,8 @@ describe("TurnEvent mapping", () => {
         tool: "Bash",
         summary: "Run `rm -rf build`?",
         detail: "Deletes files",
+        // The whole request: the summary is only its first line.
+        command: "Run `rm -rf build`?\nIt deletes the build folder.",
       },
     ])
     expect(m.push(approval)).toEqual([])

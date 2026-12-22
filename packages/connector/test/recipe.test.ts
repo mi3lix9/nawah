@@ -175,41 +175,6 @@ describe("a turn with a recipe", () => {
     ),
   )
 
-  it.live("the Bot's model is a preference: used when this computer lists it, else T3's default", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const w = yield* runnerWorld
-        yield* w.runner.handle(
-          start({ preferModel: { instanceId: "claudeAgent", model: "claude-test" }, recipe: recipe(1) }),
-          w.sink,
-        )
-        const a = w.results[0]!.t3ThreadId as string
-        expect(w.t3.of("thread.create", a)[0]).toMatchObject({
-          modelSelection: { instanceId: "claudeAgent", model: "claude-test" },
-        })
-        w.t3.projectDefault = { instanceId: "claudeAgent", model: "project-default" }
-        yield* w.runner.handle(
-          start({ commandId: "c2", turnId: "t_2", preferModel: { instanceId: "codex", model: "not-here" } }),
-          w.sink,
-        )
-        const b = w.results[1]!.t3ThreadId as string
-        expect(w.t3.of("thread.create", b)[0]).toMatchObject({ modelSelection: { model: "project-default" } })
-        // A model the person chose is theirs, listed or not.
-        yield* w.runner.handle(
-          start({
-            commandId: "c3",
-            turnId: "t_3",
-            model: { instanceId: "claudeAgent", model: "mine" },
-            preferModel: { instanceId: "claudeAgent", model: "claude-test" },
-          }),
-          w.sink,
-        )
-        const c = w.results[2]!.t3ThreadId as string
-        expect(w.t3.of("thread.create", c)[0]).toMatchObject({ modelSelection: { model: "mine" } })
-      }),
-    ),
-  )
-
   it.live("without a project or a usable handle the turn fails with words, and nothing is written", () =>
     Effect.scoped(
       Effect.gen(function* () {

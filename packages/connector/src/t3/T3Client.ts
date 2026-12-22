@@ -1,7 +1,18 @@
-import { Context, Duration, Effect, Layer, Schema, Stream } from "effect"
+import { Context, Duration, Effect, Layer, Schedule, Schema, Stream } from "effect"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import * as Socket from "effect/socket/Socket"
-import type { Answers, BotSkill, ModelSelection, RuntimeMode, T3Model, T3Project, TurnEvent } from "@nawah/contracts"
+import {
+  RUNTIME_MODES,
+  stricterMode,
+  supportedMode,
+  type Answers,
+  type BotSkill,
+  type ModelSelection,
+  type RuntimeMode,
+  type T3Model,
+  type T3Project,
+  type TurnEvent,
+} from "@nawah/contracts"
 import { backoff } from "../backoff.ts"
 import { makeTurnMapper, type TurnMapper } from "./mapEvents.ts"
 import {
@@ -40,13 +51,19 @@ const describe = (e: unknown): string => {
 }
 const toT3Error = (e: unknown) => (e instanceof T3Error ? e : new T3Error({ message: describe(e) }))
 
-const ALL_MODES: ReadonlyArray<RuntimeMode> = ["approval-required", "auto-accept-edits", "auto", "full-access"]
+/**
+ * T3 refuses a thread's new mode while its last turn still runs, which is common for a moment after a stop: tried again
+ * this often. The server waits 60 seconds for the start.
+ */
+const MODE_RETRY = { schedule: Schedule.spaced("2 seconds"), times: 5 }
+const MODE_REFUSED =
+  "T3 couldn't change this thread's permission mode; its last turn may still be running. Ask again in a moment, or stop that turn in T3 Code"
 
-/** The owner's fallback: "auto" runs as "full-access" on a provider that lists modes without "auto". No list means every mode. */
-export const effectiveRuntimeMode = (mode: RuntimeMode, providerModes: ReadonlyArray<RuntimeMode> | undefined) =>
-  mode === "auto" && providerModes !== undefined && providerModes.length > 0 && !providerModes.includes("auto")
-    ? "full-access"
-    : mode
+/** What a turn asks for: a mode, and a Group's limit that a stand-in for an unsupported mode may not pass. */
+export interface TurnRuntime {
+  readonly mode: RuntimeMode
+  readonly limit?: RuntimeMode | undefined
+}
 
 /** A provider's skills for `cwd` (its snapshot, else the machine's) that a person may call, once each, by name. */
 export const skillsOf = (
@@ -78,7 +95,7 @@ export class T3Client extends Context.Service<
     readonly createThread: (
       projectId: string,
       label: string,
-      runtimeMode: RuntimeMode,
+      runtime: TurnRuntime,
       /** null: the project's default model. */
       model: ModelSelection | null,
     ) => Effect.Effect<string, T3Error>
@@ -97,10 +114,10 @@ export class T3Client extends Context.Service<
       where: { readonly projectId: string } | { readonly folder: string },
       model: ModelSelection | null,
     ) => Effect.Effect<ReadonlyArray<BotSkill>, T3Error>
-    /** Puts an existing thread on the Bot's model (when set) and in its mode (with the "auto" fallback), changing only what differs. */
+    /** Puts an existing thread on the Bot's model (when set) and in its mode (or what stands in for it), changing only what differs. */
     readonly setRuntimeMode: (
       threadId: string,
-      runtimeMode: RuntimeMode,
+      runtime: TurnRuntime,
       model: ModelSelection | null,
     ) => Effect.Effect<void, T3Error>
     /** Returns the id of the message it dispatched; pass it to `followThread`. */
@@ -203,13 +220,14 @@ const make = (config: T3Config): T3Client["Service"] => {
       c[T3_METHODS.updateSettings]({ patch: { mcpServers: { [name]: server } }, sparseResult: true }),
     ).pipe(Effect.asVoid)
 
-  /** Modes the provider of `instanceId` supports: undefined when T3 lists none or does not know the provider. */
-  const effectiveMode = (mode: RuntimeMode, instanceId: string | undefined) =>
-    mode !== "auto" || instanceId === undefined
+  /** The mode to run on the provider of `instanceId`; T3 would lower one it lacks without a word. */
+  const effectiveMode = ({ mode, limit }: TurnRuntime, instanceId: string | undefined) =>
+    mode === "approval-required" || instanceId === undefined
       ? Effect.succeed(mode)
-      : Effect.map(serverConfig, (c) =>
-          effectiveRuntimeMode(mode, c.providers.find((p) => p.instanceId === instanceId)?.supportedRuntimeModes),
-        )
+      : Effect.map(serverConfig, (c): RuntimeMode => {
+          const runs = supportedMode(mode, c.providers.find((p) => p.instanceId === instanceId)?.supportedRuntimeModes)
+          return limit !== undefined && stricterMode(runs, limit) !== runs ? "approval-required" : runs
+        })
 
   const pickModel = (project: T3ProjectShell, threads: ReadonlyArray<T3ThreadShell>): T3ModelSelection | undefined => {
     if (project.defaultModelSelection) return project.defaultModelSelection
@@ -235,7 +253,7 @@ const make = (config: T3Config): T3Client["Service"] => {
             selection: { instanceId: p.instanceId, model: m.slug },
             label: m.name,
             provider: p.displayName ?? p.driver,
-            runtimeModes: p.supportedRuntimeModes?.length ? p.supportedRuntimeModes : ALL_MODES,
+            runtimeModes: p.supportedRuntimeModes?.length ? p.supportedRuntimeModes : RUNTIME_MODES,
           })),
         ),
     ),
@@ -277,7 +295,7 @@ const make = (config: T3Config): T3Client["Service"] => {
       return projectId
     }),
 
-    setRuntimeMode: Effect.fn("T3Client.setRuntimeMode")(function* (threadId, runtimeMode, model) {
+    setRuntimeMode: Effect.fn("T3Client.setRuntimeMode")(function* (threadId, runtime, model) {
       const { projects, threads } = yield* shell
       const thread = threads.find((t) => t.id === threadId)
       const current = thread?.modelSelection
@@ -290,12 +308,18 @@ const make = (config: T3Config): T3Client["Service"] => {
           threadId,
           modelSelection: target,
         })
-      const mode = yield* effectiveMode(runtimeMode, (target ?? current)?.instanceId)
+      const mode = yield* effectiveMode(runtime, (target ?? current)?.instanceId)
       if (thread?.runtimeMode === mode) return
-      yield* dispatch({ type: "thread.runtime-mode.set", commandId: newId("nawah-cmd"), threadId, runtimeMode: mode })
+      // Never sent on in the old mode: that could be more than this turn may do.
+      yield* Effect.suspend(() =>
+        dispatch({ type: "thread.runtime-mode.set", commandId: newId("nawah-cmd"), threadId, runtimeMode: mode }),
+      ).pipe(
+        Effect.retry(MODE_RETRY),
+        Effect.mapError(() => new T3Error({ message: MODE_REFUSED })),
+      )
     }),
 
-    createThread: Effect.fn("T3Client.createThread")(function* (projectId, label, runtimeMode, model) {
+    createThread: Effect.fn("T3Client.createThread")(function* (projectId, label, runtime, model) {
       const { projects, threads } = yield* shell
       const project = projects.find((p) => p.id === projectId)
       if (!project) return yield* new T3Error({ message: `T3 has no project ${projectId}.` })
@@ -305,7 +329,7 @@ const make = (config: T3Config): T3Client["Service"] => {
           message: `Project "${project.title}" has no default model in T3 and no thread to copy one from. Start one thread in it first.`,
         })
       const threadId = newId("nawah")
-      const mode = yield* effectiveMode(runtimeMode, modelSelection.instanceId)
+      const mode = yield* effectiveMode(runtime, modelSelection.instanceId)
       yield* dispatch({
         type: "thread.create",
         commandId: newId("nawah-cmd"),

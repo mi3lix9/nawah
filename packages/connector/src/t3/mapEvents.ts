@@ -204,6 +204,7 @@ export const makeTurnMapper = (
             tool: item.title ?? item.requestKind ?? "permission",
             summary,
             detail,
+            ...(item.requestKind === "command" && item.prompt !== undefined ? { command: item.prompt } : {}),
           },
           () => void seen.delete(key),
         )

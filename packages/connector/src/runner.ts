@@ -108,18 +108,9 @@ export const makeRunner = (
           const projectId: string = cmd.projectId ?? (yield* ownFolder)
           // A project the person picked is never written to: the recipe leads the first message of a new T3 thread.
           const text = cmd.projectId !== null && threadId === null ? promptWithRecipe(cmd.recipe, cmd.text) : cmd.text
-          // The Bot's model is only a preference: used when this computer has it, else T3's own default.
-          const preferred = cmd.model === null ? (cmd.preferModel ?? null) : null
-          const model =
-            preferred === null
-              ? cmd.model
-              : (yield* t3.listModels).some(
-                    (m) => m.selection.instanceId === preferred.instanceId && m.selection.model === preferred.model,
-                  )
-                ? preferred
-                : null
-          if (threadId === null) threadId = yield* t3.createThread(projectId, cmd.title, cmd.runtimeMode, model)
-          else yield* t3.setRuntimeMode(threadId, cmd.runtimeMode, model)
+          const runtime = { mode: cmd.runtimeMode, limit: cmd.limitMode }
+          if (threadId === null) threadId = yield* t3.createThread(projectId, cmd.title, runtime, cmd.model)
+          else yield* t3.setRuntimeMode(threadId, runtime, cmd.model)
           const messageId = yield* t3.sendMessage(threadId, text, cmd.titleSeed)
           const mapper = makeTurnMapper(cmd.turnId, messageId)
           const record: TurnRecord = { threadId, messageId, mapper }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { Effect, Exit, Fiber, Scope, Stream } from "effect"
-import { effectiveRuntimeMode, T3Client, T3Error } from "../src/t3/T3Client.ts"
+import { T3Client, T3Error } from "../src/t3/T3Client.ts"
 import { FakeT3State, freePort, launch, PROJECT, startProxy, T3_TOKEN, t3Server } from "./fakes.ts"
 
 /** A fake T3 behind a proxy, plus a client for it. `drop` cuts every connection and refuses new ones until `restore`. */
@@ -45,7 +45,7 @@ describe("T3Client against a fake T3 server", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const { t3, state } = yield* harness()
-        const threadId = yield* t3.createThread(PROJECT.id, "Nawah · Ali", "approval-required", null)
+        const threadId = yield* t3.createThread(PROJECT.id, "Nawah · Ali", { mode: "approval-required" }, null)
         const [cmd] = state.commands
         expect(cmd).toMatchObject({
           type: "thread.create",
@@ -67,7 +67,7 @@ describe("T3Client against a fake T3 server", () => {
       Effect.gen(function* () {
         const { t3, state } = yield* harness()
         state.shellModel = null
-        const error = yield* Effect.flip(t3.createThread(PROJECT.id, "x", "approval-required", null))
+        const error = yield* Effect.flip(t3.createThread(PROJECT.id, "x", { mode: "approval-required" }, null))
         expect(error.message).toContain("no default model")
         expect(state.commands).toEqual([])
       }),
@@ -78,9 +78,9 @@ describe("T3Client against a fake T3 server", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const { t3 } = yield* harness()
-        expect((yield* Effect.flip(t3.createThread("nope", "x", "approval-required", null))).message).toContain(
-          "no project nope",
-        )
+        expect(
+          (yield* Effect.flip(t3.createThread("nope", "x", { mode: "approval-required" }, null))).message,
+        ).toContain("no project nope")
       }),
     ),
   )
@@ -192,7 +192,7 @@ describe("T3Client against a fake T3 server", () => {
             models: [{ slug: "gpt-x", name: "GPT X" }],
           },
         ]
-        yield* t3.createThread(PROJECT.id, "x", "auto", { instanceId: "codex", model: "gpt-x" })
+        yield* t3.createThread(PROJECT.id, "x", { mode: "auto" }, { instanceId: "codex", model: "gpt-x" })
         expect(state.commands[0]).toMatchObject({
           type: "thread.create",
           modelSelection: { instanceId: "codex", model: "gpt-x" },
@@ -202,11 +202,54 @@ describe("T3Client against a fake T3 server", () => {
     ),
   )
 
+  it.live("a stand-in for an unsupported mode never passes the Group's limit", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { t3, state } = yield* harness()
+        const modes = (supportedRuntimeModes: (typeof state.providers)[number]["supportedRuntimeModes"]) => {
+          state.providers = [{ ...state.providers[0]!, supportedRuntimeModes }]
+        }
+        const ran = (runtime: Parameters<typeof t3.createThread>[2]) =>
+          Effect.map(t3.createThread(PROJECT.id, "x", runtime, null), () => {
+            const last = state.commands.at(-1)!
+            return "runtimeMode" in last ? last.runtimeMode : null
+          })
+        modes(["approval-required", "full-access"])
+        expect(yield* ran({ mode: "auto", limit: "auto" })).toBe("approval-required")
+        expect(yield* ran({ mode: "auto-accept-edits" })).toBe("approval-required")
+        modes(["approval-required", "auto"])
+        expect(yield* ran({ mode: "full-access" })).toBe("auto")
+        expect(yield* ran({ mode: "auto", limit: "auto" })).toBe("auto")
+      }),
+    ),
+  )
+
+  it.live(
+    "waits for the thread's last turn to end before its mode changes, and says so when it doesn't",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { t3, state } = yield* harness()
+          state.failDispatch = "Failed to dispatch orchestration command thread.runtime-mode.set (x)."
+          yield* Effect.sleep("500 millis").pipe(
+            Effect.andThen(Effect.sync(() => void (state.failDispatch = null))),
+            Effect.forkScoped,
+          )
+          yield* t3.setRuntimeMode("old", { mode: "full-access" }, null)
+          expect(state.commands).toMatchObject([{ type: "thread.runtime-mode.set", runtimeMode: "full-access" }])
+          state.failDispatch = "Failed to dispatch orchestration command thread.runtime-mode.set (x)."
+          const error = yield* Effect.flip(t3.setRuntimeMode("old", { mode: "approval-required" }, null))
+          expect(error.message).toContain("its last turn may still be running")
+        }),
+      ),
+    20_000,
+  )
+
   it.live("keeps auto for a provider that supports it", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const { t3, state } = yield* harness()
-        yield* t3.createThread(PROJECT.id, "x", "auto", null)
+        yield* t3.createThread(PROJECT.id, "x", { mode: "auto" }, null)
         expect(state.commands[0]).toMatchObject({ runtimeMode: "auto" })
       }),
     ),
@@ -216,13 +259,13 @@ describe("T3Client against a fake T3 server", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const { t3, state } = yield* harness()
-        yield* t3.setRuntimeMode("old", "full-access", null)
+        yield* t3.setRuntimeMode("old", { mode: "full-access" }, null)
         expect(state.commands).toMatchObject([
           { type: "thread.runtime-mode.set", threadId: "old", runtimeMode: "full-access" },
         ])
         state.commands.length = 0
         state.shellMode = "full-access"
-        yield* t3.setRuntimeMode("old", "full-access", null)
+        yield* t3.setRuntimeMode("old", { mode: "full-access" }, null)
         expect(state.commands).toEqual([])
       }),
     ),
@@ -234,13 +277,13 @@ describe("T3Client against a fake T3 server", () => {
         const { t3, state } = yield* harness()
         state.shellMode = "full-access"
         const model = { instanceId: "claudeAgent", model: "claude-other" }
-        yield* t3.setRuntimeMode("old", "full-access", model)
+        yield* t3.setRuntimeMode("old", { mode: "full-access" }, model)
         expect(state.commands).toMatchObject([
           { type: "thread.model-selection.set", threadId: "old", modelSelection: model },
         ])
         state.commands.length = 0
         state.shellModel = model
-        yield* t3.setRuntimeMode("old", "full-access", model)
+        yield* t3.setRuntimeMode("old", { mode: "full-access" }, model)
         expect(state.commands).toEqual([])
       }),
     ),
@@ -253,13 +296,13 @@ describe("T3Client against a fake T3 server", () => {
         state.shellMode = "full-access"
         const projectDefault = { instanceId: "claudeAgent", model: "claude-default" }
         state.projectDefault = projectDefault
-        yield* t3.setRuntimeMode("old", "full-access", null)
+        yield* t3.setRuntimeMode("old", { mode: "full-access" }, null)
         expect(state.commands).toMatchObject([
           { type: "thread.model-selection.set", threadId: "old", modelSelection: projectDefault },
         ])
         state.commands.length = 0
         state.projectDefault = null
-        yield* t3.setRuntimeMode("old", "full-access", null)
+        yield* t3.setRuntimeMode("old", { mode: "full-access" }, null)
         expect(state.commands).toEqual([])
       }),
     ),
@@ -396,19 +439,5 @@ describe("T3Client against a fake T3 server", () => {
         ),
       40_000,
     )
-  })
-})
-
-describe("effectiveRuntimeMode", () => {
-  it("falls back from auto to full-access when the provider lists modes without auto", () => {
-    expect(effectiveRuntimeMode("auto", ["approval-required", "full-access"])).toBe("full-access")
-  })
-  it("keeps auto when the provider lists no modes, or lists auto", () => {
-    expect(effectiveRuntimeMode("auto", undefined)).toBe("auto")
-    expect(effectiveRuntimeMode("auto", [])).toBe("auto")
-    expect(effectiveRuntimeMode("auto", ["auto", "full-access"])).toBe("auto")
-  })
-  it("never changes another mode", () => {
-    expect(effectiveRuntimeMode("approval-required", ["full-access"])).toBe("approval-required")
   })
 })
