@@ -9,6 +9,8 @@ import {
   BotSkill,
   BotActivityItem,
   BotGroupPlace,
+  BotKind,
+  BotKindChanges,
   BotRunner,
   BotGrant,
   BotRequest,
@@ -16,9 +18,11 @@ import {
   ChatAccess,
   GrantLevel,
   GrantSubjectKind,
+  GroupBot,
   Instructions,
   LevelCaps,
   ModelSelection,
+  PlaceInstructions,
   Soul,
   ChatMode,
   GuestAccess,
@@ -205,6 +209,12 @@ const rpc = <const Tag extends string, Payload extends Schema.Struct.Fields, Suc
  * one-use ticket (`/rpc?ticket=…` from `POST /api/auth/ws-ticket`), so every
  * handler runs as `CurrentPerson`. Every handler checks membership.
  */
+const KindPayload = {
+  botId: BotId,
+  kind: BotKind,
+  /** Only with "group": its one Group. */
+  homeGroupId: Schema.optionalKey(Schema.NullOr(GroupId)),
+}
 /** Proactive Bots (specs/bot-platform/SPEC.md), a group of its own so NawahRpcs stays under TypeScript's depth limit. */
 export const AgentRpcs = RpcGroup.make(
   // proactive Bots (specs/bot-platform/SPEC.md)
@@ -240,15 +250,34 @@ export const AgentRpcs = RpcGroup.make(
         mode: Schema.optionalKey(Schema.NullOr(RuntimeMode)),
         memberMode: Schema.optionalKey(Schema.NullOr(RuntimeMode)),
         limitMode: Schema.optionalKey(Schema.NullOr(RuntimeMode)),
+        replyIn: Schema.optionalKey(Schema.NullOr(ReplyIn)),
+        useAccess: Schema.optionalKey(Schema.NullOr(UseAccess)),
+        instructions: Schema.optionalKey(PlaceInstructions),
       }),
     },
     BotGroupPlace,
   ),
-  /** The Bot's long-term notes (its memory), Markdown. Owner only. The Bot reads and writes them with notes_* tools. */
-  rpc("agents.notes", { botId: BotId }, Schema.String),
+  /** The Bots in a Group, for whoever holds `ManageBots` there: whose they are, their modes and limit. */
+  rpc("bots.inGroup", { groupId: GroupId }, Schema.Array(GroupBot)),
+  /** What `bots.setKind` with the same values would take away; nothing changes. Owner only. */
+  rpc("bots.kindChanges", KindPayload, BotKindChanges),
+  /**
+   * Where the Bot can be used from now on. Owner only. It leaves every place the kind has no room for (`bots.kindChanges`
+   * lists them) and its turns there stop. "group" needs `homeGroupId` and, unless the Bot is in it, `AddBots` there.
+   */
+  rpc("bots.setKind", KindPayload, Bot),
+  /**
+   * The Bot's long-term notes (its memory), Markdown: its Bot Chat's, or one Group's with `groupId`. Owner only. The Bot
+   * reads and writes the notes of the place it is asked in, with notes_* tools.
+   */
+  rpc("agents.notes", { botId: BotId, groupId: Schema.optionalKey(GroupId) }, Schema.String),
   rpc(
     "agents.setNotes",
-    { botId: BotId, notes: Schema.String.check(Schema.isMaxLength(MAX_NOTES_LENGTH)) },
+    {
+      botId: BotId,
+      groupId: Schema.optionalKey(GroupId),
+      notes: Schema.String.check(Schema.isMaxLength(MAX_NOTES_LENGTH)),
+    },
     Schema.Void,
   ),
   /** A Bot's automations, the owner's and the ones it made itself. Owner only. */
@@ -954,10 +983,13 @@ export class NawahRpcs extends RpcGroup.make(
       instructions: Schema.optionalKey(Instructions),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
+      /** Left out: "everywhere". "group" needs `homeGroupId` and `AddBots` there; the Bot joins it as it is made. */
+      kind: Schema.optionalKey(BotKind),
+      homeGroupId: Schema.optionalKey(Schema.NullOr(GroupId)),
     },
     Bot,
   ),
-  /** Owner only. A patch: a field left out is unchanged, so send only what changed. */
+  /** Owner only. Invalid for guest mode or a wider `chatAccess` on a Bot whose kind has none. A patch: a field left out is unchanged, so send only what changed. */
   rpc(
     "bots.update",
     {
