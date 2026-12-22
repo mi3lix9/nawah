@@ -401,7 +401,11 @@ export class NawahRpcs extends RpcGroup.make(
   /** Adds someone's pack to my library (`added` true; Invalid past MAX_PACKS, Forbidden for a "private" pack) or removes it. */
   rpc("stickers.addPack", { id: StickerPackId, added: Schema.Boolean }, StickerLibrary),
   /** Every pack in my library's `packs`, once each, in the new order. */
-  rpc("stickers.reorderPacks", { ids: Schema.Array(StickerPackId).check(Schema.isMaxLength(MAX_PACKS)) }, StickerLibrary),
+  rpc(
+    "stickers.reorderPacks",
+    { ids: Schema.Array(StickerPackId).check(Schema.isMaxLength(MAX_PACKS)) },
+    StickerLibrary,
+  ),
   /**
    * A new sticker at the end of a pack I can edit, from a file I uploaded (`POST /api/media`). Invalid for a type not
    * in STICKER_TYPES, a file past MAX_STICKER_BYTES, a sound past MAX_STICKER_SOUND_MS, or a full pack.

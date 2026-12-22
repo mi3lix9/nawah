@@ -69,10 +69,7 @@ export const StickerName = Schema.String.check(Schema.isPattern(/^[a-z0-9_]{2,32
 /** One emoji (a grapheme, with skin tone or ZWJ parts). */
 export const StickerEmoji = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16))
 
-export const StickerTags = Schema.Array(StickerEmoji).check(
-  Schema.isMinLength(1),
-  Schema.isMaxLength(MAX_STICKER_TAGS),
-)
+export const StickerTags = Schema.Array(StickerEmoji).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_STICKER_TAGS))
 
 const Count = Schema.Finite.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 2_147_483_647 }))
 
@@ -153,9 +150,7 @@ export const MessageSticker = Schema.Struct({
 export type MessageSticker = typeof MessageSticker.Type
 
 /** Message.stickers: older servers send no key. */
-export const MessageStickersField = Schema.Array(MessageSticker).pipe(
-  Schema.withDecodingDefaultKey(Effect.succeed([])),
-)
+export const MessageStickersField = Schema.Array(MessageSticker).pipe(Schema.withDecodingDefaultKey(Effect.succeed([])))
 
 /** Reaction.sticker: a sticker reaction (its `emoji` is then the sticker's fallback). Older servers send no key. */
 export const ReactionStickerField = Schema.NullOr(Sticker).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null)))
