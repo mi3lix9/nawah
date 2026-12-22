@@ -3,7 +3,9 @@ import { Effect, Layer } from "effect"
 import { SingleRunner } from "effect/cluster"
 import { SqlClient } from "effect/sql"
 import { ChannelService } from "./channels/ChannelService.ts"
+import { Admission } from "./auth/Admission.ts"
 import { AuthService } from "./auth/AuthService.ts"
+import { EmailCodes } from "./auth/EmailCodes.ts"
 import { AutomationOutsideHooks } from "./automations/AutomationOutsideHooks.ts"
 import { AutomationScheduler } from "./automations/AutomationScheduler.ts"
 import { AutomationService } from "./automations/AutomationService.ts"
@@ -119,8 +121,10 @@ export const makeAppLayer = <E, R>(
     ApprovalService.layer,
   )
   const services = Layer.mergeAll(
-    // A ban removes the member through `GroupService`.
-    BanService.layer.pipe(Layer.provideMerge(GroupService.layer)),
+    // A ban removes the member through `GroupService`; whoever comes in with an invite joins through it.
+    Layer.mergeAll(BanService.layer, Admission.layer.pipe(Layer.provideMerge(EmailCodes.layer))).pipe(
+      Layer.provideMerge(GroupService.layer),
+    ),
     RoleService.layer,
     OverwriteService.layer,
     ThreadService.layer,

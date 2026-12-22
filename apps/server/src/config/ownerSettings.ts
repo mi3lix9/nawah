@@ -5,6 +5,8 @@ import { isEmailAddress } from "../connections/email.ts"
 /** What the server owner set (specs/server-owner/SPEC.md): the rules clients see, and what only the server needs. */
 export interface OwnerSettings {
   readonly rules: ServerRules
+  /** `NAWAH_SERVER_NAME`: names the workspace's Group when it is made. */
+  readonly serverName: string | null
   /** `NAWAH_HOME_GROUP`: which Group is the workspace, when the server already has several. */
   readonly homeGroupId: GroupId | null
   /** `NAWAH_SETUP_CODE`; null: the server makes one when it needs an owner. */
@@ -16,6 +18,7 @@ export interface OwnerSettings {
 
 export const OPEN_SETTINGS: OwnerSettings = {
   rules: OPEN_RULES,
+  serverName: null,
   homeGroupId: null,
   setupCode: null,
   sessionDays: 30,
@@ -103,6 +106,7 @@ export const ownerSettings = Effect.gen(function* () {
   }
   return {
     rules,
+    serverName: yield* text("NAWAH_SERVER_NAME"),
     homeGroupId: (yield* text("NAWAH_HOME_GROUP")) as GroupId | null,
     setupCode: yield* text("NAWAH_SETUP_CODE"),
     sessionDays: (yield* wholeNumber("NAWAH_SESSION_DAYS", 365)) ?? OPEN_SETTINGS.sessionDays,

@@ -20,6 +20,7 @@ it.effect("the mode picks the defaults and a setting of its own wins, except new
     expect((yield* read({ NAWAH_MODE: "workspace" })).rules).toEqual(WORKSPACE_RULES)
     const s = yield* read({ NAWAH_MODE: "workspace", NAWAH_STORIES: "on", NAWAH_CREATE_GROUPS: "everyone" })
     expect(s.rules).toEqual({ ...WORKSPACE_RULES, stories: true })
+    expect((yield* read({ NAWAH_SERVER_NAME: " Acme " })).serverName).toBe("Acme")
     expect((yield* read({ NAWAH_CREATE_GROUPS: "owner" })).rules).toEqual({ ...OPEN_RULES, createGroups: "owner" })
   }),
 )
