@@ -5,6 +5,8 @@ import {
   MESSAGE_AGENT_DEFAULTS,
   bitOf,
   CAPABILITY_BOT_RECIPES,
+  CAPABILITY_BOT_SKILLS,
+  CAPABILITY_SKILLS,
   commandPrefix,
   findLinks,
   type LinkChoice,
@@ -28,6 +30,8 @@ import {
   type ApprovalRule,
   type Bot,
   type BotActivityItem,
+  type BotSkill,
+  type NewBotTemplate,
   type BotGrant,
   type BotRequest,
   type BotGroupPlace,
@@ -107,6 +111,7 @@ import { FakeBotKinds } from "./botKinds.ts"
 import { FakeRoleBook } from "./roleBook.ts"
 import type { BotEdit, PlacePatch } from "../botModel.ts"
 import { FakeStories, refOf } from "./stories.ts"
+import { FakeTemplates } from "./templates.ts"
 
 /** Branded ids are strings at runtime; the fake builds them freely. */
 const id = <T>(s: string | null) => s as T
@@ -129,6 +134,7 @@ const BOT_ACCESS_DEFAULTS = {
   gatesFollowMode: true,
   kind: "everywhere",
   homeGroupId: null,
+  template: null,
 } as const
 
 const NO_PLACE: Required<PlacePatch> = {
@@ -247,6 +253,8 @@ export class FakeDb {
   readonly agents: FakeAgents = new FakeAgents(this)
   /** Where Bots can be used (fake/botKinds.ts). */
   readonly kinds: FakeBotKinds = new FakeBotKinds(this)
+  /** Bot templates and the gallery (fake/templates.ts). */
+  readonly templates: FakeTemplates = new FakeTemplates(this)
   /** My status rules and places; they set my own status (fake/statusRules.ts). */
   readonly statusRules: FakeStatusRules = new FakeStatusRules(this)
   /** Channels, their Group links and my Feed prefs. */
@@ -268,6 +276,7 @@ export class FakeDb {
     this.channels.seed()
     this.seedFolders()
     this.agents.seed()
+    this.templates.seed()
     this.sessions = [
       { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
     ]
@@ -2333,8 +2342,12 @@ export class FakeDb {
     model: ModelSelection | null
     kind?: Bot["kind"] | undefined
     homeGroupId?: string | null | undefined
-  }) {
+    template?: NewBotTemplate | undefined
+  }): Bot {
     const kind = this.kinds.forNew(input)
+    const from = input.template ? this.templates.forNew(input.template, input) : null
+    const soul = from?.soul ?? input.soul ?? ""
+    const instructions = from?.instructions ?? input.instructions ?? ""
     const projectName = this.projectName(input.connectorId, input.t3ProjectId)
     if (this.memberByHandle(input.handle)) throw new FakeError("Conflict", `@${input.handle} is taken`)
     const connector = this.connectors.find((c) => c.id === input.connectorId)!
@@ -2349,14 +2362,14 @@ export class FakeDb {
       t3ProjectName: projectName ?? "",
       computerName: connector.name,
       replyIn: input.replyIn,
-      chatMode: input.chatMode ?? "threads",
+      chatMode: input.chatMode ?? from?.chatMode ?? "threads",
       guestAccess: input.guestAccess ?? "off",
       ...BOT_ACCESS_DEFAULTS,
       ...kind,
       ownFolder: projectName === null,
-      soul: input.soul ?? "",
-      instructions: input.instructions ?? "",
-      recipeVersion: input.soul || input.instructions ? 1 : 0,
+      soul,
+      instructions,
+      recipeVersion: soul || instructions ? 1 : 0,
       runtimeMode: input.runtimeMode,
       model: input.model,
       photoUpdatedAt: null,
@@ -2365,7 +2378,7 @@ export class FakeDb {
     this.botStatus.set(bot.id, { botId: bot.id, state: connector.online ? "idle" : "off", detail: null })
     this.saveBot(bot)
     if (kind.homeGroupId !== null) this.joinGroup(kind.homeGroupId, bot.id)
-    return bot
+    return input.template && from ? this.templates.finishNew(bot, input.template, from) : bot
   }
 
   /** Stores the Bot and tells every open client, like the server's `BotService.announce`. */
@@ -2389,6 +2402,7 @@ export class FakeDb {
   moveBot(botId: string, connectorId: string, t3ProjectId: string | null) {
     const bot = this.ownBot(botId)
     const projectName = this.projectName(connectorId, t3ProjectId)
+    this.templates.forMove(botId, connectorId, t3ProjectId)
     for (const t of this.turns.values()) if (t.botId === botId) this.stop(t.id)
     const connector = this.connectors.find((c) => c.id === connectorId)!
     this.botStatus.set(botId, { botId: bot.id, state: connector.online ? "idle" : "off", detail: null })
@@ -2558,13 +2572,13 @@ export class FakeDb {
   }
 
   /** A Bot's T3 skills, for the `$` picker: the same few for every Bot, as T3 Code's own skills would list. */
-  botSkills(botId: string) {
+  botSkills(botId: string): Array<BotSkill> {
     if (!this.bots.has(botId)) throw new FakeError("NotFound", "bot")
     return [
-      { name: "review", description: "Review the open pull request" },
-      { name: "code-review", description: "Check a diff against the repo's standards" },
-      { name: "deploy", description: "Ship the main branch" },
-      { name: "diagnose", description: "Find why something is broken or slow" },
+      { name: "review", description: "Review the open pull request", place: "project" },
+      { name: "code-review", description: "Check a diff against the repo's standards", place: "computer" },
+      { name: "deploy", description: "Ship the main branch", place: "project" },
+      { name: "diagnose", description: "Find why something is broken or slow", place: "computer" },
     ]
   }
 
@@ -2736,7 +2750,7 @@ export class FakeDb {
       t3Version: "0.1.16",
       online: true,
       lastSeenAt: t0,
-      capabilities: [CAPABILITY_BOT_RECIPES],
+      capabilities: [CAPABILITY_BOT_RECIPES, CAPABILITY_SKILLS, CAPABILITY_BOT_SKILLS],
       createdAt: t0 - 7 * DAY,
     }
     this.connectors.push(laptop)

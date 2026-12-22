@@ -377,6 +377,18 @@ export const fakeAgentHandlers = (db: FakeDb) =>
       "connections.delete": ({ id }) => run(() => db.agents.removeConnection(id)),
       "connections.rotateKey": ({ id }) => run(() => db.agents.rotateConnectionKey(id)),
       "connections.contacts": ({ roomId }) => run(() => db.agents.contactsIn(roomId)),
+      "templates.list": (by) => run(() => db.templates.list(by)),
+      "templates.get": ({ ref }) => run(() => db.templates.get(ref)),
+      "templates.resolveGithub": ({ link }) => run(() => db.templates.resolveGithub(link)),
+      "templates.import": (input) => run(() => db.templates.importFile(input)),
+      "templates.draft": ({ botId, edits, forPublic }) => run(() => db.templates.draft(botId, edits, forPublic)),
+      "templates.publish": ({ botId, edits, digest, listed }) =>
+        run(() => db.templates.publish(botId, edits, digest, listed)),
+      "templates.unpublish": ({ id }) => run(() => db.templates.unpublish(id)),
+      "templates.unlist": ({ id, unlisted }) => run(() => db.templates.unlist(id, unlisted)),
+      "templates.updateFor": ({ botId }) => run(() => db.templates.updateFor(botId)),
+      "templates.applyUpdate": ({ botId, digest, fields, skills }) =>
+        run(() => db.templates.applyUpdate(botId, digest, fields, skills)),
       "threads.setOwner": ({ rootMessageId, owner }) => run(() => db.agents.setOwner(rootMessageId, owner)),
     }),
   )
