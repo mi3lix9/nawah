@@ -19,6 +19,7 @@ import { expect } from "vitest"
 import { botWorld, makeConnector, fakeConnector, turnStates, until, waitFor } from "../../test/bots.ts"
 import { baseUrl } from "../../test/httpServer.ts"
 import { flush, groupWith, makeTestApp, person, send, signedUp } from "../../test/support.ts"
+import { AuthService } from "../auth/AuthService.ts"
 import { schedulerRound } from "../automations/AutomationScheduler.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
 import { Bot } from "../bots/Bot.ts"
@@ -29,6 +30,7 @@ import { ConnectionRoutes } from "../connections/routes.ts"
 import { PhotoStore } from "../groups/PhotoStore.ts"
 import { PageMetas } from "../links/PageMetas.ts"
 import { syncBot } from "../connectors/online.ts"
+import { MediaService } from "../media/MediaService.ts"
 import { MediaRoutes } from "../media/routes.ts"
 import { StoryService, type PostStory } from "../stories/StoryService.ts"
 import { Workspace } from "../workspace/Workspace.ts"
@@ -95,6 +97,31 @@ const inbound = (groupId: string, roomId: string, ownerId: string) =>
           (r) => r.status,
         ),
       ]),
+    )
+  })
+
+/** Who can download a file posted in a public channel: its uploader, a subscriber, and someone who only reads it. */
+const channelMediaReaders = (key: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient
+    const media = yield* MediaService
+    const auth = yield* AuthService
+    const [poster, subscriber, reader] = [yield* signedUp("poster"), yield* signedUp("sub"), yield* signedUp("reader")]
+    const file = yield* media.upload(poster.person.id, "text/plain", new Uint8Array([1, 2, 3]), { name: "a" } as never)
+    const [ch, c, m] = [`ch_${key}`, `c_${key}`, `m_${key}`]
+    yield* sql`INSERT INTO conversations (id, kind, channel_id, created_at) VALUES (${c}, 'channel', ${ch}, 1)`
+    yield* sql`INSERT INTO channels (id, conversation_id, name, handle, visibility, created_at)
+               VALUES (${ch}, ${c}, 'Files', ${key}, 'public', 1)`
+    yield* sql`INSERT INTO participants (conversation_id, member_id) VALUES (${c}, ${subscriber.person.id})`
+    yield* sql`INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, created_at)
+               VALUES (${m}, ${c}, 1, ${poster.person.id}, 'text', '', 1)`
+    yield* sql`INSERT INTO message_media (message_id, media_id) VALUES (${m}, ${file.id})`
+    return yield* Effect.forEach([poster, subscriber, reader], (who) =>
+      Effect.gen(function* () {
+        const [session] = yield* auth.sessions(who.person.id, "" as never)
+        const { ticket } = yield* media.ticket(who.person.id, session!.id)
+        return (yield* media.open(ticket, file.id)) !== null
+      }),
     )
   })
 
@@ -171,6 +198,12 @@ it.layer(serverWith({ channels: false, stories: false, connections: false, maxFi
       }),
     )
 
+    it.effect("channels: a file posted in one is only its uploader's to download", () =>
+      Effect.gen(function* () {
+        expect(yield* channelMediaReaders("filesoff")).toEqual([true, false, false])
+      }),
+    )
+
     it.effect("stories: posting is refused and the lists are empty", () =>
       Effect.gen(function* () {
         const stories = yield* StoryService
@@ -218,6 +251,12 @@ it.layer(serverWith({ channels: false, stories: false, connections: false, maxFi
 )
 
 it.layer(serverWith({}), { timeout: 120_000 })("owner rules: a server that sets nothing", (it) => {
+  it.effect("a public channel's files are anyone's to download", () =>
+    Effect.gen(function* () {
+      expect(yield* channelMediaReaders("fileson")).toEqual([true, true, true])
+    }),
+  )
+
   it.effect("channels, stories, Connections and Bots all work", () =>
     Effect.gen(function* () {
       const {
