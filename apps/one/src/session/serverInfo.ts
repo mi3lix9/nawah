@@ -11,12 +11,15 @@ const Saved = Schema.fromJsonString(Schema.Struct({ url: Schema.String, info: Se
 
 const urlOf = (server: Server | null) => (server?.kind === "real" ? server.url : null)
 
-/** What this device knows about `server`; an open server until it answered once. */
-export const knownInfo = (server: Server | null): ServerInfo => {
+/** What `server` last said; null when it never answered this device. */
+export const savedInfo = (server: Server | null): ServerInfo | null => {
   const url = urlOf(server)
   const saved = Schema.decodeUnknownOption(Saved)(readPref(KEY) ?? "")
-  return Option.isSome(saved) && saved.value.url === url ? saved.value.info : unknown
+  return Option.isSome(saved) && saved.value.url === url ? saved.value.info : null
 }
+
+/** What this device knows about `server`; an open server until it answered once. */
+export const knownInfo = (server: Server | null): ServerInfo => savedInfo(server) ?? unknown
 
 export const rememberInfo = (server: Server | null, info: ServerInfo) => {
   const url = urlOf(server)

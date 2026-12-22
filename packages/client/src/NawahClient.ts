@@ -9,6 +9,7 @@ import type {
   MediaId,
   MediaUpload,
   NawahRpcs,
+  PageMeta,
   Person,
 } from "@nawah/contracts"
 import { Context, Effect, Schema, Stream } from "effect"
@@ -103,6 +104,8 @@ export interface NawahClientShape {
     readonly code: string
     readonly password: string
   }) => Effect.Effect<Person, AuthFailed>
+  /** The Group an invite code opens, before sign-in (`GET /api/og`); null when the invite doesn't work. */
+  readonly invitePreview: (code: string) => Effect.Effect<PageMeta | null, Offline>
   readonly signOut: Effect.Effect<void>
   readonly call: Call
   /**
@@ -138,6 +141,7 @@ export const NawahClient = Context.Reference<NawahClientShape>("@nawah/client/Na
     signUp: () => missing,
     emailCode: () => missing,
     resetPassword: () => missing,
+    invitePreview: () => missing,
     signOut: missing,
     call: () => missing,
     upload: () => missing,

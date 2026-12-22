@@ -1,5 +1,14 @@
 // Port of BotRunFields and ReplyWhenField (apps/web/src/features/bot/view.ts), for New Bot.
-import { modelKey, noAutoProvider, projectDefaultMayLackAuto, RUNTIME_MODES, type Store } from "@nawah/client"
+import {
+  allowedModes,
+  cappedMode,
+  modelKey,
+  modesCapped,
+  noAutoProvider,
+  projectDefaultMayLackAuto,
+  RUNTIME_MODES,
+  type Store,
+} from "@nawah/client"
 import type { ModelSelection, RuntimeMode } from "@nawah/contracts"
 import { t } from "../../i18n.ts"
 import { cn, Icon, type IconName, Select } from "../../ui/index.ts"
@@ -33,6 +42,11 @@ export const modeNote = (store: Store, connectorId: string, mode: RuntimeMode, m
       : null
 }
 
+/** Why the modes above the server's limit are missing from a picker, in the picker's own words for modes; null when
+ *  every mode is there. */
+export const modeLimitNote = (store: Store, words: "permissions" | "bs.mode") =>
+  modesCapped(store) ? t("permissions.serverMax", { mode: t(`${words}.${store.server.rules.botMaxAccess}`) }) : null
+
 /** Permissions and model. */
 export function BotRunFields(o: {
   store: Store
@@ -43,7 +57,10 @@ export function BotRunFields(o: {
 }) {
   const models = o.store.models[o.connectorId] ?? []
   const picked = models.find((x) => modelKey(x.selection) === modelKey(o.model))
-  const note = modeNote(o.store, o.connectorId, o.runtimeMode, o.model)
+  const runtimeMode = cappedMode(o.store, o.runtimeMode)
+  const note = modeNote(o.store, o.connectorId, runtimeMode, o.model)
+  const modes = allowedModes(o.store)
+  const limit = modeLimitNote(o.store, "permissions")
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1.5 text-sm font-medium">
@@ -53,15 +70,15 @@ export function BotRunFields(o: {
           aria-label={t("permissions.title")}
           className="grid grid-cols-2 gap-1 rounded-lg bg-[var(--surface-2)] p-1 sm:grid-cols-4"
         >
-          {RUNTIME_MODES.map((mode) => (
+          {modes.map((mode) => (
             <button
               key={mode}
               type="button"
               role="radio"
-              aria-checked={o.runtimeMode === mode}
+              aria-checked={runtimeMode === mode}
               className={cn(
                 "flex items-center justify-center gap-1.5 rounded-md px-2 py-2 text-[13px]",
-                o.runtimeMode === mode
+                runtimeMode === mode
                   ? "bg-[var(--surface)] font-semibold text-[var(--ink)] shadow-sm"
                   : "text-[var(--ink-2)] hover:bg-[var(--hover)]",
               )}
@@ -72,7 +89,8 @@ export function BotRunFields(o: {
             </button>
           ))}
         </div>
-        <p className="text-xs font-normal text-[var(--muted)]">{t(`permissions.${o.runtimeMode}.hint`)}</p>
+        <p className="text-xs font-normal text-[var(--muted)]">{t(`permissions.${runtimeMode}.hint`)}</p>
+        {limit ? <p className="text-xs font-normal text-[var(--muted)]">{limit}</p> : null}
         {note ? (
           <p role="note" className="rounded-lg bg-[var(--warn-soft)] px-3 py-2 text-xs font-normal text-[var(--ink)]">
             {note}

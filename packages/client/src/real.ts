@@ -6,6 +6,7 @@ import {
   AgentRpcs,
   ApiError,
   NawahRpcs,
+  PageMeta,
   ServerInfo,
   SessionResponse,
   TicketResponse,
@@ -75,6 +76,20 @@ const readJson =
         Effect.mapError(() => new AuthFailed({ message: tClient("fail.unexpected") })),
       )
     })
+
+/** A GET without a session; a 404 reads as null. */
+const getPublic = <A, I>(url: string, schema: Schema.Codec<A, I>) =>
+  Effect.tryPromise({
+    try: (signal) => fetch(url, { signal }).then((r): Promise<unknown> | null => (r.status === 404 ? null : r.json())),
+    catch: () => new Offline({ message: tClient("fail.unreachable") }),
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: "5 seconds",
+      orElse: () => Effect.fail(new Offline({ message: tClient("fail.unreachable") })),
+    }),
+    Effect.flatMap(Schema.decodeUnknownEffect(schema)),
+    Effect.mapError((e) => (e._tag === "Offline" ? e : new Offline({ message: tClient("fail.unexpected") }))),
+  )
 
 const wsUrl = (base: string) => base.replace(/^http/, "ws")
 
@@ -216,17 +231,7 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
       return {
         mode: "real",
         serverUrl: baseUrl,
-        info: Effect.tryPromise({
-          try: (signal) => fetch(`${baseUrl}/api/info`, { signal }).then((r) => r.json() as Promise<unknown>),
-          catch: () => new Offline({ message: tClient("fail.unreachable") }),
-        }).pipe(
-          Effect.timeoutOrElse({
-            duration: "5 seconds",
-            orElse: () => Effect.fail(new Offline({ message: tClient("fail.unreachable") })),
-          }),
-          Effect.flatMap(Schema.decodeUnknownEffect(ServerInfo)),
-          Effect.mapError((e) => (e._tag === "Offline" ? e : new Offline({ message: tClient("fail.unexpected") }))),
-        ),
+        info: getPublic(`${baseUrl}/api/info`, ServerInfo),
         restore: tokens.get.pipe(
           Effect.flatMap((token) =>
             token === null
@@ -243,6 +248,8 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
         emailCode: (input) =>
           post(api("email-code"), input, null).pipe(Effect.flatMap(readJson(Schema.Struct({}))), Effect.asVoid),
         resetPassword: (input) => session("reset-password", input),
+        invitePreview: (code) =>
+          getPublic(`${baseUrl}/api/og?path=${encodeURIComponent(`/join/${code}`)}`, Schema.NullOr(PageMeta)),
         signOut: tokens.get.pipe(
           Effect.flatMap((token) => post(api("sign-out"), {}, token)),
           Effect.ignore,

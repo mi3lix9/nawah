@@ -1,9 +1,10 @@
 // Web (native: backend.ts): `?fake=1` (or ONE_PUBLIC_NAWAH_FAKE=1) runs the in-memory backend, `?nobucket` plays a server without S3_*.
+// More of that server: `&workspace`, `&rules={"signUp":"closed"}` (any ServerRules), `&name=Acme`, `&signedout`, `&setup`.
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
 import { layerReal } from "@nawah/client"
-import { WORKSPACE_RULES } from "@nawah/contracts"
-import type { Layer } from "effect"
+import { OPEN_RULES, ServerRules, WORKSPACE_RULES } from "@nawah/contracts"
+import { type Layer, Schema } from "effect"
 import { demo, type Server } from "./server.ts"
 import { localTokens } from "./storage.ts"
 
@@ -18,6 +19,13 @@ export const parseServerUrl = (value: string | undefined): string | null => {
 
 const query = new URLSearchParams(location.search)
 const fake = query.has("fake") || process.env.ONE_PUBLIC_NAWAH_FAKE === "1"
+
+/** The simulated server's rules, from the query. */
+const fakeRules = () =>
+  Schema.decodeUnknownSync(ServerRules)({
+    ...(query.has("workspace") ? WORKSPACE_RULES : OPEN_RULES),
+    ...(JSON.parse(query.get("rules") ?? "{}") as object),
+  })
 
 export const pickable = false
 
@@ -37,7 +45,10 @@ export const backend = (s: Server): Promise<Layer.Layer<never>> =>
           m.layerFake(
             new m.FakeDb(Date.now, {
               photoBucket: !query.has("nobucket"),
-              ...(query.has("workspace") ? { rules: WORKSPACE_RULES } : {}),
+              rules: fakeRules(),
+              signedOut: query.has("signedout") || query.has("setup"),
+              needsSetup: query.has("setup"),
+              ...(query.has("name") ? { serverName: query.get("name")! } : {}),
             }),
           ) as Layer.Layer<never>,
       )

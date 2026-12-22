@@ -2,6 +2,7 @@
 // chats (Read and Muted rules and single chats), the folder's pins, Delete. "Add chats" and "Remove chats" open the
 // chat picker in the same sheet. SheetHost frames it.
 import {
+  channelsOn,
   draftOf,
   draftProblem,
   emptyDraft,
@@ -10,6 +11,7 @@ import {
   homeRowTitle,
   moveItem,
   pushRecent,
+  type Store,
   toggleRef,
   topicLabel,
 } from "@nawah/client"
@@ -43,6 +45,8 @@ const TYPES: ReadonlyArray<readonly [keyof FolderTypes, AllKey, IconName]> = [
   ["bots", "folders.type.bots", "bot"],
   ["channels", "folders.type.channels", "megaphone"],
 ]
+/** The types a folder can take here: no channels on a server without them. */
+const typesOf = (store: Store) => TYPES.filter(([k]) => k !== "channels" || channelsOn(store))
 const RULES: ReadonlyArray<readonly ["excludeRead" | "excludeMuted", AllKey, IconName]> = [
   ["excludeRead", "folders.rule.read", "checkCheck"],
   ["excludeMuted", "folders.rule.muted", "bellOff"],
@@ -270,18 +274,20 @@ export const EditFolderSheet = ({ s }: { s: Of<"EditFolder"> }) => {
 
       <SettingsGroup title={t("folders.included")} hint={t("folders.includedHint")}>
         <SettingsRow icon="plus" tone="accent" label={t("folders.addChats")} onClick={() => setPicking("include")} />
-        {TYPES.filter(([k]) => draft.types[k]).map(([k, label, icon]) => (
-          <SettingsRow
-            key={k}
-            lead={<TypeLead icon={icon} />}
-            label={t(label)}
-            trailing={<Remove name={t(label)} onClick={() => set({ types: { ...draft.types, [k]: false } })} />}
-          />
-        ))}
+        {typesOf(store)
+          .filter(([k]) => draft.types[k])
+          .map(([k, label, icon]) => (
+            <SettingsRow
+              key={k}
+              lead={<TypeLead icon={icon} />}
+              label={t(label)}
+              trailing={<Remove name={t(label)} onClick={() => set({ types: { ...draft.types, [k]: false } })} />}
+            />
+          ))}
         {chatRows(draft.include, "include")}
       </SettingsGroup>
 
-      {Object.keys(store.channels).length > 0 && !draft.types.channels ? (
+      {channelsOn(store) && Object.keys(store.channels).length > 0 && !draft.types.channels ? (
         <FolderChannels draft={draft} set={set} />
       ) : null}
 
@@ -373,6 +379,7 @@ const ChatPicker = ({
   done: () => void
   home: ReadonlyArray<HomeRow>
 }) => {
+  const { store } = useSessionState()
   const [query, setQuery] = useState("")
   const q = query.trim().toLowerCase()
   const other = target === "include" ? "exclude" : "include"
@@ -433,7 +440,7 @@ const ChatPicker = ({
               {t(target === "include" ? "folders.chatTypes" : "folders.rules")}
             </li>
             {target === "include"
-              ? TYPES.map(([k, label, icon]) =>
+              ? typesOf(store).map(([k, label, icon]) =>
                   option(k, draft.types[k], <TypeLead icon={icon} />, t(label), () =>
                     set({ types: { ...draft.types, [k]: !draft.types[k] } }),
                   ),

@@ -1,11 +1,12 @@
 // Bot settings › People (specs/permissions §C): requests waiting for me, who may use the Bot, the people and Groups I
 // allowed and at what level, who may message it, and what each level may do.
 import {
+  allowedModes,
   botGrantsOf,
+  cappedMode,
   directory,
   GRANT_LEVELS,
   openBotRequests,
-  RUNTIME_MODES,
   sameId,
   whoOf,
   withGrant,
@@ -29,6 +30,7 @@ import type { Session } from "../../../session/session.ts"
 import { Button, cn, Icon, type IconName, Input, SearchField, useToast } from "../../../ui/index.ts"
 import { useLoad } from "../../agents/data.ts"
 import { GroupAvatar, PersonAvatar } from "../../shell/avatars.tsx"
+import { modeLimitNote } from "../../new/BotFields.tsx"
 import { RequestCard } from "../access.tsx"
 import {
   KeptNote,
@@ -294,6 +296,9 @@ const TOOL_ICONS: Record<ToolGroup, IconName> = {
 
 const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
   const save = useSaveBot(bot)
+  const { store } = useSessionState()
+  const modes = allowedModes(store)
+  const limit = modeLimitNote(store, "bs.mode")
   const cap = bot.levelCaps[level]
   const set = (change: (cap: Cap) => Partial<Cap>) =>
     save((b) => ({ levelCaps: { ...b.levelCaps, [level]: { ...b.levelCaps[level], ...change(b.levelCaps[level]) } } }))
@@ -316,13 +321,14 @@ const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
       <PickRow
         title={t("access.mode")}
         label={`${t(`level.${level}`)}, ${t("access.mode")}`}
-        value={cap.runtimeMode ?? "bot"}
+        value={cap.runtimeMode ? cappedMode(store, cap.runtimeMode) : "bot"}
         options={[
           { value: "bot", label: t("access.botsMode") },
-          ...RUNTIME_MODES.map((m) => ({ value: m, label: t(`bs.mode.${m}`) })),
+          ...modes.map((m) => ({ value: m, label: t(`bs.mode.${m}`) })),
         ]}
-        pick={(v) => void set(() => ({ runtimeMode: RUNTIME_MODES.find((m) => m === v) ?? null }))}
+        pick={(v) => void set(() => ({ runtimeMode: modes.find((m) => m === v) ?? null }))}
       />
+      {limit ? <p className="px-3.5 pb-2.5 text-xs text-[var(--muted)]">{limit}</p> : null}
       <div className="flex flex-col gap-2 border-t border-[var(--rule)] px-3.5 py-2.5">
         <span className="text-sm font-semibold">{t("access.tools")}</span>
         <div role="group" aria-label={t("access.tools")} className="flex flex-wrap gap-1.5">

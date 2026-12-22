@@ -4,6 +4,8 @@ import {
   contrastRatio as contrast,
   customTheme,
   DEFAULT_THEME,
+  SERVER_THEME,
+  startTheme,
   encodeTheme,
   gradientStops,
   nameColor,
@@ -303,5 +305,18 @@ describe("nameColor", () => {
   it("a readable color is kept as is; a value that isn't #rrggbb falls back to the text color", () => {
     assert.isTrue(nameColor("#0f766e").startsWith("light-dark(#0f766e,"))
     assert.strictEqual(nameColor("teal"), "inherit")
+  })
+})
+
+describe("the theme someone starts with", () => {
+  it("is Classic, in the server owner's accent when they set a valid one", () => {
+    assert.strictEqual(startTheme(null), DEFAULT_THEME)
+    assert.strictEqual(startTheme("red"), DEFAULT_THEME)
+    const own = startTheme("#7c3aed")
+    assert.strictEqual(own.name, SERVER_THEME)
+    // Classic's own night accent gives way, so both schemes show the owner's.
+    assert.strictEqual(themeTokens(own, "light").accent, "#7c3aed")
+    assert.isUndefined(own.dark?.accent)
+    assert.deepStrictEqual(own.wallpaper, DEFAULT_THEME.wallpaper)
   })
 })

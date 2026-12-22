@@ -261,9 +261,23 @@ export class FakeDb {
   /** `photoBucket: false` simulates a server without S3_* (setPhoto is Invalid). */
   constructor(
     readonly now: () => number = Date.now,
-    readonly options: { readonly photoBucket?: boolean; readonly rules?: ServerRules } = {},
+    readonly options: {
+      readonly photoBucket?: boolean
+      readonly rules?: ServerRules
+      readonly serverName?: string
+      /** Start on the auth screens instead of signed in. */
+      readonly signedOut?: boolean
+      /** The server waits for its owner; any setup code but "wrong" is right. */
+      readonly needsSetup?: boolean
+    } = {},
   ) {
     this.seed()
+    // An invite to try the signed-out screens with: /join/welcome.
+    if (options.signedOut)
+      this.invites.set("welcome", {
+        ...this.createInvite([...this.groups.keys()][0]!, 7 * 86_400_000, null),
+        code: "welcome",
+      })
     this.channels.seed()
     this.seedFolders()
     this.agents.seed()

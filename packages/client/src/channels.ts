@@ -14,6 +14,7 @@ import {
   showsInChats,
   showsInFeed,
 } from "@nawah/contracts"
+import { channelsOn } from "./serverRules.ts"
 import type { Store } from "./store.ts"
 
 // ---- reading ---------------------------------------------------------------------------------------------
@@ -73,14 +74,15 @@ const byActivity = (a: ChannelRow, b: ChannelRow) => channelActivity(b) - channe
 
 /** Where the channel shows for me: with the Feed tab hidden, everything goes to Chats. */
 export const effectiveShowIn = (store: Store, row: ChannelRow): ChannelShowIn | null => {
-  if (!row.membership) return null
+  if (!row.membership || !channelsOn(store)) return null
   return feedTabShown(store) ? row.membership.showIn : "chats"
 }
 
-/** `FeedPrefs.tab`: auto shows the tab once I subscribe to a channel. */
-export const feedTabShown = (store: Pick<Store, "feedPrefs" | "channels">): boolean =>
-  store.feedPrefs.tab === "shown" ||
-  (store.feedPrefs.tab === "auto" && Object.values(store.channels).some((r) => r.membership !== null))
+/** `FeedPrefs.tab`: auto shows the tab once I subscribe to a channel. Never on a server without Channels. */
+export const feedTabShown = (store: Pick<Store, "feedPrefs" | "channels" | "server">): boolean =>
+  channelsOn(store) &&
+  (store.feedPrefs.tab === "shown" ||
+    (store.feedPrefs.tab === "auto" && Object.values(store.channels).some((r) => r.membership !== null)))
 
 /** The folder takes this channel in Chats: every channel by type, or picked one by one. */
 export const folderHasChannel = (folder: FolderDraft, channelId: string): boolean =>

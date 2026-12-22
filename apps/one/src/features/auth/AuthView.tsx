@@ -1,91 +1,104 @@
-// Port of apps/web/src/features/auth/view.ts (+ its update in apps/web/src/app/App.ts): signed out, a story-style
-// welcome (4 slides), sign in, and sign up in two steps. Shown instead of every route while signed out.
-import { type AuthFailed, signInErrors, signUpErrors, signUpRequest } from "@nawah/client"
-import { normalizeHandle } from "@nawah/contracts"
+// Port of apps/web/src/features/auth/view.ts (+ its update in apps/web/src/app/App.ts): signed out, the welcome story,
+// sign in, and sign up in steps. Which screen comes first and which steps sign-up takes follow the server's rules
+// (`authFlow` in @nawah/client; specs/server-owner §3, §4, §6). Shown instead of every route while signed out.
+import {
+  type AuthErrors,
+  type AuthFailed,
+  type AuthForm,
+  canSignUp,
+  domainsWords,
+  emailCodeInput,
+  emailErrors,
+  emailIsWayIn,
+  firstScreen,
+  inviteCodeOf,
+  needsInvite,
+  RESEND_MS,
+  resetErrors,
+  settingUp,
+  signInFormErrors,
+  signInWith,
+  STEP_FIELDS,
+  stepErrors,
+  stepOfErrors,
+  type SignUpField,
+  type SignUpStep,
+  signUpSteps,
+  signUpWith,
+} from "@nawah/client"
+import { type EmailCodePurpose, normalizeHandle, type PageMeta, type Person } from "@nawah/contracts"
+import { colorFor } from "@nawah/ui/names"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
+import { useAppRoute } from "../../app/nav.ts"
 import { setUi, useUi } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useAuth } from "../../session/provider.tsx"
-import { Button, cn, Icon } from "../../ui/index.ts"
+import { Avatar, Button, cn, Icon } from "../../ui/index.ts"
+import { StatusRulesAgent } from "../statusRules/StatusRulesAgent.tsx"
+import { useNow } from "../stories/data.ts"
+import { frame, ServerMark, serverName, ServerTile } from "./Brand.tsx"
 import { Lottie } from "./Lottie.tsx"
 import { ServerLine, ServerSheet } from "./ServerSheet.tsx"
-import { StatusRulesAgent } from "../statusRules/StatusRulesAgent.tsx"
-import { useEscape, useReducedMotion, useStoryKeys } from "./story.ts"
+import { useEscape, useReducedMotion } from "./story.ts"
+import { storyStart, Welcome } from "./Welcome.tsx"
 
-type Field = "email" | "password" | "handle" | "displayName"
-type Errors = Partial<Record<Field, string>>
-
-interface Form {
-  readonly stage: "welcome" | "sign-in" | "sign-up"
-  /** Sign-up step: 1 account (email, password), 2 profile (name, handle). */
-  readonly step: 1 | 2
-  /** Welcome story: the slide on screen and how long it has played (ms). */
-  readonly slide: number
-  readonly elapsed: number
-  /** Held down or paused with Space. */
-  readonly paused: boolean
-  /** How long the current press has been held (ms), null without one: a long hold only pauses. */
-  readonly heldMs: number | null
-  readonly email: string
-  readonly password: string
-  readonly handle: string
-  readonly displayName: string
+interface Form extends AuthForm {
+  /** "start": whichever screen the server's rules put first. */
+  readonly stage: "start" | "sign-in" | "sign-up" | "forgot"
+  /** The sign-up step on screen; null (or one this server doesn't take): the first. */
+  readonly step: SignUpStep | null
+  /** Sign-up by a work email or an invite, where the server takes both. */
+  readonly by: "invite" | "email" | null
+  /** "Not the owner?" on an open server that still needs one. */
+  readonly notOwner: boolean
+  /** Sign-in shows the invite field: the server refused someone outside the workspace. */
+  readonly askInvite: boolean
+  /** The email the last code went to, for what, and when another may be asked for. */
+  readonly sent: { readonly email: string; readonly purpose: EmailCodePurpose; readonly again: number } | null
+  /** Forgot password: the code was sent, so it and the new password are next. */
+  readonly resetting: boolean
+  /** The Group the invite opens, once looked up; null when the invite doesn't work. */
+  readonly invited: { readonly code: string; readonly group: PageMeta | null } | null
   readonly showPassword: boolean
-  readonly errors: Errors
-  /** A failure that names no field. */
+  readonly errors: AuthErrors
+  /** A failure that names no field on screen. */
   readonly error: string | null
   readonly busy: boolean
 }
 
-const STORY_SLIDES = 4
-const STORY_MS = 5000
-/** A press held this long only pauses the story; shorter is a tap. */
-const STORY_HOLD_MS = 250
 /** How long the celebration after sign-up plays before the app shows. */
 const CELEBRATION_MS = 2400
 
-/** Sign-up step 1 holds these; step 2 the rest. In screen order, so the first error is the first on screen. */
-const STEP_1: ReadonlyArray<Field> = ["email", "password"]
-const FIELD_ORDER: ReadonlyArray<Field> = ["email", "password", "displayName", "handle"]
-const pick = (errors: Errors, fields: ReadonlyArray<Field>): Errors =>
-  Object.fromEntries(fields.flatMap((f) => (errors[f] ? [[f, errors[f]]] : [])))
-const without = (errors: Errors, field: Field): Errors => {
+const without = (errors: AuthErrors, field: SignUpField): AuthErrors => {
   const { [field]: _, ...rest } = errors
   return rest
 }
-const formErrors = (a: Form): Errors => (a.stage === "sign-in" ? signInErrors(a) : signUpErrors(a))
 
 const empty: Form = {
-  stage: "welcome",
-  step: 1,
-  slide: 0,
-  elapsed: 0,
-  paused: false,
-  heldMs: null,
+  stage: "start",
+  step: null,
+  by: null,
+  notOwner: false,
+  askInvite: false,
+  sent: null,
+  resetting: false,
+  invited: null,
   email: "",
   password: "",
   handle: "",
   displayName: "",
+  inviteCode: "",
+  setupCode: "",
+  emailCode: "",
   showPassword: false,
   errors: {},
   error: null,
   busy: false,
 }
 
-const LOTTIES = ["s1-chats", "s2-threads", "s3-bot", "s4-approve"]
-const slideText = [
-  ["onboard.s1.title", "onboard.s1.body"],
-  ["onboard.s2.title", "onboard.s2.body"],
-  ["onboard.s3.title", "onboard.s3.body"],
-  ["onboard.s4.title", "onboard.s4.body"],
-] as const
-
 const input =
   "h-11 w-full rounded-md border bg-[var(--bg)] px-3 text-[15px] outline-none focus:border-[var(--accent)] aria-[invalid=true]:border-[var(--danger)]"
-
-/** The story-card frame: full screen on a phone, a centred 9:16-ish card on desktop. */
-const frame =
-  "flex w-full flex-col bg-[var(--bg)] md:max-w-[420px] md:rounded-2xl md:border md:border-[var(--rule)] md:shadow-[var(--shadow)]"
+const link = "font-semibold text-[var(--accent)]"
 
 /** Someone who signed out (or whose session ended) has an account: the sign-in card, not the welcome story. */
 let hadSession = false
@@ -104,124 +117,195 @@ export const SignedIn = ({ children }: { children: ReactNode }) => {
 
 export const AuthView = () => {
   const auth = useAuth()
+  const { info } = auth
   const still = useReducedMotion()
-  const [a, setA] = useState<Form>(() =>
-    hadSession || auth.ended ? { ...empty, stage: "sign-in", error: auth.ended } : empty,
-  )
+  const route = useAppRoute()
+  const linked = route._tag === "Join" ? inviteCodeOf(route.code) : null
+  const [story, setStory] = useState(storyStart)
+  const [a, setA] = useState<Form>(() => ({
+    ...empty,
+    inviteCode: linked ?? "",
+    ...(hadSession || auth.ended ? { stage: "sign-in", error: auth.ended } : {}),
+  }))
   const patch = useCallback((p: Partial<Form> | ((a: Form) => Partial<Form>)) => {
     setA((a) => ({ ...a, ...(typeof p === "function" ? p(a) : p) }))
   }, [])
-  const refs = useRef<Partial<Record<Field, HTMLInputElement | null>>>({})
+  const refs = useRef<Partial<Record<SignUpField, HTMLInputElement | null>>>({})
   // Native: which server to use; without one, the welcome's buttons ask for it first.
   const [serverOpen, setServerOpen] = useState(false)
   const serverLine = auth.pickable ? <ServerLine onChange={() => setServerOpen(true)} /> : null
 
+  // ---- where we are ----------------------------------------------------------------------------
+  const workspace = info.rules.mode === "workspace"
+  const first = firstScreen(info, linked !== null)
+  const stage = a.stage === "start" ? first : a.stage
+  const steps = signUpSteps(info, a)
+  const step = a.step && steps.includes(a.step) ? a.step : steps[0]!
+  const at = steps.indexOf(step)
+  const setup = settingUp(info, a.notOwner)
+  const askInvite = a.askInvite && !setup
+
   // Errors under their fields; sign-up moves to the step of the first one, which gets the focus.
-  const [focus, setFocus] = useState<{ field: Field } | null>(null)
+  const [focus, setFocus] = useState<{ field: SignUpField } | null>(null)
   useEffect(() => {
     if (focus) refs.current[focus.field]?.focus()
   }, [focus])
-  const showErrors = (errors: Errors, extra: Partial<Form> = {}) => {
-    const first = FIELD_ORDER.find((f) => errors[f] !== undefined) ?? "email"
-    patch({ ...extra, step: STEP_1.includes(first) ? 1 : 2, errors, error: null })
-    setFocus({ field: first })
+  const showErrors = (errors: AuthErrors, extra: Partial<Form> = {}) => {
+    const to = stage === "sign-up" ? stepOfErrors(steps, errors) : null
+    patch({ ...extra, ...(to ? { step: to } : {}), errors, error: null, busy: false })
+    const shown: ReadonlyArray<SignUpField> = to
+      ? STEP_FIELDS[to]
+      : ["email", "emailCode", "password", ...SIGN_IN_CODES]
+    const field = shown.find((f) => errors[f] !== undefined)
+    if (field) setFocus({ field })
   }
-
-  // ---- welcome story ---------------------------------------------------------------------------
-  const plays =
-    a.stage === "welcome" &&
-    (!a.paused || a.heldMs !== null) &&
-    !still &&
-    !(a.slide === STORY_SLIDES - 1 && a.elapsed >= STORY_MS)
-  useEffect(() => {
-    if (!plays) return
-    let last = performance.now()
-    let frame = requestAnimationFrame(function tick(now) {
-      const delta = now - last
-      last = now
-      patch((a) => {
-        // Held down: count the hold, not the slide.
-        if (a.paused && a.heldMs !== null) return { heldMs: a.heldMs + delta }
-        const elapsed = a.elapsed + delta
-        if (elapsed < STORY_MS) return { elapsed }
-        return a.slide < STORY_SLIDES - 1 ? { slide: a.slide + 1, elapsed: 0 } : { elapsed: STORY_MS }
-      })
-      frame = requestAnimationFrame(tick)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [plays, patch])
-
-  const move = useCallback(
-    (by: number, tap = false) =>
-      patch((a) =>
-        tap && (a.heldMs ?? 0) >= STORY_HOLD_MS
-          ? { heldMs: null }
-          : { slide: Math.min(STORY_SLIDES - 1, Math.max(0, a.slide + by)), elapsed: 0, heldMs: null },
-      ),
-    [patch],
-  )
-  const togglePause = useCallback(() => patch((a) => ({ paused: !a.paused, heldMs: null })), [patch])
-  useStoryKeys(a.stage === "welcome", move, togglePause)
-  /** `left`: released off the slide, so no click follows and the hold is forgotten. */
-  const hold = (held: boolean, left = false) =>
-    patch((a) => ({ paused: held, heldMs: held ? 0 : left ? null : a.heldMs }))
-
-  // ---- forms -----------------------------------------------------------------------------------
-  const open = (stage: Form["stage"]) =>
-    auth.pickable && !auth.server ? setServerOpen(true) : patch({ stage, step: 1, errors: {}, error: null })
-  const back = () =>
-    patch((a) =>
-      a.stage === "sign-up" && a.step === 2
-        ? { step: 1, error: null }
-        : { stage: "welcome", step: 1, errors: {}, error: null },
-    )
-  const change = (field: Field, value: string) =>
-    patch((a) => ({ [field]: value, errors: without(a.errors, field), error: null }))
-  const blur = (field: Field) =>
-    patch((a) => (a[field] === "" ? {} : { errors: { ...without(a.errors, field), ...pick(formErrors(a), [field]) } }))
-
   const failed = (e: unknown) => {
     const f = e as Partial<AuthFailed> & { message?: string }
-    if (f.field) showErrors({ [f.field]: f.message ?? t("common.error") }, { busy: false })
-    else patch({ busy: false, error: f.message ?? t("common.error") })
+    const message = f.message ?? t("common.error")
+    if (stage === "sign-in" && !setup && needsInvite(f)) return showErrors({ inviteCode: message }, { askInvite: true })
+    const onScreen =
+      stage === "sign-up"
+        ? steps.flatMap((s) => STEP_FIELDS[s])
+        : stage === "forgot"
+          ? (["email", "emailCode", "password"] as const)
+          : (["email", "password", ...(setup ? (["setupCode"] as const) : [])] as const)
+    if (!f.field || !(onScreen as ReadonlyArray<SignUpField>).includes(f.field))
+      return patch({ busy: false, error: message })
+    showErrors({ [f.field]: message }, stage === "forgot" && f.field === "email" ? { resetting: false } : {})
+  }
+
+  // The Group behind an invite link shows at once; a typed code is looked up on Continue.
+  const { invitePreview } = auth
+  const lookUp = useCallback(
+    (code: string) =>
+      invitePreview(code).then((group) => {
+        patch({ invited: { code, group } })
+        return group
+      }),
+    [invitePreview, patch],
+  )
+  const looks = linked !== null && steps.includes("invite")
+  useEffect(() => {
+    if (looks) lookUp(linked).catch(() => {})
+  }, [looks, linked, lookUp])
+
+  // ---- moving ----------------------------------------------------------------------------------
+  const open = (to: Form["stage"], extra: Partial<Form> = {}) =>
+    auth.pickable && !auth.server
+      ? setServerOpen(true)
+      : patch({ stage: to, step: null, resetting: false, emailCode: "", errors: {}, error: null, ...extra })
+  const back = () =>
+    stage === "sign-up" && at > 0
+      ? patch({ step: steps[at - 1]!, errors: {}, error: null })
+      : stage === "forgot"
+        ? a.resetting
+          ? patch({ resetting: false, errors: {}, error: null })
+          : open("sign-in")
+        : open("start")
+  const canGoBack = stage !== first || (stage === "sign-up" && at > 0)
+
+  const change = (field: SignUpField, value: string) =>
+    patch((a) => ({
+      [field]: field === "emailCode" ? emailCodeInput(value) : value,
+      errors: without(a.errors, field),
+      error: null,
+    }))
+  const errorsNow = (a: Form): AuthErrors =>
+    stage === "sign-up"
+      ? stepErrors(info, step, a)
+      : stage === "sign-in"
+        ? signInFormErrors(info, a.notOwner, askInvite, a)
+        : a.resetting
+          ? resetErrors(a)
+          : emailErrors(a)
+  const blur = (field: SignUpField) =>
+    patch((a) => {
+      if (a[field] === "") return {}
+      const error = errorsNow(a)[field]
+      return { errors: { ...without(a.errors, field), ...(error ? { [field]: error } : {}) } }
+    })
+
+  /** Emails a code, then `next`. Going back and on again within the wait uses the one already sent. */
+  const sendCode = (purpose: EmailCodePurpose, next: Partial<Form>) => {
+    const email = a.email.trim()
+    if (a.sent?.email === email && a.sent.purpose === purpose && a.sent.again > Date.now())
+      return patch({ ...next, errors: {}, error: null })
+    patch({ busy: true, errors: {}, error: null })
+    auth
+      .emailCode({ email, purpose })
+      .then(() =>
+        patch({ ...next, busy: false, emailCode: "", sent: { email, purpose, again: Date.now() + RESEND_MS } }),
+      )
+      .catch(failed)
+  }
+  /** Signs in or up. When that also joins a Group, its invite page opens the Group instead of asking again. */
+  const enter = (call: () => Promise<Person>, invite: string | undefined) => {
+    patch({ busy: true, errors: {}, error: null })
+    if (linked !== null) setUi({ joined: invite ?? (workspace ? linked : null) })
+    return call().catch((e) => {
+      setUi({ joined: null, celebrate: null })
+      failed(e)
+    })
   }
 
   const submit = (e: { preventDefault: () => void }) => {
     e.preventDefault()
     if (a.busy) return
-    if (a.stage === "sign-in") {
-      const errors = signInErrors(a)
-      if (Object.keys(errors).length > 0) return showErrors(errors)
-      patch({ busy: true, errors: {}, error: null })
-      auth.signIn({ email: a.email, password: a.password }).catch(failed)
-      return
+    const errors = errorsNow(a)
+    if (Object.keys(errors).length > 0) return showErrors(errors)
+    if (stage === "sign-in") {
+      const request = signInWith(info, a.notOwner, a)
+      return void enter(() => auth.signIn(request), request.inviteCode)
     }
-    const all = signUpErrors(a)
-    if (a.step === 1) {
-      const errors = pick(all, STEP_1)
-      if (Object.keys(errors).length > 0) return showErrors(errors)
-      return patch({ step: 2, errors: {}, error: null })
+    if (stage === "forgot") {
+      if (!a.resetting) return sendCode("reset", { resetting: true })
+      return void enter(
+        () => auth.resetPassword({ email: a.email.trim(), code: a.emailCode, password: a.password }),
+        undefined,
+      )
     }
+    const next = steps[at + 1]
+    if (next !== undefined) {
+      const go = { step: next, errors: {}, error: null, busy: false }
+      if (step === "workEmail") return sendCode("sign-up", go)
+      const code = step === "invite" ? inviteCodeOf(a.inviteCode) : null
+      if (code === null || a.invited?.code === code)
+        return code !== null && a.invited?.group === null ? showErrors({ inviteCode: t("auth.inviteDead") }) : patch(go)
+      patch({ busy: true })
+      // A preview that can't load stops nobody: the server checks the invite again at the end.
+      return void lookUp(code).then(
+        (group) => (group === null ? showErrors({ inviteCode: t("auth.inviteDead") }) : patch(go)),
+        () => patch(go),
+      )
+    }
+    const all = steps.reduce<AuthErrors>((x, s) => ({ ...x, ...stepErrors(info, s, a) }), {})
     if (Object.keys(all).length > 0) return showErrors(all)
-    patch({ busy: true, errors: {}, error: null })
-    const request = signUpRequest(a)
+    const request = signUpWith(steps, a)
     // A new account gets a moment of celebration first (see SignedIn), unless the system asks for less motion. Set
     // before the call, so the app doesn't flash before it.
     setUi({ celebrate: still ? null : request.displayName })
-    auth.signUp(request).then(
-      // The account's name as the server keeps it.
-      (person) => setUi((u) => (u.celebrate === null ? {} : { celebrate: person.displayName })),
-      (e) => {
-        setUi({ celebrate: null })
-        failed(e)
-      },
+    void enter(
+      () =>
+        auth.signUp(request).then((person) => {
+          // The account's name as the server keeps it.
+          setUi((u) => (u.celebrate === null ? {} : { celebrate: person.displayName }))
+          return person
+        }),
+      request.inviteCode,
     )
   }
 
-  const field = (o: { label: string; name: Field; autoComplete: string; hint?: string }) => {
+  // ---- parts -----------------------------------------------------------------------------------
+  const field = (o: {
+    label: string
+    name: SignUpField
+    autoComplete: string
+    hint?: string
+    placeholder?: string
+  }) => {
     const error = a.errors[o.name]
     const password = o.name === "password"
-    const plain = o.name === "email" || o.name === "handle"
+    const plain = !password && o.name !== "displayName"
     const errorId = `auth-${o.name}-error`
     const hintId = `auth-${o.name}-hint`
     return (
@@ -237,12 +321,18 @@ export const AuthView = () => {
             id={`auth-${o.name}`}
             name={o.name}
             type={password && !a.showPassword ? "password" : "text"}
-            inputMode={o.name === "email" ? "email" : undefined}
+            inputMode={o.name === "email" ? "email" : o.name === "emailCode" ? "numeric" : undefined}
             autoComplete={o.autoComplete}
+            placeholder={o.placeholder}
             aria-invalid={error ? "true" : "false"}
             aria-describedby={[error ? errorId : null, o.hint ? hintId : null].filter(Boolean).join(" ") || undefined}
             {...(plain ? { autoCapitalize: "none", spellCheck: false } : {})}
-            className={cn(input, error ? "border-[var(--danger)]" : "border-[var(--rule-strong)]", password && "pe-11")}
+            className={cn(
+              input,
+              error ? "border-[var(--danger)]" : "border-[var(--rule-strong)]",
+              password && "pe-11",
+              o.name === "emailCode" && "text-center text-lg tracking-[0.4em] tabular-nums",
+            )}
             value={a[o.name]}
             onChange={(e) => change(o.name, e.currentTarget.value)}
             onBlur={() => blur(o.name)}
@@ -272,185 +362,239 @@ export const AuthView = () => {
       </div>
     )
   }
-
-  const backButton = (
-    <Button variant="ghost" className="h-9" onClick={back}>
-      <Icon name="back" size={18} />
-      {t("onboard.back")}
-    </Button>
+  const email = () => field({ label: t("auth.email"), name: "email", autoComplete: "email" })
+  const setupCode = () =>
+    field({ label: t("auth.setupCode"), name: "setupCode", autoComplete: "off", hint: t("auth.setupCodeHint") })
+  const inviteCode = () =>
+    field({
+      label: t("auth.inviteCode"),
+      name: "inviteCode",
+      autoComplete: "off",
+      ...(a.errors.inviteCode ? {} : { hint: t("auth.inviteHint") }),
+    })
+  const emailCode = (purpose: EmailCodePurpose) => (
+    <>
+      {field({ label: t("auth.emailCode"), name: "emailCode", autoComplete: "one-time-code" })}
+      <Resend at={a.sent?.again ?? 0} busy={a.busy} send={() => sendCode(purpose, {})} />
+    </>
   )
+
+  const backButton = canGoBack ? (
+    <div className="-ms-2">
+      <Button variant="ghost" className="h-9" onClick={back}>
+        <Icon name="back" size={18} />
+        {t("onboard.back")}
+      </Button>
+    </div>
+  ) : null
   const alert = a.error ? (
     <p role="alert" className="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-sm text-[var(--danger)]">
       {a.error}
     </p>
   ) : null
-  const switchTo = (lead: string, to: "sign-in" | "sign-up", label: string) => (
+  const primary = (label: string) => (
+    <Button variant="primary" type="submit" className="h-11" disabled={a.busy}>
+      {a.busy ? t("auth.oneMoment") : label}
+    </Button>
+  )
+  const line = (lead: string, label: string, onClick: () => void) => (
     <p className="text-center text-sm text-[var(--muted)]">
       {lead}
-      <button type="button" className="font-semibold text-[var(--accent)]" onClick={() => open(to)}>
+      <button type="button" className={link} onClick={onClick}>
         {label}
       </button>
     </p>
   )
+  /** Another way through this screen, under its main button. */
+  const other = (label: string, extra: Partial<Form>) => (
+    <Button
+      variant="secondary"
+      className="h-11"
+      onClick={() => patch({ step: null, errors: {}, error: null, ...extra })}
+    >
+      {label}
+    </Button>
+  )
+  const title = (words: string, sub: string | null) => (
+    <div className="min-w-0">
+      <h1 className="text-2xl font-bold break-words">{words}</h1>
+      {sub ? <p className="mt-1 text-sm text-[var(--muted)]">{sub}</p> : null}
+    </div>
+  )
+  const branded = info.name !== null || info.rules.logoUrl !== null
+  // A workspace leads with its logo; elsewhere a server that has a name shows it small.
+  const brand = (lead: boolean) =>
+    lead && workspace ? <ServerTile info={info} /> : branded && !workspace ? <ServerMark info={info} /> : null
   const card = (label: string, children: ReactNode) => (
     <form aria-label={label} className={cn(frame, "min-h-full gap-5 p-6 md:min-h-0")} onSubmit={submit}>
       {children}
     </form>
   )
+  const name = info.name === null ? serverName(info) : iso(info.name)
 
   let body: ReactNode
-  if (a.stage === "welcome") {
-    const last = a.slide === STORY_SLIDES - 1
-    const fill = (i: number) => (i < a.slide ? 1 : i > a.slide ? 0 : still ? 1 : Math.min(1, a.elapsed / STORY_MS))
-    const [title, text] = slideText[a.slide]!
+  if (stage === "welcome") {
     body = (
-      <section
-        aria-label={t("auth.sub")}
-        className={cn(frame, "relative h-full overflow-hidden md:h-[min(780px,calc(100dvh-32px))]")}
-      >
-        <div className="flex gap-1 px-3 pt-3" aria-hidden="true">
-          {Array.from({ length: STORY_SLIDES }, (_, i) => (
-            <span key={i} className="h-[3px] flex-1 overflow-hidden rounded-full bg-[var(--rule)]">
-              <span className="block h-full bg-[var(--accent)]" style={{ width: `${fill(i) * 100}%` }} />
-            </span>
-          ))}
-        </div>
-        <div className="flex h-12 items-center justify-between px-3">
-          <img src="/favicon.svg" alt="Nawah" width={28} height={28} className="h-7 w-7" />
-          {last ? null : (
-            <Button
-              variant="ghost"
-              className="h-8 px-3"
-              onClick={() => patch({ slide: STORY_SLIDES - 1, elapsed: STORY_MS })}
-            >
-              {t("onboard.skip")}
-            </Button>
-          )}
-        </div>
-        <div
-          className="relative flex flex-1 flex-col select-none"
-          onPointerDown={() => hold(true)}
-          onPointerUp={() => hold(false)}
-          onPointerLeave={() => hold(false, true)}
-          onPointerCancel={() => hold(false, true)}
-        >
-          <div
-            className="flex flex-1 items-center justify-center px-6"
-            role="group"
-            aria-label={t("onboard.step", { n: a.slide + 1, total: STORY_SLIDES })}
-          >
-            {/* The web's animation sits on a light tile so its baked-in colours read in dark mode; native draws an icon
-                in the theme's colours instead, so its tile follows the theme. */}
-            <div
-              className={cn(
-                "rounded-[28px] p-3 transition-opacity",
-                process.env.ONE_PLATFORM === "web" ? "bg-[#f4f4f5]" : "bg-[var(--surface-2)]",
-                a.paused && "opacity-85",
-              )}
-            >
-              <Lottie
-                name={LOTTIES[a.slide]!}
-                loop
-                playing={!a.paused}
-                still={still}
-                className="block size-[min(250px,34dvh)]"
-              />
-            </div>
-          </div>
-          <div className="px-6 pb-4 text-center">
-            <h1 className="text-2xl font-bold">{t(title)}</h1>
-            <p className="mt-2 text-[15px] text-[var(--muted)]">{t(text)}</p>
-          </div>
-          {/* Tap zones over the slide: the start half goes back, the end half forward (mirrored in Arabic). */}
-          <button
-            type="button"
-            aria-label={t("onboard.back")}
-            className="absolute inset-y-0 start-0 w-1/2 cursor-default outline-none"
-            onClick={() => move(-1, true)}
-          />
-          <button
-            type="button"
-            aria-label={t("onboard.next")}
-            className="absolute inset-y-0 end-0 w-1/2 cursor-default outline-none"
-            onClick={() => move(1, true)}
-          />
-        </div>
-        <div className="flex flex-col gap-2 px-6 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-          {serverLine ? <div className="pb-1">{serverLine}</div> : null}
-          <Button variant="primary" className="h-11" onClick={() => open("sign-up")}>
-            {t("onboard.getStarted")}
-          </Button>
-          <Button variant="secondary" className="h-11" onClick={() => open("sign-in")}>
-            {t("onboard.haveAccount")}
-          </Button>
-        </div>
-      </section>
+      <Welcome
+        state={story}
+        set={setStory}
+        info={info}
+        serverLine={serverLine}
+        onSignUp={() => open("sign-up")}
+        onSignIn={() => open("sign-in")}
+      />
     )
-  } else if (a.stage === "sign-in") {
+  } else if (stage === "sign-in") {
+    const led = workspace || first === "sign-in"
     body = card(
       t("auth.signIn"),
       <>
-        <div className="-ms-2">{backButton}</div>
-        <div>
-          <h1 className="text-2xl font-bold">{t("onboard.welcomeBack")}</h1>
-          <p className="mt-1 text-sm text-[var(--muted)]">{t("auth.sub")}</p>
-        </div>
-        {field({ label: t("auth.email"), name: "email", autoComplete: "email" })}
+        {backButton}
+        {brand(true)}
+        {setup
+          ? title(t("auth.setUp", { name }), t("auth.setUpSub"))
+          : led
+            ? title(t("auth.signInServer", { name }), null)
+            : title(t("onboard.welcomeBack"), t("auth.sub"))}
+        {setup ? setupCode() : null}
+        {email()}
         {field({ label: t("auth.password"), name: "password", autoComplete: "current-password" })}
+        {askInvite ? inviteCode() : null}
         {alert}
-        <Button variant="primary" type="submit" className="h-11" disabled={a.busy}>
-          {a.busy ? t("auth.oneMoment") : t("auth.signIn")}
-        </Button>
-        {switchTo(t("auth.newHere"), "sign-up", t("auth.signUp"))}
+        {primary(t("auth.signIn"))}
+        {info.rules.email ? (
+          <p className="text-center text-sm">
+            <button type="button" className={link} onClick={() => open("forgot", { password: "" })}>
+              {t("auth.forgot")}
+            </button>
+          </p>
+        ) : null}
+        {canSignUp(info, a.notOwner) ? (
+          line(t("auth.newHere"), t("auth.signUp"), () => open("sign-up"))
+        ) : (
+          <p className="text-center text-sm text-[var(--muted)]">{t("auth.closed")}</p>
+        )}
+        {serverLine}
+      </>,
+    )
+  } else if (stage === "forgot") {
+    body = card(
+      t("auth.resetTitle"),
+      <>
+        {backButton}
+        {brand(true)}
+        {a.resetting
+          ? title(t("auth.checkEmail"), t("auth.codeSent", { email: iso(a.email.trim()) }))
+          : title(t("auth.resetTitle"), t("auth.resetSub"))}
+        {a.resetting ? (
+          <>
+            {emailCode("reset")}
+            {field({ label: t("auth.newPassword"), name: "password", autoComplete: "new-password" })}
+          </>
+        ) : (
+          email()
+        )}
+        {alert}
+        {primary(a.resetting ? t("auth.resetDone") : t("auth.sendCode"))}
         {serverLine}
       </>,
     )
   } else {
     const handle = normalizeHandle(a.handle)
+    const group = a.invited?.code === inviteCodeOf(a.inviteCode) ? a.invited?.group : null
+    const join = t("auth.joinServer", { name })
+    const views: Record<SignUpStep, () => ReactNode> = {
+      setup: () => (
+        <>
+          {title(t("auth.setUp", { name }), t("auth.setUpSub"))}
+          {setupCode()}
+        </>
+      ),
+      invite: () => (
+        <>
+          {title(join, null)}
+          {group ? <InvitedTo group={group} /> : null}
+          {inviteCode()}
+        </>
+      ),
+      workEmail: () => (
+        <>
+          {title(join, null)}
+          {field({
+            label: t("auth.workEmail"),
+            name: "email",
+            autoComplete: "email",
+            placeholder: `name@${info.rules.emailDomains[0]}`,
+            hint: t("auth.workEmailHint", { domains: domainsWords(info) }),
+          })}
+        </>
+      ),
+      code: () => (
+        <>
+          {title(t("auth.checkEmail"), t("auth.codeSent", { email: iso(a.email.trim()) }))}
+          {emailCode("sign-up")}
+        </>
+      ),
+      account: () => (
+        <>
+          {title(at === 0 && workspace ? join : t("onboard.accountTitle"), t("onboard.accountSub"))}
+          {/* A proven email stays as it is: another one would need its own code. */}
+          {steps.includes("code") ? (
+            <p dir="ltr" className="truncate rounded-md bg-[var(--surface-2)] px-3 py-2.5 text-[15px] rtl:text-end">
+              {a.email.trim()}
+            </p>
+          ) : (
+            email()
+          )}
+          {field({ label: t("auth.password"), name: "password", autoComplete: "new-password" })}
+        </>
+      ),
+      profile: () => (
+        <>
+          {title(t("onboard.profileTitle"), t("onboard.profileSub"))}
+          {field({ label: t("auth.displayName"), name: "displayName", autoComplete: "name" })}
+          {field({
+            label: t("onboard.handleOptional"),
+            name: "handle",
+            autoComplete: "username",
+            hint: handle ? t("onboard.handleHint", { handle }) : t("onboard.handleAuto"),
+          })}
+        </>
+      ),
+    }
     body = card(
       t("auth.signUp"),
       <>
-        <div className="flex items-center justify-between gap-3">
-          <div className="-ms-2">{backButton}</div>
+        <div className="flex min-h-9 items-center justify-between gap-3">
+          {backButton ?? brand(true)}
           <div className="flex items-center gap-2 text-xs text-[var(--muted)]">
-            {t("onboard.step", { n: a.step, total: 2 })}
+            {t("onboard.step", { n: at + 1, total: steps.length })}
             <span className="flex gap-1" aria-hidden="true">
-              {[1, 2].map((n) => (
+              {steps.map((s, i) => (
                 <span
-                  key={n}
-                  className={cn("h-1.5 w-6 rounded-full", n <= a.step ? "bg-[var(--accent)]" : "bg-[var(--rule)]")}
+                  key={s}
+                  className={cn("h-1.5 w-6 rounded-full", i <= at ? "bg-[var(--accent)]" : "bg-[var(--rule)]")}
                 />
               ))}
             </span>
           </div>
         </div>
-        <div>
-          <h1 className="text-2xl font-bold">{a.step === 1 ? t("onboard.accountTitle") : t("onboard.profileTitle")}</h1>
-          <p className="mt-1 text-sm text-[var(--muted)]">
-            {a.step === 1 ? t("onboard.accountSub") : t("onboard.profileSub")}
-          </p>
-        </div>
-        {a.step === 1 ? (
-          <>
-            {field({ label: t("auth.email"), name: "email", autoComplete: "email" })}
-            {field({ label: t("auth.password"), name: "password", autoComplete: "new-password" })}
-          </>
-        ) : (
-          <>
-            {field({ label: t("auth.displayName"), name: "displayName", autoComplete: "name" })}
-            {field({
-              label: t("onboard.handleOptional"),
-              name: "handle",
-              autoComplete: "username",
-              hint: handle ? t("onboard.handleHint", { handle }) : t("onboard.handleAuto"),
-            })}
-          </>
-        )}
+        {backButton ? brand(at === 0) : null}
+        {views[step]()}
         {alert}
-        <Button variant="primary" type="submit" className="h-11" disabled={a.busy}>
-          {a.busy ? t("auth.oneMoment") : a.step === 1 ? t("onboard.next") : t("onboard.createAccount")}
-        </Button>
-        {switchTo(t("auth.haveAccount"), "sign-in", t("auth.signIn"))}
+        {primary(
+          step === "profile"
+            ? t("onboard.createAccount")
+            : step === "workEmail"
+              ? t("auth.sendCode")
+              : t(STEP_FIELDS[step].length === 1 ? "auth.continue" : "onboard.next"),
+        )}
+        {step === "invite" && emailIsWayIn(info) ? other(t("auth.useWorkEmail"), { by: "email" }) : null}
+        {step === "workEmail" ? other(t("auth.useInvite"), { by: "invite" }) : null}
+        {setup && !workspace && info.rules.signUp !== "closed"
+          ? line(t("auth.notOwner"), t("auth.signUp"), () => open("sign-up", { notOwner: true }))
+          : null}
+        {line(t("auth.haveAccount"), t("auth.signIn"), () => open("sign-in"))}
         {serverLine}
       </>,
     )
@@ -464,6 +608,35 @@ export const AuthView = () => {
       </main>
       {serverOpen ? <ServerSheet open onClose={() => setServerOpen(false)} /> : null}
     </>
+  )
+}
+
+/** The codes sign-in may ask for, after its email and password. */
+const SIGN_IN_CODES: ReadonlyArray<SignUpField> = ["setupCode", "inviteCode"]
+
+/** The Group an invite opens. */
+const InvitedTo = ({ group }: { group: PageMeta }) => (
+  <div className="flex items-center gap-3 rounded-xl border border-[var(--rule)] bg-[var(--surface)] p-3">
+    <Avatar name={group.title} color={colorFor(group.title)} shape="square" size={44} photo={group.image} />
+    <p className="min-w-0">
+      <span className="block text-xs text-[var(--muted)]">{t("join.invited")}</span>
+      <span dir="auto" className="block truncate font-semibold">
+        {group.title}
+      </span>
+    </p>
+  </div>
+)
+
+/** "Send a new code", once the wait since the last one is over. */
+const Resend = ({ at, busy, send }: { at: number; busy: boolean; send: () => void }) => {
+  const now = useNow(1000)
+  const wait = Math.ceil((at - now) / 1000)
+  return wait > 0 ? (
+    <p className="-mt-3 text-sm text-[var(--muted)] tabular-nums">{t("auth.resendIn", { seconds: wait })}</p>
+  ) : (
+    <button type="button" className={cn(link, "-mt-3 self-start text-sm")} disabled={busy} onClick={send}>
+      {t("auth.resend")}
+    </button>
   )
 }
 

@@ -45,6 +45,7 @@ import {
   withLoaded,
   applyGroupGet,
   setRoles,
+  fileTooBig,
   pinsOutOfSync,
   withPins,
 } from "@nawah/client"
@@ -265,7 +266,10 @@ export const makeSession = (o: {
     subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)),
     call,
     update,
-    upload: (file, meta, onProgress) => run((c) => c.upload(file, meta, onProgress)),
+    upload: (file, meta, onProgress) => {
+      const tooBig = fileTooBig(state.store.server.rules, file.size)
+      return tooBig ? Promise.reject(new Error(tooBig)) : run((c) => c.upload(file, meta, onProgress))
+    },
     mediaUrl: (id) => run((c) => c.mediaUrl(id)),
     setOpenConversation: (id) => void (openConversationId = id),
     dispose,

@@ -11,6 +11,7 @@ import type {
   TeamRun,
 } from "@nawah/contracts"
 import { isOutsideMember } from "@nawah/contracts"
+import { connectionsOn } from "./serverRules.ts"
 import type { Store } from "./store.ts"
 
 const byCreated = (a: Automation, b: Automation) => a.createdAt - b.createdAt
@@ -127,9 +128,11 @@ export const withContacts = (s: Store, roomId: string, list: ReadonlyArray<Outsi
 
 /** The enabled Connections that land in a room: the composer offers Reply / Internal note there. */
 export const roomConnections = (s: Store, roomId: string): ReadonlyArray<Connection> =>
-  Object.values(s.connections)
-    .flat()
-    .filter((c) => c.roomId === roomId && c.enabled)
+  connectionsOn(s)
+    ? Object.values(s.connections)
+        .flat()
+        .filter((c) => c.roomId === roomId && c.enabled)
+    : []
 
 /** An outside person, by their `x_…` id, from any loaded room. */
 export const outsideContact = (s: Store, memberId: string): OutsideContact | undefined =>
