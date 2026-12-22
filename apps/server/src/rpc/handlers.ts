@@ -152,6 +152,9 @@ export const handlers = Effect.gen(function* () {
     "channels.links": ({ channelId }) => channels.links(me, channelId),
     "feed.posts": ({ folderId, channelId, before, limit }) =>
       channels.feedPosts(me, folderId, channelId, before, limit),
+    "feed.saved": ({ before, limit }) => channels.savedPosts(me, before, limit),
+    "feed.savedIds": () => channels.savedPostIds(me),
+    "feed.setSaved": ({ messageId, saved }) => channels.setSavedPost(me, messageId, saved),
     "feed.prefs": () => channels.feedPrefs(me),
     "feed.setPrefs": ({ prefs }) => channels.setFeedPrefs(me, prefs),
 

@@ -28,6 +28,8 @@ import {
   type MessageId,
   type PersonId,
   type Photo,
+  type SavedCursor,
+  type SavedPost,
   type SectionId,
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
@@ -165,6 +167,11 @@ export class ChannelService extends Context.Service<
       before: FeedCursor | null,
       limit: number,
     ): Effect.Effect<Array<Message>, NotFound>
+    /** The posts I saved that I can still read, last saved first. */
+    savedPosts(me: PersonId, before: SavedCursor | null, limit: number): Effect.Effect<Array<SavedPost>>
+    /** The ids of every post in `savedPosts`, in the same order. */
+    savedPostIds(me: PersonId): Effect.Effect<Array<MessageId>>
+    setSavedPost(me: PersonId, messageId: MessageId, saved: boolean): Effect.Effect<void, NotFound>
     feedPrefs(me: PersonId): Effect.Effect<FeedPrefs>
     setFeedPrefs(me: PersonId, prefs: FeedPrefs): Effect.Effect<FeedPrefs>
     /**
@@ -954,6 +961,60 @@ export class ChannelService extends Context.Service<
         Effect.catchTag("SqlError", Effect.die),
       )
 
+      // ---- saved posts -------------------------------------------------------------------
+
+      /**
+       * SQL for "`m` is a channel post `me` can read now": `accessTo(...).canRead` with a link's topic limits, as one
+       * condition, so a page is filtered before its LIMIT.
+       */
+      const readablePost = (me: string) => sql`
+        m.thread_root_id IS NULL AND m.deleted_at IS NULL AND m.kind IN ${sql.in(POST_KINDS)} AND EXISTS (
+          SELECT 1 FROM channels ch WHERE ch.conversation_id = m.conversation_id AND (
+            ch.visibility = 'public'
+            OR EXISTS (SELECT 1 FROM channel_members cm WHERE cm.channel_id = ch.id AND cm.member_id = ${me})
+            OR EXISTS (
+              SELECT 1 FROM channel_links cl JOIN group_members gm ON gm.group_id = cl.group_id AND gm.member_id = ${me}
+              WHERE cl.channel_id = ch.id
+                AND (cl.topic_ids IS NULL OR m.tags[1] IN (SELECT jsonb_array_elements_text(cl.topic_ids))))))`
+
+      const savedPosts = Effect.fn("ChannelService.savedPosts")(function* (
+        me: PersonId,
+        before: SavedCursor | null,
+        limit: number,
+      ) {
+        const cursor = before
+          ? sql`AND (sp.saved_at, sp.message_id) < (${before.savedAt}::float8, ${before.id}::text)`
+          : sql``
+        const rows = yield* sql<MessageRow & { savedAt: number }>`
+          SELECT ${sql.unsafe(MESSAGE_COLUMNS)}, sp.saved_at FROM saved_posts sp JOIN messages m ON m.id = sp.message_id
+          WHERE sp.person_id = ${me} AND ${readablePost(me)} ${cursor}
+          ORDER BY sp.saved_at DESC, sp.message_id DESC LIMIT ${Math.min(limit, 100)}`
+        const messages = yield* loadMessages(sql, rows, me)
+        return messages.map((message, i): SavedPost => ({ message, savedAt: rows[i]!.savedAt }))
+      }, Effect.orDie)
+
+      const savedPostIds = Effect.fn("ChannelService.savedPostIds")(function* (me: PersonId) {
+        const rows = yield* sql<{ id: MessageId }>`
+          SELECT m.id FROM saved_posts sp JOIN messages m ON m.id = sp.message_id
+          WHERE sp.person_id = ${me} AND ${readablePost(me)}
+          ORDER BY sp.saved_at DESC, sp.message_id DESC`
+        return rows.map((r) => r.id)
+      }, Effect.orDie)
+
+      const setSavedPost = Effect.fn("ChannelService.setSavedPost")(
+        function* (me: PersonId, messageId: MessageId, saved: boolean) {
+          if (saved) {
+            const [post] = yield* sql`SELECT 1 FROM messages m WHERE m.id = ${messageId} AND ${readablePost(me)}`
+            if (!post) return yield* new NotFound({ what: "post", id: messageId })
+            yield* sql`
+              INSERT INTO saved_posts (person_id, message_id, saved_at) VALUES (${me}, ${messageId}, ${yield* now})
+              ON CONFLICT DO NOTHING`
+          } else yield* sql`DELETE FROM saved_posts WHERE person_id = ${me} AND message_id = ${messageId}`
+          yield* events.publish([me], { _tag: "SavedPostChanged", messageId, saved })
+        },
+        Effect.catchTag("SqlError", Effect.die),
+      )
+
       const feedPrefs = Effect.fn("ChannelService.feedPrefs")(function* (me: PersonId) {
         const [row] = yield* sql<{ prefs: string }>`SELECT prefs::text AS prefs FROM feed_prefs WHERE person_id = ${me}`
         return row
@@ -1002,6 +1063,9 @@ export class ChannelService extends Context.Service<
         unlink,
         links,
         feedPosts,
+        savedPosts,
+        savedPostIds,
+        setSavedPost,
         feedPrefs,
         setFeedPrefs,
         changed,

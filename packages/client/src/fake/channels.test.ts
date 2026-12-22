@@ -157,6 +157,58 @@ describe("fake channels", () => {
     assert.isTrue(tech.some((m) => m.channelId === "ch_tech"))
   })
 
+  it("saved posts: seeded, idempotent, last saved first, paged, with the event", () => {
+    let now = 10_000_000_000
+    const db = new FakeDb(() => now)
+    db.delay = 0
+    const events: Array<LiveEvent> = []
+    db.listen((e) => events.push(e))
+    const ch = db.channels
+    const seeded = ch.savedIds()
+    assert.strictEqual(seeded.length, 2)
+    for (const s of ch.savedPosts(null, 10)) assert.strictEqual(s.message.channelId, "ch_tech")
+    const post = send(db, "ch_dev", "Save me")
+    now += 1000
+    ch.setSaved(post.id, true)
+    now += 1000
+    ch.setSaved(post.id, true)
+    const all = ch.savedPosts(null, 10)
+    assert.deepStrictEqual(ch.savedIds(), [post.id, ...seeded])
+    assert.strictEqual(all[0]!.savedAt, 10_000_001_000)
+    assert.isTrue(events.some((e) => e._tag === "SavedPostChanged" && e.messageId === post.id && e.saved))
+    const page = ch.savedPosts(null, 2)
+    const last = page[1]!
+    assert.deepStrictEqual(ch.savedPosts({ savedAt: last.savedAt, id: last.message.id }, 2), all.slice(2))
+    ch.setSaved(post.id, false)
+    ch.setSaved(post.id, false)
+    assert.deepStrictEqual(ch.savedIds(), seeded)
+    assert.isTrue(events.some((e) => e._tag === "SavedPostChanged" && e.messageId === post.id && !e.saved))
+  })
+
+  it("only a readable channel post is saved; leaving a private channel hides its saved posts", () => {
+    const { db, ch } = fresh()
+    const seeded = ch.savedIds()
+    const root = db.list(conv(db, "ch_tech"), null, 50).at(-1)!
+    const comment = send(db, "ch_tech", "Nice", { threadRootId: root.id })
+    throwsTag(() => ch.setSaved(comment.id, true), "NotFound")
+    const chat = db.insertMessage({ conversationId: db.openChat("p_hassan").id, authorId: "p_ali", body: "hi" })
+    throwsTag(() => ch.setSaved(chat.id, true), "NotFound")
+    const secret = db.list(conv(db, "ch_family"), null, 50).at(-1)!
+    ch.setSaved(secret.id, true)
+    ch.leave("ch_family")
+    assert.deepStrictEqual(ch.savedIds(), seeded)
+    assert.strictEqual(ch.savedPosts(null, 1)[0]!.message.id, seeded[0])
+    throwsTag(() => ch.setSaved(secret.id, true), "NotFound")
+    // Through a link alone, only the link's topics.
+    const jobs = db.list(conv(db, "ch_dev"), null, 50).find((m) => m.tags[0] === "jobs")!
+    ch.members.get("ch_dev")!.delete("p_ali")
+    ch.channels.set("ch_dev", { ...ch.get("ch_dev"), visibility: "private", handle: null })
+    ch.setSaved(jobs.id, true)
+    ch.links[0]!.topicIds = ["tips"]
+    assert.deepStrictEqual(ch.savedIds(), seeded)
+    throwsTag(() => ch.setSaved(jobs.id, true), "NotFound")
+  })
+
   it("links need ManageRooms; Group info lists the link", () => {
     const { db, ch, events } = fresh()
     assert.strictEqual(db.groupInfo("g_team").channelLinks[0]!.channelId, "ch_dev")
