@@ -46,3 +46,4 @@ Contract: `packages/contracts/src/sticker.ts`, the `stickers.*` RPCs, `Message.s
 - On clients from before stickers, a sticker reaction shows as a second chip with the same emoji, and tapping it toggles the plain emoji.
 - Video and Lottie stickers show their emoji on Android and iOS.
 - GIFs can't be cropped or trimmed.
+- Someone on a client from before stickers who deletes a sticker's emoji and types the same one elsewhere in the same edit gets the sticker there: the text alone can't tell that from moving it.

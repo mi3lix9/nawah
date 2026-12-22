@@ -5,8 +5,9 @@ import { colorFor } from "@nawah/ui/names"
 import { intlTag } from "@nawah/ui/i18n"
 import { Link } from "one"
 import { useEffect, useState } from "react"
-import { groupHref, homeHref, navigate } from "../../app/nav.ts"
+import { goHome, groupHref, homeHref, navigate } from "../../app/nav.ts"
 import { ScreenTitle } from "../../app/ScreenTitle.tsx"
+import { getUi, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession } from "../../session/provider.tsx"
 import { Avatar, Button, useToast } from "../../ui/index.ts"
@@ -19,6 +20,17 @@ export const JoinView = ({ code }: { code: string }) => {
     error: null,
   })
   const [busy, setBusy] = useState(false)
+
+  // Signing in or up here already joined (AuthView): straight to the Group, or home when the invite is used up by now.
+  const [joined] = useState(() => getUi().joined)
+  useEffect(() => {
+    if (joined === null) return
+    setUi({ joined: null })
+    session
+      .call("groups.previewInvite", { code: joined })
+      .then((p) => void navigate(groupHref(p.group.id)))
+      .catch(goHome)
+  }, [session, joined])
 
   useEffect(() => {
     let live = true
@@ -48,7 +60,7 @@ export const JoinView = ({ code }: { code: string }) => {
     <section aria-label={t("joinGroup")} className="relative flex flex-1 items-center justify-center p-5">
       <ScreenTitle title={t("joinGroup")} />
       <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border border-[var(--rule)] p-6 text-center">
-        {error ? (
+        {error && joined === null ? (
           <>
             <h1 className="text-xl font-bold">{t("join.broken")}</h1>
             <p role="alert" className="text-sm text-[var(--muted)]">
@@ -58,7 +70,7 @@ export const JoinView = ({ code }: { code: string }) => {
               {t("common.backToChats")}
             </Link>
           </>
-        ) : !preview ? (
+        ) : !preview || joined !== null ? (
           <p role="status" className="text-sm text-[var(--muted)]">
             {t("join.loading")}
           </p>

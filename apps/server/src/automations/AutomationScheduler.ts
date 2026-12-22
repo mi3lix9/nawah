@@ -10,6 +10,7 @@ import { Singleton } from "effect/cluster"
 import { SqlClient } from "effect/sql"
 import { Bot } from "../bots/Bot.ts"
 import { newId, now } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { fold, inActiveHours, nextOpen, reasonOf } from "./schedule.ts"
 
 export const SCHEDULER_EVERY = Duration.seconds(15)
@@ -25,10 +26,12 @@ const decodeWindow = Schema.decodeUnknownSync(Schema.NullOr(ScheduleWindow))
  * Claims the automations whose time has come (`next_at <= now`, `FOR UPDATE SKIP LOCKED`, so two schedulers never
  * take one row) and queues one run each. Every tick missed since folds into that one run (`late`). A repeat outside
  * its active hours moves on to when they open, without a run. A previous run still waiting for the computer takes
- * the new tick in (it is marked late) instead of a second run. Returns how many runs it queued.
+ * the new tick in (it is marked late) instead of a second run. While a Bot's owner is out of the workspace its
+ * automations wait, and catch up like any missed tick when they are back. Returns how many runs it queued.
  */
 export const claimDue = Effect.fn("AutomationScheduler.claimDue")(function* () {
   const sql = yield* SqlClient.SqlClient
+  const workspace = yield* Workspace
   const t = yield* now
   return yield* sql.withTransaction(
     Effect.gen(function* () {
@@ -43,6 +46,7 @@ export const claimDue = Effect.fn("AutomationScheduler.claimDue")(function* () {
       }>`
         SELECT id, bot_id, when_json::text AS when_json, active_hours::text AS active_hours, time_zone, next_at, silent_streak
         FROM automations WHERE enabled AND next_at IS NOT NULL AND next_at <= ${t}
+          AND ${workspace.isMember(sql`(SELECT b.owner_id FROM bots b WHERE b.id = automations.bot_id)`)}
         ORDER BY next_at LIMIT ${BATCH} FOR UPDATE SKIP LOCKED`
       let queued = 0
       for (const a of due) {
@@ -81,6 +85,7 @@ export const claimDue = Effect.fn("AutomationScheduler.claimDue")(function* () {
  */
 export const checkNoReply = Effect.fn("AutomationScheduler.checkNoReply")(function* () {
   const sql = yield* SqlClient.SqlClient
+  const workspace = yield* Workspace
   const t = yield* now
   const rows = yield* sql<{ id: string; botId: string; rootId: string; conversationId: string; body: string }>`
     SELECT a.id, a.bot_id, m.id AS root_id, m.conversation_id, m.body
@@ -93,6 +98,7 @@ export const checkNoReply = Effect.fn("AutomationScheduler.checkNoReply")(functi
     JOIN participants po ON po.conversation_id = r.conversation_id AND po.member_id = b.owner_id
     JOIN messages m ON m.conversation_id = r.conversation_id
     WHERE a.enabled AND a.when_json ->> '_tag' = 'event' AND a.when_json ->> 'event' = 'no-reply'
+      AND ${workspace.groupShown(sql`r.group_id`)}
       AND m.thread_root_id IS NULL AND m.deleted_at IS NULL AND m.thread_closed_at IS NULL
       AND m.kind = 'text' AND m.author_id LIKE 'p\\_%' AND m.created_at > a.created_at
       AND m.created_at <= ${t} - COALESCE((a.when_json ->> 'idleMinutes')::int, ${DEFAULT_IDLE_MINUTES}) * 60000

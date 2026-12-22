@@ -16,6 +16,7 @@ export const storyContent = (r: StoryRow, media: ReadonlyMap<string, MediaRow>):
 /**
  * `Message.story` for each of `rows` that quotes a story. The content shows while the story is alive, or kept on
  * its owner's profile, and (when `viewer` is known) the viewer may still see it; otherwise `content: null, expired: true`.
+ * The Group a story came from may be hidden by the workspace: the Chat that quotes it isn't, so it still shows here.
  * A message published without a viewer goes to the two people of a Chat, who both took part in the story.
  */
 export const loadStoryRefs = Effect.fnUntraced(function* (
@@ -31,7 +32,7 @@ export const loadStoryRefs = Effect.fnUntraced(function* (
   const stories = yield* sql<StoryRow & { shown: boolean }>`
     SELECT ${sql.unsafe(STORY_COLUMNS)},
       (s.deleted_at IS NULL AND (s.expires_at > ${t} OR s.keep_on_profile)
-        ${viewer === null ? sql`` : sql`AND ${storyVisible(sql, viewer)}`}) AS shown
+        ${viewer === null ? sql`` : sql`AND ${storyVisible(sql, viewer, () => sql`TRUE`)}`}) AS shown
     FROM stories s WHERE ${sql.in("s.id", ids)}`
   const mediaIds = stories.flatMap((s) => (s.shown && s.mediaId ? [s.mediaId] : []))
   const media =

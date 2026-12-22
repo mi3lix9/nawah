@@ -26,9 +26,9 @@ export const pruneReceiptLog = Effect.fn("pruneReceiptLog")(function* (batch: nu
 }, Effect.orDie)
 
 /** Runs a round now and then once an hour. A failed round is logged and tried again next hour. */
-export const everyHour = <E, R>(round: Effect.Effect<unknown, E, R>) =>
+export const everyHour = <E, R>(round: Effect.Effect<unknown, E, R>, what = "receipt pruning") =>
   round.pipe(
-    Effect.catchCause((cause) => Effect.logError("receipt pruning failed", cause)),
+    Effect.catchCause((cause) => Effect.logError(`${what} failed`, cause)),
     Effect.andThen(Effect.sleep("1 hour")),
     Effect.forever,
   )

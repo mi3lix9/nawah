@@ -40,7 +40,10 @@ import { automations } from "./0037_automations.ts"
 import { botPlatformFixes } from "./0040_bot_platform_fixes.ts"
 import { pageImages } from "./0041_page_images.ts"
 import { savedPosts } from "./0042_saved_posts.ts"
-import { stickers } from "./0043_stickers.ts"
+import { serverState } from "./0043_server_state.ts"
+import { emailCodes } from "./0044_email_codes.ts"
+import { messageAge } from "./0045_message_age.ts"
+import { stickers } from "./0046_stickers.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -85,5 +88,8 @@ export const migrations = {
   "0040_bot_platform_fixes": botPlatformFixes,
   "0041_page_images": pageImages,
   "0042_saved_posts": savedPosts,
-  "0043_stickers": stickers,
+  "0043_server_state": serverState,
+  "0044_email_codes": emailCodes,
+  "0045_message_age": messageAge,
+  "0046_stickers": stickers,
 }

@@ -1,11 +1,12 @@
 import { it } from "@effect/vitest"
-import type { ConversationId, Message, Person } from "@nawah/contracts"
+import { OPEN_RULES, type ConversationId, type Message, type Person } from "@nawah/contracts"
 import { Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { expect } from "vitest"
 import { botWorld, history, thread, until, waitFor } from "../../test/bots.ts"
-import { makeTestApp, send, signedUp } from "../../test/support.ts"
+import { makeTestApp, person, send, signedUp } from "../../test/support.ts"
+import { OPEN_SETTINGS } from "../config/ownerSettings.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { PhotoStore } from "../groups/PhotoStore.ts"
 import { MessageService } from "../messages/MessageService.ts"
@@ -33,6 +34,10 @@ const internet = Layer.succeed(
         return maxBytes < 1024 * 1024
           ? Effect.fail(new RemoteError({ reason: "too big" }))
           : answer(200, png(1024 * 1024))
+      if (url.pathname.startsWith("/2mb"))
+        return maxBytes < 2 * 1024 * 1024
+          ? Effect.fail(new RemoteError({ reason: "too big" }))
+          : answer(200, png(2 * 1024 * 1024))
       return url.pathname.startsWith("/ok") ? answer(200, png()) : answer(404, new Uint8Array())
     },
   }),
@@ -198,6 +203,23 @@ it.layer(makeTestApp(PhotoStore.layerMemory, { remote: internet }), { timeout: 1
       expect(yield* read).toBeNull()
       yield* TestClock.adjust(PAGE_IMAGES_PENDING_MS)
       expect(yield* read).toEqual([])
+    }),
+  )
+})
+
+it.layer(
+  makeTestApp(PhotoStore.layerMemory, {
+    remote: internet,
+    owner: { ...OPEN_SETTINGS, rules: { ...OPEN_RULES, maxFileMb: 1 } },
+  }),
+  { timeout: 120_000 },
+)("NAWAH_MAX_FILE_MB=1", (it) => {
+  it.effect("holds for an image sent by URL too", () =>
+    Effect.gen(function* () {
+      const media = yield* MediaService
+      const ann = yield* person("ann")
+      expect((yield* media.fromUrl(ann.id, "https://img.example/mb/cap.png")).size).toBe(1024 * 1024)
+      expect((yield* Effect.flip(media.fromUrl(ann.id, "https://img.example/2mb/cap.png")))._tag).toBe("Invalid")
     }),
   )
 })

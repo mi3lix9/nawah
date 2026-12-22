@@ -65,7 +65,7 @@ const packFull = new Invalid({ message: `A pack holds at most ${MAX_PACK_STICKER
 const tooManyPacks = new Invalid({ message: `You can have at most ${MAX_PACKS} packs` })
 const cantEdit = new Forbidden({ message: "You can't edit this pack" })
 
-/** Sticker packs, the Stickers tab and saved stickers (specs/stickers/SPEC.md). Deletes are soft: see migration 0043. */
+/** Sticker packs, the Stickers tab and saved stickers (specs/stickers/SPEC.md). Deletes are soft: see migration 0046. */
 export class StickerService extends Context.Service<
   StickerService,
   {
@@ -119,6 +119,8 @@ export class StickerService extends Context.Service<
     memberMoved(groupId: GroupId, member: string): Effect.Effect<void>
     /** The Group's name changed, which its packs show: everyone who has one of them is told. */
     groupRenamed(groupId: GroupId): Effect.Effect<void>
+    /** Tells everyone who has my packs: my name shows on them. */
+    ownerRenamed(me: PersonId): Effect.Effect<void>
     /** Runs a change of the Group's roles or owner, then tells the members who may now edit its packs, or no longer may. */
     editorsChange<A, E, R>(
       of: { readonly groupId: GroupId } | { readonly roleId: RoleId },
@@ -234,14 +236,14 @@ export class StickerService extends Context.Service<
       const wake = yield* Queue.sliding<void>(1)
 
       /** Everyone who has the packs in their Stickers tab: the owner or Group, and whoever added them. */
-      const audience = (packIds: ReadonlyArray<string>) =>
-        packIds.length === 0
-          ? Effect.succeed([])
-          : sql<{ packId: string; personId: string }>`
-              SELECT pack_id, person_id FROM sticker_library WHERE ${sql.in("pack_id", packIds)}
-              UNION
-              SELECT p.id, gm.member_id FROM sticker_packs p JOIN group_members gm ON gm.group_id = p.group_id
-              WHERE ${sql.in("p.id", packIds)} AND gm.member_id LIKE 'p\\_%'`
+      const audience = Effect.fnUntraced(function* (packIds: ReadonlyArray<string>) {
+        if (packIds.length === 0) return []
+        return yield* sql<{ packId: string; personId: string }>`
+          SELECT pack_id, person_id FROM sticker_library WHERE ${sql.in("pack_id", packIds)}
+          UNION
+          SELECT p.id, gm.member_id FROM sticker_packs p JOIN group_members gm ON gm.group_id = p.group_id
+          WHERE ${sql.in("p.id", packIds)} AND gm.member_id LIKE 'p\\_%'`
+      })
 
       yield* Effect.gen(function* () {
         yield* Queue.take(wake)
@@ -253,8 +255,17 @@ export class StickerService extends Context.Service<
         const people = new Set(alsoTell)
         changedPacks.clear()
         alsoTell.clear()
-        for (const r of yield* audience([...packs.keys()]))
-          if (packs.get(r.packId) !== r.personId) people.add(r.personId)
+        const told = yield* audience([...packs.keys()]).pipe(
+          // Kept for the next round, which the next change starts.
+          Effect.tapCause(() =>
+            Effect.sync(() => {
+              for (const [id, by] of packs)
+                changedPacks.set(id, !changedPacks.has(id) || changedPacks.get(id) === by ? by : null)
+              for (const p of people) alsoTell.add(p)
+            }),
+          ),
+        )
+        for (const r of told) if (packs.get(r.packId) !== r.personId) people.add(r.personId)
         const all = [...people]
         for (let i = 0; i < all.length; i += TELL_CHUNK) {
           if (i > 0) yield* Effect.sleep(TELL_PAUSE)
@@ -293,6 +304,17 @@ export class StickerService extends Context.Service<
         if (packs.length > 0)
           yield* tell(
             null,
+            packs.map((p) => p.id),
+          )
+      }, Effect.orDie)
+
+      /** My name shows on the packs I made. */
+      const ownerRenamed = Effect.fn("StickerService.ownerRenamed")(function* (me: PersonId) {
+        const packs = yield* sql<{ id: string }>`
+          SELECT p.id FROM sticker_packs p WHERE p.owner_id = ${me} AND ${packLive(sql)}`
+        if (packs.length > 0)
+          yield* tell(
+            me,
             packs.map((p) => p.id),
           )
       }, Effect.orDie)
@@ -710,6 +732,7 @@ export class StickerService extends Context.Service<
         changes,
         memberMoved,
         groupRenamed,
+        ownerRenamed,
         editorsChange,
       })
     }),

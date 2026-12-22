@@ -1,13 +1,14 @@
 // Android's tab bar, in place of the stock Material one (Linear's): a compact glass pill of icons floating at the
 // bottom start, the selected tab lit by a lens that springs between them, and the tab's main action (New chat, New
 // channel, Add contact) as its own round button at the bottom end. The lists scroll under both (TAB_CLEARANCE).
-import { feedTabShown, unreadConversations } from "@nawah/client"
+import { can, feedTabShown, homeGroup, homeUnread, isWorkspace } from "@nawah/client"
 import { One, router, usePathname } from "one"
 import { openSheet, setUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { Icon, type IconName } from "../../ui/index.ts"
 import { GlassFill } from "../../ui/GlassFill"
+import { homeTab, newWords, peopleTab } from "./tabs.ts"
 
 /** Bottom padding a tab's list needs so its last row clears the floating bar. */
 export const TAB_CLEARANCE = "calc(env(safe-area-inset-bottom) + 96px)"
@@ -25,9 +26,9 @@ interface TabDef {
 export const FloatingTabs = () => {
   const path = usePathname()
   const { store } = useSessionState()
-  const unread = unreadConversations(store)
+  const unread = homeUnread(store)
   const tabs: ReadonlyArray<TabDef> = [
-    { href: "/", icon: "chat", label: t("tabs.chats"), on: (p) => p === "/" },
+    { href: "/", ...homeTab(store), on: (p) => p === "/" },
     ...(feedTabShown(store)
       ? [
           {
@@ -38,7 +39,7 @@ export const FloatingTabs = () => {
           },
         ]
       : []),
-    { href: "/contacts", icon: "contacts", label: t("contacts.title"), on: (p) => p.startsWith("/contacts") },
+    { href: "/contacts", ...peopleTab(store), on: (p) => p.startsWith("/contacts") },
     { href: "/settings", icon: "gear", label: t("tabs.settings"), on: (p) => p.startsWith("/settings") },
   ]
   const index = Math.max(
@@ -46,18 +47,27 @@ export const FloatingTabs = () => {
     tabs.findIndex((x) => x.on(path)),
   )
   const current = tabs[index]!
+  const home = homeGroup(store)
   const action =
     current.href === "/"
-      ? { label: t("newWhat"), icon: "compose" as const, run: () => setUi({ newOpen: true }) }
+      ? { label: newWords(store), icon: "compose" as const, run: () => setUi({ newOpen: true }) }
       : current.href === "/feed"
         ? { label: t("channel.new"), icon: "plus" as const, run: () => setUi({ newOpen: true, newKind: "chat" }) }
-        : current.href === "/contacts"
-          ? {
-              label: t("contacts.addPerson"),
-              icon: "userPlus" as const,
-              run: () => openSheet({ _tag: "PickPeople", target: "contact", key: null }),
-            }
-          : null
+        : current.href === "/contacts" && isWorkspace(store)
+          ? home && can(home.myPermissions, "CreateInvites")
+            ? {
+                label: t("group.invite"),
+                icon: "userPlus" as const,
+                run: () => openSheet({ _tag: "AddMembers", groupId: home.group.id }),
+              }
+            : null
+          : current.href === "/contacts"
+            ? {
+                label: t("contacts.addPerson"),
+                icon: "userPlus" as const,
+                run: () => openSheet({ _tag: "PickPeople", target: "contact", key: null }),
+              }
+            : null
   const go = (tab: TabDef) => {
     if (tab === current) return
     One.Haptics.selection()

@@ -2,6 +2,7 @@ import { ClaimRequest, ClaimResponse, ConnectorRpcs } from "@nawah/contracts"
 import { Effect, Layer } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
+import { ConnectorRegistry } from "./ConnectorRegistry.ts"
 import { ConnectorService } from "./ConnectorService.ts"
 import { CurrentConnector } from "./CurrentConnector.ts"
 import { connectorHandlers } from "./handlers.ts"
@@ -21,8 +22,8 @@ const claim = Effect.gen(function* () {
 
 /**
  * `GET /connector`: the connector token in `Authorization: Bearer` picks the connector (401 when it is
- * unknown: a session token is not a connector token). A revoked token may connect; its `hello` is
- * answered with `ConnectorRevoked`, which is what tells the connector to delete its config.
+ * unknown, a session token is not a connector token, or its owner is out of the workspace). A revoked token may
+ * connect; its `hello` is answered with `ConnectorRevoked`, which is what tells the connector to delete its config.
  */
 const connectorSocket = Effect.gen(function* () {
   const connectors = yield* ConnectorService
@@ -31,12 +32,17 @@ const connectorSocket = Effect.gen(function* () {
   const auth = token ? yield* connectors.authenticate(token).pipe(Effect.option) : null
   if (!auth || auth._tag === "None") return HttpServerResponse.empty({ status: 401 })
 
+  const registry = yield* ConnectorRegistry
   const connector = Layer.succeed(CurrentConnector, auth.value)
   return yield* Effect.scoped(
     Effect.flatMap(RpcServer.toHttpEffectWebsocket(ConnectorRpcs), (upgrade) => upgrade),
   ).pipe(
     Effect.provide(ConnectorRpcs.toLayer(connectorHandlers).pipe(Layer.provide(connector))),
     Effect.provide(RpcSerialization.layerJson),
+    // The socket lives while its owner may use the server.
+    Effect.raceFirst(
+      registry.disconnected(auth.value.connectorId).pipe(Effect.as(HttpServerResponse.empty({ status: 401 }))),
+    ),
   )
 })
 

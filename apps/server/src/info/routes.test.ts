@@ -1,14 +1,17 @@
 import { BunHttpServer } from "@effect/platform-bun"
 import { it } from "@effect/vitest"
-import { ServerInfo } from "@nawah/contracts"
+import { OPEN_RULES, ServerInfo } from "@nawah/contracts"
 import { ConfigProvider, Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { expect } from "vitest"
+import { makeTestApp } from "../../test/support.ts"
+import { PhotoStore } from "../groups/PhotoStore.ts"
 import { InfoRoutes } from "./routes.ts"
 
 const serverWith = (env: Record<string, string>) =>
   HttpRouter.serve(InfoRoutes.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(env))))).pipe(
     Layer.provideMerge(BunHttpServer.layer({ port: 0 })),
+    Layer.provideMerge(makeTestApp(PhotoStore.layerMemory)),
   )
 
 const info = Effect.gen(function* () {
@@ -20,12 +23,18 @@ const info = Effect.gen(function* () {
 
 it.effect("GET /api/info: the configured name, no auth", () =>
   Effect.gen(function* () {
-    expect(yield* info).toEqual({ status: 200, body: { app: "nawah", name: "Acme" } })
+    expect(yield* info).toEqual({
+      status: 200,
+      body: { app: "nawah", name: "Acme", rules: OPEN_RULES, needsSetup: false },
+    })
   }).pipe(Effect.provide(serverWith({ NAWAH_SERVER_NAME: "Acme" }))),
 )
 
 it.effect("GET /api/info: name is null when unset", () =>
   Effect.gen(function* () {
-    expect(yield* info).toEqual({ status: 200, body: { app: "nawah", name: null } })
+    expect(yield* info).toEqual({
+      status: 200,
+      body: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false },
+    })
   }).pipe(Effect.provide(serverWith({}))),
 )

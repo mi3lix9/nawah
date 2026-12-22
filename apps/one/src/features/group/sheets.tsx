@@ -1,6 +1,6 @@
 // Port of the bodies in apps/web/src/features/group/sheets.ts (SheetHost frames them): Add people or Bots, Add room,
 // Room settings, Delete room, Remove member, Section settings, Revoke a computer, and a photo full size.
-import { botDot, can, isRoomName, roomNameInput } from "@nawah/client"
+import { botDot, can, channelsOn, isRoomName, roomNameInput } from "@nawah/client"
 import { One } from "one"
 import { useEffect, useState } from "react"
 import { groupHref, joinHref, navigate, roomHref, useAppRoute } from "../../app/nav.ts"
@@ -266,7 +266,7 @@ export const AddRoom = ({ s }: { s: Of<"AddRoom"> }) => {
       <KindPicker
         value={form.kind}
         pick={(kind) => setForm({ ...form, kind })}
-        onLink={() => openSheet({ _tag: "LinkChannel", groupId: s.groupId })}
+        onLink={channelsOn(store) ? () => openSheet({ _tag: "LinkChannel", groupId: s.groupId }) : undefined}
       />
       <label className="flex flex-col gap-1 text-sm font-medium">
         {t("addRoom.name")}

@@ -61,6 +61,10 @@ describe("keepStickers: an edit by a client that doesn't know them", () => {
   it("keeps one whose text is still there, moved with the text around it", () => {
     expect(keep("hi 👋", [span(1, 3)], "hi 👋")).toEqual([[st(1), 3]])
     expect(keep("hi 👋", [span(1, 3)], "hello there 👋 you")).toEqual([[st(1), 12]])
+    expect(keep("👋 🔥", [span(1, 0), span(2, 3)], "🔥 👋")).toEqual([
+      [st(2), 0],
+      [st(1), 3],
+    ])
     expect(keep("👋 a 🔥", [span(1, 0), span(2, 5)], "so 👋 b 🔥")).toEqual([
       [st(1), 3],
       [st(2), 8],

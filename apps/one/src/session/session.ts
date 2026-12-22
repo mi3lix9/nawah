@@ -34,6 +34,7 @@ import {
   describeFailure,
   emptyStore,
   expireTyping,
+  groupOfConversation,
   typingWhere,
   type LiveSignal,
   refresher,
@@ -47,10 +48,11 @@ import {
   withLoaded,
   applyGroupGet,
   setRoles,
+  fileTooBig,
   pinsOutOfSync,
   withPins,
 } from "@nawah/client"
-import type { Media, MediaId, MediaUpload } from "@nawah/contracts"
+import type { Media, MediaId, MediaUpload, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, Fiber, type ManagedRuntime, Option, Schedule, Stream } from "effect"
 import { t } from "../i18n.ts"
 
@@ -85,10 +87,13 @@ export const makeSession = (o: {
   /** Provides the `NawahClient` reference; owned by the provider (it outlives a session: sign-in runs on it). */
   readonly runtime: ManagedRuntime.ManagedRuntime<never, never>
   readonly onEnded: () => void
+  /** The server's name and rules as last known; asked again on every connect, then `onInfo`. */
+  readonly info: ServerInfo
+  readonly onInfo: (info: ServerInfo) => void
 }): Session => {
   const runtime = o.runtime
   const listeners = new Set<() => void>()
-  let state: SessionState = { store: emptyStore, connection: "connecting" }
+  let state: SessionState = { store: { ...emptyStore, server: o.info }, connection: "connecting" }
   let openConversationId: string | null = null
   let disposed = false
   let disposing: Promise<void> | null = null
@@ -194,6 +199,17 @@ export const makeSession = (o: {
           set({ ...state, connection: "online" })
           const client = yield* NawahClient
           const heard = stickerChanges
+          yield* Effect.forkChild(
+            client.info.pipe(
+              Effect.tap((info) =>
+                Effect.sync(() => {
+                  update((s) => ({ ...s, server: info }))
+                  if (!disposed) o.onInfo(info)
+                }),
+              ),
+              Effect.ignore,
+            ),
+          )
           // A failed load leaves the last store; the next reconnect tries again.
           yield* Effect.forkChild(
             bootstrap(client.call).pipe(
@@ -219,6 +235,13 @@ export const makeSession = (o: {
           update((s) => applyLive(s, event, { openConversationId }))
           if (event._tag === "GroupChanged" && state.store.groups[event.group.id]) refreshGroup(event.group.id)
           if (guestIn) void preload(guestIn).catch(() => {})
+          // Someone joined or left the Group of the room on screen: its member list again. Other rooms load theirs when opened.
+          if (
+            event._tag === "MemberChanged" &&
+            openConversationId !== null &&
+            groupOfConversation(state.store, openConversationId)?.view.group.id === event.member.groupId
+          )
+            void preload(openConversationId).catch(() => {})
           if (event._tag === "InboxCreated" && event.item.kind === "bot-request") void loadRequests()
           // A message's shared pin changed (pinned, unpinned, deleted): the flow's pins are fetched again.
           if (event._tag === "MessageUpserted" && pinsOutOfSync(state.store, event.message))
@@ -266,7 +289,10 @@ export const makeSession = (o: {
     subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)),
     call,
     update,
-    upload: (file, meta, onProgress) => run((c) => c.upload(file, meta, onProgress)),
+    upload: (file, meta, onProgress) => {
+      const tooBig = fileTooBig(state.store.server.rules, file.size)
+      return tooBig ? Promise.reject(new Error(tooBig)) : run((c) => c.upload(file, meta, onProgress))
+    },
     mediaUrl: (id) => run((c) => c.mediaUrl(id)),
     setOpenConversation: (id) => void (openConversationId = id),
     dispose,

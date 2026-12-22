@@ -91,7 +91,8 @@ export const handlers = Effect.gen(function* () {
       heartbeatClients.add(clientId)
       return presenceClient(me).Heartbeat({ clientId, idle }).pipe(dieCluster)
     },
-    "me.update": ({ displayName, handle }) => profile.update(me, displayName, handle),
+    "me.update": ({ displayName, handle }) =>
+      profile.update(me, displayName, handle).pipe(Effect.tap(() => stickers.ownerRenamed(me))),
     "me.changePassword": ({ current, next }) => auth.changePassword(me, sessionId, current, next),
     "me.sessions": () => auth.sessions(me, sessionId),
     "me.revokeSession": ({ sessionId: id }) => auth.revokeSession(me, id),

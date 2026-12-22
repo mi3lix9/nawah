@@ -233,10 +233,12 @@ export const keepStickers = (
     return (fixed ? inTail(now, body.length) : inHead(now)) ? null : now
   }
   const taken = new Set<number>()
-  return before.stickers.flatMap((s) => {
-    const start = moved(s)
-    if (start === null || taken.has(start) || !at.has(`${start} ${old.slice(s.start, s.end)}`)) return []
-    taken.add(start)
-    return [{ stickerId: s.stickerId, start, end: start + s.end - s.start }]
-  })
+  return before.stickers
+    .flatMap((s) => {
+      const start = moved(s)
+      if (start === null || taken.has(start) || !at.has(`${start} ${old.slice(s.start, s.end)}`)) return []
+      taken.add(start)
+      return [{ stickerId: s.stickerId, start, end: start + s.end - s.start }]
+    })
+    .sort((a, b) => a.start - b.start) // two may have swapped places, and readers go through them in order
 }

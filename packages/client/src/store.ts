@@ -39,6 +39,10 @@ import {
   ConversationId,
   Message,
   MessageId,
+  MyServer,
+  OPEN_MY_SERVER,
+  OPEN_RULES,
+  ServerInfo,
   PersonWithStatus,
   PinnedMessage,
   Presence,
@@ -99,6 +103,10 @@ export type PinFlow = typeof PinFlow.Type
 /** Everything the server told us, kept up to date by the live events reducer. */
 export const Store = Schema.Struct({
   me: Schema.NullOr(PersonWithStatus),
+  /** The server's rules and name (`GET /api/info`); `OPEN_RULES` until known and on an older server. */
+  server: ServerInfo,
+  /** What I may do on the server (`server.mine`). */
+  myServer: MyServer,
   home: Schema.Array(HomeRow),
   groups: Schema.Record(Schema.String, GroupView),
   conversations: Schema.Record(Schema.String, ConversationView),
@@ -198,6 +206,8 @@ export type Store = typeof Store.Type
 
 export const emptyStore: Store = {
   me: null,
+  server: { app: "nawah", name: null, rules: OPEN_RULES, needsSetup: false },
+  myServer: OPEN_MY_SERVER,
   home: [],
   groups: {},
   conversations: {},
@@ -308,6 +318,8 @@ export const bootstrap = (call: Call) =>
   Effect.all(
     {
       me: call("me.get", {}),
+      // A server from before owner settings: everything allowed.
+      myServer: call("server.mine", {}).pipe(orOlder(() => OPEN_MY_SERVER)),
       home: call("home.list", {}),
       approvals: call("approvals.pending", {}),
       inbox: call("inbox.list", { beforeCreatedAt: null, limit: 50 }),
@@ -337,6 +349,7 @@ export type Bootstrap = Effect.Success<ReturnType<typeof bootstrap>>
 export const applyBootstrap = (s: Store, r: Bootstrap): Store => ({
   ...s,
   me: r.me,
+  myServer: r.myServer,
   home: r.home,
   inbox: r.inbox,
   bots: r.bots,

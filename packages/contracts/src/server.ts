@@ -1,0 +1,117 @@
+import { Effect, Schema } from "effect"
+import { RuntimeMode } from "./bot.ts"
+import { MAX_MEDIA_BYTES } from "./content.ts"
+import { GroupId } from "./ids.ts"
+
+// What the server owner set (specs/server-owner/SPEC.md). The server enforces every rule; clients only hide what is off.
+
+/** `open`: people make Groups as they like. `workspace`: one company, one Group. */
+export const ServerMode = Schema.Literals(["open", "workspace"])
+export type ServerMode = typeof ServerMode.Type
+
+/** Who may make a Group. `owner` is the server owner. A workspace is always `off`. */
+export const CreateGroups = Schema.Literals(["everyone", "owner", "off"])
+export type CreateGroups = typeof CreateGroups.Type
+
+/** Who may make a Bot. `admins`: the server owner and, in a workspace, whoever holds Administrator in its Group. */
+export const CreateBots = Schema.Literals(["everyone", "admins", "off"])
+export type CreateBots = typeof CreateBots.Type
+
+/** `open`: anyone. `invite`: with a Group invite (or an allowed email domain). `closed`: no new accounts. */
+export const SignUpRule = Schema.Literals(["open", "invite", "closed"])
+export type SignUpRule = typeof SignUpRule.Type
+
+export const ServerLanguage = Schema.Literals(["system", "en", "ar"])
+export type ServerLanguage = typeof ServerLanguage.Type
+
+const MB = 1024 * 1024
+/** Every key has a default that means "as before these settings existed", so an older server reads as an open one. */
+export const ServerRules = Schema.Struct({
+  mode: ServerMode.pipe(Schema.withDecodingDefaultKey(Effect.succeed("open" as const))),
+  createGroups: CreateGroups.pipe(Schema.withDecodingDefaultKey(Effect.succeed("everyone" as const))),
+  /** Channels and the Feed. */
+  channels: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  stories: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  signUp: SignUpRule.pipe(Schema.withDecodingDefaultKey(Effect.succeed("open" as const))),
+  /** Lowercase, without `@`. Someone who proves an email there may sign up without an invite. */
+  emailDomains: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
+  /** The server can send email: codes for sign-up and password reset work. */
+  email: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  createBots: CreateBots.pipe(Schema.withDecodingDefaultKey(Effect.succeed("everyone" as const))),
+  /** The highest permission mode a Bot may run at (cap with `stricterMode`). */
+  botMaxAccess: RuntimeMode.pipe(Schema.withDecodingDefaultKey(Effect.succeed("full-access" as const))),
+  /** Connections: Bots answering people outside (email, web chat, Telegram). */
+  connections: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  /** An https image. */
+  logoUrl: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** `#rrggbb`: the starting accent of someone who picked no theme. */
+  accent: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** The starting language of someone who picked none. */
+  language: ServerLanguage.pipe(Schema.withDecodingDefaultKey(Effect.succeed("system" as const))),
+  /** Messages older than this are deleted for good; null keeps them. */
+  keepMessagesDays: Schema.NullOr(Schema.Number).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  maxFileMb: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(MAX_MEDIA_BYTES / MB))),
+})
+export type ServerRules = typeof ServerRules.Type
+
+/** What a server that sets nothing does. */
+export const OPEN_RULES: ServerRules = {
+  mode: "open",
+  createGroups: "everyone",
+  channels: true,
+  stories: true,
+  signUp: "open",
+  emailDomains: [],
+  email: false,
+  createBots: "everyone",
+  botMaxAccess: "full-access",
+  connections: true,
+  logoUrl: null,
+  accent: null,
+  language: "system",
+  keepMessagesDays: null,
+  maxFileMb: MAX_MEDIA_BYTES / MB,
+}
+
+/** What the workspace mode changes, before the owner's own settings. `createGroups` stays off whatever they set. */
+export const WORKSPACE_RULES: ServerRules = {
+  ...OPEN_RULES,
+  mode: "workspace",
+  createGroups: "off",
+  channels: false,
+  stories: false,
+  signUp: "invite",
+}
+
+/** The domain of an address is one of the allowed ones. */
+export const emailDomainAllowed = (email: string, domains: ReadonlyArray<string>): boolean =>
+  domains.includes(email.trim().toLowerCase().split("@").at(-1) ?? "")
+
+/** `server.mine`: what I am and may do on this server. */
+export const MyServer = Schema.Struct({
+  /** I am the server owner. */
+  owner: Schema.Boolean,
+  canCreateGroups: Schema.Boolean,
+  canCreateBots: Schema.Boolean,
+  /** The workspace's one Group; null on an open server. */
+  homeGroupId: Schema.NullOr(GroupId),
+})
+export type MyServer = typeof MyServer.Type
+
+/** An older server: everything allowed. */
+export const OPEN_MY_SERVER: MyServer = {
+  owner: false,
+  canCreateGroups: true,
+  canCreateBots: true,
+  homeGroupId: null,
+}
+
+/** `GET /api/info`: lets a client check that a URL is a Nawah server, what it calls itself and its rules. */
+export const ServerInfo = Schema.Struct({
+  app: Schema.Literal("nawah"),
+  name: Schema.NullOr(Schema.String),
+  rules: ServerRules.pipe(Schema.withDecodingDefaultKey(Effect.succeed(OPEN_RULES))),
+  /** Nobody owns this server yet and it needs an owner: the first one signs up (or in) with the setup code. */
+  needsSetup: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+})
+export type ServerInfo = typeof ServerInfo.Type

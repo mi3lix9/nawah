@@ -16,6 +16,7 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer, Schema } from "effect"
 import { SqlClient } from "effect/sql"
+import { OwnerSettingsRef, withinCap } from "../config/ownerSettings.ts"
 import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { now } from "../util.ts"
@@ -84,6 +85,7 @@ export class BotRunners extends Context.Service<
     BotRunners,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const { rules } = yield* OwnerSettingsRef
       const registry = yield* ConnectorRegistry
       const connectors = yield* ConnectorService
       const access = yield* BotAccess
@@ -145,6 +147,7 @@ export class BotRunners extends Context.Service<
 
       const set = Effect.fn("BotRunners.set")(function* (me: PersonId, botId: BotId, input: RunnerInput) {
         const bot = yield* botOf(botId)
+        yield* withinCap(rules, input.runtimeMode)
         if (me === bot.ownerId) return yield* new Invalid({ message: "Your own Bot runs on your own computer already" })
         if (bot.runsOn === "owner") return yield* new Invalid({ message: "This Bot runs only on its owner's computer" })
         // Anyone who may use the Bot, here or in a Bot Chat of their own, may run it.

@@ -1,4 +1,4 @@
-import { NawahRpcs } from "@nawah/contracts"
+import { AgentRpcs, NawahRpcs } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Cause, Effect, Exit, Fiber, Layer, Stream } from "effect"
 import { FetchHttpClient, HttpEffect } from "effect/http"
@@ -31,7 +31,10 @@ const against = (...missing: ReadonlyArray<string>) =>
         RpcSerialization.layerNdjson,
       ]),
     )
-    return yield* RpcClient.make(NawahRpcs, { flatten: true }).pipe(Effect.provide(yield* Layer.build(http)))
+    // As `real.ts` makes it. The server has no AgentRpcs: one from before those too.
+    return yield* RpcClient.make(NawahRpcs.merge(AgentRpcs), { flatten: true }).pipe(
+      Effect.provide(yield* Layer.build(http)),
+    )
   })
 
 describe("a server from before a method", () => {

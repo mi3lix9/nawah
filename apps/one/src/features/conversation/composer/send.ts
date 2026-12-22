@@ -158,10 +158,13 @@ const post = (
   draftKey: string,
   toast: (text: string) => void,
   refitted = false,
-): Promise<void> =>
-  mediaOf(session, p)
-    .then((content) =>
-      session.call("messages.send", {
+): Promise<void> => {
+  // What went up already, so a second try sends it instead of uploading every file again.
+  let uploaded: NewContent | null = null
+  return mediaOf(session, p)
+    .then((content) => {
+      uploaded = content
+      return session.call("messages.send", {
         clientId: p.clientId,
         conversationId: p.conversationId as never,
         body: p.body,
@@ -173,8 +176,8 @@ const post = (
         ...(p.linkPreview !== undefined ? { linkPreview: p.linkPreview } : {}),
         ...(p.visibility ? { visibility: p.visibility } : {}),
         ...(p.stickers?.length ? { stickers: spansOf(p.stickers) } : {}),
-      }),
-    )
+      })
+    })
     .then(
       (message) => sent(session, p.clientId, message, draftKey),
       async (e: Error) => {
@@ -185,13 +188,14 @@ const post = (
           const next = { ...p, ...refitStickers({ body: p.body, stickers: p.stickers }, fresh) }
           if (next.body !== p.body) {
             setPending(p.clientId, () => ({ body: next.body, stickers: next.stickers }))
-            return post(session, next, draftKey, toast, true)
+            return post(session, { ...next, content: uploaded, files: [] }, draftKey, toast, true)
           }
         }
         setPending(p.clientId, () => ({ failed: true }))
         toast(moved ? t("stickers.moved") : e.message)
       },
     )
+}
 
 /** The server confirmed a send. The message may already be here from the live stream. */
 const sent = (session: Session, clientId: string, message: Message, draftKey: string) => {

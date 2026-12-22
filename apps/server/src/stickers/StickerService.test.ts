@@ -32,6 +32,7 @@ import { RoleService } from "../groups/RoleService.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { PinService } from "../messages/PinService.ts"
+import { ProfileService } from "../people/ProfileService.ts"
 import { newId } from "../util.ts"
 import { StickerService } from "./StickerService.ts"
 
@@ -320,6 +321,22 @@ it.layer(TestApp, { timeout: 120_000 })("StickerService", (it) => {
       // Zed is not in the Group, but has its pack.
       expect(all()).toEqual([a! + 1, b! + 2, z! + 1])
       expect((yield* s.library(zed.id)).packs[0]!.owner.name).toBe("Renamed")
+    }),
+  )
+
+  it.effect("a person's new name reaches whoever has their packs, and nobody else", () =>
+    Effect.gen(function* () {
+      const s = yield* svc
+      const [ann, ben, zed] = [yield* person("ann"), yield* person("ben"), yield* person("zed")]
+      const pack = yield* newPack(ann, "link")
+      yield* s.addPack(ben.id, pack.id, true)
+      yield* quiet
+      const [toBen, toZed] = [yield* hear(ben), yield* hear(zed)]
+      yield* (yield* ProfileService).update(ann.id, "Ann Renamed", undefined)
+      yield* s.ownerRenamed(ann.id)
+      yield* quiet
+      expect([toBen.n, toZed.n]).toEqual([1, 0])
+      expect((yield* s.library(ben.id)).packs[0]!.owner.name).toBe("Ann Renamed")
     }),
   )
 

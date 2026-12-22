@@ -1,6 +1,7 @@
 import { ruleAllows, type PrivacyKey, type PrivacyRule } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { Workspace } from "../workspace/Workspace.ts"
 
 /** One (viewer, target) pair as the database knows it. */
 interface PairRow {
@@ -10,7 +11,7 @@ interface PairRow {
   readonly base: PrivacyRule["base"] | null
   readonly allow: ReadonlyArray<string> | null
   readonly deny: ReadonlyArray<string> | null
-  /** The viewer is in the target's Contacts. */
+  /** The viewer is in the target's Contacts, or they share the workspace. */
   readonly isContact: boolean
   /** The target blocked the viewer. */
   readonly blocked: boolean
@@ -64,7 +65,7 @@ export class Privacy extends Context.Service<
     blockedInChat(conversationId: string, me: string): Effect.Effect<boolean>
     /** The people among `others` that `me` blocked or who blocked `me`. One query. */
     blockedAmong(me: string, others: ReadonlyArray<string>): Effect.Effect<Set<string>>
-    /** `person` is in `owner`'s Contacts (one-way: `owner` added them). Bot access asks this for `contacts` guest access. */
+    /** `person` is in `owner`'s Contacts (one-way: `owner` added them), or they share the workspace. Bot access asks this for `contacts` guest access. */
     isContact(owner: string, person: string): Effect.Effect<boolean>
   }
 >()("@nawah/server/permissions/Privacy") {
@@ -72,6 +73,7 @@ export class Privacy extends Context.Service<
     Privacy,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
 
       /** The decision for each pair, in order. */
       const decideAll = Effect.fn("Privacy.decideAll")(function* (
@@ -84,7 +86,8 @@ export class Privacy extends Context.Service<
             ? []
             : yield* sql<PairRow>`
           SELECT pr.viewer, pr.target, r.base, r.allow, r.deny,
-            EXISTS (SELECT 1 FROM contacts c WHERE c.person_id = pr.target AND c.contact_id = pr.viewer) AS is_contact,
+            (EXISTS (SELECT 1 FROM contacts c WHERE c.person_id = pr.target AND c.contact_id = pr.viewer)
+              OR ${workspace.coworkers(sql`pr.target`, sql`pr.viewer`)}) AS is_contact,
             EXISTS (SELECT 1 FROM blocks b WHERE b.person_id = pr.target AND b.blocked_id = pr.viewer) AS blocked,
             -- Only a refusing photo rule needs the Bot check: the viewer shares a conversation with a Bot of the
             -- target and is at level user or above for it (a person grant, else a Group grant, else the default).
@@ -172,9 +175,9 @@ export class Privacy extends Context.Service<
       })
 
       const isContact = Effect.fn("Privacy.isContact")(function* (owner: string, person: string) {
-        const rows = yield* sql`SELECT 1 FROM contacts WHERE person_id = ${owner} AND contact_id = ${person}`.pipe(
-          Effect.orDie,
-        )
+        const rows = yield* sql`
+          SELECT 1 WHERE EXISTS (SELECT 1 FROM contacts WHERE person_id = ${owner} AND contact_id = ${person})
+            OR ${workspace.coworkers(sql`${owner}`, sql`${person}`)}`.pipe(Effect.orDie)
         return rows.length > 0
       })
 

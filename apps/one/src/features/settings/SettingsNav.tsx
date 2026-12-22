@@ -1,6 +1,6 @@
 // Port of apps/web/src/features/settings/view.ts (SectionList, SettingsNav): the profile card and the sections.
 // The web shows it as the sidebar card's second column (or the whole phone screen at /settings); native's Settings tab.
-import type { PersonWithStatus } from "@nawah/contracts"
+import type { PersonWithStatus, ServerInfo } from "@nawah/contracts"
 import { timeLabel } from "@nawah/client"
 import {
   privacyKeyOf,
@@ -48,6 +48,16 @@ const SECTIONS: ReadonlyArray<
   ],
   ["mySettings.account", [["security", "privacy.title", "shield", "#64748b"]]],
 ]
+
+/** The page exists on this server: its owner didn't turn off what it is about, and a workspace's one list has no folders. */
+export const pageShown = (page: SettingsPage, { rules }: ServerInfo) =>
+  page === "stories"
+    ? rules.stories
+    : page === "feed"
+      ? rules.channels
+      : page === "folders"
+        ? rules.mode !== "workspace"
+        : true
 
 export const titleOf = (page: SettingsPage) => {
   const key = privacyKeyOf(page)
@@ -160,6 +170,7 @@ const StatusPicker = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage
 
 const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage | null }) => {
   const auth = useAuth()
+  const { server } = useSessionState().store
   return (
     // w-full: a native scroll view sizes its content to the content, not to itself.
     <div className="flex w-full flex-col gap-5 px-3 pt-5 pb-8 max-md:px-4 max-md:pt-1">
@@ -198,25 +209,27 @@ const SectionList = ({ me, shown }: { me: PersonWithStatus; shown: SettingsPage 
           </h3>
           {/* Phone: one card per section, like the Status card above it (Telegram's grouped settings). */}
           <ul className="flex flex-col gap-0.5 max-md:gap-0 max-md:divide-y max-md:divide-[var(--rule)] max-md:overflow-hidden max-md:rounded-xl max-md:border max-md:border-[var(--rule)] max-md:bg-[var(--bg)] max-md:shadow-xs">
-            {items.map(([p, title, icon, color]) => {
-              const on = shown === p || (p === "security" && underSecurity(shown))
-              return (
-                <li key={p}>
-                  <RowLink
-                    href={settingsHref(p)}
-                    {...(on ? { "aria-current": "page" as const } : {})}
-                    className={cn(
-                      "flex h-10 items-center gap-3 rounded-lg px-2 text-sm transition-colors hover:bg-[var(--hover)] active:bg-[var(--hover)] max-md:h-[54px] max-md:rounded-none max-md:px-4 max-md:text-[16px]",
-                      on && "md:bg-[var(--hover)] md:font-medium",
-                    )}
-                  >
-                    <Tile icon={icon} color={color} size={30} />
-                    <span className="min-w-0 flex-1 truncate">{t(title)}</span>
-                    <Chevron className="md:hidden" />
-                  </RowLink>
-                </li>
-              )
-            })}
+            {items
+              .filter(([p]) => pageShown(p, server))
+              .map(([p, title, icon, color]) => {
+                const on = shown === p || (p === "security" && underSecurity(shown))
+                return (
+                  <li key={p}>
+                    <RowLink
+                      href={settingsHref(p)}
+                      {...(on ? { "aria-current": "page" as const } : {})}
+                      className={cn(
+                        "flex h-10 items-center gap-3 rounded-lg px-2 text-sm transition-colors hover:bg-[var(--hover)] active:bg-[var(--hover)] max-md:h-[54px] max-md:rounded-none max-md:px-4 max-md:text-[16px]",
+                        on && "md:bg-[var(--hover)] md:font-medium",
+                      )}
+                    >
+                      <Tile icon={icon} color={color} size={30} />
+                      <span className="min-w-0 flex-1 truncate">{t(title)}</span>
+                      <Chevron className="md:hidden" />
+                    </RowLink>
+                  </li>
+                )
+              })}
             {section === "mySettings.account" ? (
               <li>
                 <button
