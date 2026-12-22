@@ -521,7 +521,11 @@ export class StickerService extends Context.Service<
             })
           }),
         )
-        yield* tell([sticker.packId])
+        // Whoever saved it too: a send with its old fallback would be refused.
+        const savers = yield* sql<{ personId: string }>`
+          SELECT person_id FROM saved_stickers WHERE sticker_id = ${id}`.pipe(Effect.orDie)
+        const readers = yield* audience([sticker.packId]).pipe(Effect.orDie)
+        yield* refresh([...readers, ...savers.map((r) => asPerson(r.personId))])
         return sticker
       })
 

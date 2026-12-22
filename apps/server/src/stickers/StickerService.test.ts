@@ -486,6 +486,22 @@ it.layer(TestApp, { timeout: 120_000 })("StickerService", (it) => {
     }),
   )
 
+  it.effect("whoever saved a sticker is told of its new fallback, so their next send fits", () =>
+    Effect.gen(function* () {
+      const s = yield* svc
+      const [ann, ben] = [yield* person("ann"), yield* person("ben")]
+      const wave = yield* newSticker(ann, (yield* newPack(ann)).id)
+      const c = yield* chat(ann, ben)
+      yield* big(ann, c, wave)
+      yield* s.save(ben.id, wave.id, true)
+      const seen = yield* listen(ben.id)
+      yield* s.update(ann.id, wave.id, draft({ tags: ["🥳"] }))
+      yield* flush
+      expect(seen.map((e) => e._tag)).toEqual(["StickersChanged"])
+      yield* big(ben, c, (yield* s.library(ben.id)).saved[0]!)
+    }),
+  )
+
   it.effect("deleting a sticker or a pack leaves messages, reactions, saved stickers and copies working", () =>
     Effect.gen(function* () {
       const s = yield* svc
