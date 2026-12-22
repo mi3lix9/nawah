@@ -17,6 +17,7 @@ import { pageShown, shownOf, titleOf } from "./SettingsNav.tsx"
 import { ThemePage } from "./ThemePage.tsx"
 import { FoldersPage } from "../folders/FoldersPage.tsx"
 import { FeedSettingsPage } from "../channels/FeedSettings.tsx"
+import { StickersPage } from "../stickers/StickersPage.tsx"
 import { StoriesPage } from "../stories/StoriesPage.tsx"
 import { StatusRulesPage } from "../statusRules/StatusRulesPage.tsx"
 import { PlacesPage } from "../statusRules/PlaceSheets.tsx"
@@ -28,6 +29,7 @@ const ABOUT: Partial<Record<SettingsPage, AllKey>> = {
   chat: "aboutChat",
   folders: "folders.about",
   feed: "feed.about",
+  stickers: "stickers.about",
   language: "aboutLanguage",
   computers: "aboutComputers",
   bots: "aboutBots",
@@ -99,6 +101,8 @@ export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
           <ThemePage />
         ) : shown === "folders" ? (
           <FoldersPage />
+        ) : shown === "stickers" ? (
+          <StickersPage />
         ) : shown === "feed" ? (
           <FeedSettingsPage />
         ) : shown === "language" ? (

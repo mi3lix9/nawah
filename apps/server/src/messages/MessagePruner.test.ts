@@ -10,6 +10,7 @@ import { ChannelService } from "../channels/ChannelService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { MediaStore } from "../media/MediaStore.ts"
+import { StickerService } from "../stickers/StickerService.ts"
 import { now } from "../util.ts"
 import { pruneMessages } from "./MessagePruner.ts"
 import { MessageService } from "./MessageService.ts"
@@ -220,6 +221,23 @@ it.layer(TestApp, { timeout: 120_000 })("MessagePruner", (it) => {
       yield* pruneMessages(1)
       expect(yield* left(copy)).toEqual([false])
       expect(yield* stored(shared!.id)).toEqual(NEITHER)
+    }),
+  )
+
+  it.effect("a sticker's file and sound outlive the messages that sent them", () =>
+    Effect.gen(function* () {
+      const { ann, cid } = yield* room2
+      const stickers = yield* StickerService
+      const pic = yield* upload(ann.id)
+      const sound = yield* (yield* MediaService).upload(ann.id, "audio/aac", PNG, { name: "s", durationMs: 900 })
+      const sent = [yield* send(ann.id, cid, "", album(pic.id)), yield* send(ann.id, cid, "", album(sound.id))]
+      const pack = yield* stickers.createPack(ann.id, "Mine", "private", null)
+      const st = yield* stickers.add(ann.id, pack.id, pic.id, { name: "wave", tags: ["👋"], soundMediaId: sound.id })
+      const used = yield* send(ann.id, cid, "👋", { stickers: [{ stickerId: st.id, start: 0, end: 2 }] })
+      yield* wait(2 * DAY)
+      yield* pruneMessages(1)
+      expect(yield* left(...sent, used)).toEqual([false, false, false])
+      expect([yield* stored(pic.id), yield* stored(sound.id)]).toEqual([BOTH, BOTH])
     }),
   )
 

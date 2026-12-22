@@ -58,11 +58,11 @@ export const takePhoto = async (): Promise<Picked | null> => {
   return a ? fromImage(a) : null
 }
 
-/** The system file picker; `audio` offers sound files only. */
-export const pickFiles = async (kind: "file" | "audio"): Promise<Array<Picked>> => {
+/** The system file picker; `audio` offers sound files only. Up to an album, which is what one message holds. */
+export const pickFiles = async (kind: "file" | "audio", limit = MAX_ALBUM): Promise<Array<Picked>> => {
   const r = await One.DocumentPicker.getDocument({ type: kind === "audio" ? "audio/*" : "*/*", multiple: true })
   if (r.canceled) return []
-  return r.assets.slice(0, MAX_ALBUM).map((a) => {
+  return r.assets.slice(0, limit).map((a) => {
     const type = a.mimeType ?? "application/octet-stream"
     return {
       key: key(a.uri),

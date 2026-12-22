@@ -31,7 +31,7 @@ export const QUICK_REACTIONS = ["👍", "❤️", "😂", "🔥", "🎉", "👀"
 
 /** Whether I already reacted with `emoji`: a quick reaction then takes it back, as a chip's click does. */
 export const reactedWith = (store: Store, m: Message, emoji: string) =>
-  m.reactions.some((r) => r.emoji === emoji && r.memberIds.some((id) => sameId(id, store.me?.person.id)))
+  m.reactions.some((r) => !r.sticker && r.emoji === emoji && r.memberIds.some((id) => sameId(id, store.me?.person.id)))
 
 /** A tap while selecting: in or out, in tap order; unselecting the last one ends selection (null). */
 export const toggleId = (ids: ReadonlyArray<string>, id: string): ReadonlyArray<string> | null => {

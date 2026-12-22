@@ -78,6 +78,14 @@ const local = {
   ],
   arrowUp: ["m5 12 7-7 7 7", "M12 19V5"],
   arrowDown: ["M12 5v14", "m19 12-7 7-7-7"],
+  volume: ["M11 5 6 9H2v6h4l5 4z", "M15.54 8.46a5 5 0 0 1 0 7.07", "M19.07 4.93a10 10 0 0 1 0 14.14"],
+  sticker: [
+    "M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z",
+    "M15 3v6h6",
+    "M8 13h.01",
+    "M16 13h.01",
+    "M10 16s.8 1 2 1c1.3 0 2-1 2-1",
+  ],
   locate: [circle(12, 12, 3), "M12 2v3", "M12 19v3", "M2 12h3", "M19 12h3", circle(12, 12, 7)],
 } as const
 const LOCAL_FILLED = new Set<string>(["play", "pause", "bookmarkOn"])

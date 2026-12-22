@@ -127,7 +127,7 @@ import {
 } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
 import { LinkChoice, LinkPreview, LinkUrl } from "./link.ts"
-import { LocalId, MAX_POLL_OPTIONS, MediaTicket, NewContent } from "./content.ts"
+import { LocalId, MAX_POLL_OPTIONS, MediaId, MediaTicket, NewContent } from "./content.ts"
 import {
   Message,
   MessageBody,
@@ -180,6 +180,21 @@ import {
   RoleColor,
   RoleName,
 } from "./permissions.ts"
+import {
+  MAX_MESSAGE_STICKERS,
+  MAX_PACK_STICKERS,
+  MAX_PACKS,
+  StickerCopies,
+  StickerDraft,
+  StickerId,
+  StickerLibrary,
+  StickerPack,
+  StickerPackId,
+  StickerPackName,
+  StickerPackShare,
+  StickerSpan,
+  Sticker,
+} from "./sticker.ts"
 
 const Limit = Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 }))
 /** One browser tab or app instance; bounded so a client can't grow the presence table. */
@@ -368,6 +383,62 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("folders.reorderPins", { folderId: Schema.NullOr(FolderId), chats: Schema.Array(ChatRef) }, FolderState),
   /** Mutes a chat or a whole Group for me until `until` (MUTE_FOREVER for Forever), or unmutes it (null). Pushes HomeRowUpserted. */
   rpc("chats.mute", { chat: ChatRef, until: Schema.NullOr(Millis) }, Schema.Void),
+
+  // stickers (specs/stickers/SPEC.md)
+  rpc("stickers.library", {}, StickerLibrary),
+  /**
+   * Says that my library may have changed (by me, by a pack's owner, in a Group of mine): ask `stickers.library` again.
+   * Carries nothing, and changes close together come as one. A stream of its own, not a LiveEvent: clients from before
+   * stickers can't read an event they don't know, and never ask for this.
+   */
+  Rpc.make("stickers.changes", { success: Schema.Literal("changed"), error: ApiError, stream: true }),
+  /**
+   * One pack, for its sheet: mine, a Group's I'm in, or any "link" pack. Forbidden for someone else's "private" pack
+   * (the sheet then shows only the sticker I tapped). NotFound when it was deleted.
+   */
+  rpc("stickers.pack", { id: StickerPackId }, StickerPack),
+  /** A new empty pack, mine (`groupId` null, Invalid past MAX_PACKS) or a Group's (needs ManageStickers). */
+  rpc(
+    "stickers.createPack",
+    { name: StickerPackName, share: StickerPackShare, groupId: Schema.NullOr(GroupId) },
+    StickerPack,
+  ),
+  /** Renames it or changes who can add it. Forbidden unless I can edit it. */
+  rpc("stickers.updatePack", { id: StickerPackId, name: StickerPackName, share: StickerPackShare }, StickerPack),
+  /** Gone for everyone who added it. Stickers already sent keep showing (their files stay). */
+  rpc("stickers.deletePack", { id: StickerPackId }, Schema.Void),
+  /** Adds someone's pack to my library (`added` true; Invalid past MAX_PACKS, Forbidden for a "private" pack) or removes it. */
+  rpc("stickers.addPack", { id: StickerPackId, added: Schema.Boolean }, StickerLibrary),
+  /** Every pack in my library's `packs`, once each, in the new order. */
+  rpc(
+    "stickers.reorderPacks",
+    { ids: Schema.Array(StickerPackId).check(Schema.isMaxLength(MAX_PACKS)) },
+    StickerLibrary,
+  ),
+  /**
+   * A new sticker at the end of a pack I can edit, from a file I uploaded (`POST /api/media`). Invalid for a type not
+   * in STICKER_TYPES, a file past MAX_STICKER_BYTES, a sound past MAX_STICKER_SOUND_MS, or a full pack.
+   */
+  rpc("stickers.add", { packId: StickerPackId, mediaId: MediaId, draft: StickerDraft }, Sticker),
+  rpc("stickers.update", { id: StickerId, draft: StickerDraft }, Sticker),
+  rpc("stickers.remove", { id: StickerId }, Schema.Void),
+  /** Every sticker of the pack, once each, in the new order. */
+  rpc(
+    "stickers.reorder",
+    { packId: StickerPackId, ids: Schema.Array(StickerId).check(Schema.isMaxLength(MAX_PACK_STICKERS)) },
+    StickerPack,
+  ),
+  /**
+   * "Add to my pack": copies a sticker I can see (in a message, a pack sheet or my library) into packs I can edit. A
+   * copy, so it stays when the original pack is deleted. Invalid when a pack is full.
+   */
+  rpc(
+    "stickers.copy",
+    { stickerId: StickerId, packIds: Schema.Array(StickerPackId).check(Schema.isMinLength(1), Schema.isMaxLength(10)) },
+    StickerCopies,
+  ),
+  /** "Save sticker" (or un-save): a single sticker in my Saved stickers. Invalid past MAX_SAVED_STICKERS. */
+  rpc("stickers.save", { stickerId: StickerId, saved: Schema.Boolean }, StickerLibrary),
 
   // status rules (specs/status-rules/SPEC.md). Each change pushes StatusRulesChanged to my sessions.
   rpc("statusRules.get", {}, StatusRulesState),
@@ -790,11 +861,28 @@ export class NawahRpcs extends RpcGroup.make(
        * Connection, Invalid elsewhere. Absent: "all". Optional for older clients.
        */
       visibility: Schema.optionalKey(MessageVisibility),
+      /**
+       * Stickers inside the body, each over its sticker's `tags[0]`; not overlapping. One covering the whole body sends
+       * it big. Any sticker the sender can see works. Optional for older clients.
+       */
+      stickers: Schema.optionalKey(Schema.Array(StickerSpan).check(Schema.isMaxLength(MAX_MESSAGE_STICKERS))),
     },
     Message,
   ),
   /** Edits the text, or a content message's caption (then "" is allowed). The content itself never changes. */
-  rpc("messages.edit", { messageId: MessageId, body: MessageCaption }, Message),
+  rpc(
+    "messages.edit",
+    {
+      messageId: MessageId,
+      body: MessageCaption,
+      /**
+       * As in `messages.send`; clients that know stickers always send it, `[]` for none. Absent (an older client): the
+       * stickers whose emoji is surely still in the new text stay (`keepStickers`).
+       */
+      stickers: Schema.optionalKey(Schema.Array(StickerSpan).check(Schema.isMaxLength(MAX_MESSAGE_STICKERS))),
+    },
+    Message,
+  ),
   /**
    * The composer's preview of a link as I type (fetched by the server, kept a day): null when the page has nothing
    * to show or can't be fetched. RateLimited past 60 a minute.
@@ -838,7 +926,12 @@ export class NawahRpcs extends RpcGroup.make(
   ),
   /** Who has my message and since when; the author only (others get Forbidden). */
   rpc("messages.receipts", { messageId: MessageId }, Schema.Array(MessageReceipt)),
-  rpc("messages.react", { messageId: MessageId, emoji: Emoji, on: Schema.Boolean }, Message),
+  /** With `stickerId`, a sticker reaction (`emoji` is then its fallback, `tags[0]`); the sticker counts as one kind. */
+  rpc(
+    "messages.react",
+    { messageId: MessageId, emoji: Emoji, on: Schema.Boolean, stickerId: Schema.optionalKey(Schema.NullOr(StickerId)) },
+    Message,
+  ),
   /**
    * Pins (`pinned`) or unpins a message in its own flow. `forEveryone` false pins it for me only, in a 1:1 Chat only
    * (Invalid elsewhere). A pin for everyone posts a "pinned" Group notice in that flow; with `notify`, in a room, each

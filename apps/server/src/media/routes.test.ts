@@ -11,6 +11,7 @@ import { AuthService } from "../auth/AuthService.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { sha256 } from "../util.ts"
+import { StickerService } from "../stickers/StickerService.ts"
 import { MediaService } from "./MediaService.ts"
 import { T3_THREAD_HEADER } from "../mcp/routes.ts"
 
@@ -87,6 +88,34 @@ it.layer(Server, { timeout: 120_000 })("media routes", (it) => {
       expect(res.headers.get("x-content-type-options")).toBe("nosniff")
       expect(res.headers.get("content-security-policy")).toBe("sandbox")
       expect(res.headers.get("accept-ranges")).toBe("bytes")
+    }),
+  )
+
+  it.effect("a sticker's file and sound are for anyone signed in, also once deleted; other uploads stay private", () =>
+    Effect.gen(function* () {
+      const url = yield* baseUrl
+      const { ann, zed } = yield* world
+      const stickers = yield* StickerService
+      const pic = (yield* upload(url, ann.token, PNG, "image/png")).json
+      const sound = (yield* upload(url, ann.token, "aac", "audio/aac", { name: "s", durationMs: 900 })).json
+      const other = (yield* upload(url, ann.token, PNG, "image/png")).json
+      const t = yield* ticketFor(zed)
+      expect((yield* get(url, pic.id, t)).status).toBe(404)
+      const pack = yield* stickers.createPack(ann.person.id, "Mine", "private", null)
+      const st = yield* stickers.add(ann.person.id, pack.id, pic.id, {
+        name: "wave",
+        tags: ["👋"],
+        soundMediaId: sound.id,
+      })
+      expect((yield* get(url, pic.id, t)).bytes).toEqual(PNG)
+      const played = yield* get(url, sound.id, t)
+      expect([played.status, played.headers.get("content-type")]).toEqual([200, "audio/aac"])
+      expect((yield* get(url, other.id, t)).status).toBe(404)
+      expect((yield* get(url, pic.id, null)).status).toBe(404)
+      yield* stickers.remove(ann.person.id, st.id)
+      expect((yield* get(url, pic.id, t)).status).toBe(200)
+      yield* stickers.deletePack(ann.person.id, pack.id)
+      expect((yield* get(url, sound.id, t)).status).toBe(200)
     }),
   )
 

@@ -62,6 +62,7 @@ import { Privacy } from "./permissions/Privacy.ts"
 import { PresenceEntityLayer } from "./presence/Presence.ts"
 import { StatusRulesService } from "./status-rules/StatusRulesService.ts"
 import { StatusRulesSweeper } from "./status-rules/StatusRulesSweeper.ts"
+import { StickerService } from "./stickers/StickerService.ts"
 import { StoryService } from "./stories/StoryService.ts"
 import { TeamRunService } from "./teams/TeamRunService.ts"
 import { type OwnerSettings, OwnerSettingsRef, OPEN_SETTINGS } from "./config/ownerSettings.ts"
@@ -136,6 +137,7 @@ export const makeAppLayer = <E, R>(
     BlocksService.layer,
     PrivacySettingsService.layer,
     FolderService.layer,
+    StickerService.layer,
     BotGrants.layer,
     BotRequests.layer,
     StoryService.layer,

@@ -12,6 +12,8 @@ export const SETTINGS_PAGES = [
   "chat",
   /** Settings › Chat folders. */
   "folders",
+  /** Settings › Stickers & emoji. */
+  "stickers",
   /** Settings › Feed: the Feed tab, where new channels go, mark read on scroll. */
   "feed",
   "language",
@@ -52,6 +54,8 @@ export type AppRoute =
   | { readonly _tag: "GroupChannel"; readonly groupId: string; readonly channelId: string }
   /** A channel's invite link: its preview with Join. */
   | { readonly _tag: "ChannelInvite"; readonly code: string }
+  /** A sticker pack's link: opens its sheet. */
+  | { readonly _tag: "StickerPack"; readonly packId: string }
   /** The Contacts tab: the sidebar lists my contacts (native: its own tab). */
   | { readonly _tag: "Contacts" }
   | { readonly _tag: "Settings" }
@@ -74,6 +78,7 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "feed" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "feed" }
   if (a === "ch" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "chats" }
   if (a === "cj" && b && p.length === 2) return { _tag: "ChannelInvite", code: b }
+  if (a === "stickers" && b && p.length === 2) return { _tag: "StickerPack", packId: b }
   if (a === "contacts" && p.length === 1) return { _tag: "Contacts" }
   if (a === "settings" && p.length === 1) return { _tag: "Settings" }
   if (a === "settings" && p.length === 2 && SETTINGS_PAGES.includes(b as SettingsPage))
@@ -97,6 +102,7 @@ export const channelHref = (channelId: string, from: "chats" | "feed" = "chats")
   from === "feed" ? `/feed/${seg(channelId)}` : `/ch/${seg(channelId)}`
 export const groupChannelHref = (groupId: string, channelId: string) => `/g/${seg(groupId)}/ch/${seg(channelId)}`
 export const channelInviteHref = (code: string) => `/cj/${seg(code)}`
+export const stickerPackHref = (packId: string) => `/stickers/${seg(packId)}`
 export const joinHref = (code: string) => `/join/${seg(code)}`
 
 /** Settings, Settings › a page, or the old /me; null elsewhere. `page` is null on the bare list. */

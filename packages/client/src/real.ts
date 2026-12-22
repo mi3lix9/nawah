@@ -198,6 +198,15 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
             Stream.merge(
               Stream.fromEffect(Deferred.await(opened)).pipe(Stream.map((): LiveSignal => ({ _tag: "Connected" }))),
               rpc("events.subscribe", undefined).pipe(Stream.map((event): LiveSignal => ({ _tag: "Event", event }))),
+            ).pipe(
+              // A server from before stickers refuses this stream, and only it. The events decide when to reconnect.
+              Stream.merge(
+                rpc("stickers.changes", undefined).pipe(
+                  Stream.map((): LiveSignal => ({ _tag: "StickersChanged" })),
+                  Stream.catchCause(() => Stream.empty),
+                ),
+                { haltStrategy: "left" },
+              ),
             ),
           ),
         ),

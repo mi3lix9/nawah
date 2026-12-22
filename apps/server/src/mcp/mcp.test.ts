@@ -11,6 +11,8 @@ import { GroupService } from "../groups/GroupService.ts"
 import { RoleService } from "../groups/RoleService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { PinService } from "../messages/PinService.ts"
+import { MediaService } from "../media/MediaService.ts"
+import { StickerService } from "../stickers/StickerService.ts"
 import { asMember } from "../util.ts"
 import { authenticate, handleMcp } from "./mcp.ts"
 import { BOT_ENDPOINTS, BOT_TOOL_GROUPS, botTools } from "./tools.ts"
@@ -132,6 +134,42 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP", (it) => {
       expect(sent.json()).toMatchObject({ authorId: w.bot.id, body: "Ann and Ben are here." })
       const home = yield* call(w.token, w.t3, "home_list")
       expect(home.isError).toBe(false)
+    }),
+  )
+
+  it.effect("the Bot sends and reacts with a sticker it can see, and never makes packs", () =>
+    Effect.gen(function* () {
+      const w = yield* ownerWorld
+      const stickers = yield* StickerService
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4])
+      const file = yield* (yield* MediaService).upload(w.owner.id, "image/png", png, { name: "f" })
+      const make = (groupId: typeof w.group.id | null) =>
+        Effect.gen(function* () {
+          const pack = yield* stickers.createPack(w.owner.id, "P", "private", groupId)
+          return yield* stickers.add(w.owner.id, pack.id, file.id, { name: "wave", tags: ["👋"], soundMediaId: null })
+        })
+      const [shared, hidden] = [yield* make(w.group.id), yield* make(null)]
+      const sendIt = (stickerId: string, clientId: string) =>
+        call(w.token, w.t3, "messages_send", {
+          conversationId: w.room.conversationId,
+          body: "👋",
+          clientId,
+          threadRootId: null,
+          alsoSentToRoom: false,
+          stickers: [{ stickerId, start: 0, end: 2 }],
+        })
+      const sent = yield* sendIt(shared.id, "mcp-sticker-1")
+      expect(sent.json()).toMatchObject({ authorId: w.bot.id, stickers: [{ sticker: { id: shared.id } }] })
+      const refused = yield* sendIt(hidden.id, "mcp-sticker-2")
+      expect([refused.isError, refused.text]).toEqual([true, "Forbidden: You can't use this sticker"])
+      const reacted = yield* call(w.token, w.t3, "messages_react", {
+        messageId: w.trigger.id,
+        emoji: "👋",
+        on: true,
+        stickerId: shared.id,
+      })
+      expect(reacted.json()).toMatchObject({ reactions: [{ emoji: "👋", sticker: { id: shared.id } }] })
+      expect(botTools().filter((t) => t.name.startsWith("stickers"))).toEqual([])
     }),
   )
 

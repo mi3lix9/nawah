@@ -26,6 +26,9 @@ import {
   type NewPost,
   type PersonId,
   type RoomId,
+  keepStickers,
+  type StickerId,
+  type StickerSpan,
   type TurnId,
 } from "@nawah/contracts"
 import { Context, Effect, Layer, Ref } from "effect"
@@ -43,6 +46,7 @@ import { asMember, asPerson, dedupe, newId, nonEmpty, now } from "../util.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { fetchPageImages, pageImageUrls } from "../media/pageImages.ts"
 import { LinkPreviews } from "../links/LinkPreviews.ts"
+import { checkSpans, NOT_VISIBLE, visibleStickers } from "../stickers/shared.ts"
 import { albumFault, contentFault, contentSummary, MEDIA_COLUMNS, type MediaRow, storedSummary } from "./content.ts"
 import { dropPins } from "./pins.ts"
 import { publishInConversation } from "./publish.ts"
@@ -70,6 +74,8 @@ export interface SendInput {
   readonly conversationId: ConversationId
   readonly authorId: string
   readonly body: string
+  /** Stickers over their fallback emoji in `body`. Checked against the sender, except on a `forward` copy. */
+  readonly stickers?: ReadonlyArray<StickerSpan>
   /** Media, location, contact, poll or to-do list; `body` is then its caption. */
   readonly content?: NewContent | null
   /** Idempotency key: a resend returns the first message. */
@@ -133,7 +139,13 @@ export class MessageService extends Context.Service<
       hideSender: boolean,
       clientId: string,
     ): Effect.Effect<Array<Message>, NotFound | Forbidden | Invalid | RateLimited>
-    edit(actor: PersonId, messageId: MessageId, body: string): Effect.Effect<Message, NotFound | Forbidden | Invalid>
+    /** Without `stickers` (an older client), the ones whose emoji is surely still there stay. */
+    edit(
+      actor: PersonId,
+      messageId: MessageId,
+      body: string,
+      stickers?: ReadonlyArray<StickerSpan>,
+    ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
     /** Sets my votes in a poll (`[]` takes them back); pushes the message to its participants. */
     vote(
       actor: PersonId | MemberId,
@@ -155,6 +167,8 @@ export class MessageService extends Context.Service<
       messageId: MessageId,
       emoji: string,
       on: boolean,
+      /** A sticker reaction, a kind of its own; its fallback is stored, not `emoji`. */
+      stickerId?: StickerId | null,
     ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
     /** A member names a thread (null clears the name); the root is republished. */
     rename(
@@ -594,6 +608,10 @@ export class MessageService extends Context.Service<
         const linkUrl = yield* chooseLink(input)
         // Before resolving content: a refused send must not make remote fetches.
         if (isPerson && !input.forwarded) yield* checkRate(`${input.conversationId}:${input.authorId}`)
+        // After the rate check, which also bounds guessing at sticker ids. A copy keeps what its reader already saw.
+        const stickers = input.forwarded
+          ? (input.stickers ?? [])
+          : yield* checkSpans(sql, input.authorId, input.body, input.stickers ?? [])
         const rich = yield* resolveContent(input)
 
         let rootAuthor: string | null = null
@@ -687,7 +705,7 @@ export class MessageService extends Context.Service<
               const inserted = yield* sql`
                 INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, thread_root_id, also_sent_to_room, reply_to_id, forwarded_from, forwarded_name, decider_id, mentions,
                                       bot_turn_id, ref, streaming, client_id, created_at, content, thread_title, thread_title_by, tags, last_reply_at, story_id, story_reaction,
-                                      link_url, link_preview_off, asked_by, visibility, via, page_images)
+                                      link_url, link_preview_off, asked_by, visibility, via, page_images, stickers)
                 VALUES (${id}, ${input.conversationId}, ${seq}, ${input.authorId}, ${input.kind ?? "text"}, ${input.body},
                         ${input.threadRootId}, ${alsoSent}, ${replyToId}, ${input.forwardedFrom ?? null}, ${input.forwardedName ?? null}, ${input.deciderId ?? null}, ${JSON.stringify(mentions)}::jsonb,
                         ${input.botTurnId ?? null}, ${input.ref ?? null}, ${input.streaming ?? false}, ${input.clientId}, ${t},
@@ -695,7 +713,8 @@ export class MessageService extends Context.Service<
                         ${post?.title ?? null}, ${post ? "member" : null}, ${post?.tagIds ?? channelTags}::text[], ${post ? t : null},
                         ${input.story?.storyId ?? null}, ${input.story?.reaction ?? null},
                         ${linkUrl}, ${input.linkPreview === null}, ${input.askedBy ?? null}, ${visibility}, ${input.via ?? null},
-                        ${input.kind === "bot-html" && pageUrls.length === 0 ? "[]" : null}::jsonb)
+                        ${input.kind === "bot-html" && pageUrls.length === 0 ? "[]" : null}::jsonb,
+                        ${JSON.stringify(stickers)}::jsonb)
                 ON CONFLICT DO NOTHING RETURNING id`
               // A concurrent send with this clientId won: fail to roll back, so the seq it took here is not lost.
               if (inserted.length === 0) return yield* Effect.fail("duplicate" as const)
@@ -879,6 +898,7 @@ export class MessageService extends Context.Service<
               conversationId: toConversationId,
               authorId: me,
               body: row.body,
+              stickers: row.stickers,
               content: row.content,
               clientId: `${clientId}:${i}`,
               threadRootId: null,
@@ -897,6 +917,7 @@ export class MessageService extends Context.Service<
             conversationId: toConversationId,
             authorId: me,
             body: row.body,
+            stickers: row.stickers,
             content: row.content,
             clientId: `${clientId}:${i}`,
             threadRootId: null,
@@ -922,7 +943,7 @@ export class MessageService extends Context.Service<
         )
 
       const edit = Effect.fn("MessageService.edit")(
-        function* (actor: PersonId, messageId: MessageId, body: string) {
+        function* (actor: PersonId, messageId: MessageId, body: string, spans?: ReadonlyArray<StickerSpan>) {
           const { row, conversation } = yield* loadOwned(actor, messageId)
           if (row.authorId !== actor) return yield* new Forbidden({ message: "Only the author can edit a message" })
           if (conversation.kind === "channel" && row.threadRootId === null && !(yield* isChannelAdmin(row, actor)))
@@ -941,6 +962,7 @@ export class MessageService extends Context.Service<
             body,
             perms === null || perms.includes("UseBots"),
           )
+          const stickers = spans ? yield* checkSpans(sql, actor, body, spans, row) : keepStickers(row, body)
           const content = (yield* view(messageId, actor).pipe(Effect.orDie)).content
           // The preview follows the text: its link while it is still there, else the new first link, unless removed.
           const [{ off }] = (yield* sql<{ off: boolean }>`
@@ -955,7 +977,7 @@ export class MessageService extends Context.Service<
           yield* sql
             .withTransaction(
               Effect.gen(function* () {
-                yield* sql`UPDATE messages SET body = ${body}, mentions = ${JSON.stringify(mentions)}::jsonb, edited_at = ${t}, link_url = ${linkUrl} WHERE id = ${messageId}`
+                yield* sql`UPDATE messages SET body = ${body}, mentions = ${JSON.stringify(mentions)}::jsonb, stickers = ${JSON.stringify(stickers)}::jsonb, edited_at = ${t}, link_url = ${linkUrl} WHERE id = ${messageId}`
                 // The Inbox shows what the message says now.
                 const preview = content ? contentSummary(content, body) : body
                 yield* sql`UPDATE inbox_items SET preview = ${preview.slice(0, 140)} WHERE message_id = ${messageId}`
@@ -990,7 +1012,7 @@ export class MessageService extends Context.Service<
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              yield* sql`UPDATE messages SET body = '', content = NULL, page_images = NULL, poll_closed_at = NULL, mentions = '[]'::jsonb, thread_title = NULL, thread_title_by = NULL, deleted_at = ${t} WHERE id = ${messageId}`
+              yield* sql`UPDATE messages SET body = '', content = NULL, page_images = NULL, poll_closed_at = NULL, mentions = '[]'::jsonb, stickers = '[]'::jsonb, thread_title = NULL, thread_title_by = NULL, deleted_at = ${t} WHERE id = ${messageId}`
               yield* sql`DELETE FROM poll_votes WHERE message_id = ${messageId}`
               yield* sql`DELETE FROM todo_marks WHERE message_id = ${messageId}`
               // A deleted message's text must not live on in anyone's Inbox.
@@ -1014,6 +1036,7 @@ export class MessageService extends Context.Service<
         messageId: MessageId,
         emoji: string,
         on: boolean,
+        stickerId: StickerId | null = null,
       ) {
         const { row, conversation } = yield* loadOwned(actor, messageId)
         if (row.deletedAt !== null) return yield* new Invalid({ message: "This message was deleted" })
@@ -1021,19 +1044,27 @@ export class MessageService extends Context.Service<
           return yield* new Invalid({ message: "Notices can't get reactions" })
         if (on && conversation.roomId !== null)
           yield* permissions.require(inRoom(conversation.roomId as RoomId), actor, "React")
+        const kind = stickerId ?? emoji
         if (on) {
+          let fallback: string = emoji
+          if (stickerId !== null) {
+            const sticker = (yield* visibleStickers(sql, actor, [stickerId]).pipe(Effect.orDie)).get(stickerId)
+            if (!sticker) return yield* NOT_VISIBLE
+            fallback = sticker.tags[0]!
+          }
           const [{ n }] = (yield* sql<{ n: number }>`
-            SELECT count(DISTINCT emoji)::int AS n FROM reactions WHERE message_id = ${messageId} AND emoji <> ${emoji}`.pipe(
-            Effect.orDie,
-          )) as [{ n: number }]
+            SELECT count(DISTINCT COALESCE(sticker_id, emoji))::int AS n FROM reactions
+            WHERE message_id = ${messageId} AND COALESCE(sticker_id, emoji) <> ${kind}`.pipe(Effect.orDie)) as [
+            { n: number },
+          ]
           if (n >= MAX_REACTION_KINDS)
             return yield* new Invalid({ message: "Too many different reactions on this message" })
           const t = yield* now
-          yield* sql`INSERT INTO reactions (message_id, member_id, emoji, created_at) VALUES (${messageId}, ${actor}, ${emoji}, ${t}) ON CONFLICT DO NOTHING`.pipe(
+          yield* sql`INSERT INTO reactions (message_id, member_id, emoji, sticker_id, created_at) VALUES (${messageId}, ${actor}, ${fallback}, ${stickerId}, ${t}) ON CONFLICT DO NOTHING`.pipe(
             Effect.orDie,
           )
         } else {
-          yield* sql`DELETE FROM reactions WHERE message_id = ${messageId} AND member_id = ${actor} AND emoji = ${emoji}`.pipe(
+          yield* sql`DELETE FROM reactions WHERE message_id = ${messageId} AND member_id = ${actor} AND COALESCE(sticker_id, emoji) = ${kind}`.pipe(
             Effect.orDie,
           )
         }

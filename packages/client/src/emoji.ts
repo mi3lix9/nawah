@@ -1,7 +1,11 @@
-// The composer's emoji panel, for any platform (web, phone): the set, search, recents, insert at the caret. Pure.
+// Emoji for any platform (web, phone): a small set that is always there, search in it, recents, insert at the caret.
+// Pure. The panel shows every emoji: emojiSet.ts.
 import { Option, Schema } from "effect"
 import type { Selection } from "./markdown.ts"
 import { tClient } from "./messages.ts"
+
+// The full set, for the panel.
+export * from "./emojiSet.ts"
 
 export interface Emoji {
   readonly char: string

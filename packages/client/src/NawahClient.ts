@@ -17,8 +17,8 @@ import type { Rpc, RpcGroup } from "effect/rpc"
 
 /** NawahRpcs and AgentRpcs are two groups (one would pass TypeScript's depth limit) served on one socket. */
 type Rpcs = RpcGroup.Rpcs<typeof NawahRpcs> | RpcGroup.Rpcs<typeof AgentRpcs>
-/** Every request-response RPC; `events.subscribe` goes through `live`. */
-export type ApiTag = Exclude<Rpcs["_tag"], "events.subscribe">
+/** Every request-response RPC; the streams go through `live`. */
+export type ApiTag = Exclude<Rpcs["_tag"], "events.subscribe" | "stickers.changes">
 type ByTag<T extends ApiTag> = Rpc.ExtractTag<Rpcs, T>
 export type ApiPayload<T extends ApiTag> = Rpc.PayloadConstructor<ByTag<T>>
 export type ApiSuccess<T extends ApiTag> = Rpc.Success<ByTag<T>>
@@ -55,6 +55,8 @@ export type LiveSignal =
   /** The server refused the session; the stream ends after this. */
   | { readonly _tag: "Ended" }
   | { readonly _tag: "Event"; readonly event: LiveEvent }
+  /** `stickers.changes`: my Stickers tab may have changed, so load it again. Never from an older server. */
+  | { readonly _tag: "StickersChanged" }
 
 /** Where one account's session token lives (browser storage on web, secure storage on mobile). */
 export interface TokenStore {

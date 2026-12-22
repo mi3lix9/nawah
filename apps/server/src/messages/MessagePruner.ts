@@ -111,7 +111,7 @@ const pruneBatch = Effect.fnUntraced(function* (cutoff: number, after: Cursor, b
       yield* sql`DELETE FROM ${sql(table)} WHERE ${sql(column)} = ANY(${quoted}::text[])`
     yield* sql`
       UPDATE messages SET deleted_at = COALESCE(deleted_at, ${t}), body = '', content = NULL, page_images = NULL,
-        poll_closed_at = NULL, mentions = '[]'::jsonb, ref = NULL, link_url = NULL, automation = NULL,
+        poll_closed_at = NULL, mentions = '[]'::jsonb, stickers = '[]'::jsonb, ref = NULL, link_url = NULL, automation = NULL,
         story_id = NULL, story_reaction = NULL, forwarded_from = NULL, forwarded_name = NULL,
         reply_to_id = NULL, thread_root_id = NULL, also_sent_to_room = false, reply_count = 0, last_reply_at = NULL,
         last_reply_seq = NULL, thread_title = NULL, thread_title_by = NULL, thread_closed_at = NULL,
@@ -146,6 +146,8 @@ const pruneBatch = Effect.fnUntraced(function* (cutoff: number, after: Cursor, b
           AND NOT EXISTS (SELECT 1 FROM message_media x WHERE x.media_id = m.id)
           AND NOT EXISTS (SELECT 1 FROM stories s WHERE s.media_id = m.id)
           AND NOT EXISTS (SELECT 1 FROM link_previews lp WHERE lp.image_media_id = m.id)
+          AND NOT EXISTS (SELECT 1 FROM stickers k WHERE k.media_id = m.id)
+          AND NOT EXISTS (SELECT 1 FROM stickers k WHERE k.sound_media_id = m.id)
         RETURNING m.storage_key
       ) INSERT INTO media_trash (storage_key) SELECT storage_key FROM unused ON CONFLICT DO NOTHING`
   }
