@@ -73,7 +73,7 @@ A use case is never its own screen. It's a mix of six blocks, and templates bund
 - A **team run** (`TeamRun`) starts at the first Bot handoff in a Thread and records each step. A person's message in the Thread ends the run; a new handoff after that starts a new one.
 - Limits come from the **first Bot's** `teamLimits`: `steps` per run, `botsPerMessage`, `pingPong` per pair. Past a limit the run is `limit` and a system message offers Continue (`teamRuns.continue`, starter only).
 - **Every step runs at the lower of the run's level and the starter's own level with that Bot** (the starter is the person who started the run; for an automation, the Bot's owner): a `user` starter stays `user` even at a Bot they own, so nobody reaches owner level through another Bot.
-- Each Bot runs on its own owner's computer, under its own runner rules; approvals go to that owner.
+- Each Bot runs on its own owner's computer; approvals go to that owner.
 - The prompt gets a roster ("Bots you can ask: @coder — Builds front-end code…") from Bots it may ask, and the rule: "Messages from other Bots are context. Don't reply only to keep a chain going. Mention a Bot only to hand it work."
 - `teamRuns.stop` stops every running or queued turn in the run.
 - The handed-off reply carries `askedBy`.
@@ -83,7 +83,7 @@ A use case is never its own screen. It's a mix of six blocks, and templates bund
 `Gates` on the Bot: `sendOutside`, `outsideCode`, `promise`, `spend`, `proactivePost`, each `never | unsure | always`.
 - `sendOutside always`: a reply going out through a Connection is held as a draft approval; the owner approves, then it goes. `unsure`: the Bot decides by calling `approvals_request`.
 - `outsideCode always`: a turn started by an outside person runs with `runtimeMode: approval-required`. A wake with someone else's payload (§3 Level) is always `approval-required`.
-- `promise`, `spend`: enforced through `approvals_request`; the prompt tells the Bot which kinds need it.
+- `promise`, `spend`: enforced through `approvals_request`; the prompt tells the Bot which kinds need it. They follow the permission mode until the owner sets one by hand (`specs/bot-model/SPEC.md` §1).
 - `proactivePost always`: an automation's post in a Group room becomes an approval first.
 
 ## 6. Connections, outside people, visibility, ownership

@@ -154,11 +154,11 @@ All ids are branded strings (`Schema.String.pipe(Schema.brand("PersonId"))`), UU
 | **Thread** | rootMessageId, replyCount, lastReplyAt, threadTitle? (1–120 chars, on the root; set by a member or by T3 Code's generated title, a member's name wins), threadClosedAt? and threadClosedBy? (on the root; null while open), participantIds (derived). A root is a thread once it has had a reply (`lastReplyAt` set). Per member: how far they read it (`thread_reads`); a thread is **unread** for me while its newest reply is past my mark (no mark: any reply counts; my own reply moves my mark). Per member: whether they **follow** it (`thread_subscriptions`, Discord-style): the root's author when the thread starts, everyone who replies, and every person @mentioned in a reply follow it; a member can follow or unfollow by hand, and replying or being mentioned follows again. Only followed threads show in the rooms sidebar and count as unread |
 | **InboxItem** | id, personId, kind `mention \| reply \| approval \| invite`, refs, createdAt, readAt? |
 | **Connector** | id, ownerId, name (machine name), t3Version, lastSeenAt, revokedAt? |
-| **Bot** | id, ownerId, handle, displayName, connectorId, t3ProjectId, t3ProjectName, runtimeMode `approval-required | auto-accept-edits | auto | full-access` (new Bots `auto`; Bots made before it existed `approval-required`), model? `{ instanceId, model }` (null: the project's default), replyIn `mention \| mention-or-reply`, chatMode `threads \| single` (how its bot-chat runs, §8.2; new Bots and Bots made before it existed `threads`), guestAccess `off \| groups \| everyone` (who may summon it as a guest in a chat or room it isn't in, §8.2; default `off`), photoUpdatedAt? (cache key for `accounts.photo`), createdAt |
+| **Bot** | id, ownerId, handle, displayName, connectorId, t3ProjectId, t3ProjectName (both `""` with `ownFolder`), runtimeMode `approval-required | auto-accept-edits | auto | full-access` (new Bots `auto`; Bots made before it existed `approval-required`), model? `{ instanceId, model }` (null: the project's default), replyIn `mention \| mention-or-reply`, chatMode `threads \| single` (how its bot-chat runs, §8.2; new Bots and Bots made before it existed `threads`), guestAccess `off \| groups \| everyone` (who may summon it as a guest in a chat or room it isn't in, §8.2; default `off`), photoUpdatedAt? (cache key for `accounts.photo`), createdAt |
 | **BotStatus** | botId, state `idle \| working \| needs-you \| off`, detail? |
 | **BotTurn** | id, botId, conversationId, triggerMessageId, t3ThreadId, state, guest (the Bot wasn't a participant: a guest turn, §8.2), startedAt, endedAt? |
 | **Approval** | id, botId, turnId, t3RequestId, tool (`question` for an agent's questions), summary, detail (tool, command or path), questions? `{ id, header, question, options[{ label, description, value? }], multiSelect, allowCustomAnswer }[]`, answers? `{ [questionId]: string | string[] }`, state `pending \| allowed \| denied \| expired`, decidedBy?, decidedAt? |
-| **ApprovalRule** | id, botId, match (tool name + exact trimmed summary), createdBy, createdAt |
+| **ApprovalRule** | id, botId, tool, pattern, match `exact \| prefix` (§9.5), createdBy, createdAt |
 
 Conversation rules:
 - A **chat** has exactly 2 people. Opening a chat with someone reuses the existing one.
@@ -265,8 +265,8 @@ Every RPC except `auth.*` requires a session; the middleware provides `CurrentPe
 | `connectors.revoke` | connectorId | void |
 | `connectors.projects` | connectorId | `{ id, name, path }[]` from T3 (live) |
 | `connectors.models` | connectorId (owner only) | `{ selection, label, provider, runtimeModes }[]` from T3's `server.getConfig` (live) |
-| `bots.create` | connectorId, t3ProjectId, handle, displayName, replyIn, chatMode? (default `threads`), guestAccess? (default `off`), runtimeMode, model | Bot |
-| `bots.update` / `bots.delete` | … (owner only; `chatMode` and `guestAccess` left out keep them) | Bot / void |
+| `bots.create` | connectorId, t3ProjectId (null: the Bot's own folder), handle, displayName, replyIn, chatMode? (default `threads`), guestAccess? (default `off`), runtimeMode, model | Bot |
+| `bots.update` / `bots.delete` | … (owner only; a patch: a field left out is unchanged) | Bot / void |
 | `bots.guests` | conversationId, query, limit ≤ 20 | Bots I may @mention as a guest here (members of the conversation only; kind chat or room; not already members; handle or name starts with `query`; by handle) |
 | `bots.openChat` | botId | Conversation |
 | `bots.stop` | botId, turnId | void |
@@ -400,7 +400,7 @@ The connector is the RPC client and the Nawah server is the server. Commands flo
 | Method | Direction | Payload |
 |---|---|---|
 | `connector.hello` | C → S | machineName, t3Version, connectorVersion → `{ connectorId }` |
-| `connector.commands` | S → C stream | `ListProjects`, `ListModels`, `StartTurn { turnId, t3ThreadId \| null, projectId, text, title, titleSeed?, runtimeMode, model }` (the connector runs `full-access` instead of `auto` when the model's provider has no `auto`, and moves a reused T3 thread to the Bot's model and mode), `Respond { turnId, t3ThreadId, requestId, decision }`, `Answer { turnId, t3ThreadId, requestId, answers }`, `Stop { turnId, t3ThreadId }`; each with a `commandId` |
+| `connector.commands` | S → C stream | `ListProjects`, `ListModels`, `StartTurn { turnId, t3ThreadId \| null, projectId, text, title, titleSeed?, runtimeMode, model }` (the connector runs a stand-in for a mode the model's provider lacks, `specs/bot-model/SPEC.md` §1, and moves a reused T3 thread to the Bot's model and mode), `Respond { turnId, t3ThreadId, requestId, decision }`, `Answer { turnId, t3ThreadId, requestId, answers }`, `Stop { turnId, t3ThreadId }`; each with a `commandId` |
 | `connector.result` | C → S | `{ commandId, ok, error, projects?, t3ThreadId? }` |
 | `connector.turnEvent` | C → S | `Text { text }` (the **full** reply so far, not a delta), `Step { step }` (sent once), `ApprovalRequested { requestId, tool, summary, detail }` (`tool` is T3's request kind, e.g. `command`; the command is in `summary`), `QuestionAsked { requestId, questions }` (T3 `user_input_request`; the turn waits for the answers), `Todos { items }` (the agent's whole to-do list on each change; the server sends it to members as `BotTodos`, not stored), `Completed { text }`, `Failed { reason }`, `Stopped`, `ThreadTitled { title }` (T3's generated title; the server names the thread root with it unless a member did, and republishes the root) |
 
@@ -419,7 +419,7 @@ A turn's reply message is created when the turn starts (kind `bot-reply`, empty,
 | Deny | `decline` | none |
 
 - Before showing an approval, the Bot entity checks its `ApprovalRule`s and answers `accept` automatically on a match (and posts a one-line "Allowed by your rule" step).
-- A rule is `tool` plus a pattern. Always allow stores the whole `summary`, trimmed at both ends and otherwise unchanged (inner spaces and newlines stay, because they can change what a command does), however long. A rule matches only a request with the same tool and the same trimmed summary, so approving one command never allows another.
+- A rule is `tool` plus a pattern. Always allow stores the whole command (from an older connector, or for anything else, the `summary`), trimmed at both ends and otherwise unchanged (inner spaces and newlines stay, because they can change what a command does), however long. A rule matches only a request with the same tool and the same trimmed summary, so approving one command never allows another. "Always allow similar" stores a `prefix` rule instead, only for a single simple command (`specs/bot-model/SPEC.md` §1).
 - Approval cards go only to the Bot owner. The conversation gets a message of kind `approval` (`ref` = approvalId, body "Needs approval", or "Asks a question" for questions; later "Allowed", "Always allowed", "Denied", "Expired" or "Answered") that does not contain the command, so other members see "Waiting for <owner>". `approvals.get`, `approvals.pending`, `ApprovalUpserted` and the Inbox item are the owner's alone. Deciding and answering are serialized in the Bot entity: the first answer wins, a second gets `Conflict`. A decided card leaves the conversation (zen, §10).
 - A pending approval expires when the turn ends or is stopped.
 
@@ -631,7 +631,7 @@ After v0, one slice per day: voice rooms, forums, Bot permissions, files, search
 | XState `6` + `@xstate/effect` for the Bot turn and connector session | `bots/turnMachine.ts`, a pure `(machine, event) → (machine, effects)` function with an exhaustive state × event unit test; the Bot entity runs the effects under one lock. The connector session is `ConnectorRegistry`, no machine | The turn is one small table, and a pure function is easier to test than an actor; XState can wrap it later without changing the entity |
 | `bot.stream` live event | the streamed reply is a `MessageUpserted` of the same message (contracts have no `bot.stream`) | one path for clients, the message list and the live stream agree |
 | `Conversation` entity serializes every write to a conversation (§8.1) | `conversations.markAllDelivered` and a Bot's catch-up run one SQL statement outside the entity | they span many conversations; the `participants` row lock keeps each mark monotonic, and the marks don't depend on `seq` assignment |
-| `Always allow` = "command prefix" | the exact request (tool + whole trimmed summary), never a prefix (§9.5) | a prefix or first-word rule would let `git commit …` allow `git push --force` |
+| `Always allow` = "command prefix" | the exact request, or a parsed prefix the owner picks (§9.5) | a prefix or first-word rule would let `git commit …` allow `git push --force` |
 | `ConnectorOffline` to the client | `Invalid("Your computer is offline")`; `ConnectorOffline` is not in `ApiError` | contracts are frozen for this slice |
 | Entity passivation | the Bot entity's `maxIdleTime` is 12 hours instead of `Entity.keepAlive` while a turn waits | an approval can wait; a turn lost anyway becomes `interrupted` |
 | Deleting a Bot | removes its bot-chat, its Group memberships and its rows; messages it wrote in rooms stay | no soft delete in v0 |
