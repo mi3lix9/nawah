@@ -8,6 +8,7 @@ import {
   Bot,
   BotSkill,
   BotActivityItem,
+  BotGroupPlace,
   BotRunner,
   BotGrant,
   BotRequest,
@@ -18,7 +19,6 @@ import {
   Instructions,
   LevelCaps,
   ModelSelection,
-  RunsOn,
   Soul,
   ChatMode,
   GuestAccess,
@@ -214,10 +214,33 @@ export const AgentRpcs = RpcGroup.make(
       initiative: Schema.optionalKey(Initiative),
       role: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_ROLE_LENGTH))),
       askAccess: Schema.optionalKey(AskAccess),
+      /** A changed `promise` or `spend` also turns `gatesFollowMode` off. */
       gates: Schema.optionalKey(Gates),
+      gatesFollowMode: Schema.optionalKey(Schema.Boolean),
       teamLimits: Schema.optionalKey(TeamLimits),
     },
     Bot,
+  ),
+  /**
+   * Moves the Bot to another of my computers, or another project there (null: its own folder). Its running turn stops,
+   * waiting ones go along, and its T3 threads start over with the last messages. The old computer may be off or gone.
+   */
+  rpc("bots.move", { botId: BotId, connectorId: ConnectorId, t3ProjectId: Schema.NullOr(T3ProjectId) }, Bot),
+  /** The Bot's settings in each Group it is in: every Group for its owner, those where I hold `ManageBots` for others. */
+  rpc("bots.places", { botId: BotId }, Schema.Array(BotGroupPlace)),
+  /** Left-out keys stay. `mode` and `memberMode` are the owner's to set, `limitMode` needs `ManageBots` in the Group. */
+  rpc(
+    "bots.setPlace",
+    {
+      botId: BotId,
+      groupId: GroupId,
+      patch: Schema.Struct({
+        mode: Schema.optionalKey(Schema.NullOr(RuntimeMode)),
+        memberMode: Schema.optionalKey(Schema.NullOr(RuntimeMode)),
+        limitMode: Schema.optionalKey(Schema.NullOr(RuntimeMode)),
+      }),
+    },
+    BotGroupPlace,
   ),
   /** The Bot's long-term notes (its memory), Markdown. Owner only. The Bot reads and writes them with notes_* tools. */
   rpc("agents.notes", { botId: BotId }, Schema.String),
@@ -909,7 +932,8 @@ export class NawahRpcs extends RpcGroup.make(
     "bots.create",
     {
       connectorId: ConnectorId,
-      t3ProjectId: T3ProjectId,
+      /** null: the Bot's own folder, on a computer with `CAPABILITY_BOT_RECIPES`. */
+      t3ProjectId: Schema.NullOr(T3ProjectId),
       handle: Handle,
       displayName: DisplayName,
       replyIn: ReplyIn,
@@ -920,24 +944,20 @@ export class NawahRpcs extends RpcGroup.make(
       /** A template's values are copied in by the client (`BOT_TEMPLATES`); left out: "" on create. */
       soul: Schema.optionalKey(Soul),
       instructions: Schema.optionalKey(Instructions),
-      /** Left out: "owner". */
-      runsOn: Schema.optionalKey(RunsOn),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
     },
     Bot,
   ),
+  /** Owner only. A patch: a field left out is unchanged, so send only what changed. */
   rpc(
     "bots.update",
     {
       botId: BotId,
-      displayName: DisplayName,
-      replyIn: ReplyIn,
-      /** Left out: "threads" on create, unchanged on update. */
+      displayName: Schema.optionalKey(DisplayName),
+      replyIn: Schema.optionalKey(ReplyIn),
       chatMode: Schema.optionalKey(ChatMode),
-      /** Left out: "off" on create, unchanged on update. */
       guestAccess: Schema.optionalKey(GuestAccess),
-      /** Left out: unchanged. */
       useAccess: Schema.optionalKey(UseAccess),
       chatAccess: Schema.optionalKey(ChatAccess),
       levelCaps: Schema.optionalKey(LevelCaps),
@@ -945,9 +965,8 @@ export class NawahRpcs extends RpcGroup.make(
       /** Changing the soul or the instructions raises `recipeVersion`. */
       soul: Schema.optionalKey(Soul),
       instructions: Schema.optionalKey(Instructions),
-      runsOn: Schema.optionalKey(RunsOn),
-      runtimeMode: RuntimeMode,
-      model: Schema.NullOr(ModelSelection),
+      runtimeMode: Schema.optionalKey(RuntimeMode),
+      model: Schema.optionalKey(Schema.NullOr(ModelSelection)),
     },
     Bot,
   ),
@@ -974,13 +993,12 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("bots.delete", { botId: BotId }, Schema.Void),
   /** Owner, or anyone `chatAccess` lets in with a level of at least `user` (Forbidden otherwise). */
   rpc("bots.openChat", { botId: BotId }, Conversation),
-  /** My setup to run the Bot on my own computer, or null. */
-  rpc("bots.myRunner", { botId: BotId }, Schema.NullOr(BotRunner)),
   /**
-   * Run the Bot on my computer: needs a level of at least `user` and a Bot whose `runsOn` isn't `owner`; the computer
-   * must be mine and support recipes ("Update nawah-connector on this computer"). `projectId` null: the Bot's own folder.
-   * Invalid for a project the computer doesn't have. `model` null: the Bot's model if the computer has it.
+   * @deprecated Runners are gone (specs/bot-model/SPEC.md §1). Older apps still call these three: there is never a
+   * runner, and setting one is Invalid.
    */
+  rpc("bots.myRunner", { botId: BotId }, Schema.NullOr(BotRunner)),
+  /** @deprecated */
   rpc(
     "bots.setRunner",
     {
@@ -992,6 +1010,7 @@ export class NawahRpcs extends RpcGroup.make(
     },
     BotRunner,
   ),
+  /** @deprecated */
   rpc("bots.removeRunner", { botId: BotId }, Schema.Void),
   /** Owner only: the people and Groups with a grant on the Bot, by subject name. */
   /** At most 100 a page, oldest first; the next page names the last row's `createdAt` and `subjectId`. Both are optional: an older client gets the first page. */

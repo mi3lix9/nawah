@@ -32,6 +32,8 @@ export type Connector = typeof Connector.Type
 export const CAPABILITY_BOT_RECIPES = "bot-recipes"
 /** A connector that answers `ListSkills`; older ones would fail on a command they don't know, so they are never sent one. */
 export const CAPABILITY_SKILLS = "skills"
+/** A connector that honors `StartTurn.limitMode`. */
+export const CAPABILITY_MODE_LIMIT = "mode-limit"
 
 export const ConnectorLink = Schema.Struct({
   code: Schema.String,
@@ -81,12 +83,12 @@ export const ConnectorCommand = Schema.Union([
     /** What T3 Code writes the generated title from: the trigger text, short. Sent with the first message only. */
     titleSeed: Schema.optional(Schema.String),
     text: Schema.String,
-    /** The Bot's mode. The connector sends "full-access" instead of "auto" when the model's provider has no "auto". */
+    /** The turn's mode. The connector runs `supportedMode` of it when the model's provider lacks it. */
     runtimeMode: RuntimeMode,
+    /** A Group's limit: a stand-in for an unsupported mode never goes above it. Needs `CAPABILITY_MODE_LIMIT`. */
+    limitMode: Schema.optionalKey(RuntimeMode),
     /** null: the project's default model (as before). */
     model: Schema.NullOr(ModelSelection),
-    /** Used when `model` is null and this computer lists it; otherwise the project's default. */
-    preferModel: Schema.optional(Schema.NullOr(ModelSelection)),
   }),
   Schema.TaggedStruct("Respond", {
     commandId: CommandId,
@@ -136,6 +138,8 @@ export const TurnEvent = Schema.Union([
     tool: Schema.String,
     summary: Schema.String,
     detail: Schema.NullOr(Schema.String),
+    /** The whole command, when that is what it asks for: `summary` is its first line, cut short. */
+    command: Schema.optionalKey(Schema.String),
   }),
   /** The agent asked questions (T3 user_input_request) and waits for the answers. */
   Schema.TaggedStruct("QuestionAsked", { turnId: TurnId, requestId: T3RequestId, questions: Schema.Array(Question) }),

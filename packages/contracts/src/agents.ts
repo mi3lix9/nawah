@@ -400,6 +400,7 @@ export const BOT_AGENT_DEFAULTS = {
   askAccess: "mine" as AskAccess,
   gates: DEFAULT_GATES,
   teamLimits: DEFAULT_TEAM_LIMITS,
+  gatesFollowMode: false,
 }
 export const MESSAGE_AGENT_DEFAULTS = {
   visibility: "all" as MessageVisibility,

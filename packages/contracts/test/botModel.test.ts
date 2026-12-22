@@ -1,0 +1,275 @@
+import { Effect, Schema } from "effect"
+import { describe, expect, it } from "vitest"
+import {
+  AgentRpcs,
+  Approval,
+  ApprovalRule,
+  Bot,
+  ConnectorCommand,
+  DEFAULT_GATES,
+  DEFAULT_LEVEL_CAPS,
+  effectiveGates,
+  LiveEvent,
+  NawahRpcs,
+  type RuntimeMode,
+  supportedMode,
+  TurnEvent,
+  turnMode,
+  type TurnModeInput,
+} from "../src/index.ts"
+
+const decode = <S extends Schema.Top>(schema: S, value: unknown) =>
+  Schema.decodeUnknownSync(schema as unknown as Schema.Codec<S["Type"], unknown>)(value)
+const encode = <S extends Schema.Top>(schema: S, value: S["Type"]) =>
+  Schema.encodeUnknownSync(schema as unknown as Schema.Codec<S["Type"], unknown>)(value)
+
+// ---- What a client from before the Bot model decodes with: literal copies, never edited -----------------
+
+const OldMode = Schema.Literals(["approval-required", "auto-accept-edits", "auto", "full-access"])
+const OldBot = Schema.Struct({
+  id: Schema.String,
+  ownerId: Schema.String,
+  handle: Schema.String,
+  displayName: Schema.String,
+  connectorId: Schema.String,
+  t3ProjectId: Schema.String,
+  t3ProjectName: Schema.String,
+  replyIn: Schema.Literals(["mention", "mention-or-reply"]),
+  chatMode: Schema.Literals(["threads", "single"]),
+  runsOn: Schema.Literals(["owner", "user-then-owner", "user"]).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("owner" as const)),
+  ),
+  runtimeMode: OldMode,
+  model: Schema.NullOr(Schema.Struct({ instanceId: Schema.String, model: Schema.String })),
+  photoUpdatedAt: Schema.NullOr(Schema.Number),
+  createdAt: Schema.Number,
+})
+const OldStatus = Schema.Struct({
+  botId: Schema.String,
+  state: Schema.Literals(["idle", "working", "needs-you", "off"]),
+  detail: Schema.NullOr(Schema.String),
+})
+const OldEvent = Schema.Union([Schema.TaggedStruct("BotStatusChanged", { status: OldStatus })])
+const OldApproval = Schema.Struct({
+  id: Schema.String,
+  botId: Schema.String,
+  turnId: Schema.String,
+  conversationId: Schema.String,
+  t3RequestId: Schema.String,
+  tool: Schema.String,
+  summary: Schema.String,
+  detail: Schema.NullOr(Schema.String),
+  questions: Schema.NullOr(Schema.Array(Schema.Unknown)),
+  answers: Schema.NullOr(Schema.Unknown),
+  state: Schema.Literals(["pending", "allowed", "denied", "expired"]),
+  decidedBy: Schema.NullOr(Schema.String),
+  decidedAt: Schema.NullOr(Schema.Number),
+  createdAt: Schema.Number,
+})
+const OldRule = Schema.Struct({
+  id: Schema.String,
+  botId: Schema.String,
+  tool: Schema.String,
+  pattern: Schema.NullOr(Schema.String),
+  createdBy: Schema.String,
+  createdAt: Schema.Number,
+})
+/** The update an older app sends: always whole, with `runsOn`. */
+const oldUpdate = {
+  botId: "b_1",
+  displayName: "Pony",
+  replyIn: "mention",
+  runsOn: "user",
+  runtimeMode: "auto",
+  model: null,
+}
+
+const oldBot = {
+  id: "b_1",
+  ownerId: "p_1",
+  handle: "pony",
+  displayName: "Pony",
+  connectorId: "k_1",
+  t3ProjectId: "proj",
+  t3ProjectName: "Proj",
+  replyIn: "mention",
+  chatMode: "threads",
+  runtimeMode: "auto",
+  model: null,
+  photoUpdatedAt: null,
+  createdAt: 1,
+}
+const status = { botId: "b_1", state: "idle", detail: null }
+const oldApproval = {
+  id: "a_1",
+  botId: "b_1",
+  turnId: "t_1",
+  conversationId: "c_1",
+  t3RequestId: "r_1",
+  tool: "command",
+  summary: "git status",
+  detail: null,
+  questions: null,
+  answers: null,
+  state: "pending",
+  decidedBy: null,
+  decidedAt: null,
+  createdAt: 1,
+}
+const oldRule = { id: "x_1", botId: "b_1", tool: "command", pattern: "git status", createdBy: "p_1", createdAt: 1 }
+
+describe("wire: a new client with an older server", () => {
+  it("a Bot, its event, an approval and a rule without the new keys", () => {
+    expect(decode(Bot, oldBot)).toMatchObject({ ownFolder: false, computerName: null, gatesFollowMode: false })
+    expect(decode(Bot, { ...oldBot, runsOn: "user" })).toMatchObject({ id: "b_1" })
+    expect(decode(LiveEvent, { _tag: "BotStatusChanged", status })).toEqual({ _tag: "BotStatusChanged", status })
+    expect(decode(LiveEvent, { _tag: "RunnerStatusChanged", status })).toMatchObject({ _tag: "RunnerStatusChanged" })
+    expect(decode(Approval, oldApproval)).toMatchObject({ reason: null, similar: null })
+    expect(decode(ApprovalRule, oldRule)).toMatchObject({ match: "exact" })
+  })
+})
+
+describe("wire: an older client with the new server", () => {
+  const bot = {
+    ...decode(Bot, oldBot),
+    t3ProjectId: "" as never,
+    t3ProjectName: "",
+    ownFolder: true,
+    computerName: "laptop",
+    gatesFollowMode: true,
+  }
+  it("a Bot in its own folder, and the event that carries it", () => {
+    expect(decode(OldBot, encode(Bot, bot))).toMatchObject({ t3ProjectId: "", t3ProjectName: "", runsOn: "owner" })
+    const event = encode(LiveEvent, { _tag: "BotStatusChanged", status, bot } as never)
+    expect(decode(OldEvent, event)).toEqual({ _tag: "BotStatusChanged", status })
+  })
+  it("an approval with its reason, a prefix rule", () => {
+    const approval = { ...decode(Approval, oldApproval), reason: "group-limit", similar: "git status" } as const
+    expect(decode(OldApproval, encode(Approval, approval))).toEqual(oldApproval)
+    expect(decode(OldRule, encode(ApprovalRule, { ...decode(ApprovalRule, oldRule), match: "prefix" }))).toEqual(
+      oldRule,
+    )
+  })
+  it("its whole update still decodes; `runsOn` is dropped", () => {
+    const { payloadSchema } = NawahRpcs.requests.get("bots.update")!
+    const { runsOn: _, ...kept } = oldUpdate
+    expect(decode(payloadSchema, oldUpdate)).toEqual(kept)
+    expect(decode(payloadSchema, { botId: "b_1", paused: true })).toEqual({ botId: "b_1", paused: true })
+    expect(NawahRpcs.requests.has("bots.myRunner")).toBe(true)
+    expect(AgentRpcs.requests.has("bots.move")).toBe(true)
+  })
+})
+
+describe("wire: connectors", () => {
+  const start = {
+    _tag: "StartTurn",
+    commandId: "c",
+    turnId: "t",
+    projectId: "p",
+    t3ThreadId: null,
+    title: "x",
+    text: "hi",
+    runtimeMode: "auto",
+    model: null,
+  }
+  const asked = { _tag: "ApprovalRequested", turnId: "t", requestId: "r", tool: "command", summary: "ls", detail: null }
+  it("StartTurn from an older server, and an approval from an older connector", () => {
+    expect(decode(ConnectorCommand, { ...start, preferModel: null })).toEqual(start)
+    expect(decode(TurnEvent, asked)).toEqual(asked)
+  })
+  it("an older server drops the command a new connector sends", () => {
+    const Old = Schema.TaggedStruct("ApprovalRequested", {
+      turnId: Schema.String,
+      requestId: Schema.String,
+      tool: Schema.String,
+      summary: Schema.String,
+      detail: Schema.NullOr(Schema.String),
+    })
+    expect(decode(Old, encode(TurnEvent, { ...asked, command: "ls\nrm x" } as never))).toEqual(asked)
+  })
+})
+
+describe("turnMode", () => {
+  const caps = (trusted: RuntimeMode | null, user: RuntimeMode | null) => ({
+    trusted: { ...DEFAULT_LEVEL_CAPS.trusted, runtimeMode: trusted },
+    user: { ...DEFAULT_LEVEL_CAPS.user, runtimeMode: user },
+  })
+  const place = (p: Partial<NonNullable<TurnModeInput["place"]>>) => ({
+    mode: null,
+    memberMode: null,
+    limitMode: null,
+    ...p,
+  })
+  const run = (
+    runtimeMode: RuntimeMode,
+    level: TurnModeInput["level"],
+    p: TurnModeInput["place"] = null,
+    levelCaps = DEFAULT_LEVEL_CAPS,
+    outside = false,
+  ) => {
+    const r = turnMode({ bot: { runtimeMode, levelCaps }, level, place: p, outside })
+    return [r.mode, r.reason]
+  }
+
+  it("the owner: the Group's mode, else the Bot's", () => {
+    expect(run("full-access", "owner")).toEqual(["full-access", "provider"])
+    expect(run("auto", "owner", place({}))).toEqual(["auto", "mode"])
+    expect(run("auto", "owner", place({ mode: "full-access" }))).toEqual(["full-access", "provider"])
+    expect(run("full-access", "owner", place({ mode: "approval-required" }))).toEqual(["approval-required", "mode"])
+  })
+  it("others stay at Ask until the owner raises them, and never above the owner's mode", () => {
+    expect(run("full-access", "user")).toEqual(["approval-required", "member-mode"])
+    expect(run("full-access", "user", place({ mode: "full-access" }))).toEqual(["approval-required", "member-mode"])
+    expect(run("full-access", "user", place({ memberMode: "full-access" }))).toEqual(["full-access", "provider"])
+    expect(run("auto", "user", place({ memberMode: "full-access" }))).toEqual(["auto", "mode"])
+    expect(run("full-access", "user", null, caps(null, null))).toEqual(["full-access", "provider"])
+  })
+  it("trusted people keep their own cap when it allows more", () => {
+    expect(run("full-access", "trusted")).toEqual(["full-access", "provider"])
+    expect(run("full-access", "trusted", place({ memberMode: "approval-required" }))[0]).toBe("full-access")
+    const strict = caps("auto-accept-edits", "approval-required")
+    expect(run("full-access", "trusted", place({ memberMode: "auto" }), strict)).toEqual(["auto", "member-mode"])
+    expect(run("full-access", "trusted", place({ memberMode: "approval-required" }), strict)[0]).toBe(
+      "auto-accept-edits",
+    )
+  })
+  it("a Group's limit holds for everyone, the owner too", () => {
+    const limit = place({ mode: "full-access", memberMode: "full-access", limitMode: "auto-accept-edits" })
+    for (const level of ["owner", "trusted", "user"] as const)
+      expect(run("full-access", level, limit)).toEqual(["auto-accept-edits", "group-limit"])
+    expect(run("approval-required", "owner", place({ limitMode: "full-access" }))).toEqual([
+      "approval-required",
+      "mode",
+    ])
+  })
+  it("outside turns always ask", () => {
+    const open = place({ mode: "full-access", memberMode: "full-access" })
+    for (const level of ["owner", "trusted", "user"] as const)
+      expect(run("full-access", level, open, caps(null, null), true)).toEqual(["approval-required", "outside"])
+  })
+})
+
+describe("supportedMode and effectiveGates", () => {
+  it("stands in for a mode the provider lacks", () => {
+    const ask = ["approval-required"] as const
+    expect(supportedMode("auto", ["approval-required", "full-access"])).toBe("full-access")
+    expect(supportedMode("auto", ask)).toBe("approval-required")
+    expect(supportedMode("full-access", ["approval-required", "auto"])).toBe("auto")
+    expect(supportedMode("full-access", ask)).toBe("approval-required")
+    expect(supportedMode("auto-accept-edits", ["approval-required", "auto", "full-access"])).toBe("approval-required")
+    expect(supportedMode("auto", undefined)).toBe("auto")
+    expect(supportedMode("full-access", [])).toBe("full-access")
+  })
+  it("promise and spend follow the mode until set by hand", () => {
+    const levels = (mode: RuntimeMode, gatesFollowMode = true) => {
+      const g = effectiveGates({ gates: DEFAULT_GATES, gatesFollowMode }, mode)
+      expect({ ...g, promise: "always", spend: "always" }).toEqual(DEFAULT_GATES)
+      return [g.promise, g.spend]
+    }
+    expect(levels("approval-required")).toEqual(["always", "always"])
+    expect(levels("auto-accept-edits")).toEqual(["always", "always"])
+    expect(levels("auto")).toEqual(["unsure", "unsure"])
+    expect(levels("full-access")).toEqual(["never", "never"])
+    expect(levels("full-access", false)).toEqual(["always", "always"])
+  })
+})
