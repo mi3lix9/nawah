@@ -1,5 +1,5 @@
 // Under a Bot chat's header, for its owner: what the Bot will do next on its own ("⏰ Weekdays 9:00 · Morning
-// briefing") and how many follow-ups it set itself. Tapping opens Bot settings → Automations.
+// briefing") and how many follow-ups it set itself. Tapping opens Bot settings → Automatic tasks.
 import { nextAutomation, sameId, triggerWords } from "@nawah/client"
 import type { Bot } from "@nawah/contracts"
 import { openSheet } from "../../app/ui.ts"
@@ -16,7 +16,7 @@ export const NextCapsule = ({ bot }: { bot: Bot }) => {
   const next = nextAutomation(list.filter((a) => a.createdBy === "owner" && a.when._tag !== "check-in"))
   const followUps = list.filter((a) => a.createdBy === "bot" && a.enabled).length
   if (!mine || (!next && followUps === 0)) return null
-  const open = () => openSheet({ _tag: "BotSettings", botId: bot.id, tab: "automations" })
+  const open = () => openSheet({ _tag: "BotSettings", botId: bot.id, tab: "tasks" })
   const pill =
     "glass inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full px-3 text-[12.5px] text-[var(--ink-2)] hover:text-[var(--ink)]"
   return (

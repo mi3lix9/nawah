@@ -1,4 +1,4 @@
-// Port of BotRunFields and ReplyWhenField (apps/web/src/features/bot/view.ts): for New Bot, and for Bot settings.
+// Port of BotRunFields and ReplyWhenField (apps/web/src/features/bot/view.ts), for New Bot.
 import { modelKey, noAutoProvider, projectDefaultMayLackAuto, RUNTIME_MODES, type Store } from "@nawah/client"
 import type { ModelSelection, RuntimeMode } from "@nawah/contracts"
 import { t } from "../../i18n.ts"
@@ -18,8 +18,22 @@ export const runSetting = (store: Store, connectorId: string, field: "runtimeMod
     ? { runtimeMode: RUNTIME_MODES.find((m) => m === value) ?? "auto" }
     : { model: store.models[connectorId]?.find((x) => modelKey(x.selection) === value)?.selection ?? null }
 
-/** Permissions and model. The note mirrors the connector's rule: a provider without "auto" runs an Auto Bot with
+/** Why the Bot won't run in the mode picked. It mirrors the connector's rule: a provider without "auto" runs an Auto Bot with
  *  full access. */
+export const modeNote = (store: Store, connectorId: string, mode: RuntimeMode, model: ModelSelection | null) => {
+  const models = store.models[connectorId] ?? []
+  const provider = noAutoProvider(
+    mode,
+    models.find((x) => modelKey(x.selection) === modelKey(model)),
+  )
+  return provider
+    ? t("permissions.noAuto", { provider })
+    : projectDefaultMayLackAuto(mode, model, models)
+      ? t("permissions.noAutoDefault")
+      : null
+}
+
+/** Permissions and model. */
 export function BotRunFields(o: {
   store: Store
   connectorId: string
@@ -29,13 +43,7 @@ export function BotRunFields(o: {
 }) {
   const models = o.store.models[o.connectorId] ?? []
   const picked = models.find((x) => modelKey(x.selection) === modelKey(o.model))
-  const noAuto = noAutoProvider(o.runtimeMode, picked)
-  const maybeNoAuto = projectDefaultMayLackAuto(o.runtimeMode, o.model, models)
-  const note = noAuto
-    ? t("permissions.noAuto", { provider: noAuto })
-    : maybeNoAuto
-      ? t("permissions.noAutoDefault")
-      : null
+  const note = modeNote(o.store, o.connectorId, o.runtimeMode, o.model)
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-1.5 text-sm font-medium">
@@ -84,7 +92,7 @@ export function BotRunFields(o: {
   )
 }
 
-/** "In Groups, reply when", for New Bot and Bot settings. */
+/** "In Groups, reply when". */
 export const ReplyWhenField = ({ value, change }: { value: string; change: (value: string) => void }) => (
   <Select
     label={t("new.replyWhen")}

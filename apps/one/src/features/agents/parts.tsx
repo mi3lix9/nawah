@@ -1,11 +1,12 @@
 // Small parts the proactive-Bot screens share: section titles, choice chips, the rooms a Bot is in, empty states.
-import type { Store } from "@nawah/client"
+import type { Store, TaskNames } from "@nawah/client"
 import type { Automation, AutomationOutcome } from "@nawah/contracts"
 import { type ReactNode, useEffect } from "react"
 import { reloadGroup } from "../group/data.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { cn, Icon, type IconName } from "../../ui/index.ts"
+import { Icon, type IconName } from "../../ui/index.ts"
+import { loadConnections } from "./data.ts"
 
 export const SectionTitle = ({ title, hint, end }: { title: string; hint?: string; end?: ReactNode }) => (
   <div className="flex items-end gap-3">
@@ -14,40 +15,6 @@ export const SectionTitle = ({ title, hint, end }: { title: string; hint?: strin
       {hint ? <p className="text-xs text-[var(--muted)]">{hint}</p> : null}
     </div>
     {end}
-  </div>
-)
-
-/** A row of pill choices that wraps (trigger kinds, targets). */
-export const ChoiceChips = <V extends string>({
-  label,
-  value,
-  options,
-  pick,
-}: {
-  label: string
-  value: V
-  options: ReadonlyArray<{ readonly value: V; readonly label: string; readonly icon?: string }>
-  pick: (v: V) => void
-}) => (
-  <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
-    {options.map((o) => (
-      <button
-        key={o.value}
-        type="button"
-        role="radio"
-        aria-checked={value === o.value}
-        onClick={() => pick(o.value)}
-        className={cn(
-          "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors",
-          value === o.value
-            ? "border-[var(--accent)] bg-[var(--accent-soft)] font-semibold text-[var(--ink)]"
-            : "border-[var(--rule)] text-[var(--ink-2)] hover:bg-[var(--hover)]",
-        )}
-      >
-        {o.icon ? <span aria-hidden="true">{o.icon}</span> : null}
-        {o.label}
-      </button>
-    ))}
   </div>
 )
 
@@ -98,6 +65,37 @@ export const botRooms = (store: Store, botId: string) =>
         }))
       : [],
   )
+
+/** Where a Bot's tasks can watch and post: the Rooms, Groups and Connections it is near, loaded, and their names. */
+export const useBotPlaces = (botId: string) => {
+  const session = useSession()
+  const { store } = useSessionState()
+  useMyGroups()
+  const rooms = botRooms(store, botId)
+  const groups = [...new Map(rooms.map((r) => [r.groupId, r.groupName]))].map(([id, name]) => ({ id, name }))
+  const key = groups.map((g) => g.id).join(",")
+  useEffect(() => {
+    for (const g of groups) if (!session.getState().store.connections[g.id]) void loadConnections(session, g.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session, key])
+  const connections = groups.flatMap((g) => store.connections[g.id] ?? [])
+  const names: TaskNames = {
+    place: (groupId, roomId) => {
+      const room = roomId === null ? undefined : rooms.find((r) => r.roomId === roomId)
+      const name = room ? `#${room.name}` : store.groups[groupId]?.group.name
+      return name ? iso(name) : null
+    },
+    room: (conversationId) => {
+      const room = rooms.find((r) => r.conversationId === conversationId)
+      return room ? iso(`${room.groupName} › #${room.name}`) : null
+    },
+    connection: (id) => {
+      const name = connections.find((c) => c.id === id)?.name
+      return name ? iso(name) : null
+    },
+  }
+  return { rooms, groups, connections, names }
+}
 
 /** Loads every Group on my home list once, so pickers can list their rooms. */
 export const useMyGroups = () => {

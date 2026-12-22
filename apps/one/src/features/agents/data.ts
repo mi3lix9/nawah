@@ -15,7 +15,7 @@ import {
   withRuns,
 } from "@nawah/client"
 import type { Automation, AutomationDraft, Bot, Connection, ConnectionDraft } from "@nawah/contracts"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import type { Session } from "../../session/session.ts"
 import { useSession } from "../../session/provider.tsx"
 
@@ -24,7 +24,7 @@ const quiet = () => {}
 export const loadAutomations = (session: Session, botId: string) =>
   session
     .call("automations.list", { botId: botId as never })
-    .then((list) => session.update((s) => withAutomations(s, botId, list)), quiet)
+    .then((list) => session.update((s) => withAutomations(s, botId, list)))
 
 export const loadRuns = (session: Session, automationId: string, before: number | null = null) =>
   session.call("automations.runs", { id: automationId as never, before: before as never }).then((runs) => {
@@ -35,17 +35,13 @@ export const loadRuns = (session: Session, automationId: string, before: number 
 export const loadActivityArea = (session: Session, botId: string) =>
   session
     .call("agents.activity", { botId: botId as never })
-    .then((a) => session.update((s) => withActivityArea(s, botId, a)), quiet)
+    .then((a) => session.update((s) => withActivityArea(s, botId, a)))
 
 export const loadNotes = (session: Session, botId: string) =>
-  session
-    .call("agents.notes", { botId: botId as never })
-    .then((n) => session.update((s) => withNotes(s, botId, n)), quiet)
+  session.call("agents.notes", { botId: botId as never }).then((n) => session.update((s) => withNotes(s, botId, n)))
 
 export const loadRoster = (session: Session, botId: string) =>
-  session
-    .call("agents.roster", { botId: botId as never })
-    .then((r) => session.update((s) => withRoster(s, botId, r)), quiet)
+  session.call("agents.roster", { botId: botId as never }).then((r) => session.update((s) => withRoster(s, botId, r)))
 
 export const loadConnections = (session: Session, groupId: string) =>
   session
@@ -67,13 +63,16 @@ export const loadTeamRun = (session: Session, conversationId: string, rootMessag
     .call("teamRuns.get", { conversationId: conversationId as never, rootMessageId: rootMessageId as never })
     .then((run) => run && session.update((s) => upsertTeamRun(s, run)), quiet)
 
-/** Runs `load` once per key while the screen is open (nothing for a null key). */
+/** Runs `load` once per key while the screen is open (nothing for a null key): why it failed, and a way to try again. */
 export const useLoad = (key: string | null, load: (session: Session, key: string) => Promise<unknown>) => {
   const session = useSession()
-  useEffect(() => {
-    if (key) void load(session, key)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, key])
+  const [error, setError] = useState<string | null>(null)
+  const run = () => {
+    setError(null)
+    if (key) load(session, key).catch((e: Error) => setError(e.message))
+  }
+  useEffect(run, [session, key])
+  return { error, retry: run }
 }
 
 export const saveAutomation = (session: Session, botId: string, id: string | null, draft: AutomationDraft) =>
@@ -100,19 +99,18 @@ export const withBot = (s: Store, bot: Bot): Store => ({
   ),
 })
 
-type AgentPatch = Partial<Pick<Bot, "initiative" | "role" | "askAccess" | "gates" | "teamLimits">>
-
-/** `agents.updateBot`, shown at once; a failure puts the old Bot back and rejects. */
-export const patchAgent = (session: Session, bot: Bot, patch: AgentPatch) => {
-  session.update((s) => withBot(s, { ...bot, ...patch }))
-  return session.call("agents.updateBot", { botId: bot.id, ...patch }).then(
-    (next) => session.update((s) => withBot(s, next)),
-    (e: Error) => {
-      session.update((s) => withBot(s, bot))
-      throw e
-    },
-  )
-}
+/** The editable part of a saved automation. */
+export const draftOf = (a: Automation): AutomationDraft => ({
+  name: a.name,
+  enabled: a.enabled,
+  when: a.when,
+  prompt: a.prompt,
+  target: a.target,
+  activeHours: a.activeHours,
+  timeZone: a.timeZone,
+  thread: a.thread,
+  skipIfNothingNew: a.skipIfNothingNew,
+})
 
 /** The device's time zone, for new automations. */
 export const deviceZone = () => {
