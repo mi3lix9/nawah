@@ -62,7 +62,15 @@ describe("the recipe's files", () => {
         // No recipe at all: the folder still exists, with empty instructions at version 0.
         const bare = botFolder(root, "bare")
         expect(yield* Effect.promise(() => writeBotFolder(bare, null))).toBe(true)
-        expect(yield* Effect.promise(() => readFile(join(bare, ".recipe-version"), "utf8"))).toBe("0\n")
+        expect(yield* Effect.promise(() => readFile(join(bare, ".recipe-version"), "utf8"))).toMatch(
+          /^0 [0-9a-f]{16}\n$/,
+        )
+        // An older connector wrote only the version: what the person edited is still kept.
+        yield* Effect.promise(() => writeFile(join(bare, ".recipe-version"), "0\n"))
+        expect(yield* Effect.promise(() => writeBotFolder(bare, null))).toBe(false)
+        // Another Bot that took the handle starts at the same version, with its own words.
+        expect(yield* Effect.promise(() => writeBotFolder(dir, recipe(3, "One")))).toBe(true)
+        expect(yield* Effect.promise(() => writeBotFolder(dir, recipe(3, "Other")))).toBe(true)
       }),
     ),
   )

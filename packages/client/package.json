@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@nawah/contracts": "workspace:*",
+    "@nawah/templates": "workspace:*",
     "@nawah/ui": "workspace:*",
     "effect": "catalog:",
     "marked": "18.3.0"
