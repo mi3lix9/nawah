@@ -165,6 +165,8 @@ export const Store = Schema.Struct({
   feedPrefs: FeedPrefs,
   /** `feedKey(...)` → the Feed's posts there, newest first, as far as pages were loaded. */
   feed: Schema.Record(Schema.String, Schema.Array(Message)),
+  /** Ids of the posts I saved, last saved first (`feed.savedIds`, then SavedPostChanged); null on an older server. */
+  savedPosts: Schema.NullOr(Schema.Array(Schema.String)),
   /** Story rings and my story settings (`stories.feed`, then live events); null until loaded or from an older server. */
   stories: Schema.NullOr(StoryFeed),
   /** People known only from a Group's member list (`groups.members`): story owners and viewers I share no Chat with. */
@@ -232,6 +234,7 @@ export const emptyStore: Store = {
   channelPeeks: {},
   feedPrefs: DEFAULT_FEED_PREFS,
   feed: {},
+  savedPosts: null,
   stories: null,
   people: {},
   automations: {},
@@ -300,6 +303,8 @@ export const bootstrap = (call: Call) =>
       // A server from before channels: none, and the Feed tab stays hidden.
       channels: call("channels.mine", {}).pipe(Effect.orElseSucceed((): ReadonlyArray<ChannelRow> => [])),
       feedPrefs: call("feed.prefs", {}).pipe(Effect.orElseSucceed(() => DEFAULT_FEED_PREFS)),
+      // A server from before saved posts: null, and Save stays away.
+      savedPosts: call("feed.savedIds", {}).pipe(Effect.orElseSucceed((): ReadonlyArray<string> | null => null)),
       // A server from before stories has no feed: the row and the rings stay away.
       stories: call("stories.feed", {}).pipe(Effect.orElseSucceed(() => null)),
     },
@@ -320,6 +325,7 @@ export const applyBootstrap = (s: Store, r: Bootstrap): Store => ({
   statusRules: r.statusRules,
   channels: Object.fromEntries(r.channels.map((row) => [row.channel.id, row])),
   feedPrefs: r.feedPrefs,
+  savedPosts: r.savedPosts,
   stories: r.stories,
   approvals: { ...s.approvals, ...Object.fromEntries(r.approvals.map((a) => [a.id, a])) },
   botStatus: { ...s.botStatus, ...Object.fromEntries(r.bots.map((b) => [b.bot.id, b.status])) },

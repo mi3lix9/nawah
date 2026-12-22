@@ -1,12 +1,11 @@
 // Channels and the Feed, for views on any platform. Pure, no DOM: which channels show in Chats and in the Feed, the
-// Feed's stream (at most FEED_POSTS_PER_CHANNEL in a row per channel, then "+ N more"), topics, and the reducers for
-// `channels.*`, `feed.*` and their live events.
+// Feed's stream (what's new above the place I left off, one card per run of a channel's posts), saved posts, topics,
+// and the reducers for `channels.*`, `feed.*` and their live events.
 import {
   type Channel,
   type ChannelRow,
   type ChannelShowIn,
   type ChannelTopic,
-  FEED_POSTS_PER_CHANNEL,
   type FeedPrefs,
   type FolderDraft,
   isChannelAdmin,
@@ -139,69 +138,62 @@ export const feedKey = (source: { readonly folderId: string | null; readonly cha
 
 // ---- the stream ------------------------------------------------------------------------------------------
 
-export type FeedFilter = "all" | "unread" | "media" | "comments"
-export const FEED_FILTERS: ReadonlyArray<FeedFilter> = ["all", "unread", "media", "comments"]
-
 /** The post is past my read mark in its channel. */
 export const postUnread = (store: Store, m: Message): boolean => {
   const row = channelRowById(store, m.channelId)
   return row !== null && row.membership !== null && m.seq > row.lastReadSeq
 }
 
-export const hasMedia = (m: Message) => m.content?._tag === "media"
-
-export const filterFeed = (store: Store, posts: ReadonlyArray<Message>, filter: FeedFilter): ReadonlyArray<Message> => {
-  switch (filter) {
-    case "all":
-      return posts
-    case "unread":
-      return posts.filter((m) => postUnread(store, m))
-    case "media":
-      return posts.filter(hasMedia)
-    case "comments":
-      return posts.filter((m) => m.replyCount > 0)
-  }
+/** Where I stood when the Feed opened: each channel's read mark, and how far back its first page went. */
+export interface FeedMark {
+  readonly read: Readonly<Record<string, number>>
+  readonly since: number
 }
 
-export type FeedItem =
-  | { readonly _tag: "post"; readonly post: Message }
-  /** The rest of a channel's run: "+ N more from X". */
-  | { readonly _tag: "more"; readonly channelId: string; readonly count: number; readonly key: string }
-  /** The read mark: the posts below were read. */
-  | { readonly _tag: "caughtUp" }
+export const feedMark = (store: Store, posts: ReadonlyArray<Message>): FeedMark => ({
+  read: Object.fromEntries(Object.values(store.channels).map((r) => [r.channel.id, r.lastReadSeq])),
+  since: posts.at(-1)?.createdAt ?? 0,
+})
 
 /**
- * The stream, newest first: at most `perChannel` posts of one channel in a row, then a "more" item for the rest of
- * that run; "You're caught up" before the first read post when unread ones are above it. `unread` says which.
+ * The stream around the place I left off: posts new since `mark` above it, the rest below, each newest first. The
+ * mark stays as the Feed opened, so a post I read now keeps its place; posts that arrive meanwhile join the new ones,
+ * and older pages always go below.
  */
-export const groupFeed = (
-  posts: ReadonlyArray<Message>,
-  unread: (m: Message) => boolean,
-  perChannel: number = FEED_POSTS_PER_CHANNEL,
-): ReadonlyArray<FeedItem> => {
-  const items: Array<FeedItem> = []
-  let caughtUp = false
-  let sawUnread = false
-  let i = 0
-  while (i < posts.length) {
-    const channelId = posts[i]!.channelId
-    let end = i
-    while (end < posts.length && posts[end]!.channelId === channelId) end++
-    const run = posts.slice(i, end)
-    run.slice(0, perChannel).forEach((post) => {
-      const isUnread = unread(post)
-      if (!isUnread && sawUnread && !caughtUp) {
-        items.push({ _tag: "caughtUp" })
-        caughtUp = true
-      }
-      if (isUnread) sawUnread = true
-      items.push({ _tag: "post", post })
-    })
-    if (run.length > perChannel)
-      items.push({ _tag: "more", channelId: channelId ?? "", count: run.length - perChannel, key: run[perChannel]!.id })
-    i = end
+export const splitFeed = (posts: ReadonlyArray<Message>, mark: FeedMark) => {
+  const isNew = (m: Message) => m.createdAt >= mark.since && m.seq > (mark.read[m.channelId ?? ""] ?? 0)
+  return { fresh: posts.filter(isNew), older: posts.filter((m) => !isNew(m)) }
+}
+
+/** Posts of one channel in a row, together: one card each. */
+export const feedRuns = (posts: ReadonlyArray<Message>): ReadonlyArray<ReadonlyArray<Message>> => {
+  const runs: Array<Array<Message>> = []
+  for (const m of posts) {
+    const last = runs.at(-1)
+    if (last && last[0]!.channelId === m.channelId) last.push(m)
+    else runs.push([m])
   }
-  return items
+  return runs
+}
+
+/**
+ * How far a channel is read once `seen` posts were on screen: up to the newest unread one with every loaded unread
+ * post before it seen too. Null when nothing moves.
+ */
+export const seenUpTo = (
+  store: Store,
+  posts: ReadonlyArray<Message>,
+  channelId: string,
+  seen: ReadonlySet<string>,
+): number | null => {
+  let upTo: number | null = null
+  for (const m of posts
+    .filter((x) => x.channelId === channelId && postUnread(store, x))
+    .sort((a, b) => a.seq - b.seq)) {
+    if (!seen.has(m.id)) break
+    upTo = m.seq
+  }
+  return upTo
 }
 
 /** The posts of one channel shown in a topic tab (null: All). */
@@ -254,10 +246,15 @@ export const applyFeedPrefs = (store: Store, feedPrefs: FeedPrefs): Store => ({ 
 
 const byNewest = (a: Message, b: Message) => b.createdAt - a.createdAt || (b.id < a.id ? -1 : 1)
 
-/** A page of `feed.posts` for `key`: replaces the list when it is the first page, else joins it. */
+/**
+ * A page of `feed.posts` for `key`. The first page replaces the list, keeping the older posts already loaded when it
+ * reaches them (else there would be a gap); later pages join it.
+ */
 export const applyFeedPage = (store: Store, key: string, page: ReadonlyArray<Message>, first: boolean): Store => {
   const ids = new Set(page.map((m) => m.id as string))
-  const kept = first ? [] : (store.feed[key] ?? []).filter((m) => !ids.has(m.id))
+  const list = store.feed[key] ?? []
+  const joint = list.findIndex((m) => m.id === page.at(-1)?.id)
+  const kept = first ? (joint < 0 ? [] : list.slice(joint + 1)) : list.filter((m) => !ids.has(m.id))
   return { ...store, feed: { ...store.feed, [key]: [...kept, ...page].sort(byNewest) } }
 }
 
@@ -282,6 +279,24 @@ export const applyFeedPost = (store: Store, m: Message): Store => {
     } else feed[key] = list
   }
   return changed ? { ...store, feed } : store
+}
+
+/** Where the saved posts live in `store.feed`: last saved first, so pages join in the order they came. */
+export const SAVED_FEED = "saved"
+
+export const applySavedPage = (store: Store, page: ReadonlyArray<Message>, first: boolean): Store => {
+  const kept = first ? [] : (store.feed[SAVED_FEED] ?? [])
+  const have = new Set(kept.map((m) => m.id))
+  return { ...store, feed: { ...store.feed, [SAVED_FEED]: [...kept, ...page.filter((m) => !have.has(m.id))] } }
+}
+
+export const isSaved = (store: Store, messageId: string): boolean => store.savedPosts?.includes(messageId) ?? false
+
+/** I saved or unsaved a post, here or on another device. */
+export const applySaved = (store: Store, messageId: string, saved: boolean): Store => {
+  if (store.savedPosts === null) return store
+  const rest = store.savedPosts.filter((id) => id !== messageId)
+  return { ...store, savedPosts: saved ? [messageId, ...rest] : rest }
 }
 
 /** I read the channel up to `seq` on this device: its unread count goes down before the server says so. */

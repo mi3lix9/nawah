@@ -579,7 +579,7 @@ const Tab = (o: {
 export const tabOf = (route: AppRoute): "chats" | "feed" | "contacts" | "settings" =>
   route._tag === "Contacts"
     ? "contacts"
-    : route._tag === "Feed" || route._tag === "FeedPosts" || (route._tag === "Channel" && route.from === "feed")
+    : route._tag === "Feed" || (route._tag === "Channel" && route.from === "feed")
       ? "feed"
       : settingsRoute(route) !== null
         ? "settings"

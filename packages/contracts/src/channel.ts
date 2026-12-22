@@ -146,3 +146,10 @@ export const FEED_POSTS_PER_CHANNEL = 2
 /** Where a page of `feed.posts` stops: the last post shown. */
 export const FeedCursor = Schema.Struct({ createdAt: Millis, id: MessageId })
 export type FeedCursor = typeof FeedCursor.Type
+
+/** A channel post I saved to read later. Private to me; it leaves the list when I can no longer read the channel. */
+export const SavedPost = Schema.Struct({ message: Message, savedAt: Millis })
+export type SavedPost = typeof SavedPost.Type
+/** Where a page of `feed.saved` stops: the last saved post shown. */
+export const SavedCursor = Schema.Struct({ savedAt: Millis, id: MessageId })
+export type SavedCursor = typeof SavedCursor.Type

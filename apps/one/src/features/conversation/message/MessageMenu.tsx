@@ -3,6 +3,7 @@
 import {
   canIn,
   directory,
+  isSaved,
   messageReceipt,
   pinAction,
   pinOf,
@@ -22,6 +23,7 @@ import { useUi } from "../../../app/ui.ts"
 import { EmojiPicker } from "../composer/EmojiPicker.tsx"
 import { Glyph, WhoAvatar } from "./parts.tsx"
 import { usePinActions } from "../pins/actions.ts"
+import { useChannelActions } from "../../channels/data.ts"
 
 /** Web and Android draw the menu (reactions capsule, who read it); iOS presents a native menu of items alone. */
 const drawn = process.env.ONE_PLATFORM !== "ios"
@@ -94,6 +96,8 @@ export const MessageMenu = ({
   const [receipts, setReceipts] = useState<ReadonlyArray<MessageReceipt> | null>(null)
   const recent = useUi((u) => u.recentEmoji)
   const pins = usePinActions()
+  const channels = useChannelActions()
+  const saved = isSaved(store, m.id)
   // Pin or Unpin: a pinnable message and the right to pin here, or a pin only I see (SPEC decision 15).
   const pinning = pinAction(store, m)
   // Who read it shows only in the main flow's menu, on my messages.
@@ -116,6 +120,9 @@ export const MessageMenu = ({
       inThread || !threadOk ? null : { value: "thread", label: t("body.replyInThread"), icon: "thread" },
       m.body !== "" ? { value: "copy", label: t("ctx.copyText"), icon: "copy" } : null,
       selectable(m) ? { value: "forward", label: t("select.forward"), icon: "send" } : null,
+      m.channelId !== null && m.threadRootId === null && m.deletedAt === null && store.savedPosts !== null
+        ? { value: "save", label: t(saved ? "post.unsave" : "post.save"), icon: saved ? "bookmarkOn" : "bookmark" }
+        : null,
       pinning === "pin" ? { value: "pin", label: t("pins.pin"), icon: "pin" } : null,
       pinning === "unpin" ? { value: "unpin", label: t("pins.unpin"), icon: "pinOff" } : null,
       selectable(m) ? { value: "select", label: t("select.select"), icon: "check" } : null,
@@ -149,6 +156,8 @@ export const MessageMenu = ({
         return void act.copy(m.body)
       case "forward":
         return act.forward([m.id])
+      case "save":
+        return void channels.setSaved(m.id, !saved)
       case "pin":
         return pins.ask(m)
       case "unpin": {

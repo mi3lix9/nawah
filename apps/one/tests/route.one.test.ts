@@ -46,7 +46,6 @@ test("Contacts, Blocked people and the privacy rule pages are Settings pages und
 
 test("channel and Feed URLs", () => {
   expect(parseRoute(feedHref)).toEqual({ _tag: "Feed" })
-  expect(parseRoute("/feed/posts")).toEqual({ _tag: "FeedPosts" })
   expect(parseRoute(channelHref("ch_1"))).toEqual({ _tag: "Channel", channelId: "ch_1", from: "chats" })
   expect(parseRoute(channelHref("ch_1", "feed"))).toEqual({ _tag: "Channel", channelId: "ch_1", from: "feed" })
   expect(parseRoute(groupChannelHref("g_1", "ch_1"))).toEqual({

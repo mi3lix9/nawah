@@ -1,6 +1,6 @@
 import { FeedList, FeedPane } from "../../src/features/channels/Feed.tsx"
 
-// "/feed": the web shows the Feed's sources in the shell's sidebar and the stream here; native's Feed tab is the list.
+// "/feed": the web shell's sidebar has my feeds and the stream shows here; on native (always a phone) the tab is both.
 export default function Feed() {
   return process.env.ONE_PLATFORM === "web" ? <FeedPane /> : <FeedList />
 }

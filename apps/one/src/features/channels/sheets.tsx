@@ -1,6 +1,6 @@
 // The channel sheets: New channel, Find a channel (@handle), Channel settings, "Show it in" (on join and later),
 // Follow topics, Manage topics (admins), Link a channel into a Group, and Move a post to another topic.
-import { amChannelAdmin, can, channelRowById, topicLabel, upsertChannel } from "@nawah/client"
+import { amChannelAdmin, can, channelMuted, channelRowById, topicLabel, upsertChannel } from "@nawah/client"
 import {
   ChannelHandle,
   ChannelName,
@@ -19,7 +19,7 @@ import { channelHref, channelInviteHref, goHome, groupChannelHref, navigate } fr
 import { openSheet, type Sheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Button, Checkbox, cn, Icon, IconButton, Switch, Textarea, useToast } from "../../ui/index.ts"
+import { Button, Checkbox, cn, Icon, IconButton, Menu, Switch, Textarea, useToast } from "../../ui/index.ts"
 import { BotAvatar, ChannelAvatar, PersonAvatar } from "../shell/avatars.tsx"
 import { absoluteHref } from "../shell/platform.ts"
 import { subscribersLabel, useChannel, useChannelActions } from "./data.ts"
@@ -403,6 +403,111 @@ export const FollowTopicsSheet = ({ s }: { s: Of<"FollowTopics"> }) => {
         onClick={() => void act.setMembership(channel.id, membership.showIn, topics).then(close, () => {})}
       >
         {t("common.save")}
+      </Button>
+    </div>
+  )
+}
+
+// ---- Manage channels ------------------------------------------------------------------------------------
+
+/** Every channel I'm in: tap one to open it; ⋯ has where it shows, its topics, mute and leave. */
+export const ManageChannelsSheet = () => {
+  const { store } = useSessionState()
+  const act = useChannelActions()
+  const rows = Object.values(store.channels).sort((a, b) => a.channel.name.localeCompare(b.channel.name))
+  const pick = (channelId: string, muted: boolean, v: string) => {
+    switch (v) {
+      case "showIn":
+        return openSheet({ _tag: "ShowIn", channelId, join: false })
+      case "follow":
+        return openSheet({ _tag: "FollowTopics", channelId })
+      case "mute":
+        return void act.mute(channelId, muted ? null : "forever").catch(() => {})
+      case "settings":
+        return openSheet({ _tag: "ChannelSettings", channelId })
+      case "leave":
+        return void act.leave(channelId).catch(() => {})
+    }
+  }
+  return (
+    <div className="flex flex-col gap-4 p-5">
+      <ul className="-mx-2 flex flex-col">
+        {rows.map((row) => {
+          const { channel, membership } = row
+          if (!membership) return null
+          const muted = channelMuted(row, Date.now())
+          return (
+            <li
+              key={channel.id}
+              data-manage-channel={channel.id}
+              className="flex items-center gap-1 rounded-lg pe-1 hover:bg-[var(--hover)]"
+            >
+              <button
+                type="button"
+                className="flex min-w-0 flex-1 items-center gap-3 px-2 py-2 text-start"
+                onClick={() => {
+                  close()
+                  void navigate(channelHref(channel.id, "feed"))
+                }}
+              >
+                <ChannelAvatar channel={channel} size={40} />
+                <span className="min-w-0 flex-1">
+                  <span dir="auto" className="block truncate text-sm font-semibold">
+                    {channel.name}
+                  </span>
+                  <span className="flex items-center gap-1 text-xs text-[var(--muted)]">
+                    {t(`channel.in.${membership.showIn}`)}
+                    {muted ? <Icon name="bellOff" size={12} /> : null}
+                  </span>
+                </span>
+              </button>
+              <Menu
+                label={channel.name}
+                items={[
+                  { value: "showIn", label: t("channel.showIn"), icon: "panel" as const },
+                  ...(channel.topics.length > 0
+                    ? [{ value: "follow", label: t("channel.followTopics"), icon: "tag" as const }]
+                    : []),
+                  {
+                    value: "mute",
+                    label: t(muted ? "channel.unmute" : "channel.mute"),
+                    icon: muted ? ("bell" as const) : ("bellOff" as const),
+                  },
+                  {
+                    value: "settings",
+                    label: t(amChannelAdmin(row) ? "channel.settings" : "channel.info"),
+                    icon: "info" as const,
+                  },
+                  ...(membership.role === "owner"
+                    ? []
+                    : [
+                        {
+                          value: "leave",
+                          label: t("channel.leave"),
+                          icon: "logout" as const,
+                          danger: true,
+                          separated: true,
+                        },
+                      ]),
+                ]}
+                onPick={(v) => pick(channel.id, muted, v)}
+                trigger={
+                  <button
+                    type="button"
+                    aria-label={`${channel.name}, ${t("feed.menu")}`}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--muted)] hover:text-[var(--ink)]"
+                  >
+                    <Icon name="more" size={18} />
+                  </button>
+                }
+              />
+            </li>
+          )
+        })}
+      </ul>
+      <Button onClick={() => openSheet({ _tag: "FindChannel" })}>
+        <Icon name="search" size={15} />
+        {t("channel.find")}
       </Button>
     </div>
   )
@@ -1014,6 +1119,8 @@ export const channelSheetTitle = (s: Sheet): string | null => {
       return t("channel.new")
     case "FindChannel":
       return t("channel.find")
+    case "ManageChannels":
+      return t("feed.manage")
     case "ChannelSettings":
       return t("channel.settings")
     case "ShowIn":
@@ -1037,6 +1144,8 @@ export const ChannelSheetBody = ({ s }: { s: Sheet }) => {
       return <NewChannelSheet />
     case "FindChannel":
       return <FindChannelSheet />
+    case "ManageChannels":
+      return <ManageChannelsSheet />
     case "ChannelSettings":
       return <ChannelSettingsSheet key={s.channelId} s={s} />
     case "ShowIn":
