@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "Win Loss",
+  "description": "Pattern with evidence. Not \"they just weren't ready\".",
+  "category": "sales",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/write-win-loss"
+  ],
+  "connect": [
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    },
+    {
+      "name": "Notion",
+      "why": "Reads the pages you name and writes drafts"
+    }
+  ],
+  "firstTask": "Write a win/loss memo for this closed deal from CRM, notes, Slack, and Notion. Name the pattern with evidence, not a feeling. Compare it to prior memos if they exist. Do not email the account."
+}

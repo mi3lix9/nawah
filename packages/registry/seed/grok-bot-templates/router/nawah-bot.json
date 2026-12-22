@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "Fleet Router",
+  "description": "Pick one owner, hand off, go silent — never do the work.",
+  "category": "bots",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/route-work"
+  ],
+  "firstTask": "Here is the incoming request and the current roster. Pick exactly one owner Bot, write the handoff with outcome and approval boundary, and stop. Do not do the work."
+}

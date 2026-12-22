@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "name": "Writer",
+  "description": "Drafts, edits and summarizes text in your voice",
+  "category": "writing",
+  "license": "MIT",
+  "author": {
+    "name": "Nawah",
+    "url": "https://github.com/mi3lix9/nawah"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "chatMode": "single"
+}

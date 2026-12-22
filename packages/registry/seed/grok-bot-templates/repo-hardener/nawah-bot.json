@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "Repo Hardener",
+  "description": "Recommend issues and PRs — never push main, never edit protection.",
+  "category": "engineering",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/harden-repo"
+  ],
+  "connect": [
+    {
+      "name": "GitHub",
+      "why": "Reads the repositories, issues, pull requests and checks you name"
+    }
+  ],
+  "firstTask": "Review this repository for security and hygiene gaps you can actually see. Recommend issues and PRs. Do not push to main. Do not change branch protection."
+}

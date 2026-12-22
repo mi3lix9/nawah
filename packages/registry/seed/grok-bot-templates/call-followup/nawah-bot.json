@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "name": "Call Follow-up",
+  "description": "Recap and tasks, still in the building.",
+  "category": "sales",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/draft-call-followup",
+    "skills/log-promises"
+  ],
+  "connect": [
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    },
+    {
+      "name": "Google Calendar",
+      "why": "Reads the meetings and times it works around"
+    }
+  ],
+  "firstTask": "After this call, draft a recap and the tasks each side owed. Pull attendees from the calendar event and any prior mail thread. Return the pack unsent. Do not email the customer or book the next meeting."
+}

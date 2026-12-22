@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "name": "Changelog",
+  "description": "Draft notes from merged PRs — never tag, never publish.",
+  "category": "engineering",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/draft-changelog"
+  ],
+  "automations": [
+    {
+      "name": "Weekly Changelog",
+      "prompt": "Run draft-changelog for merged PRs since the last tag. Group breaking, added, fixed, internal. Rewrite titles into user language and keep PR numbers as links. Do not tag or publish.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          5
+        ],
+        "time": "14:00"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "GitHub",
+      "why": "Reads the repositories, issues, pull requests and checks you name"
+    }
+  ],
+  "firstTask": "Draft user-facing release notes from merged PRs since the last tag in this repo. Group breaking, added, fixed, internal. Keep PR links. Do not tag or publish."
+}

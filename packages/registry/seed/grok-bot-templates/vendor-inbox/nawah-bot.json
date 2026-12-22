@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "name": "Vendor Inbox",
+  "description": "A vendor work list, not a chase bot.",
+  "category": "operations",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/vendor-renewals"
+  ],
+  "automations": [
+    {
+      "name": "Vendor Renewals",
+      "prompt": "Use the vendor-renewals skill for everything since your last run. If a source is missing, say so and stop.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1
+        ],
+        "time": "09:30"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    },
+    {
+      "name": "Google Drive",
+      "why": "Reads the files and exports you name"
+    }
+  ],
+  "firstTask": "Scan this week's finance mail and the Drive vendor folder. Build a work list of invoices and renewals with vendor, amount, due date, and source. Draft one follow-up per overdue or missing-info vendor. Return the list and drafts; do not send chases or pay anything."
+}

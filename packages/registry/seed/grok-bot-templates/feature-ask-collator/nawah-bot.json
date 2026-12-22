@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "Feature Ask Collator",
+  "description": "Quotes and counts. You do not ship the roadmap.",
+  "category": "product",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/collate-feature-asks"
+  ],
+  "connect": [
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    }
+  ],
+  "firstTask": "Cluster feature asks in these named Slack channels for the window I give you. Group by job-to-be-done, attach quotes with links, de-dupe against GitHub, and draft a problem statement. Do not file. Do not prioritize. If channels are missing, ask and stop."
+}

@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "name": "AEO Watch",
+  "description": "A query set on a cadence — not \"hey ChatGPT, do we show up\".",
+  "category": "marketing",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/watch-aeo"
+  ],
+  "automations": [
+    {
+      "name": "Watch AEO",
+      "prompt": "Use the watch-aeo skill for everything since your last run. If a source is missing, say so and stop.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1
+        ],
+        "time": "09:00"
+      }
+    }
+  ],
+  "firstTask": "Run the pinned AEO query set against public answer engines and AI overviews. Compare citations to last brief. Return a visibility brief with gaps and an unsent writing brief. Do not publish pages. Do not substitute a one-off chatbot check."
+}

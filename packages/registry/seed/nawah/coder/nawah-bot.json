@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "name": "Coder",
+  "description": "Makes small, tested changes in your project",
+  "category": "engineering",
+  "license": "MIT",
+  "author": {
+    "name": "Nawah",
+    "url": "https://github.com/mi3lix9/nawah"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "chatMode": "threads"
+}

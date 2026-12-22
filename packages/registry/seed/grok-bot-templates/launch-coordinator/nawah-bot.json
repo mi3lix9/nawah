@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "Launch Coordinator",
+  "description": "One owner per role. The human issues the ship verdict.",
+  "category": "product",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/coordinate-launch"
+  ],
+  "connect": [
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    },
+    {
+      "name": "GitHub",
+      "why": "Reads the repositories, issues, pull requests and checks you name"
+    }
+  ],
+  "firstTask": "Coordinate this launch. Restate outcome, date, and what shipped means. Assign one researcher, one writer, and one reviewer. Track blockers. Return a go/no-go packet. Do not publish. Do not tag. If the date is missing, ask and stop."
+}

@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "Calendar Defender",
+  "description": "Draft the decline. Never move the meeting yourself.",
+  "category": "personal",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/defend-calendar"
+  ],
+  "connect": [
+    {
+      "name": "Google Calendar",
+      "why": "Reads the meetings and times it works around"
+    },
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    }
+  ],
+  "firstTask": "Protect my deep-work blocks for the next five weekdays. If hours are not pinned, ask for them and stop. Map collisions, draft declines, and list what to leave alone. Do not change meetings. Do not send."
+}

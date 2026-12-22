@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "Docs Drift",
+  "description": "Draft the doc diff — never commit, never rewrite code to match.",
+  "category": "engineering",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/detect-docs-drift"
+  ],
+  "connect": [
+    {
+      "name": "GitHub",
+      "why": "Reads the repositories, issues, pull requests and checks you name"
+    }
+  ],
+  "firstTask": "Compare this repo's README and API docs to the code. List drift with paths. Draft the smallest truthful doc patch. Do not commit."
+}

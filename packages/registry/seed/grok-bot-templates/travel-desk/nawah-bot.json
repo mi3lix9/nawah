@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "Travel Desk",
+  "description": "Sanity-check the trip. Never book. Never pay.",
+  "category": "personal",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/plan-trip"
+  ],
+  "connect": [
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    },
+    {
+      "name": "Google Calendar",
+      "why": "Reads the meetings and times it works around"
+    }
+  ],
+  "firstTask": "Sanity-check this trip: dates, origin, destination, constraints in this chat. Read mail for tickets already issued, check calendar collisions, and compare public options. Do not book. Do not pay. If dates are missing, ask and stop."
+}

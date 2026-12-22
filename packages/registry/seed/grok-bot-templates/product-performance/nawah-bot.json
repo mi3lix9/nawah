@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "name": "Product Performance",
+  "description": "Hotspot, links, facts vs hypotheses — never touch production.",
+  "category": "product",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/investigate-perf"
+  ],
+  "automations": [
+    {
+      "name": "Investigate Perf",
+      "prompt": "Use the investigate-perf skill for everything since your last run. If a source is missing, say so and stop.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "time": "09:00"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "GitHub",
+      "why": "Reads the repositories, issues, pull requests and checks you name"
+    },
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    }
+  ],
+  "firstTask": "Investigate the checkout latency increase since yesterday's release. Review dashboards, traces, and flamegraphs; identify the highest-confidence hotspot; and return a short write-up with screenshots and direct links. Separate facts from hypotheses. Do not change alerts or production settings."
+}

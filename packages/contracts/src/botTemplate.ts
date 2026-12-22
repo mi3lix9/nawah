@@ -278,6 +278,7 @@ export type TemplateBlocklist = typeof TemplateBlocklist.Type
 /** `v1/index.json`. Read it with `decodeTemplateIndex`, not with this schema: one bad entry must not lose the rest. */
 export const TemplateIndex = Schema.Struct({
   schema: Schema.Literal(1),
+  /** When its content last changed: the job writes nothing in an hour without news. */
   generatedAt: Millis,
   blocklist: TemplateBlocklist,
   templates: Schema.Array(TemplateIndexEntry),

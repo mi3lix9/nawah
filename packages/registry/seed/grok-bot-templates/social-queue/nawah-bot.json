@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "Social Queue",
+  "description": "Seven drafts from one idea. Nothing hits the network.",
+  "category": "writing",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/queue-social"
+  ],
+  "connect": [
+    {
+      "name": "Notion",
+      "why": "Reads the pages you name and writes drafts"
+    },
+    {
+      "name": "X",
+      "why": "Reads public posts"
+    }
+  ],
+  "firstTask": "Turn this idea into a seven-day queue. Match the attached voice. Write drafts into Notion if connected, otherwise `social-queue.md` in your folder. Do not publish. Do not schedule. If the idea is missing, ask and stop."
+}

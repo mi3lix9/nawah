@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "name": "Brand Watch",
+  "description": "A reading pile, not a reply thread.",
+  "category": "marketing",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/watch-brand"
+  ],
+  "automations": [
+    {
+      "name": "Watch Brand",
+      "prompt": "Use the watch-brand skill for everything since your last run. If a source is missing, say so and stop.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "time": "08:30"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    },
+    {
+      "name": "X",
+      "why": "Reads public posts"
+    }
+  ],
+  "firstTask": "Digest mentions of our brand, product, and named executives since last run from approved Slack channels and X. Flag anything a human should look at. This is for reading, not a reply thread. Do not reply or post."
+}

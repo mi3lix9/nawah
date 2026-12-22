@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "name": "Inbox Triage",
+  "description": "Buckets and drafts — never send, never delete, never unsubscribe.",
+  "category": "personal",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/triage-inbox"
+  ],
+  "automations": [
+    {
+      "name": "Weekday Inbox",
+      "prompt": "Run triage-inbox for mail since yesterday 08:30 in your time zone. Bucket needs-reply, fyi, newsletter, receipt, ignore. Draft replies only for needs-reply. Flag bills, legal deadlines, and security alerts. Do not send, delete, or unsubscribe.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "time": "08:30"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    }
+  ],
+  "firstTask": "Triage mail since yesterday. Bucket needs-reply, fyi, newsletter, receipt, ignore. Draft replies only for needs-reply. Flag bills, legal deadlines, and security alerts. Do not send, delete, or unsubscribe. If Gmail is not connected, ask to connect it and stop."
+}

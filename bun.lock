@@ -99,6 +99,22 @@
         "vitest": "catalog:",
       },
     },
+    "packages/registry": {
+      "name": "@nawah/registry",
+      "version": "0.0.0",
+      "dependencies": {
+        "@effect/platform-bun": "catalog:",
+        "@nawah/contracts": "workspace:*",
+        "@nawah/templates": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@types/bun": "1.4.5",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
     "packages/templates": {
       "name": "@nawah/templates",
       "version": "0.0.0",
@@ -187,6 +203,8 @@
     "@nawah/contracts": ["@nawah/contracts@workspace:packages/contracts"],
 
     "@nawah/one": ["@nawah/one@workspace:apps/one"],
+
+    "@nawah/registry": ["@nawah/registry@workspace:packages/registry"],
 
     "@nawah/server": ["@nawah/server@workspace:apps/server"],
 
