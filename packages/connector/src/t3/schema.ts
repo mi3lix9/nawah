@@ -23,6 +23,7 @@ export const T3_PROTOCOL_VERSION = 2
 
 export const T3_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
+  mutateProject: "projects.mutate",
   subscribeShell: "orchestration.subscribeShell",
   subscribeThread: "orchestration.subscribeThread",
   /** `server.getConfig`: the server config; `providers` lists provider instances and their models. */
@@ -48,21 +49,22 @@ export const T3ModelSelection = Schema.Struct({
 })
 export type T3ModelSelection = typeof T3ModelSelection.Type
 
+/**
+ * `ProjectCreatePayload`: registers a folder as a project; `createWorkspaceRootIfMissing` makes T3 create the folder.
+ * It goes through `projects.mutate`: `orchestration.dispatchCommand` takes only thread commands.
+ */
+export const T3ProjectCreate = Schema.Struct({
+  type: Schema.Literal("project.create"),
+  commandId: Schema.String,
+  projectId: Schema.String,
+  title: Schema.String,
+  workspaceRoot: Schema.String,
+  createWorkspaceRootIfMissing: Schema.Boolean,
+})
+
 // ---- commands (encoded form, as sent on the wire) ------------------------------------------
 
 export const T3Command = Schema.Union([
-  /**
-   * `ProjectCreatePayload` (T3 v0.1.16, `packages/contracts/src/project.ts`): registers a folder as a project.
-   * `createWorkspaceRootIfMissing` makes T3 create the folder itself when it isn't there.
-   */
-  Schema.Struct({
-    type: Schema.Literal("project.create"),
-    commandId: Schema.String,
-    projectId: Schema.String,
-    title: Schema.String,
-    workspaceRoot: Schema.String,
-    createWorkspaceRootIfMissing: Schema.Boolean,
-  }),
   Schema.Struct({
     type: Schema.Literal("thread.create"),
     commandId: Schema.String,
@@ -302,6 +304,7 @@ export const T3RpcError = Schema.Unknown
 
 export const T3Rpcs = RpcGroup.make(
   Rpc.make(T3_METHODS.dispatchCommand, { payload: T3Command, success: T3DispatchResult, error: T3RpcError }),
+  Rpc.make(T3_METHODS.mutateProject, { payload: T3ProjectCreate, success: Schema.Unknown, error: T3RpcError }),
   Rpc.make(T3_METHODS.getConfig, { payload: Schema.Struct({}), success: T3Config, error: T3RpcError }),
   Rpc.make(T3_METHODS.refreshProviders, {
     payload: Schema.Struct({

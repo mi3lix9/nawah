@@ -37,6 +37,9 @@ const UNREADABLE_QUESTION =
 const decodeQuestions = Schema.decodeUnknownOption(Schema.Array(T3Question))
 const decodeSteps = Schema.decodeUnknownOption(Schema.Array(T3TodoStep))
 
+/** Where T3 runs commands in a POSIX shell; anything else counts as unsupported. */
+const POSIX = new Set(["linux", "darwin"])
+
 const OPEN = new Set(["idle", "pending", "running", "waiting"])
 
 /** T3's own rule for a title it will replace (placeholderThreadTitle.ts). */
@@ -86,6 +89,7 @@ export const makeTurnMapper = (
   messageId: string,
   /** Source of a rendered page by T3 attachment id; tests pass their own. */
   readPage: (attachmentId: string) => string | null = readAttachment,
+  platform: string = process.platform,
 ): TurnMapper => {
   const id = Schema.decodeSync(TurnId)(turnId)
   let runId: string | null = null
@@ -204,7 +208,10 @@ export const makeTurnMapper = (
             tool: item.title ?? item.requestKind ?? "permission",
             summary,
             detail,
-            ...(item.requestKind === "command" && item.prompt !== undefined ? { command: item.prompt } : {}),
+            ...(item.prompt === undefined ? {} : { text: item.prompt }),
+            ...(item.requestKind === "command" && item.prompt !== undefined && POSIX.has(platform)
+              ? { shell: "posix" as const }
+              : {}),
           },
           () => void seen.delete(key),
         )

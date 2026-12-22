@@ -9,7 +9,7 @@ import {
 import { Effect, Layer, PubSub, Queue, Scope, Stream } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
-import { T3Rpcs, type T3Command, type T3Config, type T3ThreadItem } from "../src/t3/schema.ts"
+import { T3Rpcs, type T3Command, type T3Config, type T3ProjectCreate, type T3ThreadItem } from "../src/t3/schema.ts"
 
 /** A free local port: bind to 0, read it, release it. */
 export const freePort = () => {
@@ -87,7 +87,9 @@ export class FakeT3State {
   readonly history = new Map<string, Array<T3ThreadItem>>()
   readonly live = new Map<string, PubSub.PubSub<T3ThreadItem>>()
   shellModel: { instanceId: string; model: string } | null = { instanceId: "claudeAgent", model: "claude-test" }
-  /** Projects T3 has besides the demo one; `project.create` adds one, as T3 does. */
+  /** What `projects.mutate` was asked to create. */
+  readonly projectsMade: Array<typeof T3ProjectCreate.Type> = []
+  /** Projects T3 has besides the demo one. */
   readonly extraProjects: Array<{ id: string; title: string; workspaceRoot: string }> = []
   /** The project's own default model in T3, when it has one. */
   projectDefault: { instanceId: string; model: string } | null = null
@@ -143,15 +145,15 @@ export const t3Server = (state: FakeT3State, port: number) => {
       state.failDispatch === null
         ? Effect.sync(() => {
             state.commands.push(command)
-            if (command.type === "project.create")
-              state.extraProjects.push({
-                id: command.projectId,
-                title: command.title,
-                workspaceRoot: command.workspaceRoot,
-              })
             return { sequence: state.commands.length }
           })
         : Effect.fail({ _tag: "OrchestrationV2DispatchCommandError", message: state.failDispatch }),
+    "projects.mutate": ({ projectId, title, workspaceRoot, ...command }) =>
+      Effect.sync(() => {
+        state.projectsMade.push({ ...command, projectId, title, workspaceRoot })
+        state.extraProjects.push({ id: projectId, title, workspaceRoot })
+        return { sequence: state.projectsMade.length }
+      }),
     "server.getConfig": () => Effect.succeed({ providers: state.providers }),
     "server.refreshProviders": ({ instanceId, cwd }) =>
       state.folderSkills === null

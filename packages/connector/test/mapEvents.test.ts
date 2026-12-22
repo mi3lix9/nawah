@@ -12,8 +12,8 @@ const assistant = (id: string, text: string, runId = RUN) =>
 const item = (fields: Record<string, unknown>) => ev("turn-item.updated", { runId: RUN, status: "running", ...fields })
 
 const pages: Record<string, string> = { "th-u-html": "<html>hi</html>", "big-html": "x".repeat(MAX_HTML + 1) }
-const setup = () => {
-  const mapper = makeTurnMapper("t_1", MSG, (id) => pages[id] ?? null)
+const setup = (platform = "linux") => {
+  const mapper = makeTurnMapper("t_1", MSG, (id) => pages[id] ?? null, platform)
   mapper.push(run("running"))
   return mapper
 }
@@ -86,10 +86,26 @@ describe("TurnEvent mapping", () => {
         summary: "Run `rm -rf build`?",
         detail: "Deletes files",
         // The whole request: the summary is only its first line.
-        command: "Run `rm -rf build`?\nIt deletes the build folder.",
+        text: "Run `rm -rf build`?\nIt deletes the build folder.",
+        shell: "posix",
       },
     ])
     expect(m.push(approval)).toEqual([])
+  })
+
+  it("says a request is a POSIX command only for commands, on systems known to have such a shell", () => {
+    const shell = (platform: string, requestKind: string) => {
+      const request = { id: "ap", type: "approval_request", status: "pending", requestId: "r", requestKind }
+      const [event] = setup(platform).push(item({ ...request, prompt: "git status" }))
+      return event?._tag === "ApprovalRequested" ? [event.text, event.shell] : null
+    }
+    expect(shell("darwin", "command")).toEqual(["git status", "posix"])
+    for (const [platform, kind] of [
+      ["win32", "command"],
+      ["plan9", "command"],
+      ["linux", "file-change"],
+    ] as const)
+      expect(shell(platform, kind)).toEqual(["git status", undefined])
   })
 
   it("does not ask again for an approval that is already answered", () => {

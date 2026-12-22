@@ -284,14 +284,16 @@ const make = (config: T3Config): T3Client["Service"] => {
       const known = projects.find((p) => p.workspaceRoot === workspaceRoot)
       if (known) return known.id
       const projectId = newId("nawah-project")
-      yield* dispatch({
-        type: "project.create",
-        commandId: newId("nawah-cmd"),
-        projectId,
-        title,
-        workspaceRoot,
-        createWorkspaceRootIfMissing: true,
-      })
+      yield* withClient((c) =>
+        c[T3_METHODS.mutateProject]({
+          type: "project.create",
+          commandId: newId("nawah-cmd"),
+          projectId,
+          title,
+          workspaceRoot,
+          createWorkspaceRootIfMissing: true,
+        }),
+      )
       return projectId
     }),
 

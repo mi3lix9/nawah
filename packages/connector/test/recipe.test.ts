@@ -122,7 +122,7 @@ describe("a turn with a recipe", () => {
         expect(w.results[0]).toMatchObject({ ok: true })
         const dir = join(w.root, "pony")
         expect(yield* Effect.promise(() => readFile(join(dir, "AGENTS.md"), "utf8"))).toBe(renderAgentsMd(recipe(1)))
-        const create = w.t3.commands.filter((c) => c.type === "project.create")
+        const create = w.t3.projectsMade
         expect(create).toHaveLength(1)
         expect(create[0]).toMatchObject({ title: "pony", workspaceRoot: dir, createWorkspaceRootIfMissing: true })
         const projectId = (create[0] as { projectId: string }).projectId
@@ -137,7 +137,7 @@ describe("a turn with a recipe", () => {
           start({ commandId: "c2", turnId: "t_2", projectId: null, botHandle: "pony", recipe: recipe(1) }),
           w.sink,
         )
-        expect(w.t3.commands.filter((c) => c.type === "project.create")).toHaveLength(1)
+        expect(w.t3.projectsMade).toHaveLength(1)
         expect(yield* Effect.promise(() => readFile(join(dir, "AGENTS.md"), "utf8"))).toBe("edited")
         // A new version rewrites it.
         yield* w.runner.handle(
@@ -159,7 +159,7 @@ describe("a turn with a recipe", () => {
         expect(first.text).toBe(promptWithRecipe(recipe(4), "ben: hi"))
         expect(first.text).toContain("# Bot instructions")
         expect(yield* Effect.promise(() => readdir(w.root))).toEqual([])
-        expect(w.t3.commands.some((c) => c.type === "project.create")).toBe(false)
+        expect(w.t3.projectsMade).toHaveLength(0)
 
         // The same T3 thread again: the message goes as it is.
         yield* w.runner.handle(
