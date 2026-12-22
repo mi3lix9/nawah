@@ -3,9 +3,11 @@ import type {
   AutomationDraft,
   AutomationId,
   BotId,
+  ConnectorId,
   Gates,
   GroupId,
   Initiative,
+  T3ProjectId,
   TeamLimits,
 } from "@nawah/contracts"
 import { Effect } from "effect"
@@ -13,7 +15,10 @@ import { SqlClient } from "effect/sql"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
 import { makeDispatch } from "../automations/AutomationScheduler.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
+import { Bot } from "../bots/Bot.ts"
+import { BotPlaces, type PlacePatch } from "../bots/BotPlaces.ts"
 import { BotService } from "../bots/BotService.ts"
+import { dieCluster } from "../cluster.ts"
 import { rosterFor } from "../teams/roster.ts"
 import { TeamRunService } from "../teams/TeamRunService.ts"
 
@@ -25,6 +30,8 @@ export const automationHandlers = Effect.gen(function* () {
   const { personId: me } = yield* CurrentPerson
   const automations = yield* AutomationService
   const bots = yield* BotService
+  const places = yield* BotPlaces
+  const botClient = yield* Bot.client
   const teams = yield* TeamRunService
   const sql = yield* SqlClient.SqlClient
   // "Run now" is handed to the Bot at once instead of on the scheduler's next round.
@@ -37,8 +44,18 @@ export const automationHandlers = Effect.gen(function* () {
       role?: string
       askAccess?: AskAccess
       gates?: Gates
+      gatesFollowMode?: boolean
       teamLimits?: TeamLimits
     }) => automations.updateBot(me, p.botId, p),
+    "bots.move": (p: { botId: BotId; connectorId: ConnectorId; t3ProjectId: T3ProjectId | null }) =>
+      Effect.gen(function* () {
+        const move = yield* bots.planMove(me, p.botId, p.connectorId, p.t3ProjectId)
+        if (move !== null) yield* botClient(p.botId).Move(move).pipe(dieCluster)
+        return yield* bots.announce(p.botId)
+      }),
+    "bots.places": (p: { botId: BotId }) => places.list(me, p.botId),
+    "bots.setPlace": (p: { botId: BotId; groupId: GroupId; patch: PlacePatch }) =>
+      places.set(me, p.botId, p.groupId, p.patch),
     "agents.notes": (p: { botId: BotId }) => automations.notes(me, p.botId),
     "agents.setNotes": (p: { botId: BotId; notes: string }) => automations.setNotes(me, p.botId, p.notes),
     "automations.list": (p: { botId: BotId }) => automations.list(me, p.botId),

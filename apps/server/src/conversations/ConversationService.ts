@@ -173,6 +173,7 @@ export class ConversationService extends Context.Service<
           loadBots(
             sql,
             ids.filter((m) => m.startsWith("b_")),
+            viewer,
           ).pipe(Effect.orDie),
         ])
         return { people: persons, bots, guests: [], former: [] } satisfies ConversationMembers

@@ -1,11 +1,4 @@
-import {
-  DEFAULT_GATES,
-  isOutsideMember,
-  stricterMode,
-  type BotId,
-  type Gates,
-  type RuntimeMode,
-} from "@nawah/contracts"
+import { DEFAULT_GATES, isOutsideMember, type BotId, type Gates } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { loadBots } from "../bots/rows.ts"
@@ -32,5 +25,5 @@ export class BotGates extends Context.Service<BotGates, { of(botId: BotId): Effe
 }
 
 /** `outsideCode always`: a turn an outside person started asks before running code or editing files. */
-export const outsideTurnMode = (gates: Gates, askerId: string, mode: RuntimeMode): RuntimeMode =>
-  isOutsideMember(askerId) && gates.outsideCode === "always" ? stricterMode(mode, "approval-required") : mode
+export const asksForOutside = (gates: Gates, askerId: string): boolean =>
+  isOutsideMember(askerId) && gates.outsideCode === "always"

@@ -1,5 +1,6 @@
 import {
   DEFAULT_GATES,
+  RUNTIME_MODES,
   type BotId,
   type CommandResult,
   type ConnectorCommand,
@@ -47,7 +48,7 @@ export const fakeConnector = (connectorId: ConnectorId) =>
     const registry = yield* ConnectorRegistry
     const session = yield* goOnline(connectorId)
     const commands: Array<ConnectorCommand> = []
-    const config = { answerStart: true, startError: null as string | null }
+    const config = { answerStart: true, startError: null as string | null, model: "claude-opus-5-5" }
     let threads = 0
 
     const answer = (cmd: ConnectorCommand): CommandResult | null => {
@@ -57,7 +58,10 @@ export const fakeConnector = (connectorId: ConnectorId) =>
             commandId: cmd.commandId,
             ok: true,
             error: null,
-            projects: [{ id: "proj-1" as never, name: "Project One", path: "/tmp/p" }],
+            projects: [
+              { id: "proj-1" as never, name: "Project One", path: "/tmp/p" },
+              { id: "proj-2" as never, name: "Project Two", path: "/tmp/q" },
+            ],
           }
         case "ListModels":
           return {
@@ -66,7 +70,7 @@ export const fakeConnector = (connectorId: ConnectorId) =>
             error: null,
             models: [
               {
-                selection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+                selection: { instanceId: "claudeAgent", model: config.model },
                 label: "Claude Opus 5.5",
                 provider: "Claude",
                 runtimeModes: ["approval-required", "auto", "full-access"],
@@ -117,6 +121,13 @@ export const fakeConnector = (connectorId: ConnectorId) =>
     }
     return fake
   })
+
+/** What the computer said it can do in its `hello`. */
+export const setCapabilities = (connectorId: ConnectorId, capabilities: ReadonlyArray<string>) =>
+  Effect.flatMap(
+    Effect.service(SqlClient.SqlClient),
+    (sql) => sql`UPDATE connectors SET capabilities = ${JSON.stringify(capabilities)}::jsonb WHERE id = ${connectorId}`,
+  )
 
 /** A person with a linked computer (a connector row, as `claim` makes it). */
 export const makeConnector = (owner: Person) =>
@@ -187,10 +198,14 @@ export const everything = (viewer: Person, conversationId: Message["conversation
 export const as = (personId: PersonId) =>
   botHandlers.pipe(Effect.provideService(CurrentPerson, { personId, sessionId: "test" as SessionId }))
 
-const DEFAULT_GATES_SUFFIX = `\n\n${gatesLine(DEFAULT_GATES)}`
+const GATES_SUFFIXES = RUNTIME_MODES.flatMap((mode) =>
+  [true, false].map((gatesFollowMode) => gatesLine({ gates: DEFAULT_GATES, gatesFollowMode }, mode)),
+).filter((line) => line !== "")
 /**
- * A turn's prompt without the gates line every turn ends with (bots/prompt.ts `withGates`), for a Bot on the default
- * gates. A prompt without that exact ending comes back whole, so an assertion on it still fails.
+ * A turn's prompt without the gates line at its end (bots/prompt.ts `withGates`), for a Bot on the default gates.
+ * A prompt without that exact ending comes back whole, so an assertion on it still fails.
  */
-export const promptBody = (text: string) =>
-  text.endsWith(DEFAULT_GATES_SUFFIX) ? text.slice(0, -DEFAULT_GATES_SUFFIX.length) : text
+export const promptBody = (text: string) => {
+  const line = GATES_SUFFIXES.find((l) => text.endsWith(`\n\n${l}`))
+  return line === undefined ? text : text.slice(0, -line.length - 2)
+}

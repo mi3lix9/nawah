@@ -4,12 +4,12 @@ import { Effect } from "effect"
 import { expect } from "vitest"
 import { botWorld } from "../../test/bots.ts"
 import { TestApp } from "../../test/support.ts"
-import { BotGates, outsideTurnMode } from "./BotGates.ts"
+import { asksForOutside, BotGates } from "./BotGates.ts"
 
 it("outsideCode always: an outside person's turn asks first; a member's keeps its mode", () => {
-  expect(outsideTurnMode(DEFAULT_GATES, "x_1", "full-access")).toBe("approval-required")
-  expect(outsideTurnMode(DEFAULT_GATES, "p_1", "full-access")).toBe("full-access")
-  expect(outsideTurnMode({ ...DEFAULT_GATES, outsideCode: "never" }, "x_1", "auto")).toBe("auto")
+  expect(asksForOutside(DEFAULT_GATES, "x_1")).toBe(true)
+  expect(asksForOutside(DEFAULT_GATES, "p_1")).toBe(false)
+  expect(asksForOutside({ ...DEFAULT_GATES, outsideCode: "never" }, "x_1")).toBe(false)
 })
 
 it.layer(TestApp, { timeout: 120_000 })("BotGates", (it) => {

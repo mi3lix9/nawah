@@ -8,6 +8,8 @@ import {
   type AutomationDraft,
   type AutomationRunId,
   type ApprovalId,
+  type Gates,
+  type RuntimeMode,
   type TurnId,
 } from "@nawah/contracts"
 import { Duration, Effect, Schedule, Schema } from "effect"
@@ -102,7 +104,7 @@ const AGENT_TOOLS: Record<string, AgentTool> = {
   },
   approvals_request: {
     description:
-      'Ask your owner before you promise a date, a price or a feature, spend money, or send something outside. Waits up to 10 minutes for the decision and answers "allowed" or "denied"; after that "pending", and you are woken when it is decided.',
+      'Ask your owner to approve something you are about to do. Waits up to 10 minutes for the decision and answers "allowed" or "denied"; after that "pending", and you are woken when it is decided.',
     args: ApprovalArgs,
     ownerOnly: false,
     wakeOnly: false,
@@ -114,12 +116,13 @@ export const isAgentTool = (name: string): boolean => name in AGENT_TOOLS
 const offered = (thread: BotThread, tool: AgentTool) =>
   (!tool.ownerOnly || thread.ownerAsked) && (!tool.wakeOnly || (thread.automationRunId ?? null) !== null)
 
-/** The tools this turn has, with the owner's gates written into approvals_request. */
+/** The tools this turn has, with the gates that hold on it written into approvals_request. */
 export const agentTools = Effect.fn("AgentTools.list")(function* (thread: BotThread) {
   const sql = yield* SqlClient.SqlClient
-  const [bot] = yield* sql<{ gates: Parameters<typeof gatesLine>[0] }>`
-    SELECT gates FROM bots WHERE id = ${thread.botId}`.pipe(Effect.orDie)
-  const gates = bot ? gatesLine(bot.gates) : ""
+  const [bot] = yield* sql<{ gates: Gates; gatesFollowMode: boolean; mode: RuntimeMode }>`
+    SELECT b.gates, b.gates_follow_mode, COALESCE(t.runtime_mode, b.runtime_mode) AS mode
+    FROM bots b LEFT JOIN bot_turns t ON t.id = ${thread.turnId} WHERE b.id = ${thread.botId}`.pipe(Effect.orDie)
+  const gates = bot ? gatesLine(bot, bot.mode) : ""
   return Object.entries(AGENT_TOOLS)
     .filter(([, t]) => offered(thread, t))
     .map(([name, t]): McpTool => ({

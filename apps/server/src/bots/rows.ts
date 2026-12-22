@@ -7,7 +7,6 @@ import type {
   Initiative,
   ChatAccess,
   LevelCaps,
-  RunsOn,
   UseAccess,
   BotWithStatus,
   ChatMode,
@@ -28,8 +27,9 @@ interface BotRow {
   readonly handle: string
   readonly displayName: string
   readonly connectorId: string
-  readonly t3ProjectId: string
-  readonly t3ProjectName: string
+  readonly t3ProjectId: string | null
+  readonly t3ProjectName: string | null
+  readonly computerName: string | null
   readonly replyIn: string
   readonly chatMode: string
   readonly guestAccess: string
@@ -40,7 +40,6 @@ interface BotRow {
   readonly soul: string
   readonly instructions: string
   readonly recipeVersion: number
-  readonly runsOn: string
   readonly runtimeMode: string
   readonly model: ModelSelection | null
   readonly photoUpdatedAt: number | null
@@ -52,18 +51,23 @@ interface BotRow {
   readonly teamLimits: TeamLimits
   readonly initiative: string
   readonly gates: Gates
+  readonly gatesFollowMode: boolean
 }
 
-/** Bots with their status. The state is "off" until the Bot logic (round 2) writes `bot_status`. */
-export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>) =>
+/**
+ * Bots with their status, as `viewer` may see them: only a Bot's owner gets its owner-only fields (none does without a
+ * viewer). The state is "off" until the Bot logic (round 2) writes `bot_status`.
+ */
+export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>, viewer: PersonId | null = null) =>
   Effect.gen(function* () {
     if (ids.length === 0) return [] as Array<BotWithStatus>
     const rows = yield* sql<BotRow>`
       SELECT b.id, b.owner_id, a.handle, a.display_name, b.connector_id, b.t3_project_id, b.t3_project_name,
-             b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused, b.soul, b.instructions, b.recipe_version, b.runs_on, b.runtime_mode, b.model, a.photo_updated_at, b.created_at, s.state, s.detail,
+             b.reply_in, b.chat_mode, b.guest_access, b.use_access, b.chat_access, b.level_caps, b.paused, b.soul, b.instructions, b.recipe_version, b.runtime_mode, b.model, a.photo_updated_at, b.created_at, s.state, s.detail,
              b.role, b.ask_access, b.team_limits,
-             b.initiative, b.gates
-      FROM bots b JOIN accounts a ON a.id = b.id LEFT JOIN bot_status s ON s.bot_id = b.id
+             b.initiative, b.gates, b.gates_follow_mode,
+             CASE WHEN b.owner_id = ${viewer} THEN k.name END AS computer_name
+      FROM bots b JOIN accounts a ON a.id = b.id LEFT JOIN connectors k ON k.id = b.connector_id LEFT JOIN bot_status s ON s.bot_id = b.id
       WHERE ${sql.in("b.id", dedupe(ids))} ORDER BY a.handle`
     return rows.map((r): BotWithStatus => ({
       bot: {
@@ -74,13 +78,16 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>) =
         teamLimits: r.teamLimits,
         initiative: r.initiative as Initiative,
         gates: { ...BOT_AGENT_DEFAULTS.gates, ...r.gates },
+        gatesFollowMode: r.gatesFollowMode,
         id: r.id as BotId,
         ownerId: r.ownerId as PersonId,
         handle: r.handle,
         displayName: r.displayName,
         connectorId: r.connectorId as ConnectorId,
-        t3ProjectId: r.t3ProjectId as T3ProjectId,
-        t3ProjectName: r.t3ProjectName,
+        t3ProjectId: (r.t3ProjectId ?? "") as T3ProjectId,
+        t3ProjectName: r.t3ProjectName ?? "",
+        ownFolder: r.t3ProjectId === null,
+        computerName: r.computerName,
         replyIn: r.replyIn as BotWithStatus["bot"]["replyIn"],
         chatMode: r.chatMode as ChatMode,
         guestAccess: r.guestAccess as GuestAccess,
@@ -91,7 +98,7 @@ export const loadBots = (sql: SqlClient.SqlClient, ids: ReadonlyArray<string>) =
         soul: r.soul,
         instructions: r.instructions,
         recipeVersion: r.recipeVersion,
-        runsOn: r.runsOn as RunsOn,
+        runsOn: "owner",
         runtimeMode: r.runtimeMode as RuntimeMode,
         model: r.model,
         photoUpdatedAt: r.photoUpdatedAt,

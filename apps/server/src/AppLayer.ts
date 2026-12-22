@@ -10,6 +10,7 @@ import { AutomationService } from "./automations/AutomationService.ts"
 import { ApprovalService } from "./bots/ApprovalService.ts"
 import { BotEntityLayer } from "./bots/Bot.ts"
 import { BotGrants } from "./bots/BotGrants.ts"
+import { BotPlaces } from "./bots/BotPlaces.ts"
 import { BotRequests } from "./bots/BotRequests.ts"
 import { BotMessageHooks } from "./bots/BotHooks.ts"
 import { BotService } from "./bots/BotService.ts"
@@ -53,7 +54,6 @@ import { PrivacySettingsService } from "./people/PrivacySettingsService.ts"
 import { PeopleService } from "./people/PeopleService.ts"
 import { ProfileService } from "./people/ProfileService.ts"
 import { BotAccess } from "./permissions/BotAccess.ts"
-import { BotRunners } from "./permissions/BotRunners.ts"
 import { GroupPermissions } from "./permissions/GroupPermissions.ts"
 import { Privacy } from "./permissions/Privacy.ts"
 import { PresenceEntityLayer } from "./presence/Presence.ts"
@@ -129,6 +129,7 @@ export const makeAppLayer = <E, R>(
     FolderService.layer,
     BotGrants.layer,
     BotRequests.layer,
+    BotPlaces.layer,
     StoryService.layer,
     TeamRunService.layer,
     // Replies that leave through a Connection; the Conversation and Bot entities hand them over.
@@ -144,8 +145,7 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(PageMetas.layer),
     Layer.provideMerge(MediaService.layer),
     Layer.provideMerge(BotService.layer),
-    // Picks the computer a turn runs on; asks a person's computer for its projects.
-    Layer.provideMerge(BotRunners.layer),
+    // Asks a person's computer for its projects.
     Layer.provideMerge(ConnectorService.layer),
     Layer.provideMerge(GroupEvents.layer),
     // Writes joins, removals and Group changes into a room.

@@ -182,7 +182,7 @@ it.layer(TestApp, { timeout: 120_000 })("bots and approvals: who may not", (it) 
       const { owner, bot } = yield* botWorld()
       const mallory = yield* person("mallory")
       const approvals = yield* ApprovalService
-      yield* approvals.addRule(bot.id, "command", "ls", owner.id, null)
+      yield* approvals.addRule(bot.id, "command", "ls", "exact", owner.id)
       const [rule] = yield* approvals.rules(owner.id, bot.id)
       expect(yield* forbidden((yield* as(mallory.id))["approvals.removeRule"]({ ruleId: rule!.id }))).toBe("Forbidden")
       expect(yield* approvals.rules(owner.id, bot.id)).toHaveLength(1)

@@ -1,9 +1,11 @@
 import {
+  commandPrefix,
   Forbidden,
   NotFound,
   type Approval,
   type ApprovalId,
   type ApprovalRule,
+  type ApprovalReason,
   type ApprovalRuleId,
   type Answers,
   type BotId,
@@ -34,10 +36,12 @@ interface ApprovalRow {
   readonly decidedBy: string | null
   readonly decidedAt: number | null
   readonly createdAt: number
+  readonly reason: string | null
+  readonly similarRule: string | null
 }
 
 const COLUMNS =
-  "id, bot_id, turn_id, conversation_id, t3_request_id, tool, summary, detail, questions, answers, state, decided_by, decided_at, created_at"
+  "id, bot_id, turn_id, conversation_id, t3_request_id, tool, summary, detail, questions, answers, state, decided_by, decided_at, created_at, reason, similar_rule"
 
 const toApproval = (r: ApprovalRow): Approval => ({
   id: r.id as ApprovalId,
@@ -54,6 +58,8 @@ const toApproval = (r: ApprovalRow): Approval => ({
   decidedBy: r.decidedBy as MemberId | null,
   decidedAt: r.decidedAt,
   createdAt: r.createdAt,
+  reason: r.reason as ApprovalReason | null,
+  similar: r.similarRule,
 })
 
 interface RuleRow {
@@ -61,6 +67,7 @@ interface RuleRow {
   readonly botId: string
   readonly tool: string
   readonly pattern: string | null
+  readonly match: ApprovalRule["match"]
   readonly createdBy: string
   readonly createdAt: number
 }
@@ -70,6 +77,7 @@ const toRule = (r: RuleRow): ApprovalRule => ({
   botId: r.botId as BotId,
   tool: r.tool,
   pattern: r.pattern,
+  match: r.match,
   createdBy: asPerson(r.createdBy),
   createdAt: r.createdAt,
 })
@@ -89,20 +97,28 @@ export interface NewApproval {
   readonly summary: string
   readonly detail: string | null
   readonly questions?: ReadonlyArray<Question>
+  readonly reason: ApprovalReason
+  /** The prefix rule `always-allow-similar` would add; left out: none is offered. */
+  readonly similar?: string | null
+}
+
+/** One request a rule may cover. */
+export interface RuleRequest {
+  readonly tool: string
+  readonly summary: string
+  /** The whole command; null when it isn't one, or the connector is too old to send it. */
+  readonly command: string | null
 }
 
 export class ApprovalService extends Context.Service<
   ApprovalService,
   {
     create(input: NewApproval): Effect.Effect<Approval>
-    /**
-     * The approval, who owns its Bot, and who answers it: the person whose computer the turn runs on, else the owner.
-     * Null when it doesn't exist.
-     */
-    find(approvalId: ApprovalId): Effect.Effect<{ approval: Approval; ownerId: PersonId; answererId: PersonId } | null>
-    /** Only the one who answers it. */
+    /** The approval and its Bot's owner, who answers it. Null when it doesn't exist. */
+    find(approvalId: ApprovalId): Effect.Effect<{ approval: Approval; ownerId: PersonId } | null>
+    /** Owner only. */
     get(me: PersonId, approvalId: ApprovalId): Effect.Effect<Approval, NotFound | Forbidden>
-    /** Pending approvals I answer: on the Bots I own (turns on my computer) and on my own computer for others' Bots. */
+    /** Pending approvals of the Bots I own. */
     /** At most 100, newest first; `before` is the last `createdAt` of the previous page. */
     pending(me: PersonId, before?: number | null): Effect.Effect<Array<Approval>>
     /** `allowed` or `denied` (with the answers to a question), once: returns null when it was no longer pending. */
@@ -116,19 +132,18 @@ export class ApprovalService extends Context.Service<
     expireForTurn(turnId: TurnId): Effect.Effect<Array<Approval>>
     /** The message in the conversation that shows this approval. */
     messageOf(approvalId: ApprovalId): Effect.Effect<string | null>
-    /** True when one of the Bot's Always-allow rules covers the request. */
-    isAllowed(botId: BotId, tool: string, summary: string, runnerPersonId: PersonId | null): Effect.Effect<boolean>
-    /** `runnerPersonId`: the rule is for that person's computer (null: the owner's). They never apply to each other. */
+    /** True when one of the Bot's Always-allow rules covers the request; `exactOnly` leaves prefix rules out. */
+    isAllowed(botId: BotId, request: RuleRequest, exactOnly: boolean): Effect.Effect<boolean>
     addRule(
       botId: BotId,
       tool: string,
       pattern: string,
+      match: ApprovalRule["match"],
       by: PersonId,
-      runnerPersonId: PersonId | null,
     ): Effect.Effect<void>
-    /** The owner's rules for their computer; anyone else who runs the Bot on their own computer, theirs. */
+    /** Owner only. */
     rules(me: PersonId, botId: BotId): Effect.Effect<Array<ApprovalRule>, NotFound | Forbidden>
-    /** The owner removes theirs, a person their own. */
+    /** Owner only. */
     removeRule(me: PersonId, ruleId: ApprovalRuleId): Effect.Effect<void, NotFound | Forbidden>
   }
 >()("@nawah/server/bots/ApprovalService") {
@@ -140,9 +155,10 @@ export class ApprovalService extends Context.Service<
       const create = Effect.fn("ApprovalService.create")(function* (input: NewApproval) {
         const t = yield* now
         const [row] = yield* sql<ApprovalRow>`
-          INSERT INTO approvals (id, bot_id, turn_id, conversation_id, t3_request_id, tool, summary, detail, questions, state, created_at)
+          INSERT INTO approvals (id, bot_id, turn_id, conversation_id, t3_request_id, tool, summary, detail, questions, reason, similar_rule, state, created_at)
           VALUES (${newId("a")}, ${input.botId}, ${input.turnId}, ${input.conversationId}, ${input.t3RequestId}, ${input.tool},
-                  ${input.summary}, ${input.detail}, ${input.questions ? JSON.stringify(input.questions) : null}::jsonb, 'pending', ${t})
+                  ${input.summary}, ${input.detail}, ${input.questions ? JSON.stringify(input.questions) : null}::jsonb,
+                  ${input.reason}, ${input.similar ?? null}, 'pending', ${t})
           RETURNING ${sql.unsafe(COLUMNS)}`
         return toApproval(row!)
       }, Effect.orDie)
@@ -154,19 +170,15 @@ export class ApprovalService extends Context.Service<
       )
 
       const find = Effect.fn("ApprovalService.find")(function* (approvalId: ApprovalId) {
-        const [row] = yield* sql<ApprovalRow & { ownerId: string; answererId: string }>`
-          SELECT ${prefixed}, b.owner_id, COALESCE(t.runner_person_id, b.owner_id) AS answerer_id
-          FROM approvals a JOIN bots b ON b.id = a.bot_id JOIN bot_turns t ON t.id = a.turn_id
-          WHERE a.id = ${approvalId}`
-        return row
-          ? { approval: toApproval(row), ownerId: asPerson(row.ownerId), answererId: asPerson(row.answererId) }
-          : null
+        const [row] = yield* sql<ApprovalRow & { ownerId: string }>`
+          SELECT ${prefixed}, b.owner_id FROM approvals a JOIN bots b ON b.id = a.bot_id WHERE a.id = ${approvalId}`
+        return row ? { approval: toApproval(row), ownerId: asPerson(row.ownerId) } : null
       }, Effect.orDie)
 
       const get = Effect.fn("ApprovalService.get")(function* (me: PersonId, approvalId: ApprovalId) {
         const found = yield* find(approvalId)
         if (!found) return yield* new NotFound({ what: "approval", id: approvalId })
-        if (found.answererId !== me)
+        if (found.ownerId !== me)
           return yield* new Forbidden({ message: "Only the person this Bot is waiting for can see its approvals" })
         return found.approval
       })
@@ -174,8 +186,8 @@ export class ApprovalService extends Context.Service<
       const pending = Effect.fn("ApprovalService.pending")(function* (me: PersonId, before: number | null = null) {
         const rows = yield* sql<ApprovalRow>`
           SELECT ${prefixed}
-          FROM approvals a JOIN bots b ON b.id = a.bot_id JOIN bot_turns t ON t.id = a.turn_id
-          WHERE COALESCE(t.runner_person_id, b.owner_id) = ${me} AND a.state = 'pending'
+          FROM approvals a JOIN bots b ON b.id = a.bot_id
+          WHERE b.owner_id = ${me} AND a.state = 'pending'
             AND (${before}::float8 IS NULL OR a.created_at < ${before})
           ORDER BY a.created_at DESC, a.id DESC LIMIT 100`
         return rows.map(toApproval)
@@ -214,14 +226,15 @@ export class ApprovalService extends Context.Service<
 
       const isAllowed = Effect.fn("ApprovalService.isAllowed")(function* (
         botId: BotId,
-        tool: string,
-        summary: string,
-        runnerPersonId: PersonId | null,
+        request: RuleRequest,
+        exactOnly: boolean,
       ) {
+        const prefix = request.command === null || exactOnly ? null : commandPrefix(request.command)
         const rows = yield* sql`
           SELECT 1 FROM approval_rules
-          WHERE bot_id = ${botId} AND tool = ${tool} AND (pattern IS NULL OR pattern = ${normalize(summary)})
-            AND person_id IS NOT DISTINCT FROM ${runnerPersonId} LIMIT 1`
+          WHERE bot_id = ${botId} AND tool = ${request.tool}
+            AND CASE match WHEN 'exact' THEN pattern IS NULL OR pattern = ${normalize(request.command ?? request.summary)}
+                           ELSE pattern = ${prefix} END LIMIT 1`
         return rows.length > 0
       }, Effect.orDie)
 
@@ -229,16 +242,16 @@ export class ApprovalService extends Context.Service<
         botId: BotId,
         tool: string,
         pattern: string,
+        match: ApprovalRule["match"],
         by: PersonId,
-        runnerPersonId: PersonId | null,
       ) {
         const t = yield* now
         yield* sql`
-          INSERT INTO approval_rules (id, bot_id, tool, pattern, created_by, created_at, person_id)
-          SELECT ${newId("x")}, ${botId}, ${tool}, ${pattern}, ${by}, ${t}, ${runnerPersonId}
+          INSERT INTO approval_rules (id, bot_id, tool, pattern, match, created_by, created_at)
+          SELECT ${newId("x")}, ${botId}, ${tool}, ${pattern}, ${match}, ${by}, ${t}
           WHERE NOT EXISTS (
             SELECT 1 FROM approval_rules WHERE bot_id = ${botId} AND tool = ${tool} AND pattern = ${pattern}
-              AND person_id IS NOT DISTINCT FROM ${runnerPersonId})`
+              AND match = ${match})`
       }, Effect.orDie)
 
       const botOwner = (botId: BotId) =>
@@ -250,25 +263,20 @@ export class ApprovalService extends Context.Service<
       const rules = Effect.fn("ApprovalService.rules")(function* (me: PersonId, botId: BotId) {
         const owner = yield* botOwner(botId)
         if (owner === null) return yield* new NotFound({ what: "bot", id: botId })
-        if (owner !== me) {
-          const [runner] = yield* sql`SELECT 1 FROM bot_runners WHERE bot_id = ${botId} AND person_id = ${me}`.pipe(
-            Effect.orDie,
-          )
-          if (!runner) return yield* new Forbidden({ message: "Only the Bot's owner can see its rules" })
-        }
+        if (owner !== me) return yield* new Forbidden({ message: "Only the Bot's owner can see its rules" })
         const rows = yield* sql<RuleRow>`
-          SELECT id, bot_id, tool, pattern, created_by, created_at FROM approval_rules
-          WHERE bot_id = ${botId} AND person_id IS NOT DISTINCT FROM ${owner === me ? null : me}
-          ORDER BY created_at, id LIMIT 200`.pipe(Effect.orDie)
+          SELECT id, bot_id, tool, pattern, match, created_by, created_at FROM approval_rules
+          WHERE bot_id = ${botId} ORDER BY created_at, id LIMIT 200`.pipe(Effect.orDie)
         return rows.map(toRule)
       })
 
       const removeRule = Effect.fn("ApprovalService.removeRule")(function* (me: PersonId, ruleId: ApprovalRuleId) {
-        const [rule] = yield* sql<{ botId: string; personId: string | null }>`
-          SELECT bot_id, person_id FROM approval_rules WHERE id = ${ruleId}`.pipe(Effect.orDie)
+        const [rule] = yield* sql<{ botId: string }>`SELECT bot_id FROM approval_rules WHERE id = ${ruleId}`.pipe(
+          Effect.orDie,
+        )
         if (!rule) return yield* new NotFound({ what: "rule", id: ruleId })
-        const allowed = rule.personId === null ? (yield* botOwner(rule.botId as BotId)) === me : rule.personId === me
-        if (!allowed) return yield* new Forbidden({ message: "Only the Bot's owner can remove its rules" })
+        if ((yield* botOwner(rule.botId as BotId)) !== me)
+          return yield* new Forbidden({ message: "Only the Bot's owner can remove its rules" })
         yield* sql`DELETE FROM approval_rules WHERE id = ${ruleId}`.pipe(Effect.orDie)
       })
 

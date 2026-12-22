@@ -1,4 +1,4 @@
-import { quoteSkillMentions, type Gates, type RosterEntry } from "@nawah/contracts"
+import { effectiveGates, quoteSkillMentions, type Gates, type RosterEntry, type RuntimeMode } from "@nawah/contracts"
 import { rosterBlock } from "../teams/roster.ts"
 
 export interface Line {
@@ -72,9 +72,15 @@ const ASK_ALWAYS: ReadonlyArray<keyof Gates> = ["promise", "spend"]
 
 /**
  * Which kinds of action need the owner's say first (specs/bot-platform/SPEC.md §5), as sentences for every turn's
- * prompt, or "" for none: `always` for promise and spend, and every gate at `unsure`.
+ * prompt, or "" for none: `always` for promise and spend, and every gate at `unsure`. While the gates follow the
+ * mode, Full access asks for nothing.
  */
-export const gatesLine = (gates: Gates): string => {
+export const gatesLine = (
+  bot: { readonly gates: Gates; readonly gatesFollowMode: boolean },
+  mode: RuntimeMode,
+): string => {
+  if (bot.gatesFollowMode && mode === "full-access") return ""
+  const gates = effectiveGates(bot, mode)
   const kinds = Object.keys(GATE_WORDS) as Array<keyof Gates>
   const always = ASK_ALWAYS.filter((k) => gates[k] === "always").map((k) => GATE_WORDS[k])
   const unsure = kinds.filter((k) => gates[k] === "unsure").map((k) => GATE_WORDS[k])
@@ -86,7 +92,7 @@ export const gatesLine = (gates: Gates): string => {
 }
 
 /** A turn's prompt with the gates line at the end (unchanged when no gate asks anything). */
-export const withGates = (text: string, gates: Gates): string => {
-  const line = gatesLine(gates)
+export const withGates = (text: string, bot: Parameters<typeof gatesLine>[0], mode: RuntimeMode): string => {
+  const line = gatesLine(bot, mode)
   return line === "" ? text : `${text}\n\n${line}`
 }

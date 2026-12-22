@@ -847,6 +847,8 @@ export class GroupService extends Context.Service<
             yield* sql`DELETE FROM group_overwrites WHERE group_id = ${groupId} AND target_kind = 'member' AND target_id = ${memberId}`
             yield* sql`DELETE FROM inbox_items WHERE person_id = ${memberId}
                        AND conversation_id IN (SELECT conversation_id FROM rooms WHERE group_id = ${groupId})`
+            // What the owner chose for the Bot here ends with its stay; the admins' limit waits for its return.
+            yield* sql`UPDATE bot_places SET mode = NULL, member_mode = NULL WHERE group_id = ${groupId} AND bot_id = ${memberId}`
             if (alsoInTransaction) yield* alsoInTransaction
           }),
         )

@@ -1,4 +1,4 @@
-import { DEFAULT_GATES, findSkillTokens } from "@nawah/contracts"
+import { DEFAULT_GATES, type Gates, findSkillTokens } from "@nawah/contracts"
 import { describe, expect, it } from "vitest"
 import { buildPrompt, gatesLine, withGates } from "./prompt.ts"
 
@@ -36,12 +36,16 @@ describe("gatesLine", () => {
     proactivePost: "never",
   } as const
 
+  /** Gates set by hand hold in every mode. */
+  const byHand = (gates: Gates) => gatesLine({ gates, gatesFollowMode: false }, "full-access")
+  const following = { gates: DEFAULT_GATES, gatesFollowMode: true }
+
   it("asks always before promises and spending, and when unsure about every gate at unsure", () => {
-    expect(gatesLine(DEFAULT_GATES)).toBe(
+    expect(byHand(DEFAULT_GATES)).toBe(
       "Always ask your owner with approvals_request before promising a date, a price or a feature or spending money. " +
         "Ask your owner first with approvals_request when you aren't sure about replying to an outside person (your reply leaves Nawah through a Connection).",
     )
-    const line = gatesLine({ ...never, promise: "unsure", proactivePost: "unsure", spend: "always" })
+    const line = byHand({ ...never, promise: "unsure", proactivePost: "unsure", spend: "always" })
     expect(line).toMatch(/^Always ask .* before spending money\. /)
     expect(line).toContain(
       "when you aren't sure about promising a date, a price or a feature, or posting in a Group room",
@@ -49,9 +53,15 @@ describe("gatesLine", () => {
   })
 
   it("says nothing for gates the server holds itself (always) or that never ask", () => {
-    expect(gatesLine(never)).toBe("")
-    expect(gatesLine({ ...never, sendOutside: "always", outsideCode: "always", proactivePost: "always" })).toBe("")
-    expect(withGates("ann: hi", never)).toBe("ann: hi")
-    expect(withGates("ann: hi", DEFAULT_GATES)).toBe(`ann: hi\n\n${gatesLine(DEFAULT_GATES)}`)
+    expect(byHand(never)).toBe("")
+    expect(byHand({ ...never, sendOutside: "always", outsideCode: "always", proactivePost: "always" })).toBe("")
+    expect(withGates("ann: hi", { gates: never, gatesFollowMode: false }, "auto")).toBe("ann: hi")
+  })
+
+  it("follows the mode: always, then unsure, and no line at all in Full access", () => {
+    expect(gatesLine(following, "approval-required")).toMatch(/^Always ask .* or spending money\. /)
+    expect(gatesLine(following, "auto")).toMatch(/^Ask your owner first .*spending money\.$/)
+    expect(withGates("ann: hi", following, "auto")).toBe(`ann: hi\n\n${gatesLine(following, "auto")}`)
+    expect(withGates("ann: hi", following, "full-access")).toBe("ann: hi")
   })
 })

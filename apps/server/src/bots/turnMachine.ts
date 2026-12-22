@@ -27,6 +27,8 @@ export interface ApprovalAsk {
   readonly detail: string | null
   /** Set when the agent asked questions (tool "question"). */
   readonly questions?: ReadonlyArray<Question>
+  /** The prefix rule its approval may offer. */
+  readonly similar?: string | null
 }
 
 export type Event =

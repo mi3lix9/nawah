@@ -238,6 +238,7 @@ export class OutsideOutbox extends Context.Service<
           tool: SEND_OUTSIDE_TOOL,
           summary,
           detail: t.body.slice(0, 4000),
+          reason: "gate",
         })
         yield* messages
           .send({

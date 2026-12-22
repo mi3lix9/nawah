@@ -30,7 +30,6 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { BotService } from "../bots/BotService.ts"
-import { loadBots } from "../bots/rows.ts"
 import { ServerConfig } from "../config/ServerConfig.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
@@ -125,6 +124,7 @@ export class AutomationService extends Context.Service<
       change: {
         readonly initiative?: Initiative
         readonly gates?: Gates
+        readonly gatesFollowMode?: boolean
         readonly role?: string
         readonly askAccess?: AskAccess
         readonly teamLimits?: TeamLimits
@@ -429,6 +429,7 @@ export class AutomationService extends Context.Service<
         change: {
           readonly initiative?: Initiative
           readonly gates?: Gates
+          readonly gatesFollowMode?: boolean
           readonly role?: string
           readonly askAccess?: AskAccess
           readonly teamLimits?: TeamLimits
@@ -438,17 +439,23 @@ export class AutomationService extends Context.Service<
         if (change.initiative !== undefined)
           yield* sql`UPDATE bots SET initiative = ${change.initiative} WHERE id = ${botId}`.pipe(Effect.orDie)
         if (change.gates !== undefined)
-          yield* sql`UPDATE bots SET gates = ${JSON.stringify(change.gates)}::jsonb WHERE id = ${botId}`.pipe(
-            Effect.orDie,
-          )
+          // `promise` and `spend` stay stored as "always" while they follow the mode, so another value was set by hand.
+          yield* sql`
+            UPDATE bots SET gates = ${JSON.stringify(change.gates)}::jsonb,
+              gates_follow_mode = gates_follow_mode AND ${change.gates.promise === "always" && change.gates.spend === "always"}
+            WHERE id = ${botId}`.pipe(Effect.orDie)
+        if (change.gatesFollowMode !== undefined)
+          yield* sql`
+            UPDATE bots SET gates_follow_mode = ${change.gatesFollowMode},
+              gates = CASE WHEN ${change.gatesFollowMode} THEN gates || '{"promise":"always","spend":"always"}' ELSE gates END
+            WHERE id = ${botId}`.pipe(Effect.orDie)
         // Role, who may ask it, and its run limits belong to the teams slice.
         yield* updateTeamSettings(botId, {
           ...(change.role !== undefined ? { role: change.role } : {}),
           ...(change.askAccess !== undefined ? { askAccess: change.askAccess } : {}),
           ...(change.teamLimits !== undefined ? { teamLimits: change.teamLimits } : {}),
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
-        const [found] = yield* loadBots(sql, [botId]).pipe(Effect.orDie)
-        return found!.bot
+        return yield* bots.announce(botId)
       })
 
       const queueRun = Effect.fn("AutomationService.queueRun")(function* (id: AutomationId, run: NewRun) {

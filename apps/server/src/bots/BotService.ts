@@ -20,7 +20,6 @@ import {
   type ModelSelection,
   type PersonId,
   type ReplyIn,
-  type RunsOn,
   type RuntimeMode,
   type T3ProjectId,
   type UseAccess,
@@ -40,8 +39,9 @@ export interface BotRow {
   readonly handle: string
   readonly displayName: string
   readonly connectorId: ConnectorId
-  readonly t3ProjectId: T3ProjectId
-  readonly t3ProjectName: string
+  /** null: its own folder. */
+  readonly t3ProjectId: T3ProjectId | null
+  readonly t3ProjectName: string | null
   readonly replyIn: ReplyIn
   readonly chatMode: ChatMode
   readonly guestAccess: GuestAccess
@@ -52,39 +52,55 @@ export interface BotRow {
   readonly soul: string
   readonly instructions: string
   readonly recipeVersion: number
-  readonly runsOn: RunsOn
   readonly runtimeMode: RuntimeMode
   readonly model: ModelSelection | null
+  readonly gatesFollowMode: boolean
 }
 
 export interface NewBot {
   readonly connectorId: ConnectorId
-  readonly t3ProjectId: T3ProjectId
+  /** null: its own folder. */
+  readonly t3ProjectId: T3ProjectId | null
   readonly handle: string
   readonly displayName: string
   readonly replyIn: ReplyIn
-  /** Left out: "threads" on create, unchanged on update. */
+  /** Left out: "threads". */
   readonly chatMode?: ChatMode | undefined
-  /** Left out: "off" on create, unchanged on update. */
+  /** Left out: "off". */
   readonly guestAccess?: GuestAccess | undefined
-  /** Left out: "" on create, unchanged on update. */
+  /** Left out: "". */
   readonly soul?: string | undefined
   readonly instructions?: string | undefined
-  /** Left out: "owner" on create, unchanged on update. */
-  readonly runsOn?: RunsOn | undefined
   readonly runtimeMode: RuntimeMode
   readonly model: ModelSelection | null
 }
 
 /** What `bots.update` may change; a field left out stays as it is. */
-export type BotChange = Pick<
-  NewBot,
-  "displayName" | "replyIn" | "chatMode" | "guestAccess" | "soul" | "instructions" | "runsOn" | "runtimeMode" | "model"
-> & {
-  readonly useAccess?: UseAccess | undefined
-  readonly chatAccess?: ChatAccess | undefined
-  readonly levelCaps?: LevelCaps | undefined
-  readonly paused?: boolean | undefined
+export type BotChange = {
+  readonly [
+    K in
+      | "displayName"
+      | "replyIn"
+      | "chatMode"
+      | "guestAccess"
+      | "useAccess"
+      | "chatAccess"
+      | "levelCaps"
+      | "paused"
+      | "soul"
+      | "instructions"
+      | "runtimeMode"
+      | "model"
+  ]?: BotRow[K] | undefined
+}
+
+/** Where a Bot moves to, checked. */
+export interface BotMove {
+  readonly connectorId: ConnectorId
+  readonly t3ProjectId: T3ProjectId | null
+  readonly t3ProjectName: string | null
+  /** The new computer lists the Bot's model; if not, the Bot goes back to the default one. */
+  readonly keepModel: boolean
 }
 
 export class BotService extends Context.Service<
@@ -95,11 +111,20 @@ export class BotService extends Context.Service<
     /** Owner of the connector only. The handle must be free among people and Bots. */
     create(me: PersonId, input: NewBot): Effect.Effect<Bot, NotFound | Forbidden | Conflict | Invalid>
     update(me: PersonId, botId: BotId, change: BotChange): Effect.Effect<Bot, NotFound | Forbidden>
+    /** Checks a move (owner only; the entity does it). null: the Bot is already there. */
+    planMove(
+      me: PersonId,
+      botId: BotId,
+      connectorId: ConnectorId,
+      t3ProjectId: T3ProjectId | null,
+    ): Effect.Effect<BotMove | null, NotFound | Forbidden | Invalid>
     remove(me: PersonId, botId: BotId): Effect.Effect<void, NotFound | Forbidden>
     /** The owner, or anyone `chatAccess` lets in with a level of at least `user` (`BotAccess`). */
     openChat(me: PersonId, botId: BotId): Effect.Effect<Conversation, NotFound | Forbidden>
     /** Stores the Bot's status and tells everyone who shares a conversation with it. */
     setStatus(botId: BotId, status: Pick<BotStatus, "state" | "detail">): Effect.Effect<void>
+    /** The Bot changed: everyone who sees it replaces their copy, each with the fields they may see. Answers the owner's. */
+    announce(botId: BotId): Effect.Effect<Bot>
     /** The people who see this Bot: its owner and everyone in a conversation it is in. */
     audience(botId: BotId): Effect.Effect<Array<PersonId>>
     /** Owner only: turns other people started, newest first; `before` is the `startedAt` of the last item of the previous page. */
@@ -126,7 +151,7 @@ export class BotService extends Context.Service<
         const [row] = yield* sql<BotRow>`
           SELECT id, owner_id, handle, display_name, connector_id, t3_project_id, t3_project_name, reply_in,
                  chat_mode, guest_access, use_access, chat_access, level_caps, paused, soul, instructions,
-                 recipe_version, runs_on, runtime_mode, model
+                 recipe_version, runtime_mode, model, gates_follow_mode
           FROM bots JOIN accounts USING (id) WHERE id = ${botId}`
         return row ?? null
       }, Effect.orDie)
@@ -138,12 +163,6 @@ export class BotService extends Context.Service<
         return bot
       })
 
-      const one = (botId: BotId) =>
-        loadBots(sql, [botId]).pipe(
-          Effect.map(([b]) => b!.bot),
-          Effect.orDie,
-        )
-
       const list = Effect.fn("BotService.list")(function* (me: PersonId) {
         const ids = yield* sql<{
           id: string
@@ -151,14 +170,12 @@ export class BotService extends Context.Service<
         return yield* loadBots(
           sql,
           ids.map((r) => r.id),
+          me,
         )
       }, Effect.orDie)
 
       const create = Effect.fn("BotService.create")(function* (me: PersonId, input: NewBot) {
-        // Owner check, and the project's name from T3 itself, live: the client can't invent one.
-        const projects = yield* connectors.projects(me, input.connectorId)
-        const project = projects.find((p) => p.id === input.t3ProjectId)
-        if (!project) return yield* new NotFound({ what: "project", id: input.t3ProjectId })
+        const projectName = yield* connectors.projectName(me, input.connectorId, input.t3ProjectId)
         if (isReservedHandle(input.handle)) return yield* new Conflict({ message: "That handle is taken" })
         const id = newId("b") as BotId
         const t = yield* now
@@ -169,10 +186,10 @@ export class BotService extends Context.Service<
               INSERT INTO accounts (id, kind, handle, display_name) VALUES (${id}, 'bot', ${input.handle}, ${input.displayName})`
               yield* sql`
               INSERT INTO bots (id, owner_id, connector_id, t3_project_id, t3_project_name, reply_in, chat_mode, guest_access,
-                                soul, instructions, recipe_version, runs_on, runtime_mode, model, created_at)
-              VALUES (${id}, ${me}, ${input.connectorId}, ${input.t3ProjectId}, ${project.name}, ${input.replyIn},
+                                soul, instructions, recipe_version, runtime_mode, model, created_at)
+              VALUES (${id}, ${me}, ${input.connectorId}, ${input.t3ProjectId}, ${projectName}, ${input.replyIn},
                       ${input.chatMode ?? "threads"}, ${input.guestAccess ?? "off"}, ${input.soul ?? ""},
-                      ${input.instructions ?? ""}, ${input.soul || input.instructions ? 1 : 0}, ${input.runsOn ?? "owner"},
+                      ${input.instructions ?? ""}, ${input.soul || input.instructions ? 1 : 0},
                       ${input.runtimeMode}, ${input.model === null ? null : JSON.stringify(input.model)}::jsonb, ${t})`
               yield* sql`INSERT INTO bot_status (bot_id, state, detail) VALUES (${id}, 'off', 'off, messages wait')`
             }),
@@ -181,36 +198,56 @@ export class BotService extends Context.Service<
             // A taken handle, even one a racing create or sign-up just took: the accounts unique index decides.
             Effect.catchTag("SqlError", () => Effect.fail(new Conflict({ message: "That handle is taken" }))),
           )
-        return yield* one(id)
+        return yield* announce(id)
       })
 
       const update = Effect.fn("BotService.update")(function* (me: PersonId, botId: BotId, change: BotChange) {
         yield* requireOwner(me, botId)
+        const { soul = null, instructions = null } = change
+        const model = change.model ? JSON.stringify(change.model) : null
+        const levelCaps = change.levelCaps ? JSON.stringify(change.levelCaps) : null
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              yield* sql`UPDATE accounts SET display_name = ${change.displayName} WHERE id = ${botId}`
+              if (change.displayName !== undefined)
+                yield* sql`UPDATE accounts SET display_name = ${change.displayName} WHERE id = ${botId}`
               yield* sql`
-                UPDATE bots SET reply_in = ${change.replyIn}, runtime_mode = ${change.runtimeMode},
+                UPDATE bots SET reply_in = COALESCE(${change.replyIn ?? null}, reply_in),
+                                runtime_mode = COALESCE(${change.runtimeMode ?? null}, runtime_mode),
                                 chat_mode = COALESCE(${change.chatMode ?? null}, chat_mode),
                                 guest_access = COALESCE(${change.guestAccess ?? null}, guest_access),
                                 use_access = COALESCE(${change.useAccess ?? null}, use_access),
                                 chat_access = COALESCE(${change.chatAccess ?? null}, chat_access),
-                                level_caps = COALESCE(${change.levelCaps ? JSON.stringify(change.levelCaps) : null}::jsonb, level_caps),
+                                level_caps = COALESCE(${levelCaps}::jsonb, level_caps),
                                 paused = COALESCE(${change.paused ?? null}, paused),
-                                runs_on = COALESCE(${change.runsOn ?? null}, runs_on),
                                 recipe_version = recipe_version + CASE
-                                  WHEN (${change.soul ?? null}::text IS NOT NULL AND ${change.soul ?? null}::text <> soul)
-                                    OR (${change.instructions ?? null}::text IS NOT NULL AND ${change.instructions ?? null}::text <> instructions)
-                                  THEN 1 ELSE 0 END,
-                                soul = COALESCE(${change.soul ?? null}, soul),
-                                instructions = COALESCE(${change.instructions ?? null}, instructions),
-                                model = ${change.model === null ? null : JSON.stringify(change.model)}::jsonb
+                                  WHEN ${soul}::text <> soul OR ${instructions}::text <> instructions THEN 1 ELSE 0 END,
+                                soul = COALESCE(${soul}, soul),
+                                instructions = COALESCE(${instructions}, instructions),
+                                model = CASE WHEN ${change.model === undefined} THEN model ELSE ${model}::jsonb END
                 WHERE id = ${botId}`
             }),
           )
           .pipe(Effect.orDie)
-        return yield* one(botId)
+        return yield* announce(botId)
+      })
+
+      const planMove = Effect.fn("BotService.planMove")(function* (
+        me: PersonId,
+        botId: BotId,
+        connectorId: ConnectorId,
+        t3ProjectId: T3ProjectId | null,
+      ) {
+        const { model, ...bot } = yield* requireOwner(me, botId)
+        const t3ProjectName = yield* connectors.projectName(me, connectorId, t3ProjectId)
+        if (bot.connectorId === connectorId && bot.t3ProjectId === t3ProjectId) return null
+        const keepModel =
+          model === null ||
+          bot.connectorId === connectorId ||
+          (yield* connectors.models(me, connectorId)).some(
+            ({ selection }) => selection.instanceId === model.instanceId && selection.model === model.model,
+          )
+        return { connectorId, t3ProjectId, t3ProjectName, keepModel }
       })
 
       const audience = Effect.fn("BotService.audience")(function* (botId: BotId) {
@@ -231,6 +268,16 @@ export class BotService extends Context.Service<
           INSERT INTO bot_status (bot_id, state, detail) VALUES (${botId}, ${status.state}, ${status.detail})
           ON CONFLICT (bot_id) DO UPDATE SET state = EXCLUDED.state, detail = EXCLUDED.detail`.pipe(Effect.orDie)
         yield* events.publish(yield* audience(botId), { _tag: "BotStatusChanged", status: { botId, ...status } })
+      })
+
+      const announce = Effect.fn("BotService.announce")(function* (botId: BotId) {
+        const [found] = yield* loadBots(sql, [botId]).pipe(Effect.orDie)
+        const { ownerId } = found!.bot
+        const [mine] = yield* loadBots(sql, [botId], ownerId).pipe(Effect.orDie)
+        yield* events.publish([ownerId], { _tag: "BotStatusChanged", ...mine! })
+        const others = (yield* audience(botId)).filter((p) => p !== ownerId)
+        yield* events.publish(others, { _tag: "BotStatusChanged", ...found! })
+        return mine!.bot
       })
 
       const openChat = Effect.fn("BotService.openChat")(function* (me: PersonId, botId: BotId) {
@@ -257,12 +304,13 @@ export class BotService extends Context.Service<
           roomName: string | null
           groupName: string | null
           ownerIn: boolean
-          runnerPersonId: string | null
+          here: boolean
         }>`
-          SELECT t.id, t.asker_id, a.display_name AS asker_name, t.state, t.t3_thread_id, t.started_at, t.ended_at, t.runner_person_id,
+          SELECT t.id, t.asker_id, a.display_name AS asker_name, t.state, t.t3_thread_id, t.started_at, t.ended_at,
+                 t.connector_id = b.connector_id AS here,
                  c.kind, r.name AS room_name, g.name AS group_name,
                  EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = c.id AND p.member_id = ${me}) AS owner_in
-          FROM bot_turns t JOIN conversations c ON c.id = t.conversation_id
+          FROM bot_turns t JOIN conversations c ON c.id = t.conversation_id JOIN bots b ON b.id = t.bot_id
             LEFT JOIN accounts a ON a.id = t.asker_id
             LEFT JOIN rooms r ON r.conversation_id = c.id
             LEFT JOIN groups g ON g.id = c.group_id
@@ -281,9 +329,9 @@ export class BotService extends Context.Service<
                 : r.groupName
               : "a Chat",
           state: r.state,
-          // A turn on someone else's computer is only a summary: its T3 thread isn't the owner's to open.
-          ranOn: r.runnerPersonId === null ? "owner" : "asker",
-          t3ThreadId: (r.runnerPersonId === null ? r.t3ThreadId : null) as BotActivityItem["t3ThreadId"],
+          ranOn: "owner",
+          // A thread on another computer (from before a move) can't be opened on this one.
+          t3ThreadId: (r.here ? r.t3ThreadId : null) as BotActivityItem["t3ThreadId"],
           startedAt: r.startedAt,
           endedAt: r.endedAt,
         }))
@@ -324,9 +372,11 @@ export class BotService extends Context.Service<
         list,
         create,
         update,
+        planMove,
         remove,
         openChat,
         setStatus,
+        announce,
         audience,
         requireOwner,
         activity,

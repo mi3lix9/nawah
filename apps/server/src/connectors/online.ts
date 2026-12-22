@@ -14,16 +14,12 @@ const tellBots = (connectorId: ConnectorId, up: boolean) =>
     const sql = yield* SqlClient.SqlClient
     const client = yield* Bot.client
     const conversations = yield* ConversationService
-    // The Bots made on this computer, and the Bots people run on it.
-    const rows = yield* sql<{ id: string; own: boolean }>`
-      SELECT id, true AS own FROM bots WHERE connector_id = ${connectorId}
-      UNION SELECT bot_id, false FROM bot_runners WHERE connector_id = ${connectorId}
-        AND bot_id NOT IN (SELECT id FROM bots WHERE connector_id = ${connectorId})`
+    const rows = yield* sql<{ id: string }>`SELECT id FROM bots WHERE connector_id = ${connectorId}`
     yield* Effect.forEach(
       rows,
       (r) =>
         Effect.gen(function* () {
-          if (up && r.own)
+          if (up)
             yield* conversations
               .markAllDelivered(r.id)
               .pipe(Effect.catchCause((cause) => Effect.logError("bot catch-up failed", cause)))

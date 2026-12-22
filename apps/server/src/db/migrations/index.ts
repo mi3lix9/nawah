@@ -38,6 +38,7 @@ import { teamRuns } from "./0038_team_runs.ts"
 import { connections } from "./0039_connections.ts"
 import { automations } from "./0037_automations.ts"
 import { botPlatformFixes } from "./0040_bot_platform_fixes.ts"
+import { botOwnerComputer } from "./0045_bot_owner_computer.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -80,4 +81,5 @@ export const migrations = {
   "0039_connections": connections,
   "0037_automations": automations,
   "0040_bot_platform_fixes": botPlatformFixes,
+  "0045_bot_owner_computer": botOwnerComputer,
 }

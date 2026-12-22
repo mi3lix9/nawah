@@ -1,4 +1,5 @@
 import {
+  CAPABILITY_BOT_RECIPES,
   CAPABILITY_SKILLS,
   Forbidden,
   Invalid,
@@ -61,6 +62,15 @@ export class ConnectorService extends Context.Service<
     projects(me: PersonId, connectorId: ConnectorId): Effect.Effect<Array<T3Project>, NotFound | Forbidden | Invalid>
     /** Owner only; the models that machine's T3 offers, live. */
     models(me: PersonId, connectorId: ConnectorId): Effect.Effect<Array<T3Model>, NotFound | Forbidden | Invalid>
+    /**
+     * The name of the project a Bot is to work in on that computer, live: the client can't invent one. null for the
+     * Bot's own folder, which needs `CAPABILITY_BOT_RECIPES`. Owner only.
+     */
+    projectName(
+      me: PersonId,
+      connectorId: ConnectorId,
+      projectId: T3ProjectId | null,
+    ): Effect.Effect<string | null, NotFound | Forbidden | Invalid>
     /**
      * A project's skills on that computer, live; the caller checks who may ask. Empty when it is offline, doesn't
      * answer, or is too old to list them (no `CAPABILITY_SKILLS`).
@@ -161,18 +171,17 @@ export class ConnectorService extends Context.Service<
 
       /** NotFound if it doesn't exist or was revoked, Forbidden if it is someone else's. */
       const requireOwned = Effect.fnUntraced(function* (me: PersonId, connectorId: ConnectorId) {
-        const [row] = yield* sql<{ ownerId: string; revokedAt: number | null }>`
-          SELECT owner_id, revoked_at FROM connectors WHERE id = ${connectorId}`.pipe(Effect.orDie)
+        const [row] = yield* sql<{ ownerId: string; revokedAt: number | null; capabilities: ReadonlyArray<string> }>`
+          SELECT owner_id, revoked_at, capabilities FROM connectors WHERE id = ${connectorId}`.pipe(Effect.orDie)
         if (!row || row.revokedAt !== null) return yield* new NotFound({ what: "connector", id: connectorId })
         if (row.ownerId !== me) return yield* new Forbidden({ message: "This computer isn't yours" })
+        return row
       })
 
       const revoke = Effect.fn("ConnectorService.revoke")(function* (me: PersonId, connectorId: ConnectorId) {
         yield* requireOwned(me, connectorId)
         const t = yield* now
         yield* sql`UPDATE connectors SET revoked_at = ${t} WHERE id = ${connectorId}`.pipe(Effect.orDie)
-        // Runners on this computer are gone with it; the people who set them up are back to asking the owner's.
-        yield* sql`DELETE FROM bot_runners WHERE connector_id = ${connectorId}`.pipe(Effect.orDie)
         yield* registry.revoke(connectorId)
       })
 
@@ -203,6 +212,22 @@ export class ConnectorService extends Context.Service<
         const result = yield* ask(me, connectorId, "ListModels")
         if (!result.ok) return yield* new Invalid({ message: result.error ?? "T3 couldn't list its models" })
         return [...(result.models ?? [])]
+      })
+
+      const projectName = Effect.fn("ConnectorService.projectName")(function* (
+        me: PersonId,
+        connectorId: ConnectorId,
+        projectId: T3ProjectId | null,
+      ) {
+        if (projectId === null) {
+          const { capabilities } = yield* requireOwned(me, connectorId)
+          if (!capabilities.includes(CAPABILITY_BOT_RECIPES))
+            return yield* new Invalid({ message: "Update nawah-connector on this computer" })
+          return null
+        }
+        const project = (yield* projects(me, connectorId)).find((p) => p.id === projectId)
+        if (!project) return yield* new NotFound({ what: "project", id: projectId })
+        return project.name
       })
 
       const skills = Effect.fn("ConnectorService.skills")(
@@ -263,6 +288,7 @@ export class ConnectorService extends Context.Service<
         revoke,
         projects,
         models,
+        projectName,
         skills,
         authenticate,
         isRevoked,

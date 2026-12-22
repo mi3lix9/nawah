@@ -13,7 +13,6 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { BotService } from "../bots/BotService.ts"
-import { loadBots } from "../bots/rows.ts"
 import { Privacy } from "../permissions/Privacy.ts"
 import { PhotoStore, photoBytes, storedPhoto } from "../groups/PhotoStore.ts"
 import { now } from "../util.ts"
@@ -64,8 +63,7 @@ export class AccountPhotos extends Context.Service<
       const setBot = Effect.fn("AccountPhotos.setBot")(function* (me: PersonId, botId: BotId, photo: Photo | null) {
         yield* bots.requireOwner(me, botId)
         yield* write(botId, photo)
-        const [b] = yield* loadBots(sql, [botId]).pipe(Effect.orDie)
-        return b!.bot
+        return yield* bots.announce(botId)
       })
 
       const photo = Effect.fn("AccountPhotos.photo")(function* (me: PersonId, memberId: MemberId) {
