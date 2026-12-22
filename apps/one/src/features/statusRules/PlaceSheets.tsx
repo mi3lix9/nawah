@@ -1,7 +1,7 @@
 // Settings › Status rules › Places, and a place's editor. The pin (where it is) stays on this phone; the server gets
 // only the name, emoji and radius. Before the first pin, a screen says why location is needed and asks for While
 // using, then for All the time.
-import { PLACE_RADII, type Place, type PlaceDraft } from "@nawah/contracts"
+import { PLACE_RADII, type Place, type PlaceDraft, type PlaceId } from "@nawah/contracts"
 import { One } from "one"
 import { useEffect, useState } from "react"
 import { openSheet, type Sheet } from "../../app/ui.ts"
@@ -12,7 +12,7 @@ import { Segmented } from "../bot/access.tsx"
 import { FolderIcon } from "../folders/parts.tsx"
 import { SettingsGroup, SettingsRow } from "../settings/parts.tsx"
 import { EmojiPicker } from "../status/StatusPicker.tsx"
-import { rulePlaceIds } from "@nawah/client"
+import { fillPlace, rulePlaceIds } from "@nawah/client"
 import { useStatusRulesActions } from "./actions.ts"
 import { canPin, setPin, usePins } from "./pins.ts"
 
@@ -88,9 +88,7 @@ export const EditPlaceSheet = ({ s }: { s: Extract<Sheet, { _tag: "EditPlace" }>
   const pins = usePins()
   const place = store.statusRules.places.find((p) => p.id === s.placeId)
   const [draft, setDraft] = useState<PlaceDraft>(() =>
-    place
-      ? { name: place.name, emoji: place.emoji, radius: place.radius }
-      : { name: s.role ? t(`rules.role.${s.role}`) : "", emoji: s.role ? ROLE_EMOJI[s.role] : "📍", radius: 200 },
+    place ? { name: place.name, emoji: place.emoji, radius: place.radius } : { name: "", emoji: "📍", radius: 200 },
   )
   const saved = place ? pins[place.id] : undefined
   const [fix, setFix] = useState<{ latitude: number; longitude: number; accuracy: number } | null>(null)
@@ -138,8 +136,8 @@ export const EditPlaceSheet = ({ s }: { s: Extract<Sheet, { _tag: "EditPlace" }>
   const done = (id: string | null) =>
     openSheet(
       s.back
-        ? s.back._tag === "StatusPreset" && s.role && id
-          ? { ...s.back, places: { ...s.back.places, [s.role]: id } }
+        ? s.back._tag === "NewStatusRules" && s.slot && id
+          ? { ...s.back, draft: fillPlace(s.back.draft, s.slot, id as PlaceId) }
           : s.back
         : null,
     )
@@ -264,5 +262,3 @@ export const EditPlaceSheet = ({ s }: { s: Extract<Sheet, { _tag: "EditPlace" }>
     </form>
   )
 }
-
-const ROLE_EMOJI = { office: "🏢", home: "🏠", gym: "🏋️", campus: "🎓" } as const

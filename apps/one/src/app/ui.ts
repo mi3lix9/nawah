@@ -12,6 +12,13 @@ import { readPref, writePref } from "../session/storage.ts"
 export type ScopeTab = "general" | "permissions"
 
 /** The open sheet or dialog (web `Sheet`): what it is about. Its form fields are the sheet's own state. */
+/** A new rule set, not saved yet: `rank` places it in my list on Save. */
+export type NewStatusRulesSheet = {
+  readonly _tag: "NewStatusRules"
+  readonly draft: import("@nawah/contracts").StatusRuleGroupDraft
+  readonly rank: import("@nawah/client").PresetRank
+}
+
 export type Sheet =
   | { readonly _tag: "AddMembers"; readonly groupId: string }
   | { readonly _tag: "AddRoom"; readonly groupId: string }
@@ -56,23 +63,29 @@ export type Sheet =
   | { readonly _tag: "ApplyTemplate"; readonly groupId: string; readonly templateId: string }
   | { readonly _tag: "ConfirmRevoke"; readonly connectorId: string; readonly name: string }
   | { readonly _tag: "Status" }
-  /** Status rules (specs/status-rules): the preset gallery; a preset's setup (its choices kept while a place is
-   *  added); a group's rules; a rule's editor (`groupId` null: Make my own, a new group of one; `ruleId` null: a new
-   *  rule in the group); a place's editor (`back`: the sheet to go back to, given the saved place's id). */
+  /** Status rules (specs/status-rules): the template list; a new rule set being made (a template's copy or blank),
+   *  kept here until Save; a saved set's rules; a rule's editor (in a saved set, or in the new set `draft`, which it
+   *  returns to); a place's editor (`back`: the sheet to go back to; `slot`: the new set's rule place it fills). */
   | { readonly _tag: "AddStatusRules" }
-  | {
-      readonly _tag: "StatusPreset"
-      readonly presetId: string
-      readonly workDays?: ReadonlyArray<number>
-      readonly places?: Readonly<Partial<Record<import("@nawah/client").PresetPlaceRole, string>>>
-    }
+  | NewStatusRulesSheet
   | { readonly _tag: "StatusRuleGroup"; readonly groupId: string }
-  | { readonly _tag: "EditStatusRule"; readonly groupId: string | null; readonly ruleId: string | null }
+  | {
+      readonly _tag: "EditStatusRule"
+      readonly groupId: string
+      readonly ruleId: string | null
+      readonly draft?: undefined
+    }
+  | {
+      readonly _tag: "EditStatusRule"
+      readonly groupId: null
+      readonly ruleId: string | null
+      readonly draft: NewStatusRulesSheet
+    }
   | {
       readonly _tag: "EditPlace"
       readonly placeId: string | null
-      readonly role?: import("@nawah/client").PresetPlaceRole
       readonly back?: Sheet
+      readonly slot?: import("@nawah/client").PlaceSlot
     }
   /** A photo, full size; `key` is its `photoKey`. */
   | { readonly _tag: "PhotoView"; readonly key: string; readonly name: string }

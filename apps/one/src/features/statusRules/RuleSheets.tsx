@@ -1,6 +1,6 @@
-// A rule group's sheet (its rules: tap to edit, a switch each, add, delete) and the rule editor: When / Only / Set /
-// Until, as in the owner's mock-up.
-import { groupDraft, newRuleId, rulePlaceIds } from "@nawah/client"
+// A rule set's sheet (its name, one Days row, its rules: tap to edit, a switch each, add, delete) and the rule editor:
+// When / Only / Set / Until, as in the owner's mock-up. The rule editor also edits a new set that isn't saved yet.
+import { groupDraft, newRuleId, rulePlaceIds, sharedDays, withDays } from "@nawah/client"
 import type { Place, PlaceId, ScheduleWindow, StatusRule, StatusRuleGroup } from "@nawah/contracts"
 import { useState } from "react"
 import { openSheet, type Sheet } from "../../app/ui.ts"
@@ -12,7 +12,7 @@ import { SettingsGroup, SettingsRow } from "../settings/parts.tsx"
 import { EmojiPicker } from "../status/StatusPicker.tsx"
 import { useStatusRulesActions } from "./actions.ts"
 import { Block, DateTimeField, DayChips, localDate, SwitchLine, TimeSelect } from "./fields.tsx"
-import { deviceWorkDays } from "./PresetSheets.tsx"
+import { deviceWorkDays } from "./TemplateSheets.tsx"
 import { minutesWords, ruleLine, ruleText } from "./words.ts"
 
 const RULE_EMOJI = ["🏢", "🏠", "☕", "🌙", "🌴", "🎯", "😴", "🏋️", "🚗", "🎓", "👨‍👩‍👧", "🗓️", "🎧", "✈️", "🍽️", "⭐"]
@@ -26,6 +26,7 @@ export const StatusRuleGroupSheet = ({ groupId }: { groupId: string }) => {
   const places = store.statusRules.places
   const activeId = store.statusRules.active?.ruleId
   const renamed = name.trim() !== g.name && name.trim().length > 0
+  const days = sharedDays(g.rules)
   return (
     <div className="flex flex-col gap-5 p-5">
       <div className="flex items-center gap-2">
@@ -50,6 +51,21 @@ export const StatusRuleGroupSheet = ({ groupId }: { groupId: string }) => {
           />
         )}
       </div>
+      {days ? (
+        <Block title={t("rules.days")}>
+          <DayChips
+            label={t("rules.days")}
+            days={days}
+            order={deviceWorkDays()}
+            onChange={(next) =>
+              next.length > 0
+                ? void act.saveGroup(g.id, { ...groupDraft(g), rules: withDays(g.rules, days, next) })
+                : undefined
+            }
+          />
+          <p className="text-xs text-[var(--muted)]">{t("rules.daysHint")}</p>
+        </Block>
+      ) : null}
       <SettingsGroup title={t("rules.groupRules")} hint={t("rules.groupHint")}>
         {g.rules.map((r) => (
           <SettingsRow
@@ -195,12 +211,21 @@ export const EditStatusRuleSheet = ({ s }: { s: Extract<Sheet, { _tag: "EditStat
   const act = useStatusRulesActions()
   const places = store.statusRules.places
   const group: StatusRuleGroup | undefined = store.statusRules.groups.find((g) => g.id === s.groupId)
-  const existing = group?.rules.find((r) => r.id === s.ruleId)
+  const existing = (s.draft ? s.draft.draft.rules : group?.rules)?.find((r) => r.id === s.ruleId)
   const [r, setR] = useState<StatusRule>(() => existing ?? blank())
   const [saving, setSaving] = useState(false)
   const set = (patch: Partial<StatusRule>) => setR((x) => ({ ...x, ...patch }))
   const setSet = (patch: Partial<StatusRule["set"]>) => setR((x) => ({ ...x, set: { ...x.set, ...patch } }))
-  const back = () => openSheet(group ? { _tag: "StatusRuleGroup", groupId: group.id } : { _tag: "AddStatusRules" })
+  const back = () =>
+    openSheet(s.draft ?? (group ? { _tag: "StatusRuleGroup", groupId: group.id } : { _tag: "AddStatusRules" }))
+  /** In a new set: its rules with this one replaced, or added at the end. */
+  const inDraft = (rule: StatusRule | null) => {
+    const d = s.draft!.draft
+    const rest = d.rules.filter((x) => x.id !== s.ruleId)
+    const rules =
+      rule === null ? rest : existing ? d.rules.map((x) => (x.id === rule.id ? rule : x)) : [...d.rules, rule]
+    openSheet({ ...s.draft!, draft: { ...d, rules } })
+  }
   const wrong = problem(r, places)
   const kinds: ReadonlyArray<{ value: WhenKind; label: string }> = [
     { value: "schedule", label: t("rules.when.schedule") },
@@ -219,13 +244,13 @@ export const EditStatusRuleSheet = ({ s }: { s: Extract<Sheet, { _tag: "EditStat
       name: r.name.trim(),
       set: { ...r.set, emoji: r.set.emoji || r.emoji, text: (r.set.text ?? "").trim() || r.name.trim() },
     }
-    const ok = group
-      ? await act.saveRule(group, rule)
-      : await act.addGroup({ name: rule.name, emoji: rule.emoji, presetId: null, enabled: true, rules: [rule] }, 1)
+    if (s.draft) {
+      setSaving(false)
+      return inDraft(rule)
+    }
+    const ok = group ? await act.saveRule(group, rule) : undefined
     setSaving(false)
-    if (!ok) return
-    if (group) back()
-    else openSheet(null)
+    if (ok) back()
   }
   return (
     <form
@@ -383,7 +408,11 @@ export const EditStatusRuleSheet = ({ s }: { s: Extract<Sheet, { _tag: "EditStat
       {usesPlace ? <p className="text-xs text-[var(--muted)]">{t("rules.privacy")}</p> : null}
 
       <div className="flex items-center gap-2">
-        {existing && group ? (
+        {existing && s.draft ? (
+          <Button variant="ghost" className="-ms-2 text-[var(--danger)]" onClick={() => inDraft(null)}>
+            {t("rules.delete")}
+          </Button>
+        ) : existing && group ? (
           <Button
             variant="ghost"
             className="-ms-2 text-[var(--danger)]"

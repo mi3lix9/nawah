@@ -1,6 +1,6 @@
 # Status rules
 
-Status rules set my status for me: **When** something happens → **set** a status → **until** it ends. A person sets them up once, or picks a preset, and their status then follows their day. Hybrid work is the main example (On site at the office, Remote on other work days, a lunch break, Off work in the evening), but the same rules cover sleep, the gym, a commute, family time and classes.
+Status rules set my status for me: **When** something happens → **set** a status → **until** it ends. A person sets them up once, or starts from a template, and their status then follows their day. Hybrid work is the main example (On site at the office, Remote on other work days, a lunch break, Off work in the evening), but the same rules cover sleep, the gym, a commute, family time and classes.
 
 It ships as **one PR** on `feat/status-automations`, in two parts:
 
@@ -72,24 +72,26 @@ Pause freezes my status as it is (it becomes a manual status with no rule behind
 - The state (`StatusRulesState`) is `{ groups, places, pausedUntil, timeZone, active: { groupId, ruleId, since } | null, nextChangeAt, inside }`. The engine is pure and shared: `packages/contracts/src/statusRulesEngine.ts` (`evaluateRules`, `nextRulesChange`, `manualHolds`). Rule ids (`sr_…`) are made by the client and must be unique in my account. It is sent only to me: in `statusRules.get` and in `StatusRulesChanged`, a new LiveEvent sent to my own sessions, so every device of mine stays in sync. `Status` (what others get) does not change.
 - Up to 30 groups, 10 rules per group, and 20 places per person (iOS caps geofences at 20 per app).
 
-### Presets (`packages/client/src/statusPresets.ts`)
+### Templates (`packages/client/src/statusPresets.ts`)
 
-Shared by web and phone. Each preset is a function `(params, text) → StatusRuleGroupDraft`, with a rank that places it in my list (`orderWithNew`): 0 events, 1 work and study, 2 sleep. Work days default from the device region (`Intl.Locale` week info, with a fallback table), and every time is editable before Save.
+Shared by web and phone. A template is a starting point, not a mode: tapping one opens **my own copy** in the new rule set editor (name, one Days row, its rules to change, remove or add), and nothing is saved until Save. A saved set keeps `presetId` only to rank it; it never changes when the template does, and the same template can be used twice. Each template is a function `(params, text) → StatusRuleGroupDraft`, with a rank that places it in my list (`orderWithNew`): 0 events, 1 work and study, 2 sleep. Work days start from the device region (`Intl.Locale` week info, with a fallback table).
 
-| Area | Preset | Rules |
-|---|---|---|
-| Work | **Hybrid work** (first, featured) | ☕ Lunch 12:30–13:30, Away · 🏢 On site while at Office, 07:00–18:00 on work days · 🏠 Working remotely 09:00–17:00 on work days · 🌙 Off work 17:00–09:00, DND · 🌴 Weekend on days off, DND |
-| Work | Office · Remote · Shifts · Focus | subsets of the above; Shifts has its own days and hours; Focus sets DND blocks |
-| Daily life | Sleep · Gym · Commute · Family time | 23:00–07:00 DND · at Gym, DND, at most 3 h · between Home and Office · evenings at Home |
-| Study | Classes | a weekly timetable, optionally at Campus |
+The **Days row** (`sharedDays` / `withDays`) shows the days most of a set's time windows share; changing it moves every window on those days and the days off with them (Sun–Thu → Mon–Fri also turns the Fri–Sat weekend into Sat–Sun). Sets with no time windows (Gym) have no Days row. Saved sets show the same row.
 
-A preset that needs a place I don't have yet asks for it on the phone, or leaves that rule off with "Add Office on your phone" on the web.
+| Template | Rules |
+|---|---|
+| **Hybrid work** (first) | ☕ Lunch 12:30–13:30, Away · 🏢 On site while at Office, 07:00–18:00 on work days · 🏠 Working remotely 09:00–17:00 on work days · 🌙 Off work 17:00–09:00, DND · 🌴 Weekend on days off, DND |
+| Office · Remote · Shifts · Focus | subsets of the above; Shifts has its own days and hours; Focus sets DND blocks |
+| Sleep · Gym · Commute · Family time | 23:00–07:00 DND · at Gym, DND, at most 3 h · between Home and Office · evenings at Home |
+| Classes | a weekly timetable, optionally at Campus |
+
+A template rule whose place I haven't chosen (none of my places is named like it) shows "Choose a place": tapping it picks one of my places in the rule editor, or adds a place on the phone. Rules still without a place are left out on Save.
 
 ### UI (web and phone, one component per `nawah-unified-ui`)
 
 - **Settings → Status section** (under my profile): a "Status rules" row below my custom status and the Online / Do not disturb switch, showing what is active ("🏢 On site · Hybrid work") or "Off".
 - **Status rules page**: a now card (status, since, rule, next change) · Pause (1 hour / Today / Until I resume) · the list of groups with switches, drag to reorder, tap to open · Places · Add rules.
-- **Add rules**: the preset gallery with Work / Daily life / Study tabs, Hybrid work first and large, then "Make my own".
+- **New rule set**: one list, no categories: search, "Start blank", then every template with what it holds. Tapping one opens my copy in the new set editor (Cancel / Save).
 - **Rule editor**: When / Only / Set / Until rows, as in the mock-up.
 - In the status picker, when a rule is active: "Set by Hybrid work. A status you pick now holds until the next rule starts."
 
@@ -114,12 +116,12 @@ A preset that needs a place I don't have yet asks for it on the phone, or leaves
 - **Engine**: midnight-crossing schedules, region work weeks, `only` windows, `between` with its timeout, stale place state, list-order priority, the manual hand-back at the next rule change, pause, DST (daylight saving time) changes in a zone that has them, and `nextChange` for each trigger.
 - **Presence**: a timer fires a schedule edge, a sweeper wakes an entity after restart, `PresenceChanged` only on a real change, and others never receive `active`.
 - **Contract**: `Status` and the `StatusRulesChanged` payload decode without the new keys.
-- **Client**: every preset builds valid groups for both work weeks.
+- **Client**: every template builds valid groups for both work weeks; the Days row moves work days and days off together.
 - **One app**: the geofence task handler with a fake location module; on the emulator, `adb emu geo fix` moves the phone in and out of Office and the status changes within 30 s.
 
 ## Acceptance
 
-- [ ] Hybrid work from the gallery on the phone, with Office pinned: arriving shows 🏢 On site, 12:30 shows ☕ Lunch, 17:00 shows 🌙 Off work and DND, with every device closed for the time steps.
+- [ ] Hybrid work from the templates on the phone, with Office pinned: arriving shows 🏢 On site, 12:30 shows ☕ Lunch, 17:00 shows 🌙 Off work and DND, with every device closed for the time steps.
 - [ ] A manual "🎧 In a meeting" with no clear-after holds until the next rule starts, then the rule takes over.
 - [ ] Another person sees the status with no sign that a rule set it; I see "via Hybrid work".
 - [ ] Pause for 1 hour freezes my status and resumes on time.
