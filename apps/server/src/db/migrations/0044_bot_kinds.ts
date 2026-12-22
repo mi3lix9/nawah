@@ -52,21 +52,41 @@ export const botKinds = Effect.gen(function* () {
   // The digest of the Group's instructions this turn's T3 thread got ('' once they were withdrawn).
   yield* sql`ALTER TABLE bot_turns ADD COLUMN place_instructions text`
 
-  // What a turn's T3 thread holds, for who may go on in it: someone else's payload (the trigger's kind: event, webhook
-  // or connection; also on what followed from it), and the Bot's notes. `quiet` shows only Approval cards in its room;
-  // `approval_id` is the decision a follow-up turn goes on from.
+  // Whose words a turn acts on (bots/threads.ts `Origin`), and whether it used what is the owner's alone: together they
+  // say who may go on in its T3 thread. `quiet` shows only Approval cards in its room; `approval_id` is the decision a
+  // follow-up turn goes on from.
   yield* sql`
-    ALTER TABLE bot_turns ADD COLUMN third_party text, ADD COLUMN saw_notes boolean NOT NULL DEFAULT false,
+    ALTER TABLE bot_turns ADD COLUMN origin text NOT NULL DEFAULT 'person', ADD COLUMN saw_private boolean NOT NULL DEFAULT false,
       ADD COLUMN quiet boolean NOT NULL DEFAULT false, ADD COLUMN approval_id text`
-  yield* sql`ALTER TABLE team_runs ADD COLUMN third_party text`
-  // Only such a wake ran below its owner's level.
+  yield* sql`ALTER TABLE team_runs ADD COLUMN origin text NOT NULL DEFAULT 'person'`
+  // Only a wake with someone else's payload ran below its owner's level. A follow-up after an Approval is a wake without
+  // a run: nothing says what the turn before it was.
   yield* sql`
-    UPDATE bot_turns t SET third_party = COALESCE((
-      SELECT a.when_json ->> '_tag' FROM automation_runs r JOIN automations a ON a.id = r.automation_id
-      WHERE r.id = t.automation_run_id), 'webhook')
-    WHERE t.automation_run_id IS NOT NULL AND t.level <> 'owner'`
-  // Which turns read the notes wasn't kept: every one that could.
+    UPDATE bot_turns t SET origin = CASE
+      WHEN t.asker_id LIKE 'x\\_%' THEN 'outside'
+      WHEN t.automation_run_id IS NULL THEN 'unknown'
+      WHEN t.level = 'owner' THEN 'automation'
+      ELSE COALESCE((SELECT a.when_json ->> '_tag' FROM automation_runs r JOIN automations a ON a.id = r.automation_id
+                     WHERE r.id = t.automation_run_id AND a.when_json ->> '_tag' IN ('event', 'webhook', 'connection')), 'webhook') END
+    WHERE t.asker_id LIKE 'x\\_%' OR t.automation_run_id IS NOT NULL OR EXISTS (
+      SELECT 1 FROM messages m WHERE m.id = t.trigger_message_id AND m.author_id = t.bot_id AND m.ref = 'automation-run')`
+  // A team run any such turn is in may have handed on its words.
   yield* sql`
-    UPDATE bot_turns t SET saw_notes = true FROM bots b
-    WHERE b.id = t.bot_id AND b.notes <> '' AND (t.level = 'owner' OR t.automation_run_id IS NOT NULL)`
+    UPDATE team_runs r SET origin = 'unknown'
+    WHERE EXISTS (SELECT 1 FROM bot_turns t WHERE t.team_run_id = r.id AND t.origin <> 'person')`
+  yield* sql`
+    UPDATE bot_turns t SET origin = 'unknown' FROM team_runs r
+    WHERE r.id = t.team_run_id AND r.origin = 'unknown' AND t.origin = 'person'`
+  // Which turns used the owner's own wasn't kept: every one that could. Wakes had the notes in their prompt.
+  yield* sql`UPDATE bot_turns SET saw_private = true WHERE level = 'owner' OR automation_run_id IS NOT NULL`
+  yield* sql`CREATE INDEX bot_turns_automation_run ON bot_turns (automation_run_id) WHERE automation_run_id IS NOT NULL`
+  // Says from the index alone who may go on in a T3 thread, however long it is.
+  yield* sql`DROP INDEX bot_turns_connector_thread`
+  yield* sql`CREATE INDEX bot_turns_connector_thread ON bot_turns (connector_id, t3_thread_id) INCLUDE (origin, saw_private, moved_away)`
+
+  // A run with someone else's words keeps a scratch of its own; what such an automation has now may be theirs.
+  yield* sql`ALTER TABLE automations ADD COLUMN third_party_scratch text NOT NULL DEFAULT ''`
+  yield* sql`
+    UPDATE automations SET third_party_scratch = scratch, scratch = ''
+    WHERE when_json ->> '_tag' IN ('event', 'webhook', 'connection')`
 })

@@ -60,14 +60,40 @@ it.effect(
                    VALUES ('t_1', 'b_called', 'c_x', 'm_1', true, 'completed', 1, 'k_1')`
         yield* sql`INSERT INTO bot_places (bot_id, group_id, limit_mode) VALUES ('b_group', 'g_1', 'auto')`
 
-        for (const [id, level, run] of [
-          ["t_7", "owner", null],
-          ["t_8", "user", null],
-          ["t_9", "user", "ar_gone"],
+        yield* sql`INSERT INTO messages (id, conversation_id, seq, author_id, kind, body, ref, created_at)
+                   VALUES ('m_after', 'c_mine', 1, 'b_mine', 'system', 'Approval', 'automation-run', 1)`
+        yield* sql`INSERT INTO automations (id, bot_id, name, enabled, when_json, prompt, target_json, time_zone, thread,
+                                            skip_if_nothing_new, created_by, scratch, created_at)
+                   VALUES ('au_1', 'b_mine', 'Hook', true, '{"_tag":"webhook"}', 'x', '{"_tag":"quiet"}', 'UTC', 'continue',
+                           false, 'owner', 'theirs', 1),
+                          ('au_2', 'b_mine', 'Daily', true, '{"_tag":"interval","minutes":60}', 'x', '{"_tag":"quiet"}', 'UTC',
+                           'continue', false, 'owner', 'mine', 1)`
+        for (const id of ["tr_hook", "tr_person"])
+          yield* sql`INSERT INTO team_runs (id, conversation_id, root_message_id, starter_id, starter_level, first_bot_id, state,
+                                            limits, max_steps, started_at)
+                     VALUES (${id}, 'c_mine', 'm_1', 'p_1', 'user', 'b_mine', 'limit', '{}', 12, 1)`
+        for (const [id, level, over] of [
+          ["t_a", "owner", {}],
+          ["t_b", "user", {}],
+          ["t_c", "user", { automation_run_id: "ar_gone", team_run_id: "tr_hook" }],
+          ["t_d", "owner", { automation_run_id: "ar_gone" }],
+          ["t_e", "user", { asker_id: "x_1" }],
+          ["t_f", "owner", { trigger_message_id: "m_after" }],
+          ["t_g", "user", { team_run_id: "tr_hook" }],
+          ["t_h", "user", { team_run_id: "tr_person" }],
         ] as const)
-          yield* sql`INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, level, automation_run_id,
-                                            connector_id, started_at)
-                     VALUES (${id}, 'b_mine', 'c_mine', 'm_1', 'completed', ${level}, ${run}, 'k_1', 1)`
+          yield* sql`INSERT INTO bot_turns ${sql.insert({
+            id,
+            bot_id: "b_mine",
+            conversation_id: "c_mine",
+            trigger_message_id: "m_1",
+            state: "completed",
+            level,
+            asker_id: "p_1",
+            connector_id: "k_1",
+            started_at: 1,
+            ...over,
+          })}`
 
         yield* migrate(url)
 
@@ -89,8 +115,25 @@ it.effect(
 
         // Who may go on in an old T3 thread: closed where it isn't known what the thread holds.
         const turns = yield* sql<{ t: string }>`
-          SELECT concat_ws(' ', id, saw_notes, third_party) AS t FROM bot_turns WHERE id > 't_6' ORDER BY id`
-        expect(turns.map((r) => r.t)).toEqual(["t_7 t", "t_8 f", "t_9 t webhook"])
+          SELECT concat_ws(' ', id, origin, saw_private) AS t FROM bot_turns WHERE id >= 't_a' ORDER BY id`
+        expect(turns.map((r) => r.t)).toEqual([
+          "t_a person t",
+          "t_b person f",
+          "t_c webhook t",
+          "t_d automation t",
+          "t_e outside f",
+          "t_f unknown t",
+          "t_g unknown f",
+          "t_h person f",
+        ])
+        expect(yield* sql`SELECT id, origin FROM team_runs ORDER BY id`).toEqual([
+          { id: "tr_hook", origin: "unknown" },
+          { id: "tr_person", origin: "person" },
+        ])
+        expect(yield* sql`SELECT scratch, third_party_scratch FROM automations ORDER BY id`).toEqual([
+          { scratch: "", thirdPartyScratch: "theirs" },
+          { scratch: "mine", thirdPartyScratch: "" },
+        ])
 
         // The database itself refuses what a kind has no room for.
         for (const bad of [

@@ -12,6 +12,7 @@ const line = (l: Line) => `${oneLine(l.name)}: ${oneLine(l.text)}`
 
 /** Context is history: T3 Code runs every `$skill` in a turn's text, so only the trigger's may call one. */
 const contextLine = (l: Line) => line({ name: l.name, text: quoteSkillMentions(l.text) })
+export const contextBlock = (context: ReadonlyArray<Line>): string => context.map(contextLine).join("\n")
 /** At most this many pins (newest first) go into a turn, each cut to PIN_LINE_CHARS, all within PIN_CHARS. */
 export const PIN_LIMIT = 10
 export const PIN_LINE_CHARS = 300
@@ -35,13 +36,10 @@ export const pinnedBlock = (pins: ReadonlyArray<Line>): string => {
 }
 
 /**
- * The text a turn sends to T3. A bot-chat sends just the message (T3 keeps the history). A room
- * sends what the Bot missed (`name: text` lines), a blank line, then the trigger.
+ * The text a turn sends to T3: what its T3 thread missed (`name: text` lines), a blank line, then the trigger. In a
+ * bot-chat T3 usually has it all, so it's just the message.
  */
 export const buildPrompt = (input: {
-  readonly botChat: boolean
-  /** A new T3 thread continues a conversation another computer's thread had: even a bot-chat sends what came before. */
-  readonly carryContext?: boolean
   readonly context: ReadonlyArray<Line>
   readonly trigger: Line
   /** The flow's shared pins, newest first: standing context sent with every turn. */
@@ -49,11 +47,12 @@ export const buildPrompt = (input: {
   /** Bots it may hand work to here (its roster), with the team rule; none in a bot-chat or as a guest. */
   readonly roster?: ReadonlyArray<RosterEntry>
 }): string => {
-  const body =
-    (input.botChat && input.carryContext !== true) || input.context.length === 0
-      ? line(input.trigger)
-      : `${input.context.map(contextLine).join("\n")}\n\n${line(input.trigger)}`
-  const blocks = [rosterBlock(input.roster ?? []), pinnedBlock(input.pins ?? []), body]
+  const blocks = [
+    rosterBlock(input.roster ?? []),
+    pinnedBlock(input.pins ?? []),
+    contextBlock(input.context),
+    line(input.trigger),
+  ]
   return blocks.filter((b) => b !== "").join("\n\n")
 }
 

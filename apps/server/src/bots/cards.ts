@@ -12,8 +12,8 @@ import { defaultRoom } from "./kinds.ts"
 
 /**
  * Posts the Approval's card. Everyone in the turn's conversation sees that the Bot waits; only the owner gets the
- * details. An owner who isn't in that conversation (a guest call, someone else's Bot Chat, a private room) also gets a
- * card in their Bot Chat, or for a "group" Bot in its default room. false: there is none the owner can answer on.
+ * details. An owner who can't see it there (a guest call, someone else's Bot Chat, a deleted Thread) gets one in their
+ * Bot Chat, or for a "group" Bot in its default room. false: there is none the owner can answer on.
  */
 export const postCards = (
   services: {
@@ -56,7 +56,7 @@ export const postCards = (
       SELECT b.kind, EXISTS (
         SELECT 1 FROM participants p WHERE p.conversation_id = ${conversationId} AND p.member_id = b.owner_id) AS owner
       FROM bots b WHERE b.id = ${botId}`.pipe(Effect.orDie)
-    if (here?.owner) return shown
+    if (shown && here?.owner) return true
     const place =
       here?.kind === "group" ? yield* defaultRoom(sql, botId) : (yield* conversations.openBotChat(at.ownerId, botId)).id
     if (place === null) return false

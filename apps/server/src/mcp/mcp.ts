@@ -28,7 +28,8 @@ import {
   type BotEndpoint,
   type McpTool,
 } from "./tools.ts"
-import { agentTools, callAgentTool, isAgentTool } from "./agentTools.ts"
+import { FACES_OUTSIDE, type Origin } from "../bots/threads.ts"
+import { agentTools, callAgentTool, isAgentTool, sawPrivate } from "./agentTools.ts"
 
 const IN_FLIGHT = ["starting", "running", "awaiting-approval"]
 
@@ -60,8 +61,8 @@ export interface BotThread {
   readonly turnId: TurnId
   readonly level: TurnLevel
   readonly teamRunId: TeamRunId | null
-  /** What woke it carries someone else's words: the trigger's kind (see the Bot entity's `Queued.thirdParty`). */
-  readonly thirdParty: string | null
+  /** Whose words the turn acts on. */
+  readonly origin: Origin
   /** Set when an automation woke the Bot for this turn (owner level, unless its payload came from someone else). */
   readonly automationRunId?: string | null
   /**
@@ -77,8 +78,9 @@ export interface BotThread {
  * act as a Bot for a turn that runs elsewhere. null when the thread is
  * not a Nawah Bot's (any other T3 thread on the machine).
  *
- * A T3 thread serves one Nawah thread (or a bot-chat's main flow), but a new turn there records the
- * T3 thread only once its start result arrives: the current turn is the latest of that Nawah thread.
+ * The current turn is the latest of that T3 thread. One that goes on in a T3 thread is recorded there before the
+ * computer is told; one with a new thread, once its start result arrives. A Nawah thread may have several T3 threads
+ * (bots/threads.ts), so another one's turn is never answered for.
  */
 export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
   connectorId: ConnectorId,
@@ -102,29 +104,21 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     teamRunId: string | null
     automationRunId: string | null
     triggerMessageAuthorId: string | null
-    thirdParty: string | null
+    origin: Origin
     keepsNotes: boolean
   }>`
-    WITH known AS (
-      SELECT t.bot_id, t.conversation_id, t.thread_root_id
-      FROM bot_turns t
-      WHERE t.t3_thread_id = ${t3ThreadId} AND t.connector_id = ${connectorId}
-      ORDER BY t.started_at DESC LIMIT 1)
     SELECT t.bot_id, a.handle, a.display_name, b.owner_id, t.conversation_id, c.group_id, t.thread_root_id,
            t.trigger_message_id, COALESCE(t.asker_id, m.author_id) AS trigger_author_id, t.state,
            t.id AS turn_id, t.level, t.team_run_id, t.automation_run_id, m.author_id AS trigger_message_author_id,
-           t.third_party,
+           t.origin,
            NOT t.guest AND (c.kind = 'bot-chat' OR EXISTS (
              SELECT 1 FROM group_members gm WHERE gm.group_id = c.group_id AND gm.member_id = b.id)) AS keeps_notes,
            CASE WHEN t.level = 'owner' THEN NULL ELSE b.level_caps -> t.level -> 'tools' END AS tool_groups
-    FROM known k
-    JOIN bot_turns t ON t.bot_id = k.bot_id AND t.conversation_id = k.conversation_id
-                    AND t.thread_root_id IS NOT DISTINCT FROM k.thread_root_id
-                    AND t.connector_id = ${connectorId}
-                    AND (t.t3_thread_id = ${t3ThreadId} OR t.t3_thread_id IS NULL)
+    FROM bot_turns t
     JOIN bots b ON b.id = t.bot_id JOIN accounts a ON a.id = b.id
     JOIN conversations c ON c.id = t.conversation_id
     LEFT JOIN messages m ON m.id = t.trigger_message_id
+    WHERE t.t3_thread_id = ${t3ThreadId} AND t.connector_id = ${connectorId}
     ORDER BY (t.state IN ('starting', 'running', 'awaiting-approval')) DESC, t.started_at DESC LIMIT 1`.pipe(
     Effect.orDie,
   )
@@ -149,12 +143,9 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     turnId: row.turnId as TurnId,
     level: row.level,
     teamRunId: row.teamRunId as TeamRunId | null,
-    thirdParty: row.thirdParty,
+    origin: row.origin,
     automationRunId: row.automationRunId,
-    outside:
-      isOutsideMember(row.triggerAuthorId ?? "") ||
-      isOutsideMember(row.triggerMessageAuthorId ?? "") ||
-      row.thirdParty === "connection",
+    outside: FACES_OUTSIDE.includes(row.origin) || isOutsideMember(row.triggerMessageAuthorId ?? ""),
   } satisfies BotThread
 })
 
@@ -547,6 +538,12 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
       if (hidden !== null) return reply(req.id, text(hidden, true))
       const refused = yield* refuse(thread, name, req.params?.arguments)
       if (refused !== null) return reply(req.id, text(refused, true))
+      // What the owner alone may reach stays out of anyone else's turns in this T3 thread.
+      if (thread.ownerAsked) {
+        const below = { ...thread, ownerAsked: false }
+        if (name === "home_list" || (yield* refuse(below, name, req.params?.arguments)) !== null)
+          yield* sawPrivate(thread)
+      }
       const outcome = yield* callBotTool(thread.botId, name, req.params?.arguments)
       if (!outcome.ok) return reply(req.id, text(outcome.error, true))
       // An internal note read as the root of a Thread would be refused above; the rest are filtered out here.
