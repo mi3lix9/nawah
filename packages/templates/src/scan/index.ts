@@ -1,6 +1,7 @@
 import type { BotTemplatePackage, TemplateFinding, TemplateFindingRule } from "@nawah/contracts"
 import { TEMPLATE_MANIFEST_FILE } from "@nawah/contracts"
 import { error, sortFindings, warning } from "../findings.ts"
+import { readSkillHead } from "../skillFile.ts"
 import { fieldName } from "../text.ts"
 import { writeTextFiles } from "../write.ts"
 import { isScriptFile, pipesDownloadToShell, runsOnLoad } from "./commands.ts"
@@ -11,24 +12,15 @@ import { findSecrets } from "./secrets.ts"
 /** Findings of one rule in one file, after which the rest are left out: the first ones say enough. */
 const MAX_PER_RULE = 5
 /** Frontmatter keys that let a skill use tools without asking, or run commands around them. */
-const PERMISSION_KEYS = new Set(["allowed-tools", "allowedtools", "hooks", "permissionmode", "permission-mode"])
+const PERMISSION_KEYS = new Set(["allowedtools", "tools", "hooks", "permissionmode", "permissions"])
 
-/** The top-level keys between the `---` lines a SKILL.md starts with, with their line. */
-const frontmatter = (lines: ReadonlyArray<string>): ReadonlyMap<string, number> => {
-  const keys = new Map<string, number>()
-  if (lines[0]?.trimEnd() !== "---") return keys
-  for (let i = 1; i < lines.length && lines[i]!.trimEnd() !== "---"; i++) {
-    const colon = lines[i]!.slice(0, 60).indexOf(":")
-    const key = lines[i]!.slice(0, Math.max(0, colon))
-    if (key !== "" && key.trimStart() === key) keys.set(key.trimEnd().replaceAll(/["']/g, "").toLowerCase(), i + 1)
-  }
-  return keys
-}
-
-/** Looks through text for what `scanFile` and a manifest's strings have in common. */
-const scanText = (text: string, where: (line: number) => { file: string; line: number | null; field?: string }) => {
+/** Looks through text for what `scanFile` and a manifest's strings have in common. `counts`: found in the file so far. */
+const scanText = (
+  text: string,
+  where: (line: number) => { file: string; line: number | null; field?: string },
+  counts = new Map<TemplateFindingRule, number>(),
+) => {
   const findings: Array<TemplateFinding> = []
-  const counts = new Map<TemplateFindingRule, number>()
   const add = (level: typeof error, rule: TemplateFindingRule, message: string, line: number) => {
     const count = (counts.get(rule) ?? 0) + 1
     counts.set(rule, count)
@@ -70,24 +62,39 @@ export const scanFile = (file: string, text: string): ReadonlyArray<TemplateFind
   if (findSecrets(file).length > 0) findings.push(error("secret", "The file's name looks like a secret.", { file }))
   if (isScriptFile(file, text)) findings.push(warning("script", "Contains code the Bot could run.", { file }))
   if (file === "SKILL.md" || file.endsWith("/SKILL.md")) {
-    const keys = frontmatter(text.split("\n"))
-    if (!keys.has("description"))
+    const { fields, lines } = readSkillHead(text)
+    if (fields === null)
+      findings.push(
+        warning("skill-permissions", "What is between the --- lines at the top can't be read, so it is left out.", {
+          file,
+          line: 1,
+        }),
+      )
+    if (typeof fields?.["description"] !== "string")
       findings.push(
         warning("skill-description", "Has no description at the top, so the Bot can't tell when to use the skill.", {
           file,
         }),
       )
-    for (const [key, line] of keys)
-      if (PERMISSION_KEYS.has(key))
-        findings.push(warning("skill-permissions", `Asks to use tools without approval ("${key}").`, { file, line }))
+    for (const key of Object.keys(fields ?? {}).filter((key) =>
+      PERMISSION_KEYS.has(key.toLowerCase().replaceAll(/[^a-z]/g, "")),
+    )) {
+      const line = lines.findIndex((other) => other.includes(key))
+      const message = `Asks to use tools without approval ("${key}"). Nawah leaves that out.`
+      findings.push(warning("skill-permissions", message, { file, line: Math.max(0, line) + 2 }))
+    }
   }
   return findings
 }
 
-/** The strings in parsed JSON with where they are. Goes `maxDepth` deep; answers null for anything deeper. */
+const MAX_JSON_DEPTH = 12
+/** A template of the most files, skills and automations has fewer. */
+const MAX_JSON_VALUES = 5000
+const MAX_JSON_KEY = 200
+
+/** The strings in parsed JSON with where they are, or null when it is larger than any template: it isn't read then. */
 export const jsonStrings = (
   value: unknown,
-  maxDepth = 12,
 ): ReadonlyArray<{ path: ReadonlyArray<string | number>; text: string }> | null => {
   const out: Array<{ path: ReadonlyArray<string | number>; text: string }> = []
   const queue: Array<{ path: ReadonlyArray<string | number>; value: unknown }> = [{ path: [], value }]
@@ -95,9 +102,10 @@ export const jsonStrings = (
     const next = queue[i]!
     if (typeof next.value === "string") out.push({ path: next.path, text: next.value })
     if (typeof next.value !== "object" || next.value === null) continue
-    if (next.path.length >= maxDepth) return null
+    if (next.path.length >= MAX_JSON_DEPTH) return null
     for (const [key, child] of Object.entries(next.value)) {
       const step = Array.isArray(next.value) ? Number(key) : key
+      if (queue.length >= MAX_JSON_VALUES || key.length > MAX_JSON_KEY) return null
       if (typeof step === "string") out.push({ path: next.path, text: step })
       queue.push({ path: [...next.path, step], value: child })
     }
@@ -106,10 +114,12 @@ export const jsonStrings = (
 }
 
 /** Looks through the values of nawah-bot.json after parsing, so an escape such as `\u202e` can't hide one. */
-export const scanManifest = (value: unknown): ReadonlyArray<TemplateFinding> =>
-  (jsonStrings(value) ?? []).flatMap(({ path, text }) =>
-    scanText(text, () => ({ file: TEMPLATE_MANIFEST_FILE, line: null, field: fieldName(path) })),
+export const scanManifest = (value: unknown): ReadonlyArray<TemplateFinding> => {
+  const counts = new Map<TemplateFindingRule, number>()
+  return (jsonStrings(value) ?? []).flatMap(({ path, text }) =>
+    scanText(text, () => ({ file: TEMPLATE_MANIFEST_FILE, line: null, field: fieldName(path) }), counts),
   )
+}
 
 /** Looks through a whole package, naming files as `writePackage` writes them. */
 export const scanPackage = (pkg: BotTemplatePackage): ReadonlyArray<TemplateFinding> =>

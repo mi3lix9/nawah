@@ -56,13 +56,13 @@ export const loadGallery = Effect.fn("loadGallery")(function* (out: string) {
     if (pkg !== null) packages.set(digest, pkg)
   }
   // Read again what was checked by older rules, or whose package or rejection isn't there any more.
-  const broken = new Set(templates.filter((t) => !packages.has(t.digest)).map((t) => t.repository))
+  const broken = new Set(templates.filter((t) => !packages.has(t.digest)).map((t) => t.repositoryId))
   const current = state.scan === SCAN_VERSION && rejected !== null && decoded.skipped === 0
   return {
     templates,
     rejected: rejected?.templates ?? [],
     repositories: state.repositories.map((repository) =>
-      current && !broken.has(repository.repository) ? repository : { ...repository, pushedAt: null, commit: "" },
+      current && !broken.has(repository.id) ? repository : { ...repository, nextAt: 0 },
     ),
     packages,
   } satisfies Gallery

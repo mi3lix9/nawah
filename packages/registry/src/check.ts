@@ -2,13 +2,16 @@ import type { TemplateFinding } from "@nawah/contracts"
 import { Console, Effect, FileSystem, Path } from "effect"
 import { listFolder } from "./folder.ts"
 import { readTemplate, templateFolders } from "./readTemplate.ts"
+import { directScan } from "./Scanner.ts"
 
 /** Reads one template from a folder on this computer, as the gallery reads it from GitHub. */
-export const readFolder = Effect.fn("readFolder")(function* (folder: string) {
+export const readFolder = Effect.fn("readFolder")(function* (folder: string, options: { readonly own: boolean }) {
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const entries = yield* listFolder(folder)
   return yield* readTemplate({
+    ...options,
+    scan: directScan,
     list: () => Effect.succeed(entries),
     read: (file) => fs.readFile(path.join(folder, file)),
   })
@@ -33,7 +36,7 @@ export const checkFolder = Effect.fn("checkFolder")(function* (root: string) {
   }
   let ok = true
   for (const folder of folders) {
-    const checked = yield* readFolder(path.join(root, folder))
+    const checked = yield* readFolder(path.join(root, folder), { own: false })
     const findings = checked.package === null ? checked.findings : checked.warnings
     const verdict = checked.package === null ? "✗ won't be listed" : `✓ ${checked.package.name}`
     yield* Console.log(plain(`${folder === "" ? "." : folder}  ${verdict}`))

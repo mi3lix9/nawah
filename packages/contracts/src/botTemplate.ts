@@ -24,10 +24,15 @@ export const MAX_TEMPLATE_CONNECT = 20
 
 // ---- paths -------------------------------------------------------------------------------------------------
 
-/** Control characters, zero-width characters and direction marks: a path that has one doesn't read as what it is. */
-// oxlint-disable-next-line no-control-regex
-const UNREADABLE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/
-const WINDOWS_DEVICE = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i
+/** What a file or folder name is made of. No symbols, and nothing invisible (some of it counts as a mark). */
+const NAME = /^[\p{L}\p{M}\p{Nd} ._\-+()@,]+$/u
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/u
+/** Names Windows keeps for devices, whatever comes after a dot. */
+const DEVICE = /^(con|prn|aux|nul|conin|conout|com\d|lpt\d) *(\.|$)/i
+const MAX_NAME_BYTES = 255
+
+/** Two names with the same key can be one file on some computer, however they are written. */
+const nameKey = (name: string): string => name.normalize("NFKC").toUpperCase().toLowerCase().normalize("NFKC")
 
 /**
  * Why a path isn't allowed in a template, or null when it is. A path is relative with `/` between its parts, and must
@@ -36,25 +41,82 @@ const WINDOWS_DEVICE = /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i
 export const templatePathProblem = (path: string): string | null => {
   if (path === "") return "is empty"
   if (path.length > 200) return "is longer than 200 characters"
-  if (UNREADABLE.test(path)) return "has a control or hidden character"
-  if (path.includes("\\")) return "has a backslash"
   if (path.startsWith("/")) return "is absolute"
-  if (/^[A-Za-z]:/.test(path)) return "starts with a drive letter"
   for (const part of path.split("/")) {
     if (part === "") return "has an empty part"
     if (part === "." || part === "..") return `has a "${part}" part`
-    if (/[<>:"|?*]/.test(part) || part.endsWith(".") || part.endsWith(" ") || WINDOWS_DEVICE.test(part))
-      return "isn't a valid name on every computer"
+    if (!NAME.test(part) || INVISIBLE.test(part))
+      return "may only have letters, digits, spaces and . _ - + ( ) @ , in its names"
+    if (part !== part.normalize("NFC")) return "has a letter written in an unusual way (it isn't in Unicode's NFC form)"
+    if (/^ |[ .]$/.test(part) || DEVICE.test(part)) return "isn't a valid name on every computer"
+    if (new TextEncoder().encode(part).length > MAX_NAME_BYTES) return "has a name that is too long for some computers"
   }
   return null
 }
 
-export const TemplatePath = Schema.String.check(
-  Schema.makeFilter((path: string) => {
-    const problem = templatePathProblem(path)
-    return problem === null ? undefined : `The path ${problem}`
-  }),
-)
+/** Files and folders that set up an agent, whoever reads the folder they are in. */
+const AGENT_CONFIG = new Set([
+  "claude.md",
+  "claude.local.md",
+  "agent.md",
+  "agents.md",
+  "agents.override.md",
+  "gemini.md",
+  "qwen.md",
+  "copilot-instructions.md",
+  "mcp.json",
+  "settings.json",
+  "settings.local.json",
+  "managed-settings.json",
+  "hooks.json",
+  "hooks",
+  "plugin.json",
+  "marketplace.json",
+  "opencode.json",
+  "opencode.jsonc",
+  "config.toml",
+])
+
+/** The same for a file in a skill's folder, which also may not set up the agent that reads it. */
+export const templateSkillPathProblem = (path: string): string | null => {
+  const problem = templatePathProblem(path)
+  if (problem !== null) return problem
+  if (path === "SKILL.md") return null
+  for (const part of path.split("/")) {
+    if (part.startsWith(".")) return "has a hidden part"
+    const key = nameKey(part)
+    if (AGENT_CONFIG.has(key)) return "is the name of a file or folder that changes an agent's settings"
+    if (key === "skill.md") return "names a second SKILL.md"
+  }
+  return null
+}
+
+/** The first path that can't be next to the others: on some computer it is the same file, or a file and a folder. */
+export const templatePathCollision = (paths: ReadonlyArray<string>): string | null => {
+  const taken = new Map<string, string>()
+  for (const path of paths) {
+    const parts = path.split("/")
+    for (let n = 1; n <= parts.length; n++) {
+      const file = n === parts.length
+      const key = nameKey(parts.slice(0, n).join("/"))
+      const name = `${file ? "file" : "folder"} ${parts.slice(0, n).join("/")}`
+      const other = taken.get(key)
+      if (other !== undefined && (file || other !== name)) return path
+      taken.set(key, name)
+    }
+  }
+  return null
+}
+
+const pathCheck = (problemOf: (path: string) => string | null) =>
+  Schema.String.check(
+    Schema.makeFilter((path: string) => {
+      const problem = problemOf(path)
+      return problem === null ? undefined : `The path ${problem}`
+    }),
+  )
+
+export const TemplatePath = pathCheck(templatePathProblem)
 
 // ---- shared parts ------------------------------------------------------------------------------------------
 
@@ -106,7 +168,7 @@ export type TemplateConnect = typeof TemplateConnect.Type
 /** A skill's name is its folder's name: lower-case letters, digits and dashes. */
 export const TemplateSkillName = Schema.String.check(
   Schema.isMaxLength(64),
-  Schema.isPattern(/^[a-z0-9]+(-[a-z0-9]+)*$/),
+  Schema.isPattern(/^(?!(con|prn|aux|nul|com\d|lpt\d)$)[a-z0-9]+(-[a-z0-9]+)*$/),
 )
 
 /** An SPDX name such as `MIT` or `Apache-2.0`. */
@@ -144,14 +206,20 @@ export type BotTemplateManifest = typeof BotTemplateManifest.Type
 
 export const TemplateSkillFile = Schema.Struct({
   /** Inside the skill's folder, e.g. `SKILL.md` or `references/labels.md`. */
-  path: TemplatePath,
+  path: pathCheck(templateSkillPathProblem),
   text: Schema.String.check(Schema.isMaxLength(MAX_TEMPLATE_FILE_BYTES)),
 })
 export type TemplateSkillFile = typeof TemplateSkillFile.Type
 
 export const TemplateSkill = Schema.Struct({
   name: TemplateSkillName,
-  files: Schema.Array(TemplateSkillFile).check(Schema.isMinLength(1), Schema.isMaxLength(MAX_TEMPLATE_FILES)),
+  files: Schema.Array(TemplateSkillFile).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_TEMPLATE_FILES),
+    Schema.makeFilter((files: ReadonlyArray<{ readonly path: string }>) =>
+      templatePathCollision(files.map((file) => file.path)) === null ? undefined : "Two files have the same name",
+    ),
+  ),
 })
 export type TemplateSkill = typeof TemplateSkill.Type
 
@@ -199,6 +267,7 @@ export const TEMPLATE_FINDING_RULES = [
   "too-many",
   "license",
   "secret",
+  "reserved-name",
   // Warnings: the reader should look.
   "unknown-field",
   "category",
@@ -246,6 +315,9 @@ export type TemplateSource = typeof TemplateSource.Type
 
 export const TemplateIndexEntry = Schema.Struct({
   repository: GithubRepository,
+  /** GitHub's own numbers, which stay the same when a repository or its owner takes a new name. Null for seeds. */
+  repositoryId: Schema.NullOr(Schema.Int),
+  ownerId: Schema.NullOr(Schema.Int),
   /** The template's folder in the repository; "" for its root. */
   path: Schema.String,
   commit: GithubCommit,
@@ -267,13 +339,33 @@ export const TemplateIndexEntry = Schema.Struct({
 })
 export type TemplateIndexEntry = typeof TemplateIndexEntry.Type
 
-/** What was taken down. Repositories and owners compare without regard to case. */
+/** Copy `id` from an entry's `repositoryId` or `ownerId`: a name alone is escaped by renaming. */
+const Blocked = Schema.Struct({ id: Schema.NullOr(Schema.Int), name: Schema.String })
+
+/** What was taken down. Something is blocked when its id or its name matches; `templateBlock` decides. */
 export const TemplateBlocklist = Schema.Struct({
-  repositories: Schema.Array(Schema.String),
-  owners: Schema.Array(Schema.String),
+  repositories: Schema.Array(Blocked),
+  owners: Schema.Array(Blocked),
   digests: Schema.Array(Schema.String),
 })
 export type TemplateBlocklist = typeof TemplateBlocklist.Type
+
+/** Why the blocklist takes something out, or null. Leave out `digest` to ask about a whole repository. */
+export const templateBlock = (
+  blocklist: TemplateBlocklist,
+  template: {
+    readonly repository: string
+    readonly repositoryId: number | null
+    readonly ownerId: number | null
+    readonly digest?: string
+  },
+): "owner" | "repository" | "digest" | null => {
+  const matches = (list: TemplateBlocklist["owners"], id: number | null, name: string) =>
+    list.some((entry) => (id !== null && entry.id === id) || entry.name.toLowerCase() === name.toLowerCase())
+  if (matches(blocklist.owners, template.ownerId, template.repository.split("/", 1)[0]!)) return "owner"
+  if (matches(blocklist.repositories, template.repositoryId, template.repository)) return "repository"
+  return template.digest !== undefined && blocklist.digests.includes(template.digest) ? "digest" : null
+}
 
 /** `v1/index.json`. Read it with `decodeTemplateIndex`, not with this schema: one bad entry must not lose the rest. */
 export const TemplateIndex = Schema.Struct({
@@ -288,9 +380,11 @@ export type TemplateIndex = typeof TemplateIndex.Type
 /** A repository or a template that isn't listed, with the reason, in `v1/rejected.json`. */
 export const RejectedTemplate = Schema.Struct({
   repository: GithubRepository,
+  repositoryId: Schema.NullOr(Schema.Int),
   /** null: the whole repository. */
   path: Schema.NullOr(Schema.String),
-  commit: GithubCommit,
+  /** null: it has no commit, or none could be read. */
+  commit: Schema.NullOr(GithubCommit),
   reason: Schema.String,
   findings: Schema.Array(TemplateFinding),
 })

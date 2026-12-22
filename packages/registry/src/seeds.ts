@@ -26,7 +26,7 @@ export const loadSeeds = Effect.fn("loadSeeds")(function* (options: {
   const path = yield* Path.Path
 
   const read = Effect.fnUntraced(function* (folder: string) {
-    const checked = yield* readFolder(path.join(options.folder, folder))
+    const checked = yield* readFolder(path.join(options.folder, folder), { own: true })
     if (checked.package !== null) return checked
     // Ours to fix, so the job stops and says which.
     return yield* new SeedError({ message: `seed/${folder} has errors: ${checked.findings[0]?.message}` })
@@ -43,6 +43,8 @@ export const loadSeeds = Effect.fn("loadSeeds")(function* (options: {
       repository: options.ownRepository,
       path: place,
       commit: before?.commit ?? options.commit,
+      repositoryId: null,
+      ownerId: null,
       stars: null,
       updatedAt: before?.updatedAt ?? options.now,
       source: "nawah",
@@ -61,6 +63,8 @@ export const loadSeeds = Effect.fn("loadSeeds")(function* (options: {
       repository: source.repository,
       path: original,
       commit: source.commit,
+      repositoryId: null,
+      ownerId: null,
       stars: null,
       updatedAt: Date.parse(source.updatedAt),
       source: "catalogue",

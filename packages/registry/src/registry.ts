@@ -2,6 +2,7 @@ import {
   type BotTemplateManifest,
   type BotTemplatePackage,
   type RejectedTemplate,
+  templateBlock,
   type TemplateBlocklist,
   type TemplateFinding,
   type TemplateIndexEntry,
@@ -9,10 +10,12 @@ import {
   templatePathProblem,
   type TemplateSource,
 } from "@nawah/contracts"
-import type { TemplateEntry } from "@nawah/templates"
+import { findSecrets, type TemplateEntry } from "@nawah/templates"
 import { Cause, Clock, Duration, Effect, Schema } from "effect"
-import { GitHub, GitHubError, type Listing, type Repository } from "./GitHub.ts"
+import { capRejected, type Listed, withinCaps } from "./caps.ts"
+import { GitHub, GitHubError, type Listing, type Repository, RequestBudget } from "./GitHub.ts"
 import { readTemplate, templateFolders } from "./readTemplate.ts"
+import { Scanner } from "./Scanner.ts"
 
 export const TOPIC = "nawah-bot"
 /** Raise it when the checks change, so that every repository is read again. */
@@ -21,18 +24,38 @@ export const SCAN_VERSION = 1
 const MAX_PER_REPOSITORY = 50
 /** In a repository so large that GitHub doesn't list it whole, each template costs many requests. */
 const MAX_PER_HUGE_REPOSITORY = 5
-const MAX_FINDINGS = 20
+/** Repositories of one owner read in one run, so that no one can take up all of it. */
+const MAX_READ_PER_OWNER = 10
+const MAX_FINDINGS = 10
+/** Requests one repository may cost. An ordinary one takes two, and one for each file. */
+const requestBudget = () => ({ api: 40, files: 500 })
 const REPOSITORY_TIMEOUT = Duration.minutes(3)
 /** No repository is started after this, so there is time to publish before the workflow is stopped. */
 const TIME_BUDGET = Duration.minutes(18)
 
-/** What the job remembers about a repository to skip it while nothing was pushed. */
+const HOUR = Duration.toMillis(Duration.hours(1))
+const DAY = 24 * HOUR
+const WEEK = 7 * DAY
+/** After the first failure two hours, then twice as long each time, up to a week. */
+const backoff = (failures: number) => Math.min(HOUR * 2 ** failures, WEEK)
+
+/** What the job remembers about a repository, so as not to read it while nothing was pushed. */
 export const RepositoryState = Schema.Struct({
   id: Schema.Int,
+  ownerId: Schema.Int,
   repository: Schema.String,
   pushedAt: Schema.NullOr(Schema.String),
   defaultBranch: Schema.String,
-  commit: Schema.String,
+  /** null: it has none, or was never read. */
+  commit: Schema.NullOr(Schema.String),
+  /** When reading it was last tried. */
+  readAt: Schema.Int,
+  /** How often in a row that failed. */
+  failures: Schema.Int,
+  /** When to read it again although nothing was pushed: after a failure, or when something of it was left out. */
+  nextAt: Schema.NullOr(Schema.Int),
+  /** When it was last asked for by name because the search left it out. */
+  lookedUpAt: Schema.NullOr(Schema.Int),
 })
 export type RepositoryState = typeof RepositoryState.Type
 
@@ -47,13 +70,11 @@ export interface Gallery {
 export const emptyGallery: Gallery = { templates: [], rejected: [], repositories: [], packages: new Map() }
 
 interface Result {
-  readonly templates: ReadonlyArray<{ readonly entry: TemplateIndexEntry; readonly package: BotTemplatePackage }>
+  readonly templates: ReadonlyArray<Listed>
   readonly rejected: ReadonlyArray<RejectedTemplate>
   readonly state: RepositoryState | null
 }
 const nothing: Result = { templates: [], rejected: [], state: null }
-
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 
 /** The folder's page on GitHub. */
 export const folderUrl = (repository: string, commit: string, path: string): string => {
@@ -64,6 +85,8 @@ export const folderUrl = (repository: string, commit: string, path: string): str
 /** Its keys are in the schema's order, as they are after reading an index: the same entry is the same text. */
 export const indexEntry = (template: {
   readonly repository: string
+  readonly repositoryId: number | null
+  readonly ownerId: number | null
   readonly path: string
   readonly commit: string
   readonly digest: string
@@ -74,6 +97,8 @@ export const indexEntry = (template: {
   readonly source: TemplateSource
 }): TemplateIndexEntry => ({
   repository: template.repository,
+  repositoryId: template.repositoryId,
+  ownerId: template.ownerId,
   path: template.path,
   commit: template.commit,
   url: folderUrl(template.repository, template.commit, template.path),
@@ -89,14 +114,16 @@ export const indexEntry = (template: {
   source: template.source,
 })
 
-/** Why the blocklist takes something out, or null. */
-const blocked = (blocklist: TemplateBlocklist, repository: string, digest: string | null): string | null => {
-  const owner = repository.split("/", 1)[0]!
-  if (blocklist.owners.some((name) => same(name, owner))) return "Its owner is on the blocklist."
-  if (blocklist.repositories.some((name) => same(name, repository))) return "The repository is on the blocklist."
-  if (digest !== null && blocklist.digests.includes(digest)) return "This version is on the blocklist."
-  return null
+const BLOCKED = {
+  owner: "Its owner is on the blocklist.",
+  repository: "The repository is on the blocklist.",
+  digest: "This version is on the blocklist.",
 }
+const UNREADABLE = "It couldn't be read. It will be tried again."
+
+/** A few stars more or less aren't news: otherwise every hour would change the index. */
+const starsNow = (before: number | null, now: number) =>
+  before !== null && Math.abs(now - before) < Math.max(1, before / 20) ? before : now
 
 /** The folders a manifest needs listed when the whole repository can't be: its files' folders and its skills. */
 const neededFolders = (manifest: BotTemplateManifest) => {
@@ -122,15 +149,20 @@ const inside = (folder: string, entries: ReadonlyArray<TemplateEntry>): Readonly
 const readRepository = Effect.fnUntraced(function* (
   repository: Repository,
   commit: string,
-  previous: ReadonlyArray<TemplateIndexEntry>,
+  /** What is listed of it now. */
+  previous: ReadonlyArray<Listed>,
 ) {
   const github = yield* GitHub
+  const scan = yield* (yield* Scanner).open
   const name = repository.full_name
   const now = yield* Clock.currentTimeMillis
   const pushedAt = Date.parse(repository.pushed_at ?? "")
   const rejected: Array<RejectedTemplate> = []
-  const reject = (path: string | null, reason: string, findings: ReadonlyArray<TemplateFinding> = []) =>
-    void rejected.push({ repository: name, path, commit, reason, findings: findings.slice(0, MAX_FINDINGS) })
+  let incomplete = false
+  const reject = (path: string | null, reason: string, all: ReadonlyArray<TemplateFinding> = []) => {
+    const findings = all.slice(0, MAX_FINDINGS)
+    rejected.push({ repository: name, repositoryId: repository.id, path, commit, reason, findings })
+  }
 
   const listing = yield* github.list(name, commit, "", { recursive: true })
   const root = listing.truncated ? yield* github.list(name, commit, "", { recursive: false }) : listing
@@ -174,23 +206,21 @@ const readRepository = Effect.fnUntraced(function* (
     Effect.gen(function* () {
       const problem = path === "" ? null : templatePathProblem(path)
       if (problem !== null) return reject(null, `The path of a template ${problem}.`)
+      if (findSecrets(path).length > 0) return reject(null, "The path of a template looks like a secret.")
       if (entries.find((entry) => entry.path === joinPath(path, "nawah-bot.json"))?.link === true)
         return reject(path, "Its nawah-bot.json is a link.")
       const checked = yield* readTemplate({
+        scan,
         list: (manifest) => listFolder(path, manifest),
         read: (file, maxBytes) => github.file(name, commit, joinPath(path, file), maxBytes),
-      }).pipe(
-        Effect.catchIf(
-          (e) => e.reason === "too-large",
-          () => Effect.succeed("too-large" as const),
-        ),
-      )
-      if (checked === "too-large") return reject(path, "One of its files is too large.")
+      })
       if (checked.package === null) return reject(path, "It has errors.", checked.findings)
-      const before = previous.find((entry) => entry.path === path && entry.digest === checked.digest)
+      const before = previous.find(({ entry }) => entry.path === path && entry.digest === checked.digest)?.entry
       const entry = indexEntry({
         ...checked,
         repository: name,
+        repositoryId: repository.id,
+        ownerId: repository.owner.id,
         path,
         commit,
         stars: repository.stargazers_count,
@@ -200,17 +230,25 @@ const readRepository = Effect.fnUntraced(function* (
       // An address too long for the index, for one.
       if (!Schema.is(TemplateIndexEntrySchema)(entry)) return reject(null, "The path of a template is too long.")
       return { entry, package: checked.package }
-    }),
+    }).pipe(
+      // What goes wrong with one template is no reason to lose the others.
+      Effect.catchTag("ScanError", (error) => Effect.sync(() => reject(path, error.message))),
+      Effect.catchTag("GitHubError", (error) => {
+        if (error.reason === "rate-limited") return Effect.fail(error)
+        if (error.reason === "too-large") return Effect.sync(() => reject(path, "One of its files is too large."))
+        if (error.reason === "over-budget")
+          return Effect.sync(() => reject(path, "Reading the repository needs too many requests."))
+        return Effect.sync(() => {
+          incomplete = true
+          const last = previous.find(({ entry }) => entry.path === path)
+          if (last === undefined) reject(path, UNREADABLE)
+          return last
+        })
+      }),
+    ),
   )
-  const state: RepositoryState = {
-    id: repository.id,
-    repository: name,
-    pushedAt: repository.pushed_at,
-    defaultBranch: repository.default_branch,
-    commit,
-  }
-  return { templates: templates.flatMap((template) => template ?? []), rejected, state } satisfies Result
-})
+  return { templates: templates.flatMap((template) => template ?? []), rejected, commit, incomplete }
+}, Effect.scoped)
 
 /** The templates a fork added: those whose folder has none in the repository it was forked from. */
 const ownFolders = Effect.fnUntraced(function* (fork: Repository, folders: ReadonlyArray<string>) {
@@ -233,126 +271,183 @@ const ownFolders = Effect.fnUntraced(function* (fork: Repository, folders: Reado
 
 /**
  * One run: searches GitHub, reads what changed since `previous` and answers the whole gallery anew. It doesn't fail.
- * What can't be read this time keeps its last good entry; only a clear answer that it is gone takes it out.
+ * What can't be read this time keeps its last good entry; only a clear answer that it is gone takes it out. Whoever
+ * waited longest is read first, so nothing is left out for good when a run ends before everything was read.
  */
 export const updateGallery = Effect.fn("updateGallery")(function* (options: {
   readonly previous: Gallery
   /** Nawah's own and catalogue templates. */
-  readonly seeds: ReadonlyArray<{ readonly entry: TemplateIndexEntry; readonly package: BotTemplatePackage }>
+  readonly seeds: ReadonlyArray<Listed>
   readonly blocklist: TemplateBlocklist
   /** This repository: its templates are seeds already. */
   readonly ownRepository: string
 }) {
   const github = yield* GitHub
   const { previous, blocklist } = options
-  const deadline = (yield* Clock.currentTimeMillis) + Duration.toMillis(TIME_BUDGET)
+  const now = yield* Clock.currentTimeMillis
+  const deadline = now + Duration.toMillis(TIME_BUDGET)
   let rateLimited = false
 
-  const community = previous.templates.filter((entry) => entry.source === "community")
-  const entriesOf = (name: string) => community.filter((entry) => same(entry.repository, name))
-  const keep = (state: RepositoryState, stars?: number): Result => ({
-    templates: entriesOf(state.repository).flatMap((entry) => {
+  const listedOf = (id: number): ReadonlyArray<Listed> =>
+    previous.templates.flatMap((entry) => {
       const pkg = previous.packages.get(entry.digest)
-      return pkg === undefined ? [] : [{ entry: stars === undefined ? entry : { ...entry, stars }, package: pkg }]
-    }),
-    rejected: previous.rejected.filter((entry) => same(entry.repository, state.repository)),
+      return entry.repositoryId !== id || pkg === undefined ? [] : [{ entry, package: pkg }]
+    })
+  const keep = (state: RepositoryState): Result => ({
+    templates: listedOf(state.id),
+    rejected: previous.rejected.filter((entry) => entry.repositoryId === state.id),
     state,
   })
-  const states = new Map(previous.repositories.map((state) => [state.id, state]))
+  const isBlocked = (repository: string, repositoryId: number, ownerId: number) =>
+    templateBlock(blocklist, { repository, repositoryId, ownerId }) !== null
 
-  /** Runs the work on one repository. Whatever goes wrong in it stays in it. */
-  const guarded = <R>(
-    name: string,
-    before: RepositoryState | undefined,
-    work: Effect.Effect<Result, GitHubError, R>,
-  ) => {
-    const last = before === undefined ? nothing : keep(before)
-    return Effect.gen(function* () {
-      if (rateLimited || (yield* Clock.currentTimeMillis) > deadline) return last
-      return yield* work.pipe(
-        Effect.timeoutOrElse({
-          duration: REPOSITORY_TIMEOUT,
-          orElse: () => Effect.fail(new GitHubError({ reason: "unavailable", message: "It took too long" })),
-        }),
-        Effect.catchCause((cause) => {
-          const error = cause.reasons.find(Cause.isFailReason)?.error
-          if (error?.reason === "rate-limited") rateLimited = true
-          // Not the cause itself: it may quote the repository's files.
-          return Effect.logWarning(`${name}: ${error?.message ?? "unexpected error"}; kept as it was`).pipe(
-            Effect.as(last),
-          )
-        }),
-      )
+  /** Reads a repository. When that fails it keeps what it had, and waits longer before the next try. */
+  const readAgain = (repository: Repository, before: RepositoryState | undefined) => {
+    const state: RepositoryState = {
+      id: repository.id,
+      ownerId: repository.owner.id,
+      repository: repository.full_name,
+      pushedAt: repository.pushed_at,
+      defaultBranch: repository.default_branch,
+      commit: before?.commit ?? null,
+      readAt: now,
+      failures: 0,
+      nextAt: null,
+      lookedUpAt: null,
+    }
+    const failures = (before?.failures ?? 0) + 1
+    const failed = { ...state, failures, nextAt: now + backoff(failures) }
+    const note = (commit: string | null, reason: string): RejectedTemplate => ({
+      repository: repository.full_name,
+      repositoryId: repository.id,
+      path: null,
+      commit,
+      reason,
+      findings: [],
     })
+    return Effect.gen(function* () {
+      const commit = yield* github.head(repository.full_name)
+      // A push to another branch.
+      const same = before?.repository === repository.full_name && before.commit === commit && before.nextAt === null
+      if (same) return { ...keep(before), state: { ...state, readAt: before.readAt } }
+      const { incomplete, ...read } = yield* readRepository(repository, commit, listedOf(repository.id))
+      return { ...read, state: { ...(incomplete ? failed : state), commit } }
+    }).pipe(
+      Effect.provideService(RequestBudget, requestBudget()),
+      Effect.timeoutOrElse({
+        duration: REPOSITORY_TIMEOUT,
+        orElse: () => Effect.fail(new GitHubError({ reason: "unavailable", message: "It took too long" })),
+      }),
+      Effect.catchCause((cause): Effect.Effect<Result> => {
+        const error = cause.reasons.find(Cause.isFailReason)?.error
+        const last = before === undefined ? nothing : keep(before)
+        if (error?.reason === "rate-limited") {
+          rateLimited = true
+          return Effect.succeed(last)
+        }
+        if (error?.reason === "empty")
+          return Effect.succeed({ templates: [], rejected: [note(null, "It has no commits yet.")], state })
+        const rejected = [...last.rejected.filter(({ reason }) => reason !== UNREADABLE), note(null, UNREADABLE)]
+        // Not the cause itself: it may quote the repository's files.
+        return Effect.logWarning(`${repository.full_name}: ${error?.message ?? "unexpected error"}`).pipe(
+          Effect.as({ ...last, rejected, state: failed }),
+        )
+      }),
+    )
   }
 
+  /** The search can miss a repository that is still there, so it is asked for by name. */
+  const lookUp = (state: RepositoryState) =>
+    github.repository(state.repository).pipe(
+      Effect.map((repository) => {
+        const listed = repository.id === state.id && !repository.private && repository.topics.includes(TOPIC)
+        return listed ? keep({ ...state, lookedUpAt: now }) : nothing
+      }),
+      Effect.catch((error) => {
+        if (error.reason === "rate-limited") rateLimited = true
+        return Effect.succeed(error.reason === "gone" ? nothing : keep(state))
+      }),
+    )
+
   const search = yield* github.search(TOPIC)
+  const states = new Map(previous.repositories.map((state) => [state.id, state]))
   const found = search.repositories.filter(
     (repository) =>
       !repository.private &&
       repository.disabled !== true &&
-      !same(repository.full_name, options.ownRepository) &&
-      blocked(blocklist, repository.full_name, null) === null,
+      repository.full_name.toLowerCase() !== options.ownRepository.toLowerCase() &&
+      !isBlocked(repository.full_name, repository.id, repository.owner.id),
   )
-
-  const read = yield* Effect.forEach(
-    found,
-    (repository) => {
-      const before = states.get(repository.id)
-      const work = Effect.gen(function* () {
-        const sameName = before?.repository === repository.full_name
-        const unchanged =
-          sameName && before.pushedAt === repository.pushed_at && before.defaultBranch === repository.default_branch
-        if (unchanged) return keep(before, repository.stargazers_count)
-        const commit = yield* github.head(repository.full_name)
-        if (sameName && before.commit === commit)
-          return keep(
-            { ...before, pushedAt: repository.pushed_at, defaultBranch: repository.default_branch },
-            repository.stargazers_count,
-          )
-        return yield* readRepository(repository, commit, entriesOf(before?.repository ?? repository.full_name))
-      })
-      return guarded(repository.full_name, before, work)
-    },
-    { concurrency: 4 },
-  )
-
-  // Repositories the search didn't answer. It can miss one that is still there, so each is asked for by name.
   const seen = new Set(search.repositories.map((repository) => repository.id))
   const missing = previous.repositories.filter(
-    (state) => !seen.has(state.id) && blocked(blocklist, state.repository, null) === null,
+    (state) => !seen.has(state.id) && !isBlocked(state.repository, state.id, state.ownerId),
   )
-  const lookedUp = yield* Effect.forEach(
-    missing,
-    (state) => {
-      if (!search.complete) return Effect.succeed(keep(state))
-      const work = github.repository(state.repository).pipe(
-        Effect.map((repository) => {
-          const listed = repository.id === state.id && !repository.private && repository.topics.includes(TOPIC)
-          return listed ? keep(state) : nothing
-        }),
-        Effect.catchIf(
-          (e) => e.reason === "gone",
-          () => Effect.succeed(nothing),
-        ),
-      )
-      return guarded(state.repository, state, work)
-    },
+
+  const kept: Array<Result> = []
+  const work: Array<{
+    readonly before: RepositoryState | undefined
+    readonly ownerId: number
+    readonly run: Effect.Effect<Result, never, GitHub | Scanner>
+  }> = []
+  for (const repository of found) {
+    const before = states.get(repository.id)
+    const unchanged =
+      before?.repository === repository.full_name &&
+      before.pushedAt === repository.pushed_at &&
+      before.defaultBranch === repository.default_branch
+    if (unchanged && (before.nextAt === null || now < before.nextAt)) kept.push(keep(before))
+    else work.push({ before, ownerId: repository.owner.id, run: readAgain(repository, before) })
+  }
+  for (const state of missing) {
+    const due = search.complete && (state.lookedUpAt === null || now - state.lookedUpAt >= DAY)
+    if (due) work.push({ before: state, ownerId: state.ownerId, run: lookUp(state) })
+    else kept.push(keep(state))
+  }
+  const ofOwner = new Map<number, number>()
+  const done = yield* Effect.forEach(
+    work.sort((a, b) => (a.before?.readAt ?? -1) - (b.before?.readAt ?? -1)),
+    ({ before, ownerId, run }) =>
+      Effect.gen(function* () {
+        const count = (ofOwner.get(ownerId) ?? 0) + 1
+        ofOwner.set(ownerId, count)
+        const late = (yield* Clock.currentTimeMillis) > deadline
+        if (!rateLimited && !late && count <= MAX_READ_PER_OWNER) return yield* run
+        return before === undefined ? nothing : keep(before)
+      }),
     { concurrency: 4 },
   )
-  // Everything gone at once is more likely GitHub's trouble than the truth.
-  const suspicious = found.length === 0 && missing.length > 1 && lookedUp.every((result) => result.state === null)
-  if (suspicious) yield* Effect.logWarning("Every repository seems gone at once; kept them all")
-  const results = [...read, ...(suspicious ? missing.map((state) => keep(state)) : lookedUp)]
 
-  const candidates = [...options.seeds, ...results.flatMap((result) => result.templates)]
+  // Everything gone at once is more likely GitHub's trouble than the truth.
+  const suspicious = found.length === 0 && missing.length > 1 && [...kept, ...done].every((r) => r.state === null)
+  if (suspicious) yield* Effect.logWarning("Every repository seems gone at once; kept them all")
+  const results = suspicious ? missing.map(keep) : [...kept, ...done]
+
+  const stars = new Map(found.map((repository) => [repository.id, repository.stargazers_count]))
+  const community = results
+    .flatMap((result) => result.templates)
+    .map((listed) => {
+      const { stars: before, repositoryId } = listed.entry
+      const current = repositoryId === null ? undefined : stars.get(repositoryId)
+      if (current === undefined) return listed
+      return { ...listed, entry: { ...listed.entry, stars: starsNow(before, current) } }
+    })
   const rejected = results.flatMap((result) => result.rejected)
-  const listed = candidates.filter(({ entry }) => {
-    const reason = blocked(blocklist, entry.repository, entry.digest)
-    const { repository, path, commit } = entry
-    if (reason !== null) rejected.push({ repository, path, commit, reason, findings: [] })
-    return reason === null
-  })
+  /** Repositories of which something is left out though it is fine: read again later, in case it may be listed then. */
+  const leftOut = new Set<number | null>()
+  const leaveOut = ({ repository, repositoryId, path, commit }: TemplateIndexEntry, reason: string) => {
+    rejected.push({ repository, repositoryId, path, commit, reason, findings: [] })
+    leftOut.add(repositoryId)
+  }
+  const allowed = ({ entry }: Listed) => {
+    const block = templateBlock(blocklist, entry)
+    if (block !== null) leaveOut(entry, BLOCKED[block])
+    return block === null
+  }
+  const fine = community.filter(allowed)
+  const room = withinCaps(fine)
+  for (const listed of fine) if (!room.has(listed)) leaveOut(listed.entry, "There is no room for it in the gallery.")
+  const listed = [...options.seeds.filter(allowed), ...room]
+
   const order = { nawah: 0, catalogue: 1, community: 2 }
   const key = (entry: { repository: string; path: string | null }) => `${entry.repository} ${entry.path ?? ""}`
   const byKey = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
@@ -360,8 +455,11 @@ export const updateGallery = Effect.fn("updateGallery")(function* (options: {
     templates: listed
       .map(({ entry }) => entry)
       .sort((a, b) => order[a.source] - order[b.source] || byKey(key(a), key(b))),
-    rejected: rejected.sort((a, b) => byKey(key(a), key(b)) || byKey(a.reason, b.reason)),
-    repositories: results.flatMap((result) => result.state ?? []).sort((a, b) => a.id - b.id),
+    rejected: capRejected(rejected.sort((a, b) => byKey(key(a), key(b)) || byKey(a.reason, b.reason))),
+    repositories: results
+      .flatMap(({ state }) => state ?? [])
+      .map((state) => (leftOut.has(state.id) && state.nextAt === null ? { ...state, nextAt: now + WEEK } : state))
+      .sort((a, b) => a.id - b.id),
     packages: new Map(listed.map(({ entry, package: pkg }) => [entry.digest, pkg])),
   } satisfies Gallery
 })

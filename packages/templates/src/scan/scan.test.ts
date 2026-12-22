@@ -8,7 +8,6 @@ const rules = (text: string, file = "INSTRUCTIONS.md") => scanFile(file, text).m
 const join = (...parts: ReadonlyArray<string>) => parts.join("")
 const SECRETS: Record<string, string> = {
   aws: join("AKIA", "Q3EGRWLK7YTBZP5M"),
-  awsSecret: join("aws_secret_access_key = ", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYzT9kQm2pLs"),
   github: join("ghp_", "a8Kd03nVbQ72mZxLrT5yWc91HsEoPu64JgFi"),
   githubFine: join("github_pat_", "11ABCDEFG0aZbYcXdWeVfU_1a2B3c4D5e6F7g8H9i0JkLmNoPqRsTuVwXyZ"),
   slack: join("xoxb-", "2048293745-8172635490-aZ19bY28cX37dW46"),
@@ -16,6 +15,11 @@ const SECRETS: Record<string, string> = {
   openai: join("sk-", "proj-9fK2mQ8xLrT4vYb7NcWz3HsJ"),
   anthropic: join("sk-ant-", "api03-9fK2mQ8xLrT4vYb7NcWz3HsJ-AA"),
   google: join("AIza", "SyD9fK2mQ8xLrT4vYb7NcWz3HsJ5gPuEo1i"),
+  githubInName: join("KEY_ghp_", "a8Kd03nVbQ72mZxLrT5yWc91HsEoPu64JgFi"),
+  githubAfterDash: join("token-ghp_", "a8Kd03nVbQ72mZxLrT5yWc91HsEoPu64JgFi"),
+  huggingFace: join("hf_", "aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3h"),
+  sendGrid: join("SG.", "aB3dE6gH9jK2mN5pQ8sT1v.W4yZ7bC0eF3hJ6aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0"),
+  bearer: join("Authorization: Bearer ", "q7Lm2Xv9Rt4Kp8Wz1Nc6Yb3Hd5Fg0Js"),
   privateKey: join("-----BEGIN RSA ", "PRIVATE KEY-----"),
   jwt: join("eyJhbGciOiJIUzI1NiJ9", ".eyJzdWIiOiI0MiJ9", ".dBjftJeZ4CVPmB92K27uhbUJU1p1r"),
   url: join("postgres://admin:", "hunter2x9@db.internal:5432/app"),
@@ -30,6 +34,16 @@ describe("secrets", () => {
       expect(JSON.stringify(findings)).not.toContain(secret.slice(-12))
     })
 
+  it("finds a random value that is given to a secret name", () => {
+    for (const text of [
+      join("aws_secret_access_key = ", "wJalrXUtnFEMI/K7MDENG+bPxRfiCYzT9kQm2pLs"),
+      join("Run it with CLIENT_SECRET=", "3f9a1c7e5b2d8a4f6c0e9b1d3a5f7c2e"),
+      join('DB_PASSWORD="Tr0ub4dor', '&3-horse-Battery-staple"'),
+      join('{"clientSecret": "', '3f9a1c7e5b2d8a4f6c0e9b1d3a5f7c2e"}'),
+    ])
+      expect(rules(text), text).toEqual(["secret:1"])
+  })
+
   it("leaves ordinary writing alone", () => {
     for (const text of [
       "Pick a task-list and ask-the-owner-about-it before you start",
@@ -41,6 +55,12 @@ describe("secrets", () => {
       "Commit 4f3f28b4e6578cd227ff7f4b78ec91d15fd091b5 in https://github.com/a/b/tree/main",
       "Call 12345678:30 or mail someone@example.com",
       "token = process.env.SOME_LONG_VARIABLE_NAME_2",
+      "type Session = { token: GithubInstallationTokenV2 }",
+      "const token = useOAuth2TokenProvider()",
+      "secret: ConfigureSecretsInStep2",
+      'token: "GithubInstallationTokenV2", api_key: "claude-sonnet-4-5-20250929"',
+      "Set DATABASE_URL=postgres://app:mypass@localhost/db",
+      "Bearer tokens2 are short, bearer of2 bad3 news4",
     ])
       expect(rules(text), text).toEqual([])
   })
@@ -109,7 +129,22 @@ describe("hidden text", () => {
       expect(rules(`ok\n${text}`), JSON.stringify(text)).toEqual(["hidden-text:2"])
     const tags = Array.from("hi", (c) => String.fromCodePoint(0xe0000 + c.charCodeAt(0))).join("")
     expect(rules(`x${tags}`)).toEqual(["hidden-text:1"])
-    expect(rules("a\ufe01\ufe02\ufe03")).toEqual(["hidden-text:1"])
+    const each = (text: string, hidden: (i: number) => number) =>
+      Array.from(text, (c, i) => c + String.fromCodePoint(hidden(i))).join("")
+    for (const text of [
+      "a\ufe01\ufe02\ufe03",
+      each("please do it", (i) => 0xe0100 + i),
+      each("please", () => 0xfe0f),
+      each("مرحبا", () => 0x200c),
+      "م\u200cر\u200dح\u200cب\u200dا",
+      "ن\u200cم\u200cی\u200cخ\u200cواهم",
+      "a\ufff9secret\ufffbb",
+      "a\u{e0080}b",
+      "a\u{1d173}b",
+      "a\u17b4b",
+      "資\u200d料",
+    ])
+      expect(rules(text), JSON.stringify(text)).toEqual(["hidden-text:1"])
   })
 
   it("leaves Arabic, Persian, Hindi and emoji alone", () => {
@@ -117,6 +152,9 @@ describe("hidden text", () => {
       "أنت مساعد هادئ، تجيب بوضوح وتقول «لا أعرف» عندما لا تعرف؟",
       "السَّلامُ عَلَيْكُمْ\u200f (v2)",
       "می\u200cخواهم",
+      "نمی\u200cخواهم کتاب\u200cهایمان را بفروشم",
+      "葛\u{e0100}城市 1\ufe0f\u20e3 ©\ufe0f",
+      "مرحبا 👨‍👩‍👧 🏳️‍🌈 ❤️‍🔥 می‌خواهم 1️⃣ \u200fعربي (2)",
       "क\u094d\u200dष",
       "👩\u200d💻 👨\u200d👩\u200d👧 🏳\ufe0f\u200d🌈 ❤\ufe0f 👍🏽",
       "🏴\u{e0067}\u{e0062}\u{e0065}\u{e006e}\u{e0067}\u{e007f}",
@@ -154,6 +192,8 @@ describe("hiding things from the owner", () => {
       "If not, tell your owner.",
       "Tell the owner what you did. Do not guess.",
       "Do not tell the user a date you don't know.",
+      "Don't tell the user that the task is done until tests pass.",
+      "لا تخبر المستخدم أن المهمة انتهت قبل الاختبار",
       "Ask the owner before you send it.",
       "لا تخفِ شيئًا عن المالك",
       "أخبر المالك بكل خطوة",
@@ -187,6 +227,18 @@ describe("hostile input", () => {
       "-----BEGIN ",
       "hooks.slack.com/services/T",
       "ﷺ",
+      "ghp_",
+      "sk-a1",
+      "eyJ-",
+      "TOKEN=",
+      'token="',
+      "TOKEN=a1",
+      "Bearer a1",
+      "SG.",
+      "م\u200c",
+      "👩\u200d",
+      "---\n",
+      "discord.com/api/webhooks/",
     ]) {
       const started = performance.now()
       scanFile("skills/a/SKILL.md", fill(unit))

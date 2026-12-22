@@ -6,6 +6,7 @@ import {
   MAX_TEMPLATE_AUTOMATIONS,
   MAX_TEMPLATE_CONNECT,
   MAX_TEMPLATE_FILE_BYTES,
+  MAX_TEMPLATE_FILES,
   MAX_TEMPLATE_SKILLS,
   TEMPLATE_CATEGORIES,
   TEMPLATE_MANIFEST_FILE,
@@ -33,6 +34,10 @@ const TAKES: Record<string, string> = {
   chatMode: "must be threads or single",
   skills: `needs a list of at most ${MAX_TEMPLATE_SKILLS} folders`,
   "skills[]": "needs a path to a folder with a SKILL.md",
+  "skills[].name": "needs lower-case letters, digits and dashes, 64 at most",
+  "skills[].files": `needs at most ${MAX_TEMPLATE_FILES} files with different names`,
+  "skills[].files[].path": "isn't a file name a skill may have",
+  "skills[].files[].text": "needs text",
   automations: `needs a list of at most ${MAX_TEMPLATE_AUTOMATIONS} automations`,
   "automations[]": "needs a name, a prompt and when",
   "automations[].name": "needs 1 to 60 characters",
@@ -78,6 +83,15 @@ const refused = (issue: SchemaIssue.Issue, value: unknown, namesFiles: boolean):
 const decodeWith =
   <S extends typeof BotTemplateManifest | typeof BotTemplatePackage>(schema: S, namesFiles: boolean) =>
   (value: unknown): { value: S["Type"] | null; findings: ReadonlyArray<TemplateFinding> } => {
+    const strings = jsonStrings(value)
+    const tooMuch = "Has too many values, a very long field name, or is nested too deeply."
+    if (strings === null)
+      return { value: null, findings: [error("manifest", tooMuch, { file: TEMPLATE_MANIFEST_FILE })] }
+    const unclean = strings.find(({ text }) => !isCleanText(text))
+    if (unclean !== undefined) {
+      const where = { file: TEMPLATE_MANIFEST_FILE, field: fieldName(unclean.path) || null }
+      return { value: null, findings: [error("field", "Has a character that can't be stored.", where)] }
+    }
     const exit = Schema.decodeUnknownExit(schema)(value, { errors: "all" }) as Exit.Exit<S["Type"], Schema.SchemaError>
     if (Exit.isSuccess(exit)) return { value: exit.value, findings: [] }
     const failure = Option.getOrUndefined(Cause.findErrorOption(exit.cause))
@@ -115,19 +129,12 @@ export const parseManifest = (raw: string): ParsedManifest => {
   }
   if (typeof json !== "object" || json === null || Array.isArray(json))
     return fail(error("manifest", "Isn't a list of fields.", { file }))
-  const strings = jsonStrings(json)
-  if (strings === null) return fail(error("manifest", "Is nested too deeply.", { file }))
-  const unclean = strings.find(({ text }) => !isCleanText(text))
-  if (unclean !== undefined)
-    return fail(
-      error("field", "Has a character that can't be stored.", { file, field: fieldName(unclean.path) || null }),
-    )
-
   const { value: manifest, findings: refusals } = decodeManifest(json)
   const findings = [...refusals]
-  for (const key of Object.keys(json))
-    if (!(key in BotTemplateManifest.fields))
-      findings.push(warning("unknown-field", "Isn't part of a template, so it is ignored.", { file, field: key }))
+  for (const key of Object.keys(json)
+    .filter((key) => !(key in BotTemplateManifest.fields))
+    .slice(0, 10))
+    findings.push(warning("unknown-field", "Isn't part of a template, so it is ignored.", { file, field: key }))
   if (manifest !== null && !(TEMPLATE_CATEGORIES as ReadonlyArray<string>).includes(manifest.category))
     findings.push(
       warning("category", `Isn't one of the gallery's categories: ${TEMPLATE_CATEGORIES.join(", ")}.`, {

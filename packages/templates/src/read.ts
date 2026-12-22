@@ -14,8 +14,9 @@ import { digestPackage } from "./digest.ts"
 import { escapesFolder, type TemplateFile, templateFiles } from "./files.ts"
 import { error, hasErrors, sortFindings } from "./findings.ts"
 import { decodePackage, parseManifest } from "./manifest.ts"
-import { jsonStrings, scanFile, scanManifest } from "./scan/index.ts"
-import { byteLength, decodeText, encodeText, fieldName, isCleanText, normalizeText } from "./text.ts"
+import { cleanPhoto } from "./photo.ts"
+import { scanFile, scanManifest } from "./scan/index.ts"
+import { byteLength, decodeText, encodeText, isCleanText, normalizeText } from "./text.ts"
 import { writeTextFiles } from "./write.ts"
 
 export interface ReadTemplate {
@@ -26,16 +27,6 @@ export interface ReadTemplate {
   readonly package: BotTemplatePackage | null
   readonly digest: string | null
   readonly findings: ReadonlyArray<TemplateFinding>
-}
-
-const startsWith = (bytes: Uint8Array, signature: ReadonlyArray<number>, at = 0) =>
-  signature.every((byte, i) => bytes[at + i] === byte)
-
-const photoType = (bytes: Uint8Array): TemplatePhoto["mediaType"] | null => {
-  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png"
-  if (startsWith(bytes, [0xff, 0xd8, 0xff])) return "image/jpeg"
-  if (startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) && startsWith(bytes, [0x57, 0x45, 0x42, 0x50], 8)) return "image/webp"
-  return null
 }
 
 const bytesOf = (file: TemplateFile): Uint8Array | null =>
@@ -110,10 +101,10 @@ export const readPackage = (
   let photo: TemplatePhoto | null = null
   if (used.photo !== null) {
     const bytes = bytesOf(byPath.get(used.photo)!)!
-    const mediaType = photoType(bytes)
-    if (mediaType === null)
-      broken.push(error("file-type", "Isn't a PNG, JPEG or WebP picture.", { file: used.photo, field: "photo" }))
-    else photo = { mediaType, data: Base64.encode(bytes) }
+    const clean = cleanPhoto(bytes)
+    if (clean === null)
+      broken.push(error("file-type", "Isn't a still PNG, JPEG or WebP picture.", { file: used.photo, field: "photo" }))
+    else photo = { mediaType: clean.mediaType, data: Base64.encode(clean.bytes) }
   }
   const candidate: BotTemplatePackage = {
     schema: 1,
@@ -148,7 +139,8 @@ export const readPackage = (
 
 /**
  * Checks a package that didn't come from `readPackage`, such as one put together from a Bot or sent by a client: its
- * fields, its limits and that its skills can be written to a folder. It doesn't scan: `scanPackage` does.
+ * fields, its limits, that its skills can be written to a folder and that its photo went through `cleanPhoto`. It
+ * doesn't scan: `scanPackage` does.
  */
 export const checkPackage = (value: unknown): Pick<ReadTemplate, "package" | "findings"> => {
   const { value: pkg, findings } = decodePackage(value)
@@ -157,26 +149,23 @@ export const checkPackage = (value: unknown): Pick<ReadTemplate, "package" | "fi
   if (pkg.soul.trim() === "" && pkg.instructions.trim() === "")
     problems.push(error("field", "The template needs a soul or instructions.", { field: "instructions" }))
 
-  const unclean = jsonStrings(pkg)?.find(({ text }) => !isCleanText(text))
-  if (unclean !== undefined)
-    problems.push(error("field", "Has a character that can't be stored.", { field: fieldName(unclean.path) || null }))
-
   const files = writeTextFiles(pkg)
   const photoBytes = pkg.photo === null ? new Uint8Array() : Result.getOrNull(Base64.decode(pkg.photo.data))
-  if (photoBytes === null || (pkg.photo !== null && photoType(photoBytes) !== pkg.photo.mediaType))
-    problems.push(error("file-type", "The photo isn't a PNG, JPEG or WebP picture.", { field: "photo" }))
+  if (pkg.photo !== null) {
+    const clean = photoBytes === null ? null : cleanPhoto(photoBytes)
+    if (clean === null || clean.mediaType !== pkg.photo.mediaType)
+      problems.push(error("file-type", "The photo isn't a still PNG, JPEG or WebP picture.", { field: "photo" }))
+    else if (Base64.encode(clean.bytes) !== pkg.photo.data)
+      problems.push(error("file-type", "The photo still has metadata. Clean it first.", { field: "photo" }))
+  }
   let total = photoBytes?.length ?? 0
   if (total > MAX_TEMPLATE_PHOTO_BYTES)
     problems.push(error("too-large", `Is larger than ${MAX_TEMPLATE_PHOTO_BYTES / 1024} KB.`, { field: "photo" }))
-  const names = new Set<string>()
   for (const { path, text } of files) {
     const size = byteLength(text)
     total += size
     if (size > MAX_TEMPLATE_FILE_BYTES)
       problems.push(error("too-large", `Is larger than ${MAX_TEMPLATE_FILE_BYTES / 1024} KB.`, { file: path }))
-    const folded = path.normalize("NFC").toLowerCase()
-    if (names.has(folded)) problems.push(error("path", "Two files have the same name.", { file: path }))
-    names.add(folded)
   }
   if (files.length + (pkg.photo === null ? 0 : 1) > MAX_TEMPLATE_FILES)
     problems.push(error("too-many", `Uses more than ${MAX_TEMPLATE_FILES} files.`))

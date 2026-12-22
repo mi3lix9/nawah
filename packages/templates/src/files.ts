@@ -5,7 +5,9 @@ import {
   MAX_TEMPLATE_FILES,
   MAX_TEMPLATE_PHOTO_BYTES,
   TEMPLATE_MANIFEST_FILE,
+  templatePathCollision,
   templatePathProblem,
+  templateSkillPathProblem,
   TemplateSkillName,
 } from "@nawah/contracts"
 import { Schema } from "effect"
@@ -62,8 +64,11 @@ export const templateFiles = (manifest: BotTemplateManifest, entries: ReadonlyAr
   const byPath = new Map(entries.map((entry) => [entry.path, entry]))
   const used = new Set<string>()
 
-  const use = (entry: TemplateEntry, field: string | null): string | null => {
-    const problem = templatePathProblem(entry.path)
+  const use = (
+    entry: TemplateEntry,
+    field: string | null,
+    problem = templatePathProblem(entry.path),
+  ): string | null => {
     if (problem !== null) {
       findings.push(error("path", `The path ${problem}.`, { file: entry.path, field }))
       return null
@@ -115,15 +120,21 @@ export const templateFiles = (manifest: BotTemplateManifest, entries: ReadonlyAr
       use(link, field)
       return []
     }
-    const files = entries
-      .filter((entry) => entry.path.startsWith(`${folder}/`))
-      .flatMap((entry) => {
-        if (isDotFile(entry.path.slice(folder.length + 1)) && !escapesFolder(entry.path)) {
-          findings.push(warning("hidden-file", "Is a hidden file, so it was left out.", { file: entry.path, field }))
-          return []
-        }
-        return use(entry, field) ?? []
-      })
+    const inside = (entry: TemplateEntry) => entry.path.slice(folder.length + 1)
+    const all = entries.filter((entry) => entry.path.startsWith(`${folder}/`))
+    const visible = all.filter((entry) => !isDotFile(inside(entry)))
+    if (visible.length < all.length)
+      findings.push(
+        warning("hidden-file", `Has hidden files, which were left out: ${all.length - visible.length}.`, {
+          file: folder,
+          field,
+        }),
+      )
+    if (visible.length > MAX_TEMPLATE_FILES) {
+      findings.push(error("too-many", `Has more than ${MAX_TEMPLATE_FILES} files.`, { file: folder, field }))
+      return []
+    }
+    const files = visible.flatMap((entry) => use(entry, field, templateSkillPathProblem(inside(entry))) ?? [])
     if (!files.includes(`${folder}/SKILL.md`)) {
       findings.push(error("missing-file", "The skill has no SKILL.md.", { file: `${folder}/SKILL.md`, field }))
       return []
@@ -131,16 +142,11 @@ export const templateFiles = (manifest: BotTemplateManifest, entries: ReadonlyAr
     return [{ name, folder, files }]
   })
 
-  // Two names that are one file on macOS and Windows.
-  const folded = new Map<string, string>()
-  for (const path of used) {
-    const key = path.normalize("NFC").toLowerCase()
-    if (folded.has(key))
-      findings.push(
-        error("path", "Has the same name as another file, apart from upper and lower case.", { file: path }),
-      )
-    folded.set(key, path)
-  }
+  const colliding = templatePathCollision([...used])
+  if (colliding !== null)
+    findings.push(
+      error("path", "On some computers it has the same name as another file or folder.", { file: colliding }),
+    )
 
   if (used.size + 1 > MAX_TEMPLATE_FILES)
     findings.push(error("too-many", `Uses ${used.size + 1} files. The most is ${MAX_TEMPLATE_FILES}.`))

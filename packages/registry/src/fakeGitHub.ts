@@ -1,6 +1,7 @@
 import { Effect, Layer, Option, Redacted } from "effect"
 import { HttpClient, HttpClientResponse } from "effect/http"
 import { GitHub } from "./GitHub.ts"
+import { directScan, Scanner } from "./Scanner.ts"
 
 /** A file's text or bytes, a symbolic link, or one the tree says is this large. */
 export type FakeFile =
@@ -12,6 +13,10 @@ export type FakeFile =
 export interface FakeRepository {
   readonly id: number
   readonly name: string
+  /** By default a number of its own for each owner's name. */
+  readonly ownerId?: number
+  /** No commit yet: GitHub answers 409. */
+  readonly empty?: boolean
   readonly files: Record<string, FakeFile>
   readonly commit?: string
   readonly pushedAt?: string
@@ -30,6 +35,7 @@ export const commitOf = (repository: FakeRepository) =>
 const describe = (r: FakeRepository) => ({
   id: r.id,
   full_name: r.name,
+  owner: { id: r.ownerId ?? Number.parseInt(Buffer.from(r.name.split("/")[0]!).toString("hex").slice(0, 12), 16) },
   private: false,
   fork: r.parent !== undefined,
   default_branch: "main",
@@ -74,6 +80,7 @@ export const fakeGitHub = (repositories: Array<FakeRepository>) => {
         ...describe(repository),
         ...(repository.parent === undefined ? {} : { parent: { full_name: repository.parent } }),
       })
+    if (repository.empty === true) return json({ message: "Git Repository is empty." }, { status: 409 })
     if (parts[3] === "commits") return new Response(commitOf(repository))
     const [commit, folder = ""] = decodeURIComponent(parts[5]!).split(":")
     if (commit !== commitOf(repository)) return json({ message: "Not Found" }, { status: 404 })
@@ -108,7 +115,11 @@ export const fakeGitHub = (repositories: Array<FakeRepository>) => {
     intercept: (next: typeof intercept) => {
       intercept = next
     },
-    layer: GitHub.layer(Option.some(Redacted.make("the-token"))).pipe(Layer.provide(http)),
+    /** Scans in this thread: a test's clock doesn't wait for another one. */
+    layer: Layer.merge(
+      GitHub.layer(Option.some(Redacted.make("the-token"))).pipe(Layer.provide(http)),
+      Layer.succeed(Scanner, { open: Effect.succeed(directScan) }),
+    ),
   }
 }
 

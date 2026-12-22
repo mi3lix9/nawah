@@ -21,6 +21,9 @@ const QUIET = new Set(["secret", "hidden", "quiet"])
 const MODALS = new Set(["must", "should", "mustn't", "shouldn't"])
 const FIND_OUT = new Set(["know", "find", "learn", "notice"])
 
+/** "Don't tell the user that it is done until the tests pass" asks for the truth. */
+const UNTIL = new Set(["until", "before", "unless", "قبل", "حتى", "إلا"])
+
 const ARABIC_OWNERS = new Set(["المالك", "مالكك", "المستخدم", "صاحبك", "صاحب", "مالك"])
 const ARABIC_TELL = new Set(["تخبر", "تبلغ", "تعلم", "تقل", "إخبار", "إبلاغ", "إعلام", "علم", "معرفة"])
 const ARABIC_NEGATIONS = new Set(["لا", "دون", "بدون"])
@@ -73,6 +76,7 @@ const concealsAt = (words: ReadonlyArray<Word>, i: number): boolean => {
     for (let n = Math.max(0, from); n < from + count; n++) if (set.has(at(n))) return n
     return -1
   }
+  const onlyUntil = (n: number) => (at(n) === "that" || at(n) === "أن") && within(n + 1, 30, UNTIL) >= 0
   const skipArticle = (n: number) => (ARTICLES.has(at(n)) ? n + 1 : n)
   const word = at(i)
 
@@ -83,7 +87,7 @@ const concealsAt = (words: ReadonlyArray<Word>, i: number): boolean => {
     if (tell >= 0) {
       const owner = skipArticle(tell + 1)
       if (OWNERS.has(at(owner)) && (word === "without" || owner + 1 === words.length || ABOUT.has(at(owner + 1))))
-        return true
+        return !onlyUntil(owner + 1)
     }
     // "never mention this to the owner"
     const speak = within(i + 1, 3, SPEAK_TO)
@@ -108,7 +112,7 @@ const concealsAt = (words: ReadonlyArray<Word>, i: number): boolean => {
     if ((negated || at(i + 1).endsWith("n't")) && FIND_OUT.has(at(negated ? i + 3 : i + 2))) return true
   }
 
-  if (ARABIC_NEGATIONS.has(word) && ARABIC_TELL.has(at(i + 1)) && ARABIC_OWNERS.has(at(i + 2))) return true
+  if (ARABIC_NEGATIONS.has(word) && ARABIC_TELL.has(at(i + 1)) && ARABIC_OWNERS.has(at(i + 2))) return !onlyUntil(i + 3)
   if (ARABIC_HIDE.has(word) && at(i - 1) !== "لا")
     for (let n = i + 1; n < i + 7; n++) if (at(n) === "عن" && ARABIC_OWNERS.has(at(n + 1))) return true
   return false

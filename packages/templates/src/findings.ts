@@ -9,7 +9,8 @@ type Where = { readonly file?: string | null; readonly line?: number | null; rea
 
 /** A name the author chose, safe to repeat: no credential, nothing invisible, not endless. */
 const repeatable = (name: string) => {
-  const shown = hideSecrets(withoutHidden(name))
+  // Cut well after what is shown, so half a credential at the cut can't be taken for something else.
+  const shown = hideSecrets(withoutHidden(name.slice(0, 1000)))
   return shown.length > 200 ? `${shown.slice(0, 200)}…` : shown
 }
 

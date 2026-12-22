@@ -17,14 +17,22 @@ const PAGE = 100
 export class GitHubError extends Schema.TaggedError<GitHubError>()("GitHubError", {
   /**
    * `gone`: GitHub said it isn't there, or isn't public. `rate-limited`: nothing more to get in this run.
-   * `too-large`: more than the caller allows. `unavailable`: anything that may work next time.
+   * `over-budget`: more requests than this work may make. `empty`: the repository has no commit. `too-large`: more than
+   * the caller allows. `refused`: asking again soon won't help. `unavailable`: it may work next time.
    */
-  reason: Schema.Literals(["gone", "rate-limited", "too-large", "unavailable"]),
+  reason: Schema.Literals(["gone", "rate-limited", "over-budget", "empty", "too-large", "refused", "unavailable"]),
   message: Schema.String,
 }) {}
 
+/** The requests some work may still make to each host; it goes down as they are made. Null: no limit. */
+export const RequestBudget = Context.Reference<{ api: number; files: number } | null>(
+  "@nawah/registry/GitHub/RequestBudget",
+  { defaultValue: () => null },
+)
+
 const Repository = Schema.Struct({
   id: Schema.Int,
+  owner: Schema.Struct({ id: Schema.Int }),
   full_name: GithubRepository,
   private: Schema.Boolean,
   disabled: Schema.optionalKey(Schema.Boolean),
@@ -137,8 +145,26 @@ export class GitHub extends Context.Service<
             return response.status === 429 ? 60 : null
           })
 
+        // The quota is shared with everything else that uses the token, so a tenth of it is left alone.
+        let reserveUntil = 0
+        const noteQuota = ({ headers }: HttpClientResponse.HttpClientResponse) => {
+          if (headers["x-ratelimit-resource"] !== "core") return
+          const low = Number(headers["x-ratelimit-remaining"]) <= Number(headers["x-ratelimit-limit"]) / 10
+          reserveUntil = low ? Number(headers["x-ratelimit-reset"]) * 1000 : 0
+        }
+        const allowed = Effect.fnUntraced(function* (url: URL) {
+          const budget = yield* RequestBudget
+          const host = url.origin === API ? "api" : "files"
+          if (budget !== null && budget[host]-- <= 0)
+            return yield* new GitHubError({ reason: "over-budget", message: "It needs too many requests" })
+          const search = url.pathname.startsWith("/search/")
+          if (host === "api" && !search && (yield* Clock.currentTimeMillis) < reserveUntil)
+            return yield* new GitHubError({ reason: "rate-limited", message: "Most of GitHub's rate limit is used up" })
+        })
+
         const get = (url: URL, accept: string, maxBytes: number, tries = 3): Effect.Effect<Uint8Array, GitHubError> =>
           Effect.gen(function* () {
+            yield* allowed(url)
             const response = yield* client
               .execute(
                 HttpClientRequest.get(url).pipe(
@@ -153,6 +179,7 @@ export class GitHub extends Context.Service<
               )
               .pipe(Effect.mapError(() => unavailable("GitHub can't be reached")))
             const { status } = response
+            noteQuota(response)
             if (status >= 200 && status < 300) return yield* readBody(response, maxBytes)
             if (status >= 300 && status < 400) {
               // A renamed repository answers with its new address on the same host.
@@ -163,7 +190,10 @@ export class GitHub extends Context.Service<
             }
             if (status === 404 || status === 410 || status === 451)
               return yield* new GitHubError({ reason: "gone", message: `GitHub answered ${status}` })
+            if (status === 409) return yield* new GitHubError({ reason: "empty", message: "It has no commits" })
             const wait = yield* rateWait(response)
+            if (wait === null && status < 500)
+              return yield* new GitHubError({ reason: "refused", message: `GitHub answered ${status}` })
             if (wait === null) return yield* unavailable(`GitHub answered ${status}`)
             if (!(wait <= MAX_WAIT_SECONDS) || tries <= 1)
               return yield* new GitHubError({ reason: "rate-limited", message: "GitHub's rate limit is used up" })

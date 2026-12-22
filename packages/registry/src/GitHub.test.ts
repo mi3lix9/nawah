@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { Effect, Fiber } from "effect"
 import { TestClock } from "effect/testing"
 import { fakeGitHub, type FakeRepository } from "./fakeGitHub.ts"
-import { GitHub } from "./GitHub.ts"
+import { GitHub, RequestBudget } from "./GitHub.ts"
 
 const repository = (id: number): FakeRepository => ({ id, name: `someone/bot-${id}`, files: {} })
 
@@ -41,6 +41,7 @@ describe("GitHub.search", () => {
         items: matching.slice((page - 1) * 100, page * 100).map(({ id }) => ({
           id,
           full_name: `someone/bot-${id}`,
+          owner: { id: 1 },
           private: false,
           fork: false,
           default_branch: "main",
@@ -68,6 +69,41 @@ describe("GitHub.search", () => {
 })
 
 describe("GitHub requests", () => {
+  it.effect("leaves a tenth of the quota alone until it is given anew", () => {
+    const fake = fakeGitHub([repository(1)])
+    const quota = (remaining: number) => ({
+      "x-ratelimit-resource": "core",
+      "x-ratelimit-limit": "1000",
+      "x-ratelimit-remaining": String(remaining),
+      "x-ratelimit-reset": "3600",
+    })
+    let remaining = 102
+    fake.intercept(() => new Response("a".repeat(40), { headers: quota(--remaining) }))
+    return Effect.gen(function* () {
+      const github = yield* GitHub
+      yield* github.head("someone/bot-1")
+      yield* github.head("someone/bot-1")
+      expect((yield* Effect.flip(github.head("someone/bot-1"))).reason).toBe("rate-limited")
+      expect(fake.requests).toHaveLength(2)
+      // Files come from another host, and the search has a quota of its own.
+      yield* github.file("someone/bot-1", "a".repeat(40), "x", 100)
+      yield* TestClock.setTime(3600_000)
+      yield* github.head("someone/bot-1")
+    }).pipe(Effect.provide(fake.layer))
+  })
+
+  it.effect("stops at a budget, tries again included", () => {
+    const fake = fakeGitHub([repository(1)])
+    fake.intercept(() => new Response("", { status: 500 }))
+    return Effect.gen(function* () {
+      const github = yield* GitHub
+      const work = Effect.andThen(Effect.flip(github.head("someone/bot-1")), Effect.flip(github.head("someone/bot-1")))
+      const error = yield* passing(work.pipe(Effect.provideService(RequestBudget, { api: 4, files: 0 })))
+      expect(error.reason).toBe("over-budget")
+      expect(fake.requests).toHaveLength(4)
+    }).pipe(Effect.provide(fake.layer))
+  })
+
   it.effect("sends the token to the API only", () => {
     const fake = fakeGitHub([{ ...repository(1), files: { "a b.md": "hi" } }])
     return Effect.gen(function* () {
@@ -134,7 +170,7 @@ describe("GitHub requests", () => {
       expect((yield* Effect.flip(github.repository("someone/bot-1"))).reason).toBe("rate-limited")
       limited = 99
       limit({})
-      expect((yield* passing(Effect.flip(github.repository("someone/bot-1")))).reason).toBe("unavailable")
+      expect((yield* Effect.flip(github.repository("someone/bot-1"))).reason).toBe("refused")
     }).pipe(Effect.provide(fake.layer))
   })
 })

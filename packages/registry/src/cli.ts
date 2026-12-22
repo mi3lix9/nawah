@@ -5,6 +5,7 @@ import { FetchHttpClient } from "effect/http"
 import { checkFolder } from "./check.ts"
 import { GitHub } from "./GitHub.ts"
 import { updateGallery } from "./registry.ts"
+import { Scanner } from "./Scanner.ts"
 import { loadSeeds } from "./seeds.ts"
 import { loadGallery, saveGallery } from "./store.ts"
 
@@ -60,7 +61,7 @@ const publish = Command.make(
   }),
 ).pipe(
   Command.withDescription("Search GitHub and write the gallery to a folder, starting from what is there"),
-  Command.provide(GitHubLive),
+  Command.provide(Layer.merge(GitHubLive, Scanner.layer)),
 )
 
 export const cli = Command.make("registry").pipe(

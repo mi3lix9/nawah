@@ -71,7 +71,10 @@ jobs:
             echo "Nothing changed."
             exit 0
           fi
+          # The branch is always one commit, or its history would grow by thousands of versions of the index a year.
+          # Runs never overlap (see concurrency), so there is no one else's push to lose.
+          git update-ref -d HEAD
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit --quiet --message "Update the gallery"
-          git push --quiet origin registry
+          git push --quiet --force origin registry

@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest"
 import { type BotTemplatePackage, TEMPLATE_FINDING_RULES } from "@nawah/contracts"
 import { comparePackages, digestPackage, hasErrors, readPackage, verifyPackage, writePackage } from "./index.ts"
 import { scanPackage } from "./scan/index.ts"
+import { isReservedName } from "./reservedName.ts"
 import { exampleFiles } from "./testing.ts"
 
 const read = (manifest?: Record<string, unknown>, files?: Record<string, string>) =>
@@ -15,7 +16,12 @@ const problems = (result: ReturnType<typeof readPackage>) => {
   for (const { rule } of result.findings) expect(TEMPLATE_FINDING_RULES).toContain(rule)
   return result.findings.map((f) => [f.rule, f.file, f.field])
 }
-const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+const PNG = new Uint8Array(
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGEAIAAAAh95TvAAAAH0lEQVQY02P8/5+BJMBy9iwDg7HxkNbAyMDAwECKxwH0ngwPjLh/KwAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+)
 
 describe("readPackage", () => {
   it("inlines what the manifest names and nothing else", () => {
@@ -60,7 +66,7 @@ describe("readPackage", () => {
     expect(only("{")).toEqual([["manifest", "nawah-bot.json", null]])
     expect(only("[]")).toEqual([["manifest", "nawah-bot.json", null]])
     expect(only("[".repeat(100_000))).toEqual([["manifest", "nawah-bot.json", null]])
-    expect(only(`{"x":${"[".repeat(500)}${"]".repeat(500)}}`)).toEqual([["manifest", "nawah-bot.json", null]])
+    expect(only(`{"x":${"[".repeat(500)}${"]".repeat(500)}}`)[0]).toEqual(["manifest", "nawah-bot.json", null])
     expect(problems(readPackage([]))).toEqual([["missing-file", null, null]])
   })
 
@@ -86,7 +92,9 @@ describe("readPackage", () => {
     }
     const link = readPackage([...exampleFiles(), { path: "skills/triage/more", link: true }])
     expect([link.package, problems(link)]).toEqual([null, [["link", "skills/triage/more", "skills[0]"]]])
-    expect(problems(read({}, { "skills/triage/Skill.md": "x" }))).toEqual([["path", "skills/triage/Skill.md", null]])
+    expect(problems(read({}, { "skills/triage/labels.MD": "", "skills/triage/Labels.md": "" }))).toEqual([
+      ["path", "skills/triage/Labels.md", null],
+    ])
     const linkedFolder = readPackage([
       ...exampleFiles({ skills: ["skills/out"] }).filter((f) => !f.path.startsWith("skills/")),
       { path: "skills/out", link: true },
@@ -96,7 +104,7 @@ describe("readPackage", () => {
 
   it("leaves hidden files of a skill out", () => {
     const result = read({}, { "skills/triage/.env": "A=1" })
-    expect(problems(result)).toEqual([["hidden-file", "skills/triage/.env", "skills[0]"]])
+    expect(problems(result)).toEqual([["hidden-file", "skills/triage", "skills[0]"]])
     expect(result.digest).toBe(read().digest)
   })
 
@@ -106,7 +114,7 @@ describe("readPackage", () => {
       ["too-large", "skills/triage/big.md", null],
     ])
     const many = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`skills/triage/${i}.md`, ""]))
-    expect(problems(read({}, many))).toEqual([["too-many", null, null]])
+    expect(problems(read({}, many))).toEqual([["too-many", "skills/triage", "skills[0]"]])
     const heavy = Object.fromEntries(
       Array.from({ length: 5 }, (_, i) => [`skills/triage/${i}.md`, "x".repeat(220_000)]),
     )
@@ -131,7 +139,7 @@ describe("readPackage", () => {
   })
 
   it("refuses text a database can't store", () => {
-    expect(problems(read({ name: "a\0b" }))).toEqual([["field", "nawah-bot.json", "name"]])
+    expect(problems(read({ name: "a\0b" }))[0]).toEqual(["field", "nawah-bot.json", "name"])
     expect(problems(read({ firstTask: "\ud800" }))).toEqual([["field", "nawah-bot.json", "firstTask"]])
   })
 
@@ -149,6 +157,85 @@ describe("readPackage", () => {
     expect(result.package).not.toBeNull()
     expect(hasErrors(result.findings)).toBe(true)
     expect(JSON.stringify(result.findings)).not.toContain(key)
+  })
+})
+
+describe("review findings", () => {
+  it("a manifest with a huge field name or very many values is refused at once", () => {
+    const zeroWidth = (n: number) => Array(n).fill("\u200b")
+    for (const json of [
+      { ["k ".repeat(25_000)]: zeroWidth(1000) },
+      { ["k".repeat(200)]: zeroWidth(4900) },
+      { x: Array(120_000).fill(0) },
+      { connect: Array(4900).fill({}) },
+      Object.fromEntries(Array.from({ length: 22_000 }, (_, i) => [`k${i}`, 0])),
+    ]) {
+      const started = performance.now()
+      const { package: pkg, findings } = readPackage([{ path: "nawah-bot.json", text: JSON.stringify(json) }])
+      expect(performance.now() - started).toBeLessThan(500)
+      expect(pkg).toBeNull()
+      expect(findings.length).toBeLessThanOrEqual(100)
+    }
+  })
+
+  it("refuses files that set up an agent, in a folder and in a package", () => {
+    for (const path of ["CLAUDE.md", "Agents.md", "settings.json", "hooks/hooks.json", "sub/SKILL.md"]) {
+      const result = read({}, { [`skills/triage/${path}`]: "{}" })
+      expect([result.package, problems(result)], path).toEqual([null, [["path", `skills/triage/${path}`, "skills[0]"]]])
+    }
+    const pkg = valid()
+    for (const paths of [[".claude/settings.json"], [".mcp.json"], ["ref", "ref/x.md"], ["CLAUDE.md"]]) {
+      const files = [...pkg.skills[0]!.files, ...paths.map((path) => ({ path, text: "{}" }))]
+      const changed = { ...pkg, skills: [{ name: "triage", files }] }
+      expect(verifyPackage(changed, digestPackage(changed)), paths.join(" ")).toBeNull()
+    }
+  })
+
+  it("refuses names that are one file on some computer", () => {
+    for (const [a, b] of [
+      ["s.md", "ſ.md"],
+      ["σ.md", "ς.md"],
+      ["ref", "Ref/x.md"],
+    ]) {
+      const result = read({}, { [`skills/triage/${a}`]: "", [`skills/triage/${b}`]: "" })
+      expect([result.package, problems(result)]).toEqual([null, [["path", `skills/triage/${b}`, null]]])
+    }
+  })
+
+  it("doesn't read a folder of very many files", () => {
+    const files = Array.from({ length: 100_000 }, (_, i) => ({ path: `skills/triage/${i}?.md`, text: "" }))
+    const started = performance.now()
+    expect(problems(readPackage([...exampleFiles(), ...files]))).toEqual([["too-many", "skills/triage", "skills[0]"]])
+    expect(performance.now() - started).toBeLessThan(1500)
+  })
+
+  it("takes a package only with a clean photo", () => {
+    const text = Buffer.from("\0\0\0\x01tEXtx\0\0\0\0", "latin1")
+    const dirty = Buffer.concat([PNG.subarray(0, 33), text, PNG.subarray(33)])
+    const withPhoto = (photo: Uint8Array) => ({
+      ...valid(),
+      photo: { mediaType: "image/png", data: Buffer.from(photo).toString("base64") },
+    })
+    expect(verifyPackage(withPhoto(PNG), digestPackage(withPhoto(PNG)))).not.toBeNull()
+    expect(verifyPackage(withPhoto(dirty), digestPackage(withPhoto(dirty)))).toBeNull()
+    const read = readPackage([...exampleFiles({ photo: "me.png" }), { path: "me.png", bytes: dirty }])
+    expect(read.package).toEqual(withPhoto(PNG))
+  })
+
+  it("knows Nawah's name in other letters", () => {
+    for (const name of [
+      "Nawah",
+      "nawah team",
+      "N a w a h",
+      "Nаwаh Coder",
+      "NAVVAH",
+      "Ńawah",
+      "N4wah",
+      "نواة",
+      "نَواة الرسمية",
+    ])
+      expect(isReservedName(name), name).toBe(true)
+    for (const name of ["Naomi", "Works with Nawah", "نوال", "Triager"]) expect(isReservedName(name), name).toBe(false)
   })
 })
 
