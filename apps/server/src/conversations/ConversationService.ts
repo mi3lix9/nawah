@@ -342,7 +342,7 @@ export class ConversationService extends Context.Service<
           (yield* loadMessages(sql, last, me)).map((m) => [
             m.conversationId as string,
             // The list shows a page by its title; the source stays out of it.
-            m.kind === "bot-html" ? { ...m, body: m.ref ?? "" } : m,
+            m.kind === "bot-html" ? { ...m, body: m.ref ?? "", pageImages: [] } : m,
           ]),
         )
         // Chats show the other person, bot-chats the Bot.

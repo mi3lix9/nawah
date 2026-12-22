@@ -38,6 +38,12 @@ The contract is `packages/contracts/src/content.ts`, together with the `messages
   - A 10 s timeout and a 10 MB limit, and only sniffed image types.
   - The same URL is cached as one media row (by URL hash) for 24 h.
   - Any failure gets Invalid naming the URL.
+- **Remote images in a Bot's page (`bot-html`):** the page itself never loads one. Its CSP keeps `img-src data: blob:`, because an image URL a script can pick is a way to send data out. Instead:
+  - When the page is posted, the server finds the image URLs written in its source (`findPageImages`): `<img>` `src` and `srcset`, video `poster`, SVG `<image>`, CSS `url()`, and quoted https URLs in scripts whose path ends in jpg, jpeg, png, webp or gif. It fetches them under the rules above. A URL a script puts together at run time is not found and stays blocked.
+  - Limits: 30 different images, 6 MB and 15 s per page, 6 at a time, and 90 images a minute per Bot (apart from its 30 uploads).
+  - The page is posted at once with `pageImages: null`; its images follow in the background as `pageImages: [{ url, media }]`. An image that fails or passes a limit is left out, and the page never fails because of one.
+  - Only people who can read the message can read its images (`message_media`), like any other media.
+  - The app downloads them with its own media ticket and writes them into the source as `data:` URIs before it makes the sandboxed page. The ticket never goes into the page.
 - Albums hold 1–`MAX_ALBUM` items. Images and videos can be mixed. Files go only with files. A voice message is a single item.
 
 ### Poll and to-do list

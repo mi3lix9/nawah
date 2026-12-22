@@ -4,16 +4,18 @@ import type { Message } from "@nawah/contracts"
 import { iOS } from "one/ios"
 import { useMemo, useState } from "react"
 import { useScheme } from "./scheme.ts"
+import { usePage } from "./usePage.ts"
 
 export const PageFrame = ({ m, full }: { m: Message; full: boolean }) => {
   const scheme = useScheme()
-  const html = useMemo(() => sandboxedHtml(m.body, scheme, "webview"), [m.body, scheme])
+  const source = usePage(m)
+  const html = useMemo(() => (source === null ? null : sandboxedHtml(source, scheme, "webview")), [source, scheme])
   const leave = useMemo(pageLeaveGuard, [html])
   const [load, setLoad] = useState(0)
   const [gone, setGone] = useState(false)
   const [height, setHeight] = useState<number>(HTML_HEIGHT.initial)
   const style = full ? { flex: 1, minHeight: 0 } : { height }
-  if (gone) return <div style={style} />
+  if (gone || html === null) return <div aria-busy={!gone} style={style} />
   return (
     <iOS.WebView
       key={`${scheme}:${load}`}

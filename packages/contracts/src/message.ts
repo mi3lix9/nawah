@@ -4,6 +4,7 @@ import { Content } from "./content.ts"
 import { LinkPreview } from "./link.ts"
 import { MAX_POST_TAGS } from "./group.ts"
 import { ChannelId, ConversationId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
+import { PageImage } from "./pageImages.ts"
 import { MessageStoryField } from "./story.ts"
 
 export const MAX_BODY = 8000
@@ -78,6 +79,11 @@ export const Message = Schema.Struct({
   content: Schema.NullOr(Content).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** The page its link points to (title, description, image); null when it has none, it was removed, and from older servers. */
   linkPreview: Schema.NullOr(LinkPreview).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /**
+   * On a "bot-html" page: the remote images in its source, fetched by the server, for the app to put in (`findPageImages`).
+   * Null while the server is still fetching them, a moment after the page is posted. Empty elsewhere and from older servers.
+   */
+  pageImages: Schema.NullOr(Schema.Array(PageImage)).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   /** A reply or reaction to a story, quoted above the body. Null otherwise, and from older servers. */
   story: MessageStoryField,
   mentions: Schema.Array(Mention),

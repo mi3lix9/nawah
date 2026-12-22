@@ -49,9 +49,9 @@ export const fetchRemote = (
   }).pipe(Effect.timeoutOrElse({ duration: "10 seconds", orElse: () => Effect.fail(fail("it took too long")) }))
 }
 
-/** The remote-image proxy (SPEC "Remote images"): `fetchRemote` at 10 MB, and the bytes must sniff as an image. */
-export const fetchImage = (url: string) =>
-  fetchRemote(url, { accept: "image/*", maxBytes: MAX_REMOTE_BYTES }).pipe(
+/** The remote-image proxy (SPEC "Remote images"): `fetchRemote` at 10 MB or less, and the bytes must sniff as an image. */
+export const fetchImage = (url: string, maxBytes = MAX_REMOTE_BYTES) =>
+  fetchRemote(url, { accept: "image/*", maxBytes: Math.min(maxBytes, MAX_REMOTE_BYTES) }).pipe(
     Effect.flatMap(({ bytes }) => {
       const contentType = sniffImage(bytes)
       return contentType
