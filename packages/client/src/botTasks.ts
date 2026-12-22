@@ -10,7 +10,7 @@ import type {
 } from "@nawah/contracts"
 import { intlTag, makeT, type Translation } from "@nawah/ui/i18n"
 import { durationWords, everyWords, isWeekdays, weekdayShort } from "./agentWords.ts"
-import { sameDay, timeLabel } from "./select.ts"
+import { sameDay } from "./select.ts"
 
 export const taskEn = {
   "task.everyDay": "Every day",
@@ -95,9 +95,12 @@ export interface TaskNames {
 }
 export const NO_NAMES: TaskNames = { place: () => null, room: () => null, connection: () => null }
 
+/** "9:00 AM", in the app's clock. */
+const timeWords = (at: number) => new Date(at).toLocaleTimeString(intlTag(), { hour: "numeric", minute: "2-digit" })
+
 /** "today at 9:00 AM", "yesterday at …", "Thu 24 Dec at …": before now or after it, in the app's clock. */
 export const taskMoment = (at: number, now: number = Date.now()): string => {
-  const time = timeLabel(at)
+  const time = timeWords(at)
   if (sameDay(at, now)) return tTask("task.today", { time })
   const d = new Date(now)
   const day = (by: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + by).getTime()
@@ -109,7 +112,7 @@ export const taskMoment = (at: number, now: number = Date.now()): string => {
 
 /** "9:00 AM" from "09:00". */
 const clock = (hhmm: string) =>
-  timeLabel(new Date(2000, 0, 1, Number(hhmm.slice(0, 2)), Number(hhmm.slice(3, 5))).getTime())
+  timeWords(new Date(2000, 0, 1, Number(hhmm.slice(0, 2)), Number(hhmm.slice(3, 5))).getTime())
 
 const daysOf = (days: ReadonlyArray<number>) =>
   days.length === 7

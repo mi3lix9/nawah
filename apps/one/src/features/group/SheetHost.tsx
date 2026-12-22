@@ -5,7 +5,8 @@ import { openSheet, type Sheet as SheetT, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn, Icon, IconButton, Sheet } from "../../ui/index.ts"
-import { BotSettingsSheet } from "../bot/BotSettingsSheet.tsx"
+import { asBotSettings, backInBotSettings, BotSettings } from "../bot/settings/BotSettings.tsx"
+import { TaskEditor } from "../bot/settings/TaskEditor.tsx"
 import { HtmlPageSheet } from "../bot/message/HtmlPageSheet.tsx"
 import { DeleteMessagesSheet, ForwardSheet } from "../conversation/select/ForwardSheet.tsx"
 import { NewDialog } from "../new/NewDialog.tsx"
@@ -28,7 +29,6 @@ import { AddStatusRulesSheet, NewStatusRulesSheet } from "../statusRules/Templat
 import { EditStatusRuleSheet, StatusRuleGroupSheet } from "../statusRules/RuleSheets.tsx"
 import { EditPlaceSheet } from "../statusRules/PlaceSheets.tsx"
 import { GroupSettings } from "./GroupSettings.tsx"
-import { EditAutomationSheet } from "../agents/AutomationSheet.tsx"
 import { EditConnectionSheet } from "../agents/ConnectionSheet.tsx"
 import { ApplyTemplateSheet } from "../agents/Templates.tsx"
 import { ChannelSheetBody, channelSheetTitle } from "../channels/sheets.tsx"
@@ -110,7 +110,7 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
     case "BotSettings":
       return t("title.botSettings")
     case "EditAutomation":
-      return s.automationId === null ? t("ag.newAutomation") : t("ag.editAutomation")
+      return s.automationId === null ? t("bs.newTask") : t("bs.editTask")
     case "EditConnection":
       return s.connectionId === null ? t("ag.addConn", { kind: t(`ag.conn.${s.kind}`) }) : t("ag.connection")
     case "ApplyTemplate":
@@ -152,10 +152,8 @@ const Body = ({ s }: { s: SheetT }) => {
       return <ChangePasswordSheet />
     case "HtmlPage":
       return <HtmlPageSheet />
-    case "BotSettings":
-      return <BotSettingsSheet />
     case "EditAutomation":
-      return <EditAutomationSheet key={`${s.botId}-${s.automationId}`} s={s} />
+      return <GroupTask key={`${s.botId}-${s.automationId}`} s={s} />
     case "EditConnection":
       return <EditConnectionSheet key={`${s.groupId}-${s.connectionId}-${s.kind}`} s={s} />
     case "ApplyTemplate":
@@ -195,6 +193,14 @@ const Body = ({ s }: { s: SheetT }) => {
   }
 }
 
+/** A task opened from Group settings: the same editor, in a sheet of its own. */
+const GroupTask = ({ s }: { s: Extract<SheetT, { _tag: "EditAutomation" }> }) => {
+  const { store } = useSessionState()
+  const bot = store.bots.find((b) => b.bot.id === s.botId)?.bot
+  const back = backOf(s)
+  return bot && back ? <TaskEditor bot={bot} id={s.automationId} done={back} /> : null
+}
+
 /** `full`: on a phone the sheet is a screen, so Close becomes a Back arrow at the start, like a native header.
  *  `back`: a Back arrow before the title, to the sheet this one was opened from; on a full phone screen it is the only arrow. */
 const Header = ({ title, full, back }: { title: string; full: boolean; back: (() => void) | null }) => {
@@ -208,7 +214,7 @@ const Header = ({ title, full, back }: { title: string; full: boolean; back: (()
           "max-md:sticky max-md:top-0 max-md:z-10 max-md:justify-start max-md:gap-2 max-md:bg-[var(--bg)] max-md:px-2",
       )}
     >
-      {back ? <IconButton label={t("common.back")} icon="back" className="rtl:-scale-x-100" onClick={back} /> : null}
+      {back ? <IconButton label={t("common.back")} icon="back" onClick={back} /> : null}
       <h2 className="min-w-0 flex-1 truncate text-lg font-semibold">{title}</h2>
       {full ? (
         <button
@@ -220,7 +226,7 @@ const Header = ({ title, full, back }: { title: string; full: boolean; back: (()
           )}
           onClick={close}
         >
-          {phone ? <Icon name="back" size={22} className="rtl:-scale-x-100" /> : <Icon name="close" size={20} />}
+          {phone ? <Icon name="back" size={22} /> : <Icon name="close" size={20} />}
         </button>
       ) : (
         <IconButton label={t("common.close")} icon="close" onClick={close} />
@@ -239,13 +245,8 @@ const backOf = (s: SheetT) =>
         ? () => openSheet(s.draft ?? { _tag: "StatusRuleGroup", groupId: s.groupId })
         : s._tag === "EditPlace" && s.back
           ? () => openSheet(s.back!)
-          : s._tag === "EditAutomation"
-            ? () =>
-                openSheet(
-                  s.groupId
-                    ? { _tag: "GroupSettings", groupId: s.groupId, tab: "automations" }
-                    : { _tag: "BotSettings", botId: s.botId, tab: "automations" },
-                )
+          : s._tag === "EditAutomation" && s.groupId
+            ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId!, tab: "automations" })
             : s._tag === "EditConnection"
               ? () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "connections" })
               : s._tag === "ApplyTemplate"
@@ -260,8 +261,17 @@ export const SheetHost = () => {
     s?._tag === "RoomSettings"
       ? (store.groups[s.groupId]?.rooms.find((r) => r.room.id === s.roomId)?.room.name ?? "")
       : ""
+  // Bot settings draw their own header and body, and Back (Android's too) goes through their pages before it closes.
+  const bot = asBotSettings(s)
+  const phone = useWindowSize().width < 768
+  const cancel = () => openSheet(bot && phone ? backInBotSettings(bot, phone) : null)
   const full =
-    s?._tag === "GroupSettings" || s?._tag === "HtmlPage" || s?._tag === "RoomSettings" || s?._tag === "SectionSettings"
+    bot !== null ||
+    s?._tag === "EditAutomation" ||
+    s?._tag === "GroupSettings" ||
+    s?._tag === "HtmlPage" ||
+    s?._tag === "RoomSettings" ||
+    s?._tag === "SectionSettings"
   return (
     <>
       {/* Keyed by mode: a phone presents full and plain sheets differently, and changing an open Dialog's
@@ -270,7 +280,7 @@ export const SheetHost = () => {
         key={full ? "full" : "plain"}
         label={s ? titleOf(s, roomName, store) : t("dialog")}
         open={s !== null}
-        onCancel={close}
+        onCancel={cancel}
         full={full}
         className={cn(
           s?._tag === "ChangePassword" && "md:max-w-md",
@@ -305,15 +315,19 @@ export const SheetHost = () => {
             s?._tag === "ChannelSettings") &&
             "md:max-w-[480px]",
           s?._tag === "Profile" && "md:max-w-[420px]",
-          (s?._tag === "EditAutomation" || s?._tag === "EditConnection" || s?._tag === "ApplyTemplate") &&
+          (s?._tag === "EditConnection" || s?._tag === "ApplyTemplate") &&
             "md:max-h-[calc(100dvh-48px)] md:max-w-[560px]",
-          s?._tag === "BotSettings" && "md:max-h-[calc(100dvh-48px)] md:w-[min(720px,calc(100vw-48px))]",
+          // One size, whatever the section holds or loads.
+          (bot || s?._tag === "EditAutomation") &&
+            "flex flex-col overflow-hidden md:h-[min(680px,calc(100dvh-48px))] md:max-h-none md:w-[min(760px,calc(100vw-48px))]",
           s?._tag === "GroupSettings" && "md:h-[min(720px,85vh)] md:w-[min(720px,calc(100vw-48px))]",
           s?._tag === "HtmlPage" &&
             "flex flex-col overflow-hidden md:h-[calc(100dvh-48px)] md:max-h-none md:w-[calc(100vw-48px)] md:max-w-none",
         )}
       >
-        {s ? (
+        {bot ? (
+          <BotSettings key={bot.botId} s={bot} />
+        ) : s ? (
           <>
             <Header title={titleOf(s, roomName, store)} full={full} back={backOf(s)} />
             <Body s={s} />

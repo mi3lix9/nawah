@@ -19,7 +19,8 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Avatar, Button, cn, Icon, IconButton, SearchField, Select, Sheet, useToast } from "../../ui/index.ts"
 import { loadMePage } from "../settings/data.ts"
 import { BotRunFields, ReplyWhenField, runSetting } from "./BotFields.tsx"
-import { RecipeFields, TemplateChip, TemplatePicker } from "../bot/access.tsx"
+import { TemplateChip, TemplatePicker } from "../bot/access.tsx"
+import { RecipeFields } from "../bot/RecipeFields.tsx"
 
 type Kind = "chat" | "group" | "bot"
 
@@ -465,7 +466,7 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
               className="flex w-full items-center gap-2 px-3 py-2 text-start text-sm font-medium"
               onClick={() => setRecipeOpen((o) => !o)}
             >
-              <span className="flex-1">{t("botTab.recipe")}</span>
+              <span className="flex-1">{t("bs.instructions")}</span>
               <span className={cn("flex text-[var(--muted)] transition-transform", recipeOpen && "rotate-180")}>
                 <Icon name="chevronDown" size={15} />
               </span>
@@ -475,7 +476,6 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
                 <RecipeFields
                   soul={bot.soul}
                   instructions={bot.instructions}
-                  rows={3}
                   change={(f, v) => setBot((b) => ({ ...b, [f]: v }))}
                 />
               </div>

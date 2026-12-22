@@ -11,6 +11,23 @@ import { readPref, writePref } from "../session/storage.ts"
 /** A room's or Section's settings tab: its form, or its Permissions (overwrites). */
 export type ScopeTab = "general" | "permissions"
 
+/** A section of Bot settings, in its side list. */
+export type BotSection =
+  | "general"
+  | "instructions"
+  | "memory"
+  | "tasks"
+  | "team"
+  | "activity"
+  | "people"
+  | "permissions"
+
+/** Inside Automatic tasks: "New task"'s starting points, or a task's editor (`id` null: a new one, from `preset`). */
+export type BotTaskView =
+  | { readonly _tag: "pick" }
+  | { readonly _tag: "edit"; readonly id: string }
+  | { readonly _tag: "edit"; readonly id: null; readonly preset: import("@nawah/client").TaskPreset }
+
 /** The open sheet or dialog (web `Sheet`): what it is about. Its form fields are the sheet's own state. */
 /** A new rule set, not saved yet: `rank` places it in my list on Save. */
 export type NewStatusRulesSheet = {
@@ -45,9 +62,15 @@ export type Sheet =
       readonly groupId: string
       readonly tab?: "members" | "rooms" | "connections" | "automations" | "templates"
     }
-  | { readonly _tag: "BotSettings"; readonly botId: string; readonly tab?: import("../features/bot/access.tsx").BotTab }
-  /** Proactive Bots: an automation's builder (`automationId` null: new; `groupId`: Back goes to that Group's
-   *  Automations tab), a Group's Connection (`connectionId` null: new, of `kind`), applying a template. */
+  /** `tab` left out: General, or on a phone the list of sections. `task` only with tab "tasks". */
+  | {
+      readonly _tag: "BotSettings"
+      readonly botId: string
+      readonly tab?: BotSection
+      readonly task?: BotTaskView
+    }
+  /** Proactive Bots: a task's editor (`automationId` null: new). With `groupId` it is a sheet of its own and Back goes
+   *  to that Group's Automations tab; without, it opens inside Bot settings. A Group's Connection (`connectionId` null: new, of `kind`), applying a template. */
   | {
       readonly _tag: "EditAutomation"
       readonly botId: string

@@ -34,7 +34,7 @@ const words = (d: AutomationDraft) =>
   taskSentence(d, "Atlas", names, now)
     .map((p) => p.text)
     .join("")
-const nine = new Date(2000, 0, 1, 9).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+const nine = new Date(2000, 0, 1, 9).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
 
 afterEach(() => setLocale("en"))
 

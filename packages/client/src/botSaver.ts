@@ -7,7 +7,11 @@ import type { Bot } from "@nawah/contracts"
 export type BotPatch = Partial<Bot> | ((bot: Bot) => Partial<Bot>)
 
 /** Shown at once. Resolves when saved; rejects when not, with this change (only) taken back. */
-export type SaveBot = (patch: BotPatch) => Promise<Bot>
+export type SaveBot = (
+  patch: BotPatch,
+  /** Another call that answers with the Bot (its photo), in the same line. */
+  send?: () => Promise<Bot>,
+) => Promise<Bot>
 
 export const makeBotSaver = (o: {
   /** The Bot on screen now. */
@@ -25,7 +29,7 @@ export const makeBotSaver = (o: {
     if (saved) o.show(waiting.reduce((bot: Bot, w) => ({ ...bot, ...made(bot, w.patch) }), saved))
   }
 
-  return (patch) => {
+  return (patch, send) => {
     // Nothing on its way: what the screen shows is what the server has.
     if (waiting.length === 0) saved = o.read()
     const mine = { patch }
@@ -34,7 +38,7 @@ export const makeBotSaver = (o: {
     const run = async () => {
       const base = saved!
       try {
-        const next = await o.send(base, made(base, patch))
+        const next = await (send ? send() : o.send(base, made(base, patch)))
         saved = next
         return next
       } finally {
