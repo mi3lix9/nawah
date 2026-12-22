@@ -240,6 +240,8 @@ export interface Ui {
   readonly membersPeek: boolean
   /** Messages from blocked people I chose to Show. */
   readonly shownBlocked: ReadonlyArray<string>
+  /** The last room I had open in a workspace: Home opens it on a wide screen. Kept on this device. */
+  readonly lastRoomId: string | null
   /** The open chat folder; null is All chats. Kept on this device. */
   readonly folderId: string | null
   /** The open feed: a folder's id, SAVED_FEED, or null for All. Kept on this device. */
@@ -325,6 +327,7 @@ let state: Ui = {
   memberCard: null,
   membersPeek: false,
   shownBlocked: [],
+  lastRoomId: readPref("lastRoom"),
   folderId: readPref("folder"),
   feedFolderId: readPref("feedFolder"),
   feedTap: 0,
@@ -343,6 +346,7 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   theme: ["theme", (v) => v],
   chatTheme: ["chatTheme", (v) => JSON.stringify(v)],
   wallpaperImage: ["chatWallpaper.image", (v) => v],
+  lastRoomId: ["lastRoom", (v) => v],
   folderId: ["folder", (v) => v],
   feedFolderId: ["feedFolder", (v) => v],
 }

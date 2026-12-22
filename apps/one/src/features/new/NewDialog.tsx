@@ -3,6 +3,8 @@
 import {
   botFormError,
   botHandleInput,
+  can,
+  homeGroup,
   isBotHandle,
   isRoomName,
   presenceOf,
@@ -13,10 +15,21 @@ import {
 import type { BotTemplate, ChatMode, ModelSelection, PersonWithStatus, ReplyIn, RuntimeMode } from "@nawah/contracts"
 import { useEffect, useRef, useState } from "react"
 import { conversationHref, groupHref, navigate, settingsHref } from "../../app/nav.ts"
-import { openSheet, setUi, useUi } from "../../app/ui.ts"
+import { openSheet, setUi, type Sheet as SheetOf, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
-import { Avatar, Button, cn, Icon, IconButton, SearchField, Select, Sheet, useToast } from "../../ui/index.ts"
+import {
+  Avatar,
+  Button,
+  cn,
+  Icon,
+  IconButton,
+  type IconName,
+  SearchField,
+  Select,
+  Sheet,
+  useToast,
+} from "../../ui/index.ts"
 import { loadMePage } from "../settings/data.ts"
 import { BotRunFields, ReplyWhenField, runSetting } from "./BotFields.tsx"
 import { TemplateChip, TemplatePicker } from "../bot/access.tsx"
@@ -71,8 +84,14 @@ const emptyBot: BotForm = {
   model: null,
 }
 
+/** What the server lets me start: a workspace has no New Group, and its owner may keep Bots to admins or off. */
+const mayMake = (store: Store, kind: Kind) =>
+  kind === "chat" || (kind === "group" ? store.myServer.canCreateGroups : store.myServer.canCreateBots)
+
 export const NewDialog = () => {
-  const kind = useUi((u) => u.newKind)
+  const { store } = useSessionState()
+  const picked = useUi((u) => u.newKind)
+  const kind = mayMake(store, picked) ? picked : "chat"
   const close = () => setUi({ newOpen: false })
   return (
     <Sheet label={t(TITLES[kind])} open onCancel={close}>
@@ -305,6 +324,23 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
     </div>
   )
 
+  const kinds = tabs.filter((k) => mayMake(store, k))
+  const home = homeGroup(store)
+  // Above the people: a room or an invite in a workspace, and Channels while the server has them.
+  const starts: ReadonlyArray<{ readonly sheet: SheetOf; readonly label: string; readonly icon: IconName }> = [
+    ...(home && can(home.myPermissions, "ManageRooms")
+      ? [{ sheet: { _tag: "AddRoom", groupId: home.group.id }, label: t("newRoom"), icon: "hash" } as const]
+      : []),
+    ...(home && can(home.myPermissions, "CreateInvites")
+      ? [{ sheet: { _tag: "AddMembers", groupId: home.group.id }, label: t("group.invite"), icon: "userPlus" } as const]
+      : []),
+    ...(store.server.rules.channels
+      ? ([
+          { sheet: { _tag: "NewChannel" }, label: t("channel.new"), icon: "megaphone" },
+          { sheet: { _tag: "FindChannel" }, label: t("channel.find"), icon: "search" },
+        ] as const)
+      : []),
+  ]
   const projects = store.projects[bot.connectorId] ?? []
   return (
     <div className="flex flex-col gap-4 p-5">
@@ -312,48 +348,46 @@ const NewBody = ({ kind, close }: { kind: Kind; close: () => void }) => {
         <h2 className="text-lg font-semibold">{t(TITLES[kind])}</h2>
         <IconButton label={t("common.close")} icon="close" onClick={close} />
       </header>
-      <div role="tablist" aria-label={t("new.what")} className="flex gap-1 rounded-lg bg-[var(--surface-2)] p-1">
-        {tabs.map((k) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={kind === k}
-            className={cn(
-              "flex-1 rounded-md py-1.5 text-sm",
-              kind === k ? "bg-[var(--bg)] font-semibold shadow-sm" : "text-[var(--ink-2)]",
-            )}
-            onClick={() => changeKind(k)}
-          >
-            {t(TAB_WORDS[k])}
-          </button>
-        ))}
-      </div>
+      {kinds.length > 1 ? (
+        <div role="tablist" aria-label={t("new.what")} className="flex gap-1 rounded-lg bg-[var(--surface-2)] p-1">
+          {kinds.map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={kind === k}
+              className={cn(
+                "flex-1 rounded-md py-1.5 text-sm",
+                kind === k ? "bg-[var(--bg)] font-semibold shadow-sm" : "text-[var(--ink-2)]",
+              )}
+              onClick={() => changeKind(k)}
+            >
+              {t(TAB_WORDS[k])}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {kind === "chat" ? (
         <div role="tabpanel">
-          {/* Channels: start one, or find a public one by @handle. */}
-          <div className="mb-3 grid grid-cols-2 gap-2">
-            {(
-              [
-                ["NewChannel", "channel.new", "megaphone"],
-                ["FindChannel", "channel.find", "search"],
-              ] as const
-            ).map(([tag, label, icon]) => (
-              <button
-                key={tag}
-                type="button"
-                data-new-channel={tag}
-                className="flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--rule)] text-sm font-medium hover:bg-[var(--hover)]"
-                onClick={() => {
-                  close()
-                  openSheet({ _tag: tag })
-                }}
-              >
-                <Icon name={icon} size={16} />
-                {t(label)}
-              </button>
-            ))}
-          </div>
+          {starts.length > 0 ? (
+            <div className={cn("mb-3 grid gap-2", starts.length > 1 && "grid-cols-2")}>
+              {starts.map(({ sheet, label, icon }) => (
+                <button
+                  key={sheet._tag}
+                  type="button"
+                  data-new-channel={sheet._tag}
+                  className="flex h-10 items-center justify-center gap-2 rounded-lg border border-[var(--rule)] text-sm font-medium hover:bg-[var(--hover)]"
+                  onClick={() => {
+                    close()
+                    openSheet(sheet)
+                  }}
+                >
+                  <Icon name={icon} size={16} />
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <p className="mb-3 text-sm text-[var(--muted)]">{t("new.chatHint")}</p>
           {peoplePicker}
         </div>

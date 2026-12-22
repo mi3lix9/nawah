@@ -7,6 +7,7 @@ import {
   can,
   type GroupView,
   isRoomName,
+  isWorkspace,
   orderedRooms,
   presenceOf,
   roomNameInput,
@@ -149,7 +150,7 @@ const Tool = ({
   </button>
 )
 
-const RoleTag = ({ role }: { role: "owner" | "admin" | "member" | undefined }) =>
+export const RoleTag = ({ role }: { role: "owner" | "admin" | "member" | undefined }) =>
   role ? (
     <span
       className={cn(
@@ -594,8 +595,9 @@ const Members = ({
           ))}
         </SettingsGroup>
       ) : null}
-      {/* Leaving is about membership, so it closes the member list (WhatsApp's "Exit group"). Owners can't leave. */}
-      {view.me.role !== "owner" ? (
+      {/* Leaving is about membership, so it closes the member list (WhatsApp's "Exit group"). Owners can't leave, and
+          in a workspace nobody does. */}
+      {view.me.role !== "owner" && !isWorkspace(store) ? (
         <SettingsGroup label={t("group.leave")}>
           <SettingsRow
             icon="logout"

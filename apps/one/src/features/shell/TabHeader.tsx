@@ -9,7 +9,7 @@ export const TabHeader = ({
   action,
   children,
 }: {
-  title: string
+  title: ReactNode
   /** Buttons before the action, on every platform (the Feed's search and ⋯). */
   menu?: ReactNode
   action?: ReactNode

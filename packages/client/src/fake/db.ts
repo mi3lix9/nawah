@@ -264,12 +264,30 @@ export class FakeDb {
     readonly options: { readonly photoBucket?: boolean; readonly rules?: ServerRules } = {},
   ) {
     this.seed()
+    if (this.serverRules.mode === "workspace") this.keepHomeGroup()
     this.channels.seed()
     this.seedFolders()
     this.agents.seed()
     this.sessions = [
       { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
     ]
+  }
+
+  /** A workspace shows its one Group: the others, their rooms and what was said there are gone, as the server hides them. */
+  private keepHomeGroup() {
+    const home = this.myServer().homeGroupId
+    for (const g of this.groups.keys()) if (g !== home) this.groups.delete(g)
+    const members = this.members.splice(0)
+    this.members.push(...members.filter((m) => m.groupId === home))
+    for (const r of this.rooms.values()) {
+      if (r.groupId === home) continue
+      this.rooms.delete(r.id)
+      this.conversations.delete(r.conversationId)
+      this.participants.delete(r.conversationId)
+      this.messages.delete(r.conversationId)
+    }
+    const inbox = this.inbox.splice(0)
+    this.inbox.push(...inbox.filter((i) => i.conversationId === null || this.conversations.has(i.conversationId)))
   }
 
   // ---- plumbing ------------------------------------------------------------
@@ -2540,6 +2558,10 @@ export class FakeDb {
     const q = query.trim().toLowerCase().replace(/^@/, "")
     const matches = [...this.people.values()].filter((p) => {
       if (p.id === this.meId || this.blockedMe.has(p.id)) return false
+      // A workspace finds only its own people.
+      const home = this.myServer().homeGroupId
+      if (home !== null && !this.members.some((m) => m.groupId === home && (m.memberId as string) === p.id))
+        return false
       const mine = this.contacts.get(p.id)
       return (
         p.handle.includes(q) ||

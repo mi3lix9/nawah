@@ -1,6 +1,6 @@
-// Native tabs: Chats (the home list), Feed (once I subscribe to a channel, per Settings › Feed), Contacts and Settings, as the web phone's bottom bar. Icons are the kit's paths, drawn
+// Native tabs: Chats (the home list; Home and People in a workspace), Feed (once I subscribe to a channel, per Settings › Feed), Contacts and Settings, as the web phone's bottom bar. Icons are the kit's paths, drawn
 // as SVG (the tab bar tints their shape). The Chats header has New (Chat, Group or Bot); Android's is the page's own.
-import { feedTabShown, unreadConversations } from "@nawah/client"
+import { feedTabShown, homeUnread } from "@nawah/client"
 import { paths, type IconName } from "@nawah/ui/iconPaths"
 import { Stack, Tabs, usePathname } from "one"
 import { setUi } from "../../src/app/ui.ts"
@@ -8,6 +8,7 @@ import { t } from "../../src/i18n.ts"
 import { useSessionState } from "../../src/session/provider.tsx"
 import { useThemeScope } from "../../src/ui/theme.ts"
 import { FloatingTabs } from "../../src/features/shell/FloatingTabs.tsx"
+import { homeTab, peopleTab } from "../../src/features/shell/tabs.ts"
 
 const android = process.env.ONE_PLATFORM === "android"
 
@@ -37,7 +38,9 @@ export default function TabsLayout() {
   const contacts = path.startsWith("/contacts")
   const feed = path.startsWith("/feed")
   const { store } = useSessionState()
-  const unread = unreadConversations(store)
+  const unread = homeUnread(store)
+  const home = homeTab(store)
+  const people = peopleTab(store)
   // The bar takes the theme's colours (as hex: native options don't read CSS variables) and the app's font, so it
   // reads as part of the app rather than stock Material; explicit colours also keep it drawn across a theme switch.
   const scope = useThemeScope()
@@ -59,13 +62,7 @@ export default function TabsLayout() {
       {/* Android: Chats draws its own top bar (title, New as an icon); a native toolbar action there is ALL-CAPS text. */}
       <Stack.Screen
         options={{
-          title: settings
-            ? t("tabs.settings")
-            : contacts
-              ? t("contacts.title")
-              : feed
-                ? t("feed.title")
-                : t("tabs.chats"),
+          title: settings ? t("tabs.settings") : contacts ? people.label : feed ? t("feed.title") : home.label,
           headerShown: !android,
         }}
       >
@@ -83,8 +80,8 @@ export default function TabsLayout() {
         <Tabs.Screen
           name="index"
           options={{
-            title: t("tabs.chats"),
-            tabBarIcon: tabIcon("chat"),
+            title: home.label,
+            tabBarIcon: tabIcon(home.icon),
             ...(unread > 0 ? { tabBarBadge: unread } : {}),
           }}
         />
@@ -96,7 +93,7 @@ export default function TabsLayout() {
             ...(feedTabShown(store) ? {} : { href: null }),
           }}
         />
-        <Tabs.Screen name="contacts" options={{ title: t("contacts.title"), tabBarIcon: tabIcon("contacts") }} />
+        <Tabs.Screen name="contacts" options={{ title: people.label, tabBarIcon: tabIcon(people.icon) }} />
         <Tabs.Screen name="settings" options={{ title: t("tabs.settings"), tabBarIcon: tabIcon("gear") }} />
       </Tabs>
       {android ? <FloatingTabs /> : null}

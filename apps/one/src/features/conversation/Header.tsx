@@ -12,7 +12,7 @@ import {
   ownerRing,
 } from "@nawah/client"
 import { useMembersFit } from "./MembersPanel.tsx"
-import { groupHref } from "../../app/nav.ts"
+import { roomsHref } from "../../app/nav.ts"
 import { threadName } from "../../app/select.ts"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -94,7 +94,7 @@ export const ConversationHeader = ({ view }: { view: ConversationView }) => {
     const search = <SearchField conversationId={c.id} label={t("search.room", { room: room?.name ?? "" })} />
     return (
       <TopBar
-        back={<BackPill {...(single || !group ? {} : { href: groupHref(group.group.id) })} />}
+        back={<BackPill {...(single || !group ? {} : { href: roomsHref(store, group.group.id) })} />}
         title={
           // A one-room Group has no rooms sidebar, so its name here opens Group settings.
           single && group ? (

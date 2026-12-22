@@ -98,8 +98,9 @@ export const liveRing = (ring: StoryRing | undefined, now: number): StoryRing | 
 export const ringState = (ring: StoryRing): RingState =>
   ring.unseen ? (ring.closeFriends ? "close" : "unseen") : "seen"
 
-/** Stories show at all: loaded, and not turned off. */
-export const storiesOn = (store: Store): boolean => store.stories !== null && store.stories.settings.enabled
+/** Stories show at all: the server has them on, they are loaded, and I didn't turn them off. */
+export const storiesOn = (store: Store): boolean =>
+  store.server.rules.stories && store.stories !== null && store.stories.settings.enabled
 
 /** The ring of one owner (a person or Group id), mine included, hidden ones too; null without live stories. */
 export const ringOf = (store: Store, ownerKey: string, now: number): StoryRing | null => {
