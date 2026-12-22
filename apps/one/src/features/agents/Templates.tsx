@@ -1,6 +1,7 @@
 // Group settings → Templates (specs/bot-platform §7): a gallery by area. Applying one asks which of my Bots plays
 // each role and which room it uses, lists what it will add, then makes the normal RPC calls (runPlan).
 import {
+  connectionsOn,
   findTemplate,
   type GroupView,
   missingChoices,
@@ -26,40 +27,48 @@ import { connectionEmoji } from "./ConnectionsTab.tsx"
 import { deviceZone, loadConnections, loadGroupAutomations } from "./data.ts"
 import { SectionTitle } from "./parts.tsx"
 
-export const TemplatesTab = ({ view }: { view: GroupView }) => (
-  <div className="flex flex-col gap-5">
-    <p className="px-1 text-xs text-[var(--muted)]">{t("ag.templatesHint")}</p>
-    {TEMPLATE_AREAS.map((area) => (
-      <section key={area} className="flex flex-col gap-2">
-        <h3 className="px-1 text-[13px] font-semibold tracking-wide text-[var(--muted)] uppercase">
-          {templateAreaName(area)}
-        </h3>
-        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {templatesIn(area).map((tpl) => (
-            <li key={tpl.id}>
-              <button
-                type="button"
-                className="flex w-full items-start gap-3 rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 text-start shadow-xs transition hover:border-[var(--accent)]"
-                onClick={() => openSheet({ _tag: "ApplyTemplate", groupId: view.group.id, templateId: tpl.id })}
-              >
-                <span
-                  aria-hidden="true"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-2)] text-lg"
+export const TemplatesTab = ({ view }: { view: GroupView }) => {
+  const { store } = useSessionState()
+  // A template that makes a Connection has no use on a server without them.
+  const areas = TEMPLATE_AREAS.map((area) => ({
+    area,
+    templates: templatesIn(area).filter((tpl) => connectionsOn(store) || tpl.connections.length === 0),
+  })).filter((x) => x.templates.length > 0)
+  return (
+    <div className="flex flex-col gap-5">
+      <p className="px-1 text-xs text-[var(--muted)]">{t("ag.templatesHint")}</p>
+      {areas.map(({ area, templates }) => (
+        <section key={area} className="flex flex-col gap-2">
+          <h3 className="px-1 text-[13px] font-semibold tracking-wide text-[var(--muted)] uppercase">
+            {templateAreaName(area)}
+          </h3>
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {templates.map((tpl) => (
+              <li key={tpl.id}>
+                <button
+                  type="button"
+                  className="flex w-full items-start gap-3 rounded-xl border border-[var(--rule)] bg-[var(--bg)] p-3 text-start shadow-xs transition hover:border-[var(--accent)]"
+                  onClick={() => openSheet({ _tag: "ApplyTemplate", groupId: view.group.id, templateId: tpl.id })}
                 >
-                  {tpl.emoji}
-                </span>
-                <span className="flex min-w-0 flex-col">
-                  <span className="text-sm font-semibold">{templateName(tpl)}</span>
-                  <span className="text-xs text-[var(--muted)]">{templateSub(tpl)}</span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-    ))}
-  </div>
-)
+                  <span
+                    aria-hidden="true"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--surface-2)] text-lg"
+                  >
+                    {tpl.emoji}
+                  </span>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="text-sm font-semibold">{templateName(tpl)}</span>
+                    <span className="text-xs text-[var(--muted)]">{templateSub(tpl)}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  )
+}
 
 export const ApplyTemplateSheet = ({ s }: { s: Extract<SheetT, { _tag: "ApplyTemplate" }> }) => {
   const session = useSession()

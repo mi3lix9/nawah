@@ -83,6 +83,8 @@ export const ConnectorCommand = Schema.Union([
     text: Schema.String,
     /** The Bot's mode. The connector sends "full-access" instead of "auto" when the model's provider has no "auto". */
     runtimeMode: RuntimeMode,
+    /** False: the server's owner allows no full access, so "auto" falls back to a stricter mode instead. Left out: true. */
+    fullAccess: Schema.optionalKey(Schema.Boolean),
     /** null: the project's default model (as before). */
     model: Schema.NullOr(ModelSelection),
     /** Used when `model` is null and this computer lists it; otherwise the project's default. */

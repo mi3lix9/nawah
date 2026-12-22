@@ -1,7 +1,7 @@
 // The composer's paperclip. Phones (and narrow windows) get the attach sheet; desktop a popover with the same tabs,
 // where Gallery, File and Audio open the system picker and the rest open their form. Picked, dropped or pasted
 // files go through the preview before they are sent.
-import { allowedAttachTabs, type AttachTab } from "@nawah/client"
+import { allowedAttachTabs, type AttachTab, fileTooBig } from "@nawah/client"
 import type { NewContent } from "@nawah/contracts"
 import { useWindowSize } from "one"
 import { useState } from "react"
@@ -34,9 +34,21 @@ export const Attach = ({ draftKey, drop }: { draftKey: string; drop: boolean }) 
   const [files, setFiles] = useState<ReadonlyArray<Picked>>([])
   const fail = (e: unknown) => toast(e instanceof Error ? e.message : t("common.error"))
 
-  const dragging = useFileDrop(drop && media, (f) => setFiles((x) => [...x, ...f]))
+  /** The files this server takes; for the others a toast says the limit. */
+  const fitting = (picked: ReadonlyArray<Picked>) => {
+    const refusal = (f: Picked) => fileTooBig(store.server.rules, f.size)
+    const why = picked.map(refusal).find((x) => x !== null)
+    if (why) toast(why)
+    return why ? picked.filter((f) => refusal(f) === null) : picked
+  }
+  const addFiles = (picked: ReadonlyArray<Picked>) => {
+    const ok = fitting(picked)
+    setFiles((x) => [...x, ...ok])
+  }
+  const dragging = useFileDrop(drop && media, addFiles)
   const sendFiles = (picked: ReadonlyArray<Picked>, caption: string) => {
-    if (picked.length > 0) sendContent(session, draftKey, { files: picked }, caption, toast)
+    const ok = fitting(picked)
+    if (ok.length > 0) sendContent(session, draftKey, { files: ok }, caption, toast)
     setFiles([])
     setSheet(false)
   }
@@ -49,12 +61,12 @@ export const Attach = ({ draftKey, drop }: { draftKey: string; drop: boolean }) 
   const more = () => {
     const kind = files[0]?.kind
     const pick = kind === "image" || kind === "video" ? pickGallery() : pickFiles(kind === "audio" ? "audio" : "file")
-    pick.then((f) => setFiles((x) => [...x, ...f]), fail)
+    pick.then(addFiles, fail)
   }
   const choose = (tab: AttachTab) => {
     setMenu(false)
-    if (tab === "gallery") pickGallery().then(setFiles, fail)
-    else if (tab === "file" || tab === "audio") pickFiles(tab).then(setFiles, fail)
+    if (tab === "gallery") pickGallery().then(addFiles, fail)
+    else if (tab === "file" || tab === "audio") pickFiles(tab).then(addFiles, fail)
     else setForm(tab)
   }
 
@@ -109,7 +121,7 @@ export const Attach = ({ draftKey, drop }: { draftKey: string; drop: boolean }) 
           onSendFiles={sendFiles}
           onFiles={(f) => {
             setSheet(false)
-            setFiles(f)
+            addFiles(f)
           }}
           onSendContent={send}
           tabs={tabs}

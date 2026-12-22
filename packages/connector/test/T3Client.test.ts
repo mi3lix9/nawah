@@ -408,6 +408,13 @@ describe("effectiveRuntimeMode", () => {
     expect(effectiveRuntimeMode("auto", [])).toBe("auto")
     expect(effectiveRuntimeMode("auto", ["auto", "full-access"])).toBe("auto")
   })
+  it("falls back to a stricter mode when the server's owner allows no full access", () => {
+    expect(effectiveRuntimeMode("auto", ["approval-required", "auto-accept-edits", "full-access"], false)).toBe(
+      "auto-accept-edits",
+    )
+    expect(effectiveRuntimeMode("auto", ["approval-required", "full-access"], false)).toBe("approval-required")
+    expect(effectiveRuntimeMode("auto", ["auto"], false)).toBe("auto")
+  })
   it("never changes another mode", () => {
     expect(effectiveRuntimeMode("approval-required", ["full-access"])).toBe("approval-required")
   })

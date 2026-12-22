@@ -2,18 +2,17 @@
 // variables, the wallpaper photo, and the locale with its direction. The root layout puts these on its root element
 // (<html> on the web, the app's root <div> on native), so tokens.css and every `var(--token)` follow them.
 import { darkTokens } from "./darkTokens.ts"
-import { dirOf, type Locale, resolveLocale, setLocale } from "@nawah/ui/i18n"
+import { dirOf, type Locale, setLocale } from "@nawah/ui/i18n"
 import { themeTokens } from "@nawah/ui/theme"
-import { One, setUserScheme, useSystemScheme } from "one"
+import { setUserScheme, useSystemScheme } from "one"
 import { useEffect, useMemo } from "react"
-import { readPref } from "../session/storage.ts"
+import { savedServer } from "../session/backend.ts"
+import { knownInfo } from "../session/serverInfo.ts"
+import { startLocale } from "../session/serverLook.ts"
 import { useUi } from "./ui.ts"
 
 // Set once at startup, before any view reads it (as on the web, where switching reloads the page).
-export const locale: Locale = resolveLocale(
-  readPref("locale"),
-  One.Localization.getLocales().map((l) => l.languageTag),
-)
+export const locale: Locale = startLocale(knownInfo(savedServer()))
 setLocale(locale)
 export const dir = dirOf(locale)
 

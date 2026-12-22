@@ -98,13 +98,15 @@ export const liveRing = (ring: StoryRing | undefined, now: number): StoryRing | 
 export const ringState = (ring: StoryRing): RingState =>
   ring.unseen ? (ring.closeFriends ? "close" : "unseen") : "seen"
 
-/** Stories show at all: the server has them on, they are loaded, and I didn't turn them off. */
-export const storiesOn = (store: Store): boolean =>
-  store.server.rules.stories && store.stories !== null && store.stories.settings.enabled
+/** The stories to show: null until loaded, and on a server whose owner turned stories off. */
+const feedOf = (store: Store): StoryFeed | null => (store.server.rules.stories ? store.stories : null)
+
+/** Stories show at all: loaded, and not turned off (by the server's owner or by me). */
+export const storiesOn = (store: Store): boolean => feedOf(store)?.settings.enabled ?? false
 
 /** The ring of one owner (a person or Group id), mine included, hidden ones too; null without live stories. */
 export const ringOf = (store: Store, ownerKey: string, now: number): StoryRing | null => {
-  const feed = store.stories
+  const feed = feedOf(store)
   if (!feed) return null
   if (storyOwnerKey(feed.mine.owner) === ownerKey) return liveRing(feed.mine, now)
   return liveRing(
@@ -148,7 +150,7 @@ export const stackRings = (store: Store, now: number, n = 3): ReadonlyArray<Stor
 
 /** What the viewer plays through, owner by owner: my own ring first when it has stories, then the row. */
 export const viewerQueue = (store: Store, now: number): ReadonlyArray<StoryRing> => {
-  const mine = store.stories ? liveRing(store.stories.mine, now) : null
+  const mine = liveRing(feedOf(store)?.mine, now)
   return [...(mine ? [mine] : []), ...rowRings(store, now)]
 }
 
@@ -168,7 +170,7 @@ export const firstUnseenOwner = (store: Store, now: number): string | null => {
 
 /** A story by id from the feed (mine, the row or hidden). */
 export const findStory = (store: Store, storyId: string): Story | null => {
-  const feed = store.stories
+  const feed = feedOf(store)
   if (!feed) return null
   for (const ring of [feed.mine, ...feed.rings, ...feed.hidden]) {
     const s = ring.stories.find((x) => x.id === storyId)
@@ -185,7 +187,7 @@ export const storyTimeLeft = (story: Story, now: number): { readonly hours: numb
 
 /** People the feed names (ring owners) whom the directory doesn't know yet: their names come from Group member lists. */
 export const unknownStoryPeople = (store: Store): ReadonlyArray<string> => {
-  const feed = store.stories
+  const feed = feedOf(store)
   if (!feed) return []
   const dir = directory(store)
   const ids = [...feed.rings, ...feed.hidden]

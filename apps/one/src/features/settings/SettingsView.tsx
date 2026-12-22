@@ -2,6 +2,7 @@
 // /settings, which shows Profile beside the list. Native: a pushed screen, its title in the native header.
 import { privacyKeyOf, settingsHref, type SettingsPage, underSecurity } from "../../app/nav.ts"
 import { BlockedPage, ContactsPage, PrivacyKeyPage, PrivacySections } from "../privacy/PrivacyPages.tsx"
+import { NotFoundPane } from "../../app/NotFoundPane.tsx"
 import { ScreenTitle } from "../../app/ScreenTitle.tsx"
 import { openSheet } from "../../app/ui.ts"
 import { useEffect } from "react"
@@ -12,7 +13,7 @@ import { useMePageLoad } from "./data.ts"
 import { BotsPage, ComputersPage, LanguagePage, SecurityPage } from "./pages.tsx"
 import { RowLink } from "./parts.tsx"
 import { ProfilePage } from "./ProfilePage.tsx"
-import { shownOf, titleOf } from "./SettingsNav.tsx"
+import { pageShown, shownOf, titleOf } from "./SettingsNav.tsx"
 import { ThemePage } from "./ThemePage.tsx"
 import { FoldersPage } from "../folders/FoldersPage.tsx"
 import { FeedSettingsPage } from "../channels/FeedSettings.tsx"
@@ -44,7 +45,7 @@ export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
   useEffect(() => {
     if (page === "status") openSheet({ _tag: "Status" })
   }, [page])
-  const me = useSessionState().store.me
+  const { me, server } = useSessionState().store
   const shown = shownOf(page)
   if (!me)
     return (
@@ -52,6 +53,7 @@ export const SettingsView = ({ page }: { page: SettingsPage | null }) => {
         {t("common.loading")}
       </p>
     )
+  if (!pageShown(shown, server)) return <NotFoundPane />
   const about = ABOUT[shown]
   return (
     <section aria-label={titleOf(shown)} className="min-h-0 min-w-0 flex-1 overflow-y-auto">

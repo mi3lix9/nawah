@@ -1,6 +1,6 @@
 // Bot settings › Permissions: how much it does alone (`Bot.runtimeMode`), what it asks before whatever that is
 // (`Bot.gates`, specs/bot-platform §5), and what I told it to always allow.
-import { RUNTIME_MODES } from "@nawah/client"
+import { allowedModes, cappedMode } from "@nawah/client"
 import type { GateLevel, Gates } from "@nawah/contracts"
 import { t } from "../../../i18n.ts"
 import { useSessionState } from "../../../session/provider.tsx"
@@ -8,7 +8,7 @@ import type { Session } from "../../../session/session.ts"
 import { useSession } from "../../../session/provider.tsx"
 import { cn, useRadios, useToast } from "../../../ui/index.ts"
 import { useLoad } from "../../agents/data.ts"
-import { modeNote } from "../../new/BotFields.tsx"
+import { modeLimitNote, modeNote } from "../../new/BotFields.tsx"
 import {
   Heading,
   List,
@@ -63,16 +63,19 @@ export const Permissions = ({ bot, titleRef }: PageProps) => {
   const save = useSaveBot(bot)
   const load = useLoad(bot.id, loadRules)
   const rules = store.rules[bot.id]
-  const note = modeNote(store, bot.connectorId, bot.runtimeMode, bot.model)
+  const mode = cappedMode(store, bot.runtimeMode)
+  const limit = modeLimitNote(store, "bs.mode")
+  const note = modeNote(store, bot.connectorId, mode, bot.model)
   return (
     <Page>
       <PageHead titleRef={titleRef} title={t("bs.permissions")} lead={t("bs.permissionsLead")} />
       <RadioRows
         label={t("bs.permissions")}
-        value={bot.runtimeMode}
-        options={RUNTIME_MODES.map((m) => ({ value: m, title: t(`bs.mode.${m}`), sub: t(`bs.mode.${m}Hint`) }))}
+        value={mode}
+        options={allowedModes(store).map((m) => ({ value: m, title: t(`bs.mode.${m}`), sub: t(`bs.mode.${m}Hint`) }))}
         pick={(runtimeMode) => void save({ runtimeMode })}
       />
+      {limit ? <p className="mt-2 px-1 text-xs text-[var(--muted)]">{limit}</p> : null}
       {note ? (
         <div className="mt-2.5">
           <Note>{note}</Note>
