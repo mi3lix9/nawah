@@ -376,7 +376,13 @@ const Editor = ({ s, source, next }: { s: Of<"StickerEditor">; source: StickerSo
           <StickerPicture sticker={old} size={size} />
         </span>
       )
-    if (!f || f.kind === "lottie") return <span style={{ width: size, height: size }} />
+    if (!f) return <span style={{ width: size, height: size }} />
+    if (f.kind === "lottie")
+      return (
+        <span className="relative inline-block align-[-6px]" style={{ width: size, height: size }}>
+          <ClipPreview uri={f.uri} lottie start={0} ms={0} style={{ width: size, height: size }} />
+        </span>
+      )
     const from = crop ?? { x: 0, y: 0, size: Math.max(f.width, f.height) }
     const k = size / from.size
     const box = {
