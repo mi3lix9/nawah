@@ -62,6 +62,8 @@ import { StatusRulesService } from "./status-rules/StatusRulesService.ts"
 import { StatusRulesSweeper } from "./status-rules/StatusRulesSweeper.ts"
 import { StoryService } from "./stories/StoryService.ts"
 import { TeamRunService } from "./teams/TeamRunService.ts"
+import { type OwnerSettings, OwnerSettingsRef, OPEN_SETTINGS } from "./config/ownerSettings.ts"
+import { Workspace } from "./workspace/Workspace.ts"
 
 /** The cluster: one runner, messages and runners stored in Postgres, on the plain (snake_case) pool. */
 type ShardingConfig = NonNullable<NonNullable<Parameters<typeof SingleRunner.layer>[0]>["shardingConfig"]>
@@ -106,6 +108,8 @@ export const makeAppLayer = <E, R>(
     readonly resendApiKey?: string | null
     /** Public inbound endpoints: visitor token key, proxy trust, per-Connection limits; left out keeps the defaults. */
     readonly inbound?: Partial<Inbound>
+    /** What the server owner set; left out, an open server (specs/server-owner/SPEC.md). */
+    readonly owner?: OwnerSettings
   },
 ) => {
   const leaves = Layer.mergeAll(
@@ -159,7 +163,14 @@ export const makeAppLayer = <E, R>(
     Layer.provideMerge(PeopleService.layer),
     Layer.provideMerge(leaves),
     // Only need the database, so every service above can ask them.
-    Layer.provideMerge(BotAccess.layer.pipe(Layer.provideMerge(Privacy.layer))),
+    Layer.provideMerge(
+      BotAccess.layer.pipe(
+        Layer.provideMerge(Privacy.layer),
+        // The server owner, the workspace's Group and who may come in (specs/server-owner/SPEC.md).
+        Layer.provideMerge(Workspace.layer),
+        Layer.provideMerge(Layer.succeed(OwnerSettingsRef, options?.owner ?? OPEN_SETTINGS)),
+      ),
+    ),
     Layer.provideMerge(options?.photos ?? PhotoStore.layerNone),
     Layer.provideMerge(options?.media ?? MediaStore.layerMemory),
     Layer.provideMerge(options?.remote ?? Remote.layer),

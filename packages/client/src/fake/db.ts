@@ -21,6 +21,10 @@ import {
   roundLastSeen,
   ruleAllows,
   PERMISSIONS,
+  OPEN_RULES,
+  type GroupId,
+  type MyServer,
+  type ServerRules,
   type Answers,
   RECEIPT_TIMES_MS,
   type Approval,
@@ -256,13 +260,27 @@ export class FakeDb {
   /** My signed-in sessions; the first is this browser. */
   sessions: Array<SessionInfo> = []
   password = "password"
+  /** The simulated server's rules (`?fake=1&workspace`). */
+  get serverRules(): ServerRules {
+    return this.options.rules ?? OPEN_RULES
+  }
+  /** What I may do there: I own the demo server. */
+  myServer(): MyServer {
+    const r = this.serverRules
+    return {
+      owner: true,
+      canCreateGroups: r.createGroups !== "off",
+      canCreateBots: r.createBots !== "off",
+      homeGroupId: r.mode === "workspace" ? ([...this.groups.keys()][0] as GroupId) : null,
+    }
+  }
   /** Speed of simulated people and Bots; tests can set it to 0. */
   delay = 1
 
   /** `photoBucket: false` simulates a server without S3_* (setPhoto is Invalid). */
   constructor(
     readonly now: () => number = Date.now,
-    readonly options: { readonly photoBucket?: boolean } = {},
+    readonly options: { readonly photoBucket?: boolean; readonly rules?: ServerRules } = {},
   ) {
     this.seed()
     this.channels.seed()

@@ -42,6 +42,7 @@ import { pageImages } from "./0041_page_images.ts"
 import { savedPosts } from "./0042_saved_posts.ts"
 import { botOwnerComputer } from "./0043_bot_owner_computer.ts"
 import { botKinds } from "./0044_bot_kinds.ts"
+import { serverState } from "./0045_server_state.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -88,4 +89,5 @@ export const migrations = {
   "0042_saved_posts": savedPosts,
   "0043_bot_owner_computer": botOwnerComputer,
   "0044_bot_kinds": botKinds,
+  "0045_server_state": serverState,
 }

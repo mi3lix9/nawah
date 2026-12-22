@@ -351,6 +351,7 @@ export const fakeHandlers = (db: FakeDb) =>
 export const fakeAgentHandlers = (db: FakeDb) =>
   AgentRpcs.toLayer(
     AgentRpcs.of({
+      "server.mine": () => run(() => db.myServer()),
       "agents.updateBot": ({ botId, ...patch }) => run(() => db.agents.updateBot(botId, patch)),
       "bots.move": ({ botId, connectorId, t3ProjectId }) => run(() => db.moveBot(botId, connectorId, t3ProjectId)),
       "bots.places": ({ botId }) => run(() => db.placesOf(botId)),
@@ -408,6 +409,9 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         restore: Effect.sync(() => (signedIn ? me() : null)),
         signIn: () => Effect.sync(() => ((signedIn = true), me())),
         signUp: () => Effect.sync(() => ((signedIn = true), me())),
+        info: Effect.sync(() => ({ app: "nawah" as const, name: null, rules: db.serverRules, needsSetup: false })),
+        emailCode: () => Effect.void,
+        resetPassword: () => Effect.sync(() => ((signedIn = true), me())),
         signOut: Effect.sync(() => {
           signedIn = false
         }),

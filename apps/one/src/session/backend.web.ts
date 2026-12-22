@@ -2,6 +2,7 @@
 // Real mode talks to ONE_PUBLIC_NAWAH_URL, else this origin (apps/web/src/main.ts, platform/serverUrl.ts).
 // The server is fixed here: no picker on the web.
 import { layerReal } from "@nawah/client"
+import { WORKSPACE_RULES } from "@nawah/contracts"
 import type { Layer } from "effect"
 import { demo, type Server } from "./server.ts"
 import { localTokens } from "./storage.ts"
@@ -32,6 +33,12 @@ export const saveServer = (_: Server) => {}
 export const backend = (s: Server): Promise<Layer.Layer<never>> =>
   s.kind === "demo"
     ? import("@nawah/client/fake").then(
-        (m) => m.layerFake(new m.FakeDb(Date.now, { photoBucket: !query.has("nobucket") })) as Layer.Layer<never>,
+        (m) =>
+          m.layerFake(
+            new m.FakeDb(Date.now, {
+              photoBucket: !query.has("nobucket"),
+              ...(query.has("workspace") ? { rules: WORKSPACE_RULES } : {}),
+            }),
+          ) as Layer.Layer<never>,
       )
     : Promise.resolve(layerReal(s.url, localTokens) as Layer.Layer<never>)
