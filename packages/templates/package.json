@@ -1,0 +1,26 @@
+{
+  "name": "@nawah/templates",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./grok": "./src/grok.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@nawah/contracts": "workspace:*",
+    "@noble/hashes": "2.0.1",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/bun": "1.4.5",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

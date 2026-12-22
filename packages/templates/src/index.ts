@@ -1,0 +1,8 @@
+export * from "./compare.ts"
+export { digestPackage } from "./digest.ts"
+export { type TemplateEntry, type TemplateFile, templateFiles, type TemplateFiles } from "./files.ts"
+export { hasErrors } from "./findings.ts"
+export { parseManifest, type ParsedManifest } from "./manifest.ts"
+export { checkPackage, readPackage, type ReadTemplate, verifyPackage } from "./read.ts"
+export { scanPackage } from "./scan/index.ts"
+export { writePackage } from "./write.ts"
