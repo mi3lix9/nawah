@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "name": "Outbound",
+  "description": "Volume without sounding like a sequence tool — and without sending.",
+  "category": "sales",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/research-accounts"
+  ],
+  "automations": [
+    {
+      "name": "Nightly Outbound Research",
+      "prompt": "Run research-accounts on the named account list. Score against ICP and current intent with URLs, identify up to three contacts, draft email and LinkedIn outreach in the attached style, skip active sequences. Return a review list. Do not send or enroll anyone.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "time": "18:00"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    },
+    {
+      "name": "LinkedIn",
+      "why": "Reads public profiles for research"
+    }
+  ],
+  "firstTask": "Research the accounts in this CRM view or attached list. Score them against our ICP and recent intent, identify up to three contacts per account, and draft email and LinkedIn outreach in the style examples attached. Skip anyone already in an active sequence. Return a review list; do not send or enroll anyone."
+}

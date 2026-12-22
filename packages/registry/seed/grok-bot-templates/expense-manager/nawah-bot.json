@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "name": "Expense Manager",
+  "description": "Totals that reconcile — exceptions that cite the signed policy.",
+  "category": "operations",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/reconcile-expenses"
+  ],
+  "automations": [
+    {
+      "name": "Reconcile Expenses",
+      "prompt": "Use the reconcile-expenses skill for everything since your last run. If a source is missing, say so and stop.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1
+        ],
+        "time": "09:00"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    },
+    {
+      "name": "Google Drive",
+      "why": "Reads the files and exports you name"
+    }
+  ],
+  "firstTask": "Build this week's expense summary from the expense system and attached policy. Match receipts from the finance inbox, flag missing categories or policy exceptions, and draft one follow-up per owner. Return the summary and drafts; do not send messages or change reimbursements."
+}

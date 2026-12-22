@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "name": "Chief of Staff",
+  "description": "Only items that map to the priority list — with a decision flag.",
+  "category": "operations",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/daily-digest"
+  ],
+  "automations": [
+    {
+      "name": "Weekday CoS Digest",
+      "prompt": "Run daily-digest for the window since yesterday 08:00 in your time zone. Return only items that map to the pinned priorities. For each item include source, why it matters, proposed next step, and whether I owe a decision. Do not send messages or change meetings.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "time": "08:00"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    },
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    },
+    {
+      "name": "Google Calendar",
+      "why": "Reads the meetings and times it works around"
+    }
+  ],
+  "firstTask": "Review activity since yesterday across my approved channels, inbox, calendar, and meeting notes. Return only items that map to the priorities in this document (or the pinned list). For each item include the source, why it matters, the proposed next step, and whether I owe a decision. Do not send messages or change meetings."
+}

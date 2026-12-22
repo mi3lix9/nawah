@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "Security Questionnaire",
+  "description": "Cited drafts from the pack — the Submit button stays human.",
+  "category": "legal",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/draft-security-answers"
+  ],
+  "connect": [
+    {
+      "name": "Google Drive",
+      "why": "Reads the files and exports you name"
+    },
+    {
+      "name": "Notion",
+      "why": "Reads the pages you name and writes drafts"
+    }
+  ],
+  "firstTask": "Draft answers to this security questionnaire from the source-of-truth pack on Drive or Notion. Cite the pack on every drafted answer. List questions the pack does not cover. Do not submit the form, do not attest, and do not email the vendor."
+}

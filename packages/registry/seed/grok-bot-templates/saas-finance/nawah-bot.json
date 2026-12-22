@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "name": "SaaS Finance",
+  "description": "Collected, renewing, past-due — a memo, not a collections bot.",
+  "category": "finance",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/weekly-saas-finance"
+  ],
+  "automations": [
+    {
+      "name": "Weekly SaaS Finance",
+      "prompt": "Use the weekly-saas-finance skill for everything since your last run. If a source is missing, say so and stop.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1
+        ],
+        "time": "10:00"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    }
+  ],
+  "firstTask": "Build this week's collected-revenue memo from finance mail: payments received, renewals in window, and past-due notices. Compare to last week's memo if it exists. Do not refund, do not send dunning, and do not change invoices."
+}

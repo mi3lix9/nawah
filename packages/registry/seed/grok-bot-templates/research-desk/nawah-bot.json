@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "Research Desk",
+  "description": "Claims, evidence, disagreements, not-found — then a next read.",
+  "category": "research",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/cited-research"
+  ],
+  "firstTask": "Restate my question and the scope, then produce a cited brief. For contested claims find two independent sources or mark unverified. Include a Not found section. Do not publish."
+}

@@ -16,6 +16,8 @@ Before writing Effect code, read `node_modules/effect/AGENTS.md` and the matchin
 ```
 packages/contracts   schemas, NawahRpcs, ConnectorRpcs. Imports only effect.
 packages/client      NawahClient (real + in-memory fake), store, selectors, form rules; used by apps/one
+packages/templates   Bot templates: read, check, scan, digest, compare, write. Pure: server, apps and registry use it
+packages/registry    the hourly job behind the public gallery of Bot templates, and the templates it starts with
 packages/connector   nawah-connector CLI: talks to the local T3 server and to the Nawah server
 packages/ui          tokens, themes, i18n, name helpers
 apps/server          Nawah server (Bun): src/<domain>/ folders
@@ -23,7 +25,7 @@ apps/one             the only client app (One 3, onestack.dev): web, PWA, T3 cus
 specs/               product specs
 ```
 
-- Shared code lives only in `packages/contracts`, `packages/client` and `packages/ui`. Apps and the connector import those, never each other.
+- Shared code lives only in `packages/contracts`, `packages/client`, `packages/templates` and `packages/ui`. Apps and the connector import those, never each other.
 - One service per file: `export class X extends Context.Service<X, {...}>()("@nawah/<pkg>/<domain>/X")` with a static `layer`, and `X.test.ts` next to it.
 - Errors that cross the wire are the tagged errors in `packages/contracts/src/errors.ts` (plus `ConnectorRevoked` in `connector.ts`, for the connector socket).
 - Use `Effect.fn("Service.method")` for service methods, `Schema` for every parse of outside data.

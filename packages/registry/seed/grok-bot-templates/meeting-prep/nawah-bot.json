@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "name": "Meeting Prep",
+  "description": "Walk in knowing the last promise — the customer already lived the rest.",
+  "category": "sales",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/prep-meeting"
+  ],
+  "automations": [
+    {
+      "name": "Prep Meeting",
+      "prompt": "Use the prep-meeting skill for everything since your last run. If a source is missing, say so and stop.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "time": "07:30"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    },
+    {
+      "name": "Google Calendar",
+      "why": "Reads the meetings and times it works around"
+    },
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    }
+  ],
+  "firstTask": "Prep me for my next customer meeting. Pull calendar, CRM, mail, and Slack for that account. Lead with the last promise and who will be in the room. Return an internal brief. Do not send a pre-read to the customer."
+}

@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "name": "Roster Coach",
+  "description": "Cut and merge first — never grow the fleet past the ask.",
+  "category": "bots",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "firstTask": "List every Bot on this account. Score each for one job, named sources, and a never-list. Propose cuts and merges for the smallest useful fleet. Do not create anything until I name the count."
+}

@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "name": "Account Health",
+  "description": "Evidence-ranked watch list — no customer mail, no CRM edits.",
+  "category": "support",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/rank-account-health"
+  ],
+  "automations": [
+    {
+      "name": "Weekly Account Health",
+      "prompt": "Run rank-account-health on the named portfolio. Combine current usage, support, renewal timing, and stakeholder activity against saved thresholds. Return the ranked watch list. Do not contact customers or edit the CRM.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1
+        ],
+        "time": "08:30"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    },
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    }
+  ],
+  "firstTask": "Review the accounts in this portfolio. Combine recent usage, support escalations, renewal timing, and stakeholder activity into a ranked watch list. For each account, include the evidence, why it matters, and a suggested next step. Do not contact customers or edit the CRM."
+}

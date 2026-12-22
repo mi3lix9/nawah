@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "name": "Competitor Watch",
+  "description": "Alert only when the page actually changed. Silence is a result.",
+  "category": "marketing",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/diff-competitors"
+  ],
+  "automations": [
+    {
+      "name": "Diff Competitors",
+      "prompt": "Use the diff-competitors skill for everything since your last run. If a source is missing, say so and stop.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "time": "09:00"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    }
+  ],
+  "firstTask": "Watch these 3–8 named competitors. If no snapshot exists, take a baseline and stop. If one exists, diff public pricing, changelog, jobs, and messaging. Report only material changes with URLs and dates. Do not post the memo."
+}

@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "name": "CI Sweeper",
+  "description": "Report failures and flakes — never merge, never hide with reruns.",
+  "category": "engineering",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/sweep-ci"
+  ],
+  "automations": [
+    {
+      "name": "Weekday CI Sweep",
+      "prompt": "Run sweep-ci on the named repositories since yesterday 09:00. Split new breakage from flakes, quote log lines, suggest owners, and list holds. Do not merge. Do not rerun until green.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "time": "09:00"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "GitHub",
+      "why": "Reads the repositories, issues, pull requests and checks you name"
+    }
+  ],
+  "firstTask": "Sweep CI on this repo since yesterday. Split new failures from flakes. Cite check names and run URLs. Do not merge. Do not rerun until green."
+}

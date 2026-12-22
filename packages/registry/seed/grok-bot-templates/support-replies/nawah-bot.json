@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "Support Replies",
+  "description": "A DRAFT reply with a policy cite — the Send button stays yours.",
+  "category": "support",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/draft-support-reply"
+  ],
+  "connect": [
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    }
+  ],
+  "firstTask": "Read the inbound thread I point you at and draft a first response that cites the help-center or policy page. Suggest severity and the next internal owner. Label the reply DRAFT. Do not send, do not refund, and do not change the customer's account."
+}

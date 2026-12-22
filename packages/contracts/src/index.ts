@@ -1,5 +1,6 @@
 export * from "./agents.ts"
 export * from "./bot.ts"
+export * from "./botTemplate.ts"
 export * from "./channel.ts"
 export * from "./commandRule.ts"
 export * from "./connector.ts"

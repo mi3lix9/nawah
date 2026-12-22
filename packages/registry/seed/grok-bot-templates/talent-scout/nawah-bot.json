@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "name": "Talent Scout",
+  "description": "Twenty names with evidence. Outreach stays in the draft folder.",
+  "category": "sales",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/source-talent"
+  ],
+  "connect": [
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    },
+    {
+      "name": "Google Calendar",
+      "why": "Reads the meetings and times it works around"
+    },
+    {
+      "name": "LinkedIn",
+      "why": "Reads public profiles for research"
+    }
+  ],
+  "firstTask": "For this role description, find 20 potential candidates who meet the must-have criteria. Exclude anyone already in our ATS, explain the evidence for each match, and draft personalized outreach in my voice. Do not contact anyone."
+}

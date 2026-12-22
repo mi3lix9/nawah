@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "Memory Gardener",
+  "description": "Correct stale memory against a source — do not wipe the role.",
+  "category": "bots",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/garden-memory"
+  ],
+  "firstTask": "Here is a stale claim this Bot keeps using, and the source of truth that contradicts it. Quote both, propose a diff of its instructions, and list what to forget. Do not edit another Bot until I confirm."
+}
