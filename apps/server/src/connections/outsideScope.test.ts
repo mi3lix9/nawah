@@ -16,6 +16,7 @@ import { person, send } from "../../test/support.ts"
 import { done, turnRow } from "../../test/teams.ts"
 import { schedulerRound } from "../automations/AutomationScheduler.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
+import { ApprovalService } from "../bots/ApprovalService.ts"
 import { Conversation } from "../conversations/Conversation.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { authenticate, findBotThread, handleMcp } from "../mcp/mcp.ts"
@@ -242,6 +243,25 @@ it.layer(app.layer, { timeout: 120_000 })("outside turns", (it) => {
   )
 })
 
+/** The owner allowed this command, exactly and by prefix; the running turn still asks for it, and offers no rule. */
+const asksDespiteRules = (w: Effect.Success<ReturnType<typeof botWorld>>) =>
+  Effect.gen(function* () {
+    const approvals = yield* ApprovalService
+    yield* approvals.addRule(w.bot.id, "command", "git status", "exact", w.owner.id)
+    yield* approvals.addRule(w.bot.id, "command", "git status", "prefix", w.owner.id)
+    yield* w.fake.emit(w.bot.id, (turnId) => ({
+      _tag: "ApprovalRequested",
+      turnId,
+      requestId: "r_rules" as never,
+      tool: "command",
+      summary: "git status",
+      detail: null,
+      text: "git status",
+      shell: "posix",
+    }))
+    expect(yield* approvals.pending(w.owner.id)).toMatchObject([{ summary: "git status", similar: null }])
+  })
+
 const draft = (over: Partial<AutomationDraft>): AutomationDraft => ({
   name: "Desk",
   enabled: true,
@@ -283,6 +303,7 @@ it.layer(app.layer, { timeout: 120_000 })("wake turns with someone else's payloa
         const start = w.fake.starts()[0]!
         expect(start.runtimeMode).toBe("approval-required")
         const t3 = yield* t3Of(start.turnId)
+        yield* asksDespiteRules(w)
         const found = yield* findBotThread(w.connectorId, t3)
         expect(found).toMatchObject({ ownerAsked: false, level: "user", outside: true })
 
@@ -303,6 +324,25 @@ it.layer(app.layer, { timeout: 120_000 })("wake turns with someone else's payloa
         })
         expect(elsewhere.isError).toBe(true)
       }),
+  )
+
+  it.effect("no Always-allow rule answers for an outside person, even with outsideCode never", () =>
+    Effect.gen(function* () {
+      const inbox = yield* OutsideInbox
+      const groups = yield* GroupService
+      const w = yield* botWorld("mention-or-reply")
+      app.gates.set(w.bot.id, { ...DEFAULT_GATES, outsideCode: "never" })
+      const { group, room } = yield* groups.create(w.owner.id, "Shop", "general", [])
+      yield* groups.addBot(w.owner.id, group.id, w.bot.id)
+      const conn = yield* connect(w.owner.id, group.id, room.id, "webhook")
+      yield* inbox.receive(conn.id, visitor("r", "run git status"))
+      yield* until(
+        () => w.fake.starts().length,
+        (k) => k === 1,
+      )
+      yield* t3Of(w.fake.starts()[0]!.turnId)
+      yield* asksDespiteRules(w)
+    }),
   )
 
   it.effect("an event-triggered turn is scoped like a member's; a schedule keeps owner level", () =>

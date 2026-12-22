@@ -1,7 +1,7 @@
 import type { T3RequestId, T3ThreadId, TurnState } from "@nawah/contracts"
 import { describe, expect, it } from "vitest"
 import { buildPrompt, PIN_CHARS, PIN_LIMIT, PIN_LINE_CHARS, pinnedBlock } from "./prompt.ts"
-import { normalize } from "./rules.ts"
+import { prefixOf, wholeText } from "./rules.ts"
 import { initial, isTerminal, statusOf, transition, type Event, type Machine } from "./turnMachine.ts"
 
 const thread = "t3-thread" as T3ThreadId
@@ -211,8 +211,27 @@ describe("statusOf", () => {
 })
 
 describe("rules", () => {
-  it("only trims: inner whitespace and newlines are part of the command", () => {
-    expect(normalize("  echo   hi\n")).toBe("echo   hi")
+  const request = { tool: "command", summary: "echo hi", detail: null }
+  const cut = `echo ${"x".repeat(114)}…`
+
+  it("the whole text is only trimmed: inner whitespace and newlines are part of the command", () => {
+    expect(wholeText({ ...request, text: "  echo   hi\nls \n" })).toBe("echo   hi\nls")
+    expect(wholeText({ ...request, summary: cut, text: cut })).toBe(cut)
+  })
+
+  it("an older connector's summary counts only when nothing can be missing", () => {
+    expect(wholeText(request)).toBe("echo hi")
+    expect(wholeText({ ...request, detail: "echo hi\nrm -rf ~" })).toBeNull()
+    expect(wholeText({ ...request, detail: "Because" })).toBeNull()
+    expect(wholeText({ ...request, summary: cut })).toBeNull()
+    expect(wholeText({ ...request, summary: "command" })).toBeNull()
+    expect(wholeText({ ...request, summary: "Approval needed" })).toBeNull()
+  })
+
+  it("a prefix rule needs a POSIX command", () => {
+    expect(prefixOf({ ...request, text: "git status -s", shell: "posix" })).toBe("git status")
+    expect(prefixOf({ ...request, text: "git status -s" })).toBeNull()
+    expect(prefixOf({ ...request, summary: "git status" })).toBeNull()
   })
 })
 

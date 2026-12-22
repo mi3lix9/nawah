@@ -138,8 +138,10 @@ export const TurnEvent = Schema.Union([
     tool: Schema.String,
     summary: Schema.String,
     detail: Schema.NullOr(Schema.String),
-    /** The whole command, when that is what it asks for: `summary` is its first line, cut short. */
-    command: Schema.optionalKey(Schema.String),
+    /** The whole request: `summary` is its first line, cut short. Older connectors leave it out. */
+    text: Schema.optionalKey(Schema.String),
+    /** `text` is a command for a POSIX shell. Left out on Windows and unknown systems, whose quoting differs. */
+    shell: Schema.optionalKey(Schema.Literal("posix")),
   }),
   /** The agent asked questions (T3 user_input_request) and waits for the answers. */
   Schema.TaggedStruct("QuestionAsked", { turnId: TurnId, requestId: T3RequestId, questions: Schema.Array(Question) }),

@@ -216,7 +216,7 @@ export const AgentRpcs = RpcGroup.make(
       initiative: Schema.optionalKey(Initiative),
       role: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_ROLE_LENGTH))),
       askAccess: Schema.optionalKey(AskAccess),
-      /** A changed `promise` or `spend` also turns `gatesFollowMode` off. */
+      /** Without `gatesFollowMode` (older apps) they count as set by hand: it turns off. */
       gates: Schema.optionalKey(Gates),
       gatesFollowMode: Schema.optionalKey(Schema.Boolean),
       teamLimits: Schema.optionalKey(TeamLimits),
@@ -226,8 +226,13 @@ export const AgentRpcs = RpcGroup.make(
   /**
    * Moves the Bot to another of my computers, or another project there (null: its own folder). Its running turn stops,
    * waiting ones go along, and its T3 threads start over with the last messages. The old computer may be off or gone.
+   * Always-allow rules were given for one computer, prefix rules for one project: `removedRules` is how many ended.
    */
-  rpc("bots.move", { botId: BotId, connectorId: ConnectorId, t3ProjectId: Schema.NullOr(T3ProjectId) }, Bot),
+  rpc(
+    "bots.move",
+    { botId: BotId, connectorId: ConnectorId, t3ProjectId: Schema.NullOr(T3ProjectId) },
+    Schema.Struct({ bot: Bot, removedRules: Schema.Int }),
+  ),
   /** The Bot's settings in each Group it is in: every Group for its owner, those where I hold `ManageBots` for others. */
   rpc("bots.places", { botId: BotId }, Schema.Array(BotGroupPlace)),
   /** Left-out keys stay. `mode` and `memberMode` are the owner's to set, `limitMode` needs `ManageBots` in the Group. */

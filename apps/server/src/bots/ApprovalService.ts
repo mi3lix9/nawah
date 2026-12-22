@@ -1,5 +1,4 @@
 import {
-  commandPrefix,
   Forbidden,
   NotFound,
   type Approval,
@@ -19,7 +18,6 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { asPerson, newId, now } from "../util.ts"
-import { normalize } from "./rules.ts"
 
 interface ApprovalRow {
   readonly id: string
@@ -102,12 +100,11 @@ export interface NewApproval {
   readonly similar?: string | null
 }
 
-/** One request a rule may cover. */
+/** What a rule may match of one request; null: nothing of that kind may. */
 export interface RuleRequest {
   readonly tool: string
-  readonly summary: string
-  /** The whole command; null when it isn't one, or the connector is too old to send it. */
-  readonly command: string | null
+  readonly exact: string | null
+  readonly prefix: string | null
 }
 
 export class ApprovalService extends Context.Service<
@@ -132,8 +129,8 @@ export class ApprovalService extends Context.Service<
     expireForTurn(turnId: TurnId): Effect.Effect<Array<Approval>>
     /** The message in the conversation that shows this approval. */
     messageOf(approvalId: ApprovalId): Effect.Effect<string | null>
-    /** True when one of the Bot's Always-allow rules covers the request; `exactOnly` leaves prefix rules out. */
-    isAllowed(botId: BotId, request: RuleRequest, exactOnly: boolean): Effect.Effect<boolean>
+    /** True when one of the Bot's Always-allow rules covers the request. */
+    isAllowed(botId: BotId, request: RuleRequest): Effect.Effect<boolean>
     addRule(
       botId: BotId,
       tool: string,
@@ -224,16 +221,12 @@ export class ApprovalService extends Context.Service<
           Effect.orDie,
         )
 
-      const isAllowed = Effect.fn("ApprovalService.isAllowed")(function* (
-        botId: BotId,
-        request: RuleRequest,
-        exactOnly: boolean,
-      ) {
-        const prefix = request.command === null || exactOnly ? null : commandPrefix(request.command)
+      const isAllowed = Effect.fn("ApprovalService.isAllowed")(function* (botId: BotId, request: RuleRequest) {
+        const { tool, exact, prefix } = request
         const rows = yield* sql`
           SELECT 1 FROM approval_rules
-          WHERE bot_id = ${botId} AND tool = ${request.tool}
-            AND CASE match WHEN 'exact' THEN pattern IS NULL OR pattern = ${normalize(request.command ?? request.summary)}
+          WHERE bot_id = ${botId} AND tool = ${tool}
+            AND CASE match WHEN 'exact' THEN ${exact}::text IS NOT NULL AND (pattern IS NULL OR pattern = ${exact})
                            ELSE pattern = ${prefix} END LIMIT 1`
         return rows.length > 0
       }, Effect.orDie)

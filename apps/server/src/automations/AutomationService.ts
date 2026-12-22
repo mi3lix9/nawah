@@ -438,17 +438,14 @@ export class AutomationService extends Context.Service<
         yield* bots.requireOwner(me, botId)
         if (change.initiative !== undefined)
           yield* sql`UPDATE bots SET initiative = ${change.initiative} WHERE id = ${botId}`.pipe(Effect.orDie)
-        if (change.gates !== undefined)
-          // `promise` and `spend` stay stored as "always" while they follow the mode, so another value was set by hand.
-          yield* sql`
-            UPDATE bots SET gates = ${JSON.stringify(change.gates)}::jsonb,
-              gates_follow_mode = gates_follow_mode AND ${change.gates.promise === "always" && change.gates.spend === "always"}
-            WHERE id = ${botId}`.pipe(Effect.orDie)
-        if (change.gatesFollowMode !== undefined)
-          yield* sql`
-            UPDATE bots SET gates_follow_mode = ${change.gatesFollowMode},
-              gates = CASE WHEN ${change.gatesFollowMode} THEN gates || '{"promise":"always","spend":"always"}' ELSE gates END
-            WHERE id = ${botId}`.pipe(Effect.orDie)
+        if (change.gates !== undefined || change.gatesFollowMode !== undefined) {
+          // Gates from an app too old to say otherwise were set by hand: what it shows is what holds.
+          const follow = change.gatesFollowMode ?? false
+          const gates = change.gates ? JSON.stringify(change.gates) : null
+          yield* sql`UPDATE bots SET gates = COALESCE(${gates}::jsonb, gates), gates_follow_mode = ${follow} WHERE id = ${botId}`.pipe(
+            Effect.orDie,
+          )
+        }
         // Role, who may ask it, and its run limits belong to the teams slice.
         yield* updateTeamSettings(botId, {
           ...(change.role !== undefined ? { role: change.role } : {}),

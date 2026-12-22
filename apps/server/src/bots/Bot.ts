@@ -8,7 +8,6 @@ import {
   ConnectorId as ConnectorIdSchema,
   ApprovalId,
   CAPABILITY_MODE_LIMIT,
-  commandPrefix,
   Conflict,
   ConversationId,
   DEFAULT_GATES,
@@ -62,7 +61,7 @@ import { TeamRunService, type TeamWake } from "../teams/TeamRunService.ts"
 import { minLevel, type TurnLevel } from "../teams/limits.ts"
 import { rosterFor } from "../teams/roster.ts"
 import { buildPrompt, CONTEXT_LIMIT, PIN_LIMIT, withGates, type Line } from "./prompt.ts"
-import { checkAnswers, normalize } from "./rules.ts"
+import { checkAnswers, prefixOf, wholeText } from "./rules.ts"
 import { initial, statusOf, transition, type Effect as MachineEffect, type Event, type Machine } from "./turnMachine.ts"
 
 /**
@@ -134,6 +133,8 @@ export const Bot = Entity.make("Bot", [
       t3ProjectName: Schema.NullOr(Schema.String),
       keepModel: Schema.Boolean,
     },
+    /** How many Always-allow rules ended with it. */
+    success: Schema.Int,
   }),
   /** The Bot's computer came up (or went down). */
   Rpc.make("ConnectorUp", { payload: { connectorId: Schema.optionalKey(ConnectorIdSchema) } }),
@@ -211,6 +212,11 @@ interface Run extends Queued {
   readonly connectorId: ConnectorId
   /** Why the mode it started in asks (`turnMode`). */
   asks: ApprovalReason
+  /**
+   * Which of the owner's Always-allow rules may answer for them: "exact" for other people's turns, "none" for an
+   * outside person's, for one woken by someone else's payload, and where the mode is a Group's limit.
+   */
+  rules: "all" | "exact" | "none"
   replyId: MessageId | null
   /** A deferred wake turn's trigger and Thread are set once its anchor is posted. */
   triggerMessageId: MessageId
@@ -222,8 +228,8 @@ interface Run extends Queued {
   text: string
   /** T3 request ids already handled, so a repeated request doesn't ask twice. */
   readonly seen: Set<string>
-  /** T3 request id -> the whole command it asked to run: what "Always allow" keeps. */
-  readonly commands: Map<string, string>
+  /** T3 request id -> the whole text of what it asked, when that is certain: what "Always allow" keeps. */
+  readonly texts: Map<string, string>
 }
 
 export const BotEntityLayer = Bot.toLayer(
@@ -795,15 +801,24 @@ export const BotEntityLayer = Bot.toLayer(
         // A wake with someone else's payload always asks before it runs code, whatever the gates say.
         outside: run.wake?.thirdParty === true || asksForOutside(botGates, run.askerId),
       })
-      if (mode !== "auto" || place?.limitMode !== "auto") return { mode, reason, limitMode: null }
+      // The Group's limit is as far as this turn may go, whether or not the owner's own settings are stricter.
+      const held = place !== null && place.limitMode === mode && mode !== "full-access"
+      if (!held || mode !== "auto") return { mode, reason, held, limitMode: null }
       // A provider without Auto runs it with Full access, above the Group's limit: a connector that can't be told
       // about the limit asks instead.
       const [computer] = yield* sql<{ capabilities: ReadonlyArray<string> }>`
         SELECT capabilities FROM connectors WHERE id = ${run.connectorId}`
       return computer?.capabilities.includes(CAPABILITY_MODE_LIMIT)
-        ? { mode, reason, limitMode: place.limitMode }
-        : { mode: "approval-required" as const, reason: "group-limit" as const, limitMode: null }
+        ? { mode, reason, held, limitMode: place.limitMode }
+        : { mode: "approval-required" as const, reason: "group-limit" as const, held, limitMode: null }
     })
+
+    const rulesFor = (run: Run, bot: BotRow): Run["rules"] => {
+      if (run.wake?.thirdParty || isOutsideMember(run.askerId)) return "none"
+      if (run.level === "owner") return "all"
+      // The owner below their own level: a step handed on from a turn that someone else's payload woke.
+      return run.askerId === bot.ownerId ? "none" : "exact"
+    }
 
     /** The turn's T3 thread; a main-flow turn's is also the bot-chat's, for the next turns there. */
     const saveThread = (run: Run, t3ThreadId: T3ThreadId) =>
@@ -861,8 +876,9 @@ export const BotEntityLayer = Bot.toLayer(
                 : { version: p.bot.recipeVersion, soul: p.bot.soul, instructions: p.bot.instructions }
             const projectId = p.bot.t3ProjectId
             const botGates = yield* gates.of(botId)
-            const { mode, reason, limitMode } = yield* modeOf(run, p.bot, botGates)
+            const { mode, reason, held, limitMode } = yield* modeOf(run, p.bot, botGates)
             run.asks = reason
+            run.rules = held ? "none" : rulesFor(run, p.bot)
             yield* sql`UPDATE bot_turns SET runtime_mode = ${mode} WHERE id = ${run.turnId}`
             // Every turn (a reply, a wake, a team step) is told which kinds of action need asking first (§5).
             const text = withGates(p.text, { gates: botGates, gatesFollowMode: p.bot.gatesFollowMode }, mode)
@@ -1130,11 +1146,12 @@ export const BotEntityLayer = Bot.toLayer(
           ...next,
           connectorId: home,
           asks: "mode",
+          rules: "none",
           t3ThreadId: null,
           machine: initial,
           text: "",
           seen: new Set(),
-          commands: new Map(),
+          texts: new Map(),
         }
         current = run
         if (next.wake?.runId) yield* automations.beginRun(next.wake.runId)
@@ -1533,7 +1550,7 @@ export const BotEntityLayer = Bot.toLayer(
         locked(
           Effect.gen(function* () {
             const { connectorId, t3ProjectId, t3ProjectName, keepModel } = payload
-            yield* sql.withTransaction(
+            const removed = yield* sql.withTransaction(
               Effect.gen(function* () {
                 yield* sql`
                   UPDATE bots SET connector_id = ${connectorId}, t3_project_id = ${t3ProjectId}, t3_project_name = ${t3ProjectName},
@@ -1541,6 +1558,10 @@ export const BotEntityLayer = Bot.toLayer(
                 yield* sql`UPDATE bot_turns SET connector_id = ${connectorId} WHERE bot_id = ${botId} AND state = 'queued'`
                 yield* sql`UPDATE bot_turns SET moved_away = true WHERE bot_id = ${botId} AND state <> 'queued'`
                 yield* sql`UPDATE automations SET t3_thread_id = NULL, t3_connector_id = NULL WHERE bot_id = ${botId}`
+                // What the owner allowed on one computer says nothing about another; a prefix rule, about another folder.
+                return yield* sql`
+                  DELETE FROM approval_rules WHERE bot_id = ${botId} AND (match = 'prefix' OR ${connectorId !== home})
+                  RETURNING id`
               }),
             )
             home = connectorId
@@ -1550,6 +1571,7 @@ export const BotEntityLayer = Bot.toLayer(
             // The running turn is stopped on the computer it started on; the next one starts on the new one.
             if (current) yield* step(current, { _tag: "StopRequested" })
             else yield* pump
+            return removed.length
           }),
         ).pipe(Effect.orDie),
 
@@ -1589,9 +1611,14 @@ export const BotEntityLayer = Bot.toLayer(
               case "ApprovalRequested": {
                 if (run.seen.has(event.requestId)) return
                 run.seen.add(event.requestId)
-                const command = event.command ?? null
-                if (command !== null) run.commands.set(event.requestId, command)
-                const allowed = yield* approvals.isAllowed(botId, { ...event, command }, run.asks === "outside")
+                const text = wholeText(event)
+                if (text !== null) run.texts.set(event.requestId, text)
+                const similar = run.rules === "all" ? prefixOf(event) : null
+                const allowed = yield* approvals.isAllowed(botId, {
+                  tool: event.tool,
+                  exact: run.rules === "none" ? null : text,
+                  prefix: similar,
+                })
                 return yield* step(
                   run,
                   allowed
@@ -1602,8 +1629,7 @@ export const BotEntityLayer = Bot.toLayer(
                         tool: event.tool,
                         summary: event.summary,
                         detail: event.detail,
-                        // On an outside turn a prefix rule wouldn't hold, so it isn't offered.
-                        similar: command === null || run.asks === "outside" ? null : commandPrefix(command),
+                        similar,
                       },
                 )
               }
@@ -1685,6 +1711,11 @@ export const BotEntityLayer = Bot.toLayer(
             const t3ThreadId = run.t3ThreadId
             if (t3ThreadId === null)
               return yield* new Invalid({ message: "The Bot is still starting, try again in a moment" })
+            const text = run.texts.get(a.t3RequestId)
+            if (payload.decision === "always-allow" && text === undefined)
+              return yield* new Invalid({
+                message: "This computer didn't send the whole request, so it can only be allowed once",
+              })
             // T3's Claude adapter knows only accept and acceptForSession: "always" is our own saved rule.
             const decision: T3Decision = payload.decision === "deny" ? "decline" : "accept"
             const result = yield* registry
@@ -1714,13 +1745,7 @@ export const BotEntityLayer = Bot.toLayer(
             )
             if (!settled) return yield* new Conflict({ message: "This request was already answered or has expired" })
             if (payload.decision === "always-allow")
-              yield* approvals.addRule(
-                botId,
-                a.tool,
-                normalize(run.commands.get(a.t3RequestId) ?? a.summary),
-                "exact",
-                payload.actor,
-              )
+              yield* approvals.addRule(botId, a.tool, text!, "exact", payload.actor)
             if (payload.decision === "always-allow-similar")
               yield* approvals.addRule(botId, a.tool, a.similar!, "prefix", payload.actor)
             yield* closeApproval(

@@ -113,7 +113,7 @@ it.layer(TestApp, { timeout: 120_000 })("Moving a Bot, its own folder and live c
       yield* send(w.owner.id, w.chat.id, "waiting")
       yield* waitFor(turnStates(w.bot.id), (s) => s.at(-1) === "queued")
 
-      const moved = yield* (yield* as(w.owner.id))["bots.move"]({
+      const { bot: moved } = yield* (yield* as(w.owner.id))["bots.move"]({
         botId: w.bot.id,
         connectorId: next.connectorId,
         t3ProjectId: "proj-2" as never,
@@ -170,7 +170,7 @@ it.layer(TestApp, { timeout: 120_000 })("Moving a Bot, its own folder and live c
       const owner = yield* as(w.owner.id)
       const to = { botId: w.bot.id, connectorId: next.connectorId, t3ProjectId: "proj-1" as never }
       next.config.model = "other"
-      expect((yield* owner["bots.move"](to)).model).toBeNull()
+      expect((yield* owner["bots.move"](to)).bot.model).toBeNull()
       yield* until(
         () => next.starts().length,
         (n) => n === 1,
@@ -242,6 +242,19 @@ it.layer(TestApp, { timeout: 120_000 })("Moving a Bot, its own folder and live c
 })
 
 it.layer(TestApp, { timeout: 120_000 })("Modes, limits and rules", (it) => {
+  /** What a current connector on Linux sends; `extra` null: what an older one does, with only the first line. */
+  const request =
+    (id: string, command = "ls", extra: { readonly shell?: "posix" } | null = { shell: "posix" }) =>
+    (turnId: TurnId): TurnEvent => ({
+      _tag: "ApprovalRequested",
+      turnId,
+      requestId: id as never,
+      tool: "command",
+      summary: command.split("\n")[0]!,
+      detail: extra === null && command.includes("\n") ? command : null,
+      ...(extra === null ? {} : { text: command, ...extra }),
+    })
+
   /** A Full-access Bot in a room with ben (a member) and an admin. */
   const world = Effect.gen(function* () {
     const w = yield* botWorld("mention", { runtimeMode: "full-access", model: null })
@@ -339,26 +352,23 @@ it.layer(TestApp, { timeout: 120_000 })("Modes, limits and rules", (it) => {
       const w = yield* world
       const approvals = yield* ApprovalService
       expect((yield* w.ask(w.owner)).text).not.toContain("approvals_request")
-      const request = (id: string, command?: string) => (turnId: TurnId) =>
-        ({
-          _tag: "ApprovalRequested",
-          turnId,
-          requestId: id,
-          tool: "command",
-          summary: command?.split("\n")[0] ?? "ls",
-          detail: null,
-          ...(command === undefined ? {} : { command }),
-        }) as TurnEvent
       yield* w.fake.emit(w.bot.id, request("r1"))
       expect(yield* waitFor(approvals.pending(w.owner.id), (p) => p.length === 1)).toMatchObject([
-        { reason: "provider", similar: null },
+        { reason: "provider", similar: "ls" },
       ])
       yield* w.finish
 
       expect((yield* w.ask(w.ben)).text).toContain("Always ask your owner with approvals_request")
+      yield* w.fake.emit(w.bot.id, request("r1b", "git status --short"))
+      // Someone else's turn: no prefix rule, whoever sent the decision.
+      const [theirs] = yield* waitFor(approvals.pending(w.owner.id), (p) => p.length === 1)
+      expect(theirs).toMatchObject({ reason: "member-mode", similar: null })
+      yield* w.finish
+
+      yield* w.ask(w.owner)
       yield* w.fake.emit(w.bot.id, request("r2", "git status --short"))
       const [a] = yield* waitFor(approvals.pending(w.owner.id), (p) => p.length === 1)
-      expect(a).toMatchObject({ reason: "member-mode", similar: "git status" })
+      expect(a).toMatchObject({ reason: "provider", similar: "git status" })
       const owner = yield* as(w.owner.id)
       yield* owner["approvals.decide"]({ approvalId: a!.id, decision: "always-allow-similar" })
       expect(yield* approvals.rules(w.owner.id, w.bot.id)).toMatchObject([{ pattern: "git status", match: "prefix" }])
@@ -377,12 +387,82 @@ it.layer(TestApp, { timeout: 120_000 })("Modes, limits and rules", (it) => {
       )
       // "Always allow" keeps the whole command, not its first line.
       yield* owner["approvals.decide"]({ approvalId: b!.id, decision: "always-allow" })
-      const isAllowed = (command: string, exactOnly = false) =>
-        approvals.isAllowed(w.bot.id, { tool: "command", summary: command.split("\n")[0]!, command }, exactOnly)
-      expect(yield* isAllowed("git status\nrm -rf ~")).toBe(true)
-      expect(yield* isAllowed("git status\nrm -rf /")).toBe(false)
-      // An outside person's turn never uses a prefix rule.
-      expect([yield* isAllowed("git status"), yield* isAllowed("git status", true)]).toEqual([true, false])
+      expect((yield* approvals.rules(w.owner.id, w.bot.id)).map((x) => x.pattern)).toEqual([
+        "git status",
+        "git status\nrm -rf ~",
+      ])
+    }),
+  )
+
+  it.effect("whose turn it is decides which rules answer", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const approvals = yield* ApprovalService
+      const places = yield* BotPlaces
+      yield* approvals.addRule(w.bot.id, "command", "git status", "prefix", w.owner.id)
+      yield* approvals.addRule(w.bot.id, "command", "make it", "exact", w.owner.id)
+      const answered = () => w.fake.commands.filter((c) => c._tag === "Respond").length
+      let n = 0
+      /** Did a rule answer, or was the owner asked? */
+      const auto = (who: { id: string }, command: string, extra?: Parameters<typeof request>[2]) =>
+        Effect.gen(function* () {
+          yield* w.ask(who)
+          const before = answered()
+          yield* w.fake.emit(w.bot.id, request(`q${++n}`, command, extra))
+          const pending = yield* approvals.pending(w.owner.id)
+          if (pending.length === 0) yield* until(answered, (x) => x === before + 1)
+          yield* w.finish
+          return pending.length === 0
+        })
+      expect(yield* auto(w.owner, "git status -s")).toBe(true)
+      expect(yield* auto(w.owner, "make it")).toBe(true)
+      expect(yield* auto(w.ben, "git status -s")).toBe(false)
+      expect(yield* auto(w.ben, "git status")).toBe(false)
+      expect(yield* auto(w.ben, "make it")).toBe(true)
+      // A computer that isn't known to have a POSIX shell.
+      expect(yield* auto(w.owner, "git status -s", {})).toBe(false)
+      // An older connector: a first line with more behind it.
+      yield* approvals.addRule(w.bot.id, "command", "ls", "exact", w.owner.id)
+      expect(yield* auto(w.owner, "ls", null)).toBe(true)
+      expect(yield* auto(w.owner, "ls\nrm -rf ~", null)).toBe(false)
+
+      // A Group's limit answers to no rule, also where the member's own mode is just as strict.
+      yield* places.set(w.admin.id, w.bot.id, w.group.id, { limitMode: "approval-required" })
+      for (const who of [w.owner, w.ben]) expect(yield* auto(who, "make it")).toBe(false)
+      expect(yield* auto(w.owner, "git status -s")).toBe(false)
+    }),
+  )
+
+  it.effect("what an older connector may have cut can't always be allowed", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      const approvals = yield* ApprovalService
+      yield* w.ask(w.owner)
+      yield* w.fake.emit(w.bot.id, request("r", "ls\nrm -rf ~", null))
+      const [a] = yield* waitFor(approvals.pending(w.owner.id), (p) => p.length === 1)
+      const decide = (yield* as(w.owner.id))["approvals.decide"]
+      expect(yield* failed(decide({ approvalId: a!.id, decision: "always-allow" }))).toBe("Invalid")
+      expect(yield* decide({ approvalId: a!.id, decision: "allow-once" })).toMatchObject({ state: "allowed" })
+      expect(yield* approvals.rules(w.owner.id, w.bot.id)).toEqual([])
+    }),
+  )
+
+  it.effect("another project ends the prefix rules, another computer every rule", () =>
+    Effect.gen(function* () {
+      const w = yield* botWorld()
+      const next = yield* secondComputer(w)
+      const approvals = yield* ApprovalService
+      yield* approvals.addRule(w.bot.id, "command", "git status", "prefix", w.owner.id)
+      yield* approvals.addRule(w.bot.id, "command", "make it", "exact", w.owner.id)
+      const move = (connectorId: typeof w.connectorId, t3ProjectId: string) =>
+        Effect.flatMap(as(w.owner.id), (h) =>
+          h["bots.move"]({ botId: w.bot.id, connectorId, t3ProjectId: t3ProjectId as never }),
+        ).pipe(Effect.map((x) => x.removedRules))
+      expect(yield* move(w.connectorId, "proj-1")).toBe(0)
+      expect(yield* move(w.connectorId, "proj-2")).toBe(1)
+      expect(yield* approvals.rules(w.owner.id, w.bot.id)).toMatchObject([{ pattern: "make it" }])
+      expect(yield* move(next.connectorId, "proj-2")).toBe(1)
+      expect(yield* approvals.rules(w.owner.id, w.bot.id)).toEqual([])
     }),
   )
 
@@ -393,16 +473,14 @@ it.layer(TestApp, { timeout: 120_000 })("Modes, limits and rules", (it) => {
       const automations = yield* AutomationService
       const set = (change: Parameters<typeof automations.updateBot>[2]) =>
         automations.updateBot(w.owner.id, w.bot.id, change)
-      // An older app sends every gate whichever changed.
-      expect(yield* set({ gates: { ...gates, proactivePost: "always" } })).toMatchObject({ gatesFollowMode: true })
-      expect(yield* set({ gates: { ...gates, spend: "unsure" } })).toMatchObject({ gatesFollowMode: false })
+      // An older app sends every gate and says nothing about following: what it shows holds.
+      const older = yield* set({ gates: { ...gates, proactivePost: "always" } })
+      expect(older).toMatchObject({ gatesFollowMode: false, gates: { promise: "always", proactivePost: "always" } })
       expect((yield* w.ask(w.owner)).text).toContain("before promising a date")
       yield* w.finish
-      const back = yield* set({ gatesFollowMode: true })
-      expect(back).toMatchObject({ gatesFollowMode: true, gates: { spend: "always" } })
-      expect(yield* set({ gates: { ...gates, promise: "always" }, gatesFollowMode: false })).toMatchObject({
-        gatesFollowMode: false,
-      })
+      expect(yield* set({ gatesFollowMode: true })).toMatchObject({ gatesFollowMode: true, gates: older.gates })
+      expect(yield* set({ gates, gatesFollowMode: true })).toMatchObject({ gatesFollowMode: true, gates })
+      expect(yield* set({ initiative: "off" })).toMatchObject({ gatesFollowMode: true })
     }),
   )
 })

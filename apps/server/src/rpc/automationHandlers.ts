@@ -50,8 +50,8 @@ export const automationHandlers = Effect.gen(function* () {
     "bots.move": (p: { botId: BotId; connectorId: ConnectorId; t3ProjectId: T3ProjectId | null }) =>
       Effect.gen(function* () {
         const move = yield* bots.planMove(me, p.botId, p.connectorId, p.t3ProjectId)
-        if (move !== null) yield* botClient(p.botId).Move(move).pipe(dieCluster)
-        return yield* bots.announce(p.botId)
+        const removedRules = move === null ? 0 : yield* botClient(p.botId).Move(move).pipe(dieCluster)
+        return { bot: yield* bots.announce(p.botId), removedRules }
       }),
     "bots.places": (p: { botId: BotId }) => places.list(me, p.botId),
     "bots.setPlace": (p: { botId: BotId; groupId: GroupId; patch: PlacePatch }) =>

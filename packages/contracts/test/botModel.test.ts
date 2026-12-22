@@ -177,7 +177,7 @@ describe("wire: connectors", () => {
     expect(decode(ConnectorCommand, { ...start, preferModel: null })).toEqual(start)
     expect(decode(TurnEvent, asked)).toEqual(asked)
   })
-  it("an older server drops the command a new connector sends", () => {
+  it("an older server drops the whole text a new connector sends", () => {
     const Old = Schema.TaggedStruct("ApprovalRequested", {
       turnId: Schema.String,
       requestId: Schema.String,
@@ -185,7 +185,7 @@ describe("wire: connectors", () => {
       summary: Schema.String,
       detail: Schema.NullOr(Schema.String),
     })
-    expect(decode(Old, encode(TurnEvent, { ...asked, command: "ls\nrm x" } as never))).toEqual(asked)
+    expect(decode(Old, encode(TurnEvent, { ...asked, text: "ls\nrm x", shell: "posix" } as never))).toEqual(asked)
   })
 })
 

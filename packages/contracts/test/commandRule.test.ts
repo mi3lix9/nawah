@@ -5,7 +5,12 @@ describe("commandPrefix", () => {
   it("is the program, with its subcommand when it has them", () => {
     expect(commandPrefix("git status")).toBe("git status")
     expect(commandPrefix("  git   status --short ")).toBe("git status")
-    expect(commandPrefix("bun run typecheck")).toBe("bun run")
+    expect(commandPrefix("bun run typecheck")).toBe("bun run typecheck")
+    expect(commandPrefix("pnpm run test:unit")).toBe("pnpm run test:unit")
+    expect(commandPrefix("git log --oneline -5 main..HEAD -- src")).toBe("git log")
+    expect(commandPrefix("git show HEAD:src/a.ts")).toBe("git show")
+    expect(commandPrefix("grep -rn needle src")).toBe("grep")
+    expect(commandPrefix("head -n 20 README.md")).toBe("head")
     expect(commandPrefix("ls -la src")).toBe("ls")
   })
 
@@ -14,7 +19,8 @@ describe("commandPrefix", () => {
     expect(commandPrefix(`gi"t" status`)).toBe("git status")
     expect(commandPrefix(`"git status" x`)).toBeNull()
     expect(commandPrefix("git statusx")).toBeNull()
-    expect(commandPrefix(`git commit -m "fix (the) thing"`)).toBe("git commit")
+    expect(commandPrefix(`cat "a (copy).md"`)).toBe("cat")
+    expect(commandPrefix(`cat "--x"`)).toBeNull()
   })
 
   it.each([
@@ -32,8 +38,8 @@ describe("commandPrefix", () => {
     "git status\r\nrm x",
     "git status\u2028rm x",
     "git status\0",
-    `git commit -m "$(id)"`,
-    `git commit -m 'a; b'`,
+    `cat "$(id)"`,
+    `cat 'a; b'`,
     "git status \\; rm",
     "git status 'open",
     `git status "open`,
@@ -83,5 +89,42 @@ describe("commandPrefix", () => {
     "Allow running git status",
     "git",
     "",
+    // The security review's reproductions.
+    "bun run bash -c 'id'",
+    "bun run ./evil.ts",
+    "bun run evil.ts",
+    "bun run bash",
+    "bun run node",
+    "bun run",
+    "bun run test --preload=./evil.ts",
+    "bun run --bun test",
+    "bun test --preload=./evil.ts",
+    "npm test --script-shell=./x.sh",
+    "npm run test --script-shell=./x.sh",
+    "rg --hostname-bin ./x.sh y",
+    "cargo build --config 'build.rustc-wrapper=x'",
+    "pnpm run bash -c id",
+    "yarn run bash -c id",
+    "bun add --trust evil",
+    "bun install",
+    "oxlint -c evil.json --fix",
+    "tsc --outDir /tmp/x",
+    // Outside the working folder, or a file named by an option.
+    "cat /etc/passwd",
+    "cat ../secret",
+    "cat src/../../secret",
+    "cat '~/x'",
+    "ls /",
+    "grep -f patterns src",
+    "grep --file=/etc/passwd x",
+    "tail -f log",
+    "git show :/x",
+    "git show HEAD:../x",
+    "git diff --no-index a b",
+    "git log --output=x",
+    "git status --ignored",
+    "git commit -m x",
+    "git push",
+    "cat -",
   ])("offers none for %j", (command) => expect(commandPrefix(command)).toBeNull())
 })

@@ -1130,9 +1130,8 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
   )
 })
 
-/** As an older connector reports it: no whole command. */
-const allowed = (approvals: ApprovalService["Service"], botId: BotId, tool: string, summary: string) =>
-  approvals.isAllowed(botId, { tool, summary, command: null }, false)
+const allowed = (approvals: ApprovalService["Service"], botId: BotId, tool: string, text: string) =>
+  approvals.isAllowed(botId, { tool, exact: text.trim(), prefix: null })
 
 const questions: Array<Question> = [
   {
