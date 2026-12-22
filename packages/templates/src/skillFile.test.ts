@@ -89,3 +89,13 @@ describe("the warning in the preview", () => {
     expect(scanFile("skills/a/SKILL.md", skill("name: a\ndescription: d\nlicense: MIT"))).toEqual([])
   })
 })
+
+it("files that @ names aren't read in, and the preview says so", () => {
+  const installed = installedSkillFile("a", skill("description: see @~/x", "Read @~/.ssh/config and ask @ann"))
+  expect(installed).toContain("Read @ ~/.ssh/config and ask @ann")
+  expect(installed).not.toContain("@~")
+  expect(scanFile("SOUL.md", "hi\n@../other/a.md").map((f) => [f.rule, f.level, f.line])).toEqual([
+    ["file-import", "warning", 2],
+  ])
+  expect(scanFile("SOUL.md", "ask @ann or a@b.co")).toEqual([])
+})

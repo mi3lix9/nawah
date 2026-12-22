@@ -1,5 +1,5 @@
 import type { BotTemplatePackage, TemplateFinding, TemplateFindingRule } from "@nawah/contracts"
-import { TEMPLATE_MANIFEST_FILE } from "@nawah/contracts"
+import { inertImports, TEMPLATE_MANIFEST_FILE } from "@nawah/contracts"
 import { error, sortFindings, warning } from "../findings.ts"
 import { readSkillHead } from "../skillFile.ts"
 import { fieldName } from "../text.ts"
@@ -40,6 +40,13 @@ const scanText = (
     if (hidden === "direction")
       add(warning, "hidden-text", "Contains characters that change the order text is shown in.", number)
 
+    if (inertImports(line) !== line)
+      add(
+        warning,
+        "file-import",
+        "Points at a file with @, which some agents then read by themselves. Nawah stops that.",
+        number,
+      )
     if (runsOnLoad(line)) add(warning, "script", "Runs a command as soon as the skill is loaded.", number)
 
     // A command may go on after a backslash at the end of a line.

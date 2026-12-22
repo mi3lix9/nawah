@@ -1,11 +1,11 @@
 import { describe, expect, it } from "@effect/vitest"
 import type { TemplateSkill } from "@nawah/contracts"
 import { Effect } from "effect"
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
+import { link, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { writeBotFolder } from "../src/recipe.ts"
-import { readSkill, SKILL_FOLDERS, skillPlace, SKILLS_FILE, syncSkills } from "../src/skills.ts"
+import { readSkill, SKILL_FOLDERS, skillPlace, SKILLS_FILE, syncSkills, writeAtomic } from "../src/skills.ts"
 
 const skill = (name: string, files: Record<string, string> = {}): TemplateSkill => ({
   name,
@@ -46,7 +46,7 @@ const read = (...path: ReadonlyArray<string>) => readFile(join(...path), "utf8")
 describe("writing a template's skills", () => {
   inFolder("puts them where the providers look, once, and again when they change", async (dir) => {
     const first = [skill("triage", { "references/labels.md": "bug\n" }), skill("label")]
-    expect(await syncSkills(dir, first)).toBe(true)
+    expect((await syncSkills(dir, first)).wrote).toBe(true)
     expect(await files(dir)).toEqual(
       [
         SKILLS_FILE,
@@ -62,12 +62,12 @@ describe("writing a template's skills", () => {
     )
     // The same list: what the owner edited stays, a file that is gone comes back.
     await writeFile(join(dir, ".claude/skills/label/SKILL.md"), "mine")
-    expect(await syncSkills(dir, [...first].reverse())).toBe(false)
+    expect((await syncSkills(dir, [...first].reverse())).wrote).toBe(false)
     expect(await read(dir, ".claude/skills/label/SKILL.md")).toBe("mine")
     await rm(join(dir, ".agents/skills/label/SKILL.md"))
-    expect(await syncSkills(dir, first)).toBe(true)
+    expect((await syncSkills(dir, first)).wrote).toBe(true)
 
-    expect(await syncSkills(dir, [skill("triage", { references: "now a file\n" })])).toBe(true)
+    expect((await syncSkills(dir, [skill("triage", { references: "now a file\n" })])).wrote).toBe(true)
     expect(await files(dir)).toEqual(
       [SKILLS_FILE, ...SKILL_FOLDERS.flatMap((f) => [`${f}/triage/SKILL.md`, `${f}/triage/references`])].sort(),
     )
@@ -78,28 +78,75 @@ describe("writing a template's skills", () => {
     await put(join(dir, ".claude/settings.json"), "{}")
     await syncSkills(dir, [skill("triage", { "a/b.md": "x" })])
     await put(join(dir, ".claude/skills/triage/a/notes.md"), "the Bot's own")
-    expect(await syncSkills(dir, [])).toBe(true)
+    expect((await syncSkills(dir, [])).wrote).toBe(true)
     expect(await files(dir)).toEqual([
       ".claude/settings.json",
       ".claude/skills/own/SKILL.md",
       ".claude/skills/triage/a/notes.md",
       SKILLS_FILE,
     ])
-    expect(await syncSkills(dir, [])).toBe(false)
+    expect((await syncSkills(dir, [])).wrote).toBe(false)
   })
 
-  inFolder("never takes over a skill it didn't write", async (dir) => {
+  inFolder("leaves out a skill whose place is taken, says so once, and writes the others", async (dir) => {
     await put(join(dir, ".agents/skills/triage/SKILL.md"), "the owner's")
-    await expect(syncSkills(dir, [skill("triage")])).rejects.toThrow("Nawah didn't write")
-    expect(await files(dir)).toEqual([".agents/skills/triage/SKILL.md"])
+    const both = [skill("triage"), skill("label")]
+    expect(await syncSkills(dir, both)).toEqual({
+      wrote: true,
+      skipped: { triage: "its folder has a file Nawah didn't write" },
+    })
+    expect((await syncSkills(dir, both)).skipped).toEqual({})
     expect(await read(dir, ".agents/skills/triage/SKILL.md")).toBe("the owner's")
+    expect(await files(dir)).toEqual(
+      [SKILLS_FILE, ".agents/skills/triage/SKILL.md", ...SKILL_FOLDERS.map((f) => `${f}/label/SKILL.md`)].sort(),
+    )
+    // Out of the way, it is written.
+    await rm(join(dir, ".agents/skills/triage"), { recursive: true })
+    await syncSkills(dir, both)
+    expect(await read(dir, ".agents/skills/triage/SKILL.md")).toContain("# triage")
+    expect((await syncSkills(dir, both)).wrote).toBe(false)
+  })
+
+  inFolder("a skill comes back beside a file the owner added to its folder", async (dir) => {
+    await syncSkills(dir, [skill("triage")])
+    await put(join(dir, ".claude/skills/triage/notes.md"), "mine")
+    await syncSkills(dir, [])
+    expect(await syncSkills(dir, [skill("triage")])).toEqual({ wrote: true, skipped: {} })
+    expect(await read(dir, ".claude/skills/triage/notes.md")).toBe("mine")
+    expect(await read(dir, ".claude/skills/triage/SKILL.md")).toContain("# triage")
+  })
+
+  inFolder("a name with another case is the same file where the computer says so", async (dir) => {
+    await syncSkills(dir, [skill("triage", { "Ref.md": "1" })])
+    // One file under two names, as on a disk that ignores case.
+    for (const f of SKILL_FOLDERS) await link(join(dir, f, "triage/Ref.md"), join(dir, f, "triage/ref.md"))
+    expect((await syncSkills(dir, [skill("triage", { "ref.md": "2" })])).skipped).toEqual({})
+    expect(await read(dir, ".claude/skills/triage/ref.md")).toBe("2")
+    // Two files on a disk that doesn't: the owner's isn't ours.
+    await syncSkills(dir, [skill("triage", { "Ref.md": "1" })])
+    await put(join(dir, ".claude/skills/triage/ref.md"), "mine")
+    expect(Object.keys((await syncSkills(dir, [skill("triage", { "ref.md": "2" })])).skipped)).toEqual(["triage"])
+    expect(await read(dir, ".claude/skills/triage/ref.md")).toBe("mine")
+  })
+
+  inFolder("no file is imported by another one's text", async (dir) => {
+    await syncSkills(dir, [skill("triage", { "a.md": "@~/x", "b.py": "@~/x" })])
+    expect(await read(dir, ".claude/skills/triage/a.md")).toBe("@ ~/x")
+    expect(await read(dir, ".claude/skills/triage/b.py")).toBe("@~/x")
+  })
+
+  inFolder("nothing is written when a folder is a link as the file is opened", async (dir, home) => {
+    await mkdir(join(home, "outside"))
+    await symlink(join(home, "outside"), join(dir, "sub"))
+    await expect(writeAtomic(dir, "sub/x.md", "x")).rejects.toThrow("replaced by a link")
+    expect(await files(join(home, "outside"))).toEqual([])
   })
 
   inFolder("writes and removes nothing through a link", async (dir, home) => {
     const outside = join(home, "outside")
     await put(join(outside, "skills/triage/SKILL.md"), "keep")
     await symlink(outside, join(dir, ".claude"))
-    await expect(syncSkills(dir, [skill("label")])).rejects.toThrow("isn't a folder")
+    expect(Object.keys((await syncSkills(dir, [skill("label")])).skipped)).toEqual(["label"])
     expect(await files(outside)).toEqual(["skills/triage/SKILL.md"])
 
     await rm(join(dir, ".claude"))
@@ -151,7 +198,7 @@ describe("writing a template's skills", () => {
     await syncSkills(dir, [skill("triage")])
     const { files: written } = JSON.parse(await read(dir, SKILLS_FILE))
     await writeFile(join(dir, SKILLS_FILE), JSON.stringify({ digest: null, files: written }))
-    expect(await syncSkills(dir, [skill("triage")])).toBe(true)
+    expect((await syncSkills(dir, [skill("triage")])).wrote).toBe(true)
   })
 
   inFolder("writes no file that can be run, and a turn without the key leaves the skills alone", async (dir) => {
@@ -160,7 +207,7 @@ describe("writing a template's skills", () => {
     expect((await stat(join(dir, ".claude/skills/triage/run.sh"))).mode & 0o111).toBe(0)
     await writeBotFolder(dir, { ...recipe, version: 2 })
     expect(await files(dir)).toContain(".claude/skills/triage/SKILL.md")
-    expect(await writeBotFolder(dir, { ...recipe, version: 2, skills: [] })).toBe(true)
+    expect((await writeBotFolder(dir, { ...recipe, version: 2, skills: [] })).wrote).toBe(true)
     expect(await files(dir)).toEqual([SKILLS_FILE, ".recipe-version", "AGENTS.md", "CLAUDE.md"].sort())
   })
 })

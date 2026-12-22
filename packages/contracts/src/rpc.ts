@@ -384,8 +384,16 @@ export const AgentRpcs = RpcGroup.make(
   ),
   /** Takes back a template I shared, every version. Bots made from it keep working. */
   rpc("templates.unpublish", { id: TemplateId }, Schema.Void),
-  /** A server admin (`NAWAH_ADMINS`) takes a template out of this server's gallery, or lets it back in. The link still works. */
-  rpc("templates.unlist", { id: TemplateId, unlisted: Schema.Boolean }, Schema.Void),
+  /**
+   * A server admin (`NAWAH_ADMINS`) takes a template out of this server's gallery, or lets it back in. The link still
+   * works. It holds for the Bot it was shared from and for the same content in another Bot of that author. `author`: it
+   * holds for everything the author shares, now and later.
+   */
+  rpc(
+    "templates.unlist",
+    { id: TemplateId, unlisted: Schema.Boolean, author: Schema.optionalKey(Schema.Boolean) },
+    Schema.Void,
+  ),
   /** The newer version of the template my Bot was made from, and what is different; null when there is none. */
   rpc("templates.updateFor", { botId: BotId }, Schema.NullOr(TemplateUpdate)),
   /** Takes the named parts of the version `templates.updateFor` showed; everything else stays. New automations are paused. */

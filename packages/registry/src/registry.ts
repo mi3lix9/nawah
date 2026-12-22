@@ -19,7 +19,7 @@ import { Scanner } from "./Scanner.ts"
 
 export const TOPIC = "nawah-bot"
 /** Raise it when the checks change, so that every repository is read again. */
-export const SCAN_VERSION = 1
+export const SCAN_VERSION = 2
 
 const MAX_PER_REPOSITORY = 50
 /** In a repository so large that GitHub doesn't list it whole, each template costs many requests. */

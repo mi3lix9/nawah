@@ -459,9 +459,12 @@ export class FakeTemplates {
     this.all.delete(key)
   }
 
-  unlist(id: string, unlisted: boolean) {
+  unlist(id: string, unlisted: boolean, author = false) {
     if (!this.admin) throw new FakeError("Forbidden", "Only a server admin can do this")
-    this.find({ _tag: "server", id: id as never }).delisted = unlisted
+    const kept = this.find({ _tag: "server", id: id as never })
+    // Everything shared from here is mine.
+    const same = author ? [...this.all.values()].filter((k) => (k.botId !== null) === (kept.botId !== null)) : [kept]
+    for (const one of same) if (one.origin === "server") one.delisted = unlisted
   }
 
   // ---- updates ----------------------------------------------------------------------------------------------

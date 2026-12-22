@@ -3,6 +3,7 @@ import { lstat, mkdir, open, readdir, readFile, realpath, rename, rmdir, unlink 
 import { basename, dirname, join, relative, sep } from "node:path"
 import {
   type BotSkill,
+  inertImports,
   MAX_TEMPLATE_BYTES,
   MAX_TEMPLATE_FILE_BYTES,
   MAX_TEMPLATE_FILES,
@@ -32,6 +33,8 @@ const Written = Schema.Struct({
   digest: Schema.NullOr(Schema.String),
   /** Paths in the Bot's folder, with `/`. */
   files: Schema.Array(Schema.String),
+  /** The skills that couldn't be written, and why, so the owner is told once. */
+  skipped: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
 })
 type Written = typeof Written.Type
 
@@ -62,19 +65,28 @@ const readWritten = async (dir: string): Promise<Written> => {
   }
 }
 
-/** Writes beside the file and renames, so nobody sees half of it. A link in its place is replaced, not followed. */
-const writeAtomic = async (path: string, text: string) => {
-  const tmp = `${path}.${crypto.randomUUID()}.tmp`
+/**
+ * Writes beside the file and renames, so nobody sees half of it. A link in its place is replaced, not followed. The
+ * text goes in only after the open file proved to be in this folder: an agent works beside it, and may swap a folder
+ * for a link at any moment. After that a swap makes the rename fail, since what it renames isn't behind the link.
+ */
+export const writeAtomic = async (dir: string, path: string, text: string) => {
+  const target = join(dir, path)
+  const tmp = `${target}.${crypto.randomUUID()}.tmp`
   const file = await open(tmp, "wx", 0o644)
   try {
+    const [opened, named] = [await file.stat(), await lstat(tmp)]
+    const folder = await realpath(dirname(tmp))
+    if (opened.ino !== named.ino || opened.dev !== named.dev || folder !== dirname(join(await realpath(dir), path)))
+      throw new Error("A folder was replaced by a link")
     await file.writeFile(text)
+    await rename(tmp, target)
+  } catch (e) {
+    await unlink(tmp).catch(() => {})
+    throw e
   } finally {
     await file.close()
   }
-  await rename(tmp, path).catch(async (e) => {
-    await unlink(tmp).catch(() => {})
-    throw e
-  })
 }
 
 /** Every folder on the way from the Bot's folder to a file in it, outermost first. */
@@ -90,67 +102,113 @@ const requireFolders = async (dir: string, path: string, make: boolean): Promise
     const kind = await kindOf(full)
     if (kind === null && make) await mkdir(full)
     else if (kind === null) return false
-    else if (kind !== "folder") throw new Error(`${full} isn't a folder, so the Bot's skills can't be written there`)
+    else if (kind !== "folder") throw new Error(`${full} isn't a folder, so nothing is written there`)
   }
   return true
 }
 
-/**
- * Makes the skills in the Bot's folder exactly these. It changes only files it wrote itself, writes through no link, and
- * runs nothing. The files stay alone while the list is the same, so what the owner edits is kept until it changes.
- */
-export const syncSkills = async (dir: string, skills: ReadonlyArray<TemplateSkill>): Promise<boolean> => {
-  const wanted = new Map<string, string>()
+/** Why a skill was left out. It names nothing on the computer: others in the Group read it too. */
+const TAKEN = "its folder has a file Nawah didn't write"
+
+const checkSkills = (skills: ReadonlyArray<TemplateSkill>) => {
   for (const { name, files } of skills) {
     const paths = files.map((file) => file.path)
     if (!isSkillName(name) || paths.some((path) => templateSkillPathProblem(path) !== null))
       throw new Error("The template has a skill with a name or a file that isn't allowed")
     if (templatePathCollision(paths) !== null) throw new Error(`Two files of the skill "${name}" have the same name`)
-    for (const folder of SKILL_FOLDERS)
-      for (const { path, text } of files)
-        wanted.set(`${folder}/${name}/${path}`, path === "SKILL.md" ? installedSkillFile(name, text) : text)
   }
   if (new Set(skills.map((s) => s.name)).size < skills.length) throw new Error("Two skills have the same name")
+}
 
+/** The skill's files as they are installed, SKILL.md last: half a skill isn't one. */
+const installed = ({ name, files }: TemplateSkill): ReadonlyArray<readonly [string, string]> =>
+  SKILL_FOLDERS.flatMap((folder) =>
+    [...files]
+      .sort((a, b) => Number(a.path === "SKILL.md") - Number(b.path === "SKILL.md"))
+      .map(({ path, text }) => {
+        const words =
+          path === "SKILL.md" ? installedSkillFile(name, text) : /\.md$/i.test(path) ? inertImports(text) : text
+        return [`${folder}/${name}/${path}`, words] as const
+      }),
+  )
+
+export interface SyncedSkills {
+  readonly wrote: boolean
+  /** Skills that weren't written, by name, with why. Only when it is news: the turn goes on without them. */
+  readonly skipped: Readonly<Record<string, string>>
+}
+
+/**
+ * Makes the skills in the Bot's folder these, as far as it can. It changes only files it wrote itself, writes through no
+ * link, and runs nothing. The files stay alone while the list is the same, so what the owner edits is kept until it
+ * changes. A skill that can't be written is left out; it is tried again on each turn.
+ */
+export const syncSkills = async (dir: string, skills: ReadonlyArray<TemplateSkill>): Promise<SyncedSkills> => {
+  checkSkills(skills)
   const before = await readWritten(dir)
-  if (wanted.size === 0 && before.files.length === 0) return false
-  const digest = new Bun.CryptoHasher("sha256").update(JSON.stringify([...wanted].sort())).digest("hex")
+  const nothing = { wrote: false, skipped: {} }
+  if (skills.length === 0 && before.files.length === 0 && before.skipped === undefined) return nothing
+  const files = new Map(skills.map((skill) => [skill.name, installed(skill)]))
+  const wanted = new Set([...files.values()].flatMap((all) => all.map(([path]) => path)))
+  const digest = new Bun.CryptoHasher("sha256").update(JSON.stringify([...files.values()].flat().sort())).digest("hex")
   const there = async (path: string) => (await kindOf(join(dir, path))) === "file"
-  if (before.digest === digest && (await Promise.all([...wanted.keys()].map(there))).every(Boolean)) return false
+  if (before.digest === digest && !before.skipped && (await Promise.all([...wanted].map(there))).every(Boolean))
+    return nothing
+  if ((await kindOf(dir)) !== "folder") throw new Error(`${dir} isn't a folder, so the Bot's skills can't be written`)
 
-  const ours = new Set(before.files)
-  for (const { name } of skills)
-    for (const folder of SKILL_FOLDERS) {
-      const prefix = `${folder}/${name}`
-      const known = before.files.some((path) => path.startsWith(`${prefix}/`))
-      if (!known && (await kindOf(join(dir, prefix))) !== null)
-        throw new Error(
-          `${join(dir, prefix)} is a skill Nawah didn't write. Rename or remove it to use the template's.`,
-        )
+  /** A file of ours, also when only the case of its name is new: on many computers that is the same file. */
+  const isKnown = async (path: string) => {
+    if (before.files.includes(path)) return true
+    const now = await lstat(join(dir, path))
+    const others = before.files.filter((old) => old.toLowerCase() === path.toLowerCase())
+    const stats = await Promise.all(others.map((old) => lstat(join(dir, old)).catch(() => null)))
+    return stats.some((old) => old !== null && old.ino === now.ino && old.dev === now.dev)
+  }
+  const skipped: Record<string, string> = {}
+  const fit: Array<readonly [string, ReadonlyArray<readonly [string, string]>]> = []
+  for (const [name, all] of files) {
+    let free = true
+    for (const [path] of all) {
+      // A folder of ours that becomes a file is emptied first.
+      if (before.files.some((old) => old.startsWith(`${path}/`))) continue
+      if ((await kindOf(join(dir, path))) !== null && !(await isKnown(path))) free = false
     }
-  for (const path of wanted.keys()) {
-    // A folder of ours that becomes a file is emptied first.
-    if (ours.has(path) || before.files.some((old) => old.startsWith(`${path}/`))) continue
-    if ((await kindOf(join(dir, path))) !== null)
-      throw new Error(`${join(dir, path)} is a file Nawah didn't write. Rename or remove it to use the template's.`)
+    if (free) fit.push([name, all])
+    else skipped[name] = TAKEN
   }
 
-  const note = (written: Written) => writeAtomic(join(dir, SKILLS_FILE), `${JSON.stringify(written)}\n`)
-  if ((await kindOf(dir)) !== "folder") throw new Error(`${dir} isn't a folder, so the Bot's skills can't be written`)
+  const note = (written: Written) => writeAtomic(dir, SKILLS_FILE, `${JSON.stringify(written)}\n`)
+  const kept = new Set(fit.flatMap(([, all]) => all.map(([path]) => path)))
   // Named first: what a crash leaves behind is still known to be ours.
-  await note({ digest: null, files: [...new Set([...before.files, ...wanted.keys()])] })
+  await note({ ...before, digest: null, files: [...new Set([...before.files, ...kept])] })
+  const left = new Set<string>()
   for (const path of before.files) {
-    if (wanted.has(path) || !(await requireFolders(dir, path, false).catch(() => false))) continue
-    await unlink(join(dir, path)).catch((e) => (isMissing(e) ? undefined : Promise.reject(e)))
+    if (kept.has(path)) continue
+    try {
+      if (!(await requireFolders(dir, path, false))) continue
+      await unlink(join(dir, path)).catch((e) => (isMissing(e) ? undefined : Promise.reject(e)))
+    } catch {
+      // Behind a link now, or locked: it stays on the list and is tried again.
+      left.add(path)
+      continue
+    }
     // Folders that are empty now; one with somebody else's file in it stays, and so do `.claude` and `.agents`.
     for (const folder of [...foldersOf(path)].reverse().slice(0, -2)) await rmdir(join(dir, folder)).catch(() => {})
   }
-  for (const [path, text] of wanted) {
-    await requireFolders(dir, path, true)
-    await writeAtomic(join(dir, path), text)
-  }
-  await note({ digest, files: [...wanted.keys()] })
-  return true
+  for (const [name, all] of fit)
+    try {
+      for (const [path, text] of all) {
+        await requireFolders(dir, path, true)
+        await writeAtomic(dir, path, text)
+      }
+    } catch {
+      skipped[name] = "its files can't be written in the Bot's folder"
+      for (const [path] of all) left.add(path)
+    }
+  const any = Object.keys(skipped).length > 0
+  await note({ digest, files: [...new Set([...kept, ...left])], ...(any ? { skipped } : {}) })
+  const news = Object.entries(skipped).filter(([name, why]) => before.skipped?.[name] !== why)
+  return { wrote: true, skipped: Object.fromEntries(news) }
 }
 
 // ---- reading a skill to share it ---------------------------------------------------------------------------

@@ -125,6 +125,8 @@ export const describeFailure = (e: ClientFailure | AuthFailed): string => {
     case "NotFound":
       return tClient("fail.notFound", { what: e.what })
     case "RateLimited":
-      return tClient("fail.rateLimited")
+      return e.retryAfterMs < 60_000
+        ? tClient("fail.rateLimited")
+        : tClient("fail.rateLimitedIn", { n: String(Math.ceil(e.retryAfterMs / 60_000)) })
   }
 }

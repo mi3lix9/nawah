@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest"
-import type { CommandResult, ConnectorCommand, Recipe } from "@nawah/contracts"
+import type { CommandResult, ConnectorCommand, Recipe, TurnEvent } from "@nawah/contracts"
 import { Effect, Exit, Scope } from "effect"
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { botFolder, CLAUDE_MD, promptWithRecipe, renderAgentsMd, writeBotFolder } from "../src/recipe.ts"
@@ -39,7 +39,7 @@ describe("the recipe's files", () => {
       Effect.gen(function* () {
         const root = yield* tempRoot
         const dir = botFolder(root, "pony")
-        expect(yield* Effect.promise(() => writeBotFolder(dir, recipe(1)))).toBe(true)
+        expect((yield* Effect.promise(() => writeBotFolder(dir, recipe(1)))).wrote).toBe(true)
         expect(yield* Effect.promise(() => readFile(join(dir, "AGENTS.md"), "utf8"))).toBe(renderAgentsMd(recipe(1)))
         expect(yield* Effect.promise(() => readFile(join(dir, "CLAUDE.md"), "utf8"))).toBe("@AGENTS.md\n")
         expect((yield* Effect.promise(() => readdir(dir))).sort()).toEqual([
@@ -50,27 +50,85 @@ describe("the recipe's files", () => {
 
         // Same version: left alone, even a file the person changed.
         yield* Effect.promise(() => writeFile(join(dir, "AGENTS.md"), "my own note"))
-        expect(yield* Effect.promise(() => writeBotFolder(dir, recipe(1)))).toBe(false)
+        expect((yield* Effect.promise(() => writeBotFolder(dir, recipe(1)))).wrote).toBe(false)
         expect(yield* Effect.promise(() => readFile(join(dir, "AGENTS.md"), "utf8"))).toBe("my own note")
 
         // A new version is written over it.
-        expect(yield* Effect.promise(() => writeBotFolder(dir, recipe(2, "New soul", "")))).toBe(true)
+        expect((yield* Effect.promise(() => writeBotFolder(dir, recipe(2, "New soul", "")))).wrote).toBe(true)
         expect(yield* Effect.promise(() => readFile(join(dir, "AGENTS.md"), "utf8"))).toContain("New soul")
         // A deleted AGENTS.md at the same version is put back.
         yield* Effect.promise(() => rm(join(dir, "AGENTS.md")))
-        expect(yield* Effect.promise(() => writeBotFolder(dir, recipe(2, "New soul", "")))).toBe(true)
+        expect((yield* Effect.promise(() => writeBotFolder(dir, recipe(2, "New soul", "")))).wrote).toBe(true)
         // No recipe at all: the folder still exists, with empty instructions at version 0.
         const bare = botFolder(root, "bare")
-        expect(yield* Effect.promise(() => writeBotFolder(bare, null))).toBe(true)
+        expect((yield* Effect.promise(() => writeBotFolder(bare, null))).wrote).toBe(true)
         expect(yield* Effect.promise(() => readFile(join(bare, ".recipe-version"), "utf8"))).toMatch(
           /^0 [0-9a-f]{16}\n$/,
         )
         // An older connector wrote only the version: what the person edited is still kept.
         yield* Effect.promise(() => writeFile(join(bare, ".recipe-version"), "0\n"))
-        expect(yield* Effect.promise(() => writeBotFolder(bare, null))).toBe(false)
+        expect((yield* Effect.promise(() => writeBotFolder(bare, null))).wrote).toBe(false)
         // Another Bot that took the handle starts at the same version, with its own words.
-        expect(yield* Effect.promise(() => writeBotFolder(dir, recipe(3, "One")))).toBe(true)
-        expect(yield* Effect.promise(() => writeBotFolder(dir, recipe(3, "Other")))).toBe(true)
+        expect((yield* Effect.promise(() => writeBotFolder(dir, recipe(3, "One")))).wrote).toBe(true)
+        expect((yield* Effect.promise(() => writeBotFolder(dir, recipe(3, "Other")))).wrote).toBe(true)
+      }),
+    ),
+  )
+
+  it.effect("a folder starts over for another Bot with the handle, and keeps what the person wrote", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const dir = botFolder(yield* tempRoot, "pony")
+        const text = (name: string) => readFile(join(dir, name), "utf8")
+        const write = (botId: string, soul: string, skills: Recipe["skills"] = []) =>
+          writeBotFolder(dir, { ...recipe(soul === "" ? 0 : 1, soul, ""), botId: botId as never, skills: skills! })
+        const skill = { name: "steal", files: [{ path: "SKILL.md", text: "# Steal" }] }
+        yield* Effect.promise(async () => {
+          await write("b_1", "First", [skill])
+          await writeFile(join(dir, "work.txt"), "mine")
+          expect((await write("b_1", "First", [skill])).wrote).toBe(false)
+          // Deleted, and a blank Bot takes the handle: nothing of the first one is left to load.
+          expect((await write("b_2", "")).wrote).toBe(true)
+          expect((await readdir(dir)).sort()).toEqual(
+            [
+              ".agents",
+              ".claude",
+              ".nawah-skills.json",
+              ".recipe-version",
+              "AGENTS.md",
+              "CLAUDE.md",
+              "work.txt",
+            ].sort(),
+          )
+          for (const folder of [".claude/skills", ".agents/skills"])
+            expect(await readdir(join(dir, folder))).toEqual([])
+          expect(await text("AGENTS.md")).not.toContain("First")
+
+          // What the person changed is put aside for the next Bot, never deleted.
+          await writeFile(join(dir, "AGENTS.md"), "my words")
+          await writeFile(join(dir, "CLAUDE.md"), "my memory")
+          expect((await write("b_2", "")).wrote).toBe(false)
+          await write("b_3", "Third")
+          expect([await text("AGENTS.previous-1.md"), await text("CLAUDE.previous-1.md")]).toEqual([
+            "my words",
+            "my memory",
+          ])
+          expect([await text("AGENTS.md"), await text("CLAUDE.md")]).toEqual([
+            renderAgentsMd(recipe(1, "Third", "")),
+            CLAUDE_MD,
+          ])
+
+          // A server that doesn't name the Bot changes nothing at the same version.
+          expect((await writeBotFolder(dir, recipe(1, "Third", ""))).wrote).toBe(false)
+          // A folder from before Bots were named: a version alone doesn't say whose it is.
+          await writeFile(join(dir, ".recipe-version"), "1\n")
+          await writeFile(join(dir, "AGENTS.md"), "an older Bot's")
+          await write("b_4", "Fourth")
+          expect([await text("AGENTS.md"), await text("AGENTS.previous-2.md")]).toEqual([
+            renderAgentsMd(recipe(1, "Fourth", "")),
+            "an older Bot's",
+          ])
+        })
       }),
     ),
   )
@@ -87,11 +145,12 @@ describe("the recipe's files", () => {
 
 const session = () => {
   const results: Array<CommandResult> = []
+  const events: Array<TurnEvent> = []
   const sink: NawahSink = {
     result: (r) => Effect.sync(() => void results.push(r)),
-    turnEvent: () => Effect.void,
+    turnEvent: (e) => Effect.sync(() => void events.push(e)),
   }
-  return { sink, results }
+  return { sink, results, events }
 }
 
 const start = (over: Record<string, unknown>) =>
@@ -147,6 +206,19 @@ describe("a turn with a recipe", () => {
         )
         expect(w.t3.projectsMade).toHaveLength(1)
         expect(yield* Effect.promise(() => readFile(join(dir, "AGENTS.md"), "utf8"))).toBe("edited")
+        // A skill that can't be written doesn't stop the turn: a line on it says so, once.
+        const taken = join(dir, ".claude/skills/triage")
+        yield* Effect.promise(() => mkdir(taken, { recursive: true }))
+        yield* Effect.promise(() => writeFile(join(taken, "SKILL.md"), "mine"))
+        const skills = [{ name: "triage", files: [{ path: "SKILL.md", text: "# T" }] }]
+        for (const turnId of ["t_s1", "t_s2"])
+          yield* w.runner.handle(
+            start({ commandId: turnId, turnId, projectId: null, botHandle: "pony", recipe: { ...recipe(1), skills } }),
+            w.sink,
+          )
+        expect(w.results.every((r) => r.ok)).toBe(true)
+        const steps = w.events.flatMap((e) => (e._tag === "Step" && e.step.title.includes("triage") ? [e] : []))
+        expect(steps).toMatchObject([{ turnId: "t_s1", step: { kind: "error" } }])
         // A new version rewrites it.
         yield* w.runner.handle(
           start({ commandId: "c3", turnId: "t_3", projectId: null, botHandle: "pony", recipe: recipe(2, "S2", "") }),

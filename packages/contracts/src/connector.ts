@@ -12,7 +12,7 @@ import {
   TurnStep,
 } from "./bot.ts"
 import { TemplateSkill, TemplateSkillFile } from "./botTemplate.ts"
-import { CommandId, ConnectorId, Millis, PersonId, T3ProjectId, T3RequestId, T3ThreadId, TurnId } from "./ids.ts"
+import { BotId, CommandId, ConnectorId, Millis, PersonId, T3ProjectId, T3RequestId, T3ThreadId, TurnId } from "./ids.ts"
 
 export const Connector = Schema.Struct({
   id: ConnectorId,
@@ -42,6 +42,11 @@ export const Recipe = Schema.Struct({
   version: Schema.Number,
   soul: Schema.String,
   instructions: Schema.String,
+  /**
+   * Whose folder it is: a new Bot may get the handle of one that is gone, and then starts without its files. Sent with
+   * `skills`.
+   */
+  botId: Schema.optionalKey(BotId),
   /**
    * The template's skills, for the Bot's own folder: all it should have, so the connector removes the others it wrote.
    * Left out: leave them as they are. Needs `CAPABILITY_BOT_SKILLS`.

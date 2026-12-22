@@ -97,13 +97,15 @@ export const makeRunner = (
           } satisfies CommandResult
         }
         let threadId: string | null = cmd.t3ThreadId
+        let skipped: Readonly<Record<string, string>> = {}
         const outcome = yield* Effect.gen(function* () {
           // The Bot's own folder: the recipe is its files, written when the version changed; T3 learns the folder once.
           const ownFolder = Effect.gen(function* () {
             if (!cmd.botHandle) return yield* Effect.fail(new Error("StartTurn names neither a project nor a Bot"))
             const handle = cmd.botHandle
             const dir = yield* Effect.try({ try: () => botFolder(botsRoot, handle), catch: (e) => e })
-            yield* Effect.tryPromise({ try: () => writeBotFolder(dir, cmd.recipe), catch: (e) => e })
+            const written = yield* Effect.tryPromise({ try: () => writeBotFolder(dir, cmd.recipe), catch: (e) => e })
+            skipped = written.skipped
             return yield* t3.ensureProject(dir, handle)
           })
           const projectId: string = cmd.projectId ?? (yield* ownFolder)
@@ -116,6 +118,15 @@ export const makeRunner = (
           const mapper = makeTurnMapper(cmd.turnId, messageId)
           const record: TurnRecord = { threadId, messageId, mapper }
           turns.set(cmd.turnId, record)
+          // The Bot works without them; its owner reads why on the turn.
+          for (const [name, why] of Object.entries(skipped))
+            yield* sink
+              .turnEvent({
+                _tag: "Step",
+                turnId: cmd.turnId,
+                step: { kind: "error", title: `The skill "${name}" was left out: ${why}`, detail: null },
+              })
+              .pipe(Effect.ignore)
           yield* follow(cmd.turnId, record, mapper, sink)
           return {
             commandId: cmd.commandId,

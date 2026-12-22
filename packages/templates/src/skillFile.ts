@@ -1,3 +1,4 @@
+import { inertImports } from "@nawah/contracts"
 import { Result } from "effect"
 import { Yaml } from "effect/encoding"
 
@@ -43,9 +44,10 @@ const oneLine = (text: string) =>
 
 /**
  * Text no provider runs while it loads the skill. Claude Code runs `` !`command` `` and what is in a block that opens
- * with ```` ```! ````; with a space in the opening it shows them to the agent like any other text.
+ * with ```` ```! ````; with a space in the opening it shows them to the agent like any other text. It also reads in the
+ * files that `@path` names (`inertImports`).
  */
-const inert = (text: string) => text.replaceAll("```!", "``` !").replaceAll("!`", "! `")
+const inert = (text: string) => inertImports(text.replaceAll("```!", "``` !").replaceAll("!`", "! `"))
 
 /**
  * The SKILL.md to install: `name` and `description` in front matter written anew, then the text. Every other key is

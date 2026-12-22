@@ -385,7 +385,7 @@ export const fakeAgentHandlers = (db: FakeDb) =>
       "templates.publish": ({ botId, edits, digest, listed }) =>
         run(() => db.templates.publish(botId, edits, digest, listed)),
       "templates.unpublish": ({ id }) => run(() => db.templates.unpublish(id)),
-      "templates.unlist": ({ id, unlisted }) => run(() => db.templates.unlist(id, unlisted)),
+      "templates.unlist": ({ id, unlisted, author }) => run(() => db.templates.unlist(id, unlisted, author)),
       "templates.updateFor": ({ botId }) => run(() => db.templates.updateFor(botId)),
       "templates.applyUpdate": ({ botId, digest, fields, skills }) =>
         run(() => db.templates.applyUpdate(botId, digest, fields, skills)),

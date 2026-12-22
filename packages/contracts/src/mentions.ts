@@ -91,3 +91,21 @@ export const quoteSkillMentions = (text: string): string => {
   }
   return out + text.slice(at)
 }
+
+/**
+ * Makes `@path` imports of files outside the agent's folder plain text, with a space after the `@` (an invisible
+ * character would become part of the first folder's name, which a `..` after it takes away again). Claude Code
+ * puts such a file into the agent's context by itself, from a prompt or a skill without asking anyone, and Antigravity
+ * does for `@[label](path)`. For text somebody else than the Bot's owner wrote. Only what can lead outside is touched:
+ * a path from the home folder or the root, one with `..`, a hidden file, a quoted path, or `server:resource`. Handles,
+ * emails, package names, decorators and paths inside the folder stay as they are.
+ */
+export const inertImports = (text: string): string =>
+  text.replace(/(?:\\ |\S)+/gu, (word) => {
+    if (!word.includes("@")) return word
+    const up = Math.max(word.lastIndexOf("/.."), word.lastIndexOf("\\.."))
+    return word.replace(
+      /(?<![\p{L}\p{N}.%+-])@(?=(["'~/\\.[]|[A-Za-z]:[\\/]|[\w-]+:[^\s:])?)/gu,
+      (at, outside: string | undefined, index: number) => (outside !== undefined || index < up ? "@ " : at),
+    )
+  })

@@ -277,6 +277,7 @@ export const TEMPLATE_FINDING_RULES = [
   "script",
   "skill-permissions",
   "pipe-to-shell",
+  "file-import",
   "hidden-text",
   "hides-from-owner",
 ] as const
