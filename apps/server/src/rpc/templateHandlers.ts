@@ -24,7 +24,8 @@ export const templateHandlers = Effect.gen(function* () {
     "templates.publish": (p: { botId: BotId; edits?: TemplateEdits; digest: string; listed: boolean }) =>
       sharing.publish(me, p.botId, p.edits ?? {}, p.digest, p.listed),
     "templates.unpublish": (p: { id: TemplateId }) => sharing.unpublish(me, p.id),
-    "templates.unlist": (p: { id: TemplateId; unlisted: boolean }) => sharing.unlist(me, p.id, p.unlisted),
+    "templates.unlist": (p: { id: TemplateId; unlisted: boolean; author?: boolean }) =>
+      sharing.unlist(me, p.id, p.unlisted, p.author ?? false),
     "templates.updateFor": (p: { botId: BotId }) => made.updateFor(me, p.botId),
     "templates.applyUpdate": (p: ApplyUpdate) => made.applyUpdate(me, p.botId, p.digest, p.fields, p.skills),
   }

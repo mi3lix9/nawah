@@ -38,6 +38,15 @@ export const botTemplates = Effect.gen(function* () {
       PRIMARY KEY (template_id, version)
     )`
 
+  // What a server admin keeps out of the gallery, whichever template it comes in: an author's content, or (digest '')
+  // everything of an author.
+  yield* sql`
+    CREATE TABLE bot_template_delistings (
+      author_id text NOT NULL REFERENCES people (id) ON DELETE CASCADE,
+      digest text NOT NULL,
+      PRIMARY KEY (author_id, digest)
+    )`
+
   // What a person was shown from outside this server, for a day: their Bot is made from exactly that.
   yield* sql`
     CREATE TABLE template_previews (

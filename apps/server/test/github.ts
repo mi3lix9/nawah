@@ -30,10 +30,11 @@ export const fakeInternet = () => {
     /** Files of the published gallery, by their path under `REGISTRY`; null: it can't be reached. */
     registry: {} as Record<string, string> | null,
     /** Answers before anything else does. */
-    intercept: (_url: URL) => undefined as { status: number; body?: string; location?: string } | undefined,
+    intercept: (_url: URL) =>
+      undefined as { status: number; body?: string; location?: string; reset?: number } | undefined,
     requests: [] as Array<{ url: string; authorization: string | undefined }>,
   }
-  const answer = (url: URL): { status: number; body?: string | Uint8Array; location?: string } => {
+  const answer = (url: URL): { status: number; body?: string | Uint8Array; location?: string; reset?: number } => {
     const special = state.intercept(url)
     if (special) return special
     if (url.href.startsWith(`${REGISTRY}/`)) {
@@ -88,10 +89,10 @@ export const fakeInternet = () => {
       get: ({ url, headers, maxBytes }) =>
         Effect.suspend(() => {
           state.requests.push({ url: url.href, authorization: headers?.["authorization"] })
-          const { status, body = "", location = null } = answer(url)
+          const { status, body = "", location = null, reset = null } = answer(url)
           const bytes = typeof body === "string" ? encode(body) : body
           if (bytes.length > maxBytes) return Effect.fail(new RemoteError({ reason: "the file is too big" }))
-          return Effect.succeed({ status, location, contentType: null, body: bytes })
+          return Effect.succeed({ status, location, contentType: null, body: bytes, rateLimitReset: reset })
         }),
     }),
   )

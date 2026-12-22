@@ -37,14 +37,24 @@ import { SqlClient } from "effect/sql"
 import { slidingLimiter } from "../connections/limiter.ts"
 import { Remote } from "../media/Remote.ts"
 import { now } from "../util.ts"
-import { type GithubFolder, readGithub } from "./github.ts"
-import { blockOf, loadBlocklist, readPackageRow, readSource, type TemplateOriginRow } from "./source.ts"
+import { type GithubAnswer, type GithubFolder, readGithub } from "./github.ts"
+import { blockOf, isDelisted, loadBlocklist, readPackageRow, readSource, type TemplateOriginRow } from "./source.ts"
 import { TemplateGallery } from "./TemplateGallery.ts"
 import { TemplateSettings } from "./TemplateSettings.ts"
 
 const HOUR = 60 * 60_000
-/** Links read from GitHub, and files read, by one person in an hour. */
-export const GITHUB_READS_PER_HOUR = 30
+/**
+ * Links one person may have read from GitHub in an hour. Each takes three requests, and without a token GitHub allows
+ * the whole server 60.
+ */
+export const GITHUB_READS_PER_HOUR = { token: 30, noToken: 5 }
+/** Packages from the public gallery, which comes from another host than GitHub's counted API. */
+const GALLERY_READS_PER_HOUR = 60
+/** The same link read again within this time answers what it did. */
+const KEEP_LINK_MS = 10 * 60_000
+/** Each can be 1 MB. */
+const KEEP_LINKS = 20
+/** Files read by one person in an hour. */
 export const IMPORTS_PER_HOUR = 60
 /** What a person was shown is kept a day, and so many of them: each can be 1 MB. */
 const KEEP_PREVIEW_MS = 24 * HOUR
@@ -125,12 +135,17 @@ export class TemplateService extends Context.Service<
       const gallery = yield* TemplateGallery
       const remote = yield* Remote
       const settings = yield* TemplateSettings
-      const githubReads = slidingLimiter(GITHUB_READS_PER_HOUR, HOUR)
+      const githubReads = slidingLimiter(
+        settings.githubToken === null ? GITHUB_READS_PER_HOUR.noToken : GITHUB_READS_PER_HOUR.token,
+        HOUR,
+      )
+      const galleryReads = slidingLimiter(GALLERY_READS_PER_HOUR, HOUR)
+      const links = new Map<string, { readonly at: number; readonly answer: GithubAnswer }>()
       const imports = slidingLimiter(IMPORTS_PER_HOUR, HOUR)
 
       const admit = (limiter: typeof githubReads, me: PersonId) =>
         Effect.flatMap(now, (t) =>
-          limiter.hit(me, t) ? Effect.void : Effect.fail(new RateLimited({ retryAfterMs: HOUR })),
+          limiter.hit(me, t) ? Effect.void : Effect.fail(new RateLimited({ retryAfterMs: limiter.wait(me, t) })),
         )
 
       const status = (
@@ -209,7 +224,7 @@ export class TemplateService extends Context.Service<
       /** This server's templates; the caller decides who may see them. */
       const serverRows = (where: ReturnType<typeof sql.literal>, limit = MAX_SERVER_TEMPLATES) =>
         sql<ServerRow>`
-          SELECT t.id, t.author_id, a.display_name AS author_name, t.listed, t.delisted, v.version, v.digest, v.name,
+          SELECT t.id, t.author_id, a.display_name AS author_name, t.listed, ${isDelisted(sql)} AS delisted, v.version, v.digest, v.name,
                  v.description, v.category, v.license, v.author_name AS package_author,
                  v.author_url AS package_author_url, v.warnings, v.created_at AS updated_at
           FROM bot_templates t JOIN accounts a ON a.id = t.author_id
@@ -279,7 +294,7 @@ export class TemplateService extends Context.Service<
           SELECT package::text AS package FROM template_previews WHERE digest = ${entry.digest} LIMIT 1`.pipe(
           Effect.orDie,
         )
-        if (!kept) yield* admit(githubReads, me)
+        if (!kept) yield* admit(galleryReads, me)
         const found = { source, package: kept ? readPackageRow(kept.package) : yield* gallery.package(entry) }
         const blocked = blockOf(yield* loadBlocklist(sql).pipe(Effect.orDie), source)
         yield* remember(me, found)
@@ -326,12 +341,21 @@ export class TemplateService extends Context.Service<
         )
       })
 
-      const fromGithub = Effect.fnUntraced(function* (me: PersonId, ...from: Parameters<typeof readGithub>) {
+      const fromGithub = Effect.fnUntraced(function* (me: PersonId, ...[from, where]: Parameters<typeof readGithub>) {
+        // GitHub takes a repository's name in any case, but not a folder's.
+        const key = JSON.stringify(["repository" in from ? from.repository.toLowerCase() : from.repositoryId, where])
+        const t = yield* now
+        const kept = links.get(key)
+        if (kept && t - kept.at < KEEP_LINK_MS) return kept.answer
         yield* admit(githubReads, me)
-        return yield* readGithub(...from).pipe(
+        const answer = yield* readGithub(from, where).pipe(
           Effect.provideService(Remote, remote),
           Effect.provideService(TemplateSettings, settings),
         )
+        links.delete(key)
+        links.set(key, { at: t, answer })
+        if (links.size > KEEP_LINKS) links.delete(links.keys().next().value!)
+        return answer
       })
 
       /** The template in one folder, no other one near it. */
@@ -509,25 +533,25 @@ export class TemplateService extends Context.Service<
           }
         })
         const server = has("all", "server", "mine")
-          ? (yield* serverRows(tab === "mine" ? sql`t.author_id = ${me}` : sql`t.listed AND NOT t.delisted`)).map(
-              (row): TemplateListing => ({
-                ref: { _tag: "server", id: row.id },
-                digest: row.digest,
-                status: serverStatus(me, row, blockOf(blocklist, serverSource(row))),
-                url: null,
-                stars: null,
-                updatedAt: row.updatedAt,
-                name: row.name,
-                description: row.description,
-                category: row.category,
-                author:
-                  row.packageAuthor === null
-                    ? { name: row.authorName }
-                    : { name: row.packageAuthor, ...(row.packageAuthorUrl ? { url: row.packageAuthorUrl } : {}) },
-                license: row.license,
-                warnings: row.warnings,
-              }),
-            )
+          ? (yield* serverRows(
+              tab === "mine" ? sql`t.author_id = ${me}` : sql`t.listed AND NOT ${isDelisted(sql)}`,
+            )).map((row): TemplateListing => ({
+              ref: { _tag: "server", id: row.id },
+              digest: row.digest,
+              status: serverStatus(me, row, blockOf(blocklist, serverSource(row))),
+              url: null,
+              stars: null,
+              updatedAt: row.updatedAt,
+              name: row.name,
+              description: row.description,
+              category: row.category,
+              author:
+                row.packageAuthor === null
+                  ? { name: row.authorName }
+                  : { name: row.packageAuthor, ...(row.packageAuthorUrl ? { url: row.packageAuthorUrl } : {}) },
+              license: row.license,
+              warnings: row.warnings,
+            }))
           : []
         // Nawah's own come with the server; the index only adds the ones this version doesn't have.
         const builtIn = new Set(NAWAH_TEMPLATES.map((t) => t.package.name))

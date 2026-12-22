@@ -5,6 +5,7 @@ import {
   MAX_TEMPLATE_FILE_BYTES,
   MAX_TEMPLATE_PHOTO_BYTES,
   NotFound,
+  RateLimited,
   TEMPLATE_MANIFEST_FILE,
   templatePathProblem,
 } from "@nawah/contracts"
@@ -20,6 +21,7 @@ import {
 } from "@nawah/templates"
 import { Effect, Redacted, Schema } from "effect"
 import { requestRemote } from "../media/proxy.ts"
+import { now } from "../util.ts"
 import { TemplateSettings } from "./TemplateSettings.ts"
 
 // Reads a template from a public GitHub repository, from GitHub's own two hosts only. What it reads is a stranger's
@@ -30,6 +32,7 @@ const RAW = "https://raw.githubusercontent.com"
 /** GitHub lists about 100 000 files at most; a repository with that many is asked for by its folder. */
 const MAX_JSON_BYTES = 8 * 1024 * 1024
 const MAX_CHOICES = 50
+const MINUTE = 60_000
 const COMMIT = /^[0-9a-f]{40}$/
 
 const Repository = Schema.Struct({
@@ -69,7 +72,7 @@ const unexpected = () => new Invalid({ message: "GitHub answered something unexp
 const get = (url: string, accept: string, maxBytes: number, missing: NotFound) =>
   Effect.gen(function* () {
     const { githubToken } = yield* TemplateSettings
-    const { status, bytes } = yield* requestRemote(url, {
+    const { status, bytes, rateLimitReset } = yield* requestRemote(url, {
       accept,
       maxBytes,
       sameOrigin: true,
@@ -82,10 +85,11 @@ const get = (url: string, accept: string, maxBytes: number, missing: NotFound) =
     })
     if (status === 200) return bytes
     if (status === 404 || status === 409 || status === 410 || status === 451) return yield* missing
-    if (status === 403 || status === 429)
-      return yield* new Invalid({
-        message: "GitHub takes no more requests from this server right now. Try again later.",
-      })
+    // GitHub counts by this server's address, or its token.
+    if (status === 403 || status === 429) {
+      const wait = rateLimitReset === null ? 0 : rateLimitReset * 1000 - (yield* now)
+      return yield* new RateLimited({ retryAfterMs: Math.max(MINUTE, wait) })
+    }
     return yield* unexpected()
   })
 
@@ -126,10 +130,13 @@ export const readGithub = Effect.fn("readGithub")(
     let path = "path" in where ? where.path : ""
     if ("tree" in where && where.tree !== null) {
       const { tree } = where
-      const start = COMMIT.test(tree.split("/", 1)[0]!) ? tree.split("/", 1)[0]! : branch
-      if (tree !== start && !tree.startsWith(`${start}/`))
-        return yield* new Invalid({ message: `Only the repository's default branch ("${branch}") can be used` })
-      path = tree.slice(start.length + 1)
+      if (tree !== branch && !tree.startsWith(`${branch}/`))
+        return yield* new Invalid({
+          message: COMMIT.test(tree.split("/", 1)[0]!)
+            ? `This link is for one commit. Link to the folder on the default branch ("${branch}") instead.`
+            : `Only the repository's default branch ("${branch}") can be used`,
+        })
+      path = tree.slice(branch.length + 1)
     }
     const problem = path === "" ? null : templatePathProblem(path)
     if (problem !== null) return yield* new Invalid({ message: `The folder's path ${problem}` })

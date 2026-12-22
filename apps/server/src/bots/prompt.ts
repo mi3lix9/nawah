@@ -1,4 +1,11 @@
-import { effectiveGates, quoteSkillMentions, type Gates, type RosterEntry, type RuntimeMode } from "@nawah/contracts"
+import {
+  effectiveGates,
+  inertImports,
+  quoteSkillMentions,
+  type Gates,
+  type RosterEntry,
+  type RuntimeMode,
+} from "@nawah/contracts"
 import { rosterBlock } from "../teams/roster.ts"
 
 export interface Line {
@@ -8,10 +15,12 @@ export interface Line {
 
 /** A member's text can't start a new line, so it can't pose as another speaker. */
 const oneLine = (s: string) => s.replace(/\s*[\r\n]+\s*/g, " ")
-const line = (l: Line) => `${oneLine(l.name)}: ${oneLine(l.text)}`
+/** A name is its owner's to choose, so it may not import a file either. */
+const nameOf = (s: string) => inertImports(oneLine(s))
+const line = (l: Line) => `${nameOf(l.name)}: ${oneLine(l.text)}`
 
-/** Context is history: T3 Code runs every `$skill` in a turn's text, so only the trigger's may call one. */
-const contextLine = (l: Line) => line({ name: l.name, text: quoteSkillMentions(l.text) })
+/** Context is history: T3 Code runs every `$skill` in a turn's text, so only the trigger's may call one, or name a file to read in. */
+const contextLine = (l: Line) => line({ name: l.name, text: inertImports(quoteSkillMentions(l.text)) })
 /** At most this many pins (newest first) go into a turn, each cut to PIN_LINE_CHARS, all within PIN_CHARS. */
 export const PIN_LIMIT = 10
 export const PIN_LINE_CHARS = 300
@@ -53,7 +62,7 @@ export const buildPrompt = (input: {
     (input.botChat && input.carryContext !== true) || input.context.length === 0
       ? line(input.trigger)
       : `${input.context.map(contextLine).join("\n")}\n\n${line(input.trigger)}`
-  const blocks = [rosterBlock(input.roster ?? []), pinnedBlock(input.pins ?? []), body]
+  const blocks = [inertImports(rosterBlock(input.roster ?? [])), pinnedBlock(input.pins ?? []), body]
   return blocks.filter((b) => b !== "").join("\n\n")
 }
 
@@ -61,7 +70,7 @@ export const CONTEXT_LIMIT = 20
 
 /** What the owner tells the Bot about a Group, in front of the message; "" says they took it back. */
 export const placeBlock = (groupName: string, instructions: string): string => {
-  const group = `the Group "${oneLine(groupName)}"`
+  const group = `the Group "${nameOf(groupName)}"`
   return instructions === ""
     ? `Your owner removed your instructions for ${group}: don't follow the earlier ones any more.`
     : `Your owner's instructions for ${group} (they replace any earlier ones for it):\n${quoteSkillMentions(instructions)}`

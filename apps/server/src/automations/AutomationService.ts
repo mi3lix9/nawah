@@ -109,6 +109,13 @@ export class AutomationService extends Context.Service<
       id: AutomationId | null,
       draft: AutomationDraft,
     ): Effect.Effect<Automation, NotFound | Forbidden | Invalid>
+    /** `save` inside the caller's transaction, which tells the owner with `announce` once it is through. */
+    saveQuietly(
+      me: PersonId,
+      botId: BotId,
+      id: AutomationId | null,
+      draft: AutomationDraft,
+    ): Effect.Effect<unknown, NotFound | Forbidden | Invalid>
     remove(me: PersonId, id: AutomationId): Effect.Effect<void, NotFound | Forbidden>
     runs(
       me: PersonId,
@@ -333,7 +340,7 @@ export class AutomationService extends Context.Service<
         return rows.map(forOwner)
       })
 
-      const save = Effect.fn("AutomationService.save")(function* (
+      const saveQuietly = Effect.fn("AutomationService.saveQuietly")(function* (
         me: PersonId,
         botId: BotId,
         id: AutomationId | null,
@@ -344,7 +351,16 @@ export class AutomationService extends Context.Service<
           const row = yield* requireMine(me, id)
           if (row.botId !== botId) return yield* new NotFound({ what: "automation", id })
         }
-        const row = yield* write({ id: botId, ownerId: bot.ownerId }, id, draft, "owner")
+        return yield* write({ id: botId, ownerId: bot.ownerId }, id, draft, "owner")
+      })
+
+      const save = Effect.fn("AutomationService.save")(function* (
+        me: PersonId,
+        botId: BotId,
+        id: AutomationId | null,
+        draft: AutomationDraft,
+      ) {
+        const row = yield* saveQuietly(me, botId, id, draft)
         yield* publishUpserted(row)
         return forOwner(row)
       })
@@ -707,6 +723,7 @@ export class AutomationService extends Context.Service<
         defaultTarget,
         list,
         save,
+        saveQuietly,
         remove,
         runs,
         rotateWebhook,

@@ -12,6 +12,7 @@ import {
   Conflict,
   ConversationId,
   DEFAULT_GATES,
+  inertImports,
   Forbidden,
   Invalid,
   isOutsideMember,
@@ -894,17 +895,34 @@ export const BotEntityLayer = Bot.toLayer(
           context,
           pins,
           roster,
-          trigger: { name: trigger?.name ?? "Someone", text: trigger?.body ?? "" },
+          trigger: {
+            name: trigger?.name ?? "Someone",
+            // Only the owner may have a file of theirs read in by naming it with @.
+            text: run.level === "owner" ? (trigger?.body ?? "") : inertImports(trigger?.body ?? ""),
+          },
         }),
       }
     })
 
-    /** Its template's skills, all it should have in its folder (none: []); null: this computer can't write them. */
-    const skillsFor = Effect.fnUntraced(function* (connectorId: ConnectorId) {
-      const [row] = yield* sql<{ skills: string }>`
-        SELECT b.template_skills::text AS skills FROM bots b JOIN connectors k ON k.id = ${connectorId}
-        WHERE b.id = ${botId} AND k.capabilities ? ${CAPABILITY_BOT_SKILLS}`
-      return row ? readSkillsRow(row.skills) : null
+    /**
+     * What makes the agent there this Bot. In its own folder it always comes with all the skills it should have (none:
+     * []), if the computer can write them, so nothing of an earlier Bot with this handle is left.
+     */
+    const recipeFor = Effect.fnUntraced(function* (bot: BotRow, connectorId: ConnectorId) {
+      const [row] = yield* sql<{ skills: string; writes: boolean; fromTemplate: boolean }>`
+        SELECT b.template_skills::text AS skills, k.capabilities ? ${CAPABILITY_BOT_SKILLS} AS writes,
+               b.template_source IS NOT NULL AS from_template
+        FROM bots b JOIN connectors k ON k.id = ${connectorId} WHERE b.id = ${botId}`
+      const own = row?.writes === true && bot.t3ProjectId === null
+      if (!own && bot.soul === "" && bot.instructions === "") return null
+      // A template's words are a stranger's, also after the owner edited them. What only the owner wrote may import.
+      const words = (text: string) => (row?.fromTemplate ? inertImports(text) : text)
+      return {
+        version: bot.recipeVersion,
+        soul: words(bot.soul),
+        instructions: words(bot.instructions),
+        ...(own ? { botId, skills: readSkillsRow(row.skills) } : {}),
+      } satisfies Recipe
     })
 
     /** The turn's mode, resolved as it starts, so a change holds from the next turn (specs/bot-model/SPEC.md §1). */
@@ -1003,16 +1021,7 @@ export const BotEntityLayer = Bot.toLayer(
           return Effect.gen(function* () {
             const p = run.wake ? yield* wakePromptFor(run) : yield* promptFor(run)
             const projectId = p.bot.t3ProjectId
-            const skills = projectId === null ? yield* skillsFor(run.connectorId) : null
-            const recipe: Recipe | null =
-              p.bot.recipeVersion === 0 && p.bot.soul === "" && p.bot.instructions === "" && !skills?.length
-                ? null
-                : {
-                    version: p.bot.recipeVersion,
-                    soul: p.bot.soul,
-                    instructions: p.bot.instructions,
-                    ...(skills ? { skills } : {}),
-                  }
+            const recipe = yield* recipeFor(p.bot, run.connectorId)
             const botGates = yield* gates.of(botId)
             const place = yield* places.at(botId, run.conversationId)
             const { mode, reason, held, limitMode } = yield* modeOf(run, p.bot, botGates, place)

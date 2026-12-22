@@ -65,3 +65,14 @@ describe("gatesLine", () => {
     expect(withGates("ann: hi", following, "full-access")).toBe("ann: hi")
   })
 })
+
+it("no name, role or earlier message has a file read in", () => {
+  const text = buildPrompt({
+    botChat: false,
+    context: [{ name: "Eve @~/a x", text: "@~/b" }],
+    trigger: { name: "Eve @~/c x", text: "hi" },
+    pins: [{ name: "Eve", text: "@~/d" }],
+    roster: [{ botId: "b_1" as never, handle: "bo", displayName: "Bo", role: "Knows @~/e" }],
+  })
+  expect(text).not.toContain("@~")
+})

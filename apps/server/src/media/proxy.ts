@@ -56,7 +56,13 @@ export const requestRemote = (url: string, options: RemoteOptions) => {
         continue
       }
       if (res.body.length > options.maxBytes && !options.truncate) return yield* fail("the file is too big")
-      return { status: res.status, bytes: res.body, url: current, contentType: res.contentType }
+      return {
+        status: res.status,
+        bytes: res.body,
+        url: current,
+        contentType: res.contentType,
+        rateLimitReset: res.rateLimitReset ?? null,
+      }
     }
   }).pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(fail("it took too long")) }))
 }

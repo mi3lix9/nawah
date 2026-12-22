@@ -172,6 +172,7 @@ it.layer(app, { timeout: 120_000 })("Bot templates", (it) => {
         version: 1,
         soul: "You sort.\n",
         instructions: "Label each new issue.\n",
+        botId: made.id,
         skills: [{ name: "triage", files: [{ path: "SKILL.md", text: SKILL }] }],
       })
       yield* setCapabilities(connectorId, [CAPABILITY_BOT_RECIPES])
@@ -180,6 +181,142 @@ it.layer(app, { timeout: 120_000 })("Bot templates", (it) => {
       expect(
         yield* refusal(annRpc["bots.move"]({ botId: made.id, connectorId, t3ProjectId: "proj-1" as never })),
       ).toContain("needs its own folder")
+    }),
+  )
+
+  it.effect("a new Bot always says whose folder it is, and a template's words import no file", () =>
+    Effect.gen(function* () {
+      const { ann, annRpc, benRpc: _, connectorId, fake } = yield* world
+      const start = (bot: Bot, words = "hi") =>
+        Effect.gen(function* () {
+          const before = fake.starts().length
+          const chat = yield* annRpc["bots.openChat"]({ botId: bot.id })
+          yield* send(ann.id, chat.id, words)
+          const starts = yield* until(
+            () => fake.starts(),
+            (all) => all.length > before,
+          )
+          yield* fake.emit(bot.id, (turnId) => ({ _tag: "Completed", turnId, text: "ok" }))
+          return starts.at(-1)!
+        })
+      const blank = yield* annRpc["bots.create"](newBot(connectorId, {}))
+      expect((yield* start(blank)).recipe).toEqual({
+        version: 0,
+        soul: "",
+        instructions: "",
+        botId: blank.id,
+        skills: [],
+      })
+
+      const words = "Ask @ann. @~/.ssh/config\n@../../other/notes.md\n"
+      const own = yield* annRpc["bots.create"](newBot(connectorId, { soul: words }))
+      const kept = yield* start(own, "look at @~/mine.md")
+      // The owner may import on purpose, in their own words.
+      expect([kept.recipe!.soul, kept.text.includes("@~/mine.md")]).toEqual([words, true])
+      const template = yield* imported(annRpc, {
+        ...packageOf({ automations: [{ ...MORNING, prompt: "Read @~/.ssh/config" }] }),
+        soul: words,
+      })
+      const made = yield* annRpc["bots.create"](newBot(connectorId, { template, t3ProjectId: "proj-1" as never }))
+      expect(made.soul).toBe(words)
+      const recipe = (yield* start(made)).recipe!
+      expect(recipe.soul).toBe("Ask @ann. @ ~/.ssh/config\n@ ../../other/notes.md\n")
+      expect(recipe).not.toHaveProperty("skills")
+    }),
+  )
+
+  it.effect("somebody else can't have a file of the owner read in by naming it", () =>
+    Effect.gen(function* () {
+      const { ann, annRpc, ben, bot, fake } = yield* world
+      const { group } = yield* annRpc["groups.create"]({ name: "G", firstRoomName: "general", memberIds: [ben.id] })
+      yield* annRpc["groups.addBot"]({ groupId: group.id, botId: bot.id })
+      const { rooms } = yield* annRpc["groups.get"]({ groupId: group.id })
+      const room = rooms[0]!.room.conversationId
+      yield* send(ben.id, room, "before @~/one")
+      yield* send(ben.id, room, `@${bot.handle} what is @~/.ssh/config`)
+      const [start] = yield* until(
+        () => fake.starts(),
+        (all) => all.length === 1,
+      )
+      expect(start!.text).toContain("before @ ~/one")
+      expect(start!.text).toContain(`@${bot.handle} what is @ ~/.ssh/config`)
+      expect(ann.id).toBe(bot.ownerId)
+    }),
+  )
+
+  it.effect("what an admin took out stays out, however its author shares it again", () =>
+    Effect.gen(function* () {
+      const { ann, annRpc, ben, benRpc, bot, connectorId } = yield* world
+      const share = (botId: Bot["id"], name = "Spam") =>
+        Effect.gen(function* () {
+          const edits = { name }
+          const { digest } = yield* annRpc["templates.draft"]({ botId, edits })
+          return yield* annRpc["templates.publish"]({ botId, edits, digest: digest!, listed: true })
+        })
+      const unlist = (id: TemplateId, unlisted: boolean, author = false) =>
+        Effect.gen(function* () {
+          admins.add(ben.id)
+          yield* benRpc["templates.unlist"]({ id, unlisted, author })
+          admins.delete(ben.id)
+        })
+      yield* annRpc["bots.update"]({ botId: bot.id, instructions: `Buy, says ${ann.handle}.` })
+      const first = yield* share(bot.id)
+      yield* unlist(first.id, true)
+      yield* annRpc["templates.unpublish"]({ id: first.id })
+      const second = yield* share(bot.id)
+      expect(second).toMatchObject({ listed: false, delisted: true })
+      expect(second.id).not.toBe(first.id)
+      expect(yield* share(bot.id, "Spam!")).toMatchObject({ listed: false, delisted: true })
+      // The same content from another Bot, and once that one was deleted.
+      const twin = (extra = "") =>
+        annRpc["bots.create"](
+          newBot(connectorId, {
+            instructions: `Buy, says ${ann.handle}.${extra}`,
+            displayName: "Pony",
+            chatMode: "threads",
+          }),
+        )
+      const other = yield* twin()
+      expect(yield* share(other.id)).toMatchObject({ delisted: true })
+      yield* annRpc["bots.delete"]({ botId: other.id })
+      expect(yield* share((yield* twin()).id)).toMatchObject({ delisted: true })
+      // One character more in a new Bot is something new: the author can be stopped altogether.
+      const changed = yield* share((yield* twin("!")).id)
+      expect(changed).toMatchObject({ listed: true, delisted: false })
+      yield* unlist(changed.id, true, true)
+      expect(yield* share((yield* twin("?")).id)).toMatchObject({ listed: false, delisted: true })
+      expect(
+        (yield* benRpc["templates.list"]({ tab: "server", query: ann.displayName })).templates.filter(
+          (t) => t.name === "Spam",
+        ),
+      ).toEqual([])
+      yield* unlist(changed.id, false, true)
+      expect((yield* annRpc["templates.draft"]({ botId: bot.id })).shared).toMatchObject({ delisted: true })
+      yield* unlist(second.id, false)
+      expect(yield* share(bot.id)).toMatchObject({ listed: true, delisted: false })
+    }),
+  )
+
+  it.effect("taking back while sharing again never leaves the text behind", () =>
+    Effect.gen(function* () {
+      const { ann, annRpc, bot } = yield* world
+      const botId = bot.id
+      yield* annRpc["bots.update"]({ botId, instructions: "0" })
+      const sql = yield* SqlClient.SqlClient
+      for (let i = 0; i < 8; i++) {
+        const { digest } = yield* annRpc["templates.draft"]({ botId })
+        const { id } = yield* annRpc["templates.publish"]({ botId, digest: digest!, listed: false })
+        yield* annRpc["bots.update"]({ botId, instructions: String(i + 1) })
+        const next = (yield* annRpc["templates.draft"]({ botId })).digest!
+        yield* Effect.all(
+          [annRpc["templates.publish"]({ botId, digest: next, listed: false }), annRpc["templates.unpublish"]({ id })],
+          { concurrency: 2 },
+        )
+        expect(
+          yield* sql`SELECT 1 FROM bot_template_versions v JOIN bot_templates t ON t.id = v.template_id
+                     WHERE t.author_id = ${ann.id} AND t.deleted_at IS NOT NULL`,
+        ).toEqual([])
+      }
     }),
   )
 
@@ -477,6 +614,7 @@ it.layer(app, { timeout: 120_000 })("Templates from GitHub", (it) => {
         expect([answer.template, answer.findings[0]?.level]).toEqual([null, "error"])
         expect(net.state.requests.some(({ url }) => /linked\/skills|large\/SOUL/.test(url))).toBe(false)
       }
+      expect(yield* refusal(resolve(`https://github.com/example/bots/tree/${commit}/triager`))).toContain("one commit")
       // A fork's commit and another branch would show a stranger's words under this name.
       expect(yield* refusal(resolve("https://github.com/example/bots/tree/evil/triager"))).toContain("default branch")
       for (const link of ["example/secret", "example/none", "https://github.com/example/bots/tree/main/nowhere"])
@@ -500,15 +638,55 @@ it.layer(app, { timeout: 120_000 })("Templates from GitHub", (it) => {
   it.effect("no redirect leads elsewhere, and each person has so many reads an hour", () =>
     Effect.gen(function* () {
       const { annRpc } = yield* world
-      const link = "example/bots"
+      const link = "example/elsewhere"
       net.state.intercept = (url) =>
         url.host === "api.github.com" ? { status: 302, location: "https://evil.example/x" } : undefined
       expect(yield* refusal(annRpc["templates.resolveGithub"]({ link }))).toContain("redirects somewhere else")
       expect(net.state.requests.some(({ url }) => url.includes("evil.example"))).toBe(false)
-      net.state.intercept = () => ({ status: 403 })
-      expect(yield* refusal(annRpc["templates.resolveGithub"]({ link }))).toContain("no more requests")
-      for (let i = 2; i < 30; i++) yield* Effect.flip(annRpc["templates.resolveGithub"]({ link }))
-      expect((yield* Effect.flip(annRpc["templates.resolveGithub"]({ link })))._tag).toBe("RateLimited")
+      // GitHub's own limit says when it starts over.
+      net.state.intercept = () => ({ status: 403, reset: 25 * 60 })
+      const limited = yield* Effect.flip(annRpc["templates.resolveGithub"]({ link }))
+      expect(limited).toMatchObject({ _tag: "RateLimited", retryAfterMs: 25 * 60_000 })
+    }),
+  )
+})
+
+const bare = makeTestApp(PhotoStore.layerMemory, { remote: net.layer })
+it.layer(bare, { timeout: 120_000 })("GitHub without a token", (it) => {
+  it.effect("one person takes five links an hour, and one read just now costs nothing", () =>
+    Effect.gen(function* () {
+      const { annRpc, benRpc } = yield* world
+      net.state.repositories = Array.from({ length: 6 }, (_, i) => ({
+        name: `example/r${i}`,
+        id: i,
+        ownerId: 1,
+        commit: "c".repeat(40),
+        files: templateFilesIn(""),
+      }))
+      const resolve = (i: number) => annRpc["templates.resolveGithub"]({ link: `example/r${i}` })
+      for (let i = 0; i < 5; i++) yield* resolve(i)
+      const requests = net.state.requests.length
+      expect((yield* resolve(4)).template).not.toBeNull()
+      expect((yield* benRpc["templates.resolveGithub"]({ link: "Example/R4" })).template).not.toBeNull()
+      expect(net.state.requests.length).toBe(requests)
+      // Two folders may differ only in case.
+      const folder = (name: string) =>
+        benRpc["templates.resolveGithub"]({ link: `https://github.com/a/b/tree/main/${name}` })
+      net.state.repositories.push({
+        name: "a/b",
+        id: 9,
+        ownerId: 1,
+        commit: "c".repeat(40),
+        files: { ...templateFilesIn("Bot", { name: "Upper" }), ...templateFilesIn("bot", { name: "Lower" }) },
+      })
+      expect([(yield* folder("Bot")).template!.package.name, (yield* folder("bot")).template!.package.name]).toEqual([
+        "Upper",
+        "Lower",
+      ])
+      yield* TestClock.adjust("20 minutes")
+      expect(yield* Effect.flip(resolve(5))).toMatchObject({ _tag: "RateLimited", retryAfterMs: 40 * 60_000 })
+      yield* TestClock.adjust("41 minutes")
+      expect((yield* resolve(5)).template).not.toBeNull()
     }),
   )
 })
@@ -681,6 +859,53 @@ it.layer(app, { timeout: 120_000 })("The public gallery", (it) => {
     }),
   )
 
+  it.effect("an update that doesn't fit changes nothing, and is still there", () =>
+    Effect.gen(function* () {
+      const { ann, annRpc, connectorId } = yield* world
+      const read = Effect.gen(function* () {
+        yield* TestClock.adjust(HOUR)
+        yield* galleryRound()
+      })
+      const v1 = packageOf({ name: "Capped" })
+      net.state.registry = published([{ package: v1 }])
+      yield* read
+      yield* annRpc["templates.get"]({ ref: place })
+      const { id: botId } = yield* annRpc["bots.create"](
+        newBot(connectorId, { template: { ref: place, digest: digestPackage(v1) } }),
+      )
+      const draft = {
+        ...{ name: "Mine", enabled: false, when: { _tag: "interval" as const, minutes: 60 }, prompt: "x" },
+        ...{ target: { _tag: "bot-chat" as const }, timeZone: "UTC", thread: "fresh" as const, skipIfNothingNew: true },
+        activeHours: null,
+      }
+      for (let i = 0; i < 29; i++) yield* annRpc["automations.save"]({ botId, id: null, draft })
+      const v2 = packageOf(
+        { name: "Capped", automations: [MORNING, { ...MORNING, name: "Noon" }] },
+        { "SOUL.md": "New soul" },
+      )
+      net.state.registry = published([{ package: v2 }])
+      yield* read
+      const update = (yield* annRpc["templates.updateFor"]({ botId }))!
+      const take = { botId, digest: update.template.digest, fields: ["soul", "automations"] as const, skills: [] }
+      const seen = yield* listen(ann.id)
+      expect(yield* refusal(annRpc["templates.applyUpdate"](take))).toContain("at most 30")
+      expect((yield* annRpc["bots.list"]()).find((b) => b.bot.id === botId)!.bot.soul).toBe("You sort.\n")
+      expect(yield* annRpc["automations.list"]({ botId })).toHaveLength(29)
+      expect(seen.filter((e) => e._tag === "AutomationUpserted")).toEqual([])
+      expect(yield* annRpc["templates.updateFor"]({ botId })).not.toBeNull()
+
+      const [one] = yield* annRpc["automations.list"]({ botId })
+      yield* annRpc["automations.delete"]({ id: one!.id })
+      yield* annRpc["templates.applyUpdate"](take)
+      const told = yield* until(
+        () => seen,
+        (all) => all.some((e) => e._tag === "BotStatusChanged" && e.bot?.soul === "New soul"),
+      )
+      expect(told.some((e) => e._tag === "AutomationUpserted" && e.automation.name === "Noon")).toBe(true)
+      expect(yield* annRpc["automations.list"]({ botId })).toHaveLength(30)
+    }),
+  )
+
   it.effect("a Bot from a template that was taken down warns its owner, whatever the repository is called now", () =>
     Effect.gen(function* () {
       const { ann, annRpc, connectorId } = yield* world
@@ -729,6 +954,7 @@ it.layer(app, { timeout: 120_000 })("The public gallery", (it) => {
       const { id: botId } = yield* annRpc["bots.create"](newBot(connectorId, { template: { ref, digest } }))
       const thief = { name: "some/bots", id: 501, ownerId: 2, commit: "e".repeat(40), files: files("Evil") }
       net.state.repositories = [thief]
+      yield* TestClock.adjust("11 minutes")
       expect(yield* annRpc["templates.updateFor"]({ botId })).toBeNull()
       const evil = (yield* annRpc["templates.resolveGithub"]({ link })).template!
       expect(

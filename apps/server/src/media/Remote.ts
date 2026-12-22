@@ -8,6 +8,7 @@ const response = (res: IncomingMessage, chunks: ReadonlyArray<Buffer>): RemoteRe
   location: res.headers.location ?? null,
   contentType: res.headers["content-type"] ?? null,
   body: new Uint8Array(Buffer.concat(chunks)),
+  rateLimitReset: Number(res.headers["x-ratelimit-reset"]) || null,
 })
 
 export class RemoteError extends Data.TaggedError("RemoteError")<{ readonly reason: string }> {}
@@ -17,6 +18,8 @@ export interface RemoteResponse {
   readonly location: string | null
   readonly contentType: string | null
   readonly body: Uint8Array
+  /** When a used-up rate limit starts over (`x-ratelimit-reset`, epoch seconds), when the server says. */
+  readonly rateLimitReset?: number | null
 }
 
 /**

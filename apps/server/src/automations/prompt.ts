@@ -1,4 +1,4 @@
-import { quoteSkillMentions } from "@nawah/contracts"
+import { inertImports, quoteSkillMentions } from "@nawah/contracts"
 
 // The text a wake turn sends to T3 (specs/bot-platform/SPEC.md §3 "The turn"): no person wrote, an automation woke
 // the Bot. Outside text (a webhook body, a member's message) is quoted so its `$skill`s don't run. The gates line
@@ -16,11 +16,13 @@ export const buildWakePrompt = (input: {
 }): string => {
   const parts = [
     `Woken by: ${input.name} (${input.reason})`,
-    input.prompt,
-    `Your scratch for this automation:\n${input.scratch.trim() || "(empty)"}`,
+    // It may come from a template, and what the Bot wrote below from anyone it talked to.
+    inertImports(input.prompt),
+    `Your scratch for this automation:\n${inertImports(input.scratch.trim()) || "(empty)"}`,
   ]
-  if (input.notes.trim() !== "") parts.push(`Your notes:\n${input.notes.trim()}`)
-  if (input.payload !== null && input.payload !== "") parts.push(`Payload:\n${quoteSkillMentions(input.payload)}`)
+  if (input.notes.trim() !== "") parts.push(`Your notes:\n${inertImports(input.notes.trim())}`)
+  if (input.payload !== null && input.payload !== "")
+    parts.push(`Payload:\n${inertImports(quoteSkillMentions(input.payload))}`)
   parts.push(
     [
       "No person wrote to you: an automation woke you. Your final answer is posted as the message.",

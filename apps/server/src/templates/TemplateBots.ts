@@ -163,7 +163,7 @@ export class TemplateBots extends Context.Service<
           take("chatMode"),
         ]
         const recipe = soul !== null || instructions !== null || taken.length > 0
-        const saved = yield* sql
+        yield* sql
           .withTransaction(
             Effect.gen(function* () {
               const rows = yield* sql`
@@ -176,24 +176,23 @@ export class TemplateBots extends Context.Service<
                   AND (${soul}::text IS NULL OR soul = ${bot.soul})
                   AND (${instructions}::text IS NULL OR instructions = ${bot.instructions})
                 RETURNING id`
-              if (rows.length > 0 && name !== null)
-                yield* sql`UPDATE accounts SET display_name = ${name} WHERE id = ${botId}`
-              return rows.length > 0
+              if (rows.length === 0)
+                return yield* new Conflict({ message: "The Bot changed in the meantime. Look at the update again." })
+              if (name !== null) yield* sql`UPDATE accounts SET display_name = ${name} WHERE id = ${botId}`
+              // Past the most a Bot may have, this refuses, and nothing of the update is taken.
+              if (fields.includes("automations"))
+                for (const { change, automation, mine } of changes.automations) {
+                  if (change === "removed") continue
+                  // It says something new, so it waits for the owner again. One they changed themselves stays beside it.
+                  const draft = mine
+                    ? { ...mine, ...automation, enabled: false }
+                    : yield* automationDraft(botId, automation, has.automations[0]?.timeZone ?? "UTC")
+                  yield* automations.saveQuietly(me, botId, mine?.id ?? null, draft)
+                }
             }),
           )
-          .pipe(Effect.orDie)
-        if (!saved)
-          return yield* new Conflict({ message: "The Bot changed in the meantime. Look at the update again." })
-
-        if (fields.includes("automations"))
-          for (const { change, automation, mine } of changes.automations) {
-            if (change === "removed") continue
-            // It says something new, so it waits for the owner again. One they changed themselves stays beside it.
-            const draft = mine
-              ? { ...mine, ...automation, enabled: false }
-              : yield* automationDraft(botId, automation, has.automations[0]?.timeZone ?? "UTC")
-            yield* automations.save(me, botId, mine?.id ?? null, draft)
-          }
+          .pipe(Effect.catchTag("SqlError", Effect.die))
+        yield* automations.announce(botId)
         if (fields.includes("photo") && changes.photo) yield* setPhoto(me, botId, next.package)
         return yield* bots.announce(botId)
       })

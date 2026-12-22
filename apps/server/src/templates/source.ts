@@ -38,6 +38,11 @@ export const loadBlocklist = (sql: SqlClient.SqlClient) =>
     Effect.map(([row]) => (row ? readBlocklist(row.blocklist) : NOTHING)),
   )
 
+/** Whether a server admin keeps `bot_templates t` out of the gallery: this template, or all of its author's. */
+export const isDelisted = (sql: SqlClient.SqlClient) =>
+  sql`(t.delisted OR EXISTS (
+    SELECT 1 FROM bot_template_delistings d WHERE d.author_id = t.author_id AND d.digest = ''))`
+
 /** Why a template is taken down, or null. */
 export const blockOf = (
   blocklist: TemplateBlocklist,

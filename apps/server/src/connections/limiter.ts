@@ -27,6 +27,11 @@ export const slidingLimiter = (limit: number, windowMs: number) => {
       windows.set(key, r)
       return true
     },
+    /** Milliseconds until `key` has room again; 0 when it has now. */
+    wait(key: string, t: number): number {
+      const r = recent(key, t)
+      return r.length < limit ? 0 : r[r.length - limit]! + windowMs - t
+    },
     /** Keys held now (for tests). */
     get size(): number {
       return windows.size

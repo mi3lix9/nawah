@@ -32,7 +32,7 @@ import { slidingLimiter } from "../connections/limiter.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
 import { asMember, now, randomToken } from "../util.ts"
-import { blockOf, loadBlocklist, readSkillsRow } from "./source.ts"
+import { blockOf, isDelisted, loadBlocklist, readSkillsRow } from "./source.ts"
 import { TemplateSettings } from "./TemplateSettings.ts"
 
 const HOUR = 60 * 60_000
@@ -64,8 +64,13 @@ export class TemplateSharing extends Context.Service<
     ) => Effect.Effect<SharedTemplate, NotFound | Forbidden | Invalid | Conflict | RateLimited>
     /** The author only. The text goes; Bots made from it have their own copy. */
     readonly unpublish: (me: PersonId, id: TemplateId) => Effect.Effect<void, NotFound>
-    /** A server admin only. */
-    readonly unlist: (me: PersonId, id: TemplateId, unlisted: boolean) => Effect.Effect<void, NotFound | Forbidden>
+    /** A server admin only. `author`: everything this template's author shares, now and later. */
+    readonly unlist: (
+      me: PersonId,
+      id: TemplateId,
+      unlisted: boolean,
+      author: boolean,
+    ) => Effect.Effect<void, NotFound | Forbidden>
   }
 >()("@nawah/server/templates/TemplateSharing") {
   static readonly layer = Layer.effect(
@@ -81,12 +86,16 @@ export class TemplateSharing extends Context.Service<
       const publishes = slidingLimiter(PUBLISHES_PER_HOUR, HOUR)
       const admit = (limiter: typeof drafts, me: PersonId) =>
         Effect.flatMap(now, (t) =>
-          limiter.hit(me, t) ? Effect.void : Effect.fail(new RateLimited({ retryAfterMs: HOUR })),
+          limiter.hit(me, t) ? Effect.void : Effect.fail(new RateLimited({ retryAfterMs: limiter.wait(me, t) })),
         )
+
+      /** One at a time for an author: counting, numbering versions, taking back and an admin's say. */
+      const lockAuthor = (author: PersonId) => sql`SELECT pg_advisory_xact_lock(hashtext(${`bot_templates:${author}`}))`
 
       const sharedAs = (botId: BotId) =>
         sql<SharedTemplate>`
-          SELECT t.id, v.version, v.digest, t.listed AND NOT t.delisted AS listed, t.delisted, v.created_at AS updated_at
+          SELECT t.id, v.version, v.digest, t.listed AND NOT ${isDelisted(sql)} AS listed, ${isDelisted(sql)} AS delisted,
+                 v.created_at AS updated_at
           FROM bot_templates t JOIN bot_template_versions v ON v.template_id = t.id
           WHERE t.bot_id = ${botId} AND t.deleted_at IS NULL ORDER BY v.version DESC LIMIT 1`.pipe(
           Effect.map((rows) => rows[0] ?? null),
@@ -287,8 +296,7 @@ export class TemplateSharing extends Context.Service<
         yield* sql
           .withTransaction(
             Effect.gen(function* () {
-              // The author's lock makes count-then-insert and the next version's number safe.
-              yield* sql`SELECT pg_advisory_xact_lock(hashtext(${`bot_templates:${me}`}))`
+              yield* lockAuthor(me)
               const before = yield* sharedAs(botId)
               const id = before?.id ?? (`tp_${randomToken()}` as TemplateId)
               if (before) yield* sql`UPDATE bot_templates SET listed = ${listed} WHERE id = ${id}`
@@ -299,10 +307,15 @@ export class TemplateSharing extends Context.Service<
                   return yield* new Invalid({
                     message: `You can share at most ${MAX_TEMPLATES_PER_PERSON} templates. Take one back first.`,
                   })
+                // Taken back and shared again, it is still the Bot an admin took out.
                 yield* sql`
-                  INSERT INTO bot_templates (id, author_id, bot_id, listed, created_at)
-                  VALUES (${id}, ${me}, ${botId}, ${listed}, ${t})`
+                  INSERT INTO bot_templates (id, author_id, bot_id, listed, delisted, created_at)
+                  VALUES (${id}, ${me}, ${botId}, ${listed}, EXISTS (
+                    SELECT 1 FROM bot_templates WHERE bot_id = ${botId} AND delisted), ${t})`
               }
+              yield* sql`
+                UPDATE bot_templates SET delisted = true WHERE id = ${id} AND EXISTS (
+                  SELECT 1 FROM bot_template_delistings WHERE author_id = ${me} AND digest = ${digest})`
               if (before?.digest === digest) return
               const version = (before?.version ?? 0) + 1
               yield* sql`
@@ -320,6 +333,7 @@ export class TemplateSharing extends Context.Service<
         const gone = yield* sql
           .withTransaction(
             Effect.gen(function* () {
+              yield* lockAuthor(me)
               const rows = yield* sql`
                 UPDATE bot_templates SET deleted_at = ${yield* now}
                 WHERE id = ${id} AND author_id = ${me} AND deleted_at IS NULL RETURNING id`
@@ -331,13 +345,32 @@ export class TemplateSharing extends Context.Service<
         if (!gone) return yield* new NotFound({ what: "template", id })
       })
 
-      const unlist = Effect.fn("TemplateSharing.unlist")(function* (me: PersonId, id: TemplateId, unlisted: boolean) {
+      const unlist = Effect.fn("TemplateSharing.unlist")(function* (
+        me: PersonId,
+        id: TemplateId,
+        unlisted: boolean,
+        author: boolean,
+      ) {
         if (!adminIds.has(me)) return yield* new Forbidden({ message: "Only a server admin can do this" })
-        const rows = yield* sql`
-          UPDATE bot_templates SET delisted = ${unlisted} WHERE id = ${id} AND deleted_at IS NULL RETURNING id`.pipe(
-          Effect.orDie,
-        )
-        if (rows.length === 0) return yield* new NotFound({ what: "template", id })
+        const [row] = yield* sql<{ authorId: PersonId; botId: BotId | null }>`
+          SELECT author_id, bot_id FROM bot_templates WHERE id = ${id} AND deleted_at IS NULL`.pipe(Effect.orDie)
+        if (!row) return yield* new NotFound({ what: "template", id })
+        const { authorId, botId } = row
+        yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* lockAuthor(authorId)
+              // The Bot's earlier templates too: letting it back in is about the Bot.
+              if (!author)
+                yield* sql`UPDATE bot_templates SET delisted = ${unlisted} WHERE id = ${id} OR bot_id = ${botId}`
+              const digests = author
+                ? sql`SELECT ${authorId}, ''`
+                : sql`SELECT DISTINCT ${authorId}, digest FROM bot_template_versions WHERE template_id = ${id}`
+              if (unlisted) yield* sql`INSERT INTO bot_template_delistings ${digests} ON CONFLICT DO NOTHING`
+              else yield* sql`DELETE FROM bot_template_delistings WHERE (author_id, digest) IN (${digests})`
+            }),
+          )
+          .pipe(Effect.orDie)
       })
 
       return TemplateSharing.of({ draft, publish, unpublish, unlist })
