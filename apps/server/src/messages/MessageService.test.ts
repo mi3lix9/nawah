@@ -39,7 +39,7 @@ it.layer(TestApp, { timeout: 120_000 })("MessageService", (it) => {
       const r1 = yield* messages.react(ben!.id, m.id, "👍", true)
       yield* messages.react(ann!.id, m.id, "👍", true)
       yield* messages.react(ann!.id, m.id, "🎉", true)
-      expect(r1.reactions).toEqual([{ emoji: "👍", memberIds: [ben!.id] }])
+      expect(r1.reactions).toEqual([{ emoji: "👍", memberIds: [ben!.id], sticker: null }])
       const r2 = yield* messages.react(ben!.id, m.id, "👍", false)
       expect(r2.reactions.map((r) => [r.emoji, r.memberIds.length]).sort()).toEqual([
         ["🎉", 1],

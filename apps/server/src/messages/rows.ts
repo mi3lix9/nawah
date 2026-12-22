@@ -10,12 +10,15 @@ import {
   type MessageId,
   type NewContent,
   type ReplyTo,
+  type Reaction,
+  type StickerSpan,
   type TurnId,
 } from "@nawah/contracts"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/sql"
 import { decoratePosts } from "../channels/shared.ts"
 import { loadLinkPreviews } from "../links/LinkPreviews.ts"
+import { loadStickers } from "../stickers/shared.ts"
 import { loadStoryRefs } from "../stories/refs.ts"
 import { PAGE_IMAGES_PENDING_MS, type StoredPageImage } from "../media/pageImages.ts"
 import { now } from "../util.ts"
@@ -35,6 +38,7 @@ export interface MessageRow {
   readonly forwardedName: string | null
   readonly deciderId: string | null
   readonly mentions: ReadonlyArray<Mention>
+  readonly stickers: ReadonlyArray<StickerSpan>
   readonly replyCount: number
   readonly lastReplyAt: number | null
   readonly threadTitle: string | null
@@ -63,7 +67,7 @@ export interface MessageRow {
 }
 
 export const MESSAGE_COLUMNS =
-  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.reply_count, m.last_reply_at, m.thread_title, m.tags, (SELECT cc.channel_id FROM conversations cc WHERE cc.id = m.conversation_id) AS channel_id, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at, m.story_id, m.story_reaction, m.link_url, m.asked_by, m.visibility, m.via, m.thread_owner, m.automation, m.page_images"
+  "m.id, m.conversation_id, m.seq, m.author_id, m.kind, m.body, m.thread_root_id, m.also_sent_to_room, m.reply_to_id, m.forwarded_from, m.forwarded_name, m.decider_id, m.mentions, m.stickers, m.reply_count, m.last_reply_at, m.thread_title, m.tags, (SELECT cc.channel_id FROM conversations cc WHERE cc.id = m.conversation_id) AS channel_id, m.thread_closed_at, m.thread_closed_by, m.bot_turn_id, m.ref, m.streaming, m.edited_at, m.deleted_at, m.created_at, m.content, m.poll_closed_at, m.story_id, m.story_reaction, m.link_url, m.asked_by, m.visibility, m.via, m.thread_owner, m.automation, m.page_images"
 
 /** In the stored body of a Group removal whose remover only admins see (GroupNotices). */
 export const ACTOR_FOR_ADMINS = '"actorFor":"admins"'
@@ -114,17 +118,31 @@ const loadPageImages = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, ro
 export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<MessageRow>, viewer: string | null = null) =>
   Effect.gen(function* () {
     if (rows.length === 0) return [] as Array<Message>
-    const reactions = yield* sql<{ messageId: string; emoji: string; memberIds: Array<string> }>`
-      SELECT message_id, emoji, array_agg(member_id ORDER BY created_at) AS member_ids
+    // One kind per sticker, else per emoji: a sticker never merges with its fallback, or with another sticker's.
+    const reactions = yield* sql<{
+      messageId: string
+      stickerId: string | null
+      emoji: string
+      memberIds: Array<string>
+    }>`
+      SELECT message_id, sticker_id, (array_agg(emoji ORDER BY created_at))[1] AS emoji,
+             array_agg(member_id ORDER BY created_at) AS member_ids
       FROM reactions WHERE ${sql.in(
         "message_id",
         rows.map((r) => r.id),
       )}
-      GROUP BY message_id, emoji ORDER BY min(created_at), emoji`
-    const byMessage = new Map<string, Array<{ emoji: string; memberIds: ReadonlyArray<MemberId> }>>()
+      GROUP BY message_id, sticker_id, COALESCE(sticker_id, emoji)
+      ORDER BY min(created_at), COALESCE(sticker_id, emoji)`
+    const live = rows.filter((r) => r.deletedAt === null)
+    const stickers = yield* loadStickers(sql, [
+      ...live.flatMap((r) => r.stickers.map((s) => s.stickerId)),
+      ...reactions.flatMap((r) => (r.stickerId === null ? [] : [r.stickerId])),
+    ])
+    const byMessage = new Map<string, Array<Reaction>>()
     for (const r of reactions) {
       const list = byMessage.get(r.messageId) ?? []
-      list.push({ emoji: r.emoji, memberIds: r.memberIds as Array<MemberId> })
+      const sticker = r.stickerId === null ? null : stickers.get(r.stickerId)!
+      list.push({ emoji: sticker?.tags[0] ?? r.emoji, memberIds: r.memberIds as Array<MemberId>, sticker })
       byMessage.set(r.messageId, list)
     }
     const quotedIds = [...new Set(rows.flatMap((r) => (r.replyToId ? [r.replyToId] : [])))]
@@ -203,6 +221,10 @@ export const loadMessages = (sql: SqlClient.SqlClient, rows: ReadonlyArray<Messa
       story: stories.get(r.id) ?? null,
       linkPreview: (r.linkUrl !== null && r.deletedAt === null && links.get(r.linkUrl)) || null,
       mentions: r.mentions,
+      stickers:
+        r.deletedAt === null
+          ? r.stickers.map(({ stickerId, start, end }) => ({ sticker: stickers.get(stickerId)!, start, end }))
+          : [],
       reactions: byMessage.get(r.id) ?? [],
       replyCount: r.replyCount,
       lastReplyAt: r.lastReplyAt,
