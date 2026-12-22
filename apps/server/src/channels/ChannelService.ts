@@ -34,6 +34,7 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient, type SqlError } from "effect/sql"
+import { channelsOff, OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { GroupEvents } from "../groups/GroupEvents.ts"
@@ -76,7 +77,7 @@ export class ChannelService extends Context.Service<
         about: string | null
         visibility: "public" | "private"
       },
-    ): Effect.Effect<ChannelRow, Conflict | Invalid>
+    ): Effect.Effect<ChannelRow, Conflict | Invalid | Forbidden>
     update(
       me: PersonId,
       input: {
@@ -107,9 +108,9 @@ export class ChannelService extends Context.Service<
       topicId: string | null,
     ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
     mine(me: PersonId): Effect.Effect<Array<ChannelRow>>
-    get(me: PersonId, channelId: ChannelId): Effect.Effect<ChannelRow, NotFound>
-    resolve(me: PersonId, handle: string): Effect.Effect<ChannelPreview, NotFound>
-    previewInvite(me: PersonId, code: string): Effect.Effect<ChannelPreview, NotFound>
+    get(me: PersonId, channelId: ChannelId): Effect.Effect<ChannelRow, NotFound | Forbidden>
+    resolve(me: PersonId, handle: string): Effect.Effect<ChannelPreview, NotFound | Forbidden>
+    previewInvite(me: PersonId, code: string): Effect.Effect<ChannelPreview, NotFound | Forbidden>
     join(
       me: PersonId,
       input: {
@@ -118,7 +119,7 @@ export class ChannelService extends Context.Service<
         showIn: ChannelShowIn
         topics: ReadonlyArray<string> | null
       },
-    ): Effect.Effect<ChannelRow, NotFound | Invalid>
+    ): Effect.Effect<ChannelRow, NotFound | Invalid | Forbidden>
     leave(me: PersonId, channelId: ChannelId): Effect.Effect<void, NotFound | Forbidden>
     setMembership(
       me: PersonId,
@@ -171,7 +172,7 @@ export class ChannelService extends Context.Service<
     savedPosts(me: PersonId, before: SavedCursor | null, limit: number): Effect.Effect<Array<SavedPost>>
     /** The ids of every post in `savedPosts`, in the same order. */
     savedPostIds(me: PersonId): Effect.Effect<Array<MessageId>>
-    setSavedPost(me: PersonId, messageId: MessageId, saved: boolean): Effect.Effect<void, NotFound>
+    setSavedPost(me: PersonId, messageId: MessageId, saved: boolean): Effect.Effect<void, NotFound | Forbidden>
     feedPrefs(me: PersonId): Effect.Effect<FeedPrefs>
     setFeedPrefs(me: PersonId, prefs: FeedPrefs): Effect.Effect<FeedPrefs>
     /**
@@ -190,6 +191,9 @@ export class ChannelService extends Context.Service<
       const permissions = yield* GroupPermissions
       const groupEvents = yield* GroupEvents
       const store = yield* PhotoStore
+      const { rules } = yield* OwnerSettingsRef
+      /** Refuses when the server has no Channels; what is stored stays for when they are back. */
+      const channelsOn = Effect.suspend(() => (rules.channels ? Effect.void : Effect.fail(channelsOff)))
 
       // ---- reading ---------------------------------------------------------------
 
@@ -280,6 +284,7 @@ export class ChannelService extends Context.Service<
       })
 
       const push = Effect.fnUntraced(function* (persons: ReadonlyArray<PersonId>, channelId: string) {
+        if (!rules.channels) return
         yield* Effect.forEach(
           dedupe(persons),
           (p) =>
@@ -334,6 +339,7 @@ export class ChannelService extends Context.Service<
         me: PersonId,
         input: { name: string; handle: string | null; about: string | null; visibility: "public" | "private" },
       ) {
+        yield* channelsOn
         if (input.visibility === "public" && input.handle === null)
           return yield* new Invalid({ message: "A public channel needs a handle" })
         if (input.handle !== null && !(yield* handleFree(input.handle, null).pipe(Effect.orDie)))
@@ -528,11 +534,13 @@ export class ChannelService extends Context.Service<
       // ---- lists, previews, joining -----------------------------------------------------
 
       const mine = Effect.fn("ChannelService.mine")(function* (me: PersonId) {
+        if (!rules.channels) return []
         return yield* memberRows(me, null)
       }, Effect.orDie)
 
       const get = Effect.fn("ChannelService.get")(
         function* (me: PersonId, channelId: ChannelId) {
+          yield* channelsOn
           return yield* rowFor(me, channelId)
         },
         Effect.catchTag("SqlError", Effect.die),
@@ -554,6 +562,7 @@ export class ChannelService extends Context.Service<
 
       const resolve = Effect.fn("ChannelService.resolve")(
         function* (me: PersonId, handle: string) {
+          yield* channelsOn
           const [ch] = yield* sql<{
             id: string
           }>`SELECT id FROM channels WHERE handle = ${handle} AND visibility = 'public'`
@@ -565,6 +574,7 @@ export class ChannelService extends Context.Service<
 
       const previewInvite = Effect.fn("ChannelService.previewInvite")(
         function* (me: PersonId, code: string) {
+          yield* channelsOn
           const [ch] = yield* sql<{
             id: string
             visibility: string
@@ -595,6 +605,7 @@ export class ChannelService extends Context.Service<
             topics: ReadonlyArray<string> | null
           },
         ) {
+          yield* channelsOn
           if (input.channelId === null && input.code === null)
             return yield* new Invalid({ message: "Name a channel or an invite code" })
           const [ch] =
@@ -754,6 +765,7 @@ export class ChannelService extends Context.Service<
 
       const addBot = Effect.fn("ChannelService.addBot")(
         function* (me: PersonId, channelId: ChannelId, botId: BotId) {
+          yield* channelsOn
           yield* requireAdmin(me, channelId, true)
           const [bot] = yield* sql<{ ownerId: string }>`SELECT owner_id FROM bots WHERE id = ${botId}`
           if (!bot) return yield* new NotFound({ what: "bot", id: botId })
@@ -818,6 +830,7 @@ export class ChannelService extends Context.Service<
             topicIds: ReadonlyArray<string> | null
           },
         ) {
+          yield* channelsOn
           yield* permissions.require(inGroup(input.groupId), me, "ManageRooms")
           const access = yield* accessTo(sql, input.channelId, me)
           if (!access?.canRead) return yield* new NotFound({ what: "channel", id: input.channelId })
@@ -910,6 +923,7 @@ export class ChannelService extends Context.Service<
           before: FeedCursor | null,
           limit: number,
         ) {
+          if (!rules.channels) return []
           const cursor = before
             ? sql`AND (m.created_at, m.id) < (${before.createdAt}::float8, ${before.id}::text)`
             : sql``
@@ -982,6 +996,7 @@ export class ChannelService extends Context.Service<
         before: SavedCursor | null,
         limit: number,
       ) {
+        if (!rules.channels) return []
         const cursor = before
           ? sql`AND (sp.saved_at, sp.message_id) < (${before.savedAt}::float8, ${before.id}::text)`
           : sql``
@@ -994,6 +1009,7 @@ export class ChannelService extends Context.Service<
       }, Effect.orDie)
 
       const savedPostIds = Effect.fn("ChannelService.savedPostIds")(function* (me: PersonId) {
+        if (!rules.channels) return []
         const rows = yield* sql<{ id: MessageId }>`
           SELECT m.id FROM saved_posts sp JOIN messages m ON m.id = sp.message_id
           WHERE sp.person_id = ${me} AND ${readablePost(me)}
@@ -1003,6 +1019,7 @@ export class ChannelService extends Context.Service<
 
       const setSavedPost = Effect.fn("ChannelService.setSavedPost")(
         function* (me: PersonId, messageId: MessageId, saved: boolean) {
+          if (saved) yield* channelsOn
           if (saved) {
             const [post] = yield* sql`SELECT 1 FROM messages m WHERE m.id = ${messageId} AND ${readablePost(me)}`
             if (!post) return yield* new NotFound({ what: "post", id: messageId })

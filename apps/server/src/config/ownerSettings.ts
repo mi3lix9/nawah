@@ -1,4 +1,13 @@
-import { type GroupId, OPEN_RULES, RUNTIME_MODES, type ServerRules, WORKSPACE_RULES } from "@nawah/contracts"
+import {
+  Forbidden,
+  type GroupId,
+  OPEN_RULES,
+  RUNTIME_MODES,
+  type RuntimeMode,
+  type ServerRules,
+  stricterMode,
+  WORKSPACE_RULES,
+} from "@nawah/contracts"
 import { Config, Context, Effect, Schema } from "effect"
 import { isEmailAddress } from "../connections/email.ts"
 
@@ -109,3 +118,14 @@ export const ownerSettings = Effect.gen(function* () {
     emailFrom: email ? emailFrom : null,
   } satisfies OwnerSettings
 })
+
+/** The refusals for what the owner turned off (specs/server-owner/SPEC.md §2). */
+export const channelsOff = new Forbidden({ message: "Channels are off on this server" })
+export const storiesOff = new Forbidden({ message: "Stories are off on this server" })
+export const connectionsOff = new Forbidden({ message: "Connections are off on this server" })
+
+/** Refuses a permission mode above the owner's cap (`NAWAH_BOT_MAX_ACCESS`). */
+export const withinCap = (rules: ServerRules, mode: RuntimeMode) =>
+  stricterMode(mode, rules.botMaxAccess) === mode
+    ? Effect.void
+    : Effect.fail(new Forbidden({ message: `Bots on this server can run at most in "${rules.botMaxAccess}" mode` }))

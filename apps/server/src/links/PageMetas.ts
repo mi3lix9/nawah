@@ -1,6 +1,7 @@
 import type { PageMeta } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { now } from "../util.ts"
 
 /** A page's card, and the PhotoStore key of its photo (null for none). */
@@ -44,6 +45,7 @@ export class PageMetas extends Context.Service<
     PageMetas,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const { rules } = yield* OwnerSettingsRef
 
       const channel = (where: "id" | "invite") => (value: string) =>
         sql<{
@@ -67,6 +69,7 @@ export class PageMetas extends Context.Service<
         switch (page._tag) {
           case "Channel":
           case "ChannelInvite": {
+            if (!rules.channels) return null
             const ch =
               page._tag === "Channel" ? yield* channel("id")(page.channelId) : yield* channel("invite")(page.code)
             // By id, only a public channel: a private one opens to its subscribers alone.

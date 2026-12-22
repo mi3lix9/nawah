@@ -412,3 +412,12 @@ describe("effectiveRuntimeMode", () => {
     expect(effectiveRuntimeMode("approval-required", ["full-access"])).toBe("approval-required")
   })
 })
+
+describe("effectiveRuntimeMode under a server cap", () => {
+  it('"auto" never falls back to full access', () => {
+    const noAuto = ["approval-required", "auto-accept-edits", "full-access"] as const
+    expect(effectiveRuntimeMode("auto", noAuto, "auto")).toBe("auto-accept-edits")
+    expect(effectiveRuntimeMode("auto", noAuto)).toBe("full-access")
+    expect(effectiveRuntimeMode("auto", [...noAuto, "auto"], "auto")).toBe("auto")
+  })
+})

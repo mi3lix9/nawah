@@ -2,6 +2,7 @@ import type { ConnectionId } from "@nawah/contracts"
 import { Effect, Exit, Fiber, Scope } from "effect"
 import { Singleton } from "effect/cluster"
 import { SqlClient } from "effect/sql"
+import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { sha256 } from "../util.ts"
 import { ConnectionService } from "./ConnectionService.ts"
 import { OutsideInbox } from "./OutsideInbox.ts"
@@ -67,6 +68,7 @@ const pollForever = (connectionId: string) =>
  */
 const supervise = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient
+  if (!(yield* OwnerSettingsRef).rules.connections) return
   const connections = yield* ConnectionService
   const scope = yield* Scope.make()
   const running = new Map<string, { key: string; fiber: Fiber.Fiber<unknown, unknown> }>()

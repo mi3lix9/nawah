@@ -42,10 +42,19 @@ const toT3Error = (e: unknown) => (e instanceof T3Error ? e : new T3Error({ mess
 
 const ALL_MODES: ReadonlyArray<RuntimeMode> = ["approval-required", "auto-accept-edits", "auto", "full-access"]
 
-/** The owner's fallback: "auto" runs as "full-access" on a provider that lists modes without "auto". No list means every mode. */
-export const effectiveRuntimeMode = (mode: RuntimeMode, providerModes: ReadonlyArray<RuntimeMode> | undefined) =>
+/**
+ * The owner's fallback: "auto" runs as "full-access" on a provider that lists modes without "auto". No list means every
+ * mode. Under a server cap (`max` below "full-access") it runs as "auto-accept-edits" instead.
+ */
+export const effectiveRuntimeMode = (
+  mode: RuntimeMode,
+  providerModes: ReadonlyArray<RuntimeMode> | undefined,
+  max: RuntimeMode = "full-access",
+): RuntimeMode =>
   mode === "auto" && providerModes !== undefined && providerModes.length > 0 && !providerModes.includes("auto")
-    ? "full-access"
+    ? max === "full-access"
+      ? "full-access"
+      : "auto-accept-edits"
     : mode
 
 /** A provider's skills for `cwd` (its snapshot, else the machine's) that a person may call, once each, by name. */
@@ -81,6 +90,8 @@ export class T3Client extends Context.Service<
       runtimeMode: RuntimeMode,
       /** null: the project's default model. */
       model: ModelSelection | null,
+      /** The Nawah server's cap, when it has one. */
+      max?: RuntimeMode,
     ) => Effect.Effect<string, T3Error>
     /**
      * The project of a folder: the one T3 already has at that path, else a new one (T3 creates the folder when it's
@@ -102,6 +113,7 @@ export class T3Client extends Context.Service<
       threadId: string,
       runtimeMode: RuntimeMode,
       model: ModelSelection | null,
+      max?: RuntimeMode,
     ) => Effect.Effect<void, T3Error>
     /** Returns the id of the message it dispatched; pass it to `followThread`. */
     readonly sendMessage: (threadId: string, text: string, titleSeed?: string) => Effect.Effect<string, T3Error>
@@ -204,11 +216,11 @@ const make = (config: T3Config): T3Client["Service"] => {
     ).pipe(Effect.asVoid)
 
   /** Modes the provider of `instanceId` supports: undefined when T3 lists none or does not know the provider. */
-  const effectiveMode = (mode: RuntimeMode, instanceId: string | undefined) =>
+  const effectiveMode = (mode: RuntimeMode, instanceId: string | undefined, max: RuntimeMode | undefined) =>
     mode !== "auto" || instanceId === undefined
       ? Effect.succeed(mode)
       : Effect.map(serverConfig, (c) =>
-          effectiveRuntimeMode(mode, c.providers.find((p) => p.instanceId === instanceId)?.supportedRuntimeModes),
+          effectiveRuntimeMode(mode, c.providers.find((p) => p.instanceId === instanceId)?.supportedRuntimeModes, max),
         )
 
   const pickModel = (project: T3ProjectShell, threads: ReadonlyArray<T3ThreadShell>): T3ModelSelection | undefined => {
@@ -277,7 +289,7 @@ const make = (config: T3Config): T3Client["Service"] => {
       return projectId
     }),
 
-    setRuntimeMode: Effect.fn("T3Client.setRuntimeMode")(function* (threadId, runtimeMode, model) {
+    setRuntimeMode: Effect.fn("T3Client.setRuntimeMode")(function* (threadId, runtimeMode, model, max) {
       const { projects, threads } = yield* shell
       const thread = threads.find((t) => t.id === threadId)
       const current = thread?.modelSelection
@@ -290,12 +302,12 @@ const make = (config: T3Config): T3Client["Service"] => {
           threadId,
           modelSelection: target,
         })
-      const mode = yield* effectiveMode(runtimeMode, (target ?? current)?.instanceId)
+      const mode = yield* effectiveMode(runtimeMode, (target ?? current)?.instanceId, max)
       if (thread?.runtimeMode === mode) return
       yield* dispatch({ type: "thread.runtime-mode.set", commandId: newId("nawah-cmd"), threadId, runtimeMode: mode })
     }),
 
-    createThread: Effect.fn("T3Client.createThread")(function* (projectId, label, runtimeMode, model) {
+    createThread: Effect.fn("T3Client.createThread")(function* (projectId, label, runtimeMode, model, max) {
       const { projects, threads } = yield* shell
       const project = projects.find((p) => p.id === projectId)
       if (!project) return yield* new T3Error({ message: `T3 has no project ${projectId}.` })
@@ -305,7 +317,7 @@ const make = (config: T3Config): T3Client["Service"] => {
           message: `Project "${project.title}" has no default model in T3 and no thread to copy one from. Start one thread in it first.`,
         })
       const threadId = newId("nawah")
-      const mode = yield* effectiveMode(runtimeMode, modelSelection.instanceId)
+      const mode = yield* effectiveMode(runtimeMode, modelSelection.instanceId, max)
       yield* dispatch({
         type: "thread.create",
         commandId: newId("nawah-cmd"),

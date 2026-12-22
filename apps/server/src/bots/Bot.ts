@@ -18,6 +18,7 @@ import {
   PersonId,
   RateLimited,
   stricterMode,
+  CAPABILITY_MODE_CAP,
   T3Decision,
   TeamRunId,
   TurnEvent,
@@ -44,6 +45,7 @@ import { OutsideOutbox } from "../connections/OutsideOutbox.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
 import { buildFollowUpPrompt, buildWakePrompt } from "../automations/prompt.ts"
 import { SKIP_WORDS, skipReason } from "../automations/schedule.ts"
+import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
@@ -224,6 +226,7 @@ export const BotEntityLayer = Bot.toLayer(
   Effect.gen(function* () {
     const botId = String((yield* Entity.CurrentAddress).entityId) as BotId
     const sql = yield* SqlClient.SqlClient
+    const { rules } = yield* OwnerSettingsRef
     const bots = yield* BotService
     const approvals = yield* ApprovalService
     const access = yield* BotAccess
@@ -872,11 +875,24 @@ export const BotEntityLayer = Bot.toLayer(
                 : { version: p.bot.recipeVersion, soul: p.bot.soul, instructions: p.bot.instructions }
             const projectId = runner ? runner.t3ProjectId : p.bot.t3ProjectId
             const botGates = yield* gates.of(botId)
-            const runtimeMode = outsideTurnMode(
+            const asked = outsideTurnMode(
               botGates,
               run.askerId,
               runner ? runner.runtimeMode : modeFor(p.bot, run.level),
             )
+            // A wake with someone else's payload always asks before it runs code, whatever the gates say. The server
+            // owner's cap comes last, so no turn escapes it: every StartTurn is built here.
+            const runtimeMode = stricterMode(
+              run.wake?.thirdParty ? stricterMode(asked, "approval-required") : asked,
+              rules.botMaxAccess,
+            )
+            // Under a cap, a computer too old to hold it gets no "auto": it may turn that into "full-access".
+            const capped = rules.botMaxAccess !== "full-access"
+            const noAuto =
+              capped &&
+              runtimeMode === "auto" &&
+              (yield* sql`SELECT 1 FROM connectors WHERE id = ${run.connectorId}
+                          AND capabilities @> ${JSON.stringify([CAPABILITY_MODE_CAP])}::jsonb`).length === 0
             // Every turn (a reply, a wake, a team step) is told which kinds of action need asking first (§5).
             const text = withGates(p.text, botGates)
             // The connector answers once; the answer (or its absence) comes back as an event.
@@ -905,8 +921,8 @@ export const BotEntityLayer = Bot.toLayer(
                     ...(p.titleSeed ? { titleSeed: p.titleSeed } : {}),
                     text,
                     // A person's own computer: their mode, and no level cap (it is their machine).
-                    // A wake with someone else's payload always asks before it runs code, whatever the gates say.
-                    runtimeMode: run.wake?.thirdParty ? stricterMode(runtimeMode, "approval-required") : runtimeMode,
+                    runtimeMode: noAuto ? "auto-accept-edits" : runtimeMode,
+                    ...(capped ? { maxRuntimeMode: rules.botMaxAccess } : {}),
                     model: runner ? runner.model : p.bot.model,
                     ...(runner && runner.model === null && p.bot.model ? { preferModel: p.bot.model } : {}),
                   }),
