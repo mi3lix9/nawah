@@ -477,9 +477,19 @@ export class FakeChannels {
     this.requireOwner(channelId)
     const bot = this.db.bots.get(botId)
     if (!bot || bot.ownerId !== this.db.meId) throw new FakeError("Forbidden", "Only your own Bots")
+    this.db.kinds.requireEverywhere(bot, "channel")
     this.setMember(channelId, botId, "admin")
     const ch = this.get(channelId)
     this.channels.set(ch.id, { ...ch, subscriberCount: ch.subscriberCount + 1 })
+    this.changed(channelId)
+  }
+
+  /** The Bot goes from the channel, its rights checked by the caller. */
+  dropBot(channelId: string, botId: string) {
+    const ch = this.get(channelId)
+    this.members.get(channelId)!.delete(botId)
+    this.db.participants.get(ch.conversationId)?.delete(botId)
+    this.channels.set(ch.id, { ...ch, subscriberCount: Math.max(0, ch.subscriberCount - 1) })
     this.changed(channelId)
   }
 

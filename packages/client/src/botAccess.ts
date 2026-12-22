@@ -219,9 +219,9 @@ export type RequestNoticeState = "open" | "allowed" | "declined" | "expired"
 export const requestNoticeState = (body: string): RequestNoticeState =>
   body === "Allowed" ? "allowed" : body === "Declined" ? "declined" : body === "Request expired" ? "expired" : "open"
 
-/** A Bot Chat may be opened: mine, or one whose owner lets others (the server still checks my level). */
+/** A Bot Chat may be opened: mine, or one whose owner lets others (the server still checks my level). A Bot for one Group has none. */
 export const mayOpenBotChat = (bot: Bot, meId: string | undefined): boolean =>
-  sameId(bot.ownerId, meId) || bot.chatAccess !== "owner"
+  bot.kind !== "group" && (sameId(bot.ownerId, meId) || bot.chatAccess !== "owner")
 
 /** How long an Activity turn took, in whole minutes (at least 1), or null while it runs. */
 export const activityMinutes = (item: BotActivityItem): number | null =>

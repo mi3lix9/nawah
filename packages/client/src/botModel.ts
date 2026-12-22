@@ -119,7 +119,7 @@ export const gatePatch = (
 
 // ---- Settings per Group --------------------------------------------------------------------------------
 
-export type PlacePatch = Partial<Pick<BotGroupPlace, "mode" | "memberMode" | "limitMode">>
+export type PlacePatch = Partial<Omit<BotGroupPlace, "botId" | "groupId" | "groupName">>
 
 /** The Bot's settings in each Group it is in; undefined until `loadPlaces`. */
 export const placesOf = (store: Store, botId: string): ReadonlyArray<BotGroupPlace> | undefined =>

@@ -103,6 +103,7 @@ import { FakeChannels } from "./channels.ts"
 import { FakeFolders } from "./folders.ts"
 import { FakeStatusRules } from "./statusRules.ts"
 import { FakeAgents } from "./agents.ts"
+import { FakeBotKinds } from "./botKinds.ts"
 import { FakeRoleBook } from "./roleBook.ts"
 import type { BotPatch, PlacePatch } from "../botModel.ts"
 import { FakeStories, refOf } from "./stories.ts"
@@ -126,7 +127,18 @@ const BOT_ACCESS_DEFAULTS = {
   runsOn: "owner",
   ownFolder: false,
   gatesFollowMode: true,
+  kind: "everywhere",
+  homeGroupId: null,
 } as const
+
+const NO_PLACE: Required<PlacePatch> = {
+  mode: null,
+  memberMode: null,
+  limitMode: null,
+  replyIn: null,
+  useAccess: null,
+  instructions: "",
+}
 
 export class FakeError extends Error {
   constructor(
@@ -233,6 +245,8 @@ export class FakeDb {
   readonly folders: FakeFolders = new FakeFolders(this)
   /** Proactive Bots: automations, runs, team runs, Connections, outside people (fake/agents.ts). */
   readonly agents: FakeAgents = new FakeAgents(this)
+  /** Where Bots can be used (fake/botKinds.ts). */
+  readonly kinds: FakeBotKinds = new FakeBotKinds(this)
   /** My status rules and places; they set my own status (fake/statusRules.ts). */
   readonly statusRules: FakeStatusRules = new FakeStatusRules(this)
   /** Channels, their Group links and my Feed prefs. */
@@ -2113,9 +2127,20 @@ export class FakeDb {
   openBotChat(botId: string) {
     const bot = this.bots.get(botId)
     if (!bot) throw new FakeError("NotFound", "bot")
+    if (bot.kind === "group") throw new FakeError("Forbidden", "This Bot answers only in its Group: it has no Bot Chat")
     if (bot.ownerId !== this.meId && bot.chatAccess === "owner")
       throw new FakeError("Forbidden", "Only the owner can chat with this Bot")
-    for (const c of this.conversations.values()) if (c.kind === "bot-chat" && c.botId === botId) return c
+    for (const c of this.conversations.values())
+      if (c.kind === "bot-chat" && c.botId === botId) {
+        // Closed while it was a Group's: it opens again with its messages, all read.
+        const parts = this.participants.get(c.id)!
+        if (!parts.has(this.meId)) {
+          const last = this.messages.get(c.id)?.at(-1)?.seq ?? 0
+          parts.set(this.meId, last).set(botId, last)
+          this.emitHomeFor(c.id)
+        }
+        return c
+      }
     const c = this.addConversation("bot-chat", { botId })
     this.participants.get(c.id)!.set(this.meId, 0).set(botId, 0)
     this.emitHomeFor(c.id)
@@ -2177,6 +2202,12 @@ export class FakeDb {
     if (bot.ownerId !== this.meId) throw new FakeError("Forbidden", "Only the owner can add this Bot")
     const existing = this.members.find((m) => m.groupId === groupId && m.memberId === botId)
     if (existing) return existing
+    this.kinds.requireEverywhere(bot, "Group")
+    return this.joinGroup(groupId, botId)
+  }
+
+  /** The Bot joins; the caller checked it may. */
+  joinGroup(groupId: string, botId: string): GroupMember {
     const member: GroupMember = {
       groupId: id(groupId),
       memberId: id(botId),
@@ -2215,6 +2246,9 @@ export class FakeDb {
     for (const r of this.rooms.values())
       if (r.groupId === groupId) this.participants.get(r.conversationId)!.delete(memberId)
     this.emit({ _tag: "MemberChanged", member: { ...target, role: "member", joinedAt: this.now() }, removed: true })
+    const place = this.places.get(`${memberId} ${groupId}`)
+    if (place) this.places.set(`${memberId} ${groupId}`, { ...NO_PLACE, limitMode: place.limitMode })
+    this.kinds.sendHome(groupId, memberId)
   }
 
   leave(groupId: string) {
@@ -2224,6 +2258,7 @@ export class FakeDb {
     for (const r of this.rooms.values())
       if (r.groupId === groupId) this.participants.get(r.conversationId)!.delete(this.meId)
     this.emit({ _tag: "HomeRowRemoved", conversationId: null, groupId: id(groupId) })
+    this.kinds.sendHome(groupId, this.meId)
   }
 
   createLink() {
@@ -2296,7 +2331,10 @@ export class FakeDb {
     instructions?: string | undefined
     runtimeMode: RuntimeMode
     model: ModelSelection | null
+    kind?: Bot["kind"] | undefined
+    homeGroupId?: string | null | undefined
   }) {
+    const kind = this.kinds.forNew(input)
     const projectName = this.projectName(input.connectorId, input.t3ProjectId)
     if (this.memberByHandle(input.handle)) throw new FakeError("Conflict", `@${input.handle} is taken`)
     const connector = this.connectors.find((c) => c.id === input.connectorId)!
@@ -2314,6 +2352,7 @@ export class FakeDb {
       chatMode: input.chatMode ?? "threads",
       guestAccess: input.guestAccess ?? "off",
       ...BOT_ACCESS_DEFAULTS,
+      ...kind,
       ownFolder: projectName === null,
       soul: input.soul ?? "",
       instructions: input.instructions ?? "",
@@ -2324,7 +2363,9 @@ export class FakeDb {
       createdAt: this.now(),
     }
     this.botStatus.set(bot.id, { botId: bot.id, state: connector.online ? "idle" : "off", detail: null })
-    return this.saveBot(bot)
+    this.saveBot(bot)
+    if (kind.homeGroupId !== null) this.joinGroup(kind.homeGroupId, bot.id)
+    return bot
   }
 
   /** Stores the Bot and tells every open client, like the server's `BotService.announce`. */
@@ -2338,6 +2379,7 @@ export class FakeDb {
   updateBot(botId: string, patch: { readonly [K in keyof BotPatch]?: BotPatch[K] | undefined }) {
     const bot = this.ownBot(botId)
     const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as BotPatch
+    this.kinds.requireOpen(bot.kind, given)
     const next = { ...bot, ...given }
     // Like the server: the version rises when the soul or the instructions change.
     const edited = next.soul !== bot.soul || next.instructions !== bot.instructions
@@ -2363,6 +2405,10 @@ export class FakeDb {
   /** `botId groupId` → the Bot's settings there. */
   private readonly places = new Map<string, Required<PlacePatch>>()
 
+  placeOf(botId: string, groupId: string): Required<PlacePatch> {
+    return this.places.get(`${botId} ${groupId}`) ?? NO_PLACE
+  }
+
   placesOf(botId: string): Array<BotGroupPlace> {
     const bot = this.bots.get(botId)
     if (!bot) throw new FakeError("NotFound", "bot")
@@ -2372,7 +2418,9 @@ export class FakeDb {
         botId: bot.id,
         groupId: m.groupId,
         groupName: this.groups.get(m.groupId)!.name,
-        ...(this.places.get(`${botId} ${m.groupId}`) ?? { mode: null, memberMode: null, limitMode: null }),
+        ...this.placeOf(botId, m.groupId),
+        // Only its owner reads what they told it.
+        ...(bot.ownerId === this.meId ? {} : { instructions: "" }),
       }))
     const mine = bot.ownerId === this.meId ? all : all.filter((p) => this.managesBots(p.groupId))
     if (bot.ownerId !== this.meId && mine.length === 0) throw new FakeError("Forbidden", "This Bot isn't yours")
@@ -2386,12 +2434,12 @@ export class FakeDb {
   setPlace(botId: string, groupId: string, patch: PlacePatch): BotGroupPlace {
     const place = this.placesOf(botId).find((p) => p.groupId === groupId)
     if (!place) throw new FakeError("Invalid", "This Bot isn't in the Group")
-    if ((patch.mode !== undefined || patch.memberMode !== undefined) && this.bots.get(botId)!.ownerId !== this.meId)
-      throw new FakeError("Forbidden", "Only the Bot's owner can set its permissions")
+    const { limitMode: _, ...owners } = patch
+    if (Object.values(owners).some((v) => v !== undefined) && this.bots.get(botId)!.ownerId !== this.meId)
+      throw new FakeError("Forbidden", "Only the Bot's owner can change this")
     if (patch.limitMode !== undefined && !this.managesBots(groupId))
       throw new FakeError("Forbidden", "You need the ManageBots permission to do this")
-    const { mode, memberMode, limitMode } = { ...place, ...patch }
-    this.places.set(`${botId} ${groupId}`, { mode, memberMode, limitMode })
+    this.places.set(`${botId} ${groupId}`, { ...this.placeOf(botId, groupId), ...patch })
     return { ...place, ...patch }
   }
 
@@ -2519,7 +2567,7 @@ export class FakeDb {
     const mine = groupsOf(this.meId)
     const q = query.toLowerCase()
     return [...this.bots.values()]
-      .filter((b) => !parts.has(b.id) && b.guestAccess !== "off")
+      .filter((b) => !parts.has(b.id) && b.kind === "everywhere" && b.guestAccess !== "off")
       .filter((b) => b.guestAccess === "everyone" || [...groupsOf(b.ownerId)].some((g) => mine.has(g)))
       .filter((b) => b.handle.startsWith(q) || b.displayName.toLowerCase().startsWith(q))
       .slice(0, limit)
