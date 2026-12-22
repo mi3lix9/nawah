@@ -29,7 +29,7 @@ import { GroupPermissions } from "../src/permissions/GroupPermissions.ts"
 import { Remote, RemoteError } from "../src/media/Remote.ts"
 
 /** A fresh database in the shared container, so test files never see each other's rows or cluster state. */
-const freshDatabaseUrl = Effect.gen(function* () {
+export const freshDatabaseUrl = Effect.gen(function* () {
   const uri = new URL(inject("pgUri"))
   const name = `t_${Math.random().toString(36).slice(2, 10)}`
   const admin = yield* SqlClient.SqlClient
@@ -47,10 +47,12 @@ export const makeTestApp = (
     readonly botGates?: Layer.Layer<BotGates>
     readonly resendApiKey?: string | null
     readonly inbound?: Partial<Inbound>
+    /** An existing database: a second app on it is the server after a restart. */
+    readonly url?: string
   } = {},
 ) =>
   Layer.unwrap(
-    Effect.map(freshDatabaseUrl, (url) =>
+    Effect.map(extra.url ? Effect.succeed(extra.url) : freshDatabaseUrl, (url) =>
       makeAppLayer(dbLayer(url), {
         photos,
         // Nothing reaches the real internet unless a test says so.

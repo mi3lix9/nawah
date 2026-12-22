@@ -99,6 +99,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     automationRunId: string | null
     triggerMessageAuthorId: string | null
     wakeKind: string | null
+    followsConnection: boolean
   }>`
     WITH known AS (
       SELECT t.bot_id, t.conversation_id, t.thread_root_id
@@ -109,6 +110,13 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
            t.trigger_message_id, COALESCE(t.asker_id, m.author_id) AS trigger_author_id, t.state,
            t.id AS turn_id, t.level, t.team_run_id, t.automation_run_id, m.author_id AS trigger_message_author_id,
            au.when_json ->> '_tag' AS wake_kind,
+           -- A follow-up of a connection's run (or of one whose automation is gone) has no run of its own.
+           t.automation_run_id IS NULL AND t.level <> 'owner' AND t.asker_id = b.owner_id AND EXISTS (
+             SELECT 1 FROM bot_turns o LEFT JOIN automation_runs oar ON oar.id = o.automation_run_id
+               LEFT JOIN automations oau ON oau.id = oar.automation_id
+             WHERE o.bot_id = t.bot_id AND o.conversation_id = t.conversation_id AND o.thread_root_id = t.thread_root_id
+               AND o.automation_run_id IS NOT NULL
+               AND COALESCE(oau.when_json ->> '_tag', 'connection') = 'connection') AS follows_connection,
            CASE WHEN t.level = 'owner' THEN NULL ELSE b.level_caps -> t.level -> 'tools' END AS tool_groups
     FROM known k
     JOIN bot_turns t ON t.bot_id = k.bot_id AND t.conversation_id = k.conversation_id
@@ -135,9 +143,9 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     triggerMessageId: row.triggerMessageId as MessageId,
     inFlight: IN_FLIGHT.includes(row.state),
     // An automation runs at its owner's level when the owner set up all it says (a schedule, a check-in); a wake whose
-    // payload someone else wrote (an event, a webhook, a connection) is queued at level `user` and scoped like one.
-    ownerAsked: row.automationRunId !== null ? row.level === "owner" : row.triggerAuthorId === row.ownerId,
-
+    // payload someone else wrote (an event, a webhook, a connection) is queued at level `user` and scoped like one, and
+    // so are its follow-ups and the steps it hands on.
+    ownerAsked: row.level === "owner" && (row.automationRunId !== null || row.triggerAuthorId === row.ownerId),
     askerId: row.automationRunId !== null ? row.ownerId : row.triggerAuthorId,
     toolGroups: row.toolGroups,
     turnId: row.turnId as TurnId,
@@ -147,7 +155,8 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     outside:
       isOutsideMember(row.triggerAuthorId ?? "") ||
       isOutsideMember(row.triggerMessageAuthorId ?? "") ||
-      row.wakeKind === "connection",
+      row.wakeKind === "connection" ||
+      row.followsConnection,
   } satisfies BotThread
 })
 
