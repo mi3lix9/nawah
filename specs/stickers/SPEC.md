@@ -34,3 +34,15 @@ Contract: `packages/contracts/src/sticker.ts`, the `stickers.*` RPCs, `Message.s
 - Long-press (or right-click) for skin tone; the tone chosen is remembered per emoji.
 - Search by name/keywords across all emoji.
 - Tabs: Emoji | Stickers. The same panel serves "More reactions" (Stickers tab then reacts with a sticker).
+
+## Keeping apps in step
+
+- `stickers.changes` is a stream of its own that says only "changed"; the app then asks `stickers.library`, one request at a time. Clients from before stickers never ask for the stream, so they never get something they can't read.
+- Whoever made a change hears at once. Others who have the pack hear when it has been quiet for 2 s (10 s at most), once for a whole upload.
+- An edit from a client that doesn't send `stickers` keeps the ones whose emoji is surely still in the text.
+
+## Known limits
+
+- On clients from before stickers, a sticker reaction shows as a second chip with the same emoji, and tapping it toggles the plain emoji.
+- Video and Lottie stickers show their emoji on Android and iOS.
+- GIFs can't be cropped or trimmed.
