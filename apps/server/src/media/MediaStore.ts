@@ -1,4 +1,5 @@
 import { Context, Effect, Layer } from "effect"
+import { rm } from "node:fs/promises"
 import { join } from "node:path"
 import type { S3Options } from "../groups/PhotoStore.ts"
 
@@ -17,6 +18,8 @@ export class MediaStore extends Context.Service<
   {
     put(key: string, bytes: Uint8Array): Effect.Effect<void>
     open(key: string): Effect.Effect<StoredFile | null>
+    /** A file that isn't there counts as deleted. */
+    delete(key: string): Effect.Effect<void>
   }
 >()("@nawah/server/media/MediaStore") {
   static readonly layerMemory = Layer.sync(MediaStore, () => {
@@ -30,6 +33,7 @@ export class MediaStore extends Context.Service<
             ? { size: bytes.length, slice: (a, b) => new Blob([bytes as Uint8Array<ArrayBuffer>]).slice(a, b) }
             : null
         }),
+      delete: (key) => Effect.sync(() => void files.delete(key)),
     })
   })
 
@@ -44,6 +48,7 @@ export class MediaStore extends Context.Service<
             const file = Bun.file(join(dir, key))
             return (await file.exists()) ? { size: file.size, slice: (a: number, b: number) => file.slice(a, b) } : null
           }),
+        delete: (key) => Effect.promise(() => rm(join(dir, key), { force: true })),
       }),
     )
 
@@ -58,6 +63,7 @@ export class MediaStore extends Context.Service<
             if (!(await file.exists())) return null
             return { size: (await file.stat()).size, slice: (a: number, b: number) => file.slice(a, b) }
           }),
+        delete: (key) => Effect.promise(() => s3.delete(`media/${key}`)),
       })
     })
 }

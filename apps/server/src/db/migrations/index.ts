@@ -42,6 +42,7 @@ import { pageImages } from "./0041_page_images.ts"
 import { savedPosts } from "./0042_saved_posts.ts"
 import { serverState } from "./0043_server_state.ts"
 import { emailCodes } from "./0044_email_codes.ts"
+import { messageAge } from "./0045_message_age.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -88,4 +89,5 @@ export const migrations = {
   "0042_saved_posts": savedPosts,
   "0043_server_state": serverState,
   "0044_email_codes": emailCodes,
+  "0045_message_age": messageAge,
 }
