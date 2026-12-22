@@ -34,6 +34,7 @@ import {
   describeFailure,
   emptyStore,
   expireTyping,
+  groupOfConversation,
   typingWhere,
   type LiveSignal,
   mergeMarks,
@@ -219,6 +220,13 @@ export const makeSession = (o: {
           update((s) => applyLive(s, event, { openConversationId }))
           if (event._tag === "GroupChanged" && state.store.groups[event.group.id]) refreshGroup(event.group.id)
           if (guestIn) void preload(guestIn).catch(() => {})
+          // Someone joined or left the Group of the room on screen: its member list again. Other rooms load theirs when opened.
+          if (
+            event._tag === "MemberChanged" &&
+            openConversationId !== null &&
+            groupOfConversation(state.store, openConversationId)?.view.group.id === event.member.groupId
+          )
+            void preload(openConversationId).catch(() => {})
           if (event._tag === "InboxCreated" && event.item.kind === "bot-request") void loadRequests()
           // A message's shared pin changed (pinned, unpinned, deleted): the flow's pins are fetched again.
           if (event._tag === "MessageUpserted" && pinsOutOfSync(state.store, event.message))

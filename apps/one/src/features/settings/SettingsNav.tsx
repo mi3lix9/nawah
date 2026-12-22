@@ -48,9 +48,15 @@ const SECTIONS: ReadonlyArray<
   ["mySettings.account", [["security", "privacy.title", "shield", "#64748b"]]],
 ]
 
-/** The page exists on this server: its owner didn't turn off what it is about. */
+/** The page exists on this server: its owner didn't turn off what it is about, and a workspace's one list has no folders. */
 export const pageShown = (page: SettingsPage, { rules }: ServerInfo) =>
-  page === "stories" ? rules.stories : page === "feed" ? rules.channels : true
+  page === "stories"
+    ? rules.stories
+    : page === "feed"
+      ? rules.channels
+      : page === "folders"
+        ? rules.mode !== "workspace"
+        : true
 
 export const titleOf = (page: SettingsPage) => {
   const key = privacyKeyOf(page)
