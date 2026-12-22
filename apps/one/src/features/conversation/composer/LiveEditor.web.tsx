@@ -42,9 +42,9 @@ const writeSel = (root: HTMLElement, sel: Sel) => {
 }
 
 /** Redraws the text as styled spans. textContent only: never HTML. */
-const paint = (root: HTMLElement, text: string) => {
+const paint = (root: HTMLElement, text: string, stickersIn: EditorProps["stickersIn"]) => {
   const frag = document.createDocumentFragment()
-  for (const r of runs(text, highlightMarkdown(text))) {
+  for (const r of runs(text, [...highlightMarkdown(text), ...stickersIn(text)])) {
     if (r.kinds.length === 0) frag.append(r.text)
     else {
       const span = document.createElement("span")
@@ -114,7 +114,7 @@ export function LiveEditor(p: EditorProps) {
       props.current.onSelect(sel.start, sel.end, r.left + r.width / 2 - box.left, r.top - box.top)
     }
     const show = (snap: Snap) => {
-      paint(node, snap.text)
+      paint(node, snap.text, props.current.stickersIn)
       writeSel(node, snap)
       s.echoes.push(snap.text)
       s.prev = snap
@@ -188,7 +188,7 @@ export function LiveEditor(p: EditorProps) {
       settle(paste(now(), "\n"), true)
     }
 
-    paint(node, init.text)
+    paint(node, init.text, init.stickersIn)
     node.addEventListener("input", onInput)
     node.addEventListener("compositionstart", onCompositionStart)
     node.addEventListener("compositionend", onCompositionEnd)
@@ -239,7 +239,7 @@ export function LiveEditor(p: EditorProps) {
       node.blur()
       s.resetting = s.composing = false
     }
-    paint(node, p.text)
+    paint(node, p.text, p.stickersIn)
     node.focus()
     writeSel(node, sel)
   }, [p.draftKey, p.text, p.sel])

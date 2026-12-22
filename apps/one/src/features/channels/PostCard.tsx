@@ -3,6 +3,7 @@
 // a channel and a Group; `FeedCard` is a run of one channel's posts in the Feed.
 import {
   amChannelAdmin,
+  bigStickerOf,
   channelRowById,
   directory,
   isChannelAuthored,
@@ -30,6 +31,7 @@ import { type MessageActions, useMessageActions } from "../conversation/message/
 import { MessageContent } from "../conversation/message/Content.tsx"
 import { Markdown, mentionedHandles } from "../conversation/message/Markdown.tsx"
 import { LinkCard } from "../conversation/message/LinkCard.tsx"
+import { BigSticker } from "../stickers/Sticker.tsx"
 import { MessageMenu } from "../conversation/message/MessageMenu.tsx"
 import { Reactions } from "../conversation/message/parts.tsx"
 import { ChannelAvatar } from "../shell/avatars.tsx"
@@ -76,20 +78,31 @@ const CommentsBar = ({ m, channel, open }: { m: Message; channel: Channel; open:
 }
 
 /** The post's text, media and link card, drawn as in a chat. */
-const PostBody = ({ m, act }: { m: Message; act: MessageActions }) =>
-  m.deletedAt !== null ? (
+const PostBody = ({ m, act }: { m: Message; act: MessageActions }) => {
+  const big = bigStickerOf(m)
+  return m.deletedAt !== null ? (
     <p className="text-sm text-[var(--muted)] italic">{t("message.deleted")}</p>
+  ) : big ? (
+    <span className="flex">
+      <BigSticker sticker={big} onOpen={() => act.openSticker(big)} />
+    </span>
   ) : (
     <>
       {m.content ? <MessageContent m={m} content={m.content} act={act} mine={false} /> : null}
       {m.body !== "" ? (
         <div dir="auto" className="flex min-w-0 flex-col gap-1.5 text-[15px] leading-6 max-md:text-[16.5px]">
-          <Markdown blocks={parseMarkdown(m.body, [])} mentioned={mentionedHandles(m.body, m.mentions)} />
+          <Markdown
+            blocks={parseMarkdown(m.body, [], m.stickers)}
+            mentioned={mentionedHandles(m.body, m.mentions)}
+            stickers={m.stickers}
+            onSticker={act.openSticker}
+          />
         </div>
       ) : null}
       {m.linkPreview && !m.content ? <LinkCard preview={m.linkPreview} mine={false} /> : null}
     </>
   )
+}
 
 /** ⋯ on a post: only admins of a channel with topics have more than the comments there. */
 const PostMenu = ({ m, channel, act }: { m: Message; channel: Channel; act: MessageActions }) => {

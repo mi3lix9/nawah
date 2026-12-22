@@ -1,8 +1,10 @@
 // Port of apps/web/src/features/conversation/markdown.ts: a body from `parseMarkdown` as elements, same classes.
 import type { Block, Inline } from "@nawah/client"
+import type { MessageSticker, Sticker } from "@nawah/contracts"
 import { Link } from "one"
 import type { ReactNode } from "react"
 import { cn } from "../../../ui/index.ts"
+import { InlineSticker } from "../../stickers/Sticker.tsx"
 import { MentionButton } from "./MentionButton.tsx"
 
 /**
@@ -12,7 +14,13 @@ import { MentionButton } from "./MentionButton.tsx"
 export type Mentioned = ReadonlyMap<string, string | null | { readonly room: string; readonly href: string }>
 
 /** What the body's links do: mentions open what they name, a `#tag` searches the chat for it. */
-type Ctx = { readonly mentioned: Mentioned; readonly onHashtag?: ((tag: string) => void) | undefined }
+type Ctx = {
+  readonly mentioned: Mentioned
+  readonly onHashtag?: ((tag: string) => void) | undefined
+  /** The spans `parseMarkdown` was given; a tap on one opens its pack. */
+  readonly stickers?: ReadonlyArray<MessageSticker> | undefined
+  readonly onSticker?: ((sticker: Sticker) => void) | undefined
+}
 
 /** Handles the server resolved as mentions: `@handle` at each span of the body, to the member it names. */
 export const mentionedHandles = (
@@ -98,6 +106,14 @@ const inlines = (list: ReadonlyArray<Inline>, ctx: Ctx): ReactNode =>
         ) : (
           `#${n.tag}`
         )
+      case "sticker": {
+        const at = ctx.stickers?.[n.index]
+        return at ? (
+          <InlineSticker key={i} sticker={at.sticker} onOpen={ctx.onSticker && (() => ctx.onSticker!(at.sticker))} />
+        ) : (
+          n.text
+        )
+      }
       case "br":
         return <br key={i} />
     }
@@ -218,8 +234,12 @@ export const Markdown = ({
   blocks,
   mentioned,
   onHashtag,
+  stickers,
+  onSticker,
 }: {
   blocks: ReadonlyArray<Block>
   mentioned: Mentioned
   onHashtag?: (tag: string) => void
-}) => <>{blocks.map((b, i) => block(b, i, { mentioned, onHashtag }))}</>
+  stickers?: ReadonlyArray<MessageSticker>
+  onSticker?: (sticker: Sticker) => void
+}) => <>{blocks.map((b, i) => block(b, i, { mentioned, onHashtag, stickers, onSticker }))}</>

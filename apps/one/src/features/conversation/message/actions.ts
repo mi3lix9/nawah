@@ -1,6 +1,14 @@
 // A message's actions, as apps/web/src/app/App.ts + commands.ts run them (React, Edit, Delete, Copy, Decide, …).
-import { type Approval, type Message } from "@nawah/contracts"
-import { applyLive, overLimit, pushRecent } from "@nawah/client"
+import { type Approval, type Message, type Sticker } from "@nawah/contracts"
+import {
+  applyLive,
+  draftOfMessage,
+  overLimit,
+  pushRecent,
+  resolveStickers,
+  spansOf,
+  stickerLibrary,
+} from "@nawah/client"
 import { One } from "one"
 import { openThread } from "../../../app/nav.ts"
 import { getUi, openSheet, setUi } from "../../../app/ui.ts"
@@ -8,6 +16,7 @@ import { t } from "../../../i18n.ts"
 import { useSession } from "../../../session/provider.tsx"
 import { useToast } from "../../../ui/index.ts"
 import { replyTo } from "../composer/send.ts"
+import { usedSticker } from "../../stickers/actions.ts"
 import { showMessage } from "./dom.ts"
 
 export type Pane = "main" | "thread"
@@ -15,6 +24,12 @@ export type Pane = "main" | "thread"
 /** The composer a reply to `m` goes in: its thread's when shown in a thread pane, else the main one. */
 export const replyKey = (m: Message, inThread: boolean) =>
   inThread ? `t:${m.threadRootId ?? m.id}` : (m.conversationId as string)
+
+/** My message as the edit form starts: its stickers as `:name:`, which stay the same stickers on Save. */
+export const editingOf = (m: Message) => {
+  const { text, picks } = draftOfMessage(m)
+  return { messageId: m.id as string, body: text, picks }
+}
 
 export const useMessageActions = () => {
   const session = useSession()
@@ -32,6 +47,15 @@ export const useMessageActions = () => {
       if (picked) setUi((u) => ({ recentEmoji: pushRecent(u.recentEmoji, emoji) }))
       session.call("messages.react", { messageId: messageId as never, emoji, on }).then(upsert, fail)
     },
+    /** A sticker reaction: a kind of its own, with the sticker's emoji for older apps. `picked`: from the panel. */
+    reactSticker: (messageId: string, sticker: Sticker, on: boolean, picked = false) => {
+      if (picked) usedSticker(sticker.id)
+      session
+        .call("messages.react", { messageId: messageId as never, emoji: sticker.tags[0]!, on, stickerId: sticker.id })
+        .then(upsert, fail)
+    },
+    /** The pack a sticker is from, in its sheet. */
+    openSticker: (sticker: Sticker) => openSheet({ _tag: "StickerPack", packId: sticker.packId, sticker }),
     reply: (m: Message, inThread: boolean) => replyTo(replyKey(m, inThread), m.id),
     openThread: (rootId: string) => openThread(rootId),
     copy: (text: string) =>
@@ -57,17 +81,25 @@ export const useMessageActions = () => {
             }
           : {},
       ),
-    edit: (m: Message) => setUi({ editing: { messageId: m.id, body: m.body } }),
+    edit: (m: Message) => setUi({ editing: editingOf(m) }),
     changeEdit: (body: string) => setUi((u) => ({ editing: u.editing ? { ...u.editing, body } : null })),
     cancelEdit: () => setUi({ editing: null }),
     saveEdit: () => {
       const e = getUi().editing
-      if (!e || e.body.trim() === "" || overLimit(e.body)) return
+      if (!e) return
+      const { body, stickers } = resolveStickers(e.body, e.picks, stickerLibrary(session.getState().store))
+      if (body === "" || overLimit(body)) return
       setUi({ editing: null })
-      session.call("messages.edit", { messageId: e.messageId as never, body: e.body.trim() }).then(upsert, (err) => {
-        setUi({ editing: e })
-        fail(err)
-      })
+      session
+        .call("messages.edit", {
+          messageId: e.messageId as never,
+          body,
+          ...(stickers.length > 0 ? { stickers: spansOf(stickers) } : {}),
+        })
+        .then(upsert, (err) => {
+          setUi({ editing: e })
+          fail(err)
+        })
     },
     /** Telegram's "Remove preview" on my own message: gone for everyone. */
     removeLinkPreview: (messageId: string) =>

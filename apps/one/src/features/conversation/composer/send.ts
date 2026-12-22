@@ -1,11 +1,24 @@
 // Port of the draft/send logic in apps/web/src/features/conversation/update.ts and the Send, SendTyping and
 // SearchGuests commands (apps/web/src/app/commands.ts): optimistic pending rows, idempotent retries (same clientId),
 // typing with a cool-down per place, replies, and the thread a send opens.
-import { applyLive, mentionsBot, overLimit, sameId, type Store, uploadMetaOf } from "@nawah/client"
-import { firstLink, type LinkChoice, type MediaId, type Message, type NewContent } from "@nawah/contracts"
+import {
+  applyLive,
+  bigSticker,
+  mentionsBot,
+  overLimit,
+  resolveStickers,
+  sameId,
+  spansOf,
+  type StickerBody,
+  stickerLibrary,
+  type Store,
+  uploadMetaOf,
+} from "@nawah/client"
+import { firstLink, type LinkChoice, type MediaId, type Message, type NewContent, type Sticker } from "@nawah/contracts"
 import { openThread } from "../../../app/nav.ts"
 import { getUi, type Pending, setUi } from "../../../app/ui.ts"
 import type { Session } from "../../../session/session.ts"
+import { usedSticker } from "../../stickers/actions.ts"
 import { mixesKinds, type Picked, typedBlob } from "../attach/picked.ts"
 
 export const threadKey = (rootId: string) => `t:${rootId}`
@@ -116,6 +129,7 @@ const post = (session: Session, p: Pending, draftKey: string, toast: (text: stri
         ...(p.topicId ? { topicId: p.topicId } : {}),
         ...(p.linkPreview !== undefined ? { linkPreview: p.linkPreview } : {}),
         ...(p.visibility ? { visibility: p.visibility } : {}),
+        ...(p.stickers?.length ? { stickers: spansOf(p.stickers) } : {}),
       }),
     )
     .then(
@@ -160,16 +174,39 @@ export const draftLink = (body: string, dismissed: ReadonlyArray<string> | undef
 export const dismissLink = (key: string, url: string) =>
   setUi((u) => ({ linkDismissed: { ...u.linkDismissed, [key]: [...(u.linkDismissed[key] ?? []), url] } }))
 
+/** The draft under `key` as it is sent: its `:name:`s become emoji with stickers over them. */
+export const resolveDraft = (store: Store, key: string, draft: string): StickerBody =>
+  resolveStickers(draft, getUi().stickerPicks[key] ?? {}, stickerLibrary(store))
+
 /** Turns the draft under `key` into a pending message and sends it; false when there is nothing to send. */
 export const submitDraft = (session: Session, key: string, toast: (text: string) => void) => {
+  const store = session.getState().store
+  const what = resolveDraft(store, key, getUi().drafts[key] ?? "")
+  if (!sendBody(session, key, what, toast)) return false
+  what.stickers.forEach((s) => usedSticker(s.sticker.id))
+  const { [key]: _, ...stickerPicks } = getUi().stickerPicks
+  const { [key]: _gone, ...linkDismissed } = getUi().linkDismissed
+  setUi((u) => ({ drafts: { ...u.drafts, [key]: "" }, stickerPicks, linkDismissed, fullEditor: null }))
+  return true
+}
+
+/** Sends one sticker big from the composer under `key`; its draft stays. */
+export const sendSticker = (session: Session, key: string, sticker: Sticker, toast: (text: string) => void) => {
+  usedSticker(sticker.id)
+  return sendBody(session, key, bigSticker(sticker), toast)
+}
+
+/** A text message from the composer under `key`, with the reply, topic and note it was set to. */
+const sendBody = (session: Session, key: string, what: StickerBody, toast: (text: string) => void) => {
   const ui = getUi()
   const target = draftTarget(session.getState().store, key)
-  const body = (ui.drafts[key] ?? "").trim()
+  const { body, stickers } = what
   if (!target || body === "" || overLimit(body)) return false
   const p: Pending = {
     clientId: `${sessionId}-${nextClient++}`,
     conversationId: target.conversationId,
     body,
+    stickers,
     threadRootId: target.threadRootId,
     alsoSentToRoom: target.threadRootId !== null && ui.alsoSendToRoom,
     replyToId: ui.replyingTo[key] ?? null,
@@ -179,13 +216,9 @@ export const submitDraft = (session: Session, key: string, toast: (text: string)
     ...(ui.internalNote[key] ? { visibility: "internal" as const } : {}),
   }
   const { [key]: _, ...replyingTo } = ui.replyingTo
-  const { [key]: _gone, ...linkDismissed } = ui.linkDismissed
   setUi((u) => ({
     replyingTo,
-    linkDismissed,
-    drafts: { ...u.drafts, [key]: "" },
     alsoSendToRoom: false,
-    fullEditor: null,
     pending: { ...u.pending, [p.clientId]: p },
   }))
   void post(session, p, key, toast)
@@ -205,11 +238,13 @@ export const sendContent = (
 ) => {
   const ui = getUi()
   const target = draftTarget(session.getState().store, key)
-  if (!target || overLimit(caption)) return false
+  const said = resolveDraft(session.getState().store, key, caption)
+  if (!target || overLimit(said.body)) return false
   const p: Pending = {
     clientId: `${sessionId}-${nextClient++}`,
     conversationId: target.conversationId,
-    body: caption.trim(),
+    body: said.body,
+    stickers: said.stickers,
     threadRootId: target.threadRootId,
     alsoSentToRoom: false,
     replyToId: ui.replyingTo[key] ?? null,

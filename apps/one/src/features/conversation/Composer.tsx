@@ -6,6 +6,7 @@ import { VisibilityStrip } from "../agents/VisibilityStrip.tsx"
 import {
   applyFormat,
   channelOfConversation,
+  emojiSuggestions,
   contactIds,
   applyMention,
   applySkill,
@@ -31,9 +32,15 @@ import {
   type Who,
   whoOf,
   lastEditable,
+  pickName,
+  resolveStickers,
+  stickerCandidates,
+  stickerLibrary,
+  stickerQuery,
+  stickerTokens,
   roomOfConversation,
 } from "@nawah/client"
-import { type BotSkill, type BotWithStatus, findMentionTokens, type LinkPreview } from "@nawah/contracts"
+import { type BotSkill, type BotWithStatus, findMentionTokens, type LinkPreview, type Sticker } from "@nawah/contracts"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { getUi, setDraft, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -41,7 +48,9 @@ import { useSession, useSessionState } from "../../session/provider.tsx"
 import { BotBadge, cn, Icon, IconButton, type IconName, Tooltip, useToast } from "../../ui/index.ts"
 import { GlassFill } from "../../ui/GlassFill"
 import { WhoAvatar } from "../shell/avatars.tsx"
-import { EmojiPicker } from "./composer/EmojiPicker.tsx"
+import { EmojiPanel } from "../stickers/EmojiPanel.tsx"
+import { StickerButton, StickerPicture } from "../stickers/Sticker.tsx"
+import { editingOf } from "./message/actions.ts"
 import type { Sel } from "./composer/editing.ts"
 import { LiveEditor } from "./composer/LiveEditor"
 import { Attach } from "./attach/Attach.tsx"
@@ -55,6 +64,7 @@ import {
   draftTarget,
   mountedComposers,
   sendContent,
+  sendSticker,
   sendTyping,
   setReplyTo,
   submitDraft,
@@ -102,6 +112,8 @@ const roomOf = (store: Store, conversationId: string) => {
   }
   return undefined
 }
+
+const NO_PICKS = {}
 
 /** Members of the conversation, as mention rows. */
 const mentionMembers = (store: Store, dir: ReadonlyMap<string, Who>, conversationId: string) => {
@@ -412,6 +424,8 @@ export const Composer = (p: ComposerProps) => {
   const draft = useUi((u) => u.drafts[draftKey] ?? "")
   const full = useUi((u) => u.fullEditor === draftKey)
   const recent = useUi((u) => u.recentEmoji)
+  const picks = useUi((u) => u.stickerPicks[draftKey]) ?? NO_PICKS
+  const suggest = useUi((u) => u.suggestStickers)
   const focus = useUi((u) => (u.composerFocus?.key === draftKey ? u.composerFocus.n : 0))
   // The selection: reported by the editor, or set by a format / emoji for the editor to put back. An edit drops it.
   // Kept in a ref too: the draft's store update can render before this state lands, and must carry the caret.
@@ -455,7 +469,14 @@ export const Composer = (p: ComposerProps) => {
     useSkills(target && sq ? skillBots(store, dir, target.conversationId, draft) : [], sq !== null),
     sq?.query ?? "",
   )
-  const total = groupCands.length + roomCands.length + candidates.length + skills.length
+  // `:na`: my stickers by name. An emoji at the end: the stickers tagged with it, in a strip over the composer.
+  const lib = stickerLibrary(store)
+  const stq = q || sq ? null : stickerQuery(draft)
+  const stickers = stq ? stickerCandidates(lib, stq.query) : []
+  const byEmoji = suggest && !stq && draft !== "" ? emojiSuggestions(draft, lib) : null
+  // What is sent, and so measured: the draft with its `:name:`s resolved.
+  const body = useMemo(() => resolveStickers(draft, picks, lib).body, [draft, picks, lib])
+  const total = groupCands.length + roomCands.length + candidates.length + skills.length + stickers.length
   const pickAt = (i: number) => {
     if (i < groupCands.length) return pickMention(groupCands[i]!.name)
     i -= groupCands.length
@@ -463,7 +484,9 @@ export const Composer = (p: ComposerProps) => {
     i -= roomCands.length
     if (i < candidates.length) return pickMention(candidates[i]!.handle)
     i -= candidates.length
-    if (sq && skills[i]) change(applySkill(draft, sq.start, skills[i]!.name))
+    if (sq && skills[i]) return change(applySkill(draft, sq.start, skills[i]!.name))
+    i -= skills.length
+    if (stq && stickers[i]) insertSticker(stickers[i]!, stq.start, " ")
   }
   const index = Math.min(mentionIndex, Math.max(0, total - 1))
   const listId = `mentions-${draftKey.replace(/[^a-z0-9]/gi, "")}`
@@ -497,6 +520,25 @@ export const Composer = (p: ComposerProps) => {
     const recentEmoji = pushRecent(recent, char)
     setUi({ recentEmoji })
   }
+  /** Puts a sticker's `:name:` in the draft: at the caret, or over what was typed from `start` on. */
+  const insertSticker = (sticker: Sticker, start: number | null = null, after = "") => {
+    const name = pickName(sticker, picks)
+    setUi((u) => ({ stickerPicks: { ...u.stickerPicks, [draftKey]: { ...picks, [name]: sticker } } }))
+    const at = start === null ? sel : { start, end: draft.length }
+    const r = insertAt(draft, at, `:${name}:${after}`)
+    change(r.text, { x: sel?.x ?? 0, y: sel?.y ?? 0, ...r.sel })
+  }
+  const sendBig = (sticker: Sticker) => {
+    if (sendSticker(session, draftKey, sticker, toast)) setEmojiOpen(false)
+  }
+  /** From the panel: big when there is nothing written, else into the text. */
+  const pickSticker = (sticker: Sticker) => (draft.trim() === "" ? sendBig(sticker) : insertSticker(sticker))
+  /** From the strip: big in place of a lone emoji, else in the emoji's place. */
+  const pickSuggested = (sticker: Sticker, start: number) => {
+    if (draft.slice(0, start).trim() !== "") return insertSticker(sticker, start, " ")
+    change("")
+    sendBig(sticker)
+  }
   const submit = () => {
     if (submitDraft(session, draftKey, toast)) pickSel(null)
   }
@@ -521,7 +563,7 @@ export const Composer = (p: ComposerProps) => {
       onClick={() => setEmojiOpen((o) => !o)}
     />
   )
-  const disabled = draft.trim() === "" || overLimit(draft)
+  const disabled = body === "" || overLimit(body)
   const send = (
     <Tooltip label={full ? t("sendCmdEnter") : t("sendEnter")}>
       <button
@@ -586,13 +628,16 @@ export const Composer = (p: ComposerProps) => {
         "md-editor min-w-0 flex-1 overflow-y-auto py-1.5 text-[15px] leading-6 break-words whitespace-pre-wrap max-md:text-[17px] max-md:leading-[26px] outline-none focus-visible:outline-none",
         full ? "min-h-[40vh] max-h-[65vh] px-1" : "max-h-48 min-h-9",
       )}
+      stickersIn={(text) =>
+        stickerTokens(text, picks, lib).map((x) => ({ from: x.start, to: x.end, kind: "sticker" as const }))
+      }
       onInput={(text) => change(text)}
       onSelect={(start, end, x, y) => pickSel({ start, end, x, y })}
       onFormat={format}
       onKey={(key) => {
         if (key === "ArrowUp" && total === 0 && draft === "" && target) {
           const last = lastEditable(store, target.conversationId, target.threadRootId)
-          if (last) setUi({ editing: { messageId: last.id, body: last.body } })
+          if (last) setUi({ editing: editingOf(last) })
           return
         }
         if (total === 0) return
@@ -684,16 +729,20 @@ export const Composer = (p: ComposerProps) => {
           role="dialog"
           aria-label={t("emoji")}
           className={cn(
-            "absolute start-0 z-30 flex h-80 w-[min(100%,360px)] flex-col overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] shadow-[var(--shadow)]",
+            "absolute start-0 z-30 flex h-96 w-[min(100%,360px)] flex-col overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] shadow-[var(--shadow)]",
             full ? "top-12" : "bottom-full mb-2",
           )}
         >
-          <EmojiPicker recent={recent} onPick={pickEmoji} />
+          <EmojiPanel
+            onEmoji={pickEmoji}
+            onSticker={pickSticker}
+            hold={{ big: sendBig, inText: (x) => insertSticker(x) }}
+          />
         </div>
       ) : null}
     </div>
   )
-  const tooLong = tooLongWords(draft)
+  const tooLong = tooLongWords(body)
   // Without the room's right to write here, a line in place of the composer (SPEC permissions §A).
   const rootReplies = p.threadRootId ? (findMessage(store, p.threadRootId)?.replyCount ?? 0) : 0
   const writeFlag = p.threadRootId ? (rootReplies > 0 ? "SendInThreads" : "CreateThreads") : "SendMessages"
@@ -723,7 +772,9 @@ export const Composer = (p: ComposerProps) => {
         <ul
           id={listId}
           role="listbox"
-          aria-label={t(skills.length > 0 ? "composer.skills" : "composer.mention")}
+          aria-label={t(
+            stickers.length > 0 ? "stickers.tab" : skills.length > 0 ? "composer.skills" : "composer.mention",
+          )}
           className="absolute inset-x-3 bottom-full z-40 mb-1 overflow-hidden rounded-lg border border-[var(--rule)] bg-[var(--bg)] py-1 shadow-[var(--shadow)]"
         >
           {groupCands.map((g, i) => (
@@ -848,7 +899,52 @@ export const Composer = (p: ComposerProps) => {
               </li>
             )
           })}
+          {stickers.map((x, j) => {
+            const i = j + groupCands.length + roomCands.length + candidates.length + skills.length
+            return (
+              <li key={x.id}>
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={i === index ? "true" : "false"}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 px-3 py-1.5 text-start text-sm",
+                    i === index ? "bg-[var(--selected)]" : "hover:bg-[var(--hover)]",
+                  )}
+                  onMouseDown={keepFocus}
+                  onClick={() => pickAt(i)}
+                >
+                  <StickerPicture sticker={x} size={30} />
+                  <span dir="ltr" className="min-w-0 truncate font-medium">
+                    :{x.name}:
+                  </span>
+                  <span className="ms-auto shrink-0">{x.tags.join(" ")}</span>
+                </button>
+              </li>
+            )
+          })}
         </ul>
+      ) : null}
+      {byEmoji && total === 0 && !emojiOpen && !full ? (
+        <div
+          role="group"
+          aria-label={t("stickers.suggested")}
+          data-sticker-suggestions=""
+          data-glass=""
+          className="glass enter-rise relative mb-2 flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-[20px] p-1.5 [scrollbar-width:none]"
+        >
+          <GlassFill radius={20} strong />
+          {byEmoji.stickers.map((x) => (
+            <StickerButton
+              key={x.id}
+              sticker={x}
+              size={52}
+              keepFocus
+              className="relative h-[60px] w-[60px] shrink-0"
+              onClick={() => pickSuggested(x, byEmoji.start)}
+            />
+          ))}
+        </div>
       ) : null}
       {full ? null : <Strips draftKey={draftKey} store={store} dir={dir} />}
       {tooLong ? (
