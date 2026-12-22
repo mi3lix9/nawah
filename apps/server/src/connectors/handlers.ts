@@ -3,6 +3,7 @@ import { Effect, Stream } from "effect"
 import { SqlClient } from "effect/sql"
 import { Bot } from "../bots/Bot.ts"
 import { dieCluster } from "../cluster.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { ConnectorRegistry, type ConnectorSession } from "./ConnectorRegistry.ts"
 import { ConnectorService } from "./ConnectorService.ts"
 import { CurrentConnector } from "./CurrentConnector.ts"
@@ -18,6 +19,7 @@ export const connectorHandlers = Effect.gen(function* () {
   const connectors = yield* ConnectorService
   const registry = yield* ConnectorRegistry
   const sql = yield* SqlClient.SqlClient
+  const workspace = yield* Workspace
   const botClient = yield* Bot.client
   let session: ConnectorSession | null = null
 
@@ -36,6 +38,11 @@ export const connectorHandlers = Effect.gen(function* () {
     "connector.hello": ({ machineName, t3Version, capabilities }) =>
       Effect.gen(function* () {
         if (current.revoked || (yield* connectors.isRevoked(current.connectorId))) return yield* new ConnectorRevoked()
+        // Its owner left the workspace since the upgrade: the socket closes, with no answer that would read as revoked.
+        if (!(yield* workspace.allowed(current.ownerId))) {
+          yield* registry.disconnect(current.connectorId)
+          return yield* Effect.never
+        }
         yield* connectors.hello(current.connectorId, machineName, t3Version, capabilities ?? [])
         session = yield* goOnline(current.connectorId)
         return { connectorId: current.connectorId }

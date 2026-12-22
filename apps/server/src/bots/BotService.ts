@@ -32,6 +32,7 @@ import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
 import { asMember, asPerson, dedupe, newId, now } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { loadBots } from "./rows.ts"
 
 export interface BotRow {
@@ -117,6 +118,7 @@ export class BotService extends Context.Service<
     BotService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const connectors = yield* ConnectorService
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
@@ -267,6 +269,7 @@ export class BotService extends Context.Service<
             LEFT JOIN rooms r ON r.conversation_id = c.id
             LEFT JOIN groups g ON g.id = c.group_id
           WHERE t.bot_id = ${botId} AND t.asker_id IS NOT NULL AND t.asker_id <> ${me}
+            AND ${workspace.groupShown(sql`c.group_id`)}
             AND (${before === null} OR t.started_at < ${before ?? 0})
           ORDER BY t.started_at DESC, t.id DESC LIMIT ${limit}`.pipe(Effect.orDie)
         return rows.map((r): BotActivityItem => ({

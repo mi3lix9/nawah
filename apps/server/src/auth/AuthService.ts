@@ -103,6 +103,8 @@ export class AuthService extends Context.Service<
     /** Signs out one of the person's own sessions and closes its socket; another person's id is NotFound. */
     revokeSession(personId: PersonId, sessionId: SessionId): Effect.Effect<void, NotFound>
     revokeOtherSessions(personId: PersonId, currentId: SessionId): Effect.Effect<void>
+    /** Signs the person out everywhere and closes their sockets: they are no longer in the workspace. */
+    endSessions(personId: PersonId): Effect.Effect<void>
     /** Invalid when `current` is wrong. Signs out every session but `currentId`. */
     changePassword(
       personId: PersonId,
@@ -249,15 +251,14 @@ export class AuthService extends Context.Service<
         function* (token: string) {
           const t = yield* now
           const [row] = yield* sql<{ personId: string; expiresAt: number }>`
-          SELECT person_id, expires_at FROM sessions WHERE token_hash = ${sha256(token)}`
+          SELECT person_id, expires_at FROM sessions
+          WHERE token_hash = ${sha256(token)} AND ${workspace.isMember(sql`sessions.person_id`)}`
           if (!row) return yield* new Unauthenticated({})
           if (row.expiresAt <= t) {
             yield* sql`DELETE FROM sessions WHERE token_hash = ${sha256(token)}`
             return yield* new Unauthenticated({})
           }
-          const personId = row.personId as PersonId
-          if (!(yield* workspace.allowed(personId))) return yield* new Unauthenticated({})
-          return personId
+          return row.personId as PersonId
         },
         Effect.catchTag("SqlError", Effect.die),
       )
@@ -284,9 +285,10 @@ export class AuthService extends Context.Service<
           UPDATE ws_tickets SET used_at = ${t}
           WHERE ticket_hash = ${sha256(ticket)} AND used_at IS NULL AND expires_at > ${t}
             AND session_hash IN (SELECT token_hash FROM sessions WHERE expires_at > ${t})
+            AND ${workspace.isMember(sql`ws_tickets.person_id`)}
           RETURNING person_id, session_hash,
             (SELECT id FROM sessions WHERE token_hash = ws_tickets.session_hash) AS session_id`
-          if (!row || !(yield* workspace.allowed(row.personId as PersonId))) return yield* new Unauthenticated({})
+          if (!row) return yield* new Unauthenticated({})
           return {
             personId: row.personId as PersonId,
             sessionHash: row.sessionHash,
@@ -350,6 +352,12 @@ export class AuthService extends Context.Service<
         )
       }, Effect.orDie)
 
+      const endSessions = Effect.fn("AuthService.endSessions")(function* (personId: PersonId) {
+        yield* wake(
+          yield* sql<{ tokenHash: string }>`DELETE FROM sessions WHERE person_id = ${personId} RETURNING token_hash`,
+        )
+      }, Effect.orDie)
+
       const changePassword = Effect.fn("AuthService.changePassword")(function* (
         personId: PersonId,
         currentId: SessionId,
@@ -409,6 +417,7 @@ export class AuthService extends Context.Service<
         sessions,
         revokeSession,
         revokeOtherSessions,
+        endSessions,
         changePassword,
       })
     }),

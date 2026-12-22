@@ -24,6 +24,7 @@ import { GroupNotices } from "../groups/GroupNotices.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { asMember, now } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { contentSummary } from "./content.ts"
 import { publishPinned } from "./pins.ts"
 import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "./rows.ts"
@@ -65,6 +66,7 @@ export class PinService extends Context.Service<
     PinService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
       const permissions = yield* GroupPermissions
@@ -81,7 +83,7 @@ export class PinService extends Context.Service<
                  EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = c.id AND p.member_id = ${actor}) AS is_member,
                  b.owner_id AS bot_owner_id
           FROM conversations c LEFT JOIN bots b ON b.id = c.bot_id
-          WHERE c.id = ${conversationId}`.pipe(Effect.orDie)
+          WHERE c.id = ${conversationId} AND ${workspace.groupShown(sql`c.group_id`)}`.pipe(Effect.orDie)
         if (!row) return yield* new NotFound({ what: "conversation", id: conversationId })
         const ownsBot = row.kind === "bot-chat" && row.botOwnerId === actor
         if (!row.isMember && !ownsBot) return yield* new Forbidden({ message: "Not a member of this conversation" })

@@ -21,6 +21,7 @@ import { loadMessages, MESSAGE_COLUMNS, type MessageRow } from "../messages/rows
 import { accessToConversation } from "../channels/shared.ts"
 import { PeopleService } from "../people/PeopleService.ts"
 import { Privacy } from "../permissions/Privacy.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { asMember, dedupe, newId, now } from "../util.ts"
 
 export interface ConversationRow {
@@ -70,12 +71,12 @@ export interface MarksMoved {
 export class ConversationService extends Context.Service<
   ConversationService,
   {
-    /** The conversation, when the member is a participant. NotFound if it doesn't exist, Forbidden if not a participant. */
+    /** The conversation, when the member is a participant. NotFound if it doesn't exist or its Group is hidden, Forbidden if not a participant. */
     require(
       conversationId: ConversationId,
       memberId: string,
     ): Effect.Effect<{ conversation: ConversationRow; lastReadSeq: number }, NotFound | Forbidden>
-    /** Everyone who sees events of this conversation. */
+    /** Everyone who sees events of this conversation; nobody while its Group is hidden. */
     participantPersons(conversationId: ConversationId): Effect.Effect<Array<PersonId>>
     /** `viewer` sees each person as they may: their own names for Contacts, no hidden photos, presence as allowed. */
     membersOf(memberIds: ReadonlyArray<string>, viewer?: PersonId): Effect.Effect<ConversationMembers>
@@ -130,6 +131,7 @@ export class ConversationService extends Context.Service<
     ConversationService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const people = yield* PeopleService
       const privacy = yield* Privacy
       const events = yield* LiveEvents
@@ -141,7 +143,7 @@ export class ConversationService extends Context.Service<
         const [row] = yield* sql<ConversationRow & { lastReadSeq: number | null }>`
           SELECT ${sql.unsafe(CONVERSATION_COLUMNS)}, p.last_read_seq
           FROM conversations c LEFT JOIN participants p ON p.conversation_id = c.id AND p.member_id = ${memberId}
-          WHERE c.id = ${conversationId}`.pipe(Effect.orDie)
+          WHERE c.id = ${conversationId} AND ${workspace.groupShown(sql`c.group_id`)}`.pipe(Effect.orDie)
         if (!row) return yield* new NotFound({ what: "conversation", id: conversationId })
         if (row.lastReadSeq === null) {
           // A channel can be read without being in it: a public one, or through a Group it is linked into.
@@ -159,7 +161,8 @@ export class ConversationService extends Context.Service<
         conversationId: ConversationId,
       ) {
         const rows = yield* sql<{ memberId: string }>`
-          SELECT member_id FROM participants WHERE conversation_id = ${conversationId} AND member_id LIKE 'p\\_%'`
+          SELECT member_id FROM participants WHERE conversation_id = ${conversationId} AND member_id LIKE 'p\\_%'
+            AND ${workspace.conversationShown(sql`${conversationId}`)}`
         return rows.map((r) => r.memberId as PersonId)
       }, Effect.orDie)
 
@@ -286,7 +289,7 @@ export class ConversationService extends Context.Service<
           JOIN rooms r ON r.group_id = g.id
           JOIN conversations c ON c.id = r.conversation_id
           JOIN participants p ON p.conversation_id = c.id AND p.member_id = gm.member_id
-          WHERE gm.member_id = ${me} ${groupFilter}
+          WHERE gm.member_id = ${me} AND ${workspace.groupShown(sql`g.id`)} ${groupFilter}
           GROUP BY g.id, cm.muted_until ORDER BY last_activity_at DESC LIMIT 200`
         for (const g of groups) {
           out.push({
@@ -414,6 +417,9 @@ export class ConversationService extends Context.Service<
         const [existing] = yield* sql<{ id: string }>`SELECT id FROM conversations WHERE pair_key = ${key}`.pipe(
           Effect.orDie,
         )
+        // In a workspace, new Chats are between its members.
+        if (!existing && !(yield* workspace.allowed(other)))
+          return yield* new Forbidden({ message: "This person isn't in this workspace" })
         if (!existing && !(yield* privacy.canSee(me, other, "messages"))) {
           const [who] = yield* people.withStatus([other])
           return yield* new Forbidden({
@@ -555,7 +561,8 @@ export class ConversationService extends Context.Service<
           WITH behind AS (
             SELECT p.conversation_id, p.last_delivered_seq AS from_seq, c.last_seq AS to_seq
             FROM participants p JOIN conversations c ON c.id = p.conversation_id
-            WHERE p.member_id = ${memberId} AND p.last_delivered_seq < c.last_seq FOR UPDATE OF p
+            WHERE p.member_id = ${memberId} AND p.last_delivered_seq < c.last_seq
+              AND ${workspace.groupShown(sql`c.group_id`)} FOR UPDATE OF p
           ), moved AS (
             UPDATE participants p SET last_delivered_seq = b.to_seq FROM behind b
             WHERE p.conversation_id = b.conversation_id AND p.member_id = ${memberId}

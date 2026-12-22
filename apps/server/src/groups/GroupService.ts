@@ -29,6 +29,9 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { AuthService } from "../auth/AuthService.ts"
+import { ConnectorService } from "../connectors/ConnectorService.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { linksOfGroup } from "../channels/shared.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
@@ -131,7 +134,7 @@ export class GroupService extends Context.Service<
       name: string,
       firstRoomName: string,
       memberIds: ReadonlyArray<PersonId>,
-    ): Effect.Effect<{ group: Group; room: Room; skipped: Array<PersonId> }, NotFound | Invalid>
+    ): Effect.Effect<{ group: Group; room: Room; skipped: Array<PersonId> }, NotFound | Invalid | Forbidden>
     update(me: PersonId, groupId: GroupId, name: string): Effect.Effect<Group, NotFound | Forbidden>
     /** `null` removes the photo. */
     setPhoto(
@@ -222,6 +225,7 @@ export class GroupService extends Context.Service<
     leave(me: PersonId, groupId: GroupId): Effect.Effect<void, NotFound | Forbidden | Invalid>
     /**
      * Takes the member out of the Group (rooms, roles, their overwrites and Inbox items there) and tells people.
+     * A person taken out of the workspace's Group is signed out and their computers disconnected at once.
      * `alsoInTransaction` runs in the same transaction (a ban writes its row there). No permission check: callers decide.
      */
     evict(groupId: GroupId, memberId: string, alsoInTransaction?: Effect.Effect<unknown>): Effect.Effect<void>
@@ -231,6 +235,9 @@ export class GroupService extends Context.Service<
     GroupService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
+      const auth = yield* AuthService
+      const connectors = yield* ConnectorService
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
       const store = yield* PhotoStore
@@ -392,6 +399,8 @@ export class GroupService extends Context.Service<
         firstRoomName: string,
         memberIds: ReadonlyArray<PersonId>,
       ) {
+        if (!(yield* workspace.mine(me)).canCreateGroups)
+          return yield* new Forbidden({ message: "You can't make Groups on this server" })
         const asked = dedupe(memberIds).filter((p) => p !== me)
         if (asked.length > 49) return yield* new Invalid({ message: "A Group made with people has at most 50" })
         if (asked.length > 0) {
@@ -771,7 +780,8 @@ export class GroupService extends Context.Service<
 
       const loadInvite = Effect.fnUntraced(function* (code: string) {
         const [inv] = yield* sql<{ groupId: string; expiresAt: number; maxUses: number | null; uses: number }>`
-          SELECT group_id, expires_at, max_uses, uses FROM invites WHERE code = ${code}`.pipe(Effect.orDie)
+          SELECT group_id, expires_at, max_uses, uses FROM invites
+          WHERE code = ${code} AND ${workspace.groupShown(sql`group_id`)}`.pipe(Effect.orDie)
         if (!inv) return yield* new NotFound({ what: "invite", id: code })
         const t = yield* now
         if (inv.expiresAt <= t) return yield* new Invalid({ message: "This invite has expired" })
@@ -887,6 +897,10 @@ export class GroupService extends Context.Service<
             if (alsoInTransaction) yield* alsoInTransaction
           }),
         )
+        if (memberId.startsWith("p_") && (yield* workspace.homeGroupId) === groupId) {
+          yield* auth.endSessions(asPerson(memberId))
+          yield* connectors.disconnectAll(asPerson(memberId))
+        }
         const t = yield* now
         const gone: GroupMember = { groupId, memberId: asMember(memberId), role: "member", joinedAt: t, roleIds: [] }
         yield* events.publish(yield* memberPersons(groupId), { _tag: "MemberChanged", member: gone, removed: true })
@@ -895,6 +909,9 @@ export class GroupService extends Context.Service<
           yield* events.publish([asPerson(memberId)], { _tag: "HomeRowRemoved", conversationId: null, groupId })
         }
       }, Effect.orDie)
+
+      /** Uninterruptible: once the member is gone their sessions end too, even if whoever removed them hangs up. */
+      const evict = (...args: Parameters<typeof dropMember>) => Effect.uninterruptible(dropMember(...args))
 
       const removeMember = Effect.fn("GroupService.removeMember")(function* (
         me: PersonId,
@@ -918,12 +935,14 @@ export class GroupService extends Context.Service<
           memberId,
           "You can only remove members whose highest role is below yours",
         )
-        yield* dropMember(groupId, memberId)
+        yield* evict(groupId, memberId)
         yield* notices.post(groupId, { type: "removed", member: memberId, banned: false, actor: asMember(me) })
       })
 
       const leave = Effect.fn("GroupService.leave")(function* (me: PersonId, groupId: GroupId) {
         const { isOwner } = yield* permissions.requireMember(groupId, me)
+        if ((yield* workspace.homeGroupId) !== null)
+          return yield* new Forbidden({ message: "Ask an admin to remove you" })
         if (isOwner) return yield* new Invalid({ message: "The owner can't leave their Group" })
         yield* dropMember(groupId, me)
         yield* notices.post(groupId, { type: "left", member: asMember(me) })
@@ -952,7 +971,7 @@ export class GroupService extends Context.Service<
         addBot,
         removeMember,
         leave,
-        evict: dropMember,
+        evict,
       })
     }),
   )

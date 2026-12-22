@@ -41,11 +41,17 @@ export class ConnectorRegistry extends Context.Service<
     complete(session: ConnectorSession, result: CommandResult): Effect.Effect<void>
     /** Ends the connector's session: its command stream fails with `ConnectorRevoked`. */
     revoke(connectorId: ConnectorId): Effect.Effect<void>
+    /** Closes the connector's sockets without revoking it: it dials again later, and its token decides. */
+    disconnect(connectorId: ConnectorId): Effect.Effect<void>
+    /** Completes on `disconnect`; the socket route ends the socket then. */
+    disconnected(connectorId: ConnectorId): Effect.Effect<void>
   }
 >()("@nawah/server/connectors/ConnectorRegistry") {
   static readonly layer = Layer.sync(ConnectorRegistry, () => {
     const sessions = new Map<string, ConnectorSession>()
     const revoked = new Set<string>()
+    /** Open sockets, by connector. */
+    const sockets = new Map<string, Set<Deferred.Deferred<void>>>()
 
     const failPending = (session: ConnectorSession) =>
       Effect.forEach(
@@ -105,6 +111,26 @@ export class ConnectorRegistry extends Context.Service<
         yield* failPending(session)
         yield* Queue.fail(session.queue, new ConnectorRevoked())
       }),
+      disconnect: (connectorId) =>
+        Effect.suspend(() =>
+          Effect.forEach([...(sockets.get(connectorId) ?? [])], (d) => Deferred.succeed(d, undefined), {
+            discard: true,
+          }),
+        ),
+      disconnected: (connectorId) =>
+        Effect.suspend(() => {
+          const closed = Deferred.makeUnsafe<void>()
+          const open = sockets.get(connectorId) ?? new Set()
+          sockets.set(connectorId, open.add(closed))
+          return Deferred.await(closed).pipe(
+            Effect.ensuring(
+              Effect.sync(() => {
+                open.delete(closed)
+                if (open.size === 0) sockets.delete(connectorId)
+              }),
+            ),
+          )
+        }),
     })
   })
 }

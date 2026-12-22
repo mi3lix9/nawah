@@ -20,11 +20,12 @@ import {
   type StoryViewer,
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
-import { SqlClient } from "effect/sql"
+import { SqlClient, type Statement } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { type MediaRow, MEDIA_COLUMNS } from "../messages/content.ts"
 import { MessageService } from "../messages/MessageService.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asMember, asPerson, dedupe, newId, now } from "../util.ts"
 import { storyContent } from "./refs.ts"
@@ -80,6 +81,9 @@ export class StoryService extends Context.Service<
     StoryService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
+      /** `s` may be seen by this viewer (a person id, or an SQL expression of one). */
+      const visibleTo = (viewer: string | Statement.Fragment) => storyVisible(sql, viewer, workspace.groupShown)
       const events = yield* LiveEvents
       const permissions = yield* GroupPermissions
       const conversations = yield* ConversationService
@@ -181,7 +185,7 @@ export class StoryService extends Context.Service<
         const t = yield* now
         const [row] = yield* sql<StoryRow>`
           SELECT ${sql.unsafe(STORY_COLUMNS)} FROM stories s
-          WHERE s.id = ${id} AND ${storyActive(sql, t)} AND ${storyVisible(sql, me)}`.pipe(Effect.orDie)
+          WHERE s.id = ${id} AND ${storyActive(sql, t)} AND ${visibleTo(me)}`.pipe(Effect.orDie)
         if (!row) return yield* new NotFound({ what: "story", id })
         return row
       })
@@ -192,7 +196,7 @@ export class StoryService extends Context.Service<
         if (!row) return yield* new NotFound({ what: "story", id })
         if (row.authorId === me) return row
         const [visible] = yield* sql<{ ok: boolean }>`
-          SELECT ${storyVisible(sql, me)} AS ok FROM stories s WHERE s.id = ${id}`.pipe(Effect.orDie)
+          SELECT ${visibleTo(me)} AS ok FROM stories s WHERE s.id = ${id}`.pipe(Effect.orDie)
         if (!visible?.ok) return yield* new NotFound({ what: "story", id })
         if (row.ownerKind === "group" && (yield* adminGroups(me, [row.ownerId])).has(row.ownerId)) return row
         return yield* new Forbidden({ message: "Only the poster or a Group admin can do this" })
@@ -237,7 +241,7 @@ export class StoryService extends Context.Service<
         if (wanted.length === 0) return [row.authorId]
         const seeing = yield* sql<{ id: string }>`
           SELECT p.id FROM people p JOIN stories s ON s.id = ${row.id}
-          WHERE ${sql.in("p.id", wanted)} AND ${storyVisible(sql, sql`p.id`)}`
+          WHERE ${sql.in("p.id", wanted)} AND ${visibleTo(sql`p.id`)}`
         return [row.authorId, ...seeing.map((r) => r.id)]
       }, Effect.orDie)
 
@@ -278,9 +282,7 @@ export class StoryService extends Context.Service<
         const allowed = new Set(
           (yield* sql<{ id: string }>`
             SELECT p.id FROM people p JOIN stories s ON s.id = ${row.id}
-            WHERE ${sql.in("p.id", candidates)} AND ${storyVisible(sql, sql`p.id`)}`.pipe(Effect.orDie)).map(
-            (r) => r.id,
-          ),
+            WHERE ${sql.in("p.id", candidates)} AND ${visibleTo(sql`p.id`)}`.pipe(Effect.orDie)).map((r) => r.id),
         )
         for (const p of candidates.filter((c) => allowed.has(c))) {
           const story = privileged.has(p)
@@ -314,7 +316,7 @@ export class StoryService extends Context.Service<
         const t = yield* now
         const rows = yield* sql<StoryRow>`
           SELECT ${sql.unsafe(STORY_COLUMNS)} FROM stories s
-          WHERE ${storyActive(sql, t)} AND ${storyVisible(sql, me)}
+          WHERE ${storyActive(sql, t)} AND ${visibleTo(me)}
           ORDER BY s.created_at, s.id`
         const stories = yield* build(me, rows)
         const settings = yield* settingsOf(me)
@@ -372,7 +374,8 @@ export class StoryService extends Context.Service<
           case "groups": {
             const ids = dedupe(audience.groupIds)
             const mine = yield* sql<{ groupId: string }>`
-              SELECT group_id FROM group_members WHERE member_id = ${me} AND ${sql.in("group_id", ids)}`.pipe(
+              SELECT group_id FROM group_members
+              WHERE member_id = ${me} AND ${sql.in("group_id", ids)} AND ${workspace.groupShown(sql`group_id`)}`.pipe(
               Effect.orDie,
             )
             if (mine.length !== ids.length)
@@ -551,7 +554,7 @@ export class StoryService extends Context.Service<
         const rows = yield* sql<StoryRow>`
           SELECT ${sql.unsafe(STORY_COLUMNS)} FROM stories s
           WHERE s.owner_kind = ${kind} AND s.owner_id = ${id} AND s.deleted_at IS NULL
-            AND s.keep_on_profile AND s.expires_at <= ${t} AND ${storyVisible(sql, me)}
+            AND s.keep_on_profile AND s.expires_at <= ${t} AND ${visibleTo(me)}
           ORDER BY s.created_at DESC, s.id DESC OFFSET ${offset} LIMIT ${limit}`.pipe(Effect.orDie)
         return yield* build(me, rows)
       })

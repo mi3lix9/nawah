@@ -279,7 +279,7 @@ it.layer(appWith({ emailDomains: ["acme.test"] }).layer, { timeout: 120_000 })("
   )
 })
 
-const closed = appWith({ signUp: "closed", emailDomains: ["acme.test"], createGroups: "owner" })
+const closed = appWith({ signUp: "closed", emailDomains: ["acme.test"], createBots: "admins" })
 it.layer(closed.layer, { timeout: 120_000 })("NAWAH_SIGN_UP=closed, with an owner", (it) => {
   it.effect("refuses invites and allowed domains; only the setup code makes an account, once", () =>
     Effect.gen(function* () {

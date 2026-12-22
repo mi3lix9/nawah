@@ -37,6 +37,7 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asPerson, newId, now, randomToken } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import {
   AUTOMATION_COLUMNS,
   AUTOMATION_FROM,
@@ -169,6 +170,7 @@ export class AutomationService extends Context.Service<
     AutomationService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const bots = yield* BotService
       const events = yield* LiveEvents
       const permissions = yield* GroupPermissions
@@ -223,7 +225,8 @@ export class AutomationService extends Context.Service<
           // A conversation the Bot is in and its owner is in too (the owner allowed it by being there).
           const [ok] = yield* sql<{ bot: boolean; owner: boolean }>`
             SELECT EXISTS (SELECT 1 FROM participants WHERE conversation_id = ${draft.target.conversationId} AND member_id = ${bot.id}) AS bot,
-                   EXISTS (SELECT 1 FROM participants WHERE conversation_id = ${draft.target.conversationId} AND member_id = ${bot.ownerId}) AS owner`.pipe(
+                   ${workspace.conversationShown(sql`${draft.target.conversationId}`)} AND EXISTS (
+                     SELECT 1 FROM participants WHERE conversation_id = ${draft.target.conversationId} AND member_id = ${bot.ownerId}) AS owner`.pipe(
             Effect.orDie,
           )
           if (!ok?.bot || !ok.owner) return yield* new Invalid({ message: "The Bot can only post where you both are" })
@@ -596,10 +599,16 @@ export class AutomationService extends Context.Service<
           yield* sql`UPDATE automations SET scratch = ${done.scratch} WHERE id = ${run.automationId}`.pipe(Effect.orDie)
       })
 
-      const webhook = Effect.fn("AutomationService.webhook")(function* (id: string, secret: string, body: string) {
+      /** The automation behind a webhook URL; null for a wrong one, and while its Bot's owner is out of the workspace. */
+      const hookRow = Effect.fnUntraced(function* (id: string, secret: string) {
         const row = yield* rowOf(id)
-        if (!row || row.webhookSecret === null || !sameSecret(row.webhookSecret, secret))
-          return { result: "not-found" as WebhookResult, runId: null }
+        if (!row || row.webhookSecret === null || !sameSecret(row.webhookSecret, secret)) return null
+        return (yield* workspace.allowed(asPerson(row.ownerId))) ? row : null
+      })
+
+      const webhook = Effect.fn("AutomationService.webhook")(function* (id: string, secret: string, body: string) {
+        const row = yield* hookRow(id, secret)
+        if (!row) return { result: "not-found" as WebhookResult, runId: null }
         if (!row.enabled) return { result: "off" as WebhookResult, runId: null }
         const t = yield* now
         // One run per WEBHOOK_EVERY_MS: the update that moves the stamp wins; a racing second one changes nothing.
@@ -613,11 +622,7 @@ export class AutomationService extends Context.Service<
         return { result: (run ? "accepted" : "off") as WebhookResult, runId: run?.id ?? null }
       })
 
-      const knowsWebhook = (id: string, secret: string) =>
-        Effect.map(
-          rowOf(id),
-          (row) => row !== null && row.webhookSecret !== null && sameSecret(row.webhookSecret, secret),
-        )
+      const knowsWebhook = (id: string, secret: string) => Effect.map(hookRow(id, secret), (row) => row !== null)
 
       const load = (id: AutomationId) => Effect.map(rowOf(id), (r) => (r ? forOwner(r) : null))
 
