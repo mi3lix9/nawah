@@ -293,32 +293,44 @@ export const groupOfConversation = (
 /** How many blocked people the bootstrap loads; the Blocked people page asks for more with `blocks.list`. */
 export const BLOCKS_PAGE = 100
 
+/**
+ * The answer of a server from before this call existed. It answers an unknown call with a defect, not a failure, so
+ * `orElseSucceed` alone would let one missing call fail the whole bootstrap.
+ */
+const orOlder =
+  <B>(fallback: () => B) =>
+  <A, E, R>(self: Effect.Effect<A, E, R>) =>
+    self.pipe(
+      Effect.orElseSucceed(fallback),
+      Effect.catchDefect(() => Effect.sync(fallback)),
+    )
+
 /** Everything the shell needs after sign-in and after every reconnect. */
 export const bootstrap = (call: Call) =>
   Effect.all(
     {
       me: call("me.get", {}),
       // A server from before owner settings: everything allowed.
-      myServer: call("server.mine", {}).pipe(Effect.orElseSucceed(() => OPEN_MY_SERVER)),
+      myServer: call("server.mine", {}).pipe(orOlder(() => OPEN_MY_SERVER)),
       home: call("home.list", {}),
       approvals: call("approvals.pending", {}),
       inbox: call("inbox.list", { beforeCreatedAt: null, limit: 50 }),
       bots: call("bots.list", {}),
       connectors: call("connectors.list", {}),
       // A server from before Contacts has neither: the defaults stand, and the rest of the bootstrap still works.
-      privacy: call("privacy.get", {}).pipe(Effect.orElseSucceed(() => DEFAULT_PRIVACY)),
-      blocked: call("blocks.list", { offset: 0, limit: BLOCKS_PAGE }).pipe(Effect.orElseSucceed(() => [])),
+      privacy: call("privacy.get", {}).pipe(orOlder(() => DEFAULT_PRIVACY)),
+      blocked: call("blocks.list", { offset: 0, limit: BLOCKS_PAGE }).pipe(orOlder(() => [])),
       // A server from before folders: none, quietly.
-      folders: call("folders.get", {}).pipe(Effect.orElseSucceed(() => EMPTY_FOLDERS)),
+      folders: call("folders.get", {}).pipe(orOlder(() => EMPTY_FOLDERS)),
       // A server from before status rules: none, quietly.
-      statusRules: call("statusRules.get", {}).pipe(Effect.orElseSucceed(() => EMPTY_STATUS_RULES)),
+      statusRules: call("statusRules.get", {}).pipe(orOlder(() => EMPTY_STATUS_RULES)),
       // A server from before channels: none, and the Feed tab stays hidden.
-      channels: call("channels.mine", {}).pipe(Effect.orElseSucceed((): ReadonlyArray<ChannelRow> => [])),
-      feedPrefs: call("feed.prefs", {}).pipe(Effect.orElseSucceed(() => DEFAULT_FEED_PREFS)),
+      channels: call("channels.mine", {}).pipe(orOlder((): ReadonlyArray<ChannelRow> => [])),
+      feedPrefs: call("feed.prefs", {}).pipe(orOlder(() => DEFAULT_FEED_PREFS)),
       // A server from before saved posts: null, and Save stays away.
-      savedPosts: call("feed.savedIds", {}).pipe(Effect.orElseSucceed((): ReadonlyArray<string> | null => null)),
+      savedPosts: call("feed.savedIds", {}).pipe(orOlder((): ReadonlyArray<string> | null => null)),
       // A server from before stories has no feed: the row and the rings stay away.
-      stories: call("stories.feed", {}).pipe(Effect.orElseSucceed(() => null)),
+      stories: call("stories.feed", {}).pipe(orOlder(() => null)),
     },
     { concurrency: "unbounded" },
   )

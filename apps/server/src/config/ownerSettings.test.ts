@@ -31,6 +31,7 @@ it.effect("a wrong value stops the start and names the setting", () =>
     expect(yield* refused({ NAWAH_MAX_FILE_MB: "500" })).toContain("NAWAH_MAX_FILE_MB")
     expect(yield* refused({ NAWAH_SESSION_DAYS: "0" })).toContain("NAWAH_SESSION_DAYS")
     expect(yield* refused({ NAWAH_LOGO_URL: "http://acme.com/l.png" })).toContain("NAWAH_LOGO_URL")
+    expect(yield* refused({ NAWAH_SETUP_CODE: "acme2026" })).toContain("at least 12 characters")
     expect(yield* refused({ NAWAH_ACCENT: "blue" })).toContain("NAWAH_ACCENT")
   }),
 )

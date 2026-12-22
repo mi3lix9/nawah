@@ -15,7 +15,7 @@ import { Admission } from "./Admission.ts"
 import { AuthService } from "./AuthService.ts"
 import { EmailCodes } from "./EmailCodes.ts"
 
-const SETUP = "let-me-in"
+const SETUP = "let-me-in-now"
 const NOT_IN = "You're not in this workspace. Ask an admin for an invite link."
 const password = "correct horse"
 const HOUR = 3_600_000
@@ -408,16 +408,32 @@ it.layer(work.layer, { timeout: 120_000 })("a workspace", (it) => {
       expect((yield* Effect.flip(auth.authenticate(token)))._tag).toBe("Unauthenticated")
       expect((yield* Effect.flip(auth.issueTicket(token)))._tag).toBe("Unauthenticated")
 
-      const back = { email: req.email, password, inviteCode }
-      yield* signIn(back)
+      // The invite they came with, or any other they saw, no longer opens the door: only a new one does.
+      const old = { email: req.email, password, inviteCode }
+      expect(yield* Effect.flip(signIn(old))).toMatchObject({ field: "inviteCode", message: NOT_IN })
+      expect(yield* refusedField({ ...newcomer(), inviteCode })).toBe("inviteCode")
+      yield* signIn({ ...old, inviteCode: yield* inviteTo(owner, home) })
       yield* (yield* BanService).ban(owner, home, asMember(who.id), null)
-      const uses = yield* usesOf(inviteCode)
-      expect(yield* Effect.flip(signIn(back))).toMatchObject({
+      const fresh = yield* inviteTo(owner, home)
+      expect(yield* Effect.flip(signIn({ ...old, inviteCode: fresh }))).toMatchObject({
         _tag: "Refused",
         message: "You're banned from this Group",
       })
-      expect(yield* usesOf(inviteCode)).toBe(uses)
+      expect(yield* usesOf(fresh)).toBe(0)
       expect(yield* isMember(home, who.id)).toBe(false)
+    }),
+  )
+
+  it.effect("someone removed doesn't come back as bob+2@ by an allowed domain; a member's alias is their own", () =>
+    Effect.gen(function* () {
+      const { home } = yield* setUp
+      const joinBy = (email: string) =>
+        Effect.flatMap(work.codeFor(email, "sign-up"), (emailCode) => signUp({ ...newcomer(email), emailCode }))
+      const bob = yield* joinBy("bob@acme.test")
+      expect(yield* isMember(home, (yield* joinBy("bob+work@acme.test")).person.id)).toBe(true)
+      yield* (yield* GroupService).evict(home, bob.person.id)
+      expect(yield* Effect.flip(joinBy("bob+2@acme.test"))).toMatchObject({ field: "email", message: NOT_IN })
+      expect(yield* isMember(home, (yield* joinBy("bobby@acme.test")).person.id)).toBe(true)
     }),
   )
 

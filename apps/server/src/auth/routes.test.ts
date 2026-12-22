@@ -74,7 +74,7 @@ const EmailServer = HttpRouter.serve(AuthRoutes).pipe(
       owner: {
         ...OPEN_SETTINGS,
         rules: { ...OPEN_RULES, email: true, signUp: "invite", createGroups: "owner" },
-        setupCode: "let-me-in",
+        setupCode: "let-me-in-now",
         emailFrom: "codes@acme.test",
       },
     }),
@@ -103,7 +103,7 @@ it.layer(EmailServer, { timeout: 120_000 })("email codes and refusals over HTTP"
       expect([setup.status, setup.json.field]).toEqual([403, "setupCode"])
       const malformed = yield* call("sign-up", { ...ok, emailCode: "12ab" })
       expect([malformed.status, malformed.json.field]).toEqual([400, "emailCode"])
-      expect((yield* call("sign-up", { ...ok, setupCode: " let-me-in " })).status).toBe(200)
+      expect((yield* call("sign-up", { ...ok, setupCode: " let-me-in-now " })).status).toBe(200)
     }),
   )
 

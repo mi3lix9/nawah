@@ -16,7 +16,7 @@ A setting of its own wins over the mode's default, except `NAWAH_CREATE_GROUPS`.
 | `NAWAH_CHANNELS` | `on`, `off` (Channels and the Feed) | `off` |
 | `NAWAH_STORIES` | `on`, `off` | `off` |
 | `NAWAH_SIGN_UP` | `open`, `invite`, `closed` | `invite` |
-| `NAWAH_SETUP_CODE` | any text; unset, the server makes one and logs it | |
+| `NAWAH_SETUP_CODE` | 12 characters or more; unset, the server makes one and logs it | |
 | `NAWAH_EMAIL_DOMAINS` | `acme.com,acme.sa`; needs email | |
 | `NAWAH_EMAIL_FROM` | the sender address; email also needs `RESEND_API_KEY` | |
 | `NAWAH_CREATE_BOTS` | `everyone`, `admins`, `off` | |
@@ -51,12 +51,12 @@ Sign-up is allowed when one of these holds, checked in this order:
 
 1. a right setup code;
 2. a valid Group invite (any rule but `closed`; in a workspace, an invite to its Group). The account and the membership are made in one transaction, and the invite's use counts;
-3. an email at an allowed domain with a right email code (any rule but `closed`). In a workspace this also joins the Group;
+3. an email at an allowed domain with a right email code (any rule but `closed`). In a workspace this also joins the Group, except for the mailbox of someone who was removed or banned (`bob+2@` is `bob@`);
 4. `NAWAH_SIGN_UP=open`. With domains set, only those domains, so rule 3 is the way in. In a workspace it joins the Group.
 
 The refusal names a field: `inviteCode`, `emailCode`, `email` or `setupCode`.
 
-**Workspace membership is the way in.** Someone who isn't in the Group can't use the server: sign-in is refused with 403 and "You're not in this workspace. Ask an admin for an invite link.", unless the sign-in carries a valid invite, which joins them. Removing or banning someone deletes their sessions, closes their sockets and stops their computers' connectors and tokens at once; their messages stay. A new invite lets a removed person back in; a banned one stays out. In a workspace nobody leaves by themselves: `groups.leave` is refused with "Ask an admin to remove you".
+**Workspace membership is the way in.** Someone who isn't in the Group can't use the server: sign-in is refused with 403 and "You're not in this workspace. Ask an admin for an invite link.", unless the sign-in carries a valid invite, which joins them. Removing or banning someone deletes their sessions, closes their sockets and stops their computers' connectors and tokens at once; their messages stay, and Bot turns they asked for that still wait don't run. Every invite to the Group stops working, since they may have kept one. A new invite lets a removed person back in; a banned one stays out. In a workspace nobody leaves by themselves: `groups.leave` is refused with "Ask an admin to remove you".
 
 ## 5. One Group
 

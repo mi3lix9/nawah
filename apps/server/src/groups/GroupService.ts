@@ -225,7 +225,8 @@ export class GroupService extends Context.Service<
     leave(me: PersonId, groupId: GroupId): Effect.Effect<void, NotFound | Forbidden | Invalid>
     /**
      * Takes the member out of the Group (rooms, roles, their overwrites and Inbox items there) and tells people.
-     * A person taken out of the workspace's Group is signed out and their computers disconnected at once.
+     * A person taken out of the workspace's Group is signed out and their computers disconnected at once, and every
+     * invite to the Group stops working.
      * `alsoInTransaction` runs in the same transaction (a ban writes its row there). No permission check: callers decide.
      */
     evict(groupId: GroupId, memberId: string, alsoInTransaction?: Effect.Effect<unknown>): Effect.Effect<void>
@@ -884,6 +885,7 @@ export class GroupService extends Context.Service<
         memberId: string,
         alsoInTransaction?: Effect.Effect<unknown>,
       ) {
+        const leavesWorkspace = memberId.startsWith("p_") && (yield* workspace.homeGroupId) === groupId
         yield* sql.withTransaction(
           Effect.gen(function* () {
             // Waits for a room being created (it holds FOR UPDATE), so that room's participants are deleted below too.
@@ -894,10 +896,12 @@ export class GroupService extends Context.Service<
             yield* sql`DELETE FROM group_overwrites WHERE group_id = ${groupId} AND target_kind = 'member' AND target_id = ${memberId}`
             yield* sql`DELETE FROM inbox_items WHERE person_id = ${memberId}
                        AND conversation_id IN (SELECT conversation_id FROM rooms WHERE group_id = ${groupId})`
+            // An invite they made or saw would let them straight back in: only one made from now on does.
+            if (leavesWorkspace) yield* sql`DELETE FROM invites WHERE group_id = ${groupId}`
             if (alsoInTransaction) yield* alsoInTransaction
           }),
         )
-        if (memberId.startsWith("p_") && (yield* workspace.homeGroupId) === groupId) {
+        if (leavesWorkspace) {
           yield* auth.endSessions(asPerson(memberId))
           yield* connectors.disconnectAll(asPerson(memberId))
         }

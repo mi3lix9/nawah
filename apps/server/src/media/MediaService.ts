@@ -11,6 +11,7 @@ import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
 import { type MediaRow, MEDIA_COLUMNS, toMedia } from "../messages/content.ts"
 import { storyShown, storyVisible } from "../stories/visibility.ts"
+import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { newId, now, randomToken, sha256 } from "../util.ts"
 import { fetchImage, remoteName, sniffImage } from "./proxy.ts"
@@ -67,6 +68,7 @@ export class MediaService extends Context.Service<
     MediaService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const { rules } = yield* OwnerSettingsRef
       const workspace = yield* Workspace
       const store = yield* MediaStore
       const remote = yield* Remote
@@ -200,7 +202,7 @@ export class MediaService extends Context.Service<
         return row!
       })
       const fromUrl = Effect.fn("MediaService.fromUrl")((memberId: string, url: string) =>
-        keepRemote(memberId, url, admit(memberId)),
+        keepRemote(memberId, url, admit(memberId), rules.maxFileMb * 1024 * 1024),
       )
       const pageImage = Effect.fn("MediaService.pageImage")((memberId: string, url: string, maxBytes: number) =>
         keepRemote(memberId, url, count(`page:${memberId}`, PAGE_IMAGES_PER_MINUTE), maxBytes),

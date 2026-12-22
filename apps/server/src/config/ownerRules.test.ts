@@ -135,6 +135,42 @@ it.layer(serverWith({ channels: false, stories: false, connections: false, maxFi
       }),
     )
 
+    it.effect("channels: an automation that posted to one is skipped, and its Bot goes on working", () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const automations = yield* AutomationService
+        const { owner, bot, chat, fake } = yield* botWorld("mention", { runtimeMode: "auto", model: null })
+        yield* sql`INSERT INTO conversations (id, kind, channel_id, created_at) VALUES ('c_auto', 'channel', 'ch_auto', 1)`
+        yield* sql`INSERT INTO channels (id, conversation_id, name, visibility, created_at) VALUES ('ch_auto', 'c_auto', 'Old', 'private', 1)`
+        yield* sql`INSERT INTO channel_members (channel_id, member_id, role, show_in, joined_at) VALUES ('ch_auto', ${bot.id}, 'admin', 'both', 1)`
+        yield* sql`INSERT INTO participants (conversation_id, member_id) VALUES ('c_auto', ${bot.id})`
+        const a = yield* automations.save(owner.id, bot.id, null, {
+          name: "Post",
+          enabled: true,
+          when: { _tag: "webhook" },
+          prompt: "Go",
+          target: { _tag: "bot-chat" },
+          activeHours: null,
+          timeZone: "UTC",
+          thread: "fresh",
+          skipIfNothingNew: false,
+        })
+        // As it was saved while Channels were on.
+        yield* sql`UPDATE automations SET target_json = '{"_tag":"conversation","conversationId":"c_auto"}'::jsonb WHERE id = ${a.id}`
+        yield* automations.queueRun(a.id, { reason: "Webhook" })
+        yield* schedulerRound
+        yield* waitFor(
+          sql<{ outcome: string }>`SELECT outcome FROM automation_runs WHERE automation_id = ${a.id}`,
+          (r) => r[0]?.outcome === "skipped",
+        )
+        yield* send(owner.id, chat.id, "still there?")
+        yield* until(
+          () => fake.starts().length,
+          (n) => n === 1,
+        )
+      }),
+    )
+
     it.effect("stories: posting is refused and the lists are empty", () =>
       Effect.gen(function* () {
         const stories = yield* StoryService

@@ -12,7 +12,7 @@
 | WebSocket tickets | The client trades its session for a **one-use ticket valid 60 seconds** (`POST /api/auth/ws-ticket`) and opens `GET /rpc?ticket=…`. Redeeming is one SQL statement, so exactly one caller wins. A ticket is bound to its session |
 | Open sockets | An open socket ends when its session ends (checked every 30 seconds) |
 
-| Sign-up | Open by default. `NAWAH_SIGN_UP` can require a Group invite or close it, and `NAWAH_EMAIL_DOMAINS` lets proven work addresses in. In a workspace, only members of its Group can sign in: removing or banning someone ends their sessions and stops their computers |
+| Sign-up | Open by default. `NAWAH_SIGN_UP` can require a Group invite or close it, and `NAWAH_EMAIL_DOMAINS` lets proven work addresses in. In a workspace, only members of its Group can sign in: removing or banning someone ends their sessions, stops their computers and cancels every open invite. If they were an admin, replace the Group's Connections too: they may have kept an address |
 | Email codes | With email set up: six digits, stored hashed, valid 10 minutes, 5 tries. At most 5 an hour per address and 20 per client IP. Asking for a code never tells whether an account exists |
 | Password reset | With email set up, an email code sets a new password and signs out every session |
 

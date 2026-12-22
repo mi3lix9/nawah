@@ -139,6 +139,14 @@ export class Admission extends Context.Service<
         if (emailCode === undefined)
           return yield* refuse(new Refused({ field: "emailCode", message: "Enter the code we sent to your email." }))
         if (!(yield* codes.check(email, "sign-up", emailCode))) return yield* refuse(badEmailCode)
+        // `bob+2@` lands in `bob@`'s mailbox: whoever was removed or banned doesn't come back as a new account. Asked
+        // only once the code is right, so it tells nobody else that the account exists.
+        if (home !== null) {
+          const [removed] = yield* sql`
+            SELECT 1 FROM people p WHERE regexp_replace(p.email, '\\+[^@]*@', '@') = regexp_replace(${email}::text, '\\+[^@]*@', '@')
+              AND NOT ${space.isMember(sql`p.id`)} LIMIT 1`.pipe(Effect.orDie)
+          if (removed) return yield* new Refused({ field: "email", message: NOT_IN_WORKSPACE })
+        }
         return (id) => Effect.andThen(spendEmailCode(email, "sign-up", emailCode), joinHome(id))
       })
 

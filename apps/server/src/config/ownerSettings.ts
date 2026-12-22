@@ -117,7 +117,7 @@ export const ownerSettings = Effect.gen(function* () {
     rules,
     serverName: yield* text("NAWAH_SERVER_NAME"),
     homeGroupId: (yield* text("NAWAH_HOME_GROUP")) as GroupId | null,
-    setupCode: yield* text("NAWAH_SETUP_CODE"),
+    setupCode: yield* matching("NAWAH_SETUP_CODE", "at least 12 characters", (v) => v.length >= 12),
     sessionDays: (yield* wholeNumber("NAWAH_SESSION_DAYS", 365)) ?? OPEN_SETTINGS.sessionDays,
     emailFrom: email ? emailFrom : null,
   } satisfies OwnerSettings

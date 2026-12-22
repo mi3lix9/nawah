@@ -13,7 +13,7 @@ import { Effect, Fiber } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
 import { connectConnector } from "../../scripts/client.ts"
-import { botStatus, fakeConnector, makeConnector, turnStates, waitFor } from "../../test/bots.ts"
+import { botStatus, fakeConnector, makeConnector, turnStates, until, waitFor } from "../../test/bots.ts"
 import { baseUrl, serverFor } from "../../test/httpServer.ts"
 import { flush, makeAdmin, makeTestApp, send } from "../../test/support.ts"
 import { AuthService } from "../auth/AuthService.ts"
@@ -405,6 +405,26 @@ it.layer(WorkspaceServer, { timeout: 180_000 })("a workspace", (it) => {
       yield* waitFor(turnStates(bot.id), (t) => t.length === 1)
       yield* claimDue()
       expect(yield* runs).toHaveLength(2)
+    }),
+  )
+
+  it.effect("what someone asked a coworker's Bot before being removed doesn't run after", () =>
+    Effect.gen(function* () {
+      const { owner, ben, cy, home } = yield* world
+      const { bot, fake } = yield* withBot(cy)
+      yield* (yield* GroupService).addBot(cy.id, home.id, bot.id)
+      const room = home.room.conversationId
+      yield* send(owner.id, room, `@${bot.handle} first`)
+      yield* until(fake.starts, (all) => all.length === 1)
+      // The Bot is busy, so these wait.
+      yield* send(ben.id, room, `@${bot.handle} from ben`)
+      yield* send(owner.id, room, `@${bot.handle} third`)
+      yield* waitFor(turnStates(bot.id), (t) => t.length === 3)
+      yield* (yield* GroupService).removeMember(owner.id, home.id, asMember(ben.id))
+      yield* fake.emit(bot.id, (turnId) => ({ _tag: "Completed", turnId, text: "done" }) as never)
+      yield* until(fake.starts, (all) => all.length === 2)
+      expect(fake.starts()[1]!.text).toContain("third")
+      expect((yield* turnStates(bot.id))[1]).toBe("stopped")
     }),
   )
 

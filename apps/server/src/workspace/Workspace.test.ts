@@ -9,7 +9,7 @@ import { PhotoStore } from "../groups/PhotoStore.ts"
 import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { Workspace } from "./Workspace.ts"
 
-const settings = { ...OPEN_SETTINGS, rules: WORKSPACE_RULES, setupCode: "let-me-in" }
+const settings = { ...OPEN_SETTINGS, rules: WORKSPACE_RULES, setupCode: "let-me-in-now" }
 
 /** People and Groups written straight to the tables, so this file tests `Workspace` alone and not the sign-up flow. */
 const seed = Effect.gen(function* () {
@@ -63,11 +63,11 @@ it.layer(
       const w = yield* Workspace
       expect(yield* w.needsSetup).toBe(true)
       expect(yield* w.checkSetupCode("wrong")).toBe(false)
-      expect(yield* w.checkSetupCode(" let-me-in ")).toBe(true)
+      expect(yield* w.checkSetupCode(" let-me-in-now ")).toBe(true)
       const { owner, member, outsider, home, other } = yield* seed
       expect(yield* w.claim(owner, home)).toBe(true)
       expect(yield* w.claim(outsider, other)).toBe(false)
-      expect(yield* w.checkSetupCode("let-me-in")).toBe(false)
+      expect(yield* w.checkSetupCode("let-me-in-now")).toBe(false)
       expect(yield* w.allowed(member)).toBe(true)
       expect(yield* w.allowed(outsider)).toBe(false)
       expect(yield* w.shows(home)).toBe(true)

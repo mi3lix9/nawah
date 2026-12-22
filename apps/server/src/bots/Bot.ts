@@ -1175,6 +1175,27 @@ export const BotEntityLayer = Bot.toLayer(
         // Turns wait while the Bot's owner is out of the workspace, whoever's computer they are for.
         if (bot0 && !(yield* workspace.allowed(bot0.ownerId))) break
         const next = queue.splice(at, 1)[0]!
+        /** Ends a turn that waited and must not run now. */
+        const drop = (why: string) =>
+          Effect.gen(function* () {
+            const t = yield* now
+            yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${next.turnId}`.pipe(
+              Effect.orDie,
+            )
+            if (next.teamRunId !== null) yield* teams.turnEnded(next.teamRunId)
+            if (next.wake?.runId) yield* automations.finishRun(next.wake.runId, { outcome: "skipped", summary: why })
+          })
+        // Whoever asked was removed while the turn waited, or its Group was hidden since.
+        if (next.askerId.startsWith("p_") && !(yield* workspace.allowed(next.askerId))) {
+          yield* drop("Whoever asked isn't in this workspace")
+          continue
+        }
+        const [place] = yield* sql<{ shown: boolean }>`
+          SELECT ${workspace.conversationShown(sql`${next.conversationId}`)} AS shown`.pipe(Effect.orDie)
+        if (!place!.shown) {
+          yield* drop("Its Group is hidden in this workspace")
+          continue
+        }
         if (next.replyId === null && next.anchored) {
           // A message deleted while its turn waited is not run, and the Bot doesn't answer it.
           const [trigger] = yield* sql<{ deletedAt: number | null }>`
@@ -1182,13 +1203,7 @@ export const BotEntityLayer = Bot.toLayer(
           const [root] = yield* sql<{ deletedAt: number | null }>`
             SELECT deleted_at FROM messages WHERE id = ${next.threadRootId ?? next.triggerMessageId}`.pipe(Effect.orDie)
           if (!trigger || trigger.deletedAt !== null || !root || root.deletedAt !== null) {
-            const t = yield* now
-            yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${next.turnId}`.pipe(
-              Effect.orDie,
-            )
-            if (next.teamRunId !== null) yield* teams.turnEnded(next.teamRunId)
-            if (next.wake?.runId)
-              yield* automations.finishRun(next.wake.runId, { outcome: "skipped", summary: "Its message was deleted" })
+            yield* drop("Its message was deleted")
             continue
           }
         }
@@ -1497,8 +1512,9 @@ export const BotEntityLayer = Bot.toLayer(
               const there = (
                 target._tag === "conversation" ? target.conversationId : run.placeConversationId!
               ) as ConversationId
-              const [member] = yield* sql<{ shown: boolean }>`
-                SELECT ${workspace.conversationShown(sql`${there}`)} AS shown
+              const [member] = yield* sql<{ shown: boolean; channel: boolean }>`
+                SELECT ${workspace.conversationShown(sql`${there}`)} AS shown,
+                  EXISTS (SELECT 1 FROM conversations WHERE id = ${there} AND kind = 'channel') AS channel
                 FROM participants WHERE conversation_id = ${there} AND member_id = ${botId}`
               if (!member)
                 return yield* automations.finishRun(runId, {
@@ -1510,6 +1526,11 @@ export const BotEntityLayer = Bot.toLayer(
                 return yield* automations.finishRun(runId, {
                   outcome: "skipped",
                   summary: "Its Group is hidden in this workspace",
+                })
+              if (member.channel && !rules.channels)
+                return yield* automations.finishRun(runId, {
+                  outcome: "skipped",
+                  summary: "Channels are off on this server",
                 })
               conversationId = there
               if (target._tag === "in-place") placeRoot = run.placeThreadRootId as MessageId | null
