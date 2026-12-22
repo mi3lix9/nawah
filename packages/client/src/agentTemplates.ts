@@ -405,7 +405,7 @@ export type PlannedCall =
         readonly role?: string
         readonly askAccess?: AskAccess
         readonly gates?: Gates
-        readonly gatesFollowMode?: false
+        readonly gatesFollowMode?: boolean
         readonly teamLimits?: TeamLimits
       }
     }
@@ -457,6 +457,7 @@ export const planTemplate = (
   tpl: AgentTemplate,
   c: TemplateChoices,
   currentGates: (botId: string) => Gates = () => DEFAULT_GATES,
+  followsMode: (botId: string) => boolean = () => false,
 ): ReadonlyArray<PlannedCall> => {
   const missing = missingChoices(tpl, c)
   if (missing.roles.length > 0 || missing.room) throw new TemplateIncomplete(tpl.id)
@@ -472,9 +473,13 @@ export const planTemplate = (
         role: s.role,
         ...(s.initiative ? { initiative: s.initiative } : {}),
         ...(s.askAccess ? { askAccess: s.askAccess } : {}),
-        ...(s.gates ? { gates: { ...currentGates(botId), ...s.gates } } : {}),
-        // What a template says about promises or spending holds in every permission mode.
-        ...(s.gates?.promise || s.gates?.spend ? { gatesFollowMode: false } : {}),
+        ...(s.gates
+          ? {
+              gates: { ...currentGates(botId), ...s.gates },
+              // What a template says about promises or spending holds in every permission mode.
+              gatesFollowMode: !s.gates.promise && !s.gates.spend && followsMode(botId),
+            }
+          : {}),
         ...(s.teamLimits ? { teamLimits: s.teamLimits } : {}),
       },
     })

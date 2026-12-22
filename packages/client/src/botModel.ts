@@ -44,27 +44,46 @@ export type BotPatch = Partial<
   >
 >
 
-export const updateBot = (call: Call, botId: BotId, patch: BotPatch): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(
-    call("bots.update", { botId, ...patch }),
-    (bot): StoreUpdate =>
-      (s) =>
-        withBotCopy(s, bot),
-  )
+/** What a server from before patches requires in every `bots.update`. */
+const REQUIRED = ["displayName", "replyIn", "runtimeMode", "model"] as const
 
-/** `t3ProjectId` null: the Bot's own folder there. */
+/**
+ * `bot` is the Bot as the client has it. Only an older server that refuses the patch for a missing field gets the four
+ * it requires from there: sent to any other, they could put back what another device just changed.
+ */
+export const updateBot = (call: Call, bot: Bot, patch: BotPatch): Effect.Effect<StoreUpdate, ClientFailure> => {
+  const { displayName, replyIn, runtimeMode, model } = bot
+  return call("bots.update", { botId: bot.id, ...patch }).pipe(
+    Effect.catchTag("ServerOutdated", (e) =>
+      REQUIRED.some((key) => e.payload?.includes(`["${key}"]`))
+        ? call("bots.update", { botId: bot.id, displayName, replyIn, runtimeMode, model, ...patch })
+        : Effect.fail(e),
+    ),
+    Effect.map(
+      (next): StoreUpdate =>
+        (s) =>
+          withBotCopy(s, next),
+    ),
+  )
+}
+
+/**
+ * `t3ProjectId` null: the Bot's own folder there. `removedRules` is how many Always-allow rules ended with the move:
+ * all of them on another computer, only the prefix rules in another project.
+ */
 export const moveBot = (
   call: Call,
   botId: BotId,
   connectorId: ConnectorId,
   t3ProjectId: T3ProjectId | null,
-): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(
-    call("bots.move", { botId, connectorId, t3ProjectId }),
-    (bot): StoreUpdate =>
-      (s) =>
-        withBotCopy(s, bot),
-  )
+): Effect.Effect<{ readonly update: StoreUpdate; readonly removedRules: number }, ClientFailure> =>
+  Effect.map(call("bots.move", { botId, connectorId, t3ProjectId }), ({ bot, removedRules }) => ({
+    update: (s) => {
+      const { [botId]: _ended, ...rules } = s.rules
+      return withBotCopy({ ...s, rules }, bot)
+    },
+    removedRules,
+  }))
 
 // ---- Its computer --------------------------------------------------------------------------------------
 
@@ -95,11 +114,11 @@ export const gatePatch = (
   bot: Bot,
   gate: keyof Gates,
   level: GateLevel,
-): { readonly gates: Gates; readonly gatesFollowMode?: false } =>
+): { readonly gates: Gates; readonly gatesFollowMode: boolean } =>
   gate === "promise" || gate === "spend"
     ? // The other of the two keeps the level the screen showed.
       { gates: { ...effectiveGates(bot, bot.runtimeMode), [gate]: level }, gatesFollowMode: false }
-    : { gates: { ...bot.gates, [gate]: level } }
+    : { gates: { ...bot.gates, [gate]: level }, gatesFollowMode: bot.gatesFollowMode }
 
 // ---- Settings per Group --------------------------------------------------------------------------------
 

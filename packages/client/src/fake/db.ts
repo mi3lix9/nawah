@@ -2350,7 +2350,15 @@ export class FakeDb {
     for (const t of this.turns.values()) if (t.botId === botId) this.stop(t.id)
     const connector = this.connectors.find((c) => c.id === connectorId)!
     this.botStatus.set(botId, { botId: bot.id, state: connector.online ? "idle" : "off", detail: null })
-    return this.saveBot({
+    // Like the server: another computer ends every rule, another project the prefix rules.
+    const same = bot.connectorId === connectorId
+    const kept =
+      same && bot.t3ProjectId === (t3ProjectId ?? "")
+        ? this.rules.slice()
+        : this.rules.filter((r) => r.botId !== botId || (same && r.match === "exact"))
+    const removedRules = this.rules.length - kept.length
+    this.rules.splice(0, this.rules.length, ...kept)
+    const moved = this.saveBot({
       ...bot,
       connectorId: connector.id,
       computerName: connector.name,
@@ -2358,6 +2366,7 @@ export class FakeDb {
       t3ProjectName: projectName ?? "",
       ownFolder: projectName === null,
     })
+    return { bot: moved, removedRules }
   }
 
   /** `botId groupId` → the Bot's settings there. */

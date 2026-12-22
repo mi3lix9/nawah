@@ -24,7 +24,16 @@ export class AuthFailed extends Schema.TaggedError<AuthFailed>()("AuthFailed", {
   field: Schema.optional(SignUpField),
 }) {}
 
-export type ClientFailure = ApiError | Offline
+/**
+ * The server is older than this app: it doesn't know the call, or can't read what the call sent (`payload`: why not).
+ * `message` says to update it.
+ */
+export class ServerOutdated extends Schema.TaggedError<ServerOutdated>()("ServerOutdated", {
+  message: Schema.String,
+  payload: Schema.NullOr(Schema.String),
+}) {}
+
+export type ClientFailure = ApiError | Offline | ServerOutdated
 
 export type Call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => Effect.Effect<ApiSuccess<T>, ClientFailure>
 
@@ -110,6 +119,7 @@ export const describeFailure = (e: ClientFailure | AuthFailed): string => {
     case "Invalid":
     case "Conflict":
     case "Offline":
+    case "ServerOutdated":
     case "AuthFailed":
       return e.message
     case "NotFound":
