@@ -43,6 +43,7 @@ import { MediaService } from "./media/MediaService.ts"
 import { MediaStore } from "./media/MediaStore.ts"
 import { Remote } from "./media/Remote.ts"
 import { InboxService } from "./inbox/InboxService.ts"
+import { MessagePruner } from "./messages/MessagePruner.ts"
 import { MessageService } from "./messages/MessageService.ts"
 import { PinService } from "./messages/PinService.ts"
 import { ThreadService } from "./messages/ThreadService.ts"
@@ -190,6 +191,7 @@ export const makeAppLayer = <E, R>(
     BotEntityLayer,
     PresenceReset,
     ReceiptPruner,
+    MessagePruner,
     StatusRulesSweeper,
     AutomationScheduler,
     // Tells my Presence entity when my rules change, so it needs the cluster's `Sharding` too.

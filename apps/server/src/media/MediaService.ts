@@ -21,7 +21,16 @@ export const UPLOADS_PER_MINUTE = 30
 export const PAGE_IMAGES_PER_MINUTE = 90
 export const TICKET_TTL_MS = 60 * 60_000
 const SNIFFED = new Set("image/jpeg image/png image/webp image/gif".split(" "))
-const REMOTE_TTL_MS = 24 * 60 * 60_000
+/** How long a remote image is served from the cache before it is fetched again. */
+export const REMOTE_TTL_MS = 24 * 60 * 60_000
+
+const URL_KEY = "url-"
+/** The `source_url_hash` a remote image's storage key is made of; null for an upload's key. */
+export const urlHashOf = (key: string) => (key.startsWith(URL_KEY) ? key.slice(URL_KEY.length) : null)
+
+/** Until the transaction ends, nobody else stores or deletes the file at `key`. */
+export const lockStoredFile = (sql: SqlClient.SqlClient, key: string) =>
+  sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`
 
 const kindOf = (contentType: string): Media["kind"] =>
   contentType.startsWith("image/")
@@ -170,15 +179,23 @@ export class MediaService extends Context.Service<
         yield* admitted
         const image = yield* fetchImage(url, maxBytes).pipe(Effect.provideService(Remote, remote))
         // Keyed by the URL, so two racing fetches write the same file and never orphan one.
-        const key = `url-${hash}`
-        yield* store.put(key, image.bytes)
+        const key = `${URL_KEY}${hash}`
         const name = remoteName(url)
-        const [row] = yield* sql<MediaRow>`
+        // One transaction under the file's lock: `MessagePruner` can't delete the file between the store and the row.
+        const [row] = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* lockStoredFile(sql, key)
+              yield* store.put(key, image.bytes)
+              return yield* sql<MediaRow>`
           INSERT INTO media (id, uploader_id, kind, content_type, name, size, storage_key, source_url_hash, fetched_at, created_at)
           VALUES (${newId("md")}, ${memberId}, 'image', ${image.contentType}, ${name}, ${image.bytes.length}, ${key}, ${hash}, ${t}, ${t})
           ON CONFLICT (source_url_hash) DO UPDATE
             SET content_type = EXCLUDED.content_type, size = EXCLUDED.size, fetched_at = EXCLUDED.fetched_at
-          RETURNING ${sql.unsafe(MEDIA_COLUMNS)}`.pipe(Effect.orDie)
+          RETURNING ${sql.unsafe(MEDIA_COLUMNS)}`
+            }),
+          )
+          .pipe(Effect.orDie)
         return row!
       })
       const fromUrl = Effect.fn("MediaService.fromUrl")((memberId: string, url: string) =>
