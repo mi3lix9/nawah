@@ -62,7 +62,7 @@ import { BotService } from "./BotService.ts"
 import { TeamRunService, type TeamWake } from "../teams/TeamRunService.ts"
 import { minLevel, type TurnLevel } from "../teams/limits.ts"
 import { rosterFor } from "../teams/roster.ts"
-import { buildPrompt, CONTEXT_LIMIT, PIN_LIMIT, withGates, type Line } from "./prompt.ts"
+import { buildPrompt, CONTEXT_LIMIT, inertImports, PIN_LIMIT, turnText, type Line } from "./prompt.ts"
 import { checkAnswers, patternFor } from "./rules.ts"
 import { initial, statusOf, transition, type Effect as MachineEffect, type Event, type Machine } from "./turnMachine.ts"
 
@@ -443,6 +443,7 @@ export const BotEntityLayer = Bot.toLayer(
           title,
           titleSeed: null,
           text: buildFollowUpPrompt({ reason: wake.reason }),
+          own: null,
         }
       const [a] = yield* sql<{
         prompt: string
@@ -471,6 +472,7 @@ export const BotEntityLayer = Bot.toLayer(
           payload: r?.payload ?? null,
           silenceable: wake.silenceable,
         }),
+        own: null,
       }
     })
 
@@ -728,10 +730,17 @@ export const BotEntityLayer = Bot.toLayer(
         SELECT c.kind, r.name AS room_name FROM conversations c LEFT JOIN rooms r ON r.conversation_id = c.id
         WHERE c.id = ${run.conversationId}`
       const [triggerRow] = yield* sql<
-        { id: string; seq: number; body: string; name: string; authorId: string } & ContentRow
+        {
+          id: string
+          seq: number
+          body: string
+          name: string
+          authorId: string
+          forwardedFrom: string | null
+        } & ContentRow
       >`
         SELECT m.id, m.seq, CASE WHEN m.kind = 'bot-html' THEN COALESCE(m.ref, '') ELSE m.body END AS body, COALESCE(a.display_name, oc.name, 'Someone') AS name,
-               m.author_id, m.content, m.poll_closed_at, m.deleted_at
+               m.author_id, m.forwarded_from, m.content, m.poll_closed_at, m.deleted_at
         FROM messages m LEFT JOIN accounts a ON a.id = m.author_id LEFT JOIN outside_contacts oc ON oc.id = m.author_id
         WHERE m.id = ${run.triggerMessageId}`
       // Content messages reach the Bot as their one-line summary, then the caption.
@@ -837,6 +846,14 @@ export const BotEntityLayer = Bot.toLayer(
           roster,
           trigger: { name: trigger?.name ?? "Someone", text: trigger?.body ?? "" },
         }),
+        own:
+          triggerRow &&
+          triggerRow.authorId === (run.runnerPersonId ?? bot.ownerId) &&
+          run.askerId === triggerRow.authorId &&
+          triggerRow.forwardedFrom === null &&
+          !triggerRow.content
+            ? triggerRow.body
+            : null,
       }
     })
 
@@ -904,7 +921,12 @@ export const BotEntityLayer = Bot.toLayer(
             const recipe: Recipe | null =
               p.bot.soul === "" && p.bot.instructions === ""
                 ? null
-                : { version: p.bot.recipeVersion, soul: p.bot.soul, instructions: p.bot.instructions }
+                : {
+                    version: p.bot.recipeVersion,
+                    // On the asker's computer the owner's words are somebody else's.
+                    soul: runner ? inertImports(p.bot.soul) : p.bot.soul,
+                    instructions: runner ? inertImports(p.bot.instructions) : p.bot.instructions,
+                  }
             const projectId = runner ? runner.t3ProjectId : p.bot.t3ProjectId
             const botGates = yield* gates.of(botId)
             const asked = outsideTurnMode(
@@ -926,7 +948,8 @@ export const BotEntityLayer = Bot.toLayer(
               (yield* sql`SELECT 1 FROM connectors WHERE id = ${run.connectorId}
                           AND capabilities @> ${JSON.stringify([CAPABILITY_MODE_CAP])}::jsonb`).length === 0
             // Every turn (a reply, a wake, a team step) is told which kinds of action need asking first (§5).
-            const text = withGates(p.text, botGates)
+            // Whoever's computer it is may import a file with @, in what they typed; nobody else (`turnText`).
+            const text = turnText(p.text, p.own, botGates)
             // The connector answers once; the answer (or its absence) comes back as an event.
             yield* Effect.gen(function* () {
               if (refusal !== null) {
@@ -949,8 +972,8 @@ export const BotEntityLayer = Bot.toLayer(
                     ...(projectId === null ? { botHandle: p.handle } : {}),
                     ...(recipe ? { recipe } : {}),
                     t3ThreadId: p.t3ThreadId,
-                    title: p.title,
-                    ...(p.titleSeed ? { titleSeed: p.titleSeed } : {}),
+                    title: inertImports(p.title),
+                    ...(p.titleSeed ? { titleSeed: inertImports(p.titleSeed) } : {}),
                     text,
                     // A person's own computer: their mode, and no level cap (it is their machine).
                     runtimeMode: noAuto ? "auto-accept-edits" : runtimeMode,

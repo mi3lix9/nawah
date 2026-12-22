@@ -12,6 +12,22 @@ const line = (l: Line) => `${oneLine(l.name)}: ${oneLine(l.text)}`
 
 /** Context is history: T3 Code runs every `$skill` in a turn's text, so only the trigger's may call one. */
 const contextLine = (l: Line) => line({ name: l.name, text: quoteSkillMentions(l.text) })
+
+/**
+ * Puts a space after the `@` of every `@path` that leads out of the agent's folder. Claude Code reads such a file into
+ * the agent's context by itself, without a tool call or an Approval. (An invisible character wouldn't do: it becomes
+ * part of the first folder's name, which a `..` after it takes away again.) Handles, roles, emails, package names,
+ * decorators and paths inside the folder stay as they are.
+ */
+export const inertImports = (text: string): string =>
+  text.replace(/(?:\\ |\S)+/gu, (word) => {
+    if (!word.includes("@")) return word
+    const up = Math.max(word.lastIndexOf("/.."), word.lastIndexOf("\\.."))
+    return word.replace(
+      /(?<![\p{L}\p{N}.%+-])@(?=(["'~/\\.[]|[A-Za-z]:[\\/]|[\w-]+:[^\s:])?)/gu,
+      (at, outside: string | undefined, index: number) => (outside !== undefined || index < up ? "@ " : at),
+    )
+  })
 /** At most this many pins (newest first) go into a turn, each cut to PIN_LINE_CHARS, all within PIN_CHARS. */
 export const PIN_LIMIT = 10
 export const PIN_LINE_CHARS = 300
@@ -89,4 +105,15 @@ export const gatesLine = (gates: Gates): string => {
 export const withGates = (text: string, gates: Gates): string => {
   const line = gatesLine(gates)
   return line === "" ? text : `${text}\n\n${line}`
+}
+
+/**
+ * What a turn sends to T3: every turn's text leaves through here. No file is imported by anything in it (whoever wrote
+ * it, a new source included), except by `own`: the trigger as the person whose computer runs the turn typed it, which
+ * `buildPrompt` puts last. null: they didn't.
+ */
+export const turnText = (text: string, own: string | null, gates: Gates): string => {
+  const kept = own === null ? "" : oneLine(own)
+  const others = text.endsWith(kept) ? text.length - kept.length : text.length
+  return withGates(inertImports(text.slice(0, others)) + text.slice(others), gates)
 }
