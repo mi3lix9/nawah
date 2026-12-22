@@ -68,11 +68,13 @@ The migrator runs only numbers above the last one it ran, so numbers follow `mai
 - A Group Bot is created with `bots.create({ kind: "group", homeGroupId })` by a member with `AddBots`, and joins in the same transaction. It runs on its maker's computer.
 - Its automations post in its home Group. The default target is the Group's default room; `bot-chat` isn't offered and `quiet` posts nothing. A held post's Approval shows in the owner's Inbox and in the target room.
 - When its owner leaves or is removed, or the Group is deleted, the Bot leaves and becomes `me`, with its automations paused. It is never deleted.
-- `bots.setKind(botId, kind, homeGroupId?)`, owner only. Switching to `me` or `group` removes it from the places it can no longer be in; the client lists them first and asks.
+- When a Group Bot itself is removed or banned there, the same happens.
+- `bots.setKind(botId, kind, homeGroupId?)`, owner only. Switching to `me` or `group` removes it from the places it can no longer be in and pauses the automations that watch or post there; the client lists them first with `bots.kindChanges` and asks. A Bot Chat that closes keeps its messages and opens again with them.
 - Migration: a Bot that is in a Group, a channel or another conversation than its owner's Bot Chat, or that others can open or call as a guest, becomes `everywhere`; every other Bot becomes `me`.
 - **Per Group**, `bot_places` also gets `reply_in`, `use_access`, `instructions` (≤ 4 000 characters) and `notes`. The owner sets them. The Group's instructions go in front of a T3 thread's first message, and again when they have changed since that thread last got them.
-- **Notes per place.** `notes_read` and `notes_write` use the notes of the turn's Group; in a Bot Chat, the Bot's own notes. Notes never cross places. `agents.notes` and `agents.setNotes` take an optional `groupId`. Existing notes stay the Bot Chat's.
-- Group admins see each Bot in the Group's settings with its owner, whose computer it runs on, its effective modes, a limit and Remove.
+- **Outside people** get the Group's instructions, never notes. A wake whose payload someone else wrote gets no notes in a Group.
+- **Notes per place.** `notes_read` and `notes_write` use the notes of the turn's Group; in a Bot Chat, the Bot's own notes. Notes never cross places: anywhere else (a Chat, a channel, as a guest) the Bot has none, and an automation that moves to another place starts a new T3 thread. `agents.notes` and `agents.setNotes` take an optional `groupId`. Existing notes stay the Bot Chat's.
+- Group admins see each Bot in the Group's settings (`bots.inGroup`, needs `ManageBots`) with its owner, whose computer it runs on, its effective modes, a limit and Remove.
 
 ## 3 · Bot templates
 
