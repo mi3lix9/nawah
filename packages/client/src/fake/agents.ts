@@ -51,13 +51,17 @@ export class FakeAgents {
       role?: string
       askAccess?: AskAccess
       gates?: Gates
+      gatesFollowMode?: boolean
       teamLimits?: TeamLimits
     },
   ): Bot {
     const bot = this.db.ownBot(botId)
     const next: Bot = { ...bot, ...patch }
-    this.db.bots.set(botId, next)
-    return next
+    // Like the server: another promise or spend was set by hand; while they follow the mode, "always" is stored.
+    const byHand = next.gates.promise !== "always" || next.gates.spend !== "always"
+    const gatesFollowMode = patch.gatesFollowMode ?? (next.gatesFollowMode && !byHand)
+    const gates: Gates = gatesFollowMode ? { ...next.gates, promise: "always", spend: "always" } : next.gates
+    return this.db.saveBot({ ...next, gates, gatesFollowMode })
   }
 
   getNotes(botId: string) {

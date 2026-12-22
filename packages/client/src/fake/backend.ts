@@ -285,12 +285,13 @@ export const fakeHandlers = (db: FakeDb) =>
       "connectors.models": ({ connectorId }) => run(() => db.models(connectorId)),
       "bots.list": () => run(() => db.botsList()),
       "bots.create": (input) => run(() => db.createBot(input)),
-      "bots.update": ({ botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess, ...access }) =>
-        run(() => db.updateBot(botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess, access)),
-      "bots.myRunner": ({ botId }) => run(() => db.myRunner(botId)),
-      "bots.setRunner": ({ botId, connectorId, projectId, model, runtimeMode }) =>
-        run(() => db.setRunner(botId, connectorId, projectId, model, runtimeMode)),
-      "bots.removeRunner": ({ botId }) => run(() => db.removeRunner(botId)),
+      "bots.update": ({ botId, ...patch }) => run(() => db.updateBot(botId, patch)),
+      "bots.myRunner": () => run(() => null),
+      "bots.setRunner": () =>
+        run(() => {
+          throw new FakeError("Invalid", "A Bot runs only on its owner's computer")
+        }),
+      "bots.removeRunner": () => run(() => {}),
       "bots.grants": ({ botId }) => run(() => db.grantsOf(botId)),
       "bots.setGrant": ({ botId, subjectKind, subjectId, level }) =>
         run(() => db.setGrant(botId, subjectKind, subjectId, level)),
@@ -348,6 +349,9 @@ export const fakeAgentHandlers = (db: FakeDb) =>
   AgentRpcs.toLayer(
     AgentRpcs.of({
       "agents.updateBot": ({ botId, ...patch }) => run(() => db.agents.updateBot(botId, patch)),
+      "bots.move": ({ botId, connectorId, t3ProjectId }) => run(() => db.moveBot(botId, connectorId, t3ProjectId)),
+      "bots.places": ({ botId }) => run(() => db.placesOf(botId)),
+      "bots.setPlace": ({ botId, groupId, patch }) => run(() => db.setPlace(botId, groupId, patch)),
       "agents.notes": ({ botId }) => run(() => db.agents.getNotes(botId)),
       "agents.setNotes": ({ botId, notes }) => run(() => db.agents.setNotes(botId, notes)),
       "automations.list": ({ botId }) => run(() => db.agents.list(botId)),

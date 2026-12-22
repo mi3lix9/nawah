@@ -3,7 +3,9 @@
 import {
   BOT_AGENT_DEFAULTS,
   MESSAGE_AGENT_DEFAULTS,
+  bitOf,
   CAPABILITY_BOT_RECIPES,
+  commandPrefix,
   findLinks,
   type LinkChoice,
   type LinkPreview,
@@ -28,7 +30,7 @@ import {
   type BotActivityItem,
   type BotGrant,
   type BotRequest,
-  type BotRunner,
+  type BotGroupPlace,
   type BotStatus,
   type GrantLevel,
   type GrantSubjectKind,
@@ -102,6 +104,7 @@ import { FakeFolders } from "./folders.ts"
 import { FakeStatusRules } from "./statusRules.ts"
 import { FakeAgents } from "./agents.ts"
 import { FakeRoleBook } from "./roleBook.ts"
+import type { BotPatch, PlacePatch } from "../botModel.ts"
 import { FakeStories, refOf } from "./stories.ts"
 
 /** Branded ids are strings at runtime; the fake builds them freely. */
@@ -121,6 +124,8 @@ const BOT_ACCESS_DEFAULTS = {
   instructions: "",
   recipeVersion: 0,
   runsOn: "owner",
+  ownFolder: false,
+  gatesFollowMode: true,
 } as const
 
 export class FakeError extends Error {
@@ -1058,6 +1063,8 @@ export class FakeDb {
       decidedBy: null,
       decidedAt: null,
       createdAt: this.now(),
+      reason: "question",
+      similar: null,
     }
     turn.approvalId = approval.id
     this.approvals.set(approval.id, approval)
@@ -1141,7 +1148,10 @@ export class FakeDb {
 
   private requestApproval(turn: Turn, tool: string, summary: string, detail: string) {
     const rule = this.rules.find(
-      (r) => r.botId === turn.botId && r.tool === tool && (r.pattern === null || detail.startsWith(r.pattern)),
+      (r) =>
+        r.botId === turn.botId &&
+        r.tool === tool &&
+        (r.pattern === null || r.pattern === (r.match === "prefix" ? commandPrefix(detail) : detail)),
     )
     if (rule) {
       this.step(turn, {
@@ -1167,6 +1177,8 @@ export class FakeDb {
       decidedBy: null,
       decidedAt: null,
       createdAt: this.now(),
+      reason: "mode",
+      similar: commandPrefix(detail),
     }
     turn.approvalId = approval.id
     this.approvals.set(approval.id, approval)
@@ -1219,7 +1231,10 @@ export class FakeDb {
     if (!a) throw new FakeError("NotFound", "approval")
     if (this.bots.get(a.botId)?.ownerId !== this.meId) throw new FakeError("Forbidden", "Only the Bot owner can decide")
     if (a.questions) throw new FakeError("Invalid", "Answer the question instead")
+    if (decision === "always-allow-similar" && a.similar === null)
+      throw new FakeError("Invalid", "Only this exact request can always be allowed")
     if (a.state !== "pending") return a
+    const always = decision === "always-allow" || decision === "always-allow-similar"
     const next: Approval = {
       ...a,
       state: decision === "deny" ? "denied" : "allowed",
@@ -1234,14 +1249,15 @@ export class FakeDb {
         if (m.kind === "approval" && m.ref === a.id)
           this.replace({
             ...m,
-            body: decision === "deny" ? "Denied" : decision === "always-allow" ? "Always allowed" : "Allowed",
+            body: decision === "deny" ? "Denied" : always ? "Always allowed" : "Allowed",
           })
-    if (decision === "always-allow") {
+    if (always) {
       this.rules.push({
         id: id(this.nextId("r")),
         botId: a.botId,
         tool: a.tool,
-        pattern: a.detail,
+        pattern: decision === "always-allow-similar" ? a.similar : a.detail,
+        match: decision === "always-allow-similar" ? "prefix" : "exact",
         createdBy: id(this.meId),
         createdAt: this.now(),
       })
@@ -2252,9 +2268,23 @@ export class FakeDb {
       if (b.connectorId === connectorId) this.setBotStatus(b.id, "off", "messages wait")
   }
 
+  /** The project's name on one of my computers; null for the Bot's own folder. */
+  private projectName(connectorId: string, t3ProjectId: string | null): string | null {
+    const connector = this.connectors.find((c) => c.id === connectorId)
+    if (!connector) throw new FakeError("Forbidden", "That computer isn't yours")
+    if (t3ProjectId === null) {
+      if (!connector.capabilities.includes(CAPABILITY_BOT_RECIPES))
+        throw new FakeError("Invalid", "Update nawah-connector on this computer")
+      return null
+    }
+    const project = this.projects.get(connectorId)?.find((p) => p.id === t3ProjectId)
+    if (!project) throw new FakeError("NotFound", "project")
+    return project.name
+  }
+
   createBot(input: {
     connectorId: string
-    t3ProjectId: string
+    t3ProjectId: string | null
     handle: string
     displayName: string
     replyIn: Bot["replyIn"]
@@ -2262,15 +2292,12 @@ export class FakeDb {
     guestAccess?: Bot["guestAccess"] | undefined
     soul?: string | undefined
     instructions?: string | undefined
-    runsOn?: Bot["runsOn"] | undefined
     runtimeMode: RuntimeMode
     model: ModelSelection | null
   }) {
-    const connector = this.connectors.find((c) => c.id === input.connectorId)
-    if (!connector) throw new FakeError("Forbidden", "That computer isn't yours")
+    const projectName = this.projectName(input.connectorId, input.t3ProjectId)
     if (this.memberByHandle(input.handle)) throw new FakeError("Conflict", `@${input.handle} is taken`)
-    const project = this.projects.get(connector.id)?.find((p) => p.id === input.t3ProjectId)
-    if (!project) throw new FakeError("NotFound", "project")
+    const connector = this.connectors.find((c) => c.id === input.connectorId)!
     const bot: Bot = {
       ...BOT_AGENT_DEFAULTS,
       id: id(this.nextId("b")),
@@ -2278,63 +2305,92 @@ export class FakeDb {
       handle: input.handle,
       displayName: input.displayName,
       connectorId: connector.id,
-      t3ProjectId: project.id,
-      t3ProjectName: project.name,
+      t3ProjectId: id(input.t3ProjectId ?? ""),
+      t3ProjectName: projectName ?? "",
+      computerName: connector.name,
       replyIn: input.replyIn,
       chatMode: input.chatMode ?? "threads",
       guestAccess: input.guestAccess ?? "off",
       ...BOT_ACCESS_DEFAULTS,
+      ownFolder: projectName === null,
       soul: input.soul ?? "",
       instructions: input.instructions ?? "",
       recipeVersion: input.soul || input.instructions ? 1 : 0,
-      runsOn: input.runsOn ?? "owner",
       runtimeMode: input.runtimeMode,
       model: input.model,
       photoUpdatedAt: null,
       createdAt: this.now(),
     }
-    this.bots.set(bot.id, bot)
     this.botStatus.set(bot.id, { botId: bot.id, state: connector.online ? "idle" : "off", detail: null })
+    return this.saveBot(bot)
+  }
+
+  /** Stores the Bot and tells every open client, like the server's `BotService.announce`. */
+  saveBot(bot: Bot): Bot {
+    this.bots.set(bot.id, bot)
+    this.emit({ _tag: "BotStatusChanged", status: this.botStatus.get(bot.id)!, bot })
     return bot
   }
 
-  updateBot(
-    botId: string,
-    displayName: string,
-    replyIn: Bot["replyIn"],
-    runtimeMode: RuntimeMode,
-    model: ModelSelection | null,
-    chatMode?: Bot["chatMode"],
-    guestAccess?: Bot["guestAccess"],
-    access: Partial<
-      Pick<Bot, "useAccess" | "chatAccess" | "levelCaps" | "paused" | "soul" | "instructions" | "runsOn">
-    > = {},
-  ) {
+  /** A patch: a key left out (or undefined) stays. */
+  updateBot(botId: string, patch: { readonly [K in keyof BotPatch]?: BotPatch[K] | undefined }) {
     const bot = this.ownBot(botId)
-    const next = {
+    const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as BotPatch
+    const next = { ...bot, ...given }
+    // Like the server: the version rises when the soul or the instructions change.
+    const edited = next.soul !== bot.soul || next.instructions !== bot.instructions
+    return this.saveBot({ ...next, recipeVersion: bot.recipeVersion + (edited ? 1 : 0) })
+  }
+
+  moveBot(botId: string, connectorId: string, t3ProjectId: string | null) {
+    const bot = this.ownBot(botId)
+    const projectName = this.projectName(connectorId, t3ProjectId)
+    for (const t of this.turns.values()) if (t.botId === botId) this.stop(t.id)
+    const connector = this.connectors.find((c) => c.id === connectorId)!
+    this.botStatus.set(botId, { botId: bot.id, state: connector.online ? "idle" : "off", detail: null })
+    return this.saveBot({
       ...bot,
-      displayName,
-      replyIn,
-      runtimeMode,
-      model,
-      chatMode: chatMode ?? bot.chatMode,
-      guestAccess: guestAccess ?? bot.guestAccess,
-      useAccess: access.useAccess ?? bot.useAccess,
-      chatAccess: access.chatAccess ?? bot.chatAccess,
-      levelCaps: access.levelCaps ?? bot.levelCaps,
-      paused: access.paused ?? bot.paused,
-      soul: access.soul ?? bot.soul,
-      instructions: access.instructions ?? bot.instructions,
-      // Like the server: the version rises when the soul or the instructions change.
-      recipeVersion:
-        bot.recipeVersion +
-        ((access.soul ?? bot.soul) !== bot.soul || (access.instructions ?? bot.instructions) !== bot.instructions
-          ? 1
-          : 0),
-      runsOn: access.runsOn ?? bot.runsOn,
-    }
-    this.bots.set(botId, next)
-    return next
+      connectorId: connector.id,
+      computerName: connector.name,
+      t3ProjectId: id(t3ProjectId ?? ""),
+      t3ProjectName: projectName ?? "",
+      ownFolder: projectName === null,
+    })
+  }
+
+  /** `botId groupId` → the Bot's settings there. */
+  private readonly places = new Map<string, Required<PlacePatch>>()
+
+  placesOf(botId: string): Array<BotGroupPlace> {
+    const bot = this.bots.get(botId)
+    if (!bot) throw new FakeError("NotFound", "bot")
+    const all = this.members
+      .filter((m) => m.memberId === (botId as string))
+      .map((m): BotGroupPlace => ({
+        botId: bot.id,
+        groupId: m.groupId,
+        groupName: this.groups.get(m.groupId)!.name,
+        ...(this.places.get(`${botId} ${m.groupId}`) ?? { mode: null, memberMode: null, limitMode: null }),
+      }))
+    const mine = bot.ownerId === this.meId ? all : all.filter((p) => this.managesBots(p.groupId))
+    if (bot.ownerId !== this.meId && mine.length === 0) throw new FakeError("Forbidden", "This Bot isn't yours")
+    return mine
+  }
+
+  private managesBots(groupId: string) {
+    return (this.roleBook.groupBits(groupId, this.meId) & bitOf("ManageBots")) !== 0n
+  }
+
+  setPlace(botId: string, groupId: string, patch: PlacePatch): BotGroupPlace {
+    const place = this.placesOf(botId).find((p) => p.groupId === groupId)
+    if (!place) throw new FakeError("Invalid", "This Bot isn't in the Group")
+    if ((patch.mode !== undefined || patch.memberMode !== undefined) && this.bots.get(botId)!.ownerId !== this.meId)
+      throw new FakeError("Forbidden", "Only the Bot's owner can set its permissions")
+    if (patch.limitMode !== undefined && !this.managesBots(groupId))
+      throw new FakeError("Forbidden", "You need the ManageBots permission to do this")
+    const { mode, memberMode, limitMode } = { ...place, ...patch }
+    this.places.set(`${botId} ${groupId}`, { mode, memberMode, limitMode })
+    return { ...place, ...patch }
   }
 
   // ---- Bot access: grants, requests, Activity (a single-person world: the server's rules, the same shapes) ----
@@ -2374,54 +2430,6 @@ export class FakeDb {
       (g) => g.botId === botId && g.subjectKind === subjectKind && g.subjectId === subjectId,
     )
     if (at >= 0) this.grants.splice(at, 1)
-  }
-
-  // ---- Runners: my own setup for a Bot (a single-person world, so only mine exist) ----
-
-  readonly runners = new Map<string, BotRunner>()
-
-  myRunner(botId: string): BotRunner | null {
-    if (!this.bots.has(botId)) throw new FakeError("NotFound", "bot")
-    const runner = this.runners.get(botId)
-    return runner
-      ? { ...runner, online: this.connectors.find((c) => c.id === runner.connectorId)?.online ?? false }
-      : null
-  }
-
-  setRunner(
-    botId: string,
-    connectorId: string,
-    projectId: string | null,
-    model: ModelSelection | null,
-    runtimeMode: RuntimeMode,
-  ): BotRunner {
-    const bot = this.bots.get(botId)
-    if (!bot) throw new FakeError("NotFound", "bot")
-    if (bot.ownerId === this.meId) throw new FakeError("Invalid", "Your own Bot runs on your own computer already")
-    if (bot.runsOn === "owner") throw new FakeError("Invalid", "This Bot runs only on its owner's computer")
-    const connector = this.connectors.find((c) => c.id === connectorId)
-    if (!connector) throw new FakeError("NotFound", "connector")
-    if (!connector.capabilities.includes(CAPABILITY_BOT_RECIPES))
-      throw new FakeError("Invalid", "Update nawah-connector on this computer")
-    const project = projectId === null ? null : this.projects.get(connectorId)?.find((p) => p.id === projectId)
-    if (projectId !== null && !project) throw new FakeError("Invalid", "That computer has no such project")
-    const runner: BotRunner = {
-      botId: id(botId),
-      connectorId: connector.id,
-      t3ProjectId: project ? project.id : null,
-      t3ProjectName: project ? project.name : null,
-      model,
-      runtimeMode,
-      online: connector.online,
-      createdAt: this.now(),
-    }
-    this.runners.set(botId, runner)
-    return runner
-  }
-
-  removeRunner(botId: string) {
-    if (!this.bots.has(botId)) throw new FakeError("NotFound", "bot")
-    this.runners.delete(botId)
   }
 
   openRequests(): Array<BotRequest> {
@@ -2694,6 +2702,7 @@ export class FakeDb {
         connectorId: id(connectorId),
         t3ProjectId: id(`t3p_${project}`),
         t3ProjectName: project,
+        computerName: ownerId === ali ? laptop.name : null,
         replyIn: "mention",
         chatMode: "threads",
         guestAccess: "off",
@@ -2907,6 +2916,8 @@ export class FakeDb {
       decidedBy: null,
       decidedAt: null,
       createdAt: at(67 * MIN),
+      reason: "mode",
+      similar: null,
     }
     this.approvals.set(pending.id, pending)
     this.botStatus.set(reviewer, { botId: id(reviewer), state: "needs-you", detail: "1 waiting" })
@@ -3112,6 +3123,8 @@ export class FakeDb {
       decidedBy: id(ali),
       decidedAt: at(2 * DAY - 4 * MIN),
       createdAt: at(2 * DAY - 3 * MIN),
+      reason: "mode",
+      similar: null,
     }
     this.approvals.set(allowed.id, allowed)
     say(atlasChat.id, atlas, "Allowed", 2 * DAY - 3 * MIN, {

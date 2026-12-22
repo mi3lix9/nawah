@@ -1,0 +1,148 @@
+// A Bot's computer, modes and Group settings for views on any platform (specs/bot-model/SPEC.md §1). Each action is a
+// call that answers a store update, like the ones in botAccess.ts.
+import {
+  CAPABILITY_BOT_RECIPES,
+  effectiveGates,
+  RUNTIME_MODES,
+  supportedMode,
+  type Bot,
+  type BotGroupPlace,
+  type BotId,
+  type Connector,
+  type ConnectorId,
+  type GateLevel,
+  type Gates,
+  type GroupId,
+  type RuntimeMode,
+  type T3Model,
+  type T3ProjectId,
+} from "@nawah/contracts"
+import { Effect } from "effect"
+import type { StoreUpdate } from "./botAccess.ts"
+import type { Call, ClientFailure } from "./NawahClient.ts"
+import { sameId } from "./live.ts"
+import { withBotCopy, type Store } from "./store.ts"
+
+export { supportedMode }
+
+/** What changed on a Bot: only the keys that did. */
+export type BotPatch = Partial<
+  Pick<
+    Bot,
+    | "displayName"
+    | "replyIn"
+    | "chatMode"
+    | "guestAccess"
+    | "useAccess"
+    | "chatAccess"
+    | "levelCaps"
+    | "paused"
+    | "soul"
+    | "instructions"
+    | "runtimeMode"
+    | "model"
+  >
+>
+
+export const updateBot = (call: Call, botId: BotId, patch: BotPatch): Effect.Effect<StoreUpdate, ClientFailure> =>
+  Effect.map(
+    call("bots.update", { botId, ...patch }),
+    (bot): StoreUpdate =>
+      (s) =>
+        withBotCopy(s, bot),
+  )
+
+/** `t3ProjectId` null: the Bot's own folder there. */
+export const moveBot = (
+  call: Call,
+  botId: BotId,
+  connectorId: ConnectorId,
+  t3ProjectId: T3ProjectId | null,
+): Effect.Effect<StoreUpdate, ClientFailure> =>
+  Effect.map(
+    call("bots.move", { botId, connectorId, t3ProjectId }),
+    (bot): StoreUpdate =>
+      (s) =>
+        withBotCopy(s, bot),
+  )
+
+// ---- Its computer --------------------------------------------------------------------------------------
+
+/** Where a Bot runs: `computer` null for someone else's ("Runs on <owner>'s computer"), `project` null for its own folder. */
+export const botHome = (
+  store: Store,
+  bot: Bot,
+): { readonly computer: string | null; readonly project: string | null } => ({
+  computer: bot.computerName ?? store.connectors.find((c) => c.id === bot.connectorId)?.name ?? null,
+  project: bot.ownFolder ? null : bot.t3ProjectName,
+})
+
+/** The computers of mine where a Bot can have its own folder. */
+export const recipeCapableConnectors = (store: Store): ReadonlyArray<Connector> =>
+  store.connectors.filter((c) => c.capabilities.includes(CAPABILITY_BOT_RECIPES))
+
+/** The one computer or project to fill in by itself; null when the person has to choose. */
+export const onlyChoice = <A>(choices: ReadonlyArray<A>): A | null => (choices.length === 1 ? choices[0]! : null)
+
+// ---- Modes ---------------------------------------------------------------------------------------------
+
+/** The modes a picker offers for a model (undefined: the project's default, whose provider isn't known: every mode). */
+export const offeredModes = (model: T3Model | undefined): ReadonlyArray<RuntimeMode> =>
+  RUNTIME_MODES.filter((mode) => supportedMode(mode, model?.runtimeModes) === mode)
+
+/** The patch of "Ask before…" for one gate; `promise` or `spend` set by hand ends following the mode. */
+export const gatePatch = (
+  bot: Bot,
+  gate: keyof Gates,
+  level: GateLevel,
+): { readonly gates: Gates; readonly gatesFollowMode?: false } =>
+  gate === "promise" || gate === "spend"
+    ? // The other of the two keeps the level the screen showed.
+      { gates: { ...effectiveGates(bot, bot.runtimeMode), [gate]: level }, gatesFollowMode: false }
+    : { gates: { ...bot.gates, [gate]: level } }
+
+// ---- Settings per Group --------------------------------------------------------------------------------
+
+export type PlacePatch = Partial<Pick<BotGroupPlace, "mode" | "memberMode" | "limitMode">>
+
+/** The Bot's settings in each Group it is in; undefined until `loadPlaces`. */
+export const placesOf = (store: Store, botId: string): ReadonlyArray<BotGroupPlace> | undefined =>
+  store.botPlaces[botId]
+
+export const withPlaces = (s: Store, botId: string, places: ReadonlyArray<BotGroupPlace>): Store => ({
+  ...s,
+  botPlaces: { ...s.botPlaces, [botId]: places },
+})
+
+export const withPlace = (s: Store, place: BotGroupPlace): Store =>
+  withPlaces(s, place.botId, [
+    ...(placesOf(s, place.botId) ?? []).filter((p) => !sameId(p.groupId, place.groupId)),
+    place,
+  ])
+
+export const loadPlaces = (call: Call, botId: BotId): Effect.Effect<StoreUpdate, ClientFailure> =>
+  Effect.map(
+    call("bots.places", { botId }),
+    (places): StoreUpdate =>
+      (s) =>
+        withPlaces(s, botId, places),
+  )
+
+export const setPlace = (
+  call: Call,
+  botId: BotId,
+  groupId: GroupId,
+  patch: PlacePatch,
+): Effect.Effect<StoreUpdate, ClientFailure> =>
+  Effect.map(
+    call("bots.setPlace", { botId, groupId, patch }),
+    (place): StoreUpdate =>
+      (s) =>
+        withPlace(s, place),
+  )
+
+/** Members would go from always asking to running commands by themselves: the client asks the owner to confirm, once. */
+export const opensToMembers = (place: BotGroupPlace, memberMode: RuntimeMode | null): boolean =>
+  memberMode !== null &&
+  memberMode !== "approval-required" &&
+  (place.memberMode === null || place.memberMode === "approval-required")

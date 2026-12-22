@@ -209,8 +209,7 @@ export const unknownApprovals = (store: Store, messages: ReadonlyArray<Message>)
       m.kind === "approval" &&
       m.ref &&
       !store.approvals[m.ref] &&
-      // My Bots' approvals, and those of a Bot I run on my own computer (its turns there are mine to decide).
-      (store.bots.some((b) => b.bot.id === (m.authorId as string)) || (store.runners[m.authorId] ?? null) !== null)
+      store.bots.some((b) => b.bot.id === (m.authorId as string))
         ? [m.ref]
         : [],
     ),

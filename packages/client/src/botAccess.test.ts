@@ -7,33 +7,23 @@ import {
   activityState,
   answerRequest,
   mayOpenBotChat,
-  mayRunOnMyComputer,
   requestNoticeState,
   withActivity,
   withAnswered,
   withGrant,
   withoutGrant,
-  withRunner,
   botActivityOf,
   botGrantsOf,
-  botStateFor,
   loadActivity,
   loadGrants,
   loadMoreActivity,
   loadMoreGrants,
   loadMoreRequests,
   loadRequests,
-  loadRunner,
-  myRunnerOf,
   openBotRequests,
-  recipeCapableConnectors,
   removeGrant,
-  removeRunner,
   setGrant,
-  setRunner,
 } from "./botAccess.ts"
-import { applyLive } from "./live.ts"
-import { unknownApprovals } from "./select.ts"
 import { layerFake } from "./fake/backend.ts"
 import { FakeDb } from "./fake/db.ts"
 import { NawahClient } from "./NawahClient.ts"
@@ -187,71 +177,6 @@ describe("Bot access in the client", () => {
     }).pipe(Effect.provide(layer))
   })
 
-  it.effect("a runner: someone else's Bot that runs elsewhere, on a computer that can run recipes", () => {
-    const { db, layer } = world()
-    return Effect.gen(function* () {
-      const { call } = yield* NawahClient
-      const mine = botOf(db)
-      // A Bot made by someone else (the fake is a one-person world, so it is put there).
-      const theirs = {
-        ...mine,
-        id: "b_theirs" as typeof mine.id,
-        ownerId: "p_hussein" as typeof mine.ownerId,
-        runsOn: "user-then-owner" as const,
-      }
-      db.bots.set(theirs.id, theirs)
-      const laptop = db.connectors[0]!
-      let store = emptyStore
-      const input = {
-        botId: theirs.id,
-        connectorId: laptop.id,
-        projectId: null,
-        model: null,
-        runtimeMode: "approval-required",
-      } as const
-
-      assert.deepStrictEqual(
-        recipeCapableConnectors({ ...store, connectors: db.connectors }).map((c) => c.id),
-        [laptop.id],
-      )
-      assert.strictEqual((yield* Effect.flip(setRunner(call, { ...input, botId: mine.id })))._tag, "Invalid") // my own
-      db.bots.set(theirs.id, { ...theirs, runsOn: "owner" })
-      assert.strictEqual((yield* Effect.flip(setRunner(call, input)))._tag, "Invalid") // runs only for its owner
-      db.bots.set(theirs.id, theirs)
-      assert.strictEqual(
-        (yield* Effect.flip(setRunner(call, { ...input, projectId: "t3p_nope" as never })))._tag,
-        "Invalid",
-      )
-      Object.assign(laptop, { capabilities: [] })
-      const old = yield* Effect.flip(setRunner(call, input))
-      assert.deepStrictEqual(
-        [old._tag, "message" in old ? old.message : ""],
-        ["Invalid", "Update nawah-connector on this computer"],
-      )
-      Object.assign(laptop, { capabilities: ["bot-recipes"] })
-
-      store = (yield* loadRunner(call, theirs.id))(store)
-      assert.strictEqual(myRunnerOf(store, theirs.id), null)
-      store = (yield* setRunner(call, { ...input, projectId: "t3p_nawah" as never }))(store)
-      assert.deepStrictEqual(
-        [myRunnerOf(store, theirs.id)?.t3ProjectName, myRunnerOf(store, theirs.id)?.online],
-        ["nawah", true],
-      )
-      // The avatar shows my computer's state, not the owner's.
-      store = { ...store, botStatus: { [theirs.id]: { botId: theirs.id, state: "working", detail: null } } }
-      assert.strictEqual(botStateFor(store, theirs.id)?.state, "idle")
-      store = applyLive(
-        store,
-        { _tag: "RunnerStatusChanged", status: { botId: theirs.id, state: "needs-you", detail: "1 waiting" } },
-        { openConversationId: null },
-      )
-      assert.strictEqual(botStateFor(store, theirs.id)?.state, "needs-you")
-      store = (yield* removeRunner(call, theirs.id))(store)
-      assert.strictEqual(myRunnerOf(store, theirs.id), null)
-      assert.strictEqual(botStateFor(store, theirs.id)?.state, "working")
-    }).pipe(Effect.provide(layer))
-  })
-
   it.effect("a recipe: create from a template's values, and the version rises with an edit", () => {
     const { db, layer } = world()
     return Effect.gen(function* () {
@@ -267,14 +192,10 @@ describe("Bot access in the client", () => {
         chatMode: reviewer.chatMode,
         soul: reviewer.soul,
         instructions: reviewer.instructions,
-        runsOn: "user-then-owner",
         runtimeMode: reviewer.runtimeMode,
         model: null,
       })
-      assert.deepStrictEqual(
-        [made.recipeVersion, made.runsOn, made.soul === reviewer.soul],
-        [1, "user-then-owner", true],
-      )
+      assert.deepStrictEqual([made.recipeVersion, made.soul === reviewer.soul], [1, true])
       const edit = {
         botId: made.id,
         displayName: "Rev",
@@ -374,17 +295,6 @@ describe("Bot access in the client", () => {
     const answered = withAnswered(withOpen, { ...open, state: "allowed", decidedAt: T0 })
     assert.strictEqual(answered.botRequests.length, 0)
     assert.strictEqual(answered.inbox[0]!.readAt, T0)
-
-    const runner = { botId: "b_1" } as unknown as Parameters<typeof withRunner>[2] & object
-    const ran = withRunner(
-      { ...s, runnerStatus: { b_1: { botId: "b_1", state: "working", detail: null } } as never },
-      "b_1",
-      runner,
-    )
-    assert.strictEqual(myRunnerOf(ran, "b_1"), runner)
-    const gone = withRunner(ran, "b_1", null)
-    assert.strictEqual(myRunnerOf(gone, "b_1"), null)
-    assert.strictEqual(gone.runnerStatus["b_1"], undefined)
   })
 
   it("a bot-request notice reads its state from the body the server keeps", () => {
@@ -398,43 +308,18 @@ describe("Bot access in the client", () => {
     )
   })
 
-  it("Run on my computer and Bot Chats follow the owner's choices", () => {
+  it("Bot Chats follow the owner's choice", () => {
     const { db } = world()
     const mine = botOf(db)
     const theirs = [...db.bots.values()].find((b) => b.ownerId !== db.meId)!
-    assert.isFalse(mayRunOnMyComputer({ ...mine, runsOn: "user" }, db.meId))
-    assert.isTrue(mayRunOnMyComputer({ ...theirs, runsOn: "user" }, db.meId))
-    assert.isFalse(mayRunOnMyComputer({ ...theirs, runsOn: "owner" }, db.meId))
     assert.isTrue(mayOpenBotChat(mine, db.meId))
     assert.isFalse(mayOpenBotChat({ ...theirs, chatAccess: "owner" }, db.meId))
     assert.isTrue(mayOpenBotChat({ ...theirs, chatAccess: "granted" }, db.meId))
   })
 
-  it("approvals of a Bot I run on my computer load like my own Bots'", () => {
-    const card = { id: "m_1", kind: "approval", ref: "a_1", authorId: "b_theirs" } as unknown as Parameters<
-      typeof unknownApprovals
-    >[1][number]
-    assert.deepStrictEqual(unknownApprovals(emptyStore, [card]), [])
-    const running = withRunner(emptyStore, "b_theirs", { botId: "b_theirs" } as never)
-    assert.deepStrictEqual(unknownApprovals(running, [card]), ["a_1"])
-  })
-
-  it("approvalDecider: the server's decider, else the thread starter on a runner Bot, else the owner", () => {
-    const bot = { bot: { id: "b_1", ownerId: "p_owner", runsOn: "user-then-owner" } }
-    const store = {
-      ...emptyStore,
-      conversations: { c_1: { members: { bots: [bot] } } },
-      messages: { c_1: [{ id: "m_root", authorId: "p_ben" }] },
-    } as never
-    const card = { authorId: "b_1", conversationId: "c_1", threadRootId: "m_root", deciderId: null } as never
-    assert.strictEqual(approvalDecider(store, card, "p_owner"), "p_ben")
-    assert.strictEqual(
-      approvalDecider(store, { ...(card as object), deciderId: "p_owner" } as never, "p_owner"),
-      "p_owner",
-    )
-    assert.strictEqual(
-      approvalDecider(store, { ...(card as object), threadRootId: null } as never, "p_owner"),
-      "p_owner",
-    )
+  it("approvalDecider: the server's decider, else the owner", () => {
+    const card = { authorId: "b_1", deciderId: null } as never
+    assert.strictEqual(approvalDecider(emptyStore, card, "p_owner"), "p_owner")
+    assert.strictEqual(approvalDecider(emptyStore, { deciderId: "p_2" } as never, "p_owner"), "p_2")
   })
 })

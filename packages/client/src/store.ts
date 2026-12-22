@@ -11,6 +11,8 @@ import {
   BotActivityItem,
   BotGrant,
   BotRequest,
+  type Bot,
+  BotGroupPlace,
   BotRunner,
   BotStatus,
   BotWithStatus,
@@ -134,10 +136,10 @@ export const Store = Schema.Struct({
   botRequests: Schema.Array(BotRequest),
   /** botId → turns other people started on my Bot, newest first, as far as pages were loaded. */
   botActivity: Schema.Record(Schema.String, Schema.Array(BotActivityItem)),
-  /** botId → my setup to run the Bot on my own computer; null when I have none. Absent until `loadRunner`. */
+  /** botId → its settings in each Group it is in (`loadPlaces`). */
+  botPlaces: Schema.Record(Schema.String, Schema.Array(BotGroupPlace)),
+  /** @deprecated Always empty; kept until the Bot screens stop reading it. */
   runners: Schema.Record(Schema.String, Schema.NullOr(BotRunner)),
-  /** botId → the state of my own computer for a Bot I run on it, from RunnerStatusChanged. `botStatus` is the owner's. */
-  runnerStatus: Schema.Record(Schema.String, BotStatus),
   projects: Schema.Record(Schema.String, Schema.Array(T3Project)),
   /** connectorId → the models its T3 offers. */
   models: Schema.Record(Schema.String, Schema.Array(T3Model)),
@@ -216,8 +218,8 @@ export const emptyStore: Store = {
   botGrants: {},
   botRequests: [],
   botActivity: {},
+  botPlaces: {},
   runners: {},
-  runnerStatus: {},
   projects: {},
   models: {},
   roles: {},
@@ -264,6 +266,23 @@ export const sortHome = (rows: ReadonlyArray<HomeRow>): ReadonlyArray<HomeRow> =
 
 export const upsertHomeRow = (rows: ReadonlyArray<HomeRow>, row: HomeRow): ReadonlyArray<HomeRow> =>
   sortHome([...rows.filter((r) => homeRowKey(r) !== homeRowKey(row)), row])
+
+/** A Bot changed: every copy of it is replaced (my list, members and guests of loaded conversations). */
+export const withBotCopy = (store: Store, bot: Bot): Store => {
+  const swap = (list: ReadonlyArray<BotWithStatus>): ReadonlyArray<BotWithStatus> =>
+    list.some((b) => b.bot.id === bot.id) ? list.map((b) => (b.bot.id === bot.id ? { ...b, bot } : b)) : list
+  return {
+    ...store,
+    bots: swap(store.bots),
+    conversations: Object.fromEntries(
+      Object.entries(store.conversations).map(([id, view]) => {
+        const [bots, guests] = [swap(view.members.bots), swap(view.members.guests)]
+        const same = bots === view.members.bots && guests === view.members.guests
+        return [id, same ? view : { ...view, members: { ...view.members, bots, guests } }]
+      }),
+    ),
+  }
+}
 
 /** The Group a room conversation belongs to, from loaded Groups. */
 export const groupOfConversation = (

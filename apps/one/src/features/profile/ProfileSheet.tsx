@@ -6,7 +6,6 @@ import {
   customOf,
   isBlockedByMe,
   mayOpenBotChat,
-  mayRunOnMyComputer,
   isContact,
   personById,
   presenceOf,
@@ -15,7 +14,6 @@ import {
   statusWords,
   type Store,
 } from "@nawah/client"
-import { ProfileRunner } from "../bot/access.tsx"
 import type { BotWithStatus, GroupRole, PersonWithStatus } from "@nawah/contracts"
 import { intlTag } from "@nawah/ui/i18n"
 import { Link, One } from "one"
@@ -240,11 +238,6 @@ export const ProfileSheet = ({ id }: { id: string }) => {
       {person ? (
         <div className="mx-4">
           <ProfileStories owner={{ _tag: "person", personId: person.person.id }} />
-        </div>
-      ) : null}
-      {bot && mayRunOnMyComputer(bot.bot, me) ? (
-        <div className="mx-4">
-          <ProfileRunner bot={bot.bot} />
         </div>
       ) : null}
       {common.length > 0 ? (

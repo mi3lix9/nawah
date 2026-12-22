@@ -405,6 +405,7 @@ export type PlannedCall =
         readonly role?: string
         readonly askAccess?: AskAccess
         readonly gates?: Gates
+        readonly gatesFollowMode?: false
         readonly teamLimits?: TeamLimits
       }
     }
@@ -472,6 +473,8 @@ export const planTemplate = (
         ...(s.initiative ? { initiative: s.initiative } : {}),
         ...(s.askAccess ? { askAccess: s.askAccess } : {}),
         ...(s.gates ? { gates: { ...currentGates(botId), ...s.gates } } : {}),
+        // What a template says about promises or spending holds in every permission mode.
+        ...(s.gates?.promise || s.gates?.spend ? { gatesFollowMode: false } : {}),
         ...(s.teamLimits ? { teamLimits: s.teamLimits } : {}),
       },
     })
