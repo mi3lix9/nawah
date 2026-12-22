@@ -1,11 +1,13 @@
 // Cross-pane UI state that apps/web keeps in `Model.ui` (apps/web/src/app/model.ts). State one screen owns stays in
 // that screen's useState; only what several panes read lives here. Feature agents add fields as they port.
 import { parseRecent } from "@nawah/client"
-import { DEFAULT_THEME, type NawahTheme, parseTheme, type ThemeMode } from "@nawah/ui/theme"
+import { type NawahTheme, parseTheme, SERVER_THEME, startTheme, type ThemeMode } from "@nawah/ui/theme"
 import { Option } from "effect"
 import type { LinkChoice, NewContent } from "@nawah/contracts"
 import type { Picked } from "../features/conversation/attach/picked.ts"
 import { useSyncExternalStore } from "react"
+import { savedServer } from "../session/backend.ts"
+import { knownInfo } from "../session/serverInfo.ts"
 import { readPref, writePref } from "../session/storage.ts"
 
 /** A room's or Section's settings tab: its form, or its Permissions (overwrites). */
@@ -191,6 +193,7 @@ export interface Ui {
   readonly membersOpen: boolean
   readonly recentEmoji: ReadonlyArray<string>
   readonly theme: ThemeMode
+  /** The server's own theme (`startTheme`) is kept as no choice, so it follows the owner's accent. */
   readonly chatTheme: NawahTheme
   /** This device's wallpaper photo (a JPEG data URL), shown instead of the theme's wallpaper. */
   readonly wallpaperImage: string | null
@@ -240,6 +243,8 @@ export interface Ui {
   readonly membersPeek: boolean
   /** Messages from blocked people I chose to Show. */
   readonly shownBlocked: ReadonlyArray<string>
+  /** The last room I had open in a workspace: Home opens it on a wide screen. Kept on this device. */
+  readonly lastRoomId: string | null
   /** The open chat folder; null is All chats. Kept on this device. */
   readonly folderId: string | null
   /** The open feed: a folder's id, SAVED_FEED, or null for All. Kept on this device. */
@@ -261,6 +266,8 @@ export interface Ui {
   } | null
   /** The story composer: my own story, or a Group's (`groupId`, posted by one of its admins). */
   readonly storyComposer: { readonly groupId: string | null } | null
+  /** The invite that sign-up or sign-in just used: `/join/<code>` then opens its Group, with no second Join. */
+  readonly joined: string | null
 }
 
 /** A message sent here that the server hasn't confirmed (web `Pending`). */
@@ -302,7 +309,9 @@ let state: Ui = {
   membersOpen: readPref("membersOpen") !== "0",
   recentEmoji: parseRecent(readPref("emoji.recent")),
   theme: themePref === "light" || themePref === "dark" ? themePref : "system",
-  chatTheme: Option.getOrElse(parseTheme(readPref("chatTheme") ?? ""), () => DEFAULT_THEME),
+  chatTheme: Option.getOrElse(parseTheme(readPref("chatTheme") ?? ""), () =>
+    startTheme(knownInfo(savedServer()).rules.accent),
+  ),
   wallpaperImage: wallpaperPref?.startsWith("data:image/") ? wallpaperPref : null,
   threadsPanel: null,
   pinsPanel: null,
@@ -325,12 +334,14 @@ let state: Ui = {
   memberCard: null,
   membersPeek: false,
   shownBlocked: [],
+  lastRoomId: readPref("lastRoom"),
   folderId: readPref("folder"),
   feedFolderId: readPref("feedFolder"),
   feedTap: 0,
   channelTopic: {},
   storyViewer: null,
   storyComposer: null,
+  joined: null,
 }
 
 /** Fields kept on this device, with their localStorage key and encoding. */
@@ -341,8 +352,9 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   membersOpen: ["membersOpen", (v) => (v ? "1" : "0")],
   recentEmoji: ["emoji.recent", (v) => JSON.stringify(v)],
   theme: ["theme", (v) => v],
-  chatTheme: ["chatTheme", (v) => JSON.stringify(v)],
+  chatTheme: ["chatTheme", (v) => (v.name === SERVER_THEME ? null : JSON.stringify(v))],
   wallpaperImage: ["chatWallpaper.image", (v) => v],
+  lastRoomId: ["lastRoom", (v) => v],
   folderId: ["folder", (v) => v],
   feedFolderId: ["feedFolder", (v) => v],
 }

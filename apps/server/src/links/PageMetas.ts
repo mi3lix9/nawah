@@ -1,7 +1,9 @@
 import type { PageMeta } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { now } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 
 /** A page's card, and the PhotoStore key of its photo (null for none). */
 export interface PageCard {
@@ -44,6 +46,8 @@ export class PageMetas extends Context.Service<
     PageMetas,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
+      const { rules } = yield* OwnerSettingsRef
 
       const channel = (where: "id" | "invite") => (value: string) =>
         sql<{
@@ -67,6 +71,7 @@ export class PageMetas extends Context.Service<
         switch (page._tag) {
           case "Channel":
           case "ChannelInvite": {
+            if (!rules.channels) return null
             const ch =
               page._tag === "Channel" ? yield* channel("id")(page.channelId) : yield* channel("invite")(page.code)
             // By id, only a public channel: a private one opens to its subscribers alone.
@@ -88,7 +93,8 @@ export class PageMetas extends Context.Service<
               SELECT g.id, g.name, g.photo_updated_at,
                      (SELECT count(*)::int FROM group_members m WHERE m.group_id = g.id) AS members
               FROM invites i JOIN groups g ON g.id = i.group_id
-              WHERE i.code = ${page.code} AND i.expires_at > ${t} AND (i.max_uses IS NULL OR i.uses < i.max_uses)`
+              WHERE i.code = ${page.code} AND i.expires_at > ${t} AND (i.max_uses IS NULL OR i.uses < i.max_uses)
+                AND ${workspace.groupShown(sql`g.id`)}`
             if (!g) return null
             return {
               title: g.name,

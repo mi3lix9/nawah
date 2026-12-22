@@ -7,11 +7,14 @@ import {
   can,
   type GroupView,
   isRoomName,
+  isWorkspace,
   orderedRooms,
   presenceOf,
   roomNameInput,
   shownName,
   statusWords,
+  connectionsOn,
+  type Store,
 } from "@nawah/client"
 import { type ConversationMembers, isBotMember } from "@nawah/contracts"
 import { dirOf, locale } from "@nawah/ui/i18n"
@@ -66,7 +69,7 @@ const ALL_TABS: ReadonlyArray<{
   readonly icon: IconName
   readonly word: () => string
   /** Shown only to members who may use it. */
-  readonly shown?: (view: GroupView) => boolean
+  readonly shown?: (view: GroupView, store: Store) => boolean
 }> = [
   { tab: "general", icon: "info", word: () => t("perm.tab.general") },
   { tab: "members", icon: "users", word: () => t("membersTitle") },
@@ -79,7 +82,7 @@ const ALL_TABS: ReadonlyArray<{
     shown: (v) => can(v.myPermissions, "CreateInvites"),
   },
   { tab: "rooms", icon: "hash", word: () => t("roomsTitle") },
-  { tab: "connections", icon: "link", word: () => t("ag.connections") },
+  { tab: "connections", icon: "link", word: () => t("ag.connections"), shown: (_, store) => connectionsOn(store) },
   {
     tab: "automations",
     icon: "clock",
@@ -89,7 +92,7 @@ const ALL_TABS: ReadonlyArray<{
   { tab: "templates", icon: "file", word: () => t("ag.templates"), shown: (v) => can(v.myPermissions, "ManageGroup") },
 ]
 
-const tabsOf = (view: GroupView) => ALL_TABS.filter((x) => !x.shown || x.shown(view))
+const tabsOf = (view: GroupView, store: Store) => ALL_TABS.filter((x) => !x.shown || x.shown(view, store))
 
 /** Arrow keys follow the reading direction and wrap; Home and End jump to the ends. */
 const keyTab = (TABS: ReturnType<typeof tabsOf>, from: Tab, key: string): Tab | undefined => {
@@ -149,7 +152,7 @@ const Tool = ({
   </button>
 )
 
-const RoleTag = ({ role }: { role: "owner" | "admin" | "member" | undefined }) =>
+export const RoleTag = ({ role }: { role: "owner" | "admin" | "member" | undefined }) =>
   role ? (
     <span
       className={cn(
@@ -250,7 +253,7 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
 
   const canEdit = can(view.myPermissions, "ManageGroup")
   const manageRooms = can(view.myPermissions, "ManageRooms")
-  const TABS = tabsOf(view)
+  const TABS = tabsOf(view, store)
   // A tab I lost the right to (a role changed while open) falls back to Members.
   const shownTab: Tab = TABS.some((x) => x.tab === tab) ? tab : "members"
   const count = members ? members.people.length + members.bots.length : view.members.length
@@ -396,7 +399,7 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
             {t("addMembers")}
           </Button>
         ) : null}
-        {canEdit ? (
+        {canEdit && store.server.rules.stories ? (
           <Button
             variant="secondary"
             className="gap-1.5 text-sm max-sm:w-full max-sm:justify-center"
@@ -594,8 +597,9 @@ const Members = ({
           ))}
         </SettingsGroup>
       ) : null}
-      {/* Leaving is about membership, so it closes the member list (WhatsApp's "Exit group"). Owners can't leave. */}
-      {view.me.role !== "owner" ? (
+      {/* Leaving is about membership, so it closes the member list (WhatsApp's "Exit group"). Owners can't leave, and
+          in a workspace nobody does. */}
+      {view.me.role !== "owner" && !isWorkspace(store) ? (
         <SettingsGroup label={t("group.leave")}>
           <SettingsRow
             icon="logout"

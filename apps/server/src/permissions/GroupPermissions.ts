@@ -17,6 +17,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { asMember, asPerson, newId, nonEmpty, now } from "../util.ts"
 import {
   groupBits,
@@ -81,7 +82,7 @@ const VIEW_ROOM = bitOf("ViewRoom")
 export class GroupPermissions extends Context.Service<
   GroupPermissions,
   {
-    /** What `memberId` may do in the Group. Empty for someone who isn't a member. NotFound if the Group doesn't exist. */
+    /** What `memberId` may do in the Group. Empty for someone who isn't a member. NotFound if the Group doesn't exist or the workspace hides it. */
     forGroup(groupId: GroupId, memberId: string): Effect.Effect<PermissionSet, NotFound>
     /** What `memberId` may do in the room: the Group's bits with the Section's and the room's overwrites applied. */
     forRoom(roomId: RoomId, memberId: string): Effect.Effect<PermissionSet, NotFound>
@@ -130,6 +131,7 @@ export class GroupPermissions extends Context.Service<
     GroupPermissions,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const conversations = yield* ConversationService
       const events = yield* LiveEvents
 
@@ -140,8 +142,12 @@ export class GroupPermissions extends Context.Service<
         everyone: r.everyone,
       })
 
-      /** One query: the Group's owner, whether `memberId` is in it, and the roles they hold (`@everyone` among them). */
-      const loadMember = Effect.fnUntraced(function* (groupId: string, memberId: string) {
+      /**
+       * One query: the Group's owner, whether `memberId` is in it, and the roles they hold (`@everyone` among them).
+       * NotFound for a Group the workspace hides, unless `hiddenToo`: keeping rooms and labels in step asks for any
+       * Group, also one that is being made and isn't the workspace's yet.
+       */
+      const loadMember = Effect.fnUntraced(function* (groupId: string, memberId: string, hiddenToo = false) {
         const rows = yield* sql<{
           ownerId: string
           isMember: boolean
@@ -156,7 +162,7 @@ export class GroupPermissions extends Context.Service<
           LEFT JOIN group_members gm ON gm.group_id = g.id AND gm.member_id = ${memberId}
           LEFT JOIN group_roles r ON r.group_id = g.id AND gm.member_id IS NOT NULL AND (r.everyone OR EXISTS (
             SELECT 1 FROM group_member_roles mr WHERE mr.group_id = g.id AND mr.member_id = gm.member_id AND mr.role_id = r.id))
-          WHERE g.id = ${groupId}`.pipe(Effect.orDie)
+          WHERE g.id = ${groupId} AND ${hiddenToo ? sql`TRUE` : workspace.groupShown(sql`g.id`)}`.pipe(Effect.orDie)
         if (rows.length === 0) return yield* new NotFound({ what: "group", id: groupId })
         const roles = rows.flatMap((r) =>
           r.roleId === null
@@ -390,7 +396,7 @@ export class GroupPermissions extends Context.Service<
         memberId: string,
         options?: SyncOptions,
       ) {
-        const loaded = yield* loadMember(groupId, memberId).pipe(Effect.orDie)
+        const loaded = yield* loadMember(groupId, memberId, true).pipe(Effect.orDie)
         const rooms = yield* sql<RoomRef>`
           SELECT r.id, r.section_id, r.conversation_id, c.last_seq
           FROM rooms r JOIN conversations c ON c.id = r.conversation_id WHERE r.group_id = ${groupId}`.pipe(
@@ -455,7 +461,7 @@ export class GroupPermissions extends Context.Service<
         groupId: GroupId,
         memberId: string,
       ) {
-        const loaded = yield* loadMember(groupId, memberId)
+        const loaded = yield* loadMember(groupId, memberId, true)
         const role = roleLabel(loaded.ownerId === memberId, groupBitsOf(loaded, memberId))
         yield* sql`UPDATE group_members SET role = ${role} WHERE group_id = ${groupId} AND member_id = ${memberId}`.pipe(
           Effect.orDie,

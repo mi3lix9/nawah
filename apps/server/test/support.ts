@@ -19,6 +19,7 @@ import type { BotGates } from "../src/connections/BotGates.ts"
 import type { Inbound } from "../src/connections/InboundSettings.ts"
 import { OutsideHttp } from "../src/connections/OutsideHttp.ts"
 import { AuthService } from "../src/auth/AuthService.ts"
+import type { OwnerSettings } from "../src/config/ownerSettings.ts"
 import { Conversation } from "../src/conversations/Conversation.ts"
 import { dbLayer } from "../src/db/Db.ts"
 import { ConversationService } from "../src/conversations/ConversationService.ts"
@@ -49,6 +50,7 @@ export const makeTestApp = (
     readonly inbound?: Partial<Inbound>
     /** An existing database: a second app on it is the server after a restart. */
     readonly url?: string
+    readonly owner?: OwnerSettings
   } = {},
 ) =>
   Layer.unwrap(
@@ -69,6 +71,7 @@ export const makeTestApp = (
         outsideHttp: extra.outsideHttp ?? OutsideHttp.layerOffline,
         ...(extra.botGates ? { botGates: extra.botGates } : {}),
         resendApiKey: extra.resendApiKey ?? null,
+        ...(extra.owner ? { owner: extra.owner } : {}),
         ...(extra.inbound ? { inbound: extra.inbound } : {}),
         // Tests move the TestClock by minutes; the cluster must not think its shard locks expired meanwhile.
         shardingConfig: { shardLockRefreshInterval: "1 hour", shardLockExpiration: "7 days" },

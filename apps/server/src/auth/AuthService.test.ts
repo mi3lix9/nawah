@@ -6,7 +6,7 @@ import { TestClock } from "effect/testing"
 import { expect } from "vitest"
 import { flush, person, signedUp, TestApp } from "../../test/support.ts"
 import { deviceLabel, sha256 } from "../util.ts"
-import { AuthService, SESSION_TTL_MS, TICKET_TTL_MS } from "./AuthService.ts"
+import { AuthService, TICKET_TTL_MS } from "./AuthService.ts"
 
 const NONE = "" as SessionId
 
@@ -82,7 +82,7 @@ it.layer(TestApp, { timeout: 120_000 })("AuthService", (it) => {
       expect(yield* auth.authenticate(a.token)).toBe(a.person.id)
       // The clock can't be advanced 30 days (every scheduled tick would run), so move the session's expiry instead.
       const sql = yield* SqlClient.SqlClient
-      expect(a.expiresAt).toBe(SESSION_TTL_MS)
+      expect(a.expiresAt).toBe(30 * 86_400_000)
       yield* sql`UPDATE sessions SET expires_at = 0 WHERE person_id = ${a.person.id}`
       expect((yield* Effect.flip(auth.authenticate(a.token)))._tag).toBe("Unauthenticated")
 

@@ -32,6 +32,8 @@ export type Connector = typeof Connector.Type
 export const CAPABILITY_BOT_RECIPES = "bot-recipes"
 /** A connector that answers `ListSkills`; older ones would fail on a command they don't know, so they are never sent one. */
 export const CAPABILITY_SKILLS = "skills"
+/** A connector that never turns a turn's mode into one above `StartTurn.maxRuntimeMode`. */
+export const CAPABILITY_MODE_CAP = "mode-cap"
 
 export const ConnectorLink = Schema.Struct({
   code: Schema.String,
@@ -83,6 +85,8 @@ export const ConnectorCommand = Schema.Union([
     text: Schema.String,
     /** The Bot's mode. The connector sends "full-access" instead of "auto" when the model's provider has no "auto". */
     runtimeMode: RuntimeMode,
+    /** The server owner's cap (`NAWAH_BOT_MAX_ACCESS`), sent only when there is one: the "auto" fallback stays under it. */
+    maxRuntimeMode: Schema.optionalKey(RuntimeMode),
     /** null: the project's default model (as before). */
     model: Schema.NullOr(ModelSelection),
     /** Used when `model` is null and this computer lists it; otherwise the project's default. */

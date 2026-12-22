@@ -12,6 +12,8 @@ import {
   type PatternId,
   PRESETS,
   type Scheme,
+  SERVER_THEME,
+  startTheme,
   themeTokens,
   type Wallpaper,
   WALLPAPERS,
@@ -22,6 +24,7 @@ import { Option } from "effect"
 import { type ReactNode, useState } from "react"
 import { setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
+import { useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Icon, Textarea, useToast } from "../../ui/index.ts"
 import { ColorInput } from "./ColorInput.tsx"
 import { pickWallpaper } from "./photo.ts"
@@ -155,6 +158,9 @@ export const ThemePage = () => {
   const scheme = useScheme()
   const current = encodeTheme(theme)
   const toast = useToast()
+  const { accent } = useSessionState().store.server.rules
+  // Going back to the server's accent: the first tile, where the owner set one.
+  const themes = accent === null ? PRESETS : [startTheme(accent), ...PRESETS]
   const [paste, setPaste] = useState<string | null>(null)
   const [pasteError, setPasteError] = useState<string | null>(null)
   return (
@@ -171,7 +177,7 @@ export const ThemePage = () => {
           aria-label={t("chatTheme")}
           className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2 pt-1 pb-2"
         >
-          {PRESETS.map((p) => {
+          {themes.map((p) => {
             const on = encodeTheme(p) === current
             return (
               <button
@@ -296,7 +302,8 @@ export const ThemePage = () => {
                 e.preventDefault()
                 const parsed = parseTheme(paste)
                 if (Option.isNone(parsed)) return setPasteError(t("themeNotJson"))
-                setTheme(parsed.value)
+                // A pasted theme is a choice, also one copied from a server's own.
+                setTheme(parsed.value.name === SERVER_THEME ? { ...parsed.value, name: "Custom" } : parsed.value)
                 setPaste(null)
               }}
             >

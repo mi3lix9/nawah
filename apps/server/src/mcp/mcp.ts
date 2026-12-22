@@ -18,6 +18,7 @@ import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { RATE_LIMIT } from "../messages/MessageService.ts"
 import type { TurnLevel } from "../teams/limits.ts"
 import { now } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { callTeamTool, TEAM_TOOLS } from "./teamTools.ts"
 import {
   BOT_TOOL_GROUPS,
@@ -71,7 +72,7 @@ export interface BotThread {
  * The Bot behind `t3ThreadId`, as seen by the connector with this token: only a turn that runs on that very
  * computer counts (the owner's, or the one of a person who runs the Bot on their own), so one computer can never
  * act as a Bot for a turn that runs elsewhere. null when the thread is
- * not a Nawah Bot's (any other T3 thread on the machine).
+ * not a Nawah Bot's (any other T3 thread on the machine), or its Bot's owner is out of the workspace.
  *
  * A T3 thread serves one Nawah thread (or a bot-chat's main flow), but a new turn there records the
  * T3 thread only once its start result arrives: the current turn is the latest of that Nawah thread.
@@ -81,6 +82,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
   t3ThreadId: string,
 ) {
   const sql = yield* SqlClient.SqlClient
+  const workspace = yield* Workspace
   const [row] = yield* sql<{
     botId: string
     handle: string
@@ -128,6 +130,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     LEFT JOIN messages m ON m.id = t.trigger_message_id
     LEFT JOIN automation_runs ar ON ar.id = t.automation_run_id
     LEFT JOIN automations au ON au.id = ar.automation_id
+    WHERE ${workspace.isMember(sql`b.owner_id`)}
     ORDER BY (t.state IN ('starting', 'running', 'awaiting-approval')) DESC, t.started_at DESC LIMIT 1`.pipe(
     Effect.orDie,
   )
@@ -233,7 +236,7 @@ const THREAD_TOOLS = new Set<BotEndpoint>([
   "threads.reopen",
 ])
 
-/** What the Bot holds in the turn's Group, read on every list and call: a promotion counts at once. null: not a member. */
+/** What the Bot holds in the turn's Group, read on every list and call: a promotion counts at once. null: not a member, or the Group is hidden. */
 const groupFlagsOf = (thread: BotThread) =>
   Effect.gen(function* () {
     if (thread.groupId === null) return null
@@ -243,7 +246,9 @@ const groupFlagsOf = (thread: BotThread) =>
         Effect.orDie,
       )
     if (rows.length === 0) return null
-    return yield* (yield* GroupPermissions).forGroup(thread.groupId as GroupId, thread.botId).pipe(Effect.orDie)
+    return yield* (yield* GroupPermissions)
+      .forGroup(thread.groupId as GroupId, thread.botId)
+      .pipe(Effect.orElseSucceed(() => null))
   })
 
 /** The flag an admin tool needs: held by the Bot to be offered, and by the asker on a turn someone else started. */

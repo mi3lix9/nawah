@@ -386,6 +386,16 @@ export const customTheme = (before: NawahTheme, after: NawahTheme): NawahTheme =
   }
 }
 
+/** The name of a theme in the server owner's accent (`startTheme`), which nobody picked; an edited one is "Custom". */
+export const SERVER_THEME = "Server"
+
+/** The theme of someone who picked none: Classic, or Classic in the server owner's accent when they set one. */
+export const startTheme = (accent: string | null): NawahTheme =>
+  Option.match(Schema.decodeUnknownOption(Hex)(accent), {
+    onNone: () => DEFAULT_THEME,
+    onSome: (own) => ({ ...customTheme(DEFAULT_THEME, { ...DEFAULT_THEME, accent: own }), name: SERVER_THEME }),
+  })
+
 /** Ready wallpapers for the Wallpaper card: the presets' ones, with the preset's name. Picking one keeps accent
  *  and bubbles. */
 export const WALLPAPERS: ReadonlyArray<{ name: string; wallpaper: Wallpaper }> = PRESETS.flatMap((p) =>

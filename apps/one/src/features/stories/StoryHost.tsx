@@ -14,6 +14,7 @@ export const StoryHost = () => {
   useEffect(() => {
     if (unknown) loadGroupPeople(session, session.getState().store, unknown.split(","))
   }, [session, unknown])
+  if (!store.server.rules.stories) return null
   return (
     <>
       <StoryViewer />

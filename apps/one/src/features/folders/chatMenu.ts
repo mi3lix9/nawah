@@ -8,6 +8,7 @@ import {
   homeRowRef,
   inFolder,
   isPinned,
+  isWorkspace,
   MUTE_CHOICES,
   type MuteFor,
   rowMuted,
@@ -25,21 +26,23 @@ export const chatFolderItems = (store: Store, row: HomeRow, folderId: string | n
   const folder = folderById(store, folderId)
   const ctx = folderCtx(store, now)
   const pinned = isPinned(store, folder?.id ?? null, ref)
-  const muted = rowMuted(row, now)
+  const mute: MenuItem = rowMuted(row, now)
+    ? { value: "f:unmute", label: t("mute.unmute"), icon: "bell" }
+    : {
+        value: "f:mute",
+        label: t("mute.title"),
+        icon: "bellOff",
+        children: MUTE_CHOICES.map((c) => ({ value: `f:mute:${c}`, label: t(`mute.${c}`) })),
+      }
+  // A workspace's list has no folders and no pins: only the latest activity orders it.
+  if (isWorkspace(store)) return [mute]
   return [
     {
       value: pinned ? "f:unpin" : "f:pin",
       label: t(pinned ? "folders.unpin" : "folders.pin"),
       icon: pinned ? "pinOff" : "pin",
     },
-    muted
-      ? { value: "f:unmute", label: t("mute.unmute"), icon: "bell" }
-      : {
-          value: "f:mute",
-          label: t("mute.title"),
-          icon: "bellOff",
-          children: MUTE_CHOICES.map((c) => ({ value: `f:mute:${c}`, label: t(`mute.${c}`) })),
-        },
+    mute,
     {
       value: "f:add",
       label: t("folders.addTo"),

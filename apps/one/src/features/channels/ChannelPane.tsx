@@ -6,7 +6,7 @@ import type { Channel, ChannelRow, ChannelTopic } from "@nawah/contracts"
 import { One } from "one"
 import { type ReactNode } from "react"
 import { insets, ownTopBar } from "../../app/chrome.ts"
-import { channelHref, feedHref, goHome, groupHref, homeHref, navigate } from "../../app/nav.ts"
+import { channelHref, feedHref, goHome, homeHref, navigate, roomsHref } from "../../app/nav.ts"
 import { NotFoundPane } from "../../app/NotFoundPane.tsx"
 import { openSheet, setUi, useUi } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
@@ -362,6 +362,7 @@ export const ChannelPane = ({
   from: "chats" | "feed" | { groupId: string }
 }) => {
   const { row, channel, missing } = useChannel(channelId)
+  const { store } = useSessionState()
   if (missing && !channel) return <NotFoundPane />
   if (!channel)
     return (
@@ -369,7 +370,7 @@ export const ChannelPane = ({
         {t("common.loading")}
       </div>
     )
-  const backHref = from === "chats" ? homeHref : from === "feed" ? feedHref : groupHref(from.groupId)
+  const backHref = from === "chats" ? homeHref : from === "feed" ? feedHref : roomsHref(store, from.groupId)
   return <LoadedChannel key={channel.id} channel={channel} row={row} backHref={backHref} />
 }
 

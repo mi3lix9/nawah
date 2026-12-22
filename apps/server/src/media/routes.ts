@@ -1,7 +1,8 @@
-import { MAX_MEDIA_BYTES, MediaUpload } from "@nawah/contracts"
+import { MediaUpload } from "@nawah/contracts"
 import { Data, Effect, Layer, Schema, Stream } from "effect"
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { AuthService } from "../auth/AuthService.ts"
+import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { liveConnector, resolveThread } from "../mcp/mcp.ts"
 import { T3_THREAD_HEADER } from "../mcp/routes.ts"
 import { MediaService } from "./MediaService.ts"
@@ -41,47 +42,51 @@ const caller = Effect.gen(function* () {
   return bot?.inFlight ? bot.botId : null
 })
 
-/** `POST /api/media`: raw bytes in, `Media` out (201). */
-const upload = Effect.gen(function* () {
-  const request = yield* HttpServerRequest.HttpServerRequest
-  const media = yield* MediaService
-  const member = yield* caller
-  if (member === null) return HttpServerResponse.empty({ status: 401 })
-  // Refused before a byte is read: a stranger's body is never read, and the size and rate come first.
-  if (Number(request.headers["content-length"] ?? 0) > MAX_MEDIA_BYTES) return fail(413, "The file is too big")
-  yield* media.admit(member)
-  const meta = Schema.decodeUnknownOption(Schema.fromJsonString(MediaUpload))(request.headers["x-nawah-media"])
-  if (meta._tag === "None") return fail(400, "Missing or bad X-Nawah-Media header")
-  // shortcut: the body is buffered in memory (at most 100 MB), upgrade to streaming into the store if uploads grow.
-  const chunks: Array<Uint8Array> = []
-  let size = 0
-  yield* request.stream.pipe(
-    Stream.runForEach((chunk) => {
-      size += chunk.length
-      if (size > MAX_MEDIA_BYTES) return Effect.fail(new TooBig())
-      chunks.push(chunk)
-      return Effect.void
+/** `POST /api/media`: raw bytes in, `Media` out (201), at most `maxFileMb` (`NAWAH_MAX_FILE_MB`). */
+const upload = (maxFileMb: number) => {
+  const maxBytes = maxFileMb * 1024 * 1024
+  const tooBig = fail(413, `Files can be up to ${maxFileMb} MB`)
+  return Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    const media = yield* MediaService
+    const member = yield* caller
+    if (member === null) return HttpServerResponse.empty({ status: 401 })
+    // Refused before a byte is read: a stranger's body is never read, and the size and rate come first.
+    if (Number(request.headers["content-length"] ?? 0) > maxBytes) return tooBig
+    yield* media.admit(member)
+    const meta = Schema.decodeUnknownOption(Schema.fromJsonString(MediaUpload))(request.headers["x-nawah-media"])
+    if (meta._tag === "None") return fail(400, "Missing or bad X-Nawah-Media header")
+    // shortcut: the body is buffered in memory (at most `maxFileMb`), upgrade to streaming into the store if uploads grow.
+    const chunks: Array<Uint8Array> = []
+    let size = 0
+    yield* request.stream.pipe(
+      Stream.runForEach((chunk) => {
+        size += chunk.length
+        if (size > maxBytes) return Effect.fail(new TooBig())
+        chunks.push(chunk)
+        return Effect.void
+      }),
+    )
+    const saved = yield* media.upload(
+      member,
+      request.headers["content-type"] ?? "",
+      new Uint8Array(Buffer.concat(chunks)),
+      meta.value,
+    )
+    return HttpServerResponse.jsonUnsafe(saved, { status: 201 })
+  }).pipe(
+    Effect.catchTags({
+      TooBig: () => Effect.succeed(tooBig),
+      Invalid: (e) => Effect.succeed(fail(400, e.message)),
+      RateLimited: (e) =>
+        Effect.succeed(
+          fail(429, "Too many uploads, wait a moment", { "retry-after": String(Math.ceil(e.retryAfterMs / 1000)) }),
+        ),
     }),
+    // A body that breaks off is the sender's problem.
+    Effect.catchTag("HttpServerError", () => Effect.succeed(fail(400, "The upload was cut off"))),
   )
-  const saved = yield* media.upload(
-    member,
-    request.headers["content-type"] ?? "",
-    new Uint8Array(Buffer.concat(chunks)),
-    meta.value,
-  )
-  return HttpServerResponse.jsonUnsafe(saved, { status: 201 })
-}).pipe(
-  Effect.catchTags({
-    TooBig: () => Effect.succeed(fail(413, "The file is too big")),
-    Invalid: (e) => Effect.succeed(fail(400, e.message)),
-    RateLimited: (e) =>
-      Effect.succeed(
-        fail(429, "Too many uploads, wait a moment", { "retry-after": String(Math.ceil(e.retryAfterMs / 1000)) }),
-      ),
-  }),
-  // A body that breaks off is the sender's problem.
-  Effect.catchTag("HttpServerError", () => Effect.succeed(fail(400, "The upload was cut off"))),
-)
+}
 
 /** `bytes=a-b`, `a-` or `-n` against a file of `size` bytes: [start, end] inclusive, "full" to ignore the header, null if unsatisfiable. */
 const parseRange = (header: string | undefined, size: number): readonly [number, number] | "full" | null => {
@@ -122,7 +127,11 @@ const serve = Effect.gen(function* () {
   return HttpServerResponse.fromWeb(new Response(body.stream(), { status: range === "full" ? 200 : 206, headers }))
 })
 
-export const MediaRoutes = Layer.mergeAll(
-  HttpRouter.add("POST", "/api/media", upload),
-  HttpRouter.add("GET", "/api/media/:id", serve),
+export const MediaRoutes = Layer.unwrap(
+  Effect.map(Effect.service(OwnerSettingsRef), ({ rules }) =>
+    Layer.mergeAll(
+      HttpRouter.add("POST", "/api/media", upload(rules.maxFileMb)),
+      HttpRouter.add("GET", "/api/media/:id", serve),
+    ),
+  ),
 )
