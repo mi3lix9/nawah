@@ -77,6 +77,9 @@ describe("status presets", () => {
     assert.deepStrictEqual(weekend.when._tag === "schedule" ? weekend.when.days : null, [0, 6])
     const onSite = moved.find((r) => r.name === "On site")!
     assert.deepStrictEqual(onSite.only?.days, [1, 2, 3, 4, 5])
+    const everyDay = withDays(g.rules, [0, 1, 2, 3, 4], [0, 1, 2, 3, 4, 5, 6])
+    assert.isUndefined(everyDay.find((r) => r.name === "Weekend"))
+    assert.deepStrictEqual(sharedDays(everyDay), [0, 1, 2, 3, 4, 5, 6])
     const gym = STATUS_PRESETS.find((p) => p.id === "gym")!.build({ workDays: [0, 1, 2, 3, 4], places }, text)
     assert.isNull(sharedDays(gym.rules))
   })

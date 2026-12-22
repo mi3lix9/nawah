@@ -337,7 +337,8 @@ export const sharedDays = (rules: ReadonlyArray<StatusRule>): ReadonlyArray<numb
 
 /**
  * Moves a rule set from days `from` to days `to`: every window on `from` moves to `to`, and every window on the other
- * days (the weekend) moves to the days left over, so Sun–Thu → Mon–Fri also turns Fri–Sat into Sat–Sun.
+ * days (the weekend) moves to the days left over, so Sun–Thu → Mon–Fri also turns Fri–Sat into Sat–Sun. With all seven
+ * days picked, the weekend rule is removed.
  */
 export const withDays = (
   rules: ReadonlyArray<StatusRule>,
@@ -350,14 +351,19 @@ export const withDays = (
   const move = (w: ScheduleWindow): ScheduleWindow =>
     sameDays(w.days, from)
       ? { ...w, days: next }
-      : restFrom.length > 0 && restTo.length > 0 && sameDays(w.days, restFrom)
+      : restFrom.length > 0 && sameDays(w.days, restFrom)
         ? { ...w, days: restTo }
         : w
-  return rules.map((r) => ({
-    ...r,
-    when: r.when._tag === "schedule" ? { _tag: "schedule", ...move(r.when) } : r.when,
-    only: r.only ? move(r.only) : null,
-  }))
+  // Every day is a work day now: the days-off rule has no days left, so it goes.
+  const dayOff = (r: StatusRule) =>
+    restFrom.length > 0 && restTo.length === 0 && windowsOf(r).some((w) => sameDays(w.days, restFrom))
+  return rules
+    .filter((r) => !dayOff(r))
+    .map((r) => ({
+      ...r,
+      when: r.when._tag === "schedule" ? { _tag: "schedule", ...move(r.when) } : r.when,
+      only: r.only ? move(r.only) : null,
+    }))
 }
 
 /** One place in one rule: where a new set's missing place goes. */

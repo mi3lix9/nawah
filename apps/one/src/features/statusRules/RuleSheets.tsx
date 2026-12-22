@@ -1,6 +1,6 @@
 // A rule set's sheet (its name, one Days row, its rules: tap to edit, a switch each, add, delete) and the rule editor:
 // When / Only / Set / Until, as in the owner's mock-up. The rule editor also edits a new set that isn't saved yet.
-import { groupDraft, newRuleId, rulePlaceIds, sharedDays, withDays } from "@nawah/client"
+import { groupDraft, missingPlace, newRuleId, rulePlaceIds, sharedDays, withDays } from "@nawah/client"
 import type { Place, PlaceId, ScheduleWindow, StatusRule, StatusRuleGroup } from "@nawah/contracts"
 import { useState } from "react"
 import { openSheet, type Sheet } from "../../app/ui.ts"
@@ -12,6 +12,7 @@ import { SettingsGroup, SettingsRow } from "../settings/parts.tsx"
 import { EmojiPicker } from "../status/StatusPicker.tsx"
 import { useStatusRulesActions } from "./actions.ts"
 import { Block, DateTimeField, DayChips, localDate, SwitchLine, TimeSelect } from "./fields.tsx"
+import { canPin } from "./pins.ts"
 import { deviceWorkDays } from "./TemplateSheets.tsx"
 import { minutesWords, ruleLine, ruleText } from "./words.ts"
 
@@ -219,13 +220,22 @@ export const EditStatusRuleSheet = ({ s }: { s: Extract<Sheet, { _tag: "EditStat
   const back = () =>
     openSheet(s.draft ?? (group ? { _tag: "StatusRuleGroup", groupId: group.id } : { _tag: "AddStatusRules" }))
   /** In a new set: its rules with this one replaced, or added at the end. */
-  const inDraft = (rule: StatusRule | null) => {
+  const draftWith = (rule: StatusRule | null) => {
     const d = s.draft!.draft
     const rest = d.rules.filter((x) => x.id !== s.ruleId)
     const rules =
       rule === null ? rest : existing ? d.rules.map((x) => (x.id === rule.id ? rule : x)) : [...d.rules, rule]
-    openSheet({ ...s.draft!, draft: { ...d, rules } })
+    return { ...s.draft!, draft: { ...d, rules } }
   }
+  const inDraft = (rule: StatusRule | null) => openSheet(draftWith(rule))
+  /** In a new set on a phone: the place this rule still needs, to add as a new place (keeping my edits so far). */
+  const newPlaceSlot =
+    s.draft && canPin
+      ? missingPlace(
+          [r],
+          places.map((p) => p.id),
+        )
+      : null
   const wrong = problem(r, places)
   const kinds: ReadonlyArray<{ value: WhenKind; label: string }> = [
     { value: "schedule", label: t("rules.when.schedule") },
@@ -322,6 +332,16 @@ export const EditStatusRuleSheet = ({ s }: { s: Extract<Sheet, { _tag: "EditStat
             />
           </>
         )}
+        {newPlaceSlot ? (
+          <button
+            type="button"
+            onClick={() => openSheet({ _tag: "EditPlace", placeId: null, back: draftWith(r), slot: newPlaceSlot })}
+            className="inline-flex items-center gap-1.5 self-start text-sm font-medium text-[var(--accent)]"
+          >
+            <Icon name="plus" size={14} />
+            {t("rules.addNewPlace")}
+          </button>
+        ) : null}
       </Block>
 
       <Block title={t("rules.only")}>
