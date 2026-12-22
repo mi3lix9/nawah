@@ -29,7 +29,7 @@ import { GroupPermissions } from "../src/permissions/GroupPermissions.ts"
 import { Remote, RemoteError } from "../src/media/Remote.ts"
 
 /** A fresh database in the shared container, so test files never see each other's rows or cluster state. */
-const freshDatabaseUrl = Effect.gen(function* () {
+export const freshDatabaseUrl = Effect.gen(function* () {
   const uri = new URL(inject("pgUri"))
   const name = `t_${Math.random().toString(36).slice(2, 10)}`
   const admin = yield* SqlClient.SqlClient
@@ -38,8 +38,9 @@ const freshDatabaseUrl = Effect.gen(function* () {
   return uri.toString()
 }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(inject("pgUri")), maxConnections: 1 })))
 
-/** The whole app (services, entities, single-runner cluster) on a fresh database. */
-export const makeTestApp = (
+/** The whole app (services, entities, single-runner cluster) on one database: a second one on it is a restart. */
+export const testAppOn = (
+  url: string,
   photos: Layer.Layer<PhotoStore>,
   extra: {
     readonly remote?: Layer.Layer<Remote>
@@ -49,30 +50,32 @@ export const makeTestApp = (
     readonly inbound?: Partial<Inbound>
   } = {},
 ) =>
-  Layer.unwrap(
-    Effect.map(freshDatabaseUrl, (url) =>
-      makeAppLayer(dbLayer(url), {
-        photos,
-        // Nothing reaches the real internet unless a test says so.
-        remote:
-          extra.remote ??
-          Layer.succeed(
-            Remote,
-            Remote.of({
-              resolve: () => Effect.fail(new RemoteError({ reason: "offline" })),
-              get: () => Effect.fail(new RemoteError({ reason: "offline" })),
-            }),
-          ),
-        // Connections never reach Resend or Telegram unless a test stands in for them.
-        outsideHttp: extra.outsideHttp ?? OutsideHttp.layerOffline,
-        ...(extra.botGates ? { botGates: extra.botGates } : {}),
-        resendApiKey: extra.resendApiKey ?? null,
-        ...(extra.inbound ? { inbound: extra.inbound } : {}),
-        // Tests move the TestClock by minutes; the cluster must not think its shard locks expired meanwhile.
-        shardingConfig: { shardLockRefreshInterval: "1 hour", shardLockExpiration: "7 days" },
-      }),
-    ),
-  )
+  makeAppLayer(dbLayer(url), {
+    photos,
+    // Nothing reaches the real internet unless a test says so.
+    remote:
+      extra.remote ??
+      Layer.succeed(
+        Remote,
+        Remote.of({
+          resolve: () => Effect.fail(new RemoteError({ reason: "offline" })),
+          get: () => Effect.fail(new RemoteError({ reason: "offline" })),
+        }),
+      ),
+    // Connections never reach Resend or Telegram unless a test stands in for them.
+    outsideHttp: extra.outsideHttp ?? OutsideHttp.layerOffline,
+    ...(extra.botGates ? { botGates: extra.botGates } : {}),
+    resendApiKey: extra.resendApiKey ?? null,
+    ...(extra.inbound ? { inbound: extra.inbound } : {}),
+    // Tests move the TestClock by minutes; the cluster must not think its shard locks expired meanwhile.
+    shardingConfig: { shardLockRefreshInterval: "1 hour", shardLockExpiration: "7 days" },
+  })
+
+/** `testAppOn` a fresh database. */
+export const makeTestApp = (...args: TestAppArgs) =>
+  Layer.unwrap(Effect.map(freshDatabaseUrl, (url) => testAppOn(url, ...args)))
+
+type TestAppArgs = Parameters<typeof testAppOn> extends [string, ...infer Rest] ? Rest : never
 
 /** The test app with an in-memory photo bucket. */
 export const TestApp = makeTestApp(PhotoStore.layerMemory)

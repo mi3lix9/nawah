@@ -36,6 +36,11 @@ export const joinRows = Effect.fnUntraced(function* (
   return { groupId, memberId: asMember(memberId), role, joinedAt: t, roleIds: [] } satisfies GroupMember
 }, Effect.orDie)
 
+/** What the owner chose for the Bot here ends with its stay. The admins' limit and the Bot's notes wait for its return. */
+const clearPlace = (sql: Sql, groupId: GroupId, memberId: string) =>
+  sql`UPDATE bot_places SET mode = NULL, member_mode = NULL, reply_in = NULL, use_access = NULL, instructions = ''
+      WHERE group_id = ${groupId} AND bot_id = ${memberId}`.pipe(Effect.orDie)
+
 /** A Bot joins, unless it is banned there. */
 export const joinBotRows = Effect.fnUntraced(function* (
   sql: Sql,
@@ -47,7 +52,10 @@ export const joinBotRows = Effect.fnUntraced(function* (
     Effect.orDie,
   )
   if (banned) return yield* new Forbidden({ message: "This Bot is banned from the Group" })
-  return yield* joinRows(sql, permissions, groupId, botId, "member")
+  const member = yield* joinRows(sql, permissions, groupId, botId, "member")
+  // Nothing from an earlier stay counts, however it got left behind.
+  if (member !== null) yield* clearPlace(sql, groupId, botId)
+  return member
 })
 
 /** After the commit: the Group's people hear that `me` brought a Bot in. */
@@ -71,9 +79,7 @@ export const dropRows = Effect.fnUntraced(function* (sql: Sql, groupId: GroupId,
   yield* sql`DELETE FROM group_overwrites WHERE group_id = ${groupId} AND target_kind = 'member' AND target_id = ${memberId}`
   yield* sql`DELETE FROM inbox_items WHERE person_id = ${memberId}
              AND conversation_id IN (SELECT conversation_id FROM rooms WHERE group_id = ${groupId})`
-  // What the owner chose for the Bot here ends with its stay. The admins' limit and the Bot's notes wait for its return.
-  yield* sql`UPDATE bot_places SET mode = NULL, member_mode = NULL, reply_in = NULL, use_access = NULL, instructions = ''
-             WHERE group_id = ${groupId} AND bot_id = ${memberId}`
+  yield* clearPlace(sql, groupId, memberId)
 }, Effect.orDie)
 
 /** The `MemberChanged` payload of someone who left. */

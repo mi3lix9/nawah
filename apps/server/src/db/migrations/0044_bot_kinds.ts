@@ -51,4 +51,22 @@ export const botKinds = Effect.gen(function* () {
       ADD COLUMN notes text NOT NULL DEFAULT ''`
   // The digest of the Group's instructions this turn's T3 thread got ('' once they were withdrawn).
   yield* sql`ALTER TABLE bot_turns ADD COLUMN place_instructions text`
+
+  // What a turn's T3 thread holds, for who may go on in it: someone else's payload (the trigger's kind: event, webhook
+  // or connection; also on what followed from it), and the Bot's notes. `quiet` shows only Approval cards in its room;
+  // `approval_id` is the decision a follow-up turn goes on from.
+  yield* sql`
+    ALTER TABLE bot_turns ADD COLUMN third_party text, ADD COLUMN saw_notes boolean NOT NULL DEFAULT false,
+      ADD COLUMN quiet boolean NOT NULL DEFAULT false, ADD COLUMN approval_id text`
+  yield* sql`ALTER TABLE team_runs ADD COLUMN third_party text`
+  // Only such a wake ran below its owner's level.
+  yield* sql`
+    UPDATE bot_turns t SET third_party = COALESCE((
+      SELECT a.when_json ->> '_tag' FROM automation_runs r JOIN automations a ON a.id = r.automation_id
+      WHERE r.id = t.automation_run_id), 'webhook')
+    WHERE t.automation_run_id IS NOT NULL AND t.level <> 'owner'`
+  // Which turns read the notes wasn't kept: every one that could.
+  yield* sql`
+    UPDATE bot_turns t SET saw_notes = true FROM bots b
+    WHERE b.id = t.bot_id AND b.notes <> '' AND (t.level = 'owner' OR t.automation_run_id IS NOT NULL)`
 })

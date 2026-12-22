@@ -14,11 +14,13 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { ApprovalService, SEND_OUTSIDE_TOOL } from "../bots/ApprovalService.ts"
+import { NO_CARD, postCards, tellOwner } from "../bots/cards.ts"
+import { ConversationService } from "../conversations/ConversationService.ts"
 import { ServerConfig } from "../config/ServerConfig.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
-import { asMember, newId, now } from "../util.ts"
+import { asMember, asPerson, newId, now } from "../util.ts"
 import { BotGates } from "./BotGates.ts"
 import { ConnectionService, type ConnectionRow } from "./ConnectionService.ts"
 import { EmailSettings, isEmailAddress, sendWithResend } from "./email.ts"
@@ -83,6 +85,7 @@ export class OutsideOutbox extends Context.Service<
       const sql = yield* SqlClient.SqlClient
       const connections = yield* ConnectionService
       const messages = yield* MessageService
+      const conversations = yield* ConversationService
       const approvals = yield* ApprovalService
       const inbox = yield* InboxService
       const events = yield* LiveEvents
@@ -240,22 +243,16 @@ export class OutsideOutbox extends Context.Service<
           detail: t.body.slice(0, 4000),
           reason: "gate",
         })
-        yield* messages
-          .send({
-            conversationId: t.conversationId as ConversationId,
-            authorId: botId,
-            body: "Needs approval",
-            clientId: null,
-            threadRootId: t.rootId as MessageId,
-            alsoSentToRoom: false,
-            kind: "approval",
-            botTurnId: t.botTurnId as TurnId,
-            guest: true,
-            ref: approval.id,
-            deciderId: asMember(bot.ownerId),
-          })
-          .pipe(Effect.orDie)
         const owner = bot.ownerId as PersonId
+        const shown = yield* postCards({ sql, messages, conversations }, approval, {
+          ownerId: owner,
+          threadRootId: t.rootId as MessageId,
+          guest: true,
+        })
+        if (!shown) {
+          yield* decide(approval, "deny", asPerson(botId)).pipe(Effect.ignore)
+          return yield* tellOwner({ inbox, events }, owner, botId, `${bot.displayName}'s reply wasn't sent. ${NO_CARD}`)
+        }
         const [item] = yield* inbox.create([
           {
             personId: owner,
@@ -305,8 +302,8 @@ export class OutsideOutbox extends Context.Service<
       ) {
         const settled = yield* approvals.settle(approval.id, decision === "deny" ? "denied" : "allowed", actor)
         if (!settled) return yield* new Conflict({ message: "This request was already answered or has expired" })
-        const card = yield* approvals.messageOf(approval.id)
-        if (card) yield* messages.setBody(card as MessageId, decision === "deny" ? "Denied" : "Allowed", false)
+        for (const card of yield* approvals.messagesOf(approval.id))
+          yield* messages.setBody(card as MessageId, decision === "deny" ? "Denied" : "Allowed", false)
         const t0 = yield* now
         yield* sql`UPDATE inbox_items SET read_at = ${t0} WHERE approval_id = ${approval.id} AND read_at IS NULL`.pipe(
           Effect.orDie,

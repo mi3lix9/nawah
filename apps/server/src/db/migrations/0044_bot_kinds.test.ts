@@ -60,6 +60,15 @@ it.effect(
                    VALUES ('t_1', 'b_called', 'c_x', 'm_1', true, 'completed', 1, 'k_1')`
         yield* sql`INSERT INTO bot_places (bot_id, group_id, limit_mode) VALUES ('b_group', 'g_1', 'auto')`
 
+        for (const [id, level, run] of [
+          ["t_7", "owner", null],
+          ["t_8", "user", null],
+          ["t_9", "user", "ar_gone"],
+        ] as const)
+          yield* sql`INSERT INTO bot_turns (id, bot_id, conversation_id, trigger_message_id, state, level, automation_run_id,
+                                            connector_id, started_at)
+                     VALUES (${id}, 'b_mine', 'c_mine', 'm_1', 'completed', ${level}, ${run}, 'k_1', 1)`
+
         yield* migrate(url)
 
         const bots = yield* sql<{ b: string }>`
@@ -77,6 +86,11 @@ it.effect(
         expect(yield* sql`SELECT limit_mode, mode, reply_in, use_access, instructions, notes FROM bot_places`).toEqual([
           { limitMode: "auto", mode: null, replyIn: null, useAccess: null, instructions: "", notes: "" },
         ])
+
+        // Who may go on in an old T3 thread: closed where it isn't known what the thread holds.
+        const turns = yield* sql<{ t: string }>`
+          SELECT concat_ws(' ', id, saw_notes, third_party) AS t FROM bot_turns WHERE id > 't_6' ORDER BY id`
+        expect(turns.map((r) => r.t)).toEqual(["t_7 t", "t_8 f", "t_9 t webhook"])
 
         // The database itself refuses what a kind has no room for.
         for (const bad of [

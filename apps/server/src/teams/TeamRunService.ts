@@ -34,6 +34,8 @@ export interface HandoffInput {
   readonly level: TurnLevel
   readonly askerId: PersonId
   readonly teamRunId: TeamRunId | null
+  /** The author's turn carries someone else's payload (its trigger's kind): so does every step after it. */
+  readonly thirdParty: string | null
 }
 
 /** One Bot to wake for a run: `Bot.Trigger` with `team`. */
@@ -50,6 +52,7 @@ export interface TeamWake {
     readonly level: TurnLevel
     /** The starter: the turn's asker, for caps, approvals and who may stop it. */
     readonly askerId: PersonId
+    readonly thirdParty: string | null
   }
 }
 
@@ -66,6 +69,7 @@ interface RunRow {
   readonly rootMessageId: string
   readonly starterId: string
   readonly starterLevel: TurnLevel
+  readonly thirdParty: string | null
   readonly firstBotId: string
   readonly state: TeamRunState
   readonly limits: TeamLimits
@@ -122,7 +126,7 @@ export class TeamRunService extends Context.Service<
       const messages = yield* MessageService
 
       const RUN_COLUMNS = sql.unsafe(
-        "id, conversation_id, root_message_id, starter_id, starter_level, first_bot_id, state, limits, max_steps, pair_floor, pending, started_at, ended_at",
+        "id, conversation_id, root_message_id, starter_id, starter_level, third_party, first_bot_id, state, limits, max_steps, pair_floor, pending, started_at, ended_at",
       )
 
       const row = (runId: string) =>
@@ -210,6 +214,7 @@ export class TeamRunService extends Context.Service<
             askedBy: author,
             level: r.starterLevel,
             askerId: r.starterId as PersonId,
+            thirdParty: r.thirdParty,
           },
         }))
         for (const w of wakes)
@@ -269,10 +274,12 @@ export class TeamRunService extends Context.Service<
             if (r && (r.state === "stopped" || r.state === "limit")) return null
             if (r && r.state === "done") r = null
             if (!r) {
-              // Two Bots answering the same message join one run.
+              // Two Bots answering the same message join one run, never one that would lift what this turn may do.
               const [open] = yield* sql<RunRow>`
                 SELECT ${RUN_COLUMNS} FROM team_runs
                 WHERE conversation_id = ${input.conversationId} AND root_message_id = ${rootId} AND state = 'running'
+                  AND third_party IS NOT DISTINCT FROM ${input.thirdParty}
+                  AND (starter_level = ${input.level} OR starter_level = 'user')
                 ORDER BY started_at DESC LIMIT 1`
               r = open ?? null
             }
@@ -283,9 +290,9 @@ export class TeamRunService extends Context.Service<
               if (!author) return null
               const id = newId("tr")
               const [created] = yield* sql<RunRow>`
-                INSERT INTO team_runs (id, conversation_id, root_message_id, starter_id, starter_level, first_bot_id, state,
+                INSERT INTO team_runs (id, conversation_id, root_message_id, starter_id, starter_level, third_party, first_bot_id, state,
                                        limits, max_steps, started_at)
-                VALUES (${id}, ${input.conversationId}, ${rootId}, ${input.askerId}, ${input.level}, ${input.authorBotId},
+                VALUES (${id}, ${input.conversationId}, ${rootId}, ${input.askerId}, ${input.level}, ${input.thirdParty}, ${input.authorBotId},
                         'running', ${JSON.stringify(author.teamLimits)}::jsonb, ${author.teamLimits.steps}, ${t})
                 RETURNING ${RUN_COLUMNS}`
               r = created!

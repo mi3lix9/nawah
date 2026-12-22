@@ -68,13 +68,15 @@ The migrator runs only numbers above the last one it ran, so numbers follow `mai
 
 - The server enforces every cell: access level, adding to Groups and channels, guest lookup, opening a Bot Chat, team handoffs and automation targets. A setting a kind doesn't allow is refused with a clear message, not ignored.
 - A Group Bot is created with `bots.create({ kind: "group", homeGroupId })` by a member with `AddBots`, and joins in the same transaction. It runs on its maker's computer.
-- Its automations post in its home Group. The default target is the Group's default room; `bot-chat` isn't offered and `quiet` posts nothing. A held post's Approval shows in the owner's Inbox and in the target room.
+- Its automations post in its home Group. The default target is the Group's default room; `bot-chat` isn't offered and `quiet` posts nothing but the card of an Approval it needs. A held post's Approval shows in the owner's Inbox and in the target room.
 - When its owner leaves or is removed, or the Group is deleted, the Bot leaves and becomes `me`, with its automations paused. It is never deleted.
 - When a Group Bot itself is removed or banned there, the same happens.
 - `bots.setKind(botId, kind, homeGroupId?)`, owner only. Switching to `me` or `group` removes it from the places it can no longer be in and pauses the automations that watch or post there; the client lists them first with `bots.kindChanges` and asks. A Bot Chat that closes keeps its messages and opens again with them.
 - Migration: a Bot that is in a Group, a channel or another conversation than its owner's Bot Chat, or that others can open or call as a guest, or that its owner has called as a guest, becomes `everywhere`; every other Bot becomes `me`.
 - **Per Group**, `bot_places` also gets `reply_in`, `use_access`, `instructions` (≤ 4 000 characters) and `notes`. The owner sets them. The Group's instructions go in front of a T3 thread's first message, and again when they have changed since that thread last got them.
-- **Outside people** get the Group's instructions, never notes. A wake whose payload someone else wrote gets no notes in a Group.
+- **Outside people** get the Group's instructions, never notes. A turn whose payload someone else wrote (an event, a webhook, a Connection) gets no notes, always asks, and passes both on to what follows it: the turn after an Approval and the Bots it hands work to.
+- **What a T3 thread holds decides who goes on in it.** The owner's turns never continue one with someone else's payload, such a payload never one the owner worked in, and nobody but the owner one that has the notes. The Nawah thread then starts a new T3 thread with its last messages.
+- **An Approval always has a card its owner can answer.** An owner who isn't in the conversation gets one in their Bot Chat, or for a Group Bot in its default room. With nowhere left, the request is refused, the turn fails and the owner's Inbox says why.
 - **Notes per place.** `notes_read` and `notes_write` use the notes of the turn's Group; in a Bot Chat, the Bot's own notes. Notes never cross places: anywhere else (a Chat, a channel, as a guest) the Bot has none, and an automation that moves to another place starts a new T3 thread. `agents.notes` and `agents.setNotes` take an optional `groupId`. Existing notes stay the Bot Chat's.
 - Group admins see each Bot in the Group's settings (`bots.inGroup`, needs `ManageBots`) with its owner, whose computer it runs on, its effective modes, a limit and Remove.
 

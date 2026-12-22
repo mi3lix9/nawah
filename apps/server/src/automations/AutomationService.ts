@@ -31,14 +31,15 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { BotService } from "../bots/BotService.ts"
-import { defaultRoom } from "../bots/kinds.ts"
+import { tellOwner } from "../bots/cards.ts"
+import { defaultRoom, lockBots } from "../bots/kinds.ts"
 import { ServerConfig } from "../config/ServerConfig.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
-import { asMember, asPerson, newId, now, randomToken } from "../util.ts"
+import { asPerson, newId, now, randomToken } from "../util.ts"
 import {
   AUTOMATION_COLUMNS,
   AUTOMATION_FROM,
@@ -426,6 +427,12 @@ export class AutomationService extends Context.Service<
           Effect.orDie,
         )
 
+      const requireInside = Effect.fnUntraced(function* (botId: BotId, groupId: GroupId) {
+        const [inside] = yield* sql`
+          SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id = ${botId}`.pipe(Effect.orDie)
+        if (!inside) return yield* new Invalid({ message: "This Bot isn't in the Group" })
+      })
+
       const setBotNotes = Effect.fn("AutomationService.setBotNotes")(function* (
         botId: BotId,
         groupId: GroupId | null,
@@ -433,21 +440,17 @@ export class AutomationService extends Context.Service<
       ) {
         if (notes.length > MAX_NOTES_LENGTH)
           return yield* new Invalid({ message: `Notes can be at most ${MAX_NOTES_LENGTH} characters` })
-        yield* (
-          groupId === null
-            ? sql`UPDATE bots SET notes = ${notes} WHERE id = ${botId}`
-            : sql`INSERT INTO bot_places (bot_id, group_id, notes) VALUES (${botId}, ${groupId}, ${notes})
-                  ON CONFLICT (bot_id, group_id) DO UPDATE SET notes = EXCLUDED.notes`
-        ).pipe(Effect.orDie)
-      })
-
-      /** The Bot is mine and, for a Group's notes, in that Group. */
-      const requireNotes = Effect.fnUntraced(function* (me: PersonId, botId: BotId, groupId: GroupId | null) {
-        yield* bots.requireOwner(me, botId)
-        if (groupId === null) return
-        const [inside] = yield* sql`
-          SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id = ${botId}`.pipe(Effect.orDie)
-        if (!inside) return yield* new Invalid({ message: "This Bot isn't in the Group" })
+        if (groupId === null) return yield* sql`UPDATE bots SET notes = ${notes} WHERE id = ${botId}`.pipe(Effect.orDie)
+        yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* lockBots(sql, botId)
+              yield* requireInside(botId, groupId)
+              yield* sql`INSERT INTO bot_places (bot_id, group_id, notes) VALUES (${botId}, ${groupId}, ${notes})
+                         ON CONFLICT (bot_id, group_id) DO UPDATE SET notes = EXCLUDED.notes`
+            }),
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die))
       })
 
       const notes = Effect.fn("AutomationService.notes")(function* (
@@ -455,7 +458,8 @@ export class AutomationService extends Context.Service<
         botId: BotId,
         groupId: GroupId | null,
       ) {
-        yield* requireNotes(me, botId, groupId)
+        yield* bots.requireOwner(me, botId)
+        if (groupId !== null) yield* requireInside(botId, groupId)
         return yield* botNotes(botId, groupId)
       })
 
@@ -465,7 +469,7 @@ export class AutomationService extends Context.Service<
         groupId: GroupId | null,
         text: string,
       ) {
-        yield* requireNotes(me, botId, groupId)
+        yield* bots.requireOwner(me, botId)
         yield* setBotNotes(botId, groupId, text)
       })
 
@@ -590,16 +594,13 @@ export class AutomationService extends Context.Service<
             const words = `"${row.name}" was turned off after ${AUTOMATION_FAILURE_LIMIT} failed runs in a row`
             // The owner hears it in the Bot's chat; a "group" Bot has none, and its room needn't know: their Inbox.
             if ((yield* bots.load(row.botId as BotId))?.kind === "group") {
-              const [item] = yield* inbox.create([
-                {
-                  personId: owner,
-                  kind: "mention",
-                  actorId: asMember(row.botId),
-                  conversationId: yield* defaultRoom(sql, row.botId as BotId),
-                  preview: words,
-                },
-              ])
-              if (item) yield* events.publish([owner], { _tag: "InboxCreated", item })
+              yield* tellOwner(
+                { inbox, events },
+                owner,
+                row.botId as BotId,
+                words,
+                yield* defaultRoom(sql, row.botId as BotId),
+              )
               return yield* publishRun(runId).pipe(Effect.asVoid)
             }
             const chat = yield* conversations.openBotChat(owner, row.botId as BotId)
