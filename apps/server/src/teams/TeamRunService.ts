@@ -269,10 +269,11 @@ export class TeamRunService extends Context.Service<
             if (r && (r.state === "stopped" || r.state === "limit")) return null
             if (r && r.state === "done") r = null
             if (!r) {
-              // Two Bots answering the same message join one run.
+              // Two Bots answering the same message join one run, never one above this turn's level.
               const [open] = yield* sql<RunRow>`
                 SELECT ${RUN_COLUMNS} FROM team_runs
                 WHERE conversation_id = ${input.conversationId} AND root_message_id = ${rootId} AND state = 'running'
+                  AND (${input.level} = 'owner' OR starter_level IN (${input.level}, 'user'))
                 ORDER BY started_at DESC LIMIT 1`
               r = open ?? null
             }

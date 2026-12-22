@@ -213,6 +213,22 @@ it.layer(TestApp, { timeout: 120_000 })("Bot runners", (it) => {
     }),
   )
 
+  it.effect("on ben's computer only ben's own words may read a file in: not the recipe, which is the owner's", () =>
+    Effect.gen(function* () {
+      const w = yield* world("user-then-owner")
+      yield* w.setup()
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`UPDATE bots SET soul = 'See @~/ben' WHERE id = ${w.bot.id}`
+      yield* ask(w, w.ben, "read @~/mine")
+      const [start] = yield* until(
+        () => w.benFake.starts(),
+        (all) => all.length === 1,
+      )
+      expect(start!.text).toContain("read @~/mine")
+      expect(start!.recipe!.soul).toBe("See @ ~/ben")
+    }),
+  )
+
   it.effect("a project the person picked: that project, no folder", () =>
     Effect.gen(function* () {
       const w = yield* world("user")

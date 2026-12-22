@@ -1,6 +1,6 @@
 import { DEFAULT_GATES, findSkillTokens } from "@nawah/contracts"
 import { describe, expect, it } from "vitest"
-import { buildPrompt, gatesLine, withGates } from "./prompt.ts"
+import { buildPrompt, gatesLine, inertImports, turnText, withGates } from "./prompt.ts"
 
 describe("buildPrompt", () => {
   it("lets only the trigger call a $skill: context lines are history", () => {
@@ -53,5 +53,66 @@ describe("gatesLine", () => {
     expect(gatesLine({ ...never, sendOutside: "always", outsideCode: "always", proactivePost: "always" })).toBe("")
     expect(withGates("ann: hi", never)).toBe("ann: hi")
     expect(withGates("ann: hi", DEFAULT_GATES)).toBe(`ann: hi\n\n${gatesLine(DEFAULT_GATES)}`)
+  })
+})
+
+describe("imports of files with @", () => {
+  it("are inert when they lead out of the folder, however they are written", () => {
+    for (const text of [
+      "@~/.ssh/config",
+      "@../../other/notes.md",
+      "@a/b/../../../x",
+      "@a\\ b/../../x",
+      "@/etc/passwd",
+      "@C:/Users/me/a.md",
+      '@"~/my notes/a.md"',
+      "@.env",
+      "**@~/x**",
+      "> @~/x",
+      "(@~/x)",
+      "@[notes](~/x.md)",
+      "@server:file://x",
+      "\u3000@~/x",
+    ])
+      expect(inertImports(text), text).toMatch(/@ /)
+    expect(inertImports("see @~/x, @/y")).toBe("see @ ~/x, @ /y")
+    expect(inertImports("see @ ~/x")).toBe("see @ ~/x")
+  })
+
+  it("leaves people, Bots, emails, links, packages and code alone", () => {
+    for (const text of [
+      "@ann_lee, ask @ben... or @Design Team: hi",
+      "@everyone: hi",
+      "mail a.b+c@x.io or git@github.com:a/b.git",
+      "https://x.io/@ann/a",
+      "npm i @scope/pkg@1.2.3",
+      "@Component({ a: 1 }) @app.route",
+      " * @param x - y",
+      "@docs/style.md",
+      "a @ b",
+    ])
+      expect(inertImports(text), text).toBe(text)
+  })
+
+  it("takes a hostile text quickly", () => {
+    const started = performance.now()
+    for (const text of ["@".repeat(200_000), "@a/".repeat(100_000), `${"@a".repeat(100_000)}/..`]) inertImports(text)
+    expect(performance.now() - started).toBeLessThan(1000)
+  })
+
+  it("only what the owner typed keeps them, whatever stands around it", () => {
+    const text = buildPrompt({
+      botChat: false,
+      context: [{ name: "Eve @~/1 x", text: "@~/2" }],
+      trigger: { name: "Ann @~/3 x", text: "read\n@~/mine" },
+      pins: [{ name: "Eve", text: "@~/4" }],
+      roster: [{ botId: "b_1" as never, handle: "bo", displayName: "Bo", role: "Knows @~/5" }],
+    })
+    const sent = turnText(text, "read\n@~/mine", DEFAULT_GATES)
+    expect(sent.match(/@~\S*/g)).toEqual(["@~/mine"])
+    expect(sent).toContain("@bo — Knows @ ~/5")
+    expect(turnText(text, null, DEFAULT_GATES)).not.toContain("@~")
+    // A text that isn't at the end is nobody's own.
+    expect(turnText(`${text}!`, "read\n@~/mine", DEFAULT_GATES)).not.toContain("@~")
   })
 })
