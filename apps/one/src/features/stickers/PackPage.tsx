@@ -151,10 +151,12 @@ const PackPage = ({ pack, groupId }: { pack: StickerPack; groupId: string | null
   useEffect(() => () => flush.current(), [])
   const room = MAX_PACK_STICKERS - pack.stickers.length
   const addFiles = () =>
-    void pickFiles("file").then(
+    // All of them: what isn't a sticker is left out before the pack's room is counted.
+    void pickFiles("file", Infinity).then(
       (files) => {
         const usable = files.filter((f) => STICKER_TYPES[baseType(f.type)] !== undefined)
         if (usable.length < files.length) toast(t("stickers.badType"))
+        if (usable.length > room) toast(t("stickers.noRoom", { max: MAX_PACK_STICKERS }))
         if (usable.length > 0)
           openSheet({
             _tag: "StickerEditor",
