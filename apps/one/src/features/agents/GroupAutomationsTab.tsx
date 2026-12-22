@@ -1,18 +1,27 @@
 // Group settings → Automations: every automation of the Group's Bots, by Bot, for its admins. Editing opens the
 // same builder; only the Bot's owner may save it (the server says so otherwise).
-import type { GroupView } from "@nawah/client"
+import { type GroupView, taskLine, type TaskNames } from "@nawah/client"
 import { openSheet } from "../../app/ui.ts"
-import { t } from "../../i18n.ts"
+import { iso, t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
 import { cn, Icon } from "../../ui/index.ts"
 import { botById } from "../bot/access.tsx"
-import { automationLine } from "./AutomationsTab.tsx"
 import { loadGroupAutomations, useLoad } from "./data.ts"
 import { Empty, rowClass, SectionTitle, triggerEmoji } from "./parts.tsx"
 
 export const GroupAutomationsTab = ({ view }: { view: GroupView }) => {
   const { store } = useSessionState()
   const groupId = view.group.id as string
+  const roomOf = (find: (r: GroupView["rooms"][number]["room"]) => boolean) => {
+    const room = view.rooms.find((r) => find(r.room))?.room
+    return room ? iso(`#${room.name}`) : null
+  }
+  const names: TaskNames = {
+    place: (id, roomId) =>
+      roomId === null ? (id === groupId ? iso(view.group.name) : null) : roomOf((r) => r.id === roomId),
+    room: (id) => roomOf((r) => r.conversationId === id),
+    connection: (id) => store.connections[groupId]?.find((c) => c.id === id)?.name ?? null,
+  }
   useLoad(groupId, loadGroupAutomations)
   const list = store.groupAutomations[groupId]
   const me = store.me?.person.id
@@ -56,7 +65,7 @@ export const GroupAutomationsTab = ({ view }: { view: GroupView }) => {
                             {a.name}
                             {!a.enabled ? <span className="font-normal">{` · ${t("ag.off")}`}</span> : null}
                           </span>
-                          <span className="truncate text-xs text-[var(--muted)]">{automationLine(a)}</span>
+                          <span className="truncate text-xs text-[var(--muted)]">{taskLine(a, names)}</span>
                         </span>
                         {mine ? (
                           <Icon name="chevronRight" size={16} className="text-[var(--muted)] rtl:-scale-x-100" />

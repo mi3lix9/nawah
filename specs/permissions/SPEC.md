@@ -219,13 +219,13 @@ In a Group room, both checks must pass: the room's `UseBots` and the Bot's level
 
 ### UI
 
-Bot settings get an **Access** tab:
-- Who can use it: the three fields above.
+In Bot settings (layout: `specs/bot-platform/SPEC.md` §1), **People** holds:
+- The open requests, on top.
+- Who can use it and who can message it (`useAccess`, `chatAccess`).
 - People and Groups: grants, with a level picker and Remove.
 - Caps for each level.
-- The Pause switch.
 
-Requests show in the Inbox. An **Activity** tab sits next to it.
+Guest mode (`guestAccess`) and the Pause switch are in **General**. Requests also show in the Inbox. People's turns are in **Activity**.
 
 ## D · The recipe
 
