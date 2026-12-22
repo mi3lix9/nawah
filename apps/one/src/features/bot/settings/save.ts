@@ -110,25 +110,37 @@ export const dropDraft = (key: string) => void drafts.delete(key)
  * A text field that saves when it is left, and when its screen or the pop-up closes. `clean` makes the value to save
  * from what was typed; null means it can't be saved (an empty name), and the saved one comes back. One field a mount:
  * give its component a `key` when the field changes.
+ *
+ * Text kept from an earlier visit (its save failed) shows, but isn't sent by leaving the field: the saved text may be
+ * newer by now, from another device. `kept` says so, for `KeptNote`; typing on, or `resend`, makes it a normal change.
  */
 export const useSavedText = (o: {
   key: string
   saved: string
   save: (text: string) => Promise<boolean>
   clean?: (text: string) => string | null
+  /** Its save can't overwrite something newer, so text kept from before is sent like any other. */
+  resend?: boolean
 }) => {
   const [typed, setTyped] = useState(() => draftText(o.key))
+  const [kept, setKept] = useState(() => !o.resend && drafts.has(o.key) && !drafts.get(o.key)?.sending)
+  const held = useRef(kept)
+  const release = () => {
+    held.current = false
+    setKept(false)
+  }
   const latest = useRef(o)
   latest.current = o
   const drop = () => {
     dropDraft(latest.current.key)
     setTyped(undefined)
+    release()
   }
   /** Saves what is typed, if anything is; answers whether nothing is left unsaved. */
   const commit = async (): Promise<boolean> => {
     const { key, saved, save, clean } = latest.current
     const d = drafts.get(key)
-    if (!d) return true
+    if (!d || held.current) return true
     if (d.sending) return d.sending
     const text = clean ? clean(d.text) : d.text
     if (text !== null && text !== saved) {
@@ -144,7 +156,14 @@ export const useSavedText = (o: {
   useEffect(() => () => void commit(), [])
   return {
     value: typed ?? o.saved,
+    kept,
+    /** Sends text kept from before. */
+    sendKept: () => {
+      release()
+      return commit()
+    },
     set: (text: string) => {
+      release()
       setDraftText(o.key, text)
       setTyped(text)
     },

@@ -13,6 +13,7 @@ import { loadMePage } from "../../settings/data.ts"
 import { photoKey, pickPhoto, putPhoto } from "../../settings/photo.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
 import {
+  KeptNote,
   Heading,
   List,
   Note,
@@ -95,18 +96,21 @@ const Name = ({ bot, save }: { bot: Bot; save: ReturnType<typeof useSaveBot> }) 
     clean: (s) => s.trim() || null,
   })
   return (
-    <Input
-      aria-label={t("new.name")}
-      maxLength={60}
-      dir="auto"
-      className="max-md:h-11"
-      value={field.value}
-      onChange={(e) => field.set(e.currentTarget.value)}
-      onBlur={() => void field.commit()}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") void field.commit()
-      }}
-    />
+    <div className="flex min-w-0 flex-1 flex-col gap-2">
+      <Input
+        aria-label={t("new.name")}
+        maxLength={60}
+        dir="auto"
+        className="max-md:h-11"
+        value={field.value}
+        onChange={(e) => field.set(e.currentTarget.value)}
+        onBlur={() => void field.commit()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") void field.commit()
+        }}
+      />
+      <KeptNote field={field} />
+    </div>
   )
 }
 

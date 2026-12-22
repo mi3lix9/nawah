@@ -389,6 +389,25 @@ export const SmallButton = ({
   </Button>
 )
 
+/** Over a text field that shows text kept from an earlier visit, whose save failed (`useSavedText`): save it or not. */
+export const KeptNote = ({
+  field,
+}: {
+  field: { readonly kept: boolean; readonly sendKept: () => Promise<boolean>; readonly drop: () => void }
+}) =>
+  field.kept ? (
+    <Note
+      action={
+        <span className="flex gap-2">
+          <SmallButton onClick={() => void field.sendKept()}>{t("common.save")}</SmallButton>
+          <SmallButton onClick={field.drop}>{t("bs.discard")}</SmallButton>
+        </span>
+      }
+    >
+      {t("bs.kept")}
+    </Note>
+  ) : null
+
 /** A list that has nothing to show yet: loading, failed (with Try again), or empty. */
 export const NoRows = ({ load, empty }: { load: { error: string | null; retry: () => void } | null; empty: string }) =>
   load?.error ? (

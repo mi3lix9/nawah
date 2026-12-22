@@ -7,6 +7,7 @@ import { Icon, Textarea } from "../../../ui/index.ts"
 import { loadRoster, useLoad } from "../../agents/data.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
 import {
+  KeptNote,
   Heading,
   List,
   More,
@@ -81,6 +82,7 @@ export const Team = ({ bot, titleRef }: PageProps) => {
         pick={(askAccess: AskAccess) => void save({ askAccess })}
       />
       <Heading>{t("bs.role")}</Heading>
+      <KeptNote field={role} />
       <Textarea
         dir="auto"
         rows={2}

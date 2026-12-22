@@ -116,6 +116,13 @@ describe("applyMemoryChange", () => {
     assert.strictEqual(edit("a\n- b\n", "a", "``` x"), "- ``` x\n- b\n")
     assert.strictEqual(edit("a\n- b\n", "a", "# x"), "- # x\n- b\n")
   })
+  it("never writes a second list mark", () => {
+    assert.strictEqual(edit("- milk\n", "milk", "[ ] milk"), "- [ ] milk\n")
+    assert.strictEqual(edit("milk\n", "milk", "- milk"), "milk\n")
+    assert.strictEqual(edit("- milk\n", "milk", "- tea"), "- tea\n")
+    assert.strictEqual(edit("- a\n- b\n", "a", "---"), "- ---\n- b\n")
+    assert.strictEqual(add("- a\n", "- b"), "- a\n- b\n")
+  })
   it("empty words change nothing", () => {
     assert.isNull(edit("- a\n", "a", "  "))
     assert.isNull(add("- a\n", "\n"))

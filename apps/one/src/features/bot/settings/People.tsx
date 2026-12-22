@@ -31,6 +31,7 @@ import { useLoad } from "../../agents/data.ts"
 import { GroupAvatar, PersonAvatar } from "../../shell/avatars.tsx"
 import { RequestCard } from "../access.tsx"
 import {
+  KeptNote,
   focusRing,
   Heading,
   List,
@@ -311,6 +312,7 @@ const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
         <Icon name={LEVEL_ICONS[level]} size={15} className="text-[var(--accent)]" />
         {t(`level.${level}`)}
       </h5>
+      <KeptNote field={turns} />
       <PickRow
         title={t("access.mode")}
         label={`${t(`level.${level}`)}, ${t("access.mode")}`}

@@ -159,8 +159,11 @@ export type MemoryChange =
   | { readonly _tag: "edit"; readonly line: string; readonly nth: number; readonly text: string }
   | { readonly _tag: "delete"; readonly line: string; readonly nth: number }
 
-/** An item is one line: line breaks typed into it become spaces. */
-const oneLine = (s: string) => s.replace(/\s*[\r\n]+\s*/g, " ").trim()
+/** An item is one line: line breaks typed into it become spaces, and a bullet typed before it goes (it has its own). */
+const words = (s: string) => {
+  const line = s.replace(/\s*[\r\n]+\s*/g, " ").trim()
+  return line.replace(/^[-*][ \t]+(?=[^-*\s])/, "")
+}
 
 const find = (md: string, change: { readonly line: string; readonly nth: number }) => {
   const same = memoryItems(md).filter((i) => i.line === change.line)
@@ -193,15 +196,17 @@ const add = (md: string, text: string) => {
  */
 export const applyMemoryChange = (md: string, change: MemoryChange): string | null => {
   if (change._tag === "add") {
-    const text = oneLine(change.text)
+    const text = words(change.text)
     return text === "" ? null : add(md, text)
   }
   const item = find(md, change)
   if (!item) return null
   if (change._tag === "delete") return md.slice(0, item.start) + md.slice(item.end)
-  const text = oneLine(change.text)
+  const text = words(change.text)
   if (text === "") return null
   const next = md.slice(0, item.from) + text + md.slice(item.to)
+  // With a list mark it stays one line whatever its words are.
+  if (item.from > item.start) return next
   // A plain line that now reads as something else ("# …", "```") becomes a list item, so it can't swallow the rest.
   const reads = memoryItems(next).some((i) => i.start === item.start && i.text === text)
   return reads ? next : `${md.slice(0, item.from)}- ${text}${md.slice(item.to)}`

@@ -56,6 +56,7 @@ const ItemField = ({
     key: draftKey,
     saved: text,
     save,
+    resend: true,
     clean: (s) => s.trim() || null,
   })
   const leave = () => void field.commit().then((ok) => ok && close())
@@ -257,26 +258,40 @@ const AsText = ({ bot, titleRef, notes, back }: PageProps & { notes: string; bac
   const key = `${bot.id}:memory-text`
   const baseKey = `${bot.id}:memory-base`
   // The text mine was started from, while there is a change to save (one kept from before still knows its own).
-  const [base, setBase] = useState(draftText(baseKey))
+  const [base, showBase] = useState(draftText(baseKey))
+  const baseNow = useRef(base)
+  const sending = useRef(0)
+  const setBase = (text: string | undefined) => {
+    if (text === undefined) dropDraft(baseKey)
+    else setDraftText(baseKey, text)
+    baseNow.current = text
+    showBase(text)
+  }
   const forget = () => {
-    dropDraft(baseKey)
     setBase(undefined)
     setClash(false)
   }
   const [clash, setClash] = useState(false)
-  const save = (text: string, force: boolean) =>
-    write(session, bot.id, (now) => (force || now === (base ?? notes) ? text : null)).then(
+  const save = (text: string, force: boolean) => {
+    sending.current++
+    // Read when its turn comes: a save of mine before it moves the base.
+    return write(session, bot.id, (now) => (force || now === (baseNow.current ?? notes) ? text : null)).then(
       () => {
-        forget()
+        sending.current--
+        // Typed on since: that starts from what was just saved.
+        if (draftText(key) === undefined || draftText(key) === text) forget()
+        else setBase(text)
         return true
       },
       (e: Error) => {
+        sending.current--
         if (e instanceof Changed) setClash(true)
         toast(e.message)
         return false
       },
     )
-  const field = useSavedText({ key, saved: base ?? notes, save: (text) => save(text, false) })
+  }
+  const field = useSavedText({ key, saved: base ?? notes, save: (text) => save(text, false), resend: true })
   const near = field.value.length > MAX_NOTES_LENGTH * 0.9
   return (
     <Page>
@@ -331,11 +346,14 @@ const AsText = ({ bot, titleRef, notes, back }: PageProps & { notes: string; bac
         className="min-h-64 flex-1 resize-none font-mono text-[13px] leading-relaxed"
         value={field.value}
         onChange={(e) => {
-          if (base === undefined) {
-            setDraftText(baseKey, notes)
-            setBase(notes)
+          const text = e.currentTarget.value
+          // Back to where it started: nothing to save, and what the Bot writes shows again.
+          if (text === base && sending.current === 0) {
+            field.drop()
+            return forget()
           }
-          field.set(e.currentTarget.value)
+          if (base === undefined) setBase(notes)
+          field.set(text)
         }}
         onBlur={() => void field.commit()}
       />

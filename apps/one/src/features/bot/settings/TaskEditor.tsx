@@ -25,7 +25,7 @@ import {
   type GroupEventKind,
   MAX_PROMPT_LENGTH,
 } from "@nawah/contracts"
-import { type ReactNode, type Ref, useRef, useState } from "react"
+import { type ReactNode, type Ref, useEffect, useRef, useState } from "react"
 import { openSheet } from "../../../app/ui.ts"
 import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
@@ -107,12 +107,20 @@ const Step = ({
 
 const hint = "text-[12.5px] text-[var(--muted)]"
 
+/**
+ * Unfinished tasks, until they are started, saved, cancelled or deleted: another section, Back or closing the pop-up
+ * leaves the editor, and what was typed is there again when it is opened.
+ */
+const unfinished = new Map<string, { draft: AutomationDraft; savedId: string | null; from: string | null }>()
+/** A saved task's text to compare, without its switch: the list turns that on and off. */
+const snapshot = (a: Automation | undefined) => (a ? JSON.stringify({ ...draftOf(a), enabled: true }) : null)
+
 export const TaskEditor = ({
   bot,
   id,
   preset = "blank",
   titleRef,
-  done,
+  done: leave,
 }: {
   bot: Bot
   id: string | null
@@ -133,13 +141,29 @@ export const TaskEditor = ({
     groupId: groups[0]?.id ?? null,
     connectionId: connections[0]?.id ?? null,
   }
-  const [savedId, setSavedId] = useState(id)
-  const saved = savedId
-    ? [...(store.automations[bot.id] ?? []), ...Object.values(store.groupAutomations).flat()].find(
-        (a) => a.id === savedId,
-      )
-    : undefined
-  const [draft, setDraft] = useState<AutomationDraft>(() => (saved ? draftOf(saved) : presetDraft(preset, context)))
+  const draftKey = `${bot.id}:${id ?? `new-${preset}`}`
+  const tasks = [...(store.automations[bot.id] ?? []), ...Object.values(store.groupAutomations).flat()]
+  // Not when the task was changed elsewhere since (or deleted): the newer one shows.
+  const [kept, setKept] = useState(() => {
+    const u = unfinished.get(draftKey)
+    return u && u.from === snapshot(tasks.find((a) => a.id === u.savedId)) ? u : null
+  })
+  const [savedId, setSavedId] = useState(kept?.savedId ?? id)
+  const saved = savedId ? tasks.find((a) => a.id === savedId) : undefined
+  const fresh = () => (saved ? draftOf(saved) : presetDraft(preset, context))
+  const [draft, setDraft] = useState<AutomationDraft>(() =>
+    kept ? { ...kept.draft, enabled: saved?.enabled ?? kept.draft.enabled } : fresh(),
+  )
+  const opened = useRef(draft)
+  useEffect(() => {
+    if (draft !== opened.current) unfinished.set(draftKey, { draft, savedId, from: snapshot(saved) })
+    // Only what is typed counts, not the task changing underneath.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft])
+  const done = () => {
+    unfinished.delete(draftKey)
+    leave()
+  }
   const [choosingDays, setChoosingDays] = useState(false)
   const [sample, setSample] = useState("")
   const [busy, setBusy] = useState(false)
@@ -171,9 +195,8 @@ export const TaskEditor = ({
     control?.focus?.()
   }
 
-  const keep = (enabled: boolean): Promise<Automation | null> => {
-    setBusy(true)
-    return trackSave(
+  const keep = (enabled: boolean): Promise<Automation | null> =>
+    trackSave(
       bot.id,
       saveAutomation(session, bot.id, savedId, {
         ...d,
@@ -181,12 +204,24 @@ export const TaskEditor = ({
         name: d.name.trim() || taskName(d.prompt),
         prompt: d.prompt.trim(),
       }),
-    )
-      .catch((e: Error) => {
+    ).then(
+      (a) => {
+        // From here it is that task: pressing again saves it, never a second one.
+        setSavedId(a.id)
+        unfinished.delete(draftKey)
+        setKept(null)
+        return a
+      },
+      (e: Error) => {
         toast(e.message)
         return null
-      })
-      .finally(() => setBusy(false))
+      },
+    )
+  /** One press at a time, to its very end. */
+  const pressed = (run: () => Promise<unknown>) => {
+    if (busy) return
+    setBusy(true)
+    void run().finally(() => setBusy(false))
   }
 
   // What the Bot's settings would still stop this task for; a task the Bot made itself needs the same as a check-in.
@@ -209,8 +244,7 @@ export const TaskEditor = ({
   const tryNow = async () => {
     const a = await keep(isNew ? false : d.enabled)
     if (!a) return
-    setSavedId(a.id)
-    session.call("automations.runNow", { id: a.id, ...(sample.trim() ? { sample: sample.trim() } : {}) }).then(
+    await session.call("automations.runNow", { id: a.id, ...(sample.trim() ? { sample: sample.trim() } : {}) }).then(
       () => toast(t(isNew ? "bs.tryStartedOff" : "bs.tryStarted")),
       (e: Error) => toast(e.message),
     )
@@ -246,11 +280,11 @@ export const TaskEditor = ({
             variant="primary"
             className="max-md:h-11"
             disabled={!ready}
-            onClick={() => void (isNew ? start() : keep(d.enabled).then((a) => a && done()))}
+            onClick={() => pressed(isNew ? start : () => keep(d.enabled).then((a) => a && done()))}
           >
             {isNew ? t(block === "off" || block === "full" ? "bs.allowStart" : "bs.start") : t("common.save")}
           </Button>
-          <Button variant="secondary" className="max-md:h-11" disabled={!ready} onClick={() => void tryNow()}>
+          <Button variant="secondary" className="max-md:h-11" disabled={!ready} onClick={() => pressed(tryNow)}>
             {t(isNew ? "bs.try" : "ag.runNow")}
           </Button>
           <Button variant="ghost" className="ms-auto max-md:h-11" onClick={done}>
@@ -269,6 +303,27 @@ export const TaskEditor = ({
           {isNew ? t(`bs.preset.${preset}`) : (saved?.name ?? t("bs.taskGone"))}
         </h3>
       </div>
+      {kept ? (
+        <div className="mb-3">
+          <Note
+            action={
+              <SmallButton
+                onClick={() => {
+                  unfinished.delete(draftKey)
+                  const back = fresh()
+                  opened.current = back
+                  setDraft(back)
+                  setKept(null)
+                }}
+              >
+                {t("bs.discard")}
+              </SmallButton>
+            }
+          >
+            {t("bs.taskKept")}
+          </Note>
+        </div>
+      ) : null}
       <p className="mb-1 rounded-xl bg-[var(--surface-2)] p-3.5 text-[15px] leading-loose">
         {taskSentence(d, iso(bot.displayName), names).map((p, i) =>
           p.field ? (
