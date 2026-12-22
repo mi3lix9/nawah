@@ -110,6 +110,8 @@ export type Sheet =
    *  one into a Group, move a post to another topic. */
   | { readonly _tag: "NewChannel" }
   | { readonly _tag: "FindChannel" }
+  /** The channels I'm in: mute, Show it in, topics, leave. */
+  | { readonly _tag: "ManageChannels" }
   | { readonly _tag: "ChannelSettings"; readonly channelId: string }
   | {
       readonly _tag: "ShowIn"
@@ -204,10 +206,10 @@ export interface Ui {
   readonly shownBlocked: ReadonlyArray<string>
   /** The open chat folder; null is All chats. Kept on this device. */
   readonly folderId: string | null
-  /** The Feed's open folder tab; null is All. */
+  /** The open feed: a folder's id, SAVED_FEED, or null for All. Kept on this device. */
   readonly feedFolderId: string | null
-  /** The Feed stream's filter chip. */
-  readonly feedFilter: "all" | "unread" | "media" | "comments"
+  /** Goes up when the open feed is picked again: the stream goes to its newest post, or back to where I left off. */
+  readonly feedTap: number
   /** channelId → its open topic tab (null: All). The composer's topic chip starts from it. */
   readonly channelTopic: Readonly<Record<string, string | null>>
   /**
@@ -289,7 +291,7 @@ let state: Ui = {
   shownBlocked: [],
   folderId: readPref("folder"),
   feedFolderId: readPref("feedFolder"),
-  feedFilter: "all",
+  feedTap: 0,
   channelTopic: {},
   storyViewer: null,
   storyComposer: null,

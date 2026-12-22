@@ -1,5 +1,5 @@
-// Settings › Feed: show the Feed tab (auto, shown, hidden), where new channels go and whether to ask on join, the
-// Feed's view, and mark read as I scroll. Kept per account on the server (feed.setPrefs).
+// Settings › Feed: show the Feed tab (auto, shown, hidden), where new channels go and whether to ask on join,
+// and mark read as I scroll. Kept per account on the server (feed.setPrefs).
 import type { FeedPrefs } from "@nawah/contracts"
 import { t } from "../../i18n.ts"
 import { useSessionState } from "../../session/provider.tsx"
@@ -79,20 +79,6 @@ export const FeedSettingsPage = () => {
         />
       </SettingsGroup>
       <SettingsGroup title={t("feed.reading")}>
-        <SettingsRow
-          label={t("feed.view")}
-          trailing={
-            <Choice
-              label={t("feed.view")}
-              value={prefs.view}
-              options={[
-                ["posts", t("feed.view.posts")],
-                ["channels", t("feed.view.channels")],
-              ]}
-              onChange={(view) => set({ view })}
-            />
-          }
-        />
         <SettingsRow
           label={t("feed.markRead")}
           sub={t("feed.markReadSub")}

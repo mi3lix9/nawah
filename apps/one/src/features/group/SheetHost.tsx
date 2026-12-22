@@ -297,6 +297,7 @@ export const SheetHost = () => {
             "md:max-w-[520px]",
           (s?._tag === "NewChannel" ||
             s?._tag === "FindChannel" ||
+            s?._tag === "ManageChannels" ||
             s?._tag === "ShowIn" ||
             s?._tag === "FollowTopics" ||
             s?._tag === "ManageTopics" ||
