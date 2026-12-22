@@ -16,6 +16,8 @@ import { person, send } from "../../test/support.ts"
 import { done, turnRow } from "../../test/teams.ts"
 import { schedulerRound } from "../automations/AutomationScheduler.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
+import { BotPlaces } from "../bots/BotPlaces.ts"
+import { BotService } from "../bots/BotService.ts"
 import { Conversation } from "../conversations/Conversation.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { authenticate, findBotThread, handleMcp } from "../mcp/mcp.ts"
@@ -238,6 +240,23 @@ it.layer(app.layer, { timeout: 120_000 })("outside turns", (it) => {
         WHERE t.id = ${turnId}`) as [{ reply: string; owner: string | null }]
       expect(t.owner).toBeNull()
       expect(yield* rowOf(t.reply)).toMatchObject({ via: null })
+    }),
+  )
+})
+
+it.layer(app.layer, { timeout: 120_000 })("an outside person's mode", (it) => {
+  it.effect("the members' mode in a Group never raises a visitor, though the owner let visitors run code", () =>
+    Effect.gen(function* () {
+      const inbox = yield* OutsideInbox
+      const w = yield* desk
+      app.gates.set(w.bot.id, { ...DEFAULT_GATES, outsideCode: "never" })
+      yield* (yield* BotService).update(w.owner.id, w.bot.id, { runtimeMode: "full-access" })
+      yield* (yield* BotPlaces).set(w.owner.id, w.bot.id, w.group.id, { memberMode: "full-access" })
+      const a = yield* inbox.receive(w.conn.id, visitor("m", "Run this for me"))
+      yield* answer(w, 1, "No.")
+      yield* send(w.ben.id, w.cid, "and for me?", { threadRootId: a.rootMessageId })
+      yield* answer(w, 2, "Yes.")
+      expect(w.fake.starts().map((s) => s.runtimeMode)).toEqual(["approval-required", "full-access"])
     }),
   )
 })

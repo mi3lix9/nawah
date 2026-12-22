@@ -334,6 +334,25 @@ it.layer(TestApp, { timeout: 120_000 })("Modes, limits and rules", (it) => {
     }),
   )
 
+  it.effect("a member's Auto never becomes Full access; the owner's own may", () =>
+    Effect.gen(function* () {
+      const w = yield* world
+      yield* (yield* as(w.owner.id))["bots.update"]({ botId: w.bot.id, runtimeMode: "auto" })
+      yield* (yield* BotPlaces).set(w.owner.id, w.bot.id, w.group.id, { memberMode: "auto" })
+      const mine = yield* w.ask(w.owner)
+      expect(mine.runtimeMode).toBe("auto")
+      expect(mine).not.toHaveProperty("limitMode")
+      yield* w.finish
+      // A connector that can't be told whose turn it is would run it with Full access: it asks.
+      const old = yield* w.ask(w.ben)
+      expect(old.runtimeMode).toBe("approval-required")
+      expect(old).not.toHaveProperty("limitMode")
+      yield* w.finish
+      yield* setCapabilities(w.connectorId, ["mode-limit"])
+      expect(yield* w.ask(w.ben)).toMatchObject({ runtimeMode: "auto", limitMode: "auto" })
+    }),
+  )
+
   it.effect("the prompt asks only where the mode does; an approval says why it asked", () =>
     Effect.gen(function* () {
       const w = yield* world

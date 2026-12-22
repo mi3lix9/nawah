@@ -257,6 +257,8 @@ export interface TurnModeInput {
   readonly place: Pick<BotGroupPlace, "mode" | "memberMode" | "limitMode"> | null
   /** An outside person's turn (with `outsideCode: always`), or a wake with someone else's payload: always asks. */
   readonly outside: boolean
+  /** The asker isn't a member (`isOutsideMember`), whatever `outsideCode` says: the Bot's `user` cap, never `memberMode`. */
+  readonly outsidePerson: boolean
 }
 
 /** The mode a turn runs in, and the setting that decided it. */
@@ -265,11 +267,13 @@ export const turnMode = ({
   level,
   place,
   outside,
+  outsidePerson,
 }: TurnModeInput): { readonly mode: RuntimeMode; readonly reason: ApprovalReason } => {
   if (outside) return { mode: "approval-required", reason: "outside" }
   const owner = place?.mode ?? bot.runtimeMode
   let mode = owner
-  if (level !== "owner") {
+  if (outsidePerson) mode = stricterMode(owner, bot.levelCaps.user.runtimeMode ?? bot.runtimeMode)
+  else if (level !== "owner") {
     const cap = bot.levelCaps[level].runtimeMode ?? bot.runtimeMode
     const members = place?.memberMode ?? null
     const others = members === null ? cap : level === "trusted" ? looserMode(members, cap) : members
@@ -279,17 +283,33 @@ export const turnMode = ({
   return {
     mode: limited,
     reason:
-      limited !== mode ? "group-limit" : mode === "full-access" ? "provider" : mode !== owner ? "member-mode" : "mode",
+      limited !== mode
+        ? "group-limit"
+        : mode === "full-access"
+          ? "provider"
+          : mode === owner
+            ? "mode"
+            : outsidePerson
+              ? "outside"
+              : "member-mode",
   }
 }
 
-/** What runs when the model's provider lacks a mode; no list means it has every mode. */
+/** The most a stand-in for Auto may be: nobody but the owner gets Full access from it, and a Group's limit holds for all. */
+export const standInLimit = (
+  asker: TurnModeInput["level"],
+  limitMode: RuntimeMode | null | undefined,
+): RuntimeMode | null => (asker === "owner" ? (limitMode ?? null) : stricterMode("auto", limitMode ?? "auto"))
+
+/** What runs when the model's provider lacks a mode; no list means it has every mode. Never above `limit`: it asks instead. */
 export const supportedMode = (
   mode: RuntimeMode,
   providerModes: ReadonlyArray<RuntimeMode> | undefined,
+  limit?: RuntimeMode | null,
 ): RuntimeMode => {
   if (!providerModes || providerModes.length === 0 || providerModes.includes(mode)) return mode
-  if (mode === "auto" && providerModes.includes("full-access")) return "full-access"
+  if (mode === "auto" && providerModes.includes("full-access"))
+    return limit && stricterMode("full-access", limit) !== "full-access" ? "approval-required" : "full-access"
   if (mode === "full-access" && providerModes.includes("auto")) return "auto"
   return "approval-required"
 }

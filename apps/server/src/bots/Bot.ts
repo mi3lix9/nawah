@@ -19,6 +19,7 @@ import {
   NotFound,
   PersonId,
   RateLimited,
+  standInLimit,
   T3Decision,
   T3ProjectId as T3ProjectIdSchema,
   TeamRunId,
@@ -794,15 +795,21 @@ export const BotEntityLayer = Bot.toLayer(
         place,
         // A wake with someone else's payload always asks before it runs code, whatever the gates say.
         outside: run.wake?.thirdParty === true || asksForOutside(botGates, run.askerId),
+        outsidePerson: isOutsideMember(run.askerId),
       })
-      if (mode !== "auto" || place?.limitMode !== "auto") return { mode, reason, limitMode: null }
-      // A provider without Auto runs it with Full access, above the Group's limit: a connector that can't be told
-      // about the limit asks instead.
+      const limit = standInLimit(run.level, place?.limitMode)
+      if (mode !== "auto" || limit !== "auto") return { mode, reason, limitMode: null }
+      // A provider without Auto runs it with Full access, which only the owner may get and no Group's limit allows: a
+      // connector that can't be told so asks instead.
       const [computer] = yield* sql<{ capabilities: ReadonlyArray<string> }>`
         SELECT capabilities FROM connectors WHERE id = ${run.connectorId}`
       return computer?.capabilities.includes(CAPABILITY_MODE_LIMIT)
-        ? { mode, reason, limitMode: place.limitMode }
-        : { mode: "approval-required" as const, reason: "group-limit" as const, limitMode: null }
+        ? { mode, reason, limitMode: limit }
+        : {
+            mode: "approval-required" as const,
+            reason: place?.limitMode === "auto" ? ("group-limit" as const) : ("member-mode" as const),
+            limitMode: null,
+          }
     })
 
     /** The turn's T3 thread; a main-flow turn's is also the bot-chat's, for the next turns there. */

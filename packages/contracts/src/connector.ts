@@ -85,7 +85,7 @@ export const ConnectorCommand = Schema.Union([
     text: Schema.String,
     /** The turn's mode. The connector runs `supportedMode` of it when the model's provider lacks it. */
     runtimeMode: RuntimeMode,
-    /** A Group's limit: a stand-in for an unsupported mode never goes above it. Needs `CAPABILITY_MODE_LIMIT`. */
+    /** `standInLimit`: a stand-in for an unsupported mode never goes above it. Needs `CAPABILITY_MODE_LIMIT`. */
     limitMode: Schema.optionalKey(RuntimeMode),
     /** null: the project's default model (as before). */
     model: Schema.NullOr(ModelSelection),
