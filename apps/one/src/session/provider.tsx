@@ -1,12 +1,14 @@
 // One account per device, like apps/web: restore the stored session, else the auth screen; sign-in starts the
 // live session. The client runtime lives as long as the app (the fake keeps its signed-in flag in it).
-import { type AuthFailed, NawahClient, type NawahClientShape, type SignUp } from "@nawah/client"
-import type { Person } from "@nawah/contracts"
+import { type AuthFailed, NawahClient, type NawahClientShape, type SignIn, type SignUp } from "@nawah/client"
+import type { EmailCodePurpose, PageMeta, Person, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { t } from "../i18n.ts"
 import { backend, pickable, savedServer, saveServer } from "./backend.ts"
 import type { Server } from "./server.ts"
+import { knownInfo, rememberInfo, savedInfo } from "./serverInfo.ts"
+import { applyServerLook, followServerLanguage } from "./serverLook.ts"
 import { makeSession, type Session, type SessionState } from "./session.ts"
 import { writeToken } from "./storage.ts"
 
@@ -17,9 +19,19 @@ export interface Auth {
   readonly boot: Boot
   /** Why the last session ended ("Your session ended…"), for the auth screen; null after a sign-in or sign-out. */
   readonly ended: string | null
+  /** The server's name and rules, signed in or out: the last known ones until it answers. Signed in, `store.server` is the same. */
+  readonly info: ServerInfo
   /** Rejects with the client's `AuthFailed` (`message`, optional `field`). */
-  readonly signIn: (input: { readonly email: string; readonly password: string }) => Promise<Person>
+  readonly signIn: (input: SignIn) => Promise<Person>
+  readonly emailCode: (input: { readonly email: string; readonly purpose: EmailCodePurpose }) => Promise<void>
+  readonly resetPassword: (input: {
+    readonly email: string
+    readonly code: string
+    readonly password: string
+  }) => Promise<Person>
   readonly signUp: (input: SignUp) => Promise<Person>
+  /** The Group an invite code opens, before sign-in; null when the invite doesn't work. */
+  readonly invitePreview: (code: string) => Promise<PageMeta | null>
   readonly signOut: () => Promise<void>
   /** The server in use; null until the person picks one (native without a saved choice or build default). */
   readonly server: Server | null
@@ -34,6 +46,7 @@ type State = {
   readonly session: Session | null
   readonly ended: string | null
   readonly server: Server | null
+  readonly info: ServerInfo
 }
 
 const AuthCtx = createContext<Auth | null>(null)
@@ -53,6 +66,9 @@ const run = <A, E>(rt: Runtime, f: (c: NawahClientShape) => Effect.Effect<A, E>)
       throw Option.isSome(e) ? e.value : new Error(t("common.error"))
     })
 
+/** How long a first visit waits for the server's rules before the auth screens show without them. */
+const FIRST_ANSWER_MS = 2000
+
 // One client per server, shared by every provider mount (StrictMode mounts twice); changeServer replaces it.
 let server = savedServer()
 let runtime: Promise<Runtime> | null = null
@@ -62,7 +78,13 @@ const getRuntime = () =>
     : Promise.reject(new Error(t("server.none"))))
 
 export const SessionProvider = ({ children }: { children: ReactNode }) => {
-  const [state, setState] = useState<State>({ boot: "checking", session: null, ended: null, server })
+  const [state, setState] = useState<State>({
+    boot: "checking",
+    session: null,
+    ended: null,
+    server,
+    info: knownInfo(server),
+  })
 
   const current = useRef<Session | null>(null)
 
@@ -72,9 +94,32 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       current.current = null
       setState((s) => ({ ...s, boot: "signed-out", session: null, ended }))
     }
+    const learned = (info: ServerInfo) => {
+      rememberInfo(server, info)
+      applyServerLook(info)
+      setState((s) => ({ ...s, info }))
+    }
+    /** Asks the server for its rules (the auth screens follow them); unreachable keeps what is known. */
+    const learn = (): Promise<void> => {
+      const asked = server
+      return getRuntime()
+        .then((rt) => run(rt, (c) => c.info))
+        .then((info) => {
+          if (server !== asked) return
+          learned(info)
+          followServerLanguage(asked)
+        })
+        .catch(() => {})
+    }
     const start = (rt: Runtime) => {
       if (current.current) return
-      const session = makeSession({ accountId: "me", runtime: rt, onEnded: () => signedOut(t("fail.session")) })
+      const session = makeSession({
+        accountId: "me",
+        runtime: rt,
+        onEnded: () => signedOut(t("fail.session")),
+        info: knownInfo(server),
+        onInfo: learned,
+      })
       current.current = session
       setState((s) => ({ ...s, boot: "signed-in", session, ended: null }))
     }
@@ -86,9 +131,15 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
     }
     return {
       start,
+      learn,
       signedOut,
-      signIn: (input: { readonly email: string; readonly password: string }) => enter((c) => c.signIn(input)),
+      signIn: (input: SignIn) => enter((c) => c.signIn(input)),
       signUp: (input: SignUp) => enter((c) => c.signUp(input)),
+      invitePreview: async (code: string) => run(await getRuntime(), (c) => c.invitePreview(code)),
+      emailCode: async (input: { readonly email: string; readonly purpose: EmailCodePurpose }) =>
+        run(await getRuntime(), (c) => c.emailCode(input)),
+      resetPassword: (input: { readonly email: string; readonly code: string; readonly password: string }) =>
+        enter((c) => c.resetPassword(input)),
       signOut: async () => {
         const rt = await getRuntime()
         signedOut(null)
@@ -108,13 +159,16 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         saveServer(next)
         writeToken(null)
         void old?.then((rt) => rt.dispose())
-        setState({ boot: "signed-out", session: null, ended: null, server: next })
+        setState({ boot: "signed-out", session: null, ended: null, server: next, info: knownInfo(next) })
+        applyServerLook(knownInfo(next))
+        void learn()
       },
     }
   }, [])
 
   useEffect(() => {
     let live = true
+    const heard = actions.learn()
     if (!server) {
       setState((s) => (s.boot === "checking" ? { ...s, boot: "signed-out" } : s))
       return
@@ -125,8 +179,11 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         .catch(() => null)
         .then((person) => {
           if (!live) return
-          if (person) actions.start(rt)
-          else setState((s) => (s.boot === "checking" ? { ...s, boot: "signed-out" } : s))
+          if (person) return actions.start(rt)
+          const out = () => live && setState((s) => (s.boot === "checking" ? { ...s, boot: "signed-out" } : s))
+          // The first visit waits a moment for the rules, so a workspace never flashes the welcome story.
+          if (savedInfo(server)) out()
+          else void Promise.race([heard, new Promise<void>((done) => setTimeout(done, FIRST_ANSWER_MS))]).then(out)
         }),
     )
     return () => {
@@ -138,14 +195,18 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
     (): Auth => ({
       boot: state.boot,
       ended: state.ended,
+      info: state.info,
       signIn: actions.signIn,
+      emailCode: actions.emailCode,
+      resetPassword: actions.resetPassword,
+      invitePreview: actions.invitePreview,
       signUp: actions.signUp,
       signOut: actions.signOut,
       server: state.server,
       pickable,
       changeServer: actions.changeServer,
     }),
-    [actions, state.boot, state.ended, state.server],
+    [actions, state.boot, state.ended, state.server, state.info],
   )
   return (
     <AuthCtx value={auth}>

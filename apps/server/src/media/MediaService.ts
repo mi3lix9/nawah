@@ -11,6 +11,8 @@ import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
 import { type MediaRow, MEDIA_COLUMNS, toMedia } from "../messages/content.ts"
 import { storyShown, storyVisible } from "../stories/visibility.ts"
+import { OwnerSettingsRef } from "../config/ownerSettings.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { newId, now, randomToken, sha256 } from "../util.ts"
 import { fetchImage, remoteName, sniffImage } from "./proxy.ts"
 import { MediaStore, type StoredFile } from "./MediaStore.ts"
@@ -21,7 +23,16 @@ export const UPLOADS_PER_MINUTE = 30
 export const PAGE_IMAGES_PER_MINUTE = 90
 export const TICKET_TTL_MS = 60 * 60_000
 const SNIFFED = new Set("image/jpeg image/png image/webp image/gif".split(" "))
-const REMOTE_TTL_MS = 24 * 60 * 60_000
+/** How long a remote image is served from the cache before it is fetched again. */
+export const REMOTE_TTL_MS = 24 * 60 * 60_000
+
+const URL_KEY = "url-"
+/** The `source_url_hash` a remote image's storage key is made of; null for an upload's key. */
+export const urlHashOf = (key: string) => (key.startsWith(URL_KEY) ? key.slice(URL_KEY.length) : null)
+
+/** Until the transaction ends, nobody else stores or deletes the file at `key`. */
+export const lockStoredFile = (sql: SqlClient.SqlClient, key: string) =>
+  sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`
 
 const kindOf = (contentType: string): Media["kind"] =>
   contentType.startsWith("image/")
@@ -57,6 +68,8 @@ export class MediaService extends Context.Service<
     MediaService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const { rules } = yield* OwnerSettingsRef
+      const workspace = yield* Workspace
       const store = yield* MediaStore
       const remote = yield* Remote
       const windows = yield* Ref.make(new Map<string, Array<number>>())
@@ -124,9 +137,8 @@ export class MediaService extends Context.Service<
         const t = yield* now
         const [who] = yield* sql<{ personId: string }>`
           SELECT k.person_id FROM media_tickets k JOIN sessions s ON s.id = k.session_id
-          WHERE k.ticket_hash = ${sha256(ticketValue)} AND k.expires_at > ${t} AND s.expires_at > ${t}`.pipe(
-          Effect.orDie,
-        )
+          WHERE k.ticket_hash = ${sha256(ticketValue)} AND k.expires_at > ${t} AND s.expires_at > ${t}
+            AND ${workspace.isMember(sql`k.person_id`)}`.pipe(Effect.orDie)
         if (!who) return null
         const [media] = yield* sql<MediaRow & { storageKey: string }>`
           SELECT ${sql.unsafe(MEDIA_COLUMNS)}, storage_key FROM media m
@@ -134,21 +146,23 @@ export class MediaService extends Context.Service<
             SELECT 1 FROM message_media mm
             JOIN messages x ON x.id = mm.message_id AND x.deleted_at IS NULL
             JOIN participants p ON p.conversation_id = x.conversation_id AND p.member_id = ${who.personId}
-            WHERE mm.media_id = m.id)
+            WHERE mm.media_id = m.id AND ${workspace.conversationShown(sql`x.conversation_id`)}
+              -- A subscriber is a participant of the channel too.
+              AND (${rules.channels} OR NOT EXISTS (SELECT 1 FROM channels c WHERE c.conversation_id = x.conversation_id)))
           OR EXISTS (
             -- A channel's media is readable by whoever can read the channel: public, or through a linked Group.
             SELECT 1 FROM message_media mm
             JOIN messages x ON x.id = mm.message_id AND x.deleted_at IS NULL
             JOIN channels ch ON ch.conversation_id = x.conversation_id
-            WHERE mm.media_id = m.id AND (ch.visibility = 'public' OR EXISTS (
+            WHERE ${rules.channels} AND mm.media_id = m.id AND (ch.visibility = 'public' OR EXISTS (
               SELECT 1 FROM channel_links cl JOIN group_members gm ON gm.group_id = cl.group_id AND gm.member_id = ${who.personId}
-              WHERE cl.channel_id = ch.id)))
+              WHERE cl.channel_id = ch.id AND ${workspace.groupShown(sql`cl.group_id`)})))
           -- A link preview's image: a public page's picture, its id only in previews, so anyone signed in.
           OR EXISTS (SELECT 1 FROM link_previews lp WHERE lp.image_media_id = m.id)
           -- Media of a story: whoever may see the story now, or the kept story on a profile.
           OR EXISTS (
             SELECT 1 FROM stories s
-            WHERE s.media_id = m.id AND ${storyShown(sql, t)} AND ${storyVisible(sql, who.personId)}))`.pipe(
+            WHERE s.media_id = m.id AND ${storyShown(sql, t)} AND ${storyVisible(sql, who.personId, workspace.groupShown)}))`.pipe(
           Effect.orDie,
         )
         if (!media) return null
@@ -170,19 +184,27 @@ export class MediaService extends Context.Service<
         yield* admitted
         const image = yield* fetchImage(url, maxBytes).pipe(Effect.provideService(Remote, remote))
         // Keyed by the URL, so two racing fetches write the same file and never orphan one.
-        const key = `url-${hash}`
-        yield* store.put(key, image.bytes)
+        const key = `${URL_KEY}${hash}`
         const name = remoteName(url)
-        const [row] = yield* sql<MediaRow>`
+        // One transaction under the file's lock: `MessagePruner` can't delete the file between the store and the row.
+        const [row] = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* lockStoredFile(sql, key)
+              yield* store.put(key, image.bytes)
+              return yield* sql<MediaRow>`
           INSERT INTO media (id, uploader_id, kind, content_type, name, size, storage_key, source_url_hash, fetched_at, created_at)
           VALUES (${newId("md")}, ${memberId}, 'image', ${image.contentType}, ${name}, ${image.bytes.length}, ${key}, ${hash}, ${t}, ${t})
           ON CONFLICT (source_url_hash) DO UPDATE
             SET content_type = EXCLUDED.content_type, size = EXCLUDED.size, fetched_at = EXCLUDED.fetched_at
-          RETURNING ${sql.unsafe(MEDIA_COLUMNS)}`.pipe(Effect.orDie)
+          RETURNING ${sql.unsafe(MEDIA_COLUMNS)}`
+            }),
+          )
+          .pipe(Effect.orDie)
         return row!
       })
       const fromUrl = Effect.fn("MediaService.fromUrl")((memberId: string, url: string) =>
-        keepRemote(memberId, url, admit(memberId)),
+        keepRemote(memberId, url, admit(memberId), rules.maxFileMb * 1024 * 1024),
       )
       const pageImage = Effect.fn("MediaService.pageImage")((memberId: string, url: string, maxBytes: number) =>
         keepRemote(memberId, url, count(`page:${memberId}`, PAGE_IMAGES_PER_MINUTE), maxBytes),

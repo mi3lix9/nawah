@@ -149,6 +149,7 @@ import {
   Status,
 } from "./person.ts"
 import { Photo } from "./photo.ts"
+import { MyServer } from "./server.ts"
 import {
   MAX_CLOSE_FRIENDS,
   NewStoryContent,
@@ -207,6 +208,8 @@ const rpc = <const Tag extends string, Payload extends Schema.Struct.Fields, Suc
  */
 /** Proactive Bots (specs/bot-platform/SPEC.md), a group of its own so NawahRpcs stays under TypeScript's depth limit. */
 export const AgentRpcs = RpcGroup.make(
+  /** What I am and may do on this server (specs/server-owner/SPEC.md). Here, not in NawahRpcs, for the same depth limit. */
+  rpc("server.mine", {}, MyServer),
   // proactive Bots (specs/bot-platform/SPEC.md)
   /** The Bot's settings for proactivity, teams and gates. Owner only; left-out keys stay. */
   rpc(
@@ -1128,6 +1131,13 @@ export class NawahRpcs extends RpcGroup.make(
 
 // ---- HTTP auth (outside RPC, so the socket can be authenticated) ----------
 
+/** The six digits an email carries. */
+export const EmailCode = Schema.String.check(Schema.isPattern(/^\d{6}$/))
+export const EmailCodePurpose = Schema.Literals(["sign-up", "reset"])
+export type EmailCodePurpose = typeof EmailCodePurpose.Type
+const InviteCodeInput = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64))
+const SetupCode = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
+
 /** `POST /api/auth/sign-up` */
 export const SignUpRequest = Schema.Struct({
   email: Email,
@@ -1135,15 +1145,26 @@ export const SignUpRequest = Schema.Struct({
   /** Any case (stored lowercase); left out, the server picks one from the name or email. */
   handle: Schema.optionalKey(Handle),
   displayName: DisplayName,
+  /** A Group invite: makes the account and joins its Group at once. */
+  inviteCode: Schema.optionalKey(InviteCodeInput),
+  /** Proves the email (`POST /api/auth/email-code`, purpose `sign-up`): needed to come in by an allowed domain. */
+  emailCode: Schema.optionalKey(EmailCode),
+  /** The server's setup code: this account becomes the server owner. Only while `ServerInfo.needsSetup`. */
+  setupCode: Schema.optionalKey(SetupCode),
 })
-/** `POST /api/auth/sign-in` */
-export const SignInRequest = Schema.Struct({ email: Email, password: Password })
+/** `POST /api/auth/sign-in`. A workspace refuses someone outside its Group; `inviteCode` lets them (back) in. */
+export const SignInRequest = Schema.Struct({
+  email: Email,
+  password: Password,
+  inviteCode: Schema.optionalKey(InviteCodeInput),
+  setupCode: Schema.optionalKey(SetupCode),
+})
+/** `POST /api/auth/email-code` → always 204, whether or not the address has an account. Invalid when the server sends no email. */
+export const EmailCodeRequest = Schema.Struct({ email: Email, purpose: EmailCodePurpose })
+/** `POST /api/auth/reset-password` → SessionResponse; signs out every other session. */
+export const ResetPasswordRequest = Schema.Struct({ email: Email, code: EmailCode, password: Password })
 /** Both return a session token; the client sends it as `Authorization: Bearer`. */
 export const SessionResponse = Schema.Struct({ token: Schema.String, person: Person, expiresAt: Schema.Number })
 /** `POST /api/auth/ws-ticket` (Bearer) → one-use ticket valid 60 s for `/rpc?ticket=`. */
 export const TicketResponse = Schema.Struct({ ticket: Schema.String })
 /** `POST /api/auth/sign-out` (Bearer) → 204. */
-
-/** `GET /api/info`: lets a client check that a URL is a Nawah server, and what it calls itself. */
-export const ServerInfo = Schema.Struct({ app: Schema.Literal("nawah"), name: Schema.NullOr(Schema.String) })
-export type ServerInfo = typeof ServerInfo.Type

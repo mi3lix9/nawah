@@ -1,6 +1,13 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { DEFAULT_PRIVACY, type LiveEvent, type Message, type Person, type PersonId } from "@nawah/contracts"
+import {
+  OPEN_MY_SERVER,
+  DEFAULT_PRIVACY,
+  type LiveEvent,
+  type Message,
+  type Person,
+  type PersonId,
+} from "@nawah/contracts"
 import { mentionCandidates } from "./compose.ts"
 import {
   addBlocked,
@@ -474,5 +481,21 @@ describe("contacts store", () => {
     const applied = applyBootstrap(emptyStore, result)
     assert.deepStrictEqual(applied.privacy, DEFAULT_PRIVACY)
     assert.deepStrictEqual(applied.blocked, [])
+  })
+
+  it("the bootstrap survives a server that doesn't know a call: it answers with a defect, not a failure", () => {
+    const d = new FakeDb(() => T0)
+    const call = ((tag: string) =>
+      tag === "me.get"
+        ? Effect.succeed({ person: d.people.get("p_ali")!, status: d.status.get("p_ali")! })
+        : tag === "home.list"
+          ? Effect.succeed(d.homeRows())
+          : ["approvals.pending", "inbox.list", "bots.list", "connectors.list"].includes(tag)
+            ? Effect.succeed([])
+            : Effect.die(`Unknown request tag: ${tag}`)) as never
+    const store = applyBootstrap(emptyStore, Effect.runSync(bootstrap(call)))
+    assert.isAbove(store.home.length, 0)
+    assert.deepStrictEqual(store.myServer, OPEN_MY_SERVER)
+    assert.isNull(store.stories)
   })
 })

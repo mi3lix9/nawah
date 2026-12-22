@@ -2,6 +2,7 @@
 // then When, What and Where, with the rest under More options. Inside Bot settings, and as a sheet of its own from
 // Group settings. A new task is saved by Start; Try it now saves it switched off first, since only a saved one runs.
 import {
+  connectionsOn,
   initiativeFor,
   isWeekdays,
   nextAutomationAt,
@@ -489,7 +490,7 @@ export const TaskEditor = ({
               </>
             )
           ) : null}
-          {w._tag === "webhook" || w._tag === "connection" ? (
+          {w._tag === "connection" || (w._tag === "webhook" && connectionsOn(store)) ? (
             <Chips
               label={t("bs.family.app")}
               value={w._tag}

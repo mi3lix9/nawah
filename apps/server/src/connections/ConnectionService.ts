@@ -19,12 +19,14 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer, Queue } from "effect"
 import { SqlClient } from "effect/sql"
+import { connectionsOff, OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { ServerConfig } from "../config/ServerConfig.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { GroupPermissions, inGroup, inRoom, requireFlag } from "../permissions/GroupPermissions.ts"
 import { asPerson, newId, now, randomToken } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { OutsideHttp } from "./OutsideHttp.ts"
 import { getMe } from "./telegramApi.ts"
 
@@ -89,7 +91,7 @@ export class ConnectionService extends Context.Service<
       rootMessageId: MessageId,
       owner: MemberId | null,
     ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
-    /** The stored row, secrets included (adapters); null when gone. */
+    /** The stored row, secrets included (adapters); null when gone, in a Group the workspace hides, or Connections are off. */
     row(id: string): Effect.Effect<ConnectionRow | null>
     /** Records (or clears) the last delivery or poll failure and tells the Group when it changed. */
     setError(id: string, error: string | null): Effect.Effect<void>
@@ -101,6 +103,7 @@ export class ConnectionService extends Context.Service<
     ConnectionService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const permissions = yield* GroupPermissions
       const conversations = yield* ConversationService
       const messages = yield* MessageService
@@ -108,12 +111,18 @@ export class ConnectionService extends Context.Service<
       const { publicUrl } = yield* ServerConfig
       const http = yield* OutsideHttp
       const changes = yield* Queue.sliding<void>(1)
+      const { rules } = yield* OwnerSettingsRef
+      const connectionsOn = Effect.suspend(() => (rules.connections ? Effect.void : Effect.fail(connectionsOff)))
 
-      const row = (id: string) =>
-        sql<ConnectionRow>`SELECT ${sql.unsafe(CONNECTION_COLUMNS)} FROM connections WHERE id = ${id}`.pipe(
+      const stored = (id: string) =>
+        sql<ConnectionRow>`SELECT ${sql.unsafe(CONNECTION_COLUMNS)} FROM connections
+          WHERE id = ${id} AND ${workspace.groupShown(sql`group_id`)}`.pipe(
           Effect.map((rows) => rows[0] ?? null),
           Effect.orDie,
         )
+
+      /** With Connections off there is none, so hooks, web chat, the poller and the outbox all find nothing to do. */
+      const row = (id: string) => (rules.connections ? stored(id) : Effect.succeed(null))
 
       const toConnection = (r: ConnectionRow, admin: boolean): Connection => ({
         id: r.id as ConnectionId,
@@ -158,6 +167,7 @@ export class ConnectionService extends Context.Service<
 
       const list = Effect.fn("ConnectionService.list")(function* (me: PersonId, groupId: GroupId) {
         yield* permissions.requireMember(groupId, me)
+        if (!rules.connections) return []
         const admin = yield* isAdmin(groupId, me)
         const rows = yield* sql<ConnectionRow>`
           SELECT ${sql.unsafe(CONNECTION_COLUMNS)} FROM connections WHERE group_id = ${groupId} ORDER BY created_at, id`.pipe(
@@ -172,6 +182,7 @@ export class ConnectionService extends Context.Service<
         id: ConnectionId | null,
         draft: ConnectionDraft,
       ) {
+        yield* connectionsOn
         yield* permissions.require(inGroup(groupId), me, "ManageGroup")
         const [room] = yield* sql<{ groupId: string }>`SELECT group_id FROM rooms WHERE id = ${draft.roomId}`.pipe(
           Effect.orDie,
@@ -239,7 +250,7 @@ export class ConnectionService extends Context.Service<
       })
 
       const del = Effect.fn("ConnectionService.delete")(function* (me: PersonId, id: ConnectionId) {
-        const r = yield* row(id)
+        const r = yield* stored(id)
         if (!r) return yield* new NotFound({ what: "connection", id })
         yield* permissions.require(inGroup(r.groupId as GroupId), me, "ManageGroup")
         yield* sql`DELETE FROM connections WHERE id = ${id}`.pipe(Effect.orDie)
@@ -247,6 +258,7 @@ export class ConnectionService extends Context.Service<
       })
 
       const rotateKey = Effect.fn("ConnectionService.rotateKey")(function* (me: PersonId, id: ConnectionId) {
+        yield* connectionsOn
         const r = yield* row(id)
         if (!r) return yield* new NotFound({ what: "connection", id })
         yield* permissions.require(inGroup(r.groupId as GroupId), me, "ManageGroup")

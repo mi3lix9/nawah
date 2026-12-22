@@ -1,3 +1,4 @@
+import { OPEN_RULES } from "@nawah/contracts"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Fiber } from "effect"
 import { TestClock } from "effect/testing"
@@ -45,7 +46,11 @@ describe("probeServer", () => {
       let asked = ""
       stubFetch((url) => ((asked = url), json({ app: "nawah", name: "Acme" })))
       const r = yield* probeServer("x.io/nawah/")
-      assert.deepStrictEqual(r, { url: "https://x.io/nawah", info: { app: "nawah", name: "Acme" } })
+      // An older server sends no rules: it reads as an open one.
+      assert.deepStrictEqual(r, {
+        url: "https://x.io/nawah",
+        info: { app: "nawah", name: "Acme", rules: OPEN_RULES, needsSetup: false },
+      })
       assert.strictEqual(asked, "https://x.io/nawah/api/info")
     }),
   )

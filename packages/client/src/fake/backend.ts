@@ -12,7 +12,7 @@ import {
 } from "@nawah/contracts"
 import { Effect, Layer, Queue, Stream } from "effect"
 import { RpcTest } from "effect/rpc"
-import { type Call, NawahClient, type NawahClientShape } from "../NawahClient.ts"
+import { AuthFailed, type Call, NawahClient, type NawahClientShape } from "../NawahClient.ts"
 import { FakeDb, FakeError, fakeLinkPreview } from "./db.ts"
 
 const toApiError = (e: unknown) => {
@@ -350,6 +350,7 @@ export const fakeHandlers = (db: FakeDb) =>
 export const fakeAgentHandlers = (db: FakeDb) =>
   AgentRpcs.toLayer(
     AgentRpcs.of({
+      "server.mine": () => run(() => db.myServer()),
       "agents.updateBot": ({ botId, ...patch }) => run(() => db.agents.updateBot(botId, patch)),
       "agents.notes": ({ botId }) => run(() => db.agents.getNotes(botId)),
       "agents.setNotes": ({ botId, notes }) => run(() => db.agents.setNotes(botId, notes)),
@@ -384,7 +385,25 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
       const client = yield* RpcTest.makeClient(NawahRpcs.merge(AgentRpcs), { flatten: true }).pipe(
         Effect.provide(Layer.mergeAll(fakeHandlers(db), fakeAgentHandlers(db))),
       )
-      let signedIn = true
+      let signedIn = db.options.signedOut !== true
+      let needsSetup = db.options.needsSetup === true
+      /** Signs in, or refuses as a server with these rules would: "123456" is the emailed code, and in a workspace
+       *  an email starting with "out" belongs to nobody in it. */
+      const enter = (o: { inviteCode?: string; emailCode?: string; setupCode?: string }, outside = false) =>
+        Effect.suspend(() => {
+          const refuse = (message: string, field?: AuthFailed["field"]) =>
+            Effect.fail(new AuthFailed({ message, field }))
+          if (o.setupCode === "wrong") return refuse("That setup code isn't right.", "setupCode")
+          if (o.emailCode !== undefined && o.emailCode !== "123456")
+            return refuse("That code isn't right or has expired.", "emailCode")
+          if (o.inviteCode !== undefined && !db.invites.has(o.inviteCode))
+            return refuse("This invite link is expired or used up.", "inviteCode")
+          if (outside && o.inviteCode === undefined)
+            return refuse("You're not in this workspace. Ask an admin for an invite link.")
+          if (o.setupCode !== undefined) needsSetup = false
+          signedIn = true
+          return Effect.succeed(me())
+        })
       const timer = setInterval(() => db.tickPresence(), 9000)
       // Time rules fire on their own, like the server's Presence timer.
       const rulesTimer = setInterval(() => db.statusRules.evaluate(), 20_000)
@@ -399,8 +418,21 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
         mode: "fake",
         serverUrl: "http://localhost:4410",
         restore: Effect.sync(() => (signedIn ? me() : null)),
-        signIn: () => Effect.sync(() => ((signedIn = true), me())),
-        signUp: () => Effect.sync(() => ((signedIn = true), me())),
+        signIn: (input) => enter(input, db.serverRules.mode === "workspace" && input.email.startsWith("out")),
+        signUp: (input) => enter(input),
+        info: Effect.sync(() => ({
+          app: "nawah" as const,
+          name: db.options.serverName ?? null,
+          rules: db.serverRules,
+          needsSetup,
+        })),
+        emailCode: () => Effect.void,
+        resetPassword: ({ code }) => enter({ emailCode: code }),
+        invitePreview: (code) =>
+          Effect.sync(() => {
+            const invite = db.invites.get(code)
+            return invite ? { title: db.groups.get(invite.groupId)!.name, description: "", image: null } : null
+          }),
         signOut: Effect.sync(() => {
           signedIn = false
         }),

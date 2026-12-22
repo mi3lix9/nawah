@@ -48,9 +48,14 @@ export const storyShown = (sql: SqlClient.SqlClient, t: number) =>
  * The viewer may see story `s` (the row aliased `s`, in `stories`), whatever its age:
  * the poster always; otherwise no block either way, and then a Group story goes to every member, a person's
  * story by audience (contacts minus `except`, the poster's Close friends now, selected, or a Group both share).
- * `viewer` is a person id or an SQL expression of one.
+ * `viewer` is a person id or an SQL expression of one. `groupShown` is `Workspace.groupShown`: a story of a Group the
+ * workspace hides is hidden from everyone.
  */
-export const storyVisible = (sql: SqlClient.SqlClient, viewer: string | Statement.Fragment) => sql`(
+export const storyVisible = (
+  sql: SqlClient.SqlClient,
+  viewer: string | Statement.Fragment,
+  groupShown: (groupId: Statement.Fragment) => Statement.Fragment,
+) => sql`((s.owner_kind <> 'group' OR ${groupShown(sql`s.owner_id`)}) AND (
   s.author_id = ${viewer}
   OR (
     NOT EXISTS (
@@ -70,6 +75,7 @@ export const storyVisible = (sql: SqlClient.SqlClient, viewer: string | Statemen
       WHEN s.audience->>'_tag' = 'groups' THEN EXISTS (
         SELECT 1 FROM jsonb_array_elements_text(COALESCE(s.audience->'groupIds', '[]'::jsonb)) g(id)
         JOIN group_members mv ON mv.group_id = g.id AND mv.member_id = ${viewer}
-        JOIN group_members mp ON mp.group_id = g.id AND mp.member_id = s.author_id)
+        JOIN group_members mp ON mp.group_id = g.id AND mp.member_id = s.author_id
+        WHERE ${groupShown(sql`g.id`)})
       ELSE false
-    END))`
+    END)))`

@@ -1,6 +1,6 @@
 // Port of apps/web/src/features/settings/view.ts: Settings › Language, Computers, Bots and Security.
 import { botDot, botStateWords, rowTime, timeLabel } from "@nawah/client"
-import type { BotWithStatus, ConnectorLink } from "@nawah/contracts"
+import type { BotWithStatus, ConnectorLink, ServerLanguage } from "@nawah/contracts"
 import { type LocalePref, resolveLocale } from "@nawah/ui/i18n"
 import { One } from "one"
 import { useEffect, useState } from "react"
@@ -19,14 +19,16 @@ import { isT3Desktop } from "./t3.ts"
 
 // ── Language ────────────────────────────────────────────────────────────────
 
-const savedLocale = (): LocalePref => {
-  const v = readPref("locale")
+/** The language picked, else the one the server starts people in. */
+const savedLocale = (server: ServerLanguage): LocalePref => {
+  const v = readPref("locale") ?? server
   return v === "en" || v === "ar" ? v : "system"
 }
 
 /** The language is read once at startup, so a new choice saves and restarts the app (reloads the page). */
 export const LanguagePage = () => {
-  const [pref, setPref] = useState(savedLocale)
+  const { info } = useAuth()
+  const [pref, setPref] = useState(() => savedLocale(info.rules.language))
   const device = resolveLocale(
     null,
     One.Localization.getLocales().map((l) => l.languageTag),
@@ -317,12 +319,14 @@ export const BotsPage = () => {
       ) : (
         store.bots.map((b) => <BotRow key={b.bot.id} b={b} />)
       )}
-      <SettingsRow
-        icon="plus"
-        tone="accent"
-        label={t("me.newBot")}
-        onClick={() => setUi({ newOpen: true, newKind: "bot" })}
-      />
+      {store.myServer.canCreateBots ? (
+        <SettingsRow
+          icon="plus"
+          tone="accent"
+          label={t("me.newBot")}
+          onClick={() => setUi({ newOpen: true, newKind: "bot" })}
+        />
+      ) : null}
     </SettingsGroup>
   )
 }

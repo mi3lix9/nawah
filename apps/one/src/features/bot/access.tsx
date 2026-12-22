@@ -8,11 +8,12 @@ import {
   type BotTemplate,
   type Message as ChatMessage,
   type RequestAnswer,
-  RUNTIME_MODES,
   type RuntimeMode,
 } from "@nawah/contracts"
 import {
+  allowedModes,
   botOwnerId,
+  cappedMode,
   dayLabel,
   directory,
   mayRunOnMyComputer,
@@ -31,6 +32,7 @@ import {
 } from "@nawah/client"
 import { useEffect, useState } from "react"
 import { iso, t } from "../../i18n.ts"
+import { modeLimitNote } from "../new/BotFields.tsx"
 import type { Session } from "../../session/session.ts"
 import { useSession, useSessionState } from "../../session/provider.tsx"
 import { Button, cn, Icon, type IconName, Select, useRadios, useToast } from "../../ui/index.ts"
@@ -288,7 +290,7 @@ export const RunnerCard = ({ bot, startOpen = false }: { bot: Bot; startOpen?: b
   )
   const [projectId, setProjectId] = useState<string>(runner?.t3ProjectId ?? "")
   const [model, setModel] = useState<string>(runner?.model ? modelKey(runner.model) : "")
-  const [mode, setMode] = useState<RuntimeMode>(runner?.runtimeMode ?? bot.runtimeMode)
+  const [mode, setMode] = useState<RuntimeMode>(cappedMode(store, runner?.runtimeMode ?? bot.runtimeMode))
   const [busy, setBusy] = useState(false)
   useEffect(() => {
     if (!open || connectorId === "") return
@@ -461,9 +463,12 @@ export const RunnerCard = ({ bot, startOpen = false }: { bot: Bot; startOpen?: b
           <Segmented
             label={t("permissions.title")}
             value={mode}
-            options={RUNTIME_MODES.map((m) => ({ value: m, label: t(`permissions.${m}`) }))}
-            pick={(v) => setMode(RUNTIME_MODES.find((m) => m === v) ?? mode)}
+            options={allowedModes(store).map((m) => ({ value: m, label: t(`permissions.${m}`) }))}
+            pick={(v) => setMode(allowedModes(store).find((m) => m === v) ?? mode)}
           />
+          {modeLimitNote(store, "permissions") ? (
+            <p className="text-xs text-[var(--muted)]">{modeLimitNote(store, "permissions")}</p>
+          ) : null}
         </>
       )}
       <div className="flex flex-wrap items-center gap-2">

@@ -22,6 +22,7 @@ import { SqlClient } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { newId, now } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 
 interface FolderRow {
   readonly id: string
@@ -98,6 +99,7 @@ export class FolderService extends Context.Service<
     FolderService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const events = yield* LiveEvents
       const conversations = yield* ConversationService
 
@@ -118,7 +120,8 @@ export class FolderService extends Context.Service<
         }
         if (groupIds.length > 0) {
           const rows = yield* sql<{ groupId: string }>`
-            SELECT group_id FROM group_members WHERE member_id = ${me} AND ${sql.in("group_id", groupIds)}`
+            SELECT group_id FROM group_members
+            WHERE member_id = ${me} AND ${sql.in("group_id", groupIds)} AND ${workspace.groupShown(sql`group_id`)}`
           for (const r of rows) out.add(`g:${r.groupId}`)
         }
         return out
@@ -246,6 +249,12 @@ export class FolderService extends Context.Service<
           channels = ${JSON.stringify(d.channels)}::jsonb
         WHERE id = ${id}`
 
+      /** The Groups in a stored list that the workspace hides: a rewrite keeps them, so they come back with an open server. */
+      const hiddenIn = (chats: ReadonlyArray<ChatRef>) =>
+        Effect.map(workspace.homeGroupId, (home) =>
+          home === null ? [] : chats.filter((c) => c._tag === "Group" && c.id !== home),
+        )
+
       const create = Effect.fn("FolderService.create")(function* (me: PersonId, draft: FolderDraft) {
         const folder = yield* locked(
           me,
@@ -271,9 +280,14 @@ export class FolderService extends Context.Service<
         const folder = yield* locked(
           me,
           Effect.gen(function* () {
-            yield* findFolder(me, id)
+            const old = yield* findFolder(me, id)
             const next = yield* checkDraft(me, draft)
-            yield* write(id, next)
+            yield* write(id, {
+              ...next,
+              include: [...next.include, ...(yield* hiddenIn(old.include))],
+              exclude: [...next.exclude, ...(yield* hiddenIn(old.exclude))],
+              pinned: [...next.pinned, ...(yield* hiddenIn(old.pinned))],
+            })
             return { id, ...next } satisfies Folder
           }),
         )
@@ -407,8 +421,9 @@ export class FolderService extends Context.Service<
           Effect.gen(function* () {
             const f = folderId === null ? null : yield* findFolder(me, folderId)
             // Compare with what I see: pins of chats I lost are hidden, and can't be asked for.
-            const seen = yield* visibleKeys(me, f ? f.pinned : yield* loadPins(me))
-            const current = (f ? f.pinned : yield* loadPins(me)).filter((c) => seen.has(chatRefKey(c)))
+            const stored = f ? f.pinned : yield* loadPins(me)
+            const seen = yield* visibleKeys(me, stored)
+            const current = stored.filter((c) => seen.has(chatRefKey(c)))
             const next = uniq(chats)
             if (
               next.length !== chats.length ||
@@ -416,8 +431,9 @@ export class FolderService extends Context.Service<
               current.some((c) => !next.some((n) => sameChat(n, c)))
             )
               return yield* new Invalid({ message: "List every pinned chat exactly once" })
-            if (f && folderId) yield* write(folderId, { ...f, pinned: next })
-            else yield* sql`UPDATE people SET pinned_chats = ${JSON.stringify(next)}::jsonb WHERE id = ${me}`
+            const kept = [...next, ...(yield* hiddenIn(stored))]
+            if (f && folderId) yield* write(folderId, { ...f, pinned: kept })
+            else yield* sql`UPDATE people SET pinned_chats = ${JSON.stringify(kept)}::jsonb WHERE id = ${me}`
           }),
         )
         return yield* publish(me)

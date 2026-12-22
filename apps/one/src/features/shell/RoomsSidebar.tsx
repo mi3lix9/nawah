@@ -383,6 +383,27 @@ const ChannelLinkRow = ({ view, link, active }: { view: GroupView; link: Channel
   )
 }
 
+/** A heading that folds what is under it. */
+export const FoldHead = ({ name, folded, toggle }: { name: string; folded: boolean; toggle: () => void }) => {
+  const roomy = useRoomy()
+  return (
+    <button
+      type="button"
+      aria-expanded={!folded}
+      onClick={toggle}
+      className={cn(
+        "flex w-full items-center gap-1 px-4 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase hover:text-[var(--ink)] rtl:normal-case rtl:tracking-normal",
+        roomy ? "min-h-10 pt-3 pb-1 text-[13px]" : "py-1.5",
+      )}
+    >
+      <span className={folded ? "-rotate-90 rtl:rotate-90" : ""}>
+        <Icon name="chevronDown" size={14} />
+      </span>
+      <span dir="auto">{name}</span>
+    </button>
+  )
+}
+
 /** A Section's header: folds its rooms; for owner and admins, a right click edits or deletes it. */
 const SectionHead = ({
   view,
@@ -397,23 +418,7 @@ const SectionHead = ({
 }) => {
   const session = useSession()
   const toast = useToast()
-  const roomy = useRoomy()
-  const head = (
-    <button
-      type="button"
-      aria-expanded={!collapsed}
-      onClick={toggle}
-      className={cn(
-        "flex w-full items-center gap-1 px-4 text-xs font-semibold tracking-wide text-[var(--muted)] uppercase hover:text-[var(--ink)] rtl:normal-case rtl:tracking-normal",
-        roomy ? "min-h-10 pt-3 pb-1 text-[13px]" : "py-1.5",
-      )}
-    >
-      <span className={collapsed ? "-rotate-90 rtl:rotate-90" : ""}>
-        <Icon name="chevronDown" size={14} />
-      </span>
-      <span dir="auto">{s.name}</span>
-    </button>
-  )
+  const head = <FoldHead name={s.name} folded={collapsed} toggle={toggle} />
   const admin = can(view.myPermissions, "ManageRooms")
   const manageRoles = can(view.myPermissions, "ManageRoles")
   if (!admin && !manageRoles) return head
@@ -499,26 +504,29 @@ const GroupHead = ({ view }: { view: GroupView }) => {
   )
 }
 
-export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
+/** A Group's Sections and their rooms, threads and channels. `find` keeps the rooms and channels whose name has it. */
+export const GroupRooms = ({ view, find = "" }: { view: GroupView; find?: string }) => {
   const { store } = useSessionState()
   const session = useSession()
   const route = useAppRoute()
   const mobile = useMobile()
   const [collapsed, setCollapsed] = useState<ReadonlyArray<string>>([])
-  const view = store.groups[groupId]
-  const roomIds = view?.rooms.map((r) => r.room.id).join(",")
+  const groupId = view.group.id
+  const roomIds = view.rooms.map((r) => r.room.id).join(",")
   useEffect(() => {
     const v = session.getState().store.groups[groupId]
     if (v) void loadSidebarThreads(session, v)
   }, [session, groupId, roomIds])
-  if (!view) return null
   const open = openConversationId(route, store, mobile)
-  const rooms = orderedRooms(view)
+  const rooms = orderedRooms(view).filter((r) => r.room.name.toLowerCase().includes(find))
+  const links = store.server.rules.channels
+    ? view.channelLinks.filter((l) => l.channel.name.toLowerCase().includes(find))
+    : []
   const bySection = (sectionId: string | null) => [
     ...rooms
       .filter((r) => r.room.sectionId === sectionId)
       .map((r) => <RoomRow key={r.room.id} view={view} r={r} active={open === r.room.conversationId} />),
-    ...view.channelLinks
+    ...links
       .filter((l) => l.sectionId === sectionId)
       .map((l) => (
         <ChannelLinkRow
@@ -530,29 +538,42 @@ export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
       )),
   ]
   return (
+    <>
+      {bySection(null).length ? (
+        <ul className={cn("mb-2", mobile && "flex flex-col gap-1")}>{bySection(null)}</ul>
+      ) : null}
+      {view.sections.map((s) => {
+        // A search opens every Section and leaves out the ones without a match.
+        const folded = find === "" && collapsed.includes(s.id)
+        const rows = bySection(s.id)
+        return find !== "" && rows.length === 0 ? null : (
+          <section key={s.id} className={mobile ? "mb-4" : "mb-2"}>
+            <SectionHead
+              view={view}
+              s={s}
+              collapsed={folded}
+              toggle={() => setCollapsed((c) => (folded ? c.filter((x) => x !== s.id) : [...c, s.id]))}
+            />
+            {folded ? null : <ul className={cn(mobile && "flex flex-col gap-1")}>{rows}</ul>}
+          </section>
+        )
+      })}
+    </>
+  )
+}
+
+export const RoomsSidebar = ({ groupId }: { groupId: string }) => {
+  const view = useSessionState().store.groups[groupId]
+  const mobile = useMobile()
+  if (!view) return null
+  return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <GroupHead view={view} />
       <nav
         aria-label={t("group.roomsIn", { name: view.group.name })}
         className={cn("min-h-0 flex-1 overflow-y-auto", mobile ? "px-1 pt-2 pb-6" : "py-2")}
       >
-        {bySection(null).length ? (
-          <ul className={cn("mb-2", mobile && "flex flex-col gap-1")}>{bySection(null)}</ul>
-        ) : null}
-        {view.sections.map((s) => {
-          const folded = collapsed.includes(s.id)
-          return (
-            <section key={s.id} className={mobile ? "mb-4" : "mb-2"}>
-              <SectionHead
-                view={view}
-                s={s}
-                collapsed={folded}
-                toggle={() => setCollapsed((c) => (folded ? c.filter((x) => x !== s.id) : [...c, s.id]))}
-              />
-              {folded ? null : <ul className={cn(mobile && "flex flex-col gap-1")}>{bySection(s.id)}</ul>}
-            </section>
-          )
-        })}
+        <GroupRooms view={view} />
       </nav>
     </div>
   )
