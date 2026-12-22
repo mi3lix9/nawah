@@ -11,6 +11,7 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { now } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { BotService } from "./BotService.ts"
 
 interface GrantRow {
@@ -64,6 +65,7 @@ export class BotGrants extends Context.Service<
     BotGrants,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const bots = yield* BotService
 
       const SELECT = sql`
@@ -99,7 +101,8 @@ export class BotGrants extends Context.Service<
           const [p] = yield* sql`SELECT 1 FROM people WHERE id = ${subjectId}`.pipe(Effect.orDie)
           if (!p) return yield* new NotFound({ what: "person", id: subjectId })
         } else {
-          const [g] = yield* sql`SELECT 1 FROM groups WHERE id = ${subjectId}`.pipe(Effect.orDie)
+          const [g] = yield* sql`
+            SELECT 1 FROM groups WHERE id = ${subjectId} AND ${workspace.groupShown(sql`id`)}`.pipe(Effect.orDie)
           if (!g) return yield* new NotFound({ what: "group", id: subjectId })
         }
         const t = yield* now

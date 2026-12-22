@@ -25,6 +25,7 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { GroupPermissions, inGroup, inRoom, requireFlag } from "../permissions/GroupPermissions.ts"
 import { asPerson, newId, now, randomToken } from "../util.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { OutsideHttp } from "./OutsideHttp.ts"
 import { getMe } from "./telegramApi.ts"
 
@@ -89,7 +90,7 @@ export class ConnectionService extends Context.Service<
       rootMessageId: MessageId,
       owner: MemberId | null,
     ): Effect.Effect<Message, NotFound | Forbidden | Invalid>
-    /** The stored row, secrets included (adapters); null when gone. */
+    /** The stored row, secrets included (adapters); null when gone, or in a Group the workspace hides. */
     row(id: string): Effect.Effect<ConnectionRow | null>
     /** Records (or clears) the last delivery or poll failure and tells the Group when it changed. */
     setError(id: string, error: string | null): Effect.Effect<void>
@@ -101,6 +102,7 @@ export class ConnectionService extends Context.Service<
     ConnectionService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const permissions = yield* GroupPermissions
       const conversations = yield* ConversationService
       const messages = yield* MessageService
@@ -110,7 +112,8 @@ export class ConnectionService extends Context.Service<
       const changes = yield* Queue.sliding<void>(1)
 
       const row = (id: string) =>
-        sql<ConnectionRow>`SELECT ${sql.unsafe(CONNECTION_COLUMNS)} FROM connections WHERE id = ${id}`.pipe(
+        sql<ConnectionRow>`SELECT ${sql.unsafe(CONNECTION_COLUMNS)} FROM connections
+          WHERE id = ${id} AND ${workspace.groupShown(sql`group_id`)}`.pipe(
           Effect.map((rows) => rows[0] ?? null),
           Effect.orDie,
         )

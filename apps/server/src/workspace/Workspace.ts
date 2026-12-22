@@ -1,6 +1,6 @@
 import { bitOf, type GroupId, type MyServer, type PersonId } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
-import { SqlClient } from "effect/sql"
+import { SqlClient, type Statement } from "effect/sql"
 import { BadSetting, OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { randomToken, sha256 } from "../util.ts"
 
@@ -32,6 +32,17 @@ export class Workspace extends Context.Service<
     mine(personId: PersonId): Effect.Effect<MyServer>
     /** A Group that people may see here: every Group on an open server, only the workspace's own otherwise. */
     shows(groupId: string): Effect.Effect<boolean>
+    // The same questions as SQL conditions, for a query to ask about every row at once; constants on an open server.
+    // Each argument is an SQL expression: sql`${id}`, or a column with its table's name (a bare `owner_id` would be
+    // read as `server_state`'s own).
+    /** `shows` for a Group id; a null one (a Chat's) is shown. */
+    groupShown(groupId: Statement.Fragment): Statement.Fragment
+    /** `groupShown` for the Group of a conversation. */
+    conversationShown(conversationId: Statement.Fragment): Statement.Fragment
+    /** `allowed` for a person id. */
+    isMember(personId: Statement.Fragment): Statement.Fragment
+    /** Both are in the workspace, so each counts as the other's contact; never on an open server. */
+    coworkers(a: Statement.Fragment, b: Statement.Fragment): Statement.Fragment
   }
 >()("@nawah/server/workspace/Workspace") {
   static readonly layer = Layer.effect(
@@ -108,11 +119,26 @@ export class Workspace extends Context.Service<
         return rows.length > 0
       })
 
+      const groupShown = (groupId: Statement.Fragment) =>
+        workspace ? sql`(${groupId} IS NULL OR ${groupId} = (SELECT home_group_id FROM server_state))` : sql`TRUE`
+
+      const conversationShown = (conversationId: Statement.Fragment) =>
+        workspace
+          ? sql`EXISTS (SELECT 1 FROM conversations shown WHERE shown.id = ${conversationId} AND ${groupShown(sql`shown.group_id`)})`
+          : sql`TRUE`
+
+      const isMember = (personId: Statement.Fragment) =>
+        workspace
+          ? sql`EXISTS (SELECT 1 FROM server_state st JOIN group_members wm ON wm.group_id = st.home_group_id
+                        WHERE wm.member_id = ${personId})`
+          : sql`TRUE`
+
+      const coworkers = (a: Statement.Fragment, b: Statement.Fragment) =>
+        workspace ? sql`(${isMember(a)} AND ${isMember(b)})` : sql`FALSE`
+
       const allowed = Effect.fn("Workspace.allowed")(function* (personId: PersonId) {
         if (!workspace) return true
-        const rows = yield* sql`
-          SELECT 1 FROM server_state s JOIN group_members m ON m.group_id = s.home_group_id
-          WHERE m.member_id = ${personId}`.pipe(Effect.orDie)
+        const rows = yield* sql`SELECT 1 WHERE ${isMember(sql`${personId}`)}`.pipe(Effect.orDie)
         return rows.length > 0
       })
 
@@ -155,6 +181,10 @@ export class Workspace extends Context.Service<
         isAdmin,
         mine,
         shows,
+        groupShown,
+        conversationShown,
+        isMember,
+        coworkers,
       })
     }),
   )

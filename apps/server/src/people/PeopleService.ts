@@ -14,6 +14,7 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { Privacy } from "../permissions/Privacy.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { asMember, dedupe, likeEscape, now } from "../util.ts"
 import { PERSON_COLUMNS, PERSON_FROM, toPerson, type PersonRow } from "./rows.ts"
 
@@ -72,7 +73,7 @@ export class PeopleService extends Context.Service<
      * Contacts, no photo for someone whose photo they may not see, and presence and last seen as they may see them.
      */
     withStatus(ids: ReadonlyArray<PersonId>, viewer?: PersonId): Effect.Effect<Array<PersonWithStatus>>
-    /** Contacts first, then the rest, by handle. People who blocked `viewer` or hide from search are left out. */
+    /** Contacts first, then the rest, by handle. People who blocked `viewer` or hide from search are left out; in a workspace, everyone outside it. */
     search(viewer: PersonId, query: string, limit: number): Effect.Effect<Array<PersonWithStatus>>
     /**
      * Everyone who shares a conversation with the person, plus the person, grouped by what they may see of `key`.
@@ -92,6 +93,7 @@ export class PeopleService extends Context.Service<
     PeopleService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const privacy = yield* Privacy
       const events = yield* LiveEvents
 
@@ -161,7 +163,7 @@ export class PeopleService extends Context.Service<
           SELECT a.id, a.handle, (c.contact_id IS NOT NULL) AS is_contact
           FROM accounts a
           LEFT JOIN contacts c ON c.person_id = ${viewer} AND c.contact_id = a.id
-          WHERE a.kind = 'person'
+          WHERE a.kind = 'person' AND ${workspace.isMember(sql`a.id`)}
             AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.person_id = a.id AND b.blocked_id = ${viewer})
             AND (a.handle LIKE ${q} OR lower(a.display_name) LIKE ${q} OR lower(c.name) LIKE ${q})
           ORDER BY (c.contact_id IS NOT NULL) DESC, a.handle LIMIT 60`

@@ -11,6 +11,7 @@ import { Context, Effect, Layer, Ref } from "effect"
 import { SqlClient } from "effect/sql"
 import { type MediaRow, MEDIA_COLUMNS, toMedia } from "../messages/content.ts"
 import { storyShown, storyVisible } from "../stories/visibility.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { newId, now, randomToken, sha256 } from "../util.ts"
 import { fetchImage, remoteName, sniffImage } from "./proxy.ts"
 import { MediaStore, type StoredFile } from "./MediaStore.ts"
@@ -57,6 +58,7 @@ export class MediaService extends Context.Service<
     MediaService,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const store = yield* MediaStore
       const remote = yield* Remote
       const windows = yield* Ref.make(new Map<string, Array<number>>())
@@ -124,9 +126,8 @@ export class MediaService extends Context.Service<
         const t = yield* now
         const [who] = yield* sql<{ personId: string }>`
           SELECT k.person_id FROM media_tickets k JOIN sessions s ON s.id = k.session_id
-          WHERE k.ticket_hash = ${sha256(ticketValue)} AND k.expires_at > ${t} AND s.expires_at > ${t}`.pipe(
-          Effect.orDie,
-        )
+          WHERE k.ticket_hash = ${sha256(ticketValue)} AND k.expires_at > ${t} AND s.expires_at > ${t}
+            AND ${workspace.isMember(sql`k.person_id`)}`.pipe(Effect.orDie)
         if (!who) return null
         const [media] = yield* sql<MediaRow & { storageKey: string }>`
           SELECT ${sql.unsafe(MEDIA_COLUMNS)}, storage_key FROM media m
@@ -134,7 +135,7 @@ export class MediaService extends Context.Service<
             SELECT 1 FROM message_media mm
             JOIN messages x ON x.id = mm.message_id AND x.deleted_at IS NULL
             JOIN participants p ON p.conversation_id = x.conversation_id AND p.member_id = ${who.personId}
-            WHERE mm.media_id = m.id)
+            WHERE mm.media_id = m.id AND ${workspace.conversationShown(sql`x.conversation_id`)})
           OR EXISTS (
             -- A channel's media is readable by whoever can read the channel: public, or through a linked Group.
             SELECT 1 FROM message_media mm
@@ -148,7 +149,7 @@ export class MediaService extends Context.Service<
           -- Media of a story: whoever may see the story now, or the kept story on a profile.
           OR EXISTS (
             SELECT 1 FROM stories s
-            WHERE s.media_id = m.id AND ${storyShown(sql, t)} AND ${storyVisible(sql, who.personId)}))`.pipe(
+            WHERE s.media_id = m.id AND ${storyShown(sql, t)} AND ${storyVisible(sql, who.personId, workspace.groupShown)}))`.pipe(
           Effect.orDie,
         )
         if (!media) return null

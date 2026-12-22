@@ -11,10 +11,12 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
+import { Workspace } from "../workspace/Workspace.ts"
 import { Privacy } from "./Privacy.ts"
 
 /**
  * What a person may do with a Bot (part C, SPEC permissions §C "Levels"). The first of these that applies:
+ * 0. in a workspace, a Bot whose owner is out, or a person who is, is `blocked`: it runs for nobody meanwhile;
  * 1. the owner is `owner`;
  * 2. a block the owner placed, or the person blocked the owner (part B), is `blocked`, before any grant;
  * 3. a grant to the person, then the highest grant to a Group the person is in. Grants apply only where the place
@@ -42,6 +44,7 @@ export class BotAccess extends Context.Service<
     BotAccess,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
+      const workspace = yield* Workspace
       const privacy = yield* Privacy
 
       /** The default level of one place: does "Who can use it" let `personId` in? */
@@ -75,8 +78,14 @@ export class BotAccess extends Context.Service<
           useAccess: UseAccess
           chatAccess: ChatAccess
           guestAccess: GuestAccess
-        }>`SELECT owner_id, use_access, chat_access, guest_access FROM bots WHERE id = ${botId}`.pipe(Effect.orDie)
+          allowed: boolean
+        }>`
+          SELECT owner_id, use_access, chat_access, guest_access,
+                 ${workspace.isMember(sql`bots.owner_id`)}
+                   AND ${personId.startsWith("p_") ? workspace.isMember(sql`${personId}`) : sql`TRUE`} AS allowed
+          FROM bots WHERE id = ${botId}`.pipe(Effect.orDie)
         if (!bot) return yield* new NotFound({ what: "bot", id: botId })
+        if (!bot.allowed) return "blocked" as const satisfies BotLevel
         if (bot.ownerId === personId) return "owner" as const satisfies BotLevel
 
         // An owner's block (either direction) ends everything, whatever grants exist.

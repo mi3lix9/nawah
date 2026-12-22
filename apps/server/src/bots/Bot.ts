@@ -52,6 +52,7 @@ import { type ContentRow, textOf } from "../messages/content.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
 import { BotRunners } from "../permissions/BotRunners.ts"
+import { Workspace } from "../workspace/Workspace.ts"
 import { asMember, newId, now } from "../util.ts"
 import { ApprovalService, SEND_OUTSIDE_TOOL } from "./ApprovalService.ts"
 import { BotRequests } from "./BotRequests.ts"
@@ -224,6 +225,7 @@ export const BotEntityLayer = Bot.toLayer(
   Effect.gen(function* () {
     const botId = String((yield* Entity.CurrentAddress).entityId) as BotId
     const sql = yield* SqlClient.SqlClient
+    const workspace = yield* Workspace
     const bots = yield* BotService
     const approvals = yield* ApprovalService
     const access = yield* BotAccess
@@ -1154,6 +1156,8 @@ export const BotEntityLayer = Bot.toLayer(
       while (current === null && queue.length > 0) {
         const at = yield* nextRunnable
         if (at < 0) break
+        // Turns wait while the Bot's owner is out of the workspace, whoever's computer they are for.
+        if (bot0 && !(yield* workspace.allowed(bot0.ownerId))) break
         const next = queue.splice(at, 1)[0]!
         if (next.replyId === null && next.anchored) {
           // A message deleted while its turn waited is not run, and the Bot doesn't answer it.
@@ -1432,6 +1436,11 @@ export const BotEntityLayer = Bot.toLayer(
               WHERE id = ${runId} AND ended_at IS NULL AND turn_id IS NULL`
             // Already taken (a second dispatch of the same run).
             if (!run) return
+            if (!(yield* workspace.allowed(bot.ownerId)))
+              return yield* automations.finishRun(runId, {
+                outcome: "skipped",
+                summary: "The Bot's owner isn't in this workspace",
+              })
             if (payload.payload !== undefined)
               yield* sql`UPDATE automation_runs SET payload = ${payload.payload} WHERE id = ${runId}`
             const [agent] = yield* sql<{ initiative: Initiative; gates: Gates }>`
@@ -1472,12 +1481,19 @@ export const BotEntityLayer = Bot.toLayer(
               const there = (
                 target._tag === "conversation" ? target.conversationId : run.placeConversationId!
               ) as ConversationId
-              const [member] = yield* sql`
-                SELECT 1 FROM participants WHERE conversation_id = ${there} AND member_id = ${botId}`
+              const [member] = yield* sql<{ shown: boolean }>`
+                SELECT ${workspace.conversationShown(sql`${there}`)} AS shown
+                FROM participants WHERE conversation_id = ${there} AND member_id = ${botId}`
               if (!member)
                 return yield* automations.finishRun(runId, {
                   outcome: "failed",
                   summary: "The Bot isn't in that conversation any more",
+                })
+              // Not a failure: it posts again when the server shows that Group again.
+              if (!member.shown)
+                return yield* automations.finishRun(runId, {
+                  outcome: "skipped",
+                  summary: "Its Group is hidden in this workspace",
                 })
               conversationId = there
               if (target._tag === "in-place") placeRoot = run.placeThreadRootId as MessageId | null
