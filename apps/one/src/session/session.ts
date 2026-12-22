@@ -48,7 +48,7 @@ import {
   pinsOutOfSync,
   withPins,
 } from "@nawah/client"
-import type { Media, MediaId, MediaUpload } from "@nawah/contracts"
+import type { Media, MediaId, MediaUpload, ServerInfo } from "@nawah/contracts"
 import { Cause, Effect, Exit, Fiber, type ManagedRuntime, Option, Schedule, Stream } from "effect"
 import { t } from "../i18n.ts"
 
@@ -83,10 +83,13 @@ export const makeSession = (o: {
   /** Provides the `NawahClient` reference; owned by the provider (it outlives a session: sign-in runs on it). */
   readonly runtime: ManagedRuntime.ManagedRuntime<never, never>
   readonly onEnded: () => void
+  /** The server's name and rules as last known; asked again on every connect, then `onInfo`. */
+  readonly info: ServerInfo
+  readonly onInfo: (info: ServerInfo) => void
 }): Session => {
   const runtime = o.runtime
   const listeners = new Set<() => void>()
-  let state: SessionState = { store: emptyStore, connection: "connecting" }
+  let state: SessionState = { store: { ...emptyStore, server: o.info }, connection: "connecting" }
   let openConversationId: string | null = null
   let disposed = false
   let disposing: Promise<void> | null = null
@@ -183,6 +186,17 @@ export const makeSession = (o: {
         case "Connected": {
           set({ ...state, connection: "online" })
           const client = yield* NawahClient
+          yield* Effect.forkChild(
+            client.info.pipe(
+              Effect.tap((info) =>
+                Effect.sync(() => {
+                  update((s) => ({ ...s, server: info }))
+                  if (!disposed) o.onInfo(info)
+                }),
+              ),
+              Effect.ignore,
+            ),
+          )
           // A failed load leaves the last store; the next reconnect tries again.
           yield* Effect.forkChild(
             bootstrap(client.call).pipe(

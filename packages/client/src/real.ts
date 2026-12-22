@@ -2,7 +2,15 @@
 // opened with a one-use ticket. A fresh ticket is fetched for every (re)connect.
 import { ticketCache, uploadMedia } from "./media.ts"
 import { tClient } from "./messages.ts"
-import { AgentRpcs, ApiError, NawahRpcs, SessionResponse, TicketResponse, Unauthenticated } from "@nawah/contracts"
+import {
+  AgentRpcs,
+  ApiError,
+  NawahRpcs,
+  ServerInfo,
+  SessionResponse,
+  TicketResponse,
+  Unauthenticated,
+} from "@nawah/contracts"
 import {
   Deferred,
   Duration,
@@ -208,6 +216,17 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
       return {
         mode: "real",
         serverUrl: baseUrl,
+        info: Effect.tryPromise({
+          try: (signal) => fetch(`${baseUrl}/api/info`, { signal }).then((r) => r.json() as Promise<unknown>),
+          catch: () => new Offline({ message: tClient("fail.unreachable") }),
+        }).pipe(
+          Effect.timeoutOrElse({
+            duration: "5 seconds",
+            orElse: () => Effect.fail(new Offline({ message: tClient("fail.unreachable") })),
+          }),
+          Effect.flatMap(Schema.decodeUnknownEffect(ServerInfo)),
+          Effect.mapError((e) => (e._tag === "Offline" ? e : new Offline({ message: tClient("fail.unexpected") }))),
+        ),
         restore: tokens.get.pipe(
           Effect.flatMap((token) =>
             token === null
@@ -221,6 +240,9 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
         ),
         signIn: (input) => session("sign-in", input),
         signUp: (input) => session("sign-up", input),
+        emailCode: (input) =>
+          post(api("email-code"), input, null).pipe(Effect.flatMap(readJson(Schema.Struct({}))), Effect.asVoid),
+        resetPassword: (input) => session("reset-password", input),
         signOut: tokens.get.pipe(
           Effect.flatMap((token) => post(api("sign-out"), {}, token)),
           Effect.ignore,

@@ -1,4 +1,5 @@
 import { Config, Effect } from "effect"
+import { ownerSettings } from "./ownerSettings.ts"
 
 /** Environment config with local-dev defaults (SPEC §19: Config instead of varlock). */
 export const ServerConfig = Effect.gen(function* () {
@@ -36,8 +37,11 @@ export const ServerConfig = Effect.gen(function* () {
   )
   /** Behind a reverse proxy you run: take the client IP from `x-forwarded-for`. Off, the socket's address. */
   const trustProxy = yield* Config.Boolean("TRUST_PROXY").pipe(Config.withDefault(false))
+  /** What the server owner chose (specs/server-owner/SPEC.md): the mode, who gets in, what is on, limits. */
+  const owner = yield* ownerSettings
   return {
     port,
+    owner,
     webChatSecret,
     trustProxy,
     mediaDir,
