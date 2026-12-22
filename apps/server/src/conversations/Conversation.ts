@@ -10,6 +10,8 @@ import {
   NewContent,
   NewPost,
   PersonId,
+  StickerId,
+  StickerSpan,
 } from "@nawah/contracts"
 import { Effect, Schema } from "effect"
 import { Entity } from "effect/cluster"
@@ -47,6 +49,7 @@ export const Conversation = Entity.make("Conversation", [
       topicId: Schema.optionalKey(Schema.NullOr(Schema.String)),
       linkPreview: Schema.optionalKey(LinkChoice),
       visibility: Schema.optionalKey(MessageVisibility),
+      stickers: Schema.optionalKey(Schema.Array(StickerSpan)),
       /** Set only by `OutsideInbox`: `authorId` is an outside person (`x_…`) writing in through this kind of Connection. */
       outsideVia: Schema.optionalKey(ConnectionKind),
     },
@@ -64,9 +67,28 @@ export const Conversation = Entity.make("Conversation", [
     },
     Schema.Array(Message),
   ),
-  rpc("Edit", { actor: PersonId, messageId: MessageId, body: MessageCaption }, Message),
+  rpc(
+    "Edit",
+    {
+      actor: PersonId,
+      messageId: MessageId,
+      body: MessageCaption,
+      stickers: Schema.optionalKey(Schema.Array(StickerSpan)),
+    },
+    Message,
+  ),
   rpc("Delete", { actor: PersonId, messageId: MessageId }, Schema.Void),
-  rpc("React", { actor: PersonId, messageId: MessageId, emoji: Schema.String, on: Schema.Boolean }, Message),
+  rpc(
+    "React",
+    {
+      actor: PersonId,
+      messageId: MessageId,
+      emoji: Schema.String,
+      on: Schema.Boolean,
+      stickerId: Schema.optionalKey(Schema.NullOr(StickerId)),
+    },
+    Message,
+  ),
   /** Serialized with Send, so no reply lands between the delete and the counters reset. */
   rpc("DeleteThread", { actor: PersonId, rootMessageId: MessageId }, Schema.Void),
   rpc("MarkRead", { actor: PersonId, conversationId: ConversationId, seq: Schema.Number }, Schema.Void),
@@ -102,9 +124,10 @@ export const ConversationEntityLayer = Conversation.toLayer(
         messages
           .forward(payload.actor, payload.messageIds, payload.toConversationId, payload.hideSender, payload.clientId)
           .pipe(Effect.tap(Effect.forEach(afterSend, { discard: true }))),
-      Edit: ({ payload }) => messages.edit(payload.actor, payload.messageId, payload.body),
+      Edit: ({ payload }) => messages.edit(payload.actor, payload.messageId, payload.body, payload.stickers),
       Delete: ({ payload }) => messages.delete(payload.actor, payload.messageId),
-      React: ({ payload }) => messages.react(payload.actor, payload.messageId, payload.emoji, payload.on),
+      React: ({ payload }) =>
+        messages.react(payload.actor, payload.messageId, payload.emoji, payload.on, payload.stickerId),
       DeleteThread: ({ payload }) => threads.delete(payload.actor, payload.rootMessageId),
       MarkRead: ({ payload }) => conversations.markRead(payload.actor, payload.conversationId, payload.seq),
       MarkDelivered: ({ payload }) =>
