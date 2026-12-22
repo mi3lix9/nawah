@@ -677,12 +677,19 @@ export class AutomationService extends Context.Service<
       ) {
         if (done.scratch !== undefined && done.scratch.length > MAX_SCRATCH_LENGTH)
           return yield* new Invalid({ message: `scratch can be at most ${MAX_SCRATCH_LENGTH} characters` })
-        const [run] = yield* sql<{ automationId: string }>`
-          UPDATE automation_runs SET notify = ${done.notify}, summary = COALESCE(${done.summary?.slice(0, 500) ?? null}, summary)
-          WHERE id = ${runId} AND bot_id = ${botId} AND ended_at IS NULL RETURNING automation_id`.pipe(Effect.orDie)
+        const [run] = yield* sql<{ automationId: string; own: boolean }>`
+          UPDATE automation_runs r SET notify = ${done.notify}, summary = COALESCE(${done.summary?.slice(0, 500) ?? null}, summary)
+          WHERE id = ${runId} AND bot_id = ${botId} AND ended_at IS NULL RETURNING automation_id,
+            EXISTS (SELECT 1 FROM bot_turns t WHERE t.id = r.turn_id AND t.origin = 'automation') AS own`.pipe(
+          Effect.orDie,
+        )
         if (!run) return yield* new NotFound({ what: "run", id: runId })
         if (done.scratch !== undefined)
-          yield* sql`UPDATE automations SET scratch = ${done.scratch} WHERE id = ${run.automationId}`.pipe(Effect.orDie)
+          // What a run with someone else's words keeps never reaches a run of the owner's.
+          yield* sql`
+            UPDATE automations SET scratch = CASE WHEN ${run.own} THEN ${done.scratch} ELSE scratch END,
+              third_party_scratch = CASE WHEN ${run.own} THEN third_party_scratch ELSE ${done.scratch} END
+            WHERE id = ${run.automationId}`.pipe(Effect.orDie)
       })
 
       const webhook = Effect.fn("AutomationService.webhook")(function* (id: string, secret: string, body: string) {

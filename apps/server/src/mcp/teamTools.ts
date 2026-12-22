@@ -79,7 +79,7 @@ export const callTeamTool = (thread: BotThread, name: string, args: unknown) =>
       level: thread.level,
       askerId: (thread.askerId ?? thread.ownerId) as PersonId,
       teamRunId: thread.teamRunId,
-      thirdParty: thread.thirdParty,
+      origin: thread.origin,
     })
     const client = yield* Bot.client
     yield* Effect.forEach(

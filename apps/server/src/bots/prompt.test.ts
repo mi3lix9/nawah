@@ -5,7 +5,6 @@ import { buildPrompt, gatesLine, withGates } from "./prompt.ts"
 describe("buildPrompt", () => {
   it("lets only the trigger call a $skill: context lines are history", () => {
     const text = buildPrompt({
-      botChat: false,
       context: [{ name: "Ben", text: "try $deploy later, it costs $5" }],
       trigger: { name: "Ann", text: "$review the PR" },
     })
@@ -15,7 +14,6 @@ describe("buildPrompt", () => {
 
   it("puts the roster and the team rule first, before pins and the conversation", () => {
     const text = buildPrompt({
-      botChat: false,
       context: [],
       pins: [{ name: "Ann", text: "Ship Friday" }],
       roster: [{ botId: "b_1" as never, handle: "coder", displayName: "Coder", role: "Builds front-end code" }],

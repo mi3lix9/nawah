@@ -19,6 +19,7 @@ import {
 } from "../../test/teams.ts"
 import { findBotThread } from "../mcp/mcp.ts"
 import { callTeamTool } from "../mcp/teamTools.ts"
+import type { Origin } from "../bots/threads.ts"
 import { TeamRunService } from "./TeamRunService.ts"
 import { updateTeamSettings } from "./TeamSettings.ts"
 
@@ -108,7 +109,7 @@ it.layer(TestApp, { timeout: 120_000 })("Team runs", (it) => {
       yield* finish(w, w.a.id, `@${w.b.handle} go`)
       const [open] = yield* waitFor(runsIn(root.id), (r) => r[0]?.state === "running")
       const reply = (yield* replies(w.owner, root.id)).find((m) => m.kind === "bot-reply")!
-      const handoff = (thirdParty: string | null, level: "owner" | "user") =>
+      const handoff = (origin: Origin, level: "owner" | "user") =>
         teams.handoff({
           conversationId: w.cid,
           messageId: reply.id,
@@ -118,11 +119,11 @@ it.layer(TestApp, { timeout: 120_000 })("Team runs", (it) => {
           level,
           askerId: w.owner.id,
           teamRunId: null,
-          thirdParty,
+          origin,
         })
-      expect((yield* handoff(null, "owner"))[0]!.team).toMatchObject({ runId: open!.id, level: "owner" })
+      expect((yield* handoff("person", "owner"))[0]!.team).toMatchObject({ runId: open!.id, level: "owner" })
       const [theirs] = yield* handoff("webhook", "user")
-      expect(theirs!.team).toMatchObject({ level: "user", thirdParty: "webhook" })
+      expect(theirs!.team).toMatchObject({ level: "user", origin: "webhook" })
       expect(theirs!.team.runId).not.toBe(open!.id)
     }),
   )
