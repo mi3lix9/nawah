@@ -240,7 +240,8 @@ export const Row = ({
               </div>
               <div className="row-sub flex items-center gap-1.5 text-[13px] leading-5">
                 <span
-                  dir="auto"
+                  // "Atlas waits for your OK" is our sentence, not the name's: the page's direction.
+                  dir={p.tone === "warn" ? undefined : "auto"}
                   className={cn(
                     "truncate",
                     p.tone === "warn"
