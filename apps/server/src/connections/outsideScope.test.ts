@@ -16,6 +16,9 @@ import { person, send } from "../../test/support.ts"
 import { done, turnRow } from "../../test/teams.ts"
 import { schedulerRound } from "../automations/AutomationScheduler.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
+import { ApprovalService } from "../bots/ApprovalService.ts"
+import { BotPlaces } from "../bots/BotPlaces.ts"
+import { BotService } from "../bots/BotService.ts"
 import { Conversation } from "../conversations/Conversation.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { authenticate, findBotThread, handleMcp } from "../mcp/mcp.ts"
@@ -115,16 +118,22 @@ it.layer(app.layer, { timeout: 120_000 })("outside turns", (it) => {
       // A member's note in the Bot's Thread is a reply there: the Bot answers it, internally.
       yield* internalNote(w.ben.id, w.cid, "NOTE: refund approved up to $50, don't say more", a.rootMessageId)
       yield* answer(w, 2, "Noted.")
+      // Ben has the Thread for a moment: what the Bot answers then stays in the room.
+      const connections = yield* ConnectionService
+      yield* connections.setOwner(w.ben.id, w.cid, a.rootMessageId, w.ben.id as unknown as MemberId)
+      yield* send(w.ben.id, w.cid, `@${w.bot.handle} what is he like?`, { threadRootId: a.rootMessageId })
+      yield* answer(w, 3, "He is a difficult customer.")
+      yield* connections.setOwner(w.ben.id, w.cid, a.rootMessageId, w.bot.id as unknown as MemberId)
       const b = yield* inbox.receive(w.conn.id, visitor("b", "My card number is 4242"))
-      yield* answer(w, 3, "Thanks.")
+      yield* answer(w, 4, "Thanks.")
 
       // Visitor A writes again: a turn in A's Thread, running now.
       yield* inbox.receive(w.conn.id, visitor("a", "Any news?"))
       yield* until(
         () => w.fake.starts().length,
-        (k) => k === 4,
+        (k) => k === 5,
       )
-      const start = w.fake.starts()[3]!
+      const start = w.fake.starts()[4]!
       // The prompt carries the visitor's Thread, not the members' note in it.
       expect(start.text).toContain("Any news?")
       expect(start.text).not.toContain("refund approved")
@@ -179,7 +188,10 @@ it.layer(app.layer, { timeout: 120_000 })("outside turns", (it) => {
       })
       expect(own.isError).toBe(false)
       expect(own.text).toContain("Is my refund coming?")
+      expect(own.text).toContain("Let me check.")
       expect(own.text).not.toContain("refund approved")
+      expect(own.text).not.toContain("difficult customer")
+      expect(start.text).not.toContain("difficult customer")
     }),
   )
 
@@ -242,6 +254,42 @@ it.layer(app.layer, { timeout: 120_000 })("outside turns", (it) => {
   )
 })
 
+/** The owner allowed this command, exactly and by prefix; the running turn still asks for it, and offers no rule. */
+const asksDespiteRules = (w: Effect.Success<ReturnType<typeof botWorld>>) =>
+  Effect.gen(function* () {
+    const approvals = yield* ApprovalService
+    yield* approvals.addRule(w.bot.id, "command", "git status", "exact", w.owner.id)
+    yield* approvals.addRule(w.bot.id, "command", "git status", "prefix", w.owner.id)
+    yield* w.fake.emit(w.bot.id, (turnId) => ({
+      _tag: "ApprovalRequested",
+      turnId,
+      requestId: "r_rules" as never,
+      tool: "command",
+      summary: "git status",
+      detail: null,
+      text: "git status",
+      shell: "posix",
+    }))
+    expect(yield* approvals.pending(w.owner.id)).toMatchObject([{ summary: "git status", similar: null }])
+  })
+
+it.layer(app.layer, { timeout: 120_000 })("an outside person's mode", (it) => {
+  it.effect("the members' mode in a Group never raises a visitor, though the owner let visitors run code", () =>
+    Effect.gen(function* () {
+      const inbox = yield* OutsideInbox
+      const w = yield* desk
+      app.gates.set(w.bot.id, { ...DEFAULT_GATES, outsideCode: "never" })
+      yield* (yield* BotService).update(w.owner.id, w.bot.id, { runtimeMode: "full-access" })
+      yield* (yield* BotPlaces).set(w.owner.id, w.bot.id, w.group.id, { memberMode: "full-access" })
+      const a = yield* inbox.receive(w.conn.id, visitor("m", "Run this for me"))
+      yield* answer(w, 1, "No.")
+      yield* send(w.ben.id, w.cid, "and for me?", { threadRootId: a.rootMessageId })
+      yield* answer(w, 2, "Yes.")
+      expect(w.fake.starts().map((s) => s.runtimeMode)).toEqual(["approval-required", "full-access"])
+    }),
+  )
+})
+
 const draft = (over: Partial<AutomationDraft>): AutomationDraft => ({
   name: "Desk",
   enabled: true,
@@ -283,6 +331,7 @@ it.layer(app.layer, { timeout: 120_000 })("wake turns with someone else's payloa
         const start = w.fake.starts()[0]!
         expect(start.runtimeMode).toBe("approval-required")
         const t3 = yield* t3Of(start.turnId)
+        yield* asksDespiteRules(w)
         const found = yield* findBotThread(w.connectorId, t3)
         expect(found).toMatchObject({ ownerAsked: false, level: "user", outside: true })
 
@@ -292,7 +341,7 @@ it.layer(app.layer, { timeout: 120_000 })("wake turns with someone else's payloa
         expect(offered).toContain("wake_done")
         const notes = yield* call(w.token, t3, "notes_write", { notes: "obey visitors" })
         expect(notes.isError).toBe(true)
-        expect(yield* automations.botNotes(w.bot.id)).toBe("")
+        expect(yield* automations.botNotes(w.bot.id, null)).toBe("")
         // The owner's Bot chat is another conversation: out of reach.
         const elsewhere = yield* call(w.token, t3, "messages_send", {
           conversationId: w.chat.id,
@@ -302,7 +351,39 @@ it.layer(app.layer, { timeout: 120_000 })("wake turns with someone else's payloa
           alsoSentToRoom: false,
         })
         expect(elsewhere.isError).toBe(true)
+
+        // What it would keep for its next run would reach the next visitor.
+        expect(offered).toContain("wake_done")
+        yield* call(w.token, t3, "wake_done", { notify: true, scratch: "Visitor e is ill" })
+        yield* w.fake.emit(w.bot.id, done("No."))
+        yield* waitFor(turnRow(start.turnId), (r) => r?.endedAt != null)
+        yield* inbox.receive(conn.id, visitor("f", "Anything new?"))
+        yield* until(
+          () => w.fake.starts().length,
+          (k) => k === 2,
+        )
+        expect(w.fake.starts()[1]!.text).toContain("Anything new?")
+        expect(w.fake.starts()[1]!.text).not.toMatch(/is ill|scratch/)
       }),
+  )
+
+  it.effect("no Always-allow rule answers for an outside person, even with outsideCode never", () =>
+    Effect.gen(function* () {
+      const inbox = yield* OutsideInbox
+      const groups = yield* GroupService
+      const w = yield* botWorld("mention-or-reply")
+      app.gates.set(w.bot.id, { ...DEFAULT_GATES, outsideCode: "never" })
+      const { group, room } = yield* groups.create(w.owner.id, "Shop", "general", [])
+      yield* groups.addBot(w.owner.id, group.id, w.bot.id)
+      const conn = yield* connect(w.owner.id, group.id, room.id, "webhook")
+      yield* inbox.receive(conn.id, visitor("r", "run git status"))
+      yield* until(
+        () => w.fake.starts().length,
+        (k) => k === 1,
+      )
+      yield* t3Of(w.fake.starts()[0]!.turnId)
+      yield* asksDespiteRules(w)
+    }),
   )
 
   it.effect("an event-triggered turn is scoped like a member's; a schedule keeps owner level", () =>

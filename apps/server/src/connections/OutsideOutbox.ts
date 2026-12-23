@@ -1,4 +1,5 @@
 import {
+  known,
   Conflict,
   isOutsideMember,
   type Approval,
@@ -15,11 +16,13 @@ import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { ApprovalService, SEND_OUTSIDE_TOOL } from "../bots/ApprovalService.ts"
+import { NO_CARD, postCards, tellOwner } from "../bots/cards.ts"
+import { ConversationService } from "../conversations/ConversationService.ts"
 import { ServerConfig } from "../config/ServerConfig.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
-import { asMember, newId, now } from "../util.ts"
+import { asMember, asPerson, newId, now } from "../util.ts"
 import { subjectOf } from "./received.ts"
 import { BotGates } from "./BotGates.ts"
 import { ConnectionService, type ConnectionRow } from "./ConnectionService.ts"
@@ -49,6 +52,10 @@ interface Target {
   readonly triggerVisibility: string | null
   /** The turn was an automation's (a `connection` run answering in place), not a reply to a message. */
   readonly wake: boolean
+  /** The turn worked for another Bot, which answers the outside person itself. */
+  readonly forBot: boolean
+  /** The turn was told what another Bot answered, or that it can't: it goes on with what the outside person asked. */
+  readonly told: boolean
 }
 
 const SENDABLE = new Set(["text", "bot-reply"])
@@ -85,6 +92,7 @@ export class OutsideOutbox extends Context.Service<
       const { rules } = yield* OwnerSettingsRef
       const connections = yield* ConnectionService
       const messages = yield* MessageService
+      const conversations = yield* ConversationService
       const approvals = yield* ApprovalService
       const inbox = yield* InboxService
       const events = yield* LiveEvents
@@ -110,7 +118,8 @@ export class OutsideOutbox extends Context.Service<
           SELECT m.id, m.conversation_id, m.body, m.kind, m.author_id, m.visibility, m.via, m.deleted_at, m.bot_turn_id,
                  r.id AS root_id, r.thread_owner, oc.id AS contact_id, oc.name AS contact_name,
                  oc.external_id, oc.connection_id, tm.author_id AS trigger_author_id,
-                 tm.visibility AS trigger_visibility, COALESCE(bt.automation_run_id IS NOT NULL, false) AS wake
+                 tm.visibility AS trigger_visibility, COALESCE(bt.automation_run_id IS NOT NULL, false) AS wake,
+                 bt.request_id IS NOT NULL AS for_bot, bt.answers IS NOT NULL AS told
           FROM messages m JOIN messages r ON r.id = m.thread_root_id
           JOIN outside_contacts oc ON oc.id = r.author_id
           LEFT JOIN bot_turns bt ON bt.id = m.bot_turn_id
@@ -242,23 +251,18 @@ export class OutsideOutbox extends Context.Service<
           tool: SEND_OUTSIDE_TOOL,
           summary,
           detail: t.body.slice(0, 4000),
+          reason: "gate",
         })
-        yield* messages
-          .send({
-            conversationId: t.conversationId as ConversationId,
-            authorId: botId,
-            body: "Needs approval",
-            clientId: null,
-            threadRootId: t.rootId as MessageId,
-            alsoSentToRoom: false,
-            kind: "approval",
-            botTurnId: t.botTurnId as TurnId,
-            guest: true,
-            ref: approval.id,
-            deciderId: asMember(bot.ownerId),
-          })
-          .pipe(Effect.orDie)
         const owner = bot.ownerId as PersonId
+        const shown = yield* postCards({ sql, messages, conversations }, approval, {
+          ownerId: owner,
+          threadRootId: t.rootId as MessageId,
+          guest: true,
+        })
+        if (!shown) {
+          yield* decide(approval, "deny", asPerson(botId)).pipe(Effect.ignore)
+          return yield* tellOwner({ inbox, events }, owner, botId, `${bot.displayName}'s reply wasn't sent. ${NO_CARD}`)
+        }
         const [item] = yield* inbox.create([
           {
             personId: owner,
@@ -275,10 +279,10 @@ export class OutsideOutbox extends Context.Service<
 
       const afterBotReply = Effect.fn("OutsideOutbox.afterBotReply")(function* (botId: BotId, messageId: MessageId) {
         const t = yield* target(messageId)
-        if (t === null || t.authorId !== botId) return
+        if (t === null || t.authorId !== botId || t.forBot) return
         // A person handles this Thread: nothing a Bot says here goes out.
         if (t.threadOwner !== null && !t.threadOwner.startsWith("b_")) return
-        const fromContact = t.triggerAuthorId === t.contactId
+        const fromContact = t.triggerAuthorId === t.contactId || t.told
         const internalTrigger = t.triggerVisibility === "internal"
         // The first Bot to answer an outside person (or its `connection` automation) handles their Thread from then on.
         // A member's mention there doesn't hand the Thread to the Bot.
@@ -307,9 +311,9 @@ export class OutsideOutbox extends Context.Service<
         actor: PersonId,
       ) {
         const settled = yield* approvals.settle(approval.id, decision === "deny" ? "denied" : "allowed", actor)
-        if (!settled) return yield* new Conflict({ message: "This request was already answered or has expired" })
-        const card = yield* approvals.messageOf(approval.id)
-        if (card) yield* messages.setBody(card as MessageId, decision === "deny" ? "Denied" : "Allowed", false)
+        if (!settled) return yield* new Conflict(known("approval-closed"))
+        for (const card of yield* approvals.messagesOf(approval.id))
+          yield* messages.setBody(card as MessageId, decision === "deny" ? "Denied" : "Allowed", false)
         const t0 = yield* now
         yield* sql`UPDATE inbox_items SET read_at = ${t0} WHERE approval_id = ${approval.id} AND read_at IS NULL`.pipe(
           Effect.orDie,

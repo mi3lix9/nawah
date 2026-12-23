@@ -3,10 +3,13 @@
 // Group settings. A new task is saved by Start; Try it now saves it switched off first, since only a saved one runs.
 import {
   connectionsOn,
+  defaultAutomationTarget,
   initiativeFor,
   isWeekdays,
   nextAutomationAt,
   presetDraft,
+  reasonWords,
+  runSummaryWords,
   taskBlock,
   taskMoment,
   taskName,
@@ -138,8 +141,11 @@ export const TaskEditor = ({
   const saveBot = useSaveBot(bot)
   const { rooms, groups, connections, names } = useBotPlaces(bot.id)
   // The first Group and Connection fill in when they arrive after the editor opened.
+  const own = defaultAutomationTarget(store, bot)
   const context = {
     now: Date.now(),
+    // Its Group may still be loading: no room yet, and the task can't start without one.
+    target: own ?? { _tag: "conversation" as const, conversationId: "" as never },
     timeZone: deviceZone(),
     groupId: groups[0]?.id ?? null,
     connectionId: connections[0]?.id ?? null,
@@ -183,7 +189,8 @@ export const TaskEditor = ({
       : w0._tag === "connection" && w0.connectionId === "" && context.connectionId
         ? { ...w0, connectionId: context.connectionId as never }
         : w0
-  const d: AutomationDraft = { ...draft, when: w }
+  const noRoom = draft.target._tag === "conversation" && draft.target.conversationId === ""
+  const d: AutomationDraft = { ...draft, when: w, ...(noRoom && own ? { target: own } : {}) }
   const set = (patch: Partial<AutomationDraft>) => setDraft((x) => ({ ...x, ...patch }))
   const ready = taskReady(d) && !busy
   const isNew = id === null
@@ -546,7 +553,8 @@ export const TaskEditor = ({
           value={d.target._tag}
           options={(
             [
-              "bot-chat",
+              // A Bot of one Group has no chat of its own.
+              ...(bot.kind === "group" ? [] : (["bot-chat"] as const)),
               "conversation",
               ...(w._tag === "event" || w._tag === "connection" ? (["in-place"] as const) : []),
               "quiet",
@@ -692,7 +700,7 @@ const Runs = ({ id }: { id: string }) => {
       {runs.slice(0, 8).map((r) => (
         <li key={r.id} className="flex items-baseline gap-3 px-3.5 py-2 text-[13px]">
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]" dir="auto">
-            {r.summary ?? r.reason}
+            {r.summary ? runSummaryWords(r.summary) : reasonWords(r.reason)}
             <span className="block text-xs text-[var(--muted)]">{taskMoment(r.startedAt)}</span>
           </span>
           <span className={cn("shrink-0 font-medium", OUTCOME_CLASS[r.outcome])}>{outcomeWords(r.outcome)}</span>

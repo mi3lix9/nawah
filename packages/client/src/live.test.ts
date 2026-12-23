@@ -333,6 +333,10 @@ describe("applyLive", () => {
         decidedBy: null,
         decidedAt: null,
         createdAt: T0,
+        reason: null,
+        similar: null,
+        action: null,
+        groupId: null,
       }
       let store = applyLive(emptyStore, { _tag: "ApprovalUpserted", approval: pending }, none)
       assert.strictEqual(store.approvals["a_1"]!.state, "pending")

@@ -3,24 +3,17 @@
 // (`update(s => apply(s))`). The server decides every rule; these only keep what it sent.
 import {
   type Bot,
-  CAPABILITY_BOT_RECIPES,
   type BotActivityItem,
   type BotGrant,
   type BotId,
   type BotRequest,
   type BotRequestId,
-  type BotRunner,
   type BotStatus,
-  type Connector,
-  type ConnectorId,
   type GrantLevel,
   type GrantSubjectKind,
   type InboxItem,
   type Message,
-  type ModelSelection,
   type RequestAnswer,
-  type RuntimeMode,
-  type T3ProjectId,
 } from "@nawah/contracts"
 import { Effect } from "effect"
 import type { Call, ClientFailure } from "./NawahClient.ts"
@@ -94,13 +87,6 @@ export const withActivity = (s: Store, botId: string, page: ReadonlyArray<BotAct
   ...s,
   botActivity: { ...s.botActivity, [botId]: more ? mergeActivity(botActivityOf(s, botId), page) : page },
 })
-
-/** My runner for the Bot (null: none); removing it also forgets its live state. */
-export const withRunner = (s: Store, botId: string, runner: BotRunner | null): Store => {
-  if (runner) return { ...s, runners: { ...s.runners, [botId]: runner } }
-  const { [botId]: _gone, ...runnerStatus } = s.runnerStatus
-  return { ...s, runners: { ...s.runners, [botId]: null }, runnerStatus }
-}
 
 /** The next page of grants, after the last one loaded: merged into what is there. */
 export const loadMoreGrants = (
@@ -209,79 +195,12 @@ const mergeActivity = (
   return [...have, ...page.filter((a) => !known.has(a.turnId))].sort((a, b) => b.startedAt - a.startedAt)
 }
 
-// ---- Runners: Bots on my own computer (SPEC permissions §D) ---------------------------------------------
+/** Who decides an approval card: the server's `deciderId`, else (a server older than that) the Bot's owner. */
+export const approvalDecider = (_store: Store, m: Message, ownerId: string | null): string | null =>
+  m.deciderId ?? ownerId
 
-/**
- * Who decides an approval card: the server's `deciderId`. A server older than that has none, so fall back to the
- * thread's starter when the Bot runs on people's computers and they aren't the owner, else the owner.
- */
-export const approvalDecider = (store: Store, m: Message, ownerId: string | null): string | null => {
-  if (m.deciderId) return m.deciderId
-  const bot = Object.values(store.conversations)
-    .flatMap((c) => c.members.bots)
-    .find((b) => (b.bot.id as string) === m.authorId)?.bot
-  if (bot && bot.runsOn !== "owner" && m.threadRootId !== null) {
-    const root =
-      store.messages[m.conversationId]?.find((x) => x.id === m.threadRootId) ??
-      store.threads[m.threadRootId]?.find((x) => x.id === m.threadRootId)
-    if (root && !root.authorId.startsWith("b_") && root.authorId !== ownerId) return root.authorId
-  }
-  return ownerId
-}
-
-/** My setup to run the Bot on my computer, null when I have none or it isn't loaded. */
-export const myRunnerOf = (store: Store, botId: string): BotRunner | null => store.runners[botId] ?? null
-
-/**
- * The state to show on the Bot's avatar for me: my own computer's while I run the Bot there (in my own Bot Chat), else
- * the owner's computer's. A person who set up a runner and has no turn yet sees it idle, or off when it is offline.
- */
-export const botStateFor = (store: Store, botId: string): BotStatus | null => {
-  const runner = store.runners[botId]
-  if (runner) {
-    const live = store.runnerStatus[botId]
-    if (live) return live
-    return { botId: runner.botId, state: runner.online ? "idle" : "off", detail: null }
-  }
-  return store.botStatus[botId] ?? null
-}
-
-/** The computers of mine that can run a Bot's recipe (the picker for "Run on my computer"). */
-export const recipeCapableConnectors = (store: Store): ReadonlyArray<Connector> =>
-  store.connectors.filter((c) => c.capabilities.includes(CAPABILITY_BOT_RECIPES))
-
-export const loadRunner = (call: Call, botId: BotId): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(
-    call("bots.myRunner", { botId }),
-    (runner): StoreUpdate =>
-      (s) =>
-        withRunner(s, botId, runner),
-  )
-
-export const setRunner = (
-  call: Call,
-  input: {
-    readonly botId: BotId
-    readonly connectorId: ConnectorId
-    /** null: the Bot's own folder. */
-    readonly projectId: T3ProjectId | null
-    /** null: the Bot's model when the computer has it. */
-    readonly model: ModelSelection | null
-    readonly runtimeMode: RuntimeMode
-  },
-): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(
-    call("bots.setRunner", input),
-    (runner): StoreUpdate =>
-      (s) =>
-        withRunner(s, input.botId, runner),
-  )
-
-export const removeRunner = (call: Call, botId: BotId): Effect.Effect<StoreUpdate, ClientFailure> =>
-  Effect.map(call("bots.removeRunner", { botId }), (): StoreUpdate => (s) => withRunner(s, botId, null))
-
-/** "Set up @bot on your computer" notices carry this `ref`: the client shows a button that opens the runner card. */
-export const RUNNER_SETUP_REF = "runner-setup"
+/** The state to show on the Bot's avatar, live events first; null when it isn't loaded. */
+export const botStateFor = (store: Store, botId: string): BotStatus | null => store.botStatus[botId] ?? null
 
 // ---- For views: words and choices every platform shows the same way ------------------------------------
 
@@ -290,13 +209,9 @@ export type RequestNoticeState = "open" | "allowed" | "declined" | "expired"
 export const requestNoticeState = (body: string): RequestNoticeState =>
   body === "Allowed" ? "allowed" : body === "Declined" ? "declined" : body === "Request expired" ? "expired" : "open"
 
-/** Someone else's Bot whose owner lets it run on people's computers: "Run on my computer" may show. */
-export const mayRunOnMyComputer = (bot: Bot, meId: string | undefined): boolean =>
-  bot.runsOn !== "owner" && !sameId(bot.ownerId, meId)
-
-/** A Bot Chat may be opened: mine, or one whose owner lets others (the server still checks my level). */
+/** A Bot Chat may be opened: mine, or one whose owner lets others (the server still checks my level). A Bot for one Group has none. */
 export const mayOpenBotChat = (bot: Bot, meId: string | undefined): boolean =>
-  sameId(bot.ownerId, meId) || bot.chatAccess !== "owner"
+  bot.kind !== "group" && (sameId(bot.ownerId, meId) || bot.chatAccess !== "owner")
 
 /** How long an Activity turn took, in whole minutes (at least 1), or null while it runs. */
 export const activityMinutes = (item: BotActivityItem): number | null =>

@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "PR Reviewer",
+  "description": "Review starts at the scary diff, not the title.",
+  "category": "engineering",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/review-pr-risk"
+  ],
+  "connect": [
+    {
+      "name": "GitHub",
+      "why": "Reads the repositories, issues, pull requests and checks you name"
+    }
+  ],
+  "firstTask": "Review my latest open PR. Start with risk, tests, and missing context. If GitHub is not connected, ask to connect it and stop."
+}

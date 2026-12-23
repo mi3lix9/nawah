@@ -1,4 +1,4 @@
-import { MessageId, NawahRpcs, type BotId, type SessionId, type ToolGroup } from "@nawah/contracts"
+import { MessageId, NawahRpcs, type BotId, type NawahTool, type SessionId, type ToolGroup } from "@nawah/contracts"
 import { Effect, Layer, Schema } from "effect"
 import { asPerson } from "../util.ts"
 import { CurrentPerson } from "../auth/CurrentPerson.ts"
@@ -117,7 +117,8 @@ export const GROUP_ENDPOINTS: Partial<Record<BotEndpoint, "member" | "admin">> =
 }
 
 /** MCP tool names allow `[a-zA-Z0-9_-]` only: `messages.send` → `messages_send`. */
-export const toolName = (tag: string) => tag.replace(/\./g, "_")
+type ToolName<T> = T extends `${infer A}.${infer B}` ? `${A}_${B}` : never
+export const toolName = <T extends string>(tag: T) => tag.replace(/\./g, "_") as ToolName<T>
 
 /**
  * Endpoints an agent sees as simpler tools of their own: `pin_message` and `unpin_message` are both `messages.pin`
@@ -152,11 +153,12 @@ const FACES = {
 
 const FACED = new Set<string>(Object.values(FACES).map((f) => f.tag))
 
-export const byTool = new Map<string, BotEndpoint>([
+/** Every name is a `NawahTool`, so a new endpoint has its card and its words. */
+export const byTool: ReadonlyMap<string, BotEndpoint> = new Map<NawahTool, BotEndpoint>([
   ...(Object.keys(BOT_ENDPOINTS) as Array<BotEndpoint>)
-    .filter((tag) => !FACED.has(tag))
+    .filter((tag): tag is Exclude<BotEndpoint, "messages.pin"> => !FACED.has(tag))
     .map((tag) => [toolName(tag), tag] as const),
-  ...Object.entries(FACES).map(([name, f]) => [name, f.tag as BotEndpoint] as const),
+  ...(Object.keys(FACES) as Array<keyof typeof FACES>).map((name) => [name, FACES[name].tag] as const),
 ])
 
 const rpcOf = (tag: BotEndpoint) => {
@@ -201,6 +203,14 @@ export const botTools = (): ReadonlyArray<McpTool> =>
       inputSchema: faceSchema(f.args),
     })),
   ])
+
+/** `args` are whole and well-formed for this endpoint. */
+export const decodes = (name: string, args: unknown): boolean => {
+  const tag = byTool.get(name)
+  return (
+    tag !== undefined && Schema.decodeUnknownOption(Schema.toCodecJson(rpcOf(tag).payloadSchema))(args)._tag === "Some"
+  )
+}
 
 export type ToolOutcome =
   | { readonly ok: true; readonly value: unknown }

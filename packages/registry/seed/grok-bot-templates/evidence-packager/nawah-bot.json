@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "Evidence Packager",
+  "description": "Package what was verified — never issue the ship or block.",
+  "category": "product",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/package-evidence"
+  ],
+  "connect": [
+    {
+      "name": "GitHub",
+      "why": "Reads the repositories, issues, pull requests and checks you name"
+    }
+  ],
+  "firstTask": "Package evidence for this run against the original request. List artifacts that exist, mark claims verified / unverified / contradicted, and list residual risk. Do not issue the ship or block verdict."
+}

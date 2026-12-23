@@ -4,7 +4,7 @@ import { RUNTIME_MODES, type RuntimeMode, type ServerRules, stricterMode } from 
 import { tClient } from "./messages.ts"
 import type { Store } from "./store.ts"
 
-type Ruled = Pick<Store, "server">
+export type Ruled = Pick<Store, "server">
 
 /** Channels and the Feed exist on this server. */
 export const channelsOn = (store: Ruled): boolean => store.server.rules.channels

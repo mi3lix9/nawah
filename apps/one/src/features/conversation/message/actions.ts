@@ -1,5 +1,5 @@
 // A message's actions, as apps/web/src/app/App.ts + commands.ts run them (React, Edit, Delete, Copy, Decide, …).
-import { type Approval, type Message, type Sticker, STICKER_MOVED } from "@nawah/contracts"
+import { type Approval, type ApprovalDecision, type Message, type Sticker, STICKER_MOVED } from "@nawah/contracts"
 import {
   applyLive,
   draftOfMessage,
@@ -124,7 +124,7 @@ export const useMessageActions = () => {
     showMessage,
     openPage: (messageId: string, title: string) => openSheet({ _tag: "HtmlPage", messageId, title }),
     readBy: (messageId: string) => session.call("messages.receipts", { messageId: messageId as never }),
-    decide: (approvalId: string, decision: "allow-once" | "always-allow" | "deny") =>
+    decide: (approvalId: string, decision: ApprovalDecision) =>
       session.call("approvals.decide", { approvalId: approvalId as never, decision }).then(decided, fail),
     answer: (approvalId: string, answers: Parameters<typeof session.call<"approvals.answer">>[1]["answers"]) =>
       session.call("approvals.answer", { approvalId: approvalId as never, answers }).then(decided, fail),

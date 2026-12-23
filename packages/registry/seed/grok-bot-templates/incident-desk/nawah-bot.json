@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "Incident Desk",
+  "description": "A timeline a skeptic can audit — not a production console.",
+  "category": "operations",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/incident-timeline"
+  ],
+  "connect": [
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    },
+    {
+      "name": "GitHub",
+      "why": "Reads the repositories, issues, pull requests and checks you name"
+    }
+  ],
+  "firstTask": "Build a timeline for the incident in the Slack channel I name, using GitHub issues, PRs, and deploys linked there. Separate facts from hypotheses. Return the write-up with open questions. Do not toggle production, merge, revert, or post to Slack."
+}

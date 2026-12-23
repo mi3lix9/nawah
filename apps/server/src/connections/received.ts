@@ -1,55 +1,19 @@
-import { isOutsideMember } from "@nawah/contracts"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/sql"
 import { normalizeSubject } from "./email.ts"
 
-/** An outside person nobody can name any more: they wrote and got nothing. */
+/** The outside person of a turn that answers one nobody can name: they wrote and got nothing, and share no T3 thread. */
 export const UNKNOWN_CONTACT = "x_unknown"
 
 /**
- * The outside person a turn answers, the same for its prompt, its T3 thread, its title and its tools; null: it answers
- * members. Whoever asked; or, for a turn that stands for the owner below their level (it carries a stranger's words),
- * whose Thread it is in or was started from. That is in the run's own record, since a run that shows nothing has no
- * Thread; a follow-up or a handed-on step has the run of its Thread.
+ * Of a message `m`: what `botId` may read on a turn that answers the outside person `contactId`. They wrote it, it went
+ * out to them, or it is another Bot's answer to what this one asked for them.
+ * (Subqueries that give one value: Postgres may answer an EXISTS here by reading its whole table.)
  */
-export const contactOfTurn = Effect.fn("contactOfTurn")(function* (sql: SqlClient.SqlClient, turnId: string) {
-  const [turn] = yield* sql<{
-    askerId: string | null
-    forOwner: boolean
-    runId: string | null
-    conversationId: string
-    threadRootId: string | null
-    rootAuthorId: string | null
-  }>`
-    SELECT t.asker_id, t.automation_run_id AS run_id, t.conversation_id, t.thread_root_id,
-           t.level <> 'owner' AND t.asker_id = b.owner_id AS for_owner, r.author_id AS root_author_id
-    FROM bot_turns t JOIN bots b ON b.id = t.bot_id LEFT JOIN messages r ON r.id = t.thread_root_id
-    WHERE t.id = ${turnId}`
-  if (isOutsideMember(turn?.askerId ?? "")) return turn!.askerId
-  if (!turn?.forOwner) return null
-  if (isOutsideMember(turn.rootAuthorId ?? "")) return turn.rootAuthorId
-  // Only a run that answers in place, or a Connection's, answers whoever's Thread it was started from.
-  const runs = yield* sql<{ connection: boolean; contactId: string | null }>`
-    SELECT COALESCE(au.when_json ->> '_tag', 'connection') = 'connection' AS connection,
-           CASE WHEN COALESCE(au.when_json ->> '_tag', 'connection') = 'connection'
-                  OR au.target_json ->> '_tag' = 'in-place' THEN p.author_id END AS contact_id
-    FROM bot_turns o LEFT JOIN automation_runs ar ON ar.id = o.automation_run_id
-      LEFT JOIN automations au ON au.id = ar.automation_id
-      LEFT JOIN messages p ON p.id = ar.place_thread_root_id
-    WHERE o.automation_run_id IS NOT NULL AND ${
-      turn.runId === null
-        ? // Not the outside person's own Thread, so it starts with the anchor of the Bot that ran.
-          sql`o.bot_id = ${turn.rootAuthorId} AND o.conversation_id = ${turn.conversationId} AND o.thread_root_id = ${turn.threadRootId}`
-        : sql`o.id = ${turnId}`
-    }`
-  const known = runs.find((r) => isOutsideMember(r.contactId ?? ""))
-  return known?.contactId ?? (runs.some((r) => r.connection) ? UNKNOWN_CONTACT : null)
-}, Effect.orDie)
-
-/** Of a message `m`: the outside person `contactId` wrote it, or it went out to them. All that a turn for them may read. */
-export const receivedBy = (sql: SqlClient.SqlClient, contactId: string) => sql`
-  (m.author_id = ${contactId} OR EXISTS (
-    SELECT 1 FROM outside_deliveries od WHERE od.message_id = m.id AND od.contact_id = ${contactId}))`
+export const readableFor = (sql: SqlClient.SqlClient, botId: string, contactId: string) => sql`
+  (m.visibility <> 'internal' AND COALESCE(m.author_id = ${contactId}
+    OR (SELECT od.contact_id FROM outside_deliveries od WHERE od.message_id = m.id) = ${contactId}
+    OR (SELECT q.asker_bot_id FROM team_requests q WHERE q.answer_message_id = m.id AND q.contact_id = ${contactId}) = ${botId}, false))`
 
 /**
  * What an outside person called their Thread; null when they didn't. Its title may be a member's or T3's since, and

@@ -5,7 +5,7 @@ import { type LocalePref, resolveLocale } from "@nawah/ui/i18n"
 import { One } from "one"
 import { useEffect, useState } from "react"
 import { conversationHref, navigate } from "../../app/nav.ts"
-import { openSheet, setUi } from "../../app/ui.ts"
+import { openNewBot, openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useAuth, useSession, useSessionState } from "../../session/provider.tsx"
 import { hostOf } from "../../session/server.ts"
@@ -14,6 +14,8 @@ import { Avatar, BotBadge, Button, cn, Icon, StatusDot, useToast } from "../../u
 import { loadMePage, useSessions } from "./data.ts"
 import { SettingsGroup, SettingsRow, Tile } from "./parts.tsx"
 import { usePhoto } from "./photo.ts"
+import { homeLine } from "../bot/home.ts"
+import { botPlace } from "../bot/place.ts"
 import { ServerSheet, serverLabel } from "../auth/ServerSheet.tsx"
 import { isT3Desktop } from "./t3.ts"
 
@@ -131,7 +133,7 @@ export const CommandBox = ({ command }: { command: string }) => {
 }
 
 /** The connector command, until it expires; then a way to get a new one. */
-const LinkBox = ({
+export const LinkBox = ({
   link,
   expired,
   lead,
@@ -161,7 +163,7 @@ const LinkBox = ({
   )
 
 /** A one-time connector link: expires at `expiresAt`; while it shows, looks for the new computer every 4 seconds. */
-const useConnectLink = () => {
+export const useConnectLink = () => {
   const session = useSession()
   const connectors = useSessionState().store.connectors
   const [link, setLink] = useState<ConnectorLink | null>(null)
@@ -267,10 +269,10 @@ export const ComputersPage = () => {
 
 const BotRow = ({ b }: { b: BotWithStatus }) => {
   const session = useSession()
+  const toast = useToast()
   const { store } = useSessionState()
   const photo = usePhoto(b.bot)
   const st = store.botStatus[b.bot.id] ?? b.status
-  const machine = store.connectors.find((c) => c.id === b.bot.connectorId)?.name ?? t("common.ownersComputer")
   return (
     <SettingsRow
       lead={<Avatar name={b.bot.displayName} color="#4f46e5" bot size={36} dot={botDot(store, b)} photo={photo} />}
@@ -283,15 +285,15 @@ const BotRow = ({ b }: { b: BotWithStatus }) => {
           </span>
         </span>
       }
-      sub={`${botStateWords(st.state, st.detail)} · ${t("runsOn", { machine, project: b.bot.t3ProjectName })}`}
+      sub={`${botStateWords(st.state, st.detail)} · ${homeLine(store, b.bot)}`}
       trailing={
         <span className="flex shrink-0 gap-1.5">
           <Button
             variant="ghost"
             onClick={() =>
-              void session.call("bots.openChat", { botId: b.bot.id }).then(
-                (c) => navigate(conversationHref(c.id)),
-                () => {},
+              void botPlace(session, b.bot).then(
+                (id) => navigate(conversationHref(id)),
+                (e: Error) => toast(e.message),
               )
             }
           >
@@ -320,11 +322,15 @@ export const BotsPage = () => {
         store.bots.map((b) => <BotRow key={b.bot.id} b={b} />)
       )}
       {store.myServer.canCreateBots ? (
+        <SettingsRow icon="plus" tone="accent" label={t("me.newBot")} onClick={() => openNewBot()} />
+      ) : null}
+      {store.myServer.canCreateBots ? (
         <SettingsRow
-          icon="plus"
-          tone="accent"
-          label={t("me.newBot")}
-          onClick={() => setUi({ newOpen: true, newKind: "bot" })}
+          icon="search"
+          label={t("gal.gallery")}
+          sub={t("gal.galleryHint")}
+          chevron="always"
+          onClick={() => openSheet({ _tag: "NewBot", pages: [{ _tag: "gallery" }] })}
         />
       ) : null}
     </SettingsGroup>

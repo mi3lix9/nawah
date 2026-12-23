@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "Cited Brief",
+  "description": "One question, three minutes, every claim has a URL.",
+  "category": "research",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/cited-research"
+  ],
+  "firstTask": "Restate my question in one sentence, then produce a three-minute cited brief. Two independent sources for contested claims, or mark unverified. Include Not found. Do not publish. Do not start a second research pass."
+}

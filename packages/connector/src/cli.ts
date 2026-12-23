@@ -13,7 +13,7 @@ import {
   saveConfig,
 } from "./config.ts"
 import { DiscoverError, exchangePairingCode, findT3, issueSession, machineName, revokeSession } from "./discover.ts"
-import { MCP_SERVER_NAME, mcpServerEntry, runBridge } from "./mcpBridge.ts"
+import { mcpServerEntry, newMcpServerName, oldMcpServers, runBridge } from "./mcpBridge.ts"
 import { launchdPlist, SERVICE_NAME, systemdUnit } from "./service.ts"
 import { T3Client } from "./t3/T3Client.ts"
 import { T3Environment } from "./t3/schema.ts"
@@ -59,16 +59,22 @@ const revokeOrTell = (revoke: typeof revokeSession, id: string) =>
 /**
  * Gives every agent in this T3 the Nawah MCP server, so a Bot's agent can read and act in its chats
  * without the user installing anything. Never stops the connector: Bots still answer without it.
+ * Answers the name when T3 has it, else null.
  */
-export const registerMcpServer = (spec: { bun: string; script: string; configPath?: string }) =>
+export const registerMcpServer = (name: string, spec: { bun: string; script: string; configPath?: string }) =>
   Effect.gen(function* () {
     const t3 = yield* T3Client
-    yield* t3.setMcpServer(MCP_SERVER_NAME, mcpServerEntry(spec)).pipe(
-      Effect.andThen(Console.log(`Bots can use Nawah tools (T3 MCP server "${MCP_SERVER_NAME}").`)),
+    return yield* Effect.gen(function* () {
+      // Earlier ones would give every agent the same tools twice.
+      const old = oldMcpServers(yield* t3.mcpServers, name, spec.configPath)
+      yield* t3.setMcpServers({ ...Object.fromEntries(old.map((o) => [o, null])), [name]: mcpServerEntry(spec) })
+      yield* Console.log(`Bots can use Nawah tools (T3 MCP server "${name}").`)
+      return name
+    }).pipe(
       Effect.catch((e) =>
         Console.log(
           `Could not add the Nawah MCP server to T3 (${e.message}); Bots answer, but without Nawah tools. Run \`nawah-connector connect\` again to allow it.`,
-        ),
+        ).pipe(Effect.as(null)),
       ),
     )
   })
@@ -81,7 +87,10 @@ export const startLink = (revoke: typeof revokeSession = revokeSession) =>
     const t3Version = yield* t3VersionOf(t3Url)
     yield* Console.log(`Linked to ${config.nawahUrl}; T3 at ${t3Url} (${t3Version}).`)
     const end = yield* Effect.gen(function* () {
-      yield* registerMcpServer({
+      const name = config.mcpServer ?? newMcpServerName()
+      // Not saved: the next start makes another one, and removes this one.
+      if (config.mcpServer === undefined) yield* saveConfig({ ...config, mcpServer: name }).pipe(Effect.ignore)
+      const mcpServer = yield* registerMcpServer(name, {
         bun: process.execPath,
         script: process.argv[1] ?? "nawah-connector",
         ...(process.env.NAWAH_CONNECTOR_CONFIG ? { configPath: defaultConfigPath() } : {}),
@@ -93,6 +102,7 @@ export const startLink = (revoke: typeof revokeSession = revokeSession) =>
           machineName: machineName(),
           t3Version,
           connectorVersion: VERSION,
+          mcpServer,
         },
         Console.log,
       )

@@ -8,8 +8,9 @@ import {
   stricterMode,
   WORKSPACE_RULES,
 } from "@nawah/contracts"
-import { Config, Context, Effect, Schema } from "effect"
+import { Config, Context, Effect, Redacted, Schema } from "effect"
 import { isEmailAddress } from "../connections/email.ts"
+import type { TemplateConfig } from "../templates/TemplateSettings.ts"
 
 /** What the server owner set (specs/server-owner/SPEC.md): the rules clients see, and what only the server needs. */
 export interface OwnerSettings {
@@ -121,6 +122,26 @@ export const ownerSettings = Effect.gen(function* () {
     sessionDays: (yield* wholeNumber("NAWAH_SESSION_DAYS", 365)) ?? OPEN_SETTINGS.sessionDays,
     emailFrom: email ? emailFrom : null,
   } satisfies OwnerSettings
+})
+
+const REGISTRY = "https://raw.githubusercontent.com/mi3lix9/nawah/registry/v1"
+
+/** The gallery of Bot templates (specs/bot-model/SPEC.md §4), read the same way. */
+export const templateSettings = Effect.gen(function* () {
+  const registry =
+    (yield* matching("BOT_REGISTRY_URL", 'an https address or "off"', (v) => v === "off" || isHttpsUrl(v))) ?? REGISTRY
+  const admins = ((yield* text("NAWAH_ADMINS")) ?? "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean)
+  const wrong = admins.find((id) => !/^p_\w+$/.test(id))
+  if (wrong !== undefined) return yield* bad("NAWAH_ADMINS", "ids of people like p_…, separated by commas", wrong)
+  const githubToken = yield* text("GITHUB_TOKEN")
+  return {
+    registryUrl: registry === "off" ? null : registry.replace(/\/index\.json$/, "").replace(/\/+$/, ""),
+    githubToken: githubToken === null ? null : Redacted.make(githubToken),
+    adminIds: new Set(admins),
+  } satisfies TemplateConfig
 })
 
 /** The refusals for what the owner turned off (specs/server-owner/SPEC.md §2). */

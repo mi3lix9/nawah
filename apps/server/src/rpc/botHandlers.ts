@@ -1,4 +1,5 @@
 import {
+  Invalid,
   levelAtLeast,
   NotFound,
   type Answers,
@@ -6,21 +7,21 @@ import {
   type ApprovalId,
   type ApprovalRuleId,
   type BotId,
+  type BotKind,
+  type BotPlace,
   type BotRequestId,
-  type ChatAccess,
   type ChatMode,
   type ConversationId,
   type GrantLevel,
   type GrantSubjectKind,
+  type GroupId,
   type GuestAccess,
-  type LevelCaps,
   type RequestAnswer,
-  type UseAccess,
   type ConnectorId,
   type ModelSelection,
+  type NewBotTemplate,
   type Photo,
   type ReplyIn,
-  type RunsOn,
   type RuntimeMode,
   type T3ProjectId,
   type TurnId,
@@ -33,8 +34,7 @@ import { Bot } from "../bots/Bot.ts"
 import { BotGrants } from "../bots/BotGrants.ts"
 import { BotRequests } from "../bots/BotRequests.ts"
 import { BotAccess } from "../permissions/BotAccess.ts"
-import { BotRunners } from "../permissions/BotRunners.ts"
-import { BotService } from "../bots/BotService.ts"
+import { BotService, type BotChange } from "../bots/BotService.ts"
 import { loadBots } from "../bots/rows.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { AccountPhotos } from "../people/AccountPhotos.ts"
@@ -42,6 +42,7 @@ import { dieCluster } from "../cluster.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { syncBot, wentOffline } from "../connectors/online.ts"
+import { TemplateBots } from "../templates/TemplateBots.ts"
 
 /** Connector, Bot and approval RPCs of one socket: they run as the `CurrentPerson`. */
 export const botHandlers = Effect.gen(function* () {
@@ -53,10 +54,10 @@ export const botHandlers = Effect.gen(function* () {
   const grants = yield* BotGrants
   const requests = yield* BotRequests
   const access = yield* BotAccess
-  const botRunners = yield* BotRunners
   const conversations = yield* ConversationService
   const botClient = yield* Bot.client
   const sql = yield* SqlClient.SqlClient
+  const made = yield* TemplateBots
   const workspace = yield* Workspace
 
   return {
@@ -71,7 +72,7 @@ export const botHandlers = Effect.gen(function* () {
     "bots.list": () => bots.list(me),
     "bots.create": (p: {
       connectorId: ConnectorId
-      t3ProjectId: T3ProjectId
+      t3ProjectId: T3ProjectId | null
       handle: string
       displayName: string
       replyIn: ReplyIn
@@ -79,26 +80,17 @@ export const botHandlers = Effect.gen(function* () {
       guestAccess?: GuestAccess
       soul?: string
       instructions?: string
-      runsOn?: RunsOn
       runtimeMode: RuntimeMode
       model: ModelSelection | null
-    }) => bots.create(me, p).pipe(Effect.tap((bot) => syncBot(bot.connectorId))),
-    "bots.update": (p: {
-      botId: BotId
-      displayName: string
-      replyIn: ReplyIn
-      chatMode?: ChatMode
-      guestAccess?: GuestAccess
-      useAccess?: UseAccess
-      chatAccess?: ChatAccess
-      levelCaps?: LevelCaps
-      paused?: boolean
-      soul?: string
-      instructions?: string
-      runsOn?: RunsOn
-      runtimeMode: RuntimeMode
-      model: ModelSelection | null
-    }) => bots.update(me, p.botId, p),
+      kind?: BotKind
+      homeGroupId?: GroupId | null
+      template?: NewBotTemplate
+    }) =>
+      Effect.suspend(() => {
+        const { template, ...own } = p
+        return template ? made.create(me, { ...own, template }) : bots.create(me, own)
+      }).pipe(Effect.tap((bot) => syncBot(bot.connectorId))),
+    "bots.update": (p: { botId: BotId } & BotChange) => bots.update(me, p.botId, p),
     "bots.guests": (p: { conversationId: ConversationId; query: string; limit: number }) =>
       Effect.gen(function* () {
         const { conversation } = yield* conversations.require(p.conversationId, me)
@@ -106,11 +98,13 @@ export const botHandlers = Effect.gen(function* () {
         const prefix = `${p.query.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`
         // Bots whose name fits, that aren't here, and whose guest level for me is at least `user`: BotAccess.levelOf for
         // the `guest` place, as one query (my own Bots; no block either way; a person grant, else a Group grant, else the
-        // guest default. Grants other than `blocked` count only where `guestAccess` isn't `off`).
+        // guest default. Grants other than `blocked` count only where `guestAccess` isn't `off`; only an "everywhere" Bot
+        // has guest mode at all, for its owner too).
         const found = yield* sql<{ id: string }>`
           SELECT b.id FROM bots b JOIN accounts a ON a.id = b.id
           WHERE (a.handle ILIKE ${prefix} OR a.display_name ILIKE ${prefix})
             AND NOT EXISTS (SELECT 1 FROM participants pp WHERE pp.conversation_id = ${p.conversationId} AND pp.member_id = b.id)
+            AND b.kind = 'everywhere'
             AND ${workspace.isMember(sql`b.owner_id`)}
             AND (b.owner_id = ${me} OR (
               NOT EXISTS (SELECT 1 FROM blocks k
@@ -135,7 +129,7 @@ export const botHandlers = Effect.gen(function* () {
                 END)))
           ORDER BY a.handle LIMIT ${Math.min(p.limit, 100)}`.pipe(Effect.orDie)
         const ids = found.map((c) => c.id)
-        return yield* loadBots(sql, ids).pipe(Effect.orDie)
+        return yield* loadBots(sql, ids, me).pipe(Effect.orDie)
       }),
     "bots.setPhoto": (p: { botId: BotId; photo: Photo | null }) => photos.setBot(me, p.botId, p.photo),
     "bots.delete": (p: { botId: BotId }) =>
@@ -149,19 +143,23 @@ export const botHandlers = Effect.gen(function* () {
         if (!bot) return yield* new NotFound({ what: "bot", id: p.botId })
         // Anyone who may use it somewhere: where it is a member, in a Bot Chat, or as a guest.
         let allowed = bot.ownerId === me
-        for (const where of ["member", "chat", "guest"] as const)
-          if (!allowed) allowed = levelAtLeast(yield* access.levelOf(p.botId, me, where), "user")
+        // One of our shared Groups for each "Who can use it" a Group may have of its own; without any, the Bot's.
+        const shared = yield* sql<{ groupId: string }>`
+          SELECT DISTINCT ON (bp.use_access) theirs.group_id
+          FROM group_members mine JOIN group_members theirs ON theirs.group_id = mine.group_id AND theirs.member_id = ${p.botId}
+            LEFT JOIN bot_places bp ON bp.bot_id = theirs.member_id AND bp.group_id = theirs.group_id
+          WHERE mine.member_id = ${me} AND ${workspace.groupShown(sql`theirs.group_id`)}`.pipe(Effect.orDie)
+        const places: ReadonlyArray<readonly [BotPlace, string | null]> = [
+          ...(shared.length === 0 ? [["member", null] as const] : shared.map((g) => ["member", g.groupId] as const)),
+          ["chat", null],
+          ["guest", null],
+        ]
+        for (const [where, groupId] of places)
+          if (!allowed) allowed = levelAtLeast(yield* access.levelOf(p.botId, me, where, groupId), "user")
         if (!allowed) return []
-        // The skills of the computer my turns run on: mine when I set it up to run there, else its owner's.
-        const choice = yield* botRunners.pick(p.botId, me).pipe(Effect.option)
-        if (choice._tag === "None") return []
-        const { connectorId, runner } = choice.value
-        return yield* connectors.skills(
-          connectorId,
-          runner ? runner.t3ProjectId : bot.t3ProjectId,
-          bot.handle,
-          runner ? runner.model : bot.model,
-        )
+        const skills = yield* connectors.skills(bot.connectorId, bot.t3ProjectId, bot.handle, bot.model)
+        // Where they are on the computer is its owner's to know.
+        return bot.ownerId === me ? skills : skills.map((skill) => ({ ...skill, place: null }))
       }),
     "bots.grants": (p: { botId: BotId; afterCreatedAt?: number | null; afterSubjectId?: string | null }) =>
       grants.list(me, p.botId, p.afterCreatedAt ?? null, p.afterSubjectId ?? null),
@@ -188,21 +186,10 @@ export const botHandlers = Effect.gen(function* () {
         if (!(yield* bots.load(p.botId))) return yield* new NotFound({ what: "bot", id: p.botId })
         return yield* botClient(p.botId).Stop({ turnId: p.turnId, actor: me }).pipe(dieCluster)
       }),
-    "bots.myRunner": (p: { botId: BotId }) => botRunners.mine(me, p.botId),
-    "bots.setRunner": (p: {
-      botId: BotId
-      connectorId: ConnectorId
-      projectId: T3ProjectId | null
-      model: ModelSelection | null
-      runtimeMode: RuntimeMode
-    }) =>
-      botRunners.set(me, p.botId, {
-        connectorId: p.connectorId,
-        projectId: p.projectId,
-        model: p.model,
-        runtimeMode: p.runtimeMode,
-      }),
-    "bots.removeRunner": (p: { botId: BotId }) => botRunners.remove(me, p.botId),
+    // Runners are gone; older apps still ask (specs/bot-model/SPEC.md §1).
+    "bots.myRunner": () => Effect.succeed(null),
+    "bots.setRunner": () => Effect.fail(new Invalid({ message: "A Bot runs only on its owner's computer" })),
+    "bots.removeRunner": () => Effect.void,
 
     "bots.newConversation": (p: { conversationId: ConversationId }) =>
       Effect.gen(function* () {

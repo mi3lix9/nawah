@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { Bot } from "../bots/Bot.ts"
 import { MessageService } from "../messages/MessageService.ts"
-import { rosterFor } from "../teams/roster.ts"
+import { rosterOfTurn } from "../teams/roster.ts"
 import { TeamRunService } from "../teams/TeamRunService.ts"
 import type { BotThread } from "./mcp.ts"
 import type { McpTool, ToolOutcome } from "./tools.ts"
@@ -42,7 +42,7 @@ const AskArgs = Schema.Struct({
 /** Runs a team tool as the Bot of `thread`. Every refusal is a tool error, never a defect. */
 export const callTeamTool = (thread: BotThread, name: string, args: unknown) =>
   Effect.gen(function* () {
-    const roster = yield* rosterFor(thread.botId, thread.conversationId)
+    const roster = yield* rosterOfTurn(thread.turnId)
     if (name === "bots_roster") return { ok: true, value: roster } satisfies ToolOutcome
     const decoded = Schema.decodeUnknownOption(AskArgs)(args ?? {})
     if (decoded._tag === "None")
@@ -59,9 +59,16 @@ export const callTeamTool = (thread: BotThread, name: string, args: unknown) =>
       } satisfies ToolOutcome
     if (thread.threadRootId === null)
       return { ok: false, error: "You can ask other Bots only in a Thread." } satisfies ToolOutcome
+    const sql = yield* SqlClient.SqlClient
+    const [already] = yield* sql`
+      SELECT 1 FROM team_requests WHERE asked_in = ${thread.turnId} AND bot_id = ${target.botId}`.pipe(Effect.orDie)
+    if (already)
+      return {
+        ok: false,
+        error: `You already asked @${target.handle} in this turn: you will be woken with its answer.`,
+      } satisfies ToolOutcome
     const messages = yield* MessageService
     // Asked for in an internal note, the task is one too, and so is what the other Bot answers.
-    const sql = yield* SqlClient.SqlClient
     const [trigger] = yield* sql<{ visibility: MessageVisibility }>`
       SELECT visibility FROM messages WHERE id = ${thread.triggerMessageId}`.pipe(Effect.orDie)
     const sent = yield* messages
@@ -85,6 +92,8 @@ export const callTeamTool = (thread: BotThread, name: string, args: unknown) =>
       level: thread.level,
       askerId: (thread.askerId ?? thread.ownerId) as PersonId,
       teamRunId: thread.teamRunId,
+      origin: thread.origin,
+      contactId: thread.contactId,
     })
     const client = yield* Bot.client
     yield* Effect.forEach(
@@ -102,7 +111,9 @@ export const callTeamTool = (thread: BotThread, name: string, args: unknown) =>
         asked: wakes.length > 0 ? `@${target.handle}` : null,
         note:
           wakes.length > 0
-            ? `@${target.handle} will answer in this Thread.`
+            ? thread.contactId === null
+              ? `@${target.handle} will answer in this Thread.`
+              : `You will be woken with @${target.handle}'s answer, or told that it can't. The person you answer sees only what you write.`
             : "Not handed on: this team run is at its limit or was stopped.",
       },
     } satisfies ToolOutcome

@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "Issue Drafter",
+  "description": "Slack and repro packs become unsent issues — never auto-filed.",
+  "category": "engineering",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/draft-issue"
+  ],
+  "connect": [
+    {
+      "name": "GitHub",
+      "why": "Reads the repositories, issues, pull requests and checks you name"
+    },
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    }
+  ],
+  "firstTask": "Turn this Slack thread or repro pack into a GitHub issue preview for the named repo. Fill the repo template. Stop before Submit. Do not file it."
+}

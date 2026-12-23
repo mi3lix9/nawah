@@ -1,2 +1,7 @@
-/** Where invite links point: the server's web app (a phone has no origin of its own). */
-export const appOrigin = () => (process.env.ONE_PUBLIC_NAWAH_URL ?? "").replace(/\/+$/, "")
+import { savedServer } from "../../session/backend.ts"
+
+/** Where invite and template links point: the server this phone is on (it has no origin of its own). */
+export const appOrigin = () => {
+  const server = savedServer()
+  return server?.kind === "real" ? server.url.replace(/\/+$/, "") : ""
+}

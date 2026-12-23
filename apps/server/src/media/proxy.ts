@@ -1,5 +1,5 @@
 import { Invalid } from "@nawah/contracts"
-import { Effect } from "effect"
+import { type Duration, Effect } from "effect"
 import { isIP } from "node:net"
 import { photoType } from "../groups/PhotoStore.ts"
 import { isBlockedAddress } from "./address.ts"
@@ -14,27 +14,40 @@ export type ImageType = "image/jpeg" | "image/png" | "image/webp" | "image/gif"
 export const sniffImage = (b: Uint8Array): ImageType | null =>
   photoType(b) ?? (new TextDecoder("latin1").decode(b.subarray(0, 6)).match(/^GIF8[79]a$/) ? "image/gif" : null)
 
+interface RemoteOptions {
+  readonly accept: string
+  readonly maxBytes: number
+  readonly truncate?: boolean
+  readonly headers?: Readonly<Record<string, string>>
+  /** Follow a redirect only on the same host, for a request that carries a token or trusts only that host. */
+  readonly sameOrigin?: boolean
+  /** For everything together; 10 s when left out. */
+  readonly timeout?: Duration.Input
+}
+
+const failed = (url: string, reason: string) => new Invalid({ message: `Couldn't fetch ${url}: ${reason}` })
+
 /**
  * One https GET through the proxy's rules: every hop's addresses are all checked (no private, loopback, link-local,
  * CGNAT or metadata address), and the request goes to the address that was checked. At most 3 redirects, 10 s in all,
- * `maxBytes`. Invalid naming the URL otherwise. Answers the bytes, the last hop's URL and its Content-Type.
+ * `maxBytes`. Invalid naming the URL otherwise. Answers whatever status the last hop had.
  */
-export const fetchRemote = (
-  url: string,
-  options: { readonly accept: string; readonly maxBytes: number; readonly truncate?: boolean },
-) => {
-  const fail = (reason: string) => new Invalid({ message: `Couldn't fetch ${url}: ${reason}` })
+export const requestRemote = (url: string, options: RemoteOptions) => {
+  const { sameOrigin = false, timeout = "10 seconds", ...request } = options
+  const fail = (reason: string) => failed(url, reason)
   return Effect.gen(function* () {
     const remote = yield* Remote
     let current = yield* Effect.try({ try: () => new URL(url), catch: () => fail("that is not a URL") })
+    const { origin } = current
     for (let hop = 0; ; hop++) {
       if (current.protocol !== "https:") return yield* fail("only https is allowed")
       if (current.username || current.password) return yield* fail("a URL with a password is not allowed")
+      if (sameOrigin && current.origin !== origin) return yield* fail("it redirects somewhere else")
       const host = current.hostname.replace(/^\[|\]$/g, "")
       const ips = isIP(host) ? [host] : yield* remote.resolve(host).pipe(Effect.mapError((e) => fail(e.reason)))
       if (ips.length === 0 || ips.some(isBlockedAddress)) return yield* fail("that address is not allowed")
       const res = yield* remote
-        .get({ url: current, ip: ips[0]!, ...options })
+        .get({ url: current, ip: ips[0]!, ...request })
         .pipe(Effect.mapError((e) => fail(e.reason)))
       if (res.status >= 300 && res.status < 400) {
         if (!res.location) return yield* fail("it redirects nowhere")
@@ -42,12 +55,26 @@ export const fetchRemote = (
         current = yield* Effect.try({ try: () => new URL(res.location!, current), catch: () => fail("a bad redirect") })
         continue
       }
-      if (res.status !== 200) return yield* fail(`the server answered ${res.status}`)
       if (res.body.length > options.maxBytes && !options.truncate) return yield* fail("the file is too big")
-      return { bytes: res.body, url: current, contentType: res.contentType }
+      return {
+        status: res.status,
+        bytes: res.body,
+        url: current,
+        contentType: res.contentType,
+        rateLimitReset: res.rateLimitReset ?? null,
+      }
     }
-  }).pipe(Effect.timeoutOrElse({ duration: "10 seconds", orElse: () => Effect.fail(fail("it took too long")) }))
+  }).pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(fail("it took too long")) }))
 }
+
+/** `requestRemote` for a page or a file: Invalid too when the server answers anything but 200. */
+export const fetchRemote = (url: string, options: RemoteOptions) =>
+  requestRemote(url, options).pipe(
+    Effect.filterOrElse(
+      (res) => res.status === 200,
+      (res) => Effect.fail(failed(url, `the server answered ${res.status}`)),
+    ),
+  )
 
 /** The remote-image proxy (SPEC "Remote images"): `fetchRemote` at 10 MB or less, and the bytes must sniff as an image. */
 export const fetchImage = (url: string, maxBytes = MAX_REMOTE_BYTES) =>

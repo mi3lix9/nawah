@@ -6,6 +6,7 @@ import {
   cappedMode,
   directory,
   GRANT_LEVELS,
+  kindHas,
   openBotRequests,
   sameId,
   whoOf,
@@ -32,6 +33,7 @@ import { useLoad } from "../../agents/data.ts"
 import { GroupAvatar, PersonAvatar } from "../../shell/avatars.tsx"
 import { modeLimitNote } from "../../new/BotFields.tsx"
 import { RequestCard } from "../access.tsx"
+import { useAskToOpen } from "./modes.tsx"
 import {
   KeptNote,
   focusRing,
@@ -57,7 +59,6 @@ const REMOVE = "remove"
 
 export const People = ({ bot, titleRef }: PageProps) => {
   const { store } = useSessionState()
-  const save = useSaveBot(bot)
   const requests = openBotRequests(store).filter((r) => r.botId === bot.id)
   return (
     <Page>
@@ -74,39 +75,53 @@ export const People = ({ bot, titleRef }: PageProps) => {
           </ul>
         </section>
       ) : null}
+      {bot.kind === "me" ? <NoRows load={null} empty={t("bs.peopleMe")} /> : <Access bot={bot} />}
+    </Page>
+  )
+}
+
+const Access = ({ bot }: { bot: Bot }) => {
+  const save = useSaveBot(bot)
+  const { otherPlaces } = kindHas(bot.kind)
+  return (
+    <>
       <h4 className="mb-2 text-sm font-semibold">{t("bs.whoUses")}</h4>
       <RadioRows
         label={t("bs.whoUses")}
         value={bot.useAccess}
         options={(["owner", "granted", "members"] as const).map((v) => ({
           value: v,
-          title: t(`bs.use.${v}`),
-          sub: t(`bs.use.${v}Hint`),
+          title: t(v === "members" && !otherPlaces ? "bs.use.here" : `bs.use.${v}`),
+          sub: t(v === "members" && !otherPlaces ? "bs.use.hereHint" : `bs.use.${v}Hint`),
         }))}
         pick={(useAccess) => void save({ useAccess })}
       />
       <Grants bot={bot} />
-      <div className="mt-4">
-        <List>
-          <li>
-            <PickRow
-              title={t("bs.whoMessages")}
-              value={bot.chatAccess}
-              options={(["owner", "granted", "everyone"] as const).map((v) => ({
-                value: v,
-                label: t(`access.chat.${v}`),
-              }))}
-              pick={(v) => void save({ chatAccess: v as Bot["chatAccess"] })}
-            />
-          </li>
-        </List>
-      </div>
+      {otherPlaces ? (
+        <div className="mt-4">
+          <List>
+            <li>
+              <PickRow
+                title={t("bs.whoMessages")}
+                value={bot.chatAccess}
+                options={(["owner", "granted", "everyone"] as const).map((v) => ({
+                  value: v,
+                  label: t(`access.chat.${v}`),
+                }))}
+                pick={(v) => void save({ chatAccess: v as Bot["chatAccess"] })}
+              />
+            </li>
+          </List>
+        </div>
+      ) : (
+        <p className="mt-4 px-1 text-[13px] text-[var(--muted)]">{t("bs.noPrivate")}</p>
+      )}
       <More title={t("access.caps")}>
         <p className="text-[13px] text-[var(--muted)]">{t("access.capsHint")}</p>
         <LevelCard bot={bot} level="trusted" />
         <LevelCard bot={bot} level="user" />
       </More>
-    </Page>
+    </>
   )
 }
 
@@ -300,6 +315,7 @@ const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
   const modes = allowedModes(store)
   const limit = modeLimitNote(store, "bs.mode")
   const cap = bot.levelCaps[level]
+  const { guard, dialog } = useAskToOpen(bot.id)
   const set = (change: (cap: Cap) => Partial<Cap>) =>
     save((b) => ({ levelCaps: { ...b.levelCaps, [level]: { ...b.levelCaps[level], ...change(b.levelCaps[level]) } } }))
   const turns = useSavedText({
@@ -317,6 +333,7 @@ const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
         <Icon name={LEVEL_ICONS[level]} size={15} className="text-[var(--accent)]" />
         {t(`level.${level}`)}
       </h5>
+      {dialog}
       <KeptNote field={turns} />
       <PickRow
         title={t("access.mode")}
@@ -326,7 +343,11 @@ const LevelCard = ({ bot, level }: { bot: Bot; level: "trusted" | "user" }) => {
           { value: "bot", label: t("access.botsMode") },
           ...modes.map((m) => ({ value: m, label: t(`bs.mode.${m}`) })),
         ]}
-        pick={(v) => void set(() => ({ runtimeMode: modes.find((m) => m === v) ?? null }))}
+        pick={(v) => {
+          const runtimeMode = modes.find((m) => m === v) ?? null
+          const levelCaps = { ...bot.levelCaps, [level]: { ...cap, runtimeMode } }
+          guard({ bot: { levelCaps } }, () => void set(() => ({ runtimeMode })))
+        }}
       />
       {limit ? <p className="px-3.5 pb-2.5 text-xs text-[var(--muted)]">{limit}</p> : null}
       <div className="flex flex-col gap-2 border-t border-[var(--rule)] px-3.5 py-2.5">

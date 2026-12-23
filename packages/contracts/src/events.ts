@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect"
 import { Automation, AutomationId, AutomationRun, Connection, ConnectionId, TeamRun } from "./agents.ts"
-import { Approval, BotStatus, TodoItem, TurnStep } from "./bot.ts"
+import { Approval, Bot, BotStatus, TodoItem, TurnStep } from "./bot.ts"
 import { HomeRow, ReadMarker, Receipt } from "./conversation.ts"
 import { FolderState } from "./folders.ts"
 import { StatusRulesState } from "./statusRules.ts"
@@ -67,8 +67,9 @@ export const LiveEvent = Schema.Union([
     threadRootId: Schema.NullOr(MessageId),
     memberId: MemberId,
   }),
-  Schema.TaggedStruct("BotStatusChanged", { status: BotStatus }),
-  /** The state of my own computer for a Bot I run on it (SPEC permissions §D); `BotStatusChanged` is the owner's computer only. */
+  /** `bot` comes along when the Bot itself changed: it replaces every copy the client holds. */
+  Schema.TaggedStruct("BotStatusChanged", { status: BotStatus, bot: Schema.optionalKey(Bot) }),
+  /** Never sent since Bots run only on their owner's computer; stays so an older server's event still decodes. */
   Schema.TaggedStruct("RunnerStatusChanged", { status: BotStatus }),
   /** A step of a Bot turn; also stored as a "bot-step" message in the Task thread. */
   Schema.TaggedStruct("BotStep", { botId: BotId, turnId: TurnId, replyMessageId: MessageId, step: TurnStep }),

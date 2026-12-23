@@ -32,7 +32,6 @@ import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { PinService } from "../messages/PinService.ts"
 import { ApprovalService } from "./ApprovalService.ts"
-import { patternFor } from "./rules.ts"
 import { Bot, MAX_QUEUE } from "./Bot.ts"
 import { BotService } from "./BotService.ts"
 
@@ -1095,10 +1094,10 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
     Effect.gen(function* () {
       const { owner, bot } = yield* botWorld()
       const approvals = yield* ApprovalService
-      for (let i = 0; i < 501; i++) yield* approvals.addRule(bot.id, "command", `cmd ${i}`, owner.id, null)
-      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 500", null)).toBe(true)
-      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 0", null)).toBe(true)
-      expect(yield* approvals.isAllowed(bot.id, "command", "cmd 501", null)).toBe(false)
+      for (let i = 0; i < 501; i++) yield* approvals.addRule(bot.id, "command", `cmd ${i}`, "exact", owner.id)
+      expect(yield* allowed(approvals, bot.id, "command", "cmd 500")).toBe(true)
+      expect(yield* allowed(approvals, bot.id, "command", "cmd 0")).toBe(true)
+      expect(yield* allowed(approvals, bot.id, "command", "cmd 501")).toBe(false)
     }),
   )
 
@@ -1109,14 +1108,14 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
         const { owner, bot } = yield* botWorld()
         const approvals = yield* ApprovalService
         const approved = `git commit -m "${"fix the thing ".repeat(8)}"`
-        yield* approvals.addRule(bot.id, "command", patternFor(approved), owner.id, null)
-        expect(yield* approvals.isAllowed(bot.id, "command", `  ${approved} `, null)).toBe(true)
-        expect(yield* approvals.isAllowed(bot.id, "command", `${approved} --amend`, null)).toBe(false)
-        expect(yield* approvals.isAllowed(bot.id, "command", "git commit", null)).toBe(false)
-        expect(yield* approvals.isAllowed(bot.id, "command", "git push --force origin main", null)).toBe(false)
-        expect(yield* approvals.isAllowed(bot.id, "file-change", approved, null)).toBe(false)
-        yield* approvals.addRule(bot.id, "command", 'grep "a  b" f', owner.id, null)
-        expect(yield* approvals.isAllowed(bot.id, "command", 'grep "a b" f', null)).toBe(false)
+        yield* approvals.addRule(bot.id, "command", approved, "exact", owner.id)
+        expect(yield* allowed(approvals, bot.id, "command", `  ${approved} `)).toBe(true)
+        expect(yield* allowed(approvals, bot.id, "command", `${approved} --amend`)).toBe(false)
+        expect(yield* allowed(approvals, bot.id, "command", "git commit")).toBe(false)
+        expect(yield* allowed(approvals, bot.id, "command", "git push --force origin main")).toBe(false)
+        expect(yield* allowed(approvals, bot.id, "file-change", approved)).toBe(false)
+        yield* approvals.addRule(bot.id, "command", 'grep "a  b" f', "exact", owner.id)
+        expect(yield* allowed(approvals, bot.id, "command", 'grep "a b" f')).toBe(false)
       }),
   )
 
@@ -1124,12 +1123,15 @@ it.layer(TestApp, { timeout: 120_000 })("Bot entity", (it) => {
     Effect.gen(function* () {
       const { owner, bot } = yield* botWorld()
       const approvals = yield* ApprovalService
-      yield* approvals.addRule(bot.id, "command", "echo hi rm -rf ~", owner.id, null)
-      expect(yield* approvals.isAllowed(bot.id, "command", "  echo hi rm -rf ~\n", null)).toBe(true)
-      expect(yield* approvals.isAllowed(bot.id, "command", "echo hi\nrm -rf ~", null)).toBe(false)
+      yield* approvals.addRule(bot.id, "command", "echo hi rm -rf ~", "exact", owner.id)
+      expect(yield* allowed(approvals, bot.id, "command", "  echo hi rm -rf ~\n")).toBe(true)
+      expect(yield* allowed(approvals, bot.id, "command", "echo hi\nrm -rf ~")).toBe(false)
     }),
   )
 })
+
+const allowed = (approvals: ApprovalService["Service"], botId: BotId, tool: string, text: string) =>
+  approvals.isAllowed(botId, { tool, exact: text.trim(), prefix: null })
 
 const questions: Array<Question> = [
   {

@@ -131,8 +131,14 @@ it.layer(TestApp, { timeout: 120_000 })("Bot MCP tools for automations, notes an
       expect(run).toEqual({ notify: false, summary: "quiet day" })
       expect((yield* automations.load(a.id))!.scratch).toBe("last: 12")
       // `thread: "continue"` keeps the T3 thread for the next run.
-      const [saved] = yield* sql<{ t3ThreadId: string | null }>`SELECT t3_thread_id FROM automations WHERE id = ${a.id}`
-      expect(saved!.t3ThreadId).toBe(t3)
+      yield* w.fake.emit(w.bot.id, (turnId) => ({ _tag: "Completed", turnId, text: "" }))
+      yield* automations.runNow(w.owner.id, a.id, null)
+      yield* schedulerRound
+      yield* until(
+        () => w.fake.starts().length,
+        (n) => n === 2,
+      )
+      expect(w.fake.starts()[1]!.t3ThreadId).toBe(t3)
     }),
   )
 })

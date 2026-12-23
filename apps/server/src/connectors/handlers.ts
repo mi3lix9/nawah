@@ -1,8 +1,9 @@
-import { ConnectorRevoked, ConnectorRpcs, type ConnectorId } from "@nawah/contracts"
+import { ConnectorRevoked, ConnectorRpcs, type BotId, type ConnectorId } from "@nawah/contracts"
 import { Effect, Stream } from "effect"
 import { SqlClient } from "effect/sql"
 import { Bot } from "../bots/Bot.ts"
 import { dieCluster } from "../cluster.ts"
+import { cardFor } from "../mcp/cards.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { ConnectorRegistry, type ConnectorSession } from "./ConnectorRegistry.ts"
 import { ConnectorService } from "./ConnectorService.ts"
@@ -61,7 +62,14 @@ export const connectorHandlers = Effect.gen(function* () {
         const live = session
         if (!live || !(yield* registry.isCurrent(live))) return
         const botId = yield* botOfTurn(event.turnId, live.connectorId)
-        if (botId) yield* botClient(botId).TurnEvent({ event }).pipe(dieCluster, Effect.orDie)
+        if (!botId) return
+        const card =
+          event._tag === "ApprovalRequested" && event.nawahTool !== undefined
+            ? yield* cardFor(live.connectorId, botId as BotId, event.turnId, event.nawahTool)
+            : null
+        yield* botClient(botId)
+          .TurnEvent({ event, ...(card === "none" ? { noCard: true } : card === null ? {} : { action: card }) })
+          .pipe(dieCluster, Effect.orDie)
       }),
   })
 })

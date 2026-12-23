@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "name": "Cloud Spend",
+  "description": "Movers and recommendations — the console stays closed.",
+  "category": "operations",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/cloud-bill-note"
+  ],
+  "automations": [
+    {
+      "name": "Cloud Bill Note",
+      "prompt": "Use the cloud-bill-note skill for everything since your last run. If a source is missing, say so and stop.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          2
+        ],
+        "time": "09:00"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    },
+    {
+      "name": "Google Drive",
+      "why": "Reads the files and exports you name"
+    }
+  ],
+  "firstTask": "Pull this period's cloud invoice from mail or Drive, diff it against last period's note if one exists, and write a movers note with recommendations. Do not change the cloud account, budgets, or reservations, and do not pay."
+}

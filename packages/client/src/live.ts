@@ -10,7 +10,7 @@ import {
 import { applyFeedPost, applyFeedPrefs, applySaved, markChannelRead, removeChannel, upsertChannel } from "./channels.ts"
 import { applyStorySettings, removeStory, upsertStory } from "./stories.ts"
 import { refreshPinned } from "./pins.ts"
-import { type GroupView, groupOfConversation, type Store, upsertHomeRow, upsertMessage } from "./store.ts"
+import { type GroupView, groupOfConversation, type Store, upsertHomeRow, upsertMessage, withBotCopy } from "./store.ts"
 
 /** What the reducer needs to know about the screen. */
 export interface LiveContext {
@@ -451,14 +451,20 @@ export const applyLive = (store: Store, event: LiveEvent, ctx: LiveContext): Sto
         typing: { ...store.typing, [where]: { ...current, [event.memberId]: token } },
       }
     }
-    case "BotStatusChanged":
-      return {
+    case "BotStatusChanged": {
+      const { bot, status } = event
+      const next = {
         ...store,
-        botStatus: { ...store.botStatus, [event.status.botId]: event.status },
-        bots: store.bots.map((b) => (b.bot.id === event.status.botId ? { ...b, status: event.status } : b)),
+        botStatus: { ...store.botStatus, [status.botId]: status },
+        bots: store.bots.map((b) => (b.bot.id === status.botId ? { ...b, status } : b)),
       }
+      if (!bot) return next
+      // A Bot of mine made on another device joins my list.
+      const added = sameId(bot.ownerId, store.me?.person.id) && !store.bots.some((b) => b.bot.id === bot.id)
+      return withBotCopy(added ? { ...next, bots: [...next.bots, { bot, status }] } : next, bot)
+    }
     case "RunnerStatusChanged":
-      return { ...store, runnerStatus: { ...store.runnerStatus, [event.status.botId]: event.status } }
+      return store
     case "BotStep":
       return {
         ...store,

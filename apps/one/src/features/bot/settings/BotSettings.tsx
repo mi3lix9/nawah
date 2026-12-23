@@ -1,23 +1,25 @@
 // Bot settings, the whole of sheet `BotSettings` (SheetHost only frames it): a side list of sections beside the open
 // one; on a phone the list is the first screen and each section its own page. The pop-up has one size, so nothing
 // moves when the section changes or loads. Where it is lives in `ui.sheet`, so links and Back work the same way.
-import { memoryItems, openBotRequests } from "@nawah/client"
-import type { GuestAccess, Initiative } from "@nawah/contracts"
+import { memoryItems, notesOf, openBotRequests, placesOf } from "@nawah/client"
+import type { GroupId, GuestAccess, Initiative } from "@nawah/contracts"
 import { useWindowSize } from "one"
 import { useEffect, useRef } from "react"
 import { type BotSection, type BotTaskView, openSheet, type Sheet } from "../../../app/ui.ts"
 import { t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
 import { cn, Icon, IconButton, type IconName } from "../../../ui/index.ts"
-import { loadAutomations, loadNotes, useLoad } from "../../agents/data.ts"
+import { loadAutomations, loadGroupNotes, loadModels, loadNotes, useLoad } from "../../agents/data.ts"
 import { loadMePage } from "../../settings/data.ts"
 import { BotAvatar } from "../../shell/avatars.tsx"
 import { loadRequests } from "../access.tsx"
 import { Activity } from "./Activity.tsx"
 import { General } from "./General.tsx"
+import { Groups, loadBotPlaces, OnePlace } from "./Groups.tsx"
 import { Instructions } from "./Instructions.tsx"
 import { Memory } from "./Memory.tsx"
-import { focusRing } from "./parts.tsx"
+import { Move } from "./Move.tsx"
+import { focusRing, type PageProps } from "./parts.tsx"
 import { People } from "./People.tsx"
 import { Permissions } from "./Permissions.tsx"
 import { useSaveState } from "./save.ts"
@@ -49,6 +51,7 @@ const NAV: ReadonlyArray<readonly ["bot" | "work" | "control", ReadonlyArray<rea
     [
       ["people", "users"],
       ["permissions", "shieldCheck"],
+      ["groups", "globe"],
     ],
   ],
 ]
@@ -69,12 +72,16 @@ export const asBotSettings = (s: Sheet | null): BotSettingsSheet | null =>
         }
       : null
 
-/** One step back: a new task's editor to its starting points, those and a saved task to the tasks, a section to the
- *  list of sections (a phone's first screen). Null: there is nothing behind, so it closes. */
-export const backInBotSettings = (s: BotSettingsSheet, phone: boolean): BotSettingsSheet | null => {
+/** One step back: a new task's editor to its starting points, those and a saved task to the tasks, a move to General, a
+ *  Group's memory to that Group, a Group to all of them (`oneGroup`: a Bot of one Group has no such list), a section to
+ *  the list of sections (a phone's first screen). Null: there is nothing behind, so it closes. */
+export const backInBotSettings = (s: BotSettingsSheet, phone: boolean, oneGroup: boolean): BotSettingsSheet | null => {
   const at = { _tag: "BotSettings", botId: s.botId } as const
   if (s.task?._tag === "edit" && s.task.id === null) return { ...at, tab: "tasks", task: { _tag: "pick" } }
   if (s.task) return { ...at, tab: "tasks" }
+  if (s.move) return { ...at, tab: "general" }
+  if (s.memory && s.groupId) return { ...at, tab: "groups", groupId: s.groupId }
+  if (s.groupId && !oneGroup) return { ...at, tab: "groups" }
   return phone && s.tab ? at : null
 }
 
@@ -99,7 +106,12 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
   const { store } = useSessionState()
   const phone = useWindowSize().width < 768
   const bot = store.bots.find((b) => b.bot.id === s.botId)?.bot
-  const notes = useLoad(s.botId, loadNotes)
+  /** The one Group of a Bot made for it: its memory is the one there. */
+  const home = bot?.kind === "group" ? bot.homeGroupId : null
+  const notes = useLoad(bot ? (home ? `${s.botId} ${home}` : s.botId) : null, home ? loadGroupNotes : loadNotes)
+  const places = useLoad(s.botId, loadBotPlaces)
+  // What the model's provider can do decides the modes on offer.
+  useLoad(bot?.connectorId ?? null, loadModels)
   const automations = useLoad(s.botId, loadAutomations)
   useEffect(() => {
     // The Bot as it is now: another device may have changed it since this app started.
@@ -109,10 +121,13 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
   const lastGuest = useRef<GuestAccess>("contacts")
   const lastInitiative = useRef<Initiative | null>(null)
 
-  const tab: BotSection | null = s.tab ?? (phone ? null : "general")
+  // A Bot that is only for me is in no Group.
+  const asked = s.tab === "groups" && bot?.kind === "me" ? "general" : s.tab
+  const tab: BotSection | null = asked ?? (phone ? null : "general")
+  const groupId = s.groupId ?? (tab === "groups" ? home : null)
   // A page that replaced the one the focus was in takes it: on a phone every page, else a task's.
   const titleRef = useRef<HTMLHeadingElement | null>(null)
-  const place = `${phone ? (s.tab ?? "") : ""} ${taskKey(s.task)}`
+  const place = `${phone ? (s.tab ?? "") : ""} ${pageKey(s)}`
   const placeBefore = useRef(place)
   useEffect(() => {
     if (placeBefore.current !== place) titleRef.current?.focus?.({ preventScroll: true })
@@ -120,13 +135,16 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
   }, [place])
 
   if (!bot) return null
-  const back = backInBotSettings(s, phone)
+  const back = backInBotSettings(s, phone, home !== null)
   const go = (next: BotSection) => openSheet({ _tag: "BotSettings", botId: s.botId, tab: next })
   const counts: Partial<Record<BotSection, number>> = {
-    memory: memoryItems(store.agentNotes[bot.id] ?? "").length,
+    memory: memoryItems(notesOf(store, bot.id, home) ?? "").length,
     tasks: (store.automations[bot.id] ?? []).length,
+    groups: home ? 0 : (placesOf(store, bot.id) ?? []).length,
   }
   const waiting = openBotRequests(store).filter((r) => r.botId === bot.id).length
+
+  const word = (section: BotSection) => t(section === "groups" && home ? "bs.groupsOne" : `bs.${section}`)
 
   const side = (
     <nav
@@ -152,6 +170,7 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
           <h3 className="px-2 pt-2.5 pb-1 text-xs font-medium text-[var(--muted)]">{t(`bs.group.${group}`)}</h3>
           <ul className="flex flex-col">
             {items.map(([section, icon]) => {
+              if (section === "groups" && bot.kind === "me") return null
               const on = section === tab
               const count = counts[section] ?? 0
               return (
@@ -168,7 +187,7 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
                     onClick={() => go(section)}
                   >
                     <Icon name={icon} size={17} className={cn(on && "text-[var(--accent)]")} />
-                    <span className="min-w-0 flex-1">{t(`bs.${section}`)}</span>
+                    <span className="min-w-0 flex-1">{word(section)}</span>
                     {section === "people" && waiting > 0 ? (
                       <span
                         aria-label={t("bs.waiting", { count: waiting })}
@@ -196,11 +215,11 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
   const open = (section: BotSection) => {
     switch (section) {
       case "general":
-        return <General {...page} lastGuest={lastGuest} />
+        return s.move ? <Move {...page} done={() => go("general")} /> : <General {...page} lastGuest={lastGuest} />
       case "instructions":
         return <Instructions {...page} />
       case "memory":
-        return <Memory {...page} load={notes} />
+        return <Memory {...page} load={notes} groupId={home} />
       case "tasks":
         return s.task === undefined ? (
           <Tasks {...page} load={automations} lastInitiative={lastInitiative} />
@@ -224,7 +243,15 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
       case "people":
         return <People {...page} />
       case "permissions":
-        return <Permissions {...page} />
+        return <Permissions {...page} places={places} />
+      case "groups":
+        return groupId === null ? (
+          <Groups {...page} load={places} />
+        ) : s.memory ? (
+          <GroupMemory {...page} groupId={groupId as GroupId} />
+        ) : (
+          <OnePlace {...page} groupId={groupId} load={places} />
+        )
     }
   }
 
@@ -240,7 +267,7 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
           />
         ) : null}
         <h2 className={cn("min-w-0 flex-1 truncate text-base font-semibold", phone && !back && "ps-3")}>
-          {phone && tab ? t(`bs.${tab}`) : t("title.botSettings")}
+          {phone && tab ? word(tab) : t("title.botSettings")}
         </h2>
         <SaveState botId={bot.id} />
         <IconButton
@@ -254,7 +281,7 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
         {phone && tab ? null : side}
         {tab ? (
           // Keyed by page: each opens at its top, and one left behind saves what was typed.
-          <main key={`${tab} ${taskKey(s.task)}`} className="flex min-w-0 flex-1 flex-col">
+          <main key={`${tab} ${pageKey(s)}`} className="flex min-w-0 flex-1 flex-col">
             {!phone && back ? (
               <button
                 type="button"
@@ -265,7 +292,9 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
                 onClick={() => openSheet(back)}
               >
                 <Icon name="back" size={15} />
-                {t(back.task ? "bs.allKinds" : "bs.tasks")}
+                {s.memory && groupId
+                  ? (placesOf(store, bot.id)?.find((p) => p.groupId === groupId)?.groupName ?? word("groups"))
+                  : t(s.groupId ? "bs.allGroups" : s.move ? "bs.general" : back.task ? "bs.allKinds" : "bs.tasks")}
               </button>
             ) : null}
             {open(tab)}
@@ -275,6 +304,15 @@ export const BotSettings = ({ s }: { s: BotSettingsSheet }) => {
     </>
   )
 }
+
+/** One Group's memory, loaded when it opens (its page did already, unless a link led straight here). */
+const GroupMemory = ({ groupId, ...page }: PageProps & { groupId: GroupId }) => (
+  <Memory {...page} groupId={groupId} load={useLoad(`${page.bot.id} ${groupId}`, loadGroupNotes)} />
+)
+
+/** The page inside a section. */
+const pageKey = (s: BotSettingsSheet) =>
+  s.move ? "move" : s.groupId ? `${s.groupId}${s.memory ? " memory" : ""}` : taskKey(s.task)
 
 const taskKey = (task: BotTaskView | undefined) =>
   task === undefined ? "" : task._tag === "pick" ? "pick" : (task.id ?? `new-${task.preset}`)

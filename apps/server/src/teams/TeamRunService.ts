@@ -3,6 +3,7 @@ import {
   Invalid,
   NotFound,
   type BotId,
+  type ConnectorId,
   type ConversationId,
   type MessageId,
   type PersonId,
@@ -13,13 +14,16 @@ import {
   type TurnId,
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
-import { SqlClient } from "effect/sql"
+import { SqlClient, type SqlError, type Statement } from "effect/sql"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { dedupe, newId, now } from "../util.ts"
+import type { Origin } from "../bots/threads.ts"
+import { ConnectorRegistry } from "../connectors/ConnectorRegistry.ts"
 import { admit, minLevel, type StepRow, type TurnLevel } from "./limits.ts"
-import { rosterFor } from "./roster.ts"
+import { type Event, type LastTurn, type Reason, type RequestState, transition } from "./requestMachine.ts"
+import { rosterOfTurn } from "./roster.ts"
 
 /** A Bot's reply (or `bots_ask` message) that may hand work on: the message, and the turn that wrote it. */
 export interface HandoffInput {
@@ -34,6 +38,17 @@ export interface HandoffInput {
   readonly level: TurnLevel
   readonly askerId: PersonId
   readonly teamRunId: TeamRunId | null
+  /** Whose words the author's turn acts on: so does every step after it. */
+  readonly origin: Origin
+  /** The outside person the author's turn answers; null: members. */
+  readonly contactId: string | null
+}
+
+/** The turn that asks, and the request it works on itself. `pastLimit`: it is told when the run's steps are used up. */
+interface Asks {
+  readonly turnId: TurnId
+  readonly requestId: string | null
+  readonly pastLimit: boolean
 }
 
 /** One Bot to wake for a run: `Bot.Trigger` with `team`. */
@@ -43,13 +58,19 @@ export interface TeamWake {
   readonly messageId: MessageId
   readonly team: {
     readonly runId: TeamRunId
-    /** The step reserved for it; the Bot attaches its turn there (or gives it back). */
-    readonly step: number
+    /** The step reserved for it; the Bot attaches its turn there (or gives it back). null: it is told an answer. */
+    readonly step: number | null
     readonly askedBy: BotId
     /** The starter's level: the step runs at most at this. */
     readonly level: TurnLevel
     /** The starter: the turn's asker, for caps, approvals and who may stop it. */
     readonly askerId: PersonId
+    readonly origin: Origin
+    readonly contactId: string | null
+    /** The request between Bots this turn works on; null outside one. */
+    readonly requestId: string | null
+    /** The request whose outcome it is told; null: it is asked. */
+    readonly answers: string | null
   }
 }
 
@@ -66,6 +87,8 @@ interface RunRow {
   readonly rootMessageId: string
   readonly starterId: string
   readonly starterLevel: TurnLevel
+  readonly origin: Origin
+  readonly contactId: string | null
   readonly firstBotId: string
   readonly state: TeamRunState
   readonly limits: TeamLimits
@@ -75,6 +98,33 @@ interface RunRow {
   readonly startedAt: number
   readonly endedAt: number | null
 }
+
+interface RequestRow {
+  readonly id: string
+  readonly runId: string
+  readonly askerBotId: string
+  readonly botId: string
+  readonly parentId: string | null
+  readonly state: RequestState
+  readonly messageId: string
+  readonly answerMessageId: string | null
+}
+
+export interface RequestOutcome {
+  readonly state: RequestState
+  readonly reason: Reason | null
+  /** The Bot that was asked. */
+  readonly name: string
+}
+
+/**
+ * How long a Bot's computer may be away before whoever asked it is told. As long as `approvals_request` waits: a laptop
+ * that sleeps or changes networks is back by then, and the outside person may still be there to be told something. An
+ * Approval has no limit: its owner decides when they can.
+ */
+export const OFFLINE_LIMIT_MS = 10 * 60_000
+/** A step between two transactions is over by then. */
+const SETTLED_MS = 60_000
 
 const IN_FLIGHT = ["queued", "starting", "running", "awaiting-approval"]
 
@@ -89,10 +139,29 @@ export class TeamRunService extends Context.Service<
     handoff(input: HandoffInput): Effect.Effect<ReadonlyArray<TeamWake>>
     /** A woken Bot queued its turn for a reserved step (`turnId`), or didn't (null). false: the run is over, don't run it. */
     attach(runId: TeamRunId, step: number, turnId: TurnId | null): Effect.Effect<boolean>
-    /** A step's turn ended: the run is done when nothing of it is still going. */
-    turnEnded(runId: TeamRunId): Effect.Effect<void>
-    /** A person wrote in the Thread: its run ends. */
-    personSpoke(conversationId: ConversationId, rootMessageId: MessageId): Effect.Effect<void>
+    /**
+     * A turn ended, or won't come (`reason`: why, where its state doesn't say): its request may close, and the run is
+     * done when nothing of it is still going. Answers whom to wake.
+     */
+    turnEnded(turnId: TurnId, reason?: Reason): Effect.Effect<ReadonlyArray<TeamWake>>
+    /** A Bot didn't take the turn it was woken for. Answers whom to wake. */
+    refused(team: TeamWake["team"], reason: Reason): Effect.Effect<ReadonlyArray<TeamWake>>
+    /** In the transaction that queues the asker's turn: false when it was told already, or a person took over. */
+    told(requestId: string): Effect.Effect<boolean>
+    /** What became of a request, for the prompt of the turn that is told; null: gone. */
+    outcome(requestId: string): Effect.Effect<RequestOutcome | null>
+    /** The Bot is being deleted: whoever asked it is told, what it asked for is dropped. Answers whom to wake. */
+    botLeaves(botId: BotId): Effect.Effect<ReadonlyArray<TeamWake>>
+    /**
+     * Requests that no turn's end will close: the Bot's computer has been away for `OFFLINE_LIMIT_MS`, or the server
+     * went down in between. Answers whom to wake.
+     */
+    sweep: Effect.Effect<ReadonlyArray<TeamWake>>
+    /**
+     * A person wrote in the Thread: its run ends, and what Bots asked each other in it is dropped. `internal`: an
+     * outside person doesn't see it, so a run for them goes on.
+     */
+    personSpoke(conversationId: ConversationId, rootMessageId: MessageId, internal: boolean): Effect.Effect<void>
     /** The Thread's latest run, for a member of the conversation. */
     get(
       actor: PersonId,
@@ -120,9 +189,10 @@ export class TeamRunService extends Context.Service<
       const events = yield* LiveEvents
       const conversations = yield* ConversationService
       const messages = yield* MessageService
+      const registry = yield* ConnectorRegistry
 
       const RUN_COLUMNS = sql.unsafe(
-        "id, conversation_id, root_message_id, starter_id, starter_level, first_bot_id, state, limits, max_steps, pair_floor, pending, started_at, ended_at",
+        "id, conversation_id, root_message_id, starter_id, starter_level, origin, contact_id, first_bot_id, state, limits, max_steps, pair_floor, pending, started_at, ended_at",
       )
 
       const row = (runId: string) =>
@@ -180,16 +250,133 @@ export class TeamRunService extends Context.Service<
         return run
       })
 
+      /** What a Bot hands on goes no higher than its own turns in the run did: another person's Bot never gets the owner's. */
+      const levelOf = (r: RunRow, botIds: ReadonlyArray<string>) =>
+        sql<{ level: TurnLevel }>`
+          SELECT DISTINCT level FROM bot_turns WHERE team_run_id = ${r.id} AND ${sql.in("bot_id", botIds)}`.pipe(
+          Effect.map((own) => own.reduce((lowest, o) => minLevel(lowest, o.level), r.starterLevel)),
+        )
+
+      const wakeFor = (
+        r: RunRow,
+        level: TurnLevel,
+        w: Pick<TeamWake, "botId" | "messageId"> & Pick<TeamWake["team"], "step" | "askedBy" | "requestId" | "answers">,
+      ): TeamWake => ({
+        botId: w.botId,
+        conversationId: r.conversationId as ConversationId,
+        messageId: w.messageId,
+        team: {
+          runId: r.id as TeamRunId,
+          step: w.step,
+          askedBy: w.askedBy,
+          level,
+          askerId: r.starterId as PersonId,
+          origin: r.origin,
+          contactId: r.contactId,
+          requestId: w.requestId,
+          answers: w.answers,
+        },
+      })
+
+      // ---- requests between Bots, for an outside person (requestMachine.ts) --------------------------------
+
+      const requestRow = (requestId: string) =>
+        sql<RequestRow>`
+          SELECT id, run_id, asker_bot_id, bot_id, parent_id, state, message_id, answer_message_id
+          FROM team_requests WHERE id = ${requestId}`.pipe(Effect.map((rows) => rows[0] ?? null))
+
+      /** Wakes whoever made a closed request, for whatever it was working on itself. */
+      const tell = Effect.fnUntraced(function* (requestId: string) {
+        const q = yield* requestRow(requestId)
+        const r = q && (yield* row(q.runId))
+        if (!q || !r) return []
+        const level = yield* levelOf(r, [q.askerBotId, q.botId])
+        return [
+          wakeFor(r, level, {
+            botId: q.askerBotId as BotId,
+            messageId: (q.answerMessageId ?? q.messageId) as MessageId,
+            step: null,
+            askedBy: q.botId as BotId,
+            requestId: q.parentId,
+            answers: q.id,
+          }),
+        ]
+      })
+
+      /** One transition, with the row locked, so a request closes once. `event` reads its facts under the lock. */
+      const move = Effect.fnUntraced(function* (requestId: string, event: Effect.Effect<Event, SqlError.SqlError>) {
+        const next = yield* sql.withTransaction(
+          Effect.gen(function* () {
+            const [q] = yield* sql<{ state: RequestState }>`
+              SELECT state FROM team_requests WHERE id = ${requestId} FOR UPDATE`
+            const step = q ? transition(q.state, yield* event) : null
+            if (step === null) return null
+            const t = yield* now
+            yield* sql`
+              UPDATE team_requests SET state = ${step.state}, answer_message_id = ${step.answer}, reason = ${step.reason},
+                closed_at = ${t}, told_at = ${step.tell ? null : t} WHERE id = ${requestId}`
+            return step
+          }),
+        )
+        return next?.tell ? yield* tell(requestId) : []
+      })
+
+      /** Where the asked Bot's work on a request is. */
+      const workOn = (requestId: string, reason?: Reason) =>
+        Effect.gen(function* () {
+          const [w] = yield* sql<{ going: boolean }>`
+            SELECT EXISTS (SELECT 1 FROM bot_turns WHERE request_id = ${requestId} AND ended_at IS NULL)
+              OR EXISTS (SELECT 1 FROM team_requests WHERE parent_id = ${requestId} AND told_at IS NULL)
+              OR EXISTS (SELECT 1 FROM bot_turns t JOIN approvals a ON a.turn_id = t.id
+                         WHERE t.request_id = ${requestId} AND a.state = 'pending' AND a.wake_on_decide) AS going`
+          const [last] = yield* sql<LastTurn>`
+            SELECT t.state, CASE WHEN m.body <> '' THEN m.id END AS message_id,
+                   EXISTS (SELECT 1 FROM team_requests WHERE asked_in = t.id)
+                     OR EXISTS (SELECT 1 FROM approvals a WHERE a.turn_id = t.id AND a.wake_on_decide) AS asked
+            FROM bot_turns t LEFT JOIN messages m ON m.id = t.reply_message_id AND m.deleted_at IS NULL
+            WHERE t.request_id = ${requestId} AND t.ended_at IS NOT NULL ORDER BY t.id DESC LIMIT 1`
+          return { _tag: "Worked", going: w!.going, last: last ?? null, reason } satisfies Event
+        })
+
+      const check = (requestId: string, reason?: Reason) => move(requestId, workOn(requestId, reason))
+      const refuse = (requestId: string, reason: Reason) =>
+        move(requestId, Effect.succeed({ _tag: "Refused", reason } as const))
+
+      /** A person took over these runs. An outcome nobody was told yet is dropped too. */
+      const dropRequests = Effect.fnUntraced(function* (where: Statement.Fragment) {
+        const ids = yield* sql<{ id: string }>`SELECT id FROM team_requests WHERE told_at IS NULL AND ${where}`
+        for (const { id } of ids) yield* move(id, Effect.succeed({ _tag: "TakenOver" } as const))
+        yield* sql`UPDATE team_requests SET told_at = ${yield* now} WHERE told_at IS NULL AND ${where}`
+      })
+
+      /** Nobody is there to be told: what the Bot that asked was asked for itself can't be answered either. */
+      const giveUpTelling = Effect.fnUntraced(function* (requestId: string) {
+        if (!(yield* told(requestId))) return []
+        const q = yield* requestRow(requestId)
+        const wakes = q?.parentId ? yield* check(q.parentId) : []
+        if (q) yield* settle(q.runId)
+        return wakes
+      })
+
+      const told = (requestId: string) =>
+        Effect.gen(function* () {
+          const rows = yield* sql`
+            UPDATE team_requests SET told_at = ${yield* now}
+            WHERE id = ${requestId} AND told_at IS NULL AND state IN ('answered', 'failed') RETURNING id`
+          return rows.length > 0
+        }).pipe(Effect.orDie)
+
       /**
-       * Reserves steps for `targets` within the run's limits; at a limit the run waits for Continue with the rest
-       * pending, and a system message from the author says so. Runs inside the Thread's lock.
+       * Reserves steps for `targets` within the run's limits. For members, at a limit the run waits for Continue with the
+       * rest pending, and a system message from the author says so. For an outside person each target gets a request, and
+       * the rest are answered at once: nobody there could press Continue. Runs inside the Thread's lock.
        */
       const admitInto = Effect.fnUntraced(function* (
         r: RunRow,
-        author: BotId,
-        messageId: MessageId,
+        from: { readonly botId: BotId; readonly messageId: MessageId; readonly asks: Asks | null },
         targets: ReadonlyArray<string>,
       ) {
+        const { botId: author, messageId, asks } = from
         const steps = yield* stepRows(r.id)
         const { admitted, held, hit } = admit({
           author,
@@ -199,33 +386,39 @@ export class TeamRunService extends Context.Service<
           maxSteps: r.maxSteps,
           pairFloor: r.pairFloor,
         })
-        // What a Bot hands on goes no higher than its own turns in the run did: another person's Bot, asked by the
-        // owner's, has the owner's level nowhere.
-        const own = yield* sql<{ level: TurnLevel }>`
-          SELECT DISTINCT t.level FROM team_steps s JOIN bot_turns t ON t.id = s.turn_id
-          WHERE s.run_id = ${r.id} AND s.bot_id = ${author}`
-        const level = own.reduce((lowest, o) => minLevel(lowest, o.level), r.starterLevel)
+        const level = yield* levelOf(r, [author])
         const t = yield* now
-        const wakes: Array<TeamWake> = admitted.map((botId, i) => ({
-          botId: botId as BotId,
-          conversationId: r.conversationId as ConversationId,
-          messageId,
-          team: {
-            runId: r.id as TeamRunId,
-            step: steps.length + i,
-            askedBy: author,
-            level,
-            askerId: r.starterId as PersonId,
-          },
-        }))
-        for (const w of wakes)
+        const ask = Effect.fnUntraced(function* (botId: string) {
+          if (asks === null) return null
+          const id = newId("tq")
+          yield* sql`
+            INSERT INTO team_requests (id, run_id, asker_bot_id, bot_id, asked_in, parent_id, contact_id, message_id, state, asked_at)
+            VALUES (${id}, ${r.id}, ${author}, ${botId}, ${asks.turnId}, ${asks.requestId}, ${r.contactId}, ${messageId}, 'open', ${t})`
+          return id
+        })
+        const wakes: Array<TeamWake> = []
+        for (const [i, botId] of admitted.entries()) {
+          const step = steps.length + i
           yield* sql`INSERT INTO team_steps (run_id, position, bot_id, turn_id, asked_by, started_at)
-                     VALUES (${r.id}, ${w.team.step}, ${w.botId}, NULL, ${author}, ${t})`
-        if (hit !== null) {
+                     VALUES (${r.id}, ${step}, ${botId}, NULL, ${author}, ${t})`
+          wakes.push(
+            wakeFor(r, level, {
+              botId: botId as BotId,
+              messageId,
+              step,
+              askedBy: author,
+              requestId: yield* ask(botId),
+              answers: null,
+            }),
+          )
+        }
+        if (asks !== null) {
+          if (asks.pastLimit) for (const botId of held) wakes.push(...(yield* refuse((yield* ask(botId))!, "limit")))
+        } else if (hit !== null) {
           const pending = { messageId, authorBotId: author, botIds: held }
           yield* sql`UPDATE team_runs SET state = 'limit', pending = ${JSON.stringify(pending)}::jsonb WHERE id = ${r.id}`
         }
-        return { wakes, hit }
+        return { wakes, hit: asks === null ? hit : null }
       })
 
       /** Serializes runs of one Thread (a new run, a handoff, a person's message) for the transaction. */
@@ -246,11 +439,46 @@ export class TeamRunService extends Context.Service<
           })
           .pipe(Effect.ignoreCause)
 
+      /** The turn that asks for an outside person, and which of `targets` it may ask with this message; null: members. */
+      const asksOf = Effect.fnUntraced(function* (
+        input: HandoffInput,
+        targets: ReadonlyArray<string>,
+        isReply: boolean,
+      ) {
+        if (input.contactId === null) return { asks: null, targets }
+        const [turn] = yield* sql<{
+          requestId: string | null
+          state: RequestState | null
+          askerBotId: string | null
+          toldReason: Reason | null
+          asked: ReadonlyArray<string>
+        }>`
+          SELECT t.request_id, q.state, q.asker_bot_id, a.reason AS told_reason,
+                 ARRAY(SELECT bot_id FROM team_requests WHERE asked_in = t.id) AS asked
+          FROM bot_turns t LEFT JOIN team_requests q ON q.id = t.request_id LEFT JOIN team_requests a ON a.id = t.answers
+          WHERE t.id = ${input.turnId}`
+        // A person took over, or whoever asked was told already.
+        if (!turn || (turn.requestId !== null && turn.state !== "open")) return { asks: null, targets: [] }
+        const asks: Asks = {
+          turnId: input.turnId,
+          requestId: turn.requestId,
+          // Told once that the steps are used up; `bots_ask` says so itself.
+          pastLimit: isReply && turn.toldReason !== "limit",
+        }
+        return {
+          asks,
+          targets: targets.filter(
+            // One request for a Bot and turn; naming whoever asked in the reply is answering them.
+            (id) => !turn.asked.includes(id) && !(isReply && id === turn.askerBotId),
+          ),
+        }
+      })
+
       const handoff = Effect.fn("TeamRunService.handoff")(function* (input: HandoffInput) {
         if (input.threadRootId === null) return []
         const rootId = input.threadRootId
-        const [msg] = yield* sql<{ mentions: ReadonlyArray<{ memberId: string; start: number }> }>`
-          SELECT mentions FROM messages WHERE id = ${input.messageId} AND deleted_at IS NULL`
+        const [msg] = yield* sql<{ mentions: ReadonlyArray<{ memberId: string; start: number }>; kind: string }>`
+          SELECT mentions, kind FROM messages WHERE id = ${input.messageId} AND deleted_at IS NULL`
         const mentioned = dedupe(
           [...(msg?.mentions ?? [])]
             .sort((a, b) => a.start - b.start)
@@ -260,11 +488,13 @@ export class TeamRunService extends Context.Service<
         if (mentioned.length === 0) return []
         // Members of the conversation whose askAccess lets the author ask them (the author's roster).
         const askable = new Set(
-          (yield* rosterFor(input.authorBotId, input.conversationId).pipe(
-            Effect.provideService(SqlClient.SqlClient, sql),
-          )).map((e) => e.botId),
+          (yield* rosterOfTurn(input.turnId).pipe(Effect.provideService(SqlClient.SqlClient, sql))).map((e) => e.botId),
         )
-        const targets = mentioned.filter((id) => askable.has(id as BotId))
+        const { asks, targets } = yield* asksOf(
+          input,
+          mentioned.filter((id) => askable.has(id as BotId)),
+          msg!.kind === "bot-reply",
+        )
         if (targets.length === 0) return []
 
         const outcome = yield* sql.withTransaction(
@@ -275,12 +505,14 @@ export class TeamRunService extends Context.Service<
             if (r && (r.state === "stopped" || r.state === "limit")) return null
             if (r && r.state === "done") r = null
             if (!r) {
-              // Two Bots answering the same person's message join one run, never one above this turn's level.
+              // Two Bots answering the same person's message join one run, never one above this turn's level or with other
+              // words in it.
               const [open] = yield* sql<RunRow>`
                 SELECT ${RUN_COLUMNS} FROM team_runs
                 WHERE conversation_id = ${input.conversationId} AND root_message_id = ${rootId} AND state = 'running'
-                  AND starter_id = ${input.askerId}
-                  AND (${input.level} = 'owner' OR starter_level IN (${input.level}, 'user'))
+                  AND starter_id = ${input.askerId} AND origin = ${input.origin}
+                  AND contact_id IS NOT DISTINCT FROM ${input.contactId}
+                  AND (starter_level = ${input.level} OR starter_level = 'user')
                 ORDER BY started_at DESC LIMIT 1`
               r = open ?? null
             }
@@ -291,9 +523,9 @@ export class TeamRunService extends Context.Service<
               if (!author) return null
               const id = newId("tr")
               const [created] = yield* sql<RunRow>`
-                INSERT INTO team_runs (id, conversation_id, root_message_id, starter_id, starter_level, first_bot_id, state,
+                INSERT INTO team_runs (id, conversation_id, root_message_id, starter_id, starter_level, origin, contact_id, first_bot_id, state,
                                        limits, max_steps, started_at)
-                VALUES (${id}, ${input.conversationId}, ${rootId}, ${input.askerId}, ${input.level}, ${input.authorBotId},
+                VALUES (${id}, ${input.conversationId}, ${rootId}, ${input.askerId}, ${input.level}, ${input.origin}, ${input.contactId}, ${input.authorBotId},
                         'running', ${JSON.stringify(author.teamLimits)}::jsonb, ${author.teamLimits.steps}, ${t})
                 RETURNING ${RUN_COLUMNS}`
               r = created!
@@ -307,7 +539,7 @@ export class TeamRunService extends Context.Service<
                          VALUES (${r.id}, ${n}, ${input.authorBotId}, ${input.turnId}, NULL, ${t})`
               yield* sql`UPDATE bot_turns SET team_run_id = ${r.id} WHERE id = ${input.turnId} AND team_run_id IS NULL`
             }
-            const result = yield* admitInto(r, input.authorBotId, input.messageId, targets)
+            const result = yield* admitInto(r, { botId: input.authorBotId, messageId: input.messageId, asks }, targets)
             return { r, ...result }
           }),
         )
@@ -324,7 +556,10 @@ export class TeamRunService extends Context.Service<
           UPDATE team_runs r SET state = 'done', ended_at = ${t}
           WHERE r.id = ${runId} AND r.state = 'running'
             AND NOT EXISTS (SELECT 1 FROM team_steps s WHERE s.run_id = r.id AND s.turn_id IS NULL)
-            AND NOT EXISTS (SELECT 1 FROM bot_turns bt WHERE bt.team_run_id = r.id AND bt.state IN ${sql.in(IN_FLIGHT)})
+            AND NOT EXISTS (SELECT 1 FROM bot_turns bt WHERE bt.team_run_id = r.id
+                              -- Its state moves on before what it hands on is decided.
+                              AND (bt.state IN ${sql.in(IN_FLIGHT)} OR bt.ended_at IS NULL))
+            AND NOT EXISTS (SELECT 1 FROM team_requests q WHERE q.run_id = r.id AND q.told_at IS NULL)
           RETURNING id`
         if (ended.length > 0) yield* announce(runId)
         return ended.length > 0
@@ -351,23 +586,80 @@ export class TeamRunService extends Context.Service<
         return true
       }, Effect.orDie)
 
-      const turnEnded = Effect.fn("TeamRunService.turnEnded")(function* (runId: TeamRunId) {
-        yield* settle(runId)
+      const turnEnded = Effect.fn("TeamRunService.turnEnded")(function* (turnId: TurnId, reason?: Reason) {
+        const [turn] = yield* sql<{ teamRunId: string | null; requestId: string | null }>`
+          SELECT team_run_id, request_id FROM bot_turns WHERE id = ${turnId}`
+        const wakes = turn?.requestId ? yield* check(turn.requestId, reason) : []
+        if (turn?.teamRunId) yield* settle(turn.teamRunId)
+        return wakes
       }, Effect.orDie)
+
+      const refused = Effect.fn("TeamRunService.refused")(function* (team: TeamWake["team"], reason: Reason) {
+        if (team.answers !== null) return yield* giveUpTelling(team.answers)
+        const wakes = team.requestId === null ? [] : yield* refuse(team.requestId, reason)
+        if (team.step !== null) yield* attach(team.runId, team.step, null)
+        return wakes
+      }, Effect.orDie)
+
+      const outcome = Effect.fn("TeamRunService.outcome")(function* (requestId: string) {
+        const [found] = yield* sql<RequestOutcome>`
+          SELECT q.state, q.reason, COALESCE(a.display_name, 'The Bot you asked') AS name
+          FROM team_requests q LEFT JOIN accounts a ON a.id = q.bot_id WHERE q.id = ${requestId}`
+        return found ?? null
+      }, Effect.orDie)
+
+      const botLeaves = Effect.fn("TeamRunService.botLeaves")(function* (botId: BotId) {
+        yield* dropRequests(sql`asker_bot_id = ${botId}`)
+        const asked = yield* sql<{
+          id: string
+        }>`SELECT id FROM team_requests WHERE bot_id = ${botId} AND state = 'open'`
+        const wakes: Array<TeamWake> = []
+        for (const { id } of asked) wakes.push(...(yield* refuse(id, "unavailable")))
+        return wakes
+      }, Effect.orDie)
+
+      const sweep = Effect.gen(function* () {
+        const t = yield* now
+        const [away, settled] = [t - OFFLINE_LIMIT_MS, t - SETTLED_MS]
+        const stale = yield* sql<{ id: string; connectorId: string | null; busy: boolean }>`
+          SELECT q.id, b.connector_id, EXISTS (SELECT 1 FROM bot_turns WHERE request_id = q.id AND ended_at IS NULL) AS busy
+          FROM team_requests q LEFT JOIN bots b ON b.id = q.bot_id
+          WHERE q.state = 'open' AND q.asked_at < ${away}
+            -- It waits for others, not for its own computer.
+            AND NOT EXISTS (SELECT 1 FROM team_requests c WHERE c.parent_id = q.id AND c.told_at IS NULL)
+            AND NOT EXISTS (
+              SELECT 1 FROM bot_turns x LEFT JOIN approvals a ON a.turn_id = x.id AND a.wake_on_decide
+              WHERE x.request_id = q.id AND (a.state = 'pending' OR a.decided_at > ${settled} OR x.ended_at > ${settled}
+                OR (x.ended_at IS NULL AND x.started_at > ${away})))
+          LIMIT 100`
+        const wakes: Array<TeamWake> = []
+        for (const q of stale) {
+          const online = q.connectorId !== null && (yield* registry.isOnline(q.connectorId as ConnectorId))
+          wakes.push(...(yield* q.busy && !online ? refuse(q.id, "offline") : check(q.id)))
+        }
+        const untold = yield* sql<{ id: string }>`
+          SELECT id FROM team_requests WHERE state IN ('answered', 'failed') AND told_at IS NULL AND closed_at < ${settled}
+          LIMIT 100`
+        for (const { id } of untold) wakes.push(...(yield* tell(id)))
+        return wakes
+      }).pipe(Effect.orDie, Effect.withSpan("TeamRunService.sweep"))
 
       const personSpoke = Effect.fn("TeamRunService.personSpoke")(function* (
         conversationId: ConversationId,
         rootMessageId: MessageId,
+        internal: boolean,
       ) {
         const t = yield* now
         const ended = yield* sql.withTransaction(
           Effect.gen(function* () {
             yield* lockThread(rootMessageId)
-            return yield* sql<{ id: string }>`
+            const over = yield* sql<{ id: string }>`
               UPDATE team_runs SET state = 'done', ended_at = ${t}, pending = NULL
               WHERE conversation_id = ${conversationId} AND root_message_id = ${rootMessageId}
-                AND state IN ('running', 'limit')
+                AND state IN ('running', 'limit') AND (contact_id IS NULL OR NOT ${internal})
               RETURNING id`
+            for (const r of over) yield* dropRequests(sql`run_id = ${r.id}`)
+            return over
           }),
         )
         for (const r of ended) yield* announce(r.id)
@@ -412,6 +704,7 @@ export class TeamRunService extends Context.Service<
         yield* sql`
           UPDATE team_runs SET state = 'stopped', ended_at = ${t}, pending = NULL
           WHERE id = ${runId} AND state IN ('running', 'limit')`.pipe(Effect.orDie)
+        yield* dropRequests(sql`run_id = ${runId}`).pipe(Effect.orDie)
         // Reserved steps no Bot has taken yet are gone: nothing will run them.
         yield* sql`DELETE FROM team_steps WHERE run_id = ${runId} AND turn_id IS NULL`.pipe(Effect.orDie)
         const turns = yield* sql<{ botId: string; turnId: string; ownerId: string }>`
@@ -447,8 +740,11 @@ export class TeamRunService extends Context.Service<
               if (!r.pending) return { r: next!, wakes: [] as ReadonlyArray<TeamWake>, hit: null }
               const result = yield* admitInto(
                 next!,
-                r.pending.authorBotId as BotId,
-                r.pending.messageId as MessageId,
+                {
+                  botId: r.pending.authorBotId as BotId,
+                  messageId: r.pending.messageId as MessageId,
+                  asks: null,
+                },
                 r.pending.botIds,
               )
               return { r: next!, ...result }
@@ -471,7 +767,21 @@ export class TeamRunService extends Context.Service<
         return yield* Effect.forEach(rows, view)
       })
 
-      return TeamRunService.of({ handoff, attach, turnEnded, personSpoke, get, stop, ofBot, continue: continue_ })
+      return TeamRunService.of({
+        handoff,
+        attach,
+        turnEnded,
+        refused,
+        told,
+        outcome,
+        botLeaves,
+        sweep,
+        personSpoke,
+        get,
+        stop,
+        ofBot,
+        continue: continue_,
+      })
     }),
   )
 }

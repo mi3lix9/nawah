@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "name": "Newsletter Desk",
+  "description": "The issue is written. The send button stays with the owner.",
+  "category": "marketing",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/draft-newsletter"
+  ],
+  "automations": [
+    {
+      "name": "Draft Newsletter",
+      "prompt": "Use the draft-newsletter skill for everything since your last run. If a source is missing, say so and stop.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          4
+        ],
+        "time": "10:00"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    },
+    {
+      "name": "Google Docs",
+      "why": "Reads and drafts the documents you name"
+    }
+  ],
+  "firstTask": "Draft this week's newsletter from the saved links and notes I already collected. Cite every item. Keep it in house voice. Leave the issue unsent. Do not publish the Doc or mail anyone."
+}

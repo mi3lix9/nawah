@@ -1,6 +1,9 @@
 import { describe, expect, it } from "@effect/vitest"
 import type { CommandResult, ConnectorCommand, TurnEvent } from "@nawah/contracts"
 import { Duration, Effect, Exit, Scope } from "effect"
+import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { makeRunner, type NawahSink, type Turns } from "../src/runner.ts"
 import { T3Client } from "../src/t3/T3Client.ts"
 import { FakeT3State, freePort, launch, PROJECT, T3_TOKEN, t3Server } from "./fakes.ts"
@@ -90,6 +93,27 @@ describe("runner", () => {
       }),
     )
 
+  it.live("ListProjects gives each project once, and no Bot's own folder", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const t3 = new FakeT3State()
+        const port = freePort()
+        const t3Scope = yield* launch(t3Server(t3, port))
+        yield* Effect.addFinalizer(() => Scope.close(t3Scope, Exit.void))
+        const runner = yield* makeRunner(new Map(), undefined, "/home/ann/.nawah/bots").pipe(
+          Effect.provide(T3Client.layer({ url: `http://127.0.0.1:${port}`, token: T3_TOKEN })),
+        )
+        const near = { id: "p-near", title: "Near", workspaceRoot: "/home/ann/.nawah/bots-site" }
+        t3.extraProjects.push(near, { id: "p-bot", title: "helper", workspaceRoot: "/home/ann/.nawah/bots/helper" })
+        // T3 sends the folders without a git remote a second time.
+        t3.resent.push(near)
+        const s = session()
+        yield* runner.handle({ _tag: "ListProjects", commandId: "c1" } as unknown as ConnectorCommand, s.sink)
+        expect(s.results[0]?.projects?.map((p) => p.id)).toEqual([PROJECT.id, "p-near"])
+      }),
+    ),
+  )
+
   it.live("Answer dispatches runtime-request.respond with the answers and no decision", () =>
     withRunner((t3, runner) =>
       Effect.gen(function* () {
@@ -165,6 +189,35 @@ describe("runner", () => {
         t3.folderSkills = null
         yield* runner.handle({ ...ask, commandId: "k2" } as unknown as ConnectorCommand, s.sink)
         expect(s.results[1]).toMatchObject({ ok: true, skills: [{ name: "machine-skill" }] })
+      }),
+    ),
+  )
+
+  it.live("ReadSkill reads only a skill the Bot's own list has", () =>
+    withRunner((t3, runner) =>
+      Effect.gen(function* () {
+        const dir = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "nawah-read-")))
+        yield* Effect.promise(() => writeFile(join(dir, "SKILL.md"), "# Review"))
+        t3.folderSkills = {
+          [PROJECT.workspaceRoot]: [
+            { name: "review", path: join(dir, "SKILL.md") },
+            { name: "off", enabled: false, path: join(dir, "SKILL.md") },
+            { name: "nowhere" },
+          ],
+        }
+        const s = session()
+        const ask = { _tag: "ReadSkill", projectId: PROJECT.id, botHandle: "atlas", model: null }
+        for (const name of ["review", "off", "nowhere", `../../${dir}`])
+          yield* runner.handle({ ...ask, commandId: name, name } as unknown as ConnectorCommand, s.sink)
+        yield* runner.handle({ ...ask, _tag: "ListSkills", commandId: "list" } as unknown as ConnectorCommand, s.sink)
+        yield* Effect.promise(() => rm(dir, { recursive: true }))
+        expect(s.results.map((r) => r.ok)).toEqual([true, false, false, false, true])
+        expect(s.results[0]!.skillFiles).toEqual({ files: [{ path: "SKILL.md", text: "# Review" }], leftOut: [] })
+        expect(s.results[4]!.skills!.map((k) => [k.name, k.place])).toEqual([
+          ["machine-skill", null],
+          ["nowhere", null],
+          ["review", "computer"],
+        ])
       }),
     ),
   )

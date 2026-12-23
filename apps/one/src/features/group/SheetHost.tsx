@@ -9,7 +9,10 @@ import { asBotSettings, backInBotSettings, BotSettings } from "../bot/settings/B
 import { TaskEditor } from "../bot/settings/TaskEditor.tsx"
 import { HtmlPageSheet } from "../bot/message/HtmlPageSheet.tsx"
 import { DeleteMessagesSheet, ForwardSheet } from "../conversation/select/ForwardSheet.tsx"
+import { backInNewBot, NewBot } from "../new/NewBot.tsx"
 import { NewDialog } from "../new/NewDialog.tsx"
+import { backInShare, ShareTemplate } from "../new/Share.tsx"
+import { TemplateUpdateSheet } from "../bot/TemplateUpdate.tsx"
 import { ProfileSheet } from "../profile/ProfileSheet.tsx"
 import { ChangePasswordSheet } from "../settings/ChangePasswordSheet.tsx"
 import { StatusSheet } from "../status/StatusSheet.tsx"
@@ -123,6 +126,12 @@ const titleOf = (s: SheetT, roomName: string, store: Store) => {
       return t("members.remove")
     case "BotSettings":
       return t("title.botSettings")
+    case "NewBot":
+      return t("newBot.title")
+    case "ShareBotTemplate":
+      return t("share.back")
+    case "TemplateUpdate":
+      return t("upd.title")
     case "EditAutomation":
       return s.automationId === null ? t("bs.newTask") : t("bs.editTask")
     case "EditConnection":
@@ -245,7 +254,7 @@ const Header = ({ title, full, back }: { title: string; full: boolean; back: (()
           type="button"
           aria-label={t("common.close")}
           className={cn(
-            "inline-flex h-9 w-9 items-center justify-center rounded-md text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)] max-md:order-first",
+            "inline-flex h-9 w-9 items-center justify-center rounded-md text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)] max-md:order-first max-md:h-11 max-md:w-11",
             back && "max-md:hidden",
           )}
           onClick={close}
@@ -253,7 +262,12 @@ const Header = ({ title, full, back }: { title: string; full: boolean; back: (()
           {phone ? <Icon name="back" size={22} /> : <Icon name="close" size={20} />}
         </button>
       ) : (
-        <IconButton label={t("common.close")} icon="close" onClick={close} />
+        <IconButton
+          label={t("common.close")}
+          icon="close"
+          className="max-md:-me-2 max-md:h-11 max-md:w-11"
+          onClick={close}
+        />
       )}
     </header>
   )
@@ -297,9 +311,32 @@ export const SheetHost = () => {
   // Bot settings draw their own header and body, and Back (Android's too) goes through their pages before it closes.
   const bot = asBotSettings(s)
   const phone = useWindowSize().width < 768
-  const cancel = () => openSheet(bot && phone ? backInBotSettings(bot, phone) : null)
+  // The Bot template windows do too.
+  const own =
+    s?._tag === "NewBot" ? (
+      <NewBot s={s} />
+    ) : s?._tag === "ShareBotTemplate" ? (
+      <ShareTemplate s={s} />
+    ) : s?._tag === "TemplateUpdate" ? (
+      <TemplateUpdateSheet botId={s.botId} />
+    ) : null
+  const oneGroup = bot !== null && store.bots.find((b) => b.bot.id === bot.botId)?.bot.kind === "group"
+  // On a wide screen Esc and a click outside close it; Android's Back is one page there too.
+  const cancel = () =>
+    openSheet(
+      !phone && process.env.ONE_PLATFORM !== "android"
+        ? null
+        : bot
+          ? backInBotSettings(bot, phone, oneGroup)
+          : s?._tag === "NewBot"
+            ? backInNewBot(s)
+            : s?._tag === "ShareBotTemplate"
+              ? backInShare(s)
+              : null,
+    )
   const full =
     bot !== null ||
+    own !== null ||
     s?._tag === "EditAutomation" ||
     s?._tag === "GroupSettings" ||
     s?._tag === "HtmlPage" ||
@@ -354,7 +391,7 @@ export const SheetHost = () => {
           (s?._tag === "EditConnection" || s?._tag === "ApplyTemplate") &&
             "md:max-h-[calc(100dvh-48px)] md:max-w-[560px]",
           // One size, whatever the section holds or loads.
-          (bot || s?._tag === "EditAutomation") &&
+          (bot || own || s?._tag === "EditAutomation") &&
             "flex flex-col overflow-hidden md:h-[min(680px,calc(100dvh-48px))] md:max-h-none md:w-[min(760px,calc(100vw-48px))]",
           s?._tag === "GroupSettings" && "md:h-[min(720px,85vh)] md:w-[min(720px,calc(100vw-48px))]",
           s?._tag === "HtmlPage" &&
@@ -363,6 +400,8 @@ export const SheetHost = () => {
       >
         {bot ? (
           <BotSettings key={bot.botId} s={bot} />
+        ) : own ? (
+          own
         ) : s ? (
           <>
             <Header title={titleOf(s, roomName, store)} full={full} back={backOf(s)} />

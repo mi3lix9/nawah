@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "name": "New Hire Ramp",
+  "description": "A week-one plan a manager can edit — invites stay in draft.",
+  "category": "operations",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/ramp-new-hire"
+  ],
+  "connect": [
+    {
+      "name": "Google Calendar",
+      "why": "Reads the meetings and times it works around"
+    },
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    }
+  ],
+  "firstTask": "Draft a first-week ramp plan for the named hire I give you: sessions, owners, and calendar holds as drafts. Check free/busy before proposing times. Do not send invites, do not message anyone, and do not create accounts."
+}

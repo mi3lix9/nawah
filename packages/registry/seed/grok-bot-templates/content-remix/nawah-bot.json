@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "Content Remix",
+  "description": "One draft in. A set of variants out. Nothing ships.",
+  "category": "marketing",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/remix-content"
+  ],
+  "connect": [
+    {
+      "name": "Notion",
+      "why": "Reads the pages you name and writes drafts"
+    }
+  ],
+  "firstTask": "Remix this source draft into social and email variants. Keep every claim traceable to the source. Label each DRAFT. Do not publish, schedule, or send anything."
+}

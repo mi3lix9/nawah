@@ -1,9 +1,19 @@
-import { Context, Duration, Effect, Layer, Schema, Stream } from "effect"
+import { Context, Duration, Effect, Layer, Schedule, Schema, Stream } from "effect"
 import { RpcClient, RpcSerialization } from "effect/rpc"
 import * as Socket from "effect/socket/Socket"
-import type { Answers, BotSkill, ModelSelection, RuntimeMode, T3Model, T3Project, TurnEvent } from "@nawah/contracts"
+import {
+  RUNTIME_MODES,
+  supportedMode,
+  type Answers,
+  type ModelSelection,
+  type RuntimeMode,
+  type T3Model,
+  type T3Project,
+  type TurnEvent,
+} from "@nawah/contracts"
 import { backoff } from "../backoff.ts"
-import { makeTurnMapper, type TurnMapper } from "./mapEvents.ts"
+import type { ListedSkill } from "../skills.ts"
+import { makeTurnMapper, openRequestsOf, type TurnMapper } from "./mapEvents.ts"
 import {
   T3_METHODS,
   T3_PROTOCOL_VERSION,
@@ -40,24 +50,19 @@ const describe = (e: unknown): string => {
 }
 const toT3Error = (e: unknown) => (e instanceof T3Error ? e : new T3Error({ message: describe(e) }))
 
-const ALL_MODES: ReadonlyArray<RuntimeMode> = ["approval-required", "auto-accept-edits", "auto", "full-access"]
-
 /**
- * The owner's fallback: "auto" runs as "full-access" on a provider that lists modes without "auto". No list means every
- * mode. Under a server cap (`max` below "full-access") it runs in the next stricter mode the provider has.
+ * T3 refuses a thread's new mode while its last turn still runs, which is common for a moment after a stop: tried again
+ * this often. The server waits 60 seconds for the start.
  */
-export const effectiveRuntimeMode = (
-  mode: RuntimeMode,
-  providerModes: ReadonlyArray<RuntimeMode> | undefined,
-  max: RuntimeMode = "full-access",
-): RuntimeMode =>
-  mode === "auto" && providerModes !== undefined && providerModes.length > 0 && !providerModes.includes("auto")
-    ? max === "full-access"
-      ? "full-access"
-      : providerModes.includes("auto-accept-edits")
-        ? "auto-accept-edits"
-        : "approval-required"
-    : mode
+const MODE_RETRY = { schedule: Schedule.spaced("2 seconds"), times: 5 }
+const MODE_REFUSED =
+  "T3 couldn't change this thread's permission mode; its last turn may still be running. Ask again in a moment, or stop that turn in T3 Code"
+
+/** What a turn asks for: a mode, and the limit nothing that stands in for it may pass. */
+export interface TurnRuntime {
+  readonly mode: RuntimeMode
+  readonly limit?: RuntimeMode | undefined
+}
 
 /** A provider's skills for `cwd` (its snapshot, else the machine's) that a person may call, once each, by name. */
 export const skillsOf = (
@@ -70,12 +75,16 @@ export const skillsOf = (
       }
     | undefined,
   cwd: string,
-): ReadonlyArray<BotSkill> => {
+): ReadonlyArray<ListedSkill> => {
   const all = provider?.workspaceSnapshots?.find((s) => s.cwd === cwd)?.skills ?? provider?.skills ?? []
-  const byName = new Map<string, BotSkill>()
+  const byName = new Map<string, ListedSkill>()
   for (const s of all)
     if (s.enabled !== false && s.userInvocable !== false && !byName.has(s.name))
-      byName.set(s.name, { name: s.name, description: s.shortDescription ?? s.description ?? null })
+      byName.set(s.name, {
+        name: s.name,
+        description: s.shortDescription ?? s.description ?? null,
+        path: s.path ?? null,
+      })
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 200)
 }
 
@@ -89,11 +98,9 @@ export class T3Client extends Context.Service<
     readonly createThread: (
       projectId: string,
       label: string,
-      runtimeMode: RuntimeMode,
+      runtime: TurnRuntime,
       /** null: the project's default model. */
       model: ModelSelection | null,
-      /** The Nawah server's cap, when it has one. */
-      max?: RuntimeMode,
     ) => Effect.Effect<string, T3Error>
     /**
      * The project of a folder: the one T3 already has at that path, else a new one (T3 creates the folder when it's
@@ -109,13 +116,12 @@ export class T3Client extends Context.Service<
     readonly listSkills: (
       where: { readonly projectId: string } | { readonly folder: string },
       model: ModelSelection | null,
-    ) => Effect.Effect<ReadonlyArray<BotSkill>, T3Error>
-    /** Puts an existing thread on the Bot's model (when set) and in its mode (with the "auto" fallback), changing only what differs. */
+    ) => Effect.Effect<{ readonly cwd: string; readonly skills: ReadonlyArray<ListedSkill> }, T3Error>
+    /** Puts an existing thread on the Bot's model (when set) and in its mode (or what stands in for it), changing only what differs. */
     readonly setRuntimeMode: (
       threadId: string,
-      runtimeMode: RuntimeMode,
+      runtime: TurnRuntime,
       model: ModelSelection | null,
-      max?: RuntimeMode,
     ) => Effect.Effect<void, T3Error>
     /** Returns the id of the message it dispatched; pass it to `followThread`. */
     readonly sendMessage: (threadId: string, text: string, titleSeed?: string) => Effect.Effect<string, T3Error>
@@ -143,8 +149,17 @@ export class T3Client extends Context.Service<
     /** Answers a user_input_request. */
     readonly answer: (threadId: string, requestId: string, answers: Answers) => Effect.Effect<void, T3Error>
     readonly stop: (threadId: string) => Effect.Effect<void, T3Error>
-    /** Adds or replaces one MCP server every agent in this T3 gets (T3 settings; the session needs `providers:manage`). */
-    readonly setMcpServer: (name: string, server: T3McpServer) => Effect.Effect<void, T3Error>
+    /**
+     * The requests that the run answering `messageId` waits on now. Fails when T3 doesn't have that run.
+     */
+    readonly openRequests: (threadId: string, messageId: string) => Effect.Effect<ReadonlyArray<string>, T3Error>
+    /** The MCP servers in T3's settings, by name, each as T3 has it. */
+    readonly mcpServers: Effect.Effect<Readonly<Record<string, unknown>>, T3Error>
+    /**
+     * Adds, replaces or (null) removes MCP servers every agent in this T3 gets (T3 settings; the session needs
+     * `providers:manage`).
+     */
+    readonly setMcpServers: (servers: Readonly<Record<string, T3McpServer | null>>) => Effect.Effect<void, T3Error>
     /** Not used by commands; lets the opt-in e2e tidy up the threads it made. */
     readonly archive: (threadId: string) => Effect.Effect<void, T3Error>
   }
@@ -198,31 +213,27 @@ const make = (config: T3Config): T3Client["Service"] => {
       orElse: () => Effect.fail(new T3Error({ message: "T3 did not answer the project list in time." })),
     }),
     Effect.map((items) => {
-      const projects: Array<T3ProjectShell> = []
-      const threads: Array<T3ThreadShell> = []
+      // By id: T3 sends the projects whose folder has no git remote again, in a second snapshot with those alone.
+      const projects = new Map<string, T3ProjectShell>()
+      const threads = new Map<string, T3ThreadShell>()
       for (const item of items) {
         if (item.kind === "snapshot" && "snapshot" in item) {
-          projects.push(...item.snapshot.projects)
-          threads.push(...item.snapshot.threads)
+          for (const p of item.snapshot.projects) projects.set(p.id, p)
+          for (const t of item.snapshot.threads) threads.set(t.id, t)
         }
       }
-      return { projects: projects.filter((p) => !p.archivedAt), threads }
+      return { projects: [...projects.values()].filter((p) => !p.archivedAt), threads: [...threads.values()] }
     }),
   )
 
   const serverConfig = withClient((c) => c[T3_METHODS.getConfig]({}))
 
-  const setMcpServer = (name: string, server: T3McpServer) =>
-    withClient((c) =>
-      c[T3_METHODS.updateSettings]({ patch: { mcpServers: { [name]: server } }, sparseResult: true }),
-    ).pipe(Effect.asVoid)
-
-  /** Modes the provider of `instanceId` supports: undefined when T3 lists none or does not know the provider. */
-  const effectiveMode = (mode: RuntimeMode, instanceId: string | undefined, max: RuntimeMode | undefined) =>
-    mode !== "auto" || instanceId === undefined
+  /** The mode to run on the provider of `instanceId`; T3 would lower one it lacks without a word. */
+  const effectiveMode = ({ mode, limit }: TurnRuntime, instanceId: string | undefined) =>
+    mode === "approval-required" || instanceId === undefined
       ? Effect.succeed(mode)
       : Effect.map(serverConfig, (c) =>
-          effectiveRuntimeMode(mode, c.providers.find((p) => p.instanceId === instanceId)?.supportedRuntimeModes, max),
+          supportedMode(mode, c.providers.find((p) => p.instanceId === instanceId)?.supportedRuntimeModes, limit),
         )
 
   const pickModel = (project: T3ProjectShell, threads: ReadonlyArray<T3ThreadShell>): T3ModelSelection | undefined => {
@@ -249,7 +260,7 @@ const make = (config: T3Config): T3Client["Service"] => {
             selection: { instanceId: p.instanceId, model: m.slug },
             label: m.name,
             provider: p.displayName ?? p.driver,
-            runtimeModes: p.supportedRuntimeModes?.length ? p.supportedRuntimeModes : ALL_MODES,
+            runtimeModes: p.supportedRuntimeModes?.length ? p.supportedRuntimeModes : RUNTIME_MODES,
           })),
         ),
     ),
@@ -264,7 +275,7 @@ const make = (config: T3Config): T3Client["Service"] => {
         model?.instanceId ??
         (project ? pickModel(project, threads)?.instanceId : undefined) ??
         config.providers.find((p) => p.enabled)?.instanceId
-      if (instanceId === undefined) return []
+      if (instanceId === undefined) return { cwd, skills: [] }
       // A rescan of the folder finds the project's own skills; an older T3 has only the machine's in its config.
       const scanned = yield* withClient((c) =>
         c[T3_METHODS.refreshProviders]({ instanceId, cwd, workspaceSnapshotsOnDemand: true }),
@@ -272,7 +283,7 @@ const make = (config: T3Config): T3Client["Service"] => {
       const fromScan =
         scanned._tag === "Some" ? scanned.value.providers.find((p) => p.instanceId === instanceId) : undefined
       const provider = fromScan ?? config.providers.find((p) => p.instanceId === instanceId)
-      return skillsOf(provider, cwd)
+      return { cwd, skills: skillsOf(provider, cwd) }
     }),
 
     ensureProject: Effect.fn("T3Client.ensureProject")(function* (workspaceRoot, title) {
@@ -280,18 +291,20 @@ const make = (config: T3Config): T3Client["Service"] => {
       const known = projects.find((p) => p.workspaceRoot === workspaceRoot)
       if (known) return known.id
       const projectId = newId("nawah-project")
-      yield* dispatch({
-        type: "project.create",
-        commandId: newId("nawah-cmd"),
-        projectId,
-        title,
-        workspaceRoot,
-        createWorkspaceRootIfMissing: true,
-      })
+      yield* withClient((c) =>
+        c[T3_METHODS.mutateProject]({
+          type: "project.create",
+          commandId: newId("nawah-cmd"),
+          projectId,
+          title,
+          workspaceRoot,
+          createWorkspaceRootIfMissing: true,
+        }),
+      )
       return projectId
     }),
 
-    setRuntimeMode: Effect.fn("T3Client.setRuntimeMode")(function* (threadId, runtimeMode, model, max) {
+    setRuntimeMode: Effect.fn("T3Client.setRuntimeMode")(function* (threadId, runtime, model) {
       const { projects, threads } = yield* shell
       const thread = threads.find((t) => t.id === threadId)
       const current = thread?.modelSelection
@@ -304,12 +317,18 @@ const make = (config: T3Config): T3Client["Service"] => {
           threadId,
           modelSelection: target,
         })
-      const mode = yield* effectiveMode(runtimeMode, (target ?? current)?.instanceId, max)
+      const mode = yield* effectiveMode(runtime, (target ?? current)?.instanceId)
       if (thread?.runtimeMode === mode) return
-      yield* dispatch({ type: "thread.runtime-mode.set", commandId: newId("nawah-cmd"), threadId, runtimeMode: mode })
+      // Never sent on in the old mode: that could be more than this turn may do.
+      yield* Effect.suspend(() =>
+        dispatch({ type: "thread.runtime-mode.set", commandId: newId("nawah-cmd"), threadId, runtimeMode: mode }),
+      ).pipe(
+        Effect.retry(MODE_RETRY),
+        Effect.mapError(() => new T3Error({ message: MODE_REFUSED })),
+      )
     }),
 
-    createThread: Effect.fn("T3Client.createThread")(function* (projectId, label, runtimeMode, model, max) {
+    createThread: Effect.fn("T3Client.createThread")(function* (projectId, label, runtime, model) {
       const { projects, threads } = yield* shell
       const project = projects.find((p) => p.id === projectId)
       if (!project) return yield* new T3Error({ message: `T3 has no project ${projectId}.` })
@@ -319,7 +338,7 @@ const make = (config: T3Config): T3Client["Service"] => {
           message: `Project "${project.title}" has no default model in T3 and no thread to copy one from. Start one thread in it first.`,
         })
       const threadId = newId("nawah")
-      const mode = yield* effectiveMode(runtimeMode, modelSelection.instanceId, max)
+      const mode = yield* effectiveMode(runtime, modelSelection.instanceId)
       yield* dispatch({
         type: "thread.create",
         commandId: newId("nawah-cmd"),
@@ -409,7 +428,27 @@ const make = (config: T3Config): T3Client["Service"] => {
 
     stop: (threadId) => dispatch({ type: "thread.stop", commandId: newId("nawah-cmd"), threadId }),
 
-    setMcpServer,
+    openRequests: Effect.fn("T3Client.openRequests")(function* (threadId, messageId) {
+      const [snapshot] = yield* subscribeThread(threadId).pipe(
+        Stream.filter((item) => item.kind === "snapshot" && "projection" in item),
+        Stream.take(1),
+        Stream.runCollect,
+        Effect.scoped,
+        Effect.mapError(toT3Error),
+        Effect.timeoutOrElse({
+          duration: SHELL_TIMEOUT,
+          orElse: () => Effect.fail(new T3Error({ message: "T3 did not answer the thread in time." })),
+        }),
+      )
+      const open = snapshot && "projection" in snapshot ? openRequestsOf(snapshot.projection, messageId) : null
+      return open ?? (yield* new T3Error({ message: "T3 doesn't have this turn any more." }))
+    }),
+
+    mcpServers: withClient((c) => c[T3_METHODS.getSettings]({})).pipe(Effect.map((s) => s.mcpServers ?? {})),
+    setMcpServers: (servers) =>
+      withClient((c) => c[T3_METHODS.updateSettings]({ patch: { mcpServers: servers }, sparseResult: true })).pipe(
+        Effect.asVoid,
+      ),
     archive: (threadId) => dispatch({ type: "thread.archive", commandId: newId("nawah-cmd"), threadId }),
   }
 }

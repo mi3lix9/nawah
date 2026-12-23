@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "name": "Reviewer",
+  "description": "Reviews a change and says what blocks it",
+  "category": "engineering",
+  "license": "MIT",
+  "author": {
+    "name": "Nawah",
+    "url": "https://github.com/mi3lix9/nawah"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "chatMode": "threads"
+}

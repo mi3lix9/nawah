@@ -163,8 +163,10 @@ export class OutsideInbox extends Context.Service<
         if (ownerId !== null && ownerId.startsWith("p_")) return [] as Array<BotId>
         const bots = yield* sql<{ id: string }>`
           SELECT b.id FROM participants p JOIN bots b ON b.id = p.member_id
+            JOIN conversations c ON c.id = p.conversation_id
+            LEFT JOIN bot_places bp ON bp.bot_id = b.id AND bp.group_id = c.group_id
           WHERE p.conversation_id = ${conversationId}
-            AND (CASE WHEN ${ownerId}::text IS NULL THEN b.reply_in = 'mention-or-reply' ELSE b.id = ${ownerId} END)`
+            AND (CASE WHEN ${ownerId}::text IS NULL THEN COALESCE(bp.reply_in, b.reply_in) = 'mention-or-reply' ELSE b.id = ${ownerId} END)`
         yield* Effect.forEach(
           bots,
           (b) => bot(b.id).Trigger({ conversationId, messageId: message.id }).pipe(Effect.ignoreCause),

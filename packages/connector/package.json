@@ -13,6 +13,7 @@
   "dependencies": {
     "@effect/platform-bun": "catalog:",
     "@nawah/contracts": "workspace:*",
+    "@nawah/templates": "workspace:*",
     "effect": "catalog:"
   },
   "devDependencies": {

@@ -8,6 +8,7 @@ const response = (res: IncomingMessage, chunks: ReadonlyArray<Buffer>): RemoteRe
   location: res.headers.location ?? null,
   contentType: res.headers["content-type"] ?? null,
   body: new Uint8Array(Buffer.concat(chunks)),
+  rateLimitReset: Number(res.headers["x-ratelimit-reset"]) || null,
 })
 
 export class RemoteError extends Data.TaggedError("RemoteError")<{ readonly reason: string }> {}
@@ -17,10 +18,12 @@ export interface RemoteResponse {
   readonly location: string | null
   readonly contentType: string | null
   readonly body: Uint8Array
+  /** When a used-up rate limit starts over (`x-ratelimit-reset`, epoch seconds), when the server says. */
+  readonly rateLimitReset?: number | null
 }
 
 /**
- * The network side of the remote-image proxy and link previews, a service so tests can stand in for the internet. `resolve` answers every
+ * The network side of the remote-image proxy, link previews and Bot templates, a service so tests can stand in for the internet. `resolve` answers every
  * address of a host; `get` makes one HTTPS request that connects to `ip` (the address already checked) and no other,
  * reads at most `maxBytes` of the body (more is an error) and never follows a redirect.
  */
@@ -33,6 +36,7 @@ export class Remote extends Context.Service<
       ip: string
       maxBytes: number
       accept?: string
+      headers?: Readonly<Record<string, string>>
       /** Past `maxBytes`, answer the first `maxBytes` instead of failing (a page's head is at its start). */
       truncate?: boolean
     }): Effect.Effect<RemoteResponse, RemoteError>
@@ -46,13 +50,13 @@ export class Remote extends Context.Service<
           try: async () => (await lookup(host, { all: true })).map((a) => a.address),
           catch: () => new RemoteError({ reason: "the host does not resolve" }),
         }),
-      get: ({ url, ip, maxBytes, accept = "image/*", truncate = false }) =>
+      get: ({ url, ip, maxBytes, accept = "image/*", headers = {}, truncate = false }) =>
         Effect.callback<RemoteResponse, RemoteError>((resume, signal) => {
           // `lookup` hands the socket the checked address, so a second DNS answer can't redirect it; TLS still checks the host name.
           const req = https.get(
             url,
             {
-              headers: { accept, "user-agent": "nawah-link-preview (like WhatsApp, facebookexternalhit)" },
+              headers: { accept, "user-agent": "nawah-link-preview (like WhatsApp, facebookexternalhit)", ...headers },
               lookup: (_host: string, _options: unknown, cb: (...args: Array<unknown>) => void) =>
                 cb(null, [{ address: ip, family: ip.includes(":") ? 6 : 4 }]),
               signal,

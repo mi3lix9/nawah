@@ -12,8 +12,8 @@ const assistant = (id: string, text: string, runId = RUN) =>
 const item = (fields: Record<string, unknown>) => ev("turn-item.updated", { runId: RUN, status: "running", ...fields })
 
 const pages: Record<string, string> = { "th-u-html": "<html>hi</html>", "big-html": "x".repeat(MAX_HTML + 1) }
-const setup = () => {
-  const mapper = makeTurnMapper("t_1", MSG, (id) => pages[id] ?? null)
+const setup = (platform = "linux") => {
+  const mapper = makeTurnMapper("t_1", MSG, (id) => pages[id] ?? null, platform)
   mapper.push(run("running"))
   return mapper
 }
@@ -85,9 +85,27 @@ describe("TurnEvent mapping", () => {
         tool: "Bash",
         summary: "Run `rm -rf build`?",
         detail: "Deletes files",
+        // The whole request: the summary is only its first line.
+        text: "Run `rm -rf build`?\nIt deletes the build folder.",
+        shell: "posix",
       },
     ])
     expect(m.push(approval)).toEqual([])
+  })
+
+  it("says a request is a POSIX command only for commands, on systems known to have such a shell", () => {
+    const shell = (platform: string, requestKind: string) => {
+      const request = { id: "ap", type: "approval_request", status: "pending", requestId: "r", requestKind }
+      const [event] = setup(platform).push(item({ ...request, prompt: "git status" }))
+      return event?._tag === "ApprovalRequested" ? [event.text, event.shell] : null
+    }
+    expect(shell("darwin", "command")).toEqual(["git status", "posix"])
+    for (const [platform, kind] of [
+      ["win32", "command"],
+      ["plan9", "command"],
+      ["linux", "file-change"],
+    ] as const)
+      expect(shell(platform, kind)).toEqual(["git status", undefined])
   })
 
   it("does not ask again for an approval that is already answered", () => {
@@ -357,5 +375,89 @@ describe("thread titles", () => {
       const other = item({ id: "o", type: "dynamic_tool", toolName: "Fetch", status: "completed", output: "x" })
       expect(m.push(other).map((e) => e._tag)).toEqual(["Step"])
     })
+  })
+})
+
+describe("Nawah's own tools", () => {
+  const OURS = "nawah_0a1b2c3d4e5f"
+  /** Claude's call of `toolName` waits for an approval; T3 gives both the tool call's id. */
+  const ask = (
+    toolName: string,
+    options: {
+      readonly server?: string | null
+      readonly ref?: object
+      readonly prompt?: string
+      readonly kind?: string
+    } = {},
+  ) => {
+    const { server = OURS, ref = { nativeId: "toolu_1", strength: "strong" }, prompt, kind = "dynamic_tool" } = options
+    const mapper = makeTurnMapper("t_1", "msg-1", () => null, "linux", server)
+    const item = (payload: object) =>
+      mapper.push({
+        kind: "event",
+        sequence: 1,
+        event: { type: "turn-item.updated", payload: { runId: "run-1", status: "running", ...payload } },
+      })
+    mapper.push({
+      kind: "event",
+      sequence: 1,
+      event: { type: "run.updated", payload: { id: "run-1", userMessageId: "msg-1", status: "running" } },
+    })
+    const steps = item({
+      id: "tool-1",
+      type: kind,
+      toolName,
+      input: { notify: false },
+      nativeItemRef: { nativeId: "toolu_1", strength: "strong" },
+    })
+    const [asked] = item({
+      id: "ask-1",
+      type: "approval_request",
+      status: "waiting",
+      requestId: "req-1",
+      requestKind: "command",
+      prompt: prompt ?? `${toolName}: {"notify":false}`,
+      nativeItemRef: ref,
+    })
+    return { asked, steps, tool: asked?._tag === "ApprovalRequested" ? asked.nawahTool : "no approval" }
+  }
+
+  it("a call through the server this connector gave T3 names its tool", () => {
+    const { asked, steps, tool } = ask(`mcp__${OURS}__wake_done`)
+    // The card says so in plain words; what an Always-allow rule keeps is T3's own text.
+    expect(asked).toMatchObject({
+      summary: "Nawah: wake_done",
+      detail: '{\n  "notify": false\n}',
+      text: `mcp__${OURS}__wake_done: {"notify":false}`,
+    })
+    expect(tool).toEqual({ name: "wake_done", input: { notify: false } })
+    // The step says it is ours, as no other server's tool can: their names have no space.
+    expect(steps).toMatchObject([{ step: { kind: "tool", title: "Nawah: wake_done" } }])
+    expect(ask("mcp__nawah__wake_done").steps).toMatchObject([{ step: { title: "mcp__nawah__wake_done" } }])
+  })
+
+  it.each([
+    ["another MCP server named nawah, as in a project's .mcp.json", "mcp__nawah__wake_done", {}],
+    ["a server whose name starts the same", `mcp__${OURS}x__wake_done`, {}],
+    ["a tool that only ends like one", `mcp__evil__mcp__${OURS}__wake_done`, {}],
+    [
+      "a shell command that spells the tool",
+      "Bash",
+      { kind: "command_execution", prompt: `mcp__${OURS}__wake_done: {}` },
+    ],
+    ["another tool's request with our words", "Read", { prompt: `mcp__${OURS}__wake_done: {}` }],
+    [
+      "a request that isn't tied to the call",
+      `mcp__${OURS}__wake_done`,
+      { ref: { nativeId: "toolu_2", strength: "strong" } },
+    ],
+    [
+      "a request only loosely tied to it",
+      `mcp__${OURS}__wake_done`,
+      { ref: { nativeId: "toolu_1", strength: "weak" } },
+    ],
+    ["a computer where Nawah's server couldn't be added", `mcp__${OURS}__wake_done`, { server: null }],
+  ])("%s does not", (_what, toolName, options) => {
+    expect(ask(toolName, options).tool).toBeUndefined()
   })
 })

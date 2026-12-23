@@ -45,7 +45,8 @@ export const BotMessageHooks = Layer.effect(
         )
         if (message.kind !== "text" || !message.authorId.startsWith("p_")) return
         // A person writing in a Thread ends its team run (SPEC bot-platform §4); a later handoff starts a new one.
-        if (message.threadRootId !== null) yield* teams.personSpoke(message.conversationId, message.threadRootId)
+        if (message.threadRootId !== null)
+          yield* teams.personSpoke(message.conversationId, message.threadRootId, message.visibility === "internal")
         // A person's new top-level message (or forum Post) in a room: automations waiting on `new-message`.
         if (conversation.roomId !== null && message.threadRootId === null) {
           const [room] = yield* sql<{ groupId: string }>`SELECT group_id FROM rooms WHERE id = ${conversation.roomId}`
@@ -75,8 +76,10 @@ export const BotMessageHooks = Layer.effect(
         if (message.threadRootId !== null) {
           const rows = yield* sql<{ authorId: string }>`
             SELECT DISTINCT m.author_id FROM messages m JOIN bots b ON b.id = m.author_id
+              JOIN conversations c ON c.id = m.conversation_id
+              LEFT JOIN bot_places bp ON bp.bot_id = b.id AND bp.group_id = c.group_id
             WHERE (m.thread_root_id = ${message.threadRootId} OR m.id = ${message.threadRootId})
-              AND m.kind = 'bot-reply' AND b.reply_in = 'mention-or-reply'
+              AND m.kind = 'bot-reply' AND COALESCE(bp.reply_in, b.reply_in) = 'mention-or-reply'
               AND EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = ${message.conversationId} AND p.member_id = b.id)
               AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.id = ${message.threadRootId} AND r.thread_owner LIKE 'p\_%')`
           for (const r of rows) targets.add(r.authorId)

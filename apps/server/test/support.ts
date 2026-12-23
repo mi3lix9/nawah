@@ -12,7 +12,7 @@ import type {
   PersonId,
   StickerSpan,
 } from "@nawah/contracts"
-import { Effect, Layer, Redacted, Stream } from "effect"
+import { Duration, Effect, Layer, Redacted, Stream } from "effect"
 import { SqlClient } from "effect/sql"
 import { inject } from "vitest"
 import { makeAppLayer } from "../src/AppLayer.ts"
@@ -40,8 +40,9 @@ export const freshDatabaseUrl = Effect.gen(function* () {
   return uri.toString()
 }).pipe(Effect.provide(PgClient.layer({ url: Redacted.make(inject("pgUri")), maxConnections: 1 })))
 
-/** The whole app (services, entities, single-runner cluster) on a fresh database. */
-export const makeTestApp = (
+/** The whole app (services, entities, single-runner cluster) on one database: a second one on it is a restart. */
+export const testAppOn = (
+  url: string,
   photos: Layer.Layer<PhotoStore>,
   extra: {
     readonly remote?: Layer.Layer<Remote>
@@ -49,37 +50,41 @@ export const makeTestApp = (
     readonly botGates?: Layer.Layer<BotGates>
     readonly resendApiKey?: string | null
     readonly inbound?: Partial<Inbound>
-    /** An existing database: a second app on it is the server after a restart. */
-    readonly url?: string
+    readonly templates?: NonNullable<Parameters<typeof makeAppLayer>[1]>["templates"]
     readonly owner?: OwnerSettings
   } = {},
 ) =>
-  Layer.unwrap(
-    Effect.map(extra.url ? Effect.succeed(extra.url) : freshDatabaseUrl, (url) =>
-      makeAppLayer(dbLayer(url), {
-        photos,
-        // Nothing reaches the real internet unless a test says so.
-        remote:
-          extra.remote ??
-          Layer.succeed(
-            Remote,
-            Remote.of({
-              resolve: () => Effect.fail(new RemoteError({ reason: "offline" })),
-              get: () => Effect.fail(new RemoteError({ reason: "offline" })),
-            }),
-          ),
-        // Connections never reach Resend or Telegram unless a test stands in for them.
-        outsideHttp: extra.outsideHttp ?? OutsideHttp.layerOffline,
-        ...(extra.botGates ? { botGates: extra.botGates } : {}),
-        resendApiKey: extra.resendApiKey ?? null,
-        ...(extra.owner ? { owner: extra.owner } : {}),
-        ...(extra.inbound ? { inbound: extra.inbound } : {}),
-        // No clock jump may reach a shard lock refresh: its SQL takes real time but its deadline is on the TestClock, so
-        // a jump past both drops every shard, and the frozen clock never gets to the retry (every entity call hangs).
-        shardingConfig: { shardLockRefreshInterval: "365 days", shardLockExpiration: "3650 days" },
-      }),
-    ),
-  )
+  // By the TestClock, a jump of an hour would close and open every idle connection 60 times: enough of them to run the
+  // machine out of ports, and one being opened would time out at once.
+  makeAppLayer(dbLayer(url, { idleTimeout: Duration.infinity, connectTimeout: Duration.infinity }), {
+    photos,
+    // Nothing reaches the real internet unless a test says so.
+    remote:
+      extra.remote ??
+      Layer.succeed(
+        Remote,
+        Remote.of({
+          resolve: () => Effect.fail(new RemoteError({ reason: "offline" })),
+          get: () => Effect.fail(new RemoteError({ reason: "offline" })),
+        }),
+      ),
+    // Connections never reach Resend or Telegram unless a test stands in for them.
+    outsideHttp: extra.outsideHttp ?? OutsideHttp.layerOffline,
+    ...(extra.botGates ? { botGates: extra.botGates } : {}),
+    resendApiKey: extra.resendApiKey ?? null,
+    ...(extra.inbound ? { inbound: extra.inbound } : {}),
+    ...(extra.templates ? { templates: extra.templates } : {}),
+    ...(extra.owner ? { owner: extra.owner } : {}),
+    // No clock jump may reach a shard lock refresh: its SQL takes real time but its deadline is on the TestClock, so a
+    // jump past both drops every shard, and the frozen clock never gets to the retry (every entity call hangs).
+    shardingConfig: { shardLockRefreshInterval: "365 days", shardLockExpiration: "3650 days" },
+  })
+
+/** `testAppOn` a fresh database. */
+export const makeTestApp = (...args: TestAppArgs) =>
+  Layer.unwrap(Effect.map(freshDatabaseUrl, (url) => testAppOn(url, ...args)))
+
+type TestAppArgs = Parameters<typeof testAppOn> extends [string, ...infer Rest] ? Rest : never
 
 /** The test app with an in-memory photo bucket. */
 export const TestApp = makeTestApp(PhotoStore.layerMemory)

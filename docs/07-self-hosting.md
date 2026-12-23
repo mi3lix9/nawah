@@ -16,6 +16,7 @@ Read in `apps/server/src/config/ServerConfig.ts`. Each has a local default.
 | `PUBLIC_URL` | `http://localhost:4410` | The address connectors dial. It is shown in the connect command |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | unset | An S3-compatible bucket for Group photos. Set all four. Without them, Groups work but setting a photo fails with "Group photos need a bucket (S3_*)" |
 | `S3_REGION` | `auto` | The bucket's region |
+| `WEB_CHAT_SECRET` | kept in the database | Signs the tokens web chat visitors come back to their chat with. Unset, the server makes one at the first visitor and keeps it in the database (`server_state.web_chat_secret`), so a restart changes nothing. Set it to keep it out of the database, for example 32 random bytes from `openssl rand -base64 32`. Changing, setting or removing it later starts every open web chat anew |
 | `NAWAH_SERVER_NAME` | unset | This server's name, from `GET /api/info`. The app shows it in its server sheet; unset shows the host |
 
 ## 🏢 Owner settings
@@ -36,7 +37,7 @@ A setting of its own wins over what `NAWAH_MODE=workspace` picks, except `NAWAH_
 | `NAWAH_EMAIL_DOMAINS` | `acme.com,acme.sa` | | Addresses that may sign up without an invite, after a code sent by email. Needs email |
 | `NAWAH_EMAIL_FROM` | an email address | | The sender of codes. Email also needs `RESEND_API_KEY` |
 | `NAWAH_CREATE_BOTS` | `everyone`, `admins`, `off` | | Who may make a Bot. Bots that exist keep running |
-| `NAWAH_BOT_MAX_ACCESS` | `full-access`, `auto`, `auto-accept-edits`, `approval-required` | | The highest permission mode any Bot turn runs in |
+| `NAWAH_BOT_MAX_ACCESS` | `full-access`, `auto`, `auto-accept-edits`, `approval-required` | | The highest permission mode any Bot turn runs in. A Bot owner's "Always allow" rules don't answer in a turn at this limit |
 | `NAWAH_CONNECTIONS` | `on`, `off` | | Connections: Bots answering people outside by webhook, email, Telegram or web chat |
 | `NAWAH_SERVER_NAME` | text | | The server's name, also the first name of the workspace's Group |
 | `NAWAH_LOGO_URL` | an https image | | The logo shown before sign-in and in a workspace |
@@ -45,6 +46,9 @@ A setting of its own wins over what `NAWAH_MODE=workspace` picks, except `NAWAH_
 | `NAWAH_KEEP_MESSAGES_DAYS` | `forever`, or a number of days | | Older messages and their files are deleted for good |
 | `NAWAH_MAX_FILE_MB` | `100`, or 1 to 100 | | The largest upload |
 | `NAWAH_SESSION_DAYS` | `30`, or 1 to 365 | | How long a sign-in lasts |
+| `BOT_REGISTRY_URL` | the `registry` branch of this repository, another https folder, or `off` | | The folder with the public gallery's `index.json` of Bot templates, read once an hour. `off` leaves Nawah's own templates and the ones shared on this server |
+| `GITHUB_TOKEN` | a GitHub token | | Raises GitHub's limit for template links from 60 requests an hour. A token without any scope is enough: only public repositories are read |
+| `NAWAH_ADMINS` | `p_…,p_…` | | Ids of people who, besides the server's owner and a workspace's admins, may take templates out of this server's gallery (`SELECT id FROM people WHERE handle = '…'`) |
 
 > ⚠️ **`NAWAH_KEEP_MESSAGES_DAYS` deletes for good, starting as soon as the server starts.** On a server already in use, every message older than the limit goes in the first round. Back up the database first.
 
@@ -106,7 +110,7 @@ bun src/main.ts           # same as `bun run start`; `bun run dev` adds --watch
 | `POST /api/connectors/claim` | Exchanges a link code for a connector token |
 | `GET /api/info` | `{ "app": "nawah", "name": <NAWAH_SERVER_NAME or null>, "rules": …, "needsSetup": … }`, no auth. The Android and iOS app checks it before it signs in to a server |
 | `GET /api/og?path=…`, `GET /api/og/photo?path=…` | The share card (title, description, photo) of a public Channel or an invite link, no auth. The web app's server asks it so shared links unfurl in other apps |
-| `GET /healthz` | Liveness |
+| `GET /healthz` | Liveness. On SIGTERM the server gives open connections 2 seconds, then stops |
 
 The web app's server writes share cards into each page (`apps/one/routes/_middleware.ts`), asking the Nawah server at `ONE_PUBLIC_NAWAH_URL` (or the page's own origin). Set `PUBLIC_URL` on the server to its public address: card photos link to it.
 

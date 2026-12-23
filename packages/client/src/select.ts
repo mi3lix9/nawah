@@ -19,7 +19,7 @@ import { tClient } from "./messages.ts"
 import { shownName } from "./contacts.ts"
 import { messageText } from "./html.ts"
 import { sameId } from "./live.ts"
-import type { GroupView, Store } from "./store.ts"
+import { groupOfConversation, type GroupView, type Store } from "./store.ts"
 
 export const orderedRooms = (view: GroupView) => {
   const sectionPos = new Map(view.sections.map((s) => [s.id as string, s.position]))
@@ -144,7 +144,10 @@ export const customOf = (store: Store, p: PersonWithStatus) => (store.presence[p
 export const botDot = (store: Store, b: BotWithStatus): Dot => (store.botStatus[b.bot.id] ?? b.status).state
 
 /** A Bot's state as words for headers and rows. */
-export const botStateWords = (state: string, detail: string | null): string => {
+export const botStateWords = (state: string, said: string | null): string => {
+  // The server counts what waits in English: "2 waiting".
+  const waiting = /^(\d+) waiting$/.exec(said ?? "")
+  const detail = waiting ? tClient("bot.waiting", { count: Number(waiting[1]) }) : said
   switch (state) {
     case "working":
       return detail ? tClient("bot.workingOn", { detail }) : tClient("bot.working")
@@ -209,8 +212,7 @@ export const unknownApprovals = (store: Store, messages: ReadonlyArray<Message>)
       m.kind === "approval" &&
       m.ref &&
       !store.approvals[m.ref] &&
-      // My Bots' approvals, and those of a Bot I run on my own computer (its turns there are mine to decide).
-      (store.bots.some((b) => b.bot.id === (m.authorId as string)) || (store.runners[m.authorId] ?? null) !== null)
+      store.bots.some((b) => b.bot.id === (m.authorId as string))
         ? [m.ref]
         : [],
     ),
@@ -240,6 +242,14 @@ export const homeRowPreview = (
   row: HomeRow,
 ): { readonly text: string; readonly tone: "muted" | "warn" | "accent" } => {
   if (row.type === "group") {
+    // Only my own Bots' Approvals are ever in the store: nobody else sees that this one waits.
+    const waits = Object.values(store.approvals).find(
+      (a) =>
+        a.state === "pending" &&
+        (a.groupId ?? groupOfConversation(store, a.conversationId)?.view.group.id) === row.group.id,
+    )
+    const bot = waits && store.bots.find((b) => b.bot.id === waits.botId)?.bot
+    if (bot) return { text: tClient("home.waitingOk", { name: bot.displayName }), tone: "warn" }
     return {
       text: row.unreadRooms > 0 ? tClient("home.roomsNew", { count: row.unreadRooms }) : tClient("home.noNew"),
       tone: "muted",

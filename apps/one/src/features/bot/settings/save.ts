@@ -1,7 +1,17 @@
 // Bot settings have no Save button: each change goes out at once, and the header says how that went. This is one
-// Bot's line of saves (`makeBotSaver`), that state, and text fields that save when left.
-import { type BotPatch, makeBotSaver, type SaveBot } from "@nawah/client"
-import type { Bot } from "@nawah/contracts"
+// Bot's line of saves (`makeSaver`), that state, and text fields that save when left.
+import {
+  type BotPatch,
+  makeSaver,
+  type PlacePatch,
+  placesOf,
+  type Save,
+  type SaveBot,
+  saveBotEdit,
+  savePlaceEdit,
+  withPlace,
+} from "@nawah/client"
+import type { Bot, BotGroupPlace } from "@nawah/contracts"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { onForgetAccount } from "../../../session/account.ts"
 import { useSession } from "../../../session/provider.tsx"
@@ -53,19 +63,12 @@ export const useSaveState = (botId: string): SaveState => {
 
 // ---- The Bot itself ---------------------------------------------------------------------------------------------
 
-const AGENT_KEYS = ["initiative", "role", "askAccess", "gates", "teamLimits"] as const
+const AGENT_KEYS = ["initiative", "role", "askAccess", "gates", "gatesFollowMode", "teamLimits"] as const
 
 const send = (session: Session, base: Bot, patch: Partial<Bot>): Promise<Bot> =>
   AGENT_KEYS.some((k) => k in patch)
     ? session.call("agents.updateBot", { botId: base.id, ...patch } as never)
-    : session.call("bots.update", {
-        botId: base.id,
-        displayName: base.displayName,
-        replyIn: base.replyIn,
-        runtimeMode: base.runtimeMode,
-        model: base.model,
-        ...patch,
-      } as never)
+    : session.run((call) => saveBotEdit(call, base, patch))
 
 const savers = new WeakMap<Session, Map<string, SaveBot>>()
 
@@ -74,7 +77,7 @@ const saverOf = (session: Session, bot: Bot): SaveBot => {
   savers.set(session, mine)
   const saver =
     mine.get(bot.id) ??
-    makeBotSaver({
+    makeSaver({
       read: () => session.getState().store.bots.find((b) => b.bot.id === bot.id)?.bot ?? bot,
       show: (next) => session.update((s) => withBot(s, next)),
       send: (base, patch) => send(session, base, patch),
@@ -90,6 +93,38 @@ export const useSaveBot = (bot: Bot) => {
   const toast = useToast()
   return (patch: BotPatch, call?: () => Promise<Bot>): Promise<boolean> =>
     trackSave(bot.id, saverOf(session, bot)(patch, call)).then(
+      () => true,
+      (e: Error) => {
+        toast(e.message)
+        return false
+      },
+    )
+}
+
+const placeSavers = new WeakMap<Session, Map<string, Save<BotGroupPlace>>>()
+
+const placeSaverOf = (session: Session, place: BotGroupPlace): Save<BotGroupPlace> => {
+  const mine = placeSavers.get(session) ?? new Map<string, Save<BotGroupPlace>>()
+  placeSavers.set(session, mine)
+  const { botId, groupId } = place
+  const key = `${botId} ${groupId}`
+  const saver =
+    mine.get(key) ??
+    makeSaver<BotGroupPlace>({
+      read: () => placesOf(session.getState().store, botId)?.find((p) => p.groupId === groupId) ?? place,
+      show: (next) => session.update((s) => withPlace(s, next)),
+      send: (_, patch) => session.run((call) => savePlaceEdit(call, botId, groupId, patch)),
+    })
+  mine.set(key, saver)
+  return saver
+}
+
+/** `useSaveBot` for the Bot's settings in one Group, in a line of its own. */
+export const useSavePlace = (place: BotGroupPlace) => {
+  const session = useSession()
+  const toast = useToast()
+  return (patch: PlacePatch): Promise<boolean> =>
+    trackSave(place.botId, placeSaverOf(session, place)(patch)).then(
       () => true,
       (e: Error) => {
         toast(e.message)

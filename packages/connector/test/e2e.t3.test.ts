@@ -82,7 +82,7 @@ describe.skipIf(!enabled)("e2e against the local T3 Code", () => {
             text: string,
             onApproval?: (threadId: string, e: Approval) => Effect.Effect<void, unknown>,
           ) {
-            const threadId = yield* t3.createThread(projectId, `Nawah e2e ${name}`, "approval-required", null)
+            const threadId = yield* t3.createThread(projectId, `Nawah e2e ${name}`, { mode: "approval-required" }, null)
             threads.push(threadId)
             const messageId = yield* t3.sendMessage(threadId, text)
             const got = yield* events(
@@ -136,7 +136,7 @@ describe.skipIf(!enabled)("e2e against the local T3 Code", () => {
           expect(models[0]!.runtimeModes.length).toBeGreaterThan(0)
 
           // 5. The agent asks a question: it reaches us as QuestionAsked, and our answer finishes the turn.
-          const qThread = yield* t3.createThread(projectId, "Nawah e2e question", "approval-required", null)
+          const qThread = yield* t3.createThread(projectId, "Nawah e2e question", { mode: "approval-required" }, null)
           threads.push(qThread)
           const qMessage = yield* t3.sendMessage(
             qThread,

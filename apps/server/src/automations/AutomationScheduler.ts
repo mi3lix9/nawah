@@ -9,6 +9,7 @@ import { Duration, Effect, Schema } from "effect"
 import { Singleton } from "effect/cluster"
 import { SqlClient } from "effect/sql"
 import { Bot } from "../bots/Bot.ts"
+import { TeamRunService } from "../teams/TeamRunService.ts"
 import { newId, now } from "../util.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { fold, inActiveHours, nextOpen, reasonOf } from "./schedule.ts"
@@ -167,12 +168,22 @@ export const pruneRuns = Effect.fn("AutomationScheduler.pruneRuns")(function* ()
 /** When this runner last pruned; once an hour is plenty. */
 let lastPrune = Number.NEGATIVE_INFINITY
 
-/** One round: clock triggers, `no-reply` events, then everything queued (webhooks, Group events, "Run now" too). */
+/**
+ * One round: clock triggers, `no-reply` events, then everything queued (webhooks, Group events, "Run now" too). And the
+ * requests between Bots that nothing else would close.
+ */
 export const schedulerRound = Effect.gen(function* () {
   const dispatch = yield* makeDispatch
+  const teams = yield* TeamRunService
+  const client = yield* Bot.client
   yield* claimDue()
   yield* checkNoReply()
   yield* dispatch
+  yield* Effect.forEach(
+    yield* teams.sweep,
+    ({ botId, ...trigger }) => client(botId).Trigger(trigger).pipe(Effect.ignoreCause),
+    { discard: true },
+  )
   const t = yield* now
   if (t - lastPrune >= PRUNE_EVERY_MS) {
     lastPrune = t

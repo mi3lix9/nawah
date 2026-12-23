@@ -29,10 +29,13 @@ A setting of its own wins over the mode's default, except `NAWAH_CREATE_GROUPS`.
 | `NAWAH_KEEP_MESSAGES_DAYS` | `forever`, or a number of days | |
 | `NAWAH_MAX_FILE_MB` | `100`, or 1 to 100 | |
 | `NAWAH_SESSION_DAYS` | `30`, or 1 to 365 | |
+| `BOT_REGISTRY_URL` | this repository's `registry` branch, an https folder, or `off` | |
+| `GITHUB_TOKEN` | a token without scopes | |
+| `NAWAH_ADMINS` | `p_…,p_…`: more people who may take templates out of the gallery | |
 
 ## 2. How it is built
 
-- `apps/server/src/config/ownerSettings.ts` parses them into `OwnerSettings` (`OwnerSettingsRef`). `rules` is the wire type `ServerRules` (`packages/contracts/src/server.ts`).
+- `apps/server/src/config/ownerSettings.ts` parses them into `OwnerSettings` (`OwnerSettingsRef`). `rules` is the wire type `ServerRules` (`packages/contracts/src/server.ts`). The last three above are read there too, into `TemplateSettings`.
 - `apps/server/src/workspace/Workspace.ts` answers what depends on data: the owner, the workspace's Group, who may come in, who is an admin. Table `server_state` (migration 0043).
 - **The server enforces each rule in the service, not the RPC handler**, so MCP tools and Bots obey it too. Refusals are `Forbidden` with words for the person.
 - `GET /api/info` carries `rules` and `needsSetup`; `server.mine` says what I may do. Both default to an open server when missing.

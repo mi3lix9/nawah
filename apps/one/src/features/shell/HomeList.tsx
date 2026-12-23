@@ -240,11 +240,13 @@ export const Row = ({
               </div>
               <div className="row-sub flex items-center gap-1.5 text-[13px] leading-5">
                 <span
-                  dir="auto"
+                  // "Atlas waits for your OK" is our sentence, not the name's: the page's direction.
+                  dir={p.tone === "warn" ? undefined : "auto"}
                   className={cn(
                     "truncate",
                     p.tone === "warn"
-                      ? "font-medium text-[var(--warn)]"
+                      ? // The row's free width, not the text's: Android measures Arabic beside Latin too narrow and cuts it.
+                        "min-w-0 flex-1 font-medium text-[var(--warn)]"
                       : p.tone === "accent"
                         ? "text-[var(--accent)]"
                         : "text-[var(--muted)]",

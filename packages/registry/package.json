@@ -1,0 +1,25 @@
+{
+  "name": "@nawah/registry",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "bun src/bin.ts check",
+    "publish": "bun src/bin.ts publish",
+    "seed": "bun seed/convert.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "bun --bun vitest run"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "catalog:",
+    "@nawah/contracts": "workspace:*",
+    "@nawah/templates": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/bun": "1.4.5",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "Subscription Audit",
+  "description": "Evidence of last use, then a list — you click cancel.",
+  "category": "personal",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/audit-subscriptions"
+  ],
+  "connect": [
+    {
+      "name": "Gmail",
+      "why": "Reads the mail it works from and writes drafts"
+    }
+  ],
+  "firstTask": "Audit subscriptions in mail for the last 90 days. Cluster by vendor, quote last charge, look for last-use evidence, and return a keep or cancel list with unsent drafts. Do not unsubscribe. Do not send. If Gmail is not connected, ask to connect it and stop."
+}

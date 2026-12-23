@@ -1,12 +1,14 @@
 import { Effect, Schema } from "effect"
-import { BotAgentFields } from "./agents.ts"
+import { AutomationId, BotAgentFields, type Gates } from "./agents.ts"
 import {
   ApprovalId,
   ApprovalRuleId,
   BotId,
   BotRequestId,
+  ChannelId,
   ConnectorId,
   ConversationId,
+  GroupId,
   MemberId,
   MessageId,
   Millis,
@@ -16,7 +18,9 @@ import {
   T3ThreadId,
   TurnId,
 } from "./ids.ts"
+import { ApprovalAction } from "./nawahTools.ts"
 import { DisplayName, Handle } from "./person.ts"
+import { BotTemplateInfo } from "./templateRef.ts"
 
 export const ReplyIn = Schema.Literals(["mention", "mention-or-reply"])
 export type ReplyIn = typeof ReplyIn.Type
@@ -44,6 +48,13 @@ export type UseAccess = typeof UseAccess.Type
 export const ChatAccess = Schema.Literals(["owner", "granted", "everyone"])
 export type ChatAccess = typeof ChatAccess.Type
 
+/**
+ * Where a Bot can be used (specs/bot-model/SPEC.md §2), chosen when it is made. "me": only its owner, in their Bot Chat;
+ * "group": only in one Group; "everywhere": Bot Chats, Groups, channels and guest mode, as its settings allow.
+ */
+export const BotKind = Schema.Literals(["me", "group", "everywhere"])
+export type BotKind = typeof BotKind.Type
+
 /** T3's runtime modes (permission levels), strictest first. */
 export const RuntimeMode = Schema.Literals(["approval-required", "auto-accept-edits", "auto", "full-access"])
 export type RuntimeMode = typeof RuntimeMode.Type
@@ -54,6 +65,8 @@ export const RUNTIME_MODES = ["approval-required", "auto-accept-edits", "auto", 
 /** The stricter of two modes. */
 export const stricterMode = (a: RuntimeMode, b: RuntimeMode): RuntimeMode =>
   RUNTIME_MODES.indexOf(a) <= RUNTIME_MODES.indexOf(b) ? a : b
+
+const looserMode = (a: RuntimeMode, b: RuntimeMode): RuntimeMode => (stricterMode(a, b) === a ? b : a)
 
 /** What Nawah tools a turn may use; each group is a slice of the Bot API (`BOT_TOOL_GROUPS` on the server). */
 export const TOOL_GROUPS = ["read", "send", "threads", "content", "admin"] as const
@@ -77,7 +90,7 @@ export const DEFAULT_LEVEL_CAPS: LevelCaps = {
   user: { runtimeMode: "approval-required", tools: ["read", "send"], turnsPerHour: 10 },
 }
 
-/** How a turn's computer is picked (SPEC permissions §D): the owner's, the asker's then the owner's, or only the asker's. */
+/** @deprecated A Bot runs only on its owner's computer (specs/bot-model/SPEC.md §1). Always "owner". */
 export const RunsOn = Schema.Literals(["owner", "user-then-owner", "user"])
 export type RunsOn = typeof RunsOn.Type
 
@@ -86,12 +99,14 @@ export const MAX_SOUL = 20_000
 export const MAX_INSTRUCTIONS = 50_000
 export const Soul = Schema.String.check(Schema.isMaxLength(MAX_SOUL))
 export const Instructions = Schema.String.check(Schema.isMaxLength(MAX_INSTRUCTIONS))
+/** What the owner tells a Bot about one Group, longest allowed, in characters. */
+export const MAX_PLACE_INSTRUCTIONS = 4_000
+export const PlaceInstructions = Schema.String.check(Schema.isMaxLength(MAX_PLACE_INSTRUCTIONS))
 
-/** What a computer gets with a turn so the agent there is this Bot (SPEC permissions §D "The recipe"). */
-export const Recipe = Schema.Struct({ version: Schema.Number, soul: Schema.String, instructions: Schema.String })
-export type Recipe = typeof Recipe.Type
-
-/** A starting point for a new Bot. It is copied when the Bot is made; a template that changes later changes no Bot. */
+/**
+ * A starting point for a new Bot. It is copied when the Bot is made; a template that changes later changes no Bot.
+ * @deprecated `templates.list` and `@nawah/templates/nawah` have Nawah's own as real templates.
+ */
 export interface BotTemplate {
   readonly id: "assistant" | "coder" | "reviewer" | "writer" | "blank"
   readonly name: string
@@ -101,6 +116,7 @@ export interface BotTemplate {
   readonly chatMode: ChatMode
 }
 
+/** @deprecated See `BotTemplate`. Kept until New Bot opens the gallery. */
 export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
   {
     id: "assistant",
@@ -152,11 +168,17 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
 export const ModelSelection = Schema.Struct({ instanceId: Schema.String, model: Schema.String })
 export type ModelSelection = typeof ModelSelection.Type
 
+/** Where a skill is: the Bot's own folder, the project it works in, or the whole computer (it may hold private things). */
+export const SkillPlace = Schema.Literals(["bot", "project", "computer"])
+export type SkillPlace = typeof SkillPlace.Type
+
 /** A skill the Bot's T3 project offers (T3 `ServerProviderSkill`), for the composer's `$` picker. */
 export const BotSkill = Schema.Struct({
   /** What `$name` calls. */
   name: Schema.String,
   description: Schema.NullOr(Schema.String),
+  /** Where it is on the computer; only the Bot's owner gets it. null: an older connector or server didn't say. */
+  place: Schema.NullOr(SkillPlace).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type BotSkill = typeof BotSkill.Type
 
@@ -179,7 +201,12 @@ export const Bot = Schema.Struct({
   displayName: DisplayName,
   connectorId: ConnectorId,
   t3ProjectId: T3ProjectId,
+  /** Only its owner gets it; "" for everyone else, like the soul and the instructions. */
   t3ProjectName: Schema.String,
+  /** It works in its own folder: `t3ProjectId` and `t3ProjectName` are then "", since older clients require them. */
+  ownFolder: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** The name of the computer it runs on; only its owner gets it, null for everyone else. */
+  computerName: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   replyIn: ReplyIn,
   chatMode: ChatMode,
   /** A server from before guest mode sends no key: "off", so one old Bot doesn't fail the whole bootstrap. */
@@ -198,9 +225,9 @@ export const Bot = Schema.Struct({
   instructions: Instructions.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
   /** Raised on every edit of the soul or the instructions; 0 for a Bot with no recipe yet. */
   recipeVersion: Schema.Number.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0))),
-  /** Whose computer its turns run on. */
+  /** @deprecated Always "owner"; kept until no screen reads it. */
   runsOn: RunsOn.pipe(Schema.withDecodingDefaultKey(Effect.succeed("owner" as const))),
-  /** The permission mode asked for. A turn runs "full-access" when the model's provider has no "auto". */
+  /** The permission mode asked for. `supportedMode` says what runs when the model's provider lacks it. */
   runtimeMode: RuntimeMode,
   /** null: the T3 project's default model. */
   model: Schema.NullOr(ModelSelection),
@@ -209,8 +236,173 @@ export const Bot = Schema.Struct({
   createdAt: Millis,
   /** Proactivity, teams and gates (specs/bot-platform/SPEC.md); all default for older servers. */
   ...BotAgentFields,
+  /** `promise` and `spend` follow the permission mode (`effectiveGates`) until the owner sets either by hand. */
+  gatesFollowMode: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** Where it can be used. A server from before kinds sends no key: "everywhere", as it always was. */
+  kind: BotKind.pipe(Schema.withDecodingDefaultKey(Effect.succeed("everywhere" as const))),
+  /** The one Group of a "group" Bot, null for the other kinds. */
+  homeGroupId: Schema.NullOr(GroupId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** The template it was made from; only its owner gets it. null for the others, and for a Bot made without one. */
+  template: Schema.NullOr(BotTemplateInfo).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type Bot = typeof Bot.Type
+
+// ---- Modes that hold (specs/bot-model/SPEC.md §1) ---------------------------------------------------------
+
+/** A Bot's settings in one Group it is in; null: "Same as Bot". */
+export const BotGroupPlace = Schema.Struct({
+  botId: BotId,
+  groupId: GroupId,
+  groupName: Schema.String,
+  /** The mode when the owner asks. */
+  mode: Schema.NullOr(RuntimeMode),
+  /** The mode when others ask; replaces the `user` cap in this Group. */
+  memberMode: Schema.NullOr(RuntimeMode),
+  /** The most the Group's admins allow, whoever asks. */
+  limitMode: Schema.NullOr(RuntimeMode),
+  replyIn: Schema.NullOr(ReplyIn).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** Who may use it in this Group. */
+  useAccess: Schema.NullOr(UseAccess).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** What the owner tells it about this Group; only its owner gets them, "" for everyone else. */
+  instructions: PlaceInstructions.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+})
+export type BotGroupPlace = typeof BotGroupPlace.Type
+
+/** A Bot as the people who manage a Group's Bots see it. Nothing here tells what is on its owner's computer. */
+export const GroupBot = Schema.Struct({
+  botId: BotId,
+  groupId: GroupId,
+  handle: Handle,
+  displayName: DisplayName,
+  photoUpdatedAt: Schema.NullOr(Millis),
+  /** Whose Bot it is, and whose computer it runs on. */
+  ownerId: PersonId,
+  ownerName: Schema.String,
+  kind: BotKind,
+  /** The mode its turns run in here, by who asks, the limit counted in. */
+  modes: Schema.Struct({ owner: RuntimeMode, trusted: RuntimeMode, user: RuntimeMode }),
+  /** The most the Group's admins allow; null: no limit. */
+  limitMode: Schema.NullOr(RuntimeMode),
+})
+export type GroupBot = typeof GroupBot.Type
+
+/** What `bots.setKind` would take away, to show before it is confirmed. */
+export const BotKindChanges = Schema.Struct({
+  /** Groups and channels the Bot leaves. */
+  groups: Schema.Array(Schema.Struct({ id: GroupId, name: Schema.String })),
+  channels: Schema.Array(Schema.Struct({ id: ChannelId, name: Schema.String })),
+  /** My own Bot Chat with it closes. Its messages come back if the Bot can have one again. */
+  myBotChat: Schema.Boolean,
+  /** How many other people's Bot Chats with it close. */
+  otherBotChats: Schema.Number,
+  /** Guest mode is on and turns off. */
+  guestMode: Schema.Boolean,
+  /** Automations that are on and pause, because they watch or post where the Bot no longer is. */
+  automations: Schema.Array(Schema.Struct({ id: AutomationId, name: Schema.String })),
+})
+export type BotKindChanges = typeof BotKindChanges.Type
+
+/** Why an approval was asked: the setting that decided the turn's mode, or what asked instead of the mode. */
+export const ApprovalReason = Schema.Literals([
+  "mode",
+  "member-mode",
+  "group-limit",
+  /** The server owner's highest mode (`ServerRules.botMaxAccess`) lowered it. */
+  "server-limit",
+  "outside",
+  "gate",
+  "question",
+  /** The provider asked although the mode is Full access. */
+  "provider",
+])
+export type ApprovalReason = typeof ApprovalReason.Type
+
+export interface TurnModeInput {
+  readonly bot: Pick<Bot, "runtimeMode" | "levelCaps">
+  readonly level: "owner" | "trusted" | "user"
+  /** The Bot's settings in the turn's Group; null outside a Group, or when it has none there. */
+  readonly place: Pick<BotGroupPlace, "mode" | "memberMode" | "limitMode"> | null
+  /** An outside person's turn (with `outsideCode: always`), or a wake with someone else's payload: always asks. */
+  readonly outside: boolean
+  /** The asker isn't a member (`isOutsideMember`), whatever `outsideCode` says: the Bot's `user` cap, never `memberMode`. */
+  readonly outsidePerson: boolean
+  /** The server owner's highest mode (`ServerRules.botMaxAccess`). It comes last, whatever the Bot and the Group say. */
+  readonly serverMax: RuntimeMode
+}
+
+/** The mode a turn runs in, and the setting that decided it. */
+export const turnMode = ({
+  bot,
+  level,
+  place,
+  outside,
+  outsidePerson,
+  serverMax,
+}: TurnModeInput): { readonly mode: RuntimeMode; readonly reason: ApprovalReason } => {
+  if (outside) return { mode: "approval-required", reason: "outside" }
+  const owner = place?.mode ?? bot.runtimeMode
+  let mode = owner
+  if (outsidePerson) mode = stricterMode(owner, bot.levelCaps.user.runtimeMode ?? bot.runtimeMode)
+  else if (level !== "owner") {
+    const cap = bot.levelCaps[level].runtimeMode ?? bot.runtimeMode
+    const members = place?.memberMode ?? null
+    const others = members === null ? cap : level === "trusted" ? looserMode(members, cap) : members
+    mode = stricterMode(owner, others)
+  }
+  const limited = place?.limitMode ? stricterMode(mode, place.limitMode) : mode
+  if (stricterMode(limited, serverMax) !== limited) return { mode: serverMax, reason: "server-limit" }
+  return {
+    mode: limited,
+    reason:
+      limited !== mode
+        ? "group-limit"
+        : mode === "full-access"
+          ? "provider"
+          : mode === owner
+            ? "mode"
+            : outsidePerson
+              ? "outside"
+              : "member-mode",
+  }
+}
+
+/**
+ * The most a stand-in for Auto may be; null: anything. Nobody but the owner gets Full access from it, and the Group's and
+ * the server's limits hold for all.
+ */
+export const standInLimit = (
+  asker: TurnModeInput["level"],
+  ...limits: ReadonlyArray<RuntimeMode | null | undefined>
+): RuntimeMode | null => {
+  const limit = limits.reduce<RuntimeMode>(
+    (strictest, next) => stricterMode(strictest, next ?? "full-access"),
+    asker === "owner" ? "full-access" : "auto",
+  )
+  return limit === "full-access" ? null : limit
+}
+
+/** What runs when the model's provider lacks a mode; no list means it has every mode. Never above `limit`: it asks instead. */
+export const supportedMode = (
+  mode: RuntimeMode,
+  providerModes: ReadonlyArray<RuntimeMode> | undefined,
+  limit?: RuntimeMode | null,
+): RuntimeMode => {
+  if (!providerModes || providerModes.length === 0 || providerModes.includes(mode)) return mode
+  if (mode === "auto" && providerModes.includes("full-access"))
+    return limit && limit !== "full-access" ? "approval-required" : "full-access"
+  if (mode === "full-access" && providerModes.includes("auto")) return "auto"
+  return "approval-required"
+}
+
+/** The gates that hold on a turn in `mode`. */
+export const effectiveGates = (
+  bot: { readonly gates: Gates; readonly gatesFollowMode: boolean },
+  mode: RuntimeMode,
+): Gates => {
+  if (!bot.gatesFollowMode) return bot.gates
+  const level = mode === "full-access" ? "never" : mode === "auto" ? "unsure" : "always"
+  return { ...bot.gates, promise: level, spend: level }
+}
 
 // ---- C · Bot access: grants, requests, activity ------------------------------------------------------
 
@@ -264,18 +456,16 @@ export const BotActivityItem = Schema.Struct({
   /** The conversation's name when the owner is in it, else "a Chat" or the Group's name. */
   where: Schema.String,
   state: Schema.String,
-  /** "owner": the owner's computer; "asker": the asker's own. */
+  /** Always "owner" since Bots run only there; older clients require it. */
   ranOn: Schema.Literals(["owner", "asker"]),
-  /** The T3 thread, only for a turn on the owner's computer. */
+  /** The T3 thread, only for a turn on the computer the Bot runs on now. */
   t3ThreadId: Schema.NullOr(T3ThreadId),
   startedAt: Millis,
   endedAt: Schema.NullOr(Millis),
 })
 export type BotActivityItem = typeof BotActivityItem.Type
 
-// ---- D · Runners: Bots on people's computers ------------------------------------------------------------
-
-/** One person's setup for one Bot (SPEC permissions §D "Where it runs"). `t3ProjectId` null: the Bot's own folder. */
+/** @deprecated Bots run only on their owner's computer: no server sends one any more. */
 export const BotRunner = Schema.Struct({
   botId: BotId,
   connectorId: ConnectorId,
@@ -403,18 +593,27 @@ export const Approval = Schema.Struct({
   decidedBy: Schema.NullOr(MemberId),
   decidedAt: Schema.NullOr(Millis),
   createdAt: Millis,
+  /** Why it asked; null for an approval from before this was kept. */
+  reason: Schema.NullOr(ApprovalReason).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** What `always-allow-similar` would allow from now on, e.g. "git status"; null: not offered. */
+  similar: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** Set when it asks to use one of Nawah's own tools: what will happen and where. `summary` and `detail` stay for older apps. */
+  action: Schema.NullOr(ApprovalAction).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** The Group of its conversation; null outside one, and from older servers. */
+  groupId: Schema.NullOr(GroupId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type Approval = typeof Approval.Type
 
-export const ApprovalDecision = Schema.Literals(["allow-once", "always-allow", "deny"])
+export const ApprovalDecision = Schema.Literals(["allow-once", "always-allow", "always-allow-similar", "deny"])
 export type ApprovalDecision = typeof ApprovalDecision.Type
 
 export const ApprovalRule = Schema.Struct({
   id: ApprovalRuleId,
   botId: BotId,
   tool: Schema.String,
-  /** Command prefix or path glob; null matches every request for the tool. */
+  /** The whole request, or a command's first words with `match: "prefix"`; null matches every request for the tool. */
   pattern: Schema.NullOr(Schema.String),
+  match: Schema.Literals(["exact", "prefix"]).pipe(Schema.withDecodingDefaultKey(Effect.succeed("exact" as const))),
   createdBy: PersonId,
   createdAt: Millis,
 })

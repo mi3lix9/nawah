@@ -23,6 +23,7 @@ export const T3_PROTOCOL_VERSION = 2
 
 export const T3_METHODS = {
   dispatchCommand: "orchestration.dispatchCommand",
+  mutateProject: "projects.mutate",
   subscribeShell: "orchestration.subscribeShell",
   subscribeThread: "orchestration.subscribeThread",
   /** `server.getConfig`: the server config; `providers` lists provider instances and their models. */
@@ -34,6 +35,8 @@ export const T3_METHODS = {
   refreshProviders: "server.refreshProviders",
   /** `server.updateSettings`: a settings patch; `mcpServers` entries merge by name (T3 asks the `providers:manage` scope). */
   updateSettings: "server.updateSettings",
+  /** `server.getSettings`: only the names and commands of `mcpServers` are read. */
+  getSettings: "server.getSettings",
 } as const
 
 /** `ProviderApprovalDecision` also has `acceptForSession` and `cancel`; the connector sends these three. */
@@ -48,21 +51,22 @@ export const T3ModelSelection = Schema.Struct({
 })
 export type T3ModelSelection = typeof T3ModelSelection.Type
 
+/**
+ * `ProjectCreatePayload`: registers a folder as a project; `createWorkspaceRootIfMissing` makes T3 create the folder.
+ * It goes through `projects.mutate`: `orchestration.dispatchCommand` takes only thread commands.
+ */
+export const T3ProjectCreate = Schema.Struct({
+  type: Schema.Literal("project.create"),
+  commandId: Schema.String,
+  projectId: Schema.String,
+  title: Schema.String,
+  workspaceRoot: Schema.String,
+  createWorkspaceRootIfMissing: Schema.Boolean,
+})
+
 // ---- commands (encoded form, as sent on the wire) ------------------------------------------
 
 export const T3Command = Schema.Union([
-  /**
-   * `ProjectCreatePayload` (T3 v0.1.16, `packages/contracts/src/project.ts`): registers a folder as a project.
-   * `createWorkspaceRootIfMissing` makes T3 create the folder itself when it isn't there.
-   */
-  Schema.Struct({
-    type: Schema.Literal("project.create"),
-    commandId: Schema.String,
-    projectId: Schema.String,
-    title: Schema.String,
-    workspaceRoot: Schema.String,
-    createWorkspaceRootIfMissing: Schema.Boolean,
-  }),
   Schema.Struct({
     type: Schema.Literal("thread.create"),
     commandId: Schema.String,
@@ -180,6 +184,10 @@ export const T3TurnItem = Schema.Struct({
   type: Schema.String,
   status: Schema.String,
   title: Schema.optional(Schema.NullOr(Schema.String)),
+  /** The provider's own id: a tool call and the approval it waits for have the same one. */
+  nativeItemRef: Schema.optional(
+    Schema.NullOr(Schema.Struct({ nativeId: Schema.optional(Schema.NullOr(Schema.String)), strength: Schema.String })),
+  ),
   // command_execution
   input: Schema.optional(Schema.Unknown),
   output: Schema.optional(Schema.Unknown),
@@ -233,6 +241,7 @@ export const T3Projection = Schema.Struct({
   messages: Schema.optional(Schema.Array(T3Message)),
   turnItems: Schema.optional(Schema.Array(T3TurnItem)),
 })
+export type T3Projection = typeof T3Projection.Type
 
 export const T3ThreadItem = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("snapshot"), projection: T3Projection }),
@@ -253,6 +262,8 @@ export const T3Skill = Schema.Struct({
   name: Schema.String,
   description: Schema.optional(Schema.String),
   shortDescription: Schema.optional(Schema.String),
+  /** Its SKILL.md. */
+  path: Schema.optional(Schema.String),
   enabled: Schema.optional(Schema.Boolean),
   userInvocable: Schema.optional(Schema.Boolean),
 })
@@ -297,11 +308,17 @@ export const T3McpServer = Schema.Struct({
 })
 export type T3McpServer = typeof T3McpServer.Type
 
+/** The part of `server.getSettings` the connector reads. */
+export const T3McpSettings = Schema.Struct({
+  mcpServers: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+})
+
 /** Errors on the T3 socket are tagged structs; the connector only reads `message`. */
 export const T3RpcError = Schema.Unknown
 
 export const T3Rpcs = RpcGroup.make(
   Rpc.make(T3_METHODS.dispatchCommand, { payload: T3Command, success: T3DispatchResult, error: T3RpcError }),
+  Rpc.make(T3_METHODS.mutateProject, { payload: T3ProjectCreate, success: Schema.Unknown, error: T3RpcError }),
   Rpc.make(T3_METHODS.getConfig, { payload: Schema.Struct({}), success: T3Config, error: T3RpcError }),
   Rpc.make(T3_METHODS.refreshProviders, {
     payload: Schema.Struct({
@@ -315,12 +332,14 @@ export const T3Rpcs = RpcGroup.make(
   }),
   Rpc.make(T3_METHODS.updateSettings, {
     payload: Schema.Struct({
-      patch: Schema.Struct({ mcpServers: Schema.Record(Schema.String, T3McpServer) }),
+      /** null removes the server. */
+      patch: Schema.Struct({ mcpServers: Schema.Record(Schema.String, Schema.NullOr(T3McpServer)) }),
       sparseResult: Schema.Boolean,
     }),
     success: Schema.Unknown,
     error: T3RpcError,
   }),
+  Rpc.make(T3_METHODS.getSettings, { payload: Schema.Struct({}), success: T3McpSettings, error: T3RpcError }),
   Rpc.make(T3_METHODS.subscribeShell, {
     payload: Schema.Struct({
       afterSequence: Schema.optionalKey(Schema.Number),

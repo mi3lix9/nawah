@@ -39,10 +39,10 @@ A Bot is an agent on its owner's computer. It can do what the owner's T3 project
 | Who runs it | Only its owner's connector |
 | Who can trigger it | Any member of a conversation the Bot is in, by `@mention`. v0 has **no Bot permission system**, so only add a Bot to Groups of people you trust |
 | Tool use | Goes through T3's approval flow. Approvals go only to the owner |
-| Server cap | `NAWAH_BOT_MAX_ACCESS` limits the permission mode of every turn, whoever or whatever started it, including Bots made before it was set. It binds what Nawah asks of T3, not what the computer's owner changes in T3. Under a cap, a computer with an older connector runs `auto-accept-edits` instead of `auto` |
-| Always allow | Matches the exact tool and request text, never a prefix. See [Approvals](05-approvals.md) |
+| Server cap | `NAWAH_BOT_MAX_ACCESS` limits the permission mode of every turn, whoever or whatever started it, including Bots made before it was set. It binds what Nawah asks of T3, not what the computer's owner changes in T3. Under a cap, a computer with an older connector runs `approval-required` instead of `auto`, and in a turn at the cap no "Always allow" rule answers |
+| Always allow | Matches the exact tool and request text. For the owner's own turns also a listed program with its subcommand, for a single simple command. See [Approvals](05-approvals.md) |
 | Replies | Treated as untrusted text. The server never runs anything from them |
-| Prompt text | A member's text cannot start a new line in the context sent to T3, so it cannot pose as another speaker |
+| Prompt text | A member's text cannot start a new line in the context sent to T3, so it cannot pose as another speaker. `@path` reads a file in only when the Bot's owner typed it for their own turn |
 
 ## 🧱 Other protections
 

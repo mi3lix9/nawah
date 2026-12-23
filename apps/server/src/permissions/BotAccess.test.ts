@@ -15,14 +15,14 @@ it.layer(TestApp, { timeout: 120_000 })("BotAccess", (it) => {
       const w = yield* botWorld()
       const ben = yield* person("ben")
       for (const where of ["member", "guest", "chat"] as const)
-        expect(yield* access.levelOf(w.bot.id, w.owner.id, where)).toBe("owner")
-      expect(yield* access.levelOf(w.bot.id, ben.id, "member")).toBe("user")
-      expect(yield* access.levelOf(w.bot.id, ben.id, "chat")).toBe("none")
-      expect(yield* access.levelOf(w.bot.id, ben.id, "guest")).toBe("none")
-      expect(yield* access.require(w.bot.id, ben.id, "member")).toBe("user")
-      expect((yield* Effect.flip(access.require(w.bot.id, ben.id, "chat")))._tag).toBe("Forbidden")
-      expect((yield* Effect.flip(access.require(w.bot.id, ben.id, "member", "trusted")))._tag).toBe("Forbidden")
-      yield* access.require(w.bot.id, w.owner.id, "chat", "owner")
+        expect(yield* access.levelOf(w.bot.id, w.owner.id, where, null)).toBe("owner")
+      expect(yield* access.levelOf(w.bot.id, ben.id, "member", null)).toBe("user")
+      expect(yield* access.levelOf(w.bot.id, ben.id, "chat", null)).toBe("none")
+      expect(yield* access.levelOf(w.bot.id, ben.id, "guest", null)).toBe("none")
+      expect(yield* access.require(w.bot.id, ben.id, "member", null)).toBe("user")
+      expect((yield* Effect.flip(access.require(w.bot.id, ben.id, "chat", null)))._tag).toBe("Forbidden")
+      expect((yield* Effect.flip(access.require(w.bot.id, ben.id, "member", null, "trusted")))._tag).toBe("Forbidden")
+      yield* access.require(w.bot.id, w.owner.id, "chat", null, "owner")
     }),
   )
 
@@ -33,9 +33,9 @@ it.layer(TestApp, { timeout: 120_000 })("BotAccess", (it) => {
       const w = yield* botWorld()
       const ben = yield* person("ben")
       yield* sql`UPDATE bots SET guest_access = 'everyone' WHERE id = ${w.bot.id}`
-      expect(yield* access.levelOf(w.bot.id, ben.id, "guest")).toBe("user")
+      expect(yield* access.levelOf(w.bot.id, ben.id, "guest", null)).toBe("user")
       // Guest access is for the places the Bot isn't in; a Bot Chat stays the owner's.
-      expect(yield* access.levelOf(w.bot.id, ben.id, "chat")).toBe("none")
+      expect(yield* access.levelOf(w.bot.id, ben.id, "chat", null)).toBe("none")
     }),
   )
 
@@ -43,7 +43,7 @@ it.layer(TestApp, { timeout: 120_000 })("BotAccess", (it) => {
     Effect.gen(function* () {
       const access = yield* BotAccess
       const ben = yield* person("ben")
-      expect((yield* Effect.flip(access.levelOf("b_nope" as BotId, ben.id, "member")))._tag).toBe("NotFound")
+      expect((yield* Effect.flip(access.levelOf("b_nope" as BotId, ben.id, "member", null)))._tag).toBe("NotFound")
     }),
   )
 
@@ -61,7 +61,7 @@ it.layer(TestApp, { timeout: 120_000 })("BotAccess", (it) => {
       const sql = yield* SqlClient.SqlClient
       const w = yield* botWorld()
       const ben = yield* person("ben")
-      const level = (where: "member" | "guest" | "chat") => access.levelOf(w.bot.id, ben.id, where)
+      const level = (where: "member" | "guest" | "chat") => access.levelOf(w.bot.id, ben.id, where, null)
 
       yield* sql`UPDATE bots SET use_access = 'owner' WHERE id = ${w.bot.id}`
       expect(yield* level("member")).toBe("none")
@@ -77,19 +77,19 @@ it.layer(TestApp, { timeout: 120_000 })("BotAccess", (it) => {
       expect(yield* level("chat")).toBe("trusted")
       yield* sql`UPDATE bots SET guest_access = 'off', chat_access = 'owner' WHERE id = ${w.bot.id}`
       yield* sql`UPDATE bots SET chat_access = 'granted' WHERE id = ${w.bot.id}`
-      expect(yield* access.require(w.bot.id, ben.id, "chat", "trusted")).toBe("trusted")
-      expect((yield* Effect.flip(access.require(w.bot.id, ben.id, "chat", "owner")))._tag).toBe("Forbidden")
+      expect(yield* access.require(w.bot.id, ben.id, "chat", null, "trusted")).toBe("trusted")
+      expect((yield* Effect.flip(access.require(w.bot.id, ben.id, "chat", null, "owner")))._tag).toBe("Forbidden")
 
       const other = yield* person("other")
-      expect(yield* access.levelOf(w.bot.id, other.id, "chat")).toBe("none")
+      expect(yield* access.levelOf(w.bot.id, other.id, "chat", null)).toBe("none")
       yield* sql`UPDATE bots SET chat_access = 'everyone' WHERE id = ${w.bot.id}`
-      expect(yield* access.levelOf(w.bot.id, other.id, "chat")).toBe("user")
+      expect(yield* access.levelOf(w.bot.id, other.id, "chat", null)).toBe("user")
       // "everyone" for Bot Chats says nothing about being in a conversation or a guest.
-      expect(yield* access.levelOf(w.bot.id, other.id, "guest")).toBe("none")
+      expect(yield* access.levelOf(w.bot.id, other.id, "guest", null)).toBe("none")
 
       // `contacts` guest access: Contacts arrive with part B; until then nobody is one.
       yield* sql`UPDATE bots SET guest_access = 'contacts' WHERE id = ${w.bot.id}`
-      expect(yield* access.levelOf(w.bot.id, other.id, "guest")).toBe("none")
+      expect(yield* access.levelOf(w.bot.id, other.id, "guest", null)).toBe("none")
     }),
   )
 
@@ -105,7 +105,7 @@ it.layer(TestApp, { timeout: 120_000 })("BotAccess", (it) => {
       const ben = a.people[1]!
       const groups = yield* GroupService
       yield* groups.join(ben.id, (yield* groups.createInvite(b.owner.id, b.group.id, 3_600_000, null)).code)
-      const level = () => access.levelOf(w.bot.id, ben.id, "member")
+      const level = () => access.levelOf(w.bot.id, ben.id, "member", null)
       yield* grant(w.bot.id, "group", c.group.id, "trusted")
       expect(yield* level()).toBe("none")
       yield* grant(w.bot.id, "group", a.group.id, "user")
@@ -116,7 +116,7 @@ it.layer(TestApp, { timeout: 120_000 })("BotAccess", (it) => {
       expect(yield* level()).toBe("user")
       yield* sql`UPDATE bot_grants SET level = 'blocked' WHERE bot_id = ${w.bot.id} AND subject_id = ${ben.id}`
       expect(yield* level()).toBe("blocked")
-      expect((yield* Effect.flip(access.require(w.bot.id, ben.id, "member")))._tag).toBe("Forbidden")
+      expect((yield* Effect.flip(access.require(w.bot.id, ben.id, "member", null)))._tag).toBe("Forbidden")
       // A Group's own `blocked` only applies when no other Group grant is better.
       yield* sql`DELETE FROM bot_grants WHERE bot_id = ${w.bot.id} AND subject_kind = 'person'`
       yield* sql`UPDATE bot_grants SET level = 'blocked' WHERE bot_id = ${w.bot.id} AND subject_id = ${b.group.id}`
@@ -135,11 +135,11 @@ it.layer(TestApp, { timeout: 120_000 })("BotAccess", (it) => {
       const cat = yield* person("cat")
       yield* grant(w.bot.id, "person", ben.id, "trusted")
       yield* grant(w.bot.id, "person", cat.id, "trusted")
-      expect(yield* access.levelOf(w.bot.id, ben.id, "member")).toBe("trusted")
+      expect(yield* access.levelOf(w.bot.id, ben.id, "member", null)).toBe("trusted")
       yield* sql`INSERT INTO blocks (person_id, blocked_id, created_at) VALUES (${w.owner.id}, ${ben.id}, 0)`
       yield* sql`INSERT INTO blocks (person_id, blocked_id, created_at) VALUES (${cat.id}, ${w.owner.id}, 0)`
-      expect(yield* access.levelOf(w.bot.id, ben.id, "member")).toBe("blocked")
-      expect(yield* access.levelOf(w.bot.id, cat.id, "member")).toBe("blocked")
+      expect(yield* access.levelOf(w.bot.id, ben.id, "member", null)).toBe("blocked")
+      expect(yield* access.levelOf(w.bot.id, cat.id, "member", null)).toBe("blocked")
     }),
   )
 
@@ -151,10 +151,10 @@ it.layer(TestApp, { timeout: 120_000 })("BotAccess", (it) => {
       const ben = yield* person("ben")
       yield* sql`UPDATE bots SET use_access = 'owner' WHERE id = ${w.bot.id}`
       yield* grant(w.bot.id, "person", ben.id, "trusted")
-      expect(yield* access.levelOf(w.bot.id, ben.id, "member")).toBe("none")
+      expect(yield* access.levelOf(w.bot.id, ben.id, "member", null)).toBe("none")
       yield* sql`UPDATE bot_grants SET level = 'blocked' WHERE bot_id = ${w.bot.id}`
       for (const where of ["member", "guest", "chat"] as const)
-        expect(yield* access.levelOf(w.bot.id, ben.id, where)).toBe("blocked")
+        expect(yield* access.levelOf(w.bot.id, ben.id, where, null)).toBe("blocked")
     }),
   )
 })

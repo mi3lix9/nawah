@@ -19,6 +19,8 @@ import {
 } from "../../test/teams.ts"
 import { findBotThread } from "../mcp/mcp.ts"
 import { callTeamTool } from "../mcp/teamTools.ts"
+import type { Origin } from "../bots/threads.ts"
+import { TeamRunService } from "./TeamRunService.ts"
 import { updateTeamSettings } from "./TeamSettings.ts"
 
 it.layer(TestApp, { timeout: 120_000 })("Team runs", (it) => {
@@ -95,6 +97,35 @@ it.layer(TestApp, { timeout: 120_000 })("Team runs", (it) => {
       )
       const found = yield* findBotThread(w.connectorId, t!.t3ThreadId!)
       expect(found).toMatchObject({ ownerAsked: true, level: "owner", askerId: w.owner.id })
+    }),
+  )
+
+  it.effect("a turn with someone else's words never joins the owner's open run", () =>
+    Effect.gen(function* () {
+      const w = yield* teamWorld
+      const teams = yield* TeamRunService
+      const root = yield* kickoff(w, w.owner)
+      const author = w.fake.starts()[0]!.turnId
+      yield* finish(w, w.a.id, `@${w.b.handle} go`)
+      const [open] = yield* waitFor(runsIn(root.id), (r) => r[0]?.state === "running")
+      const reply = (yield* replies(w.owner, root.id)).find((m) => m.kind === "bot-reply")!
+      const handoff = (origin: Origin, level: "owner" | "user") =>
+        teams.handoff({
+          conversationId: w.cid,
+          messageId: reply.id,
+          threadRootId: root.id,
+          authorBotId: w.a.id,
+          turnId: author,
+          level,
+          askerId: w.owner.id,
+          teamRunId: null,
+          origin,
+          contactId: null,
+        })
+      expect((yield* handoff("person", "owner"))[0]!.team).toMatchObject({ runId: open!.id, level: "owner" })
+      const [theirs] = yield* handoff("webhook", "user")
+      expect(theirs!.team).toMatchObject({ level: "user", origin: "webhook" })
+      expect(theirs!.team.runId).not.toBe(open!.id)
     }),
   )
 

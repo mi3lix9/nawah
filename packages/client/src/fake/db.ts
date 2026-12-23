@@ -7,7 +7,11 @@ import {
   keepStickers,
   BOT_AGENT_DEFAULTS,
   MESSAGE_AGENT_DEFAULTS,
+  bitOf,
   CAPABILITY_BOT_RECIPES,
+  CAPABILITY_BOT_SKILLS,
+  CAPABILITY_SKILLS,
+  commandPrefix,
   findLinks,
   type LinkChoice,
   type LinkPreview,
@@ -34,9 +38,11 @@ import {
   type ApprovalRule,
   type Bot,
   type BotActivityItem,
+  type BotSkill,
+  type NewBotTemplate,
   type BotGrant,
   type BotRequest,
-  type BotRunner,
+  type BotGroupPlace,
   type BotStatus,
   type GrantLevel,
   type GrantSubjectKind,
@@ -111,8 +117,11 @@ import { spansOf } from "../stickers.ts"
 import { FakeStickers } from "./stickers.ts"
 import { FakeStatusRules } from "./statusRules.ts"
 import { FakeAgents } from "./agents.ts"
+import { FakeBotKinds } from "./botKinds.ts"
 import { FakeRoleBook } from "./roleBook.ts"
+import type { BotEdit, PlacePatch } from "../botModel.ts"
 import { FakeStories, refOf } from "./stories.ts"
+import { FakeTemplates } from "./templates.ts"
 
 /** Branded ids are strings at runtime; the fake builds them freely. */
 const id = <T>(s: string | null) => s as T
@@ -131,7 +140,21 @@ const BOT_ACCESS_DEFAULTS = {
   instructions: "",
   recipeVersion: 0,
   runsOn: "owner",
+  ownFolder: false,
+  gatesFollowMode: true,
+  kind: "everywhere",
+  homeGroupId: null,
+  template: null,
 } as const
+
+const NO_PLACE: Required<PlacePatch> = {
+  mode: null,
+  memberMode: null,
+  limitMode: null,
+  replyIn: null,
+  useAccess: null,
+  instructions: "",
+}
 
 export class FakeError extends Error {
   constructor(
@@ -238,6 +261,10 @@ export class FakeDb {
   readonly folders: FakeFolders = new FakeFolders(this)
   /** Proactive Bots: automations, runs, team runs, Connections, outside people (fake/agents.ts). */
   readonly agents: FakeAgents = new FakeAgents(this)
+  /** Where Bots can be used (fake/botKinds.ts). */
+  readonly kinds: FakeBotKinds = new FakeBotKinds(this)
+  /** Bot templates and the gallery (fake/templates.ts). */
+  readonly templates: FakeTemplates = new FakeTemplates(this)
   /** My status rules and places; they set my own status (fake/statusRules.ts). */
   readonly statusRules: FakeStatusRules = new FakeStatusRules(this)
   /** Sticker packs, and what is in my Stickers tab. */
@@ -290,6 +317,7 @@ export class FakeDb {
     this.channels.seed()
     this.seedFolders()
     this.agents.seed()
+    this.templates.seed()
     this.sessions = [
       { id: id("ses_this"), device: "This browser", createdAt: now(), expiresAt: now() + 30 * DAY, current: true },
     ]
@@ -1124,6 +1152,10 @@ export class FakeDb {
       decidedBy: null,
       decidedAt: null,
       createdAt: this.now(),
+      reason: "question",
+      similar: null,
+      action: null,
+      groupId: null,
     }
     turn.approvalId = approval.id
     this.approvals.set(approval.id, approval)
@@ -1207,7 +1239,10 @@ export class FakeDb {
 
   private requestApproval(turn: Turn, tool: string, summary: string, detail: string) {
     const rule = this.rules.find(
-      (r) => r.botId === turn.botId && r.tool === tool && (r.pattern === null || detail.startsWith(r.pattern)),
+      (r) =>
+        r.botId === turn.botId &&
+        r.tool === tool &&
+        (r.pattern === null || r.pattern === (r.match === "prefix" ? commandPrefix(detail) : detail)),
     )
     if (rule) {
       this.step(turn, {
@@ -1233,6 +1268,10 @@ export class FakeDb {
       decidedBy: null,
       decidedAt: null,
       createdAt: this.now(),
+      reason: "mode",
+      similar: commandPrefix(detail),
+      action: null,
+      groupId: null,
     }
     turn.approvalId = approval.id
     this.approvals.set(approval.id, approval)
@@ -1285,7 +1324,10 @@ export class FakeDb {
     if (!a) throw new FakeError("NotFound", "approval")
     if (this.bots.get(a.botId)?.ownerId !== this.meId) throw new FakeError("Forbidden", "Only the Bot owner can decide")
     if (a.questions) throw new FakeError("Invalid", "Answer the question instead")
+    if (decision === "always-allow-similar" && a.similar === null)
+      throw new FakeError("Invalid", "Only this exact request can always be allowed")
     if (a.state !== "pending") return a
+    const always = decision === "always-allow" || decision === "always-allow-similar"
     const next: Approval = {
       ...a,
       state: decision === "deny" ? "denied" : "allowed",
@@ -1300,14 +1342,15 @@ export class FakeDb {
         if (m.kind === "approval" && m.ref === a.id)
           this.replace({
             ...m,
-            body: decision === "deny" ? "Denied" : decision === "always-allow" ? "Always allowed" : "Allowed",
+            body: decision === "deny" ? "Denied" : always ? "Always allowed" : "Allowed",
           })
-    if (decision === "always-allow") {
+    if (always) {
       this.rules.push({
         id: id(this.nextId("r")),
         botId: a.botId,
         tool: a.tool,
-        pattern: a.detail,
+        pattern: decision === "always-allow-similar" ? a.similar : a.detail,
+        match: decision === "always-allow-similar" ? "prefix" : "exact",
         createdBy: id(this.meId),
         createdAt: this.now(),
       })
@@ -2174,9 +2217,20 @@ export class FakeDb {
   openBotChat(botId: string) {
     const bot = this.bots.get(botId)
     if (!bot) throw new FakeError("NotFound", "bot")
+    if (bot.kind === "group") throw new FakeError("Forbidden", "This Bot answers only in its Group: it has no Bot Chat")
     if (bot.ownerId !== this.meId && bot.chatAccess === "owner")
       throw new FakeError("Forbidden", "Only the owner can chat with this Bot")
-    for (const c of this.conversations.values()) if (c.kind === "bot-chat" && c.botId === botId) return c
+    for (const c of this.conversations.values())
+      if (c.kind === "bot-chat" && c.botId === botId) {
+        // Closed while it was a Group's: it opens again with its messages, all read.
+        const parts = this.participants.get(c.id)!
+        if (!parts.has(this.meId)) {
+          const last = this.messages.get(c.id)?.at(-1)?.seq ?? 0
+          parts.set(this.meId, last).set(botId, last)
+          this.emitHomeFor(c.id)
+        }
+        return c
+      }
     const c = this.addConversation("bot-chat", { botId })
     this.participants.get(c.id)!.set(this.meId, 0).set(botId, 0)
     this.emitHomeFor(c.id)
@@ -2238,6 +2292,12 @@ export class FakeDb {
     if (bot.ownerId !== this.meId) throw new FakeError("Forbidden", "Only the owner can add this Bot")
     const existing = this.members.find((m) => m.groupId === groupId && m.memberId === botId)
     if (existing) return existing
+    this.kinds.requireEverywhere(bot, "Group")
+    return this.joinGroup(groupId, botId)
+  }
+
+  /** The Bot joins; the caller checked it may. */
+  joinGroup(groupId: string, botId: string): GroupMember {
     const member: GroupMember = {
       groupId: id(groupId),
       memberId: id(botId),
@@ -2276,6 +2336,9 @@ export class FakeDb {
     for (const r of this.rooms.values())
       if (r.groupId === groupId) this.participants.get(r.conversationId)!.delete(memberId)
     this.emit({ _tag: "MemberChanged", member: { ...target, role: "member", joinedAt: this.now() }, removed: true })
+    const place = this.places.get(`${memberId} ${groupId}`)
+    if (place) this.places.set(`${memberId} ${groupId}`, { ...NO_PLACE, limitMode: place.limitMode })
+    this.kinds.sendHome(groupId, memberId)
   }
 
   leave(groupId: string) {
@@ -2285,6 +2348,7 @@ export class FakeDb {
     for (const r of this.rooms.values())
       if (r.groupId === groupId) this.participants.get(r.conversationId)!.delete(this.meId)
     this.emit({ _tag: "HomeRowRemoved", conversationId: null, groupId: id(groupId) })
+    this.kinds.sendHome(groupId, this.meId)
   }
 
   createLink() {
@@ -2331,9 +2395,23 @@ export class FakeDb {
       if (b.connectorId === connectorId) this.setBotStatus(b.id, "off", "messages wait")
   }
 
+  /** The project's name on one of my computers; null for the Bot's own folder. */
+  private projectName(connectorId: string, t3ProjectId: string | null): string | null {
+    const connector = this.connectors.find((c) => c.id === connectorId)
+    if (!connector) throw new FakeError("Forbidden", "That computer isn't yours")
+    if (t3ProjectId === null) {
+      if (!connector.capabilities.includes(CAPABILITY_BOT_RECIPES))
+        throw new FakeError("Invalid", "Update nawah-connector on this computer")
+      return null
+    }
+    const project = this.projects.get(connectorId)?.find((p) => p.id === t3ProjectId)
+    if (!project) throw new FakeError("NotFound", "project")
+    return project.name
+  }
+
   createBot(input: {
     connectorId: string
-    t3ProjectId: string
+    t3ProjectId: string | null
     handle: string
     displayName: string
     replyIn: Bot["replyIn"]
@@ -2341,15 +2419,19 @@ export class FakeDb {
     guestAccess?: Bot["guestAccess"] | undefined
     soul?: string | undefined
     instructions?: string | undefined
-    runsOn?: Bot["runsOn"] | undefined
     runtimeMode: RuntimeMode
     model: ModelSelection | null
-  }) {
-    const connector = this.connectors.find((c) => c.id === input.connectorId)
-    if (!connector) throw new FakeError("Forbidden", "That computer isn't yours")
+    kind?: Bot["kind"] | undefined
+    homeGroupId?: string | null | undefined
+    template?: NewBotTemplate | undefined
+  }): Bot {
+    const kind = this.kinds.forNew(input)
+    const from = input.template ? this.templates.forNew(input.template, input) : null
+    const soul = from?.soul ?? input.soul ?? ""
+    const instructions = from?.instructions ?? input.instructions ?? ""
+    const projectName = this.projectName(input.connectorId, input.t3ProjectId)
     if (this.memberByHandle(input.handle)) throw new FakeError("Conflict", `@${input.handle} is taken`)
-    const project = this.projects.get(connector.id)?.find((p) => p.id === input.t3ProjectId)
-    if (!project) throw new FakeError("NotFound", "project")
+    const connector = this.connectors.find((c) => c.id === input.connectorId)!
     const bot: Bot = {
       ...BOT_AGENT_DEFAULTS,
       id: id(this.nextId("b")),
@@ -2357,63 +2439,112 @@ export class FakeDb {
       handle: input.handle,
       displayName: input.displayName,
       connectorId: connector.id,
-      t3ProjectId: project.id,
-      t3ProjectName: project.name,
+      t3ProjectId: id(input.t3ProjectId ?? ""),
+      t3ProjectName: projectName ?? "",
+      computerName: connector.name,
       replyIn: input.replyIn,
-      chatMode: input.chatMode ?? "threads",
+      chatMode: input.chatMode ?? from?.chatMode ?? "threads",
       guestAccess: input.guestAccess ?? "off",
       ...BOT_ACCESS_DEFAULTS,
-      soul: input.soul ?? "",
-      instructions: input.instructions ?? "",
-      recipeVersion: input.soul || input.instructions ? 1 : 0,
-      runsOn: input.runsOn ?? "owner",
+      ...kind,
+      ownFolder: projectName === null,
+      soul,
+      instructions,
+      recipeVersion: soul || instructions ? 1 : 0,
       runtimeMode: input.runtimeMode,
       model: input.model,
       photoUpdatedAt: null,
       createdAt: this.now(),
     }
-    this.bots.set(bot.id, bot)
     this.botStatus.set(bot.id, { botId: bot.id, state: connector.online ? "idle" : "off", detail: null })
+    this.saveBot(bot)
+    if (kind.homeGroupId !== null) this.joinGroup(kind.homeGroupId, bot.id)
+    return input.template && from ? this.templates.finishNew(bot, input.template, from) : bot
+  }
+
+  /** Stores the Bot and tells every open client, like the server's `BotService.announce`. */
+  saveBot(bot: Bot): Bot {
+    this.bots.set(bot.id, bot)
+    this.emit({ _tag: "BotStatusChanged", status: this.botStatus.get(bot.id)!, bot })
     return bot
   }
 
-  updateBot(
-    botId: string,
-    displayName: string,
-    replyIn: Bot["replyIn"],
-    runtimeMode: RuntimeMode,
-    model: ModelSelection | null,
-    chatMode?: Bot["chatMode"],
-    guestAccess?: Bot["guestAccess"],
-    access: Partial<
-      Pick<Bot, "useAccess" | "chatAccess" | "levelCaps" | "paused" | "soul" | "instructions" | "runsOn">
-    > = {},
-  ) {
+  /** A patch: a key left out (or undefined) stays. */
+  updateBot(botId: string, patch: { readonly [K in keyof BotEdit]?: BotEdit[K] | undefined }) {
     const bot = this.ownBot(botId)
-    const next = {
+    const given = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as BotEdit
+    this.kinds.requireOpen(bot.kind, given)
+    const next = { ...bot, ...given }
+    // Like the server: the version rises when the soul or the instructions change.
+    const edited = next.soul !== bot.soul || next.instructions !== bot.instructions
+    return this.saveBot({ ...next, recipeVersion: bot.recipeVersion + (edited ? 1 : 0) })
+  }
+
+  moveBot(botId: string, connectorId: string, t3ProjectId: string | null) {
+    const bot = this.ownBot(botId)
+    const projectName = this.projectName(connectorId, t3ProjectId)
+    this.templates.forMove(botId, connectorId, t3ProjectId)
+    for (const t of this.turns.values()) if (t.botId === botId) this.stop(t.id)
+    const connector = this.connectors.find((c) => c.id === connectorId)!
+    this.botStatus.set(botId, { botId: bot.id, state: connector.online ? "idle" : "off", detail: null })
+    // Like the server: another computer ends every rule, another project the prefix rules.
+    const same = bot.connectorId === connectorId
+    const kept =
+      same && bot.t3ProjectId === (t3ProjectId ?? "")
+        ? this.rules.slice()
+        : this.rules.filter((r) => r.botId !== botId || (same && r.match === "exact"))
+    const removedRules = this.rules.length - kept.length
+    this.rules.splice(0, this.rules.length, ...kept)
+    const moved = this.saveBot({
       ...bot,
-      displayName,
-      replyIn,
-      runtimeMode,
-      model,
-      chatMode: chatMode ?? bot.chatMode,
-      guestAccess: guestAccess ?? bot.guestAccess,
-      useAccess: access.useAccess ?? bot.useAccess,
-      chatAccess: access.chatAccess ?? bot.chatAccess,
-      levelCaps: access.levelCaps ?? bot.levelCaps,
-      paused: access.paused ?? bot.paused,
-      soul: access.soul ?? bot.soul,
-      instructions: access.instructions ?? bot.instructions,
-      // Like the server: the version rises when the soul or the instructions change.
-      recipeVersion:
-        bot.recipeVersion +
-        ((access.soul ?? bot.soul) !== bot.soul || (access.instructions ?? bot.instructions) !== bot.instructions
-          ? 1
-          : 0),
-      runsOn: access.runsOn ?? bot.runsOn,
-    }
-    this.bots.set(botId, next)
-    return next
+      connectorId: connector.id,
+      computerName: connector.name,
+      t3ProjectId: id(t3ProjectId ?? ""),
+      t3ProjectName: projectName ?? "",
+      ownFolder: projectName === null,
+    })
+    return { bot: moved, removedRules }
+  }
+
+  /** `botId groupId` → the Bot's settings there. */
+  private readonly places = new Map<string, Required<PlacePatch>>()
+
+  placeOf(botId: string, groupId: string): Required<PlacePatch> {
+    return this.places.get(`${botId} ${groupId}`) ?? NO_PLACE
+  }
+
+  placesOf(botId: string): Array<BotGroupPlace> {
+    const bot = this.bots.get(botId)
+    if (!bot) throw new FakeError("NotFound", "bot")
+    const all = this.members
+      .filter((m) => m.memberId === (botId as string))
+      .map((m): BotGroupPlace => ({
+        botId: bot.id,
+        groupId: m.groupId,
+        groupName: this.groups.get(m.groupId)!.name,
+        ...this.placeOf(botId, m.groupId),
+        // Only its owner reads what they told it.
+        ...(bot.ownerId === this.meId ? {} : { instructions: "" }),
+      }))
+    const mine = bot.ownerId === this.meId ? all : all.filter((p) => this.managesBots(p.groupId))
+    if (bot.ownerId !== this.meId && mine.length === 0) throw new FakeError("Forbidden", "This Bot isn't yours")
+    return mine
+  }
+
+  private managesBots(groupId: string) {
+    return (this.roleBook.groupBits(groupId, this.meId) & bitOf("ManageBots")) !== 0n
+  }
+
+  setPlace(botId: string, groupId: string, patch: PlacePatch): BotGroupPlace {
+    const place = this.placesOf(botId).find((p) => p.groupId === groupId)
+    if (!place) throw new FakeError("Invalid", "This Bot isn't in the Group")
+    const { limitMode: _, ...owners } = patch
+    if (Object.values(owners).some((v) => v !== undefined) && this.bots.get(botId)!.ownerId !== this.meId)
+      throw new FakeError("Forbidden", "Only the Bot's owner can change this")
+    if (patch.limitMode !== undefined && !this.managesBots(groupId))
+      throw new FakeError("Forbidden", "You need the ManageBots permission to do this")
+    this.places.set(`${botId} ${groupId}`, { ...this.placeOf(botId, groupId), ...patch })
+    return { ...place, ...patch }
   }
 
   // ---- Bot access: grants, requests, Activity (a single-person world: the server's rules, the same shapes) ----
@@ -2453,54 +2584,6 @@ export class FakeDb {
       (g) => g.botId === botId && g.subjectKind === subjectKind && g.subjectId === subjectId,
     )
     if (at >= 0) this.grants.splice(at, 1)
-  }
-
-  // ---- Runners: my own setup for a Bot (a single-person world, so only mine exist) ----
-
-  readonly runners = new Map<string, BotRunner>()
-
-  myRunner(botId: string): BotRunner | null {
-    if (!this.bots.has(botId)) throw new FakeError("NotFound", "bot")
-    const runner = this.runners.get(botId)
-    return runner
-      ? { ...runner, online: this.connectors.find((c) => c.id === runner.connectorId)?.online ?? false }
-      : null
-  }
-
-  setRunner(
-    botId: string,
-    connectorId: string,
-    projectId: string | null,
-    model: ModelSelection | null,
-    runtimeMode: RuntimeMode,
-  ): BotRunner {
-    const bot = this.bots.get(botId)
-    if (!bot) throw new FakeError("NotFound", "bot")
-    if (bot.ownerId === this.meId) throw new FakeError("Invalid", "Your own Bot runs on your own computer already")
-    if (bot.runsOn === "owner") throw new FakeError("Invalid", "This Bot runs only on its owner's computer")
-    const connector = this.connectors.find((c) => c.id === connectorId)
-    if (!connector) throw new FakeError("NotFound", "connector")
-    if (!connector.capabilities.includes(CAPABILITY_BOT_RECIPES))
-      throw new FakeError("Invalid", "Update nawah-connector on this computer")
-    const project = projectId === null ? null : this.projects.get(connectorId)?.find((p) => p.id === projectId)
-    if (projectId !== null && !project) throw new FakeError("Invalid", "That computer has no such project")
-    const runner: BotRunner = {
-      botId: id(botId),
-      connectorId: connector.id,
-      t3ProjectId: project ? project.id : null,
-      t3ProjectName: project ? project.name : null,
-      model,
-      runtimeMode,
-      online: connector.online,
-      createdAt: this.now(),
-    }
-    this.runners.set(botId, runner)
-    return runner
-  }
-
-  removeRunner(botId: string) {
-    if (!this.bots.has(botId)) throw new FakeError("NotFound", "bot")
-    this.runners.delete(botId)
   }
 
   openRequests(): Array<BotRequest> {
@@ -2570,13 +2653,13 @@ export class FakeDb {
   }
 
   /** A Bot's T3 skills, for the `$` picker: the same few for every Bot, as T3 Code's own skills would list. */
-  botSkills(botId: string) {
+  botSkills(botId: string): Array<BotSkill> {
     if (!this.bots.has(botId)) throw new FakeError("NotFound", "bot")
     return [
-      { name: "review", description: "Review the open pull request" },
-      { name: "code-review", description: "Check a diff against the repo's standards" },
-      { name: "deploy", description: "Ship the main branch" },
-      { name: "diagnose", description: "Find why something is broken or slow" },
+      { name: "review", description: "Review the open pull request", place: "project" },
+      { name: "code-review", description: "Check a diff against the repo's standards", place: "computer" },
+      { name: "deploy", description: "Ship the main branch", place: "project" },
+      { name: "diagnose", description: "Find why something is broken or slow", place: "computer" },
     ]
   }
 
@@ -2588,7 +2671,7 @@ export class FakeDb {
     const mine = groupsOf(this.meId)
     const q = query.toLowerCase()
     return [...this.bots.values()]
-      .filter((b) => !parts.has(b.id) && b.guestAccess !== "off")
+      .filter((b) => !parts.has(b.id) && b.kind === "everywhere" && b.guestAccess !== "off")
       .filter((b) => b.guestAccess === "everyone" || [...groupsOf(b.ownerId)].some((g) => mine.has(g)))
       .filter((b) => b.handle.startsWith(q) || b.displayName.toLowerCase().startsWith(q))
       .slice(0, limit)
@@ -2752,7 +2835,7 @@ export class FakeDb {
       t3Version: "0.1.16",
       online: true,
       lastSeenAt: t0,
-      capabilities: [CAPABILITY_BOT_RECIPES],
+      capabilities: [CAPABILITY_BOT_RECIPES, CAPABILITY_SKILLS, CAPABILITY_BOT_SKILLS],
       createdAt: t0 - 7 * DAY,
     }
     this.connectors.push(laptop)
@@ -2777,6 +2860,7 @@ export class FakeDb {
         connectorId: id(connectorId),
         t3ProjectId: id(`t3p_${project}`),
         t3ProjectName: project,
+        computerName: ownerId === ali ? laptop.name : null,
         replyIn: "mention",
         chatMode: "threads",
         guestAccess: "off",
@@ -2995,6 +3079,10 @@ export class FakeDb {
       decidedBy: null,
       decidedAt: null,
       createdAt: at(67 * MIN),
+      reason: "mode",
+      similar: null,
+      action: null,
+      groupId: null,
     }
     this.approvals.set(pending.id, pending)
     this.botStatus.set(reviewer, { botId: id(reviewer), state: "needs-you", detail: "1 waiting" })
@@ -3226,6 +3314,10 @@ export class FakeDb {
       decidedBy: id(ali),
       decidedAt: at(2 * DAY - 4 * MIN),
       createdAt: at(2 * DAY - 3 * MIN),
+      reason: "mode",
+      similar: null,
+      action: null,
+      groupId: null,
     }
     this.approvals.set(allowed.id, allowed)
     say(atlasChat.id, atlas, "Allowed", 2 * DAY - 3 * MIN, {
@@ -3238,10 +3330,9 @@ export class FakeDb {
     seedPin(atlasAnswer, ali, 2 * DAY - 2 * MIN, 2 * DAY - 2 * MIN)
     readAll(atlasChat.id, ali)
 
-    // Bot access: Hussein's reviewer runs on people's own computers and anyone may chat with it.
+    // Bot access: anyone may chat with Hussein's reviewer.
     this.bots.set(reviewer, {
       ...this.bots.get(reviewer)!,
-      runsOn: "user-then-owner",
       chatAccess: "everyone",
       soul: "You are a precise, kind code reviewer.",
       instructions: "Review the change you are pointed at. Lead with what could break.",

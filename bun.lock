@@ -42,6 +42,7 @@
         "@effect/platform-bun": "catalog:",
         "@effect/sql-pg": "catalog:",
         "@nawah/contracts": "workspace:*",
+        "@nawah/templates": "workspace:*",
         "effect": "catalog:",
       },
       "devDependencies": {
@@ -57,6 +58,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@nawah/contracts": "workspace:*",
+        "@nawah/templates": "workspace:*",
         "@nawah/ui": "workspace:*",
         "effect": "catalog:",
         "marked": "18.3.0",
@@ -77,6 +79,7 @@
       "dependencies": {
         "@effect/platform-bun": "catalog:",
         "@nawah/contracts": "workspace:*",
+        "@nawah/templates": "workspace:*",
         "effect": "catalog:",
       },
       "devDependencies": {
@@ -90,6 +93,37 @@
       "name": "@nawah/contracts",
       "version": "0.0.0",
       "dependencies": {
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@types/bun": "1.4.5",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
+    "packages/registry": {
+      "name": "@nawah/registry",
+      "version": "0.0.0",
+      "dependencies": {
+        "@effect/platform-bun": "catalog:",
+        "@nawah/contracts": "workspace:*",
+        "@nawah/templates": "workspace:*",
+        "effect": "catalog:",
+      },
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@types/bun": "1.4.5",
+        "typescript": "catalog:",
+        "vitest": "catalog:",
+      },
+    },
+    "packages/templates": {
+      "name": "@nawah/templates",
+      "version": "0.0.0",
+      "dependencies": {
+        "@nawah/contracts": "workspace:*",
+        "@noble/hashes": "2.0.1",
         "effect": "catalog:",
       },
       "devDependencies": {
@@ -173,9 +207,15 @@
 
     "@nawah/one": ["@nawah/one@workspace:apps/one"],
 
+    "@nawah/registry": ["@nawah/registry@workspace:packages/registry"],
+
     "@nawah/server": ["@nawah/server@workspace:apps/server"],
 
+    "@nawah/templates": ["@nawah/templates@workspace:packages/templates"],
+
     "@nawah/ui": ["@nawah/ui@workspace:packages/ui"],
+
+    "@noble/hashes": ["@noble/hashes@2.0.1", "", {}, "sha512-XlOlEbQcE9fmuXxrVTXCTlG2nlRXa9Rj3rr5Ue/+tX+nmkgbX720YHh0VR3hBF9xDvwnb8D2shVGOwNx+ulArw=="],
 
     "@oxc-project/types": ["@oxc-project/types@0.160.0", "", {}, "sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA=="],
 

@@ -11,6 +11,7 @@ import {
   type TurnEvent,
   type TurnId,
 } from "@nawah/contracts"
+import { NAWAH_TEMPLATES } from "@nawah/templates/nawah"
 import { Clock, Effect, Layer } from "effect"
 import { HttpRouter } from "effect/http"
 import { SqlClient } from "effect/sql"
@@ -22,17 +23,21 @@ import { flush, groupWith, makeTestApp, person, send, signedUp } from "../../tes
 import { AuthService } from "../auth/AuthService.ts"
 import { schedulerRound } from "../automations/AutomationScheduler.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
+import { ApprovalService } from "../bots/ApprovalService.ts"
 import { Bot } from "../bots/Bot.ts"
+import { BotPlaces } from "../bots/BotPlaces.ts"
 import { BotService } from "../bots/BotService.ts"
 import { ChannelService } from "../channels/ChannelService.ts"
 import { ConnectionService } from "../connections/ConnectionService.ts"
 import { ConnectionRoutes } from "../connections/routes.ts"
+import { GroupService } from "../groups/GroupService.ts"
 import { PhotoStore } from "../groups/PhotoStore.ts"
 import { PageMetas } from "../links/PageMetas.ts"
 import { syncBot } from "../connectors/online.ts"
 import { MediaService } from "../media/MediaService.ts"
 import { MediaRoutes } from "../media/routes.ts"
 import { StoryService, type PostStory } from "../stories/StoryService.ts"
+import { TemplateBots } from "../templates/TemplateBots.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { OPEN_SETTINGS } from "./ownerSettings.ts"
 
@@ -288,6 +293,22 @@ it.layer(appWith({ createBots: "admins" }), { timeout: 120_000 })("owner rules: 
       const { connectorId } = yield* makeConnector(boss)
       yield* fakeConnector(connectorId)
       yield* syncBot(connectorId)
+      // Nor from a template.
+      const { id, digest } = NAWAH_TEMPLATES[0]!
+      const input = {
+        connectorId,
+        t3ProjectId: "proj-1" as never,
+        handle: "from_template",
+        displayName: "Mine",
+        replyIn: "mention",
+        runtimeMode: "approval-required",
+        model: null,
+        template: { ref: { _tag: "nawah", id }, digest },
+      } as const
+      const made = yield* TemplateBots
+      expect((yield* forbidden(made.create((yield* person("cat")).id, input))).message).toBe(
+        "Only admins can make Bots on this server",
+      )
       const bot = yield* (yield* BotService).create(boss.id, {
         connectorId,
         t3ProjectId: "proj-1" as never,
@@ -344,6 +365,32 @@ it.layer(appWith({ botMaxAccess: "auto-accept-edits" }), { timeout: 120_000 })("
       expect(fake.starts()[0]).toMatchObject({
         runtimeMode: "auto-accept-edits",
         maxRuntimeMode: "auto-accept-edits",
+      })
+      // The approval says whose limit it was, and the owner's own rules don't answer above it.
+      const approvals = yield* ApprovalService
+      yield* approvals.addRule(bot.id, "command", "ls", "exact", owner.id)
+      yield* fake.emit(bot.id, (turnId) => ({
+        _tag: "ApprovalRequested",
+        turnId,
+        requestId: "r_cap" as never,
+        tool: "command",
+        summary: "ls",
+        detail: null,
+        text: "ls",
+        shell: "posix",
+      }))
+      expect(yield* waitFor(approvals.pending(owner.id), (p) => p.length === 1)).toMatchObject([
+        { reason: "server-limit", similar: null },
+      ])
+      // The Group's settings can't raise it either, and its admins see what really runs.
+      const { group } = yield* (yield* GroupService).create(owner.id, "Team", "general", [])
+      yield* (yield* GroupService).addBot(owner.id, group.id, bot.id)
+      const places = yield* BotPlaces
+      yield* places.set(owner.id, bot.id, group.id, { mode: "full-access", memberMode: "full-access" })
+      expect((yield* places.inGroup(owner.id, group.id))[0]!.modes).toEqual({
+        owner: "auto-accept-edits",
+        trusted: "auto-accept-edits",
+        user: "auto-accept-edits",
       })
     }),
   )
@@ -414,7 +461,7 @@ it.layer(appWith({ botMaxAccess: "auto" }), { timeout: 120_000 })("owner rules: 
         () => fake.starts().length,
         (n) => n === 1,
       )
-      expect(fake.starts()[0]!.runtimeMode).toBe("auto-accept-edits")
+      expect(fake.starts()[0]!.runtimeMode).toBe("approval-required")
       yield* fake.emit(bot.id, done("ok"))
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "completed")
       const sql = yield* SqlClient.SqlClient

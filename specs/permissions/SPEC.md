@@ -8,11 +8,11 @@ Who can see me, who can use a Bot and on whose computer, and what a Group role a
 | A · Group roles and rooms | Custom roles in the style of Discord, overwrites on Sections and rooms, private rooms, `@everyone` and role mentions, bans | `0025_room_overwrites` |
 | B · Contacts and privacy | A Contacts list, privacy settings in the style of Telegram, blocking | `0026_contacts_privacy` |
 | C · Bot access | Who can use a Bot and at what level, requests to the owner, caps on each level, Bot Chats for other people, the Activity tab | `0027_bot_access` |
-| D · Bots on people's computers | A Bot's soul and instructions, templates, runners, turns on the asker's own computer | `0028_bot_runners` |
+| D · The recipe | A Bot's soul and instructions, templates. Runners and turns on the asker's computer are replaced by `specs/bot-model/SPEC.md` §1 | `0028_bot_runners` |
 
 Out of scope: the changes log (audit log), timeouts, letting Trusted people approve steps, phone-number privacy (Nawah has no phone numbers), syncing contacts from the phone, and Bots that are cloned or forked from someone else's Bot.
 
-The contract is `packages/contracts/src/permissions.ts` (flags, privacy, Bot access and runners) together with the new RPCs in `rpc.ts`. Every field this adds to a payload the server sends gets `Schema.withDecodingDefaultKey(...)`, with a test that decodes a payload without it.
+The contract is `packages/contracts/src/permissions.ts` (flags, privacy, and Bot access) together with the new RPCs in `rpc.ts`. Every field this adds to a payload the server sends gets `Schema.withDecodingDefaultKey(...)`, with a test that decodes a payload without it.
 
 ## 0 · Engine
 
@@ -20,7 +20,6 @@ The contract is `packages/contracts/src/permissions.ts` (flags, privacy, Bot acc
   - `GroupPermissions` answers `forGroup(groupId, memberId)` and `forRoom(roomId, memberId)` with a `PermissionSet`, and `require(scope, memberId, flag)`, which fails with `Forbidden` and names the missing permission.
   - `Privacy` answers `canSee(viewer, target, key)` and `isBlocked(a, b)`, in either direction.
   - `BotAccess` answers `levelOf(botId, personId, where)` and `require(...)`.
-  - `BotRunners` picks the computer a turn runs on (part D).
 - Every Group check goes through `GroupPermissions`. That covers the 16 `requireRole` calls in `GroupService`, the admin checks in `MessageService.delete` and `ThreadService.requireModerator`, and the owner rule in `removeMember`. Before part A lands, the tests show every RPC answers as it does today.
 - **`participants` stays the access table for rooms.** Every message, receipt, event and Inbox query already checks it, so none of them change. `GroupPermissions.syncRoom(roomId)` recomputes a room's participants from `ViewRoom` whenever any of these change: membership, a role's bits, a member's roles, an overwrite, or a ban. It runs in the same transaction as the change.
   - Someone who loses `ViewRoom` is removed the same way `removeMember` removes them from a room, with the same events.
@@ -187,13 +186,15 @@ In a Group room, both checks must pass: the room's `UseBots` and the Bot's level
 
 `Bot.levelCaps`: `{ trusted: Cap, user: Cap }`, where `Cap` is `{ runtimeMode, tools: ToolGroup[], turnsPerHour }`. Owner turns are never capped.
 
+> **Modes replaced** by `specs/bot-model/SPEC.md` §1: in a Group, `bot_places.member_mode` replaces the `user` mode cap, and a Group limit holds for everyone, the owner too. The tool groups and turns per hour below stay.
+
 | | Default for `trusted` | Default for `user` |
 |---|---|---|
 | `runtimeMode` | the Bot's own | `approval-required` |
 | `tools` | `read`, `send`, `threads`, `content` | `read`, `send` |
 | `turnsPerHour` (for each person) | 60 | 10 |
 
-- A turn runs at the lower of the Bot's mode and the cap's mode, in this order: `approval-required < auto-accept-edits < auto < full-access`.
+- Outside a Group, a turn runs at the lower of the Bot's mode and the cap's mode, in this order: `approval-required < auto-accept-edits < auto < full-access`.
 - **Tool groups** split `BOT_ENDPOINTS` in `apps/server/src/mcp/tools.ts`:
   - `read`: `home.list`, `conversations.get`, `messages.list`, `messages.search`, `threads.*` reads, `groups.get`, `groups.members`, `people.search`
   - `send`: `messages.send`, `messages.edit`, `messages.delete` (its own), `messages.react`
@@ -220,13 +221,15 @@ In a Group room, both checks must pass: the room's `UseBots` and the Bot's level
 
 In Bot settings (layout: `specs/bot-platform/SPEC.md` §1), **People** holds:
 - The open requests, on top.
-- Who can use it and who can message it (`useAccess`, `chatAccess`).
+- Who can use it and who can message it (`useAccess`, `chatAccess`; the second only for a Bot that is "Everywhere"). For a "Just me" Bot the page only says so.
 - People and Groups: grants, with a level picker and Remove.
 - Caps for each level.
 
 Guest mode (`guestAccess`) and the Pause switch are in **General**. Requests also show in the Inbox. People's turns are in **Activity**.
 
-## D · Bots on people's computers
+## D · The recipe
+
+> **Replaced** by `specs/bot-model/SPEC.md` §1, except the recipe below: a Bot runs only on its owner's computer. Runners, `runsOn`, turns on the asker's computer and rules per person are gone.
 
 ### The recipe
 
@@ -238,40 +241,10 @@ Guest mode (`guestAccess`) and the Pause switch are in **General**. Requests als
 
   > Checked at the pinned T3 v0.1.16: the `project.create` mutation (`ProjectCreatePayload`, `packages/contracts/src/project.ts`) takes `workspaceRoot` and `createWorkspaceRootIfMissing`. The connector's vendored `t3/schema.ts` gains it beside `thread.create`.
 
-### Where it runs
-
-`Bot.runsOn` is one of:
-- `owner`: the default, and today's behavior;
-- `user-then-owner`: the asker's computer when they've set one up and it's online, otherwise the owner's;
-- `user`: only the asker's computer.
-
-A **runner** is one person's setup for one Bot: `bot_runners` (`bot_id`, `person_id`, `connector_id`, `t3_project_id` null (null means the Bot's own folder), `t3_project_name`, `model` null, `runtime_mode`, `created_at`, PK (`bot_id`, `person_id`)).
-- RPCs: `bots.myRunner(botId)` · `bots.setRunner(botId, connectorId, projectId?, model?, runtimeMode)` (needs a level of at least `user` and `runsOn` ≠ `owner`; the connector must be mine and support recipes) · `bots.removeRunner(botId)`.
-- The UI is a "Run on my computer" card in the Bot's profile and Bot Chat. It lets the person pick a computer, a project (default "The Bot's own folder"), a model and a mode.
-- **Model:** the runner's model, else the Bot's model when that computer lists it, else that computer's default. Each turn uses the person's own provider accounts.
-- **Mode:** the runner's choice, which defaults to the Bot's mode. Level caps don't apply, because it's the person's own machine. Tool groups still do, because they decide what the Bot can do on Nawah.
-
-### Routing a turn
-
-The trigger's author is the **asker**.
-1. The owner's turns run on the owner's computer.
-2. If `runsOn` ≠ `owner` and the asker has a runner whose connector is online, the turn runs there. Otherwise, under `user-then-owner` it runs on the owner's computer. Under `user` the turn fails with "Set up @bot on your computer to use it", with a button that opens the runner card.
-3. A T3 thread is only reused on the computer it lives on. When a Nawah thread continues on a different computer, the turn starts a new T3 thread with the last 20 messages of that thread as context, the way a room turn does.
-
-`bot_turns` gains `connector_id` and `runner_person_id` (null means the owner).
-
-### Approvals, steps and privacy
-
-- A turn on the asker's computer sends its approval and question cards, Inbox items, steps and to-dos to the asker only. `approvals.answer` checks `bot_turns.runner_person_id` instead of the Bot's owner, and the "Waiting for <name>" line names the asker.
-- **Always allow** rules on a runner are stored for that (Bot, person) pair: `bot_rules.person_id`. They never apply to the owner's computer, and the owner's rules never apply to theirs.
-- The owner sees these turns in Activity as a summary only.
-- `BotStatusChanged` reflects only the owner's computer. A person sees their own runner's state on the Bot's avatar in their own Bot Chat.
-- MCP: the connector's bridge already carries the Bot's credentials. The server finds the turn by T3 thread among the turns on **that** connector. That turn acts as the Bot, with the asker's level, tool groups and the scope for non-owner turns.
-
 ### Connector
 
-- `connector.hello` gains `capabilities: string[]` (default `[]`). A connector that ships this sends `["bot-recipes"]`. `bots.setRunner` refuses a computer without it: "Update nawah-connector on this computer".
-- A runner's computer gets `ListProjects` / `ListModels` through `connectors.projects` / `connectors.models`. Those are already owner-only, and the person owns their own connector.
+- `connector.hello` has `capabilities: string[]` (default `[]`). A connector that can keep a Bot's own folder sends `bot-recipes`; without it the server answers "Update nawah-connector on this computer".
+- MCP: the server finds the turn by T3 thread among the turns on **that** connector. The turn acts as the Bot, with the asker's level, tool groups and the scope for non-owner turns.
 
 ## Migrations
 
@@ -281,13 +254,13 @@ The trigger's author is the **asker**.
 | `0025_room_overwrites` | `group_overwrites`, `group_bans` |
 | `0026_contacts_privacy` | `contacts`, `privacy_rules`, `blocks`, `people.read_receipts`, `people.last_seen_at` |
 | `0027_bot_access` | `bot_grants`, `bot_requests`, `bots.use_access`, `bots.chat_access`, `bots.level_caps` (jsonb), `bots.paused`, `contacts` added to the `guest_access` check |
-| `0028_bot_runners` | `bots.soul`, `bots.instructions`, `bots.recipe_version`, `bots.runs_on`, `bot_runners`, `bot_turns.connector_id`, `bot_turns.runner_person_id`, `bot_rules.person_id` |
+| `0028_bot_runners` | `bots.soul`, `bots.instructions`, `bots.recipe_version`, `bots.runs_on`, `bot_runners`, `bot_turns.connector_id`, `bot_turns.runner_person_id`, `approval_rules.person_id` (the runner parts are dropped by `0043_bot_owner_computer`) |
 
 Every list stays paged (limit ≤ 100), and every query is scoped to the caller.
 
 ## Clients
 
-Each part ships its UI on web (`apps/web`), One (`apps/one`) and mobile (`apps/mobile`) together, using the same components (see the unified UI rule). The vocabulary is SPEC §2's, plus **Role**, **Contact** and **Runner**, which appears in the UI only as "Run on my computer". In Arabic: دور (Role), جهة اتصال (Contact).
+Each part ships its UI on web (`apps/web`), One (`apps/one`) and mobile (`apps/mobile`) together, using the same components (see the unified UI rule). The vocabulary is SPEC §2's, plus **Role** and **Contact**. In Arabic: دور (Role), جهة اتصال (Contact).
 
 ## Tests
 
@@ -296,7 +269,7 @@ Deny tests, on top of §13's:
 - **Private rooms:** a member without `ViewRoom` reading messages, receiving `MessageUpserted`, or getting an Inbox item.
 - **Privacy:** presence, photo, search and `chats.open` for each value of `base`, `allow` and `deny`; it works both ways for `lastSeen` and read receipts; every effect of a block.
 - **Bot access:** each level for each place; `UseBots` deny together with a granted level; a request answered twice (`Conflict`); going over `turnsPerHour`; a tool outside the turn's groups; a paused Bot.
-- **Runners:** a turn routed to the asker's computer; the owner can't answer its approval; rules for each pair; a `user` Bot without a runner; a Nawah thread continued on another computer that gets a new T3 thread; MCP from a runner's computer acting on a conversation outside the asker's scope.
+
 
 ## Owner decisions (2026-12-19)
 
@@ -315,6 +288,4 @@ Deny tests, on top of §13's:
 - **Roles.** Every role change (`create`, `update`, `delete`, `move`, `assign`) and `syncRoom` takes the Group's row lock before it reads the roles or what the actor holds. `roles.create` is refused for an actor whose top is `@everyone`, unless they are the owner or hold `Administrator`. Changing `@everyone` relabels members in one statement.
 - **Members.** Removing a Bot needs `ManageBots` as well as `RemoveMembers`. Editing a message in a room needs `SendMessages` (`SendInThreads` in a thread) there.
 - **Bot tools.** An admin tool is offered when the Bot holds the flag it needs (`ManageGroup`, `ManageRooms`, `RemoveMembers`, `BanMembers` or `ManageRoles`), not by its role label. On a turn someone other than the owner started, `roles.assign`, `roles.unassign`, `groups.removeMember`, `groups.ban` and `groups.unban` also need the asker to hold the flag and sit above the member and role, and a Bot's removal needs the asker's `ManageBots`.
-- **Failures.** A turn on a person's own computer posts only a generic reason to the room ("Failed: something went wrong.", "Couldn't start this turn: T3 didn't start the turn").
 - **Paging.** `bots.grants` is paged at 100 by `afterCreatedAt` and `afterSubjectId`; `bots.requests` and `approvals.pending` page by `before` (the last `createdAt`). All three cursors are optional, so an older client gets the first page.
-

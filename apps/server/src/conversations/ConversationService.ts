@@ -80,7 +80,7 @@ export class ConversationService extends Context.Service<
     /** Everyone who sees events of this conversation; nobody while its Group is hidden. */
     participantPersons(conversationId: ConversationId): Effect.Effect<Array<PersonId>>
     /** `viewer` sees each person as they may: their own names for Contacts, no hidden photos, presence as allowed. */
-    membersOf(memberIds: ReadonlyArray<string>, viewer?: PersonId): Effect.Effect<ConversationMembers>
+    membersOf(memberIds: ReadonlyArray<string>, viewer: PersonId): Effect.Effect<ConversationMembers>
     get(
       me: PersonId,
       conversationId: ConversationId,
@@ -171,7 +171,7 @@ export class ConversationService extends Context.Service<
 
       const membersOf = Effect.fn("ConversationService.membersOf")(function* (
         memberIds: ReadonlyArray<string>,
-        viewer?: PersonId,
+        viewer: PersonId,
       ) {
         const ids = dedupe(memberIds)
         const [persons, bots] = yield* Effect.all([
@@ -179,13 +179,17 @@ export class ConversationService extends Context.Service<
           loadBots(
             sql,
             ids.filter((m) => m.startsWith("b_")),
+            viewer,
           ).pipe(Effect.orDie),
         ])
         return { people: persons, bots, guests: [], former: [] } satisfies ConversationMembers
       })
 
       /** Bots that answered in each conversation as guests and are not members, the first 20 by id per conversation. */
-      const guestsOf = Effect.fn("ConversationService.guestsOf")(function* (conversationIds: ReadonlyArray<string>) {
+      const guestsOf = Effect.fn("ConversationService.guestsOf")(function* (
+        conversationIds: ReadonlyArray<string>,
+        viewer: PersonId,
+      ) {
         if (conversationIds.length === 0) return new Map<string, ConversationMembers["guests"]>()
         const rows = yield* sql<{ conversationId: string; botId: string }>`
           SELECT conversation_id, bot_id FROM (
@@ -197,6 +201,7 @@ export class ConversationService extends Context.Service<
         const bots = yield* loadBots(
           sql,
           rows.map((r) => r.botId),
+          viewer,
         ).pipe(Effect.orDie)
         const byConversation = new Map<string, ConversationMembers["guests"][number][]>()
         for (const r of rows) {
@@ -243,7 +248,7 @@ export class ConversationService extends Context.Service<
               rows.map((r) => r.memberId),
               me,
             )),
-            guests: (yield* guestsOf([conversationId])).get(conversationId) ?? [],
+            guests: (yield* guestsOf([conversationId], me)).get(conversationId) ?? [],
             former: channelAdmin === null ? yield* formerOf(conversationId) : [],
           },
           lastReadSeq,
@@ -362,7 +367,10 @@ export class ConversationService extends Context.Service<
           others.map((o) => o.memberId),
           me,
         )
-        const guests = yield* guestsOf(convs.filter((c) => c.kind === "chat").map((c) => c.id))
+        const guests = yield* guestsOf(
+          convs.filter((c) => c.kind === "chat").map((c) => c.id),
+          me,
+        )
         const memberById = new Map<string, ConversationMembers>()
         for (const o of others) {
           const m = memberById.get(o.conversationId) ?? {
@@ -459,9 +467,16 @@ export class ConversationService extends Context.Service<
               const [row] = yield* sql<{ id: string }>`
               INSERT INTO conversations (id, kind, bot_id, pair_key, created_at) VALUES (${newId("c")}, 'bot-chat', ${botId}, ${key}, ${t})
               ON CONFLICT (pair_key) DO NOTHING RETURNING id`
-              if (!row) return null
-              yield* sql`INSERT INTO participants (conversation_id, member_id) VALUES (${row.id}, ${me}), (${row.id}, ${botId})`
-              return row.id
+              if (row) {
+                yield* sql`INSERT INTO participants (conversation_id, member_id) VALUES (${row.id}, ${me}), (${row.id}, ${botId})`
+                return row.id
+              }
+              // One that closed when the Bot became a Group's opens again, with its messages, all read.
+              const [reopened] = yield* sql<{ id: string }>`
+                INSERT INTO participants (conversation_id, member_id, last_read_seq, last_delivered_seq)
+                SELECT c.id, m.id, c.last_seq, c.last_seq FROM conversations c, (VALUES (${me}), (${botId})) AS m (id)
+                WHERE c.pair_key = ${key} ON CONFLICT DO NOTHING RETURNING conversation_id AS id`
+              return reopened?.id ?? null
             }),
           )
           .pipe(Effect.orDie)

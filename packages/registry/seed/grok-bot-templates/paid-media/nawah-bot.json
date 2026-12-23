@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "name": "Paid Media",
+  "description": "Numbers and a Slack draft. The budget does not move itself.",
+  "category": "marketing",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/recommend-media-realloc"
+  ],
+  "automations": [
+    {
+      "name": "Recommend Media Realloc",
+      "prompt": "Use the recommend-media-realloc skill for everything since your last run. If a source is missing, say so and stop.",
+      "when": {
+        "_tag": "weekly",
+        "days": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "time": "17:00"
+      }
+    }
+  ],
+  "connect": [
+    {
+      "name": "Slack",
+      "why": "Reads the channels you name"
+    },
+    {
+      "name": "Google Drive",
+      "why": "Reads the files and exports you name"
+    }
+  ],
+  "firstTask": "Pull current spend and performance by campaign. Compare it with the monthly budget and target customer acquisition cost (CAC), then recommend reallocations with the supporting numbers. Draft a Slack update for the growth team. Do not change budgets or send the message."
+}

@@ -1,4 +1,13 @@
-import type { BotState, HtmlPage, Question, T3RequestId, T3ThreadId, TurnState, TurnStep } from "@nawah/contracts"
+import type {
+  ApprovalAction,
+  BotState,
+  HtmlPage,
+  Question,
+  T3RequestId,
+  T3ThreadId,
+  TurnState,
+  TurnStep,
+} from "@nawah/contracts"
 
 /**
  * The lifecycle of one Bot turn as a pure function: (machine, event) -> (machine, effects).
@@ -27,6 +36,10 @@ export interface ApprovalAsk {
   readonly detail: string | null
   /** Set when the agent asked questions (tool "question"). */
   readonly questions?: ReadonlyArray<Question>
+  /** The prefix rule its approval may offer. */
+  readonly similar?: string | null
+  /** A call of one of Nawah's own tools: what the card says it will do. */
+  readonly action?: ApprovalAction | null
 }
 
 export type Event =
@@ -40,6 +53,8 @@ export type Event =
   /** An approval no rule covers: the owner has to decide. */
   | ({ readonly _tag: "ApprovalNeeded" } & ApprovalAsk)
   | { readonly _tag: "AutoAllowed"; readonly requestId: T3RequestId; readonly summary: string }
+  /** One of Nawah's own tools that needs no approval: nobody is told. */
+  | { readonly _tag: "ToolAllowed"; readonly requestId: T3RequestId }
   /** The owner answered one approval (the Respond command already went out). */
   | { readonly _tag: "Decided" }
   | { readonly _tag: "Completed"; readonly text: string }
@@ -48,7 +63,8 @@ export type Event =
   | { readonly _tag: "Stopped" }
   /** Someone pressed Stop. */
   | { readonly _tag: "StopRequested" }
-  | { readonly _tag: "ConnectorLost" }
+  /** `resumable`: T3 can be asked about this turn again when the computer is back. */
+  | { readonly _tag: "ConnectorLost"; readonly resumable: boolean }
 
 export type Outcome = "completed" | "failed" | "stopped" | "interrupted"
 
@@ -61,6 +77,7 @@ export type Effect =
   | { readonly _tag: "PostHtml"; readonly page: HtmlPage }
   | ({ readonly _tag: "CreateApproval" } & ApprovalAsk)
   | { readonly _tag: "AutoRespond"; readonly requestId: T3RequestId }
+  /** T3's run must end: said now, or once the computer is back, and before the next turn starts. */
   | { readonly _tag: "SendStop" }
   /** Closes the reply message. `text` is T3's final text when it sent one; `reason` is a short note for the reader. */
   | {
@@ -121,7 +138,9 @@ export const transition = (m: Machine, e: Event): Step => {
           machine: { ...m, state: "queued", pending: 0 },
           effects: [{ _tag: "ExpirePending" }, { _tag: "Requeue" }],
         }
-      return end(m, "interrupted", null, "Interrupted: your computer went offline.")
+      // T3 keeps an Approval open while Nawah is away, so its answer can wait.
+      if (e.resumable && m.state === "awaiting-approval") return same(m)
+      return end(m, "interrupted", null, "Interrupted: your computer went offline.", [{ _tag: "SendStop" }])
 
     default:
       break
@@ -150,6 +169,8 @@ export const transition = (m: Machine, e: Event): Step => {
           { _tag: "PostStep", step: { kind: "info", title: "Allowed by your rule", detail: e.summary } },
         ],
       }
+    case "ToolAllowed":
+      return { machine: running(m), effects: [{ _tag: "AutoRespond", requestId: e.requestId }] }
     case "ApprovalNeeded": {
       return {
         machine: { ...m, state: "awaiting-approval", pending: m.pending + 1 },

@@ -309,12 +309,13 @@ export const fakeHandlers = (db: FakeDb) =>
       "connectors.models": ({ connectorId }) => run(() => db.models(connectorId)),
       "bots.list": () => run(() => db.botsList()),
       "bots.create": (input) => run(() => db.createBot(input)),
-      "bots.update": ({ botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess, ...access }) =>
-        run(() => db.updateBot(botId, displayName, replyIn, runtimeMode, model, chatMode, guestAccess, access)),
-      "bots.myRunner": ({ botId }) => run(() => db.myRunner(botId)),
-      "bots.setRunner": ({ botId, connectorId, projectId, model, runtimeMode }) =>
-        run(() => db.setRunner(botId, connectorId, projectId, model, runtimeMode)),
-      "bots.removeRunner": ({ botId }) => run(() => db.removeRunner(botId)),
+      "bots.update": ({ botId, ...patch }) => run(() => db.updateBot(botId, patch)),
+      "bots.myRunner": () => run(() => null),
+      "bots.setRunner": () =>
+        run(() => {
+          throw new FakeError("Invalid", "A Bot runs only on its owner's computer")
+        }),
+      "bots.removeRunner": () => run(() => {}),
       "bots.grants": ({ botId }) => run(() => db.grantsOf(botId)),
       "bots.setGrant": ({ botId, subjectKind, subjectId, level }) =>
         run(() => db.setGrant(botId, subjectKind, subjectId, level)),
@@ -373,8 +374,14 @@ export const fakeAgentHandlers = (db: FakeDb) =>
     AgentRpcs.of({
       "server.mine": () => run(() => db.myServer()),
       "agents.updateBot": ({ botId, ...patch }) => run(() => db.agents.updateBot(botId, patch)),
-      "agents.notes": ({ botId }) => run(() => db.agents.getNotes(botId)),
-      "agents.setNotes": ({ botId, notes }) => run(() => db.agents.setNotes(botId, notes)),
+      "bots.move": ({ botId, connectorId, t3ProjectId }) => run(() => db.moveBot(botId, connectorId, t3ProjectId)),
+      "bots.places": ({ botId }) => run(() => db.placesOf(botId)),
+      "bots.setPlace": ({ botId, groupId, patch }) => run(() => db.setPlace(botId, groupId, patch)),
+      "bots.inGroup": ({ groupId }) => run(() => db.kinds.inGroup(groupId)),
+      "bots.kindChanges": ({ botId, kind, homeGroupId }) => run(() => db.kinds.changes(botId, kind, homeGroupId)),
+      "bots.setKind": ({ botId, kind, homeGroupId }) => run(() => db.kinds.set(botId, kind, homeGroupId)),
+      "agents.notes": ({ botId, groupId }) => run(() => db.agents.getNotes(botId, groupId)),
+      "agents.setNotes": ({ botId, groupId, notes }) => run(() => db.agents.setNotes(botId, notes, groupId)),
       "automations.list": ({ botId }) => run(() => db.agents.list(botId)),
       "automations.save": ({ botId, id, draft }) => run(() => db.agents.save(botId, id, draft)),
       "automations.delete": ({ id }) => run(() => db.agents.remove(id)),
@@ -392,6 +399,18 @@ export const fakeAgentHandlers = (db: FakeDb) =>
       "connections.delete": ({ id }) => run(() => db.agents.removeConnection(id)),
       "connections.rotateKey": ({ id }) => run(() => db.agents.rotateConnectionKey(id)),
       "connections.contacts": ({ roomId }) => run(() => db.agents.contactsIn(roomId)),
+      "templates.list": (by) => run(() => db.templates.list(by)),
+      "templates.get": ({ ref }) => run(() => db.templates.get(ref)),
+      "templates.resolveGithub": ({ link }) => run(() => db.templates.resolveGithub(link)),
+      "templates.import": (input) => run(() => db.templates.importFile(input)),
+      "templates.draft": ({ botId, edits, forPublic }) => run(() => db.templates.draft(botId, edits, forPublic)),
+      "templates.publish": ({ botId, edits, digest, listed }) =>
+        run(() => db.templates.publish(botId, edits, digest, listed)),
+      "templates.unpublish": ({ id }) => run(() => db.templates.unpublish(id)),
+      "templates.unlist": ({ id, unlisted, author }) => run(() => db.templates.unlist(id, unlisted, author)),
+      "templates.updateFor": ({ botId }) => run(() => db.templates.updateFor(botId)),
+      "templates.applyUpdate": ({ botId, digest, fields, skills }) =>
+        run(() => db.templates.applyUpdate(botId, digest, fields, skills)),
       "threads.setOwner": ({ rootMessageId, owner }) => run(() => db.agents.setOwner(rootMessageId, owner)),
     }),
   )

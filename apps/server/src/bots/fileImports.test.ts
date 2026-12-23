@@ -67,13 +67,7 @@ it.layer(connectionsApp().layer, { timeout: 120_000 })("Whose words may read a f
     Effect.gen(function* () {
       const { ann, a, b, cid, fake, started } = yield* world
       const bots = yield* BotService
-      yield* bots.update(ann.id, a.id, {
-        displayName: a.displayName,
-        replyIn: a.replyIn,
-        runtimeMode: a.runtimeMode,
-        model: a.model,
-        guestAccess: "everyone",
-      })
+      yield* bots.update(ann.id, a.id, { guestAccess: "everyone" })
       const { people, rooms } = yield* groupWith(["cat"])
       const guest = yield* started(send(people[0]!.id, rooms[0]!.conversationId, `@${a.handle} @~/guest`))
       expect(guest.text).toContain("@ ~/guest")

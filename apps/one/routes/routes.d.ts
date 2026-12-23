@@ -18,6 +18,7 @@ declare module 'one' {
         | `/me`
         | `/settings`
       DynamicRoutes:
+        | `/bots/t/${OneRouter.SingleRoutePart<T>}`
         | `/c/${OneRouter.SingleRoutePart<T>}`
         | `/ch/${OneRouter.SingleRoutePart<T>}`
         | `/cj/${OneRouter.SingleRoutePart<T>}`
@@ -30,6 +31,7 @@ declare module 'one' {
         | `/stickers/${OneRouter.SingleRoutePart<T>}`
         | `/t/${OneRouter.SingleRoutePart<T>}`
       DynamicRouteTemplate:
+        | `/bots/t/[templateId]`
         | `/c/[conversationId]`
         | `/ch/[channelId]`
         | `/cj/[code]`
@@ -43,6 +45,7 @@ declare module 'one' {
         | `/t/[rootId]`
       IsTyped: true
       RouteTypes: {
+        "/bots/t/[templateId]": RouteInfo<{ "templateId": string }, "/bots/t/[templateId]">
         "/c/[conversationId]": RouteInfo<{ "conversationId": string }, "/c/[conversationId]">
         "/ch/[channelId]": RouteInfo<{ "channelId": string }, "/ch/[channelId]">
         "/cj/[code]": RouteInfo<{ "code": string }, "/cj/[code]">

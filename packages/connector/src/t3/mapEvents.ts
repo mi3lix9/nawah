@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Option, Schema } from "effect"
 import type { TurnEvent } from "@nawah/contracts"
-import { MAX_HTML, TurnId, T3RequestId } from "@nawah/contracts"
+import { MAX_HTML, NAWAH_STEP, TurnId, T3RequestId } from "@nawah/contracts"
 import { t3AttachmentsDir } from "../discover.ts"
-import { T3Message, T3Question, T3Run, T3TodoStep, T3TurnItem, type T3ThreadItem } from "./schema.ts"
+import { T3Message, T3Question, T3Run, T3TodoStep, T3TurnItem, type T3Projection, type T3ThreadItem } from "./schema.ts"
 
 /**
  * Maps T3 thread stream items to Nawah `TurnEvent`s for one turn: the run that answers one
@@ -24,6 +24,11 @@ export interface TurnMapper {
   readonly delivered: (event: TurnEvent) => void
   /** Forgets every event `push` returned that Nawah never got, so the next push emits them again. */
   readonly forgetUndelivered: () => void
+  /**
+   * The turn is followed again after a reconnect: what still waits for an answer is asked again. `fresh`: this mapper
+   * never saw the turn, so the steps and pages the next snapshot has are taken as shown.
+   */
+  readonly resume: (fresh: boolean) => void
 }
 
 const decodeMessage = Schema.decodeUnknownOption(T3Message)
@@ -37,7 +42,32 @@ const UNREADABLE_QUESTION =
 const decodeQuestions = Schema.decodeUnknownOption(Schema.Array(T3Question))
 const decodeSteps = Schema.decodeUnknownOption(Schema.Array(T3TodoStep))
 
+/** Where T3 runs commands in a POSIX shell; anything else counts as unsupported. */
+const POSIX = new Set(["linux", "darwin"])
+
 const OPEN = new Set(["idle", "pending", "running", "waiting"])
+
+/** A run in one of these waits for nothing any more. */
+const ENDED_RUN = new Set(["completed", "failed", "cancelled", "interrupted", "rolled_back"])
+
+/** The provider's id of an item, when T3 is sure of it. */
+const nativeIdOf = (item: T3TurnItem) =>
+  item.nativeItemRef?.strength === "strong" ? (item.nativeItemRef.nativeId ?? null) : null
+
+/** The requests of `messageId`'s run that T3 still waits on; null: T3 doesn't have that run. */
+export const openRequestsOf = (projection: T3Projection, messageId: string): ReadonlyArray<string> | null => {
+  const run = projection.runs?.find((r) => r.userMessageId === messageId)
+  if (!run) return null
+  if (ENDED_RUN.has(run.status)) return []
+  return (projection.turnItems ?? []).flatMap((i) =>
+    i.runId === run.id &&
+    (i.type === "approval_request" || i.type === "user_input_request") &&
+    OPEN.has(i.status) &&
+    i.requestId !== undefined
+      ? [i.requestId]
+      : [],
+  )
+}
 
 /** T3's own rule for a title it will replace (placeholderThreadTitle.ts). */
 const isPlaceholder = (title: string) => / thread \d+$/u.test(title)
@@ -86,6 +116,9 @@ export const makeTurnMapper = (
   messageId: string,
   /** Source of a rendered page by T3 attachment id; tests pass their own. */
   readPage: (attachmentId: string) => string | null = readAttachment,
+  platform: string = process.platform,
+  /** The name this connector gave Nawah's MCP server in T3; null: it has none there. */
+  mcpServer: string | null = null,
 ): TurnMapper => {
   const id = Schema.decodeSync(TurnId)(turnId)
   let runId: string | null = null
@@ -95,8 +128,12 @@ export const makeTurnMapper = (
   let lastText = ""
   let lastError: string | null = null
   let lastTitle: string | null = null
+  let caughtUp = true
   const texts = new Map<string, string>()
   const seen = new Set<string>()
+  /** The turn's tool calls by the provider's id, which the approval of one has too. */
+  const calls = new Map<string, { readonly toolName: string; readonly input: unknown }>()
+  const prefix = mcpServer === null ? null : `mcp__${mcpServer}__`
   /** How to take back each event Nawah hasn't confirmed. */
   const undo = new Map<TurnEvent, () => void>()
   const out = (event: TurnEvent, takeBack: () => void): ReadonlyArray<TurnEvent> => {
@@ -173,6 +210,18 @@ export const makeTurnMapper = (
     return out({ _tag: "Html", turnId: id, page }, () => void seen.delete(key))
   }
 
+  /**
+   * The Nawah tool an approval is for. It goes by the call itself, never by the approval's words, and by a server name
+   * only T3's own settings have: a project's `.mcp.json` can name a server "nawah", not this.
+   */
+  const nawahTool = (item: T3TurnItem) => {
+    const nativeId = nativeIdOf(item)
+    const call = nativeId === null ? undefined : calls.get(nativeId)
+    return prefix !== null && call?.toolName.startsWith(prefix)
+      ? { name: call.toolName.slice(prefix.length), input: call.input ?? null }
+      : null
+  }
+
   const onItem = (item: T3TurnItem): ReadonlyArray<TurnEvent> => {
     if (runId === null || item.runId !== runId) return []
     switch (item.type) {
@@ -184,8 +233,13 @@ export const makeTurnMapper = (
         return step(item.id, "search", `Search ${item.pattern ?? item.title ?? "files"}`, null)
       case "web_search":
         return step(item.id, "search", `Web search ${(item.patterns ?? []).join(", ")}`.trim(), null)
-      case "dynamic_tool":
-        return [...step(item.id, "tool", item.toolName ?? item.title ?? "Tool", null), ...html(item)]
+      case "dynamic_tool": {
+        const nativeId = nativeIdOf(item)
+        if (nativeId !== null && item.toolName) calls.set(nativeId, { toolName: item.toolName, input: item.input })
+        const name = item.toolName ?? item.title ?? "Tool"
+        const shown = prefix !== null && name.startsWith(prefix) ? `${NAWAH_STEP}${name.slice(prefix.length)}` : name
+        return [...step(item.id, "tool", shown, null), ...html(item)]
+      }
       case "error":
         lastError = item.failure?.message ?? lastError
         return step(item.id, "error", item.failure?.message ?? item.title ?? "Error", null)
@@ -194,8 +248,14 @@ export const makeTurnMapper = (
         if (requestId === undefined || !OPEN.has(item.status) || seen.has(`approval:${requestId}`)) return []
         const key = `approval:${requestId}`
         seen.add(key)
-        const summary = oneLine(item.prompt ?? item.title ?? item.reason ?? item.requestKind ?? "Approval needed")
-        const detail = item.reason ?? (item.prompt !== undefined && item.prompt !== summary ? item.prompt : null)
+        const ours = nawahTool(item)
+        // Our own tool is named without the server's private name, its arguments below; `text` stays as T3 has it.
+        const summary = ours
+          ? `${NAWAH_STEP}${ours.name}`
+          : oneLine(item.prompt ?? item.title ?? item.reason ?? item.requestKind ?? "Approval needed")
+        const detail = ours
+          ? JSON.stringify(ours.input, null, 2)
+          : (item.reason ?? (item.prompt !== undefined && item.prompt !== summary ? item.prompt : null))
         return out(
           {
             _tag: "ApprovalRequested",
@@ -204,6 +264,11 @@ export const makeTurnMapper = (
             tool: item.title ?? item.requestKind ?? "permission",
             summary,
             detail,
+            ...(item.prompt === undefined ? {} : { text: item.prompt }),
+            ...(item.requestKind === "command" && item.prompt !== undefined && POSIX.has(platform)
+              ? { shell: "posix" as const }
+              : {}),
+            ...(ours ? { nawahTool: ours } : {}),
           },
           () => void seen.delete(key),
         )
@@ -280,6 +345,10 @@ export const makeTurnMapper = (
       for (const takeBack of [...undo.values()].reverse()) takeBack()
       undo.clear()
     },
+    resume: (fresh) => {
+      caughtUp = !fresh
+      for (const key of seen) if (key.startsWith("approval:") || key.startsWith("question:")) seen.delete(key)
+    },
     push: (item) => {
       // After the turn ended only the title still matters: T3 may name the thread up to ~45 s late.
       if (finished) {
@@ -301,7 +370,13 @@ export const makeTurnMapper = (
           ...(p.turnItems ?? []).flatMap(onItem),
           ...(mine ? onRun(mine) : []),
         ]
-        return out
+        if (caughtUp) return out
+        caughtUp = true
+        return out.filter((e) => {
+          const shown = e._tag === "Step" || e._tag === "Html"
+          if (shown) undo.delete(e)
+          return !shown
+        })
       }
       return []
     },

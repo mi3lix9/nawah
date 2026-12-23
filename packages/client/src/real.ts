@@ -36,6 +36,7 @@ import {
   NawahClient,
   type NawahClientShape,
   Offline,
+  ServerOutdated,
   type LiveSignal,
   type TokenStore,
 } from "./NawahClient.ts"
@@ -77,6 +78,17 @@ const readJson =
       )
     })
 
+/**
+ * How a server says it can't take a call at all: `effect/rpc` answers with a defect in words, "Unknown request tag: …"
+ * or a schema's "Missing key …". Any other defect stays one.
+ */
+const outdated = (defect: unknown): Effect.Effect<never, ServerOutdated> => {
+  const text = typeof defect === "string" ? defect : defect instanceof Error ? defect.message : ""
+  const unknown = text.startsWith("Unknown request tag: ")
+  return unknown || text.startsWith("Missing key")
+    ? Effect.fail(new ServerOutdated({ message: tClient("fail.outdated"), payload: unknown ? null : text }))
+    : Effect.die(defect)
+}
 /** A GET without a session; a 404 reads as null. */
 const getPublic = <A, I>(url: string, schema: Schema.Codec<A, I>) =>
   Effect.tryPromise({
@@ -168,11 +180,16 @@ export const layerReal = (baseUrl: string, tokens: TokenStore) =>
           Effect.flatMap(({ rpc }) =>
             (rpc as unknown as (t: string, p: unknown) => Effect.Effect<unknown, unknown>)(tag, payload),
           ),
+          Effect.catchDefect(outdated),
           Effect.catch((e) =>
             Ref.get(ended).pipe(
               Effect.flatMap((gone) =>
                 Effect.fail<ClientFailure>(
-                  isApiError(e) ? e : gone ? new Unauthenticated() : new Offline({ message: tClient("fail.offline") }),
+                  isApiError(e) || e instanceof ServerOutdated
+                    ? e
+                    : gone
+                      ? new Unauthenticated()
+                      : new Offline({ message: tClient("fail.offline") }),
                 ),
               ),
             ),

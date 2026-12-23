@@ -1,7 +1,8 @@
 import { assert, describe, it } from "@effect/vitest"
-import type { Bot } from "@nawah/contracts"
+import type { Bot, BotGroupPlace } from "@nawah/contracts"
 import { Effect } from "effect"
-import { makeBotSaver } from "./botSaver.ts"
+import { makeSaver } from "./botSaver.ts"
+import { FakeDb } from "./fake/db.ts"
 
 const bot = (o: Partial<Bot>) => ({ displayName: "Atlas", paused: false, role: "", ...o }) as Bot
 
@@ -9,7 +10,7 @@ const bot = (o: Partial<Bot>) => ({ displayName: "Atlas", paused: false, role: "
 const setup = () => {
   let shown = bot({})
   const calls: Array<{ base: Bot; patch: Partial<Bot>; ok: () => void; fail: () => void }> = []
-  const save = makeBotSaver({
+  const save = makeSaver({
     read: () => shown,
     show: (b) => (shown = b),
     send: (base, patch) =>
@@ -21,7 +22,7 @@ const setup = () => {
 }
 const tick = Effect.promise(() => new Promise((r) => setTimeout(r, 0)))
 
-describe("makeBotSaver", () => {
+describe("makeSaver", () => {
   it.live("shows every change at once and sends them one by one, on the saved Bot", () =>
     Effect.gen(function* () {
       const { save, calls, shown } = setup()
@@ -77,6 +78,38 @@ describe("makeBotSaver", () => {
       calls[1]!.ok()
       yield* Effect.promise(() => b)
       assert.strictEqual(shown().role, "b")
+    }),
+  )
+
+  it.live("a Group's settings: an earlier answer never puts back a later change, on a slow server", () =>
+    Effect.gen(function* () {
+      const db = new FakeDb(() => 1_760_000_000_000)
+      const [first] = db.placesOf("b_atlas")
+      let shown = first!
+      const seen: Array<string> = []
+      // The first call takes longest: sent side by side, it would answer last.
+      const delays = [30, 10, 0]
+      const save = makeSaver<BotGroupPlace>({
+        read: () => shown,
+        show: (p) => {
+          shown = p
+          seen.push(`${p.memberMode} ${p.replyIn}`)
+        },
+        send: (_, patch) =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve(db.setPlace("b_atlas", first!.groupId, patch)), delays.shift()),
+          ),
+      })
+      const all = [
+        save({ memberMode: "auto" }),
+        save({ replyIn: "mention-or-reply" }),
+        save({ memberMode: "full-access" }),
+      ]
+      yield* Effect.promise(() => Promise.all(all))
+      assert.deepStrictEqual([shown.memberMode, shown.replyIn], ["full-access", "mention-or-reply"])
+      // From the third change on the screen never went back.
+      assert.deepStrictEqual([...new Set(seen.slice(2))], ["full-access mention-or-reply"])
+      assert.strictEqual(db.placeOf("b_atlas", first!.groupId).memberMode, "full-access")
     }),
   )
 })

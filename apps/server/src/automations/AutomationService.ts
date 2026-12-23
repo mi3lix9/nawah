@@ -15,6 +15,7 @@ import {
   type AutomationOutcome,
   type AutomationRun,
   type AutomationRunId,
+  type AutomationTarget,
   type Bot,
   type BotId,
   type ConversationId,
@@ -30,13 +31,16 @@ import {
 import { Context, Effect, Layer } from "effect"
 import { SqlClient } from "effect/sql"
 import { BotService } from "../bots/BotService.ts"
-import { loadBots } from "../bots/rows.ts"
+import { tellOwner } from "../bots/cards.ts"
+import { defaultRoom, lockBots } from "../bots/kinds.ts"
 import { ServerConfig } from "../config/ServerConfig.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
+import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { GroupPermissions, inGroup } from "../permissions/GroupPermissions.ts"
 import { asPerson, newId, now, randomToken } from "../util.ts"
+import { type Origin, scratchOf } from "../bots/threads.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import {
   AUTOMATION_COLUMNS,
@@ -79,7 +83,7 @@ const ACTIVITY_LIMIT = 20
 const RUNS_PAGE = 50
 
 /** Is `zone` an IANA zone name Intl knows? */
-const knownZone = (zone: string): boolean => {
+export const knownZone = (zone: string): boolean => {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: zone })
     return true
@@ -107,6 +111,13 @@ export class AutomationService extends Context.Service<
       id: AutomationId | null,
       draft: AutomationDraft,
     ): Effect.Effect<Automation, NotFound | Forbidden | Invalid>
+    /** `save` inside the caller's transaction, which tells the owner with `announce` once it is through. */
+    saveQuietly(
+      me: PersonId,
+      botId: BotId,
+      id: AutomationId | null,
+      draft: AutomationDraft,
+    ): Effect.Effect<unknown, NotFound | Forbidden | Invalid>
     remove(me: PersonId, id: AutomationId): Effect.Effect<void, NotFound | Forbidden>
     runs(
       me: PersonId,
@@ -117,8 +128,14 @@ export class AutomationService extends Context.Service<
     /** Every automation in a Group's rooms (its events, or posting in one of its rooms). ManageGroup. */
     inGroup(me: PersonId, groupId: GroupId): Effect.Effect<Array<Automation>, NotFound | Forbidden>
     activity(me: PersonId, botId: BotId): Effect.Effect<AgentActivity, NotFound | Forbidden>
-    notes(me: PersonId, botId: BotId): Effect.Effect<string, NotFound | Forbidden>
-    setNotes(me: PersonId, botId: BotId, notes: string): Effect.Effect<void, NotFound | Forbidden | Invalid>
+    /** The Bot Chat's notes (`groupId` null), or those of a Group the Bot is in. */
+    notes(me: PersonId, botId: BotId, groupId: GroupId | null): Effect.Effect<string, NotFound | Forbidden | Invalid>
+    setNotes(
+      me: PersonId,
+      botId: BotId,
+      groupId: GroupId | null,
+      notes: string,
+    ): Effect.Effect<void, NotFound | Forbidden | Invalid>
     /** Initiative, gates, role, askAccess and teamLimits; left-out keys stay. Returns the Bot as it is now. */
     updateBot(
       me: PersonId,
@@ -126,6 +143,7 @@ export class AutomationService extends Context.Service<
       change: {
         readonly initiative?: Initiative
         readonly gates?: Gates
+        readonly gatesFollowMode?: boolean
         readonly role?: string
         readonly askAccess?: AskAccess
         readonly teamLimits?: TeamLimits
@@ -140,8 +158,10 @@ export class AutomationService extends Context.Service<
     createByBot(botId: BotId, draft: AutomationDraft): Effect.Effect<Automation, Invalid | Forbidden>
     /** Only one it made. */
     cancelByBot(botId: BotId, id: AutomationId): Effect.Effect<void, NotFound | Forbidden>
-    botNotes(botId: BotId): Effect.Effect<string>
-    setBotNotes(botId: BotId, notes: string): Effect.Effect<void, Invalid>
+    /** Where an automation posts unless told otherwise: the Bot Chat, or a "group" Bot's default room. */
+    defaultTarget(botId: BotId): Effect.Effect<AutomationTarget, Invalid>
+    botNotes(botId: BotId, groupId: GroupId | null): Effect.Effect<string>
+    setBotNotes(botId: BotId, groupId: GroupId | null, notes: string): Effect.Effect<void, Invalid>
     /** `wake_done`: what the Bot said about this run, and its new scratch. */
     wakeDone(
       botId: BotId,
@@ -164,6 +184,8 @@ export class AutomationService extends Context.Service<
     webhook(id: string, secret: string, body: string): Effect.Effect<{ result: WebhookResult; runId: string | null }>
     /** One automation as its owner sees it, null when gone. */
     load(id: AutomationId): Effect.Effect<Automation | null>
+    /** Sends the owner every automation of the Bot again (some were paused from outside this service). */
+    announce(botId: BotId): Effect.Effect<void>
   }
 >()("@nawah/server/automations/AutomationService") {
   static readonly layer = Layer.effect(
@@ -176,6 +198,7 @@ export class AutomationService extends Context.Service<
       const permissions = yield* GroupPermissions
       const conversations = yield* ConversationService
       const messages = yield* MessageService
+      const inbox = yield* InboxService
       const { publicUrl } = yield* ServerConfig.pipe(Effect.orDie)
 
       const rowOf = (id: string) =>
@@ -221,6 +244,8 @@ export class AutomationService extends Context.Service<
           return yield* new Invalid({ message: "Pick a time in the future" })
         if (draft.target._tag === "in-place" && draft.when._tag !== "event" && draft.when._tag !== "connection")
           return yield* new Invalid({ message: "Only an event can answer where it happened" })
+        if (draft.target._tag === "bot-chat" && (yield* bots.load(bot.id))?.kind === "group")
+          return yield* new Invalid({ message: "This Bot has no Bot Chat: pick a room of its Group" })
         if (draft.target._tag === "conversation") {
           // A conversation the Bot is in and its owner is in too (the owner allowed it by being there).
           const [ok] = yield* sql<{ bot: boolean; owner: boolean }>`
@@ -319,7 +344,7 @@ export class AutomationService extends Context.Service<
         return rows.map(forOwner)
       })
 
-      const save = Effect.fn("AutomationService.save")(function* (
+      const saveQuietly = Effect.fn("AutomationService.saveQuietly")(function* (
         me: PersonId,
         botId: BotId,
         id: AutomationId | null,
@@ -330,7 +355,16 @@ export class AutomationService extends Context.Service<
           const row = yield* requireMine(me, id)
           if (row.botId !== botId) return yield* new NotFound({ what: "automation", id })
         }
-        const row = yield* write({ id: botId, ownerId: bot.ownerId }, id, draft, "owner")
+        return yield* write({ id: botId, ownerId: bot.ownerId }, id, draft, "owner")
+      })
+
+      const save = Effect.fn("AutomationService.save")(function* (
+        me: PersonId,
+        botId: BotId,
+        id: AutomationId | null,
+        draft: AutomationDraft,
+      ) {
+        const row = yield* saveQuietly(me, botId, id, draft)
         yield* publishUpserted(row)
         return forOwner(row)
       })
@@ -404,26 +438,67 @@ export class AutomationService extends Context.Service<
         } satisfies AgentActivity
       })
 
-      const botNotes = (botId: BotId) =>
-        sql<{ notes: string }>`SELECT notes FROM bots WHERE id = ${botId}`.pipe(
+      const botNotes = (botId: BotId, groupId: GroupId | null) =>
+        (groupId === null
+          ? sql<{ notes: string }>`SELECT notes FROM bots WHERE id = ${botId}`
+          : sql<{ notes: string }>`SELECT notes FROM bot_places WHERE bot_id = ${botId} AND group_id = ${groupId}`
+        ).pipe(
           Effect.map((rows) => rows[0]?.notes ?? ""),
           Effect.orDie,
         )
 
-      const setBotNotes = Effect.fn("AutomationService.setBotNotes")(function* (botId: BotId, notes: string) {
+      const requireInside = Effect.fnUntraced(function* (botId: BotId, groupId: GroupId) {
+        const [inside] = yield* sql`
+          SELECT 1 FROM group_members WHERE group_id = ${groupId} AND member_id = ${botId}
+            AND ${workspace.groupShown(sql`group_id`)}`.pipe(Effect.orDie)
+        if (!inside) return yield* new Invalid({ message: "This Bot isn't in the Group" })
+      })
+
+      const setBotNotes = Effect.fn("AutomationService.setBotNotes")(function* (
+        botId: BotId,
+        groupId: GroupId | null,
+        notes: string,
+      ) {
         if (notes.length > MAX_NOTES_LENGTH)
           return yield* new Invalid({ message: `Notes can be at most ${MAX_NOTES_LENGTH} characters` })
-        yield* sql`UPDATE bots SET notes = ${notes} WHERE id = ${botId}`.pipe(Effect.orDie)
+        if (groupId === null) return yield* sql`UPDATE bots SET notes = ${notes} WHERE id = ${botId}`.pipe(Effect.orDie)
+        yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* lockBots(sql, botId)
+              yield* requireInside(botId, groupId)
+              yield* sql`INSERT INTO bot_places (bot_id, group_id, notes) VALUES (${botId}, ${groupId}, ${notes})
+                         ON CONFLICT (bot_id, group_id) DO UPDATE SET notes = EXCLUDED.notes`
+            }),
+          )
+          .pipe(Effect.catchTag("SqlError", Effect.die))
       })
 
-      const notes = Effect.fn("AutomationService.notes")(function* (me: PersonId, botId: BotId) {
+      const notes = Effect.fn("AutomationService.notes")(function* (
+        me: PersonId,
+        botId: BotId,
+        groupId: GroupId | null,
+      ) {
         yield* bots.requireOwner(me, botId)
-        return yield* botNotes(botId)
+        if (groupId !== null) yield* requireInside(botId, groupId)
+        return yield* botNotes(botId, groupId)
       })
 
-      const setNotes = Effect.fn("AutomationService.setNotes")(function* (me: PersonId, botId: BotId, text: string) {
+      const setNotes = Effect.fn("AutomationService.setNotes")(function* (
+        me: PersonId,
+        botId: BotId,
+        groupId: GroupId | null,
+        text: string,
+      ) {
         yield* bots.requireOwner(me, botId)
-        yield* setBotNotes(botId, text)
+        yield* setBotNotes(botId, groupId, text)
+      })
+
+      const defaultTarget = Effect.fn("AutomationService.defaultTarget")(function* (botId: BotId) {
+        if ((yield* bots.load(botId))?.kind !== "group") return { _tag: "bot-chat" } satisfies AutomationTarget
+        const conversationId = yield* defaultRoom(sql, botId)
+        if (conversationId === null) return yield* new Invalid({ message: "Its Group has no room you both see" })
+        return { _tag: "conversation", conversationId } satisfies AutomationTarget
       })
 
       const updateBot = Effect.fn("AutomationService.updateBot")(function* (
@@ -432,6 +507,7 @@ export class AutomationService extends Context.Service<
         change: {
           readonly initiative?: Initiative
           readonly gates?: Gates
+          readonly gatesFollowMode?: boolean
           readonly role?: string
           readonly askAccess?: AskAccess
           readonly teamLimits?: TeamLimits
@@ -440,18 +516,21 @@ export class AutomationService extends Context.Service<
         yield* bots.requireOwner(me, botId)
         if (change.initiative !== undefined)
           yield* sql`UPDATE bots SET initiative = ${change.initiative} WHERE id = ${botId}`.pipe(Effect.orDie)
-        if (change.gates !== undefined)
-          yield* sql`UPDATE bots SET gates = ${JSON.stringify(change.gates)}::jsonb WHERE id = ${botId}`.pipe(
+        if (change.gates !== undefined || change.gatesFollowMode !== undefined) {
+          // Gates from an app too old to say otherwise were set by hand: what it shows is what holds.
+          const follow = change.gatesFollowMode ?? false
+          const gates = change.gates ? JSON.stringify(change.gates) : null
+          yield* sql`UPDATE bots SET gates = COALESCE(${gates}::jsonb, gates), gates_follow_mode = ${follow} WHERE id = ${botId}`.pipe(
             Effect.orDie,
           )
+        }
         // Role, who may ask it, and its run limits belong to the teams slice.
         yield* updateTeamSettings(botId, {
           ...(change.role !== undefined ? { role: change.role } : {}),
           ...(change.askAccess !== undefined ? { askAccess: change.askAccess } : {}),
           ...(change.teamLimits !== undefined ? { teamLimits: change.teamLimits } : {}),
         }).pipe(Effect.provideService(SqlClient.SqlClient, sql))
-        const [found] = yield* loadBots(sql, [botId]).pipe(Effect.orDie)
-        return found!.bot
+        return yield* bots.announce(botId)
       })
 
       const queueRun = Effect.fn("AutomationService.queueRun")(function* (id: AutomationId, run: NewRun) {
@@ -532,13 +611,25 @@ export class AutomationService extends Context.Service<
           const after = (yield* rowOf(row.id))!
           yield* publishUpserted(after)
           if (off) {
-            // The owner hears it in the Bot's chat.
-            const chat = yield* conversations.openBotChat(asPerson(row.ownerId), row.botId as BotId)
+            const owner = asPerson(row.ownerId)
+            const words = `"${row.name}" was turned off after ${AUTOMATION_FAILURE_LIMIT} failed runs in a row`
+            // The owner hears it in the Bot's chat; a "group" Bot has none, and its room needn't know: their Inbox.
+            if ((yield* bots.load(row.botId as BotId))?.kind === "group") {
+              yield* tellOwner(
+                { inbox, events },
+                owner,
+                row.botId as BotId,
+                words,
+                yield* defaultRoom(sql, row.botId as BotId),
+              )
+              return yield* publishRun(runId).pipe(Effect.asVoid)
+            }
+            const chat = yield* conversations.openBotChat(owner, row.botId as BotId)
             yield* messages
               .send({
                 conversationId: chat.id,
                 authorId: row.botId,
-                body: `"${row.name}" was turned off after ${AUTOMATION_FAILURE_LIMIT} failed runs in a row`,
+                body: words,
                 clientId: null,
                 threadRootId: null,
                 alsoSentToRoom: false,
@@ -591,12 +682,17 @@ export class AutomationService extends Context.Service<
       ) {
         if (done.scratch !== undefined && done.scratch.length > MAX_SCRATCH_LENGTH)
           return yield* new Invalid({ message: `scratch can be at most ${MAX_SCRATCH_LENGTH} characters` })
-        const [run] = yield* sql<{ automationId: string }>`
-          UPDATE automation_runs SET notify = ${done.notify}, summary = COALESCE(${done.summary?.slice(0, 500) ?? null}, summary)
-          WHERE id = ${runId} AND bot_id = ${botId} AND ended_at IS NULL RETURNING automation_id`.pipe(Effect.orDie)
+        const [run] = yield* sql<{ automationId: string; origin: Origin; contactId: string | null }>`
+          UPDATE automation_runs r SET notify = ${done.notify}, summary = COALESCE(${done.summary?.slice(0, 500) ?? null}, r.summary)
+          FROM bot_turns t WHERE r.id = ${runId} AND r.bot_id = ${botId} AND r.ended_at IS NULL AND t.id = r.turn_id
+          RETURNING r.automation_id, t.origin, t.contact_id`.pipe(Effect.orDie)
         if (!run) return yield* new NotFound({ what: "run", id: runId })
-        if (done.scratch !== undefined)
-          yield* sql`UPDATE automations SET scratch = ${done.scratch} WHERE id = ${run.automationId}`.pipe(Effect.orDie)
+        // What a run with someone else's words keeps never reaches a run of the owner's, nor one visitor's another's.
+        const kept = scratchOf(run)
+        if (done.scratch !== undefined && kept !== null)
+          yield* sql`UPDATE automations SET ${sql(kept)} = ${done.scratch} WHERE id = ${run.automationId}`.pipe(
+            Effect.orDie,
+          )
       })
 
       /** The automation behind a webhook URL; null for a wrong one, and while its Bot's owner is out of the workspace. */
@@ -626,9 +722,20 @@ export class AutomationService extends Context.Service<
 
       const load = (id: AutomationId) => Effect.map(rowOf(id), (r) => (r ? forOwner(r) : null))
 
+      const announce = Effect.fn("AutomationService.announce")(function* (botId: BotId) {
+        const rows = yield* sql<AutomationRow>`
+          SELECT ${sql.unsafe(AUTOMATION_COLUMNS)} FROM ${sql.unsafe(AUTOMATION_FROM)} WHERE au.bot_id = ${botId}`.pipe(
+          Effect.orDie,
+        )
+        yield* Effect.forEach(rows, publishUpserted, { discard: true })
+      })
+
       return AutomationService.of({
+        announce,
+        defaultTarget,
         list,
         save,
+        saveQuietly,
         remove,
         runs,
         rotateWebhook,

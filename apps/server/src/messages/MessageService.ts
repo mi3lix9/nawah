@@ -276,7 +276,7 @@ export class MessageService extends Context.Service<
           // The Bot's own rule for guests decides, with grants and blocks (BotAccess): a level of at least `user`.
           const guests: Array<{ memberId: string; handle: string }> = []
           for (const c of candidates) {
-            const level = yield* botAccess.levelOf(c.memberId as BotId, authorId, "guest")
+            const level = yield* botAccess.levelOf(c.memberId as BotId, authorId, "guest", null)
             if (levelAtLeast(level, "user")) guests.push(c)
           }
           const allowed = new Map(guests.map((g) => [g.handle, g.memberId as MemberId]))

@@ -1,9 +1,43 @@
 import { Schema } from "effect"
 
+/**
+ * Known failures of Approvals and Bot actions, in English. The error carries the code too, so the app says it in its own
+ * language; an app that doesn't know the code shows the message.
+ */
+export const FAILURES = {
+  "computer-offline": "Your computer is offline",
+  "computer-silent": "Your computer didn't answer",
+  "approval-closed": "This request was already answered or has expired",
+  "approval-not-yours": "Only the person this Bot is waiting for can answer",
+  "approval-not-visible": "Only the person this Bot is waiting for can see its approvals",
+  "approval-needs-answers": "This request needs answers, not a decision",
+  "approval-no-questions": "This request has no questions to answer",
+  "approval-exact-only": "Only this exact request can always be allowed",
+  "approval-once-only": "This computer didn't send the whole request, so it can only be allowed once",
+  "approval-not-taken": "T3 didn't take the answer",
+  "bot-starting": "The Bot is still starting, try again in a moment",
+  "bot-working-here": "The Bot is still working here; stop it first",
+  "bot-not-there": "The Bot isn't in that conversation any more",
+  "bot-cant-post": "The Bot can't post there any more",
+  "bot-not-yours": "This Bot isn't yours",
+  "group-hidden": "Its Group is hidden in this workspace",
+  "automation-deleted": "The automation was deleted",
+  "turn-not-yours": "This isn't your turn",
+  "chat-not-yours": "This isn't your chat",
+  "rules-not-yours": "Only the Bot's owner can see or change its rules",
+} as const
+export type FailureCode = keyof typeof FAILURES
+/** The fields of a known failure: `new Invalid(known("computer-offline"))`. */
+export const known = (code: FailureCode) => ({ code, message: FAILURES[code] })
+
+/** A `FailureCode`, or one from a newer server. */
+const code = Schema.optionalKey(Schema.String)
+
 export class Unauthenticated extends Schema.TaggedError<Unauthenticated>()("Unauthenticated", {}) {}
 
 export class Forbidden extends Schema.TaggedError<Forbidden>()("Forbidden", {
   message: Schema.String,
+  code,
 }) {}
 
 export class NotFound extends Schema.TaggedError<NotFound>()("NotFound", {
@@ -14,10 +48,12 @@ export class NotFound extends Schema.TaggedError<NotFound>()("NotFound", {
 /** Input failed a business rule the schema can't express. */
 export class Invalid extends Schema.TaggedError<Invalid>()("Invalid", {
   message: Schema.String,
+  code,
 }) {}
 
 export class Conflict extends Schema.TaggedError<Conflict>()("Conflict", {
   message: Schema.String,
+  code,
 }) {}
 
 export class RateLimited extends Schema.TaggedError<RateLimited>()("RateLimited", {

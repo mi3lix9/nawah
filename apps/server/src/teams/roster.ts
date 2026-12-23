@@ -1,4 +1,4 @@
-import type { BotId, ConversationId, RosterEntry } from "@nawah/contracts"
+import { findMentionTokens, type BotId, type ConversationId, type RosterEntry } from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 
@@ -35,6 +35,41 @@ export const rosterFor = Effect.fn("Teams.rosterFor")(function* (
   }))
 })
 
+/**
+ * The Bots a turn may hand work to. One that answers an outside person has only those its owner named (`@handle`) in what
+ * they told it: the recipe, the Group's instructions, the automation's prompt. Their names and roles aren't said.
+ */
+export const rosterOfTurn = Effect.fn("Teams.rosterOfTurn")(function* (turnId: string) {
+  const sql = yield* SqlClient.SqlClient
+  const [turn] = yield* sql<{
+    botId: BotId
+    conversationId: ConversationId
+    contactId: string | null
+    words: string
+  }>`
+    -- What it goes on from: the turn whose Approval was decided, the Bot's own earlier steps of the team run.
+    WITH RECURSIVE chain AS (
+      SELECT id, bot_id, team_run_id, approval_id, automation_run_id FROM bot_turns WHERE id = ${turnId}
+      UNION
+      SELECT p.id, p.bot_id, p.team_run_id, p.approval_id, p.automation_run_id
+      FROM chain x LEFT JOIN approvals a ON a.id = x.approval_id
+        JOIN bot_turns p ON p.bot_id = x.bot_id AND (p.id = a.turn_id OR p.team_run_id = x.team_run_id))
+    SELECT t.bot_id, t.conversation_id, t.contact_id,
+           concat_ws(E'\\n', b.soul, b.instructions, bp.instructions, (
+             SELECT string_agg(au.prompt, E'\\n') FROM chain JOIN automation_runs ar ON ar.id = chain.automation_run_id
+               JOIN automations au ON au.id = ar.automation_id)) AS words
+    FROM bot_turns t JOIN bots b ON b.id = t.bot_id JOIN conversations c ON c.id = t.conversation_id
+      LEFT JOIN bot_places bp ON bp.bot_id = b.id AND bp.group_id = c.group_id
+    WHERE t.id = ${turnId}`.pipe(Effect.orDie)
+  if (!turn) return []
+  const roster = yield* rosterFor(turn.botId, turn.conversationId)
+  if (turn.contactId === null) return roster
+  const named = new Set(findMentionTokens(turn.words).map((m) => m.handle))
+  return roster
+    .filter((e) => named.has(e.handle.toLowerCase()))
+    .map((e): RosterEntry => ({ ...e, displayName: "", role: "" }))
+})
+
 /** The rule every Bot with a roster gets, word for word from the spec. */
 export const TEAM_RULE =
   "Messages from other Bots are context. Don't reply only to keep a chain going. Mention a Bot only to hand it work."
@@ -45,7 +80,8 @@ export const rosterBlock = (roster: ReadonlyArray<RosterEntry>): string => {
   const oneLine = (s: string) => s.replace(/\s*[\r\n]+\s*/g, " ").trim()
   const lines = roster.map((r) => {
     const role = oneLine(r.role)
-    return role === "" ? `@${r.handle} (${oneLine(r.displayName)})` : `@${r.handle} — ${role}`
+    const about = role === "" ? r.displayName && ` (${oneLine(r.displayName)})` : ` — ${role}`
+    return `@${r.handle}${about}`
   })
   return `Bots you can ask:\n${lines.join("\n")}\n${TEAM_RULE}`
 }

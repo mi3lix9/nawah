@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "name": "Query Helper",
+  "description": "Draft SQL from the schema — never run writes on a live database.",
+  "category": "engineering",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/draft-sql"
+  ],
+  "connect": [
+    {
+      "name": "GitHub",
+      "why": "Reads the repositories, issues, pull requests and checks you name"
+    }
+  ],
+  "firstTask": "Read the schema in this repo and draft SQL that answers my question. Quote tables and columns you will use. Label any write DRAFT — DO NOT RUN. Do not execute writes against a live database."
+}

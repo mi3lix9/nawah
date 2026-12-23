@@ -19,6 +19,8 @@ import { flush, makeAdmin, makeTestApp, send } from "../../test/support.ts"
 import { AuthService } from "../auth/AuthService.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
 import { claimDue, schedulerRound } from "../automations/AutomationScheduler.ts"
+import { BotKinds } from "../bots/BotKinds.ts"
+import { BotPlaces } from "../bots/BotPlaces.ts"
 import { BotService } from "../bots/BotService.ts"
 import { ChannelService } from "../channels/ChannelService.ts"
 import { OPEN_SETTINGS } from "../config/ownerSettings.ts"
@@ -41,6 +43,8 @@ import { BotAccess } from "../permissions/BotAccess.ts"
 import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { Privacy } from "../permissions/Privacy.ts"
 import { StoryService } from "../stories/StoryService.ts"
+import { TemplateService } from "../templates/TemplateService.ts"
+import { TemplateSharing } from "../templates/TemplateSharing.ts"
 import { asMember, newId, randomToken, sha256 } from "../util.ts"
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 10, 11, 12, 13, 14, 15, 16, 17])
@@ -380,11 +384,11 @@ it.layer(WorkspaceServer, { timeout: 180_000 })("a workspace", (it) => {
         null,
         automation({ when: { _tag: "interval", minutes: 60 } as never }),
       )
-      expect(yield* access.levelOf(bot.id, cy.id, "member")).toBe("user")
+      expect(yield* access.levelOf(bot.id, cy.id, "member", home.id)).toBe("user")
       yield* groups.removeMember(owner.id, home.id, asMember(ben.id))
 
       // The in-memory computer is still online here, so only the rule stops the Bot.
-      expect(yield* access.levelOf(bot.id, cy.id, "member")).toBe("blocked")
+      expect(yield* access.levelOf(bot.id, cy.id, "member", home.id)).toBe("blocked")
       expect(yield* tag((yield* BotService).openChat(cy.id, bot.id))).toBe("Forbidden")
       yield* send(cy.id, home.room.conversationId, `@${bot.handle} hello`)
       yield* sql`UPDATE automations SET next_at = -1 WHERE id = ${daily.id}`
@@ -405,6 +409,95 @@ it.layer(WorkspaceServer, { timeout: 180_000 })("a workspace", (it) => {
       yield* waitFor(turnStates(bot.id), (t) => t.length === 1)
       yield* claimDue()
       expect(yield* runs).toHaveLength(2)
+    }),
+  )
+
+  it.effect("a hidden Group is no home for a Bot, and none of a Bot's settings there show", () =>
+    Effect.gen(function* () {
+      const { ben, home, other } = yield* world
+      const kinds = yield* BotKinds
+      const places = yield* BotPlaces
+      const automations = yield* AutomationService
+      const { bot, connectorId, fake } = yield* withBot(ben)
+      const groupBot = (homeGroupId: GroupId, handle: string) =>
+        Effect.flatMap(BotService, (bots) =>
+          bots.create(ben.id, {
+            connectorId,
+            t3ProjectId: "proj-1" as never,
+            handle: `${handle}${bot.handle}`,
+            displayName: "Desk",
+            replyIn: "mention",
+            runtimeMode: "auto",
+            model: null,
+            kind: "group",
+            homeGroupId,
+          }),
+        )
+      expect(yield* tag(groupBot(other.id, "a"))).toBe("NotFound")
+      expect(yield* tag(kinds.set(ben.id, bot.id, "group", other.id))).toBe("NotFound")
+
+      // In both Groups from before the workspace was turned on.
+      yield* (yield* GroupService).addBot(ben.id, home.id, bot.id)
+      const sql = yield* SqlClient.SqlClient
+      yield* sql`INSERT INTO group_members (group_id, member_id, role, joined_at) VALUES (${other.id}, ${bot.id}, 'member', 1)`
+      expect((yield* places.list(ben.id, bot.id)).map((p) => p.groupId)).toEqual([home.id])
+      expect(yield* tag(places.set(ben.id, bot.id, other.id, { mode: "auto" }))).toBe("NotFound")
+      expect(yield* tag(places.inGroup(ben.id, other.id))).toBe("NotFound")
+      expect(yield* tag(automations.notes(ben.id, bot.id, other.id))).toBe("Invalid")
+      expect((yield* kinds.changes(ben.id, bot.id, "me", null)).groups.map((g) => g.id)).toEqual([home.id])
+
+      // Its home was hidden since: it runs nothing, and its owner may still pick another kind.
+      const desk = yield* groupBot(home.id, "b")
+      const mine = yield* automations.save(
+        ben.id,
+        desk.id,
+        null,
+        automation({ target: { _tag: "conversation", conversationId: home.room.conversationId } }),
+      )
+      const next = yield* makeGroup("Next", ben.id, [])
+      yield* automations.queueRun(mine.id, { reason: "Webhook" })
+      yield* schedulerRound
+      yield* waitFor(
+        sql<{ summary: string }>`SELECT summary FROM automation_runs WHERE automation_id = ${mine.id}`,
+        (r) => r[0]?.summary === "Its Group is hidden in this workspace",
+      )
+      expect(fake.starts()).toHaveLength(0)
+      yield* kinds.set(ben.id, desk.id, "group", next.id)
+      expect((yield* places.inGroup(ben.id, next.id)).map((b) => b.botId)).toEqual([desk.id])
+    }),
+  )
+
+  it.effect("a removed person's Group Bot leaves with them, and their templates are gone until they are back", () =>
+    Effect.gen(function* () {
+      const { owner, ben, cy, home } = yield* world
+      const groups = yield* GroupService
+      const templates = yield* TemplateService
+      const sharing = yield* TemplateSharing
+      const { bot } = yield* withBot(ben)
+      yield* (yield* BotKinds).set(ben.id, bot.id, "group", home.id)
+      yield* (yield* BotService).update(ben.id, bot.id, { soul: "Kind" })
+      const draft = yield* sharing.draft(ben.id, bot.id, {}, false)
+      const { id } = yield* sharing.publish(ben.id, bot.id, {}, draft.digest!, true)
+      const ref = { _tag: "server", id } as const
+      const listed = Effect.map(templates.list(cy.id, { tab: "server" }), (page) =>
+        page.templates.filter((t) => t.ref._tag === "server" && t.ref.id === id),
+      )
+      expect(yield* listed).toHaveLength(1)
+      // The workspace's owner needs no NAWAH_ADMINS to look after its gallery.
+      expect((yield* templates.get(owner.id, ref)).status.canUnlist).toBe(true)
+      expect((yield* templates.get(cy.id, ref)).status.canUnlist).toBe(false)
+      expect(yield* tag(sharing.unlist(cy.id, id, true, false))).toBe("Forbidden")
+      yield* sharing.unlist(owner.id, id, true, false)
+      yield* sharing.unlist(owner.id, id, false, false)
+
+      expect(yield* groups.removeMember(owner.id, home.id, asMember(ben.id))).toEqual([bot.id])
+      expect(yield* (yield* BotService).load(bot.id)).toMatchObject({ kind: "me", homeGroupId: null })
+      expect(yield* listed).toHaveLength(0)
+      expect(yield* tag(templates.get(cy.id, ref))).toBe("NotFound")
+      expect(yield* tag(templates.exact(cy.id, ref, draft.digest!))).toBe("NotFound")
+      const invite = yield* groups.createInvite(owner.id, home.id, 3_600_000, null)
+      yield* groups.join(ben.id, invite.code)
+      expect(yield* listed).toHaveLength(1)
     }),
   )
 

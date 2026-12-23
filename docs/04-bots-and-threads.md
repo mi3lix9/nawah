@@ -62,7 +62,8 @@ Steps and approval cards sit in the same thread as the reply.
 |---|---|
 | The connector is not running | The Bot shows **off** and new messages wait. They run once the connector is back |
 | The socket drops before T3 started a thread | The turn goes back to the front of the queue and is sent again after reconnecting, into the same reply |
-| The socket drops mid-turn | The turn ends as interrupted, and the reply says so |
+| The connector or the server restarts while an Approval waits | The Approval stays. Answer it once the computer is back. If T3 no longer has the request, the card expires |
+| The connector or the server restarts while the Bot works | The turn ends as interrupted, and the reply says so. T3's run is stopped before the next turn starts |
 | T3 refuses to start the turn | T3's error text becomes the Bot's reply, and the turn fails |
 
 ## 🔐 Who can trigger a Bot

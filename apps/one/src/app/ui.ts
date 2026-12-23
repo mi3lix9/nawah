@@ -25,12 +25,33 @@ export type BotSection =
   | "activity"
   | "people"
   | "permissions"
+  | "groups"
 
 /** Inside Automatic tasks: "New task"'s starting points, or a task's editor (`id` null: a new one, from `preset`). */
 export type BotTaskView =
   | { readonly _tag: "pick" }
   | { readonly _tag: "edit"; readonly id: string }
   | { readonly _tag: "edit"; readonly id: null; readonly preset: import("@nawah/client").TaskPreset }
+
+/** A page of New Bot. `read`: one text of the template in full. */
+export type NewBotPage =
+  | { readonly _tag: "kind" }
+  | { readonly _tag: "make" }
+  | { readonly _tag: "gallery" }
+  /** Paste a GitHub link, or open a file. */
+  | { readonly _tag: "link" }
+  | { readonly _tag: "preview"; readonly ref: import("@nawah/contracts").TemplateRef }
+  | {
+      readonly _tag: "read"
+      readonly ref: import("@nawah/contracts").TemplateRef
+      readonly place: import("@nawah/client").TemplatePlace
+    }
+
+/** A page of "Share as a template", over its first one. */
+export type SharePage =
+  | { readonly _tag: "read"; readonly place: import("@nawah/client").TemplatePlace }
+  /** Pick a chat to put the link in. */
+  | { readonly _tag: "chat" }
 
 /** The open sheet or dialog (web `Sheet`): what it is about. Its form fields are the sheet's own state. */
 /** A new rule set, not saved yet: `rank` places it in my list on Save. */
@@ -64,15 +85,29 @@ export type Sheet =
   | {
       readonly _tag: "GroupSettings"
       readonly groupId: string
-      readonly tab?: "members" | "rooms" | "connections" | "automations" | "templates" | "stickers"
+      readonly tab?: "members" | "rooms" | "connections" | "automations" | "templates" | "stickers" | "bots"
     }
-  /** `tab` left out: General, or on a phone the list of sections. `task` only with tab "tasks". */
+  /** `tab` left out: General, or on a phone the list of sections. `task` only with tab "tasks", `move` (its move to
+   *  another computer or folder) with "general", `groupId` (its settings in one Group) and there `memory` with "groups". */
   | {
       readonly _tag: "BotSettings"
       readonly botId: string
       readonly tab?: BotSection
       readonly task?: BotTaskView
+      readonly move?: true
+      readonly groupId?: string
+      readonly memory?: true
     }
+  /** New Bot and the gallery of Bot templates, one window. `pages`: the open one is last, and Back takes it off.
+   *  `homeGroupId`: a Bot for that Group. */
+  | {
+      readonly _tag: "NewBot"
+      readonly pages: readonly [NewBotPage, ...ReadonlyArray<NewBotPage>]
+      readonly homeGroupId?: string
+    }
+  | { readonly _tag: "ShareBotTemplate"; readonly botId: string; readonly page?: SharePage }
+  /** What a newer version of a Bot's template changes, and which parts to take. */
+  | { readonly _tag: "TemplateUpdate"; readonly botId: string }
   /** Proactive Bots: a task's editor (`automationId` null: new). With `groupId` it is a sheet of its own and Back goes
    *  to that Group's Automations tab; without, it opens inside Bot settings. A Group's Connection (`connectionId` null: new, of `kind`), applying a template. */
   | {
@@ -189,10 +224,10 @@ export interface Ui {
   readonly sheet: Sheet | null
   /** The conversation or Group id in the route that the server says doesn't exist for me (shows Not found). */
   readonly missing: string | null
-  /** The New dialog (Chat, Group or Bot). */
+  /** The New dialog (Chat or Group; its Bot tab opens the sheet `NewBot`). */
   readonly newOpen: boolean
   /** The New dialog's tab; set it with `newOpen` to open on another tab. */
-  readonly newKind: "chat" | "group" | "bot"
+  readonly newKind: "chat" | "group"
   /** Composer drafts by key: a conversation id, or `t:<rootId>` for a thread. */
   readonly drafts: Readonly<Record<string, string>>
   /** What the `:name:`s of each draft stand for, when picked: they win over my library's names. */
@@ -424,4 +459,10 @@ onForgetAccount(() => {
 export const useUi = <A>(select: (ui: Ui) => A): A => useSyncExternalStore(subscribe, () => select(state))
 
 export const openSheet = (sheet: Sheet | null) => setUi({ sheet })
+/** New Bot from its first question; `homeGroupId`: for that Group. */
+export const openNewBot = (homeGroupId?: string) =>
+  setUi({
+    newOpen: false,
+    sheet: { _tag: "NewBot", pages: [{ _tag: "kind" }], ...(homeGroupId ? { homeGroupId } : {}) },
+  })
 export const setDraft = (key: string, text: string) => setUi((u) => ({ drafts: { ...u.drafts, [key]: text } }))

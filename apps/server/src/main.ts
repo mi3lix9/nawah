@@ -40,12 +40,14 @@ const Server = Layer.unwrap(
       maxAge: 600,
     })
     return HttpRouter.serve(Layer.mergeAll(Routes, cors)).pipe(
-      Layer.provide(BunHttpServer.layer({ port: config.port })),
+      // A socket never ends by itself: without a limit a stop waits 20 seconds for each app and computer still connected.
+      Layer.provide(BunHttpServer.layer({ port: config.port, gracefulShutdownTimeout: "2 seconds" })),
       Layer.provide(
         makeAppLayer(dbLayer(config.databaseUrl), {
           photos: config.photos ? PhotoStore.layerS3(config.photos) : PhotoStore.layerNone,
           media: config.photos ? MediaStore.layerS3(config.photos) : MediaStore.layerLocal(config.mediaDir),
           resendApiKey: config.resendApiKey,
+          templates: config.templates,
           owner: config.owner,
           inbound: {
             trustProxy: config.trustProxy,

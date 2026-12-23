@@ -1,8 +1,9 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { lstat, mkdir, readFile, rename } from "node:fs/promises"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import { Handle, type Recipe } from "@nawah/contracts"
 import { Schema } from "effect"
+import { syncSkills, writeAtomic } from "./skills.ts"
 
 /** Where the Bots whose folder this computer keeps live: `~/.nawah/bots/<handle>/` (SPEC permissions §D "The recipe"). */
 export const defaultBotsRoot = () => join(homedir(), ".nawah", "bots")
@@ -26,33 +27,79 @@ export const renderAgentsMd = (recipe: Recipe): string => {
 /** `CLAUDE.md` only points at `AGENTS.md`, so the two never differ. */
 export const CLAUDE_MD = "@AGENTS.md\n"
 
-/** The marker that tells which recipe version the files hold. It is written last: a half-written folder is written again. */
+/**
+ * The marker that tells which recipe the files hold: its version, a digest of `AGENTS.md`, and the Bot whose folder it
+ * is, when the server said. It is written last: a half-written folder is written again.
+ */
 const VERSION_FILE = ".recipe-version"
+
+const digestOf = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex").slice(0, 16)
+const read = (path: string) => readFile(path, "utf8").catch(() => null)
+
+/** Puts a file somebody else wrote beside its place, under a name no agent reads by itself. */
+const setAside = async (dir: string, name: "AGENTS" | "CLAUDE") => {
+  for (let n = 1; ; n++) {
+    const aside = join(dir, `${name}.previous-${n}.md`)
+    if (
+      await lstat(aside).then(
+        () => true,
+        () => false,
+      )
+    )
+      continue
+    return rename(join(dir, `${name}.md`), aside)
+  }
+}
+
+export interface WrittenFolder {
+  readonly wrote: boolean
+  /** The template's skills that were left out, by name, with why; only when it is news. */
+  readonly skipped: Readonly<Record<string, string>>
+}
 
 /**
  * Puts the recipe in the Bot's own folder: creates it, and writes `AGENTS.md` and `CLAUDE.md` when the folder holds an
- * older version (or none). Answers whether it wrote. A folder at the same version is left alone, so a file the person
- * edits in between is kept until the Bot's recipe changes.
+ * older version (or none). A folder at the same version is left alone, so a file the person edits in between is kept
+ * until the Bot's recipe changes. The template's skills (`syncSkills`) go the same way.
+ *
+ * A folder of another Bot, which had this handle before, starts over: the skills Nawah wrote go, and `AGENTS.md` and
+ * `CLAUDE.md` are written anew. If the person had changed them, they stay as `AGENTS.previous-1.md` and the like. So do
+ * they the first time a folder from before Bots were named in it is used. Every other file stays where it is.
  */
-export const writeBotFolder = async (dir: string, recipe: Recipe | null | undefined): Promise<boolean> => {
+export const writeBotFolder = async (dir: string, recipe: Recipe | null | undefined): Promise<WrittenFolder> => {
   const wanted = recipe ?? NO_RECIPE
   await mkdir(dir, { recursive: true })
-  const have = await readFile(join(dir, VERSION_FILE), "utf8").then(
-    (s) => s.trim(),
-    () => null,
-  )
-  const present = await readFile(join(dir, "AGENTS.md"), "utf8").then(
-    () => true,
-    () => false,
-  )
-  if (present && have === String(wanted.version)) return false
-  await writeFile(join(dir, "AGENTS.md"), renderAgentsMd(wanted))
-  await writeFile(join(dir, "CLAUDE.md"), CLAUDE_MD)
-  // Atomic last step: the marker never says a version the files don't have.
-  const tmp = join(dir, `${VERSION_FILE}.tmp`)
-  await writeFile(tmp, `${wanted.version}\n`)
-  await rename(tmp, join(dir, VERSION_FILE))
-  return true
+  const agentsMd = renderAgentsMd(wanted)
+  const version = String(wanted.version)
+  const have = (await read(join(dir, VERSION_FILE)))?.trim() ?? null
+  const [_version, haveDigest, haveBot] = have?.split(" ") ?? []
+  const [agents, claude] = [await read(join(dir, "AGENTS.md")), await read(join(dir, "CLAUDE.md"))]
+  const strange = wanted.botId !== undefined && haveBot !== wanted.botId
+
+  if (strange) {
+    if (agents !== null && agents !== agentsMd && digestOf(agents) !== haveDigest) await setAside(dir, "AGENTS")
+    if (claude !== null && claude !== CLAUDE_MD) await setAside(dir, "CLAUDE")
+  }
+  // Another Bot's go first, so none of them is taken for one of this Bot's that is the same.
+  if (strange && haveBot !== undefined) await syncSkills(dir, []).catch(() => {})
+  const skills =
+    wanted.skills === undefined
+      ? { wrote: false, skipped: {} }
+      : await syncSkills(dir, wanted.skills).catch(() => ({
+          wrote: false,
+          skipped: Object.fromEntries(wanted.skills!.map(({ name }) => [name, "the Bot's folder can't be written"])),
+        }))
+
+  const marker = [version, digestOf(agentsMd), ...(wanted.botId === undefined ? [] : [wanted.botId])].join(" ")
+  // A server that doesn't name the Bot, or an older connector, which wrote the version alone.
+  const same =
+    have === marker || (wanted.botId === undefined && (have === version || have?.startsWith(`${marker} `) === true))
+  if (agents !== null && !strange && same) return skills
+  await writeAtomic(dir, "AGENTS.md", agentsMd)
+  await writeAtomic(dir, "CLAUDE.md", CLAUDE_MD)
+  // Last: the marker never says a version the files don't have.
+  await writeAtomic(dir, VERSION_FILE, `${marker}\n`)
+  return { ...skills, wrote: true }
 }
 
 /**

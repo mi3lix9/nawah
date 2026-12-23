@@ -1,6 +1,9 @@
 import {
+  CAPABILITY_RESUME,
   DEFAULT_GATES,
+  RUNTIME_MODES,
   type BotId,
+  type BotSkill,
   type CommandResult,
   type ConnectorCommand,
   type ConnectorId,
@@ -42,12 +45,26 @@ export const until = <A>(read: () => A, ok: (a: A) => boolean) => waitFor(Effect
  * A connector without a socket: it registers with the real registry and answers commands like the real
  * one does (every command gets exactly one result; a StartTurn reports the T3 thread).
  */
-export const fakeConnector = (connectorId: ConnectorId) =>
+export const fakeConnector = (connectorId: ConnectorId, holds?: ReadonlyArray<string> | null) =>
   Effect.gen(function* () {
     const registry = yield* ConnectorRegistry
+    yield* setCapabilities(connectorId, holds === undefined ? [] : [CAPABILITY_RESUME])
     const session = yield* goOnline(connectorId)
     const commands: Array<ConnectorCommand> = []
-    const config = { answerStart: true, startError: null as string | null }
+    const config = {
+      answerStart: true,
+      /** Off: a Stop is taken but never answered. */
+      answerStop: true,
+      /**
+       * The requests T3 still holds when a turn is resumed; null: T3 doesn't have the turn. Left undefined: a connector
+       * from before `ResumeTurn`, whose StartTurn doesn't say the message either.
+       */
+      holds,
+      startError: null as string | null,
+      model: "claude-opus-5-5",
+      /** The skills on this computer; one without files can't be read. */
+      skills: [] as Array<BotSkill & { readonly files?: Record<string, string>; readonly leftOut?: Array<string> }>,
+    }
     let threads = 0
 
     const answer = (cmd: ConnectorCommand): CommandResult | null => {
@@ -57,7 +74,10 @@ export const fakeConnector = (connectorId: ConnectorId) =>
             commandId: cmd.commandId,
             ok: true,
             error: null,
-            projects: [{ id: "proj-1" as never, name: "Project One", path: "/tmp/p" }],
+            projects: [
+              { id: "proj-1" as never, name: "Project One", path: "/tmp/p" },
+              { id: "proj-2" as never, name: "Project Two", path: "/tmp/q" },
+            ],
           }
         case "ListModels":
           return {
@@ -66,13 +86,26 @@ export const fakeConnector = (connectorId: ConnectorId) =>
             error: null,
             models: [
               {
-                selection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+                selection: { instanceId: "claudeAgent", model: config.model },
                 label: "Claude Opus 5.5",
                 provider: "Claude",
                 runtimeModes: ["approval-required", "auto", "full-access"],
               },
             ],
           }
+        case "ListSkills":
+          return {
+            commandId: cmd.commandId,
+            ok: true,
+            error: null,
+            skills: config.skills.map(({ name, description, place }) => ({ name, description, place })),
+          }
+        case "ReadSkill": {
+          const { files, leftOut = [] } = config.skills.find((s) => s.name === cmd.name) ?? {}
+          if (!files) return { commandId: cmd.commandId, ok: false, error: "The skill can't be read" }
+          const list = Object.entries(files).map(([path, text]) => ({ path, text }))
+          return { commandId: cmd.commandId, ok: true, error: null, skillFiles: { files: list, leftOut } }
+        }
         case "StartTurn":
           if (!config.answerStart) return null
           if (config.startError) return { commandId: cmd.commandId, ok: false, error: config.startError }
@@ -81,7 +114,14 @@ export const fakeConnector = (connectorId: ConnectorId) =>
             ok: true,
             error: null,
             t3ThreadId: (cmd.t3ThreadId ?? `t3-thread-${++threads}`) as T3ThreadId,
+            ...(config.holds === undefined ? {} : { t3MessageId: `msg-${cmd.turnId}` }),
           }
+        case "ResumeTurn":
+          return config.holds == null
+            ? { commandId: cmd.commandId, ok: false, error: "T3 doesn't have this turn any more." }
+            : { commandId: cmd.commandId, ok: true, error: null, openRequests: config.holds as never }
+        case "Stop":
+          return config.answerStop ? { commandId: cmd.commandId, ok: true, error: null } : null
         default:
           return { commandId: cmd.commandId, ok: true, error: null }
       }
@@ -117,6 +157,13 @@ export const fakeConnector = (connectorId: ConnectorId) =>
     }
     return fake
   })
+
+/** What the computer said it can do in its `hello`. */
+export const setCapabilities = (connectorId: ConnectorId, capabilities: ReadonlyArray<string>) =>
+  Effect.flatMap(
+    Effect.service(SqlClient.SqlClient),
+    (sql) => sql`UPDATE connectors SET capabilities = ${JSON.stringify(capabilities)}::jsonb WHERE id = ${connectorId}`,
+  )
 
 /** A person with a linked computer (a connector row, as `claim` makes it). */
 export const makeConnector = (owner: Person) =>
@@ -187,10 +234,14 @@ export const everything = (viewer: Person, conversationId: Message["conversation
 export const as = (personId: PersonId) =>
   botHandlers.pipe(Effect.provideService(CurrentPerson, { personId, sessionId: "test" as SessionId }))
 
-const DEFAULT_GATES_SUFFIX = `\n\n${gatesLine(DEFAULT_GATES)}`
+const GATES_SUFFIXES = RUNTIME_MODES.flatMap((mode) =>
+  [true, false].map((gatesFollowMode) => gatesLine({ gates: DEFAULT_GATES, gatesFollowMode }, mode)),
+).filter((line) => line !== "")
 /**
- * A turn's prompt without the gates line every turn ends with (bots/prompt.ts `withGates`), for a Bot on the default
- * gates. A prompt without that exact ending comes back whole, so an assertion on it still fails.
+ * A turn's prompt without the gates line at its end (bots/prompt.ts `withGates`), for a Bot on the default gates.
+ * A prompt without that exact ending comes back whole, so an assertion on it still fails.
  */
-export const promptBody = (text: string) =>
-  text.endsWith(DEFAULT_GATES_SUFFIX) ? text.slice(0, -DEFAULT_GATES_SUFFIX.length) : text
+export const promptBody = (text: string) => {
+  const line = GATES_SUFFIXES.find((l) => text.endsWith(`\n\n${l}`))
+  return line === undefined ? text : text.slice(0, -line.length - 2)
+}

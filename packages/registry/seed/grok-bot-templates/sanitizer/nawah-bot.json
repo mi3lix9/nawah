@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "Share Sanitizer",
+  "description": "Redact first — the share link must not carry secrets or customers.",
+  "category": "bots",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/sanitize-share"
+  ],
+  "firstTask": "Read this Bot's instructions, skills, and automations. Flag secrets, customer data, and internal URLs. Propose a redacted profile that keeps the job and never-list. Do not create the public share link."
+}

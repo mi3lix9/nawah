@@ -38,7 +38,7 @@ export function AlertDialog({
         <div className="flex flex-col gap-2">
           <button
             type="button"
-            className={cn(buttonBase, "h-10", buttonClass(danger ? "danger" : "primary"))}
+            className={cn(buttonBase, "h-11", buttonClass(danger ? "danger" : "primary"))}
             onClick={() => {
               close()
               onConfirm()
@@ -46,7 +46,7 @@ export function AlertDialog({
           >
             {confirmLabel}
           </button>
-          <button type="button" className={cn(buttonBase, "h-10", buttonClass("ghost"))} onClick={close}>
+          <button type="button" className={cn(buttonBase, "h-11", buttonClass("ghost"))} onClick={close}>
             {cancelLabel}
           </button>
         </div>

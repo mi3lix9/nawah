@@ -1,4 +1,7 @@
 import {
+  known,
+  CAPABILITY_BOT_RECIPES,
+  CAPABILITY_BOT_SKILLS,
   CAPABILITY_SKILLS,
   Forbidden,
   Invalid,
@@ -9,6 +12,7 @@ import {
   type ConnectorId,
   type ConnectorLink,
   type BotSkill,
+  type CommandResult,
   type ModelSelection,
   type PersonId,
   type T3Model,
@@ -63,6 +67,15 @@ export class ConnectorService extends Context.Service<
     /** Owner only; the models that machine's T3 offers, live. */
     models(me: PersonId, connectorId: ConnectorId): Effect.Effect<Array<T3Model>, NotFound | Forbidden | Invalid>
     /**
+     * The name of the project a Bot is to work in on that computer, live: the client can't invent one. null for the
+     * Bot's own folder, which needs `CAPABILITY_BOT_RECIPES`. Owner only.
+     */
+    projectName(
+      me: PersonId,
+      connectorId: ConnectorId,
+      projectId: T3ProjectId | null,
+    ): Effect.Effect<string | null, NotFound | Forbidden | Invalid>
+    /**
      * A project's skills on that computer, live; the caller checks who may ask. Empty when it is offline, doesn't
      * answer, or is too old to list them (no `CAPABILITY_SKILLS`).
      */
@@ -72,6 +85,22 @@ export class ConnectorService extends Context.Service<
       botHandle: string,
       model: ModelSelection | null,
     ): Effect.Effect<Array<BotSkill>>
+    /** Can a Bot with a template's skills work there? They are files, so it needs its own folder. Owner only. */
+    requireSkills(
+      me: PersonId,
+      connectorId: ConnectorId,
+      projectId: T3ProjectId | null,
+    ): Effect.Effect<void, NotFound | Forbidden | Invalid>
+    /** Can this computer be asked for its skills' files now? The caller checks who may ask. */
+    skillsState(connectorId: ConnectorId): Effect.Effect<"ready" | "offline" | "outdated">
+    /** The files of one skill, live, for its owner to share; Invalid with the computer's reason. The caller checks who may ask. */
+    readSkill(
+      connectorId: ConnectorId,
+      projectId: T3ProjectId | null,
+      botHandle: string,
+      model: ModelSelection | null,
+      name: string,
+    ): Effect.Effect<NonNullable<CommandResult["skillFiles"]>, Invalid>
     /** Closes the sockets of a person's computers, who left the workspace. Nothing is revoked: they work again when the person is back. */
     disconnectAll(ownerId: PersonId): Effect.Effect<void>
     /**
@@ -169,18 +198,17 @@ export class ConnectorService extends Context.Service<
 
       /** NotFound if it doesn't exist or was revoked, Forbidden if it is someone else's. */
       const requireOwned = Effect.fnUntraced(function* (me: PersonId, connectorId: ConnectorId) {
-        const [row] = yield* sql<{ ownerId: string; revokedAt: number | null }>`
-          SELECT owner_id, revoked_at FROM connectors WHERE id = ${connectorId}`.pipe(Effect.orDie)
+        const [row] = yield* sql<{ ownerId: string; revokedAt: number | null; capabilities: ReadonlyArray<string> }>`
+          SELECT owner_id, revoked_at, capabilities FROM connectors WHERE id = ${connectorId}`.pipe(Effect.orDie)
         if (!row || row.revokedAt !== null) return yield* new NotFound({ what: "connector", id: connectorId })
         if (row.ownerId !== me) return yield* new Forbidden({ message: "This computer isn't yours" })
+        return row
       })
 
       const revoke = Effect.fn("ConnectorService.revoke")(function* (me: PersonId, connectorId: ConnectorId) {
         yield* requireOwned(me, connectorId)
         const t = yield* now
         yield* sql`UPDATE connectors SET revoked_at = ${t} WHERE id = ${connectorId}`.pipe(Effect.orDie)
-        // Runners on this computer are gone with it; the people who set them up are back to asking the owner's.
-        yield* sql`DELETE FROM bot_runners WHERE connector_id = ${connectorId}`.pipe(Effect.orDie)
         yield* registry.revoke(connectorId)
       })
 
@@ -195,8 +223,8 @@ export class ConnectorService extends Context.Service<
           .send(connectorId, (commandId) => ({ _tag: tag, commandId }), "15 seconds")
           .pipe(
             Effect.catchTags({
-              ConnectorOffline: () => Effect.fail(new Invalid({ message: "Your computer is offline" })),
-              CommandTimeout: () => Effect.fail(new Invalid({ message: "Your computer didn't answer" })),
+              ConnectorOffline: () => Effect.fail(new Invalid(known("computer-offline"))),
+              CommandTimeout: () => Effect.fail(new Invalid(known("computer-silent"))),
             }),
           )
       })
@@ -211,6 +239,22 @@ export class ConnectorService extends Context.Service<
         const result = yield* ask(me, connectorId, "ListModels")
         if (!result.ok) return yield* new Invalid({ message: result.error ?? "T3 couldn't list its models" })
         return [...(result.models ?? [])]
+      })
+
+      const projectName = Effect.fn("ConnectorService.projectName")(function* (
+        me: PersonId,
+        connectorId: ConnectorId,
+        projectId: T3ProjectId | null,
+      ) {
+        if (projectId === null) {
+          const { capabilities } = yield* requireOwned(me, connectorId)
+          if (!capabilities.includes(CAPABILITY_BOT_RECIPES))
+            return yield* new Invalid({ message: "Update nawah-connector on this computer" })
+          return null
+        }
+        const project = (yield* projects(me, connectorId)).find((p) => p.id === projectId)
+        if (!project) return yield* new NotFound({ what: "project", id: projectId })
+        return project.name
       })
 
       const skills = Effect.fn("ConnectorService.skills")(
@@ -233,6 +277,53 @@ export class ConnectorService extends Context.Service<
         Effect.catchCause(() => Effect.succeed([] as Array<BotSkill>)),
       )
 
+      const requireSkills = Effect.fn("ConnectorService.requireSkills")(function* (
+        me: PersonId,
+        connectorId: ConnectorId,
+        projectId: T3ProjectId | null,
+      ) {
+        const { capabilities } = yield* requireOwned(me, connectorId)
+        if (projectId !== null)
+          return yield* new Invalid({ message: "This template has skills, so its Bot needs its own folder" })
+        if (!capabilities.includes(CAPABILITY_BOT_SKILLS))
+          return yield* new Invalid({
+            message: "This template has skills: update nawah-connector on this computer to use it",
+          })
+      })
+
+      const skillsState = Effect.fn("ConnectorService.skillsState")(function* (connectorId: ConnectorId) {
+        const [row] = yield* sql<{ capabilities: ReadonlyArray<string> }>`
+          SELECT capabilities FROM connectors WHERE id = ${connectorId} AND revoked_at IS NULL`.pipe(Effect.orDie)
+        if (!row || !(yield* registry.isOnline(connectorId))) return "offline" as const
+        return row.capabilities.includes(CAPABILITY_BOT_SKILLS) ? ("ready" as const) : ("outdated" as const)
+      })
+
+      const readSkill = Effect.fn("ConnectorService.readSkill")(function* (
+        connectorId: ConnectorId,
+        projectId: T3ProjectId | null,
+        botHandle: string,
+        model: ModelSelection | null,
+        name: string,
+      ) {
+        const state = yield* skillsState(connectorId)
+        if (state !== "ready")
+          return yield* new Invalid({
+            message:
+              state === "offline"
+                ? "Your computer is offline"
+                : "Update nawah-connector on this computer to share skills",
+          })
+        const result = yield* registry
+          .send(
+            connectorId,
+            (commandId) => ({ _tag: "ReadSkill", commandId, projectId, botHandle, model, name }),
+            "20 seconds",
+          )
+          .pipe(Effect.mapError(() => new Invalid(known("computer-silent"))))
+        if (!result.ok || !result.skillFiles)
+          return yield* new Invalid({ message: (result.error ?? "The skill can't be read").slice(0, 300) })
+        return result.skillFiles
+      })
       const disconnectAll = Effect.fn("ConnectorService.disconnectAll")(function* (ownerId: PersonId) {
         const rows = yield* sql<{ id: ConnectorId }>`SELECT id FROM connectors WHERE owner_id = ${ownerId}`
         yield* Effect.forEach(rows, (r) => registry.disconnect(r.id), { discard: true })
@@ -277,7 +368,11 @@ export class ConnectorService extends Context.Service<
         revoke,
         projects,
         models,
+        projectName,
         skills,
+        requireSkills,
+        skillsState,
+        readSkill,
         disconnectAll,
         authenticate,
         isRevoked,

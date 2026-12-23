@@ -369,8 +369,7 @@ describe("FakeDb Bot turns answer in a thread", () => {
     const d = db()
     const c = botChat(d)
     const botId = d.conversations.get(c)!.botId!
-    const bot = d.bots.get(botId)!
-    d.updateBot(botId, bot.displayName, bot.replyIn, bot.runtimeMode, bot.model, "single")
+    d.updateBot(botId, { chatMode: "single" })
     const q = ask(d, c, "hello")
     refuses(() => d.newConversation(c), "Invalid", /still working/)
     vi.runAllTimers()
@@ -441,7 +440,7 @@ describe("FakeDb Bot turns answer in a thread", () => {
     })
     assert.strictEqual(bot.runtimeMode, "approval-required")
     assert.deepStrictEqual(bot.model, models[0]!.selection)
-    const next = d.updateBot(bot.id, "Scout", "mention", "full-access", null)
+    const next = d.updateBot(bot.id, { runtimeMode: "full-access", model: null })
     assert.strictEqual(next.runtimeMode, "full-access")
     assert.isNull(next.model)
   })

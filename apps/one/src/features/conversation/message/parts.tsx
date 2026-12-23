@@ -3,6 +3,7 @@ import {
   bigStickerOf,
   directory,
   type latestReadFaces,
+  isPromptTitle,
   messageText,
   newMessagesLabel,
   overLimit,
@@ -224,7 +225,7 @@ export const Replies = ({ m, mine, act }: { m: Message; mine: boolean; act: Mess
       <Icon name="thread" size={16} />
     </span>
     {t("replies.count", { count: m.replyCount })}
-    {m.threadTitle ? (
+    {m.threadTitle && !isPromptTitle(m) ? (
       <span
         dir="auto"
         className={cn("max-w-64 min-w-0 truncate font-normal opacity-75", !mine && "text-[var(--ink-2)]")}
@@ -382,7 +383,7 @@ export const ThreadQuote = ({ rootId, store, act }: { rootId: string; store: Sto
           <span className="italic opacity-75">{t("message.deleted")}</span>
         ) : (
           <span dir="auto" className="truncate opacity-80">
-            {root.threadTitle ?? oneLine(messageText(root))}
+            {(isPromptTitle(root) ? null : root.threadTitle) ?? oneLine(messageText(root))}
           </span>
         )
       ) : null}

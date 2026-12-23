@@ -1,5 +1,5 @@
 // Port of apps/web/src/features/conversation/markdown.ts: a body from `parseMarkdown` as elements, same classes.
-import { type Block, type Inline, packLinkIn } from "@nawah/client"
+import { type Block, type Inline, packLinkIn, templateLinkIn } from "@nawah/client"
 import type { MessageSticker, Sticker } from "@nawah/contracts"
 import { Link } from "one"
 import type { ReactNode } from "react"
@@ -29,11 +29,14 @@ export const mentionedHandles = (
 ): Map<string, string | null | { readonly room: string; readonly href: string }> =>
   new Map(mentions.map((m) => [body.slice(m.start + 1, m.end).toLowerCase(), m.memberId]))
 
-/** A pack's bare link, short: the card under it says what it is, and the id is 39 letters with nowhere to wrap. */
+/** A sticker pack's or a Bot template's bare link, short: the card under it says what it is, and the id is 39 letters with nowhere to wrap. */
 const packLabel = (n: Extract<Inline, { type: "link" }>) => {
   const only = n.children.length === 1 ? n.children[0]! : null
-  const id = only?.type === "text" && only.text === n.href ? packLinkIn(n.href) : null
-  return id ? `${n.href.replace(/^https?:\/\//, "").split("/")[0]}/stickers/…${id.slice(-4)}` : null
+  if (only?.type !== "text" || only.text !== n.href) return null
+  const pack = packLinkIn(n.href)
+  const id = pack ?? templateLinkIn(n.href)
+  const host = n.href.replace(/^https?:\/\//, "").split("/")[0]
+  return id ? `${host}/${pack ? "stickers" : "bots/t"}/…${id.slice(-4)}` : null
 }
 
 const inlines = (list: ReadonlyArray<Inline>, ctx: Ctx): ReactNode =>

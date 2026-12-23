@@ -1,4 +1,11 @@
-import { quoteSkillMentions, type Gates, type RosterEntry } from "@nawah/contracts"
+import {
+  effectiveGates,
+  inertImports,
+  quoteSkillMentions,
+  type Gates,
+  type RosterEntry,
+  type RuntimeMode,
+} from "@nawah/contracts"
 import { rosterBlock } from "../teams/roster.ts"
 
 export interface Line {
@@ -12,22 +19,8 @@ const line = (l: Line) => `${oneLine(l.name)}: ${oneLine(l.text)}`
 
 /** Context is history: T3 Code runs every `$skill` in a turn's text, so only the trigger's may call one. */
 const contextLine = (l: Line) => line({ name: l.name, text: quoteSkillMentions(l.text) })
+export const contextBlock = (context: ReadonlyArray<Line>): string => context.map(contextLine).join("\n")
 
-/**
- * Puts a space after the `@` of every `@path` that leads out of the agent's folder. Claude Code reads such a file into
- * the agent's context by itself, without a tool call or an Approval. (An invisible character wouldn't do: it becomes
- * part of the first folder's name, which a `..` after it takes away again.) Handles, roles, emails, package names,
- * decorators and paths inside the folder stay as they are.
- */
-export const inertImports = (text: string): string =>
-  text.replace(/(?:\\ |\S)+/gu, (word) => {
-    if (!word.includes("@")) return word
-    const up = Math.max(word.lastIndexOf("/.."), word.lastIndexOf("\\.."))
-    return word.replace(
-      /(?<![\p{L}\p{N}.%+-])@(?=(["'~/\\.[]|[A-Za-z]:[\\/]|[\w-]+:[^\s:])?)/gu,
-      (at, outside: string | undefined, index: number) => (outside !== undefined || index < up ? "@ " : at),
-    )
-  })
 /** At most this many pins (newest first) go into a turn, each cut to PIN_LINE_CHARS, all within PIN_CHARS. */
 export const PIN_LIMIT = 10
 export const PIN_LINE_CHARS = 300
@@ -51,13 +44,10 @@ export const pinnedBlock = (pins: ReadonlyArray<Line>): string => {
 }
 
 /**
- * The text a turn sends to T3. A bot-chat sends just the message (T3 keeps the history). A room
- * sends what the Bot missed (`name: text` lines), a blank line, then the trigger.
+ * The text a turn sends to T3: what its T3 thread missed (`name: text` lines), a blank line, then the trigger. In a
+ * bot-chat T3 usually has it all, so it's just the message.
  */
 export const buildPrompt = (input: {
-  readonly botChat: boolean
-  /** A new T3 thread continues a conversation another computer's thread had: even a bot-chat sends what came before. */
-  readonly carryContext?: boolean
   readonly context: ReadonlyArray<Line>
   readonly trigger: Line
   /** The flow's shared pins, newest first: standing context sent with every turn. */
@@ -65,15 +55,24 @@ export const buildPrompt = (input: {
   /** Bots it may hand work to here (its roster), with the team rule; none in a bot-chat or as a guest. */
   readonly roster?: ReadonlyArray<RosterEntry>
 }): string => {
-  const body =
-    (input.botChat && input.carryContext !== true) || input.context.length === 0
-      ? line(input.trigger)
-      : `${input.context.map(contextLine).join("\n")}\n\n${line(input.trigger)}`
-  const blocks = [rosterBlock(input.roster ?? []), pinnedBlock(input.pins ?? []), body]
+  const blocks = [
+    rosterBlock(input.roster ?? []),
+    pinnedBlock(input.pins ?? []),
+    contextBlock(input.context),
+    line(input.trigger),
+  ]
   return blocks.filter((b) => b !== "").join("\n\n")
 }
 
 export const CONTEXT_LIMIT = 20
+
+/** What the owner tells the Bot about a Group, in front of the message; "" says they took it back. */
+export const placeBlock = (groupName: string, instructions: string): string => {
+  const group = `the Group "${oneLine(groupName)}"`
+  return instructions === ""
+    ? `Your owner removed your instructions for ${group}: don't follow the earlier ones any more.`
+    : `Your owner's instructions for ${group} (they replace any earlier ones for it):\n${quoteSkillMentions(instructions)}`
+}
 
 /** The kinds of action a gate covers, as the prompt names them. */
 const GATE_WORDS: Record<keyof Gates, string> = {
@@ -88,9 +87,15 @@ const ASK_ALWAYS: ReadonlyArray<keyof Gates> = ["promise", "spend"]
 
 /**
  * Which kinds of action need the owner's say first (specs/bot-platform/SPEC.md §5), as sentences for every turn's
- * prompt, or "" for none: `always` for promise and spend, and every gate at `unsure`.
+ * prompt, or "" for none: `always` for promise and spend, and every gate at `unsure`. While the gates follow the
+ * mode, Full access asks for nothing.
  */
-export const gatesLine = (gates: Gates): string => {
+export const gatesLine = (
+  bot: { readonly gates: Gates; readonly gatesFollowMode: boolean },
+  mode: RuntimeMode,
+): string => {
+  if (bot.gatesFollowMode && mode === "full-access") return ""
+  const gates = effectiveGates(bot, mode)
   const kinds = Object.keys(GATE_WORDS) as Array<keyof Gates>
   const always = ASK_ALWAYS.filter((k) => gates[k] === "always").map((k) => GATE_WORDS[k])
   const unsure = kinds.filter((k) => gates[k] === "unsure").map((k) => GATE_WORDS[k])
@@ -102,18 +107,23 @@ export const gatesLine = (gates: Gates): string => {
 }
 
 /** A turn's prompt with the gates line at the end (unchanged when no gate asks anything). */
-export const withGates = (text: string, gates: Gates): string => {
-  const line = gatesLine(gates)
+export const withGates = (text: string, bot: Parameters<typeof gatesLine>[0], mode: RuntimeMode): string => {
+  const line = gatesLine(bot, mode)
   return line === "" ? text : `${text}\n\n${line}`
 }
 
 /**
  * What a turn sends to T3: every turn's text leaves through here. No file is imported by anything in it (whoever wrote
- * it, a new source included), except by `own`: the trigger as the person whose computer runs the turn typed it, which
+ * it, a new source included), except by `own`: the trigger as the Bot's owner typed it for their own turn, which
  * `buildPrompt` puts last. null: they didn't.
  */
-export const turnText = (text: string, own: string | null, gates: Gates): string => {
+export const turnText = (
+  text: string,
+  own: string | null,
+  bot: Parameters<typeof gatesLine>[0],
+  mode: RuntimeMode,
+): string => {
   const kept = own === null ? "" : oneLine(own)
   const others = text.endsWith(kept) ? text.length - kept.length : text.length
-  return withGates(inertImports(text.slice(0, others)) + text.slice(others), gates)
+  return withGates(inertImports(text.slice(0, others)) + text.slice(others), bot, mode)
 }

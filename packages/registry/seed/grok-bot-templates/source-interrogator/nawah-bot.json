@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "name": "Source Interrogator",
+  "description": "Find the load-bearing claim that never had a source.",
+  "category": "research",
+  "license": "MIT",
+  "author": {
+    "name": "Cobus Greyling",
+    "url": "https://github.com/cobusgreyling"
+  },
+  "soul": "SOUL.md",
+  "instructions": "INSTRUCTIONS.md",
+  "skills": [
+    "skills/interrogate-assumptions"
+  ],
+  "firstTask": "Interrogate the claims in this brief (or the list I just pasted). Label each sourced, inferred, contested, or unfounded. Name load-bearing assumptions I did not write down. Do not publish. Do not interview anyone."
+}

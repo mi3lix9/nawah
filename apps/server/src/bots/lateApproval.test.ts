@@ -10,9 +10,9 @@ import {
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { describe, expect } from "vitest"
-import { fakeConnector, makeConnector, until, waitFor } from "../../test/bots.ts"
+import { fakeConnector, until, waitFor } from "../../test/bots.ts"
 import { connect } from "../../test/connections.ts"
-import { freshDatabaseUrl, makeTestApp, person, send, TestApp } from "../../test/support.ts"
+import { freshDatabaseUrl, person, send, TestApp, testAppOn } from "../../test/support.ts"
 import { done, teamWorld, turnRow, turnsOf, type TeamWorld } from "../../test/teams.ts"
 import { schedulerRound } from "../automations/AutomationScheduler.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
@@ -103,12 +103,8 @@ const askInVain = (w: Computer & Pick<TeamWorld, "a">, turn: { turnId: TurnId })
     return id
   })
 
-const decide = (
-  w: Pick<TeamWorld, "a" | "owner">,
-  approvalId: ApprovalId,
-  decision: "allow-once" | "deny",
-  by = w.owner,
-) => Effect.flatMap(Bot.client, (client) => client(w.a.id).Decide({ approvalId, decision, actor: by.id }))
+const decide = (w: Pick<TeamWorld, "a" | "owner">, approvalId: ApprovalId, decision: "allow-once" | "deny") =>
+  Effect.flatMap(Bot.client, (client) => client(w.a.id).Decide({ approvalId, decision, actor: w.owner.id }))
 
 const draft = (over: Partial<AutomationDraft>): AutomationDraft => ({
   name: "Desk",
@@ -253,28 +249,10 @@ it.layer(TestApp, { timeout: 120_000 })("an Approval decided after the wait", (i
         level: "user",
         askerId: w.owner.id,
         teamRunId: null,
+        origin: "person",
+        contactId: null,
       })
       expect(step!.team.level).toBe("user")
-    }),
-  )
-
-  it.effect("a turn on a person's own computer goes on there, not on the owner's", () =>
-    Effect.gen(function* () {
-      const w = yield* world()
-      const sql = yield* SqlClient.SqlClient
-      const mine = yield* makeConnector(w.ben)
-      const benFake = yield* fakeConnector(mine.connectorId)
-      yield* sql`UPDATE bots SET runs_on = 'user' WHERE id = ${w.a.id}`
-      yield* sql`INSERT INTO bot_runners (bot_id, person_id, connector_id, runtime_mode, created_at)
-                 VALUES (${w.a.id}, ${w.ben.id}, ${mine.connectorId}, 'auto', 0)`
-      yield* mention(w, w.ben)
-      const his = { a: w.a, fake: benFake, token: mine.token, connectorId: mine.connectorId }
-      const first = yield* turnAt(his, 1)
-      // Ben answers what runs on his computer: his own "allow" must not reach the owner's.
-      yield* decide(w, yield* askInVain(his, first), "allow-once", w.ben)
-      const second = yield* turnAt(his, 2)
-      expect(second.power).toEqual(first.power)
-      expect(w.fake.starts()).toHaveLength(0)
     }),
   )
 
@@ -293,33 +271,34 @@ it.layer(TestApp, { timeout: 120_000 })("an Approval decided after the wait", (i
     }),
   )
 
-  it.effect("a member's internal note is still answered internally", () =>
-    Effect.gen(function* () {
-      const w = yield* world()
-      const sql = yield* SqlClient.SqlClient
-      const root = (yield* visitor(w, false)).rootMessageId
-      const visit = yield* turnAt(w, 1)
-      yield* w.fake.emit(w.a.id, done("Hello"))
-      yield* waitFor(turnRow(visit.turnId), (r) => r?.endedAt != null)
-      yield* (yield* Conversation.client)(w.cid).Send({
-        conversationId: w.cid,
-        authorId: w.ben.id,
-        body: `@${w.a.handle} what may we offer?`,
-        clientId: null,
-        threadRootId: root,
-        alsoSentToRoom: false,
-        visibility: "internal",
-      })
-      yield* decide(w, yield* askInVain(w, yield* turnAt(w, 2)), "allow-once")
-      const { turnId } = yield* turnAt(w, 3)
-      const [reply] = yield* waitFor(
-        sql<{ visibility: string }>`SELECT m.visibility FROM bot_turns t JOIN messages m ON m.id = t.reply_message_id
+  for (const who of ["ben", "owner"] as const)
+    it.effect(`an internal note is still answered internally: ${who}'s`, () =>
+      Effect.gen(function* () {
+        const w = yield* world()
+        const sql = yield* SqlClient.SqlClient
+        const root = (yield* visitor(w, false)).rootMessageId
+        const visit = yield* turnAt(w, 1)
+        yield* w.fake.emit(w.a.id, done("Hello"))
+        yield* waitFor(turnRow(visit.turnId), (r) => r?.endedAt != null)
+        yield* (yield* Conversation.client)(w.cid).Send({
+          conversationId: w.cid,
+          authorId: w[who].id,
+          body: `@${w.a.handle} what may we offer?`,
+          clientId: null,
+          threadRootId: root,
+          alsoSentToRoom: false,
+          visibility: "internal",
+        })
+        yield* decide(w, yield* askInVain(w, yield* turnAt(w, 2)), "allow-once")
+        const { turnId } = yield* turnAt(w, 3)
+        const [reply] = yield* waitFor(
+          sql<{ visibility: string }>`SELECT m.visibility FROM bot_turns t JOIN messages m ON m.id = t.reply_message_id
                                     WHERE t.id = ${turnId}`,
-        (r) => r.length === 1,
-      )
-      expect(reply!.visibility).toBe("internal")
-    }),
-  )
+          (r) => r.length === 1,
+        )
+        expect(reply!.visibility).toBe("internal")
+      }),
+    )
 })
 
 describe("an Approval decided after the wait, then a restart", () => {
@@ -332,7 +311,7 @@ describe("an Approval decided after the wait, then a restart", () => {
       () =>
         Effect.gen(function* () {
           const url = yield* freshDatabaseUrl
-          const app = makeTestApp(PhotoStore.layerMemory, { url })
+          const app = testAppOn(url, PhotoStore.layerMemory)
           const { w, first } = yield* Effect.gen(function* () {
             const w = yield* world(name === "a member's turn" ? "default" : "none")
             yield* start(w)

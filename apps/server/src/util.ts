@@ -25,6 +25,7 @@ export const newId = (
     | "sg"
     | "pl"
     | "tr"
+    | "tq"
     | "cn"
     | "eo"
     | "au"

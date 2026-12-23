@@ -34,6 +34,7 @@ import {
 } from "@nawah/contracts"
 import { Context, Effect, Layer } from "effect"
 import { SqlClient, type SqlError } from "effect/sql"
+import { lockBots, requireEverywhere } from "../bots/kinds.ts"
 import { channelsOff, OwnerSettingsRef } from "../config/ownerSettings.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
@@ -143,7 +144,11 @@ export class ChannelService extends Context.Service<
       memberId: MemberId,
       role: "admin" | "subscriber",
     ): Effect.Effect<void, NotFound | Forbidden | Invalid>
-    addBot(me: PersonId, channelId: ChannelId, botId: BotId): Effect.Effect<void, NotFound | Forbidden | Conflict>
+    addBot(
+      me: PersonId,
+      channelId: ChannelId,
+      botId: BotId,
+    ): Effect.Effect<void, NotFound | Forbidden | Conflict | Invalid>
     remove(me: PersonId, channelId: ChannelId, memberId: MemberId): Effect.Effect<void, NotFound | Forbidden | Invalid>
     link(
       me: PersonId,
@@ -779,6 +784,8 @@ export class ChannelService extends Context.Service<
           const added = yield* sql
             .withTransaction(
               Effect.gen(function* () {
+                yield* lockBots(sql, me)
+                yield* requireEverywhere(sql, botId, "channel")
                 const inserted = yield* sql`
                 INSERT INTO channel_members (channel_id, member_id, role, show_in, joined_at)
                 VALUES (${channelId}, ${botId}, 'admin', 'chats', ${t}) ON CONFLICT DO NOTHING RETURNING member_id`
@@ -789,7 +796,7 @@ export class ChannelService extends Context.Service<
                 return inserted.length > 0
               }),
             )
-            .pipe(Effect.orDie)
+            .pipe(Effect.catchTag("SqlError", Effect.die))
           if (!added) return yield* new Conflict({ message: "That Bot is already in this channel" })
         },
         Effect.catchTag("SqlError", Effect.die),

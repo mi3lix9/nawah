@@ -6,7 +6,7 @@ import { createHmac, timingSafeEqual } from "node:crypto"
 import { now, randomToken, sha256 } from "../util.ts"
 import { ConnectionService, type ConnectionRow } from "./ConnectionService.ts"
 import { clientIp, fail, jsonBody, refused, sinceParam } from "./http.ts"
-import { InboundSettings } from "./InboundSettings.ts"
+import { InboundSettings, visitorSecret } from "./InboundSettings.ts"
 import { slidingLimiter } from "./limiter.ts"
 import { OutsideInbox } from "./OutsideInbox.ts"
 
@@ -83,9 +83,9 @@ export const WebChatRoutes = Layer.unwrap(
       const body = yield* jsonBody(WebChatPost)
       if (!body) return fail(400, "Invalid", "Send JSON: { text, name?, visitor? }", OPEN)
       // Only the server makes visitor tokens: a page can't pick one and read someone else's chat.
-      if (body.visitor !== undefined && !validVisitor(settings.visitorSecret, c.id, body.visitor))
-        return unknownVisitor()
-      const visitor = body.visitor ?? issueVisitor(settings.visitorSecret, c.id)
+      const secret = yield* visitorSecret
+      if (body.visitor !== undefined && !validVisitor(secret, c.id, body.visitor)) return unknownVisitor()
+      const visitor = body.visitor ?? issueVisitor(secret, c.id)
       const externalId = visitorKey(visitor)
       const received = yield* (yield* OutsideInbox)
         .receive(c.id as ConnectionId, {
@@ -113,8 +113,7 @@ export const WebChatRoutes = Layer.unwrap(
       if (!c) return HttpServerResponse.empty({ status: 404, headers: OPEN })
       const request = yield* HttpServerRequest.HttpServerRequest
       const token = new URL(request.url, "http://localhost").searchParams.get("visitor") ?? ""
-      const { visitorSecret } = yield* InboundSettings
-      if (!Schema.is(VisitorToken)(token) || !validVisitor(visitorSecret, c.id, token)) return unknownVisitor()
+      if (!Schema.is(VisitorToken)(token) || !validVisitor(yield* visitorSecret, c.id, token)) return unknownVisitor()
       const since = yield* sinceParam
       const messages = yield* conversationOf(yield* SqlClient.SqlClient, c.id, visitorKey(token), since)
       return HttpServerResponse.jsonUnsafe({ messages }, { headers: OPEN })

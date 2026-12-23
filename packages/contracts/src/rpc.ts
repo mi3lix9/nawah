@@ -8,6 +8,9 @@ import {
   Bot,
   BotSkill,
   BotActivityItem,
+  BotGroupPlace,
+  BotKind,
+  BotKindChanges,
   BotRunner,
   BotGrant,
   BotRequest,
@@ -15,10 +18,11 @@ import {
   ChatAccess,
   GrantLevel,
   GrantSubjectKind,
+  GroupBot,
   Instructions,
   LevelCaps,
   ModelSelection,
-  RunsOn,
+  PlaceInstructions,
   Soul,
   ChatMode,
   GuestAccess,
@@ -127,6 +131,24 @@ import {
 } from "./ids.ts"
 import { InboxItem } from "./inbox.ts"
 import { LinkChoice, LinkPreview, LinkUrl } from "./link.ts"
+import { TemplateCategory, TemplateDigest } from "./botTemplate.ts"
+import { TemplateId, TemplateRef } from "./templateRef.ts"
+import {
+  ApplyTemplateUpdate,
+  GithubTemplates,
+  ImportedTemplate,
+  ImportFiles,
+  MAX_TEMPLATE_TEXT,
+  NewBotTemplate,
+  SharedTemplate,
+  TemplateDraft,
+  TemplateEdits,
+  TemplatePage,
+  TemplatePreview,
+  TemplateSort,
+  TemplateTab,
+  TemplateUpdate,
+} from "./templates.ts"
 import { LocalId, MAX_POLL_OPTIONS, MediaId, MediaTicket, NewContent } from "./content.ts"
 import {
   Message,
@@ -221,6 +243,12 @@ const rpc = <const Tag extends string, Payload extends Schema.Struct.Fields, Suc
  * one-use ticket (`/rpc?ticket=…` from `POST /api/auth/ws-ticket`), so every
  * handler runs as `CurrentPerson`. Every handler checks membership.
  */
+const KindPayload = {
+  botId: BotId,
+  kind: BotKind,
+  /** Only with "group": its one Group. */
+  homeGroupId: Schema.optionalKey(Schema.NullOr(GroupId)),
+}
 /** Proactive Bots (specs/bot-platform/SPEC.md), a group of its own so NawahRpcs stays under TypeScript's depth limit. */
 export const AgentRpcs = RpcGroup.make(
   /** What I am and may do on this server (specs/server-owner/SPEC.md). Here, not in NawahRpcs, for the same depth limit. */
@@ -234,16 +262,63 @@ export const AgentRpcs = RpcGroup.make(
       initiative: Schema.optionalKey(Initiative),
       role: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_ROLE_LENGTH))),
       askAccess: Schema.optionalKey(AskAccess),
+      /** Without `gatesFollowMode` (older apps) they count as set by hand: it turns off. */
       gates: Schema.optionalKey(Gates),
+      gatesFollowMode: Schema.optionalKey(Schema.Boolean),
       teamLimits: Schema.optionalKey(TeamLimits),
     },
     Bot,
   ),
-  /** The Bot's long-term notes (its memory), Markdown. Owner only. The Bot reads and writes them with notes_* tools. */
-  rpc("agents.notes", { botId: BotId }, Schema.String),
+  /**
+   * Moves the Bot to another of my computers, or another project there (null: its own folder). Its running turn stops,
+   * waiting ones go along, and its T3 threads start over with the last messages. The old computer may be off or gone.
+   * Always-allow rules were given for one computer, prefix rules for one project: `removedRules` is how many ended.
+   */
+  rpc(
+    "bots.move",
+    { botId: BotId, connectorId: ConnectorId, t3ProjectId: Schema.NullOr(T3ProjectId) },
+    Schema.Struct({ bot: Bot, removedRules: Schema.Int }),
+  ),
+  /** The Bot's settings in each Group it is in: every Group for its owner, those where I hold `ManageBots` for others. */
+  rpc("bots.places", { botId: BotId }, Schema.Array(BotGroupPlace)),
+  /** Left-out keys stay. `mode` and `memberMode` are the owner's to set, `limitMode` needs `ManageBots` in the Group. */
+  rpc(
+    "bots.setPlace",
+    {
+      botId: BotId,
+      groupId: GroupId,
+      patch: Schema.Struct({
+        mode: Schema.optionalKey(Schema.NullOr(RuntimeMode)),
+        memberMode: Schema.optionalKey(Schema.NullOr(RuntimeMode)),
+        limitMode: Schema.optionalKey(Schema.NullOr(RuntimeMode)),
+        replyIn: Schema.optionalKey(Schema.NullOr(ReplyIn)),
+        useAccess: Schema.optionalKey(Schema.NullOr(UseAccess)),
+        instructions: Schema.optionalKey(PlaceInstructions),
+      }),
+    },
+    BotGroupPlace,
+  ),
+  /** The Bots in a Group, for whoever holds `ManageBots` there: whose they are, their modes and limit. */
+  rpc("bots.inGroup", { groupId: GroupId }, Schema.Array(GroupBot)),
+  /** What `bots.setKind` with the same values would take away; nothing changes. Owner only. */
+  rpc("bots.kindChanges", KindPayload, BotKindChanges),
+  /**
+   * Where the Bot can be used from now on. Owner only. It leaves every place the kind has no room for (`bots.kindChanges`
+   * lists them) and its turns there stop. "group" needs `homeGroupId` and, unless the Bot is in it, `AddBots` there.
+   */
+  rpc("bots.setKind", KindPayload, Bot),
+  /**
+   * The Bot's long-term notes (its memory), Markdown: its Bot Chat's, or one Group's with `groupId`. Owner only. The Bot
+   * reads and writes the notes of the place it is asked in, with notes_* tools.
+   */
+  rpc("agents.notes", { botId: BotId, groupId: Schema.optionalKey(GroupId) }, Schema.String),
   rpc(
     "agents.setNotes",
-    { botId: BotId, notes: Schema.String.check(Schema.isMaxLength(MAX_NOTES_LENGTH)) },
+    {
+      botId: BotId,
+      groupId: Schema.optionalKey(GroupId),
+      notes: Schema.String.check(Schema.isMaxLength(MAX_NOTES_LENGTH)),
+    },
     Schema.Void,
   ),
   /** A Bot's automations, the owner's and the ones it made itself. Owner only. */
@@ -271,6 +346,76 @@ export const AgentRpcs = RpcGroup.make(
   rpc("agents.activity", { botId: BotId }, AgentActivity),
   /** Bots this Bot may hand work to, with their roles (its roster). Owner only. */
   rpc("agents.roster", { botId: BotId }, Schema.Array(RosterEntry)),
+
+  // Bot templates and the gallery (specs/bot-model/SPEC.md §3, §4)
+  /**
+   * The gallery, 30 a page: Nawah's own, this server's listed ones and the public community ones. `query` looks in the
+   * name, description and author. `cursor` is the last page's `next`, with the other keys unchanged.
+   */
+  rpc(
+    "templates.list",
+    {
+      tab: TemplateTab,
+      query: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(100))),
+      category: Schema.optionalKey(TemplateCategory),
+      /** Left out: "stars". */
+      sort: Schema.optionalKey(TemplateSort),
+      cursor: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20))),
+    },
+    TemplatePage,
+  ),
+  /** One template, whole. NotFound once it is unpublished or gone. A `file` can't be asked for again: import it. */
+  rpc("templates.get", { ref: TemplateRef }, TemplatePreview),
+  /**
+   * `owner/repo`, a repository's URL or one of a folder in it, read at the newest commit of its default branch. Another
+   * branch is Invalid: GitHub answers for a fork's commits under the original's name.
+   */
+  rpc(
+    "templates.resolveGithub",
+    { link: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(500)) },
+    GithubTemplates,
+  ),
+  /** A template from a downloaded file (`text`: a package's JSON, a nawah-bot.json or a Grok-style YAML), or its folder's files. */
+  rpc(
+    "templates.import",
+    {
+      text: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MAX_TEMPLATE_TEXT))),
+      files: Schema.optionalKey(ImportFiles),
+    },
+    ImportedTemplate,
+  ),
+  /** My Bot as it would be shared, with what the scan finds. `forPublic`: for a public repository, which needs a licence. */
+  rpc(
+    "templates.draft",
+    { botId: BotId, edits: Schema.optionalKey(TemplateEdits), forPublic: Schema.optionalKey(Schema.Boolean) },
+    TemplateDraft,
+  ),
+  /**
+   * Shares my Bot on this server, or adds a version to what it was shared as. `digest` is the draft's with the same
+   * `edits`: Conflict when the Bot or a skill changed since. Invalid while the scan has an error. `listed`: in the
+   * gallery of this server; if not, only whoever has the link sees it.
+   */
+  rpc(
+    "templates.publish",
+    { botId: BotId, edits: Schema.optionalKey(TemplateEdits), digest: TemplateDigest, listed: Schema.Boolean },
+    SharedTemplate,
+  ),
+  /** Takes back a template I shared, every version. Bots made from it keep working. */
+  rpc("templates.unpublish", { id: TemplateId }, Schema.Void),
+  /**
+   * A server admin (`NAWAH_ADMINS`) takes a template out of this server's gallery, or lets it back in. The link still
+   * works. It holds for the Bot it was shared from and for the same content in another Bot of that author. `author`: it
+   * holds for everything the author shares, now and later.
+   */
+  rpc(
+    "templates.unlist",
+    { id: TemplateId, unlisted: Schema.Boolean, author: Schema.optionalKey(Schema.Boolean) },
+    Schema.Void,
+  ),
+  /** The newer version of the template my Bot was made from, and what is different; null when there is none. */
+  rpc("templates.updateFor", { botId: BotId }, Schema.NullOr(TemplateUpdate)),
+  /** Takes the named parts of the version `templates.updateFor` showed; everything else stays. New automations are paused. */
+  rpc("templates.applyUpdate", ApplyTemplateUpdate, Bot),
 
   // team runs
   /** The run in a Thread, null when none ran there. Members of the conversation. */
@@ -1013,7 +1158,8 @@ export class NawahRpcs extends RpcGroup.make(
     "bots.create",
     {
       connectorId: ConnectorId,
-      t3ProjectId: T3ProjectId,
+      /** null: the Bot's own folder, on a computer with `CAPABILITY_BOT_RECIPES`. */
+      t3ProjectId: Schema.NullOr(T3ProjectId),
       handle: Handle,
       displayName: DisplayName,
       replyIn: ReplyIn,
@@ -1021,27 +1167,32 @@ export class NawahRpcs extends RpcGroup.make(
       chatMode: Schema.optionalKey(ChatMode),
       /** Left out: "off" on create, unchanged on update. */
       guestAccess: Schema.optionalKey(GuestAccess),
-      /** A template's values are copied in by the client (`BOT_TEMPLATES`); left out: "" on create. */
+      /** Left out: "" on create, or the template's. */
       soul: Schema.optionalKey(Soul),
       instructions: Schema.optionalKey(Instructions),
-      /** Left out: "owner". */
-      runsOn: Schema.optionalKey(RunsOn),
       runtimeMode: RuntimeMode,
       model: Schema.NullOr(ModelSelection),
+      /** Left out: "everywhere". "group" needs `homeGroupId` and `AddBots` there; the Bot joins it as it is made. */
+      kind: Schema.optionalKey(BotKind),
+      homeGroupId: Schema.optionalKey(Schema.NullOr(GroupId)),
+      /**
+       * Makes it from the template that was shown: its soul, instructions, skills and photo, and its automations, paused.
+       * Leave `soul` and `instructions` out then; the rest stays mine to choose, `chatMode` too. Invalid when the content
+       * isn't `digest` any more, and with a project when the template has skills.
+       */
+      template: Schema.optionalKey(NewBotTemplate),
     },
     Bot,
   ),
+  /** Owner only. Invalid for guest mode or a wider `chatAccess` on a Bot whose kind has none. A patch: a field left out is unchanged, so send only what changed. */
   rpc(
     "bots.update",
     {
       botId: BotId,
-      displayName: DisplayName,
-      replyIn: ReplyIn,
-      /** Left out: "threads" on create, unchanged on update. */
+      displayName: Schema.optionalKey(DisplayName),
+      replyIn: Schema.optionalKey(ReplyIn),
       chatMode: Schema.optionalKey(ChatMode),
-      /** Left out: "off" on create, unchanged on update. */
       guestAccess: Schema.optionalKey(GuestAccess),
-      /** Left out: unchanged. */
       useAccess: Schema.optionalKey(UseAccess),
       chatAccess: Schema.optionalKey(ChatAccess),
       levelCaps: Schema.optionalKey(LevelCaps),
@@ -1049,9 +1200,8 @@ export class NawahRpcs extends RpcGroup.make(
       /** Changing the soul or the instructions raises `recipeVersion`. */
       soul: Schema.optionalKey(Soul),
       instructions: Schema.optionalKey(Instructions),
-      runsOn: Schema.optionalKey(RunsOn),
-      runtimeMode: RuntimeMode,
-      model: Schema.NullOr(ModelSelection),
+      runtimeMode: Schema.optionalKey(RuntimeMode),
+      model: Schema.optionalKey(Schema.NullOr(ModelSelection)),
     },
     Bot,
   ),
@@ -1078,13 +1228,12 @@ export class NawahRpcs extends RpcGroup.make(
   rpc("bots.delete", { botId: BotId }, Schema.Void),
   /** Owner, or anyone `chatAccess` lets in with a level of at least `user` (Forbidden otherwise). */
   rpc("bots.openChat", { botId: BotId }, Conversation),
-  /** My setup to run the Bot on my own computer, or null. */
-  rpc("bots.myRunner", { botId: BotId }, Schema.NullOr(BotRunner)),
   /**
-   * Run the Bot on my computer: needs a level of at least `user` and a Bot whose `runsOn` isn't `owner`; the computer
-   * must be mine and support recipes ("Update nawah-connector on this computer"). `projectId` null: the Bot's own folder.
-   * Invalid for a project the computer doesn't have. `model` null: the Bot's model if the computer has it.
+   * @deprecated Runners are gone (specs/bot-model/SPEC.md §1). Older apps still call these three: there is never a
+   * runner, and setting one is Invalid.
    */
+  rpc("bots.myRunner", { botId: BotId }, Schema.NullOr(BotRunner)),
+  /** @deprecated */
   rpc(
     "bots.setRunner",
     {
@@ -1096,6 +1245,7 @@ export class NawahRpcs extends RpcGroup.make(
     },
     BotRunner,
   ),
+  /** @deprecated */
   rpc("bots.removeRunner", { botId: BotId }, Schema.Void),
   /** Owner only: the people and Groups with a grant on the Bot, by subject name. */
   /** At most 100 a page, oldest first; the next page names the last row's `createdAt` and `subjectId`. Both are optional: an older client gets the first page. */

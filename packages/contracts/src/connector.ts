@@ -6,13 +6,13 @@ import {
   HtmlPage,
   ModelSelection,
   Question,
-  Recipe,
   RuntimeMode,
   T3Model,
   TodoItem,
   TurnStep,
 } from "./bot.ts"
-import { CommandId, ConnectorId, Millis, PersonId, T3ProjectId, T3RequestId, T3ThreadId, TurnId } from "./ids.ts"
+import { TemplateSkill, TemplateSkillFile } from "./botTemplate.ts"
+import { BotId, CommandId, ConnectorId, Millis, PersonId, T3ProjectId, T3RequestId, T3ThreadId, TurnId } from "./ids.ts"
 
 export const Connector = Schema.Struct({
   id: ConnectorId,
@@ -34,6 +34,28 @@ export const CAPABILITY_BOT_RECIPES = "bot-recipes"
 export const CAPABILITY_SKILLS = "skills"
 /** A connector that never turns a turn's mode into one above `StartTurn.maxRuntimeMode`. */
 export const CAPABILITY_MODE_CAP = "mode-cap"
+/** A connector that writes `Recipe.skills` into a Bot's own folder and answers `ReadSkill`. */
+export const CAPABILITY_BOT_SKILLS = "bot-skills"
+/** A connector that answers `ResumeTurn`: a turn that waits for an Approval outlives a restart of either side. */
+export const CAPABILITY_RESUME = "resume-turn"
+
+/** What a computer gets with a turn so the agent there is this Bot (SPEC permissions §D "The recipe"). */
+export const Recipe = Schema.Struct({
+  version: Schema.Number,
+  soul: Schema.String,
+  instructions: Schema.String,
+  /**
+   * Whose folder it is: a new Bot may get the handle of one that is gone, and then starts without its files. Sent with
+   * `skills`.
+   */
+  botId: Schema.optionalKey(BotId),
+  /**
+   * The template's skills, for the Bot's own folder: all it should have, so the connector removes the others it wrote.
+   * Left out: leave them as they are. Needs `CAPABILITY_BOT_SKILLS`.
+   */
+  skills: Schema.optionalKey(Schema.Array(TemplateSkill)),
+})
+export type Recipe = typeof Recipe.Type
 
 export const ConnectorLink = Schema.Struct({
   code: Schema.String,
@@ -67,6 +89,17 @@ export const ConnectorCommand = Schema.Union([
     /** null: the project's default model. */
     model: Schema.NullOr(ModelSelection),
   }),
+  /**
+   * The files of one skill, for its owner to share. The connector answers only for a name `ListSkills` gives with the
+   * same values, and follows no link out of the skill's folder. Needs `CAPABILITY_BOT_SKILLS`.
+   */
+  Schema.TaggedStruct("ReadSkill", {
+    commandId: CommandId,
+    projectId: Schema.NullOr(T3ProjectId),
+    botHandle: Schema.String,
+    model: Schema.NullOr(ModelSelection),
+    name: Schema.String,
+  }),
   Schema.TaggedStruct("StartTurn", {
     commandId: CommandId,
     turnId: TurnId,
@@ -83,14 +116,15 @@ export const ConnectorCommand = Schema.Union([
     /** What T3 Code writes the generated title from: the trigger text, short. Sent with the first message only. */
     titleSeed: Schema.optional(Schema.String),
     text: Schema.String,
-    /** The Bot's mode. The connector sends "full-access" instead of "auto" when the model's provider has no "auto". */
+    /** The turn's mode. The connector runs `supportedMode` of it when the model's provider lacks it. */
     runtimeMode: RuntimeMode,
-    /** The server owner's cap (`NAWAH_BOT_MAX_ACCESS`), sent only when there is one: the "auto" fallback stays under it. */
+    /**
+     * The strictest limit on this turn: the server owner's (`NAWAH_BOT_MAX_ACCESS`), a Group's, or a stand-in's. No mode
+     * the connector picks goes above it. Left out: no limit. Needs `CAPABILITY_MODE_CAP`.
+     */
     maxRuntimeMode: Schema.optionalKey(RuntimeMode),
     /** null: the project's default model (as before). */
     model: Schema.NullOr(ModelSelection),
-    /** Used when `model` is null and this computer lists it; otherwise the project's default. */
-    preferModel: Schema.optional(Schema.NullOr(ModelSelection)),
   }),
   Schema.TaggedStruct("Respond", {
     commandId: CommandId,
@@ -108,6 +142,17 @@ export const ConnectorCommand = Schema.Union([
     answers: Answers,
   }),
   Schema.TaggedStruct("Stop", { commandId: CommandId, turnId: TurnId, t3ThreadId: T3ThreadId }),
+  /**
+   * After a reconnect: follow this turn again, which may have been started by an earlier connector process. Never starts
+   * anything. Its result says which requests T3 still holds, and those are asked again. Needs `CAPABILITY_RESUME`.
+   */
+  Schema.TaggedStruct("ResumeTurn", {
+    commandId: CommandId,
+    turnId: TurnId,
+    t3ThreadId: T3ThreadId,
+    /** What the turn's `StartTurn` answered. */
+    t3MessageId: Schema.String,
+  }),
 ])
 export type ConnectorCommand = typeof ConnectorCommand.Type
 
@@ -121,10 +166,18 @@ export const CommandResult = Schema.Struct({
   projects: Schema.optionalKey(Schema.Array(T3Project)),
   /** StartTurn */
   t3ThreadId: Schema.optionalKey(T3ThreadId),
+  /** StartTurn: T3's id of the message it sent, which `ResumeTurn` finds the turn by. Older connectors leave it out. */
+  t3MessageId: Schema.optionalKey(Schema.String),
+  /** ResumeTurn: the turn's requests that T3 still waits on. */
+  openRequests: Schema.optionalKey(Schema.Array(T3RequestId)),
   /** ListModels */
   models: Schema.optionalKey(Schema.Array(T3Model)),
   /** ListSkills */
   skills: Schema.optionalKey(Schema.Array(BotSkill)),
+  /** ReadSkill. `leftOut`: files a template can't have (links, hidden files, ones that aren't text). */
+  skillFiles: Schema.optionalKey(
+    Schema.Struct({ files: Schema.Array(TemplateSkillFile), leftOut: Schema.Array(Schema.String) }),
+  ),
 })
 export type CommandResult = typeof CommandResult.Type
 
@@ -140,6 +193,15 @@ export const TurnEvent = Schema.Union([
     tool: Schema.String,
     summary: Schema.String,
     detail: Schema.NullOr(Schema.String),
+    /** The whole request: `summary` is its first line, cut short. Older connectors leave it out. */
+    text: Schema.optionalKey(Schema.String),
+    /** `text` is a command for a POSIX shell. Left out on Windows and unknown systems, whose quoting differs. */
+    shell: Schema.optionalKey(Schema.Literal("posix")),
+    /**
+     * The request is a call of one of Nawah's own tools, through the MCP server this connector gave T3 (never one that
+     * only has its name). Left out otherwise, and by older connectors.
+     */
+    nawahTool: Schema.optionalKey(Schema.Struct({ name: Schema.String, input: Schema.Unknown })),
   }),
   /** The agent asked questions (T3 user_input_request) and waits for the answers. */
   Schema.TaggedStruct("QuestionAsked", { turnId: TurnId, requestId: T3RequestId, questions: Schema.Array(Question) }),

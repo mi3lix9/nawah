@@ -1,10 +1,17 @@
 import { it } from "@effect/vitest"
-import { DEFAULT_LEVEL_CAPS, GROUP_EVENT_REF, type BotId, type TurnEvent, type TurnId } from "@nawah/contracts"
+import {
+  CAPABILITY_MODE_CAP,
+  DEFAULT_LEVEL_CAPS,
+  GROUP_EVENT_REF,
+  type BotId,
+  type TurnEvent,
+  type TurnId,
+} from "@nawah/contracts"
 import { Effect } from "effect"
 import { TestClock } from "effect/testing"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
-import { as, botWorld, everything, turnStates, until, waitFor } from "../../test/bots.ts"
+import { as, botWorld, everything, setCapabilities, turnStates, until, waitFor } from "../../test/bots.ts"
 import { flush, person, send, TestApp } from "../../test/support.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { InboxService } from "../inbox/InboxService.ts"
@@ -77,6 +84,8 @@ it.layer(TestApp, { timeout: 120_000 })("Bot access: who may start a turn", (it)
     Effect.gen(function* () {
       const w = yield* roomWorld()
       const h = yield* as(w.owner.id)
+      // Anyone's Auto but the owner's needs a connector that never turns it into Full access.
+      yield* setCapabilities(w.connectorId, [CAPABILITY_MODE_CAP])
       yield* h["bots.setGrant"]({ botId: w.bot.id, subjectKind: "person", subjectId: w.ben.id, level: "trusted" })
       yield* ask(w, w.ben)
       yield* until(
