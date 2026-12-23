@@ -2,6 +2,7 @@
 // Delete, MarkThreadRead) and apps/web/src/features/thread/update.ts.
 import {
   applyLive,
+  groupOfConversation,
   loadThreadList,
   markThreadReadLocal,
   sameId,
@@ -13,7 +14,7 @@ import {
   myConversationPermissions,
 } from "@nawah/client"
 import type { Approval, Bot, Message as ChatMessage } from "@nawah/contracts"
-import { conversationHref, navigate, openThread } from "../../app/nav.ts"
+import { conversationHref, navigate, openThread, roomHref } from "../../app/nav.ts"
 import { getUi, openSheet, setUi } from "../../app/ui.ts"
 import { threadName } from "../../app/select.ts"
 import { t } from "../../i18n.ts"
@@ -22,6 +23,7 @@ import type { Session } from "../../session/session.ts"
 import { useToast } from "../../ui/index.ts"
 import { botPlace } from "../bot/place.ts"
 import { loadApprovals } from "../conversation/load.ts"
+import { reloadGroup } from "../group/data.ts"
 
 /** One page of the header's Threads list (the server's cap). */
 export const THREADS_PAGE = 100
@@ -109,7 +111,11 @@ export const openApproval = async (session: Session, bot: Bot, approval: Approva
   const card = find()
   if (!card) return false
   openSheet(null)
-  await navigate(conversationHref(card.conversationId))
+  // A room by its own address: `/c/…` of one is replaced once it has loaded, on native with the Thread already on top.
+  if (approval.groupId && !session.getState().store.groups[approval.groupId])
+    await reloadGroup(session, approval.groupId)
+  const room = groupOfConversation(session.getState().store, card.conversationId)
+  await navigate(room ? roomHref(room.view.group.id, room.room.room.id) : conversationHref(card.conversationId))
   if (card.threadRootId) openThread(card.threadRootId)
   return true
 }
