@@ -102,8 +102,8 @@ export const withoutHidden = (text: string): string => {
   return out
 }
 
-/** A piece of text, or a character nobody would see, by its code ("U+202E"). */
-export type ShownPart = string | { readonly hidden: string }
+/** A piece of text, or a character nobody would see, by its code ("U+202E") and how many of it stand together. */
+export type ShownPart = string | { readonly hidden: string; readonly count: number }
 
 /**
  * One line as a preview may show it. Where `hiddenText` finds something, every hidden character comes out by its code,
@@ -119,9 +119,15 @@ export const shownLine = (line: string): ReadonlyArray<ShownPart> => {
       text += char
       continue
     }
+    const hidden = `U+${c.toString(16).toUpperCase().padStart(4, "0")}`
+    const last = parts.at(-1)
+    if (text === "" && typeof last === "object" && last.hidden === hidden) {
+      parts[parts.length - 1] = { hidden, count: last.count + 1 }
+      continue
+    }
     if (text !== "") parts.push(text)
     text = ""
-    parts.push({ hidden: `U+${c.toString(16).toUpperCase().padStart(4, "0")}` })
+    parts.push({ hidden, count: 1 })
   }
   if (text !== "") parts.push(text)
   return parts

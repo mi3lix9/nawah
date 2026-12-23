@@ -96,32 +96,6 @@ export const Window = ({
   )
 }
 
-/** A row that opens another page. */
-export const NavRow = ({
-  icon,
-  title,
-  sub,
-  end,
-  onClick,
-}: {
-  icon?: IconName
-  title: ReactNode
-  sub?: ReactNode
-  end?: ReactNode
-  onClick: () => void
-}) => (
-  <button
-    type="button"
-    className={cn(rowClass, focusRing, "min-h-[60px] transition-colors hover:bg-[var(--hover)]")}
-    onClick={onClick}
-  >
-    {icon ? <Tile icon={icon} /> : null}
-    <Words title={title} sub={sub} />
-    {end}
-    <Icon name="chevronRight" size={16} className="text-[var(--muted)] rtl:-scale-x-100" />
-  </button>
-)
-
 /** A row that only says something. */
 export const InfoRow = ({ icon, title, sub }: { icon: IconName; title: ReactNode; sub?: ReactNode }) => (
   <div className={cn(rowClass, "min-h-[60px]")}>
