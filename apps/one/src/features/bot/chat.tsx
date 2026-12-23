@@ -2,6 +2,7 @@
 // laid out like a Group with rooms: a threads pane beside the page, the open thread full width, a start screen with the
 // composer when none is open; on a phone the threads are a drawer from the end edge. Also the one-chat Bot header.
 import {
+  approvalWords,
   botStateFor,
   botStateWords,
   lastActiveRoot,
@@ -88,7 +89,7 @@ export const NeedsYouStrip = ({ bot: b }: { bot: BotWithStatus }) => {
             : t("body.needsOk", { name: b.bot.displayName })}
         </p>
         <p dir="auto" className="truncate text-xs text-[var(--ink-2)]">
-          {first.summary}
+          {approvalWords(first)}
         </p>
       </div>
       <Button variant="warn" className="h-8" onClick={() => scrollToId(`approval-${first.id}`)}>

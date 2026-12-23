@@ -667,7 +667,11 @@ const Subscribers = ({ channelId }: { channelId: string }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channelId])
   const myBots = store.bots.filter(
-    (b) => b.bot.ownerId === store.me?.person.id && !list?.some((x) => (x.memberId as string) === b.bot.id),
+    // Channels are only for Bots that work everywhere.
+    (b) =>
+      b.bot.kind === "everywhere" &&
+      b.bot.ownerId === store.me?.person.id &&
+      !list?.some((x) => (x.memberId as string) === b.bot.id),
   )
   if (!list) return <p className="text-sm text-[var(--muted)]">{t("common.loading")}</p>
   return (

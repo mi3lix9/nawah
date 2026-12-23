@@ -10,6 +10,7 @@ import {
   groupMentionHandles,
   rolesOf,
   approvalClosed,
+  bodyWords,
   bigStickerOf,
   packLinkIn,
   templateLinkIn,
@@ -81,6 +82,8 @@ export interface MessageRowProps {
   readonly previous: Message | null
   /** The next message in the list: the last of a run gets the avatar and the bubble's tail. Omitted: every row is last. */
   readonly next?: Message | null
+  /** An automation run's line, when this is what it posted, shown in the chat itself: the way to its Thread. */
+  readonly run?: Message
   /** "N new messages" above this row (after its day divider); it also starts a new run. */
   readonly unread?: number | null
 }
@@ -251,14 +254,19 @@ export const MessageRow = (p: MessageRowProps) => {
   const revealed = useUi((u) => u.shownBlocked.includes(m.id))
   // The pointer that pressed last: a double click replies, a double tap reacts.
   const pointer = useRef("")
+  /** A run's post is answered in its Thread, so that opens first. */
+  const reply = () => {
+    if (p.run) act.openThread(p.run.id)
+    act.reply(m, p.context !== "main")
+  }
   // Native: swipe toward the start to reply, further for more. Hooks first: rows below return early for notices.
   const swipe = useSwipeReply(
     m.deletedAt === null && selecting === null && editingBody === null && m.kind !== "approval",
     [
-      { icon: "reply", label: t("body.reply"), run: () => act.reply(m, p.context !== "main") },
+      { icon: "reply", label: t("body.reply"), run: () => reply() },
       ...(selectable(m) ? [{ icon: "send" as const, label: t("select.forward"), run: () => act.forward([m.id]) }] : []),
       ...(m.body !== "" ? [{ icon: "copy" as const, label: t("ctx.copyText"), run: () => void act.copy(m.body) }] : []),
-      ...(selectable(m)
+      ...(selectable(m) && !p.run
         ? [
             {
               icon: "check" as const,
@@ -300,7 +308,22 @@ export const MessageRow = (p: MessageRowProps) => {
     return (
       <>
         {unread}
-        <AutomationPill m={m} />
+        <AutomationPill
+          m={m}
+          post={
+            p.context === "main"
+              ? (reply) => (
+                  <MessageRow
+                    message={reply}
+                    conversationId={p.conversationId}
+                    context="thread"
+                    previous={null}
+                    run={m}
+                  />
+                )
+              : null
+          }
+        />
       </>
     )
   // A Group notice: a pill, or nothing for a kind this app doesn't know yet.
@@ -417,7 +440,7 @@ export const MessageRow = (p: MessageRowProps) => {
       ) : (
         <div className="flex max-w-full min-w-0 flex-col gap-1.5 [@media(pointer:fine)]:select-text">
           <Markdown
-            blocks={parseMarkdown(m.body, bodyNames(store, m), m.stickers)}
+            blocks={parseMarkdown(bodyWords(m), bodyNames(store, m), m.stickers)}
             stickers={m.stickers}
             onSticker={act.openSticker}
             mentioned={bodyMentions(store, m)}
@@ -470,6 +493,7 @@ export const MessageRow = (p: MessageRowProps) => {
             {meta}
           </div>
         )}
+        {p.run ? <Replies m={p.run} mine={mine} act={act} /> : null}
         {m.kind !== "bot-reply" && m.replyCount > 0 && p.context === "main" ? (
           <Replies m={m} mine={mine} act={act} />
         ) : null}
@@ -506,7 +530,9 @@ export const MessageRow = (p: MessageRowProps) => {
       {body}
       {bubbled ? null : <Reactions m={m} store={store} act={act} />}
       {/* In a thread, or in a "single" Bot chat's main flow: the turn's steps, folded under the reply. */}
-      {m.kind === "bot-reply" && (inThread || m.botTurnId !== null) ? <StepsDetails m={m} store={store} /> : null}
+      {m.kind === "bot-reply" && !p.run && (inThread || m.botTurnId !== null) ? (
+        <StepsDetails m={m} store={store} />
+      ) : null}
       {m.kind !== "bot-reply" && m.replyCount > 0 && p.context === "main" && !bubbled ? (
         <div className="mt-1 rounded-xl bg-[var(--surface-2)] px-3 pb-1.5">
           <Replies m={m} mine={false} act={act} />
@@ -526,7 +552,8 @@ export const MessageRow = (p: MessageRowProps) => {
         aria-current={current ? "true" : undefined}
         aria-selected={pickable ? picked : undefined}
         data-side={mine ? "me" : "other"}
-        data-message-id={m.id}
+        // Its own row is in the Thread: a jump to the message goes there.
+        data-message-id={p.run ? undefined : m.id}
         ref={swipe.ref}
         motion={swipe.motion}
         className={cn(
@@ -578,7 +605,7 @@ export const MessageRow = (p: MessageRowProps) => {
                     if (!canIn(store, m.conversationId, "React")) return
                     return act.react(m.id, QUICK_REACTIONS[0], !reactedWith(store, m, QUICK_REACTIONS[0]))
                   }
-                  act.reply(m, inThread)
+                  reply()
                 }}
               >
                 {column}

@@ -8,6 +8,8 @@ import {
   isWeekdays,
   nextAutomationAt,
   presetDraft,
+  reasonWords,
+  runSummaryWords,
   taskBlock,
   taskMoment,
   taskName,
@@ -698,7 +700,7 @@ const Runs = ({ id }: { id: string }) => {
       {runs.slice(0, 8).map((r) => (
         <li key={r.id} className="flex items-baseline gap-3 px-3.5 py-2 text-[13px]">
           <span className="min-w-0 flex-1 [overflow-wrap:anywhere]" dir="auto">
-            {r.summary ?? r.reason}
+            {r.summary ? runSummaryWords(r.summary) : reasonWords(r.reason)}
             <span className="block text-xs text-[var(--muted)]">{taskMoment(r.startedAt)}</span>
           </span>
           <span className={cn("shrink-0 font-medium", OUTCOME_CLASS[r.outcome])}>{outcomeWords(r.outcome)}</span>

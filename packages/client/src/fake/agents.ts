@@ -218,7 +218,7 @@ export class FakeAgents {
         authorId: a.botId,
         kind: "system",
         ref: AUTOMATION_RUN_REF,
-        body: a.name,
+        body: `${a.name} · ${run.reason}`,
       })
       Object.assign(root, { threadTitle: a.name })
       this.db.publish(root)

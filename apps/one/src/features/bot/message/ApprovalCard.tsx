@@ -6,6 +6,7 @@ import {
   approvalChoices,
   approvalDecider,
   approvalSetting,
+  approvalWords,
   botHome,
   botOwnerId,
   directory,
@@ -245,7 +246,7 @@ export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act:
             approval.reason === "gate" ? "font-sans" : "text-left font-mono",
           )}
         >
-          {approval.summary}
+          {approvalWords(approval)}
         </pre>
       ) : null}
       {approval?.detail ? (

@@ -11,6 +11,7 @@ import {
   presenceOf,
   presenceWords,
   rolesOf,
+  mayOpenBotChat,
   sameId,
   shownName,
   statusWords,
@@ -170,7 +171,9 @@ const useMessage = (store: Store, row: MemberRow) => {
   }
   if (row.kind === "person")
     return sameId(row.p.person.id, me) ? null : open(() => session.call("chats.open", { personId: row.p.person.id }))
-  return sameId(row.b.bot.ownerId, me) ? open(() => session.call("bots.openChat", { botId: row.b.bot.id })) : null
+  return sameId(row.b.bot.ownerId, me) && mayOpenBotChat(row.b.bot, me)
+    ? open(() => session.call("bots.openChat", { botId: row.b.bot.id }))
+    : null
 }
 
 /** The full profile, closing (and cancelling) any card. */

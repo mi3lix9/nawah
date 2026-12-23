@@ -144,7 +144,10 @@ export const customOf = (store: Store, p: PersonWithStatus) => (store.presence[p
 export const botDot = (store: Store, b: BotWithStatus): Dot => (store.botStatus[b.bot.id] ?? b.status).state
 
 /** A Bot's state as words for headers and rows. */
-export const botStateWords = (state: string, detail: string | null): string => {
+export const botStateWords = (state: string, said: string | null): string => {
+  // The server counts what waits in English: "2 waiting".
+  const waiting = /^(\d+) waiting$/.exec(said ?? "")
+  const detail = waiting ? tClient("bot.waiting", { count: Number(waiting[1]) }) : said
   switch (state) {
     case "working":
       return detail ? tClient("bot.workingOn", { detail }) : tClient("bot.working")

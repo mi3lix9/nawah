@@ -15,6 +15,7 @@ import { loadMePage, useSessions } from "./data.ts"
 import { SettingsGroup, SettingsRow, Tile } from "./parts.tsx"
 import { usePhoto } from "./photo.ts"
 import { homeLine } from "../bot/home.ts"
+import { botPlace } from "../bot/place.ts"
 import { ServerSheet, serverLabel } from "../auth/ServerSheet.tsx"
 import { isT3Desktop } from "./t3.ts"
 
@@ -268,6 +269,7 @@ export const ComputersPage = () => {
 
 const BotRow = ({ b }: { b: BotWithStatus }) => {
   const session = useSession()
+  const toast = useToast()
   const { store } = useSessionState()
   const photo = usePhoto(b.bot)
   const st = store.botStatus[b.bot.id] ?? b.status
@@ -289,9 +291,9 @@ const BotRow = ({ b }: { b: BotWithStatus }) => {
           <Button
             variant="ghost"
             onClick={() =>
-              void session.call("bots.openChat", { botId: b.bot.id }).then(
-                (c) => navigate(conversationHref(c.id)),
-                () => {},
+              void botPlace(session, b.bot).then(
+                (id) => navigate(conversationHref(id)),
+                (e: Error) => toast(e.message),
               )
             }
           >

@@ -1,5 +1,5 @@
 // A Bot reply's working line, to-do list and steps: apps/web/src/features/bot/view.ts WorkingRow, TodoRow, StepsDetails.
-import { type Store, todoProgress } from "@nawah/client"
+import { bodyWords, type Store, todoProgress } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { useState } from "react"
 import { t } from "../../../i18n.ts"
@@ -90,7 +90,7 @@ export const StepRow = ({ m }: { m: Message }) => (
       <Icon name={stepIcon(m.body)} size={15} />
     </span>
     <span dir="auto" className="text-[var(--ink-2)]">
-      {m.body}
+      {bodyWords(m)}
     </span>
   </li>
 )

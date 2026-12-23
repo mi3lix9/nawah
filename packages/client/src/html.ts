@@ -1,6 +1,7 @@
 import { isStickerOnly, type Message } from "@nawah/contracts"
 import { contentSummary } from "./content.ts"
 import { tClient } from "./messages.ts"
+import { bodyWords } from "./serverWords.ts"
 
 /**
  * What a Bot's page may load. No network calls, forms, frames, <base> or remote images (an image URL is an outbound
@@ -97,4 +98,4 @@ export const messageText = (
       ? contentSummary(m.content, m.body)
       : m.stickers && isStickerOnly(m.body, m.stickers)
         ? tClient("sticker.preview", { emoji: m.body })
-        : m.body
+        : bodyWords(m)

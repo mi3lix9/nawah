@@ -1,6 +1,6 @@
 // Port of the bodies in apps/web/src/features/group/sheets.ts (SheetHost frames them): Add people or Bots, Add room,
 // Room settings, Delete room, Remove member, Section settings, Revoke a computer, and a photo full size.
-import { botDot, can, channelsOn, isRoomName, roomNameInput } from "@nawah/client"
+import { botDot, can, channelsOn, isRoomName, mayJoin, roomNameInput } from "@nawah/client"
 import { One } from "one"
 import { useEffect, useState } from "react"
 import { groupHref, joinHref, navigate, roomHref, useAppRoute } from "../../app/nav.ts"
@@ -127,9 +127,21 @@ export const AddMembers = ({ s }: { s: Of<"AddMembers"> }) => {
                   {b.bot.displayName}
                 </span>
               }
+              {...(members.has(b.bot.id) || mayJoin(b.bot, s.groupId)
+                ? {}
+                : { sub: t(b.bot.kind === "me" ? "addBot.onlyMe" : "addBot.oneGroup") })}
               trailing={
                 members.has(b.bot.id) ? (
                   <span className="text-sm text-[var(--muted)]">{t("addBot.here")}</span>
+                ) : !mayJoin(b.bot, s.groupId) ? (
+                  <Button
+                    variant="secondary"
+                    className="h-8 max-md:h-11"
+                    aria-label={`${b.bot.displayName}: ${t("bot.kind")}`}
+                    onClick={() => openSheet({ _tag: "BotSettings", botId: b.bot.id, tab: "general" })}
+                  >
+                    {t("bs.change")}
+                  </Button>
                 ) : (
                   <Button variant="primary" className="h-8" onClick={() => void add(b.bot.id, b.bot.displayName)}>
                     {t("common.add")}

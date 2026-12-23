@@ -4,15 +4,18 @@ import {
   ACTIVITY_PAGE,
   activityMinutes,
   activityState,
+  approvalOfTurn,
   botActivityOf,
   directory,
+  reasonWords,
+  runSummaryWords,
   t3ThreadUrl,
   taskMoment,
   teamRunBots,
   whoOf,
   withActivity,
 } from "@nawah/client"
-import type { AutomationRun, BotActivityItem } from "@nawah/contracts"
+import type { Approval, AutomationRun, BotActivityItem } from "@nawah/contracts"
 import { type ReactNode, useState } from "react"
 import { iso, t } from "../../../i18n.ts"
 import { useSession, useSessionState } from "../../../session/provider.tsx"
@@ -21,6 +24,7 @@ import { Button, cn, Icon, useToast } from "../../../ui/index.ts"
 import { loadActivityArea, loadAutomations, useLoad } from "../../agents/data.ts"
 import { OUTCOME_CLASS, outcomeWords } from "../../agents/parts.tsx"
 import { openUrl } from "../../conversation/message/open.ts"
+import { openApproval } from "../../thread/actions.ts"
 import { PersonAvatar } from "../../shell/avatars.tsx"
 import { botById } from "../access.tsx"
 import { Heading, List, NoRows, Page, PageHead, type PageProps, rowClass, SmallButton, Tile, Words } from "./parts.tsx"
@@ -64,25 +68,49 @@ export const Activity = ({ bot, titleRef }: PageProps) => {
       {end}
     </li>
   )
-  const runRow = (r: AutomationRun) =>
-    row(
+  /** Waiting for me: said in place of how it goes, with the way to the card. */
+  const waits = (approval: Approval) => (
+    <span className="flex shrink-0 flex-col items-end gap-1">
+      <span className="text-[13px] font-medium text-[var(--warn)]">{t("bs.waitsForYou")}</span>
+      <SmallButton
+        onClick={() =>
+          void openApproval(session, bot, approval).then(
+            (found) => found || toast(t("bs.cardGone")),
+            (e: Error) => toast(e.message),
+          )
+        }
+      >
+        {t("bs.toCard")}
+      </SmallButton>
+    </span>
+  )
+  const asks = (x: { readonly turnId: AutomationRun["turnId"] }) => approvalOfTurn(store, bot.id, x.turnId)
+  const runRow = (r: AutomationRun) => {
+    const approval = asks(r)
+    return row(
       r.id,
       icon(r.automationId),
-      tasks.get(r.automationId)?.name ?? r.reason,
+      tasks.get(r.automationId)?.name ?? reasonWords(r.reason),
       <>
         {taskMoment(r.startedAt)}
-        {r.summary ? ` · ${iso(r.summary)}` : null}
+        {r.summary && !approval ? ` · ${iso(runSummaryWords(r.summary))}` : null}
       </>,
-      <span className={cn("shrink-0 text-[13px] font-medium", OUTCOME_CLASS[r.outcome])}>
-        {outcomeWords(r.outcome)}
-      </span>,
+      approval ? (
+        waits(approval)
+      ) : (
+        <span className={cn("shrink-0 text-[13px] font-medium", OUTCOME_CLASS[r.outcome])}>
+          {outcomeWords(r.outcome)}
+        </span>
+      ),
     )
+  }
   const turnRow = (a: BotActivityItem) => {
     const who = whoOf(dir, a.personId)
     const name = a.personName || who.name
     const state = activityState(a.state)
     const minutes = activityMinutes(a)
     const theirs = a.ranOn === "asker"
+    const approval = asks(a)
     return row(
       a.turnId,
       <PersonAvatar
@@ -99,23 +127,29 @@ export const Activity = ({ bot, titleRef }: PageProps) => {
           .filter(Boolean)
           .join(" · ")}
       </>,
-      <span className="flex shrink-0 flex-col items-end gap-1">
-        <span className={cn("text-[13px] font-medium", STATE_CLASS[state])}>
-          {state === "running" ? t("activity.running") : t(`activity.state.${state}`)}
+      approval ? (
+        waits(approval)
+      ) : (
+        <span className="flex shrink-0 flex-col items-end gap-1">
+          <span className={cn("text-[13px] font-medium", STATE_CLASS[state])}>
+            {state === "running" ? t("activity.running") : t(`activity.state.${state}`)}
+          </span>
+          {a.t3ThreadId ? (
+            <SmallButton onClick={() => a.t3ThreadId && void openUrl(t3ThreadUrl(a.t3ThreadId))}>
+              <Icon name="link" size={13} />
+              {t("activity.openT3")}
+            </SmallButton>
+          ) : null}
         </span>
-        {a.t3ThreadId ? (
-          <SmallButton onClick={() => a.t3ThreadId && void openUrl(t3ThreadUrl(a.t3ThreadId))}>
-            <Icon name="link" size={13} />
-            {t("activity.openT3")}
-          </SmallButton>
-        ) : null}
-      </span>,
+      ),
     )
   }
   const going = (a: BotActivityItem) => activityState(a.state) === "running" || activityState(a.state) === "waiting"
-  const now = [...(area?.running ?? []).map(runRow), ...people.filter(going).map(turnRow)]
+  // A run that ended by asking whether to post still waits.
+  const [held, ended] = [(area?.recent ?? []).filter(asks), (area?.recent ?? []).filter((r) => !asks(r))]
+  const now = [...[...(area?.running ?? []), ...held].map(runRow), ...people.filter(going).map(turnRow)]
   const past = [
-    ...(area?.recent ?? []).map((r) => ({ at: r.startedAt, show: () => runRow(r) })),
+    ...ended.map((r) => ({ at: r.startedAt, show: () => runRow(r) })),
     ...people.filter((a) => !going(a)).map((a) => ({ at: a.startedAt, show: () => turnRow(a) })),
   ].sort((a, b) => b.at - a.at)
 
