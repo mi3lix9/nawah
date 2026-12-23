@@ -13,6 +13,7 @@ import {
 } from "@nawah/contracts"
 import { Effect, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
+import { receivedBy } from "../connections/received.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { RATE_LIMIT } from "../messages/MessageService.ts"
@@ -66,6 +67,8 @@ export interface BotThread {
    * woke it): every tool is held to the Thread's root, no Group tool is offered, and internal notes are never read.
    */
   readonly outside?: boolean
+  /** That person, when the turn is in their Thread: it reads only what they wrote or got. */
+  readonly contactId?: string | null
 }
 
 /**
@@ -102,6 +105,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     triggerMessageAuthorId: string | null
     wakeKind: string | null
     followsConnection: boolean
+    rootAuthorId: string | null
   }>`
     WITH known AS (
       SELECT t.bot_id, t.conversation_id, t.thread_root_id
@@ -119,6 +123,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
              WHERE o.bot_id = t.bot_id AND o.conversation_id = t.conversation_id AND o.thread_root_id = t.thread_root_id
                AND o.automation_run_id IS NOT NULL
                AND COALESCE(oau.when_json ->> '_tag', 'connection') = 'connection') AS follows_connection,
+           (SELECT r.author_id FROM messages r WHERE r.id = t.thread_root_id) AS root_author_id,
            CASE WHEN t.level = 'owner' THEN NULL ELSE b.level_caps -> t.level -> 'tools' END AS tool_groups
     FROM known k
     JOIN bot_turns t ON t.bot_id = k.bot_id AND t.conversation_id = k.conversation_id
@@ -135,6 +140,12 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     Effect.orDie,
   )
   if (!row) return null
+  // Whose words a turn carries that stands for the owner below their level: in an outside person's Thread, theirs.
+  const contacts = [
+    row.triggerAuthorId,
+    row.level !== "owner" && row.triggerAuthorId === row.ownerId ? row.rootAuthorId : null,
+  ]
+  const contactId = contacts.find((id) => id !== null && isOutsideMember(id)) ?? null
   return {
     botId: row.botId as BotId,
     handle: row.handle,
@@ -155,8 +166,9 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     level: row.level,
     teamRunId: row.teamRunId as TeamRunId | null,
     automationRunId: row.automationRunId,
+    contactId,
     outside:
-      isOutsideMember(row.triggerAuthorId ?? "") ||
+      contactId !== null ||
       isOutsideMember(row.triggerMessageAuthorId ?? "") ||
       row.wakeKind === "connection" ||
       row.followsConnection,
@@ -375,24 +387,44 @@ const threadRefusal = Effect.fn("BotMcp.threadRefusal")(function* (thread: BotTh
     if (value === undefined || value === null) continue
     if (typeof value !== "string") return threadOnlyMessage
     const [m] = yield* sql<{ inThread: boolean }>`
-      SELECT (id = ${root} OR thread_root_id = ${root}) AND conversation_id = ${thread.conversationId} AS in_thread
-      FROM messages WHERE id = ${value}`.pipe(Effect.orDie)
+      SELECT (m.id = ${root} OR m.thread_root_id = ${root}) AND m.conversation_id = ${thread.conversationId}
+        AND ${thread.contactId ? sql`(m.author_id = ${thread.botId} OR ${receivedBy(sql, thread.contactId)})` : sql`TRUE`} AS in_thread
+      FROM messages m WHERE m.id = ${value}`.pipe(Effect.orDie)
     // Unknown ids are refused too: nothing outside the Thread is confirmed or denied.
     if (!m?.inThread) return threadOnlyMessage
   }
   return null
 })
 
-/** Drops internal notes from what a tool answers (arrays of messages, at any depth): never read on an outside turn. */
-const withoutInternal = (value: unknown): unknown => {
-  if (Array.isArray(value))
-    return value
-      .filter(
-        (v) => !(typeof v === "object" && v !== null && (v as { visibility?: unknown }).visibility === "internal"),
-      )
-      .map(withoutInternal)
+/** The messages of an outside person's Thread that they wrote or got; null when the turn isn't in one. */
+const receivedIn = Effect.fnUntraced(function* (thread: BotThread) {
+  if (!thread.contactId) return null
+  const sql = yield* SqlClient.SqlClient
+  const rows = yield* sql<{ id: string }>`
+    SELECT m.id FROM messages m WHERE (m.id = ${thread.threadRootId} OR m.thread_root_id = ${thread.threadRootId})
+      AND ${receivedBy(sql, thread.contactId)}`.pipe(Effect.orDie)
+  return new Set<unknown>(rows.map((r) => r.id))
+})
+
+/**
+ * Drops from what a tool answers (at any depth) the messages an outside turn never reads: internal notes, and, in an
+ * outside person's Thread, all but the `received` ones, as a quote (`replyTo`) too.
+ */
+const forOutside = (value: unknown, received: ReadonlySet<unknown> | null): unknown => {
+  const kept = (v: unknown) => {
+    if (typeof v !== "object" || v === null || !("visibility" in v)) return true
+    return v.visibility !== "internal" && (received === null || ("id" in v && received.has(v.id)))
+  }
+  if (Array.isArray(value)) return value.filter(kept).map((v) => forOutside(v, received))
   if (typeof value === "object" && value !== null)
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, withoutInternal(v)]))
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [
+        k,
+        k === "replyTo" && received !== null && !received.has((v as { id?: unknown } | null)?.id)
+          ? null
+          : forOutside(v, received),
+      ]),
+    )
   return value
 }
 
@@ -557,7 +589,7 @@ export const handleMcp = Effect.fn("BotMcp.handle")(function* (thread: BotThread
       const outcome = yield* callBotTool(thread.botId, name, req.params?.arguments)
       if (!outcome.ok) return reply(req.id, text(outcome.error, true))
       // An internal note read as the root of a Thread would be refused above; the rest are filtered out here.
-      return reply(req.id, text(thread.outside ? withoutInternal(outcome.value) : outcome.value))
+      return reply(req.id, text(thread.outside ? forOutside(outcome.value, yield* receivedIn(thread)) : outcome.value))
     }
     default:
       return error(req.id, -32601, `Method not found: ${req.method}`)

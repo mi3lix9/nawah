@@ -1,5 +1,6 @@
-import type { PersonId } from "@nawah/contracts"
+import type { MessageVisibility, PersonId } from "@nawah/contracts"
 import { Effect, Schema } from "effect"
+import { SqlClient } from "effect/sql"
 import { Bot } from "../bots/Bot.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { rosterFor } from "../teams/roster.ts"
@@ -59,6 +60,10 @@ export const callTeamTool = (thread: BotThread, name: string, args: unknown) =>
     if (thread.threadRootId === null)
       return { ok: false, error: "You can ask other Bots only in a Thread." } satisfies ToolOutcome
     const messages = yield* MessageService
+    // Asked for in an internal note, the task is one too, and so is what the other Bot answers.
+    const sql = yield* SqlClient.SqlClient
+    const [trigger] = yield* sql<{ visibility: MessageVisibility }>`
+      SELECT visibility FROM messages WHERE id = ${thread.triggerMessageId}`.pipe(Effect.orDie)
     const sent = yield* messages
       .send({
         conversationId: thread.conversationId,
@@ -67,6 +72,7 @@ export const callTeamTool = (thread: BotThread, name: string, args: unknown) =>
         clientId: null,
         threadRootId: thread.threadRootId,
         alsoSentToRoom: false,
+        visibility: trigger?.visibility ?? "all",
       })
       .pipe(Effect.mapError((e) => ("message" in e && typeof e.message === "string" ? e.message : e._tag)))
     const teams = yield* TeamRunService

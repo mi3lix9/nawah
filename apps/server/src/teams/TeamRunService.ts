@@ -18,7 +18,7 @@ import { ConversationService } from "../conversations/ConversationService.ts"
 import { LiveEvents } from "../events/LiveEvents.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { dedupe, newId, now } from "../util.ts"
-import { admit, type StepRow, type TurnLevel } from "./limits.ts"
+import { admit, minLevel, type StepRow, type TurnLevel } from "./limits.ts"
 import { rosterFor } from "./roster.ts"
 
 /** A Bot's reply (or `bots_ask` message) that may hand work on: the message, and the turn that wrote it. */
@@ -199,6 +199,12 @@ export class TeamRunService extends Context.Service<
           maxSteps: r.maxSteps,
           pairFloor: r.pairFloor,
         })
+        // What a Bot hands on goes no higher than its own turns in the run did: another person's Bot, asked by the
+        // owner's, has the owner's level nowhere.
+        const own = yield* sql<{ level: TurnLevel }>`
+          SELECT DISTINCT t.level FROM team_steps s JOIN bot_turns t ON t.id = s.turn_id
+          WHERE s.run_id = ${r.id} AND s.bot_id = ${author}`
+        const level = own.reduce((lowest, o) => minLevel(lowest, o.level), r.starterLevel)
         const t = yield* now
         const wakes: Array<TeamWake> = admitted.map((botId, i) => ({
           botId: botId as BotId,
@@ -208,7 +214,7 @@ export class TeamRunService extends Context.Service<
             runId: r.id as TeamRunId,
             step: steps.length + i,
             askedBy: author,
-            level: r.starterLevel,
+            level,
             askerId: r.starterId as PersonId,
           },
         }))
@@ -269,10 +275,11 @@ export class TeamRunService extends Context.Service<
             if (r && (r.state === "stopped" || r.state === "limit")) return null
             if (r && r.state === "done") r = null
             if (!r) {
-              // Two Bots answering the same message join one run, never one above this turn's level.
+              // Two Bots answering the same person's message join one run, never one above this turn's level.
               const [open] = yield* sql<RunRow>`
                 SELECT ${RUN_COLUMNS} FROM team_runs
                 WHERE conversation_id = ${input.conversationId} AND root_message_id = ${rootId} AND state = 'running'
+                  AND starter_id = ${input.askerId}
                   AND (${input.level} = 'owner' OR starter_level IN (${input.level}, 'user'))
                 ORDER BY started_at DESC LIMIT 1`
               r = open ?? null
