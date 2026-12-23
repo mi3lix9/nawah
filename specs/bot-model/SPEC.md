@@ -150,6 +150,18 @@ A folder with `nawah-bot.json` at a repository's root or in any folder of it. Te
 - **GitHub links.** `owner/repo`, a repository URL, or a URL to a folder. The server resolves the default branch to a commit and downloads that commit (a link to another branch is refused, since GitHub answers for a fork's commits under the original's name), from GitHub's own hosts only, with size and time limits, and without following redirects elsewhere. A template that isn't in the gallery is marked "Not checked".
 - The preview shows everything: soul, instructions, every skill file, automations, what to connect and the findings. A template's text is untrusted and is shown as text.
 
+### The screens
+
+One window of one size (760 × 680; on a phone each step is a page with Back). `apps/one/src/features/new`: sheets `NewBot`, `ShareBotTemplate`, `TemplateUpdate`.
+
+- **New Bot.** 1: "Who is this Bot for?" (three picture cards; One Group asks which) and "Start from": from scratch or a template. 2: the computer by name and state, its own folder or a project, name and handle, permission mode, model, and, from scratch, the personality and instructions. The mode shown is the one that will run. With no computer connected, the page gives the command that connects one. Then the Bot Chat opens, or a Group Bot's first Room, with the first task in the composer.
+- **Gallery.** From New Bot and from Settings › My Bots. Search with sort and category inside it, tabs All / From Nawah / From this server / Community, a GitHub link or a file. Pages of 30 load as it scrolls and only the rows on screen are drawn.
+- **Preview.** Text with line numbers, in full (400 lines at a time). In a line where the scan finds hidden characters, each shows by its code, such as `U+202E`. Only the author's and the repository's `https` links can be followed. A finding opens its line.
+- **Changed meanwhile.** Create asks for the template again first. Another digest, or a block, shows the new preview and says so.
+- **Share.** Skills are off until picked, and those of the whole computer are apart. Sharing again starts from what is shared now and names the parts that changed. "Everyone, through GitHub" downloads a zip and shares nothing here.
+- **The link** opens the preview over the chats, after signing in when needed. In a chat it shows as a card. Outside Nawah it has only Nawah's general card, since a template needs an account.
+- **`TemplateNotice`** (profile, General): the template's name, a newer version, or that it was taken down. An update lists the differences by part; parts the owner edited start as "Keep mine".
+
 ## 4 · Public gallery
 
 - **Listing.** A public GitHub repository with the topic `nawah-bot` and at least one valid `nawah-bot.json` is listed. Nobody submits or approves anything.

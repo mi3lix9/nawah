@@ -20,6 +20,7 @@
  * When the server refuses the session (`Ended`), `onEnded` runs once: the provider signs out.
  */
 import {
+  type Call,
   ackFor,
   type ApiPayload,
   type ApiSuccess,
@@ -67,6 +68,8 @@ export interface Session {
   readonly getState: () => SessionState
   readonly subscribe: (listener: () => void) => () => void
   readonly call: <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => Promise<ApiSuccess<T>>
+  /** Runs one of `@nawah/client`'s actions (`loadTemplates`, `createBot`, …); rejects like `call`. */
+  readonly run: <A>(action: (call: Call) => Effect.Effect<A, ClientFailure>) => Promise<A>
   readonly update: (f: (store: Store) => Store) => void
   /** `NawahClient.upload` as a Promise; rejects like `call`. */
   readonly upload: (file: Blob, meta: MediaUpload, onProgress?: (fraction: number) => void) => Promise<Media>
@@ -288,6 +291,7 @@ export const makeSession = (o: {
     getState: () => state,
     subscribe: (l) => (listeners.add(l), () => void listeners.delete(l)),
     call,
+    run: (action) => run((c) => action(c.call)),
     update,
     upload: (file, meta, onProgress) => {
       const tooBig = fileTooBig(state.store.server.rules, file.size)

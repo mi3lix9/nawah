@@ -1,6 +1,7 @@
 // Words the web app shows. @nawah/ui and @nawah/client translate their own; user content, handles and commands stay as they are.
 import { agentAr, agentEn, clientAr, clientEn, templateAr, templateEn } from "@nawah/client"
 import { makeT, type Translation } from "@nawah/ui/i18n"
+import { newBotAr, newBotEn } from "./features/new/words.ts"
 
 export const webEn = {
   // shell
@@ -3112,7 +3113,7 @@ export const webAr: Translation<typeof webEn> = {
 export const iso = (s: string) => `\u2068${s}\u2069`
 
 /** The web's own words and the ones shared with the phone app. */
-export const allEn = { ...clientEn, ...agentEn, ...templateEn, ...webEn }
-export const allAr = { ...clientAr, ...agentAr, ...templateAr, ...webAr }
+export const allEn = { ...clientEn, ...agentEn, ...templateEn, ...webEn, ...newBotEn }
+export const allAr = { ...clientAr, ...agentAr, ...templateAr, ...webAr, ...newBotAr }
 export type AllKey = keyof typeof allEn & string
 export const t = makeT(allEn, allAr)

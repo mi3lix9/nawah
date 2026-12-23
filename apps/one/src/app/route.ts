@@ -56,6 +56,8 @@ export type AppRoute =
   | { readonly _tag: "ChannelInvite"; readonly code: string }
   /** A sticker pack's link: opens its sheet. */
   | { readonly _tag: "StickerPack"; readonly packId: string }
+  /** A Bot template's link: opens its preview. */
+  | { readonly _tag: "BotTemplate"; readonly templateId: string }
   /** The Contacts tab: the sidebar lists my contacts (native: its own tab). */
   | { readonly _tag: "Contacts" }
   | { readonly _tag: "Settings" }
@@ -79,6 +81,7 @@ export const parseRoute = (pathname: string): AppRoute => {
   if (a === "ch" && b && p.length === 2) return { _tag: "Channel", channelId: b, from: "chats" }
   if (a === "cj" && b && p.length === 2) return { _tag: "ChannelInvite", code: b }
   if (a === "stickers" && b && p.length === 2) return { _tag: "StickerPack", packId: b }
+  if (a === "bots" && b === "t" && c && p.length === 3) return { _tag: "BotTemplate", templateId: c }
   if (a === "contacts" && p.length === 1) return { _tag: "Contacts" }
   if (a === "settings" && p.length === 1) return { _tag: "Settings" }
   if (a === "settings" && p.length === 2 && SETTINGS_PAGES.includes(b as SettingsPage))

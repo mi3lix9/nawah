@@ -5,7 +5,7 @@ import { type LocalePref, resolveLocale } from "@nawah/ui/i18n"
 import { One } from "one"
 import { useEffect, useState } from "react"
 import { conversationHref, navigate } from "../../app/nav.ts"
-import { openSheet, setUi } from "../../app/ui.ts"
+import { openNewBot, openSheet } from "../../app/ui.ts"
 import { t } from "../../i18n.ts"
 import { useAuth, useSession, useSessionState } from "../../session/provider.tsx"
 import { hostOf } from "../../session/server.ts"
@@ -131,7 +131,7 @@ export const CommandBox = ({ command }: { command: string }) => {
 }
 
 /** The connector command, until it expires; then a way to get a new one. */
-const LinkBox = ({
+export const LinkBox = ({
   link,
   expired,
   lead,
@@ -161,7 +161,7 @@ const LinkBox = ({
   )
 
 /** A one-time connector link: expires at `expiresAt`; while it shows, looks for the new computer every 4 seconds. */
-const useConnectLink = () => {
+export const useConnectLink = () => {
   const session = useSession()
   const connectors = useSessionState().store.connectors
   const [link, setLink] = useState<ConnectorLink | null>(null)
@@ -321,11 +321,15 @@ export const BotsPage = () => {
         store.bots.map((b) => <BotRow key={b.bot.id} b={b} />)
       )}
       {store.myServer.canCreateBots ? (
+        <SettingsRow icon="plus" tone="accent" label={t("me.newBot")} onClick={() => openNewBot()} />
+      ) : null}
+      {store.myServer.canCreateBots ? (
         <SettingsRow
-          icon="plus"
-          tone="accent"
-          label={t("me.newBot")}
-          onClick={() => setUi({ newOpen: true, newKind: "bot" })}
+          icon="search"
+          label={t("gal.gallery")}
+          sub={t("gal.galleryHint")}
+          chevron="always"
+          onClick={() => openSheet({ _tag: "NewBot", pages: [{ _tag: "gallery" }] })}
         />
       ) : null}
     </SettingsGroup>

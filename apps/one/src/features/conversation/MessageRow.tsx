@@ -12,6 +12,7 @@ import {
   approvalClosed,
   bigStickerOf,
   packLinkIn,
+  templateLinkIn,
   botDot,
   channelOfConversation,
   deletedGone,
@@ -65,6 +66,7 @@ import {
   WhoAvatar,
 } from "./message/parts.tsx"
 import { StoryQuote } from "../stories/StoryQuote.tsx"
+import { TemplateCard } from "../new/TemplateCard.tsx"
 import { PackCard } from "../stickers/PackSheet.tsx"
 import { BigSticker } from "../stickers/Sticker.tsx"
 import { useSwipeReply } from "./SwipeReply"
@@ -424,10 +426,17 @@ export const MessageRow = (p: MessageRowProps) => {
         </div>
       )
     // The link preview goes under the text, so the time drops to its own line below the card.
-    // The link of a pack on this server shows the pack instead.
+    // The link of a pack or a Bot template on this server shows that instead.
     const packId = m.content ? null : packLinkIn(m.body, packServers)
     const preview = m.linkPreview && !m.content ? <LinkCard preview={m.linkPreview} mine={mine} /> : null
-    const card = packId ? <PackCard key={packId} packId={packId} otherwise={preview} /> : preview
+    const templateId = m.content || packId ? null : templateLinkIn(m.body, packServers)
+    const card = packId ? (
+      <PackCard key={packId} packId={packId} otherwise={preview} />
+    ) : templateId ? (
+      <TemplateCard key={templateId} id={templateId} otherwise={preview} />
+    ) : (
+      preview
+    )
     // The time sits on the text's last line when it fits, else under it (flex-wrap); with reactions, beside them.
     return (
       <div

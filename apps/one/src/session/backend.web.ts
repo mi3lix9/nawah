@@ -40,16 +40,16 @@ export const saveServer = (_: Server) => {}
 // Only the fake is a dynamic import, so it stays out of the production bundle unless the flag is set.
 export const backend = (s: Server): Promise<Layer.Layer<never>> =>
   s.kind === "demo"
-    ? import("@nawah/client/fake").then(
-        (m) =>
-          m.layerFake(
-            new m.FakeDb(Date.now, {
-              photoBucket: !query.has("nobucket"),
-              rules: fakeRules(),
-              signedOut: query.has("signedout") || query.has("setup"),
-              needsSetup: query.has("setup"),
-              ...(query.has("name") ? { serverName: query.get("name")! } : {}),
-            }),
-          ) as Layer.Layer<never>,
-      )
+    ? import("@nawah/client/fake").then((m) => {
+        const db = new m.FakeDb(Date.now, {
+          photoBucket: !query.has("nobucket"),
+          rules: fakeRules(),
+          signedOut: query.has("signedout") || query.has("setup"),
+          needsSetup: query.has("setup"),
+          ...(query.has("name") ? { serverName: query.get("name")! } : {}),
+        })
+        // For demos and checks, from the console: `nawahFake.templates.release(…)`, `.takeDown(…)`.
+        Object.assign(globalThis, { nawahFake: db })
+        return m.layerFake(db) as Layer.Layer<never>
+      })
     : Promise.resolve(layerReal(s.url, localTokens) as Layer.Layer<never>)
