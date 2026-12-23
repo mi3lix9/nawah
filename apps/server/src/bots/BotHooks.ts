@@ -45,7 +45,8 @@ export const BotMessageHooks = Layer.effect(
         )
         if (message.kind !== "text" || !message.authorId.startsWith("p_")) return
         // A person writing in a Thread ends its team run (SPEC bot-platform §4); a later handoff starts a new one.
-        if (message.threadRootId !== null) yield* teams.personSpoke(message.conversationId, message.threadRootId)
+        if (message.threadRootId !== null)
+          yield* teams.personSpoke(message.conversationId, message.threadRootId, message.visibility === "internal")
         // A person's new top-level message (or forum Post) in a room: automations waiting on `new-message`.
         if (conversation.roomId !== null && message.threadRootId === null) {
           const [room] = yield* sql<{ groupId: string }>`SELECT group_id FROM rooms WHERE id = ${conversation.roomId}`

@@ -406,7 +406,6 @@ export const forOutside = (value: unknown, received: Received): unknown => {
       received !== null && k === "threadTitle" ? received.title : kept(v) ? forOutside(v, received) : null,
     ]),
   )
-  return value
 }
 
 /**

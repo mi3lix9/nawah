@@ -1,13 +1,8 @@
 import { describe, expect, it } from "vitest"
-import { admit, minLevel, owedBy, type StepRow } from "./limits.ts"
+import { admit, minLevel, type StepRow } from "./limits.ts"
 
 const limits = { steps: 12, botsPerMessage: 3, pingPong: 3 }
-const step = (position: number, botId: string, askedBy: string | null): StepRow => ({
-  position,
-  botId,
-  askedBy,
-  answers: null,
-})
+const step = (position: number, botId: string, askedBy: string | null): StepRow => ({ position, botId, askedBy })
 
 describe("team limits", () => {
   it("botsPerMessage wakes only the first N mentioned, and drops the rest without pausing", () => {
@@ -49,22 +44,6 @@ describe("team limits", () => {
       admit({ author: "a", targets: ["c"], steps, limits: { ...limits, pingPong: 1 }, maxSteps: 12, pairFloor: 0 })
         .admitted,
     ).toEqual(["c"])
-  })
-
-  it("each request is owed one answer, to whoever asked, so answers end", () => {
-    const turn = (s: StepRow) => ({ ...s, turnId: `t${s.position}` })
-    const answer = (position: number, botId: string, askedBy: string, answers: number) =>
-      turn({ position, botId, askedBy, answers })
-    const steps = [turn(step(0, "a", null)), turn(step(1, "b", "a")), turn(step(2, "c", "b"))]
-    expect(owedBy(steps, "c", "t2")?.position).toBe(2)
-    steps.push(answer(3, "b", "c", 2))
-    // B goes on with C's answer: what it finishes now is for A.
-    expect(owedBy(steps, "b", "t3")?.position).toBe(1)
-    steps.push(answer(4, "a", "b", 1))
-    expect([owedBy(steps, "a", "t4"), owedBy(steps, "b", "t3"), owedBy(steps, "c", "t2")]).toEqual([null, null, null])
-    // Asked twice, it answers twice.
-    const twice = [turn(step(0, "a", null)), turn(step(1, "b", "a")), turn(step(2, "b", "a")), answer(3, "a", "b", 1)]
-    expect(owedBy(twice, "b", "t2")?.position).toBe(2)
   })
 
   it("Continue counts ping-pong afresh from its floor", () => {

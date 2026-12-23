@@ -60,8 +60,33 @@ export const botKinds = Effect.gen(function* () {
       ADD COLUMN quiet boolean NOT NULL DEFAULT false, ADD COLUMN approval_id text,
       ADD COLUMN contact_id text`
   yield* sql`ALTER TABLE team_runs ADD COLUMN origin text NOT NULL DEFAULT 'person', ADD COLUMN contact_id text`
-  // The step brings the answer to the request at this position back to the Bot that made it.
-  yield* sql`ALTER TABLE team_steps ADD COLUMN answers integer`
+  // What one Bot asks another for an outside person (teams/requestMachine.ts). `asked_in`: the turn that asked;
+  // `parent_id`: the request that turn worked on itself; `told_at`: the asker has the outcome, or nobody needs it.
+  yield* sql`
+    CREATE TABLE team_requests (
+      id text PRIMARY KEY,
+      run_id text NOT NULL REFERENCES team_runs (id) ON DELETE CASCADE,
+      asker_bot_id text NOT NULL,
+      bot_id text NOT NULL,
+      asked_in text NOT NULL,
+      parent_id text REFERENCES team_requests (id) ON DELETE CASCADE,
+      contact_id text NOT NULL,
+      message_id text NOT NULL,
+      state text NOT NULL CHECK (state IN ('open', 'answered', 'failed', 'dropped')),
+      reason text,
+      answer_message_id text UNIQUE,
+      asked_at double precision NOT NULL,
+      closed_at double precision,
+      told_at double precision,
+      UNIQUE (asked_in, bot_id)
+    )`
+  yield* sql`CREATE INDEX team_requests_run ON team_requests (run_id)`
+  yield* sql`CREATE INDEX team_requests_parent ON team_requests (parent_id) WHERE parent_id IS NOT NULL`
+  yield* sql`CREATE INDEX team_requests_waiting ON team_requests (asked_at) WHERE told_at IS NULL`
+  // The request a turn works on, and the one whose outcome it is told: one turn for each.
+  yield* sql`ALTER TABLE bot_turns ADD COLUMN request_id text, ADD COLUMN answers text`
+  yield* sql`CREATE INDEX bot_turns_request ON bot_turns (request_id) WHERE request_id IS NOT NULL`
+  yield* sql`CREATE UNIQUE INDEX bot_turns_answers ON bot_turns (answers) WHERE answers IS NOT NULL`
   // Only a wake with someone else's payload ran below its owner's level. A follow-up after an Approval is a wake without
   // a run: nothing says what the turn before it was.
   yield* sql`
@@ -70,7 +95,7 @@ export const botKinds = Effect.gen(function* () {
       WHEN t.automation_run_id IS NULL THEN 'unknown'
       WHEN t.level = 'owner' THEN 'automation'
       ELSE COALESCE((SELECT a.when_json ->> '_tag' FROM automation_runs r JOIN automations a ON a.id = r.automation_id
-                     WHERE r.id = t.automation_run_id AND a.when_json ->> '_tag' IN ('event', 'webhook', 'connection')), 'webhook') END
+                     WHERE r.id = t.automation_run_id AND a.when_json ->> '_tag' IN ('event', 'webhook', 'connection')), 'unknown') END
     WHERE t.asker_id LIKE 'x\\_%' OR t.automation_run_id IS NOT NULL OR EXISTS (
       SELECT 1 FROM messages m WHERE m.id = t.trigger_message_id AND m.author_id = t.bot_id AND m.ref = 'automation-run')`
   // A turn for the owner below their level: the server before this one kept that for a stranger's words, handed on.
@@ -99,6 +124,8 @@ export const botKinds = Effect.gen(function* () {
     UPDATE team_runs r SET contact_id = COALESCE(
       (SELECT m.author_id FROM messages m WHERE m.id = r.root_message_id AND m.author_id LIKE 'x\\_%'), 'x_unknown')
     WHERE r.origin <> 'person'`
+  // One that waited for Continue: the Bots of an outside person's run don't wait for that any more.
+  yield* sql`UPDATE team_runs SET state = 'done', pending = NULL WHERE contact_id IS NOT NULL AND state = 'limit'`
   // Which turns used the owner's own wasn't kept: every one that could. Wakes had the notes in their prompt.
   yield* sql`UPDATE bot_turns SET saw_private = true WHERE level = 'owner' OR automation_run_id IS NOT NULL`
   yield* sql`CREATE INDEX bot_turns_automation_run ON bot_turns (automation_run_id) WHERE automation_run_id IS NOT NULL`

@@ -51,6 +51,10 @@ interface Target {
   readonly triggerVisibility: string | null
   /** The turn was an automation's (a `connection` run answering in place), not a reply to a message. */
   readonly wake: boolean
+  /** The turn worked for another Bot, which answers the outside person itself. */
+  readonly forBot: boolean
+  /** The turn was told what another Bot answered, or that it can't: it goes on with what the outside person asked. */
+  readonly told: boolean
 }
 
 const SENDABLE = new Set(["text", "bot-reply"])
@@ -113,7 +117,8 @@ export class OutsideOutbox extends Context.Service<
           SELECT m.id, m.conversation_id, m.body, m.kind, m.author_id, m.visibility, m.via, m.deleted_at, m.bot_turn_id,
                  r.id AS root_id, r.thread_owner, oc.id AS contact_id, oc.name AS contact_name,
                  oc.external_id, oc.connection_id, tm.author_id AS trigger_author_id,
-                 tm.visibility AS trigger_visibility, COALESCE(bt.automation_run_id IS NOT NULL, false) AS wake
+                 tm.visibility AS trigger_visibility, COALESCE(bt.automation_run_id IS NOT NULL, false) AS wake,
+                 bt.request_id IS NOT NULL AS for_bot, bt.answers IS NOT NULL AS told
           FROM messages m JOIN messages r ON r.id = m.thread_root_id
           JOIN outside_contacts oc ON oc.id = r.author_id
           LEFT JOIN bot_turns bt ON bt.id = m.bot_turn_id
@@ -273,10 +278,10 @@ export class OutsideOutbox extends Context.Service<
 
       const afterBotReply = Effect.fn("OutsideOutbox.afterBotReply")(function* (botId: BotId, messageId: MessageId) {
         const t = yield* target(messageId)
-        if (t === null || t.authorId !== botId) return
+        if (t === null || t.authorId !== botId || t.forBot) return
         // A person handles this Thread: nothing a Bot says here goes out.
         if (t.threadOwner !== null && !t.threadOwner.startsWith("b_")) return
-        const fromContact = t.triggerAuthorId === t.contactId
+        const fromContact = t.triggerAuthorId === t.contactId || t.told
         const internalTrigger = t.triggerVisibility === "internal"
         // The first Bot to answer an outside person (or its `connection` automation) handles their Thread from then on.
         // A member's mention there doesn't hand the Thread to the Bot.

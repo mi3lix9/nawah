@@ -123,7 +123,7 @@ it.effect(
           "t_a person t",
           "t_b person f",
           "t_b2 unknown f x_unknown",
-          "t_c webhook t",
+          "t_c unknown t x_unknown",
           "t_d automation t",
           "t_e outside f x_1",
           "t_f unknown t x_unknown",

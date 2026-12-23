@@ -2,7 +2,6 @@ import { it } from "@effect/vitest"
 import {
   DEFAULT_GATES,
   type AutomationDraft,
-  type BotId,
   type ConversationId,
   type MemberId,
   type MessageId,
@@ -11,21 +10,19 @@ import {
   type TurnId,
 } from "@nawah/contracts"
 import { Effect } from "effect"
-import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
 import { as, until, waitFor } from "../../test/bots.ts"
-import { connect, connectionsApp } from "../../test/connections.ts"
-import { flush, listen, person, send } from "../../test/support.ts"
-import { annBot, benBot, done, settleBot, teamWorld, turnRow, turnsOf } from "../../test/teams.ts"
+import { connectionsApp } from "../../test/connections.ts"
+import { call, desk, scopeWorld as world, type ScopeWorld as World } from "../../test/desk.ts"
+import { listen, person, send } from "../../test/support.ts"
+import { annBot, benBot, settleBot, turnRow, turnsOf } from "../../test/teams.ts"
 import { schedulerRound } from "../automations/AutomationScheduler.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
-import { ConnectionService } from "../connections/ConnectionService.ts"
-import { OutsideInbox } from "../connections/OutsideInbox.ts"
 import { UNKNOWN_CONTACT } from "../connections/received.ts"
 import { Conversation } from "../conversations/Conversation.ts"
 import { ConversationService } from "../conversations/ConversationService.ts"
 import { GroupService } from "../groups/GroupService.ts"
-import { authenticate, findBotThread, forOutside, handleMcp } from "../mcp/mcp.ts"
+import { findBotThread, forOutside } from "../mcp/mcp.ts"
 import { callTeamTool } from "../mcp/teamTools.ts"
 import { PinService } from "../messages/PinService.ts"
 import { ThreadService } from "../messages/ThreadService.ts"
@@ -36,91 +33,6 @@ import { BotGrants } from "./BotGrants.ts"
 
 // What a turn may use of the owner's, of other people's and of a room: by who asked, whom it answers, and what holds
 // when it starts.
-
-const world = Effect.gen(function* () {
-  const w = yield* teamWorld
-  const sql = yield* SqlClient.SqlClient
-  /** Runs `act`, answers what the computer was sent for it. */
-  const started = (act: Effect.Effect<unknown, unknown, any>, fake = w.fake) =>
-    Effect.gen(function* () {
-      const n = fake.starts().length
-      yield* act
-      yield* until(
-        () => fake.starts().length,
-        (k) => k === n + 1,
-      )
-      const start = fake.starts()[n]!
-      const [row] = yield* waitFor(
-        sql<{ t3: string | null }>`SELECT t3_thread_id AS t3 FROM bot_turns WHERE id = ${start.turnId}`,
-        (r) => r[0]?.t3 != null,
-      )
-      return { ...start, t3: row!.t3! }
-    }) as Effect.Effect<ReturnType<typeof w.fake.starts>[number] & { t3: string }>
-  const finish = (botId: BotId, turnId: string, text: string) =>
-    Effect.gen(function* () {
-      yield* (yield* Bot.client)(botId).TurnEvent({ event: done(text)(turnId as TurnId) })
-      yield* waitFor(turnRow(turnId), (r) => r?.endedAt != null)
-      yield* flush
-    })
-  const say = (who: Pick<Person, "id">, body: string, root: MessageId | null = null, internal = false) =>
-    Effect.flatMap(Conversation.client, (client) =>
-      client(w.cid).Send({
-        conversationId: w.cid,
-        authorId: who.id,
-        body,
-        clientId: null,
-        threadRootId: root,
-        alsoSentToRoom: false,
-        ...(internal ? { visibility: "internal" as const } : {}),
-      }),
-    )
-  return { ...w, sql, started, finish, say }
-})
-type World = Effect.Success<typeof world>
-
-let ids = 0
-const call = (w: World, t3: string, name: string, args: Record<string, unknown>) =>
-  Effect.gen(function* () {
-    const auth = yield* authenticate(w.token, t3, false)
-    const r = (yield* handleMcp(auth!.thread, {
-      jsonrpc: "2.0",
-      id: ++ids,
-      method: "tools/call",
-      params: { name, arguments: args },
-    })) as { result: { content?: Array<{ text: string }>; isError?: boolean } }
-    return { isError: r.result.isError === true, text: r.result.content?.[0]?.text ?? "" }
-  })
-
-/** A web chat in the room; `a` answers replies. */
-const desk = Effect.gen(function* () {
-  const w = yield* world
-  yield* w.sql`UPDATE bots SET reply_in = 'mention-or-reply' WHERE id = ${w.a.id}`
-  const conn = yield* connect(w.owner.id, w.group.id, w.room.id, "web-chat")
-  const visit = (key: string, text: string) =>
-    Effect.flatMap(OutsideInbox, (inbox) =>
-      inbox.receive(conn.id, {
-        externalId: `visitor:${key}`,
-        address: "Web visitor",
-        name: `Visitor ${key}`,
-        text,
-        threadKey: `visitor:${key}`,
-      }),
-    )
-  const rootOf = (turnId: string) =>
-    Effect.map(
-      w.sql<{ root: MessageId }>`SELECT thread_root_id AS root FROM bot_turns WHERE id = ${turnId}`,
-      (r) => r[0]!.root,
-    )
-  const replyOf = (turnId: string) =>
-    Effect.map(
-      w.sql<{ visibility: string; via: string | null }>`
-        SELECT m.visibility, m.via FROM bot_turns t JOIN messages m ON m.id = t.reply_message_id WHERE t.id = ${turnId}`,
-      (r) => r[0]!,
-    )
-  const setOwner = (root: MessageId, member: string) =>
-    Effect.flatMap(ConnectionService, (c) => c.setOwner(w.owner.id, w.cid, root, member as MemberId))
-  return { ...w, conn, visit, rootOf, replyOf, setOwner }
-})
 
 const app = connectionsApp()
 
@@ -462,107 +374,6 @@ it.layer(app.layer, { timeout: 120_000 })("a connection's run", (it) => {
   )
 })
 
-it.layer(app.layer, { timeout: 120_000 })("work handed on for a visitor", (it) => {
-  const named = Effect.gen(function* () {
-    const w = yield* desk
-    const c = yield* annBot(w, true)
-    yield* w.sql`UPDATE bots SET instructions = ${`Ask @${w.b.handle} about orders`} WHERE id = ${w.a.id}`
-    yield* w.sql`UPDATE bots SET instructions = ${`Ask @${c.handle} about stock`} WHERE id = ${w.b.id}`
-    return { ...w, c }
-  })
-  const list = (w: World, t3: string, rootMessageId: MessageId) =>
-    call(w, t3, "threads_list", { rootMessageId, beforeSeq: null, limit: 50 })
-  /** No Bot of `w` starts anything more. */
-  const quiet = (w: Effect.Success<typeof named>) =>
-    Effect.gen(function* () {
-      const n = w.fake.starts().length
-      for (const bot of [w.a, w.b, w.c]) yield* settleBot(bot.id)
-      expect(w.fake.starts()).toHaveLength(n)
-    })
-
-  it.effect("the answer comes back to the Bot that asked, which answers the visitor, and there it ends", () =>
-    Effect.gen(function* () {
-      const w = yield* named
-      const visit = yield* w.started(w.visit("a", "Where is my order?"))
-      const root = yield* w.rootOf(visit.turnId)
-      const step = yield* w.started(w.finish(w.a.id, visit.turnId, `@${w.b.handle} look it up`))
-      const deeper = yield* w.started(w.finish(w.b.id, step.turnId, `@${w.c.handle} is it in stock?`))
-      // Each answer goes to whoever asked for it, however deep, and not out.
-      const up = yield* w.started(w.finish(w.c.id, deeper.turnId, "IN-STOCK"))
-      expect((yield* turnRow(up.turnId))!.botId).toBe(w.b.id)
-      expect(up.text).toContain("IN-STOCK")
-      const back = yield* w.started(w.finish(w.b.id, up.turnId, "SHIPPED-TODAY"))
-      expect(yield* turnRow(back.turnId)).toMatchObject({
-        botId: w.a.id,
-        askerId: (yield* turnRow(visit.turnId))!.askerId,
-      })
-      expect(back.t3ThreadId).toBe(visit.t3)
-      expect(back.text).toContain("SHIPPED-TODAY")
-      // Only what it handed on itself.
-      expect(back.text).not.toContain("IN-STOCK")
-      const read = yield* list(w, back.t3, root)
-      expect(read.text).toContain("SHIPPED-TODAY")
-      expect(read.text).not.toContain("IN-STOCK")
-      yield* w.finish(w.a.id, back.turnId, "It ships today")
-      expect((yield* w.replyOf(back.turnId)).via).toBe("web-chat")
-      for (const turn of [step, deeper, up]) expect((yield* w.replyOf(turn.turnId)).via).toBeNull()
-      yield* quiet(w)
-
-      // Later turns still know it; another visitor's never do.
-      const later = yield* w.started(w.visit("a", "Thanks, and when?"))
-      expect((yield* list(w, later.t3, root)).text).toContain("SHIPPED-TODAY")
-      yield* w.finish(w.a.id, later.turnId, "Tomorrow")
-      const other = yield* w.started(w.visit("b", "Hello"))
-      expect(other.text).not.toMatch(/SHIPPED|STOCK/)
-    }),
-  )
-
-  it.effect("Bots that ask each other end too, and a member's own request stays as it was", () =>
-    Effect.gen(function* () {
-      const w = yield* named
-      yield* w.sql`UPDATE bots SET instructions = ${`Ask @${w.a.handle}`} WHERE id = ${w.b.id}`
-      const visit = yield* w.started(w.visit("a", "Where is it?"))
-      const step = yield* w.started(w.finish(w.a.id, visit.turnId, `@${w.b.handle} look it up`))
-      const back = yield* w.started(w.finish(w.b.id, step.turnId, `@${w.a.handle} SHIPPED`))
-      yield* w.finish(w.a.id, back.turnId, "It shipped")
-      yield* quiet(w)
-
-      const mine = yield* w.started(w.say(w.owner, `@${w.a.handle} check stock`))
-      const theirs = yield* w.started(w.finish(w.a.id, mine.turnId, `@${w.b.handle} check`))
-      yield* w.finish(w.b.id, theirs.turnId, "Full")
-      yield* quiet(w)
-    }),
-  )
-
-  it.effect("after an Approval, the Bots its automation names can still be asked", () =>
-    Effect.gen(function* () {
-      const w = yield* desk
-      yield* w.sql`UPDATE bots SET reply_in = 'mention' WHERE id = ${w.a.id}`
-      yield* (yield* AutomationService).save(w.owner.id, w.a.id, null, {
-        name: "Desk",
-        enabled: true,
-        when: { _tag: "connection", connectionId: w.conn.id },
-        prompt: `Ask @${w.b.handle} about orders`,
-        target: { _tag: "in-place" },
-        activeHours: null,
-        timeZone: "UTC",
-        thread: "continue",
-        skipIfNothingNew: false,
-      })
-      const first = yield* w.started(w.visit("a", "Refund me"))
-      const client = (yield* Bot.client)(w.a.id)
-      const approvalId = yield* client.Ask({ turnId: first.turnId, kind: "spend", summary: "Refund $5" })
-      yield* w.sql`UPDATE approvals SET wake_on_decide = true WHERE id = ${approvalId}`
-      yield* w.finish(w.a.id, first.turnId, "I asked")
-      const next = yield* w.started(client.Decide({ approvalId, decision: "allow-once", actor: w.owner.id }))
-      expect((yield* call(w, next.t3, "bots_roster", {})).text).toContain(w.b.handle)
-      const step = yield* w.started(w.finish(w.a.id, next.turnId, `@${w.b.handle} refund it`))
-      const back = yield* w.started(w.finish(w.b.id, step.turnId, "REFUNDED"))
-      expect((yield* call(w, back.t3, "bots_roster", {})).text).toContain(w.b.handle)
-    }),
-  )
-})
-
 it.layer(app.layer, { timeout: 120_000 })("the title of a visitor's Thread", (it) => {
   it.effect("comes from T3 only by a turn that answers them, and none a member or a note made reaches their turn", () =>
     Effect.gen(function* () {
@@ -607,7 +418,7 @@ it.layer(app.layer, { timeout: 120_000 })("a forward is nobody's own words", (it
           messageIds: [source.id],
           toConversationId: w.chat.id,
           hideSender,
-          clientId: `fwd-${++ids}-abcdef`,
+          clientId: `fwd-${hideSender}-abcdef`,
         }),
       )
     })

@@ -7,17 +7,13 @@ export const UNKNOWN_CONTACT = "x_unknown"
 
 /**
  * Of a message `m`: what `botId` may read on a turn that answers the outside person `contactId`. They wrote it, it went
- * out to them, or another Bot wrote it for this one: as the step this one asked for, or as the answer that woke it.
+ * out to them, or it is another Bot's answer to what this one asked for them.
  * (Subqueries that give one value: Postgres may answer an EXISTS here by reading its whole table.)
  */
 export const readableFor = (sql: SqlClient.SqlClient, botId: string, contactId: string) => sql`
   (m.visibility <> 'internal' AND COALESCE(m.author_id = ${contactId}
     OR (SELECT od.contact_id FROM outside_deliveries od WHERE od.message_id = m.id) = ${contactId}
-    OR (m.kind = 'bot-reply' AND (
-      (SELECT s.asked_by FROM bot_turns o JOIN team_steps s ON s.turn_id = o.id
-       WHERE o.id = m.bot_turn_id AND o.contact_id = ${contactId} AND s.answers IS NULL LIMIT 1) = ${botId}
-      OR (SELECT true FROM bot_turns mine
-          WHERE mine.bot_id = ${botId} AND mine.contact_id = ${contactId} AND mine.trigger_message_id = m.id LIMIT 1))), false))`
+    OR (SELECT q.asker_bot_id FROM team_requests q WHERE q.answer_message_id = m.id AND q.contact_id = ${contactId}) = ${botId}, false))`
 
 /**
  * What an outside person called their Thread; null when they didn't. Its title may be a member's or T3's since, and
