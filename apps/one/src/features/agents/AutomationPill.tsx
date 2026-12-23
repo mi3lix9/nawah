@@ -64,8 +64,9 @@ export const AutomationPill = ({
   const inside = (
     <>
       <span aria-hidden="true">{quiet ? "✓" : "⏰"}</span>
-      {/* Our own line, so the page's direction, not the name's. */}
-      <span className="truncate">{words}</span>
+      {/* Our own line, so the page's direction, not the name's. The apps wrap a long one: Android measures Arabic beside
+          Latin too narrow, and would cut a short one too. */}
+      <span className={process.env.ONE_PLATFORM === "web" ? "truncate" : "min-w-0 text-center"}>{words}</span>
     </>
   )
   const reply = opens ? runPost(store, m) : null
@@ -95,10 +96,7 @@ export const AutomationPill = ({
             </span>
           </button>
         ) : (
-          // In a box of its own as the button's is: alone, Android measures it too narrow and cuts its last word.
-          <span className="inline-flex max-w-full">
-            <span className={pill}>{inside}</span>
-          </span>
+          <span className={pill}>{inside}</span>
         )}
       </li>
       {reply && post ? post(reply) : null}
