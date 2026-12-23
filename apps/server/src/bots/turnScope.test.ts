@@ -1,5 +1,15 @@
 import { it } from "@effect/vitest"
-import type { BotId, TurnId, ConversationId, MemberId, MessageId, Person, PersonId } from "@nawah/contracts"
+import {
+  DEFAULT_GATES,
+  type AutomationDraft,
+  type BotId,
+  type ConversationId,
+  type MemberId,
+  type MessageId,
+  type Person,
+  type PersonId,
+  type TurnId,
+} from "@nawah/contracts"
 import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
 import { expect } from "vitest"
@@ -7,9 +17,11 @@ import { as, until, waitFor } from "../../test/bots.ts"
 import { connect, connectionsApp } from "../../test/connections.ts"
 import { flush, person, send } from "../../test/support.ts"
 import { annBot, benBot, done, settleBot, teamWorld, turnRow, turnsOf } from "../../test/teams.ts"
+import { schedulerRound } from "../automations/AutomationScheduler.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
 import { ConnectionService } from "../connections/ConnectionService.ts"
 import { OutsideInbox } from "../connections/OutsideInbox.ts"
+import { UNKNOWN_CONTACT } from "../connections/received.ts"
 import { Conversation } from "../conversations/Conversation.ts"
 import { GroupService } from "../groups/GroupService.ts"
 import { authenticate, findBotThread, handleMcp } from "../mcp/mcp.ts"
@@ -265,6 +277,116 @@ it.layer(app.layer, { timeout: 120_000 })("a turn that answers an outside person
         expect(step.text).not.toMatch(/percent/)
         expect(yield* findBotThread(w.connectorId, step.t3)).toMatchObject({ outside: true })
       }),
+  )
+})
+
+it.layer(app.layer, { timeout: 120_000 })("a connection's run that shows nothing in the visitor's Thread", (it) => {
+  const save = (w: Effect.Success<typeof desk>, target: AutomationDraft["target"], skipIfNothingNew = false) =>
+    Effect.gen(function* () {
+      yield* w.sql`UPDATE bots SET reply_in = 'mention', notes = 'SECRET NOTES' WHERE id = ${w.a.id}`
+      return yield* (yield* AutomationService).save(w.owner.id, w.a.id, null, {
+        name: "Desk",
+        enabled: true,
+        when: { _tag: "connection", connectionId: w.conn.id },
+        prompt: "Answer",
+        target,
+        activeHours: null,
+        timeZone: "UTC",
+        thread: "continue",
+        skipIfNothingNew,
+      })
+    })
+  const KINDS = {
+    "with a quiet target": { target: { _tag: "quiet" }, post: "never", silent: false },
+    "held for the owner's Approval": { target: { _tag: "in-place" }, post: "always", silent: false },
+    "that ends silent": { target: { _tag: "in-place" }, post: "never", silent: true },
+  } as const
+  for (const [name, kind] of Object.entries(KINDS))
+    it.effect(`${name}: no notes, no scratch, and a T3 thread for each visitor`, () =>
+      Effect.gen(function* () {
+        const w = yield* desk
+        const gates = JSON.stringify({ ...DEFAULT_GATES, proactivePost: kind.post })
+        yield* w.sql`UPDATE bots SET gates = ${gates}::jsonb WHERE id = ${w.a.id}`
+        yield* save(w, kind.target, kind.silent)
+        const turn = (key: string, text: string) =>
+          Effect.gen(function* () {
+            let contact = ""
+            const start = yield* w.started(Effect.map(w.visit(key, text), (r) => void (contact = r.contactId)))
+            expect(start.text).toContain(text)
+            expect(start.text).not.toMatch(/SECRET|is ill/)
+            // The tools know the same person as the prompt.
+            expect(yield* findBotThread(w.connectorId, start.t3)).toMatchObject({ outside: true, contactId: contact })
+            yield* call(w, start.t3, "wake_done", { notify: !kind.silent, scratch: `Visitor ${key} is ill` })
+            yield* w.finish(w.a.id, start.turnId, "Get well")
+            return start
+          })
+        const first = yield* turn("a", "I feel bad")
+        expect((yield* turn("b", "Hello")).t3ThreadId).toBeNull()
+        expect((yield* turn("a", "Me again")).t3ThreadId).not.toBe(first.t3)
+        // The same visitor twice in a row does go on.
+        const third = yield* turn("c", "One")
+        expect((yield* turn("c", "Two")).t3ThreadId).toBe(third.t3)
+      }),
+    )
+
+  it.effect("a Bot asked by a run that posts elsewhere answers the same person", () =>
+    Effect.gen(function* () {
+      const w = yield* desk
+      yield* save(w, { _tag: "conversation", conversationId: w.cid })
+      yield* w.sql`UPDATE bots SET notes = 'SECRET NOTES' WHERE id = ${w.b.id}`
+      let contact = ""
+      const first = yield* w.started(Effect.map(w.visit("a", "Help"), (r) => void (contact = r.contactId)))
+      const step = yield* w.started(w.finish(w.a.id, first.turnId, `@${w.b.handle} look`))
+      expect(yield* findBotThread(w.connectorId, step.t3)).toMatchObject({ outside: true, contactId: contact })
+    }),
+  )
+
+  it.effect("whose person can't be told any more is some outside person's", () =>
+    Effect.gen(function* () {
+      const w = yield* desk
+      const { id } = yield* save(w, { _tag: "quiet" })
+      const run = Effect.flatMap(AutomationService, (automations) =>
+        automations.queueRun(id, { reason: "New message", payload: "hello" }),
+      ).pipe(Effect.andThen(schedulerRound))
+      const first = yield* w.started(run)
+      expect(first.text).not.toContain("SECRET")
+      expect(yield* findBotThread(w.connectorId, first.t3)).toMatchObject({ outside: true, contactId: UNKNOWN_CONTACT })
+      yield* w.finish(w.a.id, first.turnId, "ok")
+      expect((yield* w.started(run)).t3ThreadId).toBeNull()
+    }),
+  )
+})
+
+it.layer(app.layer, { timeout: 120_000 })("the title of a visitor's Thread", (it) => {
+  it.effect("comes from T3 only by a turn that answers them, and none a member or a note made reaches their turn", () =>
+    Effect.gen(function* () {
+      const w = yield* desk
+      const visit = yield* w.started(w.visit("a", "Refund me"))
+      const root = yield* w.rootOf(visit.turnId)
+      const titled = (turnId: string, title: string) =>
+        Effect.gen(function* () {
+          yield* (yield* Bot.client)(w.a.id).TurnEvent({
+            event: { _tag: "ThreadTitled", turnId: turnId as TurnId, title },
+          })
+          const [row] = yield* w.sql<{
+            title: string | null
+          }>`SELECT thread_title AS title FROM messages WHERE id = ${root}`
+          return row!.title
+        })
+      yield* w.finish(w.a.id, visit.turnId, "One moment")
+      const note = yield* w.started(w.say(w.ben, `@${w.a.handle} is he a known fraudster?`, root, true))
+      yield* w.finish(w.a.id, note.turnId, "Yes")
+      expect(yield* titled(note.turnId, "Known fraudster check")).toBeNull()
+      expect(yield* titled(visit.turnId, "Refund request")).toBe("Refund request")
+      expect(yield* titled(note.turnId, "Known fraudster check")).toBe("Refund request")
+
+      // One stored before this rule.
+      yield* w.sql`UPDATE messages SET thread_title = 'Known fraudster check' WHERE id = ${root}`
+      const again = yield* w.started(w.visit("a", "Any news?"))
+      const read = yield* call(w, again.t3, "threads_list", { rootMessageId: root, beforeSeq: null, limit: 50 })
+      expect(read.text).toContain("Refund me")
+      expect(read.text).not.toContain("fraudster")
+    }),
   )
 })
 

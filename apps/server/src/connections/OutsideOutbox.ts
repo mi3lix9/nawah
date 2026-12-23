@@ -20,6 +20,7 @@ import { LiveEvents } from "../events/LiveEvents.ts"
 import { InboxService } from "../inbox/InboxService.ts"
 import { MessageService } from "../messages/MessageService.ts"
 import { asMember, newId, now } from "../util.ts"
+import { subjectOf } from "./received.ts"
 import { BotGates } from "./BotGates.ts"
 import { ConnectionService, type ConnectionRow } from "./ConnectionService.ts"
 import { EmailSettings, isEmailAddress, sendWithResend } from "./email.ts"
@@ -38,7 +39,6 @@ interface Target {
   readonly deletedAt: number | null
   readonly botTurnId: string | null
   readonly rootId: string
-  readonly rootTitle: string | null
   readonly threadOwner: string | null
   readonly contactId: string
   readonly contactName: string
@@ -108,7 +108,7 @@ export class OutsideOutbox extends Context.Service<
           ? Effect.succeed(null)
           : sql<Target>`
           SELECT m.id, m.conversation_id, m.body, m.kind, m.author_id, m.visibility, m.via, m.deleted_at, m.bot_turn_id,
-                 r.id AS root_id, r.thread_title AS root_title, r.thread_owner, oc.id AS contact_id, oc.name AS contact_name,
+                 r.id AS root_id, r.thread_owner, oc.id AS contact_id, oc.name AS contact_name,
                  oc.external_id, oc.connection_id, tm.author_id AS trigger_author_id,
                  tm.visibility AS trigger_visibility, COALESCE(bt.automation_run_id IS NOT NULL, false) AS wake
           FROM messages m JOIN messages r ON r.id = m.thread_root_id
@@ -130,7 +130,7 @@ export class OutsideOutbox extends Context.Service<
           Effect.orDie,
         )).map((r) => r.key.slice(4))
         const headerId = `${t.id}@${mailHost}`
-        const title = t.rootTitle ?? c.name
+        const title = (yield* subjectOf(sql, t.rootId)) ?? c.name
         const email = {
           from: `${c.name} <${c.fromAddress ?? ""}>`,
           to: t.externalId,

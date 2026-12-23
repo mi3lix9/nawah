@@ -42,7 +42,7 @@ import { Rpc } from "effect/rpc"
 import { SqlClient } from "effect/sql"
 import { BotGates, outsideTurnMode } from "../connections/BotGates.ts"
 import { OutsideOutbox } from "../connections/OutsideOutbox.ts"
-import { receivedBy } from "../connections/received.ts"
+import { contactOfTurn, receivedBy } from "../connections/received.ts"
 import { AutomationService } from "../automations/AutomationService.ts"
 import { buildFollowUpPrompt, buildWakePrompt } from "../automations/prompt.ts"
 import { SKIP_WORDS, skipReason } from "../automations/schedule.ts"
@@ -431,18 +431,6 @@ export const BotEntityLayer = Bot.toLayer(
         return approval
       })
 
-    /**
-     * The outside person a turn answers: whoever asked, or whose Thread a turn with a stranger's words is in. It reads
-     * only what they wrote or got (`receivedBy`). null: it answers members.
-     */
-    const contactOf = Effect.fnUntraced(function* (run: Run, ownerId: PersonId) {
-      if (isOutsideMember(run.askerId)) return run.askerId as string
-      if (!isThirdParty(run, ownerId)) return null
-      const [root] = yield* sql<{ authorId: string }>`
-        SELECT author_id FROM messages WHERE id = ${run.threadRootId ?? run.wake?.placeRoot ?? null}`
-      return root && isOutsideMember(root.authorId) ? root.authorId : null
-    })
-
     /** The prompt of a wake turn: "Woken by: …", the automation's prompt, scratch, notes and payload. */
     const wakePromptFor = Effect.fnUntraced(function* (run: Run) {
       const bot = yield* requireBot()
@@ -467,16 +455,18 @@ export const BotEntityLayer = Bot.toLayer(
       }>`
         SELECT au.prompt, au.scratch, au.t3_thread_id, au.t3_connector_id, b.notes
         FROM automations au JOIN bots b ON b.id = au.bot_id WHERE au.id = ${wake.automationId}`
-      const [r] = yield* sql<{ payload: string | null }>`SELECT payload FROM automation_runs WHERE id = ${wake.runId}`
-      const contact = yield* contactOf(run, bot.ownerId)
+      const [r] = yield* sql<{ payload: string | null; placeThreadRootId: string | null }>`
+        SELECT payload, place_thread_root_id FROM automation_runs WHERE id = ${wake.runId}`
+      const contact = yield* contactOfTurn(sql, run.turnId)
       // One T3 thread per automation with `thread: "continue"`, on the computer it lives on. One that answers outside
-      // people goes on in it only while it holds this person's Thread alone.
+      // people goes on in it only while all of it is about this person's Thread, by each run's own record.
       const [others] =
         contact === null
           ? []
           : yield* sql`
-              SELECT 1 FROM bot_turns WHERE bot_id = ${botId} AND t3_thread_id = ${a?.t3ThreadId ?? null}
-                AND thread_root_id IS DISTINCT FROM ${wake.placeRoot} LIMIT 1`
+              SELECT 1 FROM bot_turns t LEFT JOIN automation_runs ar ON ar.id = t.automation_run_id
+              WHERE t.bot_id = ${botId} AND t.t3_thread_id = ${a?.t3ThreadId ?? null}
+                AND (COALESCE(ar.place_thread_root_id, t.thread_root_id) = ${r?.placeThreadRootId ?? null}) IS NOT TRUE LIMIT 1`
       const reuse =
         !wake.fresh && !others && a?.t3ConnectorId === run.connectorId ? (a.t3ThreadId as T3ThreadId | null) : null
       return {
@@ -774,7 +764,7 @@ export const BotEntityLayer = Bot.toLayer(
       // A turn that answers an outside person never reads internal notes: they are the members' alone.
       const outsideTurn =
         isOutsideMember(run.askerId) || isOutsideMember(triggerRow?.authorId ?? "") || isThirdParty(run, bot.ownerId)
-      const contact = yield* contactOf(run, bot.ownerId)
+      const contact = yield* contactOfTurn(sql, run.turnId)
       /** Of a message `m`: this turn may read it. */
       const readable =
         contact === null ? sql`(NOT ${outsideTurn} OR m.visibility <> 'internal')` : receivedBy(sql, contact)
@@ -1826,7 +1816,14 @@ export const BotEntityLayer = Bot.toLayer(
             if (event._tag === "ThreadTitled") {
               const [turn] = yield* sql<{ threadRootId: string | null }>`
                 SELECT thread_root_id FROM bot_turns WHERE id = ${event.turnId} AND bot_id = ${botId} AND NOT in_flow`
-              if (turn?.threadRootId) yield* messages.setThreadTitleFromT3(turn.threadRootId as MessageId, event.title)
+              if (!turn?.threadRootId) return
+              // An outside person's Thread takes its name only from a turn that answers them: another one's may say what
+              // the members wrote about them.
+              const [root] = yield* sql<{ authorId: string }>`
+                SELECT author_id FROM messages WHERE id = ${turn.threadRootId}`
+              if (root && isOutsideMember(root.authorId) && (yield* contactOfTurn(sql, event.turnId)) !== root.authorId)
+                return
+              yield* messages.setThreadTitleFromT3(turn.threadRootId as MessageId, event.title)
               return
             }
             const run = current

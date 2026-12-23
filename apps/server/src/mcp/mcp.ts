@@ -13,7 +13,7 @@ import {
 } from "@nawah/contracts"
 import { Effect, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
-import { receivedBy } from "../connections/received.ts"
+import { contactOfTurn, receivedBy, subjectOf } from "../connections/received.ts"
 import { ConnectorService } from "../connectors/ConnectorService.ts"
 import { GroupPermissions } from "../permissions/GroupPermissions.ts"
 import { RATE_LIMIT } from "../messages/MessageService.ts"
@@ -104,8 +104,6 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     automationRunId: string | null
     triggerMessageAuthorId: string | null
     wakeKind: string | null
-    followsConnection: boolean
-    rootAuthorId: string | null
   }>`
     WITH known AS (
       SELECT t.bot_id, t.conversation_id, t.thread_root_id
@@ -116,14 +114,6 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
            t.trigger_message_id, COALESCE(t.asker_id, m.author_id) AS trigger_author_id, t.state,
            t.id AS turn_id, t.level, t.team_run_id, t.automation_run_id, m.author_id AS trigger_message_author_id,
            au.when_json ->> '_tag' AS wake_kind,
-           -- A follow-up of a connection's run (or of one whose automation is gone) has no run of its own.
-           t.automation_run_id IS NULL AND t.level <> 'owner' AND t.asker_id = b.owner_id AND EXISTS (
-             SELECT 1 FROM bot_turns o LEFT JOIN automation_runs oar ON oar.id = o.automation_run_id
-               LEFT JOIN automations oau ON oau.id = oar.automation_id
-             WHERE o.bot_id = t.bot_id AND o.conversation_id = t.conversation_id AND o.thread_root_id = t.thread_root_id
-               AND o.automation_run_id IS NOT NULL
-               AND COALESCE(oau.when_json ->> '_tag', 'connection') = 'connection') AS follows_connection,
-           (SELECT r.author_id FROM messages r WHERE r.id = t.thread_root_id) AS root_author_id,
            CASE WHEN t.level = 'owner' THEN NULL ELSE b.level_caps -> t.level -> 'tools' END AS tool_groups
     FROM known k
     JOIN bot_turns t ON t.bot_id = k.bot_id AND t.conversation_id = k.conversation_id
@@ -140,12 +130,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     Effect.orDie,
   )
   if (!row) return null
-  // Whose words a turn carries that stands for the owner below their level: in an outside person's Thread, theirs.
-  const contacts = [
-    row.triggerAuthorId,
-    row.level !== "owner" && row.triggerAuthorId === row.ownerId ? row.rootAuthorId : null,
-  ]
-  const contactId = contacts.find((id) => id !== null && isOutsideMember(id)) ?? null
+  const contactId = yield* contactOfTurn(sql, row.turnId)
   return {
     botId: row.botId as BotId,
     handle: row.handle,
@@ -167,11 +152,7 @@ export const findBotThread = Effect.fn("BotMcp.findBotThread")(function* (
     teamRunId: row.teamRunId as TeamRunId | null,
     automationRunId: row.automationRunId,
     contactId,
-    outside:
-      contactId !== null ||
-      isOutsideMember(row.triggerMessageAuthorId ?? "") ||
-      row.wakeKind === "connection" ||
-      row.followsConnection,
+    outside: contactId !== null || isOutsideMember(row.triggerMessageAuthorId ?? "") || row.wakeKind === "connection",
   } satisfies BotThread
 })
 
@@ -396,33 +377,39 @@ const threadRefusal = Effect.fn("BotMcp.threadRefusal")(function* (thread: BotTh
   return null
 })
 
-/** The messages of an outside person's Thread that they wrote or got; null when the turn isn't in one. */
+/** The messages of an outside person's Thread that they wrote or got, and what they called it; null when the turn isn't in one. */
 const receivedIn = Effect.fnUntraced(function* (thread: BotThread) {
   if (!thread.contactId) return null
   const sql = yield* SqlClient.SqlClient
   const rows = yield* sql<{ id: string }>`
     SELECT m.id FROM messages m WHERE (m.id = ${thread.threadRootId} OR m.thread_root_id = ${thread.threadRootId})
       AND ${receivedBy(sql, thread.contactId)}`.pipe(Effect.orDie)
-  return new Set<unknown>(rows.map((r) => r.id))
+  return {
+    ids: new Set<unknown>(rows.map((r) => r.id)),
+    title: thread.threadRootId === null ? null : yield* subjectOf(sql, thread.threadRootId),
+  }
 })
+type Received = Effect.Success<ReturnType<typeof receivedIn>>
 
 /**
  * Drops from what a tool answers (at any depth) the messages an outside turn never reads: internal notes, and, in an
- * outside person's Thread, all but the `received` ones, as a quote (`replyTo`) too.
+ * outside person's Thread, all but the `received` ones, as a quote (`replyTo`) too. Its title is the one they gave it.
  */
-const forOutside = (value: unknown, received: ReadonlySet<unknown> | null): unknown => {
+const forOutside = (value: unknown, received: Received): unknown => {
   const kept = (v: unknown) => {
     if (typeof v !== "object" || v === null || !("visibility" in v)) return true
-    return v.visibility !== "internal" && (received === null || ("id" in v && received.has(v.id)))
+    return v.visibility !== "internal" && (received === null || ("id" in v && received.ids.has(v.id)))
   }
   if (Array.isArray(value)) return value.filter(kept).map((v) => forOutside(v, received))
   if (typeof value === "object" && value !== null)
     return Object.fromEntries(
       Object.entries(value).map(([k, v]) => [
         k,
-        k === "replyTo" && received !== null && !received.has((v as { id?: unknown } | null)?.id)
-          ? null
-          : forOutside(v, received),
+        received !== null && k === "threadTitle"
+          ? received.title
+          : received !== null && k === "replyTo" && !received.ids.has((v as { id?: unknown } | null)?.id)
+            ? null
+            : forOutside(v, received),
       ]),
     )
   return value
