@@ -29,6 +29,7 @@ import {
   templateFolder,
   templateIdOfLink,
   templateKey,
+  templateLinkIn,
   templatePath,
   templateTakenDown,
   templateWarnings,
@@ -109,6 +110,9 @@ describe("Bot templates in the client", () => {
         const id = "tp_abc-_1" as TemplateId
         assert.strictEqual(templateIdOfLink(`https://nawah.example${templatePath(id)}?x=1`), id)
         for (const other of ["https://nawah.example/bots/b_1", "/bots/t/x", ""]) assert.isNull(templateIdOfLink(other))
+        const said = `look: https://nawah.example${templatePath(id)}, nice`
+        assert.strictEqual(templateLinkIn(said, ["https://nawah.example"]), id)
+        assert.isNull(templateLinkIn(said, ["https://other.example"]))
         assert.deepStrictEqual(
           ["example/bots", "https://github.com/a/b/tree/main/c", "hello", "https://gitlab.com/a/b"].map(isGithubLink),
           [true, true, false, false],

@@ -32,8 +32,6 @@ export const botHandleInput = (value: string) =>
 /** Handles are unique across people and Bots and share this shape. */
 export const isBotHandle = (handle: string) => /^[a-z0-9_]{3,30}$/.test(handle)
 
-export const botFormError = () => tClient("bot.formError")
-
 /** The sign-up form as typed. */
 export interface SignUpForm {
   readonly email: string

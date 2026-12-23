@@ -102,6 +102,14 @@ export const templatePath = (id: TemplateId): string => `/bots/t/${id}`
 export const templateIdOfLink = (link: string): TemplateId | null =>
   (/(?:^|\/)bots\/t\/(tp_[A-Za-z0-9_-]{1,61})(?:[/?#]|$)/.exec(link.trim())?.[1] as TemplateId | undefined) ?? null
 
+/** The template a message links to, if any; with `servers` (origins), only a link to one of them. */
+export const templateLinkIn = (body: string, servers: ReadonlyArray<string> | null = null): TemplateId | null => {
+  const hosts = servers?.map((s) => s.replace(/^https?:\/\//i, "").toLowerCase())
+  for (const m of body.matchAll(/https?:\/\/([^\s/]+)\/bots\/t\/(tp_[A-Za-z0-9_-]{1,61})(?![A-Za-z0-9_-])/gi))
+    if (!hosts || hosts.includes(m[1]!.toLowerCase())) return m[2] as TemplateId
+  return null
+}
+
 /** Shaped like something `resolveGithubTemplate` takes, to turn the button on as someone types. */
 export const isGithubLink = (link: string): boolean => parseGithubLink(link) !== null
 

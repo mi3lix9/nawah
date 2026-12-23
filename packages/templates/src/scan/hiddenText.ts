@@ -101,3 +101,28 @@ export const withoutHidden = (text: string): string => {
   }
   return out
 }
+
+/** A piece of text, or a character nobody would see, by its code ("U+202E"). */
+export type ShownPart = string | { readonly hidden: string }
+
+/**
+ * One line as a preview may show it. Where `hiddenText` finds something, every hidden character comes out by its code,
+ * so it can neither hide nor change the order of the rest. Other lines, such as Persian or joined emoji, stay whole.
+ */
+export const shownLine = (line: string): ReadonlyArray<ShownPart> => {
+  if (hiddenText(line) === null) return [line]
+  const parts: Array<ShownPart> = []
+  let text = ""
+  for (const char of line) {
+    const c = char.codePointAt(0)!
+    if (!isHidden(c)) {
+      text += char
+      continue
+    }
+    if (text !== "") parts.push(text)
+    text = ""
+    parts.push({ hidden: `U+${c.toString(16).toUpperCase().padStart(4, "0")}` })
+  }
+  if (text !== "") parts.push(text)
+  return parts
+}
