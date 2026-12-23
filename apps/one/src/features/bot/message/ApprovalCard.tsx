@@ -237,27 +237,32 @@ export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act:
       {approval && questions ? (
         <QuestionForm questions={questions} mine={mine} busy={busy} draft={draft} setDraft={setDraft} />
       ) : null}
+      {/* The scroller is a box of its own: One draws a text that scrolls itself only as far as it first showed. */}
       {approval && !questions ? (
-        <pre
-          dir={approval.reason === "gate" ? "auto" : "ltr"}
-          className={cn(
-            "max-h-40 overflow-auto rounded-lg border border-[var(--rule)] bg-[var(--bg)] px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap text-[var(--ink)] [overflow-wrap:anywhere]",
-            approval.reason === "gate" ? "font-sans" : "text-left font-mono",
-          )}
-        >
-          {approval.summary}
-        </pre>
+        <div className="max-h-40 overflow-auto rounded-lg border border-[var(--rule)] bg-[var(--bg)] px-3 py-2">
+          <pre
+            dir={approval.reason === "gate" ? "auto" : "ltr"}
+            className={cn(
+              "text-[13px] leading-relaxed whitespace-pre-wrap text-[var(--ink)] [overflow-wrap:anywhere]",
+              approval.reason === "gate" ? "font-sans" : "text-left font-mono",
+            )}
+          >
+            {approval.summary}
+          </pre>
+        </div>
       ) : null}
       {approval?.detail ? (
-        <p
-          dir="auto"
-          className={cn(
-            "max-h-40 overflow-auto text-xs whitespace-pre-wrap text-[var(--muted)] [overflow-wrap:anywhere]",
-            approval.reason !== "gate" && "font-mono",
-          )}
-        >
-          {approval.detail}
-        </p>
+        <div className="max-h-40 overflow-auto">
+          <p
+            dir="auto"
+            className={cn(
+              "text-xs whitespace-pre-wrap text-[var(--muted)] [overflow-wrap:anywhere]",
+              approval.reason !== "gate" && "font-mono",
+            )}
+          >
+            {approval.detail}
+          </p>
+        </div>
       ) : null}
       {why ? (
         <p className="text-[12.5px] text-[var(--muted)]">

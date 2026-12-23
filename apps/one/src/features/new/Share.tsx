@@ -382,13 +382,14 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
                 {since && anyChanged(since) ? t("share.since", { parts: partWords(since) }) : t("share.sinceNothing")}
               </p>
             </div>
-            <code
-              dir="ltr"
-              data-share-url=""
-              className="overflow-x-auto rounded-md bg-[var(--bg)] px-2.5 py-2 text-start font-mono text-xs whitespace-nowrap select-text"
-            >
-              {url}
-            </code>
+            <div dir="ltr" className="overflow-x-auto rounded-md bg-[var(--bg)] px-2.5 py-2">
+              <code
+                data-share-url=""
+                className="block w-max text-start font-mono text-xs whitespace-nowrap select-text"
+              >
+                {url}
+              </code>
+            </div>
             <div className="flex flex-wrap gap-2">
               <SmallButton onClick={() => void copy()}>{t("share.copy")}</SmallButton>
               <SmallButton onClick={() => go({ _tag: "chat" })}>{t("share.toChat")}</SmallButton>
