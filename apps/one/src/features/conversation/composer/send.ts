@@ -191,6 +191,7 @@ const post = (
             return post(session, { ...next, content: uploaded, files: [] }, draftKey, toast, true)
           }
         }
+        if (!getUi().pending[p.clientId]) return // its sender signed out
         setPending(p.clientId, () => ({ failed: true }))
         toast(moved ? t("stickers.moved") : e.message)
       },
@@ -199,6 +200,7 @@ const post = (
 
 /** The server confirmed a send. The message may already be here from the live stream. */
 const sent = (session: Session, clientId: string, message: Message, draftKey: string) => {
+  if (!getUi().pending[clientId]) return // its sender signed out
   session.update((s) =>
     applyLive(s, { _tag: "MessageUpserted", message }, { openConversationId: message.conversationId }),
   )

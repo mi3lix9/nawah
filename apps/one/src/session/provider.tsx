@@ -5,6 +5,7 @@ import type { EmailCodePurpose, PageMeta, Person, ServerInfo } from "@nawah/cont
 import { Cause, Effect, Exit, ManagedRuntime, Option } from "effect"
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { t } from "../i18n.ts"
+import { enterAccount, leaveAccount } from "./account.ts"
 import { backend, pickable, savedServer, saveServer } from "./backend.ts"
 import type { Server } from "./server.ts"
 import { knownInfo, rememberInfo, savedInfo } from "./serverInfo.ts"
@@ -111,8 +112,9 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         })
         .catch(() => {})
     }
-    const start = (rt: Runtime) => {
+    const start = (rt: Runtime, person: Person) => {
       if (current.current) return
+      enterAccount(person.id)
       const session = makeSession({
         accountId: "me",
         runtime: rt,
@@ -126,7 +128,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
     const enter = async (f: (c: NawahClientShape) => Effect.Effect<Person, AuthFailed>) => {
       const rt = await getRuntime()
       const person = await run(rt, f)
-      start(rt)
+      start(rt, person)
       return person
     }
     return {
@@ -143,6 +145,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
       signOut: async () => {
         const rt = await getRuntime()
         signedOut(null)
+        leaveAccount()
         await run(rt, (c) => c.signOut)
       },
       changeServer: async (next: Server) => {
@@ -154,6 +157,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
           current.current = null
           await run(await old, (c) => c.signOut.pipe(Effect.timeout("3 seconds"))).catch(() => {})
         }
+        leaveAccount()
         server = next
         runtime = null
         saveServer(next)
@@ -179,7 +183,7 @@ export const SessionProvider = ({ children }: { children: ReactNode }) => {
         .catch(() => null)
         .then((person) => {
           if (!live) return
-          if (person) return actions.start(rt)
+          if (person) return actions.start(rt, person)
           const out = () => live && setState((s) => (s.boot === "checking" ? { ...s, boot: "signed-out" } : s))
           // The first visit waits a moment for the rules, so a workspace never flashes the welcome story.
           if (savedInfo(server)) out()
