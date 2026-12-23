@@ -169,6 +169,10 @@ const ANSWERS: Record<
   deny: { variant: "ghost", words: () => t("approval.deny") },
 }
 
+/** A long command scrolls in its box on the web. The apps show all of it: One doesn't draw what a text scrolls to there,
+ *  and nobody should approve what they can't see. */
+const SCROLLS = process.env.ONE_PLATFORM === "web" && "max-h-40 overflow-auto"
+
 export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act: MessageActions }) => {
   const session = useSession()
   const [busy, setBusy] = useState(false)
@@ -242,7 +246,8 @@ export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act:
         <pre
           dir={approval.reason === "gate" ? "auto" : "ltr"}
           className={cn(
-            "max-h-40 overflow-auto rounded-lg border border-[var(--rule)] bg-[var(--bg)] px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap text-[var(--ink)] [overflow-wrap:anywhere]",
+            "rounded-lg border border-[var(--rule)] bg-[var(--bg)] px-3 py-2 text-[13px] leading-relaxed whitespace-pre-wrap text-[var(--ink)] [overflow-wrap:anywhere]",
+            SCROLLS,
             approval.reason === "gate" ? "font-sans" : "text-left font-mono",
           )}
         >
@@ -253,7 +258,8 @@ export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act:
         <p
           dir="auto"
           className={cn(
-            "max-h-40 overflow-auto text-xs whitespace-pre-wrap text-[var(--muted)] [overflow-wrap:anywhere]",
+            "text-xs whitespace-pre-wrap text-[var(--muted)] [overflow-wrap:anywhere]",
+            SCROLLS,
             approval.reason !== "gate" && "font-mono",
           )}
         >
@@ -266,7 +272,8 @@ export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act:
           {setting ? (
             <button
               type="button"
-              className="relative inline rounded-sm text-[var(--accent)] underline decoration-dashed underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:after:absolute max-md:after:-inset-4"
+              // A finger's size on a phone by its own box: One draws an `::after` with an inset over the whole card.
+              className="rounded-sm text-[var(--accent)] underline decoration-dashed underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] max-md:-mx-2 max-md:-my-3 max-md:inline-flex max-md:min-h-11 max-md:items-center max-md:px-2"
               onClick={() => openSheet({ _tag: "BotSettings", botId: m.authorId, ...setting })}
             >
               {t("bs.change")}

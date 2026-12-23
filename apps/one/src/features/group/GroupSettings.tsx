@@ -429,7 +429,7 @@ export const GroupSettings = ({ groupId, tab: initialTab }: { groupId: string; t
           <PhotoError reason={error} />
         </div>
       ) : null}
-      <div className="overflow-x-auto [scrollbar-width:none] bg-[var(--bg)] px-5 pb-3 max-md:sticky max-md:top-[61px] max-md:z-10">
+      <div className="shrink-0 overflow-x-auto [scrollbar-width:none] bg-[var(--bg)] px-5 pb-3 max-md:sticky max-md:top-[61px] max-md:z-10">
         <div
           role="tablist"
           aria-label={t("groupTabs")}

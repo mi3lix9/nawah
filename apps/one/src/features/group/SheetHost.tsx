@@ -254,7 +254,7 @@ const Header = ({ title, full, back }: { title: string; full: boolean; back: (()
           type="button"
           aria-label={t("common.close")}
           className={cn(
-            "inline-flex h-9 w-9 items-center justify-center rounded-md text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)] max-md:order-first",
+            "inline-flex h-9 w-9 items-center justify-center rounded-md text-[var(--ink-2)] transition hover:bg-[var(--hover)] hover:text-[var(--ink)] max-md:order-first max-md:h-11 max-md:w-11",
             back && "max-md:hidden",
           )}
           onClick={close}
@@ -262,7 +262,12 @@ const Header = ({ title, full, back }: { title: string; full: boolean; back: (()
           {phone ? <Icon name="back" size={22} /> : <Icon name="close" size={20} />}
         </button>
       ) : (
-        <IconButton label={t("common.close")} icon="close" onClick={close} />
+        <IconButton
+          label={t("common.close")}
+          icon="close"
+          className="max-md:-me-2 max-md:h-11 max-md:w-11"
+          onClick={close}
+        />
       )}
     </header>
   )
@@ -316,9 +321,10 @@ export const SheetHost = () => {
       <TemplateUpdateSheet botId={s.botId} />
     ) : null
   const oneGroup = bot !== null && store.bots.find((b) => b.bot.id === bot.botId)?.bot.kind === "group"
+  // On a wide screen Esc and a click outside close it; Android's Back is one page there too.
   const cancel = () =>
     openSheet(
-      !phone
+      !phone && process.env.ONE_PLATFORM !== "android"
         ? null
         : bot
           ? backInBotSettings(bot, phone, oneGroup)

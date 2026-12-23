@@ -1,6 +1,15 @@
 import { assert, describe, it } from "@effect/vitest"
 import type { TemplateFinding } from "@nawah/contracts"
-import { changedLines, findingPlace, lineDiff, shownLine, textDirection, zipFolder } from "./templateText.ts"
+import {
+  changedLines,
+  findingPlace,
+  firstPieces,
+  lineDiff,
+  linePieces,
+  shownLine,
+  textDirection,
+  zipFolder,
+} from "./templateText.ts"
 
 const finding = (over: Partial<TemplateFinding>): TemplateFinding => ({
   level: "warning",
@@ -29,6 +38,30 @@ describe("a template's text", () => {
     ])
     for (const plain of ["می\u200Cخواهم", "👩\u200D💻 مرحبًا", "", "a\tb"])
       assert.deepStrictEqual(shownLine(plain), [plain])
+  })
+
+  it("cuts a huge line into pieces, never inside a character", () => {
+    assert.deepStrictEqual(linePieces("run it"), ["run it"])
+    const long = `a${"😀".repeat(500)}`
+    const pieces = linePieces(long)
+    assert.strictEqual(pieces.join(""), long)
+    assert.isTrue(pieces.every((p) => typeof p === "string" && p.length <= 101 && !/^[\udc00-\udfff]/.test(p)))
+    assert.lengthOf(linePieces("x".repeat(255 * 1024)), 2612)
+  })
+
+  it("draws an ordinary text whole, and less of each line where they are huge", () => {
+    assert.strictEqual(firstPieces(Array.from({ length: 400 }, () => "x".repeat(200))), 100)
+    assert.strictEqual(firstPieces(["x".repeat(255 * 1024)]), 100)
+    for (const lines of [
+      Array.from({ length: 25 }, () => "x".repeat(10_000)),
+      Array.from({ length: 400 }, () => "\u200Ba".repeat(300)),
+    ]) {
+      const room = firstPieces(lines)
+      assert.isAtMost(
+        lines.reduce((sum, l) => sum + Math.min(linePieces(l).length, room), 0),
+        1000,
+      )
+    }
   })
 
   it("reads a file in the direction most of it has", () => {

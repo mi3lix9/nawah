@@ -1,22 +1,32 @@
 // A stranger's text, shown as text: no Markdown, no links, no HTML, nothing loaded. What hides in it shows by its code.
-import { changedLines, lineDiff, shownLine, textDirection } from "@nawah/client"
+import { changedLines, firstPieces, lineDiff, linePieces, type ShownPart, textDirection } from "@nawah/client"
 import { formatNumber } from "@nawah/ui/i18n"
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
 import { t } from "../../i18n.ts"
 import { cn, Icon } from "../../ui/index.ts"
 import { focusRing, SmallButton } from "../bot/settings/parts.tsx"
 
-/** Pieces of one line drawn at once: a line can have a hundred thousand hidden characters between its letters. */
+/** Pieces of one line drawn at first, and more with each press: a line can be 256 KB long. */
 const PIECES = 100
 
-/** One line of a template: a name, a description, or a line of a file. */
-export const Shown = ({ text }: { text: string }): ReactNode => {
-  const parts = useMemo(() => shownLine(text), [text])
-  const [pieces, setPieces] = useState(PIECES)
+/** One line of a template: a name, a description, or a line of a file. `first`: pieces drawn before a press. */
+export const Shown = ({ text, first = PIECES }: { text: string; first?: number }): ReactNode => {
+  const parts = useMemo(() => linePieces(text), [text])
+  const [pieces, setPieces] = useState(first)
   const left = parts.length - pieces
+  const drawn = useMemo(() => {
+    const out: Array<ShownPart> = []
+    // Text beside text is one run again, or Arabic letters wouldn't join between two pieces.
+    for (const part of parts.slice(0, pieces)) {
+      const last = out.at(-1)
+      if (typeof part === "string" && typeof last === "string") out[out.length - 1] = last + part
+      else out.push(part)
+    }
+    return out
+  }, [parts, pieces])
   return (
     <>
-      {parts.slice(0, pieces).map((part, i) =>
+      {drawn.map((part, i) =>
         typeof part === "string" ? (
           part
         ) : (
@@ -39,7 +49,7 @@ export const Shown = ({ text }: { text: string }): ReactNode => {
             "mx-1 inline-flex min-h-7 items-center rounded-md bg-[var(--surface-2)] px-2 text-[12px] font-medium text-[var(--accent)] max-md:min-h-11",
             focusRing,
           )}
-          onClick={() => setPieces((n) => n + 5 * PIECES)}
+          onClick={() => setPieces((n) => n + PIECES)}
         >
           {t("gal.lineMore", { count: left, n: formatNumber(left) })}
         </button>
@@ -70,6 +80,7 @@ export const TextFile = ({ label, text, line = null }: { label: string; text: st
     void marked.current?.scrollIntoView?.({ block: "center" })
   }, [])
   const left = lines.length - shown
+  const first = useMemo(() => firstPieces(lines.slice(0, shown)), [lines, shown])
   return (
     <div role="group" aria-label={label} data-text-file="" className={box}>
       <div dir={dir} className="py-2 text-[13px] leading-relaxed select-text">
@@ -87,7 +98,7 @@ export const TextFile = ({ label, text, line = null }: { label: string; text: st
               {i + 1}
             </span>
             <span dir="auto" className={lineClass(dir)}>
-              {words === "" ? "\u00a0" : <Shown text={words} />}
+              {words === "" ? "\u00a0" : <Shown text={words} first={first} />}
             </span>
           </div>
         ))}
@@ -109,6 +120,7 @@ export const TextChange = ({ label, from, to }: { label: string; from: string; t
   const dir = textDirection(to || from)
   const lines = useMemo(() => changedLines(lineDiff(from.trimEnd(), to.trimEnd())), [from, to])
   const [shown, setShown] = useState(STEP)
+  const first = useMemo(() => firstPieces(lines.slice(0, shown).map((line) => line?.text ?? "")), [lines, shown])
   return (
     <div role="group" aria-label={label} className={box}>
       <div dir={dir} className="py-2 text-[13px] leading-relaxed select-text">
@@ -134,7 +146,7 @@ export const TextChange = ({ label, from, to }: { label: string; from: string; t
                 {line.kind === "added" ? "+" : line.kind === "removed" ? "−" : ""}
               </span>
               <span dir="auto" className={lineClass(dir)}>
-                {line.text === "" ? "\u00a0" : <Shown text={line.text} />}
+                {line.text === "" ? "\u00a0" : <Shown text={line.text} first={first} />}
               </span>
             </div>
           ),

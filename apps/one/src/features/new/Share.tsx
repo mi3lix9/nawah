@@ -385,7 +385,11 @@ const Share = ({ s, bot }: { s: ShareSheet; bot: Bot }) => {
             <code
               dir="ltr"
               data-share-url=""
-              className="overflow-x-auto rounded-md bg-[var(--bg)] px-2.5 py-2 text-start font-mono text-xs whitespace-nowrap select-text"
+              className={cn(
+                "rounded-md bg-[var(--bg)] px-2.5 py-2 text-start font-mono text-xs select-text",
+                // The apps don't draw what a text scrolls to.
+                process.env.ONE_PLATFORM === "web" ? "overflow-x-auto whitespace-nowrap" : "break-all",
+              )}
             >
               {url}
             </code>

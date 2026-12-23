@@ -12,6 +12,36 @@ export const textDirection = (text: string): "ltr" | "rtl" => {
   return count(/[\u0590-\u08ff\ufb1d-\ufefc]/g) > count(/[A-Za-z\u00c0-\u024f]/g) ? "rtl" : "ltr"
 }
 
+/** Letters in one piece of a line. */
+const PIECE = 100
+
+/** A line in pieces of about one cost to draw: something hidden, or up to a hundred letters. */
+export const linePieces = (line: string): ReadonlyArray<ShownPart> =>
+  shownLine(line).flatMap((part) => {
+    if (typeof part !== "string" || part.length <= PIECE) return [part]
+    const pieces: Array<string> = []
+    for (let at = 0; at < part.length;) {
+      let end = at + PIECE
+      // Not between the two halves of one character.
+      if (/[\ud800-\udbff]/.test(part[end - 1] ?? "")) end++
+      pieces.push(part.slice(at, end))
+      at = end
+    }
+    return pieces
+  })
+
+/** Pieces drawn at once: of one line, and of all the lines on screen. More freezes a phone. */
+const LINE_PIECES = 100
+const PAGE_PIECES = 1000
+
+/** How many pieces of each of these lines to draw at first: all of them in an ordinary text, fewer where lines are huge. */
+export const firstPieces = (lines: ReadonlyArray<string>): number => {
+  const counts = lines.map((line) => linePieces(line).length)
+  let room = LINE_PIECES
+  while (room > 1 && counts.reduce((sum, n) => sum + Math.min(n, room), 0) > PAGE_PIECES) room = Math.floor(room / 2)
+  return room
+}
+
 /** A page of the preview, and the file and line in it to go to. */
 export interface TemplatePlace {
   readonly part: "recipe" | "skill" | "automations" | "license"
