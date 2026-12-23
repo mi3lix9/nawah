@@ -120,7 +120,7 @@ describe("agentTemplates", () => {
   it("a Bot for one Group posts in its room where a template says its own chat", () => {
     const room = { _tag: "conversation", conversationId: "c_general" } as never
     const plan = planTemplate(
-      findTemplate("briefing")!,
+      findTemplate("morning")!,
       choices({ assistant: "b_atlas" }),
       undefined,
       () => true,
