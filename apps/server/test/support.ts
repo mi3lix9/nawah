@@ -75,8 +75,9 @@ export const testAppOn = (
     ...(extra.inbound ? { inbound: extra.inbound } : {}),
     ...(extra.templates ? { templates: extra.templates } : {}),
     ...(extra.owner ? { owner: extra.owner } : {}),
-    // Tests move the TestClock by minutes; the cluster must not think its shard locks expired meanwhile.
-    shardingConfig: { shardLockRefreshInterval: "1 hour", shardLockExpiration: "7 days" },
+    // No clock jump may reach a shard lock refresh: its SQL takes real time but its deadline is on the TestClock, so a
+    // jump past both drops every shard, and the frozen clock never gets to the retry (every entity call hangs).
+    shardingConfig: { shardLockRefreshInterval: "365 days", shardLockExpiration: "3650 days" },
   })
 
 /** `testAppOn` a fresh database. */
