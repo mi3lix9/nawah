@@ -19,20 +19,21 @@ A use case is never its own screen. It's a mix of six blocks, and templates bund
 
 ### Bot settings
 
-One pop-up of a fixed size (760×680, less on a small window): a side list beside the open section. On a phone the list is the first screen and each section is a page; Back (Android's too) goes one page back, then closes. `Sheet` `BotSettings { tab, task }` opens any section or task directly.
+One pop-up of a fixed size (760×680, less on a small window): a side list beside the open section. On a phone the list is the first screen and each section is a page; Back (Android's too) goes one page back, then closes. `Sheet` `BotSettings { tab, task, move, groupId, memory }` opens any section, task or Group directly. What a Bot's kind has no room for (`specs/bot-model/SPEC.md` §2) isn't shown, and the page says why in a line.
 
 | Group | Section | Holds |
 |---|---|---|
-| Bot | General | photo, name, Threads / One chat, Guest mode (Off, or On and who may call it), working or paused, when it replies in Groups, model, the computer it runs on, Delete (asks first) |
+| Bot | General | "Who is this Bot for?" (the kind; another one lists what it takes away and asks once), the computer and project it runs on with Move, "Share as template", photo, name, Threads / One chat, Guest mode (Off, or On and who may call it), working or paused, when it replies in Groups, model, Delete (asks first) |
 | Bot | Instructions | `soul` ("Its personality"), `instructions` ("What it should do"), the recipe version |
-| Bot | Memory | the Bot's notes as items, or as one text |
+| Bot | Memory | the Bot's notes as items, or as one text; for a Bot of one Group, its notes there |
 | Work | Automatic tasks | the automations, "New task" with its starting points, the editor, `initiative` |
 | Work | Working with Bots | `askAccess`, `role`, the roster, `teamLimits` |
 | Work | Activity | running, upcoming, and past runs and people's turns in one list; team runs |
 | Control | People | open requests, `useAccess`, grants, `chatAccess`, what each level may do |
-| Control | Permissions | `runtimeMode`, gates, always-allowed rules |
+| Control | Permissions | "When I ask" (`runtimeMode`, only modes that can run), "When others ask" (`levelCaps.user` and each Group that differs), gates at the level that holds in this mode, always-allowed rules |
+| Control | In each Group | one line for each Group, "Same as Bot" or what is custom; then one Group: both modes, who may use it, when it replies, extra instructions, its memory there. Not for "Just me"; a Bot of one Group opens its Group at once |
 
-- **Saving**: every change saves at once and the header says "Saving…", "Saved" or "Not saved". A text field saves when it is left, or when its section or the pop-up closes; what couldn't be saved stays typed. One Bot's saves go one after the other, each on the Bot the server last answered with (`packages/client/src/botSaver.ts`), since `bots.update` always carries the name, reply rule, permissions and model. Only a task's editor has buttons.
+- **Saving**: every change saves at once and the header says "Saving…", "Saved" or "Not saved". A text field saves when it is left, or when its section or the pop-up closes; what couldn't be saved stays typed. One Bot's saves go one after the other, each on the Bot the server last answered with (`packages/client/src/botSaver.ts`), since each answer is the whole Bot and an older server takes only whole ones. Only a task's editor has buttons.
 - **Memory** stays one Markdown string (`agents.notes`). `packages/client/src/botMemory.ts` reads simple lines and list items out of it and changes one in place; everything else stays byte for byte. A save reads the newest notes first and makes only its own change to them; when the item is gone, or the text was edited as a whole meanwhile, the app says so and keeps what was typed.
 - **Initiative** is two switches: "Runs automatic tasks" (`off` when off) and "Adds its own follow-ups" (`full`, else `schedules`). A check-in ("Watch something") needs `full` like the Bot's own follow-ups: starting one offers to turn it on, and a task the level would skip says so in the list (`taskBlock`, the client's copy of the server's `skipReason`).
 

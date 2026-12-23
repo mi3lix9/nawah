@@ -21,7 +21,7 @@ The migrator runs only numbers above the last one it ran, so numbers follow `mai
 - A field an older client requires keeps being sent after its feature is gone (`BotActivityItem.ranOn` is always `"owner"`, `Bot.t3ProjectId` is never null on the wire, `RunnerStatusChanged` stays decodable but is never sent).
 - A new connector command or StartTurn key is sent only to a connector with the matching capability.
 
-**UI.** The Bot settings redesign (`feat/rebuild-bot-settings`, approved by the owner) owns the settings frame, its sections, its wording and its save behaviour. This spec's UI is added to those sections, never beside them. Until that branch merges, no part changes `apps/one/src/features/bot/**`, `features/agents/**`, `features/new/BotFields.tsx`, `features/group/SheetHost.tsx` or the `ui/` kit. Every string is added in English and Arabic.
+**UI.** The Bot settings redesign (#99, approved by the owner) owns the settings frame, its sections, its wording and its save behaviour (`specs/bot-platform/SPEC.md` §1). This spec's UI is added to those sections, never beside them. Every string is added in English and Arabic.
 
 ## 1 · Computer and permissions
 
@@ -55,6 +55,7 @@ The migrator runs only numbers above the last one it ran, so numbers follow `mai
 - **Always allow.** `ApprovalRule.match`: `exact` (default) or `prefix`. The decision `always-allow-similar` stores a prefix rule: the program, and its subcommand or script (`git status`, `bun run test`). It is offered only for a single simple command of a listed program, with listed options. Anything not listed gets no rule and no match: other options, shell control or expansion, paths to scripts, installs, and commands on Windows. Matching compares parsed words, not text.
   - Prefix rules answer only the owner's own turns. Exact rules answer everyone's, except outside people's turns and turns held down by a Group's or the server's limit.
   - Rules were given for one computer: moving the Bot to another one deletes them.
+- **In the app.** The client counts everything in with the server's own `turnMode` (`modesHere`), and a setting that doesn't hold says what runs instead. Raising what members may do asks once, also when another change lets it go (`raisesMembers`), and a warning with the way back stays for as long as members don't have to ask. "Always" is offered only where a rule would answer (`approvalChoices`): not for outside people, a limit, or what the Bot asked by itself.
 - **Why it asked.** `Approval.reason` (default `null`): `mode`, `member-mode`, `group-limit`, `server-limit`, `outside`, `gate`, `question` or `provider` (the provider asked although the mode is Full access). The card says it in one line and links the owner to the setting. It names the computer.
 
 ## 2 · Kinds and places
