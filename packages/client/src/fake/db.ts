@@ -1,6 +1,10 @@
 // In-memory Nawah server for `?fake=1`. Plain mutable state plus timers that
 // simulate other people and the Atlas Bot. Never shipped unless the flag is set.
 import {
+  type MessageSticker,
+  type Sticker,
+  type StickerSpan,
+  keepStickers,
   BOT_AGENT_DEFAULTS,
   MESSAGE_AGENT_DEFAULTS,
   bitOf,
@@ -109,6 +113,8 @@ export const fakeLinkPreview = (url: string): LinkPreview => {
 }
 import { FakeChannels } from "./channels.ts"
 import { FakeFolders } from "./folders.ts"
+import { spansOf } from "../stickers.ts"
+import { FakeStickers } from "./stickers.ts"
 import { FakeStatusRules } from "./statusRules.ts"
 import { FakeAgents } from "./agents.ts"
 import { FakeBotKinds } from "./botKinds.ts"
@@ -261,6 +267,8 @@ export class FakeDb {
   readonly templates: FakeTemplates = new FakeTemplates(this)
   /** My status rules and places; they set my own status (fake/statusRules.ts). */
   readonly statusRules: FakeStatusRules = new FakeStatusRules(this)
+  /** Sticker packs, and what is in my Stickers tab. */
+  readonly stickers: FakeStickers = new FakeStickers(this)
   /** Channels, their Group links and my Feed prefs. */
   readonly channels: FakeChannels = new FakeChannels(this)
   /** Stories: rings, viewers, settings (fake/stories.ts). */
@@ -573,6 +581,7 @@ export class FakeDb {
     content?: Content | null
     deciderId?: string | null
     story?: StoryRef | null
+    stickers?: ReadonlyArray<MessageSticker>
   }): Message {
     const list = this.messages.get(input.conversationId) ?? []
     this.messages.set(input.conversationId, list)
@@ -596,6 +605,7 @@ export class FakeDb {
       forwardedFromName: null,
       deciderId: id(input.deciderId ?? null),
       mentions,
+      stickers: input.stickers ?? [],
       reactions: [],
       replyCount: 0,
       lastReplyAt: null,
@@ -830,6 +840,7 @@ export class FakeDb {
     linkPreview?: LinkChoice | undefined
     /** In a Room with a Connection: "internal" is a note for members, never sent out. */
     visibility?: "all" | "internal" | undefined
+    stickers?: ReadonlyArray<StickerSpan> | undefined
   }): Message {
     const first = this.sentByClientId.get(input.clientId)
     if (first) return this.read(first)
@@ -850,6 +861,7 @@ export class FakeDb {
       this.checkPostTags(room, post.tagIds)
     } else if (post) throw new FakeError("Invalid", "Only a new Post in a forum room has a title")
     const content = input.content ? this.resolve(input.content) : null
+    const stickers = this.stickers.resolve(input.body, input.stickers)
     const links = findLinks(input.body)
     if (input.linkPreview && !links.includes(input.linkPreview.url))
       throw new FakeError("Invalid", "The previewed link must be in the message")
@@ -872,6 +884,7 @@ export class FakeDb {
     const message = this.insertMessage({
       ...input,
       content,
+      stickers,
       authorId: this.meId,
       alsoSentToRoom: input.threadRootId !== null && input.alsoSentToRoom,
     })
@@ -943,6 +956,7 @@ export class FakeDb {
         threadRootId: null,
         // A poll or to-do list is copied fresh: the copy has its own id, so no votes or marks come along.
         content: m.content ?? null,
+        stickers: m.stickers,
       })
       // replace() pushes the labelled copy live; a copy mentions no one (the server's rule). An original author
       // whose "Forwards" privacy shuts me out is named, but not linked to.
@@ -1694,12 +1708,20 @@ export class FakeDb {
     return this.replace({ ...m, linkPreview: null })
   }
 
-  edit(messageId: string, body: string) {
+  edit(messageId: string, body: string, spans?: ReadonlyArray<StickerSpan>) {
     const { m } = this.owned(messageId)
     if (m.authorId !== this.meId) throw new FakeError("Forbidden", "Only the author can edit a message")
     if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
     if (body === "" && !m.content) throw new FakeError("Invalid", "A message can't be empty")
-    const edited = this.replace({ ...m, body, editedAt: this.now() })
+    const edited = this.replace({
+      ...m,
+      body,
+      stickers: this.stickers.resolve(
+        body,
+        spans ?? keepStickers({ body: m.body, stickers: spansOf(m.stickers) }, body),
+      ),
+      editedAt: this.now(),
+    })
     this.republishReplies(m.id)
     return edited
   }
@@ -1926,15 +1948,20 @@ export class FakeDb {
     }
   }
 
-  reactTo(messageId: string, emoji: string, on: boolean) {
+  reactTo(messageId: string, emoji: string, on: boolean, stickerId: string | null = null) {
     const { m } = this.owned(messageId)
     if (m.deletedAt !== null) throw new FakeError("Invalid", "This message was deleted")
-    const others = m.reactions.filter((r) => r.emoji !== emoji)
-    const current = m.reactions.find((r) => r.emoji === emoji)?.memberIds ?? []
+    // A sticker is one kind of its own, whatever its emoji.
+    const same = (r: Message["reactions"][number]) =>
+      stickerId === null ? r.sticker === null && r.emoji === emoji : r.sticker?.id === stickerId
+    const others = m.reactions.filter((r) => !same(r))
+    const current = m.reactions.find(same)?.memberIds ?? []
     const ids = on
       ? [...new Set([...current, id<Message["authorId"]>(this.meId)])]
       : current.filter((x) => x !== this.meId)
-    const reactions = ids.length ? [...others, { emoji, memberIds: ids }] : others
+    const reactions = ids.length
+      ? [...others, { emoji, memberIds: ids, sticker: stickerId === null ? null : this.stickers.sticker(stickerId) }]
+      : others
     return this.replace({ ...m, reactions })
   }
 
@@ -2852,7 +2879,12 @@ export class FakeDb {
       author: string,
       body: string,
       ago: number,
-      extra: { threadRootId?: string; kind?: MessageKind; ref?: string } = {},
+      extra: {
+        threadRootId?: string
+        kind?: MessageKind
+        ref?: string
+        stickers?: ReadonlyArray<MessageSticker>
+      } = {},
     ) => this.insertMessage({ conversationId: c, authorId: author, body, createdAt: at(ago), ...extra })
     const readAll = (c: string, who: string) =>
       this.participants.get(c)!.set(who, this.messages.get(c)?.at(-1)?.seq ?? 0)
@@ -3172,6 +3204,32 @@ export class FakeDb {
     this.participants.get(chatH.id)!.set(ali, 0).set(hussein, 0)
     say(chatH.id, hussein, "Did you see the new approval card?", DAY + HOUR)
     say(chatH.id, ali, "Yes, it reads well.", DAY)
+    // Stickers: one sent big, two inside text with a sticker reaction, one with a sound, a private pack's, a pack link.
+    const art = this.stickers.seed({ hussein, omar, zahraa, team: team.id })
+    const big = (author: string, sticker: Sticker, ago: number) =>
+      say(chatH.id, author, sticker.tags[0]!, ago, {
+        stickers: [{ sticker, start: 0, end: sticker.tags[0]!.length }],
+      })
+    const [square, laughing, ball] = art.shapes.stickers
+    big(hussein, art.jellies.stickers[1]!, 5 * HOUR)
+    const shipped = `Shipped ${square!.tags[0]} and it only took a week ${ball!.tags[0]}`
+    Object.assign(
+      say(chatH.id, hussein, shipped, 4.9 * HOUR, {
+        stickers: [square!, ball!].map((sticker) => {
+          const start = shipped.indexOf(sticker.tags[0]!)
+          return { sticker, start, end: start + sticker.tags[0]!.length }
+        }),
+      }),
+      {
+        reactions: [
+          { emoji: square!.tags[0]!, memberIds: [id(ali)], sticker: square! },
+          { emoji: "🔥", memberIds: [id(ali)], sticker: null },
+        ],
+      },
+    )
+    big(ali, laughing!, 4.8 * HOUR)
+    big(hussein, art.own.stickers[0]!, 4.7 * HOUR)
+    say(chatH.id, hussein, `My plants too: https://nawah.dev/stickers/${art.plants.id}`, 4.6 * HOUR)
     const st = this.storyBook.seed({ ali, hussein, hassan, zahraa, mama, omar, team: team.id })
     this.insertMessage({
       conversationId: chatH.id,

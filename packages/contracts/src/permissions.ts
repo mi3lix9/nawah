@@ -36,6 +36,8 @@ export const PERMISSIONS = [
   "ManageBots", // 19
   /** Pin and unpin messages for everyone in a room (Discord's Pin Messages). Not in `@everyone` by default. */
   "PinMessages", // 20
+  /** Make and edit the Group's sticker packs. Not in `@everyone` by default. */
+  "ManageStickers", // 21
 ] as const
 
 export const Permission = Schema.Literals(PERMISSIONS)

@@ -50,6 +50,7 @@ const msg = (over: Partial<Message> & Pick<Message, "conversationId" | "authorId
   deciderId: null,
   story: null,
   mentions: [],
+  stickers: [],
   reactions: [],
   replyCount: 0,
   lastReplyAt: null,
@@ -571,7 +572,7 @@ describe("applyLive", () => {
         conversationId: design,
         authorId: hassan,
         seq: 4,
-        reactions: [{ emoji: "👍", memberIds: [] }],
+        reactions: [{ emoji: "👍", memberIds: [], sticker: null }],
       })
       store = applyLive(store, { _tag: "MessageUpserted", message: reacted }, none)
       assert.strictEqual(teamRow(store).unreadRooms, 0)

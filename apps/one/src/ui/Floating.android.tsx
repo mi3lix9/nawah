@@ -69,7 +69,7 @@ const GUTTER = 8
 
 /**
  * A card next to `at`: below it when it sits in the upper half of the screen, above otherwise; its edge lines up with
- * the anchor's nearer side, kept inside the window (measured once, hidden until then). A tap outside or Back closes it.
+ * the anchor's nearer side, kept inside the window (measured as it opens, hidden until then, and again when `content` changes). A tap outside or Back closes it.
  * `dim` darkens the screen (a long-press menu).
  */
 export function Floating({
@@ -77,6 +77,7 @@ export function Floating({
   onClose,
   dim,
   lifted,
+  content = "",
   className,
   children,
 }: {
@@ -85,6 +86,8 @@ export function Floating({
   dim?: boolean
   /** Drawn sharp at `at`'s box over the scrim: the pressed message, lifted (Telegram). It takes no taps. */
   lifted?: ReactNode
+  /** Names what the card holds: another name is another size (a menu that turns into the emoji panel). */
+  content?: string
   className?: string
   children: ReactNode
 }) {
@@ -94,7 +97,7 @@ export function Floating({
   const ref = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState<Anchor | null>(null)
   useBack(onClose)
-  useLayoutEffect(() => setSize(anchorOf(ref.current)), [])
+  useLayoutEffect(() => setSize(anchorOf(ref.current)), [content])
   const below = at.y + at.h / 2 < win.height * 0.5
   const right = at.x + at.w / 2 > win.width / 2
   const clamp = (v: number, max: number) => Math.max(GUTTER, Math.min(v, max - GUTTER))

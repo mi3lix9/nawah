@@ -6,7 +6,8 @@ import { useEffect, useRef } from "react"
 type DotLottie = import("@lottiefiles/dotlottie-web").DotLottie
 
 let player: Promise<typeof import("@lottiefiles/dotlottie-web").DotLottie> | undefined
-const loadPlayer = () =>
+/** The player's class, its code and WASM loaded once; Lottie stickers use it too. */
+export const loadPlayer = () =>
   (player ??= import("@lottiefiles/dotlottie-web").then(({ DotLottie }) => {
     DotLottie.setWasmUrl(wasmUrl)
     return DotLottie

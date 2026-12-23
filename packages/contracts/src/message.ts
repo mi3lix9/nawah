@@ -6,6 +6,7 @@ import { MAX_POST_TAGS } from "./group.ts"
 import { ChannelId, ConversationId, MemberId, MessageId, Millis, TurnId } from "./ids.ts"
 import { PageImage } from "./pageImages.ts"
 import { MessageStoryField } from "./story.ts"
+import { MessageStickersField, ReactionStickerField } from "./sticker.ts"
 
 export const MAX_BODY = 8000
 
@@ -27,6 +28,8 @@ export type Mention = typeof Mention.Type
 export const Reaction = Schema.Struct({
   emoji: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(16)),
   memberIds: Schema.Array(MemberId),
+  /** A sticker reaction; `emoji` is then its fallback (what older clients show). Null for an emoji, and from older servers. */
+  sticker: ReactionStickerField,
 })
 export type Reaction = typeof Reaction.Type
 
@@ -87,6 +90,8 @@ export const Message = Schema.Struct({
   /** A reply or reaction to a story, quoted above the body. Null otherwise, and from older servers. */
   story: MessageStoryField,
   mentions: Schema.Array(Mention),
+  /** Stickers inside the body, each over its fallback emoji. Exactly one covering the whole body: shown big. Empty from older servers. */
+  stickers: MessageStickersField,
   reactions: Schema.Array(Reaction),
   /** For a thread root: replies and the last reply time. */
   replyCount: Schema.Number,

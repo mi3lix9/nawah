@@ -10,6 +10,7 @@ import type {
   NewPost,
   Person,
   PersonId,
+  StickerSpan,
 } from "@nawah/contracts"
 import { Duration, Effect, Layer, Redacted, Stream } from "effect"
 import { SqlClient } from "effect/sql"
@@ -117,6 +118,7 @@ export const send = (
     post?: NewPost | null
     topicId?: string | null
     linkPreview?: LinkChoice
+    stickers?: ReadonlyArray<StickerSpan>
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -133,6 +135,7 @@ export const send = (
       post: opts.post ?? null,
       topicId: opts.topicId ?? null,
       ...(opts.linkPreview !== undefined ? { linkPreview: opts.linkPreview } : {}),
+      ...(opts.stickers !== undefined ? { stickers: opts.stickers } : {}),
     })) as Message
   })
 

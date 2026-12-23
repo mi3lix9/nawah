@@ -28,6 +28,7 @@ import { PeopleService } from "../people/PeopleService.ts"
 import { ProfileService } from "../people/ProfileService.ts"
 import { Presence } from "../presence/Presence.ts"
 import { StatusRulesService } from "../status-rules/StatusRulesService.ts"
+import { StickerService } from "../stickers/StickerService.ts"
 import { StoryService } from "../stories/StoryService.ts"
 import { makeSettleBots } from "../bots/settle.ts"
 import { botHandlers } from "./botHandlers.ts"
@@ -45,6 +46,7 @@ export const handlers = Effect.gen(function* () {
   const privacySettings = yield* PrivacySettingsService
   const blocks = yield* BlocksService
   const folders = yield* FolderService
+  const stickers = yield* StickerService
   const statusRules = yield* StatusRulesService
   const channels = yield* ChannelService
   const groups = yield* GroupService
@@ -91,7 +93,8 @@ export const handlers = Effect.gen(function* () {
       heartbeatClients.add(clientId)
       return presenceClient(me).Heartbeat({ clientId, idle }).pipe(dieCluster)
     },
-    "me.update": ({ displayName, handle }) => profile.update(me, displayName, handle),
+    "me.update": ({ displayName, handle }) =>
+      profile.update(me, displayName, handle).pipe(Effect.tap(() => stickers.ownerRenamed(me))),
     "me.changePassword": ({ current, next }) => auth.changePassword(me, sessionId, current, next),
     "me.sessions": () => auth.sessions(me, sessionId),
     "me.revokeSession": ({ sessionId: id }) => auth.revokeSession(me, id),
@@ -117,6 +120,20 @@ export const handlers = Effect.gen(function* () {
     "folders.pin": ({ folderId, chat, pinned }) => folders.pin(me, folderId, chat, pinned),
     "folders.reorderPins": ({ folderId, chats }) => folders.reorderPins(me, folderId, chats),
     "chats.mute": ({ chat, until }) => folders.mute(me, chat, until),
+    "stickers.library": () => stickers.library(me),
+    "stickers.changes": () => stickers.changes(me),
+    "stickers.pack": ({ id }) => stickers.pack(me, id),
+    "stickers.createPack": ({ name, share, groupId }) => stickers.createPack(me, name, share, groupId),
+    "stickers.updatePack": ({ id, name, share }) => stickers.updatePack(me, id, name, share),
+    "stickers.deletePack": ({ id }) => stickers.deletePack(me, id),
+    "stickers.addPack": ({ id, added }) => stickers.addPack(me, id, added),
+    "stickers.reorderPacks": ({ ids }) => stickers.reorderPacks(me, ids),
+    "stickers.add": ({ packId, mediaId, draft }) => stickers.add(me, packId, mediaId, draft),
+    "stickers.update": ({ id, draft }) => stickers.update(me, id, draft),
+    "stickers.remove": ({ id }) => stickers.remove(me, id),
+    "stickers.reorder": ({ packId, ids }) => stickers.reorder(me, packId, ids),
+    "stickers.copy": ({ stickerId, packIds }) => stickers.copy(me, stickerId, packIds),
+    "stickers.save": ({ stickerId, saved }) => stickers.save(me, stickerId, saved),
     "statusRules.get": () => statusRules.get(me),
     "statusRules.saveGroup": ({ id, draft }) => statusRules.saveGroup(me, id, draft),
     "statusRules.deleteGroup": ({ id }) => statusRules.deleteGroup(me, id),
@@ -161,7 +178,8 @@ export const handlers = Effect.gen(function* () {
     "feed.setPrefs": ({ prefs }) => channels.setFeedPrefs(me, prefs),
 
     "groups.create": ({ name, firstRoomName, memberIds }) => groups.create(me, name, firstRoomName, memberIds),
-    "groups.update": ({ groupId, name }) => groups.update(me, groupId, name),
+    "groups.update": ({ groupId, name }) =>
+      groups.update(me, groupId, name).pipe(Effect.tap(() => stickers.groupRenamed(groupId))),
     "groups.setPhoto": ({ groupId, photo }) => groups.setPhoto(me, groupId, photo),
     "groups.photo": ({ groupId }) => groups.photo(me, groupId),
     "groups.systemMessages": ({ groupId }) => notices.settings(me, groupId),
@@ -181,24 +199,39 @@ export const handlers = Effect.gen(function* () {
     "groups.createInvite": ({ groupId, expiresInMs, maxUses }) =>
       groups.createInvite(me, groupId, expiresInMs, maxUses),
     "groups.previewInvite": ({ code }) => groups.previewInvite(code),
-    "groups.join": ({ code }) => groups.join(me, code),
+    // Joining and leaving move the Group's sticker packs in and out of a person's Stickers tab.
+    "groups.join": ({ code }) => groups.join(me, code).pipe(Effect.tap((group) => stickers.memberMoved(group.id, me))),
     "groups.addBot": ({ groupId, botId }) => groups.addBot(me, groupId, botId),
     "groups.removeMember": ({ groupId, memberId }) =>
-      groups.removeMember(me, groupId, memberId).pipe(Effect.flatMap(settle), Effect.asVoid),
-    "groups.leave": ({ groupId }) => groups.leave(me, groupId).pipe(Effect.flatMap(settle), Effect.asVoid),
+      groups.removeMember(me, groupId, memberId).pipe(
+        Effect.flatMap(settle),
+        Effect.andThen(stickers.memberMoved(groupId, memberId)),
+        Effect.asVoid,
+      ),
+    "groups.leave": ({ groupId }) =>
+      groups
+        .leave(me, groupId)
+        .pipe(Effect.flatMap(settle), Effect.andThen(stickers.memberMoved(groupId, me)), Effect.asVoid),
     "groups.ban": ({ groupId, memberId, reason }) =>
-      bans.ban(me, groupId, memberId, reason).pipe(Effect.flatMap(settle), Effect.asVoid),
+      bans.ban(me, groupId, memberId, reason).pipe(
+        Effect.flatMap(settle),
+        Effect.andThen(stickers.memberMoved(groupId, memberId)),
+        Effect.asVoid,
+      ),
     "groups.unban": ({ groupId, memberId }) => bans.unban(me, groupId, memberId),
     "groups.bans": ({ groupId, before, limit }) => bans.list(me, groupId, before, limit),
-    "groups.transferOwnership": ({ groupId, personId }) => roles.transferOwnership(me, groupId, personId),
+    "groups.transferOwnership": ({ groupId, personId }) =>
+      stickers.editorsChange({ groupId }, roles.transferOwnership(me, groupId, personId)),
 
     "roles.list": ({ groupId }) => roles.list(me, groupId),
     "roles.create": ({ groupId, ...fields }) => roles.create(me, groupId, fields),
-    "roles.update": ({ roleId, ...patch }) => roles.update(me, roleId, patch),
-    "roles.delete": ({ roleId }) => roles.remove(me, roleId),
+    "roles.update": ({ roleId, ...patch }) => stickers.editorsChange({ roleId }, roles.update(me, roleId, patch)),
+    "roles.delete": ({ roleId }) => stickers.editorsChange({ roleId }, roles.remove(me, roleId)),
     "roles.move": ({ roleId, position }) => roles.move(me, roleId, position),
-    "roles.assign": ({ groupId, memberId, roleId }) => roles.assign(me, groupId, memberId, roleId, true),
-    "roles.unassign": ({ groupId, memberId, roleId }) => roles.assign(me, groupId, memberId, roleId, false),
+    "roles.assign": ({ groupId, memberId, roleId }) =>
+      stickers.editorsChange({ groupId }, roles.assign(me, groupId, memberId, roleId, true)),
+    "roles.unassign": ({ groupId, memberId, roleId }) =>
+      stickers.editorsChange({ groupId }, roles.assign(me, groupId, memberId, roleId, false)),
     "overwrites.get": ({ scope }) => overwrites.get(me, scope),
     "overwrites.set": ({ scope, target, allow, deny }) => overwrites.set(me, scope, target, allow, deny),
 
@@ -239,6 +272,7 @@ export const handlers = Effect.gen(function* () {
       topicId,
       linkPreview,
       visibility,
+      stickers: spans,
     }) =>
       inConversation(conversationId)
         .Send({
@@ -254,16 +288,21 @@ export const handlers = Effect.gen(function* () {
           topicId: topicId ?? null,
           ...(linkPreview !== undefined ? { linkPreview } : {}),
           ...(visibility !== undefined ? { visibility } : {}),
+          ...(spans !== undefined ? { stickers: spans } : {}),
         })
         .pipe(dieCluster),
     "messages.forward": ({ messageIds, toConversationId, hideSender, clientId }) =>
       inConversation(toConversationId)
         .Forward({ actor: me, messageIds, toConversationId, hideSender, clientId })
         .pipe(dieCluster),
-    "messages.edit": ({ messageId, body }) =>
-      messages
-        .conversationOf(messageId)
-        .pipe(Effect.flatMap((c) => inConversation(c).Edit({ actor: me, messageId, body }).pipe(dieCluster))),
+    "messages.edit": ({ messageId, body, stickers: spans }) =>
+      messages.conversationOf(messageId).pipe(
+        Effect.flatMap((c) =>
+          inConversation(c)
+            .Edit({ actor: me, messageId, body, ...(spans !== undefined ? { stickers: spans } : {}) })
+            .pipe(dieCluster),
+        ),
+      ),
     "links.preview": ({ url }) => linkPreviews.preview(me, url),
     "messages.removeLinkPreview": ({ messageId }) => messages.removeLinkPreview(me, messageId),
     "media.ticket": () => media.ticket(me, sessionId),
@@ -275,10 +314,14 @@ export const handlers = Effect.gen(function* () {
         .conversationOf(messageId)
         .pipe(Effect.flatMap((c) => inConversation(c).Delete({ actor: me, messageId }).pipe(dieCluster))),
     "messages.receipts": ({ messageId }) => messages.receipts(me, messageId),
-    "messages.react": ({ messageId, emoji, on }) =>
-      messages
-        .conversationOf(messageId)
-        .pipe(Effect.flatMap((c) => inConversation(c).React({ actor: me, messageId, emoji, on }).pipe(dieCluster))),
+    "messages.react": ({ messageId, emoji, on, stickerId }) =>
+      messages.conversationOf(messageId).pipe(
+        Effect.flatMap((c) =>
+          inConversation(c)
+            .React({ actor: me, messageId, emoji, on, stickerId: stickerId ?? null })
+            .pipe(dieCluster),
+        ),
+      ),
     "messages.pin": ({ messageId, pinned, forEveryone, notify }) =>
       pins.pin(me, messageId, pinned, forEveryone, notify),
     "messages.pinned": ({ conversationId, threadRootId }) => pins.pinned(me, conversationId, threadRootId),

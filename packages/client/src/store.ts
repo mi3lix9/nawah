@@ -29,6 +29,7 @@ import {
   FeedPrefs,
   FolderState,
   StatusRulesState,
+  StickerLibrary,
   Group,
   GroupBan,
   GroupBot,
@@ -170,6 +171,8 @@ export const Store = Schema.Struct({
   folders: FolderState,
   /** My status rules, places and the active rule (`statusRules.get`, then StatusRulesChanged). Only I see it. */
   statusRules: StatusRulesState,
+  /** My Stickers tab (`stickers.library`, again on each `stickers.changes`); null until loaded or on an older server: stickers stay away. */
+  stickers: Schema.NullOr(StickerLibrary),
   /** channelId → the channels I subscribe to (`channels.mine`, then ChannelUpserted/ChannelRemoved). */
   channels: Schema.Record(Schema.String, ChannelRow),
   /** Channels I read without subscribing (a public preview, a linked Group's), from `channels.get`. */
@@ -246,6 +249,7 @@ export const emptyStore: Store = {
   blocked: [],
   folders: EMPTY_FOLDERS,
   statusRules: EMPTY_STATUS_RULES,
+  stickers: null,
   channels: {},
   channelPeeks: {},
   feedPrefs: DEFAULT_FEED_PREFS,
@@ -317,15 +321,19 @@ export const groupOfConversation = (
 export const BLOCKS_PAGE = 100
 
 /**
- * The answer of a server from before this call existed. It answers an unknown call with a defect, not a failure, so
- * `orElseSucceed` alone would let one missing call fail the whole bootstrap.
+ * `fallback` when the call fails, also on a server from before it: that one answers with a defect, not a typed error.
+ * Any other defect is a bug and stays one; an interruption stays one too.
  */
-const orOlder =
+export const orOlder =
   <B>(fallback: () => B) =>
-  <A, E, R>(self: Effect.Effect<A, E, R>) =>
-    self.pipe(
+  <A, E, R>(call: Effect.Effect<A, E, R>): Effect.Effect<A | B, never, R> =>
+    call.pipe(
+      Effect.catchDefect((defect) =>
+        String(defect instanceof Error ? defect.message : defect).startsWith("Unknown request tag")
+          ? Effect.sync(fallback)
+          : Effect.die(defect),
+      ),
       Effect.orElseSucceed(fallback),
-      Effect.catchDefect(() => Effect.sync(fallback)),
     )
 
 /** Everything the shell needs after sign-in and after every reconnect. */
@@ -347,6 +355,8 @@ export const bootstrap = (call: Call) =>
       folders: call("folders.get", {}).pipe(orOlder(() => EMPTY_FOLDERS)),
       // A server from before status rules: none, quietly.
       statusRules: call("statusRules.get", {}).pipe(orOlder(() => EMPTY_STATUS_RULES)),
+      // A server from before stickers: null, and the Stickers tab stays away.
+      stickers: call("stickers.library", {}).pipe(orOlder(() => null)),
       // A server from before channels: none, and the Feed tab stays hidden.
       channels: call("channels.mine", {}).pipe(orOlder((): ReadonlyArray<ChannelRow> => [])),
       feedPrefs: call("feed.prefs", {}).pipe(orOlder(() => DEFAULT_FEED_PREFS)),
@@ -371,6 +381,7 @@ export const applyBootstrap = (s: Store, r: Bootstrap): Store => ({
   blocked: r.blocked,
   folders: r.folders,
   statusRules: r.statusRules,
+  stickers: r.stickers,
   channels: Object.fromEntries(r.channels.map((row) => [row.channel.id, row])),
   feedPrefs: r.feedPrefs,
   savedPosts: r.savedPosts,

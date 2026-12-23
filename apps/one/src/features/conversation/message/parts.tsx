@@ -1,5 +1,6 @@
 // The pieces of one message row, ported from apps/web/src/features/conversation/view.ts.
 import {
+  bigStickerOf,
   directory,
   type latestReadFaces,
   messageText,
@@ -12,14 +13,20 @@ import {
   type Who,
   whoOf,
   canIn,
+  reactionKey,
+  resolveStickers,
+  splitStickers,
+  type StickerPicks,
+  stickerLibrary,
 } from "@nawah/client"
-import type { Message, ReplyTo } from "@nawah/contracts"
+import type { Message, MessageSticker, ReplyTo } from "@nawah/contracts"
 import type { ReactNode } from "react"
 import { t } from "../../../i18n.ts"
 import { Button, cn, Icon } from "../../../ui/index.ts"
 import { WhoAvatar } from "../../shell/avatars.tsx"
 import { hoverSender, leaveSender } from "../MembersPanel.tsx"
 import type { MessageActions } from "./actions.ts"
+import { BIG_SIZE, INLINE_SIZE, StickerPicture } from "../../stickers/Sticker.tsx"
 import { nameColor, nameInk } from "@nawah/ui/theme"
 import type { Picked } from "../attach/picked.ts"
 
@@ -176,22 +183,28 @@ export const Reactions = ({
           : "light-dark(var(--accent), var(--ink))"
         return (
           <button
-            key={r.emoji}
+            key={reactionKey(r)}
             type="button"
             aria-pressed={picked}
-            aria-label={`${r.emoji} ${r.memberIds.length}`}
+            aria-label={`${r.sticker ? `:${r.sticker.name}:` : r.emoji} ${r.memberIds.length}`}
             className="relative inline-flex h-8 items-center gap-1.5 overflow-hidden rounded-2xl border-0 ps-2.5 pe-3 text-[15px] font-semibold max-md:h-[34px] max-md:rounded-[17px]"
             style={{ color: ink }}
             // Without React a pill only shows who reacted.
             disabled={!canIn(store, m.conversationId, "React")}
-            onClick={() => act.react(m.id, r.emoji, !picked)}
+            onClick={() => (r.sticker ? act.reactSticker(m.id, r.sticker, !picked) : act.react(m.id, r.emoji, !picked))}
           >
             <span
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 transition-opacity"
               style={{ backgroundColor: ink, opacity: picked ? 0.2 : 0.08 }}
             />
-            <span className="relative text-[19px] leading-none max-md:text-[21px]">{r.emoji}</span>
+            {r.sticker ? (
+              <span className="relative flex">
+                <StickerPicture sticker={r.sticker} size={23} />
+              </span>
+            ) : (
+              <span className="relative text-[19px] leading-none max-md:text-[21px]">{r.emoji}</span>
+            )}
             <span className="relative tabular-nums">{String(r.memberIds.length)}</span>
           </button>
         )
@@ -225,10 +238,10 @@ export const Replies = ({ m, mine, act }: { m: Message; mine: boolean; act: Mess
   </button>
 )
 
-/** A page's title even if the server's excerpt is its HTML. */
+/** A page's title even if the server's excerpt is its HTML; "🐱 Sticker" for a big one. */
 const quoteText = (store: Store, q: ReplyTo) => {
   const m = findMessage(store, q.id)
-  return m?.kind === "bot-html" ? messageText(m) : q.excerpt
+  return m && (m.kind === "bot-html" || bigStickerOf(m)) ? messageText(m) : q.excerpt
 }
 
 /**
@@ -442,47 +455,84 @@ export const TooLong = ({ text }: { text: string }) =>
     </p>
   ) : null
 
-/** My message, edited in place: Enter saves, Shift+Enter is a new line. */
-export const EditForm = ({ body, act }: { body: string; act: MessageActions }) => (
-  <form
-    className="mt-1 flex flex-col gap-2"
-    onSubmit={(e) => {
-      e.preventDefault()
-      act.saveEdit()
-    }}
-  >
-    <textarea
-      aria-label={t("composer.edit")}
-      rows={2}
-      dir="auto"
-      autoFocus
-      // Web: the caret goes to the end (not the start) and the message scrolls into view, as after ↑ in the composer.
-      onFocus={(e) => {
-        if (process.env.ONE_PLATFORM !== "web") return
-        const el = e.currentTarget
-        el.setSelectionRange(el.value.length, el.value.length)
-        el.scrollIntoView({ block: "nearest" })
+/** My message, edited in place: Enter saves, Shift+Enter is a new line. Its stickers are `:name:` while it is edited. */
+export const EditForm = ({
+  body,
+  picks,
+  store,
+  act,
+}: {
+  body: string
+  picks: StickerPicks
+  store: Store
+  act: MessageActions
+}) => {
+  const sent = resolveStickers(body, picks, stickerLibrary(store))
+  return (
+    <form
+      className="mt-1 flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        act.saveEdit()
       }}
-      className="w-full min-w-72 resize-none rounded-md border border-[var(--rule-strong)] bg-[var(--bg)] p-2 text-[15px] text-[var(--ink)] outline-none focus:border-[var(--accent)]"
-      value={body}
-      onChange={(e) => act.changeEdit(e.currentTarget.value)}
-      onKeyDown={(k) => {
-        if (k.key === "Enter" && !k.shiftKey && !k.nativeEvent.isComposing) {
-          k.preventDefault()
-          act.saveEdit()
-        } else if (k.key === "Escape") act.cancelEdit()
-      }}
-    />
-    <TooLong text={body} />
-    <div className="flex gap-2">
-      <Button type="submit" variant="primary" className="h-8" disabled={overLimit(body)}>
-        {t("common.save")}
-      </Button>
-      <Button variant="ghost" className="h-8" onClick={act.cancelEdit}>
-        {t("common.cancel")}
-      </Button>
-    </div>
-  </form>
+    >
+      <textarea
+        aria-label={t("composer.edit")}
+        rows={2}
+        dir="auto"
+        autoFocus
+        // Web: the caret goes to the end (not the start) and the message scrolls into view, as after ↑ in the composer.
+        onFocus={(e) => {
+          if (process.env.ONE_PLATFORM !== "web") return
+          const el = e.currentTarget
+          el.setSelectionRange(el.value.length, el.value.length)
+          el.scrollIntoView({ block: "nearest" })
+        }}
+        className="w-full min-w-72 resize-none rounded-md border border-[var(--rule-strong)] bg-[var(--bg)] p-2 text-[15px] text-[var(--ink)] outline-none focus:border-[var(--accent)]"
+        value={body}
+        onChange={(e) => act.changeEdit(e.currentTarget.value)}
+        onKeyDown={(k) => {
+          if (k.key === "Enter" && !k.shiftKey && !k.nativeEvent.isComposing) {
+            k.preventDefault()
+            act.saveEdit()
+          } else if (k.key === "Escape") act.cancelEdit()
+        }}
+      />
+      {sent.stickers.length > 0 ? (
+        <p
+          dir="auto"
+          data-edit-preview=""
+          className="bubble-me max-w-md self-start rounded-xl px-3 py-1.5 text-[15px] leading-relaxed whitespace-pre-wrap"
+        >
+          <StickerText body={sent.body} stickers={sent.stickers} />
+        </p>
+      ) : null}
+      <TooLong text={sent.body} />
+      <div className="flex gap-2">
+        <Button type="submit" variant="primary" className="h-8" disabled={overLimit(sent.body)}>
+          {t("common.save")}
+        </Button>
+        <Button variant="ghost" className="h-8" onClick={act.cancelEdit}>
+          {t("common.cancel")}
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+/** Text with its stickers in place, without Markdown: a message on its way, or being edited. */
+const StickerText = ({ body, stickers }: { body: string; stickers: ReadonlyArray<MessageSticker> }) => (
+  <>
+    {splitStickers({ body, stickers }).map((x, i) =>
+      typeof x === "string" ? (
+        x
+      ) : (
+        <span key={i} className="inline-block align-[-6px]">
+          <StickerPicture sticker={x} size={INLINE_SIZE} />
+        </span>
+      ),
+    )}
+  </>
 )
 
 /** The chip on a rule, and the day floating over a list while it scrolls. Opaque: readable on any wallpaper or photo. */
@@ -616,6 +666,7 @@ export const PendingRow = ({
   files,
   progress,
   summary,
+  stickers = [],
 }: {
   store: Store
   body: string
@@ -629,11 +680,19 @@ export const PendingRow = ({
   progress?: number | undefined
   /** A poll, list, location or contact being sent, in one line. */
   summary?: string | null | undefined
+  stickers?: ReadonlyArray<MessageSticker> | undefined
 }) => {
+  const big = files?.length || summary ? null : bigStickerOf({ body, stickers, content: null, story: null })
   const q = replyToId ? findMessage(store, replyToId) : undefined
   return (
     <li data-side="me" className="flex flex-col items-end gap-0.5 px-4 py-0.5 opacity-70">
-      <div dir="auto" data-bubble="" className={cn(bubbleClass(true, false), "max-w-[min(85%,42rem)]")}>
+      <div
+        dir="auto"
+        data-bubble=""
+        className={
+          big ? "flex max-w-[85%] flex-col items-end gap-1" : cn(bubbleClass(true, false), "max-w-[min(85%,42rem)]")
+        }
+      >
         {q ? (
           <Quote
             q={{
@@ -649,7 +708,13 @@ export const PendingRow = ({
         ) : null}
         {files && files.length > 0 ? <PendingFiles files={files} progress={progress ?? 0} failed={failed} /> : null}
         {summary ? <span className="font-medium">{summary}</span> : null}
-        {body ? <span className="whitespace-pre-wrap">{body}</span> : null}
+        {big ? (
+          <StickerPicture sticker={big} size={BIG_SIZE} loop />
+        ) : body ? (
+          <span className="whitespace-pre-wrap">
+            <StickerText body={body} stickers={stickers} />
+          </span>
+        ) : null}
         {failed ? null : <Meta store={store} time={null} state="pending" room={false} />}
       </div>
       {failed ? (

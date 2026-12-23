@@ -18,6 +18,7 @@ const INLINE = new Set([
   "image/png",
   "image/webp",
   "image/gif",
+  "image/apng",
   "video/mp4",
   "video/webm",
   "audio/mpeg",
@@ -25,6 +26,8 @@ const INLINE = new Set([
   "audio/ogg",
   "audio/webm",
   "audio/wav",
+  "audio/x-wav",
+  "audio/aac",
 ])
 
 /** The member behind `Authorization: Bearer`: a session token (a person), or a connector's token plus its T3 thread (a Bot). */

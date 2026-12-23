@@ -1,9 +1,10 @@
 // Cross-pane UI state that apps/web keeps in `Model.ui` (apps/web/src/app/model.ts). State one screen owns stays in
 // that screen's useState; only what several panes read lives here. Feature agents add fields as they port.
-import { parseRecent } from "@nawah/client"
+import { parseRecent, type StickerPicks } from "@nawah/client"
 import { type NawahTheme, parseTheme, SERVER_THEME, startTheme, type ThemeMode } from "@nawah/ui/theme"
 import { Option } from "effect"
-import type { LinkChoice, NewContent } from "@nawah/contracts"
+import type { LinkChoice, MessageSticker, NewContent, Sticker } from "@nawah/contracts"
+import type { StickerSource } from "../features/stickers/source.ts"
 import type { Picked } from "../features/conversation/attach/picked.ts"
 import { useSyncExternalStore } from "react"
 import { savedServer } from "../session/backend.ts"
@@ -62,7 +63,7 @@ export type Sheet =
   | {
       readonly _tag: "GroupSettings"
       readonly groupId: string
-      readonly tab?: "members" | "rooms" | "connections" | "automations" | "templates"
+      readonly tab?: "members" | "rooms" | "connections" | "automations" | "templates" | "stickers"
     }
   /** `tab` left out: General, or on a phone the list of sections. `task` only with tab "tasks". */
   | {
@@ -162,6 +163,21 @@ export type Sheet =
   | { readonly _tag: "ManageTopics"; readonly channelId: string }
   | { readonly _tag: "LinkChannel"; readonly groupId: string }
   | { readonly _tag: "MovePost"; readonly messageId: string; readonly channelId: string }
+  /** A pack, from a tapped sticker or a pack link (`sticker` null). Only the sticker shows when the pack is private. */
+  | { readonly _tag: "StickerPack"; readonly packId: string; readonly sticker: Sticker | null }
+  /** Making a sticker from one of `sources`, or editing `sticker`. `packId` null asks for the pack at the end.
+   *  `groupId`: opened from that Group's settings, where Back returns. */
+  | {
+      readonly _tag: "StickerEditor"
+      readonly sources: ReadonlyArray<StickerSource>
+      readonly sticker: Sticker | null
+      readonly packId: string | null
+      readonly groupId: string | null
+    }
+  /** A pack I can edit; `groupId` when it is a Group's. */
+  | { readonly _tag: "EditStickerPack"; readonly packId: string; readonly groupId: string | null }
+  | { readonly _tag: "NewStickerPack"; readonly groupId: string | null }
+  | { readonly _tag: "SavedStickers" }
   | {
       readonly _tag: "PickPeople"
       readonly target: "allow" | "deny" | "block" | "contact"
@@ -178,6 +194,14 @@ export interface Ui {
   readonly newKind: "chat" | "group" | "bot"
   /** Composer drafts by key: a conversation id, or `t:<rootId>` for a thread. */
   readonly drafts: Readonly<Record<string, string>>
+  /** What the `:name:`s of each draft stand for, when picked: they win over my library's names. */
+  readonly stickerPicks: Readonly<Record<string, StickerPicks>>
+  /** Ids of the stickers used last, newest first. Kept on this device. */
+  readonly recentStickers: ReadonlyArray<string>
+  /** Typing an emoji offers the stickers tagged with it. Kept on this device; on by default. */
+  readonly suggestStickers: boolean
+  /** The panel's tab, as I left it on this device. */
+  readonly panelTab: "emoji" | "stickers"
   /** The open thread's root message (desktop: the thread panel; native: the pushed thread screen). */
   readonly threadRootId: string | null
   /** Select messages: the pane, `where` it runs (conversation or thread root) and what's picked, in pick order. */
@@ -222,7 +246,7 @@ export interface Ui {
   /** Links whose preview the composer's × took away, by draft key; cleared when the draft is sent. */
   readonly linkDismissed: Readonly<Record<string, ReadonlyArray<string>>>
   /** The message being edited in place, and its text so far. */
-  readonly editing: { readonly messageId: string; readonly body: string } | null
+  readonly editing: { readonly messageId: string; readonly body: string; readonly picks: StickerPicks } | null
   /** The new account's name while its celebration plays (right after sign-up), else null. */
   readonly celebrate: string | null
   /** Sends not confirmed yet, by clientId (shown as pending rows; `failed` offers Retry). See composer/send.ts. */
@@ -291,6 +315,8 @@ export interface Pending {
   readonly linkPreview?: LinkChoice
   /** "internal": a note for the room's members, never sent through a Connection. */
   readonly visibility?: "internal"
+  /** Stickers over their emoji in `body`. */
+  readonly stickers?: ReadonlyArray<MessageSticker>
 }
 
 const themePref = readPref("theme")
@@ -302,6 +328,10 @@ let state: Ui = {
   newOpen: false,
   newKind: "chat",
   drafts: {},
+  stickerPicks: {},
+  recentStickers: parseRecent(readPref("sticker.recent")),
+  suggestStickers: readPref("sticker.suggest") !== "0",
+  panelTab: readPref("emoji.tab") === "stickers" ? "stickers" : "emoji",
   threadRootId: null,
   selecting: null,
   listWidth: Number(readPref("listWidth")) || 340,
@@ -351,6 +381,9 @@ const persisted: { readonly [K in keyof Ui]?: readonly [string, (v: Ui[K]) => st
   listOpen: ["listOpen", (v) => (v ? "1" : "0")],
   membersOpen: ["membersOpen", (v) => (v ? "1" : "0")],
   recentEmoji: ["emoji.recent", (v) => JSON.stringify(v)],
+  recentStickers: ["sticker.recent", (v) => JSON.stringify(v)],
+  suggestStickers: ["sticker.suggest", (v) => (v ? "1" : "0")],
+  panelTab: ["emoji.tab", (v) => v],
   theme: ["theme", (v) => v],
   chatTheme: ["chatTheme", (v) => (v.name === SERVER_THEME ? null : JSON.stringify(v))],
   wallpaperImage: ["chatWallpaper.image", (v) => v],

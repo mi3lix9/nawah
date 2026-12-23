@@ -24,11 +24,11 @@ const migrate = (url: string, before?: string) =>
   }).pipe(Effect.provide(BunServices.layer), Effect.provide(db(url)))
 
 it.effect(
-  "0046 closes Bots that ran only on the asker's computer, and starts nobody's request on the owner's",
+  "0047 closes Bots that ran only on the asker's computer, and starts nobody's request on the owner's",
   () =>
     Effect.gen(function* () {
       const url = yield* freshDb
-      yield* migrate(url, "0046")
+      yield* migrate(url, "0047")
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient
         // The rows this test needs, without the tables behind their foreign keys.
@@ -71,7 +71,7 @@ it.effect(
           yield* sql`INSERT INTO approval_rules (id, bot_id, tool, pattern, created_by, created_at, person_id)
                      VALUES (${id}, 'b_either', 'command', 'ls', 'p_1', 1, ${who})`
 
-        yield* migrate(url, "0047")
+        yield* migrate(url, "0048")
 
         const bots = yield* sql<{ b: string }>`
           SELECT concat_ws(' ', id, use_access, chat_access, guest_access, runtime_mode, gates_follow_mode) AS b FROM bots ORDER BY id`

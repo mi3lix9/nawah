@@ -22,15 +22,16 @@ import {
 } from "../src/index.ts"
 
 describe("permissions", () => {
-  it("has the 21 flags of the spec, with the bit positions stored data depends on", () => {
-    expect(PERMISSIONS).toHaveLength(21)
-    expect(new Set(PERMISSIONS).size).toBe(21)
+  it("has the 22 flags of the spec, with the bit positions stored data depends on", () => {
+    expect(PERMISSIONS).toHaveLength(22)
+    expect(new Set(PERMISSIONS).size).toBe(22)
     // Stored as int8: these never move.
     expect(PERMISSIONS.indexOf("Administrator")).toBe(0)
     expect(PERMISSIONS.indexOf("ViewRoom")).toBe(7)
     expect(PERMISSIONS.indexOf("UseBots")).toBe(17)
     expect(PERMISSIONS.indexOf("ManageBots")).toBe(19)
     expect(PERMISSIONS.indexOf("PinMessages")).toBe(20)
+    expect(PERMISSIONS.indexOf("ManageStickers")).toBe(21)
   })
 
   it("round-trips a set through its bits, in bit order", () => {

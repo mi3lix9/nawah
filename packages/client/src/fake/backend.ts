@@ -79,6 +79,26 @@ export const fakeHandlers = (db: FakeDb) =>
       "blocks.remove": ({ personId }) => run(() => db.removeBlock(personId)),
       "home.list": () => run(() => db.homeRows()),
       "folders.get": () => run(() => db.folders.state),
+      "stickers.library": () => run(() => db.stickers.library),
+      "stickers.changes": () =>
+        Stream.callback<"changed">((queue) =>
+          Effect.acquireRelease(
+            Effect.sync(() => db.stickers.listen(() => Queue.offerUnsafe(queue, "changed"))),
+            (off) => Effect.sync(off),
+          ),
+        ),
+      "stickers.pack": ({ id }) => run(() => db.stickers.pack(id)),
+      "stickers.createPack": ({ name, share, groupId }) => run(() => db.stickers.createPack(name, share, groupId)),
+      "stickers.updatePack": ({ id, name, share }) => run(() => db.stickers.updatePack(id, name, share)),
+      "stickers.deletePack": ({ id }) => run(() => db.stickers.deletePack(id)),
+      "stickers.addPack": ({ id, added }) => run(() => db.stickers.addPack(id, added)),
+      "stickers.reorderPacks": ({ ids }) => run(() => db.stickers.reorderPacks(ids)),
+      "stickers.add": ({ packId, mediaId, draft }) => run(() => db.stickers.add(packId, mediaId, draft)),
+      "stickers.update": ({ id, draft }) => run(() => db.stickers.update(id, draft)),
+      "stickers.remove": ({ id }) => run(() => db.stickers.remove(id)),
+      "stickers.reorder": ({ packId, ids }) => run(() => db.stickers.reorder(packId, ids)),
+      "stickers.copy": ({ stickerId, packIds }) => run(() => db.stickers.copy(stickerId, packIds)),
+      "stickers.save": ({ stickerId, saved }) => run(() => db.stickers.save(stickerId, saved)),
       "statusRules.get": () => run(() => db.statusRules.state),
       "statusRules.saveGroup": ({ id, draft }) => run(() => db.statusRules.saveGroup(id, draft)),
       "statusRules.deleteGroup": ({ id }) => run(() => db.statusRules.deleteGroup(id)),
@@ -250,7 +270,7 @@ export const fakeHandlers = (db: FakeDb) =>
       "messages.search": ({ conversationId, query, limit }) =>
         run(() => db.searchMessages(conversationId, query, limit)),
       "messages.send": (input) => run(() => db.send(input)),
-      "messages.edit": ({ messageId, body }) => run(() => db.edit(messageId, body)),
+      "messages.edit": ({ messageId, body, stickers }) => run(() => db.edit(messageId, body, stickers)),
       "links.preview": ({ url }) => run(() => fakeLinkPreview(url)),
       "messages.removeLinkPreview": ({ messageId }) => run(() => db.removeLinkPreview(messageId)),
       "messages.delete": ({ messageId }) => run(() => db.delete(messageId)),
@@ -260,7 +280,8 @@ export const fakeHandlers = (db: FakeDb) =>
       "todos.mark": ({ messageId, itemId, done }) => run(() => db.markTodo(messageId, itemId, done)),
       "messages.forward": (input) => run(() => db.forward(input)),
       "messages.receipts": ({ messageId }) => run(() => db.messageReceipts(messageId)),
-      "messages.react": ({ messageId, emoji, on }) => run(() => db.reactTo(messageId, emoji, on)),
+      "messages.react": ({ messageId, emoji, on, stickerId }) =>
+        run(() => db.reactTo(messageId, emoji, on, stickerId ?? null)),
       "messages.pin": ({ messageId, pinned, forEveryone, notify }) =>
         run(() => db.pin(messageId, pinned, forEveryone, notify)),
       "messages.pinned": ({ conversationId, threadRootId }) => run(() => db.pinned(conversationId, threadRootId)),
@@ -472,6 +493,9 @@ export const layerFake = (db: FakeDb = new FakeDb()) =>
           Stream.make({ _tag: "Connected" } as const),
           client("events.subscribe", undefined).pipe(
             Stream.map((event) => ({ _tag: "Event", event }) as const),
+            Stream.merge(
+              client("stickers.changes", undefined).pipe(Stream.map(() => ({ _tag: "StickersChanged" }) as const)),
+            ),
             Stream.orDie,
           ),
         ),

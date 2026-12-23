@@ -41,6 +41,8 @@ export interface EditorProps {
   /** Bumped to take focus. */
   readonly focus: number
   readonly className: string
+  /** The `:name:`s of a text that are stickers, to color them (the web's editor). */
+  readonly stickersIn: (text: string) => ReadonlyArray<MarkSpan>
   readonly onInput: (text: string) => void
   /** The selection moved; `x`/`y` are its middle top, relative to the editor's parent (web only). */
   readonly onSelect: (start: number, end: number, x: number, y: number) => void

@@ -6,10 +6,10 @@ This replaces part D ("Bots on people's computers") of `specs/permissions/SPEC.m
 
 | Part | Scope | Migration |
 |---|---|---|
-| 1 · Computer and permissions | Remove runners; move a Bot; own folder for owners; modes that hold | `0046_bot_owner_computer` |
-| 2 · Kinds and places | Just me / One Group / Everywhere; settings and notes per Group | `0047_bot_kinds` |
-| 3 · Templates | `nawah-bot.json`, share, preview, create, update, GitHub link | `0048_bot_templates` |
-| 4 · Public gallery | An hourly job finds templates on GitHub and publishes `index.json` | `0049_template_gallery` |
+| 1 · Computer and permissions | Remove runners; move a Bot; own folder for owners; modes that hold | `0047_bot_owner_computer` |
+| 2 · Kinds and places | Just me / One Group / Everywhere; settings and notes per Group | `0048_bot_kinds` |
+| 3 · Templates | `nawah-bot.json`, share, preview, create, update, GitHub link | `0049_bot_templates` |
+| 4 · Public gallery | An hourly job finds templates on GitHub and publishes `index.json` | `0050_template_gallery` |
 
 The migrator runs only numbers above the last one it ran, so numbers follow `main` without a gap: check again before each merge.
 

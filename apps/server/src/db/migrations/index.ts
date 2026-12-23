@@ -43,10 +43,11 @@ import { savedPosts } from "./0042_saved_posts.ts"
 import { serverState } from "./0043_server_state.ts"
 import { emailCodes } from "./0044_email_codes.ts"
 import { messageAge } from "./0045_message_age.ts"
-import { botOwnerComputer } from "./0046_bot_owner_computer.ts"
-import { botKinds } from "./0047_bot_kinds.ts"
-import { botTemplates } from "./0048_bot_templates.ts"
-import { templateGallery } from "./0049_template_gallery.ts"
+import { stickers } from "./0046_stickers.ts"
+import { botOwnerComputer } from "./0047_bot_owner_computer.ts"
+import { botKinds } from "./0048_bot_kinds.ts"
+import { botTemplates } from "./0049_bot_templates.ts"
+import { templateGallery } from "./0050_template_gallery.ts"
 
 export const migrations = {
   "0001_init": init,
@@ -94,8 +95,9 @@ export const migrations = {
   "0043_server_state": serverState,
   "0044_email_codes": emailCodes,
   "0045_message_age": messageAge,
-  "0046_bot_owner_computer": botOwnerComputer,
-  "0047_bot_kinds": botKinds,
-  "0048_bot_templates": botTemplates,
-  "0049_template_gallery": templateGallery,
+  "0046_stickers": stickers,
+  "0047_bot_owner_computer": botOwnerComputer,
+  "0048_bot_kinds": botKinds,
+  "0049_bot_templates": botTemplates,
+  "0050_template_gallery": templateGallery,
 }
