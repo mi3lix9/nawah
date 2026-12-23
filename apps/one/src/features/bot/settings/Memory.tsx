@@ -1,8 +1,18 @@
 // Bot settings › Memory: what the Bot keeps in mind (`agents.notes`, one Markdown text) as separate items to add, edit
 // and delete, or all of it as text. The Bot writes there too, so every save starts from the newest text and makes only
-// its own change to it (packages/client/src/botMemory.ts).
-import { applyMemoryChange, type MemoryChange, type MemoryItem, parseMemory, withNotes } from "@nawah/client"
-import { type Bot, MAX_NOTES_LENGTH } from "@nawah/contracts"
+// its own change to it (packages/client/src/botMemory.ts). A Bot has one memory for its Bot Chat and one for each Group
+// (`groupId`), never mixed.
+import {
+  applyMemoryChange,
+  type MemoryChange,
+  type MemoryItem,
+  notesKey,
+  notesOf,
+  parseMemory,
+  saveNotes,
+  withNotes,
+} from "@nawah/client"
+import { type Bot, type GroupId, MAX_NOTES_LENGTH } from "@nawah/contracts"
 import { formatNumber } from "@nawah/ui/i18n"
 import { useEffect, useRef, useState } from "react"
 import { iso, t } from "../../../i18n.ts"
@@ -16,24 +26,30 @@ import { draftText, dropDraft, setDraftText, trackSave, useSavedText } from "./s
 /** The newest text can't take this change: the item is gone from it, or (as text) the Bot wrote meanwhile. */
 class Changed extends Error {}
 
-/** The write each Bot's next one waits for. */
+/** Whose memory, and where. */
+interface Home {
+  readonly botId: Bot["id"]
+  readonly groupId: GroupId | null
+}
+
+/** The write each memory's next one waits for. */
 const writing = new Map<string, Promise<unknown>>()
 
 /** One write at a time: reads the memory as it is now, makes the change, saves. */
-const write = (session: Session, botId: Bot["id"], make: (now: string) => string | null): Promise<void> => {
+const write = (session: Session, { botId, groupId }: Home, make: (now: string) => string | null): Promise<void> => {
+  const key = notesKey(botId, groupId)
   const run = async () => {
-    const now = await session.call("agents.notes", { botId })
-    session.update((s) => withNotes(s, botId, now))
+    const now = await session.call("agents.notes", { botId, ...(groupId === null ? {} : { groupId }) })
+    session.update((s) => withNotes(s, key, now))
     const notes = make(now)
     if (notes === null) throw new Changed(t("bs.memoryChanged"))
     if (notes.length > MAX_NOTES_LENGTH) throw new Error(t("bs.memoryFull", { max: formatNumber(MAX_NOTES_LENGTH) }))
     if (notes === now) return
-    await session.call("agents.setNotes", { botId, notes })
-    session.update((s) => withNotes(s, botId, notes))
+    session.update(await session.run((call) => saveNotes(call, botId, groupId, notes)))
   }
-  const done = (writing.get(botId) ?? Promise.resolve()).then(run)
+  const done = (writing.get(key) ?? Promise.resolve()).then(run)
   writing.set(
-    botId,
+    key,
     done.catch(() => {}),
   )
   return trackSave(botId, done)
@@ -94,37 +110,48 @@ const ItemField = ({
   )
 }
 
-const itemKey = (botId: string, i: Pick<MemoryItem, "line" | "nth">) => `${botId}:memory:${i.nth}:${i.line}`
+const itemKey = (home: string, i: Pick<MemoryItem, "line" | "nth">) => `${home}:memory:${i.nth}:${i.line}`
 
-export const Memory = ({ bot, titleRef, load }: PageProps & { load: ReturnType<typeof useLoad> }) => {
+export const Memory = ({
+  bot,
+  titleRef,
+  load,
+  groupId = null,
+}: PageProps & {
+  load: ReturnType<typeof useLoad>
+  /** Its memory in this Group; null: in its Bot Chat. */
+  groupId?: GroupId | null
+}) => {
   const session = useSession()
   const { store } = useSessionState()
   const toast = useToast()
-  const notes = store.agentNotes[bot.id]
-  const addKey = `${bot.id}:memory-add`
-  const lostKey = `${bot.id}:memory-lost`
-  const textKey = `${bot.id}:memory-text`
+  const home: Home = { botId: bot.id, groupId }
+  const key = notesKey(bot.id, groupId)
+  const notes = notesOf(store, bot.id, groupId)
+  const addKey = `${key}:memory-add`
+  const lostKey = `${key}:memory-lost`
+  const textKey = `${key}:memory-text`
   const [editing, setEditing] = useState<string | null>(draftText(addKey) === undefined ? null : addKey)
   const [asText, setAsText] = useState(draftText(textKey) !== undefined)
   // What I typed for an item the Bot took away; kept outside too, for when this closes.
   const [lost, setLost] = useState(draftText(lostKey))
 
   const change = (c: MemoryChange): Promise<boolean> =>
-    write(session, bot.id, (now) => applyMemoryChange(now, c)).then(
+    write(session, home, (now) => applyMemoryChange(now, c)).then(
       () => true,
       (e: Error) => {
         toast(e.message)
         if (!(e instanceof Changed) || c._tag !== "edit") return false
         // The Bot rewrote or removed the item meanwhile: keep what was typed, apart from the list.
         setDraftText(lostKey, c.text)
-        dropDraft(itemKey(bot.id, c))
+        dropDraft(itemKey(key, c))
         setLost(c.text)
         return true
       },
     )
 
   if (asText && notes !== undefined)
-    return <AsText bot={bot} titleRef={titleRef} notes={notes} back={() => setAsText(false)} />
+    return <AsText home={home} name={bot.displayName} titleRef={titleRef} notes={notes} back={() => setAsText(false)} />
 
   const blocks = parseMemory(notes ?? "")
   const forget = () => {
@@ -136,7 +163,7 @@ export const Memory = ({ bot, titleRef, load }: PageProps & { load: ReturnType<t
       <PageHead
         titleRef={titleRef}
         title={t("bs.memory")}
-        lead={t("bs.memoryLead", { name: iso(bot.displayName) })}
+        lead={t(groupId === null ? "bs.memoryLead" : "bs.memoryLeadGroup", { name: iso(bot.displayName) })}
         action={
           <Button
             variant="secondary"
@@ -202,13 +229,13 @@ export const Memory = ({ bot, titleRef, load }: PageProps & { load: ReturnType<t
                 </pre>
               </li>
             ) : (
-              <li key={itemKey(bot.id, b)} className={rowClass}>
-                {editing === itemKey(bot.id, b) ? (
+              <li key={itemKey(key, b)} className={rowClass}>
+                {editing === itemKey(key, b) ? (
                   <ItemField
-                    draftKey={itemKey(bot.id, b)}
+                    draftKey={itemKey(key, b)}
                     text={b.text}
                     save={(text) => change({ _tag: "edit", line: b.line, nth: b.nth, text })}
-                    close={() => setEditing((e) => (e === itemKey(bot.id, b) ? null : e))}
+                    close={() => setEditing((e) => (e === itemKey(key, b) ? null : e))}
                   />
                 ) : (
                   <>
@@ -221,7 +248,7 @@ export const Memory = ({ bot, titleRef, load }: PageProps & { load: ReturnType<t
                         size={16}
                         className="h-8 w-8 max-md:h-11 max-md:w-11"
                         label={t("bs.memoryEdit", { text: b.text })}
-                        onClick={() => setEditing(itemKey(bot.id, b))}
+                        onClick={() => setEditing(itemKey(key, b))}
                       />
                       <IconButton
                         icon="trash"
@@ -252,11 +279,17 @@ export const Memory = ({ bot, titleRef, load }: PageProps & { load: ReturnType<t
 }
 
 /** The whole memory as one text. If the Bot wrote meanwhile, you say whose version stays. */
-const AsText = ({ bot, titleRef, notes, back }: PageProps & { notes: string; back: () => void }) => {
+const AsText = ({
+  home,
+  name,
+  titleRef,
+  notes,
+  back,
+}: Pick<PageProps, "titleRef"> & { home: Home; name: string; notes: string; back: () => void }) => {
   const session = useSession()
   const toast = useToast()
-  const key = `${bot.id}:memory-text`
-  const baseKey = `${bot.id}:memory-base`
+  const key = `${notesKey(home.botId, home.groupId)}:memory-text`
+  const baseKey = `${notesKey(home.botId, home.groupId)}:memory-base`
   // The text mine was started from, while there is a change to save (one kept from before still knows its own).
   const [base, showBase] = useState(draftText(baseKey))
   const baseNow = useRef(base)
@@ -275,7 +308,7 @@ const AsText = ({ bot, titleRef, notes, back }: PageProps & { notes: string; bac
   const save = (text: string, force: boolean) => {
     sending.current++
     // Read when its turn comes: a save of mine before it moves the base.
-    return write(session, bot.id, (now) => (force || now === (baseNow.current ?? notes) ? text : null)).then(
+    return write(session, home, (now) => (force || now === (baseNow.current ?? notes) ? text : null)).then(
       () => {
         sending.current--
         // Typed on since: that starts from what was just saved.
@@ -335,7 +368,7 @@ const AsText = ({ bot, titleRef, notes, back }: PageProps & { notes: string; bac
               </span>
             }
           >
-            {t("bs.memoryClash", { name: iso(bot.displayName) })}
+            {t("bs.memoryClash", { name: iso(name) })}
           </Note>
         </div>
       ) : null}

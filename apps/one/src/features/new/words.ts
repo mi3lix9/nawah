@@ -2,14 +2,6 @@
 import type { Translation } from "@nawah/ui/i18n"
 
 export const newBotEn = {
-  // who it is for (KindCards)
-  "botKind.title": "Who is this Bot for?",
-  "botKind.me": "Just me",
-  "botKind.meHint": "In your chat with it. It joins no Groups.",
-  "botKind.group": "One Group",
-  "botKind.groupHint": "Works only inside it. Nobody can message it privately.",
-  "botKind.everywhere": "Everywhere",
-  "botKind.everywhereHint": "In private, and in any Group you add it to.",
   // New Bot
   "newBot.title": "New Bot",
   "newBot.kindLead": "You can change this later.",
@@ -291,13 +283,6 @@ export const newBotEn = {
 }
 
 export const newBotAr: Translation<typeof newBotEn> = {
-  "botKind.title": "لمن هذا البوت؟",
-  "botKind.me": "لي فقط",
-  "botKind.meHint": "في محادثتك معه. لا يدخل المجموعات.",
-  "botKind.group": "لمجموعة واحدة",
-  "botKind.groupHint": "يعمل داخلها فقط، ولا يراسله أحد على الخاص.",
-  "botKind.everywhere": "في كل مكان",
-  "botKind.everywhereHint": "على الخاص، وفي أي مجموعة تضيفه إليها.",
   "newBot.title": "إضافة بوت",
   "newBot.kindLead": "تستطيع تغييره لاحقًا.",
   "newBot.whichGroup": "أي مجموعة؟",

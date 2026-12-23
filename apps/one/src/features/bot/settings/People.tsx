@@ -6,6 +6,7 @@ import {
   cappedMode,
   directory,
   GRANT_LEVELS,
+  kindHas,
   openBotRequests,
   sameId,
   whoOf,
@@ -57,7 +58,6 @@ const REMOVE = "remove"
 
 export const People = ({ bot, titleRef }: PageProps) => {
   const { store } = useSessionState()
-  const save = useSaveBot(bot)
   const requests = openBotRequests(store).filter((r) => r.botId === bot.id)
   return (
     <Page>
@@ -74,39 +74,53 @@ export const People = ({ bot, titleRef }: PageProps) => {
           </ul>
         </section>
       ) : null}
+      {bot.kind === "me" ? <NoRows load={null} empty={t("bs.peopleMe")} /> : <Access bot={bot} />}
+    </Page>
+  )
+}
+
+const Access = ({ bot }: { bot: Bot }) => {
+  const save = useSaveBot(bot)
+  const { otherPlaces } = kindHas(bot.kind)
+  return (
+    <>
       <h4 className="mb-2 text-sm font-semibold">{t("bs.whoUses")}</h4>
       <RadioRows
         label={t("bs.whoUses")}
         value={bot.useAccess}
         options={(["owner", "granted", "members"] as const).map((v) => ({
           value: v,
-          title: t(`bs.use.${v}`),
-          sub: t(`bs.use.${v}Hint`),
+          title: t(v === "members" && !otherPlaces ? "bs.use.here" : `bs.use.${v}`),
+          sub: t(v === "members" && !otherPlaces ? "bs.use.hereHint" : `bs.use.${v}Hint`),
         }))}
         pick={(useAccess) => void save({ useAccess })}
       />
       <Grants bot={bot} />
-      <div className="mt-4">
-        <List>
-          <li>
-            <PickRow
-              title={t("bs.whoMessages")}
-              value={bot.chatAccess}
-              options={(["owner", "granted", "everyone"] as const).map((v) => ({
-                value: v,
-                label: t(`access.chat.${v}`),
-              }))}
-              pick={(v) => void save({ chatAccess: v as Bot["chatAccess"] })}
-            />
-          </li>
-        </List>
-      </div>
+      {otherPlaces ? (
+        <div className="mt-4">
+          <List>
+            <li>
+              <PickRow
+                title={t("bs.whoMessages")}
+                value={bot.chatAccess}
+                options={(["owner", "granted", "everyone"] as const).map((v) => ({
+                  value: v,
+                  label: t(`access.chat.${v}`),
+                }))}
+                pick={(v) => void save({ chatAccess: v as Bot["chatAccess"] })}
+              />
+            </li>
+          </List>
+        </div>
+      ) : (
+        <p className="mt-4 px-1 text-[13px] text-[var(--muted)]">{t("bs.noPrivate")}</p>
+      )}
       <More title={t("access.caps")}>
         <p className="text-[13px] text-[var(--muted)]">{t("access.capsHint")}</p>
         <LevelCard bot={bot} level="trusted" />
         <LevelCard bot={bot} level="user" />
       </More>
-    </Page>
+    </>
   )
 }
 

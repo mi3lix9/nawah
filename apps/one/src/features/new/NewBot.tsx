@@ -105,7 +105,7 @@ const KindPage = ({
         ) : undefined
       }
     >
-      <PageHead titleRef={titleRef} title={t("botKind.title")} lead={t("newBot.kindLead")} />
+      <PageHead titleRef={titleRef} title={t("bot.kind")} lead={t("newBot.kindLead")} />
       <KindCards value={form.kind} change={(kind) => set({ kind })} />
       {form.kind === "group" ? (
         <div className="mt-2.5 flex flex-col gap-2">
@@ -696,7 +696,7 @@ export const NewBot = ({ s }: { s: NewBotSheet }) => {
         label === "gallery"
           ? "gal.all"
           : label === "kind"
-            ? "botKind.title"
+            ? "bot.kind"
             : label === "link"
               ? "gal.linkTitle"
               : label === "preview"

@@ -1,97 +1,82 @@
-// "Who is this Bot for?": the three kinds, each with a drawing of where the Bot is. New Bot and Bot settings › General.
+// "Who is this Bot for?": the three kinds of Bot (specs/bot-model/SPEC.md §2) as picture cards, in New Bot and in Bot
+// settings › General.
 import { BOT_KINDS } from "@nawah/client"
 import type { BotKind } from "@nawah/contracts"
 import type { ReactNode } from "react"
 import { t } from "../../i18n.ts"
-import { cn, useRadios } from "../../ui/index.ts"
+import { cn } from "../../ui/index.ts"
+import { PictureCards } from "./settings/parts.tsx"
 
-const dot = "shrink-0 rounded-full"
-const frame = "flex w-[74px] flex-col justify-center gap-2.5 rounded-md border-[1.5px] px-2.5"
-const here = "border-[var(--accent)] bg-[var(--bg)]"
-
-/** Its own chat with me. */
-const chat = (
-  <span className={cn(frame, here)}>
-    <span className="flex items-center gap-1.5">
-      <span className={cn(dot, "h-3 w-3 bg-[var(--accent)]")} />
-      <span className="h-1.5 flex-1 rounded-full bg-[var(--rule-strong)]" />
-    </span>
-    <span className="h-2 w-[80%] rounded-full bg-[var(--accent)]" />
+const Frame = ({ on, children }: { on: boolean; children?: ReactNode }) => (
+  <span
+    className={cn(
+      "flex min-w-0 flex-1 flex-col justify-center gap-2 rounded-md border-[1.5px] px-2",
+      on ? "border-[var(--accent)] bg-[var(--bg)]" : "border-dashed border-[var(--rule-strong)]",
+    )}
+  >
+    {children}
   </span>
 )
-/** A Group with it in the middle. */
-const group = (
-  <span className={cn(frame, here, "items-center gap-1.5")}>
-    <span className={cn(dot, "h-4 w-4 bg-[var(--accent)]")} />
-    <span className="flex gap-1.5">
+
+/** A chat of two: the Bot answers me. */
+const Chat = (
+  <Frame on>
+    <span className="flex items-center gap-1.5">
+      <span className="h-3 w-3 shrink-0 rounded-full bg-[var(--accent)]" />
+      <span className="h-1.5 w-[55%] rounded-full bg-[var(--rule-strong)]" />
+    </span>
+    <span className="ms-auto h-2.5 w-[60%] rounded-full bg-[var(--accent)]" />
+  </Frame>
+)
+
+/** A Group: the Bot over its members. */
+const Group = (
+  <Frame on>
+    <span className="mx-auto h-4 w-4 rounded-full bg-[var(--accent)]" />
+    <span className="flex justify-center gap-1.5">
       {[0, 1, 2].map((i) => (
-        <span key={i} className={cn(dot, "h-3 w-3 bg-[var(--rule-strong)]")} />
+        <span key={i} className="h-3 w-3 rounded-full bg-[var(--rule-strong)]" />
       ))}
     </span>
-  </span>
+  </Frame>
 )
-const nowhere = <span className={cn(frame, "border-dashed border-[var(--rule-strong)]")} />
 
 const ART: Record<BotKind, ReactNode> = {
-  me: chat,
+  me: <span className="mx-auto flex w-1/2 min-w-20">{Chat}</span>,
   group: (
-    <>
-      {group}
-      {nowhere}
-    </>
+    <span className="flex flex-1 gap-2">
+      {Group}
+      <Frame on={false} />
+    </span>
   ),
   everywhere: (
-    <>
-      {group}
-      {chat}
-    </>
+    <span className="flex flex-1 gap-2">
+      {Group}
+      {Chat}
+    </span>
   ),
 }
 
+/** `value` null: nothing picked yet. */
 export const KindCards = ({
   value,
   change,
   disabled = false,
 }: {
-  value: BotKind
+  value: BotKind | null
   change: (kind: BotKind) => void
   disabled?: boolean
-}) => {
-  const radio = useRadios(BOT_KINDS, value, change)
-  return (
-    <div role="radiogroup" aria-label={t("botKind.title")} className="grid gap-2.5 md:grid-cols-3">
-      {BOT_KINDS.map((kind, i) => (
-        <button
-          key={kind}
-          {...radio(i)}
-          disabled={disabled}
-          data-choice={kind}
-          className={cn(
-            "flex flex-col gap-2 rounded-xl border p-2.5 text-start transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-[color-mix(in_srgb,var(--accent)_40%,transparent)] disabled:opacity-50",
-            kind === value
-              ? "border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]"
-              : "border-[var(--rule)] hover:bg-[var(--hover)]",
-          )}
-        >
-          <span
-            aria-hidden="true"
-            className="flex h-[76px] w-full justify-center gap-2.5 rounded-lg bg-[var(--surface-2)] p-2"
-          >
-            {ART[kind]}
-          </span>
-          <span className="flex items-center gap-2 text-sm font-semibold">
-            <span
-              aria-hidden="true"
-              className={cn(
-                "h-4 w-4 shrink-0 rounded-full",
-                kind === value ? "border-[5px] border-[var(--accent)]" : "border-[1.5px] border-[var(--muted)]",
-              )}
-            />
-            {t(`botKind.${kind}`)}
-          </span>
-          <span className="text-[12.5px] leading-normal text-[var(--muted)]">{t(`botKind.${kind}Hint`)}</span>
-        </button>
-      ))}
-    </div>
-  )
-}
+}) => (
+  <PictureCards
+    label={t("bot.kind")}
+    value={value}
+    options={BOT_KINDS.map((kind) => ({
+      value: kind,
+      title: t(`bot.kind.${kind}`),
+      sub: t(`bot.kind.${kind}Hint`),
+      art: ART[kind],
+    }))}
+    pick={change}
+    disabled={disabled}
+  />
+)

@@ -6,6 +6,10 @@ import {
   standInLimit,
   stricterMode,
   supportedMode,
+  turnMode,
+  type Approval,
+  type ApprovalDecision,
+  type ApprovalRule,
   type Bot,
   type BotGroupPlace,
   type BotId,
@@ -50,10 +54,10 @@ export type BotEdit = Partial<
 const REQUIRED = ["displayName", "replyIn", "runtimeMode", "model"] as const
 
 /**
- * `bot` is the Bot as the client has it. Only an older server that refuses the patch for a missing field gets the four
+ * `bot` is the Bot as the client has it; answers with the Bot as saved. Only an older server that refuses the patch for a missing field gets the four
  * it requires from there: sent to any other, they could put back what another device just changed.
  */
-export const updateBot = (call: Call, bot: Bot, patch: BotEdit): Effect.Effect<StoreUpdate, ClientFailure> => {
+export const saveBotEdit = (call: Call, bot: Bot, patch: BotEdit): Effect.Effect<Bot, ClientFailure> => {
   const { displayName, replyIn, runtimeMode, model } = bot
   return call("bots.update", { botId: bot.id, ...patch }).pipe(
     Effect.catchTag("ServerOutdated", (e) =>
@@ -61,13 +65,16 @@ export const updateBot = (call: Call, bot: Bot, patch: BotEdit): Effect.Effect<S
         ? call("bots.update", { botId: bot.id, displayName, replyIn, runtimeMode, model, ...patch })
         : Effect.fail(e),
     ),
-    Effect.map(
-      (next): StoreUpdate =>
-        (s) =>
-          withBotCopy(s, next),
-    ),
   )
 }
+
+export const updateBot = (call: Call, bot: Bot, patch: BotEdit): Effect.Effect<StoreUpdate, ClientFailure> =>
+  Effect.map(
+    saveBotEdit(call, bot, patch),
+    (next): StoreUpdate =>
+      (s) =>
+        withBotCopy(s, next),
+  )
 
 /**
  * `t3ProjectId` null: the Bot's own folder there. `removedRules` is how many Always-allow rules ended with the move:
@@ -86,6 +93,29 @@ export const moveBot = (
     },
     removedRules,
   }))
+
+/** Where a move takes the Bot; `t3ProjectId` null: its own folder there. */
+export interface MoveTarget {
+  readonly connectorId: string
+  readonly t3ProjectId: string | null
+}
+
+const placeNow = (bot: Bot): MoveTarget => ({
+  connectorId: bot.connectorId,
+  t3ProjectId: bot.ownFolder ? null : bot.t3ProjectId,
+})
+
+/** It is there already. */
+export const isHome = (bot: Bot, to: MoveTarget): boolean =>
+  to.connectorId === placeNow(bot).connectorId && to.t3ProjectId === placeNow(bot).t3ProjectId
+
+/** How many of its Always-allow rules a move would end, as the server does it (see `moveBot`). */
+export const rulesEndedBy = (bot: Bot, rules: ReadonlyArray<ApprovalRule>, to: MoveTarget): number =>
+  isHome(bot, to)
+    ? 0
+    : to.connectorId === bot.connectorId
+      ? rules.filter((r) => r.match === "prefix").length
+      : rules.length
 
 // ---- Its computer --------------------------------------------------------------------------------------
 
@@ -129,6 +159,36 @@ export const modeThatRuns = (
   const picked = cappedMode(store, stricterMode(mode, limitMode ?? "full-access"))
   const limit = standInLimit(asker === "owner" ? "owner" : "user", limitMode, store.server.rules.botMaxAccess)
   return supportedMode(picked, model?.runtimeModes, limit)
+}
+
+/** The model a Bot runs with, for the modes its provider has; undefined: the project's default, or not loaded. */
+export const modelOf = (store: Store, bot: Bot): T3Model | undefined =>
+  store.models[bot.connectorId]?.find(
+    ({ selection }) => selection.instanceId === bot.model?.instanceId && selection.model === bot.model.model,
+  )
+
+/** What a turn runs in when I ask and when others do, everything counted in; `place` null: outside any Group's own settings. */
+export const modesHere = (
+  store: Store,
+  bot: Bot,
+  place: Pick<BotGroupPlace, "mode" | "memberMode" | "limitMode"> | null,
+): { readonly mine: RuntimeMode; readonly others: RuntimeMode } => {
+  const as = (level: "owner" | "user") =>
+    modeThatRuns(
+      store,
+      turnMode({
+        bot,
+        level,
+        place,
+        outside: false,
+        outsidePerson: false,
+        serverMax: store.server.rules.botMaxAccess,
+      }).mode,
+      modelOf(store, bot),
+      level === "owner" ? "owner" : "others",
+      place?.limitMode ?? null,
+    )
+  return { mine: as("owner"), others: as("user") }
 }
 
 /** The patch of "Ask before…" for one gate; `promise` or `spend` set by hand ends following the mode. */
@@ -187,3 +247,58 @@ export const opensToMembers = (place: BotGroupPlace, memberMode: RuntimeMode | n
   memberMode !== null &&
   memberMode !== "approval-required" &&
   (place.memberMode === null || place.memberMode === "approval-required")
+
+/** The change would let members do things without asking, also once a limit that holds them back now is lifted. */
+export const raisesMembers = (store: Store, bot: Bot, place: BotGroupPlace, patch: PlacePatch): boolean => {
+  if (patch.memberMode !== undefined && opensToMembers(place, patch.memberMode)) return true
+  const asks = (p: BotGroupPlace) => modesHere(store, bot, p).others === "approval-required"
+  return asks(place) && !asks({ ...place, ...patch })
+}
+
+export type PlaceSetting = "permissions" | "access" | "replies" | "instructions"
+
+/** What the Bot has of its own in a Group; empty: everything is "Same as Bot". The Group's limit isn't the owner's. */
+export const customIn = (place: BotGroupPlace): ReadonlyArray<PlaceSetting> => [
+  ...(place.mode !== null || place.memberMode !== null ? (["permissions"] as const) : []),
+  ...(place.useAccess !== null ? (["access"] as const) : []),
+  ...(place.replyIn !== null ? (["replies"] as const) : []),
+  ...(place.instructions.trim() !== "" ? (["instructions"] as const) : []),
+]
+
+// ---- Approvals -----------------------------------------------------------------------------------------
+
+/**
+ * The answers to offer. No Always-allow rule answers for an outside person, for what a Group's or the server's limit
+ * holds down, or for what the Bot asked by itself (a gate), so there "always" would promise nothing.
+ */
+export const approvalChoices = (a: Pick<Approval, "reason" | "similar">): ReadonlyArray<ApprovalDecision> => {
+  switch (a.reason) {
+    case "gate":
+    case "outside":
+    case "group-limit":
+    case "server-limit":
+      return ["allow-once", "deny"]
+    default:
+      return ["allow-once", "always-allow", ...(a.similar === null ? [] : ["always-allow-similar" as const]), "deny"]
+  }
+}
+
+/** Where its owner changes what made it ask; null: nothing of theirs did. */
+export const approvalSetting = (
+  reason: Approval["reason"],
+  groupId: string | null,
+): { readonly tab: "permissions" | "people" } | { readonly tab: "groups"; readonly groupId: string } | null => {
+  switch (reason) {
+    case "mode":
+    case "member-mode":
+    case "group-limit":
+      return groupId !== null
+        ? { tab: "groups", groupId }
+        : { tab: reason === "member-mode" ? "people" : "permissions" }
+    case "outside":
+    case "gate":
+      return { tab: "permissions" }
+    default:
+      return null
+  }
+}

@@ -1,6 +1,7 @@
 // Loads for proactive Bots (specs/bot-platform/SPEC.md): each call applies its answer with @nawah/client's appliers,
 // and live events keep it current after that. Screens call these from an effect when they open.
 import {
+  loadNotes as loadNotesOf,
   type Store,
   upsertAutomation,
   upsertConnection,
@@ -14,7 +15,7 @@ import {
   withRoster,
   withRuns,
 } from "@nawah/client"
-import type { Automation, AutomationDraft, Bot, Connection, ConnectionDraft } from "@nawah/contracts"
+import type { Automation, AutomationDraft, Bot, Connection, ConnectionDraft, GroupId } from "@nawah/contracts"
 import { useEffect, useState } from "react"
 import type { Session } from "../../session/session.ts"
 import { useSession } from "../../session/provider.tsx"
@@ -39,6 +40,25 @@ export const loadActivityArea = (session: Session, botId: string) =>
 
 export const loadNotes = (session: Session, botId: string) =>
   session.call("agents.notes", { botId: botId as never }).then((n) => session.update((s) => withNotes(s, botId, n)))
+
+/** `key`: a Bot's id and a Group's, with a space between. */
+export const loadGroupNotes = (session: Session, key: string) => {
+  const [botId, groupId] = key.split(" ") as [Bot["id"], GroupId]
+  return session.run((call) => loadNotesOf(call, botId, groupId)).then(session.update)
+}
+
+/** The models a computer offers; once is enough. */
+export const loadModels = (session: Session, connectorId: string) =>
+  session.getState().store.models[connectorId]
+    ? Promise.resolve()
+    : session
+        .call("connectors.models", { connectorId: connectorId as never })
+        .then((models) => session.update((s) => ({ ...s, models: { ...s.models, [connectorId]: models } })))
+
+export const loadProjects = (session: Session, connectorId: string) =>
+  session
+    .call("connectors.projects", { connectorId: connectorId as never })
+    .then((projects) => session.update((s) => ({ ...s, projects: { ...s.projects, [connectorId]: projects } })))
 
 export const loadRoster = (session: Session, botId: string) =>
   session.call("agents.roster", { botId: botId as never }).then((r) => session.update((s) => withRoster(s, botId, r)))

@@ -270,6 +270,8 @@ export interface TaskContext {
   /** The first Group the Bot is in, and the first Connection there. */
   readonly groupId: string | null
   readonly connectionId: string | null
+  /** Where the Bot's tasks post unless told otherwise (`defaultAutomationTarget`); left out: its Bot Chat. */
+  readonly target?: AutomationTarget
 }
 
 /** The trigger a kind starts from. */
@@ -301,7 +303,7 @@ export const withKind = (d: AutomationDraft, kind: AutomationTrigger["_tag"], c:
     kind === "connection"
       ? { _tag: "in-place" }
       : d.target._tag === "in-place" && kind !== "event"
-        ? { _tag: "bot-chat" }
+        ? (c.target ?? { _tag: "bot-chat" })
         : d.target,
   // A check-in stays quiet unless something needs you, and always starts fresh.
   ...(kind === "check-in" ? { thread: "fresh" as const, skipIfNothingNew: true } : {}),
@@ -323,7 +325,7 @@ export const presetDraft = (preset: TaskPreset, c: TaskContext): AutomationDraft
       enabled: true,
       when: triggerOf("weekly", c),
       prompt: preset === "summary" ? tTask("task.summaryPrompt") : "",
-      target: { _tag: "bot-chat" },
+      target: c.target ?? { _tag: "bot-chat" },
       activeHours: null,
       timeZone: c.timeZone,
       thread: "continue",

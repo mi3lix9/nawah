@@ -25,6 +25,7 @@ export type BotSection =
   | "activity"
   | "people"
   | "permissions"
+  | "groups"
 
 /** Inside Automatic tasks: "New task"'s starting points, or a task's editor (`id` null: a new one, from `preset`). */
 export type BotTaskView =
@@ -84,14 +85,18 @@ export type Sheet =
   | {
       readonly _tag: "GroupSettings"
       readonly groupId: string
-      readonly tab?: "members" | "rooms" | "connections" | "automations" | "templates" | "stickers"
+      readonly tab?: "members" | "rooms" | "connections" | "automations" | "templates" | "stickers" | "bots"
     }
-  /** `tab` left out: General, or on a phone the list of sections. `task` only with tab "tasks". */
+  /** `tab` left out: General, or on a phone the list of sections. `task` only with tab "tasks", `move` (its move to
+   *  another computer or folder) with "general", `groupId` (its settings in one Group) and there `memory` with "groups". */
   | {
       readonly _tag: "BotSettings"
       readonly botId: string
       readonly tab?: BotSection
       readonly task?: BotTaskView
+      readonly move?: true
+      readonly groupId?: string
+      readonly memory?: true
     }
   /** New Bot and the gallery of Bot templates, one window. `pages`: the open one is last, and Back takes it off.
    *  `homeGroupId`: a Bot for that Group. */

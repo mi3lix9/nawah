@@ -315,12 +315,13 @@ export const SheetHost = () => {
     ) : s?._tag === "TemplateUpdate" ? (
       <TemplateUpdateSheet botId={s.botId} />
     ) : null
+  const oneGroup = bot !== null && store.bots.find((b) => b.bot.id === bot.botId)?.bot.kind === "group"
   const cancel = () =>
     openSheet(
       !phone
         ? null
         : bot
-          ? backInBotSettings(bot, phone)
+          ? backInBotSettings(bot, phone, oneGroup)
           : s?._tag === "NewBot"
             ? backInNewBot(s)
             : s?._tag === "ShareBotTemplate"

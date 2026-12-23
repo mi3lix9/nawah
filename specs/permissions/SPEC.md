@@ -221,7 +221,7 @@ In a Group room, both checks must pass: the room's `UseBots` and the Bot's level
 
 In Bot settings (layout: `specs/bot-platform/SPEC.md` §1), **People** holds:
 - The open requests, on top.
-- Who can use it and who can message it (`useAccess`, `chatAccess`).
+- Who can use it and who can message it (`useAccess`, `chatAccess`; the second only for a Bot that is "Everywhere"). For a "Just me" Bot the page only says so.
 - People and Groups: grants, with a level picker and Remove.
 - Caps for each level.
 

@@ -2,8 +2,10 @@
 // each role and which room it uses, lists what it will add, then makes the normal RPC calls (runPlan).
 import {
   connectionsOn,
+  defaultAutomationTarget,
   findTemplate,
   type GroupView,
+  mayJoin,
   missingChoices,
   planLines,
   planTemplate,
@@ -76,7 +78,7 @@ export const ApplyTemplateSheet = ({ s }: { s: Extract<SheetT, { _tag: "ApplyTem
   const toast = useToast()
   const tpl = findTemplate(s.templateId)
   const view = store.groups[s.groupId]
-  const mine = store.bots.map((b) => b.bot)
+  const mine = store.bots.map((b) => b.bot).filter((b) => mayJoin(b, s.groupId))
   const rooms = view?.rooms.map((r) => r.room) ?? []
   const [bots, setBots] = useState<Partial<Record<TemplateRole, string>>>(() =>
     Object.fromEntries(
@@ -96,7 +98,16 @@ export const ApplyTemplateSheet = ({ s }: { s: Extract<SheetT, { _tag: "ApplyTem
   }
   const missing = missingChoices(tpl, choices)
   const ready = missing.roles.length === 0 && !missing.room
-  const plan = ready ? planTemplate(tpl, choices, (id) => mine.find((b) => b.id === id)!.gates) : []
+  const botOf = (id: string) => mine.find((b) => b.id === id)!
+  const plan = ready
+    ? planTemplate(
+        tpl,
+        choices,
+        (id) => botOf(id).gates,
+        (id) => botOf(id).gatesFollowMode,
+        (id) => defaultAutomationTarget(store, botOf(id)) ?? { _tag: "quiet" },
+      )
+    : []
   const name = (id: string) => mine.find((b) => b.id === id)?.displayName ?? id
   const back = () => openSheet({ _tag: "GroupSettings", groupId: s.groupId, tab: "templates" })
   const apply = () => {
