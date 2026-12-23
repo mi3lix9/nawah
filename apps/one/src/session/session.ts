@@ -111,14 +111,17 @@ export const makeSession = (o: {
       return yield* f(yield* NawahClient)
     })
 
-  const run = <A>(f: (c: NawahClientShape) => Effect.Effect<A, ClientFailure>) =>
-    runtime.runPromiseExit(withClient(f)).then((exit) => {
+  // The runtime outlives this session: a call made after it ended would go out as whoever signed in next.
+  const run = <A>(f: (c: NawahClientShape) => Effect.Effect<A, ClientFailure>): Promise<A> => {
+    if (disposed) return Promise.reject(Object.assign(new Error(t("fail.session")), { _tag: "Unauthenticated" }))
+    return runtime.runPromiseExit(withClient(f)).then((exit) => {
       if (Exit.isSuccess(exit)) return exit.value
       const failure = Cause.findErrorOption(exit.cause)
       throw Option.isSome(failure)
         ? Object.assign(new Error(describeFailure(failure.value)), { _tag: failure.value._tag })
         : new Error(t("common.error"))
     })
+  }
   const call = <T extends ApiTag>(tag: T, payload: ApiPayload<T>) => run((c) => c.call(tag, payload))
 
   const markDelivered = (marks: ReadonlyArray<Mark>) => {
