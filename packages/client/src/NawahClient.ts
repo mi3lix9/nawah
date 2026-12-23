@@ -1,3 +1,4 @@
+import { failureWords } from "./failureWords.ts"
 import { tClient } from "./messages.ts"
 import type {
   AgentRpcs,
@@ -169,6 +170,7 @@ export const describeFailure = (e: ClientFailure | AuthFailed): string => {
     case "Forbidden":
     case "Invalid":
     case "Conflict":
+      return failureWords(e)
     case "Offline":
     case "ServerOutdated":
     case "AuthFailed":

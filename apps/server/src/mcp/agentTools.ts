@@ -9,6 +9,7 @@ import {
   type AutomationRunId,
   type ApprovalId,
   type GroupId,
+  type NawahTool,
   type Gates,
   type RuntimeMode,
   type TurnId,
@@ -19,6 +20,7 @@ import { AutomationService } from "../automations/AutomationService.ts"
 import { gatesLine } from "../bots/prompt.ts"
 import { ApprovalService } from "../bots/ApprovalService.ts"
 import { Bot } from "../bots/Bot.ts"
+import { ownerZone } from "./action.ts"
 import type { BotThread } from "./mcp.ts"
 import { describe, faceSchema, type McpTool, type ToolOutcome } from "./tools.ts"
 
@@ -66,7 +68,7 @@ interface AgentTool {
   readonly notes?: true
 }
 
-const AGENT_TOOLS: Record<string, AgentTool> = {
+const AGENT_TOOLS = {
   automations_list: {
     description: "Your automations: the ones your owner made and the ones you made for yourself.",
     args: Empty,
@@ -115,7 +117,7 @@ const AGENT_TOOLS: Record<string, AgentTool> = {
     ownerOnly: false,
     wakeOnly: false,
   },
-}
+} satisfies Partial<Record<NawahTool, AgentTool>> as Record<string, AgentTool>
 
 export const AGENT_TOOL_NAMES: ReadonlyArray<string> = Object.keys(AGENT_TOOLS)
 export const isAgentTool = (name: string): boolean => AGENT_TOOL_NAMES.includes(name)
@@ -195,10 +197,6 @@ export const callAgentTool = (
           return yield* automations.listForBot(thread.botId)
         case "automations_create": {
           const a = decoded as typeof CreateArgs.Type
-          const sql = yield* SqlClient.SqlClient
-          // The owner's time zone (their status rules know it), else UTC.
-          const [zone] = yield* sql<{ timeZone: string | null }>`
-            SELECT time_zone FROM person_rules WHERE person_id = ${thread.ownerId}`.pipe(Effect.orDie)
           const draft: AutomationDraft = {
             name: a.name,
             enabled: true,
@@ -211,7 +209,7 @@ export const callAgentTool = (
                   ? { _tag: "bot-chat" }
                   : yield* automations.defaultTarget(thread.botId),
             activeHours: a.activeHours ?? null,
-            timeZone: a.timeZone ?? zone?.timeZone ?? "UTC",
+            timeZone: a.timeZone ?? (yield* ownerZone(thread.ownerId)),
             thread: a.thread ?? "fresh",
             skipIfNothingNew: a.skipIfNothingNew ?? false,
           }

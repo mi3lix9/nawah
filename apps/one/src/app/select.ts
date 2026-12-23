@@ -1,5 +1,5 @@
 // Derived data the web keeps in apps/web/src/app/select.ts that @nawah/client doesn't have. Pure.
-import { messageText, type Store } from "@nawah/client"
+import { isPromptTitle, messageText, type Store } from "@nawah/client"
 import type { ChannelRow, HomeRow, Message as ChatMessage, PersonWithStatus } from "@nawah/contracts"
 
 export type ListKind = "all" | "unread" | "mentions" | "people" | "groups" | "bots" | "channels"
@@ -39,7 +39,7 @@ export const customWords = (c: { readonly emoji?: string | undefined; readonly t
 
 /** A thread's name: its title, else the root's first line. */
 export const threadName = (root: ChatMessage) =>
-  root.threadTitle ??
+  (root.threadTitle !== null && isPromptTitle(root) ? null : root.threadTitle) ??
   messageText(root)
     .trim()
     .split("\n")[0]!

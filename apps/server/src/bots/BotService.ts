@@ -1,4 +1,5 @@
 import {
+  known,
   Conflict,
   isReservedHandle,
   Forbidden,
@@ -210,7 +211,7 @@ export class BotService extends Context.Service<
       const requireOwner = Effect.fn("BotService.requireOwner")(function* (me: PersonId, botId: BotId) {
         const bot = yield* load(botId)
         if (!bot) return yield* new NotFound({ what: "bot", id: botId })
-        if (bot.ownerId !== me) return yield* new Forbidden({ message: "This Bot isn't yours" })
+        if (bot.ownerId !== me) return yield* new Forbidden(known("bot-not-yours"))
         return bot
       })
 

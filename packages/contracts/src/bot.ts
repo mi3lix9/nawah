@@ -18,6 +18,7 @@ import {
   T3ThreadId,
   TurnId,
 } from "./ids.ts"
+import { ApprovalAction } from "./nawahTools.ts"
 import { DisplayName, Handle } from "./person.ts"
 import { BotTemplateInfo } from "./templateRef.ts"
 
@@ -596,6 +597,10 @@ export const Approval = Schema.Struct({
   reason: Schema.NullOr(ApprovalReason).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
   /** What `always-allow-similar` would allow from now on, e.g. "git status"; null: not offered. */
   similar: Schema.NullOr(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** Set when it asks to use one of Nawah's own tools: what will happen and where. `summary` and `detail` stay for older apps. */
+  action: Schema.NullOr(ApprovalAction).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
+  /** The Group of its conversation; null outside one, and from older servers. */
+  groupId: Schema.NullOr(GroupId).pipe(Schema.withDecodingDefaultKey(Effect.succeed(null))),
 })
 export type Approval = typeof Approval.Type
 

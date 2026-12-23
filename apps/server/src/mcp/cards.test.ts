@@ -1,11 +1,11 @@
 import { it } from "@effect/vitest"
-import type { ToolGroup } from "@nawah/contracts"
+import { NAWAH_TOOLS, type ToolGroup } from "@nawah/contracts"
 import { Effect } from "effect"
 import { describe, expect } from "vitest"
 import { botWorld } from "../../test/bots.ts"
 import { desk, scopeWorld } from "../../test/desk.ts"
 import { send, TestApp } from "../../test/support.ts"
-import { cardOf, needsNoCard } from "./cards.ts"
+import { cardFor, cardOf } from "./cards.ts"
 import { botTools, BOT_TOOL_GROUPS, byTool } from "./tools.ts"
 import { TEAM_TOOLS } from "./teamTools.ts"
 import { AGENT_TOOL_NAMES } from "./agentTools.ts"
@@ -36,6 +36,9 @@ describe("which of our tools need a provider card", () => {
   const all = ["nawah_context", ...botTools().map((t) => t.name), ...TEAM_TOOLS.map((t) => t.name), ...AGENT_TOOL_NAMES]
   const having = (card: "none" | "here" | "ask") => all.filter((t) => cardOf(t) === card).sort()
 
+  it("the list the app has words for is the list there is", () =>
+    expect([...all, "media_upload"].sort()).toEqual([...NAWAH_TOOLS].sort()))
+
   it("only what reports on its own turn, reads, or this server checks itself goes without one", () => {
     expect(having("none")).toEqual(FREE)
     expect(having("here")).toEqual(HERE)
@@ -52,6 +55,8 @@ describe("which of our tools need a provider card", () => {
     (tool) => expect(cardOf(tool)).toBe("ask"),
   )
 })
+
+const needsNoCard = (...a: Parameters<typeof cardFor>) => Effect.map(cardFor(...a), (card) => card === "none")
 
 it.layer(TestApp, { timeout: 120_000 })("a call of ours that waits for the provider's approval", (it) => {
   it.effect("the owner's turn in a Group room reads that room without a card; anything further asks", () =>

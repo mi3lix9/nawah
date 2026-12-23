@@ -1,5 +1,5 @@
 // A Bot reply's working line, to-do list and steps: apps/web/src/features/bot/view.ts WorkingRow, TodoRow, StepsDetails.
-import { bodyWords, type Store, todoProgress } from "@nawah/client"
+import { bodyWords, type Store, todoProgress, toolStepWords } from "@nawah/client"
 import type { Message } from "@nawah/contracts"
 import { useState } from "react"
 import { t } from "../../../i18n.ts"
@@ -76,7 +76,7 @@ export const WorkingRow = ({ m, store }: { m: Message; store: Store }) => {
       className="flex max-w-full min-w-0 items-center gap-2 px-1 py-1 text-sm text-[var(--muted)]"
     >
       <Dot />
-      <span className="truncate">{last ? last.title : t("thinking")}</span>
+      <span className="truncate">{last ? (toolStepWords(last.kind, last.title) ?? last.title) : t("thinking")}</span>
     </p>
   )
 }

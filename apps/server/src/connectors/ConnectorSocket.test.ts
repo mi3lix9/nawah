@@ -183,6 +183,16 @@ it.layer(Server, { timeout: 120_000 })("connector socket and claim route", (it) 
       yield* ask("r3", { nawahTool: { name: "messages_send", input: { conversationId: chat.id } } })
       yield* waitFor(turnStates(bot.id), (s) => s.join() === "awaiting-approval")
       expect((yield* shown()).filter((k) => k === "approval")).toHaveLength(2)
+      // The card of ours says what will happen, in the owner's own chat; the other has nothing but its words.
+      const pending = yield* h["approvals.pending"]({})
+      expect(pending.map((a) => a.action).sort((a, b) => Number(b === null) - Number(a === null))).toEqual([
+        null,
+        {
+          tool: "messages_send",
+          input: { conversationId: chat.id },
+          names: { [chat.id]: { kind: "bot-chat", name: "" } },
+        },
+      ])
       expect(seen.filter((c) => c._tag === "Respond")).toHaveLength(1)
     }),
   )

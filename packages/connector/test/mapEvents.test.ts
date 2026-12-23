@@ -431,8 +431,9 @@ describe("Nawah's own tools", () => {
       text: `mcp__${OURS}__wake_done: {"notify":false}`,
     })
     expect(tool).toEqual({ name: "wake_done", input: { notify: false } })
-    // The step shows the tool without the server's private name.
-    expect(steps).toMatchObject([{ step: { title: "mcp__nawah__wake_done" } }])
+    // The step says it is ours, as no other server's tool can: their names have no space.
+    expect(steps).toMatchObject([{ step: { kind: "tool", title: "Nawah: wake_done" } }])
+    expect(ask("mcp__nawah__wake_done").steps).toMatchObject([{ step: { title: "mcp__nawah__wake_done" } }])
   })
 
   it.each([

@@ -17,9 +17,9 @@ The first answer wins. A second answer to the same approval fails with `Conflict
 | Person | Sees |
 |---|---|
 | The Bot's owner | A card with what the Bot wants to do (tool, command or path) and the three buttons. Also an Inbox item and a "needs you" strip |
-| Everyone else in the conversation | "Waiting for <owner>", with no command text |
+| Everyone else in the conversation | "Waiting for <owner>" on the card, and the turn's steps |
 
-The owner's card is the only place the command appears. The shared thread gets a message whose body is "Needs approval", later "Allowed", "Always allowed", "Denied" or "Expired".
+For one of Nawah's own tools, the owner's card says in words what will happen and where: "Post in #general, Nawah Team", with the text. The turn's steps, which everyone in the conversation sees, name the command too. The shared thread gets a message whose body is "Needs approval", later "Allowed", "Always allowed", "Denied" or "Expired".
 
 ## ⏳ When an approval ends
 

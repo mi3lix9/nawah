@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Option, Schema } from "effect"
 import type { TurnEvent } from "@nawah/contracts"
-import { MAX_HTML, TurnId, T3RequestId } from "@nawah/contracts"
+import { MAX_HTML, NAWAH_STEP, TurnId, T3RequestId } from "@nawah/contracts"
 import { t3AttachmentsDir } from "../discover.ts"
 import { T3Message, T3Question, T3Run, T3TodoStep, T3TurnItem, type T3Projection, type T3ThreadItem } from "./schema.ts"
 
@@ -237,7 +237,7 @@ export const makeTurnMapper = (
         const nativeId = nativeIdOf(item)
         if (nativeId !== null && item.toolName) calls.set(nativeId, { toolName: item.toolName, input: item.input })
         const name = item.toolName ?? item.title ?? "Tool"
-        const shown = prefix !== null && name.startsWith(prefix) ? `mcp__nawah__${name.slice(prefix.length)}` : name
+        const shown = prefix !== null && name.startsWith(prefix) ? `${NAWAH_STEP}${name.slice(prefix.length)}` : name
         return [...step(item.id, "tool", shown, null), ...html(item)]
       }
       case "error":
@@ -251,7 +251,7 @@ export const makeTurnMapper = (
         const ours = nawahTool(item)
         // Our own tool is named without the server's private name, its arguments below; `text` stays as T3 has it.
         const summary = ours
-          ? `Nawah: ${ours.name}`
+          ? `${NAWAH_STEP}${ours.name}`
           : oneLine(item.prompt ?? item.title ?? item.reason ?? item.requestKind ?? "Approval needed")
         const detail = ours
           ? JSON.stringify(ours.input, null, 2)

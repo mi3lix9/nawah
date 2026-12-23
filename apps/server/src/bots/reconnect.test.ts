@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest"
 import {
   CAPABILITY_RESUME,
+  known,
   type ApprovalId,
   type BotId,
   type ConnectorCommand,
@@ -106,7 +107,7 @@ it.layer(TestApp, { timeout: 120_000 })("the connector restarts", (it) => {
       const [card] = yield* cards(w.turnId)
       expect(yield* states(w.bot.id)).toBe("awaiting-approval")
       const away = yield* Effect.flip(decide(w, card!.id))
-      expect(away).toMatchObject({ _tag: "Invalid", message: "Your computer is offline" })
+      expect(away).toMatchObject({ _tag: "Invalid", ...known("computer-offline") })
       yield* send(w.owner.id, w.chat.id, "one more thing")
 
       const back = yield* fakeConnector(w.connectorId, ["r1"])
@@ -399,10 +400,15 @@ it.live(
           const [card] = yield* cards(turnId)
           yield* decide(w, card!.id)
           yield* event(w.a.id, turnId, done("All tidy"))
+          // T3 names it after our own English prompt; the Thread keeps the task's name.
+          yield* event(w.a.id, turnId, (t) => ({ _tag: "ThreadTitled", turnId: t, title: "Tidy every 60 min" }))
           yield* waitFor(turnRow(turnId), (r) => r?.state === "completed")
           expect(yield* everything(w.owner, w.cid)).toContainEqual(
             expect.objectContaining({ body: "All tidy", kind: "bot-reply" }),
           )
+          expect(
+            yield* sql`SELECT thread_title FROM messages WHERE ref = 'automation-run' AND conversation_id = ${w.cid}`,
+          ).toEqual([{ threadTitle: null }])
           expect(yield* sql`SELECT outcome FROM automation_runs WHERE automation_id = ${automationId}`).toEqual([
             { outcome: "posted" },
           ])

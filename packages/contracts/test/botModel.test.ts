@@ -336,4 +336,32 @@ describe("supportedMode and effectiveGates", () => {
     const ours = { ...asked, nawahTool: { name: "wake_done", input: { notify: false } } }
     expect(decode(TurnEvent, encode(TurnEvent, ours as never))).toEqual(ours)
   })
+  it("an Approval from an older server has no action and no Group; one from a newer names what this app doesn't know", () => {
+    const old = {
+      id: "a_1",
+      botId: "b_1",
+      turnId: "t_1",
+      conversationId: "c_1",
+      t3RequestId: "r",
+      tool: "command",
+      summary: "ls",
+      detail: null,
+      questions: null,
+      answers: null,
+      state: "pending",
+      decidedBy: null,
+      decidedAt: null,
+      createdAt: 1,
+    }
+    expect(decode(Approval, old)).toMatchObject({ action: null, groupId: null })
+    const action = {
+      tool: "moon_land",
+      input: { a: [1, null] },
+      names: { x: { kind: "crater", name: "Tycho", depth: 5 }, y: null },
+    }
+    expect(decode(Approval, { ...old, action }).action).toEqual({
+      ...action,
+      names: { x: { kind: "crater", name: "Tycho" }, y: null },
+    })
+  })
 })

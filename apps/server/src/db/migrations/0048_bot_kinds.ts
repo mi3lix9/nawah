@@ -63,6 +63,9 @@ export const botKinds = Effect.gen(function* () {
   // Signs web chat visitors' tokens when WEB_CHAT_SECRET is unset, made at the first visitor.
   yield* sql`ALTER TABLE server_state ADD COLUMN web_chat_secret text`
 
+  // What a call of one of Nawah's own tools will do (`ApprovalAction`). Text, not jsonb: arguments may hold a NUL.
+  yield* sql`ALTER TABLE approvals ADD COLUMN action text`
+
   // What a restart needs of a turn that waits for an Approval (bots/Bot.ts `Waiting`), and whether T3's run of a turn that
   // is over must still be stopped, once the computer is back.
   yield* sql`ALTER TABLE bot_turns ADD COLUMN waiting jsonb, ADD COLUMN stop_owed boolean NOT NULL DEFAULT false`

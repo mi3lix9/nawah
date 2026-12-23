@@ -1,4 +1,5 @@
 import {
+  known,
   Conflict,
   isOutsideMember,
   type Approval,
@@ -310,7 +311,7 @@ export class OutsideOutbox extends Context.Service<
         actor: PersonId,
       ) {
         const settled = yield* approvals.settle(approval.id, decision === "deny" ? "denied" : "allowed", actor)
-        if (!settled) return yield* new Conflict({ message: "This request was already answered or has expired" })
+        if (!settled) return yield* new Conflict(known("approval-closed"))
         for (const card of yield* approvals.messagesOf(approval.id))
           yield* messages.setBody(card as MessageId, decision === "deny" ? "Denied" : "Allowed", false)
         const t0 = yield* now

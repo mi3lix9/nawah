@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import type { Approval, Message } from "@nawah/contracts"
-import { approvalOfTurn, runPost, runUnloaded, runWaits } from "./automationRuns.ts"
+import { approvalOfTurn, otherApprovals, runPost, runUnloaded, runWaits } from "./automationRuns.ts"
 import { emptyStore, type Store } from "./store.ts"
 
 const m = (id: string, o: Partial<Message> = {}) =>
@@ -53,5 +53,11 @@ describe("an automation run in a chat", () => {
     assert.strictEqual(approvalOfTurn(store(null, approval("pending")), "b_1", "t_1" as never)?.id, "a_1")
     assert.isNull(approvalOfTurn(store(null, approval("denied")), "b_1", "t_1" as never))
     assert.isNull(approvalOfTurn(store(null, approval("pending")), "b_1", null))
+    // A turn I asked for myself is in no list: its Approval is still said.
+    const others = (state: Approval["state"], shown: ReadonlyArray<string>) =>
+      otherApprovals(store(null, approval(state)), "b_1", shown as never).map((a) => a.id as string)
+    assert.deepStrictEqual(others("pending", []), ["a_1"])
+    assert.deepStrictEqual(others("pending", ["t_1"]), [])
+    assert.deepStrictEqual(others("allowed", []), [])
   })
 })

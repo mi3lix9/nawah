@@ -1154,6 +1154,8 @@ export class FakeDb {
       createdAt: this.now(),
       reason: "question",
       similar: null,
+      action: null,
+      groupId: null,
     }
     turn.approvalId = approval.id
     this.approvals.set(approval.id, approval)
@@ -1268,6 +1270,8 @@ export class FakeDb {
       createdAt: this.now(),
       reason: "mode",
       similar: commandPrefix(detail),
+      action: null,
+      groupId: null,
     }
     turn.approvalId = approval.id
     this.approvals.set(approval.id, approval)
@@ -3077,6 +3081,8 @@ export class FakeDb {
       createdAt: at(67 * MIN),
       reason: "mode",
       similar: null,
+      action: null,
+      groupId: null,
     }
     this.approvals.set(pending.id, pending)
     this.botStatus.set(reviewer, { botId: id(reviewer), state: "needs-you", detail: "1 waiting" })
@@ -3310,6 +3316,8 @@ export class FakeDb {
       createdAt: at(2 * DAY - 3 * MIN),
       reason: "mode",
       similar: null,
+      action: null,
+      groupId: null,
     }
     this.approvals.set(allowed.id, allowed)
     say(atlasChat.id, atlas, "Allowed", 2 * DAY - 3 * MIN, {

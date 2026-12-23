@@ -1,4 +1,5 @@
 import {
+  known,
   Conflict,
   Forbidden,
   NotFound,
@@ -194,7 +195,7 @@ export class BotRequests extends Context.Service<
           RETURNING id, bot_id, person_id, conversation_id, trigger_message_id, state, created_at, decided_at`.pipe(
           Effect.orDie,
         )
-        if (!row) return yield* new Conflict({ message: "This request was already answered or has expired" })
+        if (!row) return yield* new Conflict(known("approval-closed"))
         if (answer === "always") {
           yield* sql`
             INSERT INTO bot_grants (bot_id, subject_kind, subject_id, level, "by", created_at)

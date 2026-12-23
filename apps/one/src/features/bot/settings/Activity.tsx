@@ -5,8 +5,10 @@ import {
   activityMinutes,
   activityState,
   approvalOfTurn,
+  approvalWords,
   botActivityOf,
   directory,
+  otherApprovals,
   reasonWords,
   runSummaryWords,
   t3ThreadUrl,
@@ -147,7 +149,13 @@ export const Activity = ({ bot, titleRef }: PageProps) => {
   const going = (a: BotActivityItem) => activityState(a.state) === "running" || activityState(a.state) === "waiting"
   // A run that ended by asking whether to post still waits.
   const [held, ended] = [(area?.recent ?? []).filter(asks), (area?.recent ?? []).filter((r) => !asks(r))]
-  const now = [...[...(area?.running ?? []), ...held].map(runRow), ...people.filter(going).map(turnRow)]
+  // My own turn that waits: it is in neither list, also while its computer is away.
+  const others = otherApprovals(
+    store,
+    bot.id,
+    [...(area?.running ?? []), ...held, ...people.filter(going)].map((x) => x.turnId),
+  ).map((a) => row(a.id, <Tile icon="hand" />, approvalWords(a), taskMoment(a.createdAt), waits(a)))
+  const now = [...others, ...[...(area?.running ?? []), ...held].map(runRow), ...people.filter(going).map(turnRow)]
   const past = [
     ...ended.map((r) => ({ at: r.startedAt, show: () => runRow(r) })),
     ...people.filter((a) => !going(a)).map((a) => ({ at: a.startedAt, show: () => turnRow(a) })),

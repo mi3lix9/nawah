@@ -3,7 +3,7 @@ import { Effect, Stream } from "effect"
 import { SqlClient } from "effect/sql"
 import { Bot } from "../bots/Bot.ts"
 import { dieCluster } from "../cluster.ts"
-import { needsNoCard } from "../mcp/cards.ts"
+import { cardFor } from "../mcp/cards.ts"
 import { Workspace } from "../workspace/Workspace.ts"
 import { ConnectorRegistry, type ConnectorSession } from "./ConnectorRegistry.ts"
 import { ConnectorService } from "./ConnectorService.ts"
@@ -63,11 +63,13 @@ export const connectorHandlers = Effect.gen(function* () {
         if (!live || !(yield* registry.isCurrent(live))) return
         const botId = yield* botOfTurn(event.turnId, live.connectorId)
         if (!botId) return
-        const noCard =
+        const card =
           event._tag === "ApprovalRequested" && event.nawahTool !== undefined
-            ? yield* needsNoCard(live.connectorId, botId as BotId, event.turnId, event.nawahTool)
-            : false
-        yield* botClient(botId).TurnEvent({ event, noCard }).pipe(dieCluster, Effect.orDie)
+            ? yield* cardFor(live.connectorId, botId as BotId, event.turnId, event.nawahTool)
+            : null
+        yield* botClient(botId)
+          .TurnEvent({ event, ...(card === "none" ? { noCard: true } : card === null ? {} : { action: card }) })
+          .pipe(dieCluster, Effect.orDie)
       }),
   })
 })

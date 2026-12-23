@@ -1,4 +1,5 @@
 import {
+  known,
   CAPABILITY_BOT_RECIPES,
   CAPABILITY_BOT_SKILLS,
   CAPABILITY_SKILLS,
@@ -222,8 +223,8 @@ export class ConnectorService extends Context.Service<
           .send(connectorId, (commandId) => ({ _tag: tag, commandId }), "15 seconds")
           .pipe(
             Effect.catchTags({
-              ConnectorOffline: () => Effect.fail(new Invalid({ message: "Your computer is offline" })),
-              CommandTimeout: () => Effect.fail(new Invalid({ message: "Your computer didn't answer" })),
+              ConnectorOffline: () => Effect.fail(new Invalid(known("computer-offline"))),
+              CommandTimeout: () => Effect.fail(new Invalid(known("computer-silent"))),
             }),
           )
       })
@@ -318,7 +319,7 @@ export class ConnectorService extends Context.Service<
             (commandId) => ({ _tag: "ReadSkill", commandId, projectId, botHandle, model, name }),
             "20 seconds",
           )
-          .pipe(Effect.mapError(() => new Invalid({ message: "Your computer didn't answer" })))
+          .pipe(Effect.mapError(() => new Invalid(known("computer-silent"))))
         if (!result.ok || !result.skillFiles)
           return yield* new Invalid({ message: (result.error ?? "The skill can't be read").slice(0, 300) })
         return result.skillFiles

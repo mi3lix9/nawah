@@ -1,4 +1,13 @@
-import type { BotState, HtmlPage, Question, T3RequestId, T3ThreadId, TurnState, TurnStep } from "@nawah/contracts"
+import type {
+  ApprovalAction,
+  BotState,
+  HtmlPage,
+  Question,
+  T3RequestId,
+  T3ThreadId,
+  TurnState,
+  TurnStep,
+} from "@nawah/contracts"
 
 /**
  * The lifecycle of one Bot turn as a pure function: (machine, event) -> (machine, effects).
@@ -29,6 +38,8 @@ export interface ApprovalAsk {
   readonly questions?: ReadonlyArray<Question>
   /** The prefix rule its approval may offer. */
   readonly similar?: string | null
+  /** A call of one of Nawah's own tools: what the card says it will do. */
+  readonly action?: ApprovalAction | null
 }
 
 export type Event =

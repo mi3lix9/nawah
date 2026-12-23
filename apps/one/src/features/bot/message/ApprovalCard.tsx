@@ -1,6 +1,7 @@
 // The approval card, while it is open: what the Bot wants to run and on which computer, why it asks (with a way to that
 // setting), and the answers that hold. Its owner decides; everyone else sees only that it waits.
 import {
+  actionAsks,
   type AnswerDraft,
   answersOf,
   approvalChoices,
@@ -30,6 +31,7 @@ import { useSession } from "../../../session/provider.tsx"
 import { Button, cn, Icon } from "../../../ui/index.ts"
 import type { MessageActions } from "../../conversation/message/actions.ts"
 import { loadBotPlaces } from "../settings/Groups.tsx"
+import { ActionDetails } from "./ActionDetails.tsx"
 
 type Drafts = AnswerDraft
 
@@ -161,7 +163,10 @@ const ANSWERS: Record<
   { variant: "primary" | "secondary" | "ghost"; words: (a: Approval) => string }
 > = {
   "allow-once": { variant: "primary", words: () => t("approval.allowOnce") },
-  "always-allow": { variant: "secondary", words: () => t("approval.alwaysThis") },
+  "always-allow": {
+    variant: "secondary",
+    words: (a) => t(a.action === null ? "approval.alwaysThis" : "approval.alwaysAction"),
+  },
   "always-allow-similar": {
     variant: "secondary",
     words: (a) => t("approval.alwaysSimilar", { command: `\u2066${a.similar ?? ""}\u2069` }),
@@ -215,12 +220,14 @@ export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act:
       : t(asks ? "question.waits" : "approval.waits", { bot: name, owner: iso(owner) })
     : asks
       ? t("question.asks", { bot: name })
-      : // Its own request (to post, to spend, …) isn't a command on the computer.
-        approval.reason === "gate"
-        ? t("approval.asks", { bot: name })
-        : computer === null
-          ? t("approval.runsHere", { bot: name })
-          : t("approval.runsOn", { bot: name, computer: iso(computer) })
+      : approval.action !== null
+        ? actionAsks(name)
+        : // Its own request (to post, to spend, …) isn't a command on the computer.
+          approval.reason === "gate"
+          ? t("approval.asks", { bot: name })
+          : computer === null
+            ? t("approval.runsHere", { bot: name })
+            : t("approval.runsOn", { bot: name, computer: iso(computer) })
   const why = approval && mine ? whyWords(store, approval, name, view) : null
   const setting = approval && mine ? approvalSetting(approval.reason, groupId) : null
   return (
@@ -228,7 +235,7 @@ export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act:
       id={`approval-${m.ref ?? m.id}`}
       role="group"
       aria-label={t("approvalLabel", {
-        what: approval?.summary ?? t("fromBot", { name: bot.name }),
+        what: approval ? approvalWords(approval) : t("fromBot", { name: bot.name }),
         time: timeLabel(m.createdAt),
       })}
       className={cn(
@@ -242,7 +249,8 @@ export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act:
       {approval && questions ? (
         <QuestionForm questions={questions} mine={mine} busy={busy} draft={draft} setDraft={setDraft} />
       ) : null}
-      {approval && !questions ? (
+      {approval?.action ? <ActionDetails action={approval.action} /> : null}
+      {approval && !questions && !approval.action ? (
         <pre
           dir={approval.reason === "gate" ? "auto" : "ltr"}
           className={cn(
@@ -254,13 +262,13 @@ export const ApprovalCard = ({ m, store, act }: { m: Message; store: Store; act:
           {approvalWords(approval)}
         </pre>
       ) : null}
-      {approval?.detail ? (
+      {approval?.detail && !approval.action ? (
         <p
-          dir="auto"
+          dir={approval.reason === "gate" ? "auto" : "ltr"}
           className={cn(
             "text-xs whitespace-pre-wrap text-[var(--muted)] [overflow-wrap:anywhere]",
             SCROLLS,
-            approval.reason !== "gate" && "font-mono",
+            approval.reason !== "gate" && "text-left! font-mono",
           )}
         >
           {approval.detail}

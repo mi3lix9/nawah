@@ -7,6 +7,7 @@ import {
   approvalWords,
   automationRunWords,
   bodyWords,
+  isPromptTitle,
   reasonWords,
   runSummaryWords,
   serverAr,
@@ -64,8 +65,21 @@ describe("what the server stored in English", () => {
         "يحتاج إلى موافقة",
       )
       assert.strictEqual(botStateWords("needs-you", "1 waiting"), "يحتاجك · طلب واحد ينتظر")
+      const step = (ref: string) => bodyWords({ kind: "bot-step", body: "Nawah: groups_updateRoom", ref })
+      assert.strictEqual(step("tool"), "تعديل غرفة")
+      assert.strictEqual(step("command"), "Nawah: groups_updateRoom")
       assert.strictEqual(botStateWords("working", "Running tests"), "يعمل · Running tests")
     })
+  })
+
+  it("a run's Thread that T3 named after our prompt goes by the run's own line; a member's name stays", () => {
+    const run = (body: string, threadTitle: string | null) =>
+      isPromptTitle({ ref: "automation-run", body, threadTitle })
+    assert.isTrue(run("Tidy · Sun, Mon, Tue 09:00", "Tidy Sun, Mon, Tue 09:00"))
+    assert.isTrue(run("Tidy · Weekdays 09:00", "Woken by: Tidy"))
+    assert.isFalse(run("Tidy · Sun, Mon, Tue 09:00", "Office plants"))
+    assert.isFalse(run("Tidy · Sun, Mon, Tue 09:00", null))
+    assert.isFalse(isPromptTitle({ ref: null, body: "x · Sun, Mon 09:00", threadTitle: "Sun, Mon" }))
   })
 
   it("in English everything stays as stored", () => {

@@ -2,6 +2,7 @@
 // ones we know in the app's language; anything else, a Bot's own words above all, stays exactly as it is.
 import type { Approval, Message } from "@nawah/contracts"
 import { locale, makeT, type Translation } from "@nawah/ui/i18n"
+import { actionLine, toolStepWords } from "./actionWords.ts"
 import { everyWords, isWeekdays, weekdayShort } from "./agentWords.ts"
 
 const en = {
@@ -153,6 +154,13 @@ export const automationRunWords = (body: string): string =>
     return words && `${name === "Approval" ? tServer("server.approval") : name} · ${words}`
   })
 
+/** T3 used to name a run's Thread after our English prompt ("Tidy: Sun, Mon, Tue 09:00"): the run's own line says it better. */
+export const isPromptTitle = (m: Pick<Message, "body" | "ref" | "threadTitle">): boolean => {
+  if (m.ref !== "automation-run" || m.threadTitle === null) return false
+  const [days] = m.body.slice(m.body.lastIndexOf(" · ") + 3).split(" ")
+  return /^Woken by/i.test(m.threadTitle) || (/^[A-Z][a-z]{2},$/.test(days ?? "") && m.threadTitle.includes(days!))
+}
+
 /** How a turn ended, when the server says it. */
 const knownEnd = (s: string): string | null => {
   const failed = /^(Failed|Couldn't start this turn): (.+)$/s.exec(s)
@@ -180,7 +188,7 @@ export const bodyWords = (m: Pick<Message, "kind" | "body" | "ref">): string => 
     case "approval":
       return shown(m.body, line)
     case "bot-step":
-      return shown(m.body, knownReason)
+      return toolStepWords(m.ref, m.body) ?? shown(m.body, knownReason)
     case "system":
       return m.ref === "automation-run"
         ? automationRunWords(m.body)
@@ -193,16 +201,18 @@ export const bodyWords = (m: Pick<Message, "kind" | "body" | "ref">): string => 
 }
 
 /** What an Approval asks for: a gate's request is the server's sentence, anything else is the command itself. */
-export const approvalWords = (a: Pick<Approval, "reason" | "summary">): string =>
-  a.reason !== "gate"
-    ? a.summary
-    : shown(a.summary, (s) => {
-        const post = /^Post in (#.+)$/.exec(s)
-        if (post) return tServer("server.postIn", { room: isolate(post[1]!) })
-        const send = /^Send this reply to (.+?)(?: through (.+))?$/.exec(s)
-        if (!send) return null
-        const name = isolate(send[1]!)
-        return send[2]
-          ? tServer("server.sendThrough", { name, via: isolate(send[2]) })
-          : tServer("server.sendTo", { name })
-      })
+export const approvalWords = (a: Pick<Approval, "reason" | "summary"> & Partial<Pick<Approval, "action">>): string =>
+  a.action
+    ? actionLine({ action: a.action })!
+    : a.reason !== "gate"
+      ? a.summary
+      : shown(a.summary, (s) => {
+          const post = /^Post in (#.+)$/.exec(s)
+          if (post) return tServer("server.postIn", { room: isolate(post[1]!) })
+          const send = /^Send this reply to (.+?)(?: through (.+))?$/.exec(s)
+          if (!send) return null
+          const name = isolate(send[1]!)
+          return send[2]
+            ? tServer("server.sendThrough", { name, via: isolate(send[2]) })
+            : tServer("server.sendTo", { name })
+        })

@@ -110,7 +110,7 @@ bun src/main.ts           # same as `bun run start`; `bun run dev` adds --watch
 | `POST /api/connectors/claim` | Exchanges a link code for a connector token |
 | `GET /api/info` | `{ "app": "nawah", "name": <NAWAH_SERVER_NAME or null>, "rules": …, "needsSetup": … }`, no auth. The Android and iOS app checks it before it signs in to a server |
 | `GET /api/og?path=…`, `GET /api/og/photo?path=…` | The share card (title, description, photo) of a public Channel or an invite link, no auth. The web app's server asks it so shared links unfurl in other apps |
-| `GET /healthz` | Liveness |
+| `GET /healthz` | Liveness. On SIGTERM the server gives open connections 2 seconds, then stops |
 
 The web app's server writes share cards into each page (`apps/one/routes/_middleware.ts`), asking the Nawah server at `ONE_PUBLIC_NAWAH_URL` (or the page's own origin). Set `PUBLIC_URL` on the server to its public address: card photos link to it.
 

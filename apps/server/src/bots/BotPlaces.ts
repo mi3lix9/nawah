@@ -1,4 +1,5 @@
 import {
+  known,
   Forbidden,
   Invalid,
   type Bot,
@@ -86,7 +87,7 @@ export class BotPlaces extends Context.Service<
         const all = yield* rows(botId, null)
         if (ownerId === me) return [...all]
         const mine = yield* Effect.filter(all, (p) => manages(me, p.groupId))
-        if (mine.length === 0) return yield* new Forbidden({ message: "This Bot isn't yours" })
+        if (mine.length === 0) return yield* new Forbidden(known("bot-not-yours"))
         return mine.map((p) => seenBy(me, ownerId, p))
       })
 
@@ -98,7 +99,7 @@ export class BotPlaces extends Context.Service<
       ) {
         const ownerId = yield* ownerOf(botId)
         const limits = yield* manages(me, groupId)
-        if (ownerId !== me && !limits) return yield* new Forbidden({ message: "This Bot isn't yours" })
+        if (ownerId !== me && !limits) return yield* new Forbidden(known("bot-not-yours"))
         const { limitMode = null, ...owners } = patch
         if (Object.values(owners).some((v) => v !== undefined) && ownerId !== me)
           return yield* new Forbidden({ message: "Only the Bot's owner can change this" })

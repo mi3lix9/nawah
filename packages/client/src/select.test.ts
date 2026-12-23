@@ -69,6 +69,28 @@ describe("homeRowPreview", () => {
       "You: \u2068yo\u2069",
     )
   })
+  it("a Group whose Bot waits for me says so, as a Bot Chat does; nobody else has that Approval", () => {
+    const group = { type: "group", group: { id: "g_1", name: "Team" }, unreadRooms: 2 } as unknown as HomeRow
+    const waits = (over: object, bots: ReadonlyArray<string> = ["b_1"]) =>
+      homeRowPreview(
+        {
+          ...store,
+          bots: bots.map((id) => ({ bot: { id, displayName: "Atlas" } })) as never,
+          approvals: {
+            a_1: { id: "a_1", botId: "b_1", conversationId: "c_1", state: "pending", groupId: "g_1", ...over } as never,
+          },
+        },
+        group,
+      )
+    assert.deepStrictEqual(waits({}), { text: "● Atlas · waiting for your OK", tone: "warn" })
+    for (const quiet of [
+      waits({ state: "allowed" }),
+      waits({ groupId: "g_2" }),
+      waits({ groupId: null }),
+      waits({}, []),
+    ])
+      assert.strictEqual(quiet.tone, "muted")
+  })
   it("a Bot's page shows its title, never its HTML", () => {
     const m = { authorId: "p_b", kind: "bot-html", body: "<h1>x</h1>", ref: "Report" } as never
     assert.strictEqual(homeRowPreview(store, row("chat", m)).text, "📄 Report")

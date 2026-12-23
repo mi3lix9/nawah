@@ -1,7 +1,9 @@
 import {
+  known,
   Forbidden,
   NotFound,
   type Approval,
+  type ApprovalAction,
   type ApprovalId,
   type ApprovalRule,
   type ApprovalReason,
@@ -9,6 +11,7 @@ import {
   type Answers,
   type BotId,
   type ConversationId,
+  type GroupId,
   type MemberId,
   type PersonId,
   type Question,
@@ -36,10 +39,16 @@ interface ApprovalRow {
   readonly createdAt: number
   readonly reason: string | null
   readonly similarRule: string | null
+  readonly action: string | null
+  readonly groupId: string | null
 }
 
 const COLUMNS =
-  "id, bot_id, turn_id, conversation_id, t3_request_id, tool, summary, detail, questions, answers, state, decided_by, decided_at, created_at, reason, similar_rule"
+  "id, bot_id, turn_id, conversation_id, t3_request_id, tool, summary, detail, questions, answers, state, decided_by, decided_at, created_at, reason, similar_rule, action"
+/** The Group of its conversation, read beside `COLUMNS`. */
+const groupOf = (table: string) =>
+  `(SELECT c.group_id FROM conversations c WHERE c.id = ${table}.conversation_id) AS group_id`
+const RETURNED = `${COLUMNS}, ${groupOf("approvals")}`
 
 const toApproval = (r: ApprovalRow): Approval => ({
   id: r.id as ApprovalId,
@@ -58,6 +67,8 @@ const toApproval = (r: ApprovalRow): Approval => ({
   createdAt: r.createdAt,
   reason: r.reason as ApprovalReason | null,
   similar: r.similarRule,
+  action: r.action === null ? null : (JSON.parse(r.action) as ApprovalAction),
+  groupId: r.groupId as GroupId | null,
 })
 
 interface RuleRow {
@@ -98,6 +109,7 @@ export interface NewApproval {
   readonly reason: ApprovalReason
   /** The prefix rule `always-allow-similar` would add; left out: none is offered. */
   readonly similar?: string | null
+  readonly action?: ApprovalAction | null
 }
 
 /** What a rule may match of one request; null: nothing of that kind may. */
@@ -162,17 +174,18 @@ export class ApprovalService extends Context.Service<
       const create = Effect.fn("ApprovalService.create")(function* (input: NewApproval) {
         const t = yield* now
         const [row] = yield* sql<ApprovalRow>`
-          INSERT INTO approvals (id, bot_id, turn_id, conversation_id, t3_request_id, tool, summary, detail, questions, reason, similar_rule, state, created_at)
+          INSERT INTO approvals (id, bot_id, turn_id, conversation_id, t3_request_id, tool, summary, detail, questions, reason, similar_rule, action, state, created_at)
           VALUES (${newId("a")}, ${input.botId}, ${input.turnId}, ${input.conversationId}, ${input.t3RequestId}, ${input.tool},
                   ${input.summary}, ${input.detail}, ${input.questions ? JSON.stringify(input.questions) : null}::jsonb,
-                  ${input.reason}, ${input.similar ?? null}, 'pending', ${t})
-          RETURNING ${sql.unsafe(COLUMNS)}`
+                  ${input.reason}, ${input.similar ?? null}, ${input.action ? JSON.stringify(input.action) : null}, 'pending', ${t})
+          RETURNING ${sql.unsafe(RETURNED)}`
         return toApproval(row!)
       }, Effect.orDie)
 
       const prefixed = sql.unsafe(
         COLUMNS.split(", ")
           .map((c) => `a.${c}`)
+          .concat(groupOf("a"))
           .join(", "),
       )
 
@@ -185,8 +198,7 @@ export class ApprovalService extends Context.Service<
       const get = Effect.fn("ApprovalService.get")(function* (me: PersonId, approvalId: ApprovalId) {
         const found = yield* find(approvalId)
         if (!found) return yield* new NotFound({ what: "approval", id: approvalId })
-        if (found.ownerId !== me)
-          return yield* new Forbidden({ message: "Only the person this Bot is waiting for can see its approvals" })
+        if (found.ownerId !== me) return yield* new Forbidden(known("approval-not-visible"))
         return found.approval
       })
 
@@ -210,7 +222,7 @@ export class ApprovalService extends Context.Service<
         const [row] = yield* sql<ApprovalRow>`
           UPDATE approvals SET state = ${state}, decided_by = ${by}, decided_at = ${t},
                                answers = ${answers ? JSON.stringify(answers) : null}::jsonb
-          WHERE id = ${approvalId} AND state = 'pending' RETURNING ${sql.unsafe(COLUMNS)}`
+          WHERE id = ${approvalId} AND state = 'pending' RETURNING ${sql.unsafe(RETURNED)}`
         return row ? toApproval(row) : null
       }, Effect.orDie)
 
@@ -223,7 +235,7 @@ export class ApprovalService extends Context.Service<
           UPDATE approvals SET state = 'expired', decided_at = ${t}
           WHERE turn_id = ${turnId} AND state = 'pending' AND ${ofT3}
             AND NOT ${sql.in("t3_request_id", ["", ...held])}
-          RETURNING ${sql.unsafe(COLUMNS)}`
+          RETURNING ${sql.unsafe(RETURNED)}`
         return rows.map(toApproval)
       }, Effect.orDie)
 
@@ -274,7 +286,7 @@ export class ApprovalService extends Context.Service<
       const rules = Effect.fn("ApprovalService.rules")(function* (me: PersonId, botId: BotId) {
         const owner = yield* botOwner(botId)
         if (owner === null) return yield* new NotFound({ what: "bot", id: botId })
-        if (owner !== me) return yield* new Forbidden({ message: "Only the Bot's owner can see its rules" })
+        if (owner !== me) return yield* new Forbidden(known("rules-not-yours"))
         const rows = yield* sql<RuleRow>`
           SELECT id, bot_id, tool, pattern, match, created_by, created_at FROM approval_rules
           WHERE bot_id = ${botId} ORDER BY created_at, id LIMIT 200`.pipe(Effect.orDie)
@@ -286,8 +298,7 @@ export class ApprovalService extends Context.Service<
           Effect.orDie,
         )
         if (!rule) return yield* new NotFound({ what: "rule", id: ruleId })
-        if ((yield* botOwner(rule.botId as BotId)) !== me)
-          return yield* new Forbidden({ message: "Only the Bot's owner can remove its rules" })
+        if ((yield* botOwner(rule.botId as BotId)) !== me) return yield* new Forbidden(known("rules-not-yours"))
         yield* sql`DELETE FROM approval_rules WHERE id = ${ruleId}`.pipe(Effect.orDie)
       })
 

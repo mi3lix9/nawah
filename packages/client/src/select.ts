@@ -19,7 +19,7 @@ import { tClient } from "./messages.ts"
 import { shownName } from "./contacts.ts"
 import { messageText } from "./html.ts"
 import { sameId } from "./live.ts"
-import type { GroupView, Store } from "./store.ts"
+import { groupOfConversation, type GroupView, type Store } from "./store.ts"
 
 export const orderedRooms = (view: GroupView) => {
   const sectionPos = new Map(view.sections.map((s) => [s.id as string, s.position]))
@@ -242,6 +242,14 @@ export const homeRowPreview = (
   row: HomeRow,
 ): { readonly text: string; readonly tone: "muted" | "warn" | "accent" } => {
   if (row.type === "group") {
+    // Only my own Bots' Approvals are ever in the store: nobody else sees that this one waits.
+    const waits = Object.values(store.approvals).find(
+      (a) =>
+        a.state === "pending" &&
+        (a.groupId ?? groupOfConversation(store, a.conversationId)?.view.group.id) === row.group.id,
+    )
+    const bot = waits && store.bots.find((b) => b.bot.id === waits.botId)?.bot
+    if (bot) return { text: tClient("home.waitingOk", { name: bot.displayName }), tone: "warn" }
     return {
       text: row.unreadRooms > 0 ? tClient("home.roomsNew", { count: row.unreadRooms }) : tClient("home.noNew"),
       tone: "muted",

@@ -1,9 +1,11 @@
 import {
+  known,
   ApiError,
   Answers,
   AutomationId as AutomationIdSchema,
   AutomationRunId as AutomationRunIdSchema,
   Approval,
+  ApprovalAction,
   ApprovalDecision,
   ConnectorId as ConnectorIdSchema,
   ApprovalId,
@@ -13,6 +15,7 @@ import {
   Conflict,
   ConversationId,
   DEFAULT_GATES,
+  FAILURES,
   inertImports,
   Forbidden,
   Invalid,
@@ -161,12 +164,19 @@ export const Bot = Entity.make("Bot", [
     payload: { connectorId: Schema.optionalKey(ConnectorIdSchema), forGood: Schema.optionalKey(Schema.Boolean) },
   }),
   /** `noCard`: the event asks approval for a call of Nawah's own tools that needs none (mcp/cards.ts). */
-  Rpc.make("TurnEvent", { payload: { event: TurnEvent, noCard: Schema.optionalKey(Schema.Boolean) } }),
+  Rpc.make("TurnEvent", {
+    payload: {
+      event: TurnEvent,
+      noCard: Schema.optionalKey(Schema.Boolean),
+      /** One that asks: what its card says it will do. */
+      action: Schema.optionalKey(ApprovalAction),
+    },
+  }),
 ])
 
 /** Why a turn didn't run, or a held post can't go out, after the Bot left. */
-const NOT_THERE = "The Bot isn't in that conversation any more"
-const HIDDEN = "Its Group is hidden in this workspace"
+const NOT_THERE = FAILURES["bot-not-there"]
+const HIDDEN = FAILURES["group-hidden"]
 
 type PlaceHere = Effect.Success<ReturnType<BotPlaces["Service"]["at"]>>
 
@@ -482,6 +492,7 @@ export const BotEntityLayer = Bot.toLayer(
         readonly questions?: Approval["questions"] | undefined
         readonly reason: ApprovalReason
         readonly similar?: string | null | undefined
+        readonly action?: ApprovalAction | null | undefined
       },
     ): Effect.Effect<Approval | null> =>
       Effect.gen(function* () {
@@ -497,6 +508,7 @@ export const BotEntityLayer = Bot.toLayer(
           ...(ask.questions ? { questions: ask.questions } : {}),
           reason: ask.reason,
           similar: ask.similar ?? null,
+          action: ask.action ?? null,
         })
         const shown = yield* postCards({ sql, messages, conversations }, approval, {
           ownerId: bot.ownerId,
@@ -794,17 +806,16 @@ export const BotEntityLayer = Bot.toLayer(
 
     /** An Approval Nawah asked itself was decided: post what it held, or wake the Bot that asked. */
     const decideNawah = Effect.fnUntraced(function* (a: Approval, decision: ApprovalDecision, actor: PersonId) {
-      if (a.state !== "pending")
-        return yield* new Conflict({ message: "This request was already answered or has expired" })
+      if (a.state !== "pending") return yield* new Conflict(known("approval-closed"))
       const deny = decision === "deny"
       const [, kind, ref] = a.t3RequestId.split(":")
       // A held post goes where it was aimed, wherever it was asked: `postApproved` looks at that place.
       const here = kind === "post" || (yield* allowedIn(sql, botId, a.conversationId))
-      if (!here && !deny) return yield* new Invalid({ message: NOT_THERE })
+      if (!here && !deny) return yield* new Invalid(known("bot-not-there"))
       // Before it is settled: a post that can't go out stays held, and the owner hears why.
       if (kind === "post" && !deny && ref) yield* postApproved(ref as AutomationRunId, a.turnId, a.detail ?? "")
       const settled = yield* approvals.settle(a.id, deny ? "denied" : "allowed", actor)
-      if (!settled) return yield* new Conflict({ message: "This request was already answered or has expired" })
+      if (!settled) return yield* new Conflict(known("approval-closed"))
       yield* closeApproval(settled, deny ? "Denied" : "Allowed")
       if (kind === "ask") {
         const followed = here ? yield* followedBy(a.id) : null
@@ -836,7 +847,7 @@ export const BotEntityLayer = Bot.toLayer(
         SELECT ar.automation_id, au.name, au.when_json ->> '_tag' AS kind, au.target_json::text AS target_json,
                ar.place_conversation_id, ar.place_thread_root_id, ar.reason
         FROM automation_runs ar JOIN automations au ON au.id = ar.automation_id WHERE ar.id = ${runId}`
-      if (!r) return yield* new Invalid({ message: "The automation was deleted" })
+      if (!r) return yield* new Invalid(known("automation-deleted"))
       const target = JSON.parse(r.targetJson) as { _tag: string; conversationId?: string }
       // Held in the room itself: its anchor is there already.
       const [held] = yield* sql<{ id: MessageId; conversationId: ConversationId; threadRootId: MessageId | null }>`
@@ -852,8 +863,8 @@ export const BotEntityLayer = Bot.toLayer(
             FROM participants WHERE conversation_id = ${conversationId} AND member_id = ${botId}`
         : []
       if (!conversationId || !there || !(yield* allowedIn(sql, botId, conversationId)))
-        return yield* new Invalid({ message: NOT_THERE })
-      if (!there.shown) return yield* new Invalid({ message: HIDDEN })
+        return yield* new Invalid(known("bot-not-there"))
+      if (!there.shown) return yield* new Invalid(known("group-hidden"))
       const placeRoot = held
         ? held.threadRootId
         : ((target._tag === "in-place" ? r.placeThreadRootId : null) as MessageId | null)
@@ -883,7 +894,7 @@ export const BotEntityLayer = Bot.toLayer(
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.logError("posting an approved automation post failed", cause).pipe(
-            Effect.andThen(new Invalid({ message: "The Bot can't post there any more" })),
+            Effect.andThen(new Invalid(known("bot-cant-post"))),
           ),
         ),
       )
@@ -1304,6 +1315,7 @@ export const BotEntityLayer = Bot.toLayer(
               questions: eff.questions,
               reason: eff.questions ? "question" : run.asks,
               similar: eff.similar,
+              action: eff.action,
             })
             if (asked !== null) return
             const t3ThreadId = run.t3ThreadId
@@ -2048,15 +2060,14 @@ export const BotEntityLayer = Bot.toLayer(
               SELECT EXISTS (SELECT 1 FROM participants p WHERE p.conversation_id = c.id AND p.member_id = ${payload.actor}) AS mine
               FROM conversations c WHERE c.id = ${payload.conversationId} AND c.kind = 'bot-chat' AND c.bot_id = ${botId}`
             if (!conv) return yield* new NotFound({ what: "conversation", id: payload.conversationId })
-            if (!conv.mine) return yield* new Forbidden({ message: "This isn't your chat" })
+            if (!conv.mine) return yield* new Forbidden(known("chat-not-yours"))
             if (bot.chatMode !== "single")
               return yield* new Invalid({
                 message: `${bot.displayName} answers in threads; there is no one conversation to reset`,
               })
             // A waiting turn would land in the old T3 thread, or save its thread over the reset.
             const here = (q: Queued | null) => q?.conversationId === payload.conversationId
-            if (here(current) || queue.some(here))
-              return yield* new Invalid({ message: `${bot.displayName} is still working here; stop it first` })
+            if (here(current) || queue.some(here)) return yield* new Invalid(known("bot-working-here"))
             yield* sql`UPDATE conversations SET bot_t3_thread_id = NULL WHERE id = ${payload.conversationId}`
             yield* messages.send({
               conversationId: payload.conversationId,
@@ -2181,7 +2192,7 @@ export const BotEntityLayer = Bot.toLayer(
           }),
         ),
 
-      TurnEvent: ({ payload: { event, noCard } }) =>
+      TurnEvent: ({ payload: { event, noCard, action } }) =>
         locked(
           Effect.gen(function* () {
             // T3 names a thread up to ~45 s after the run: the title may come once the turn is over.
@@ -2191,7 +2202,9 @@ export const BotEntityLayer = Bot.toLayer(
               const [turn] = yield* sql<{ threadRootId: string }>`
                 SELECT t.thread_root_id FROM bot_turns t JOIN messages r ON r.id = t.thread_root_id
                 WHERE t.id = ${event.turnId} AND t.bot_id = ${botId} AND NOT t.in_flow
-                  AND (r.author_id NOT LIKE 'x\\_%' OR r.author_id = t.contact_id)`
+                  AND (r.author_id NOT LIKE 'x\\_%' OR r.author_id = t.contact_id)
+                  -- An automation's Thread has its task's name: T3 would name it after our own prompt.
+                  AND r.ref IS DISTINCT FROM 'automation-run'`
               if (!turn) return
               yield* messages.setThreadTitleFromT3(turn.threadRootId as MessageId, event.title)
               return
@@ -2223,6 +2236,7 @@ export const BotEntityLayer = Bot.toLayer(
                         summary: event.summary,
                         detail: event.detail,
                         similar,
+                        action: action ?? null,
                       },
                 )
               }
@@ -2263,16 +2277,16 @@ export const BotEntityLayer = Bot.toLayer(
             // The owner stops any turn; someone else stops the ones they asked for.
             const mayStop = (q: Queued) => payload.actor === bot.ownerId || payload.actor === q.askerId
             if (current?.turnId === payload.turnId) {
-              if (!mayStop(current)) return yield* new Forbidden({ message: "This isn't your turn" })
+              if (!mayStop(current)) return yield* new Forbidden(known("turn-not-yours"))
               return yield* step(current, { _tag: "StopRequested" })
             }
             const i = queue.findIndex((q) => q.turnId === payload.turnId)
             if (i < 0) {
               // Someone else's guess at a turn id learns nothing.
-              if (payload.actor !== bot.ownerId) return yield* new Forbidden({ message: "This isn't your turn" })
+              if (payload.actor !== bot.ownerId) return yield* new Forbidden(known("turn-not-yours"))
               return yield* new NotFound({ what: "turn", id: payload.turnId })
             }
-            if (!mayStop(queue[i]!)) return yield* new Forbidden({ message: "This isn't your turn" })
+            if (!mayStop(queue[i]!)) return yield* new Forbidden(known("turn-not-yours"))
             const [stopped] = queue.splice(i, 1)
             const t = yield* now
             yield* sql`UPDATE bot_turns SET state = 'stopped', ended_at = ${t} WHERE id = ${payload.turnId}`
@@ -2289,26 +2303,22 @@ export const BotEntityLayer = Bot.toLayer(
             const found = yield* approvals.find(payload.approvalId)
             if (!found || found.approval.botId !== botId)
               return yield* new NotFound({ what: "approval", id: payload.approvalId })
-            if (found.ownerId !== payload.actor)
-              return yield* new Forbidden({ message: "Only the person this Bot is waiting for can answer" })
+            if (found.ownerId !== payload.actor) return yield* new Forbidden(known("approval-not-yours"))
             const a = found.approval
             // A reply held before it leaves through a Connection: its turn is long over.
             if (a.tool === SEND_OUTSIDE_TOOL) return yield* outbox.decide(a, payload.decision, payload.actor)
             if (a.t3RequestId.startsWith(NAWAH_REQUEST)) return yield* decideNawah(a, payload.decision, payload.actor)
-            if (a.questions) return yield* new Invalid({ message: "This request needs answers, not a decision" })
+            if (a.questions) return yield* new Invalid(known("approval-needs-answers"))
             if (payload.decision === "always-allow-similar" && a.similar === null)
-              return yield* new Invalid({ message: "Only this exact request can always be allowed" })
+              return yield* new Invalid(known("approval-exact-only"))
             const run = current
             if (a.state !== "pending" || !run || run.turnId !== a.turnId)
-              return yield* new Conflict({ message: "This request was already answered or has expired" })
+              return yield* new Conflict(known("approval-closed"))
             const t3ThreadId = run.t3ThreadId
-            if (t3ThreadId === null)
-              return yield* new Invalid({ message: "The Bot is still starting, try again in a moment" })
+            if (t3ThreadId === null) return yield* new Invalid(known("bot-starting"))
             const text = run.texts.get(a.t3RequestId)
             if (payload.decision === "always-allow" && text === undefined)
-              return yield* new Invalid({
-                message: "This computer didn't send the whole request, so it can only be allowed once",
-              })
+              return yield* new Invalid(known("approval-once-only"))
             // T3's Claude adapter knows only accept and acceptForSession: "always" is our own saved rule.
             const decision: T3Decision = payload.decision === "deny" ? "decline" : "accept"
             const result = yield* registry
@@ -2326,17 +2336,18 @@ export const BotEntityLayer = Bot.toLayer(
               )
               .pipe(
                 Effect.catchTags({
-                  ConnectorOffline: () => Effect.fail(new Invalid({ message: "Your computer is offline" })),
-                  CommandTimeout: () => Effect.fail(new Invalid({ message: "Your computer didn't answer" })),
+                  ConnectorOffline: () => Effect.fail(new Invalid(known("computer-offline"))),
+                  CommandTimeout: () => Effect.fail(new Invalid(known("computer-silent"))),
                 }),
               )
-            if (!result.ok) return yield* new Invalid({ message: result.error ?? "T3 didn't take the answer" })
+            if (!result.ok)
+              return yield* new Invalid(result.error ? { message: result.error } : known("approval-not-taken"))
             const settled = yield* approvals.settle(
               a.id,
               payload.decision === "deny" ? "denied" : "allowed",
               payload.actor,
             )
-            if (!settled) return yield* new Conflict({ message: "This request was already answered or has expired" })
+            if (!settled) return yield* new Conflict(known("approval-closed"))
             if (payload.decision === "always-allow")
               yield* approvals.addRule(botId, a.tool, text!, "exact", payload.actor)
             if (payload.decision === "always-allow-similar")
@@ -2356,18 +2367,16 @@ export const BotEntityLayer = Bot.toLayer(
             const found = yield* approvals.find(payload.approvalId)
             if (!found || found.approval.botId !== botId)
               return yield* new NotFound({ what: "approval", id: payload.approvalId })
-            if (found.ownerId !== payload.actor)
-              return yield* new Forbidden({ message: "Only the person this Bot is waiting for can answer" })
+            if (found.ownerId !== payload.actor) return yield* new Forbidden(known("approval-not-yours"))
             const a = found.approval
-            if (!a.questions) return yield* new Invalid({ message: "This request has no questions to answer" })
+            if (!a.questions) return yield* new Invalid(known("approval-no-questions"))
             const run = current
             if (a.state !== "pending" || !run || run.turnId !== a.turnId)
-              return yield* new Conflict({ message: "This request was already answered or has expired" })
+              return yield* new Conflict(known("approval-closed"))
             const problem = checkAnswers(a.questions, payload.answers)
             if (problem !== null) return yield* new Invalid({ message: problem })
             const t3ThreadId = run.t3ThreadId
-            if (t3ThreadId === null)
-              return yield* new Invalid({ message: "The Bot is still starting, try again in a moment" })
+            if (t3ThreadId === null) return yield* new Invalid(known("bot-starting"))
             const result = yield* registry
               .send(
                 run.connectorId,
@@ -2383,13 +2392,14 @@ export const BotEntityLayer = Bot.toLayer(
               )
               .pipe(
                 Effect.catchTags({
-                  ConnectorOffline: () => Effect.fail(new Invalid({ message: "Your computer is offline" })),
-                  CommandTimeout: () => Effect.fail(new Invalid({ message: "Your computer didn't answer" })),
+                  ConnectorOffline: () => Effect.fail(new Invalid(known("computer-offline"))),
+                  CommandTimeout: () => Effect.fail(new Invalid(known("computer-silent"))),
                 }),
               )
-            if (!result.ok) return yield* new Invalid({ message: result.error ?? "T3 didn't take the answers" })
+            if (!result.ok)
+              return yield* new Invalid(result.error ? { message: result.error } : known("approval-not-taken"))
             const settled = yield* approvals.settle(a.id, "allowed", payload.actor, payload.answers)
-            if (!settled) return yield* new Conflict({ message: "This request was already answered or has expired" })
+            if (!settled) return yield* new Conflict(known("approval-closed"))
             yield* closeApproval(settled, "Answered")
             yield* step(run, { _tag: "Decided" })
             return settled
