@@ -143,7 +143,11 @@ export const AddMembers = ({ s }: { s: Of<"AddMembers"> }) => {
                     {t("bs.change")}
                   </Button>
                 ) : (
-                  <Button variant="primary" className="h-8" onClick={() => void add(b.bot.id, b.bot.displayName)}>
+                  <Button
+                    variant="primary"
+                    className="h-8 max-md:h-11"
+                    onClick={() => void add(b.bot.id, b.bot.displayName)}
+                  >
                     {t("common.add")}
                   </Button>
                 )
